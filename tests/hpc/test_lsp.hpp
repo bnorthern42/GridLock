@@ -58,4 +58,9 @@ private slots:
      * @brief Verifies bounded JSON-RPC framing (Content-Length: 0, split/back-to-back, oversized caps) and compile_commands.json discovery.
      */
     void testBoundedJsonRpcFramerAndCompileCommands();
+
+    /**
+     * @brief Verifies unified single-process didOpen/didChange/didClose lifecycle, missing binary degradation, and crash recovery.
+     */
+    void testUnifiedLifecycleAndCrashRecovery();
 };

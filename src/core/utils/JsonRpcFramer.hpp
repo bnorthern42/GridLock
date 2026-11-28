@@ -20,7 +20,7 @@ namespace gridlock::core {
 
 /**
  * @class JsonRpcFramer
- * @brief Incremental `Content-Length` wire framer shared by `LspCoordinator`, `ClangdLspClient`, and `DapCoordinator`.
+ * @brief Incremental `Content-Length` wire framer shared by `ClangdLspClient` and `DapCoordinator`.
  */
 class JsonRpcFramer {
  public:

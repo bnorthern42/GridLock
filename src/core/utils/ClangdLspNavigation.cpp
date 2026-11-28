@@ -8,6 +8,7 @@
  */
 
 #include "ClangdLspClient.hpp"
+#include "ClangdLspTextHelpers.hpp"
 
 #include <algorithm>
 
@@ -23,269 +24,68 @@
 
 namespace gridlock::core {
 
-namespace {
+using detail::LspTextEditSpan;
+using detail::applyTextEditsBottomUp;
+using detail::extractHoverMarkdown;
+using detail::extractSymbolAtColumn;
+using detail::materializeInlineBufferFile;
+using detail::normalizeLocalPath;
+using detail::scanCodeIdentifierMatches;
 
 /**
- * @brief Normalizes a local file path or `file://` URI into a canonical filesystem path when present.
- * @param rawPath Input file path or URI string.
- * @return Canonical local path if the file exists on disk, otherwise absolute file path.
+ * @brief Configures an explicit directory containing `compile_commands.json` (empty restores auto-discovery).
  */
-QString normalizeLocalPath(const QString& rawPath) {
-    if (rawPath.trimmed().isEmpty()) {
-        return {};
+void ClangdLspClient::setCompileCommandsDir(const QString& dir) {
+    const QString trimmed = dir.trimmed();
+    if (m_configuredCompileCommandsDir == trimmed) {
+        return;
     }
-    // Decode `file://` URIs into native filesystem paths first.
-    const QString localCandidate = rawPath.startsWith(QStringLiteral("file://"))
-                                       ? QUrl(rawPath).toLocalFile()
-                                       : rawPath;
-    if (localCandidate.isEmpty()) {
-        return {};
-    }
-    const QFileInfo fi(localCandidate);
-    if (fi.exists()) {
-        const QString canon = fi.canonicalFilePath();
-        if (!canon.isEmpty()) {
-            return canon;
+    m_configuredCompileCommandsDir = trimmed;
+    if (isRunning()) {
+        const QString root = !m_configuredWorkspaceRoot.isEmpty()
+                                 ? m_configuredWorkspaceRoot
+                                 : (!m_activeRootDir.isEmpty() ? m_activeRootDir : QDir::currentPath());
+        const QString nextCc = discoverCompileCommandsDir(root, m_configuredCompileCommandsDir);
+        if (nextCc != m_activeCompileCommandsDir) {
+            stopServerProcess();
         }
     }
-    return fi.absoluteFilePath();
 }
-
-/**
- * @brief Extracts the C++ identifier token at or immediately left of `zeroBasedCol` on `targetLine`.
- * @param targetLine Single line of C/C++ source text.
- * @param zeroBasedCol 0-based character column index.
- * @return Extracted identifier token, or empty string if none is adjacent.
- */
-QString extractSymbolAtColumn(const QString& targetLine, int zeroBasedCol) {
-    if (targetLine.isEmpty()) {
-        return {};
-    }
-    int col = std::clamp(zeroBasedCol, 0, static_cast<int>(targetLine.size()) - 1);
-    while (col > 0 && !targetLine.at(col).isLetterOrNumber() && targetLine.at(col) != QLatin1Char('_')) {
-        --col;
-    }
-    if (!targetLine.at(col).isLetterOrNumber() && targetLine.at(col) != QLatin1Char('_')) {
-        return {};
-    }
-    int start = col;
-    int end = col;
-    while (start > 0 && (targetLine.at(start - 1).isLetterOrNumber() || targetLine.at(start - 1) == QLatin1Char('_'))) {
-        --start;
-    }
-    while (end < targetLine.size() && (targetLine.at(end).isLetterOrNumber() || targetLine.at(end) == QLatin1Char('_'))) {
-        ++end;
-    }
-    return targetLine.mid(start, end - start).trimmed();
-}
-
-/**
- * @struct LspTextEditSpan
- * @brief Represents a single character-offset edit decoded from an LSP `WorkspaceEdit`.
- */
-struct LspTextEditSpan {
-    int startLine = 0;   ///< 0-based start line.
-    int startChar = 0;   ///< 0-based start character offset.
-    int endLine = 0;     ///< 0-based end line.
-    int endChar = 0;     ///< 0-based end character offset.
-    QString newText;     ///< Replacement text payload.
-};
-
-/**
- * @brief Applies a list of LSP `TextEdit` entries bottom-up to `originalText`.
- *
- * Sorts edits in descending `(startOffset, endOffset)` order so earlier line and
- * character offsets remain invariant while applying multi-site replacements.
- *
- * @param originalText Source buffer text with `\n` line endings.
- * @param edits Unordered vector of LSP range edits for a single document.
- * @return Updated document string with all edits applied accurately.
- */
-QString applyTextEditsBottomUp(const QString& originalText, const QVector<LspTextEditSpan>& edits) {
-    if (edits.isEmpty()) {
-        return originalText;
-    }
-    // Precompute 0-based character start offset of every line in `originalText`.
-    QVector<int> lineStarts;
-    lineStarts.reserve(originalText.count(QLatin1Char('\n')) + 2);
-    lineStarts.append(0);
-    for (int i = 0; i < originalText.size(); ++i) {
-        if (originalText.at(i) == QLatin1Char('\n')) {
-            lineStarts.append(i + 1);
-        }
-    }
-
-    // Helper converting `(0-based line, 0-based character)` into an absolute QString index.
-    auto toOffset = [&](int line, int character) -> int {
-        if (line <= 0) {
-            const int firstEnd = (lineStarts.size() > 1) ? (lineStarts.at(1) - 1) : static_cast<int>(originalText.size());
-            return std::clamp(character, 0, std::max(0, firstEnd));
-        }
-        if (line >= lineStarts.size()) {
-            return static_cast<int>(originalText.size());
-        }
-        const int startOff = lineStarts.at(line);
-        const int endOff = (line + 1 < lineStarts.size())
-                               ? (lineStarts.at(line + 1) - 1)
-                               : static_cast<int>(originalText.size());
-        return std::clamp(startOff + character, startOff, std::max(startOff, endOff));
-    };
-
-    struct ResolvedEdit {
-        int startOff = 0;
-        int endOff = 0;
-        QString replacement;
-    };
-    QVector<ResolvedEdit> resolved;
-    resolved.reserve(edits.size());
-    for (const auto& e : edits) {
-        const int s = toOffset(e.startLine, e.startChar);
-        const int f = std::max(s, toOffset(e.endLine, e.endChar));
-        resolved.append({s, f, e.newText});
-    }
-
-    // Sort descending by start offset so bottom-up replacement never shifts preceding spans.
-    std::sort(resolved.begin(), resolved.end(), [](const ResolvedEdit& a, const ResolvedEdit& b) {
-        return (a.startOff != b.startOff) ? (a.startOff > b.startOff) : (a.endOff > b.endOff);
-    });
-
-    QString updated = originalText;
-    for (const auto& r : resolved) {
-        updated.replace(r.startOff, r.endOff - r.startOff, r.replacement);
-    }
-    return updated;
-}
-
-/**
- * @brief Lexer-aware identifier scanner used strictly when the `clangd` binary is unavailable on host.
- *
- * Tracks `//` line comments, C-style block comments, double-quoted string literals, and character
- * literals so fallback token queries and renames never corrupt comments or string constants.
- *
- * @param sourceText Input C/C++ buffer.
- * @param targetIdent Exact identifier to match in code tokens.
- * @return Vector of `(startOffset, length, 1-based line, 0-based col)` matches.
- */
-struct LexicalTokenMatch {
-    int offset = 0;
-    int lineOneBased = 1;
-    int colZeroBased = 0;
-};
-
-QVector<LexicalTokenMatch> scanCodeIdentifierMatches(const QString& sourceText, const QString& targetIdent) {
-    QVector<LexicalTokenMatch> matches;
-    if (targetIdent.isEmpty()) {
-        return matches;
-    }
-    bool inLineComment = false;
-    bool inBlockComment = false;
-    bool inString = false;
-    bool inChar = false;
-    int lineOneBased = 1;
-    int lineStartIdx = 0;
-
-    // Walk source buffer character-by-character skipping comments and string/character literals.
-    const int n = static_cast<int>(sourceText.size());
-    for (int i = 0; i < n; ++i) {
-        const QChar c = sourceText.at(i);
-        const QChar next = (i + 1 < n) ? sourceText.at(i + 1) : QChar();
-
-        if (c == QLatin1Char('\n')) {
-            inLineComment = false;
-            ++lineOneBased;
-            lineStartIdx = i + 1;
-            continue;
-        }
-        if (inLineComment) continue;
-        if (inBlockComment) {
-            if (c == QLatin1Char('*') && next == QLatin1Char('/')) {
-                inBlockComment = false;
-                ++i;
-            }
-            continue;
-        }
-        if (inString) {
-            if (c == QLatin1Char('\\') && i + 1 < n) ++i;
-            else if (c == QLatin1Char('"')) inString = false;
-            continue;
-        }
-        if (inChar) {
-            if (c == QLatin1Char('\\') && i + 1 < n) ++i;
-            else if (c == QLatin1Char('\'')) inChar = false;
-            continue;
-        }
-
-        // Transition into comments or string/char literals when delimiters appear in code state.
-        if (c == QLatin1Char('/') && next == QLatin1Char('/')) {
-            inLineComment = true;
-            ++i;
-            continue;
-        }
-        if (c == QLatin1Char('/') && next == QLatin1Char('*')) {
-            inBlockComment = true;
-            ++i;
-            continue;
-        }
-        if (c == QLatin1Char('"')) {
-            inString = true;
-            continue;
-        }
-        if (c == QLatin1Char('\'')) {
-            inChar = true;
-            continue;
-        }
-
-        // Parse maximal C++ identifier token `[A-Za-z_][A-Za-z0-9_]*` and compare against targetIdent.
-        if (c.isLetter() || c == QLatin1Char('_')) {
-            const int tokStart = i;
-            while (i + 1 < n && (sourceText.at(i + 1).isLetterOrNumber() || sourceText.at(i + 1) == QLatin1Char('_'))) {
-                ++i;
-            }
-            const int tokLen = i - tokStart + 1;
-            if (sourceText.mid(tokStart, tokLen) == targetIdent) {
-                matches.append({tokStart, lineOneBased, tokStart - lineStartIdx});
-            }
-        }
-    }
-    return matches;
-}
-
-/**
- * @brief Writes an inline C++ snippet to a deterministic temporary file on disk for clangd TU queries.
- */
-QString materializeInlineBufferFile(const QString& fileTag, const QString& sourceCode) {
-    const QString tempPath = QDir::tempPath() + QLatin1Char('/') + fileTag;
-    QFile f(tempPath);
-    if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        f.write(sourceCode.toUtf8());
-        f.close();
-    }
-    return normalizeLocalPath(tempPath);
-}
-
-}  // namespace
 
 /**
  * @brief Auto-discovers the directory containing `compile_commands.json` walking upward from `startPath`.
  */
-QString ClangdLspClient::discoverCompileCommandsDir(const QString& startPath) {
+QString ClangdLspClient::discoverCompileCommandsDir(const QString& startPath,
+                                                    const QString& explicitOverride) {
+    const QString overridePath = explicitOverride.trimmed();
+    if (!overridePath.isEmpty()) {
+        const QFileInfo overrideInfo(overridePath);
+        if (overrideInfo.isFile() && overrideInfo.fileName() == QStringLiteral("compile_commands.json")) {
+            return normalizeLocalPath(overrideInfo.absolutePath());
+        }
+        const QDir overrideDir(overridePath);
+        if (overrideDir.exists(QStringLiteral("compile_commands.json"))) {
+            return normalizeLocalPath(overrideDir.absolutePath());
+        }
+    }
+
     const QFileInfo startInfo(startPath.trimmed().isEmpty() ? QDir::currentPath() : startPath);
     QDir dir(startInfo.isDir() ? startInfo.absoluteFilePath() : startInfo.absolutePath());
     if (!dir.exists()) {
         return {};
     }
 
-    // Walk ancestor directories checking `<dir>`, `builddir`, `build`, `build_meson`, and `build_cmake`.
+    // Walk ancestor directories checking `builddir`, `build`, `build_meson`, `build_cmake`, then `<dir>`.
     while (true) {
-        if (QFileInfo::exists(dir.filePath(QStringLiteral("compile_commands.json")))) {
-            return normalizeLocalPath(dir.absolutePath());
-        }
         for (const QString& sub : {QStringLiteral("builddir"), QStringLiteral("build"),
                                    QStringLiteral("build_meson"), QStringLiteral("build_cmake")}) {
             const QString candidate = dir.filePath(sub + QStringLiteral("/compile_commands.json"));
             if (QFileInfo::exists(candidate)) {
                 return normalizeLocalPath(dir.filePath(sub));
             }
+        }
+        if (QFileInfo::exists(dir.filePath(QStringLiteral("compile_commands.json")))) {
+            return normalizeLocalPath(dir.absolutePath());
         }
         if (!dir.cdUp()) {
             break;
@@ -303,7 +103,7 @@ void ClangdLspClient::setWorkspaceRoot(const QString& rootDir) {
     if (cleanRoot.isEmpty()) {
         return;
     }
-    const QString ccDir = discoverCompileCommandsDir(cleanRoot);
+    const QString ccDir = discoverCompileCommandsDir(cleanRoot, m_configuredCompileCommandsDir);
     if (m_configuredWorkspaceRoot != cleanRoot || m_activeRootDir != cleanRoot || m_activeCompileCommandsDir != ccDir) {
         m_configuredWorkspaceRoot = cleanRoot;
         stopServerProcess();
@@ -364,6 +164,42 @@ void ClangdLspClient::syncDocument(const QString& filePath, const QString& sourc
             }}
         });
     }
+}
+
+void ClangdLspClient::closeDocument(const QString& filePath) {
+    const QString normPath = normalizeLocalPath(filePath);
+    if (normPath.isEmpty()) {
+        return;
+    }
+    const QString docUri = QUrl::fromLocalFile(normPath).toString();
+    const bool wasOpen = m_openDocumentVersions.remove(docUri) > 0;
+    m_openDocumentTexts.remove(normPath);
+    m_latestDiagnostics.remove(normPath);
+    if (wasOpen && isRunning() && m_handshakeSent) {
+        sendJsonRpc(QJsonObject{
+            {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+            {QStringLiteral("method"), QStringLiteral("textDocument/didClose")},
+            {QStringLiteral("params"), QJsonObject{
+                {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}}
+            }}
+        });
+    }
+}
+
+bool ClangdLspClient::isDocumentOpen(const QString& filePath) const {
+    const QString normPath = normalizeLocalPath(filePath);
+    if (normPath.isEmpty()) {
+        return false;
+    }
+    return m_openDocumentVersions.contains(QUrl::fromLocalFile(normPath).toString());
+}
+
+int ClangdLspClient::documentVersion(const QString& filePath) const {
+    const QString normPath = normalizeLocalPath(filePath);
+    if (normPath.isEmpty()) {
+        return 0;
+    }
+    return m_openDocumentVersions.value(QUrl::fromLocalFile(normPath).toString(), 0);
 }
 
 /**
@@ -492,14 +328,10 @@ QString ClangdLspClient::requestHoverInfo(const QString& sourceCode, int oneBase
                 }}
             });
             // Extract MarkupContent (`contents.value`) or plain string hover payloads.
-            const QJsonValue contentsVal = readResponseForId(hoverId, timeoutMs)
-                                               .value(QStringLiteral("result")).toObject()
-                                               .value(QStringLiteral("contents"));
-            if (contentsVal.isObject() && !contentsVal.toObject().value(QStringLiteral("value")).toString().trimmed().isEmpty()) {
-                return contentsVal.toObject().value(QStringLiteral("value")).toString().trimmed();
-            }
-            if (contentsVal.isString() && !contentsVal.toString().trimmed().isEmpty()) {
-                return contentsVal.toString().trimmed();
+            const QString markdown = extractHoverMarkdown(
+                readResponseForId(hoverId, timeoutMs).value(QStringLiteral("result")).toObject());
+            if (!markdown.isEmpty()) {
+                return markdown;
             }
         }
     }

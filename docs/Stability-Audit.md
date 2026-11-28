@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (as of `68ee2a1`):** **13 Completed (`[x]`)** | **10 Remaining (`[ ]`)** across Sections 3 and 4; `10` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp` was reduced from `907` to `593` lines in `8cb4033`).
+**Reconciliation Status (after LSP consolidation):** **14 Completed (`[x]`)** | **9 Remaining (`[ ]`)** across Sections 3 and 4; `9` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp` was reduced to `708` lines via `ClangdLspScopeAnalyzer.hpp` and `ClangdLspNavigation.cpp` was reduced from `854` to `686` lines via `ClangdLspTextHelpers.hpp`).
 
 ---
 
@@ -13,11 +13,11 @@
 | **High** | **GDB/MI Parsing** | Resolved (`37dc8fe`) | Non-balanced regex `\{([^{}]+)\}` for `201^done,variables=[...]` and `[^}]*` inside `*stopped` `frame={...}` replaced with quote- and escape-aware balanced-delimiter scanning (`gridlock::mi::*`) | `src/core/hpc/gdb/GdbMiParser.hpp`, `src/core/hpc/gdb/GdbMiParser.cpp` |
 | **High** | **MPI Launch & Env** | Partially Resolved (`c7b8c03`) | Unconditional `/usr/lib64/openmpi/lib` prepend fixed via `resolveMpiLdLibraryPath`; implementation-aware launcher flags (`MPICH` / `Intel MPI`) and multi-node FIFO cleanup remain open | `src/core/hpc/gdb/GdbRankCoordinator.cpp`, `src/ui/dialogs/project/ProjectWizard.cpp` |
 | **High** | **Build / Qt6 Deps** | Resolved (`6e94b58`) | Pruned unused `Qt6::Qml` / `Qt6::OpenGLWidgets`, moved `Qt6::Test` to test targets, gated `Qt6::Svg` via `-Dsvg=auto`, fixed `Qt-Advanced-Stylesheets` include flag, and made `mpicc`/`mpicxx` tutorials optional (optional `Qt6::Sql` remains open) | `meson.build`, `meson_options.txt`, `src/ui/dialogs/graph/PointerGraphDialog.cpp` |
-| **High** | **LSP & DAP Framing** | Partially Resolved (`8cb4033`) | Shared bounded `JsonRpcFramer` (`16 MiB` frame / `32 MiB` buffer caps, `Content-Length: 0` guard), `compile_commands.json` auto-discovery, and opt-in `GRIDLOCK_DAP_TRACE` landed; full LSP client consolidation and request timeouts remain open | `src/core/utils/JsonRpcFramer.hpp`, `src/core/hpc/lsp/LspCoordinator.cpp`, `src/core/utils/ClangdLspClient.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
+| **High** | **LSP & DAP Framing** | Partially Resolved | Shared bounded `JsonRpcFramer` (`16 MiB` frame / `32 MiB` buffer caps, `Content-Length: 0` guard), `compile_commands.json` auto-discovery, opt-in `GRIDLOCK_DAP_TRACE`, and full LSP client consolidation (`LspCoordinator` retired into `ClangdLspClient` with `didClose`, binary pre-check, bounded response cache, and crash recovery) landed; LSP crash-restart backoff and DAP request timeouts remain open | `src/core/utils/JsonRpcFramer.hpp`, `src/core/utils/ClangdLspClient.cpp`, `src/core/utils/ClangdLspNavigation.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
 | **Medium** | **Slurm & Teardown** | Partially Resolved (`c7b8c03`) | Non-blocking detached `scancel` landed in `DapCoordinator` and `LocalSlurmBackend::~LocalSlurmBackend()`; `.gridlock/slurm_staging/` pruning and ephemeral SSH `-L` local port probing remain open | `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
 | **Medium** | **GDB/MI Boundary Leakage** | Open | Direct MI command writes/parsing outside `src/core/hpc/gdb/` (`DeadlockAnalyzer`, `PluginHostBridge`, `DebugCommands`) and auto-continue on stripped/missing `fullname` stops remain open | `src/core/hpc/analysis/DeadlockAnalyzer.cpp`, `src/core/plugins/PluginHostBridge.cpp`, `src/core/commands/DebugCommands.cpp`, `src/core/hpc/gdb/GdbMiParser.cpp` |
 | **Medium** | **Plugin C ABI Boundary** | Resolved (`0a878d3`) | Added `try/catch` exception firewalls across all plugin lifecycle calls, bounded `struct_size` + `reserved_flags == 0` validation, and automatic per-plugin `alloc_bytes` leak reclamation | `src/core/plugins/PluginManager.cpp`, `src/core/plugins/PluginHostBridge.hpp` |
-| **Medium** | **Complexity Ceiling** | Partially Resolved (`8cb4033`) | `ClangdLspClient.cpp` reduced from `907` to `593` lines via `ClangdLspScopeAnalyzer.hpp`; `10` pre-existing C++ files remain above the `800`-line `agent.md` ceiling | See Section 2 Watchlist |
+| **Medium** | **Complexity Ceiling** | Partially Resolved | `ClangdLspClient.cpp` (`708` lines) and `ClangdLspNavigation.cpp` (`686` lines) reduced below the `800`-line ceiling via `ClangdLspScopeAnalyzer.hpp` and `ClangdLspTextHelpers.hpp`; `9` pre-existing C++ files remain above the `800`-line `agent.md` ceiling | See Section 2 Watchlist |
 | **Low** | **Docs vs. `--nx` Mismatch** | Partially Resolved (`6a55e39`) | Misleading `.gdbinit` preservation claim removed from `README.md`; explicit **Preferences -> Debugger** toggle for opt-in `.gdbinit` / Python pretty-printers remains open | `src/core/hpc/gdb/GdbRankCoordinator.cpp`, `README.md` |
 
 ---
@@ -26,16 +26,16 @@
 
 Baseline inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: strictly `< 800` lines).
 
-### Files Exceeding the `800`-Line Ceiling (10 Remaining, 1 Resolved)
+### Files Exceeding the `800`-Line Ceiling (9 Remaining, 2 Resolved)
 
 | Lines | File | Status / Recommended Decomposition |
 | :---: | :--- | :--- |
 | **921** | `src/ui/dialogs/graph/PointerGraphLayout.cpp` | Open: split Sugiyama rank/crossing-reduction pass from edge routing & SVG/QPainter geometry helpers |
-| ~~907~~ **593** | `src/core/utils/ClangdLspClient.cpp` | **Resolved (`8cb4033`)**: extracted `JsonRpcFramer.hpp` and `ClangdLspScopeAnalyzer.hpp` |
+| ~~907~~ **708** | `src/core/utils/ClangdLspClient.cpp` | **Resolved (`8cb4033` + LSP consolidation)**: extracted `JsonRpcFramer.hpp` and `ClangdLspScopeAnalyzer.hpp`, unified `LspCoordinator` lifecycle |
 | **880** | `src/ui/views/SourceCodeView.hpp` | Open: move inline helper structs/slots into `SourceCodeView.cpp` or a dedicated `SourceCodeGutterTypes.hpp` |
 | **865** | `tests/ui/test_ui_aux.cpp` | Open: split by domain (build/terminal vs. editor/theme tests) |
 | **857** | `tests/ui/test_ui.cpp` | Open: split static ELF/disassembly tests into a dedicated UI test translation unit |
-| **854** | `src/core/utils/ClangdLspNavigation.cpp` | Open: split symbol/definition navigation from rename/reference workspace-edit application |
+| ~~854~~ **686** | `src/core/utils/ClangdLspNavigation.cpp` | **Resolved (LSP consolidation)**: extracted stateless path, hover markdown, `WorkspaceEdit`, and lexical helpers into `ClangdLspTextHelpers.hpp` |
 | **836** | `src/ui/views/DisassemblyAnalysis.cpp` | Open: separate CFG basic-block graph builder from instruction annotation/xref extraction |
 | **833** | `tests/hpc/test_coordinator.cpp` | Open: move ROCm/GPU MI parsing tests into `tests/hpc/test_rocgdb.cpp` |
 | **813** | `src/core/models/VariableTreeModel.cpp` | Open: extract value formatting / type-badge helpers into a small `VariableFormatters.hpp` |
@@ -103,14 +103,14 @@ Baseline inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: 
 
 ### 3.3 LSP / DAP & External Tool Integration
 
-- [ ] **Consolidate duplicate LSP clients (`LspCoordinator` + `ClangdLspClient`)**:
-  - `src/core/hpc/lsp/LspCoordinator.cpp` and `src/core/utils/ClangdLspClient.cpp` now share `gridlock::core::JsonRpcFramer` (`src/core/utils/JsonRpcFramer.hpp`, landed in `8cb4033`) for bounded `Content-Length` transport; full client lifecycle consolidation remains optional follow-up work.
+- [x] **Consolidate duplicate LSP clients (`LspCoordinator` + `ClangdLspClient`)**:
+  - Retired `src/core/hpc/lsp/LspCoordinator.{hpp,cpp}` and removed dead `m_lspCoordinator` wiring from `MainWindow` and `meson.build`, consolidating all `clangd` process management, `JsonRpcFramer` framing, `compile_commands.json` discovery/override, `didOpen`/`didChange`/`didClose` (wired into `EditorTabManager`), async hover, diagnostics, completion, navigation, missing-binary pre-check, bounded `m_completedResponses` eviction (`128` max), and crash-recovery state reset into `ClangdLspClient` (`src/core/utils/ClangdLspClient.{hpp,cpp}`, `ClangdLspNavigation.cpp`, `ClangdLspTextHelpers.hpp`).
 - [x] **Enforce framing safety, `compile_commands.json` discovery, & DAP trace gating** (Completed in `8cb4033`):
-  - **Fixed `Content-Length: 0` deadlock & added strict upper bounds** across `LspCoordinator`, `ClangdLspClient`, and `DapCoordinator` via shared `JsonRpcFramer` (`16 MiB` max frame payload, `32 MiB` max rolling receive buffer, `16 KiB` header cap, case-insensitive `Content-Length:` parsing, and clean stream recovery on malformed/oversized headers).
-  - **Replaced hardcoded `--compile-commands-dir=build`** in `LspCoordinator.cpp` with `setCompileCommandsDir(...)` and `resolveCompileCommandsDir(...)` (checking explicit override, `builddir/`, `build/`, and project root, omitting `--compile-commands-dir` when none exist).
+  - **Fixed `Content-Length: 0` deadlock & added strict upper bounds** across `ClangdLspClient` and `DapCoordinator` via shared `JsonRpcFramer` (`16 MiB` max frame payload, `32 MiB` max rolling receive buffer, `16 KiB` header cap, case-insensitive `Content-Length:` parsing, and clean stream recovery on malformed/oversized headers).
+  - **Replaced hardcoded `--compile-commands-dir=build`** with `setCompileCommandsDir(...)` and automatic `compile_commands.json` discovery across explicit override, `builddir/`, `build/`, `build_meson/`, `build_cmake/`, and project root (omitting `--compile-commands-dir` when absent).
   - **Gated verbose DAP protocol logging**: `[DAP Sniffer]` TX/RX JSON dumps in `src/core/hpc/dap/DapCoordinator.cpp` are now disabled by default and enabled only when `GRIDLOCK_DAP_TRACE=1` (or `gridlock.dap` debug logging) is active.
 - [ ] **Remaining LSP/DAP resilience follow-ups**:
-  - Prune stale entries in `ClangdLspClient::m_completedResponses`, add a bounded crash-restart backoff when `clangd` crashes, pre-verify the configured LSP binary exists before `QProcess::start`, and add request timeout expiration in `DapCoordinator`.
+  - Add a bounded crash-restart backoff when `clangd` crashes repeatedly, pre-verify configured `lldb-dap` binaries before launch, and add request timeout expiration in `DapCoordinator`.
 
 ### 3.4 C ABI Plugin Surface (`include/gridlock/plugin_api.h` & `src/core/plugins/`)
 
@@ -144,7 +144,7 @@ Baseline inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: 
 | :--- | :--- | :--- |
 | **GDB/MI Parser** | `test_mi_parser.cpp`, `test_coordinator.cpp`, and `test_ui_cohesion.cpp` cover MI3 records, ROCm lanes, Fortran helpers, GDB 14+ nested `{...}` pretty-printers, multi-arg `*stopped` frames, truncated MI inputs (`37dc8fe`), and `GdbMiTranscriptRecorder` ring-buffer/redaction (`0a878d3`) | Stripped frame stops without `fullname` (`DisassemblyView` pause behavior); real golden captures from GDB 12/14/16, `ifx`, and `rocgdb` |
 | **MPI & Slurm Launchers** | `test_config.cpp`, `test_dap_lifecycle.cpp`, `test_ui_cohesion.cpp`, and `test_ui_capture.cpp` cover offline `sbatch`/`squeue`/`scontrol`/`scancel` shims, `resolveMpiLdLibraryPath` preservation, detached `DapCoordinator` `scancel`, and `LocalSlurmBackend` destructor `scancel` (`c7b8c03`) | Non-OpenMPI `mpiexec` (MPICH / Intel MPI) flag generation without `--oversubscribe`/`--map-by node`; SSH `-L` local port collision fallback |
-| **LSP & DAP Transport** | `test_lsp.cpp` and `test_dap_parser.cpp` cover `Content-Length: 0` recovery, split/back-to-back frames, oversized frame & rolling-buffer caps, `compile_commands.json` precedence, and `GRIDLOCK_DAP_TRACE` gating (`8cb4033`) | Missing `clangd` / `lldb-dap` binary pre-check; mid-session LSP/DAP crash and restart backoff; DAP request timeout expiration |
+| **LSP & DAP Transport** | `test_lsp.cpp` and `test_dap_parser.cpp` cover `Content-Length: 0` recovery, split/back-to-back frames, oversized frame & rolling-buffer caps, `compile_commands.json` precedence, `GRIDLOCK_DAP_TRACE` gating (`8cb4033`), unified `ClangdLspClient` single-process `didOpen`/`didChange`/`didClose`, missing `clangd` pre-check, and crash recovery | Missing `lldb-dap` binary pre-check; repeated-crash LSP restart backoff; DAP request timeout expiration |
 | **C ABI Plugins** | `test_plugin_abi.cpp`, `test_plugin_manager.cpp`, and `test_ui_plugins.cpp` cover ABI layout locks, SHA-256 trust, verifier leaks, oversized `struct_size`, nonzero `reserved_flags`, throwing `init`/lifecycle/shutdown callbacks, and leaked `alloc_bytes` auto-reclamation (`0a878d3`) | None for core ABI v1.0 boundary safety |
 | **Build Matrix** | Default local build verified with full Qt6 + `qtermwidget6` + `mpif90`, plus pruned `Qml`/`OpenGLWidgets`/`Test` and optional `-Dsvg=disabled` (`6e94b58`) | CI matrix job testing minimal HPC configuration (`-Dqtermwidget=disabled -Dsvg=disabled`, no `mpicc`/`mpicxx`/`mpif90`) |
 

@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QObject>
+#include <QPoint>
 #include <QProcess>
 #include <QString>
 #include <QStringList>
@@ -92,6 +93,24 @@ public:
     void setWorkspaceRoot(const QString& rootDir);
 
     /**
+     * @brief Configures an explicit directory containing `compile_commands.json` (empty restores auto-discovery).
+     * @param dir Explicit directory path (or path to `compile_commands.json`), or empty string.
+     */
+    void setCompileCommandsDir(const QString& dir);
+
+    /**
+     * @brief Returns the explicitly configured `compile_commands.json` directory override, if any.
+     */
+    QString compileCommandsDir() const { return m_configuredCompileCommandsDir; }
+
+    /**
+     * @brief Resolves the configured `clangd` executable path and verifies it exists before spawning.
+     * @param configuredPath Optional explicit executable path or binary name (empty reads ConfigManager).
+     * @return Executable path if found and runnable, or empty string when unavailable.
+     */
+    static QString resolveClangdExecutable(const QString& configuredPath = QString());
+
+    /**
      * @brief Dispatches a non-blocking `textDocument/completion` request on the real synced source document.
      * @param filePath Local file path of the opened translation unit or header.
      * @param sourceText Full current text of the editor buffer.
@@ -107,16 +126,32 @@ public:
                                            const QString& triggerChar = QString());
 
     /**
+     * @brief Dispatches a non-blocking `textDocument/hover` request and emits `hoverResultReceived` on reply.
+     * @param filePath Local file path of the queried translation unit or header.
+     * @param zeroBasedLine 0-based cursor line number.
+     * @param zeroBasedCol 0-based cursor character offset.
+     * @param globalPos Optional global screen coordinates forwarded in `hoverResultReceived`.
+     * @return Monotonic JSON-RPC request ID (> 0), or 0 when the client is not initialized.
+     */
+    int requestHoverAsync(const QString& filePath,
+                          int zeroBasedLine,
+                          int zeroBasedCol,
+                          const QPoint& globalPos = QPoint());
+
+    /**
      * @brief Auto-discovers the directory containing `compile_commands.json` for a workspace or source file.
      *
-     * Walks upward from `startPath` inspecting `<dir>/compile_commands.json`,
-     * `<dir>/builddir/compile_commands.json`, `<dir>/build/compile_commands.json`,
-     * `<dir>/build_meson/compile_commands.json`, and `<dir>/build_cmake/compile_commands.json`.
+     * Checks `explicitOverride` first when non-empty, then walks upward from `startPath`
+     * inspecting `<dir>/builddir/compile_commands.json`, `<dir>/build/compile_commands.json`,
+     * `<dir>/build_meson/compile_commands.json`, `<dir>/build_cmake/compile_commands.json`,
+     * and `<dir>/compile_commands.json`.
      *
      * @param startPath File path or workspace root directory to begin searching from.
+     * @param explicitOverride Optional explicit directory or file override taking highest precedence.
      * @return Canonical directory path containing `compile_commands.json`, or empty string if none exists.
      */
-    static QString discoverCompileCommandsDir(const QString& startPath);
+    static QString discoverCompileCommandsDir(const QString& startPath,
+                                              const QString& explicitOverride = QString());
 
     /**
      * @brief Synchronizes an open editor buffer with clangd via `textDocument/didOpen` or `textDocument/didChange`.
@@ -124,6 +159,22 @@ public:
      * @param sourceText Full current text of the editor buffer.
      */
     void syncDocument(const QString& filePath, const QString& sourceText);
+
+    /**
+     * @brief Closes an open document with clangd via `textDocument/didClose` and clears cached buffer state.
+     * @param filePath Local file path of the closed translation unit or header.
+     */
+    void closeDocument(const QString& filePath);
+
+    /**
+     * @brief Returns true when `filePath` is currently tracked as open (`didOpen` sent, not yet closed).
+     */
+    bool isDocumentOpen(const QString& filePath) const;
+
+    /**
+     * @brief Returns the latest synchronized LSP document version for `filePath`, or 0 if not open.
+     */
+    int documentVersion(const QString& filePath) const;
 
     /**
      * @brief Returns the most recently published diagnostics cached for `filePath`.
@@ -252,6 +303,20 @@ public:
     void shutdown() { stopServerProcess(); }
     /// Returns true when the underlying clangd child process is currently running.
     bool isRunning() const { return m_process && m_process->state() != QProcess::NotRunning; }
+    /// Returns true after the LSP server's `initialize` capabilities response has been received.
+    bool isInitialized() const { return m_serverInitialized; }
+    /// Returns current unconsumed byte count inside the bounded incoming JSON-RPC stream framer.
+    qsizetype bufferedBytes() const { return m_framer.bufferedBytes(); }
+    /// Returns OS process ID of the active clangd subprocess, or 0 when not running.
+    qint64 serverProcessId() const { return isRunning() ? m_process->processId() : 0; }
+
+    /**
+     * @brief Feeds raw `Content-Length` framed stdout bytes through the unified LSP message dispatcher.
+     *
+     * Used directly by `QProcess::readyReadStandardOutput` and exposed for deterministic offline
+     * protocol tests without requiring a live `clangd` subprocess.
+     */
+    void processRawOutput(const QByteArray& data);
 
     /**
      * @brief Splices a partial C++ condition expression into sourceCode right before targetLineOneBased.
@@ -303,15 +368,38 @@ signals:
                          const QVector<gridlock::core::ClangdLspClient::LspCompletionItem>& items);
 
     /**
+     * @brief Emitted asynchronously when a `requestHoverAsync` response arrives from `clangd`.
+     * @param markdown Extracted Markdown/plaintext hover documentation.
+     * @param globalPos Screen coordinates associated with the originating hover request.
+     */
+    void hoverResultReceived(const QString& markdown, const QPoint& globalPos);
+
+    /**
      * @brief Emitted when malformed, oversized, or corrupted JSON-RPC framing is rejected.
      */
     void protocolError(const QString& message);
 
+    /**
+     * @brief Emitted when the active clangd child process crashes or exits unexpectedly.
+     */
+    void serverExitedUnexpectedly(int exitCode);
+
 private:
+    static constexpr int kMaxCachedResponses = 128;
+
     struct PendingCompletion {
         quint64 seq = 0;  ///< Monotonic completion sequence number.
         QString filePath; ///< Canonical local file path for the request.
     };
+
+    struct PendingHover {
+        QPoint globalPos; ///< Global screen anchor associated with the async hover query.
+    };
+
+    /**
+     * @brief Resets transient protocol/session state after a crash or explicit server teardown.
+     */
+    void resetSessionState(bool clearDocumentTexts);
 
     /**
      * @brief Ensures the background clangd QProcess is started and LSP-initialized for `rootDir`.
@@ -346,17 +434,23 @@ private:
     QProcess* m_process = nullptr;                        ///< Persistent clangd stdio child process.
     JsonRpcFramer m_framer;                               ///< Bounded accumulator for incoming Content-Length frames.
     QVector<QByteArray> m_pendingOutboundFrames;          ///< Outbound LSP frames queued while clangd is starting.
-    bool m_initialized = false;                           ///< True after initialize/initialized handshake is queued or completed.
+    bool m_handshakeSent = false;                         ///< True after initialize/initialized handshake is queued or sent.
+    bool m_serverInitialized = false;                     ///< True after server capabilities reply to `initialize` arrives.
+    bool m_stoppingProcess = false;                       ///< Guards intentional shutdown from triggering unexpected-exit signals.
+    int m_initializeRequestId = -1;                       ///< JSON-RPC `id` of the active `initialize` request.
     int m_nextRequestId = 1;                              ///< Monotonically increasing JSON-RPC request identifier.
-    int m_documentVersion = 1;                            ///< Monotonically increasing virtual document version counter.
+    int m_documentVersion = 1;                            ///< Monotonically increasing document version counter.
     quint64 m_activeCompletionSeq = 0;                    ///< Monotonically increasing async completion sequence ID.
     int m_pendingCompletionRequestId = -1;                ///< JSON-RPC `id` of in-flight completion request (or -1).
     QString m_activeDocumentUri;                          ///< URI of the temporary virtual completion document.
     QString m_configuredWorkspaceRoot;                    ///< Explicitly configured workspace root directory.
+    QString m_configuredCompileCommandsDir;               ///< Explicitly configured `--compile-commands-dir` override.
     QString m_activeRootDir;                              ///< Active workspace root passed to `initialize`.
     QString m_activeCompileCommandsDir;                   ///< Active `--compile-commands-dir` directory (empty if none).
     QMap<int, PendingCompletion> m_pendingCompletions;    ///< In-flight async completion requests keyed by JSON-RPC `id`.
-    QMap<int, QJsonObject> m_completedResponses;          ///< Completed JSON-RPC responses indexed by integer `id`.
+    QMap<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
+    QMap<int, QJsonObject> m_completedResponses;          ///< Bounded cache of completed JSON-RPC responses indexed by `id`.
+    QVector<int> m_completedResponseOrder;                ///< Insertion order for evicting stale `m_completedResponses` entries.
     QMap<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.
     QMap<QString, QString> m_openDocumentTexts;           ///< Tracks canonical local file path -> latest synced buffer text.
     QMap<QString, QVector<LspDiagnostic>> m_latestDiagnostics; ///< Cached diagnostics per canonical local file path.

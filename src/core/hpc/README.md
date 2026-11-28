@@ -1,6 +1,6 @@
 # HPC Backends & Coordination (`src/core/hpc/`)
 
-Top-level backend abstractions (`IBackendCoordinator`, `HpcBackend`) and domain-grouped engines for GDB/MI3, DAP, LSP, cross-rank memory inspection, deadlock analysis, and process telemetry.
+Top-level backend abstractions (`IBackendCoordinator`, `HpcBackend`) and domain-grouped engines for GDB/MI3, DAP, cross-rank memory inspection, deadlock analysis, and process telemetry.
 
 ## Contents
 
@@ -13,7 +13,6 @@ Top-level backend abstractions (`IBackendCoordinator`, `HpcBackend`) and domain-
 - Subdirectories:
   - `gdb/`: Multi-rank `gdb` / `rocgdb` / `cuda-gdb` (`--interpreter=mi3`) orchestration, FIFO transport, pending-to-resolved GPU kernel breakpoint handling, AMDGPU wavefront/lane and register MI parser, inspection, command builders, and payload sanitizer.
   - `dap/`: Debug Adapter Protocol coordinator (`DapCoordinator`) for local, multi-rank, and remote DAP sessions.
-  - `lsp/`: JSON-RPC 2.0 `clangd` coordinator (`LspCoordinator`) for AST hover telemetry.
   - `memory/`: Linux `process_vm_readv` zero-copy reader, cross-rank differ, bounds validator, and CSV/binary exporter.
   - `analysis/`: Automated MPI collective/P2P deadlock analyzer (`DeadlockAnalyzer`) and deterministic `MockHpcBackend`.
   - `system/`: Linux `/proc` process/MPI-job scanner (`ProcessScanner`) and constant-rate MTU telemetry shaper (`TelemetryObfuscator`).
@@ -29,7 +28,7 @@ Top-level backend abstractions (`IBackendCoordinator`, `HpcBackend`) and domain-
 - **Native Domain Terminology**:
   - Class names, comments, and signals avoid external third-party debugger names per `agent.md`.
 - **Single-Responsibility Subdirectories**:
-  - Protocol adapters (`gdb/`, `dap/`, `lsp/`), Linux memory tools (`memory/`), analysis (`analysis/`), and OS probes (`system/`) remain cleanly partitioned rather than mixed flat in `src/core/hpc/`.
+  - Protocol adapters (`gdb/`, `dap/`), Linux memory tools (`memory/`), analysis (`analysis/`), and OS probes (`system/`) remain cleanly partitioned rather than mixed flat in `src/core/hpc/`. (Unified `clangd` LSP management lives in `src/core/utils/ClangdLspClient.{hpp,cpp}`.)
 
 ## Maintainer & Agent Notes
 

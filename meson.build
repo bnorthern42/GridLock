@@ -60,7 +60,7 @@ src_files = [
   'src/core/hpc/dap/DapCoordinator.cpp', 'src/core/hpc/dap/DapCoordinatorRequests.cpp', 'src/core/hpc/gdb/MiSanitizer.cpp',
   'src/core/hpc/system/TelemetryObfuscator.cpp', 'src/core/hpc/memory/MemoryExporter.cpp',
   'src/core/hpc/memory/MemoryDiffer.cpp', 'src/core/managers/ConfigManager.cpp', 'src/core/managers/ConfigManagerToml.cpp', 'src/core/managers/ConfigManagerWorkspace.cpp',
-  'src/core/managers/SessionManager.cpp', 'src/core/hpc/lsp/LspCoordinator.cpp',
+  'src/core/managers/SessionManager.cpp',
   'src/core/hpc/analysis/DeadlockAnalyzer.cpp', 'src/core/hpc/system/ProcessScanner.cpp',
   'src/ui/MainWindow.cpp', 'src/ui/MainWindowLifecycle.cpp', 'src/ui/MainWindowWorkspace.cpp',
   'src/ui/MainWindowToolbar.cpp', 'src/ui/MainWindowNavigation.cpp', 'src/ui/MainWindowBinaryNav.cpp',
@@ -100,7 +100,7 @@ src_files = [
 moc_headers = [
   'src/GridLockApp.hpp', 'src/core/hpc/gdb/GdbRankCoordinator.hpp',
   'src/core/hpc/dap/DapCoordinator.hpp', 'src/core/hpc/system/TelemetryObfuscator.hpp',
-  'src/core/hpc/analysis/DeadlockAnalyzer.hpp', 'src/core/hpc/lsp/LspCoordinator.hpp',
+  'src/core/hpc/analysis/DeadlockAnalyzer.hpp',
   'src/ui/MainWindow.hpp', 'src/ui/views/ServerRackView.hpp',
   'src/ui/views/SourceCodeView.hpp', 'src/ui/views/EditorSyntaxHighlighter.hpp',
   'src/ui/views/CsvTablePreviewWidget.hpp',
@@ -209,7 +209,7 @@ test('coordinator_tests', gridlock_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 lsp_test_src = [
   'tests/hpc/test_lsp.cpp',
-  'src/core/hpc/lsp/LspCoordinator.cpp', 'src/core/utils/ClangdLspNavigation.cpp',
+  'src/core/utils/ClangdLspClient.cpp', 'src/core/utils/ClangdLspNavigation.cpp',
   'src/core/managers/ConfigManager.cpp', 'src/core/managers/ConfigManagerToml.cpp', 'src/core/managers/ConfigManagerWorkspace.cpp', 'src/ui/views/SourceCodeView.cpp', 'src/ui/views/SourceCodeViewInteraction.cpp',
   'src/ui/views/EditorSyntaxHighlighter.cpp', 'src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp',
   'src/ui/widgets/InlineFindBar.cpp'
@@ -217,7 +217,7 @@ lsp_test_src = [
 
 lsp_test_moc_headers = [
   'tests/hpc/test_lsp.hpp',
-  'src/core/hpc/lsp/LspCoordinator.hpp', 'src/core/utils/ClangdLspClient.hpp',
+  'src/core/utils/ClangdLspClient.hpp',
   'src/ui/views/SourceCodeView.hpp', 'src/ui/views/EditorSyntaxHighlighter.hpp',
   'src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp', 'src/ui/widgets/InlineFindBar.hpp'
 ]
@@ -280,7 +280,7 @@ ui_test_src = [
   'src/core/hpc/analysis/DeadlockAnalyzer.cpp', 'src/core/hpc/system/ProcessScanner.cpp', 'src/core/hpc/dap/DapCoordinator.cpp', 'src/core/hpc/dap/DapCoordinatorRequests.cpp',
   'src/core/hpc/memory/NativeMemoryReader.cpp', 'src/core/hpc/memory/MemoryExporter.cpp',
   'src/core/hpc/memory/MemoryDiffer.cpp', 'src/core/managers/ConfigManager.cpp', 'src/core/managers/ConfigManagerToml.cpp', 'src/core/managers/ConfigManagerWorkspace.cpp',
-  'src/core/managers/SessionManager.cpp', 'src/core/hpc/lsp/LspCoordinator.cpp',
+  'src/core/managers/SessionManager.cpp',
   'src/ui/views/MemView.cpp', 'src/ui/views/MemViewRender.cpp', 'src/ui/views/MemoryProfilerWidget.cpp', 'src/ui/views/MemoryProfilerChart.cpp', 'src/ui/views/RegisterView.cpp',
   'src/ui/dialogs/preferences/PreferencesDialog.cpp', 'src/ui/dialogs/preferences/PreferencesDialogChrome.cpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.cpp', 'src/ui/dialogs/preferences/EditingBehaviorPages.cpp', 'src/ui/dialogs/preferences/ShortcutItemDelegate.cpp',
   'src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp', 'src/ui/dialogs/preferences/DebuggerSettingsPage.cpp', 'src/ui/dialogs/preferences/HpcSettingsPages.cpp', 'src/ui/dialogs/preferences/SlurmBatchParser.cpp', 'src/ui/dialogs/preferences/TerminalDocsetsPages.cpp', 'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
@@ -310,7 +310,7 @@ ui_test_moc_headers = [
   'src/ui/widgets/MpiDiagnosticsWidget.hpp', 'src/ui/GdbConsoleWidget.hpp',
   'src/core/hpc/gdb/GdbRankCoordinator.hpp', 'src/core/hpc/analysis/DeadlockAnalyzer.hpp',
   'src/core/hpc/dap/DapCoordinator.hpp', 'src/core/hpc/IBackendCoordinator.hpp',
-  'src/core/hpc/lsp/LspCoordinator.hpp', 'src/ui/views/MemView.hpp', 'src/ui/views/MemoryProfilerWidget.hpp',
+  'src/ui/views/MemView.hpp', 'src/ui/views/MemoryProfilerWidget.hpp',
   'src/ui/views/RegisterView.hpp', 'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp', 'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.hpp', 'src/ui/dialogs/preferences/HpcSettingsPages.hpp', 'src/ui/dialogs/preferences/TerminalDocsetsPages.hpp', 'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
   'src/core/plugins/PluginHostBridge.hpp', 'src/core/plugins/PluginInstaller.hpp', 'src/core/plugins/PluginManager.hpp',

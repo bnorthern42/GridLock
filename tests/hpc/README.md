@@ -11,7 +11,7 @@ Targeted unit and integration suites for multi-rank GDB/MI3 coordination, MI par
 - `test_sanitizer.hpp`, `test_sanitizer.cpp` (`sanitizer_tests`):
   - Exercises `MiSanitizer` length truncation, MI brace/bracket recursion depth caps, and ASCII control-character escaping.
 - `test_lsp.hpp`, `test_lsp.cpp` (`lsp_tests`):
-  - Tests `LspCoordinator` `Content-Length` stdio framing, fragmented JSON-RPC packets, initialization replies, and hover markdown extraction.
+  - Tests the unified `ClangdLspClient` (`JsonRpcFramer` `Content-Length` framing, fragmented JSON-RPC packets, initialization replies, async hover markdown extraction, `didOpen`/`didChange`/`didClose` document lifecycle, crash recovery, missing-binary graceful degradation, `compile_commands.json` precedence, diagnostics, completion, and cross-file navigation/rename).
 - `test_hpc_memory.hpp`, `test_hpc_memory.cpp` (`hpc_memory_tests`):
   - Forks a local child process and verifies `NativeMemoryReader` (`process_vm_readv`) double-array reads directly from child virtual memory.
 - `test_memory_export.hpp`, `test_memory_export.cpp` (`memory_export_tests`):

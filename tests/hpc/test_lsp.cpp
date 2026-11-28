@@ -8,6 +8,8 @@
 
 #include "test_lsp.hpp"
 
+#include <csignal>
+
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -20,15 +22,14 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
-#include "../../src/core/hpc/lsp/LspCoordinator.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
-#include "../../src/core/utils/ClangdLspClient.cpp"
+#include "../../src/core/utils/ClangdLspClient.hpp"
 #include "../../src/ui/views/SourceCodeView.hpp"
 
 using namespace gridlock::core;
 
 /**
- * @brief Verifies that formatMessage encodes valid Content-Length headers and compact JSON.
+ * @brief Verifies that encodeLspMessage encodes valid Content-Length headers and compact JSON.
  */
 void TestLspCoordinator::testMessageFraming() {
     QJsonObject dummyPayload;
@@ -37,7 +38,7 @@ void TestLspCoordinator::testMessageFraming() {
     dummyPayload["method"] = "initialize";
 
     // Format message with HTTP-like Content-Length header.
-    QByteArray result = LspCoordinator::formatMessage(dummyPayload);
+    QByteArray result = ClangdLspClient::encodeLspMessage(dummyPayload);
 
     QByteArray expectedJson = QJsonDocument(dummyPayload).toJson(QJsonDocument::Compact);
     QByteArray expectedHeader = QString("Content-Length: %1\r\n\r\n").arg(expectedJson.size()).toUtf8();
@@ -60,7 +61,7 @@ void TestLspCoordinator::testLspParser_data() {
     QJsonObject resultObj;
     resultObj["capabilities"] = QJsonObject();
     initResult["result"] = resultObj;
-    QByteArray initBytes = LspCoordinator::formatMessage(initResult);
+    QByteArray initBytes = ClangdLspClient::encodeLspMessage(initResult);
 
     QTest::newRow("Initialize") << QString::fromUtf8(initBytes) << QString("INITIALIZED");
 
@@ -73,39 +74,39 @@ void TestLspCoordinator::testLspParser_data() {
     hContents["value"] = "int main()";
     hResult["contents"] = hContents;
     hoverResult["result"] = hResult;
-    QByteArray hoverBytes = LspCoordinator::formatMessage(hoverResult);
+    QByteArray hoverBytes = ClangdLspClient::encodeLspMessage(hoverResult);
 
     QTest::newRow("Hover") << QString::fromUtf8(hoverBytes) << QString("int main()");
 }
 
 /**
- * @brief Tests coordinator state changes and hover signal dispatches from raw output.
+ * @brief Tests unified client state changes and async hover signal dispatches from raw output.
  */
 void TestLspCoordinator::testLspParser() {
     QFETCH(QString, rawStandardOutput);
     QFETCH(QString, expectedExtraction);
 
-    LspCoordinator coordinator;
-    QSignalSpy spy(&coordinator, &LspCoordinator::hoverResultReceived);
+    ClangdLspClient client;
+    QSignalSpy spy(&client, &ClangdLspClient::hoverResultReceived);
 
     if (expectedExtraction == "INITIALIZED") {
-        coordinator.processRawOutput(rawStandardOutput.toUtf8());
-        QVERIFY(coordinator.isInitialized());
+        client.processRawOutput(rawStandardOutput.toUtf8());
+        QVERIFY(client.isInitialized());
     } else {
-        // Initialize first so subsequent requestHover call is not ignored.
+        // Initialize first so subsequent requestHoverAsync call is accepted.
         QJsonObject initResult;
         initResult["jsonrpc"] = "2.0";
         initResult["id"] = 1;
         QJsonObject resultObj;
         resultObj["capabilities"] = QJsonObject();
         initResult["result"] = resultObj;
-        coordinator.processRawOutput(LspCoordinator::formatMessage(initResult));
+        client.processRawOutput(ClangdLspClient::encodeLspMessage(initResult));
 
         // Advance sequence IDs to match test vector.
-        coordinator.requestHover("dummy.cpp", 1, 1, QPoint(10, 10)); // Request ID 1
-        coordinator.requestHover("dummy.cpp", 1, 1, QPoint(10, 10)); // Request ID 2
+        QCOMPARE(client.requestHoverAsync("dummy.cpp", 1, 1, QPoint(10, 10)), 1);
+        QCOMPARE(client.requestHoverAsync("dummy.cpp", 1, 1, QPoint(10, 10)), 2);
 
-        coordinator.processRawOutput(rawStandardOutput.toUtf8());
+        client.processRawOutput(rawStandardOutput.toUtf8());
 
         // Verify hover tooltip content extracted.
         QCOMPARE(spy.count(), 1);
@@ -118,20 +119,20 @@ void TestLspCoordinator::testLspParser() {
  * @brief Tests reassembly when an LSP response packet is split across chunk boundaries.
  */
 void TestLspCoordinator::testFragmentedStream() {
-    LspCoordinator coordinator;
-    QSignalSpy spy(&coordinator, &LspCoordinator::hoverResultReceived);
+    ClangdLspClient client;
+    QSignalSpy spy(&client, &ClangdLspClient::hoverResultReceived);
 
-    // Initialize coordinator session.
+    // Initialize client session.
     QJsonObject initResult;
     initResult["jsonrpc"] = "2.0";
     initResult["id"] = 1;
     QJsonObject resultObj;
     resultObj["capabilities"] = QJsonObject();
     initResult["result"] = resultObj;
-    coordinator.processRawOutput(LspCoordinator::formatMessage(initResult));
+    client.processRawOutput(ClangdLspClient::encodeLspMessage(initResult));
 
     // Send hover request to expect ID=1.
-    coordinator.requestHover("dummy.cpp", 1, 1, QPoint(10, 10));
+    QCOMPARE(client.requestHoverAsync("dummy.cpp", 1, 1, QPoint(10, 10)), 1);
 
     QJsonObject hoverResult;
     hoverResult["jsonrpc"] = "2.0";
@@ -142,7 +143,7 @@ void TestLspCoordinator::testFragmentedStream() {
     hResult["contents"] = hContents;
     hoverResult["result"] = hResult;
 
-    QByteArray fullBytes = LspCoordinator::formatMessage(hoverResult);
+    QByteArray fullBytes = ClangdLspClient::encodeLspMessage(hoverResult);
 
     // Split the stream in half across two writes.
     int splitPoint = fullBytes.size() / 2;
@@ -150,11 +151,11 @@ void TestLspCoordinator::testFragmentedStream() {
     QByteArray frag2 = fullBytes.mid(splitPoint);
 
     // Fragment 1 should not trigger hover result.
-    coordinator.processRawOutput(frag1);
+    client.processRawOutput(frag1);
     QCOMPARE(spy.count(), 0);
 
     // Fragment 2 completes the message and triggers delivery.
-    coordinator.processRawOutput(frag2);
+    client.processRawOutput(frag2);
     QCOMPARE(spy.count(), 1);
 
     QList<QVariant> arguments = spy.takeFirst();
@@ -165,50 +166,47 @@ void TestLspCoordinator::testFragmentedStream() {
  * @brief Verifies hover parsing across object, string, and array content representations.
  */
 void TestLspCoordinator::testLspHoverParsing() {
-    LspCoordinator coordinator;
-    QSignalSpy spy(&coordinator, &LspCoordinator::hoverResultReceived);
+    ClangdLspClient client;
+    QSignalSpy spy(&client, &ClangdLspClient::hoverResultReceived);
 
-    // Initialize coordinator.
+    // Initialize client.
     QJsonObject initResult;
     initResult["jsonrpc"] = "2.0";
     initResult["id"] = 1;
     QJsonObject resultObj;
     resultObj["capabilities"] = QJsonObject();
     initResult["result"] = resultObj;
-    coordinator.processRawOutput(LspCoordinator::formatMessage(initResult));
+    client.processRawOutput(ClangdLspClient::encodeLspMessage(initResult));
 
     // 1. Object Test (MarkedString / MarkupContent with kind="markdown")
-    //    Validates extraction of `contents.value` from structured MarkupContent payloads.
-    coordinator.requestHover("dummy.cpp", 1, 1, QPoint(10, 10));
+    QCOMPARE(client.requestHoverAsync("dummy.cpp", 1, 1, QPoint(10, 10)), 1);
     QJsonObject hoverObj;
     hoverObj["jsonrpc"] = "2.0";
-    hoverObj["id"] = 1; 
+    hoverObj["id"] = 1;
     QJsonObject hResultObj;
     QJsonObject hContentsObj;
     hContentsObj["kind"] = "markdown";
     hContentsObj["value"] = "Object Markdown";
     hResultObj["contents"] = hContentsObj;
     hoverObj["result"] = hResultObj;
-    coordinator.processRawOutput(LspCoordinator::formatMessage(hoverObj));
+    client.processRawOutput(ClangdLspClient::encodeLspMessage(hoverObj));
     QCOMPARE(spy.count(), 1);
     QCOMPARE(spy.takeFirst().at(0).toString(), QString("Object Markdown"));
 
     // 2. String Test (raw string contents)
-    //    Validates legacy LSP plain-string `contents` payloads.
-    coordinator.requestHover("dummy.cpp", 2, 2, QPoint(20, 20));
+    QCOMPARE(client.requestHoverAsync("dummy.cpp", 2, 2, QPoint(20, 20)), 2);
     QJsonObject hoverStr;
     hoverStr["jsonrpc"] = "2.0";
     hoverStr["id"] = 2;
     QJsonObject hResultStr;
     hResultStr["contents"] = "String Markdown";
     hoverStr["result"] = hResultStr;
-    coordinator.processRawOutput(LspCoordinator::formatMessage(hoverStr));
+    client.processRawOutput(ClangdLspClient::encodeLspMessage(hoverStr));
     QCOMPARE(spy.count(), 1);
     QCOMPARE(spy.takeFirst().at(0).toString(), QString("String Markdown"));
 
     // 3. Array Test (array of strings and objects joined by newlines)
-    //    Validates MarkedString[] concatenation across heterogeneous array entries.
-    coordinator.requestHover("dummy.cpp", 3, 3, QPoint(30, 30));
+    QCOMPARE(client.requestHoverAsync("dummy.cpp", 3, 3, QPoint(30, 30)), 3);
     QJsonObject hoverArr;
     hoverArr["jsonrpc"] = "2.0";
     hoverArr["id"] = 3;
@@ -221,7 +219,7 @@ void TestLspCoordinator::testLspHoverParsing() {
     hContentsArr.append(objVal);
     hResultArr["contents"] = hContentsArr;
     hoverArr["result"] = hResultArr;
-    coordinator.processRawOutput(LspCoordinator::formatMessage(hoverArr));
+    client.processRawOutput(ClangdLspClient::encodeLspMessage(hoverArr));
     QCOMPARE(spy.count(), 1);
     QCOMPARE(spy.takeFirst().at(0).toString().trimmed(), QString("Array String\nArray Object"));
 
@@ -239,20 +237,21 @@ void TestLspCoordinator::testLspHoverParsing() {
         });
     {
         gridlock::core::ConfigManager::instance().setGlobalClangdPath(QStringLiteral("/bin/cat"));
-        LspCoordinator deadLsp;
-        deadLsp.start(QStringLiteral("/tmp/nonexistent_test.cpp"));
+        ClangdLspClient deadLsp;
+        deadLsp.syncDocument(QStringLiteral("/tmp/nonexistent_test.cpp"), QStringLiteral("int main() {}"));
         QTest::qWait(30);
-        if (auto* proc = deadLsp.findChild<QProcess*>()) {
-            proc->QIODevice::close();
-            deadLsp.didOpen(QStringLiteral("/tmp/nonexistent_test.cpp"), QStringLiteral("int main() {}"));
-            deadLsp.requestHover(QStringLiteral("/tmp/nonexistent_test.cpp"), 1, 1, QPoint(0, 0));
+        if (deadLsp.serverProcessId() > 0) {
+            ::kill(static_cast<pid_t>(deadLsp.serverProcessId()), SIGKILL);
+            QTest::qWait(40);
         }
-        deadLsp.stop();
+        deadLsp.requestHoverAsync(QStringLiteral("/tmp/nonexistent_test.cpp"), 1, 1, QPoint(0, 0));
+        deadLsp.shutdown();
+
         gridlock::core::ConfigManager::instance().setGlobalClangdPath(QStringLiteral("/nonexistent/clangd_missing_bin"));
-        LspCoordinator missingLsp;
-        missingLsp.start(QStringLiteral("/tmp/nonexistent_test.cpp"));
-        missingLsp.didOpen(QStringLiteral("/tmp/nonexistent_test.cpp"), QStringLiteral("int main() {}"));
-        missingLsp.stop();
+        ClangdLspClient missingLsp;
+        missingLsp.syncDocument(QStringLiteral("/tmp/nonexistent_test.cpp"), QStringLiteral("int main() {}"));
+        QVERIFY(!missingLsp.isRunning());
+        missingLsp.shutdown();
         gridlock::core::ConfigManager::instance().setGlobalClangdPath(QStringLiteral("clangd"));
     }
     qInstallMessageHandler(prevHandler);
@@ -472,21 +471,21 @@ void TestLspCoordinator::testBoundedJsonRpcFramerAndCompileCommands() {
     QCOMPARE(resBufCap.errors.size(), 1);
     QCOMPARE(framer.bufferedBytes(), 0);
 
-    // 2. LspCoordinator end-to-end Content-Length: 0 + oversized rejection with protocolError signal.
-    LspCoordinator coord;
-    QSignalSpy errSpy(&coord, &LspCoordinator::protocolError);
+    // 2. ClangdLspClient end-to-end Content-Length: 0 + oversized rejection with protocolError signal.
+    ClangdLspClient client;
+    QSignalSpy errSpy(&client, &ClangdLspClient::protocolError);
     QJsonObject initResult;
     initResult["jsonrpc"] = "2.0";
     initResult["id"] = 1;
     initResult["result"] = QJsonObject{{"capabilities", QJsonObject()}};
-    coord.processRawOutput(QByteArray("Content-Length: 0\r\n\r\n") + LspCoordinator::formatMessage(initResult));
-    QVERIFY(coord.isInitialized());
+    client.processRawOutput(QByteArray("Content-Length: 0\r\n\r\n") + ClangdLspClient::encodeLspMessage(initResult));
+    QVERIFY(client.isInitialized());
     QCOMPARE(errSpy.count(), 0);
-    coord.processRawOutput("Content-Length: 33554432\r\n\r\n");
+    client.processRawOutput("Content-Length: 33554432\r\n\r\n");
     QCOMPARE(errSpy.count(), 1);
-    QCOMPARE(coord.bufferedBytes(), 0);
+    QCOMPARE(client.bufferedBytes(), 0);
 
-    // 3. LspCoordinator::resolveCompileCommandsDir precedence: explicit -> builddir/ -> build/ -> root -> missing.
+    // 3. ClangdLspClient::discoverCompileCommandsDir precedence: explicit -> builddir/ -> build/ -> root -> missing.
     QTemporaryDir tmpRoot;
     QVERIFY(tmpRoot.isValid());
     const QString root = tmpRoot.path();
@@ -504,30 +503,99 @@ void TestLspCoordinator::testBoundedJsonRpcFramerAndCompileCommands() {
     };
     QVERIFY(touch(srcFile));
 
-    // Missing compile_commands.json anywhere in tmpRoot returns empty string (unless an ancestor on host has one, check isolated dir only when none).
-    const QString missingResult = LspCoordinator::resolveCompileCommandsDir(srcFile);
+    // Missing compile_commands.json anywhere in tmpRoot returns empty string (or outside tmpRoot if host ancestor has one).
+    const QString missingResult = ClangdLspClient::discoverCompileCommandsDir(srcFile);
     QVERIFY(missingResult.isEmpty() || !missingResult.startsWith(root));
 
     // Root fallback.
     QVERIFY(touch(root + QStringLiteral("/compile_commands.json")));
-    QCOMPARE(QFileInfo(LspCoordinator::resolveCompileCommandsDir(srcFile)).canonicalFilePath(),
+    QCOMPARE(QFileInfo(ClangdLspClient::discoverCompileCommandsDir(srcFile)).canonicalFilePath(),
              QFileInfo(root).canonicalFilePath());
 
     // CMake build/ takes precedence over root.
     QVERIFY(touch(buildPath + QStringLiteral("/compile_commands.json")));
-    QCOMPARE(QFileInfo(LspCoordinator::resolveCompileCommandsDir(srcFile)).canonicalFilePath(),
+    QCOMPARE(QFileInfo(ClangdLspClient::discoverCompileCommandsDir(srcFile)).canonicalFilePath(),
              QFileInfo(buildPath).canonicalFilePath());
 
     // Meson builddir/ takes precedence over build/.
     QVERIFY(touch(builddirPath + QStringLiteral("/compile_commands.json")));
-    QCOMPARE(QFileInfo(LspCoordinator::resolveCompileCommandsDir(srcFile)).canonicalFilePath(),
+    QCOMPARE(QFileInfo(ClangdLspClient::discoverCompileCommandsDir(srcFile)).canonicalFilePath(),
              QFileInfo(builddirPath).canonicalFilePath());
 
     // Explicit override takes precedence over builddir/.
     QVERIFY(touch(customPath + QStringLiteral("/compile_commands.json")));
-    coord.setCompileCommandsDir(customPath);
-    QCOMPARE(QFileInfo(LspCoordinator::resolveCompileCommandsDir(srcFile, coord.compileCommandsDir())).canonicalFilePath(),
+    client.setCompileCommandsDir(customPath);
+    QCOMPARE(QFileInfo(ClangdLspClient::discoverCompileCommandsDir(srcFile, client.compileCommandsDir())).canonicalFilePath(),
              QFileInfo(customPath).canonicalFilePath());
+}
+
+void TestLspCoordinator::testUnifiedLifecycleAndCrashRecovery() {
+    struct ClangdPathGuard {
+        QString previous = ConfigManager::instance().getGlobalClangdPath();
+        ~ClangdPathGuard() { ConfigManager::instance().setGlobalClangdPath(previous); }
+    } guard;
+
+    // 1. Pre-check rejects nonexistent configured binary cleanly without spawning a process.
+    QVERIFY(ClangdLspClient::resolveClangdExecutable(QStringLiteral("/nonexistent/gridlock_missing_clangd")).isEmpty());
+    ConfigManager::instance().setGlobalClangdPath(QStringLiteral("/nonexistent/gridlock_missing_clangd"));
+    {
+        ClangdLspClient missingClient;
+        missingClient.syncDocument(QStringLiteral("/tmp/gridlock_missing_test.cpp"), QStringLiteral("int main() { return 0; }\n"));
+        QVERIFY(!missingClient.isRunning());
+        QVERIFY(!missingClient.isDocumentOpen(QStringLiteral("/tmp/gridlock_missing_test.cpp")));
+        QCOMPARE(missingClient.requestDocumentCompletionAsync(
+                     QStringLiteral("/tmp/gridlock_missing_test.cpp"), QStringLiteral("int x = 0;"), 0, 10),
+                 static_cast<quint64>(0));
+    }
+
+    // 2. Single-process didOpen -> didChange -> didClose lifecycle + unexpected exit crash recovery.
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    const QString docA = wsDir.filePath(QStringLiteral("alpha.cpp"));
+    const QString docB = wsDir.filePath(QStringLiteral("beta.cpp"));
+    { QFile f(docA); QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text)); f.write("int a = 1;\n"); }
+    { QFile f(docB); QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text)); f.write("int b = 2;\n"); }
+
+    // Use /bin/cat as a deterministic long-lived stdio sink so the test runs identically even without clangd installed.
+    ConfigManager::instance().setGlobalClangdPath(QStringLiteral("/bin/cat"));
+    ClangdLspClient client;
+    client.setWorkspaceRoot(wsDir.path());
+    QVERIFY(QTest::qWaitFor([&]() { return client.isRunning() && client.serverProcessId() > 0; }, 1000));
+    const qint64 firstPid = client.serverProcessId();
+    QVERIFY(firstPid > 0);
+
+    // didOpen followed by didChange bumps version and reuses the single server process (no duplicate daemon).
+    client.syncDocument(docA, QStringLiteral("int a = 1;\n"));
+    QVERIFY(client.isDocumentOpen(docA));
+    const int ver1 = client.documentVersion(docA);
+    QVERIFY(ver1 > 0);
+
+    client.syncDocument(docA, QStringLiteral("int a = 2;\n"));
+    QVERIFY(client.documentVersion(docA) > ver1);
+    client.syncDocument(docB, QStringLiteral("int b = 3;\n"));
+    QVERIFY(client.isDocumentOpen(docB));
+    QCOMPARE(client.serverProcessId(), firstPid);
+
+    // didClose clears open-document tracking without tearing down the shared daemon.
+    client.closeDocument(docA);
+    QVERIFY(!client.isDocumentOpen(docA));
+    QVERIFY(client.isDocumentOpen(docB));
+    QCOMPARE(client.serverProcessId(), firstPid);
+
+    // Simulate an unexpected server crash and verify clean state reset + transparent restart on next syncDocument.
+    QSignalSpy crashSpy(&client, &ClangdLspClient::serverExitedUnexpectedly);
+    ::kill(static_cast<pid_t>(firstPid), SIGKILL);
+    QVERIFY(crashSpy.wait(2000));
+    QVERIFY(!client.isRunning());
+    QVERIFY(!client.isInitialized());
+    QVERIFY(!client.isDocumentOpen(docB));
+
+    client.syncDocument(docB, QStringLiteral("int b = 4;\n"));
+    QVERIFY(QTest::qWaitFor([&]() { return client.isRunning() && client.serverProcessId() > 0; }, 1000));
+    QVERIFY(client.serverProcessId() != firstPid);
+    QVERIFY(client.isDocumentOpen(docB));
+    client.shutdown();
+    QVERIFY(!client.isRunning());
 }
 
 QTEST_MAIN(TestLspCoordinator)

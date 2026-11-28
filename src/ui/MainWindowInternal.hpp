@@ -34,7 +34,6 @@ class PlainJaneTooltip;
 }  // namespace gridlock
 
 namespace gridlock::core {
-class LspCoordinator;
 class HpcBackend;
 class DeadlockAnalyzer;
 }  // namespace gridlock::core

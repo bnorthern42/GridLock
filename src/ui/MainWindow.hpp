@@ -460,7 +460,6 @@ private:
     // Backend Coordinators, Rank Caches & Modeless Tool Dialogs
     IBackendCoordinator* m_coordinator = nullptr;
     IBackendCoordinator* m_ownedCoordinator = nullptr;
-    gridlock::core::LspCoordinator* m_lspCoordinator = nullptr;
     PlainJaneTooltip* m_plainJaneTooltip = nullptr;
     gridlock::core::HpcBackend* m_hpcBackend = nullptr;
     gridlock::core::DeadlockAnalyzer* m_deadlockAnalyzer = nullptr;

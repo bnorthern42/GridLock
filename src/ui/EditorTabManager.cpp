@@ -259,6 +259,9 @@ void EditorTabManager::closeTabUnchecked(int index) {
     const QString path = w->property("absolutePath").toString();
     if (qobject_cast<SourceCodeView*>(w)) {
         m_openFiles.remove(path);
+        if (!path.isEmpty()) {
+            gridlock::core::ClangdLspClient::instance().closeDocument(path);
+        }
     } else if (m_openPreviewTabs.value(path) == w) {
         m_openPreviewTabs.remove(path);
     }

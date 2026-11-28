@@ -39,7 +39,6 @@
 #include "../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../core/hpc/dap/DapCoordinator.hpp"
 #include "../core/hpc/gdb/GdbRankCoordinator.hpp"
-#include "../core/hpc/lsp/LspCoordinator.hpp"
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ShortcutManager.hpp"
 #include "../core/managers/ThemeManager.hpp"
@@ -363,7 +362,6 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     // Synchronously disconnect and reap active debug/MPI sessions and embedded terminal PTY before dock teardown.
     shutdownActiveSessionSync();
     if (m_terminalDock) m_terminalDock->shutdownTerminalSession();
-    if (m_lspCoordinator) { QObject::disconnect(m_lspCoordinator, nullptr, this, nullptr); m_lspCoordinator->stop(); }
     if (m_editorTabManager) QObject::disconnect(m_editorTabManager, nullptr, this, nullptr);
     QObject::disconnect(&gridlock::core::ClangdLspClient::instance(), nullptr, this, nullptr);
     gridlock::core::ClangdLspClient::instance().shutdown();

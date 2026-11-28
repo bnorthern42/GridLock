@@ -9,6 +9,8 @@
 
 #include "ClangdLspClient.hpp"
 #include "ClangdLspScopeAnalyzer.hpp"
+#include "ClangdLspTextHelpers.hpp"
+#include "../managers/ConfigManager.hpp"
 
 #include <algorithm>
 
@@ -52,6 +54,26 @@ ClangdLspClient::~ClangdLspClient() {
     }
 }
 
+void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
+    m_handshakeSent = false;
+    m_serverInitialized = false;
+    m_initializeRequestId = -1;
+    m_framer.clear();
+    m_pendingOutboundFrames.clear();
+    m_activeDocumentUri.clear();
+    m_pendingCompletions.clear();
+    m_pendingHovers.clear();
+    m_pendingCompletionRequestId = -1;
+    m_completedResponses.clear();
+    m_completedResponseOrder.clear();
+    m_openDocumentVersions.clear();
+    if (clearDocumentTexts) {
+        m_activeRootDir.clear();
+        m_activeCompileCommandsDir.clear();
+        m_openDocumentTexts.clear();
+    }
+}
+
 /**
  * @brief Gracefully stops and deallocates any running clangd child process.
  *
@@ -59,6 +81,7 @@ ClangdLspClient::~ClangdLspClient() {
  * and clears cached document version state so subsequent workspaces start cleanly.
  */
 void ClangdLspClient::stopServerProcess() {
+    m_stoppingProcess = true;
     if (m_process) {
         m_process->disconnect(this);
         if (m_process->state() != QProcess::NotRunning) {
@@ -71,14 +94,33 @@ void ClangdLspClient::stopServerProcess() {
         delete m_process;
         m_process = nullptr;
     }
-    m_initialized = false;
-    m_framer.clear();
-    m_activeDocumentUri.clear();
-    m_activeRootDir.clear();
-    m_activeCompileCommandsDir.clear();
-    m_completedResponses.clear();
-    m_openDocumentVersions.clear();
-    m_openDocumentTexts.clear();
+    resetSessionState(true);
+    m_stoppingProcess = false;
+}
+
+QString ClangdLspClient::resolveClangdExecutable(const QString& configuredPath) {
+    QString candidate = configuredPath.trimmed();
+    if (candidate.isEmpty()) {
+        candidate = ConfigManager::instance().getGlobalClangdPath().trimmed();
+    }
+    if (candidate.isEmpty()) {
+        candidate = QStringLiteral("clangd");
+    }
+    // Explicit path with directory separator must exist and be executable before spawning QProcess.
+    if (candidate.contains(QLatin1Char('/'))) {
+        const QFileInfo fi(candidate);
+        if (fi.exists() && fi.isFile() && fi.isExecutable()) {
+            return fi.absoluteFilePath();
+        }
+        return {};
+    }
+    QString resolved = QStandardPaths::findExecutable(candidate);
+    if (resolved.isEmpty() && candidate == QStringLiteral("clangd")) {
+        resolved = QStandardPaths::findExecutable(
+            QStringLiteral("clangd"),
+            {QStringLiteral("/usr/bin"), QStringLiteral("/usr/local/bin"), QStringLiteral("/llvm/bin")});
+    }
+    return resolved;
 }
 
 /**
@@ -133,10 +175,10 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
                                 rawRoot.startsWith(m_configuredWorkspaceRoot + QLatin1Char('/'))))
                                   ? m_configuredWorkspaceRoot
                                   : rawRoot;
-    const QString ccDir = discoverCompileCommandsDir(cleanRoot);
+    const QString ccDir = discoverCompileCommandsDir(cleanRoot, m_configuredCompileCommandsDir);
 
     // Reuse active or starting clangd daemon unless the compilation database or workspace root changed or vanished.
-    if (m_process && m_process->state() != QProcess::NotRunning && m_initialized) {
+    if (m_process && m_process->state() != QProcess::NotRunning && m_handshakeSent) {
         const bool ccChanged = (ccDir != m_activeCompileCommandsDir);
         const bool rootOutside = (!m_activeRootDir.isEmpty() && cleanRoot != m_activeRootDir &&
                                   !cleanRoot.startsWith(m_activeRootDir + QLatin1Char('/')));
@@ -147,25 +189,34 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         stopServerProcess();
     }
 
-    // Locate clangd executable on PATH or standard system toolchain locations.
-    QString clangdBin = QStandardPaths::findExecutable(QStringLiteral("clangd"));
+    // Verify configured or PATH clangd binary exists before allocating or starting QProcess.
+    const QString clangdBin = resolveClangdExecutable();
     if (clangdBin.isEmpty()) {
-        clangdBin = QStandardPaths::findExecutable(
-            QStringLiteral("clangd"),
-            {QStringLiteral("/usr/bin"), QStringLiteral("/usr/local/bin"), QStringLiteral("/llvm/bin")});
+        return false;
     }
-    if (clangdBin.isEmpty()) return false;
 
-    // Lazily allocate the persistent QProcess and wire asynchronous stdout notification pumping.
+    // Lazily allocate the persistent QProcess and wire asynchronous stdout and crash recovery signals.
     if (!m_process) {
         m_process = new QProcess();
         m_process->setProcessChannelMode(QProcess::SeparateChannels);
         QObject::connect(m_process, &QProcess::started, this, [this]() {
             flushPendingOutbound();
         });
-        // Pump asynchronous `textDocument/publishDiagnostics` and completion frames whenever stdout arrives.
         QObject::connect(m_process, &QProcess::readyReadStandardOutput, this, [this]() {
             drainIncomingMessages();
+        });
+        QObject::connect(m_process,
+                         QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                         this, [this](int exitCode, QProcess::ExitStatus) {
+                             if (m_stoppingProcess) return;
+                             resetSessionState(false);
+                             emit serverExitedUnexpectedly(exitCode);
+                         });
+        QObject::connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
+            if (m_stoppingProcess) return;
+            if (err == QProcess::FailedToStart || err == QProcess::Crashed) {
+                resetSessionState(false);
+            }
         });
         // Guarantee clean daemon shutdown before Qt destroys global application singletons.
         if (QCoreApplication::instance()) {
@@ -175,16 +226,9 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         }
     }
 
-    // Spawn the clangd subprocess asynchronously when starting fresh or recovering from a CompilationDatabase switch.
+    // Spawn the clangd subprocess asynchronously when starting fresh or recovering from a crash/workspace switch.
     if (m_process->state() == QProcess::NotRunning) {
-        m_initialized = false;
-        m_framer.clear();
-        m_pendingOutboundFrames.clear();
-        m_activeDocumentUri.clear();
-        m_pendingCompletions.clear();
-        m_pendingCompletionRequestId = -1;
-        m_completedResponses.clear();
-        m_openDocumentVersions.clear();
+        resetSessionState(false);
         // Configure `--compile-commands-dir`, `--completion-parse=always`, and `--background-index` when a compilation DB exists.
         QStringList args{QStringLiteral("--log=error"),
                          QStringLiteral("--header-insertion=never"),
@@ -204,6 +248,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
 
     // Build initialize request with C++23 and OpenMPI/MPICH fallback compile flags.
     const int initId = m_nextRequestId++;
+    m_initializeRequestId = initId;
     QJsonObject initOptions;
     initOptions[QStringLiteral("fallbackFlags")] = QJsonArray{
         QStringLiteral("-std=c++23"),
@@ -211,7 +256,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         QStringLiteral("-I/usr/lib/x86_64-linux-gnu/openmpi/include"),
         QStringLiteral("-I/usr/include/mpich")};
 
-    // Advertise client support for completion, publishDiagnostics, definition links, references, and WorkspaceEdit rename.
+    // Advertise client support for completion, publishDiagnostics, hover, definition links, references, and WorkspaceEdit rename.
     QJsonObject params;
     params[QStringLiteral("processId")] = static_cast<qint64>(QCoreApplication::applicationPid());
     params[QStringLiteral("rootUri")] = QUrl::fromLocalFile(cleanRoot).toString();
@@ -220,6 +265,9 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         {QStringLiteral("textDocument"), QJsonObject{
             {QStringLiteral("completion"), QJsonObject{
                 {QStringLiteral("completionItem"), QJsonObject{{QStringLiteral("snippetSupport"), false}}}
+            }},
+            {QStringLiteral("hover"), QJsonObject{
+                {QStringLiteral("contentFormat"), QJsonArray{QStringLiteral("markdown"), QStringLiteral("plaintext")}}
             }},
             {QStringLiteral("publishDiagnostics"), QJsonObject{{QStringLiteral("relatedInformation"), true}}},
             {QStringLiteral("definition"), QJsonObject{{QStringLiteral("linkSupport"), true}}},
@@ -236,7 +284,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
                             {QStringLiteral("method"), QStringLiteral("initialize")}, {QStringLiteral("params"), params}});
     sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
                             {QStringLiteral("method"), QStringLiteral("initialized")}, {QStringLiteral("params"), QJsonObject{}}});
-    m_initialized = true;
+    m_handshakeSent = true;
     return true;
 }
 
@@ -329,8 +377,11 @@ void ClangdLspClient::drainIncomingMessages() {
     if (!m_process || m_process->bytesAvailable() <= 0) {
         return;
     }
+    processRawOutput(m_process->readAllStandardOutput());
+}
 
-    const auto framed = m_framer.feed(m_process->readAllStandardOutput());
+void ClangdLspClient::processRawOutput(const QByteArray& data) {
+    const auto framed = m_framer.feed(data);
     for (const QString& err : framed.errors) {
         qWarning() << "[clangd LSP]" << err;
         emit protocolError(err);
@@ -356,23 +407,56 @@ void ClangdLspClient::drainIncomingMessages() {
                 m_latestDiagnostics.insert(localPath, diags);
                 emit diagnosticsPublished(localPath, diags);
             }
+            continue;
         }
 
-        // Route asynchronous completion responses to `completionReady` or index synchronous responses by `id`.
+        // Route JSON-RPC responses (initialize ack, async hover, async completion, or bounded sync cache).
         if (obj.contains(QStringLiteral("id")) && !obj.contains(QStringLiteral("method"))) {
             const int id = obj.value(QStringLiteral("id")).toInt(-1);
-            if (id >= 0) {
-                if (m_pendingCompletions.contains(id)) {
-                    const PendingCompletion pending = m_pendingCompletions.take(id);
-                    if (m_pendingCompletionRequestId == id) m_pendingCompletionRequestId = -1;
-                    if (pending.seq == m_activeCompletionSeq && !obj.contains(QStringLiteral("error"))) {
-                        QVector<LspCompletionItem> items;
-                        parseClangdCompletionResponse(obj, &items);
-                        emit completionReady(pending.seq, pending.filePath, items);
-                    }
-                } else {
-                    m_completedResponses.insert(id, obj);
+            if (id < 0) continue;
+
+            const QJsonObject resultObj = obj.value(QStringLiteral("result")).toObject();
+            if (!m_serverInitialized && (id == m_initializeRequestId || resultObj.contains(QStringLiteral("capabilities")))) {
+                m_serverInitialized = true;
+                if (!m_handshakeSent) {
+                    sendJsonRpc(QJsonObject{
+                        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                        {QStringLiteral("method"), QStringLiteral("initialized")},
+                        {QStringLiteral("params"), QJsonObject{}}
+                    });
                 }
+                continue;
+            }
+
+            if (m_pendingHovers.contains(id)) {
+                const PendingHover pending = m_pendingHovers.take(id);
+                if (!obj.contains(QStringLiteral("error"))) {
+                    const QString markdown = detail::extractHoverMarkdown(resultObj);
+                    if (!markdown.isEmpty()) {
+                        emit hoverResultReceived(markdown, pending.globalPos);
+                    }
+                }
+                continue;
+            }
+
+            if (m_pendingCompletions.contains(id)) {
+                const PendingCompletion pending = m_pendingCompletions.take(id);
+                if (m_pendingCompletionRequestId == id) m_pendingCompletionRequestId = -1;
+                if (pending.seq == m_activeCompletionSeq && !obj.contains(QStringLiteral("error"))) {
+                    QVector<LspCompletionItem> items;
+                    parseClangdCompletionResponse(obj, &items);
+                    emit completionReady(pending.seq, pending.filePath, items);
+                }
+                continue;
+            }
+
+            if (!m_completedResponses.contains(id)) {
+                m_completedResponseOrder.append(id);
+            }
+            m_completedResponses.insert(id, obj);
+            while (m_completedResponseOrder.size() > kMaxCachedResponses) {
+                const int staleId = m_completedResponseOrder.takeFirst();
+                m_completedResponses.remove(staleId);
             }
         }
     }
@@ -441,7 +525,7 @@ quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
     }
 
     syncDocument(normPath, sourceText);
-    if (!m_process || m_process->state() == QProcess::NotRunning || !m_initialized) return 0;
+    if (!m_process || m_process->state() == QProcess::NotRunning || !m_handshakeSent) return 0;
 
     const quint64 seq = ++m_activeCompletionSeq;
     const int compId = m_nextRequestId++;
@@ -471,6 +555,37 @@ quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
         }}
     });
     return seq;
+}
+
+int ClangdLspClient::requestHoverAsync(const QString& filePath,
+                                       int zeroBasedLine,
+                                       int zeroBasedCol,
+                                       const QPoint& globalPos) {
+    if (!m_handshakeSent && !m_serverInitialized) {
+        return 0;
+    }
+    const QString normPath = detail::normalizeLocalPath(filePath);
+    const QString uriPath = normPath.isEmpty() ? filePath.trimmed() : normPath;
+    if (uriPath.isEmpty()) {
+        return 0;
+    }
+
+    const int reqId = m_nextRequestId++;
+    m_pendingHovers.insert(reqId, PendingHover{globalPos});
+    const QString docUri = QUrl::fromLocalFile(uriPath).toString();
+    sendJsonRpc(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), reqId},
+        {QStringLiteral("method"), QStringLiteral("textDocument/hover")},
+        {QStringLiteral("params"), QJsonObject{
+            {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
+            {QStringLiteral("position"), QJsonObject{
+                {QStringLiteral("line"), std::max(0, zeroBasedLine)},
+                {QStringLiteral("character"), std::max(0, zeroBasedCol)}
+            }}
+        }}
+    });
+    return reqId;
 }
 /**
  * @brief Resolves detailed completions with kind and type metadata for expression at target line.

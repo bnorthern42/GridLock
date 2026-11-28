@@ -27,7 +27,6 @@
 
 #include "../core/hpc/dap/DapCoordinator.hpp"
 #include "../core/hpc/gdb/GdbRankCoordinator.hpp"
-#include "../core/hpc/lsp/LspCoordinator.hpp"
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/SessionManager.hpp"
 #include "../core/managers/ThemeManager.hpp"
@@ -133,7 +132,6 @@ void MainWindow::loadSourceFile(const QString& filePath) {
             if (!cachedDiags.isEmpty() && view->diagnostics().isEmpty()) {
                 view->setDiagnostics(cachedDiags);
             }
-            if (m_lspCoordinator) m_lspCoordinator->stop();
             syncDisassemblyDecompilerVisibility(false);
         } else if (m_editorTabManager->primaryTabWidget() && m_editorTabManager->primaryTabWidget()->currentWidget() &&
                    !m_editorTabManager->primaryTabWidget()->currentWidget()->property("absolutePath").toString().isEmpty()) {
