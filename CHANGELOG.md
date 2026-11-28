@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **GDB Reference, Cheat Sheet & Learning Directory (`docs/GDB-Reference.md`, `README.md`)**:
+  - Added a concise GDB command reference mapped to GridLock's UI and console workflows (compilation flags, execution/breakpoints, call stacks/threads, memory/disassembly, reverse debugging/checkpoints, and MPI tips) alongside curated links to official GNU GDB manuals and YouTube tutorials.
 - **Implementation-Aware MPI Launcher Presets & Raw-Flags Escape Hatch (`MpiLauncherCommandBuilder`, `GdbRankCoordinator`, `ProjectWizard`, `DebuggerSettingsPage`, `ConfigManager`, `tests/ui/test_ui_capture.cpp`)**:
   - Added `MpiLauncherCommandBuilder` supporting `Auto` (cached `mpirun --version` classification for OpenMPI/OpenRTE/PRRTE vs. MPICH Hydra/Intel MPI), `OpenMPI`, `MPICH / Intel MPI` (`-n`, `-f`, `-ppn 1`, `-l`, omitting `--oversubscribe`), and `Custom` (raw flags only without injected OpenMPI/Hydra switches).
   - Exposed **Launcher Family** selectors in `ProjectWizard` (with live command preview and optional hostfile) and **Preferences -> Debugger**, persisted under `debugger/mpi_launcher_family` in `QSettings`.
