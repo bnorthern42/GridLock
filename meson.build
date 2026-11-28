@@ -8,13 +8,18 @@ add_project_arguments('-DGRIDLOCK_BUILDING_HOST', '-Wall', '-Wextra', '-Wpedanti
 
 # Dependencies
 qt6 = import('qt6')
-qt6_core_dep = dependency('qt6', modules: ['Core', 'Widgets', 'Gui', 'Sql', 'Network', 'Concurrent'])
+qt6_core_dep = dependency('qt6', modules: ['Core', 'Widgets', 'Gui', 'Network', 'Concurrent'])
 qt6_svg_dep = dependency('qt6', modules: ['Svg'], required: get_option('svg'))
 have_qt6_svg = qt6_svg_dep.found()
 if have_qt6_svg
   add_project_arguments('-DGRIDLOCK_HAS_QT_SVG=1', language: 'cpp')
 endif
-qt6_app_deps = [qt6_core_dep] + (have_qt6_svg ? [qt6_svg_dep] : [])
+qt6_sql_dep = dependency('qt6', modules: ['Sql'], required: get_option('sql'))
+have_qt6_sql = qt6_sql_dep.found()
+if have_qt6_sql
+  add_project_arguments('-DGRIDLOCK_HAS_QT_SQL=1', language: 'cpp')
+endif
+qt6_app_deps = [qt6_core_dep] + (have_qt6_svg ? [qt6_svg_dep] : []) + (have_qt6_sql ? [qt6_sql_dep] : [])
 qt6_test_dep = dependency('qt6', modules: ['Test'], required: false)
 tomlplusplus_dep = dependency('tomlplusplus', fallback: ['tomlplusplus', 'tomlplusplus_dep'])
 qterm_opt = get_option('qtermwidget')
@@ -34,6 +39,7 @@ add_project_arguments(have_qtermwidget6 ? '-DHAVE_QTERMWIDGET6=1' : '-DHAVE_QTER
 summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
   'Qt6::Svg export': have_qt6_svg,
+  'Qt6::Sql docsets': have_qt6_sql,
   'Qt6::Test suites': qt6_test_dep.found(),
 }, section: 'Features')
 acss_dep = dependency('QtAdvancedStylesheets', method: 'cmake', modules: 'QtAdvancedStylesheets::qtadvancedcss', required: false)
@@ -129,7 +135,7 @@ moc_headers = [
 # Process Qt6 files
 processed_qt_files = qt6.compile_moc(
   headers : moc_headers,
-  dependencies: qt6_core_dep
+  dependencies: qt6_app_deps
 )
 
 compiled_resources = qt6.compile_resources(

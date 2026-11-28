@@ -10,12 +10,15 @@
 
 #include <QDir>
 #include <QFile>
+#ifdef GRIDLOCK_HAS_QT_SQL
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#endif
 #include <QTemporaryDir>
 
 #include "../../src/core/managers/DocsetManager.hpp"
 
+#ifdef GRIDLOCK_HAS_QT_SQL
 namespace gridlock::tests {
 
 /**
@@ -163,11 +166,27 @@ void testCanonicalRankingSuppressesExperimentalNoise() {
 }
 
 }  // namespace gridlock::tests
+#endif
 
 /**
- * @brief Verifies symbol lookup, Zeal docset auto-discovery, and HTML document loading against SQLite docsets.
+ * @brief Verifies symbol lookup, Zeal docset auto-discovery, and HTML document loading against SQLite docsets,
+ *        plus graceful built-in manual fallback when built with `-Dsql=disabled`.
  */
 void TestDocset::testSearch() {
+    auto& manager = gridlock::core::DocsetManager::instance();
+#ifndef GRIDLOCK_HAS_QT_SQL
+    QVERIFY(!gridlock::core::DocsetManager::isSqlIndexingAvailable());
+    QVERIFY(gridlock::core::DocsetManager::sqlSupportStatusMessage().contains(QStringLiteral("Qt6::Sql")));
+    QVERIFY(manager.loadedDocsetNames().isEmpty());
+    QVERIFY(!manager.findBestEntry(QStringLiteral("printf")).isValid());
+    const auto builtinResults = manager.search(QStringLiteral("MPI_Init"));
+    QVERIFY(!builtinResults.isEmpty());
+    QCOMPARE(builtinResults.first().first, QStringLiteral("MPI_Init"));
+    QVERIFY(manager.getEntryHtmlForPath(builtinResults.first().second).contains(QStringLiteral("MPI_Init")));
+    QVERIFY(manager.lookupX86InstructionHtml(QStringLiteral("mov")).contains(QStringLiteral("MOV")));
+    return;
+#else
+    QVERIFY(gridlock::core::DocsetManager::isSqlIndexingAvailable());
     QTemporaryDir tempDir;
     QVERIFY(tempDir.isValid());
 
@@ -193,7 +212,6 @@ void TestDocset::testSearch() {
     }
     QSqlDatabase::removeDatabase("test_setup_db");
 
-    auto& manager = gridlock::core::DocsetManager::instance();
     // This will call loadDocsets() and attach our fake DB.
     manager.setDocsetDirectory(tempDir.path());
 
@@ -214,6 +232,7 @@ void TestDocset::testSearch() {
 
     // Run canonical symbol ranking verification.
     gridlock::tests::testCanonicalRankingSuppressesExperimentalNoise();
+#endif
 }
 
 QTEST_GUILESS_MAIN(TestDocset)

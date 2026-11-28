@@ -19,12 +19,30 @@
 
 namespace gridlock::core {
 
+bool DocsetManager::isSqlIndexingAvailable() {
+#ifdef GRIDLOCK_HAS_QT_SQL
+    return true;
+#else
+    return false;
+#endif
+}
+
+QString DocsetManager::sqlSupportStatusMessage() {
+#ifdef GRIDLOCK_HAS_QT_SQL
+    return QStringLiteral("Offline Dash/Zeal SQLite docset indexing enabled (Qt6::Sql).");
+#else
+    return QStringLiteral("Offline Dash docset indexing disabled (built without Qt6::Sql)");
+#endif
+}
+
 /**
- * @brief Initializes the named QSQLITE connection and discovers installed Zeal docsets.
+ * @brief Initializes the named QSQLITE connection (when Qt6::Sql is enabled) and discovers installed Zeal docsets.
  */
 DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
+#ifdef GRIDLOCK_HAS_QT_SQL
     // Register a dedicated SQLite connection handle for docset index queries.
     m_db = QSqlDatabase::addDatabase("QSQLITE", "DocsetDB");
+#endif
     m_docsetDir = ConfigManager::instance().getDocsetDirectory();
     if (m_docsetDir.isEmpty() || !QDir(m_docsetDir).exists()) {
         // Fall back to the standard XDG Zeal docset storage path on Linux when unset or stale.
@@ -37,9 +55,11 @@ DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
  * @brief Closes the SQLite database connection on shutdown.
  */
 DocsetManager::~DocsetManager() {
+#ifdef GRIDLOCK_HAS_QT_SQL
     if (m_db.isOpen()) {
         m_db.close();
     }
+#endif
 }
 
 /**

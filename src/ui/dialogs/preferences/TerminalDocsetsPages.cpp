@@ -125,6 +125,13 @@ void DocsetSettingsPage::loadFromSettings() {
  */
 void DocsetSettingsPage::refreshTable() {
     m_table->setRowCount(0);
+    if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
+        m_table->insertRow(0);
+        auto* statusItem = new QTableWidgetItem(gridlock::core::DocsetManager::sqlSupportStatusMessage());
+        statusItem->setFlags(statusItem->flags() & ~Qt::ItemIsEditable);
+        m_table->setItem(0, 0, statusItem);
+        return;
+    }
     const auto paths = gridlock::core::DocsetManager::instance().getActiveDocsetPaths();
     for (int i = 0; i < paths.size(); ++i) {
         m_table->insertRow(i);

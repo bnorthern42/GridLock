@@ -18,8 +18,10 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
+#ifdef GRIDLOCK_HAS_QT_SQL
 #include <QSqlError>
 #include <QSqlQuery>
+#endif
 #include <QStandardPaths>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrent>
@@ -29,10 +31,12 @@
 namespace gridlock::core {
 
 namespace {
+#ifdef GRIDLOCK_HAS_QT_SQL
 // Maximum number of SQLite databases attached simultaneously per SQLite default connection limit.
 constexpr int kMaxAttachedDocsets = 10;
 // Maximum number of search result rows returned for a single query.
 constexpr int kMaxSearchResults = 50;
+#endif
 } // namespace
 
 /**
@@ -84,10 +88,11 @@ QStringList DocsetManager::defaultZealSearchPaths() const {
  * @brief Discovers `.docset` subdirectories in `m_docsetDir` and attaches their SQLite indices.
  */
 void DocsetManager::loadDocsets() {
+    m_activeDocsetPaths.clear();
+#ifdef GRIDLOCK_HAS_QT_SQL
     if (m_db.isOpen()) {
         m_db.close();
     }
-    m_activeDocsetPaths.clear();
 
     const QDir dir(m_docsetDir);
     if (!dir.exists()) {
@@ -123,6 +128,7 @@ void DocsetManager::loadDocsets() {
             }
         }
     }
+#endif
 }
 
 /**
@@ -134,11 +140,12 @@ void DocsetManager::loadDocsets() {
  * SQLite `docSet.dsidx` databases into the in-memory coordinator connection.
  */
 void DocsetManager::discoverAndLoadSystemDocsets() {
+    m_activeDocsetPaths.clear();
+#ifdef GRIDLOCK_HAS_QT_SQL
     // Close any previously opened in-memory SQLite coordinator database.
     if (m_db.isOpen()) {
         m_db.close();
     }
-    m_activeDocsetPaths.clear();
 
     // Open fresh in-memory coordinator database to host attached `db0..db9` schemas.
     m_db.setDatabaseName(":memory:");
@@ -195,6 +202,7 @@ void DocsetManager::discoverAndLoadSystemDocsets() {
             }
         }
     }
+#endif
 }
 
 /**
@@ -277,6 +285,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
     const bool filterBuiltInOnly =
         filterTrimmed.compare(QStringLiteral("Built-in MPI/ABI"), Qt::CaseInsensitive) == 0;
 
+#ifdef GRIDLOCK_HAS_QT_SQL
     if (!filterBuiltInOnly && m_activeDocsetPaths.isEmpty()) {
         discoverAndLoadSystemDocsets();
     }
@@ -341,6 +350,9 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
             return results;
         }
     }
+#else
+    Q_UNUSED(filterBuiltInOnly);
+#endif
 
     // Fallback to built-in offline reference manual topics when requested or when no external match is found.
     const QString cleaned = normalizeSymbolName(query);
@@ -404,6 +416,10 @@ QFuture<QStringList> DocsetManager::suggestDocsets(const QString& projectRoot) {
  * @return Matching DocsetEntry with loaded and styled HTML content, or invalid entry.
  */
 DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
+#ifndef GRIDLOCK_HAS_QT_SQL
+    Q_UNUSED(query);
+    return DocsetEntry{};
+#else
     const QString trimmed = query.trimmed();
     if (trimmed.isEmpty()) {
         return DocsetEntry{};
@@ -482,6 +498,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
 
     // Return empty entry if no matching documentation page was discovered
     return DocsetEntry{};
+#endif
 }
 
 } // namespace gridlock::core

@@ -13,7 +13,9 @@
 #include <QList>
 #include <QObject>
 #include <QPair>
+#ifdef GRIDLOCK_HAS_QT_SQL
 #include <QSqlDatabase>
+#endif
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -47,6 +49,12 @@ public:
         static DocsetManager instance;
         return instance;
     }
+
+    /** @brief Returns true when GridLock was built with optional Qt6::Sql support for `.docset` indexing. */
+    static bool isSqlIndexingAvailable();
+
+    /** @brief Returns a human-readable status message describing offline SQLite docset indexing availability. */
+    static QString sqlSupportStatusMessage();
 
     /**
      * @brief Updates the root directory searched for `.docset` bundles and reloads indices.
@@ -170,7 +178,9 @@ private:
     ~DocsetManager() override;
 
     QString m_docsetDir;
+#ifdef GRIDLOCK_HAS_QT_SQL
     QSqlDatabase m_db;
+#endif
     QStringList m_activeDocsetPaths;
 };
 
