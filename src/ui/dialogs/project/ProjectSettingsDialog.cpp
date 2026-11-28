@@ -18,11 +18,13 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPointer>
 #include <QPushButton>
 #include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrent>
 
 #include <algorithm>
 
@@ -66,10 +68,9 @@ bool isRunnableElfCandidate(const QString& filePath) {
  * @param toolbarTargetCombo Optional MainWindow `#toolbarTargetSelector` combo box.
  * @return Ordered list of absolute paths to discovered runnable executables.
  */
-QStringList discoverProjectBinaries(const QString& wsRoot, QComboBox* toolbarTargetCombo) {
+QStringList collectToolbarBinarySeeds(QComboBox* toolbarTargetCombo) {
     QStringList ordered;
     QSet<QString> seen;
-    // Deduplicate candidate paths using canonical path keys so symlinks map to one entry.
     auto addCandidate = [&](const QString& path) {
         if (!isRunnableElfCandidate(path)) return;
         const QString absPath = QFileInfo(path).absoluteFilePath();
@@ -79,46 +80,63 @@ QStringList discoverProjectBinaries(const QString& wsRoot, QComboBox* toolbarTar
         seen.insert(key);
         ordered << absPath;
     };
-    // Preserve active toolbar selector target first so opening Project Settings keeps current selection.
     if (toolbarTargetCombo) {
         const int cur = toolbarTargetCombo->currentIndex();
         if (cur >= 0) addCandidate(toolbarTargetCombo->itemData(cur).toString());
-        // Include remaining toolbar executables ahead of filesystem discovery results.
         for (int i = 0; i < toolbarTargetCombo->count(); ++i) {
             const QString data = toolbarTargetCombo->itemData(i).toString();
             if (data != QStringLiteral("__open_binary__")) addCandidate(data);
         }
     }
-    // Stop early when no valid workspace root directory is active.
-    if (wsRoot.isEmpty() || !QFileInfo::exists(wsRoot)) return ordered;
+    return ordered;
+}
+
+QStringList scanWorkspaceProjectBinaries(const QString& wsRoot, const std::shared_ptr<std::atomic<bool>>& cancelled) {
+    QStringList ordered;
+    QSet<QString> seen;
+    auto isAborted = [&]() { return cancelled && cancelled->load(std::memory_order_acquire); };
+    auto addCandidate = [&](const QString& path) {
+        if (isAborted() || !isRunnableElfCandidate(path)) return;
+        const QString absPath = QFileInfo(path).absoluteFilePath();
+        const QString canon = QFileInfo(absPath).canonicalFilePath();
+        const QString key = canon.isEmpty() ? absPath : canon;
+        if (seen.contains(key)) return;
+        seen.insert(key);
+        ordered << absPath;
+    };
+    if (isAborted() || wsRoot.isEmpty() || !QFileInfo::exists(wsRoot)) return ordered;
     const QDir rootDir(wsRoot);
-    // Scan top-level workspace executables directly before descending into build folders.
     for (const QFileInfo& fi : rootDir.entryInfoList(QDir::Files | QDir::Executable | QDir::NoDotAndDotDot)) {
+        if (isAborted()) return {};
         addCandidate(fi.absoluteFilePath());
     }
-    // Search standard Meson, CMake, and custom output directories recursively.
     const QStringList subDirs = {QStringLiteral("build_meson"), QStringLiteral("build_cmake"),
                                  QStringLiteral("builddir"), QStringLiteral("build"),
                                  QStringLiteral("bin"), QStringLiteral("src")};
     QStringList discovered;
     for (const QString& sub : subDirs) {
+        if (isAborted()) return {};
         const QString subPath = rootDir.filePath(sub);
         if (!QFileInfo(subPath).isDir()) continue;
-        // Walk each build directory subtree for compiled ELF binaries.
         QDirIterator it(subPath, QDir::Files | QDir::Executable | QDir::NoDotAndDotDot,
                         QDirIterator::Subdirectories);
         while (it.hasNext()) {
+            if (isAborted()) return {};
             const QString candidate = it.next();
             if (isRunnableElfCandidate(candidate)) discovered << QFileInfo(candidate).absoluteFilePath();
         }
     }
-    // Sort discovered workspace executables case-insensitively before appending.
+    if (isAborted()) return {};
     discovered.sort(Qt::CaseInsensitive);
     for (const QString& bin : discovered) addCandidate(bin);
     return ordered;
 }
 
 } // namespace
+
+ProjectSettingsDialog::~ProjectSettingsDialog() {
+    if (m_scanCancelled) m_scanCancelled->store(true, std::memory_order_release);
+}
 
 /**
  * @brief Constructs and presents the project settings configuration dialog.
@@ -264,8 +282,44 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     const QString wsCanon = QFileInfo(wsRoot).canonicalFilePath();
     auto* parentTargetCombo = parent ? parent->findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")) : nullptr;
     auto* parentRankSpin = parent ? parent->findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")) : nullptr;
-    const QStringList discovered = discoverProjectBinaries(wsRoot, parentTargetCombo);
-    for (const QString& bin : discovered) m_targetBinaryCombo->addItem(bin, bin);
+    const QStringList toolbarSeeds = collectToolbarBinarySeeds(parentTargetCombo);
+    for (const QString& bin : toolbarSeeds) m_targetBinaryCombo->addItem(bin, bin);
+
+    // Offload recursive workspace ELF discovery onto a background thread so opening the dialog never stalls on Lustre/NFS.
+    m_binaryScanWatcher = new QFutureWatcher<QStringList>(this);
+    const QPointer<ProjectSettingsDialog> selfGuard(this);
+    connect(m_binaryScanWatcher, &QFutureWatcherBase::finished, this, [selfGuard]() {
+        if (!selfGuard || !selfGuard->m_targetBinaryCombo || !selfGuard->m_binaryScanWatcher) return;
+        const QStringList found = selfGuard->m_binaryScanWatcher->result();
+        if (found.isEmpty()) return;
+        QSignalBlocker blocker(selfGuard->m_targetBinaryCombo);
+        const QString prevText = selfGuard->m_targetBinaryCombo->currentText();
+        QSet<QString> existingKeys;
+        for (int i = 0; i < selfGuard->m_targetBinaryCombo->count(); ++i) {
+            const QString d = selfGuard->m_targetBinaryCombo->itemData(i).toString();
+            const QString c = QFileInfo(d).canonicalFilePath();
+            existingKeys.insert(c.isEmpty() ? d : c);
+        }
+        for (const QString& bin : found) {
+            const QString c = QFileInfo(bin).canonicalFilePath();
+            const QString key = c.isEmpty() ? bin : c;
+            if (!existingKeys.contains(key)) {
+                existingKeys.insert(key);
+                selfGuard->m_targetBinaryCombo->addItem(bin, bin);
+            }
+        }
+        if (prevText.trimmed().isEmpty() && selfGuard->m_targetBinaryCombo->count() > 0) {
+            selfGuard->m_targetBinaryCombo->setCurrentIndex(0);
+        } else {
+            selfGuard->m_targetBinaryCombo->setCurrentText(prevText);
+        }
+    });
+    if (!wsRoot.isEmpty() && QFileInfo::exists(wsRoot)) {
+        auto cancelFlag = m_scanCancelled;
+        m_binaryScanWatcher->setFuture(QtConcurrent::run([wsRoot, cancelFlag]() {
+            return scanWorkspaceProjectBinaries(wsRoot, cancelFlag);
+        }));
+    }
 
     // Pre-select persisted workspace target or auto-fill with active toolbar / discovered ELF target.
     const QString savedTarget = QString::fromStdString(ps.targetBinary).trimmed();

@@ -10,10 +10,15 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <functional>
+#include <memory>
 
 #include <QDialog>
 #include <QEvent>
+#include <QFutureWatcher>
+#include <QHideEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -22,6 +27,7 @@
 #include <QSplitter>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QToolButton>
 #include <QVector>
 #include <QWidget>
@@ -73,7 +79,7 @@ public:
     using Scope = gridlock::core::utils::SearchScope;
 
     explicit CommandPaletteDialog(QWidget* parent = nullptr);
-    ~CommandPaletteDialog() override = default;
+    ~CommandPaletteDialog() override;
 
     static int fuzzyScore(const QString& pattern, const QString& candidate,
                           QVector<int>* matchedIndices = nullptr);
@@ -123,6 +129,7 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     struct ScoredEntry {
@@ -134,7 +141,9 @@ private:
     };
 
     void syncScopeTabButtons(Scope visualScope);
-    void refreshFilteredResults();
+    void refreshFilteredResults(bool scheduleTextSearch = true, bool immediateTextSearch = false);
+    void launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults);
+    void cancelPendingBackgroundScans();
     void updatePreviewForRow(int row);
     void positionOverlayNearTopCenter();
 
@@ -157,11 +166,28 @@ private:
     gridlock::core::utils::SearchEverywhereEngine m_engine;
     MainWindow* m_boundMainWindow = nullptr;
     QString m_activeWorkspaceRoot;
+    QString m_indexedFilesRoot;
+    QStringList m_indexedRelFiles;
     QVector<PaletteItem> m_allItems;
     QVector<PaletteItem> m_filteredItems;
     QVector<QVector<int>> m_filteredMatchIndices;
     QStringList m_recentFiles;
     QStringList m_recentActions;
+    QTimer* m_textSearchDebounceTimer = nullptr;
+    QFutureWatcher<QVector<gridlock::core::utils::TextSearchHit>>* m_textSearchWatcher = nullptr;
+    QFutureWatcher<QVector<gridlock::core::utils::IndexedFile>>* m_fileIndexWatcher = nullptr;
+    std::shared_ptr<std::atomic<uint64_t>> m_searchGeneration = std::make_shared<std::atomic<uint64_t>>(0);
+    std::shared_ptr<std::atomic<uint64_t>> m_fileIndexGeneration = std::make_shared<std::atomic<uint64_t>>(0);
+    QString m_pendingTextQuery;
+    Scope m_pendingTextScope = Scope::All;
+    int m_pendingTextMaxResults = 24;
+    uint64_t m_inFlightTextGen = 0;
+    QString m_asyncTextQuery;
+    Scope m_asyncTextScope = Scope::All;
+    QVector<gridlock::core::utils::TextSearchHit> m_asyncTextHits;
+    uint64_t m_inFlightFileIndexGen = 0;
+    QString m_inFlightFileIndexRoot;
+    QSet<QString> m_inFlightRecentFileSet;
 };
 
 namespace dialogs {

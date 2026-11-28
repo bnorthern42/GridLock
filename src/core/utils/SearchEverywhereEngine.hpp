@@ -9,6 +9,9 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstdint>
+
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -77,6 +80,25 @@ public:
 
     static QString resolveWorkspaceRoot(const QString& activeDir, const QString& explorerDir);
 
+    /** @brief Returns true when an external generation counter has moved past @p expectedGeneration. */
+    static bool isCancelled(const std::atomic<uint64_t>* generation, uint64_t expectedGeneration) noexcept {
+        return generation != nullptr && generation->load(std::memory_order_acquire) != expectedGeneration;
+    }
+
+    /** @brief Stateless, thread-safe, cancellable workspace file scanner for background threads. */
+    static QStringList scanWorkspaceFiles(const QString& workspaceRoot,
+                                          const std::atomic<uint64_t>* generation = nullptr,
+                                          uint64_t expectedGeneration = 0);
+
+    /** @brief Converts a scanned relative file list into prioritized `IndexedFile` entries. */
+    static QVector<IndexedFile> discoverPrioritizedFilesFromList(const QString& workspaceRoot,
+                                                                 const QStringList& relList);
+
+    /** @brief Stateless, cancellable file discovery suitable for `QtConcurrent::run`. */
+    static QVector<IndexedFile> discoverPrioritizedFilesCancellable(const QString& workspaceRoot,
+                                                                    const std::atomic<uint64_t>* generation = nullptr,
+                                                                    uint64_t expectedGeneration = 0);
+
     const QStringList& indexWorkspaceFiles(const QString& workspaceRoot, bool forceRefresh = false);
 
     QVector<IndexedFile> discoverPrioritizedFiles(const QString& workspaceRoot);
@@ -93,7 +115,19 @@ public:
      */
     QVector<TextSearchHit> searchWorkspaceText(const QString& workspaceRoot,
                                                const QString& query,
-                                               int maxResults = 80);
+                                               int maxResults = 80,
+                                               const std::atomic<uint64_t>* generation = nullptr,
+                                               uint64_t expectedGeneration = 0);
+
+    /**
+     * @brief Stateless, thread-safe, cancellable text search across @p workspaceRoot / @p cachedFiles.
+     */
+    static QVector<TextSearchHit> searchWorkspaceTextStateless(const QString& workspaceRoot,
+                                                               const QStringList& cachedFiles,
+                                                               const QString& query,
+                                                               int maxResults = 80,
+                                                               const std::atomic<uint64_t>* generation = nullptr,
+                                                               uint64_t expectedGeneration = 0);
 
     /**
      * @brief Loads `+- contextLines` around @p targetOneBasedLine from @p filePath for the live preview pane.

@@ -128,6 +128,37 @@ public:
                                            const QString& triggerChar = QString());
 
     /**
+     * @brief Dispatches a non-blocking spliced virtual-buffer `textDocument/completion` request for breakpoint conditions.
+     * @param filePath Local file path of the active source file (for relative `#include` resolution).
+     * @param sourceCode Full text of the active source document.
+     * @param targetLineOneBased 1-based line number of the conditional breakpoint.
+     * @param partialExpression Partial C/C++ condition expression typed by the user.
+     * @return Monotonic sequence number (> 0) matched against `completionReady`, or 0 when clangd is unavailable.
+     */
+    quint64 requestVirtualCompletionAsync(const QString& filePath,
+                                          const QString& sourceCode,
+                                          int targetLineOneBased,
+                                          const QString& partialExpression);
+
+    /**
+     * @brief Sends an LSP `$/cancelRequest` notification for @p requestId and drops any pending completion/hover waiter.
+     * @param requestId JSON-RPC integer request ID to cancel.
+     * @return True if @p requestId was valid (`> 0`) and a cancellation notification was dispatched/cleared.
+     */
+    bool cancelRequest(int requestId);
+
+    /**
+     * @brief Cancels any pending async completion matching @p completionSeq (or the active completion when `0`).
+     */
+    bool cancelCompletionSeq(quint64 completionSeq = 0);
+
+    /** @brief Returns the active in-flight completion JSON-RPC request ID, or `-1` when idle. */
+    int activePendingCompletionRequestId() const { return m_pendingCompletionRequestId; }
+
+    /** @brief Returns true if JSON-RPC @p requestId is still tracked in `m_pendingCompletions`. */
+    bool hasPendingCompletion(int requestId) const { return m_pendingCompletions.contains(requestId); }
+
+    /**
      * @brief Dispatches a non-blocking `textDocument/hover` request and emits `hoverResultReceived` on reply.
      * @param filePath Local file path of the queried translation unit or header.
      * @param zeroBasedLine 0-based cursor line number.

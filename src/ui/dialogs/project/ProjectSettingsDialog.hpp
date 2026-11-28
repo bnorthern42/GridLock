@@ -5,12 +5,17 @@
 
 #pragma once
 
+#include <atomic>
+#include <memory>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QFutureWatcher>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStringList>
 
 namespace gridlock::ui {
 
@@ -27,6 +32,7 @@ public:
      * @param parent Optional parent widget.
      */
     explicit ProjectSettingsDialog(QWidget* parent = nullptr);
+    ~ProjectSettingsDialog() override;
 
     /**
      * @brief Persists modified settings to ConfigManager and QSettings upon user confirmation and syncs toolbar state.
@@ -44,6 +50,8 @@ private:
     QComboBox* m_calcWidthCombo{nullptr};        ///< Default Programmer's Calculator word width selector (64/32/16/8-bit).
     QCheckBox* m_calcSignedCheck{nullptr};       ///< Default Programmer's Calculator signed decimal display toggle.
     QPushButton* m_openCalcBtn{nullptr};         ///< Inline launcher button opening the floating Programmer's Calculator.
+    QFutureWatcher<QStringList>* m_binaryScanWatcher{nullptr}; ///< Async background workspace ELF discovery watcher.
+    std::shared_ptr<std::atomic<bool>> m_scanCancelled{std::make_shared<std::atomic<bool>>(false)}; ///< Cancellation token for background scan.
 };
 
 }  // namespace gridlock::ui

@@ -252,5 +252,8 @@ private slots:
 
     /** @brief Verifies non-blocking About dialog, async single-file compilation, and timeout-safe MpiLauncherCommandBuilder cache behavior. */
     void testAsyncBuildAboutDialogAndLauncherProbeCache();
+
+    /** @brief Verifies generation cancellation in SearchEverywhereEngine, async LSP completion cancellation, and async ProjectSettingsDialog binary discovery. */
+    void testAsyncSearchCancellationLspCancelAndProjectBinaries();
 };
 

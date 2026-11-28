@@ -15,6 +15,9 @@
 #include "../../src/core/Version.hpp"
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
+#include "../../src/core/lsp/ClangdLspClient.hpp"
+#include "../../src/core/utils/SearchEverywhereEngine.hpp"
+#include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/dialogs/debugger/CheckpointDialog.hpp"
@@ -571,4 +574,58 @@ void TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache() {
     QVERIFY(compileOk);
     QVERIFY(QFileInfo(binPath).exists() && QFileInfo(binPath).isExecutable());
     mw.close();
+}
+
+void TestMainWindowUI::testAsyncSearchCancellationLspCancelAndProjectBinaries() {
+    using namespace gridlock::core;
+    using namespace gridlock::core::utils;
+
+    // 1. SearchEverywhereEngine generation cancellation immediately aborts file scan and text grep.
+    QTemporaryDir scanDir;
+    QVERIFY(scanDir.isValid());
+    for (int i = 0; i < 6; ++i) {
+        QFile f(scanDir.filePath(QStringLiteral("unit_%1.cpp").arg(i)));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("int needle_token_42 = 42;\n");
+    }
+    std::atomic<uint64_t> gen{1};
+    const QStringList allFiles = SearchEverywhereEngine::scanWorkspaceFiles(scanDir.path(), &gen, 1);
+    QCOMPARE(allFiles.size(), 6);
+    const auto allHits = SearchEverywhereEngine::searchWorkspaceTextStateless(scanDir.path(), allFiles, QStringLiteral("needle_token_42"), 50, &gen, 1);
+    QCOMPARE(allHits.size(), 6);
+
+    gen.store(2, std::memory_order_release);
+    QVERIFY(SearchEverywhereEngine::scanWorkspaceFiles(scanDir.path(), &gen, 1).isEmpty());
+    QVERIFY(SearchEverywhereEngine::searchWorkspaceTextStateless(scanDir.path(), allFiles, QStringLiteral("needle_token_42"), 50, &gen, 1).isEmpty());
+
+    // 2. ClangdLspClient::cancelRequest() / cancelCompletionSeq() clears pending state cleanly.
+    ClangdLspClient lspClient;
+    QVERIFY(!lspClient.cancelRequest(0));
+    QVERIFY(!lspClient.cancelRequest(-1));
+    QVERIFY(lspClient.cancelRequest(42));
+    QCOMPARE(lspClient.activePendingCompletionRequestId(), -1);
+    QVERIFY(!lspClient.hasPendingCompletion(42));
+
+    // 3. ProjectSettingsDialog discovers workspace ELF binaries asynchronously via QFutureWatcher without blocking constructor.
+    QTemporaryDir projDir;
+    QVERIFY(projDir.isValid());
+    QVERIFY(QDir(projDir.path()).mkpath(QStringLiteral("build")));
+    const QString fakeElf = projDir.filePath(QStringLiteral("build/async_target_bin"));
+    {
+        QFile ef(fakeElf);
+        QVERIFY(ef.open(QIODevice::WriteOnly));
+        ef.write("\x7f""ELF\x02\x01\x01\x00", 8);
+    }
+    QVERIFY(QFile::setPermissions(fakeElf, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setWorkspace(projDir.path());
+    {
+        gridlock::ui::ProjectSettingsDialog dlg;
+        auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("targetBinaryCombo"));
+        QVERIFY(combo != nullptr);
+        QTRY_VERIFY_WITH_TIMEOUT(combo->findData(QFileInfo(fakeElf).absoluteFilePath()) >= 0, 3000);
+    }
+    cfg.setWorkspace(prevWs);
 }

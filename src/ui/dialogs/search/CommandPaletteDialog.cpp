@@ -20,12 +20,14 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPainter>
+#include <QPointer>
 #include <QSet>
 #include <QShortcut>
 #include <QStyledItemDelegate>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrent>
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -229,13 +231,68 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     installEventFilter(this);
     for (QWidget* child : findChildren<QWidget*>()) child->installEventFilter(this);
 
-    connect(m_inputEdit, &QLineEdit::textChanged, this, [this]() { refreshFilteredResults(); });
+    connect(m_inputEdit, &QLineEdit::textChanged, this, [this]() { refreshFilteredResults(true, false); });
     connect(m_resultsList, &QListWidget::currentRowChanged, this, &CommandPaletteDialog::updatePreviewForRow);
     connect(m_resultsList, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { triggerSelected(false); });
     connect(m_resultsList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem*) { triggerSelected(false); });
+    m_textSearchDebounceTimer = new QTimer(this);
+    m_textSearchDebounceTimer->setSingleShot(true);
+    m_textSearchDebounceTimer->setInterval(120);
+    connect(m_textSearchDebounceTimer, &QTimer::timeout, this, [this]() {
+        if (!m_pendingTextQuery.isEmpty() && !m_activeWorkspaceRoot.isEmpty()) {
+            launchAsyncTextSearch(m_pendingTextQuery, m_pendingTextScope, m_pendingTextMaxResults);
+        }
+    });
+    m_textSearchWatcher = new QFutureWatcher<QVector<gridlock::core::utils::TextSearchHit>>(this);
+    connect(m_textSearchWatcher, &QFutureWatcherBase::finished, this, [this]() {
+        if (m_inFlightTextGen != m_searchGeneration->load(std::memory_order_acquire) || !isVisible()) return;
+        m_asyncTextHits = m_textSearchWatcher->result();
+        m_asyncTextQuery = m_pendingTextQuery;
+        m_asyncTextScope = m_pendingTextScope;
+        refreshFilteredResults(false, false);
+    });
+    m_fileIndexWatcher = new QFutureWatcher<QVector<gridlock::core::utils::IndexedFile>>(this);
+    connect(m_fileIndexWatcher, &QFutureWatcherBase::finished, this, [this]() {
+        if (m_inFlightFileIndexGen != m_fileIndexGeneration->load(std::memory_order_acquire)) return;
+        const auto files = m_fileIndexWatcher->result();
+        m_indexedFilesRoot = m_inFlightFileIndexRoot;
+        m_indexedRelFiles.clear();
+        m_indexedRelFiles.reserve(files.size());
+        QSet<QString> existingPaths;
+        for (const auto& item : m_allItems) {
+            if (item.category == Category::File && !item.filePath.isEmpty()) existingPaths.insert(item.filePath);
+        }
+        MainWindow* mw = m_boundMainWindow;
+        for (const auto& f : files) {
+            m_indexedRelFiles.append(f.relPath);
+            const QString abs = f.absPath;
+            if (existingPaths.contains(abs)) continue;
+            existingPaths.insert(abs);
+            m_allItems.append(PaletteItem{Category::File, f.relPath, abs, f.badge,
+                                          [mw, abs]() { openFileInMainWindow(mw, abs, 1, false); },
+                                          abs, 1, m_inFlightRecentFileSet.contains(QFileInfo(abs).absoluteFilePath()),
+                                          [mw, abs]() { openFileInMainWindow(mw, abs, 1, true); }});
+        }
+        if (isVisible()) refreshFilteredResults(false, false);
+    });
     gridlock::core::ConfigManager::instance().registerSearchPopupSizeListener(
         this, [this](const QString& preset) { applySizePreset(preset); });
     syncScopeTabButtons(m_activeScope); reloadStyle(); applySizePreset();
+}
+
+CommandPaletteDialog::~CommandPaletteDialog() {
+    cancelPendingBackgroundScans();
+}
+
+void CommandPaletteDialog::cancelPendingBackgroundScans() {
+    if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->stop();
+    m_searchGeneration->fetch_add(1, std::memory_order_acq_rel);
+    m_fileIndexGeneration->fetch_add(1, std::memory_order_acq_rel);
+}
+
+void CommandPaletteDialog::hideEvent(QHideEvent* event) {
+    cancelPendingBackgroundScans();
+    QDialog::hideEvent(event);
 }
 
 QToolButton* CommandPaletteDialog::scopeTabButton(Scope scope) const {
@@ -309,7 +366,8 @@ QString CommandPaletteDialog::filterText() const { return m_inputEdit ? m_inputE
 void CommandPaletteDialog::openWithScope(Scope scope, const QString& initialQuery) {
     m_activeScope = scope; syncScopeTabButtons(scope); reloadStyle();
     if (m_inputEdit) { m_inputEdit->blockSignals(true); m_inputEdit->setText(initialQuery); m_inputEdit->blockSignals(false); }
-    refreshFilteredResults(); positionOverlayNearTopCenter(); show(); raise(); activateWindow();
+    positionOverlayNearTopCenter(); show(); raise(); activateWindow();
+    refreshFilteredResults(true, !initialQuery.trimmed().isEmpty());
     if (m_inputEdit) { m_inputEdit->setFocus(Qt::ShortcutFocusReason); m_inputEdit->setCursorPosition(m_inputEdit->text().size()); }
 }
 void CommandPaletteDialog::openWithPrefix(const QString& initialPrefix) {
@@ -449,7 +507,23 @@ void CommandPaletteDialog::updatePreviewForRow(int row) {
     m_previewEdit->setPlainText(QStringLiteral("%1\n\n%2%3").arg(item.title, item.subtitle, item.badge.isEmpty() ? QString() : QStringLiteral("\nShortcut / Status: %1").arg(item.badge)));
 }
 
-void CommandPaletteDialog::refreshFilteredResults() {
+void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults) {
+    if (!m_textSearchWatcher || m_activeWorkspaceRoot.isEmpty() || query.trimmed().isEmpty()) return;
+    const uint64_t gen = m_searchGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
+    m_inFlightTextGen = gen;
+    m_pendingTextQuery = query;
+    m_pendingTextScope = effectiveScope;
+    m_pendingTextMaxResults = maxResults;
+    const QString wsRoot = m_activeWorkspaceRoot;
+    const QStringList cachedFiles = (m_indexedFilesRoot == wsRoot) ? m_indexedRelFiles : QStringList{};
+    auto genPtr = m_searchGeneration;
+    m_textSearchWatcher->setFuture(QtConcurrent::run([wsRoot, cachedFiles, query, maxResults, genPtr, gen]() {
+        return gridlock::core::utils::SearchEverywhereEngine::searchWorkspaceTextStateless(
+            wsRoot, cachedFiles, query, maxResults, genPtr.get(), gen);
+    }));
+}
+
+void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool immediateTextSearch) {
     if (!m_resultsList) return;
     QString trimmedLeft = m_inputEdit ? m_inputEdit->text() : QString();
     while (!trimmedLeft.isEmpty() && trimmedLeft.at(0).isSpace()) trimmedLeft.remove(0, 1);
@@ -488,16 +562,35 @@ void CommandPaletteDialog::refreshFilteredResults() {
         if (sc >= 0) scored.append(ScoredEntry{idx, sc + (item.isRecent ? 25 : 0), matched, {}, false});
     }
 
-    if (!forceThemeOnly && !m_activeWorkspaceRoot.isEmpty() &&
-        ((effectiveScope == Scope::Text && !query.isEmpty()) || (effectiveScope == Scope::All && query.size() >= 2))) {
-        MainWindow* mw = m_boundMainWindow;
-        for (const auto& h : m_engine.searchWorkspaceText(m_activeWorkspaceRoot, query, (effectiveScope == Scope::Text) ? 80 : 24)) {
-            QVector<int> mIdx; const int sc = qMax(60, fuzzyScore(query, h.linePreview, &mIdx));
-            const QString abs = h.absPath; const int ln = h.lineNumber;
-            PaletteItem ti{Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
-                           [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, true); }};
-            scored.append(ScoredEntry{static_cast<int>(scored.size()), sc, mIdx, std::move(ti), true});
+    const bool wantsTextSearch = !forceThemeOnly && !m_activeWorkspaceRoot.isEmpty() &&
+                                 ((effectiveScope == Scope::Text && !query.isEmpty()) || (effectiveScope == Scope::All && query.size() >= 2));
+    if (wantsTextSearch) {
+        if (m_asyncTextQuery == query && m_asyncTextScope == effectiveScope) {
+            MainWindow* mw = m_boundMainWindow;
+            for (const auto& h : m_asyncTextHits) {
+                QVector<int> mIdx; const int sc = qMax(60, fuzzyScore(query, h.linePreview, &mIdx));
+                const QString abs = h.absPath; const int ln = h.lineNumber;
+                PaletteItem ti{Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
+                               [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, true); }};
+                scored.append(ScoredEntry{static_cast<int>(scored.size()), sc, mIdx, std::move(ti), true});
+            }
+        } else if (scheduleTextSearch) {
+            m_pendingTextQuery = query;
+            m_pendingTextScope = effectiveScope;
+            m_pendingTextMaxResults = (effectiveScope == Scope::Text) ? 80 : 24;
+            if (immediateTextSearch) {
+                if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->stop();
+                launchAsyncTextSearch(query, effectiveScope, m_pendingTextMaxResults);
+            } else {
+                m_searchGeneration->fetch_add(1, std::memory_order_acq_rel);
+                if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->start();
+            }
         }
+    } else if (scheduleTextSearch) {
+        if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->stop();
+        m_searchGeneration->fetch_add(1, std::memory_order_acq_rel);
+        m_asyncTextQuery.clear();
+        m_asyncTextHits.clear();
     }
     std::stable_sort(scored.begin(), scored.end(), [this, &query](const ScoredEntry& a, const ScoredEntry& b) {
         if (a.score != b.score) return a.score > b.score;
@@ -584,10 +677,32 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     if (!mainWindow->activeTargetSourcePath().isEmpty()) recentFileSet.insert(QFileInfo(mainWindow->activeTargetSourcePath()).absoluteFilePath());
     for (const QString& rs : gridlock::core::ConfigManager::instance().recentSessions()) if (QFileInfo(rs).isFile()) recentFileSet.insert(QFileInfo(rs).absoluteFilePath());
 
-    for (const auto& f : m_engine.discoverPrioritizedFiles(m_activeWorkspaceRoot)) {
-        const QString abs = f.absPath;
-        catalog.append(PaletteItem{Category::File, f.relPath, abs, f.badge, [mainWindow, abs]() { openFileInMainWindow(mainWindow, abs, 1, false); },
-                                   abs, 1, recentFileSet.contains(QFileInfo(abs).absoluteFilePath()), [mainWindow, abs]() { openFileInMainWindow(mainWindow, abs, 1, true); }});
+    // Seed already-open/recent files synchronously for instant display, then scan workspace tree asynchronously off the GUI thread.
+    if (m_indexedFilesRoot == m_activeWorkspaceRoot && !m_indexedRelFiles.isEmpty()) {
+        for (const auto& f : gridlock::core::utils::SearchEverywhereEngine::discoverPrioritizedFilesFromList(m_activeWorkspaceRoot, m_indexedRelFiles)) {
+            const QString abs = f.absPath;
+            catalog.append(PaletteItem{Category::File, f.relPath, abs, f.badge, [mainWindow, abs]() { openFileInMainWindow(mainWindow, abs, 1, false); },
+                                       abs, 1, recentFileSet.contains(QFileInfo(abs).absoluteFilePath()), [mainWindow, abs]() { openFileInMainWindow(mainWindow, abs, 1, true); }});
+        }
+    } else if (!m_activeWorkspaceRoot.isEmpty() && m_fileIndexWatcher) {
+        const QDir wsDir(m_activeWorkspaceRoot);
+        for (const QString& rf : recentFileSet) {
+            if (!QFileInfo::exists(rf)) continue;
+            const QString rel = wsDir.relativeFilePath(rf);
+            catalog.append(PaletteItem{Category::File, rel.isEmpty() ? QFileInfo(rf).fileName() : rel, rf, QStringLiteral("Recent"),
+                                       [mainWindow, rf]() { openFileInMainWindow(mainWindow, rf, 1, false); },
+                                       rf, 1, true, [mainWindow, rf]() { openFileInMainWindow(mainWindow, rf, 1, true); }});
+        }
+        const uint64_t idxGen = m_fileIndexGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
+        m_inFlightFileIndexGen = idxGen;
+        m_inFlightFileIndexRoot = m_activeWorkspaceRoot;
+        m_inFlightRecentFileSet = recentFileSet;
+        const QString wsRootCopy = m_activeWorkspaceRoot;
+        auto genPtr = m_fileIndexGeneration;
+        m_fileIndexWatcher->setFuture(QtConcurrent::run([wsRootCopy, genPtr, idxGen]() {
+            return gridlock::core::utils::SearchEverywhereEngine::discoverPrioritizedFilesCancellable(
+                wsRootCopy, genPtr.get(), idxGen);
+        }));
     }
     SourceCodeView* sv = mainWindow->sourceCodeView();
     const QString activeFile = (sv && !sv->currentFile().isEmpty()) ? sv->currentFile() : mainWindow->activeTargetSourcePath();

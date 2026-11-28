@@ -281,8 +281,8 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     auto* mwPalette = mw.findChild<CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
     QVERIFY(mwPalette && mwPalette->isVisible() && mwPalette->activeScope() == CommandPaletteDialog::Scope::All && mwPalette->filterText().isEmpty() && mwPalette->resultCount() > 0 && mwPalette->resultItemAt(0).isRecent);
     // Live Preview pane updates across Text / File matches and Ctrl+Enter opens horizontal split view.
-    mwPalette->openWithScope(CommandPaletteDialog::Scope::Text, QStringLiteral("MPI_Init")); QApplication::processEvents();
-    QVERIFY(mwPalette->resultCount() >= 2 && mwPalette->isPreviewVisible() && mwPalette->previewEdit() && !mwPalette->previewEdit()->toPlainText().isEmpty());
+    mwPalette->openWithScope(CommandPaletteDialog::Scope::Text, QStringLiteral("MPI_Init"));
+    QTRY_VERIFY_WITH_TIMEOUT(mwPalette->resultCount() >= 2 && mwPalette->isPreviewVisible() && mwPalette->previewEdit() && !mwPalette->previewEdit()->toPlainText().isEmpty(), 3000);
     const QString prevHeader0 = mwPalette->previewHeaderLabel()->text();
     QTest::keyClick(mwPalette->inputEdit(), Qt::Key_Down); QApplication::processEvents();
     QVERIFY(!mwPalette->previewEdit()->toPlainText().isEmpty() && mwPalette->previewHeaderLabel()->text() != prevHeader0);

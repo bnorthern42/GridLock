@@ -29,6 +29,7 @@ class QPushButton;
 class QRadioButton;
 class QShowEvent;
 class QSpinBox;
+class QTimer;
 class QTreeWidgetItem;
 
 namespace gridlock::ui {
@@ -69,6 +70,7 @@ public:
      */
     explicit ConditionalBreakpointDialog(const QString& currentCondition = QString(),
                                          QWidget* parent = nullptr);
+    ~ConditionalBreakpointDialog() override;
 
     /**
      * @brief Populates the popover header with the 1-based source line number and code preview snippet.
@@ -227,6 +229,10 @@ private:
     QLineEdit* m_logMessageEdit = nullptr;   ///< Trace expression message for non-suspending Logpoints.
     QPlainTextEdit* m_commandsEdit = nullptr;///< Multi-line GDB `commands ... end` editor executed on breakpoint hit.
     LspCompletionPopup* m_completionPopup = nullptr; ///< Sleek floating IntelliSense completion card.
+    QTimer* m_completionDebounceTimer = nullptr;     ///< 100 ms debounce timer driving async LSP completion.
+    quint64 m_activeCompletionSeq = 0;               ///< Sequence ID of in-flight async completion request.
+    QString m_pendingCompletionExpr;                 ///< Latest condition text queued for debounced completion.
+    QVector<core::ClangdLspClient::LspCompletionItem> m_localCompletionItems; ///< Fast structural fallback items.
     QComboBox* m_presetCombo = nullptr;      ///< Dropdown selector offering common MPI rank/loop presets.
     QPushButton* m_removeBtn = nullptr;      ///< Left-aligned button removing the breakpoint (F9).
     QPushButton* m_cancelBtn = nullptr;      ///< Secondary button canceling popover changes cleanly.

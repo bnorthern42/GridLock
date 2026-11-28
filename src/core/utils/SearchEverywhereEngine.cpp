@@ -180,17 +180,14 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     return std::max(1, finalScore);
 }
 
-const QStringList& SearchEverywhereEngine::indexWorkspaceFiles(const QString& workspaceRoot,
-                                                               bool forceRefresh) {
+QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceRoot,
+                                                       const std::atomic<uint64_t>* generation,
+                                                       uint64_t expectedGeneration) {
+    QStringList files;
     const QString canon = QFileInfo(workspaceRoot).canonicalFilePath().isEmpty()
                               ? QFileInfo(workspaceRoot).absoluteFilePath()
                               : QFileInfo(workspaceRoot).canonicalFilePath();
-    if (!forceRefresh && canon == m_cachedRoot && !m_cachedFiles.isEmpty()) {
-        return m_cachedFiles;
-    }
-    m_cachedRoot = canon;
-    m_cachedFiles.clear();
-    if (canon.isEmpty() || !QFileInfo::exists(canon)) return m_cachedFiles;
+    if (canon.isEmpty() || !QFileInfo::exists(canon)) return files;
 
     const QSet<QString> allowedExts = {
         QStringLiteral("cpp"),  QStringLiteral("c"),    QStringLiteral("cc"),
@@ -205,7 +202,8 @@ const QStringList& SearchEverywhereEngine::indexWorkspaceFiles(const QString& wo
 
     QDir rootDir(canon);
     QDirIterator it(canon, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
-    while (it.hasNext() && m_cachedFiles.size() < 2000) {
+    while (it.hasNext() && files.size() < 2000) {
+        if (isCancelled(generation, expectedGeneration)) return {};
         const QString filePath = it.next();
         const QString relPath = rootDir.relativeFilePath(filePath);
         if (relPath.startsWith(QStringLiteral(".git/")) || relPath.startsWith(QStringLiteral("builddir/")) ||
@@ -217,10 +215,24 @@ const QStringList& SearchEverywhereEngine::indexWorkspaceFiles(const QString& wo
         }
         const QFileInfo fi(filePath);
         if (allowedExts.contains(fi.suffix().toLower()) || allowedNames.contains(fi.fileName())) {
-            m_cachedFiles.append(relPath);
+            files.append(relPath);
         }
     }
-    m_cachedFiles.sort(Qt::CaseInsensitive);
+    if (isCancelled(generation, expectedGeneration)) return {};
+    files.sort(Qt::CaseInsensitive);
+    return files;
+}
+
+const QStringList& SearchEverywhereEngine::indexWorkspaceFiles(const QString& workspaceRoot,
+                                                               bool forceRefresh) {
+    const QString canon = QFileInfo(workspaceRoot).canonicalFilePath().isEmpty()
+                              ? QFileInfo(workspaceRoot).absoluteFilePath()
+                              : QFileInfo(workspaceRoot).canonicalFilePath();
+    if (!forceRefresh && canon == m_cachedRoot && !m_cachedFiles.isEmpty()) {
+        return m_cachedFiles;
+    }
+    m_cachedRoot = canon;
+    m_cachedFiles = scanWorkspaceFiles(canon);
     return m_cachedFiles;
 }
 
@@ -241,9 +253,12 @@ QString SearchEverywhereEngine::resolveWorkspaceRoot(const QString& activeDir, c
     return canon.isEmpty() ? QFileInfo(wsRoot).absoluteFilePath() : canon;
 }
 
-QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFiles(const QString& workspaceRoot) {
-    const QStringList& relList = indexWorkspaceFiles(workspaceRoot);
-    QDir rootDir(m_cachedRoot);
+QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFilesFromList(const QString& workspaceRoot,
+                                                                              const QStringList& relList) {
+    const QString canon = QFileInfo(workspaceRoot).canonicalFilePath().isEmpty()
+                              ? QFileInfo(workspaceRoot).absoluteFilePath()
+                              : QFileInfo(workspaceRoot).canonicalFilePath();
+    QDir rootDir(canon);
     QVector<IndexedFile> result;
     result.reserve(relList.size() + 8);
     QSet<QString> seen;
@@ -269,6 +284,19 @@ QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFiles(const QStr
     }
     for (const QString& rel : relList) pushFile(rel, rootDir.filePath(rel));
     return result;
+}
+
+QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFilesCancellable(const QString& workspaceRoot,
+                                                                                 const std::atomic<uint64_t>* generation,
+                                                                                 uint64_t expectedGeneration) {
+    const QStringList relList = scanWorkspaceFiles(workspaceRoot, generation, expectedGeneration);
+    if (isCancelled(generation, expectedGeneration)) return {};
+    return discoverPrioritizedFilesFromList(workspaceRoot, relList);
+}
+
+QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFiles(const QString& workspaceRoot) {
+    const QStringList& relList = indexWorkspaceFiles(workspaceRoot);
+    return discoverPrioritizedFilesFromList(m_cachedRoot, relList);
 }
 
 void SearchEverywhereEngine::extractSymbolsFromText(const QString& text,
@@ -386,17 +414,29 @@ QVector<IndexedSymbol> SearchEverywhereEngine::collectSymbols(const QString& wor
     return combined;
 }
 
-QVector<TextSearchHit> SearchEverywhereEngine::searchWorkspaceText(const QString& workspaceRoot,
-                                                                   const QString& query,
-                                                                   int maxResults) {
+QVector<TextSearchHit> SearchEverywhereEngine::searchWorkspaceTextStateless(
+    const QString& workspaceRoot,
+    const QStringList& cachedFiles,
+    const QString& query,
+    int maxResults,
+    const std::atomic<uint64_t>* generation,
+    uint64_t expectedGeneration) {
     QVector<TextSearchHit> hits;
     const QString needle = query.trimmed();
-    if (needle.isEmpty() || maxResults <= 0) return hits;
+    if (needle.isEmpty() || maxResults <= 0 || isCancelled(generation, expectedGeneration)) return hits;
 
-    const QStringList& files = indexWorkspaceFiles(workspaceRoot);
-    QDir rootDir(m_cachedRoot);
+    const QString canon = QFileInfo(workspaceRoot).canonicalFilePath().isEmpty()
+                              ? QFileInfo(workspaceRoot).absoluteFilePath()
+                              : QFileInfo(workspaceRoot).canonicalFilePath();
+    const QStringList files = cachedFiles.isEmpty() ? scanWorkspaceFiles(canon, generation, expectedGeneration) : cachedFiles;
+    if (isCancelled(generation, expectedGeneration)) return {};
+
+    QDir rootDir(canon);
     for (const QString& rel : files) {
-        if (hits.size() >= maxResults) break;
+        if (hits.size() >= maxResults || isCancelled(generation, expectedGeneration)) {
+            if (isCancelled(generation, expectedGeneration)) return {};
+            break;
+        }
         const QString abs = rootDir.filePath(rel);
         QFile file(abs);
         if (file.size() <= 0 || file.size() > 1024 * 1024 || !file.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -404,7 +444,8 @@ QVector<TextSearchHit> SearchEverywhereEngine::searchWorkspaceText(const QString
         }
         QTextStream in(&file);
         int lineNum = 0;
-        while (!in.atEnd() && hits.size() >= 0 && hits.size() < maxResults) {
+        while (!in.atEnd() && hits.size() < maxResults) {
+            if ((lineNum & 63) == 0 && isCancelled(generation, expectedGeneration)) return {};
             const QString line = in.readLine();
             ++lineNum;
             const int col = line.indexOf(needle, 0, Qt::CaseInsensitive);
@@ -416,6 +457,16 @@ QVector<TextSearchHit> SearchEverywhereEngine::searchWorkspaceText(const QString
         }
     }
     return hits;
+}
+
+QVector<TextSearchHit> SearchEverywhereEngine::searchWorkspaceText(const QString& workspaceRoot,
+                                                                   const QString& query,
+                                                                   int maxResults,
+                                                                   const std::atomic<uint64_t>* generation,
+                                                                   uint64_t expectedGeneration) {
+    if (isCancelled(generation, expectedGeneration)) return {};
+    const QStringList& files = indexWorkspaceFiles(workspaceRoot);
+    return searchWorkspaceTextStateless(m_cachedRoot, files, query, maxResults, generation, expectedGeneration);
 }
 
 QString SearchEverywhereEngine::loadFilePreviewSnippet(const QString& filePath,

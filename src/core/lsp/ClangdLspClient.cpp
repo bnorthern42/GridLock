@@ -578,9 +578,34 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, int timeoutMs) {
     return m_completedResponses.take(requestId);
 }
 
-/**
- * @brief Dispatches a non-blocking `textDocument/completion` request on the real synced source document.
- */
+bool ClangdLspClient::cancelRequest(int requestId) {
+    if (requestId <= 0) return false;
+    m_pendingCompletions.remove(requestId);
+    m_pendingHovers.remove(requestId);
+    if (m_pendingCompletionRequestId == requestId) m_pendingCompletionRequestId = -1;
+    if (m_process && m_process->state() != QProcess::NotRunning) {
+        sendJsonRpc(QJsonObject{
+            {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+            {QStringLiteral("method"), QStringLiteral("$/cancelRequest")},
+            {QStringLiteral("params"), QJsonObject{{QStringLiteral("id"), requestId}}}
+        });
+    }
+    return true;
+}
+
+bool ClangdLspClient::cancelCompletionSeq(quint64 completionSeq) {
+    int targetReqId = -1;
+    if (completionSeq == 0) {
+        targetReqId = m_pendingCompletionRequestId;
+    } else {
+        for (auto it = m_pendingCompletions.cbegin(); it != m_pendingCompletions.cend(); ++it) {
+            if (it.value().seq == completionSeq) { targetReqId = it.key(); break; }
+        }
+    }
+    if (completionSeq == 0 || completionSeq == m_activeCompletionSeq) ++m_activeCompletionSeq;
+    return targetReqId > 0 && cancelRequest(targetReqId);
+}
+
 quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
                                                         const QString& sourceText,
                                                         int zeroBasedLine,
@@ -592,17 +617,7 @@ quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
                                  : fi.absoluteFilePath();
     if (normPath.isEmpty()) return 0;
 
-    // Cancel any superseded in-flight completion request before issuing the new one.
-    if (m_pendingCompletionRequestId > 0) {
-        sendJsonRpc(QJsonObject{
-            {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-            {QStringLiteral("method"), QStringLiteral("$/cancelRequest")},
-            {QStringLiteral("params"), QJsonObject{{QStringLiteral("id"), m_pendingCompletionRequestId}}}
-        });
-        m_pendingCompletions.remove(m_pendingCompletionRequestId);
-        m_pendingCompletionRequestId = -1;
-    }
-
+    if (m_pendingCompletionRequestId > 0) cancelRequest(m_pendingCompletionRequestId);
     syncDocument(normPath, sourceText);
     if (!m_process || m_process->state() == QProcess::NotRunning || !m_handshakeSent) return 0;
 
@@ -611,13 +626,8 @@ quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
     m_pendingCompletionRequestId = compId;
     m_pendingCompletions.insert(compId, PendingCompletion{seq, normPath});
 
-    QJsonObject contextObj;
-    if (!triggerChar.isEmpty()) {
-        contextObj[QStringLiteral("triggerKind")] = 2;
-        contextObj[QStringLiteral("triggerCharacter")] = triggerChar.left(1);
-    } else {
-        contextObj[QStringLiteral("triggerKind")] = 1;
-    }
+    QJsonObject contextObj{{QStringLiteral("triggerKind"), triggerChar.isEmpty() ? 1 : 2}};
+    if (!triggerChar.isEmpty()) contextObj[QStringLiteral("triggerCharacter")] = triggerChar.left(1);
 
     const QString docUri = QUrl::fromLocalFile(normPath).toString();
     sendJsonRpc(QJsonObject{
@@ -626,13 +636,40 @@ quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
         {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
         {QStringLiteral("params"), QJsonObject{
             {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
-            {QStringLiteral("position"), QJsonObject{
-                {QStringLiteral("line"), std::max(0, zeroBasedLine)},
-                {QStringLiteral("character"), std::max(0, zeroBasedCol)}
-            }},
+            {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), std::max(0, zeroBasedLine)}, {QStringLiteral("character"), std::max(0, zeroBasedCol)}}},
             {QStringLiteral("context"), contextObj}
         }}
     });
+    return seq;
+}
+
+quint64 ClangdLspClient::requestVirtualCompletionAsync(const QString& filePath,
+                                                       const QString& sourceCode,
+                                                       int targetLineOneBased,
+                                                       const QString& partialExpression) {
+    if (sourceCode.isEmpty() || partialExpression.trimmed().isEmpty()) return 0;
+    if (m_pendingCompletionRequestId > 0) cancelRequest(m_pendingCompletionRequestId);
+    const QFileInfo fi(filePath.isEmpty() ? QStringLiteral("virtual_breakpoint.cpp") : filePath);
+    const QString rootDir = fi.exists() ? fi.absolutePath() : QDir::currentPath();
+    if (!ensureServerInitialized(rootDir)) return 0;
+
+    int zeroLine = 0, zeroCol = 0;
+    const QString virtualDoc = buildVirtualCompletionDocument(sourceCode, targetLineOneBased, partialExpression, &zeroLine, &zeroCol);
+    const QString docUri = QUrl::fromLocalFile(rootDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
+    if (!m_activeDocumentUri.isEmpty()) {
+        sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didClose")},
+                                {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), m_activeDocumentUri}}}}}});
+    }
+    m_activeDocumentUri = docUri;
+    sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didOpen")},
+                            {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}, {QStringLiteral("languageId"), QStringLiteral("cpp")}, {QStringLiteral("version"), m_documentVersion++}, {QStringLiteral("text"), virtualDoc}}}}}});
+    const quint64 seq = ++m_activeCompletionSeq;
+    const int compId = m_nextRequestId++;
+    m_pendingCompletionRequestId = compId;
+    m_pendingCompletions.insert(compId, PendingCompletion{seq, filePath});
+    sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), compId}, {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
+                            {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
+                                                                   {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), zeroLine}, {QStringLiteral("character"), zeroCol}}}}}});
     return seq;
 }
 
@@ -666,121 +703,46 @@ int ClangdLspClient::requestHoverAsync(const QString& filePath,
     });
     return reqId;
 }
-/**
- * @brief Resolves detailed completions with kind and type metadata for expression at target line.
- * @param filePath Path to the active source file.
- * @param sourceCode Full text of the source file.
- * @param targetLineOneBased 1-based line number.
- * @param partialExpression Partial C/C++ condition or editor expression.
- * @param timeoutMs Timeout in milliseconds for LSP server response.
- * @return Ordered list of structured LspCompletionItem objects.
- */
 QVector<ClangdLspClient::LspCompletionItem> ClangdLspClient::completeDetailedAtLine(
-    const QString& filePath,
-    const QString& sourceCode,
-    int targetLineOneBased,
-    const QString& partialExpression,
-    int timeoutMs) {
-    QVector<LspCompletionItem> filtered = detail::analyzeStructuralCompletions(
-        sourceCode, targetLineOneBased, partialExpression);
-
-    // Augment structural candidates with live `clangd` `textDocument/completion` results when budget permits.
+    const QString& filePath, const QString& sourceCode, int targetLineOneBased,
+    const QString& partialExpression, int timeoutMs) {
+    QVector<LspCompletionItem> filtered = detail::analyzeStructuralCompletions(sourceCode, targetLineOneBased, partialExpression);
     if (timeoutMs > 0) {
-        int zeroLine = 0;
-        int zeroCol = 0;
-        const QString virtualDoc = buildVirtualCompletionDocument(
-            sourceCode, targetLineOneBased, partialExpression, &zeroLine, &zeroCol);
+        int zeroLine = 0, zeroCol = 0;
+        const QString virtualDoc = buildVirtualCompletionDocument(sourceCode, targetLineOneBased, partialExpression, &zeroLine, &zeroCol);
         auto& cli = ClangdLspClient::instance();
         const QFileInfo fi(filePath.isEmpty() ? QStringLiteral("virtual_breakpoint.cpp") : filePath);
         const QString rootDir = fi.exists() ? fi.absolutePath() : QDir::currentPath();
         if (cli.ensureServerInitialized(rootDir)) {
-            // Use a dedicated hidden sibling URI so virtual spliced expressions resolve relative
-            // `#include` headers without colliding with open editor buffers or diagnostics.
-            const QString docUri = QUrl::fromLocalFile(
-                rootDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
-            // Close any previous virtual completion buffer before opening the newly spliced expression.
+            const QString docUri = QUrl::fromLocalFile(rootDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
             if (!cli.m_activeDocumentUri.isEmpty()) {
-                cli.sendJsonRpc(QJsonObject{
-                    {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                    {QStringLiteral("method"), QStringLiteral("textDocument/didClose")},
-                    {QStringLiteral("params"), QJsonObject{
-                        {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), cli.m_activeDocumentUri}}}
-                    }}
-                });
+                cli.sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didClose")},
+                                            {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), cli.m_activeDocumentUri}}}}}});
             }
             cli.m_activeDocumentUri = docUri;
-            // Open the transient virtual document at the spliced breakpoint expression line.
-            cli.sendJsonRpc(QJsonObject{
-                {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                {QStringLiteral("method"), QStringLiteral("textDocument/didOpen")},
-                {QStringLiteral("params"), QJsonObject{
-                    {QStringLiteral("textDocument"), QJsonObject{
-                        {QStringLiteral("uri"), docUri},
-                        {QStringLiteral("languageId"), QStringLiteral("cpp")},
-                        {QStringLiteral("version"), cli.m_documentVersion++},
-                        {QStringLiteral("text"), virtualDoc}
-                    }}
-                }}
-            });
-            // Issue `textDocument/completion` at the exact end column of `partialExpression`.
+            cli.sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didOpen")},
+                                        {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}, {QStringLiteral("languageId"), QStringLiteral("cpp")}, {QStringLiteral("version"), cli.m_documentVersion++}, {QStringLiteral("text"), virtualDoc}}}}}});
             const int compId = cli.m_nextRequestId++;
-            cli.sendJsonRpc(QJsonObject{
-                {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                {QStringLiteral("id"), compId},
-                {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
-                {QStringLiteral("params"), QJsonObject{
-                    {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
-                    {QStringLiteral("position"), QJsonObject{
-                        {QStringLiteral("line"), zeroLine},
-                        {QStringLiteral("character"), zeroCol}
-                    }}
-                }}
-            });
+            cli.sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), compId}, {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
+                                        {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
+                                                                               {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), zeroLine}, {QStringLiteral("character"), zeroCol}}}}}});
             parseClangdCompletionResponse(cli.readResponseForId(compId, timeoutMs), &filtered);
         }
     }
     return filtered;
 }
 
-/**
- * @brief Performs structural C++ struct/nested-struct/STL scope completion analysis on sourceCode.
- * @param sourceCode Full C/C++ translation unit text.
- * @param targetLineOneBased 1-based line number where completion is requested.
- * @param partialExpression Partial C/C++ expression being typed.
- * @return Ordered list of matching member or variable completions.
- */
-QStringList ClangdLspClient::analyzeInScopeCompletions(const QString& sourceCode,
-                                                       int targetLineOneBased,
-                                                       const QString& partialExpression) {
+QStringList ClangdLspClient::analyzeInScopeCompletions(const QString& sourceCode, int targetLineOneBased, const QString& partialExpression) {
     const auto detailed = completeDetailedAtLine(QString(), sourceCode, targetLineOneBased, partialExpression, 0);
-    QStringList labels;
-    labels.reserve(detailed.size());
-    for (const auto& item : detailed) {
-        labels.append(item.label);
-    }
+    QStringList labels; labels.reserve(detailed.size());
+    for (const auto& item : detailed) labels.append(item.label);
     return labels;
 }
 
-/**
- * @brief Queries clangd LSP with the virtual spliced document and merges structural scope completions.
- * @param filePath Source file path for LSP document URI construction.
- * @param sourceCode Full C++ source text.
- * @param targetLineOneBased 1-based line number of the breakpoint.
- * @param partialExpression User-typed partial expression.
- * @param timeoutMs Maximum wait time in milliseconds for clangd response.
- * @return Ordered list of completion strings.
- */
-QStringList ClangdLspClient::completeExpressionAtLine(const QString& filePath,
-                                                      const QString& sourceCode,
-                                                      int targetLineOneBased,
-                                                      const QString& partialExpression,
-                                                      int timeoutMs) {
+QStringList ClangdLspClient::completeExpressionAtLine(const QString& filePath, const QString& sourceCode, int targetLineOneBased, const QString& partialExpression, int timeoutMs) {
     const auto detailed = completeDetailedAtLine(filePath, sourceCode, targetLineOneBased, partialExpression, timeoutMs);
-    QStringList labels;
-    labels.reserve(detailed.size());
-    for (const auto& item : detailed) {
-        labels.append(item.label);
-    }
+    QStringList labels; labels.reserve(detailed.size());
+    for (const auto& item : detailed) labels.append(item.label);
     return labels;
 }
 
