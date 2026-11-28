@@ -120,6 +120,7 @@ The **`Endpoint(s):`** field accepts three forms (ports must satisfy `1 <= start
      * `remote (qemu-user -g / gdbserver)`: Sends `-target-select remote <host:port>`. Required for `qemu-user -g` stubs and standard single-process `gdbserver`.
      * `extended-remote (gdbserver --multi)`: Sends `-target-select extended-remote <host:port>` for persistent `gdbserver --multi` listeners.
 3. Click **`Connect Remote Target`** to attach all resolved ranks and inspect disassembly, registers, stack frames, and memory.
+4. **Reusable `remote.toml` Presets**: Import or export [`examples/remote.toml`](../examples/remote.toml) presets inside **`Attach -> Remote Target`** to save explicit `host:port` endpoints, local symbol binaries, and source path substitutions for QEMU virtual machines, bare-metal `gdbserver --multi` targets, and SSH-tunneled sessions.
 
 ---
 
@@ -145,4 +146,4 @@ Open **`Edit -> Preferences`** (`Ctrl+,`) to configure MPI hostfiles, environmen
 3. Edit any form field and click **`Sync Fields -> Script Preview`** to regenerate a clean `#SBATCH` script using `{FILE}` as the binary placeholder.
 
 > [!NOTE]
-> **Scope of `File -> Submit SLURM Job`**: Selecting `File -> Submit SLURM Job` substitutes `{FILE}` in your `Script Template` and dispatches a local preview log to `MockHpcBackend` inside `Package Manager` (`>_ Raw`). Live SSH batch submission to remote SLURM login nodes is out of scope; copy the generated `.sbatch` script to your cluster or tunnel remote `gdbserver` ports over SSH (`ssh -L 1234:compute01:1234 login.cluster.edu`) and attach via **`Remote Target (gdbserver / QEMU)`**.
+> **Slurm Auto-Discovery vs. `remote.toml`**: Standard Slurm submissions via **`File -> Submit Slurm Job...`** launch directly through `sbatch` / `srun` and automatically discover compute-node rank endpoints via `squeue` and `scontrol` without needing `remote.toml`. Only if site-specific compute-node firewalls, SSH tunnel restrictions, or custom `srun` / `pmix` policies block direct attachment do you need to launch `gdbserver --multi` inside an allocation and attach manually through **`Attach -> Remote Target`** with a [`remote.toml`](../examples/remote.toml) preset (e.g., over `ssh -L 1234:compute01:1234 login.cluster.edu`).
