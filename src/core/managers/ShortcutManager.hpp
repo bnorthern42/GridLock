@@ -22,9 +22,7 @@
 #include <QPointer>
 #include <QString>
 
-namespace gridlock::ui {
-class MainWindow;
-}  // namespace gridlock::ui
+class QMenuBar;
 
 namespace gridlock::core {
 
@@ -34,6 +32,24 @@ namespace gridlock::core {
 class ShortcutManager : public QObject {
   Q_OBJECT
  public:
+  /** @brief UI-decoupled host callbacks registered by the workstation shell during startup. */
+  struct HostHooks {
+    QPointer<QObject> hostObject;          ///< Lifetime guard for the owning workstation shell.
+    std::function<QMenuBar*()> menuBar;    ///< Returns the active menu bar for QAction synchronization.
+    std::function<bool()> readyForMenuSync;///< Optional readiness predicate gating menu synchronization.
+    std::function<void()> continueExecution;
+    std::function<void()> stepOver;
+    std::function<void()> stepInto;
+    std::function<void()> stepOut;
+    std::function<void()> stopSession;
+    std::function<void()> switchHeaderSource;
+    std::function<void()> launchSession;
+    std::function<void()> toggleBreakpoint;
+    std::function<void()> focusEditor;
+    std::function<void()> focusExplorer;
+    std::function<void()> gotoAddress;
+  };
+
   /** @brief Metadata and live binding descriptor for a customizable workstation action. */
   struct ActionBinding {
     QString id;                         ///< Stable identifier (e.g., "actionCommandPalette", "debug.continue").
@@ -52,10 +68,10 @@ class ShortcutManager : public QObject {
     return instance;
   }
 
-  /** @brief Binds default debugging/navigation chords and synchronizes menu actions for @p mainWindow. */
-  void initialize(gridlock::ui::MainWindow* mainWindow);
+  /** @brief Binds default debugging/navigation chords and synchronizes menu actions using @p hostHooks. */
+  void initialize(HostHooks hostHooks);
 
-  /** @brief Synchronizes all static QActions in MainWindow::menuBar() and applies persisted shortcut overrides. */
+  /** @brief Synchronizes all static QActions in the registered menu bar and applies persisted shortcut overrides. */
   void syncMenuActionsFromMainWindow();
 
   /** @brief Processes a key press event and advances or resets the active key chord. */
@@ -89,7 +105,7 @@ class ShortcutManager : public QObject {
   void rebuildChordTable();
 
   std::vector<int> m_currentChord;
-  QPointer<gridlock::ui::MainWindow> m_mainWindow;
+  HostHooks m_hostHooks;
   QList<ActionBinding> m_bindings;
   QHash<QString, int> m_indexById;
   QMap<QString, QKeySequence> m_customOverrides;

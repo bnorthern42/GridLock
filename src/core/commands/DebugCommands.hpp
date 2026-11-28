@@ -9,21 +9,14 @@
 
 #pragma once
 
+#include <functional>
+
 #include <QString>
 
 #include "IDebugCommand.hpp"
 
-namespace gridlock {
-class GdbRankCoordinator;
-} // namespace gridlock
-
 class IBackendCoordinator;
 class DapCoordinator;
-
-namespace gridlock::ui {
-class MainWindow;
-class SourceCodeView;
-} // namespace gridlock::ui
 
 namespace gridlock::core::commands {
 
@@ -33,18 +26,23 @@ namespace gridlock::core::commands {
 class LaunchCommand : public IDebugCommand {
 public:
     /**
+     * @brief Host callback that launches the debugging session and returns the active coordinator.
+     */
+    using LaunchCallback = std::function<IBackendCoordinator*(const QString& binaryPath, int ranks)>;
+
+    /**
      * @brief Constructs a launch command targeting the specified MPI executable.
-     * @param mainWindow Owning MainWindow instance managing session UI state.
+     * @param launchFn Host callback starting the debugging session and returning the active coordinator.
      * @param binaryPath Filesystem path to the compiled MPI target binary.
      * @param ranks Number of parallel MPI ranks to spawn.
      */
-    LaunchCommand(gridlock::ui::MainWindow* mainWindow, const QString& binaryPath, int ranks);
+    LaunchCommand(LaunchCallback launchFn, const QString& binaryPath, int ranks);
 
     /** @brief Starts the parallel session and configures optional SIGFPE trapping. */
     void execute() override;
 
 private:
-    gridlock::ui::MainWindow* m_mainWindow = nullptr;
+    LaunchCallback m_launchFn;
     QString m_binaryPath;
     int m_ranks = 0;
 };
@@ -112,21 +110,24 @@ private:
 };
 
 /**
- * @brief Terminates the active debugging session and closes the workstation window.
+ * @brief Terminates the active debugging session via a registered host callback.
  */
 class TerminateCommand : public IDebugCommand {
 public:
-    /**
-     * @brief Constructs a terminate command bound to the main workstation window.
-     * @param mainWindow Target MainWindow instance to close.
-     */
-    explicit TerminateCommand(gridlock::ui::MainWindow* mainWindow);
+    /** @brief Host callback closing the active session or workstation window. */
+    using TerminateCallback = std::function<void()>;
 
-    /** @brief Closes the main window and triggers session teardown. */
+    /**
+     * @brief Constructs a terminate command bound to a host teardown callback.
+     * @param terminateFn Callback invoked to tear down the active session.
+     */
+    explicit TerminateCommand(TerminateCallback terminateFn);
+
+    /** @brief Invokes the registered teardown callback. */
     void execute() override;
 
 private:
-    gridlock::ui::MainWindow* m_mainWindow = nullptr;
+    TerminateCallback m_terminateFn;
 };
 
 /**

@@ -10,7 +10,7 @@
 
 #include "../../src/core/commands/DebugCommands.hpp"
 #include "../../src/core/hpc/dap/DapCoordinator.hpp"
-#include "../../src/ui/MainWindow.hpp"
+#include "../../src/core/managers/ConfigManager.hpp"
 
 /**
  * @class MockDapCoordinator
@@ -73,18 +73,25 @@ void TestDapCommands::testExecutionCommands() {
     QCOMPARE(coordinator.writeCount, 1);
     QVERIFY(coordinator.lastWrittenData.contains("\"command\":\"next\""));
     QVERIFY(coordinator.lastWrittenData.contains("\"threadId\":1"));
+
+    // Verify LaunchCommand and TerminateCommand route via UI-decoupled host callbacks.
+    QString launchedBinary;
+    int launchedRanks = 0;
+    bool terminated = false;
+    gridlock::core::commands::LaunchCommand launchCmd(
+        [&](const QString& bin, int ranks) -> IBackendCoordinator* {
+            launchedBinary = bin;
+            launchedRanks = ranks;
+            return &coordinator;
+        },
+        QStringLiteral("/tmp/mpi_demo"), 4);
+    launchCmd.execute();
+    QCOMPARE(launchedBinary, QStringLiteral("/tmp/mpi_demo"));
+    QCOMPARE(launchedRanks, 4);
+
+    gridlock::core::commands::TerminateCommand terminateCmd([&]() { terminated = true; });
+    terminateCmd.execute();
+    QVERIFY(terminated);
 }
 
 QTEST_GUILESS_MAIN(TestDapCommands)
-
-namespace gridlock::ui {
-/**
- * @brief Stub implementation of MainWindow::startDebuggingSession for unit test linkage.
- * @param binaryPath Executable path.
- * @param ranks MPI rank count.
- */
-void MainWindow::startDebuggingSession(const QString& binaryPath, int ranks) {
-    Q_UNUSED(binaryPath);
-    Q_UNUSED(ranks);
-}
-}  // namespace gridlock::ui

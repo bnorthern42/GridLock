@@ -11,6 +11,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,9 +26,10 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QStringList>
-#include <toml++/toml.h>
 
 namespace gridlock::core {
+
+struct ConfigTomlState;
 
 /**
  * @struct DebuggerSettings
@@ -422,17 +424,17 @@ class ConfigManager {
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `hpc/enable_slurm_menu` changes. */
   void registerSlurmMenuVisibilityListener(QObject* context, std::function<void(bool)> callback);
 
-  /** @brief Flushes the in-memory `m_config` TOML table to `m_globalConfigPath`. */
+  /** @brief Flushes the in-memory global TOML table to `m_globalConfigPath`. */
   void saveGlobalConfig();
 
  private:
   ConfigManager();
-  ~ConfigManager() = default;
+  ~ConfigManager();
 
   ConfigManager(const ConfigManager&) = delete;
   ConfigManager& operator=(const ConfigManager&) = delete;
 
-  toml::table m_config;       ///< In-memory representation of the global `config.toml`.
+  std::unique_ptr<ConfigTomlState> m_tomlState; ///< Opaque in-memory representation of global `config.toml`.
   QString m_workspacePath;    ///< Active project workspace root directory.
   QString m_globalConfigPath; ///< Absolute path to the active `config.toml` file.
   QString m_debuggerEngine = QStringLiteral("gdb"); ///< Active local debugger backend engine identifier.

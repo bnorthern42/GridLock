@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <fstream>
+#include <toml++/toml.h>
 
 /**
  * @brief Verifies serializing breakpoint sets into `.gridlock/workspace.toml`.
@@ -212,7 +213,7 @@ void TestConfig::testMpiSettingsPersistence() {
     ds.defaultRanks  = 8;
     mgr.saveDebuggerSettings(ds);
 
-    // Re-read through the accessor — must reflect what was saved.
+    // Re-read through the accessor: must reflect what was saved.
     // Assert all debugger configurations match what was serialized into settings.
     const auto loaded = mgr.getDebuggerSettings();
     QCOMPARE(loaded.gdbPath,       QString("/custom/gdb"));
@@ -260,7 +261,7 @@ void TestConfig::testSettingValidation() {
     QVERIFY2(recovered.defaultRanks >= 1,
              "defaultRanks must be >= 1 after clamping an invalid value");
 
-    // Try zero rank count — same expectation.
+    // Try zero rank count: same expectation.
     bad.defaultRanks = 0;
     mgr.saveDebuggerSettings(bad);
     const auto recovered2 = mgr.getDebuggerSettings();

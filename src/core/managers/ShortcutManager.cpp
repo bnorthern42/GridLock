@@ -10,19 +10,13 @@
 
 #include "ShortcutManager.hpp"
 
+#include <utility>
+
 #include <QDebug>
 #include <QMenu>
 #include <QMenuBar>
 #include <QRegularExpression>
 
-#include "../../ui/EditorTabManager.hpp"
-#include "../../ui/MainWindow.hpp"
-#include "../../ui/views/SourceCodeView.hpp"
-#include "../../ui/widgets/ProjectExplorerWidget.hpp"
-#include "../commands/DebugCommands.hpp"
-#include "../hpc/dap/DapCoordinator.hpp"
-#include "../hpc/gdb/GdbRankCoordinator.hpp"
-#include "../hpc/IBackendCoordinator.hpp"
 #include "ConfigManager.hpp"
 
 namespace gridlock::core {
@@ -70,94 +64,70 @@ void ShortcutManager::rebuildChordTable() {
   }
 }
 
-void ShortcutManager::initialize(gridlock::ui::MainWindow* mainWindow) {
-  m_mainWindow = mainWindow;
+void ShortcutManager::initialize(HostHooks hostHooks) {
+  m_hostHooks = std::move(hostHooks);
   m_currentChord.clear();
   m_bindings.clear();
   m_indexById.clear();
   m_customOverrides = ConfigManager::instance().customShortcuts();
 
+  auto invokeHook = [this](const std::function<void()>& fn) {
+    if (m_hostHooks.hostObject && fn) fn();
+  };
+
   registerChordBinding(QStringLiteral("debug.continue"), QStringLiteral("Debug"),
-                       QStringLiteral("Continue Execution"), QKeySequence(Qt::Key_F5), [this]() {
-                         if (!m_mainWindow) return;
-                         if (!m_mainWindow->continueExecutionWorkflow() && m_mainWindow->coordinator()) {
-                           const int threadId = m_mainWindow->focusedRank() + 1;
-                           auto cmd = std::make_unique<commands::ContinueCommand>(m_mainWindow->coordinator(), threadId);
-                           m_mainWindow->executeCommand(std::move(cmd));
-                         }
-                       });
+                       QStringLiteral("Continue Execution"), QKeySequence(Qt::Key_F5),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.continueExecution); });
 
   registerChordBinding(QStringLiteral("debug.step_over"), QStringLiteral("Debug"),
-                       QStringLiteral("Step Over"), QKeySequence(Qt::Key_F10), [this]() {
-                         if (m_mainWindow) m_mainWindow->stepOverWorkflow();
-                       });
+                       QStringLiteral("Step Over"), QKeySequence(Qt::Key_F10),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.stepOver); });
 
   registerChordBinding(QStringLiteral("debug.step_into"), QStringLiteral("Debug"),
-                       QStringLiteral("Step Into"), QKeySequence(Qt::Key_F11), [this]() {
-                         if (m_mainWindow) m_mainWindow->stepIntoWorkflow();
-                       });
+                       QStringLiteral("Step Into"), QKeySequence(Qt::Key_F11),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.stepInto); });
 
   registerChordBinding(QStringLiteral("debug.step_out"), QStringLiteral("Debug"),
-                       QStringLiteral("Step Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11), [this]() {
-                         if (m_mainWindow) m_mainWindow->stepOutWorkflow();
-                       });
+                       QStringLiteral("Step Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.stepOut); });
 
   registerChordBinding(QStringLiteral("debug.stop"), QStringLiteral("Debug"),
-                       QStringLiteral("Stop Session"), QKeySequence(Qt::SHIFT | Qt::Key_F5), [this]() {
-                         if (m_mainWindow) m_mainWindow->stopTargetWorkflow();
-                       });
+                       QStringLiteral("Stop Session"), QKeySequence(Qt::SHIFT | Qt::Key_F5),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.stopSession); });
 
   registerChordBinding(QStringLiteral("file.switch_header_source"), QStringLiteral("File"),
-                       QStringLiteral("Switch Header/Source"), QKeySequence(Qt::Key_F4), [this]() {
-                         if (m_mainWindow && m_mainWindow->editorTabManager()) m_mainWindow->editorTabManager()->switchHeaderSource();
-                       });
+                       QStringLiteral("Switch Header/Source"), QKeySequence(Qt::Key_F4),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.switchHeaderSource); });
 
   registerChordBinding(QStringLiteral("debug.launch_session"), QStringLiteral("Debug"),
-                       QStringLiteral("Launch Parallel Session"), QKeySequence(QStringLiteral("Alt+R")), [this]() {
-                         if (!m_mainWindow) return;
-                         const auto ps = ConfigManager::instance().loadProjectSettings();
-                         const auto target = ps.targetBinary.empty() ? "build/mpi_mm_bin" : ps.targetBinary;
-                         auto cmd = std::make_unique<commands::LaunchCommand>(
-                             m_mainWindow, QString::fromStdString(target), ConfigManager::instance().getDefaultRanks());
-                         m_mainWindow->executeCommand(std::move(cmd));
-                       });
+                       QStringLiteral("Launch Parallel Session"), QKeySequence(QStringLiteral("Alt+R")),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.launchSession); });
 
   registerChordBinding(QStringLiteral("debug.toggle_breakpoint"), QStringLiteral("Debug"),
-                       QStringLiteral("Toggle Line Breakpoint"), QKeySequence(QStringLiteral("Alt+B")), [this]() {
-                         if (m_mainWindow && m_mainWindow->editorTabManager()) {
-                           if (auto* view = m_mainWindow->editorTabManager()->currentSourceCodeView()) {
-                             auto* dapCoord = dynamic_cast<DapCoordinator*>(m_mainWindow->coordinator());
-                             auto cmd = std::make_unique<commands::ToggleBreakpointCommand>(
-                                 dapCoord, view->currentFile(), view->getCurrentLineNumber());
-                             m_mainWindow->executeCommand(std::move(cmd));
-                           }
-                         }
-                       });
+                       QStringLiteral("Toggle Line Breakpoint"), QKeySequence(QStringLiteral("Alt+B")),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.toggleBreakpoint); });
 
   registerChordBinding(QStringLiteral("nav.focus_editor"), QStringLiteral("Navigation"),
-                       QStringLiteral("Focus Source Editor"), QKeySequence(QStringLiteral("Ctrl+W, H")), [this]() {
-                         if (m_mainWindow && m_mainWindow->editorTabManager()) {
-                           if (auto* sv = m_mainWindow->editorTabManager()->currentSourceCodeView()) sv->setFocus();
-                           else m_mainWindow->editorTabManager()->setFocus();
-                         }
-                       });
+                       QStringLiteral("Focus Source Editor"), QKeySequence(QStringLiteral("Ctrl+W, H")),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.focusEditor); });
 
   registerChordBinding(QStringLiteral("nav.focus_explorer"), QStringLiteral("Navigation"),
-                       QStringLiteral("Focus Project Explorer"), QKeySequence(QStringLiteral("Ctrl+W, L")), [this]() {
-                         if (m_mainWindow && m_mainWindow->projectExplorerWidget()) m_mainWindow->projectExplorerWidget()->setFocus();
-                       });
+                       QStringLiteral("Focus Project Explorer"), QKeySequence(QStringLiteral("Ctrl+W, L")),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.focusExplorer); });
 
   registerChordBinding(QStringLiteral("nav.goto_address"), QStringLiteral("Navigation"),
-                       QStringLiteral("Go to Address / Symbol"), QKeySequence(Qt::CTRL | Qt::Key_G), [this]() {
-                         if (m_mainWindow) m_mainWindow->triggerEditMenuAction(QStringLiteral("Go to Address"));
-                       });
+                       QStringLiteral("Go to Address / Symbol"), QKeySequence(Qt::CTRL | Qt::Key_G),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.gotoAddress); });
 
   rebuildChordTable();
   syncMenuActionsFromMainWindow();
 }
 
 void ShortcutManager::syncMenuActionsFromMainWindow() {
-  if (!m_mainWindow || !m_mainWindow->variablesDockWidget() || !m_mainWindow->menuBar()) return;
+  if (!m_hostHooks.hostObject) return;
+  if (m_hostHooks.readyForMenuSync && !m_hostHooks.readyForMenuSync()) return;
+  QMenuBar* menuBar = m_hostHooks.menuBar ? m_hostHooks.menuBar() : nullptr;
+  if (!menuBar) return;
   m_customOverrides = ConfigManager::instance().customShortcuts();
   static const QRegularExpression kNonAlnum(QStringLiteral("[^a-z0-9]+"));
 
@@ -226,7 +196,7 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
     }
   };
 
-  for (QAction* topAct : m_mainWindow->menuBar()->actions()) {
+  for (QAction* topAct : menuBar->actions()) {
     if (!topAct || !topAct->menu()) continue;
     walkMenu(walkMenu, topAct->menu(), sanitizeActionLabel(topAct->text()));
   }
@@ -262,7 +232,7 @@ void ShortcutManager::resetAllToDefaults(bool persist) {
 }
 
 bool ShortcutManager::handleKeyPress(QObject* watched, QKeyEvent* event) {
-  if (!m_mainWindow || !watched) return false;
+  if (!m_hostHooks.hostObject || !watched) return false;
   if (watched->inherits("QKeySequenceEdit") || (watched->parent() && watched->parent()->inherits("QKeySequenceEdit"))) {
     return false;
   }

@@ -37,6 +37,8 @@
 #include <QWindow>
 
 #include "../core/Version.hpp"
+#include "../core/commands/DebugCommands.hpp"
+#include "../core/hpc/dap/DapCoordinator.hpp"
 #include "../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../core/hpc/system/HpcIpcCleaner.hpp"
 #include "../core/hpc/system/LocalSlurmBackend.hpp"
@@ -59,6 +61,7 @@
 #include "widgets/HpcConsoleWidget.hpp"
 #include "widgets/MpiDiagnosticsWidget.hpp"
 #include "widgets/MpiNetworkLogWidget.hpp"
+#include "widgets/ProjectExplorerWidget.hpp"
 
 namespace gridlock {
 class PlainJaneTooltip : public QLabel {
@@ -195,7 +198,66 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 });
     }
 
-    gridlock::core::ShortcutManager::instance().initialize(this);
+    {
+        QPointer<MainWindow> self(this);
+        gridlock::core::ShortcutManager::HostHooks hooks;
+        hooks.hostObject = self;
+        hooks.menuBar = [self]() -> QMenuBar* { return self ? self->menuBar() : nullptr; };
+        hooks.readyForMenuSync = [self]() -> bool { return self && self->variablesDockWidget() != nullptr; };
+        hooks.continueExecution = [self]() {
+            if (!self) return;
+            if (!self->continueExecutionWorkflow() && self->coordinator()) {
+                const int threadId = self->focusedRank() + 1;
+                auto cmd = std::make_unique<gridlock::core::commands::ContinueCommand>(self->coordinator(), threadId);
+                self->executeCommand(std::move(cmd));
+            }
+        };
+        hooks.stepOver = [self]() { if (self) self->stepOverWorkflow(); };
+        hooks.stepInto = [self]() { if (self) self->stepIntoWorkflow(); };
+        hooks.stepOut = [self]() { if (self) self->stepOutWorkflow(); };
+        hooks.stopSession = [self]() { if (self) self->stopTargetWorkflow(); };
+        hooks.switchHeaderSource = [self]() {
+            if (self && self->editorTabManager()) self->editorTabManager()->switchHeaderSource();
+        };
+        hooks.launchSession = [self]() {
+            if (!self) return;
+            const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+            const auto target = ps.targetBinary.empty() ? "build/mpi_mm_bin" : ps.targetBinary;
+            auto launchFn = [self](const QString& bin, int ranks) -> IBackendCoordinator* {
+                if (!self) return nullptr;
+                self->startDebuggingSession(bin, ranks);
+                return self->coordinator();
+            };
+            auto cmd = std::make_unique<gridlock::core::commands::LaunchCommand>(
+                std::move(launchFn), QString::fromStdString(target),
+                gridlock::core::ConfigManager::instance().getDefaultRanks());
+            self->executeCommand(std::move(cmd));
+        };
+        hooks.toggleBreakpoint = [self]() {
+            if (!self || !self->editorTabManager()) return;
+            if (auto* view = self->editorTabManager()->currentSourceCodeView()) {
+                if (auto* dapCoord = dynamic_cast<DapCoordinator*>(self->coordinator())) {
+                    auto cmd = std::make_unique<gridlock::core::commands::ToggleBreakpointCommand>(
+                        dapCoord, view->currentFile(), view->getCurrentLineNumber());
+                    self->executeCommand(std::move(cmd));
+                } else {
+                    view->toggleBreakpoint(view->getCurrentLineNumber());
+                }
+            }
+        };
+        hooks.focusEditor = [self]() {
+            if (!self || !self->editorTabManager()) return;
+            if (auto* sv = self->editorTabManager()->currentSourceCodeView()) sv->setFocus();
+            else self->editorTabManager()->setFocus();
+        };
+        hooks.focusExplorer = [self]() {
+            if (self && self->projectExplorerWidget()) self->projectExplorerWidget()->setFocus();
+        };
+        hooks.gotoAddress = [self]() {
+            if (self) self->triggerEditMenuAction(QStringLiteral("Go to Address"));
+        };
+        gridlock::core::ShortcutManager::instance().initialize(std::move(hooks));
+    }
     qApp->installEventFilter(this);
 
     m_plainJaneTooltip = new gridlock::PlainJaneTooltip(this);

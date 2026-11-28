@@ -179,7 +179,6 @@ void TestGdbCoordinator::testRegisterValuesParsing() {
 
 #include "../../src/core/commands/DebugCommands.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
-#include "../../src/ui/MainWindow.hpp"
 
 namespace {
 class MockCommandCoordinator : public gridlock::GdbRankCoordinator {
@@ -761,10 +760,3 @@ void TestGdbCoordinator::cleanupTestCase() {
 }
 
 QTEST_MAIN(TestGdbCoordinator)
-
-namespace gridlock::ui {
-void MainWindow::startDebuggingSession(const QString& binaryPath, int ranks) {
-    Q_UNUSED(binaryPath);
-    Q_UNUSED(ranks);
-}
-}  // namespace gridlock::ui

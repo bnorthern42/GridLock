@@ -9,6 +9,7 @@
  */
 
 #include "ConfigManager.hpp"
+#include "ConfigTomlState.hpp"
 
 #include <fstream>
 #include <string>
@@ -446,7 +447,7 @@ QStringList ConfigManager::recentSessions() const {
     const QString norm = normalizeRecentPath(raw);
     if (!norm.isEmpty() && QFileInfo::exists(norm) && !out.contains(norm) && out.size() < 10) out.append(norm);
   };
-  if (auto* sess = m_config["session"].as_table()) {
+  if (auto* sess = m_tomlState->config["session"].as_table()) {
     if (auto* arr = sess->get_as<toml::array>("recent_sessions")) {
       for (const auto& elem : *arr) if (elem.is_string()) push(QString::fromStdString(elem.as_string()->get()));
     }
@@ -466,9 +467,9 @@ void ConfigManager::recordRecentSession(const QString& path) {
   entries.removeAll(norm);
   entries.prepend(norm);
   while (entries.size() > 10) entries.removeLast();
-  toml::table sessTbl; if (auto* ex = m_config["session"].as_table()) sessTbl = *ex;
+  toml::table sessTbl; if (auto* ex = m_tomlState->config["session"].as_table()) sessTbl = *ex;
   toml::array arr; for (const QString& e : entries) arr.push_back(e.toStdString());
-  sessTbl.insert_or_assign("recent_sessions", arr); m_config.insert_or_assign("session", sessTbl);
+  sessTbl.insert_or_assign("recent_sessions", arr); m_tomlState->config.insert_or_assign("session", sessTbl);
   saveGlobalConfig();
   QSettings ws(workstationSettingsPath(), QSettings::IniFormat); ws.setValue(QStringLiteral("session/recent_sessions"), entries); ws.sync();
   QSettings ds(debuggerSettingsPath(), QSettings::IniFormat); ds.setValue(QStringLiteral("recentSessions"), entries); ds.sync();
@@ -476,8 +477,8 @@ void ConfigManager::recordRecentSession(const QString& path) {
 
 /** @brief Clears all persisted recent session entries from `config.toml` and INI stores. */
 void ConfigManager::clearRecentSessions() {
-  toml::table sessTbl; if (auto* ex = m_config["session"].as_table()) sessTbl = *ex;
-  sessTbl.insert_or_assign("recent_sessions", toml::array{}); m_config.insert_or_assign("session", sessTbl);
+  toml::table sessTbl; if (auto* ex = m_tomlState->config["session"].as_table()) sessTbl = *ex;
+  sessTbl.insert_or_assign("recent_sessions", toml::array{}); m_tomlState->config.insert_or_assign("session", sessTbl);
   saveGlobalConfig();
   QSettings ws(workstationSettingsPath(), QSettings::IniFormat); ws.remove(QStringLiteral("session/recent_sessions")); ws.sync();
   QSettings ds(debuggerSettingsPath(), QSettings::IniFormat); ds.remove(QStringLiteral("recentSessions")); ds.sync();

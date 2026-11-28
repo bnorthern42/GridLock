@@ -9,37 +9,34 @@
 
 #include "DebugCommands.hpp"
 
-#include "../../ui/MainWindow.hpp"
-#include "../../ui/views/SourceCodeView.hpp"
+#include <utility>
+
 #include "../hpc/dap/DapCoordinator.hpp"
-#include "../hpc/gdb/GdbRankCoordinator.hpp"
 #include "../hpc/IBackendCoordinator.hpp"
 #include "../managers/ConfigManager.hpp"
 
 namespace gridlock::core::commands {
 
 /**
- * @brief Constructs a LaunchCommand bound to @p mainWindow, @p binaryPath, and @p ranks.
+ * @brief Constructs a LaunchCommand bound to @p launchFn, @p binaryPath, and @p ranks.
  */
-LaunchCommand::LaunchCommand(gridlock::ui::MainWindow* mainWindow, const QString& binaryPath, int ranks)
-    : m_mainWindow(mainWindow), m_binaryPath(binaryPath), m_ranks(ranks) {}
+LaunchCommand::LaunchCommand(LaunchCallback launchFn, const QString& binaryPath, int ranks)
+    : m_launchFn(std::move(launchFn)), m_binaryPath(binaryPath), m_ranks(ranks) {}
 
 /**
- * @brief Starts the parallel session and optionally configures `SIGFPE` trapping across all GDB ranks.
+ * @brief Starts the parallel session and optionally configures `SIGFPE` trapping across all ranks.
  */
 void LaunchCommand::execute() {
-    if (!m_mainWindow) {
+    if (!m_launchFn) {
         return;
     }
     // Spawn the parallel debugging session across the requested number of MPI ranks.
-    m_mainWindow->startDebuggingSession(m_binaryPath, m_ranks);
+    IBackendCoordinator* coord = m_launchFn(m_binaryPath, m_ranks);
 
     // If floating-point exception trapping is enabled in settings, configure SIGFPE stop disposition polymorphically.
     const auto ds = gridlock::core::ConfigManager::instance().getDebuggerSettings();
-    if (ds.trapFpe) {
-        if (auto* coord = m_mainWindow->coordinator()) {
-            coord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
-        }
+    if (ds.trapFpe && coord) {
+        coord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
     }
 }
 
@@ -97,18 +94,17 @@ void PauseCommand::execute() {
 }
 
 /**
- * @brief Constructs a TerminateCommand bound to @p mainWindow.
+ * @brief Constructs a TerminateCommand bound to @p terminateFn.
  */
-TerminateCommand::TerminateCommand(gridlock::ui::MainWindow* mainWindow)
-    : m_mainWindow(mainWindow) {}
+TerminateCommand::TerminateCommand(TerminateCallback terminateFn)
+    : m_terminateFn(std::move(terminateFn)) {}
 
 /**
- * @brief Closes `m_mainWindow` and tears down all active debugging sessions.
+ * @brief Invokes the registered session teardown callback.
  */
 void TerminateCommand::execute() {
-    // Closing MainWindow triggers closeEvent(), which cleanly terminates all backend processes.
-    if (m_mainWindow) {
-        m_mainWindow->close();
+    if (m_terminateFn) {
+        m_terminateFn();
     }
 }
 

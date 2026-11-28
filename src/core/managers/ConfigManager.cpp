@@ -8,7 +8,9 @@
  */
 
 #include "ConfigManager.hpp"
+#include "ConfigTomlState.hpp"
 
+#include <memory>
 #include <string>
 
 #include <QCoreApplication>
@@ -20,7 +22,7 @@
 namespace gridlock::core {
 
 /** @brief Initializes the singleton with the current working directory and loads `config.toml`. */
-ConfigManager::ConfigManager() {
+ConfigManager::ConfigManager() : m_tomlState(std::make_unique<ConfigTomlState>()) {
   if (!qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR") &&
       QCoreApplication::applicationName().endsWith(QStringLiteral("_tests"))) {
     static QTemporaryDir s_testCfgDir;
@@ -35,6 +37,8 @@ ConfigManager::ConfigManager() {
   loadConfig();
 }
 
+ConfigManager::~ConfigManager() = default;
+
 /** @brief Updates the active workspace root directory used for `.gridlock/` TOML files. */
 void ConfigManager::setWorkspace(const QString& path) {
   m_workspacePath = path;
@@ -47,8 +51,8 @@ void ConfigManager::setWorkspace(const QString& path) {
 DebuggerSettings ConfigManager::getDebuggerSettings() const {
   QSettings s(kOrg, kApp);
 
-  const int tomlRanks = m_config["debugger"]["default_ranks"].value_or(2);
-  const QString tomlGdb = QString::fromStdString(m_config["debugger"]["gdb_path"].value_or("gdb"));
+  const int tomlRanks = m_tomlState->config["debugger"]["default_ranks"].value_or(2);
+  const QString tomlGdb = QString::fromStdString(m_tomlState->config["debugger"]["gdb_path"].value_or("gdb"));
 
   DebuggerSettings ds;
   ds.gdbPath = s.value("debugger/gdb_path", tomlGdb).toString();
@@ -249,7 +253,7 @@ void ConfigManager::setDocsetDirectory(const QString& path) {
 bool ConfigManager::rainbowBracketsEnabled() const {
   QSettings s(kOrg, kApp);
   if (s.contains(QStringLiteral("editing/rainbow_brackets"))) return s.value(QStringLiteral("editing/rainbow_brackets"), true).toBool();
-  if (auto* ed = m_config["editing"].as_table()) if (auto v = ed->get("rainbow_brackets"); v && v->is_boolean()) return v->as_boolean()->get();
+  if (auto* ed = m_tomlState->config["editing"].as_table()) if (auto v = ed->get("rainbow_brackets"); v && v->is_boolean()) return v->as_boolean()->get();
   return true;
 }
 
@@ -257,14 +261,14 @@ bool ConfigManager::rainbowBracketsEnabled() const {
 bool ConfigManager::dataDocHighlightingEnabled() const {
   QSettings s(kOrg, kApp);
   if (s.contains(QStringLiteral("editing/data_doc_highlighting"))) return s.value(QStringLiteral("editing/data_doc_highlighting"), true).toBool();
-  if (auto* ed = m_config["editing"].as_table()) if (auto v = ed->get("data_doc_highlighting"); v && v->is_boolean()) return v->as_boolean()->get();
+  if (auto* ed = m_tomlState->config["editing"].as_table()) if (auto v = ed->get("data_doc_highlighting"); v && v->is_boolean()) return v->as_boolean()->get();
   return true;
 }
 
 /** @brief Sets and persists Rainbow Brackets enabled state and broadcasts a live editor rehighlight property. */
 void ConfigManager::setRainbowBracketsEnabled(bool enabled) {
-  toml::table edTbl; if (auto* ex = m_config["editing"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("rainbow_brackets", enabled); m_config.insert_or_assign("editing", edTbl); saveGlobalConfig();
+  toml::table edTbl; if (auto* ex = m_tomlState->config["editing"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("rainbow_brackets", enabled); m_tomlState->config.insert_or_assign("editing", edTbl); saveGlobalConfig();
   QSettings s(kOrg, kApp); s.setValue(QStringLiteral("editing/rainbow_brackets"), enabled); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_rainbow_brackets", enabled);
@@ -274,8 +278,8 @@ void ConfigManager::setRainbowBracketsEnabled(bool enabled) {
 
 /** @brief Sets and persists TOML/YAML/Markdown/CSV syntax highlighting and broadcasts a live editor rehighlight property. */
 void ConfigManager::setDataDocHighlightingEnabled(bool enabled) {
-  toml::table edTbl; if (auto* ex = m_config["editing"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("data_doc_highlighting", enabled); m_config.insert_or_assign("editing", edTbl); saveGlobalConfig();
+  toml::table edTbl; if (auto* ex = m_tomlState->config["editing"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("data_doc_highlighting", enabled); m_tomlState->config.insert_or_assign("editing", edTbl); saveGlobalConfig();
   QSettings s(kOrg, kApp); s.setValue(QStringLiteral("editing/data_doc_highlighting"), enabled); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_data_doc_highlighting", enabled);
@@ -287,14 +291,14 @@ void ConfigManager::setDataDocHighlightingEnabled(bool enabled) {
 bool ConfigManager::inlineVariableValuesEnabled() const {
   QSettings s(kOrg, kApp);
   if (s.contains(QStringLiteral("editor/inline_variable_values"))) return s.value(QStringLiteral("editor/inline_variable_values"), true).toBool();
-  if (auto* ed = m_config["editor"].as_table()) if (auto v = ed->get("inline_variable_values"); v && v->is_boolean()) return v->as_boolean()->get();
+  if (auto* ed = m_tomlState->config["editor"].as_table()) if (auto v = ed->get("inline_variable_values"); v && v->is_boolean()) return v->as_boolean()->get();
   return true;
 }
 
 /** @brief Sets and persists whether inline variable ghost values are shown and broadcasts live update. */
 void ConfigManager::setInlineVariableValuesEnabled(bool enabled) {
-  toml::table edTbl; if (auto* ex = m_config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("inline_variable_values", enabled); m_config.insert_or_assign("editor", edTbl); saveGlobalConfig();
+  toml::table edTbl; if (auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("inline_variable_values", enabled); m_tomlState->config.insert_or_assign("editor", edTbl); saveGlobalConfig();
   QSettings s(kOrg, kApp); s.setValue(QStringLiteral("editor/inline_variable_values"), enabled); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_inline_var_values", enabled);
@@ -308,7 +312,7 @@ QString ConfigManager::memoryMapColorScheme() const {
   if (s.contains(QStringLiteral("appearance/memory_map_color_scheme"))) {
     return s.value(QStringLiteral("appearance/memory_map_color_scheme"), QStringLiteral("Distinct")).toString();
   }
-  if (auto* ap = m_config["appearance"].as_table()) {
+  if (auto* ap = m_tomlState->config["appearance"].as_table()) {
     if (auto v = ap->get("memory_map_color_scheme"); v && v->is_string()) {
       return QString::fromStdString(std::string(v->as_string()->get()));
     }
@@ -322,8 +326,8 @@ void ConfigManager::setMemoryMapColorScheme(const QString& scheme) {
       QStringLiteral("Distinct"), QStringLiteral("Viridis"), QStringLiteral("Plasma"),
       QStringLiteral("Ocean"), QStringLiteral("HighContrast")};
   const QString norm = kValid.contains(scheme) ? scheme : QStringLiteral("Distinct");
-  toml::table apTbl; if (auto* ex = m_config["appearance"].as_table()) apTbl = *ex;
-  apTbl.insert_or_assign("memory_map_color_scheme", norm.toStdString()); m_config.insert_or_assign("appearance", apTbl); saveGlobalConfig();
+  toml::table apTbl; if (auto* ex = m_tomlState->config["appearance"].as_table()) apTbl = *ex;
+  apTbl.insert_or_assign("memory_map_color_scheme", norm.toStdString()); m_tomlState->config.insert_or_assign("appearance", apTbl); saveGlobalConfig();
   QSettings s(kOrg, kApp); s.setValue(QStringLiteral("appearance/memory_map_color_scheme"), norm); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_memmap_color_scheme", norm);
@@ -334,7 +338,7 @@ void ConfigManager::setMemoryMapColorScheme(const QString& scheme) {
 /** @brief Loads persisted user-customized shortcut overrides keyed by action identifier. */
 QMap<QString, QKeySequence> ConfigManager::customShortcuts() const {
   QMap<QString, QKeySequence> out;
-  if (auto* kb = m_config["keybindings"].as_table()) {
+  if (auto* kb = m_tomlState->config["keybindings"].as_table()) {
     for (const auto& [k, v] : *kb) {
       if (v.is_string()) {
         out.insert(QString::fromStdString(std::string(k.str())),
@@ -356,7 +360,7 @@ void ConfigManager::setCustomShortcuts(const QMap<QString, QKeySequence>& overri
   for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it) {
     kbTbl.insert_or_assign(it.key().toStdString(), it.value().toString(QKeySequence::PortableText).toStdString());
   }
-  m_config.insert_or_assign("keybindings", kbTbl);
+  m_tomlState->config.insert_or_assign("keybindings", kbTbl);
   saveGlobalConfig();
   QSettings s(kOrg, kApp); s.remove(QStringLiteral("keybindings")); s.beginGroup(QStringLiteral("keybindings"));
   for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it) {
