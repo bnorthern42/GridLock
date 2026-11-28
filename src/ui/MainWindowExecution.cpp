@@ -11,8 +11,10 @@
 
 #include "../core/hpc/dap/DapCoordinator.hpp"
 #include "../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../core/hpc/gdb/GdbMiParser.hpp"
 #include "../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../core/managers/ConfigManager.hpp"
+#include "../core/utils/ElfBinaryInspector.hpp"
 #include "EditorTabManager.hpp"
 #include "GdbConsoleWidget.hpp"
 #include "dialogs/plotter/ArrayPlotDialog.hpp"
@@ -39,6 +41,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSplitter>
 
 namespace gridlock::ui {
 
@@ -317,12 +320,48 @@ bool MainWindow::insertRegexBreakpointWorkflow(const QString& explicitPattern, b
     m_coordinator->insertRegexBreakpoint(pat); return true;
 }
 
+/** @brief Opens and focuses DisassemblyView at @p pcVal when a stopped rank has no source file info. */
+void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, const QString& funcName) {
+    if (!m_disassemblyView || pcVal == 0ULL) return;
+    if (m_disassemblyView->isHidden()) m_disassemblyView->setVisible(true);
+    if (auto* splitter = qobject_cast<QSplitter*>(m_disassemblyView->parentWidget())) {
+        const int idx = splitter->indexOf(m_disassemblyView);
+        QList<int> sizes = splitter->sizes();
+        if (idx >= 0 && idx < sizes.size() && sizes[idx] <= 0) {
+            const int total = std::max(splitter->width(), 960);
+            if (sizes.size() == 2) {
+                const bool editorHidden = (m_editorTabManager && m_editorTabManager->isHidden());
+                sizes = editorHidden ? QList<int>{0, total} : QList<int>{total * 45 / 100, total - (total * 45 / 100)};
+            } else {
+                sizes[idx] = std::max(360, total / 2);
+            }
+            splitter->setSizes(sizes);
+        }
+    }
+    if (m_elfInspector && m_elfInspector->isValid() &&
+        (m_disassemblyView->toPlainText().isEmpty() || m_disassemblyView->lineForAddress(pcVal) < 0)) {
+        const QString disasm = m_elfInspector->disassembleRange(pcVal, 256);
+        if (!disasm.isEmpty() && m_disassemblyView->toPlainText() != disasm) m_disassemblyView->updateDisassembly(disasm);
+    }
+    m_disassemblyView->setCurrentAddress(pcVal);
+    m_disassemblyView->setActiveSteppingRank(rankId, pcVal);
+    m_disassemblyView->raise();
+    if (SourceCodeView* sv = getSourceCodeView()) sv->highlightExecutionLine(-1);
+    const QString pcHex = QStringLiteral("0x%1").arg(pcVal, 0, 16);
+    if (m_seekBar && m_seekBar->text() != pcHex) m_seekBar->setText(pcHex);
+    const QString statusTag = (!funcName.isEmpty() && funcName != QLatin1String("??"))
+                                  ? QStringLiteral("STOPPED (%1)").arg(funcName)
+                                  : QStringLiteral("STOPPED (ASM)");
+    updateStatusTelemetry(pcHex, statusTag);
+}
+
 /** @brief Updates workspace views upon receiving live state changes for an MPI rank. */
 void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
     const bool hadPrev = m_latestStates.contains(rankId);
     const RankState prev = hadPrev ? m_latestStates[rankId] : RankState{};
     const bool isNewStop = (state.currentState == QLatin1String("stopped")) &&
-                           (!hadPrev || prev.currentState != QLatin1String("stopped") || prev.currentFile != state.currentFile || prev.currentLine != state.currentLine);
+                           (!hadPrev || prev.currentState != QLatin1String("stopped") || prev.currentFile != state.currentFile ||
+                            prev.currentLine != state.currentLine || prev.registers.value(16) != state.registers.value(16));
     m_latestStates[rankId] = state;
     if (state.currentState == QLatin1String("running")) {
         m_selectedFrameLevel[rankId] = 0;
@@ -340,7 +379,7 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             if (fr.function.startsWith(QStringLiteral("MPI_")) || fr.function.startsWith(QStringLiteral("PMPI_")) ||
                 fr.function.contains(QStringLiteral("barrierWait"))) { activePrim = fr.function; break; }
         }
-        const QString locStr = (!state.currentFile.isEmpty() && state.currentLine > 0)
+        const QString locStr = (!gridlock::mi::isMissingSourceFile(state.currentFile) && state.currentLine > 0)
             ? QStringLiteral("%1:%2 (0x%3)").arg(QFileInfo(state.currentFile).fileName()).arg(state.currentLine).arg(pcOk ? pcVal : 0ULL, 8, 16, QChar('0'))
             : ((diagStatus == QLatin1String("RUNNING") && (!pcOk || pcVal == 0ULL)) ? QStringLiteral("running") : QStringLiteral("0x%1").arg(pcOk ? pcVal : 0ULL, 8, 16, QChar('0')));
         m_mpiDiagnosticsWidget->updateLiveRankRow(rankId, livePid, diagStatus.isEmpty() ? QStringLiteral("IDLE") : diagStatus,
@@ -352,13 +391,17 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         if (m_disassemblyView && pcOk && pcVal != 0ULL) { m_disassemblyView->setCurrentAddress(pcVal); m_disassemblyView->setActiveSteppingRank(rankId, pcVal); }
         updateStatusTelemetry(pcAddr, state.currentState.isEmpty() ? m_currentTargetState : state.currentState.toUpper());
         refreshStatusBarMemoryTelemetry();
-        if (state.currentState == QLatin1String("stopped") && state.currentLine > 0) {
-            if (isNewStop && !m_suppressExecutionTabSwitch) {
-                SourceCodeView* view = (!state.currentFile.isEmpty() && QFileInfo::exists(state.currentFile) && m_editorTabManager)
-                                           ? m_editorTabManager->openFile(state.currentFile) : getSourceCodeView();
-                if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); }
-            } else if (m_editorTabManager && !state.currentFile.isEmpty()) {
-                if (SourceCodeView* sv = m_editorTabManager->getSourceCodeViewForFile(state.currentFile)) sv->setExecutionLineOnly(state.currentLine);
+        if (state.currentState == QLatin1String("stopped")) {
+            if (gridlock::mi::isMissingSourceFile(state.currentFile)) {
+                if (pcOk && pcVal != 0ULL) focusDisassemblyFallbackForStop(rankId, pcVal, state.currentFunction);
+            } else if (state.currentLine > 0) {
+                if (isNewStop && !m_suppressExecutionTabSwitch) {
+                    SourceCodeView* view = (QFileInfo::exists(state.currentFile) && m_editorTabManager)
+                                               ? m_editorTabManager->openFile(state.currentFile) : getSourceCodeView();
+                    if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); }
+                } else if (m_editorTabManager) {
+                    if (SourceCodeView* sv = m_editorTabManager->getSourceCodeViewForFile(state.currentFile)) sv->setExecutionLineOnly(state.currentLine);
+                }
             }
         }
         if (m_registerView && !state.registers.isEmpty()) m_registerView->updateRegisters(state);
@@ -430,8 +473,10 @@ void MainWindow::setFocusedRank(int rank) {
             if (state.disassemblyText.isEmpty())
                 if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) gdbCoord->requestDisassemblyFallback(target);
             if (m_coordinator) m_coordinator->requestStackAndThreads(target);
-            if (state.currentLine > 0) {
-                SourceCodeView* view = (!state.currentFile.isEmpty() && QFileInfo::exists(state.currentFile) && m_editorTabManager)
+            if (gridlock::mi::isMissingSourceFile(state.currentFile)) {
+                if (pcOk && pcVal != 0ULL) focusDisassemblyFallbackForStop(target, pcVal, state.currentFunction);
+            } else if (state.currentLine > 0) {
+                SourceCodeView* view = (QFileInfo::exists(state.currentFile) && m_editorTabManager)
                                            ? m_editorTabManager->openFile(state.currentFile) : getSourceCodeView();
                 if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); }
             }

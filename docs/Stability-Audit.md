@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (after out-of-parser MI elimination):** **19 Completed (`[x]`)** | **4 Remaining (`[ ]`)** across Sections 3 and 4; `9` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp` was reduced to `708` lines via `ClangdLspScopeAnalyzer.hpp` and `ClangdLspNavigation.cpp` was reduced from `854` to `686` lines via `ClangdLspTextHelpers.hpp`).
+**Reconciliation Status (after frame-stop hardening):** **20 Completed (`[x]`)** | **3 Remaining (`[ ]`)** across Sections 3 and 4; `8` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, and `tests/hpc/test_coordinator.cpp` were reduced below `800` lines).
 
 ---
 
@@ -15,9 +15,9 @@
 | **High** | **Build / Qt6 Deps** | Resolved | Pruned unused `Qt6::Qml` / `Qt6::OpenGLWidgets`, moved `Qt6::Test` to test targets, gated `Qt6::Svg` (`-Dsvg=auto`) and `Qt6::Sql` (`-Dsql=auto`), fixed `Qt-Advanced-Stylesheets` include flag, and made `mpicc`/`mpicxx` tutorials optional | `meson.build`, `meson_options.txt`, `src/ui/dialogs/graph/PointerGraphDialog.cpp`, `src/core/managers/DocsetManager.cpp` |
 | **High** | **LSP & DAP Framing** | Partially Resolved | Shared bounded `JsonRpcFramer` (`16 MiB` frame / `32 MiB` buffer caps, `Content-Length: 0` guard), `compile_commands.json` auto-discovery, opt-in `GRIDLOCK_DAP_TRACE`, and full LSP client consolidation (`LspCoordinator` retired into `ClangdLspClient` with `didClose`, binary pre-check, bounded response cache, and crash recovery) landed; LSP crash-restart backoff and DAP request timeouts remain open | `src/core/utils/JsonRpcFramer.hpp`, `src/core/utils/ClangdLspClient.cpp`, `src/core/utils/ClangdLspNavigation.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
 | **Medium** | **Slurm & Teardown** | Partially Resolved (`c7b8c03`) | Non-blocking detached `scancel` landed in `DapCoordinator` and `LocalSlurmBackend::~LocalSlurmBackend()`; `.gridlock/slurm_staging/` pruning and ephemeral SSH `-L` local port probing remain open | `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
-| **Medium** | **GDB/MI Boundary Leakage** | Partially Resolved | Out-of-parser raw MI commands/scraping eliminated across `DeadlockAnalyzer`, `PluginHostBridge`, and `DebugCommands`; auto-continue on stripped/missing `fullname` stops remains open | `src/core/hpc/gdb/GdbMiParser.cpp` |
+| **Medium** | **GDB/MI Boundary Leakage** | Resolved | Out-of-parser raw MI commands/scraping eliminated across `DeadlockAnalyzer`, `PluginHostBridge`, and `DebugCommands` (`e7f485d`), and `*stopped` frame filtering hardened so stripped, OpenMP, and Fortran/Odin/Zig stops pause in `DisassemblyView` | `src/core/hpc/gdb/GdbMiParser.hpp`, `src/core/hpc/gdb/GdbMiParser.cpp`, `src/ui/MainWindowExecution.cpp` |
 | **Medium** | **Plugin C ABI Boundary** | Resolved (`0a878d3`) | Added `try/catch` exception firewalls across all plugin lifecycle calls, bounded `struct_size` + `reserved_flags == 0` validation, and automatic per-plugin `alloc_bytes` leak reclamation | `src/core/plugins/PluginManager.cpp`, `src/core/plugins/PluginHostBridge.hpp` |
-| **Medium** | **Complexity Ceiling** | Partially Resolved | `ClangdLspClient.cpp` (`708` lines) and `ClangdLspNavigation.cpp` (`686` lines) reduced below the `800`-line ceiling via `ClangdLspScopeAnalyzer.hpp` and `ClangdLspTextHelpers.hpp`; `9` pre-existing C++ files remain above the `800`-line `agent.md` ceiling | See Section 2 Watchlist |
+| **Medium** | **Complexity Ceiling** | Partially Resolved | `ClangdLspClient.cpp` (`708` lines), `ClangdLspNavigation.cpp` (`686` lines), and `tests/hpc/test_coordinator.cpp` reduced below the `800`-line ceiling; `8` pre-existing C++ files remain above the `800`-line `agent.md` ceiling | See Section 2 Watchlist |
 | **Low** | **Docs vs. `--nx` Mismatch** | Resolved | Misleading `.gdbinit` preservation claim removed from `README.md` (`6a55e39`) and opt-in **Preferences -> Debugger** checkbox (`loadUserGdbInit`, default `false`) added to control `--nx` via `GdbRankCoordinator::buildGdbBaseArgs` | `src/core/hpc/gdb/GdbRankCoordinator.cpp`, `src/ui/dialogs/preferences/DebuggerSettingsPage.cpp`, `README.md` |
 
 ---
@@ -26,7 +26,7 @@
 
 Baseline inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: strictly `< 800` lines).
 
-### Files Exceeding the `800`-Line Ceiling (9 Remaining, 2 Resolved)
+### Files Exceeding the `800`-Line Ceiling (8 Remaining, 3 Resolved)
 
 | Lines | File | Status / Recommended Decomposition |
 | :---: | :--- | :--- |
@@ -37,7 +37,7 @@ Baseline inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: 
 | **857** | `tests/ui/test_ui.cpp` | Open: split static ELF/disassembly tests into a dedicated UI test translation unit |
 | ~~854~~ **686** | `src/core/utils/ClangdLspNavigation.cpp` | **Resolved (LSP consolidation)**: extracted stateless path, hover markdown, `WorkspaceEdit`, and lexical helpers into `ClangdLspTextHelpers.hpp` |
 | **836** | `src/ui/views/DisassemblyAnalysis.cpp` | Open: separate CFG basic-block graph builder from instruction annotation/xref extraction |
-| **833** | `tests/hpc/test_coordinator.cpp` | Open: move ROCm/GPU MI parsing tests into `tests/hpc/test_rocgdb.cpp` |
+| ~~833~~ **770** | `tests/hpc/test_coordinator.cpp` | **Resolved**: compacted verbose boilerplate below the `800`-line ceiling while adding stripped/OpenMP/Fortran/`solib-event` stop coverage |
 | **813** | `src/core/models/VariableTreeModel.cpp` | Open: extract value formatting / type-badge helpers into a small `VariableFormatters.hpp` |
 | **811** | `src/core/managers/ThemeManager.cpp` | Open: split built-in palette definitions (`ThemePalettes.cpp`) from QSS template rendering/caching |
 | **807** | `src/ui/dialogs/project/ProjectSettingsDialog.cpp` | Open: extract per-tab form builders into dedicated helper functions/files |
@@ -82,8 +82,8 @@ Baseline inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: 
   - Routed `src/core/hpc/analysis/DeadlockAnalyzer.cpp` exclusively through `GdbRankCoordinator::requestStackAndThreads` / `IBackendCoordinator::stackTraceUpdated`, removing untokenized `-stack-list-frames 0 3` emission and raw `gdbOutputReceived` scraping.
   - Routed `src/core/plugins/PluginHostBridge.cpp` DWARF type lookup through `GdbRankCoordinator::requestPluginTypeQuery` / `pluginTypeReady` parsed in `GdbMiParser.cpp` with automatic `-var-delete` cleanup.
   - Moved `src/core/commands/DebugCommands.cpp` `SIGFPE` trapping onto polymorphic `IBackendCoordinator::setSignalDisposition("SIGFPE", true, true, false)`.
-- [ ] **Harden frame-stop filtering for non-C++ / DWARF5 targets**:
-  - `src/core/hpc/gdb/GdbMiParser.cpp` auto-continues when `currentFile` is empty or `"??"` unless the stop reason matches a narrow allowlist. Ensure breakpoint hits in stripped frames, OpenMP outlined frames (`_omp_fn.0`), and Fortran/Odin/Zig runtime frames pause cleanly in `DisassemblyView` instead of silently resuming.
+- [x] **Harden frame-stop filtering for non-C++ / DWARF5 targets**:
+  - Replaced the narrow missing-file auto-continue allowlist in `src/core/hpc/gdb/GdbMiParser.cpp` with `gridlock::mi::evaluateStoppedMiRecord` / `shouldAutoContinueStop` (`src/core/hpc/gdb/GdbMiParser.hpp`) so `breakpoint-hit`, watchpoint, signal, exception, stepping, function-finished, location-reached, and exit stops always pause regardless of missing/`"??"` `fullname`, OpenMP (`_omp_fn.`, `._omp_fn`, `GOMP_`, `__kmpc_`), Fortran (`MAIN__`, `_gfortran_`), and Odin/Zig (`main.main`, `__zig_`, `runtime.`) frames are never auto-continued, only unmapped `solib-event` trampolines auto-continue, and `MainWindow::focusDisassemblyFallbackForStop` opens and focuses `DisassemblyView` at `addr`.
 - [x] **Make `.gdbinit` / pretty-printer loading opt-in via Preferences**:
   - Removed misleading automatic `.gdbinit` claim from `README.md` (`6a55e39`), added persisted `DebuggerSettings::loadUserGdbInit` (default `false` in `QSettings`) and **Load user .gdbinit / Python pretty-printers** checkbox in **Preferences -> Debugger** (`DebuggerSettingsPage`), and routed all GDB launch/attach argument lists in `GdbRankCoordinator.cpp` through `GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit)` so `--nx` is preserved by default and omitted only on explicit user opt-in.
 
@@ -141,7 +141,7 @@ Baseline inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: 
 
 | Area | Current Verified Coverage | Remaining Regression Gaps |
 | :--- | :--- | :--- |
-| **GDB/MI Parser** | `test_mi_parser.cpp`, `test_coordinator.cpp`, and `test_ui_cohesion.cpp` cover MI3 records, ROCm lanes, Fortran helpers, GDB 14+ nested `{...}` pretty-printers, multi-arg `*stopped` frames, truncated MI inputs (`37dc8fe`), and `GdbMiTranscriptRecorder` ring-buffer/redaction (`0a878d3`) | Stripped frame stops without `fullname` (`DisassemblyView` pause behavior); real golden captures from GDB 12/14/16, `ifx`, and `rocgdb` |
+| **GDB/MI Parser** | `test_mi_parser.cpp`, `test_coordinator.cpp`, and `test_ui_cohesion.cpp` cover MI3 records, ROCm lanes, Fortran helpers, GDB 14+ nested `{...}` pretty-printers, multi-arg `*stopped` frames, truncated MI inputs (`37dc8fe`), `GdbMiTranscriptRecorder` ring-buffer/redaction (`0a878d3`), and stripped/OpenMP/Fortran/Odin/Zig frame-stop pauses with `DisassemblyView` fallback and `solib-event` auto-continue | Real golden captures from GDB 12/14/16, `ifx`, and `rocgdb` |
 | **MPI & Slurm Launchers** | `test_config.cpp`, `test_dap_lifecycle.cpp`, `test_ui_cohesion.cpp`, and `test_ui_capture.cpp` cover offline `sbatch`/`squeue`/`scontrol`/`scancel` shims, `resolveMpiLdLibraryPath` preservation, detached `DapCoordinator` `scancel`, `LocalSlurmBackend` destructor `scancel` (`c7b8c03`), and `MpiLauncherCommandBuilder` OpenMPI / PRRTE / MPICH Hydra / Intel MPI / Custom classification and flag translation | SSH `-L` local port collision fallback |
 | **LSP & DAP Transport** | `test_lsp.cpp` and `test_dap_parser.cpp` cover `Content-Length: 0` recovery, split/back-to-back frames, oversized frame & rolling-buffer caps, `compile_commands.json` precedence, `GRIDLOCK_DAP_TRACE` gating (`8cb4033`), unified `ClangdLspClient` single-process `didOpen`/`didChange`/`didClose`, missing `clangd` pre-check, and crash recovery | Missing `lldb-dap` binary pre-check; repeated-crash LSP restart backoff; DAP request timeout expiration |
 | **C ABI Plugins** | `test_plugin_abi.cpp`, `test_plugin_manager.cpp`, and `test_ui_plugins.cpp` cover ABI layout locks, SHA-256 trust, verifier leaks, oversized `struct_size`, nonzero `reserved_flags`, throwing `init`/lifecycle/shutdown callbacks, and leaked `alloc_bytes` auto-reclamation (`0a878d3`) | None for core ABI v1.0 boundary safety |

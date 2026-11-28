@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <QHash>
 #include <QString>
 #include <QVector>
@@ -241,6 +243,151 @@ inline QHash<QString, QString> parseMiTupleFields(const QString& tupleBody) {
     }
   }
   return fields;
+}
+
+/**
+ * @brief Returns true when a stopped frame has no usable source file path
+ *        (empty or `"??"`) and should fall back to `DisassemblyView` at `addr`.
+ */
+inline bool isMissingSourceFile(const QString& filePath) {
+  const QString trimmed = filePath.trimmed();
+  return trimmed.isEmpty() || trimmed == QLatin1String("??");
+}
+
+/**
+ * @brief Returns true for OpenMP outlined worker frames, Fortran runtime/entry
+ *        frames, and Odin/Zig runtime frames that must never be auto-continued
+ *        when DWARF line tables are absent.
+ */
+inline bool isProtectedRuntimeOrOutlinedFunction(const QString& funcName) {
+  const QString fn = funcName.trimmed();
+  if (fn.isEmpty()) return false;
+  return fn.contains(QStringLiteral("_omp_fn.")) ||
+         fn.contains(QStringLiteral("._omp_fn")) ||
+         fn.startsWith(QStringLiteral("GOMP_")) ||
+         fn.startsWith(QStringLiteral("__kmpc_")) ||
+         fn == QLatin1String("MAIN__") ||
+         fn.startsWith(QStringLiteral("_gfortran_")) ||
+         fn == QLatin1String("main.main") ||
+         fn.startsWith(QStringLiteral("__zig_")) ||
+         fn.startsWith(QStringLiteral("runtime."));
+}
+
+/**
+ * @brief Returns true when a GDB/MI `*stopped` reason represents a user-requested,
+ *        breakpoint, watchpoint, signal, exception, stepping, or exit stop that must
+ *        never be auto-continued merely because DWARF line info is missing.
+ */
+inline bool isExplicitPauseStopReason(const QString& reason) {
+  const QString r = reason.trimmed();
+  if (r.isEmpty()) return false;
+  if (r.startsWith(QStringLiteral("exited"))) return true;
+  return r == QLatin1String("breakpoint-hit") ||
+         r == QLatin1String("watchpoint-trigger") ||
+         r == QLatin1String("read-watchpoint-trigger") ||
+         r == QLatin1String("access-watchpoint-trigger") ||
+         r == QLatin1String("watchpoint-scope") ||
+         r == QLatin1String("signal-received") ||
+         r == QLatin1String("exception-received") ||
+         r == QLatin1String("end-stepping-range") ||
+         r == QLatin1String("function-finished") ||
+         r == QLatin1String("location-reached") ||
+         r == QLatin1String("no-history-boundary");
+}
+
+/**
+ * @brief Decides whether a `*stopped` event should auto-continue instead of pausing.
+ *
+ * Only internal shared-library load trampoline stops (`solib-event`) with missing
+ * source info auto-continue when @p skipUnmappedSolibEvents is enabled and the frame
+ * is not an initial attach stop or a protected OpenMP / Fortran / Odin / Zig symbol.
+ */
+inline bool shouldAutoContinueStop(const QString& reason,
+                                   const QString& resolvedFile,
+                                   const QString& funcName,
+                                   bool isInitialAttachStop = false,
+                                   bool isConnectedRecord = false,
+                                   bool skipUnmappedSolibEvents = true) {
+  if (isInitialAttachStop || isConnectedRecord) return false;
+  if (isExplicitPauseStopReason(reason)) return false;
+  if (isProtectedRuntimeOrOutlinedFunction(funcName)) return false;
+  if (!isMissingSourceFile(resolvedFile)) return false;
+  return skipUnmappedSolibEvents && reason.trimmed() == QLatin1String("solib-event");
+}
+
+/**
+ * @brief Parsed frame metadata and pause/disassembly routing decision for a GDB/MI `*stopped` record.
+ */
+struct StopFrameEvaluation {
+  bool hasFrameTuple = false;
+  QString reason;
+  QString resolvedFile;
+  QString rawFile;
+  QString func;
+  QString addr;
+  QString arch;
+  int line = -1;
+  int threadId = -1;
+  int laneId = -1;
+  uint64_t pc = 0;
+  bool hasPc = false;
+  bool missingSourceFile = true;
+  bool shouldAutoContinue = false;
+  bool requiresDisassemblyFallback = false;
+};
+
+/**
+ * @brief Parses a GDB/MI `*stopped` or `^connected` line and computes its stop/auto-continue policy.
+ */
+inline StopFrameEvaluation evaluateStoppedMiRecord(const QString& line,
+                                                   bool isInitialAttachStop = false,
+                                                   bool skipUnmappedSolibEvents = true) {
+  StopFrameEvaluation out;
+  const QString frameBody = extractMiTupleBody(line, QStringLiteral("frame={"), &out.hasFrameTuple);
+  const QHash<QString, QString> frameFields = out.hasFrameTuple ? parseMiTupleFields(frameBody) : QHash<QString, QString>{};
+  const int firstComma = line.indexOf(QLatin1Char(','));
+  const QHash<QString, QString> stopFields =
+      (firstComma >= 0) ? parseMiTupleFields(line.mid(firstComma + 1)) : QHash<QString, QString>{};
+
+  out.reason = stopFields.value(QStringLiteral("reason")).trimmed();
+  out.rawFile = frameFields.value(QStringLiteral("file")).trimmed();
+  const QString fullname = !frameFields.value(QStringLiteral("fullname")).isEmpty()
+                               ? frameFields.value(QStringLiteral("fullname")).trimmed()
+                               : stopFields.value(QStringLiteral("fullname")).trimmed();
+  out.resolvedFile = isMissingSourceFile(fullname) ? QString() : fullname;
+  out.func = frameFields.value(QStringLiteral("func")).trimmed();
+  out.addr = frameFields.value(QStringLiteral("addr")).trimmed();
+  out.arch = !frameFields.value(QStringLiteral("arch")).isEmpty()
+                 ? frameFields.value(QStringLiteral("arch")).trimmed()
+                 : stopFields.value(QStringLiteral("arch")).trimmed();
+
+  bool lineOk = false;
+  const int parsedLine = frameFields.value(QStringLiteral("line")).toInt(&lineOk);
+  out.line = (lineOk && parsedLine > 0) ? parsedLine : -1;
+
+  bool tidOk = false;
+  const int parsedTid = stopFields.value(QStringLiteral("thread-id")).toInt(&tidOk);
+  if (tidOk) out.threadId = parsedTid;
+
+  bool laneOk = false;
+  const int parsedLane = stopFields.value(QStringLiteral("lane-id")).toInt(&laneOk);
+  if (laneOk) out.laneId = parsedLane;
+
+  if (out.addr.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) {
+    bool pcOk = false;
+    const uint64_t val = out.addr.mid(2).toULongLong(&pcOk, 16);
+    if (pcOk) {
+      out.pc = val;
+      out.hasPc = true;
+    }
+  }
+
+  out.missingSourceFile = isMissingSourceFile(out.resolvedFile);
+  const bool isConnected = line.startsWith(QLatin1String("^connected"));
+  out.shouldAutoContinue = shouldAutoContinueStop(
+      out.reason, out.resolvedFile, out.func, isInitialAttachStop, isConnected, skipUnmappedSolibEvents);
+  out.requiresDisassemblyFallback = !out.shouldAutoContinue && out.missingSourceFile && !out.addr.isEmpty();
+  return out;
 }
 
 }  // namespace gridlock::mi

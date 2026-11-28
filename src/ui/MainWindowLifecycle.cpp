@@ -38,6 +38,7 @@
 #include "../core/commands/DebugCommands.hpp"
 #include "../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../core/hpc/dap/DapCoordinator.hpp"
+#include "../core/hpc/gdb/GdbMiParser.hpp"
 #include "../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ShortcutManager.hpp"
@@ -230,6 +231,13 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             SourceCodeView* view = (!file.isEmpty() && QFileInfo::exists(file) && self->m_editorTabManager) ? self->m_editorTabManager->openFile(file) : self->getSourceCodeView();
             if (view) { self->syncTabBreakpointMetadata(view); view->highlightExecutionLine(line); }
         });
+        connect(m_coordinator, &IBackendCoordinator::rankStopped, this,
+                [self](int rankId, int, const QString&, const QString& file, int, const QString& func, uint64_t pc) {
+                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    if (rankId == self->m_focusedRank && pc != 0ULL && gridlock::mi::isMissingSourceFile(file)) {
+                        self->focusDisassemblyFallbackForStop(rankId, pc, func);
+                    }
+                });
 
         // Wire GDB-specific hover, raw MI stream, and SIGFPE handlers when using GDB.
         if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {

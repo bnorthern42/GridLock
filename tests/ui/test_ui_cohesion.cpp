@@ -759,4 +759,35 @@ void TestMainWindowUI::testGdbMiNestedBraceLocalsAndStoppedFrame() {
     // 3. Malformed/truncated input must not crash or corrupt state.
     coord.processGdbOutput(0, QStringLiteral("201^done,variables=[{name=\"trunc\",value=\"unclosed {brace\n"));
     QCOMPARE(lastLocals.size(), 0);
+
+    // 4. Stripped, OpenMP, and Fortran/Odin/Zig stops without fullname must pause and open DisassemblyView at addr,
+    //    while unmapped solib-event loader stops auto-continue cleanly.
+    gridlock::ui::MainWindow mw;
+    mw.setWorkspacePerspective(QStringLiteral("Debug"));
+    mw.setCoordinator(&coord);
+    QApplication::processEvents();
+    QVERIFY(mw.disassemblyView() != nullptr);
+
+    QStringList sentCmds;
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this,
+            [&](int, const QString& cmd) { sentCmds.append(cmd); });
+
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"9\","
+                          "frame={addr=\"0x4011a0\",func=\"??\",args=[],file=\"??\"},thread-id=\"1\"\n"));
+    QApplication::processEvents();
+    QCOMPARE(coord.getRankState(0).currentState, QStringLiteral("stopped"));
+    QCOMPARE(coord.getRankState(0).currentFunction, QStringLiteral("??"));
+    QCOMPARE(coord.getRankState(0).registers.value(16), QStringLiteral("0x4011a0"));
+    QVERIFY(coord.getRankState(0).currentFile.isEmpty());
+    QVERIFY(!sentCmds.contains(QStringLiteral("-exec-continue")));
+    QVERIFY(!mw.disassemblyView()->isHidden());
+    QCOMPARE(mw.disassemblyView()->currentAddress(), uint64_t{0x4011a0});
+
+    sentCmds.clear();
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"solib-event\",frame={addr=\"0x7ffff7fd1000\",func=\"_dl_debug_state\",file=\"??\"}\n"));
+    QCOMPARE(coord.getRankState(0).currentState, QStringLiteral("running"));
+    QVERIFY(sentCmds.contains(QStringLiteral("-exec-continue")));
+    mw.setCoordinator(nullptr);
 }

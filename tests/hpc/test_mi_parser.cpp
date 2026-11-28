@@ -394,6 +394,100 @@ private slots:
         QVERIFY(!QFile::exists(psmA) && !QFile::exists(psmB));
         QVERIFY(QFile::exists(keepFile));
     }
+
+    /**
+     * @brief Verifies hardened *stopped frame-filtering rules for stripped, OpenMP, Fortran/Odin/Zig,
+     *        and solib-event records plus DisassemblyView fallback signaling.
+     */
+    void testStoppedFrameFilteringAndDisassemblyFallback() {
+        using namespace gridlock::mi;
+
+        // 1. breakpoint-hit in a stripped library frame (addr="0x4011a0", func="??", file="??") must pause in DisassemblyView.
+        const auto strippedBp = evaluateStoppedMiRecord(QStringLiteral(
+            "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\","
+            "frame={addr=\"0x4011a0\",func=\"??\",args=[],file=\"??\"},thread-id=\"1\""));
+        QVERIFY(strippedBp.hasFrameTuple);
+        QCOMPARE(strippedBp.reason, QStringLiteral("breakpoint-hit"));
+        QCOMPARE(strippedBp.addr, QStringLiteral("0x4011a0"));
+        QVERIFY(strippedBp.hasPc);
+        QCOMPARE(strippedBp.pc, uint64_t{0x4011a0});
+        QCOMPARE(strippedBp.func, QStringLiteral("??"));
+        QVERIFY(strippedBp.resolvedFile.isEmpty());
+        QVERIFY(strippedBp.missingSourceFile);
+        QVERIFY(!strippedBp.shouldAutoContinue);
+        QVERIFY(strippedBp.requiresDisassemblyFallback);
+
+        // 2. breakpoint-hit in an OpenMP outlined worker frame (main._omp_fn.0, GOMP_parallel, __kmpc_fork_call) must pause.
+        const auto ompBp = evaluateStoppedMiRecord(QStringLiteral(
+            "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"2\","
+            "frame={addr=\"0x402080\",func=\"main._omp_fn.0\",args=[]},thread-id=\"3\""));
+        QCOMPARE(ompBp.func, QStringLiteral("main._omp_fn.0"));
+        QCOMPARE(ompBp.pc, uint64_t{0x402080});
+        QVERIFY(!ompBp.shouldAutoContinue);
+        QVERIFY(ompBp.requiresDisassemblyFallback);
+        QVERIFY(isProtectedRuntimeOrOutlinedFunction(QStringLiteral("main._omp_fn.0")));
+        QVERIFY(isProtectedRuntimeOrOutlinedFunction(QStringLiteral("solver._omp_fn")));
+        QVERIFY(isProtectedRuntimeOrOutlinedFunction(QStringLiteral("GOMP_parallel")));
+        QVERIFY(isProtectedRuntimeOrOutlinedFunction(QStringLiteral("__kmpc_fork_call")));
+
+        // 3. end-stepping-range / signal-received / watchpoints / exceptions / function-finished in Fortran, Odin, and Zig frames.
+        const auto fortranStep = evaluateStoppedMiRecord(QStringLiteral(
+            "*stopped,reason=\"end-stepping-range\","
+            "frame={addr=\"0x403100\",func=\"MAIN__\",args=[],file=\"??\"},thread-id=\"1\""));
+        QCOMPARE(fortranStep.func, QStringLiteral("MAIN__"));
+        QCOMPARE(fortranStep.pc, uint64_t{0x403100});
+        QVERIFY(!fortranStep.shouldAutoContinue);
+        QVERIFY(fortranStep.requiresDisassemblyFallback);
+
+        const auto odinSig = evaluateStoppedMiRecord(QStringLiteral(
+            "*stopped,reason=\"signal-received\",signal-name=\"SIGSEGV\","
+            "frame={addr=\"0x404200\",func=\"main.main\",args=[]},thread-id=\"1\""));
+        QCOMPARE(odinSig.func, QStringLiteral("main.main"));
+        QCOMPARE(odinSig.pc, uint64_t{0x404200});
+        QVERIFY(!odinSig.shouldAutoContinue);
+        QVERIFY(odinSig.requiresDisassemblyFallback);
+
+        const auto zigStep = evaluateStoppedMiRecord(QStringLiteral(
+            "*stopped,reason=\"end-stepping-range\","
+            "frame={addr=\"0x405300\",func=\"__zig_probe_stack\",args=[]},thread-id=\"1\""));
+        QCOMPARE(zigStep.func, QStringLiteral("__zig_probe_stack"));
+        QCOMPARE(zigStep.pc, uint64_t{0x405300});
+        QVERIFY(!zigStep.shouldAutoContinue);
+        QVERIFY(zigStep.requiresDisassemblyFallback);
+
+        const QStringList alwaysPauseReasons = {
+            QStringLiteral("breakpoint-hit"), QStringLiteral("watchpoint-trigger"),
+            QStringLiteral("read-watchpoint-trigger"), QStringLiteral("access-watchpoint-trigger"),
+            QStringLiteral("watchpoint-scope"), QStringLiteral("signal-received"),
+            QStringLiteral("exception-received"), QStringLiteral("end-stepping-range"),
+            QStringLiteral("function-finished"), QStringLiteral("location-reached"),
+            QStringLiteral("exited"), QStringLiteral("exited-normally")
+        };
+        for (const QString& reason : alwaysPauseReasons) {
+            QVERIFY2(isExplicitPauseStopReason(reason), qPrintable(reason));
+            QVERIFY2(!shouldAutoContinueStop(reason, QString(), QStringLiteral("??")), qPrintable(reason));
+            QVERIFY2(!shouldAutoContinueStop(reason, QStringLiteral("??"), QStringLiteral("??")), qPrintable(reason));
+        }
+
+        // 4. solib-event auto-continues on unmapped loader trampolines when configured, without stalling startup,
+        //    but never auto-continues on protected OpenMP/Fortran/Odin/Zig frames, initial attach, or mapped source files.
+        const auto solibSkip = evaluateStoppedMiRecord(QStringLiteral(
+            "*stopped,reason=\"solib-event\",frame={addr=\"0x7ffff7fd1000\",func=\"_dl_debug_state\",file=\"??\"}"));
+        QVERIFY(solibSkip.shouldAutoContinue);
+        QVERIFY(!solibSkip.requiresDisassemblyFallback);
+
+        const auto solibNoSkip = evaluateStoppedMiRecord(
+            QStringLiteral("*stopped,reason=\"solib-event\",frame={addr=\"0x7ffff7fd1000\",func=\"_dl_debug_state\"}"),
+            false, false);
+        QVERIFY(!solibNoSkip.shouldAutoContinue);
+        QVERIFY(solibNoSkip.requiresDisassemblyFallback);
+
+        QVERIFY(!shouldAutoContinueStop(QStringLiteral("solib-event"), QString(), QStringLiteral("GOMP_parallel")));
+        QVERIFY(!shouldAutoContinueStop(QStringLiteral("solib-event"), QString(), QStringLiteral("_gfortran_st_write")));
+        QVERIFY(!shouldAutoContinueStop(QStringLiteral("solib-event"), QString(), QStringLiteral("runtime.default_context")));
+        QVERIFY(!shouldAutoContinueStop(QStringLiteral("solib-event"), QString(), QStringLiteral("_dl_debug_state"), true));
+        QVERIFY(!shouldAutoContinueStop(QStringLiteral("solib-event"), QStringLiteral("/usr/src/rtld.c"), QStringLiteral("_dl_debug_state")));
+    }
 };
 
 QTEST_MAIN(TestMiParser)

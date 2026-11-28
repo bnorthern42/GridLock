@@ -319,6 +319,8 @@ public slots:
     /** @brief Enforces DisassemblyView pseudo-C decompiler and CFG/Linear visibility policy. */
     void syncDisassemblyDecompilerVisibility(bool applyDefaultMode);
     void syncDisassemblyDecompilerVisibility() { syncDisassemblyDecompilerVisibility(true); }
+    /** @brief Opens and focuses DisassemblyView at @p pcVal when a rank pauses without source file info. */
+    void focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, const QString& funcName = QString());
     void onRankStateChanged(int rankId, const RankState& state);
     /** @brief Master rank-focus synchronization hub across all docks, dialogs, and toolbar controls. */
     void setFocusedRank(int rank);

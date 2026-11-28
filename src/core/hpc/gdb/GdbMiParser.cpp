@@ -255,30 +255,22 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         rp->state.totalRuntimeMs += rp->state.executionTimer.elapsed();
         rp->state.executionTimer.invalidate();
       }
-      bool hasFrameTuple = false;
-      const QString frameBody = mi::extractMiTupleBody(line, QStringLiteral("frame={"), &hasFrameTuple);
-      const QHash<QString, QString> frameFields = hasFrameTuple ? mi::parseMiTupleFields(frameBody) : QHash<QString, QString>{};
-      const QHash<QString, QString> stopFields = mi::parseMiTupleFields(line.mid(line.indexOf(QLatin1Char(',')) + 1));
-      const QString parsedFile = !frameFields.value(QStringLiteral("fullname")).isEmpty()
-                                     ? frameFields.value(QStringLiteral("fullname"))
-                                     : stopFields.value(QStringLiteral("fullname"));
-      if (!parsedFile.isEmpty()) rp->state.currentFile = parsedFile;
-      bool lineOk = false;
-      const int parsedLine = frameFields.value(QStringLiteral("line")).toInt(&lineOk);
-      rp->state.currentLine = (lineOk && parsedLine > 0) ? parsedLine : (rp->state.currentLine > 0 ? rp->state.currentLine : -1);
-      if (const QString parsedFunc = frameFields.value(QStringLiteral("func")); !parsedFunc.isEmpty()) {
-        rp->state.currentFunction = parsedFunc;
+      const bool isInitialAttachStop = wasPendingAttach || (rp->isAttached && !line.contains("reason="));
+      const mi::StopFrameEvaluation stopEval = mi::evaluateStoppedMiRecord(line, isInitialAttachStop, true);
+      if (stopEval.hasFrameTuple) {
+        rp->state.currentFile = stopEval.resolvedFile;
+        rp->state.currentLine = stopEval.line;
+        rp->state.currentFunction = stopEval.func;
+      } else {
+        if (!stopEval.resolvedFile.isEmpty()) rp->state.currentFile = stopEval.resolvedFile;
+        if (stopEval.line > 0) rp->state.currentLine = stopEval.line;
+        else if (rp->state.currentLine <= 0) rp->state.currentLine = -1;
+        if (!stopEval.func.isEmpty()) rp->state.currentFunction = stopEval.func;
       }
-      const QString frameArch = !frameFields.value(QStringLiteral("arch")).isEmpty()
-                                    ? frameFields.value(QStringLiteral("arch"))
-                                    : (!stopFields.value(QStringLiteral("arch")).isEmpty()
-                                           ? stopFields.value(QStringLiteral("arch"))
-                                           : m_rankArch.value(rankId));
+      const QString frameArch = !stopEval.arch.isEmpty() ? stopEval.arch : m_rankArch.value(rankId);
       if (!frameArch.isEmpty()) m_rankArch[rankId] = frameArch;
-      bool laneOk = false;
-      const int parsedLane = stopFields.value(QStringLiteral("lane-id")).toInt(&laneOk);
-      m_activeLaneIds[rankId] = laneOk ? parsedLane : -1;
-      const QString rawFrameAddr = frameFields.value(QStringLiteral("addr"));
+      m_activeLaneIds[rankId] = stopEval.laneId;
+      const QString rawFrameAddr = stopEval.addr;
       const QString stopAddress = !rawFrameAddr.isEmpty() ? rawFrameAddr : QStringLiteral("$pc");
       if (!rawFrameAddr.isEmpty()) rp->state.registers[16] = stopAddress;
       const bool isWatchTrigger = line.contains("watchpoint-trigger");
@@ -315,13 +307,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         }
         if (handledLogpoint) continue;
       }
-      const bool isInitialAttachStop = wasPendingAttach || (rp->isAttached && !line.contains("reason="));
-      const bool isStepOrSignal = isInitialAttachStop || isWatchTrigger || line.startsWith("^connected") ||
-                                  line.contains("reason=\"end-stepping-range\"") ||
-                                  line.contains("reason=\"location-reached\"") ||
-                                  line.contains("reason=\"no-history-boundary\"") ||
-                                  line.contains("reason=\"signal-received\"");
-      if ((rp->state.currentFile.isEmpty() || rp->state.currentFile == "??") && !isStepOrSignal) {
+      if (stopEval.shouldAutoContinue) {
         writeCmd(rankId, "-exec-continue\n"); rp->state.currentState = "running";
       } else {
         writeCmd(rankId, QString("200-data-disassemble -s %1 -e \"%1 + 64\" -- 0\n").arg(stopAddress));
@@ -335,22 +321,20 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
           updateRankLanguage(rankId, fileLang);
         }
         writeCmd(rankId, QStringLiteral("215-gdb-show language\n"));
-        static const QRegularExpression threadRe("thread-id=\"(\\d+)\""), reasonRe("reason=\"([^\"]+)\"");
-        const auto matchThread = threadRe.match(line), matchReason = reasonRe.match(line);
-        writeCmd(rankId, matchThread.hasMatch() ? QString("-thread-select %1\n").arg(matchThread.captured(1)) : QStringLiteral("-thread-info\n"));
+        writeCmd(rankId, stopEval.threadId > 0 ? QString("-thread-select %1\n").arg(stopEval.threadId) : QStringLiteral("-thread-info\n"));
         for (int varIdx = 0; varIdx < static_cast<int>(m_watchVariables.size()); ++varIdx) {
           const QString& varName = m_watchVariables[varIdx];
           if (!m_varNameMap[rankId].contains(varName)) writeCmd(rankId, QString("30%1-var-create - * %2\n").arg(varIdx).arg(varName));
         }
-        const int stopTid = matchThread.hasMatch() ? matchThread.captured(1).toInt() : m_activeThreadIds.value(rankId, rankId + 1);
-        if (matchThread.hasMatch()) m_activeThreadIds[rankId] = stopTid;
-        bool pcOk = false;
-        const QString rawHex = rawFrameAddr.trimmed();
-        const uint64_t parsedPc = rawHex.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? rawHex.mid(2).toULongLong(&pcOk, 16) : 0u;
-        const QString stopReason = matchReason.hasMatch() ? matchReason.captured(1) : QStringLiteral("stopped");
+        const int stopTid = stopEval.threadId > 0 ? stopEval.threadId : m_activeThreadIds.value(rankId, rankId + 1);
+        if (stopEval.threadId > 0) m_activeThreadIds[rankId] = stopTid;
+        const uint64_t parsedPc = stopEval.hasPc ? stopEval.pc : 0u;
+        const QString stopReason = !stopEval.reason.isEmpty() ? stopEval.reason : QStringLiteral("stopped");
         requestStackAndThreads(rankId);
         emit rankStateChanged(rankId, rp->state);
-        if (rp->state.currentLine > 0) emit locationChanged(rankId, rp->state.currentFile, rp->state.currentLine);
+        if (rp->state.currentLine > 0 && !mi::isMissingSourceFile(rp->state.currentFile)) {
+          emit locationChanged(rankId, rp->state.currentFile, rp->state.currentLine);
+        }
         emit rankStopped(rankId, stopTid, stopReason, rp->state.currentFile, rp->state.currentLine, rp->state.currentFunction, parsedPc);
       }
     } else if (line.startsWith("=thread-selected,") || line.startsWith("^done,new-thread-id=")) {

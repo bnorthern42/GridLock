@@ -8,112 +8,49 @@
 
 #include "test_coordinator.hpp"
 
-/**
- * @brief Global test setup hook.
- */
-void TestGdbCoordinator::initTestCase() {
-}
+/** @brief Global test setup hook. */
+void TestGdbCoordinator::initTestCase() {}
 
-/**
- * @brief Verifies rank state initialization when zero processes are configured.
- */
+/** @brief Verifies rank state initialization when zero processes are configured. */
 void TestGdbCoordinator::testInitialRankStates() {
     gridlock::GdbRankCoordinator coordinator;
-
-    // A fresh coordinator has no managed debuggee processes.
     QCOMPARE(coordinator.getProcessCount(), 0);
-
-    // Any queried rank should report offline status by default.
-    gridlock::RankState state = coordinator.getRankState(0);
-    QCOMPARE(state.currentState, QString("offline"));
+    QCOMPARE(coordinator.getRankState(0).currentState, QString("offline"));
 }
 
-/**
- * @brief Generates test data matrix covering varied GDB/MI async records and stops.
- */
+/** @brief Generates test data matrix covering varied GDB/MI async records and stops. */
 void TestGdbCoordinator::testGdbMiParser_data() {
     QTest::addColumn<QString>("rawOutput");
     QTest::addColumn<QString>("expectedState");
     QTest::addColumn<int>("expectedLine");
     QTest::addColumn<QString>("expectedFile");
 
-    // Test standard breakpoint hits with source file location info.
-    QTest::newRow("Breakpoint: simple") 
-        << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\",frame={addr=\"0x401000\",func=\"main\",args=[],file=\"mpi_mm.c\",fullname=\"/tmp/mpi_mm.c\",line=\"26\"}\n"
-        << "stopped" << 26 << "/tmp/mpi_mm.c";
-    QTest::newRow("Breakpoint: with thread-id") 
-        << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"2\",frame={addr=\"0x123\",func=\"calc\",args=[],file=\"solver.cpp\",fullname=\"/usr/src/solver.cpp\",line=\"100\"},thread-id=\"1\",stopped-threads=\"all\"\n"
-        << "stopped" << 100 << "/usr/src/solver.cpp";
-    QTest::newRow("Breakpoint: missing fullname fallback to empty if missing") 
-        << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"3\",frame={addr=\"0xabc\",func=\"loop\",args=[],file=\"test.c\",line=\"42\"}\n"
-        << "running" << 42 << ""; // Note: GdbRankCoordinator issues exec-continue if currentFile is empty
-    QTest::newRow("Breakpoint: missing line defaults to -1") 
-        << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"4\",frame={addr=\"0xdef\",func=\"init\",args=[],file=\"main.c\",fullname=\"/tmp/main.c\"}\n"
-        << "stopped" << -1 << "/tmp/main.c";
-    QTest::newRow("Breakpoint: different file path") 
-        << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"5\",frame={addr=\"0x456\",func=\"setup\",args=[],file=\"app.c\",fullname=\"/opt/app/src/app.c\",line=\"15\"}\n"
-        << "stopped" << 15 << "/opt/app/src/app.c";
-
-    // Test process exit notifications (normal and non-zero exit codes).
-    QTest::newRow("Exit: normally") 
-        << "*stopped,reason=\"exited-normally\"\n"
-        << "exited" << 0 << "";
-    QTest::newRow("Exit: just exited") 
-        << "*stopped,reason=\"exited\"\n"
-        << "exited" << 0 << "";
-    QTest::newRow("Exit: exited normally with thread group") 
-        << "*stopped,reason=\"exited-normally\",thread-id=\"1\"\n"
-        << "exited" << 0 << "";
-    QTest::newRow("Exit: exited with code") 
-        << "*stopped,reason=\"exited\",exit-code=\"0\"\n"
-        << "exited" << 0 << "";
-
-    // Test fatal signals and exceptions (SIGSEGV, SIGINT, SIGFPE, SIGABRT).
-    QTest::newRow("Signal: SIGSEGV") 
-        << "*stopped,reason=\"signal-received\",signal-name=\"SIGSEGV\",frame={addr=\"0x123\",func=\"bad_func\",file=\"test.c\",fullname=\"/tmp/test.c\",line=\"42\"}\n"
-        << "stopped" << 42 << "/tmp/test.c";
-    QTest::newRow("Signal: SIGINT") 
-        << "*stopped,reason=\"signal-received\",signal-name=\"SIGINT\",frame={addr=\"0x456\",func=\"loop\",file=\"loop.c\",fullname=\"/tmp/loop.c\",line=\"88\"}\n"
-        << "stopped" << 88 << "/tmp/loop.c";
-    QTest::newRow("Signal: SIGFPE") 
-        << "*stopped,reason=\"signal-received\",signal-name=\"SIGFPE\",frame={addr=\"0x789\",func=\"div\",file=\"math.c\",fullname=\"/tmp/math.c\",line=\"12\"}\n"
-        << "stopped" << 12 << "/tmp/math.c";
-    QTest::newRow("Signal: SIGABRT") 
-        << "*stopped,reason=\"signal-received\",signal-name=\"SIGABRT\",frame={addr=\"0xabc\",func=\"abort\",file=\"libc.c\",fullname=\"/lib/libc.c\",line=\"99\"}\n"
-        << "stopped" << 99 << "/lib/libc.c";
-    QTest::newRow("Signal: SIGTERM missing line") 
-        << "*stopped,reason=\"signal-received\",signal-name=\"SIGTERM\",frame={addr=\"0xdef\",func=\"term\",file=\"sys.c\",fullname=\"/sys/sys.c\"}\n"
-        << "stopped" << -1 << "/sys/sys.c";
-
-    // Test running state updates.
-    QTest::newRow("Running: all threads") 
-        << "*running,thread-id=\"all\"\n"
-        << "running" << 0 << "";
-    QTest::newRow("Running: specific thread") 
-        << "*running,thread-id=\"1\"\n"
-        << "running" << 0 << "";
-
-    // Thread creations and library loads (mock initializes to "running").
-    QTest::newRow("Thread: created") 
-        << "=thread-created,id=\"1\",group-id=\"i1\"\n"
-        << "running" << 0 << "";
-    QTest::newRow("Library: loaded") 
-        << "=library-loaded,id=\"/lib/libc.so.6\",target-name=\"/lib/libc.so.6\",host-name=\"target:/lib/libc.so.6\",symbols-loaded=\"0\"\n"
-        << "running" << 0 << "";
-    QTest::newRow("Library: unloaded") 
-        << "=library-unloaded,id=\"/lib/libm.so.6\",target-name=\"/lib/libm.so.6\",host-name=\"target:/lib/libm.so.6\"\n"
-        << "running" << 0 << "";
-
-    // Out-of-bounds variable evaluations and error results.
-    QTest::newRow("Error: out of bounds") 
-        << "300^error,msg=\"-var-create: unable to create variable object\"\n"
-        << "running" << 0 << "";
-    QTest::newRow("Error: syntax error") 
-        << "^error,msg=\"Syntax error in expression, near `123'.\"\n"
-        << "running" << 0 << "";
-    QTest::newRow("Error: no symbol") 
-        << "^error,msg=\"No symbol \\\"foo\\\" in current context.\"\n"
-        << "running" << 0 << "";
+    QTest::newRow("Breakpoint: simple") << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\",frame={addr=\"0x401000\",func=\"main\",args=[],file=\"mpi_mm.c\",fullname=\"/tmp/mpi_mm.c\",line=\"26\"}\n" << "stopped" << 26 << "/tmp/mpi_mm.c";
+    QTest::newRow("Breakpoint: with thread-id") << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"2\",frame={addr=\"0x123\",func=\"calc\",args=[],file=\"solver.cpp\",fullname=\"/usr/src/solver.cpp\",line=\"100\"},thread-id=\"1\",stopped-threads=\"all\"\n" << "stopped" << 100 << "/usr/src/solver.cpp";
+    QTest::newRow("Breakpoint: missing fullname pauses in disassembly") << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"3\",frame={addr=\"0xabc\",func=\"loop\",args=[],file=\"test.c\",line=\"42\"}\n" << "stopped" << 42 << "";
+    QTest::newRow("Breakpoint: stripped frame pauses in disassembly") << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"6\",frame={addr=\"0x4011a0\",func=\"??\",args=[],file=\"??\"}\n" << "stopped" << -1 << "";
+    QTest::newRow("Breakpoint: OpenMP outlined frame pauses without fullname") << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"7\",frame={addr=\"0x402080\",func=\"main._omp_fn.0\",args=[]}\n" << "stopped" << -1 << "";
+    QTest::newRow("Step: Fortran MAIN__ without DWARF line info pauses") << "*stopped,reason=\"end-stepping-range\",frame={addr=\"0x403100\",func=\"MAIN__\",args=[],file=\"??\"}\n" << "stopped" << -1 << "";
+    QTest::newRow("Solib: unmapped loader trampoline auto-continues") << "*stopped,reason=\"solib-event\",frame={addr=\"0x7ffff7fd1000\",func=\"_dl_debug_state\",file=\"??\"}\n" << "running" << -1 << "";
+    QTest::newRow("Breakpoint: missing line defaults to -1") << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"4\",frame={addr=\"0xdef\",func=\"init\",args=[],file=\"main.c\",fullname=\"/tmp/main.c\"}\n" << "stopped" << -1 << "/tmp/main.c";
+    QTest::newRow("Breakpoint: different file path") << "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"5\",frame={addr=\"0x456\",func=\"setup\",args=[],file=\"app.c\",fullname=\"/opt/app/src/app.c\",line=\"15\"}\n" << "stopped" << 15 << "/opt/app/src/app.c";
+    QTest::newRow("Exit: normally") << "*stopped,reason=\"exited-normally\"\n" << "exited" << 0 << "";
+    QTest::newRow("Exit: just exited") << "*stopped,reason=\"exited\"\n" << "exited" << 0 << "";
+    QTest::newRow("Exit: exited normally with thread group") << "*stopped,reason=\"exited-normally\",thread-id=\"1\"\n" << "exited" << 0 << "";
+    QTest::newRow("Exit: exited with code") << "*stopped,reason=\"exited\",exit-code=\"0\"\n" << "exited" << 0 << "";
+    QTest::newRow("Signal: SIGSEGV") << "*stopped,reason=\"signal-received\",signal-name=\"SIGSEGV\",frame={addr=\"0x123\",func=\"bad_func\",file=\"test.c\",fullname=\"/tmp/test.c\",line=\"42\"}\n" << "stopped" << 42 << "/tmp/test.c";
+    QTest::newRow("Signal: SIGINT") << "*stopped,reason=\"signal-received\",signal-name=\"SIGINT\",frame={addr=\"0x456\",func=\"loop\",file=\"loop.c\",fullname=\"/tmp/loop.c\",line=\"88\"}\n" << "stopped" << 88 << "/tmp/loop.c";
+    QTest::newRow("Signal: SIGFPE") << "*stopped,reason=\"signal-received\",signal-name=\"SIGFPE\",frame={addr=\"0x789\",func=\"div\",file=\"math.c\",fullname=\"/tmp/math.c\",line=\"12\"}\n" << "stopped" << 12 << "/tmp/math.c";
+    QTest::newRow("Signal: SIGABRT") << "*stopped,reason=\"signal-received\",signal-name=\"SIGABRT\",frame={addr=\"0xabc\",func=\"abort\",file=\"libc.c\",fullname=\"/lib/libc.c\",line=\"99\"}\n" << "stopped" << 99 << "/lib/libc.c";
+    QTest::newRow("Signal: SIGTERM missing line") << "*stopped,reason=\"signal-received\",signal-name=\"SIGTERM\",frame={addr=\"0xdef\",func=\"term\",file=\"sys.c\",fullname=\"/sys/sys.c\"}\n" << "stopped" << -1 << "/sys/sys.c";
+    QTest::newRow("Running: all threads") << "*running,thread-id=\"all\"\n" << "running" << 0 << "";
+    QTest::newRow("Running: specific thread") << "*running,thread-id=\"1\"\n" << "running" << 0 << "";
+    QTest::newRow("Thread: created") << "=thread-created,id=\"1\",group-id=\"i1\"\n" << "running" << 0 << "";
+    QTest::newRow("Library: loaded") << "=library-loaded,id=\"/lib/libc.so.6\",target-name=\"/lib/libc.so.6\",host-name=\"target:/lib/libc.so.6\",symbols-loaded=\"0\"\n" << "running" << 0 << "";
+    QTest::newRow("Library: unloaded") << "=library-unloaded,id=\"/lib/libm.so.6\",target-name=\"/lib/libm.so.6\",host-name=\"target:/lib/libm.so.6\"\n" << "running" << 0 << "";
+    QTest::newRow("Error: out of bounds") << "300^error,msg=\"-var-create: unable to create variable object\"\n" << "running" << 0 << "";
+    QTest::newRow("Error: syntax error") << "^error,msg=\"Syntax error in expression, near `123'.\"\n" << "running" << 0 << "";
+    QTest::newRow("Error: no symbol") << "^error,msg=\"No symbol \\\"foo\\\" in current context.\"\n" << "running" << 0 << "";
 }
 
 /**
