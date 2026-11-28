@@ -69,14 +69,15 @@ GridLock is a multi-process graphical debugger for MPI (Message Passing Interfac
 * Whenever adding, moving, splitting, or removing files in a subdirectory, update that directory's `README.md` in the same commit.
 
 ## Codebase Knowledge Graph (`graphify`)
-* Load and use the global `graphify` skill (`~/.gemini/skills/graphify/SKILL.md` / `~/.agents/skills/graphify/SKILL.md`) before starting multi-file refactors, cross-module dependency tracing, or architectural changes across `src/` and `tests/`.
-* When `graphify-out/graph.json` is present, query the existing graph first instead of scanning the whole tree blindly:
-  * `graphify query "<question>"` (BFS context traversal; add `--dfs` for call/path tracing)
-  * `graphify path "<SourceNode>" "<TargetNode>"` (shortest dependency path)
-  * `graphify explain "<SymbolOrNode>"` (node relationships and connections)
-* Refresh the local graph cache whenever files are created, moved, split, or removed:
-  * `graphify update .` (fast AST-only incremental code update; add `--force` if refactoring removed nodes or deleted/split files)
-  * `graphify extract . --code-only` (full local code AST rebuild without external LLM API keys)
+* Whenever `graphify` and `graphify-out/graph.json` are available in the workspace, **use them first** for architecture questions, multi-file refactors, cross-module dependency tracing, and symbol relationship lookups instead of scanning the full file tree blindly:
+  * Read `graphify-out/GRAPH_REPORT.md` first for community structure, god nodes, and cross-module bridges.
+  * `graphify query "<question>"` (BFS context traversal; add `--dfs` for call/path tracing and `--budget N` to cap tokens)
+  * `graphify path "<SourceNode>" "<TargetNode>"` (shortest dependency path between symbols or modules)
+  * `graphify explain "<SymbolOrNode>"` (plain-language node summary and neighbors)
+* Load the `graphify` skill (`~/.gemini/config/skills/graphify/SKILL.md`, `~/.gemini/skills/graphify/SKILL.md`, or `~/.agents/skills/graphify/SKILL.md`) when performing full graph builds or semantic doc extraction.
+* Refresh the local graph cache whenever source files are created, moved, split, or removed:
+  * `graphify update . --force` (fast AST-only incremental code update; no external LLM API key required)
+* If `graphify` or `graphify-out/graph.json` is not available in the current environment, fall back cleanly to standard code search (`grep` / `read_file`).
 * Never commit `graphify-out/`; it is ignored in `.gitignore` as a local workspace cache.
 
 ## Automated Execution Workflow (MANDATORY)
