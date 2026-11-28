@@ -56,6 +56,7 @@ DebuggerSettings ConfigManager::getDebuggerSettings() const {
   ds.mpiArgs = s.value("debugger/mpi_args", "--oversubscribe").toString();
   ds.defaultRanks = s.value("debugger/default_ranks", tomlRanks).toInt();
   ds.trapFpe = s.value("debugger/trap_fpe", false).toBool();
+  ds.loadUserGdbInit = s.value("debugger/load_user_gdbinit", false).toBool();
 
   if (ds.defaultRanks < 1) {
     ds.defaultRanks = 1;
@@ -71,6 +72,7 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
   s.setValue("debugger/mpi_args", ds.mpiArgs);
   s.setValue("debugger/default_ranks", qMax(1, ds.defaultRanks));
   s.setValue("debugger/trap_fpe", ds.trapFpe);
+  s.setValue("debugger/load_user_gdbinit", ds.loadUserGdbInit);
   s.sync();
 }
 

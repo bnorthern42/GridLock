@@ -234,5 +234,8 @@ private slots:
 
     /** @brief Verifies C ABI plugin descriptor bounds, exception firewall, leaked alloc_bytes auto-reclaim, and sanitized MI trace UI export. */
     void testPluginAbiFirewallReclaimAndMiTraceExport();
+
+    /** @brief Verifies GdbRankCoordinator::buildGdbBaseArgs --nx default/opt-in behavior and Preferences -> Debugger checkbox round-trip. */
+    void testGdbInitOptInFlagAndPreferencesToggle();
 };
 

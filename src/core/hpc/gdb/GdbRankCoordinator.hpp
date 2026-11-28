@@ -56,6 +56,13 @@ class GdbRankCoordinator : public IBackendCoordinator {
           QStringLiteral("/usr/lib64/openmpi/lib"),
           QStringLiteral("/usr/lib/openmpi/lib")});
 
+  /**
+   * @brief Builds the base GDB CLI flags for MI3 sessions, preserving `--nx` unless opted out.
+   * @param loadUserGdbInit When false (default), includes `--nx` to skip `~/.gdbinit` and user pretty-printers.
+   * @return Ordered list of GDB startup flags ending with `--interpreter=mi3`.
+   */
+  static QStringList buildGdbBaseArgs(bool loadUserGdbInit = false);
+
   /** @brief Returns the bounded GDB/MI session transcript recorder. */
   core::GdbMiTranscriptRecorder& miTranscriptRecorder() noexcept { return m_miTranscript; }
   const core::GdbMiTranscriptRecorder& miTranscriptRecorder() const noexcept { return m_miTranscript; }

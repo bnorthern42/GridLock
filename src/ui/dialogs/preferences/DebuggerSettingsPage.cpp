@@ -101,6 +101,15 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
         tr("Automatically set GDB to catch floating-point traps."));
     form->addRow(QString(), m_trapFpeCheck);
 
+    // Opt-in toggle controlling whether GDB skips ~/.gdbinit via --nx.
+    m_loadUserGdbInitCheck = new QCheckBox(tr("Load user .gdbinit / Python pretty-printers"), this);
+    m_loadUserGdbInitCheck->setObjectName(QStringLiteral("loadUserGdbInitCheck"));
+    m_loadUserGdbInitCheck->setToolTip(
+        tr("When unchecked (default), GridLock passes --nx to GDB so untrusted or incompatible "
+           "~/.gdbinit scripts and Python pretty-printers cannot alter MI output or run code on launch. "
+           "Enable to load your ~/.gdbinit and custom Python pretty-printers."));
+    form->addRow(QString(), m_loadUserGdbInitCheck);
+
     // Toggle for displaying the Pseudo-C Decompiler pane when the C++ Source Editor is also open.
     auto* showDecompCheck = new QCheckBox(tr("Show Pseudo-C Decompiler when Source Editor is visible"), this);
     showDecompCheck->setObjectName(QStringLiteral("showDecompilerWithSourceCheck"));
@@ -123,6 +132,7 @@ QString DebuggerSettingsPage::mpiExecutable() const { return m_mpiExecEdit->text
 QString DebuggerSettingsPage::mpiArgs() const { return m_mpiArgsEdit->text(); }
 int DebuggerSettingsPage::defaultRanks() const { return m_rankBox->value(); }
 bool DebuggerSettingsPage::trapFpe() const { return m_trapFpeCheck->isChecked(); }
+bool DebuggerSettingsPage::loadUserGdbInit() const { return m_loadUserGdbInitCheck && m_loadUserGdbInitCheck->isChecked(); }
 
 /**
  * @brief Restores debugger settings from global ConfigManager singleton.
@@ -155,6 +165,7 @@ void DebuggerSettingsPage::loadFromSettings() {
     m_mpiArgsEdit->setText(ds.mpiArgs);
     m_rankBox->setValue(ds.defaultRanks);
     m_trapFpeCheck->setChecked(ds.trapFpe);
+    if (m_loadUserGdbInitCheck) m_loadUserGdbInitCheck->setChecked(ds.loadUserGdbInit);
 }
 
 }  // namespace gridlock::ui

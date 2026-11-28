@@ -38,6 +38,17 @@ QString buildBreakInsertCmd(const QString& file, int line, const QString& condit
 
 GdbRankCoordinator::GdbRankCoordinator(QObject* parent) : IBackendCoordinator(parent) {}
 GdbRankCoordinator::~GdbRankCoordinator() { m_shuttingDown = true; QSignalBlocker b(this); stopAll(true); }
+
+QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
+  QStringList args{QStringLiteral("--quiet")};
+  if (!loadUserGdbInit) {
+    args << QStringLiteral("--nx");
+  }
+  args << QStringLiteral("-iex") << QStringLiteral("set debuginfod enabled off")
+       << QStringLiteral("--interpreter=mi3");
+  return args;
+}
+
 void GdbRankCoordinator::launchParallelSession(const QString& executable, int explicitRankCount) {
   launchParallelSession(executable, explicitRankCount, core::ConfigManager::instance().getMpiArgs());
 }
@@ -230,7 +241,7 @@ bool GdbRankCoordinator::attachToPids(const QList<qint64>& pids) {
     rp->pendingAttach = true; rp->isAttached = true; rp->state.rankId = r; rp->state.currentState = "launching"; rp->state.lastFiredTimestamp = "synced";
     rp->process->setProcessEnvironment(procEnv); m_rankPids[r] = pid;
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this, r]() { handleGdbOutput(r); });
-    QStringList args{QStringLiteral("--quiet"), QStringLiteral("--nx"), QStringLiteral("-iex"), QStringLiteral("set debuginfod enabled off"), QStringLiteral("--interpreter=mi3")};
+    QStringList args = buildGdbBaseArgs(core::ConfigManager::instance().getLoadUserGdbInit());
     if (!m_currentBinaryPath.isEmpty() && QFileInfo::exists(m_currentBinaryPath)) args.append(m_currentBinaryPath);
     rp->process->start(resolved.executablePath, args);
     const bool started = rp->process->waitForStarted(2000);
@@ -260,7 +271,7 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     rp->id = r; rp->process = std::make_unique<QProcess>(); rp->pendingAttach = true; rp->isAttached = true; rp->isRemoteAttach = true;
     rp->state.rankId = r; rp->state.currentState = QStringLiteral("launching"); rp->state.lastFiredTimestamp = QStringLiteral("synced");
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this, r]() { handleGdbOutput(r); });
-    rp->process->start(gdbPath, {QStringLiteral("--quiet"), QStringLiteral("--nx"), QStringLiteral("-iex"), QStringLiteral("set debuginfod enabled off"), QStringLiteral("--interpreter=mi3")});
+    rp->process->start(gdbPath, buildGdbBaseArgs(core::ConfigManager::instance().getLoadUserGdbInit()));
     const bool started = rp->process->waitForStarted(2000);
     m_processes.push_back(std::move(rp));
     if (!started) { terminateAllSessions(); return false; }
@@ -552,7 +563,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     rp->state.currentState = "launching"; rp->state.lastFiredTimestamp = "synced"; rp->process->setProcessEnvironment(env);
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this]() { handleGdbOutput(0); });
     if (!workDir.isEmpty() && QFileInfo(workDir).isDir()) rp->process->setWorkingDirectory(workDir);
-    QStringList gdbArgs = {QStringLiteral("--quiet"), QStringLiteral("--nx"), QStringLiteral("-iex"), QStringLiteral("set debuginfod enabled off"), QStringLiteral("--interpreter=mi3")};
+    QStringList gdbArgs = buildGdbBaseArgs(ds.loadUserGdbInit);
     if (!splitExecArgs.isEmpty()) gdbArgs << QStringLiteral("--args") << executable << splitExecArgs; else gdbArgs << executable;
     rp->process->start(gdbPath, gdbArgs); m_processes.push_back(std::move(rp));
     bootstrapRankGdb(0); emit rankStateChanged(0, m_processes[0]->state); return;
@@ -579,8 +590,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     if (i > 0) mpiArgs << QStringLiteral(":");
     mpiArgs << QStringLiteral("-np") << QStringLiteral("1") << QStringLiteral("/bin/sh") << QStringLiteral("-c")
             << QStringLiteral("in=\"$1\"; out=\"$2\"; shift 2; exec \"$@\" <\"$in\" >\"$out\" 2>&1")
-            << QStringLiteral("sh") << inFifo << outFifo << gdbPath << QStringLiteral("--quiet") << QStringLiteral("--nx")
-            << QStringLiteral("-iex") << QStringLiteral("set debuginfod enabled off") << QStringLiteral("--interpreter=mi3");
+            << QStringLiteral("sh") << inFifo << outFifo << gdbPath << buildGdbBaseArgs(ds.loadUserGdbInit);
     if (!splitExecArgs.isEmpty()) mpiArgs << QStringLiteral("--args") << executable << splitExecArgs; else mpiArgs << executable;
   }
   m_mpirunProcess = std::make_unique<QProcess>();

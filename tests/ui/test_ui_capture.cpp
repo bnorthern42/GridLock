@@ -641,3 +641,60 @@ void TestMainWindowUI::testMpiLdLibraryPathAndSlurmDestructorCancel() {
         return lf.open(QIODevice::ReadOnly | QIODevice::Text) && QString::fromUtf8(lf.readAll()).trimmed() == QStringLiteral("99412");
     })(), 3000);
 }
+
+void TestMainWindowUI::testGdbInitOptInFlagAndPreferencesToggle() {
+    // 1. Default buildGdbBaseArgs preserves --nx alongside --quiet, debuginfod disable, and --interpreter=mi3.
+    const QStringList defaultArgs = gridlock::GdbRankCoordinator::buildGdbBaseArgs();
+    const QStringList explicitFalseArgs = gridlock::GdbRankCoordinator::buildGdbBaseArgs(false);
+    QCOMPARE(defaultArgs, explicitFalseArgs);
+    QVERIFY(defaultArgs.contains(QStringLiteral("--nx")));
+    QVERIFY(defaultArgs.contains(QStringLiteral("--quiet")));
+    QVERIFY(defaultArgs.contains(QStringLiteral("--interpreter=mi3")));
+    QVERIFY(defaultArgs.contains(QStringLiteral("set debuginfod enabled off")));
+
+    // 2. Opt-in buildGdbBaseArgs(true) omits --nx while preserving all other required MI flags.
+    const QStringList optInArgs = gridlock::GdbRankCoordinator::buildGdbBaseArgs(true);
+    QVERIFY(!optInArgs.contains(QStringLiteral("--nx")));
+    QVERIFY(optInArgs.contains(QStringLiteral("--quiet")));
+    QVERIFY(optInArgs.contains(QStringLiteral("--interpreter=mi3")));
+    QVERIFY(optInArgs.contains(QStringLiteral("set debuginfod enabled off")));
+
+    // 3. Preferences -> Debugger checkbox defaults unchecked and persists opt-in state via QSettings.
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const auto origDs = cfg.getDebuggerSettings();
+    struct RestoreGuard {
+        gridlock::core::ConfigManager* c;
+        gridlock::core::DebuggerSettings prev;
+        ~RestoreGuard() { c->saveDebuggerSettings(prev); }
+    } guard{&cfg, origDs};
+
+    auto resetDs = origDs;
+    resetDs.loadUserGdbInit = false;
+    cfg.saveDebuggerSettings(resetDs);
+
+    {
+        gridlock::ui::PreferencesDialog dlg;
+        auto* chk = dlg.findChild<QCheckBox*>(QStringLiteral("loadUserGdbInitCheck"));
+        QVERIFY(chk != nullptr);
+        QVERIFY(!chk->isChecked());
+        QVERIFY(chk->toolTip().contains(QStringLiteral("--nx")));
+        chk->setChecked(true);
+        auto* btnBox = dlg.findChild<QDialogButtonBox*>();
+        QVERIFY(btnBox != nullptr && btnBox->button(QDialogButtonBox::Apply) != nullptr);
+        btnBox->button(QDialogButtonBox::Apply)->click();
+    }
+    QVERIFY(cfg.getDebuggerSettings().loadUserGdbInit);
+    QVERIFY(!gridlock::GdbRankCoordinator::buildGdbBaseArgs(cfg.getLoadUserGdbInit()).contains(QStringLiteral("--nx")));
+
+    {
+        gridlock::ui::PreferencesDialog reloaded;
+        auto* chk = reloaded.findChild<QCheckBox*>(QStringLiteral("loadUserGdbInitCheck"));
+        QVERIFY(chk != nullptr && chk->isChecked());
+        chk->setChecked(false);
+        auto* btnBox = reloaded.findChild<QDialogButtonBox*>();
+        QVERIFY(btnBox != nullptr && btnBox->button(QDialogButtonBox::Apply) != nullptr);
+        btnBox->button(QDialogButtonBox::Apply)->click();
+    }
+    QVERIFY(!cfg.getDebuggerSettings().loadUserGdbInit);
+    QVERIFY(gridlock::GdbRankCoordinator::buildGdbBaseArgs(cfg.getLoadUserGdbInit()).contains(QStringLiteral("--nx")));
+}

@@ -30,6 +30,7 @@ public:
     QString mpiArgs() const;
     int defaultRanks() const;
     bool trapFpe() const;
+    bool loadUserGdbInit() const;
 
     void loadFromSettings();
 
@@ -41,6 +42,7 @@ private:
     QLineEdit* m_mpiArgsEdit = nullptr;
     QSpinBox* m_rankBox = nullptr;
     QCheckBox* m_trapFpeCheck = nullptr;
+    QCheckBox* m_loadUserGdbInitCheck = nullptr;
 };
 
 }  // namespace gridlock::ui

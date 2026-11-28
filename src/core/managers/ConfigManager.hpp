@@ -39,6 +39,7 @@ struct DebuggerSettings {
   QString mpiArgs = "--oversubscribe";      ///< Additional CLI flags passed to the MPI launcher.
   int defaultRanks = 2;                     ///< Default number of MPI ranks to spawn.
   bool trapFpe = false;                     ///< Whether to trap floating-point exceptions in GDB.
+  bool loadUserGdbInit = false;             ///< Opt-in flag to omit `--nx` and load user `~/.gdbinit` / Python pretty-printers.
 };
 
 /**
@@ -206,6 +207,8 @@ class ConfigManager {
   QString getMpiExecutable() const;
   /** @brief Convenience accessor returning the configured MPI launcher arguments. */
   QString getMpiArgs() const;
+  /** @brief Convenience accessor returning whether user `~/.gdbinit` / Python pretty-printer loading is opted in (default: false). */
+  bool getLoadUserGdbInit() const { return getDebuggerSettings().loadUserGdbInit; }
 
   /** @brief Returns the last directory visited by a file-open dialog. */
   QString getLastOpenDir() const;

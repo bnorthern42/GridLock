@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (after LSP consolidation):** **14 Completed (`[x]`)** | **9 Remaining (`[ ]`)** across Sections 3 and 4; `9` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp` was reduced to `708` lines via `ClangdLspScopeAnalyzer.hpp` and `ClangdLspNavigation.cpp` was reduced from `854` to `686` lines via `ClangdLspTextHelpers.hpp`).
+**Reconciliation Status (after opt-in `.gdbinit` preference):** **15 Completed (`[x]`)** | **8 Remaining (`[ ]`)** across Sections 3 and 4; `9` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp` was reduced to `708` lines via `ClangdLspScopeAnalyzer.hpp` and `ClangdLspNavigation.cpp` was reduced from `854` to `686` lines via `ClangdLspTextHelpers.hpp`).
 
 ---
 
@@ -18,7 +18,7 @@
 | **Medium** | **GDB/MI Boundary Leakage** | Open | Direct MI command writes/parsing outside `src/core/hpc/gdb/` (`DeadlockAnalyzer`, `PluginHostBridge`, `DebugCommands`) and auto-continue on stripped/missing `fullname` stops remain open | `src/core/hpc/analysis/DeadlockAnalyzer.cpp`, `src/core/plugins/PluginHostBridge.cpp`, `src/core/commands/DebugCommands.cpp`, `src/core/hpc/gdb/GdbMiParser.cpp` |
 | **Medium** | **Plugin C ABI Boundary** | Resolved (`0a878d3`) | Added `try/catch` exception firewalls across all plugin lifecycle calls, bounded `struct_size` + `reserved_flags == 0` validation, and automatic per-plugin `alloc_bytes` leak reclamation | `src/core/plugins/PluginManager.cpp`, `src/core/plugins/PluginHostBridge.hpp` |
 | **Medium** | **Complexity Ceiling** | Partially Resolved | `ClangdLspClient.cpp` (`708` lines) and `ClangdLspNavigation.cpp` (`686` lines) reduced below the `800`-line ceiling via `ClangdLspScopeAnalyzer.hpp` and `ClangdLspTextHelpers.hpp`; `9` pre-existing C++ files remain above the `800`-line `agent.md` ceiling | See Section 2 Watchlist |
-| **Low** | **Docs vs. `--nx` Mismatch** | Partially Resolved (`6a55e39`) | Misleading `.gdbinit` preservation claim removed from `README.md`; explicit **Preferences -> Debugger** toggle for opt-in `.gdbinit` / Python pretty-printers remains open | `src/core/hpc/gdb/GdbRankCoordinator.cpp`, `README.md` |
+| **Low** | **Docs vs. `--nx` Mismatch** | Resolved | Misleading `.gdbinit` preservation claim removed from `README.md` (`6a55e39`) and opt-in **Preferences -> Debugger** checkbox (`loadUserGdbInit`, default `false`) added to control `--nx` via `GdbRankCoordinator::buildGdbBaseArgs` | `src/core/hpc/gdb/GdbRankCoordinator.cpp`, `src/ui/dialogs/preferences/DebuggerSettingsPage.cpp`, `README.md` |
 
 ---
 
@@ -84,8 +84,8 @@ Baseline inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: 
   - Move `src/core/commands/DebugCommands.cpp:43` (`-interpreter-exec console "catch signal SIGFPE"`) onto `IBackendCoordinator::setSignalDisposition(...)`.
 - [ ] **Harden frame-stop filtering for non-C++ / DWARF5 targets**:
   - `src/core/hpc/gdb/GdbMiParser.cpp` auto-continues when `currentFile` is empty or `"??"` unless the stop reason matches a narrow allowlist. Ensure breakpoint hits in stripped frames, OpenMP outlined frames (`_omp_fn.0`), and Fortran/Odin/Zig runtime frames pause cleanly in `DisassemblyView` instead of silently resuming.
-- [ ] **Make `.gdbinit` / pretty-printer loading opt-in via Preferences**:
-  - `README.md` no longer advertises automatic `.gdbinit` loading (`6a55e39`); add an explicit **Preferences -> Debugger** toggle (**Load user `.gdbinit` / Python pretty-printers**, default off) to control the `--nx` flag passed in `GdbRankCoordinator.cpp`.
+- [x] **Make `.gdbinit` / pretty-printer loading opt-in via Preferences**:
+  - Removed misleading automatic `.gdbinit` claim from `README.md` (`6a55e39`), added persisted `DebuggerSettings::loadUserGdbInit` (default `false` in `QSettings`) and **Load user .gdbinit / Python pretty-printers** checkbox in **Preferences -> Debugger** (`DebuggerSettingsPage`), and routed all GDB launch/attach argument lists in `GdbRankCoordinator.cpp` through `GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit)` so `--nx` is preserved by default and omitted only on explicit user opt-in.
 
 ### 3.2 MPI Launchers, Slurm, & Cluster Environment
 

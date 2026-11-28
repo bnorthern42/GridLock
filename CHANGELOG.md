@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Opt-In User `.gdbinit` / Python Pretty-Printer Loading (`ConfigManager`, `DebuggerSettingsPage`, `PreferencesDialog`, `GdbRankCoordinator`, `tests/core/test_config.cpp`, `tests/ui/test_ui_capture.cpp`)**:
+  - Added a persisted `DebuggerSettings::loadUserGdbInit` setting (default `false` in `QSettings` under `debugger/load_user_gdbinit`) and a **Load user .gdbinit / Python pretty-printers** checkbox in **Preferences -> Debugger** with a tooltip documenting the `--nx` safety default.
+  - Routed all GDB launch and attach invocations in `GdbRankCoordinator` through `GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit)` so `--nx` remains enabled by default and is omitted only when explicitly opted in.
 - **Sanitized GDB/MI Session Trace Recorder & Export (`GdbMiTranscriptRecorder`, `GdbRankCoordinator`, `MainWindow`, `CliParser`, `main.cpp`, `tests/hpc/test_mi_parser.cpp`, `tests/ui/test_ui_plugins.cpp`)**:
   - Added a thread-safe bounded ring buffer (`4,096` lines / `2 MiB`) recording timestamped `[rank N] ->` / `[rank N] <-` GDB/MI traffic alongside GridLock, Qt, GDB, and MPI launcher metadata, with a deterministic sanitizer that redacts home/work/scratch user directories, usernames, hostnames, and `-gdb-set environment` values while preserving exact MI syntax for unit-test fixtures.
   - Added **Tools -> Export Sanitized GDB/MI Trace...** in `MainWindow` and `--export-mi-trace <file>` on the CLI.

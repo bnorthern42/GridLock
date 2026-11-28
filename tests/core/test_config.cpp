@@ -640,4 +640,40 @@ void TestConfig::testLocalSlurmBackendPipeline() {
     QCOMPARE(QString::fromUtf8(scLog.readAll()).trimmed(), QStringLiteral("48291"));
 }
 
+void TestConfig::testLoadUserGdbInitPersistence() {
+    auto& mgr = gridlock::core::ConfigManager::instance();
+    const auto orig = mgr.getDebuggerSettings();
+    struct RestoreGuard {
+        gridlock::core::ConfigManager* c;
+        gridlock::core::DebuggerSettings prev;
+        ~RestoreGuard() { c->saveDebuggerSettings(prev); }
+    } guard{&mgr, orig};
+
+    // Unset key must default strictly to false so --nx stays active unless opted in.
+    {
+        QSettings raw(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+        raw.remove(QStringLiteral("debugger/load_user_gdbinit"));
+        raw.sync();
+    }
+    QVERIFY(!mgr.getDebuggerSettings().loadUserGdbInit);
+    QVERIFY(!mgr.getLoadUserGdbInit());
+
+    // Opting in persists true via QSettings and survives fresh QSettings reads.
+    auto updated = orig;
+    updated.loadUserGdbInit = true;
+    mgr.saveDebuggerSettings(updated);
+    QVERIFY(mgr.getDebuggerSettings().loadUserGdbInit);
+    QVERIFY(mgr.getLoadUserGdbInit());
+    {
+        QSettings raw(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+        QCOMPARE(raw.value(QStringLiteral("debugger/load_user_gdbinit"), false).toBool(), true);
+    }
+
+    // Opting back out persists false cleanly.
+    updated.loadUserGdbInit = false;
+    mgr.saveDebuggerSettings(updated);
+    QVERIFY(!mgr.getDebuggerSettings().loadUserGdbInit);
+    QVERIFY(!mgr.getLoadUserGdbInit());
+}
+
 QTEST_MAIN(TestConfig)

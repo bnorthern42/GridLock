@@ -68,4 +68,9 @@ private slots:
      * @brief Tests LocalSlurmBackend offline sbatch submission, error handling, squeue polling, scontrol node expansion, and scancel cleanup.
      */
     void testLocalSlurmBackendPipeline();
+
+    /**
+     * @brief Tests opt-in loadUserGdbInit default (false) and QSettings persistence round-trip.
+     */
+    void testLoadUserGdbInitPersistence();
 };
