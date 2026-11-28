@@ -22,6 +22,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 
@@ -175,6 +176,8 @@ public:
     bool flushModifiedEditorsBeforeBuild();
     /** @brief Compiles the active C/C++ target on-demand with `-g -O0` and loads ELF64 + DWARF info. */
     bool ensureTargetBinaryCompiled();
+    /** @brief Compiles the active C/C++ target asynchronously via `QProcess` and invokes @p onComplete on finish. */
+    void ensureTargetBinaryCompiledAsync(std::function<void(bool)> onComplete);
     /** @brief Returns the resolved source file path for the currently active target. */
     QString activeTargetSourcePath() const;
     /** @brief Returns the resolved output executable binary path for the currently active target. */

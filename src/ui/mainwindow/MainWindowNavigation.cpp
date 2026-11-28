@@ -10,6 +10,7 @@
 #include "MainWindow.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 
 #include <QAction>
@@ -22,6 +23,7 @@
 #include <QLayout>
 #include <QMenu>
 #include <QPixmap>
+#include <QPointer>
 #include <QProcess>
 #include <QToolTip>
 
@@ -326,7 +328,7 @@ void MainWindow::rebuildRecentSessionsMenu() {
 }
 
 /**
- * @brief Compiles tutorial demo target and initiates multi-rank debug session.
+ * @brief Compiles tutorial demo target asynchronously and initiates a multi-rank debug session on completion.
  * @param absoluteFilePath Path to the tutorial C/C++ source file.
  */
 void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
@@ -337,34 +339,61 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
 
     const QString compiler = fi.suffix() == "c" ? "mpicc" : "mpic++";
     const QString outBin = QDir::tempPath() + "/" + fi.baseName() + "_demo";
+    const QString baseName = fi.baseName();
 
-    QProcess proc;
-    proc.start(compiler, QStringList() << absoluteFilePath << "-g" << "-O0" << "-o" << outBin);
-    proc.waitForFinished();
+    auto* proc = new QProcess(this);
+    proc->setProcessChannelMode(QProcess::MergedChannels);
+    auto outputBuf = std::make_shared<QString>();
+    auto settled = std::make_shared<bool>(false);
+    const QPointer<MainWindow> self(this);
 
-    if (proc.exitCode() == 0) {
-        m_persistentBreakpoints = gridlock::core::ConfigManager::instance().getBreakpoints();
-        if (m_editorTabManager) {
-            if (auto* view = m_editorTabManager->getSourceCodeViewForFile(absoluteFilePath)) {
-                view->setBreakpoints(m_persistentBreakpoints[absoluteFilePath]);
-            }
-        }
-        if (m_coordinator) {
-            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-                for (int line : m_persistentBreakpoints[absoluteFilePath]) {
-                    gdbCoord->broadcastBreakpoint(absoluteFilePath, line, true, QString());
+    connect(proc, &QProcess::readyReadStandardOutput, this, [proc, outputBuf]() {
+        outputBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
+    });
+
+    auto finishTutorialBuild = [self, proc, outputBuf, settled, absoluteFilePath, outBin, baseName](
+                                   int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart) {
+        if (*settled) return;
+        *settled = true;
+        if (proc->bytesAvailable() > 0) outputBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
+        const QString errStr = proc->errorString();
+        proc->deleteLater();
+        if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+
+        if (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0) {
+            self->m_persistentBreakpoints = gridlock::core::ConfigManager::instance().getBreakpoints();
+            if (self->m_editorTabManager) {
+                if (auto* view = self->m_editorTabManager->getSourceCodeViewForFile(absoluteFilePath)) {
+                    view->setBreakpoints(self->m_persistentBreakpoints[absoluteFilePath]);
                 }
-            } else if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_coordinator)) {
-                for (int line : m_persistentBreakpoints[absoluteFilePath]) {
-                    dapCoord->toggleBreakpoint(absoluteFilePath, line);
+            }
+            if (self->m_coordinator) {
+                if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(self->m_coordinator)) {
+                    for (int line : self->m_persistentBreakpoints[absoluteFilePath]) {
+                        gdbCoord->broadcastBreakpoint(absoluteFilePath, line, true, QString());
+                    }
+                } else if (auto* dapCoord = dynamic_cast<DapCoordinator*>(self->m_coordinator)) {
+                    for (int line : self->m_persistentBreakpoints[absoluteFilePath]) {
+                        dapCoord->toggleBreakpoint(absoluteFilePath, line);
+                    }
                 }
             }
+            const int ranks = (baseName == QLatin1String("deadlock_demo")) ? 2 : 3;
+            self->startDebuggingSession(outBin, ranks);
+        } else if (self->networkLog()) {
+            const QString detail = outputBuf->trimmed().isEmpty() ? errStr : outputBuf->trimmed();
+            self->networkLog()->appendError(QStringLiteral("Tutorial compilation failed:\n") + detail);
         }
-        const int ranks = (fi.baseName() == "deadlock_demo") ? 2 : 3;
-        startDebuggingSession(outBin, ranks);
-    } else if (networkLog()) {
-        networkLog()->appendError("Tutorial compilation failed:\n" + proc.readAllStandardError());
-    }
+    };
+
+    connect(proc, &QProcess::errorOccurred, this, [finishTutorialBuild](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart) finishTutorialBuild(-1, QProcess::CrashExit, true);
+    });
+    connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+            [finishTutorialBuild](int code, QProcess::ExitStatus status) { finishTutorialBuild(code, status, false); });
+
+    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING TUTORIAL..."));
+    proc->start(compiler, QStringList() << absoluteFilePath << "-g" << "-O0" << "-o" << outBin);
 }
 
 /** @brief Executes interactive modal tutorial dialog. */

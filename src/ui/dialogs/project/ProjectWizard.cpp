@@ -43,6 +43,11 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
   for (QComboBox *combo : findChildren<QComboBox *>()) combo->setFixedHeight(24);
   updateMpiPreviewAndLabels();
 
+  // Pre-warm `mpirun --version` dialect cache off the GUI thread so slow shared filesystems never stall wizard open.
+  const QString mpiBin = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
+  gridlock::core::MpiLauncherCommandBuilder::warmCacheAsync(
+      mpiBin, this, [this](gridlock::core::MpiLauncherFamily) { updateMpiPreviewAndLabels(); });
+
   // Persist inferior executable arguments, launcher family, and pure MPI flags on accept.
   connect(this, &QDialog::accepted, this, [this]() {
     auto &cfg = gridlock::core::ConfigManager::instance();
@@ -211,7 +216,11 @@ void ProjectWizard::updateMpiPreviewAndLabels() {
   using namespace gridlock::core;
   const auto configured = mpiLauncherFamilyFromKey(getMpiLauncherFamily());
   const QString mpiBin = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
-  const auto effective = MpiLauncherCommandBuilder::resolveEffectiveFamily(configured, mpiBin);
+  const auto effective =
+      (configured != MpiLauncherFamily::Auto)
+          ? configured
+          : MpiLauncherCommandBuilder::cachedFamilyForBinary(mpiBin).value_or(
+                MpiLauncherCommandBuilder::pathFallbackFamily(mpiBin));
 
   const bool isCustom = (effective == MpiLauncherFamily::Custom);
   const bool isMpich = (effective == MpiLauncherFamily::MpichOrIntel);
@@ -277,14 +286,18 @@ QString ProjectWizard::getMpiLauncherFamily() const {
 }
 
 QString ProjectWizard::getMpiExtraFlags() const {
+  using namespace gridlock::core;
   const auto opts = buildWizardOptions(m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
                                        m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,
                                        m_oversubscribeCheck, m_reportBindingsCheck, m_displayMapCheck,
                                        m_tagOutputCheck, m_timestampOutputCheck, m_customMpiArgsEdit,
                                        m_targetExecEdit);
-  const auto effective = gridlock::core::MpiLauncherCommandBuilder::resolveEffectiveFamily(
-      opts.family, QStandardPaths::findExecutable(QStringLiteral("mpirun")));
-  return gridlock::core::MpiLauncherCommandBuilder::buildGlobalFlags(opts, effective).join(QLatin1Char(' '));
+  const QString mpiBin = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
+  const auto effective = (opts.family != MpiLauncherFamily::Auto)
+                             ? opts.family
+                             : MpiLauncherCommandBuilder::cachedFamilyForBinary(mpiBin).value_or(
+                                   MpiLauncherCommandBuilder::pathFallbackFamily(mpiBin));
+  return MpiLauncherCommandBuilder::buildGlobalFlags(opts, effective).join(QLatin1Char(' '));
 }
 
 /**
@@ -292,14 +305,18 @@ QString ProjectWizard::getMpiExtraFlags() const {
  * @return Shell command line string.
  */
 QString ProjectWizard::getMpiLaunchCommand() const {
+  using namespace gridlock::core;
   const auto opts = buildWizardOptions(m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
                                        m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,
                                        m_oversubscribeCheck, m_reportBindingsCheck, m_displayMapCheck,
                                        m_tagOutputCheck, m_timestampOutputCheck, m_customMpiArgsEdit,
                                        m_targetExecEdit);
-  const auto effective = gridlock::core::MpiLauncherCommandBuilder::resolveEffectiveFamily(
-      opts.family, QStandardPaths::findExecutable(QStringLiteral("mpirun")));
-  return gridlock::core::MpiLauncherCommandBuilder::buildLaunchCommand(opts, effective).join(QLatin1Char(' '));
+  const QString mpiBin = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
+  const auto effective = (opts.family != MpiLauncherFamily::Auto)
+                             ? opts.family
+                             : MpiLauncherCommandBuilder::cachedFamilyForBinary(mpiBin).value_or(
+                                   MpiLauncherCommandBuilder::pathFallbackFamily(mpiBin));
+  return MpiLauncherCommandBuilder::buildLaunchCommand(opts, effective).join(QLatin1Char(' '));
 }
 
 /**

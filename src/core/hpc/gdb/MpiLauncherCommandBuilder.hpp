@@ -10,11 +10,19 @@
 
 #pragma once
 
+#include <functional>
+#include <optional>
+
 #include <QFileInfo>
 #include <QHash>
+#include <QMetaObject>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QPointer>
 #include <QProcess>
 #include <QString>
 #include <QStringList>
+#include <QtConcurrent/QtConcurrent>
 
 namespace gridlock::core {
 
@@ -105,55 +113,127 @@ class MpiLauncherCommandBuilder {
     return MpiLauncherFamily::OpenMpi;
   }
 
+  /** @brief Returns the canonical cache key for an MPI launcher binary path. */
+  static QString canonicalCacheKey(const QString& mpiBinPath) {
+    const QString trimmed = mpiBinPath.trimmed();
+    if (trimmed.isEmpty()) return {};
+    const QFileInfo fi(trimmed);
+    return (fi.exists() && !fi.canonicalFilePath().isEmpty()) ? fi.canonicalFilePath() : trimmed;
+  }
+
+  /** @brief Non-blocking path-name heuristic fallback used when `--version` output is unavailable. */
+  static MpiLauncherFamily pathFallbackFamily(const QString& mpiBinPath) {
+    const QString lowerPath = mpiBinPath.trimmed().toLower();
+    if (lowerPath.contains(QStringLiteral("mpich")) ||
+        lowerPath.contains(QStringLiteral("intel")) ||
+        lowerPath.contains(QStringLiteral("hydra")) ||
+        lowerPath.contains(QStringLiteral("impi"))) {
+      return MpiLauncherFamily::MpichOrIntel;
+    }
+    return MpiLauncherFamily::OpenMpi;
+  }
+
+  /** @brief Returns the cached launcher family for @p mpiBinPath without spawning any subprocess. */
+  static std::optional<MpiLauncherFamily> cachedFamilyForBinary(const QString& mpiBinPath) {
+    const QString key = canonicalCacheKey(mpiBinPath);
+    if (key.isEmpty()) return std::nullopt;
+    QMutexLocker locker(&cacheMutex());
+    const auto it = cacheMap().constFind(key);
+    if (it != cacheMap().constEnd()) return it.value();
+    return std::nullopt;
+  }
+
+  /** @brief Clears the in-memory `mpirun --version` classification cache (primarily for unit tests). */
+  static void clearCacheForTesting() {
+    QMutexLocker locker(&cacheMutex());
+    cacheMap().clear();
+  }
+
   /**
    * @brief Probes `mpiBinPath --version` (cached per canonical binary path) to classify the launcher.
+   *
+   * Only caches results when `mpirun --version` exits normally (`QProcess::NormalExit` and exit code `0`)
+   * before @p timeoutMs so transient Lustre/NFS timeouts never poison the cache with a stale fallback.
+   *
    * @param mpiBinPath Resolved filesystem path to `mpirun` or `mpiexec`.
+   * @param timeoutMs Maximum time in milliseconds to wait for `--version` output.
    * @return Detected concrete `MpiLauncherFamily` (`OpenMpi` or `MpichOrIntel`).
    */
-  static MpiLauncherFamily detectFamilyForBinary(const QString& mpiBinPath) {
+  static MpiLauncherFamily detectFamilyForBinary(const QString& mpiBinPath, int timeoutMs = 1500) {
     const QString trimmed = mpiBinPath.trimmed();
     if (trimmed.isEmpty()) {
       return MpiLauncherFamily::OpenMpi;
     }
     const QFileInfo fi(trimmed);
-    const QString cacheKey = (fi.exists() && !fi.canonicalFilePath().isEmpty()) ? fi.canonicalFilePath() : trimmed;
-    static QHash<QString, MpiLauncherFamily> s_cache;
-    if (s_cache.contains(cacheKey)) {
-      return s_cache.value(cacheKey);
+    const QString cacheKey = canonicalCacheKey(trimmed);
+    if (const auto cached = cachedFamilyForBinary(trimmed); cached.has_value()) {
+      return cached.value();
     }
 
+    if (!fi.exists() || !fi.isExecutable()) {
+      return pathFallbackFamily(cacheKey);
+    }
+
+    QProcess proc;
+    proc.start(cacheKey, {QStringLiteral("--version")});
+    if (!proc.waitForFinished(qMax(50, timeoutMs))) {
+      if (proc.state() != QProcess::NotRunning) {
+        proc.kill();
+        proc.waitForFinished(200);
+      }
+      return MpiLauncherFamily::OpenMpi;
+    }
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+      return MpiLauncherFamily::OpenMpi;
+    }
+
+    const QString out = QString::fromUtf8(proc.readAllStandardOutput()) + QLatin1Char('\n') +
+                        QString::fromUtf8(proc.readAllStandardError());
     MpiLauncherFamily detected = MpiLauncherFamily::OpenMpi;
-    bool classifiedFromOutput = false;
-    if (fi.exists() && fi.isExecutable()) {
-      QProcess proc;
-      proc.start(cacheKey, {QStringLiteral("--version")});
-      if (proc.waitForFinished(1500)) {
-        const QString out = QString::fromUtf8(proc.readAllStandardOutput()) + QLatin1Char('\n') +
-                            QString::fromUtf8(proc.readAllStandardError());
-        if (out.contains(QStringLiteral("HYDRA"), Qt::CaseInsensitive) ||
-            out.contains(QStringLiteral("MPICH"), Qt::CaseInsensitive) ||
-            out.contains(QStringLiteral("Intel(R) MPI"), Qt::CaseInsensitive) ||
-            out.contains(QStringLiteral("Intel MPI"), Qt::CaseInsensitive) ||
-            out.contains(QStringLiteral("Open MPI"), Qt::CaseInsensitive) ||
-            out.contains(QStringLiteral("OpenRTE"), Qt::CaseInsensitive) ||
-            out.contains(QStringLiteral("PRRTE"), Qt::CaseInsensitive) ||
-            out.contains(QStringLiteral("open-mpi.org"), Qt::CaseInsensitive)) {
-          detected = classifyVersionOutput(out);
-          classifiedFromOutput = true;
-        }
-      }
+    if (out.contains(QStringLiteral("HYDRA"), Qt::CaseInsensitive) ||
+        out.contains(QStringLiteral("MPICH"), Qt::CaseInsensitive) ||
+        out.contains(QStringLiteral("Intel(R) MPI"), Qt::CaseInsensitive) ||
+        out.contains(QStringLiteral("Intel MPI"), Qt::CaseInsensitive) ||
+        out.contains(QStringLiteral("Open MPI"), Qt::CaseInsensitive) ||
+        out.contains(QStringLiteral("OpenRTE"), Qt::CaseInsensitive) ||
+        out.contains(QStringLiteral("PRRTE"), Qt::CaseInsensitive) ||
+        out.contains(QStringLiteral("open-mpi.org"), Qt::CaseInsensitive)) {
+      detected = classifyVersionOutput(out);
+    } else {
+      detected = pathFallbackFamily(cacheKey);
     }
-    if (!classifiedFromOutput) {
-      const QString lowerPath = cacheKey.toLower();
-      if (lowerPath.contains(QStringLiteral("mpich")) ||
-          lowerPath.contains(QStringLiteral("intel")) ||
-          lowerPath.contains(QStringLiteral("hydra")) ||
-          lowerPath.contains(QStringLiteral("impi"))) {
-        detected = MpiLauncherFamily::MpichOrIntel;
-      }
+
+    {
+      QMutexLocker locker(&cacheMutex());
+      cacheMap().insert(cacheKey, detected);
     }
-    s_cache.insert(cacheKey, detected);
     return detected;
+  }
+
+  /**
+   * @brief Pre-warms `detectFamilyForBinary()` on a background thread without blocking the GUI thread.
+   * @param mpiBinPath Resolved path to `mpirun` or `mpiexec`.
+   * @param context Optional QObject receiver guarded via `QPointer` for queued callback delivery.
+   * @param onReady Optional callback invoked on @p context's thread once probing finishes.
+   */
+  static void warmCacheAsync(const QString& mpiBinPath, QObject* context = nullptr,
+                             std::function<void(MpiLauncherFamily)> onReady = {}) {
+    const QString trimmed = mpiBinPath.trimmed();
+    if (trimmed.isEmpty()) return;
+    if (const auto cached = cachedFamilyForBinary(trimmed); cached.has_value()) {
+      if (onReady && context) {
+        QMetaObject::invokeMethod(context, [cb = std::move(onReady), fam = cached.value()]() { cb(fam); },
+                                  Qt::QueuedConnection);
+      }
+      return;
+    }
+    const QPointer<QObject> guard(context);
+    (void)QtConcurrent::run([trimmed, guard, cb = std::move(onReady)]() mutable {
+      const MpiLauncherFamily detected = detectFamilyForBinary(trimmed);
+      if (cb && guard) {
+        QMetaObject::invokeMethod(guard, [cb = std::move(cb), detected]() { cb(detected); }, Qt::QueuedConnection);
+      }
+    });
   }
 
   /**
@@ -165,6 +245,18 @@ class MpiLauncherCommandBuilder {
     }
     return detectFamilyForBinary(mpiBinPath);
   }
+
+ private:
+  static QMutex& cacheMutex() {
+    static QMutex s_mutex;
+    return s_mutex;
+  }
+  static QHash<QString, MpiLauncherFamily>& cacheMap() {
+    static QHash<QString, MpiLauncherFamily> s_cache;
+    return s_cache;
+  }
+
+ public:
 
   /** @brief Returns the rank-count CLI switch (`-n` for MPICH/Intel MPI, `-np` for OpenMPI/Custom). */
   static QString rankCountFlag(MpiLauncherFamily resolvedFamily) {

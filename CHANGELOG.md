@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Eliminate Synchronous GUI-Thread `QProcess::waitForFinished` Freezes & Duplicate Build Race (`MainWindow.cpp`, `MainWindowBuild.cpp`, `MainWindowNavigation.cpp`, `MpiLauncherCommandBuilder.hpp`, `ProjectWizard.cpp`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
+  - Rendered **Help -> About GridLock** immediately from compiled `Version::getString()` instead of running blocking `git ls-remote` on the GUI thread.
+  - Converted single-file target compilation (`MainWindow::ensureTargetBinaryCompiledAsync`) and tutorial launch compilation (`MainWindow::onTutorialLaunchRequested`) to parented async `QProcess*` execution with live output streaming and removed the duplicate competing compile from `buildTargetWorkflow()`.
+  - Guarded `MpiLauncherCommandBuilder::detectFamilyForBinary()` so timed-out or non-zero `mpirun --version` probes never poison the cache, added `MpiLauncherCommandBuilder::warmCacheAsync()` via `QtConcurrent::run`, and wired non-blocking cache pre-warming into `ProjectWizard`.
+  - Added `TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache` verifying timeout/non-zero cache immunity, async pre-warming, instant About dialog rendering, and async target compilation.
 - **Flush Modified Editor Tabs Before Target Compilation (`MainWindow.hpp`, `MainWindowBuild.cpp`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
   - Added `MainWindow::flushModifiedEditorsBeforeBuild()` calling `EditorTabManager::saveAllModifiedTabs()` (and aborting cleanly if any untitled or read-only modified buffer cannot be saved) at the entry of `ensureTargetBinaryCompiled()`, `buildTargetWorkflow()`, and `rebuildTargetWorkflow()` before mtime comparisons or build commands run.
   - Added `TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation` verifying dirty-tab auto-save, fresh recompilation of modified sources, and clean abort on read-only save failure.

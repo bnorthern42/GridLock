@@ -12,7 +12,9 @@
 #include <QtWidgets>
 #include <QtTest/QtTest>
 
+#include "../../src/core/Version.hpp"
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../src/core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/dialogs/debugger/CheckpointDialog.hpp"
@@ -478,5 +480,95 @@ void TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation() {
         QVERIFY(tabMgr->hasModifiedTabs());
     }
     ed->document()->setModified(false);
+    mw.close();
+}
+
+void TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache() {
+    using namespace gridlock::core;
+
+    // 1. Timed-out and non-zero `mpirun --version` probes must NOT poison MpiLauncherCommandBuilder's cache.
+    QTemporaryDir shimDir;
+    QVERIFY(shimDir.isValid());
+    auto writeShim = [&](const QString& name, const QString& body) {
+        const QString p = shimDir.filePath(name);
+        QFile f(p);
+        const bool ok = f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate) && f.write(body.toUtf8()) >= 0;
+        f.close();
+        return (ok && QFile::setPermissions(p, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) ? p : QString();
+    };
+
+    const QString flakyShim = writeShim(QStringLiteral("mpirun_flaky"), QStringLiteral("#!/bin/sh\nsleep 2\necho 'HYDRA MPICH'\n"));
+    const QString failShim = writeShim(QStringLiteral("mpirun_fail"), QStringLiteral("#!/bin/sh\necho 'error' >&2\nexit 1\n"));
+    const QString asyncShim = writeShim(QStringLiteral("mpirun_async_hydra"), QStringLiteral("#!/bin/sh\necho 'HYDRA build details: MPICH 4.2'\n"));
+    QVERIFY(!flakyShim.isEmpty() && !failShim.isEmpty() && !asyncShim.isEmpty());
+
+    MpiLauncherCommandBuilder::clearCacheForTesting();
+    QCOMPARE(MpiLauncherCommandBuilder::detectFamilyForBinary(flakyShim, 150), MpiLauncherFamily::OpenMpi);
+    QVERIFY(!MpiLauncherCommandBuilder::cachedFamilyForBinary(flakyShim).has_value());
+
+    QCOMPARE(MpiLauncherCommandBuilder::detectFamilyForBinary(failShim, 1500), MpiLauncherFamily::OpenMpi);
+    QVERIFY(!MpiLauncherCommandBuilder::cachedFamilyForBinary(failShim).has_value());
+
+    // Once the slow path recovers, subsequent probe succeeds and populates the cache cleanly.
+    QVERIFY(!writeShim(QStringLiteral("mpirun_flaky"), QStringLiteral("#!/bin/sh\necho 'HYDRA build details: MPICH 4.2'\n")).isEmpty());
+    QCOMPARE(MpiLauncherCommandBuilder::detectFamilyForBinary(flakyShim, 1500), MpiLauncherFamily::MpichOrIntel);
+    QVERIFY(MpiLauncherCommandBuilder::cachedFamilyForBinary(flakyShim).has_value());
+    QCOMPARE(MpiLauncherCommandBuilder::cachedFamilyForBinary(flakyShim).value(), MpiLauncherFamily::MpichOrIntel);
+
+    // 2. warmCacheAsync() probes off the GUI thread and delivers a queued callback.
+    gridlock::ui::MainWindow mw;
+    bool warmDone = false;
+    MpiLauncherFamily warmFamily = MpiLauncherFamily::Auto;
+    MpiLauncherCommandBuilder::warmCacheAsync(asyncShim, &mw, [&](MpiLauncherFamily fam) {
+        warmFamily = fam;
+        warmDone = true;
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(warmDone, 3000);
+    QCOMPARE(warmFamily, MpiLauncherFamily::MpichOrIntel);
+    QCOMPARE(MpiLauncherCommandBuilder::cachedFamilyForBinary(asyncShim).value_or(MpiLauncherFamily::Auto),
+             MpiLauncherFamily::MpichOrIntel);
+
+    // 3. Help -> About GridLock renders compiled Version::getString() immediately without network git ls-remote freeze.
+    auto* aboutAct = mw.findChild<QAction*>(QStringLiteral("actionAboutGridLock"));
+    QVERIFY(aboutAct != nullptr);
+    bool sawAboutBox = false;
+    QString aboutText;
+    QElapsedTimer aboutTimer;
+    aboutTimer.start();
+    QTimer::singleShot(0, &mw, [&]() {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!box) box = mw.findChild<QMessageBox*>();
+        if (!box) return;
+        sawAboutBox = true;
+        aboutText = box->text();
+        box->accept();
+    });
+    aboutAct->trigger();
+    QVERIFY(sawAboutBox);
+    QVERIFY(aboutText.contains(gridlock::core::Version::getString()));
+    QVERIFY2(aboutTimer.elapsed() < 1500, qPrintable(QStringLiteral("About dialog took %1 ms").arg(aboutTimer.elapsed())));
+
+    // 4. ensureTargetBinaryCompiledAsync() compiles via async QProcess and invokes completion callback.
+    QTemporaryDir buildDir;
+    QVERIFY(buildDir.isValid());
+    const QString srcPath = buildDir.filePath(QStringLiteral("async_ok.cpp"));
+    const QString binPath = buildDir.filePath(QStringLiteral("async_ok"));
+    {
+        QFile f(srcPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("int main() { return 0; }\n");
+    }
+    QVERIFY(mw.switchWorkspaceDirectory(buildDir.path()));
+    QVERIFY(mw.selectTargetByName(QStringLiteral("async_ok")));
+    QFile::remove(binPath);
+    bool compileDone = false;
+    bool compileOk = false;
+    mw.ensureTargetBinaryCompiledAsync([&](bool ok) {
+        compileOk = ok;
+        compileDone = true;
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(compileDone, 10000);
+    QVERIFY(compileOk);
+    QVERIFY(QFileInfo(binPath).exists() && QFileInfo(binPath).isExecutable());
     mw.close();
 }

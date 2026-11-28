@@ -249,5 +249,8 @@ private slots:
 
     /** @brief Verifies modified editor tabs flush to disk before ensureTargetBinaryCompiled(), buildTargetWorkflow(), and rebuildTargetWorkflow(). */
     void testAutoSaveModifiedTabsBeforeCompilation();
+
+    /** @brief Verifies non-blocking About dialog, async single-file compilation, and timeout-safe MpiLauncherCommandBuilder cache behavior. */
+    void testAsyncBuildAboutDialogAndLauncherProbeCache();
 };
 

@@ -38,11 +38,14 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QPointer>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QTimer>
 #include <QSet>
 #include <QSettings>
 #include <QSpinBox>
@@ -242,46 +245,115 @@ bool MainWindow::flushModifiedEditorsBeforeBuild() {
     return false;
 }
 
-/** @brief Compiles the active C/C++ MPI target with `-g -O0` on-demand, sets `+x`, and validates executability before launch. */
-bool MainWindow::ensureTargetBinaryCompiled() {
-    if (!flushModifiedEditorsBeforeBuild()) return false;
+/** @brief Compiles the active C/C++ MPI target asynchronously with `-g -O0` and invokes @p onComplete on completion. */
+void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onComplete) {
+    auto finish = [cb = std::move(onComplete)](bool ok) { if (cb) cb(ok); };
+    if (!flushModifiedEditorsBeforeBuild()) { finish(false); return; }
     m_previewFixtureOnly = false; m_useRealBinaryTarget = true;
     QString srcPath = activeTargetSourcePath(), binPath = activeTargetBinaryPath();
     const QString binSibling = findSiblingSourceFile(binPath);
     if (!binSibling.isEmpty()) srcPath = binSibling;
-    auto abortTarget = [&](const QString& msg, const QString& badge) {
+    auto abortTarget = [this](const QString& msg, const QString& badge) {
         appendProgramOutput(-1, msg, true); flushProgramOutputBatch();
         if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
         selectBottomToolGroup(QStringLiteral("Debug"));
         if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock")); po && m_bottomTabs) m_bottomTabs->setCurrentWidget(po);
-        updateStatusTelemetry(m_currentSeekOrPc, badge); updateDebugToolbarState(); return false;
+        updateStatusTelemetry(m_currentSeekOrPc, badge); updateDebugToolbarState();
     };
-    if (binPath.isEmpty()) return abortTarget(QStringLiteral("[Launch Aborted] No runnable target binary is selected."), QStringLiteral("LAUNCH FAILED"));
+    auto finalizeTarget = [this, binPath, abortTarget](bool compiled) -> bool {
+        if (QString execErr; !validateTargetExecutableForLaunch(binPath, compiled, &execErr)) {
+            abortTarget(QStringLiteral("[Launch Aborted] %1").arg(execErr), QStringLiteral("LAUNCH FAILED"));
+            return false;
+        }
+        const QString absBinPath = QFileInfo(binPath).absoluteFilePath(), stamp = makeBinaryStamp(binPath, m_currentFile);
+        if (compiled || !m_elfInspector || !m_elfInspector->isValid() || m_loadedBinaryPath != absBinPath || property("gl_bin_stamp").toString() != stamp) {
+            if (!loadBinaryTarget(binPath)) return false;
+            setProperty("gl_bin_stamp", stamp); rebuildDynamicSourceLineMap();
+        } else if (m_dynamicLineToAddress.isEmpty() && !m_currentFile.isEmpty()) {
+            rebuildDynamicSourceLineMap();
+        }
+        return true;
+    };
+    if (binPath.isEmpty()) { abortTarget(QStringLiteral("[Launch Aborted] No runnable target binary is selected."), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
     const QFileInfo srcInfo(srcPath), binInfo(binPath);
     const QString srcExt = srcInfo.suffix().toLower();
     const bool directElfSelected = binSibling.isEmpty() && m_targetSelector && resolveWorkspacePath(m_targetSelector->currentData().toString()) == binInfo.absoluteFilePath() && isRunnableElfExecutable(binPath);
     const bool compilableSrc = !directElfSelected && !srcPath.isEmpty() && srcInfo.exists() && srcInfo.isFile() && !isNonCodeDataExtension(srcExt) && isCompilableCxxSource(srcExt);
     const bool needCompile = compilableSrc && (!binInfo.exists() || !binInfo.isFile() || binInfo.lastModified() < srcInfo.lastModified() || !binInfo.isExecutable());
-    if (needCompile) {
-        if (binInfo.exists() && binInfo.isDir()) return abortTarget(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED"));
-        const bool isCFile = srcExt == QStringLiteral("c"); const QString compiler = resolveCompilerExecutable(isCFile);
-        if (compiler.isEmpty()) return abortTarget(QStringLiteral("[Build Failed] No C/C++ or MPI compiler (%1) found in PATH.").arg(isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")), QStringLiteral("BUILD FAILED"));
-        QProcess proc; QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.insert(QStringLiteral("PATH"), QStringLiteral("/usr/lib64/openmpi/bin:/usr/lib/openmpi/bin:/usr/lib64/mpich/bin:/usr/lib/mpich/bin:/usr/bin:/usr/local/bin:") + env.value(QStringLiteral("PATH")));
-        proc.setProcessEnvironment(env); proc.setProcessChannelMode(QProcess::MergedChannels);
-        proc.start(compiler, {QStringLiteral("-g"), QStringLiteral("-O0"), srcPath, QStringLiteral("-o"), binPath});
-        const bool finished = proc.waitForFinished(15000); const QString diag = QString::fromUtf8(proc.readAll()).trimmed();
-        if (!finished || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
-            return abortTarget(QStringLiteral("[Build Failed (exit %1)] %2 -g -O0 \"%3\" -o \"%4\"\n%5").arg(finished ? proc.exitCode() : -1).arg(compiler, srcPath, binPath, diag.isEmpty() ? proc.errorString() : diag), QStringLiteral("BUILD FAILED"));
+    if (!needCompile) { finish(finalizeTarget(false)); return; }
+    if (binInfo.exists() && binInfo.isDir()) { abortTarget(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
+    const bool isCFile = srcExt == QStringLiteral("c"); const QString compiler = resolveCompilerExecutable(isCFile);
+    if (compiler.isEmpty()) { abortTarget(QStringLiteral("[Build Failed] No C/C++ or MPI compiler (%1) found in PATH.").arg(isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")), QStringLiteral("BUILD FAILED")); finish(false); return; }
+
+    auto* proc = new QProcess(this);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("PATH"), QStringLiteral("/usr/lib64/openmpi/bin:/usr/lib/openmpi/bin:/usr/lib64/mpich/bin:/usr/lib/mpich/bin:/usr/bin:/usr/local/bin:") + env.value(QStringLiteral("PATH")));
+    proc->setProcessEnvironment(env);
+    proc->setProcessChannelMode(QProcess::MergedChannels);
+
+    auto diagBuf = std::make_shared<QString>();
+    auto completed = std::make_shared<bool>(false);
+    auto timedOut = std::make_shared<bool>(false);
+    auto* timeoutTimer = new QTimer(proc);
+    timeoutTimer->setSingleShot(true);
+    timeoutTimer->setInterval(15000);
+    const QPointer<MainWindow> self(this);
+
+    connect(proc, &QProcess::readyReadStandardOutput, this, [self, proc, diagBuf]() {
+        const QString chunk = QString::fromUtf8(proc->readAllStandardOutput());
+        if (chunk.isEmpty()) return;
+        diagBuf->append(chunk);
+        if (self && !self->m_isShuttingDown && !self->m_isClosing) self->appendProgramOutput(-1, chunk, false);
+    });
+    auto settle = [self, proc, timeoutTimer, diagBuf, completed, timedOut, compiler, srcPath, binPath, abortTarget, finalizeTarget, finish](int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart) mutable {
+        if (*completed) return;
+        *completed = true;
+        timeoutTimer->stop();
+        if (proc->bytesAvailable() > 0) diagBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
+        const QString errStr = proc->errorString();
+        proc->deleteLater();
+        if (!self || self->m_isShuttingDown || self->m_isClosing) { finish(false); return; }
+        const QString diag = diagBuf->trimmed();
+        if (*timedOut || failedToStart || exitStatus != QProcess::NormalExit || exitCode != 0) {
+            const int code = (*timedOut || failedToStart) ? -1 : exitCode;
+            const QString detail = *timedOut ? QStringLiteral("Compiler timed out after 15 s.") : (diag.isEmpty() ? errStr : diag);
+            abortTarget(QStringLiteral("[Build Failed (exit %1)] %2 -g -O0 \"%3\" -o \"%4\"\n%5").arg(code).arg(compiler, srcPath, binPath, detail), QStringLiteral("BUILD FAILED"));
+            finish(false);
+            return;
+        }
         QFile::setPermissions(binPath, QFile::permissions(binPath) | QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
-    }
-    if (QString execErr; !validateTargetExecutableForLaunch(binPath, needCompile, &execErr)) return abortTarget(QStringLiteral("[Launch Aborted] %1").arg(execErr), QStringLiteral("LAUNCH FAILED"));
-    const QString absBinPath = QFileInfo(binPath).absoluteFilePath(), stamp = makeBinaryStamp(binPath, m_currentFile);
-    if (needCompile || !m_elfInspector || !m_elfInspector->isValid() || m_loadedBinaryPath != absBinPath || property("gl_bin_stamp").toString() != stamp) {
-        if (!loadBinaryTarget(binPath)) return false;
-        setProperty("gl_bin_stamp", stamp); rebuildDynamicSourceLineMap();
-    } else if (m_dynamicLineToAddress.isEmpty() && !m_currentFile.isEmpty()) rebuildDynamicSourceLineMap();
-    return true;
+        finish(finalizeTarget(true));
+    };
+    connect(timeoutTimer, &QTimer::timeout, proc, [proc, timedOut, settle]() mutable {
+        *timedOut = true;
+        if (proc->state() != QProcess::NotRunning) proc->kill();
+        settle(-1, QProcess::CrashExit, false);
+    });
+    connect(proc, &QProcess::errorOccurred, this, [settle](QProcess::ProcessError err) mutable {
+        if (err == QProcess::FailedToStart) settle(-1, QProcess::CrashExit, true);
+    });
+    connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, [settle](int code, QProcess::ExitStatus st) mutable {
+        settle(code, st, false);
+    });
+    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING..."));
+    timeoutTimer->start();
+    proc->start(compiler, {QStringLiteral("-g"), QStringLiteral("-O0"), srcPath, QStringLiteral("-o"), binPath});
+}
+
+/** @brief Compiles the active C/C++ MPI target on-demand while keeping the Qt event loop responsive. */
+bool MainWindow::ensureTargetBinaryCompiled() {
+    bool finished = false;
+    bool result = false;
+    QEventLoop loop;
+    QMetaObject::Connection destroyConn = connect(this, &QObject::destroyed, &loop, &QEventLoop::quit);
+    ensureTargetBinaryCompiledAsync([&](bool ok) {
+        result = ok;
+        finished = true;
+        if (loop.isRunning()) loop.quit();
+    });
+    if (!finished) loop.exec();
+    disconnect(destroyConn);
+    return result;
 }
 
 /** @brief Selects an active target in `#toolbarTargetSelector` by name or path and loads its real ELF + DWARF info. */
@@ -430,13 +502,13 @@ QString MainWindow::cleanCommandForPath(const QString& targetPath) const {
     const QFileInfo srcInfo(singleSrc); return QStringLiteral("rm -f \"%1\"").arg(srcInfo.dir().filePath(srcInfo.completeBaseName()));
 }
 
-/** @brief Switches BottomConsoleTabs to Terminal, dispatches the build command, and reloads SingleFileMPI ELF output. */
+/** @brief Switches BottomConsoleTabs to Terminal and dispatches the detected build command without competing compilations. */
 bool MainWindow::buildTargetWorkflow() {
     if (!m_terminalDock || !flushModifiedEditorsBeforeBuild()) return false;
     const QString targetPath = activeTargetSourcePath(), buildSys = detectBuildSystem(targetPath), cmd = buildCommandForPath(targetPath);
     if (cmd.isEmpty()) return false;
     selectBottomToolGroup(QStringLiteral("Terminal")); if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
-    m_terminalDock->sendCommand(cmd); if (buildSys == QStringLiteral("SingleFileMPI")) ensureTargetBinaryCompiled();
+    m_terminalDock->sendCommand(cmd);
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(buildSys)); return true;
 }
 

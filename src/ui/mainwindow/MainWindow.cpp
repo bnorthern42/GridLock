@@ -604,18 +604,9 @@ void MainWindow::setupMenu() {
     // Construct Help menu with About dialog and attribution metadata.
     QMenu* helpMenu = menuBar->addMenu("&Help");
     QAction* aboutAction = helpMenu->addAction("About GridLock");
+    aboutAction->setObjectName(QStringLiteral("actionAboutGridLock"));
     connect(aboutAction, &QAction::triggered, this, [this]() {
-        QProcess gitProc;
-        gitProc.start("git", {"ls-remote", "--tags", "--sort=v:refname", "https://github.com/bnorthern42/GridLock.git"});
-        gitProc.waitForFinished(3000);
-        QString latestTag = "v" + gridlock::core::Version::getString();
-        if (gitProc.exitStatus() == QProcess::NormalExit && gitProc.exitCode() == 0) {
-            const QString output = QString::fromUtf8(gitProc.readAllStandardOutput()).trimmed();
-            if (!output.isEmpty()) {
-                const QString tag = output.split('\n').last().split('\t').last().replace("refs/tags/", "");
-                if (!tag.isEmpty()) latestTag = tag;
-            }
-        }
+        const QString versionTag = QStringLiteral("v") + gridlock::core::Version::getString();
 
         QMessageBox msgBox(this);
         msgBox.setWindowTitle("About GridLock");
@@ -629,7 +620,7 @@ void MainWindow::setupMenu() {
             "<li><a href=\"https://www.kdbg.org/\">KDbg</a>: For early inspiration on KDE/Qt-based GDB frontend wrappers.</li>"
             "<li><a href=\"https://www.gdbgui.com/\">gdbgui</a>: For demonstrating the power of browser-based debug visualization, which inspired our native DifferentialGrid.</li>"
             "<li><a href=\"https://zealdocs.org/\">Zeal</a>: For the open-source .docset standard and offline documentation workflows that power our Reference Manual.</li>"
-            "</ul><br>Special thanks to the <b>Spack</b>, <b>SLURM</b>, and <b>OpenMPI</b> communities for the tools that power our HPC environments.").arg(latestTag));
+            "</ul><br>Special thanks to the <b>Spack</b>, <b>SLURM</b>, and <b>OpenMPI</b> communities for the tools that power our HPC environments.").arg(versionTag));
         msgBox.setTextInteractionFlags(Qt::TextBrowserInteraction);
         msgBox.exec();
     });

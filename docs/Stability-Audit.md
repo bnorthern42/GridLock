@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `1e83582` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 3 Completed (`[x]`) | 22 Open Items (`[ ]`)** (`8 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 36 Completed (`[x]`) | 27 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `470d2e9` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 4 Completed (`[x]`) | 21 Open Items (`[ ]`)** (`7 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 37 Completed (`[x]`) | 26 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **3 Completed (`[x]`) | 22 Open Findings (`[ ]`)** across 5 subsystem categories (**8 High**, **12 Medium**, **2 Low**).
+**Summary:** **4 Completed (`[x]`) | 21 Open Findings (`[ ]`)** across 5 subsystem categories (**7 High**, **12 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
 | **5.2 Docks, Tabs & Focus** | 0 | 4 | 0 | **4** |
-| **5.3 Dialogs & GUI-Thread Blocking** | 3 | 2 | 0 | **5** |
+| **5.3 Dialogs & GUI-Thread Blocking** | 2 | 2 | 0 | **4** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 2 | 3 | 0 | **5** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 2 | 1 | 0 | **3** |
-| **Total** | **8** | **12** | **2** | **22** |
+| **Total** | **7** | **12** | **2** | **21** |
 
 ---
 
@@ -255,11 +255,10 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 - [x] **[High] Eliminate `dlg->exec()` + `Qt::WA_DeleteOnClose` use-after-free in `Tools -> Plugins -> Manage Plugins...`** (Completed):
   - Replaced heap `new PreferencesDialog(this)` + `Qt::WA_DeleteOnClose` + `dlg->exec()` with stack-allocated `PreferencesDialog dlg(this); dlg.exec();` in both `src/ui/mainwindow/MainWindowPlugins.cpp` (`Tools -> Plugins -> Manage Plugins...`) and `src/ui/mainwindow/MainWindowNavigation.cpp` (`MainWindow::openPreferences()`), and added headless UI regression coverage (`TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf` in `tests/ui/test_ui_plugins.cpp`).
 
-- [ ] **[High] Remove synchronous `git ls-remote`, compiler, and `mpirun --version` `QProcess::waitForFinished` freezes on the GUI thread**:
-  - **Locations:** `src/ui/MainWindow.cpp:540-568`, `src/ui/MainWindowBuild.cpp:256-261`, `src/ui/MainWindowBuild.cpp:425`, `src/ui/MainWindowNavigation.cpp:342-344`, `src/core/hpc/gdb/MpiLauncherCommandBuilder.hpp:128-155`.
-  - **Symptom & Reproduction:** (1) Click **Help -> About GridLock** on an air-gapped HPC login node dropping outbound traffic to `github.com`: the entire UI freezes for 3 seconds and logs `QProcess: Destroyed while process ("git") is still running`. (2) Press `Ctrl+B` (**Build Target**) or launch a tutorial on slow Lustre/NFS storage: the GUI freezes up to `15-30 s`, and `buildTargetWorkflow()` (`MainWindowBuild.cpp:425`) races `m_terminalDock->sendCommand(cmd)` against a concurrent synchronous `ensureTargetBinaryCompiled()` writing to the same output binary. (3) If `mpirun --version` times out (`1.5 s`) when opening `ProjectWizard`, `MpiLauncherCommandBuilder.hpp:155` permanently caches the `OpenMpi` fallback.
-  - **Root Cause:** Synchronous `QProcess::waitForFinished(...)` calls run directly on the UI thread in `About GridLock`, `ensureTargetBinaryCompiled()`, `onTutorialLaunchRequested()`, and `detectFamilyForBinary()`.
-  - **Remediation Plan:** Render `About GridLock` immediately from compiled `Version::getString()` without synchronous network `git ls-remote`; convert single-file compilation to an async `QProcess` state machine (removing the duplicate compile in `buildTargetWorkflow()` when delegating to `m_terminalDock`); and run `mpirun --version` detection asynchronously, caching `s_cache` only when `proc` exited normally before timeout.
+- [x] **[High] Remove synchronous `git ls-remote`, compiler, and `mpirun --version` `QProcess::waitForFinished` freezes on the GUI thread** (Completed):
+  - Rendered **Help -> About GridLock** (`src/ui/mainwindow/MainWindow.cpp`) immediately from compiled `Version::getString()` without spawning `git ls-remote` on the GUI thread.
+  - Converted single-file target compilation (`MainWindow::ensureTargetBinaryCompiledAsync` in `src/ui/mainwindow/MainWindowBuild.cpp`) and tutorial launches (`MainWindow::onTutorialLaunchRequested` in `src/ui/mainwindow/MainWindowNavigation.cpp`) to parented async `QProcess*` pipelines with live output streaming and removed the competing duplicate compile in `buildTargetWorkflow()`.
+  - Hardened `MpiLauncherCommandBuilder::detectFamilyForBinary()` (`src/core/hpc/gdb/MpiLauncherCommandBuilder.hpp`) with a thread-safe cache that only caches normal zero-exit probes (never poisoning on timeout/error) plus `warmCacheAsync()` background pre-warming in `ProjectWizard` (`src/ui/dialogs/project/ProjectWizard.cpp`), verified by `TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache`.
 
 - [ ] **[High] Debounce and move `ConditionalBreakpointDialog` LSP completion and `CommandPaletteDialog` / `ProjectSettingsDialog` workspace scans off the GUI thread**:
   - **Locations:** `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp:371-384`, `src/core/utils/ClangdLspClient.cpp:471-500`, `src/core/utils/ClangdLspClient.cpp:599-664`, `src/ui/dialogs/search/CommandPaletteDialog.cpp:232`, `src/ui/dialogs/search/CommandPaletteDialog.cpp:491-501`, `src/ui/dialogs/search/CommandPaletteDialog.cpp:587-598`, `src/core/utils/SearchEverywhereEngine.cpp:349-419`, `src/ui/dialogs/project/ProjectSettingsDialog.cpp:105-156`, `src/ui/dialogs/project/ProjectSettingsDialog.cpp:304`.
