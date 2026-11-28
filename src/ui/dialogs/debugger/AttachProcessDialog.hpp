@@ -28,8 +28,6 @@
 
 namespace gridlock::ui {
 
-inline namespace proc_attach {
-
 /**
  * @class AttachProcessDialog
  * @brief Interactive local `/proc` process & remote `gdbserver`/QEMU picker dialog (`File -> Attach to Process...`).
@@ -166,8 +164,4 @@ class AttachProcessDialog : public QDialog {
   QPushButton* m_attachBtn = nullptr;
 };
 
-}  // namespace proc_attach
-
 }  // namespace gridlock::ui
-
-#define AttachProcessDialog proc_attach::AttachProcessDialog

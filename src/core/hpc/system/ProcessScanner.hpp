@@ -15,6 +15,8 @@
 #include <QPair>
 #include <QString>
 
+#include "RemoteTargetConfig.hpp"
+
 namespace gridlock {
 
 /**
@@ -38,37 +40,8 @@ struct ProcessEntry {
 };
 
 /**
- * @struct RemoteTargetSpec
- * @brief Connection descriptor for a remote `gdbserver` or `qemu-user -g` stub.
- */
-struct RemoteTargetSpec {
-  QString endpoint;           ///< Normalized `host:port` endpoint (e.g. `"localhost:1234"`).
-  QString localSymbolBinary;  ///< Optional host ELF binary with DWARF debug symbols.
-  QString gdbBinary = QStringLiteral("gdb");  ///< Debugger binary (`"gdb"`, `"gdb-multiarch"`, etc.).
-  bool extendedRemote = false;  ///< True for `-target-select extended-remote`, false for `remote`.
-  int mpiRank = 0;            ///< Zero-based MPI rank index assigned to this endpoint.
-  QList<QPair<QString, QString>> pathSubstitutions;  ///< Optional GDB `substitute-path` (`from`, `to`) pairs.
-};
-
-/**
- * @struct RemoteTargetDialogState
- * @brief In-memory and `QSettings` state preserving Remote Target dialog inputs and `remote.toml` presets.
- */
-struct RemoteTargetDialogState {
-  QString targetName;                                    ///< Optional preset display name from `remote.toml`.
-  QString endpoints = QStringLiteral("localhost:1234");  ///< Raw endpoint/range input text.
-  QString localSymbolBinary;                             ///< Local ELF DWARF symbol path.
-  QString gdbBinary = QStringLiteral("gdb");             ///< Selected or custom GDB executable.
-  bool extendedRemote = false;                           ///< True when `extended-remote` is selected.
-  bool autoConnect = false;                              ///< Optional `target.auto_connect` flag from `remote.toml`.
-  bool remoteTabActive = false;                          ///< True when Tab 2 (Remote Target) was active.
-  bool initialized = false;                              ///< True once populated by user interaction or `QSettings`.
-  QList<QPair<QString, QString>> pathSubstitutions;      ///< Optional `paths.substitute` (`from`, `to`) rules.
-};
-
-/**
  * @class ProcessScanner
- * @brief Stateless `/proc` process discovery, remote endpoint expander, and `ptrace_scope` utility.
+ * @brief Stateless `/proc` process discovery and `ptrace_scope` utility (forwarding remote preset helpers to `RemoteTargetConfig`).
  */
 class ProcessScanner {
  public:
@@ -85,45 +58,38 @@ class ProcessScanner {
   static int checkPtraceScope(
       const QString& sysctlPath = QStringLiteral("/proc/sys/kernel/yama/ptrace_scope"));
 
-  /**
-   * @brief Parses and expands single, port-range (`host:1234..1237`), or comma-separated remote endpoints.
-   * @param specText Raw endpoint specification string (e.g. `":1234"`, `"localhost:1234..1237"`, `"n0:1234, n1:1234"`).
-   * @param localSymbolBinary Optional local ELF binary path with DWARF symbols.
-   * @param gdbBinary Optional GDB executable name/path (`"gdb"`, `"gdb-multiarch"`).
-   * @param extendedRemote True to use `extended-remote`, false for `remote`.
-   * @return Ordered list of `RemoteTargetSpec` (Rank `0..N-1`), or empty list if any token is invalid.
-   */
+  /** @brief Forwarding wrapper delegating to `RemoteTargetConfig::expandRemoteEndpoints()`. */
   static QList<RemoteTargetSpec> expandRemoteEndpoints(
       const QString& specText,
       const QString& localSymbolBinary = QString(),
       const QString& gdbBinary = QStringLiteral("gdb"),
       bool extendedRemote = false,
-      const QList<QPair<QString, QString>>& pathSubstitutions = {});
+      const QList<QPair<QString, QString>>& pathSubstitutions = {}) {
+    return RemoteTargetConfig::expandRemoteEndpoints(
+        specText, localSymbolBinary, gdbBinary, extendedRemote, pathSubstitutions);
+  }
 
-  /**
-   * @brief Parses and validates a `remote.toml` preset file into @p outState.
-   * @return True on valid config; false with human-readable diagnostic in @p outError otherwise.
-   */
+  /** @brief Forwarding wrapper delegating to `RemoteTargetConfig::loadRemoteTomlPreset()`. */
   static bool parseRemoteTomlFile(const QString& filePath,
                                   RemoteTargetDialogState* outState,
-                                  QString* outError = nullptr);
+                                  QString* outError = nullptr) {
+    return RemoteTargetConfig::loadRemoteTomlPreset(filePath, outState, outError);
+  }
 
-  /**
-   * @brief Serializes @p state to @p filePath as a valid `version = 1` `remote.toml` preset file.
-   */
+  /** @brief Forwarding wrapper delegating to `RemoteTargetConfig::saveRemoteTomlPreset()`. */
   static bool exportRemoteTomlFile(const QString& filePath,
                                    const RemoteTargetDialogState& state,
-                                   QString* outError = nullptr);
+                                   QString* outError = nullptr) {
+    return RemoteTargetConfig::saveRemoteTomlPreset(filePath, state, outError);
+  }
 };
 
 namespace core {
 using ::gridlock::ProcessEntry;
 using ::gridlock::ProcessScanner;
-using ::gridlock::RemoteTargetSpec;
 namespace hpc {
 using ::gridlock::ProcessEntry;
 using ::gridlock::ProcessScanner;
-using ::gridlock::RemoteTargetSpec;
 }  // namespace hpc
 }  // namespace core
 

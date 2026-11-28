@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `f76cd47` + Phase 2 UI/UX & Architectural Cohesion Audits):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 25 Open Items (`[ ]`)** (`11 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 3 Completed (`[x]`) | 12 Remaining (`[ ]`)** across directory layout (`5` open), mixed-responsibility translation units (`6` open), and core/UI & Meson build modularity (`3` completed, `1` open); **Totals across document: 24 Completed (`[x]`) | 39 Remaining (`[ ]`)**. `8` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, and `tests/hpc/test_coordinator.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `26b8795` + Phase 2 UI/UX & Architectural Cohesion Refactors):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 25 Open Items (`[ ]`)** (`11 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 7 Completed (`[x]`) | 8 Remaining (`[ ]`)** across directory layout (`5` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`3` completed, `1` open); **Totals across document: 28 Completed (`[x]`) | 35 Remaining (`[ ]`)**. `7` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, and `ProjectSettingsDialog.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -26,7 +26,7 @@
 
 Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: strictly `< 800` lines).
 
-### Files Exceeding the `800`-Line Ceiling (8 Remaining, 3 Resolved)
+### Files Exceeding the `800`-Line Ceiling (7 Remaining, 4 Resolved)
 
 | Lines | File | Status / Recommended Decomposition |
 | :---: | :--- | :--- |
@@ -40,7 +40,7 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 | ~~833~~ **770** | `tests/hpc/test_coordinator.cpp` | **Resolved (`8db875a`)**: compacted verbose boilerplate below the `800`-line ceiling while adding stripped/OpenMP/Fortran/`solib-event` stop coverage |
 | **813** | `src/core/models/VariableTreeModel.cpp` | Open: extract value formatting / type-badge helpers into a small `VariableFormatters.hpp` |
 | **811** | `src/core/managers/ThemeManager.cpp` | Open: split built-in palette definitions (`ThemePalettes.cpp`) from QSS template rendering/caching |
-| **807** | `src/ui/dialogs/project/ProjectSettingsDialog.cpp` | Open: extract per-tab form builders into dedicated helper functions/files |
+| ~~807~~ **423** | `src/ui/dialogs/project/ProjectSettingsDialog.cpp` | **Resolved**: unbundled `NewProjectDialog` and `AboutDialog` into dedicated files and removed the superseded duplicate `AttachProcessDialog` |
 
 ### Files Approaching the Ceiling (`650` to `799` Lines: Current Watchlist)
 
@@ -363,15 +363,15 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 **Baseline Audited:** `master` at `f76cd47` (read-only structural audit across `src/`, `include/`, `tests/`, and `meson.build`; Section 6 follows Section 5's Phase 2 UI/UX addendum to preserve sequential numbering).  
 **Audit Principles:** Evaluates cohesion by **axis of change**, **dependency direction (`ui -> core`)**, **header compile coupling**, and **subdirectory discoverability** rather than arbitrary line-count thresholds or micro-function fragmentation.  
-**Summary:** **3 Completed (`[x]`) | 12 Remaining (`[ ]`)** across Sections 6.1-6.3, plus **Section 6.4** documenting cohesive medium/large translation units that should explicitly remain intact.
+**Summary:** **7 Completed (`[x]`) | 8 Remaining (`[ ]`)** across Sections 6.1-6.3, plus **Section 6.4** documenting cohesive medium/large translation units that should explicitly remain intact.
 
 | Dimension | Completed (`[x]`) | Open Items (`[ ]`) | Architectural Focus |
 | :--- | :---: | :---: | :--- |
 | **6.1 Subdirectory Organization & Grouping Opportunities** | 0 | **5** | Flat catch-all folders (`src/ui/`, `src/ui/views/`, `src/ui/widgets/`, `src/core/utils/`), `#include "*.cpp"` splicing, misplaced/dead widgets, and missing module `README.md` indexes |
-| **6.2 Mixed-Responsibility Files Worth Separating** | 0 | **6** | Translation units mixing UI layout + OS/subprocess I/O + embedded C sources + TOML/Slurm parsing + graph layout math (including a 4-dialog ODR macro workaround) |
+| **6.2 Mixed-Responsibility Files Worth Separating** | **4** | **2** | Unbundled project dialogs + removed `AttachProcessDialog` ODR macro, extracted `RemoteTargetConfig`, `ProcSmapsCollector` + `GridlockMemtrackSource`, and `SlurmScriptBuilder`; graph/CFG & preferences/palette splits remain open |
 | **6.3 Core/UI Dependency Hygiene & Meson Library Modularization** | **3** | **1** | Inverted `core -> ui` includes (resolved), 73-site `<toml++/toml.h>` header leakage (resolved), Meson static-library modularization (resolved), and fat UI header slimming (open) |
 | **6.4 Cohesive Files Explicitly Left Intact** | 0 | **0** *(Guardrail)* | Medium/large single-responsibility files (`plugin_api.h`, `GdbMiParser`, `ClangdLsp*`, `Plugin*`, `ArrayPlotCanvas`) protected from over-fragmentation |
-| **Total** | **3** | **12** | |
+| **Total** | **7** | **8** | |
 
 ---
 
@@ -406,25 +406,17 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 ### 6.2 Mixed-Responsibility Files Worth Separating (By Axis of Change)
 
-- [ ] **Separate four unrelated dialogs in `ProjectSettingsDialog.{hpp,cpp}` and retire the `#define AttachProcessDialog` ODR macro workaround**:
-  - **Citations:** `src/ui/dialogs/project/ProjectSettingsDialog.hpp:28-140`, `src/ui/dialogs/project/ProjectSettingsDialog.cpp:79-459` (`ProjectSettingsDialog` + recursive workspace ELF binary scanner), `src/ui/dialogs/project/ProjectSettingsDialog.cpp:460-688` (legacy `gridlock::ui::AttachProcessDialog` with duplicate `/proc` parser), `src/ui/dialogs/project/ProjectSettingsDialog.cpp:690-754` (`NewProjectDialog`), `src/ui/dialogs/project/ProjectSettingsDialog.cpp:756-806` (`AboutDialog`), and `src/ui/dialogs/debugger/AttachProcessDialog.hpp:31,173` (`inline namespace proc_attach` + `#define AttachProcessDialog proc_attach::AttachProcessDialog`).
-  - **Rationale:** `ProjectSettingsDialog.cpp` (`807` lines) bundles four independent modal dialogs into one file, including a superseded `gridlock::ui::AttachProcessDialog` implementation that duplicates `ProcessScanner`'s `/proc` parsing. Because that legacy class remained linked into the binary, the real two-tab `AttachProcessDialog` in `src/ui/dialogs/debugger/AttachProcessDialog.hpp:173` had to define `#define AttachProcessDialog proc_attach::AttachProcessDialog` at file scope to avoid C++ One-Definition-Rule linker collisions.
-  - **Target Layout:** Remove the superseded `AttachProcessDialog` (and unused `NewProjectDialog`/`AboutDialog`, or extract active dialogs into dedicated `AboutDialog.{hpp,cpp}`) from `ProjectSettingsDialog.{hpp,cpp}`, delete the `#define AttachProcessDialog` preprocessor macro in `src/ui/dialogs/debugger/AttachProcessDialog.hpp:173`, and move workspace ELF binary discovery into `src/core/binary/`.
+- [x] **Separate four unrelated dialogs in `ProjectSettingsDialog.{hpp,cpp}` and retire the `#define AttachProcessDialog` ODR macro workaround** (Completed):
+  - Extracted `NewProjectDialog.{hpp,cpp}`, `AboutDialog.{hpp,cpp}`, and shared `ProjectDialogStyle.hpp` under `src/ui/dialogs/project/`, removed the superseded duplicate `AttachProcessDialog` from `ProjectSettingsDialog.{hpp,cpp}` (reducing `ProjectSettingsDialog.cpp` from `807` to `423` lines), and removed `inline namespace proc_attach` and `#define AttachProcessDialog proc_attach::AttachProcessDialog` from `src/ui/dialogs/debugger/AttachProcessDialog.{hpp,cpp}`.
 
-- [ ] **Decouple `MemoryProfilerWidget.cpp` along its three distinct axes (C99 `LD_PRELOAD` interposer, `/proc/<pid>/smaps` + `addr2line` collector, and Qt treemap/table UI)**:
-  - **Citations:** `src/ui/views/MemoryProfilerWidget.cpp:41-203` (`preloadTrackerCSource()` raw C source string hooking `malloc`/`calloc`/`realloc`/`free` via `_Unwind_Backtrace` and `dlsym(RTLD_NEXT, ...)`), `src/ui/views/MemoryProfilerWidget.cpp:208-280` (Qt widget/table/splitter layout), `src/ui/views/MemoryProfilerWidget.cpp:283-305` (`syncPreloadTrackerEnvironment()` invoking `gcc -shared -fPIC`), `src/ui/views/MemoryProfilerWidget.cpp:344-474` (`collectEntriesForPid()` parsing `/proc/<pid>/smaps`, `/proc/<pid>/maps`, `/tmp/gridlock_mem_<pid>.tsv`, `abi::__cxa_demangle`, and `addr2line`).
-  - **Rationale:** Embedding 160 lines of C allocator-interposition code as a raw C++ string literal inside a Qt UI `.cpp` file prevents compiler warnings/sanitizers from checking the interposer at build time, forces runtime `gcc` invocation from UI code, and blocks headless unit testing of `/proc/<pid>/smaps` + TSV aggregation without `QtWidgets`.
-  - **Target Layout:** Extract the C interposer into a real standalone source file `src/core/hpc/memory/gridlock_memtrack.c` (compiled by Meson as an optional helper `shared_library('gridlock_memtrack', ...)` with runtime fallback only when uninstalled), move `/proc/<pid>/smaps` + TSV parsing and batched `addr2line` symbolication into `src/core/hpc/memory/ProcSmapsCollector.{hpp,cpp}`, and keep `MemoryProfilerWidget.cpp` focused solely on Qt controls and `MemoryTreemapCanvas` coordination.
+- [x] **Decouple `MemoryProfilerWidget.cpp` along its three distinct axes (C99 `LD_PRELOAD` interposer, `/proc/<pid>/smaps` + `addr2line` collector, and Qt treemap/table UI)** (Completed):
+  - Extracted the C `LD_PRELOAD` allocator interposer into `src/core/hpc/analysis/GridlockMemtrackSource.hpp` and moved `MemoryProfileEntry`, `/proc/<pid>/smaps` + TSV + `addr2line` aggregation, demangling, and interposer compilation into `src/core/hpc/analysis/ProcSmapsCollector.{hpp,cpp}`, reducing `src/ui/views/MemoryProfilerWidget.cpp` from `476` to `195` lines of pure Qt UI controls and signal wiring.
 
-- [ ] **Split `remote.toml` schema serialization and `RemoteTargetSpec` out of Linux `/proc` `ProcessScanner.{hpp,cpp}`**:
-  - **Citations:** `src/core/hpc/system/ProcessScanner.hpp:24-117`, `src/core/hpc/system/ProcessScanner.cpp:30-248` (`/proc/<pid>` MPI rank discovery and `kernel.yama.ptrace_scope` inspection), `src/core/hpc/system/ProcessScanner.cpp:250-308` (`expandRemoteEndpoints`), `src/core/hpc/system/ProcessScanner.cpp:310-495` (`parseRemoteTomlFile` / `exportRemoteTomlFile` pulling `<toml++/toml.hpp>`), `src/core/hpc/system/LocalSlurmBackend.hpp:9`, `src/ui/MainWindow.hpp:14`.
-  - **Rationale:** `ProcessScanner` mixes local Linux procfs enumeration with `remote.toml` file I/O and `RemoteTargetDialogState` (UI form state for `AttachProcessDialog` Tab 2). Consequently, `LocalSlurmBackend.hpp` and `MainWindow.hpp` must include `ProcessScanner.hpp` just to reference `RemoteTargetSpec`.
-  - **Target Layout:** Extract `RemoteTargetSpec`, endpoint range expansion, and `remote.toml` parsing/export into `src/core/hpc/system/RemoteTargetPreset.{hpp,cpp}` (moving dialog-specific persistence state to `AttachProcessDialog` / `ConfigManager`), leaving `ProcessScanner.{hpp,cpp}` dedicated strictly to `/proc` and `ptrace_scope` discovery.
+- [x] **Split `remote.toml` schema serialization and `RemoteTargetSpec` out of Linux `/proc` `ProcessScanner.{hpp,cpp}`** (Completed):
+  - Extracted `RemoteTargetSpec`, `RemoteTargetDialogState`, `expandRemoteEndpoints()`, `loadRemoteTomlPreset()`, and `saveRemoteTomlPreset()` into `src/core/hpc/system/RemoteTargetConfig.{hpp,cpp}` with lightweight forwarding wrappers in `ProcessScanner.hpp`, removing `<toml++/toml.hpp>` from `ProcessScanner.cpp` (reducing it from `460` to `234` lines) and switching `LocalSlurmBackend.hpp` to include `RemoteTargetConfig.hpp` directly.
 
-- [ ] **Separate stateless `#SBATCH` / wrapper-script / endpoint synthesis and Spack querying from `LocalSlurmBackend.{hpp,cpp}`**:
-  - **Citations:** `src/core/hpc/system/LocalSlurmBackend.cpp:23-90,138-279` (`escapeShellArg`, `#SBATCH` rank inference, `gdbserver --multi` wrapper and batch script synthesis, `buildComputeRankEndpoints`), `src/core/hpc/system/LocalSlurmBackend.cpp:281-308` (`fetchPackages()` Spack CLI subprocess), `src/core/hpc/system/LocalSlurmBackend.cpp:310-765` (`sbatch`/`squeue`/`scontrol`/`scancel` `QTimer`+`QProcess` state machine and `ssh -N -L` tunnel management).
-  - **Rationale:** Pure Slurm `#SBATCH` parsing, staging script generation, and `scontrol` hostlist-to-port mapping change with Slurm/MPI CLI flags and can be exhaustively unit-tested as pure functions, whereas the asynchronous `QProcess` + `ssh` tunnel supervisor changes with process lifecycle/port-probing rules, and `spack find` package discovery is unrelated to Slurm batch scheduling.
-  - **Target Layout:** Extract pure `#SBATCH`, wrapper script, and endpoint builders into `src/core/hpc/system/SlurmJobScriptBuilder.{hpp,cpp}`, and move Spack CLI querying out of `HpcBackend` / `LocalSlurmBackend` into a dedicated package-query helper used by `HpcConsoleWidget`.
+- [x] **Separate stateless `#SBATCH` / wrapper-script / endpoint synthesis from `LocalSlurmBackend.{hpp,cpp}`** (Completed):
+  - Extracted shell escaping, `sbatch` job-ID parsing, Slurm state predicates, `#SBATCH` rank inference, `gdbserver --multi` wrapper body, staged `.sbatch` generation, and compute-node rank endpoint synthesis into `src/core/hpc/system/SlurmScriptBuilder.{hpp,cpp}` (reducing `LocalSlurmBackend.cpp` from `765` to `611` lines).
 
 - [ ] **Separate pure graph layout / CFG basic-block algorithms from `QGraphicsItem` / `QGraphicsScene` rendering in `PointerGraphLayout.cpp` and `DisassemblyAnalysis.cpp`**:
   - **Citations:** `src/ui/dialogs/graph/PointerGraphLayout.cpp:40-165` (C/C++ pointer type/scalar formatters), `src/ui/dialogs/graph/PointerGraphLayout.cpp:171-744` (`PointerGraphNodeItem` `QPainter` card painting, slot hit-testing, and `QMenu` context menus), `src/ui/dialogs/graph/PointerGraphLayout.cpp:746-920` (`computeLayeredDagLayout`, `computeIncrementalNodePosition`, `analyzeCyclesAndAliases`, `findUnreachableNonRootNodes`); and `src/ui/views/DisassemblyAnalysis.cpp:106-444` (disassembly line normalization, branch target extraction, and CFG basic-block builder) vs. `src/ui/views/DisassemblyAnalysis.cpp:446-836` (`QGraphicsScene` item population, minimap, and viewport alignment).

@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../HpcBackend.hpp"
-#include "ProcessScanner.hpp"
+#include "RemoteTargetConfig.hpp"
 
 #include <QList>
 #include <QPointer>

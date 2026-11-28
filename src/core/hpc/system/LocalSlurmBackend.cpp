@@ -4,6 +4,7 @@
  */
 
 #include "LocalSlurmBackend.hpp"
+#include "SlurmScriptBuilder.hpp"
 
 #include "../../managers/ConfigManager.hpp"
 
@@ -17,57 +18,6 @@
 #include <QStandardPaths>
 
 namespace gridlock::core {
-
-namespace {
-
-QString escapeShellArg(const QString& raw) {
-  QString out;
-  out.reserve(raw.size() + 8);
-  for (QChar ch : raw) {
-    if (ch == QLatin1Char('\\') || ch == QLatin1Char('"') ||
-        ch == QLatin1Char('$') || ch == QLatin1Char('`')) {
-      out.append(QLatin1Char('\\'));
-    }
-    out.append(ch);
-  }
-  return QStringLiteral("\"%1\"").arg(out);
-}
-
-int parseJobIdFromSbatchStdout(const QString& stdoutText) {
-  const QString trimmed = stdoutText.trimmed();
-  static const QRegularExpression parsableRx(QStringLiteral("^(\\d+)(?:;.*)?$"),
-                                             QRegularExpression::MultilineOption);
-  if (const auto m = parsableRx.match(trimmed); m.hasMatch()) return m.captured(1).toInt();
-  static const QRegularExpression bannerRx(QStringLiteral("(?:Submitted batch job\\s+)?(\\d+)"));
-  if (const auto m = bannerRx.match(trimmed); m.hasMatch()) return m.captured(1).toInt();
-  return -1;
-}
-
-bool isPendingSlurmState(const QString& state) {
-  return state == QLatin1String("PENDING") || state == QLatin1String("PD") ||
-         state == QLatin1String("CONFIGURING") || state == QLatin1String("CF") ||
-         state == QLatin1String("RESV_DEL_HOLD") || state == QLatin1String("REQUEUE_HOLD") ||
-         state == QLatin1String("REQUEUED") || state == QLatin1String("STAGE_OUT");
-}
-
-bool isRunningSlurmState(const QString& state) {
-  return state == QLatin1String("RUNNING") || state == QLatin1String("R");
-}
-
-bool isTerminalFailureSlurmState(const QString& state) {
-  return state == QLatin1String("FAILED") || state == QLatin1String("F") ||
-         state == QLatin1String("CANCELLED") || state == QLatin1String("CA") ||
-         state == QLatin1String("TIMEOUT") || state == QLatin1String("TO") ||
-         state == QLatin1String("NODE_FAIL") || state == QLatin1String("NF") ||
-         state == QLatin1String("OUT_OF_MEMORY") || state == QLatin1String("OOM") ||
-         state == QLatin1String("BOOT_FAIL") || state == QLatin1String("BF") ||
-         state == QLatin1String("PREEMPTED") || state == QLatin1String("PR") ||
-         state == QLatin1String("DEADLINE") || state == QLatin1String("DL") ||
-         state == QLatin1String("COMPLETED") || state == QLatin1String("CD") ||
-         state == QLatin1String("COMPLETING") || state == QLatin1String("CG");
-}
-
-}  // namespace
 
 LocalSlurmBackend::LocalSlurmBackend(QObject* parent)
     : HpcBackend(parent), m_pollTimer(new QTimer(this)) {
@@ -138,54 +88,13 @@ QString LocalSlurmBackend::resolveSlurmExecutable(const QString& configuredPath,
 int LocalSlurmBackend::inferTotalRanksFromScript(const QString& scriptText,
                                                  int fallbackNodes,
                                                  int fallbackTasksPerNode) {
-  int nodes = qMax(1, fallbackNodes);
-  int explicitNodes = -1;
-  int explicitNtasks = -1;
-  int explicitTasksPerNode = -1;
-
-  static const QRegularExpression rxLong(QStringLiteral("^\\s*#SBATCH\\s+--([a-zA-Z0-9_-]+)(?:=|\\s+)(\\S+)"));
-  static const QRegularExpression rxShort(QStringLiteral("^\\s*#SBATCH\\s+-([Nn])\\s*=?(?:\\s*)(\\d+)"));
-  for (const QString& raw : scriptText.split(QLatin1Char('\n'))) {
-    const QString ln = raw.trimmed();
-    if (const auto m = rxLong.match(ln); m.hasMatch()) {
-      const QString key = m.captured(1).toLower();
-      const int v = m.captured(2).toInt();
-      if (v > 0) {
-        if (key == QLatin1String("nodes")) explicitNodes = v;
-        else if (key == QLatin1String("ntasks")) explicitNtasks = v;
-        else if (key == QLatin1String("ntasks-per-node")) explicitTasksPerNode = v;
-      }
-      continue;
-    }
-    if (const auto m = rxShort.match(ln); m.hasMatch()) {
-      const QString f = m.captured(1);
-      const int v = m.captured(2).toInt();
-      if (v > 0) {
-        if (f == QLatin1String("N")) explicitNodes = v;
-        else if (f == QLatin1String("n")) explicitNtasks = v;
-      }
-    }
-  }
-  if (explicitNodes > 0) nodes = explicitNodes;
-  if (explicitNtasks > 0) return explicitNtasks;
-  if (explicitTasksPerNode > 0) return nodes * explicitTasksPerNode;
-  return nodes * qMax(1, fallbackTasksPerNode);
+  return SlurmScriptBuilder::inferTotalRanksFromScript(scriptText, fallbackNodes, fallbackTasksPerNode);
 }
 
 QStringList LocalSlurmBackend::buildComputeRankEndpoints(const QStringList& hostnames,
                                                          int totalRanks,
                                                          int basePort) {
-  const int ranks = qMax(1, totalRanks);
-  const QStringList hosts = hostnames.isEmpty() ? QStringList{QStringLiteral("localhost")} : hostnames;
-  const int hostCount = hosts.size();
-  const int ranksPerNode = qMax(1, (ranks + hostCount - 1) / hostCount);
-  QStringList out;
-  out.reserve(ranks);
-  for (int r = 0; r < ranks; ++r) {
-    const int nodeIdx = qMin(hostCount - 1, r / ranksPerNode);
-    out.append(QStringLiteral("%1:%2").arg(hosts[nodeIdx].trimmed()).arg(basePort + r));
-  }
-  return out;
+  return SlurmScriptBuilder::buildComputeRankEndpoints(hostnames, totalRanks, basePort);
 }
 
 QString LocalSlurmBackend::resolveSharedStagingDirectory(const QString& workingDir,
@@ -216,66 +125,9 @@ QString LocalSlurmBackend::buildStagedBatchScript(const QString& rawScript,
                                                   const QString& targetBinary,
                                                   const QString& targetArgs,
                                                   const QString& stagingDir) const {
-  QString base = rawScript;
-  if (base.trimmed().isEmpty()) {
-    const auto sl = ConfigManager::instance().getSlurmSettings();
-    base = QStringLiteral("#!/bin/bash\n#SBATCH --job-name=%1\n#SBATCH --partition=%2\n#SBATCH --nodes=%3\n#SBATCH --ntasks-per-node=%4\n%5 \"{FILE}\"\n")
-               .arg(sl.jobName.isEmpty() ? QStringLiteral("gridlock_debug") : sl.jobName,
-                    sl.partition.isEmpty() ? QStringLiteral("batch") : sl.partition)
-               .arg(qMax(1, sl.nodes))
-               .arg(qMax(1, sl.tasksPerNode))
-               .arg(sl.mpiLauncher.trimmed().isEmpty() ? QStringLiteral("srun") : sl.mpiLauncher.trimmed());
-  }
-
-  QString wrappedCmd = escapeShellArg(wrapperPath);
-  if (!targetBinary.trimmed().isEmpty()) wrappedCmd += QLatin1Char(' ') + escapeShellArg(targetBinary.trimmed());
-  if (!targetArgs.trimmed().isEmpty()) wrappedCmd += QLatin1Char(' ') + targetArgs.trimmed();
-
-  bool replacedPlaceholder = false;
-  for (const QString& tok : {QStringLiteral("\"{FILE}\""), QStringLiteral("\"%%FILE%%\""),
-                             QStringLiteral("'{FILE}'"), QStringLiteral("'%%FILE%%'"),
-                             QStringLiteral("{FILE}"), QStringLiteral("%%FILE%%")}) {
-    if (base.contains(tok)) {
-      base.replace(tok, wrappedCmd);
-      replacedPlaceholder = true;
-    }
-  }
-
-  QStringList lines = base.split(QLatin1Char('\n'));
-  if (lines.isEmpty() || !lines.first().trimmed().startsWith(QStringLiteral("#!"))) {
-    lines.prepend(QStringLiteral("#!/bin/bash"));
-  }
-  int lastHeaderIdx = 0;
-  for (int i = 1; i < lines.size(); ++i) {
-    const QString t = lines[i].trimmed();
-    if (t.startsWith(QStringLiteral("#SBATCH")) || t.isEmpty() || t.startsWith(QLatin1Char('#'))) {
-      if (t.startsWith(QStringLiteral("#SBATCH"))) lastHeaderIdx = i;
-    } else {
-      break;
-    }
-  }
-
-  const QString nodelistMarkerFile = QDir(stagingDir).filePath(QStringLiteral("gridlock_nodelist_${SLURM_JOB_ID}.txt"));
-  const QString envPrelude = QStringLiteral(
-      "export GRIDLOCK_GDBSERVER_BASE_PORT=%1\n"
-      "if [ -n \"${SLURM_JOB_ID:-}\" ] && [ -n \"${SLURM_NODELIST:-}\" ]; then printf '%s\\n' \"$SLURM_NODELIST\" > \"%2\"; fi")
-                                 .arg(basePort())
-                                 .arg(nodelistMarkerFile);
-  lines.insert(lastHeaderIdx + 1, envPrelude);
-
-  if (!replacedPlaceholder && !targetBinary.trimmed().isEmpty()) {
-    static const QRegularExpression launchRx(QStringLiteral("^(\\s*(?:srun(?:\\s+--mpi=\\S+)?|mpirun|mpiexec)\\b)(.*)$"));
-    bool wrappedExisting = false;
-    for (int i = lastHeaderIdx + 2; i < lines.size(); ++i) {
-      if (const auto m = launchRx.match(lines[i]); m.hasMatch()) {
-        lines[i] = QStringLiteral("%1 %2").arg(m.captured(1), wrappedCmd);
-        wrappedExisting = true;
-        break;
-      }
-    }
-    if (!wrappedExisting) lines.append(QStringLiteral("srun %1").arg(wrappedCmd));
-  }
-  return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
+  return SlurmScriptBuilder::buildStagedBatchScript(
+      rawScript, ConfigManager::instance().getSlurmSettings(),
+      wrapperPath, targetBinary, targetArgs, stagingDir, basePort());
 }
 
 void LocalSlurmBackend::fetchPackages() {
@@ -353,13 +205,7 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
       emit jobFailed(-1, err);
       return;
     }
-    const QByteArray wrapBody =
-        "#!/bin/sh\n"
-        "RANK=\"${OMPI_COMM_WORLD_RANK:-${PMIX_RANK:-${PMI_RANK:-${MV2_COMM_WORLD_RANK:-${SLURM_PROCID:-0}}}}}\"\n"
-        "BASE_PORT=\"${GRIDLOCK_GDBSERVER_BASE_PORT:-2345}\"\n"
-        "PORT=$((BASE_PORT + RANK))\n"
-        "exec gdbserver --multi \"0.0.0.0:${PORT}\" \"$@\"\n";
-    wf.write(wrapBody);
+    wf.write(SlurmScriptBuilder::gdbserverWrapperScriptBody());
     wf.close();
     QFile::setPermissions(m_lastWrapperScriptPath,
                           QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
@@ -418,7 +264,7 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
               return;
             }
 
-            const int jobId = parseJobIdFromSbatchStdout(out);
+            const int jobId = SlurmScriptBuilder::parseJobIdFromSbatchStdout(out);
             if (jobId <= 0) {
               const QString msg = QStringLiteral("Unable to parse numeric SLURM_JOB_ID from sbatch output: '%1'").arg(out);
               emit statusMessage(msg, true);
@@ -491,7 +337,7 @@ void LocalSlurmBackend::pollActiveJobState() {
             }
             m_emptyPollRetries = 0;
 
-            if (isPendingSlurmState(rawToken)) {
+            if (SlurmScriptBuilder::isPendingSlurmState(rawToken)) {
               if (m_lastReportedState != rawToken) {
                 m_lastReportedState = rawToken;
                 emit jobStateChanged(polledJobId, rawToken);
@@ -500,7 +346,7 @@ void LocalSlurmBackend::pollActiveJobState() {
               return;
             }
 
-            if (isRunningSlurmState(rawToken)) {
+            if (SlurmScriptBuilder::isRunningSlurmState(rawToken)) {
               m_pollTimer->stop();
               m_lastReportedState = QStringLiteral("RUNNING");
               emit jobStateChanged(polledJobId, m_lastReportedState);
@@ -509,7 +355,7 @@ void LocalSlurmBackend::pollActiveJobState() {
               return;
             }
 
-            if (isTerminalFailureSlurmState(rawToken)) {
+            if (SlurmScriptBuilder::isTerminalFailureSlurmState(rawToken)) {
               m_pollTimer->stop();
               m_activeJobId = -1;
               m_lastReportedState = rawToken;
@@ -550,7 +396,7 @@ void LocalSlurmBackend::resolveRunningJobNodes(int jobId) {
             proc->deleteLater();
             if (m_activeJobId != jobId) return;
             const QString upper = nodelist.toUpper();
-            if (isRunningSlurmState(upper) || isPendingSlurmState(upper) ||
+            if (SlurmScriptBuilder::isRunningSlurmState(upper) || SlurmScriptBuilder::isPendingSlurmState(upper) ||
                 nodelist.contains(QRegularExpression(QStringLiteral("\\s")))) {
               nodelist.clear();
             }

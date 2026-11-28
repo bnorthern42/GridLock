@@ -4,7 +4,6 @@
  */
 
 #include "AttachProcessDialog.hpp"
-#undef AttachProcessDialog
 
 #include <unistd.h>
 
@@ -38,8 +37,6 @@
 #include "../../MainWindow.hpp"
 
 namespace gridlock::ui {
-
-inline namespace proc_attach {
 
 namespace {
 
@@ -777,7 +774,5 @@ qint64 AttachProcessDialog::selectedPid() const {
   const QList<qint64> pids = selectedPids();
   return pids.isEmpty() ? -1 : pids.first();
 }
-
-}  // namespace proc_attach
 
 }  // namespace gridlock::ui
