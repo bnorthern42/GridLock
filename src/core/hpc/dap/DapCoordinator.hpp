@@ -12,9 +12,11 @@
 #include <sys/types.h>
 
 #include <atomic>
+#include <functional>
 #include <vector>
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
@@ -24,6 +26,7 @@
 #include <QPair>
 #include <QProcess>
 #include <QString>
+#include <QTimer>
 
 #include "../IBackendCoordinator.hpp"
 #include "../system/ProcessScanner.hpp"
@@ -60,7 +63,11 @@ class DapCoordinator : public IBackendCoordinator {
    */
   ~DapCoordinator() override;
 
-  /** @brief Spawns the DAP adapter binary at @p program. */
+  /** @brief Resolves and verifies the configured or explicit `lldb-dap` executable before spawning. */
+  static QString resolveAdapterExecutable(const QString& explicitProgram = QString(),
+                                          QString* outError = nullptr);
+
+  /** @brief Spawns the DAP adapter binary at @p program after verifying it is executable. */
   void startAdapter(const QString& program);
 
   /** @brief Terminates or kills the running DAP adapter process. */
@@ -70,10 +77,20 @@ class DapCoordinator : public IBackendCoordinator {
   void initializeAdapter();
 
   /**
-   * @brief Sends a DAP request for @p command with @p arguments and returns its sequence number.
+   * @brief Sends a DAP request for @p command with @p arguments and optional timeout callback, returning its seq.
    */
   int sendRequest(const QString& command,
-                  const QJsonObject& arguments = QJsonObject());
+                  const QJsonObject& arguments = QJsonObject(),
+                  std::function<void(const QString&)> onTimeout = {});
+
+  /** @brief Configures per-request DAP timeout expiration in milliseconds (default 15,000 ms; <= 0 disables). */
+  void setRequestTimeoutMs(int timeoutMs);
+  /** @brief Returns the configured per-request DAP timeout in milliseconds. */
+  int requestTimeoutMs() const { return m_requestTimeoutMs; }
+  /** @brief Returns the number of currently tracked in-flight outbound DAP requests. */
+  int pendingRequestCount() const { return m_pendingRequests.size(); }
+  /** @brief Sweeps expired outbound DAP requests, invoking timeout callbacks and emitting errors. */
+  int sweepExpiredRequests();
 
   /** @brief Appends raw stdout bytes from the adapter and parses complete `Content-Length` frames. */
   void processRawData(const QByteArray& data);
@@ -345,6 +362,9 @@ class DapCoordinator : public IBackendCoordinator {
   /** @brief Emitted when `QProcess` encounters a launch or transport error. */
   void errorOccurred(const QString& errorString);
 
+  /** @brief Emitted when a pending outbound DAP request expires without an adapter response. */
+  void requestTimedOut(int seq, const QString& command, const QString& errorMessage);
+
   /** @brief Emitted whenever `m_state` transitions to @p newState. */
   void stateChanged(SessionState newState);
 
@@ -375,8 +395,16 @@ class DapCoordinator : public IBackendCoordinator {
  private:
   /** @brief Connects `m_process` stdout, error, finished, and started signals to this coordinator. */
   void bindProcessSignals();
+  /** @brief Clears all pending outbound request tracking maps and stops the timeout sweep timer. */
+  void clearPendingRequests();
   /** @brief Transmits the consolidated `setDataBreakpoints` array to the active DAP adapter. */
   void syncDataBreakpoints();
+
+  struct PendingDapRequest {
+    QString command;
+    qint64 deadlineMs = 0;
+    std::function<void(const QString&)> onTimeout;
+  };
 
   QProcess* m_process = nullptr;                     ///< Underlying `lldb-dap` child process.
   gridlock::core::JsonRpcFramer m_framer;            ///< Bounded receive framer for partial DAP frames.
@@ -413,5 +441,9 @@ class DapCoordinator : public IBackendCoordinator {
   QString m_currentBinaryPath; ///< Filesystem path of the target binary being debugged.
   QString m_mpiArgs;           ///< Optional MPI launcher arguments passed to `launchParallelSession`.
   QMap<QString, QMap<int, QString>> m_breakpointConditions; ///< Optional conditional expressions per `(file, line)`.
+  QMap<int, PendingDapRequest> m_pendingRequests; ///< Pending outbound DAP requests keyed by `seq`.
+  QElapsedTimer m_requestClock;                   ///< Monotonic clock for per-request timeout deadlines.
+  QTimer* m_requestTimeoutTimer = nullptr;        ///< Periodic sweep timer for expired outbound DAP requests.
+  int m_requestTimeoutMs = 15000;                 ///< Default per-request DAP timeout (15,000 ms).
   bool m_shuttingDown = false; ///< Suppresses async adapter callbacks while stopping or destroying.
 };

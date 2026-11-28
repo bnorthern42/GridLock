@@ -8,6 +8,8 @@
 
 #include "test_dap_lifecycle.hpp"
 
+#include <unistd.h>
+
 #include <QByteArray>
 #include <QFile>
 #include <QJsonDocument>
@@ -16,6 +18,7 @@
 #include <QTemporaryDir>
 
 #include "../../src/core/hpc/dap/DapCoordinator.hpp"
+#include "../../src/core/managers/ConfigManager.hpp"
 
 /**
  * @class MockDapCoordinatorLifecycle
@@ -174,6 +177,102 @@ void TestDapLifecycle::testDetachedSlurmCancel() {
         return lf.open(QIODevice::ReadOnly | QIODevice::Text) &&
                QString::fromUtf8(lf.readAll()).trimmed() == QStringLiteral("88123");
     })(), 3000);
+}
+
+void TestDapLifecycle::testPreLaunchBinaryVerification() {
+    struct DapPathGuard {
+        QString prev = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath();
+        ~DapPathGuard() { gridlock::core::ConfigManager::instance().setGlobalDapAdapterPath(prev); }
+    } guard;
+
+    // 1. Missing explicit binary path fails immediately without starting QProcess.
+    QString err;
+    QVERIFY(DapCoordinator::resolveAdapterExecutable(QStringLiteral("/nonexistent/gridlock_missing_lldb_dap"), &err).isEmpty());
+    QVERIFY(err.contains(QStringLiteral("does not exist or is not executable")));
+
+    DapCoordinator dap;
+    QSignalSpy errSpy(&dap, &DapCoordinator::errorOccurred);
+    QSignalSpy sessErrSpy(&dap, &IBackendCoordinator::sessionErrorOccurred);
+    dap.startAdapter(QStringLiteral("/nonexistent/gridlock_missing_lldb_dap"));
+    QCOMPARE(errSpy.count(), 1);
+    QCOMPARE(sessErrSpy.count(), 1);
+    auto* proc = dap.findChild<QProcess*>();
+    QVERIFY(proc != nullptr && proc->state() == QProcess::NotRunning);
+
+    // 2. Existing but non-executable file is rejected across validateLaunchEnvironment, launch, and attach.
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString nonExecFile = tmpDir.filePath(QStringLiteral("lldb-dap-not-exec"));
+    {
+        QFile f(nonExecFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("not executable\n");
+        f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    }
+    gridlock::core::ConfigManager::instance().setGlobalDapAdapterPath(nonExecFile);
+    err.clear();
+    QVERIFY(!dap.validateLaunchEnvironment(1, &err));
+    QVERIFY(err.contains(QStringLiteral("not executable")));
+
+    errSpy.clear();
+    sessErrSpy.clear();
+    dap.launchParallelSession(QStringLiteral("/bin/true"), 1);
+    QCOMPARE(errSpy.count(), 1);
+    QCOMPARE(sessErrSpy.count(), 1);
+    QCOMPARE(dap.getProcessCount(), 0);
+    QCOMPARE(proc->state(), QProcess::NotRunning);
+
+    errSpy.clear();
+    sessErrSpy.clear();
+    QVERIFY(!dap.attachToProcess(static_cast<qint64>(::getpid())));
+    QCOMPARE(errSpy.count(), 1);
+    QCOMPARE(sessErrSpy.count(), 1);
+    QCOMPARE(proc->state(), QProcess::NotRunning);
+
+    // 3. Bare missing executable name fails via PATH lookup; valid executable resolves cleanly.
+    err.clear();
+    QVERIFY(DapCoordinator::resolveAdapterExecutable(QStringLiteral("gridlock_nonexistent_dap_bin_xyz"), &err).isEmpty());
+    QVERIFY(err.contains(QStringLiteral("PATH")));
+    QCOMPARE(DapCoordinator::resolveAdapterExecutable(QStringLiteral("/bin/cat"), &err), QStringLiteral("/bin/cat"));
+}
+
+void TestDapLifecycle::testRequestTimeoutExpiration() {
+    MockDapCoordinatorLifecycle dap;
+    dap.setRequestTimeoutMs(60);
+    QCOMPARE(dap.requestTimeoutMs(), 60);
+
+    QSignalSpy timeoutSpy(&dap, &DapCoordinator::requestTimedOut);
+    QSignalSpy errSpy(&dap, &DapCoordinator::errorOccurred);
+    QSignalSpy sessErrSpy(&dap, &IBackendCoordinator::sessionErrorOccurred);
+    QSignalSpy evalSpy(&dap, &IBackendCoordinator::expressionEvaluated);
+
+    // 1. Answered request is removed cleanly and never times out.
+    const int okSeq = dap.sendRequest(QStringLiteral("stackTrace"), QJsonObject{{QStringLiteral("threadId"), 1}});
+    QCOMPARE(dap.pendingRequestCount(), 1);
+    const QByteArray okResp =
+        QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"stackTrace\",\"body\":{\"stackFrames\":[]}}")
+            .arg(okSeq).toUtf8();
+    dap.processRawData("Content-Length: " + QByteArray::number(okResp.size()) + "\r\n\r\n" + okResp);
+    QCOMPARE(dap.pendingRequestCount(), 0);
+    QTest::qWait(90);
+    QCOMPARE(timeoutSpy.count(), 0);
+
+    // 2. Unanswered initialize, stackTrace, and evaluate requests expire, fire callbacks/signals, and clean up pending state.
+    QString callbackErr;
+    const int initSeq = dap.sendRequest(QStringLiteral("initialize"), QJsonObject{},
+                                        [&](const QString& msg) { callbackErr = msg; });
+    QVERIFY(initSeq > 0);
+    dap.requestStackTrace(0);
+    dap.evaluateExpression(0, QStringLiteral("my_var"));
+    QCOMPARE(dap.pendingRequestCount(), 3);
+
+    QTRY_COMPARE_WITH_TIMEOUT(dap.pendingRequestCount(), 0, 1500);
+    QCOMPARE(timeoutSpy.count(), 3);
+    QVERIFY(errSpy.count() >= 3);
+    QVERIFY(callbackErr.contains(QStringLiteral("initialize")) && callbackErr.contains(QStringLiteral("timed out")));
+    QCOMPARE(sessErrSpy.count(), 1);
+    QCOMPARE(evalSpy.count(), 1);
+    QVERIFY(evalSpy.first().at(2).toString().contains(QStringLiteral("timed out")));
 }
 
 QTEST_GUILESS_MAIN(TestDapLifecycle)

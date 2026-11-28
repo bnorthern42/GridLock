@@ -36,11 +36,82 @@ ClangdLspClient& ClangdLspClient::instance() {
     return s_instance;
 }
 
-/**
- * @brief Constructs an uninitialized ClangdLspClient instance.
- * @param parent Optional QObject parent.
- */
-ClangdLspClient::ClangdLspClient(QObject* parent) : QObject(parent) {}
+ClangdLspClient::ClangdLspClient(QObject* parent) : QObject(parent) {
+    m_monotonicClock.start();
+    m_restartTimer = new QTimer(this);
+    m_restartTimer->setSingleShot(true);
+    QObject::connect(m_restartTimer, &QTimer::timeout, this, [this]() {
+        m_restartScheduled = false;
+        if (m_circuitOpen || m_stoppingProcess || (m_process && m_process->state() != QProcess::NotRunning)) return;
+        const QString root = !m_lastRestartRootDir.isEmpty() ? m_lastRestartRootDir
+                             : (!m_configuredWorkspaceRoot.isEmpty() ? m_configuredWorkspaceRoot : QDir::currentPath());
+        if (!ensureServerInitialized(root)) return;
+        const QMap<QString, QString> docs = m_openDocumentTexts;
+        for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) syncDocument(it.key(), it.value());
+    });
+    m_healthyTimer = new QTimer(this);
+    m_healthyTimer->setSingleShot(true);
+    QObject::connect(m_healthyTimer, &QTimer::timeout, this, [this]() {
+        if (isRunning()) { m_consecutiveCrashes = 0; m_crashTimestampsMs.clear(); }
+    });
+}
+
+void ClangdLspClient::setCrashBackoffPolicy(int maxCrashesInWindow, int windowMs, int baseBackoffMs, int healthyResetMs) {
+    m_maxCrashesInWindow = std::max(1, maxCrashesInWindow);
+    m_crashWindowMs = std::max(50, windowMs);
+    m_baseRestartBackoffMs = std::max(1, baseBackoffMs);
+    m_healthyUptimeResetMs = std::max(10, healthyResetMs);
+}
+
+int ClangdLspClient::currentBackoffDelayMs() const {
+    if (m_consecutiveCrashes <= 0) return 0;
+    return std::max(1, m_baseRestartBackoffMs << std::clamp(m_consecutiveCrashes - 1, 0, 3));
+}
+
+bool ClangdLspClient::start(const QString& rootDir) {
+    m_circuitOpen = false; m_consecutiveCrashes = 0; m_crashTimestampsMs.clear(); m_restartScheduled = false;
+    if (m_restartTimer) m_restartTimer->stop();
+    const QString targetRoot = !rootDir.trimmed().isEmpty() ? rootDir.trimmed()
+                               : (!m_lastRestartRootDir.isEmpty() ? m_lastRestartRootDir
+                                  : (!m_configuredWorkspaceRoot.isEmpty() ? m_configuredWorkspaceRoot : QDir::currentPath()));
+    m_lastRestartRootDir = targetRoot;
+    return ensureServerInitialized(targetRoot);
+}
+
+bool ClangdLspClient::restart() {
+    const QMap<QString, QString> docs = m_openDocumentTexts;
+    const QString targetRoot = !m_activeRootDir.isEmpty() ? m_activeRootDir
+                               : (!m_lastRestartRootDir.isEmpty() ? m_lastRestartRootDir
+                                  : (!m_configuredWorkspaceRoot.isEmpty() ? m_configuredWorkspaceRoot : QDir::currentPath()));
+    stopServerProcess();
+    m_circuitOpen = false; m_consecutiveCrashes = 0; m_crashTimestampsMs.clear();
+    m_lastRestartRootDir = targetRoot;
+    if (!ensureServerInitialized(targetRoot)) return false;
+    for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) syncDocument(it.key(), it.value());
+    return true;
+}
+
+void ClangdLspClient::handleUnexpectedServerCrash(int exitCode) {
+    if (m_healthyTimer) m_healthyTimer->stop();
+    if (!m_activeRootDir.isEmpty()) m_lastRestartRootDir = m_activeRootDir;
+    else if (m_lastRestartRootDir.isEmpty()) m_lastRestartRootDir = !m_configuredWorkspaceRoot.isEmpty() ? m_configuredWorkspaceRoot : QDir::currentPath();
+    resetSessionState(false);
+    emit serverExitedUnexpectedly(exitCode);
+    const qint64 nowMs = m_monotonicClock.isValid() ? m_monotonicClock.elapsed() : 0;
+    while (!m_crashTimestampsMs.isEmpty() && m_crashTimestampsMs.first() < (nowMs - m_crashWindowMs)) m_crashTimestampsMs.removeFirst();
+    m_crashTimestampsMs.append(nowMs);
+    ++m_consecutiveCrashes;
+    if (m_crashTimestampsMs.size() >= m_maxCrashesInWindow) {
+        m_circuitOpen = true; m_restartScheduled = false;
+        if (m_restartTimer) m_restartTimer->stop();
+        const QString msg = QStringLiteral("clangd disabled after repeated crashes; use Restart LSP to retry");
+        qWarning() << "[clangd LSP]" << msg;
+        emit serverStatusWarning(msg);
+        return;
+    }
+    m_restartScheduled = true;
+    if (m_restartTimer) m_restartTimer->start(currentBackoffDelayMs());
+}
 
 /**
  * @brief Shuts down any running clangd background process when destroyed.
@@ -82,6 +153,9 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
  */
 void ClangdLspClient::stopServerProcess() {
     m_stoppingProcess = true;
+    m_restartScheduled = false;
+    if (m_restartTimer) m_restartTimer->stop();
+    if (m_healthyTimer) m_healthyTimer->stop();
     if (m_process) {
         m_process->disconnect(this);
         if (m_process->state() != QProcess::NotRunning) {
@@ -169,6 +243,9 @@ QByteArray ClangdLspClient::encodeLspMessage(const QJsonObject& payload) {
  * @return True when the `clangd` daemon is running and its `initialize` handshake has completed.
  */
 bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
+    if (m_circuitOpen) {
+        return false;
+    }
     const QString rawRoot = rootDir.isEmpty() ? QDir::currentPath() : QFileInfo(rootDir).absoluteFilePath();
     const QString cleanRoot = (!m_configuredWorkspaceRoot.isEmpty() &&
                                (rawRoot == m_configuredWorkspaceRoot ||
@@ -200,6 +277,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         m_process = new QProcess();
         m_process->setProcessChannelMode(QProcess::SeparateChannels);
         QObject::connect(m_process, &QProcess::started, this, [this]() {
+            if (m_healthyTimer && !m_stoppingProcess) m_healthyTimer->start(m_healthyUptimeResetMs);
             flushPendingOutbound();
         });
         QObject::connect(m_process, &QProcess::readyReadStandardOutput, this, [this]() {
@@ -209,8 +287,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
                          QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
                          this, [this](int exitCode, QProcess::ExitStatus) {
                              if (m_stoppingProcess) return;
-                             resetSessionState(false);
-                             emit serverExitedUnexpectedly(exitCode);
+                             handleUnexpectedServerCrash(exitCode);
                          });
         QObject::connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
             if (m_stoppingProcess) return;
@@ -228,6 +305,8 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
 
     // Spawn the clangd subprocess asynchronously when starting fresh or recovering from a crash/workspace switch.
     if (m_process->state() == QProcess::NotRunning) {
+        m_restartScheduled = false;
+        if (m_restartTimer) m_restartTimer->stop();
         resetSessionState(false);
         // Configure `--compile-commands-dir`, `--completion-parse=always`, and `--background-index` when a compilation DB exists.
         QStringList args{QStringLiteral("--log=error"),

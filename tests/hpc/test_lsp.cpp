@@ -598,4 +598,77 @@ void TestLspCoordinator::testUnifiedLifecycleAndCrashRecovery() {
     QVERIFY(!client.isRunning());
 }
 
+void TestLspCoordinator::testCrashRestartBackoffAndCircuitBreaker() {
+    struct ClangdPathGuard {
+        QString previous = ConfigManager::instance().getGlobalClangdPath();
+        ~ClangdPathGuard() { ConfigManager::instance().setGlobalClangdPath(previous); }
+    } guard;
+
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString crashingBin = tmpDir.filePath(QStringLiteral("fake_crashing_clangd.sh"));
+    {
+        QFile f(crashingBin);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("#!/bin/sh\nexit 1\n");
+        f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+
+    // 1. Repeated crashes apply exponential backoff (25ms -> 50ms) and open the circuit breaker at crash 3.
+    ConfigManager::instance().setGlobalClangdPath(crashingBin);
+    ClangdLspClient client;
+    client.setCrashBackoffPolicy(3, 60000, 25, 5000);
+    QSignalSpy exitSpy(&client, &ClangdLspClient::serverExitedUnexpectedly);
+    QSignalSpy warnSpy(&client, &ClangdLspClient::serverStatusWarning);
+
+    QVector<int> observedDelays;
+    QObject::connect(&client, &ClangdLspClient::serverExitedUnexpectedly, &client, [&]() {
+        // After handleUnexpectedServerCrash updates counters (or on next tick), verify backoff progression.
+        if (!client.isCircuitOpen()) observedDelays.append(client.currentBackoffDelayMs());
+    });
+
+    QVERIFY(client.start(tmpDir.path()));
+    QTRY_VERIFY_WITH_TIMEOUT(client.isCircuitOpen(), 3000);
+    QCOMPARE(exitSpy.count(), 3);
+    QCOMPARE(client.consecutiveCrashCount(), 3);
+    QVERIFY(!client.isRestartScheduled());
+    QCOMPARE(warnSpy.count(), 1);
+    QCOMPARE(warnSpy.first().at(0).toString(),
+             QStringLiteral("clangd disabled after repeated crashes; use Restart LSP to retry"));
+
+    // While circuit is open, automatic syncDocument calls must not spin-restart the crashing binary.
+    client.syncDocument(tmpDir.filePath(QStringLiteral("probe.cpp")), QStringLiteral("int x = 0;\n"));
+    QTest::qWait(80);
+    QCOMPARE(exitSpy.count(), 3);
+    QVERIFY(!client.isRunning());
+
+    // 2. Manual restart() resets the circuit breaker and recovers cleanly on a healthy binary.
+    const QString healthyBin = tmpDir.filePath(QStringLiteral("fake_healthy_clangd.sh"));
+    {
+        QFile f(healthyBin);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("#!/bin/sh\nexec cat\n");
+        f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+    ConfigManager::instance().setGlobalClangdPath(healthyBin);
+    QVERIFY(client.restart());
+    QVERIFY(!client.isCircuitOpen());
+    QCOMPARE(client.consecutiveCrashCount(), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() > 0, 1000);
+
+    // 3. Healthy uptime resets consecutive crash counter after healthyResetMs.
+    client.setCrashBackoffPolicy(3, 60000, 20, 80);
+    const qint64 healthyPid = client.serverProcessId();
+    ::kill(static_cast<pid_t>(healthyPid), SIGKILL);
+    QTRY_VERIFY_WITH_TIMEOUT(exitSpy.count() == 4, 2000);
+    QCOMPARE(client.consecutiveCrashCount(), 1);
+    QCOMPARE(client.currentBackoffDelayMs(), 20);
+    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() != healthyPid, 2000);
+    QTRY_COMPARE_WITH_TIMEOUT(client.consecutiveCrashCount(), 0, 1500);
+    QVERIFY(!client.isCircuitOpen());
+
+    client.shutdown();
+    QVERIFY(!client.isRunning());
+}
+
 QTEST_MAIN(TestLspCoordinator)

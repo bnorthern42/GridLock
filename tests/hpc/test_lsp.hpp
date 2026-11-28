@@ -63,4 +63,9 @@ private slots:
      * @brief Verifies unified single-process didOpen/didChange/didClose lifecycle, missing binary degradation, and crash recovery.
      */
     void testUnifiedLifecycleAndCrashRecovery();
+
+    /**
+     * @brief Verifies exponential crash-restart backoff, circuit-open halt after repeated crashes, healthy uptime reset, and manual restart().
+     */
+    void testCrashRestartBackoffAndCircuitBreaker();
 };

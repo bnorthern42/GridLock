@@ -10,6 +10,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QMap>
 #include <QObject>
@@ -17,6 +18,7 @@
 #include <QProcess>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVector>
 
 #include "JsonRpcFramer.hpp"
@@ -301,6 +303,20 @@ public:
 
     /// Shuts down any running clangd background process immediately while QCoreApplication is alive.
     void shutdown() { stopServerProcess(); }
+    /// Explicitly starts `clangd` for `rootDir`, resetting any crash-backoff circuit breaker state.
+    bool start(const QString& rootDir = QString());
+    /// Stops any running `clangd` instance, clears crash-backoff state, and restarts cleanly.
+    bool restart();
+    /// Configures crash-backoff limits (`maxCrashesInWindow`, `windowMs`, `baseBackoffMs`, `healthyResetMs`).
+    void setCrashBackoffPolicy(int maxCrashesInWindow, int windowMs, int baseBackoffMs, int healthyResetMs = 30000);
+    /// Returns true when repeated crashes opened the circuit breaker and halted automatic restarts.
+    bool isCircuitOpen() const { return m_circuitOpen; }
+    /// Returns true when a delayed single-shot crash-recovery restart timer is currently pending.
+    bool isRestartScheduled() const { return m_restartScheduled; }
+    /// Returns the number of consecutive crashes since the last healthy uptime reset or manual restart.
+    int consecutiveCrashCount() const { return m_consecutiveCrashes; }
+    /// Returns the backoff delay (ms) scheduled for the current consecutive crash count.
+    int currentBackoffDelayMs() const;
     /// Returns true when the underlying clangd child process is currently running.
     bool isRunning() const { return m_process && m_process->state() != QProcess::NotRunning; }
     /// Returns true after the LSP server's `initialize` capabilities response has been received.
@@ -384,6 +400,11 @@ signals:
      */
     void serverExitedUnexpectedly(int exitCode);
 
+    /**
+     * @brief Emitted when repeated crashes disable automatic `clangd` restarts or trigger backoff warnings.
+     */
+    void serverStatusWarning(const QString& message);
+
 private:
     static constexpr int kMaxCachedResponses = 128;
 
@@ -395,6 +416,11 @@ private:
     struct PendingHover {
         QPoint globalPos; ///< Global screen anchor associated with the async hover query.
     };
+
+    /**
+     * @brief Records an unexpected process crash, applying exponential backoff or opening the circuit breaker.
+     */
+    void handleUnexpectedServerCrash(int exitCode);
 
     /**
      * @brief Resets transient protocol/session state after a crash or explicit server teardown.
@@ -454,6 +480,18 @@ private:
     QMap<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.
     QMap<QString, QString> m_openDocumentTexts;           ///< Tracks canonical local file path -> latest synced buffer text.
     QMap<QString, QVector<LspDiagnostic>> m_latestDiagnostics; ///< Cached diagnostics per canonical local file path.
+    QElapsedTimer m_monotonicClock;                       ///< Monotonic clock for rolling crash-window accounting.
+    QVector<qint64> m_crashTimestampsMs;                  ///< Monotonic timestamps of recent unexpected crashes.
+    QTimer* m_restartTimer = nullptr;                     ///< Single-shot exponential backoff restart timer.
+    QTimer* m_healthyTimer = nullptr;                     ///< Single-shot healthy-uptime timer resetting crash counters.
+    QString m_lastRestartRootDir;                         ///< Last workspace root used for scheduled crash restarts.
+    int m_crashWindowMs = 60000;                          ///< Rolling crash accounting window (default 60 s).
+    int m_maxCrashesInWindow = 3;                         ///< Crash threshold opening the circuit breaker (default 3).
+    int m_baseRestartBackoffMs = 500;                     ///< Initial exponential restart backoff delay (default 500 ms).
+    int m_healthyUptimeResetMs = 30000;                   ///< Healthy uptime required to reset crash counters (default 30 s).
+    int m_consecutiveCrashes = 0;                         ///< Consecutive crash count since last healthy reset / restart.
+    bool m_circuitOpen = false;                           ///< True when auto-restarts are halted after repeated crashes.
+    bool m_restartScheduled = false;                      ///< True while `m_restartTimer` is armed.
 };
 
 }  // namespace gridlock::core

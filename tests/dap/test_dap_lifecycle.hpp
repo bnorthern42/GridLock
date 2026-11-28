@@ -38,4 +38,14 @@ private slots:
      * @brief Verifies non-blocking detached scancel guards invalid job IDs and dispatches asynchronously.
      */
     void testDetachedSlurmCancel();
+
+    /**
+     * @brief Verifies pre-launch lldb-dap executable checks reject missing and non-executable binaries immediately.
+     */
+    void testPreLaunchBinaryVerification();
+
+    /**
+     * @brief Verifies pending outbound DAP requests expire cleanly on timeout and notify callers.
+     */
+    void testRequestTimeoutExpiration();
 };

@@ -74,16 +74,7 @@ void DapCoordinator::pauseExecution(int threadId) {
 
 /** @brief Pre-validates `lldb-dap`/`lldb-vscode` and MPI launcher availability before UI launch. */
 bool DapCoordinator::validateLaunchEnvironment(int ranks, QString* outError) const {
-  const QString cfg = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath().trimmed();
-  QString adapter = (!cfg.isEmpty() && QFileInfo::exists(cfg)) ? cfg : QStandardPaths::findExecutable(cfg);
-  if (adapter.isEmpty() && cfg.isEmpty()) {
-    adapter = QStandardPaths::findExecutable(QStringLiteral("lldb-dap"));
-    if (adapter.isEmpty()) adapter = QStandardPaths::findExecutable(QStringLiteral("lldb-vscode"));
-  }
-  if (adapter.isEmpty()) {
-    if (outError) *outError = QStringLiteral("LLDB-DAP adapter executable ('%1') was not found in PATH.").arg(cfg.isEmpty() ? QStringLiteral("lldb-dap") : cfg);
-    return false;
-  }
+  if (resolveAdapterExecutable(QString(), outError).isEmpty()) return false;
   if (ranks > 1) {
     const QStringList dirs = {QStringLiteral("/usr/lib64/openmpi/bin"), QStringLiteral("/usr/lib/openmpi/bin"), QStringLiteral("/usr/bin"), QStringLiteral("/usr/local/bin")};
     if (QStandardPaths::findExecutable(QStringLiteral("mpirun"), dirs).isEmpty() && QStandardPaths::findExecutable(QStringLiteral("mpiexec"), dirs).isEmpty() &&
@@ -103,15 +94,18 @@ void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks)
 /** @brief Resolves the configured DAP adapter and starts a debugging session with @p mpiArgs. */
 void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks, const QString& mpiArgs) {
   if (m_state != SessionState::Disconnected) terminateSession();
+  QString err;
+  const QString adapterProgram = resolveAdapterExecutable(QString(), &err);
+  if (adapterProgram.isEmpty()) {
+    m_processCount = 0;
+    qWarning() << "[DAP]" << err;
+    emit errorOccurred(err);
+    emit sessionErrorOccurred(err);
+    return;
+  }
   m_processCount = std::max(1, ranks);
   m_currentBinaryPath = binaryPath;
   m_mpiArgs = mpiArgs;
-
-  QString adapterProgram = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath().trimmed();
-  if (!adapterProgram.isEmpty() && !QFileInfo::exists(adapterProgram)) adapterProgram = QStandardPaths::findExecutable(adapterProgram);
-  if (adapterProgram.isEmpty()) adapterProgram = QStandardPaths::findExecutable("lldb-dap");
-  if (adapterProgram.isEmpty()) adapterProgram = QStandardPaths::findExecutable("lldb-vscode");
-  if (adapterProgram.isEmpty()) { m_processCount = 0; qWarning() << "[DAP] Could not find lldb-dap or lldb-vscode in PATH."; return; }
   startAdapter(adapterProgram);
 }
 
@@ -124,12 +118,14 @@ bool DapCoordinator::attachToProcess(qint64 pid) {
   if (pid <= 0 || !QFileInfo::exists(QStringLiteral("/proc/%1/status").arg(pid))) return false;
   if (m_state != SessionState::Disconnected) terminateSession();
 
-  // Resolve configured or system `lldb-dap` / `lldb-vscode` adapter binary.
-  QString adapterProgram = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath().trimmed();
-  if (!adapterProgram.isEmpty() && !QFileInfo::exists(adapterProgram)) adapterProgram = QStandardPaths::findExecutable(adapterProgram);
-  if (adapterProgram.isEmpty()) adapterProgram = QStandardPaths::findExecutable(QStringLiteral("lldb-dap"));
-  if (adapterProgram.isEmpty()) adapterProgram = QStandardPaths::findExecutable(QStringLiteral("lldb-vscode"));
-  if (adapterProgram.isEmpty()) return false;
+  QString err;
+  const QString adapterProgram = resolveAdapterExecutable(QString(), &err);
+  if (adapterProgram.isEmpty()) {
+    qWarning() << "[DAP]" << err;
+    emit errorOccurred(err);
+    emit sessionErrorOccurred(err);
+    return false;
+  }
 
   // Bind rank 0 immediately to the target PID and queue DAP `attach` on `initialize` completion.
   m_processCount = 1; m_pendingAttachPid = pid;

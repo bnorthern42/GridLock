@@ -18,6 +18,7 @@
 #include <QLoggingCategory>
 #include <QRegularExpression>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QtConcurrent/QtConcurrent>
 
@@ -29,6 +30,9 @@
  */
 DapCoordinator::DapCoordinator(QObject* parent)
     : IBackendCoordinator(parent), m_process(new QProcess(this)) {
+  m_requestClock.start();
+  m_requestTimeoutTimer = new QTimer(this);
+  connect(m_requestTimeoutTimer, &QTimer::timeout, this, &DapCoordinator::sweepExpiredRequests);
   bindProcessSignals();
 }
 
@@ -54,9 +58,53 @@ DapCoordinator::~DapCoordinator() {
   stopSession(true);
 }
 
-/** @brief Spawns the DAP adapter executable if no session is currently active. */
+QString DapCoordinator::resolveAdapterExecutable(const QString& explicitProgram, QString* outError) {
+  QString candidate = explicitProgram.trimmed();
+  if (candidate.isEmpty()) candidate = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath().trimmed();
+  QString resolved;
+  if (!candidate.isEmpty()) {
+    if (candidate.contains(QLatin1Char('/'))) {
+      const QFileInfo fi(candidate);
+      if (fi.exists() && fi.isFile() && fi.isExecutable()) resolved = fi.absoluteFilePath();
+      else {
+        if (outError) *outError = QStringLiteral("LLDB-DAP adapter executable '%1' does not exist or is not executable.").arg(candidate);
+        return {};
+      }
+    } else {
+      resolved = QStandardPaths::findExecutable(candidate);
+      if (resolved.isEmpty()) {
+        if (outError) *outError = QStringLiteral("LLDB-DAP adapter executable '%1' was not found in PATH or is not executable.").arg(candidate);
+        return {};
+      }
+    }
+  } else {
+    resolved = QStandardPaths::findExecutable(QStringLiteral("lldb-dap"));
+    if (resolved.isEmpty()) resolved = QStandardPaths::findExecutable(QStringLiteral("lldb-vscode"));
+    if (resolved.isEmpty()) {
+      if (outError) *outError = QStringLiteral("LLDB-DAP adapter executable ('lldb-dap' or 'lldb-vscode') was not found in PATH.");
+      return {};
+    }
+  }
+  const QFileInfo finalInfo(resolved);
+  if (!finalInfo.exists() || !finalInfo.isFile() || !finalInfo.isExecutable()) {
+    if (outError) *outError = QStringLiteral("LLDB-DAP adapter executable '%1' is not a runnable file.").arg(resolved);
+    return {};
+  }
+  return finalInfo.absoluteFilePath();
+}
+
+/** @brief Spawns the DAP adapter executable if verified and no session is currently active. */
 void DapCoordinator::startAdapter(const QString& program) {
   if (m_state != SessionState::Disconnected) return;
+  QString err;
+  const QString resolved = resolveAdapterExecutable(program, &err);
+  if (resolved.isEmpty()) {
+    m_processCount = 0; m_pendingAttachPid = 0; m_state = SessionState::Disconnected;
+    qWarning() << "[DAP]" << err;
+    emit errorOccurred(err);
+    emit sessionErrorOccurred(err);
+    return;
+  }
   m_shuttingDown = false;
   bindProcessSignals();
   m_state = SessionState::Launching;
@@ -65,7 +113,7 @@ void DapCoordinator::startAdapter(const QString& program) {
                           ? workingDirectory().trimmed()
                           : QString::fromStdString(gridlock::core::ConfigManager::instance().loadProjectSettings().workingDirectory).trimmed();
   if (!cwd.isEmpty() && QFileInfo(cwd).isDir()) m_process->setWorkingDirectory(cwd);
-  m_process->start(program, QStringList());
+  m_process->start(resolved, QStringList());
 }
 
 /** @brief Gracefully terminates the adapter process with bounded 250ms steps, escalating to `SIGKILL`. */
@@ -93,10 +141,11 @@ void DapCoordinator::initializeAdapter() {
 }
 
 /**
- * @brief Assigns a monotonic sequence number and sends a DAP `request` envelope.
+ * @brief Assigns a monotonic sequence number and sends a DAP `request` envelope with timeout tracking.
  */
 int DapCoordinator::sendRequest(const QString& command,
-                                const QJsonObject& arguments) {
+                                const QJsonObject& arguments,
+                                std::function<void(const QString&)> onTimeout) {
   // Reject non-disconnect requests once session teardown has started.
   if ((m_state == SessionState::Terminating ||
        m_state == SessionState::Disconnected) &&
@@ -111,8 +160,77 @@ int DapCoordinator::sendRequest(const QString& command,
   if (!arguments.isEmpty()) {
     request["arguments"] = arguments;
   }
+  if (command != QLatin1String("disconnect") && m_requestTimeoutMs > 0 &&
+      (m_state == SessionState::Running || m_state == SessionState::Paused)) {
+    const qint64 nowMs = m_requestClock.isValid() ? m_requestClock.elapsed() : 0;
+    m_pendingRequests.insert(seq, PendingDapRequest{command, nowMs + m_requestTimeoutMs, std::move(onTimeout)});
+    if (m_requestTimeoutTimer && !m_requestTimeoutTimer->isActive()) {
+      m_requestTimeoutTimer->start(std::min(1000, std::max(10, m_requestTimeoutMs / 2)));
+    }
+  }
   sendRawMessage(request);
   return seq;
+}
+
+void DapCoordinator::setRequestTimeoutMs(int timeoutMs) {
+  m_requestTimeoutMs = timeoutMs;
+  if (!m_requestTimeoutTimer) return;
+  if (m_requestTimeoutMs <= 0) { m_requestTimeoutTimer->stop(); return; }
+  if (m_requestTimeoutTimer->isActive()) {
+    m_requestTimeoutTimer->start(std::min(1000, std::max(10, m_requestTimeoutMs / 2)));
+  }
+}
+
+void DapCoordinator::clearPendingRequests() {
+  if (m_requestTimeoutTimer) m_requestTimeoutTimer->stop();
+  m_pendingRequests.clear();
+  m_stackTraceRequests.clear(); m_scopesRequests.clear(); m_variablesRequests.clear();
+  m_varChildRequests.clear(); m_registersRequests.clear(); m_memoryRequests.clear();
+  m_evaluateRequests.clear(); m_replRequests.clear(); m_dataBpInfoRequests.clear();
+  m_heatmapRequests.clear();
+}
+
+int DapCoordinator::sweepExpiredRequests() {
+  if (m_shuttingDown || m_pendingRequests.isEmpty()) {
+    if (m_requestTimeoutTimer && m_pendingRequests.isEmpty()) m_requestTimeoutTimer->stop();
+    return 0;
+  }
+  const qint64 nowMs = m_requestClock.isValid() ? m_requestClock.elapsed() : 0;
+  QList<int> expiredSeqs;
+  for (auto it = m_pendingRequests.constBegin(); it != m_pendingRequests.constEnd(); ++it) {
+    if (nowMs >= it.value().deadlineMs) expiredSeqs.append(it.key());
+  }
+  for (int seq : expiredSeqs) {
+    const PendingDapRequest req = m_pendingRequests.take(seq);
+    const QString errMsg = QStringLiteral("DAP request '%1' (seq %2) timed out after %3 ms.")
+                               .arg(req.command).arg(seq).arg(m_requestTimeoutMs);
+    m_stackTraceRequests.remove(seq);
+    m_scopesRequests.remove(seq);
+    m_variablesRequests.remove(seq);
+    m_registersRequests.remove(seq);
+    m_memoryRequests.remove(seq);
+    m_dataBpInfoRequests.remove(seq);
+    m_heatmapRequests.remove(seq);
+    if (m_varChildRequests.contains(seq)) {
+      const auto cr = m_varChildRequests.take(seq);
+      emit variableChildrenUpdated(cr.first, cr.second, {});
+    }
+    if (m_replRequests.contains(seq)) emit debuggerConsoleOutput(m_replRequests.take(seq), errMsg, true);
+    if (m_evaluateRequests.contains(seq)) {
+      const auto pair = m_evaluateRequests.take(seq);
+      emit expressionEvaluated(pair.first, pair.second, QStringLiteral("Error: ") + errMsg);
+    }
+    qWarning() << "[DAP]" << errMsg;
+    if (req.onTimeout) req.onTimeout(errMsg);
+    emit requestTimedOut(seq, req.command, errMsg);
+    emit errorOccurred(errMsg);
+    if (req.command == QLatin1String("initialize") || req.command == QLatin1String("launch") ||
+        req.command == QLatin1String("attach")) {
+      emit sessionErrorOccurred(errMsg);
+    }
+  }
+  if (m_pendingRequests.isEmpty() && m_requestTimeoutTimer) m_requestTimeoutTimer->stop();
+  return expiredSeqs.size();
 }
 
 namespace {
@@ -208,6 +326,7 @@ void DapCoordinator::stopSession(bool silentShutdown) {
       if (it.value() > 0 && it.value() != selfPid && ::kill(it.value(), 0) == 0) ::kill(it.value(), SIGTERM);
   }
   m_slurmJobId = -1; m_processCount = 0; m_pendingAttachPid = 0; m_framer.clear();
+  clearPendingRequests();
   m_rankToPid.clear(); m_activeFrameIds.clear(); m_activeThreadIds.clear();
   m_rankFrames.clear(); m_rankThreads.clear(); m_state = SessionState::Disconnected;
   if (!silentShutdown) {
@@ -262,6 +381,11 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
 
   const QString type = message["type"].toString();
   if (type == "response") {
+    const int respSeq = message["request_seq"].toInt(-1);
+    if (respSeq > 0) {
+      m_pendingRequests.remove(respSeq);
+      if (m_pendingRequests.isEmpty() && m_requestTimeoutTimer) m_requestTimeoutTimer->stop();
+    }
     // Dispatch adapter command responses (`initialize`, `stackTrace`, `threads`, `scopes`, `variables`, `evaluate`, `dataBreakpointInfo`).
     const QString command = message["command"].toString();
     if ((command == "attach" || command == "launch") && !message["success"].toBool(true)) {
@@ -478,6 +602,7 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
  */
 void DapCoordinator::handleProcessError(QProcess::ProcessError error) {
   if (m_shuttingDown) return;
+  clearPendingRequests();
   qWarning() << "[DAP] Adapter process error:" << error << "-" << m_process->errorString();
   emit errorOccurred(m_process->errorString());
   m_processCount = 0; m_state = SessionState::Disconnected; emit stateChanged(m_state);
@@ -486,6 +611,7 @@ void DapCoordinator::handleProcessError(QProcess::ProcessError error) {
 /** @brief Emits `adapterExited` and resets session state when the adapter process terminates. */
 void DapCoordinator::handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus) {
   if (m_shuttingDown) return;
+  clearPendingRequests();
   m_processCount = 0;
   m_rankToPid.clear(); m_rankFrames.clear(); m_rankThreads.clear(); m_activeThreadIds.clear();
   emit adapterExited(exitCode, exitStatus);
