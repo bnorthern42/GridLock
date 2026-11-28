@@ -35,7 +35,7 @@
 #include "../../../core/plugins/PluginInstaller.hpp"
 #include "../../../core/plugins/PluginManager.hpp"
 #include "../../../core/plugins/PluginManifest.hpp"
-#include "../../MainWindow.hpp"
+#include "../../mainwindow/MainWindow.hpp"
 
 namespace gridlock::ui {
 

@@ -8,7 +8,7 @@
  */
 
 #include "GridLockAutomationRunner.hpp"
-#include "../ui/MainWindow.hpp"
+#include "../ui/mainwindow/MainWindow.hpp"
 #include "../ui/views/DisassemblyView.hpp"
 #include "../ui/views/ServerRackView.hpp"
 #include "../ui/views/SourceCodeView.hpp"

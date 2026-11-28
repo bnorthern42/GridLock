@@ -8,14 +8,14 @@
 
 #include "MainWindow.hpp"
 
-#include "../core/hpc/system/LocalSlurmBackend.hpp"
-#include "../core/managers/ConfigManager.hpp"
-#include "../core/managers/ThemeManager.hpp"
-#include "EditorTabManager.hpp"
-#include "docks/TerminalDockWidget.hpp"
-#include "utils/FileDialogHelper.hpp"
-#include "views/DisassemblyView.hpp"
-#include "views/ServerRackView.hpp"
+#include "../../core/hpc/system/LocalSlurmBackend.hpp"
+#include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
+#include "../EditorTabManager.hpp"
+#include "../docks/TerminalDockWidget.hpp"
+#include "../utils/FileDialogHelper.hpp"
+#include "../views/DisassemblyView.hpp"
+#include "../views/ServerRackView.hpp"
 
 #include <QAbstractItemView>
 #include <QAction>

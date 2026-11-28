@@ -43,9 +43,9 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "core/plugins/PluginVerifier.hpp"
-#include "core/utils/ClangdLspClient.hpp"
+#include "core/lsp/ClangdLspClient.hpp"
 #include "core/utils/CliParser.hpp"
-#include "ui/MainWindow.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
 #include "ui/tutorial/TutorialDialog.hpp"
 
 namespace {

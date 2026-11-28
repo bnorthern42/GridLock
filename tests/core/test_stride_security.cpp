@@ -14,7 +14,7 @@
 #include <QTest>
 
 #include "../../src/core/hpc/memory/MemoryBoundsValidator.hpp"
-#include "../../src/core/utils/ElfBinaryInspector.hpp"
+#include "../../src/core/binary/ElfBinaryInspector.hpp"
 
 using namespace gridlock::hpc;
 using namespace gridlock::core;

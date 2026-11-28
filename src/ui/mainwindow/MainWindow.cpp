@@ -36,32 +36,33 @@
 #include <QToolButton>
 #include <QWindow>
 
-#include "../core/Version.hpp"
-#include "../core/commands/DebugCommands.hpp"
-#include "../core/hpc/dap/DapCoordinator.hpp"
-#include "../core/hpc/gdb/GdbRankCoordinator.hpp"
-#include "../core/hpc/system/HpcIpcCleaner.hpp"
-#include "../core/hpc/system/LocalSlurmBackend.hpp"
-#include "../core/managers/ConfigManager.hpp"
-#include "../core/managers/ShortcutManager.hpp"
-#include "../core/managers/SpackManager.hpp"
-#include "../core/managers/ThemeManager.hpp"
-#include "EditorTabManager.hpp"
-#include "dialogs/project/ProjectSettingsDialog.hpp"
-#include "dialogs/project/ProjectWizard.hpp"
-#include "docks/TerminalDockWidget.hpp"
-#include "docks/VariablesDockWidget.hpp"
-#include "utils/FileDialogHelper.hpp"
-#include "views/DisassemblyView.hpp"
-#include "views/MemView.hpp"
-#include "views/RegisterView.hpp"
-#include "views/ServerRackView.hpp"
-#include "views/SourceCodeView.hpp"
-#include "widgets/ExpressionEvaluatorWidget.hpp"
-#include "widgets/HpcConsoleWidget.hpp"
-#include "widgets/MpiDiagnosticsWidget.hpp"
-#include "widgets/MpiNetworkLogWidget.hpp"
-#include "widgets/ProjectExplorerWidget.hpp"
+#include "../../core/Version.hpp"
+#include "../../core/binary/ElfBinaryInspector.hpp"
+#include "../../core/commands/DebugCommands.hpp"
+#include "../../core/hpc/dap/DapCoordinator.hpp"
+#include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../core/hpc/system/HpcIpcCleaner.hpp"
+#include "../../core/hpc/system/LocalSlurmBackend.hpp"
+#include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/ShortcutManager.hpp"
+#include "../widgets/SpackManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
+#include "../EditorTabManager.hpp"
+#include "../dialogs/project/ProjectSettingsDialog.hpp"
+#include "../dialogs/project/ProjectWizard.hpp"
+#include "../docks/TerminalDockWidget.hpp"
+#include "../docks/VariablesDockWidget.hpp"
+#include "../utils/FileDialogHelper.hpp"
+#include "../views/DisassemblyView.hpp"
+#include "../views/MemView.hpp"
+#include "../views/RegisterView.hpp"
+#include "../views/ServerRackView.hpp"
+#include "../views/SourceCodeView.hpp"
+#include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/HpcConsoleWidget.hpp"
+#include "../widgets/MpiDiagnosticsWidget.hpp"
+#include "../widgets/MpiNetworkLogWidget.hpp"
+#include "../widgets/ProjectExplorerWidget.hpp"
 
 namespace gridlock {
 class PlainJaneTooltip : public QLabel {
@@ -377,6 +378,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_telemetryTimer = new QTimer(this);
     connect(m_telemetryTimer, &QTimer::timeout, this, &MainWindow::refreshStatusBarMemoryTelemetry);
     m_telemetryTimer->start(1500);
+}
+
+int MainWindow::configuredRankCount() const {
+    return m_rankCountSpin ? m_rankCountSpin->value() : 4;
 }
 
 void MainWindow::setMenuBarWindowControlsVisible(bool visible) {

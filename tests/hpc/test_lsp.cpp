@@ -23,7 +23,7 @@
 #include <QTemporaryDir>
 
 #include "../../src/core/managers/ConfigManager.hpp"
-#include "../../src/core/utils/ClangdLspClient.hpp"
+#include "../../src/core/lsp/ClangdLspClient.hpp"
 #include "../../src/ui/views/SourceCodeView.hpp"
 
 using namespace gridlock::core;

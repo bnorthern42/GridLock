@@ -34,7 +34,7 @@
 #include <QVBoxLayout>
 
 #include "../../../core/managers/ConfigManager.hpp"
-#include "../../MainWindow.hpp"
+#include "../../mainwindow/MainWindow.hpp"
 
 namespace gridlock::ui {
 

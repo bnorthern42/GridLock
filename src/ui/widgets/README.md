@@ -18,8 +18,8 @@ Reusable docked and overlay widgets for project browsing, vector file icons, inl
   - Rich-text output banner rendering, package table/list parsing (`spack`, `pacman`, `dnf`, `apt`, `zypper`, `rpm`, `dpkg-query`, `eb`), filtering, and theme styles (`HpcConsoleFormatting.cpp`).
 - `MpiDiagnosticsWidget.hpp` (`177`), `MpiDiagnosticsWidget.cpp`, `MpiNetworkLogWidget.hpp` (`120`), `MpiNetworkLogWidget.cpp`:
   - Automated MPI deadlock alert dashboard and 6-column P2P/collective network log trace table.
-- `HoverWidget.hpp` (`66`), `HoverWidget.cpp`:
-  - Floating markdown hover tooltip card for symbol inspection.
+- `SpackManager.hpp`, `SpackManager.cpp`:
+  - Base `QWidget` controller binding an `HpcBackend` into Spack/SLURM console views (extended by `HpcConsoleWidget`).
 - `InlineFindBar.hpp` (`139`), `InlineFindBar.cpp`:
   - Compact `Ctrl+F` inline search bar attached to `QPlainTextEdit` viewports with `Escape` focus return.
 - `ReferenceManualWidget.hpp` (`211`), `ReferenceManualWidget.cpp`:
@@ -28,9 +28,9 @@ Reusable docked and overlay widgets for project browsing, vector file icons, inl
 ## Expected Behavior & Invariants
 
 - **Focus & `Esc` Discipline**:
-  - `InlineFindBar` returns keyboard focus to its host editor on `Esc`; `HoverWidget` dismisses reliably without stealing active typing focus.
+  - `InlineFindBar` returns keyboard focus to its host editor on `Esc`.
 - **Translation Unit Line Budget**:
-  - `ProjectExplorerWidget.cpp` (`397`), `ProjectExplorerActions.cpp` (`382`), `HpcConsoleWidget.cpp` (`470`), and `HpcConsoleFormatting.cpp` (`293`) all sit strictly `< 500` lines.
+  - Keep all widget headers and sources strictly `< 800` lines (`agent.md`).
 - **Uniform Header Chrome**:
   - Custom header strips (`MpiNetworkLogWidget`, `DifferentialGrid`, `ProjectExplorerWidget`) synchronize height and palette colors via `ThemeManager`.
 - **Verification**:
@@ -39,5 +39,5 @@ Reusable docked and overlay widgets for project browsing, vector file icons, inl
 ## Maintainer & Agent Notes
 
 - Keep `InlineFindBar` lightweight (`QtWidgets` only) because standalone test targets (`mi_parser_tests` in `meson.build`) link it directly.
-- Note that `MainWindowWorkspace.cpp` currently includes `widgets/HpcConsoleWidget.cpp` directly while `HpcConsoleFormatting.cpp` is compiled as a standalone unit in `meson.build` (`src_files` and `ui_test_src`).
-- Add new language/build extensions to `FileIconProvider` with clean vector `QPainter` geometry rather than bundling bitmap icons, and keep split widget units strictly `< 500` lines.
+- Both `HpcConsoleWidget.cpp` and `HpcConsoleFormatting.cpp` are compiled as standalone translation units in `gridlock_ui_lib` in `meson.build`.
+- Add new language/build extensions to `FileIconProvider` with clean vector `QPainter` geometry rather than bundling bitmap icons, and keep split widget units strictly `< 800` lines.

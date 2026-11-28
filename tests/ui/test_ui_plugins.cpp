@@ -46,7 +46,7 @@
 #include "../../src/core/plugins/PluginManager.hpp"
 #include "../../src/core/plugins/PluginManifest.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
-#include "../../src/ui/MainWindow.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/preferences/PluginSettingsPage.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"

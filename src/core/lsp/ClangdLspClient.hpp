@@ -21,7 +21,7 @@
 #include <QTimer>
 #include <QVector>
 
-#include "JsonRpcFramer.hpp"
+#include "../utils/JsonRpcFramer.hpp"
 
 namespace gridlock::core {
 

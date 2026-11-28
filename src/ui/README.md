@@ -4,23 +4,13 @@ Modular `MainWindow` workstation shell, multi-pane editor tab container, MI cons
 
 ## Contents
 
-- `MainWindow.hpp` (`519`), `MainWindowInternal.hpp` (`240`), `MainWindow.cpp` (`496`):
-  - Core `QMainWindow` shell construction (preserving native OS window decorations across floating and tiling window managers, with configurable `Minimize`/`Maximize`/`Close` corner buttons and `startSystemMove()` drag handling on `menuBar()`), subview accessors, hover tooltip helper, and menu bar setup.
-- `MainWindowLifecycle.cpp` (`454`):
-  - Backend coordinator binding (`setCoordinator`), preview fixture seeding, status-bar memory telemetry, `closeEvent()` session/geometry save and synchronous MPI/PTY/LSP teardown, and global `eventFilter()` (`Double Shift` and IDE shortcuts).
-- `MainWindowNavigation.cpp` (`385`), `MainWindowBinaryNav.cpp` (`471`):
-  - Source/session TOML I/O, recent workspaces menu, Search Everywhere and Calculator triggers, workspace PNG snapshots, tutorial compilation (`MainWindowNavigation.cpp`), plus `AddressSpaceNavBar`, `seekToAddressOrExpression()` history, lazy hidden-disassembly CFG/decompiler sync, `F12` symbol jumps, and synthetic ELF memory windows (`MainWindowBinaryNav.cpp`).
-- `MainWindowWorkspace.cpp` (`483`), `MainWindowDocks.cpp` (`652`), `MainWindowPerspectives.cpp` (`534`):
-  - Four-zone splitter/dock choreography, float/redock transitions, Code/Debug/Binary perspectives, typography scaling, and theme propagation.
-- `MainWindowToolbar.cpp` (`533`), `MainWindowExecution.cpp` (`486`), `MainWindowDebugger.cpp` (`512`):
-  - `#MainToolbar` creation, contextual HPC (`ranks > 1`) and `Binary` tool disclosure, pre-launch regular-executable validation (`validateTargetExecutableForLaunch`), execution scope dispatch, stepping workflows, and `setFocusedRank()`.
-- `MainWindowBuild.cpp` (`496`), `MainWindowInspection.cpp` (`516`), `MainWindowCohesion.cpp` (`522`), `MainWindowPlugins.cpp`:
-  - Pre-flight `-g -O0` compilation (resolving extensionless targets to sibling `.cpp`/`.c`/`.cc`/`.cxx` sources, skipping non-code data extensions, enforcing `0755` execute permissions, and caching `(path, mtime, size)` stamps to skip redundant `loadBinaryTarget` reloads), attach flows, inspection pivots, F1 docset routing, ELF loading, Search Everywhere indexing, cohesion audits, and native C99 `PluginManager` UI wiring (`MainWindowPlugins.cpp`, connecting modal dialogs, timed toast banners, hierarchical **Tools -> Plugins** submenus with `ShortcutManager` collision checks, clickable status-bar badges, `ThemeManager` palette queries and live change broadcasts, `openFileAtLine` navigation, `SourceCodeView` inline annotations, `PluginReportDockWidget` declarative panels, and **Plugin Actions** context menus across `VariablesDockWidget`, `SourceCodeView`, `CallStackDockWidget`, and `ServerRackView`).
-- `EditorTabManager.hpp` (`221`), `EditorTabManager.cpp`:
+- `mainwindow/`:
+  - Modular `MainWindow` workstation shell (`MainWindow.hpp`, `MainWindowInternal.hpp`, and 14 domain-focused `MainWindow*.cpp` splits). See `src/ui/mainwindow/README.md`.
+- `EditorTabManager.hpp`, `EditorTabManager.cpp`:
   - Split `QTabWidget` source container routing `.csv`/`.tsv` files `>= 256 KB` to `CsvTablePreviewWidget` and files `>= 512 KB` to fast plain-text mode.
-- `GdbConsoleWidget.hpp` (`221`), `GdbConsoleWidget.cpp`:
+- `GdbConsoleWidget.hpp`, `GdbConsoleWidget.cpp`:
   - Multi-rank interactive GDB/MI console viewer, rank filter bar, and command sender (`tests/hpc/test_mi_parser.cpp`).
-- Subdirectories: `dialogs/`, `docks/`, `views/`, `widgets/`, `shaders/`, `tutorial/`, `utils/`.
+- Subdirectories: `mainwindow/`, `dialogs/`, `docks/`, `views/`, `widgets/`, `shaders/`, `tutorial/`, `utils/`.
 
 ## Expected Behavior & Invariants
 

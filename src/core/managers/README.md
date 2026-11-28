@@ -21,8 +21,7 @@ Application-wide persistence, theming, keyboard chord routing, offline documenta
   - Zeal/Dash directory discovery, SQLite `ATTACH DATABASE` (`docSet.dsidx`) indexing, `searchIndex`/`ZTOKEN` symbol queries, `.docset` HTML dark-reader styling, and concurrent workspace header scanning (`DocsetManagerIndex.cpp`, tested in `tests/core/test_docset.cpp`).
 - `SessionManager.hpp` (`104`), `SessionManager.cpp`:
   - Serializes `SessionState` (watches, `file:line` breakpoints, selected ranks) to `.toml` files and maintains MRU session lists.
-- `SpackManager.hpp` (`94`), `SpackManager.cpp`:
-  - Base `QWidget` controller binding an `HpcBackend` into Spack/SLURM console views (extended by `HpcConsoleWidget`).
+  - Note: `QWidget`-derived `SpackManager.{hpp,cpp}` now lives in `src/ui/widgets/`.
 
 ## Expected Behavior & Invariants
 

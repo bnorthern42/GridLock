@@ -13,7 +13,7 @@
 #include "../../src/core/utils/CliParser.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/GdbConsoleWidget.hpp"
-#include "../../src/ui/MainWindow.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "../../src/ui/dialogs/project/ProjectWizard.hpp"

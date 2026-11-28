@@ -4,7 +4,8 @@ Primary source editor, fast CSV table preview, disassembly/CFG/decompiler panes,
 
 ## Contents
 
-- `SourceCodeView.hpp` (`879`), `SourceCodeView.cpp` (`511`), `SourceCodeViewInteraction.cpp` (`556`), `EditorSyntaxHighlighter.{hpp,cpp}`:
+- `SourceCodeTypes.hpp`, `SourceCodeView.hpp`, `SourceCodeView.cpp`, `SourceCodeViewGutter.cpp`, `SourceCodeViewInteraction.cpp`, `EditorSyntaxHighlighter.{hpp,cpp}`:
+  - Auxiliary POD types and `LineNumberArea` declaration (`SourceCodeTypes.hpp`) plus out-of-line gutter hit-testing, unified Git diff computation, and breakpoint state mutators (`SourceCodeViewGutter.cpp`).
   - Breakpoint-gutter editor (`LineNumberArea`), active-line stepper highlight, inline plugin annotations (`PluginLineAnnotation`), rainbow brackets, and two-lane gutter badge painting (`SourceCodeView.cpp`).
   - Context menus (including `GRIDLOCK_SURFACE_CODE_EDITOR` and `GRIDLOCK_SURFACE_BREAKPOINTS` **Plugin Actions** hooks), breakpoint popovers, PC drag-and-drop, hover inspect, inline variable ghost values, `clangd` completion/F12/rename, and Git diff hunk parsing (`SourceCodeViewInteraction.cpp`).
   - Files `>= 512 KB` (`kLargeFileThresholdBytes`) or `.csv`/`.tsv` files (`isPlainDataFile`) disable synchronous C++ syntax highlighting, rainbow brackets, and `clangd`.

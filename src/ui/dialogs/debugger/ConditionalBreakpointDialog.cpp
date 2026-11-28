@@ -8,7 +8,7 @@
  */
 
 #include "ConditionalBreakpointDialog.hpp"
-#include "core/utils/ClangdLspClient.hpp"
+#include "core/lsp/ClangdLspClient.hpp"
 
 #include <algorithm>
 

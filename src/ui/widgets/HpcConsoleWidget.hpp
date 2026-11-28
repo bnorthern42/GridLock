@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "../../core/managers/SpackManager.hpp"
+#include "SpackManager.hpp"
 
 #include <QComboBox>
 #include <QLabel>

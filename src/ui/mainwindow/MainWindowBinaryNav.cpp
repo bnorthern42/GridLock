@@ -25,13 +25,13 @@
 #include <QTextDocument>
 #include <QVariant>
 
-#include "../core/managers/ConfigManager.hpp"
-#include "../core/utils/ElfBinaryInspector.hpp"
-#include "EditorTabManager.hpp"
-#include "views/DisassemblyView.hpp"
-#include "views/MemView.hpp"
-#include "views/SourceCodeView.hpp"
-#include "widgets/ProjectExplorerWidget.hpp"
+#include "../../core/managers/ConfigManager.hpp"
+#include "../../core/binary/ElfBinaryInspector.hpp"
+#include "../EditorTabManager.hpp"
+#include "../views/DisassemblyView.hpp"
+#include "../views/MemView.hpp"
+#include "../views/SourceCodeView.hpp"
+#include "../widgets/ProjectExplorerWidget.hpp"
 
 namespace gridlock::ui {
 

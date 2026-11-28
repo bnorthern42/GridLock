@@ -9,25 +9,18 @@
 
 #pragma once
 
-#include "../RankState.hpp"
-#include "../core/hpc/IBackendCoordinator.hpp"
-#include "../core/hpc/system/ProcessScanner.hpp"
-#include "../core/utils/ElfBinaryInspector.hpp"
+#include "../../RankState.hpp"
+#include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "MainWindowInternal.hpp"
 
-#include <QCloseEvent>
-#include <QComboBox>
-#include <QLabel>
-#include <QLineEdit>
 #include <QMainWindow>
 #include <QMap>
+#include <QPoint>
 #include <QPointer>
-#include <QPushButton>
 #include <QSet>
-#include <QSpinBox>
 #include <QString>
 #include <QStringList>
-#include <QToolButton>
 #include <QVector>
 #include <memory>
 #include <unordered_map>
@@ -87,7 +80,7 @@ public:
     gridlock::core::plugins::PluginManager* pluginManager() const { return m_pluginManager; }
     IBackendCoordinator* coordinator() const { return m_coordinator; }
     int focusedRank() const { return m_focusedRank; }
-    int configuredRankCount() const { return m_rankCountSpin ? m_rankCountSpin->value() : 4; }
+    int configuredRankCount() const;
     const std::unordered_map<int, RankState>& latestRankStates() const { return m_latestStates; }
 
     // Execution, Launch & Stepping Workflows

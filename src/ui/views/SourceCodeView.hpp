@@ -8,31 +8,26 @@
  * breakpoint toggling, active line stepping illumination, and variable hover inspection.
  */
 
-#include <QWidget>
-#include <QString>
+#include <QColor>
+#include <QHash>
+#include <QMap>
 #include <QPlainTextEdit>
-#include <QRegularExpression>
-#include <QTextBlock>
-#include <QTextCharFormat>
-#include <QTimer>
 #include <QPoint>
-#include <QContextMenuEvent>
-#include <QDir>
-#include <QFileInfo>
-#include <QMouseEvent>
-#include <QProcess>
-#include <QPointer>
-#include <QTemporaryFile>
-#include <QThreadPool>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QVector>
 #include <atomic>
-#include <functional>
-#include "../../core/utils/ClangdLspClient.hpp"
+#include "../../core/lsp/ClangdLspClient.hpp"
 #include "EditorSyntaxHighlighter.hpp"
+#include "SourceCodeTypes.hpp"
+
+class QMenu;
+class QTimer;
 
 namespace gridlock::ui {
 
 class InlineFindBar;
-class LineNumberArea;
 class LspCompletionPopup;
 
 /**
@@ -149,18 +144,8 @@ public:
      */
     bool hasRightMarginFill() const { return false; }
 
-    /**
-     * @brief Visual and rank-filtering metadata stored for an active 1-based breakpoint line.
-     */
-    struct BreakpointVisualInfo {
-        int rankFilter = -1;  ///< -1 for All Ranks, or >= 0 for a specific 0-based MPI rank.
-        QString condition;    ///< Optional C/C++ boolean condition predicate.
-        int ignoreCount = 0;  ///< Number of hits to ignore before stopping (0 = stop immediately).
-        QString logMessage;   ///< Non-empty trace expression message for non-suspending Logpoints.
-        bool enabled = true;  ///< False when breakpoint is non-destructively disabled (hollow gutter ring).
-        bool temporary = false; ///< True for one-shot temporary (`tbreak`) breakpoints.
-        QStringList commands = {}; ///< Automated GDB commands executed on hit (`commands ... end`).
-    };
+    /** @brief Visual and rank-filtering metadata stored for an active 1-based breakpoint line. */
+    using BreakpointVisualInfo = SourceBreakpointVisualInfo;
 
     /**
      * @brief Computes deterministic high-contrast badge color for a rank filter (-1 = Crimson Red #ef4444).
@@ -218,19 +203,19 @@ public:
     /** @brief Configures condition, pass/ignore count, and non-suspending Logpoint message on a breakpoint line. */
     void setBreakpointOptions(int lineOneBased, const QString& condition, int ignoreCount, const QString& logMessage);
     /** @brief Non-destructively enables or disables an existing breakpoint on @p lineOneBased. */
-    inline void setBreakpointEnabled(int lineOneBased, bool enabled);
+    void setBreakpointEnabled(int lineOneBased, bool enabled);
     /** @brief Returns true when @p lineOneBased has an enabled breakpoint. */
     bool isBreakpointEnabledForLine(int lineOneBased) const { return hasBreakpoint(lineOneBased) && m_breakpointInfo.value(lineOneBased).enabled; }
     /** @brief Inserts a one-shot temporary (`tbreak`) breakpoint on @p lineOneBased. */
-    inline void setTemporaryBreakpoint(int lineOneBased, int rankFilter = -1, const QString& condition = QString());
+    void setTemporaryBreakpoint(int lineOneBased, int rankFilter = -1, const QString& condition = QString());
     /** @brief Returns true when @p lineOneBased holds a one-shot temporary (`tbreak`) breakpoint. */
     bool isTemporaryBreakpointForLine(int lineOneBased) const { return hasBreakpoint(lineOneBased) && m_breakpointInfo.value(lineOneBased).temporary; }
     /** @brief Attaches or clears GDB hit command lines (`commands ... end`) on @p lineOneBased. */
-    inline void setBreakpointCommands(int lineOneBased, const QStringList& commands);
+    void setBreakpointCommands(int lineOneBased, const QStringList& commands);
     /** @brief Returns GDB hit command lines attached to @p lineOneBased. */
     QStringList breakpointCommandsForLine(int lineOneBased) const { return hasBreakpoint(lineOneBased) ? m_breakpointInfo.value(lineOneBased).commands : QStringList{}; }
     /** @brief Removes a breakpoint from UI state without emitting toggle signals (used after one-shot `tbreak` hit). */
-    inline void removeBreakpointQuietly(int lineOneBased);
+    void removeBreakpointQuietly(int lineOneBased);
     /** @brief Returns true when lineOneBased has a non-suspending Logpoint message configured. */
     bool isLogpointForLine(int lineOneBased) const;
     /** @brief Returns the configured pass/ignore hit count for lineOneBased (0 if unset). */
@@ -399,7 +384,7 @@ public:
      * @brief Completes a gutter PC arrow drag (emitting jumpToLineRequested) or plain click breakpoint toggle.
      * @param event Mouse release event inside LineNumberArea.
      */
-    inline void lineNumberAreaMouseReleaseEvent(QMouseEvent *event);
+    void lineNumberAreaMouseReleaseEvent(QMouseEvent *event);
 
     /** @brief Returns true while the user is actively dragging the gutter execution PC marker. */
     bool isDraggingExecutionPc() const { return m_draggingExecutionPc; }
@@ -411,7 +396,7 @@ public:
      * @brief Clears gutter hover state when the mouse cursor exits LineNumberArea.
      * @param event Leave event from LineNumberArea.
      */
-    inline void lineNumberAreaLeaveEvent(QEvent *event);
+    void lineNumberAreaLeaveEvent(QEvent *event);
 
     /**
      * @brief Determines whether the standard editor context menu may open at the given widget coordinate.
@@ -456,11 +441,8 @@ public:
      */
     bool triggerGoToDefinition();
 
-    /**
-     * @enum GitLineState
-     * @brief Per-line unified Git diff change state rendered in the SourceCodeView gutter.
-     */
-    enum class GitLineState { Unchanged, Added, Modified, Deleted };
+    /** @brief Per-line unified Git diff change state rendered in the SourceCodeView gutter. */
+    using GitLineState = SourceGitLineState;
 
     /**
      * @brief Parses unified Git diff (`git diff -U0`) output into 1-based line change states.
@@ -491,72 +473,9 @@ public:
 
     /**
      * @brief Computes unified `git diff -U0` text against `HEAD` for either saved disk state or live unsaved buffer text.
-     * @param filePath Canonical or absolute path to the open source file.
-     * @param bufferText Current plain text of the editor buffer.
-     * @param isModified True when the buffer has unsaved in-memory edits differing from disk.
-     * @return Unified diff text suitable for `parseUnifiedGitDiff`, or empty string when clean/untracked.
      */
-    static inline QString computeUnifiedGitDiffForBuffer(
-        const QString& filePath, const QString& bufferText, bool isModified) {
-        if (filePath.isEmpty()) return {};
-        const QFileInfo fi(filePath);
-        if (!fi.exists() || !fi.isFile()) return {};
-        const QString canonPath = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath() : fi.canonicalFilePath();
-        const QString workDir = QFileInfo(canonPath).absolutePath();
-        auto runGit = [&](const QStringList& args, int* exitOut = nullptr) -> QByteArray {
-            QProcess proc;
-            proc.setWorkingDirectory(workDir);
-            proc.setProcessChannelMode(QProcess::SeparateChannels);
-            proc.start(QStringLiteral("git"), args);
-            if (!proc.waitForFinished(1500)) {
-                proc.kill();
-                proc.waitForFinished(200);
-                if (exitOut) *exitOut = -1;
-                return {};
-            }
-            if (exitOut) *exitOut = proc.exitCode();
-            return proc.readAllStandardOutput();
-        };
-        // Verify the file belongs to a Git working tree and is tracked before querying HEAD diffs.
-        int lsExit = -1;
-        const QString relPath = QString::fromUtf8(runGit(
-            {QStringLiteral("-C"), workDir, QStringLiteral("ls-files"),
-             QStringLiteral("--full-name"), QStringLiteral("--error-unmatch"), QStringLiteral("--"), canonPath},
-            &lsExit)).trimmed();
-        if (lsExit != 0 || relPath.isEmpty()) return {};
-
-        if (!isModified) {
-            int diffExit = -1;
-            const QByteArray out = runGit(
-                {QStringLiteral("-C"), workDir, QStringLiteral("diff"),
-                 QStringLiteral("--no-color"), QStringLiteral("--no-ext-diff"), QStringLiteral("-U0"),
-                 QStringLiteral("HEAD"), QStringLiteral("--"), canonPath},
-                &diffExit);
-            return (diffExit == 0) ? QString::fromUtf8(out) : QString();
-        }
-
-        // Compare live unsaved buffer bytes against the HEAD blob using temporary files so git diff -U0 stays exact.
-        int showExit = -1;
-        QByteArray headBytes = runGit({QStringLiteral("-C"), workDir, QStringLiteral("show"), QStringLiteral("HEAD:") + relPath}, &showExit);
-        if (showExit != 0) return {};
-        headBytes.replace("\r\n", "\n");
-        QTemporaryFile headTmp(QDir::tempPath() + QStringLiteral("/gridlock_git_head_XXXXXX"));
-        QTemporaryFile bufTmp(QDir::tempPath() + QStringLiteral("/gridlock_git_buf_XXXXXX"));
-        if (!headTmp.open() || !bufTmp.open()) return {};
-        headTmp.write(headBytes);
-        headTmp.flush();
-        bufTmp.write(bufferText.toUtf8());
-        bufTmp.flush();
-
-        int noIdxExit = -1;
-        const QByteArray diffOut = runGit(
-            {QStringLiteral("diff"), QStringLiteral("--no-index"), QStringLiteral("--no-color"),
-             QStringLiteral("--no-ext-diff"), QStringLiteral("-U0"), QStringLiteral("--"),
-             headTmp.fileName(), bufTmp.fileName()},
-            &noIdxExit);
-        // git diff --no-index returns 0 when identical and 1 when hunks differ.
-        return (noIdxExit == 0 || noIdxExit == 1) ? QString::fromUtf8(diffOut) : QString();
-    }
+    static QString computeUnifiedGitDiffForBuffer(
+        const QString& filePath, const QString& bufferText, bool isModified);
 
     /**
      * @brief Renames all AST references to the symbol under the cursor (Shift+F6) without corrupting comments.
@@ -578,17 +497,10 @@ public:
     bool triggerContextActionAtLine(int lineOneBased, const QString& actionSubstring);
 
     /** @brief Inline plugin diagnostic/badge annotation rendered alongside source text on a 1-based line. */
-    struct PluginLineAnnotation {
-        QString pluginId;
-        QString annotationId;
-        int line = 0;
-        QString badgeText;
-        QString detailText;
-        QString colorToken;
-    };
+    using PluginLineAnnotation = SourcePluginLineAnnotation;
 
-    using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;
-    using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int, int)>;
+    using EditorPluginMenuHook = gridlock::ui::EditorPluginMenuHook;
+    using BreakpointPluginMenuHook = gridlock::ui::BreakpointPluginMenuHook;
 
     /** @brief Installs a callback appending plugin context actions to the editor right-click menu. */
     void setEditorPluginMenuHook(EditorPluginMenuHook hook) { m_editorPluginMenuHook = std::move(hook); }
@@ -699,24 +611,7 @@ private:
     void ensureCompletionPopup();
 
     /** @brief Resolves the 1-based source line at gutter pixel coordinate @p y (`-1` if none). */
-    int gutterLineAtY(int y, int* outTop = nullptr, int* outBottom = nullptr) const {
-        QTextBlock block = firstVisibleBlock();
-        int blockNumber = block.blockNumber();
-        int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
-        int bottom = top + qRound(blockBoundingRect(block).height());
-        while (block.isValid()) {
-            if (block.isVisible() && y >= top && y <= bottom) {
-                if (outTop) *outTop = top;
-                if (outBottom) *outBottom = bottom;
-                return blockNumber + 1;
-            }
-            block = block.next();
-            top = bottom;
-            bottom = top + qRound(blockBoundingRect(block).height());
-            ++blockNumber;
-        }
-        return -1;
-    }
+    int gutterLineAtY(int y, int* outTop = nullptr, int* outBottom = nullptr) const;
 
     LineNumberArea* m_lineNumberArea = nullptr;
     EditorSyntaxHighlighter* m_highlighter = nullptr;
@@ -751,130 +646,6 @@ private:
     int m_tabWidth = 4;
     QPoint m_pcDragPressPos;
 };
-
-/**
- * @class LineNumberArea
- * @brief Gutter widget displaying line numbers, hover previews, and breakpoint markers adjacent to the editor.
- */
-class LineNumberArea : public QWidget {
-public:
-    /**
-     * @brief Constructs a new LineNumberArea with live mouse hover tracking enabled.
-     * @param editor Pointer to the associated SourceCodeView.
-     */
-    explicit LineNumberArea(SourceCodeView *editor) : QWidget(editor), sourceCodeView(editor) {
-        setMouseTracking(true);
-    }
-
-    /**
-     * @brief Returns the dynamic two-lane width size hint for the gutter.
-     * @return QSize with width >= 48px.
-     */
-    QSize sizeHint() const override { return QSize(sourceCodeView->lineNumberAreaWidth(), 0); }
-
-protected:
-    /** @brief Delegates gutter painting to SourceCodeView. */
-    void paintEvent(QPaintEvent *event) override { sourceCodeView->lineNumberAreaPaintEvent(event); }
-
-    /** @brief Delegates left/right gutter clicks to SourceCodeView. */
-    void mousePressEvent(QMouseEvent *event) override { sourceCodeView->lineNumberAreaMousePressEvent(event); }
-
-    /** @brief Delegates gutter mouse releases to SourceCodeView for PC arrow drag completion and clean click handling. */
-    void mouseReleaseEvent(QMouseEvent *event) override { sourceCodeView->lineNumberAreaMouseReleaseEvent(event); }
-
-    /** @brief Delegates cursor hover tracking over the gutter to SourceCodeView. */
-    void mouseMoveEvent(QMouseEvent *event) override { sourceCodeView->lineNumberAreaMouseMoveEvent(event); }
-
-    /** @brief Clears hovered gutter state when cursor leaves LineNumberArea. */
-    void leaveEvent(QEvent *event) override { sourceCodeView->lineNumberAreaLeaveEvent(event); }
-
-    /** @brief Consumes QContextMenuEvent inside the gutter so right-clicks never bubble up to SourceCodeView. */
-    void contextMenuEvent(QContextMenuEvent *event) override {
-        if (event) {
-            event->accept();
-        }
-    }
-
-private:
-    SourceCodeView *sourceCodeView = nullptr;
-};
-
-inline void SourceCodeView::lineNumberAreaMouseReleaseEvent(QMouseEvent *event) {
-    if (event) event->accept();
-    if (!event || event->button() != Qt::LeftButton || (!m_pcDragCandidate && !m_draggingExecutionPc)) return;
-    const int releaseLine = gutterLineAtY(event->pos().y());
-    const int targetLine = (releaseLine > 0) ? releaseLine : m_dragTargetLine;
-    const bool wasDragging = m_draggingExecutionPc;
-    m_pcDragCandidate = false; m_draggingExecutionPc = false; m_dragTargetLine = -1;
-    if (m_lineNumberArea) { m_lineNumberArea->setCursor(Qt::ArrowCursor); m_lineNumberArea->update(); }
-    if (viewport()) viewport()->update();
-    if (wasDragging && targetLine > 0 && targetLine != m_executionLine) emit jumpToLineRequested(m_currentFilePath, targetLine);
-    else if (!wasDragging && m_executionLine > 0) toggleBreakpoint(m_executionLine);
-}
-
-inline void SourceCodeView::lineNumberAreaLeaveEvent(QEvent *event) {
-    Q_UNUSED(event);
-    if (!m_draggingExecutionPc) {
-        setHoveredGutterLine(-1);
-        if (m_lineNumberArea) m_lineNumberArea->setCursor(Qt::ArrowCursor);
-    }
-}
-
-inline void SourceCodeView::setBreakpointEnabled(int lineOneBased, bool enabled) {
-    if (lineOneBased <= 0 || !hasBreakpoint(lineOneBased)) return;
-    BreakpointVisualInfo info = breakpointInfoForLine(lineOneBased);
-    info.enabled = enabled;
-    m_breakpointInfo.insert(lineOneBased, info);
-    highlightCurrentLine();
-    if (m_lineNumberArea) {
-        if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased));
-        m_lineNumberArea->update();
-    }
-    emit breakpointEnabledToggled(m_currentFilePath, lineOneBased, enabled);
-}
-
-inline void SourceCodeView::setTemporaryBreakpoint(int lineOneBased, int rankFilter, const QString& condition) {
-    if (lineOneBased <= 0) return;
-    const int normRank = (rankFilter < 0) ? -1 : rankFilter;
-    const QString cleanCond = condition.trimmed();
-    BreakpointVisualInfo info = m_breakpointInfo.value(lineOneBased);
-    info.rankFilter = normRank;
-    info.condition = cleanCond;
-    info.enabled = true;
-    info.temporary = true;
-    m_breakpointInfo.insert(lineOneBased, info);
-    m_breakpoints.insert(lineOneBased, cleanCond);
-    m_breakpointSuspendScopes.insert(lineOneBased, (normRank >= 0) ? QStringLiteral("Rank") : QStringLiteral("All"));
-    highlightCurrentLine();
-    if (m_lineNumberArea) {
-        if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased));
-        m_lineNumberArea->update();
-    }
-    emit temporaryBreakpointInserted(m_currentFilePath, lineOneBased, cleanCond, normRank);
-}
-
-inline void SourceCodeView::setBreakpointCommands(int lineOneBased, const QStringList& commands) {
-    if (lineOneBased <= 0 || !hasBreakpoint(lineOneBased)) return;
-    QStringList cleaned;
-    for (const QString& ln : commands) if (const QString t = ln.trimmed(); !t.isEmpty()) cleaned.append(t);
-    BreakpointVisualInfo info = breakpointInfoForLine(lineOneBased);
-    info.commands = cleaned;
-    m_breakpointInfo.insert(lineOneBased, info);
-    if (m_lineNumberArea) {
-        if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased));
-        m_lineNumberArea->update();
-    }
-    emit breakpointCommandsChanged(m_currentFilePath, lineOneBased, cleaned);
-}
-
-inline void SourceCodeView::removeBreakpointQuietly(int lineOneBased) {
-    if (lineOneBased <= 0 || !m_breakpoints.contains(lineOneBased)) return;
-    m_breakpoints.remove(lineOneBased);
-    m_breakpointSuspendScopes.remove(lineOneBased);
-    m_breakpointInfo.remove(lineOneBased);
-    highlightCurrentLine();
-    if (m_lineNumberArea) m_lineNumberArea->update();
-}
 
 }  // namespace gridlock::ui
 

@@ -28,7 +28,7 @@ Top-level backend abstractions (`IBackendCoordinator`, `HpcBackend`) and domain-
 - **Native Domain Terminology**:
   - Class names, comments, and signals avoid external third-party debugger names per `agent.md`.
 - **Single-Responsibility Subdirectories**:
-  - Protocol adapters (`gdb/`, `dap/`), Linux memory tools (`memory/`), analysis (`analysis/`), and OS probes (`system/`) remain cleanly partitioned rather than mixed flat in `src/core/hpc/`. (Unified `clangd` LSP management lives in `src/core/utils/ClangdLspClient.{hpp,cpp}`.)
+  - Protocol adapters (`gdb/`, `dap/`), Linux memory tools (`memory/`), analysis (`analysis/`), and OS probes (`system/`) remain cleanly partitioned rather than mixed flat in `src/core/hpc/`. (Unified `clangd` LSP management lives in `src/core/lsp/ClangdLspClient.{hpp,cpp}`.)
 
 ## Maintainer & Agent Notes
 

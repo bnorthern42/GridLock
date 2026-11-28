@@ -13,7 +13,7 @@
 #include <QtWidgets>
 
 #include "../../core/managers/ConfigManager.hpp"
-#include "../../core/utils/ClangdLspClient.hpp"
+#include "../../core/lsp/ClangdLspClient.hpp"
 #include "../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../widgets/InlineFindBar.hpp"
 

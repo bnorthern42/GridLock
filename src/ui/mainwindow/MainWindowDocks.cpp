@@ -8,23 +8,23 @@
  */
 
 #include "MainWindow.hpp"
-#include "../core/hpc/gdb/GdbRankCoordinator.hpp"
-#include "../core/managers/SpackManager.hpp"
-#include "../core/managers/ThemeManager.hpp"
-#include "docks/CallStackDockWidget.hpp"
-#include "docks/TerminalDockWidget.hpp"
-#include "docks/VariablesDockWidget.hpp"
-#include "views/DisassemblyView.hpp"
-#include "views/MemView.hpp"
-#include "views/RegisterView.hpp"
-#include "views/ServerRackView.hpp"
-#include "views/SourceCodeView.hpp"
-#include "widgets/DifferentialGrid.hpp"
-#include "widgets/ExpressionEvaluatorWidget.hpp"
-#include "widgets/MpiDiagnosticsWidget.hpp"
-#include "widgets/ProjectExplorerWidget.hpp"
-#include "widgets/ReferenceManualWidget.hpp"
-#include "GdbConsoleWidget.hpp"
+#include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../widgets/SpackManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
+#include "../docks/CallStackDockWidget.hpp"
+#include "../docks/TerminalDockWidget.hpp"
+#include "../docks/VariablesDockWidget.hpp"
+#include "../views/DisassemblyView.hpp"
+#include "../views/MemView.hpp"
+#include "../views/RegisterView.hpp"
+#include "../views/ServerRackView.hpp"
+#include "../views/SourceCodeView.hpp"
+#include "../widgets/DifferentialGrid.hpp"
+#include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/MpiDiagnosticsWidget.hpp"
+#include "../widgets/ProjectExplorerWidget.hpp"
+#include "../widgets/ReferenceManualWidget.hpp"
+#include "../GdbConsoleWidget.hpp"
 
 #include <QApplication>
 #include <QClipboard>
@@ -33,11 +33,12 @@
 #include <QDockWidget>
 #include <QEvent>
 #include <QFileInfo>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
-#include "../core/managers/ConfigManager.hpp"
+#include "../../core/managers/ConfigManager.hpp"
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QMenu>

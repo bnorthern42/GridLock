@@ -50,7 +50,7 @@
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
-#include "../../src/ui/MainWindow.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../../src/ui/dialogs/debugger/CheckpointDialog.hpp"
 #include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"

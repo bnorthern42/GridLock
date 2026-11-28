@@ -29,9 +29,9 @@
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
-#include "../../../core/utils/ElfBinaryInspector.hpp"
+#include "../../../core/binary/ElfBinaryInspector.hpp"
 #include "../../EditorTabManager.hpp"
-#include "../../MainWindow.hpp"
+#include "../../mainwindow/MainWindow.hpp"
 #include "../../views/EditorSyntaxHighlighter.hpp"
 #include "../../views/ServerRackView.hpp"
 #include "../../views/SourceCodeView.hpp"

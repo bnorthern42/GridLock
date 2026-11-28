@@ -1,0 +1,80 @@
+/**
+ * @file SourceCodeTypes.hpp
+ * @brief Lightweight value types, hook aliases, and gutter widget declaration for SourceCodeView.
+ */
+
+#pragma once
+
+#include <functional>
+
+#include <QSize>
+#include <QString>
+#include <QStringList>
+#include <QWidget>
+
+class QContextMenuEvent;
+class QEvent;
+class QMenu;
+class QMouseEvent;
+class QPaintEvent;
+
+namespace gridlock::ui {
+
+class SourceCodeView;
+
+/**
+ * @brief Visual and rank-filtering metadata stored for an active 1-based breakpoint line.
+ */
+struct SourceBreakpointVisualInfo {
+    int rankFilter = -1;       ///< -1 for All Ranks, or >= 0 for a specific 0-based MPI rank.
+    QString condition;         ///< Optional C/C++ boolean condition predicate.
+    int ignoreCount = 0;       ///< Number of hits to ignore before stopping (0 = stop immediately).
+    QString logMessage;        ///< Non-empty trace expression message for non-suspending Logpoints.
+    bool enabled = true;       ///< False when breakpoint is non-destructively disabled (hollow gutter ring).
+    bool temporary = false;    ///< True for one-shot temporary (`tbreak`) breakpoints.
+    QStringList commands = {}; ///< Automated GDB commands executed on hit (`commands ... end`).
+};
+
+/**
+ * @enum SourceGitLineState
+ * @brief Per-line unified Git diff change state rendered in the SourceCodeView gutter.
+ */
+enum class SourceGitLineState { Unchanged, Added, Modified, Deleted };
+
+/**
+ * @brief Inline plugin diagnostic/badge annotation rendered alongside source text on a 1-based line.
+ */
+struct SourcePluginLineAnnotation {
+    QString pluginId;
+    QString annotationId;
+    int line = 0;
+    QString badgeText;
+    QString detailText;
+    QString colorToken;
+};
+
+using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;
+using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int, int)>;
+
+/**
+ * @class LineNumberArea
+ * @brief Gutter widget displaying line numbers, hover previews, and breakpoint markers adjacent to the editor.
+ */
+class LineNumberArea : public QWidget {
+public:
+    explicit LineNumberArea(SourceCodeView* editor);
+    QSize sizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
+
+private:
+    SourceCodeView* sourceCodeView = nullptr;
+};
+
+}  // namespace gridlock::ui

@@ -4,7 +4,7 @@
  */
 
 #include "PreferencesDialog.hpp"
-#include "../../MainWindow.hpp"
+#include "../../mainwindow/MainWindow.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/DocsetManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"

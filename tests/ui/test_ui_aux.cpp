@@ -12,12 +12,12 @@
 #include "../../src/core/managers/SessionManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/core/plugins/PluginManager.hpp"
-#include "../../src/core/utils/ClangdLspClient.hpp"
-#include "../../src/core/utils/CliParser.cpp"
-#include "../../src/core/utils/ElfBinaryInspector.hpp"
+#include "../../src/core/lsp/ClangdLspClient.hpp"
+#include "../../src/core/utils/CliParser.hpp"
+#include "../../src/core/binary/ElfBinaryInspector.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/GdbConsoleWidget.hpp"
-#include "../../src/ui/MainWindow.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "../../src/ui/dialogs/debugger/XrefInspectorDialog.hpp"
@@ -33,7 +33,7 @@
 #if __has_include("../../src/ui/widgets/HpcConsoleWidget.hpp")
 #include "../../src/ui/widgets/HpcConsoleWidget.hpp"
 #else
-#include "../../src/core/managers/SpackManager.hpp"
+#include "../../src/ui/widgets/SpackManager.hpp"
 #endif
 #include "../../src/ui/widgets/ProjectExplorerWidget.hpp"
 
@@ -736,129 +736,6 @@ void TestMainWindowUI::testSplitEditorQSplitterAndInlineFindBar() {
         QVERIFY(gdbConsole->findBar() && gdbConsole->findBar()->isVisible() && !seekBar->hasFocus());
         gdbConsole->findBar()->closeBar();
     }
-    mw.close();
-}
-
-void TestMainWindowUI::testConsolidatedToolbarSourceSteppingAndTooltips() {
-    static QStringList s_warnings; s_warnings.clear();
-    const QtMessageHandler prevHandler = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& msg) {
-        if (type == QtWarningMsg) s_warnings.append(msg);
-    });
-    struct WarnGuard { QtMessageHandler prev; ~WarnGuard() { qInstallMessageHandler(prev); } } guard{prevHandler};
-
-    QTemporaryDir dir; QVERIFY(dir.isValid());
-    const QString cppPath = dir.filePath(QStringLiteral("stepper.cpp")), hppPath = dir.filePath(QStringLiteral("stepper.hpp"));
-    { QFile fc(cppPath); QVERIFY(fc.open(QIODevice::WriteOnly)); fc.write("#include \"stepper.hpp\"\nint helper(int v) { return v + 1; }\nint main() { return helper(4); }\n");
-      QFile fh(hppPath); QVERIFY(fh.open(QIODevice::WriteOnly)); fh.write("#pragma once\nint helper(int v);\n"); }
-
-    gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); mw.activateWindow(); QApplication::processEvents();
-    auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar"));
-    auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
-    auto* buildBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarBuildSplitBtn"));
-    auto* intoBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarStepIntoBtn"));
-    auto* recBtn = mw.findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn"));
-    auto* sbBtn = mw.findChild<QPushButton*>(QStringLiteral("toolbarStepBackBtn"));
-    auto* rcBtn = mw.findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"));
-    QVERIFY(mainTb && targetCombo && buildBtn && buildBtn->menu() && intoBtn && intoBtn->menu() && recBtn && sbBtn && rcBtn);
-    QVERIFY2(mainTb->sizeHint().width() <= 1040, qPrintable(QStringLiteral("MainToolbar sizeHint width: %1").arg(mainTb->sizeHint().width())));
-    QVERIFY(targetCombo->maximumWidth() <= 190 && !targetCombo->toolTip().isEmpty() && !sbBtn->isVisible() && !rcBtn->isVisible());
-
-    int stopCount = 0, terminateCount = 0;
-    for (QAction* a : mainTb->actions()) {
-        if (a->text().contains(QStringLiteral("Stop"), Qt::CaseInsensitive)) ++stopCount;
-        if (a->text().contains(QStringLiteral("Terminate"), Qt::CaseInsensitive)) ++terminateCount;
-        if (!a->isSeparator() && !a->text().isEmpty()) QVERIFY2(!a->toolTip().isEmpty(), qPrintable(a->text()));
-    }
-    QCOMPARE(stopCount, 1); QCOMPARE(terminateCount, 0);
-
-    auto* stepOverAct = mw.findChild<QAction*>(QStringLiteral("debug.step_over"));
-    auto* stepIntoAct = mw.findChild<QAction*>(QStringLiteral("debug.step_into"));
-    auto* stepOutAct = mw.findChild<QAction*>(QStringLiteral("debug.step_out"));
-    auto* stopAct = mw.findChild<QAction*>(QStringLiteral("debug.stop"));
-    auto* switchHdrAct = mw.findChild<QAction*>(QStringLiteral("file.switch_header_source"));
-    QVERIFY(stepOverAct && stepIntoAct && stepOutAct && stopAct && switchHdrAct);
-    QCOMPARE(stepOverAct->shortcut(), QKeySequence(Qt::Key_F10));
-    QCOMPARE(stepIntoAct->shortcut(), QKeySequence(Qt::Key_F11));
-    QCOMPARE(stepOutAct->shortcut(), QKeySequence(Qt::SHIFT | Qt::Key_F11));
-    QCOMPARE(stopAct->shortcut(), QKeySequence(Qt::SHIFT | Qt::Key_F5));
-    QCOMPARE(switchHdrAct->shortcut(), QKeySequence(Qt::Key_F4));
-    QVERIFY(stepOverAct->toolTip().contains(QStringLiteral("F10")) && stepOverAct->toolTip().contains(QStringLiteral("idle"), Qt::CaseInsensitive));
-    QVERIFY(stepIntoAct->toolTip().contains(QStringLiteral("F11")) && stepOutAct->toolTip().contains(QStringLiteral("Shift+F11")));
-
-    auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr && tabMgr->openFile(cppPath));
-    QTest::keyClick(&mw, Qt::Key_F4); QApplication::processEvents();
-    QVERIFY(tabMgr->tabText(tabMgr->currentIndex()).contains(QStringLiteral("stepper.hpp")));
-
-    gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2);
-    auto markStopped = [&]() {
-        coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401120\",func=\"main\",fullname=\"/tmp/stepper.cpp\",line=\"3\",args=[]}\n"));
-        coord.processGdbOutput(1, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401120\",func=\"main\",fullname=\"/tmp/stepper.cpp\",line=\"3\",args=[]}\n"));
-    };
-    QStringList sent;
-    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& cmd) { if (r == 0) sent.append(cmd.trimmed()); });
-    mw.setCoordinator(&coord); markStopped(); QApplication::processEvents();
-    QVERIFY(recBtn->isEnabled() && !sbBtn->isVisible() && !rcBtn->isVisible());
-    recBtn->click(); QApplication::processEvents(); QVERIFY(sbBtn->isVisible() && rcBtn->isVisible());
-    mw.onRankSelected(1); QVERIFY(!sbBtn->isVisible() && !rcBtn->isVisible());
-    mw.onRankSelected(0); QVERIFY(sbBtn->isVisible() && rcBtn->isVisible());
-    recBtn->click(); QApplication::processEvents(); QVERIFY(!sbBtn->isVisible() && !rcBtn->isVisible());
-
-    QTest::keyClick(&mw, Qt::Key_F10); QApplication::processEvents();
-    QVERIFY(sent.contains(QStringLiteral("-exec-next")) && tabMgr->tabText(tabMgr->currentIndex()).contains(QStringLiteral("stepper.hpp")));
-    markStopped(); sent.clear(); QTest::keyClick(&mw, Qt::Key_F11); QApplication::processEvents(); QVERIFY(sent.contains(QStringLiteral("-exec-step")));
-    markStopped(); sent.clear(); QTest::keyClick(&mw, Qt::Key_F11, Qt::ShiftModifier); QApplication::processEvents(); QVERIFY(sent.contains(QStringLiteral("-exec-finish")));
-    for (const QString& w : s_warnings) QVERIFY2(!w.contains(QStringLiteral("Ambiguous shortcut overload"), Qt::CaseInsensitive), qPrintable(w));
-    mw.setCoordinator(nullptr); mw.close();
-}
-
-void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
-    gridlock::ui::MainWindow mw; mw.resize(1280, 800);
-    const QString demoPath = QFileInfo::exists(QStringLiteral("tutorial/inspection_demo.cpp")) ? QStringLiteral("tutorial/inspection_demo.cpp") : QStringLiteral("../tutorial/inspection_demo.cpp");
-    mw.loadSourceFile(demoPath); mw.show(); mw.activateWindow(); QApplication::processEvents();
-
-    auto* srcView = mw.sourceCodeView(); auto* disasm = mw.disassemblyView();
-    auto* navTb = mw.findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
-    auto* varsDock = mw.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
-    auto* cstackDock = mw.findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
-    auto* regDock = mw.findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
-    auto* rackDock = mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
-    auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"));
-    auto* diffGrid = mw.differentialGrid();
-    QVERIFY(srcView && disasm && navTb && varsDock && cstackDock && regDock && rackDock && rankSpin && diffGrid);
-    QVERIFY(mw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveBinaryBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveMpiBtn")));
-
-    // 1. Verify idle Source perspective gives SourceCodeView >= 60% of 1280px width and hides disassembly/nav/debug docks.
-    QCOMPARE(mw.workspacePerspective(), QStringLiteral("Source"));
-    QVERIFY2(srcView->width() >= static_cast<int>(mw.width() * 0.60), qPrintable(QStringLiteral("SourceCodeView width %1 < 60%% of %2").arg(srcView->width()).arg(mw.width())));
-    QVERIFY(!disasm->isVisible() && !navTb->isVisible() && !varsDock->isVisible() && !rackDock->isVisible());
-
-    // 2. Verify DifferentialGrid starts with 0 synthetic watch columns + placeholder, and idle-only controls are disabled.
-    QVERIFY(diffGrid->getWatchExpressions().empty() && !diffGrid->emptyPlaceholderText().isEmpty());
-    auto* recBtn = mw.findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn"));
-    auto* stepiBtn = mw.findChild<QPushButton*>(QStringLiteral("disasmStepiBtn"));
-    auto* nextiBtn = mw.findChild<QPushButton*>(QStringLiteral("disasmNextiBtn"));
-    auto* wpBtn = mw.findChild<QPushButton*>(QStringLiteral("addHardwareWatchpointBtn"));
-    QVERIFY(recBtn && !recBtn->isEnabled() && stepiBtn && !stepiBtn->isEnabled() && nextiBtn && !nextiBtn->isEnabled() && wpBtn && !wpBtn->isEnabled());
-
-    // 3. Verify ranks==1 hides ServerRackDock + single-rank selectors while ranks==4 reveals them.
-    mw.setWorkspacePerspective(QStringLiteral("Debug"));
-    rankSpin->setValue(1); QApplication::processEvents();
-    auto* varRankCombo = mw.findChild<QComboBox*>(QStringLiteral("variablesRankSelector"));
-    auto* evalRankCombo = mw.findChild<QComboBox*>(QStringLiteral("evaluatorRankCombo"));
-    QVERIFY(varsDock->isVisible() && cstackDock->isVisible() && !rackDock->isVisible());
-    QVERIFY(varRankCombo && varRankCombo->isHidden() && evalRankCombo && evalRankCombo->isHidden());
-    rankSpin->setValue(4); QApplication::processEvents();
-    QVERIFY(rackDock->isVisible() && !varRankCombo->isHidden() && !evalRankCombo->isHidden());
-
-    // 4. Verify switching perspectives does NOT force-redock floating docks and Binary mode avoids 720px overflow.
-    mw.toggleDockFloating(regDock); QVERIFY(mw.isDockFloating(regDock));
-    mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents();
-    QVERIFY(mw.isDockFloating(regDock) && disasm->isVisible() && disasm->minimumWidth() < 720 && mw.width() <= 1280);
-    mw.redockAllFloatingPanels();
-
-    // 5. Verify Preferences -> Plugins staging, trust approval, GitHub tab, and VariablesDockWidget Plugin Actions.
-    extern void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw);
-    gridlockVerifyPluginSubsystemUi(mw);
     mw.close();
 }
 

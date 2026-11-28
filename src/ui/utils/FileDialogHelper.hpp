@@ -35,7 +35,7 @@
 #include <QWidget>
 
 #include "../../core/managers/ThemeManager.hpp"
-#include "../../core/utils/ElfBinaryInspector.hpp"
+#include "../../core/binary/ElfBinaryInspector.hpp"
 
 namespace gridlock::ui {
 

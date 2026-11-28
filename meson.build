@@ -77,18 +77,18 @@ core_src_files = [
   'src/core/managers/DocsetManager.cpp',
   'src/core/managers/DocsetManagerIndex.cpp',
   'src/core/utils/CliParser.cpp',
-  'src/core/utils/ElfBinaryInspector.cpp',
-  'src/core/utils/ElfBinaryParser.cpp',
+  'src/core/binary/ElfBinaryInspector.cpp',
+  'src/core/binary/ElfBinaryParser.cpp',
   'src/core/utils/SearchEverywhereEngine.cpp',
-  'src/core/utils/ClangdLspClient.cpp',
-  'src/core/utils/ClangdLspNavigation.cpp',
+  'src/core/lsp/ClangdLspClient.cpp',
+  'src/core/lsp/ClangdLspNavigation.cpp',
 ]
 
 core_moc_headers = [
   'src/core/managers/ShortcutManager.hpp',
   'src/core/managers/DocsetManager.hpp',
   'src/core/managers/SessionManager.hpp',
-  'src/core/utils/ClangdLspClient.hpp',
+  'src/core/lsp/ClangdLspClient.hpp',
 ]
 
 core_moc_files = qt6.compile_moc(
@@ -200,13 +200,13 @@ gridlock_plugins_dep = declare_dependency(
 
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget
 ui_src_files = [
-  'src/ui/MainWindow.cpp', 'src/ui/MainWindowLifecycle.cpp', 'src/ui/MainWindowWorkspace.cpp',
-  'src/ui/MainWindowToolbar.cpp', 'src/ui/MainWindowNavigation.cpp', 'src/ui/MainWindowBinaryNav.cpp',
-  'src/ui/MainWindowCohesion.cpp', 'src/ui/MainWindowPerspectives.cpp',
-  'src/ui/MainWindowDocks.cpp', 'src/ui/MainWindowDebugger.cpp',
-  'src/ui/MainWindowExecution.cpp', 'src/ui/MainWindowInspection.cpp',
-  'src/ui/MainWindowBuild.cpp', 'src/ui/MainWindowPlugins.cpp',
-  'src/ui/views/ServerRackView.cpp', 'src/ui/views/SourceCodeView.cpp', 'src/ui/views/SourceCodeViewInteraction.cpp',
+  'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp',
+  'src/ui/mainwindow/MainWindowToolbar.cpp', 'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp',
+  'src/ui/mainwindow/MainWindowCohesion.cpp', 'src/ui/mainwindow/MainWindowPerspectives.cpp',
+  'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
+  'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
+  'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp',
+  'src/ui/views/ServerRackView.cpp', 'src/ui/views/SourceCodeView.cpp', 'src/ui/views/SourceCodeViewGutter.cpp', 'src/ui/views/SourceCodeViewInteraction.cpp',
   'src/ui/views/EditorSyntaxHighlighter.cpp', 'src/ui/views/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -219,7 +219,7 @@ ui_src_files = [
   'src/ui/dialogs/search/CommandPaletteDialog.cpp',
   'src/ui/EditorTabManager.cpp', 'src/ui/widgets/ProjectExplorerWidget.cpp', 'src/ui/widgets/ProjectExplorerActions.cpp',
   'src/ui/widgets/FileIconProvider.cpp', 'src/ui/widgets/ExpressionEvaluatorWidget.cpp',
-  'src/ui/widgets/InlineFindBar.cpp', 'src/ui/widgets/HpcConsoleFormatting.cpp',
+  'src/ui/widgets/InlineFindBar.cpp', 'src/ui/widgets/HpcConsoleWidget.cpp', 'src/ui/widgets/HpcConsoleFormatting.cpp', 'src/ui/widgets/SpackManager.cpp',
   'src/ui/views/DisassemblyView.cpp', 'src/ui/views/DisassemblyViewActions.cpp', 'src/ui/views/DisassemblyAnalysis.cpp',
   'src/ui/views/DisassemblyDecompiler.cpp', 'src/ui/views/DisassemblyDecompilerPasses.cpp',
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/DifferentialGrid.cpp',
@@ -235,13 +235,12 @@ ui_src_files = [
   'src/ui/dialogs/preferences/DebuggerSettingsPage.cpp', 'src/ui/dialogs/preferences/HpcSettingsPages.cpp',
   'src/ui/dialogs/preferences/SlurmBatchParser.cpp', 'src/ui/dialogs/preferences/TerminalDocsetsPages.cpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
-  'src/core/managers/SpackManager.cpp',
   'src/core/managers/ThemeManager.cpp',
   'src/ui/tutorial/TutorialDialog.cpp',
 ]
 
 ui_moc_headers = [
-  'src/ui/MainWindow.hpp', 'src/ui/views/ServerRackView.hpp',
+  'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/ServerRackView.hpp',
   'src/ui/views/SourceCodeView.hpp', 'src/ui/views/EditorSyntaxHighlighter.hpp',
   'src/ui/views/CsvTablePreviewWidget.hpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
@@ -262,7 +261,7 @@ ui_moc_headers = [
   'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.hpp', 'src/ui/dialogs/preferences/HpcSettingsPages.hpp',
   'src/ui/dialogs/preferences/TerminalDocsetsPages.hpp', 'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
-  'src/core/managers/SpackManager.hpp',
+  'src/ui/widgets/SpackManager.hpp',
   'src/core/managers/ThemeManager.hpp',
   'src/ui/tutorial/TutorialDialog.hpp',
 ]
@@ -374,7 +373,7 @@ test_bad_abi_plugin = shared_module('test_bad_abi_plugin',
 
 gridlock_ui_tests = executable('gridlock_ui_tests',
   [
-    'tests/ui/test_ui.cpp', 'tests/ui/test_ui_aux.cpp', 'tests/ui/test_ui_plugins.cpp',
+    'tests/ui/test_ui.cpp', 'tests/ui/test_ui_aux.cpp', 'tests/ui/test_ui_workflows.cpp', 'tests/ui/test_ui_plugins.cpp',
     'tests/ui/test_ui_cohesion.cpp', 'tests/ui/test_ui_capture.cpp',
     'tests/ui/test_ui_debugger.cpp', 'tests/ui/test_ui_viz_and_ux.cpp',
   ],

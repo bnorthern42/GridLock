@@ -17,13 +17,22 @@
 #include <QVector>
 #include <Qt>
 
+class QAction;
 class QCheckBox;
+class QCloseEvent;
+class QComboBox;
 class QDockWidget;
+class QLabel;
+class QLineEdit;
 class QMenu;
 class QPlainTextEdit;
 class QPoint;
+class QPushButton;
+class QSpinBox;
 class QSplitter;
+class QTabWidget;
 class QTimer;
+class QToolButton;
 class QVulkanInstance;
 class QWidget;
 
@@ -34,6 +43,7 @@ class PlainJaneTooltip;
 }  // namespace gridlock
 
 namespace gridlock::core {
+class ElfBinaryInspector;
 class HpcBackend;
 class DeadlockAnalyzer;
 }  // namespace gridlock::core

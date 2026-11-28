@@ -17,7 +17,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
-#include "../hpc/HpcBackend.hpp"
+#include "../../core/hpc/HpcBackend.hpp"
 
 namespace gridlock::ui {
 

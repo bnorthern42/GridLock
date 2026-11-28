@@ -25,14 +25,14 @@ Focused modal, modeless, and source-anchored dialogs for process attaching, copy
 - **Anchored Popover Screen Clamping**:
   - `ConditionalBreakpointDialog` clamps screen coordinates inside available monitor geometry and commits edits cleanly on Enter or focus dismissal.
 - **Line-Count Watch**:
-  - `ConditionalBreakpointDialog.cpp` sits at `796` lines (`< 950` limit); keep `clangd` virtual-buffer completion logic inside `src/core/utils/ClangdLspClient.{hpp,cpp}`.
+  - `ConditionalBreakpointDialog.cpp` sits at `796` lines (`< 800` limit); keep `clangd` virtual-buffer completion logic inside `src/core/lsp/ClangdLspClient.{hpp,cpp}`.
 - **Verification**:
   - Run `meson test -C builddir ui_tests dap_commands_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
 - Namespace & Ownership Hygiene:
-  - Note that `src/ui/dialogs/project/ProjectSettingsDialog.hpp` defines a separate lightweight `AttachProcessDialog` in `gridlock::ui::dialogs`; qualify includes and namespaces explicitly.
+  - `AttachProcessDialog` is defined exclusively in `src/ui/dialogs/debugger/AttachProcessDialog.{hpp,cpp}` (`gridlock::ui::dialogs::proc_attach`).
   - Guard asynchronous coordinator slots with `QPointer` so closing modeless dialogs (`SignalCatchpointDialog`, `XrefInspectorDialog`) never crashes on stale signals.
 - Build & Verification Dependencies:
   - Keep `ConditionalBreakpointDialog` dependencies minimal because `dap_commands_tests` in `meson.build` links it alongside `ClangdLspClient`.

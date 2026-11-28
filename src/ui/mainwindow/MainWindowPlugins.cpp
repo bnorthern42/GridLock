@@ -35,21 +35,21 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 
-#include "../core/hpc/gdb/GdbRankCoordinator.hpp"
-#include "../core/managers/ConfigManager.hpp"
-#include "../core/managers/ShortcutManager.hpp"
-#include "../core/managers/SpackManager.hpp"
-#include "../core/managers/ThemeManager.hpp"
-#include "../core/plugins/PluginHostBridge.hpp"
-#include "../core/plugins/PluginManager.hpp"
-#include "EditorTabManager.hpp"
-#include "dialogs/preferences/PreferencesDialog.hpp"
-#include "docks/CallStackDockWidget.hpp"
-#include "docks/PluginReportDockWidget.hpp"
-#include "docks/VariablesDockWidget.hpp"
-#include "views/ServerRackView.hpp"
-#include "views/SourceCodeView.hpp"
-#include "widgets/ProjectExplorerWidget.hpp"
+#include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/ShortcutManager.hpp"
+#include "../widgets/SpackManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
+#include "../../core/plugins/PluginHostBridge.hpp"
+#include "../../core/plugins/PluginManager.hpp"
+#include "../EditorTabManager.hpp"
+#include "../dialogs/preferences/PreferencesDialog.hpp"
+#include "../docks/CallStackDockWidget.hpp"
+#include "../docks/PluginReportDockWidget.hpp"
+#include "../docks/VariablesDockWidget.hpp"
+#include "../views/ServerRackView.hpp"
+#include "../views/SourceCodeView.hpp"
+#include "../widgets/ProjectExplorerWidget.hpp"
 
 namespace gridlock::ui {
 
