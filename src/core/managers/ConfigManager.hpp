@@ -40,6 +40,7 @@ struct DebuggerSettings {
   int defaultRanks = 2;                     ///< Default number of MPI ranks to spawn.
   bool trapFpe = false;                     ///< Whether to trap floating-point exceptions in GDB.
   bool loadUserGdbInit = false;             ///< Opt-in flag to omit `--nx` and load user `~/.gdbinit` / Python pretty-printers.
+  QString mpiLauncherFamily = "auto";       ///< MPI launcher dialect (`auto`, `openmpi`, `mpich`, `custom`).
 };
 
 /**

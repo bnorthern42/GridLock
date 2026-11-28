@@ -8,12 +8,14 @@
 
 #include "ProjectWizard.hpp"
 
+#include "../../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QStringList>
 
 namespace gridlock::ui::dialogs {
@@ -24,11 +26,11 @@ namespace gridlock::ui::dialogs {
  */
 ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
   setWindowTitle("New Project Wizard");
-  setMinimumSize(540, 380);
-  resize(580, 420);
+  setMinimumSize(580, 480);
+  resize(620, 520);
   setStyleSheet(QStringLiteral(
       "QWizard, QWizardPage { background: #16181d; color: #d7dae0; }"
-      "QLineEdit, QSpinBox { background: #181a1f; color: #d7dae0; border: 1px solid #323844; "
+      "QLineEdit, QSpinBox, QComboBox { background: #181a1f; color: #d7dae0; border: 1px solid #323844; "
       "border-radius: 2px; padding: 1px 6px; min-height: 20px; max-height: 24px; }"
       "QPushButton { background: #282c34; color: #d7dae0; border: 1px solid #3b4048; "
       "border-radius: 2px; padding: 2px 10px; min-height: 22px; max-height: 24px; }"));
@@ -38,8 +40,10 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
   // Enforce 24px control height cap across all wizard inputs and navigation buttons.
   for (QPushButton *btn : findChildren<QPushButton *>()) btn->setFixedHeight(24);
   for (QLineEdit *edit : findChildren<QLineEdit *>()) edit->setFixedHeight(24);
+  for (QComboBox *combo : findChildren<QComboBox *>()) combo->setFixedHeight(24);
+  updateMpiPreviewAndLabels();
 
-  // Persist inferior executable arguments into ProjectSettings (separate from mpirun flags) on accept.
+  // Persist inferior executable arguments, launcher family, and pure MPI flags on accept.
   connect(this, &QDialog::accepted, this, [this]() {
     auto &cfg = gridlock::core::ConfigManager::instance();
     if (!getProjectRoot().trimmed().isEmpty()) cfg.setWorkspace(getProjectRoot().trimmed());
@@ -49,10 +53,12 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
     ps.targetArguments = getExecutableArguments().trimmed();
     ps.programArguments = ps.targetArguments.toStdString();
     ps.mpiRanks = getRanks();
-    QString pureMpi = getMpiLaunchCommand();
-    pureMpi.remove(QStringLiteral("mpirun ")).remove(QStringLiteral("-np %1").arg(getRanks())).remove(getTargetBinary());
-    ps.mpiArgs = pureMpi.simplified();
+    ps.mpiArgs = getMpiExtraFlags();
     cfg.saveProjectSettings(ps);
+
+    auto ds = cfg.getDebuggerSettings();
+    ds.mpiLauncherFamily = getMpiLauncherFamily();
+    cfg.saveDebuggerSettings(ds);
   });
 }
 
@@ -121,13 +127,31 @@ QWizardPage *ProjectWizard::createMpiPage() {
   page->setTitle("MPI Settings");
   auto *layout = new QFormLayout(page);
 
+  // Launcher dialect preset selector (Auto-detect, OpenMPI, MPICH / Intel MPI, Custom).
+  m_launcherFamilyCombo = new QComboBox();
+  m_launcherFamilyCombo->setObjectName(QStringLiteral("wizardLauncherFamilyCombo"));
+  m_launcherFamilyCombo->addItem(QStringLiteral("Auto-detect (mpirun --version)"), QStringLiteral("auto"));
+  m_launcherFamilyCombo->addItem(QStringLiteral("OpenMPI"), QStringLiteral("openmpi"));
+  m_launcherFamilyCombo->addItem(QStringLiteral("MPICH / Intel MPI"), QStringLiteral("mpich"));
+  m_launcherFamilyCombo->addItem(QStringLiteral("Custom (Raw Flags Only)"), QStringLiteral("custom"));
+  const QString savedFamily = gridlock::core::ConfigManager::instance().getDebuggerSettings().mpiLauncherFamily;
+  const int familyIdx = m_launcherFamilyCombo->findData(savedFamily);
+  if (familyIdx >= 0) m_launcherFamilyCombo->setCurrentIndex(familyIdx);
+  layout->addRow("Launcher Family:", m_launcherFamilyCombo);
+
   // Number of parallel MPI ranks to allocate.
   m_ranksBox = new QSpinBox();
   m_ranksBox->setObjectName(QStringLiteral("wizardRanksSpin"));
   m_ranksBox->setMinimum(1);
   m_ranksBox->setMaximum(1024);
   m_ranksBox->setValue(4);
-  layout->addRow("Number of Ranks (-np):", m_ranksBox);
+  layout->addRow("Number of Ranks:", m_ranksBox);
+
+  // Optional hostfile override (--hostfile for OpenMPI, -f for MPICH/Intel MPI).
+  m_hostfileEdit = new QLineEdit();
+  m_hostfileEdit->setObjectName(QStringLiteral("wizardHostfileEdit"));
+  m_hostfileEdit->setPlaceholderText("Optional hostfile path (e.g., hosts.txt)");
+  layout->addRow("Hostfile:", m_hostfileEdit);
 
   // Process-to-core binding checkboxes.
   m_bindToCoreCheck = new QCheckBox("Bind to Core (--bind-to core)");
@@ -141,7 +165,7 @@ QWizardPage *ProjectWizard::createMpiPage() {
 
   // Oversubscription and telemetry output flags.
   m_oversubscribeCheck = new QCheckBox("Allow Oversubscription (--oversubscribe)");
-  m_oversubscribeCheck->setToolTip("Allows running more MPI ranks than available physical CPU slots.");
+  m_oversubscribeCheck->setToolTip("Allows running more MPI ranks than available physical CPU slots (OpenMPI).");
   layout->addRow(m_oversubscribeCheck);
 
   m_reportBindingsCheck = new QCheckBox("Report Bindings (--report-bindings)");
@@ -157,13 +181,110 @@ QWizardPage *ProjectWizard::createMpiPage() {
   m_timestampOutputCheck = new QCheckBox("Timestamp Output (--timestamp-output)");
   layout->addRow(m_timestampOutputCheck);
 
-  // Freeform custom arguments string.
+  // Freeform raw launcher arguments escape hatch.
   m_customMpiArgsEdit = new QLineEdit();
   m_customMpiArgsEdit->setObjectName(QStringLiteral("wizardCustomMpiArgsEdit"));
-  m_customMpiArgsEdit->setPlaceholderText("e.g., -x LD_LIBRARY_PATH --mca btl tcp,self");
-  layout->addRow("Custom MPI Args:", m_customMpiArgsEdit);
+  m_customMpiArgsEdit->setPlaceholderText("e.g., -x LD_LIBRARY_PATH --mca btl tcp,self (or full custom flags)");
+  layout->addRow("Raw Launcher Flags:", m_customMpiArgsEdit);
+
+  // Read-only live command preview reflecting dialect flag translation.
+  m_commandPreviewEdit = new QLineEdit();
+  m_commandPreviewEdit->setObjectName(QStringLiteral("wizardCommandPreviewEdit"));
+  m_commandPreviewEdit->setReadOnly(true);
+  layout->addRow("Command Preview:", m_commandPreviewEdit);
+
+  auto bindPreview = [this]() { updateMpiPreviewAndLabels(); };
+  connect(m_launcherFamilyCombo, &QComboBox::currentIndexChanged, this, bindPreview);
+  connect(m_ranksBox, qOverload<int>(&QSpinBox::valueChanged), this, bindPreview);
+  connect(m_hostfileEdit, &QLineEdit::textChanged, this, bindPreview);
+  connect(m_customMpiArgsEdit, &QLineEdit::textChanged, this, bindPreview);
+  if (m_targetExecEdit) connect(m_targetExecEdit, &QLineEdit::textChanged, this, bindPreview);
+  for (QCheckBox *chk : {m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck, m_oversubscribeCheck,
+                         m_reportBindingsCheck, m_displayMapCheck, m_tagOutputCheck, m_timestampOutputCheck}) {
+    connect(chk, &QCheckBox::toggled, this, bindPreview);
+  }
 
   return page;
+}
+
+void ProjectWizard::updateMpiPreviewAndLabels() {
+  using namespace gridlock::core;
+  const auto configured = mpiLauncherFamilyFromKey(getMpiLauncherFamily());
+  const QString mpiBin = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
+  const auto effective = MpiLauncherCommandBuilder::resolveEffectiveFamily(configured, mpiBin);
+
+  const bool isCustom = (effective == MpiLauncherFamily::Custom);
+  const bool isMpich = (effective == MpiLauncherFamily::MpichOrIntel);
+
+  if (m_bindToCoreCheck) {
+    m_bindToCoreCheck->setText(isMpich ? QStringLiteral("Bind to Core (-bind-to core)")
+                                       : QStringLiteral("Bind to Core (--bind-to core)"));
+    m_bindToCoreCheck->setEnabled(!isCustom);
+  }
+  if (m_mapByNodeCheck) {
+    m_mapByNodeCheck->setText(isMpich ? QStringLiteral("Map by Node (-ppn 1)")
+                                      : QStringLiteral("Map by Node (--map-by node)"));
+    m_mapByNodeCheck->setEnabled(!isCustom);
+  }
+  if (m_tagOutputCheck) {
+    m_tagOutputCheck->setText(isMpich ? QStringLiteral("Tag Output (-l)")
+                                      : QStringLiteral("Tag Output (--tag-output)"));
+    m_tagOutputCheck->setEnabled(!isCustom);
+  }
+  if (m_hostfileEdit) {
+    m_hostfileEdit->setPlaceholderText(isMpich ? QStringLiteral("Optional hostfile path (-f <path>)")
+                                               : QStringLiteral("Optional hostfile path (--hostfile <path>)"));
+    m_hostfileEdit->setEnabled(!isCustom);
+  }
+  for (QCheckBox *ompiOnly : {m_useHwThreadsCheck, m_oversubscribeCheck, m_reportBindingsCheck,
+                              m_displayMapCheck, m_timestampOutputCheck}) {
+    if (ompiOnly) ompiOnly->setEnabled(!isCustom && !isMpich);
+  }
+  if (m_commandPreviewEdit) {
+    m_commandPreviewEdit->setText(getMpiLaunchCommand());
+  }
+}
+
+namespace {
+gridlock::core::MpiLaunchOptions buildWizardOptions(
+    const QComboBox *familyCombo, const QSpinBox *ranksBox, const QLineEdit *hostfileEdit,
+    const QCheckBox *bindToCore, const QCheckBox *mapByNode, const QCheckBox *useHwThreads,
+    const QCheckBox *oversubscribe, const QCheckBox *reportBindings, const QCheckBox *displayMap,
+    const QCheckBox *tagOutput, const QCheckBox *timestampOutput, const QLineEdit *customArgsEdit,
+    const QLineEdit *targetExecEdit) {
+  gridlock::core::MpiLaunchOptions opts;
+  opts.family = gridlock::core::mpiLauncherFamilyFromKey(
+      familyCombo ? familyCombo->currentData().toString() : QStringLiteral("auto"));
+  opts.launcherExecutable = QStringLiteral("mpirun");
+  opts.ranks = ranksBox ? ranksBox->value() : 1;
+  opts.hostfile = hostfileEdit ? hostfileEdit->text().trimmed() : QString();
+  opts.bindToCore = bindToCore && bindToCore->isChecked();
+  opts.mapByNode = mapByNode && mapByNode->isChecked();
+  opts.useHwThreads = useHwThreads && useHwThreads->isChecked();
+  opts.oversubscribe = oversubscribe && oversubscribe->isChecked();
+  opts.reportBindings = reportBindings && reportBindings->isChecked();
+  opts.displayMap = displayMap && displayMap->isChecked();
+  opts.tagOutput = tagOutput && tagOutput->isChecked();
+  opts.timestampOutput = timestampOutput && timestampOutput->isChecked();
+  opts.rawExtraFlags = customArgsEdit ? customArgsEdit->text().trimmed() : QString();
+  opts.targetBinary = targetExecEdit ? targetExecEdit->text().trimmed() : QString();
+  return opts;
+}
+}  // namespace
+
+QString ProjectWizard::getMpiLauncherFamily() const {
+  return m_launcherFamilyCombo ? m_launcherFamilyCombo->currentData().toString() : QStringLiteral("auto");
+}
+
+QString ProjectWizard::getMpiExtraFlags() const {
+  const auto opts = buildWizardOptions(m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
+                                       m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,
+                                       m_oversubscribeCheck, m_reportBindingsCheck, m_displayMapCheck,
+                                       m_tagOutputCheck, m_timestampOutputCheck, m_customMpiArgsEdit,
+                                       m_targetExecEdit);
+  const auto effective = gridlock::core::MpiLauncherCommandBuilder::resolveEffectiveFamily(
+      opts.family, QStandardPaths::findExecutable(QStringLiteral("mpirun")));
+  return gridlock::core::MpiLauncherCommandBuilder::buildGlobalFlags(opts, effective).join(QLatin1Char(' '));
 }
 
 /**
@@ -171,30 +292,14 @@ QWizardPage *ProjectWizard::createMpiPage() {
  * @return Shell command line string.
  */
 QString ProjectWizard::getMpiLaunchCommand() const {
-  QStringList cmd;
-  cmd << "mpirun" << "-np" << QString::number(m_ranksBox->value());
-
-  // Append core binding flags if enabled.
-  if (m_bindToCoreCheck->isChecked()) cmd << "--bind-to" << "core";
-  if (m_mapByNodeCheck->isChecked()) cmd << "--map-by" << "node";
-  if (m_useHwThreadsCheck->isChecked()) cmd << "--use-hwthread-cpus";
-
-  // Append diagnostic and mapping flags.
-  if (m_oversubscribeCheck->isChecked()) cmd << "--oversubscribe";
-  if (m_reportBindingsCheck->isChecked()) cmd << "--report-bindings";
-  if (m_displayMapCheck->isChecked()) cmd << "--display-map";
-  if (m_tagOutputCheck->isChecked()) cmd << "--tag-output";
-  if (m_timestampOutputCheck->isChecked()) cmd << "--timestamp-output";
-
-  // Capture custom OpenMPI parameters (like -x ENV_VARS or --mca configs).
-  const QString customMpiArgs = m_customMpiArgsEdit->text().trimmed();
-  if (!customMpiArgs.isEmpty()) cmd << customMpiArgs;
-
-  // Add the target binary path when non-empty (excluding inferior execArgs so mpirun flags remain uncontaminated).
-  const QString targetBin = m_targetExecEdit->text().trimmed();
-  if (!targetBin.isEmpty()) cmd << targetBin;
-
-  return cmd.join(" ");
+  const auto opts = buildWizardOptions(m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
+                                       m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,
+                                       m_oversubscribeCheck, m_reportBindingsCheck, m_displayMapCheck,
+                                       m_tagOutputCheck, m_timestampOutputCheck, m_customMpiArgsEdit,
+                                       m_targetExecEdit);
+  const auto effective = gridlock::core::MpiLauncherCommandBuilder::resolveEffectiveFamily(
+      opts.family, QStandardPaths::findExecutable(QStringLiteral("mpirun")));
+  return gridlock::core::MpiLauncherCommandBuilder::buildLaunchCommand(opts, effective).join(QLatin1Char(' '));
 }
 
 /**

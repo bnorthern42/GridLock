@@ -81,12 +81,23 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
         tr("MPI launcher used when attaching the debugger to MPI ranks."));
     form->addRow(tr("MPI Executable:"), m_mpiExecEdit);
 
+    // MPI launcher dialect selector (Auto-detect, OpenMPI, MPICH / Intel MPI, Custom).
+    m_mpiLauncherFamilyCombo = new QComboBox(this);
+    m_mpiLauncherFamilyCombo->setObjectName(QStringLiteral("mpiLauncherFamilyCombo"));
+    m_mpiLauncherFamilyCombo->addItem(tr("Auto-detect (mpirun --version)"), QStringLiteral("auto"));
+    m_mpiLauncherFamilyCombo->addItem(tr("OpenMPI"), QStringLiteral("openmpi"));
+    m_mpiLauncherFamilyCombo->addItem(tr("MPICH / Intel MPI"), QStringLiteral("mpich"));
+    m_mpiLauncherFamilyCombo->addItem(tr("Custom (Raw Flags Only)"), QStringLiteral("custom"));
+    m_mpiLauncherFamilyCombo->setToolTip(
+        tr("Select how GridLock translates hostfile, node mapping, and oversubscription flags for your MPI launcher."));
+    form->addRow(tr("MPI Launcher Family:"), m_mpiLauncherFamilyCombo);
+
     // Forwarded MPI command line arguments.
     m_mpiArgsEdit = new QLineEdit(this);
-    m_mpiArgsEdit->setPlaceholderText(QStringLiteral("--oversubscribe"));
+    m_mpiArgsEdit->setPlaceholderText(QStringLiteral("e.g. --oversubscribe (OpenMPI) or raw launcher flags"));
     m_mpiArgsEdit->setToolTip(
-        tr("Extra flags forwarded to the MPI launcher on every debug session."));
-    form->addRow(tr("MPI Args:"), m_mpiArgsEdit);
+        tr("Extra or raw launcher flags forwarded to the MPI launcher on every debug session."));
+    form->addRow(tr("MPI Raw / Extra Flags:"), m_mpiArgsEdit);
 
     // Initial rank allocation count.
     m_rankBox = new QSpinBox(this);
@@ -129,6 +140,9 @@ QString DebuggerSettingsPage::clangdPath() const { return m_clangdPathEdit->text
 QString DebuggerSettingsPage::dapAdapterPath() const { return m_dapAdapterEdit->text(); }
 QString DebuggerSettingsPage::gdbPath() const { return m_gdbPathEdit->text(); }
 QString DebuggerSettingsPage::mpiExecutable() const { return m_mpiExecEdit->text(); }
+QString DebuggerSettingsPage::mpiLauncherFamily() const {
+    return m_mpiLauncherFamilyCombo ? m_mpiLauncherFamilyCombo->currentData().toString() : QStringLiteral("auto");
+}
 QString DebuggerSettingsPage::mpiArgs() const { return m_mpiArgsEdit->text(); }
 int DebuggerSettingsPage::defaultRanks() const { return m_rankBox->value(); }
 bool DebuggerSettingsPage::trapFpe() const { return m_trapFpeCheck->isChecked(); }
@@ -162,6 +176,10 @@ void DebuggerSettingsPage::loadFromSettings() {
     }
     m_gdbPathEdit->setText(effectiveGdb.isEmpty() ? ds.gdbPath : effectiveGdb);
     m_mpiExecEdit->setText(ds.mpiExecutable);
+    if (m_mpiLauncherFamilyCombo) {
+        const int idx = m_mpiLauncherFamilyCombo->findData(ds.mpiLauncherFamily);
+        m_mpiLauncherFamilyCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
     m_mpiArgsEdit->setText(ds.mpiArgs);
     m_rankBox->setValue(ds.defaultRanks);
     m_trapFpeCheck->setChecked(ds.trapFpe);

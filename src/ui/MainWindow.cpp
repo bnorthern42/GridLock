@@ -397,14 +397,13 @@ void MainWindow::setupMenu() {
             ps.targetArguments = dialog.getExecutableArguments().trimmed();
             ps.programArguments = ps.targetArguments.toStdString();
             ps.mpiRanks = dialog.getRanks();
-            QString pureMpiArgs = dialog.getMpiLaunchCommand();
-            pureMpiArgs.remove(QStringLiteral("mpirun ")).remove(QStringLiteral("-np %1").arg(dialog.getRanks())).remove(dialog.getTargetBinary());
-            ps.mpiArgs = pureMpiArgs.simplified();
+            ps.mpiArgs = dialog.getMpiExtraFlags();
             gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
 
             auto dbgSettings = gridlock::core::ConfigManager::instance().getDebuggerSettings();
             dbgSettings.mpiExecutable = "mpirun"; dbgSettings.defaultRanks = dialog.getRanks();
             dbgSettings.mpiArgs = ps.mpiArgs;
+            dbgSettings.mpiLauncherFamily = dialog.getMpiLauncherFamily();
             gridlock::core::ConfigManager::instance().saveDebuggerSettings(dbgSettings);
 
             if (m_coordinator) startDebuggingSession(dialog.getTargetBinary(), dialog.getRanks());

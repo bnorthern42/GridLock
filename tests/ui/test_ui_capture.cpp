@@ -7,6 +7,8 @@
  */
 
 #include "test_ui.hpp"
+#include "../../src/core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
+#include "../../src/ui/dialogs/project/ProjectWizard.hpp"
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
@@ -697,4 +699,84 @@ void TestMainWindowUI::testGdbInitOptInFlagAndPreferencesToggle() {
     }
     QVERIFY(!cfg.getDebuggerSettings().loadUserGdbInit);
     QVERIFY(gridlock::GdbRankCoordinator::buildGdbBaseArgs(cfg.getLoadUserGdbInit()).contains(QStringLiteral("--nx")));
+}
+
+void TestMainWindowUI::testMpiLauncherFamilyClassificationAndFlags() {
+    using namespace gridlock::core;
+
+    // 1. Version string classification across OpenMPI, PRRTE, MPICH Hydra, Intel MPI, and unknown fallback.
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("mpirun (Open MPI) 4.1.6\nReport bugs to https://www.open-mpi.org/")),
+             MpiLauncherFamily::OpenMpi);
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("prterun (PRRTE) 3.0.4")),
+             MpiLauncherFamily::OpenMpi);
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("HYDRA build details:\n    Version: 4.2.1\n    Release Date: ...")),
+             MpiLauncherFamily::MpichOrIntel);
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("Intel(R) MPI Library for Linux* OS, Version 2021.12 Build 20240213")),
+             MpiLauncherFamily::MpichOrIntel);
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("unknown custom wrapper 1.0")),
+             MpiLauncherFamily::OpenMpi);
+
+    // 2. Binary probe auto-detection via executable shims.
+    QTemporaryDir shimDir;
+    QVERIFY(shimDir.isValid());
+    auto writeShim = [&](const QString& name, const QString& body) {
+        const QString p = shimDir.filePath(name);
+        QFile f(p);
+        const bool ok = f.open(QIODevice::WriteOnly | QIODevice::Text) && f.write(body.toUtf8()) >= 0;
+        f.close();
+        return (ok && QFile::setPermissions(p, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) ? p : QString();
+    };
+    const QString fakeOmpi = writeShim(QStringLiteral("mpirun_ompi"), QStringLiteral("#!/bin/sh\necho 'mpirun (Open MPI) 5.0.3'\n"));
+    const QString fakeHydra = writeShim(QStringLiteral("mpirun_hydra"), QStringLiteral("#!/bin/sh\necho 'HYDRA build details: MPICH 4.2.0'\n"));
+    QVERIFY(!fakeOmpi.isEmpty() && !fakeHydra.isEmpty());
+    QCOMPARE(MpiLauncherCommandBuilder::resolveEffectiveFamily(MpiLauncherFamily::Auto, fakeOmpi), MpiLauncherFamily::OpenMpi);
+    QCOMPARE(MpiLauncherCommandBuilder::resolveEffectiveFamily(MpiLauncherFamily::Auto, fakeHydra), MpiLauncherFamily::MpichOrIntel);
+
+    // 3. Flag translation: OpenMPI vs MPICH/Intel MPI vs Custom raw escape hatch.
+    MpiLaunchOptions opts;
+    opts.ranks = 4;
+    opts.hostfile = QStringLiteral("/etc/hosts.mpi");
+    opts.mapByNode = true;
+    opts.tagOutput = true;
+    opts.oversubscribe = true;
+    opts.rawExtraFlags = QStringLiteral("--oversubscribe --custom-arg=1");
+    opts.targetBinary = QStringLiteral("./solver");
+
+    const QStringList ompiCmd = MpiLauncherCommandBuilder::buildLaunchCommand(opts, MpiLauncherFamily::OpenMpi);
+    QVERIFY(ompiCmd.contains(QStringLiteral("-np")) && ompiCmd.contains(QStringLiteral("--hostfile")) &&
+            ompiCmd.contains(QStringLiteral("--map-by")) && ompiCmd.contains(QStringLiteral("--tag-output")) &&
+            ompiCmd.contains(QStringLiteral("--oversubscribe")) && ompiCmd.contains(QStringLiteral("--custom-arg=1")));
+
+    const QStringList mpichCmd = MpiLauncherCommandBuilder::buildLaunchCommand(opts, MpiLauncherFamily::MpichOrIntel);
+    QVERIFY(mpichCmd.contains(QStringLiteral("-n")) && mpichCmd.contains(QStringLiteral("-f")) &&
+            mpichCmd.contains(QStringLiteral("-ppn")) && mpichCmd.contains(QStringLiteral("-l")) &&
+            mpichCmd.contains(QStringLiteral("--custom-arg=1")));
+    QVERIFY(!mpichCmd.contains(QStringLiteral("--oversubscribe")) && !mpichCmd.contains(QStringLiteral("--hostfile")) &&
+            !mpichCmd.contains(QStringLiteral("--map-by")) && !mpichCmd.contains(QStringLiteral("--tag-output")));
+
+    MpiLaunchOptions customOpts = opts;
+    customOpts.rawExtraFlags = QStringLiteral("-N 2 --ntasks-per-node=2 --cpu-bind=cores");
+    const QStringList customCmd = MpiLauncherCommandBuilder::buildLaunchCommand(customOpts, MpiLauncherFamily::Custom);
+    QCOMPARE(customCmd, (QStringList{QStringLiteral("mpirun"), QStringLiteral("-N"), QStringLiteral("2"),
+                                     QStringLiteral("--ntasks-per-node=2"), QStringLiteral("--cpu-bind=cores"),
+                                     QStringLiteral("./solver")}));
+
+    // 4. ProjectWizard family combo + live command preview updates across presets.
+    gridlock::ui::dialogs::ProjectWizard wiz;
+    auto* famCombo = wiz.findChild<QComboBox*>(QStringLiteral("wizardLauncherFamilyCombo"));
+    auto* hostEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardHostfileEdit"));
+    auto* rawEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardCustomMpiArgsEdit"));
+    auto* prevEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardCommandPreviewEdit"));
+    QVERIFY(famCombo && hostEdit && rawEdit && prevEdit);
+    hostEdit->setText(QStringLiteral("nodes.txt"));
+    famCombo->setCurrentIndex(famCombo->findData(QStringLiteral("mpich")));
+    QVERIFY(wiz.getMpiLaunchCommand().contains(QStringLiteral("-n 4")) &&
+            wiz.getMpiLaunchCommand().contains(QStringLiteral("-f nodes.txt")) &&
+            !wiz.getMpiLaunchCommand().contains(QStringLiteral("--oversubscribe")));
+    QCOMPARE(prevEdit->text(), wiz.getMpiLaunchCommand());
+
+    rawEdit->setText(QStringLiteral("--custom-flag 42"));
+    famCombo->setCurrentIndex(famCombo->findData(QStringLiteral("custom")));
+    QCOMPARE(wiz.getMpiExtraFlags(), QStringLiteral("--custom-flag 42"));
+    QCOMPARE(prevEdit->text(), QStringLiteral("mpirun --custom-flag 42"));
 }

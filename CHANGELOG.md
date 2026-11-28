@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Implementation-Aware MPI Launcher Presets & Raw-Flags Escape Hatch (`MpiLauncherCommandBuilder`, `GdbRankCoordinator`, `ProjectWizard`, `DebuggerSettingsPage`, `ConfigManager`, `tests/ui/test_ui_capture.cpp`)**:
+  - Added `MpiLauncherCommandBuilder` supporting `Auto` (cached `mpirun --version` classification for OpenMPI/OpenRTE/PRRTE vs. MPICH Hydra/Intel MPI), `OpenMPI`, `MPICH / Intel MPI` (`-n`, `-f`, `-ppn 1`, `-l`, omitting `--oversubscribe`), and `Custom` (raw flags only without injected OpenMPI/Hydra switches).
+  - Exposed **Launcher Family** selectors in `ProjectWizard` (with live command preview and optional hostfile) and **Preferences -> Debugger**, persisted under `debugger/mpi_launcher_family` in `QSettings`.
 - **Opt-In User `.gdbinit` / Python Pretty-Printer Loading (`ConfigManager`, `DebuggerSettingsPage`, `PreferencesDialog`, `GdbRankCoordinator`, `tests/core/test_config.cpp`, `tests/ui/test_ui_capture.cpp`)**:
   - Added a persisted `DebuggerSettings::loadUserGdbInit` setting (default `false` in `QSettings` under `debugger/load_user_gdbinit`) and a **Load user .gdbinit / Python pretty-printers** checkbox in **Preferences -> Debugger** with a tooltip documenting the `--nx` safety default.
   - Routed all GDB launch and attach invocations in `GdbRankCoordinator` through `GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit)` so `--nx` remains enabled by default and is omitted only when explicitly opted in.

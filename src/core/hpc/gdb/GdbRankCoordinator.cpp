@@ -4,6 +4,7 @@
  */
 
 #include "GdbRankCoordinator.hpp"
+#include "MpiLauncherCommandBuilder.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -494,7 +495,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   for (const QString& pair : hs.envVars.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
     if (const int eq = pair.indexOf(QLatin1Char('=')); eq > 0) env.insert(pair.left(eq).trimmed(), pair.mid(eq + 1).trimmed());
 
-  QStringList mpiArgs;
+  QStringList userMpiTokens;
   const QStringList rawMpiTokens = QProcess::splitCommand(customMpiArgs);
   for (int ti = 0; ti < rawMpiTokens.size(); ++ti) {
     const QString& tok = rawMpiTokens[ti];
@@ -504,7 +505,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       if (eq > 0) env.insert(kv.left(eq).trimmed(), kv.mid(eq + 1).trimmed());
       continue;
     }
-    mpiArgs << tok;
+    userMpiTokens << tok;
   }
   if (env.value(QStringLiteral("OMP_NUM_THREADS")).trimmed().isEmpty() && !customMpiArgs.contains(QStringLiteral("OMP_NUM_THREADS")))
     env.insert(QStringLiteral("OMP_NUM_THREADS"), QString::number(qMax(1, QThread::idealThreadCount() / qMax(1, rankCount))));
@@ -572,9 +573,19 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   static std::atomic<int> s_sessionSeq{1};
   m_fifoTempDir = QStringLiteral("/tmp/gridlock_mi_%1_%2").arg(QCoreApplication::applicationPid()).arg(s_sessionSeq.fetch_add(1));
   QDir().mkpath(m_fifoTempDir);
-  if (!mpiArgs.contains(QStringLiteral("--oversubscribe")) && mpiBin.contains(QStringLiteral("openmpi"))) mpiArgs << QStringLiteral("--oversubscribe");
-  if (!hs.hostsFile.isEmpty()) mpiArgs << QStringLiteral("--hostfile") << hs.hostsFile;
-  if (hs.strictAffinity) mpiArgs << QStringLiteral("--map-by") << QStringLiteral("node");
+  const auto configuredFamily = core::mpiLauncherFamilyFromKey(ds.mpiLauncherFamily);
+  const auto effectiveFamily = core::MpiLauncherCommandBuilder::resolveEffectiveFamily(configuredFamily, mpiBin);
+  core::MpiLaunchOptions launchOpts;
+  launchOpts.family = effectiveFamily;
+  launchOpts.launcherExecutable = mpiBin;
+  launchOpts.ranks = rankCount;
+  launchOpts.hostfile = hs.hostsFile;
+  launchOpts.mapByNode = hs.strictAffinity;
+  launchOpts.oversubscribe = (effectiveFamily == core::MpiLauncherFamily::OpenMpi &&
+                              mpiBin.contains(QStringLiteral("openmpi"), Qt::CaseInsensitive));
+  launchOpts.rawExtraFlags = userMpiTokens.join(QLatin1Char(' '));
+  QStringList mpiArgs = core::MpiLauncherCommandBuilder::buildGlobalFlags(launchOpts, effectiveFamily);
+  const QString perRankFlag = core::MpiLauncherCommandBuilder::rankCountFlag(effectiveFamily);
   for (int i = 0; i < rankCount; ++i) {
     const QString inFifo = QStringLiteral("%1/r%2.in").arg(m_fifoTempDir).arg(i), outFifo = QStringLiteral("%1/r%2.out").arg(m_fifoTempDir).arg(i);
     ::mkfifo(inFifo.toUtf8().constData(), 0600); ::mkfifo(outFifo.toUtf8().constData(), 0600);
@@ -588,7 +599,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     }
     m_processes.push_back(std::move(rp));
     if (i > 0) mpiArgs << QStringLiteral(":");
-    mpiArgs << QStringLiteral("-np") << QStringLiteral("1") << QStringLiteral("/bin/sh") << QStringLiteral("-c")
+    mpiArgs << perRankFlag << QStringLiteral("1") << QStringLiteral("/bin/sh") << QStringLiteral("-c")
             << QStringLiteral("in=\"$1\"; out=\"$2\"; shift 2; exec \"$@\" <\"$in\" >\"$out\" 2>&1")
             << QStringLiteral("sh") << inFifo << outFifo << gdbPath << buildGdbBaseArgs(ds.loadUserGdbInit);
     if (!splitExecArgs.isEmpty()) mpiArgs << QStringLiteral("--args") << executable << splitExecArgs; else mpiArgs << executable;

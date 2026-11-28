@@ -57,6 +57,8 @@ DebuggerSettings ConfigManager::getDebuggerSettings() const {
   ds.defaultRanks = s.value("debugger/default_ranks", tomlRanks).toInt();
   ds.trapFpe = s.value("debugger/trap_fpe", false).toBool();
   ds.loadUserGdbInit = s.value("debugger/load_user_gdbinit", false).toBool();
+  ds.mpiLauncherFamily = s.value("debugger/mpi_launcher_family", "auto").toString().trimmed().toLower();
+  if (ds.mpiLauncherFamily.isEmpty()) ds.mpiLauncherFamily = QStringLiteral("auto");
 
   if (ds.defaultRanks < 1) {
     ds.defaultRanks = 1;
@@ -73,6 +75,8 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
   s.setValue("debugger/default_ranks", qMax(1, ds.defaultRanks));
   s.setValue("debugger/trap_fpe", ds.trapFpe);
   s.setValue("debugger/load_user_gdbinit", ds.loadUserGdbInit);
+  s.setValue("debugger/mpi_launcher_family",
+             ds.mpiLauncherFamily.trimmed().isEmpty() ? QStringLiteral("auto") : ds.mpiLauncherFamily.trimmed().toLower());
   s.sync();
 }
 

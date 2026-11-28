@@ -671,9 +671,11 @@ void TestConfig::testLoadUserGdbInitPersistence() {
 
     // Opting back out persists false cleanly.
     updated.loadUserGdbInit = false;
+    updated.mpiLauncherFamily = QStringLiteral("mpich");
     mgr.saveDebuggerSettings(updated);
     QVERIFY(!mgr.getDebuggerSettings().loadUserGdbInit);
     QVERIFY(!mgr.getLoadUserGdbInit());
+    QCOMPARE(mgr.getDebuggerSettings().mpiLauncherFamily, QStringLiteral("mpich"));
 }
 
 QTEST_MAIN(TestConfig)

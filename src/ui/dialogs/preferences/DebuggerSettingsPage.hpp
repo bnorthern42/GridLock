@@ -6,6 +6,7 @@
 #pragma once
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QString>
@@ -27,6 +28,7 @@ public:
     QString dapAdapterPath() const;
     QString gdbPath() const;
     QString mpiExecutable() const;
+    QString mpiLauncherFamily() const;
     QString mpiArgs() const;
     int defaultRanks() const;
     bool trapFpe() const;
@@ -39,6 +41,7 @@ private:
     QLineEdit* m_dapAdapterEdit = nullptr;
     QLineEdit* m_gdbPathEdit = nullptr;
     QLineEdit* m_mpiExecEdit = nullptr;
+    QComboBox* m_mpiLauncherFamilyCombo = nullptr;
     QLineEdit* m_mpiArgsEdit = nullptr;
     QSpinBox* m_rankBox = nullptr;
     QCheckBox* m_trapFpeCheck = nullptr;

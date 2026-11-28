@@ -237,5 +237,8 @@ private slots:
 
     /** @brief Verifies GdbRankCoordinator::buildGdbBaseArgs --nx default/opt-in behavior and Preferences -> Debugger checkbox round-trip. */
     void testGdbInitOptInFlagAndPreferencesToggle();
+
+    /** @brief Verifies MpiLauncherCommandBuilder version classification, OpenMPI vs MPICH/Intel vs Custom flags, and ProjectWizard preview. */
+    void testMpiLauncherFamilyClassificationAndFlags();
 };
 
