@@ -15,6 +15,8 @@ Beyond standard stepping and breakpoints, GridLock detects MPI collective mismat
 
 [Download](#getting-started) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
+> **Beta Status (`0.9.x` / `0.10.x`):** GridLock is in active beta on the road to an eventual `v1.0` stable release. Core workflows are usable today, but rough edges and cluster-specific quirks may still occur across different GDB, MPI, and Slurm environments. Feedback, bug reports, and exported sanitized GDB/MI traces are very welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ---
 
 ![GridLock workspace overview](docs/screenshots/workspace_overview.png)
@@ -190,7 +192,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro pa
 
 ## Roadmap
 
-Pre-`v1.0.0` work prioritizes multi-MPI launcher support (OpenMPI, MPICH, Intel MPI), Slurm workflow hardening, golden GDB/MI regression fixtures, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
+During the `0.9.x` / `0.10.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 

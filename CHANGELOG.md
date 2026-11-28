@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Updated `ArrayPlotDialog`, `ArrayPlotCanvas`, and `TensorSliceTableModel` to display a live `Fortran (1-based, column-major)` / `C/C++ (0-based, row-major)` badge, switch offset spinboxes and table headers to 1-based bounds on Fortran frames, parse Fortran `(start:end)` and `(r1:r2, c1:c2)` slices, and render 2D heatmaps and tensor tables in column-major order.
 
 ### Changed
+- **Beta Status Notice & `v1.0` Stabilization Focus (`README.md`)**:
+  - Added a high-visibility **Beta Status (`0.9.x` / `0.10.x`)** notice near the top of `README.md` inviting cluster feedback and sanitized GDB/MI traces, and aligned the Roadmap section with the current stabilization focus toward `v1.0`.
 - **Optional `Qt6::Sql` Meson Feature for Minimal Headless Cluster Builds (`meson_options.txt`, `meson.build`, `DocsetManager`, `TerminalDocsetsPages`, `tests/core/test_docset.cpp`, `docs/Stability-Audit.md`)**:
   - Added the `-Dsql=auto|enabled|disabled` Meson feature option gating `Qt6::Sql` (`GRIDLOCK_HAS_QT_SQL`) so minimal HPC builds without `qt6-qtsql` compile and pass all tests cleanly.
   - Guarded SQLite `.docset` indexing in `DocsetManager` behind `GRIDLOCK_HAS_QT_SQL` while preserving built-in offline MPI/ABI/x86_64/man-page manuals and surfacing a clear disabled-state status message in Preferences -> Docsets.
