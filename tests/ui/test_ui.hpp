@@ -246,5 +246,8 @@ private slots:
 
     /** @brief Verifies unsaved editor buffer guards across workspace switch, split re-orientation, companion seeding, and plugin self-restart. */
     void testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart();
+
+    /** @brief Verifies modified editor tabs flush to disk before ensureTargetBinaryCompiled(), buildTargetWorkflow(), and rebuildTargetWorkflow(). */
+    void testAutoSaveModifiedTabsBeforeCompilation();
 };
 

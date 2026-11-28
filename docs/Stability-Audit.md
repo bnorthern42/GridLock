@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `36c5901` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 2 Completed (`[x]`) | 23 Open Items (`[ ]`)** (`9 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 35 Completed (`[x]`) | 28 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `1e83582` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 3 Completed (`[x]`) | 22 Open Items (`[ ]`)** (`8 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 36 Completed (`[x]`) | 27 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **2 Completed (`[x]`) | 23 Open Findings (`[ ]`)** across 5 subsystem categories (**9 High**, **12 Medium**, **2 Low**).
+**Summary:** **3 Completed (`[x]`) | 22 Open Findings (`[ ]`)** across 5 subsystem categories (**8 High**, **12 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
-| **5.2 Docks, Tabs & Focus** | 1 | 4 | 0 | **5** |
+| **5.2 Docks, Tabs & Focus** | 0 | 4 | 0 | **4** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 3 | 2 | 0 | **5** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 2 | 3 | 0 | **5** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 2 | 1 | 0 | **3** |
-| **Total** | **9** | **12** | **2** | **23** |
+| **Total** | **8** | **12** | **2** | **22** |
 
 ---
 
@@ -221,11 +221,8 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Gated `MainWindow::switchWorkspaceDirectory()` (`src/ui/mainwindow/MainWindowBuild.cpp`), `MainWindowPlugins.cpp` (`restartBtn`), and `PluginSettingsPage::triggerRestartNow()` with `confirmCloseAllModifiedTabs()`.
   - Updated `EditorTabManager::splitEditor()` (`src/ui/EditorTabManager.cpp`) to prompt via `promptUnsavedDecision()` before replacing a modified `m_secondaryEditorView` and to seed companion/split views from any already-open primary tab's in-memory text and modified state instead of stale disk bytes, with headless UI regression coverage in `TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart`.
 
-- [ ] **[High] Auto-save or prompt on modified editor tabs before `Build Target` / `Run Target` compilation**:
-  - **Locations:** `src/ui/MainWindowBuild.cpp:234-265`, `src/ui/MainWindowBuild.cpp:420-446`, `src/ui/MainWindowToolbar.cpp:305-310`.
-  - **Symptom & Reproduction:** Edit an open C/C++ or Fortran source file (adding lines above a breakpoint) without pressing `Ctrl+S`, then click **Run Target** or press `Ctrl+B` (**Build Target**). Single-file builds skip compilation completely when an older binary exists (`binInfo.lastModified() >= srcInfo.lastModified()` on disk), and Meson/CMake builds compile stale disk sources, causing GDB breakpoints and execution PC markers to land on the wrong lines.
-  - **Root Cause:** `EditorTabManager::saveAllModifiedTabs()` is only invoked by `File -> Save All` (`MainWindow.cpp:437`); neither `ensureTargetBinaryCompiled()`, `buildTargetWorkflow()`, nor `rebuildTargetWorkflow()` flushes modified editor tabs to disk prior to timestamp comparison or build invocation.
-  - **Remediation Plan:** Flush `m_editorTabManager->saveAllModifiedTabs()` (or prompt according to a save-before-build preference) at the entry of `ensureTargetBinaryCompiled()`, `buildTargetWorkflow()`, and `rebuildTargetWorkflow()`.
+- [x] **[High] Auto-save or prompt on modified editor tabs before `Build Target` / `Run Target` compilation** (Completed):
+  - Added `MainWindow::flushModifiedEditorsBeforeBuild()` (`src/ui/mainwindow/MainWindowBuild.cpp`) calling `EditorTabManager::saveAllModifiedTabs()` and aborting cleanly if any untitled or read-only modified buffer fails to save, invoked at the entry of `ensureTargetBinaryCompiled()`, `buildTargetWorkflow()`, and `rebuildTargetWorkflow()` before any mtime check or build dispatch, with headless regression coverage in `TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation`.
 
 - [ ] **[Medium] Wire mid-session tabs and split panes via `sourceViewCreated` and remove duplicate Call Stack context menu**:
   - **Locations:** `src/ui/MainWindowDebugger.cpp:169-196`, `src/ui/MainWindowDebugger.cpp:314-319`, `src/ui/EditorTabManager.cpp:93-106`, `src/ui/EditorTabManager.cpp:410-468`, `src/ui/docks/CallStackDockWidget.cpp:108-114`.

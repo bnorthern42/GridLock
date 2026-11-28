@@ -5,8 +5,10 @@
 
 #include "test_ui.hpp"
 
+#include <unistd.h>
 #include <utime.h>
 #include <algorithm>
+#include <ctime>
 #include <QtWidgets>
 #include <QtTest/QtTest>
 
@@ -392,5 +394,89 @@ void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
     qunsetenv("GRIDLOCK_DRY_RUN_SELF_RESTART");
 
     tabMgr->setUnsavedPromptHandler({});
+    mw.close();
+}
+
+void TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    const QString srcFile = wsDir.filePath(QStringLiteral("autosave_demo.cpp"));
+    const QString binFile = wsDir.filePath(QStringLiteral("autosave_demo"));
+    {
+        QFile f(srcFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("int main() { return 7; }\n");
+    }
+
+    gridlock::ui::MainWindow mw;
+    auto* tabMgr = mw.editorTabManager();
+    QVERIFY(tabMgr != nullptr);
+    QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
+    QVERIFY(mw.selectTargetByName(QStringLiteral("autosave_demo")) && mw.ensureTargetBinaryCompiled());
+    QVERIFY(QFileInfo::exists(binFile));
+
+    // Backdate source and binary mtimes so binInfo.lastModified() > srcInfo.lastModified() prior to edit.
+    const time_t now = std::time(nullptr);
+    utimbuf srcOld{now - 20, now - 20};
+    utimbuf binOld{now - 10, now - 10};
+    QCOMPARE(::utime(srcFile.toLocal8Bit().constData(), &srcOld), 0);
+    QCOMPARE(::utime(binFile.toLocal8Bit().constData(), &binOld), 0);
+    const QDateTime oldBinMtime = QFileInfo(binFile).lastModified();
+
+    // 1. Modify open editor buffer in memory without Ctrl+S; ensureTargetBinaryCompiled() must flush & recompile.
+    auto* ed = tabMgr->openFile(srcFile);
+    QVERIFY(ed != nullptr);
+    ed->setPlainText(QStringLiteral("int main() { return 42; }\n"));
+    ed->document()->setModified(true);
+    QVERIFY(tabMgr->hasModifiedTabs());
+    QVERIFY(mw.ensureTargetBinaryCompiled());
+    QVERIFY(!tabMgr->hasModifiedTabs());
+    QVERIFY(QFileInfo(srcFile).lastModified() > oldBinMtime);
+    {
+        QFile f(srcFile);
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(QString::fromUtf8(f.readAll()).contains(QStringLiteral("return 42;")));
+    }
+    {
+        QProcess runProc;
+        runProc.start(binFile, {});
+        QVERIFY(runProc.waitForFinished(5000));
+        QCOMPARE(runProc.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(runProc.exitCode(), 42);
+    }
+
+    // 2. Verify buildTargetWorkflow() and rebuildTargetWorkflow() also flush dirty tabs prior to build dispatch.
+    ed->setPlainText(QStringLiteral("int main() { return 19; }\n"));
+    ed->document()->setModified(true);
+    QVERIFY(mw.buildTargetWorkflow());
+    QVERIFY(!tabMgr->hasModifiedTabs());
+    {
+        QFile f(srcFile);
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(QString::fromUtf8(f.readAll()).contains(QStringLiteral("return 19;")));
+    }
+
+    ed->setPlainText(QStringLiteral("int main() { return 23; }\n"));
+    ed->document()->setModified(true);
+    QVERIFY(mw.rebuildTargetWorkflow());
+    QVERIFY(!tabMgr->hasModifiedTabs());
+    {
+        QFile f(srcFile);
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(QString::fromUtf8(f.readAll()).contains(QStringLiteral("return 23;")));
+    }
+
+    // 3. Verify read-only save failure aborts compilation cleanly rather than building stale disk bytes.
+    const auto origPerms = QFile::permissions(srcFile);
+    QVERIFY(QFile::setPermissions(srcFile, QFileDevice::ReadOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther));
+    ed->setPlainText(QStringLiteral("int main() { return 99; }\n"));
+    ed->document()->setModified(true);
+    const bool builtWhileReadOnly = mw.ensureTargetBinaryCompiled();
+    QVERIFY(QFile::setPermissions(srcFile, origPerms));
+    if (::geteuid() != 0) {
+        QVERIFY(!builtWhileReadOnly);
+        QVERIFY(tabMgr->hasModifiedTabs());
+    }
+    ed->document()->setModified(false);
     mw.close();
 }

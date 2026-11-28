@@ -230,8 +230,21 @@ QString MainWindow::activeTargetBinaryPath() const {
     return isCompilableCxxSource(srcInfo.suffix().toLower()) ? ensureWritableTutorialBinaryPath(srcInfo.absoluteFilePath()) : srcInfo.absoluteFilePath();
 }
 
+/** @brief Saves all modified primary and split editor tabs to disk prior to compilation. */
+bool MainWindow::flushModifiedEditorsBeforeBuild() {
+    if (!m_editorTabManager || !m_editorTabManager->hasModifiedTabs()) return true;
+    (void)m_editorTabManager->saveAllModifiedTabs();
+    if (!m_editorTabManager->hasModifiedTabs()) return true;
+    const QString msg = QStringLiteral("[Build Aborted] Failed to save modified editor buffer(s) before compilation (untitled or read-only).");
+    appendProgramOutput(-1, msg, true); flushProgramOutputBatch();
+    if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
+    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILD ABORTED"));
+    return false;
+}
+
 /** @brief Compiles the active C/C++ MPI target with `-g -O0` on-demand, sets `+x`, and validates executability before launch. */
 bool MainWindow::ensureTargetBinaryCompiled() {
+    if (!flushModifiedEditorsBeforeBuild()) return false;
     m_previewFixtureOnly = false; m_useRealBinaryTarget = true;
     QString srcPath = activeTargetSourcePath(), binPath = activeTargetBinaryPath();
     const QString binSibling = findSiblingSourceFile(binPath);
@@ -419,7 +432,7 @@ QString MainWindow::cleanCommandForPath(const QString& targetPath) const {
 
 /** @brief Switches BottomConsoleTabs to Terminal, dispatches the build command, and reloads SingleFileMPI ELF output. */
 bool MainWindow::buildTargetWorkflow() {
-    if (!m_terminalDock) return false;
+    if (!m_terminalDock || !flushModifiedEditorsBeforeBuild()) return false;
     const QString targetPath = activeTargetSourcePath(), buildSys = detectBuildSystem(targetPath), cmd = buildCommandForPath(targetPath);
     if (cmd.isEmpty()) return false;
     selectBottomToolGroup(QStringLiteral("Terminal")); if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
@@ -438,7 +451,7 @@ bool MainWindow::cleanTargetWorkflow() {
 
 /** @brief Switches BottomConsoleTabs to Terminal and dispatches a chained clean && build command. */
 bool MainWindow::rebuildTargetWorkflow() {
-    if (!m_terminalDock) return false;
+    if (!m_terminalDock || !flushModifiedEditorsBeforeBuild()) return false;
     const QString targetPath = activeTargetSourcePath(), buildSys = detectBuildSystem(targetPath), cleanCmd = cleanCommandForPath(targetPath), buildCmd = buildCommandForPath(targetPath);
     if (cleanCmd.isEmpty() || buildCmd.isEmpty()) return false;
     selectBottomToolGroup(QStringLiteral("Terminal")); if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);

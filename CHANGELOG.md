@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Flush Modified Editor Tabs Before Target Compilation (`MainWindow.hpp`, `MainWindowBuild.cpp`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
+  - Added `MainWindow::flushModifiedEditorsBeforeBuild()` calling `EditorTabManager::saveAllModifiedTabs()` (and aborting cleanly if any untitled or read-only modified buffer cannot be saved) at the entry of `ensureTargetBinaryCompiled()`, `buildTargetWorkflow()`, and `rebuildTargetWorkflow()` before mtime comparisons or build commands run.
+  - Added `TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation` verifying dirty-tab auto-save, fresh recompilation of modified sources, and clean abort on read-only save failure.
 - **Guard Unsaved Editor & Split Buffers Across Workspace Switches, Split Re-Orientation & Plugin Self-Restart (`EditorTabManager`, `MainWindowBuild`, `MainWindowPlugins`, `PluginSettingsPage`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
   - Gated `MainWindow::switchWorkspaceDirectory()`, the status-bar **Restart GridLock Now** button, and `PluginSettingsPage::triggerRestartNow()` with `EditorTabManager::confirmCloseAllModifiedTabs()` so unsaved edits cannot be silently discarded.
   - Updated `EditorTabManager::splitEditor()` to prompt via `promptUnsavedDecision()` before replacing a modified secondary split pane and to seed companion `.hpp`/`.cpp` splits from any already-open tab's in-memory text and modified state instead of stale disk bytes.

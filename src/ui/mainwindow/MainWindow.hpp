@@ -171,6 +171,8 @@ public:
     bool rebuildTargetWorkflow();
     /** @brief Selects an active target in `#toolbarTargetSelector` by name or path and syncs all views. */
     bool selectTargetByName(const QString& targetName);
+    /** @brief Flushes all modified primary and split editor buffers to disk before compilation. */
+    bool flushModifiedEditorsBeforeBuild();
     /** @brief Compiles the active C/C++ target on-demand with `-g -O0` and loads ELF64 + DWARF info. */
     bool ensureTargetBinaryCompiled();
     /** @brief Returns the resolved source file path for the currently active target. */
