@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Guard Unsaved Editor & Split Buffers Across Workspace Switches, Split Re-Orientation & Plugin Self-Restart (`EditorTabManager`, `MainWindowBuild`, `MainWindowPlugins`, `PluginSettingsPage`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
+  - Gated `MainWindow::switchWorkspaceDirectory()`, the status-bar **Restart GridLock Now** button, and `PluginSettingsPage::triggerRestartNow()` with `EditorTabManager::confirmCloseAllModifiedTabs()` so unsaved edits cannot be silently discarded.
+  - Updated `EditorTabManager::splitEditor()` to prompt via `promptUnsavedDecision()` before replacing a modified secondary split pane and to seed companion `.hpp`/`.cpp` splits from any already-open tab's in-memory text and modified state instead of stale disk bytes.
+  - Added `TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart` verifying workspace switch cancellation, companion-tab seeding, split re-orientation Save/Cancel handling, and restart confirmation.
 - **Prevent `Qt::WA_DeleteOnClose` + `exec()` Use-After-Free in `Manage Plugins...` and `openPreferences()` (`MainWindowPlugins.cpp`, `MainWindowNavigation.cpp`, `tests/ui/test_ui_plugins.cpp`, `docs/Stability-Audit.md`)**:
   - Replaced heap `new PreferencesDialog(this)` + `Qt::WA_DeleteOnClose` + `dlg->exec()` with stack-allocated `PreferencesDialog dlg(this); dlg.exec();` in both **Tools -> Plugins -> Manage Plugins...** and `MainWindow::openPreferences()`, eliminating dialog destruction while `exec()` is unwinding on close.
   - Added headless UI regression test `TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf` verifying clean modal close and stack destruction for both entry points.

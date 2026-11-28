@@ -313,3 +313,84 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     gridlockVerifyPluginSubsystemUi(mw);
     mw.close();
 }
+
+void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
+    QTemporaryDir wsA;
+    QTemporaryDir wsB;
+    QVERIFY(wsA.isValid() && wsB.isValid());
+    const QString hppPath = wsA.filePath(QStringLiteral("pair.hpp"));
+    const QString cppPath = wsA.filePath(QStringLiteral("pair.cpp"));
+    const QString wsBFile = wsB.filePath(QStringLiteral("other.cpp"));
+    {
+        QFile fh(hppPath); QVERIFY(fh.open(QIODevice::WriteOnly | QIODevice::Text)); fh.write("// disk header\n");
+        QFile fc(cppPath); QVERIFY(fc.open(QIODevice::WriteOnly | QIODevice::Text)); fc.write("// disk source\n");
+        QFile fo(wsBFile); QVERIFY(fo.open(QIODevice::WriteOnly | QIODevice::Text)); fo.write("int main() { return 0; }\n");
+    }
+
+    gridlock::ui::MainWindow mw;
+    auto* tabMgr = mw.editorTabManager();
+    QVERIFY(tabMgr != nullptr);
+    QVERIFY(mw.switchWorkspaceDirectory(wsA.path()));
+    const QString canonWsA = mw.activeWorkspaceDirectory();
+    QVERIFY(!canonWsA.isEmpty());
+
+    // 1. Companion-file split seeds from open primary tab's in-memory text instead of stale disk bytes.
+    auto* hdrView = tabMgr->openFile(hppPath);
+    auto* srcView = tabMgr->openFile(cppPath);
+    QVERIFY(hdrView != nullptr && srcView != nullptr);
+    hdrView->appendPlainText(QStringLiteral("// unsaved header edit"));
+    QVERIFY(hdrView->document()->isModified());
+    tabMgr->setCurrentWidget(srcView);
+    tabMgr->splitEditor(Qt::Horizontal);
+    QVERIFY(tabMgr->isSplitActive() && tabMgr->secondaryEditorView() != nullptr);
+    QVERIFY(tabMgr->secondaryEditorView()->toPlainText().contains(QStringLiteral("// unsaved header edit")));
+    QVERIFY(tabMgr->secondaryEditorView()->document()->isModified());
+
+    // 2. Cancelling unsaved prompt aborts split re-orientation and preserves secondary buffer edits.
+    int promptCount = 0;
+    tabMgr->secondaryEditorView()->appendPlainText(QStringLiteral("// secondary edit"));
+    tabMgr->setUnsavedPromptHandler([&](const QString&) { ++promptCount; return QMessageBox::Cancel; });
+    tabMgr->splitEditor(Qt::Vertical);
+    QCOMPARE(promptCount, 1);
+    QCOMPARE(tabMgr->splitOrientation(), Qt::Horizontal);
+    QVERIFY(tabMgr->secondaryEditorView()->toPlainText().contains(QStringLiteral("// secondary edit")));
+
+    // Saving on split re-orientation flushes edits to disk and completes the orientation switch.
+    tabMgr->setUnsavedPromptHandler([&](const QString&) { ++promptCount; return QMessageBox::Save; });
+    tabMgr->splitEditor(Qt::Vertical);
+    QCOMPARE(promptCount, 2);
+    QCOMPARE(tabMgr->splitOrientation(), Qt::Vertical);
+    {
+        QFile fh(hppPath); QVERIFY(fh.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(QString::fromUtf8(fh.readAll()).contains(QStringLiteral("// secondary edit")));
+    }
+
+    // 3. Cancelling unsaved prompt aborts switchWorkspaceDirectory() without losing buffer or workspace.
+    srcView->appendPlainText(QStringLiteral("// dirty workspace edit"));
+    QVERIFY(srcView->document()->isModified());
+    promptCount = 0;
+    tabMgr->setUnsavedPromptHandler([&](const QString&) { ++promptCount; return QMessageBox::Cancel; });
+    QVERIFY(!mw.switchWorkspaceDirectory(wsB.path()));
+    QCOMPARE(promptCount, 1);
+    QCOMPARE(mw.activeWorkspaceDirectory(), canonWsA);
+    QVERIFY(srcView->toPlainText().contains(QStringLiteral("// dirty workspace edit")));
+
+    // 4. Cancelling unsaved prompt aborts plugin self-restart; Discarding allows dry-run self-restart.
+    auto* restartBtn = mw.findChild<QPushButton*>(QStringLiteral("mainWindowRestartGridLockBtn"));
+    QVERIFY(restartBtn != nullptr);
+    qputenv("GRIDLOCK_DRY_RUN_SELF_RESTART", "1");
+    qApp->setProperty("gridlock_restart_triggered", false);
+    promptCount = 0;
+    restartBtn->click();
+    QCOMPARE(promptCount, 1);
+    QVERIFY(!qApp->property("gridlock_restart_triggered").toBool());
+
+    tabMgr->setUnsavedPromptHandler([&](const QString&) { ++promptCount; return QMessageBox::Discard; });
+    restartBtn->click();
+    QVERIFY(promptCount >= 2);
+    QVERIFY(qApp->property("gridlock_restart_triggered").toBool());
+    qunsetenv("GRIDLOCK_DRY_RUN_SELF_RESTART");
+
+    tabMgr->setUnsavedPromptHandler({});
+    mw.close();
+}

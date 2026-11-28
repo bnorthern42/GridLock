@@ -35,6 +35,7 @@
 #include "../../../core/plugins/PluginInstaller.hpp"
 #include "../../../core/plugins/PluginManager.hpp"
 #include "../../../core/plugins/PluginManifest.hpp"
+#include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 
 namespace gridlock::ui {
@@ -771,6 +772,10 @@ bool PluginSettingsPage::applyChanges() {
 }
 
 void PluginSettingsPage::triggerRestartNow() {
+  if (MainWindow* mw = resolveMainWindow();
+      mw != nullptr && mw->editorTabManager() != nullptr && !mw->editorTabManager()->confirmCloseAllModifiedTabs()) {
+    return;
+  }
   if (auto* dlg = qobject_cast<QDialog*>(window())) (void)QMetaObject::invokeMethod(dlg, "apply");
   else (void)applyChanges();
   if (MainWindow* mw = resolveMainWindow(); mw != nullptr && !mw->activeWorkspaceDirectory().isEmpty()) mw->saveSession(false);

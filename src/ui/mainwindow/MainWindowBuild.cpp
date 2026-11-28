@@ -316,6 +316,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (!dir.exists()) return false;
     const QFileInfo dirInfo(dir.absolutePath());
     const QString resolvedDir = !dirInfo.canonicalFilePath().isEmpty() ? dirInfo.canonicalFilePath() : QDir::cleanPath(dirInfo.absoluteFilePath());
+    if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) return false;
     struct ReentrancyGuard { bool& flag; ~ReentrancyGuard() { flag = false; } } guard{m_switchingWorkspace};
     m_switchingWorkspace = true; m_sessionRestoredEmptyBps = false;
     if (!m_activeWorkspaceDir.isEmpty()) saveSession(false);

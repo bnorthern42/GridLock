@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `e24bca0` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 1 Completed (`[x]`) | 24 Open Items (`[ ]`)** (`10 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 34 Completed (`[x]`) | 29 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `36c5901` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 2 Completed (`[x]`) | 23 Open Items (`[ ]`)** (`9 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 35 Completed (`[x]`) | 28 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **1 Completed (`[x]`) | 24 Open Findings (`[ ]`)** across 5 subsystem categories (**10 High**, **12 Medium**, **2 Low**).
+**Summary:** **2 Completed (`[x]`) | 23 Open Findings (`[ ]`)** across 5 subsystem categories (**9 High**, **12 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
-| **5.2 Docks, Tabs & Focus** | 2 | 4 | 0 | **6** |
+| **5.2 Docks, Tabs & Focus** | 1 | 4 | 0 | **5** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 3 | 2 | 0 | **5** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 2 | 3 | 0 | **5** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 2 | 1 | 0 | **3** |
-| **Total** | **10** | **12** | **2** | **24** |
+| **Total** | **9** | **12** | **2** | **23** |
 
 ---
 
@@ -217,11 +217,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 ### 5.2 Docks, Tabs & Focus
 
-- [ ] **[High] Guard unsaved editor buffers across workspace switches, split re-orientation, and plugin self-restart**:
-  - **Locations:** `src/ui/MainWindowBuild.cpp:328`, `src/ui/EditorTabManager.cpp:297-305`, `src/ui/EditorTabManager.cpp:429-453`, `src/ui/MainWindowPlugins.cpp:570-582`.
-  - **Symptom & Reproduction:** Modify an open source tab or the secondary split editor (`View -> Split Editor Right`) without saving, then trigger **File -> Open Workspace...**, **File -> Recent Sessions**, **File -> New Project...**, **View -> Split Editor Down**, or **Restart GridLock Now** (`MainWindowPlugins.cpp:570`). All unsaved edits are silently destroyed with zero confirmation prompt. In addition, splitting a file whose companion `.hpp`/`.cpp` is open with unsaved edits loads stale disk contents into an isolated `QTextDocument`, so saving both panes clobbers edits on disk.
-  - **Root Cause:** `confirmCloseAllModifiedTabs()` is only called in `MainWindow::closeEvent()` (`MainWindowLifecycle.cpp:325`). `switchWorkspaceDirectory()` calls `clearAllTabs()` (`EditorTabManager.cpp:297-305`), which forces `m_secondaryEditorView->document()->setModified(false)` and closes all tabs unchecked; `splitEditor()` (`lines 429-453`) overwrites `m_secondaryEditorView` without a dirty check and reads companion files from disk; and `restartBtn` (`MainWindowPlugins.cpp:581`) calls `QCoreApplication::quit()`, bypassing `closeEvent()`.
-  - **Remediation Plan:** Gate `switchWorkspaceDirectory()` and `restartBtn` with `if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) return ...;`, prompt via `promptUnsavedDecision()` before replacing a modified `m_secondaryEditorView` in `splitEditor()`, and seed split buffers from any already-open tab text rather than stale disk bytes.
+- [x] **[High] Guard unsaved editor buffers across workspace switches, split re-orientation, and plugin self-restart** (Completed):
+  - Gated `MainWindow::switchWorkspaceDirectory()` (`src/ui/mainwindow/MainWindowBuild.cpp`), `MainWindowPlugins.cpp` (`restartBtn`), and `PluginSettingsPage::triggerRestartNow()` with `confirmCloseAllModifiedTabs()`.
+  - Updated `EditorTabManager::splitEditor()` (`src/ui/EditorTabManager.cpp`) to prompt via `promptUnsavedDecision()` before replacing a modified `m_secondaryEditorView` and to seed companion/split views from any already-open primary tab's in-memory text and modified state instead of stale disk bytes, with headless UI regression coverage in `TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart`.
 
 - [ ] **[High] Auto-save or prompt on modified editor tabs before `Build Target` / `Run Target` compilation**:
   - **Locations:** `src/ui/MainWindowBuild.cpp:234-265`, `src/ui/MainWindowBuild.cpp:420-446`, `src/ui/MainWindowToolbar.cpp:305-310`.

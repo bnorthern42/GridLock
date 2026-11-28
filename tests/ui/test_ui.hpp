@@ -243,5 +243,8 @@ private slots:
 
     /** @brief Verifies Tools -> Plugins -> Manage Plugins... and openPreferences() stack-allocate PreferencesDialog without WA_DeleteOnClose UAF. */
     void testManagePluginsDialogCleanCloseNoUaf();
+
+    /** @brief Verifies unsaved editor buffer guards across workspace switch, split re-orientation, companion seeding, and plugin self-restart. */
+    void testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart();
 };
 

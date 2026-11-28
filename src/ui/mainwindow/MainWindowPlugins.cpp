@@ -568,6 +568,7 @@ void MainWindow::initializePluginSubsystem() {
     });
 
     connect(restartBtn, &QPushButton::clicked, this, [this]() {
+      if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) return;
       if (!m_activeWorkspaceDir.isEmpty()) saveSession(false);
       if (m_debugSessionActive) stopTargetWorkflow();
       gridlock::core::ConfigManager::instance().saveGlobalConfig();

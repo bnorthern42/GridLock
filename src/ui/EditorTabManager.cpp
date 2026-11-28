@@ -409,6 +409,17 @@ SourceCodeView* EditorTabManager::navigateToLocation(const QString& filePath, in
 
 void EditorTabManager::splitEditor(Qt::Orientation orientation) {
     if (!m_splitter || !m_secondaryTabWidget) return;
+    if (m_splitActive && m_secondaryEditorView && m_secondaryEditorView->document() &&
+        m_secondaryEditorView->document()->isModified()) {
+        const QString secPath = m_secondaryEditorView->property("absolutePath").toString();
+        const auto choice = promptUnsavedDecision(secPath);
+        if (choice == QMessageBox::Save) {
+            if (!m_secondaryEditorView->saveToFile()) return;
+        } else if (choice != QMessageBox::Discard) {
+            return;
+        }
+        m_secondaryEditorView->document()->setModified(false);
+    }
     if (!m_secondaryEditorView) {
         m_secondaryEditorView = new SourceCodeView(m_secondaryTabWidget);
         wireEditorView(m_secondaryEditorView);
@@ -425,25 +436,36 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
     m_splitter->setOrientation(orientation);
     m_splitActive = true;
 
-    // Load companion header/source file if present, or mirror the active primary editor buffer.
+    // Load companion header/source file if present (preferring any open tab's in-memory text), or mirror the active primary buffer.
     if (auto* primaryView = qobject_cast<SourceCodeView*>(currentWidget())) {
         const QString activePath = primaryView->property("absolutePath").toString();
         const QFileInfo fi(activePath);
         QString targetPath = activePath;
         QString targetCode = primaryView->toPlainText();
+        bool targetModified = primaryView->document() && primaryView->document()->isModified();
         if (fi.exists()) {
             const QString ext = fi.suffix().toLower();
-            const bool isHdr = (ext == QStringLiteral("hpp") || ext == QStringLiteral("h") || ext == QStringLiteral("hxx"));
-            const QStringList exts = isHdr ? QStringList{QStringLiteral("cpp"), QStringLiteral("c")}
-                                           : QStringList{QStringLiteral("hpp"), QStringLiteral("h")};
+            const bool isHdr = (ext == QStringLiteral("hpp") || ext == QStringLiteral("h") ||
+                                ext == QStringLiteral("hxx") || ext == QStringLiteral("hh"));
+            const QStringList exts = isHdr ? QStringList{QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cc"), QStringLiteral("c")}
+                                           : QStringList{QStringLiteral("hpp"), QStringLiteral("h"), QStringLiteral("hxx"), QStringLiteral("hh")};
             for (const QString& e : exts) {
                 const QString cand = fi.dir().filePath(fi.completeBaseName() + QLatin1Char('.') + e);
+                if (!QFileInfo::exists(cand)) continue;
+                const QFileInfo cfi(cand);
+                const QString candCanonical = !cfi.canonicalFilePath().isEmpty() ? cfi.canonicalFilePath() : cfi.absoluteFilePath();
+                if (auto* openCompanion = m_openFiles.value(candCanonical, nullptr)) {
+                    targetPath = candCanonical;
+                    targetCode = openCompanion->toPlainText();
+                    targetModified = openCompanion->document() && openCompanion->document()->isModified();
+                    break;
+                }
                 QFile cf(cand);
                 if (cf.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                    const QFileInfo cfi(cand);
-                    targetPath = !cfi.canonicalFilePath().isEmpty() ? cfi.canonicalFilePath() : cfi.absoluteFilePath();
+                    targetPath = candCanonical;
                     targetCode = QString::fromUtf8(cf.readAll());
                     targetCode.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                    targetModified = false;
                     break;
                 }
             }
@@ -452,13 +474,16 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
         m_secondaryEditorView->setSourceCode(targetCode);
         m_secondaryEditorView->setCurrentFile(targetPath);
         m_secondaryEditorView->setActiveFocusRank(m_activeFocusRank);
+        if (m_secondaryEditorView->document()) {
+            m_secondaryEditorView->document()->setModified(targetModified);
+        }
         const auto breakpoints = core::ConfigManager::instance().getBreakpoints();
         m_secondaryEditorView->setBreakpoints(breakpoints.contains(targetPath) ? breakpoints[targetPath] : QSet<int>());
 
-        const QString tabTitle = QFileInfo(targetPath).fileName().isEmpty()
-                                     ? QStringLiteral("split")
-                                     : QFileInfo(targetPath).fileName();
-        m_secondaryTabWidget->setTabText(0, tabTitle);
+        const QString baseTitle = QFileInfo(targetPath).fileName().isEmpty()
+                                      ? QStringLiteral("split")
+                                      : QFileInfo(targetPath).fileName();
+        m_secondaryTabWidget->setTabText(0, targetModified ? (QStringLiteral("● ") + baseTitle) : baseTitle);
         m_secondaryTabWidget->setTabToolTip(0, targetPath);
     }
 
