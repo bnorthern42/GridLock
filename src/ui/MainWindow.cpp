@@ -38,6 +38,7 @@
 
 #include "../core/Version.hpp"
 #include "../core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../core/hpc/system/HpcIpcCleaner.hpp"
 #include "../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ShortcutManager.hpp"
@@ -529,6 +530,10 @@ void MainWindow::setupMenu() {
     exportMiTraceAction->setObjectName(QStringLiteral("actionExportSanitizedMiTrace"));
     connect(exportMiTraceAction, &QAction::triggered, this, [this]() { (void)exportSanitizedMiTrace(); });
 
+    QAction* cleanShmAction = toolsMenu->addAction(QStringLiteral("Clean Stale HPC Shared Memory (/dev/shm/psm3_shm.*)..."));
+    cleanShmAction->setObjectName(QStringLiteral("actionCleanHpcShmRemnants"));
+    connect(cleanShmAction, &QAction::triggered, this, [this]() { (void)cleanHpcFabricRemnants(); });
+
     // Construct Help menu with About dialog and attribution metadata.
     QMenu* helpMenu = menuBar->addMenu("&Help");
     QAction* aboutAction = helpMenu->addAction("About GridLock");
@@ -594,6 +599,48 @@ bool MainWindow::exportSanitizedMiTrace(const QString& explicitPath) {
                              QStringLiteral("Failed to write GDB/MI trace:\n%1").arg(errMsg));
     }
     return ok;
+}
+
+int MainWindow::cleanHpcFabricRemnants(const QString& explicitShmDir) {
+    if (isDebugSessionActive()) {
+        if (explicitShmDir.trimmed().isEmpty()) {
+            QMessageBox::warning(
+                this, QStringLiteral("Clean Stale HPC Shared Memory"),
+                QStringLiteral("Stop the active debug session before cleaning /dev/shm/psm3_shm.* files."));
+        }
+        return -1;
+    }
+
+    const bool interactive = explicitShmDir.trimmed().isEmpty();
+    if (interactive) {
+        const auto answer = QMessageBox::question(
+            this, QStringLiteral("Clean Stale HPC Shared Memory"),
+            QStringLiteral("Remove stale /dev/shm/psm3_shm.* files owned by your user account?\n\n"
+                           "Tip: If Intel PSM3 fabric aborts recur on this cluster, set FI_PROVIDER=tcp "
+                           "(or FI_PROVIDER='^psm3') in Preferences -> HPC / Cluster -> Environment Variables."),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
+        if (answer != QMessageBox::Yes) return 0;
+    }
+
+    const QString targetDir = interactive ? QStringLiteral("/dev/shm") : explicitShmDir.trimmed();
+    const auto res = gridlock::core::HpcIpcCleaner::cleanHpcFabricRemnants(targetDir);
+    const QString summary = QStringLiteral("Removed %1 stale psm3_shm file(s), reclaiming %2 bytes.")
+                                .arg(res.filesRemoved)
+                                .arg(res.bytesReclaimed);
+    if (statusBar()) {
+        statusBar()->showMessage(summary, 5000);
+    }
+    if (interactive) {
+        QString detail = summary;
+        if (res.skippedOtherUser > 0) {
+            detail += QStringLiteral("\nSkipped %1 file(s) owned by other users.").arg(res.skippedOtherUser);
+        }
+        if (!res.errors.isEmpty()) {
+            detail += QStringLiteral("\nWarnings:\n") + res.errors.join(QLatin1Char('\n'));
+        }
+        QMessageBox::information(this, QStringLiteral("Clean Stale HPC Shared Memory"), detail);
+    }
+    return res.filesRemoved;
 }
 
 }  // namespace gridlock::ui

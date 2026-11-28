@@ -746,5 +746,15 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
   QVERIFY(text.contains(QStringLiteral("/home/<USER>/app.cpp")));
   QVERIFY(!text.contains(QStringLiteral("alice")));
   mw.setCoordinator(nullptr);
+
+  // 6. MainWindow Tools -> Clean Stale HPC Shared Memory action and cleanHpcFabricRemnants().
+  auto* cleanShmAct = mw.findChild<QAction*>(QStringLiteral("actionCleanHpcShmRemnants"));
+  QVERIFY(cleanShmAct != nullptr);
+  const QString shmBox = sandbox.filePath(QStringLiteral("shm_ui_test"));
+  QVERIFY(QDir().mkpath(shmBox));
+  const QString staleShm = shmBox + QStringLiteral("/psm3_shm.9999.0");
+  { QFile sf(staleShm); QVERIFY(sf.open(QIODevice::WriteOnly)); sf.write("0123456789"); }
+  QCOMPARE(mw.cleanHpcFabricRemnants(shmBox), 1);
+  QVERIFY(!QFile::exists(staleShm));
 #endif
 }

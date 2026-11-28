@@ -108,3 +108,22 @@ Click **`MPI`** on the bottom tool rail (`Alt+5`) and open the **`Package Manage
 * **Auto-Detected Package Backends**: Probes `PATH` in order: `spack`, `pacman`, `dnf` (supports both DNF4 and DNF5 output formats), `apt-cache` / `apt`, `zypper`, `rpm`, `dpkg-query`, and `eb`. Override via the **`Backend:`** dropdown (`Auto`, `spack`, `pacman`, `dnf`, `apt`, `zypper`, `rpm`).
 * **Two-Stage Query Pipeline**: Queries the local installed package database first (`rpm -qa`, `dpkg-query -W`, `pacman -Qs`) for instant `● INSTALLED` results, then runs a debounced (`300 ms`) repository search (`spack list -d`, `dnf --quiet search`, `pacman -Ss`, `apt-cache search`, `zypper --non-interactive se -s`) to merge `○ AVAILABLE` packages.
 * **Filters & Display Modes**: Filter by **`All Packages`**, **`Installed Only`**, or **`Available Only`**, and switch between **`⊞ Table`** (6 sortable columns), **`☰ List`** (two-line summary cards), and **`>_ Raw`** (unformatted CLI output).
+
+---
+
+## 7. Multi-Node Launch Safety & HPC Fabric Shared-Memory Cleanup
+
+### Stale Local MPMD FIFOs (`/tmp/gridlock_mi_*`)
+* For single-node local MPI sessions, `GdbRankCoordinator` creates per-rank named pipes inside `/tmp/gridlock_mi_<pid>_<seq>`.
+* On startup and before each new launch, GridLock automatically scans `/tmp/gridlock_mi_*` and recursively removes directories whose owning PID is no longer alive (`kill(pid, 0)` returning `ESRCH`), leaving active GridLock sessions untouched.
+* **Multi-Node Guard**: Node-local `/tmp` FIFOs cannot be reached by MPI ranks launched on remote compute nodes. When GridLock detects remote hostnames in a `--hostfile` / `-f` file or a multi-node Slurm allocation (`SLURM_NNODES > 1`), it blocks the local-FIFO launch with a diagnostic warning and steers you to **`File -> Submit Slurm Job...`** (`LocalSlurmBackend`) or **`Debug -> Attach to Remote gdbserver --multi`**.
+
+### Intel PSM3 Fabric IPC Remnants (`/dev/shm/psm3_shm.*`) & `FI_PROVIDER` Fallback
+* When an MPI job using Intel PSM3 / libfabric aborts abruptly, orphaned `/dev/shm/psm3_shm.*` segments can fill `/dev/shm` or cause subsequent MPI launches to fail with shared-memory allocation errors.
+* Use **`Tools -> Clean Stale HPC Shared Memory (/dev/shm/psm3_shm.*)...`** (when no debug session is active) to safely remove stale `psm3_shm.*` files owned by your current UID (`geteuid()`) and view reclaimed bytes.
+* If PSM3 fabric aborts persist on a cluster login or compute node, add one of the following under **`Preferences -> HPC / Cluster -> Environment Variables`**:
+  ```bash
+  FI_PROVIDER=tcp
+  # Or exclude only PSM3 while keeping other fabrics (verbs/efa/shm):
+  FI_PROVIDER=^psm3
+  ```

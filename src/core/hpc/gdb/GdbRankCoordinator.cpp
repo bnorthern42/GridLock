@@ -5,6 +5,7 @@
 
 #include "GdbRankCoordinator.hpp"
 #include "MpiLauncherCommandBuilder.hpp"
+#include "../system/HpcIpcCleaner.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -37,7 +38,9 @@ QString buildBreakInsertCmd(const QString& file, int line, const QString& condit
                             int ignoreCount = 0, bool temporary = false, bool disabled = false);
 }  // namespace detail
 
-GdbRankCoordinator::GdbRankCoordinator(QObject* parent) : IBackendCoordinator(parent) {}
+GdbRankCoordinator::GdbRankCoordinator(QObject* parent) : IBackendCoordinator(parent) {
+  (void)core::HpcIpcCleaner::sweepStaleFifoDirectories();
+}
 GdbRankCoordinator::~GdbRankCoordinator() { m_shuttingDown = true; QSignalBlocker b(this); stopAll(true); }
 
 QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
@@ -570,9 +573,6 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     bootstrapRankGdb(0); emit rankStateChanged(0, m_processes[0]->state); return;
   }
 
-  static std::atomic<int> s_sessionSeq{1};
-  m_fifoTempDir = QStringLiteral("/tmp/gridlock_mi_%1_%2").arg(QCoreApplication::applicationPid()).arg(s_sessionSeq.fetch_add(1));
-  QDir().mkpath(m_fifoTempDir);
   const auto configuredFamily = core::mpiLauncherFamilyFromKey(ds.mpiLauncherFamily);
   const auto effectiveFamily = core::MpiLauncherCommandBuilder::resolveEffectiveFamily(configuredFamily, mpiBin);
   core::MpiLaunchOptions launchOpts;
@@ -585,6 +585,23 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
                               mpiBin.contains(QStringLiteral("openmpi"), Qt::CaseInsensitive));
   launchOpts.rawExtraFlags = userMpiTokens.join(QLatin1Char(' '));
   QStringList mpiArgs = core::MpiLauncherCommandBuilder::buildGlobalFlags(launchOpts, effectiveFamily);
+
+  // Guard against multi-node launches attempting to open node-local /tmp/gridlock_mi_* FIFOs.
+  const QString activeHostfile = core::HpcIpcCleaner::extractHostfileFromArgs(mpiArgs, hs.hostsFile);
+  const auto hostAnalysis = core::HpcIpcCleaner::analyzeHostfile(activeHostfile);
+  const bool multiNodeSlurm = core::HpcIpcCleaner::isMultiNodeSlurmAllocation(env);
+  if (hostAnalysis.hasRemoteHosts || multiNodeSlurm) {
+    const QString msg = core::HpcIpcCleaner::multiNodeFifoWarningMessage(hostAnalysis.remoteHosts, multiNodeSlurm);
+    qWarning() << "[MPI]" << msg;
+    emit sessionErrorOccurred(msg);
+    return;
+  }
+
+  // Sweep orphaned FIFO directories from dead GridLock PIDs before creating a new session directory.
+  (void)core::HpcIpcCleaner::sweepStaleFifoDirectories();
+  static std::atomic<int> s_sessionSeq{1};
+  m_fifoTempDir = QStringLiteral("/tmp/gridlock_mi_%1_%2").arg(QCoreApplication::applicationPid()).arg(s_sessionSeq.fetch_add(1));
+  QDir().mkpath(m_fifoTempDir);
   const QString perRankFlag = core::MpiLauncherCommandBuilder::rankCountFlag(effectiveFamily);
   for (int i = 0; i < rankCount; ++i) {
     const QString inFifo = QStringLiteral("%1/r%2.in").arg(m_fifoTempDir).arg(i), outFifo = QStringLiteral("%1/r%2.out").arg(m_fifoTempDir).arg(i);

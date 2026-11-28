@@ -14,6 +14,7 @@
 
 #include "../../src/core/hpc/gdb/GdbMiParser.hpp"
 #include "../../src/core/hpc/gdb/GdbMiTranscriptRecorder.hpp"
+#include "../../src/core/hpc/system/HpcIpcCleaner.hpp"
 #include "../../src/core/hpc/gdb/LanguageExpressionHelper.hpp"
 #include "../../src/ui/GdbConsoleWidget.hpp"
 
@@ -311,6 +312,87 @@ private slots:
             rec.record(0, false, QStringLiteral("^done,seq=\"%1\",pad=\"0123456789abcdef\"").arg(i));
         }
         QVERIFY(rec.totalBytes() <= 180u && rec.entryCount() >= 1u && rec.entryCount() < 10u);
+    }
+
+    void testHpcFifoSweepHostfileGuardAndPsm3ShmCleanup() {
+        using gridlock::core::HpcIpcCleaner;
+
+        // 1. Dead-PID gridlock_mi_* directories are swept while live-PID (getpid()) directories remain untouched.
+        QTemporaryDir fifoSandbox;
+        QVERIFY(fifoSandbox.isValid());
+        const pid_t selfPid = ::getpid();
+        // Pick an unused dead PID verified with kill(pid, 0) == -1 && errno == ESRCH.
+        pid_t deadPid = 4194300;
+        while (deadPid > 100000 && (::kill(deadPid, 0) == 0 || errno != ESRCH)) {
+            --deadPid;
+        }
+        QVERIFY(::kill(deadPid, 0) == -1 && errno == ESRCH);
+
+        const QString deadDir = fifoSandbox.filePath(QStringLiteral("gridlock_mi_%1_1").arg(deadPid));
+        const QString liveDir = fifoSandbox.filePath(QStringLiteral("gridlock_mi_%1_2").arg(selfPid));
+        const QString unrelatedDir = fifoSandbox.filePath(QStringLiteral("other_tmp_dir"));
+        QVERIFY(QDir().mkpath(deadDir) && QDir().mkpath(liveDir) && QDir().mkpath(unrelatedDir));
+        { QFile f(deadDir + QStringLiteral("/r0.in")); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("stale"); }
+
+        const auto sweep = HpcIpcCleaner::sweepStaleFifoDirectories(fifoSandbox.path(), selfPid);
+        QCOMPARE(sweep.removedDirs, 1);
+        QCOMPARE(sweep.preservedLiveDirs, 1);
+        QVERIFY(!QDir(deadDir).exists());
+        QVERIFY(QDir(liveDir).exists());
+        QVERIFY(QDir(unrelatedDir).exists());
+
+        // 2. Hostfile analyzer distinguishes local-only vs. multi-node hostfiles cleanly.
+        const auto localOnly = HpcIpcCleaner::analyzeHostfileContent(
+            QStringLiteral("# comment\nlocalhost slots=4\n127.0.0.1:2\n::1\nlogin01.cluster.local slots=2\n"),
+            QStringLiteral("login01.cluster.local"));
+        QVERIFY(!localOnly.hasRemoteHosts);
+        QVERIFY(localOnly.remoteHosts.isEmpty());
+        QCOMPARE(localOnly.localHosts.size(), 4);
+
+        const auto multiNode = HpcIpcCleaner::analyzeHostfileContent(
+            QStringLiteral("localhost slots=2\ncompute-node-02 slots=4 # remote rack\ncompute-node-03:4\n"),
+            QStringLiteral("login01"));
+        QVERIFY(multiNode.hasRemoteHosts);
+        QCOMPARE(multiNode.remoteHosts, (QStringList{QStringLiteral("compute-node-02"), QStringLiteral("compute-node-03:4")}));
+        QCOMPARE(HpcIpcCleaner::extractHostfileFromArgs({QStringLiteral("-f"), QStringLiteral("/tmp/hosts.txt")}),
+                 QStringLiteral("/tmp/hosts.txt"));
+        QCOMPARE(HpcIpcCleaner::extractHostfileFromArgs({QStringLiteral("--hostfile=/tmp/ompi.hosts")}),
+                 QStringLiteral("/tmp/ompi.hosts"));
+
+        QProcessEnvironment slurmEnv;
+        slurmEnv.insert(QStringLiteral("SLURM_NNODES"), QStringLiteral("2"));
+        QVERIFY(HpcIpcCleaner::isMultiNodeSlurmAllocation(slurmEnv));
+        slurmEnv.insert(QStringLiteral("SLURM_NNODES"), QStringLiteral("1"));
+        QVERIFY(!HpcIpcCleaner::isMultiNodeSlurmAllocation(slurmEnv));
+
+        const QString warnMsg = HpcIpcCleaner::multiNodeFifoWarningMessage(multiNode.remoteHosts, false);
+        QVERIFY(warnMsg.contains(QStringLiteral("compute-node-02")) &&
+                warnMsg.contains(QStringLiteral("gdbserver --multi")) &&
+                warnMsg.contains(QStringLiteral("LocalSlurmBackend")));
+
+        // 3. Current-UID psm3_shm.* cleanup removes matching files, preserves unrelated files, and counts reclaimed bytes.
+        QTemporaryDir shmSandbox;
+        QVERIFY(shmSandbox.isValid());
+        const QString psmA = shmSandbox.filePath(QStringLiteral("psm3_shm.12345.0"));
+        const QString psmB = shmSandbox.filePath(QStringLiteral("psm3_shm.67890.1"));
+        const QString keepFile = shmSandbox.filePath(QStringLiteral("other_app_shm.0"));
+        { QFile f(psmA); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(128, 'A')); }
+        { QFile f(psmB); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(256, 'B')); }
+        { QFile f(keepFile); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(64, 'K')); }
+
+        // Mismatched UID skips without deleting.
+        const uint otherUid = static_cast<uint>(::geteuid()) + 1u;
+        const auto skippedRes = HpcIpcCleaner::cleanHpcFabricRemnants(shmSandbox.path(), otherUid);
+        QCOMPARE(skippedRes.filesRemoved, 0);
+        QCOMPARE(skippedRes.skippedOtherUser, 2);
+        QVERIFY(QFile::exists(psmA) && QFile::exists(psmB));
+
+        // Matching current UID removes both psm3_shm.* files and reports exact reclaimed bytes.
+        const auto cleanedRes = HpcIpcCleaner::cleanHpcFabricRemnants(shmSandbox.path(), static_cast<uint>(::geteuid()));
+        QCOMPARE(cleanedRes.filesRemoved, 2);
+        QCOMPARE(cleanedRes.bytesReclaimed, qint64{384});
+        QVERIFY(!QFile::exists(psmA) && !QFile::exists(psmB));
+        QVERIFY(QFile::exists(keepFile));
     }
 };
 
