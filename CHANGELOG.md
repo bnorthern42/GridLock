@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Prevent `Qt::WA_DeleteOnClose` + `exec()` Use-After-Free in `Manage Plugins...` and `openPreferences()` (`MainWindowPlugins.cpp`, `MainWindowNavigation.cpp`, `tests/ui/test_ui_plugins.cpp`, `docs/Stability-Audit.md`)**:
+  - Replaced heap `new PreferencesDialog(this)` + `Qt::WA_DeleteOnClose` + `dlg->exec()` with stack-allocated `PreferencesDialog dlg(this); dlg.exec();` in both **Tools -> Plugins -> Manage Plugins...** and `MainWindow::openPreferences()`, eliminating dialog destruction while `exec()` is unwinding on close.
+  - Added headless UI regression test `TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf` verifying clean modal close and stack destruction for both entry points.
+
 ### Added
 - **GDB Reference, Cheat Sheet & Learning Directory (`docs/GDB-Reference.md`, `README.md`)**:
   - Added a concise GDB command reference mapped to GridLock's UI and console workflows (compilation flags, execution/breakpoints, call stacks/threads, memory/disassembly, reverse debugging/checkpoints, and MPI tips) alongside curated links to official GNU GDB manuals and YouTube tutorials.

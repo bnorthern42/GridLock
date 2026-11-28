@@ -240,5 +240,8 @@ private slots:
 
     /** @brief Verifies MpiLauncherCommandBuilder version classification, OpenMPI vs MPICH/Intel vs Custom flags, and ProjectWizard preview. */
     void testMpiLauncherFamilyClassificationAndFlags();
+
+    /** @brief Verifies Tools -> Plugins -> Manage Plugins... and openPreferences() stack-allocate PreferencesDialog without WA_DeleteOnClose UAF. */
+    void testManagePluginsDialogCleanCloseNoUaf();
 };
 

@@ -23,6 +23,7 @@
 #include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QPoint>
+#include <QPointer>
 #include <QProcess>
 #include <QPushButton>
 #include <QScrollBar>
@@ -34,6 +35,7 @@
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTextCursor>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -757,4 +759,37 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
   QCOMPARE(mw.cleanHpcFabricRemnants(shmBox), 1);
   QVERIFY(!QFile::exists(staleShm));
 #endif
+}
+
+void TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf() {
+  gridlock::ui::MainWindow mw;
+  mw.rebuildToolsPluginsMenu();
+  auto* manageAct = mw.findChild<QAction*>(QStringLiteral("actionManagePlugins"));
+  QVERIFY(manageAct != nullptr);
+
+  auto exerciseModalPrefs = [&](auto triggerFn, bool expectPluginsTab) {
+    bool observed = false;
+    bool hadDeleteOnClose = true;
+    QString selectedCategory;
+    QPointer<gridlock::ui::PreferencesDialog> guard;
+    QTimer::singleShot(0, &mw, [&]() {
+      auto* dlg = qobject_cast<gridlock::ui::PreferencesDialog*>(QApplication::activeModalWidget());
+      if (!dlg) dlg = mw.findChild<gridlock::ui::PreferencesDialog*>();
+      if (!dlg) return;
+      observed = true;
+      guard = dlg;
+      hadDeleteOnClose = dlg->testAttribute(Qt::WA_DeleteOnClose);
+      if (auto* tree = dlg->categoryTree(); tree && tree->currentItem()) selectedCategory = tree->currentItem()->text(0);
+      dlg->close();
+      if (dlg->isVisible()) dlg->reject();
+    });
+    triggerFn();
+    QApplication::processEvents();
+    QVERIFY(observed && !hadDeleteOnClose);
+    if (expectPluginsTab) QCOMPARE(selectedCategory, QStringLiteral("Plugins"));
+    QVERIFY(guard.isNull() && mw.findChild<gridlock::ui::PreferencesDialog*>() == nullptr);
+  };
+
+  exerciseModalPrefs([&]() { manageAct->trigger(); }, true);
+  exerciseModalPrefs([&]() { mw.openPreferences(); }, false);
 }

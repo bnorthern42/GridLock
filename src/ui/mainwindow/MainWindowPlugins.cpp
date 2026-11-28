@@ -774,13 +774,12 @@ void MainWindow::rebuildToolsPluginsMenu() {
   QAction* manageAct = m_toolsPluginsMenu->addAction(tr("Manage Plugins..."));
   manageAct->setObjectName(QStringLiteral("actionManagePlugins"));
   connect(manageAct, &QAction::triggered, this, [this]() {
-    auto* dlg = new PreferencesDialog(this);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    if (QTreeWidget* tree = dlg->categoryTree()) {
+    PreferencesDialog dlg(this);
+    if (QTreeWidget* tree = dlg.categoryTree()) {
       for (int i = 0; i < tree->topLevelItemCount(); ++i)
         if (tree->topLevelItem(i)->text(0) == tr("Plugins")) { tree->setCurrentItem(tree->topLevelItem(i)); break; }
     }
-    dlg->exec();
+    dlg.exec();
   });
 }
 

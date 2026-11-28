@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `f1a535c` + Architectural Cohesion & Directory Refactors):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 25 Open Items (`[ ]`)** (`11 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 33 Completed (`[x]`) | 30 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `e24bca0` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 1 Completed (`[x]`) | 24 Open Items (`[ ]`)** (`10 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 34 Completed (`[x]`) | 29 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **25 Open Findings (`[ ]`)** across 5 subsystem categories (**11 High**, **12 Medium**, **2 Low**).
+**Summary:** **1 Completed (`[x]`) | 24 Open Findings (`[ ]`)** across 5 subsystem categories (**10 High**, **12 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
 | **5.2 Docks, Tabs & Focus** | 2 | 4 | 0 | **6** |
-| **5.3 Dialogs & GUI-Thread Blocking** | 4 | 2 | 0 | **6** |
+| **5.3 Dialogs & GUI-Thread Blocking** | 3 | 2 | 0 | **5** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 2 | 3 | 0 | **5** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 2 | 1 | 0 | **3** |
-| **Total** | **11** | **12** | **2** | **25** |
+| **Total** | **10** | **12** | **2** | **24** |
 
 ---
 
@@ -257,11 +257,8 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 ### 5.3 Dialogs & GUI-Thread Blocking
 
-- [ ] **[High] Eliminate `dlg->exec()` + `Qt::WA_DeleteOnClose` use-after-free in `Tools -> Plugins -> Manage Plugins...`**:
-  - **Locations:** `src/ui/MainWindowPlugins.cpp:776-784`.
-  - **Symptom & Reproduction:** Open **Tools -> Plugins -> Manage Plugins...** and close the modal `PreferencesDialog` via the window manager close button (`X` / `Alt+F4`). Closing triggers `Qt::WA_DeleteOnClose` destruction while `dlg->exec()` is still unwinding on the call stack (heap use-after-free / crash).
-  - **Root Cause:** `MainWindowPlugins.cpp:777-783` allocates `new PreferencesDialog(this)`, sets `Qt::WA_DeleteOnClose`, and then enters a nested modal loop via `dlg->exec()`.
-  - **Remediation Plan:** Allocate `PreferencesDialog dlg(this);` on the stack without `Qt::WA_DeleteOnClose` (matching `MainWindow::openPreferences()`), or open non-modally via `dlg->open()`.
+- [x] **[High] Eliminate `dlg->exec()` + `Qt::WA_DeleteOnClose` use-after-free in `Tools -> Plugins -> Manage Plugins...`** (Completed):
+  - Replaced heap `new PreferencesDialog(this)` + `Qt::WA_DeleteOnClose` + `dlg->exec()` with stack-allocated `PreferencesDialog dlg(this); dlg.exec();` in both `src/ui/mainwindow/MainWindowPlugins.cpp` (`Tools -> Plugins -> Manage Plugins...`) and `src/ui/mainwindow/MainWindowNavigation.cpp` (`MainWindow::openPreferences()`), and added headless UI regression coverage (`TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf` in `tests/ui/test_ui_plugins.cpp`).
 
 - [ ] **[High] Remove synchronous `git ls-remote`, compiler, and `mpirun --version` `QProcess::waitForFinished` freezes on the GUI thread**:
   - **Locations:** `src/ui/MainWindow.cpp:540-568`, `src/ui/MainWindowBuild.cpp:256-261`, `src/ui/MainWindowBuild.cpp:425`, `src/ui/MainWindowNavigation.cpp:342-344`, `src/core/hpc/gdb/MpiLauncherCommandBuilder.hpp:128-155`.

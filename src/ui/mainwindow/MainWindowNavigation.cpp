@@ -144,10 +144,9 @@ void MainWindow::loadSourceFile(const QString& filePath) {
 
 /** @brief Spawns modal Preferences dialog and hooks live theme/font reloading. */
 void MainWindow::openPreferences() {
-    auto* dlg = new PreferencesDialog(this);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    PreferencesDialog dlg(this);
 
-    connect(dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
+    connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
         if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
         gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
         if (m_terminalDock) {
@@ -165,7 +164,7 @@ void MainWindow::openPreferences() {
         if (m_disassemblyView) m_disassemblyView->reloadStyle();
     });
 
-    dlg->exec();
+    dlg.exec();
 }
 
 /** @brief Opens the unified Command Palette / Search Everywhere dialog with an optional prefix. */
