@@ -621,32 +621,28 @@ GridLockStatus PluginHostBridge::queryDwarfTypeOnCoordinatorThread(
   if (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_NOT_STOPPED;
   if (rank < 0 || rank >= coord->getProcessCount()) return GRIDLOCK_ERR_INVALID_RANK;
   if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
-  const int expectedTok = coord->allocatePluginMiToken();
-  const QString varName = QStringLiteral("gl_plug_%1").arg(expectedTok);
-  QString escExpr = expr;
-  escExpr.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
 
   CoordinatorReplyWaiter waiter(coord, rank);
   bool ok = false;
   QString parsedType;
-  const QString donePrefix = QStringLiteral("%1^done,").arg(expectedTok), errPrefix = QStringLiteral("%1^error").arg(expectedTok);
-  const auto miConn = QObject::connect(coord, &gridlock::GdbRankCoordinator::gdbOutputReceived, &waiter.loop, [&](int r, const QString& line) {
-    if (waiter.completed || r != rank) return;
-    if (line.startsWith(donePrefix)) {
-      static const QRegularExpression kTypeRe(QStringLiteral("type=\"((?:\\\\.|[^\"])*)\""));
-      if (const auto m = kTypeRe.match(line); m.hasMatch()) {
-        parsedType = m.captured(1).replace(QStringLiteral("\\\""), QStringLiteral("\"")).replace(QStringLiteral("\\\\"), QStringLiteral("\\")).trimmed();
-        ok = !parsedType.isEmpty();
-      }
-      waiter.completed = true; waiter.loop.quit();
-    } else if (line.startsWith(errPrefix)) {
-      waiter.completed = true; waiter.loop.quit();
-    }
-  });
-  coord->writeCmd(rank, QStringLiteral("%1-var-create \"%2\" @ \"%3\"\n").arg(expectedTok).arg(varName, escExpr));
+  int expectedTok = -1;
+  const auto typeConn = QObject::connect(
+      coord, &gridlock::GdbRankCoordinator::pluginTypeReady, &waiter.loop,
+      [&](int r, int tok, bool typeOk, const QString& typeOrError) {
+        if (!waiter.completed && r == rank && tok == expectedTok) {
+          ok = typeOk;
+          parsedType = typeOrError;
+          waiter.completed = true;
+          waiter.loop.quit();
+        }
+      });
+  if (coord->requestPluginTypeQuery(rank, expr, &expectedTok) <= 0) {
+    QObject::disconnect(typeConn);
+    return GRIDLOCK_ERR_NOT_STOPPED;
+  }
   waiter.waitIfPending(timeoutMs);
-  QObject::disconnect(miConn);
-  if (ok) coord->writeCmd(rank, QStringLiteral("%1-var-delete \"%2\"\n").arg(coord->allocatePluginMiToken()).arg(varName));
+  QObject::disconnect(typeConn);
+  coord->cancelPluginTypeQuery(expectedTok);
   if (waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) return GRIDLOCK_ERR_NOT_STOPPED;
   if (waiter.timedOut) return GRIDLOCK_ERR_TIMEOUT;
   if (!ok) return GRIDLOCK_ERR_EVAL_FAILED;

@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Updated `ArrayPlotDialog`, `ArrayPlotCanvas`, and `TensorSliceTableModel` to display a live `Fortran (1-based, column-major)` / `C/C++ (0-based, row-major)` badge, switch offset spinboxes and table headers to 1-based bounds on Fortran frames, parse Fortran `(start:end)` and `(r1:r2, c1:c2)` slices, and render 2D heatmaps and tensor tables in column-major order.
 
 ### Changed
+- **Eliminated Out-of-Parser Raw GDB/MI Call Sites (`DeadlockAnalyzer`, `PluginHostBridge`, `DebugCommands`, `GdbRankCoordinator`, `GdbMiParser`, `tests/core/test_advanced_features.cpp`, `docs/Stability-Audit.md`)**:
+  - Routed `DeadlockAnalyzer` exclusively through `GdbRankCoordinator::requestStackAndThreads` and `IBackendCoordinator::stackTraceUpdated`, removing untokenized `-stack-list-frames 0 3` writes and raw `gdbOutputReceived` frame scraping.
+  - Added tokenized `GdbRankCoordinator::requestPluginTypeQuery` / `pluginTypeReady` parsed via `GdbMiParser` with automatic `-var-delete` cleanup, removing direct `-var-create`/`-var-delete` and regex scraping from `PluginHostBridge`.
+  - Moved `LaunchCommand` `SIGFPE` trapping in `DebugCommands` onto polymorphic `IBackendCoordinator::setSignalDisposition("SIGFPE", true, true, false)`.
 - **Beta Status Notice & `v1.0` Stabilization Focus (`README.md`)**:
   - Added a high-visibility **Beta Status (`0.9.x` / `0.10.x`)** notice near the top of `README.md` inviting cluster feedback and sanitized GDB/MI traces, and aligned the Roadmap section with the current stabilization focus toward `v1.0`.
 - **Optional `Qt6::Sql` Meson Feature for Minimal Headless Cluster Builds (`meson_options.txt`, `meson.build`, `DocsetManager`, `TerminalDocsetsPages`, `tests/core/test_docset.cpp`, `docs/Stability-Audit.md`)**:

@@ -2,8 +2,8 @@
  * @file DeadlockAnalyzer.hpp
  * @brief Automatic MPI collective/point-to-point deadlock detector across stopped ranks.
  *
- * Inspects shallow stack frames (`-stack-list-frames 0 3`) whenever an MPI rank
- * enters the `stopped` state and flags ranks blocked inside synchronous MPI or
+ * Inspects tokenized `StackFrameEntry` backtraces emitted by `IBackendCoordinator::stackTraceUpdated`
+ * whenever an MPI rank enters the `stopped` state and flags ranks blocked inside synchronous MPI or
  * PMPI routines (`MPI_Barrier`, `MPI_Recv`, `MPI_Wait`, `MPI_Allreduce`, etc.).
  */
 
@@ -80,11 +80,8 @@ class DeadlockAnalyzer : public QObject {
   void collectiveDivergenceDetected(const QString& summary);
 
  private slots:
-  /** @brief Requests `-stack-list-frames 0 3` when a rank stops, or clears its alert when running. */
+  /** @brief Requests tokenized stack unwinding via `requestStackAndThreads` when a rank stops, or clears its alert when running. */
   void onRankStateChanged(int rankId, const gridlock::RankState& state);
-
-  /** @brief Parses untokenized `-stack-list-frames` MI replies and checks blocking MPI functions. */
-  void onGdbOutputReceived(int rankId, const QString& output);
 
  private:
   /** @brief Evaluates cross-rank `m_activeBlockedRanks` for collective divergence or point-to-point wait cycles. */
@@ -92,7 +89,6 @@ class DeadlockAnalyzer : public QObject {
 
   ::IBackendCoordinator* m_backend = nullptr;            ///< Non-owning pointer to polymorphic backend coordinator.
   gridlock::GdbRankCoordinator* m_coordinator = nullptr; ///< Non-owning pointer when backed by `GdbRankCoordinator`.
-  QMap<int, bool> m_pendingStackRequest;                 ///< Tracks ranks awaiting untokenized `-stack-list-frames`.
   QMap<int, DeadlockInfo> m_activeBlockedRanks;          ///< Currently paused ranks stalled inside blocking MPI calls.
   QString m_lastDiagnosticAlert;                         ///< Latest formatted cycle or collective mismatch summary.
 };

@@ -34,14 +34,11 @@ void LaunchCommand::execute() {
     // Spawn the parallel debugging session across the requested number of MPI ranks.
     m_mainWindow->startDebuggingSession(m_binaryPath, m_ranks);
 
-    // If floating-point exception trapping is enabled in settings, broadcast catchpoint to all GDB ranks.
+    // If floating-point exception trapping is enabled in settings, configure SIGFPE stop disposition polymorphically.
     const auto ds = gridlock::core::ConfigManager::instance().getDebuggerSettings();
     if (ds.trapFpe) {
         if (auto* coord = m_mainWindow->coordinator()) {
-            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(coord)) {
-                // Rank ID -1 broadcasts the GDB/MI console command to every active rank process.
-                gdbCoord->sendCommand(-1, "-interpreter-exec console \"catch signal SIGFPE\"");
-            }
+            coord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
         }
     }
 }

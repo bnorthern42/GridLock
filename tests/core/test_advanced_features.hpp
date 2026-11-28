@@ -37,4 +37,9 @@ private slots:
      * @brief Verifies that VariableTreeModel applies color highlights when variable values change.
      */
     void testValueChangeHighlighting();
+
+    /**
+     * @brief Verifies tokenized coordinator type query (`requestPluginTypeQuery` / `pluginTypeReady`) and automatic varobj cleanup.
+     */
+    void testPluginTypeQueryCoordinatorHelper();
 };

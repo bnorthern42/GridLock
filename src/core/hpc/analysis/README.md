@@ -8,7 +8,7 @@ Automated MPI collective and point-to-point deadlock analyzer alongside a determ
   - Defines `DeadlockInfo` (`rankId`, `blockedFunction`, `file`, `line`, `reason`, `isCollectiveMismatch`).
   - Declares `DeadlockAnalyzer` (`QObject`) and its `lastDiagnosticAlert` property.
 - `DeadlockAnalyzer.cpp`:
-  - Inspects stopped rank stack frames (`-stack-list-frames 0 3`).
+  - Inspects stopped rank stack frames emitted via `IBackendCoordinator::stackTraceUpdated` (`requestStackAndThreads`).
   - Flags blocking MPI/PMPI routines (`MPI_Barrier`, `MPI_Recv`, `MPI_Wait`, `MPI_Allreduce`).
   - Detects point-to-point wait cycles and collective divergence across paused ranks.
 - `MockHpcBackend.hpp` (`50` lines):
@@ -20,7 +20,7 @@ Automated MPI collective and point-to-point deadlock analyzer alongside a determ
 ## Expected Behavior & Invariants
 
 - **Verified Frame Preconditions**:
-  - `DeadlockAnalyzer` evaluates collective mismatch and wait cycles strictly from paused ranks containing valid caller frame metadata (`-stack-list-frames 0 3`).
+  - `DeadlockAnalyzer` evaluates collective mismatch and wait cycles strictly from paused ranks' tokenized `StackFrameEntry` backtraces (`stackTraceUpdated`).
   - Ranks halted inside non-MPI code never emit false-positive `DeadlockInfo` records (`tests/core/test_advanced_features.cpp`).
 - **Queued Asynchronous Mock Signals**:
   - `MockHpcBackend` schedules signal emission (`packagesReady`, `slurmJobSubmitted`, `commandFinished`) through Qt's event loop (`QTimer::singleShot`) rather than firing synchronously inside request slots.

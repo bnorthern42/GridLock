@@ -93,6 +93,22 @@ int GdbRankCoordinator::requestPluginExpressionEval(int rank, const QString& exp
   return tok;
 }
 
+int GdbRankCoordinator::requestPluginTypeQuery(int rank, const QString& expr, int* outToken) {
+  if (outToken != nullptr) *outToken = -1;
+  if (rank < 0 || rank >= static_cast<int>(m_processes.size()) || !m_processes[rank] || expr.trimmed().isEmpty()) {
+    return -1;
+  }
+  if (m_processes[rank]->state.currentState != QLatin1String("stopped")) return -1;
+  const int tok = allocatePluginMiToken();
+  if (outToken != nullptr) *outToken = tok;
+  const QString varName = QStringLiteral("gl_plug_%1").arg(tok);
+  QString escExpr = expr;
+  escExpr.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+  m_pendingPluginTypeVars.insert(tok, varName);
+  writeCmd(rank, QStringLiteral("%1-var-create \"%2\" @ \"%3\"\n").arg(tok).arg(varName, escExpr));
+  return tok;
+}
+
 void GdbRankCoordinator::readMemory(int rankId, const QString& address, int length) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size())) return;
   auto& rp = m_processes[rankId];
@@ -138,6 +154,19 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
                                    m.hasMatch() ? detail::unescapeMiValue(m.captured(1)) : QString());
       } else {
         emit pluginExpressionReady(rankId, lineTok, false, extractMiErrorMsg(line));
+      }
+      continue;
+    }
+    if (lineTok > 0 && m_pendingPluginTypeVars.contains(lineTok)) {
+      const QString varName = m_pendingPluginTypeVars.take(lineTok);
+      const QString rest = line.mid(caretPos + 1);
+      if (rest.startsWith(QLatin1String("done"))) {
+        const auto fields = mi::parseMiTupleFields(rest.startsWith(QLatin1String("done,")) ? rest.mid(5) : QString());
+        const QString parsedType = fields.value(QStringLiteral("type")).trimmed();
+        writeCmd(rankId, QStringLiteral("%1-var-delete \"%2\"\n").arg(allocatePluginMiToken()).arg(varName));
+        emit pluginTypeReady(rankId, lineTok, !parsedType.isEmpty(), parsedType);
+      } else {
+        emit pluginTypeReady(rankId, lineTok, false, extractMiErrorMsg(line));
       }
       continue;
     }

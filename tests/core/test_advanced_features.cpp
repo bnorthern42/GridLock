@@ -28,35 +28,48 @@ using namespace gridlock::core;
  * @brief Tests DeadlockAnalyzer state monitoring and blocked MPI call detection.
  */
 void TestAdvancedFeatures::testDeadlockAnalyzer() {
-    // Construct mock coordinator with 1 mock process slot.
+    // Construct mock coordinator with 1 mock process slot and live QProcess so emitted MI commands are observable.
     GdbRankCoordinator coord;
     coord.initializeMockSession(1);
+    coord.m_processes[0]->process = std::make_unique<QProcess>();
+    coord.m_processes[0]->process->start(QStringLiteral("/bin/cat"));
+    QVERIFY(coord.m_processes[0]->process->waitForStarted(2000));
+    coord.m_processes[0]->state.currentState = "stopped";
     DeadlockAnalyzer analyzer(&coord);
-    
-    // Spy on deadlockDetected signal to capture emissions.
+
     QSignalSpy spy(&analyzer, &DeadlockAnalyzer::deadlockDetected);
-    
-    // Trigger the stopped state so analyzer sets pending state to true.
+    QSignalSpy cmdSpy(&coord, &GdbRankCoordinator::commandSentToGdb);
+
+    // Trigger stopped state: DeadlockAnalyzer must request tokenized 202-stack-list-frames (never untokenized -stack-list-frames 0 3).
     gridlock::RankState state;
     state.currentState = "stopped";
     emit coord.rankStateChanged(0, state);
-    
-    // Simulate -stack-list-frames MI response containing MPI_Barrier blocking call.
-    QString mockPayload = "^done,stack=[frame={level=\"0\",func=\"MPI_Barrier\",line=\"10\"}]\n";
-    coord.processGdbOutput(0, mockPayload);
-    
-    // Verify that DeadlockAnalyzer emitted a deadlock alert for rank 0 on MPI_Barrier.
+
+    bool sawTokenizedStackReq = false;
+    bool sawUntokenizedStackReq = false;
+    for (int i = 0; i < cmdSpy.count(); ++i) {
+        const QString cmd = cmdSpy.at(i).at(1).toString();
+        if (cmd.contains(QStringLiteral("202-stack-list-frames"))) sawTokenizedStackReq = true;
+        if (cmd.startsWith(QStringLiteral("-stack-list-frames"))) sawUntokenizedStackReq = true;
+    }
+    QVERIFY(sawTokenizedStackReq);
+    QVERIFY(!sawUntokenizedStackReq);
+
+    // Untokenized ^done,stack=[...] must NOT be scraped by DeadlockAnalyzer (prevents concurrent stack collisions).
+    coord.processGdbOutput(0, "^done,stack=[frame={level=\"0\",func=\"MPI_Barrier\",line=\"10\"}]\n");
+    QCOMPARE(spy.count(), 0);
+
+    // Tokenized 202^done,stack=[...] parsed by GdbMiParser -> stackTraceUpdated triggers DeadlockAnalyzer cleanly.
+    coord.processGdbOutput(
+        0, "202^done,stack=[frame={level=\"0\",addr=\"0x401100\",func=\"MPI_Barrier\",fullname=\"/tmp/a.cpp\",line=\"10\"}]\n");
     QCOMPARE(spy.count(), 1);
     QList<QVariant> args = spy.takeFirst();
     QCOMPARE(args.at(0).value<DeadlockInfo>().rankId, 0);
     QCOMPARE(args.at(0).value<DeadlockInfo>().blockedFunction, QString("MPI_Barrier"));
-    
-    // Repeat verification with PMPI_Wait blocking call.
-    emit coord.rankStateChanged(0, state);
-    QString mockPayload2 = "^done,stack=[frame={level=\"0\",func=\"PMPI_Wait\",line=\"20\"}]\n";
-    coord.processGdbOutput(0, mockPayload2);
-    
-    // Verify that second deadlock alert was fired identifying PMPI_Wait.
+
+    // Repeat verification with PMPI_Wait blocking call via tokenized 202^done reply.
+    coord.processGdbOutput(
+        0, "202^done,stack=[frame={level=\"0\",addr=\"0x401120\",func=\"PMPI_Wait\",fullname=\"/tmp/a.cpp\",line=\"20\"}]\n");
     QCOMPARE(spy.count(), 1);
     args = spy.takeFirst();
     QCOMPARE(args.at(0).value<DeadlockInfo>().rankId, 0);
@@ -117,20 +130,25 @@ void TestAdvancedFeatures::testFpeTrapper() {
     coord.m_processes[0]->process->start("sleep", QStringList() << "10");
     coord.m_processes[0]->process->waitForStarted();
     
-    // Spy on GDB command traffic to verify catch signal SIGFPE emission.
+    // Verify polymorphic IBackendCoordinator::setSignalDisposition("SIGFPE", true, true, false) routes cleanly to GDB.
     QSignalSpy spy(&coord, &GdbRankCoordinator::commandSentToGdb);
-    coord.broadcastCommand("catch signal SIGFPE");
-    
-    bool foundFpeCommand = false;
+    coord.m_processes[0]->state.currentState = "stopped";
+    ::IBackendCoordinator* baseCoord = &coord;
+    baseCoord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
+
+    bool foundFpeHandle = false;
     for (int i = 0; i < spy.count(); ++i) {
-        if (spy.at(i).at(1).toString().contains("catch signal SIGFPE")) {
-            foundFpeCommand = true;
+        if (spy.at(i).at(1).toString().contains(QStringLiteral("handle SIGFPE stop print nopass"))) {
+            foundFpeHandle = true;
             break;
         }
     }
-    
-    // Assert that SIGFPE catch command was broadcast to active process.
-    QVERIFY(foundFpeCommand);
+
+    // Assert that SIGFPE stop disposition was configured through the polymorphic coordinator interface.
+    QVERIFY(foundFpeHandle);
+    QVERIFY(coord.m_signalDispositions.contains(QStringLiteral("SIGFPE")));
+    QVERIFY(coord.m_signalDispositions.value(QStringLiteral("SIGFPE")).stop);
+    QVERIFY(!coord.m_signalDispositions.value(QStringLiteral("SIGFPE")).pass);
     ds.trapFpe = false;
     core::ConfigManager::instance().saveDebuggerSettings(ds);
 }
@@ -267,6 +285,51 @@ void TestAdvancedFeatures::testValueChangeHighlighting() {
     QVariant newBg = model.data(updatedIndex, Qt::BackgroundRole);
     QVERIFY(newBg.isValid());
     QCOMPARE(newBg.value<QColor>().name(), QString("#f38ba8"));
+}
+
+void TestAdvancedFeatures::testPluginTypeQueryCoordinatorHelper() {
+    GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.m_processes[0]->process = std::make_unique<QProcess>();
+    coord.m_processes[0]->process->start(QStringLiteral("/bin/cat"));
+    QVERIFY(coord.m_processes[0]->process->waitForStarted(2000));
+    coord.m_processes[0]->state.currentState = "stopped";
+
+    QSignalSpy cmdSpy(&coord, &GdbRankCoordinator::commandSentToGdb);
+    QSignalSpy typeSpy(&coord, &GdbRankCoordinator::pluginTypeReady);
+
+    // 1. Successful tokenized type query parses complex type and automatically issues -var-delete cleanup.
+    int tok = -1;
+    QVERIFY(coord.requestPluginTypeQuery(0, QStringLiteral("field_vec"), &tok) == tok && tok > 0);
+    QVERIFY(cmdSpy.count() == 1);
+    const QString createCmd = cmdSpy.takeFirst().at(1).toString();
+    const QString expectedVar = QStringLiteral("gl_plug_%1").arg(tok);
+    QVERIFY(createCmd.contains(QStringLiteral("%1-var-create \"%2\" @ \"field_vec\"").arg(tok).arg(expectedVar)));
+
+    coord.processGdbOutput(
+        0, QStringLiteral("%1^done,name=\"%2\",numchild=\"1\",value=\"{...}\",type=\"std::vector<double, std::allocator<double> >\",thread-id=\"1\",has_more=\"0\"\n")
+               .arg(tok).arg(expectedVar));
+    QCOMPARE(typeSpy.count(), 1);
+    const auto args = typeSpy.takeFirst();
+    QCOMPARE(args.at(0).toInt(), 0);
+    QCOMPARE(args.at(1).toInt(), tok);
+    QCOMPARE(args.at(2).toBool(), true);
+    QCOMPARE(args.at(3).toString(), QStringLiteral("std::vector<double, std::allocator<double> >"));
+
+    // Verify automatic temporary varobj cleanup via -var-delete.
+    QVERIFY(cmdSpy.count() == 1);
+    QVERIFY(cmdSpy.takeFirst().at(1).toString().contains(QStringLiteral("-var-delete \"%1\"").arg(expectedVar)));
+
+    // 2. Error response emits pluginTypeReady with ok=false and does not leak pending entries or issue -var-delete.
+    int errTok = -1;
+    QVERIFY(coord.requestPluginTypeQuery(0, QStringLiteral("missing_sym"), &errTok) == errTok && errTok > 0);
+    cmdSpy.clear();
+    coord.processGdbOutput(0, QStringLiteral("%1^error,msg=\"No symbol \\\"missing_sym\\\" in current context.\"\n").arg(errTok));
+    QCOMPARE(typeSpy.count(), 1);
+    const auto errArgs = typeSpy.takeFirst();
+    QCOMPARE(errArgs.at(1).toInt(), errTok);
+    QCOMPARE(errArgs.at(2).toBool(), false);
+    QCOMPARE(cmdSpy.count(), 0);
 }
 
 QTEST_MAIN(TestAdvancedFeatures)
