@@ -301,22 +301,15 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   });
   connect(m_remoteEndpointEdit, &QLineEdit::textChanged, this, [this](const QString&) {
     updateRemoteEndpointValidation();
-    persistRemoteDialogState();
-  });
-  connect(m_remoteSymbolBinaryEdit, &QLineEdit::textChanged, this, [this](const QString&) {
-    persistRemoteDialogState();
   });
   connect(m_remoteGdbCombo, &QComboBox::currentTextChanged, this, [this](const QString&) {
     updateRemoteEndpointValidation();
-    persistRemoteDialogState();
   });
   connect(m_remoteProtocolCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
     updateRemoteEndpointValidation();
-    persistRemoteDialogState();
   });
   connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int) {
     updateRemoteEndpointValidation();
-    persistRemoteDialogState();
   });
 
   restoreRemoteDialogState();
@@ -324,10 +317,12 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   updateRemoteEndpointValidation();
 }
 
-AttachProcessDialog::~AttachProcessDialog() { persistRemoteDialogState(); }
+AttachProcessDialog::~AttachProcessDialog() = default;
 
 void AttachProcessDialog::done(int result) {
-  persistRemoteDialogState(result == QDialog::Accepted);
+  if (result == QDialog::Accepted) {
+    persistRemoteDialogState(true);
+  }
   QDialog::done(result);
 }
 
@@ -337,7 +332,6 @@ bool AttachProcessDialog::isRemoteTargetTabActive() const {
 
 void AttachProcessDialog::setRemoteTargetTabActive(bool active) {
   if (m_tabWidget) m_tabWidget->setCurrentIndex(active ? 1 : 0);
-  persistRemoteDialogState();
 }
 
 QString AttachProcessDialog::remoteEndpointText() const {
@@ -371,7 +365,6 @@ void AttachProcessDialog::setRemoteTargetFields(const QString& endpoints,
   if (m_remoteProtocolCombo) m_remoteProtocolCombo->setCurrentIndex(extendedRemote ? 1 : 0);
   m_restoringRemoteState = false;
   updateRemoteEndpointValidation();
-  persistRemoteDialogState();
 }
 
 void AttachProcessDialog::restoreRemoteDialogState() {

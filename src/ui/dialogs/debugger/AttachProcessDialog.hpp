@@ -45,7 +45,7 @@ class AttachProcessDialog : public QDialog {
 
   ~AttachProcessDialog() override;
 
-  /** @brief Persists Remote Target tab fields when closing the dialog via Accept, Reject, or Esc. */
+  /** @brief Persists Remote Target tab fields only when the dialog is accepted. */
   void done(int result) override;
 
   /**
@@ -101,7 +101,7 @@ class AttachProcessDialog : public QDialog {
   /** @brief Returns true when `extended-remote` protocol mode is selected in Tab 2. */
   bool isExtendedRemoteProtocol() const;
 
-  /** @brief Populates all Tab 2 Remote Target fields and persists them to the session state. */
+  /** @brief Populates all Tab 2 Remote Target fields (staged until Accept). */
   void setRemoteTargetFields(const QString& endpoints,
                              const QString& localSymbolBinary,
                              const QString& gdbBinary,

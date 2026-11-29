@@ -255,5 +255,8 @@ private slots:
 
     /** @brief Verifies generation cancellation in SearchEverywhereEngine, async LSP completion cancellation, and async ProjectSettingsDialog binary discovery. */
     void testAsyncSearchCancellationLspCancelAndProjectBinaries();
+
+    /** @brief Verifies Cancel/reject rollback and Apply/OK staging across PreferencesDialog, ConditionalBreakpointDialog, and AttachProcessDialog. */
+    void testDialogCancelRollbackAndApplyStaging();
 };
 

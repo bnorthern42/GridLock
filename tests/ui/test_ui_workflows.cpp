@@ -19,10 +19,16 @@
 #include "../../src/core/utils/SearchEverywhereEngine.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
+#include "../../src/core/managers/DocsetManager.hpp"
+#include "../../src/core/managers/ShortcutManager.hpp"
+#include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
+#include "../../src/ui/dialogs/debugger/AttachProcessDialog.hpp"
 #include "../../src/ui/dialogs/debugger/CheckpointDialog.hpp"
+#include "../../src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../src/ui/dialogs/graph/PointerGraphDialog.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
+#include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/DisassemblyView.hpp"
@@ -628,4 +634,118 @@ void TestMainWindowUI::testAsyncSearchCancellationLspCancelAndProjectBinaries() 
         QTRY_VERIFY_WITH_TIMEOUT(combo->findData(QFileInfo(fakeElf).absoluteFilePath()) >= 0, 3000);
     }
     cfg.setWorkspace(prevWs);
+}
+
+void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
+    auto& tm = gridlock::core::managers::ThemeManager::instance();
+    auto& sm = gridlock::core::ShortcutManager::instance();
+    auto& dm = gridlock::core::DocsetManager::instance();
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString origTheme = tm.activeThemeId(), origDocDir = dm.getDocsetDirectory();
+    QSettings qset(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    const QVariant origQsetTheme = qset.value(QStringLiteral("appearance/theme"));
+    const QVariant origDefaultScope = qset.value(QStringLiteral("debugger/default_bp_suspend_scope"));
+    struct StateRestoreGuard {
+        QString theme, docDir; QVariant qTheme, qScope;
+        ~StateRestoreGuard() {
+            gridlock::core::managers::ThemeManager::instance().applyTheme(theme, true);
+            gridlock::core::DocsetManager::instance().setDocsetDirectory(docDir);
+            gridlock::core::ShortcutManager::instance().resetAllToDefaults(true);
+            QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+            if (qTheme.isValid()) s.setValue(QStringLiteral("appearance/theme"), qTheme);
+            if (qScope.isValid()) s.setValue(QStringLiteral("debugger/default_bp_suspend_scope"), qScope);
+            else s.remove(QStringLiteral("debugger/default_bp_suspend_scope"));
+            s.remove(QStringLiteral("RemoteTarget")); s.sync();
+        }
+    } restoreGuard{origTheme, origDocDir, origQsetTheme, origDefaultScope};
+
+    gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); QApplication::processEvents();
+    const QString altThemeA = (origTheme == QStringLiteral("gruvbox_dark")) ? QStringLiteral("nord_dark") : QStringLiteral("gruvbox_dark");
+    const QString altThemeB = (origTheme == QStringLiteral("dracula_dark")) ? QStringLiteral("one_dark") : QStringLiteral("dracula_dark");
+    const QKeySequence origPlotSeq = sm.shortcutForAction(QStringLiteral("actionArrayPlotter"));
+    QTemporaryDir docTmpDir; QVERIFY(docTmpDir.isValid());
+    auto findPlotRow = [](QTableWidget* tbl) {
+        for (int r = 0; r < tbl->rowCount(); ++r)
+            if (tbl->item(r, 1) && tbl->item(r, 1)->data(Qt::UserRole).toString() == QStringLiteral("actionArrayPlotter")) return r;
+        return -1;
+    };
+
+    // 1. PreferencesDialog: preview Theme, edit Keybinding, stage Docset dir, then Cancel -> zero persistence.
+    {
+        gridlock::ui::PreferencesDialog prefs(&mw);
+        auto* themeCombo = prefs.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo"));
+        auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable"));
+        auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn"));
+        auto* docDirEdit = prefs.findChild<QLineEdit*>(QStringLiteral("docsetDirectoryEdit"));
+        auto* detectZealBtn = prefs.findChild<QPushButton*>(QStringLiteral("docsetDetectZealBtn"));
+        QVERIFY(themeCombo && kbTbl && clearBtn && docDirEdit && detectZealBtn);
+        themeCombo->setCurrentIndex(themeCombo->findData(altThemeA)); QApplication::processEvents();
+        QCOMPARE(tm.activeThemeId(), altThemeA);
+        const int plotRow = findPlotRow(kbTbl); QVERIFY(plotRow >= 0);
+        kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); QApplication::processEvents();
+        QCOMPARE(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")), origPlotSeq);
+        docDirEdit->setText(docTmpDir.path()); detectZealBtn->click(); QApplication::processEvents();
+        QCOMPARE(dm.getDocsetDirectory(), origDocDir);
+        prefs.reject(); QApplication::processEvents();
+        QCOMPARE(tm.activeThemeId(), origTheme);
+        QCOMPARE(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")), origPlotSeq);
+        QCOMPARE(dm.getDocsetDirectory(), origDocDir);
+        QVERIFY(!cfg.customShortcuts().contains(QStringLiteral("actionArrayPlotter")));
+    }
+
+    // 2. PreferencesDialog: Apply commits Theme/Keybindings/Docsets and updates snapshot for subsequent Cancel.
+    {
+        gridlock::ui::PreferencesDialog prefs(&mw);
+        auto* themeCombo = prefs.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo"));
+        auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable"));
+        auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn"));
+        auto* docDirEdit = prefs.findChild<QLineEdit*>(QStringLiteral("docsetDirectoryEdit"));
+        auto* btnBox = prefs.findChild<QDialogButtonBox*>();
+        auto* applyBtn = btnBox ? btnBox->button(QDialogButtonBox::Apply) : nullptr;
+        QVERIFY(themeCombo && kbTbl && clearBtn && docDirEdit && applyBtn);
+        themeCombo->setCurrentIndex(themeCombo->findData(altThemeA));
+        const int plotRow = findPlotRow(kbTbl); QVERIFY(plotRow >= 0);
+        kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); docDirEdit->setText(docTmpDir.path());
+        applyBtn->click(); QApplication::processEvents();
+        QCOMPARE(tm.activeThemeId(), altThemeA);
+        QVERIFY(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")).isEmpty());
+        QCOMPARE(dm.getDocsetDirectory(), docTmpDir.path());
+        themeCombo->setCurrentIndex(themeCombo->findData(altThemeB)); QCOMPARE(tm.activeThemeId(), altThemeB);
+        prefs.reject(); QCOMPARE(tm.activeThemeId(), altThemeA);
+    }
+
+    // 3. ConditionalBreakpointDialog: toggle Enabled + Make Default + Cancel emits nothing; Accept commits.
+    {
+        qset.remove(QStringLiteral("debugger/default_bp_suspend_scope")); qset.sync();
+        gridlock::ui::ConditionalBreakpointDialog bpDlg(QString(), &mw);
+        bpDlg.setSourceDocumentContext(QStringLiteral("/tmp/cancel_bp.cpp"), QStringLiteral("int x = 1;\n"), 1);
+        bpDlg.setTargetLineContext(1, QStringLiteral("int x = 1;")); bpDlg.setBreakpointEnabled(true);
+        QSignalSpy toggleSpy(&bpDlg, &gridlock::ui::ConditionalBreakpointDialog::breakpointEnabledToggled);
+        auto* enChk = bpDlg.findChild<QCheckBox*>(QStringLiteral("bpEnabledCheck"));
+        auto* makeDefBtn = bpDlg.findChild<QPushButton*>(QStringLiteral("makeDefaultScopeBtn"));
+        QVERIFY(enChk && makeDefBtn);
+        bpDlg.setSuspendScope(QStringLiteral("Rank")); makeDefBtn->click(); enChk->setChecked(false);
+        QCOMPARE(toggleSpy.count(), 0); bpDlg.reject(); QCOMPARE(toggleSpy.count(), 0);
+        qset.sync(); QVERIFY(!qset.contains(QStringLiteral("debugger/default_bp_suspend_scope")));
+        bpDlg.setSuspendScope(QStringLiteral("Rank")); makeDefBtn->click(); enChk->setChecked(false); bpDlg.accept();
+        QCOMPARE(toggleSpy.count(), 1); QVERIFY(!toggleSpy.first().at(2).toBool());
+        qset.sync(); QCOMPARE(qset.value(QStringLiteral("debugger/default_bp_suspend_scope")).toString(), QStringLiteral("Rank"));
+    }
+
+    // 4. AttachProcessDialog: editing Remote Target fields + Cancel leaves state untouched; Accept persists.
+    {
+        qset.remove(QStringLiteral("RemoteTarget")); qset.sync();
+        mw.setRemoteTargetDialogState(gridlock::RemoteTargetDialogState{});
+        gridlock::ui::AttachProcessDialog cancelDlg(&mw); cancelDlg.setRemoteTargetTabActive(true);
+        cancelDlg.setRemoteTargetFields(QStringLiteral("node9:5555..5558"), QStringLiteral("/tmp/cancelled_elf"), QStringLiteral("gdb-multiarch"), true);
+        cancelDlg.reject();
+        QVERIFY(!mw.remoteTargetDialogState().initialized);
+        qset.sync(); QVERIFY(!qset.contains(QStringLiteral("RemoteTarget/endpoints")));
+        gridlock::ui::AttachProcessDialog acceptDlg(&mw); acceptDlg.setRemoteTargetTabActive(true);
+        acceptDlg.setRemoteTargetFields(QStringLiteral("node9:5555..5558"), QStringLiteral("/tmp/accepted_elf"), QStringLiteral("gdb-multiarch"), true);
+        acceptDlg.accept();
+        QVERIFY(mw.remoteTargetDialogState().initialized && mw.remoteTargetDialogState().endpoints == QStringLiteral("node9:5555..5558"));
+        qset.sync(); QCOMPARE(qset.value(QStringLiteral("RemoteTarget/endpoints")).toString(), QStringLiteral("node9:5555..5558"));
+    }
+    mw.close();
 }

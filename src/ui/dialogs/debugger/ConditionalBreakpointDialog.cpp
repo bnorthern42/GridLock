@@ -152,9 +152,6 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_enabledCheck = new QCheckBox(QStringLiteral("Enabled"), this);
     m_enabledCheck->setObjectName(QStringLiteral("bpEnabledCheck"));
     m_enabledCheck->setChecked(true);
-    connect(m_enabledCheck, &QCheckBox::toggled, this, [this](bool checked) {
-        if (!m_removeRequested && m_targetLine > 0) emit breakpointEnabledToggled(m_sourceFilePath, m_targetLine, checked);
-    });
     m_temporaryCheck = new QCheckBox(QStringLiteral("Temporary (one-shot tbreak)"), this);
     m_temporaryCheck->setObjectName(QStringLiteral("bpTemporaryCheck"));
     m_temporaryCheck->setChecked(false);
@@ -190,10 +187,10 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
         if (m_suspendAllRadio) m_suspendAllRadio->setEnabled(checked);
         if (m_suspendRankRadio) m_suspendRankRadio->setEnabled(checked);
     });
-    // Persist user's preferred suspend scope when "Make Default" is clicked.
+    // Stage user's preferred suspend scope when "Make Default" is clicked; persist on accept().
     connect(m_makeDefaultBtn, &QPushButton::clicked, this, [this]() {
-        QSettings settings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
-        settings.setValue(QStringLiteral("debugger/default_bp_suspend_scope"), suspendScope());
+        m_pendingDefaultSuspendScope = suspendScope();
+        m_saveDefaultScopeOnAccept = true;
     });
 
     // Row 3: Condition caption + monospace predicate input + MPI preset dropdown.
@@ -494,12 +491,28 @@ bool ConditionalBreakpointDialog::isBreakpointEnabled() const {
  * @param enabled True to mark enabled; false to uncheck.
  */
 void ConditionalBreakpointDialog::setBreakpointEnabled(bool enabled) {
+    m_initialEnabled = enabled;
     if (m_enabledCheck) {
         m_enabledCheck->setChecked(enabled);
     }
     if (enabled) {
         m_removeRequested = false;
     }
+}
+
+void ConditionalBreakpointDialog::accept() {
+    if (m_saveDefaultScopeOnAccept) {
+        QSettings settings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+        settings.setValue(QStringLiteral("debugger/default_bp_suspend_scope"),
+                          m_pendingDefaultSuspendScope);
+        m_saveDefaultScopeOnAccept = false;
+    }
+    const bool currentEnabled = isBreakpointEnabled();
+    if (!m_removeRequested && m_targetLine > 0 && currentEnabled != m_initialEnabled) {
+        m_initialEnabled = currentEnabled;
+        emit breakpointEnabledToggled(m_sourceFilePath, m_targetLine, currentEnabled);
+    }
+    QDialog::accept();
 }
 
 /**

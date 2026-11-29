@@ -38,7 +38,7 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
             gridlock::core::managers::ThemeManager::themeDisplayName(id), id);
     }
     m_themeCombo->setToolTip(
-        tr("Select a curated workstation color scheme. Changes apply live."));
+        tr("Select a curated workstation color scheme. Preview updates live; click Apply or OK to save."));
     form->addRow(tr("Color Theme:"), m_themeCombo);
 
     // Live 5-color swatch preview strip (Canvas, Header, Border, Accent, Text).
@@ -116,9 +116,34 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
         m_darkModeCheck->blockSignals(true);
         m_darkModeCheck->setChecked(isDark);
         m_darkModeCheck->blockSignals(false);
-        gridlock::core::managers::ThemeManager::instance().applyTheme(themeId);
+        gridlock::core::managers::ThemeManager::instance().applyTheme(themeId, false);
         updateSwatchPreview(themeId);
     });
+}
+
+void AppearanceSettingsPage::snapshotCurrentTheme() {
+    const QString activeId = gridlock::core::managers::ThemeManager::instance().activeThemeId().trimmed();
+    m_initialThemeId = activeId.isEmpty() ? selectedTheme() : activeId;
+}
+
+void AppearanceSettingsPage::revertThemePreview() {
+    if (m_initialThemeId.isEmpty()) return;
+    auto& tm = gridlock::core::managers::ThemeManager::instance();
+    if (tm.activeThemeId() != m_initialThemeId) {
+        tm.applyTheme(m_initialThemeId, false);
+    }
+    if (m_themeCombo) {
+        m_themeCombo->blockSignals(true);
+        const int idx = m_themeCombo->findData(m_initialThemeId);
+        if (idx >= 0) m_themeCombo->setCurrentIndex(idx);
+        m_themeCombo->blockSignals(false);
+    }
+    if (m_darkModeCheck) {
+        m_darkModeCheck->blockSignals(true);
+        m_darkModeCheck->setChecked(isDarkMode());
+        m_darkModeCheck->blockSignals(false);
+    }
+    updateSwatchPreview(m_initialThemeId);
 }
 
 /**
@@ -222,6 +247,7 @@ void AppearanceSettingsPage::loadFromSettings() {
     m_codeFontSizeBox->setValue(s.value("appearance/code_font_size", 11).toInt());
 
     for (QWidget* w : ctrls) if (w) w->blockSignals(false);
+    m_initialThemeId = theme;
 }
 
 }  // namespace gridlock::ui

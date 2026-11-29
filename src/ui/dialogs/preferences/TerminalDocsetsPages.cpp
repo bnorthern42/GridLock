@@ -51,8 +51,10 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
     auto* dirLayout = new QHBoxLayout();
     dirLayout->addWidget(new QLabel(QStringLiteral("Docset Directory:"), this));
     m_dirEdit = new QLineEdit(this);
+    m_dirEdit->setObjectName(QStringLiteral("docsetDirectoryEdit"));
     dirLayout->addWidget(m_dirEdit);
     auto* browseBtn = new QPushButton(QStringLiteral("Browse..."), this);
+    browseBtn->setObjectName(QStringLiteral("docsetBrowseBtn"));
     browseBtn->setMinimumWidth(92);
     connect(browseBtn, &QPushButton::clicked, this, [this]() {
         // Resolve default Zeal docsets directory under XDG user data or fallback to Home.
@@ -66,23 +68,37 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
         dlg.setFileMode(QFileDialog::Directory);
         dlg.setOption(QFileDialog::ShowDirsOnly, true);
         FileDialogHelper::configureFileDialog(&dlg, startDir);
-        // Persist selected directory path and immediately reload docset indices.
+        // Stage selected directory path in UI state without mutating DocsetManager until Apply/OK.
         if (dlg.exec() == QDialog::Accepted && !dlg.selectedFiles().isEmpty()) {
             const QString chosen = dlg.selectedFiles().first();
             m_dirEdit->setText(chosen);
-            gridlock::core::DocsetManager::instance().setDocsetDirectory(chosen);
-            refreshTable();
+            m_pendingAutoDetectZeal = false;
+            previewDirectory(chosen);
         }
     });
     dirLayout->addWidget(browseBtn);
 
-    // One-click button to discover and attach installed Zeal docsets from standard paths.
+    // One-click button to stage Zeal docset discovery without mutating DocsetManager until Apply/OK.
     auto* detectZealBtn = new QPushButton(QStringLiteral("Auto-Detect Zeal Docsets"), this);
+    detectZealBtn->setObjectName(QStringLiteral("docsetDetectZealBtn"));
     connect(detectZealBtn, &QPushButton::clicked, this, [this]() {
         const QString zealDir = QDir::homePath() + QStringLiteral("/.local/share/Zeal/Zeal/docsets");
-        if (QDir(zealDir).exists()) m_dirEdit->setText(zealDir);
-        gridlock::core::DocsetManager::instance().discoverAndLoadSystemDocsets();
-        refreshTable();
+        QString detectedDir;
+        if (QDir(zealDir).exists()) {
+            detectedDir = zealDir;
+        } else {
+            for (const QString& candidate : gridlock::core::DocsetManager::instance().defaultZealSearchPaths()) {
+                if (QDir(candidate).exists()) {
+                    detectedDir = candidate;
+                    break;
+                }
+            }
+        }
+        if (!detectedDir.isEmpty()) {
+            m_dirEdit->setText(detectedDir);
+            previewDirectory(detectedDir);
+        }
+        m_pendingAutoDetectZeal = true;
     });
     dirLayout->addWidget(detectZealBtn);
     layout->addLayout(dirLayout);
@@ -111,12 +127,44 @@ QString DocsetSettingsPage::docsetDirectory() const { return m_dirEdit->text(); 
  * @brief Restores active docset directory path from settings or defaults to ~/.local/share/Zeal.
  */
 void DocsetSettingsPage::loadFromSettings() {
+    m_pendingAutoDetectZeal = false;
     QString configuredDir = gridlock::core::ConfigManager::instance().getDocsetDirectory().trimmed();
     const QString zealDir = QDir::homePath() + QStringLiteral("/.local/share/Zeal/Zeal/docsets");
     if (configuredDir.isEmpty() || configuredDir == QStringLiteral("/")) {
         configuredDir = QDir(zealDir).exists() ? zealDir : QDir::homePath();
     }
     m_dirEdit->setText(configuredDir);
+    refreshTable();
+}
+
+void DocsetSettingsPage::previewDirectory(const QString& dirPath) {
+    m_table->setRowCount(0);
+    if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
+        m_table->insertRow(0);
+        auto* statusItem = new QTableWidgetItem(gridlock::core::DocsetManager::sqlSupportStatusMessage());
+        statusItem->setFlags(statusItem->flags() & ~Qt::ItemIsEditable);
+        m_table->setItem(0, 0, statusItem);
+        return;
+    }
+    const QDir dir(dirPath);
+    if (!dir.exists()) return;
+    const QStringList bundles = dir.entryList({QStringLiteral("*.docset")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (int i = 0; i < bundles.size(); ++i) {
+        m_table->insertRow(i);
+        m_table->setItem(i, 0, new QTableWidgetItem(dir.filePath(bundles[i])));
+    }
+}
+
+void DocsetSettingsPage::applySettings() {
+    auto& docMgr = gridlock::core::DocsetManager::instance();
+    const QString stagedDir = m_dirEdit ? m_dirEdit->text().trimmed() : QString();
+    if (!stagedDir.isEmpty() && docMgr.getDocsetDirectory() != stagedDir) {
+        docMgr.setDocsetDirectory(stagedDir);
+    }
+    if (m_pendingAutoDetectZeal) {
+        docMgr.discoverAndLoadSystemDocsets();
+        m_pendingAutoDetectZeal = false;
+    }
     refreshTable();
 }
 

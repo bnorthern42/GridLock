@@ -54,6 +54,10 @@ signals:
     /// Emitted after preferences are committed to disk to trigger live UI updates.
     void preferencesChanged();
 
+public slots:
+    /// Reverts any live theme preview before closing when Cancel/Escape is triggered.
+    void reject() override;
+
 private slots:
     void apply();
     void acceptAndApply();

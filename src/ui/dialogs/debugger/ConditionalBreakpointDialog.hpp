@@ -187,8 +187,11 @@ public:
      */
     void showAtGlobalPos(const QPoint& globalAnchorPos);
 
+    /** @brief Commits staged breakpoint enabled state and default suspend scope before closing. */
+    void accept() override;
+
 signals:
-    /** @brief Emitted when the Enabled checkbox is toggled non-destructively (not when Remove F9 is clicked). */
+    /** @brief Emitted on dialog acceptance when the Enabled checkbox changed non-destructively. */
     void breakpointEnabledToggled(const QString& filePath, int lineOneBased, bool enabled);
 
 protected:
@@ -242,6 +245,9 @@ private:
     int m_targetLine = -1;                   ///< 1-based line number associated with this popover.
     int m_caretCenterX = 22;                 ///< Horizontal center offset (px) of top callout triangle.
     bool m_removeRequested = false;          ///< Latched true when Remove Breakpoint (F9) is clicked.
+    bool m_initialEnabled = true;            ///< Initial enabled state captured before user edits.
+    bool m_saveDefaultScopeOnAccept = false; ///< True when "Make Default" was clicked and awaits accept().
+    QString m_pendingDefaultSuspendScope;    ///< Staged suspend scope persisted to QSettings on accept().
     bool m_hasExplicitAnchor = false;        ///< True once positionNearAnchor() has computed screen coords.
     QPoint m_anchoredGlobalPos;              ///< Cached global top-left coordinate for anchored display.
 };

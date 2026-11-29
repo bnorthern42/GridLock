@@ -6,6 +6,7 @@
 #pragma once
 
 #include <QFrame>
+#include <QHash>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -103,6 +104,8 @@ private:
     QTableWidget* m_table = nullptr;
     QPushButton* m_clearBtn = nullptr;
     QPushButton* m_resetBtn = nullptr;
+    QHash<QString, QKeySequence> m_pendingShortcuts;
+    bool m_pendingResetToDefaults = false;
 };
 
 }  // namespace gridlock::ui

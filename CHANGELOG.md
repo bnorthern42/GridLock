@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Stage Preferences, Breakpoint, and Remote-Attach Edits Until Apply/OK (`AppearanceSettingsPage`, `PreferencesDialog`, `KeybindingsSettingsPage`, `ShortcutItemDelegate`, `TerminalDocsetsPages`, `ConditionalBreakpointDialog`, `AttachProcessDialog`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
+  - Snapshotted the active `ThemeManager` theme ID in `AppearanceSettingsPage` on open and on **Apply**, switched live theme preview to non-persisting `ThemeManager::applyTheme(themeId, false)`, and overrode `PreferencesDialog::reject()` to roll back previewed themes on **Cancel**.
+  - Removed immediate `ShortcutManager::setShortcutForAction(..., true)` and `resetAllToDefaults(true)` writes from `ShortcutItemDelegate` and `KeybindingsSettingsPage`, staging edits, conflict clearances, **Clear Shortcut**, and **Reset Defaults** until `applyPendingChanges()` commits on **Apply**/**OK**.
+  - Staged `DocsetSettingsPage` **Browse...** and **Auto-Detect Zeal Docsets** changes in UI state with read-only directory preview, committing to `DocsetManager` only in `applySettings()` on **Apply**/**OK**.
+  - Deferred `ConditionalBreakpointDialog` `breakpointEnabledToggled` emission and `default_bp_suspend_scope` persistence until `accept()`, and restricted `AttachProcessDialog` `RemoteTargetDialogState` / `QSettings` persistence to `done(QDialog::Accepted)`.
+  - Added headless UI regression coverage (`TestMainWindowUI::testDialogCancelRollbackAndApplyStaging`) verifying both **Cancel** rollback and **Apply**/**OK** commit behavior across all three dialogs.
 - **Eliminate Synchronous GUI-Thread `QProcess::waitForFinished` Freezes & Duplicate Build Race (`MainWindow.cpp`, `MainWindowBuild.cpp`, `MainWindowNavigation.cpp`, `MpiLauncherCommandBuilder.hpp`, `ProjectWizard.cpp`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
   - Rendered **Help -> About GridLock** immediately from compiled `Version::getString()` instead of running blocking `git ls-remote` on the GUI thread.
   - Converted single-file target compilation (`MainWindow::ensureTargetBinaryCompiledAsync`) and tutorial launch compilation (`MainWindow::onTutorialLaunchRequested`) to parented async `QProcess*` execution with live output streaming and removed the duplicate competing compile from `buildTargetWorkflow()`.

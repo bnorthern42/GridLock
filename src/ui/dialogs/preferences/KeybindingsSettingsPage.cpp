@@ -81,6 +81,7 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     connect(delegate, &ShortcutItemDelegate::shortcutAssigned, this,
             [this](const QString& actionId, const QKeySequence& seq) {
                 if (!m_table || !m_conflictLabel) return;
+                m_pendingShortcuts.insert(actionId, seq);
                 if (seq.isEmpty()) { m_conflictLabel->setVisible(false); return; }
                 QStringList reassignedFrom;
                 for (int r = 0; r < m_table->rowCount(); ++r) {
@@ -92,7 +93,7 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
                     if (seqItem->data(Qt::UserRole + 1).value<QKeySequence>() == seq) {
                         seqItem->setData(Qt::UserRole + 1, QVariant::fromValue(QKeySequence()));
                         seqItem->setText(tr("Unassigned"));
-                        gridlock::core::ShortcutManager::instance().setShortcutForAction(otherId, QKeySequence(), true);
+                        m_pendingShortcuts.insert(otherId, QKeySequence());
                         reassignedFrom.append(actItem->text());
                     }
                 }
@@ -120,13 +121,29 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
             });
     connect(m_clearBtn, &QPushButton::clicked, this, &KeybindingsSettingsPage::clearSelectedShortcut);
     connect(m_resetBtn, &QPushButton::clicked, this, [this]() {
-        gridlock::core::ShortcutManager::instance().resetAllToDefaults(true);
-        refreshBindings();
+        if (!m_table) return;
+        m_pendingResetToDefaults = true;
+        m_pendingShortcuts.clear();
+        QHash<QString, QKeySequence> defaultsById;
+        for (const auto& b : gridlock::core::ShortcutManager::instance().registeredBindings()) {
+            defaultsById.insert(b.id, b.defaultShortcut);
+        }
+        for (int row = 0; row < m_table->rowCount(); ++row) {
+            QTableWidgetItem* seqItem = m_table->item(row, 2);
+            if (!seqItem) continue;
+            const QString id = seqItem->data(Qt::UserRole).toString();
+            const QKeySequence defSeq = defaultsById.value(id);
+            seqItem->setData(Qt::UserRole + 1, QVariant::fromValue(defSeq));
+            seqItem->setText(defSeq.isEmpty() ? tr("Unassigned") : defSeq.toString(QKeySequence::NativeText));
+        }
+        if (m_conflictLabel) m_conflictLabel->setVisible(false);
     });
     refreshBindings();
 }
 
 void KeybindingsSettingsPage::refreshBindings() {
+    m_pendingResetToDefaults = false;
+    m_pendingShortcuts.clear();
     auto& sm = gridlock::core::ShortcutManager::instance();
     sm.syncMenuActionsFromMainWindow();
     const auto& bindings = sm.registeredBindings();
@@ -167,21 +184,42 @@ void KeybindingsSettingsPage::clearSelectedShortcut() {
     seqItem->setData(Qt::UserRole + 1, QVariant::fromValue(QKeySequence()));
     seqItem->setText(tr("Unassigned"));
     if (const QString actionId = seqItem->data(Qt::UserRole).toString(); !actionId.isEmpty()) {
-        gridlock::core::ShortcutManager::instance().setShortcutForAction(actionId, QKeySequence(), true);
+        m_pendingShortcuts.insert(actionId, QKeySequence());
     }
 }
 
 void KeybindingsSettingsPage::applyPendingChanges() {
     if (!m_table) return;
     auto& sm = gridlock::core::ShortcutManager::instance();
-    for (int row = 0; row < m_table->rowCount(); ++row) {
-        QTableWidgetItem* actItem = m_table->item(row, 1);
-        QTableWidgetItem* seqItem = m_table->item(row, 2);
-        if (!actItem || !seqItem) continue;
-        const QString id = actItem->data(Qt::UserRole).toString();
-        const QKeySequence seq = seqItem->data(Qt::UserRole + 1).value<QKeySequence>();
-        if (sm.shortcutForAction(id) != seq) sm.setShortcutForAction(id, seq, true);
+    if (m_pendingResetToDefaults) {
+        sm.resetAllToDefaults(true);
     }
+    // Apply staged clears before non-empty assignments to avoid transient collisions.
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool applyClears = (pass == 0);
+        if (m_pendingResetToDefaults) {
+            for (auto it = m_pendingShortcuts.cbegin(); it != m_pendingShortcuts.cend(); ++it) {
+                if (it.value().isEmpty() != applyClears) continue;
+                if (sm.shortcutForAction(it.key()) != it.value()) {
+                    sm.setShortcutForAction(it.key(), it.value(), true);
+                }
+            }
+        } else {
+            for (int row = 0; row < m_table->rowCount(); ++row) {
+                QTableWidgetItem* actItem = m_table->item(row, 1);
+                QTableWidgetItem* seqItem = m_table->item(row, 2);
+                if (!actItem || !seqItem) continue;
+                const QString id = actItem->data(Qt::UserRole).toString();
+                const QKeySequence seq = seqItem->data(Qt::UserRole + 1).value<QKeySequence>();
+                if (seq.isEmpty() != applyClears) continue;
+                if (sm.shortcutForAction(id) != seq) {
+                    sm.setShortcutForAction(id, seq, true);
+                }
+            }
+        }
+    }
+    m_pendingResetToDefaults = false;
+    m_pendingShortcuts.clear();
 }
 
 void KeybindingsSettingsPage::filterRows(const QString& query) {

@@ -37,8 +37,12 @@ public:
 
     void loadFromSettings();
     void updateSwatchPreview(const QString& themeId);
+    void snapshotCurrentTheme();
+    void revertThemePreview();
+    QString initialThemeId() const { return m_initialThemeId; }
 
 private:
+    QString m_initialThemeId;
     QComboBox* m_themeCombo = nullptr;
     QVector<QLabel*> m_swatchBoxes;
     QCheckBox* m_darkModeCheck = nullptr;

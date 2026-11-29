@@ -189,7 +189,6 @@ void ShortcutItemDelegate::setModelData(QWidget* editor, QAbstractItemModel* mod
     model->setData(index, seq.isEmpty() ? QObject::tr("Unassigned") : seq.toString(QKeySequence::NativeText), Qt::DisplayRole);
     const QString actionId = index.data(Qt::UserRole).toString();
     if (!actionId.isEmpty()) {
-        gridlock::core::ShortcutManager::instance().setShortcutForAction(actionId, seq, true);
         emit const_cast<ShortcutItemDelegate*>(this)->shortcutAssigned(actionId, seq);
     }
 }

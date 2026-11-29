@@ -28,14 +28,18 @@ public:
     QString docsetDirectory() const;
     void loadFromSettings();
     void refreshTable();
+    void applySettings();
 
 private slots:
     void onAutoDetect();
 
 private:
+    void previewDirectory(const QString& dirPath);
+
     QLineEdit* m_dirEdit = nullptr;
     QTableWidget* m_table = nullptr;
     QPushButton* m_autoDetectBtn = nullptr;
+    bool m_pendingAutoDetectZeal = false;
 };
 
 /**

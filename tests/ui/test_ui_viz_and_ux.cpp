@@ -545,7 +545,10 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     kbTbl->scrollToItem(kbTbl->item(plotRow, 2)); kbTbl->setCurrentCell(plotRow, 2); emit kbTbl->cellClicked(plotRow, 2); emit kbTbl->cellClicked(plotRow, 2); QApplication::processEvents();
     auto* seqRec = kbTbl->viewport()->findChild<gridlock::ui::KeySequenceRecorderWidget*>(); const QRect cellRect = kbTbl->visualRect(kbTbl->model()->index(plotRow, 2));
     QVERIFY2(seqRec && seqRec->autoFillBackground() && seqRec->height() >= 30 && cellRect.contains(seqRec->geometry()), qPrintable(QStringLiteral("seqRec=%1 autoFill=%2 geom=(%3,%4 %5x%6) cell=(%7,%8 %9x%10)").arg(seqRec != nullptr).arg(seqRec && seqRec->autoFillBackground()).arg(seqRec ? seqRec->x() : -1).arg(seqRec ? seqRec->y() : -1).arg(seqRec ? seqRec->width() : -1).arg(seqRec ? seqRec->height() : -1).arg(cellRect.x()).arg(cellRect.y()).arg(cellRect.width()).arg(cellRect.height())));
+    auto* prefsBtnBox = prefs.findChild<QDialogButtonBox*>(); auto* applyBtn = prefsBtnBox ? prefsBtnBox->button(QDialogButtonBox::Apply) : nullptr; QVERIFY(applyBtn != nullptr);
     const QKeySequence customSeq(QStringLiteral("Ctrl+Alt+Y")); QTest::keyClick(seqRec, Qt::Key_Y, Qt::ControlModifier | Qt::AltModifier); QApplication::processEvents();
+    QVERIFY(plotAct->shortcut() != customSeq && kbTbl->item(plotRow, 2)->data(Qt::UserRole + 1).value<QKeySequence>() == customSeq);
+    applyBtn->click(); QApplication::processEvents();
     QVERIFY(plotAct->shortcut() == customSeq && gridlock::core::ConfigManager::instance().customShortcuts().value(QStringLiteral("actionArrayPlotter")) == customSeq);
     // Re-open editor on plotRow and assign Continue's F5 shortcut via keyClick to verify conflict banner and clearing.
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); emit kbTbl->cellClicked(plotRow, 2); QApplication::processEvents();
@@ -553,7 +556,8 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     auto* conflictLbl = prefs.findChild<QLabel*>(QStringLiteral("keybindingsConflictLabel"));
     QVERIFY2(conflictLbl && conflictLbl->isVisible() && conflictLbl->text().contains(QStringLiteral("Continue")) && kbTbl->item(contRow, 2)->text() == QStringLiteral("Unassigned"), "Duplicate shortcut must display conflict banner and clear conflicting action");
     qInstallMessageHandler(prevHandler); QVERIFY2(s_kbWarnings.isEmpty(), qPrintable(s_kbWarnings.join(QStringLiteral("; "))));
-    kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut().isEmpty()); resetBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G) && gridlock::core::ConfigManager::instance().customShortcuts().isEmpty());
+    kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut() == customSeq); applyBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut().isEmpty());
+    resetBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut().isEmpty()); applyBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G) && gridlock::core::ConfigManager::instance().customShortcuts().isEmpty());
     // Verify Light-theme selected row contrast and active KeySequenceRecorderWidget on row 4 (Shift+F5).
     auto& tm = gridlock::core::managers::ThemeManager::instance(); const QString savedTheme = tm.activeThemeId();
     for (const QString& tid : tm.availableThemes()) if (!gridlock::core::managers::ThemeManager::paletteForTheme(tid).isDark) { tm.applyTheme(tid, false); break; }

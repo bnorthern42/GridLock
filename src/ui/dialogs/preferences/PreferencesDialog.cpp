@@ -258,6 +258,7 @@ void PreferencesDialog::apply() {
     auto& cfg = gridlock::core::ConfigManager::instance();
     cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
     gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
+    if (m_appearancePage) m_appearancePage->snapshotCurrentTheme();
 
     s.setValue("editing/tab_width", m_editingPage->tabWidth()); s.setValue("editing/insert_spaces", m_editingPage->insertSpaces());
     s.setValue("editing/show_whitespace", m_editingPage->showWhitespace()); s.setValue("editing/word_wrap", m_editingPage->wordWrap());
@@ -293,11 +294,7 @@ void PreferencesDialog::apply() {
     cfg.saveSshSettings({m_hpcIntegrationPage->sshHost(), m_hpcIntegrationPage->sshUser(), m_hpcIntegrationPage->sshKeyPath()});
     cfg.saveSlurmSettings(m_hpcIntegrationPage->toSlurmSettings());
 
-    auto& docMgr = gridlock::core::DocsetManager::instance();
-    if (docMgr.getDocsetDirectory() != m_docsetPage->docsetDirectory()) {
-        docMgr.setDocsetDirectory(m_docsetPage->docsetDirectory());
-        m_docsetPage->refreshTable();
-    }
+    if (m_docsetPage) m_docsetPage->applySettings();
     cfg.saveTerminalSettings({m_terminalPage->shellPath(), m_terminalPage->fontFamily(), m_terminalPage->fontSize()});
     if (m_keybindingsPage) m_keybindingsPage->applyPendingChanges();
     if (m_toolbarLayoutList) cfg.setToolbarLayout(pendingToolbarLayout());
@@ -309,6 +306,11 @@ void PreferencesDialog::apply() {
 }
 
 void PreferencesDialog::acceptAndApply() { apply(); accept(); }
+
+void PreferencesDialog::reject() {
+    if (m_appearancePage) m_appearancePage->revertThemePreview();
+    QDialog::reject();
+}
 
 QWidget* PreferencesDialog::createToolbarSettingsPage(QWidget* parent) {
     static const QList<QPair<QString, QString>> kNamedControls = {
