@@ -710,84 +710,89 @@ void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
 }
 
 void TestMainWindowUI::testGdbMiNestedBraceLocalsAndStoppedFrame() {
-    gridlock::GdbRankCoordinator coord;
-    coord.initializeMockSession(1);
+    gridlock::GdbRankCoordinator coord; coord.initializeMockSession(1);
+    QJsonArray lastLocals; QString stoppedFile, stoppedFunc; int stoppedLine = -1; uint64_t stoppedPc = 0;
+    connect(&coord, &gridlock::GdbRankCoordinator::localsUpdated, this, [&](int, const QJsonArray& locals) { lastLocals = locals; });
+    connect(&coord, &IBackendCoordinator::rankStopped, this, [&](int, int, const QString&, const QString& file, int line, const QString& func, uint64_t pc) {
+        stoppedFile = file; stoppedLine = line; stoppedFunc = func; stoppedPc = pc;
+    });
+    coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={args=[{name=\"v\",value=\"{1, 2, 3}\"},{name=\"s\",value=\"\\\"brace}here\\\"\"}],addr=\"0x401234\",func=\"solveStep\",file=\"solver.cpp\",fullname=\"/tmp/solver.cpp\",line=\"42\",arch=\"i386:x86-64\"},thread-id=\"1\"\n"));
+    QVERIFY(stoppedFile == QStringLiteral("/tmp/solver.cpp") && stoppedLine == 42 && stoppedFunc == QStringLiteral("solveStep") && stoppedPc == uint64_t{0x401234});
 
-    QJsonArray lastLocals;
-    QString stoppedFile, stoppedFunc;
-    int stoppedLine = -1;
-    uint64_t stoppedPc = 0;
-    connect(&coord, &gridlock::GdbRankCoordinator::localsUpdated, this,
-            [&](int /*rank*/, const QJsonArray& locals) { lastLocals = locals; });
-    connect(&coord, &IBackendCoordinator::rankStopped, this,
-            [&](int /*rank*/, int /*tid*/, const QString& /*reason*/, const QString& file,
-                int line, const QString& func, uint64_t pc) {
-                stoppedFile = file; stoppedLine = line; stoppedFunc = func; stoppedPc = pc;
-            });
-
-    // 1. *stopped record where nested args=[{...}] precedes func/file/fullname/line/addr.
-    coord.processGdbOutput(
-        0,
-        QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={"
-                       "args=[{name=\"v\",value=\"{1, 2, 3}\"},{name=\"s\",value=\"\\\"brace}here\\\"\"}],"
-                       "addr=\"0x401234\",func=\"solveStep\",file=\"solver.cpp\","
-                       "fullname=\"/tmp/solver.cpp\",line=\"42\",arch=\"i386:x86-64\"},thread-id=\"1\"\n"));
-    QCOMPARE(stoppedFile, QStringLiteral("/tmp/solver.cpp"));
-    QCOMPARE(stoppedLine, 42);
-    QCOMPARE(stoppedFunc, QStringLiteral("solveStep"));
-    QCOMPARE(stoppedPc, uint64_t{0x401234});
-
-    // 2. GDB 14+ pretty-printed std::vector, nested std::map, brace-quoted string, and Fortran derived type.
-    coord.processGdbOutput(
-        0,
-        QStringLiteral("201^done,variables=["
-                       "{name=\"vec\",type=\"std::vector<int>\",value=\"std::vector of length 3, capacity 4 = {10, 20, 30}\"},"
-                       "{name=\"m\",type=\"std::map<int, Point>\",value=\"std::map with 2 elements = {[1] = {x = 2}, [3] = {x = 4}}\"},"
-                       "{name=\"msg\",type=\"const char *\",value=\"\\\"hello {world}\\\"\"},"
-                       "{name=\"grid\",type=\"Type grid_t\",value=\"( nx = 4, ny = 6, origin = ( 0.0, 0.0 ) )\"}"
-                       "]\n"));
+    coord.processGdbOutput(0, QStringLiteral("201^done,variables=[{name=\"vec\",type=\"std::vector<int>\",value=\"std::vector of length 3, capacity 4 = {10, 20, 30}\"},{name=\"m\",type=\"std::map<int, Point>\",value=\"std::map with 2 elements = {[1] = {x = 2}, [3] = {x = 4}}\"},{name=\"msg\",type=\"const char *\",value=\"\\\"hello {world}\\\"\"},{name=\"grid\",type=\"Type grid_t\",value=\"( nx = 4, ny = 6, origin = ( 0.0, 0.0 ) )\"}]\n"));
     QCOMPARE(lastLocals.size(), 4);
     QCOMPARE(lastLocals[0].toObject().value(QStringLiteral("name")).toString(), QStringLiteral("vec"));
-    QCOMPARE(lastLocals[0].toObject().value(QStringLiteral("value")).toString(),
-             QStringLiteral("std::vector of length 3, capacity 4 = {10, 20, 30}"));
-    QCOMPARE(lastLocals[1].toObject().value(QStringLiteral("value")).toString(),
-             QStringLiteral("std::map with 2 elements = {[1] = {x = 2}, [3] = {x = 4}}"));
+    QCOMPARE(lastLocals[0].toObject().value(QStringLiteral("value")).toString(), QStringLiteral("std::vector of length 3, capacity 4 = {10, 20, 30}"));
+    QCOMPARE(lastLocals[1].toObject().value(QStringLiteral("value")).toString(), QStringLiteral("std::map with 2 elements = {[1] = {x = 2}, [3] = {x = 4}}"));
     QCOMPARE(lastLocals[2].toObject().value(QStringLiteral("value")).toString(), QStringLiteral("\"hello {world}\""));
-    QCOMPARE(lastLocals[3].toObject().value(QStringLiteral("value")).toString(),
-             QStringLiteral("( nx = 4, ny = 6, origin = ( 0.0, 0.0 ) )"));
+    QCOMPARE(lastLocals[3].toObject().value(QStringLiteral("value")).toString(), QStringLiteral("( nx = 4, ny = 6, origin = ( 0.0, 0.0 ) )"));
 
-    // 3. Malformed/truncated input must not crash or corrupt state.
     coord.processGdbOutput(0, QStringLiteral("201^done,variables=[{name=\"trunc\",value=\"unclosed {brace\n"));
     QCOMPARE(lastLocals.size(), 0);
 
-    // 4. Stripped, OpenMP, and Fortran/Odin/Zig stops without fullname must pause and open DisassemblyView at addr,
-    //    while unmapped solib-event loader stops auto-continue cleanly.
-    gridlock::ui::MainWindow mw;
-    mw.setWorkspacePerspective(QStringLiteral("Debug"));
-    mw.setCoordinator(&coord);
-    QApplication::processEvents();
-    QVERIFY(mw.disassemblyView() != nullptr);
-
+    gridlock::ui::MainWindow mw; mw.setWorkspacePerspective(QStringLiteral("Debug")); mw.setCoordinator(&coord);
+    QApplication::processEvents(); QVERIFY(mw.disassemblyView() != nullptr);
     QStringList sentCmds;
-    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this,
-            [&](int, const QString& cmd) { sentCmds.append(cmd); });
-
-    coord.processGdbOutput(
-        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"9\","
-                          "frame={addr=\"0x4011a0\",func=\"??\",args=[],file=\"??\"},thread-id=\"1\"\n"));
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this, [&](int, const QString& cmd) { sentCmds.append(cmd); });
+    coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"9\",frame={addr=\"0x4011a0\",func=\"??\",args=[],file=\"??\"},thread-id=\"1\"\n"));
     QApplication::processEvents();
-    QCOMPARE(coord.getRankState(0).currentState, QStringLiteral("stopped"));
-    QCOMPARE(coord.getRankState(0).currentFunction, QStringLiteral("??"));
-    QCOMPARE(coord.getRankState(0).registers.value(16), QStringLiteral("0x4011a0"));
-    QVERIFY(coord.getRankState(0).currentFile.isEmpty());
-    QVERIFY(!sentCmds.contains(QStringLiteral("-exec-continue")));
-    QVERIFY(!mw.disassemblyView()->isHidden());
-    QCOMPARE(mw.disassemblyView()->currentAddress(), uint64_t{0x4011a0});
-
+    QVERIFY(coord.getRankState(0).currentState == QStringLiteral("stopped") && coord.getRankState(0).currentFunction == QStringLiteral("??") && coord.getRankState(0).registers.value(16) == QStringLiteral("0x4011a0") && coord.getRankState(0).currentFile.isEmpty());
+    QVERIFY(!sentCmds.contains(QStringLiteral("-exec-continue")) && !mw.disassemblyView()->isHidden() && mw.disassemblyView()->currentAddress() == uint64_t{0x4011a0});
     sentCmds.clear();
-    coord.processGdbOutput(
-        0, QStringLiteral("*stopped,reason=\"solib-event\",frame={addr=\"0x7ffff7fd1000\",func=\"_dl_debug_state\",file=\"??\"}\n"));
-    QCOMPARE(coord.getRankState(0).currentState, QStringLiteral("running"));
-    QVERIFY(sentCmds.contains(QStringLiteral("-exec-continue")));
+    coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"solib-event\",frame={addr=\"0x7ffff7fd1000\",func=\"_dl_debug_state\",file=\"??\"}\n"));
+    QVERIFY(coord.getRankState(0).currentState == QStringLiteral("running") && sentCmds.contains(QStringLiteral("-exec-continue")));
     mw.setCoordinator(nullptr);
+}
+
+void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
+    auto cleanStateV9 = []() {
+        QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        for (const char* k : {"MainWindow/Geometry_v9", "MainWindow/State_v9", "MainWindow/Perspective_v9",
+                              "MainWindow/Splitter_v9_MasterHorizontalSplitter", "MainWindow/Splitter_v9_MainVerticalSplitter"}) {
+            s.remove(QLatin1String(k));
+        }
+        s.sync();
+    };
+    struct StateGuard { decltype(cleanStateV9) fn; ~StateGuard() { fn(); } } guard{cleanStateV9};
+    cleanStateV9();
+
+    QList<int> savedHorizSizes, savedVertSizes;
+    {
+        gridlock::ui::MainWindow mw1;
+        mw1.resize(1440, 900);
+        QCOMPARE(mw1.property("gl_toolbar_rebuild_count").toInt(), 1);
+        mw1.setWorkspacePerspective(QStringLiteral("Debug"));
+        auto* varsDock = mw1.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
+        auto* pluginDock = mw1.findChild<QDockWidget*>(QStringLiteral("PluginReportDock"));
+        auto* hSplit = mw1.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+        auto* vSplit = mw1.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+        QVERIFY(varsDock && pluginDock && hSplit && vSplit && mw1.disassemblyView());
+        varsDock->setVisible(true);
+        pluginDock->setVisible(true);
+        mw1.disassemblyView()->setVisible(true);
+        hSplit->setSizes({540, 360});
+        vSplit->setSizes({480, 380});
+        savedHorizSizes = hSplit->sizes();
+        savedVertSizes = vSplit->sizes();
+        mw1.setProperty("gl_persist_window_state", true);
+        QVERIFY(mw1.close());
+    }
+
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    QCOMPARE(s.value(QStringLiteral("MainWindow/Perspective_v9")).toString(), QStringLiteral("Debug"));
+    QVERIFY(s.contains(QStringLiteral("MainWindow/State_v9")));
+
+    gridlock::ui::MainWindow mw2;
+    QCOMPARE(mw2.property("gl_toolbar_rebuild_count").toInt(), 1);
+    auto* dbgBtn = mw2.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn"));
+    auto* srcBtn = mw2.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn"));
+    auto* varsDock2 = mw2.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
+    auto* pluginDock2 = mw2.findChild<QDockWidget*>(QStringLiteral("PluginReportDock"));
+    auto* hSplit2 = mw2.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+    auto* vSplit2 = mw2.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+    QVERIFY(dbgBtn && srcBtn && varsDock2 && pluginDock2 && hSplit2 && vSplit2 && mw2.disassemblyView());
+    QVERIFY(dbgBtn->isChecked() && !srcBtn->isChecked());
+    QVERIFY(!varsDock2->isHidden() && !pluginDock2->isHidden() && !mw2.disassemblyView()->isHidden());
+    QCOMPARE(hSplit2->sizes(), savedHorizSizes);
+    QCOMPARE(vSplit2->sizes(), savedVertSizes);
 }

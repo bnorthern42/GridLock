@@ -146,21 +146,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         bindSourceCodeViewSignals(sourceCodeView());
     }
 
-    // 7. Mount one-click Workspace Perspective Switcher (SOURCE | DEBUG | BINARY | MPI) on MainToolbar.
-    if (auto* mainToolbar = findChild<QToolBar*>(QStringLiteral("MainToolbar"))) {
-        const QString pStyle = QStringLiteral("QPushButton { background: #1e222a; color: #9da5b4; border: 1px solid #2c313a; border-radius: 2px; padding: 0px 3px; margin: 0px; min-width: 0px; font-size: 10px; font-weight: 700; min-height: 20px; max-height: 20px; } QPushButton:hover { background: #282c34; color: #fff; border-color: #528bff; } QPushButton:checked { background: #2c313c; color: #61afef; border: 1px solid #528bff; }");
-        auto makePerspBtn = [&](const QString& label, const QString& obj, const QString& persp, const QString& tip, bool chk) {
-            auto* b = new QPushButton(label, mainToolbar);
-            b->setObjectName(obj); b->setCheckable(true); b->setChecked(chk); b->setToolTip(tip); b->setStyleSheet(pStyle);
-            connect(b, &QPushButton::clicked, this, [this, persp]() { setWorkspacePerspective(persp); });
-            mainToolbar->addWidget(b); return b;
-        };
-        mainToolbar->addSeparator();
-        m_perspSourceBtn = makePerspBtn(QStringLiteral("SOURCE"), QStringLiteral("perspectiveSourceBtn"), QStringLiteral("Source"), QStringLiteral("Source Perspective (Alt+1) — full-width editor without debug clutter"), true);
-        m_perspDebugBtn = makePerspBtn(QStringLiteral("DEBUG"), QStringLiteral("perspectiveDebugBtn"), QStringLiteral("Debug"), QStringLiteral("Debug Perspective (Alt+2) — source editor + Variables & Call Stack"), false);
-        m_perspBinaryBtn = makePerspBtn(QStringLiteral("BINARY"), QStringLiteral("perspectiveBinaryBtn"), QStringLiteral("Binary"), QStringLiteral("Binary Perspective (Alt+3) — CFG disassembly & Decompiler"), false);
-        m_perspMpiBtn = makePerspBtn(QStringLiteral("MPI"), QStringLiteral("perspectiveMpiBtn"), QStringLiteral("MPI"), QStringLiteral("MPI Perspective (Alt+8) — topology & collective diagnostics"), false);
-    }
+    // 7. Workspace Perspective Switcher buttons (SOURCE | DEBUG | BINARY | MPI) are initialized in setupToolbar().
 
     // 8. Alt+1/2/3/8 perspective shortcuts and Ctrl+M bottom console maximize toggle are registered in ShortcutManager.
 

@@ -351,30 +351,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_persistentBreakpoints = gridlock::core::ConfigManager::instance().getBreakpoints();
     if (m_editorTabManager) connect(m_editorTabManager, &EditorTabManager::rankBreakpointChanged, this, &MainWindow::onRankBreakpointChanged);
 
-    // Restore saved desktop geometry and dock configuration when running with an interactive display server.
-    if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
-        QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        if (settings.contains("MainWindow/Geometry_v9")) restoreGeometry(settings.value("MainWindow/Geometry_v9").toByteArray());
-        if (settings.contains("MainWindow/State_v9")) restoreState(settings.value("MainWindow/State_v9").toByteArray());
-        for (auto* splitter : findChildren<QSplitter*>())
-            if (!splitter->objectName().isEmpty()) {
-                auto st = settings.value("MainWindow/Splitter_v9_" + splitter->objectName()).toByteArray();
-                if (!st.isEmpty()) splitter->restoreState(st);
-            }
-    }
-    if (width() < 800 || height() < 600) resize(1440, 900);
-    for (auto* dock : findChildren<QDockWidget*>()) {
-        const auto area = dockWidgetArea(dock);
-        if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea) {
-            dock->setMinimumWidth(150); dock->setMaximumWidth(QWIDGETSIZE_MAX);
-            if (dock->widget()) { dock->widget()->setMinimumWidth(150); dock->widget()->setMaximumWidth(QWIDGETSIZE_MAX); }
-        }
-    }
-    for (auto* tabBar : findChildren<QTabBar*>()) {
-        if (tabBar->count() == 0) tabBar->hide();
-        tabBar->setUsesScrollButtons(false); tabBar->setElideMode(Qt::ElideNone); tabBar->setExpanding(false);
-    }
-
     auto& cfg = gridlock::core::ConfigManager::instance();
     if (windowFlags() & Qt::FramelessWindowHint) {
         setWindowFlags((windowFlags() & ~Qt::FramelessWindowHint) | Qt::Window | Qt::WindowTitleHint |
@@ -391,6 +367,44 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     syncCoordinatorWithConfig();
     initializePluginSubsystem();
     bindLiveMemViewHandlers();
+
+    // Restore saved desktop geometry, dock configuration, and splitter layout after all docks (including PluginReportDock) exist.
+    bool hasRestoredStateV9 = false;
+    QString restoredPerspective = QStringLiteral("Source");
+    {
+        QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        const bool hasSavedState = settings.contains(QStringLiteral("MainWindow/State_v9"));
+        if (QGuiApplication::platformName() != QStringLiteral("offscreen") || hasSavedState) {
+            if (settings.contains(QStringLiteral("MainWindow/Geometry_v9"))) {
+                restoreGeometry(settings.value(QStringLiteral("MainWindow/Geometry_v9")).toByteArray());
+            }
+            if (hasSavedState) {
+                hasRestoredStateV9 = restoreState(settings.value(QStringLiteral("MainWindow/State_v9")).toByteArray());
+                restoredPerspective = settings.value(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source")).toString();
+            }
+            for (auto* splitter : findChildren<QSplitter*>()) {
+                if (!splitter->objectName().isEmpty()) {
+                    const QByteArray st = settings.value(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName()).toByteArray();
+                    if (!st.isEmpty() && splitter->restoreState(st)) {
+                        hasRestoredStateV9 = true;
+                    }
+                }
+            }
+        }
+    }
+    if (width() < 800 || height() < 600) resize(1440, 900);
+    for (auto* dock : findChildren<QDockWidget*>()) {
+        const auto area = dockWidgetArea(dock);
+        if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea) {
+            dock->setMinimumWidth(150); dock->setMaximumWidth(QWIDGETSIZE_MAX);
+            if (dock->widget()) { dock->widget()->setMinimumWidth(150); dock->widget()->setMaximumWidth(QWIDGETSIZE_MAX); }
+        }
+    }
+    for (auto* tabBar : findChildren<QTabBar*>()) {
+        if (tabBar->count() == 0) tabBar->hide();
+        tabBar->setUsesScrollButtons(false); tabBar->setElideMode(Qt::ElideNone); tabBar->setExpanding(false);
+    }
+
     if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
     if (m_registerView) connect(m_registerView, &RegisterView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
     if (m_memView) connect(m_memView, &MemView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
@@ -409,7 +423,25 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         gridlock::core::ThemeManager::instance().loadPersistedTheme();
     }
     propagateThemeToAllWidgets();
-    setWorkspacePerspective(QStringLiteral("Source"));
+    if (!hasRestoredStateV9) {
+        setWorkspacePerspective(QStringLiteral("Source"));
+    } else {
+        const bool isBin = (restoredPerspective.compare(QStringLiteral("Binary"), Qt::CaseInsensitive) == 0);
+        const bool isMpi = (restoredPerspective.compare(QStringLiteral("MPI"), Qt::CaseInsensitive) == 0);
+        const bool isDbg = (restoredPerspective.compare(QStringLiteral("Debug"), Qt::CaseInsensitive) == 0);
+        m_workspacePerspective = isBin ? QStringLiteral("Binary") : (isMpi ? QStringLiteral("MPI") : (isDbg ? QStringLiteral("Debug") : QStringLiteral("Source")));
+        if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
+            const QList<int> sz = masterSplitter->sizes();
+            if (m_editorTabManager) m_editorTabManager->setVisible(!isBin || sz.value(0) > 0);
+            if (m_disassemblyView) m_disassemblyView->setVisible(isBin || sz.value(1) > 0);
+        }
+        if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == QStringLiteral("Source"));
+        if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == QStringLiteral("Debug"));
+        if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == QStringLiteral("Binary"));
+        if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == QStringLiteral("MPI"));
+        syncRankCountChrome();
+        syncDisassemblyDecompilerVisibility(isBin);
+    }
     syncExecutionScopeUi();
     if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::rankSelectionChanged, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
     if (m_memView) connect(m_memView, &MemView::rankSelected, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);

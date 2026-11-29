@@ -17,6 +17,7 @@
 #include "../widgets/SpackManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../GdbConsoleWidget.hpp"
+#include "../docks/PluginReportDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/DisassemblyView.hpp"
@@ -254,6 +255,15 @@ void MainWindow::setupDocks() {
   splitDockWidget(variablesDock, serverRackDock, Qt::Vertical);
   tabifyDockWidget(variablesDock, registersDock);
   tabifyDockWidget(registersDock, watchDock);
+  if (!m_pluginReportDock) {
+    m_pluginReportDock = new PluginReportDockWidget(this);
+    m_pluginReportDock->installEventFilter(this);
+    setupDockTitleBar(m_pluginReportDock, QStringLiteral("PLUGIN REPORTS"));
+    addDockWidget(Qt::RightDockWidgetArea, m_pluginReportDock);
+    tabifyDockWidget(watchDock, m_pluginReportDock);
+    m_dockHomeSlots.insert(m_pluginReportDock, {nullptr, -1, Qt::RightDockWidgetArea});
+    m_pluginReportDock->hide();
+  }
   variablesDock->raise();
   resizeDocks({variablesDock, serverRackDock}, {520, 380}, Qt::Vertical);
   resizeDocks({variablesDock}, {340}, Qt::Horizontal);

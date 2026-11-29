@@ -370,11 +370,20 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         gridlock::core::ConfigManager::instance().recordRecentSession(m_loadedBinaryPath);
     }
     gridlock::core::ThemeManager::instance().savePersistedTheme();
-    if (interactive) {
+    const bool persistLayout = interactive || property("gl_persist_window_state").toBool() ||
+                               (qApp && qApp->property("gl_persist_window_state").toBool());
+    if (persistLayout) {
         QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        settings.setValue("MainWindow/Geometry_v9", saveGeometry()); settings.setValue("MainWindow/State_v9", saveState());
-        for (auto* splitter : findChildren<QSplitter*>())
-            if (!splitter->objectName().isEmpty()) settings.setValue("MainWindow/Splitter_v9_" + splitter->objectName(), splitter->saveState());
+        settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), saveGeometry());
+        settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
+        settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), m_workspacePerspective);
+        for (auto* splitter : findChildren<QSplitter*>()) {
+            if (!splitter->objectName().isEmpty()) {
+                settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(),
+                                  splitter->saveState());
+            }
+        }
+        settings.sync();
     }
     // Synchronously disconnect and reap active debug/MPI sessions and embedded terminal PTY before dock teardown.
     shutdownActiveSessionSync();

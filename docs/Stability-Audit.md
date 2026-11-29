@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `47a84e9` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 20 Completed (`[x]`) | 5 Open Items (`[ ]`)** (`0 High`, `3 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 14 Completed (`[x]`) | 1 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`6` completed, `0` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 57 Completed (`[x]`) | 6 Remaining (`[ ]`)**. `0` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `PointerGraphLayout.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `51a645d` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 21 Completed (`[x]`) | 4 Open Items (`[ ]`)** (`0 High`, `2 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 14 Completed (`[x]`) | 1 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`6` completed, `0` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 58 Completed (`[x]`) | 5 Remaining (`[ ]`)**. `0` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `PointerGraphLayout.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -172,12 +172,12 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **5.1 Toolbar & Action Persistence** | 0 | 1 | 2 | **3** |
+| **5.1 Toolbar & Action Persistence** | 0 | 0 | 2 | **2** |
 | **5.2 Docks, Tabs & Focus** | 0 | 0 | 0 | **0** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 1 | 0 | **1** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **0** | **3** | **2** | **5** |
+| **Total** | **0** | **2** | **2** | **4** |
 
 ---
 
@@ -192,11 +192,10 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Replaced `toolbar->setFixedHeight(32)` in `src/ui/mainwindow/MainWindowToolbar.cpp` with `setMinimumHeight(28)` / `setMaximumHeight(32)` updated dynamically on `QToolBar::orientationChanged` (`32 px` max height when `Qt::Horizontal`, `QWIDGETSIZE_MAX` when `Qt::Vertical`), and restricted `AddressNavToolbar` to `Qt::TopToolBarArea | Qt::BottomToolBarArea`.
   - Updated `Reset Toolbars` (`registerViewMenuToolbarAndDockActions()`) to remove and re-add `MainToolbar`, insert `addToolBarBreak(Qt::TopToolBarArea)`, and re-add `AddressNavToolbar` on its dedicated second row.
 
-- [ ] **[Medium] Fix startup `restoreState()` / perspective clobbering and double `rebuildToolbarFromLayout()` pass**:
-  - **Locations:** `src/ui/MainWindow.cpp:240-249`, `src/ui/MainWindow.cpp:277`, `src/ui/MainWindow.cpp:297`, `src/ui/MainWindowToolbar.cpp:413`, `src/ui/MainWindowToolbar.cpp:432-450`, `src/ui/MainWindowToolbar.cpp:717`, `src/ui/MainWindowCohesion.cpp:200-213`, `src/ui/MainWindowPerspectives.cpp:155-192`.
-  - **Symptom & Reproduction:** Switch to `Debug` or `MPI` perspective, customize dock visibility and `MasterHorizontalSplitter` / `MainVerticalSplitter` ratios, exit GridLock, and relaunch. On startup, all restored dock visibilities and custom splitter sizes are immediately overwritten back to `Source` perspective pixel literals (`{1020, 0}` and `{600, 260}`), and `PluginReportDock` is missing when `restoreState()` runs.
-  - **Root Cause:** `MainWindow::MainWindow()` calls `restoreState()` and `splitter->restoreState()` (`MainWindow.cpp:243-248`) before `initializePluginSubsystem()` creates `PluginReportDock` (`line 277`), and then unconditionally calls `setWorkspacePerspective("Source")` (`line 297`), clobbering restored dock and splitter layouts. Similarly, `setupToolbar()` runs `rebuildToolbarFromLayout()` (`MainWindowToolbar.cpp:413`) before `harmonizeBottomConsoleTabs()` creates `m_perspSourceBtn..m_perspMpiBtn` (`MainWindowCohesion.cpp:209-212`), requiring a second full toolbar teardown/rebuild at `MainWindowToolbar.cpp:717`.
-  - **Remediation Plan:** Construct `PluginReportDock` (and perspective buttons) before calling `rebuildToolbarFromLayout()` and `restoreState()`, persist `MainWindow/Perspective_v9` in `closeEvent()`, and skip overwriting restored dock/splitter geometry with default `"Source"` sizes when `MainWindow/State_v9` exists.
+- [x] **[Medium] Fix startup `restoreState()` / perspective clobbering and double `rebuildToolbarFromLayout()` pass** (Completed):
+  - Created `m_perspSourceBtn..m_perspMpiBtn` (`m_perspActs`) directly inside `MainWindow::setupToolbar()` (`src/ui/mainwindow/MainWindowToolbar.cpp`) before calling `rebuildToolbarFromLayout()`, and removed the duplicate perspective button construction from `MainWindowCohesion.cpp` and the second startup `rebuildToolbarFromLayout()` call from `registerViewMenuToolbarAndDockActions()`.
+  - Constructed `m_pluginReportDock` inside `MainWindow::setupDocks()` (`src/ui/mainwindow/MainWindowWorkspace.cpp`) and called `initializePluginSubsystem()` before `restoreState()` in `MainWindow::MainWindow()` (`src/ui/mainwindow/MainWindow.cpp`) so `MainWindow/State_v9` restores `PluginReportDock` cleanly.
+  - Persisted `MainWindow/Perspective_v9` in `MainWindow::closeEvent()` (`src/ui/mainwindow/MainWindowLifecycle.cpp`) and skipped calling `setWorkspacePerspective("Source")` on startup when `MainWindow/State_v9` is restored, preserving custom `MasterHorizontalSplitter` / `MainVerticalSplitter` sizes and dock visibilities, verified by `TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence`.
 
 - [ ] **[Low] Replace brittle `&View` mnemonic text match in `registerViewMenuToolbarAndDockActions()`**:
   - **Locations:** `src/ui/MainWindowToolbar.cpp:683`, `src/ui/MainWindow.cpp:500`.

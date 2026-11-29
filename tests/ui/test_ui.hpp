@@ -282,5 +282,8 @@ private slots:
 
     /** @brief Verifies DifferentialGrid::resetWatchValues(), natural allExited inspection dock cleanup, and VariablesDockWidget::clear() m_lastRankStates reset. */
     void testSessionTransitionDifferentialGridAndVariablesReset();
+
+    /** @brief Verifies single startup rebuildToolbarFromLayout(), PluginReportDock creation before restoreState(), and State_v9 / Perspective_v9 / splitter preservation. */
+    void testStartupStateV9PerspectiveAndSplitterPersistence();
 };
 

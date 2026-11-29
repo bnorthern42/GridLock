@@ -405,6 +405,25 @@ void MainWindow::setupToolbar() {
   m_seekBarTbAct->setVisible(false);
   connect(m_seekBar, &QLineEdit::returnPressed, this, [this]() { seekToAddressOrExpression(m_seekBar->text()); });
 
+  // Mount one-click Workspace Perspective Switcher (SOURCE | DEBUG | BINARY | MPI) before initial toolbar build.
+  const QString pStyle = QStringLiteral(
+      "QPushButton { background: #1e222a; color: #9da5b4; border: 1px solid #2c313a; border-radius: 2px; padding: 0px 3px; margin: 0px; min-width: 0px; font-size: 10px; font-weight: 700; min-height: 20px; max-height: 20px; }"
+      " QPushButton:hover { background: #282c34; color: #fff; border-color: #528bff; }"
+      " QPushButton:checked { background: #2c313c; color: #61afef; border: 1px solid #528bff; }");
+  auto makePerspBtn = [&](const QString& label, const QString& obj, const QString& persp, const QString& tip, bool chk) {
+    auto* b = new QPushButton(label, toolbar);
+    b->setObjectName(obj); b->setCheckable(true); b->setChecked(chk); b->setToolTip(tip); b->setStyleSheet(pStyle);
+    connect(b, &QPushButton::clicked, this, [this, persp]() { setWorkspacePerspective(persp); });
+    auto* wa = new QWidgetAction(this);
+    wa->setDefaultWidget(b);
+    m_perspActs.append(wa);
+    return b;
+  };
+  m_perspSourceBtn = makePerspBtn(QStringLiteral("SOURCE"), QStringLiteral("perspectiveSourceBtn"), QStringLiteral("Source"), QStringLiteral("Source Perspective (Alt+1) - full-width editor without debug clutter"), true);
+  m_perspDebugBtn = makePerspBtn(QStringLiteral("DEBUG"), QStringLiteral("perspectiveDebugBtn"), QStringLiteral("Debug"), QStringLiteral("Debug Perspective (Alt+2) - source editor + Variables & Call Stack"), false);
+  m_perspBinaryBtn = makePerspBtn(QStringLiteral("BINARY"), QStringLiteral("perspectiveBinaryBtn"), QStringLiteral("Binary"), QStringLiteral("Binary Perspective (Alt+3) - CFG disassembly & Decompiler"), false);
+  m_perspMpiBtn = makePerspBtn(QStringLiteral("MPI"), QStringLiteral("perspectiveMpiBtn"), QStringLiteral("MPI"), QStringLiteral("MPI Perspective (Alt+8) - topology & collective diagnostics"), false);
+
   auto& cfg = gridlock::core::ConfigManager::instance();
   cfg.registerToolbarLayoutListener(this, [this](const QStringList& layout) { rebuildToolbarFromLayout(layout); });
   rebuildToolbarFromLayout(cfg.toolbarLayout());
@@ -465,20 +484,7 @@ QString canonicalToolbarItemId(const QString& raw) {
 void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   auto* toolbar = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
   if (!toolbar) return;
-
-  if (m_perspSourceBtn && m_perspActs.isEmpty()) {
-    for (QPushButton* pb : {m_perspSourceBtn, m_perspDebugBtn, m_perspBinaryBtn, m_perspMpiBtn}) {
-      if (!pb) continue;
-      QAction* found = nullptr;
-      for (QAction* a : toolbar->actions()) {
-        if (auto* wa = qobject_cast<QWidgetAction*>(a); wa && wa->defaultWidget() == pb) {
-          wa->setParent(this); found = wa; break;
-        }
-      }
-      if (!found) { auto* wa = new QWidgetAction(this); wa->setDefaultWidget(pb); found = wa; }
-      m_perspActs.append(found);
-    }
-  }
+  setProperty("gl_toolbar_rebuild_count", property("gl_toolbar_rebuild_count").toInt() + 1);
 
   for (QAction* da : m_dynamicToolbarActions) { toolbar->removeAction(da); delete da; }
   m_dynamicToolbarActions.clear();
@@ -769,7 +775,6 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
   QSettings settings("gridlock", "debugger");
   settings.remove("MainWindow/Geometry_v8"); settings.remove("MainWindow/State_v8");
   settings.remove("MainWindow/Splitter_v8_MasterHorizontalSplitter"); settings.remove("MainWindow/Splitter_v8_MainVerticalSplitter");
-  rebuildToolbarFromLayout(gridlock::core::ConfigManager::instance().toolbarLayout());
 }
 
 }  // namespace gridlock::ui

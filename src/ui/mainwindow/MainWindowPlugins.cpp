@@ -211,14 +211,16 @@ void MainWindow::initializePluginSubsystem() {
   }
   if (m_serverRackView != nullptr) m_serverRackView->setPluginHostBridge(bridge);
 
-  m_pluginReportDock = new PluginReportDockWidget(this);
-  m_pluginReportDock->installEventFilter(this);
-  setupDockTitleBar(m_pluginReportDock, QStringLiteral("PLUGIN REPORTS"));
-  addDockWidget(Qt::RightDockWidgetArea, m_pluginReportDock);
-  if (auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock")))
-    tabifyDockWidget(watchDock, m_pluginReportDock);
-  m_dockHomeSlots.insert(m_pluginReportDock, {nullptr, -1, Qt::RightDockWidgetArea});
-  m_pluginReportDock->hide();
+  if (!m_pluginReportDock) {
+    m_pluginReportDock = new PluginReportDockWidget(this);
+    m_pluginReportDock->installEventFilter(this);
+    setupDockTitleBar(m_pluginReportDock, QStringLiteral("PLUGIN REPORTS"));
+    addDockWidget(Qt::RightDockWidgetArea, m_pluginReportDock);
+    if (auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock")))
+      tabifyDockWidget(watchDock, m_pluginReportDock);
+    m_dockHomeSlots.insert(m_pluginReportDock, {nullptr, -1, Qt::RightDockWidgetArea});
+    m_pluginReportDock->hide();
+  }
 
   connect(this, &MainWindow::focusedRankChanged, this, [this, bridge](int rank) {
     bridge->setActiveRank(rank);
@@ -782,7 +784,10 @@ void MainWindow::rebuildToolsPluginsMenu() {
     }
     dlg.exec();
   });
-  rebuildToolbarFromLayout(gridlock::core::ConfigManager::instance().toolbarLayout());
+  if (!commands.isEmpty() || !nestedMenus.isEmpty() || property("gl_had_plugin_toolbar_actions").toBool()) {
+    setProperty("gl_had_plugin_toolbar_actions", !commands.isEmpty() || !nestedMenus.isEmpty());
+    rebuildToolbarFromLayout(gridlock::core::ConfigManager::instance().toolbarLayout());
+  }
 }
 
 }  // namespace gridlock::ui
