@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyledItemDelegate>
+#include <QTimer>
 
 namespace gridlock::ui {
 
@@ -170,6 +171,14 @@ ServerRackView::ServerRackView(QWidget *parent) : QListWidget(parent) {
     // Install the custom node painter delegate
     setItemDelegate(new ServerNodeDelegate(this, this));
 
+    // Coalesce burst per-rank state updates into a single ranksUpdated emission.
+    m_ranksUpdatedTimer = new QTimer(this);
+    m_ranksUpdatedTimer->setSingleShot(true);
+    m_ranksUpdatedTimer->setInterval(16);
+    connect(m_ranksUpdatedTimer, &QTimer::timeout, this, [this]() {
+        emit ranksUpdated(m_cachedRankPcs);
+    });
+
     // Connect user clicks to selection dispatcher
     connect(this, &QListWidget::itemClicked, this, &ServerRackView::onItemClicked);
     reloadStyle();
@@ -263,6 +272,7 @@ void ServerRackView::updateRanks(const QList<RankState>& ranks) {
     m_rankCount = ranks.size();
     m_selectedRank = 0;
     m_states.clear();
+    m_cachedRankPcs.clear();
     clear();
 
     for (int i = 0; i < ranks.size(); ++i) {
@@ -271,14 +281,17 @@ void ServerRackView::updateRanks(const QList<RankState>& ranks) {
         st.rankId = rankId;
         const bool isIdle = (st.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
                              st.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0);
-        // Ensure register 16 holds "—" when idle/exited or a valid formatted PC when active
+        // Ensure register 16 holds a dash when idle/exited or a valid formatted PC when active
         if (isIdle) {
-            st.registers[16] = QStringLiteral("—");
+            st.registers[16] = QStringLiteral("-");
         } else if (!st.registers.contains(16) || st.registers.value(16).trimmed().isEmpty()) {
             const uint64_t pc = extractPcFromState(rankId, st);
-            st.registers[16] = (pc != 0ULL) ? QStringLiteral("0x%1").arg(pc, 8, 16, QChar('0')) : QStringLiteral("—");
+            st.registers[16] = (pc != 0ULL) ? QStringLiteral("0x%1").arg(pc, 8, 16, QChar('0')) : QStringLiteral("-");
         }
         m_states[rankId] = st;
+        if (const uint64_t pc = extractPcFromState(rankId, st); pc != 0ULL) {
+            m_cachedRankPcs.insert(rankId, pc);
+        }
 
         // Allocate and associate item with rank data
         auto* item = new QListWidgetItem(this);
@@ -318,12 +331,13 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
     m_states[rank] = normalized;
 
     // Dynamically expand list items if the updated rank index exceeds current count
+    const bool grewCount = (count() <= rank);
     while (count() <= rank) {
         const int idx = count();
         RankState placeholder;
         placeholder.rankId = idx;
         placeholder.currentState = QStringLiteral("idle");
-        placeholder.registers[16] = QStringLiteral("—");
+        placeholder.registers[16] = QStringLiteral("-");
         if (m_states.find(idx) == m_states.end()) {
             m_states[idx] = placeholder;
         }
@@ -332,14 +346,27 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
         item->setData(Qt::UserRole + 1, QVariant::fromValue(m_states[idx]));
         addItem(item);
     }
+    const uint64_t newPc = extractPcFromState(rank, normalized);
+    bool pcChanged = false;
+    if (newPc != 0ULL) {
+        pcChanged = (m_cachedRankPcs.value(rank, 0ULL) != newPc);
+        m_cachedRankPcs.insert(rank, newPc);
+    } else {
+        pcChanged = (m_cachedRankPcs.remove(rank) > 0);
+    }
     m_rankCount = count();
     if (QListWidgetItem* item = this->item(rank)) {
         item->setData(Qt::UserRole + 1, QVariant::fromValue(normalized));
-        item->setHidden(!stateMatchesFilter(normalized.currentState, m_stateFilter));
-        doItemsLayout();
+        const bool wasHidden = item->isHidden();
+        const bool nowHidden = !stateMatchesFilter(normalized.currentState, m_stateFilter);
+        item->setHidden(nowHidden);
+        if (grewCount || wasHidden != nowHidden) doItemsLayout();
         viewport()->update();
     }
-    emit ranksUpdated(rankPcAddresses());
+    if (pcChanged || grewCount) {
+        if (m_ranksUpdatedTimer) m_ranksUpdatedTimer->start();
+        else emit ranksUpdated(m_cachedRankPcs);
+    }
 }
 
 QString ServerRackView::badgeTextForState(const QString& state) {
@@ -422,14 +449,7 @@ uint64_t ServerRackView::rankPcAddress(int rankId) const {
  * @return Map of rank ID to 64-bit PC address (omitting idle ranks with 0ULL PC).
  */
 QMap<int, uint64_t> ServerRackView::rankPcAddresses() const {
-    QMap<int, uint64_t> pcs;
-    for (const auto& [rankId, st] : m_states) {
-        const uint64_t pc = extractPcFromState(rankId, st);
-        if (pc != 0ULL) {
-            pcs.insert(rankId, pc);
-        }
-    }
-    return pcs;
+    return m_cachedRankPcs;
 }
 
 /**

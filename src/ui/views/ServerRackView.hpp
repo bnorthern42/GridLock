@@ -19,6 +19,7 @@
 
 class QContextMenuEvent;
 class QMenu;
+class QTimer;
 
 namespace gridlock::core::plugins {
 class PluginHostBridge;
@@ -193,6 +194,12 @@ private:
 
     /// Internal cache of rank states indexed by rank ID.
     std::unordered_map<int, RankState> m_states;
+
+    /// Incrementally maintained map of non-zero rank program counters.
+    QMap<int, uint64_t> m_cachedRankPcs;
+
+    /// Single-shot timer coalescing rapid ranksUpdated emissions during high-rank stops.
+    QTimer* m_ranksUpdatedTimer = nullptr;
 
     /// Optional plugin host bridge providing `GRIDLOCK_SURFACE_RANK_LIST` actions.
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;

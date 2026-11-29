@@ -126,12 +126,88 @@ DeadlockAnalyzer::DeadlockAnalyzer(::IBackendCoordinator* coordinator,
   }
 }
 
+QVector<int> DeadlockAnalyzer::canonicalizeCycle(const QVector<int>& ranks) {
+  if (ranks.size() <= 1) return ranks;
+  int minIdx = 0;
+  for (int i = 1; i < ranks.size(); ++i) {
+    if (ranks[i] < ranks[minIdx]) minIdx = i;
+  }
+  QVector<int> rotated;
+  rotated.reserve(ranks.size());
+  for (int i = 0; i < ranks.size(); ++i) {
+    rotated.append(ranks[(minIdx + i) % ranks.size()]);
+  }
+  return rotated;
+}
+
+QString DeadlockAnalyzer::canonicalCycleSignature(const QVector<int>& ranks, const QString& kindTag) {
+  const QVector<int> canon = canonicalizeCycle(ranks);
+  QStringList parts;
+  parts.reserve(canon.size());
+  for (int r : canon) parts.append(QString::number(r));
+  return kindTag + QLatin1Char(':') + parts.join(QLatin1Char(','));
+}
+
+QVector<QVector<int>> DeadlockAnalyzer::analyzeWaitGraph(const QMap<int, int>& waitForEdges) {
+  QVector<QVector<int>> uniqueCycles;
+  QSet<QString> seenPassSignatures;
+  // Standard O(V + E) 3-color cycle extraction (0 = unvisited, 1 = on path, 2 = done).
+  QHash<int, int> color;
+  QVector<int> path;
+  QHash<int, int> posInPath;
+
+  for (auto it = waitForEdges.constBegin(); it != waitForEdges.constEnd(); ++it) {
+    const int start = it.key();
+    if (color.value(start, 0) != 0) continue;
+    path.clear();
+    posInPath.clear();
+    int cur = start;
+    while (waitForEdges.contains(cur) && color.value(cur, 0) == 0) {
+      color.insert(cur, 1);
+      posInPath.insert(cur, path.size());
+      path.append(cur);
+      cur = waitForEdges.value(cur);
+    }
+    if (color.value(cur, 0) == 1 && posInPath.contains(cur)) {
+      const int cycStart = posInPath.value(cur);
+      QVector<int> rawCycle;
+      rawCycle.reserve(path.size() - cycStart);
+      for (int i = cycStart; i < path.size(); ++i) rawCycle.append(path[i]);
+      const QVector<int> canon = canonicalizeCycle(rawCycle);
+      const QString sig = canonicalCycleSignature(canon, QStringLiteral("GRAPH_CYCLE"));
+      if (!seenPassSignatures.contains(sig)) {
+        seenPassSignatures.insert(sig);
+        uniqueCycles.append(canon);
+        if (!m_emittedCycleSignatures.contains(sig)) {
+          m_emittedCycleSignatures.insert(sig);
+          QStringList preview;
+          const int showN = std::min<int>(8, canon.size());
+          for (int i = 0; i < showN; ++i) preview.append(QStringLiteral("Rank %1").arg(canon[i]));
+          const QString suffix = (canon.size() > showN)
+                                     ? QStringLiteral(" -> ... (%1 ranks total)").arg(canon.size())
+                                     : QStringLiteral(" -> Rank %1").arg(canon.first());
+          const QString summary = QStringLiteral("Wait-For Cycle (%1 ranks): %2%3")
+                                      .arg(canon.size())
+                                      .arg(preview.join(QStringLiteral(" -> ")), suffix);
+          m_lastDiagnosticAlert = summary;
+          emit waitCycleDetected(canon, summary);
+        }
+      }
+    }
+    for (int node : path) color.insert(node, 2);
+  }
+  return uniqueCycles;
+}
+
 /**
  * @brief Clears all tracked rank stall descriptors and resets diagnostic alerts.
  */
 void DeadlockAnalyzer::reset() {
   const QList<int> prevRanks = m_activeBlockedRanks.keys();
   m_activeBlockedRanks.clear();
+  m_lastEmittedRankState.clear();
+  m_emittedCycleSignatures.clear();
+  m_lastDivergenceSignature.clear();
   m_lastDiagnosticAlert.clear();
   for (int r : prevRanks) emit rankCleared(r);
 }
@@ -149,6 +225,9 @@ void DeadlockAnalyzer::onRankStateChanged(int rankId,
              state.currentState == QLatin1String("exited")) {
     // Remove resolved rank from active stall map and emit rankCleared.
     m_activeBlockedRanks.remove(rankId);
+    m_lastEmittedRankState.remove(rankId);
+    m_emittedCycleSignatures.clear();
+    m_lastDivergenceSignature.clear();
     emit rankCleared(rankId);
   }
 }
@@ -162,6 +241,8 @@ void DeadlockAnalyzer::updateRankBacktrace(int rankId,
                                            const QVector<StackFrameEntry>& frames) {
   if (frames.isEmpty()) {
     m_activeBlockedRanks.remove(rankId);
+    m_lastEmittedRankState.remove(rankId);
+    m_emittedCycleSignatures.clear();
     emit rankCleared(rankId);
     return;
   }
@@ -211,7 +292,11 @@ void DeadlockAnalyzer::updateRankBacktrace(int rankId,
 
   // Clear any prior stall alert if the rank paused outside all blocking MPI routines.
   if (detectedFunc.isEmpty()) {
-    if (m_activeBlockedRanks.remove(rankId) > 0) emit rankCleared(rankId);
+    if (m_activeBlockedRanks.remove(rankId) > 0) {
+      m_lastEmittedRankState.remove(rankId);
+      m_emittedCycleSignatures.clear();
+      emit rankCleared(rankId);
+    }
     return;
   }
 
@@ -230,46 +315,71 @@ void DeadlockAnalyzer::updateRankBacktrace(int rankId,
  * @param updatedRankId Most recently updated MPI rank index.
  */
 void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
+  static constexpr int kMaxPreviewRanks = 8;
   QSet<QString> distinctCollectives;
   QStringList rankSummaries;
+  rankSummaries.reserve(kMaxPreviewRanks);
   int p2pWaitCount = 0;
 
-  // Inspect every currently paused rank stalled inside an MPI primitive.
+  // Inspect currently paused ranks stalled inside MPI primitives (bounded summary preview).
   for (auto it = m_activeBlockedRanks.constBegin(); it != m_activeBlockedRanks.constEnd(); ++it) {
     const QString& fn = it.value().blockedFunction;
-    rankSummaries.append(QStringLiteral("Rank %1 in %2").arg(it.key()).arg(fn));
+    if (rankSummaries.size() < kMaxPreviewRanks) {
+      rankSummaries.append(QStringLiteral("Rank %1 in %2").arg(it.key()).arg(fn));
+    }
     if (isCollectivePrimitive(fn)) {
       distinctCollectives.insert(canonicalMpiName(fn));
     } else {
       ++p2pWaitCount;
     }
   }
+  const int totalBlocked = m_activeBlockedRanks.size();
+  const QString overflowSuffix =
+      (totalBlocked > kMaxPreviewRanks)
+          ? QStringLiteral(" (+%1 more)").arg(totalBlocked - kMaxPreviewRanks)
+          : QString();
 
   const bool hasCollectiveMismatch =
       (distinctCollectives.size() >= 2) ||
-      (distinctCollectives.size() == 1 && p2pWaitCount >= 1 && m_activeBlockedRanks.size() >= 2);
+      (distinctCollectives.size() == 1 && p2pWaitCount >= 1 && totalBlocked >= 2);
   const bool hasWaitCycle = (!hasCollectiveMismatch && p2pWaitCount >= 2);
 
+  auto emitIfRankStateChanged = [this](DeadlockInfo& entry, const QString& stallTag) {
+    const QString stateKey = QStringLiteral("%1|%2|%3|%4")
+                                 .arg(stallTag, entry.blockedFunction)
+                                 .arg(entry.isCollectiveMismatch ? 1 : 0)
+                                 .arg(entry.line);
+    if (m_lastEmittedRankState.value(entry.rankId) == stateKey) return;
+    m_lastEmittedRankState.insert(entry.rankId, stateKey);
+    emit deadlockDetected(entry);
+  };
+
   if (hasCollectiveMismatch) {
-    m_lastDiagnosticAlert =
-        QStringLiteral("Collective Divergence: %1").arg(rankSummaries.join(QStringLiteral(" vs ")));
-    emit collectiveDivergenceDetected(m_lastDiagnosticAlert);
-    // Re-broadcast updated mismatch metadata across all participating stalled ranks.
+    m_lastDiagnosticAlert = QStringLiteral("Collective Divergence: %1%2")
+                                .arg(rankSummaries.join(QStringLiteral(" vs ")), overflowSuffix);
+    QStringList sortedCollectives = distinctCollectives.values();
+    std::sort(sortedCollectives.begin(), sortedCollectives.end());
+    const QString divSig = QStringLiteral("COLL:%1:%2").arg(sortedCollectives.join(QLatin1Char(','))).arg(p2pWaitCount > 0 ? 1 : 0);
+    if (m_lastDivergenceSignature != divSig) {
+      m_lastDivergenceSignature = divSig;
+      emit collectiveDivergenceDetected(m_lastDiagnosticAlert);
+    }
+    // Emit only for ranks whose stall state actually changed (O(R) total instead of O(R^2)).
     for (auto it = m_activeBlockedRanks.begin(); it != m_activeBlockedRanks.end(); ++it) {
       it.value().isCollectiveMismatch = true;
       it.value().reason = m_lastDiagnosticAlert;
-      emit deadlockDetected(it.value());
+      emitIfRankStateChanged(it.value(), QStringLiteral("COLL"));
     }
     return;
   }
 
   if (hasWaitCycle) {
-    m_lastDiagnosticAlert =
-        QStringLiteral("Wait-For Cycle Stall: %1").arg(rankSummaries.join(QStringLiteral(", ")));
+    m_lastDiagnosticAlert = QStringLiteral("Wait-For Cycle Stall: %1%2")
+                                .arg(rankSummaries.join(QStringLiteral(", ")), overflowSuffix);
     for (auto it = m_activeBlockedRanks.begin(); it != m_activeBlockedRanks.end(); ++it) {
       it.value().isCollectiveMismatch = false;
       it.value().reason = m_lastDiagnosticAlert;
-      emit deadlockDetected(it.value());
+      emitIfRankStateChanged(it.value(), QStringLiteral("CYCLE"));
     }
     return;
   }
@@ -280,7 +390,7 @@ void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
     single.isCollectiveMismatch = false;
     single.reason = QStringLiteral("Blocked in %1").arg(single.blockedFunction);
     m_lastDiagnosticAlert = single.reason;
-    emit deadlockDetected(single);
+    emitIfRankStateChanged(single, QStringLiteral("SINGLE"));
   }
 }
 

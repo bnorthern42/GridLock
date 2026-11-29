@@ -9,8 +9,10 @@
 
 #pragma once
 
+#include <QHash>
 #include <QMap>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -60,6 +62,18 @@ class DeadlockAnalyzer : public QObject {
   /** @brief Returns the latest human-readable cycle or collective divergence diagnostic summary. */
   QString lastDiagnosticAlert() const { return m_lastDiagnosticAlert; }
 
+  /** @brief Rotates @p ranks so the lowest rank ID is first, producing a canonical cycle ordering. */
+  static QVector<int> canonicalizeCycle(const QVector<int>& ranks);
+
+  /** @brief Builds a stable canonical deduplication key for a cycle rank sequence and kind tag. */
+  static QString canonicalCycleSignature(const QVector<int>& ranks, const QString& kindTag);
+
+  /**
+   * @brief Analyzes a directed wait-for graph (`rank -> waitingOnRank`), returning unique canonical cycles
+   *        and emitting `waitCycleDetected` once per unique cycle per pass.
+   */
+  QVector<QVector<int>> analyzeWaitGraph(const QMap<int, int>& waitForEdges);
+
   /** @brief Resets all cached per-rank MPI stall states and diagnostic summaries. */
   void reset();
 
@@ -79,6 +93,9 @@ class DeadlockAnalyzer : public QObject {
   /** @brief Emitted when two or more paused ranks are stalled in mismatched MPI collective primitives. */
   void collectiveDivergenceDetected(const QString& summary);
 
+  /** @brief Emitted once per unique canonical wait-for cycle detected across ranks. */
+  void waitCycleDetected(const QVector<int>& canonicalCycleRanks, const QString& summary);
+
  private slots:
   /** @brief Requests tokenized stack unwinding via `requestStackAndThreads` when a rank stops, or clears its alert when running. */
   void onRankStateChanged(int rankId, const gridlock::RankState& state);
@@ -90,6 +107,9 @@ class DeadlockAnalyzer : public QObject {
   ::IBackendCoordinator* m_backend = nullptr;            ///< Non-owning pointer to polymorphic backend coordinator.
   gridlock::GdbRankCoordinator* m_coordinator = nullptr; ///< Non-owning pointer when backed by `GdbRankCoordinator`.
   QMap<int, DeadlockInfo> m_activeBlockedRanks;          ///< Currently paused ranks stalled inside blocking MPI calls.
+  QHash<int, QString> m_lastEmittedRankState;            ///< Per-rank deduplication key preventing quadratic re-broadcasts.
+  QSet<QString> m_emittedCycleSignatures;                ///< Canonical cycle signatures emitted in the current stall pass.
+  QString m_lastDivergenceSignature;                     ///< Deduplication signature for collective divergence alerts.
   QString m_lastDiagnosticAlert;                         ///< Latest formatted cycle or collective mismatch summary.
 };
 

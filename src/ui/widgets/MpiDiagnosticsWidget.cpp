@@ -273,6 +273,7 @@ bool MpiDiagnosticsWidget::hasCompactSingleRowHeader() const {
 void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
     m_sessionTimer.restart();
     m_lastLoggedRankEvent.clear();
+    m_loggedDeadlockKey.clear();
     if (m_deadlockList) {
         m_deadlockList->clear();
     }
@@ -457,8 +458,12 @@ void MpiDiagnosticsWidget::filterRankTable(const QString& filterText) {
  * @param info Deadlock descriptor containing blocked rank, primitive, and mismatch reason.
  */
 void MpiDiagnosticsWidget::onDeadlockDetected(const gridlock::core::DeadlockInfo& info) {
+    const QString deadlockKey = QStringLiteral("%1|%2").arg(info.blockedFunction).arg(info.isCollectiveMismatch ? 1 : 0);
+    const bool alreadyLoggedSame = (m_loggedDeadlockKey.value(info.rankId) == deadlockKey);
+
     // Clear any previous stale alert entry for this rank before inserting the refreshed alert.
     onRankCleared(info.rankId);
+    m_loggedDeadlockKey.insert(info.rankId, deadlockKey);
 
     // Create new alert item storing rank ID in UserRole for double-click frame seeking.
     QListWidgetItem* item = new QListWidgetItem();
@@ -471,7 +476,7 @@ void MpiDiagnosticsWidget::onDeadlockDetected(const gridlock::core::DeadlockInfo
     item->setData(Qt::UserRole, info.rankId);
     m_deadlockList->addItem(item);
 
-    if (m_networkLogWidget) {
+    if (m_networkLogWidget && !alreadyLoggedSame) {
         m_networkLogWidget->insertStructuredRow(
             formatSessionTimestamp(), QStringLiteral("Rank %1").arg(info.rankId),
             QStringLiteral("ALL"),
@@ -534,6 +539,7 @@ void MpiDiagnosticsWidget::onDeadlockDetected(const gridlock::core::DeadlockInfo
  * @param rankId The resolved MPI rank index.
  */
 void MpiDiagnosticsWidget::onRankCleared(int rankId) {
+    m_loggedDeadlockKey.remove(rankId);
     // Remove matching rank alert item from m_deadlockList if present.
     for (int i = 0; i < m_deadlockList->count(); ++i) {
         QListWidgetItem* item = m_deadlockList->item(i);

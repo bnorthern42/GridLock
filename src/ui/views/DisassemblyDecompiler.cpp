@@ -358,6 +358,9 @@ bool DisassemblyView::triggerContextAction(uint64_t address, const QString& acti
 
 bool DisassemblyView::activeCfgBlockContainsInstructionMarker(uint64_t addr) const {
   if (!m_cfgScene) return false;
+  if (m_cfgRebuildPending || m_lastCfgBuiltAddress != m_currentAddress) {
+    const_cast<DisassemblyView*>(this)->rebuildCfgScene();
+  }
   const QString hex8 = QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'));
   const QString hex6 = QStringLiteral("0x%1").arg(addr, 6, 16, QChar('0'));
   for (QGraphicsItem* item : m_cfgScene->items()) {

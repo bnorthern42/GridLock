@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QString>
 #include <QTableWidget>
+#include <QTimer>
 #include <QWidget>
 
 namespace gridlock::ui {
@@ -28,6 +29,9 @@ class MpiNetworkLogWidget : public QWidget {
     Q_OBJECT
 
 public:
+    /** @brief Maximum retained structured log rows before oldest rows are evicted. */
+    static constexpr int kMaxLogRows = 10000;
+
     /**
      * @brief Constructs a new MpiNetworkLogWidget with a 26px control strip and 6-column table.
      * @param title Title banner string.
@@ -97,6 +101,9 @@ public:
                              bool isError = false);
 
 private:
+    bool rowMatchesFilter(const QString& dstText, const QString& primText,
+                          const QStringList& cols, const QString& query,
+                          const QString& dirMode) const;
 
     /**
      * @brief Filters visible table rows by the query text and traffic direction combo box.
@@ -113,6 +120,10 @@ private:
     QTableWidget* m_logTable = nullptr;
     /// Hidden backing plain-text buffer preserved for legacy stream compatibility.
     QPlainTextEdit* m_textEdit = nullptr;
+    /// 50 ms single-shot debounce timer coalescing filter/direction table refilters.
+    QTimer* m_filterDebounceTimer = nullptr;
+    /// Single-shot timer coalescing scrollToBottom() calls during burst log inserts.
+    QTimer* m_scrollCoalesceTimer = nullptr;
 };
 
 }  // namespace gridlock::ui

@@ -182,7 +182,7 @@ bool DisassemblyView::seekToAddress(uint64_t address) {
   const int mappedDecompLine = addressToDecompilerLine(address);
   if (mappedDecompLine > 0) m_currentDecompilerLine = mappedDecompLine;
   if (m_headerBadge) m_headerBadge->setText(QStringLiteral("%1 @ 0x%2").arg(m_activeSymbol).arg(m_currentAddress, 6, 16, QChar('0')));
-  highlightActiveInstruction(); highlightActiveDecompilerLine(); rebuildCfgScene();
+  highlightActiveInstruction(); highlightActiveDecompilerLine(); scheduleCfgRebuild();
   if (m_linearEdit) m_linearEdit->updateGutter();
   return m_addrToLine.contains(address) || m_addrToLine.contains(resolvedAddress) || !m_basicBlocks.isEmpty();
 }

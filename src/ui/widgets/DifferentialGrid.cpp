@@ -217,26 +217,51 @@ bool DifferentialGrid::horizontalHeaderStretchEnabled() const {
            horizontalHeader()->sectionResizeMode(0) == QHeaderView::Stretch;
 }
 
+void DifferentialGrid::ensureColumnStatsCapacity(int cols) {
+    if (m_columnStats.size() < cols) m_columnStats.resize(cols);
+}
+
+void DifferentialGrid::rebuildColumnIndexMap() {
+    m_colByName.clear();
+    for (int c = 1; c < columnCount(); ++c) {
+        if (const QTableWidgetItem* hdr = horizontalHeaderItem(c)) {
+            m_colByName.insert(hdr->text(), c);
+        }
+    }
+    m_columnStats.resize(columnCount());
+}
+
 void DifferentialGrid::setVariableData(int rankId, const QHash<QString, QString>& variables) {
+    if (variables.isEmpty()) return;
+    const bool prevUpdates = updatesEnabled();
+    setUpdatesEnabled(false);
     for (auto it = variables.constBegin(); it != variables.constEnd(); ++it) {
         updateVariableDisplay(rankId, it.key(), it.value());
     }
+    setUpdatesEnabled(prevUpdates);
 }
 
 void DifferentialGrid::addVariableColumn(const QString& name) {
     horizontalHeader()->setVisible(true);
     verticalHeader()->setVisible(true);
-    int col = -1;
-    for (int c = 0; c < columnCount(); ++c) {
-        if (horizontalHeaderItem(c) && horizontalHeaderItem(c)->text() == name) { col = c; break; }
+    int col = m_colByName.value(name, -1);
+    if (col < 1 || col >= columnCount() || !horizontalHeaderItem(col) || horizontalHeaderItem(col)->text() != name) {
+        col = -1;
+        for (int c = 0; c < columnCount(); ++c) {
+            if (horizontalHeaderItem(c) && horizontalHeaderItem(c)->text() == name) { col = c; break; }
+        }
     }
     if (col == -1) {
+        const bool prevSignals = blockSignals(true);
         col = columnCount();
         setColumnCount(col + 1);
         auto* hdrItem = new QTableWidgetItem(name);
         hdrItem->setToolTip(name);
         setHorizontalHeaderItem(col, hdrItem);
         for (int r = 0; r < rowCount(); ++r) setItem(r, col, new QTableWidgetItem("-"));
+        m_colByName.insert(name, col);
+        ensureColumnStatsCapacity(columnCount());
+        blockSignals(prevSignals);
     }
     if (viewport()) viewport()->update();
 }
@@ -245,6 +270,8 @@ bool DifferentialGrid::removeWatchColumn(int col) {
     if (col < 1 || col >= columnCount()) return false;
     const QString removedName = horizontalHeaderItem(col) ? horizontalHeaderItem(col)->text() : QString();
     removeColumn(col);
+    if (col < m_columnStats.size()) m_columnStats.removeAt(col);
+    rebuildColumnIndexMap();
     if (columnCount() <= 1 && isColumnHidden(0)) {
         horizontalHeader()->setVisible(false);
         verticalHeader()->setVisible(false);
@@ -255,6 +282,10 @@ bool DifferentialGrid::removeWatchColumn(int col) {
 }
 
 bool DifferentialGrid::removeWatchExpression(const QString& name) {
+    const int col = m_colByName.value(name, -1);
+    if (col >= 1 && col < columnCount() && horizontalHeaderItem(col) && horizontalHeaderItem(col)->text() == name) {
+        return removeWatchColumn(col);
+    }
     for (int c = 1; c < columnCount(); ++c) {
         if (horizontalHeaderItem(c) && horizontalHeaderItem(c)->text() == name) return removeWatchColumn(c);
     }
@@ -271,10 +302,15 @@ std::vector<std::string> DifferentialGrid::getWatchExpressions() const {
 
 void DifferentialGrid::clearWatches() {
     const auto prior = getWatchExpressions();
+    const bool prevSignals = blockSignals(true);
     setColumnCount(1);
     setHorizontalHeaderItem(0, new QTableWidgetItem("New Variable"));
     setRowCount(1);
     setItem(0, 0, new QTableWidgetItem(""));
+    m_colByName.clear();
+    m_columnStats.clear();
+    m_columnStats.resize(1);
+    blockSignals(prevSignals);
     if (isColumnHidden(0)) {
         horizontalHeader()->setVisible(false);
         verticalHeader()->setVisible(false);
@@ -283,13 +319,52 @@ void DifferentialGrid::clearWatches() {
     if (viewport()) viewport()->update();
 }
 
+void DifferentialGrid::styleCellForColumn(int row, int col, const QString& varName,
+                                          const ColumnStats& stats, bool hasRank0Num,
+                                          double rank0Num, const QColor& divFg) {
+    QTableWidgetItem* it = item(row, col);
+    if (!it) return;
+    const QString val = it->text();
+    const bool hasDivergence = (stats.valueCounts.size() > 1);
+    const bool divergent = (val != QLatin1String("-") && val != stats.majorityStr && hasDivergence);
+    if (divergent) {
+        it->setBackground(QColor(255, 200, 200));
+        it->setForeground(divFg);
+    } else {
+        it->setBackground(QBrush());
+        it->setForeground(val == QLatin1String("<Out of Scope>") ? QBrush(Qt::gray) : QBrush());
+    }
+    QString tip = QStringLiteral("Rank %1: %2 = %3").arg(row - 1).arg(varName, val);
+    double curNum = 0.0;
+    if (row > 1 && hasRank0Num && val != QLatin1String("-") && parseLeadingNumber(val, &curNum)) {
+        const double delta = curNum - rank0Num;
+        tip += QStringLiteral("\nDelta vs Rank 0 (%1): %2%3")
+                   .arg(stats.rank0Str, delta >= 0.0 ? QStringLiteral("+") : QString())
+                   .arg(delta);
+    }
+    if (!stats.majorityStr.isEmpty() && hasDivergence) {
+        tip += divergent ? QStringLiteral("\nConsensus: %1 (DIVERGENT)").arg(stats.majorityStr)
+                         : QStringLiteral("\nMatches consensus (%1)").arg(stats.majorityStr);
+    }
+    it->setToolTip(tip);
+}
+
 void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName, const QString& value) {
     horizontalHeader()->setVisible(true);
     verticalHeader()->setVisible(true);
-    int targetRow = rankId + 1;
-    int col = -1;
-    for (int c = 0; c < columnCount(); ++c) {
-        if (horizontalHeaderItem(c) && horizontalHeaderItem(c)->text() == varName) { col = c; break; }
+    const int targetRow = rankId + 1;
+    const bool prevSignals = blockSignals(true);
+
+    int col = m_colByName.value(varName, -1);
+    if (col < 1 || col >= columnCount() || !horizontalHeaderItem(col) || horizontalHeaderItem(col)->text() != varName) {
+        col = -1;
+        for (int c = 1; c < columnCount(); ++c) {
+            if (horizontalHeaderItem(c) && horizontalHeaderItem(c)->text() == varName) {
+                col = c;
+                m_colByName.insert(varName, c);
+                break;
+            }
+        }
     }
     if (col == -1) {
         col = columnCount();
@@ -298,75 +373,116 @@ void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName,
         hdrItem->setToolTip(varName);
         setHorizontalHeaderItem(col, hdrItem);
         for (int r = 0; r < rowCount(); ++r) setItem(r, col, new QTableWidgetItem("-"));
+        m_colByName.insert(varName, col);
         QTableWidgetItem* inputCell = item(0, 0);
-        if (inputCell && inputCell->text() == "...") {
-            blockSignals(true);
-            inputCell->setText("");
-            blockSignals(false);
-        }
+        if (inputCell && inputCell->text() == "...") inputCell->setText("");
     }
     if (targetRow >= rowCount()) {
-        int oldRow = rowCount();
+        const int oldRow = rowCount();
         setRowCount(targetRow + 1);
         for (int r = oldRow; r <= targetRow; ++r) {
             setVerticalHeaderItem(r, new QTableWidgetItem(QString("Rank %1").arg(r - 1)));
             for (int c = 0; c < columnCount(); ++c) setItem(r, c, new QTableWidgetItem("-"));
         }
     }
+    ensureColumnStatsCapacity(columnCount());
+
     QTableWidgetItem* cellItem = item(targetRow, col);
+    const QString oldVal = cellItem ? cellItem->text() : QStringLiteral("-");
     if (!cellItem) { cellItem = new QTableWidgetItem(value); setItem(targetRow, col, cellItem); }
-    else cellItem->setText(value);
+    else if (oldVal != value) cellItem->setText(value);
 
     QFont font = cellItem->font();
     font.setItalic(value == "<Out of Scope>");
     cellItem->setFont(font);
-    updateHighlights();
+
+    // Incremental O(1) hash-bucket frequency update for column consensus.
+    ColumnStats& stats = m_columnStats[col];
+    const QString prevMajority = stats.majorityStr;
+    const bool prevDivergence = (stats.valueCounts.size() > 1);
+    const QString prevRank0 = stats.rank0Str;
+    if (oldVal != value) {
+        if (oldVal != QLatin1String("-")) {
+            auto it = stats.valueCounts.find(oldVal);
+            if (it != stats.valueCounts.end()) {
+                if (--it.value() <= 0) stats.valueCounts.erase(it);
+            }
+        }
+        if (value != QLatin1String("-")) {
+            const int newCount = ++stats.valueCounts[value];
+            if (newCount > stats.maxCount || stats.majorityStr.isEmpty()) {
+                stats.maxCount = newCount;
+                stats.majorityStr = value;
+            }
+        }
+        if (oldVal == stats.majorityStr && oldVal != value) {
+            // Recompute majority over distinct value buckets in O(distinct values).
+            stats.majorityStr.clear();
+            stats.maxCount = 0;
+            for (auto it = stats.valueCounts.constBegin(); it != stats.valueCounts.constEnd(); ++it) {
+                if (it.value() > stats.maxCount) {
+                    stats.maxCount = it.value();
+                    stats.majorityStr = it.key();
+                }
+            }
+        }
+        if (targetRow == 1) stats.rank0Str = value;
+    }
+
+    const bool nowDivergence = (stats.valueCounts.size() > 1);
+    const bool columnWideChange = (stats.majorityStr != prevMajority) ||
+                                  (nowDivergence != prevDivergence) ||
+                                  (targetRow == 1 && stats.rank0Str != prevRank0);
+    if (columnWideChange) {
+        updateColumnHighlights(col);
+    } else {
+        const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
+        const QColor divFg = isDark ? QColor(0x24, 0x0b, 0x0e) : QColor(0x6e, 0x11, 0x16);
+        double rank0Num = 0.0;
+        const bool hasRank0Num = (stats.rank0Str != QLatin1String("-")) && parseLeadingNumber(stats.rank0Str, &rank0Num);
+        styleCellForColumn(targetRow, col, varName, stats, hasRank0Num, rank0Num, divFg);
+    }
+    blockSignals(prevSignals);
+}
+
+void DifferentialGrid::updateColumnHighlights(int col) {
+    if (col < 1 || col >= columnCount()) return;
+    ensureColumnStatsCapacity(columnCount());
+    const bool prevSignals = blockSignals(true);
+    const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
+    const QColor divFg = isDark ? QColor(0x24, 0x0b, 0x0e) : QColor(0x6e, 0x11, 0x16);
+    const QString varName = horizontalHeaderItem(col) ? horizontalHeaderItem(col)->text() : QString();
+
+    ColumnStats& stats = m_columnStats[col];
+    stats.valueCounts.clear();
+    stats.majorityStr.clear();
+    stats.maxCount = 0;
+    for (int row = 1; row < rowCount(); ++row) {
+        if (const QTableWidgetItem* it = item(row, col); it && it->text() != QLatin1String("-")) {
+            const int cnt = ++stats.valueCounts[it->text()];
+            if (cnt > stats.maxCount) {
+                stats.maxCount = cnt;
+                stats.majorityStr = it->text();
+            }
+        }
+    }
+    stats.rank0Str = (rowCount() > 1 && item(1, col)) ? item(1, col)->text() : QString();
+    double rank0Num = 0.0;
+    const bool hasRank0Num = (stats.rank0Str != QLatin1String("-")) && parseLeadingNumber(stats.rank0Str, &rank0Num);
+
+    for (int row = 1; row < rowCount(); ++row) {
+        styleCellForColumn(row, col, varName, stats, hasRank0Num, rank0Num, divFg);
+    }
+    blockSignals(prevSignals);
 }
 
 void DifferentialGrid::updateHighlights() {
-    const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
-    const QColor divFg = isDark ? QColor(0x24, 0x0b, 0x0e) : QColor(0x6e, 0x11, 0x16);
+    const bool prevUpdates = updatesEnabled();
+    setUpdatesEnabled(false);
     for (int col = 1; col < columnCount(); ++col) {
-        const QString varName = horizontalHeaderItem(col) ? horizontalHeaderItem(col)->text() : QString();
-        std::unordered_map<QString, int> counts;
-        for (int row = 1; row < rowCount(); ++row) {
-            QTableWidgetItem* it = item(row, col);
-            if (it && it->text() != "-") counts[it->text()]++;
-        }
-        QString majorityStr;
-        int maxCount = 0;
-        for (const auto& kv : counts) {
-            if (kv.second > maxCount) { maxCount = kv.second; majorityStr = kv.first; }
-        }
-        double rank0Num = 0.0;
-        const QString rank0Str = (rowCount() > 1 && item(1, col)) ? item(1, col)->text() : QString();
-        const bool hasRank0Num = (rank0Str != QLatin1String("-")) && parseLeadingNumber(rank0Str, &rank0Num);
-
-        for (int row = 1; row < rowCount(); ++row) {
-            QTableWidgetItem* it = item(row, col);
-            if (!it) continue;
-            const QString val = it->text();
-            const bool divergent = (val != QLatin1String("-") && val != majorityStr && counts.size() > 1);
-            if (divergent) {
-                it->setBackground(QColor(255, 200, 200));
-                it->setForeground(divFg);
-            } else {
-                it->setBackground(QBrush());
-                it->setForeground(val == QLatin1String("<Out of Scope>") ? QBrush(Qt::gray) : QBrush());
-            }
-            QString tip = QStringLiteral("Rank %1 — %2 = %3").arg(row - 1).arg(varName, val);
-            double curNum = 0.0;
-            if (row > 1 && hasRank0Num && val != QLatin1String("-") && parseLeadingNumber(val, &curNum)) {
-                const double delta = curNum - rank0Num;
-                tip += QStringLiteral("\nΔ vs Rank 0 (%1): %2%3").arg(rank0Str, delta >= 0.0 ? QStringLiteral("+") : QString()).arg(delta);
-            }
-            if (!majorityStr.isEmpty() && counts.size() > 1) {
-                tip += divergent ? QStringLiteral("\nConsensus: %1 (DIVERGENT)").arg(majorityStr)
-                                 : QStringLiteral("\nMatches consensus (%1)").arg(majorityStr);
-            }
-            it->setToolTip(tip);
-        }
+        updateColumnHighlights(col);
     }
+    setUpdatesEnabled(prevUpdates);
 }
 
 /**

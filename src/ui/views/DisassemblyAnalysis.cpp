@@ -444,9 +444,10 @@ void DisassemblyView::parseDisassembly(const QString &asmCode) {
  * @param rankPcs Map from MPI rank ID to current 64-bit instruction pointer.
  */
 void DisassemblyView::setRankAddresses(const QMap<int, uint64_t> &rankPcs) {
+  if (m_rankAddresses == rankPcs) return;
   m_rankAddresses = rankPcs;
   highlightActiveInstruction();
-  if (m_graphMode) rebuildCfgScene();
+  if (m_graphMode) scheduleCfgRebuild();
   if (m_cfgView && m_cfgView->viewport()) m_cfgView->viewport()->update();
 }
 
@@ -455,8 +456,9 @@ void DisassemblyView::setRankAddresses(const QMap<int, uint64_t> &rankPcs) {
  * @param cycleRanks Vector of MPI rank IDs in the deadlock cycle.
  */
 void DisassemblyView::setDeadlockCycleRanks(const QVector<int> &cycleRanks) {
+  if (m_deadlockCycleRanks == cycleRanks) return;
   m_deadlockCycleRanks = cycleRanks;
-  if (m_graphMode) rebuildCfgScene();
+  if (m_graphMode) scheduleCfgRebuild(true);
 }
 
 /**
@@ -575,6 +577,10 @@ int DisassemblyView::blockWidthForAddress(uint64_t blockStartAddr) const {
  */
 void DisassemblyView::rebuildCfgScene() {
   if (!m_cfgScene) return;
+  m_cfgRebuildPending = false;
+  m_lastCfgBuiltAddress = m_currentAddress;
+  m_lastCfgBuiltRankPcs = m_rankAddresses;
+  ++m_cfgRebuildCount;
   m_cfgScene->clear();
   m_activeCfgBlockRect = QRectF();
   m_activeCfgInstY = -1.0;
@@ -714,13 +720,16 @@ void DisassemblyView::rebuildCfgScene() {
       txt->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(instAddr != 0ULL ? instAddr : bb.startAddress));
       if (rawLine != instLine || fittedLine != (prefix + instLine)) txt->setToolTip(rawLine);
 
+      static const QRegularExpression kBranchRe(QStringLiteral("\\b(je|jne|jg|jl|jmp|jz|jnz)\\b"));
+      static const QRegularExpression kCallRe(QStringLiteral("\\b(call|ret|leave)\\b"));
+      static const QRegularExpression kMoveRe(QStringLiteral("\\b(push|pop|sub|add|lea|mov)\\b"));
       // Apply syntax palette depending on active RIP status or mnemonic category.
       if (isCurrentInst) txt->setBrush(isDark ? QColor("#ffffff") : bodyFg);
       else if (instLine.startsWith(QStringLiteral("(fcn)"))) txt->setBrush(isDark ? QColor("#dcdcaa") : QColor("#9a6700"));
       else if (instLine.startsWith(';')) txt->setBrush(isDark ? QColor("#6a9955") : QColor("#116329"));
-      else if (instLine.contains(QRegularExpression("\\b(je|jne|jg|jl|jmp|jz|jnz)\\b"))) txt->setBrush(isDark ? QColor("#ce9178") : QColor("#cf222e"));
-      else if (instLine.contains(QRegularExpression("\\b(call|ret|leave)\\b"))) txt->setBrush(isDark ? QColor("#4ec9b0") : QColor("#0550ae"));
-      else if (instLine.contains(QRegularExpression("\\b(push|pop|sub|add|lea|mov)\\b"))) txt->setBrush(isDark ? QColor("#569cd6") : QColor("#0969da"));
+      else if (instLine.contains(kBranchRe)) txt->setBrush(isDark ? QColor("#ce9178") : QColor("#cf222e"));
+      else if (instLine.contains(kCallRe)) txt->setBrush(isDark ? QColor("#4ec9b0") : QColor("#0550ae"));
+      else if (instLine.contains(kMoveRe)) txt->setBrush(isDark ? QColor("#569cd6") : QColor("#0969da"));
       else txt->setBrush(bodyFg);
       txt->setPos(boxX + 8.0, lineY);
       txt->setZValue(3.0);
@@ -770,67 +779,6 @@ void DisassemblyView::rebuildCfgScene() {
   // Pad sceneRect generously around all blocks so leftmost edges are always scrollable, then align left edge.
   m_cfgScene->setSceneRect(m_cfgScene->itemsBoundingRect().adjusted(-80, -40, 80, 48));
   alignCfgViewportToActiveBlock(false);
-}
-
-/**
- * @brief Provides the default canned x86_64 MPI initialization assembly snippet.
- * @return Multi-line disassembly listing featuring an MPI rank initialization loop.
- */
-QString DisassemblyView::defaultStartupDisassembly() {
-  return QStringLiteral(
-      "0x00401120 <main+0>:  endbr64                 ; MPI_Init prologue\n"
-      "0x00401124 <main+4>:  push  rbp\n"
-      "0x00401125 <main+5>:  mov   rbp, rsp\n"
-      "0x00401128 <main+8>:  sub   rsp, 0x90         ; DeeplyNested data[3]\n"
-      "0x0040112f <main+15>: lea   rdi, [rbp-0x88]   ; &argc\n"
-      "0x00401136 <main+22>: lea   rsi, [rbp-0x90]   ; &argv\n"
-      "0x0040113d <main+29>: call  0x00401050        ; <MPI_Init@plt>\n"
-      "0x00401142 <main+34>: mov   dword [rbp-0x4], 0x0\n"
-      "0x00401149 <main+41>: cmp   dword [rbp-0x4], 0x2\n"
-      "0x0040114d <main+45>: jg    0x00401178        ; exit rank init loop\n"
-      "0x0040114f <main+47>: mov   eax, dword [rbp-0x4]\n"
-      "0x00401152 <main+50>: cmp   eax, 0x0\n"
-      "0x00401155 <main+53>: je    0x00401168        ; branch if rank == 0\n"
-      "0x00401157 <main+55>: movsd xmm0, qword [rip+0xea9]\n"
-      "0x0040115f <main+63>: add   dword [rbp-0x4], 0x1\n"
-      "0x00401163 <main+67>: jmp   0x00401149        ; loop back -> 0x401149\n"
-      "0x00401168 <main+72>: xor   eax, eax          ; rank 0 coordinator\n"
-      "0x0040116a <main+74>: add   dword [rbp-0x4], 0x1\n"
-      "0x0040116e <main+78>: jmp   0x00401149        ; rejoin loop header\n"
-      "0x00401178 <main+88>: call  0x00401060        ; <MPI_Finalize@plt>\n"
-      "0x0040117d <main+93>: mov   eax, 0x0\n"
-      "0x00401182 <main+98>: leave\n"
-      "0x00401183 <main+99>: ret");
-}
-
-/**
- * @brief Anchors the CFG viewport so the active basic block's left edge remains visible without clipping.
- *
- * When forceLeftAnchor is true (e.g. Home key) or the active block exceeds viewportWidth - 48px,
- * sets horizontal scroll so the left edge sits at +24px inside the viewport instead of centering
- * horizontally on wide template signatures. Vertical tracking centers on the active PC row.
- *
- * @param forceLeftAnchor True to force left-edge snap regardless of block width.
- */
-void DisassemblyView::alignCfgViewportToActiveBlock(bool forceLeftAnchor) {
-  if (!m_cfgView || !m_cfgScene || m_activeCfgBlockRect.isNull()) return;
-  const QWidget *vp = m_cfgView->viewport();
-  const int vpW = vp ? vp->width() : m_cfgView->width();
-  const int vpH = vp ? vp->height() : m_cfgView->height();
-  if (vpW <= 0 || vpH <= 0) return;
-  // Determine whether wide basic block or explicit Home request requires left-edge alignment.
-  const bool anchorLeft = forceLeftAnchor || (m_activeCfgBlockRect.width() > static_cast<qreal>(vpW - 48));
-  const qreal targetCenterX = anchorLeft ? (m_activeCfgBlockRect.left() - 24.0 + static_cast<qreal>(vpW) * 0.5)
-                                         : m_activeCfgBlockRect.center().x();
-  qreal targetCenterY = m_activeCfgBlockRect.center().y();
-  // Keep active instruction chevron inside vertical viewport bounds for tall basic blocks.
-  if (m_activeCfgInstY >= 0.0 && m_activeCfgBlockRect.height() > static_cast<qreal>(vpH - 32)) {
-    targetCenterY = qBound(m_activeCfgBlockRect.top() + static_cast<qreal>(vpH) * 0.35, m_activeCfgInstY, m_activeCfgBlockRect.bottom());
-  }
-  // Suppress scrollbar user-scroll tracking while applying programmatic alignment.
-  m_aligningCfgViewport = true;
-  m_cfgView->centerOn(targetCenterX, targetCenterY);
-  m_aligningCfgViewport = false;
 }
 
 }  // namespace gridlock::ui

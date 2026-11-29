@@ -6,12 +6,14 @@
  * record suppression, escaped string unescaping, and raw stream tracing modes.
  */
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
 #include <QString>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include "../../src/core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../src/core/hpc/gdb/GdbMiParser.hpp"
 #include "../../src/core/hpc/gdb/GdbMiTranscriptRecorder.hpp"
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
@@ -20,6 +22,11 @@
 #include "../../src/ui/GdbConsoleWidget.hpp"
 #include "../../src/ui/dialogs/debugger/SignalCatchpointDialog.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
+#include "../../src/ui/views/DisassemblyView.hpp"
+#include "../../src/ui/views/ServerRackView.hpp"
+#include "../../src/ui/widgets/DifferentialGrid.hpp"
+#include "../../src/ui/widgets/MpiDiagnosticsWidget.hpp"
+#include "../../src/ui/widgets/MpiNetworkLogWidget.hpp"
 
 using namespace gridlock::ui;
 
@@ -634,6 +641,112 @@ private slots:
         coord.readMemory(0, QStringLiteral("0x1000"), 64);
         QCOMPARE(memCmds.size(), 1);
         QCOMPARE(memCmds.first(), QStringLiteral("-data-read-memory-bytes 0x1000 64"));
+    }
+
+    /**
+     * @brief Verifies 256-rank DeadlockAnalyzer cycle deduplication, bounded MpiNetworkLogWidget,
+     *        O(R*W) DifferentialGrid consensus, and coalesced ServerRackView -> DisassemblyView CFG rebuilds.
+     */
+    void testHighRankDeadlockDeduplicationGridAndCfgCoalescing() {
+        using gridlock::core::DeadlockAnalyzer;
+        constexpr int kRanks = 256;
+
+        // 1. 256-rank wait-for ring emits exactly 1 canonical waitCycleDetected (rotated to Rank 0 first).
+        DeadlockAnalyzer analyzer(static_cast<::IBackendCoordinator*>(nullptr));
+        QSignalSpy cycleSpy(&analyzer, &DeadlockAnalyzer::waitCycleDetected);
+        QSignalSpy deadlockSpy(&analyzer, &DeadlockAnalyzer::deadlockDetected);
+        QMap<int, int> ringEdges;
+        for (int r = 0; r < kRanks; ++r) ringEdges.insert(r, (r + 1) % kRanks);
+
+        const auto cycles = analyzer.analyzeWaitGraph(ringEdges);
+        QCOMPARE(cycles.size(), 1);
+        QCOMPARE(cycles.first().size(), kRanks);
+        QCOMPARE(cycles.first().first(), 0);
+        QCOMPARE(cycles.first().last(), kRanks - 1);
+        QCOMPARE(cycleSpy.count(), 1);
+        // Re-running analysis on the identical cycle must not emit duplicates.
+        QCOMPARE(analyzer.analyzeWaitGraph(ringEdges).size(), 1);
+        QCOMPARE(cycleSpy.count(), 1);
+
+        // 2. Feeding 256 blocked MPI_Ssend backtraces emits O(R) alerts (<= 257, never 32,896) and <= 256 log rows.
+        MpiDiagnosticsWidget diag;
+        QObject::connect(&analyzer, &DeadlockAnalyzer::deadlockDetected,
+                         &diag, &MpiDiagnosticsWidget::onDeadlockDetected);
+        QElapsedTimer deadlockTimer;
+        deadlockTimer.start();
+        for (int r = 0; r < kRanks; ++r) {
+            QVector<StackFrameEntry> frames;
+            StackFrameEntry f;
+            f.level = 0;
+            f.function = QStringLiteral("MPI_Ssend");
+            f.file = QStringLiteral("/tmp/ring.cpp");
+            f.line = 42;
+            frames.append(f);
+            analyzer.updateRankBacktrace(r, frames);
+        }
+        QVERIFY2(deadlockSpy.count() <= kRanks + 2,
+                 qPrintable(QStringLiteral("Expected O(R) deadlock emissions, got %1").arg(deadlockSpy.count())));
+        QVERIFY(diag.networkLogWidget() != nullptr);
+        QVERIFY2(diag.networkLogWidget()->logRowCount() <= kRanks,
+                 qPrintable(QStringLiteral("Expected <= %1 unique log rows, got %2").arg(kRanks).arg(diag.networkLogWidget()->logRowCount())));
+        QVERIFY2(deadlockTimer.elapsed() < 3000,
+                 qPrintable(QStringLiteral("256-rank deadlock ingestion took %1 ms").arg(deadlockTimer.elapsed())));
+
+        // 3. MpiNetworkLogWidget enforces kMaxLogRows cap without quadratic slowdown.
+        MpiNetworkLogWidget netLog(QStringLiteral("MPI Log"));
+        for (int i = 0; i < MpiNetworkLogWidget::kMaxLogRows + 25; ++i) {
+            netLog.insertStructuredRow(QStringLiteral("00:00.001"), QStringLiteral("Rank 0"),
+                                       QStringLiteral("Rank 1"), QStringLiteral("MPI_Send"),
+                                       QStringLiteral("Tag=0"), QStringLiteral("8 B"));
+        }
+        QCOMPARE(netLog.logRowCount(), MpiNetworkLogWidget::kMaxLogRows);
+
+        // 4. O(R * W) DifferentialGrid consensus across 256 ranks x 8 watches completes rapidly and marks outliers.
+        DifferentialGrid grid;
+        QElapsedTimer gridTimer;
+        gridTimer.start();
+        for (int r = 0; r < kRanks; ++r) {
+            QHash<QString, QString> vars;
+            for (int w = 0; w < 8; ++w) {
+                vars.insert(QStringLiteral("watch_%1").arg(w),
+                            (r == 200 && w == 3) ? QStringLiteral("999.0") : QStringLiteral("1.0"));
+            }
+            grid.setVariableData(r, vars);
+        }
+        QVERIFY2(gridTimer.elapsed() < 3000,
+                 qPrintable(QStringLiteral("256x8 DifferentialGrid update took %1 ms").arg(gridTimer.elapsed())));
+        int colW3 = -1;
+        for (int c = 1; c < grid.columnCount(); ++c) {
+            if (grid.horizontalHeaderItem(c) && grid.horizontalHeaderItem(c)->text() == QStringLiteral("watch_3")) {
+                colW3 = c;
+                break;
+            }
+        }
+        QVERIFY(colW3 >= 1);
+        QCOMPARE(grid.item(201, colW3)->background().color(), QColor(255, 200, 200));
+        QCOMPARE(grid.item(1, colW3)->background(), QBrush());
+
+        // 5. ServerRackView -> DisassemblyView coalesces 256 rank PC updates into 1 CFG rebuild (not 256).
+        ServerRackView rack;
+        DisassemblyView disasm;
+        disasm.setGraphMode(true);
+        disasm.show();
+        QSignalSpy rackUpdSpy(&rack, &ServerRackView::ranksUpdated);
+        QObject::connect(&rack, &ServerRackView::ranksUpdated,
+                         &disasm, &DisassemblyView::setRankAddresses);
+        const int beforeCfgBuilds = disasm.cfgRebuildCount();
+        for (int r = 0; r < kRanks; ++r) {
+            gridlock::RankState st;
+            st.rankId = r;
+            st.currentState = QStringLiteral("stopped");
+            st.registers[16] = QStringLiteral("0x00401157");
+            rack.updateRankState(r, st);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(rackUpdSpy.count() >= 1, 500);
+        QTRY_VERIFY_WITH_TIMEOUT(disasm.cfgRebuildCount() >= beforeCfgBuilds + 1, 500);
+        QVERIFY2(rackUpdSpy.count() <= 2, qPrintable(QStringLiteral("Expected coalesced ranksUpdated, got %1").arg(rackUpdSpy.count())));
+        QVERIFY2(disasm.cfgRebuildCount() - beforeCfgBuilds <= 2,
+                 qPrintable(QStringLiteral("Expected coalesced CFG rebuilds, got %1").arg(disasm.cfgRebuildCount() - beforeCfgBuilds)));
     }
 };
 

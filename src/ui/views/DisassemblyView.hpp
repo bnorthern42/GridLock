@@ -319,9 +319,12 @@ public slots:
     void reloadStyle();
     /// Returns the active canvas background QColor resolved from ThemeManager.
     QColor activeCanvasBackgroundColor() const;
+    /// Returns the cumulative number of CFG scene rebuilds performed (diagnostic/test hook).
+    int cfgRebuildCount() const { return m_cfgRebuildCount; }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     friend class DisassemblyTextEdit;
@@ -329,6 +332,8 @@ private:
 
     /// Parses assembly instructions, branch flow arcs, and basic blocks.
     void parseDisassembly(const QString& asmCode);
+    /// Schedules a coalesced CFG rebuild (skipping when hidden or unchanged).
+    void scheduleCfgRebuild(bool force = false);
     /// Reconstructs 2D basic-block cards and orthogonal Manhattan edges in the CFG scene.
     void rebuildCfgScene();
     /// Synchronizes linear, CFG graph, and decompiler stacked pages and toggle state.
@@ -415,6 +420,11 @@ private:
     uint64_t m_lastContextMenuAddress = 0;
     XrefInspectorDialog* m_xrefDialog = nullptr;
     QVector<XrefRecord> m_xrefs;
+    QTimer* m_cfgRebuildTimer = nullptr;
+    bool m_cfgRebuildPending = false;
+    uint64_t m_lastCfgBuiltAddress = 0ULL;
+    QMap<int, uint64_t> m_lastCfgBuiltRankPcs;
+    int m_cfgRebuildCount = 0;
 };
 
 }  // namespace gridlock::ui

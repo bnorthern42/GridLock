@@ -171,6 +171,9 @@ private:
 
     /// Per-rank last logged event signature to avoid flooding identical polling rows.
     QHash<int, QString> m_lastLoggedRankEvent;
+
+    /// Per-rank last logged deadlock signature to suppress duplicate DEADLOCK rows.
+    QHash<int, QString> m_loggedDeadlockKey;
 };
 
 }  // namespace gridlock::ui

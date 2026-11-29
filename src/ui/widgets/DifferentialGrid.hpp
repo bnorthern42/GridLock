@@ -11,6 +11,7 @@
 #include <QTableWidget>
 #include <QString>
 #include <QHash>
+#include <QVector>
 #include <vector>
 
 namespace gridlock::ui {
@@ -131,8 +132,24 @@ signals:
     void graphPointerRequested(const QString& expression, const QString& value);
 
 private:
+    struct ColumnStats {
+        QHash<QString, int> valueCounts;
+        QString majorityStr;
+        int maxCount = 0;
+        QString rank0Str;
+    };
+
+    void ensureColumnStatsCapacity(int cols);
+    void rebuildColumnIndexMap();
+    void styleCellForColumn(int row, int col, const QString& varName,
+                            const ColumnStats& stats, bool hasRank0Num,
+                            double rank0Num, const QColor& divFg);
+    void updateColumnHighlights(int col);
     void updateHighlights();
     void showWatchContextMenu(int row, int col, const QPoint& globalPos);
+
+    QHash<QString, int> m_colByName;
+    QVector<ColumnStats> m_columnStats;
 };
 
 }  // namespace gridlock::ui

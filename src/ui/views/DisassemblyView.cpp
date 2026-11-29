@@ -28,6 +28,7 @@
 #include <QShowEvent>
 #include <QSplitter>
 #include <QTextBlock>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -383,11 +384,86 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   patchShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   connect(patchShortcut, &QShortcut::activated, this, [this]() { promptPatchInstructionDialog(selectedInstructionAddress()); });
 
+  m_cfgRebuildTimer = new QTimer(this);
+  m_cfgRebuildTimer->setSingleShot(true);
+  m_cfgRebuildTimer->setInterval(16);
+  connect(m_cfgRebuildTimer, &QTimer::timeout, this, [this]() {
+    if (!m_cfgRebuildPending) return;
+    if (!m_graphMode) { m_cfgRebuildPending = false; return; }
+    if (!isVisible()) return;
+    rebuildCfgScene();
+  });
+
   installEventFilter(this);
   reloadStyle();
   connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
           this, [this](bool) { reloadStyle(); });
   clear();
+}
+
+void DisassemblyView::scheduleCfgRebuild(bool force) {
+  if (!m_graphMode) return;
+  if (!force && !m_cfgRebuildPending &&
+      m_currentAddress == m_lastCfgBuiltAddress &&
+      m_rankAddresses == m_lastCfgBuiltRankPcs) {
+    return;
+  }
+  m_cfgRebuildPending = true;
+  if (!isVisible()) return;
+  if (m_cfgRebuildTimer) m_cfgRebuildTimer->start();
+  else rebuildCfgScene();
+}
+
+void DisassemblyView::showEvent(QShowEvent* event) {
+  QWidget::showEvent(event);
+  if (m_cfgRebuildPending && m_graphMode) {
+    rebuildCfgScene();
+  }
+}
+
+QString DisassemblyView::defaultStartupDisassembly() {
+  return QStringLiteral(
+      "0x00401120 <main+0>:  endbr64                 ; MPI_Init prologue\n"
+      "0x00401124 <main+4>:  push  rbp\n"
+      "0x00401125 <main+5>:  mov   rbp, rsp\n"
+      "0x00401128 <main+8>:  sub   rsp, 0x90         ; DeeplyNested data[3]\n"
+      "0x0040112f <main+15>: lea   rdi, [rbp-0x88]   ; &argc\n"
+      "0x00401136 <main+22>: lea   rsi, [rbp-0x90]   ; &argv\n"
+      "0x0040113d <main+29>: call  0x00401050        ; <MPI_Init@plt>\n"
+      "0x00401142 <main+34>: mov   dword [rbp-0x4], 0x0\n"
+      "0x00401149 <main+41>: cmp   dword [rbp-0x4], 0x2\n"
+      "0x0040114d <main+45>: jg    0x00401178        ; exit rank init loop\n"
+      "0x0040114f <main+47>: mov   eax, dword [rbp-0x4]\n"
+      "0x00401152 <main+50>: cmp   eax, 0x0\n"
+      "0x00401155 <main+53>: je    0x00401168        ; branch if rank == 0\n"
+      "0x00401157 <main+55>: movsd xmm0, qword [rip+0xea9]\n"
+      "0x0040115f <main+63>: add   dword [rbp-0x4], 0x1\n"
+      "0x00401163 <main+67>: jmp   0x00401149        ; loop back -> 0x401149\n"
+      "0x00401168 <main+72>: xor   eax, eax          ; rank 0 coordinator\n"
+      "0x0040116a <main+74>: add   dword [rbp-0x4], 0x1\n"
+      "0x0040116e <main+78>: jmp   0x00401149        ; rejoin loop header\n"
+      "0x00401178 <main+88>: call  0x00401060        ; <MPI_Finalize@plt>\n"
+      "0x0040117d <main+93>: mov   eax, 0x0\n"
+      "0x00401182 <main+98>: leave\n"
+      "0x00401183 <main+99>: ret");
+}
+
+void DisassemblyView::alignCfgViewportToActiveBlock(bool forceLeftAnchor) {
+  if (!m_cfgView || !m_cfgScene || m_activeCfgBlockRect.isNull()) return;
+  const QWidget* vp = m_cfgView->viewport();
+  const int vpW = vp ? vp->width() : m_cfgView->width();
+  const int vpH = vp ? vp->height() : m_cfgView->height();
+  if (vpW <= 0 || vpH <= 0) return;
+  const bool anchorLeft = forceLeftAnchor || (m_activeCfgBlockRect.width() > static_cast<qreal>(vpW - 48));
+  const qreal targetCenterX = anchorLeft ? (m_activeCfgBlockRect.left() - 24.0 + static_cast<qreal>(vpW) * 0.5)
+                                         : m_activeCfgBlockRect.center().x();
+  qreal targetCenterY = m_activeCfgBlockRect.center().y();
+  if (m_activeCfgInstY >= 0.0 && m_activeCfgBlockRect.height() > static_cast<qreal>(vpH - 32)) {
+    targetCenterY = qBound(m_activeCfgBlockRect.top() + static_cast<qreal>(vpH) * 0.35, m_activeCfgInstY, m_activeCfgBlockRect.bottom());
+  }
+  m_aligningCfgViewport = true;
+  m_cfgView->centerOn(targetCenterX, targetCenterY);
+  m_aligningCfgViewport = false;
 }
 
 }  // namespace gridlock::ui

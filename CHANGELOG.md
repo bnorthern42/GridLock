@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Eliminate 256-Rank `O(R^4)` Deadlock Broadcast Storm and `O((R * W)^2)` Grid/CFG Bottlenecks (`DeadlockAnalyzer`, `MpiDiagnosticsWidget`, `MpiNetworkLogWidget`, `DifferentialGrid`, `ServerRackView`, `DisassemblyView`, `tests/hpc/test_mi_parser.cpp`, `docs/Stability-Audit.md`)**:
+  - Added canonical cycle rotation (`canonicalizeCycle`, `canonicalCycleSignature`, `analyzeWaitGraph`) and per-rank stall-state deduplication in `DeadlockAnalyzer` so `256`-rank wait cycles emit `1` canonical cycle and `O(R)` state transitions instead of `32,896` quadratic broadcasts.
+  - Deduplicated per-rank `DEADLOCK` / `COLL_MISMATCH` log rows in `MpiDiagnosticsWidget` and updated `MpiNetworkLogWidget` with a `10,000`-row cap (`kMaxLogRows`), `O(1)` per-row filter evaluation on insert, coalesced `scrollToBottom()`, and `50 ms`-debounced `setUpdatesEnabled(false/true)` filter refreshes.
+  - Optimized `DifferentialGrid` to `O(R * W)` incremental `QHash<QString, int>` column consensus with `O(1)` column lookup and batched updates, and coalesced `ServerRackView::ranksUpdated` and `DisassemblyView::scheduleCfgRebuild()` (`16 ms`, skipping unchanged/hidden rebuilds and hoisting instruction regexes to `static const`, reducing `DisassemblyAnalysis.cpp` below `800` lines).
+  - Added `256`-rank regression test `TestMiParser::testHighRankDeadlockDeduplicationGridAndCfgCoalescing`.
 - **Fix Catchpoint ID Collisions, MI Quoting Safety, and 64-Bit `ArrayPlotDialog` Bounds (`SignalCatchpointDialog`, `GdbRankCoordinator`, `GdbRankCommands`, `GdbMiParser`, `ArrayPlotDialog`, `tests/hpc/test_mi_parser.cpp`, `docs/Stability-Audit.md`)**:
   - Added `GdbRankCoordinator::buildSanitizedCatchpointCommand()` and `isValidSignalName()` to validate regexes via `QRegularExpression`, reject empty syscall filter lists and control/injection characters, validate syscall tokens against `^[A-Za-z0-9_]+$`, and quote/escape MI catchpoint regex arguments safely.
   - Replaced synthetic sequential `m_nextCatchpointId` deletion with per-rank real GDB breakpoint number mapping captured from tokenized `^done,bkpt={number="N"}` and `=breakpoint-created,bkpt={number="N",type="catchpoint"}` records so `removeCatchpoint()` never deletes user breakpoint `#1`.

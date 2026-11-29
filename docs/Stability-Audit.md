@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `a4edafc` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 6 Completed (`[x]`) | 19 Open Items (`[ ]`)** (`5 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 39 Completed (`[x]`) | 24 Remaining (`[ ]`)**. `4` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `34b3d1e` + Phase 2 UI/UX Fixes):** **Phase 1: 21 Completed (`[x]`) | 2 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 8 Completed (`[x]`) | 17 Open Items (`[ ]`)** (`3 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 41 Completed (`[x]`) | 22 Remaining (`[ ]`)**. `3` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **6 Completed (`[x]`) | 19 Open Findings (`[ ]`)** across 5 subsystem categories (**5 High**, **12 Medium**, **2 Low**).
+**Summary:** **8 Completed (`[x]`) | 17 Open Findings (`[ ]`)** across 5 subsystem categories (**3 High**, **12 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
 | **5.2 Docks, Tabs & Focus** | 0 | 4 | 0 | **4** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 2 | 0 | **2** |
-| **5.4 High-Rank UI Performance & Theme Polish** | 2 | 3 | 0 | **5** |
+| **5.4 High-Rank UI Performance & Theme Polish** | 0 | 3 | 0 | **3** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 2 | 1 | 0 | **3** |
-| **Total** | **5** | **12** | **2** | **19** |
+| **Total** | **3** | **12** | **2** | **17** |
 
 ---
 
@@ -285,17 +285,13 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 ### 5.4 High-Rank UI Performance & Theme Polish
 
-- [ ] **[High] Eliminate `O(R^4)` deadlock broadcast/refilter storm and unbounded log growth in `DeadlockAnalyzer`, `MpiDiagnosticsWidget`, and `MpiNetworkLogWidget`**:
-  - **Locations:** `src/core/hpc/analysis/DeadlockAnalyzer.cpp:258-273`, `src/ui/widgets/MpiDiagnosticsWidget.cpp:474-481`, `src/ui/widgets/MpiNetworkLogWidget.cpp:114-118`, `src/ui/widgets/MpiNetworkLogWidget.cpp:263-297`, `src/ui/widgets/MpiNetworkLogWidget.cpp:305-341`.
-  - **Symptom & Reproduction:** Pause or deadlock a `128-256` rank MPI session (`F6` or `deadlock_ring` at `-np 256`): the GUI freezes on the main thread for tens of seconds and inserts `32,896` duplicate `DEADLOCK` rows into `MpiNetworkLogWidget` for a single collective stop, while memory grows without bound over long stdout/MPI sessions.
-  - **Root Cause:** As each rank `0..R-1` reports its stack trace, `DeadlockAnalyzer::evaluateClusterStalls()` re-emits `deadlockDetected` for every already-blocked rank (`R*(R+1)/2 = 32,896` emissions at `R = 256`); `MpiDiagnosticsWidget::onDeadlockDetected()` inserts a row on every emission without deduplication; and `MpiNetworkLogWidget::insertStructuredRow()` has no row cap, duplicates every line into a hidden unbounded `QPlainTextEdit`, and re-runs `applyTrafficFilter()` across all `M` rows plus `scrollToBottom()` on every single insert (`O(M^2) = O(R^4)` ~ `5.4e8` row checks).
-  - **Remediation Plan:** Coalesce `evaluateClusterStalls()` with a `25-50 ms` single-shot timer and per-rank state deduplication, deduplicate active stall rows in `MpiDiagnosticsWidget`, evaluate filter visibility in `O(1)` only for the newly inserted row in `MpiNetworkLogWidget`, coalesce `scrollToBottom()`, and enforce a `4,096`-row ring buffer on `m_logTable` (removing or bounding the hidden `m_textEdit`).
+- [x] **[High] Eliminate `O(R^4)` deadlock broadcast/refilter storm and unbounded log growth in `DeadlockAnalyzer`, `MpiDiagnosticsWidget`, and `MpiNetworkLogWidget`** (Completed):
+  - Added canonical cycle rotation (`canonicalizeCycle`, `canonicalCycleSignature`, `analyzeWaitGraph`) and per-rank stall-state deduplication (`m_lastEmittedRankState`, `m_emittedCycleSignatures`, `m_lastDivergenceSignature`, capped summary preview) in `DeadlockAnalyzer` (`src/core/hpc/analysis/DeadlockAnalyzer.{hpp,cpp}`), reducing `256`-rank deadlock emissions from `32,896` (`O(R^2)`) to `O(R)` unique state transitions and `1` canonical cycle emission.
+  - Deduplicated `DEADLOCK`/`COLL_MISMATCH` network log rows per rank in `MpiDiagnosticsWidget` (`src/ui/widgets/MpiDiagnosticsWidget.{hpp,cpp}`), and updated `MpiNetworkLogWidget` (`src/ui/widgets/MpiNetworkLogWidget.{hpp,cpp}`) with a bounded `10,000`-row cap (`kMaxLogRows`, bounding `m_textEdit` as well), `O(1)` per-insert filter visibility checks, `16 ms` coalesced `scrollToBottom()`, and `50 ms`-debounced `setUpdatesEnabled(false/true)` filter refreshes.
 
-- [ ] **[High] Batch `O((R * W)^2)` `DifferentialGrid` consensus recomputations and `O(R^2)` `ServerRackView` -> `DisassemblyView` CFG scene rebuilds**:
-  - **Locations:** `src/ui/widgets/DifferentialGrid.cpp:220-224`, `src/ui/widgets/DifferentialGrid.cpp:323-370`, `src/ui/views/ServerRackView.cpp:339-342`, `src/ui/views/ServerRackView.cpp:424-433`, `src/ui/MainWindowWorkspace.cpp:236-238`, `src/ui/views/DisassemblyAnalysis.cpp:446-451`, `src/ui/views/DisassemblyAnalysis.cpp:576-773`.
-  - **Symptom & Reproduction:** Stopping or stepping `128-256` ranks with `6-8` watch expressions in `DifferentialGrid` and `DisassemblyView` in CFG mode stalls the UI for multiple seconds on every step.
-  - **Root Cause:** `DifferentialGrid::setVariableData()` calls `updateHighlights()` on every `(rank, watch)` update, re-scanning all `R * W` cells (`> 4.1M` cell visits and `> 12.5M` `QTableWidget` item signals at `256 x 8`). Simultaneously, `ServerRackView::updateRankState()` calls `doItemsLayout()` and `ranksUpdated(rankPcAddresses())` per rank, triggering `DisassemblyView::rebuildCfgScene()` (`m_cfgScene->clear()` + per-line regex compilation + full `QGraphicsItem` reconstruction) `256` times per collective stop.
-  - **Remediation Plan:** Coalesce `DifferentialGrid::updateHighlights()`, `ServerRackView::ranksUpdated`, and `DisassemblyView::rebuildCfgScene()` behind `16 ms` single-shot timers (skipping CFG rebuilds while `DisassemblyView` is hidden or `m_rankAddresses` is unchanged, caching parsed rank PCs, only calling `doItemsLayout()` when visibility/count changes, and hoisting the instruction regexes in `DisassemblyAnalysis.cpp:721-723` to `static const`).
+- [x] **[High] Batch `O((R * W)^2)` `DifferentialGrid` consensus recomputations and `O(R^2)` `ServerRackView` -> `DisassemblyView` CFG scene rebuilds** (Completed):
+  - Replaced `O((R * W)^2)` full-grid consensus rescans in `DifferentialGrid` (`src/ui/widgets/DifferentialGrid.{hpp,cpp}`) with `O(1)` column lookup (`m_colByName`) and incremental `QHash<QString, int>` frequency buckets (`ColumnStats`) per watch column, batching `setVariableData()` with `setUpdatesEnabled(false)` and `blockSignals(true)`.
+  - Cached rank PCs incrementally in `ServerRackView` (`src/ui/views/ServerRackView.{hpp,cpp}`), guarded `doItemsLayout()` to visibility/count changes, coalesced `ranksUpdated` on a `16 ms` single-shot timer, added `16 ms` `scheduleCfgRebuild()` + unchanged/hidden skip + `static const` instruction regexes in `DisassemblyView` (`src/ui/views/DisassemblyView.{hpp,cpp}`, `DisassemblyAnalysis.cpp`, `DisassemblyViewActions.cpp`), and moved `defaultStartupDisassembly()` / `alignCfgViewportToActiveBlock()` into `DisassemblyView.cpp` (bringing `DisassemblyAnalysis.cpp` below `800` lines), verified by `TestMiParser::testHighRankDeadlockDeduplicationGridAndCfgCoalescing`.
 
 - [ ] **[Medium] Replace hardcoded dark-slate `setStyleSheet` overrides that cause unreadable light-theme contrast (`1.39:1`)**:
   - **Locations:** `src/ui/widgets/MpiNetworkLogWidget.cpp:43-44,276-290`, `src/ui/widgets/MpiDiagnosticsWidget.cpp:50-57,81-83,145-147,204-206,289-291`, `src/ui/GdbConsoleWidget.cpp:88-90,131-166`, `src/ui/MainWindowCohesion.cpp:95-97,112-114`, `src/ui/widgets/ExpressionEvaluatorWidget.cpp:42-44,83-92`, `src/ui/widgets/ReferenceManualWidget.cpp:77-99`, `src/ui/MainWindowToolbar.cpp:190-194`, `src/ui/views/MemoryProfilerWidget.hpp:135`.

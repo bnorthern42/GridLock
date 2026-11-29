@@ -110,18 +110,34 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
 
     layout->addWidget(m_logTable, 1);
 
-    // Hidden backing plain-text buffer preserved for legacy stream callers.
+    // Hidden backing plain-text buffer bounded to kMaxLogRows for legacy stream callers.
     m_textEdit = new QPlainTextEdit(this);
     m_textEdit->setFrameShape(QFrame::NoFrame);
     m_textEdit->setReadOnly(true);
+    m_textEdit->setMaximumBlockCount(kMaxLogRows);
     m_textEdit->setVisible(false);
+
+    // Coalesce user filter edits (50 ms) and burst scroll-to-bottom updates (16 ms).
+    m_filterDebounceTimer = new QTimer(this);
+    m_filterDebounceTimer->setSingleShot(true);
+    m_filterDebounceTimer->setInterval(50);
+    connect(m_filterDebounceTimer, &QTimer::timeout, this, &MpiNetworkLogWidget::applyTrafficFilter);
+
+    m_scrollCoalesceTimer = new QTimer(this);
+    m_scrollCoalesceTimer->setSingleShot(true);
+    m_scrollCoalesceTimer->setInterval(16);
+    connect(m_scrollCoalesceTimer, &QTimer::timeout, this, [this]() {
+        if (m_logTable && m_logTable->rowCount() > 0) m_logTable->scrollToBottom();
+    });
 
     // Wire live filter input, direction dropdown, and clear button.
     connect(m_filterEdit, &QLineEdit::textChanged, this, [this](const QString&) {
-        applyTrafficFilter();
+        if (m_filterDebounceTimer) m_filterDebounceTimer->start();
     });
     connect(m_directionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, [this](int) { applyTrafficFilter(); });
+            this, [this](int) {
+                if (m_filterDebounceTimer) m_filterDebounceTimer->start();
+            });
     connect(m_clearBtn, &QPushButton::clicked, this, &MpiNetworkLogWidget::clearLogs);
 }
 
@@ -267,6 +283,15 @@ void MpiNetworkLogWidget::insertStructuredRow(const QString& timestamp, const QS
     if (!m_logTable) {
         return;
     }
+    // Enforce bounded kMaxLogRows ring cap to prevent unbounded memory growth.
+    if (m_logTable->rowCount() >= kMaxLogRows) {
+        const int excess = m_logTable->rowCount() - kMaxLogRows + 1;
+        const bool prevUpdates = m_logTable->updatesEnabled();
+        m_logTable->setUpdatesEnabled(false);
+        for (int i = 0; i < excess; ++i) m_logTable->removeRow(0);
+        m_logTable->setUpdatesEnabled(prevUpdates);
+    }
+
     // Append a new row at the end of the 6-column traffic table.
     const int row = m_logTable->rowCount();
     m_logTable->insertRow(row);
@@ -276,24 +301,48 @@ void MpiNetworkLogWidget::insertStructuredRow(const QString& timestamp, const QS
     for (int col = 0; col < cols.size(); ++col) {
         auto* item = new QTableWidgetItem(cols[col]);
         if (isError) {
-            // Coral red foreground for MPI protocol or compilation errors.
             item->setForeground(QColor("#e06c75"));
         } else if (col == 3) {
-            // Sky blue foreground for MPI primitive names (MPI_Send, MPI_Recv, etc.).
             item->setForeground(QColor("#61afef"));
         } else if (col == 1 || col == 2) {
-            // Teal foreground for source and destination rank identifiers.
             item->setForeground(QColor("#4ec9b0"));
         } else {
-            // Standard light-slate foreground for timestamps, tags, and byte counts.
             item->setForeground(QColor("#d7dae0"));
         }
         item->setToolTip(cols[col]);
         m_logTable->setItem(row, col, item);
     }
-    // Re-evaluate active filter criteria and keep latest traffic visible at the bottom.
-    applyTrafficFilter();
-    m_logTable->scrollToBottom();
+
+    // Evaluate active filter criteria in O(1) for only the newly inserted row.
+    const QString query = m_filterEdit ? m_filterEdit->text().trimmed() : QString();
+    const QString dirMode = m_directionCombo ? m_directionCombo->currentText() : QStringLiteral("All Traffic");
+    const bool visible = rowMatchesFilter(dstRank, primitive, cols, query, dirMode);
+    m_logTable->setRowHidden(row, !visible);
+    if (m_scrollCoalesceTimer && !m_scrollCoalesceTimer->isActive()) {
+        m_scrollCoalesceTimer->start();
+    }
+}
+
+bool MpiNetworkLogWidget::rowMatchesFilter(const QString& dstText, const QString& primText,
+                                           const QStringList& cols, const QString& query,
+                                           const QString& dirMode) const {
+    const bool isCollective = (dstText.compare(QStringLiteral("ALL"), Qt::CaseInsensitive) == 0) ||
+                              primText.contains(QStringLiteral("Bcast"), Qt::CaseInsensitive) ||
+                              primText.contains(QStringLiteral("Barrier"), Qt::CaseInsensitive) ||
+                              primText.contains(QStringLiteral("Reduce"), Qt::CaseInsensitive) ||
+                              primText.contains(QStringLiteral("Init"), Qt::CaseInsensitive);
+    bool dirMatch = true;
+    if (dirMode == QStringLiteral("Point-to-Point")) {
+        dirMatch = !isCollective;
+    } else if (dirMode == QStringLiteral("Collectives")) {
+        dirMatch = isCollective;
+    }
+    if (!dirMatch) return false;
+    if (query.isEmpty()) return true;
+    for (const QString& colText : cols) {
+        if (colText.contains(query, Qt::CaseInsensitive)) return true;
+    }
+    return false;
 }
 
 /**
@@ -309,35 +358,22 @@ void MpiNetworkLogWidget::applyTrafficFilter() {
     const QString query = m_filterEdit ? m_filterEdit->text().trimmed() : QString();
     const QString dirMode = m_directionCombo ? m_directionCombo->currentText() : QStringLiteral("All Traffic");
 
+    const bool prevUpdates = m_logTable->updatesEnabled();
+    m_logTable->setUpdatesEnabled(false);
     for (int row = 0; row < m_logTable->rowCount(); ++row) {
         const QString dstText = m_logTable->item(row, 2) ? m_logTable->item(row, 2)->text() : QString();
         const QString primText = m_logTable->item(row, 3) ? m_logTable->item(row, 3)->text() : QString();
-        const bool isCollective = (dstText.compare(QStringLiteral("ALL"), Qt::CaseInsensitive) == 0) ||
-                                  primText.contains(QStringLiteral("Bcast"), Qt::CaseInsensitive) ||
-                                  primText.contains(QStringLiteral("Barrier"), Qt::CaseInsensitive) ||
-                                  primText.contains(QStringLiteral("Reduce"), Qt::CaseInsensitive) ||
-                                  primText.contains(QStringLiteral("Init"), Qt::CaseInsensitive);
-
-        bool dirMatch = true;
-        if (dirMode == QStringLiteral("Point-to-Point")) {
-            dirMatch = !isCollective;
-        } else if (dirMode == QStringLiteral("Collectives")) {
-            dirMatch = isCollective;
-        }
-
-        bool textMatch = query.isEmpty();
-        if (!textMatch) {
+        QStringList cols;
+        if (!query.isEmpty()) {
+            cols.reserve(m_logTable->columnCount());
             for (int col = 0; col < m_logTable->columnCount(); ++col) {
-                if (const QTableWidgetItem* it = m_logTable->item(row, col)) {
-                    if (it->text().contains(query, Qt::CaseInsensitive)) {
-                        textMatch = true;
-                        break;
-                    }
-                }
+                cols.append(m_logTable->item(row, col) ? m_logTable->item(row, col)->text() : QString());
             }
         }
-        m_logTable->setRowHidden(row, !(dirMatch && textMatch));
+        const bool visible = rowMatchesFilter(dstText, primText, cols, query, dirMode);
+        m_logTable->setRowHidden(row, !visible);
     }
+    m_logTable->setUpdatesEnabled(prevUpdates);
 }
 
 }  // namespace gridlock::ui
