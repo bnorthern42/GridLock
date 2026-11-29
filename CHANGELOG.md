@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
 ### Added
 - **Independent Split Editor Tab Bar, Tab-Header Split/Move Context Actions, & `ProjectExplorer` Open/Split Actions (`EditorTabManager.{hpp,cpp}`, `EditorTabManagerSplits.cpp`, `ProjectExplorerWidget.hpp`, `ProjectExplorerActions.cpp`, `MainWindowWorkspace.cpp`, `CommandPaletteDialog.cpp`, `tests/ui/test_ui_splits.cpp`, `meson.build`, `docs/Stability-Audit.md`)**:
   - Replaced the single-buffer `m_secondaryEditorView` inside `EditorTabManager` with a full multi-tab secondary `QTabWidget` (`m_secondaryTabWidget`, auto-hidden when empty) supporting `openFileInSplit(path, orientation)`, per-tab close buttons and dirty `● ` indicators, theme-aware active-pane focus highlights (`m_focusedPane` / `activeSplitPane`), and multi-tab coverage across `viewsForFile()`, `clearAllExecutionLines()`, `rehighlightAllTabs()`, `confirmCloseAllModifiedTabs()`, and `saveAllModifiedTabs()`.

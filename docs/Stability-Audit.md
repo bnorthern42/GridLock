@@ -1,8 +1,8 @@
 # GridLock Stability & Dependency Audit
 
-**Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `14c0656`).  
+**Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.10.0`, reconciled through `8dc4ac8`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `14c0656` + Phase 1/2/3 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 25 Completed (`[x]`) | 0 Open Items (`[ ]`)** (`0 High`, `0 Medium`, `0 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 14 Completed (`[x]`) | 1 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`6` completed, `0` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 62 Completed (`[x]`) | 1 Remaining (`[ ]`)**. `0` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `PointerGraphLayout.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `8dc4ac8`, GridLock `v0.10.0` release):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 25 Completed (`[x]`) | 0 Open Items (`[ ]`)** (`0 High`, `0 Medium`, `0 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 14 Completed (`[x]`) | 1 Remaining (`[ ]`, deferred to `v0.11.0`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`6` completed, `0` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 62 Completed (`[x]`) | 1 Remaining (`[ ]`, deferred to `v0.11.0`)**. Post-audit `qt-cpp-review` hardening passes (`c2adb6c`, `447c5f3`, `83acf27`, and prior GDB/DAP/LSP/lifecycle/QObject sweeps) also landed with 24/24 headless Meson test suites passing. `0` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -47,44 +47,47 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 | Lines | File | Category |
 | :---: | :--- | :--- |
 | 799 | `tests/ui/test_ui_aux.cpp` | Caution (1 line below ceiling) |
+| 799 | `src/ui/GdbConsoleWidget.cpp` | Caution (1 line below ceiling) |
+| 799 | `src/ui/dialogs/preferences/PluginSettingsPage.cpp` | Caution (1 line below ceiling) |
+| 799 | `src/core/plugins/PluginInstaller.cpp` | Caution (1 line below ceiling) |
 | 798 | `tests/hpc/test_mi_parser.cpp` | Caution (2 lines below ceiling) |
 | 797 | `tests/ui/test_ui_workflows.cpp` | Caution |
 | 797 | `tests/ui/test_ui.cpp` | Caution |
 | 797 | `tests/ui/test_ui_capture.cpp` | Caution |
+| 797 | `src/ui/mainwindow/MainWindowPlugins.cpp` | Caution |
+| 797 | `src/core/plugins/PluginHostBridge.cpp` | Caution |
 | 796 | `tests/ui/test_ui_cohesion.cpp` | Caution |
 | 795 | `tests/ui/test_ui_plugins.cpp` | Caution |
+| 795 | `tests/ui/test_ui_debugger.cpp` | Caution |
 | 795 | `tests/core/test_plugin_manager.cpp` | Caution |
-| 795 | `src/ui/dialogs/preferences/PluginSettingsPage.cpp` | Caution |
 | 793 | `tests/ui/test_ui_viz_and_ux.cpp` | Caution |
-| 793 | `tests/ui/test_ui_debugger.cpp` | Caution |
-| 793 | `src/ui/mainwindow/MainWindowPlugins.cpp` | Caution |
-| 792 | `src/ui/GdbConsoleWidget.cpp` | Caution |
+| 792 | `src/ui/mainwindow/MainWindowToolbar.cpp` | Caution |
 | 792 | `src/ui/dialogs/graph/PointerGraphDialog.cpp` | Caution |
 | 790 | `tests/core/test_plugin_abi.cpp` | Caution |
 | 790 | `src/ui/mainwindow/MainWindow.cpp` | Caution |
 | 790 | `src/ui/dialogs/debugger/AttachProcessDialog.cpp` | Caution |
-| 784 | `src/core/plugins/PluginHostBridge.cpp` | Caution |
-| 782 | `src/ui/mainwindow/MainWindowToolbar.cpp` | Caution |
-| 781 | `src/core/plugins/PluginInstaller.cpp` | Caution |
+| 785 | `tests/ui/test_ui_splits.cpp` | Caution |
+| 783 | `src/core/lsp/ClangdLspClient.cpp` | Caution |
+| 780 | `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp` | Caution |
 | 780 | `src/core/plugins/PluginManager.cpp` | Caution |
-| 778 | `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp` | Watch |
+| 774 | `tests/hpc/test_lsp.cpp` | Watch |
 | 762 | `tests/hpc/test_coordinator.cpp` | Watch |
-| 762 | `src/ui/mainwindow/MainWindowBuild.cpp` | Watch |
-| 755 | `src/core/lsp/ClangdLspClient.cpp` | Watch |
+| 751 | `src/ui/mainwindow/MainWindowBuild.cpp` | Watch |
 | 746 | `tests/core/test_config.cpp` | Watch |
+| 744 | `src/core/hpc/gdb/GdbRankCommands.cpp` | Watch |
 | 740 | `src/ui/dialogs/search/CommandPaletteDialog.cpp` | Watch |
-| 734 | `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp` | Watch |
+| 738 | `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp` | Watch |
+| 733 | `src/ui/EditorTabManager.cpp` | Watch (`EditorTabManagerSplits.cpp` extracted) |
+| 732 | `src/core/hpc/system/LocalSlurmBackend.cpp` | Watch |
+| 718 | `src/core/hpc/gdb/GdbMiParser.cpp` | Watch |
 | 696 | `include/gridlock/plugin_api.h` | Frozen ABI Header (do not split) |
-| 693 | `src/ui/EditorTabManager.cpp` | Watch (`EditorTabManagerSplits.cpp` extracted) |
+| 688 | `src/core/hpc/dap/DapCoordinator.cpp` | Watch |
 | 687 | `src/ui/widgets/ReferenceManualWidget.cpp` | Watch |
-| 686 | `src/core/lsp/ClangdLspNavigation.cpp` | Watch |
-| 682 | `src/core/hpc/system/LocalSlurmBackend.cpp` | Watch |
-| 674 | `tests/hpc/test_lsp.cpp` | Watch |
+| 675 | `src/core/hpc/gdb/GdbRankCoordinator.cpp` | Watch |
 | 672 | `src/ui/dialogs/preferences/HpcSettingsPages.cpp` | Watch |
-| 665 | `src/ui/dialogs/plotter/ArrayPlotDialog.cpp` | Watch |
-| 659 | `src/core/hpc/gdb/GdbRankCommands.cpp` | Watch |
+| 670 | `src/ui/dialogs/plotter/ArrayPlotDialog.cpp` | Watch |
+| 661 | `src/core/plugins/PluginManifest.cpp` | Watch |
 | 654 | `src/ui/views/SourceCodeView.hpp` | Watch |
-| 654 | `src/core/plugins/PluginManifest.cpp` | Watch |
 | 653 | `src/ui/mainwindow/MainWindowDocks.cpp` | Watch |
 
 ---
