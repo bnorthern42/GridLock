@@ -665,13 +665,9 @@ void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
     sl.scriptTemplate = QStringLiteral("#!/bin/bash\n#SBATCH --nodes=2\n#SBATCH --ntasks-per-node=2\nsrun \"{FILE}\"\n");
     cfg.saveSlurmSettings(sl);
 
-    gridlock::ui::MainWindow mw;
-    mw.resize(1280, 800);
-    mw.show();
-    QApplication::processEvents();
+    gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); QApplication::processEvents();
     auto* slurmBackend = dynamic_cast<gridlock::core::LocalSlurmBackend*>(mw.hpcBackend());
-    QVERIFY(slurmBackend != nullptr);
-    slurmBackend->setPollIntervalMs(20);
+    QVERIFY(slurmBackend != nullptr); slurmBackend->setPollIntervalMs(20);
 
     // Open the .cpp source file so m_currentFile is a .cpp file, while loading the compiled binary target.
     QVERIFY(mw.loadBinaryTarget(binFile));
@@ -695,17 +691,14 @@ void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
         QFile gf(gdbCmdLog);
         if (!gf.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
         const QString g = QString::fromUtf8(gf.readAll());
-        return g.contains(QStringLiteral("extended-remote node01:2345")) &&
-               g.contains(QStringLiteral("extended-remote node01:2346")) &&
-               g.contains(QStringLiteral("extended-remote node02:2347")) &&
-               g.contains(QStringLiteral("extended-remote node02:2348"));
+        return g.contains(QStringLiteral("extended-remote node01:2345")) && g.contains(QStringLiteral("extended-remote node01:2346")) &&
+               g.contains(QStringLiteral("extended-remote node02:2347")) && g.contains(QStringLiteral("extended-remote node02:2348"));
     })(), 4000);
 
     mw.stopTargetWorkflow();
     QTRY_VERIFY_WITH_TIMEOUT(([&]() {
         QFile sf(scancelLog);
-        return sf.open(QIODevice::ReadOnly | QIODevice::Text) &&
-               QString::fromUtf8(sf.readAll()).trimmed().contains(QStringLiteral("77001"));
+        return sf.open(QIODevice::ReadOnly | QIODevice::Text) && QString::fromUtf8(sf.readAll()).trimmed().contains(QStringLiteral("77001"));
     })(), 3000);
 }
 
@@ -758,8 +751,7 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
 
     QList<int> savedHorizSizes, savedVertSizes;
     {
-        gridlock::ui::MainWindow mw1;
-        mw1.resize(1440, 900);
+        gridlock::ui::MainWindow mw1; mw1.resize(1440, 900);
         QCOMPARE(mw1.property("gl_toolbar_rebuild_count").toInt(), 1);
         mw1.setWorkspacePerspective(QStringLiteral("Debug"));
         auto* varsDock = mw1.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
@@ -767,20 +759,13 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
         auto* hSplit = mw1.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
         auto* vSplit = mw1.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
         QVERIFY(varsDock && pluginDock && hSplit && vSplit && mw1.disassemblyView());
-        varsDock->setVisible(true);
-        pluginDock->setVisible(true);
-        mw1.disassemblyView()->setVisible(true);
-        hSplit->setSizes({540, 360});
-        vSplit->setSizes({480, 380});
-        savedHorizSizes = hSplit->sizes();
-        savedVertSizes = vSplit->sizes();
-        mw1.setProperty("gl_persist_window_state", true);
-        QVERIFY(mw1.close());
+        varsDock->setVisible(true); pluginDock->setVisible(true); mw1.disassemblyView()->setVisible(true);
+        hSplit->setSizes({540, 360}); vSplit->setSizes({480, 380});
+        savedHorizSizes = hSplit->sizes(); savedVertSizes = vSplit->sizes();
+        mw1.setProperty("gl_persist_window_state", true); QVERIFY(mw1.close());
     }
-
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    QCOMPARE(s.value(QStringLiteral("MainWindow/Perspective_v9")).toString(), QStringLiteral("Debug"));
-    QVERIFY(s.contains(QStringLiteral("MainWindow/State_v9")));
+    QVERIFY(s.value(QStringLiteral("MainWindow/Perspective_v9")).toString() == QStringLiteral("Debug") && s.contains(QStringLiteral("MainWindow/State_v9")));
 
     gridlock::ui::MainWindow mw2;
     QCOMPARE(mw2.property("gl_toolbar_rebuild_count").toInt(), 1);
@@ -791,8 +776,21 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
     auto* hSplit2 = mw2.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
     auto* vSplit2 = mw2.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
     QVERIFY(dbgBtn && srcBtn && varsDock2 && pluginDock2 && hSplit2 && vSplit2 && mw2.disassemblyView());
-    QVERIFY(dbgBtn->isChecked() && !srcBtn->isChecked());
-    QVERIFY(!varsDock2->isHidden() && !pluginDock2->isHidden() && !mw2.disassemblyView()->isHidden());
-    QCOMPARE(hSplit2->sizes(), savedHorizSizes);
-    QCOMPARE(vSplit2->sizes(), savedVertSizes);
+    QVERIFY(dbgBtn->isChecked() && !srcBtn->isChecked() && !varsDock2->isHidden() && !pluginDock2->isHidden() && !mw2.disassemblyView()->isHidden());
+    QCOMPARE(hSplit2->sizes(), savedHorizSizes); QCOMPARE(vSplit2->sizes(), savedVertSizes);
+
+    auto* viewMenu = mw2.findChild<QMenu*>(QStringLiteral("menuView")); QVERIFY(viewMenu != nullptr);
+    viewMenu->setTitle(QStringLiteral("View")); mw2.registerViewMenuToolbarAndDockActions();
+    QVERIFY(viewMenu->findChild<QMenu*>(QStringLiteral("menuViewToolbars")) != nullptr && viewMenu->actions().size() >= 6);
+
+    struct PropGuard { ~PropGuard() { qApp->setProperty("gl_force_sidebar_vector_icons", QVariant()); } } pg;
+    qApp->setProperty("gl_force_sidebar_vector_icons", true);
+    gridlock::ui::PreferencesDialog prefs(&mw2); QVERIFY(prefs.categoryTree() != nullptr);
+    int iconCount = 0;
+    for (int i = 0; i < prefs.categoryTree()->topLevelItemCount(); ++i) {
+        auto* top = prefs.categoryTree()->topLevelItem(i);
+        QVERIFY(!top->icon(0).isNull() && !top->icon(0).pixmap(16, 16).isNull()); ++iconCount;
+        for (int c = 0; c < top->childCount(); ++c) { QVERIFY(!top->child(c)->icon(0).isNull() && !top->child(c)->icon(0).pixmap(16, 16).isNull()); ++iconCount; }
+    }
+    QCOMPARE(iconCount, 11);
 }

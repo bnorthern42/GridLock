@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `51a645d` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 21 Completed (`[x]`) | 4 Open Items (`[ ]`)** (`0 High`, `2 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 14 Completed (`[x]`) | 1 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`6` completed, `0` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 58 Completed (`[x]`) | 5 Remaining (`[ ]`)**. `0` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `PointerGraphLayout.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `3b0c2a9` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 23 Completed (`[x]`) | 2 Open Items (`[ ]`)** (`0 High`, `2 Medium`, `0 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 14 Completed (`[x]`) | 1 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`6` completed, `0` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 60 Completed (`[x]`) | 3 Remaining (`[ ]`)**. `0` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `PointerGraphLayout.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **18 Completed (`[x]`) | 7 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **4 Medium**, **2 Low**).
+**Summary:** **23 Completed (`[x]`) | 2 Open Findings (`[ ]`)** across 5 subsystem categories (**0 High**, **2 Medium**, **0 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **5.1 Toolbar & Action Persistence** | 0 | 0 | 2 | **2** |
+| **5.1 Toolbar & Action Persistence** | 0 | 0 | 0 | **0** |
 | **5.2 Docks, Tabs & Focus** | 0 | 0 | 0 | **0** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 1 | 0 | **1** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **0** | **2** | **2** | **4** |
+| **Total** | **0** | **2** | **0** | **2** |
 
 ---
 
@@ -197,17 +197,11 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Constructed `m_pluginReportDock` inside `MainWindow::setupDocks()` (`src/ui/mainwindow/MainWindowWorkspace.cpp`) and called `initializePluginSubsystem()` before `restoreState()` in `MainWindow::MainWindow()` (`src/ui/mainwindow/MainWindow.cpp`) so `MainWindow/State_v9` restores `PluginReportDock` cleanly.
   - Persisted `MainWindow/Perspective_v9` in `MainWindow::closeEvent()` (`src/ui/mainwindow/MainWindowLifecycle.cpp`) and skipped calling `setWorkspacePerspective("Source")` on startup when `MainWindow/State_v9` is restored, preserving custom `MasterHorizontalSplitter` / `MainVerticalSplitter` sizes and dock visibilities, verified by `TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence`.
 
-- [ ] **[Low] Replace brittle `&View` mnemonic text match in `registerViewMenuToolbarAndDockActions()`**:
-  - **Locations:** `src/ui/MainWindowToolbar.cpp:683`, `src/ui/MainWindow.cpp:500`.
-  - **Symptom & Reproduction:** Under desktop environments, platform menu integrations, or translations that strip or relocate `&` mnemonics on `QMenuBar` actions, `viewMenu` lookup fails and **View -> Toolbars**, **Split Editor Right/Down**, **Redock All Floating Panels**, and all dock toggle items disappear from the `View` menu.
-  - **Root Cause:** `MainWindowToolbar.cpp:683` checks `action->text() == "&View"` verbatim rather than storing a `m_viewMenu` pointer or matching `objectName()` / stripped title (`remove('&')`, as done for `Debug` in `MainWindow.cpp:307`).
-  - **Remediation Plan:** Assign `viewMenu->setObjectName("menuView")` (or keep a `QMenu* m_viewMenu` member on `MainWindow`) in `setupMenu()` and reference it directly in `registerViewMenuToolbarAndDockActions()`.
+- [x] **[Low] Replace brittle `&View` mnemonic text match in `registerViewMenuToolbarAndDockActions()`** (Completed):
+  - Stored `QMenu* m_viewMenu = nullptr;` on `MainWindow` (`src/ui/mainwindow/MainWindow.hpp`) with `m_viewMenu->setObjectName(QStringLiteral("menuView"))` in `MainWindow::setupMenu()` (`src/ui/mainwindow/MainWindow.cpp`) and resolved `viewMenu` directly via `m_viewMenu` / `findChild<QMenu*>("menuView")` (with mnemonic-stripped fallback and idempotent rebuild cleanup) in `registerViewMenuToolbarAndDockActions()` (`src/ui/mainwindow/MainWindowToolbar.cpp`), verified by `TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence`.
 
-- [ ] **[Low] Provide vector/font fallback when `Symbols Nerd Font` is absent in `PreferencesDialog` sidebar**:
-  - **Locations:** `src/ui/dialogs/preferences/PreferencesDialog.cpp:145-156`, `src/ui/dialogs/preferences/PreferencesDialog.cpp:484-494`.
-  - **Symptom & Reproduction:** Open **Edit -> Preferences** (including **Appearance -> Toolbar**) on a clean Linux or HPC X11 image where `Symbols Nerd Font` is not installed: all 11 sidebar category icons render as missing-glyph tofu rectangles (`□`).
-  - **Root Cause:** `syncCategoryTreeChrome()` (`PreferencesDialog.cpp:488`) unconditionally draws Private Use Area codepoints (`\uf1fc`, `\uf0ad`, `\uf188`, etc.) using `QFont("Symbols Nerd Font", 11)` without checking `QFontDatabase::hasFamily("Symbols Nerd Font")` or `QFontMetrics::inFontUcs4(...)`.
-  - **Remediation Plan:** Check `QFontDatabase::hasFamily(QStringLiteral("Symbols Nerd Font"))` before rasterizing PUA glyphs, falling back to crisp `QPainter` geometric strokes (matching `makeRailIcon` in `MainWindowCohesion.cpp:232-254`) or standard `QStyle` icons when unavailable.
+- [x] **[Low] Provide vector/font fallback when `Symbols Nerd Font` is absent in `PreferencesDialog` sidebar** (Completed):
+  - Checked `QFontDatabase::hasFamily(QStringLiteral("Symbols Nerd Font"))` and `QFontMetrics::inFontUcs4(...)` in `PreferencesDialog::syncCategoryTreeChrome()` (`src/ui/dialogs/preferences/PreferencesDialog.cpp`) before rasterizing Private Use Area glyphs, falling back to crisp `16x16` `QPainter` geometric vector strokes for all 11 category items (`0..10`) and mirroring icons in `PreferencesDialog::refreshSidebarIcons()` (`src/ui/dialogs/preferences/PreferencesDialogChrome.cpp`), verified by `TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence`.
 
 ---
 

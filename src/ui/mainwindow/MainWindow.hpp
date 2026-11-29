@@ -368,6 +368,8 @@ public slots:
     void notifySessionEnd();
     /** @brief Rebuilds the Tools -> Plugins submenu from active plugin command registrations. */
     void rebuildToolsPluginsMenu();
+    /** @brief Re-populates View -> Toolbars, split editor, and dock toggle actions on `#menuView`. */
+    void registerViewMenuToolbarAndDockActions();
 
 signals:
     void runTargetRequested();
@@ -386,7 +388,6 @@ private:
     void rebuildRecentSessionsMenu();
     void recordRecentWorkspace(const QString& path);
     void setupToolbar();
-    void registerViewMenuToolbarAndDockActions();
     void wireTemporaryBreakpointHit();
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);
     void setupDocks();
@@ -459,6 +460,7 @@ private:
     QAction* m_searchEverywhereAct = nullptr; QAction* m_seekBarTbAct = nullptr;
     QAction* m_submitSlurmJobAction = nullptr;
     QMenu* m_stepIntoMenu = nullptr;
+    QMenu* m_viewMenu = nullptr;
     QList<QAction*> m_perspActs, m_dynamicToolbarActions;
     QList<QPointer<QWidget>> m_dynamicToolbarWidgets;
 

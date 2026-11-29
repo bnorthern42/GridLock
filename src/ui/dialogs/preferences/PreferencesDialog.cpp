@@ -15,6 +15,8 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QFont>
+#include <QFontDatabase>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGuiApplication>
@@ -348,18 +350,96 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     if (m_categoryTree->viewport()) { m_categoryTree->viewport()->setPalette(sidePal); m_categoryTree->viewport()->setAutoFillBackground(true); }
 
     const QColor selFgCol(selFg), textCol(pal.textHex);
+    const bool forceVectorIcons = property("gl_force_sidebar_vector_icons").toBool() ||
+                                  (qApp && qApp->property("gl_force_sidebar_vector_icons").toBool());
+    const bool hasNerdFamily = !forceVectorIcons &&
+                               QFontDatabase::hasFamily(QStringLiteral("Symbols Nerd Font"));
+    const QFont nerdFont(QStringLiteral("Symbols Nerd Font"), 11);
+    const QFontMetrics nerdFm(nerdFont);
+
+    auto renderCategoryPixmap = [&](int pageIdx, const QString& glyph, const QColor& fg) -> QPixmap {
+        QPixmap pm(16, 16);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const uint ucs4 = !glyph.isEmpty() ? glyph.toUcs4().value(0, 0u) : 0u;
+        if (hasNerdFamily && ucs4 != 0u && nerdFm.inFontUcs4(ucs4)) {
+            p.setFont(nerdFont);
+            p.setPen(fg);
+            p.drawText(0, 0, 16, 16, Qt::AlignCenter, glyph);
+            p.end();
+            return pm;
+        }
+        p.setPen(QPen(fg, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        switch (pageIdx) {
+            case 0: // Appearance
+                p.drawEllipse(QRectF(2.5, 2.5, 11.0, 11.0));
+                p.drawPoint(QPointF(6.0, 6.5)); p.drawPoint(QPointF(10.0, 6.5)); p.drawPoint(QPointF(8.0, 10.5));
+                break;
+            case 1: // Editing
+                p.drawLine(QPointF(3.5, 12.5), QPointF(12.0, 4.0));
+                p.drawLine(QPointF(3.0, 13.5), QPointF(13.0, 13.5));
+                break;
+            case 2: // Behavior
+                p.drawLine(QPointF(2.5, 5.5), QPointF(13.5, 5.5));
+                p.drawEllipse(QPointF(6.5, 5.5), 1.8, 1.8);
+                p.drawLine(QPointF(2.5, 10.5), QPointF(13.5, 10.5));
+                p.drawEllipse(QPointF(10.0, 10.5), 1.8, 1.8);
+                break;
+            case 3: // Keybindings
+                p.drawRoundedRect(QRectF(2.0, 4.0, 12.0, 8.0), 1.5, 1.5);
+                p.drawLine(QPointF(5.0, 9.5), QPointF(11.0, 9.5));
+                break;
+            case 4: // Debugger
+                p.drawEllipse(QRectF(3.5, 3.5, 9.0, 9.0));
+                p.drawLine(QPointF(8.0, 1.5), QPointF(8.0, 4.0));
+                p.drawLine(QPointF(8.0, 12.0), QPointF(8.0, 14.5));
+                break;
+            case 5: // HPC / Cluster
+                p.drawRoundedRect(QRectF(2.5, 3.0, 11.0, 4.0), 1.0, 1.0);
+                p.drawRoundedRect(QRectF(2.5, 9.0, 11.0, 4.0), 1.0, 1.0);
+                break;
+            case 6: // HPC Integration
+                p.drawEllipse(QPointF(8.0, 4.5), 5.0, 2.0);
+                p.drawLine(QPointF(3.0, 4.5), QPointF(3.0, 11.5));
+                p.drawLine(QPointF(13.0, 4.5), QPointF(13.0, 11.5));
+                p.drawArc(QRectF(3.0, 9.5, 10.0, 4.0), 180 * 16, 180 * 16);
+                break;
+            case 7: // Terminal
+                p.drawLine(QPointF(3.5, 5.0), QPointF(7.5, 8.0));
+                p.drawLine(QPointF(7.5, 8.0), QPointF(3.5, 11.0));
+                p.drawLine(QPointF(9.0, 11.5), QPointF(13.0, 11.5));
+                break;
+            case 8: // Docsets
+                p.drawRoundedRect(QRectF(2.5, 3.0, 11.0, 10.0), 1.5, 1.5);
+                p.drawLine(QPointF(8.0, 3.2), QPointF(8.0, 12.8));
+                break;
+            case 9: // Toolbar
+                p.drawRoundedRect(QRectF(2.0, 3.5, 12.0, 9.0), 1.5, 1.5);
+                p.drawLine(QPointF(2.5, 6.5), QPointF(13.5, 6.5));
+                break;
+            default: // Plugins
+                p.drawRoundedRect(QRectF(3.5, 5.5, 9.0, 7.0), 1.5, 1.5);
+                p.drawLine(QPointF(6.0, 3.0), QPointF(6.0, 5.5));
+                p.drawLine(QPointF(10.0, 3.0), QPointF(10.0, 5.5));
+                break;
+        }
+        p.end();
+        return pm;
+    };
+
     QTreeWidgetItem* activeItem = m_categoryTree->currentItem();
     auto paintIcon = [&](auto& self, QTreeWidgetItem* item) -> void {
         if (!item) return;
-        QPixmap pm(16, 16); pm.fill(Qt::transparent);
-        QPainter p(&pm); p.setRenderHint(QPainter::Antialiasing, true);
-        p.setFont(QFont(QStringLiteral("Symbols Nerd Font"), 11));
-        p.setPen((item == activeItem) ? selFgCol : textCol);
-        p.drawText(0, 0, 16, 16, Qt::AlignCenter, item->data(0, Qt::UserRole + 1).toString()); p.end();
-        item->setIcon(0, QIcon(pm));
+        const int pageIdx = item->data(0, Qt::UserRole).toInt();
+        const QString glyph = item->data(0, Qt::UserRole + 1).toString();
+        const QColor fg = (item == activeItem) ? selFgCol : textCol;
+        item->setIcon(0, QIcon(renderCategoryPixmap(pageIdx, glyph, fg)));
         for (int c = 0; c < item->childCount(); ++c) self(self, item->child(c));
     };
     for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) paintIcon(paintIcon, m_categoryTree->topLevelItem(i));
+    refreshSidebarIcons();
 }
 
 QStringList PreferencesDialog::pendingToolbarLayout() const {

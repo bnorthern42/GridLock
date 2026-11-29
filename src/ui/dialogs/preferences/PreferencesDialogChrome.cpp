@@ -188,25 +188,26 @@ void PreferencesDialog::applyDialogThemeChrome() {
 }
 
 void PreferencesDialog::refreshSidebarIcons() {
-    if (!m_sidebar) return;
-    const auto pal = gridlock::core::managers::ThemeManager::paletteForTheme(
-        gridlock::core::managers::ThemeManager::instance().activeThemeId());
-    const QColor selFgCol = (QColor(pal.accentHex).lightness() < 165)
-                                ? QColor(QStringLiteral("#ffffff"))
-                                : QColor(QStringLiteral("#16181d"));
-    const QColor textCol(pal.textHex);
-    const int activeRow = m_sidebar->currentRow();
+    if (!m_sidebar || !m_categoryTree) return;
+    std::function<QIcon(QTreeWidgetItem*, int)> findTreeIcon = [&](QTreeWidgetItem* node, int targetPage) -> QIcon {
+        if (!node) return QIcon();
+        if (node->data(0, Qt::UserRole).toInt() == targetPage) return node->icon(0);
+        for (int c = 0; c < node->childCount(); ++c) {
+            if (const QIcon ic = findTreeIcon(node->child(c), targetPage); !ic.isNull()) return ic;
+        }
+        return QIcon();
+    };
     for (int i = 0; i < m_sidebar->count(); ++i) {
         QListWidgetItem* item = m_sidebar->item(i);
         if (!item) continue;
-        QPixmap pixmap(16, 16);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setFont(QFont(QStringLiteral("Symbols Nerd Font"), 11));
-        painter.setPen((i == activeRow) ? selFgCol : textCol);
-        painter.drawText(0, 0, 16, 16, Qt::AlignCenter, item->data(Qt::UserRole).toString());
-        item->setIcon(QIcon(pixmap));
+        const int pageIdx = item->data(Qt::UserRole + 1).toInt();
+        for (int t = 0; t < m_categoryTree->topLevelItemCount(); ++t) {
+            const QIcon ic = findTreeIcon(m_categoryTree->topLevelItem(t), pageIdx);
+            if (!ic.isNull()) {
+                item->setIcon(ic);
+                break;
+            }
+        }
     }
 }
 

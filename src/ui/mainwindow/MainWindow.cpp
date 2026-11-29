@@ -648,8 +648,9 @@ void MainWindow::setupMenu() {
     prefAction->setShortcut(QKeySequence::Preferences);
     connect(prefAction, &QAction::triggered, this, &MainWindow::openPreferences);
 
-    QMenu* viewMenu = menuBar->addMenu("&View");
-    QAction* cmdPaletteAction = viewMenu->addAction(QStringLiteral("Command Palette..."));
+    m_viewMenu = menuBar->addMenu("&View");
+    m_viewMenu->setObjectName(QStringLiteral("menuView"));
+    QAction* cmdPaletteAction = m_viewMenu->addAction(QStringLiteral("Command Palette..."));
     cmdPaletteAction->setObjectName(QStringLiteral("actionCommandPalette"));
     cmdPaletteAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
     connect(cmdPaletteAction, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral(">")); });

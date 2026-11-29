@@ -721,39 +721,41 @@ bool MainWindow::isRunButtonLatched() const { return m_debugSessionActive && m_r
 
 /** @brief Populates View menu toolbar/split/dock toggle actions and clears legacy geometry keys. */
 void MainWindow::registerViewMenuToolbarAndDockActions() {
-  QMenu* viewMenu = nullptr;
-  for (QAction* action : menuBar()->actions()) if (action->menu() && action->text() == "&View") { viewMenu = action->menu(); break; }
+  QMenu* viewMenu = m_viewMenu ? m_viewMenu : findChild<QMenu*>(QStringLiteral("menuView"));
+  if (!viewMenu && menuBar()) {
+    for (QAction* action : menuBar()->actions()) {
+      if (action->menu() && (action->menu()->objectName() == QLatin1String("menuView") ||
+                             action->text().remove(QLatin1Char('&')).compare(QStringLiteral("View"), Qt::CaseInsensitive) == 0)) {
+        viewMenu = action->menu(); break;
+      }
+    }
+  }
   if (viewMenu) {
+    m_viewMenu = viewMenu;
+    for (QAction* act : viewMenu->actions())
+      if (act && act->objectName() != QLatin1String("actionCommandPalette")) viewMenu->removeAction(act);
+    if (auto* oldTbMenu = viewMenu->findChild<QMenu*>(QStringLiteral("menuViewToolbars"), Qt::FindDirectChildrenOnly)) delete oldTbMenu;
     QMenu* toolbarsMenu = viewMenu->addMenu(QStringLiteral("Toolbars"));
+    toolbarsMenu->setObjectName(QStringLiteral("menuViewToolbars"));
     for (auto* tb : findChildren<QToolBar*>()) { tb->setMovable(true); toolbarsMenu->addAction(tb->toggleViewAction()); }
     toolbarsMenu->addSeparator();
     toolbarsMenu->addAction(QStringLiteral("Reset Toolbars"), this, [this]() {
-      gridlock::core::ConfigManager::instance().setToolbarLayout(
-          gridlock::core::ConfigManager::defaultToolbarLayout());
+      gridlock::core::ConfigManager::instance().setToolbarLayout(gridlock::core::ConfigManager::defaultToolbarLayout());
       auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
       auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
       const QList<QToolBar*> allTbs = findChildren<QToolBar*>();
       for (auto* tb : allTbs) removeToolBar(tb);
       if (mainTb) {
-        mainTb->setOrientation(Qt::Horizontal);
-        mainTb->setMinimumHeight(28);
-        mainTb->setMaximumHeight(32);
-        addToolBar(Qt::TopToolBarArea, mainTb);
-        mainTb->setVisible(true);
+        mainTb->setOrientation(Qt::Horizontal); mainTb->setMinimumHeight(28); mainTb->setMaximumHeight(32);
+        addToolBar(Qt::TopToolBarArea, mainTb); mainTb->setVisible(true);
       }
       if (navTb) {
-        addToolBarBreak(Qt::TopToolBarArea);
-        navTb->setOrientation(Qt::Horizontal);
+        addToolBarBreak(Qt::TopToolBarArea); navTb->setOrientation(Qt::Horizontal);
         addToolBar(Qt::TopToolBarArea, navTb);
         navTb->setVisible(m_workspacePerspective == QStringLiteral("Binary") ||
                           (m_disassemblyView && !static_cast<QWidget*>(m_disassemblyView)->isHidden()));
       }
-      for (auto* tb : allTbs) {
-        if (tb != mainTb && tb != navTb) {
-          addToolBar(Qt::TopToolBarArea, tb);
-          tb->setVisible(true);
-        }
-      }
+      for (auto* tb : allTbs) if (tb != mainTb && tb != navTb) { addToolBar(Qt::TopToolBarArea, tb); tb->setVisible(true); }
     });
     viewMenu->addSeparator();
     viewMenu->addAction(QStringLiteral("Split Editor Right"), this, [this]() { if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal); });
