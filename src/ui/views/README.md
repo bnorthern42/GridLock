@@ -11,10 +11,10 @@ Primary source editor, fast CSV table preview, disassembly/CFG/decompiler panes,
   - Files `>= 512 KB` (`kLargeFileThresholdBytes`) or `.csv`/`.tsv` files (`isPlainDataFile`) disable synchronous C++ syntax highlighting, rainbow brackets, and `clangd`.
 - `CsvTablePreviewWidget.hpp` (`140`), `CsvTablePreviewWidget.cpp`:
   - Virtualized `QAbstractTableModel` (`CsvVirtualTableModel`) + `QTableView` indexing newline offsets over large `.csv`/`.tsv` files (`>= 256 KB`), with a raw-text preview toggle.
-- `DisassemblyView.hpp` (`421`), `DisassemblyView.cpp` (`393`), `DisassemblyViewActions.cpp` (`360`), `DisassemblyAnalysis.cpp` (`836`), `DisassemblyDecompiler.cpp` (`397`), `DisassemblyDecompilerPasses.cpp` (`311`):
+- `DisassemblyView.hpp` (`431`), `DisassemblyView.cpp` (`480`), `DisassemblyViewActions.cpp` (`360`), `DisassemblyAnalysis.cpp` (`435`), `DisassemblyCfgBuilder.hpp` (`58`), `DisassemblyCfgBuilder.cpp` (`389`), `DisassemblyDecompiler.cpp` (`397`), `DisassemblyDecompilerPasses.cpp` (`311`):
   - Assembly syntax highlighting (`AsmSyntaxHighlighter`), basic-block CFG gutter (`BranchFlowGutter`), `DisassemblyTextEdit`, and widget/toolbar construction (`DisassemblyView.cpp`).
   - Address/PC tracking, context menus, byte patching, comments, bookmarks, symbol renames, theme application, and `Esc` handling (`DisassemblyViewActions.cpp`).
-  - Binary section/symbol analysis and CFG extraction (`DisassemblyAnalysis.cpp`), instruction lifter and expression simplifier (`DisassemblyDecompiler.cpp`), and loop/if-else/for-loop structuring plus syntax coloring (`DisassemblyDecompilerPasses.cpp`).
+  - Stateless disassembly line normalization, balanced template symbol scanning, and basic-block/branch-arc/xref CFG partitioning (`DisassemblyCfgBuilder.{hpp,cpp}`), 2D `QGraphicsScene` CFG rendering, Manhattan edge routing, and minimap geometry (`DisassemblyAnalysis.cpp`), instruction lifter and expression simplifier (`DisassemblyDecompiler.cpp`), and loop/if-else/for-loop structuring plus syntax coloring (`DisassemblyDecompilerPasses.cpp`).
 - `MemView.hpp` (`174`), `MemView.cpp` (`468`), `MemViewRender.cpp` (`316`):
   - Segmented `HEX DUMP | LIBRARY MEMORY MAP` container, pop-out windowing, rank pinning, live reads, byte patching, CSV/binary export, and diff dispatch (`MemView.cpp`), plus HTML/plain-text hex formatting, diff spans, styling, and byte-offset word extraction (`MemViewRender.cpp`).
 - `MemoryProfilerWidget.hpp` (`178`), `MemoryProfilerWidget.cpp` (`476`), `MemoryProfilerChart.cpp` (`360`):

@@ -1,0 +1,354 @@
+/**
+ * @file DisassemblyCfgBuilder.cpp
+ * @brief Stateless disassembly line normalization, branch target decoding, and basic-block CFG construction.
+ */
+
+#include "DisassemblyCfgBuilder.hpp"
+
+#include <QRegularExpression>
+#include <QSet>
+#include <QStringList>
+
+namespace gridlock::ui {
+
+int findClosingDisasmSymbolAngle(const QString& s, int openIdx) {
+  int depth = 1;
+  for (int i = openIdx + 1; i < s.size(); ++i) {
+    // Skip overloaded operator tokens (<<, >>, <=, >=, <=>, ->*, ->, <, >) that unbalance depth.
+    if (s.mid(i).startsWith(QLatin1String("operator")) &&
+        (i == openIdx + 1 || (!s[i - 1].isLetterOrNumber() && s[i - 1] != QLatin1Char('_')))) {
+      i += 8;
+      while (i < s.size() && s[i] == QLatin1Char(' ')) {
+        ++i;
+      }
+      for (const QLatin1String op :
+           {QLatin1String("<<="), QLatin1String(">>="), QLatin1String("<=>"),
+            QLatin1String("->*"), QLatin1String("<<"),  QLatin1String(">>"),
+            QLatin1String("<="),  QLatin1String(">="),  QLatin1String("->"),
+            QLatin1String("<"),   QLatin1String(">")}) {
+        if (s.mid(i).startsWith(op)) {
+          i += op.size() - 1;
+          break;
+        }
+      }
+      continue;
+    }
+    if (s[i] == QLatin1Char('>') && i > openIdx + 1 && s[i - 1] == QLatin1Char('-')) {
+      continue;
+    }
+    if (s[i] == QLatin1Char('<')) {
+      ++depth;
+    } else if (s[i] == QLatin1Char('>') && --depth == 0) {
+      return i;
+    }
+  }
+  const int colonFallback = s.indexOf(QStringLiteral(">:"), openIdx + 1);
+  return (colonFallback > openIdx) ? colonFallback : s.lastIndexOf(QLatin1Char('>'));
+}
+
+QString elideMiddleDisasmText(const QString& text, int maxLen) {
+  if (text.length() <= maxLen || maxLen <= 5) {
+    return text.left(qMax(text.length(), 0) <= maxLen ? text.length() : maxLen);
+  }
+  const int keepLeft = ((maxLen - 3) * 2) / 3;
+  const int keepRight = (maxLen - 3) - keepLeft;
+  return text.left(keepLeft) + QStringLiteral("...") + text.right(keepRight);
+}
+
+QString normalizeDisassemblyLineText(const QString& rawLine) {
+  static const QRegularExpression leadAddrRe(
+      QStringLiteral("^\\s*(=>\\s*)?(0x[0-9a-fA-F]+)\\s*(.*)$"));
+  static const QRegularExpression hexOffRe(
+      QStringLiteral("^(.+?)\\+0x([0-9a-fA-F]+)$"));
+  static const QRegularExpression xMnemRe(
+      QStringLiteral("^x(jmpq?|callq?|je|jz|jne|jnz|jg|jge|jl|jle|ja|jae|jb|jbe|js|jns|jo|jno)\\b"),
+      QRegularExpression::CaseInsensitiveOption);
+  static const QRegularExpression gluedRe(
+      QStringLiteral("([)>])(callq?|jmpq?|je|jz|jne|jnz|jg|jge|jl|jle|ja|jae|jb|jbe|js|jns|jo|jno|pushq?|popq?|mov[a-z]*|lea[a-z]*|cmp[a-z]*|test[a-z]*|xor[a-z]*|add[a-z]*|sub[a-z]*|retq?)\\b"),
+      QRegularExpression::CaseInsensitiveOption);
+  static const QRegularExpression bareTargetRe(
+      QStringLiteral("\\b(jmpq?|callq?|je|jz|jne|jnz|jg|jge|jl|jle|ja|jae|jb|jbe|js|jns|jo|jno)\\s+(?!0x)([0-9a-fA-F]{4,16})\\b"),
+      QRegularExpression::CaseInsensitiveOption);
+  const auto lm = leadAddrRe.match(rawLine.trimmed());
+  if (!lm.hasMatch()) return rawLine;
+  const QString arrow = lm.captured(1).trimmed().isEmpty() ? QString() : QStringLiteral("=> ");
+  QString rest = lm.captured(3).trimmed();
+  if (rest.startsWith(QLatin1Char('<'))) {
+    const int closeIdx = findClosingDisasmSymbolAngle(rest, 0);
+    if (closeIdx > 0) {
+      QString symInner = rest.mid(1, closeIdx - 1).trimmed();
+      const auto hm = hexOffRe.match(symInner);
+      if (hm.hasMatch()) {
+        bool ok = false;
+        const uint64_t off = hm.captured(2).toULongLong(&ok, 16);
+        if (ok) symInner = QStringLiteral("%1+%2").arg(hm.captured(1)).arg(off);
+      }
+      QString after = rest.mid(closeIdx + 1).trimmed();
+      if (after.startsWith(QLatin1Char(':'))) after = after.mid(1).trimmed();
+      after.replace(xMnemRe, QStringLiteral("\\1"));
+      rest = QStringLiteral("<%1>: %2").arg(symInner, after);
+    }
+  }
+  rest.replace(gluedRe, QStringLiteral("\\1: \\2"));
+  rest.replace(bareTargetRe, QStringLiteral("\\1 0x\\2"));
+  return arrow + lm.captured(2) + QLatin1Char(' ') + rest;
+}
+
+bool splitDisassemblyLineText(const QString& line,
+                              uint64_t* outAddr,
+                              QString* outSymbol,
+                              QString* outMnemonic,
+                              QString* outOperands) {
+  static const QRegularExpression leadAddrRe(
+      QStringLiteral("^\\s*(?:=>\\s*)?(0x[0-9a-fA-F]+)\\s*(.*)$"));
+  static const QRegularExpression tailOffRe(
+      QStringLiteral("^(.+?)(?:\\+(?:0x[0-9a-fA-F]+|\\d+))$"));
+  static const QRegularExpression mnemRegex(
+      QStringLiteral("^([a-zA-Z0-9_\\.]+)\\s*(.*)$"));
+  const auto lm = leadAddrRe.match(line);
+  if (!lm.hasMatch()) return false;
+  bool ok = false;
+  const uint64_t addr = lm.captured(1).toULongLong(&ok, 16);
+  if (!ok) return false;
+  if (outAddr) *outAddr = addr;
+  QString rest = lm.captured(2).trimmed();
+  QString sym;
+  if (rest.startsWith(QLatin1Char('<'))) {
+    const int closeIdx = findClosingDisasmSymbolAngle(rest, 0);
+    if (closeIdx > 0) {
+      sym = rest.mid(1, closeIdx - 1).trimmed();
+      const auto om = tailOffRe.match(sym);
+      if (om.hasMatch()) sym = om.captured(1).trimmed();
+      rest = rest.mid(closeIdx + 1).trimmed();
+      if (rest.startsWith(QLatin1Char(':'))) rest = rest.mid(1).trimmed();
+    }
+  } else if (rest.startsWith(QLatin1Char(':'))) {
+    rest = rest.mid(1).trimmed();
+  }
+  if (outSymbol) *outSymbol = sym;
+  const auto mm = mnemRegex.match(rest);
+  if (outMnemonic) *outMnemonic = mm.hasMatch() ? mm.captured(1).toLower() : QString();
+  if (outOperands) *outOperands = mm.hasMatch() ? mm.captured(2) : rest;
+  return true;
+}
+
+QString formatCfgBlockDisplayLine(const QString& rawLine) {
+  constexpr int kMaxCfgLineChars = 90;
+  if (rawLine.length() <= kMaxCfgLineChars) return rawLine;
+  if (rawLine.startsWith(QStringLiteral("(fcn)")) || rawLine.startsWith(QLatin1Char(';'))) {
+    return elideMiddleDisasmText(rawLine, kMaxCfgLineChars);
+  }
+  static const QRegularExpression leadAddrRe(
+      QStringLiteral("^\\s*(?:=>\\s*)?(0x[0-9a-fA-F]+)\\s*(.*)$"));
+  static const QRegularExpression tailDecRe(
+      QStringLiteral("^(.+?)(\\+\\d+)$"));
+  const auto lm = leadAddrRe.match(rawLine);
+  if (!lm.hasMatch()) return elideMiddleDisasmText(rawLine, kMaxCfgLineChars);
+  const QString addrStr = lm.captured(1);
+  QString rest = lm.captured(2).trimmed(), symPrefix;
+  if (rest.startsWith(QLatin1Char('<'))) {
+    const int closeIdx = findClosingDisasmSymbolAngle(rest, 0);
+    if (closeIdx > 0) {
+      QString tag = rest.mid(1, closeIdx - 1).trimmed();
+      if (tag.length() > 26) {
+        const auto tm = tailDecRe.match(tag);
+        tag = tm.hasMatch()
+                  ? (elideMiddleDisasmText(tm.captured(1), qMax(8, 26 - tm.captured(2).length())) + tm.captured(2))
+                  : elideMiddleDisasmText(tag, 26);
+      }
+      symPrefix = QStringLiteral(" <%1>: ").arg(tag);
+      rest = rest.mid(closeIdx + 1).trimmed();
+      if (rest.startsWith(QLatin1Char(':'))) rest = rest.mid(1).trimmed();
+    }
+  } else {
+    if (rest.startsWith(QLatin1Char(':'))) rest = rest.mid(1).trimmed();
+    symPrefix = QStringLiteral(": ");
+  }
+  const int semiIdx = rest.indexOf(QLatin1Char(';'));
+  QString codePart = (semiIdx >= 0) ? rest.left(semiIdx).trimmed() : rest;
+  const QString commentPart = (semiIdx >= 0) ? rest.mid(semiIdx).trimmed() : QString();
+  const int opAng = codePart.indexOf(QLatin1Char('<'));
+  if (opAng >= 0 && codePart.length() > 48) {
+    const int opClose = findClosingDisasmSymbolAngle(codePart, opAng);
+    if (opClose > opAng + 28) {
+      codePart = codePart.left(opAng + 1) +
+                 elideMiddleDisasmText(codePart.mid(opAng + 1, opClose - opAng - 1), 26) +
+                 codePart.mid(opClose);
+    }
+  }
+  const int budget = qMax(24, kMaxCfgLineChars - addrStr.length() - symPrefix.length());
+  QString body = commentPart.isEmpty() ? codePart : (codePart + QLatin1Char(' ') + commentPart);
+  if (body.length() > budget) {
+    body = (!commentPart.isEmpty() && commentPart.length() <= 14 && budget > commentPart.length() + 14)
+               ? (elideMiddleDisasmText(codePart, budget - commentPart.length() - 1) + QLatin1Char(' ') + commentPart)
+               : elideMiddleDisasmText(body, budget);
+  }
+  return addrStr + symPrefix + body;
+}
+
+DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
+                                              const QString& currentActiveSymbol) {
+  DisassemblyCfgBuildResult out;
+  out.activeSymbol = currentActiveSymbol;
+
+  struct ParsedInst {
+    int lineIndex = -1;
+    uint64_t address = 0;
+    QString rawLine, mnemonic;
+    uint64_t targetAddr = 0;
+    bool isUnconditionalBranch = false, isConditionalBranch = false, isRet = false;
+  };
+  QVector<ParsedInst> instructions;
+  const QStringList lines = asmCode.split('\n');
+  static const QRegularExpression targetHexRegex(QStringLiteral("(0x[0-9a-fA-F]+)"));
+  static const QRegularExpression ripRegex(QStringLiteral("\\[rip\\s*([+-])\\s*(0x[0-9a-fA-F]+)\\]"));
+  static const QSet<QString> condBranches = {
+      QStringLiteral("je"),  QStringLiteral("jz"),  QStringLiteral("jne"), QStringLiteral("jnz"),
+      QStringLiteral("jg"),  QStringLiteral("jge"), QStringLiteral("jl"),  QStringLiteral("jle"),
+      QStringLiteral("ja"),  QStringLiteral("jae"), QStringLiteral("jb"),  QStringLiteral("jbe"),
+      QStringLiteral("js"),  QStringLiteral("jns"), QStringLiteral("jo"),  QStringLiteral("jno")};
+
+  for (int i = 0; i < lines.size(); ++i) {
+    const QString& line = lines[i];
+    uint64_t addr = 0;
+    QString symName, mnem, operands;
+    if (!splitDisassemblyLineText(line, &addr, &symName, &mnem, &operands)) continue;
+    if (!symName.isEmpty() && instructions.isEmpty()) {
+      out.activeSymbol = QStringLiteral("sym.") + symName;
+    }
+
+    ParsedInst inst{i, addr, line.trimmed(), mnem, 0, false, false, false};
+    if (mnem == QStringLiteral("jmp") || mnem == QStringLiteral("jmpq")) {
+      inst.isUnconditionalBranch = true;
+    } else if (condBranches.contains(mnem)) {
+      inst.isConditionalBranch = true;
+    } else if (mnem == QStringLiteral("ret") || mnem == QStringLiteral("retq")) {
+      inst.isRet = true;
+    }
+    if (inst.isUnconditionalBranch || inst.isConditionalBranch) {
+      const auto tMatch = targetHexRegex.match(operands);
+      if (tMatch.hasMatch()) {
+        bool tok = false;
+        const uint64_t target = tMatch.captured(1).toULongLong(&tok, 16);
+        if (tok) inst.targetAddr = target;
+      }
+    }
+    out.addrToLine.insert(addr, i);
+    out.lineToAddr.insert(i, addr);
+    instructions.append(inst);
+
+    if (mnem == QStringLiteral("call") || mnem == QStringLiteral("callq")) {
+      const auto tMatch = targetHexRegex.match(operands);
+      const uint64_t toAddr = tMatch.hasMatch() ? tMatch.captured(1).toULongLong(nullptr, 16) : 0ULL;
+      const int angOpen = operands.indexOf(QLatin1Char('<'));
+      const int angClose = (angOpen >= 0) ? findClosingDisasmSymbolAngle(operands, angOpen) : -1;
+      const QString calleeSym =
+          (angClose > angOpen) ? operands.mid(angOpen + 1, angClose - angOpen - 1) : QString();
+      out.xrefs.append(XrefRecord{addr, toAddr, QStringLiteral("CALL"), mnem, inst.rawLine, calleeSym});
+    } else if (inst.isUnconditionalBranch || inst.isConditionalBranch) {
+      out.xrefs.append(XrefRecord{addr,
+                                  inst.targetAddr,
+                                  inst.isUnconditionalBranch ? QStringLiteral("JMP") : QStringLiteral("CJMP"),
+                                  mnem,
+                                  inst.rawLine,
+                                  QString()});
+    } else if (const auto ripMatch = ripRegex.match(operands); ripMatch.hasMatch()) {
+      const uint64_t offset = ripMatch.captured(2).toULongLong(nullptr, 16);
+      const uint64_t eff =
+          (ripMatch.captured(1) == QStringLiteral("+")) ? (addr + 7 + offset) : (addr + 7 - offset);
+      out.xrefs.append(XrefRecord{addr, eff, QStringLiteral("DATA"), mnem, inst.rawLine, QString()});
+    }
+  }
+
+  if (instructions.isEmpty()) {
+    return out;
+  }
+
+  out.hasInstructions = true;
+  out.entryAddress = instructions.first().address;
+  if (out.activeSymbol.isEmpty()) {
+    out.activeSymbol = QStringLiteral("sub_%1").arg(out.entryAddress, 0, 16);
+  }
+
+  QSet<uint64_t> blockLeaders;
+  blockLeaders.insert(instructions.first().address);
+
+  for (int idx = 0; idx < instructions.size(); ++idx) {
+    const ParsedInst& inst = instructions[idx];
+    if (inst.isConditionalBranch || inst.isUnconditionalBranch) {
+      if (inst.targetAddr != 0 && out.addrToLine.contains(inst.targetAddr)) {
+        out.branchArcs.append(BranchArc{inst.lineIndex,
+                                        out.addrToLine.value(inst.targetAddr),
+                                        inst.address,
+                                        inst.targetAddr,
+                                        inst.isConditionalBranch});
+        blockLeaders.insert(inst.targetAddr);
+      }
+      if (idx + 1 < instructions.size()) blockLeaders.insert(instructions[idx + 1].address);
+    } else if (inst.isRet && idx + 1 < instructions.size()) {
+      blockLeaders.insert(instructions[idx + 1].address);
+    }
+  }
+
+  DisasmBasicBlock currentBlock;
+  bool hasCurrent = false;
+
+  for (int idx = 0; idx < instructions.size(); ++idx) {
+    const ParsedInst& inst = instructions[idx];
+    if (blockLeaders.contains(inst.address)) {
+      if (hasCurrent) out.basicBlocks.append(currentBlock);
+      currentBlock = DisasmBasicBlock{};
+      currentBlock.startAddress = inst.address;
+      currentBlock.endAddress = inst.address;
+      hasCurrent = true;
+    }
+
+    currentBlock.endAddress = inst.address;
+    currentBlock.lines.append(inst.rawLine);
+
+    const bool isNextLeader =
+        (idx + 1 < instructions.size()) && blockLeaders.contains(instructions[idx + 1].address);
+    const bool isLast = (idx + 1 == instructions.size());
+
+    if (isNextLeader || isLast) {
+      if (inst.isConditionalBranch) {
+        if (inst.targetAddr != 0) {
+          currentBlock.trueTarget = inst.targetAddr;
+          currentBlock.successors.append(inst.targetAddr);
+        }
+        if (idx + 1 < instructions.size()) {
+          currentBlock.falseTarget = instructions[idx + 1].address;
+          if (!currentBlock.successors.contains(currentBlock.falseTarget)) {
+            currentBlock.successors.append(currentBlock.falseTarget);
+          }
+        }
+      } else if (inst.isUnconditionalBranch) {
+        if (inst.targetAddr != 0) {
+          currentBlock.trueTarget = inst.targetAddr;
+          currentBlock.successors.append(inst.targetAddr);
+        }
+      } else if (!inst.isRet && idx + 1 < instructions.size()) {
+        currentBlock.falseTarget = instructions[idx + 1].address;
+        currentBlock.successors.append(currentBlock.falseTarget);
+      }
+    }
+  }
+
+  if (hasCurrent) out.basicBlocks.append(currentBlock);
+
+  bool hasArgcArgv = false;
+  for (const auto& inst : instructions) {
+    if (inst.rawLine.contains(QStringLiteral("argc")) ||
+        inst.rawLine.contains(QStringLiteral("MPI_Init")) ||
+        inst.rawLine.contains(QStringLiteral("[rbp-0x88]"))) {
+      hasArgcArgv = true;
+      break;
+    }
+  }
+  out.functionSignature = (hasArgcArgv || out.activeSymbol == QStringLiteral("sym.main"))
+                              ? QStringLiteral("int %1(int argc, char **argv)").arg(out.activeSymbol)
+                              : QStringLiteral("int %1(void)").arg(out.activeSymbol);
+  return out;
+}
+
+}  // namespace gridlock::ui

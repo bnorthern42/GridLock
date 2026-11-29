@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Separate `PointerGraphNodeItem` and `DisassemblyCfgBuilder` from View Rendering (`PointerGraphNodeItem.{hpp,cpp}`, `PointerGraphLayout.{hpp,cpp}`, `DisassemblyCfgBuilder.{hpp,cpp}`, `DisassemblyAnalysis.cpp`, `meson.build`, `docs/Stability-Audit.md`)**:
+  - Extracted `PointerGraphNodeItem` (`QPainter` struct card rendering, slot/pill hit-testing, hover tooltips, `Shift+Click` expanded width, and context menus) out of `PointerGraphLayout.{hpp,cpp}` into `src/ui/dialogs/graph/PointerGraphNodeItem.{hpp,cpp}`, reducing `PointerGraphLayout.cpp` from `921` to `355` lines (leaving zero C++ files above the `800`-line ceiling across the repository).
+  - Extracted stateless disassembly line normalization, balanced template symbol scanning, and basic-block/branch-arc/xref CFG partitioning out of `DisassemblyAnalysis.cpp` (`785` -> `435` lines) into `src/ui/views/DisassemblyCfgBuilder.{hpp,cpp}`.
 - **Extract `ToolbarSettingsPage` and `ThemePalettes` & Route `VariableTreeModel` MI Through `GdbMiParser` (`ToolbarSettingsPage.{hpp,cpp}`, `PreferencesDialog.{hpp,cpp}`, `ThemePalettes.{hpp,cpp}`, `ThemeManager.cpp`, `GdbMiParser.{hpp,cpp}`, `IBackendCoordinator.hpp`, `GdbRankCoordinator.hpp`, `DapCoordinator.{hpp,cpp}`, `VariableFormatters.hpp`, `VariableTreeModel.{hpp,cpp}`, `meson.build`, `docs/Stability-Audit.md`)**:
   - Extracted the inline `Appearance -> Toolbar` customization page out of `PreferencesDialog.cpp` (`524` -> `383` lines) into `src/ui/dialogs/preferences/ToolbarSettingsPage.{hpp,cpp}` matching the other 10 `*SettingsPage` classes.
   - Extracted static built-in theme palettes, metadata, and workstation chrome QSS overlay templates out of `ThemeManager.cpp` (`811` -> `204` lines) into `src/core/managers/ThemePalettes.{hpp,cpp}`.

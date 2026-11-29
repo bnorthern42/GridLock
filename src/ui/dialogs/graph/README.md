@@ -7,9 +7,12 @@ Interactive 2D pointer, struct, and linked-data topology visualizer backed by Su
 - `PointerGraphDialog.hpp` (`260` lines), `PointerGraphDialog.cpp` (`747` lines):
   - Modeless dialog providing root expression controls, DAG relayout, 1-hop pointer expansion, field display toggles, zoom/fit actions, SVG/PNG export, `PointerGraphView` minimap/zoom, and `PointerGraphEdgeItem` Bezier arrows.
   - Exposes per-node width expansion (`Shift+Click`), row/header tooltip queries, and placeholder status inspection.
-- `PointerGraphLayout.hpp` (`256` lines), `PointerGraphLayout.cpp` (`921` lines):
-  - Defines `PointerLayoutNode`, `PointerLayoutEdge`, `PointerLayoutConfig`, `PointerLayoutResult`, `AliasCycleAnalysis`, and `PointerGraphNodeItem`.
-  - Implements deterministic Sugiyama layered DAG rank assignment, crossing minimization, coordinate placement, per-row hover tooltips, and `Shift+Click` expanded-width card sizing (capped at `900 px`).
+- `PointerGraphLayout.hpp` (`167` lines), `PointerGraphLayout.cpp` (`355` lines):
+  - Defines `PointerLayoutNode`, `PointerLayoutEdge`, `PointerLayoutConfig`, `PointerLayoutResult`, `AliasCycleAnalysis`, `PointerGraphEdgeItem`, and `PointerGraphView`.
+  - Implements deterministic Sugiyama layered DAG rank assignment, crossing minimization, incremental coordinate placement, cycle/alias detection, unreachable-node analysis, and C/C++ pointer/scalar formatters.
+- `PointerGraphNodeItem.hpp` (`124` lines), `PointerGraphNodeItem.cpp` (`594` lines):
+  - Defines `PointerNodeCallbacks` and `PointerGraphNodeItem` (`QGraphicsObject` struct/class card item).
+  - Implements vertical/horizontal card `QPainter` rendering, slot and hidden-pill hit-testing, per-row hover tooltips, `Shift+Click` expanded-width card sizing (capped at `900 px`), and context menus.
 - `PointerGraphEvaluator.cpp` (`575` lines):
   - Connects to `GdbRankCoordinator` and `DapCoordinator` to evaluate root expressions and expand nested struct/pointer fields asynchronously (`*(expr)` for non-null `T *` pointer nodes).
   - Transitions unexpanded cards through `(loading fields...)` to populated member rows, `(null pointer)`, or `(no fields / opaque type)`, and reconciles alias/cycle topologies.
