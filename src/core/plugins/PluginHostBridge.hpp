@@ -174,7 +174,24 @@ class PluginHostBridge : public QObject {
 
  public:
   explicit PluginHostBridge(gridlock::GdbRankCoordinator* coordinator = nullptr, QObject* parent = nullptr);
-  ~PluginHostBridge() override = default;
+  ~PluginHostBridge() override {
+    decltype(m_ownedAllocs) leftover;
+    {
+      std::lock_guard<std::mutex> lock(m_allocMutex);
+      leftover.swap(m_ownedAllocs);
+    }
+    int32_t freedCount = 0;
+    for (auto& [ctxPtr, ptrSet] : leftover) {
+      (void)ctxPtr;
+      for (void* ptr : ptrSet) {
+        std::free(ptr);
+        ++freedCount;
+      }
+    }
+    if (freedCount > 0) {
+      m_liveAllocations.fetch_sub(freedCount, std::memory_order_relaxed);
+    }
+  }
 
   const GridLockHostApi* hostApi() const noexcept { return &m_hostApi; }
 

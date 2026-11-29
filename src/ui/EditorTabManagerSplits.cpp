@@ -325,6 +325,9 @@ void EditorTabManager::closeSplit() {
         const QString path = w ? w->property("absolutePath").toString() : QString();
         m_secondaryTabWidget->removeTab(0);
         if (w) {
+            if (!path.isEmpty() && m_openPreviewTabs.value(path) == w) {
+                m_openPreviewTabs.remove(path);
+            }
             if (qobject_cast<SourceCodeView*>(w) && !path.isEmpty() && viewsForFile(path).isEmpty()) {
                 gridlock::core::ClangdLspClient::instance().closeDocument(path);
             }

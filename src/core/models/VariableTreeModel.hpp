@@ -15,14 +15,14 @@
 #include <QJsonArray>
 #include <QList>
 #include <QMap>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
 
+#include "../hpc/IBackendCoordinator.hpp"
 #include "VariableNode.hpp"
-
-class IBackendCoordinator;
 
 namespace gridlock {
 
@@ -159,7 +159,7 @@ private:
     /** @brief Recursively records current scalar values into m_previousValues before a refresh. */
     void storePreviousValues(VariableNode* node);
 
-    IBackendCoordinator* m_coordinator = nullptr;
+    QPointer<IBackendCoordinator> m_coordinator;
     std::unique_ptr<VariableNode> m_rootNode;
     int m_currentRankId = -1;
     int m_updateCounter = 0;

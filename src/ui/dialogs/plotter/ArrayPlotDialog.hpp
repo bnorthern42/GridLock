@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QMap>
 #include <QPair>
+#include <QPointer>
 #include <QPushButton>
 #include <QSet>
 #include <QSpinBox>
@@ -29,9 +30,8 @@
 
 #include "ArrayPlotCanvas.hpp"
 #include "TensorSliceTableModel.hpp"
+#include "../../../core/hpc/IBackendCoordinator.hpp"
 #include "../../../core/hpc/gdb/LanguageExpressionHelper.hpp"
-
-class IBackendCoordinator;
 
 namespace gridlock::ui {
 
@@ -347,7 +347,7 @@ private:
     void recomputeComplexProjection();
     void recomputeStats();
 
-    ::IBackendCoordinator* m_coordinator = nullptr;
+    QPointer<::IBackendCoordinator> m_coordinator;
     gridlock::SourceLanguage m_activeLanguage = gridlock::SourceLanguage::Unknown;
     int m_focusedRank = 0;
     int m_rows = 1;

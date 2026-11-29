@@ -244,8 +244,8 @@ int main(int argc, char* argv[]) {
     sa.sa_flags = SA_RESTART;
     ::sigaction(SIGTERM, &sa, nullptr);
     ::sigaction(SIGINT, &sa, nullptr);
-    sigNotifier = new QSocketNotifier(g_signalPipeFds[0], QSocketNotifier::Read, &app);
-    QObject::connect(sigNotifier, &QSocketNotifier::activated, &app, [&window, &app, sigNotifier]() {
+    sigNotifier = new QSocketNotifier(g_signalPipeFds[0], QSocketNotifier::Read, &window);
+    QObject::connect(sigNotifier, &QSocketNotifier::activated, &window, [&window, &app, sigNotifier]() {
       sigNotifier->setEnabled(false);
       char buf[16];
       while (::read(g_signalPipeFds[0], buf, sizeof(buf)) > 0) {}
@@ -355,33 +355,33 @@ int main(int argc, char* argv[]) {
         const auto triggerCleanExit = [&window, &app, finishedSession]() {
           if (*finishedSession) return;
           *finishedSession = true;
-          QTimer::singleShot(150, &app, [&window, &app]() {
+          QTimer::singleShot(150, &window, [&window, &app]() {
             window.close();
             app.quit();
           });
         };
         if (coord) {
-          QObject::connect(coord, &CoordBase::programOutputReceived, &app,
+          QObject::connect(coord, &CoordBase::programOutputReceived, &window,
                            [](int /*rank*/, const QString& text, bool /*isErr*/) {
                              fprintf(stdout, "%s", text.toUtf8().constData());
                              fflush(stdout);
                            });
-          QObject::connect(coord, &CoordBase::targetOutputReceived, &app,
+          QObject::connect(coord, &CoordBase::targetOutputReceived, &window,
                            [](const QString& cat, const QString& text) {
                              if (cat == QLatin1String("stdout") || cat == QLatin1String("stderr")) {
                                fprintf(stdout, "%s", text.toUtf8().constData());
                                fflush(stdout);
                              }
                            });
-          QObject::connect(coord, &CoordBase::temporaryBreakpointHit, &app,
-                           [&window, &app, resumedEntryStop](int /*rank*/, const QString& /*f*/, int /*ln*/) {
+          QObject::connect(coord, &CoordBase::temporaryBreakpointHit, &window,
+                           [&window, resumedEntryStop](int /*rank*/, const QString& /*f*/, int /*ln*/) {
                              if (*resumedEntryStop) return;
                              *resumedEntryStop = true;
-                             QTimer::singleShot(200, &app, [&window]() { window.continueExecutionWorkflow(); });
+                             QTimer::singleShot(200, &window, [&window]() { window.continueExecutionWorkflow(); });
                            });
           if (auto* gdbCoord = qobject_cast<gridlock::GdbRankCoordinator*>(coord)) {
-            QObject::connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, &app,
-                             [exitedRanks, configuredRanks, triggerCleanExit, &window, &app, resumedEntryStop](int rankId, const QString& line) {
+            QObject::connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, &window,
+                             [exitedRanks, configuredRanks, triggerCleanExit, &window, resumedEntryStop](int rankId, const QString& line) {
                                if (line.contains(QLatin1String("*stopped")) &&
                                    (line.contains(QLatin1String("reason=\"exited")) || line.contains(QLatin1String("reason=\"signal-received\"")))) {
                                  if (line.contains(QLatin1String("signal-name=\"SIGSEGV\"")) ||
@@ -396,7 +396,7 @@ int main(int argc, char* argv[]) {
                                  if (exitedRanks->size() >= configuredRanks) triggerCleanExit();
                                } else if (!*resumedEntryStop && line.contains(QLatin1String("*stopped,reason=\"breakpoint-hit\""))) {
                                  *resumedEntryStop = true;
-                                 QTimer::singleShot(200, &app, [&window]() { window.continueExecutionWorkflow(); });
+                                 QTimer::singleShot(200, &window, [&window]() { window.continueExecutionWorkflow(); });
                                }
                              });
           }
@@ -404,11 +404,11 @@ int main(int argc, char* argv[]) {
         const int dwellMs = qEnvironmentVariableIntValue("GRIDLOCK_TEST_DWELL_MS") > 0
                                 ? qEnvironmentVariableIntValue("GRIDLOCK_TEST_DWELL_MS")
                                 : 3500;
-        QTimer::singleShot(dwellMs, &app, triggerCleanExit);
+        QTimer::singleShot(dwellMs, &window, triggerCleanExit);
       }
       window.startDebuggingSession(launchBin, configuredRanks);
     } else {
-      new gridlock::backend::GridLockAutomationRunner(&window, &app);
+      new gridlock::backend::GridLockAutomationRunner(&window, &window);
     }
   }
 

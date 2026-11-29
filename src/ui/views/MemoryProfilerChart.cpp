@@ -279,16 +279,17 @@ void MemoryProfilerWidget::refreshAllRanks() {
     int sampledRanks = 0;
     QVector<MemoryProfileEntry> combined =
         gridlock::core::ProcSmapsCollector::collectMergedEntriesForPids(pids, &sampledRanks);
-    if (!self) return;
-    QMetaObject::invokeMethod(
-        self.data(),
-        [self, token, combined = std::move(combined), sampledRanks]() {
-          if (!self || token != self->m_refreshGeneration) return;
-          self->m_asyncRefreshInFlight = false;
-          self->populateFromEntries(combined, QStringLiteral("%1 Ranks").arg(sampledRanks));
-          emit self->allRanksRefreshCompleted(sampledRanks);
-        },
-        Qt::QueuedConnection);
+    if (QCoreApplication* app = QCoreApplication::instance()) {
+      QMetaObject::invokeMethod(
+          app,
+          [self, token, combined = std::move(combined), sampledRanks]() {
+            if (!self || token != self->m_refreshGeneration) return;
+            self->m_asyncRefreshInFlight = false;
+            self->populateFromEntries(combined, QStringLiteral("%1 Ranks").arg(sampledRanks));
+            emit self->allRanksRefreshCompleted(sampledRanks);
+          },
+          Qt::QueuedConnection);
+    }
   });
 }
 

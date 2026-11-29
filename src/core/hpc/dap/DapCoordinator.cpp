@@ -667,13 +667,15 @@ void DapCoordinator::dispatchAsyncHeatmapRead(pid_t pid, uintptr_t baseAddress, 
     (void)QtConcurrent::run([self, pid, baseAddress, count, rows, cols]() {
       try {
         std::vector<double> data = NativeMemoryReader::readDoubles(pid, baseAddress, count);
-        if (!self || data.empty()) return;
-        QMetaObject::invokeMethod(
-            self.data(),
-            [self, data = std::move(data), rows, cols]() {
-              if (self) emit self->heatmapDataReady(data, rows, cols);
-            },
-            Qt::QueuedConnection);
+        if (data.empty()) return;
+        if (QCoreApplication* app = QCoreApplication::instance()) {
+          QMetaObject::invokeMethod(
+              app,
+              [self, data = std::move(data), rows, cols]() {
+                if (self) emit self->heatmapDataReady(data, rows, cols);
+              },
+              Qt::QueuedConnection);
+        }
       } catch (const std::exception& e) {
         qWarning() << "[Heatmap] Native memory read failed:" << e.what();
       } catch (...) {

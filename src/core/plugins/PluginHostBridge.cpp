@@ -370,6 +370,7 @@ GridLockStatus PluginHostBridge::evalExprOnCoordinatorThread(
   if (rank < 0 || rank >= coord->getProcessCount()) return GRIDLOCK_ERR_INVALID_RANK;
   if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
 
+  const QPointer<gridlock::GdbRankCoordinator> coordGuard(coord);
   CoordinatorReplyWaiter waiter(coord, rank);
   bool evalOk = false;
   QString evalValue;
@@ -387,9 +388,9 @@ GridLockStatus PluginHostBridge::evalExprOnCoordinatorThread(
   }
   waiter.waitIfPending(timeoutMs);
   QObject::disconnect(evalConn);
-  coord->cancelPluginEvalRequest(expectedTok);
+  if (coordGuard) coordGuard->cancelPluginEvalRequest(expectedTok);
 
-  if (waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) return GRIDLOCK_ERR_NOT_STOPPED;
+  if (!coordGuard || waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) return GRIDLOCK_ERR_NOT_STOPPED;
   if (waiter.timedOut) return GRIDLOCK_ERR_TIMEOUT;
   if (!evalOk) return GRIDLOCK_ERR_EVAL_FAILED;
   *outPayload = evalValue.toUtf8();
@@ -431,39 +432,40 @@ GridLockStatus PluginHostBridge::readMemoryOnCoordinatorThread(
   const qint64 livePid = coord->getPidForRank(rank);
   if (livePid > 0 && tryLocalProcessVmRead(static_cast<pid_t>(livePid), address, numBytes, outBytes)) return GRIDLOCK_OK;
 
+  const QPointer<gridlock::GdbRankCoordinator> coordGuard(coord);
   outBytes->reserve(static_cast<qsizetype>(std::min<size_t>(numBytes, 1024u * 1024u)));
   for (size_t offset = 0u; offset < numBytes;) {
-    if (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_NOT_STOPPED;
-    if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
+    if (!coordGuard || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) return GRIDLOCK_ERR_NOT_STOPPED;
+    if (coordGuard->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
     const size_t chunkLen = std::min(kPluginReadChunkBytes, numBytes - offset);
     const uint64_t chunkAddr = address + offset;
-    const int expectedTok = coord->allocatePluginMiToken();
+    const int expectedTok = coordGuard->allocatePluginMiToken();
 
-    CoordinatorReplyWaiter waiter(coord, rank);
+    CoordinatorReplyWaiter waiter(coordGuard.data(), rank);
     QByteArray chunkBytes;
     QString chunkErr;
     const auto chunkConn = QObject::connect(
-        coord, &gridlock::GdbRankCoordinator::pluginMemoryChunkReady, &waiter.loop,
+        coordGuard.data(), &gridlock::GdbRankCoordinator::pluginMemoryChunkReady, &waiter.loop,
         [&](int r, int tok, const QByteArray& data, const QString& err) {
           if (!waiter.completed && r == rank && tok == expectedTok) {
             chunkBytes = data; chunkErr = err; waiter.completed = true; waiter.loop.quit();
           }
         });
-    coord->sendPluginMemoryRead(rank, expectedTok, chunkAddr, chunkLen);
-    if (coord->isMockRank(rank) && timeoutMs > 20) {
+    coordGuard->sendPluginMemoryRead(rank, expectedTok, chunkAddr, chunkLen);
+    if (coordGuard->isMockRank(rank) && timeoutMs > 20) {
       waiter.waitIfPending(15);
-      if (waiter.timedOut && !waiter.aborted) {
+      if (coordGuard && waiter.timedOut && !waiter.aborted) {
         waiter.timedOut = false; waiter.completed = false;
-        coord->writeCmd(rank, QStringLiteral("-data-read-memory-bytes 0x%1 %2\n").arg(chunkAddr, 0, 16).arg(chunkLen));
+        coordGuard->writeCmd(rank, QStringLiteral("-data-read-memory-bytes 0x%1 %2\n").arg(chunkAddr, 0, 16).arg(chunkLen));
         waiter.waitIfPending(timeoutMs - 15);
       }
     } else {
       waiter.waitIfPending(timeoutMs);
     }
     QObject::disconnect(chunkConn);
-    coord->cancelPluginMemoryRequest(rank, expectedTok);
+    if (coordGuard) coordGuard->cancelPluginMemoryRequest(rank, expectedTok);
 
-    if (waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) return GRIDLOCK_ERR_NOT_STOPPED;
+    if (!coordGuard || waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) return GRIDLOCK_ERR_NOT_STOPPED;
     if (waiter.timedOut) return GRIDLOCK_ERR_TIMEOUT;
     if (!chunkErr.isEmpty() || chunkBytes.isEmpty()) return GRIDLOCK_ERR_MEMORY_READ_FAILED;
     const size_t got = std::min(chunkLen, static_cast<size_t>(chunkBytes.size()));
@@ -505,33 +507,35 @@ GridLockStatus PluginHostBridge::writeMemoryOnCoordinatorThread(
   if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
   if (numBytes == 0u) return GRIDLOCK_OK;
 
+  const QPointer<gridlock::GdbRankCoordinator> coordGuard(coord);
   size_t totalWritten = 0u;
   for (size_t offset = 0u; offset < numBytes;) {
-    if (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire)) { *outWritten = totalWritten; return GRIDLOCK_ERR_NOT_STOPPED; }
-    if (coord->getRankState(rank).currentState != QLatin1String("stopped")) { *outWritten = totalWritten; return GRIDLOCK_ERR_NOT_STOPPED; }
+    if (!coordGuard || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) { *outWritten = totalWritten; return GRIDLOCK_ERR_NOT_STOPPED; }
+    if (coordGuard->getRankState(rank).currentState != QLatin1String("stopped")) { *outWritten = totalWritten; return GRIDLOCK_ERR_NOT_STOPPED; }
     const size_t chunkLen = std::min(kPluginWriteChunkBytes, numBytes - offset);
     const QByteArray chunkSlice = QByteArray::fromRawData(
         reinterpret_cast<const char*>(inBytes + offset), static_cast<qsizetype>(chunkLen));
-    const int expectedTok = coord->allocatePluginMiToken();
+    const int expectedTok = coordGuard->allocatePluginMiToken();
 
-    CoordinatorReplyWaiter waiter(coord, rank);
+    CoordinatorReplyWaiter waiter(coordGuard.data(), rank);
     QString writeErr;
     const auto writeConn = QObject::connect(
-        coord, &gridlock::GdbRankCoordinator::pluginMemoryWriteDone, &waiter.loop,
+        coordGuard.data(), &gridlock::GdbRankCoordinator::pluginMemoryWriteDone, &waiter.loop,
         [&](int r, int tok, const QString& err) {
           if (!waiter.completed && r == rank && tok == expectedTok) {
             writeErr = err; waiter.completed = true; waiter.loop.quit();
           }
         });
-    coord->sendPluginMemoryWrite(rank, expectedTok, address + offset, chunkSlice);
-    waiter.waitIfPending(coord->isMockRank(rank) ? std::min(timeoutMs, 20) : timeoutMs);
+    const bool isMock = coordGuard->isMockRank(rank);
+    coordGuard->sendPluginMemoryWrite(rank, expectedTok, address + offset, chunkSlice);
+    waiter.waitIfPending(isMock ? std::min(timeoutMs, 20) : timeoutMs);
     QObject::disconnect(writeConn);
-    coord->cancelPluginMemoryRequest(rank, expectedTok);
+    if (coordGuard) coordGuard->cancelPluginMemoryRequest(rank, expectedTok);
 
-    if (waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) {
+    if (!coordGuard || waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) {
       *outWritten = totalWritten; return GRIDLOCK_ERR_NOT_STOPPED;
     }
-    if (waiter.timedOut && !coord->isMockRank(rank)) { *outWritten = totalWritten; return GRIDLOCK_ERR_TIMEOUT; }
+    if (waiter.timedOut && !isMock) { *outWritten = totalWritten; return GRIDLOCK_ERR_TIMEOUT; }
     if (!writeErr.isEmpty()) { *outWritten = totalWritten; return GRIDLOCK_ERR_MEMORY_READ_FAILED; }
     totalWritten += chunkLen;
     offset += chunkLen;
@@ -622,6 +626,7 @@ GridLockStatus PluginHostBridge::queryDwarfTypeOnCoordinatorThread(
   if (rank < 0 || rank >= coord->getProcessCount()) return GRIDLOCK_ERR_INVALID_RANK;
   if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
 
+  const QPointer<gridlock::GdbRankCoordinator> coordGuard(coord);
   CoordinatorReplyWaiter waiter(coord, rank);
   bool ok = false;
   QString parsedType;
@@ -642,8 +647,8 @@ GridLockStatus PluginHostBridge::queryDwarfTypeOnCoordinatorThread(
   }
   waiter.waitIfPending(timeoutMs);
   QObject::disconnect(typeConn);
-  coord->cancelPluginTypeQuery(expectedTok);
-  if (waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) return GRIDLOCK_ERR_NOT_STOPPED;
+  if (coordGuard) coordGuard->cancelPluginTypeQuery(expectedTok);
+  if (!coordGuard || waiter.aborted || (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire))) return GRIDLOCK_ERR_NOT_STOPPED;
   if (waiter.timedOut) return GRIDLOCK_ERR_TIMEOUT;
   if (!ok) return GRIDLOCK_ERR_EVAL_FAILED;
   *outType = parsedType;

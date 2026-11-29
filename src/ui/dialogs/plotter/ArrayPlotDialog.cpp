@@ -314,12 +314,12 @@ void ArrayPlotDialog::updateControlMinimumHeights() {
 
 void ArrayPlotDialog::setCoordinator(::IBackendCoordinator* coordinator) {
     if (m_coordinator == coordinator) { setFocusedRank(m_focusedRank); return; }
-    if (m_coordinator) disconnect(m_coordinator, nullptr, this, nullptr);
+    if (m_coordinator) disconnect(m_coordinator.data(), nullptr, this, nullptr);
     m_coordinator = coordinator;
     setFocusedRank(m_focusedRank);
     if (!m_coordinator) return;
 
-    connect(m_coordinator, &IBackendCoordinator::memoryRead, this,
+    connect(m_coordinator.data(), &IBackendCoordinator::memoryRead, this,
             [this](int rankId, const QString& /*address*/, const QByteArray& data) {
                 if (data.isEmpty()) return;
                 if (m_pendingOverlayRanks.remove(rankId)) {
@@ -343,7 +343,7 @@ void ArrayPlotDialog::setCoordinator(::IBackendCoordinator* coordinator) {
                 m_awaitingCoordinatorRead = false;
                 loadFromRawBytes(data, elementType(), m_rows, m_cols, m_sliceOffset, m_sliceStride);
             });
-    connect(m_coordinator, &IBackendCoordinator::expressionEvaluated, this,
+    connect(m_coordinator.data(), &IBackendCoordinator::expressionEvaluated, this,
             [this](int rankId, const QString& expr, const QString& result) {
                 if (plotMode() != PlotMode::ScalarHistory) return;
                 const bool expecting = m_pendingScalarRanks.contains(rankId) ||
@@ -355,17 +355,17 @@ void ArrayPlotDialog::setCoordinator(::IBackendCoordinator* coordinator) {
                 double val = 0.0;
                 if (parseScalarResult(result, &val)) appendScalarSample(val, rankId);
             });
-    connect(m_coordinator, &IBackendCoordinator::frameLanguageChanged, this,
+    connect(m_coordinator.data(), &IBackendCoordinator::frameLanguageChanged, this,
             [this](int rankId, gridlock::SourceLanguage lang) {
                 if (rankId == m_focusedRank) setSourceLanguage(lang);
             });
     setSourceLanguage(m_coordinator->activeLanguageForRank(m_focusedRank));
-    if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+    if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
         connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
                 [this](int rankId, const gridlock::RankState& state) {
                     if (rankId == m_focusedRank && state.currentState == QLatin1String("stopped")) onTargetStopped(rankId);
                 });
-    } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
+    } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
         connect(dap, &DapCoordinator::executionStopped, this,
                 [this](int rankId, const QString&) {
                     if (rankId == m_focusedRank) onTargetStopped(rankId);

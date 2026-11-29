@@ -13,6 +13,7 @@
 #include <functional>
 #include <optional>
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QHash>
 #include <QMetaObject>
@@ -230,8 +231,15 @@ class MpiLauncherCommandBuilder {
     const QPointer<QObject> guard(context);
     (void)QtConcurrent::run([trimmed, guard, cb = std::move(onReady)]() mutable {
       const MpiLauncherFamily detected = detectFamilyForBinary(trimmed);
-      if (cb && guard) {
-        QMetaObject::invokeMethod(guard, [cb = std::move(cb), detected]() { cb(detected); }, Qt::QueuedConnection);
+      if (cb) {
+        if (QCoreApplication* app = QCoreApplication::instance()) {
+          QMetaObject::invokeMethod(
+              app,
+              [guard, cb = std::move(cb), detected]() {
+                if (guard) cb(detected);
+              },
+              Qt::QueuedConnection);
+        }
       }
     });
   }

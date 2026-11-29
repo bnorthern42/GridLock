@@ -294,5 +294,8 @@ private slots:
 
     /** @brief Verifies independent secondary split QTabWidget multi-tab lifecycle, active-pane focus highlights, tab-header Move/Split/Close context actions, and ProjectExplorer Open/Split file actions. */
     void testSplitTabBarsTabContextActionsAndProjectExplorerSplits();
+
+    /** @brief Verifies coordinator swap safety across modeless dialogs and VariablesDockWidget, direct ~MainWindow() shutdown, split CSV preview cleanup, secondary-pane file deletion, and PluginHostBridge allocation reclaim. */
+    void testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup();
 };
 

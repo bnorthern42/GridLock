@@ -285,7 +285,13 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     const bool isCFile = srcExt == QStringLiteral("c"); const QString compiler = resolveCompilerExecutable(isCFile);
     if (compiler.isEmpty()) { abortTarget(QStringLiteral("[Build Failed] No C/C++ or MPI compiler (%1) found in PATH.").arg(isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")), QStringLiteral("BUILD FAILED")); finish(false); return; }
 
+    if (m_activeCompileProcess && m_activeCompileProcess->state() != QProcess::NotRunning) {
+        abortTarget(QStringLiteral("[Build Busy] A target compilation is already in progress."), QStringLiteral("COMPILING..."));
+        finish(false);
+        return;
+    }
     auto* proc = new QProcess(this);
+    m_activeCompileProcess = proc;
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("PATH"), QStringLiteral("/usr/lib64/openmpi/bin:/usr/lib/openmpi/bin:/usr/lib64/mpich/bin:/usr/lib/mpich/bin:/usr/bin:/usr/local/bin:") + env.value(QStringLiteral("PATH")));
     proc->setProcessEnvironment(env);
@@ -309,6 +315,7 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         if (*completed) return;
         *completed = true;
         timeoutTimer->stop();
+        if (self && self->m_activeCompileProcess == proc) self->m_activeCompileProcess.clear();
         if (proc->bytesAvailable() > 0) diagBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
         const QString errStr = proc->errorString();
         proc->deleteLater();
@@ -342,18 +349,36 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
 
 /** @brief Compiles the active C/C++ MPI target on-demand while keeping the Qt event loop responsive. */
 bool MainWindow::ensureTargetBinaryCompiled() {
-    bool finished = false;
-    bool result = false;
+    if (m_activeCompileProcess && m_activeCompileProcess->state() != QProcess::NotRunning) return false;
+    struct SyncCompileState {
+        bool finished = false;
+        bool result = false;
+        QPointer<QEventLoop> loop;
+    };
+    auto state = std::make_shared<SyncCompileState>();
     QEventLoop loop;
+    state->loop = &loop;
     QMetaObject::Connection destroyConn = connect(this, &QObject::destroyed, &loop, &QEventLoop::quit);
-    ensureTargetBinaryCompiledAsync([&](bool ok) {
-        result = ok;
-        finished = true;
-        if (loop.isRunning()) loop.quit();
+    QMetaObject::Connection quitConn =
+        qApp ? connect(qApp, &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit) : QMetaObject::Connection{};
+    const QPointer<MainWindow> self(this);
+    ensureTargetBinaryCompiledAsync([state](bool ok) {
+        state->result = ok;
+        state->finished = true;
+        if (state->loop && state->loop->isRunning()) state->loop->quit();
     });
-    if (!finished) loop.exec();
+    if (!state->finished) loop.exec();
     disconnect(destroyConn);
-    return result;
+    if (quitConn) disconnect(quitConn);
+    if (!state->finished && self && self->m_activeCompileProcess) {
+        if (self->m_activeCompileProcess->state() != QProcess::NotRunning) {
+            self->m_activeCompileProcess->kill();
+            self->m_activeCompileProcess->waitForFinished(250);
+        }
+        self->m_activeCompileProcess.clear();
+        return false;
+    }
+    return state->result;
 }
 
 /** @brief Selects an active target in `#toolbarTargetSelector` by name or path and loads its real ELF + DWARF info. */

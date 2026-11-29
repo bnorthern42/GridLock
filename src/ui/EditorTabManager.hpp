@@ -15,6 +15,7 @@
 #include <QMap>
 #include <QMessageBox>
 #include <QPoint>
+#include <QPointer>
 #include <QSplitter>
 #include <QString>
 #include <QTabBar>
@@ -217,6 +218,12 @@ public:
     /** @brief Returns all open SourceCodeView instances across both `m_primaryTabWidget` and `m_secondaryTabWidget`. */
     QList<SourceCodeView*> openViews() const;
 
+    /** @brief Closes every tab (editor or preview) matching @p filePath across both primary and secondary panes. */
+    bool closeTabsForFile(const QString& filePath);
+
+    /** @brief Returns true if a non-null preview widget is currently tracked for @p filePath. */
+    bool hasOpenPreviewTab(const QString& filePath) const;
+
     using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;
     using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int, int)>;
 
@@ -302,7 +309,7 @@ private:
     QMessageBox::StandardButton promptUnsavedDecision(const QString& filePath) const;
 
     QMap<QString, SourceCodeView*> m_openFiles;
-    QMap<QString, QWidget*> m_openPreviewTabs;
+    QMap<QString, QPointer<QWidget>> m_openPreviewTabs;
     UnsavedPromptHandler m_unsavedPromptHandler;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;

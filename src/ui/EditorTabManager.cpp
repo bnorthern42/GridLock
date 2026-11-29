@@ -239,9 +239,18 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
         return qobject_cast<SourceCodeView*>(m_primaryTabWidget->widget(existingPrimaryIdx));
     }
     if (m_openPreviewTabs.contains(absolutePath)) {
-        setFocusedPaneInternal(SplitPane::Primary, false);
-        m_primaryTabWidget->setCurrentWidget(m_openPreviewTabs[absolutePath]);
-        return nullptr;
+        QWidget* preview = m_openPreviewTabs.value(absolutePath).data();
+        if (preview && m_primaryTabWidget && m_primaryTabWidget->indexOf(preview) >= 0) {
+            setFocusedPaneInternal(SplitPane::Primary, false);
+            m_primaryTabWidget->setCurrentWidget(preview);
+            return nullptr;
+        }
+        if (preview && m_secondaryTabWidget && m_secondaryTabWidget->indexOf(preview) >= 0) {
+            setFocusedPaneInternal(SplitPane::Secondary, false);
+            m_secondaryTabWidget->setCurrentWidget(preview);
+            return nullptr;
+        }
+        m_openPreviewTabs.remove(absolutePath);
     }
 
     const QString ext = resolvedInfo.suffix().toLower();
@@ -423,9 +432,9 @@ void EditorTabManager::closePaneTabUnchecked(QTabWidget* tabWidget, int index) {
     tabWidget->removeTab(index);
     if (tabWidget == m_primaryTabWidget) {
         syncPrimaryOpenFilesMap();
-        if (m_openPreviewTabs.value(path) == w) {
-            m_openPreviewTabs.remove(path);
-        }
+    }
+    if (!path.isEmpty() && m_openPreviewTabs.value(path) == w) {
+        m_openPreviewTabs.remove(path);
     }
     if (qobject_cast<SourceCodeView*>(w) && !path.isEmpty() && viewsForFile(path).isEmpty()) {
         gridlock::core::ClangdLspClient::instance().closeDocument(path);
@@ -434,6 +443,30 @@ void EditorTabManager::closePaneTabUnchecked(QTabWidget* tabWidget, int index) {
     if (tabWidget == m_secondaryTabWidget) {
         collapseSecondaryPaneIfEmpty();
     }
+}
+
+bool EditorTabManager::closeTabsForFile(const QString& filePath) {
+    const QString targetAbs = QFileInfo(filePath).absoluteFilePath();
+    if (targetAbs.isEmpty()) return false;
+    bool closedAny = false;
+    for (QTabWidget* pane : {m_secondaryTabWidget, m_primaryTabWidget}) {
+        if (!pane) continue;
+        for (int i = pane->count() - 1; i >= 0; --i) {
+            QWidget* w = pane->widget(i);
+            if (!w) continue;
+            const QString tabAbs = QFileInfo(w->property("absolutePath").toString()).absoluteFilePath();
+            if (tabAbs == targetAbs) {
+                closePaneTabUnchecked(pane, i);
+                closedAny = true;
+            }
+        }
+    }
+    return closedAny;
+}
+
+bool EditorTabManager::hasOpenPreviewTab(const QString& filePath) const {
+    const QString targetAbs = QFileInfo(filePath).absoluteFilePath();
+    return !m_openPreviewTabs.value(targetAbs).isNull();
 }
 
 void EditorTabManager::closeTabUnchecked(int index) {

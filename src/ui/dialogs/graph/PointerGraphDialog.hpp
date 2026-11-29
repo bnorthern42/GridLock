@@ -14,6 +14,7 @@
 #include <QMap>
 #include <QPair>
 #include <QPointF>
+#include <QPointer>
 #include <QPushButton>
 #include <QRectF>
 #include <QSet>
@@ -24,7 +25,7 @@
 #include <QVariantList>
 #include <QVector>
 
-class IBackendCoordinator;
+#include "../../../core/hpc/IBackendCoordinator.hpp"
 
 namespace gridlock::ui {
 
@@ -216,7 +217,7 @@ class PointerGraphDialog : public QDialog {
     QMap<QString, QMap<QString, QString>> previousFieldValues, mutatedTransitions;
   };
 
-  ::IBackendCoordinator* m_coordinator = nullptr;
+  QPointer<::IBackendCoordinator> m_coordinator;
   int m_focusedRank = 0;
   int m_stopRefreshCount = 0;
   bool m_suppressPositionPinning = false;

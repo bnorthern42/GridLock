@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include <QCoreApplication>
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
@@ -426,9 +427,14 @@ void MainWindow::setupDocks() {
             QPointer<MainWindow> weakThis(this);
             (void)QtConcurrent::run([weakThis, basePid, targetPid, remoteAddr, length]() {
               auto result = gridlock::core::hpc::MemoryDiffer::compareMemory(basePid, targetPid, remoteAddr, length);
-              QMetaObject::invokeMethod(weakThis, [weakThis, result, remoteAddr]() {
-                if (weakThis && weakThis->m_memView) weakThis->m_memView->displayMemoryDiff(result, remoteAddr);
-              });
+              if (QCoreApplication* app = QCoreApplication::instance()) {
+                QMetaObject::invokeMethod(
+                    app,
+                    [weakThis, result, remoteAddr]() {
+                      if (weakThis && weakThis->m_memView) weakThis->m_memView->displayMemoryDiff(result, remoteAddr);
+                    },
+                    Qt::QueuedConnection);
+              }
             });
           });
 

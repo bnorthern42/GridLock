@@ -108,18 +108,28 @@ bool VariablesDockWidget::promoteVariableToWatch(const QString& variableName) {
  * @param coordinator Active IBackendCoordinator instance.
  */
 void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
-    m_coordinator = coordinator;
+    if (m_coordinator == coordinator && m_model != nullptr) {
+        return;
+    }
+    if (m_coordinator) {
+        disconnect(m_coordinator.data(), nullptr, this, nullptr);
+    }
     m_lastRankStates.clear();
-    if (m_model) { m_model->setParent(nullptr); m_model->deleteLater(); }
+    if (m_model) {
+        if (m_proxyModel) m_proxyModel->setSourceModel(nullptr);
+        delete m_model;
+        m_model = nullptr;
+    }
+    m_coordinator = coordinator;
     m_model = new VariableTreeModel(coordinator, this);
     connect(m_model, &VariableTreeModel::variableEditRequested, this, &VariablesDockWidget::variableEditRequested);
     m_proxyModel->setSourceModel(m_model);
 
     if (m_coordinator) {
         // Wire GDB state change notifications to variable tree refreshes.
-        if (auto* gdb = dynamic_cast<GdbRankCoordinator*>(m_coordinator)) {
+        if (auto* gdb = dynamic_cast<GdbRankCoordinator*>(m_coordinator.data())) {
             connect(gdb, &GdbRankCoordinator::rankStateChanged, this, &VariablesDockWidget::onRankStateChanged);
-        } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
+        } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
             // Wire DAP state change and stop events.
             connect(dap, &DapCoordinator::stateChanged, this, [this](SessionState state) {
                 if (state == SessionState::Paused) {
@@ -134,7 +144,7 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
         }
         onProcessCountChanged();
     }
-    emit coordinatorBound(m_coordinator);
+    emit coordinatorBound(m_coordinator.data());
 }
 
 void VariablesDockWidget::clear() {

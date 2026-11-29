@@ -18,6 +18,7 @@
 #include <QMap>
 #include <QPoint>
 #include <QPointer>
+#include <QProcess>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -512,13 +513,7 @@ private:
     QList<QMetaObject::Connection> m_pluginCoordConns;
     bool m_pluginSessionActive = false;
     RemoteTargetDialogState m_remoteDialogState;
-
-    struct SessionShutdownGuard {
-        MainWindow* self = nullptr;
-        ~SessionShutdownGuard() {
-            if (self && !self->m_isShuttingDown && self->m_coordinator) self->shutdownActiveSessionSync();
-        }
-    } m_shutdownGuard{this};
+    QPointer<QProcess> m_activeCompileProcess;
 };
 
 }  // namespace gridlock::ui

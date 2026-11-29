@@ -368,7 +368,8 @@ void CheckpointDialog::applySafetyReportToBanner(const CheckpointSafetyReport& r
 
 bool CheckpointDialog::createCheckpointNow(bool bypassConfirm) {
   const CheckpointSafetyReport report = refreshSafetyScan();
-  if (!bypassConfirm && report.level != SafetyLevel::Safe) {
+  const QPointer<CheckpointDialog> self(this);
+  if (!bypassConfirm && !property("gl_bypass_confirm").toBool() && report.level != SafetyLevel::Safe) {
     const QString detailPreview = report.details.mid(0, 8).join(QLatin1Char('\n'));
     const QString prompt = QStringLiteral("%1\n\n%2\n\nProceed with GDB copy-on-write fork checkpoint on Rank %3?")
                                .arg(report.summary, detailPreview)
@@ -378,7 +379,7 @@ bool CheckpointDialog::createCheckpointNow(bool bypassConfirm) {
       return false;
     }
   }
-  if (!m_coordinator) return false;
+  if (!self || !m_coordinator) return false;
   const QString note = m_noteEdit ? m_noteEdit->text().trimmed() : QString();
   m_coordinator->createCheckpoint(m_focusedRank, note);
   if (m_noteEdit) m_noteEdit->clear();
@@ -387,6 +388,7 @@ bool CheckpointDialog::createCheckpointNow(bool bypassConfirm) {
 
 bool CheckpointDialog::restoreCheckpointWithConfirm(int rank, int checkpointId, bool bypassConfirm) {
   if (!m_coordinator) return false;
+  const QPointer<CheckpointDialog> self(this);
   if (!bypassConfirm && !property("gl_bypass_confirm").toBool()) {
     const auto ans = QMessageBox::warning(
         this, tr("Restore Process Checkpoint"),
@@ -397,12 +399,14 @@ bool CheckpointDialog::restoreCheckpointWithConfirm(int rank, int checkpointId, 
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (ans != QMessageBox::Yes) return false;
   }
+  if (!self || !m_coordinator) return false;
   m_coordinator->restoreCheckpoint(rank, checkpointId);
   return true;
 }
 
 bool CheckpointDialog::deleteCheckpointWithConfirm(int rank, int checkpointId, bool bypassConfirm) {
   if (!m_coordinator || checkpointId <= 0) return false;
+  const QPointer<CheckpointDialog> self(this);
   if (!bypassConfirm && !property("gl_bypass_confirm").toBool()) {
     const auto ans = QMessageBox::warning(
         this, tr("Delete Process Checkpoint"),
@@ -413,6 +417,7 @@ bool CheckpointDialog::deleteCheckpointWithConfirm(int rank, int checkpointId, b
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (ans != QMessageBox::Yes) return false;
   }
+  if (!self || !m_coordinator) return false;
   m_coordinator->deleteCheckpoint(rank, checkpointId);
   return true;
 }

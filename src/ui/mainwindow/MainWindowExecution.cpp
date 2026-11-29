@@ -95,10 +95,8 @@ void MainWindow::syncCoordinatorWithConfig() {
         m_coordinator->setTargetExecutionContext(args, wd.isEmpty() ? m_activeWorkspaceDir : wd);
     };
     if (m_coordinator && m_coordinator->activeEngineName() == desired) { pushExecutionContext(); return; }
-    if (m_coordinator) m_coordinator->disconnect();
-    delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr;
+    setCoordinator(nullptr);
     if (m_ownedCoordinator) { m_ownedCoordinator->terminateSession(); delete m_ownedCoordinator; m_ownedCoordinator = nullptr; }
-    m_coordinator = nullptr;
     m_ownedCoordinator = (desired == QStringLiteral("lldb-dap")) ? static_cast<IBackendCoordinator*>(new DapCoordinator(this))
                                                                  : static_cast<IBackendCoordinator*>(new gridlock::GdbRankCoordinator(this));
     setCoordinator(m_ownedCoordinator);
@@ -541,7 +539,15 @@ void MainWindow::syncTabBreakpointMetadata(SourceCodeView* view) const {
 
 /** @brief Safely shuts down live coordinators and disconnects signals before Qt destroys child docks. */
 MainWindow::~MainWindow() {
+    if (!m_isShuttingDown) shutdownActiveSessionSync();
     m_isClosing = true;
+    if (m_activeCompileProcess) {
+        if (m_activeCompileProcess->state() != QProcess::NotRunning) {
+            m_activeCompileProcess->kill();
+            m_activeCompileProcess->waitForFinished(250);
+        }
+        m_activeCompileProcess.clear();
+    }
     if (qApp) qApp->removeEventFilter(this);
     delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr;
     if (m_coordinator) QObject::disconnect(m_coordinator, nullptr, this, nullptr);
@@ -552,6 +558,7 @@ MainWindow::~MainWindow() {
     m_coordinator = nullptr; m_callStackDockWidget = nullptr; m_mpiDiagnosticsWidget = nullptr;
     m_gdbConsoleWidget = nullptr; m_variablesDockWidget = nullptr; m_serverRackView = nullptr;
     m_projectExplorerWidget = nullptr; m_editorTabManager = nullptr; m_pointerGraphDialog = nullptr;
+    m_arrayPlotDialog = nullptr; m_signalCatchpointDialog = nullptr; m_checkpointDialog = nullptr;
 }
 
 }  // namespace gridlock::ui

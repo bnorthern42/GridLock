@@ -14,6 +14,7 @@ inline const char* preloadTrackerCSource() {
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ static void  (*real_free)(void*) = NULL;
 static unsigned char g_boot_buf[65536];
 static size_t g_boot_off = 0;
 static volatile int g_init_state = 0;
+static __thread int g_in_init = 0;
 static __thread int g_in_hook = 0;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static PtrRec g_ptrs[PTR_SLOTS];
@@ -45,20 +47,33 @@ static uint64_t g_unsaved_delta = 0, g_last_flush_ms = 0;
 static int g_ever_flushed = 0;
 static int is_boot_ptr(const void* p) { const unsigned char* b = (const unsigned char*)p; return b >= g_boot_buf && b < (g_boot_buf + sizeof(g_boot_buf)); }
 static void* boot_alloc(size_t sz) {
+  if (sz > sizeof(g_boot_buf) - 32U) return NULL;
   size_t aligned = (sz + 15U) & ~((size_t)15U);
-  if (g_boot_off + aligned + 16U > sizeof(g_boot_buf)) return NULL;
-  ((size_t*)(g_boot_buf + g_boot_off))[0] = sz;
-  void* out = (void*)(g_boot_buf + g_boot_off + 16U);
-  g_boot_off += aligned + 16U; memset(out, 0, sz); return out;
+  size_t need = aligned + 16U;
+  size_t cur = __atomic_load_n(&g_boot_off, __ATOMIC_RELAXED);
+  for (;;) {
+    if (cur > sizeof(g_boot_buf) || need > sizeof(g_boot_buf) - cur) return NULL;
+    if (__atomic_compare_exchange_n(&g_boot_off, &cur, cur + need, 1, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+      ((size_t*)(g_boot_buf + cur))[0] = sz;
+      void* out = (void*)(g_boot_buf + cur + 16U);
+      memset(out, 0, sz);
+      return out;
+    }
+  }
 }
 static void resolve_real_funcs(void) {
   if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) == 2) return;
   int exp = 0;
   if (__atomic_compare_exchange_n(&g_init_state, &exp, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    g_in_init = 1;
     *(void**)(&real_malloc) = dlsym(RTLD_NEXT, "malloc"); *(void**)(&real_calloc) = dlsym(RTLD_NEXT, "calloc");
     *(void**)(&real_realloc) = dlsym(RTLD_NEXT, "realloc"); *(void**)(&real_free) = dlsym(RTLD_NEXT, "free");
+    g_in_init = 0;
     __atomic_store_n(&g_init_state, 2, __ATOMIC_RELEASE);
+    return;
   }
+  if (g_in_init) return;
+  while (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) != 2) { sched_yield(); }
 }
 static _Unwind_Reason_Code unwind_cb(struct _Unwind_Context* ctx, void* arg) {
   TraceState* st = (TraceState*)arg; uintptr_t ip = _Unwind_GetIP(ctx);
@@ -144,25 +159,40 @@ static void record_free(void* p) {
   pthread_mutex_unlock(&g_lock); g_in_hook = 0;
 }
 void* malloc(size_t sz) {
-  if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) != 2) { if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) == 1) return boot_alloc(sz); resolve_real_funcs(); }
+  if (g_in_init) return boot_alloc(sz);
+  if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) != 2) resolve_real_funcs();
+  if (!real_malloc) return boot_alloc(sz);
   void* p = real_malloc(sz); if (!g_in_hook && sz >= MIN_TRACK_BYTES) record_alloc(p, sz); return p;
 }
 void* calloc(size_t n, size_t sz) {
-  if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) != 2) { if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) == 1) return boot_alloc(n * sz); resolve_real_funcs(); }
+  if (g_in_init) return boot_alloc(n * sz);
+  if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) != 2) resolve_real_funcs();
+  if (!real_calloc) return boot_alloc(n * sz);
   void* p = real_calloc(n, sz); if (!g_in_hook && (uint64_t)n * (uint64_t)sz >= MIN_TRACK_BYTES) record_alloc(p, n * sz); return p;
 }
 void free(void* p) {
-  if (!p || is_boot_ptr(p)) return;
+  if (!p || is_boot_ptr(p) || g_in_init) return;
   if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) != 2) resolve_real_funcs();
+  if (!real_free) return;
   if (!g_in_hook) record_free(p); real_free(p);
 }
 void* realloc(void* old_p, size_t new_sz) {
+  if (g_in_init) {
+    void* np = boot_alloc(new_sz);
+    if (np && old_p && is_boot_ptr(old_p)) {
+      size_t osz = ((const size_t*)((const unsigned char*)old_p - 16U))[0];
+      memcpy(np, old_p, osz < new_sz ? osz : new_sz);
+    }
+    return np;
+  }
   if (is_boot_ptr(old_p)) {
-    resolve_real_funcs(); void* np = real_malloc(new_sz);
+    resolve_real_funcs();
+    void* np = real_malloc ? real_malloc(new_sz) : boot_alloc(new_sz);
     if (np && old_p) { size_t osz = ((const size_t*)((const unsigned char*)old_p - 16U))[0]; memcpy(np, old_p, osz < new_sz ? osz : new_sz); }
     return np;
   }
   if (__atomic_load_n(&g_init_state, __ATOMIC_ACQUIRE) != 2) resolve_real_funcs();
+  if (!real_realloc) return boot_alloc(new_sz);
   if (!g_in_hook && old_p) record_free(old_p);
   void* np = real_realloc(old_p, new_sz); if (!g_in_hook && np && new_sz >= MIN_TRACK_BYTES) record_alloc(np, new_sz); return np;
 }

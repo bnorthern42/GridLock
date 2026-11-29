@@ -22,7 +22,15 @@
 #include <QTimer>
 #include <QTreeView>
 
+#include <memory>
+
+#include "core/managers/ConfigManager.hpp"
+#include "core/plugins/PluginHostBridge.hpp"
 #include "ui/EditorTabManager.hpp"
+#include "ui/dialogs/debugger/CheckpointDialog.hpp"
+#include "ui/dialogs/graph/PointerGraphDialog.hpp"
+#include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
+#include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/SourceCodeView.hpp"
 #include "ui/widgets/ProjectExplorerWidget.hpp"
@@ -297,4 +305,158 @@ void TestMainWindowUI::testSplitTabBarsTabContextActionsAndProjectExplorerSplits
 
     tabMgr->setUnsavedPromptHandler(nullptr);
     mw.close();
+}
+
+void TestMainWindowUI::testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup() {
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevEngine = cfg.debuggerEngine();
+    struct EngineRestoreGuard {
+        gridlock::core::ConfigManager& cfg;
+        QString prev;
+        ~EngineRestoreGuard() { cfg.setDebuggerEngine(prev); }
+    } engineGuard{cfg, prevEngine};
+
+    // 1. Coordinator swap safety across modeless dialogs, VariablesDockWidget, and direct ~MainWindow().
+    {
+        cfg.setDebuggerEngine(QStringLiteral("gdb"));
+        auto mw = std::make_unique<gridlock::ui::MainWindow>();
+        mw->resize(1400, 860);
+        mw->show();
+        QApplication::processEvents();
+
+        mw->openPointerGraphVisualizer();
+        mw->openArrayPlotter();
+        mw->openProcessCheckpoints();
+        mw->openSignalsAndCatchpoints();
+        QApplication::processEvents();
+
+        auto* ptrGraph = mw->findChild<gridlock::ui::PointerGraphDialog*>();
+        auto* arrayPlot = mw->findChild<gridlock::ui::ArrayPlotDialog*>();
+        auto* checkpointDlg = mw->findChild<gridlock::ui::CheckpointDialog*>();
+        auto* varsDock = mw->findChild<gridlock::VariablesDockWidget*>();
+        QVERIFY(ptrGraph != nullptr);
+        QVERIFY(arrayPlot != nullptr);
+        QVERIFY(checkpointDlg != nullptr);
+        QVERIFY(varsDock != nullptr);
+
+        // Switch backend engine GDB -> LLDB-DAP -> GDB while dialogs and VariablesDockWidget remain open.
+        cfg.setDebuggerEngine(QStringLiteral("lldb-dap"));
+        mw->syncCoordinatorWithConfig();
+        QApplication::processEvents();
+
+        ptrGraph->setFocusedRank(0);
+        arrayPlot->setFocusedRank(0);
+        checkpointDlg->setFocusedRank(0);
+
+        cfg.setDebuggerEngine(QStringLiteral("gdb"));
+        mw->syncCoordinatorWithConfig();
+        QApplication::processEvents();
+
+        ptrGraph->setFocusedRank(0);
+        arrayPlot->setFocusedRank(0);
+        checkpointDlg->setFocusedRank(0);
+
+        // Guarded CheckpointDialog operations when coordinator is cleared (D-107).
+        checkpointDlg->setCoordinator(nullptr);
+        QVERIFY(!checkpointDlg->createCheckpointNow(true));
+        QVERIFY(!checkpointDlg->restoreCheckpointWithConfirm(0, 1, true));
+        QVERIFY(!checkpointDlg->deleteCheckpointWithConfirm(0, 1, true));
+
+        // Destroy MainWindow directly without closeEvent() to verify ~MainWindow() runs
+        // shutdownActiveSessionSync() before releasing m_ownedCoordinator (D-006).
+        mw.reset();
+        QApplication::processEvents();
+    }
+
+    // 2. Split-pane CSV preview cleanup (D-105, D-106) and secondary-pane file deletion (D-248).
+    {
+        QTemporaryDir tmpWs;
+        QVERIFY(tmpWs.isValid());
+        const QString alphaPath = tmpWs.filePath(QStringLiteral("alpha.cpp"));
+        const QString secOnlyPath = tmpWs.filePath(QStringLiteral("secondary_only.cpp"));
+        const QString csvPath = tmpWs.filePath(QStringLiteral("big_preview.csv"));
+        QVERIFY(writeSampleCpp(alphaPath, QStringLiteral("alpha")));
+        QVERIFY(writeSampleCpp(secOnlyPath, QStringLiteral("secondary_only")));
+
+        {
+            QFile csvFile(csvPath);
+            QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+            csvFile.write("rank,step,residual,energy\n");
+            const QByteArray row = "0,1000,1.23456789e-05,98765.43210987\n";
+            const qint64 targetBytes = gridlock::ui::EditorTabManager::kLargeCsvPreviewThresholdBytes + 8192;
+            while (csvFile.size() < targetBytes) {
+                csvFile.write(row);
+            }
+            csvFile.close();
+        }
+
+        gridlock::ui::MainWindow mw;
+        mw.resize(1400, 860);
+        mw.show();
+        QApplication::processEvents();
+
+        auto* tabMgr = mw.editorTabManager();
+        auto* explorer = mw.projectExplorerWidget();
+        QVERIFY(tabMgr != nullptr && explorer != nullptr);
+        tabMgr->clearAllTabs();
+        QVERIFY(mw.switchWorkspaceDirectory(tmpWs.path()));
+        QApplication::processEvents();
+
+        auto* primaryTabs = tabMgr->primaryTabWidget();
+        auto* secondaryTabs = tabMgr->secondaryTabWidget();
+        QVERIFY(primaryTabs != nullptr && secondaryTabs != nullptr);
+
+        QVERIFY(tabMgr->openFile(alphaPath) != nullptr);
+        // Large CSV opens in CsvTablePreviewWidget (openFile returns nullptr for preview-only tabs).
+        QCOMPARE(tabMgr->openFile(csvPath), static_cast<gridlock::ui::SourceCodeView*>(nullptr));
+        QVERIFY(tabMgr->hasOpenPreviewTab(csvPath));
+        QCOMPARE(primaryTabs->count(), 2);
+
+        // Move CSV preview tab to secondary split, focus via openFile(), then close secondary tab (D-105).
+        const int csvPrimaryIdx = primaryTabs->count() - 1;
+        QVERIFY(tabMgr->moveTabToOtherSplit(primaryTabs, csvPrimaryIdx));
+        QVERIFY(tabMgr->isSplitActive());
+        QCOMPARE(secondaryTabs->count(), 1);
+        QCOMPARE(tabMgr->openFile(csvPath), static_cast<gridlock::ui::SourceCodeView*>(nullptr));
+        QCOMPARE(tabMgr->focusedPane(), gridlock::ui::EditorTabManager::SplitPane::Secondary);
+
+        QVERIFY(tabMgr->closeTabInPane(secondaryTabs, 0));
+        QApplication::processEvents();
+        QVERIFY(!tabMgr->hasOpenPreviewTab(csvPath));
+        QVERIFY(!tabMgr->isSplitActive());
+
+        // Reopen CSV preview, move to secondary split again, and close via closeSplit() (D-106).
+        QCOMPARE(tabMgr->openFile(csvPath), static_cast<gridlock::ui::SourceCodeView*>(nullptr));
+        QVERIFY(tabMgr->hasOpenPreviewTab(csvPath));
+        QVERIFY(tabMgr->moveTabToOtherSplit(primaryTabs, primaryTabs->count() - 1));
+        QVERIFY(tabMgr->isSplitActive());
+        tabMgr->closeSplit();
+        QApplication::processEvents();
+        QVERIFY(!tabMgr->hasOpenPreviewTab(csvPath));
+        QVERIFY(!tabMgr->isSplitActive());
+
+        // Open a file exclusively in the secondary split and verify fileDeleted closes it (D-248).
+        auto* secView = tabMgr->openFileInSplit(secOnlyPath, Qt::Horizontal);
+        QVERIFY(secView != nullptr && tabMgr->isSplitActive());
+        QVERIFY(tabMgr->openViews().contains(secView));
+        emit explorer->fileDeleted(secOnlyPath);
+        QApplication::processEvents();
+        QVERIFY(tabMgr->viewsForFile(secOnlyPath).isEmpty());
+        QVERIFY(!tabMgr->isSplitActive());
+
+        mw.close();
+    }
+
+    // 3. PluginHostBridge destructor reclaims unfreed host-owned allocations (D-103).
+    {
+        gridlock::core::plugins::PluginHostBridge bridge;
+        gridlock::core::plugins::PluginBindingContext ctx;
+        ctx.bridge = &bridge;
+        ctx.pluginId = QStringLiteral("test.reclaim.dtor");
+        const GridLockHostApi api = bridge.makeHostApi(&ctx);
+        void* block = api.alloc_bytes(api.host_ctx, 64u);
+        QVERIFY(block != nullptr);
+        QCOMPARE(bridge.liveAllocationCount(), 1);
+        // Intentionally leave `block` allocated so ~PluginHostBridge() reclaims it cleanly.
+    }
 }

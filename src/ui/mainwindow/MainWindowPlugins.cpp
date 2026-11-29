@@ -618,8 +618,8 @@ void MainWindow::initializePluginSubsystem() {
     if (m_editorTabManager) for (SourceCodeView* v : m_editorTabManager->openViews()) syncAnnotationsForView(v);
   };
 
-  connect(bridge, &gridlock::core::plugins::PluginHostBridge::registeredActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu);
-  connect(bridge, &gridlock::core::plugins::PluginHostBridge::menuActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu);
+  connect(bridge, &gridlock::core::plugins::PluginHostBridge::registeredActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
+  connect(bridge, &gridlock::core::plugins::PluginHostBridge::menuActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
   connect(m_pluginManager, &gridlock::core::plugins::PluginManager::pluginsChanged, this,
           [this, restartNotice, noticeLbl, enqueueConsoleLine, reconcilePluginUiState]() {
             rebuildToolsPluginsMenu(); reconcilePluginUiState();

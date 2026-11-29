@@ -47,11 +47,14 @@
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
 #include "../GdbConsoleWidget.hpp"
+#include "../dialogs/debugger/CheckpointDialog.hpp"
+#include "../dialogs/debugger/SignalCatchpointDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/project/ProjectSettingsDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
+#include "../docks/CallStackDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
@@ -140,7 +143,38 @@ void MainWindow::executeCommand(std::unique_ptr<gridlock::core::commands::IDebug
 
 /** @brief Attaches a backend coordinator (GDB or DAP) and establishes signal routes. */
 void MainWindow::setCoordinator(IBackendCoordinator* coord) {
+    if (m_coordinator == coord) {
+        if (m_coordinator) {
+            if (m_coordinator->getProcessCount() > 0) {
+                m_debugSessionActive = true;
+                if (m_expressionEvaluatorWidget) {
+                    m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->getProcessCount());
+                }
+            }
+            if (!m_isShuttingDown && !m_isClosing) {
+                updateDebugToolbarState();
+                syncExecutionScopeUi();
+            }
+            if (m_arrayPlotDialog) m_arrayPlotDialog->setCoordinator(m_coordinator);
+            if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(m_coordinator);
+            if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(m_coordinator);
+            if (m_checkpointDialog) m_checkpointDialog->setCoordinator(m_coordinator);
+        }
+        return;
+    }
     if (m_deadlockAnalyzer) { delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr; }
+    if (m_coordinator) {
+        for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_variablesDockWidget), static_cast<QObject*>(m_callStackDockWidget),
+                               static_cast<QObject*>(m_disassemblyView), static_cast<QObject*>(m_memView), static_cast<QObject*>(m_registerView),
+                               static_cast<QObject*>(m_differentialGrid), static_cast<QObject*>(m_arrayPlotDialog), static_cast<QObject*>(m_pointerGraphDialog),
+                               static_cast<QObject*>(m_gdbConsoleWidget), static_cast<QObject*>(m_expressionEvaluatorWidget),
+                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog)}) {
+            if (child) {
+                QObject::disconnect(m_coordinator, nullptr, child, nullptr);
+                QObject::disconnect(child, nullptr, m_coordinator, nullptr);
+            }
+        }
+    }
     m_coordinator = coord;
     if (m_coordinator) {
         connect(m_coordinator, &QObject::destroyed, this, [this, coord](QObject*) {
@@ -178,8 +212,12 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         });
     }
 
-    // Connect variable inspection dock and polymorphic live DeadlockAnalyzer across GDB and DAP.
+    // Forward the new coordinator (or nullptr) to all persistent docks and modeless inspection dialogs.
     if (m_variablesDockWidget) m_variablesDockWidget->setCoordinator(m_coordinator);
+    if (m_arrayPlotDialog) m_arrayPlotDialog->setCoordinator(m_coordinator);
+    if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(m_coordinator);
+    if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(m_coordinator);
+    if (m_checkpointDialog) m_checkpointDialog->setCoordinator(m_coordinator);
     if (m_expressionEvaluatorWidget && m_coordinator && m_coordinator->getProcessCount() > 0)
         m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->getProcessCount());
     if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
@@ -357,6 +395,13 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     m_isClosing = true;
     if (qApp) qApp->removeEventFilter(this);
     if (m_telemetryTimer) m_telemetryTimer->stop();
+    if (m_activeCompileProcess) {
+        if (m_activeCompileProcess->state() != QProcess::NotRunning) {
+            m_activeCompileProcess->kill();
+            m_activeCompileProcess->waitForFinished(250);
+        }
+        m_activeCompileProcess.clear();
+    }
     for (auto* t : findChildren<QTimer*>()) if (t) t->stop();
     if (m_memView && m_memView->isPoppedOut()) m_memView->setPoppedOut(false);
     if (!m_activeWorkspaceDir.isEmpty()) {

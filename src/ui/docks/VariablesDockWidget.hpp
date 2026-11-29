@@ -11,6 +11,7 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QMap>
+#include <QPointer>
 #include <QSortFilterProxyModel>
 #include <QString>
 #include <QTreeView>
@@ -155,7 +156,7 @@ private:
      */
     void setupUi();
 
-    ::IBackendCoordinator* m_coordinator{nullptr};   ///< Attached backend coordinator.
+    QPointer<::IBackendCoordinator> m_coordinator;    ///< Attached backend coordinator.
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge{nullptr}; ///< Optional plugin host bridge.
     VariableTreeModel* m_model{nullptr};              ///< Source hierarchical variable model.
     QSortFilterProxyModel* m_proxyModel{nullptr};     ///< Recursive case-insensitive filter & sort proxy.

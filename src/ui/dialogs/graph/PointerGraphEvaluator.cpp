@@ -49,19 +49,19 @@ QString buildBackendChildQueryExpr(const QString& nodeExpr,
 
 void PointerGraphDialog::setCoordinator(::IBackendCoordinator* coordinator) {
   if (m_coordinator == coordinator) return;
-  if (m_coordinator) disconnect(m_coordinator, nullptr, this, nullptr);
+  if (m_coordinator) disconnect(m_coordinator.data(), nullptr, this, nullptr);
   m_coordinator = coordinator;
   if (m_coordinator) {
-    connect(m_coordinator, &IBackendCoordinator::variableChildrenUpdated,
+    connect(m_coordinator.data(), &IBackendCoordinator::variableChildrenUpdated,
             this, &PointerGraphDialog::onVariableChildrenUpdated, Qt::UniqueConnection);
-    if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+    if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
       connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
               [this](int rankId, const gridlock::RankState& state) {
                 if (rankId == m_focusedRank && state.currentState == QLatin1String("stopped")) {
                   onTargetStopped(rankId);
                 }
               });
-    } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
+    } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
       connect(dap, &DapCoordinator::executionStopped, this,
               [this](int rankId, const QString&) {
                 if (rankId == m_focusedRank) onTargetStopped(rankId);

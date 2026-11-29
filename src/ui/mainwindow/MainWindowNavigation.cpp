@@ -106,20 +106,23 @@ void MainWindow::loadSourceFile(const QString& filePath) {
         connect(m_projectExplorerWidget, &ProjectExplorerWidget::fileRenamed, this,
                 [this](const QString& oldPath, const QString& newPath) {
                     if (m_editorTabManager) {
-                        if (auto* v = m_editorTabManager->getSourceCodeViewForFile(oldPath)) {
-                            const int idx = m_editorTabManager->indexOf(v);
-                            if (idx >= 0) emit m_editorTabManager->tabCloseRequested(idx);
-                            loadSourceFile(newPath);
+                        const auto views = m_editorTabManager->viewsForFile(oldPath);
+                        bool hadPrimary = false;
+                        bool hadSecondary = false;
+                        for (SourceCodeView* v : views) {
+                            if (m_editorTabManager->primaryTabWidget() && m_editorTabManager->primaryTabWidget()->indexOf(v) >= 0) hadPrimary = true;
+                            if (m_editorTabManager->secondaryTabWidget() && m_editorTabManager->secondaryTabWidget()->indexOf(v) >= 0) hadSecondary = true;
+                        }
+                        if (m_editorTabManager->closeTabsForFile(oldPath)) {
+                            if (hadPrimary || !hadSecondary) loadSourceFile(newPath);
+                            if (hadSecondary) m_editorTabManager->openFileInSplit(newPath, m_editorTabManager->splitOrientation());
                         }
                     }
                 });
         connect(m_projectExplorerWidget, &ProjectExplorerWidget::fileDeleted, this,
                 [this](const QString& path) {
                     if (m_editorTabManager) {
-                        if (auto* v = m_editorTabManager->getSourceCodeViewForFile(path)) {
-                            const int idx = m_editorTabManager->indexOf(v);
-                            if (idx >= 0) emit m_editorTabManager->tabCloseRequested(idx);
-                        }
+                        (void)m_editorTabManager->closeTabsForFile(path);
                     }
                 });
     }
@@ -156,10 +159,8 @@ void MainWindow::openPreferences() {
             m_terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
         }
         if (m_editorTabManager) {
-            for (int i = 0; i < m_editorTabManager->count(); ++i) {
-                if (auto* view = qobject_cast<SourceCodeView*>(m_editorTabManager->widget(i))) {
-                    view->reloadStyle();
-                }
+            for (SourceCodeView* view : m_editorTabManager->openViews()) {
+                if (view) view->reloadStyle();
             }
         }
         if (m_registerView) m_registerView->update();

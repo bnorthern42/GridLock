@@ -534,7 +534,11 @@ void SourceCodeView::refreshGitDiffGutter() {
     QThreadPool::globalInstance()->start([self, seq, filePath, bufferText, dirty]() {
         const QString diff = computeUnifiedGitDiffForBuffer(filePath, bufferText, dirty);
         const auto states = diff.isEmpty() ? QHash<int, GitLineState>{} : parseUnifiedGitDiff(diff);
-        if (self) QMetaObject::invokeMethod(self, [self, seq, states]() { if (self && self->m_gitDiffSeq.load() == seq) self->setGitLineStates(states); }, Qt::QueuedConnection);
+        if (QCoreApplication* app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(app, [self, seq, states]() {
+                if (self && self->m_gitDiffSeq.load() == seq) self->setGitLineStates(states);
+            }, Qt::QueuedConnection);
+        }
     });
 }
 
