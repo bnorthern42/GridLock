@@ -12,6 +12,7 @@
 #include "KeybindingsSettingsPage.hpp"
 #include "PluginSettingsPage.hpp"
 #include "TerminalDocsetsPages.hpp"
+#include "ToolbarSettingsPage.hpp"
 
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -70,7 +71,6 @@ protected:
 private:
     void setupSidebar();
     void setupPages();
-    QWidget* createToolbarSettingsPage(QWidget* parent);
     void setupButtonBox();
     void applyDialogThemeChrome();
     void refreshSidebarIcons();
@@ -91,10 +91,7 @@ private:
     DocsetSettingsPage* m_docsetPage = nullptr;
     TerminalSettingsPage* m_terminalPage = nullptr;
     PluginSettingsPage* m_pluginPage = nullptr;
-    QWidget* m_toolbarPage = nullptr;
-    QListWidget* m_toolbarLayoutList = nullptr;
-    QComboBox* m_toolbarHiddenCombo = nullptr;
-    QPushButton* m_toolbarAddHiddenBtn = nullptr;
+    ToolbarSettingsPage* m_toolbarPage = nullptr;
     QComboBox* m_searchPopupSizeCombo = nullptr;
     QCheckBox* m_menuBarWindowControlsCheck = nullptr;
 };

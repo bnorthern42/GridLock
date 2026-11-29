@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `ae35661` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 18 Completed (`[x]`) | 7 Open Items (`[ ]`)** (`1 High`, `4 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 53 Completed (`[x]`) | 10 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `f3b645d` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 18 Completed (`[x]`) | 7 Open Items (`[ ]`)** (`1 High`, `4 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 13 Completed (`[x]`) | 2 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`5` completed, `1` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 54 Completed (`[x]`) | 9 Remaining (`[ ]`)**. `1` pre-existing C++ file remains above the `800`-line `agent.md` ceiling (`PointerGraphLayout.cpp`, down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -26,20 +26,20 @@
 
 Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ceiling: strictly `< 800` lines).
 
-### Files Exceeding the `800`-Line Ceiling (4 Remaining, 7 Resolved)
+### Files Exceeding the `800`-Line Ceiling (1 Remaining, 10 Resolved)
 
 | Lines | File | Status / Recommended Decomposition |
 | :---: | :--- | :--- |
 | **921** | `src/ui/dialogs/graph/PointerGraphLayout.cpp` | Open: split Sugiyama rank/crossing-reduction pass from edge routing & SVG/QPainter geometry helpers |
 | ~~907~~ **787** | `src/core/lsp/ClangdLspClient.cpp` | **Resolved (`8cb4033`, `330bded`, `d0c254e`)**: extracted `JsonRpcFramer.hpp` and `ClangdLspScopeAnalyzer.hpp`, unified `LspCoordinator` lifecycle, added crash-restart backoff, and relocated to `src/core/lsp/` |
 | ~~880~~ **651** | `src/ui/views/SourceCodeView.hpp` | **Resolved**: extracted `SourceCodeTypes.hpp` and out-of-line gutter/diff/breakpoint helpers into `SourceCodeViewGutter.cpp` |
-| ~~865~~ **742** | `tests/ui/test_ui_aux.cpp` | **Resolved**: extracted build-preflight, toolbar, and progressive-disclosure workflow tests into `tests/ui/test_ui_workflows.cpp` |
-| ~~857~~ **688** | `tests/ui/test_ui.cpp` | **Resolved**: extracted workflow test cases into `tests/ui/test_ui_workflows.cpp` |
+| ~~865~~ **758** | `tests/ui/test_ui_aux.cpp` | **Resolved**: extracted build-preflight, toolbar, and progressive-disclosure workflow tests into `tests/ui/test_ui_workflows.cpp` |
+| ~~857~~ **797** | `tests/ui/test_ui.cpp` | **Resolved**: extracted workflow test cases into `tests/ui/test_ui_workflows.cpp` |
 | ~~854~~ **686** | `src/core/lsp/ClangdLspNavigation.cpp` | **Resolved (`330bded`)**: extracted stateless path, hover markdown, `WorkspaceEdit`, and lexical helpers into `ClangdLspTextHelpers.hpp` and relocated to `src/core/lsp/` |
 | ~~836~~ **785** | `src/ui/views/DisassemblyAnalysis.cpp` | **Resolved (`aeefa13`)**: moved startup listing and CFG viewport alignment helpers to `DisassemblyView.cpp` |
 | ~~833~~ **770** | `tests/hpc/test_coordinator.cpp` | **Resolved (`8db875a`)**: compacted verbose boilerplate below the `800`-line ceiling while adding stripped/OpenMP/Fortran/`solib-event` stop coverage |
-| ~~813~~ **759** | `src/core/models/VariableTreeModel.cpp` | **Resolved**: replaced regex varobj parsers and duplicate index lambda with `gridlock::mi` balanced tuple helpers |
-| **811** | `src/core/managers/ThemeManager.cpp` | Open: split built-in palette definitions (`ThemePalettes.cpp`) from QSS template rendering/caching |
+| ~~813~~ **584** | `src/core/models/VariableTreeModel.cpp` | **Resolved**: routed GDB varobj responses through `GdbMiParser` and `IBackendCoordinator` signals and extracted `VariableFormatters.hpp` |
+| ~~811~~ **204** | `src/core/managers/ThemeManager.cpp` | **Resolved**: extracted built-in theme palettes, metadata, and QSS overlay templates into `src/core/managers/ThemePalettes.{hpp,cpp}` |
 | ~~807~~ **423** | `src/ui/dialogs/project/ProjectSettingsDialog.cpp` | **Resolved (`f1a535c`)**: unbundled `NewProjectDialog` and `AboutDialog` into dedicated files and removed the superseded duplicate `AttachProcessDialog` |
 
 ### Files Approaching the Ceiling (`650` to `799` Lines: Current Watchlist)
@@ -382,10 +382,10 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - **Rationale:** Both files exceed the `800`-line ceiling (`921` and `836` lines) specifically because pure graph/CFG layout algorithms live in the same translation unit as interactive `QPainter`/`QGraphicsScene`/`QMenu` widget code.
   - **Target Layout:** Move `PointerGraphNodeItem` (`lines 171-744`) into `src/ui/dialogs/graph/PointerGraphNodeItem.{hpp,cpp}` while keeping pure Sugiyama DAG layout and cycle/alias analysis in `PointerGraphLayout.{hpp,cpp}`; similarly extract pure disassembly parsing and basic-block graph construction into `DisassemblyCfgBuilder.{hpp,cpp}` separate from `DisassemblyView`'s `QGraphicsScene` view layer.
 
-- [ ] **Extract inline `ToolbarSettingsPage` from `PreferencesDialog.cpp`, static theme palettes from `ThemeManager.cpp`, and raw MI scraping from `VariableTreeModel.cpp`**:
-  - **Citations:** `src/ui/dialogs/preferences/PreferencesDialog.cpp:313-434` (`createToolbarSettingsPage` embedded inline inside the dialog shell coordinator while all other 10 sidebar categories live in dedicated `*SettingsPage` classes); `src/core/managers/ThemeManager.cpp:66-570` (`~500` lines of static palette tables and QSS overlay templates mixed with runtime `QApplication` cache/theme switching at `lines 572-811`); and `src/core/models/VariableTreeModel.cpp:40-43,575-800` (direct `dynamic_cast<GdbRankCoordinator*>` + raw `gdbOutputReceived` MI string parsing inside a `QAbstractItemModel` alongside `DapCoordinator` JSON slots at `lines 321-470`).
-  - **Rationale:** Keeping one settings page inline inside `PreferencesDialog.cpp` breaks symmetry with the other 10 `*SettingsPage` units; mixing static palette catalogs with QSS application pushes `ThemeManager.cpp` past `800` lines (`811`); and parsing raw GDB/MI strings directly inside `VariableTreeModel.cpp` (`813` lines) bypasses `GdbMiParser` and couples a core Qt data model to concrete GDB/DAP coordinator classes.
-  - **Target Layout:** Extract `src/ui/dialogs/preferences/ToolbarSettingsPage.{hpp,cpp}`, split built-in theme palettes/overlays into `src/core/managers/ThemePalettes.{hpp,cpp}`, and route GDB `-var-*` replies through `GdbMiParser` + `IBackendCoordinator` signals (plus `VariableFormatters.hpp`) so `VariableTreeModel` depends solely on `IBackendCoordinator`.
+- [x] **Extract inline `ToolbarSettingsPage` from `PreferencesDialog.cpp`, static theme palettes from `ThemeManager.cpp`, and raw MI scraping from `VariableTreeModel.cpp`** (Completed):
+  - Extracted `createToolbarSettingsPage()` and toolbar layout staging/apply state out of `src/ui/dialogs/preferences/PreferencesDialog.cpp` (`524` -> `383` lines) into `src/ui/dialogs/preferences/ToolbarSettingsPage.{hpp,cpp}` (`57` / `234` lines).
+  - Extracted static built-in theme palettes, metadata, and workstation chrome QSS overlay templates out of `src/core/managers/ThemeManager.cpp` (`811` -> `204` lines) into `src/core/managers/ThemePalettes.{hpp,cpp}` (`30` / `388` lines).
+  - Routed GDB `-stack-list-variables`, `-var-create`, `-var-list-children`, `-var-delete`, and tokenized `&symbol` address evaluations through `GdbMiParser.{hpp,cpp}` and `IBackendCoordinator` virtual methods/signals (plus `src/core/models/VariableFormatters.hpp` and DAP `dapLocalsUpdated`/`dapScopesUpdated` forwarding), eliminating `GdbRankCoordinator`/`DapCoordinator` includes and `dynamic_cast`s from `src/core/models/VariableTreeModel.cpp` (`759` -> `584` lines).
 
 ---
 

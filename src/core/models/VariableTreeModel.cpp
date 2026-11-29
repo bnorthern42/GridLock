@@ -3,8 +3,9 @@
  * @brief Implementation of the dual-protocol (GDB/MI & LLDB-DAP) hierarchical variable model.
  *
  * Manages lazy tree population for local variables, struct members, and pointers
- * across MPI ranks. Tracks previous step values to highlight mutated variables
- * in the Variables dock and automatically resolves aggregate struct addresses.
+ * across MPI ranks via `IBackendCoordinator` signals and `GdbMiParser` helpers.
+ * Tracks previous step values to highlight mutated variables in the Variables dock
+ * and automatically resolves aggregate struct addresses.
  */
 
 #include "VariableTreeModel.hpp"
@@ -15,62 +16,52 @@
 #include <QFont>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QRegularExpression>
 
-#include "../hpc/dap/DapCoordinator.hpp"
-#include "../hpc/gdb/GdbMiParser.hpp"
-#include "../hpc/gdb/GdbRankCoordinator.hpp"
 #include "../hpc/IBackendCoordinator.hpp"
+#include "../hpc/gdb/GdbMiParser.hpp"
+#include "VariableFormatters.hpp"
 
 namespace gridlock {
 
-/**
- * @brief Constructs a VariableTreeModel and attaches signal listeners to the active backend.
- * @param coordinator Active GDB/MI or LLDB-DAP backend coordinator.
- * @param parent Optional owning QObject parent.
- */
 VariableTreeModel::VariableTreeModel(IBackendCoordinator* coordinator, QObject* parent)
     : QAbstractItemModel(parent), m_coordinator(coordinator), m_currentRankId(-1) {
-    // Initialize the invisible root container node.
     m_rootNode = std::make_unique<VariableNode>();
     if (m_coordinator) {
-        // Subscribe to backend-agnostic lazy struct/container child expansion updates.
         connect(m_coordinator, &IBackendCoordinator::variableChildrenUpdated,
                 this, &VariableTreeModel::onVariableChildrenUpdated);
-        // Connect GDB/MI raw output stream when backed by GdbRankCoordinator.
-        if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-            connect(gdb, &gridlock::GdbRankCoordinator::gdbOutputReceived,
-                    this, &VariableTreeModel::handleGdbOutput);
-        }
-        // Connect structured scopes, variables, and stop-location signals when backed by DapCoordinator.
-        if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
-            connect(dap, &DapCoordinator::localsUpdated, this, &VariableTreeModel::onLocalsUpdated);
-            connect(dap, &DapCoordinator::scopesUpdated, this, &VariableTreeModel::onScopesUpdated);
-            connect(dap, &DapCoordinator::locationChanged, this, [this](int rankId, const QString&, int) {
-                if (m_currentRankId == rankId || m_currentRankId == -1) {
-                    loadLocals(rankId);
-                }
-            });
-        }
+        connect(m_coordinator, &IBackendCoordinator::stackVariableNamesListed,
+                this, &VariableTreeModel::onStackVariableNamesListed);
+        connect(m_coordinator, &IBackendCoordinator::variableObjectCreated,
+                this, &VariableTreeModel::onVariableObjectCreated);
+        connect(m_coordinator, &IBackendCoordinator::variableObjectChildrenListed,
+                this, &VariableTreeModel::onVariableObjectChildrenListed);
+        connect(m_coordinator, &IBackendCoordinator::tokenizedAddressEvaluated,
+                this, &VariableTreeModel::onTokenizedAddressEvaluated);
+        connect(m_coordinator, &IBackendCoordinator::dapLocalsUpdated,
+                this, &VariableTreeModel::onLocalsUpdated);
+        connect(m_coordinator, &IBackendCoordinator::dapScopesUpdated,
+                this, &VariableTreeModel::onScopesUpdated);
+        connect(m_coordinator, &IBackendCoordinator::locationChanged,
+                this, [this](int rankId, const QString&, int) {
+                    if (!m_coordinator ||
+                        m_coordinator->activeEngineName() != QLatin1String("lldb-dap")) {
+                        return;
+                    }
+                    if (m_currentRankId == rankId || m_currentRankId == -1) {
+                        loadLocals(rankId);
+                    }
+                });
     }
 }
 
-/**
- * @brief Destroys the model after deleting any live backend variable objects.
- */
 VariableTreeModel::~VariableTreeModel() {
-    // Release any live backend variable objects before destruction.
     clear();
 }
 
-/**
- * @brief Creates a QModelIndex for the specified child row and column under parent.
- */
 QModelIndex VariableTreeModel::index(int row, int column, const QModelIndex& parent) const {
     if (!hasIndex(row, column, parent)) {
         return QModelIndex();
     }
-    // Look up the parent VariableNode and bind the child pointer into the QModelIndex internalPointer.
     VariableNode* parentNode = getNode(parent);
     if (row >= 0 && row < static_cast<int>(parentNode->children.size())) {
         return createIndex(row, column, parentNode->children[row].get());
@@ -78,21 +69,16 @@ QModelIndex VariableTreeModel::index(int row, int column, const QModelIndex& par
     return QModelIndex();
 }
 
-/**
- * @brief Computes the parent QModelIndex for a given child index in the variable hierarchy.
- */
 QModelIndex VariableTreeModel::parent(const QModelIndex& child) const {
     if (!child.isValid()) {
         return QModelIndex();
     }
     VariableNode* childNode = getNode(child);
     VariableNode* parentNode = childNode->parent;
-    // Top-level variables have m_rootNode as their parent and report an invalid QModelIndex.
     if (parentNode == m_rootNode.get() || !parentNode) {
         return QModelIndex();
     }
 
-    // Locate parentNode's row index within its own parent (grandParent) children vector.
     VariableNode* grandParent = parentNode->parent;
     int row = 0;
     for (size_t i = 0; i < grandParent->children.size(); ++i) {
@@ -104,17 +90,11 @@ QModelIndex VariableTreeModel::parent(const QModelIndex& child) const {
     return createIndex(row, 0, parentNode);
 }
 
-/**
- * @brief Returns the number of direct child variables under the specified parent node.
- */
 int VariableTreeModel::rowCount(const QModelIndex& parent) const {
     VariableNode* node = getNode(parent);
     return static_cast<int>(node->children.size());
 }
 
-/**
- * @brief Returns true if the node has either already-loaded children or pending remote children.
- */
 bool VariableTreeModel::hasChildren(const QModelIndex& parent) const {
     VariableNode* node = getNode(parent);
     if (!node) {
@@ -126,25 +106,16 @@ bool VariableTreeModel::hasChildren(const QModelIndex& parent) const {
     if (!node->children.empty()) {
         return true;
     }
-    // Collapse empty leaf indicators once an expansion attempt confirmed zero children.
     if (node->childrenLoaded) {
         return false;
     }
-    // Report true for {...} structs, classes, and containers before lazy child resolution.
     return isCompositeVariable(node);
 }
 
-/**
- * @brief Returns the fixed number of columns (3: Name, Value, Type).
- */
 int VariableTreeModel::columnCount(const QModelIndex& /*parent*/) const {
-    // Column 0: Name, Column 1: Value, Column 2: Type.
     return 3;
 }
 
-/**
- * @brief Supplies display strings, monospace fonts, alignment, and mutation highlight colors.
- */
 QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid()) {
         return QVariant();
@@ -169,15 +140,11 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
         const bool mutated = m_previousValues.contains(key) && m_previousValues.value(key) != node->value;
         if (role == Qt::BackgroundRole) return mutated ? QVariant(QColor("#f38ba8")) : QVariant();
         if (role == Qt::ForegroundRole) return mutated ? QVariant(QColor("#1e1e2e")) : QVariant();
-        QString tip = QStringLiteral("%1 : %2\nValue: %3")
-                          .arg(key, node->type.isEmpty() ? QStringLiteral("<unknown>") : node->type, node->value);
-        if (mutated) tip += QStringLiteral("\nPrevious: %1").arg(m_previousValues.value(key));
-        return tip;
+        return models::formatVariableTooltip(key, node->type, node->value, mutated, m_previousValues.value(key));
     }
     return QVariant();
 }
 
-/** @brief Enables `Qt::ItemIsEditable` on scalar/enum/pointer leaf value cells (column 1). */
 Qt::ItemFlags VariableTreeModel::flags(const QModelIndex& index) const {
     if (!index.isValid()) return Qt::NoItemFlags;
     Qt::ItemFlags f = QAbstractItemModel::flags(index);
@@ -188,7 +155,6 @@ Qt::ItemFlags VariableTreeModel::flags(const QModelIndex& index) const {
     return f;
 }
 
-/** @brief Commits an inline leaf variable edit and dispatches `variableEditRequested` / `writeVariableValue`. */
 bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value, int role) {
     if (!index.isValid() || index.column() != 1 || role != Qt::EditRole) return false;
     VariableNode* node = getNode(index);
@@ -206,9 +172,6 @@ bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value,
     return true;
 }
 
-/**
- * @brief Returns horizontal column header labels for the Variables tree view.
- */
 QVariant VariableTreeModel::headerData(int section, Qt::Orientation orientation, int role) const {
     if (orientation == Qt::Horizontal && role == Qt::DisplayRole) {
         if (section == 0) return "Name";
@@ -218,22 +181,15 @@ QVariant VariableTreeModel::headerData(int section, Qt::Orientation orientation,
     return QVariant();
 }
 
-/**
- * @brief Determines whether expanding parent requires an asynchronous backend child query.
- */
 bool VariableTreeModel::canFetchMore(const QModelIndex& parent) const {
     if (!parent.isValid()) {
         return false;
     }
-    // Allow lazy child expansion for composite nodes not yet fetched or in flight.
     VariableNode* node = getNode(parent);
     return node && node != m_rootNode.get() && isCompositeVariable(node) && !node->childrenLoaded &&
            !m_pendingChildFetches.contains(node);
 }
 
-/**
- * @brief Issues an asynchronous varobj, DAP `variables`, or generic expression child query.
- */
 void VariableTreeModel::fetchMore(const QModelIndex& parent) {
     if (!parent.isValid()) {
         return;
@@ -243,22 +199,16 @@ void VariableTreeModel::fetchMore(const QModelIndex& parent) {
         m_pendingChildFetches.contains(node)) {
         return;
     }
-    // Record in-flight state to prevent duplicate fetches without prematurely setting childrenLoaded.
     m_pendingChildFetches.insert(node);
-    if (!node->varobjName.isEmpty()) {
-        if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-            gdb->writeCmd(m_currentRankId,
-                          QString("-var-list-children --all-values %1\n").arg(node->varobjName));
-            return;
-        }
-    }
-    if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
-        if (node->variablesReference > 0) {
-            dap->requestVariables(m_currentRankId, node->variablesReference);
-            return;
-        }
-    }
     if (m_coordinator && m_currentRankId >= 0) {
+        if (!node->varobjName.isEmpty()) {
+            m_coordinator->listVariableObjectChildren(m_currentRankId, node->varobjName);
+            return;
+        }
+        if (node->variablesReference > 0) {
+            m_coordinator->requestVariablesForReference(m_currentRankId, node->variablesReference);
+            return;
+        }
         const QString expr = buildExpressionPath(node);
         if (!expr.isEmpty()) {
             m_coordinator->requestVariableChildren(m_currentRankId, expr);
@@ -269,9 +219,6 @@ void VariableTreeModel::fetchMore(const QModelIndex& parent) {
     node->childrenLoaded = true;
 }
 
-/**
- * @brief Returns the C/C++ expression path corresponding to @p index.
- */
 QString VariableTreeModel::expressionPath(const QModelIndex& index) const {
     if (!index.isValid()) {
         return QString();
@@ -279,37 +226,19 @@ QString VariableTreeModel::expressionPath(const QModelIndex& index) const {
     return buildExpressionPath(getNode(index));
 }
 
-/**
- * @brief Snapshots current variable values, clears stale varobjs, and requests frame locals.
- */
 void VariableTreeModel::loadLocals(int rankId) {
-    // Snapshot prior scalar values so mutated variables can be highlighted after reload.
     storePreviousValues(m_rootNode.get());
     clear();
     m_currentRankId = rankId;
-    if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-        // Request all local and argument variables in the selected rank's current frame.
-        gdb->sendCommand(rankId, "-stack-list-variables --all-values");
-    } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
-        // For DAP, query scopes for the active frame or request a stack trace if no frame is cached.
-        const int activeFrame = dap->getActiveFrameId(rankId);
-        if (activeFrame >= 0) {
-            dap->requestScopes(activeFrame, rankId);
-        } else {
-            dap->requestStackTrace(rankId);
-        }
+    if (m_coordinator) {
+        m_coordinator->requestFrameLocals(rankId);
     }
 }
 
-/**
- * @brief Populates top-level or nested child VariableNodes from a structured locals/DAP response.
- */
 void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJsonArray& variables) {
-    // Ignore updates belonging to non-focused MPI ranks.
     if (m_currentRankId != -1 && rankId != m_currentRankId) return;
     if (m_currentRankId == -1) m_currentRankId = rankId;
 
-    // Depth-first search helper to locate an existing parent VariableNode by its DAP variablesReference.
     std::function<VariableNode*(VariableNode*)> findNodeByRef = [&](VariableNode* n) -> VariableNode* {
         if (!n) return nullptr;
         if (n->variablesReference == parentVarRef) return n;
@@ -327,9 +256,10 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
     QHash<QString, QString> prevEnriched;
     QModelIndex parentIdx;
     if (!targetParent) {
-        // Top-level "Locals" scope update: snapshot old scalars/enriched addresses and reset the root tree.
         for (const auto& ch : m_rootNode->children) {
-            if (ch && ch->value.contains(QLatin1Char('@')) && ch->value.contains(QLatin1Char('{'))) prevEnriched.insert(ch->name, ch->value);
+            if (ch && ch->value.contains(QLatin1Char('@')) && ch->value.contains(QLatin1Char('{'))) {
+                prevEnriched.insert(ch->name, ch->value);
+            }
         }
         storePreviousValues(m_rootNode.get());
         beginResetModel();
@@ -340,7 +270,6 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         m_rootNode->numChildren = 0;
         targetParent = m_rootNode.get();
     } else {
-        // Nested struct/array expansion: insert rows under the existing targetParent index.
         m_pendingChildFetches.remove(targetParent);
         if (targetParent->childrenLoaded && !targetParent->children.empty()) return;
         parentIdx = getIndexForNode(targetParent);
@@ -349,14 +278,15 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         }
     }
 
-    // Materialize deduplicated VariableNodes for each JSON entry, filtering GDB `@entry` shadows.
     QHash<QString, int> seenByName;
     for (const QJsonValue val : variables) {
         const QJsonObject var = val.toObject();
         const QString name = var["name"].toString();
         if (name.isEmpty() || name.contains(QStringLiteral("@entry"))) continue;
         QString value = var["value"].toString();
-        if ((value.isEmpty() || value == QLatin1String("{...}")) && prevEnriched.contains(name)) value = prevEnriched.value(name);
+        if ((value.isEmpty() || value == QLatin1String("{...}")) && prevEnriched.contains(name)) {
+            value = prevEnriched.value(name);
+        }
         const QString type = var["type"].toString();
         const int varRef = var["variablesReference"].toInt(0);
 
@@ -367,7 +297,9 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         if (seenByName.contains(name)) {
             VariableNode* prev = targetParent->children[seenByName.value(name)].get();
             if (node->numChildren > prev->numChildren) prev->numChildren = node->numChildren;
-            if (node->variablesReference > 0 && prev->variablesReference == 0) prev->variablesReference = node->variablesReference;
+            if (node->variablesReference > 0 && prev->variablesReference == 0) {
+                prev->variablesReference = node->variablesReference;
+            }
             if ((prev->value.isEmpty() || prev->value == QLatin1String("{...}")) &&
                 !value.isEmpty() && value != QLatin1String("{...}")) {
                 prev->value = value;
@@ -391,9 +323,6 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
     }
 }
 
-/**
- * @brief Inserts child fields resolved asynchronously by `IBackendCoordinator::requestVariableChildren`.
- */
 void VariableTreeModel::onVariableChildrenUpdated(int rankId,
                                                   const QString& parentExpression,
                                                   const QVariantList& children) {
@@ -425,7 +354,6 @@ void VariableTreeModel::onVariableChildrenUpdated(int rankId,
         parentNode->childrenLoaded = true;
         endInsertRows();
     } else {
-        // Confirm zero fields so the view removes any stale expand triangle.
         parentNode->numChildren = 0;
         parentNode->childrenLoaded = true;
         if (parentIdx.isValid()) {
@@ -434,39 +362,28 @@ void VariableTreeModel::onVariableChildrenUpdated(int rankId,
     }
 }
 
-/**
- * @brief Filters a DAP `scopes` response and requests variables for the "Locals" scope.
- */
 void VariableTreeModel::onScopesUpdated(int rankId, const QJsonArray& scopes) {
     if (m_currentRankId != -1 && rankId != m_currentRankId) return;
 
-    // Inspect the frame's scopes and automatically fetch variables for the "Locals" scope.
     for (const QJsonValue val : scopes) {
         const QJsonObject scope = val.toObject();
         if (scope["name"].toString() == "Locals") {
             const int varRef = scope["variablesReference"].toInt();
-            if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
-                dap->requestVariables(rankId, varRef);
+            if (m_coordinator) {
+                m_coordinator->requestVariablesForReference(rankId, varRef);
             }
             break;
         }
     }
 }
 
-/**
- * @brief Clears active GDB variable objects and resets the tree model to an empty state.
- */
 void VariableTreeModel::clear() {
     beginResetModel();
-    // Delete all previously created GDB variable objects on the active rank to avoid leaks.
     if (m_coordinator && m_currentRankId != -1) {
         for (const QString& varobj : m_createdVarobjs) {
-            if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-                gdb->writeCmd(m_currentRankId, QString("-var-delete %1\n").arg(varobj));
-            }
+            m_coordinator->deleteVariableObject(m_currentRankId, varobj);
         }
     }
-    // Reset lookup maps and allocate a fresh empty root node.
     m_pendingChildFetches.clear();
     m_createdVarobjs.clear();
     m_varobjToNode.clear();
@@ -474,9 +391,6 @@ void VariableTreeModel::clear() {
     endResetModel();
 }
 
-/**
- * @brief Reconstructs the QModelIndex locating @p node under its parent chain.
- */
 QModelIndex VariableTreeModel::getIndexForNode(VariableNode* node) const {
     if (!node || node == m_rootNode.get() || !node->parent) {
         return QModelIndex();
@@ -489,39 +403,10 @@ QModelIndex VariableTreeModel::getIndexForNode(VariableNode* node) const {
     return QModelIndex();
 }
 
-/**
- * @brief Builds a GDB/C++-evaluable expression path by walking @p node ancestors to root.
- */
 QString VariableTreeModel::buildExpressionPath(const VariableNode* node) const {
-    if (!node || node == m_rootNode.get()) {
-        return QString();
-    }
-    QList<const VariableNode*> chain;
-    for (const VariableNode* cur = node; cur && cur != m_rootNode.get(); cur = cur->parent) {
-        chain.prepend(cur);
-    }
-    QString expr;
-    for (int i = 0; i < chain.size(); ++i) {
-        const QString seg = chain[i]->name.trimmed();
-        if (seg.isEmpty()) continue;
-        if (i == 0 || expr.isEmpty()) {
-            expr = seg;
-        } else if (seg.startsWith(QLatin1Char('['))) {
-            expr += seg;
-        } else if (seg == QStringLiteral("*") + chain[i - 1]->name.trimmed()) {
-            expr = QStringLiteral("*(") + expr + QLatin1Char(')');
-        } else if (chain[i - 1]->type.trimmed().endsWith(QLatin1Char('*'))) {
-            expr += QStringLiteral("->") + seg;
-        } else {
-            expr += QLatin1Char('.') + seg;
-        }
-    }
-    return expr;
+    return models::buildNodeExpressionPath(node, m_rootNode.get());
 }
 
-/**
- * @brief Depth-first search for a node whose C++ expression path equals @p expr.
- */
 VariableNode* VariableTreeModel::findNodeByExpr(VariableNode* root, const QString& expr) const {
     if (!root || expr.isEmpty()) {
         return nullptr;
@@ -537,118 +422,76 @@ VariableNode* VariableTreeModel::findNodeByExpr(VariableNode* root, const QStrin
     return nullptr;
 }
 
-/**
- * @brief Returns true when @p node holds a `{...}` aggregate value or backend child count.
- */
 bool VariableTreeModel::isCompositeVariable(const VariableNode* node) {
-    if (!node) {
-        return false;
-    }
-    if (node->numChildren > 0 || node->variablesReference > 0) {
-        return true;
-    }
-    const QString trimmed = node->value.trimmed();
-    return trimmed == QStringLiteral("{...}") || trimmed.startsWith(QLatin1Char('{')) ||
-           trimmed.contains(QStringLiteral("{...}")) ||
-           (trimmed.startsWith(QLatin1Char('@')) && trimmed.contains(QLatin1Char('{')));
+    return models::isCompositeVariableNode(node);
 }
 
-/**
- * @brief Routes asynchronous GDB/MI variable and expression responses to specialized parsers.
- * @param rankId Zero-based MPI rank index emitting the output line.
- * @param output Raw single-line GDB/MI result record.
- */
 void VariableTreeModel::handleGdbOutput(int rankId, const QString& output) {
-    // Ignore GDB/MI records originating from ranks other than the currently inspected rank.
     if (rankId != m_currentRankId) return;
 
-    // Dispatch GDB/MI result records to the appropriate variable-object parser.
-    if (output.startsWith("^done,variables=[")) {
-        parseListVariables(output);
-    } else if (output.startsWith("^done,name=\"var_")) {
-        parseVarCreate(output);
-    } else if (output.startsWith("^done,numchild=") && output.contains("children=[")) {
-        parseVarListChildren(output);
+    if (output.startsWith(QStringLiteral("^done,variables=["))) {
+        onStackVariableNamesListed(rankId, mi::parseStackListVariableNames(output));
+    } else if (output.startsWith(QStringLiteral("^done,name=\"var_"))) {
+        mi::MiVarCreateRecord rec;
+        if (mi::parseVarCreateRecord(output, &rec)) {
+            onVariableObjectCreated(rankId, rec.varobjName, rec.symbolName, rec.type, rec.value, rec.numChildren);
+        }
+    } else if (output.startsWith(QStringLiteral("^done,numchild=")) && output.contains(QStringLiteral("children=["))) {
+        QString parentVarobj;
+        QVariantList children;
+        if (mi::parseVarListChildrenRecord(output, &parentVarobj, &children)) {
+            onVariableObjectChildrenListed(rankId, parentVarobj, children);
+        }
     } else {
-        // Match tokenized address evaluation responses (`<token>^done,value="0x..."`) for aggregates.
-        static const QRegularExpression evalRe("^(\\d+)\\^done,value=\"([^\"]+)\"");
-        const QRegularExpressionMatch match = evalRe.match(output);
-        if (match.hasMatch()) {
-            const int token = match.captured(1).toInt();
-            if (m_evalTokenToVarobj.contains(token)) {
-                const QString varobjName = m_evalTokenToVarobj[token];
-                if (m_varobjToNode.contains(varobjName)) {
-                    VariableNode* node = m_varobjToNode[varobjName];
-                    QString result = match.captured(2);
-                    // Extract the leading hexadecimal address token prior to any symbol annotation.
-                    if (result.contains(" ")) {
-                        result = result.split(" ").first();
-                    }
-                    // Append the resolved base address (`{...} @ 0x7ff...`) to composite value summaries.
-                    if (!node->value.contains("@") && node->value.startsWith("{")) {
-                        node->value = QString("%1 @ %2").arg(node->value, result);
-                        const QModelIndex idx = getIndexForNode(node);
-                        if (idx.isValid()) emit dataChanged(idx, idx.siblingAtColumn(2), {Qt::DisplayRole, Qt::ToolTipRole});
-                    }
-                }
-                // Retire the one-shot evaluation token once resolved.
-                m_evalTokenToVarobj.remove(token);
-            }
+        int token = 0;
+        QString hexAddr;
+        if (mi::parseTokenizedEvalAddressRecord(output, &token, &hexAddr)) {
+            onTokenizedAddressEvaluated(rankId, token, hexAddr);
         }
     }
 }
 
-/**
- * @brief Parses `-stack-list-variables` output and creates a GDB varobj for each local symbol.
- * @param output Raw GDB/MI `^done,variables=[...]` record.
- */
-void VariableTreeModel::parseListVariables(const QString& output) {
+void VariableTreeModel::onStackVariableNamesListed(int rankId, const QStringList& names) {
+    if (rankId != m_currentRankId || !m_coordinator) return;
     m_updateCounter++;
-    QSet<QString> seen;
-    const QString listBody = gridlock::mi::extractMiListBody(output, QStringLiteral("variables=["));
-    for (const QString& tuple : gridlock::mi::extractTopLevelMiTuples(listBody)) {
-        const auto fields = gridlock::mi::parseMiTupleFields(tuple);
-        const QString name = fields.value(QStringLiteral("name"));
-        if (name.isEmpty() || name.contains(QStringLiteral("@entry")) || seen.contains(name)) continue;
-        seen.insert(name);
-        const QString varName = QString("var_%1_%2").arg(m_updateCounter).arg(name);
-        if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-            gdb->writeCmd(m_currentRankId, QString("-var-create %1 * %2\n").arg(varName, name));
-        }
+    for (const QString& name : names) {
+        if (name.isEmpty() || name.contains(QStringLiteral("@entry"))) continue;
+        const QString varName = QStringLiteral("var_%1_%2").arg(m_updateCounter).arg(name);
+        m_coordinator->createVariableObject(m_currentRankId, varName, name);
     }
 }
 
-/**
- * @brief Parses `-var-create` result records and upserts top-level VariableNode rows without duplicates.
- * @param output Raw GDB/MI `^done,name="var_...",numchild="...",value="...",type="..."` record.
- */
-void VariableTreeModel::parseVarCreate(const QString& output) {
-    const int donePos = output.indexOf(QStringLiteral("^done,"));
-    const auto fields = gridlock::mi::parseMiTupleFields(donePos >= 0 ? output.mid(donePos + 6) : output);
-    const QString varobjName = fields.value(QStringLiteral("name"));
-    if (!varobjName.startsWith(QLatin1String("var_"))) return;
-    const int numChildren = fields.value(QStringLiteral("numchild")).toInt();
-    const QString type = fields.value(QStringLiteral("type"));
-    const QString value = fields.value(QStringLiteral("value"));
+void VariableTreeModel::onVariableObjectCreated(int rankId,
+                                                const QString& varobjName,
+                                                const QString& symbolName,
+                                                const QString& type,
+                                                const QString& value,
+                                                int numChildren) {
+    if (rankId != m_currentRankId) return;
+    if (!varobjName.startsWith(QLatin1String("var_")) || symbolName.isEmpty() ||
+        symbolName.contains(QStringLiteral("@entry"))) {
+        return;
+    }
 
-    // Strip the internal `var_<counter>_` prefix to recover the user-visible C/C++ symbol name.
-    QString name = varobjName;
-    const int firstUnderscore = name.indexOf('_');
-    const int secondUnderscore = name.indexOf('_', firstUnderscore + 1);
-    if (secondUnderscore != -1) name = name.mid(secondUnderscore + 1);
-    if (name.isEmpty() || name.contains(QStringLiteral("@entry"))) return;
-
-    // Upsert in-place when `onLocalsUpdated` or an earlier varobj already created a node for `name`.
     VariableNode* targetNode = nullptr;
     for (const auto& ch : m_rootNode->children) {
-        if (ch && ch->name == name) { targetNode = ch.get(); break; }
+        if (ch && ch->name == symbolName) {
+            targetNode = ch.get();
+            break;
+        }
     }
     if (targetNode) {
         targetNode->varobjName = varobjName;
         targetNode->numChildren = std::max(targetNode->numChildren, numChildren);
-        if (!type.isEmpty() && (targetNode->type.isEmpty() || targetNode->type == QLatin1String("compound"))) targetNode->type = type;
-        if (!value.isEmpty() && (targetNode->value.isEmpty() || targetNode->value == QLatin1String("{...}"))) targetNode->value = value;
-        if (isCompositeVariable(targetNode) && targetNode->numChildren == 0) targetNode->numChildren = 1;
+        if (!type.isEmpty() && (targetNode->type.isEmpty() || targetNode->type == QLatin1String("compound"))) {
+            targetNode->type = type;
+        }
+        if (!value.isEmpty() && (targetNode->value.isEmpty() || targetNode->value == QLatin1String("{...}"))) {
+            targetNode->value = value;
+        }
+        if (isCompositeVariable(targetNode) && targetNode->numChildren == 0) {
+            targetNode->numChildren = 1;
+        }
         m_varobjToNode[varobjName] = targetNode;
         m_createdVarobjs.append(varobjName);
         const QModelIndex idx = getIndexForNode(targetNode);
@@ -656,41 +499,27 @@ void VariableTreeModel::parseVarCreate(const QString& output) {
     } else {
         const int newRow = static_cast<int>(m_rootNode->children.size());
         beginInsertRows(QModelIndex(), newRow, newRow);
-        targetNode = new VariableNode(name, type, value, varobjName, numChildren, 0, m_rootNode.get());
-        if (isCompositeVariable(targetNode) && targetNode->numChildren == 0) targetNode->numChildren = 1;
+        targetNode = new VariableNode(symbolName, type, value, varobjName, numChildren, 0, m_rootNode.get());
+        if (isCompositeVariable(targetNode) && targetNode->numChildren == 0) {
+            targetNode->numChildren = 1;
+        }
         m_rootNode->children.push_back(std::unique_ptr<VariableNode>(targetNode));
         m_varobjToNode[varobjName] = targetNode;
         m_createdVarobjs.append(varobjName);
         endInsertRows();
     }
 
-    // For structs, classes, pointers, and MPI handles, asynchronously query `&symbol` for memory inspection.
-    if (targetNode->value == "{...}" || type.contains("struct") || type.contains("class") ||
-        type.contains("*") || type == "MPI_Status" || type.contains("MPI_")) {
+    if (m_coordinator && models::requiresAddressEvaluation(targetNode->value, type)) {
         m_evalCounter++;
         m_evalTokenToVarobj[m_evalCounter] = varobjName;
-        if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-            gdb->writeCmd(m_currentRankId,
-                          QString("%1-data-evaluate-expression &%2\n").arg(m_evalCounter).arg(name));
-        }
+        m_coordinator->evaluateTokenizedAddress(m_currentRankId, m_evalCounter, symbolName);
     }
 }
 
-/**
- * @brief Parses `-var-list-children` output using balanced MI tuples and populates child nodes.
- * @param output Raw GDB/MI `^done,numchild="...",children=[child={...},...]` record.
- */
-void VariableTreeModel::parseVarListChildren(const QString& output) {
-    const QString childrenBody = gridlock::mi::extractMiListBody(output, QStringLiteral("children=["));
-    const QVector<QString> childTuples = gridlock::mi::extractTopLevelMiTuples(childrenBody);
-    if (childTuples.isEmpty()) return;
-
-    const auto firstFields = gridlock::mi::parseMiTupleFields(childTuples.first());
-    const QString firstChildName = firstFields.value(QStringLiteral("name"));
-    const int lastDotIndex = firstChildName.lastIndexOf('.');
-    if (lastDotIndex == -1) return;
-
-    const QString parentVarobj = firstChildName.left(lastDotIndex);
+void VariableTreeModel::onVariableObjectChildrenListed(int rankId,
+                                                       const QString& parentVarobj,
+                                                       const QVariantList& children) {
+    if (rankId != m_currentRankId) return;
     if (!m_varobjToNode.contains(parentVarobj)) return;
 
     VariableNode* parentNode = m_varobjToNode[parentVarobj];
@@ -698,29 +527,22 @@ void VariableTreeModel::parseVarListChildren(const QString& output) {
     if (parentNode->childrenLoaded) return;
 
     const QModelIndex parentIdx = getIndexForNode(parentNode);
-    struct ParsedChild { QString varobjName; QString exp; int numCh; QString val; QString type; };
-    QVector<ParsedChild> parsed;
-    for (const QString& tuple : childTuples) {
-        const auto f = gridlock::mi::parseMiTupleFields(tuple);
-        const QString exp = f.value(QStringLiteral("exp"));
-        if (exp.isEmpty() || exp == QLatin1String("public") || exp == QLatin1String("private") ||
-            exp == QLatin1String("protected")) {
-            continue;
-        }
-        parsed.append({f.value(QStringLiteral("name")), exp,
-                       f.value(QStringLiteral("numchild")).toInt(),
-                       f.value(QStringLiteral("value")),
-                       f.value(QStringLiteral("type"))});
-    }
-
-    if (!parsed.isEmpty()) {
-        beginInsertRows(parentIdx, 0, static_cast<int>(parsed.size()) - 1);
-        for (const ParsedChild& c : parsed) {
-            auto* childNode = new VariableNode(c.exp, c.type, c.val, c.varobjName, c.numCh, 0, parentNode);
-            if (isCompositeVariable(childNode) && childNode->numChildren == 0) childNode->numChildren = 1;
+    if (!children.isEmpty()) {
+        beginInsertRows(parentIdx, 0, static_cast<int>(children.size()) - 1);
+        for (const QVariant& v : children) {
+            const QVariantMap m = v.toMap();
+            const QString varobjName = m.value(QStringLiteral("varobjName")).toString();
+            const QString exp = m.value(QStringLiteral("exp")).toString();
+            const int numCh = m.value(QStringLiteral("numchild")).toInt();
+            const QString val = m.value(QStringLiteral("value")).toString();
+            const QString type = m.value(QStringLiteral("type")).toString();
+            auto* childNode = new VariableNode(exp, type, val, varobjName, numCh, 0, parentNode);
+            if (isCompositeVariable(childNode) && childNode->numChildren == 0) {
+                childNode->numChildren = 1;
+            }
             parentNode->children.push_back(std::unique_ptr<VariableNode>(childNode));
-            m_varobjToNode[c.varobjName] = childNode;
-            m_createdVarobjs.append(c.varobjName);
+            m_varobjToNode[varobjName] = childNode;
+            m_createdVarobjs.append(varobjName);
         }
         parentNode->numChildren = static_cast<int>(parentNode->children.size());
         parentNode->childrenLoaded = true;
@@ -732,9 +554,21 @@ void VariableTreeModel::parseVarListChildren(const QString& output) {
     }
 }
 
-/**
- * @brief Resolves a QModelIndex to its internal VariableNode pointer.
- */
+void VariableTreeModel::onTokenizedAddressEvaluated(int rankId, int token, const QString& hexAddress) {
+    if (rankId != m_currentRankId || !m_evalTokenToVarobj.contains(token)) return;
+    const QString varobjName = m_evalTokenToVarobj.take(token);
+    if (!m_varobjToNode.contains(varobjName)) return;
+
+    VariableNode* node = m_varobjToNode[varobjName];
+    if (!node->value.contains(QLatin1Char('@')) && node->value.startsWith(QLatin1Char('{'))) {
+        node->value = QStringLiteral("%1 @ %2").arg(node->value, hexAddress);
+        const QModelIndex idx = getIndexForNode(node);
+        if (idx.isValid()) {
+            emit dataChanged(idx, idx.siblingAtColumn(2), {Qt::DisplayRole, Qt::ToolTipRole});
+        }
+    }
+}
+
 VariableNode* VariableTreeModel::getNode(const QModelIndex& index) const {
     if (index.isValid()) {
         if (auto* node = static_cast<VariableNode*>(index.internalPointer())) return node;
@@ -742,9 +576,6 @@ VariableNode* VariableTreeModel::getNode(const QModelIndex& index) const {
     return m_rootNode.get();
 }
 
-/**
- * @brief Recursively snapshots current variable values into m_previousValues by full expression path.
- */
 void VariableTreeModel::storePreviousValues(VariableNode* node) {
     if (!node) return;
     if (!node->name.isEmpty() && !node->value.isEmpty() && node->value != "{...}") {

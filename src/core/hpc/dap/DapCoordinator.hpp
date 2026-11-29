@@ -122,6 +122,19 @@ class DapCoordinator : public IBackendCoordinator {
   /** @brief Requests child variables (`variables`) for @p variablesReference on @p rankId. */
   void requestVariables(int rankId, int variablesReference);
 
+  void requestFrameLocals(int rankId) override {
+    const int activeFrame = getActiveFrameId(rankId);
+    if (activeFrame >= 0) {
+      requestScopes(activeFrame, rankId);
+    } else {
+      requestStackTrace(rankId);
+    }
+  }
+  void requestVariablesForReference(int rankId,
+                                    int variablesReference) override {
+    requestVariables(rankId, variablesReference);
+  }
+
   /** @brief Routes child inspection for @p parentExpression through DAP `variables` via its varRef. */
   void requestVariableChildren(int rank, const QString& parentExpression) override;
 

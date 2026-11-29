@@ -333,6 +333,41 @@ class IBackendCoordinator : public QObject {
   /** @brief Unregisters @p varName from automatic cross-rank watch evaluation. */
   virtual void unregisterWatchVariable(const QString& varName) { Q_UNUSED(varName); }
 
+  /** @brief Requests top-level local variables for @p rankId in the active stack frame. */
+  virtual void requestFrameLocals(int rankId) { Q_UNUSED(rankId); }
+
+  /** @brief Requests DAP child variables for @p variablesReference on @p rankId. */
+  virtual void requestVariablesForReference(int rankId, int variablesReference) {
+    Q_UNUSED(rankId);
+    Q_UNUSED(variablesReference);
+  }
+
+  /** @brief Creates a GDB/MI variable object (`-var-create <varobjName> * <expression>`) on @p rankId. */
+  virtual void createVariableObject(int rankId, const QString& varobjName, const QString& expression) {
+    Q_UNUSED(rankId);
+    Q_UNUSED(varobjName);
+    Q_UNUSED(expression);
+  }
+
+  /** @brief Lists children of a GDB/MI variable object (`-var-list-children --all-values <varobjName>`) on @p rankId. */
+  virtual void listVariableObjectChildren(int rankId, const QString& varobjName) {
+    Q_UNUSED(rankId);
+    Q_UNUSED(varobjName);
+  }
+
+  /** @brief Deletes a GDB/MI variable object (`-var-delete <varobjName>`) on @p rankId. */
+  virtual void deleteVariableObject(int rankId, const QString& varobjName) {
+    Q_UNUSED(rankId);
+    Q_UNUSED(varobjName);
+  }
+
+  /** @brief Evaluates `&<symbolName>` with integer MI token @p token on @p rankId. */
+  virtual void evaluateTokenizedAddress(int rankId, int token, const QString& symbolName) {
+    Q_UNUSED(rankId);
+    Q_UNUSED(token);
+    Q_UNUSED(symbolName);
+  }
+
   /**
    * @brief Selects @p threadId and @p frameLevel on @p rank, refreshing locals, registers, and source location.
    */
@@ -505,6 +540,42 @@ class IBackendCoordinator : public QObject {
   void variableChildrenUpdated(int rank,
                                const QString& parentExpression,
                                const QVariantList& children);
+
+  /**
+   * @brief Emitted when `-stack-list-variables --no-values` produces a list of local variable names on @p rankId.
+   */
+  void stackVariableNamesListed(int rankId, const QStringList& names);
+
+  /**
+   * @brief Emitted when `-var-create` produces a new root variable object on @p rankId.
+   */
+  void variableObjectCreated(int rankId, const QString& varobjName,
+                             const QString& symbolName, const QString& type,
+                             const QString& value, int numChildren);
+
+  /**
+   * @brief Emitted when `-var-list-children` produces child variable objects for @p parentVarObjName on @p rankId.
+   */
+  void variableObjectChildrenListed(int rankId,
+                                    const QString& parentVarObjName,
+                                    const QVariantList& children);
+
+  /**
+   * @brief Emitted when a tokenized `<token>-data-evaluate-expression "&(...)"` response arrives on @p rankId.
+   */
+  void tokenizedAddressEvaluated(int rankId, int token,
+                                 const QString& hexAddress);
+
+  /**
+   * @brief Emitted by DAP backends when structured local or child variables arrive for @p parentVariablesReference on @p rankId.
+   */
+  void dapLocalsUpdated(int rankId, int parentVariablesReference,
+                        const QJsonArray& variables);
+
+  /**
+   * @brief Emitted by DAP backends when frame scopes arrive on @p rankId.
+   */
+  void dapScopesUpdated(int rankId, const QJsonArray& scopes);
 
   /** @brief Emitted when OS/OpenMP thread descriptors are parsed for @p rank. */
   void threadsUpdated(int rank, const QVector<ThreadEntry>& threads);

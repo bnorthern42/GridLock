@@ -544,7 +544,26 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         }
       }
       emit localsUpdated(rankId, locals);
+    } else if (line.startsWith("^done,variables=[")) {
+      emit stackVariableNamesListed(rankId, mi::parseStackListVariableNames(line));
+    } else if (line.startsWith("^done,name=\"var_")) {
+      mi::MiVarCreateRecord rec;
+      if (mi::parseVarCreateRecord(line, &rec)) {
+        emit variableObjectCreated(rankId, rec.varobjName, rec.symbolName, rec.type, rec.value, rec.numChildren);
+      }
+    } else if (line.startsWith("^done,numchild=") && line.contains("children=[")) {
+      QString parentVarobj;
+      QVariantList children;
+      if (mi::parseVarListChildrenRecord(line, &parentVarobj, &children)) {
+        emit variableObjectChildrenListed(rankId, parentVarobj, children);
+      }
     } else if (handleMiStackOrThreadRecord(rankId, line)) {
+    } else if (line.contains("^done,value=\"")) {
+      int evalTok = 0;
+      QString evalAddr;
+      if (mi::parseTokenizedEvalAddressRecord(line, &evalTok, &evalAddr)) {
+        emit tokenizedAddressEvaluated(rankId, evalTok, evalAddr);
+      }
     } else if (line.startsWith("^error")) {
       QString msg = extractMiErrorMsg(line);
       msg.replace(QLatin1Char('\n'), QLatin1Char(' '));

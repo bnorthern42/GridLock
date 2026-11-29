@@ -12,7 +12,12 @@
 #include <cstdint>
 
 #include <QHash>
+#include <QRegularExpression>
+#include <QSet>
 #include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QVector>
 
 namespace gridlock::mi {
@@ -388,6 +393,96 @@ inline StopFrameEvaluation evaluateStoppedMiRecord(const QString& line,
       out.reason, out.resolvedFile, out.func, isInitialAttachStop, isConnected, skipUnmappedSolibEvents);
   out.requiresDisassemblyFallback = !out.shouldAutoContinue && out.missingSourceFile && !out.addr.isEmpty();
   return out;
+}
+
+/** @brief Structured GDB/MI `-var-create` result record fields. */
+struct MiVarCreateRecord {
+  QString varobjName;
+  QString symbolName;
+  QString type;
+  QString value;
+  int numChildren = 0;
+};
+
+/** @brief Parses `-stack-list-variables` (`^done,variables=[...]`) into deduplicated non-`@entry` symbol names. */
+inline QStringList parseStackListVariableNames(const QString& miLine) {
+  QStringList names;
+  QSet<QString> seen;
+  const QString listBody = extractMiListBody(miLine, QStringLiteral("variables=["));
+  for (const QString& tuple : extractTopLevelMiTuples(listBody)) {
+    const auto fields = parseMiTupleFields(tuple);
+    const QString name = fields.value(QStringLiteral("name"));
+    if (name.isEmpty() || name.contains(QStringLiteral("@entry")) || seen.contains(name)) continue;
+    seen.insert(name);
+    names.append(name);
+  }
+  return names;
+}
+
+/** @brief Parses a `-var-create` (`^done,name="var_...",...`) result record into @p out. */
+inline bool parseVarCreateRecord(const QString& miLine, MiVarCreateRecord* out) {
+  if (!out || !miLine.contains(QStringLiteral("^done,name=\"var_"))) return false;
+  const int donePos = miLine.indexOf(QStringLiteral("^done,"));
+  const auto fields = parseMiTupleFields(donePos >= 0 ? miLine.mid(donePos + 6) : miLine);
+  const QString varobjName = fields.value(QStringLiteral("name"));
+  if (!varobjName.startsWith(QLatin1String("var_"))) return false;
+  QString symbolName = varobjName;
+  const int firstUnderscore = symbolName.indexOf(QLatin1Char('_'));
+  const int secondUnderscore = symbolName.indexOf(QLatin1Char('_'), firstUnderscore + 1);
+  if (secondUnderscore != -1) symbolName = symbolName.mid(secondUnderscore + 1);
+  if (symbolName.isEmpty() || symbolName.contains(QStringLiteral("@entry"))) return false;
+  out->varobjName = varobjName;
+  out->symbolName = symbolName;
+  out->numChildren = fields.value(QStringLiteral("numchild")).toInt();
+  out->type = fields.value(QStringLiteral("type"));
+  out->value = fields.value(QStringLiteral("value"));
+  return true;
+}
+
+/** @brief Parses a `-var-list-children` (`^done,numchild=...,children=[...]`) result record. */
+inline bool parseVarListChildrenRecord(const QString& miLine, QString* outParentVarobj, QVariantList* outChildren) {
+  if (!outParentVarobj || !outChildren || !miLine.contains(QStringLiteral("^done,numchild=")) ||
+      !miLine.contains(QStringLiteral("children=["))) {
+    return false;
+  }
+  const QString childrenBody = extractMiListBody(miLine, QStringLiteral("children=["));
+  const QVector<QString> childTuples = extractTopLevelMiTuples(childrenBody);
+  if (childTuples.isEmpty()) return false;
+  const auto firstFields = parseMiTupleFields(childTuples.first());
+  const QString firstChildName = firstFields.value(QStringLiteral("name"));
+  const int lastDotIndex = firstChildName.lastIndexOf(QLatin1Char('.'));
+  if (lastDotIndex == -1) return false;
+  *outParentVarobj = firstChildName.left(lastDotIndex);
+  outChildren->clear();
+  for (const QString& tuple : childTuples) {
+    const auto f = parseMiTupleFields(tuple);
+    const QString exp = f.value(QStringLiteral("exp"));
+    if (exp.isEmpty() || exp == QLatin1String("public") || exp == QLatin1String("private") ||
+        exp == QLatin1String("protected")) {
+      continue;
+    }
+    QVariantMap m;
+    m.insert(QStringLiteral("varobjName"), f.value(QStringLiteral("name")));
+    m.insert(QStringLiteral("exp"), exp);
+    m.insert(QStringLiteral("numchild"), f.value(QStringLiteral("numchild")).toInt());
+    m.insert(QStringLiteral("value"), f.value(QStringLiteral("value")));
+    m.insert(QStringLiteral("type"), f.value(QStringLiteral("type")));
+    outChildren->append(m);
+  }
+  return true;
+}
+
+/** @brief Parses a tokenized address evaluation record (`<token>^done,value="0x..."`). */
+inline bool parseTokenizedEvalAddressRecord(const QString& miLine, int* outToken, QString* outHexAddress) {
+  if (!outToken || !outHexAddress) return false;
+  static const QRegularExpression evalRe(QStringLiteral("^(\\d+)\\^done,value=\"((?:\\\\.|[^\"])+)\""));
+  const QRegularExpressionMatch match = evalRe.match(miLine);
+  if (!match.hasMatch()) return false;
+  *outToken = match.captured(1).toInt();
+  QString result = unescapeMiString(match.captured(2)).trimmed();
+  if (result.contains(QLatin1Char(' '))) result = result.split(QLatin1Char(' ')).first();
+  *outHexAddress = result;
+  return true;
 }
 
 }  // namespace gridlock::mi

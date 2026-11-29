@@ -17,6 +17,7 @@
 #include <QMap>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 
 #include "VariableNode.hpp"
@@ -92,11 +93,30 @@ signals:
 
 public slots:
     /**
-     * @brief Parses asynchronous GDB/MI variable responses for the active MPI rank.
+     * @brief Parses asynchronous GDB/MI variable responses via `GdbMiParser` and forwards to typed slots.
      * @param rankId Originating MPI rank index.
      * @param output Raw GDB/MI result record line.
      */
     void handleGdbOutput(int rankId, const QString& output);
+
+    /** @brief Creates GDB variable objects for parsed `-stack-list-variables` symbol @p names on @p rankId. */
+    void onStackVariableNamesListed(int rankId, const QStringList& names);
+
+    /** @brief Upserts a top-level VariableNode from a parsed `-var-create` result record on @p rankId. */
+    void onVariableObjectCreated(int rankId,
+                                 const QString& varobjName,
+                                 const QString& symbolName,
+                                 const QString& type,
+                                 const QString& value,
+                                 int numChildren);
+
+    /** @brief Populates child rows under @p parentVarobj from a parsed `-var-list-children` record on @p rankId. */
+    void onVariableObjectChildrenListed(int rankId,
+                                        const QString& parentVarobj,
+                                        const QVariantList& children);
+
+    /** @brief Attaches a resolved aggregate base address (`@ 0x...`) from tokenized evaluation @p token on @p rankId. */
+    void onTokenizedAddressEvaluated(int rankId, int token, const QString& hexAddress);
 
     /**
      * @brief Populates root or child VariableNode entries from a DAP variables response.
@@ -135,15 +155,6 @@ private:
 
     /** @brief Returns true when @p node represents a `{...}` composite or container with children. */
     static bool isCompositeVariable(const VariableNode* node);
-
-    /** @brief Parses `-stack-list-variables` output and issues `-var-create` per local symbol. */
-    void parseListVariables(const QString& output);
-
-    /** @brief Parses `-var-create` output and appends a new top-level VariableNode. */
-    void parseVarCreate(const QString& output);
-
-    /** @brief Parses `-var-list-children` output and inserts child rows under the parent varobj. */
-    void parseVarListChildren(const QString& output);
 
     /** @brief Recursively records current scalar values into m_previousValues before a refresh. */
     void storePreviousValues(VariableNode* node);

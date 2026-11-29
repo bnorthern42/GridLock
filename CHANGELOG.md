@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Extract `ToolbarSettingsPage` and `ThemePalettes` & Route `VariableTreeModel` MI Through `GdbMiParser` (`ToolbarSettingsPage.{hpp,cpp}`, `PreferencesDialog.{hpp,cpp}`, `ThemePalettes.{hpp,cpp}`, `ThemeManager.cpp`, `GdbMiParser.{hpp,cpp}`, `IBackendCoordinator.hpp`, `GdbRankCoordinator.hpp`, `DapCoordinator.{hpp,cpp}`, `VariableFormatters.hpp`, `VariableTreeModel.{hpp,cpp}`, `meson.build`, `docs/Stability-Audit.md`)**:
+  - Extracted the inline `Appearance -> Toolbar` customization page out of `PreferencesDialog.cpp` (`524` -> `383` lines) into `src/ui/dialogs/preferences/ToolbarSettingsPage.{hpp,cpp}` matching the other 10 `*SettingsPage` classes.
+  - Extracted static built-in theme palettes, metadata, and workstation chrome QSS overlay templates out of `ThemeManager.cpp` (`811` -> `204` lines) into `src/core/managers/ThemePalettes.{hpp,cpp}`.
+  - Added GDB/MI variable-object record parsers (`parseStackListVariableNames`, `parseVarCreateRecord`, `parseVarListChildrenRecord`, `parseTokenizedEvalAddressRecord`) in `GdbMiParser.hpp` and virtual varobj/DAP hooks and signals on `IBackendCoordinator`, plus `src/core/models/VariableFormatters.hpp`, removing `GdbRankCoordinator` and `DapCoordinator` includes and `dynamic_cast`s from `VariableTreeModel.cpp` (`759` -> `584` lines).
+
 ### Fixed
 - **Clear Stale `DifferentialGrid` Rows, Exited Inspection Views, & `VariablesDockWidget::m_lastRankStates` Between Runs (`DifferentialGrid.{hpp,cpp}`, `VariablesDockWidget.{hpp,cpp}`, `MainWindowInternal.hpp`, `MainWindowCohesion.cpp`, `MainWindowDebugger.cpp`, `MainWindowExecution.cpp`, `MainWindowBuild.cpp`, `tests/ui/test_ui_viz_and_ux.cpp`, `docs/Stability-Audit.md`)**:
   - Added `DifferentialGrid::resetWatchValues(int rankCount)` to preserve configured watch expression columns while resizing/clearing rank rows and resetting column consensus buckets.

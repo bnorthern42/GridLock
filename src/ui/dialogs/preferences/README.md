@@ -4,8 +4,10 @@ Modular `PreferencesDialog` shell with a hierarchical `QTreeWidget` category tre
 
 ## Contents
 
-- `PreferencesDialog.hpp` (`93`), `PreferencesDialog.cpp` (`669`), `PreferencesDialogChrome.cpp` (`228`):
-  - Dialog coordinator owning the hierarchical `QTreeWidget` category selector (`Appearance -> Toolbar` expanded by default), vertical `QScrollArea` page wrappers, main toolbar layout editor (`#preferencesToolbarPage`), `Search Everywhere Popup Size` selector inside `Appearance`, `preferencesChanged` signaling, and `ThemeManager` QSS/palette/icon chrome.
+- `PreferencesDialog.hpp` (`96`), `PreferencesDialog.cpp` (`383`), `PreferencesDialogChrome.cpp` (`227`):
+  - Dialog coordinator owning the hierarchical `QTreeWidget` category selector (`Appearance -> Toolbar` expanded by default), vertical `QScrollArea` page wrappers, `Search Everywhere Popup Size` selector inside `Appearance`, `preferencesChanged` signaling, and `ThemeManager` QSS/palette/icon chrome.
+- `ToolbarSettingsPage.hpp` (`57`), `ToolbarSettingsPage.cpp` (`234`):
+  - Dedicated `Appearance -> Toolbar` settings page (`#preferencesToolbarPage`) managing the main toolbar visible/available item lists, staging buffer (`m_stagedToolbarIds`), move-up/move-down/separator controls, reset-to-defaults, and theme chrome updates.
 - `PreferencesFormHelpers.hpp` (`126`):
   - Shared form row builders, file/directory browse rows, section headers, and monospace font discovery helpers.
 - `AppearanceSettingsPage.hpp` (`54`), `AppearanceSettingsPage.cpp` (`227`):

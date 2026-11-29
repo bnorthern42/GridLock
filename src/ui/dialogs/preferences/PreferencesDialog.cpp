@@ -208,13 +208,14 @@ void PreferencesDialog::setupPages() {
         }
     });
     m_terminalPage = new TerminalSettingsPage(m_stack); m_docsetPage = new DocsetSettingsPage(m_stack);
-    m_toolbarPage = createToolbarSettingsPage(m_stack); m_pluginPage = new PluginSettingsPage(hostPlugMgr, m_stack);
+    m_toolbarPage = new ToolbarSettingsPage(m_stack); m_pluginPage = new PluginSettingsPage(hostPlugMgr, m_stack);
 
     for (QWidget* page : {static_cast<QWidget*>(m_appearancePage), static_cast<QWidget*>(m_editingPage),
                           static_cast<QWidget*>(m_behaviorPage), static_cast<QWidget*>(m_keybindingsPage),
                           static_cast<QWidget*>(m_debuggerPage), static_cast<QWidget*>(m_hpcPage),
                           static_cast<QWidget*>(m_hpcIntegrationPage), static_cast<QWidget*>(m_terminalPage),
-                          static_cast<QWidget*>(m_docsetPage), m_toolbarPage, static_cast<QWidget*>(m_pluginPage)}) {
+                          static_cast<QWidget*>(m_docsetPage), static_cast<QWidget*>(m_toolbarPage),
+                          static_cast<QWidget*>(m_pluginPage)}) {
         page->setAttribute(Qt::WA_StyledBackground, true); page->setAutoFillBackground(true);
         auto* scroll = new QScrollArea(m_stack);
         scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame);
@@ -300,7 +301,7 @@ void PreferencesDialog::apply() {
     if (m_docsetPage) m_docsetPage->applySettings();
     cfg.saveTerminalSettings({m_terminalPage->shellPath(), m_terminalPage->fontFamily(), m_terminalPage->fontSize()});
     if (m_keybindingsPage) m_keybindingsPage->applyPendingChanges();
-    if (m_toolbarLayoutList) cfg.setToolbarLayout(pendingToolbarLayout());
+    if (m_toolbarPage) m_toolbarPage->applySettings();
     if (m_pluginPage) (void)m_pluginPage->applyChanges();
 
     s.sync();
@@ -315,129 +316,6 @@ void PreferencesDialog::reject() {
     QDialog::reject();
 }
 
-QWidget* PreferencesDialog::createToolbarSettingsPage(QWidget* parent) {
-    static const QList<QPair<QString, QString>> kNamedControls = {
-        {QStringLiteral("target_selector"), QStringLiteral("Target Selector")}, {QStringLiteral("config_menu"), QStringLiteral("Launch Config Menu")},
-        {QStringLiteral("rank_spin"), QStringLiteral("MPI Rank Count (np:)")}, {QStringLiteral("build"), QStringLiteral("Build / Clean / Rebuild")},
-        {QStringLiteral("run"), QStringLiteral("Run Target")}, {QStringLiteral("continue"), QStringLiteral("Continue (Cont)")},
-        {QStringLiteral("step_over"), QStringLiteral("Step Over")}, {QStringLiteral("step_into"), QStringLiteral("Step Into")},
-        {QStringLiteral("step_out"), QStringLiteral("Step Out")}, {QStringLiteral("pause"), QStringLiteral("Pause")},
-        {QStringLiteral("stop"), QStringLiteral("Stop Session")}, {QStringLiteral("record"), QStringLiteral("Time-Travel Record")},
-        {QStringLiteral("search_everywhere"), QStringLiteral("Search Everywhere")}, {QStringLiteral("perspectives"), QStringLiteral("Workspace Perspectives")},
-    };
-    auto labelForToken = [](const QString& tok) -> QString {
-        if (tok == QStringLiteral("spacer")) return QStringLiteral("[ Spacer (24px) ]");
-        if (tok == QStringLiteral("flex_spacer")) return QStringLiteral("[ Flex Spring ]");
-        if (tok == QStringLiteral("separator")) return QStringLiteral("[ Separator ]");
-        for (const auto& p : kNamedControls) if (p.first == tok) return p.second;
-        return tok;
-    };
-
-    auto* page = new QWidget(parent);
-    page->setObjectName(QStringLiteral("preferencesToolbarPage"));
-    auto* root = new QVBoxLayout(page);
-    root->setContentsMargins(20, 16, 20, 24);
-    root->setSpacing(12);
-    auto* heading = new QLabel(QStringLiteral("<b>Main Toolbar Layout &amp; Spacing</b>"), page);
-    heading->setObjectName(QStringLiteral("heading"));
-    root->addWidget(heading);
-    auto* sep = new QLabel(page); sep->setFixedHeight(1); sep->setObjectName(QStringLiteral("separator"));
-    root->addWidget(sep);
-    auto* desc = new QLabel(tr("Reorder toolbar items, insert fixed 24px spacers, right-aligning flex springs, or vertical separators, or hide optional controls."), page);
-    desc->setWordWrap(true);
-    root->addWidget(desc);
-
-    auto* midRow = new QHBoxLayout(); midRow->setSpacing(10);
-    m_toolbarLayoutList = new QListWidget(page);
-    m_toolbarLayoutList->setObjectName(QStringLiteral("toolbarLayoutList"));
-    m_toolbarLayoutList->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_toolbarLayoutList->setDragDropMode(QAbstractItemView::InternalMove);
-    m_toolbarLayoutList->setMinimumSize(220, 440);
-    m_toolbarLayoutList->resize(360, 480);
-    if (m_toolbarLayoutList->viewport()) m_toolbarLayoutList->viewport()->resize(356, 476);
-    midRow->addWidget(m_toolbarLayoutList, 1);
-
-    auto* btnCol = new QVBoxLayout(); btnCol->setSpacing(6);
-    auto makeBtn = [&](const QString& text, const QString& obj) {
-        auto* b = new QPushButton(text, page); b->setObjectName(obj); b->setMinimumWidth(140); btnCol->addWidget(b); return b;
-    };
-    auto* moveUpBtn = makeBtn(tr("Move Up"), QStringLiteral("toolbarMoveUpBtn"));
-    auto* moveDownBtn = makeBtn(tr("Move Down"), QStringLiteral("toolbarMoveDownBtn"));
-    auto* addSpacerBtn = makeBtn(tr("Add Spacer (24px)"), QStringLiteral("toolbarAddSpacerBtn"));
-    auto* addFlexBtn = makeBtn(tr("Add Flex Spring"), QStringLiteral("toolbarAddFlexSpacerBtn"));
-    auto* addSepBtn = makeBtn(tr("Add Separator"), QStringLiteral("toolbarAddSeparatorBtn"));
-    auto* removeBtn = makeBtn(tr("Remove"), QStringLiteral("toolbarRemoveItemBtn"));
-    btnCol->addStretch(1);
-    auto* resetBtn = makeBtn(tr("Reset Default"), QStringLiteral("toolbarResetDefaultBtn"));
-    midRow->addLayout(btnCol);
-    root->addLayout(midRow, 1);
-
-    auto* addHiddenRow = new QHBoxLayout(); addHiddenRow->setSpacing(8);
-    addHiddenRow->addWidget(new QLabel(tr("Hidden Controls:"), page));
-    m_toolbarHiddenCombo = new QComboBox(page); m_toolbarHiddenCombo->setObjectName(QStringLiteral("toolbarHiddenControlsCombo"));
-    addHiddenRow->addWidget(m_toolbarHiddenCombo, 1);
-    m_toolbarAddHiddenBtn = new QPushButton(tr("Add Control"), page);
-    m_toolbarAddHiddenBtn->setObjectName(QStringLiteral("toolbarAddHiddenControlBtn"));
-    m_toolbarAddHiddenBtn->setMinimumWidth(140);
-    addHiddenRow->addWidget(m_toolbarAddHiddenBtn);
-    root->addLayout(addHiddenRow);
-
-    auto refreshHiddenCombo = [this]() {
-        if (!m_toolbarHiddenCombo || !m_toolbarLayoutList) return;
-        QSet<QString> active;
-        for (int i = 0; i < m_toolbarLayoutList->count(); ++i)
-            active.insert(m_toolbarLayoutList->item(i)->data(Qt::UserRole).toString());
-        m_toolbarHiddenCombo->clear();
-        for (const auto& p : kNamedControls) if (!active.contains(p.first)) m_toolbarHiddenCombo->addItem(p.second, p.first);
-        const bool hasHidden = m_toolbarHiddenCombo->count() > 0;
-        if (!hasHidden) m_toolbarHiddenCombo->addItem(tr("(All controls visible)"), QString());
-        m_toolbarHiddenCombo->setEnabled(hasHidden);
-        if (m_toolbarAddHiddenBtn) m_toolbarAddHiddenBtn->setEnabled(hasHidden);
-    };
-    auto populateList = [this, labelForToken, refreshHiddenCombo](const QStringList& tokens) {
-        m_toolbarLayoutList->clear();
-        for (const QString& tok : tokens) {
-            auto* it = new QListWidgetItem(labelForToken(tok), m_toolbarLayoutList);
-            it->setData(Qt::UserRole, tok); it->setSizeHint(QSize(220, 22));
-        }
-        if (m_toolbarLayoutList->count() > 0) m_toolbarLayoutList->setCurrentRow(0);
-        refreshHiddenCombo();
-    };
-    auto insertToken = [this, labelForToken, refreshHiddenCombo](const QString& tok) {
-        if (tok.isEmpty() || !m_toolbarLayoutList) return;
-        const int row = m_toolbarLayoutList->currentRow(), ins = (row >= 0) ? (row + 1) : m_toolbarLayoutList->count();
-        auto* it = new QListWidgetItem(labelForToken(tok));
-        it->setData(Qt::UserRole, tok); it->setSizeHint(QSize(220, 22));
-        m_toolbarLayoutList->insertItem(ins, it); m_toolbarLayoutList->setCurrentRow(ins); refreshHiddenCombo();
-    };
-
-    populateList(gridlock::core::ConfigManager::instance().toolbarLayout());
-    connect(moveUpBtn, &QPushButton::clicked, this, [this]() {
-        const int r = m_toolbarLayoutList->currentRow();
-        if (r > 0) { m_toolbarLayoutList->insertItem(r - 1, m_toolbarLayoutList->takeItem(r)); m_toolbarLayoutList->setCurrentRow(r - 1); }
-    });
-    connect(moveDownBtn, &QPushButton::clicked, this, [this]() {
-        const int r = m_toolbarLayoutList->currentRow();
-        if (r >= 0 && r + 1 < m_toolbarLayoutList->count()) { m_toolbarLayoutList->insertItem(r + 1, m_toolbarLayoutList->takeItem(r)); m_toolbarLayoutList->setCurrentRow(r + 1); }
-    });
-    connect(addSpacerBtn, &QPushButton::clicked, this, [insertToken]() { insertToken(QStringLiteral("spacer")); });
-    connect(addFlexBtn, &QPushButton::clicked, this, [insertToken]() { insertToken(QStringLiteral("flex_spacer")); });
-    connect(addSepBtn, &QPushButton::clicked, this, [insertToken]() { insertToken(QStringLiteral("separator")); });
-    connect(removeBtn, &QPushButton::clicked, this, [this, refreshHiddenCombo]() {
-        const int r = m_toolbarLayoutList->currentRow();
-        if (r >= 0 && m_toolbarLayoutList->count() > 1) {
-            delete m_toolbarLayoutList->takeItem(r);
-            m_toolbarLayoutList->setCurrentRow(qMin(r, m_toolbarLayoutList->count() - 1));
-            refreshHiddenCombo();
-        }
-    });
-    connect(m_toolbarAddHiddenBtn, &QPushButton::clicked, this, [this, insertToken]() {
-        if (m_toolbarHiddenCombo) insertToken(m_toolbarHiddenCombo->currentData().toString());
-    });
-    connect(resetBtn, &QPushButton::clicked, this, [populateList]() { populateList(gridlock::core::ConfigManager::defaultToolbarLayout()); });
-    return page;
-}
-
 void PreferencesDialog::syncCategoryTreeChrome() {
     const auto pal = gridlock::core::managers::ThemeManager::paletteForTheme(
         gridlock::core::managers::ThemeManager::instance().activeThemeId());
@@ -446,22 +324,7 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     const QString hoverBg = pal.isDark ? QStringLiteral("#252932") : pal.canvasHex;
     const QString hoverFg = pal.isDark ? QStringLiteral("#ffffff") : pal.textHex;
 
-    if (m_toolbarLayoutList) {
-        m_toolbarLayoutList->setStyleSheet(QStringLiteral(
-            "QListWidget#toolbarLayoutList { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 2px; }"
-            "QListWidget#toolbarLayoutList::item { padding: 2px 8px; border-radius: 3px; background-color: %1; color: %2; }"
-            "QListWidget#toolbarLayoutList::item:selected, QListWidget#toolbarLayoutList::item:selected:!active { background-color: %4; color: %5; font-weight: 600; }")
-            .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, selFg));
-        m_toolbarLayoutList->ensurePolished();
-        QPalette lp = m_toolbarLayoutList->palette();
-        for (auto cg : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
-            lp.setColor(cg, QPalette::Window, QColor(pal.canvasHex)); lp.setColor(cg, QPalette::Base, QColor(pal.canvasHex));
-            lp.setColor(cg, QPalette::Text, QColor(pal.textHex)); lp.setColor(cg, QPalette::Highlight, accentCol);
-            lp.setColor(cg, QPalette::HighlightedText, QColor(selFg));
-        }
-        m_toolbarLayoutList->setPalette(lp); m_toolbarLayoutList->setAutoFillBackground(true);
-        if (m_toolbarLayoutList->viewport()) { m_toolbarLayoutList->viewport()->setPalette(lp); m_toolbarLayoutList->viewport()->setAutoFillBackground(true); }
-    }
+    if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
     if (!m_categoryTree) return;
 
     m_categoryTree->setStyleSheet(QStringLiteral(
@@ -500,12 +363,8 @@ void PreferencesDialog::syncCategoryTreeChrome() {
 }
 
 QStringList PreferencesDialog::pendingToolbarLayout() const {
-    if (!m_toolbarLayoutList) return gridlock::core::ConfigManager::instance().toolbarLayout();
-    QStringList out;
-    for (int i = 0; i < m_toolbarLayoutList->count(); ++i) {
-        if (const QString tok = m_toolbarLayoutList->item(i)->data(Qt::UserRole).toString(); !tok.isEmpty()) out.append(tok);
-    }
-    return out.isEmpty() ? gridlock::core::ConfigManager::defaultToolbarLayout() : out;
+    return m_toolbarPage ? m_toolbarPage->pendingToolbarLayout()
+                         : gridlock::core::ConfigManager::instance().toolbarLayout();
 }
 
 bool PreferencesDialog::parseSlurmBatchScript(const QString& scriptText) {

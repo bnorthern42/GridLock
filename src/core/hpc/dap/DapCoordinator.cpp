@@ -33,6 +33,8 @@ DapCoordinator::DapCoordinator(QObject* parent)
   m_requestClock.start();
   m_requestTimeoutTimer = new QTimer(this);
   connect(m_requestTimeoutTimer, &QTimer::timeout, this, &DapCoordinator::sweepExpiredRequests);
+  connect(this, &DapCoordinator::localsUpdated, this, &IBackendCoordinator::dapLocalsUpdated);
+  connect(this, &DapCoordinator::scopesUpdated, this, &IBackendCoordinator::dapScopesUpdated);
   bindProcessSignals();
 }
 

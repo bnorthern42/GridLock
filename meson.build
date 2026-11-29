@@ -235,8 +235,9 @@ ui_src_files = [
   'src/ui/dialogs/preferences/ShortcutItemDelegate.cpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.cpp', 'src/ui/dialogs/preferences/HpcSettingsPages.cpp',
   'src/ui/dialogs/preferences/SlurmBatchParser.cpp', 'src/ui/dialogs/preferences/TerminalDocsetsPages.cpp',
+  'src/ui/dialogs/preferences/ToolbarSettingsPage.cpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
-  'src/core/managers/ThemeManager.cpp',
+  'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
   'src/ui/tutorial/TutorialDialog.cpp',
 ]
 
@@ -261,7 +262,8 @@ ui_moc_headers = [
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
   'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.hpp', 'src/ui/dialogs/preferences/HpcSettingsPages.hpp',
-  'src/ui/dialogs/preferences/TerminalDocsetsPages.hpp', 'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
+  'src/ui/dialogs/preferences/TerminalDocsetsPages.hpp', 'src/ui/dialogs/preferences/ToolbarSettingsPage.hpp',
+  'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
   'src/ui/widgets/SpackManager.hpp',
   'src/core/managers/ThemeManager.hpp',
   'src/ui/tutorial/TutorialDialog.hpp',

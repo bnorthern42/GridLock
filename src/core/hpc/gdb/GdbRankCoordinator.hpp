@@ -138,6 +138,21 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void requestStackAndThreads(int rank) override;
   void selectStackFrame(int rank, int threadId, int frameLevel) override;
   void requestVariableChildren(int rank, const QString& parentExpression) override;
+  void requestFrameLocals(int rankId) override {
+    sendCommand(rankId, QStringLiteral("-stack-list-variables --all-values"));
+  }
+  void createVariableObject(int rankId, const QString& varobjName, const QString& expression) override {
+    writeCmd(rankId, QStringLiteral("-var-create %1 * %2\n").arg(varobjName, expression));
+  }
+  void listVariableObjectChildren(int rankId, const QString& varobjName) override {
+    writeCmd(rankId, QStringLiteral("-var-list-children --all-values %1\n").arg(varobjName));
+  }
+  void deleteVariableObject(int rankId, const QString& varobjName) override {
+    writeCmd(rankId, QStringLiteral("-var-delete %1\n").arg(varobjName));
+  }
+  void evaluateTokenizedAddress(int rankId, int token, const QString& symbolName) override {
+    writeCmd(rankId, QStringLiteral("%1-data-evaluate-expression &%2\n").arg(token).arg(symbolName));
+  }
   void writeVariableValue(int rank, const QString& expression, const QString& newValue) override;
   void writeRegisterValue(int rank, const QString& regName, const QString& newValue) override;
   void sendDebuggerCommand(int rank, const QString& command) override;

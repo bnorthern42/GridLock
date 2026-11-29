@@ -8,10 +8,12 @@ Protocol-neutral variable AST structures and Qt `QAbstractItemModel` backing doc
   - Defines `VariableNode` AST structure representing local variables, struct members, and array elements.
   - Stores symbol `name`, C/C++ `type`, evaluated `value`, GDB/MI `varobjName`, DAP `variablesReference`, child loading state, and optional memory bounds.
   - Owns nested child nodes cleanly via `std::unique_ptr<VariableNode>` vectors without raw owning pointers.
-- `VariableTreeModel.hpp` (`165` lines), `VariableTreeModel.cpp` (`813` lines):
+- `VariableFormatters.hpp` (`96` lines):
+  - Pure header-only helpers (`gridlock::models::isCompositeVariableNode`, `buildNodeExpressionPath`, `requiresAddressEvaluation`, `formatVariableTooltip`) for composite type detection, C/C++ expression path construction, and diff-aware variable tooltips.
+- `VariableTreeModel.hpp` (`177` lines), `VariableTreeModel.cpp` (`584` lines):
   - Implements `VariableTreeModel` deriving from `QAbstractItemModel` (`index`, `parent`, `rowCount`, `columnCount`, `data`, `setData`, `flags`).
-  - Bridges root frame locals and asynchronous child expansions from `IBackendCoordinator` into `VariablesDockWidget`.
-  - Tracks previous step scalar values to highlight modified expressions cleanly after stepping.
+  - Bridges root frame locals, GDB variable objects (`stackVariableNamesListed`, `variableObjectCreated`, `variableObjectChildrenListed`, `tokenizedAddressEvaluated`), and DAP scopes/variables (`dapScopesUpdated`, `dapLocalsUpdated`) exclusively through `IBackendCoordinator` and `GdbMiParser` without concrete backend casts.
+  - Tracks previous step scalar values by full expression path to highlight modified expressions cleanly after stepping.
   - Supports inline scalar value editing forwarded back through the active backend coordinator.
 
 ## Expected Behavior & Invariants
