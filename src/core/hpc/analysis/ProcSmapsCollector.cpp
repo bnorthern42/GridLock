@@ -15,6 +15,8 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QMap>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -175,37 +177,58 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
     }
   }
 
+  static QMutex s_offsetSymCacheMutex;
   static QHash<QString, QString> s_offsetSymCache;
   uint64_t trackedHeapTotal = 0;
   QFile tsv(QStringLiteral("/tmp/gridlock_mem_%1.tsv").arg(pid));
   if (tsv.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    struct TsvRow { QString modPath, modBase, symLabel; uint64_t liveB, peakB, count; };
+    QVector<TsvRow> parsedRows;
+    QMap<QString, QStringList> pendingByModule;
     for (const QByteArray& rawRow : tsv.readAll().split('\n')) {
       const QStringList cols = QString::fromUtf8(rawRow).trimmed().split(QLatin1Char('\t'));
       if (cols.size() < 5) continue;
-      const uint64_t liveB = cols[2].toULongLong();
-      const uint64_t peakB = cols[3].toULongLong();
-      const uint64_t count = cols[4].toULongLong();
+      const uint64_t liveB = cols[2].toULongLong(), peakB = cols[3].toULongLong(), count = cols[4].toULongLong();
       if (liveB == 0) continue;
       const QString modBase = cols[0].startsWith(QLatin1Char('/')) ? QFileInfo(cols[0]).fileName() : cols[0];
-      QString symLabel = demangleSymbol(cols[1]);
+      const QString symLabel = demangleSymbol(cols[1]);
+      parsedRows.push_back({cols[0], modBase, symLabel, liveB, peakB, count});
       if (symLabel.startsWith(QLatin1String("+0x")) && QFileInfo::exists(cols[0])) {
         const QString cacheKey = cols[0] + QLatin1Char('@') + symLabel;
-        if (!s_offsetSymCache.contains(cacheKey)) {
-          QProcess a2l;
-          a2l.start(QStringLiteral("addr2line"),
-                    {QStringLiteral("-f"), QStringLiteral("-C"), QStringLiteral("-e"), cols[0], symLabel.mid(1)});
-          const QString fn = (a2l.waitForFinished(800) && a2l.exitCode() == 0)
-                                 ? QString::fromUtf8(a2l.readAllStandardOutput()).section(QLatin1Char('\n'), 0, 0).trimmed()
-                                 : QString();
-          s_offsetSymCache.insert(cacheKey, (!fn.isEmpty() && !fn.startsWith(QLatin1Char('?'))) ? fn : symLabel);
+        QMutexLocker lock(&s_offsetSymCacheMutex);
+        if (!s_offsetSymCache.contains(cacheKey) && !pendingByModule[cols[0]].contains(symLabel)) {
+          pendingByModule[cols[0]].append(symLabel);
         }
-        symLabel = s_offsetSymCache.value(cacheKey, symLabel);
       }
-      result.push_back({QStringLiteral("%1 :: %2").arg(modBase, symLabel), cols[0], QStringLiteral("Heap / Call Site"),
-                        QStringLiteral("%1 [%2 allocs, peak %3]").arg(symLabel).arg(count).arg(formatMegabytes(peakB)),
-                        liveB, liveB, peakB, anonStart != 0 ? anonStart : heapStart,
-                        anonEnd != 0 ? anonEnd : heapEnd, count, QColor()});
-      trackedHeapTotal += liveB;
+    }
+    // Batch addr2line resolution once per module instead of spawning a process per row.
+    for (auto it = pendingByModule.cbegin(); it != pendingByModule.cend(); ++it) {
+      QStringList args = {QStringLiteral("-f"), QStringLiteral("-C"), QStringLiteral("-e"), it.key()};
+      for (const QString& offSym : it.value()) args.append(offSym.mid(1));
+      QProcess a2l;
+      a2l.start(QStringLiteral("addr2line"), args);
+      const QStringList lines = (a2l.waitForFinished(1200) && a2l.exitCode() == 0)
+                                    ? QString::fromUtf8(a2l.readAllStandardOutput()).split(QLatin1Char('\n'))
+                                    : QStringList();
+      QMutexLocker lock(&s_offsetSymCacheMutex);
+      for (int i = 0; i < it.value().size(); ++i) {
+        const QString fn = (i * 2 < lines.size()) ? lines.at(i * 2).trimmed() : QString();
+        const QString resolved = (!fn.isEmpty() && !fn.startsWith(QLatin1Char('?'))) ? fn : it.value().at(i);
+        s_offsetSymCache.insert(it.key() + QLatin1Char('@') + it.value().at(i), resolved);
+      }
+    }
+    for (const TsvRow& row : parsedRows) {
+      QString symLabel = row.symLabel;
+      if (symLabel.startsWith(QLatin1String("+0x"))) {
+        QMutexLocker lock(&s_offsetSymCacheMutex);
+        symLabel = s_offsetSymCache.value(row.modPath + QLatin1Char('@') + symLabel, symLabel);
+      }
+      result.push_back({QStringLiteral("%1 :: %2").arg(row.modBase, symLabel), row.modPath,
+                        QStringLiteral("Heap / Call Site"),
+                        QStringLiteral("%1 [%2 allocs, peak %3]").arg(symLabel).arg(row.count).arg(formatMegabytes(row.peakB)),
+                        row.liveB, row.liveB, row.peakB, anonStart != 0 ? anonStart : heapStart,
+                        anonEnd != 0 ? anonEnd : heapEnd, row.count, QColor()});
+      trackedHeapTotal += row.liveB;
     }
   }
 
@@ -238,6 +261,32 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
                       g.rssBytes, g.dirtyBytes, std::max(g.rssBytes, g.vmaBytes), g.startAddr, g.endAddr, 0, QColor()});
   }
   return result;
+}
+
+QVector<MemoryProfileEntry> ProcSmapsCollector::collectMergedEntriesForPids(const QVector<qint64>& pids,
+                                                                            int* outSampledRanks) {
+  QMap<QString, MemoryProfileEntry> merged;
+  int sampledRanks = 0;
+  for (qint64 pid : pids) {
+    if (pid <= 0) continue;
+    ++sampledRanks;
+    for (const auto& e : collectEntriesForPid(pid)) {
+      auto& dst = merged[e.category + QLatin1Char('|') + e.name];
+      if (dst.name.isEmpty()) {
+        dst = e;
+      } else {
+        dst.liveBytes += e.liveBytes;
+        dst.dirtyBytes += e.dirtyBytes;
+        dst.peakBytes += e.peakBytes;
+        dst.allocCount += e.allocCount;
+      }
+    }
+  }
+  if (outSampledRanks) *outSampledRanks = sampledRanks;
+  QVector<MemoryProfileEntry> combined;
+  combined.reserve(merged.size());
+  for (auto it = merged.constBegin(); it != merged.constEnd(); ++it) combined.push_back(it.value());
+  return combined;
 }
 
 }  // namespace gridlock::core

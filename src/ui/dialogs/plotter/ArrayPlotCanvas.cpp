@@ -88,35 +88,24 @@ ArraySliceSpec parseArraySliceExpression(const QString& expression) {
 
     auto parseOptInt = [](const QString& token, bool* hasVal, int* outVal) -> bool {
         const QString t = token.trimmed();
-        if (t.isEmpty()) {
-            *hasVal = false;
-            return true;
-        }
+        if (t.isEmpty()) { *hasVal = false; return true; }
         bool ok = false;
         const int v = t.toInt(&ok);
         if (!ok || v < 0) return false;
-        *hasVal = true;
-        *outVal = v;
+        *hasVal = true; *outVal = v;
         return true;
     };
 
     bool hasStart = false, hasEnd = false, hasStride = false;
     int start = 0, end = 0, stride = 1;
-    if (!parseOptInt(parts[0], &hasStart, &start)) return spec;
-    if (!parseOptInt(parts[1], &hasEnd, &end)) return spec;
+    if (!parseOptInt(parts[0], &hasStart, &start) || !parseOptInt(parts[1], &hasEnd, &end)) return spec;
     if (parts.size() == 3 && !parseOptInt(parts[2], &hasStride, &stride)) return spec;
-
     stride = hasStride ? qMax(1, stride) : 1;
     start = hasStart ? qMax(0, start) : 0;
-
     spec.baseExpression = base;
     spec.offset = start;
     spec.stride = stride;
-    if (hasEnd) {
-        spec.count = (end > start) ? ((end - start + stride - 1) / stride) : 1;
-    } else {
-        spec.count = 0;
-    }
+    spec.count = hasEnd ? ((end > start) ? ((end - start + stride - 1) / stride) : 1) : 0;
     spec.hasSlice = true;
     return spec;
 }
@@ -200,20 +189,14 @@ QColor ArrayPlotCanvas::rankOverlayColor(int rankId, bool isFocused) {
 
 void ArrayPlotCanvas::setLogScale(bool enabled) {
     if (m_logScale == enabled) return;
-    m_logScale = enabled;
-    m_hasZoomValY = false;
+    m_logScale = enabled; m_hasZoomValY = false;
     update();
 }
 
 void ArrayPlotCanvas::resetZoom() {
     const bool wasZoomed = m_zoomed;
-    m_zoomed = false;
-    m_isDraggingZoom = false;
-    m_hasZoomValY = false;
-    m_zoomXMin = 0;
-    m_zoomXMax = 0;
-    m_zoomYMin = 0;
-    m_zoomYMax = 0;
+    m_zoomed = false; m_isDraggingZoom = false; m_hasZoomValY = false;
+    m_zoomXMin = m_zoomXMax = m_zoomYMin = m_zoomYMax = 0;
     if (wasZoomed) emit zoomChanged(false);
     update();
 }
@@ -221,13 +204,11 @@ void ArrayPlotCanvas::resetZoom() {
 void ArrayPlotCanvas::setZoomIndexWindow(int xMin, int xMax) {
     if (!m_owner) return;
     const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
-    const int maxIdx = is2D ? qMax(0, m_owner->cols() - 1)
-                            : qMax(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
+    const int maxIdx = is2D ? qMax(0, m_owner->cols() - 1) : qMax(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
     if (xMin > xMax) std::swap(xMin, xMax);
     m_zoomXMin = std::clamp(xMin, 0, maxIdx);
     m_zoomXMax = std::clamp(xMax, m_zoomXMin, maxIdx);
-    m_zoomYMin = 0;
-    m_zoomYMax = qMax(0, m_owner->rows() - 1);
+    m_zoomYMin = 0; m_zoomYMax = qMax(0, m_owner->rows() - 1);
     m_zoomed = true;
     emit zoomChanged(true);
     update();
@@ -236,12 +217,10 @@ void ArrayPlotCanvas::setZoomIndexWindow(int xMin, int xMax) {
 QPair<int, int> ArrayPlotCanvas::visibleXRange() const {
     if (!m_owner) return {0, 0};
     const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
-    const int maxIdx = is2D ? qMax(0, m_owner->cols() - 1)
-                            : qMax(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
+    const int maxIdx = is2D ? qMax(0, m_owner->cols() - 1) : qMax(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
     if (!m_zoomed) return {0, maxIdx};
     const int lo = std::clamp(m_zoomXMin, 0, maxIdx);
-    const int hi = std::clamp(m_zoomXMax, lo, maxIdx);
-    return {lo, hi};
+    return {lo, std::clamp(m_zoomXMax, lo, maxIdx)};
 }
 
 QPair<int, int> ArrayPlotCanvas::visibleYRange() const {
@@ -249,62 +228,36 @@ QPair<int, int> ArrayPlotCanvas::visibleYRange() const {
     const int maxRow = qMax(0, m_owner->rows() - 1);
     if (!m_zoomed) return {0, maxRow};
     const int lo = std::clamp(m_zoomYMin, 0, maxRow);
-    const int hi = std::clamp(m_zoomYMax, lo, maxRow);
-    return {lo, hi};
+    return {lo, std::clamp(m_zoomYMax, lo, maxRow)};
 }
 
-QRect ArrayPlotCanvas::plotAreaRect() const {
-    return rect().adjusted(68, 18, -76, -34);
-}
+QRect ArrayPlotCanvas::plotAreaRect() const { return rect().adjusted(68, 18, -76, -34); }
 
 QPair<double, double> ArrayPlotCanvas::compute1DYBounds(int xMin, int xMax, bool* hasNonPositive) const {
     if (hasNonPositive) *hasNonPositive = false;
     if (!m_owner) return {0.0, 1.0};
-
-    double lo = 0.0;
-    double hi = 0.0;
+    double lo = 0.0, hi = 0.0;
     bool haveAny = false;
-
     auto considerSeries = [&](const QVector<double>& vec) {
         const int end = qMin(xMax, static_cast<int>(vec.size()) - 1);
         for (int i = qMax(0, xMin); i <= end; ++i) {
             const double v = vec.at(i);
             if (!std::isfinite(v)) continue;
-            if (m_logScale) {
-                if (v <= 0.0) {
-                    if (hasNonPositive) *hasNonPositive = true;
-                    continue;
-                }
-                const double lv = std::log10(v);
-                if (!haveAny) { lo = hi = lv; haveAny = true; }
-                else { lo = qMin(lo, lv); hi = qMax(hi, lv); }
-            } else {
-                if (!haveAny) { lo = hi = v; haveAny = true; }
-                else { lo = qMin(lo, v); hi = qMax(hi, v); }
-            }
+            if (m_logScale && v <= 0.0) { if (hasNonPositive) *hasNonPositive = true; continue; }
+            const double val = m_logScale ? std::log10(v) : v;
+            if (!haveAny) { lo = hi = val; haveAny = true; }
+            else { lo = qMin(lo, val); hi = qMax(hi, val); }
         }
     };
-
     considerSeries(m_owner->currentSamples());
-    if (m_owner->plotMode() != ArrayPlotDialog::PlotMode::ScalarHistory) {
-        considerSeries(m_owner->previousSamples());
-    }
-    for (auto it = m_owner->rankOverlays().cbegin(); it != m_owner->rankOverlays().cend(); ++it) {
-        considerSeries(it.value());
-    }
-
-    if (!haveAny) {
-        lo = m_logScale ? -1.0 : 0.0;
-        hi = m_logScale ? 0.0 : 1.0;
-    } else if (std::abs(hi - lo) < 1e-12) {
+    if (m_owner->plotMode() != ArrayPlotDialog::PlotMode::ScalarHistory) considerSeries(m_owner->previousSamples());
+    for (auto it = m_owner->rankOverlays().cbegin(); it != m_owner->rankOverlays().cend(); ++it) considerSeries(it.value());
+    if (!haveAny) { lo = m_logScale ? -1.0 : 0.0; hi = m_logScale ? 0.0 : 1.0; }
+    else if (std::abs(hi - lo) < 1e-12) {
         const double pad = m_logScale ? 0.5 : (std::abs(lo) > 1e-9 ? std::abs(lo) * 0.1 : 1.0);
-        lo -= pad;
-        hi += pad;
+        lo -= pad; hi += pad;
     }
-
-    if (m_zoomed && m_hasZoomValY && m_zoomValMax > m_zoomValMin + 1e-12) {
-        return {m_zoomValMin, m_zoomValMax};
-    }
+    if (m_zoomed && m_hasZoomValY && m_zoomValMax > m_zoomValMin + 1e-12) return {m_zoomValMin, m_zoomValMax};
     return {lo, hi};
 }
 
@@ -620,36 +573,61 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
     }
 }
 
-void ArrayPlotCanvas::paintRankLegend(QPainter& p, const QRect& plotRect, bool isDark,
-                                      const QColor& axisCol, const QColor& textCol) const {
-    if (!m_owner || m_owner->rankOverlays().isEmpty()) return;
-
-    QVector<int> ranks;
-    ranks.append(m_owner->focusedRank());
+QStringList ArrayPlotCanvas::activeLegendLabels() const {
+    QStringList labels;
+    if (!m_owner || m_owner->rankOverlays().isEmpty()) return labels;
+    QVector<int> ranks = {m_owner->focusedRank()};
     for (auto it = m_owner->rankOverlays().cbegin(); it != m_owner->rankOverlays().cend(); ++it) {
         if (!ranks.contains(it.key())) ranks.append(it.key());
     }
     std::sort(ranks.begin(), ranks.end());
+    const int shown = qMin(static_cast<int>(ranks.size()), kMaxLegendRanks);
+    QVector<int> displayRanks = ranks.mid(0, shown);
+    if (!displayRanks.contains(m_owner->focusedRank()) && !displayRanks.isEmpty()) {
+        displayRanks.last() = m_owner->focusedRank();
+    }
+    for (int r : displayRanks) {
+        labels.append(r == m_owner->focusedRank() ? QStringLiteral("Rank %1 *").arg(r) : QStringLiteral("Rank %1").arg(r));
+    }
+    if (ranks.size() > kMaxLegendRanks) {
+        labels.append(QStringLiteral("+%1 more").arg(ranks.size() - kMaxLegendRanks));
+    }
+    return labels;
+}
 
-    const int rowH = 16;
-    const int boxW = 92;
-    const int boxH = 8 + ranks.size() * rowH;
+void ArrayPlotCanvas::paintRankLegend(QPainter& p, const QRect& plotRect, bool isDark,
+                                      const QColor& axisCol, const QColor& textCol) const {
+    const QStringList labels = activeLegendLabels();
+    if (labels.isEmpty()) return;
+    QVector<int> ranks = {m_owner->focusedRank()};
+    for (auto it = m_owner->rankOverlays().cbegin(); it != m_owner->rankOverlays().cend(); ++it) {
+        if (!ranks.contains(it.key())) ranks.append(it.key());
+    }
+    std::sort(ranks.begin(), ranks.end());
+    QVector<int> displayRanks = ranks.mid(0, qMin(static_cast<int>(ranks.size()), kMaxLegendRanks));
+    if (!displayRanks.contains(m_owner->focusedRank()) && !displayRanks.isEmpty()) {
+        displayRanks.last() = m_owner->focusedRank();
+    }
+
+    const int rowH = 16, boxW = 96, boxH = 8 + static_cast<int>(labels.size()) * rowH;
     const QRect legendRect(plotRect.right() - boxW - 8, plotRect.top() + 8, boxW, boxH);
-
     p.save();
     p.setBrush(isDark ? QColor(15, 23, 42, 215) : QColor(248, 250, 252, 225));
     p.setPen(QPen(axisCol, 1.0));
     p.drawRoundedRect(legendRect, 4.0, 4.0);
 
-    for (int i = 0; i < ranks.size(); ++i) {
-        const int r = ranks.at(i);
-        const bool focused = (r == m_owner->focusedRank());
+    for (int i = 0; i < labels.size(); ++i) {
         const int y = legendRect.top() + 4 + i * rowH;
-        p.setPen(QPen(rankOverlayColor(r, focused), 2.5));
-        p.drawLine(legendRect.left() + 8, y + rowH / 2, legendRect.left() + 22, y + rowH / 2);
-        p.setPen(textCol);
-        const QString lbl = focused ? QStringLiteral("Rank %1 *").arg(r) : QStringLiteral("Rank %1").arg(r);
-        p.drawText(QRect(legendRect.left() + 28, y, boxW - 32, rowH), Qt::AlignVCenter | Qt::AlignLeft, lbl);
+        if (i < displayRanks.size()) {
+            const int r = displayRanks.at(i);
+            p.setPen(QPen(rankOverlayColor(r, r == m_owner->focusedRank()), 2.5));
+            p.drawLine(legendRect.left() + 8, y + rowH / 2, legendRect.left() + 22, y + rowH / 2);
+            p.setPen(textCol);
+            p.drawText(QRect(legendRect.left() + 28, y, boxW - 32, rowH), Qt::AlignVCenter | Qt::AlignLeft, labels.at(i));
+        } else {
+            p.setPen(textCol);
+            p.drawText(QRect(legendRect.left() + 8, y, boxW - 12, rowH), Qt::AlignVCenter | Qt::AlignLeft, labels.at(i));
+        }
     }
     p.restore();
 }
@@ -693,11 +671,13 @@ void ArrayPlotCanvas::mouseMoveEvent(QMouseEvent* event) {
                                  colMin, colMax);
         const int r = std::clamp(rowMin + ((m_hoverPos.y() - plotRect.top()) * visRows) / plotRect.height(),
                                  rowMin, rowMax);
-        const int idx = r * qMax(1, m_owner->cols()) + c;
-        if (idx < samples.size()) {
+        const int idx = static_cast<int>(TensorSliceTableModel::computeLinearIndex(
+            c, r, m_owner->zSlice(), qMax(1, m_owner->cols()), qMax(1, m_owner->rows()), m_owner->memoryOrder()));
+        if (idx >= 0 && idx < samples.size()) {
+            const int base = (m_owner->tensorTableModel() != nullptr) ? m_owner->tensorTableModel()->indexBase() : 0;
             m_owner->setHoverSummaryText(
                 QStringLiteral("Hover: [%1, %2] (idx %3) = %4")
-                    .arg(r).arg(c).arg(idx).arg(QString::number(samples.at(idx), 'g', 8)));
+                    .arg(r + base).arg(c + base).arg(idx).arg(QString::number(samples.at(idx), 'g', 8)));
         }
     } else {
         const auto [xMin, xMax] = visibleXRange();

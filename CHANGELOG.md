@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Make Multi-Rank `smaps` Profiling Async, Fix Fortran/Z-Slice Hover Indexing, & Key `VariableTreeModel` by Full Expression Path (`MemoryProfilerWidget`, `MemoryProfilerChart.cpp`, `ProcSmapsCollector`, `ArrayPlotCanvas`, `VariableTreeModel`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
+  - Offloaded multi-rank `MemoryProfilerWidget::refreshAllRanks()` onto `QtConcurrent::run` (`ProcSmapsCollector::collectMergedEntriesForPids()`) guarded by `QPointer` and generation tokens, and batched `addr2line` lookups once per module under a thread-safe symbol cache.
+  - Capped `ArrayPlotCanvas::paintRankLegend()` to `8` ranks plus a `"+N more"` summary row and routed 2D heatmap hover coordinate lookup through `TensorSliceTableModel::computeLinearIndex(...)` for Fortran column-major and `Z > 0` slices.
+  - Updated `VariableTreeModel` (reducing `VariableTreeModel.cpp` below `800` lines) to parse `-stack-list-variables`, `-var-create`, and `-var-list-children` via `gridlock::mi` balanced-brace tuple helpers, key `m_previousValues` by full expression path (`buildExpressionPath(node)`), and emit scoped `dataChanged(...)` instead of bare `layoutChanged()`.
+  - Added regression test `TestMainWindowUI::testAsyncProfilerFortranHoverAndVariableTreePathKeys`.
 - **Bound `GdbConsoleWidget` Log Ring Buffer & Debounce Filter Rebuilds (`GdbConsoleWidget`, `tests/ui/test_ui.cpp`, `docs/Stability-Audit.md`)**:
   - Replaced unbounded `GdbConsoleWidget::m_logs` with a `std::deque<LogEntry>` ring buffer capped at `20,000` entries and `16 MiB` total footprint, truncating individual stored MI lines longer than `8,192` characters with `... [truncated]`.
   - Debounced `#gdbConsoleFilterEdit` on a `120 ms` single-shot `QTimer` and updated `applyFilter()` to scan backward and render at most the newest `5,000` matching lines inside `setUpdatesEnabled(false/true)`.

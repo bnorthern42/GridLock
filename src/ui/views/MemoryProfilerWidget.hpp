@@ -110,8 +110,11 @@ class MemoryProfilerWidget : public QWidget {
   /// Parses `/proc/<pid>/smaps` + `/tmp/gridlock_mem_<pid>.tsv` and updates treemap and table.
   Q_INVOKABLE void refreshForPid(qint64 pid);
 
-  /// Aggregates `/proc/<pid>/smaps` + tracker files across all active ranks (`0..rankCount-1`).
+  /// Aggregates `/proc/<pid>/smaps` + tracker files across all active ranks (`0..rankCount-1`) off the GUI thread.
   Q_INVOKABLE void refreshAllRanks();
+
+  /// Returns true while an asynchronous `refreshAllRanks()` background collection is in flight.
+  bool isAsyncRefreshInFlight() const { return m_asyncRefreshInFlight; }
 
   /// Returns the number of non-empty 2D treemap tiles rendered in `#memoryTreemapCanvas`.
   Q_INVOKABLE int treemapRectCount() const;
@@ -134,6 +137,8 @@ class MemoryProfilerWidget : public QWidget {
  signals:
   /// Emitted when the user double-clicks a treemap tile or breakdown row to inspect hex bytes.
   void inspectAddressRequested(uint64_t address);
+  /// Emitted when an asynchronous `refreshAllRanks()` worker finishes populating merged entries.
+  void allRanksRefreshCompleted(int sampledRanks);
 
  private slots:
   void onRefreshClicked();
@@ -160,6 +165,8 @@ class MemoryProfilerWidget : public QWidget {
   qint64 m_lastPid = 0;
   int m_sortColumn = 2;
   Qt::SortOrder m_sortOrder = Qt::DescendingOrder;
+  quint64 m_refreshGeneration = 0;
+  bool m_asyncRefreshInFlight = false;
   QVector<MemoryProfileEntry> m_entries;
 };
 

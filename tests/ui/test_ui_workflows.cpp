@@ -27,13 +27,17 @@
 #include "../../src/ui/dialogs/debugger/CheckpointDialog.hpp"
 #include "../../src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../src/ui/dialogs/graph/PointerGraphDialog.hpp"
+#include "../../src/ui/dialogs/plotter/ArrayPlotCanvas.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
+#include "../../src/ui/dialogs/plotter/TensorSliceTableModel.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/DisassemblyView.hpp"
+#include "../../src/ui/views/MemoryProfilerWidget.hpp"
 #include "../../src/ui/views/SourceCodeView.hpp"
 #include "../../src/ui/widgets/DifferentialGrid.hpp"
+#include "../../src/core/models/VariableTreeModel.hpp"
 
 void TestMainWindowUI::testBuildPreflightValidatedPatchingAndSafetyGuards() {
     // 1. Fail-Loud Build: stale binary on disk MUST NOT launch when newer source fails compilation.
@@ -748,4 +752,46 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         qset.sync(); QCOMPARE(qset.value(QStringLiteral("RemoteTarget/endpoints")).toString(), QStringLiteral("node9:5555..5558"));
     }
     mw.close();
+}
+
+void TestMainWindowUI::testAsyncProfilerFortranHoverAndVariableTreePathKeys() {
+    // 1. Async MemoryProfilerWidget::refreshAllRanks() aggregates multi-rank smaps off the GUI thread.
+    gridlock::ui::MemoryProfilerWidget prof; const qint64 selfPid = QCoreApplication::applicationPid();
+    prof.setAvailableRanks(4, 0, [selfPid](int) { return selfPid; });
+    QSignalSpy profSpy(&prof, &gridlock::ui::MemoryProfilerWidget::allRanksRefreshCompleted);
+    prof.refreshAllRanks();
+    QTRY_COMPARE_WITH_TIMEOUT(profSpy.count(), 1, 5000);
+    QCOMPARE(profSpy.first().at(0).toInt(), 4);
+    QVERIFY(!prof.isAsyncRefreshInFlight() && prof.treemapRectCount() >= 1);
+
+    // 2. ArrayPlotCanvas caps rank legend to 8 ranks + "+N more" and uses computeLinearIndex for Fortran Z>0 hover.
+    gridlock::ui::ArrayPlotDialog plotDlg;
+    for (int r = 0; r < 32; ++r) plotDlg.setRankOverlaySamples(r, {1.0, 2.0, 3.0});
+    QVERIFY(plotDlg.canvas() != nullptr);
+    const QStringList legend = plotDlg.canvas()->activeLegendLabels();
+    QCOMPARE(legend.size(), 9); QCOMPARE(legend.last(), QStringLiteral("+24 more"));
+    QVector<double> tensor(24); for (int i = 0; i < 24; ++i) tensor[i] = 100.0 + i;
+    plotDlg.setSamples(tensor, 4, 3); plotDlg.setPlotMode(gridlock::ui::ArrayPlotDialog::PlotMode::Heatmap2D);
+    plotDlg.setTensorDimensions(3, 4, 2); plotDlg.setZSlice(1); plotDlg.setSourceLanguage(gridlock::SourceLanguage::Fortran);
+    plotDlg.resize(720, 480); plotDlg.show(); QApplication::processEvents();
+    const QRect pr = plotDlg.canvas()->plotAreaRect();
+    const QPoint cellPt(pr.left() + (pr.width() * 3) / 6, pr.top() + (pr.height() * 5) / 8); // col=1, row=2
+    QMouseEvent moveEv(QEvent::MouseMove, QPointF(cellPt), QPointF(cellPt), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(plotDlg.canvas(), &moveEv);
+    QVERIFY2(plotDlg.statusText().contains(QStringLiteral("(idx 18) = 118")), qPrintable(plotDlg.statusText()));
+    plotDlg.close();
+
+    // 3. VariableTreeModel parses nested {...} children and keys m_previousValues by full expression path (a.x vs b.x).
+    gridlock::GdbRankCoordinator coord; coord.initializeMockSession(1, true);
+    gridlock::VariableTreeModel model(&coord);
+    model.loadLocals(0);
+    model.handleGdbOutput(0, QStringLiteral("^done,name=\"var_1_a\",numchild=\"2\",value=\"{...}\",type=\"Pair\""));
+    model.handleGdbOutput(0, QStringLiteral("^done,name=\"var_1_b\",numchild=\"1\",value=\"{...}\",type=\"Pair\""));
+    model.handleGdbOutput(0, QStringLiteral("^done,numchild=\"2\",children=[child={name=\"var_1_a.x\",exp=\"x\",numchild=\"0\",value=\"10\",type=\"int\"},child={name=\"var_1_a.nest\",exp=\"nest\",numchild=\"1\",value=\"{inner = {k = 42}, tag = \\\"ok\\\"}\",type=\"Inner\"}]"));
+    model.handleGdbOutput(0, QStringLiteral("^done,numchild=\"1\",children=[child={name=\"var_1_b.x\",exp=\"x\",numchild=\"0\",value=\"20\",type=\"int\"}]"));
+    const QModelIndex aIdx = model.index(0, 0), bIdx = model.index(1, 0);
+    QCOMPARE(model.data(model.index(1, 1, aIdx), Qt::DisplayRole).toString(), QStringLiteral("{inner = {k = 42}, tag = \"ok\"}"));
+    QVERIFY(model.setData(model.index(0, 1, aIdx), QStringLiteral("99"), Qt::EditRole));
+    QCOMPARE(model.data(model.index(0, 1, aIdx), Qt::BackgroundRole).value<QColor>(), QColor("#f38ba8"));
+    QVERIFY(!model.data(model.index(0, 1, bIdx), Qt::BackgroundRole).isValid());
 }

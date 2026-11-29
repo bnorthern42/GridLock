@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `443e5ee` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 12 Completed (`[x]`) | 13 Open Items (`[ ]`)** (`1 High`, `10 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 47 Completed (`[x]`) | 16 Remaining (`[ ]`)**. `3` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `80086cc` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 13 Completed (`[x]`) | 12 Open Items (`[ ]`)** (`1 High`, `9 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 48 Completed (`[x]`) | 15 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -36,9 +36,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 | ~~865~~ **742** | `tests/ui/test_ui_aux.cpp` | **Resolved**: extracted build-preflight, toolbar, and progressive-disclosure workflow tests into `tests/ui/test_ui_workflows.cpp` |
 | ~~857~~ **688** | `tests/ui/test_ui.cpp` | **Resolved**: extracted workflow test cases into `tests/ui/test_ui_workflows.cpp` |
 | ~~854~~ **686** | `src/core/lsp/ClangdLspNavigation.cpp` | **Resolved (`330bded`)**: extracted stateless path, hover markdown, `WorkspaceEdit`, and lexical helpers into `ClangdLspTextHelpers.hpp` and relocated to `src/core/lsp/` |
-| **836** | `src/ui/views/DisassemblyAnalysis.cpp` | Open: separate CFG basic-block graph builder from instruction annotation/xref extraction |
+| ~~836~~ **785** | `src/ui/views/DisassemblyAnalysis.cpp` | **Resolved (`aeefa13`)**: moved startup listing and CFG viewport alignment helpers to `DisassemblyView.cpp` |
 | ~~833~~ **770** | `tests/hpc/test_coordinator.cpp` | **Resolved (`8db875a`)**: compacted verbose boilerplate below the `800`-line ceiling while adding stripped/OpenMP/Fortran/`solib-event` stop coverage |
-| **813** | `src/core/models/VariableTreeModel.cpp` | Open: extract value formatting / type-badge helpers into a small `VariableFormatters.hpp` |
+| ~~813~~ **759** | `src/core/models/VariableTreeModel.cpp` | **Resolved**: replaced regex varobj parsers and duplicate index lambda with `gridlock::mi` balanced tuple helpers |
 | **811** | `src/core/managers/ThemeManager.cpp` | Open: split built-in palette definitions (`ThemePalettes.cpp`) from QSS template rendering/caching |
 | ~~807~~ **423** | `src/ui/dialogs/project/ProjectSettingsDialog.cpp` | **Resolved (`f1a535c`)**: unbundled `NewProjectDialog` and `AboutDialog` into dedicated files and removed the superseded duplicate `AttachProcessDialog` |
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **12 Completed (`[x]`) | 13 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **10 Medium**, **2 Low**).
+**Summary:** **13 Completed (`[x]`) | 12 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **9 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
 | **5.2 Docks, Tabs & Focus** | 0 | 4 | 0 | **4** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 2 | 0 | **2** |
-| **5.4 High-Rank UI Performance & Theme Polish** | 0 | 1 | 0 | **1** |
+| **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **1** | **10** | **2** | **13** |
+| **Total** | **1** | **9** | **2** | **12** |
 
 ---
 
@@ -301,11 +301,10 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Replaced `QList<LogEntry>` with a bounded `std::deque<LogEntry>` ring buffer in `GdbConsoleWidget` (`src/ui/GdbConsoleWidget.{hpp,cpp}`) enforcing `20,000` entries and `16 MiB` total UTF-16 byte caps, truncating internal MI lines over `8,192` chars with `... [truncated]`.
   - Debounced `#gdbConsoleFilterEdit` on a `120 ms` single-shot `QTimer` scanning backward to render at most the newest `5,000` matching lines inside `setUpdatesEnabled(false/true)`, verified by `TestMainWindowUI::testGdbConsoleRingBufferCapAndDebouncedFilter`.
 
-- [ ] **[Medium] Offload 256-rank `/proc/<pid>/smaps` + `addr2line` profiling off the GUI thread, cap `ArrayPlotCanvas` rank legends, and fix 2D Fortran/Z-slice hover indexing**:
-  - **Locations:** `src/ui/views/MemoryProfilerChart.cpp:261-277`, `src/ui/views/MemoryProfilerWidget.cpp:344-405,434-442`, `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:612-655,696`, `src/core/models/VariableTreeModel.cpp:171-189,604,645,711,763`.
-  - **Symptom & Reproduction:** (1) Selecting **All Ranks Overview** in `MemoryProfilerWidget` at `64-256` ranks blocks the GUI thread for `2-15+ s` reading `/proc/<pid>/smaps` and spawning synchronous `addr2line` processes. (2) Enabling `Overlay Ranks` in `ArrayPlotCanvas` at `256` ranks draws an unclipped `4,104 px` legend repeating 6 colors, and hovering a 2D Fortran column-major or `Z > 0` slice reads the wrong linear index (`r * cols + c`). (3) Expanding nested structs in `VariableTreeModel` truncates nested `{...}` child values, keys `m_previousValues` by leaf name (`x` / `[0]` false-positive red highlights across sibling structs), and emits unpaired `layoutChanged()`.
-  - **Root Cause:** Synchronous GUI-thread `collectEntriesForPid()` loop; unclipped `paintRankLegend()` and hardcoded row-major `Z = 0` formula at `ArrayPlotCanvas.cpp:696`; and flat child regexes + leaf-name `m_previousValues` keys + bare `layoutChanged()` in `VariableTreeModel.cpp`.
-  - **Remediation Plan:** Move `MemoryProfilerWidget::refreshAllRanks()` onto `QtConcurrent::run` with batched `addr2line`, cap `ArrayPlotCanvas::paintRankLegend()` to `8-10` rows (`+N more`) and route hover indexing through `TensorSliceTableModel::computeLinearIndex(...)`, and update `VariableTreeModel` to use `gridlock::mi` balanced tuple parsing, full expression-path keys for `m_previousValues`, and targeted `dataChanged()` instead of bare `layoutChanged()`.
+- [x] **[Medium] Offload 256-rank `/proc/<pid>/smaps` + `addr2line` profiling off the GUI thread, cap `ArrayPlotCanvas` rank legends, and fix 2D Fortran/Z-slice hover indexing** (Completed):
+  - Offloaded multi-rank `MemoryProfilerWidget::refreshAllRanks()` onto `QtConcurrent::run` (`ProcSmapsCollector::collectMergedEntriesForPids()`) guarded by `QPointer<MemoryProfilerWidget>` and generation token `m_refreshGeneration`, and batched `addr2line` process invocations per module under a mutex-guarded symbol cache in `ProcSmapsCollector.cpp`.
+  - Capped `ArrayPlotCanvas::paintRankLegend()` (`activeLegendLabels()`) to `8` ranks plus a `"+N more"` summary row and routed 2D heatmap hover indexing through `TensorSliceTableModel::computeLinearIndex(...)` so Fortran column-major and `Z > 0` slices display accurate linear indices and values.
+  - Updated `VariableTreeModel` (`src/core/models/VariableTreeModel.cpp`, reduced from `813` to `759` lines) to parse `-stack-list-variables`, `-var-create`, and `-var-list-children` with `gridlock::mi` balanced-brace tuple helpers, key `m_previousValues` by full hierarchical expression path (`buildExpressionPath(node)`), and emit targeted `dataChanged(...)` instead of bare `layoutChanged()`, verified by `TestMainWindowUI::testAsyncProfilerFortranHoverAndVariableTreePathKeys`.
 
 ---
 

@@ -42,6 +42,10 @@ class ProcSmapsCollector {
   /** @brief Collects VMA Resident/Dirty segments from `/proc/<pid>/smaps` and merges `/tmp/gridlock_mem_<pid>.tsv`. */
   static QVector<MemoryProfileEntry> collectEntriesForPid(qint64 pid);
 
+  /** @brief Collects and merges memory profile entries across multiple rank PIDs (thread-safe for background workers). */
+  static QVector<MemoryProfileEntry> collectMergedEntriesForPids(const QVector<qint64>& pids,
+                                                                 int* outSampledRanks = nullptr);
+
   /** @brief Demangles an Itanium C++ ABI symbol name (`_Z...`) using `abi::__cxa_demangle`. */
   static QString demangleSymbol(const QString& rawSym);
 

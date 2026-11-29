@@ -18,6 +18,7 @@
 #include <QRegularExpression>
 
 #include "../hpc/dap/DapCoordinator.hpp"
+#include "../hpc/gdb/GdbMiParser.hpp"
 #include "../hpc/gdb/GdbRankCoordinator.hpp"
 #include "../hpc/IBackendCoordinator.hpp"
 
@@ -151,41 +152,26 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
     VariableNode* node = getNode(index);
 
     if (role == Qt::DisplayRole || role == Qt::EditRole) {
-        // Map columns 0, 1, 2 to variable name, value, and C/C++ type string.
         if (index.column() == 0) return node->name;
         if (index.column() == 1) return node->value;
         if (index.column() == 2) return node->type;
     } else if (role == Qt::FontRole) {
-        // Render value and type columns in a fixed-width monospace font for alignment.
         if (index.column() == 1 || index.column() == 2) {
             QFont font("JetBrains Mono");
             font.setStyleHint(QFont::Monospace);
             return font;
         }
     } else if (role == Qt::TextAlignmentRole) {
-        // Right-align the type column for clean visual separation from values.
-        if (index.column() == 2) {
-            return QVariant(Qt::AlignRight | Qt::AlignVCenter);
-        }
-    } else if (role == Qt::BackgroundRole) {
-        // Highlight rows whose value changed since the previous step in soft coral red.
-        if (m_previousValues.contains(node->name) && m_previousValues[node->name] != node->value) {
-            return QColor("#f38ba8");
-        }
-    } else if (role == Qt::ForegroundRole) {
-        // Use dark foreground text when the coral mutation highlight background is active.
-        if (m_previousValues.contains(node->name) && m_previousValues[node->name] != node->value) {
-            return QColor("#1e1e2e");
-        }
-    } else if (role == Qt::ToolTipRole) {
+        if (index.column() == 2) return QVariant(Qt::AlignRight | Qt::AlignVCenter);
+    } else if (role == Qt::BackgroundRole || role == Qt::ForegroundRole || role == Qt::ToolTipRole) {
         const QString expr = buildExpressionPath(node);
+        const QString key = expr.isEmpty() ? node->name : expr;
+        const bool mutated = m_previousValues.contains(key) && m_previousValues.value(key) != node->value;
+        if (role == Qt::BackgroundRole) return mutated ? QVariant(QColor("#f38ba8")) : QVariant();
+        if (role == Qt::ForegroundRole) return mutated ? QVariant(QColor("#1e1e2e")) : QVariant();
         QString tip = QStringLiteral("%1 : %2\nValue: %3")
-                          .arg(expr.isEmpty() ? node->name : expr,
-                               node->type.isEmpty() ? QStringLiteral("<unknown>") : node->type,
-                               node->value);
-        if (m_previousValues.contains(node->name) && m_previousValues[node->name] != node->value) {
-            tip += QStringLiteral("\nPrevious: %1").arg(m_previousValues[node->name]);
-        }
+                          .arg(key, node->type.isEmpty() ? QStringLiteral("<unknown>") : node->type, node->value);
+        if (mutated) tip += QStringLiteral("\nPrevious: %1").arg(m_previousValues.value(key));
         return tip;
     }
     return QVariant();
@@ -211,7 +197,7 @@ bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value,
     if (newVal.isEmpty() || newVal == node->value.trimmed()) return false;
     const QString fullExpr = buildExpressionPath(node).trimmed();
     if (fullExpr.isEmpty()) return false;
-    m_previousValues[node->name] = node->value;
+    m_previousValues[fullExpr] = node->value;
     node->value = newVal;
     const int rank = qMax(0, m_currentRankId);
     emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole, Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
@@ -601,7 +587,8 @@ void VariableTreeModel::handleGdbOutput(int rankId, const QString& output) {
                     // Append the resolved base address (`{...} @ 0x7ff...`) to composite value summaries.
                     if (!node->value.contains("@") && node->value.startsWith("{")) {
                         node->value = QString("%1 @ %2").arg(node->value, result);
-                        emit layoutChanged();
+                        const QModelIndex idx = getIndexForNode(node);
+                        if (idx.isValid()) emit dataChanged(idx, idx.siblingAtColumn(2), {Qt::DisplayRole, Qt::ToolTipRole});
                     }
                 }
                 // Retire the one-shot evaluation token once resolved.
@@ -616,16 +603,14 @@ void VariableTreeModel::handleGdbOutput(int rankId, const QString& output) {
  * @param output Raw GDB/MI `^done,variables=[...]` record.
  */
 void VariableTreeModel::parseListVariables(const QString& output) {
-    // Increment generation counter so varobj handles remain unique across step transitions.
     m_updateCounter++;
-    static const QRegularExpression re("\\{name=\"([^\"]+)\"");
     QSet<QString> seen;
-    QRegularExpressionMatchIterator i = re.globalMatch(output);
-    while (i.hasNext()) {
-        const QString name = i.next().captured(1);
+    const QString listBody = gridlock::mi::extractMiListBody(output, QStringLiteral("variables=["));
+    for (const QString& tuple : gridlock::mi::extractTopLevelMiTuples(listBody)) {
+        const auto fields = gridlock::mi::parseMiTupleFields(tuple);
+        const QString name = fields.value(QStringLiteral("name"));
         if (name.isEmpty() || name.contains(QStringLiteral("@entry")) || seen.contains(name)) continue;
         seen.insert(name);
-        // Construct a deterministic varobj identifier `var_<gen>_<symbol>` for the floating frame (`*`).
         const QString varName = QString("var_%1_%2").arg(m_updateCounter).arg(name);
         if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
             gdb->writeCmd(m_currentRankId, QString("-var-create %1 * %2\n").arg(varName, name));
@@ -638,31 +623,19 @@ void VariableTreeModel::parseListVariables(const QString& output) {
  * @param output Raw GDB/MI `^done,name="var_...",numchild="...",value="...",type="..."` record.
  */
 void VariableTreeModel::parseVarCreate(const QString& output) {
-    // Compiled regular expressions for extracting GDB/MI varobj attributes.
-    static const QRegularExpression nameRe("name=\"([^\"]+)\"");
-    static const QRegularExpression numRe("numchild=\"(\\d+)\"");
-    static const QRegularExpression typeRe("type=\"([^\"]+)\"");
-    static const QRegularExpression valRe("value=\"([^\"]*)\"");
-
-    if (!nameRe.match(output).hasMatch()) return;
-
-    // Only process variable objects created by VariableTreeModel (`var_` prefix).
-    const QString varobjName = nameRe.match(output).captured(1);
-    if (!varobjName.startsWith("var_")) return;
-
-    const int numChildren = numRe.match(output).hasMatch() ? numRe.match(output).captured(1).toInt() : 0;
-    const QString type = typeRe.match(output).hasMatch() ? typeRe.match(output).captured(1) : "";
-    const QString value = valRe.match(output).hasMatch() ? valRe.match(output).captured(1) : "";
+    const int donePos = output.indexOf(QStringLiteral("^done,"));
+    const auto fields = gridlock::mi::parseMiTupleFields(donePos >= 0 ? output.mid(donePos + 6) : output);
+    const QString varobjName = fields.value(QStringLiteral("name"));
+    if (!varobjName.startsWith(QLatin1String("var_"))) return;
+    const int numChildren = fields.value(QStringLiteral("numchild")).toInt();
+    const QString type = fields.value(QStringLiteral("type"));
+    const QString value = fields.value(QStringLiteral("value"));
 
     // Strip the internal `var_<counter>_` prefix to recover the user-visible C/C++ symbol name.
     QString name = varobjName;
-    if (name.startsWith("var_")) {
-        const int firstUnderscore = name.indexOf('_');
-        const int secondUnderscore = name.indexOf('_', firstUnderscore + 1);
-        if (secondUnderscore != -1) {
-            name = name.mid(secondUnderscore + 1);
-        }
-    }
+    const int firstUnderscore = name.indexOf('_');
+    const int secondUnderscore = name.indexOf('_', firstUnderscore + 1);
+    if (secondUnderscore != -1) name = name.mid(secondUnderscore + 1);
     if (name.isEmpty() || name.contains(QStringLiteral("@entry"))) return;
 
     // Upsert in-place when `onLocalsUpdated` or an earlier varobj already created a node for `name`.
@@ -704,106 +677,79 @@ void VariableTreeModel::parseVarCreate(const QString& output) {
 }
 
 /**
- * @brief Parses `-var-list-children` output and populates child nodes under the expanded parent varobj.
+ * @brief Parses `-var-list-children` output using balanced MI tuples and populates child nodes.
  * @param output Raw GDB/MI `^done,numchild="...",children=[child={...},...]` record.
  */
 void VariableTreeModel::parseVarListChildren(const QString& output) {
-    static const QRegularExpression childBlockRe("child=\\{([^}]+)\\}");
-    QRegularExpressionMatchIterator it = childBlockRe.globalMatch(output);
-    if (!it.hasNext()) return;
+    const QString childrenBody = gridlock::mi::extractMiListBody(output, QStringLiteral("children=["));
+    const QVector<QString> childTuples = gridlock::mi::extractTopLevelMiTuples(childrenBody);
+    if (childTuples.isEmpty()) return;
 
-    // Inspect the first child's varobj path (e.g. `var_1_pkt.public.id`) to resolve the parent varobj.
-    const QString firstChildBlock = it.peekNext().captured(1);
-    static const QRegularExpression nameRe("name=\"([^\"]+)\"");
-    const QRegularExpressionMatch nameMatch = nameRe.match(firstChildBlock);
-    if (!nameMatch.hasMatch()) return;
-
-    const QString firstChildName = nameMatch.captured(1);
+    const auto firstFields = gridlock::mi::parseMiTupleFields(childTuples.first());
+    const QString firstChildName = firstFields.value(QStringLiteral("name"));
     const int lastDotIndex = firstChildName.lastIndexOf('.');
     if (lastDotIndex == -1) return;
 
-    // Look up the parent VariableNode from its dotted prefix and guard against duplicate population.
     const QString parentVarobj = firstChildName.left(lastDotIndex);
     if (!m_varobjToNode.contains(parentVarobj)) return;
 
     VariableNode* parentNode = m_varobjToNode[parentVarobj];
+    m_pendingChildFetches.remove(parentNode);
     if (parentNode->childrenLoaded) return;
 
-    // Reconstruct the parent QModelIndex so Qt tree views receive row insertion notifications.
-    std::function<QModelIndex(VariableNode*)> getIndex = [&](VariableNode* n) -> QModelIndex {
-        if (n == m_rootNode.get() || !n) return QModelIndex();
-        if (n->parent == m_rootNode.get()) {
-            for (size_t i = 0; i < m_rootNode->children.size(); ++i) {
-                if (m_rootNode->children[i].get() == n) return createIndex(static_cast<int>(i), 0, n);
-            }
-        } else {
-            const QModelIndex pIdx = getIndex(n->parent);
-            if (!pIdx.isValid()) return QModelIndex();
-            for (size_t i = 0; i < n->parent->children.size(); ++i) {
-                if (n->parent->children[i].get() == n) return createIndex(static_cast<int>(i), 0, n);
-            }
-        }
-        return QModelIndex();
-    };
-
-    const QModelIndex parentIdx = getIndex(parentNode);
-
+    const QModelIndex parentIdx = getIndexForNode(parentNode);
     struct ParsedChild { QString varobjName; QString exp; int numCh; QString val; QString type; };
     QVector<ParsedChild> parsed;
-    static const QRegularExpression expRe("exp=\"([^\"]+)\"");
-    static const QRegularExpression numRe("numchild=\"(\\d+)\"");
-    static const QRegularExpression valRe("value=\"([^\"]*)\"");
-    static const QRegularExpression typeRe("type=\"([^\"]+)\"");
-    while (it.hasNext()) {
-        const QString block = it.next().captured(1);
-        const QString exp = expRe.match(block).captured(1);
-        if (exp == QLatin1String("public") || exp == QLatin1String("private") || exp == QLatin1String("protected")) continue;
-        parsed.append({nameRe.match(block).captured(1), exp,
-                       numRe.match(block).hasMatch() ? numRe.match(block).captured(1).toInt() : 0,
-                       valRe.match(block).hasMatch() ? valRe.match(block).captured(1) : QString(),
-                       typeRe.match(block).hasMatch() ? typeRe.match(block).captured(1) : QString()});
+    for (const QString& tuple : childTuples) {
+        const auto f = gridlock::mi::parseMiTupleFields(tuple);
+        const QString exp = f.value(QStringLiteral("exp"));
+        if (exp.isEmpty() || exp == QLatin1String("public") || exp == QLatin1String("private") ||
+            exp == QLatin1String("protected")) {
+            continue;
+        }
+        parsed.append({f.value(QStringLiteral("name")), exp,
+                       f.value(QStringLiteral("numchild")).toInt(),
+                       f.value(QStringLiteral("value")),
+                       f.value(QStringLiteral("type"))});
     }
 
     if (!parsed.isEmpty()) {
         beginInsertRows(parentIdx, 0, static_cast<int>(parsed.size()) - 1);
         for (const ParsedChild& c : parsed) {
             auto* childNode = new VariableNode(c.exp, c.type, c.val, c.varobjName, c.numCh, 0, parentNode);
+            if (isCompositeVariable(childNode) && childNode->numChildren == 0) childNode->numChildren = 1;
             parentNode->children.push_back(std::unique_ptr<VariableNode>(childNode));
             m_varobjToNode[c.varobjName] = childNode;
             m_createdVarobjs.append(c.varobjName);
         }
-
+        parentNode->numChildren = static_cast<int>(parentNode->children.size());
         parentNode->childrenLoaded = true;
         endInsertRows();
     } else {
+        parentNode->numChildren = 0;
         parentNode->childrenLoaded = true;
+        if (parentIdx.isValid()) emit dataChanged(parentIdx, parentIdx.siblingAtColumn(2));
     }
 }
 
 /**
  * @brief Resolves a QModelIndex to its internal VariableNode pointer.
- * @param index Model index to unwrap.
- * @return Pointer to the bound VariableNode, or m_rootNode for invalid indices.
  */
 VariableNode* VariableTreeModel::getNode(const QModelIndex& index) const {
-    // Extract the bound VariableNode* or fall back to the invisible root node for invalid indices.
     if (index.isValid()) {
-        if (auto* node = static_cast<VariableNode*>(index.internalPointer())) {
-            return node;
-        }
+        if (auto* node = static_cast<VariableNode*>(index.internalPointer())) return node;
     }
     return m_rootNode.get();
 }
 
 /**
- * @brief Recursively snapshots current variable values into m_previousValues for change highlighting.
- * @param node Root of the subtree to snapshot.
+ * @brief Recursively snapshots current variable values into m_previousValues by full expression path.
  */
 void VariableTreeModel::storePreviousValues(VariableNode* node) {
     if (!node) return;
-    // Cache concrete scalar values so subsequent steps can highlight modified variables.
     if (!node->name.isEmpty() && !node->value.isEmpty() && node->value != "{...}") {
-        m_previousValues[node->name] = node->value;
+        const QString expr = buildExpressionPath(node);
+        m_previousValues[expr.isEmpty() ? node->name : expr] = node->value;
     }
     for (const auto& child : node->children) {
         storePreviousValues(child.get());

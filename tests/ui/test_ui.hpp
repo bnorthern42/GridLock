@@ -264,5 +264,8 @@ private slots:
 
     /** @brief Verifies GdbConsoleWidget ring-buffer caps (20,000 entries / 16 MiB / 8 KiB truncation) and 120 ms debounced 5,000-line filter rendering. */
     void testGdbConsoleRingBufferCapAndDebouncedFilter();
+
+    /** @brief Verifies async MemoryProfilerWidget::refreshAllRanks(), capped ArrayPlotCanvas legend + Fortran Z-slice hover, and VariableTreeModel path keys. */
+    void testAsyncProfilerFortranHoverAndVariableTreePathKeys();
 };
 

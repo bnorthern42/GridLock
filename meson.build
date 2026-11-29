@@ -392,7 +392,7 @@ gridlock_ui_tests = executable('gridlock_ui_tests',
 test('ui_tests', gridlock_ui_tests,
   depends : [test_dummy_plugin, test_bad_abi_plugin],
   env: ['QT_QPA_PLATFORM=offscreen'],
-  timeout: 120,
+  timeout: 240,
 )
 
 gridlock_config_tests = executable('gridlock_config_tests',

@@ -62,6 +62,9 @@ class ArrayPlotCanvas : public QWidget {
     Q_OBJECT
 
 public:
+    /** @brief Maximum number of individual rank rows rendered in the overlay legend before "+N more". */
+    static constexpr int kMaxLegendRanks = 8;
+
     /**
      * @brief Constructs the scientific plot canvas widget.
      * @param owner Owning ArrayPlotDialog providing sample buffers and display settings.
@@ -103,6 +106,9 @@ public:
 
     /** @brief Returns the inner drawable plot rectangle excluding axis margins and colorbar/legend padding. */
     QRect plotAreaRect() const;
+
+    /** @brief Returns the capped rank-overlay legend row labels (up to 8 ranks plus optional "+N more"). */
+    QStringList activeLegendLabels() const;
 
 signals:
     /** @brief Emitted whenever interactive zoom activates (`true`) or resets (`false`). */

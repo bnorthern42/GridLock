@@ -14,6 +14,8 @@
 #include <cmath>
 
 #include <QCoreApplication>
+#include <QPointer>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QDynamicPropertyChangeEvent>
 #include <QFontMetrics>
 #include <QHeaderView>
@@ -245,6 +247,8 @@ void MemoryTreemapCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
 int MemoryProfilerWidget::treemapRectCount() const { return m_canvas ? m_canvas->treemapRectCount() : 0; }
 
 void MemoryProfilerWidget::clear() {
+  ++m_refreshGeneration;
+  m_asyncRefreshInFlight = false;
   m_lastPid = 0; m_entries.clear();
   if (m_canvas) m_canvas->clear();
   if (m_table) m_table->setRowCount(0);
@@ -254,26 +258,38 @@ void MemoryProfilerWidget::clear() {
 
 void MemoryProfilerWidget::refreshForPid(qint64 pid) {
   if (pid <= 0) return;
+  ++m_refreshGeneration;
+  m_asyncRefreshInFlight = false;
   m_lastPid = pid;
   populateFromEntries(collectEntriesForPid(pid), QStringLiteral("PID %1").arg(pid));
 }
 
 void MemoryProfilerWidget::refreshAllRanks() {
   if (!m_pidGetter) return;
-  QMap<QString, MemoryProfileEntry> merged; int sampledRanks = 0;
+  QVector<qint64> pids;
+  pids.reserve(qMax(0, m_rankCount));
   for (int r = 0; r < m_rankCount; ++r) {
     const qint64 pid = m_pidGetter(r);
-    if (pid <= 0) continue;
-    ++sampledRanks;
-    for (const auto& e : collectEntriesForPid(pid)) {
-      auto& dst = merged[e.category + QLatin1Char('|') + e.name];
-      if (dst.name.isEmpty()) dst = e;
-      else { dst.liveBytes += e.liveBytes; dst.dirtyBytes += e.dirtyBytes; dst.peakBytes += e.peakBytes; dst.allocCount += e.allocCount; }
-    }
+    if (pid > 0) pids.push_back(pid);
   }
-  QVector<MemoryProfileEntry> combined;
-  for (auto it = merged.constBegin(); it != merged.constEnd(); ++it) combined.push_back(it.value());
-  populateFromEntries(combined, QStringLiteral("%1 Ranks").arg(sampledRanks));
+  const quint64 token = ++m_refreshGeneration;
+  m_asyncRefreshInFlight = true;
+  QPointer<MemoryProfilerWidget> self(this);
+  (void)QtConcurrent::run([self, token, pids]() {
+    int sampledRanks = 0;
+    QVector<MemoryProfileEntry> combined =
+        gridlock::core::ProcSmapsCollector::collectMergedEntriesForPids(pids, &sampledRanks);
+    if (!self) return;
+    QMetaObject::invokeMethod(
+        self.data(),
+        [self, token, combined = std::move(combined), sampledRanks]() {
+          if (!self || token != self->m_refreshGeneration) return;
+          self->m_asyncRefreshInFlight = false;
+          self->populateFromEntries(combined, QStringLiteral("%1 Ranks").arg(sampledRanks));
+          emit self->allRanksRefreshCompleted(sampledRanks);
+        },
+        Qt::QueuedConnection);
+  });
 }
 
 /** @brief Populates `#memoryTreemapCanvas` and `#memoryBreakdownTable` from collected entries. */
