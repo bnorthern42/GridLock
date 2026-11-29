@@ -13,6 +13,7 @@
 
 #include <QComboBox>
 #include <QDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMap>
 #include <QPointer>
@@ -73,6 +74,9 @@ class SignalCatchpointDialog : public QDialog {
 
   /** @brief Returns the list of currently installed catchpoints displayed in the table. */
   QVector<CatchpointSpec> catchpoints() const { return m_catchpoints; }
+
+  /** @brief Returns the active catchpoint validation status banner text (empty when valid). */
+  QString catchpointStatusText() const { return m_catchpointStatusLabel ? m_catchpointStatusLabel->text() : QString(); }
 
  public slots:
   /** @brief Updates the Signal Disposition Matrix when `signalDispositionsReady` arrives from the backend. */
@@ -136,6 +140,7 @@ class SignalCatchpointDialog : public QDialog {
   QLineEdit* m_libRegexEdit = nullptr;
   QPushButton* m_addLibCatchBtn = nullptr;
 
+  QLabel* m_catchpointStatusLabel = nullptr;
   QTableWidget* m_catchpointTable = nullptr;
   QVector<CatchpointSpec> m_catchpoints;
   int m_localNextCatchId = 1;

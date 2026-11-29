@@ -119,8 +119,18 @@ public:
     ElementType elementType() const;
     /** @brief Returns true when @p type is `Complex64` or `Complex128`. */
     static bool isComplexType(ElementType type);
+    /** @brief Maximum live-plot memory transfer size (32 MiB) allowed over GDB/MI. */
+    static constexpr qint64 kMaxLivePlotBytes = 32LL * 1024 * 1024;
     /** @brief Returns the byte size (1, 4, 8, or 16) of one element of @p type. */
     static int byteSizeOf(ElementType type);
+    /**
+     * @brief Computes overflow-checked byte span for an array/tensor slice read.
+     * @return Required byte count in `[1, kMaxLivePlotBytes]`, or `-1` on overflow / cap violation.
+     */
+    static qint64 computeCheckedPlotReadBytes(int depth, int rows, int cols,
+                                              int sliceOffset, int sliceStride,
+                                              ElementType type,
+                                              QString* errorOut = nullptr);
 
     /** @brief Sets the active complex component projection (`Magnitude`, `Phase`, `Real`, `Imaginary`). */
     void setComplexComponent(ComplexComponent component);

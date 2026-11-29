@@ -429,8 +429,130 @@ void GdbRankCoordinator::reverseStepInstruction(int rank) {
   writeCmd(r, QStringLiteral("-exec-step-instruction --reverse\n"));
 }
 
+bool GdbRankCoordinator::isValidSignalName(const QString& signalName) {
+  static const QRegularExpression kSignalRe(QStringLiteral("^[A-Za-z0-9_+-]+$"));
+  const QString trimmed = signalName.trimmed();
+  return !trimmed.isEmpty() && trimmed.size() <= 32 && kSignalRe.match(trimmed).hasMatch();
+}
+
+QString GdbRankCoordinator::buildSanitizedCatchpointCommand(const CatchpointSpec& spec, QString* errorOut) {
+  const QString rawFilter = spec.filter.trimmed();
+  if (rawFilter.contains(QChar('\0')) || rawFilter.contains(QLatin1Char('\r')) || rawFilter.contains(QLatin1Char('\n'))) {
+    if (errorOut) *errorOut = QStringLiteral("Catchpoint filter cannot contain newline or control characters.");
+    return QString();
+  }
+  if (spec.kind == CatchpointSpec::Kind::Syscall) {
+    static const QRegularExpression kSplitRe(QStringLiteral("[,\\s]+"));
+    static const QRegularExpression kSyscallTokenRe(QStringLiteral("^[A-Za-z0-9_]+$"));
+    const QStringList tokens = rawFilter.split(kSplitRe, Qt::SkipEmptyParts);
+    if (tokens.isEmpty()) {
+      if (errorOut) {
+        *errorOut = QStringLiteral("Enter or select at least one syscall name (empty syscall filters are blocked).");
+      }
+      return QString();
+    }
+    QStringList validTokens;
+    validTokens.reserve(tokens.size());
+    for (const QString& tok : tokens) {
+      if (!kSyscallTokenRe.match(tok).hasMatch()) {
+        if (errorOut) {
+          *errorOut = QStringLiteral("Invalid syscall name '%1' (allowed characters: letters, digits, underscore).").arg(tok);
+        }
+        return QString();
+      }
+      if (!validTokens.contains(tok)) validTokens.append(tok);
+    }
+    return QStringLiteral("-interpreter-exec console \"catch syscall %1\"\n").arg(validTokens.join(QLatin1Char(' ')));
+  }
+
+  const QString base =
+      (spec.kind == CatchpointSpec::Kind::CppThrow)    ? QStringLiteral("-catch-throw")
+      : (spec.kind == CatchpointSpec::Kind::CppRethrow) ? QStringLiteral("-catch-rethrow")
+      : (spec.kind == CatchpointSpec::Kind::CppCatch)   ? QStringLiteral("-catch-catch")
+      : (spec.kind == CatchpointSpec::Kind::LoadLib)    ? QStringLiteral("-catch-load")
+                                                        : QStringLiteral("-catch-unload");
+  if (rawFilter.isEmpty()) return base + QLatin1Char('\n');
+
+  const QRegularExpression rx(rawFilter);
+  if (!rx.isValid()) {
+    if (errorOut) {
+      *errorOut = QStringLiteral("Invalid regular expression '%1': %2").arg(rawFilter, rx.errorString());
+    }
+    return QString();
+  }
+  QString escaped = rawFilter;
+  escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"))
+         .replace(QLatin1Char('"'), QStringLiteral("\\\""));
+  return QStringLiteral("%1 -r \"%2\"\n").arg(base, escaped);
+}
+
+QVector<CatchpointSpec> GdbRankCoordinator::activeCatchpoints() const {
+  QVector<CatchpointSpec> out;
+  out.reserve(m_trackedCatchpoints.size());
+  for (const auto& tc : m_trackedCatchpoints) out.append(tc.spec);
+  return out;
+}
+
+int GdbRankCoordinator::catchpointGdbIdForRank(int catchpointId, int rankId) const {
+  for (const auto& tc : m_trackedCatchpoints) {
+    if (tc.spec.gdbId == catchpointId || tc.handleId == catchpointId || -tc.handleId == catchpointId ||
+        tc.rankGdbIds.values().contains(catchpointId)) {
+      return tc.rankGdbIds.value(rankId, -1);
+    }
+  }
+  return -1;
+}
+
+void GdbRankCoordinator::bindCatchpointGdbId(int rankId, int handleId, int gdbBkptId) {
+  if (gdbBkptId <= 0) return;
+  for (auto& tc : m_trackedCatchpoints) {
+    if (tc.handleId == handleId) {
+      tc.rankGdbIds.insert(rankId, gdbBkptId);
+      if (rankId == 0 || tc.spec.gdbId <= 0) tc.spec.gdbId = gdbBkptId;
+      emit catchpointsUpdated(activeCatchpoints());
+      return;
+    }
+  }
+}
+
+bool GdbRankCoordinator::handleCatchpointMiTokenRecord(int rankId, int lineTok, const QString& line) {
+  if (lineTok <= 0) return false;
+  if (m_cancelledCatchpointTokens.contains(rankId) && m_cancelledCatchpointTokens[rankId].remove(lineTok)) {
+    static const QRegularExpression kIdRe(QStringLiteral("number=\"(\\d+)\""));
+    if (const auto m = kIdRe.match(line); m.hasMatch()) {
+      const int bkptId = m.captured(1).toInt();
+      if (bkptId > 0) queueOrWriteCmd(rankId, QStringLiteral("-break-delete %1\n").arg(bkptId));
+    }
+    return true;
+  }
+  if (!m_pendingCatchpointInstalls.contains(rankId)) return false;
+  auto& queue = m_pendingCatchpointInstalls[rankId];
+  for (int i = 0; i < queue.size(); ++i) {
+    if (queue[i].token != lineTok) continue;
+    const PendingCatchpointInstall pending = queue.takeAt(i);
+    if (line.contains(QLatin1String("^error"))) {
+      static const QRegularExpression kErrMsgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
+      const auto em = kErrMsgRe.match(line);
+      QString errTxt = em.hasMatch() ? em.captured(1) : line;
+      errTxt.replace(QStringLiteral("\\\""), QStringLiteral("\"")).replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
+      emit debuggerConsoleOutput(rankId, QStringLiteral("Catchpoint error: ") + errTxt, true);
+      return true;
+    }
+    static const QRegularExpression kIdRe(QStringLiteral("number=\"(\\d+)\""));
+    if (const auto m = kIdRe.match(line); m.hasMatch()) {
+      bindCatchpointGdbId(rankId, pending.handleId, m.captured(1).toInt());
+    }
+    return true;
+  }
+  return false;
+}
+
 void GdbRankCoordinator::setSignalDisposition(const QString& signalName, bool stop, bool print, bool pass) {
-  const QString sig = signalName.trimmed().toUpper(); if (sig.isEmpty()) return;
+  const QString sig = signalName.trimmed().toUpper();
+  if (!isValidSignalName(sig)) {
+    emit debuggerConsoleOutput(0, QStringLiteral("Rejected invalid signal name: %1").arg(signalName), true);
+    return;
+  }
   SignalDisposition disp = m_signalDispositions.value(sig, {sig, stop, print, pass, QString()});
   disp.signal = sig; disp.stop = stop; disp.print = print; disp.pass = pass; m_signalDispositions.insert(sig, disp);
   const QString cmd = QStringLiteral("-interpreter-exec console \"handle %1 %2 %3 %4\"\n").arg(sig, stop ? QStringLiteral("stop") : QStringLiteral("nostop"), print ? QStringLiteral("print") : QStringLiteral("noprint"), pass ? QStringLiteral("pass") : QStringLiteral("nopass"));
@@ -448,26 +570,60 @@ void GdbRankCoordinator::requestSignalDispositions() {
 }
 
 void GdbRankCoordinator::insertCatchpoint(const CatchpointSpec& spec) {
-  CatchpointSpec entry = spec; entry.filter = entry.filter.trimmed();
-  if (entry.gdbId <= 0) entry.gdbId = m_nextCatchpointId++; else if (entry.gdbId >= m_nextCatchpointId) m_nextCatchpointId = entry.gdbId + 1;
-  entry.enabled = true; m_activeCatchpoints.append(entry); QString cmd;
-  if (entry.kind == CatchpointSpec::Kind::Syscall) {
-    QString f = entry.filter; f.replace(QLatin1Char(','), QLatin1Char(' ')); f = f.simplified();
-    cmd = f.isEmpty() ? QStringLiteral("-interpreter-exec console \"catch syscall\"\n") : QStringLiteral("-interpreter-exec console \"catch syscall %1\"\n").arg(f);
-  } else {
-    const QString base = (entry.kind == CatchpointSpec::Kind::CppThrow) ? QStringLiteral("-catch-throw") : (entry.kind == CatchpointSpec::Kind::CppRethrow) ? QStringLiteral("-catch-rethrow") : (entry.kind == CatchpointSpec::Kind::CppCatch) ? QStringLiteral("-catch-catch") : (entry.kind == CatchpointSpec::Kind::LoadLib) ? QStringLiteral("-catch-load") : QStringLiteral("-catch-unload");
-    cmd = entry.filter.isEmpty() ? (base + QLatin1Char('\n')) : QStringLiteral("%1 -r %2\n").arg(base, entry.filter);
+  QString errMsg;
+  const QString sanitizedCmd = buildSanitizedCatchpointCommand(spec, &errMsg);
+  if (sanitizedCmd.isEmpty()) {
+    emit debuggerConsoleOutput(0, errMsg, true);
+    return;
   }
-  for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) if (m_processes[r]) queueOrWriteCmd(r, cmd);
-  emit catchpointsUpdated(m_activeCatchpoints);
+  TrackedCatchpoint tracked;
+  tracked.handleId = m_nextCatchpointHandleId++;
+  tracked.spec = spec;
+  tracked.spec.filter = spec.filter.trimmed();
+  tracked.spec.gdbId = -tracked.handleId;  // Negative until GDB returns ^done,bkpt={number="N"}.
+  tracked.spec.enabled = true;
+  m_trackedCatchpoints.append(tracked);
+
+  for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) {
+    if (!m_processes[r]) continue;
+    const int tok = m_nextCatchpointMiToken++;
+    m_pendingCatchpointInstalls[r].append(PendingCatchpointInstall{tok, tracked.handleId, false});
+    queueOrWriteCmd(r, QStringLiteral("%1%2").arg(tok).arg(sanitizedCmd));
+  }
+  emit catchpointsUpdated(activeCatchpoints());
 }
 
 void GdbRankCoordinator::removeCatchpoint(int gdbId) {
-  if (gdbId <= 0) return;
-  for (int i = m_activeCatchpoints.size() - 1; i >= 0; --i) if (m_activeCatchpoints[i].gdbId == gdbId) m_activeCatchpoints.removeAt(i);
-  const QString cmd = QStringLiteral("-break-delete %1\n").arg(gdbId);
-  for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) if (m_processes[r]) queueOrWriteCmd(r, cmd);
-  emit catchpointsUpdated(m_activeCatchpoints);
+  if (gdbId == 0) return;
+  int matchIdx = -1;
+  for (int i = 0; i < m_trackedCatchpoints.size(); ++i) {
+    const auto& tc = m_trackedCatchpoints[i];
+    if (tc.spec.gdbId == gdbId || tc.handleId == gdbId || -tc.handleId == gdbId ||
+        tc.rankGdbIds.values().contains(gdbId)) {
+      matchIdx = i;
+      break;
+    }
+  }
+  if (matchIdx < 0) return;
+  const TrackedCatchpoint removed = m_trackedCatchpoints.takeAt(matchIdx);
+  for (auto it = m_pendingCatchpointInstalls.begin(); it != m_pendingCatchpointInstalls.end(); ++it) {
+    const int rank = it.key();
+    auto& queue = it.value();
+    for (int i = queue.size() - 1; i >= 0; --i) {
+      if (queue[i].handleId == removed.handleId) {
+        m_cancelledCatchpointTokens[rank].insert(queue[i].token);
+        queue.removeAt(i);
+      }
+    }
+  }
+  for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) {
+    if (!m_processes[r]) continue;
+    const int realBkptId = removed.rankGdbIds.value(r, -1);
+    if (realBkptId > 0) {
+      queueOrWriteCmd(r, QStringLiteral("-break-delete %1\n").arg(realBkptId));
+    }
+  }
+  emit catchpointsUpdated(activeCatchpoints());
 }
 
 void GdbRankCoordinator::requestConsoleCompletions(const QString& prefix) {

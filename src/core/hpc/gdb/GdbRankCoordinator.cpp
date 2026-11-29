@@ -415,6 +415,8 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   m_rankFrames.clear(); m_rankThreads.clear(); m_activeThreadIds.clear(); m_pendingFrameSelect.clear();
   m_rankArch.clear(); m_activeLaneIds.clear(); m_pendingPluginMemReads.clear(); m_pendingPluginMemWrites.clear(); m_pendingPluginEvals.clear(); m_pendingPluginTypeVars.clear();
   m_pendingConsoleCmdCount.clear(); m_consoleReplyBuffer.clear(); m_watchpointIds.clear();
+  m_pendingCatchpointInstalls.clear(); m_cancelledCatchpointTokens.clear();
+  for (auto& tc : m_trackedCatchpoints) { tc.rankGdbIds.clear(); tc.spec.gdbId = -tc.handleId; }
   if (m_mpirunProcess) {
     if (m_mpirunProcess->state() == QProcess::Starting) m_mpirunProcess->waitForStarted(250);
     if (m_mpirunProcess->state() != QProcess::NotRunning && !m_mpirunProcess->waitForFinished(250)) {
@@ -545,16 +547,13 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       for (auto it = persisted.constBegin(); it != persisted.constEnd(); ++it) for (int ln : *it) writeCmd(id, detail::buildBreakInsertCmd(it.key(), ln, QString()));
     }
     for (const QString& rx : m_pendingRegexBreakpoints) writeCmd(id, QStringLiteral("-interpreter-exec console \"rbreak %1\"\n").arg(rx));
-    for (const auto& cp : m_activeCatchpoints) {
-      if (!cp.enabled) continue;
-      QString f = cp.filter.trimmed();
-      if (cp.kind == CatchpointSpec::Kind::Syscall) {
-        f.replace(QLatin1Char(','), QLatin1Char(' ')); f = f.simplified();
-        writeCmd(id, f.isEmpty() ? QStringLiteral("-interpreter-exec console \"catch syscall\"\n") : QStringLiteral("-interpreter-exec console \"catch syscall %1\"\n").arg(f));
-      } else {
-        const QString base = (cp.kind == CatchpointSpec::Kind::CppThrow) ? QStringLiteral("-catch-throw") : (cp.kind == CatchpointSpec::Kind::CppRethrow) ? QStringLiteral("-catch-rethrow") : (cp.kind == CatchpointSpec::Kind::CppCatch) ? QStringLiteral("-catch-catch") : (cp.kind == CatchpointSpec::Kind::LoadLib) ? QStringLiteral("-catch-load") : QStringLiteral("-catch-unload");
-        writeCmd(id, f.isEmpty() ? (base + QLatin1Char('\n')) : QStringLiteral("%1 -r %2\n").arg(base, f));
-      }
+    for (const auto& tc : m_trackedCatchpoints) {
+      if (!tc.spec.enabled) continue;
+      const QString cmd = buildSanitizedCatchpointCommand(tc.spec);
+      if (cmd.isEmpty()) continue;
+      const int tok = m_nextCatchpointMiToken++;
+      m_pendingCatchpointInstalls[id].append(PendingCatchpointInstall{tok, tc.handleId, false});
+      writeCmd(id, QStringLiteral("%1%2").arg(tok).arg(cmd));
     }
     writeCmd(id, "-exec-run\n");
     m_processes[id]->state.currentState = "running"; m_processes[id]->state.executionTimer.start();

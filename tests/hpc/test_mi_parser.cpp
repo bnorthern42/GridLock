@@ -14,9 +14,12 @@
 
 #include "../../src/core/hpc/gdb/GdbMiParser.hpp"
 #include "../../src/core/hpc/gdb/GdbMiTranscriptRecorder.hpp"
+#include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/hpc/system/HpcIpcCleaner.hpp"
 #include "../../src/core/hpc/gdb/LanguageExpressionHelper.hpp"
 #include "../../src/ui/GdbConsoleWidget.hpp"
+#include "../../src/ui/dialogs/debugger/SignalCatchpointDialog.hpp"
+#include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
 
 using namespace gridlock::ui;
 
@@ -487,6 +490,150 @@ private slots:
         QVERIFY(!shouldAutoContinueStop(QStringLiteral("solib-event"), QString(), QStringLiteral("runtime.default_context")));
         QVERIFY(!shouldAutoContinueStop(QStringLiteral("solib-event"), QString(), QStringLiteral("_dl_debug_state"), true));
         QVERIFY(!shouldAutoContinueStop(QStringLiteral("solib-event"), QStringLiteral("/usr/src/rtld.c"), QStringLiteral("_dl_debug_state")));
+    }
+
+    /**
+     * @brief Verifies catchpoint input validation, MI quoting, and per-rank real GDB breakpoint ID mapping.
+     */
+    void testCatchpointSanitizationAndRealBreakpointIds() {
+        using gridlock::GdbRankCoordinator;
+        QString err;
+
+        // 1. Reject empty syscall filters, non-alphanumeric syscall injection, invalid regex, and newlines.
+        QVERIFY(GdbRankCoordinator::buildSanitizedCatchpointCommand({CatchpointSpec::Kind::Syscall, QString(), -1, true}, &err).isEmpty());
+        QVERIFY(!err.isEmpty());
+        QVERIFY(GdbRankCoordinator::buildSanitizedCatchpointCommand({CatchpointSpec::Kind::Syscall, QStringLiteral("   ,  "), -1, true}, &err).isEmpty());
+        QVERIFY(GdbRankCoordinator::buildSanitizedCatchpointCommand({CatchpointSpec::Kind::Syscall, QStringLiteral("mmap; shell id"), -1, true}, &err).isEmpty());
+        QVERIFY(GdbRankCoordinator::buildSanitizedCatchpointCommand({CatchpointSpec::Kind::Syscall, QStringLiteral("mmap\" -break-delete 1"), -1, true}, &err).isEmpty());
+        QVERIFY(GdbRankCoordinator::buildSanitizedCatchpointCommand({CatchpointSpec::Kind::CppThrow, QStringLiteral("[unclosed_regex"), -1, true}, &err).isEmpty());
+        QVERIFY(GdbRankCoordinator::buildSanitizedCatchpointCommand({CatchpointSpec::Kind::LoadLib, QStringLiteral("libmpi\n-break-delete 1"), -1, true}, &err).isEmpty());
+
+        // 2. Quote and escape valid regexes safely so embedded quotes cannot break out of MI arguments.
+        const QString quotedThrow = GdbRankCoordinator::buildSanitizedCatchpointCommand(
+            {CatchpointSpec::Kind::CppThrow, QStringLiteral("My\"Err\\\\Type"), -1, true}, &err);
+        QCOMPARE(quotedThrow, QStringLiteral("-catch-throw -r \"My\\\"Err\\\\\\\\Type\"\n"));
+        const QString cleanSys = GdbRankCoordinator::buildSanitizedCatchpointCommand(
+            {CatchpointSpec::Kind::Syscall, QStringLiteral("openat, mmap, openat"), -1, true}, &err);
+        QCOMPARE(cleanSys, QStringLiteral("-interpreter-exec console \"catch syscall openat mmap\"\n"));
+
+        // 3. Validate signal names against injection payloads.
+        QVERIFY(GdbRankCoordinator::isValidSignalName(QStringLiteral("SIGFPE")));
+        QVERIFY(GdbRankCoordinator::isValidSignalName(QStringLiteral("SIGRTMIN+1")));
+        QVERIFY(!GdbRankCoordinator::isValidSignalName(QStringLiteral("SIGFPE\" -exec-continue")));
+        QVERIFY(!GdbRankCoordinator::isValidSignalName(QString()));
+
+        // 4. Real per-rank GDB breakpoint IDs (e.g., rank 0 -> #7, rank 1 -> #11) without colliding with user bkpt #1.
+        GdbRankCoordinator coord;
+        coord.initializeMockSession(2);
+        for (int r = 0; r < 2; ++r) {
+            coord.processGdbOutput(r, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/main.cpp\",line=\"10\",args=[]}\n"));
+        }
+        QMap<int, QStringList> sentByRank;
+        connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& cmd) {
+            sentByRank[r].append(cmd.trimmed());
+        });
+
+        // SignalCatchpointDialog blocks empty syscall / invalid regex before reaching coordinator.
+        SignalCatchpointDialog dlg(&coord);
+        sentByRank.clear();
+        dlg.addSyscallCatchpoint();
+        QVERIFY(!dlg.catchpointStatusText().isEmpty());
+        QVERIFY(coord.activeCatchpoints().isEmpty());
+        QVERIFY(sentByRank[0].isEmpty());
+
+        // Insert a C++ catchpoint; capture per-rank real token numbers and feed distinct real GDB IDs (7 and 11).
+        coord.insertCatchpoint({CatchpointSpec::Kind::CppThrow, QStringLiteral("std::bad_alloc"), -1, true});
+        QCOMPARE(coord.activeCatchpoints().size(), 1);
+        QVERIFY(coord.activeCatchpoints().first().gdbId < 0);  // Pending until GDB replies.
+
+        const QString r0Cmd = sentByRank[0].last();
+        const QString r1Cmd = sentByRank[1].last();
+        const int tok0 = r0Cmd.section(QLatin1Char('-'), 0, 0).toInt();
+        const int tok1 = r1Cmd.section(QLatin1Char('-'), 0, 0).toInt();
+        QVERIFY(tok0 >= 600000 && tok1 >= 600000 && tok0 != tok1);
+
+        coord.processGdbOutput(0, QStringLiteral("%1^done,bkpt={number=\"7\",type=\"catchpoint\",disp=\"keep\",enabled=\"y\",what=\"exception throw\"}\n").arg(tok0));
+        coord.processGdbOutput(1, QStringLiteral("%1^done,bkpt={number=\"11\",type=\"catchpoint\",disp=\"keep\",enabled=\"y\",what=\"exception throw\"}\n").arg(tok1));
+        QCOMPARE(coord.activeCatchpoints().first().gdbId, 7);
+        QCOMPARE(coord.catchpointGdbIdForRank(7, 0), 7);
+        QCOMPARE(coord.catchpointGdbIdForRank(7, 1), 11);
+
+        // Removing catchpoint #7 deletes #7 on rank 0 and #11 on rank 1, NEVER #1.
+        sentByRank.clear();
+        coord.removeCatchpoint(7);
+        QVERIFY(coord.activeCatchpoints().isEmpty());
+        QVERIFY(sentByRank[0].contains(QStringLiteral("-break-delete 7")));
+        QVERIFY(sentByRank[1].contains(QStringLiteral("-break-delete 11")));
+        QVERIFY(!sentByRank[0].contains(QStringLiteral("-break-delete 1")));
+        QVERIFY(!sentByRank[1].contains(QStringLiteral("-break-delete 1")));
+
+        // Removing an unmapped pending catchpoint sends ZERO -break-delete commands (never deletes user bkpt #1).
+        sentByRank.clear();
+        coord.insertCatchpoint({CatchpointSpec::Kind::Syscall, QStringLiteral("openat"), -1, true});
+        QCOMPARE(coord.activeCatchpoints().size(), 1);
+        const int pendingId = coord.activeCatchpoints().first().gdbId;
+        QVERIFY(pendingId < 0);
+        sentByRank.clear();
+        coord.removeCatchpoint(pendingId);
+        QVERIFY(coord.activeCatchpoints().isEmpty());
+        QVERIFY(sentByRank[0].isEmpty() && sentByRank[1].isEmpty());
+    }
+
+    /**
+     * @brief Verifies 64-bit overflow-checked ArrayPlotDialog sizing and 32 MiB GdbRankCoordinator::readMemory() cap.
+     */
+    void testArrayPlot64BitOverflowAndReadMemoryCap() {
+        using gridlock::GdbRankCoordinator;
+        QString err;
+
+        // 512 x 512 x 512 Complex128 = 2,147,483,648 bytes (previously overflowed signed 32-bit int to -2147483648).
+        const qint64 over2GiB = ArrayPlotDialog::computeCheckedPlotReadBytes(
+            512, 512, 512, 0, 1, ArrayPlotDialog::ElementType::Complex128, &err);
+        QCOMPARE(over2GiB, qint64{-1});
+        QVERIFY(err.contains(QStringLiteral("2048.0 MiB")) && err.contains(QStringLiteral("32 MiB")));
+
+        // Extreme dimensions that would overflow even 64-bit multiplication are cleanly rejected.
+        err.clear();
+        const qint64 over64 = ArrayPlotDialog::computeCheckedPlotReadBytes(
+            1000000, 1000000, 1000000, 0, 1, ArrayPlotDialog::ElementType::Complex128, &err);
+        QCOMPARE(over64, qint64{-1});
+        QVERIFY(!err.isEmpty());
+
+        // Exact 32 MiB boundary succeeds; 32 MiB + 1 byte is rejected.
+        QCOMPARE(ArrayPlotDialog::computeCheckedPlotReadBytes(
+                     1, 1, 32 * 1024 * 1024, 0, 1, ArrayPlotDialog::ElementType::UInt8, &err),
+                 ArrayPlotDialog::kMaxLivePlotBytes);
+        QCOMPARE(ArrayPlotDialog::computeCheckedPlotReadBytes(
+                     1, 1, 32 * 1024 * 1024 + 1, 0, 1, ArrayPlotDialog::ElementType::UInt8, &err),
+                 qint64{-1});
+
+        // End-to-end ArrayPlotDialog::refreshPlot() + GdbRankCoordinator::readMemory() guards.
+        GdbRankCoordinator coord;
+        coord.initializeMockSession(1);
+        coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/main.cpp\",line=\"10\",args=[]}\n"));
+        QStringList memCmds;
+        connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int, const QString& cmd) {
+            if (cmd.contains(QStringLiteral("-data-read-memory-bytes"))) memCmds.append(cmd.trimmed());
+        });
+
+        ArrayPlotDialog plotDlg(&coord);
+        plotDlg.setExpression(QStringLiteral("tensor_buf"));
+        plotDlg.setElementType(ArrayPlotDialog::ElementType::Complex128);
+        plotDlg.setTensorDimensions(512, 512, 512);
+        memCmds.clear();
+        plotDlg.refreshPlot();
+        QVERIFY(memCmds.isEmpty());
+        QVERIFY(plotDlg.statusText().contains(QStringLiteral("32 MiB")));
+
+        // Direct readMemory() guard blocks length <= 0 and length > 32 MiB, while allowing valid reads.
+        coord.readMemory(0, QStringLiteral("0x1000"), 0);
+        coord.readMemory(0, QStringLiteral("0x1000"), -128);
+        coord.readMemory(0, QStringLiteral("0x1000"), GdbRankCoordinator::kMaxMiMemoryReadBytes + 1);
+        QVERIFY(memCmds.isEmpty());
+
+        coord.readMemory(0, QStringLiteral("0x1000"), 64);
+        QCOMPARE(memCmds.size(), 1);
+        QCOMPARE(memCmds.first(), QStringLiteral("-data-read-memory-bytes 0x1000 64"));
     }
 };
 

@@ -128,6 +128,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void writeCmd(int rankId, const QString& cmd);
   void processGdbOutput(int rankId, const QString& output);
   void initializeMockSession(int rankCount, bool simulateInitialSync = false);
+  static constexpr int kMaxMiMemoryReadBytes = 32 * 1024 * 1024;
+  static bool isValidSignalName(const QString& signalName);
+  static QString buildSanitizedCatchpointCommand(const CatchpointSpec& spec, QString* errorOut = nullptr);
+
   void readMemory(int rankId, const QString& address, int length) override;
   void evaluateExpression(int rankId, const QString& expression) override;
   int getProcessCount() const override { return static_cast<int>(m_processes.size()); }
@@ -144,7 +148,8 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void insertCatchpoint(const CatchpointSpec& spec) override;
   void removeCatchpoint(int gdbId) override;
   void requestConsoleCompletions(const QString& prefix) override;
-  QVector<CatchpointSpec> activeCatchpoints() const { return m_activeCatchpoints; }
+  QVector<CatchpointSpec> activeCatchpoints() const;
+  int catchpointGdbIdForRank(int catchpointId, int rankId) const;
 
   void createCheckpoint(int rank, const QString& note = QString()) override {
     const int r = qMax(0, rank);
@@ -267,6 +272,15 @@ class GdbRankCoordinator : public IBackendCoordinator {
   struct PendingVarChildQuery {
     int rankId = 0; QString parentExpression, rootVarObj; int inFlightLists = 0; QVariantList resolved;
   };
+  struct PendingCatchpointInstall {
+    int token = 0; int handleId = 0; bool resolvedFromCreated = false;
+  };
+  struct TrackedCatchpoint {
+    int handleId = 0; CatchpointSpec spec; QMap<int, int> rankGdbIds;
+  };
+
+  void bindCatchpointGdbId(int rankId, int handleId, int gdbBkptId);
+  bool handleCatchpointMiTokenRecord(int rankId, int lineTok, const QString& line);
 
   bool handleBreakpointMiRecord(int rankId, const QString& line) {
     auto& rp = m_processes[rankId];
@@ -279,6 +293,25 @@ class GdbRankCoordinator : public IBackendCoordinator {
           lnRe("line=\"(\\d+)\""), fnRe("func=\"([^\"]+)\""), pendRe("(?:pending|original-location)=\"((?:\\\\.|[^\"])*)\"");
       if (const auto idM = idRe.match(line); idM.hasMatch()) {
         const int bkptId = idM.captured(1).toInt();
+        const bool isCatchpoint = line.contains(QStringLiteral("type=\"catchpoint\""));
+        if (isCatchpoint && (line.startsWith("=breakpoint-created,bkpt={") || line.startsWith("^done,bkpt={"))) {
+          if (m_pendingCatchpointInstalls.contains(rankId) && !m_pendingCatchpointInstalls[rankId].isEmpty()) {
+            auto& queue = m_pendingCatchpointInstalls[rankId];
+            if (line.startsWith("=breakpoint-created,bkpt={")) {
+              for (auto& pending : queue) {
+                if (!pending.resolvedFromCreated) {
+                  pending.resolvedFromCreated = true;
+                  bindCatchpointGdbId(rankId, pending.handleId, bkptId);
+                  break;
+                }
+              }
+            } else {
+              const PendingCatchpointInstall pending = queue.takeFirst();
+              bindCatchpointGdbId(rankId, pending.handleId, bkptId);
+            }
+            return true;
+          }
+        }
         const auto fM = fileRe.match(line), lM = lnRe.match(line);
         QString fPath = fM.hasMatch() ? fM.captured(1) : QString();
         int bkptLn = lM.hasMatch() ? lM.captured(1).toInt() : 0;
@@ -408,11 +441,14 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QMap<int, QList<int>> m_pendingPluginMemReads, m_pendingPluginMemWrites;
   QSet<int> m_pendingPluginEvals;
   QMap<int, QString> m_pendingPluginTypeVars;
-  int m_nextVarQueryId = 1, m_nextVarQueryToken = 4000, m_nextPluginMiToken = 500000, m_nextCatchpointId = 1;
+  int m_nextVarQueryId = 1, m_nextVarQueryToken = 4000, m_nextPluginMiToken = 500000;
+  int m_nextCatchpointHandleId = 1, m_nextCatchpointMiToken = 600000;
   std::vector<QString> m_watchVariables;
   bool m_breakpointsCleared = false, m_shuttingDown = false;
   QMap<QString, SignalDisposition> m_signalDispositions;
-  QVector<CatchpointSpec> m_activeCatchpoints;
+  QVector<TrackedCatchpoint> m_trackedCatchpoints;
+  QMap<int, QList<PendingCatchpointInstall>> m_pendingCatchpointInstalls;
+  QMap<int, QSet<int>> m_cancelledCatchpointTokens;
   QStringList m_pendingRegexBreakpoints;
   QVector<BreakpointSpec> m_regexCreatedBreakpoints;
   QMap<int, QVector<ProcessCheckpoint>> m_rankCheckpoints;
@@ -437,7 +473,8 @@ inline bool GdbRankCoordinator::isMockRank(int rankId) const {
          m_processes[rankId]->fifoInFd < 0 && !m_processes[rankId]->process;
 }
 inline void GdbRankCoordinator::sendPluginMemoryRead(int rankId, int token, uint64_t address, size_t length) {
-  if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId] || length == 0u) return;
+  if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId] ||
+      length == 0u || length > static_cast<size_t>(kMaxMiMemoryReadBytes)) return;
   if (m_processes[rankId]->state.currentState != QLatin1String("stopped")) return;
   m_pendingPluginMemReads[rankId].append(token);
   writeCmd(rankId, QStringLiteral("%1-data-read-memory-bytes 0x%2 %3\n").arg(token).arg(address, 0, 16).arg(length));

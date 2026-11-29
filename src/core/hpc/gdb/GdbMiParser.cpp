@@ -111,6 +111,15 @@ int GdbRankCoordinator::requestPluginTypeQuery(int rank, const QString& expr, in
 
 void GdbRankCoordinator::readMemory(int rankId, const QString& address, int length) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size())) return;
+  if (length <= 0 || length > kMaxMiMemoryReadBytes) {
+    emit debuggerConsoleOutput(
+        rankId,
+        QStringLiteral("Blocked invalid memory read (%1 bytes; allowed range is 1..%2 bytes).")
+            .arg(length)
+            .arg(kMaxMiMemoryReadBytes),
+        true);
+    return;
+  }
   auto& rp = m_processes[rankId];
   if (!rp || rp->state.currentState != "stopped") return;
   writeCmd(rankId, QString("-data-read-memory-bytes %1 %2\n").arg(address).arg(length));
@@ -145,6 +154,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
 
     const int caretPos = line[0].isDigit() ? line.indexOf(QLatin1Char('^')) : -1;
     const int lineTok = (caretPos > 0) ? line.left(caretPos).toInt() : -1;
+    if (handleCatchpointMiTokenRecord(rankId, lineTok, line)) continue;
     if (lineTok > 0 && m_pendingPluginEvals.remove(lineTok)) {
       const QString rest = line.mid(caretPos + 1);
       if (rest.startsWith(QLatin1String("done"))) {

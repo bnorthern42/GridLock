@@ -526,6 +526,48 @@ void ArrayPlotDialog::expectOverlayReadForRank(int rankId) { m_pendingOverlayRan
 bool ArrayPlotDialog::isAutoRefreshEnabled() const { return m_autoRefreshCheck ? m_autoRefreshCheck->isChecked() : true; }
 void ArrayPlotDialog::setAutoRefreshEnabled(bool enabled) { if (m_autoRefreshCheck) m_autoRefreshCheck->setChecked(enabled); }
 
+qint64 ArrayPlotDialog::computeCheckedPlotReadBytes(int depth, int rows, int cols,
+                                                    int sliceOffset, int sliceStride,
+                                                    ElementType type,
+                                                    QString* errorOut) {
+    if (depth <= 0 || rows <= 0 || cols <= 0 || sliceOffset < 0 || sliceStride <= 0) {
+        if (errorOut) *errorOut = QStringLiteral("Invalid plot dimensions or slice parameters.");
+        return -1;
+    }
+    const qint64 elemSize = byteSizeOf(type);
+    if (elemSize <= 0) {
+        if (errorOut) *errorOut = QStringLiteral("Invalid element byte size.");
+        return -1;
+    }
+    qint64 xy = 0;
+    qint64 elemCount = 0;
+    qint64 stridedSpan = 0;
+    qint64 spanElems = 0;
+    qint64 totalBytes = 0;
+    const bool overflow =
+        __builtin_mul_overflow(static_cast<qint64>(rows), static_cast<qint64>(cols), &xy) ||
+        __builtin_mul_overflow(xy, static_cast<qint64>(depth), &elemCount) ||
+        __builtin_mul_overflow(elemCount - 1, static_cast<qint64>(sliceStride), &stridedSpan) ||
+        __builtin_add_overflow(static_cast<qint64>(sliceOffset), stridedSpan, &spanElems) ||
+        __builtin_add_overflow(spanElems, qint64{1}, &spanElems) ||
+        __builtin_mul_overflow(spanElems, elemSize, &totalBytes);
+    if (overflow || totalBytes <= 0) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Requested plot buffer size overflows 64-bit byte range (max 32 MiB).");
+        }
+        return -1;
+    }
+    if (totalBytes > kMaxLivePlotBytes) {
+        if (errorOut) {
+            const double mib = static_cast<double>(totalBytes) / (1024.0 * 1024.0);
+            *errorOut = QStringLiteral("Requested plot buffer (%1 MiB) exceeds the 32 MiB live-plot limit; narrow dimensions or slice range.")
+                            .arg(mib, 0, 'f', 1);
+        }
+        return -1;
+    }
+    return totalBytes;
+}
+
 void ArrayPlotDialog::refreshPlot() {
     const QString rawExpr = expression();
     if (plotMode() == PlotMode::ScalarHistory) {
@@ -547,9 +589,16 @@ void ArrayPlotDialog::refreshPlot() {
     const ArraySliceSpec spec = syncSliceControlsFromExpression();
     const QString baseExpr = spec.baseExpression;
     if (!baseExpr.isEmpty()) {
-        const int elemCount = qMax(1, m_depth) * qMax(1, m_rows) * qMax(1, m_cols);
-        const int spanElems = m_sliceOffset + (elemCount - 1) * qMax(1, m_sliceStride) + 1;
-        const int totalBytes = spanElems * byteSizeOf(elementType());
+        QString sizeErr;
+        const qint64 totalBytes64 = computeCheckedPlotReadBytes(
+            qMax(1, m_depth), qMax(1, m_rows), qMax(1, m_cols),
+            m_sliceOffset, qMax(1, m_sliceStride), elementType(), &sizeErr);
+        if (totalBytes64 <= 0) {
+            setHoverSummaryText(sizeErr);
+            if (m_canvas) m_canvas->update();
+            return;
+        }
+        const int totalBytes = static_cast<int>(totalBytes64);
         const QString addrExpr = gridlock::formatArrayBaseAddressExpression(baseExpr, m_activeLanguage);
 
         if (isOverlayRanksEnabled() && plotMode() != PlotMode::Heatmap2D && m_rows == 1 && m_depth == 1) {

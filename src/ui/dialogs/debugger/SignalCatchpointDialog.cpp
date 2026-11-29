@@ -235,6 +235,14 @@ void SignalCatchpointDialog::setupUi() {
   libLayout->addWidget(m_addLibCatchBtn);
   catchLayout->addWidget(libGroup);
 
+  // Validation warning banner for rejected catchpoint filters/regexes/syscalls.
+  m_catchpointStatusLabel = new QLabel(catchTab);
+  m_catchpointStatusLabel->setObjectName(QStringLiteral("catchpointStatusLabel"));
+  m_catchpointStatusLabel->setWordWrap(true);
+  m_catchpointStatusLabel->setStyleSheet(QStringLiteral("QLabel { color: #e06c75; font-weight: 600; padding: 2px 4px; }"));
+  m_catchpointStatusLabel->setVisible(false);
+  catchLayout->addWidget(m_catchpointStatusLabel);
+
   // 4. Active Catchpoints Table
   m_catchpointTable = new QTableWidget(0, 4, catchTab);
   m_catchpointTable->setObjectName(QStringLiteral("activeCatchpointsTable"));
@@ -318,7 +326,7 @@ SignalDisposition SignalCatchpointDialog::dispositionForSignal(const QString& si
 
 void SignalCatchpointDialog::setSignalDispositionRow(const QString& signalName, bool stop, bool print, bool pass) {
   const QString sig = signalName.trimmed().toUpper();
-  if (sig.isEmpty()) return;
+  if (!GdbRankCoordinator::isValidSignalName(sig)) return;
   bool found = false;
   for (auto& s : m_signals) {
     if (s.signal == sig) {
@@ -366,20 +374,30 @@ void SignalCatchpointDialog::onSignalDispositionsReady(int rank, const QVector<S
 void SignalCatchpointDialog::dispatchCatchpoint(const CatchpointSpec& spec) {
   CatchpointSpec entry = spec;
   entry.filter = entry.filter.trimmed();
+  QString errMsg;
+  if (GdbRankCoordinator::buildSanitizedCatchpointCommand(entry, &errMsg).isEmpty()) {
+    if (m_catchpointStatusLabel) {
+      m_catchpointStatusLabel->setText(errMsg);
+      m_catchpointStatusLabel->setVisible(true);
+    }
+    return;
+  }
+  if (m_catchpointStatusLabel) {
+    m_catchpointStatusLabel->clear();
+    m_catchpointStatusLabel->setVisible(false);
+  }
   if (m_coordinator) {
     const int beforeSize = m_catchpoints.size();
     m_coordinator->insertCatchpoint(entry);
-    if (m_catchpoints.size() == beforeSize) {
-      if (entry.gdbId <= 0) entry.gdbId = m_localNextCatchId++;
-      m_catchpoints.append(entry);
-      onCatchpointsUpdated(m_catchpoints);
+    if (m_catchpoints.size() > beforeSize) {
+      emit catchpointAdded(m_catchpoints.last());
     }
   } else {
-    if (entry.gdbId <= 0) entry.gdbId = m_localNextCatchId++;
+    if (entry.gdbId <= 0) entry.gdbId = -(m_localNextCatchId++);
     m_catchpoints.append(entry);
     onCatchpointsUpdated(m_catchpoints);
+    emit catchpointAdded(m_catchpoints.last());
   }
-  emit catchpointAdded(m_catchpoints.isEmpty() ? entry : m_catchpoints.last());
 }
 
 void SignalCatchpointDialog::addCppCatchpoint() {
@@ -408,7 +426,7 @@ void SignalCatchpointDialog::addLibraryCatchpoint() {
 }
 
 void SignalCatchpointDialog::removeCatchpointById(int gdbId) {
-  if (gdbId <= 0) return;
+  if (gdbId == 0) return;
   if (m_coordinator) m_coordinator->removeCatchpoint(gdbId);
   for (int i = m_catchpoints.size() - 1; i >= 0; --i)
     if (m_catchpoints[i].gdbId == gdbId) m_catchpoints.removeAt(i);
@@ -418,8 +436,10 @@ void SignalCatchpointDialog::removeCatchpointById(int gdbId) {
 
 void SignalCatchpointDialog::onCatchpointsUpdated(const QVector<CatchpointSpec>& catchpoints) {
   m_catchpoints = catchpoints;
-  for (const auto& cp : m_catchpoints)
-    if (cp.gdbId >= m_localNextCatchId) m_localNextCatchId = cp.gdbId + 1;
+  for (const auto& cp : m_catchpoints) {
+    const int absId = (cp.gdbId < 0) ? -cp.gdbId : cp.gdbId;
+    if (absId >= m_localNextCatchId) m_localNextCatchId = absId + 1;
+  }
   if (!m_catchpointTable) return;
   m_catchpointTable->setRowCount(m_catchpoints.size());
   for (int i = 0; i < m_catchpoints.size(); ++i) {
@@ -431,7 +451,7 @@ void SignalCatchpointDialog::onCatchpointsUpdated(const QVector<CatchpointSpec>&
         : (cp.kind == CatchpointSpec::Kind::Syscall)    ? QStringLiteral("Syscall")
         : (cp.kind == CatchpointSpec::Kind::LoadLib)    ? QStringLiteral("Library Load (dlopen)")
                                                         : QStringLiteral("Library Unload (dlclose)");
-    auto* idItem = new QTableWidgetItem(QString::number(cp.gdbId));
+    auto* idItem = new QTableWidgetItem(cp.gdbId > 0 ? QString::number(cp.gdbId) : QStringLiteral("Pending"));
     idItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     auto* typeItem = new QTableWidgetItem(typeStr);
     typeItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);

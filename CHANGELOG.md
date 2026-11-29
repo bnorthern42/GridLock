@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Fix Catchpoint ID Collisions, MI Quoting Safety, and 64-Bit `ArrayPlotDialog` Bounds (`SignalCatchpointDialog`, `GdbRankCoordinator`, `GdbRankCommands`, `GdbMiParser`, `ArrayPlotDialog`, `tests/hpc/test_mi_parser.cpp`, `docs/Stability-Audit.md`)**:
+  - Added `GdbRankCoordinator::buildSanitizedCatchpointCommand()` and `isValidSignalName()` to validate regexes via `QRegularExpression`, reject empty syscall filter lists and control/injection characters, validate syscall tokens against `^[A-Za-z0-9_]+$`, and quote/escape MI catchpoint regex arguments safely.
+  - Replaced synthetic sequential `m_nextCatchpointId` deletion with per-rank real GDB breakpoint number mapping captured from tokenized `^done,bkpt={number="N"}` and `=breakpoint-created,bkpt={number="N",type="catchpoint"}` records so `removeCatchpoint()` never deletes user breakpoint `#1`.
+  - Added inline catchpoint validation error feedback in `SignalCatchpointDialog` and prevented invalid or rejected catchpoints from being appended locally.
+  - Replaced unchecked 32-bit `totalBytes` multiplication in `ArrayPlotDialog::refreshPlot()` with overflow-checked 64-bit `ArrayPlotDialog::computeCheckedPlotReadBytes()` enforcing a `32 MiB` live-plot cap with status warnings, and guarded `GdbRankCoordinator::readMemory()` and `sendPluginMemoryRead()` against `length <= 0` or `> 32 MiB`.
+  - Added unit tests `TestMiParser::testCatchpointSanitizationAndRealBreakpointIds` and `TestMiParser::testArrayPlot64BitOverflowAndReadMemoryCap`.
 - **Stage Preferences, Breakpoint, and Remote-Attach Edits Until Apply/OK (`AppearanceSettingsPage`, `PreferencesDialog`, `KeybindingsSettingsPage`, `ShortcutItemDelegate`, `TerminalDocsetsPages`, `ConditionalBreakpointDialog`, `AttachProcessDialog`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
   - Snapshotted the active `ThemeManager` theme ID in `AppearanceSettingsPage` on open and on **Apply**, switched live theme preview to non-persisting `ThemeManager::applyTheme(themeId, false)`, and overrode `PreferencesDialog::reject()` to roll back previewed themes on **Cancel**.
   - Removed immediate `ShortcutManager::setShortcutForAction(..., true)` and `resetAllToDefaults(true)` writes from `ShortcutItemDelegate` and `KeybindingsSettingsPage`, staging edits, conflict clearances, **Clear Shortcut**, and **Reset Defaults** until `applyPendingChanges()` commits on **Apply**/**OK**.
