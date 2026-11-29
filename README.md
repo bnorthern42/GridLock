@@ -184,6 +184,9 @@ ninja -C builddir
 
 # Run all 24 headless test suites:
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+
+# Optional user-initiated ASan/UBSan + TSan multi-rank stress-soak harness (local dev only):
+bash scripts/stress_soak.sh --mode asan --duration 30 --ranks 16 --seed 42
 ```
 
 See [Installation and Building](docs/Installation-and-Building.md) for distro package lists, minimal HPC flags (`-Dqtermwidget=disabled -Dsvg=disabled`), and AppImage builds.

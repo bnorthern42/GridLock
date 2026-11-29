@@ -4,7 +4,12 @@ project('GridLock', 'cpp', 'c',
   default_options : ['warning_level=3', 'cpp_std=c++23'],
   subproject_dir : 'external')
 
-add_project_arguments('-DGRIDLOCK_BUILDING_HOST', '-Wall', '-Wextra', '-Wpedantic', '-Wunused-variable', '-Wunused-parameter', '-Wno-sfinae-incomplete', language: 'cpp')
+cpp_compiler = meson.get_compiler('cpp')
+add_project_arguments(
+  ['-DGRIDLOCK_BUILDING_HOST', '-Wall', '-Wextra', '-Wpedantic', '-Wunused-variable', '-Wunused-parameter'] +
+  cpp_compiler.get_supported_arguments('-Wno-sfinae-incomplete', '-Wno-c++26-extensions'),
+  language: 'cpp',
+)
 
 # Dependencies
 qt6 = import('qt6')
@@ -606,4 +611,39 @@ if mpif90_prog.found()
     command: [mpif90_prog, '-g', '-O0', '-fopenmp', '-Wall', '-Wextra', '-fcheck=bounds,do,mem', '@INPUT@', '-o', '@OUTPUT@'],
     build_by_default: true,
   )
+endif
+
+# ---------------------------------------------------------------------------
+# Manual user-initiated sanitizer stress-soak targets (excluded from default
+# builds, meson test, ninja install, AppImage packaging, and GitHub Releases)
+# ---------------------------------------------------------------------------
+fs = import('fs')
+if fs.is_file('tests/stress/stress_soak.cpp')
+  executable('gridlock_stress_soak',
+    ['tests/stress/stress_soak.cpp'],
+    compiled_resources,
+    include_directories : inc,
+    dependencies : [gridlock_ui_dep],
+    build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+    build_by_default : false,
+    install : false,
+  )
+endif
+
+if fs.is_file('tests/stress/mpi_chaos_target.cpp')
+  if mpicxx_prog.found()
+    custom_target('mpi_chaos_target',
+      input : 'tests/stress/mpi_chaos_target.cpp',
+      output : 'mpi_chaos_target',
+      command : [mpicxx_prog, '-std=c++20', '-g', '-O1', '-DUSE_MPI=1', '@INPUT@', '-o', '@OUTPUT@'],
+      build_by_default : false,
+      install : false,
+    )
+  else
+    executable('mpi_chaos_target',
+      ['tests/stress/mpi_chaos_target.cpp'],
+      build_by_default : false,
+      install : false,
+    )
+  endif
 endif

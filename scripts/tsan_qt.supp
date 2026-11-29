@@ -1,0 +1,24 @@
+# ThreadSanitizer suppressions for uninstrumented precompiled system shared
+# libraries (Qt6 QBasicMutex/QPostEventList/QtTest Watchdog futex internals,
+# GLib, Fontconfig, DBus dbus_connection_close lock order, and OpenMPI PAL).
+# Do NOT use called_from_lib: on C++ libraries calling std::condition_variable,
+# and NEVER add gridlock:: or src/ symbols here so GridLock bugs fail fast.
+
+race:libQt6Core.so
+race:libQt6Gui.so
+race:libQt6Widgets.so
+race:libQt6Test.so
+race:libQt6DBus.so
+race:libglib-2.0.so
+race:libgobject-2.0.so
+race:libgio-2.0.so
+race:libfontconfig.so
+race:libdbus-1.so
+race:libqtadvancedcss.so
+race:libqtermwidget6.so
+race:libopen-pal.so
+race:libpmix.so
+race:libhwloc.so
+
+thread:libQt6Core.so
+deadlock:libdbus-1.so

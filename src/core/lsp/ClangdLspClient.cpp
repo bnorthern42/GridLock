@@ -33,6 +33,11 @@ namespace gridlock::core {
  */
 ClangdLspClient& ClangdLspClient::instance() {
     static ClangdLspClient s_instance;
+    static const bool s_postRoutineRegistered = []() {
+        qAddPostRoutine([]() { ClangdLspClient::instance().shutdown(); });
+        return true;
+    }();
+    (void)s_postRoutineRegistered;
     return s_instance;
 }
 

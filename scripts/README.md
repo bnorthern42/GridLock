@@ -15,6 +15,7 @@ This directory contains developer automation, plugin scaffolding, packaging, UI 
 | [`build_toolpak.sh`](build_toolpak.sh) | `bash` | Builds auxiliary HPC toolchain/tutorial bundles. |
 | [`capture_ui.sh`](capture_ui.sh) | `bash` | Headless UI screenshot generator (`--docs`) driving `gridlock --snapshot`. |
 | [`run_coverage.sh`](run_coverage.sh) | `bash` | Reconfigures with coverage instrumentation, runs Meson tests, and emits HTML line/branch reports. |
+| [`stress_soak.sh`](stress_soak.sh) | `bash` | Manual user-initiated ASan/UBSan + TSan multi-rank randomized soak-test runner (`builddir-asan`, `builddir-tsan`, `lsan_qt.supp`, `tsan_qt.supp`). |
 | [`sync_wiki.sh`](sync_wiki.sh) | `bash` | Mirrors `docs/*.md` into a GitHub Wiki checkout with rewritten wiki links and sidebar navigation. |
 | [`e2e_cli_suite.mjs`](e2e_cli_suite.mjs) | Node.js | Manual local developer CLI and live `mpicxx`/`mpicc` tutorial verification runner (`lib/` holds helper modules). |
 
@@ -63,8 +64,25 @@ ninja -C /tmp/domain-mesh-inspector/build
 
 ---
 
+## Manual Sanitizer Stress-Soak Harness (`stress_soak.sh`)
+
+`scripts/stress_soak.sh` configures isolated `builddir-asan` (`-Db_sanitize=address,undefined`) and `builddir-tsan` (`-Db_sanitize=thread`) Meson directories without touching `./builddir`, runs seeded Meson test fuzzing, and drives `gridlock_stress_soak` + `mpi_chaos_target` across randomized multi-rank GDB/MI, LLDB-DAP, `clangd` LSP, Slurm/process-scanner, and Qt6 UI lifecycles.
+
+```bash
+# Quick 20-second ASan/UBSan smoke run with deterministic seed:
+bash scripts/stress_soak.sh --mode asan --duration 20 --ranks 8 --seed 42
+
+# Full 5-minute dual ASan/UBSan + TSan soak across 64 ranks:
+bash scripts/stress_soak.sh --mode all --duration 300 --ranks 64
+```
+
+Timestamped iteration logs, `VmHWM` peak RSS readings, and any sanitizer stack traces are written to `builddir-soak-logs/soak_<timestamp>_seed<seed>.log`.
+
+---
+
 ## Packaging & Manual E2E Policy
 
 > [!IMPORTANT]
 > * **AppImage Packaging (`build_appimage.sh`)**: Always uses `CQtDeployer` with `-ext "wayland,xcb,vulkan"` (never `linuxdeploy`).
 > * **Manual E2E Runner (`e2e_cli_suite.mjs`)**: Strictly a manual local developer verification tool. Never register `scripts/e2e_cli_suite.mjs` in `meson.build` (`meson test`) and never add it to `.github/workflows/release.yml` or any automated CI workflow.
+> * **Manual Stress-Soak Harness (`stress_soak.sh`, `tests/stress/`)**: Strictly user-initiated local developer tooling. `gridlock_stress_soak` and `mpi_chaos_target` are marked `build_by_default : false` and `install : false` in `meson.build` and must never be registered in `meson test`, bundled by `scripts/build_appimage.sh` or `scripts/build_toolpak.sh`, or added to `.github/workflows/release.yml` or `.github/workflows/ci.yml`.

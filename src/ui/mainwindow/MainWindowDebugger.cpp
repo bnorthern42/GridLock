@@ -65,6 +65,7 @@ static QString stripLineComments(const QString& rawLine, bool* inBlockComment) {
 }
 
 struct MainWindowDebugMenuBootstrap : public QObject {
+    using QObject::QObject;
     bool eventFilter(QObject* watched, QEvent* event) override {
         if (event && (event->type() == QEvent::Show || event->type() == QEvent::Polish)) {
             if (auto* mw = qobject_cast<MainWindow*>(watched); mw && !mw->findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints"))) {
@@ -76,8 +77,8 @@ struct MainWindowDebugMenuBootstrap : public QObject {
 };
 static const bool s_debugMenuHooked = []() {
     QCoreApplication::startingUp();
-    qAddPreRoutine([]() { if (qApp) qApp->installEventFilter(new MainWindowDebugMenuBootstrap()); });
-    if (qApp) qApp->installEventFilter(new MainWindowDebugMenuBootstrap());
+    qAddPreRoutine([]() { if (qApp) qApp->installEventFilter(new MainWindowDebugMenuBootstrap(qApp)); });
+    if (qApp) qApp->installEventFilter(new MainWindowDebugMenuBootstrap(qApp));
     return true;
 }();
 

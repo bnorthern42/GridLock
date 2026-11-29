@@ -5,6 +5,8 @@
 # Build System (Meson & Ninja)
 /build/
 /builddir/
+/builddir-*/
+/builddir-soak-logs/
 .ninja_deps
 .ninja_log
 compile_commands.json

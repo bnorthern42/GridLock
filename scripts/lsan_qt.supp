@@ -1,0 +1,27 @@
+# LeakSanitizer suppressions for third-party Qt6, GLib, Fontconfig, DBus, X11,
+# OpenMPI, and stylesheet runtime singletons during headless offscreen soak runs.
+# Never add gridlock:: or src/ symbols here so genuine GridLock leaks fail fast.
+
+leak:libglib-2.0.so
+leak:libgobject-2.0.so
+leak:libgio-2.0.so
+leak:libfontconfig.so
+leak:libfreetype.so
+leak:libharfbuzz.so
+leak:libdbus-1.so
+leak:libX11.so
+leak:libxcb.so
+leak:libxkbcommon.so
+leak:libQt6DBus.so
+leak:libqoffscreen.so
+leak:libqxcb.so
+leak:libqwayland
+leak:libqtadvancedcss.so
+leak:libqtermwidget6.so
+leak:libopen-pal.so
+leak:libopen-rte.so
+leak:libmpi.so
+leak:libpmix.so
+leak:libhwloc.so
+leak:libevent_core
+leak:_dl_init
