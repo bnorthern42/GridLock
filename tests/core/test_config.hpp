@@ -73,4 +73,9 @@ private slots:
      * @brief Tests opt-in loadUserGdbInit default (false) and QSettings persistence round-trip.
      */
     void testLoadUserGdbInitPersistence();
+
+    /**
+     * @brief Tests atomic workspace.toml section preservation, confirm_quit INI unification, Slurm pruning, and ephemeral port probing.
+     */
+    void testSessionMergeConfirmQuitAndSlurmHardening();
 };

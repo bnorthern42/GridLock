@@ -48,4 +48,9 @@ private slots:
      * @brief Verifies pending outbound DAP requests expire cleanly on timeout and notify callers.
      */
     void testRequestTimeoutExpiration();
+
+    /**
+     * @brief Verifies destroying DapCoordinator mid-QtConcurrent::run heatmap read causes zero UAF or crash.
+     */
+    void testDetachedHeatmapReadSafeAfterDestroy();
 };

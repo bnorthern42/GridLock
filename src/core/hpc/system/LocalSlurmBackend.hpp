@@ -71,6 +71,18 @@ class LocalSlurmBackend : public HpcBackend {
   /** @brief Maps expanded compute hostnames (`scontrol show hostnames`) to per-rank `host:(basePort + rank)` endpoints. */
   static QStringList buildComputeRankEndpoints(const QStringList& hostnames, int totalRanks, int basePort);
 
+  /**
+   * @brief Prunes old staged subdirectories and job scripts under @p stagingRoot, retaining @p keepNewest newest entries.
+   * @return Number of stale directories/files removed.
+   */
+  static int pruneOldStagingDirectories(const QString& stagingRoot, int keepNewest = 10);
+
+  /**
+   * @brief Probes @p count distinct free ephemeral TCP ports on `127.0.0.1` via simultaneous `QTcpServer` binds.
+   * @return Vector of @p count unique local TCP ports, or empty on bind failure.
+   */
+  static QVector<int> allocateEphemeralLocalPorts(int count);
+
  signals:
   /** @brief Emitted for live progress/error lines intended for the HPC console and status bar. */
   void statusMessage(const QString& message, bool isError);

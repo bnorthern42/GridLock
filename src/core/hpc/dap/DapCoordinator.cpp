@@ -512,11 +512,7 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
           bool ok = false;
           const uintptr_t baseAddress = match.captured(1).toULongLong(&ok, 16);
           if (ok) {
-            try {
-              (void)QtConcurrent::run([this, pid = m_rankToPid[req.rankId], baseAddress, count = req.rows * req.cols, rows = req.rows, cols = req.cols]() {
-                try { emit heatmapDataReady(NativeMemoryReader::readDoubles(pid, baseAddress, count), rows, cols); } catch (...) {}
-              });
-            } catch (const std::exception& e) { qWarning() << "Heatmap memory read failed:" << e.what(); }
+            dispatchAsyncHeatmapRead(m_rankToPid[req.rankId], baseAddress, req.rows, req.cols);
           }
         }
       } else if (okResp && m_evaluateRequests.contains(seq)) {
@@ -616,4 +612,28 @@ void DapCoordinator::handleProcessFinished(int exitCode, QProcess::ExitStatus ex
   m_rankToPid.clear(); m_rankFrames.clear(); m_rankThreads.clear(); m_activeThreadIds.clear();
   emit adapterExited(exitCode, exitStatus);
   m_state = SessionState::Disconnected; emit stateChanged(m_state);
+}
+
+void DapCoordinator::dispatchAsyncHeatmapRead(pid_t pid, uintptr_t baseAddress, int rows, int cols) {
+  if (pid <= 0 || baseAddress == 0 || rows <= 0 || cols <= 0) return;
+  const qint64 count64 = static_cast<qint64>(rows) * static_cast<qint64>(cols);
+  if (count64 <= 0 || count64 > (32LL * 1024 * 1024) / static_cast<qint64>(sizeof(double))) return;
+  const QPointer<DapCoordinator> self(this);
+  const size_t count = static_cast<size_t>(count64);
+  try {
+    (void)QtConcurrent::run([self, pid, baseAddress, count, rows, cols]() {
+      try {
+        std::vector<double> data = NativeMemoryReader::readDoubles(pid, baseAddress, count);
+        if (!self) return;
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, data = std::move(data), rows, cols]() {
+              if (self) emit self->heatmapDataReady(data, rows, cols);
+            },
+            Qt::QueuedConnection);
+      } catch (...) {}
+    });
+  } catch (const std::exception& e) {
+    qWarning() << "Heatmap memory read failed:" << e.what();
+  }
 }

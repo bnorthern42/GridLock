@@ -8,13 +8,14 @@
 
 #include "SessionManager.hpp"
 
-#include <fstream>
-#include <iostream>
+#include <sstream>
 
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QSettings>
 #include <toml++/toml.hpp>
 
@@ -32,42 +33,59 @@ SessionManager::SessionManager(QObject* parent) : QObject(parent) {
  */
 bool SessionManager::saveSession(const QString& filePath, const SessionState& state) {
     try {
-        // Populate the watched_variables TOML array from the session snapshot.
+        // Parse any existing TOML document first so [breakpoints], [appearance], [debugger], [ui], and user sections survive.
+        toml::table tbl;
+        const QFileInfo targetInfo(filePath);
+        if (targetInfo.exists() && targetInfo.size() > 0) {
+            try {
+                tbl = toml::parse_file(filePath.toStdString());
+            } catch (const toml::parse_error& err) {
+                qWarning() << "Existing workspace TOML was malformed; backing up before rewrite:" << err.what();
+                const QString bakPath = filePath + QStringLiteral(".bak");
+                QFile::remove(bakPath);
+                QFile::copy(filePath, bakPath);
+                tbl = toml::table();
+            }
+        }
+
+        // Populate session arrays from the snapshot.
         toml::array watches;
-        for (const auto& w : state.watchedVariables) {
-            watches.push_back(w.toStdString());
-        }
+        for (const auto& w : state.watchedVariables) watches.push_back(w.toStdString());
 
-        // Populate the active_breakpoints TOML array.
         toml::array breakpoints;
-        for (const auto& b : state.activeBreakpoints) {
-            breakpoints.push_back(b.toStdString());
-        }
+        for (const auto& b : state.activeBreakpoints) breakpoints.push_back(b.toStdString());
 
-        // Populate the selected_ranks TOML integer array.
         toml::array ranks;
-        for (int r : state.selectedRanks) {
-            ranks.push_back(r);
+        for (int r : state.selectedRanks) ranks.push_back(r);
+
+        // Merge session keys into the [workspace] table without erasing sibling keys or top-level sections.
+        if (!tbl.contains("workspace") || !tbl["workspace"].is_table()) {
+            tbl.insert_or_assign("workspace", toml::table{});
+        }
+        auto* wsTbl = tbl["workspace"].as_table();
+        wsTbl->insert_or_assign("watched_variables", std::move(watches));
+        wsTbl->insert_or_assign("active_breakpoints", std::move(breakpoints));
+        wsTbl->insert_or_assign("selected_ranks", std::move(ranks));
+
+        std::ostringstream oss;
+        oss << tbl << "\n";
+        const QByteArray payload = QByteArray::fromStdString(oss.str());
+
+        if (!targetInfo.dir().exists()) {
+            targetInfo.dir().mkpath(QStringLiteral("."));
         }
 
-        // Assemble the root TOML document containing the `[workspace]` section.
-        toml::table tbl{
-            {"workspace", toml::table{
-                {"watched_variables", watches},
-                {"active_breakpoints", breakpoints},
-                {"selected_ranks", ranks}
-            }}
-        };
-
-        // Truncate and write the serialized TOML payload to the target file path.
-        std::ofstream os(filePath.toStdString(), std::ios_base::trunc);
-        if (!os.is_open()) {
-            qWarning() << "Failed to open file for writing:" << filePath;
+        // Atomic write via temp file + rename so quota exhaustion or crashes never truncate workspace.toml.
+        QSaveFile saveFile(filePath);
+        if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            qWarning() << "Failed to open session file for atomic write:" << filePath << saveFile.errorString();
+            return false;
+        }
+        if (saveFile.write(payload) != payload.size() || !saveFile.commit()) {
+            qWarning() << "Failed to commit session file:" << filePath << saveFile.errorString();
             return false;
         }
 
-        os << tbl << "\n";
-        os.flush();
         // Record saved session/workspace in persisted MRU history immediately.
         addRecentSession(filePath);
         return true;

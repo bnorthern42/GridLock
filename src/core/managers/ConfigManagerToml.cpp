@@ -13,11 +13,13 @@
 
 #include <fstream>
 #include <iostream>
+#include <sstream>
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -76,12 +78,34 @@ void ConfigManager::loadConfig() {
   }
 }
 
-/** @brief Serializes the in-memory `m_tomlState->config` TOML table to `m_globalConfigPath`. */
+/** @brief Atomically serializes the in-memory `m_tomlState->config` TOML table to `m_globalConfigPath`. */
 void ConfigManager::saveGlobalConfig() {
-  std::ofstream out(m_globalConfigPath.toStdString());
-  if (out.is_open()) {
-    out << m_tomlState->config;
+  std::ostringstream oss;
+  oss << m_tomlState->config << "\n";
+  const QByteArray payload = QByteArray::fromStdString(oss.str());
+  const QFileInfo fi(m_globalConfigPath);
+  if (!fi.dir().exists()) fi.dir().mkpath(QStringLiteral("."));
+  QSaveFile saveFile(m_globalConfigPath);
+  if (saveFile.open(QIODevice::WriteOnly | QIODevice::Text) &&
+      saveFile.write(payload) == payload.size()) {
+    (void)saveFile.commit();
   }
+}
+
+bool ConfigManager::confirmQuitEnabled() const {
+  QSettings ini(debuggerSettingsPath(), QSettings::IniFormat);
+  if (ini.contains(QStringLiteral("behavior/confirm_quit"))) {
+    return ini.value(QStringLiteral("behavior/confirm_quit"), true).toBool();
+  }
+  return QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+      .value(QStringLiteral("behavior/confirm_quit"), true)
+      .toBool();
+}
+
+void ConfigManager::setConfirmQuitEnabled(bool enabled) {
+  QSettings ini(debuggerSettingsPath(), QSettings::IniFormat);
+  ini.setValue(QStringLiteral("behavior/confirm_quit"), enabled);
+  ini.sync();
 }
 
 /** @brief Returns `[theme.source] background` from `config.toml`. */

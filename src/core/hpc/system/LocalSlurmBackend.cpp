@@ -13,9 +13,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QVector>
 
 namespace gridlock::core {
 
@@ -95,6 +98,47 @@ QStringList LocalSlurmBackend::buildComputeRankEndpoints(const QStringList& host
                                                          int totalRanks,
                                                          int basePort) {
   return SlurmScriptBuilder::buildComputeRankEndpoints(hostnames, totalRanks, basePort);
+}
+
+int LocalSlurmBackend::pruneOldStagingDirectories(const QString& stagingRoot, int keepNewest) {
+  const QDir root(stagingRoot);
+  if (stagingRoot.trimmed().isEmpty() || !root.exists()) return 0;
+  const int keep = qMax(0, keepNewest);
+  int removed = 0;
+
+  // 1. Prune stale per-job subdirectories beyond the newest `keep` entries.
+  const QFileInfoList dirs = root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Time);
+  for (int i = keep; i < dirs.size(); ++i) {
+    if (QDir(dirs[i].absoluteFilePath()).removeRecursively()) ++removed;
+  }
+
+  // 2. Prune stale flat staged scripts/markers (`gridlock_job_*.sbatch`, `gridlock_nodelist_*.txt`).
+  const QFileInfoList scripts = root.entryInfoList(
+      {QStringLiteral("gridlock_job_*.sbatch"), QStringLiteral("gridlock_nodelist_*.txt")},
+      QDir::Files, QDir::Time);
+  for (int i = keep; i < scripts.size(); ++i) {
+    if (QFile::remove(scripts[i].absoluteFilePath())) ++removed;
+  }
+  return removed;
+}
+
+QVector<int> LocalSlurmBackend::allocateEphemeralLocalPorts(int count) {
+  if (count <= 0 || count > 4096) return {};
+  std::vector<std::unique_ptr<QTcpServer>> probes;
+  probes.reserve(static_cast<size_t>(count));
+  QVector<int> ports;
+  ports.reserve(count);
+  for (int i = 0; i < count; ++i) {
+    auto srv = std::make_unique<QTcpServer>();
+    if (!srv->listen(QHostAddress::LocalHost, 0)) {
+      return {};
+    }
+    const int port = static_cast<int>(srv->serverPort());
+    if (port <= 0) return {};
+    ports.append(port);
+    probes.push_back(std::move(srv));
+  }
+  return ports;
 }
 
 QString LocalSlurmBackend::resolveSharedStagingDirectory(const QString& workingDir,
@@ -193,6 +237,7 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
   m_activeTargetBinary = targetBinary.trimmed();
   m_expectedRanks = inferTotalRanksFromScript(scriptTemplate, sl.nodes, sl.tasksPerNode);
   m_activeStagingDir = resolveSharedStagingDirectory(workingDir, m_activeTargetBinary);
+  (void)pruneOldStagingDirectories(m_activeStagingDir, 10);
 
   m_lastWrapperScriptPath = QDir(m_activeStagingDir).filePath(QStringLiteral("gridlock_gdbserver_wrap.sh"));
   {
@@ -488,11 +533,21 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
                               : ConfigManager::instance().getGdbPath().trimmed();
 
   bool useSshForwards = !ssh.host.trimmed().isEmpty();
+  QVector<int> localForwardPorts;
   if (useSshForwards) {
     const QString sshExe = resolveSlurmExecutable(QStringLiteral("ssh"), QStringLiteral("ssh"), m_activeSiblingBinDir);
     if (sshExe.isEmpty()) {
       m_activeJobId = -1;
       const QString err = QStringLiteral("SSH Host '%1' is configured, but 'ssh' executable was not found in PATH.").arg(ssh.host);
+      emit statusMessage(err, true);
+      emit jobFailed(jobId, err);
+      return;
+    }
+    localForwardPorts = allocateEphemeralLocalPorts(m_resolvedComputeEndpoints.size());
+    if (localForwardPorts.size() != m_resolvedComputeEndpoints.size()) {
+      m_activeJobId = -1;
+      const QString err = QStringLiteral("Failed to probe %1 free local TCP port(s) on 127.0.0.1 for SSH tunnel forwards.")
+                              .arg(m_resolvedComputeEndpoints.size());
       emit statusMessage(err, true);
       emit jobFailed(jobId, err);
       return;
@@ -506,7 +561,7 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
       sshArgs << QStringLiteral("-i") << kp;
     }
     for (int r = 0; r < m_resolvedComputeEndpoints.size(); ++r) {
-      const int localPort = effBasePort + r;
+      const int localPort = localForwardPorts[r];
       sshArgs << QStringLiteral("-L")
               << QStringLiteral("127.0.0.1:%1:%2").arg(localPort).arg(m_resolvedComputeEndpoints[r]);
     }
@@ -532,7 +587,7 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
   specs.reserve(m_resolvedComputeEndpoints.size());
   for (int r = 0; r < m_resolvedComputeEndpoints.size(); ++r) {
     gridlock::RemoteTargetSpec spec;
-    spec.endpoint = useSshForwards ? QStringLiteral("127.0.0.1:%1").arg(effBasePort + r)
+    spec.endpoint = useSshForwards ? QStringLiteral("127.0.0.1:%1").arg(localForwardPorts[r])
                                    : m_resolvedComputeEndpoints[r];
     spec.localSymbolBinary = m_activeTargetBinary;
     spec.gdbBinary = gdbPath;

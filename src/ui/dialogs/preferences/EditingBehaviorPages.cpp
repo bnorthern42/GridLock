@@ -193,7 +193,7 @@ void BehaviorSettingsPage::loadFromSettings() {
         s.value("behavior/restore_breakpoints", "Always").toString());
     if (rbIdx >= 0) m_restoreBreakpointsCheck->setCurrentIndex(rbIdx);
     m_confirmQuitCheck->setCurrentIndex(
-        s.value("behavior/confirm_quit", true).toBool() ? 0 : 1);
+        gridlock::core::ConfigManager::instance().confirmQuitEnabled() ? 0 : 1);
     m_focusOnStopCheck->setCurrentIndex(
         s.value("behavior/focus_on_stop", true).toBool() ? 0 : 1);
     if (auto* telemetryCombo = findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"))) {

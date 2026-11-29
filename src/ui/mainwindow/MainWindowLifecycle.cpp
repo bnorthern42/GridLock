@@ -336,7 +336,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
     const bool interactive = QGuiApplication::platformName() != QStringLiteral("offscreen");
     if (!hadModified && interactive &&
-        QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat).value("behavior/confirm_quit", true).toBool()) {
+        gridlock::core::ConfigManager::instance().confirmQuitEnabled()) {
         if (QMessageBox::question(this, QStringLiteral("Quit GridLock"), QStringLiteral("Exit GridLock?"),
                                   QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) != QMessageBox::Yes) {
             if (event) event->ignore();

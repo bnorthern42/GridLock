@@ -1,0 +1,3 @@
+*stopped,reason="solib-event",frame={addr="0x00007ffff7fd1000",func="_dl_debug_state",args=[],file="??"},thread-id="1"
+*stopped,reason="breakpoint-hit",frame={addr="0x0000000000402080",func="main._omp_fn.0",args=[],file="??"},thread-id="2"
+*stopped,reason="end-stepping-range",frame={addr="0x0000000000403100",func="MAIN__",args=[],file="??"},thread-id="1"

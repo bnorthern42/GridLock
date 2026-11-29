@@ -331,6 +331,11 @@ class ConfigManager {
   /** @brief Sets and persists the status bar resource telemetry display format ("gb", "percent", or "both"). */
   void setTelemetryDisplayFormat(const QString& fmt);
 
+  /** @brief Returns whether GridLock should prompt before quitting (default: true, unified INI store). */
+  bool confirmQuitEnabled() const;
+  /** @brief Sets and persists the confirm-before-quit preference in the unified INI settings store. */
+  void setConfirmQuitEnabled(bool enabled);
+
   /** @brief Returns whether nested (), {}, [] Rainbow Brackets depth coloring is enabled (default: true). */
   bool rainbowBracketsEnabled() const;
   /** @brief Sets and persists whether Rainbow Brackets depth coloring is enabled and broadcasts live update. */

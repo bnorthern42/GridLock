@@ -535,6 +535,7 @@ gridlock_mi_parser_tests = executable('gridlock_mi_parser_tests',
   ['tests/hpc/test_mi_parser.cpp'],
   qt6.compile_moc(sources : 'tests/hpc/test_mi_parser.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep],
+  cpp_args : ['-DGRIDLOCK_MI_FIXTURES_DIR="' + meson.current_source_dir() / 'tests/hpc/fixtures' + '"'],
   build_by_default : false,
 )
 test('mi_parser_tests', gridlock_mi_parser_tests, env: ['QT_QPA_PLATFORM=offscreen'])

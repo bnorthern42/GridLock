@@ -679,4 +679,68 @@ void TestConfig::testLoadUserGdbInitPersistence() {
     QCOMPARE(mgr.getDebuggerSettings().mpiLauncherFamily, QStringLiteral("mpich"));
 }
 
+void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {
+    // 1. SessionManager::saveSession merges into existing workspace.toml without clobbering sibling sections.
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    const QString wsToml = wsDir.filePath(QStringLiteral(".gridlock/workspace.toml"));
+    QVERIFY(QDir(wsDir.path()).mkpath(QStringLiteral(".gridlock")));
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("[appearance]\ntheme = \"nord_dark\"\n\n[debugger]\nengine = \"gdb\"\n\n[breakpoints]\nmain = [12, 24]\n\n[custom_user]\nflag = 42\n");
+    }
+    gridlock::core::managers::SessionState st;
+    st.watchedVariables = {QStringLiteral("residual")};
+    st.activeBreakpoints = {QStringLiteral("solver.cpp:15")};
+    st.selectedRanks = {0, 2};
+    QVERIFY(gridlock::core::managers::SessionManager::instance().saveSession(wsToml, st));
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString body = QString::fromUtf8(f.readAll());
+        QVERIFY(body.contains(QStringLiteral("[appearance]")) && body.contains(QStringLiteral("nord_dark")));
+        QVERIFY(body.contains(QStringLiteral("[debugger]")) && body.contains(QStringLiteral("engine")));
+        QVERIFY(body.contains(QStringLiteral("[breakpoints]")));
+        QVERIFY(body.contains(QStringLiteral("[custom_user]")) && body.contains(QStringLiteral("42")));
+        QVERIFY(body.contains(QStringLiteral("residual")) && body.contains(QStringLiteral("solver.cpp:15")));
+    }
+
+    // 2. ConfigManager::confirmQuitEnabled() persists consistently in the unified INI store.
+    auto& mgr = gridlock::core::ConfigManager::instance();
+    const bool prevConfirm = mgr.confirmQuitEnabled();
+    mgr.setConfirmQuitEnabled(false);
+    QCOMPARE(mgr.confirmQuitEnabled(), false);
+    {
+        QSettings ini(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        QCOMPARE(ini.value(QStringLiteral("behavior/confirm_quit"), true).toBool(), false);
+    }
+    mgr.setConfirmQuitEnabled(prevConfirm);
+
+    // 3. LocalSlurmBackend::pruneOldStagingDirectories retains only the 10 newest staged dirs/scripts.
+    QTemporaryDir stageDir;
+    QVERIFY(stageDir.isValid());
+    for (int i = 0; i < 15; ++i) {
+        const QString sub = stageDir.filePath(QStringLiteral("job_%1").arg(i, 2, 10, QLatin1Char('0')));
+        QVERIFY(QDir().mkpath(sub));
+        QFile script(stageDir.filePath(QStringLiteral("gridlock_job_%1.sbatch").arg(i, 2, 10, QLatin1Char('0'))));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/bash\n");
+    }
+    const int pruned = gridlock::core::LocalSlurmBackend::pruneOldStagingDirectories(stageDir.path(), 10);
+    QCOMPARE(pruned, 10);
+    QCOMPARE(QDir(stageDir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 10);
+    QCOMPARE(QDir(stageDir.path()).entryList({QStringLiteral("gridlock_job_*.sbatch")}, QDir::Files).size(), 10);
+
+    // 4. LocalSlurmBackend::allocateEphemeralLocalPorts returns distinct valid local TCP ports.
+    const QVector<int> ports = gridlock::core::LocalSlurmBackend::allocateEphemeralLocalPorts(4);
+    QCOMPARE(ports.size(), 4);
+    QSet<int> uniquePorts;
+    for (int p : ports) {
+        QVERIFY(p > 0 && p <= 65535);
+        uniquePorts.insert(p);
+    }
+    QCOMPARE(uniquePorts.size(), 4);
+}
+
 QTEST_MAIN(TestConfig)

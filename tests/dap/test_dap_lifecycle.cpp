@@ -275,4 +275,17 @@ void TestDapLifecycle::testRequestTimeoutExpiration() {
     QVERIFY(evalSpy.first().at(2).toString().contains(QStringLiteral("timed out")));
 }
 
+void TestDapLifecycle::testDetachedHeatmapReadSafeAfterDestroy() {
+    std::vector<double> sampleBuf = {1.5, 2.5, 3.5, 4.5};
+    {
+        auto dap = std::make_unique<MockDapCoordinatorLifecycle>();
+        dap->dispatchAsyncHeatmapRead(::getpid(), reinterpret_cast<uintptr_t>(sampleBuf.data()), 2, 2);
+        // Destroy immediately while detached QtConcurrent::run task may still be running or posting queued event.
+        dap.reset();
+    }
+    QTest::qWait(80);
+    QCoreApplication::processEvents();
+    QVERIFY(true);
+}
+
 QTEST_GUILESS_MAIN(TestDapLifecycle)

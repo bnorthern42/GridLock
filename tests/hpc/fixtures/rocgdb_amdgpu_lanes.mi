@@ -1,0 +1,3 @@
+*stopped,reason="breakpoint-hit",frame={addr="0x00007fffc0001040",func="saxpy_kernel",args=[],file="kernel.hip",fullname="/workspace/kernel.hip",line="24",arch="amdgcn:gfx90a"},thread-id="1",lane-id="5"
+214^done,register-names=["s0","s1","v0","v1","exec","pc"]
+^done,register-values=[{number="0",value="0x10"},{number="2",value="0x40200000"},{number="5",value="0x00007fffc0001040"}]

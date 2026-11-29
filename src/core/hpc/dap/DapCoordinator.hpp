@@ -337,6 +337,12 @@ class DapCoordinator : public IBackendCoordinator {
   /** @brief Safe no-op catchpoint removal handler for `lldb-dap` sessions. */
   void removeCatchpoint(int gdbId) override;
 
+  /**
+   * @brief Dispatches an asynchronous `NativeMemoryReader::readDoubles` read guarded by `QPointer<DapCoordinator>`
+   *        and `Qt::QueuedConnection` so destroying the coordinator mid-read never dereferences freed `this`.
+   */
+  void dispatchAsyncHeatmapRead(pid_t pid, uintptr_t baseAddress, int rows, int cols);
+
  signals:
   /** @brief Emitted when @p rankId stops due to @p reason (e.g., `"breakpoint"`, `"step"`). */
   void executionStopped(int rankId, const QString& reason);

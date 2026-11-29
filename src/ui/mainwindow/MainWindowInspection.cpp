@@ -275,19 +275,27 @@ void MainWindow::bindLiveMemViewHandlers() {
         }
         const auto stIt = m_latestStates.find(rank);
         if (m_debugSessionActive && m_coordinator && stIt != m_latestStates.end() && stIt->second.currentState == QLatin1String("stopped")) {
-            uint64_t evalAddr = 0ULL; bool evalOk = false;
-            QEventLoop loop; QTimer timer; timer.setSingleShot(true);
-            QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
-            const QMetaObject::Connection conn = QObject::connect(
-                m_coordinator, &IBackendCoordinator::expressionEvaluated, &loop,
-                [&](int rId, const QString&, const QString& result) {
+            const quint64 reqToken = ++m_memInspectRequestSeq;
+            const QPointer<MainWindow> self(this);
+            auto connPtr = std::make_shared<QMetaObject::Connection>();
+            *connPtr = QObject::connect(
+                m_coordinator, &IBackendCoordinator::expressionEvaluated, this,
+                [self, reqToken, rank, connPtr](int rId, const QString&, const QString& result) {
                     if (rId != rank) return;
+                    QObject::disconnect(*connPtr);
+                    if (!self || self->m_isClosing || self->m_isShuttingDown ||
+                        reqToken != self->m_memInspectRequestSeq || !self->m_memView) {
+                        return;
+                    }
                     static const QRegularExpression hexRe(QStringLiteral("0x([0-9a-fA-F]+)"));
-                    if (const auto m = hexRe.match(result); m.hasMatch()) evalAddr = m.captured(1).toULongLong(&evalOk, 16);
-                    loop.quit();
+                    bool evalOk = false;
+                    if (const auto m = hexRe.match(result); m.hasMatch()) {
+                        const uint64_t evalAddr = m.captured(1).toULongLong(&evalOk, 16);
+                        if (evalOk && evalAddr != 0ULL) self->m_memView->seekToAddress(evalAddr);
+                    }
                 });
-            timer.start(1200); m_coordinator->evaluateExpression(rank, expr); loop.exec(); QObject::disconnect(conn);
-            if (evalOk && evalAddr != 0ULL) { if (okOut) *okOut = true; return evalAddr; }
+            QTimer::singleShot(1200, this, [connPtr]() { QObject::disconnect(*connPtr); });
+            m_coordinator->evaluateExpression(rank, expr);
         }
         return 0ULL;
     };
@@ -307,16 +315,27 @@ void MainWindow::bindLiveMemViewHandlers() {
         }
         const auto stIt = m_latestStates.find(rank);
         if (stIt == m_latestStates.end() || stIt->second.currentState != QLatin1String("stopped")) return {};
-        QByteArray fallbackBytes; QEventLoop loop; QTimer timer; timer.setSingleShot(true);
-        QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
-        m_suppressMemViewBroadcast = true;
-        const QMetaObject::Connection conn = QObject::connect(
-            m_coordinator, &IBackendCoordinator::memoryRead, &loop,
-            [&](int rId, const QString&, const QByteArray& data) { if (rId == rank) { fallbackBytes = data; loop.quit(); } });
-        timer.start(1500); m_coordinator->readMemory(rank, QStringLiteral("0x%1").arg(addr, 0, 16), length); loop.exec();
-        QObject::disconnect(conn); m_suppressMemViewBroadcast = false;
-        if (fallbackBytes.size() > length) fallbackBytes.truncate(length);
-        return fallbackBytes;
+        const quint64 reqToken = ++m_memInspectRequestSeq;
+        const QPointer<MainWindow> self(this);
+        auto connPtr = std::make_shared<QMetaObject::Connection>();
+        *connPtr = QObject::connect(
+            m_coordinator, &IBackendCoordinator::memoryRead, this,
+            [self, reqToken, rank, addr, length, connPtr](int rId, const QString&, const QByteArray& data) {
+                if (rId != rank) return;
+                QObject::disconnect(*connPtr);
+                if (!self || self->m_isClosing || self->m_isShuttingDown ||
+                    reqToken != self->m_memInspectRequestSeq || !self->m_memView) {
+                    return;
+                }
+                QByteArray bytes = data;
+                if (bytes.size() > length) bytes.truncate(length);
+                if (!bytes.isEmpty()) {
+                    self->m_memView->setMemoryData(static_cast<qint64>(addr), QString::fromLatin1(bytes.toHex()));
+                }
+            });
+        QTimer::singleShot(1500, this, [connPtr]() { QObject::disconnect(*connPtr); });
+        m_coordinator->readMemory(rank, QStringLiteral("0x%1").arg(addr, 0, 16), length);
+        return {};
     };
 
     m_memView->setLiveMemoryCallbacks(resolver, fetcher, [this](int rank) -> qint64 {

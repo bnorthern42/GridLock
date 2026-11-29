@@ -748,6 +748,51 @@ private slots:
         QVERIFY2(disasm.cfgRebuildCount() - beforeCfgBuilds <= 2,
                  qPrintable(QStringLiteral("Expected coalesced CFG rebuilds, got %1").arg(disasm.cfgRebuildCount() - beforeCfgBuilds)));
     }
+
+    /** @brief Replays golden sanitized GDB 14+, gfortran/OpenMP, and rocgdb AMDGPU MI fixtures from tests/hpc/fixtures/. */
+    void testGoldenMiFixtureReplay() {
+        const QString dir = QStringLiteral(GRIDLOCK_MI_FIXTURES_DIR);
+        auto readFixture = [&](const QString& name) -> QString {
+            QFile f(dir + QLatin1Char('/') + name);
+            return f.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        // 1. GDB 14+ nested libstdc++ pretty-printer locals and multi-arg *stopped frame.
+        {
+            const QString mi = readFixture(QStringLiteral("gdb14_libstdcxx_locals.mi")); QVERIFY(!mi.isEmpty());
+            gridlock::GdbRankCoordinator coord; coord.initializeMockSession(1, true);
+            QSignalSpy localsSpy(&coord, &gridlock::GdbRankCoordinator::localsUpdated);
+            coord.processGdbOutput(0, mi);
+            QCOMPARE(coord.getPidForRank(0), qint64{5100});
+            QCOMPARE(coord.getRankState(0).currentFunction, QStringLiteral("solveStep"));
+            QCOMPARE(coord.getRankState(0).currentLine, 88);
+            QCOMPARE(localsSpy.count(), 1);
+            const QJsonArray locals = localsSpy.first().at(1).toJsonArray();
+            QCOMPARE(locals.size(), 3);
+            QCOMPARE(locals.at(0).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("vec"));
+            QVERIFY(locals.at(1).toObject().value(QStringLiteral("value")).toString().contains(QStringLiteral("alpha")));
+        }
+        // 2. gfortran/OpenMP golden stop transcript: solib-event skips, OpenMP and MAIN__ pause in Disassembly fallback.
+        {
+            const QStringList lines = readFixture(QStringLiteral("gfortran_ifx_openmp_stop.mi")).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            QCOMPARE(lines.size(), 3);
+            QVERIFY(gridlock::mi::evaluateStoppedMiRecord(lines[0]).shouldAutoContinue);
+            const auto omp = gridlock::mi::evaluateStoppedMiRecord(lines[1]);
+            const auto ftn = gridlock::mi::evaluateStoppedMiRecord(lines[2]);
+            QVERIFY(!omp.shouldAutoContinue && omp.requiresDisassemblyFallback && omp.func == QStringLiteral("main._omp_fn.0"));
+            QVERIFY(!ftn.shouldAutoContinue && ftn.requiresDisassemblyFallback && ftn.func == QStringLiteral("MAIN__"));
+        }
+        // 3. rocgdb AMDGPU gfx90a lane-id and register-names/values decoding.
+        {
+            const QString mi = readFixture(QStringLiteral("rocgdb_amdgpu_lanes.mi")); QVERIFY(!mi.isEmpty());
+            gridlock::GdbRankCoordinator coord; coord.initializeMockSession(1, true);
+            QSignalSpy regSpy(&coord, &IBackendCoordinator::registersUpdated);
+            coord.processGdbOutput(0, mi);
+            QCOMPARE(coord.activeArchitectureForRank(0), QStringLiteral("amdgcn:gfx90a"));
+            QCOMPARE(coord.activeLaneForRank(0), 5);
+            QCOMPARE(regSpy.count(), 1);
+            QCOMPARE(regSpy.first().at(1).toJsonArray().size(), 3);
+        }
+    }
 };
 
 QTEST_MAIN(TestMiParser)

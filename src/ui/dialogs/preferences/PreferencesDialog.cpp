@@ -266,7 +266,8 @@ void PreferencesDialog::apply() {
     s.setValue("editing/rainbow_brackets", m_editingPage->rainbowBrackets()); s.setValue("editing/data_doc_highlighting", m_editingPage->dataDocHighlighting());
     s.setValue("editor/inline_variable_values", m_editingPage->inlineVariableValues());
     s.setValue("behavior/restore_breakpoints", m_behaviorPage->restoreBreakpoints());
-    s.setValue("behavior/confirm_quit", m_behaviorPage->confirmQuit()); s.setValue("behavior/focus_on_stop", m_behaviorPage->focusOnStop());
+    cfg.setConfirmQuitEnabled(m_behaviorPage->confirmQuit());
+    s.setValue("behavior/focus_on_stop", m_behaviorPage->focusOnStop());
 
     cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
     cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
