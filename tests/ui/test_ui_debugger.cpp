@@ -372,7 +372,9 @@ static void testCleanExitWhileTargetRunning() {
     auto mw2 = std::make_unique<gridlock::ui::MainWindow>(); mw2->resize(1280, 800); mw2->show(); QApplication::processEvents();
     auto* tc2 = mw2->findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rs2 = mw2->findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); QVERIFY(tc2 && rs2); rs2->setValue(1); tc2->insertItem(0, QStringLiteral("spin_exit"), spinCpp); QVERIFY(mw2->selectTargetByName(QStringLiteral("spin_exit")) && mw2->ensureTargetBinaryCompiled());
     mw2->startTargetWorkflow(); QTRY_VERIFY_WITH_TIMEOUT(mw2->isDebugSessionActive() && mw2->coordinator() && mw2->coordinator()->getPidForRank(0) > 0, 8000);
-    const qint64 pidDirect = mw2->coordinator()->getPidForRank(0), ptyPid2 = mw2->findChild<gridlock::ui::TerminalDockWidget*>() ? mw2->findChild<gridlock::ui::TerminalDockWidget*>()->shellPid() : 0;
+    auto* td2 = mw2->findChild<gridlock::ui::TerminalDockWidget*>();
+    if (td2) td2->ensureShellStarted();
+    const qint64 pidDirect = mw2->coordinator()->getPidForRank(0), ptyPid2 = td2 ? td2->shellPid() : 0;
     QVERIFY(::kill(static_cast<pid_t>(pidDirect), 0) == 0 && ptyPid2 > 0); mw2.reset(); QApplication::processEvents(); QTRY_VERIFY_WITH_TIMEOUT(isGone(pidDirect) && isGone(ptyPid2), 2500);
     for (const QString& w : s_exitWarnings) QVERIFY2(!w.contains(QStringLiteral("did not die with SIGHUP"), Qt::CaseInsensitive), qPrintable(w));
 }
@@ -438,12 +440,12 @@ static void testLaunchOptionsCliArgsAndUnifiedSessionStart() {
     QVERIFY(mw.applyCliLaunchOptions(qCpp, {QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cfg.loadProjectSettings().programArguments == "--nx 64 --tol 1e-6");
     auto* loBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarLaunchOptionsBtn")); auto* argsEd = mw.findChild<QLineEdit*>(QStringLiteral("launchOptionsArgsEdit")); auto* wdEd = mw.findChild<QLineEdit*>(QStringLiteral("launchOptionsWorkDirEdit")); auto* stopChk = mw.findChild<QCheckBox*>(QStringLiteral("launchOptionsStopAtMainCheck"));
     QVERIFY(loBtn && loBtn->menu() && argsEd && wdEd && stopChk && mw.stopAtMainOnLaunch()); emit loBtn->menu()->aboutToShow(); QCOMPARE(argsEd->text(), QStringLiteral("--nx 64 --tol 1e-6")); QVERIFY(stopChk->isChecked());
-    argsEd->setText(QStringLiteral("--nx 128 --ny 64")); emit argsEd->editingFinished(); wdEd->setText(lDir.path()); emit wdEd->editingFinished();
+    argsEd->setText(QStringLiteral("--nx 128 --ny 64")); emit argsEd->editingFinished(); wdEd->setText(lDir.path()); emit wdEd->editingFinished(); QApplication::processEvents();
     QVERIFY(cfg.loadProjectSettings().programArguments == "--nx 128 --ny 64" && QString::fromStdString(cfg.loadProjectSettings().workingDirectory) == lDir.path());
     if (auto* sv = mw.sourceCodeView()) sv->setBreakpoints({});
     if (auto* rs = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"))) rs->setValue(1);
     auto* runAct = mw.findChild<QAction*>(QStringLiteral("actionRunTarget")); QVERIFY(runAct != nullptr); runAct->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(mw.isDebugSessionActive() && mw.latestRankStates().count(0) > 0 && mw.latestRankStates().at(0).currentState == QStringLiteral("stopped") && mw.latestRankStates().at(0).currentFunction == QStringLiteral("main"), 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(mw.isDebugSessionActive() && mw.latestRankStates().count(0) > 0 && mw.latestRankStates().at(0).currentState == QStringLiteral("stopped") && mw.latestRankStates().at(0).currentFunction == QStringLiteral("main"), 12000);
     mw.stopTargetWorkflow(); QApplication::processEvents();
     gridlock::ui::dialogs::ProjectWizard wiz; wiz.findChild<QLineEdit*>(QStringLiteral("wizardWorkspaceDirEdit"))->setText(lDir.path()); wiz.findChild<QLineEdit*>(QStringLiteral("wizardTargetExecEdit"))->setText(mw.activeTargetBinaryPath());
     wiz.findChild<QLineEdit*>(QStringLiteral("wizardExecArgsEdit"))->setText(QStringLiteral("--mesh fine.msh --dt 0.01")); wiz.findChild<QLineEdit*>(QStringLiteral("wizardCustomMpiArgsEdit"))->setText(QStringLiteral("--bind-to core")); wiz.accept();

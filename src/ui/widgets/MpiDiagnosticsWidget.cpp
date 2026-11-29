@@ -12,6 +12,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "MpiNetworkLogWidget.hpp"
 #include <QAbstractItemView>
+#include <QButtonGroup>
 #include <QColor>
 #include <QFileInfo>
 #include <QFrame>
@@ -68,6 +69,11 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     m_networkLogModeBtn->setChecked(false);
     m_networkLogModeBtn->setFixedHeight(20);
     headerLayout->addWidget(m_networkLogModeBtn);
+
+    auto* modeGroup = new QButtonGroup(this);
+    modeGroup->setExclusive(true);
+    modeGroup->addButton(m_analyzerModeBtn, 0);
+    modeGroup->addButton(m_networkLogModeBtn, 1);
 
     // Status pill badge indicating whether a circular wait-for cycle is currently active.
     m_statusBadge = new QLabel(QStringLiteral("STATUS: NO CYCLE"), headerBar);
@@ -225,6 +231,7 @@ void MpiDiagnosticsWidget::reloadStyle() {
  */
 void MpiDiagnosticsWidget::clear() {
     m_lastLoggedRankEvent.clear();
+    m_loggedDeadlockKey.clear();
     if (m_deadlockList) {
         m_deadlockList->clear();
     }
@@ -405,6 +412,9 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
         cell->setToolTip(colTexts[col]);
         m_rankWaitTable->setItem(rankId, col, cell);
     }
+    if (m_filterEdit && !m_filterEdit->text().trimmed().isEmpty()) {
+        filterRankTable(m_filterEdit->text());
+    }
 
     // Emit deduplicated live execution events to MpiNetworkLogWidget for MPI calls, state changes, and PID attach.
     if (m_networkLogWidget) {
@@ -445,10 +455,6 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
 void MpiDiagnosticsWidget::updateRankStateRow(int rankId, const QString& stateText,
                                               const QString& primitive, const QString& target,
                                               uint64_t pcAddr, int totalRanks) {
-    if (rankId == 0 && stateText == QLatin1String("RUNNING") && pcAddr == 0ULL) {
-        beginLiveSession(totalRanks > 0 ? totalRanks : 1);
-        return;
-    }
     const int offset = (pcAddr >= 0x00401120ULL && pcAddr <= 0x00401190ULL)
                            ? static_cast<int>(pcAddr - 0x00401120ULL)
                            : 0;

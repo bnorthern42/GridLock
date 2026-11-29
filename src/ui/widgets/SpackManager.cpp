@@ -104,7 +104,9 @@ void SpackManager::reconnectBackend() {
 void SpackManager::appendMessage(const QString& msg, bool isError) {
     // Prefix error messages with `[ERR] ` and standard telemetry with `[HPC] `.
     const QString prefix = isError ? "[ERR] " : "[HPC] ";
-    m_console->appendPlainText(prefix + msg.trimmed());
+    const QString entry = prefix + msg.trimmed();
+    m_telemetryLogs.append(entry);
+    m_console->appendPlainText(entry);
     m_console->verticalScrollBar()->setValue(m_console->verticalScrollBar()->maximum());
 }
 
@@ -176,6 +178,7 @@ void SpackManager::onFilterChanged(const QString& /*text*/) {
 void SpackManager::onClearClicked() {
     m_console->clear();
     m_packageLines.clear();
+    m_telemetryLogs.clear();
     m_statusLabel->setText(tr("Idle"));
 }
 
@@ -185,7 +188,7 @@ void SpackManager::onClearClicked() {
 void SpackManager::applyFilter() {
     const QString filter = m_filterEdit->text().trimmed();
     QStringList matchedLines;
-    matchedLines.reserve(m_packageLines.size() + 2);
+    matchedLines.reserve(m_packageLines.size() + m_telemetryLogs.size() + 2);
 
     // Collect all package lines matching the case-insensitive filter substring.
     int shown = 0;
@@ -203,6 +206,9 @@ void SpackManager::applyFilter() {
                 .arg(filter)
                 .arg(shown)
                 .arg(m_packageLines.size()));
+    }
+    if (!m_telemetryLogs.isEmpty()) {
+        matchedLines.append(m_telemetryLogs);
     }
 
     m_console->setPlainText(matchedLines.join(QLatin1Char('\n')));

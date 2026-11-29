@@ -132,6 +132,10 @@ void MemView::displayMemoryDiff(const gridlock::core::hpc::CompareResult& result
     html += "</pre>";
 
     m_dumpEdit->setHtml(html);
+    m_currentBaseAddress = static_cast<uint64_t>(startAddress);
+    m_previousBaseAddress = m_currentBaseAddress;
+    m_previousRawData = QByteArray(reinterpret_cast<const char*>(result.baselineBuffer.data()),
+                                   static_cast<qsizetype>(result.baselineBuffer.size()));
     m_lastRawData = QByteArray(reinterpret_cast<const char*>(result.targetBuffer.data()), static_cast<qsizetype>(result.targetBuffer.size()));
 }
 
@@ -260,7 +264,7 @@ void MemView::reloadStyle() {
             m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_previousRawData));
         }
     }
-    if (QWidget* headerBar = findChild<QWidget*>(QStringLiteral("cutterMemHeader"))) {
+    if (QWidget* headerBar = m_headerBar ? m_headerBar : findChild<QWidget*>(QStringLiteral("cutterMemHeader"))) {
         headerBar->setStyleSheet(QStringLiteral(
             "#cutterMemHeader { background-color: %1; border-bottom: 1px solid %2; } "
             "#cutterMemHeader QLabel { color: %3; font-size: 11px; font-weight: 600; } "

@@ -135,6 +135,7 @@ private:
     static uint64_t parseHexAddress(const QString& address, bool* okOut = nullptr);
 
     QWidget* m_contentContainer = nullptr;
+    QWidget* m_headerBar = nullptr;
     QWidget* m_placeholderWidget = nullptr;
     QWidget* m_popOutWindow = nullptr;
     QLineEdit* m_addressEdit = nullptr;

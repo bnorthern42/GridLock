@@ -162,6 +162,10 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
         if (m_suspendRankRadio) m_suspendRankRadio->setEnabled(checked);
     });
     // Stage user's preferred suspend scope when "Make Default" is clicked; persist on accept().
+    {
+        QSettings settings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+        setSuspendScope(settings.value(QStringLiteral("debugger/default_bp_suspend_scope"), QStringLiteral("All")).toString());
+    }
     connect(m_makeDefaultBtn, &QPushButton::clicked, this, [this]() {
         m_pendingDefaultSuspendScope = suspendScope();
         m_saveDefaultScopeOnAccept = true;

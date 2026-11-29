@@ -42,12 +42,6 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent) : QTreeWidget(parent) {
     connect(&core::managers::ThemeManager::instance(), &core::managers::ThemeManager::themeModeChanged,
             this, [this](bool) { reloadStyle(); });
 
-    connect(this, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
-        if (item) {
-            emit itemChosen(item->data(1, Qt::UserRole).toString());
-            hide();
-        }
-    });
     connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
         if (item) {
             emit itemChosen(item->data(1, Qt::UserRole).toString());

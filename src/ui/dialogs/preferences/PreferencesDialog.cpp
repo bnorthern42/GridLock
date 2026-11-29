@@ -327,7 +327,20 @@ void PreferencesDialog::apply() {
 
 void PreferencesDialog::acceptAndApply() {
     apply();
-    if (m_hpcPage && !m_hpcPage->portValidationText().isEmpty()) return;
+    if (m_hpcPage && !m_hpcPage->portValidationText().isEmpty()) {
+        if (m_categoryTree) {
+            for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+                QTreeWidgetItem* item = m_categoryTree->topLevelItem(i);
+                if (item && item->data(0, Qt::UserRole).toInt() == 5) {
+                    m_categoryTree->setCurrentItem(item);
+                    break;
+                }
+            }
+        } else if (m_stack) {
+            m_stack->setCurrentIndex(5);
+        }
+        return;
+    }
     accept();
 }
 

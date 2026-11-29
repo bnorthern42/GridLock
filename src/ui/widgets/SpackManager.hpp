@@ -92,6 +92,8 @@ private:
 
     // Cached lines from the most recent `spack find` invocation for instant local filtering.
     QStringList m_packageLines;
+    // Preserved [HPC] / [ERR] telemetry lines kept separate from package filtering.
+    QStringList m_telemetryLogs;
 };
 
 } // namespace gridlock::ui

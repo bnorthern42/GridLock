@@ -218,11 +218,16 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
         if (plotMode() == PlotMode::ScalarHistory) {
             m_currentSamples = m_scalarHistory; m_previousSamples.clear(); m_complexPairs.clear();
-            m_rows = 1; m_cols = qMax(1, static_cast<int>(m_scalarHistory.size()));
+            const int histCols = qMax(1, static_cast<int>(m_scalarHistory.size()));
             m_rankOverlays = m_rankScalarHistories;
             m_tensorModel->setSourceData(&m_currentSamples, nullptr);
-            m_tensorModel->setShape(m_cols, m_rows, m_depth);
+            m_tensorModel->setShape(histCols, 1, 1);
             recomputeStats();
+        } else {
+            m_rows = m_rowsSpin ? qMax(1, m_rowsSpin->value()) : m_rows;
+            m_cols = m_colsSpin ? qMax(1, m_colsSpin->value()) : m_cols;
+            m_depth = m_depthSpin ? qMax(1, m_depthSpin->value()) : m_depth;
+            m_tensorModel->setShape(m_cols, m_rows, m_depth);
         }
         if (m_canvas) { m_canvas->resetZoom(); m_canvas->update(); }
     });

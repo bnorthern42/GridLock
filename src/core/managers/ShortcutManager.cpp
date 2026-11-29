@@ -290,7 +290,12 @@ void ShortcutManager::resetAllToDefaults(bool persist) {
 
 bool ShortcutManager::handleKeyPress(QObject* watched, QKeyEvent* event) {
   if (!m_hostHooks.hostObject || !watched) return false;
-  if (watched->inherits("QKeySequenceEdit") || (watched->parent() && watched->parent()->inherits("QKeySequenceEdit"))) {
+  const auto isRecorder = [](const QObject* obj) {
+    return obj && (obj->inherits("QKeySequenceEdit") ||
+                   obj->inherits("KeySequenceRecorderWidget") ||
+                   obj->inherits("gridlock::ui::KeySequenceRecorderWidget"));
+  };
+  if (isRecorder(watched) || isRecorder(watched->parent())) {
     return false;
   }
 

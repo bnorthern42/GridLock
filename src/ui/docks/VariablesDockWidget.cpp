@@ -135,6 +135,8 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
                 if (state == SessionState::Paused) {
                     RankState rs; rs.currentState = "stopped";
                     onRankStateChanged(m_currentRankId, rs);
+                } else if (state == SessionState::Running) {
+                    m_lastRankStates.clear();
                 }
             });
             connect(dap, &DapCoordinator::executionStopped, this, [this](int rankId, const QString&) {
@@ -261,8 +263,10 @@ void VariablesDockWidget::setupUi() {
         const QModelIndex valueIndex = m_model->index(srcIdx.row(), 1, srcIdx.parent());
         const QString valueStr = m_model->data(valueIndex, Qt::DisplayRole).toString().trimmed();
         const QModelIndex row0 = proxyIdx.siblingAtColumn(0);
-        if (valueStr.startsWith(QStringLiteral("0x")) && m_coordinator) {
-            m_coordinator->readMemory(m_currentRankId, valueStr, 256);
+        static const QRegularExpression kLeadingHexRe(QStringLiteral("^(0x[0-9a-fA-F]+)"));
+        const QRegularExpressionMatch hexMatch = kLeadingHexRe.match(valueStr);
+        if (hexMatch.hasMatch() && m_coordinator) {
+            m_coordinator->readMemory(m_currentRankId, hexMatch.captured(1), 256);
         } else if (proxyIdx.column() == 1 &&
                    (valueStr == QStringLiteral("{...}") || valueStr.startsWith(QLatin1Char('{'))) &&
                    !m_variablesTree->isExpanded(row0)) {

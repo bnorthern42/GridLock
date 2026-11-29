@@ -512,6 +512,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (inTerminal && mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z) {
             return QMainWindow::eventFilter(watched, event);
         }
+        const auto isRecorder = [](const QObject* obj) {
+            return obj && (obj->inherits("QKeySequenceEdit") ||
+                           obj->inherits("KeySequenceRecorderWidget") ||
+                           obj->inherits("gridlock::ui::KeySequenceRecorderWidget"));
+        };
+        if (isRecorder(watched) || (watched && isRecorder(watched->parent()))) return false;
         const QKeySequence pressed(ke->key() | mods);
         auto matchesAct = [this, &pressed](const QString& objName, const QKeySequence& fallback) {
             if (pressed.isEmpty()) return false;

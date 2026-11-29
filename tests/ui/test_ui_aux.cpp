@@ -447,7 +447,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     gridlock::ui::ProjectSettingsDialog psDlg2(&mw);
     auto* wdEd2 = psDlg2.findChild<QLineEdit*>(QStringLiteral("workingDirEdit")); QVERIFY(wdEd2 != nullptr);
     psDlg2.show(); QApplication::processEvents(); wdEd2->setText(customWd); psDlg2.accept(); QApplication::processEvents();
-    QCOMPARE(termDock->workingDirectory(), customWd); QTest::qWait(250);
+    QCOMPARE(termDock->workingDirectory(), customWd); termDock->ensureShellStarted(); QTest::qWait(250);
     const QString pwdFile = QDir(customWd).filePath(QStringLiteral(".pwd_check"));
     for (int attempt = 0; attempt < 4 && !QFileInfo::exists(pwdFile); ++attempt) { termDock->sendCommand(QStringLiteral("pwd > .pwd_check")); QTest::qWait(350); }
     QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pwdFile), 10000);

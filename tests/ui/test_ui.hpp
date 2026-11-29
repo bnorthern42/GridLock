@@ -303,5 +303,8 @@ private slots:
 
     /** @brief Verifies parameterized docset SQL & HTML path containment, NewOnly non-truncation, malformed TOML backup, sbatch banner parsing, MemoryBoundsValidator sizing, and JsonRpcFramer header caps. */
     void testSecurityPersistenceSqlNewOnlyAndFramerBounds();
+
+    /** @brief Verifies KeySequenceRecorderWidget shortcut exemption, MpiDiagnosticsWidget exclusivity/filtering, RegisterView theme diff preservation, ServerRackView 0x/rankId=0 parsing, and SpackManager log preservation. */
+    void testDocksDialogsStateAndConsoleSync();
 };
 

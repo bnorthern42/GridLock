@@ -123,7 +123,13 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     connect(m_evaluateBtn, &QPushButton::clicked, this, triggerEval);
     connect(m_inputField, &QLineEdit::returnPressed, this, triggerEval);
     connect(m_watchBtn, &QPushButton::clicked, this, &ExpressionEvaluatorWidget::promoteCurrentToWatch);
-    connect(m_clearBtn, &QPushButton::clicked, m_historyArea, &QPlainTextEdit::clear);
+    connect(m_clearBtn, &QPushButton::clicked, this, [this]() {
+        if (m_historyArea) m_historyArea->clear();
+        if (m_batchFlushTimer) m_batchFlushTimer->stop();
+        m_pendingBatchExpr.clear();
+        m_pendingBatchRanks.clear();
+        m_pendingBatchResults.clear();
+    });
 
     m_batchFlushTimer = new QTimer(this);
     m_batchFlushTimer->setSingleShot(true);

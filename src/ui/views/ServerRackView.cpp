@@ -179,8 +179,18 @@ ServerRackView::ServerRackView(QWidget *parent) : QListWidget(parent) {
         emit ranksUpdated(m_cachedRankPcs);
     });
 
-    // Connect user clicks to selection dispatcher
+    // Connect user clicks and keyboard selection changes to selection dispatcher
     connect(this, &QListWidget::itemClicked, this, &ServerRackView::onItemClicked);
+    connect(this, &QListWidget::currentItemChanged, this,
+            [this](QListWidgetItem* current, QListWidgetItem*) {
+              if (!current || signalsBlocked()) return;
+              const int rankId = current->data(Qt::UserRole).toInt();
+              if (rankId != m_selectedRank) {
+                m_selectedRank = rankId;
+                viewport()->update();
+                emit rankSelected(rankId, rankPcAddress(rankId));
+              }
+            });
     reloadStyle();
     connect(&gridlock::core::ThemeManager::instance(),
             &gridlock::core::ThemeManager::themeModeChanged,
@@ -212,9 +222,10 @@ uint64_t ServerRackView::extractPcFromState(int rankId, const RankState& state) 
         if (spaceIdx > 0) {
             raw = raw.left(spaceIdx);
         }
-        if (raw.startsWith("0x", Qt::CaseInsensitive)) {
-            raw = raw.mid(2);
+        if (!raw.startsWith("0x", Qt::CaseInsensitive)) {
+            return false;
         }
+        raw = raw.mid(2);
         bool ok = false;
         const uint64_t val = raw.toULongLong(&ok, 16);
         if (ok && val != 0ULL) {
@@ -277,7 +288,7 @@ void ServerRackView::updateRanks(const QList<RankState>& ranks) {
 
     for (int i = 0; i < ranks.size(); ++i) {
         RankState st = ranks[i];
-        const int rankId = (st.rankId >= 0 && st.rankId != 0) ? st.rankId : i;
+        const int rankId = (st.rankId >= 0) ? st.rankId : i;
         st.rankId = rankId;
         const bool isIdle = (st.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
                              st.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0);

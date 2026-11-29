@@ -93,7 +93,6 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     m_termWidget->setShellProgram(ts.shellPath);
     setEnvironment({QStringLiteral("TERM=xterm-256color"), QStringLiteral("COLORTERM=truecolor")});
     setColorScheme(QStringLiteral("DarkPastels"));
-    m_termWidget->startShellProgram();
 
     setContextMenuPolicy(Qt::CustomContextMenu);
     m_termWidget->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -368,6 +367,8 @@ void TerminalDockWidget::ensureShellStarted() {
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (m_shellStarted || !m_termWidget) return;
     m_shellStarted = true;
+    m_shellStartTimer.restart();
+    m_termWidget->startShellProgram();
     enforceMonospaceOnChildren();
 #else
     if (!m_fallbackShell || m_fallbackShell->state() == QProcess::NotRunning) startFallbackShell();
@@ -574,7 +575,9 @@ void TerminalDockWidget::sendCommand(const QString& command) {
     if (m_lastSentCommand.isEmpty()) return;
     QString payload;
     if (m_pendingCdSync && !m_currentWorkingDir.isEmpty()) {
-        m_pendingCdSync = false;
+        if (!m_shellStartTimer.isValid() || m_shellStartTimer.elapsed() >= 500) {
+            m_pendingCdSync = false;
+        }
         QString escaped = m_currentWorkingDir;
         escaped.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
         payload = QStringLiteral("cd -- '%1' && %2\n").arg(escaped, m_lastSentCommand);

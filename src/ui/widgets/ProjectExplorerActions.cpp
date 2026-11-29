@@ -386,6 +386,9 @@ void ProjectExplorerWidget::reloadStyle() {
         .arg(padding).arg(fontSize).arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, uiFamily));
   }
   if (m_fileSystemModel) { auto* np = new FileIconProvider(); m_fileSystemModel->setIconProvider(np); delete m_iconProvider; m_iconProvider = np; }
+  if (m_filteredFileModel && m_treeView && m_treeView->model() == m_filteredFileModel && m_explorerFilterEdit) {
+    applyExplorerFilter(m_explorerFilterEdit->text());
+  }
 }
 
 void ProjectExplorerWidget::onOpenFolder() {

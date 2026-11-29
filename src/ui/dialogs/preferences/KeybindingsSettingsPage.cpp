@@ -178,8 +178,9 @@ void KeybindingsSettingsPage::refreshBindings() {
 }
 
 void KeybindingsSettingsPage::clearSelectedShortcut() {
-    if (!m_table || m_table->currentRow() < 0) return;
-    QTableWidgetItem* seqItem = m_table->item(m_table->currentRow(), 2);
+    const int row = m_table ? m_table->currentRow() : -1;
+    if (row < 0 || m_table->isRowHidden(row)) return;
+    QTableWidgetItem* seqItem = m_table->item(row, 2);
     if (!seqItem) return;
     seqItem->setData(Qt::UserRole + 1, QVariant::fromValue(QKeySequence()));
     seqItem->setText(tr("Unassigned"));

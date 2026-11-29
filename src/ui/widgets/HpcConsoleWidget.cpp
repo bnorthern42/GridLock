@@ -134,6 +134,7 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
             this, [this](bool) { reloadStyle(); });
 
     if (m_searchEdit) {
+        m_searchEdit->disconnect(this);
         m_searchEdit->setObjectName(QStringLiteral("packageSearchInput"));
         m_searchEdit->setFixedHeight(22);
         m_searchEdit->setPlaceholderText(tr("Search HPC & system packages (e.g. openmpi, gdb, hypre, fftw, cmake)..."));
@@ -155,8 +156,8 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     m_listModeBtn = makeModeBtn(tr("☰ List"), QStringLiteral("pmListViewBtn"), QStringLiteral("List"), false);
     m_rawModeBtn = makeModeBtn(tr(">_ Raw"), QStringLiteral("pmRawViewBtn"), QStringLiteral("Raw"), false);
 
-    if (m_refreshBtn) { m_refreshBtn->setText(tr("⟳ Refresh")); m_refreshBtn->setFixedWidth(84); m_refreshBtn->setFixedHeight(22); }
-    if (m_clearBtn) { m_clearBtn->setFixedWidth(52); m_clearBtn->setFixedHeight(22); }
+    if (m_refreshBtn) { m_refreshBtn->disconnect(this); m_refreshBtn->setText(tr("⟳ Refresh")); m_refreshBtn->setFixedWidth(84); m_refreshBtn->setFixedHeight(22); }
+    if (m_clearBtn) { m_clearBtn->disconnect(this); m_clearBtn->setFixedWidth(52); m_clearBtn->setFixedHeight(22); }
 
     if (topBar) {
         auto* backendLbl = new QLabel(tr("Backend:"), this);

@@ -514,6 +514,11 @@ void MainWindow::initializePluginSubsystem() {
           [this](const QString& pluginId, const QString& panelId) {
             if (m_pluginReportDock) m_pluginReportDock->removePanel(pluginId, panelId);
           });
+  if (m_pluginReportDock) {
+    connect(m_pluginReportDock, &PluginReportDockWidget::panelClosedByUser, this, [this](const QString&, const QString&) {
+      if (m_pluginReportDock && m_pluginReportDock->panelCount() == 0) m_pluginReportDock->hide();
+    });
+  }
 
   // Status-bar notification banner with "Hot-Reload Now" + "Restart GridLock Now" when plugin configuration changes.
   QFrame* restartNotice = nullptr;
@@ -522,22 +527,17 @@ void MainWindow::initializePluginSubsystem() {
     restartNotice = new QFrame(bar);
     restartNotice->setObjectName(QStringLiteral("mainWindowPluginRestartBanner"));
     restartNotice->setStyleSheet(QStringLiteral(
-        "QFrame#mainWindowPluginRestartBanner { background-color: rgba(217, 119, 6, 0.20); "
-        "border: 1px solid #d97706; border-radius: 4px; }"));
+        "QFrame#mainWindowPluginRestartBanner { background-color: rgba(217, 119, 6, 0.20); border: 1px solid #d97706; border-radius: 4px; }"));
     auto* noticeLay = new QHBoxLayout(restartNotice);
     noticeLay->setContentsMargins(8, 1, 6, 1); noticeLay->setSpacing(8);
     noticeLbl = new QLabel(tr("Plugin changes require restart"), restartNotice);
     noticeLbl->setObjectName(QStringLiteral("mainWindowPluginRestartLabel"));
     noticeLay->addWidget(noticeLbl);
-
     auto* hotReloadBtn = new QPushButton(tr("Hot-Reload Now"), restartNotice);
-    hotReloadBtn->setObjectName(QStringLiteral("pluginHotReloadBtn"));
-    hotReloadBtn->setFixedHeight(20);
+    hotReloadBtn->setObjectName(QStringLiteral("pluginHotReloadBtn")); hotReloadBtn->setFixedHeight(20);
     noticeLay->addWidget(hotReloadBtn);
-
     auto* restartBtn = new QPushButton(tr("Restart GridLock Now"), restartNotice);
-    restartBtn->setObjectName(QStringLiteral("mainWindowRestartGridLockBtn"));
-    restartBtn->setFixedHeight(20);
+    restartBtn->setObjectName(QStringLiteral("mainWindowRestartGridLockBtn")); restartBtn->setFixedHeight(20);
     noticeLay->addWidget(restartBtn);
     restartNotice->setVisible(false);
     bar->addPermanentWidget(restartNotice);

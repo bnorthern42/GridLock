@@ -192,7 +192,43 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     connect(&gridlock::core::managers::ThemeManager::instance(),
             &gridlock::core::managers::ThemeManager::themeModeChanged, this, [this, syncTheme](bool) {
                 syncTheme();
-                if (!m_currentRegisters.isEmpty()) updateRegisters(m_currentRegisters);
+                if (!m_table) return;
+                const bool isDark = gridlock::core::managers::ThemeManager::instance().isDarkMode();
+                QPalette regPal = m_table->palette();
+                regPal.setColor(QPalette::Base, isDark ? QColor("#16181d") : QColor("#ffffff"));
+                regPal.setColor(QPalette::Text, isDark ? QColor("#d7dae0") : QColor("#1f2328"));
+                m_table->setPalette(regPal);
+                const QColor diffFg = isDark ? QColor("#f44747") : QColor("#cf222e");
+                const QColor diffBg = isDark ? QColor(0x2d, 0x1b, 0x1e) : QColor(0xff, 0xeb, 0xe9);
+                const QColor defaultFg = isDark ? QColor("#d4d7dc") : QColor("#1f2328");
+                const QColor ripFg = isDark ? QColor("#4ec9b0") : QColor("#116329");
+                const QColor spFg = isDark ? QColor("#569cd6") : QColor("#0550ae");
+                const QColor flagsFg = isDark ? QColor("#dcdcaa") : QColor("#953800");
+                const bool prevUpdating = m_updatingTable;
+                m_updatingTable = true;
+                for (int r = 0; r < m_table->rowCount(); ++r) {
+                    QTableWidgetItem* nameItem = m_table->item(r, 0);
+                    QTableWidgetItem* valItem = m_table->item(r, 1);
+                    if (!nameItem || !valItem) continue;
+                    const QString key = nameItem->text().trimmed().toLower();
+                    if (m_modifiedRegisters.contains(key)) {
+                        nameItem->setForeground(diffFg);
+                        valItem->setForeground(diffFg);
+                        nameItem->setBackground(diffBg);
+                        valItem->setBackground(diffBg);
+                    } else {
+                        QColor roleFg = defaultFg;
+                        if (key == QStringLiteral("rip") || key == QStringLiteral("eip") || key == QStringLiteral("pc")) roleFg = ripFg;
+                        else if (key == QStringLiteral("rsp") || key == QStringLiteral("rbp") ||
+                                 key == QStringLiteral("esp") || key == QStringLiteral("ebp")) roleFg = spFg;
+                        else if (key.contains(QStringLiteral("flags"))) roleFg = flagsFg;
+                        nameItem->setForeground(roleFg);
+                        valItem->setForeground(roleFg);
+                        nameItem->setData(Qt::BackgroundRole, QVariant());
+                        valItem->setData(Qt::BackgroundRole, QVariant());
+                    }
+                }
+                m_updatingTable = prevUpdating;
             });
 }
 

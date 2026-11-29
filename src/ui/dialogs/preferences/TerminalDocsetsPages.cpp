@@ -273,9 +273,15 @@ void TerminalSettingsPage::loadFromSettings() {
     const auto ts = gridlock::core::ConfigManager::instance().getTerminalSettings();
     m_shellPathEdit->setText(ts.shellPath);
     setShellRestartNoticeVisible(false);
-    const int fIdx = m_fontFamilyCombo->findText(ts.fontFamily);
-    if (fIdx >= 0) m_fontFamilyCombo->setCurrentIndex(fIdx);
-    else m_fontFamilyCombo->setCurrentText(ts.fontFamily);
+    const QString trimmedFamily = ts.fontFamily.trimmed();
+    if (!trimmedFamily.isEmpty()) {
+        int fIdx = m_fontFamilyCombo->findText(trimmedFamily);
+        if (fIdx < 0) {
+            m_fontFamilyCombo->addItem(trimmedFamily);
+            fIdx = m_fontFamilyCombo->count() - 1;
+        }
+        m_fontFamilyCombo->setCurrentIndex(fIdx);
+    }
     m_fontSizeBox->setValue(ts.fontSize);
 }
 

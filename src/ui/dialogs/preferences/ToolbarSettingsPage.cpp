@@ -161,6 +161,10 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
     connect(m_toolbarLayoutList, &QListWidget::currentRowChanged, this, [this](int) {
         updateButtonStates();
     });
+    if (m_toolbarLayoutList && m_toolbarLayoutList->model()) {
+        connect(m_toolbarLayoutList->model(), &QAbstractItemModel::rowsMoved,
+                this, [this](const QModelIndex&, int, int, const QModelIndex&, int) { updateButtonStates(); });
+    }
     connect(m_toolbarAvailableList, &QListWidget::currentRowChanged, this, [this](int) {
         updateButtonStates();
     });

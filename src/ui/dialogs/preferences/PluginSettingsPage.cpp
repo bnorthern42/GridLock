@@ -75,7 +75,10 @@ class CompilerLogHighlighter final : public QSyntaxHighlighter {
 };
 
 QString pluginRowKey(const LoadedPluginInfo& info) {
-  return !info.id.isEmpty() ? info.id : info.libraryPath;
+  const QFileInfo fi(info.libraryPath);
+  const QString canon = fi.canonicalFilePath();
+  if (!canon.isEmpty()) return canon;
+  return !info.libraryPath.isEmpty() ? QDir::cleanPath(info.libraryPath) : info.id;
 }
 
 QString formatVersionCellText(const LoadedPluginInfo& info) {
@@ -696,7 +699,8 @@ void PluginSettingsPage::refreshTable() {
                                 ? QStringLiteral("v%1.%2").arg(info.abiMajor).arg(info.abiMinor)
                                 : QStringLiteral("v1.0");
     auto* nameItem = makeCell(info.name.isEmpty() ? info.id : info.name);
-    nameItem->setData(Qt::UserRole, rowKey);
+    nameItem->setData(Qt::UserRole, !info.id.isEmpty() ? info.id : rowKey);
+    nameItem->setData(Qt::UserRole + 1, rowKey);
     m_pluginTable->setItem(row, 2, nameItem);
     m_pluginTable->setItem(row, 3, makeCell(formatVersionCellText(info)));
     m_pluginTable->setItem(row, 4, makeCell(QStringLiteral("%1 · %2").arg(isWs ? tr("Workspace") : tr("Global"), abiText)));

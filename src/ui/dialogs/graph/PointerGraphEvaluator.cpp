@@ -336,6 +336,10 @@ void PointerGraphDialog::upsertStructNode(const QString& expression,
   }
   m_nodesByExpr.insert(cleanExpr, node);
   if (updatedExpr != cleanExpr) m_nodesByExpr.insert(updatedExpr, node);
+  for (auto it = m_nodesByAddress.begin(); it != m_nodesByAddress.end();) {
+    if (it.value() == node && it.key() != normAddr) it = m_nodesByAddress.erase(it);
+    else ++it;
+  }
   if (!normAddr.isEmpty()) m_nodesByAddress.insert(normAddr, node);
   syncNodeRootFlags();
   node->setDisplayOptions(m_displayOptions.value(newKey));
@@ -521,9 +525,10 @@ void PointerGraphDialog::expandAllPointersOneHop() {
   m_inBulkAutoExpand = prevBulk;
 }
 
-void PointerGraphDialog::onVariableChildrenUpdated(int,
+void PointerGraphDialog::onVariableChildrenUpdated(int rank,
                                                    const QString& parentExpression,
                                                    const QVariantList& children) {
+  if (rank != m_focusedRank) return;
   const QString rawExpr = parentExpression.trimmed();
   if (rawExpr.isEmpty()) return;
   const QString cleanExpr = m_pendingQueryToNodeExpr.contains(rawExpr)

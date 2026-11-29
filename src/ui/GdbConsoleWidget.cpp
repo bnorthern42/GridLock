@@ -616,6 +616,9 @@ void GdbConsoleWidget::triggerTabCompletion() {
 
 void GdbConsoleWidget::onConsoleCompletionsReady(const QString& prefix, const QStringList& completions) {
     m_awaitingLiveCompletion = false;
+    if (!m_commandEdit || m_commandEdit->text().left(m_commandEdit->cursorPosition()) != prefix) {
+        return;
+    }
     const QStringList candidates = completions.isEmpty() ? offlineCompletionsForPrefix(prefix) : completions;
     applyCompletionCandidates(prefix, candidates);
 }
@@ -625,9 +628,11 @@ void GdbConsoleWidget::applyCompletionCandidates(const QString& prefix, const QS
         hideCompletionPopup();
         return;
     }
+    const QString suffix = m_commandEdit->text().mid(m_commandEdit->cursorPosition());
     if (candidates.size() == 1) {
-        m_commandEdit->setText(candidates.first());
-        m_commandEdit->setCursorPosition(m_commandEdit->text().size());
+        const QString completed = candidates.first();
+        m_commandEdit->setText(completed + suffix);
+        m_commandEdit->setCursorPosition(completed.size());
         hideCompletionPopup();
         return;
     }
@@ -640,8 +645,8 @@ void GdbConsoleWidget::applyCompletionCandidates(const QString& prefix, const QS
         lcp.truncate(j);
     }
     if (lcp.size() > prefix.size()) {
-        m_commandEdit->setText(lcp);
-        m_commandEdit->setCursorPosition(m_commandEdit->text().size());
+        m_commandEdit->setText(lcp + suffix);
+        m_commandEdit->setCursorPosition(lcp.size());
     }
     if (m_completionPopup) {
         m_completionPopup->clear();
@@ -659,8 +664,10 @@ void GdbConsoleWidget::applyCompletionCandidates(const QString& prefix, const QS
 void GdbConsoleWidget::acceptSelectedCompletion() {
     if (!m_completionPopup || !m_completionPopup->isVisible() || !m_commandEdit) return;
     if (const QListWidgetItem* item = m_completionPopup->currentItem()) {
-        m_commandEdit->setText(item->text());
-        m_commandEdit->setCursorPosition(m_commandEdit->text().size());
+        const QString completed = item->text();
+        const QString suffix = m_commandEdit->text().mid(m_commandEdit->cursorPosition());
+        m_commandEdit->setText(completed + suffix);
+        m_commandEdit->setCursorPosition(completed.size());
     }
     hideCompletionPopup();
 }

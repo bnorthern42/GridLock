@@ -66,6 +66,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     containerLayout->setSpacing(0);
 
     auto* headerBar = new QWidget(m_contentContainer);
+    m_headerBar = headerBar;
     headerBar->setObjectName("cutterMemHeader");
     headerBar->setFixedHeight(28);
     auto* topLayout = new QHBoxLayout(headerBar);

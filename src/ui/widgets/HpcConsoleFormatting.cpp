@@ -146,8 +146,11 @@ QVector<PackageRecord> HpcConsoleWidget::parsePackageManagerOutput(
 
     // 5. Spack / EasyBuild specification lines (`pkg@version%compiler arch=...`).
     static const QRegularExpression spackRx(
-        QStringLiteral("^([a-zA-Z0-9_.+-]+)(?:@([a-zA-Z0-9_.+-]+))?(?:%[a-zA-Z0-9_.+-]+)?(?:\\s+arch=([a-zA-Z0-9_+-]+))?"));
+        QStringLiteral("^([a-zA-Z0-9_.+-]+)(?:@([a-zA-Z0-9_.+-]+))?(?:%[a-zA-Z0-9_.+-]+)?(?:\\s+arch=([a-zA-Z0-9_+-]+))?\\s*$"));
     for (const QString& rawLine : lines) {
+        if (rawLine.startsWith(QLatin1Char(' ')) || rawLine.startsWith(QLatin1Char('\t'))) {
+            continue;
+        }
         const QString line = rawLine.trimmed();
         if (line.isEmpty() || line.startsWith(QLatin1Char('=')) ||
             line.startsWith(QLatin1String("--")) || line.startsWith(QLatin1Char('['))) {
