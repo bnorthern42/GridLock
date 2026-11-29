@@ -255,7 +255,7 @@ void PreferencesDialog::setupButtonBox() {
 }
 
 void PreferencesDialog::apply() {
-    QSettings s("gridlock", "debugger");
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     s.setValue("appearance/theme", m_appearancePage->selectedTheme()); s.setValue("appearance/dark_mode", m_appearancePage->isDarkMode());
     s.setValue("appearance/file_tree_style", m_appearancePage->fileTreeStyle()); s.setValue("appearance/colorize_icons", m_appearancePage->colorizeIcons());
     s.setValue("appearance/ui_font_family", m_appearancePage->uiFontFamily()); s.setValue("appearance/ui_font_size", m_appearancePage->uiFontSize());

@@ -33,10 +33,18 @@
 #include "core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/hpc/gdb/LanguageExpressionHelper.hpp"
+#include "core/hpc/memory/MemoryBoundsValidator.hpp"
+#include "core/hpc/system/SlurmScriptBuilder.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "core/managers/DocsetManager.hpp"
 #include "core/models/VariableFormatters.hpp"
 #include "core/models/VariableTreeModel.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
+#include "core/utils/JsonRpcFramer.hpp"
+#ifdef GRIDLOCK_HAS_QT_SQL
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#endif
 #include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/calculator/CalculatorEngine.hpp"
 #include "ui/dialogs/debugger/AttachProcessDialog.hpp"
@@ -627,5 +635,112 @@ void TestMainWindowUI::testMetaObjectContractsModelBoundsAndNumericSafety() {
         QCOMPARE(cols, 4);
         QCOMPARE(rOff, 1);
         QCOMPARE(cOff, 2);
+    }
+}
+
+void TestMainWindowUI::testSecurityPersistenceSqlNewOnlyAndFramerBounds() {
+    // 1. Parameterized docset SQL search with quotes/'%' & path traversal containment.
+#ifdef GRIDLOCK_HAS_QT_SQL
+    {
+        QTemporaryDir dsRoot;
+        QVERIFY(dsRoot.isValid());
+        const QString bundleDir = dsRoot.filePath(QStringLiteral("Test.docset"));
+        const QString docsDir = bundleDir + QStringLiteral("/Contents/Resources/Documents");
+        QVERIFY(QDir().mkpath(docsDir));
+        {
+            QFile okHtml(docsDir + QStringLiteral("/entry.html"));
+            QVERIFY(okHtml.open(QIODevice::WriteOnly | QIODevice::Text));
+            okHtml.write("<html><body><p>Safe Doc</p></body></html>");
+        }
+        const QString dbPath = bundleDir + QStringLiteral("/Contents/Resources/docSet.dsidx");
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("test_ds_sec"));
+            db.setDatabaseName(dbPath);
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE searchIndex(id INTEGER PRIMARY KEY, name TEXT, type TEXT, path TEXT);")));
+            QVERIFY(q.exec(QStringLiteral("INSERT INTO searchIndex(name, type, path) VALUES ('alpha_item', 'Function', 'entry.html');")));
+            QVERIFY(q.exec(QStringLiteral("INSERT INTO searchIndex(name, type, path) VALUES ('100%exact', 'Function', 'entry.html');")));
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("test_ds_sec"));
+
+        auto& dm = gridlock::core::DocsetManager::instance();
+        dm.setDocsetDirectory(dsRoot.path());
+        // Querying "'" must not cause SQL syntax error; querying "%" must only match literal "%", not "alpha_item".
+        const auto quoteRes = dm.search(QStringLiteral("'"), QStringLiteral("Test"));
+        QVERIFY(quoteRes.isEmpty());
+        const auto pctRes = dm.search(QStringLiteral("%"), QStringLiteral("Test"));
+        QCOMPARE(pctRes.size(), 1);
+        QCOMPARE(pctRes.first().first, QStringLiteral("100%exact"));
+        QVERIFY(!dm.getEntryHtmlForPath(docsDir + QStringLiteral("/entry.html")).isEmpty());
+        QVERIFY(dm.getEntryHtmlForPath(docsDir + QStringLiteral("/../../../../etc/passwd")).isEmpty());
+    }
+#endif
+
+    // 2. ProjectExplorerWidget::createNewFile() NewOnly non-truncation & malformed TOML preservation.
+    {
+        QTemporaryDir wsDir;
+        QVERIFY(wsDir.isValid());
+        gridlock::ui::ProjectExplorerWidget explorer;
+        QVERIFY(explorer.createNewFile(wsDir.path(), QStringLiteral("keep.cpp")));
+        const QString keepPath = wsDir.filePath(QStringLiteral("keep.cpp"));
+        {
+            QFile f(keepPath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+            f.write("// original_content\n");
+        }
+        QVERIFY(!explorer.createNewFile(wsDir.path(), QStringLiteral("keep.cpp")));
+        QVERIFY(!explorer.createNewFile(wsDir.path(), QStringLiteral("../escape.cpp")));
+        {
+            QFile f(keepPath);
+            QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+            QCOMPARE(QString::fromUtf8(f.readAll()), QStringLiteral("// original_content\n"));
+        }
+
+        // Malformed .gridlock/workspace.toml must be backed up to .bak and not overwritten.
+        QDir(wsDir.path()).mkpath(QStringLiteral(".gridlock"));
+        const QString wf = wsDir.filePath(QStringLiteral(".gridlock/workspace.toml"));
+        {
+            QFile badToml(wf);
+            QVERIFY(badToml.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+            badToml.write("invalid = [unclosed\n");
+        }
+        auto& cfg = gridlock::core::ConfigManager::instance();
+        const QString prevWs = cfg.workspacePath();
+        cfg.setWorkspace(wsDir.path());
+        cfg.saveBreakpoints({{keepPath, QSet<int>{10}}}, QStringLiteral("/tmp/app"));
+        cfg.setWorkspace(prevWs);
+        QVERIFY(QFileInfo::exists(wf + QStringLiteral(".bak")));
+        {
+            QFile checkToml(wf);
+            QVERIFY(checkToml.open(QIODevice::ReadOnly | QIODevice::Text));
+            QCOMPARE(QString::fromUtf8(checkToml.readAll()), QStringLiteral("invalid = [unclosed\n"));
+        }
+    }
+
+    // 3. SlurmScriptBuilder banner safety, MemoryBoundsValidator sizing, and JsonRpcFramer header cap.
+    QCOMPARE(gridlock::core::SlurmScriptBuilder::parseJobIdFromSbatchStdout(QStringLiteral("Warning: retrying in 42s")), -1);
+    QCOMPARE(gridlock::core::SlurmScriptBuilder::parseJobIdFromSbatchStdout(QStringLiteral("Submitted batch job 98765\n")), 98765);
+
+    {
+        gridlock::VariableNode ptrNode(QStringLiteral("buf"), QStringLiteral("const double *"), QStringLiteral("0x10000"));
+        ptrNode.memoryBaseAddress = 0x10000ULL;
+        ptrNode.memoryAllocatedBytes = 24u;
+        std::string warn;
+        QVERIFY(gridlock::hpc::MemoryBoundsValidator::isSafeToRender(&ptrNode, 1, 3, warn));
+        QVERIFY(!gridlock::hpc::MemoryBoundsValidator::isSafeToRender(&ptrNode, 1, 4, warn));
+    }
+
+    {
+        gridlock::core::JsonRpcFramer framer;
+        const QByteArray oversizedHdr =
+            QByteArray("X-Pad: ") +
+            QByteArray(gridlock::core::JsonRpcFramer::kMaxHeaderBlockBytes + 32, 'A') +
+            QByteArray("\r\nContent-Length: 2\r\n\r\n{}");
+        const auto res = framer.feed(oversizedHdr);
+        QVERIFY(res.payloads.isEmpty());
+        QVERIFY(!res.errors.isEmpty());
+        QCOMPARE(framer.bufferedBytes(), qsizetype{0});
     }
 }

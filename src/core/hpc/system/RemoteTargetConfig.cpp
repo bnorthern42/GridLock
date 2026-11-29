@@ -207,8 +207,25 @@ bool RemoteTargetConfig::loadRemoteTomlPreset(const QString& filePath,
 bool RemoteTargetConfig::saveRemoteTomlPreset(const QString& filePath,
                                               const RemoteTargetDialogState& state,
                                               QString* outError) {
-  auto escToml = [](QString s) {
-    return s.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+  auto escToml = [](const QString& raw) {
+    QString out;
+    out.reserve(raw.size());
+    for (const QChar ch : raw) {
+      const ushort code = ch.unicode();
+      if (ch == QLatin1Char('\\')) out += QStringLiteral("\\\\");
+      else if (ch == QLatin1Char('"')) out += QStringLiteral("\\\"");
+      else if (ch == QLatin1Char('\n')) out += QStringLiteral("\\n");
+      else if (ch == QLatin1Char('\r')) out += QStringLiteral("\\r");
+      else if (ch == QLatin1Char('\t')) out += QStringLiteral("\\t");
+      else if (ch == QLatin1Char('\b')) out += QStringLiteral("\\b");
+      else if (ch == QLatin1Char('\f')) out += QStringLiteral("\\f");
+      else if (code < 0x20 || code == 0x7F) {
+        out += QStringLiteral("\\u%1").arg(code, 4, 16, QLatin1Char('0'));
+      } else {
+        out += ch;
+      }
+    }
+    return out;
   };
   if (expandRemoteEndpoints(state.endpoints, state.localSymbolBinary, state.gdbBinary, state.extendedRemote).isEmpty()) {
     if (outError) *outError = QStringLiteral("Cannot export invalid endpoint specification.");

@@ -30,7 +30,7 @@ int SlurmScriptBuilder::parseJobIdFromSbatchStdout(const QString& stdoutText) {
   static const QRegularExpression parsableRx(QStringLiteral("^(\\d+)(?:;.*)?$"),
                                              QRegularExpression::MultilineOption);
   if (const auto m = parsableRx.match(trimmed); m.hasMatch()) return m.captured(1).toInt();
-  static const QRegularExpression bannerRx(QStringLiteral("(?:Submitted batch job\\s+)?(\\d+)"));
+  static const QRegularExpression bannerRx(QStringLiteral("Submitted batch job\\s+(\\d+)"));
   if (const auto m = bannerRx.match(trimmed); m.hasMatch()) return m.captured(1).toInt();
   return -1;
 }

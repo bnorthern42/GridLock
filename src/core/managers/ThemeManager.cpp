@@ -15,6 +15,8 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QMap>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
 #include <QWidget>
 
@@ -38,7 +40,10 @@ void ThemeManager::initialize() {
 
 QString ThemeManager::cachedQssFilePath(const QString& themeId) const {
     const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
-    return acssDir + QStringLiteral("/%1-%2.qss").arg(themeId.trimmed(), gridlock::core::Version::getString());
+    QString safeId = themeId.trimmed();
+    safeId.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")));
+    if (safeId.isEmpty()) safeId = QStringLiteral("gridlock_slate");
+    return acssDir + QStringLiteral("/%1-%2.qss").arg(safeId, gridlock::core::Version::getString());
 }
 
 QStringList ThemeManager::getAvailableThemes() const { return availableThemeIds(); }
@@ -105,8 +110,13 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
             fontTag + detail::buildDynamicWorkstationQss(baseAcss, m_darkMode, uiFontSize, uiFontFamily, m_activeThemeId);
         if (!m_currentStyleSheet.isEmpty()) {
             QDir().mkpath(acssDir);
-            QFile cf(qssCacheFile);
-            if (cf.open(QIODevice::WriteOnly | QIODevice::Truncate)) cf.write(m_currentStyleSheet.toUtf8());
+            QSaveFile cf(qssCacheFile);
+            if (cf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+                const QByteArray bytes = m_currentStyleSheet.toUtf8();
+                if (cf.write(bytes) == bytes.size()) {
+                    (void)cf.commit();
+                }
+            }
         }
     }
 
@@ -152,7 +162,7 @@ void ThemeManager::savePersistedTheme() const {
 
 QString ThemeManager::loadPersistedTheme() {
     QString themeId = gridlock::core::ConfigManager::instance().getThemeName();
-    if (themeId.trimmed().isEmpty() || themeId == QStringLiteral("gridlock_slate")) {
+    if (themeId.trimmed().isEmpty()) {
         QSettings ws(gridlock::core::ConfigManager::workstationSettingsPath(), QSettings::IniFormat);
         QString sVal = ws.value(QStringLiteral("appearance/theme_id")).toString();
         if (!sVal.trimmed().isEmpty()) {
@@ -182,7 +192,7 @@ void ThemeManager::setDarkMode(bool dark) {
 }
 
 void ThemeManager::applyThemeAndFonts() {
-    QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const QString savedTheme = s.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")).toString();
     const int uiFontSize = s.value(QStringLiteral("appearance/ui_font_size"), 11).toInt();
     const QString uiFontFamily = s.value(QStringLiteral("appearance/ui_font_family"), QString()).toString();

@@ -19,6 +19,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QString>
 #include <QStringList>
 #include <QSysInfo>
@@ -246,16 +247,20 @@ class GdbMiTranscriptRecorder {
   bool exportToFile(const QString& filePath,
                     QString* outError = nullptr,
                     const SanitizeContext& ctx = SanitizeContext::fromCurrentEnvironment()) const {
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
       if (outError) *outError = file.errorString();
       return false;
     }
     const QByteArray payload = exportSanitizedTranscript(ctx).toUtf8();
     const qint64 written = file.write(payload);
-    file.close();
     if (written != payload.size()) {
+      file.cancelWriting();
       if (outError) *outError = QStringLiteral("Short write while saving GDB/MI trace.");
+      return false;
+    }
+    if (!file.commit()) {
+      if (outError) *outError = file.errorString();
       return false;
     }
     return true;

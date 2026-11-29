@@ -11,6 +11,8 @@
 
 #include <cerrno>
 #include <csignal>
+#include <limits>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <QDir>
@@ -78,13 +80,14 @@ class HpcIpcCleaner {
     static const QRegularExpression kFifoDirRe(QStringLiteral("^gridlock_mi_(\\d+)_\\d+$"));
     const QFileInfoList entries = root.entryInfoList(
         {QStringLiteral("gridlock_mi_*")}, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+    const uint myUid = static_cast<uint>(::geteuid());
     for (const QFileInfo& fi : entries) {
-      if (fi.isSymLink()) continue;
+      if (fi.isSymLink() || fi.ownerId() != myUid) continue;
       const QRegularExpressionMatch m = kFifoDirRe.match(fi.fileName());
       if (!m.hasMatch()) continue;
       bool ok = false;
       const qint64 pidVal = m.captured(1).toLongLong(&ok);
-      if (!ok || pidVal <= 1) continue;
+      if (!ok || pidVal <= 1 || pidVal > static_cast<qint64>(std::numeric_limits<pid_t>::max())) continue;
       const pid_t ownerPid = static_cast<pid_t>(pidVal);
       if (ownerPid == currentPid) {
         ++res.preservedLiveDirs;

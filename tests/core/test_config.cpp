@@ -652,7 +652,7 @@ void TestConfig::testLoadUserGdbInitPersistence() {
 
     // Unset key must default strictly to false so --nx stays active unless opted in.
     {
-        QSettings raw(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+        QSettings raw(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         raw.remove(QStringLiteral("debugger/load_user_gdbinit"));
         raw.sync();
     }
@@ -666,7 +666,7 @@ void TestConfig::testLoadUserGdbInitPersistence() {
     QVERIFY(mgr.getDebuggerSettings().loadUserGdbInit);
     QVERIFY(mgr.getLoadUserGdbInit());
     {
-        QSettings raw(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+        QSettings raw(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         QCOMPARE(raw.value(QStringLiteral("debugger/load_user_gdbinit"), false).toBool(), true);
     }
 

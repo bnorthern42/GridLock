@@ -21,10 +21,35 @@ namespace hpc {
  * @return Inferred scalar element size in bytes (defaults to 1 when unspecified).
  */
 static size_t inferElementSizeFromType(const QString& typeStr) {
-  // Normalize whitespace and case before matching primitive C/C++ scalar types.
-  const QString cleaned = typeStr.trimmed().toLower();
+  QString cleaned = typeStr.trimmed().toLower();
   if (cleaned.isEmpty()) {
     return 1;
+  }
+  // Strip trailing array extents `[N]` and cv-qualifiers, then at most one pointer `*`.
+  while (cleaned.endsWith(QLatin1Char(']'))) {
+    const qsizetype open = cleaned.lastIndexOf(QLatin1Char('['));
+    if (open < 0) break;
+    cleaned = cleaned.left(open).trimmed();
+  }
+  auto stripCv = [](QString& s) {
+    while (s.endsWith(QLatin1String("const")) || s.endsWith(QLatin1String("volatile")) ||
+           s.endsWith(QLatin1String("restrict")) || s.endsWith(QLatin1String("__restrict")) ||
+           s.endsWith(QLatin1String("__restrict__"))) {
+      const qsizetype sp = s.lastIndexOf(QLatin1Char(' '));
+      const qsizetype star = s.lastIndexOf(QLatin1Char('*'));
+      const qsizetype cut = std::max(sp, star);
+      if (cut < 0) break;
+      s = s.left(cut + (star >= sp ? 1 : 0)).trimmed();
+    }
+  };
+  stripCv(cleaned);
+  if (cleaned.endsWith(QLatin1Char('*'))) {
+    cleaned.chop(1);
+    cleaned = cleaned.trimmed();
+    stripCv(cleaned);
+    if (cleaned.endsWith(QLatin1Char('*'))) {
+      return sizeof(void*);
+    }
   }
   // Check 64-bit floating-point and integer types (8 bytes).
   if (cleaned.contains(QStringLiteral("double")) ||

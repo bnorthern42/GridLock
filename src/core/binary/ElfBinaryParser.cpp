@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include <QFile>
+#include <QSaveFile>
 #include <QFileInfo>
 
 namespace gridlock {
@@ -472,21 +473,21 @@ bool ElfBinaryInspector::writeVirtualMemory(uint64_t vaddr, const QByteArray& da
  * @return True on successful write and permission configuration; false otherwise.
  */
 bool ElfBinaryInspector::savePatchedBinary(const QString& outputPath) const {
-    if (!m_valid || m_fileData.isEmpty() || outputPath.trimmed().isEmpty()) {
+    const QString cleanPath = outputPath.trimmed();
+    if (!m_valid || m_fileData.isEmpty() || cleanPath.isEmpty()) {
         return false;
     }
-    QFile outFile(outputPath.trimmed());
-    if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QSaveFile outFile(cleanPath);
+    if (!outFile.open(QIODevice::WriteOnly)) {
         return false;
     }
     const qint64 written = outFile.write(m_fileData);
-    outFile.close();
-    if (written != m_fileData.size()) {
+    if (written != m_fileData.size() || !outFile.commit()) {
         return false;
     }
-    outFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
-                           QFileDevice::ExeOwner | QFileDevice::ReadGroup |
-                           QFileDevice::ExeGroup);
+    QFile::setPermissions(cleanPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                         QFileDevice::ExeOwner | QFileDevice::ReadGroup |
+                                         QFileDevice::ExeGroup);
     return true;
 }
 

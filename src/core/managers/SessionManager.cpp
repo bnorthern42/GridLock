@@ -7,6 +7,7 @@
  */
 
 #include "SessionManager.hpp"
+#include "ConfigManager.hpp"
 
 #include <sstream>
 
@@ -195,8 +196,8 @@ void SessionManager::loadRecentSessionsFromDisk() {
         }
     };
 
-    // 1. Primary store: ~/.config/gridlock/debugger.conf via QSettings("gridlock", "debugger").
-    QSettings primary(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    // 1. Primary store: debugger.conf inside ConfigManager::configDirectory().
+    QSettings primary(ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const QStringList primaryRaw = primary.value(QStringLiteral("recentSessions")).toStringList();
     ingestList(primaryRaw);
     ingestList(primary.value(QStringLiteral("Session/recentSessions")).toStringList());
@@ -209,8 +210,8 @@ void SessionManager::loadRecentSessionsFromDisk() {
         ingestList(legacy.value(QStringLiteral("recentSessions")).toStringList());
     }
 
-    // 3. Legacy ~/.config/gridlock/*.toml session files or config.toml `recent_sessions` arrays.
-    const QDir cfgDir(QDir::homePath() + QStringLiteral("/.config/gridlock"));
+    // 3. Legacy *.toml session files or config.toml `recent_sessions` arrays.
+    const QDir cfgDir(ConfigManager::configDirectory());
     if (cfgDir.exists()) {
         for (const QFileInfo& tf : cfgDir.entryInfoList(QStringList{QStringLiteral("*.toml")}, QDir::Files)) {
             try {
@@ -242,7 +243,7 @@ void SessionManager::loadRecentSessionsFromDisk() {
  * @brief Writes current MRU list to `QSettings("gridlock", "debugger")` and flushes immediately.
  */
 void SessionManager::saveRecentSessionsToDisk() const {
-    QSettings settings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    QSettings settings(ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("recentSessions"), m_recentSessions);
     settings.sync();
 }

@@ -99,6 +99,14 @@ class JsonRpcFramer {
         }
         break;
       }
+      if (headerEnd > kMaxHeaderBlockBytes) {
+        result.errors.append(
+            QStringLiteral("JSON-RPC header block (%1 bytes) exceeded %2-byte limit; resetting stream")
+                .arg(headerEnd)
+                .arg(kMaxHeaderBlockBytes));
+        m_buffer.clear();
+        break;
+      }
 
       const QByteArray headerBlock = m_buffer.left(headerEnd);
       bool hasContentLength = false;

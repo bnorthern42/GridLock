@@ -435,13 +435,19 @@ QString DocsetManager::lookupX86InstructionHtml(const QString& mnemonic) const {
  */
 QString DocsetManager::lookupSystemManPageHtml(const QString& query) const {
     const QString cleaned = query.trimmed();
-    if (cleaned.isEmpty()) {
+    if (cleaned.isEmpty() || cleaned.startsWith(QLatin1Char('-')) ||
+        cleaned.contains(QLatin1Char('\n')) || cleaned.contains(QLatin1Char('\r'))) {
         return QString();
     }
     QProcess proc;
-    // Launch man command with plain text output formatting (-P cat)
-    proc.start(QStringLiteral("man"), {QStringLiteral("-P"), QStringLiteral("cat"), cleaned});
-    if (!proc.waitForFinished(1000) || proc.exitCode() != 0) {
+    // Launch man command with plain text output formatting (-P cat) and `--` option terminator.
+    proc.start(QStringLiteral("man"), {QStringLiteral("-P"), QStringLiteral("cat"), QStringLiteral("--"), cleaned});
+    if (!proc.waitForFinished(1000)) {
+        proc.kill();
+        proc.waitForFinished(500);
+        return QString();
+    }
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
         return QString();
     }
     const QString text = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();

@@ -4,10 +4,12 @@
  */
 
 #include "MemoryDiffer.hpp"
+#include "MemoryBoundsValidator.hpp"
 
 #include <sys/uio.h>
 
 #include <cerrno>
+#include <cstdint>
 
 namespace gridlock::core::hpc {
 
@@ -19,7 +21,14 @@ CompareResult MemoryDiffer::compareMemory(pid_t baselinePid,
                                           void* remoteAddress,
                                           size_t length) {
   CompareResult result;
-  if (length == 0) {
+  if (length == 0 || baselinePid <= 0 || targetPid <= 0) {
+    return result;
+  }
+  std::string boundsErr;
+  if (!gridlock::hpc::MemoryBoundsValidator::validateBounds(
+          reinterpret_cast<uintptr_t>(remoteAddress),
+          gridlock::hpc::MemoryBoundsValidator::MAX_SAFE_IPC_BYTES,
+          0, length, boundsErr)) {
     return result;
   }
 

@@ -4,6 +4,7 @@
  */
 
 #include "NativeMemoryReader.hpp"
+#include "MemoryBoundsValidator.hpp"
 
 #ifdef __linux__
 #include <sys/uio.h>
@@ -24,7 +25,14 @@ std::vector<double> NativeMemoryReader::readDoubles(pid_t targetPid,
                                                     uintptr_t baseAddress,
                                                     size_t count) {
   std::vector<double> result;
-  if (count == 0) {
+  if (count == 0 || targetPid <= 0 ||
+      count > gridlock::hpc::MemoryBoundsValidator::MAX_SAFE_IPC_BYTES / sizeof(double)) {
+    return result;
+  }
+  std::string boundsErr;
+  if (!gridlock::hpc::MemoryBoundsValidator::validateBounds(
+          baseAddress, gridlock::hpc::MemoryBoundsValidator::MAX_SAFE_IPC_BYTES,
+          0, count * sizeof(double), boundsErr)) {
     return result;
   }
 
@@ -68,7 +76,13 @@ std::vector<uint8_t> NativeMemoryReader::readBytes(pid_t targetPid,
                                                    uintptr_t baseAddress,
                                                    size_t byteCount) {
   std::vector<uint8_t> result;
-  if (byteCount == 0) {
+  if (byteCount == 0 || targetPid <= 0) {
+    return result;
+  }
+  std::string boundsErr;
+  if (!gridlock::hpc::MemoryBoundsValidator::validateBounds(
+          baseAddress, gridlock::hpc::MemoryBoundsValidator::MAX_SAFE_IPC_BYTES,
+          0, byteCount, boundsErr)) {
     return result;
   }
 

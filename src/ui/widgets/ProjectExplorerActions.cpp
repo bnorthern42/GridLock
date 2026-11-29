@@ -23,6 +23,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardItem>
 
@@ -457,23 +458,26 @@ void ProjectExplorerWidget::refreshTreeViewPath(const QString& focusPath) {
 
 bool ProjectExplorerWidget::createNewFile(const QString& parentDir, const QString& fileName) {
   const QString cleanName = fileName.trimmed();
-  if (cleanName.isEmpty() || cleanName.contains(QStringLiteral(".."))) return false;
+  if (cleanName.isEmpty() || cleanName.contains(QStringLiteral("..")) || QDir::isAbsolutePath(cleanName)) return false;
   const QString baseDir = parentDir.trimmed().isEmpty() ? (!m_rootPath.isEmpty() ? m_rootPath : QDir::currentPath()) : parentDir.trimmed();
   QDir dir(baseDir);
   if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) return false;
-  const QString fullPath = QFileInfo(dir.filePath(cleanName)).absoluteFilePath();
+  const QString canonBase = QFileInfo(dir.absolutePath()).canonicalFilePath();
+  const QString fullPath = QDir::cleanPath(dir.filePath(cleanName));
+  if (!canonBase.isEmpty() && !fullPath.startsWith(canonBase + QLatin1Char('/'))) return false;
   const QFileInfo targetInfo(fullPath);
   if (!targetInfo.dir().exists() && !targetInfo.dir().mkpath(QStringLiteral("."))) return false;
 
   QFile file(fullPath);
-  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return false;
+  if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) return false;
   const QString ext = targetInfo.suffix().toLower();
-  if (ext == QStringLiteral("hpp") || ext == QStringLiteral("hxx") || ext == QStringLiteral("hh") || ext == QStringLiteral("h")) {
-    file.write(QStringLiteral("#pragma once\n\n// %1\n").arg(targetInfo.fileName()).toUtf8());
-  } else {
-    file.write(QStringLiteral("#include <cstdint>\n\n// %1\n").arg(targetInfo.fileName()).toUtf8());
-  }
+  const QByteArray payload = (ext == QStringLiteral("hpp") || ext == QStringLiteral("hxx") ||
+                              ext == QStringLiteral("hh") || ext == QStringLiteral("h"))
+                                 ? QStringLiteral("#pragma once\n\n// %1\n").arg(targetInfo.fileName()).toUtf8()
+                                 : QStringLiteral("#include <cstdint>\n\n// %1\n").arg(targetInfo.fileName()).toUtf8();
+  const bool writeOk = (file.write(payload) == payload.size() && file.flush() && file.error() == QFileDevice::NoError);
   file.close();
+  if (!writeOk) return false;
   refreshTreeViewPath(fullPath);
   emit fileCreated(fullPath);
   return true;
@@ -527,10 +531,10 @@ bool ProjectExplorerWidget::registerSourceInBuildFile(const QString& buildFilePa
   } else {
     content += isMeson ? QStringLiteral("\n# Added source: '%1'\n").arg(cleanRel) : QStringLiteral("\n# Added source: %1\n").arg(cleanRel);
   }
-  if (!bf.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return false;
-  bf.write(content.toUtf8());
-  bf.close();
-  return true;
+  QSaveFile outBf(buildFilePath);
+  if (!outBf.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
+  const QByteArray payload = content.toUtf8();
+  return outBf.write(payload) == payload.size() && outBf.commit();
 }
 
 QModelIndex ProjectExplorerWidget::modelIndexForFilePath(const QString& filePath) const {

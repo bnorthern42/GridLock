@@ -97,7 +97,7 @@ bool ConfigManager::confirmQuitEnabled() const {
   if (ini.contains(QStringLiteral("behavior/confirm_quit"))) {
     return ini.value(QStringLiteral("behavior/confirm_quit"), true).toBool();
   }
-  return QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+  return QSettings(debuggerSettingsPath(), QSettings::IniFormat)
       .value(QStringLiteral("behavior/confirm_quit"), true)
       .toBool();
 }
@@ -143,10 +143,18 @@ QString ConfigManager::getGlobalClangdPath() const {
   return QString::fromStdString(m_tomlState->config["global"]["clangd_path"].value_or("clangd"));
 }
 
+namespace {
+toml::table& ensureChildTable(toml::table& parent, std::string_view key) {
+  if (!parent.contains(key) || !parent[key].is_table()) {
+    parent.insert_or_assign(key, toml::table{});
+  }
+  return *parent[key].as_table();
+}
+}  // namespace
+
 /** @brief Sets `[global] clangd_path` in `config.toml` and flushes to disk. */
 void ConfigManager::setGlobalClangdPath(const QString& path) {
-  if (!m_tomlState->config.contains("global")) m_tomlState->config.insert("global", toml::table{});
-  m_tomlState->config["global"].as_table()->insert_or_assign("clangd_path", path.toStdString());
+  ensureChildTable(m_tomlState->config, "global").insert_or_assign("clangd_path", path.toStdString());
   saveGlobalConfig();
 }
 
@@ -157,8 +165,7 @@ QString ConfigManager::getGlobalDapAdapterPath() const {
 
 /** @brief Sets `[global] dap_adapter_path` in `config.toml` and flushes to disk. */
 void ConfigManager::setGlobalDapAdapterPath(const QString& path) {
-  if (!m_tomlState->config.contains("global")) m_tomlState->config.insert("global", toml::table{});
-  m_tomlState->config["global"].as_table()->insert_or_assign("dap_adapter_path", path.toStdString());
+  ensureChildTable(m_tomlState->config, "global").insert_or_assign("dap_adapter_path", path.toStdString());
   saveGlobalConfig();
 }
 
@@ -169,8 +176,7 @@ QString ConfigManager::getGlobalGdbPath() const {
 
 /** @brief Sets `[global] gdb_path` in `config.toml` and flushes to disk. */
 void ConfigManager::setGlobalGdbPath(const QString& path) {
-  if (!m_tomlState->config.contains("global")) m_tomlState->config.insert("global", toml::table{});
-  m_tomlState->config["global"].as_table()->insert_or_assign("gdb_path", path.toStdString());
+  ensureChildTable(m_tomlState->config, "global").insert_or_assign("gdb_path", path.toStdString());
   saveGlobalConfig();
 }
 
@@ -181,8 +187,7 @@ QString ConfigManager::getGlobalMpiArgs() const {
 
 /** @brief Sets `[global] mpi_launch_args` in `config.toml` and flushes to disk. */
 void ConfigManager::setGlobalMpiArgs(const QString& args) {
-  if (!m_tomlState->config.contains("global")) m_tomlState->config.insert("global", toml::table{});
-  m_tomlState->config["global"].as_table()->insert_or_assign("mpi_launch_args", args.toStdString());
+  ensureChildTable(m_tomlState->config, "global").insert_or_assign("mpi_launch_args", args.toStdString());
   saveGlobalConfig();
 }
 
@@ -193,8 +198,7 @@ QString ConfigManager::preferredMonitor() const {
 
 /** @brief Sets `[ui] preferred_monitor` in `config.toml` and flushes to disk. */
 void ConfigManager::setPreferredMonitor(const QString& monitorHint) {
-  if (!m_tomlState->config.contains("ui")) m_tomlState->config.insert("ui", toml::table{});
-  m_tomlState->config["ui"].as_table()->insert_or_assign("preferred_monitor", monitorHint.toStdString());
+  ensureChildTable(m_tomlState->config, "ui").insert_or_assign("preferred_monitor", monitorHint.toStdString());
   saveGlobalConfig();
 }
 
@@ -205,8 +209,7 @@ bool ConfigManager::openUnfocused() const {
 
 /** @brief Sets `[ui] open_unfocused` in `config.toml` and flushes to disk. */
 void ConfigManager::setOpenUnfocused(bool unfocused) {
-  if (!m_tomlState->config.contains("ui")) m_tomlState->config.insert("ui", toml::table{});
-  m_tomlState->config["ui"].as_table()->insert_or_assign("open_unfocused", unfocused);
+  ensureChildTable(m_tomlState->config, "ui").insert_or_assign("open_unfocused", unfocused);
   saveGlobalConfig();
 }
 
@@ -215,16 +218,15 @@ bool ConfigManager::showMenuBarWindowControls() const {
   if (const auto* uiTbl = m_tomlState->config["ui"].as_table()) {
     if (auto bv = (*uiTbl)["show_menubar_window_controls"].value<bool>()) return *bv;
   }
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   return s.value(QStringLiteral("ui/show_menubar_window_controls"), true).toBool();
 }
 
 /** @brief Persists `[ui] show_menubar_window_controls` to `config.toml` and `QSettings`, then notifies live listeners. */
 void ConfigManager::setShowMenuBarWindowControls(bool enabled) {
-  if (!m_tomlState->config.contains("ui")) m_tomlState->config.insert("ui", toml::table{});
-  m_tomlState->config["ui"].as_table()->insert_or_assign("show_menubar_window_controls", enabled);
+  ensureChildTable(m_tomlState->config, "ui").insert_or_assign("show_menubar_window_controls", enabled);
   saveGlobalConfig();
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("ui/show_menubar_window_controls"), enabled);
   s.sync();
   auto it = m_menuBarWindowControlsListeners.begin();
@@ -336,7 +338,7 @@ QStringList ConfigManager::toolbarLayout() const {
       if (!norm.isEmpty()) return norm;
     }
   }
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("ui/toolbar_layout"))) {
     const QStringList norm = normalizeToolbarTokens(s.value(QStringLiteral("ui/toolbar_layout")).toStringList());
     if (!norm.isEmpty()) return norm;
@@ -348,12 +350,11 @@ QStringList ConfigManager::toolbarLayout() const {
 void ConfigManager::setToolbarLayout(const QStringList& items) {
   QStringList norm = normalizeToolbarTokens(items);
   if (norm.isEmpty()) norm = defaultToolbarLayout();
-  if (!m_tomlState->config.contains("ui")) m_tomlState->config.insert("ui", toml::table{});
   toml::array arr;
   for (const QString& tok : norm) arr.push_back(tok.toStdString());
-  m_tomlState->config["ui"].as_table()->insert_or_assign("toolbar_layout", std::move(arr));
+  ensureChildTable(m_tomlState->config, "ui").insert_or_assign("toolbar_layout", std::move(arr));
   saveGlobalConfig();
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("ui/toolbar_layout"), norm);
   s.sync();
   toolbarLayoutChanged();
@@ -378,7 +379,7 @@ QString ConfigManager::searchPopupSize() const {
       if (!norm.isEmpty()) return norm;
     }
   }
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("ui/search_popup_size"))) {
     const QString norm = normalizeSearchPopupPreset(s.value(QStringLiteral("ui/search_popup_size")).toString());
     if (!norm.isEmpty()) return norm;
@@ -390,10 +391,9 @@ QString ConfigManager::searchPopupSize() const {
 void ConfigManager::setSearchPopupSize(const QString& preset) {
   QString norm = normalizeSearchPopupPreset(preset);
   if (norm.isEmpty()) norm = QStringLiteral("large");
-  if (!m_tomlState->config.contains("ui")) m_tomlState->config.insert("ui", toml::table{});
-  m_tomlState->config["ui"].as_table()->insert_or_assign("search_popup_size", norm.toStdString());
+  ensureChildTable(m_tomlState->config, "ui").insert_or_assign("search_popup_size", norm.toStdString());
   saveGlobalConfig();
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("ui/search_popup_size"), norm);
   s.sync();
   auto it = m_searchPopupSizeListeners.begin();
@@ -448,7 +448,7 @@ QStringList ConfigManager::disabledPluginIds() const {
       return out;
     }
   }
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   for (const QString& id : s.value(QStringLiteral("plugins/disabled_ids")).toStringList()) {
     appendUnique(id);
   }
@@ -462,14 +462,11 @@ void ConfigManager::setDisabledPluginIds(const QStringList& ids) {
     const QString trimmed = raw.trimmed();
     if (!trimmed.isEmpty() && !norm.contains(trimmed)) norm.append(trimmed);
   }
-  if (!m_tomlState->config.contains("plugins") || !m_tomlState->config["plugins"].is_table()) {
-    m_tomlState->config.insert_or_assign("plugins", toml::table{});
-  }
   toml::array arr;
   for (const QString& id : norm) arr.push_back(id.toStdString());
-  m_tomlState->config["plugins"].as_table()->insert_or_assign("disabled_ids", std::move(arr));
+  ensureChildTable(m_tomlState->config, "plugins").insert_or_assign("disabled_ids", std::move(arr));
   saveGlobalConfig();
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("plugins/disabled_ids"), norm);
   s.sync();
 }
@@ -480,13 +477,6 @@ QString resolveCanonicalPathKey(const QString& rawPath) {
   if (trimmed.isEmpty()) return QString();
   const QFileInfo fi(trimmed);
   return !fi.canonicalFilePath().isEmpty() ? fi.canonicalFilePath() : QDir::cleanPath(fi.absoluteFilePath());
-}
-
-toml::table& ensureChildTable(toml::table& parent, std::string_view key) {
-  if (!parent.contains(key) || !parent[key].is_table()) {
-    parent.insert_or_assign(key, toml::table{});
-  }
-  return *parent[key].as_table();
 }
 }  // namespace
 

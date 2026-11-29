@@ -11,6 +11,7 @@
 
 #include <memory>
 
+#include <QSaveFile>
 #include <QtWidgets>
 
 #include "../../core/managers/ConfigManager.hpp"
@@ -466,8 +467,13 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
 bool SourceCodeView::saveToFile(const QString& filePath) {
     const QString target = filePath.isEmpty() ? m_currentFilePath : filePath;
     if (target.isEmpty()) return false;
-    QFile file(target); if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
-    QTextStream(&file) << toPlainText(); file.close(); document()->setModified(false); refreshGitDiffGutter(); return true;
+    QSaveFile file(target);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
+    const QByteArray payload = toPlainText().toUtf8();
+    if (file.write(payload) != payload.size() || !file.commit()) return false;
+    document()->setModified(false);
+    refreshGitDiffGutter();
+    return true;
 }
 
 QString SourceCodeView::currentScopeBreadcrumb() const {

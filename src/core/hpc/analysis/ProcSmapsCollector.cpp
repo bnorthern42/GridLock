@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -19,6 +20,7 @@
 #include <QMutexLocker>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 namespace gridlock::core {
@@ -28,26 +30,71 @@ QString ProcSmapsCollector::syncPreloadTrackerEnvironment(bool enabled) {
     qunsetenv("GRIDLOCK_MEMTRACK_SO");
     return QString();
   }
-  const uint uid = static_cast<uint>(::getuid());
-  const QString cPath = QStringLiteral("/tmp/gridlock_memtrack_v2_%1.c").arg(uid);
-  const QString soPath = QStringLiteral("/tmp/gridlock_memtrack_v2_%1.so").arg(uid);
+  QString baseDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+  if (baseDir.isEmpty()) {
+    baseDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+  }
+  if (baseDir.isEmpty()) {
+    qunsetenv("GRIDLOCK_MEMTRACK_SO");
+    return QString();
+  }
+  const QString privDir = QDir(baseDir).filePath(QStringLiteral("gridlock_memtrack"));
+  if (!QDir().mkpath(privDir)) {
+    qunsetenv("GRIDLOCK_MEMTRACK_SO");
+    return QString();
+  }
+  QFile::setPermissions(privDir,
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  const QFileInfo dirInfo(privDir);
+  if (!dirInfo.exists() || !dirInfo.isDir() || dirInfo.isSymLink() ||
+      dirInfo.ownerId() != static_cast<uint>(::geteuid())) {
+    qunsetenv("GRIDLOCK_MEMTRACK_SO");
+    return QString();
+  }
 
-  if (!QFileInfo::exists(soPath)) {
-    QFile cf(cPath);
-    if (cf.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-      cf.write(preloadTrackerCSource());
-      cf.close();
-      QString cc = QStandardPaths::findExecutable(QStringLiteral("gcc"));
-      if (cc.isEmpty()) cc = QStandardPaths::findExecutable(QStringLiteral("cc"));
-      if (!cc.isEmpty()) {
-        QProcess proc;
-        proc.start(cc, {QStringLiteral("-shared"), QStringLiteral("-fPIC"), QStringLiteral("-O2"),
-                        cPath, QStringLiteral("-o"), soPath, QStringLiteral("-ldl"), QStringLiteral("-lpthread")});
-        proc.waitForFinished(5000);
+  const QString cPath = QDir(privDir).filePath(QStringLiteral("gridlock_memtrack_v2.c"));
+  const QString soPath = QDir(privDir).filePath(QStringLiteral("gridlock_memtrack_v2.so"));
+  const QFileInfo soInfo(soPath);
+  if (!soInfo.exists() || soInfo.isSymLink() ||
+      soInfo.ownerId() != static_cast<uint>(::geteuid())) {
+    QSaveFile cf(cPath);
+    if (cf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+      const QByteArray src = preloadTrackerCSource();
+      if (cf.write(src) == src.size() && cf.commit()) {
+        QFile::setPermissions(cPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QString cc = QStandardPaths::findExecutable(QStringLiteral("gcc"));
+        if (cc.isEmpty()) cc = QStandardPaths::findExecutable(QStringLiteral("cc"));
+        if (!cc.isEmpty()) {
+          const QString tmpSo =
+              QDir(privDir).filePath(QStringLiteral("gridlock_memtrack_v2.so.tmp.%1").arg(::getpid()));
+          QFile::remove(tmpSo);
+          QProcess proc;
+          proc.start(cc, {QStringLiteral("-shared"), QStringLiteral("-fPIC"), QStringLiteral("-O2"),
+                          cPath, QStringLiteral("-o"), tmpSo, QStringLiteral("-ldl"), QStringLiteral("-lpthread")});
+          if (proc.waitForFinished(5000) &&
+              proc.exitStatus() == QProcess::NormalExit &&
+              proc.exitCode() == 0 &&
+              QFileInfo::exists(tmpSo)) {
+            QFile::setPermissions(tmpSo,
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+            QFile::remove(soPath);
+            if (!QFile::rename(tmpSo, soPath)) {
+              QFile::remove(tmpSo);
+            }
+          } else {
+            if (proc.state() != QProcess::NotRunning) {
+              proc.kill();
+              proc.waitForFinished(500);
+            }
+            QFile::remove(tmpSo);
+          }
+        }
       }
     }
   }
-  if (QFileInfo::exists(soPath)) {
+  const QFileInfo verifiedSo(soPath);
+  if (verifiedSo.exists() && verifiedSo.isFile() && !verifiedSo.isSymLink() &&
+      verifiedSo.ownerId() == static_cast<uint>(::geteuid())) {
     qputenv("GRIDLOCK_MEMTRACK_SO", soPath.toUtf8());
     return soPath;
   }

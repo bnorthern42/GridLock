@@ -36,7 +36,15 @@ namespace {
 constexpr int kMaxAttachedDocsets = 10;
 // Maximum number of search result rows returned for a single query.
 constexpr int kMaxSearchResults = 50;
+
+QString escapeSqlLikePattern(QString s) {
+    s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    s.replace(QLatin1Char('%'), QStringLiteral("\\%"));
+    s.replace(QLatin1Char('_'), QStringLiteral("\\_"));
+    return s;
+}
 #endif
+constexpr qint64 kMaxDocsetHtmlBytes = 16 * 1024 * 1024;
 } // namespace
 
 /**
@@ -117,9 +125,10 @@ void DocsetManager::loadDocsets() {
     for (const auto& ds : docsets) {
         const QString dbPath = ds.absoluteFilePath() + "/Contents/Resources/docSet.dsidx";
         if (QFile::exists(dbPath)) {
-            const QString attachQuery = QString("ATTACH DATABASE '%1' AS db%2").arg(dbPath).arg(count);
             QSqlQuery q(m_db);
-            if (q.exec(attachQuery)) {
+            q.prepare(QStringLiteral("ATTACH DATABASE ? AS db%1").arg(count));
+            q.addBindValue(dbPath);
+            if (q.exec()) {
                 m_activeDocsetPaths.append(ds.absoluteFilePath());
                 count++;
                 if (count >= kMaxAttachedDocsets) {
@@ -189,9 +198,10 @@ void DocsetManager::discoverAndLoadSystemDocsets() {
                 continue;
             }
             // Execute SQLite ATTACH DATABASE statement to mount bundle schema as `db<count>`.
-            const QString attachQuery = QStringLiteral("ATTACH DATABASE '%1' AS db%2").arg(dbPath).arg(count);
             QSqlQuery q(m_db);
-            if (q.exec(attachQuery)) {
+            q.prepare(QStringLiteral("ATTACH DATABASE ? AS db%1").arg(count));
+            q.addBindValue(dbPath);
+            if (q.exec()) {
                 seenDocsetNames.insert(bundleName);
                 m_activeDocsetPaths.append(ds.absoluteFilePath());
                 count++;
@@ -233,12 +243,29 @@ QString DocsetManager::getEntryHtmlForPath(const QString& fullPath) const {
     }
     cleanPath = QUrl::fromPercentEncoding(cleanPath.toUtf8());
 
-    QFile file(cleanPath);
+    const QFileInfo targetInfo(cleanPath);
+    const QString canonFile = targetInfo.canonicalFilePath();
+    if (canonFile.isEmpty() || !targetInfo.isFile()) {
+        return QString();
+    }
+    bool insideAttachedDocset = false;
+    for (const QString& docsetRoot : m_activeDocsetPaths) {
+        const QString canonDocs = QFileInfo(docsetRoot + QStringLiteral("/Contents/Resources/Documents")).canonicalFilePath();
+        if (!canonDocs.isEmpty() && canonFile.startsWith(canonDocs + QLatin1Char('/'))) {
+            insideAttachedDocset = true;
+            break;
+        }
+    }
+    if (!insideAttachedDocset) {
+        return QString();
+    }
+
+    QFile file(canonFile);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return QString();
     }
 
-    QString htmlOutput = QString::fromUtf8(file.readAll());
+    QString htmlOutput = QString::fromUtf8(file.read(kMaxDocsetHtmlBytes));
     const auto ciOpt = QRegularExpression::CaseInsensitiveOption |
                        QRegularExpression::DotMatchesEverythingOption;
 
@@ -307,26 +334,31 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
             }
 
             QSqlQuery q(m_db);
+            const QString likePattern = QLatin1Char('%') + escapeSqlLikePattern(query) + QLatin1Char('%');
             // Primary Dash/Zeal schema: rank canonical std::/MPI_/short identifiers ahead of experimental/sentinel noise.
-            const QString sql = QStringLiteral(
-                "SELECT name, path FROM db%1.searchIndex WHERE name LIKE '%%2%' "
+            q.prepare(QStringLiteral(
+                "SELECT name, path FROM db%1.searchIndex WHERE name LIKE ? ESCAPE '\\' "
                 "ORDER BY (CASE WHEN name LIKE '%experimental%' OR name LIKE '%sentinel%' OR name LIKE '%deduction guides%' THEN 2 "
                 "WHEN name LIKE 'std::%' OR name LIKE 'MPI_%' OR LENGTH(name) <= 16 THEN 0 ELSE 1 END), "
-                "LENGTH(name) ASC, name COLLATE NOCASE ASC LIMIT %3;")
-                .arg(i).arg(query).arg(perDocsetLimit);
-            bool executed = q.exec(sql);
+                "LENGTH(name) ASC, name COLLATE NOCASE ASC LIMIT ?;")
+                .arg(i));
+            q.addBindValue(likePattern);
+            q.addBindValue(perDocsetLimit);
+            bool executed = q.exec();
             if (!executed) {
                 // Fallback Apple Dash / CoreData ZTOKEN schema with identical canonical ranking.
-                const QString zSql = QStringLiteral(
+                q.prepare(QStringLiteral(
                     "SELECT t.ZTOKENNAME, f.ZPATH FROM db%1.ZTOKEN t "
                     "JOIN db%1.ZTOKENMETAINFORMATION m ON t.ZMETAINFORMATION = m.Z_PK "
                     "JOIN db%1.ZFILEPATH f ON m.ZFILE = f.Z_PK "
-                    "WHERE t.ZTOKENNAME LIKE '%%2%' "
+                    "WHERE t.ZTOKENNAME LIKE ? ESCAPE '\\' "
                     "ORDER BY (CASE WHEN t.ZTOKENNAME LIKE '%experimental%' OR t.ZTOKENNAME LIKE '%sentinel%' OR t.ZTOKENNAME LIKE '%deduction guides%' THEN 2 "
                     "WHEN t.ZTOKENNAME LIKE 'std::%' OR t.ZTOKENNAME LIKE 'MPI_%' OR LENGTH(t.ZTOKENNAME) <= 16 THEN 0 ELSE 1 END), "
-                    "LENGTH(t.ZTOKENNAME) ASC, t.ZTOKENNAME COLLATE NOCASE ASC LIMIT %3;")
-                    .arg(i).arg(query).arg(perDocsetLimit);
-                executed = q.exec(zSql);
+                    "LENGTH(t.ZTOKENNAME) ASC, t.ZTOKENNAME COLLATE NOCASE ASC LIMIT ?;")
+                    .arg(i));
+                q.addBindValue(likePattern);
+                q.addBindValue(perDocsetLimit);
+                executed = q.exec();
             }
             if (executed) {
                 while (q.next()) {
@@ -468,7 +500,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
         const QString bundleName = QFileInfo(bundlePath).completeBaseName();
         QSqlQuery q(m_db);
         q.prepare(QStringLiteral("SELECT name, type, path FROM db%1.searchIndex WHERE name LIKE ? ESCAPE '\\' LIMIT 25;").arg(i));
-        q.addBindValue(trimmed + QStringLiteral("%"));
+        q.addBindValue(escapeSqlLikePattern(trimmed) + QStringLiteral("%"));
         if (q.exec()) {
             while (q.next()) {
                 DocsetEntry entry = extractEntry(q, bundlePath, bundleName);
@@ -486,8 +518,8 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
         q.prepare(QStringLiteral("SELECT t.ZTOKENNAME, 'Symbol', f.ZPATH FROM db%1.ZTOKEN t "
                                  "JOIN db%1.ZTOKENMETAINFORMATION m ON t.ZMETAINFORMATION = m.Z_PK "
                                  "JOIN db%1.ZFILEPATH f ON m.ZFILE = f.Z_PK "
-                                 "WHERE t.ZTOKENNAME LIKE ? LIMIT 10;").arg(i));
-        q.addBindValue(trimmed + QStringLiteral("%"));
+                                 "WHERE t.ZTOKENNAME LIKE ? ESCAPE '\\' LIMIT 10;").arg(i));
+        q.addBindValue(escapeSqlLikePattern(trimmed) + QStringLiteral("%"));
         if (q.exec()) {
             while (q.next()) {
                 DocsetEntry entry = extractEntry(q, bundlePath, bundleName);

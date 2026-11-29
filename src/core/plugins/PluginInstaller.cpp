@@ -216,7 +216,7 @@ bool PluginInstaller::startInstallFromGit(const QString& repoSpec, const QString
   m_syncQueue.enqueue(task);
   m_running = true;
   launchNextSyncTask();
-  return true;
+  return m_running;
 }
 
 bool PluginInstaller::startInstallFromGitHub(const QString& repoUrl, const QString& gitRef,
@@ -239,7 +239,14 @@ bool PluginInstaller::syncFromManifests(const QString& userManifestPath,
   }
 
   QVector<PluginLockEntry> lockEntries;
-  (void)PluginManifest::loadLockFile(PluginManifest::userLockFilePath(), &lockEntries, nullptr);
+  QString lockErr;
+  if (!PluginManifest::loadLockFile(PluginManifest::userLockFilePath(), &lockEntries, &lockErr) &&
+      !lockErr.trimmed().isEmpty()) {
+    const QString wLine = QStringLiteral("warning: [PluginManifest] %1\n").arg(lockErr.trimmed());
+    m_warnings.append(wLine.trimmed());
+    m_fullLog.append(wLine);
+    emit logOutputReceived(wLine);
+  }
 
   auto enqueueManifestForScope = [&](const QString& manifestPath, PluginScope targetScope) -> bool {
     if (manifestPath.trimmed().isEmpty()) return true;
@@ -291,7 +298,7 @@ bool PluginInstaller::syncFromManifests(const QString& userManifestPath,
 
   m_running = true;
   launchNextSyncTask();
-  return true;
+  return m_running;
 }
 
 bool PluginInstaller::startUpdatePlugins(const QVector<PluginUpdateTarget>& targets) {
@@ -320,7 +327,7 @@ bool PluginInstaller::startUpdatePlugins(const QVector<PluginUpdateTarget>& targ
 
   m_running = true;
   launchNextSyncTask();
-  return true;
+  return m_running;
 }
 
 void PluginInstaller::launchNextSyncTask() {
@@ -641,6 +648,29 @@ void PluginInstaller::finalizeInstalledArtifacts() {
     }
     QFile::setPermissions(tmpPath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner |
                                        QFile::ReadGroup | QFile::ExeGroup);
+
+    // Verify the staged temporary binary BEFORE replacing any existing installed library.
+    PluginVerifyReport verifyRep;
+    const bool verifiedOk = PluginVerifier::verifyBinary(tmpPath, &verifyRep);
+    for (const QString& w : verifyRep.warnings) {
+      const QString wLine = QStringLiteral("warning: [PluginVerifier] %1").arg(w);
+      if (!m_warnings.contains(wLine)) m_warnings.append(wLine);
+      m_fullLog.append(wLine + QLatin1Char('\n'));
+      emit logOutputReceived(wLine + QLatin1Char('\n'));
+    }
+    if (!verifiedOk) {
+      QFile::remove(tmpPath);
+      for (const QString& e : verifyRep.errors) {
+        const QString eLine = QStringLiteral("error: [PluginVerifier] %1").arg(e);
+        if (!m_errors.contains(eLine)) m_errors.append(eLine);
+        m_fullLog.append(eLine + QLatin1Char('\n'));
+        emit logOutputReceived(eLine + QLatin1Char('\n'));
+      }
+      handleTaskFailure(verifyRep.errors.isEmpty() ? QStringLiteral("Sandboxed plugin conformance check failed.")
+                                                   : verifyRep.errors.first());
+      return;
+    }
+
     if (::rename(QFile::encodeName(tmpPath).constData(), QFile::encodeName(finalPath).constData()) != 0) {
       QFile::remove(finalPath);
       if (!QFile::rename(tmpPath, finalPath)) {
@@ -652,27 +682,6 @@ void PluginInstaller::finalizeInstalledArtifacts() {
 
     const QFileInfo destFi(finalPath);
     const QString canonDest = !destFi.canonicalFilePath().isEmpty() ? destFi.canonicalFilePath() : destFi.absoluteFilePath();
-
-    PluginVerifyReport verifyRep;
-    const bool verifiedOk = PluginVerifier::verifyBinary(canonDest, &verifyRep);
-    for (const QString& w : verifyRep.warnings) {
-      const QString wLine = QStringLiteral("warning: [PluginVerifier] %1").arg(w);
-      if (!m_warnings.contains(wLine)) m_warnings.append(wLine);
-      m_fullLog.append(wLine + QLatin1Char('\n'));
-      emit logOutputReceived(wLine + QLatin1Char('\n'));
-    }
-    if (!verifiedOk) {
-      QFile::remove(canonDest);
-      for (const QString& e : verifyRep.errors) {
-        const QString eLine = QStringLiteral("error: [PluginVerifier] %1").arg(e);
-        if (!m_errors.contains(eLine)) m_errors.append(eLine);
-        m_fullLog.append(eLine + QLatin1Char('\n'));
-        emit logOutputReceived(eLine + QLatin1Char('\n'));
-      }
-      handleTaskFailure(verifyRep.errors.isEmpty() ? QStringLiteral("Sandboxed plugin conformance check failed.")
-                                                   : verifyRep.errors.first());
-      return;
-    }
 
     const QString sha256 = PluginManifest::computeFileSha256Hex(canonDest);
     if (!sha256.isEmpty() && sha256 != prevSha256) m_anyBinaryChanged = true;
@@ -691,17 +700,26 @@ void PluginInstaller::finalizeInstalledArtifacts() {
   }
 
   if (!m_currentTask.normalizedUrl.isEmpty() && !primaryInstalled.isEmpty() && !primarySha256.isEmpty()) {
-    (void)PluginManifest::upsertLockEntry(
-        PluginManifest::userLockFilePath(),
-        PluginLockEntry{m_currentTask.normalizedUrl, PluginManifest::scopeToString(m_scope), m_currentTask.gitRef,
-                        commitSha, QFileInfo(primaryInstalled).fileName(), primarySha256},
-        nullptr);
+    auto warnPersist = [&](const QString& kind, const QString& err) {
+      const QString w = QStringLiteral("warning: [PluginManifest] Failed updating %1: %2")
+                            .arg(kind, err.isEmpty() ? QStringLiteral("write error") : err);
+      if (!m_warnings.contains(w)) m_warnings.append(w);
+      m_fullLog.append(w + QLatin1Char('\n'));
+      emit logOutputReceived(w + QLatin1Char('\n'));
+    };
+    QString lockErr;
+    if (!PluginManifest::upsertLockEntry(
+            PluginManifest::userLockFilePath(),
+            PluginLockEntry{m_currentTask.normalizedUrl, PluginManifest::scopeToString(m_scope), m_currentTask.gitRef,
+                            commitSha, QFileInfo(primaryInstalled).fileName(), primarySha256},
+            &lockErr)) warnPersist(QStringLiteral("lockfile"), lockErr);
     if (!m_currentTask.manifestPathToRecord.isEmpty()) {
-      (void)PluginManifest::upsertManifestEntry(
-          m_currentTask.manifestPathToRecord,
-          PluginManifestEntry{m_currentTask.rawRepo, m_currentTask.normalizedUrl, m_currentTask.repoSlug,
-                              m_currentTask.gitRef, m_currentTask.buildMode, true},
-          nullptr);
+      QString manErr;
+      if (!PluginManifest::upsertManifestEntry(
+              m_currentTask.manifestPathToRecord,
+              PluginManifestEntry{m_currentTask.rawRepo, m_currentTask.normalizedUrl, m_currentTask.repoSlug,
+                                  m_currentTask.gitRef, m_currentTask.buildMode, true},
+              &manErr)) warnPersist(QStringLiteral("manifest"), manErr);
     }
   }
 

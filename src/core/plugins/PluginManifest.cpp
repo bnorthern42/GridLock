@@ -604,14 +604,21 @@ QString PluginManifest::queryRemoteRefSha(const QString& normalizedUrl, const QS
   if (normalizedUrl.startsWith(QStringLiteral("file://"))) {
     args << QStringLiteral("-c") << QStringLiteral("protocol.file.allow=always");
   }
-  args << QStringLiteral("ls-remote") << QStringLiteral("--") << normalizedUrl << target;
+  args << QStringLiteral("ls-remote") << QStringLiteral("--") << normalizedUrl << target << (target + QStringLiteral("^{}"));
   proc.start(QStringLiteral("git"), args);
   if (!proc.waitForFinished(8000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
     return QString();
   }
-  const QString firstLine = QString::fromUtf8(proc.readAllStandardOutput()).trimmed().section(QLatin1Char('\n'), 0, 0);
-  const QString sha = firstLine.section(QLatin1Char('\t'), 0, 0).trimmed().toLower();
-  return sha.size() == 40 ? sha : QString();
+  const QStringList lines = QString::fromUtf8(proc.readAllStandardOutput()).trimmed().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  QString fallbackSha;
+  for (const QString& ln : lines) {
+    const QString sha = ln.section(QLatin1Char('\t'), 0, 0).trimmed().toLower();
+    const QString refName = ln.section(QLatin1Char('\t'), 1).trimmed();
+    if (sha.size() != 40) continue;
+    if (refName.endsWith(QStringLiteral("^{}"))) return sha;
+    if (fallbackSha.isEmpty()) fallbackSha = sha;
+  }
+  return fallbackSha;
 }
 
 bool PluginManifest::isManifestEntryUpToDate(const PluginManifestEntry& entry, PluginScope scope,

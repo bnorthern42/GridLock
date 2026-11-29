@@ -566,13 +566,31 @@ GridLockStatus GRIDLOCK_CALL PluginHostBridge::cbPublishReportView(
     PluginReportPanel panel{ctx->pluginId, idStr, titleStr, format, contentStr};
     bool notify = false;
     {
+      constexpr int kMaxReportPanelsPerPlugin = 16;
       std::lock_guard<std::mutex> lock(self->m_mutex);
+      auto hasOtherPluginPanel = [&](const QVector<PluginReportPanel>& list) {
+        return std::any_of(list.cbegin(), list.cend(), [&](const auto& p) {
+          return p.panelId == idStr && p.pluginId != ctx->pluginId;
+        });
+      };
+      if (hasOtherPluginPanel(self->m_reportPanels) || hasOtherPluginPanel(self->m_stagedReportPanels)) {
+        return GRIDLOCK_ERR_INVALID_ARG;
+      }
       auto& vec = self->m_stagingActive ? self->m_stagedReportPanels : self->m_reportPanels;
       auto it = std::find_if(vec.begin(), vec.end(), [&](const auto& p) { return p.panelId == idStr; });
       if (it != vec.end()) {
         if (it->pluginId != ctx->pluginId) return GRIDLOCK_ERR_INVALID_ARG;
         *it = panel;
       } else {
+        const int ownedCount = std::count_if(self->m_reportPanels.cbegin(), self->m_reportPanels.cend(),
+                                             [&](const auto& p) { return p.pluginId == ctx->pluginId; }) +
+                               (self->m_stagingActive
+                                    ? std::count_if(self->m_stagedReportPanels.cbegin(), self->m_stagedReportPanels.cend(),
+                                                    [&](const auto& p) { return p.pluginId == ctx->pluginId; })
+                                    : 0);
+        if (ownedCount >= kMaxReportPanelsPerPlugin) {
+          return GRIDLOCK_ERR_UNSUPPORTED;
+        }
         vec.append(panel);
       }
       notify = !self->m_stagingActive;

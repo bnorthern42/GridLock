@@ -29,6 +29,9 @@ bool MemoryExporter::exportToCsv(const std::string& filePath,
                                  int rows,
                                  int cols,
                                  DataType type) {
+  if (rows <= 0 || cols <= 0) {
+    return false;
+  }
   std::ofstream out(filePath);
   if (!out.is_open()) {
     return false;
@@ -74,7 +77,8 @@ bool MemoryExporter::exportToCsv(const std::string& filePath,
     out << "\n";
   }
 
-  return true;
+  out.flush();
+  return out.good();
 }
 
 /**
@@ -91,6 +95,7 @@ bool MemoryExporter::exportToBinary(const std::string& filePath,
   }
   out.write(reinterpret_cast<const char*>(buffer.data()),
             static_cast<std::streamsize>(buffer.size()));
+  out.flush();
   return out.good();
 }
 

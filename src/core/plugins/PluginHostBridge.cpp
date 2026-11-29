@@ -204,9 +204,15 @@ bool PluginHostBridge::commitStagedActions(const QString& pluginId, const GridLo
     if (hasDup(m_stagedVariableActions, m_variableActions, [](const auto& a) { return a.actionId; }) ||
         hasDup(m_stagedCommandActions, m_commandActions, [](const auto& c) { return c.commandId; }) ||
         hasDup(m_stagedMenuActions, m_menuActions, [](const auto& m) { return m.actionId; }) ||
-        hasDup(m_stagedContextActions, m_contextActions, [](const auto& s) { return s.actionId; })) {
+        hasDup(m_stagedContextActions, m_contextActions, [](const auto& s) { return s.actionId; }) ||
+        hasDup(m_stagedStatusItems, m_statusItems, [](const auto& st) { return st.itemId; })) {
       return false;
     }
+    const int liveOwnedPanels = std::count_if(m_reportPanels.cbegin(), m_reportPanels.cend(), [&](const auto& rp) { return rp.pluginId == pluginId; });
+    if (liveOwnedPanels + m_stagedReportPanels.size() > 16 ||
+        std::any_of(m_stagedReportPanels.cbegin(), m_stagedReportPanels.cend(), [&](const auto& srp) {
+          return std::any_of(m_reportPanels.cbegin(), m_reportPanels.cend(), [&](const auto& lrp) { return lrp.panelId == srp.panelId && lrp.pluginId != pluginId; });
+        })) return false;
     m_stagingActive = false;
     auto commitHostBound = [&](auto& staged, auto& dst, bool& flag) {
       for (auto& item : staged) {
@@ -403,9 +409,11 @@ GridLockStatus GRIDLOCK_CALL PluginHostBridge::cbEvalExpr(
     auto* ctx = static_cast<PluginBindingContext*>(hostCtx);
     if (ctx == nullptr || ctx->bridge == nullptr || exprUtf8 == nullptr || exprUtf8[0] == '\0' ||
         outLen == nullptr || (cap > 0u && outUtf8 == nullptr)) return GRIDLOCK_ERR_INVALID_ARG;
+    if (ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_NOT_STOPPED;
+    const QString expr = QString::fromUtf8(exprUtf8).trimmed();
+    if (expr.isEmpty() || expr.size() > 4096 || expr.contains(QLatin1Char('\n')) || expr.contains(QLatin1Char('\r'))) return GRIDLOCK_ERR_INVALID_ARG;
     auto* self = ctx->bridge;
     const int timeoutMs = self->requestTimeoutMs();
-    const QString expr = QString::fromUtf8(exprUtf8);
     QByteArray utf8Result;
     const GridLockStatus st = self->runOnObjectThread(ctx, [&](gridlock::GdbRankCoordinator* coord) {
       return self->evalExprOnCoordinatorThread(ctx, coord, rank, expr, timeoutMs, &utf8Result);

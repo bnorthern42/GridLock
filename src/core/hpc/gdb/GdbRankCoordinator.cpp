@@ -620,8 +620,22 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   const QString perRankFlag = core::MpiLauncherCommandBuilder::rankCountFlag(effectiveFamily);
   for (int i = 0; i < rankCount; ++i) {
     const QString inFifo = QStringLiteral("%1/r%2.in").arg(m_fifoTempDir).arg(i), outFifo = QStringLiteral("%1/r%2.out").arg(m_fifoTempDir).arg(i);
-    ::mkfifo(inFifo.toUtf8().constData(), 0600); ::mkfifo(outFifo.toUtf8().constData(), 0600);
+    if ((::mkfifo(inFifo.toUtf8().constData(), 0600) != 0 && errno != EEXIST) ||
+        (::mkfifo(outFifo.toUtf8().constData(), 0600) != 0 && errno != EEXIST)) {
+      emit sessionErrorOccurred(QStringLiteral("Failed to create GDB/MI FIFO pipes in %1: %2")
+                                    .arg(m_fifoTempDir, QString::fromLocal8Bit(std::strerror(errno))));
+      stopAll();
+      return;
+    }
     const int inFd = ::open(inFifo.toUtf8().constData(), O_RDWR | O_NONBLOCK), outFd = ::open(outFifo.toUtf8().constData(), O_RDWR | O_NONBLOCK);
+    if (inFd < 0 || outFd < 0) {
+      if (inFd >= 0) ::close(inFd);
+      if (outFd >= 0) ::close(outFd);
+      emit sessionErrorOccurred(QStringLiteral("Failed to open GDB/MI FIFO pipes in %1: %2")
+                                    .arg(m_fifoTempDir, QString::fromLocal8Bit(std::strerror(errno))));
+      stopAll();
+      return;
+    }
     auto rp = std::make_unique<RankProcess>();
     rp->id = i; rp->fifoInFd = inFd; rp->fifoOutFd = outFd;
     rp->state.rankId = i; rp->state.currentState = "launching"; rp->state.lastFiredTimestamp = "synced";

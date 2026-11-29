@@ -25,7 +25,9 @@
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTextStream>
 
 #include "../../../core/managers/ThemeManager.hpp"
@@ -327,21 +329,23 @@ void ArrayPlotDialog::recomputeStats() {
 
 QString ArrayPlotDialog::buildGnuplotScript(const QString& dataPath) const {
     QString safeTitle = expression(); safeTitle.replace(QLatin1Char('\''), QLatin1Char(' '));
+    QString safeDataPath = dataPath; safeDataPath.replace(QLatin1Char('\''), QStringLiteral("''"));
     QString script; QTextStream sout(&script);
     if (m_rows > 1) {
         sout << "set title 'GridLock 2D Field: " << safeTitle << " (Rank " << m_focusedRank << ")'\nset xlabel 'Column (x)'\nset ylabel 'Row (y)'\n";
         if (isLogScale()) sout << "set logscale zcb\n";
-        sout << "set pm3d at bs\nset contour base\nset mouse\nsplot '" << dataPath << "' matrix with pm3d title 'Rank " << m_focusedRank << "'\n";
+        sout << "set pm3d at bs\nset contour base\nset mouse\nsplot '" << safeDataPath << "' matrix with pm3d title 'Rank " << m_focusedRank << "'\n";
     } else {
         sout << "set grid\n"; if (isLogScale()) sout << "set logscale y\n";
-        sout << "set title 'GridLock Array Plot: " << safeTitle << "'\nplot '" << dataPath << "' using 1:2 with linespoints title 'Rank " << m_focusedRank << "'\n";
+        sout << "set title 'GridLock Array Plot: " << safeTitle << "'\nplot '" << safeDataPath << "' using 1:2 with linespoints title 'Rank " << m_focusedRank << "'\n";
     }
     return script;
 }
 
 bool ArrayPlotDialog::exportCsv(const QString& filePath) const {
     if (filePath.trimmed().isEmpty() || m_currentSamples.isEmpty()) return false;
-    QFile file(filePath); if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
     QTextStream out(&file);
     if (plotMode() == PlotMode::ScalarHistory) {
         out << "stop,value\n";
@@ -360,7 +364,8 @@ bool ArrayPlotDialog::exportCsv(const QString& filePath) const {
             out << (m_sliceOffset + i * m_sliceStride) << "," << QString::number(cur, 'g', 12) << "," << QString::number(prev, 'g', 12) << "," << QString::number(cur - prev, 'g', 12) << "\n";
         }
     }
-    return true;
+    out.flush();
+    return out.status() == QTextStream::Ok && file.commit();
 }
 
 bool ArrayPlotDialog::savePng(const QString& filePath) {
@@ -382,36 +387,52 @@ bool ArrayPlotDialog::openInGnuplot(bool showMessageBox) {
     if (m_currentSamples.isEmpty()) { report(QStringLiteral("Cannot open Gnuplot: no plotted samples available."), tr("Open in Gnuplot"), tr("Plot an array expression first before opening in Gnuplot."), true); return false; }
     const QString bin = resolveGnuplotExecutable(m_gnuplotExecutableOverride);
     if (bin.isEmpty()) { report(QStringLiteral("Gnuplot executable not found in PATH."), tr("Gnuplot Not Found"), tr("Could not find 'gnuplot' on PATH.\n\nInstall it with:\n  sudo pacman -S gnuplot\n  sudo dnf install gnuplot\n  sudo apt install gnuplot\n\nOr export data using Export CSV."), false); return false; }
-    const QString dataPath = QDir::temp().filePath(QStringLiteral("gridlock_array_plot.dat"));
-    const QString scriptPath = QDir::temp().filePath(QStringLiteral("gridlock_array_plot.gp"));
-    QFile df(dataPath);
-    if (!df.open(QIODevice::WriteOnly | QIODevice::Text)) { report(QStringLiteral("Failed to write Gnuplot data file."), tr("Gnuplot Error"), tr("Could not write temporary data file: %1").arg(dataPath), false); return false; }
-    QTextStream dout(&df);
-    if (m_rows > 1) {
-        for (int r = 0; r < m_rows; ++r) {
-            for (int c = 0; c < m_cols; ++c) {
-                if (c > 0) dout << " ";
-                dout << QString::number(m_tensorModel ? m_tensorModel->cellValue(r, c) : m_currentSamples.value(r * m_cols + c), 'g', 12);
+    auto tmpDir = std::make_shared<QTemporaryDir>(QDir::temp().filePath(QStringLiteral("gridlock_gnuplot_XXXXXX")));
+    if (!tmpDir->isValid()) { report(QStringLiteral("Failed to create temporary Gnuplot directory."), tr("Gnuplot Error"), tr("Could not create private temporary directory."), false); return false; }
+    const QString dataPath = tmpDir->filePath(QStringLiteral("gridlock_array_plot.dat"));
+    const QString scriptPath = tmpDir->filePath(QStringLiteral("gridlock_array_plot.gp"));
+    {
+        QFile df(dataPath);
+        if (!df.open(QIODevice::WriteOnly | QIODevice::Text)) { report(QStringLiteral("Failed to write Gnuplot data file."), tr("Gnuplot Error"), tr("Could not write temporary data file: %1").arg(dataPath), false); return false; }
+        QTextStream dout(&df);
+        if (m_rows > 1) {
+            for (int r = 0; r < m_rows; ++r) {
+                for (int c = 0; c < m_cols; ++c) {
+                    if (c > 0) dout << " ";
+                    dout << QString::number(m_tensorModel ? m_tensorModel->cellValue(r, c) : m_currentSamples.value(r * m_cols + c), 'g', 12);
+                }
+                dout << "\n";
             }
-            dout << "\n";
+        } else {
+            for (int i = 0; i < m_currentSamples.size(); ++i) dout << ((plotMode() == PlotMode::ScalarHistory) ? i : (m_sliceOffset + i * m_sliceStride)) << " " << QString::number(m_currentSamples.at(i), 'g', 12) << "\n";
         }
-    } else {
-        for (int i = 0; i < m_currentSamples.size(); ++i) dout << ((plotMode() == PlotMode::ScalarHistory) ? i : (m_sliceOffset + i * m_sliceStride)) << " " << QString::number(m_currentSamples.at(i), 'g', 12) << "\n";
+        dout.flush();
+        if (dout.status() != QTextStream::Ok || !df.flush() || df.error() != QFileDevice::NoError) {
+            report(QStringLiteral("Failed to flush Gnuplot data file."), tr("Gnuplot Error"), tr("Could not write temporary data file: %1").arg(dataPath), false);
+            return false;
+        }
     }
-    df.close();
-    QFile sf(scriptPath);
-    if (!sf.open(QIODevice::WriteOnly | QIODevice::Text)) { report(QStringLiteral("Failed to write Gnuplot script."), tr("Gnuplot Error"), tr("Could not write temporary Gnuplot script: %1").arg(scriptPath), false); return false; }
-    QTextStream(&sf) << buildGnuplotScript(dataPath); sf.close();
+    {
+        QFile sf(scriptPath);
+        if (!sf.open(QIODevice::WriteOnly | QIODevice::Text)) { report(QStringLiteral("Failed to write Gnuplot script."), tr("Gnuplot Error"), tr("Could not write temporary Gnuplot script: %1").arg(scriptPath), false); return false; }
+        QTextStream sout(&sf);
+        sout << buildGnuplotScript(dataPath);
+        sout.flush();
+        if (sout.status() != QTextStream::Ok || !sf.flush() || sf.error() != QFileDevice::NoError) {
+            report(QStringLiteral("Failed to flush Gnuplot script."), tr("Gnuplot Error"), tr("Could not write temporary Gnuplot script: %1").arg(scriptPath), false);
+            return false;
+        }
+    }
     auto* proc = new QProcess(qApp);
     QPointer<ArrayPlotDialog> self(this);
     auto elapsed = std::make_shared<QElapsedTimer>(); elapsed->start();
-    connect(proc, &QProcess::errorOccurred, proc, [proc, self, allowModal](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, proc, [proc, self, allowModal, tmpDir](QProcess::ProcessError) {
         const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
         const QString msg = QStringLiteral("Gnuplot launch failed: %1").arg(err.isEmpty() ? proc->errorString() : err);
         if (self) { self->setHoverSummaryText(msg); if (allowModal) QMessageBox::warning(self, QObject::tr("Gnuplot Launch Failed"), msg); }
         proc->deleteLater();
     });
-    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), proc, [proc, self, elapsed, allowModal](int code, QProcess::ExitStatus st) {
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), proc, [proc, self, elapsed, allowModal, tmpDir](int code, QProcess::ExitStatus st) {
         if ((st != QProcess::NormalExit || code != 0) && elapsed->elapsed() <= 1500) {
             const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
             const QString msg = QStringLiteral("Gnuplot exited (%1): %2").arg(code).arg(err.isEmpty() ? QStringLiteral("unknown error") : err);

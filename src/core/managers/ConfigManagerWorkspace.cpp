@@ -16,7 +16,9 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QSettings>
 
 namespace gridlock::core {
@@ -28,6 +30,30 @@ QString normalizeRecentPath(const QString& raw) {
   if (t.isEmpty()) return QString();
   const QFileInfo fi(t);
   return !fi.canonicalFilePath().isEmpty() ? fi.canonicalFilePath() : QDir::cleanPath(fi.absoluteFilePath());
+}
+
+bool loadTomlForUpdate(const QString& filePath, toml::table& outTbl) {
+  if (!QFileInfo::exists(filePath)) return true;
+  try {
+    outTbl = toml::parse_file(filePath.toStdString());
+    return true;
+  } catch (...) {
+    const QString bakPath = filePath + QStringLiteral(".bak");
+    if (!QFileInfo::exists(bakPath)) {
+      QFile::copy(filePath, bakPath);
+    }
+    return false;
+  }
+}
+
+bool writeTomlAtomically(const QString& filePath, const toml::table& tbl) {
+  std::ostringstream oss;
+  oss << tbl << "\n";
+  const QByteArray payload = QByteArray::fromStdString(oss.str());
+  QSaveFile sf(filePath);
+  return sf.open(QIODevice::WriteOnly | QIODevice::Text) &&
+         sf.write(payload) == payload.size() &&
+         sf.commit();
 }
 
 }  // namespace
@@ -87,7 +113,7 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
   const QString workspaceFile = dir.filePath(".gridlock/workspace.toml");
 
   toml::table tbl;
-  try { tbl = toml::parse_file(workspaceFile.toStdString()); } catch (...) {}
+  if (!loadTomlForUpdate(workspaceFile, tbl)) return;
 
   toml::table allBpsTable;
   if (auto* existingBps = tbl["breakpoints"].as_table()) allBpsTable = *existingBps;
@@ -104,13 +130,12 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
   allBpsTable.insert_or_assign(targetExecutable.toStdString(), targetBpsTable);
   tbl.insert_or_assign("breakpoints", allBpsTable);
 
-  std::ofstream out(workspaceFile.toStdString());
-  if (out.is_open()) out << tbl;
+  (void)writeTomlAtomically(workspaceFile, tbl);
 }
 
 /** @brief Loads extended breakpoint metadata (condition, ignoreCount, logMessage) from QSettings. */
 QList<BreakpointConfig> ConfigManager::getBreakpointConfigs(const QString& targetExecutable) const {
-  QSettings s("gridlock", "debugger");
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   const int n = s.beginReadArray(QStringLiteral("bp_meta/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable));
   QList<BreakpointConfig> out;
   for (int i = 0; i < n; ++i) {
@@ -188,7 +213,7 @@ void ConfigManager::setProgramArgs(const QString& targetBinaryPath, const QStrin
   if (!dir.exists(".gridlock")) dir.mkdir(".gridlock");
   const QString settingsFile = dir.filePath(".gridlock/settings.toml");
   toml::table tbl;
-  try { tbl = toml::parse_file(settingsFile.toStdString()); } catch (...) {}
+  if (!loadTomlForUpdate(settingsFile, tbl)) return;
   toml::table projTbl;
   if (auto* existing = tbl["project"].as_table()) projTbl = *existing;
   toml::table targetArgsTbl;
@@ -202,7 +227,7 @@ void ConfigManager::setProgramArgs(const QString& targetBinaryPath, const QStrin
     projTbl.insert_or_assign("targetArguments", trimmedArgs.toStdString());
   }
   tbl.insert_or_assign("project", projTbl);
-  if (std::ofstream out(settingsFile.toStdString()); out.is_open()) out << tbl;
+  (void)writeTomlAtomically(settingsFile, tbl);
 }
 
 /** @brief Loads target binary settings from `.gridlock/settings.toml` and watches from `workspace.toml`. */
@@ -212,7 +237,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
   ps.mpiRanks = ds.defaultRanks;
   ps.mpiArgs = ds.mpiArgs;
   if (m_workspacePath.isEmpty()) {
-    QSettings s(kOrg, kApp);
+    QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
     ps.projectName = s.value("project/projectName", "").toString();
     ps.targetBinary = s.value("project/targetBinary", "").toString().toStdString();
     ps.targetArguments = programArgs(QString::fromStdString(ps.targetBinary));
@@ -269,7 +294,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
     if (effArgs.isEmpty()) m_targetProgramArgs.remove(binKey);
     else m_targetProgramArgs.insert(binKey, effArgs);
   }
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (!ps.projectName.trimmed().isEmpty()) s.setValue("project/projectName", ps.projectName.trimmed());
   s.setValue("project/targetBinary", QString::fromStdString(ps.targetBinary));
   s.remove("project/targetArguments");  // Never persist program arguments globally across targets/workspaces.
@@ -281,7 +306,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   if (!dir.exists(".gridlock")) dir.mkdir(".gridlock");
   const QString settingsFile = dir.filePath(".gridlock/settings.toml");
   toml::table tbl;
-  try { tbl = toml::parse_file(settingsFile.toStdString()); } catch (...) {}
+  if (!loadTomlForUpdate(settingsFile, tbl)) return;
   toml::table projTbl;
   if (auto* existing = tbl["project"].as_table()) projTbl = *existing;
   toml::table targetArgsTbl;
@@ -303,11 +328,11 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   projTbl.insert_or_assign("mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : getDefaultRanks());
   projTbl.insert_or_assign("mpiArgs", ps.mpiArgs.toStdString());
   tbl.insert_or_assign("project", projTbl);
-  if (std::ofstream out(settingsFile.toStdString()); out.is_open()) out << tbl;
+  (void)writeTomlAtomically(settingsFile, tbl);
 
   const QString workspaceFile = dir.filePath(".gridlock/workspace.toml");
   toml::table wTbl;
-  try { wTbl = toml::parse_file(workspaceFile.toStdString()); } catch (...) {}
+  if (!loadTomlForUpdate(workspaceFile, wTbl)) return;
   toml::table wProjTbl;
   if (auto* existing = wTbl["workspace"].as_table()) wProjTbl = *existing;
   toml::array watches;
@@ -316,8 +341,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   }
   wProjTbl.insert_or_assign("watchExpressions", watches);
   wTbl.insert_or_assign("workspace", wProjTbl);
-  std::ofstream wOut(workspaceFile.toStdString());
-  if (wOut.is_open()) wOut << wTbl;
+  (void)writeTomlAtomically(workspaceFile, wTbl);
 }
 
 /** @brief Returns the persisted theme identifier from `.gridlock/workspace.toml` or INI settings. */
@@ -344,10 +368,12 @@ void ConfigManager::setThemeName(const QString& name) {
   if (!m_workspacePath.isEmpty()) {
     QDir dir(m_workspacePath); dir.mkpath(QStringLiteral(".gridlock"));
     const QString wf = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
-    toml::table tbl; try { tbl = toml::parse_file(wf.toStdString()); } catch (...) {}
-    toml::table appTbl; if (auto* ex = tbl["appearance"].as_table()) appTbl = *ex;
-    appTbl.insert_or_assign("theme_id", id.toStdString()); tbl.insert_or_assign("appearance", appTbl);
-    std::ofstream out(wf.toStdString()); if (out.is_open()) out << tbl;
+    toml::table tbl;
+    if (loadTomlForUpdate(wf, tbl)) {
+      toml::table appTbl; if (auto* ex = tbl["appearance"].as_table()) appTbl = *ex;
+      appTbl.insert_or_assign("theme_id", id.toStdString()); tbl.insert_or_assign("appearance", appTbl);
+      (void)writeTomlAtomically(wf, tbl);
+    }
   }
   for (const QString& iniPath : {workstationSettingsPath(), debuggerSettingsPath()}) {
     QSettings s(iniPath, QSettings::IniFormat);
@@ -364,7 +390,7 @@ QString ConfigManager::debuggerEngine() const {
       if (auto* dbg = tbl["debugger"].as_table()) if (auto val = dbg->get("engine"); val && val->is_string()) { const QString eng = QString::fromStdString(val->as_string()->get()).trimmed(); if (!eng.isEmpty()) return eng; }
     } catch (...) {}
   }
-  const QString persisted = QSettings(kOrg, kApp).value(QStringLiteral("debugger/engine"), QStringLiteral("gdb")).toString().trimmed();
+  const QString persisted = QSettings(debuggerSettingsPath(), QSettings::IniFormat).value(QStringLiteral("debugger/engine"), QStringLiteral("gdb")).toString().trimmed();
   return persisted.isEmpty() ? QStringLiteral("gdb") : persisted;
 }
 
@@ -375,12 +401,14 @@ void ConfigManager::setDebuggerEngine(const QString& engine) {
   if (!m_workspacePath.isEmpty()) {
     QDir dir(m_workspacePath); dir.mkpath(QStringLiteral(".gridlock"));
     const QString wf = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
-    toml::table tbl; try { tbl = toml::parse_file(wf.toStdString()); } catch (...) {}
-    toml::table dbgTbl; if (auto* ex = tbl["debugger"].as_table()) dbgTbl = *ex;
-    dbgTbl.insert_or_assign("engine", clean.toStdString()); tbl.insert_or_assign("debugger", dbgTbl);
-    std::ofstream out(wf.toStdString()); if (out.is_open()) out << tbl;
+    toml::table tbl;
+    if (loadTomlForUpdate(wf, tbl)) {
+      toml::table dbgTbl; if (auto* ex = tbl["debugger"].as_table()) dbgTbl = *ex;
+      dbgTbl.insert_or_assign("engine", clean.toStdString()); tbl.insert_or_assign("debugger", dbgTbl);
+      (void)writeTomlAtomically(wf, tbl);
+    }
   }
-  QSettings s(kOrg, kApp); s.setValue(QStringLiteral("debugger/engine"), clean); s.sync();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("debugger/engine"), clean); s.sync();
   if (auto* app = QCoreApplication::instance()) app->setProperty("gridlock_debugger_engine", clean);
 }
 
@@ -389,19 +417,21 @@ bool ConfigManager::showDecompilerWithSource() const {
   if (!m_workspacePath.isEmpty()) {
     try { auto tbl = toml::parse_file(QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml")).toStdString()); if (auto* dbg = tbl["debugger"].as_table()) if (auto v = dbg->get("show_decompiler_with_source"); v && v->is_boolean()) return v->as_boolean()->get(); } catch (...) {}
   }
-  return QSettings(kOrg, kApp).value(QStringLiteral("debugger/show_decompiler_with_source"), false).toBool();
+  return QSettings(debuggerSettingsPath(), QSettings::IniFormat).value(QStringLiteral("debugger/show_decompiler_with_source"), false).toBool();
 }
 
 /** @brief Sets and persists whether the pseudo-C decompiler may stay visible alongside the C++ Source Editor. */
 void ConfigManager::setShowDecompilerWithSource(bool show) {
   if (!m_workspacePath.isEmpty()) {
     QDir dir(m_workspacePath); dir.mkpath(QStringLiteral(".gridlock")); const QString wf = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
-    toml::table tbl; try { tbl = toml::parse_file(wf.toStdString()); } catch (...) {}
-    toml::table dbgTbl; if (auto* ex = tbl["debugger"].as_table()) dbgTbl = *ex;
-    dbgTbl.insert_or_assign("show_decompiler_with_source", show); tbl.insert_or_assign("debugger", dbgTbl);
-    std::ofstream out(wf.toStdString()); if (out.is_open()) out << tbl;
+    toml::table tbl;
+    if (loadTomlForUpdate(wf, tbl)) {
+      toml::table dbgTbl; if (auto* ex = tbl["debugger"].as_table()) dbgTbl = *ex;
+      dbgTbl.insert_or_assign("show_decompiler_with_source", show); tbl.insert_or_assign("debugger", dbgTbl);
+      (void)writeTomlAtomically(wf, tbl);
+    }
   }
-  QSettings s(kOrg, kApp); s.setValue(QStringLiteral("debugger/show_decompiler_with_source"), show); s.sync();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("debugger/show_decompiler_with_source"), show); s.sync();
 }
 
 /** @brief Returns the default DisassemblyView presentation mode ("cfg", "linear", or "split"; default: "cfg"). */
@@ -409,7 +439,7 @@ QString ConfigManager::defaultDisassemblyMode() const {
   if (!m_workspacePath.isEmpty()) {
     try { auto tbl = toml::parse_file(QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml")).toStdString()); if (auto* dbg = tbl["debugger"].as_table()) if (auto v = dbg->get("default_disassembly_mode"); v && v->is_string()) return QString::fromStdString(v->as_string()->get()); } catch (...) {}
   }
-  return QSettings(kOrg, kApp).value(QStringLiteral("debugger/default_disassembly_mode"), QStringLiteral("cfg")).toString();
+  return QSettings(debuggerSettingsPath(), QSettings::IniFormat).value(QStringLiteral("debugger/default_disassembly_mode"), QStringLiteral("cfg")).toString();
 }
 
 /** @brief Sets and persists the default DisassemblyView presentation mode ("cfg", "linear", or "split"). */
@@ -417,12 +447,14 @@ void ConfigManager::setDefaultDisassemblyMode(const QString& mode) {
   const QString clean = mode.trimmed().isEmpty() ? QStringLiteral("cfg") : mode.trimmed().toLower();
   if (!m_workspacePath.isEmpty()) {
     QDir dir(m_workspacePath); dir.mkpath(QStringLiteral(".gridlock")); const QString wf = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
-    toml::table tbl; try { tbl = toml::parse_file(wf.toStdString()); } catch (...) {}
-    toml::table dbgTbl; if (auto* ex = tbl["debugger"].as_table()) dbgTbl = *ex;
-    dbgTbl.insert_or_assign("default_disassembly_mode", clean.toStdString()); tbl.insert_or_assign("debugger", dbgTbl);
-    std::ofstream out(wf.toStdString()); if (out.is_open()) out << tbl;
+    toml::table tbl;
+    if (loadTomlForUpdate(wf, tbl)) {
+      toml::table dbgTbl; if (auto* ex = tbl["debugger"].as_table()) dbgTbl = *ex;
+      dbgTbl.insert_or_assign("default_disassembly_mode", clean.toStdString()); tbl.insert_or_assign("debugger", dbgTbl);
+      (void)writeTomlAtomically(wf, tbl);
+    }
   }
-  QSettings s(kOrg, kApp); s.setValue(QStringLiteral("debugger/default_disassembly_mode"), clean); s.sync();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("debugger/default_disassembly_mode"), clean); s.sync();
 }
 
 /** @brief Returns the status bar resource telemetry display format ("gb", "percent", or "both"; default: "gb"). */
@@ -430,7 +462,7 @@ QString ConfigManager::telemetryDisplayFormat() const {
   if (!m_workspacePath.isEmpty()) {
     try { auto tbl = toml::parse_file(QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml")).toStdString()); if (auto* uiTbl = tbl["ui"].as_table()) if (auto v = uiTbl->get("telemetry_display_format"); v && v->is_string()) return QString::fromStdString(v->as_string()->get()); } catch (...) {}
   }
-  return QSettings(kOrg, kApp).value(QStringLiteral("ui/telemetry_display_format"), QStringLiteral("gb")).toString();
+  return QSettings(debuggerSettingsPath(), QSettings::IniFormat).value(QStringLiteral("ui/telemetry_display_format"), QStringLiteral("gb")).toString();
 }
 
 /** @brief Sets and persists the status bar resource telemetry display format ("gb", "percent", or "both"). */
@@ -438,12 +470,14 @@ void ConfigManager::setTelemetryDisplayFormat(const QString& fmt) {
   const QString clean = fmt.trimmed().isEmpty() ? QStringLiteral("gb") : fmt.trimmed().toLower();
   if (!m_workspacePath.isEmpty()) {
     QDir dir(m_workspacePath); dir.mkpath(QStringLiteral(".gridlock")); const QString wf = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
-    toml::table tbl; try { tbl = toml::parse_file(wf.toStdString()); } catch (...) {}
-    toml::table uiTbl; if (auto* ex = tbl["ui"].as_table()) uiTbl = *ex;
-    uiTbl.insert_or_assign("telemetry_display_format", clean.toStdString()); tbl.insert_or_assign("ui", uiTbl);
-    std::ofstream out(wf.toStdString()); if (out.is_open()) out << tbl;
+    toml::table tbl;
+    if (loadTomlForUpdate(wf, tbl)) {
+      toml::table uiTbl; if (auto* ex = tbl["ui"].as_table()) uiTbl = *ex;
+      uiTbl.insert_or_assign("telemetry_display_format", clean.toStdString()); tbl.insert_or_assign("ui", uiTbl);
+      (void)writeTomlAtomically(wf, tbl);
+    }
   }
-  QSettings s(kOrg, kApp); s.setValue(QStringLiteral("ui/telemetry_display_format"), clean); s.sync();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("ui/telemetry_display_format"), clean); s.sync();
 }
 
 /** @brief Returns deduplicated existing recent session/workspace paths (most recent first, capped at 10). */

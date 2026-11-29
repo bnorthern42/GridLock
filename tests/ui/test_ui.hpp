@@ -300,5 +300,8 @@ private slots:
 
     /** @brief Verifies Q_OBJECT/Q_INVOKABLE/Q_PROPERTY meta-objects, VariableTreeModel/CsvVirtualTableModel contracts, CalculatorEngine 2^63 & shift safety, and 2D slice math. */
     void testMetaObjectContractsModelBoundsAndNumericSafety();
+
+    /** @brief Verifies parameterized docset SQL & HTML path containment, NewOnly non-truncation, malformed TOML backup, sbatch banner parsing, MemoryBoundsValidator sizing, and JsonRpcFramer header caps. */
+    void testSecurityPersistenceSqlNewOnlyAndFramerBounds();
 };
 

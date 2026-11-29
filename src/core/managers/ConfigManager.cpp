@@ -49,15 +49,19 @@ void ConfigManager::setWorkspace(const QString& path) {
 
 /** @brief Retrieves local MPI and GDB execution settings from QSettings. */
 DebuggerSettings ConfigManager::getDebuggerSettings() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
 
   const int tomlRanks = m_tomlState->config["debugger"]["default_ranks"].value_or(2);
-  const QString tomlGdb = QString::fromStdString(m_tomlState->config["debugger"]["gdb_path"].value_or("gdb"));
+  const std::string globalGdb = m_tomlState->config["global"]["gdb_path"].value_or("");
+  const QString tomlGdb = QString::fromStdString(
+      !globalGdb.empty() ? globalGdb : m_tomlState->config["debugger"]["gdb_path"].value_or("gdb"));
+  const QString tomlMpiArgs = QString::fromStdString(
+      m_tomlState->config["global"]["mpi_launch_args"].value_or("--oversubscribe"));
 
   DebuggerSettings ds;
   ds.gdbPath = s.value("debugger/gdb_path", tomlGdb).toString();
   ds.mpiExecutable = s.value("debugger/mpi_executable", "mpiexec").toString();
-  ds.mpiArgs = s.value("debugger/mpi_args", "--oversubscribe").toString();
+  ds.mpiArgs = s.value("debugger/mpi_args", tomlMpiArgs).toString();
   ds.defaultRanks = s.value("debugger/default_ranks", tomlRanks).toInt();
   ds.trapFpe = s.value("debugger/trap_fpe", false).toBool();
   ds.loadUserGdbInit = s.value("debugger/load_user_gdbinit", false).toBool();
@@ -72,7 +76,7 @@ DebuggerSettings ConfigManager::getDebuggerSettings() const {
 
 /** @brief Persists local MPI and GDB execution settings to QSettings. */
 void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue("debugger/gdb_path", ds.gdbPath);
   s.setValue("debugger/mpi_executable", ds.mpiExecutable);
   s.setValue("debugger/mpi_args", ds.mpiArgs);
@@ -88,7 +92,7 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
 
 /** @brief Retrieves HPC cluster hostfile, environment, and affinity settings. */
 HpcSettings ConfigManager::getHpcSettings() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   HpcSettings hs;
   hs.hostsFile = s.value("hpc/hosts_file", "").toString();
   hs.envVars = s.value("hpc/env_vars", "").toString();
@@ -101,7 +105,7 @@ HpcSettings ConfigManager::getHpcSettings() const {
 
 /** @brief Persists HPC cluster hostfile, environment, affinity, and remote attach settings. */
 void ConfigManager::saveHpcSettings(const HpcSettings& hs) {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue("hpc/hosts_file", hs.hostsFile);
   s.setValue("hpc/env_vars", hs.envVars);
   s.setValue("hpc/strict_affinity", hs.strictAffinity);
@@ -125,7 +129,7 @@ void ConfigManager::saveHpcSettings(const HpcSettings& hs) {
 
 /** @brief Retrieves remote cluster SSH login node settings from QSettings. */
 SshSettings ConfigManager::getSshSettings() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   SshSettings ss;
   ss.host = s.value("ssh/host", "").toString();
   ss.user = s.value("ssh/user", "").toString();
@@ -135,7 +139,7 @@ SshSettings ConfigManager::getSshSettings() const {
 
 /** @brief Persists remote cluster SSH login node settings to QSettings. */
 void ConfigManager::saveSshSettings(const SshSettings& ss) {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue("ssh/host", ss.host);
   s.setValue("ssh/user", ss.user);
   s.setValue("ssh/key_path", ss.keyPath);
@@ -146,7 +150,7 @@ void ConfigManager::saveSshSettings(const SshSettings& ss) {
 
 /** @brief Retrieves SLURM batch allocation, tool paths, and remote Spack root settings. */
 SlurmSettings ConfigManager::getSlurmSettings() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   SlurmSettings sl;
   sl.scriptTemplate = s.value("slurm/script_template", "").toString();
   sl.partition = s.value("slurm/partition", "batch").toString();
@@ -178,7 +182,7 @@ SlurmSettings ConfigManager::getSlurmSettings() const {
 
 /** @brief Persists SLURM batch allocation, tool paths, and remote Spack root settings. */
 void ConfigManager::saveSlurmSettings(const SlurmSettings& sl) {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue("slurm/script_template", sl.scriptTemplate);
   s.setValue("slurm/partition", sl.partition);
   s.setValue("slurm/nodes", qMax(1, sl.nodes));
@@ -212,8 +216,14 @@ void ConfigManager::saveSlurmSettings(const SlurmSettings& sl) {
 /** @brief Returns the configured default MPI rank count. */
 int ConfigManager::getDefaultRanks() const { return getDebuggerSettings().defaultRanks; }
 
-/** @brief Returns the active project's custom GDB path. */
-QString ConfigManager::getGdbPath() const { return QString::fromStdString(loadProjectSettings().customGdbPath); }
+/** @brief Returns the active project's custom GDB path or global debugger GDB path. */
+QString ConfigManager::getGdbPath() const {
+  const QString projGdb = QString::fromStdString(loadProjectSettings().customGdbPath).trimmed();
+  if (!projGdb.isEmpty() && projGdb != QLatin1String("gdb")) return projGdb;
+  const QString dsGdb = getDebuggerSettings().gdbPath.trimmed();
+  if (!dsGdb.isEmpty()) return dsGdb;
+  return projGdb.isEmpty() ? QStringLiteral("gdb") : projGdb;
+}
 
 /** @brief Returns the configured MPI launcher executable name. */
 QString ConfigManager::getMpiExecutable() const { return getDebuggerSettings().mpiExecutable; }
@@ -223,26 +233,26 @@ QString ConfigManager::getMpiArgs() const { return getDebuggerSettings().mpiArgs
 
 /** @brief Returns the last directory visited by a file-open dialog. */
 QString ConfigManager::getLastOpenDir() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   return s.value("ui/last_open_dir", QDir::currentPath()).toString();
 }
 
 /** @brief Saves the last directory visited by a file-open dialog. */
 void ConfigManager::setLastOpenDir(const QString& path) {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue("ui/last_open_dir", path);
   s.sync();
 }
 
 /** @brief Returns the configured Zeal/Dash docset directory path. */
 QString ConfigManager::getDocsetDirectory() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   return s.value("docsets/directory", "").toString();
 }
 
 /** @brief Saves the configured Zeal/Dash docset directory path. */
 void ConfigManager::setDocsetDirectory(const QString& path) {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue("docsets/directory", path);
   s.sync();
 }
@@ -251,7 +261,7 @@ void ConfigManager::setDocsetDirectory(const QString& path) {
 
 /** @brief Returns whether nested Rainbow Brackets depth coloring is enabled (default: true). */
 bool ConfigManager::rainbowBracketsEnabled() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editing/rainbow_brackets"))) return s.value(QStringLiteral("editing/rainbow_brackets"), true).toBool();
   if (auto* ed = m_tomlState->config["editing"].as_table()) if (auto v = ed->get("rainbow_brackets"); v && v->is_boolean()) return v->as_boolean()->get();
   return true;
@@ -259,7 +269,7 @@ bool ConfigManager::rainbowBracketsEnabled() const {
 
 /** @brief Returns whether TOML, YAML, Markdown, and CSV syntax highlighting is enabled (default: true). */
 bool ConfigManager::dataDocHighlightingEnabled() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editing/data_doc_highlighting"))) return s.value(QStringLiteral("editing/data_doc_highlighting"), true).toBool();
   if (auto* ed = m_tomlState->config["editing"].as_table()) if (auto v = ed->get("data_doc_highlighting"); v && v->is_boolean()) return v->as_boolean()->get();
   return true;
@@ -269,7 +279,7 @@ bool ConfigManager::dataDocHighlightingEnabled() const {
 void ConfigManager::setRainbowBracketsEnabled(bool enabled) {
   toml::table edTbl; if (auto* ex = m_tomlState->config["editing"].as_table()) edTbl = *ex;
   edTbl.insert_or_assign("rainbow_brackets", enabled); m_tomlState->config.insert_or_assign("editing", edTbl); saveGlobalConfig();
-  QSettings s(kOrg, kApp); s.setValue(QStringLiteral("editing/rainbow_brackets"), enabled); s.sync();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editing/rainbow_brackets"), enabled); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_rainbow_brackets", enabled);
     app->setProperty("gridlock_editor_highlight_rev", app->property("gridlock_editor_highlight_rev").toInt() + 1);
@@ -280,7 +290,7 @@ void ConfigManager::setRainbowBracketsEnabled(bool enabled) {
 void ConfigManager::setDataDocHighlightingEnabled(bool enabled) {
   toml::table edTbl; if (auto* ex = m_tomlState->config["editing"].as_table()) edTbl = *ex;
   edTbl.insert_or_assign("data_doc_highlighting", enabled); m_tomlState->config.insert_or_assign("editing", edTbl); saveGlobalConfig();
-  QSettings s(kOrg, kApp); s.setValue(QStringLiteral("editing/data_doc_highlighting"), enabled); s.sync();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editing/data_doc_highlighting"), enabled); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_data_doc_highlighting", enabled);
     app->setProperty("gridlock_editor_highlight_rev", app->property("gridlock_editor_highlight_rev").toInt() + 1);
@@ -289,7 +299,7 @@ void ConfigManager::setDataDocHighlightingEnabled(bool enabled) {
 
 /** @brief Returns whether CLion-style inline variable ghost values are shown when paused (default: true). */
 bool ConfigManager::inlineVariableValuesEnabled() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editor/inline_variable_values"))) return s.value(QStringLiteral("editor/inline_variable_values"), true).toBool();
   if (auto* ed = m_tomlState->config["editor"].as_table()) if (auto v = ed->get("inline_variable_values"); v && v->is_boolean()) return v->as_boolean()->get();
   return true;
@@ -299,7 +309,7 @@ bool ConfigManager::inlineVariableValuesEnabled() const {
 void ConfigManager::setInlineVariableValuesEnabled(bool enabled) {
   toml::table edTbl; if (auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
   edTbl.insert_or_assign("inline_variable_values", enabled); m_tomlState->config.insert_or_assign("editor", edTbl); saveGlobalConfig();
-  QSettings s(kOrg, kApp); s.setValue(QStringLiteral("editor/inline_variable_values"), enabled); s.sync();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editor/inline_variable_values"), enabled); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_inline_var_values", enabled);
     app->setProperty("gridlock_editor_highlight_rev", app->property("gridlock_editor_highlight_rev").toInt() + 1);
@@ -308,7 +318,7 @@ void ConfigManager::setInlineVariableValuesEnabled(bool enabled) {
 
 /** @brief Returns the active Memory Map treemap color scheme (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`). */
 QString ConfigManager::memoryMapColorScheme() const {
-  QSettings s(kOrg, kApp);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("appearance/memory_map_color_scheme"))) {
     return s.value(QStringLiteral("appearance/memory_map_color_scheme"), QStringLiteral("Distinct")).toString();
   }
@@ -328,7 +338,7 @@ void ConfigManager::setMemoryMapColorScheme(const QString& scheme) {
   const QString norm = kValid.contains(scheme) ? scheme : QStringLiteral("Distinct");
   toml::table apTbl; if (auto* ex = m_tomlState->config["appearance"].as_table()) apTbl = *ex;
   apTbl.insert_or_assign("memory_map_color_scheme", norm.toStdString()); m_tomlState->config.insert_or_assign("appearance", apTbl); saveGlobalConfig();
-  QSettings s(kOrg, kApp); s.setValue(QStringLiteral("appearance/memory_map_color_scheme"), norm); s.sync();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("appearance/memory_map_color_scheme"), norm); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_memmap_color_scheme", norm);
     app->setProperty("gridlock_memmap_scheme_rev", app->property("gridlock_memmap_scheme_rev").toInt() + 1);
@@ -346,7 +356,7 @@ QMap<QString, QKeySequence> ConfigManager::customShortcuts() const {
       }
     }
   }
-  QSettings s(kOrg, kApp); s.beginGroup(QStringLiteral("keybindings"));
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.beginGroup(QStringLiteral("keybindings"));
   for (const QString& key : s.childKeys()) {
     out.insert(key, QKeySequence::fromString(s.value(key).toString(), QKeySequence::PortableText));
   }
@@ -362,7 +372,7 @@ void ConfigManager::setCustomShortcuts(const QMap<QString, QKeySequence>& overri
   }
   m_tomlState->config.insert_or_assign("keybindings", kbTbl);
   saveGlobalConfig();
-  QSettings s(kOrg, kApp); s.remove(QStringLiteral("keybindings")); s.beginGroup(QStringLiteral("keybindings"));
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.remove(QStringLiteral("keybindings")); s.beginGroup(QStringLiteral("keybindings"));
   for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it) {
     s.setValue(it.key(), it.value().toString(QKeySequence::PortableText));
   }
