@@ -68,4 +68,9 @@ private slots:
      * @brief Verifies exponential crash-restart backoff, circuit-open halt after repeated crashes, healthy uptime reset, and manual restart().
      */
     void testCrashRestartBackoffAndCircuitBreaker();
+
+    /**
+     * @brief Verifies workspace clangd retention for external headers/symlinks, backoff guard, private temp dir, path validation, and single-line struct scope analysis.
+     */
+    void testWorkspaceRetentionPrivateTempAndScopeAnalyzer();
 };

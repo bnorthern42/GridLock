@@ -50,9 +50,7 @@ ClangdLspClient::ClangdLspClient(QObject* parent) : QObject(parent) {
         if (m_circuitOpen || m_stoppingProcess || (m_process && m_process->state() != QProcess::NotRunning)) return;
         const QString root = !m_lastRestartRootDir.isEmpty() ? m_lastRestartRootDir
                              : (!m_configuredWorkspaceRoot.isEmpty() ? m_configuredWorkspaceRoot : QDir::currentPath());
-        if (!ensureServerInitialized(root)) return;
-        const QMap<QString, QString> docs = m_openDocumentTexts;
-        for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) syncDocument(it.key(), it.value());
+        (void)ensureServerInitialized(root);
     });
     m_healthyTimer = new QTimer(this);
     m_healthyTimer->setSingleShot(true);
@@ -90,11 +88,10 @@ bool ClangdLspClient::restart() {
                                : (!m_lastRestartRootDir.isEmpty() ? m_lastRestartRootDir
                                   : (!m_configuredWorkspaceRoot.isEmpty() ? m_configuredWorkspaceRoot : QDir::currentPath()));
     stopServerProcess();
+    m_openDocumentTexts = docs;
     m_circuitOpen = false; m_consecutiveCrashes = 0; m_crashTimestampsMs.clear();
     m_lastRestartRootDir = targetRoot;
-    if (!ensureServerInitialized(targetRoot)) return false;
-    for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) syncDocument(it.key(), it.value());
-    return true;
+    return ensureServerInitialized(targetRoot);
 }
 
 void ClangdLspClient::handleUnexpectedServerCrash(int exitCode) {
@@ -248,28 +245,37 @@ QByteArray ClangdLspClient::encodeLspMessage(const QJsonObject& payload) {
  * @param rootDir Workspace directory or translation unit parent directory.
  * @return True when the `clangd` daemon is running and its `initialize` handshake has completed.
  */
+QString ClangdLspClient::resolveEffectiveRootDir(const QString& candidateDir) const {
+    if (!m_configuredWorkspaceRoot.isEmpty() && QDir(m_configuredWorkspaceRoot).exists()) {
+        return m_configuredWorkspaceRoot;
+    }
+    const QString norm = detail::normalizeLocalPath(candidateDir);
+    if (!norm.isEmpty()) return norm;
+    return (!m_activeRootDir.isEmpty() && QDir(m_activeRootDir).exists())
+               ? m_activeRootDir
+               : detail::normalizeLocalPath(QDir::currentPath());
+}
+
 bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
-    if (m_circuitOpen) {
+    if (m_circuitOpen || m_restartScheduled) {
         return false;
     }
-    const QString rawRoot = rootDir.isEmpty() ? QDir::currentPath() : QFileInfo(rootDir).absoluteFilePath();
-    const QString cleanRoot = (!m_configuredWorkspaceRoot.isEmpty() &&
-                               (rawRoot == m_configuredWorkspaceRoot ||
-                                rawRoot.startsWith(m_configuredWorkspaceRoot + QLatin1Char('/'))))
-                                  ? m_configuredWorkspaceRoot
-                                  : rawRoot;
+    const bool hasValidConfiguredRoot = !m_configuredWorkspaceRoot.isEmpty() && QDir(m_configuredWorkspaceRoot).exists();
+    const QString cleanRoot = resolveEffectiveRootDir(rootDir);
     const QString ccDir = discoverCompileCommandsDir(cleanRoot, m_configuredCompileCommandsDir);
 
-    // Reuse active or starting clangd daemon unless the compilation database or workspace root changed or vanished.
+    // Retain the active clangd daemon when inspecting external headers or inline buffers; restart only if compile DB changed/vanished.
     if (m_process && m_process->state() != QProcess::NotRunning && m_handshakeSent) {
-        const bool ccChanged = (ccDir != m_activeCompileCommandsDir);
-        const bool rootOutside = (!m_activeRootDir.isEmpty() && cleanRoot != m_activeRootDir &&
-                                  !cleanRoot.startsWith(m_activeRootDir + QLatin1Char('/')));
         const bool ccStale = (!m_activeCompileCommandsDir.isEmpty() && !QDir(m_activeCompileCommandsDir).exists());
-        if (!ccChanged && !rootOutside && !ccStale) {
+        const bool ccChanged = hasValidConfiguredRoot
+                                   ? (ccDir != m_activeCompileCommandsDir)
+                                   : (!ccDir.isEmpty() && ccDir != m_activeCompileCommandsDir);
+        if (!ccChanged && !ccStale) {
             return true;
         }
+        const QMap<QString, QString> savedDocs = m_openDocumentTexts;
         stopServerProcess();
+        m_openDocumentTexts = savedDocs;
     }
 
     // Verify configured or PATH clangd binary exists before allocating or starting QProcess.
@@ -301,7 +307,6 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
                 resetSessionState(false);
             }
         });
-        // Guarantee clean daemon shutdown before Qt destroys global application singletons.
         if (QCoreApplication::instance()) {
             QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
                 stopServerProcess();
@@ -310,11 +315,9 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     }
 
     // Spawn the clangd subprocess asynchronously when starting fresh or recovering from a crash/workspace switch.
-    if (m_process->state() == QProcess::NotRunning) {
-        m_restartScheduled = false;
-        if (m_restartTimer) m_restartTimer->stop();
+    const bool spawnedFromStopped = (m_process->state() == QProcess::NotRunning);
+    if (spawnedFromStopped) {
         resetSessionState(false);
-        // Configure `--compile-commands-dir`, `--completion-parse=always`, and `--background-index` when a compilation DB exists.
         QStringList args{QStringLiteral("--log=error"),
                          QStringLiteral("--header-insertion=never"),
                          QStringLiteral("--completion-parse=always"),
@@ -341,7 +344,6 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         QStringLiteral("-I/usr/lib/x86_64-linux-gnu/openmpi/include"),
         QStringLiteral("-I/usr/include/mpich")};
 
-    // Advertise client support for completion, publishDiagnostics, hover, definition links, references, and WorkspaceEdit rename.
     QJsonObject params;
     params[QStringLiteral("processId")] = static_cast<qint64>(QCoreApplication::applicationPid());
     params[QStringLiteral("rootUri")] = QUrl::fromLocalFile(cleanRoot).toString();
@@ -370,6 +372,24 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
                             {QStringLiteral("method"), QStringLiteral("initialized")}, {QStringLiteral("params"), QJsonObject{}}});
     m_handshakeSent = true;
+    if (spawnedFromStopped && !m_openDocumentTexts.isEmpty()) {
+        const QMap<QString, QString> docs = m_openDocumentTexts;
+        for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) {
+            const QString docUri = QUrl::fromLocalFile(it.key()).toString();
+            const int version = m_documentVersion++;
+            m_openDocumentVersions.insert(docUri, version);
+            sendJsonRpc(QJsonObject{
+                {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                {QStringLiteral("method"), QStringLiteral("textDocument/didOpen")},
+                {QStringLiteral("params"), QJsonObject{
+                    {QStringLiteral("textDocument"), QJsonObject{
+                        {QStringLiteral("uri"), docUri}, {QStringLiteral("languageId"), QStringLiteral("cpp")},
+                        {QStringLiteral("version"), version}, {QStringLiteral("text"), it.value()}
+                    }}
+                }}
+            });
+        }
+    }
     return true;
 }
 
@@ -557,24 +577,31 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, int timeoutMs) {
     if (m_completedResponses.contains(requestId)) {
         return m_completedResponses.take(requestId);
     }
-    if (!m_process) return {};
-    if (m_process->state() == QProcess::Starting) {
-        m_process->waitForStarted(std::min(timeoutMs, 1000));
+    QProcess* const proc = m_process;
+    if (!proc) return {};
+    if (proc->state() == QProcess::Starting) {
+        proc->waitForStarted(std::min(timeoutMs, 1000));
     }
-    if (m_process->state() != QProcess::Running) return {};
+    auto procAlive = [&]() {
+        return m_process != nullptr && m_process == proc && m_process->state() == QProcess::Running;
+    };
+    if (!procAlive()) return {};
     flushPendingOutbound();
 
-    // Poll stdout in bounded slices until the matching response id arrives or timeoutMs elapses.
+    // Poll stdout in bounded slices while re-validating process liveness against crashes or re-entrant shutdown.
     QElapsedTimer timer;
     timer.start();
-    while (timer.elapsed() < timeoutMs) {
+    while (timer.elapsed() < timeoutMs && procAlive()) {
         if (m_process->bytesToWrite() > 0) m_process->waitForBytesWritten(30);
+        if (!procAlive()) break;
         drainIncomingMessages();
         if (m_completedResponses.contains(requestId)) {
             return m_completedResponses.take(requestId);
         }
+        if (!procAlive()) break;
         const int remaining = std::max(10, timeoutMs - static_cast<int>(timer.elapsed()));
         if (m_process->waitForReadyRead(std::min(remaining, 60))) {
+            if (!procAlive()) break;
             drainIncomingMessages();
             if (m_completedResponses.contains(requestId)) {
                 return m_completedResponses.take(requestId);
@@ -617,11 +644,8 @@ quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
                                                         int zeroBasedLine,
                                                         int zeroBasedCol,
                                                         const QString& triggerChar) {
-    const QFileInfo fi(filePath.trimmed());
-    const QString normPath = (fi.exists() && !fi.canonicalFilePath().isEmpty())
-                                 ? fi.canonicalFilePath()
-                                 : fi.absoluteFilePath();
-    if (normPath.isEmpty()) return 0;
+    const QString normPath = detail::normalizeLocalPath(filePath);
+    if (normPath.isEmpty() || QFileInfo(normPath).isDir()) return 0;
 
     if (m_pendingCompletionRequestId > 0) cancelRequest(m_pendingCompletionRequestId);
     syncDocument(normPath, sourceText);
@@ -655,13 +679,15 @@ quint64 ClangdLspClient::requestVirtualCompletionAsync(const QString& filePath,
                                                        const QString& partialExpression) {
     if (sourceCode.isEmpty() || partialExpression.trimmed().isEmpty()) return 0;
     if (m_pendingCompletionRequestId > 0) cancelRequest(m_pendingCompletionRequestId);
-    const QFileInfo fi(filePath.isEmpty() ? QStringLiteral("virtual_breakpoint.cpp") : filePath);
-    const QString rootDir = fi.exists() ? fi.absolutePath() : QDir::currentPath();
+    const QString normFile = detail::normalizeLocalPath(filePath);
+    const QString fileParent = (!normFile.isEmpty() && !QFileInfo(normFile).isDir()) ? QFileInfo(normFile).absolutePath() : QString();
+    const QString rootDir = resolveEffectiveRootDir(fileParent);
     if (!ensureServerInitialized(rootDir)) return 0;
 
     int zeroLine = 0, zeroCol = 0;
     const QString virtualDoc = buildVirtualCompletionDocument(sourceCode, targetLineOneBased, partialExpression, &zeroLine, &zeroCol);
-    const QString docUri = QUrl::fromLocalFile(rootDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
+    const QString virtualDir = !fileParent.isEmpty() ? fileParent : rootDir;
+    const QString docUri = QUrl::fromLocalFile(virtualDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
     if (!m_activeDocumentUri.isEmpty()) {
         sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didClose")},
                                 {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), m_activeDocumentUri}}}}}});
@@ -717,10 +743,12 @@ QVector<ClangdLspClient::LspCompletionItem> ClangdLspClient::completeDetailedAtL
         int zeroLine = 0, zeroCol = 0;
         const QString virtualDoc = buildVirtualCompletionDocument(sourceCode, targetLineOneBased, partialExpression, &zeroLine, &zeroCol);
         auto& cli = ClangdLspClient::instance();
-        const QFileInfo fi(filePath.isEmpty() ? QStringLiteral("virtual_breakpoint.cpp") : filePath);
-        const QString rootDir = fi.exists() ? fi.absolutePath() : QDir::currentPath();
+        const QString normFile = detail::normalizeLocalPath(filePath);
+        const QString fileParent = (!normFile.isEmpty() && !QFileInfo(normFile).isDir()) ? QFileInfo(normFile).absolutePath() : QString();
+        const QString rootDir = cli.resolveEffectiveRootDir(fileParent);
         if (cli.ensureServerInitialized(rootDir)) {
-            const QString docUri = QUrl::fromLocalFile(rootDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
+            const QString virtualDir = !fileParent.isEmpty() ? fileParent : rootDir;
+            const QString docUri = QUrl::fromLocalFile(virtualDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
             if (!cli.m_activeDocumentUri.isEmpty()) {
                 cli.sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didClose")},
                                             {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), cli.m_activeDocumentUri}}}}}});

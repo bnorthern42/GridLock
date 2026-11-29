@@ -63,3 +63,40 @@ std::vector<double> NativeMemoryReader::readDoubles(pid_t targetPid,
 
   return result;
 }
+
+std::vector<uint8_t> NativeMemoryReader::readBytes(pid_t targetPid,
+                                                   uintptr_t baseAddress,
+                                                   size_t byteCount) {
+  std::vector<uint8_t> result;
+  if (byteCount == 0) {
+    return result;
+  }
+
+  result.resize(byteCount);
+
+#ifdef __linux__
+  struct iovec local[1];
+  local[0].iov_base = result.data();
+  local[0].iov_len = byteCount;
+
+  struct iovec remote[1];
+  remote[0].iov_base = reinterpret_cast<void*>(baseAddress);
+  remote[0].iov_len = byteCount;
+
+  const ssize_t bytesRead = process_vm_readv(targetPid, local, 1, remote, 1, 0);
+  if (bytesRead < 0) {
+    qDebug() << "[NativeMemory] process_vm_readv (bytes) failed. Errno:" << errno << "-"
+             << strerror(errno);
+    return {};
+  }
+  if (static_cast<size_t>(bytesRead) != byteCount) {
+    qDebug() << "[NativeMemory] process_vm_readv partial byte read. Expected:"
+             << byteCount << "Got:" << bytesRead;
+    return {};
+  }
+#else
+  throw std::runtime_error("NativeMemoryReader is only supported on Linux");
+#endif
+
+  return result;
+}

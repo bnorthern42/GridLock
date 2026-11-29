@@ -461,6 +461,11 @@ private:
     void resetSessionState(bool clearDocumentTexts);
 
     /**
+     * @brief Resolves the canonical clangd root directory, staying anchored to any configured workspace root.
+     */
+    QString resolveEffectiveRootDir(const QString& candidateDir) const;
+
+    /**
      * @brief Ensures the background clangd QProcess is started and LSP-initialized for `rootDir`.
      */
     bool ensureServerInitialized(const QString& rootDir);

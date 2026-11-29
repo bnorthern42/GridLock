@@ -28,4 +28,9 @@ private slots:
      * @brief Verifies parsing of DAP stopped events into executionStopped signals.
      */
     void testStopEventParsing();
+
+    /**
+     * @brief Verifies all setBreakpoints paths preserve condition, hitCondition, logMessage, and disabled filtering.
+     */
+    void testUnifiedBreakpointMetadataSerialization();
 };

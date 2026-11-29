@@ -8,12 +8,15 @@
 
 #include "test_dap_lifecycle.hpp"
 
+#include <csignal>
 #include <unistd.h>
 
 #include <QByteArray>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -28,7 +31,10 @@ class MockDapCoordinatorLifecycle : public DapCoordinator {
 public:
     MockDapCoordinatorLifecycle() { m_state = SessionState::Running; }
 
+    void setMockState(SessionState st) { m_state = st; }
+    SessionState mockState() const { return m_state; }
     QByteArray lastWrittenData;
+    QList<QByteArray> allWrittenData;
 
 protected:
     /**
@@ -43,6 +49,7 @@ protected:
      */
     void writeToAdapter(const QByteArray& data) override {
         lastWrittenData = data;
+        allWrittenData.append(data);
     }
 };
 
@@ -286,6 +293,136 @@ void TestDapLifecycle::testDetachedHeatmapReadSafeAfterDestroy() {
     QTest::qWait(80);
     QCoreApplication::processEvents();
     QVERIFY(true);
+}
+
+void TestDapLifecycle::testAttachedSessionDetachDoesNotKillExternalPid() {
+    struct DapPathGuard {
+        QString prev = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath();
+        ~DapPathGuard() { gridlock::core::ConfigManager::instance().setGlobalDapAdapterPath(prev); }
+    } pathGuard;
+
+    // Spawn an independent external OS process that must survive attached DAP session teardown.
+    QProcess sleeper;
+    sleeper.start(QStringLiteral("/bin/sleep"), {QStringLiteral("30")});
+    QVERIFY(sleeper.waitForStarted(2000));
+    const qint64 extPid = sleeper.processId();
+    QVERIFY(extPid > 0);
+    struct SleeperGuard {
+        QProcess* p;
+        ~SleeperGuard() {
+            if (p && p->state() != QProcess::NotRunning) { p->kill(); p->waitForFinished(1000); }
+        }
+    } sg{&sleeper};
+
+    gridlock::core::ConfigManager::instance().setGlobalDapAdapterPath(QStringLiteral("/bin/cat"));
+    MockDapCoordinatorLifecycle dap;
+    dap.setMockState(SessionState::Disconnected);
+    QVERIFY(dap.attachToProcess(extPid));
+    QVERIFY(QTest::qWaitFor([&]() { return dap.mockState() == SessionState::Running; }, 1000));
+
+    // Simulate initialize response which clears m_pendingAttachPid and dispatches DAP attach.
+    const QByteArray initResp = "{\"type\":\"response\",\"request_seq\":1,\"success\":true,\"command\":\"initialize\"}";
+    dap.processRawData("Content-Length: " + QByteArray::number(initResp.size()) + "\r\n\r\n" + initResp);
+    QVERIFY(dap.lastWrittenData.contains("\"command\":\"attach\""));
+
+    // Stopping an attached session must pass terminateDebuggee=false and leave extPid alive.
+    dap.lastWrittenData.clear();
+    dap.stopSession();
+    QVERIFY(dap.lastWrittenData.contains("\"command\":\"disconnect\""));
+    QVERIFY(dap.lastWrittenData.contains("\"terminateDebuggee\":false"));
+    QTest::qWait(50);
+    QCOMPARE(::kill(static_cast<pid_t>(extPid), 0), 0);
+    QCOMPARE(sleeper.state(), QProcess::Running);
+}
+
+void TestDapLifecycle::testFailedResponsesStateTransitionsAndFrameInvalidation() {
+    MockDapCoordinatorLifecycle dap;
+
+    // 1. Launching and Queued states transmit frames and register pending requests instead of silently dropping them.
+    dap.setMockState(SessionState::Launching);
+    const int launchInitSeq = dap.sendRequest(QStringLiteral("initialize"));
+    QVERIFY(launchInitSeq > 0);
+    QVERIFY(dap.lastWrittenData.contains("\"command\":\"initialize\""));
+    QCOMPARE(dap.pendingRequestCount(), 1);
+
+    dap.setMockState(SessionState::Queued);
+    dap.lastWrittenData.clear();
+    const int queuedCfgSeq = dap.sendRequest(QStringLiteral("configurationDone"));
+    QVERIFY(queuedCfgSeq > 0);
+    QVERIFY(dap.lastWrittenData.contains("\"command\":\"configurationDone\""));
+    QCOMPARE(dap.pendingRequestCount(), 2);
+
+    // Disconnected state rejects non-disconnect requests without inserting bogus keys.
+    dap.setMockState(SessionState::Disconnected);
+    dap.lastWrittenData.clear();
+    dap.evaluateExpression(0, QStringLiteral("ignored_when_disconnected"));
+    QVERIFY(dap.lastWrittenData.isEmpty());
+
+    // 2. Frame cache invalidates before stateChanged(Paused)/executionStopped, on empty stackTrace, and on continue/continued.
+    dap.setMockState(SessionState::Running);
+    auto feedJson = [&](const QByteArray& json) {
+        dap.processRawData("Content-Length: " + QByteArray::number(json.size()) + "\r\n\r\n" + json);
+    };
+
+    dap.requestStackTrace(0);
+    const QJsonObject stDoc = QJsonDocument::fromJson(dap.lastWrittenData.mid(dap.lastWrittenData.indexOf("\r\n\r\n") + 4)).object();
+    const int stSeq = stDoc["seq"].toInt();
+    feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"stackTrace\",\"body\":{\"stackFrames\":[{\"id\":77,\"name\":\"solve\",\"line\":12}]}}")
+                 .arg(stSeq).toUtf8());
+    QCOMPARE(dap.getActiveFrameId(0), 77);
+
+    int frameIdSeenDuringStop = 999;
+    connect(&dap, &DapCoordinator::executionStopped, [&](int rank, const QString&) {
+        frameIdSeenDuringStop = dap.getActiveFrameId(rank);
+    });
+    feedJson("{\"type\":\"event\",\"event\":\"stopped\",\"body\":{\"reason\":\"step\",\"threadId\":1}}");
+    QCOMPARE(frameIdSeenDuringStop, -1);
+    QCOMPARE(dap.mockState(), SessionState::Paused);
+
+    // Populate frame 88, then verify continueExecution transitions Paused -> Running and clears frame 88.
+    const QJsonObject stDoc2 = QJsonDocument::fromJson(dap.lastWrittenData.mid(dap.lastWrittenData.indexOf("\r\n\r\n") + 4)).object();
+    feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"stackTrace\",\"body\":{\"stackFrames\":[{\"id\":88,\"name\":\"solve\",\"line\":13}]}}")
+                 .arg(stDoc2["seq"].toInt()).toUtf8());
+    QCOMPARE(dap.getActiveFrameId(0), 88);
+    dap.continueExecution(1);
+    QCOMPARE(dap.mockState(), SessionState::Running);
+    QCOMPARE(dap.getActiveFrameId(0), -1);
+
+    // DAP continued event also transitions Paused -> Running and clears active frame.
+    dap.setMockState(SessionState::Paused);
+    feedJson("{\"type\":\"event\",\"event\":\"continued\",\"body\":{\"threadId\":1,\"allThreadsContinued\":true}}");
+    QCOMPARE(dap.mockState(), SessionState::Running);
+
+    // 3. Failed DAP responses (success == false) clean up correlation maps and emit failure/empty completions.
+    QSignalSpy evalSpy(&dap, &IBackendCoordinator::expressionEvaluated);
+    QSignalSpy childSpy(&dap, &IBackendCoordinator::variableChildrenUpdated);
+    QSignalSpy scopeSpy(&dap, &DapCoordinator::scopesUpdated);
+    QSignalSpy stackSpy(&dap, &IBackendCoordinator::stackTraceUpdated);
+    QSignalSpy errSpy(&dap, &DapCoordinator::errorOccurred);
+
+    dap.evaluateExpression(0, QStringLiteral("missing_sym"));
+    const int evalSeq = QJsonDocument::fromJson(dap.lastWrittenData.mid(dap.lastWrittenData.indexOf("\r\n\r\n") + 4)).object()["seq"].toInt();
+    feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"evaluate\",\"message\":\"no symbol\"}").arg(evalSeq).toUtf8());
+    QCOMPARE(evalSpy.count(), 1);
+    QVERIFY(evalSpy.first().at(2).toString().contains(QStringLiteral("no symbol")));
+
+    dap.requestVariableChildren(0, QStringLiteral("dapref:42:node"));
+    const int vcSeq = QJsonDocument::fromJson(dap.lastWrittenData.mid(dap.lastWrittenData.indexOf("\r\n\r\n") + 4)).object()["seq"].toInt();
+    feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"variables\",\"message\":\"expired varRef\"}").arg(vcSeq).toUtf8());
+    QCOMPARE(childSpy.count(), 1);
+    QVERIFY(childSpy.first().at(2).toList().isEmpty());
+
+    dap.requestScopes(77, 0);
+    const int scSeq = QJsonDocument::fromJson(dap.lastWrittenData.mid(dap.lastWrittenData.indexOf("\r\n\r\n") + 4)).object()["seq"].toInt();
+    feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"scopes\",\"message\":\"invalid frame\"}").arg(scSeq).toUtf8());
+    QCOMPARE(scopeSpy.count(), 1);
+    QVERIFY(scopeSpy.first().at(1).toJsonArray().isEmpty());
+
+    dap.requestStackTrace(0);
+    const int stFailSeq = QJsonDocument::fromJson(dap.lastWrittenData.mid(dap.lastWrittenData.indexOf("\r\n\r\n") + 4)).object()["seq"].toInt();
+    feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"stackTrace\",\"message\":\"thread running\"}").arg(stFailSeq).toUtf8());
+    QVERIFY(stackSpy.count() >= 1 && stackSpy.last().at(1).value<QVector<StackFrameEntry>>().isEmpty());
+    QVERIFY(errSpy.count() >= 4);
 }
 
 QTEST_GUILESS_MAIN(TestDapLifecycle)

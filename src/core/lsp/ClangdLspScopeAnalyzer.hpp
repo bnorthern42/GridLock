@@ -78,6 +78,8 @@ inline QStringList parseDeclaredNames(const QString& declStmt, QString* outType 
       startIdx = i + 1;
       const int eqIdx = part.indexOf(QLatin1Char('='));
       if (eqIdx >= 0) part = part.left(eqIdx).trimmed();
+      const int braceIdx = part.indexOf(QLatin1Char('{'));
+      if (braceIdx >= 0) part = part.left(braceIdx).trimmed();
       part = stripSubscriptsAndCalls(part);
       while (part.startsWith(QLatin1Char('*')) || part.startsWith(QLatin1Char('&'))) {
         part.remove(0, 1);
@@ -108,8 +110,95 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
 
   const QStringList lines = sourceCode.split(QLatin1Char('\n'));
   QString currentOuterStruct;
+  int structBraceDepth = 0;
   QString currentAnonStructFieldsPending;
   bool inAnonNestedStruct = false;
+  int anonBraceDepth = 0;
+
+  auto appendStructFields = [&](const QString& structName, const QString& chunk) {
+    for (const QString& stmt : chunk.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+      QString fieldType;
+      for (const QString& f : parseDeclaredNames(stmt, &fieldType)) {
+        if (!structMembers[structName].contains(f)) {
+          structMembers[structName].append(f);
+        }
+        QString effectiveType = fieldType;
+        if (stmt.contains(f + QStringLiteral("["))) {
+          const int lb = stmt.indexOf(f + QStringLiteral("["));
+          const int rb = stmt.indexOf(QLatin1Char(']'), lb);
+          if (rb > lb) {
+            effectiveType = fieldType + stmt.mid(lb + f.length(), rb - (lb + f.length()) + 1);
+          }
+        }
+        if (effectiveType.isEmpty()) effectiveType = QStringLiteral("int");
+        memberNestedTypes[structName + QLatin1Char('.') + f] = effectiveType;
+
+        LspCompletionItem item;
+        item.label = f;
+        item.insertText = f;
+        item.kindLabel = QStringLiteral("Field");
+        item.detailType = effectiveType;
+        structDetailedMembers[structName].append(item);
+      }
+    }
+  };
+
+  auto finalizeAnonNestedStruct = [&](const QString& nestedFieldName) {
+    if (nestedFieldName.isEmpty() || currentOuterStruct.isEmpty()) return;
+    const QString syntheticType = currentOuterStruct + QStringLiteral("::") + nestedFieldName;
+    if (!structMembers[currentOuterStruct].contains(nestedFieldName)) {
+      structMembers[currentOuterStruct].append(nestedFieldName);
+    }
+    memberNestedTypes[currentOuterStruct + QLatin1Char('.') + nestedFieldName] = syntheticType;
+
+    LspCompletionItem anonItem;
+    anonItem.label = nestedFieldName;
+    anonItem.insertText = nestedFieldName;
+    anonItem.kindLabel = QStringLiteral("Field");
+    anonItem.detailType = QStringLiteral("struct ") + nestedFieldName;
+    structDetailedMembers[currentOuterStruct].append(anonItem);
+
+    for (const QString& stmt : currentAnonStructFieldsPending.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+      QString innerType;
+      for (const QString& f : parseDeclaredNames(stmt, &innerType)) {
+        if (!structMembers[syntheticType].contains(f)) {
+          structMembers[syntheticType].append(f);
+          LspCompletionItem innerItem;
+          innerItem.label = f;
+          innerItem.insertText = f;
+          innerItem.kindLabel = QStringLiteral("Field");
+          innerItem.detailType = innerType.isEmpty() ? QStringLiteral("float") : innerType;
+          structDetailedMembers[syntheticType].append(innerItem);
+        }
+      }
+    }
+  };
+
+  auto scanBraceCloseOffset = [](const QString& text, int& depth) -> int {
+    bool inStr = false, inChr = false, esc = false;
+    for (int i = 0; i < text.size(); ++i) {
+      const QChar c = text.at(i);
+      if (esc) { esc = false; continue; }
+      if (inStr) { if (c == QLatin1Char('\\')) esc = true; else if (c == QLatin1Char('"')) inStr = false; continue; }
+      if (inChr) { if (c == QLatin1Char('\\')) esc = true; else if (c == QLatin1Char('\'')) inChr = false; continue; }
+      if (c == QLatin1Char('"')) inStr = true;
+      else if (c == QLatin1Char('\'')) inChr = true;
+      else if (c == QLatin1Char('{')) ++depth;
+      else if (c == QLatin1Char('}')) {
+        if (--depth <= 0) { depth = 0; return i; }
+      }
+    }
+    return -1;
+  };
+
+  auto recordTrailingStructInstances = [&](const QString& structName, const QString& tail, int lineIdx) {
+    if (lineIdx >= targetLineOneBased || lineIdx < std::max(0, targetLineOneBased - 200)) return;
+    const QString cleaned = tail.section(QLatin1Char(';'), 0, 0).trimmed();
+    if (cleaned.isEmpty()) return;
+    for (const QString& v : parseDeclaredNames(structName + QLatin1Char(' ') + cleaned)) {
+      varTypes[v] = structName;
+    }
+  };
 
   for (int idx = 0; idx < lines.size(); ++idx) {
     QString line = lines.at(idx).trimmed();
@@ -123,44 +212,47 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
     const QRegularExpressionMatch structMatch = kStructStartRe.match(line);
     if (structMatch.hasMatch() && currentOuterStruct.isEmpty()) {
       currentOuterStruct = structMatch.captured(1);
+      structBraceDepth = 1;
+      const QString rest = line.mid(structMatch.capturedEnd());
+      const int closePos = scanBraceCloseOffset(rest, structBraceDepth);
+      if (closePos >= 0) {
+        appendStructFields(currentOuterStruct, rest.left(closePos));
+        const QString closedName = currentOuterStruct;
+        currentOuterStruct.clear();
+        recordTrailingStructInstances(closedName, rest.mid(closePos + 1), idx);
+      } else if (!rest.trimmed().isEmpty()) {
+        appendStructFields(currentOuterStruct, rest);
+      }
       continue;
     }
 
     if (!currentOuterStruct.isEmpty()) {
-      if (line.startsWith(QStringLiteral("struct")) && line.contains(QLatin1Char('{'))) {
+      if (!inAnonNestedStruct && line.startsWith(QStringLiteral("struct")) && line.contains(QLatin1Char('{'))) {
         inAnonNestedStruct = true;
         currentAnonStructFieldsPending.clear();
+        const int openPos = line.indexOf(QLatin1Char('{'));
+        anonBraceDepth = 1;
+        const QString rest = line.mid(openPos + 1);
+        const int closePos = scanBraceCloseOffset(rest, anonBraceDepth);
+        if (closePos >= 0) {
+          currentAnonStructFieldsPending = rest.left(closePos);
+          static const QRegularExpression kAnonTailRe(QStringLiteral("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*;"));
+          if (const auto tm = kAnonTailRe.match(rest.mid(closePos + 1)); tm.hasMatch()) {
+            finalizeAnonNestedStruct(tm.captured(1));
+          }
+          inAnonNestedStruct = false;
+        } else {
+          currentAnonStructFieldsPending = rest;
+        }
         continue;
       }
       if (inAnonNestedStruct) {
-        static const QRegularExpression kAnonEndRe(QStringLiteral("^\\}\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*;"));
-        const QRegularExpressionMatch anonEnd = kAnonEndRe.match(line);
-        if (anonEnd.hasMatch()) {
-          const QString nestedFieldName = anonEnd.captured(1);
-          const QString syntheticType = currentOuterStruct + QStringLiteral("::") + nestedFieldName;
-          structMembers[currentOuterStruct].append(nestedFieldName);
-          memberNestedTypes[currentOuterStruct + QLatin1Char('.') + nestedFieldName] = syntheticType;
-
-          LspCompletionItem anonItem;
-          anonItem.label = nestedFieldName;
-          anonItem.insertText = nestedFieldName;
-          anonItem.kindLabel = QStringLiteral("Field");
-          anonItem.detailType = QStringLiteral("struct ") + nestedFieldName;
-          structDetailedMembers[currentOuterStruct].append(anonItem);
-
-          for (const QString& stmt : currentAnonStructFieldsPending.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-            QString innerType;
-            for (const QString& f : parseDeclaredNames(stmt, &innerType)) {
-              if (!structMembers[syntheticType].contains(f)) {
-                structMembers[syntheticType].append(f);
-                LspCompletionItem innerItem;
-                innerItem.label = f;
-                innerItem.insertText = f;
-                innerItem.kindLabel = QStringLiteral("Field");
-                innerItem.detailType = innerType.isEmpty() ? QStringLiteral("float") : innerType;
-                structDetailedMembers[syntheticType].append(innerItem);
-              }
-            }
+        const int closePos = scanBraceCloseOffset(line, anonBraceDepth);
+        if (closePos >= 0) {
+          currentAnonStructFieldsPending += QLatin1Char(' ') + line.left(closePos);
+          static const QRegularExpression kAnonTailRe(QStringLiteral("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*;"));
+          if (const auto tm = kAnonTailRe.match(line.mid(closePos + 1)); tm.hasMatch()) {
+            finalizeAnonNestedStruct(tm.captured(1));
           }
           inAnonNestedStruct = false;
         } else {
@@ -168,34 +260,17 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
         }
         continue;
       }
-      if (line.startsWith(QStringLiteral("};"))) {
-        currentOuterStruct.clear();
-        continue;
-      }
-      for (const QString& stmt : line.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-        QString fieldType;
-        for (const QString& f : parseDeclaredNames(stmt, &fieldType)) {
-          if (!structMembers[currentOuterStruct].contains(f)) {
-            structMembers[currentOuterStruct].append(f);
-          }
-          QString effectiveType = fieldType;
-          if (stmt.contains(f + QStringLiteral("["))) {
-            const int lb = stmt.indexOf(f + QStringLiteral("["));
-            const int rb = stmt.indexOf(QLatin1Char(']'), lb);
-            if (rb > lb) {
-              effectiveType = fieldType + stmt.mid(lb + f.length(), rb - (lb + f.length()) + 1);
-            }
-          }
-          if (effectiveType.isEmpty()) effectiveType = QStringLiteral("int");
-          memberNestedTypes[currentOuterStruct + QLatin1Char('.') + f] = effectiveType;
-
-          LspCompletionItem item;
-          item.label = f;
-          item.insertText = f;
-          item.kindLabel = QStringLiteral("Field");
-          item.detailType = effectiveType;
-          structDetailedMembers[currentOuterStruct].append(item);
+      const int depthBefore = structBraceDepth;
+      const int closePos = scanBraceCloseOffset(line, structBraceDepth);
+      if (closePos >= 0) {
+        if (depthBefore == 1 && closePos > 0) {
+          appendStructFields(currentOuterStruct, line.left(closePos));
         }
+        const QString closedName = currentOuterStruct;
+        currentOuterStruct.clear();
+        recordTrailingStructInstances(closedName, line.mid(closePos + 1), idx);
+      } else if (depthBefore == 1 && !line.contains(QLatin1Char('{'))) {
+        appendStructFields(currentOuterStruct, line);
       }
       continue;
     }

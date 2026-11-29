@@ -31,4 +31,15 @@ class NativeMemoryReader {
   static std::vector<double> readDoubles(pid_t targetPid,
                                          uintptr_t baseAddress,
                                          size_t count);
+
+  /**
+   * @brief Reads @p byteCount raw bytes starting at @p baseAddress from @p targetPid.
+   * @param targetPid OS process ID of the target MPI rank.
+   * @param baseAddress Virtual memory address in the target process.
+   * @param byteCount Exact number of bytes to transfer.
+   * @return Vector of bytes read, or an empty vector if `process_vm_readv` fails or returns a short read.
+   */
+  static std::vector<uint8_t> readBytes(pid_t targetPid,
+                                        uintptr_t baseAddress,
+                                        size_t byteCount);
 };

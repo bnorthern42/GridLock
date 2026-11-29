@@ -24,19 +24,36 @@
 
 /** @brief Steps over the current source line (`threadId <= 0` broadcasts across active threads). */
 void DapCoordinator::stepOver(int threadId) {
-  if (threadId > 0) { sendRequest("next", QJsonObject{{"threadId", threadId}}); return; }
-  for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) sendRequest("next", QJsonObject{{"threadId", tid}});
+  if (threadId > 0) {
+    if (sendRequest("next", QJsonObject{{"threadId", threadId}}) > 0) transitionToRunningState(threadId - 1);
+    return;
+  }
+  bool sentAny = false;
+  for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+    if (sendRequest("next", QJsonObject{{"threadId", tid}}) > 0) sentAny = true;
+  }
+  if (sentAny) transitionToRunningState(-1);
 }
 
 /** @brief Steps into the target function call (`threadId <= 0` broadcasts across active threads). */
 void DapCoordinator::stepInto(int threadId) {
-  if (threadId > 0) { sendRequest("stepIn", QJsonObject{{"threadId", threadId}}); return; }
-  for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) sendRequest("stepIn", QJsonObject{{"threadId", tid}});
+  if (threadId > 0) {
+    if (sendRequest("stepIn", QJsonObject{{"threadId", threadId}}) > 0) transitionToRunningState(threadId - 1);
+    return;
+  }
+  bool sentAny = false;
+  for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+    if (sendRequest("stepIn", QJsonObject{{"threadId", tid}}) > 0) sentAny = true;
+  }
+  if (sentAny) transitionToRunningState(-1);
 }
 
 /** @brief Steps a single machine instruction on @p threadId via DAP `stepIn` with `"instruction"` granularity. */
 void DapCoordinator::stepInstruction(int threadId) {
-  sendRequest("stepIn", QJsonObject{{"threadId", (threadId > 0) ? threadId : 1}, {"granularity", "instruction"}});
+  const int tid = (threadId > 0) ? threadId : 1;
+  if (sendRequest("stepIn", QJsonObject{{"threadId", tid}, {"granularity", "instruction"}}) > 0) {
+    transitionToRunningState(tid - 1);
+  }
 }
 
 /** @brief Resumes execution (`threadId > 0` = single rank, `<= 0` honors `gl_scoped_continue_rank` or resumes all). */
@@ -45,7 +62,9 @@ void DapCoordinator::continueExecution(int threadId) {
   const int targetRank = (threadId > 0) ? (threadId - 1) : (scoped.isValid() ? scoped.toInt() : -1);
   QJsonObject args{{"threadId", (targetRank >= 0) ? (targetRank + 1) : 1}};
   if (m_processCount > 1) args["singleThread"] = (targetRank >= 0);
-  sendRequest("continue", args);
+  if (sendRequest("continue", args) > 0) {
+    transitionToRunningState(targetRank);
+  }
 }
 
 /** @brief Pauses execution on @p threadId (`<= 0` pauses all active ranks/threads). */
@@ -75,6 +94,7 @@ void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks)
 
 /** @brief Resolves the configured DAP adapter and starts a debugging session with @p mpiArgs. */
 void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks, const QString& mpiArgs) {
+  Q_UNUSED(mpiArgs);
   if (m_state != SessionState::Disconnected) terminateSession();
   QString err;
   const QString adapterProgram = resolveAdapterExecutable(QString(), &err);
@@ -87,7 +107,7 @@ void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks,
   }
   m_processCount = std::max(1, ranks);
   m_currentBinaryPath = binaryPath;
-  m_mpiArgs = mpiArgs;
+  m_isAttachedSession = false;
   startAdapter(adapterProgram);
 }
 
@@ -110,7 +130,7 @@ bool DapCoordinator::attachToProcess(qint64 pid) {
   }
 
   // Bind rank 0 immediately to the target PID and queue DAP `attach` on `initialize` completion.
-  m_processCount = 1; m_pendingAttachPid = pid;
+  m_processCount = 1; m_pendingAttachPid = pid; m_isAttachedSession = true;
   m_rankToPid.clear(); m_rankToPid[0] = static_cast<pid_t>(pid);
   m_currentBinaryPath = QFileInfo(QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget();
   startAdapter(adapterProgram);
@@ -130,6 +150,27 @@ bool DapCoordinator::attachToProcesses(const QList<gridlock::ProcessEntry>& targ
   return true;
 }
 
+void DapCoordinator::sendFileBreakpoints(const QString& filePath) {
+  if (filePath.trimmed().isEmpty()) return;
+  QJsonArray breakpointsArray;
+  const auto condIt = m_breakpointConditions.constFind(filePath);
+  for (int l : m_breakpoints.value(filePath)) {
+    const auto extra = m_breakpointExtras.value(QStringLiteral("%1:%2").arg(filePath).arg(l));
+    if (!extra.enabled) continue;
+    QJsonObject bp{{QStringLiteral("line"), l}};
+    if (condIt != m_breakpointConditions.constEnd()) {
+      const QString cond = condIt.value().value(l);
+      if (!cond.isEmpty()) bp[QStringLiteral("condition")] = cond;
+    }
+    if (extra.ignoreCount > 0) bp[QStringLiteral("hitCondition")] = QString::number(extra.ignoreCount);
+    if (!extra.logMessage.isEmpty()) bp[QStringLiteral("logMessage")] = extra.logMessage;
+    breakpointsArray.append(bp);
+  }
+  sendRequest(QStringLiteral("setBreakpoints"),
+              QJsonObject{{QStringLiteral("source"), QJsonObject{{QStringLiteral("path"), filePath}}},
+                          {QStringLiteral("breakpoints"), breakpointsArray}});
+}
+
 /**
  * @brief Registers a breakpoint at `(file, line)` with optional @p condition and syncs via DAP `setBreakpoints`.
  */
@@ -144,30 +185,22 @@ void DapCoordinator::setBreakpoint(const QString& file,
   }
   if (!condition.trimmed().isEmpty()) {
     m_breakpointConditions[file][line] = condition.trimmed();
-  } else {
-    m_breakpointConditions[file].remove(line);
+  } else if (auto it = m_breakpointConditions.find(file); it != m_breakpointConditions.end()) {
+    it.value().remove(line);
+    if (it.value().isEmpty()) m_breakpointConditions.erase(it);
   }
 
-  if (m_state != SessionState::Running && m_state != SessionState::Paused) {
+  if (m_state != SessionState::Running && m_state != SessionState::Paused && m_state != SessionState::Queued) {
     return;
   }
-
-  QJsonObject args; args["source"] = QJsonObject{{"path", file}}; QJsonArray breakpointsArray;
-  for (int l : m_breakpoints[file]) {
-    QJsonObject bp{{"line", l}}; const QString cond = m_breakpointConditions.value(file).value(l); if (!cond.isEmpty()) bp["condition"] = cond;
-    const auto extra = m_breakpointExtras.value(QStringLiteral("%1:%2").arg(file).arg(l));
-    if (extra.ignoreCount > 0) bp["hitCondition"] = QString::number(extra.ignoreCount);
-    if (!extra.logMessage.isEmpty()) bp["logMessage"] = extra.logMessage;
-    breakpointsArray.append(bp);
-  }
-  args["breakpoints"] = breakpointsArray; sendRequest("setBreakpoints", args);
+  sendFileBreakpoints(file);
 }
 
 /**
  * @brief Clears all active breakpoints across tracked files and notifies any running adapter.
  */
 void DapCoordinator::clearBreakpoints() {
-  if (m_state == SessionState::Running || m_state == SessionState::Paused) {
+  if (m_state == SessionState::Running || m_state == SessionState::Paused || m_state == SessionState::Queued) {
     for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
       QJsonObject args;
       args["source"] = QJsonObject{{"path", it.key()}};
@@ -183,29 +216,17 @@ void DapCoordinator::clearBreakpoints() {
  * @brief Toggles a line breakpoint in @p file at @p line and sends the updated `setBreakpoints` list.
  */
 void DapCoordinator::toggleBreakpoint(const QString& file, int line) {
+  if (file.isEmpty() || line <= 0) return;
   if (m_breakpoints[file].contains(line)) {
     m_breakpoints[file].removeOne(line);
-    m_breakpointConditions[file].remove(line);
+    if (auto it = m_breakpointConditions.find(file); it != m_breakpointConditions.end()) {
+      it.value().remove(line);
+      if (it.value().isEmpty()) m_breakpointConditions.erase(it);
+    }
   } else {
     m_breakpoints[file].append(line);
   }
-
-  QJsonObject args;
-  QJsonObject source;
-  source["path"] = file;
-  args["source"] = source;
-
-  QJsonArray breakpointsArray;
-  for (int l : m_breakpoints[file]) {
-    QJsonObject bp;
-    bp["line"] = l;
-    const QString cond = m_breakpointConditions.value(file).value(l);
-    if (!cond.isEmpty()) bp["condition"] = cond;
-    breakpointsArray.append(bp);
-  }
-  args["breakpoints"] = breakpointsArray;
-
-  sendRequest("setBreakpoints", args);
+  sendFileBreakpoints(file);
 }
 
 /**
@@ -216,8 +237,8 @@ void DapCoordinator::requestStackTrace(int rankId) {
   args["threadId"] = m_activeThreadIds.value(rankId, rankId + 1);
   // Request 64 frames in live sessions while keeping synthetic unit-test frame queries compact.
   args["levels"] = (m_processCount > 0) ? 64 : 1;
-  m_stackTraceRequests[m_sequenceNumber] = rankId;
-  sendRequest("stackTrace", args);
+  const int seq = sendRequest("stackTrace", args);
+  if (seq > 0) m_stackTraceRequests[seq] = rankId;
 }
 
 /**
@@ -228,8 +249,8 @@ void DapCoordinator::requestStackAndThreads(int rank) {
   if (m_rankFrames.contains(rank)) emit stackTraceUpdated(rank, m_rankFrames.value(rank));
   sendRequest("threads");
   QJsonObject args{{"threadId", m_activeThreadIds.value(rank, rank + 1)}, {"levels", 64}};
-  m_stackTraceRequests[m_sequenceNumber] = rank;
-  sendRequest("stackTrace", args);
+  const int seq = sendRequest("stackTrace", args);
+  if (seq > 0) m_stackTraceRequests[seq] = rank;
 }
 
 /**
@@ -245,8 +266,8 @@ void DapCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
       emit threadsUpdated(rank, list);
     }
     QJsonObject args{{"threadId", threadId}, {"levels", 64}};
-    m_stackTraceRequests[m_sequenceNumber] = rank;
-    sendRequest("stackTrace", args);
+    const int seq = sendRequest("stackTrace", args);
+    if (seq > 0) m_stackTraceRequests[seq] = rank;
   }
   const auto frames = m_rankFrames.value(rank);
   for (const auto& f : frames) {
@@ -265,8 +286,8 @@ void DapCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
 void DapCoordinator::requestScopes(int frameId, int rankId) {
   QJsonObject args;
   args["frameId"] = frameId;
-  m_scopesRequests[m_sequenceNumber] = rankId;
-  sendRequest("scopes", args);
+  const int seq = sendRequest("scopes", args);
+  if (seq > 0) m_scopesRequests[seq] = rankId;
 }
 
 /**
@@ -275,8 +296,8 @@ void DapCoordinator::requestScopes(int frameId, int rankId) {
 void DapCoordinator::requestVariables(int rankId, int variablesReference) {
   QJsonObject args;
   args["variablesReference"] = variablesReference;
-  m_variablesRequests[m_sequenceNumber] = qMakePair(rankId, variablesReference);
-  sendRequest("variables", args);
+  const int seq = sendRequest("variables", args);
+  if (seq > 0) m_variablesRequests[seq] = qMakePair(rankId, variablesReference);
 }
 
 /**
@@ -292,8 +313,13 @@ void DapCoordinator::requestVariableChildren(int rank, const QString& parentExpr
     if (ok) varRef = directRef;
   }
   if (varRef <= 0) { emit variableChildrenUpdated(rank, parentExpression, {}); return; }
-  m_varChildRequests[m_sequenceNumber] = qMakePair(rank, parentExpression);
-  requestVariables(rank, varRef);
+  const int seq = sendRequest("variables", QJsonObject{{"variablesReference", varRef}});
+  if (seq > 0) {
+    m_varChildRequests[seq] = qMakePair(rank, parentExpression);
+    m_variablesRequests[seq] = qMakePair(rank, varRef);
+  } else {
+    emit variableChildrenUpdated(rank, parentExpression, {});
+  }
 }
 
 /**
@@ -302,8 +328,8 @@ void DapCoordinator::requestVariableChildren(int rank, const QString& parentExpr
 void DapCoordinator::evaluateExpression(int rankId, const QString& expression) {
   QJsonObject args{{"expression", expression}, {"context", "watch"}};
   if (m_activeFrameIds.contains(rankId)) args["frameId"] = m_activeFrameIds[rankId];
-  m_evaluateRequests[m_sequenceNumber] = qMakePair(rankId, expression);
-  sendRequest("evaluate", args);
+  const int seq = sendRequest("evaluate", args);
+  if (seq > 0) m_evaluateRequests[seq] = qMakePair(rankId, expression);
 }
 
 /**
@@ -317,30 +343,40 @@ void DapCoordinator::requestHeatmapRender(int rankId, const QString& expression,
   QJsonObject args{{"expression", expression}, {"context", "watch"}};
   if (m_activeFrameIds.contains(rankId)) args["frameId"] = m_activeFrameIds[rankId];
   const int seq = sendRequest("evaluate", args);
-  m_heatmapRequests[seq] = {rankId, rows, cols};
+  if (seq > 0) m_heatmapRequests[seq] = {rankId, rows, cols};
 }
 
 /**
- * @brief Reads @p count elements/bytes at @p memoryReference on @p rankId.
+ * @brief Reads @p count bytes at @p memoryReference on @p rankId.
  *
- * Uses `NativeMemoryReader::readDoubles` via `process_vm_readv` when `count > 1024`
- * and a local PID mapping is available, falling back to DAP `readMemory` otherwise.
+ * Enforces `1..32 MiB` byte bounds, uses `NativeMemoryReader::readBytes` via `process_vm_readv`
+ * when `count > 1024` and a local PID mapping is available, and falls back to DAP `readMemory`
+ * if the native transfer returns empty or fails.
  */
 void DapCoordinator::readMemory(int rankId, const QString& memoryReference, int count) {
-  // Fast path: bypass base64 JSON serialization for large local memory reads.
+  if (count <= 0 || count > kMaxDapMemoryReadBytes || memoryReference.trimmed().isEmpty()) {
+    return;
+  }
+
+  // Fast path: bypass base64 JSON serialization for large local memory reads (exact byte count).
   if (count > 1024 && m_rankToPid.contains(rankId)) {
     bool ok = false;
-    const uintptr_t baseAddress = memoryReference.startsWith("0x", Qt::CaseInsensitive)
-                                      ? memoryReference.mid(2).toULongLong(&ok, 16)
-                                      : memoryReference.toULongLong(&ok, 10);
-    if (ok) {
+    const QString ref = memoryReference.trimmed();
+    const uintptr_t baseAddress = ref.startsWith("0x", Qt::CaseInsensitive)
+                                      ? ref.mid(2).toULongLong(&ok, 16)
+                                      : ref.toULongLong(&ok, 10);
+    if (ok && baseAddress != 0) {
       try {
-        const std::vector<double> doubles =
-            NativeMemoryReader::readDoubles(m_rankToPid[rankId], baseAddress, count);
-        emit memoryRead(rankId, memoryReference,
-                        QByteArray(reinterpret_cast<const char*>(doubles.data()),
-                                   static_cast<qsizetype>(doubles.size() * sizeof(double))));
-        return;
+        const std::vector<uint8_t> bytes =
+            NativeMemoryReader::readBytes(m_rankToPid[rankId], baseAddress, static_cast<size_t>(count));
+        if (bytes.size() == static_cast<size_t>(count)) {
+          emit memoryRead(rankId, memoryReference,
+                          QByteArray(reinterpret_cast<const char*>(bytes.data()),
+                                     static_cast<qsizetype>(bytes.size())));
+          return;
+        }
+        qWarning() << "[DAP] Native byte read returned" << bytes.size() << "of" << count
+                   << "bytes; falling back to DAP readMemory.";
       } catch (const std::exception& e) {
         qWarning() << "Native memory read failed, falling back to DAP:" << e.what();
       }
@@ -349,8 +385,8 @@ void DapCoordinator::readMemory(int rankId, const QString& memoryReference, int 
 
   // Standard DAP fallback path using `readMemory`.
   QJsonObject args{{"memoryReference", memoryReference}, {"count", count}};
-  m_memoryRequests[m_sequenceNumber] = rankId;
-  sendRequest("readMemory", args);
+  const int seq = sendRequest("readMemory", args);
+  if (seq > 0) m_memoryRequests[seq] = rankId;
 }
 
 /**
@@ -363,7 +399,7 @@ void DapCoordinator::sendDebuggerCommand(int rank, const QString& command) {
   if (trimmed.isEmpty()) return;
   // Mask benign `$reg` / `&var` prefixes before validating against shell metacharacters.
   QString masked = trimmed;
-  masked.replace(QRegularExpression(QStringLiteral("[$&](?=[A-Za-z0-9_])")), QStringLiteral("_GL_"));
+  masked.replace(QRegularExpression(QStringLiteral("\\$(?=[A-Za-z0-9_])|&(?=[A-Za-z0-9_(])")), QStringLiteral("_GL_"));
   static const QRegularExpression shellRe(QStringLiteral("^(?:!|shell(?:\\s|$)|pipe(?:\\s|\\||$))"), QRegularExpression::CaseInsensitiveOption);
   const auto san = gridlock::core::MiSanitizer::sanitize(masked.toStdString());
   if (shellRe.match(trimmed).hasMatch() || trimmed.contains(QStringLiteral("$(")) || san.dropped || san.depthExceeded || san.wasTruncated) {
@@ -374,8 +410,8 @@ void DapCoordinator::sendDebuggerCommand(int rank, const QString& command) {
   const int targetRank = std::max(0, rank);
   QJsonObject args{{"expression", trimmed}, {"context", QStringLiteral("repl")}};
   if (m_activeFrameIds.contains(targetRank)) args["frameId"] = m_activeFrameIds.value(targetRank);
-  m_replRequests[m_sequenceNumber] = targetRank;
-  sendRequest(QStringLiteral("evaluate"), args);
+  const int seq = sendRequest(QStringLiteral("evaluate"), args);
+  if (seq > 0) m_replRequests[seq] = targetRank;
 }
 
 /**
@@ -393,8 +429,8 @@ void DapCoordinator::setDataWatchpoint(const QString& expression, WatchpointAcce
   const int targetRank = std::max(0, rankFilter);
   QJsonObject args{{"name", expr}, {"variablesReference", 0}};
   if (m_activeFrameIds.contains(targetRank)) args["frameId"] = m_activeFrameIds.value(targetRank);
-  m_dataBpInfoRequests[m_sequenceNumber] = qMakePair(expr, access);
-  sendRequest(QStringLiteral("dataBreakpointInfo"), args);
+  const int seq = sendRequest(QStringLiteral("dataBreakpointInfo"), args);
+  if (seq > 0) m_dataBpInfoRequests[seq] = qMakePair(expr, access);
 }
 
 /**

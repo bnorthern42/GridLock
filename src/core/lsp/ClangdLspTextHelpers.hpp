@@ -19,6 +19,7 @@
 #include <QJsonValue>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QUrl>
 #include <QVector>
 
@@ -27,16 +28,17 @@ namespace gridlock::core::detail {
 /**
  * @brief Normalizes a local file path or `file://` URI into a canonical filesystem path when present.
  * @param rawPath Input file path or URI string.
- * @return Canonical local path if the file exists on disk, otherwise absolute file path.
+ * @return Canonical local path if the file (or its parent directory) exists on disk, otherwise absolute file path.
  */
 inline QString normalizeLocalPath(const QString& rawPath) {
-    if (rawPath.trimmed().isEmpty()) {
+    const QString trimmed = rawPath.trimmed();
+    if (trimmed.isEmpty()) {
         return {};
     }
     // Decode `file://` URIs into native filesystem paths first.
-    const QString localCandidate = rawPath.startsWith(QStringLiteral("file://"))
-                                       ? QUrl(rawPath).toLocalFile()
-                                       : rawPath;
+    const QString localCandidate = trimmed.startsWith(QStringLiteral("file://"))
+                                       ? QUrl(trimmed).toLocalFile()
+                                       : trimmed;
     if (localCandidate.isEmpty()) {
         return {};
     }
@@ -45,6 +47,13 @@ inline QString normalizeLocalPath(const QString& rawPath) {
         const QString canon = fi.canonicalFilePath();
         if (!canon.isEmpty()) {
             return canon;
+        }
+    }
+    const QFileInfo parentInfo(fi.absolutePath());
+    if (parentInfo.exists()) {
+        const QString canonParent = parentInfo.canonicalFilePath();
+        if (!canonParent.isEmpty()) {
+            return QDir(canonParent).filePath(fi.fileName());
         }
     }
     return fi.absoluteFilePath();
@@ -288,14 +297,41 @@ inline QVector<LexicalTokenMatch> scanCodeIdentifierMatches(const QString& sourc
 }
 
 /**
- * @brief Writes an inline C++ snippet to a deterministic temporary file on disk for clangd TU queries.
+ * @brief Returns the process-private `0700` temporary directory used for transient inline clangd buffers.
+ */
+inline QString privateInlineBufferDir() {
+    static QTemporaryDir s_privateDir(QDir::tempPath() + QStringLiteral("/gridlock-lsp-XXXXXX"));
+    if (!s_privateDir.isValid()) {
+        return {};
+    }
+    QFile::setPermissions(s_privateDir.path(),
+                          QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    return s_privateDir.path();
+}
+
+/**
+ * @brief Writes an inline C++ snippet to a private temporary file (`0700` dir, checked write) for clangd TU queries.
+ * @return Canonical path to the materialized file, or an empty string on I/O failure.
  */
 inline QString materializeInlineBufferFile(const QString& fileTag, const QString& sourceCode) {
-    const QString tempPath = QDir::tempPath() + QLatin1Char('/') + fileTag;
+    const QString dirPath = privateInlineBufferDir();
+    const QString safeName = QFileInfo(fileTag.trimmed()).fileName();
+    if (dirPath.isEmpty() || safeName.isEmpty()) {
+        return {};
+    }
+    const QString tempPath = QDir(dirPath).filePath(safeName);
     QFile f(tempPath);
-    if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        f.write(sourceCode.toUtf8());
-        f.close();
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        return {};
+    }
+    const QByteArray utf8 = sourceCode.toUtf8();
+    const qint64 written = f.write(utf8);
+    const bool flushed = f.flush();
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    f.close();
+    if (written != utf8.size() || !flushed) {
+        QFile::remove(tempPath);
+        return {};
     }
     return normalizeLocalPath(tempPath);
 }

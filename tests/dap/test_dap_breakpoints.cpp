@@ -85,4 +85,38 @@ void TestDapBreakpoints::testStopEventParsing() {
     QCOMPARE(args.at(1).toString(), QString("breakpoint"));
 }
 
+void TestDapBreakpoints::testUnifiedBreakpointMetadataSerialization() {
+    MockDapCoordinator coordinator;
+    coordinator.setBreakpoint(QStringLiteral("solver.cpp"), 10, QStringLiteral("iter == 5"));
+    coordinator.configureBreakpointOptions(QStringLiteral("solver.cpp"), 10, 3, QStringLiteral("hit {iter}"));
+    coordinator.setBreakpoint(QStringLiteral("solver.cpp"), 20);
+    coordinator.setBreakpointEnabled(QStringLiteral("solver.cpp"), 20, false);
+
+    auto verifyLastBreakpoints = [&]() {
+        const int sep = coordinator.lastWrittenData.indexOf("\r\n\r\n");
+        QVERIFY(sep >= 0);
+        const QJsonObject root = QJsonDocument::fromJson(coordinator.lastWrittenData.mid(sep + 4)).object();
+        QCOMPARE(root["command"].toString(), QStringLiteral("setBreakpoints"));
+        const QJsonArray bps = root["arguments"].toObject()["breakpoints"].toArray();
+        QCOMPARE(bps.size(), 1);
+        const QJsonObject bp = bps.first().toObject();
+        QCOMPARE(bp["line"].toInt(), 10);
+        QCOMPARE(bp["condition"].toString(), QStringLiteral("iter == 5"));
+        QCOMPARE(bp["hitCondition"].toString(), QStringLiteral("3"));
+        QCOMPARE(bp["logMessage"].toString(), QStringLiteral("hit {iter}"));
+    };
+
+    // 1. setBreakpointEnabled preserved hitCondition, logMessage, condition, and excluded disabled line 20.
+    verifyLastBreakpoints();
+
+    // 2. Adding and removing another breakpoint via toggleBreakpoint preserves all metadata and disabled filtering.
+    coordinator.toggleBreakpoint(QStringLiteral("solver.cpp"), 30);
+    coordinator.toggleBreakpoint(QStringLiteral("solver.cpp"), 30);
+    verifyLastBreakpoints();
+
+    // 3. Re-calling setBreakpoint on line 10 keeps disabled line 20 filtered out.
+    coordinator.setBreakpoint(QStringLiteral("solver.cpp"), 10, QStringLiteral("iter == 5"));
+    verifyLastBreakpoints();
+}
+
 QTEST_GUILESS_MAIN(TestDapBreakpoints)

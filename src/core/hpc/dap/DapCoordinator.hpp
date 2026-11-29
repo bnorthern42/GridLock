@@ -141,6 +141,8 @@ class DapCoordinator : public IBackendCoordinator {
   /** @brief Evaluates @p expression in the active stack frame of @p rankId. */
   void evaluateExpression(int rankId, const QString& expression) override;
 
+  static constexpr int kMaxDapMemoryReadBytes = 32 * 1024 * 1024;
+
   /** @brief Reads @p count bytes at @p memoryReference on @p rankId (using `NativeMemoryReader` when > 1 KB). */
   void readMemory(int rankId, const QString& memoryReference, int count) override;
 
@@ -163,9 +165,17 @@ class DapCoordinator : public IBackendCoordinator {
 
   /** @brief Sends a DAP `stepOut` request for @p threadId (`<= 0` broadcasts across active threads). */
   void stepOut(int threadId) override {
-    if (threadId > 0) { sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), threadId}}); return; }
-    for (int tid = 1; tid <= qMax(1, m_processCount); ++tid)
-      sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), tid}});
+    if (threadId > 0) {
+      if (sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), threadId}}) > 0) {
+        transitionToRunningState(threadId - 1);
+      }
+      return;
+    }
+    bool sentAny = false;
+    for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+      if (sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), tid}}) > 0) sentAny = true;
+    }
+    if (sentAny) transitionToRunningState(-1);
   }
 
   /** @brief Sends a machine-instruction granularity `stepIn` request for @p threadId. */
@@ -173,7 +183,10 @@ class DapCoordinator : public IBackendCoordinator {
 
   /** @brief Steps over one machine instruction via DAP `next` with `"instruction"` granularity. */
   void nextInstruction(int rank = -1) override {
-    sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), qMax(0, rank) + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}});
+    const int targetRank = qMax(0, rank);
+    if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
+      transitionToRunningState(targetRank);
+    }
   }
 
   /** @brief Executes until `filePath:line` via LLDB-DAP REPL `thread until` fallback. */
@@ -220,17 +233,26 @@ class DapCoordinator : public IBackendCoordinator {
 
   /** @brief Sends a DAP `reverseContinue` request for 0-based MPI @p rank. */
   void reverseContinue(int rank) override {
-    sendRequest(QStringLiteral("reverseContinue"), QJsonObject{{QStringLiteral("threadId"), qMax(0, rank) + 1}});
+    const int targetRank = qMax(0, rank);
+    if (sendRequest(QStringLiteral("reverseContinue"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}}) > 0) {
+      transitionToRunningState(targetRank);
+    }
   }
   /** @brief Sends a statement-granularity DAP `stepBack` request for 0-based MPI @p rank. */
   void reverseStepOver(int rank) override {
-    sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), qMax(0, rank) + 1}, {QStringLiteral("granularity"), QStringLiteral("statement")}});
+    const int targetRank = qMax(0, rank);
+    if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("statement")}}) > 0) {
+      transitionToRunningState(targetRank);
+    }
   }
   /** @brief Sends a statement-granularity DAP `stepBack` request for 0-based MPI @p rank. */
   void reverseStepInto(int rank) override { reverseStepOver(rank); }
   /** @brief Sends an instruction-granularity DAP `stepBack` request for 0-based MPI @p rank. */
   void reverseStepInstruction(int rank) override {
-    sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), qMax(0, rank) + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}});
+    const int targetRank = qMax(0, rank);
+    if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
+      transitionToRunningState(targetRank);
+    }
   }
 
   /** @brief Locates `lldb-dap` / `lldb-vscode` in `PATH` and launches a session for @p binaryPath. */
@@ -247,18 +269,20 @@ class DapCoordinator : public IBackendCoordinator {
                      const QString& condition = QString(),
                      int rankFilter = -1) override;
 
+  /** @brief Updates breakpoint ignore count / logpoint metadata and re-syncs active DAP breakpoints. */
+  void configureBreakpointOptions(const QString& file, int line, int ignoreCount, const QString& logMessage) override {
+    IBackendCoordinator::configureBreakpointOptions(file, line, ignoreCount, logMessage);
+    if (file.trimmed().isEmpty() || line <= 0) return;
+    if (m_state == SessionState::Running || m_state == SessionState::Paused || m_state == SessionState::Queued) {
+      sendFileBreakpoints(file);
+    }
+  }
+
   /** @brief Non-destructively toggles breakpoint enablement in DAP metadata and re-syncs active breakpoints. */
   void setBreakpointEnabled(const QString& filePath, int line, bool enabled) override {
     IBackendCoordinator::setBreakpointEnabled(filePath, line, enabled);
     if (!isAdapterRunning() || filePath.trimmed().isEmpty() || line <= 0) return;
-    QJsonArray bps;
-    for (int l : m_breakpoints.value(filePath)) {
-      if (!m_breakpointExtras.value(QStringLiteral("%1:%2").arg(filePath).arg(l)).enabled) continue;
-      QJsonObject bp{{QStringLiteral("line"), l}};
-      if (const QString c = m_breakpointConditions.value(filePath).value(l); !c.isEmpty()) bp[QStringLiteral("condition")] = c;
-      bps.append(bp);
-    }
-    sendRequest(QStringLiteral("setBreakpoints"), QJsonObject{{QStringLiteral("source"), QJsonObject{{QStringLiteral("path"), filePath}}}, {QStringLiteral("breakpoints"), bps}});
+    sendFileBreakpoints(filePath);
   }
 
   /** @brief Inserts a temporary breakpoint fallback in DAP mode. */
@@ -418,6 +442,12 @@ class DapCoordinator : public IBackendCoordinator {
   void clearPendingRequests();
   /** @brief Transmits the consolidated `setDataBreakpoints` array to the active DAP adapter. */
   void syncDataBreakpoints();
+  /** @brief Serializes and transmits all enabled breakpoints for @p filePath with condition, hitCondition, and logMessage. */
+  void sendFileBreakpoints(const QString& filePath);
+  /** @brief Invalidates cached active frame IDs (for @p rankId, or all ranks when `< 0`). */
+  void invalidateActiveFrames(int rankId = -1);
+  /** @brief Invalidates cached frame handles and transitions `Paused` sessions back to `Running`. */
+  void transitionToRunningState(int rankId = -1);
 
   struct PendingDapRequest {
     QString command;
@@ -457,8 +487,8 @@ class DapCoordinator : public IBackendCoordinator {
 
   int m_slurmJobId = -1;       ///< Active SLURM job ID parsed from target output, or `-1`.
   qint64 m_pendingAttachPid = 0; ///< Target local OS PID queued for DAP `attach` after `initialize`.
+  bool m_isAttachedSession = false; ///< True when the active session attached to external OS process(es).
   QString m_currentBinaryPath; ///< Filesystem path of the target binary being debugged.
-  QString m_mpiArgs;           ///< Optional MPI launcher arguments passed to `launchParallelSession`.
   QMap<QString, QMap<int, QString>> m_breakpointConditions; ///< Optional conditional expressions per `(file, line)`.
   QMap<int, PendingDapRequest> m_pendingRequests; ///< Pending outbound DAP requests keyed by `seq`.
   QElapsedTimer m_requestClock;                   ///< Monotonic clock for per-request timeout deadlines.

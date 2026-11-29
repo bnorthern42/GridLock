@@ -24,6 +24,8 @@
 
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/lsp/ClangdLspClient.hpp"
+#include "../../src/core/lsp/ClangdLspScopeAnalyzer.hpp"
+#include "../../src/core/lsp/ClangdLspTextHelpers.hpp"
 #include "../../src/ui/views/SourceCodeView.hpp"
 
 using namespace gridlock::core;
@@ -556,8 +558,15 @@ void TestLspCoordinator::testUnifiedLifecycleAndCrashRecovery() {
     { QFile f(docA); QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text)); f.write("int a = 1;\n"); }
     { QFile f(docB); QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text)); f.write("int b = 2;\n"); }
 
-    // Use /bin/cat as a deterministic long-lived stdio sink so the test runs identically even without clangd installed.
-    ConfigManager::instance().setGlobalClangdPath(QStringLiteral("/bin/cat"));
+    // Use a tiny exec-cat wrapper as a deterministic long-lived stdio sink (ignoring clangd CLI flags).
+    const QString healthyBin = wsDir.filePath(QStringLiteral("fake_healthy_clangd.sh"));
+    {
+        QFile f(healthyBin);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("#!/bin/sh\nexec cat\n");
+        f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+    ConfigManager::instance().setGlobalClangdPath(healthyBin);
     ClangdLspClient client;
     client.setWorkspaceRoot(wsDir.path());
     QVERIFY(QTest::qWaitFor([&]() { return client.isRunning() && client.serverProcessId() > 0; }, 1000));
@@ -669,6 +678,97 @@ void TestLspCoordinator::testCrashRestartBackoffAndCircuitBreaker() {
 
     client.shutdown();
     QVERIFY(!client.isRunning());
+}
+
+void TestLspCoordinator::testWorkspaceRetentionPrivateTempAndScopeAnalyzer() {
+    struct ClangdPathGuard {
+        QString previous = ConfigManager::instance().getGlobalClangdPath();
+        ~ClangdPathGuard() { ConfigManager::instance().setGlobalClangdPath(previous); }
+    } guard;
+
+    // 1. Single-line, empty, and variable-declaring structs must not trap analyzeStructuralCompletions().
+    const QString structProbe = QStringLiteral(
+        "struct Tag {};\n"
+        "struct Compact { int alpha; double beta; };\n"
+        "struct Pair { int u; int v; } inlinePair;\n"
+        "void compute() {\n"
+        "    Compact c{1, 2.0};\n"
+        "    int counter = 42;\n"
+        "    // target line\n"
+        "}\n");
+    const auto compactFields = detail::analyzeStructuralCompletions(structProbe, 7, QStringLiteral("c."));
+    QStringList compactLabels;
+    for (const auto& item : compactFields) compactLabels.append(item.label);
+    QVERIFY2(compactLabels.contains(QStringLiteral("alpha")) && compactLabels.contains(QStringLiteral("beta")),
+             qPrintable(compactLabels.join(QLatin1Char(','))));
+
+    const auto pairFields = detail::analyzeStructuralCompletions(structProbe, 7, QStringLiteral("inlinePair."));
+    QStringList pairLabels;
+    for (const auto& item : pairFields) pairLabels.append(item.label);
+    QVERIFY2(pairLabels.contains(QStringLiteral("u")) && pairLabels.contains(QStringLiteral("v")),
+             qPrintable(pairLabels.join(QLatin1Char(','))));
+
+    const auto localVars = detail::analyzeStructuralCompletions(structProbe, 7, QStringLiteral("cou"));
+    QVERIFY(!localVars.isEmpty() && localVars.first().label == QStringLiteral("counter"));
+
+    // 2. materializeInlineBufferFile writes inside a private 0700 directory (never directly in shared /tmp/<tag>).
+    const QString inlinePath = detail::materializeInlineBufferFile(QStringLiteral("probe_unit.cpp"), QStringLiteral("int ok = 1;\n"));
+    QVERIFY(!inlinePath.isEmpty());
+    const QFileInfo inlineInfo(inlinePath);
+    QVERIFY(inlineInfo.exists());
+    QVERIFY(inlineInfo.absolutePath() != QFileInfo(QDir::tempPath()).canonicalFilePath());
+    const QFileDevice::Permissions dirPerms = QFileInfo(inlineInfo.absolutePath()).permissions();
+    QVERIFY(!(dirPerms & (QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther)));
+
+    // 3. External header sync, symlinked paths, and empty/dir completion paths must not kill workspace clangd.
+    QTemporaryDir wsDir;
+    QTemporaryDir extDir;
+    QVERIFY(wsDir.isValid() && extDir.isValid());
+    const QString wsFile = wsDir.filePath(QStringLiteral("solver.cpp"));
+    const QString extHeader = extDir.filePath(QStringLiteral("external_api.hpp"));
+    const QString symFile = extDir.filePath(QStringLiteral("solver_link.cpp"));
+    { QFile f(wsFile); QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text)); f.write("int x = 1;\n"); }
+    { QFile f(extHeader); QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text)); f.write("struct Ext { int v; };\n"); }
+    QVERIFY(QFile::link(wsFile, symFile));
+
+    const QString healthyBin = extDir.filePath(QStringLiteral("fake_healthy_clangd.sh"));
+    {
+        QFile f(healthyBin);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("#!/bin/sh\nexec cat\n");
+        f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+    ConfigManager::instance().setGlobalClangdPath(healthyBin);
+    ClangdLspClient client;
+    client.setWorkspaceRoot(wsDir.path());
+    QVERIFY(QTest::qWaitFor([&]() { return client.isRunning() && client.serverProcessId() > 0; }, 1000));
+    const qint64 wsPid = client.serverProcessId();
+
+    client.syncDocument(wsFile, QStringLiteral("int x = 1;\n"));
+    QVERIFY(client.isDocumentOpen(wsFile));
+
+    // Syncing an external header or symlinked file must keep the same workspace clangd PID and open buffer.
+    client.syncDocument(extHeader, QStringLiteral("struct Ext { int v; };\n"));
+    client.syncDocument(symFile, QStringLiteral("int x = 2;\n"));
+    QCOMPARE(client.serverProcessId(), wsPid);
+    QVERIFY(client.isDocumentOpen(wsFile));
+
+    // Empty and directory paths must return 0 from requestDocumentCompletionAsync without syncing cwd.
+    QCOMPARE(client.requestDocumentCompletionAsync(QString(), QStringLiteral("int a;"), 0, 1), static_cast<quint64>(0));
+    QCOMPARE(client.requestDocumentCompletionAsync(wsDir.path(), QStringLiteral("int a;"), 0, 1), static_cast<quint64>(0));
+    QCOMPARE(client.serverProcessId(), wsPid);
+
+    // 4. Crash backoff guard prevents ensureServerInitialized from bypassing scheduled backoff, then replays open docs.
+    client.setCrashBackoffPolicy(3, 60000, 250, 5000);
+    QSignalSpy exitSpy(&client, &ClangdLspClient::serverExitedUnexpectedly);
+    ::kill(static_cast<pid_t>(wsPid), SIGKILL);
+    QVERIFY(exitSpy.wait(2000));
+    QVERIFY(client.isRestartScheduled());
+    client.syncDocument(wsFile, QStringLiteral("int x = 3;\n"));
+    QVERIFY(!client.isRunning());  // Must still be waiting for backoff timer.
+    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() != wsPid, 1500);
+    QVERIFY(client.isDocumentOpen(wsFile));
+    client.shutdown();
 }
 
 QTEST_MAIN(TestLspCoordinator)
