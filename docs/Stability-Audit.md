@@ -1,8 +1,8 @@
 # GridLock Stability & Dependency Audit
 
-**Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
+**Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `14c0656`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `72df180` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 24 Completed (`[x]`) | 1 Open Item (`[ ]`)** (`0 High`, `1 Medium`, `0 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 14 Completed (`[x]`) | 1 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`6` completed, `0` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 61 Completed (`[x]`) | 2 Remaining (`[ ]`)**. `0` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `PointerGraphLayout.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `14c0656` + Phase 1/2/3 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 25 Completed (`[x]`) | 0 Open Items (`[ ]`)** (`0 High`, `0 Medium`, `0 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 14 Completed (`[x]`) | 1 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`6` completed, `0` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 62 Completed (`[x]`) | 1 Remaining (`[ ]`)**. `0` C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `PointerGraphLayout.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -13,11 +13,11 @@
 | **High** | **GDB/MI Parsing** | Resolved (`37dc8fe`) | Non-balanced regex `\{([^{}]+)\}` for `201^done,variables=[...]` and `[^}]*` inside `*stopped` `frame={...}` replaced with quote- and escape-aware balanced-delimiter scanning (`gridlock::mi::*`) | `src/core/hpc/gdb/GdbMiParser.hpp`, `src/core/hpc/gdb/GdbMiParser.cpp` |
 | **High** | **MPI Launch & Env** | Resolved (`c7b8c03`, `6f3bf47`, `af9dd81`) | Unconditional `/usr/lib64/openmpi/lib` prepend fixed (`c7b8c03`), implementation-aware MPI launcher flags (`6f3bf47`), dead-PID `/tmp/gridlock_mi_*` FIFO sweep, multi-node hostfile/Slurm FIFO guard, and current-UID `/dev/shm/psm3_shm.*` cleanup + `FI_PROVIDER=tcp` guidance landed (`af9dd81`) | `src/core/hpc/gdb/MpiLauncherCommandBuilder.hpp`, `src/core/hpc/system/HpcIpcCleaner.hpp`, `src/core/hpc/gdb/GdbRankCoordinator.cpp`, `src/ui/dialogs/project/ProjectWizard.cpp` |
 | **High** | **Build / Qt6 Deps** | Resolved (`6e94b58`, `504432c`) | Pruned unused `Qt6::Qml` / `Qt6::OpenGLWidgets`, moved `Qt6::Test` to test targets, gated `Qt6::Svg` (`-Dsvg=auto`, `6e94b58`) and `Qt6::Sql` (`-Dsql=auto`, `504432c`), fixed `Qt-Advanced-Stylesheets` include flag, and made `mpicc`/`mpicxx` tutorials optional | `meson.build`, `meson_options.txt`, `src/ui/dialogs/graph/PointerGraphDialog.cpp`, `src/core/managers/DocsetManager.cpp` |
-| **High** | **LSP & DAP Framing** | Resolved (`8cb4033`, `330bded`, `d0c254e`) | Shared bounded `JsonRpcFramer` (`16 MiB` frame / `32 MiB` buffer caps, `Content-Length: 0` guard), `compile_commands.json` auto-discovery, opt-in `GRIDLOCK_DAP_TRACE` (`8cb4033`), full LSP client consolidation (`LspCoordinator` retired into `ClangdLspClient`, `330bded`), bounded `clangd` crash-restart exponential backoff & circuit breaker, pre-launch `lldb-dap` executable verification, and per-request DAP timeout expiration (`d0c254e`) landed | `src/core/utils/JsonRpcFramer.hpp`, `src/core/utils/ClangdLspClient.cpp`, `src/core/utils/ClangdLspNavigation.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
-| **Medium** | **Slurm & Teardown** | Resolved | Non-blocking detached `scancel` landed in `DapCoordinator` and `LocalSlurmBackend::~LocalSlurmBackend()` (`c7b8c03`), plus `.gridlock/slurm_staging/` pruning (retaining `10` newest) and simultaneous `QTcpServer` `127.0.0.1:0` ephemeral local port probing for SSH `-L` forwards | `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
-| **Medium** | **GDB/MI Boundary Leakage** | Resolved (`e7f485d`, `8db875a`) | Out-of-parser raw MI commands/scraping eliminated across `DeadlockAnalyzer`, `PluginHostBridge`, and `DebugCommands` (`e7f485d`), and `*stopped` frame filtering hardened so stripped, OpenMP, and Fortran/Odin/Zig stops pause in `DisassemblyView` (`8db875a`) | `src/core/hpc/gdb/GdbMiParser.hpp`, `src/core/hpc/gdb/GdbMiParser.cpp`, `src/ui/MainWindowExecution.cpp` |
+| **High** | **LSP & DAP Framing** | Resolved (`8cb4033`, `330bded`, `d0c254e`) | Shared bounded `JsonRpcFramer` (`16 MiB` frame / `32 MiB` buffer caps, `Content-Length: 0` guard), `compile_commands.json` auto-discovery, opt-in `GRIDLOCK_DAP_TRACE` (`8cb4033`), full LSP client consolidation (`LspCoordinator` retired into `ClangdLspClient`, `330bded`), bounded `clangd` crash-restart exponential backoff & circuit breaker, pre-launch `lldb-dap` executable verification, and per-request DAP timeout expiration (`d0c254e`) landed | `src/core/utils/JsonRpcFramer.hpp`, `src/core/lsp/ClangdLspClient.cpp`, `src/core/lsp/ClangdLspNavigation.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
+| **Medium** | **Slurm & Teardown** | Resolved (`c7b8c03`, `0e69d04`) | Non-blocking detached `scancel` landed in `DapCoordinator` and `LocalSlurmBackend::~LocalSlurmBackend()` (`c7b8c03`), plus `.gridlock/slurm_staging/` pruning (retaining `10` newest) and simultaneous `QTcpServer` `127.0.0.1:0` ephemeral local port probing for SSH `-L` forwards (`0e69d04`) | `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/core/hpc/dap/DapCoordinator.cpp` |
+| **Medium** | **GDB/MI Boundary Leakage** | Resolved (`e7f485d`, `8db875a`, `f68ce23`) | Out-of-parser raw MI commands/scraping eliminated across `DeadlockAnalyzer`, `PluginHostBridge`, `DebugCommands` (`e7f485d`), and `VariableTreeModel` (`f68ce23`), and `*stopped` frame filtering hardened so stripped, OpenMP, and Fortran/Odin/Zig stops pause in `DisassemblyView` (`8db875a`) | `src/core/hpc/gdb/GdbMiParser.hpp`, `src/core/hpc/gdb/GdbMiParser.cpp`, `src/ui/mainwindow/MainWindowExecution.cpp` |
 | **Medium** | **Plugin C ABI Boundary** | Resolved (`0a878d3`) | Added `try/catch` exception firewalls across all plugin lifecycle calls, bounded `struct_size` + `reserved_flags == 0` validation, and automatic per-plugin `alloc_bytes` leak reclamation | `src/core/plugins/PluginManager.cpp`, `src/core/plugins/PluginHostBridge.hpp` |
-| **Medium** | **Complexity Ceiling** | Resolved (`8cb4033`, `330bded`, `8db875a`, `f1a535c`, `f68ce23`) | All `11` of `11` baseline `>= 800`-line files reduced below the `800`-line ceiling (`PointerGraphLayout.cpp`, `ClangdLspClient.cpp`, `SourceCodeView.hpp`, `test_ui_aux.cpp`, `test_ui.cpp`, `ClangdLspNavigation.cpp`, `DisassemblyAnalysis.cpp`, `test_coordinator.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `ProjectSettingsDialog.cpp`); `0` C++ files remain above `800` lines | See Section 2 Watchlist |
+| **Medium** | **Complexity Ceiling** | Resolved (`8cb4033`, `330bded`, `8db875a`, `f1a535c`, `e24bca0`, `444b8a1`, `aeefa13`, `f68ce23`, `47a84e9`) | All `11` of `11` baseline `>= 800`-line files reduced below the `800`-line ceiling (`PointerGraphLayout.cpp`, `ClangdLspClient.cpp`, `SourceCodeView.hpp`, `test_ui_aux.cpp`, `test_ui.cpp`, `ClangdLspNavigation.cpp`, `DisassemblyAnalysis.cpp`, `test_coordinator.cpp`, `VariableTreeModel.cpp`, `ThemeManager.cpp`, `ProjectSettingsDialog.cpp`); `0` C++ files remain above `800` lines | See Section 2 Watchlist |
 | **Low** | **Docs vs. `--nx` Mismatch** | Resolved (`6a55e39`, `baf2a79`) | Misleading `.gdbinit` preservation claim removed from `README.md` (`6a55e39`) and opt-in **Preferences -> Debugger** checkbox (`loadUserGdbInit`, default `false`) added to control `--nx` via `GdbRankCoordinator::buildGdbBaseArgs` (`baf2a79`) | `src/core/hpc/gdb/GdbRankCoordinator.cpp`, `src/ui/dialogs/preferences/DebuggerSettingsPage.cpp`, `README.md` |
 
 ---
@@ -30,51 +30,61 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 | Lines | File | Status / Recommended Decomposition |
 | :---: | :--- | :--- |
-| ~~921~~ **355** | `src/ui/dialogs/graph/PointerGraphLayout.cpp` | **Resolved**: extracted `PointerGraphNodeItem` card rendering, slot hit-testing, and context menus into `src/ui/dialogs/graph/PointerGraphNodeItem.{hpp,cpp}` |
-| ~~907~~ **787** | `src/core/lsp/ClangdLspClient.cpp` | **Resolved (`8cb4033`, `330bded`, `d0c254e`)**: extracted `JsonRpcFramer.hpp` and `ClangdLspScopeAnalyzer.hpp`, unified `LspCoordinator` lifecycle, added crash-restart backoff, and relocated to `src/core/lsp/` |
-| ~~880~~ **651** | `src/ui/views/SourceCodeView.hpp` | **Resolved**: extracted `SourceCodeTypes.hpp` and out-of-line gutter/diff/breakpoint helpers into `SourceCodeViewGutter.cpp` |
-| ~~865~~ **758** | `tests/ui/test_ui_aux.cpp` | **Resolved**: extracted build-preflight, toolbar, and progressive-disclosure workflow tests into `tests/ui/test_ui_workflows.cpp` |
-| ~~857~~ **797** | `tests/ui/test_ui.cpp` | **Resolved**: extracted workflow test cases into `tests/ui/test_ui_workflows.cpp` |
-| ~~854~~ **686** | `src/core/lsp/ClangdLspNavigation.cpp` | **Resolved (`330bded`)**: extracted stateless path, hover markdown, `WorkspaceEdit`, and lexical helpers into `ClangdLspTextHelpers.hpp` and relocated to `src/core/lsp/` |
-| ~~836~~ **435** | `src/ui/views/DisassemblyAnalysis.cpp` | **Resolved (`aeefa13`)**: moved startup listing and CFG viewport alignment helpers to `DisassemblyView.cpp` and extracted stateless line normalization and basic-block CFG partitioning into `src/ui/views/DisassemblyCfgBuilder.{hpp,cpp}` |
-| ~~833~~ **770** | `tests/hpc/test_coordinator.cpp` | **Resolved (`8db875a`)**: compacted verbose boilerplate below the `800`-line ceiling while adding stripped/OpenMP/Fortran/`solib-event` stop coverage |
-| ~~813~~ **590** | `src/core/models/VariableTreeModel.cpp` | **Resolved**: routed GDB varobj responses through `GdbMiParser` and `IBackendCoordinator` signals and extracted `VariableFormatters.hpp` |
-| ~~811~~ **198** | `src/core/managers/ThemeManager.cpp` | **Resolved**: extracted built-in theme palettes, metadata, and QSS overlay templates into `src/core/managers/ThemePalettes.{hpp,cpp}` |
-| ~~807~~ **423** | `src/ui/dialogs/project/ProjectSettingsDialog.cpp` | **Resolved (`f1a535c`)**: unbundled `NewProjectDialog` and `AboutDialog` into dedicated files and removed the superseded duplicate `AttachProcessDialog` |
+| ~~921~~ **320** | `src/ui/dialogs/graph/PointerGraphLayout.cpp` | **Resolved (`47a84e9`)**: extracted `PointerGraphNodeItem` card rendering, slot hit-testing, and context menus into `src/ui/dialogs/graph/PointerGraphNodeItem.{hpp,cpp}` |
+| ~~907~~ **750** | `src/core/lsp/ClangdLspClient.cpp` | **Resolved (`8cb4033`, `330bded`, `d0c254e`, `e24bca0`)**: extracted `JsonRpcFramer.hpp` and `ClangdLspScopeAnalyzer.hpp`, unified `LspCoordinator` lifecycle, added crash-restart backoff, and relocated to `src/core/lsp/` |
+| ~~880~~ **654** | `src/ui/views/SourceCodeView.hpp` | **Resolved (`e24bca0`)**: extracted `SourceCodeTypes.hpp` and out-of-line gutter/diff/breakpoint helpers into `SourceCodeViewGutter.cpp` |
+| ~~865~~ **779** | `tests/ui/test_ui_aux.cpp` | **Resolved (`444b8a1`)**: extracted build-preflight, toolbar, and progressive-disclosure workflow tests into `tests/ui/test_ui_workflows.cpp` |
+| ~~857~~ **797** | `tests/ui/test_ui.cpp` | **Resolved (`444b8a1`, `de5d0ec`)**: extracted workflow test cases into `tests/ui/test_ui_workflows.cpp` |
+| ~~854~~ **686** | `src/core/lsp/ClangdLspNavigation.cpp` | **Resolved (`330bded`, `e24bca0`)**: extracted stateless path, hover markdown, `WorkspaceEdit`, and lexical helpers into `ClangdLspTextHelpers.hpp` and relocated to `src/core/lsp/` |
+| ~~836~~ **455** | `src/ui/views/DisassemblyAnalysis.cpp` | **Resolved (`aeefa13`, `47a84e9`)**: moved startup listing and CFG viewport alignment helpers to `DisassemblyView.cpp` and extracted stateless line normalization and basic-block CFG partitioning into `src/ui/views/DisassemblyCfgBuilder.{hpp,cpp}` |
+| ~~833~~ **762** | `tests/hpc/test_coordinator.cpp` | **Resolved (`8db875a`, `26b8795`)**: compacted verbose boilerplate below the `800`-line ceiling while adding stripped/OpenMP/Fortran/`solib-event` stop coverage |
+| ~~813~~ **590** | `src/core/models/VariableTreeModel.cpp` | **Resolved (`7713cfe`, `f68ce23`)**: routed GDB varobj responses through `GdbMiParser` and `IBackendCoordinator` signals and extracted `VariableFormatters.hpp` |
+| ~~811~~ **198** | `src/core/managers/ThemeManager.cpp` | **Resolved (`f68ce23`)**: extracted built-in theme palettes, metadata, and QSS overlay templates into `src/core/managers/ThemePalettes.{hpp,cpp}` |
+| ~~807~~ **477** | `src/ui/dialogs/project/ProjectSettingsDialog.cpp` | **Resolved (`f1a535c`)**: unbundled `NewProjectDialog` and `AboutDialog` into dedicated files and removed the superseded duplicate `AttachProcessDialog` |
 
 ### Files Approaching the Ceiling (`650` to `799` Lines: Current Watchlist)
 
 | Lines | File | Category |
 | :---: | :--- | :--- |
-| 798 | `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp` | Caution (2 lines below ceiling) |
-| 796 | `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp` | Caution |
+| 798 | `tests/hpc/test_mi_parser.cpp` | Caution (2 lines below ceiling) |
+| 797 | `tests/ui/test_ui_workflows.cpp` | Caution |
+| 797 | `tests/ui/test_ui.cpp` | Caution |
+| 797 | `tests/ui/test_ui_capture.cpp` | Caution |
+| 796 | `tests/ui/test_ui_cohesion.cpp` | Caution |
+| 795 | `tests/ui/test_ui_plugins.cpp` | Caution |
 | 795 | `tests/core/test_plugin_manager.cpp` | Caution |
-| 793 | `tests/ui/test_ui_cohesion.cpp` | Caution |
-| 792 | `tests/ui/test_ui_debugger.cpp` | Caution |
+| 795 | `src/ui/dialogs/preferences/PluginSettingsPage.cpp` | Caution |
+| 793 | `tests/ui/test_ui_viz_and_ux.cpp` | Caution |
+| 793 | `tests/ui/test_ui_debugger.cpp` | Caution |
+| 793 | `src/ui/mainwindow/MainWindowPlugins.cpp` | Caution |
+| 792 | `src/ui/GdbConsoleWidget.cpp` | Caution |
+| 792 | `src/ui/dialogs/graph/PointerGraphDialog.cpp` | Caution |
 | 790 | `tests/core/test_plugin_abi.cpp` | Caution |
-| 790 | `src/ui/dialogs/preferences/PluginSettingsPage.cpp` | Caution |
-| 787 | `src/ui/MainWindowPlugins.cpp` | Caution |
-| 787 | `src/core/utils/ClangdLspClient.cpp` | Caution |
-| 784 | `tests/ui/test_ui_viz_and_ux.cpp` | Caution |
+| 790 | `src/ui/mainwindow/MainWindow.cpp` | Caution |
+| 790 | `src/ui/dialogs/debugger/AttachProcessDialog.cpp` | Caution |
 | 784 | `src/core/plugins/PluginHostBridge.cpp` | Caution |
-| 783 | `src/ui/dialogs/debugger/AttachProcessDialog.cpp` | Caution |
-| 782 | `tests/ui/test_ui_capture.cpp` | Caution |
+| 782 | `src/ui/mainwindow/MainWindowToolbar.cpp` | Caution |
 | 781 | `src/core/plugins/PluginInstaller.cpp` | Caution |
 | 780 | `src/core/plugins/PluginManager.cpp` | Caution |
-| 770 | `tests/hpc/test_coordinator.cpp` | Watch |
-| 765 | `src/core/hpc/system/LocalSlurmBackend.cpp` | Watch |
-| 760 | `tests/ui/test_ui_plugins.cpp` | Watch |
-| 759 | `src/ui/dialogs/graph/PointerGraphDialog.cpp` | Watch |
-| 729 | `src/ui/GdbConsoleWidget.cpp` | Watch |
-| 720 | `src/ui/MainWindowToolbar.cpp` | Watch |
+| 779 | `tests/ui/test_ui_aux.cpp` | Watch |
+| 778 | `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp` | Watch |
+| 762 | `tests/hpc/test_coordinator.cpp` | Watch |
+| 762 | `src/ui/mainwindow/MainWindowBuild.cpp` | Watch |
+| 750 | `src/core/lsp/ClangdLspClient.cpp` | Watch |
+| 746 | `tests/core/test_config.cpp` | Watch |
+| 739 | `src/ui/dialogs/search/CommandPaletteDialog.cpp` | Watch |
+| 703 | `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp` | Watch |
 | 696 | `include/gridlock/plugin_api.h` | Frozen ABI Header (do not split) |
-| 686 | `src/core/utils/ClangdLspNavigation.cpp` | Watch |
-| 681 | `tests/core/test_config.cpp` | Watch |
-| 676 | `src/ui/MainWindowBuild.cpp` | Watch |
+| 687 | `src/ui/widgets/ReferenceManualWidget.cpp` | Watch |
+| 686 | `src/core/lsp/ClangdLspNavigation.cpp` | Watch |
+| 682 | `src/core/hpc/system/LocalSlurmBackend.cpp` | Watch |
+| 678 | `src/ui/EditorTabManager.cpp` | Watch |
 | 674 | `tests/hpc/test_lsp.cpp` | Watch |
-| 672 | `src/ui/widgets/ReferenceManualWidget.cpp` | Watch |
+| 672 | `src/ui/dialogs/preferences/HpcSettingsPages.cpp` | Watch |
+| 665 | `src/ui/dialogs/plotter/ArrayPlotDialog.cpp` | Watch |
+| 659 | `src/core/hpc/gdb/GdbRankCommands.cpp` | Watch |
+| 654 | `src/ui/views/SourceCodeView.hpp` | Watch |
 | 654 | `src/core/plugins/PluginManifest.cpp` | Watch |
-| 652 | `src/ui/MainWindowDocks.cpp` | Watch |
 
 ---
 
@@ -103,7 +113,7 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Added `HpcIpcCleaner` (`src/core/hpc/system/HpcIpcCleaner.hpp`) and wired dead-PID `/tmp/gridlock_mi_<pid>_*` sweeping (`kill(pid, 0)` / `ESRCH`) into `GdbRankCoordinator` startup and pre-launch, gated multi-node hostfile (`--hostfile` / `-f` with remote hosts) and multi-node Slurm (`SLURM_NNODES > 1`) launches with an actionable warning steering users to `gdbserver --multi` / `LocalSlurmBackend`, added current-UID `/dev/shm/psm3_shm.*` reclamation via **Tools -> Clean Stale HPC Shared Memory (`/dev/shm/psm3_shm.*`)...**, and documented PSM3 / `FI_PROVIDER=tcp` cleanup in `docs/MPI-Diagnostics-and-HPC-Analysis.md`.
 - [x] **Make `DapCoordinator` and `LocalSlurmBackend` destructor Slurm cancellation non-blocking** (Completed in `c7b8c03`):
   - Replaced blocking `QProcess::execute("scancel", ...)` in `src/core/hpc/dap/DapCoordinator.cpp` with `DapCoordinator::cancelSlurmJobDetached(...)` (`QProcess::startDetached`), and updated `LocalSlurmBackend::~LocalSlurmBackend()` in `src/core/hpc/system/LocalSlurmBackend.cpp` to dispatch detached `scancel` when `m_activeJobId > 0` on destructor teardown.
-- [x] **Remaining `LocalSlurmBackend` staging cleanup & SSH port probing** (Completed):
+- [x] **Remaining `LocalSlurmBackend` staging cleanup & SSH port probing** (Completed in `0e69d04`):
   - Added `LocalSlurmBackend::pruneOldStagingDirectories(..., 10)` (pruning stale per-job staging directories and `.sbatch`/nodelist files beyond the `10` newest) and `LocalSlurmBackend::allocateEphemeralLocalPorts(int count)` (simultaneous `QTcpServer` binds on `127.0.0.1:0` wired into SSH `-L` tunnel setup in `finalizeAttachTargets()`), verified by `TestConfig::testSessionMergeConfirmQuitAndSlurmHardening`.
 
 ### 3.3 LSP / DAP & External Tool Integration
@@ -149,17 +159,17 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 | Area | Current Verified Coverage | Remaining Regression Gaps |
 | :--- | :--- | :--- |
-| **GDB/MI Parser** | `test_mi_parser.cpp`, `test_coordinator.cpp`, `test_advanced_features.cpp`, and `test_ui_cohesion.cpp` cover MI3 records, ROCm lanes, Fortran helpers, GDB 14+ nested `{...}` pretty-printers, multi-arg `*stopped` frames, truncated MI inputs (`37dc8fe`), `GdbMiTranscriptRecorder` ring-buffer/redaction (`0a878d3`), coordinator-routed deadlock/plugin/SIGFPE MI flows (`e7f485d`), and stripped/OpenMP/Fortran/Odin/Zig frame-stop pauses with `DisassemblyView` fallback and `solib-event` auto-continue (`8db875a`) | Real golden captures from GDB 12/14/16, `ifx`, and `rocgdb` |
-| **MPI & Slurm Launchers** | `test_config.cpp`, `test_mi_parser.cpp`, `test_dap_lifecycle.cpp`, `test_ui_cohesion.cpp`, `test_ui_capture.cpp`, and `test_ui_plugins.cpp` cover offline `sbatch`/`squeue`/`scontrol`/`scancel` shims, `resolveMpiLdLibraryPath` preservation, detached `DapCoordinator` `scancel`, `LocalSlurmBackend` destructor `scancel` (`c7b8c03`), `MpiLauncherCommandBuilder` OpenMPI / PRRTE / MPICH Hydra / Intel MPI / Custom classification and flag translation (`6f3bf47`), and dead-PID FIFO sweep + multi-node guard + current-UID PSM3 SHM cleanup (`af9dd81`) | SSH `-L` local port collision fallback & `.gridlock/slurm_staging/` pruning |
+| **GDB/MI Parser** | `test_mi_parser.cpp`, `test_coordinator.cpp`, `test_advanced_features.cpp`, and `test_ui_cohesion.cpp` cover MI3 records, ROCm lanes, Fortran helpers, GDB 14+ nested `{...}` pretty-printers, multi-arg `*stopped` frames, truncated MI inputs (`37dc8fe`), `GdbMiTranscriptRecorder` ring-buffer/redaction (`0a878d3`), coordinator-routed deadlock/plugin/SIGFPE/varobj MI flows (`e7f485d`, `f68ce23`), stripped/OpenMP/Fortran/Odin/Zig frame-stop pauses with `DisassemblyView` fallback and `solib-event` auto-continue (`8db875a`), and golden MI3 transcript replay (`0e69d04`) | None for core MI3 parser & golden transcript replay |
+| **MPI & Slurm Launchers** | `test_config.cpp`, `test_mi_parser.cpp`, `test_dap_lifecycle.cpp`, `test_ui_cohesion.cpp`, `test_ui_capture.cpp`, and `test_ui_plugins.cpp` cover offline `sbatch`/`squeue`/`scontrol`/`scancel` shims, `resolveMpiLdLibraryPath` preservation, detached `DapCoordinator` `scancel`, `LocalSlurmBackend` destructor `scancel` (`c7b8c03`), `MpiLauncherCommandBuilder` OpenMPI / PRRTE / MPICH Hydra / Intel MPI / Custom classification and flag translation (`6f3bf47`), dead-PID FIFO sweep + multi-node guard + current-UID PSM3 SHM cleanup (`af9dd81`), and `.gridlock/slurm_staging/` pruning + simultaneous ephemeral `QTcpServer` SSH `-L` port probing (`0e69d04`) | None for core MPI/Slurm launcher & port lifecycle |
 | **LSP & DAP Transport** | `test_lsp.cpp`, `test_dap_parser.cpp`, and `test_dap_lifecycle.cpp` cover `Content-Length: 0` recovery, split/back-to-back frames, oversized frame & rolling-buffer caps, `compile_commands.json` precedence, `GRIDLOCK_DAP_TRACE` gating (`8cb4033`), unified `ClangdLspClient` single-process lifecycle (`330bded`), crash-restart exponential backoff & circuit-breaker recovery, pre-launch `lldb-dap` executable verification, and DAP per-request timeout expiration (`d0c254e`) | None for core transport & lifecycle resilience |
 | **C ABI Plugins** | `test_plugin_abi.cpp`, `test_plugin_manager.cpp`, and `test_ui_plugins.cpp` cover ABI layout locks, SHA-256 trust, verifier leaks, oversized `struct_size`, nonzero `reserved_flags`, throwing `init`/lifecycle/shutdown callbacks, and leaked `alloc_bytes` auto-reclamation (`0a878d3`) | None for core ABI v1.0 boundary safety |
-| **Build Matrix** | Default local build verified with full Qt6 + `qtermwidget6` + `mpif90`, plus pruned `Qml`/`OpenGLWidgets`/`Test` (`6e94b58`) and minimal headless build (`-Dsql=disabled -Dsvg=disabled -Dqtermwidget=disabled`, `504432c`) passing all 24 suites | CI matrix job testing minimal HPC configuration (`-Dsql=disabled -Dsvg=disabled -Dqtermwidget=disabled`, no `mpicc`/`mpicxx`/`mpif90`) |
+| **Build Matrix** | Default local build verified with full Qt6 + `qtermwidget6` + `mpif90`, plus pruned `Qml`/`OpenGLWidgets`/`Test` (`6e94b58`), minimal headless build (`-Dsql=disabled -Dsvg=disabled -Dqtermwidget=disabled`, `504432c`), and `.github/workflows/ci.yml` enforcing minimal-HPC headless builds and the `< 800`-line C++ complexity gate (`0e69d04`) | None for minimal-HPC CI matrix & `< 800`-line gate |
 
 ### Recommended Diagnostic & PR Gate Improvements
 
 - [x] **Sanitized MI Session Trace Export** (Completed in `0a878d3`): Implemented `GdbMiTranscriptRecorder` (`4,096` lines / `2 MiB` ring buffer), deterministic path/user/host/env redaction, **Tools -> Export Sanitized GDB/MI Trace...**, and `--export-mi-trace <file>` so cluster users can attach reproducible bug reports across GDB 12/14/16+, OpenMPI, MPICH, and Slurm versions.
 - [x] **Contributor & PR Gate Policy (`CONTRIBUTING.md`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`)** (Completed in `0e7658b`): Documented the reproducer-first sanitized GDB/MI trace policy for unreproducible cluster/hardware bugs, mandatory failing-before / passing-after regression tests (`QT_QPA_PLATFORM=offscreen meson test`), `< 800`-line C++ file ceiling, and frozen `include/gridlock/plugin_api.h` compatibility rules.
-- [x] **Golden GDB/MI Fixture Test Suite (`tests/hpc/fixtures/`) & Minimal-HPC CI Matrix** (Completed):
+- [x] **Golden GDB/MI Fixture Test Suite (`tests/hpc/fixtures/`) & Minimal-HPC CI Matrix** (Completed in `0e69d04`):
   - Added sanitized golden GDB/MI3 replay transcripts under `tests/hpc/fixtures/` (`gdb14_libstdcxx_locals.mi`, `gfortran_ifx_openmp_stop.mi`, `rocgdb_amdgpu_lanes.mi`) verified by `TestMiParser::testGoldenMiFixtureReplay`.
   - Added `.github/workflows/ci.yml` enforcing the `minimal-hpc-headless` build (`-Dsql=disabled -Dsvg=disabled -Dqtermwidget=disabled` + `readelf -d` `DT_NEEDED` check + headless `meson test`) and PR `< 800`-line C++ complexity gate.
 
@@ -168,7 +178,7 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **24 Completed (`[x]`) | 1 Open Finding (`[ ]`)** across 5 subsystem categories (**0 High**, **1 Medium**, **0 Low**).
+**Summary:** **25 Completed (`[x]`) | 0 Open Findings (`[ ]`)** across 5 subsystem categories (**0 High**, **0 Medium**, **0 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -176,58 +186,58 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 | **5.2 Docks, Tabs & Focus** | 0 | 0 | 0 | **0** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 0 | 0 | **0** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
-| **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **0** | **1** | **0** | **1** |
+| **5.5 Core Lifecycle & File Size Watchlist** | 0 | 0 | 0 | **0** |
+| **Total** | **0** | **0** | **0** | **0** |
 
 ---
 
 ### 5.1 Toolbar & Action Persistence
 
-- [x] **[High] Prevent completely empty `MainToolbar` layouts and decoupled Binary navigation buttons in toolbar customization** (Completed):
+- [x] **[High] Prevent completely empty `MainToolbar` layouts and decoupled Binary navigation buttons in toolbar customization** (Completed in `51a645d`):
   - Replaced the `if/else` token chain in `src/ui/mainwindow/MainWindowToolbar.cpp` with a declarative `ToolbarActionRegistry` (`id -> ToolbarActionEntry`) supporting canonical and hierarchical action IDs, safe `QWidgetAction` detachment across `QToolBar::clear()`, and dynamic plugin action slot re-plugging via `MainWindow::rebuildToolsPluginsMenu()`.
   - Added an explicit `"address_nav"` token (`Binary Address Navigation`: `m_navBackTbAct`, `m_navForwardTbAct`, `m_seekBarTbAct`) to `ConfigManager::defaultToolbarLayout()`, `normalizeToolbarTokens()`, and `ToolbarSettingsPage`, decoupling Binary navigation controls from `"search_everywhere"`.
   - Required at least one real control token (`kKnownControls`) in `normalizeToolbarTokens()` (`src/core/managers/ConfigManagerToml.cpp`, returning `{}` so `setToolbarLayout()` falls back to `defaultToolbarLayout()` when only spacers/separators are passed) and updated `ToolbarSettingsPage` (`src/ui/dialogs/preferences/ToolbarSettingsPage.{hpp,cpp}`) with a KDE-style dual-pane `Available Actions` / `Current Toolbar` UI that disables `Remove` when only one real control remains.
 
-- [x] **[Medium] Restore toolbar row break in `Reset Toolbars` and remove vertical-docking `setFixedHeight` collapse** (Completed):
+- [x] **[Medium] Restore toolbar row break in `Reset Toolbars` and remove vertical-docking `setFixedHeight` collapse** (Completed in `51a645d`):
   - Replaced `toolbar->setFixedHeight(32)` in `src/ui/mainwindow/MainWindowToolbar.cpp` with `setMinimumHeight(28)` / `setMaximumHeight(32)` updated dynamically on `QToolBar::orientationChanged` (`32 px` max height when `Qt::Horizontal`, `QWIDGETSIZE_MAX` when `Qt::Vertical`), and restricted `AddressNavToolbar` to `Qt::TopToolBarArea | Qt::BottomToolBarArea`.
   - Updated `Reset Toolbars` (`registerViewMenuToolbarAndDockActions()`) to remove and re-add `MainToolbar`, insert `addToolBarBreak(Qt::TopToolBarArea)`, and re-add `AddressNavToolbar` on its dedicated second row.
 
-- [x] **[Medium] Fix startup `restoreState()` / perspective clobbering and double `rebuildToolbarFromLayout()` pass** (Completed):
+- [x] **[Medium] Fix startup `restoreState()` / perspective clobbering and double `rebuildToolbarFromLayout()` pass** (Completed in `3b0c2a9`):
   - Created `m_perspSourceBtn..m_perspMpiBtn` (`m_perspActs`) directly inside `MainWindow::setupToolbar()` (`src/ui/mainwindow/MainWindowToolbar.cpp`) before calling `rebuildToolbarFromLayout()`, and removed the duplicate perspective button construction from `MainWindowCohesion.cpp` and the second startup `rebuildToolbarFromLayout()` call from `registerViewMenuToolbarAndDockActions()`.
   - Constructed `m_pluginReportDock` inside `MainWindow::setupDocks()` (`src/ui/mainwindow/MainWindowWorkspace.cpp`) and called `initializePluginSubsystem()` before `restoreState()` in `MainWindow::MainWindow()` (`src/ui/mainwindow/MainWindow.cpp`) so `MainWindow/State_v9` restores `PluginReportDock` cleanly.
   - Persisted `MainWindow/Perspective_v9` in `MainWindow::closeEvent()` (`src/ui/mainwindow/MainWindowLifecycle.cpp`) and skipped calling `setWorkspacePerspective("Source")` on startup when `MainWindow/State_v9` is restored, preserving custom `MasterHorizontalSplitter` / `MainVerticalSplitter` sizes and dock visibilities, verified by `TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence`.
 
-- [x] **[Low] Replace brittle `&View` mnemonic text match in `registerViewMenuToolbarAndDockActions()`** (Completed):
+- [x] **[Low] Replace brittle `&View` mnemonic text match in `registerViewMenuToolbarAndDockActions()`** (Completed in `72df180`):
   - Stored `QMenu* m_viewMenu = nullptr;` on `MainWindow` (`src/ui/mainwindow/MainWindow.hpp`) with `m_viewMenu->setObjectName(QStringLiteral("menuView"))` in `MainWindow::setupMenu()` (`src/ui/mainwindow/MainWindow.cpp`) and resolved `viewMenu` directly via `m_viewMenu` / `findChild<QMenu*>("menuView")` (with mnemonic-stripped fallback and idempotent rebuild cleanup) in `registerViewMenuToolbarAndDockActions()` (`src/ui/mainwindow/MainWindowToolbar.cpp`), verified by `TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence`.
 
-- [x] **[Low] Provide vector/font fallback when `Symbols Nerd Font` is absent in `PreferencesDialog` sidebar** (Completed):
+- [x] **[Low] Provide vector/font fallback when `Symbols Nerd Font` is absent in `PreferencesDialog` sidebar** (Completed in `72df180`):
   - Checked `QFontDatabase::hasFamily(QStringLiteral("Symbols Nerd Font"))` and `QFontMetrics::inFontUcs4(...)` in `PreferencesDialog::syncCategoryTreeChrome()` (`src/ui/dialogs/preferences/PreferencesDialog.cpp`) before rasterizing Private Use Area glyphs, falling back to crisp `16x16` `QPainter` geometric vector strokes for all 11 category items (`0..10`) and mirroring icons in `PreferencesDialog::refreshSidebarIcons()` (`src/ui/dialogs/preferences/PreferencesDialogChrome.cpp`), verified by `TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence`.
 
 ---
 
 ### 5.2 Docks, Tabs & Focus
 
-- [x] **[High] Guard unsaved editor buffers across workspace switches, split re-orientation, and plugin self-restart** (Completed):
+- [x] **[High] Guard unsaved editor buffers across workspace switches, split re-orientation, and plugin self-restart** (Completed in `1e83582`):
   - Gated `MainWindow::switchWorkspaceDirectory()` (`src/ui/mainwindow/MainWindowBuild.cpp`), `MainWindowPlugins.cpp` (`restartBtn`), and `PluginSettingsPage::triggerRestartNow()` with `confirmCloseAllModifiedTabs()`.
   - Updated `EditorTabManager::splitEditor()` (`src/ui/EditorTabManager.cpp`) to prompt via `promptUnsavedDecision()` before replacing a modified `m_secondaryEditorView` and to seed companion/split views from any already-open primary tab's in-memory text and modified state instead of stale disk bytes, with headless UI regression coverage in `TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart`.
 
-- [x] **[High] Auto-save or prompt on modified editor tabs before `Build Target` / `Run Target` compilation** (Completed):
+- [x] **[High] Auto-save or prompt on modified editor tabs before `Build Target` / `Run Target` compilation** (Completed in `470d2e9`):
   - Added `MainWindow::flushModifiedEditorsBeforeBuild()` (`src/ui/mainwindow/MainWindowBuild.cpp`) calling `EditorTabManager::saveAllModifiedTabs()` and aborting cleanly if any untitled or read-only modified buffer fails to save, invoked at the entry of `ensureTargetBinaryCompiled()`, `buildTargetWorkflow()`, and `rebuildTargetWorkflow()` before any mtime check or build dispatch, with headless regression coverage in `TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation`.
 
-- [x] **[Medium] Wire mid-session tabs and split panes via `sourceViewCreated` and remove duplicate Call Stack context menu** (Completed):
+- [x] **[Medium] Wire mid-session tabs and split panes via `sourceViewCreated` and remove duplicate Call Stack context menu** (Completed in `72ee26d`, `de5d0ec`):
   - Added `MainWindow::bindSourceCodeViewSignals(SourceCodeView*)` (`src/ui/mainwindow/MainWindowDebugger.cpp`, `src/ui/mainwindow/MainWindowCohesion.cpp`) connected to `EditorTabManager::sourceViewCreated` (including `m_secondaryEditorView` in `EditorTabManager::splitEditor()`) so mid-session tabs and split panes immediately wire `breakpointOptionsChanged`, `runToCursorRequested`, `jumpToLineRequested`, `breakpointEnabledToggled`, `temporaryBreakpointInserted`, `breakpointCommandsChanged`, and `sourceLineSelected`.
   - Moved `Force Early Return...` into `CallStackDockWidget::createContextMenuForRow()` via `CallStackDockWidget::forceEarlyReturnRequested(int frameLevel)` (`src/ui/docks/CallStackDockWidget.{hpp,cpp}`) and removed the duplicate external `customContextMenuRequested` lambda from `MainWindowDebugger.cpp`, with headless regression coverage in `TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu`.
 
-- [x] **[Medium] Fix dead `Alt+B` GDB shortcut, register 13 hardcoded `QShortcut`s in `ShortcutManager`, and stop Terminal key theft** (Completed):
+- [x] **[Medium] Fix dead `Alt+B` GDB shortcut, register 13 hardcoded `QShortcut`s in `ShortcutManager`, and stop Terminal key theft** (Completed in `0e496ff`):
   - Routed `debug.toggle_breakpoint` (`Alt+B`) through `ShortcutManager::EditorToggleBreakpointHook` (`view->toggleBreakpoint(view->getCurrentLineNumber())`) so `Alt+B` updates the source editor gutter, persistent breakpoints, and active GDB/DAP backend uniformly.
   - Registered all 13 standalone `MainWindow` shortcuts (`F1`, `Alt+1..8`, `Ctrl+M`, `Alt+Left/Right`, `Ctrl+Shift+F`) in `ShortcutManager::initialize()` with `existing.isMenuAction = true` on synced `QAction`s.
   - Updated `TerminalDockWidget::eventFilter()`, `MainWindow::eventFilter()`, and `ShortcutManager::handleKeyPress()` to pass plain `Ctrl+A..Z` terminal control chords (`Ctrl+B`, `Ctrl+L`, `Ctrl+P`, `Ctrl+F`, `Ctrl+M`) directly to the terminal when focused, and updated `TerminalDockWidget::clearTerminal()` to send `"\x0c"` (`m_lastClearSentFormFeed = true`), verified by `TestMainWindowUI::testAltBGdbBreakpointRegisteredShortcutsAndTerminalCtrlChords`.
 
-- [x] **[Medium] Synchronize execution PC highlights, breakpoints, inline variable ghosts, and theme reloads across all open tabs and split panes** (Completed):
+- [x] **[Medium] Synchronize execution PC highlights, breakpoints, inline variable ghosts, and theme reloads across all open tabs and split panes** (Completed in `ae35661`):
   - Added `EditorTabManager::viewsForFile(const QString&)` and `EditorTabManager::clearAllExecutionLines()`, mirrored breakpoint and visual metadata edits across sibling split panes in `EditorTabManager::wireEditorView()`, and updated `setInlineVariableValues()` / `mergeInlineVariableValue()` to synchronize all views displaying the active file or execution line.
   - Replaced single-view `highlightExecutionLine(-1)`, `getSourceCodeViewForFile()`, and `reloadStyle()` calls across `MainWindowDebugger.cpp`, `MainWindowExecution.cpp`, `MainWindowInspection.cpp`, `MainWindowLifecycle.cpp`, `MainWindowNavigation.cpp`, and `MainWindowPerspectives.cpp` with `clearAllExecutionLines()`, `viewsForFile(...)`, and `rehighlightAllTabs()`, verified by `TestMainWindowUI::testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync`.
 
-- [x] **[Medium] Clear stale `DifferentialGrid` rows, exited-session inspection views, and `VariablesDockWidget::m_lastRankStates` across session transitions** (Completed):
+- [x] **[Medium] Clear stale `DifferentialGrid` rows, exited-session inspection views, and `VariablesDockWidget::m_lastRankStates` across session transitions** (Completed in `f3b645d`):
   - Added `DifferentialGrid::resetWatchValues(int rankCount)` (`src/ui/widgets/DifferentialGrid.{hpp,cpp}`) to preserve watch expression columns while resizing rank rows and resetting column consensus buckets.
   - Updated `clearAllInspectionDocks()` (`src/ui/mainwindow/MainWindowCohesion.cpp`) to invoke `varsDock->clear()` and `diffGrid->resetWatchValues(0)`, invoked `clearAllInspectionDocks()` on natural `allExited` in `MainWindowExecution.cpp`, and cleared `VariablesDockWidget::m_lastRankStates` in `setCoordinator()` and `clear()`, verified by `TestMainWindowUI::testSessionTransitionDifferentialGridAndVariablesReset`.
 
@@ -235,30 +245,30 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 ### 5.3 Dialogs & GUI-Thread Blocking
 
-- [x] **[High] Eliminate `dlg->exec()` + `Qt::WA_DeleteOnClose` use-after-free in `Tools -> Plugins -> Manage Plugins...`** (Completed):
+- [x] **[High] Eliminate `dlg->exec()` + `Qt::WA_DeleteOnClose` use-after-free in `Tools -> Plugins -> Manage Plugins...`** (Completed in `36c5901`):
   - Replaced heap `new PreferencesDialog(this)` + `Qt::WA_DeleteOnClose` + `dlg->exec()` with stack-allocated `PreferencesDialog dlg(this); dlg.exec();` in both `src/ui/mainwindow/MainWindowPlugins.cpp` (`Tools -> Plugins -> Manage Plugins...`) and `src/ui/mainwindow/MainWindowNavigation.cpp` (`MainWindow::openPreferences()`), and added headless UI regression coverage (`TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf` in `tests/ui/test_ui_plugins.cpp`).
 
-- [x] **[High] Remove synchronous `git ls-remote`, compiler, and `mpirun --version` `QProcess::waitForFinished` freezes on the GUI thread** (Completed):
+- [x] **[High] Remove synchronous `git ls-remote`, compiler, and `mpirun --version` `QProcess::waitForFinished` freezes on the GUI thread** (Completed in `874280c`):
   - Rendered **Help -> About GridLock** (`src/ui/mainwindow/MainWindow.cpp`) immediately from compiled `Version::getString()` without spawning `git ls-remote` on the GUI thread.
   - Converted single-file target compilation (`MainWindow::ensureTargetBinaryCompiledAsync` in `src/ui/mainwindow/MainWindowBuild.cpp`) and tutorial launches (`MainWindow::onTutorialLaunchRequested` in `src/ui/mainwindow/MainWindowNavigation.cpp`) to parented async `QProcess*` pipelines with live output streaming and removed the competing duplicate compile in `buildTargetWorkflow()`.
   - Hardened `MpiLauncherCommandBuilder::detectFamilyForBinary()` (`src/core/hpc/gdb/MpiLauncherCommandBuilder.hpp`) with a thread-safe cache that only caches normal zero-exit probes (never poisoning on timeout/error) plus `warmCacheAsync()` background pre-warming in `ProjectWizard` (`src/ui/dialogs/project/ProjectWizard.cpp`), verified by `TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache`.
 
-- [x] **[High] Debounce and move `ConditionalBreakpointDialog` LSP completion and `CommandPaletteDialog` / `ProjectSettingsDialog` workspace scans off the GUI thread** (Completed):
+- [x] **[High] Debounce and move `ConditionalBreakpointDialog` LSP completion and `CommandPaletteDialog` / `ProjectSettingsDialog` workspace scans off the GUI thread** (Completed in `444b8a1`):
   - Added `ClangdLspClient::cancelRequest`, `cancelCompletionSeq`, and non-blocking `requestVirtualCompletionAsync` (`src/core/lsp/ClangdLspClient.{hpp,cpp}`), extracted `LspCompletionPopup.cpp`, and switched `ConditionalBreakpointDialog` (`src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp`) to a `100 ms` `QTimer` debounce driving async completion with `$/cancelRequest` cancellation and `QPointer` guards.
   - Added `std::atomic<uint64_t>` generation-cancellable workspace file scanning and text grep in `SearchEverywhereEngine` (`src/core/utils/SearchEverywhereEngine.{hpp,cpp}`), offloaded `CommandPaletteDialog` file indexing and `120 ms`-debounced `/text` scans onto `QtConcurrent::run` + `QFutureWatcher` (`src/ui/dialogs/search/CommandPaletteDialog.{hpp,cpp}`), and moved `ProjectSettingsDialog` recursive binary discovery onto `QtConcurrent::run` + `QFutureWatcher` (`src/ui/dialogs/project/ProjectSettingsDialog.{hpp,cpp}`), verified by `TestMainWindowUI::testAsyncSearchCancellationLspCancelAndProjectBinaries`.
 
-- [x] **[High] Fix `PreferencesDialog`, `ConditionalBreakpointDialog`, and `AttachProcessDialog` mutating live/persisted state before `Apply`/`OK` (`Cancel` rollback failure) and `SignalCatchpointDialog` / `ArrayPlotDialog` validation bugs** (Completed):
+- [x] **[High] Fix `PreferencesDialog`, `ConditionalBreakpointDialog`, and `AttachProcessDialog` mutating live/persisted state before `Apply`/`OK` (`Cancel` rollback failure) and `SignalCatchpointDialog` / `ArrayPlotDialog` validation bugs** (Completed in `a4edafc`, `34b3d1e`):
   - **Cancel Rollback & Staging (`a4edafc`):** Snapshotted active `ThemeManager` ID in `AppearanceSettingsPage` on open and **Apply** with rollback in `PreferencesDialog::reject()`, staged `KeybindingsSettingsPage` / `ShortcutItemDelegate` and `DocsetSettingsPage` edits until **Apply**/**OK**, deferred `ConditionalBreakpointDialog` `breakpointEnabledToggled` / default-scope writes until `accept()`, and restricted `AttachProcessDialog` `RemoteTargetDialogState` / `QSettings` persistence to `done(QDialog::Accepted)`, verified by `TestMainWindowUI::testDialogCancelRollbackAndApplyStaging`.
-  - **Catchpoint Safety & Real GDB Breakpoint Mapping:** Added `GdbRankCoordinator::buildSanitizedCatchpointCommand()` and `isValidSignalName()` (`src/core/hpc/gdb/GdbRankCommands.cpp`, `src/ui/dialogs/debugger/SignalCatchpointDialog.cpp`) to reject empty syscall filters, invalid regexes, control characters, and unquoted MI arguments, and tracked real per-rank GDB `bkpt.number` assignments from tokenized `^done,bkpt={...}` and `=breakpoint-created,bkpt={...,type="catchpoint"}` records so `removeCatchpoint()` deletes only real per-rank GDB IDs and never collides with user breakpoint `#1`.
-  - **64-Bit ArrayPlot Sizing & `readMemory()` Cap:** Added overflow-checked 64-bit `ArrayPlotDialog::computeCheckedPlotReadBytes()` (`src/ui/dialogs/plotter/ArrayPlotDialog.{hpp,cpp}`) enforcing a `32 MiB` live-plot cap with inline status warning, and guarded `GdbRankCoordinator::readMemory()` (`src/core/hpc/gdb/GdbMiParser.cpp`) and `sendPluginMemoryRead()` against `length <= 0` or `> 32 MiB`, verified by `TestMiParser::testCatchpointSanitizationAndRealBreakpointIds` and `TestMiParser::testArrayPlot64BitOverflowAndReadMemoryCap`.
+  - **Catchpoint Safety & Real GDB Breakpoint Mapping (`34b3d1e`):** Added `GdbRankCoordinator::buildSanitizedCatchpointCommand()` and `isValidSignalName()` (`src/core/hpc/gdb/GdbRankCommands.cpp`, `src/ui/dialogs/debugger/SignalCatchpointDialog.cpp`) to reject empty syscall filters, invalid regexes, control characters, and unquoted MI arguments, and tracked real per-rank GDB `bkpt.number` assignments from tokenized `^done,bkpt={...}` and `=breakpoint-created,bkpt={...,type="catchpoint"}` records so `removeCatchpoint()` deletes only real per-rank GDB IDs and never collides with user breakpoint `#1`.
+  - **64-Bit ArrayPlot Sizing & `readMemory()` Cap (`34b3d1e`):** Added overflow-checked 64-bit `ArrayPlotDialog::computeCheckedPlotReadBytes()` (`src/ui/dialogs/plotter/ArrayPlotDialog.{hpp,cpp}`) enforcing a `32 MiB` live-plot cap with inline status warning, and guarded `GdbRankCoordinator::readMemory()` (`src/core/hpc/gdb/GdbMiParser.cpp`) and `sendPluginMemoryRead()` against `length <= 0` or `> 32 MiB`, verified by `TestMiParser::testCatchpointSanitizationAndRealBreakpointIds` and `TestMiParser::testArrayPlot64BitOverflowAndReadMemoryCap`.
 
-- [x] **[Medium] Validate `ProjectWizard`, `ProjectSettingsDialog`, `HpcSettingsPage`, and `SpackManager` inputs and surface LSP/shell restart notices** (Completed):
+- [x] **[Medium] Validate `ProjectWizard`, `ProjectSettingsDialog`, `HpcSettingsPage`, and `SpackManager` inputs and surface LSP/shell restart notices** (Completed in `14c0656`):
   - Implemented `ProjectWizard::validateCurrentPage()` and `ValidatedWizardPage::validatePage()` (`src/ui/dialogs/project/ProjectWizard.{hpp,cpp}`) with inline `#wizardWorkspaceValidationLabel` to block finishing with an empty Workspace Directory, persisted `ProjectSettings::projectName` from `#wizardProjectNameEdit`, preserved custom `DebuggerSettings::mpiExecutable` on accept (`ProjectWizard.cpp`, `MainWindow.cpp`), and unified rank spinbox bounds (`1..1024`) across `ProjectWizard`, `ProjectSettingsDialog`, `DebuggerSettingsPage`, and `MainWindowToolbar`.
   - Updated `AttachProcessDialog` (`src/ui/dialogs/debugger/AttachProcessDialog.cpp`) to disable `#attachSelectedBtn` whenever no visible local process row or tree item is selected (`!selectedProcesses().isEmpty()`), updating live across selection and filter changes.
   - Added `HpcSettingsPage::validatePortRange(int configuredRanks)` (`#baseGdbserverPortValidationLabel`, `src/ui/dialogs/preferences/HpcSettingsPages.{hpp,cpp}`) enforcing `baseGdbserverPort + configuredRanks <= 65535` on `PreferencesDialog::apply()`, triggered `ClangdLspClient::instance().restart()` when `clangdPath` changes, and surfaced `#terminalShellRestartNoticeLabel` on `TerminalSettingsPage` when `shellPath` changes.
   - Connected `QProcess::errorOccurred` in `LocalSlurmBackend::fetchPackages()` (`src/core/hpc/system/LocalSlurmBackend.cpp`) so `FailedToStart` emits `packagesReady` and resets `SpackManager`'s `#spackFetchButton`, and batched filtered console rendering in `SpackManager::applyFilter()` (`src/ui/widgets/SpackManager.cpp`) via a single `setPlainText(...)` call, verified by `TestMainWindowUI::testWizardPortAttachValidationClangdRestartAndSpackError`.
 
-- [x] **[Medium] Replace fixed `24px`/`26px` control heights and clamp dialogs/popups to `QScreen::availableGeometry()` for fractional-DPI & `1366x768` displays** (Completed):
+- [x] **[Medium] Replace fixed `24px`/`26px` control heights and clamp dialogs/popups to `QScreen::availableGeometry()` for fractional-DPI & `1366x768` displays** (Completed in `bbfdd8d`):
   - Replaced rigid `setFixedHeight(24/26)` and QSS `max-height` caps across `PreferencesDialog`, `PreferencesDialogChrome`, `ProjectWizard`, `ConditionalBreakpointDialog`, `ArrayPlotDialog`, and `PointerGraphDialog` with font-metric-aware `setMinimumHeight(std::max(24, fontMetrics().height() + 8))`.
   - Wrapped `ProjectWizard` Page 2 (`createMpiPage()`) in a frameless `QScrollArea` (`#wizardMpiScrollArea`), enabled `Qt::ScrollBarAsNeeded` horizontally across `PreferencesDialog` scroll areas, balanced `ArrayPlotDialog`'s secondary control rows, and clamped `PointerGraphDialog`, `ArrayPlotDialog`, and `LspCompletionPopup` (with above-cursor flip via `clampGeometryToScreen()`) to `QScreen::availableGeometry()`, verified by `TestMainWindowUI::testFontMetricControlHeightsAndScreenClamping`.
 
@@ -266,23 +276,23 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 ### 5.4 High-Rank UI Performance & Theme Polish
 
-- [x] **[High] Eliminate `O(R^4)` deadlock broadcast/refilter storm and unbounded log growth in `DeadlockAnalyzer`, `MpiDiagnosticsWidget`, and `MpiNetworkLogWidget`** (Completed):
+- [x] **[High] Eliminate `O(R^4)` deadlock broadcast/refilter storm and unbounded log growth in `DeadlockAnalyzer`, `MpiDiagnosticsWidget`, and `MpiNetworkLogWidget`** (Completed in `aeefa13`, `41f4efa`):
   - Added canonical cycle rotation (`canonicalizeCycle`, `canonicalCycleSignature`, `analyzeWaitGraph`) and per-rank stall-state deduplication (`m_lastEmittedRankState`, `m_emittedCycleSignatures`, `m_lastDivergenceSignature`, capped summary preview) in `DeadlockAnalyzer` (`src/core/hpc/analysis/DeadlockAnalyzer.{hpp,cpp}`), reducing `256`-rank deadlock emissions from `32,896` (`O(R^2)`) to `O(R)` unique state transitions and `1` canonical cycle emission.
   - Deduplicated `DEADLOCK`/`COLL_MISMATCH` network log rows per rank in `MpiDiagnosticsWidget` (`src/ui/widgets/MpiDiagnosticsWidget.{hpp,cpp}`), and updated `MpiNetworkLogWidget` (`src/ui/widgets/MpiNetworkLogWidget.{hpp,cpp}`) with a bounded `4,096`-row cap (`kMaxLogRows = 4096`, bounding `m_textEdit` as well), `O(1)` per-insert filter visibility checks, `16 ms` coalesced `scrollToBottom()`, and `50 ms`-debounced `setUpdatesEnabled(false/true)` filter refreshes.
 
-- [x] **[High] Batch `O((R * W)^2)` `DifferentialGrid` consensus recomputations and `O(R^2)` `ServerRackView` -> `DisassemblyView` CFG scene rebuilds** (Completed):
+- [x] **[High] Batch `O((R * W)^2)` `DifferentialGrid` consensus recomputations and `O(R^2)` `ServerRackView` -> `DisassemblyView` CFG scene rebuilds** (Completed in `aeefa13`, `41f4efa`):
   - Replaced `O((R * W)^2)` full-grid consensus rescans in `DifferentialGrid` (`src/ui/widgets/DifferentialGrid.{hpp,cpp}`) with `O(1)` column lookup (`m_colByName`) and incremental `QHash<QString, int>` frequency buckets (`ColumnStats`) per watch column, batching `setVariableData()` with `setUpdatesEnabled(false)` and `blockSignals(true)`.
   - Cached rank PCs incrementally in `ServerRackView` (`src/ui/views/ServerRackView.{hpp,cpp}`), guarded `doItemsLayout()` to visibility/count changes, coalesced `ranksUpdated` on a `16 ms` single-shot timer, added `16 ms` `scheduleCfgRebuild()` + unchanged/hidden skip + `static const` instruction regexes in `DisassemblyView` (`src/ui/views/DisassemblyView.{hpp,cpp}`, `DisassemblyAnalysis.cpp`, `DisassemblyViewActions.cpp`), and moved `defaultStartupDisassembly()` / `alignCfgViewportToActiveBlock()` into `DisassemblyView.cpp` (bringing `DisassemblyAnalysis.cpp` below `800` lines), verified by `TestMiParser::testHighRankDeadlockDeduplicationGridAndCfgCoalescing`.
 
-- [x] **[Medium] Replace hardcoded dark-slate `setStyleSheet` overrides that cause unreadable light-theme contrast (`1.39:1`)** (Completed):
+- [x] **[Medium] Replace hardcoded dark-slate `setStyleSheet` overrides that cause unreadable light-theme contrast (`1.39:1`)** (Completed in `443e5ee`):
   - Removed hardcoded dark hex overrides (`#16181d`, `#21252b`, `#1e222a`, `#d7dae0`) across `MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget` (`DocsetViewerWidget` / `ManPageViewerWidget`), and `MainWindow::harmonizeBottomConsoleTabs()`, resolving dynamic header/canvas/cell/badge colors from `ThemeManager::paletteForTheme(ThemeManager::instance().activeThemeId())`.
   - Exposed `Q_INVOKABLE void reloadStyle()` on `MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget`, and `MemoryProfilerWidget` (wired into `MainWindow::propagateThemeToAllWidgets()`), verified for `>= 4.5:1` light-theme contrast by `TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle`.
 
-- [x] **[Medium] Cap unbounded `GdbConsoleWidget::m_logs` retention and debounce full-history filter rebuilds** (Completed):
+- [x] **[Medium] Cap unbounded `GdbConsoleWidget::m_logs` retention and debounce full-history filter rebuilds** (Completed in `80086cc`):
   - Replaced `QList<LogEntry>` with a bounded `std::deque<LogEntry>` ring buffer in `GdbConsoleWidget` (`src/ui/GdbConsoleWidget.{hpp,cpp}`) enforcing `20,000` entries and `16 MiB` total UTF-16 byte caps, truncating internal MI lines over `8,192` chars with `... [truncated]`.
   - Debounced `#gdbConsoleFilterEdit` on a `120 ms` single-shot `QTimer` scanning backward to render at most the newest `5,000` matching lines inside `setUpdatesEnabled(false/true)`, verified by `TestMainWindowUI::testGdbConsoleRingBufferCapAndDebouncedFilter`.
 
-- [x] **[Medium] Offload 256-rank `/proc/<pid>/smaps` + `addr2line` profiling off the GUI thread, cap `ArrayPlotCanvas` rank legends, and fix 2D Fortran/Z-slice hover indexing** (Completed):
+- [x] **[Medium] Offload 256-rank `/proc/<pid>/smaps` + `addr2line` profiling off the GUI thread, cap `ArrayPlotCanvas` rank legends, and fix 2D Fortran/Z-slice hover indexing** (Completed in `7713cfe`):
   - Offloaded multi-rank `MemoryProfilerWidget::refreshAllRanks()` onto `QtConcurrent::run` (`ProcSmapsCollector::collectMergedEntriesForPids()`) guarded by `QPointer<MemoryProfilerWidget>` and generation token `m_refreshGeneration`, and batched `addr2line` process invocations per module under a mutex-guarded symbol cache in `ProcSmapsCollector.cpp`.
   - Capped `ArrayPlotCanvas::paintRankLegend()` (`activeLegendLabels()`) to `8` ranks plus a `"+N more"` summary row and routed 2D heatmap hover indexing through `TensorSliceTableModel::computeLinearIndex(...)` so Fortran column-major and `Z > 0` slices display accurate linear indices and values.
   - Updated `VariableTreeModel` (`src/core/models/VariableTreeModel.cpp`, reduced from `813` to `759` lines) to parse `-stack-list-variables`, `-var-create`, and `-var-list-children` with `gridlock::mi` balanced-brace tuple helpers, key `m_previousValues` by full hierarchical expression path (`buildExpressionPath(node)`), and emit targeted `dataChanged(...)` instead of bare `layoutChanged()`, verified by `TestMainWindowUI::testAsyncProfilerFortranHoverAndVariableTreePathKeys`.
@@ -291,27 +301,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 ### 5.5 Core Lifecycle & File Size Watchlist
 
-- [x] **[High] Fix destructive `.gridlock/workspace.toml` truncation clobber, non-atomic TOML saves, and `NativeFormat` vs. `IniFormat` `QSettings` split-brain** (Completed):
+- [x] **[High] Fix destructive `.gridlock/workspace.toml` truncation clobber, non-atomic TOML saves, and `NativeFormat` vs. `IniFormat` `QSettings` split-brain** (Completed in `0e69d04`):
   - Updated `SessionManager::saveSession()` (`src/core/managers/SessionManager.cpp`) to parse and merge into any existing `.gridlock/workspace.toml` table (preserving `[breakpoints]`, `[appearance]`, `[debugger]`, `[ui]`, and custom sections, backing up malformed files to `.bak`) and write atomically via `QSaveFile`, and upgraded `ConfigManager::saveGlobalConfig()` (`src/core/managers/ConfigManagerToml.cpp`) to atomic `QSaveFile` commits.
   - Unified `behavior/confirm_quit` across `BehaviorSettingsPage`, `PreferencesDialog::apply()`, and `MainWindow::closeEvent()` via `ConfigManager::confirmQuitEnabled()` / `setConfirmQuitEnabled()` (`QSettings::IniFormat`), verified by `TestConfig::testSessionMergeConfirmQuitAndSlurmHardening`.
 
-- [x] **[High] Guard `DapCoordinator` worker-thread `this` capture, `MemView` nested `QEventLoop::exec()` teardown, and 256-rank plugin stop serialization** (Completed):
+- [x] **[High] Guard `DapCoordinator` worker-thread `this` capture, `MemView` nested `QEventLoop::exec()` teardown, and 256-rank plugin stop serialization** (Completed in `0e69d04`):
   - Replaced raw `this` capture in `DapCoordinator`'s detached `QtConcurrent::run` heatmap read (`src/core/hpc/dap/DapCoordinator.{hpp,cpp}`) with `dispatchAsyncHeatmapRead()` capturing `QPointer<DapCoordinator>` and marshaling `heatmapDataReady` via `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`, verified by `TestDapLifecycle::testDetachedHeatmapReadSafeAfterDestroy`.
   - Eliminated both nested `QEventLoop::exec()` calls in `MainWindow::setupMemViewLiveInspection()` (`src/ui/mainwindow/MainWindowInspection.cpp`) in favor of asynchronous signal/slot continuations guarded by `QPointer<MainWindow>`, monotonic `m_memInspectRequestSeq`, and automatic timeout disconnection.
 
-- [ ] **[Medium] Split the remaining 8 C++ files (`6` in `src/`, `2` in `tests/`) exceeding the `800`-line `agent.md` ceiling**:
-  - **Locations (verified via `wc -l` on `master` at `a8c8734`):**
-    1. `src/ui/dialogs/graph/PointerGraphLayout.cpp` (`921` lines)
-    2. `src/ui/views/SourceCodeView.hpp` (`880` lines)
-    3. `tests/ui/test_ui_aux.cpp` (`865` lines)
-    4. `tests/ui/test_ui.cpp` (`857` lines)
-    5. `src/ui/views/DisassemblyAnalysis.cpp` (`836` lines)
-    6. `src/core/models/VariableTreeModel.cpp` (`813` lines)
-    7. `src/core/managers/ThemeManager.cpp` (`811` lines)
-    8. `src/ui/dialogs/project/ProjectSettingsDialog.cpp` (`807` lines)
-  - **Symptom & Reproduction:** Six production C++ files in `src/` and two UI test files in `tests/` exceed the repository's `< 800`-line limit (`agent.md` / `CONTRIBUTING.md`), while `ArrayPlotCanvas.cpp` (`798` lines) and `ConditionalBreakpointDialog.cpp` (`796` lines) sit within 4 lines of the ceiling so any bug fix in Section 5.3/5.4 will push them over `800` lines unless decomposed first.
-  - **Root Cause:** Incremental feature growth prior to the `< 800`-line PR gate (`0e7658b`).
-  - **Remediation Plan:** Decompose each file along cohesive responsibility seams (Sugiyama layout vs. edge geometry in `PointerGraphLayout.cpp`; gutter/annotation types out of `SourceCodeView.hpp`; CFG graph builder vs. xref analysis in `DisassemblyAnalysis.cpp`; value/type formatters out of `VariableTreeModel.cpp`; built-in theme palettes into `ThemePalettes.cpp` out of `ThemeManager.cpp`; per-tab builders in `ProjectSettingsDialog.cpp`; and domain splits for `test_ui_aux.cpp` and `test_ui.cpp`), plus pre-split `ArrayPlotCanvas.cpp` and `ConditionalBreakpointDialog.cpp` when applying Section 5.3/5.4 fixes.
+- [x] **[Medium] Split the remaining 8 C++ files (`6` in `src/`, `2` in `tests/`) exceeding the `800`-line `agent.md` ceiling** (Completed in `f1a535c`, `e24bca0`, `444b8a1`, `aeefa13`, `7713cfe`, `f68ce23`, `47a84e9`):
+  - Reduced all 8 files below `800` lines along cohesive responsibility boundaries: `PointerGraphLayout.cpp` (`921 -> 320` lines via `PointerGraphNodeItem.{hpp,cpp}`, `47a84e9`), `SourceCodeView.hpp` (`880 -> 654` lines via `SourceCodeTypes.hpp` and `SourceCodeViewGutter.cpp`, `e24bca0`), `tests/ui/test_ui_aux.cpp` (`865 -> 779` lines) and `tests/ui/test_ui.cpp` (`857 -> 797` lines via `tests/ui/test_ui_workflows.cpp`, `444b8a1`), `DisassemblyAnalysis.cpp` (`836 -> 455` lines via `DisassemblyCfgBuilder.{hpp,cpp}`, `aeefa13`, `47a84e9`), `VariableTreeModel.cpp` (`813 -> 590` lines via `GdbMiParser` and `VariableFormatters.hpp`, `7713cfe`, `f68ce23`), `ThemeManager.cpp` (`811 -> 198` lines via `ThemePalettes.{hpp,cpp}`, `f68ce23`), and `ProjectSettingsDialog.cpp` (`807 -> 477` lines via `NewProjectDialog` / `AboutDialog` extraction, `f1a535c`), leaving `0` C++ files `>= 800` lines across `src/`, `include/`, and `tests/`.
 
 ---
 
@@ -319,79 +318,79 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 **Baseline Audited:** `master` at `f76cd47` (read-only structural audit across `src/`, `include/`, `tests/`, and `meson.build`; Section 6 follows Section 5's Phase 2 UI/UX addendum to preserve sequential numbering).  
 **Audit Principles:** Evaluates cohesion by **axis of change**, **dependency direction (`ui -> core`)**, **header compile coupling**, and **subdirectory discoverability** rather than arbitrary line-count thresholds or micro-function fragmentation.  
-**Summary:** **12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across Sections 6.1-6.3, plus **Section 6.4** documenting cohesive medium/large translation units that should explicitly remain intact.
+**Summary:** **14 Completed (`[x]`) | 1 Remaining (`[ ]`)** across Sections 6.1-6.3, plus **Section 6.4** documenting cohesive medium/large translation units that should explicitly remain intact.
 
 | Dimension | Completed (`[x]`) | Open Items (`[ ]`) | Architectural Focus |
 | :--- | :---: | :---: | :--- |
-| **6.1 Subdirectory Organization & Grouping Opportunities** | **4** | **1** | Grouped `MainWindow*` (`src/ui/mainwindow/`), `ClangdLsp*` (`src/core/lsp/`), and `ElfBinary*` (`src/core/binary/`); eliminated `#include "*.cpp"` splicing, moved `SpackManager` to `src/ui/widgets/`, deleted `HoverWidget`, and added missing module `README.md` indexes; `src/ui/views/` & `src/ui/widgets/` sub-partitioning remains open |
-| **6.2 Mixed-Responsibility Files Worth Separating** | **4** | **2** | Unbundled project dialogs + removed `AttachProcessDialog` ODR macro, extracted `RemoteTargetConfig`, `ProcSmapsCollector` + `GridlockMemtrackSource`, and `SlurmScriptBuilder`; graph/CFG & preferences/palette splits remain open |
-| **6.3 Core/UI Dependency Hygiene & Meson Library Modularization** | **4** | **0** | Inverted `core -> ui` includes, 73-site `<toml++/toml.h>` header leakage, fat UI header slimming (`SourceCodeView.hpp`, `MainWindow.hpp`), and Meson static-library modularization all resolved |
+| **6.1 Subdirectory Organization & Grouping Opportunities** | **4** | **1** | Grouped `MainWindow*` (`src/ui/mainwindow/`), `ClangdLsp*` (`src/core/lsp/`), and `ElfBinary*` (`src/core/binary/`); eliminated `#include "*.cpp"` splicing, moved `SpackManager` to `src/ui/widgets/`, deleted `HoverWidget`, and added missing module `README.md` indexes (`e24bca0`); `src/ui/views/` & `src/ui/widgets/` sub-partitioning remains open |
+| **6.2 Mixed-Responsibility Files Worth Separating** | **6** | **0** | Unbundled project dialogs + removed `AttachProcessDialog` ODR macro, extracted `RemoteTargetConfig`, `ProcSmapsCollector` + `GridlockMemtrackSource`, and `SlurmScriptBuilder` (`f1a535c`), extracted `ToolbarSettingsPage`, `ThemePalettes`, and `VariableFormatters` (`f68ce23`), and separated `PointerGraphNodeItem` and `DisassemblyCfgBuilder` (`47a84e9`) |
+| **6.3 Core/UI Dependency Hygiene & Meson Library Modularization** | **4** | **0** | Inverted `core -> ui` includes, 73-site `<toml++/toml.h>` header leakage, fat UI header slimming (`SourceCodeView.hpp`, `MainWindow.hpp`), and Meson static-library modularization all resolved (`26b8795`, `e24bca0`) |
 | **6.4 Cohesive Files Explicitly Left Intact** | 0 | **0** *(Guardrail)* | Medium/large single-responsibility files (`plugin_api.h`, `GdbMiParser`, `ClangdLsp*`, `Plugin*`, `ArrayPlotCanvas`) protected from over-fragmentation |
-| **Total** | **12** | **3** | |
+| **Total** | **14** | **1** | |
 
 ---
 
 ### 6.1 Subdirectory Organization & Grouping Opportunities
 
-- [x] **Group `MainWindow` workstation-shell partials out of the flat `src/ui/` root** (Completed):
+- [x] **Group `MainWindow` workstation-shell partials out of the flat `src/ui/` root** (Completed in `e24bca0`):
   - Moved `MainWindow.hpp`, `MainWindowInternal.hpp`, and all `14` `MainWindow*.cpp` shell partials into `src/ui/mainwindow/` (preserving `MainWindowToolbar.cpp` behavior untouched), updated all includes and `meson.build`, and left `src/ui/` clean with only `EditorTabManager.{hpp,cpp}` and `GdbConsoleWidget.{hpp,cpp}` alongside domain subdirectories.
 
 - [ ] **Partition dense `src/ui/views/` (`24` files) and `src/ui/widgets/` (`23` files) by feature domain and fold single-purpose sibling directories (`src/ui/tutorial/`, `src/backend/`)**:
-  - **Citations:** `meson.build:91,102-123`, `src/ui/views/DisassemblyView.hpp:1-265`, `src/ui/views/SourceCodeView.hpp:1-651`, `src/ui/views/MemView.hpp:1-245`, `src/ui/tutorial/TutorialDialog.hpp:1-68`, `src/backend/GridLockAutomationRunner.cpp:12-20`, `src/backend/TestGenerator.hpp:1-26`.
+  - **Citations:** `meson.build:91,102-123`, `src/ui/views/DisassemblyView.hpp:1-265`, `src/ui/views/SourceCodeView.hpp:1-654`, `src/ui/views/MemView.hpp:1-245`, `src/ui/tutorial/TutorialDialog.hpp:1-68`, `src/backend/GridLockAutomationRunner.cpp:12-20`, `src/backend/TestGenerator.hpp:1-26`.
   - **Rationale:** `src/ui/views/` flattens three independent multi-file subsystems into one directory: Disassembly + CFG + Decompiler (`6` files: `DisassemblyView*`, `DisassemblyAnalysis.cpp`, `DisassemblyDecompiler*`), Source Editor (`SourceCodeTypes.hpp`, `SourceCodeView*`, `EditorSyntaxHighlighter*`, `CsvTablePreviewWidget*`), and Memory/Hardware Inspection (`9` files: `MemView*`, `MemoryProfiler*`, `RegisterView*`, `ServerRackView*`). Likewise, `src/ui/widgets/` mixes MPI rank telemetry (`DifferentialGrid`, `MpiDiagnosticsWidget`, `MpiNetworkLogWidget`) with IDE explorer/chrome (`ProjectExplorer*`, `FileIconProvider`, `InlineFindBar`, `SpackManager`, `HpcConsoleWidget`); `TutorialDialog.{hpp,cpp}` sits in a 2-file `src/ui/tutorial/` directory outside `src/ui/dialogs/`; and `src/backend/` (`GridLockAutomationRunner`, `TestGenerator`) is misnamed because it drives `ui::MainWindow` for headless UI automation rather than implementing a debugger backend.
   - **Target Layout:** Organize `src/ui/views/{editor,disassembly,memory}/` (with `ServerRackView` in `src/ui/views/mpi/` or `memory/`), split `src/ui/widgets/{mpi,console,explorer}/` (including `GdbConsoleWidget`), move `TutorialDialog.{hpp,cpp}` to `src/ui/dialogs/tutorial/`, and rename `src/backend/` to `src/automation/`.
 
-- [x] **Move stateful `clangd` LSP client and ELF64/DWARF binary inspection out of generic `src/core/utils/`** (Completed):
+- [x] **Move stateful `clangd` LSP client and ELF64/DWARF binary inspection out of generic `src/core/utils/`** (Completed in `e24bca0`):
   - Moved `ClangdLspClient.{hpp,cpp}`, `ClangdLspNavigation.cpp`, `ClangdLspScopeAnalyzer.hpp`, and `ClangdLspTextHelpers.hpp` into `src/core/lsp/`, moved `ElfBinaryInspector.{hpp,cpp}` and `ElfBinaryParser.cpp` into `src/core/binary/`, and kept `JsonRpcFramer.hpp`, `CliParser.{hpp,cpp}`, and `SearchEverywhereEngine.{hpp,cpp}` in `src/core/utils/`.
 
-- [x] **Eliminate `#include "*.cpp"` translation-unit splicing, relocate `SpackManager` out of `src/core/managers/`, and delete dead `HoverWidget`** (Completed):
+- [x] **Eliminate `#include "*.cpp"` translation-unit splicing, relocate `SpackManager` out of `src/core/managers/`, and delete dead `HoverWidget`** (Completed in `e24bca0`):
   - Removed `#include "widgets/HpcConsoleWidget.cpp"` from `src/ui/mainwindow/MainWindowWorkspace.cpp` (registering `src/ui/widgets/HpcConsoleWidget.cpp` directly in `meson.build`) and replaced `#include "../../src/core/utils/CliParser.cpp"` in `tests/ui/test_ui_aux.cpp` with `CliParser.hpp`, leaving zero `#include "*.cpp"` directives across `src/` and `tests/`.
   - Moved `QWidget`-derived `SpackManager.{hpp,cpp}` from `src/core/managers/` into `src/ui/widgets/` beside `HpcConsoleWidget`, and deleted unreferenced `src/ui/widgets/HoverWidget.{hpp,cpp}`.
 
-- [x] **Add missing module `README.md` indexes and reconcile stale file inventories** (Completed):
+- [x] **Add missing module `README.md` indexes and reconcile stale file inventories** (Completed in `e24bca0`):
   - Added concise `README.md` architecture indexes to `src/core/plugins/`, `src/core/lsp/`, `src/core/binary/`, `src/ui/mainwindow/`, `src/backend/`, `src/ui/shaders/`, `src/ui/tutorial/`, and `src/ui/utils/` (every subdirectory under `src/` is now indexed), and updated `src/core/README.md`, `src/core/managers/README.md`, `src/core/utils/README.md`, `src/core/hpc/README.md`, `src/ui/README.md`, `src/ui/views/README.md`, `src/ui/widgets/README.md`, and `src/ui/dialogs/debugger/README.md`.
 
 ---
 
 ### 6.2 Mixed-Responsibility Files Worth Separating (By Axis of Change)
 
-- [x] **Separate four unrelated dialogs in `ProjectSettingsDialog.{hpp,cpp}` and retire the `#define AttachProcessDialog` ODR macro workaround** (Completed):
-  - Extracted `NewProjectDialog.{hpp,cpp}`, `AboutDialog.{hpp,cpp}`, and shared `ProjectDialogStyle.hpp` under `src/ui/dialogs/project/`, removed the superseded duplicate `AttachProcessDialog` from `ProjectSettingsDialog.{hpp,cpp}` (reducing `ProjectSettingsDialog.cpp` from `807` to `423` lines), and removed `inline namespace proc_attach` and `#define AttachProcessDialog proc_attach::AttachProcessDialog` from `src/ui/dialogs/debugger/AttachProcessDialog.{hpp,cpp}`.
+- [x] **Separate four unrelated dialogs in `ProjectSettingsDialog.{hpp,cpp}` and retire the `#define AttachProcessDialog` ODR macro workaround** (Completed in `f1a535c`):
+  - Extracted `NewProjectDialog.{hpp,cpp}`, `AboutDialog.{hpp,cpp}`, and shared `ProjectDialogStyle.hpp` under `src/ui/dialogs/project/`, removed the superseded duplicate `AttachProcessDialog` from `ProjectSettingsDialog.{hpp,cpp}` (reducing `ProjectSettingsDialog.cpp` from `807` to `477` lines), and removed `inline namespace proc_attach` and `#define AttachProcessDialog proc_attach::AttachProcessDialog` from `src/ui/dialogs/debugger/AttachProcessDialog.{hpp,cpp}`.
 
-- [x] **Decouple `MemoryProfilerWidget.cpp` along its three distinct axes (C99 `LD_PRELOAD` interposer, `/proc/<pid>/smaps` + `addr2line` collector, and Qt treemap/table UI)** (Completed):
+- [x] **Decouple `MemoryProfilerWidget.cpp` along its three distinct axes (C99 `LD_PRELOAD` interposer, `/proc/<pid>/smaps` + `addr2line` collector, and Qt treemap/table UI)** (Completed in `f1a535c`):
   - Extracted the C `LD_PRELOAD` allocator interposer into `src/core/hpc/analysis/GridlockMemtrackSource.hpp` and moved `MemoryProfileEntry`, `/proc/<pid>/smaps` + TSV + `addr2line` aggregation, demangling, and interposer compilation into `src/core/hpc/analysis/ProcSmapsCollector.{hpp,cpp}`, reducing `src/ui/views/MemoryProfilerWidget.cpp` from `476` to `195` lines of pure Qt UI controls and signal wiring.
 
-- [x] **Split `remote.toml` schema serialization and `RemoteTargetSpec` out of Linux `/proc` `ProcessScanner.{hpp,cpp}`** (Completed):
+- [x] **Split `remote.toml` schema serialization and `RemoteTargetSpec` out of Linux `/proc` `ProcessScanner.{hpp,cpp}`** (Completed in `f1a535c`):
   - Extracted `RemoteTargetSpec`, `RemoteTargetDialogState`, `expandRemoteEndpoints()`, `loadRemoteTomlPreset()`, and `saveRemoteTomlPreset()` into `src/core/hpc/system/RemoteTargetConfig.{hpp,cpp}` with lightweight forwarding wrappers in `ProcessScanner.hpp`, removing `<toml++/toml.hpp>` from `ProcessScanner.cpp` (reducing it from `460` to `234` lines) and switching `LocalSlurmBackend.hpp` to include `RemoteTargetConfig.hpp` directly.
 
-- [x] **Separate stateless `#SBATCH` / wrapper-script / endpoint synthesis from `LocalSlurmBackend.{hpp,cpp}`** (Completed):
-  - Extracted shell escaping, `sbatch` job-ID parsing, Slurm state predicates, `#SBATCH` rank inference, `gdbserver --multi` wrapper body, staged `.sbatch` generation, and compute-node rank endpoint synthesis into `src/core/hpc/system/SlurmScriptBuilder.{hpp,cpp}` (reducing `LocalSlurmBackend.cpp` from `765` to `611` lines).
+- [x] **Separate stateless `#SBATCH` / wrapper-script / endpoint synthesis from `LocalSlurmBackend.{hpp,cpp}`** (Completed in `f1a535c`):
+  - Extracted shell escaping, `sbatch` job-ID parsing, Slurm state predicates, `#SBATCH` rank inference, `gdbserver --multi` wrapper body, staged `.sbatch` generation, and compute-node rank endpoint synthesis into `src/core/hpc/system/SlurmScriptBuilder.{hpp,cpp}` (reducing `LocalSlurmBackend.cpp` from `765` to `682` lines).
 
-- [x] **Separate pure graph layout / CFG basic-block algorithms from `QGraphicsItem` / `QGraphicsScene` rendering in `PointerGraphLayout.cpp` and `DisassemblyAnalysis.cpp`** (Completed):
-  - Extracted `PointerGraphNodeItem` (`QPainter` struct card rendering, slot/pill hit-testing, hover tooltips, `Shift+Click` expanded width, and context menus) out of `src/ui/dialogs/graph/PointerGraphLayout.{hpp,cpp}` into `src/ui/dialogs/graph/PointerGraphNodeItem.{hpp,cpp}` (`124` / `594` lines), reducing `PointerGraphLayout.cpp` from `921` to `355` lines of pure Sugiyama DAG layout, incremental placement, cycle/alias detection, and scalar formatters.
-  - Extracted stateless disassembly line normalization (`normalizeDisassemblyLineText`, `splitDisassemblyLineText`, `formatCfgBlockDisplayLine`), balanced template scanning, and basic-block/branch-arc/xref CFG construction (`buildDisassemblyCfg`) out of `src/ui/views/DisassemblyAnalysis.cpp` into `src/ui/views/DisassemblyCfgBuilder.{hpp,cpp}` (`58` / `389` lines), reducing `DisassemblyAnalysis.cpp` from `785` to `435` lines of `QGraphicsScene` population, Manhattan edge routing, and minimap geometry.
+- [x] **Separate pure graph layout / CFG basic-block algorithms from `QGraphicsItem` / `QGraphicsScene` rendering in `PointerGraphLayout.cpp` and `DisassemblyAnalysis.cpp`** (Completed in `47a84e9`):
+  - Extracted `PointerGraphNodeItem` (`QPainter` struct card rendering, slot/pill hit-testing, hover tooltips, `Shift+Click` expanded width, and context menus) out of `src/ui/dialogs/graph/PointerGraphLayout.{hpp,cpp}` into `src/ui/dialogs/graph/PointerGraphNodeItem.{hpp,cpp}` (`124` / `594` lines), reducing `PointerGraphLayout.cpp` from `921` to `320` lines of pure Sugiyama DAG layout, incremental placement, cycle/alias detection, and scalar formatters.
+  - Extracted stateless disassembly line normalization (`normalizeDisassemblyLineText`, `splitDisassemblyLineText`, `formatCfgBlockDisplayLine`), balanced template scanning, and basic-block/branch-arc/xref CFG construction (`buildDisassemblyCfg`) out of `src/ui/views/DisassemblyAnalysis.cpp` into `src/ui/views/DisassemblyCfgBuilder.{hpp,cpp}` (`58` / `389` lines), reducing `DisassemblyAnalysis.cpp` from `785` to `455` lines of `QGraphicsScene` population, Manhattan edge routing, and minimap geometry.
 
-- [x] **Extract inline `ToolbarSettingsPage` from `PreferencesDialog.cpp`, static theme palettes from `ThemeManager.cpp`, and raw MI scraping from `VariableTreeModel.cpp`** (Completed):
-  - Extracted `createToolbarSettingsPage()` and toolbar layout staging/apply state out of `src/ui/dialogs/preferences/PreferencesDialog.cpp` (`524` -> `383` lines) into `src/ui/dialogs/preferences/ToolbarSettingsPage.{hpp,cpp}` (`57` / `234` lines).
-  - Extracted static built-in theme palettes, metadata, and workstation chrome QSS overlay templates out of `src/core/managers/ThemeManager.cpp` (`811` -> `204` lines) into `src/core/managers/ThemePalettes.{hpp,cpp}` (`30` / `388` lines).
-  - Routed GDB `-stack-list-variables`, `-var-create`, `-var-list-children`, `-var-delete`, and tokenized `&symbol` address evaluations through `GdbMiParser.{hpp,cpp}` and `IBackendCoordinator` virtual methods/signals (plus `src/core/models/VariableFormatters.hpp` and DAP `dapLocalsUpdated`/`dapScopesUpdated` forwarding), eliminating `GdbRankCoordinator`/`DapCoordinator` includes and `dynamic_cast`s from `src/core/models/VariableTreeModel.cpp` (`759` -> `584` lines).
+- [x] **Extract inline `ToolbarSettingsPage` from `PreferencesDialog.cpp`, static theme palettes from `ThemeManager.cpp`, and raw MI scraping from `VariableTreeModel.cpp`** (Completed in `f68ce23`):
+  - Extracted `createToolbarSettingsPage()` and toolbar layout staging/apply state out of `src/ui/dialogs/preferences/PreferencesDialog.cpp` (`524` -> `481` lines) into `src/ui/dialogs/preferences/ToolbarSettingsPage.{hpp,cpp}`.
+  - Extracted static built-in theme palettes, metadata, and workstation chrome QSS overlay templates out of `src/core/managers/ThemeManager.cpp` (`811` -> `198` lines) into `src/core/managers/ThemePalettes.{hpp,cpp}` (`30` / `388` lines).
+  - Routed GDB `-stack-list-variables`, `-var-create`, `-var-list-children`, `-var-delete`, and tokenized `&symbol` address evaluations through `GdbMiParser.{hpp,cpp}` and `IBackendCoordinator` virtual methods/signals (plus `src/core/models/VariableFormatters.hpp` and DAP `dapLocalsUpdated`/`dapScopesUpdated` forwarding), eliminating `GdbRankCoordinator`/`DapCoordinator` includes and `dynamic_cast`s from `src/core/models/VariableTreeModel.cpp` (`759` -> `590` lines).
 
 ---
 
 ### 6.3 Core/UI Dependency Hygiene & Meson Library Modularization
 
-- [x] **Eliminate inverted `src/core/ -> src/ui/` and `QtWidgets` dependencies (`DebugCommands`, `ShortcutManager`, `SpackManager`, `ThemeManager`)** (Completed):
+- [x] **Eliminate inverted `src/core/ -> src/ui/` and `QtWidgets` dependencies (`DebugCommands`, `ShortcutManager`, `SpackManager`, `ThemeManager`)** (Completed in `26b8795`, `e24bca0`):
   - Replaced concrete `MainWindow*` / `SourceCodeView*` includes in `src/core/commands/DebugCommands.{hpp,cpp}` (`LaunchCallback` / `TerminateCallback`) and `src/core/managers/ShortcutManager.{hpp,cpp}` (`ShortcutManager::HostHooks` registered by `MainWindow.cpp`), leaving zero `src/core/ -> src/ui/` `#include` edges across the repository.
-  - Removed the fake `MainWindow::startDebuggingSession` linker stubs and `MainWindow.hpp` includes from `tests/hpc/test_coordinator.cpp` and `tests/dap/test_dap_commands.cpp` (adding direct callback tests for `LaunchCommand` and `TerminateCommand`), and isolated `SpackManager` and `ThemeManager` (`QtAdvancedStylesheet.h`) inside `gridlock_ui_lib` in `meson.build` (physical file relocation of `SpackManager` and `VariableTreeModel` raw-MI cleanup remain tracked in Sections 6.1 and 6.2).
+  - Removed the fake `MainWindow::startDebuggingSession` linker stubs and `MainWindow.hpp` includes from `tests/hpc/test_coordinator.cpp` and `tests/dap/test_dap_commands.cpp` (adding direct callback tests for `LaunchCommand` and `TerminateCommand`), and isolated `SpackManager` and `ThemeManager` (`QtAdvancedStylesheet.h`) inside `gridlock_ui_lib` in `meson.build`.
 
-- [x] **Hide `<toml++/toml.h>` behind a `ConfigManager` `Pimpl` to remove header-only template parsing across `73` translation units** (Completed):
+- [x] **Hide `<toml++/toml.h>` behind a `ConfigManager` `Pimpl` to remove header-only template parsing across `73` translation units** (Completed in `26b8795`):
   - Replaced the by-value `toml::table m_config` member and `#include <toml++/toml.h>` in `src/core/managers/ConfigManager.hpp` with `std::unique_ptr<ConfigTomlState> m_tomlState` defined in private `src/core/managers/ConfigTomlState.hpp`, confining `<toml++/toml.h>` strictly to `ConfigManager{,Toml,Workspace}.cpp` and adding a direct include in `tests/core/test_config.cpp`.
 
-- [x] **Slim high-fan-in UI headers (`SourceCodeView.hpp` and `MainWindow.hpp`)** (Completed):
-  - Extracted auxiliary editor POD structs (`SourceBreakpointVisualInfo`, `SourceGitLineState`, `SourcePluginLineAnnotation`, plugin menu hooks) and `LineNumberArea` declaration into `src/ui/views/SourceCodeTypes.hpp`, moved `218` lines of out-of-line gutter hit-testing, unified Git diff computation, and breakpoint mutators into `src/ui/views/SourceCodeViewGutter.cpp`, and pruned heavy Qt process/thread/regex includes from `SourceCodeView.hpp` (`880` -> `651` lines).
+- [x] **Slim high-fan-in UI headers (`SourceCodeView.hpp` and `MainWindow.hpp`)** (Completed in `e24bca0`):
+  - Extracted auxiliary editor POD structs (`SourceBreakpointVisualInfo`, `SourceGitLineState`, `SourcePluginLineAnnotation`, plugin menu hooks) and `LineNumberArea` declaration into `src/ui/views/SourceCodeTypes.hpp`, moved `218` lines of out-of-line gutter hit-testing, unified Git diff computation, and breakpoint mutators into `src/ui/views/SourceCodeViewGutter.cpp`, and pruned heavy Qt process/thread/regex includes from `SourceCodeView.hpp` (`880` -> `654` lines).
   - Replaced `ProcessScanner.hpp`, `ElfBinaryInspector.hpp`, and concrete Qt widget includes (`<QCloseEvent>`, `<QComboBox>`, `<QLabel>`, `<QLineEdit>`, `<QPushButton>`, `<QSpinBox>`, `<QToolButton>`) in `src/ui/mainwindow/MainWindow.hpp` with `RemoteTargetConfig.hpp` and forward declarations in `MainWindowInternal.hpp`, moving `configuredRankCount()` out-of-line into `MainWindow.cpp`.
 
-- [x] **Consolidate `meson.build` into layered `static_library` targets (`libgridlock_core`, `libgridlock_hpc`, `libgridlock_plugins`, `libgridlock_ui`) instead of recompiling `.cpp` lists up to `17x` across tests** (Completed):
+- [x] **Consolidate `meson.build` into layered `static_library` targets (`libgridlock_core`, `libgridlock_hpc`, `libgridlock_plugins`, `libgridlock_ui`) instead of recompiling `.cpp` lists up to `17x` across tests** (Completed in `26b8795`):
   - Refactored `meson.build` from `982` lines into four DAG-layered internal static libraries (`gridlock_core_lib` -> `gridlock_hpc_lib` -> `gridlock_plugins_lib` -> `gridlock_ui_lib`) with `declare_dependency(...)` wrappers and once-per-layer `qt6.compile_moc(...)`, linking `gridlock` and all `24` test executables against only the minimal layer(s) required (and replacing `#include "../../src/core/utils/ElfBinaryInspector.cpp"` in `tests/core/test_stride_security.cpp` with `.hpp`).
 
 ---
@@ -403,8 +402,8 @@ To prevent counterproductive micro-fragmentation, the following medium and large
 | File | Lines | Cohesion Rationale (Keep Intact) |
 | :--- | :---: | :--- |
 | `include/gridlock/plugin_api.h` | `696` | Frozen v1.0 C99 plugin ABI contract (`extern "C"` structs, versioned headers, and Doxygen specification); keeping a single self-contained header is essential for external C/C++/Fortran/Rust plugin authors and ABI layout locks (`test_plugin_abi.cpp`). |
-| `src/core/hpc/gdb/GdbMiParser.hpp` & `GdbMiParser.cpp` | `393` / `598` | Single-responsibility GDB/MI3 balanced-delimiter lexer (`gridlock::mi::*`) and tokenized result/async record state machine; keeping token dispatch and tuple extraction together preserves protocol locality. |
-| `src/core/hpc/gdb/GdbRankCoordinator.cpp` & `src/core/hpc/dap/DapCoordinator.cpp` | `646` / `619` | Command emission and variable/memory inspection were already split into `GdbRankCommands.cpp`, `GdbRankInspection.cpp`, and `DapCoordinatorRequests.cpp`; the remaining code in each coordinator is a single cohesive process/session state machine. |
-| `src/core/utils/ClangdLspClient.cpp` & `ClangdLspNavigation.cpp` | `787` / `686` | Framing (`JsonRpcFramer.hpp`), lexical scope analysis (`ClangdLspScopeAnalyzer.hpp`), and stateless URI/markdown/`WorkspaceEdit` helpers (`ClangdLspTextHelpers.hpp`) are already extracted; relocating these files to `src/core/lsp/` is recommended (Section 6.1), but further splitting the JSON-RPC session or navigation handlers would scatter request-correlation state. |
+| `src/core/hpc/gdb/GdbMiParser.hpp` & `GdbMiParser.cpp` | `488` / `627` | Single-responsibility GDB/MI3 balanced-delimiter lexer (`gridlock::mi::*`) and tokenized result/async record state machine; keeping token dispatch and tuple extraction together preserves protocol locality. |
+| `src/core/hpc/gdb/GdbRankCoordinator.cpp` & `src/core/hpc/dap/DapCoordinator.cpp` | `645` / `641` | Command emission and variable/memory inspection were already split into `GdbRankCommands.cpp`, `GdbRankInspection.cpp`, and `DapCoordinatorRequests.cpp`; the remaining code in each coordinator is a single cohesive process/session state machine. |
+| `src/core/lsp/ClangdLspClient.cpp` & `ClangdLspNavigation.cpp` | `750` / `686` | Framing (`JsonRpcFramer.hpp`), lexical scope analysis (`ClangdLspScopeAnalyzer.hpp`), and stateless URI/markdown/`WorkspaceEdit` helpers (`ClangdLspTextHelpers.hpp`) are already extracted and relocated to `src/core/lsp/`; further splitting the JSON-RPC session or navigation handlers would scatter request-correlation state. |
 | `src/core/plugins/PluginManager.cpp`, `PluginHostBridge.cpp`, & `PluginInstaller.cpp` | `780` / `784` / `781` | Each owns one well-bounded concern: shared-library `dlopen` + SHA-256 trust + serialized callback lifecycle (`PluginManager.cpp`), C ABI host trampoline + per-plugin allocation reclamation (`PluginHostBridge.cpp`, with UI hooks already separated in `PluginHostBridgeUi.cpp`), and Git/lockfile build & install (`PluginInstaller.cpp`). |
-| `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp` & `src/ui/views/DisassemblyDecompilerPasses.cpp` | `798` / `311` | `ArrayPlotCanvas.cpp` is a cohesive custom `QPainter` 1D waveform / 2D heatmap canvas (warranting only a small shared linear-index helper with `TensorSliceTableModel` when applying Section 5.4's Z-slice fix), and `DisassemblyDecompilerPasses.cpp` is a self-contained pipeline of AST control-flow structuring passes. |
+| `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp` & `src/ui/views/DisassemblyDecompilerPasses.cpp` | `778` / `311` | `ArrayPlotCanvas.cpp` is a cohesive custom `QPainter` 1D waveform / 2D heatmap canvas, and `DisassemblyDecompilerPasses.cpp` is a self-contained pipeline of AST control-flow structuring passes. |
