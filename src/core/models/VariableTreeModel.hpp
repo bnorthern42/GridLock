@@ -169,6 +169,7 @@ private:
     QSet<VariableNode*> m_pendingChildFetches;
 
     int m_evalCounter = 10000;
+    int m_activeLocalsVarRef = -1;
     QMap<int, QString> m_evalTokenToVarobj;
     QMap<QString, QString> m_previousValues;
 };

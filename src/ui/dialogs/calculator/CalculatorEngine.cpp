@@ -72,11 +72,17 @@ private:
     }
 
     Val makeFloat(double d) const {
-        const int64_t iv = (std::isfinite(d) && d >= static_cast<double>(INT64_MIN) &&
-                            d <= static_cast<double>(INT64_MAX))
-                               ? static_cast<int64_t>(d)
-                               : 0;
-        return Val{mask(static_cast<uint64_t>(iv)), d, true};
+        // Note: static_cast<double>(INT64_MAX) rounds up to 2^63 (9223372036854775808.0),
+        // so use strict `< 9223372036854775808.0` to avoid signed float->int64 UB at 2^63.
+        uint64_t iv = 0ULL;
+        if (std::isfinite(d)) {
+            if (!m_signed && d >= 0.0 && d < 18446744073709551616.0) {
+                iv = static_cast<uint64_t>(d);
+            } else if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
+                iv = static_cast<uint64_t>(static_cast<int64_t>(d));
+            }
+        }
+        return Val{mask(iv), d, true};
     }
 
     void skipWs() { while (m_pos < m_input.size() && m_input.at(m_pos).isSpace()) ++m_pos; }
@@ -107,19 +113,20 @@ private:
 
     Val parseShift() {
         Val lhs = parseAddSub();
+        const int w = std::clamp(m_width, 1, 64);
         while (m_error.isEmpty()) {
             if (match(QStringLiteral("<<"))) {
                 const uint64_t sh = parseAddSub().i;
-                lhs = makeInt((sh >= static_cast<uint64_t>(m_width)) ? 0ULL : (lhs.i << sh));
+                lhs = makeInt((sh >= static_cast<uint64_t>(w)) ? 0ULL : (lhs.i << sh));
             } else if (match(QStringLiteral(">>"))) {
                 const uint64_t sh = parseAddSub().i;
                 if (m_signed) {
                     const int64_t s = sext(lhs.i);
-                    lhs = makeInt((sh >= static_cast<uint64_t>(m_width))
+                    lhs = makeInt((sh >= static_cast<uint64_t>(w))
                                       ? (s < 0 ? ~0ULL : 0ULL)
                                       : static_cast<uint64_t>(s >> sh));
                 } else {
-                    lhs = makeInt((sh >= static_cast<uint64_t>(m_width)) ? 0ULL : (mask(lhs.i) >> sh));
+                    lhs = makeInt((sh >= static_cast<uint64_t>(w)) ? 0ULL : (mask(lhs.i) >> sh));
                 }
             } else {
                 break;
@@ -302,17 +309,21 @@ uint64_t byteSwap(uint64_t val, int widthBits) {
 }
 
 uint64_t rotateLeft(uint64_t val, int widthBits, int count) {
-    const int sh = ((count % widthBits) + widthBits) % widthBits;
-    const uint64_t masked = val & widthMask(widthBits);
+    if (widthBits <= 0) return 0ULL;
+    const int w = std::min(widthBits, 64);
+    const int sh = ((count % w) + w) % w;
+    const uint64_t masked = val & widthMask(w);
     if (sh == 0) return masked;
-    return ((masked << sh) | (masked >> (widthBits - sh))) & widthMask(widthBits);
+    return ((masked << sh) | (masked >> (w - sh))) & widthMask(w);
 }
 
 uint64_t rotateRight(uint64_t val, int widthBits, int count) {
-    const int sh = ((count % widthBits) + widthBits) % widthBits;
-    const uint64_t masked = val & widthMask(widthBits);
+    if (widthBits <= 0) return 0ULL;
+    const int w = std::min(widthBits, 64);
+    const int sh = ((count % w) + w) % w;
+    const uint64_t masked = val & widthMask(w);
     if (sh == 0) return masked;
-    return ((masked >> sh) | (masked << (widthBits - sh))) & widthMask(widthBits);
+    return ((masked >> sh) | (masked << (w - sh))) & widthMask(w);
 }
 
 QString formatGroupedBinary(uint64_t val, int widthBits) {

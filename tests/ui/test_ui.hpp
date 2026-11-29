@@ -297,5 +297,8 @@ private slots:
 
     /** @brief Verifies coordinator swap safety across modeless dialogs and VariablesDockWidget, direct ~MainWindow() shutdown, split CSV preview cleanup, secondary-pane file deletion, and PluginHostBridge allocation reclaim. */
     void testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup();
+
+    /** @brief Verifies Q_OBJECT/Q_INVOKABLE/Q_PROPERTY meta-objects, VariableTreeModel/CsvVirtualTableModel contracts, CalculatorEngine 2^63 & shift safety, and 2D slice math. */
+    void testMetaObjectContractsModelBoundsAndNumericSafety();
 };
 

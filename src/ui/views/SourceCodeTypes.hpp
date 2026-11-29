@@ -61,6 +61,7 @@ using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int,
  * @brief Gutter widget displaying line numbers, hover previews, and breakpoint markers adjacent to the editor.
  */
 class LineNumberArea : public QWidget {
+    Q_OBJECT
 public:
     explicit LineNumberArea(SourceCodeView* editor);
     QSize sizeHint() const override;

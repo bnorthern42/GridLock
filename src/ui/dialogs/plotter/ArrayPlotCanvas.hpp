@@ -35,6 +35,8 @@ struct ArraySliceSpec {
     int stride = 1;          ///< Step between consecutive plotted elements (`>= 1`).
     int sliceRows = 0;       ///< Optional 2D slice row count (e.g., Fortran `mat(2:5, 1:4)`).
     int sliceCols = 0;       ///< Optional 2D slice column count (e.g., Fortran `mat(2:5, 1:4)`).
+    int sliceRowOffset = 0;  ///< Optional 0-based 2D slice starting row offset (`r1 - 1`).
+    int sliceColOffset = 0;  ///< Optional 0-based 2D slice starting column offset (`c1 - 1`).
     bool hasSlice = false;   ///< True when trailing `[start:end:stride]`, `[start..end]`, or Fortran `(start:end)` was matched.
 };
 

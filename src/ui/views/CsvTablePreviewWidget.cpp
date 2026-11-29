@@ -20,9 +20,9 @@ namespace gridlock::ui {
 
 CsvVirtualTableModel::CsvVirtualTableModel(QObject* parent) : QAbstractTableModel(parent) {}
 
-CsvVirtualTableModel::~CsvVirtualTableModel() { closeFile(); }
+CsvVirtualTableModel::~CsvVirtualTableModel() { closeFileInternal(); }
 
-void CsvVirtualTableModel::closeFile() {
+void CsvVirtualTableModel::closeFileInternal() {
     if (m_mapped && m_file.isOpen()) {
         m_file.unmap(const_cast<uchar*>(m_mapped));
     }
@@ -36,9 +36,15 @@ void CsvVirtualTableModel::closeFile() {
     m_cachedFields.clear();
 }
 
+void CsvVirtualTableModel::closeFile() {
+    beginResetModel();
+    closeFileInternal();
+    endResetModel();
+}
+
 bool CsvVirtualTableModel::loadFile(const QString& filePath, QChar delimiter) {
     beginResetModel();
-    closeFile();
+    closeFileInternal();
     m_delimiter = delimiter;
 
     m_file.setFileName(filePath);

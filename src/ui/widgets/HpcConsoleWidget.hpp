@@ -50,6 +50,7 @@ struct PackageRecord {
  * `dpkg`, and `spack`, and renders results across switchable Table, List, and Raw views.
  */
 class HpcConsoleWidget : public SpackManager {
+    Q_OBJECT
 public:
     /**
      * @brief Constructs the multi-backend Package Manager workstation widget.

@@ -260,12 +260,13 @@ void VariablesDockWidget::setupUi() {
         const QModelIndex srcIdx = m_proxyModel->mapToSource(proxyIdx);
         const QModelIndex valueIndex = m_model->index(srcIdx.row(), 1, srcIdx.parent());
         const QString valueStr = m_model->data(valueIndex, Qt::DisplayRole).toString().trimmed();
+        const QModelIndex row0 = proxyIdx.siblingAtColumn(0);
         if (valueStr.startsWith(QStringLiteral("0x")) && m_coordinator) {
             m_coordinator->readMemory(m_currentRankId, valueStr, 256);
         } else if (proxyIdx.column() == 1 &&
                    (valueStr == QStringLiteral("{...}") || valueStr.startsWith(QLatin1Char('{'))) &&
-                   !m_variablesTree->isExpanded(proxyIdx)) {
-            m_variablesTree->expand(proxyIdx);
+                   !m_variablesTree->isExpanded(row0)) {
+            m_variablesTree->expand(row0);
         }
     });
 
@@ -304,10 +305,13 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
     const bool isLeafEditable = (m_model->flags(srcIdx.siblingAtColumn(1)) & Qt::ItemIsEditable);
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
+    const QPersistentModelIndex persistentProxy(proxyIdx);
     QAction* setValAct = menu->addAction(QStringLiteral("Set Value..."));
     setValAct->setEnabled(isLeafEditable);
-    connect(setValAct, &QAction::triggered, this, [this, proxyIdx, isLeafEditable]() {
-        if (isLeafEditable && m_variablesTree) m_variablesTree->edit(proxyIdx.siblingAtColumn(1));
+    connect(setValAct, &QAction::triggered, this, [this, persistentProxy, isLeafEditable]() {
+        if (isLeafEditable && m_variablesTree && persistentProxy.isValid()) {
+            m_variablesTree->edit(QModelIndex(persistentProxy).siblingAtColumn(1));
+        }
     });
     QAction* inspectFullAct = menu->addAction(QStringLiteral("Inspect Full Value..."));
     connect(inspectFullAct, &QAction::triggered, this, [this, exprPath, varTyp, varVal]() {

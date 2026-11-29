@@ -93,6 +93,7 @@ class DisassemblyTextEdit;
 
 /** @brief Left gutter widget painting branch flow arcs, PC markers, and user bookmarks. */
 class BranchFlowGutter : public QWidget {
+    Q_OBJECT
 public:
     explicit BranchFlowGutter(DisassemblyTextEdit* editor, DisassemblyView* owner);
     QSize sizeHint() const override;
@@ -105,6 +106,7 @@ private:
 
 /** @brief Specialized text editor embedding the branch flow gutter and viewport margins. */
 class DisassemblyTextEdit : public QPlainTextEdit {
+    Q_OBJECT
 public:
     explicit DisassemblyTextEdit(DisassemblyView* owner, QWidget* parent = nullptr);
     int gutterWidth() const { return 46; }

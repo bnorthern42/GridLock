@@ -227,9 +227,16 @@ QString VariableTreeModel::expressionPath(const QModelIndex& index) const {
 }
 
 void VariableTreeModel::loadLocals(int rankId) {
-    storePreviousValues(m_rootNode.get());
+    QMap<QString, QString> preservedPrev;
+    if (m_currentRankId == rankId) {
+        storePreviousValues(m_rootNode.get());
+        preservedPrev = m_previousValues;
+    }
     clear();
     m_currentRankId = rankId;
+    if (!preservedPrev.isEmpty()) {
+        m_previousValues = std::move(preservedPrev);
+    }
     if (m_coordinator) {
         m_coordinator->requestFrameLocals(rankId);
     }
@@ -251,10 +258,14 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
     VariableNode* targetParent = nullptr;
     if (parentVarRef > 0) {
         targetParent = findNodeByRef(m_rootNode.get());
+        if (!targetParent && parentVarRef != m_activeLocalsVarRef &&
+            (!m_rootNode->children.empty() || m_activeLocalsVarRef > 0)) {
+            // Stale DAP child response for a node no longer in the tree; never overwrite m_rootNode.
+            return;
+        }
     }
 
     QHash<QString, QString> prevEnriched;
-    QModelIndex parentIdx;
     if (!targetParent) {
         for (const auto& ch : m_rootNode->children) {
             if (ch && ch->value.contains(QLatin1Char('@')) && ch->value.contains(QLatin1Char('{'))) {
@@ -263,22 +274,32 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         }
         storePreviousValues(m_rootNode.get());
         beginResetModel();
+        if (m_coordinator && m_currentRankId != -1) {
+            for (const QString& varobj : m_createdVarobjs) {
+                m_coordinator->deleteVariableObject(m_currentRankId, varobj);
+            }
+        }
         m_pendingChildFetches.clear();
         m_varobjToNode.clear();
         m_createdVarobjs.clear();
+        m_evalTokenToVarobj.clear();
         m_rootNode->children.clear();
         m_rootNode->numChildren = 0;
         targetParent = m_rootNode.get();
     } else {
         m_pendingChildFetches.remove(targetParent);
         if (targetParent->childrenLoaded && !targetParent->children.empty()) return;
-        parentIdx = getIndexForNode(targetParent);
-        if (!variables.isEmpty()) {
-            beginInsertRows(parentIdx, 0, variables.size() - 1);
+    }
+
+    std::vector<std::unique_ptr<VariableNode>> stagedNodes;
+    stagedNodes.reserve(static_cast<size_t>(variables.size()));
+    QHash<QString, int> seenByName;
+    for (int i = 0; i < static_cast<int>(targetParent->children.size()); ++i) {
+        if (targetParent->children[static_cast<size_t>(i)]) {
+            seenByName.insert(targetParent->children[static_cast<size_t>(i)]->name, -1 - i);
         }
     }
 
-    QHash<QString, int> seenByName;
     for (const QJsonValue val : variables) {
         const QJsonObject var = val.toObject();
         const QString name = var["name"].toString();
@@ -295,7 +316,10 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
             node->numChildren = 1;
         }
         if (seenByName.contains(name)) {
-            VariableNode* prev = targetParent->children[seenByName.value(name)].get();
+            const int mappedIdx = seenByName.value(name);
+            VariableNode* prev = (mappedIdx < 0)
+                                     ? targetParent->children[static_cast<size_t>(-1 - mappedIdx)].get()
+                                     : stagedNodes[static_cast<size_t>(mappedIdx)].get();
             if (node->numChildren > prev->numChildren) prev->numChildren = node->numChildren;
             if (node->variablesReference > 0 && prev->variablesReference == 0) {
                 prev->variablesReference = node->variablesReference;
@@ -307,18 +331,34 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
             }
             continue;
         }
-        seenByName.insert(name, static_cast<int>(targetParent->children.size()));
-        targetParent->children.push_back(std::move(node));
+        seenByName.insert(name, static_cast<int>(stagedNodes.size()));
+        stagedNodes.push_back(std::move(node));
     }
 
     if (targetParent == m_rootNode.get()) {
+        for (auto& n : stagedNodes) {
+            m_rootNode->children.push_back(std::move(n));
+        }
         m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
         endResetModel();
     } else {
-        targetParent->numChildren = static_cast<int>(targetParent->children.size());
-        targetParent->childrenLoaded = true;
-        if (!variables.isEmpty()) {
+        const QModelIndex parentIdx = getIndexForNode(targetParent);
+        if (!stagedNodes.empty()) {
+            const int firstRow = static_cast<int>(targetParent->children.size());
+            const int lastRow = firstRow + static_cast<int>(stagedNodes.size()) - 1;
+            beginInsertRows(parentIdx, firstRow, lastRow);
+            for (auto& n : stagedNodes) {
+                targetParent->children.push_back(std::move(n));
+            }
+            targetParent->numChildren = static_cast<int>(targetParent->children.size());
+            targetParent->childrenLoaded = true;
             endInsertRows();
+        } else {
+            targetParent->numChildren = static_cast<int>(targetParent->children.size());
+            targetParent->childrenLoaded = true;
+            if (parentIdx.isValid()) {
+                emit dataChanged(parentIdx, parentIdx.siblingAtColumn(2));
+            }
         }
     }
 }
@@ -369,6 +409,7 @@ void VariableTreeModel::onScopesUpdated(int rankId, const QJsonArray& scopes) {
         const QJsonObject scope = val.toObject();
         if (scope["name"].toString() == "Locals") {
             const int varRef = scope["variablesReference"].toInt();
+            m_activeLocalsVarRef = varRef;
             if (m_coordinator) {
                 m_coordinator->requestVariablesForReference(rankId, varRef);
             }
@@ -387,6 +428,9 @@ void VariableTreeModel::clear() {
     m_pendingChildFetches.clear();
     m_createdVarobjs.clear();
     m_varobjToNode.clear();
+    m_evalTokenToVarobj.clear();
+    m_previousValues.clear();
+    m_activeLocalsVarRef = -1;
     m_rootNode = std::make_unique<VariableNode>();
     endResetModel();
 }

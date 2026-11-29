@@ -189,7 +189,7 @@ QVector<QVector<int>> DeadlockAnalyzer::analyzeWaitGraph(const QMap<int, int>& w
           const QString summary = QStringLiteral("Wait-For Cycle (%1 ranks): %2%3")
                                       .arg(canon.size())
                                       .arg(preview.join(QStringLiteral(" -> ")), suffix);
-          m_lastDiagnosticAlert = summary;
+          setLastDiagnosticAlert(summary);
           emit waitCycleDetected(canon, summary);
         }
       }
@@ -208,7 +208,7 @@ void DeadlockAnalyzer::reset() {
   m_lastEmittedRankState.clear();
   m_emittedCycleSignatures.clear();
   m_lastDivergenceSignature.clear();
-  m_lastDiagnosticAlert.clear();
+  setLastDiagnosticAlert(QString());
   for (int r : prevRanks) emit rankCleared(r);
 }
 
@@ -355,8 +355,8 @@ void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
   };
 
   if (hasCollectiveMismatch) {
-    m_lastDiagnosticAlert = QStringLiteral("Collective Divergence: %1%2")
-                                .arg(rankSummaries.join(QStringLiteral(" vs ")), overflowSuffix);
+    setLastDiagnosticAlert(QStringLiteral("Collective Divergence: %1%2")
+                               .arg(rankSummaries.join(QStringLiteral(" vs ")), overflowSuffix));
     QStringList sortedCollectives = distinctCollectives.values();
     std::sort(sortedCollectives.begin(), sortedCollectives.end());
     const QString divSig = QStringLiteral("COLL:%1:%2").arg(sortedCollectives.join(QLatin1Char(','))).arg(p2pWaitCount > 0 ? 1 : 0);
@@ -374,8 +374,8 @@ void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
   }
 
   if (hasWaitCycle) {
-    m_lastDiagnosticAlert = QStringLiteral("Wait-For Cycle Stall: %1%2")
-                                .arg(rankSummaries.join(QStringLiteral(", ")), overflowSuffix);
+    setLastDiagnosticAlert(QStringLiteral("Wait-For Cycle Stall: %1%2")
+                               .arg(rankSummaries.join(QStringLiteral(", ")), overflowSuffix));
     for (auto it = m_activeBlockedRanks.begin(); it != m_activeBlockedRanks.end(); ++it) {
       it.value().isCollectiveMismatch = false;
       it.value().reason = m_lastDiagnosticAlert;
@@ -389,9 +389,15 @@ void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
     DeadlockInfo& single = m_activeBlockedRanks[updatedRankId];
     single.isCollectiveMismatch = false;
     single.reason = QStringLiteral("Blocked in %1").arg(single.blockedFunction);
-    m_lastDiagnosticAlert = single.reason;
+    setLastDiagnosticAlert(single.reason);
     emitIfRankStateChanged(single, QStringLiteral("SINGLE"));
   }
+}
+
+void DeadlockAnalyzer::setLastDiagnosticAlert(const QString& alert) {
+  if (m_lastDiagnosticAlert == alert) return;
+  m_lastDiagnosticAlert = alert;
+  emit lastDiagnosticAlertChanged(m_lastDiagnosticAlert);
 }
 
 }  // namespace gridlock::core

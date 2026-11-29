@@ -44,7 +44,7 @@ struct DeadlockInfo {
  */
 class DeadlockAnalyzer : public QObject {
   Q_OBJECT
-  Q_PROPERTY(QString lastDiagnosticAlert READ lastDiagnosticAlert)
+  Q_PROPERTY(QString lastDiagnosticAlert READ lastDiagnosticAlert NOTIFY lastDiagnosticAlertChanged FINAL)
 
  public:
   /**
@@ -96,6 +96,9 @@ class DeadlockAnalyzer : public QObject {
   /** @brief Emitted once per unique canonical wait-for cycle detected across ranks. */
   void waitCycleDetected(const QVector<int>& canonicalCycleRanks, const QString& summary);
 
+  /** @brief Emitted whenever `lastDiagnosticAlert` changes. */
+  void lastDiagnosticAlertChanged(const QString& alert);
+
  private slots:
   /** @brief Requests tokenized stack unwinding via `requestStackAndThreads` when a rank stops, or clears its alert when running. */
   void onRankStateChanged(int rankId, const gridlock::RankState& state);
@@ -103,6 +106,7 @@ class DeadlockAnalyzer : public QObject {
  private:
   /** @brief Evaluates cross-rank `m_activeBlockedRanks` for collective divergence or point-to-point wait cycles. */
   void evaluateClusterStalls(int updatedRankId);
+  void setLastDiagnosticAlert(const QString& alert);
 
   ::IBackendCoordinator* m_backend = nullptr;            ///< Non-owning pointer to polymorphic backend coordinator.
   gridlock::GdbRankCoordinator* m_coordinator = nullptr; ///< Non-owning pointer when backed by `GdbRankCoordinator`.

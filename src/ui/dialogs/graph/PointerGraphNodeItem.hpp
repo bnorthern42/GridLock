@@ -49,6 +49,7 @@ struct PointerNodeCallbacks {
  *        and `/x`, `/d`, `/b` format overrides.
  */
 class PointerGraphNodeItem : public QGraphicsObject {
+  Q_OBJECT
  public:
   enum class PlaceholderState {
     Unexpanded,  ///< `(double-click or expand fields...)`

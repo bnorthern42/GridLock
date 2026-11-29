@@ -17,6 +17,7 @@ namespace gridlock::ui {
  * @brief Streamlined dark-slate modal dialog for creating a new MPI debugging project.
  */
 class NewProjectDialog : public QDialog {
+    Q_OBJECT
 public:
     /**
      * @brief Constructs the new project configuration dialog.

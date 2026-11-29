@@ -49,7 +49,7 @@ class SignalCatchpointDialog : public QDialog {
   void setCoordinator(IBackendCoordinator* coordinator);
 
   /** @brief Re-applies active ThemeManager palette colors across tabs, tables, and header buttons. */
-  void reloadStyle();
+  Q_INVOKABLE void reloadStyle();
 
   /** @brief Returns the active `QTabWidget` hosting the Signal Matrix (`0`) and Catchpoints (`1`) tabs. */
   QTabWidget* tabWidget() const { return m_tabWidget; }

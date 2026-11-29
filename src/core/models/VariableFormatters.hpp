@@ -31,6 +31,27 @@ inline bool isCompositeVariableNode(const VariableNode* node) {
 }
 
 /**
+ * @brief Returns true when @p type denotes a (possibly cv-qualified) pointer type.
+ */
+inline bool isPointerTypeString(QString type) {
+  type = type.trimmed();
+  while (type.endsWith(QLatin1String("const")) ||
+         type.endsWith(QLatin1String("volatile")) ||
+         type.endsWith(QLatin1String("restrict")) ||
+         type.endsWith(QLatin1String("__restrict")) ||
+         type.endsWith(QLatin1String("__restrict__"))) {
+    const qsizetype sp = type.lastIndexOf(QLatin1Char(' '));
+    const qsizetype star = type.lastIndexOf(QLatin1Char('*'));
+    const qsizetype cut = std::max(sp, star);
+    if (cut < 0) {
+      break;
+    }
+    type = type.left(cut + (star >= sp ? 1 : 0)).trimmed();
+  }
+  return type.endsWith(QLatin1Char('*')) && !type.endsWith(QStringLiteral("::*"));
+}
+
+/**
  * @brief Builds a GDB/C++-evaluable expression path by walking @p node ancestors to @p rootNode.
  */
 inline QString buildNodeExpressionPath(const VariableNode* node,
@@ -44,22 +65,30 @@ inline QString buildNodeExpressionPath(const VariableNode* node,
     chain.prepend(cur);
   }
   QString expr;
+  const VariableNode* prevRealNode = nullptr;
   for (int i = 0; i < chain.size(); ++i) {
-    const QString seg = chain[i]->name.trimmed();
-    if (seg.isEmpty()) {
+    const VariableNode* curNode = chain[i];
+    const QString seg = curNode->name.trimmed();
+    if (seg.isEmpty() || seg == QLatin1String("public") ||
+        seg == QLatin1String("private") || seg == QLatin1String("protected")) {
       continue;
     }
-    if (i == 0 || expr.isEmpty()) {
+    if (!prevRealNode || expr.isEmpty()) {
       expr = seg;
     } else if (seg.startsWith(QLatin1Char('['))) {
-      expr += seg;
-    } else if (seg == QStringLiteral("*") + chain[i - 1]->name.trimmed()) {
+      if (expr.startsWith(QLatin1String("*(")) && expr.endsWith(QLatin1Char(')'))) {
+        expr = QLatin1Char('(') + expr + QLatin1Char(')') + seg;
+      } else {
+        expr += seg;
+      }
+    } else if (seg == QStringLiteral("*") + prevRealNode->name.trimmed()) {
       expr = QStringLiteral("*(") + expr + QLatin1Char(')');
-    } else if (chain[i - 1]->type.trimmed().endsWith(QLatin1Char('*'))) {
+    } else if (isPointerTypeString(prevRealNode->type)) {
       expr += QStringLiteral("->") + seg;
     } else {
       expr += QLatin1Char('.') + seg;
     }
+    prevRealNode = curNode;
   }
   return expr;
 }

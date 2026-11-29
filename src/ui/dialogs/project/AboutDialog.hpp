@@ -14,6 +14,7 @@ namespace gridlock::ui {
  * @brief Modal workstation dialog displaying GridLock build metadata and subsystem telemetry capabilities.
  */
 class AboutDialog : public QDialog {
+    Q_OBJECT
 public:
     /**
      * @brief Constructs the dark-slate About GridLock dialog.

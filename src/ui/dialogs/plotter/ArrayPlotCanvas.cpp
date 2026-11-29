@@ -53,7 +53,8 @@ ArraySliceSpec parseArraySliceExpression(const QString& expression) {
     if (trimmed.isEmpty()) return spec;
     if (trimmed.endsWith(QLatin1Char(')'))) {
         spec.hasSlice = gridlock::parseFortranSliceSuffix(
-            trimmed, &spec.baseExpression, &spec.offset, &spec.count, &spec.stride, &spec.sliceRows, &spec.sliceCols);
+            trimmed, &spec.baseExpression, &spec.offset, &spec.count, &spec.stride,
+            &spec.sliceRows, &spec.sliceCols, &spec.sliceRowOffset, &spec.sliceColOffset);
         return spec;
     }
     if (!trimmed.endsWith(QLatin1Char(']'))) return spec;
@@ -105,7 +106,8 @@ ArraySliceSpec parseArraySliceExpression(const QString& expression) {
     spec.baseExpression = base;
     spec.offset = start;
     spec.stride = stride;
-    spec.count = hasEnd ? ((end > start) ? ((end - start + stride - 1) / stride) : 1) : 0;
+    const qint64 span = static_cast<qint64>(end) - static_cast<qint64>(start);
+    spec.count = hasEnd ? ((end > start) ? static_cast<int>((span - 1) / stride + 1) : 1) : 0;
     spec.hasSlice = true;
     return spec;
 }
@@ -344,11 +346,11 @@ void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const Q
 
     for (int r = rowMin; r <= rowMax; ++r) {
         for (int c = colMin; c <= colMax; ++c) {
-            const int idx = static_cast<int>(TensorSliceTableModel::computeLinearIndex(c, r, m_owner->zSlice(), nx, ny, m_owner->memoryOrder()));
+            const qsizetype idx = static_cast<qsizetype>(TensorSliceTableModel::computeLinearIndex(c, r, m_owner->zSlice(), nx, ny, m_owner->memoryOrder()));
             const QRectF cellRect(plotRect.left() + (c - colMin) * cellW,
                                   plotRect.top() + (r - rowMin) * cellH,
                                   std::ceil(cellW), std::ceil(cellH));
-            if (idx >= samples.size()) {
+            if (idx < 0 || idx >= samples.size()) {
                 p.fillRect(cellRect, canvasBg);
                 continue;
             }
@@ -671,7 +673,7 @@ void ArrayPlotCanvas::mouseMoveEvent(QMouseEvent* event) {
                                  colMin, colMax);
         const int r = std::clamp(rowMin + ((m_hoverPos.y() - plotRect.top()) * visRows) / plotRect.height(),
                                  rowMin, rowMax);
-        const int idx = static_cast<int>(TensorSliceTableModel::computeLinearIndex(
+        const qsizetype idx = static_cast<qsizetype>(TensorSliceTableModel::computeLinearIndex(
             c, r, m_owner->zSlice(), qMax(1, m_owner->cols()), qMax(1, m_owner->rows()), m_owner->memoryOrder()));
         if (idx >= 0 && idx < samples.size()) {
             const int base = (m_owner->tensorTableModel() != nullptr) ? m_owner->tensorTableModel()->indexBase() : 0;

@@ -267,6 +267,9 @@ inline QString format2DArraySliceExpression(const QString& symbol,
     const int c2 = c1 + cCnt - 1;
     return QStringLiteral("%1(%2:%3, %4:%5)").arg(sym).arg(r1).arg(r2).arg(c1).arg(c2);
   }
+  if (rCnt > 1) {
+    return QStringLiteral("%1[%2:%3][%4:%5]").arg(sym).arg(r0).arg(r0 + rCnt - 1).arg(c0).arg(c0 + cCnt - 1);
+  }
   return QStringLiteral("%1[%2][%3]@%4").arg(sym).arg(r0).arg(c0).arg(cCnt);
 }
 
@@ -297,7 +300,9 @@ inline bool parseFortranSliceSuffix(const QString& expression,
                                     int* outCount,
                                     int* outStride,
                                     int* outRows = nullptr,
-                                    int* outCols = nullptr) {
+                                    int* outCols = nullptr,
+                                    int* outRowOffset0 = nullptr,
+                                    int* outColOffset0 = nullptr) {
   const QString trimmed = expression.trimmed();
   if (trimmed.isEmpty() || !trimmed.endsWith(QLatin1Char(')'))) return false;
   const int openIdx = trimmed.lastIndexOf(QLatin1Char('('));
@@ -318,6 +323,8 @@ inline bool parseFortranSliceSuffix(const QString& expression,
     if (outCount) *outCount = (end1 - start1) / stride + 1;
     if (outRows) *outRows = 0;
     if (outCols) *outCols = 0;
+    if (outRowOffset0) *outRowOffset0 = 0;
+    if (outColOffset0) *outColOffset0 = 0;
     return true;
   }
 
@@ -330,12 +337,15 @@ inline bool parseFortranSliceSuffix(const QString& expression,
     const int c2 = qMax(c1, m2.captured(4).toInt());
     const int nRows = r2 - r1 + 1;
     const int nCols = c2 - c1 + 1;
+    const qint64 total = static_cast<qint64>(nRows) * static_cast<qint64>(nCols);
     if (outBase) *outBase = base;
-    if (outOffset0) *outOffset0 = 0;
+    if (outOffset0) *outOffset0 = r1 - 1;
     if (outStride) *outStride = 1;
-    if (outCount) *outCount = nCols;
+    if (outCount) *outCount = static_cast<int>(qMin<qint64>(total, INT_MAX));
     if (outRows) *outRows = nRows;
     if (outCols) *outCols = nCols;
+    if (outRowOffset0) *outRowOffset0 = r1 - 1;
+    if (outColOffset0) *outColOffset0 = c1 - 1;
     return true;
   }
   return false;

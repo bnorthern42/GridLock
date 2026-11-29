@@ -72,6 +72,7 @@ public:
     static QStringList parseLine(const QByteArray& rawLine, QChar delimiter);
 
 private:
+    void closeFileInternal();
     QByteArray readLineBytes(int lineIndex) const;
 
     mutable QFile m_file;

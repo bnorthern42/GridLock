@@ -75,6 +75,11 @@ struct VariableNode {
           numChildren(nChildren),
           variablesReference(varRef),
           parent(p) {}
+
+    VariableNode(const VariableNode&) = delete;
+    VariableNode& operator=(const VariableNode&) = delete;
+    VariableNode(VariableNode&&) = delete;
+    VariableNode& operator=(VariableNode&&) = delete;
 };
 
 } // namespace gridlock

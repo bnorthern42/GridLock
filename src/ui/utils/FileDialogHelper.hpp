@@ -217,6 +217,7 @@ public:
  * @brief Event filter and segment controller binding #addressNavBar to real ELF sections and live stack state.
  */
 class DynamicAddressRibbonFilter final : public QObject {
+    Q_OBJECT
 public:
     /**
      * @struct SegEntry

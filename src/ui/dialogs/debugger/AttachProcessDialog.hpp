@@ -33,6 +33,7 @@ namespace gridlock::ui {
  * @brief Interactive local `/proc` process & remote `gdbserver`/QEMU picker dialog (`File -> Attach to Process...`).
  */
 class AttachProcessDialog : public QDialog {
+  Q_OBJECT
  public:
   /**
    * @brief Constructs the two-tab attach dialog and scans @p procRoot and @p sysctlPath.

@@ -192,6 +192,9 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
     for (int idx = 0; idx < layerNodes[l].size(); ++idx) orderInLayer[layerNodes[l][idx]] = idx;
   };
 
+  const auto quantizeBary = [](double v) -> int64_t {
+    return static_cast<int64_t>(std::llround(v * 1000000.0));
+  };
   for (int pass = 0; pass < 2; ++pass) {
     for (int l = 1; l <= maxLayer; ++l) {
       QVector<double> bary(n, 0.0);
@@ -204,7 +207,9 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
         bary[v] = (count > 0) ? (sum / count) : static_cast<double>(orderInLayer[v]);
       }
       std::stable_sort(layerNodes[l].begin(), layerNodes[l].end(), [&](int a, int b) {
-        return (std::abs(bary[a] - bary[b]) > 1e-6) ? (bary[a] < bary[b]) : (a < b);
+        const int64_t qa = quantizeBary(bary[a]);
+        const int64_t qb = quantizeBary(bary[b]);
+        return (qa != qb) ? (qa < qb) : (a < b);
       });
       refreshLayerOrder(l);
     }
@@ -219,7 +224,9 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
         bary[u] = (count > 0) ? (sum / count) : static_cast<double>(orderInLayer[u]);
       }
       std::stable_sort(layerNodes[l].begin(), layerNodes[l].end(), [&](int a, int b) {
-        return (std::abs(bary[a] - bary[b]) > 1e-6) ? (bary[a] < bary[b]) : (a < b);
+        const int64_t qa = quantizeBary(bary[a]);
+        const int64_t qb = quantizeBary(bary[b]);
+        return (qa != qb) ? (qa < qb) : (a < b);
       });
       refreshLayerOrder(l);
     }
