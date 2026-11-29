@@ -1,6 +1,6 @@
 /**
  * @file ToolbarSettingsPage.cpp
- * @brief Implementation of the MainToolbar layout customization page in PreferencesDialog.
+ * @brief Implementation of the KDE-style dual-pane MainToolbar layout customization page in PreferencesDialog.
  */
 
 #include "ToolbarSettingsPage.hpp"
@@ -12,6 +12,7 @@
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QPalette>
@@ -37,6 +38,7 @@ const QList<QPair<QString, QString>>& namedToolbarControls() {
         {QStringLiteral("pause"), QStringLiteral("Pause")},
         {QStringLiteral("stop"), QStringLiteral("Stop Session")},
         {QStringLiteral("record"), QStringLiteral("Time-Travel Record")},
+        {QStringLiteral("address_nav"), QStringLiteral("Binary Address Navigation")},
         {QStringLiteral("search_everywhere"), QStringLiteral("Search Everywhere")},
         {QStringLiteral("perspectives"), QStringLiteral("Workspace Perspectives")},
     };
@@ -44,6 +46,12 @@ const QList<QPair<QString, QString>>& namedToolbarControls() {
 }
 
 }  // namespace
+
+bool ToolbarSettingsPage::isRealControlToken(const QString& tok) {
+    const QString t = tok.trimmed().toLower();
+    return !t.isEmpty() && t != QStringLiteral("spacer") &&
+           t != QStringLiteral("flex_spacer") && t != QStringLiteral("separator");
+}
 
 QString ToolbarSettingsPage::labelForToken(const QString& tok) {
     if (tok == QStringLiteral("spacer")) return QStringLiteral("[ Spacer (24px) ]");
@@ -71,22 +79,32 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
     root->addWidget(sep);
 
     auto* desc = new QLabel(
-        tr("Reorder toolbar items, insert fixed 24px spacers, right-aligning flex springs, or vertical separators, or hide optional controls."),
+        tr("Configure available actions on the left and ordered current toolbar items on the right. "
+           "At least one real control must remain on the toolbar."),
         this);
     desc->setWordWrap(true);
     root->addWidget(desc);
 
     auto* midRow = new QHBoxLayout();
     midRow->setSpacing(10);
-    m_toolbarLayoutList = new QListWidget(this);
-    m_toolbarLayoutList->setObjectName(QStringLiteral("toolbarLayoutList"));
-    m_toolbarLayoutList->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_toolbarLayoutList->setDragDropMode(QAbstractItemView::InternalMove);
-    m_toolbarLayoutList->setMinimumSize(220, 440);
-    m_toolbarLayoutList->resize(360, 480);
-    if (m_toolbarLayoutList->viewport()) m_toolbarLayoutList->viewport()->resize(356, 476);
-    midRow->addWidget(m_toolbarLayoutList, 1);
 
+    // Left column: Available Actions catalog with filter edit.
+    auto* availCol = new QVBoxLayout();
+    availCol->setSpacing(6);
+    availCol->addWidget(new QLabel(tr("<b>Available Actions</b>"), this));
+    m_availableFilterEdit = new QLineEdit(this);
+    m_availableFilterEdit->setObjectName(QStringLiteral("toolbarAvailableFilterEdit"));
+    m_availableFilterEdit->setPlaceholderText(tr("Filter available actions..."));
+    m_availableFilterEdit->setClearButtonEnabled(true);
+    availCol->addWidget(m_availableFilterEdit);
+    m_toolbarAvailableList = new QListWidget(this);
+    m_toolbarAvailableList->setObjectName(QStringLiteral("toolbarAvailableList"));
+    m_toolbarAvailableList->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_toolbarAvailableList->setMinimumSize(200, 380);
+    availCol->addWidget(m_toolbarAvailableList, 1);
+    midRow->addLayout(availCol, 1);
+
+    // Center/Right action button column.
     auto* btnCol = new QVBoxLayout();
     btnCol->setSpacing(6);
     auto makeBtn = [&](const QString& text, const QString& obj) {
@@ -96,15 +114,31 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
         btnCol->addWidget(b);
         return b;
     };
-    auto* moveUpBtn = makeBtn(tr("Move Up"), QStringLiteral("toolbarMoveUpBtn"));
-    auto* moveDownBtn = makeBtn(tr("Move Down"), QStringLiteral("toolbarMoveDownBtn"));
+    m_toolbarAddActionBtn = makeBtn(tr("Add ->"), QStringLiteral("toolbarAddActionBtn"));
+    m_toolbarRemoveBtn = makeBtn(tr("Remove"), QStringLiteral("toolbarRemoveItemBtn"));
+    m_toolbarMoveUpBtn = makeBtn(tr("Move Up"), QStringLiteral("toolbarMoveUpBtn"));
+    m_toolbarMoveDownBtn = makeBtn(tr("Move Down"), QStringLiteral("toolbarMoveDownBtn"));
     auto* addSpacerBtn = makeBtn(tr("Add Spacer (24px)"), QStringLiteral("toolbarAddSpacerBtn"));
     auto* addFlexBtn = makeBtn(tr("Add Flex Spring"), QStringLiteral("toolbarAddFlexSpacerBtn"));
     auto* addSepBtn = makeBtn(tr("Add Separator"), QStringLiteral("toolbarAddSeparatorBtn"));
-    auto* removeBtn = makeBtn(tr("Remove"), QStringLiteral("toolbarRemoveItemBtn"));
     btnCol->addStretch(1);
     auto* resetBtn = makeBtn(tr("Reset Default"), QStringLiteral("toolbarResetDefaultBtn"));
+
+    // Right column: Current Toolbar ordered list.
+    auto* curCol = new QVBoxLayout();
+    curCol->setSpacing(6);
+    curCol->addWidget(new QLabel(tr("<b>Current Toolbar</b>"), this));
+    m_toolbarLayoutList = new QListWidget(this);
+    m_toolbarLayoutList->setObjectName(QStringLiteral("toolbarLayoutList"));
+    m_toolbarLayoutList->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_toolbarLayoutList->setDragDropMode(QAbstractItemView::InternalMove);
+    m_toolbarLayoutList->setMinimumSize(220, 410);
+    m_toolbarLayoutList->resize(360, 480);
+    if (m_toolbarLayoutList->viewport()) m_toolbarLayoutList->viewport()->resize(356, 476);
+    curCol->addWidget(m_toolbarLayoutList, 1);
+
     midRow->addLayout(btnCol);
+    midRow->addLayout(curCol, 1);
     root->addLayout(midRow, 1);
 
     auto* addHiddenRow = new QHBoxLayout();
@@ -121,29 +155,49 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
 
     loadFromSettings();
 
-    connect(moveUpBtn, &QPushButton::clicked, this, [this]() {
+    connect(m_availableFilterEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+        refreshHiddenCombo();
+    });
+    connect(m_toolbarLayoutList, &QListWidget::currentRowChanged, this, [this](int) {
+        updateButtonStates();
+    });
+    connect(m_toolbarAvailableList, &QListWidget::currentRowChanged, this, [this](int) {
+        updateButtonStates();
+    });
+    connect(m_toolbarAvailableList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+        if (item) insertToken(item->data(Qt::UserRole).toString());
+    });
+    connect(m_toolbarAddActionBtn, &QPushButton::clicked, this, [this]() {
+        if (m_toolbarAvailableList && m_toolbarAvailableList->currentItem()) {
+            insertToken(m_toolbarAvailableList->currentItem()->data(Qt::UserRole).toString());
+        }
+    });
+    connect(m_toolbarMoveUpBtn, &QPushButton::clicked, this, [this]() {
         const int r = m_toolbarLayoutList->currentRow();
         if (r > 0) {
             m_toolbarLayoutList->insertItem(r - 1, m_toolbarLayoutList->takeItem(r));
             m_toolbarLayoutList->setCurrentRow(r - 1);
+            updateButtonStates();
         }
     });
-    connect(moveDownBtn, &QPushButton::clicked, this, [this]() {
+    connect(m_toolbarMoveDownBtn, &QPushButton::clicked, this, [this]() {
         const int r = m_toolbarLayoutList->currentRow();
         if (r >= 0 && r + 1 < m_toolbarLayoutList->count()) {
             m_toolbarLayoutList->insertItem(r + 1, m_toolbarLayoutList->takeItem(r));
             m_toolbarLayoutList->setCurrentRow(r + 1);
+            updateButtonStates();
         }
     });
     connect(addSpacerBtn, &QPushButton::clicked, this, [this]() { insertToken(QStringLiteral("spacer")); });
     connect(addFlexBtn, &QPushButton::clicked, this, [this]() { insertToken(QStringLiteral("flex_spacer")); });
     connect(addSepBtn, &QPushButton::clicked, this, [this]() { insertToken(QStringLiteral("separator")); });
-    connect(removeBtn, &QPushButton::clicked, this, [this]() {
+    connect(m_toolbarRemoveBtn, &QPushButton::clicked, this, [this]() {
         const int r = m_toolbarLayoutList->currentRow();
-        if (r >= 0 && m_toolbarLayoutList->count() > 1) {
+        if (canRemoveRow(r)) {
             delete m_toolbarLayoutList->takeItem(r);
             m_toolbarLayoutList->setCurrentRow(qMin(r, m_toolbarLayoutList->count() - 1));
             refreshHiddenCombo();
+            updateButtonStates();
         }
     });
     connect(m_toolbarAddHiddenBtn, &QPushButton::clicked, this, [this]() {
@@ -156,6 +210,39 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
 
 void ToolbarSettingsPage::loadFromSettings() {
     populateList(gridlock::core::ConfigManager::instance().toolbarLayout());
+}
+
+int ToolbarSettingsPage::realControlCount() const {
+    if (!m_toolbarLayoutList) return 0;
+    int count = 0;
+    for (int i = 0; i < m_toolbarLayoutList->count(); ++i) {
+        if (isRealControlToken(m_toolbarLayoutList->item(i)->data(Qt::UserRole).toString())) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+bool ToolbarSettingsPage::canRemoveRow(int row) const {
+    if (!m_toolbarLayoutList || row < 0 || row >= m_toolbarLayoutList->count()) return false;
+    if (m_toolbarLayoutList->count() <= 1) return false;
+    const QString tok = m_toolbarLayoutList->item(row)->data(Qt::UserRole).toString();
+    if (isRealControlToken(tok)) {
+        return realControlCount() > 1;
+    }
+    return realControlCount() >= 1;
+}
+
+void ToolbarSettingsPage::updateButtonStates() {
+    if (!m_toolbarLayoutList) return;
+    const int r = m_toolbarLayoutList->currentRow();
+    if (m_toolbarRemoveBtn) m_toolbarRemoveBtn->setEnabled(canRemoveRow(r));
+    if (m_toolbarMoveUpBtn) m_toolbarMoveUpBtn->setEnabled(r > 0);
+    if (m_toolbarMoveDownBtn) m_toolbarMoveDownBtn->setEnabled(r >= 0 && r + 1 < m_toolbarLayoutList->count());
+    if (m_toolbarAddActionBtn) {
+        m_toolbarAddActionBtn->setEnabled(m_toolbarAvailableList &&
+                                          m_toolbarAvailableList->currentItem() != nullptr);
+    }
 }
 
 void ToolbarSettingsPage::refreshHiddenCombo() {
@@ -172,12 +259,39 @@ void ToolbarSettingsPage::refreshHiddenCombo() {
     if (!hasHidden) m_toolbarHiddenCombo->addItem(tr("(All controls visible)"), QString());
     m_toolbarHiddenCombo->setEnabled(hasHidden);
     if (m_toolbarAddHiddenBtn) m_toolbarAddHiddenBtn->setEnabled(hasHidden);
+
+    if (m_toolbarAvailableList) {
+        const QString filter = m_availableFilterEdit ? m_availableFilterEdit->text().trimmed() : QString();
+        m_toolbarAvailableList->clear();
+        auto maybeAddAvail = [&](const QString& tok, const QString& label) {
+            if (!filter.isEmpty() && !label.contains(filter, Qt::CaseInsensitive) &&
+                !tok.contains(filter, Qt::CaseInsensitive)) {
+                return;
+            }
+            auto* it = new QListWidgetItem(label, m_toolbarAvailableList);
+            it->setData(Qt::UserRole, tok);
+            it->setSizeHint(QSize(200, 22));
+        };
+        maybeAddAvail(QStringLiteral("separator"), labelForToken(QStringLiteral("separator")));
+        maybeAddAvail(QStringLiteral("spacer"), labelForToken(QStringLiteral("spacer")));
+        maybeAddAvail(QStringLiteral("flex_spacer"), labelForToken(QStringLiteral("flex_spacer")));
+        for (const auto& p : namedToolbarControls()) {
+            if (!active.contains(p.first)) maybeAddAvail(p.first, p.second);
+        }
+        if (m_toolbarAvailableList->count() > 0) m_toolbarAvailableList->setCurrentRow(0);
+    }
+    updateButtonStates();
 }
 
 void ToolbarSettingsPage::populateList(const QStringList& tokens) {
     if (!m_toolbarLayoutList) return;
     m_toolbarLayoutList->clear();
+    QSet<QString> seenSingletons;
     for (const QString& tok : tokens) {
+        if (isRealControlToken(tok)) {
+            if (seenSingletons.contains(tok)) continue;
+            seenSingletons.insert(tok);
+        }
         auto* it = new QListWidgetItem(labelForToken(tok), m_toolbarLayoutList);
         it->setData(Qt::UserRole, tok);
         it->setSizeHint(QSize(220, 22));
@@ -188,6 +302,15 @@ void ToolbarSettingsPage::populateList(const QStringList& tokens) {
 
 void ToolbarSettingsPage::insertToken(const QString& tok) {
     if (tok.isEmpty() || !m_toolbarLayoutList) return;
+    if (isRealControlToken(tok)) {
+        for (int i = 0; i < m_toolbarLayoutList->count(); ++i) {
+            if (m_toolbarLayoutList->item(i)->data(Qt::UserRole).toString() == tok) {
+                m_toolbarLayoutList->setCurrentRow(i);
+                updateButtonStates();
+                return;
+            }
+        }
+    }
     const int row = m_toolbarLayoutList->currentRow();
     const int ins = (row >= 0) ? (row + 1) : m_toolbarLayoutList->count();
     auto* it = new QListWidgetItem(labelForToken(tok));
@@ -201,12 +324,14 @@ void ToolbarSettingsPage::insertToken(const QString& tok) {
 QStringList ToolbarSettingsPage::pendingToolbarLayout() const {
     if (!m_toolbarLayoutList) return gridlock::core::ConfigManager::instance().toolbarLayout();
     QStringList out;
+    bool hasReal = false;
     for (int i = 0; i < m_toolbarLayoutList->count(); ++i) {
         if (const QString tok = m_toolbarLayoutList->item(i)->data(Qt::UserRole).toString(); !tok.isEmpty()) {
+            if (isRealControlToken(tok)) hasReal = true;
             out.append(tok);
         }
     }
-    return out.isEmpty() ? gridlock::core::ConfigManager::defaultToolbarLayout() : out;
+    return (!hasReal || out.isEmpty()) ? gridlock::core::ConfigManager::defaultToolbarLayout() : out;
 }
 
 void ToolbarSettingsPage::applySettings() const {
@@ -214,29 +339,33 @@ void ToolbarSettingsPage::applySettings() const {
 }
 
 void ToolbarSettingsPage::syncThemeChrome(const gridlock::core::managers::ThemeManager::ThemePalette& pal) {
-    if (!m_toolbarLayoutList) return;
     const QColor accentCol(pal.accentHex);
     const QString selFg = (accentCol.lightness() < 165) ? QStringLiteral("#ffffff") : QStringLiteral("#16181d");
-    m_toolbarLayoutList->setStyleSheet(QStringLiteral(
-        "QListWidget#toolbarLayoutList { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 2px; }"
-        "QListWidget#toolbarLayoutList::item { padding: 2px 8px; border-radius: 3px; background-color: %1; color: %2; }"
-        "QListWidget#toolbarLayoutList::item:selected, QListWidget#toolbarLayoutList::item:selected:!active { background-color: %4; color: %5; font-weight: 600; }")
-        .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, selFg));
-    m_toolbarLayoutList->ensurePolished();
-    QPalette lp = m_toolbarLayoutList->palette();
-    for (auto cg : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
-        lp.setColor(cg, QPalette::Window, QColor(pal.canvasHex));
-        lp.setColor(cg, QPalette::Base, QColor(pal.canvasHex));
-        lp.setColor(cg, QPalette::Text, QColor(pal.textHex));
-        lp.setColor(cg, QPalette::Highlight, accentCol);
-        lp.setColor(cg, QPalette::HighlightedText, QColor(selFg));
-    }
-    m_toolbarLayoutList->setPalette(lp);
-    m_toolbarLayoutList->setAutoFillBackground(true);
-    if (m_toolbarLayoutList->viewport()) {
-        m_toolbarLayoutList->viewport()->setPalette(lp);
-        m_toolbarLayoutList->viewport()->setAutoFillBackground(true);
-    }
+    auto styleList = [&](QListWidget* lw, const QString& objName) {
+        if (!lw) return;
+        lw->setStyleSheet(QStringLiteral(
+            "QListWidget#%6 { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 2px; }"
+            "QListWidget#%6::item { padding: 2px 8px; border-radius: 3px; background-color: %1; color: %2; }"
+            "QListWidget#%6::item:selected, QListWidget#%6::item:selected:!active { background-color: %4; color: %5; font-weight: 600; }")
+            .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, selFg, objName));
+        lw->ensurePolished();
+        QPalette lp = lw->palette();
+        for (auto cg : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+            lp.setColor(cg, QPalette::Window, QColor(pal.canvasHex));
+            lp.setColor(cg, QPalette::Base, QColor(pal.canvasHex));
+            lp.setColor(cg, QPalette::Text, QColor(pal.textHex));
+            lp.setColor(cg, QPalette::Highlight, accentCol);
+            lp.setColor(cg, QPalette::HighlightedText, QColor(selFg));
+        }
+        lw->setPalette(lp);
+        lw->setAutoFillBackground(true);
+        if (lw->viewport()) {
+            lw->viewport()->setPalette(lp);
+            lw->viewport()->setAutoFillBackground(true);
+        }
+    };
+    styleList(m_toolbarLayoutList, QStringLiteral("toolbarLayoutList"));
+    styleList(m_toolbarAvailableList, QStringLiteral("toolbarAvailableList"));
 }
 
 }  // namespace gridlock::ui

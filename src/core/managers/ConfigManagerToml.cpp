@@ -240,6 +240,35 @@ void ConfigManager::setShowMenuBarWindowControls(bool enabled) {
 }
 
 namespace {
+QString canonicalizeToolbarToken(const QString& entry) {
+  const QString t = entry.trimmed();
+  const QString low = t.toLower();
+  static const QHash<QString, QString> kAliases = {
+      {QStringLiteral("build.target_selector"), QStringLiteral("target_selector")},
+      {QStringLiteral("build.launch_options"), QStringLiteral("config_menu")},
+      {QStringLiteral("mpi.rank_spin"), QStringLiteral("rank_spin")},
+      {QStringLiteral("build.target"), QStringLiteral("build")},
+      {QStringLiteral("debug.start"), QStringLiteral("run")},
+      {QStringLiteral("debug.continue"), QStringLiteral("continue")},
+      {QStringLiteral("debug.step_over"), QStringLiteral("step_over")},
+      {QStringLiteral("debug.step_into"), QStringLiteral("step_into")},
+      {QStringLiteral("debug.step_out"), QStringLiteral("step_out")},
+      {QStringLiteral("debug.pause"), QStringLiteral("pause")},
+      {QStringLiteral("debug.stop"), QStringLiteral("stop")},
+      {QStringLiteral("debug.record"), QStringLiteral("record")},
+      {QStringLiteral("nav.address_bar"), QStringLiteral("address_nav")},
+      {QStringLiteral("nav.search_everywhere"), QStringLiteral("search_everywhere")},
+      {QStringLiteral("view.perspectives"), QStringLiteral("perspectives")},
+      {QStringLiteral("file.open_workspace"), QStringLiteral("open_workspace")},
+  };
+  if (kAliases.contains(low)) return kAliases.value(low);
+  if (t.startsWith(QStringLiteral("pluginCmd_")) || t.startsWith(QStringLiteral("pluginMenuAct_")) ||
+      t.startsWith(QStringLiteral("plugin:"))) {
+    return t;
+  }
+  return low;
+}
+
 QStringList normalizeToolbarTokens(const QStringList& raw) {
   static const QSet<QString> kKnownControls = {
       QStringLiteral("target_selector"), QStringLiteral("config_menu"),
@@ -248,18 +277,28 @@ QStringList normalizeToolbarTokens(const QStringList& raw) {
       QStringLiteral("step_over"),       QStringLiteral("step_into"),
       QStringLiteral("step_out"),        QStringLiteral("pause"),
       QStringLiteral("stop"),            QStringLiteral("record"),
-      QStringLiteral("search_everywhere"), QStringLiteral("perspectives")};
+      QStringLiteral("address_nav"),     QStringLiteral("search_everywhere"),
+      QStringLiteral("perspectives"),    QStringLiteral("open_workspace")};
   QStringList out;
   QSet<QString> seenControls;
+  bool hasKnownControl = false;
   for (const QString& entry : raw) {
-    const QString tok = entry.trimmed().toLower();
+    const QString tok = canonicalizeToolbarToken(entry);
+    if (tok.isEmpty()) continue;
     if (tok == QStringLiteral("spacer") || tok == QStringLiteral("flex_spacer") || tok == QStringLiteral("separator")) {
       out.append(tok);
-    } else if (kKnownControls.contains(tok) && !seenControls.contains(tok)) {
+    } else if (kKnownControls.contains(tok)) {
+      if (!seenControls.contains(tok)) {
+        seenControls.insert(tok);
+        hasKnownControl = true;
+        out.append(tok);
+      }
+    } else if (!seenControls.contains(tok)) {
       seenControls.insert(tok);
       out.append(tok);
     }
   }
+  if (!hasKnownControl) return {};
   static const QStringList kLegacyDefault = {
       QStringLiteral("target_selector"), QStringLiteral("config_menu"),
       QStringLiteral("rank_spin"),       QStringLiteral("separator"),
@@ -269,7 +308,18 @@ QStringList normalizeToolbarTokens(const QStringList& raw) {
       QStringLiteral("pause"),           QStringLiteral("stop"),
       QStringLiteral("record"),          QStringLiteral("spacer"),
       QStringLiteral("search_everywhere"), QStringLiteral("perspectives")};
-  if (out == kLegacyDefault) out[13] = QStringLiteral("flex_spacer");
+  static const QStringList kLegacyFlexDefault = {
+      QStringLiteral("target_selector"), QStringLiteral("config_menu"),
+      QStringLiteral("rank_spin"),       QStringLiteral("separator"),
+      QStringLiteral("build"),           QStringLiteral("run"),
+      QStringLiteral("continue"),        QStringLiteral("step_over"),
+      QStringLiteral("step_into"),       QStringLiteral("step_out"),
+      QStringLiteral("pause"),           QStringLiteral("stop"),
+      QStringLiteral("record"),          QStringLiteral("flex_spacer"),
+      QStringLiteral("search_everywhere"), QStringLiteral("perspectives")};
+  if (out == kLegacyDefault || out == kLegacyFlexDefault) {
+    return ConfigManager::defaultToolbarLayout();
+  }
   return out;
 }
 }  // namespace

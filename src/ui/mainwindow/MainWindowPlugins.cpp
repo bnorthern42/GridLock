@@ -782,6 +782,7 @@ void MainWindow::rebuildToolsPluginsMenu() {
     }
     dlg.exec();
   });
+  rebuildToolbarFromLayout(gridlock::core::ConfigManager::instance().toolbarLayout());
 }
 
 }  // namespace gridlock::ui

@@ -30,6 +30,7 @@
 #include <QTextCursor>
 #include <QToolBar>
 #include <QToolButton>
+#include <QWidgetAction>
 
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -164,9 +165,16 @@ void MainWindow::setWorkspacePerspective(const QString& perspective) {
   const bool showDis = isBin || ((isMpi || isDbg) && core::ConfigManager::instance().showDecompilerWithSource()) ||
                        (isDbg && perspective.compare(QStringLiteral("Code"), Qt::CaseInsensitive) == 0);
   if (navTb) navTb->setVisible(showDis);
+  auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
   for (const QString& actId : {QStringLiteral("actionToolbarNavBack"), QStringLiteral("actionToolbarNavForward"),
                                QStringLiteral("actionToolbarSeekBar")}) {
-    if (auto* a = findChild<QAction*>(actId)) a->setVisible(showDis);
+    if (auto* a = findChild<QAction*>(actId)) {
+      const bool onToolbar = mainTb && mainTb->actions().contains(a);
+      a->setVisible(onToolbar && showDis);
+      if (auto* wa = qobject_cast<QWidgetAction*>(a); wa && wa->defaultWidget()) {
+        wa->defaultWidget()->setVisible(onToolbar && showDis);
+      }
+    }
   }
 
   if (isBin) {

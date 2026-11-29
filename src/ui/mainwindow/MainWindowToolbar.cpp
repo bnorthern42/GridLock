@@ -96,7 +96,12 @@ void MainWindow::setupToolbar() {
   toolbar->setObjectName("MainToolbar");
   toolbar->setMovable(true);
   toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  toolbar->setFixedHeight(32);
+  toolbar->setMinimumHeight(28);
+  toolbar->setMaximumHeight(32);
+  connect(toolbar, &QToolBar::orientationChanged, this, [toolbar](Qt::Orientation orient) {
+    toolbar->setMinimumHeight(orient == Qt::Horizontal ? 28 : 0);
+    toolbar->setMaximumHeight(orient == Qt::Horizontal ? 32 : QWIDGETSIZE_MAX);
+  });
   toolbar->setIconSize(QSize(10, 10));
   toolbar->setContentsMargins(0, 0, 0, 0);
   toolbar->setStyleSheet(QStringLiteral(
@@ -125,11 +130,8 @@ void MainWindow::setupToolbar() {
     if (!m_targetSelector || m_targetSelector->currentIndex() < 0) return;
     const int idx = m_targetSelector->currentIndex();
     const QString raw = m_targetSelector->itemData(idx).toString();
-    const QString full = (raw.isEmpty() || raw == QStringLiteral("__open_binary__"))
-                             ? m_targetSelector->itemText(idx)
-                             : resolveWorkspacePath(raw);
-    m_targetSelector->setToolTip(QStringLiteral("Active Target: %1\nPath: %2")
-                                     .arg(m_targetSelector->itemText(idx), full.isEmpty() ? raw : full));
+    const QString full = (raw.isEmpty() || raw == QStringLiteral("__open_binary__")) ? m_targetSelector->itemText(idx) : resolveWorkspacePath(raw);
+    m_targetSelector->setToolTip(QStringLiteral("Active Target: %1\nPath: %2").arg(m_targetSelector->itemText(idx), full.isEmpty() ? raw : full));
   };
   syncTargetTooltip();
   m_targetSelector->setProperty("gl_confirmed_idx", 0);
@@ -144,13 +146,10 @@ void MainWindow::setupToolbar() {
       syncTargetTooltip();
       openFile();
     } else if (!data.isEmpty()) {
-      if (m_debugSessionActive && !m_switchingWorkspace && index != prevIdx &&
-          !property("gl_bypass_confirm").toBool()) {
-        if (QMessageBox::warning(
-                this, tr("Switch Active Target"),
+      if (m_debugSessionActive && !m_switchingWorkspace && index != prevIdx && !property("gl_bypass_confirm").toBool()) {
+        if (QMessageBox::warning(this, tr("Switch Active Target"),
                 tr("A debug session is active on Rank %1.\n\nTerminate the active session and switch target to '%2'?")
-                    .arg(activeSteppingRank())
-                    .arg(m_targetSelector->itemText(index)),
+                    .arg(activeSteppingRank()).arg(m_targetSelector->itemText(index)),
                 QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
           m_targetSelector->blockSignals(true);
           m_targetSelector->setCurrentIndex(prevIdx >= 0 && prevIdx < m_targetSelector->count() ? prevIdx : 0);
@@ -167,9 +166,7 @@ void MainWindow::setupToolbar() {
   auto wrapToolbarWidget = [this, toolbar](QWidget* w, const QString& actObj = QString()) -> QAction* {
     auto* wa = new QWidgetAction(this);
     if (!actObj.isEmpty()) wa->setObjectName(actObj);
-    wa->setDefaultWidget(w);
-    wa->setToolTip(w->toolTip());
-    toolbar->addAction(wa);
+    wa->setDefaultWidget(w); wa->setToolTip(w->toolTip()); toolbar->addAction(wa);
     return wa;
   };
   m_targetSelectorAct = wrapToolbarWidget(m_targetSelector);
@@ -416,13 +413,53 @@ void MainWindow::setupToolbar() {
   addToolBarBreak(Qt::TopToolBarArea);
   QToolBar* navToolbar = addToolBar("Address Space Navigation");
   navToolbar->setObjectName("AddressNavToolbar"); navToolbar->setMovable(true); navToolbar->setFloatable(false);
-  navToolbar->setFixedHeight(22); navToolbar->setContentsMargins(0, 0, 0, 0);
+  navToolbar->setAllowedAreas(Qt::TopToolBarArea | Qt::BottomToolBarArea);
+  navToolbar->setMinimumHeight(22); navToolbar->setMaximumHeight(22); navToolbar->setContentsMargins(0, 0, 0, 0);
   m_addressNavBar = createAddressSpaceNavBar(this, navToolbar);
   m_addressNavBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   new DynamicAddressRibbonFilter(m_addressNavBar, [this](uint64_t addr) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'))); });
   navToolbar->addWidget(m_addressNavBar);
   navToolbar->setVisible(false);
 }
+
+namespace {
+
+struct ToolbarActionEntry {
+  QString id;
+  bool isSingleton = true;
+  std::function<void(QToolBar*)> insert;
+};
+
+QString canonicalToolbarItemId(const QString& raw) {
+  const QString t = raw.trimmed();
+  const QString low = t.toLower();
+  static const QHash<QString, QString> kAliases = {
+      {QStringLiteral("build.target_selector"), QStringLiteral("target_selector")},
+      {QStringLiteral("build.launch_options"), QStringLiteral("config_menu")},
+      {QStringLiteral("mpi.rank_spin"), QStringLiteral("rank_spin")},
+      {QStringLiteral("build.target"), QStringLiteral("build")},
+      {QStringLiteral("debug.start"), QStringLiteral("run")},
+      {QStringLiteral("debug.continue"), QStringLiteral("continue")},
+      {QStringLiteral("debug.step_over"), QStringLiteral("step_over")},
+      {QStringLiteral("debug.step_into"), QStringLiteral("step_into")},
+      {QStringLiteral("debug.step_out"), QStringLiteral("step_out")},
+      {QStringLiteral("debug.pause"), QStringLiteral("pause")},
+      {QStringLiteral("debug.stop"), QStringLiteral("stop")},
+      {QStringLiteral("debug.record"), QStringLiteral("record")},
+      {QStringLiteral("nav.address_bar"), QStringLiteral("address_nav")},
+      {QStringLiteral("nav.search_everywhere"), QStringLiteral("search_everywhere")},
+      {QStringLiteral("view.perspectives"), QStringLiteral("perspectives")},
+      {QStringLiteral("file.open_workspace"), QStringLiteral("open_workspace")},
+  };
+  if (kAliases.contains(low)) return kAliases.value(low);
+  if (t.startsWith(QStringLiteral("pluginCmd_")) || t.startsWith(QStringLiteral("pluginMenuAct_")) ||
+      t.startsWith(QStringLiteral("plugin:"))) {
+    return t;
+  }
+  return low;
+}
+
+}  // namespace
 
 /** @brief Rebuilds `#MainToolbar` item ordering, visibility, spacers, and separators from @p layout. */
 void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
@@ -435,16 +472,10 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
       QAction* found = nullptr;
       for (QAction* a : toolbar->actions()) {
         if (auto* wa = qobject_cast<QWidgetAction*>(a); wa && wa->defaultWidget() == pb) {
-          wa->setParent(this);
-          found = wa;
-          break;
+          wa->setParent(this); found = wa; break;
         }
       }
-      if (!found) {
-        auto* wa = new QWidgetAction(this);
-        wa->setDefaultWidget(pb);
-        found = wa;
-      }
+      if (!found) { auto* wa = new QWidgetAction(this); wa->setDefaultWidget(pb); found = wa; }
       m_perspActs.append(found);
     }
   }
@@ -454,11 +485,11 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   for (const QPointer<QWidget>& dw : m_dynamicToolbarWidgets) { if (dw) delete dw.data(); }
   m_dynamicToolbarWidgets.clear();
 
-  const QList<QAction*> curActs = toolbar->actions();
-  for (QAction* act : curActs) {
+  for (QAction* act : toolbar->actions()) {
     toolbar->removeAction(act);
     if (act && act->isSeparator() && act->parent() == toolbar) delete act;
   }
+  toolbar->clear();
 
   auto hideWa = [toolbar](QAction* a) {
     if (auto* wa = qobject_cast<QWidgetAction*>(a)) {
@@ -484,61 +515,74 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     if (auto* wa = qobject_cast<QWidgetAction*>(a); wa && wa->defaultWidget()) wa->defaultWidget()->show();
   };
 
-  static const QSet<QString> kControlTokens = {
-      QStringLiteral("target_selector"), QStringLiteral("config_menu"),
-      QStringLiteral("rank_spin"),       QStringLiteral("build"),
-      QStringLiteral("run"),             QStringLiteral("continue"),
-      QStringLiteral("step_over"),       QStringLiteral("step_into"),
-      QStringLiteral("step_out"),        QStringLiteral("pause"),
-      QStringLiteral("stop"),            QStringLiteral("record"),
-      QStringLiteral("search_everywhere"), QStringLiteral("perspectives")};
-  const QStringList effective = layout.isEmpty() ? gridlock::core::ConfigManager::defaultToolbarLayout() : layout;
-  bool addedNavSeek = false;
-  for (int i = 0; i < effective.size(); ++i) {
-    const QString tok = effective.at(i).trimmed().toLower();
-    if (tok == QStringLiteral("target_selector")) {
-      showAndAddWa(m_targetSelectorAct);
-    } else if (tok == QStringLiteral("config_menu")) {
-      showAndAddWa(m_launchOptionsAct);
-    } else if (tok == QStringLiteral("rank_spin")) {
-      showAndAddWa(m_rankCountAct);
-    } else if (tok == QStringLiteral("build")) {
-      showAndAddWa(m_buildSplitAct);
-    } else if (tok == QStringLiteral("run")) {
-      if (m_runAction) toolbar->addAction(m_runAction);
-      if (m_executionScopeAction) toolbar->addAction(m_executionScopeAction);
-    } else if (tok == QStringLiteral("continue")) {
-      if (m_continueAction) toolbar->addAction(m_continueAction);
-    } else if (tok == QStringLiteral("step_over")) {
-      if (m_stepOverAction) toolbar->addAction(m_stepOverAction);
-    } else if (tok == QStringLiteral("step_into")) {
-      if (m_stepIntoAction) toolbar->addAction(m_stepIntoAction);
-    } else if (tok == QStringLiteral("step_out")) {
-      if (m_stepOutAction) toolbar->addAction(m_stepOutAction);
-    } else if (tok == QStringLiteral("pause")) {
-      if (m_pauseAction) toolbar->addAction(m_pauseAction);
-      if (m_pauseAllTbAct) toolbar->addAction(m_pauseAllTbAct);
-    } else if (tok == QStringLiteral("stop")) {
-      if (m_stopAction) toolbar->addAction(m_stopAction);
-    } else if (tok == QStringLiteral("record")) {
-      showAndAddWa(m_recordHistoryAct);
-      if (m_stepBackTbAct) toolbar->addAction(m_stepBackTbAct);
-      if (m_revContinueTbAct) toolbar->addAction(m_revContinueTbAct);
-    } else if (tok == QStringLiteral("search_everywhere")) {
-      if (m_navBackTbAct) toolbar->addAction(m_navBackTbAct);
-      if (m_navForwardTbAct) toolbar->addAction(m_navForwardTbAct);
-      showAndAddWa(m_searchEverywhereAct);
-      if (m_seekBarTbAct) toolbar->addAction(m_seekBarTbAct);
-      addedNavSeek = true;
-    } else if (tok == QStringLiteral("perspectives")) {
-      if (!addedNavSeek && !effective.contains(QStringLiteral("search_everywhere"))) {
-        if (m_navBackTbAct) toolbar->addAction(m_navBackTbAct);
-        if (m_navForwardTbAct) toolbar->addAction(m_navForwardTbAct);
-        if (m_seekBarTbAct) toolbar->addAction(m_seekBarTbAct);
-        addedNavSeek = true;
+  bool hasAddressNavInLayout = false;
+  QHash<QString, ToolbarActionEntry> registry;
+  auto regSingle = [&](const QString& id, std::function<void(QToolBar*)> fn) {
+    registry.insert(id, ToolbarActionEntry{id, true, std::move(fn)});
+  };
+
+  regSingle(QStringLiteral("target_selector"), [&](QToolBar*) { showAndAddWa(m_targetSelectorAct); });
+  regSingle(QStringLiteral("config_menu"), [&](QToolBar*) { showAndAddWa(m_launchOptionsAct); });
+  regSingle(QStringLiteral("rank_spin"), [&](QToolBar*) { showAndAddWa(m_rankCountAct); });
+  regSingle(QStringLiteral("build"), [&](QToolBar*) { showAndAddWa(m_buildSplitAct); });
+  regSingle(QStringLiteral("run"), [&](QToolBar* tb) {
+    if (m_runAction) tb->addAction(m_runAction);
+    if (m_executionScopeAction) tb->addAction(m_executionScopeAction);
+  });
+  regSingle(QStringLiteral("continue"), [&](QToolBar* tb) { if (m_continueAction) tb->addAction(m_continueAction); });
+  regSingle(QStringLiteral("step_over"), [&](QToolBar* tb) { if (m_stepOverAction) tb->addAction(m_stepOverAction); });
+  regSingle(QStringLiteral("step_into"), [&](QToolBar* tb) { if (m_stepIntoAction) tb->addAction(m_stepIntoAction); });
+  regSingle(QStringLiteral("step_out"), [&](QToolBar* tb) { if (m_stepOutAction) tb->addAction(m_stepOutAction); });
+  regSingle(QStringLiteral("pause"), [&](QToolBar* tb) {
+    if (m_pauseAction) tb->addAction(m_pauseAction);
+    if (m_pauseAllTbAct) tb->addAction(m_pauseAllTbAct);
+  });
+  regSingle(QStringLiteral("stop"), [&](QToolBar* tb) { if (m_stopAction) tb->addAction(m_stopAction); });
+  regSingle(QStringLiteral("record"), [&](QToolBar* tb) {
+    showAndAddWa(m_recordHistoryAct);
+    if (m_stepBackTbAct) tb->addAction(m_stepBackTbAct);
+    if (m_revContinueTbAct) tb->addAction(m_revContinueTbAct);
+  });
+  regSingle(QStringLiteral("address_nav"), [&](QToolBar* tb) {
+    if (m_navBackTbAct) tb->addAction(m_navBackTbAct);
+    if (m_navForwardTbAct) tb->addAction(m_navForwardTbAct);
+    if (m_seekBarTbAct) tb->addAction(m_seekBarTbAct);
+    hasAddressNavInLayout = true;
+  });
+  regSingle(QStringLiteral("search_everywhere"), [&](QToolBar*) { showAndAddWa(m_searchEverywhereAct); });
+  regSingle(QStringLiteral("perspectives"), [&](QToolBar*) { for (QAction* pa : m_perspActs) showAndAddWa(pa); });
+  regSingle(QStringLiteral("open_workspace"), [&](QToolBar* tb) {
+    if (auto* openWsAct = findChild<QAction*>(QStringLiteral("file.open_workspace"))) tb->addAction(openWsAct);
+  });
+
+  if (m_toolsPluginsMenu) {
+    auto registerMenuPluginActions = [&](const auto& self, QMenu* menu) -> void {
+      if (!menu) return;
+      for (QAction* act : menu->actions()) {
+        if (!act) continue;
+        if (QMenu* sub = act->menu()) { self(self, sub); continue; }
+        const QString obj = act->objectName();
+        if (obj.startsWith(QStringLiteral("pluginCmd_")) || obj.startsWith(QStringLiteral("pluginMenuAct_"))) {
+          auto fn = [act](QToolBar* tb) { tb->addAction(act); };
+          registry.insert(obj, ToolbarActionEntry{obj, true, fn});
+          registry.insert(obj.toLower(), ToolbarActionEntry{obj, true, fn});
+          if (const int us = obj.indexOf(QLatin1Char('_')); us > 0) {
+            const QString bare = obj.mid(us + 1);
+            registry.insert(QStringLiteral("plugin:") + bare, ToolbarActionEntry{obj, true, fn});
+            registry.insert(QStringLiteral("plugin:") + bare.toLower(), ToolbarActionEntry{obj, true, fn});
+          }
+        }
       }
-      for (QAction* pa : m_perspActs) showAndAddWa(pa);
-    } else if (tok == QStringLiteral("separator")) {
+    };
+    registerMenuPluginActions(registerMenuPluginActions, m_toolsPluginsMenu);
+  }
+
+  const QStringList effective =
+      layout.isEmpty() ? gridlock::core::ConfigManager::defaultToolbarLayout() : layout;
+  QSet<QString> insertedSingletons;
+  for (int i = 0; i < effective.size(); ++i) {
+    const QString tok = canonicalToolbarItemId(effective.at(i));
+    if (tok == QStringLiteral("separator")) {
       m_dynamicToolbarActions.append(toolbar->addSeparator());
     } else if (tok == QStringLiteral("spacer")) {
       auto* sp = new QWidget(toolbar);
@@ -546,15 +590,14 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
       sp->setFixedSize(24, 26);
       sp->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
       sp->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
-      QAction* sa = toolbar->addWidget(sp);
+      m_dynamicToolbarActions.append(toolbar->addWidget(sp));
       sp->show();
-      m_dynamicToolbarActions.append(sa);
       m_dynamicToolbarWidgets.append(sp);
     } else if (tok == QStringLiteral("flex_spacer")) {
       bool hasVisibleControlAfter = false;
       for (int j = i + 1; j < effective.size(); ++j) {
-        const QString nxt = effective.at(j).trimmed().toLower();
-        if (kControlTokens.contains(nxt) && (nxt != QStringLiteral("perspectives") || !m_perspActs.isEmpty())) {
+        const QString nxt = canonicalToolbarItemId(effective.at(j));
+        if (registry.contains(nxt) && (nxt != QStringLiteral("perspectives") || !m_perspActs.isEmpty())) {
           hasVisibleControlAfter = true;
           break;
         }
@@ -564,24 +607,20 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
         sp->setObjectName(QStringLiteral("toolbarFlexSpacer"));
         sp->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         sp->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
-        QAction* sa = toolbar->addWidget(sp);
+        m_dynamicToolbarActions.append(toolbar->addWidget(sp));
         sp->show();
-        m_dynamicToolbarActions.append(sa);
         m_dynamicToolbarWidgets.append(sp);
       }
+    } else if (registry.contains(tok)) {
+      const auto& entry = registry[tok];
+      if (entry.isSingleton && insertedSingletons.contains(entry.id)) continue;
+      if (entry.isSingleton) insertedSingletons.insert(entry.id);
+      if (entry.insert) entry.insert(toolbar);
     }
-  }
-  if (!addedNavSeek) {
-    if (m_navBackTbAct) toolbar->addAction(m_navBackTbAct);
-    if (m_navForwardTbAct) toolbar->addAction(m_navForwardTbAct);
-    if (m_seekBarTbAct) toolbar->addAction(m_seekBarTbAct);
   }
 
   QApplication::sendPostedEvents(toolbar, QEvent::LayoutRequest);
-  if (QLayout* tbLay = toolbar->layout()) {
-    tbLay->invalidate();
-    tbLay->activate();
-  }
+  if (QLayout* tbLay = toolbar->layout()) { tbLay->invalidate(); tbLay->activate(); }
 
   if (QWidget* runBtn = toolbar->widgetForAction(m_runAction)) runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn"));
   if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_continueAction))) {
@@ -595,8 +634,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     intoBtn->setMenu(m_stepIntoMenu);
   }
   for (QToolButton* btn : toolbar->findChildren<QToolButton*>()) {
-    btn->setFixedHeight(26);
-    btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
+    btn->setFixedHeight(26); btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   }
   for (QPushButton* btn : toolbar->findChildren<QPushButton*>()) {
     if (!btn->objectName().startsWith(QStringLiteral("perspective"))) btn->setFixedHeight(26);
@@ -605,17 +643,15 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
 
   updateDebugToolbarState();
   syncExecutionScopeUi();
-  const bool isBin = (m_workspacePerspective.compare(QStringLiteral("Binary"), Qt::CaseInsensitive) == 0 ||
+  const bool isBin = hasAddressNavInLayout &&
+                     (m_workspacePerspective.compare(QStringLiteral("Binary"), Qt::CaseInsensitive) == 0 ||
                       m_workspacePerspective.compare(QStringLiteral("Reverse"), Qt::CaseInsensitive) == 0);
   for (QAction* binAct : {m_navBackTbAct, m_navForwardTbAct, m_seekBarTbAct}) {
     if (!binAct) continue;
     binAct->setVisible(isBin);
     if (auto* wa = qobject_cast<QWidgetAction*>(binAct); wa && wa->defaultWidget()) wa->defaultWidget()->setVisible(isBin);
   }
-  if (QLayout* tbLay = toolbar->layout()) {
-    tbLay->invalidate();
-    tbLay->activate();
-  }
+  if (QLayout* tbLay = toolbar->layout()) { tbLay->invalidate(); tbLay->activate(); }
   QApplication::sendPostedEvents(toolbar, QEvent::LayoutRequest);
 }
 
@@ -688,10 +724,29 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     toolbarsMenu->addAction(QStringLiteral("Reset Toolbars"), this, [this]() {
       gridlock::core::ConfigManager::instance().setToolbarLayout(
           gridlock::core::ConfigManager::defaultToolbarLayout());
-      for (auto* tb : findChildren<QToolBar*>()) {
-        addToolBar(Qt::TopToolBarArea, tb);
-        tb->setVisible(tb->objectName() != QStringLiteral("AddressNavToolbar") || m_workspacePerspective == QStringLiteral("Binary") ||
-                       (m_disassemblyView && !static_cast<QWidget*>(m_disassemblyView)->isHidden()));
+      auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+      auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
+      const QList<QToolBar*> allTbs = findChildren<QToolBar*>();
+      for (auto* tb : allTbs) removeToolBar(tb);
+      if (mainTb) {
+        mainTb->setOrientation(Qt::Horizontal);
+        mainTb->setMinimumHeight(28);
+        mainTb->setMaximumHeight(32);
+        addToolBar(Qt::TopToolBarArea, mainTb);
+        mainTb->setVisible(true);
+      }
+      if (navTb) {
+        addToolBarBreak(Qt::TopToolBarArea);
+        navTb->setOrientation(Qt::Horizontal);
+        addToolBar(Qt::TopToolBarArea, navTb);
+        navTb->setVisible(m_workspacePerspective == QStringLiteral("Binary") ||
+                          (m_disassemblyView && !static_cast<QWidget*>(m_disassemblyView)->isHidden()));
+      }
+      for (auto* tb : allTbs) {
+        if (tb != mainTb && tb != navTb) {
+          addToolBar(Qt::TopToolBarArea, tb);
+          tb->setVisible(true);
+        }
       }
     });
     viewMenu->addSeparator();

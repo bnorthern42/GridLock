@@ -441,6 +441,7 @@ QStringList ConfigManager::defaultToolbarLayout() {
       QStringLiteral("stop"),
       QStringLiteral("record"),
       QStringLiteral("flex_spacer"),
+      QStringLiteral("address_nav"),
       QStringLiteral("search_everywhere"),
       QStringLiteral("perspectives"),
   };

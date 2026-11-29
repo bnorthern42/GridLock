@@ -1,6 +1,7 @@
 /**
  * @file ToolbarSettingsPage.hpp
- * @brief Toolbar layout, spacer/separator insertion, and hidden-control restoration page for PreferencesDialog.
+ * @brief KDE KEditToolBar-inspired dual-pane toolbar layout, spacer/separator insertion,
+ *        and hidden-control restoration page for PreferencesDialog.
  */
 
 #pragma once
@@ -11,6 +12,7 @@
 #include <QWidget>
 
 class QComboBox;
+class QLineEdit;
 class QListWidget;
 class QPushButton;
 
@@ -35,21 +37,40 @@ public:
     /** @brief Commits `pendingToolbarLayout()` to `ConfigManager::instance().setToolbarLayout(...)`. */
     void applySettings() const;
 
-    /** @brief Synchronizes `#toolbarLayoutList` palette and stylesheet with @p pal. */
+    /** @brief Synchronizes `#toolbarLayoutList` and `#toolbarAvailableList` palettes and stylesheets with @p pal. */
     void syncThemeChrome(const gridlock::core::managers::ThemeManager::ThemePalette& pal);
 
-    /** @brief Returns the internal `#toolbarLayoutList` widget. */
+    /** @brief Returns the internal `#toolbarLayoutList` (Current Toolbar) widget. */
     QListWidget* layoutListWidget() const { return m_toolbarLayoutList; }
+
+    /** @brief Returns the internal `#toolbarAvailableList` (Available Actions) widget. */
+    QListWidget* availableListWidget() const { return m_toolbarAvailableList; }
+
+    /** @brief Returns true when @p tok is a real singleton control rather than a spacer/separator sentinel. */
+    static bool isRealControlToken(const QString& tok);
+
+    /** @brief Returns the number of real singleton controls currently staged in `#toolbarLayoutList`. */
+    int realControlCount() const;
+
+    /** @brief Returns true if removing @p row from `#toolbarLayoutList` leaves at least one real control. */
+    bool canRemoveRow(int row) const;
 
 private:
     static QString labelForToken(const QString& tok);
     void refreshHiddenCombo();
+    void updateButtonStates();
     void populateList(const QStringList& tokens);
     void insertToken(const QString& tok);
 
+    QLineEdit* m_availableFilterEdit = nullptr;
+    QListWidget* m_toolbarAvailableList = nullptr;
     QListWidget* m_toolbarLayoutList = nullptr;
     QComboBox* m_toolbarHiddenCombo = nullptr;
+    QPushButton* m_toolbarAddActionBtn = nullptr;
     QPushButton* m_toolbarAddHiddenBtn = nullptr;
+    QPushButton* m_toolbarRemoveBtn = nullptr;
+    QPushButton* m_toolbarMoveUpBtn = nullptr;
+    QPushButton* m_toolbarMoveDownBtn = nullptr;
 };
 
 }  // namespace gridlock::ui

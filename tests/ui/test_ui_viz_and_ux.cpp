@@ -643,8 +643,13 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     {
         auto& cfg = gridlock::core::ConfigManager::instance();
         struct TbLayoutGuard { ~TbLayoutGuard() { gridlock::core::ConfigManager::instance().setToolbarLayout(gridlock::core::ConfigManager::defaultToolbarLayout()); } } tbGuard;
-        QCOMPARE(cfg.defaultToolbarLayout(), (QStringList{QStringLiteral("target_selector"), QStringLiteral("config_menu"), QStringLiteral("rank_spin"), QStringLiteral("separator"), QStringLiteral("build"), QStringLiteral("run"), QStringLiteral("continue"), QStringLiteral("step_over"), QStringLiteral("step_into"), QStringLiteral("step_out"), QStringLiteral("pause"), QStringLiteral("stop"), QStringLiteral("record"), QStringLiteral("flex_spacer"), QStringLiteral("search_everywhere"), QStringLiteral("perspectives")}));
+        QCOMPARE(cfg.defaultToolbarLayout(), (QStringList{QStringLiteral("target_selector"), QStringLiteral("config_menu"), QStringLiteral("rank_spin"), QStringLiteral("separator"), QStringLiteral("build"), QStringLiteral("run"), QStringLiteral("continue"), QStringLiteral("step_over"), QStringLiteral("step_into"), QStringLiteral("step_out"), QStringLiteral("pause"), QStringLiteral("stop"), QStringLiteral("record"), QStringLiteral("flex_spacer"), QStringLiteral("address_nav"), QStringLiteral("search_everywhere"), QStringLiteral("perspectives")}));
         QVERIFY(targetSel->x() < launchOptBtn->x() && launchOptBtn->x() < rankSpin->x() && rankSpin->x() < searchBtn->x());
+        cfg.setToolbarLayout({QStringLiteral("spacer"), QStringLiteral("separator"), QStringLiteral("flex_spacer")});
+        QCOMPARE(cfg.toolbarLayout(), cfg.defaultToolbarLayout());
+        cfg.setToolbarLayout({QStringLiteral("run"), QStringLiteral("plugin:mock_action"), QStringLiteral("address_nav")});
+        QApplication::processEvents();
+        QVERIFY(cfg.toolbarLayout().contains(QStringLiteral("plugin:mock_action")) && cfg.toolbarLayout().contains(QStringLiteral("address_nav")) && !searchBtn->isVisible());
         cfg.setToolbarLayout({QStringLiteral("search_everywhere"), QStringLiteral("spacer"), QStringLiteral("run"), QStringLiteral("flex_spacer"), QStringLiteral("target_selector"), QStringLiteral("rank_spin"), QStringLiteral("perspectives")});
         QApplication::processEvents();
         auto* fixedSp = mainTb->findChild<QWidget*>(QStringLiteral("toolbarFixedSpacer"));
@@ -658,19 +663,25 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QVERIFY2(mainTb->findChild<QWidget*>(QStringLiteral("toolbarFlexSpacer")) == nullptr && mainTb->sizeHint().width() == wNoTrail && searchBtn->x() == searchXNoTrail, qPrintable(QStringLiteral("trail w=%1 vs %2 sX=%3 vs %4").arg(mainTb->sizeHint().width()).arg(wNoTrail).arg(searchBtn->x()).arg(searchXNoTrail)));
         gridlock::ui::PreferencesDialog tbPrefs(&mw);
         auto* tbList = tbPrefs.findChild<QListWidget*>(QStringLiteral("toolbarLayoutList"));
+        auto* availList = tbPrefs.findChild<QListWidget*>(QStringLiteral("toolbarAvailableList"));
         auto* addSpBtn = tbPrefs.findChild<QPushButton*>(QStringLiteral("toolbarAddSpacerBtn"));
         auto* addFlexBtn = tbPrefs.findChild<QPushButton*>(QStringLiteral("toolbarAddFlexSpacerBtn"));
+        auto* remTbBtn = tbPrefs.findChild<QPushButton*>(QStringLiteral("toolbarRemoveItemBtn"));
         auto* hiddenCombo = tbPrefs.findChild<QComboBox*>(QStringLiteral("toolbarHiddenControlsCombo"));
         auto* resetTbBtn = tbPrefs.findChild<QPushButton*>(QStringLiteral("toolbarResetDefaultBtn"));
         auto* bb = tbPrefs.findChild<QDialogButtonBox*>();
-        QVERIFY(tbList && addSpBtn && addFlexBtn && hiddenCombo && resetTbBtn && bb && hiddenCombo->isEnabled() && hiddenCombo->findData(QStringLiteral("config_menu")) >= 0);
-        resetTbBtn->click();
-        bb->button(QDialogButtonBox::Apply)->click();
-        QApplication::processEvents();
+        QVERIFY(tbList && availList && addSpBtn && addFlexBtn && remTbBtn && hiddenCombo && resetTbBtn && bb && hiddenCombo->isEnabled() && hiddenCombo->findData(QStringLiteral("config_menu")) >= 0);
+        while (tbList->count() > 1 && remTbBtn->isEnabled()) { tbList->setCurrentRow(0); remTbBtn->click(); }
+        QVERIFY2(tbList->count() == 2 && !remTbBtn->isEnabled(), "ToolbarSettingsPage must disable Remove on the last real control even when a flex_spacer remains");
+        tbList->setCurrentRow(1); QVERIFY(remTbBtn->isEnabled()); remTbBtn->click();
+        QVERIFY2(tbList->count() == 1 && !remTbBtn->isEnabled(), "ToolbarSettingsPage must disable Remove when only one real control remains");
+        mainTb->setOrientation(Qt::Vertical); QVERIFY(mainTb->maximumHeight() > 32);
+        for (QAction* a : mw.findChildren<QAction*>()) if (a->text() == QStringLiteral("Reset Toolbars")) { a->trigger(); break; }
+        QVERIFY(mainTb->orientation() == Qt::Horizontal && mainTb->maximumHeight() == 32 && mw.toolBarBreak(navTb) && (navTb->allowedAreas() == (Qt::TopToolBarArea | Qt::BottomToolBarArea)));
+        resetTbBtn->click(); bb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QCOMPARE(cfg.toolbarLayout(), cfg.defaultToolbarLayout());
         QVERIFY2(launchOptBtn->isVisible() && targetSel->x() < launchOptBtn->x() && launchOptBtn->x() < searchBtn->x(), qPrintable(QStringLiteral("reset targetX=%1 optX=%2 searchX=%3").arg(targetSel->x()).arg(launchOptBtn->x()).arg(searchBtn->x())));
 
-        // Verify native OS window decorations stay enabled and Show Window Controls in Menu Bar toggles corner buttons.
         struct MenuWinCtrlGuard { ~MenuWinCtrlGuard() { gridlock::core::ConfigManager::instance().setShowMenuBarWindowControls(true); } } mwcGuard;
         QVERIFY2(!(mw.windowFlags() & Qt::FramelessWindowHint) && cfg.showMenuBarWindowControls() && mw.areMenuBarWindowControlsVisible(), "MainWindow must keep native decorations and default showMenuBarWindowControls to true");
         auto* winCtrlBox = mw.findChild<QWidget*>(QStringLiteral("windowControlsWidget"));
@@ -682,13 +693,9 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         auto* mwcChk = mwcPrefs.findChild<QCheckBox*>(QStringLiteral("menuBarWindowControlsCheck"));
         auto* mwcBb = mwcPrefs.findChild<QDialogButtonBox*>();
         QVERIFY(mwcChk && mwcChk->isChecked() && mwcBb && mwcBb->button(QDialogButtonBox::Apply));
-        mwcChk->setChecked(false);
-        mwcBb->button(QDialogButtonBox::Apply)->click();
-        QApplication::processEvents();
+        mwcChk->setChecked(false); mwcBb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QVERIFY2(!cfg.showMenuBarWindowControls() && !mw.areMenuBarWindowControlsVisible() && !(mw.windowFlags() & Qt::FramelessWindowHint) && mw.menuBar()->cornerWidget(Qt::TopRightCorner) == nullptr && !winCtrlBox->isVisible() && !minBtn->isVisible() && !maxBtn->isVisible() && !clsBtn->isVisible(), "Unchecking menuBarWindowControlsCheck must hide all three menu-bar window buttons while preserving native decorations");
-        mwcChk->setChecked(true);
-        mwcBb->button(QDialogButtonBox::Apply)->click();
-        QApplication::processEvents();
+        mwcChk->setChecked(true); mwcBb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QVERIFY(cfg.showMenuBarWindowControls() && mw.areMenuBarWindowControlsVisible() && !(mw.windowFlags() & Qt::FramelessWindowHint) && mw.menuBar()->cornerWidget(Qt::TopRightCorner) == winCtrlBox && winCtrlBox->isVisible() && minBtn->isVisible() && maxBtn->isVisible() && clsBtn->isVisible());
     }
     // Performance regression: 5+ MB (~100,000-row) CSV must open via virtualized CsvTablePreviewWidget in < 1000 ms.
@@ -733,20 +740,14 @@ void TestMainWindowUI::testFortranFrameDetectionAndColumnMajorPlotter() {
     ArrayPlotDialog dlg(&coord); dlg.resize(980, 600); dlg.show(); QApplication::processEvents();
     auto* offsetSpin = dlg.findChild<QSpinBox*>(QStringLiteral("arrayPlotOffsetSpin"));
     auto* badge = dlg.findChild<QLabel*>(QStringLiteral("arrayPlotLanguageBadge"));
-    QVERIFY(offsetSpin != nullptr && badge != nullptr);
-    QCOMPARE(offsetSpin->minimum(), 0);
-    QCOMPARE(dlg.memoryOrder(), TensorSliceTableModel::MemoryOrder::CRowMajor);
-    QCOMPARE(badge->text(), QStringLiteral("C/C++ (0-based, row-major)"));
+    QVERIFY(offsetSpin != nullptr && badge != nullptr && offsetSpin->minimum() == 0);
+    QVERIFY(dlg.memoryOrder() == TensorSliceTableModel::MemoryOrder::CRowMajor && badge->text() == QStringLiteral("C/C++ (0-based, row-major)"));
     coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401200\",func=\"jacobi_step\",fullname=\"/tmp/solver.f90\",line=\"42\",args=[]}\n"));
     QVERIFY(sentCmds.contains(QStringLiteral("215-gdb-show language")));
-    coord.processGdbOutput(0, QStringLiteral("215^done,value=\"fortran\"\n"));
-    QApplication::processEvents();
-    QCOMPARE(coord.activeLanguageForRank(0), SourceLanguage::Fortran);
-    QCOMPARE(dlg.sourceLanguage(), SourceLanguage::Fortran);
-    QCOMPARE(dlg.memoryOrder(), TensorSliceTableModel::MemoryOrder::FortranColMajor);
-    QCOMPARE(offsetSpin->minimum(), 1); QCOMPARE(offsetSpin->value(), 1);
-    QCOMPARE(badge->text(), QStringLiteral("Fortran (1-based, column-major)"));
-    auto* tm = dlg.tensorTableModel(); QVERIFY(tm != nullptr); QCOMPARE(tm->indexBase(), 1);
+    coord.processGdbOutput(0, QStringLiteral("215^done,value=\"fortran\"\n")); QApplication::processEvents();
+    QVERIFY(coord.activeLanguageForRank(0) == SourceLanguage::Fortran && dlg.sourceLanguage() == SourceLanguage::Fortran && dlg.memoryOrder() == TensorSliceTableModel::MemoryOrder::FortranColMajor);
+    QVERIFY(offsetSpin->minimum() == 1 && offsetSpin->value() == 1 && badge->text() == QStringLiteral("Fortran (1-based, column-major)"));
+    auto* tm = dlg.tensorTableModel(); QVERIFY(tm != nullptr && tm->indexBase() == 1);
     dlg.setElementTypeFromString(QStringLiteral("real(kind=8) (2,3)"));
     QVERIFY(dlg.elementType() == ArrayPlotDialog::ElementType::Float64 && dlg.rows() == 2 && dlg.cols() == 3);
     dlg.setSamples({10.0, 20.0, 30.0, 40.0, 50.0, 60.0}, 2, 3);
@@ -758,26 +759,20 @@ void TestMainWindowUI::testFortranFrameDetectionAndColumnMajorPlotter() {
     coord.processGdbOutput(0, QStringLiteral("*running,thread-id=\"all\"\n"));
     QCOMPARE(coord.activeLanguageForRank(0), SourceLanguage::Unknown);
     coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x402000\",func=\"main\",fullname=\"/tmp/main.cpp\",line=\"18\",args=[]}\n"));
-    coord.processGdbOutput(0, QStringLiteral("215^done,value=\"c++\"\n"));
-    QApplication::processEvents();
+    coord.processGdbOutput(0, QStringLiteral("215^done,value=\"c++\"\n")); QApplication::processEvents();
     QVERIFY(dlg.sourceLanguage() == SourceLanguage::Cpp && dlg.memoryOrder() == TensorSliceTableModel::MemoryOrder::CRowMajor && offsetSpin->minimum() == 0 && tm->indexBase() == 0 && badge->text() == QStringLiteral("C/C++ (0-based, row-major)"));
     dlg.close();
 }
 
 void TestMainWindowUI::testSessionTransitionDifferentialGridAndVariablesReset() {
-    gridlock::ui::DifferentialGrid grid;
-    grid.addVariableColumn(QStringLiteral("iter"));
+    gridlock::ui::DifferentialGrid grid; grid.addVariableColumn(QStringLiteral("iter"));
     for (int r = 0; r < 8; ++r) grid.updateVariableDisplay(r, QStringLiteral("iter"), QStringLiteral("10"));
-    QCOMPARE(grid.rowCount(), 9);
-    grid.resetWatchValues(2);
-    QCOMPARE(grid.rowCount(), 3);
-    QCOMPARE(grid.getWatchExpressions().size(), static_cast<size_t>(1));
+    QCOMPARE(grid.rowCount(), 9); grid.resetWatchValues(2);
+    QVERIFY(grid.rowCount() == 3 && grid.getWatchExpressions().size() == static_cast<size_t>(1));
     grid.updateVariableDisplay(0, QStringLiteral("iter"), QStringLiteral("42"));
     grid.updateVariableDisplay(1, QStringLiteral("iter"), QStringLiteral("42"));
     QVERIFY(!grid.item(1, 1)->toolTip().contains(QStringLiteral("DIVERGENT")));
-    grid.resetWatchValues(0);
-    QCOMPARE(grid.rowCount(), 1);
-    QCOMPARE(grid.getWatchExpressions().size(), static_cast<size_t>(1));
+    grid.resetWatchValues(0); QVERIFY(grid.rowCount() == 1 && grid.getWatchExpressions().size() == static_cast<size_t>(1));
 
     gridlock::ui::MainWindow mw;
     gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2);
