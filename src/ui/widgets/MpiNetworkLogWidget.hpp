@@ -30,7 +30,7 @@ class MpiNetworkLogWidget : public QWidget {
 
 public:
     /** @brief Maximum retained structured log rows before oldest rows are evicted. */
-    static constexpr int kMaxLogRows = 10000;
+    static constexpr int kMaxLogRows = 4096;
 
     /**
      * @brief Constructs a new MpiNetworkLogWidget with a 26px control strip and 6-column table.

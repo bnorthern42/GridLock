@@ -486,8 +486,9 @@ QVector<int> DisassemblyView::ranksAtBlock(uint64_t blockStartAddr) const {
  * @param rankId Zero-based MPI rank identifier.
  */
 void DisassemblyView::setSelectedRank(int rankId) {
+  if (m_selectedRank == rankId) return;
   m_selectedRank = rankId;
-  if (m_graphMode) rebuildCfgScene();
+  if (m_graphMode) scheduleCfgRebuild(true);
   if (m_cfgView && m_cfgView->viewport()) m_cfgView->viewport()->update();
 }
 

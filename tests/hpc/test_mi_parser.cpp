@@ -692,14 +692,13 @@ private slots:
         QVERIFY2(deadlockTimer.elapsed() < 3000,
                  qPrintable(QStringLiteral("256-rank deadlock ingestion took %1 ms").arg(deadlockTimer.elapsed())));
 
-        // 3. MpiNetworkLogWidget enforces kMaxLogRows cap without quadratic slowdown.
-        MpiNetworkLogWidget netLog(QStringLiteral("MPI Log"));
+        // 3. MpiNetworkLogWidget enforces 4096-row kMaxLogRows cap without quadratic slowdown.
+        QCOMPARE(MpiNetworkLogWidget::kMaxLogRows, 4096); MpiNetworkLogWidget netLog(QStringLiteral("MPI Log"));
         for (int i = 0; i < MpiNetworkLogWidget::kMaxLogRows + 25; ++i) {
-            netLog.insertStructuredRow(QStringLiteral("00:00.001"), QStringLiteral("Rank 0"),
-                                       QStringLiteral("Rank 1"), QStringLiteral("MPI_Send"),
-                                       QStringLiteral("Tag=0"), QStringLiteral("8 B"));
+            netLog.insertStructuredRow(QStringLiteral("00:00.001"), QStringLiteral("Rank 0"), QStringLiteral("Rank 1"),
+                                       QStringLiteral("MPI_Send"), QStringLiteral("Tag=0"), QStringLiteral("8 B"));
         }
-        QCOMPARE(netLog.logRowCount(), MpiNetworkLogWidget::kMaxLogRows);
+        QCOMPARE(netLog.logRowCount(), 4096);
 
         // 4. O(R * W) DifferentialGrid consensus across 256 ranks x 8 watches completes rapidly and marks outliers.
         DifferentialGrid grid;
