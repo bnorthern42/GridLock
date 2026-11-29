@@ -6,6 +6,7 @@
 #pragma once
 
 #include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
@@ -55,11 +56,14 @@ public:
     QString shellPath() const;
     QString fontFamily() const;
     int fontSize() const;
+    void setShellRestartNoticeVisible(bool visible);
+    QString shellRestartNoticeText() const;
 
     void loadFromSettings();
 
 private:
     QLineEdit* m_shellPathEdit = nullptr;
+    QLabel* m_shellRestartNoticeLabel = nullptr;
     QComboBox* m_fontFamilyCombo = nullptr;
     QSpinBox* m_fontSizeBox = nullptr;
 };

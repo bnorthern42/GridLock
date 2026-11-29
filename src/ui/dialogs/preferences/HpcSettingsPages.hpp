@@ -35,6 +35,8 @@ public:
     bool enableSlurmMenu() const;
     int baseGdbserverPort() const;
     int attachRetryTimeoutSec() const;
+    bool validatePortRange(int configuredRanks);
+    QString portValidationText() const;
 
     void loadFromSettings();
 
@@ -46,6 +48,7 @@ private:
     QPlainTextEdit* m_envVarsEdit = nullptr;
     QCheckBox* m_strictAffinityBox = nullptr;
     QSpinBox* m_baseGdbserverPortBox = nullptr;
+    QLabel* m_portValidationLabel = nullptr;
     QSpinBox* m_attachRetryTimeoutBox = nullptr;
     QCheckBox* m_enableSlurmMenuBox = nullptr;
     QLabel* m_slurmWarningLabel = nullptr;

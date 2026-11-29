@@ -257,7 +257,7 @@ void MainWindow::setupToolbar() {
   m_rankCountSpin = new QSpinBox(toolbar);
   m_rankCountSpin->setObjectName(QStringLiteral("toolbarRankSpin"));
   m_rankCountSpin->setPrefix(QStringLiteral("np: "));
-  m_rankCountSpin->setRange(1, 256);
+  m_rankCountSpin->setRange(1, 1024);
   m_rankCountSpin->setValue(8);
   m_rankCountSpin->setMinimumWidth(80);
   m_rankCountSpin->setMaximumWidth(80);
@@ -285,7 +285,7 @@ void MainWindow::setupToolbar() {
   // Compact Build / Clean / Rebuild split button (#toolbarBuildSplitBtn).
   auto* toolbarBuildAct = makeDbgAct(QStringLiteral("Build Target"), QString(), QStringLiteral("⚙ Build"),
                                      QKeySequence(), &MainWindow::buildTargetWorkflow, false);
-  toolbarBuildAct->setToolTip(QStringLiteral("Build Active Target (Ctrl+B) — click arrow for Clean / Rebuild"));
+  toolbarBuildAct->setToolTip(QStringLiteral("Build Active Target (Ctrl+B) - click arrow for Clean / Rebuild"));
   auto* buildSplitBtn = new QToolButton(toolbar);
   buildSplitBtn->setObjectName(QStringLiteral("toolbarBuildSplitBtn"));
   buildSplitBtn->setPopupMode(QToolButton::MenuButtonPopup);

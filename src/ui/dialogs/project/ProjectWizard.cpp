@@ -55,13 +55,16 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
   gridlock::core::MpiLauncherCommandBuilder::warmCacheAsync(
       mpiBin, this, [this](gridlock::core::MpiLauncherFamily) { updateMpiPreviewAndLabels(); });
 
-  // Persist inferior executable arguments, launcher family, and pure MPI flags on accept.
+  // Persist inferior executable arguments, project name, launcher family, and pure MPI flags on accept.
   connect(this, &QDialog::accepted, this, [this]() {
+    const QString wsRoot = getProjectRoot().trimmed();
+    if (wsRoot.isEmpty()) return;
     auto &cfg = gridlock::core::ConfigManager::instance();
-    if (!getProjectRoot().trimmed().isEmpty()) cfg.setWorkspace(getProjectRoot().trimmed());
+    cfg.setWorkspace(wsRoot);
     auto ps = cfg.loadProjectSettings();
+    if (!getProjectName().isEmpty()) ps.projectName = getProjectName();
     if (!getTargetBinary().trimmed().isEmpty()) ps.targetBinary = getTargetBinary().trimmed().toStdString();
-    if (!getProjectRoot().trimmed().isEmpty()) ps.workingDirectory = getProjectRoot().trimmed().toStdString();
+    ps.workingDirectory = wsRoot.toStdString();
     ps.targetArguments = getExecutableArguments().trimmed();
     ps.programArguments = ps.targetArguments.toStdString();
     ps.mpiRanks = getRanks();
@@ -69,9 +72,32 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
     cfg.saveProjectSettings(ps);
 
     auto ds = cfg.getDebuggerSettings();
+    if (ds.mpiExecutable.trimmed().isEmpty()) ds.mpiExecutable = QStringLiteral("mpirun");
+    ds.defaultRanks = getRanks();
+    ds.mpiArgs = ps.mpiArgs;
     ds.mpiLauncherFamily = getMpiLauncherFamily();
     cfg.saveDebuggerSettings(ds);
   });
+}
+
+namespace {
+class ValidatedWizardPage final : public QWizardPage {
+public:
+  explicit ValidatedWizardPage(ProjectWizard *wiz) : QWizardPage(wiz), m_wizard(wiz) {}
+  bool validatePage() override { return m_wizard ? m_wizard->validateCurrentPage() : false; }
+private:
+  ProjectWizard *m_wizard = nullptr;
+};
+}  // namespace
+
+bool ProjectWizard::validateCurrentPage() {
+  const bool valid = !getProjectRoot().trimmed().isEmpty();
+  if (m_workspaceValidationLabel) {
+    m_workspaceValidationLabel->setText(valid ? QString() : tr("Workspace Directory is required."));
+    m_workspaceValidationLabel->setVisible(!valid);
+  }
+  if (!valid && m_workspaceDirEdit) m_workspaceDirEdit->setFocus();
+  return valid;
 }
 
 /**
@@ -79,7 +105,7 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
  * @return Configured wizard page instance.
  */
 QWizardPage *ProjectWizard::createWorkspacePage() {
-  auto *page = new QWizardPage();
+  auto *page = new ValidatedWizardPage(this);
   page->setTitle("Workspace Settings");
 
   auto *layout = new QFormLayout(page);
@@ -105,6 +131,18 @@ QWizardPage *ProjectWizard::createWorkspacePage() {
   dirLayout->addWidget(m_workspaceDirEdit);
   dirLayout->addWidget(dirBtn);
   layout->addRow("Workspace Directory:", dirLayout);
+
+  m_workspaceValidationLabel = new QLabel(page);
+  m_workspaceValidationLabel->setObjectName(QStringLiteral("wizardWorkspaceValidationLabel"));
+  m_workspaceValidationLabel->setStyleSheet(QStringLiteral("color: #e06c75; font-weight: bold;"));
+  m_workspaceValidationLabel->setVisible(false);
+  layout->addRow(QString(), m_workspaceValidationLabel);
+  connect(m_workspaceDirEdit, &QLineEdit::textChanged, this, [this](const QString &t) {
+    if (m_workspaceValidationLabel && !t.trimmed().isEmpty()) {
+      m_workspaceValidationLabel->clear();
+      m_workspaceValidationLabel->setVisible(false);
+    }
+  });
 
   // Target executable path with file browse button.
   m_targetExecEdit = new QLineEdit();
@@ -136,7 +174,7 @@ QWizardPage *ProjectWizard::createWorkspacePage() {
  * @return Configured wizard page instance.
  */
 QWizardPage *ProjectWizard::createMpiPage() {
-  auto *page = new QWizardPage();
+  auto *page = new ValidatedWizardPage(this);
   page->setTitle("MPI Settings");
   auto *pageLayout = new QVBoxLayout(page);
   pageLayout->setContentsMargins(0, 0, 0, 0);
@@ -336,6 +374,10 @@ QString ProjectWizard::getMpiLaunchCommand() const {
                              : MpiLauncherCommandBuilder::cachedFamilyForBinary(mpiBin).value_or(
                                    MpiLauncherCommandBuilder::pathFallbackFamily(mpiBin));
   return MpiLauncherCommandBuilder::buildLaunchCommand(opts, effective).join(QLatin1Char(' '));
+}
+
+QString ProjectWizard::getProjectName() const {
+  return m_projectNameEdit ? m_projectNameEdit->text().trimmed() : QString();
 }
 
 /**

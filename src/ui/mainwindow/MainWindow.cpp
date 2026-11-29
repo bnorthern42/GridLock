@@ -539,13 +539,14 @@ void MainWindow::setupMenu() {
     connect(newAction, &QAction::triggered, this, [this]() {
         gridlock::ui::dialogs::ProjectWizard dialog(this);
         if (dialog.exec() == QDialog::Accepted) {
-            const QString projectRoot = dialog.getProjectRoot();
+            const QString projectRoot = dialog.getProjectRoot().trimmed();
             if (projectRoot.isEmpty()) return;
 
             switchWorkspaceDirectory(projectRoot);
             auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-            ps.targetBinary = dialog.getTargetBinary().trimmed().toStdString();
-            ps.workingDirectory = projectRoot.trimmed().toStdString();
+            if (!dialog.getProjectName().isEmpty()) ps.projectName = dialog.getProjectName();
+            if (!dialog.getTargetBinary().trimmed().isEmpty()) ps.targetBinary = dialog.getTargetBinary().trimmed().toStdString();
+            ps.workingDirectory = projectRoot.toStdString();
             ps.targetArguments = dialog.getExecutableArguments().trimmed();
             ps.programArguments = ps.targetArguments.toStdString();
             ps.mpiRanks = dialog.getRanks();
@@ -553,7 +554,8 @@ void MainWindow::setupMenu() {
             gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
 
             auto dbgSettings = gridlock::core::ConfigManager::instance().getDebuggerSettings();
-            dbgSettings.mpiExecutable = "mpirun"; dbgSettings.defaultRanks = dialog.getRanks();
+            if (dbgSettings.mpiExecutable.trimmed().isEmpty()) dbgSettings.mpiExecutable = QStringLiteral("mpirun");
+            dbgSettings.defaultRanks = dialog.getRanks();
             dbgSettings.mpiArgs = ps.mpiArgs;
             dbgSettings.mpiLauncherFamily = dialog.getMpiLauncherFamily();
             gridlock::core::ConfigManager::instance().saveDebuggerSettings(dbgSettings);

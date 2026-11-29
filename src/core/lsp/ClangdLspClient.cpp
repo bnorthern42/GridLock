@@ -79,6 +79,7 @@ bool ClangdLspClient::start(const QString& rootDir) {
 }
 
 bool ClangdLspClient::restart() {
+    ++m_restartCount;
     const QMap<QString, QString> docs = m_openDocumentTexts;
     const QString targetRoot = !m_activeRootDir.isEmpty() ? m_activeRootDir
                                : (!m_lastRestartRootDir.isEmpty() ? m_lastRestartRootDir

@@ -58,8 +58,7 @@ signals:
 public slots:
     /// Reverts any live theme preview before closing when Cancel/Escape is triggered.
     void reject() override;
-
-private slots:
+    /// Commits all staged preference pages to ConfigManager and QSettings.
     void apply();
     void acceptAndApply();
 

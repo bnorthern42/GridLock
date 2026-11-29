@@ -338,6 +338,8 @@ public:
     bool start(const QString& rootDir = QString());
     /// Stops any running `clangd` instance, clears crash-backoff state, and restarts cleanly.
     bool restart();
+    /// Returns the total number of explicit `restart()` invocations in this process lifetime.
+    int restartCount() const { return m_restartCount; }
     /// Configures crash-backoff limits (`maxCrashesInWindow`, `windowMs`, `baseBackoffMs`, `healthyResetMs`).
     void setCrashBackoffPolicy(int maxCrashesInWindow, int windowMs, int baseBackoffMs, int healthyResetMs = 30000);
     /// Returns true when repeated crashes opened the circuit breaker and halted automatic restarts.
@@ -521,6 +523,7 @@ private:
     int m_baseRestartBackoffMs = 500;                     ///< Initial exponential restart backoff delay (default 500 ms).
     int m_healthyUptimeResetMs = 30000;                   ///< Healthy uptime required to reset crash counters (default 30 s).
     int m_consecutiveCrashes = 0;                         ///< Consecutive crash count since last healthy reset / restart.
+    int m_restartCount = 0;                               ///< Cumulative explicit `restart()` invocation count.
     bool m_circuitOpen = false;                           ///< True when auto-restarts are halted after repeated crashes.
     bool m_restartScheduled = false;                      ///< True while `m_restartTimer` is armed.
 };

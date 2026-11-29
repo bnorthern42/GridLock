@@ -176,22 +176,38 @@ QString LocalSlurmBackend::buildStagedBatchScript(const QString& rawScript,
 
 void LocalSlurmBackend::fetchPackages() {
   const auto sl = ConfigManager::instance().getSlurmSettings();
+  const QString configuredRoot = sl.spackRoot.trimmed();
   QString spackBin;
-  if (!sl.spackRoot.trimmed().isEmpty()) {
-    const QFileInfo cand(QDir(sl.spackRoot.trimmed()).filePath(QStringLiteral("bin/spack")));
-    if (cand.exists() && cand.isExecutable()) spackBin = cand.absoluteFilePath();
+  if (!configuredRoot.isEmpty()) {
+    const QFileInfo rootInfo(configuredRoot);
+    if (rootInfo.isFile()) {
+      spackBin = rootInfo.absoluteFilePath();
+    } else {
+      const QFileInfo cand(QDir(configuredRoot).filePath(QStringLiteral("bin/spack")));
+      if (cand.exists() || configuredRoot != QStringLiteral("/opt/spack")) {
+        spackBin = cand.absoluteFilePath();
+      }
+    }
   }
   if (spackBin.isEmpty()) spackBin = QStandardPaths::findExecutable(QStringLiteral("spack"));
-  if (spackBin.isEmpty()) {
+  if (spackBin.isEmpty()) spackBin = QStringLiteral("spack");
+
+  auto* proc = new QProcess(this);
+  connect(proc, &QProcess::errorOccurred, this, [this, proc, spackBin, configuredRoot](QProcess::ProcessError) {
+    if (proc->property("gl_handled").toBool()) return;
+    proc->setProperty("gl_handled", true);
     HpcResult r;
     r.success = false;
-    r.errorOutput = QStringLiteral("Spack executable was not found in '%1/bin/spack' or PATH.").arg(sl.spackRoot);
+    r.errorOutput = QStringLiteral("Failed to start spack ('%1', root '%2'): %3")
+                        .arg(spackBin, configuredRoot, proc->errorString());
+    proc->deleteLater();
+    emit statusMessage(r.errorOutput, true);
     emit packagesReady(r);
-    return;
-  }
-  auto* proc = new QProcess(this);
+  });
   connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
           [this, proc](int code, QProcess::ExitStatus status) {
+            if (proc->property("gl_handled").toBool()) return;
+            proc->setProperty("gl_handled", true);
             HpcResult r;
             r.output = QString::fromUtf8(proc->readAllStandardOutput());
             r.errorOutput = QString::fromUtf8(proc->readAllStandardError());

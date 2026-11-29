@@ -213,6 +213,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
   ps.mpiArgs = ds.mpiArgs;
   if (m_workspacePath.isEmpty()) {
     QSettings s(kOrg, kApp);
+    ps.projectName = s.value("project/projectName", "").toString();
     ps.targetBinary = s.value("project/targetBinary", "").toString().toStdString();
     ps.targetArguments = programArgs(QString::fromStdString(ps.targetBinary));
     ps.programArguments = ps.targetArguments.toStdString();
@@ -225,6 +226,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
   toml::table tbl;
   try { tbl = toml::parse_file(settingsFile.toStdString()); } catch (...) {}
   if (auto* proj = tbl["project"].as_table()) {
+    ps.projectName = QString::fromStdString((*proj)["projectName"].value_or(""));
     ps.targetBinary = (*proj)["targetBinary"].value_or("");
     const QString binKey = normalizeTargetArgsKey(QString::fromStdString(ps.targetBinary));
     QString scopedArgs;
@@ -268,6 +270,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
     else m_targetProgramArgs.insert(binKey, effArgs);
   }
   QSettings s(kOrg, kApp);
+  if (!ps.projectName.trimmed().isEmpty()) s.setValue("project/projectName", ps.projectName.trimmed());
   s.setValue("project/targetBinary", QString::fromStdString(ps.targetBinary));
   s.remove("project/targetArguments");  // Never persist program arguments globally across targets/workspaces.
   s.setValue("project/workingDirectory", QString::fromStdString(ps.workingDirectory));
@@ -286,6 +289,9 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   if (!binKey.isEmpty()) {
     if (effArgs.isEmpty()) targetArgsTbl.erase(binKey.toStdString());
     else targetArgsTbl.insert_or_assign(binKey.toStdString(), effArgs.toStdString());
+  }
+  if (!ps.projectName.trimmed().isEmpty()) {
+    projTbl.insert_or_assign("projectName", ps.projectName.trimmed().toStdString());
   }
   projTbl.insert_or_assign("targetBinary", ps.targetBinary.empty() ? "" : ps.targetBinary);
   projTbl.insert_or_assign("programArguments", effArgs.toStdString());

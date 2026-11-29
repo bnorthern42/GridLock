@@ -115,6 +115,7 @@ struct TerminalSettings {
  * @brief Per-workspace target executable, arguments, environment, and watch list.
  */
 struct ProjectSettings {
+  QString projectName;                       ///< Optional user-assigned project name label.
   std::string targetBinary;                  ///< Path to the compiled target binary.
   std::string programArguments;              ///< Command-line arguments passed to the target binary.
   QString targetArguments;                   ///< QString mirror of programArguments for UI/launch integration.

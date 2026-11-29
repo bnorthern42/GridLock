@@ -22,6 +22,7 @@
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "../../src/ui/dialogs/project/ProjectWizard.hpp"
+#include "../../src/ui/dialogs/debugger/AttachProcessDialog.hpp"
 #include "../../src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../src/ui/dialogs/debugger/XrefInspectorDialog.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
@@ -33,11 +34,9 @@
 #include "../../src/ui/views/SourceCodeView.hpp"
 #include "../../src/ui/widgets/DifferentialGrid.hpp"
 #include "../../src/ui/widgets/InlineFindBar.hpp"
-#if __has_include("../../src/ui/widgets/HpcConsoleWidget.hpp")
+#include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../src/ui/widgets/HpcConsoleWidget.hpp"
-#else
 #include "../../src/ui/widgets/SpackManager.hpp"
-#endif
 #include "../../src/ui/widgets/ProjectExplorerWidget.hpp"
 
 /** @brief Tests side dock resizability limits and xref / decompiler integration. */
@@ -257,33 +256,24 @@ void TestMainWindowUI::testDynamicRankSyncWithoutHardcodedConstructorMocks() {
     standaloneRack.updateRanks(states);
     QCOMPARE(standaloneRack.rankNodeCount(), 4); QCOMPARE(standaloneRack.rankPcAddress(0), 0x00401168ULL); QCOMPARE(standaloneRack.rankPcAddress(1), 0x00401155ULL);
 
-    // 3 & 4. MainWindow dynamic rank synchronization and loadPreviewFixture() 8-rank pipeline.
     gridlock::ui::MainWindow mainWindow;
     auto* rack = mainWindow.serverRackView(); auto* disasm = mainWindow.serverRackView() ? mainWindow.disassemblyView() : nullptr;
-    QVERIFY(rack && disasm);
-    disasm->loadSampleDisassembly();
+    QVERIFY(rack && disasm); disasm->loadSampleDisassembly();
     rack->updateRanks(states); QCOMPARE(rack->rankNodeCount(), 4);
     QCOMPARE(disasm->ranksAtBlock(0x00401168ULL), QVector<int>{0}); QCOMPARE(disasm->ranksAtBlock(0x0040114fULL), (QVector<int>{1, 2, 3}));
     mainWindow.loadPreviewFixture(); QCOMPARE(rack->rankNodeCount(), 8);
     QCOMPARE(disasm->ranksAtBlock(0x00401120ULL), QVector<int>{0}); QCOMPARE(disasm->ranksAtBlock(0x00401157ULL), (QVector<int>{2, 3, 4, 5, 6, 7}));
 }
 
-/**
- * @brief Tests ELF64 binary parsing, section and symbol extraction, and static target loading.
- */
 void TestMainWindowUI::testElfBinaryInspectorAndStaticTargetLoad() {
-    // 1 & 2. Locate current test executable and parse ELF64 binary using ElfBinaryInspector.
     const QString appPath = QCoreApplication::applicationFilePath(); QVERIFY(!appPath.isEmpty() && QFile::exists(appPath));
     gridlock::core::ElfBinaryInspector inspector; QVERIFY(inspector.loadFile(appPath) && inspector.isValid() && inspector.entryPoint() != 0ULL);
-    // 3 & 4. Inspect ELF section headers (.text, .rodata, .data), symbol table, and printable ASCII strings.
     const auto sections = inspector.sections(); QVERIFY(!sections.isEmpty());
     bool hasTextSection = false; uint64_t textVaddr = 0;
     for (const auto& sec : sections) if (sec.name == QStringLiteral(".text")) { hasTextSection = true; textVaddr = sec.address; break; }
     QVERIFY(hasTextSection && textVaddr != 0ULL && inspector.symbols().size() > 20 && inspector.strings().size() > 10);
-    // 6 & 7. Test virtual memory byte reading and disassembleRange for the .text section.
     const QByteArray textBytes = inspector.readVirtualMemory(textVaddr, 32);
     QVERIFY(textBytes.size() == 32 && textBytes != QByteArray(32, '\0') && !inspector.disassembleRange(textVaddr, 32, QStringLiteral("entry")).isEmpty());
-    // 8, 9 & 10. Test MainWindow static target loading, ProjectExplorerWidget population, and address seek sync.
     gridlock::ui::MainWindow mainWindow; QVERIFY(mainWindow.loadBinaryTarget(appPath));
     auto* explorer = mainWindow.findChild<gridlock::ui::ProjectExplorerWidget*>();
     QVERIFY(explorer != nullptr && explorer->symbolCount() > 20 && explorer->stringCount() > 10 && mainWindow.seekToAddressOrExpression(QString("0x%1").arg(textVaddr, 0, 16)));
@@ -291,24 +281,17 @@ void TestMainWindowUI::testElfBinaryInspectorAndStaticTargetLoad() {
     QVERIFY(memView != nullptr && memView->currentBaseAddress() == textVaddr && disasmView != nullptr && !disasmView->toPlainText().isEmpty());
 }
 
-/**
- * @brief Tests interactive Xref extraction, incoming/outgoing call graph analysis, and inspector dialog sync.
- */
 void TestMainWindowUI::testInteractiveXrefInspectorAndCallGraphSync() {
-    // 1. Load preview fixture providing canonical multi-rank MPI loop disassembly.
     gridlock::ui::MainWindow mainWindow; mainWindow.loadPreviewFixture();
     auto* disasm = mainWindow.findChild<gridlock::ui::DisassemblyView*>(); QVERIFY(disasm != nullptr);
-    // 2. Verify structured incoming cross-references targeting the barrier loop header 0x00401149.
     const auto incoming = disasm->incomingXrefs(0x00401149ULL); QVERIFY(incoming.size() >= 2);
     bool foundBackEdge = false;
     for (const auto& xr : incoming) { QCOMPARE(xr.toAddress, 0x00401149ULL); if (xr.fromAddress == 0x00401163ULL || xr.fromAddress == 0x0040116eULL) foundBackEdge = true; QVERIFY(xr.type == QStringLiteral("JMP") || xr.type == QStringLiteral("CJMP")); }
     QVERIFY(foundBackEdge);
-    // 3. Verify structured outgoing cross-references originating from function 0x00401120.
     const auto outgoing = disasm->outgoingXrefs(0x00401120ULL); QVERIFY(outgoing.size() >= 2);
     bool foundMpiInitCall = false, foundMpiFinalizeCall = false;
     for (const auto& xr : outgoing) { if (xr.type == QStringLiteral("CALL")) { if (xr.toAddress == 0x00401050ULL || xr.instructionText.contains(QStringLiteral("MPI_Init"))) foundMpiInitCall = true; if (xr.toAddress == 0x00401060ULL || xr.instructionText.contains(QStringLiteral("MPI_Finalize"))) foundMpiFinalizeCall = true; } }
     QVERIFY(foundMpiInitCall && foundMpiFinalizeCall);
-    // 4. Open XrefInspectorDialog at address 0x00401149 and test filtering + incoming row activation.
     auto* dialog = disasm->openXrefInspector(0x00401149ULL);
     QVERIFY(dialog != nullptr && dialog->incomingRowCount() >= 2 && dialog->outgoingRowCount() >= 2 && !dialog->previewText().isEmpty());
     dialog->setFilterText(QStringLiteral("MPI_Init")); QVERIFY(dialog->outgoingRowCount() >= 1);
@@ -318,11 +301,7 @@ void TestMainWindowUI::testInteractiveXrefInspectorAndCallGraphSync() {
     QCOMPARE(disasm->currentAddress(), incoming.first().fromAddress); QCOMPARE(memView->currentBaseAddress(), incoming.first().fromAddress);
 }
 
-/**
- * @brief Tests terminal monospace isolation, live byte/instruction patching, ELF export, workspace search, and deadlock propagation.
- */
 void TestMainWindowUI::testPatchedElfExportWorkspaceSearchAndDeadlockPropagation() {
-    // 1. Initialize MainWindow, load running binary target, and verify terminal monospace font enforcement.
     gridlock::ui::MainWindow mainWindow; QVERIFY(mainWindow.loadBinaryTarget(QCoreApplication::applicationFilePath()));
     mainWindow.loadPreviewFixture();
     if (auto* terminalDock = mainWindow.findChild<gridlock::ui::TerminalDockWidget*>()) {
@@ -335,7 +314,6 @@ void TestMainWindowUI::testPatchedElfExportWorkspaceSearchAndDeadlockPropagation
     if (textAddr == 0) textAddr = inspector->entryPoint();
     QVERIFY(textAddr != 0);
 
-    // 2. Apply live 2-byte patch via MemView, test revertAllPatches(), re-patch, and export patched ELF to disk.
     auto* memView = mainWindow.findChild<gridlock::ui::MemView*>();
     const QByteArray patchBytes = QByteArray::fromHex("9090");
     QSignalSpy patchSpy(memView, &gridlock::ui::MemView::bytesPatched);
@@ -347,7 +325,6 @@ void TestMainWindowUI::testPatchedElfExportWorkspaceSearchAndDeadlockPropagation
     gridlock::core::ElfBinaryInspector verifyInspector(exportPath);
     QVERIFY(verifyInspector.isValid() && verifyInspector.readVirtualMemory(textAddr, 2) == patchBytes && verifyInspector.writeVirtualMemory(textAddr, patchBytes));
 
-    // 3. Test DisassemblyView instruction patching, workspace search, and deadlock wait-for cycle propagation.
     auto* disasm = mainWindow.findChild<gridlock::ui::DisassemblyView*>(); QVERIFY(disasm != nullptr);
     const int initialArcs = disasm->branchArcCount();
     QVERIFY(disasm->patchInstruction(0x00401155ULL, QStringLiteral("nop")) && disasm->patchedInstructionCount() == 1 && disasm->branchArcCount() == initialArcs - 1);
@@ -362,64 +339,49 @@ void TestMainWindowUI::testPatchedElfExportWorkspaceSearchAndDeadlockPropagation
     QVERIFY(detectedCycle.contains(0) && detectedCycle.contains(1) && disasm->deadlockCycleRanks().contains(0) && telemetryLabel && telemetryLabel->text().contains(QStringLiteral("DEADLOCK")));
 }
 
-/** @brief Verifies system package manager detection, multi-distro parsing, view modes, and live host queries. */
 void TestMainWindowUI::testMultiDistroPackageManagerParsingAndViewModes() {
-    // 1. System Package Manager Fallback Detection When Spack Is Missing.
     gridlock::ui::HpcConsoleWidget widget; QVERIFY(!widget.activePackageManagerBackend().isEmpty());
-    // 2. Multi-Distro CLI Output Parsing (pacman, dnf4, dnf5, apt, zypper).
     const QString pacmanOut = QStringLiteral("extra/openmpi 5.0.5-1 [installed]\n    High performance message passing library (MPI)\nextra/fftw 3.3.10-7\n    Library for computing the discrete Fourier transform\n");
     const auto pacmanRecs = widget.parsePackageManagerOutput(QStringLiteral("pacman"), pacmanOut);
     QVERIFY(pacmanRecs.size() == 2 && pacmanRecs[0].name == QStringLiteral("openmpi") && pacmanRecs[0].version == QStringLiteral("5.0.5-1") && pacmanRecs[0].repository == QStringLiteral("extra") && pacmanRecs[0].status == QStringLiteral("Installed") && pacmanRecs[1].name == QStringLiteral("fftw") && pacmanRecs[1].status == QStringLiteral("Available"));
-    // Verify Fedora/RHEL dnf4 ("pkg.arch : summary") and Fedora 40+ dnf5 (" pkg.arch\tsummary") formats.
     const auto dnfRecs = widget.parsePackageManagerOutput(QStringLiteral("dnf"), QStringLiteral("Last metadata expiration check...\n=== Name & Summary Matched: openmpi ===\nopenmpi.x86_64 : Open Message Passing Interface\nopenmpi-devel.x86_64 : Development headers for OpenMPI\n"));
     const auto dnf5Recs = widget.parsePackageManagerOutput(QStringLiteral("dnf"), QStringLiteral("Updating and loading repositories:\nRepositories loaded.\nMatched fields: name, summary\n fd-find.x86_64\tFast and user-friendly alternative to find\n fdupes.x86_64  Finds duplicate files in a given set of directories\n"));
     QVERIFY(dnfRecs.size() == 2 && dnfRecs[0].name == QStringLiteral("openmpi") && dnf5Recs.size() == 2 && dnf5Recs[0].name == QStringLiteral("fd-find") && dnf5Recs[0].arch == QStringLiteral("x86_64") && dnf5Recs[1].name == QStringLiteral("fdupes"));
-    // Verify Debian/Ubuntu apt-cache search and openSUSE zypper se -s pipe-delimited table parsing.
     const auto aptRecs = widget.parsePackageManagerOutput(QStringLiteral("apt"), QStringLiteral("openmpi-bin - high performance message passing library -- binaries\nlibopenmpi-dev - high performance message passing library -- header files\n"));
     const auto zypperRecs = widget.parsePackageManagerOutput(QStringLiteral("zypper"), QStringLiteral("S  | Name        | Type    | Version   | Arch   | Repository\n---+-------------+---------+-----------+--------+----------------\ni+ | openmpi4    | package | 4.1.6-1.1 | x86_64 | Main Repository\n   | openmpi4-devel | package | 4.1.6-1.1 | x86_64 | Main Repository\n"));
     QVERIFY(aptRecs.size() == 2 && aptRecs[0].name == QStringLiteral("openmpi-bin") && zypperRecs.size() == 2 && zypperRecs[0].name == QStringLiteral("openmpi4") && zypperRecs[0].status == QStringLiteral("Installed") && zypperRecs[1].status == QStringLiteral("Available"));
-    // 3. Three Switchable Views (Table, List, Raw) & Non-Empty Table Population.
     widget.displayPackageRecords(pacmanRecs, pacmanOut); QCOMPARE(widget.packageTableRowCount(), 2);
     for (const QString& mode : {QStringLiteral("Table"), QStringLiteral("List"), QStringLiteral("Raw")}) { widget.setViewMode(mode); QCOMPARE(widget.currentViewMode(), mode); }
     auto* listBrowser = widget.findChild<QTextBrowser*>(); QVERIFY(listBrowser != nullptr && listBrowser->toPlainText().contains(QStringLiteral("openmpi")));
-    // 4. Verify packageStatusFilterCombo generous width (>= 145px) and live host package query for "fd".
     auto* statusCombo = widget.findChild<QComboBox*>(QStringLiteral("packageStatusFilterCombo"));
     QVERIFY(statusCombo != nullptr && statusCombo->minimumWidth() >= 145 && statusCombo->count() == 3 && !statusCombo->itemIcon(0).isNull());
-    // Execute live host query for "fd" and verify visiblePackageCount() matches actual visible table rows (> 0).
     const int fdMatches = widget.searchPackagesSynchronously(QStringLiteral("fd"), 5000);
     QVERIFY2(fdMatches > 0 && widget.visiblePackageCount() == fdMatches, "Live host package query for 'fd' must return > 0 real system/repo packages");
 }
 
-/** @brief Verifies file CRUD, build registration, and #explorerFilterEdit filtering + sorting across FILES, SYMBOLS, and STRINGS. */
 void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
-    // Initialize ProjectExplorerWidget on a fresh temporary directory and verify empty disassembly startup.
     QTemporaryDir tempDir; QVERIFY(tempDir.isValid());
     gridlock::ui::ProjectExplorerWidget explorer; explorer.setRootPath(tempDir.path());
     QVERIFY2(!explorer.isSymbolsMode() && !explorer.isStringsMode() && explorer.symbolCount() == 0 && explorer.stringCount() == 0, "ProjectExplorerWidget must start in FILES mode with 0 symbols and 0 strings");
     gridlock::ui::DisassemblyView idleDisasm;
-    QVERIFY2(idleDisasm.basicBlockCount() == 0 && idleDisasm.decompiledPseudocode().isEmpty() && !idleDisasm.toPlainText().contains(QStringLiteral("0x00401120")) && !idleDisasm.decompiledPseudocode().contains(QStringLiteral("var_4h")), "DisassemblyView must start empty without constructor mock disassembly");
-    // Connect CRUD signal counters and verify C++/header creation plus subfolder creation.
+    QVERIFY2(idleDisasm.basicBlockCount() == 0 && idleDisasm.decompiledPseudocode().isEmpty() && !idleDisasm.toPlainText().contains(QStringLiteral("0x00401120")) && !idleDisasm.decompiledPseudocode().contains(QStringLiteral("var_4h")), "DisassemblyView must start empty");
     int createdCount = 0, renamedCount = 0, deletedCount = 0;
     QObject::connect(&explorer, &gridlock::ui::ProjectExplorerWidget::fileCreated, [&](const QString&) { ++createdCount; }); QObject::connect(&explorer, &gridlock::ui::ProjectExplorerWidget::fileRenamed, [&](const QString&, const QString&) { ++renamedCount; }); QObject::connect(&explorer, &gridlock::ui::ProjectExplorerWidget::fileDeleted, [&](const QString&) { ++deletedCount; });
     const QString cppPath = tempDir.filePath(QStringLiteral("solver_kernel.cpp")), hppPath = tempDir.filePath(QStringLiteral("solver_kernel.hpp"));
     QVERIFY2(explorer.createNewFile(tempDir.path(), QStringLiteral("solver_kernel.cpp")) && QFileInfo::exists(cppPath) && createdCount == 1 && explorer.createNewFile(tempDir.path(), QStringLiteral("solver_kernel.hpp")) && QFileInfo::exists(hppPath) && createdCount == 2, "createNewFile(.cpp/.hpp)");
     QFile hppFile(hppPath); QVERIFY(hppFile.open(QIODevice::ReadOnly) && QString::fromUtf8(hppFile.readAll()).contains(QStringLiteral("#pragma once")));
     QVERIFY2(explorer.createNewFolder(tempDir.path(), QStringLiteral("kernels")) && QDir(tempDir.filePath(QStringLiteral("kernels"))).exists(), "createNewFolder");
-    // Locate unified #explorerFilterEdit, sortable SYMBOLS/STRINGS tables, and FILES tree view.
     auto* expFilter = explorer.findChild<QLineEdit*>(QStringLiteral("explorerFilterEdit")); auto* fsTree = explorer.findChild<QTreeView*>();
     auto* symTable = explorer.findChild<QTableWidget*>(QStringLiteral("symbolsTable")); auto* strTable = explorer.findChild<QTableWidget*>(QStringLiteral("stringsTable"));
-    QVERIFY2(expFilter && expFilter->isClearButtonEnabled() && symTable && strTable && fsTree && symTable->isSortingEnabled() && strTable->isSortingEnabled() && symTable->horizontalHeader()->sectionResizeMode(0) == QHeaderView::Interactive && strTable->horizontalHeader()->sectionResizeMode(0) == QHeaderView::Interactive, "ProjectExplorerWidget must expose #explorerFilterEdit, sortable headers, and Interactive columns");
-    // Seed synthetic symbols and strings in unsorted order to verify numeric & alphabetic sorting.
+    QVERIFY2(expFilter && expFilter->isClearButtonEnabled() && symTable && strTable && fsTree && symTable->isSortingEnabled() && strTable->isSortingEnabled() && symTable->horizontalHeader()->sectionResizeMode(0) == QHeaderView::Interactive && strTable->horizontalHeader()->sectionResizeMode(0) == QHeaderView::Interactive, "ProjectExplorerWidget headers");
     explorer.setSymbols({{QStringLiteral("z_func"), 0x401200ULL, 32}, {QStringLiteral("MPI_Init"), 0x401050ULL, 16}, {QStringLiteral("MPI_Barrier"), 0x401100ULL, 24}, {QStringLiteral("a_func"), 0x401010ULL, 8}});
     explorer.setStrings({{0x402050ULL, QStringLiteral(".rodata"), QStringLiteral("zebra_msg")}, {0x402000ULL, QStringLiteral(".rodata"), QStringLiteral("MPI_COMM_WORLD")}, {0x402010ULL, QStringLiteral(".dynstr"), QStringLiteral("alpha_str")}});
-    // Filter FILES tree via #explorerFilterEdit and confirm clear() restores both kernel files.
     auto visibleTreeNames = [&]() { QStringList out; const QModelIndex r = fsTree->rootIndex(); for (int i = 0; i < fsTree->model()->rowCount(r); ++i) out << fsTree->model()->index(i, 0, r).data().toString(); return out; };
     QTRY_VERIFY_WITH_TIMEOUT(visibleTreeNames().contains(QStringLiteral("solver_kernel.cpp")) && visibleTreeNames().contains(QStringLiteral("solver_kernel.hpp")), 3000);
     expFilter->setText(QStringLiteral("solver_kernel.hpp")); QApplication::processEvents();
     QTRY_VERIFY_WITH_TIMEOUT(visibleTreeNames().contains(QStringLiteral("solver_kernel.hpp")) && !visibleTreeNames().contains(QStringLiteral("solver_kernel.cpp")), 3000);
     expFilter->clear(); QApplication::processEvents();
     QTRY_VERIFY_WITH_TIMEOUT(visibleTreeNames().contains(QStringLiteral("solver_kernel.cpp")), 3000);
-    // Filter SYMBOLS for "MPI_", clear, sort descending/ascending, and verify sorted double-click address.
     explorer.setSymbolsMode(true); QSignalSpy symClickSpy(&explorer, &gridlock::ui::ProjectExplorerWidget::symbolAddressSelected);
     expFilter->setText(QStringLiteral("MPI_")); QApplication::processEvents();
     QVERIFY2(symTable->rowCount() == 2 && symTable->item(0, 0)->text().startsWith(QStringLiteral("MPI_")) && symTable->item(1, 0)->text().startsWith(QStringLiteral("MPI_")), "SYMBOLS filter must keep only MPI_ rows");
@@ -427,22 +389,18 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     symTable->sortByColumn(0, Qt::DescendingOrder); QApplication::processEvents(); QCOMPARE(symTable->item(0, 0)->text(), QStringLiteral("z_func"));
     emit symTable->cellDoubleClicked(0, 0); QCOMPARE(symClickSpy.count(), 1); QCOMPARE(symClickSpy.last().at(0).toULongLong(), 0x401200ULL);
     symTable->sortByColumn(1, Qt::AscendingOrder); QApplication::processEvents(); QCOMPARE(symTable->item(0, 0)->text(), QStringLiteral("a_func"));
-    // Switch to STRINGS mode, filter for "MPI_COMM", clear, and sort column 2 alphabetically.
     explorer.setStringsMode(true); expFilter->setText(QStringLiteral("MPI_COMM")); QApplication::processEvents();
     QVERIFY2(strTable->rowCount() == 1 && strTable->item(0, 2)->text() == QStringLiteral("MPI_COMM_WORLD"), "STRINGS filter must isolate MPI_COMM_WORLD");
     expFilter->clear(); QApplication::processEvents(); QCOMPARE(strTable->rowCount(), 3);
     strTable->sortByColumn(2, Qt::AscendingOrder); QApplication::processEvents(); QCOMPARE(strTable->item(0, 2)->text(), QStringLiteral("alpha_str"));
-    // Return to FILES mode and verify renameEntry, registerSourceInBuildFile, and deleteEntry.
     explorer.setSymbolsMode(false);
-    const QString renamedPath = tempDir.filePath(QStringLiteral("mpi_solver_kernel.cpp"));
+    const QString renamedPath = tempDir.filePath(QStringLiteral("mpi_solver_kernel.cpp")), mesonBuildPath = tempDir.filePath(QStringLiteral("meson.build"));
     QVERIFY2(explorer.renameEntry(cppPath, QStringLiteral("mpi_solver_kernel.cpp")) && !QFileInfo::exists(cppPath) && QFileInfo::exists(renamedPath) && renamedCount == 1, "renameEntry");
-    const QString mesonBuildPath = tempDir.filePath(QStringLiteral("meson.build"));
     { QFile mf(mesonBuildPath); QVERIFY(mf.open(QIODevice::WriteOnly)); mf.write("executable('demo',\n  'src/main.cpp'\n)\n"); }
     QVERIFY2(explorer.registerSourceInBuildFile(mesonBuildPath, QStringLiteral("src/mpi_solver_kernel.cpp")), "registerSourceInBuildFile");
     QFile mfCheck(mesonBuildPath); QVERIFY(mfCheck.open(QIODevice::ReadOnly) && QString::fromUtf8(mfCheck.readAll()).contains(QStringLiteral("src/mpi_solver_kernel.cpp")));
     QVERIFY2(explorer.deleteEntry(renamedPath) && !QFileInfo::exists(renamedPath) && deletedCount == 1, "deleteEntry");
 
-    // 7. Simulate an external C++/MPI project workspace with subdirs, CMakeLists.txt, src/solver_main.cpp, and build_meson/solver_demo ELF.
     const QString savedRepoRoot = QFileInfo::exists(QStringLiteral("meson.build")) ? QDir::currentPath() : QDir(QStringLiteral("..")).absolutePath();
     QTemporaryDir extDir, otherDir, unbuiltDir; QVERIFY(extDir.isValid() && otherDir.isValid() && unbuiltDir.isValid());
     for (const QString& sub : {QStringLiteral("SolverUtils"), QStringLiteral("ProblemSetup"), QStringLiteral("build_meson/meson-private"), QStringLiteral("src"), QStringLiteral(".gridlock")}) QVERIFY(QDir(extDir.path()).mkpath(sub));
@@ -453,7 +411,6 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     { QFile uf1(unbuiltDir.filePath(QStringLiteral("CMakeLists.txt"))); QVERIFY(uf1.open(QIODevice::WriteOnly)); uf1.write("cmake_minimum_required(VERSION 3.20)\nproject(UnbuiltApp CXX)\n"); QFile uf2(unbuiltDir.filePath(QStringLiteral("src/main.cpp"))); QVERIFY(uf2.open(QIODevice::WriteOnly)); uf2.write("int main() { return 0; }\n"); }
     { QProcess cc; cc.start(QStringLiteral("g++"), {QStringLiteral("-g"), QStringLiteral("-O0"), mainCpp, QStringLiteral("-o"), elfBin}); QVERIFY2(cc.waitForFinished(10000) && cc.exitCode() == 0 && QFileInfo::exists(elfBin), "g++ must compile build_meson/solver_demo"); }
     QFile::copy(elfBin, extDir.filePath(QStringLiteral("build_meson/meson-private/sanitycheckcpp.exe")));
-    // 8. Start MainWindow on default repo workspace, switch to extDir, and verify FILES tree + TARGET selector update atomically.
     gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QCoreApplication::processEvents();
     const bool switchedViaMw = mw.switchWorkspaceDirectory(extDir.path());
     auto* pe = mw.projectExplorerWidget(); auto* tree = pe ? pe->findChild<QTreeView*>() : nullptr; auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); auto* termDock = mw.findChild<gridlock::ui::TerminalDockWidget*>();
@@ -465,7 +422,6 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     const QStringList extEntries = visibleEntries();
     QVERIFY2(extEntries.contains(QStringLiteral("SolverUtils")) && extEntries.contains(QStringLiteral("ProblemSetup")) && extEntries.contains(QStringLiteral("build_meson")) && !extEntries.contains(QStringLiteral("agent.md")) && !extEntries.contains(QStringLiteral("sonar-project.properties")), qPrintable(extEntries.join(QLatin1Char(','))));
     QVERIFY2(targetCombo->currentText().contains(QStringLiteral("solver_demo")) && !targetCombo->currentText().contains(QStringLiteral("inspection_demo")) && targetCombo->findText(QStringLiteral("sanitycheckcpp"), Qt::MatchContains) < 0, qPrintable(targetCombo->currentText()));
-    // 9. Verify ProjectExplorerWidget root switch and SessionManager(.gridlock/workspace.toml) restore workspace directory cleanly.
     pe->setRootPath(otherDir.path()); QTRY_VERIFY_WITH_TIMEOUT(visibleEntries().contains(QStringLiteral("AMR_Electrode_Cut")), 3000);
     QVERIFY2(!visibleEntries().contains(QStringLiteral("SolverUtils")) && mw.windowTitle().contains(QFileInfo(otherDir.path()).fileName()), "ProjectExplorer setRootPath must sync MainWindow");
     const QString wsToml = extDir.filePath(QStringLiteral(".gridlock/workspace.toml"));
@@ -474,85 +430,57 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     auto* fsModel = qobject_cast<QFileSystemModel*>(tree->model());
     QTRY_VERIFY_WITH_TIMEOUT(fsModel && QFileInfo(fsModel->filePath(tree->rootIndex())).canonicalFilePath() == QFileInfo(extDir.path()).canonicalFilePath() && visibleEntries().contains(QStringLiteral("SolverUtils")), 3000);
     QVERIFY2(targetCombo->currentText().contains(QStringLiteral("solver_demo")), "SessionManager loadSession(.gridlock/workspace.toml) must restore workspace target");
-    // 10. Verify ProjectSettingsDialog auto-fills discovered workspace target, working dir, Browse/Args/MPI fields, and syncs MainWindow toolbar.
     const QString extCanon = QFileInfo(extDir.path()).canonicalFilePath(), altBin = extDir.filePath(QStringLiteral("build_meson/alt_solver"));
     QFile::copy(elfBin, altBin); auto& cfg = gridlock::core::ConfigManager::instance(); const auto origDs = cfg.getDebuggerSettings();
     gridlock::ui::ProjectSettingsDialog psDlg(&mw);
     auto* tbCombo = psDlg.findChild<QComboBox*>(QStringLiteral("targetBinaryCombo")); auto* tbBrowse = psDlg.findChild<QPushButton*>(QStringLiteral("targetBrowseBtn")); auto* argsEd = psDlg.findChild<QLineEdit*>(QStringLiteral("targetArgsEdit")); auto* wdEd = psDlg.findChild<QLineEdit*>(QStringLiteral("workingDirEdit")); auto* wdBrowse = psDlg.findChild<QPushButton*>(QStringLiteral("workingDirBrowseBtn")); auto* ranksSp = psDlg.findChild<QSpinBox*>(QStringLiteral("mpiRanksSpin")); auto* mpiArgsEd = psDlg.findChild<QLineEdit*>(QStringLiteral("mpiArgsEdit"));
-    QVERIFY2(tbCombo && tbCombo->isEditable() && tbBrowse && argsEd && wdEd && wdBrowse && ranksSp && mpiArgsEd, "ProjectSettingsDialog missing targetBinaryCombo/targetBrowseBtn/targetArgsEdit/workingDirEdit/workingDirBrowseBtn/mpiRanksSpin/mpiArgsEdit");
+    QVERIFY2(tbCombo && tbCombo->isEditable() && tbBrowse && argsEd && wdEd && wdBrowse && ranksSp && mpiArgsEd, "ProjectSettingsDialog missing controls");
     QVERIFY2(tbCombo->currentText().contains(QStringLiteral("solver_demo")) && QFileInfo(wdEd->text()).canonicalFilePath() == extCanon, qPrintable(tbCombo->currentText() + QLatin1Char('|') + wdEd->text()));
     tbCombo->setCurrentText(altBin); argsEd->setText(QStringLiteral("config_28A.toml --verbose")); wdEd->setText(extCanon); ranksSp->setValue(6); mpiArgsEd->setText(QStringLiteral("--oversubscribe --bind-to core")); psDlg.accept(); QApplication::processEvents();
     const auto ps = cfg.projectSettings();
     const bool persistedOk = QFileInfo(QString::fromStdString(ps.targetBinary)).canonicalFilePath() == QFileInfo(altBin).canonicalFilePath() && ps.targetArguments == QStringLiteral("config_28A.toml --verbose") && QFileInfo(QString::fromStdString(ps.workingDirectory)).canonicalFilePath() == extCanon && ps.mpiRanks == 6 && ps.mpiArgs == QStringLiteral("--oversubscribe --bind-to core");
     QVERIFY2(persistedOk && targetCombo->currentText().contains(QStringLiteral("alt_solver")) && rankSpin->value() == 6, "Saving ProjectSettingsDialog must persist settings and sync MainWindow TARGET/RANKS");
-    // 11. Verify QFileDialog starts at active workspace, prunes nonexistent ghost sidebar URLs, and sizes columns >= 880px.
     QFileDialog fd(&mw); fd.setOption(QFileDialog::DontUseNativeDialog, true); const QUrl ghostUrl = QUrl::fromLocalFile(QStringLiteral("/home/nonexistent_ghost_user_9999"));
     fd.setSidebarUrls({ghostUrl}); fd.open(); QApplication::processEvents(); fd.hide(); auto* fdTree = fd.findChild<QTreeView*>();
     QVERIFY2(QFileInfo(fd.directory().absolutePath()).canonicalFilePath() == extCanon && !fd.sidebarUrls().contains(ghostUrl) && fd.sidebarUrls().contains(QUrl::fromLocalFile(extCanon)) && fd.width() >= 880 && fdTree && fdTree->header() && fdTree->header()->sectionSize(0) >= 300, "QFileDialog must default to active workspace, prune ghost bookmarks, and prevent column clipping");
-    // 11b. Verify updating ProjectSettingsDialog workingDirectory switches TerminalDockWidget and live PTY shell pwd.
     const QString customWd = QFileInfo(extDir.filePath(QStringLiteral("build_meson"))).canonicalFilePath();
     gridlock::ui::ProjectSettingsDialog psDlg2(&mw);
     auto* wdEd2 = psDlg2.findChild<QLineEdit*>(QStringLiteral("workingDirEdit")); QVERIFY(wdEd2 != nullptr);
-    psDlg2.show(); QApplication::processEvents();
-    wdEd2->setText(customWd); psDlg2.accept(); QApplication::processEvents();
-    QCOMPARE(termDock->workingDirectory(), customWd);
-    QTest::qWait(250);
+    psDlg2.show(); QApplication::processEvents(); wdEd2->setText(customWd); psDlg2.accept(); QApplication::processEvents();
+    QCOMPARE(termDock->workingDirectory(), customWd); QTest::qWait(250);
     const QString pwdFile = QDir(customWd).filePath(QStringLiteral(".pwd_check"));
-    for (int attempt = 0; attempt < 4 && !QFileInfo::exists(pwdFile); ++attempt) {
-        termDock->sendCommand(QStringLiteral("pwd > .pwd_check"));
-        QTest::qWait(350);
-    }
+    for (int attempt = 0; attempt < 4 && !QFileInfo::exists(pwdFile); ++attempt) { termDock->sendCommand(QStringLiteral("pwd > .pwd_check")); QTest::qWait(350); }
     QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pwdFile), 6000);
     { QFile pf(pwdFile); QVERIFY(pf.open(QIODevice::ReadOnly)); QCOMPARE(QString::fromUtf8(pf.readAll()).trimmed(), customWd); }
-    // 11c. Verify File -> Save Session writes .gridlock/workspace.toml & settings.toml without opening a file dialog.
-    auto* saveSessAct = mw.findChild<QAction*>(QStringLiteral("actionSaveSession"));
-    QVERIFY2(saveSessAct != nullptr, "File menu must expose actionSaveSession");
+    auto* saveSessAct = mw.findChild<QAction*>(QStringLiteral("actionSaveSession")); QVERIFY2(saveSessAct != nullptr, "File menu must expose actionSaveSession");
     { auto ps = cfg.projectSettings(); ps.targetBinary = elfBin.toStdString(); ps.targetArguments = QStringLiteral("HEX"); ps.mpiRanks = 2; ps.workingDirectory = customWd.toStdString(); cfg.saveProjectSettings(ps); }
     QFile::remove(wsToml); saveSessAct->trigger(); QApplication::processEvents();
     QVERIFY2(QFileInfo::exists(wsToml) && QFileInfo::exists(extDir.filePath(QStringLiteral(".gridlock/settings.toml"))), "actionSaveSession must persist workspace.toml and settings.toml");
-    // 11d. Verify dedicated PROGRAM OUTPUT dock (#programLaunchCommandEdit & #programOutputView) and clean stdout streaming.
     auto* launchCmdEd = mw.findChild<QLineEdit*>(QStringLiteral("programLaunchCommandEdit")); auto* progOutView = mw.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView"));
     QVERIFY2(launchCmdEd && launchCmdEd->isReadOnly() && progOutView && progOutView->isReadOnly(), "PROGRAM OUTPUT dock must expose read-only #programLaunchCommandEdit and #programOutputView");
-    // Launch live MPI target and verify launch command banner + clean inferior stdout.
     mw.syncCoordinatorWithConfig(); mw.startTargetWorkflow(); QApplication::processEvents();
     const QString launchTxt = launchCmdEd->text();
     QVERIFY2(launchTxt.contains(customWd) && (launchTxt.contains(QStringLiteral("mpirun")) || launchTxt.contains(QStringLiteral("mpiexec"))) && launchTxt.contains(QStringLiteral("-np")) && (launchTxt.contains(QStringLiteral("alt_solver")) || launchTxt.contains(QStringLiteral("solver_demo"))) && launchTxt.contains(QStringLiteral("HEX")), qPrintable(launchTxt));
-    // Confirm real inferior stdout arrives without GDB/MI protocol noise, then stop target.
     QTRY_VERIFY_WITH_TIMEOUT(progOutView->toPlainText().contains(QStringLiteral("SOLVER_OUT_READY")), 6000);
     QVERIFY2(!progOutView->toPlainText().contains(QStringLiteral("=thread-created")) && !progOutView->toPlainText().contains(QStringLiteral("*running,thread-id=")), qPrintable(progOutView->toPlainText()));
     mw.stopTargetWorkflow(); QApplication::processEvents();
-    // 11e. Verify 60 FPS frame-coalesced 8-rank burst throughput (<45ms for 800 lines) and sticky-scroll preservation.
-    // Use Q_INVOKABLE flush hook when exposed so tests measure deterministic batch insertion speed cleanly.
-    auto flushOut = [&]() {
-        if (mw.metaObject()->indexOfMethod("flushProgramOutputBatch()") >= 0) QMetaObject::invokeMethod(&mw, "flushProgramOutputBatch");
-        else QCoreApplication::processEvents();
-    };
-    // Confirm QPlainTextEdit undo/redo and word wrap are disabled prior to benchmarking burst insertion.
-    QVERIFY2(!progOutView->isUndoRedoEnabled(), "#programOutputView must disable undo/redo for lock-free batching");
-    QVERIFY2(progOutView->wordWrapMode() == QTextOption::NoWrap, "#programOutputView must use QTextOption::NoWrap");
+    auto flushOut = [&]() { if (mw.metaObject()->indexOfMethod("flushProgramOutputBatch()") >= 0) QMetaObject::invokeMethod(&mw, "flushProgramOutputBatch"); else QCoreApplication::processEvents(); };
+    QVERIFY2(!progOutView->isUndoRedoEnabled() && progOutView->wordWrapMode() == QTextOption::NoWrap, "#programOutputView undo/wrap policy");
     if (auto* clearOutBtn = progOutView->parentWidget() ? progOutView->parentWidget()->findChildren<QPushButton*>().value(1, nullptr) : nullptr) clearOutBtn->click();
     progOutView->resize(640, 180); progOutView->show(); QApplication::processEvents();
     auto* coord = mw.coordinator(); QVERIFY(coord != nullptr);
     QElapsedTimer burstTimer; burstTimer.start();
-    // Emit 800 rapid solver lines across Ranks 0..7 and flush coalesced batch on the GUI thread.
     for (int i = 0; i < 800; ++i) emit coord->programOutputReceived(i % 8, QStringLiteral("SolveSystem: GMRES iter %1 res=1e-6").arg(i), false);
     flushOut();
     const qint64 burstMs = burstTimer.elapsed();
-    // Assert 800 batched lines complete under 45ms and preserve the latest flushed solver record.
-    QVERIFY2(burstMs < 45, qPrintable(QStringLiteral("800-line burst took %1ms (>= 45ms)").arg(burstMs)));
-    QVERIFY2(progOutView->toPlainText().contains(QStringLiteral("GMRES iter 799")), "All 800 batched lines must flush into #programOutputView");
-    // Scroll user viewport to top (value == 0) and confirm subsequent bursts NEVER yank the scrollbar down.
+    QVERIFY2(burstMs < 45 && progOutView->toPlainText().contains(QStringLiteral("GMRES iter 799")), qPrintable(QStringLiteral("800-line burst took %1ms").arg(burstMs)));
     QScrollBar* outSb = progOutView->verticalScrollBar(); QVERIFY(outSb != nullptr && outSb->maximum() > 0);
     outSb->setValue(0); QApplication::processEvents(); QCOMPARE(outSb->value(), 0);
     for (int i = 0; i < 20; ++i) emit coord->programOutputReceived(i % 8, QStringLiteral("TailLine %1").arg(i), false);
-    flushOut(); QApplication::processEvents();
-    QCOMPARE(outSb->value(), 0);
-    // Pin scrollbar to bottom and confirm sticky auto-scroll tracks the newest appended lines.
+    flushOut(); QApplication::processEvents(); QCOMPARE(outSb->value(), 0);
     outSb->setValue(outSb->maximum()); QApplication::processEvents();
     for (int i = 0; i < 10; ++i) emit coord->programOutputReceived(i % 8, QStringLiteral("PinnedLine %1").arg(i), false);
-    flushOut(); QApplication::processEvents();
-    QCOMPARE(outSb->value(), outSb->maximum());
-    // 11f. Verify unified ~/.config/gridlock/config.toml path and Recent Sessions persistence under isolated XDG_CONFIG_HOME.
+    flushOut(); QApplication::processEvents(); QCOMPARE(outSb->value(), outSb->maximum());
     {
         QTemporaryDir xdgDir, wsA, wsB; QVERIFY(xdgDir.isValid() && wsA.isValid() && wsB.isValid());
         struct XdgGuard { QByteArray x = qgetenv("XDG_CONFIG_HOME"), t = qgetenv("GRIDLOCK_TEST_CONFIG_DIR"); gridlock::core::ConfigManager* c;
@@ -562,7 +490,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
         cfg.loadConfig(); cfg.setThemeName(QStringLiteral("gridlock_slate"));
         const QString expectedToml = QDir(xdgDir.path()).filePath(QStringLiteral("gridlock/config.toml"));
         QCOMPARE(QFileInfo(cfg.configFilePath()).absoluteFilePath(), QFileInfo(expectedToml).absoluteFilePath());
-        QVERIFY2(QFileInfo::exists(expectedToml) && !QDir(xdgDir.path()).exists(QStringLiteral("GridLock")) && !QFileInfo::exists(QDir(xdgDir.path()).filePath(QStringLiteral("gridlock/gridlock/config.toml"))), "Config must live under <xdg>/gridlock/config.toml without nested gridlock/ or GridLock/");
+        QVERIFY2(QFileInfo::exists(expectedToml) && !QDir(xdgDir.path()).exists(QStringLiteral("GridLock")) && !QFileInfo::exists(QDir(xdgDir.path()).filePath(QStringLiteral("gridlock/gridlock/config.toml"))), "Config path check");
         QDir(wsA.path()).mkpath("src"); QDir(wsB.path()).mkpath("src");
         const QString cA = QFileInfo(wsA.path()).canonicalFilePath(), cB = QFileInfo(wsB.path()).canonicalFilePath();
         QVERIFY2(mw.switchWorkspaceDirectory(wsA.path()), "wsA switch failed"); saveSessAct->trigger(); QApplication::processEvents(); QVERIFY2(mw.switchWorkspaceDirectory(wsB.path()), "wsB switch failed");
@@ -577,7 +505,6 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
         QVERIFY2(freshRm && freshRm->actions().size() >= 2 && freshRm->actions().at(0)->data().toString() == cB, "Fresh MainWindow must reload Recent Sessions on startup");
         actA->trigger(); QApplication::processEvents(); QCOMPARE(QFileInfo(pe->rootPath()).canonicalFilePath(), cA);
     }
-    // 11g. Verify ProjectExplorerWidget proportional UI font and distinct multi-language vector file icons.
     {
         QTemporaryDir iconDir; QVERIFY(iconDir.isValid());
         for (const QString& d : {QStringLiteral("src"), QStringLiteral("tests"), QStringLiteral("scripts"), QStringLiteral("docs")}) QDir(iconDir.path()).mkpath(d);
@@ -596,7 +523,6 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
         auto* tv = peVerify.findChild<QTreeView*>(); QVERIFY2(tv && !QFontInfo(tv->font()).fixedPitch(), "ProjectExplorerWidget tree must use proportional UI font");
         if (const QString pngOut = qEnvironmentVariable("GRIDLOCK_VERIFY_PROJECT_TREE_PNG"); !pngOut.isEmpty()) { QTest::qWait(250); peVerify.grab().toImage().save(pngOut); }
     }
-    // 11h. Verify TerminalDockWidget right-click context menu, Ctrl+Shift+V / Ctrl+V paste, and Ctrl+Shift+C / smart Ctrl+C copy.
     {
         gridlock::ui::TerminalDockWidget term(QStringLiteral("Terminal")); term.resize(600, 220); term.show(); QApplication::processEvents();
         QGuiApplication::clipboard()->setText(QStringLiteral("echo GRIDLOCK_TERM_CLIP"));
@@ -698,14 +624,12 @@ void TestMainWindowUI::testSplitEditorQSplitterAndInlineFindBar() {
     QVERIFY(tabMgr != nullptr && seekBar != nullptr); tabMgr->clearAllTabs();
     auto* primaryView = tabMgr->openFile(cppPath); QVERIFY(primaryView != nullptr); QApplication::processEvents();
 
-    // 1. Verify QSplitter splitEditor creates two non-overlapping sibling panes with visible scrollbars.
     tabMgr->splitEditor(Qt::Horizontal); QApplication::processEvents();
     auto* splitter = tabMgr->editorSplitter(); auto* leftTabs = tabMgr->primaryTabWidget();
     auto* rightTabs = tabMgr->secondaryTabWidget(); auto* secView = tabMgr->secondaryEditorView();
     QVERIFY(splitter && leftTabs && rightTabs && secView && tabMgr->isSplitActive() && leftTabs->isVisible() && rightTabs->isVisible());
     const QRect leftGeom = leftTabs->geometry(), rightGeom = rightTabs->geometry();
-    QVERIFY2(leftGeom.width() >= 140 && rightGeom.width() >= 140 && leftGeom.right() <= rightGeom.left(),
-             qPrintable(QStringLiteral("left=%1..%2 right=%3..%4").arg(leftGeom.left()).arg(leftGeom.right()).arg(rightGeom.left()).arg(rightGeom.right())));
+    QVERIFY(leftGeom.width() >= 140 && rightGeom.width() >= 140 && leftGeom.right() <= rightGeom.left());
     QVERIFY(primaryView->verticalScrollBar()->isVisible() && secView->verticalScrollBar()->isVisible());
 
     secView->setFocus(); QApplication::processEvents(); QCOMPARE(tabMgr->currentSourceCodeView(), secView);
@@ -713,11 +637,9 @@ void TestMainWindowUI::testSplitEditorQSplitterAndInlineFindBar() {
     secView->toggleBreakpoint(2); QCOMPARE(bpSpy.count(), 1);
     { QTextCursor cur(secView->document()); cur.movePosition(QTextCursor::End); cur.insertText(QStringLiteral("// split edit\n")); }
     QVERIFY(tabMgr->hasModifiedTabs() && tabMgr->saveAllModifiedTabs() >= 1 && !tabMgr->hasModifiedTabs());
-
     tabMgr->closeSplit(); QApplication::processEvents();
     QVERIFY(!tabMgr->isSplitActive() && !rightTabs->isVisible() && leftTabs->width() >= tabMgr->width() - 4);
 
-    // 2. Verify Ctrl+F opens the inline editor find bar without stealing focus to #cutterSeekBar, while Ctrl+G focuses #cutterSeekBar.
     primaryView->setFocus(); QApplication::processEvents();
     QTest::keyClick(primaryView, Qt::Key_F, Qt::ControlModifier); QApplication::processEvents();
     auto* findBar = primaryView->findBar();
@@ -748,8 +670,7 @@ void TestMainWindowUI::testFontMetricControlHeightsAndScreenClamping() {
     gridlock::ui::dialogs::ProjectWizard wizard;
     auto* wizName = wizard.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
     auto* wizScroll = wizard.findChild<QScrollArea*>(QStringLiteral("wizardMpiScrollArea"));
-    QVERIFY(wizName && wizName->minimumHeight() >= std::max(24, wizard.fontMetrics().height() + 8) && wizName->minimumHeight() > 26);
-    QVERIFY(wizScroll && wizScroll->widgetResizable());
+    QVERIFY(wizName && wizName->minimumHeight() >= std::max(24, wizard.fontMetrics().height() + 8) && wizName->minimumHeight() > 26 && wizScroll && wizScroll->widgetResizable());
     gridlock::ui::PreferencesDialog prefs;
     for (QScrollArea* sa : prefs.findChildren<QScrollArea*>()) QCOMPARE(sa->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
     const QRect screen1366(0, 0, 1366, 768);
@@ -770,24 +691,89 @@ void TestMainWindowUI::testFontMetricControlHeightsAndScreenClamping() {
 void TestMainWindowUI::testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     const QString fileA = tmp.filePath(QStringLiteral("fileA.cpp")), fileB = tmp.filePath(QStringLiteral("fileB.cpp"));
-    for (const QString& p : {fileA, fileB}) {
-        QFile f(p); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int main() {\n  int step = 42;\n  return step;\n}\n");
-    }
-    gridlock::ui::MainWindow mw;
-    auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr);
-    auto* viewB = tabMgr->openFile(fileB);
-    auto* viewA = tabMgr->openFile(fileA);
-    QVERIFY(viewA && viewB);
-    tabMgr->splitEditor(Qt::Horizontal);
-    auto* splitA = tabMgr->secondaryEditorView();
+    for (const QString& p : {fileA, fileB}) { QFile f(p); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int main() {\n  int step = 42;\n  return step;\n}\n"); }
+    gridlock::ui::MainWindow mw; auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr);
+    auto* viewB = tabMgr->openFile(fileB); auto* viewA = tabMgr->openFile(fileA); QVERIFY(viewA && viewB);
+    tabMgr->splitEditor(Qt::Horizontal); auto* splitA = tabMgr->secondaryEditorView();
     QVERIFY(splitA != nullptr && tabMgr->viewsForFile(fileA).size() == 2);
     viewB->highlightExecutionLine(2); viewA->highlightExecutionLine(2); splitA->highlightExecutionLine(2);
-    QCOMPARE(viewB->executionLine(), 2); QCOMPARE(viewA->executionLine(), 2); QCOMPARE(splitA->executionLine(), 2);
-    viewA->toggleBreakpoint(3);
-    QVERIFY(viewA->hasBreakpoint(3) && splitA->hasBreakpoint(3));
+    QVERIFY(viewB->executionLine() == 2 && viewA->executionLine() == 2 && splitA->executionLine() == 2);
+    viewA->toggleBreakpoint(3); QVERIFY(viewA->hasBreakpoint(3) && splitA->hasBreakpoint(3));
     tabMgr->setInlineVariableValues({{QStringLiteral("step"), QStringLiteral("42")}});
     tabMgr->mergeInlineVariableValue(QStringLiteral("mesh.step"), QStringLiteral("99"));
     QVERIFY(viewA->inlineGhostTextForLine(2).contains(QStringLiteral("42")) && splitA->inlineGhostTextForLine(2).contains(QStringLiteral("42")));
     tabMgr->clearAllExecutionLines();
-    QCOMPARE(viewB->executionLine(), -1); QCOMPARE(viewA->executionLine(), -1); QCOMPARE(splitA->executionLine(), -1);
+    QVERIFY(viewB->executionLine() == -1 && viewA->executionLine() == -1 && splitA->executionLine() == -1);
+}
+
+void TestMainWindowUI::testWizardPortAttachValidationClangdRestartAndSpackError() {
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString origWs = cfg.workspacePath(), origClangd = cfg.getGlobalClangdPath();
+    const auto origDs = cfg.getDebuggerSettings(); const auto origHs = cfg.getHpcSettings();
+    const auto origSl = cfg.getSlurmSettings(); const auto origTs = cfg.getTerminalSettings();
+    struct CfgGuard {
+        gridlock::core::ConfigManager& c; QString ws, cd; gridlock::core::DebuggerSettings ds;
+        gridlock::core::HpcSettings hs; gridlock::core::SlurmSettings sl; gridlock::core::TerminalSettings ts;
+        ~CfgGuard() { c.setWorkspace(ws); c.setGlobalClangdPath(cd); c.saveDebuggerSettings(ds); c.saveHpcSettings(hs); c.saveSlurmSettings(sl); c.saveTerminalSettings(ts); }
+    } guard{cfg, origWs, origClangd, origDs, origHs, origSl, origTs};
+
+    QTemporaryDir tmpWs; QVERIFY(tmpWs.isValid());
+    auto customDs = origDs; customDs.mpiExecutable = QStringLiteral("/opt/custom_mpi/bin/mpirun"); cfg.saveDebuggerSettings(customDs);
+    gridlock::ui::dialogs::ProjectWizard wiz;
+    auto* wsEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardWorkspaceDirEdit"));
+    auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
+    auto* ranksSpin = wiz.findChild<QSpinBox*>(QStringLiteral("wizardRanksSpin"));
+    auto* valLbl = wiz.findChild<QLabel*>(QStringLiteral("wizardWorkspaceValidationLabel"));
+    QVERIFY(wsEdit && nameEdit && ranksSpin && valLbl && ranksSpin->maximum() == 1024);
+    wsEdit->clear(); QVERIFY(!wiz.validateCurrentPage() && !wiz.page(0)->validatePage() && !valLbl->text().isEmpty());
+    nameEdit->setText(QStringLiteral("HydroSolver")); wsEdit->setText(tmpWs.path()); ranksSpin->setValue(512);
+    QVERIFY(wiz.validateCurrentPage() && wiz.page(0)->validatePage());
+    wiz.accept();
+    QCOMPARE(cfg.loadProjectSettings().projectName, QStringLiteral("HydroSolver"));
+    QCOMPARE(cfg.loadProjectSettings().mpiRanks, 512);
+    QCOMPARE(cfg.getDebuggerSettings().mpiExecutable, QStringLiteral("/opt/custom_mpi/bin/mpirun"));
+
+    gridlock::ui::ProjectSettingsDialog psDlg;
+    auto* psRanks = psDlg.findChild<QSpinBox*>(QStringLiteral("mpiRanksSpin"));
+    QVERIFY(psRanks && psRanks->maximum() == 1024);
+
+    gridlock::ui::AttachProcessDialog attachDlg;
+    auto* procTree = attachDlg.findChild<QTreeWidget*>(QStringLiteral("attachProcessTree"));
+    auto* procTable = attachDlg.findChild<QTableWidget*>(QStringLiteral("attachProcessTable"));
+    auto* attachBtn = attachDlg.findChild<QPushButton*>(QStringLiteral("attachSelectedBtn"));
+    QVERIFY(procTree && procTable && attachBtn);
+    attachDlg.setRemoteTargetTabActive(false);
+    procTree->clearSelection(); procTable->clearSelection(); QApplication::processEvents();
+    QVERIFY(!attachBtn->isEnabled());
+    if (procTree->topLevelItemCount() > 0) { procTree->topLevelItem(0)->setSelected(true); QApplication::processEvents(); QVERIFY(attachBtn->isEnabled()); }
+    attachDlg.filterProcesses(QStringLiteral("__no_matching_process_99999__"));
+    QVERIFY(!attachBtn->isEnabled());
+
+    auto hsValid = origHs; hsValid.baseGdbserverPort = 2345; cfg.saveHpcSettings(hsValid);
+    gridlock::ui::PreferencesDialog prefs;
+    auto* portSpin = prefs.findChild<QSpinBox*>(QStringLiteral("baseGdbserverPortSpin"));
+    auto* portValLbl = prefs.findChild<QLabel*>(QStringLiteral("baseGdbserverPortValidationLabel"));
+    auto* defRanksSpin = prefs.findChild<QSpinBox*>(QStringLiteral("defaultRanksSpin"));
+    auto* clangdEdit = prefs.findChild<QLineEdit*>(QStringLiteral("debuggerClangdPathEdit"));
+    auto* shellEdit = prefs.findChild<QLineEdit*>(QStringLiteral("terminalShellPathEdit"));
+    auto* shellNotice = prefs.findChild<QLabel*>(QStringLiteral("terminalShellRestartNoticeLabel"));
+    QVERIFY(portSpin && portValLbl && defRanksSpin && clangdEdit && shellEdit && shellNotice);
+    const int beforeRestarts = gridlock::core::ClangdLspClient::instance().restartCount();
+    portSpin->setValue(65000); defRanksSpin->setValue(600);
+    clangdEdit->setText(origClangd + QStringLiteral("_updated"));
+    shellEdit->setText(QStringLiteral("/bin/zsh"));
+    prefs.apply();
+    QVERIFY(!portValLbl->text().isEmpty() && cfg.getHpcSettings().baseGdbserverPort == 2345);
+    QVERIFY(gridlock::core::ClangdLspClient::instance().restartCount() > beforeRestarts && !shellNotice->isHidden());
+
+    auto slBad = origSl; slBad.spackRoot = tmpWs.filePath(QStringLiteral("missing_spack_dir")); cfg.saveSlurmSettings(slBad);
+    gridlock::core::LocalSlurmBackend slurmBackend;
+    gridlock::ui::SpackManager spackMgr(&slurmBackend);
+    auto* fetchBtn = spackMgr.findChild<QPushButton*>(QStringLiteral("spackFetchButton"));
+    auto* statusLbl = spackMgr.findChild<QLabel*>(QStringLiteral("status"));
+    auto* spackConsole = spackMgr.findChild<QPlainTextEdit*>(QStringLiteral("spackConsoleEdit"));
+    QVERIFY(fetchBtn && statusLbl && spackConsole);
+    spackMgr.onFetchPackages();
+    QTRY_VERIFY_WITH_TIMEOUT(fetchBtn->isEnabled() && statusLbl->text() == QStringLiteral("Error"), 3000);
+    QVERIFY(spackConsole->toPlainText().contains(QStringLiteral("[ERR] spack find failed:")));
 }

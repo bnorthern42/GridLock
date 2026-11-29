@@ -50,6 +50,7 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
         this, form, tr("Clangd Path:"), QStringLiteral("clangd"),
         tr("Path to the clangd language server executable."),
         tr("Select Clangd Executable"));
+    m_clangdPathEdit->setObjectName(QStringLiteral("debuggerClangdPathEdit"));
     m_dapAdapterEdit = addBrowsePathRow(
         this, form, tr("DAP Adapter Path:"), QStringLiteral("lldb-dap"),
         tr("Path to the DAP server (e.g. lldb-dap)."),
@@ -101,7 +102,8 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
 
     // Initial rank allocation count.
     m_rankBox = new QSpinBox(this);
-    m_rankBox->setRange(1, 256);
+    m_rankBox->setObjectName(QStringLiteral("defaultRanksSpin"));
+    m_rankBox->setRange(1, 1024);
     m_rankBox->setToolTip(
         tr("Default number of MPI ranks for debugger sessions (minimum 1)."));
     form->addRow(tr("Default Rank Count:"), m_rankBox);

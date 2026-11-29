@@ -143,6 +143,18 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
         tr("Starting TCP port for per-rank gdbserver listeners (rank r binds base_port + r)."));
     remoteForm->addRow(tr("Base GDBServer Port:"), m_baseGdbserverPortBox);
 
+    m_portValidationLabel = new QLabel(this);
+    m_portValidationLabel->setObjectName(QStringLiteral("baseGdbserverPortValidationLabel"));
+    m_portValidationLabel->setStyleSheet(QStringLiteral("color: #e06c75; font-weight: bold;"));
+    m_portValidationLabel->setWordWrap(true);
+    m_portValidationLabel->setVisible(false);
+    remoteForm->addRow(QString(), m_portValidationLabel);
+    connect(m_baseGdbserverPortBox, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
+        auto& cfg = gridlock::core::ConfigManager::instance();
+        const int ranks = std::max(1, std::max(cfg.getDefaultRanks(), cfg.loadProjectSettings().mpiRanks));
+        validatePortRange(ranks);
+    });
+
     m_attachRetryTimeoutBox = new QSpinBox(this);
     m_attachRetryTimeoutBox->setObjectName(QStringLiteral("attachRetryTimeoutSpin"));
     m_attachRetryTimeoutBox->setRange(2, 120);
@@ -198,6 +210,29 @@ bool HpcSettingsPage::strictAffinity() const { return m_strictAffinityBox->isChe
 bool HpcSettingsPage::enableSlurmMenu() const { return m_enableSlurmMenuBox && m_enableSlurmMenuBox->isChecked(); }
 int HpcSettingsPage::baseGdbserverPort() const { return m_baseGdbserverPortBox ? m_baseGdbserverPortBox->value() : 2345; }
 int HpcSettingsPage::attachRetryTimeoutSec() const { return m_attachRetryTimeoutBox ? m_attachRetryTimeoutBox->value() : 15; }
+
+bool HpcSettingsPage::validatePortRange(int configuredRanks) {
+    const int ranks = std::max(1, configuredRanks);
+    const int basePort = baseGdbserverPort();
+    const bool ok = (basePort + ranks <= 65535);
+    if (m_portValidationLabel) {
+        if (!ok) {
+            m_portValidationLabel->setText(
+                tr("Base port %1 + %2 ranks exceeds TCP port 65535 (max base port for %2 ranks: %3).")
+                    .arg(basePort)
+                    .arg(ranks)
+                    .arg(65535 - ranks));
+        } else {
+            m_portValidationLabel->clear();
+        }
+        m_portValidationLabel->setVisible(!ok);
+    }
+    return ok;
+}
+
+QString HpcSettingsPage::portValidationText() const {
+    return m_portValidationLabel ? m_portValidationLabel->text() : QString();
+}
 
 /**
  * @brief Restores cluster settings from ConfigManager.

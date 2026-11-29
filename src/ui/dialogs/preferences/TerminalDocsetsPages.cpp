@@ -224,6 +224,19 @@ TerminalSettingsPage::TerminalSettingsPage(QWidget* parent)
         this, form, tr("Shell Path:"), tr("/bin/bash"),
         tr("Path to the shell executable (e.g. /bin/bash, /bin/zsh). Requires terminal restart."),
         tr("Select Shell Executable"), QStringLiteral("/bin"));
+    m_shellPathEdit->setObjectName(QStringLiteral("terminalShellPathEdit"));
+
+    m_shellRestartNoticeLabel = new QLabel(
+        tr("Shell path changed: existing terminal tabs keep their current PTY until reopened."), this);
+    m_shellRestartNoticeLabel->setObjectName(QStringLiteral("terminalShellRestartNoticeLabel"));
+    m_shellRestartNoticeLabel->setStyleSheet(QStringLiteral("color: #e5c07b; font-weight: bold;"));
+    m_shellRestartNoticeLabel->setWordWrap(true);
+    m_shellRestartNoticeLabel->setVisible(false);
+    form->addRow(QString(), m_shellRestartNoticeLabel);
+    connect(m_shellPathEdit, &QLineEdit::textChanged, this, [this](const QString& text) {
+        const QString saved = gridlock::core::ConfigManager::instance().getTerminalSettings().shellPath.trimmed();
+        setShellRestartNoticeVisible(text.trimmed() != saved);
+    });
 
     m_fontFamilyCombo = new QComboBox(this);
     m_fontFamilyCombo->setObjectName(QStringLiteral("terminalFontFamilyCombo"));
@@ -243,12 +256,23 @@ QString TerminalSettingsPage::shellPath() const { return m_shellPathEdit->text()
 QString TerminalSettingsPage::fontFamily() const { return m_fontFamilyCombo->currentText(); }
 int TerminalSettingsPage::fontSize() const { return m_fontSizeBox->value(); }
 
+void TerminalSettingsPage::setShellRestartNoticeVisible(bool visible) {
+    if (m_shellRestartNoticeLabel) m_shellRestartNoticeLabel->setVisible(visible);
+}
+
+QString TerminalSettingsPage::shellRestartNoticeText() const {
+    return (m_shellRestartNoticeLabel && !m_shellRestartNoticeLabel->isHidden())
+               ? m_shellRestartNoticeLabel->text()
+               : QString();
+}
+
 /**
  * @brief Loads terminal font and shell preferences from ConfigManager.
  */
 void TerminalSettingsPage::loadFromSettings() {
     const auto ts = gridlock::core::ConfigManager::instance().getTerminalSettings();
     m_shellPathEdit->setText(ts.shellPath);
+    setShellRestartNoticeVisible(false);
     const int fIdx = m_fontFamilyCombo->findText(ts.fontFamily);
     if (fIdx >= 0) m_fontFamilyCombo->setCurrentIndex(fIdx);
     else m_fontFamilyCombo->setCurrentText(ts.fontFamily);

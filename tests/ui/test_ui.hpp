@@ -285,5 +285,8 @@ private slots:
 
     /** @brief Verifies single startup rebuildToolbarFromLayout(), PluginReportDock creation before restoreState(), and State_v9 / Perspective_v9 / splitter preservation. */
     void testStartupStateV9PerspectiveAndSplitterPersistence();
+
+    /** @brief Verifies ProjectWizard validatePage/projectName/mpiExecutable, AttachProcessDialog empty-selection guard, gdbserver port overflow check, clangd/shell restart hooks, and Spack FailedToStart recovery. */
+    void testWizardPortAttachValidationClangdRestartAndSpackError();
 };
 

@@ -295,9 +295,15 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   connect(m_processTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem*, int) { accept(); });
   connect(m_processTree, &QTreeWidget::itemSelectionChanged, this, [this]() {
     m_tableExplicitlySelected = false;
+    updateRemoteEndpointValidation();
+  });
+  connect(m_processTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem*, QTreeWidgetItem*) {
+    m_tableExplicitlySelected = false;
+    updateRemoteEndpointValidation();
   });
   connect(m_processTable, &QTableWidget::itemSelectionChanged, this, [this]() {
     m_tableExplicitlySelected = true;
+    updateRemoteEndpointValidation();
   });
   connect(m_remoteEndpointEdit, &QLineEdit::textChanged, this, [this](const QString&) {
     updateRemoteEndpointValidation();
@@ -502,7 +508,7 @@ void AttachProcessDialog::updateRemoteEndpointValidation() {
       m_attachBtn->setEnabled(!specs.isEmpty());
     } else {
       m_attachBtn->setText(QStringLiteral("Attach to Selected"));
-      m_attachBtn->setEnabled(true);
+      m_attachBtn->setEnabled(!selectedProcesses().isEmpty());
     }
   }
 }
@@ -657,7 +663,7 @@ void AttachProcessDialog::refreshProcesses() {
     auto* groupItem = new QTreeWidgetItem(m_processTree);
     groupItem->setText(0, QStringLiteral("MPI Job (%1 ranks)").arg(ranks.size()));
     groupItem->setText(1, QStringLiteral("0..%1").arg(ranks.size() - 1));
-    groupItem->setText(2, QStringLiteral("MPI Job (%1 ranks) — %2").arg(ranks.size()).arg(binName));
+    groupItem->setText(2, QStringLiteral("MPI Job (%1 ranks) - %2").arg(ranks.size()).arg(binName));
     groupItem->setText(3, ranks.first().executablePath);
     groupItem->setData(0, kRolePid, static_cast<qlonglong>(ranks.first().pid));
     groupItem->setData(0, kRoleIsGroup, true);
@@ -683,14 +689,18 @@ void AttachProcessDialog::refreshProcesses() {
     auto* item = new QTreeWidgetItem(m_processTree);
     item->setText(0, QString::number(e.pid));
     item->setText(1, QStringLiteral("-"));
-    item->setText(2, QStringLiteral("%1 — %2").arg(e.name, e.cmdline));
+    item->setText(2, QStringLiteral("%1 - %2").arg(e.name, e.cmdline));
     item->setText(3, e.executablePath);
     item->setData(0, kRolePid, static_cast<qlonglong>(e.pid));
     item->setData(0, kRoleIsGroup, false);
   }
   m_processTree->blockSignals(false);
   if (m_filterEdit && !m_filterEdit->text().isEmpty()) filterProcesses(m_filterEdit->text());
-  if (m_processTree->topLevelItemCount() > 0) m_processTree->setCurrentItem(m_processTree->topLevelItem(0));
+  if (m_processTree->topLevelItemCount() > 0 && !m_processTree->topLevelItem(0)->isHidden()) {
+    m_processTree->setCurrentItem(m_processTree->topLevelItem(0));
+    m_processTree->topLevelItem(0)->setSelected(true);
+  }
+  updateRemoteEndpointValidation();
 }
 
 void AttachProcessDialog::filterProcesses(const QString& filterText) {
@@ -703,7 +713,7 @@ void AttachProcessDialog::filterProcesses(const QString& filterText) {
       m_processTable->setRowHidden(r, !match);
     }
   }
-  if (!m_processTree) return;
+  if (!m_processTree) { updateRemoteEndpointValidation(); return; }
   auto matchesItem = [&query](const QTreeWidgetItem* item) {
     if (query.isEmpty()) return true;
     for (int c = 0; c < 4; ++c) if (item->text(c).contains(query, Qt::CaseInsensitive)) return true;
@@ -716,10 +726,14 @@ void AttachProcessDialog::filterProcesses(const QString& filterText) {
       QTreeWidgetItem* child = top->child(j);
       const bool cm = matchesItem(child) || matchesItem(top);
       child->setHidden(!cm);
+      if (!cm && child->isSelected()) child->setSelected(false);
       if (cm) anyChildMatch = true;
     }
-    top->setHidden(!(matchesItem(top) || anyChildMatch));
+    const bool showTop = matchesItem(top) || anyChildMatch;
+    top->setHidden(!showTop);
+    if (!showTop && top->isSelected()) top->setSelected(false);
   }
+  updateRemoteEndpointValidation();
 }
 
 QList<ProcessEntry> AttachProcessDialog::selectedProcesses() const {
@@ -729,19 +743,24 @@ QList<ProcessEntry> AttachProcessDialog::selectedProcesses() const {
     for (const ProcessEntry& e : m_entries)
       if (static_cast<qint64>(e.pid) == pid && !seenPids.contains(e.pid)) { seenPids.insert(e.pid); result.append(e); }
   };
-  if (m_tableExplicitlySelected && m_processTable && m_processTable->currentRow() >= 0) {
-    if (const QTableWidgetItem* it = m_processTable->item(m_processTable->currentRow(), 0)) { appendByPid(it->text().toLongLong()); return result; }
+  if (m_tableExplicitlySelected && m_processTable && m_processTable->selectionModel()) {
+    const QModelIndexList selRows = m_processTable->selectionModel()->selectedRows();
+    if (!selRows.isEmpty()) {
+      const int row = selRows.first().row();
+      if (!m_processTable->isRowHidden(row)) {
+        if (const QTableWidgetItem* it = m_processTable->item(row, 0)) appendByPid(it->text().toLongLong());
+      }
+    }
+    return result;
   }
 
   if (m_processTree) {
-    QList<QTreeWidgetItem*> items = m_processTree->selectedItems();
-    if (items.isEmpty() && m_processTree->currentItem()) {
-      items.append(m_processTree->currentItem());
-    }
+    const QList<QTreeWidgetItem*> items = m_processTree->selectedItems();
     for (const QTreeWidgetItem* item : items) {
+      if (!item || item->isHidden() || (item->parent() && item->parent()->isHidden())) continue;
       if (item->data(0, kRoleIsGroup).toBool()) {
         for (int i = 0; i < item->childCount(); ++i) {
-          appendByPid(item->child(i)->data(0, kRolePid).toLongLong());
+          if (!item->child(i)->isHidden()) appendByPid(item->child(i)->data(0, kRolePid).toLongLong());
         }
       } else {
         appendByPid(item->data(0, kRolePid).toLongLong());

@@ -204,7 +204,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     // Per-project MPI rank count (-np) and launcher flags row.
     m_mpiRanksSpin = new QSpinBox(card);
     m_mpiRanksSpin->setObjectName(QStringLiteral("mpiRanksSpin"));
-    m_mpiRanksSpin->setRange(1, 256);
+    m_mpiRanksSpin->setRange(1, 1024);
     m_mpiRanksSpin->setFixedHeight(24);
     // Additional flags forwarded directly to mpirun/mpiexec (e.g., oversubscribe/binding).
     m_mpiArgsEdit = new QLineEdit(card);

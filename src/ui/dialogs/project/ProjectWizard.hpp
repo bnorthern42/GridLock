@@ -10,6 +10,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QString>
@@ -36,6 +37,12 @@ public:
    * @brief Default virtual destructor.
    */
   ~ProjectWizard() override = default;
+
+  /** @brief Validates that the Workspace Directory is non-empty before advancing or finishing. */
+  bool validateCurrentPage() override;
+
+  /** @brief Returns the configured Project Name label (trimmed). */
+  QString getProjectName() const;
 
   /**
    * @brief Constructs the synthesized `mpirun` command string based on wizard selections.
@@ -101,6 +108,7 @@ private:
   QLineEdit *m_workspaceDirEdit{nullptr};   ///< Target root directory path.
   QLineEdit *m_targetExecEdit{nullptr};     ///< Target binary path.
   QLineEdit *m_execArgsEdit{nullptr};       ///< Program execution arguments.
+  QLabel *m_workspaceValidationLabel{nullptr}; ///< Inline error label when workspace directory is empty.
 
   // Page 2 Controls: MPI Topology & Flags
   QComboBox *m_launcherFamilyCombo{nullptr};        ///< MPI launcher dialect preset (`auto`, `openmpi`, `mpich`, `custom`).

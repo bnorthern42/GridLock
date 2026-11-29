@@ -30,15 +30,18 @@ SpackManager::SpackManager(gridlock::core::HpcBackend* backend, QWidget* parent)
     auto* toolbar = new QHBoxLayout();
 
     m_filterEdit = new QLineEdit(this);
-    m_filterEdit->setPlaceholderText(tr("Search packages…"));
+    m_filterEdit->setObjectName(QStringLiteral("spackFilterEdit"));
+    m_filterEdit->setPlaceholderText(tr("Search packages..."));
     m_filterEdit->setClearButtonEnabled(true);
     m_filterEdit->setToolTip(tr("Filter the spack find output locally (no remote round-trip)."));
 
     m_fetchButton = new QPushButton(tr("⟳ Refresh Packages"), this);
+    m_fetchButton->setObjectName(QStringLiteral("spackFetchButton"));
     m_fetchButton->setToolTip(tr("Run 'spack find' on the remote host."));
     m_fetchButton->setFixedWidth(145);
 
     m_clearButton = new QPushButton(tr("Clear"), this);
+    m_clearButton->setObjectName(QStringLiteral("spackClearButton"));
     m_clearButton->setFixedWidth(56);
 
     m_statusLabel = new QLabel(tr("Idle"), this);
@@ -52,6 +55,7 @@ SpackManager::SpackManager(gridlock::core::HpcBackend* backend, QWidget* parent)
 
     // Read-only monospace output log capped at 5,000 blocks to bound memory usage.
     m_console = new QPlainTextEdit(this);
+    m_console->setObjectName(QStringLiteral("spackConsoleEdit"));
     m_console->setReadOnly(true);
     m_console->setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);
     m_console->setMaximumBlockCount(5000);
@@ -112,8 +116,9 @@ void SpackManager::onFetchPackages() {
         return;
     }
     m_fetchButton->setEnabled(false);
-    m_statusLabel->setText(tr("Fetching…"));
-    m_console->appendPlainText(tr("[HPC] Running: spack find …"));
+    m_fetchButton->setText(tr("Fetching..."));
+    m_statusLabel->setText(tr("Fetching..."));
+    m_console->appendPlainText(tr("[HPC] Running: spack find ..."));
     m_backend->fetchPackages();
 }
 
@@ -122,6 +127,7 @@ void SpackManager::onFetchPackages() {
  */
 void SpackManager::onPackagesReady(const gridlock::core::HpcResult& result) {
     m_fetchButton->setEnabled(true);
+    m_fetchButton->setText(tr("⟳ Refresh Packages"));
 
     if (!result.success) {
         m_statusLabel->setText(tr("Error"));
@@ -178,26 +184,28 @@ void SpackManager::onClearClicked() {
  */
 void SpackManager::applyFilter() {
     const QString filter = m_filterEdit->text().trimmed();
-    m_console->clear();
+    QStringList matchedLines;
+    matchedLines.reserve(m_packageLines.size() + 2);
 
-    // Append all package lines matching the case-insensitive filter substring.
+    // Collect all package lines matching the case-insensitive filter substring.
     int shown = 0;
     for (const QString& line : m_packageLines) {
         if (filter.isEmpty() || line.contains(filter, Qt::CaseInsensitive)) {
-            m_console->appendPlainText(line);
+            matchedLines.append(line);
             ++shown;
         }
     }
 
     // Append a summary footer when a non-empty filter is active.
     if (!filter.isEmpty()) {
-        m_console->appendPlainText(
+        matchedLines.append(
             QString("\n[HPC] Filter '%1' matched %2 / %3 lines")
                 .arg(filter)
                 .arg(shown)
                 .arg(m_packageLines.size()));
     }
 
+    m_console->setPlainText(matchedLines.join(QLatin1Char('\n')));
     m_console->verticalScrollBar()->setValue(m_console->verticalScrollBar()->maximum());
 }
 

@@ -5,6 +5,7 @@
 
 #include "PreferencesDialog.hpp"
 #include "../../mainwindow/MainWindow.hpp"
+#include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/DocsetManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -41,7 +42,7 @@ namespace gridlock::ui {
 
 PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     setObjectName(QStringLiteral("PreferencesDialog"));
-    setWindowTitle(tr("Preferences — GridLock"));
+    setWindowTitle(tr("Preferences - GridLock"));
     int minW = 1080, minH = 640, targetW = 1200, targetH = 720;
     if (QGuiApplication::platformName() != QLatin1String("offscreen")) {
         if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
@@ -283,7 +284,13 @@ void PreferencesDialog::apply() {
     if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo"))) cfg.setDebuggerEngine(c->currentData().toString());
     if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("defaultDisassemblyModeCombo"))) cfg.setDefaultDisassemblyMode(c->currentData().toString());
     if (auto* c = m_debuggerPage->findChild<QCheckBox*>(QStringLiteral("showDecompilerWithSourceCheck"))) cfg.setShowDecompilerWithSource(c->isChecked());
-    cfg.setGlobalClangdPath(m_debuggerPage->clangdPath()); cfg.setGlobalDapAdapterPath(m_debuggerPage->dapAdapterPath());
+    const QString prevClangd = cfg.getGlobalClangdPath().trimmed();
+    const QString nextClangd = m_debuggerPage->clangdPath().trimmed();
+    cfg.setGlobalClangdPath(nextClangd);
+    cfg.setGlobalDapAdapterPath(m_debuggerPage->dapAdapterPath());
+    if (prevClangd != nextClangd) {
+        gridlock::core::ClangdLspClient::instance().restart();
+    }
 
     gridlock::core::DebuggerSettings ds{m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
                                         m_debuggerPage->mpiArgs(), m_debuggerPage->defaultRanks(),
@@ -294,14 +301,21 @@ void PreferencesDialog::apply() {
     ps.customGdbPath = m_debuggerPage->gdbPath().toStdString();
     cfg.saveProjectSettings(ps);
 
+    const int slurmRanks = m_hpcIntegrationPage ? (m_hpcIntegrationPage->slurmNodes() * m_hpcIntegrationPage->slurmTasks()) : 1;
+    const int configuredRanks = std::max({1, ds.defaultRanks, ps.mpiRanks, slurmRanks});
+    const bool portValid = m_hpcPage ? m_hpcPage->validatePortRange(configuredRanks) : true;
+    const int savedBasePort = portValid ? m_hpcPage->baseGdbserverPort() : cfg.getHpcSettings().baseGdbserverPort;
     cfg.saveHpcSettings({m_hpcPage->hostsFile(), m_hpcPage->envVars(), m_hpcPage->strictAffinity(),
-                         m_hpcPage->enableSlurmMenu(), m_hpcPage->baseGdbserverPort(),
+                         m_hpcPage->enableSlurmMenu(), savedBasePort,
                          m_hpcPage->attachRetryTimeoutSec()});
     cfg.saveSshSettings({m_hpcIntegrationPage->sshHost(), m_hpcIntegrationPage->sshUser(), m_hpcIntegrationPage->sshKeyPath()});
     cfg.saveSlurmSettings(m_hpcIntegrationPage->toSlurmSettings());
 
     if (m_docsetPage) m_docsetPage->applySettings();
-    cfg.saveTerminalSettings({m_terminalPage->shellPath(), m_terminalPage->fontFamily(), m_terminalPage->fontSize()});
+    const QString prevShell = cfg.getTerminalSettings().shellPath.trimmed();
+    const QString nextShell = m_terminalPage->shellPath().trimmed();
+    cfg.saveTerminalSettings({nextShell, m_terminalPage->fontFamily(), m_terminalPage->fontSize()});
+    if (m_terminalPage) m_terminalPage->setShellRestartNoticeVisible(prevShell != nextShell);
     if (m_keybindingsPage) m_keybindingsPage->applyPendingChanges();
     if (m_toolbarPage) m_toolbarPage->applySettings();
     if (m_pluginPage) (void)m_pluginPage->applyChanges();
@@ -311,7 +325,11 @@ void PreferencesDialog::apply() {
     emit preferencesChanged();
 }
 
-void PreferencesDialog::acceptAndApply() { apply(); accept(); }
+void PreferencesDialog::acceptAndApply() {
+    apply();
+    if (m_hpcPage && !m_hpcPage->portValidationText().isEmpty()) return;
+    accept();
+}
 
 void PreferencesDialog::reject() {
     if (m_appearancePage) m_appearancePage->revertThemePreview();
