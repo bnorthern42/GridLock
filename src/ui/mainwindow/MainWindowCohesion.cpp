@@ -113,23 +113,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         }
     }
 
-    // 4. Bind context-sensitive F1 shortcut for instant MPI / C / ABI symbol documentation lookup.
-    auto* f1Shortcut = new QShortcut(QKeySequence(Qt::Key_F1), this);
-    connect(f1Shortcut, &QShortcut::activated, this, [this]() {
-        QString candidate;
-        if (m_disassemblyView) {
-            const QTextCursor cursor = m_disassemblyView->textCursor();
-            candidate = cursor.selectedText().trimmed();
-            if (candidate.isEmpty()) {
-                static const QRegularExpression kSymRegex(QStringLiteral("(MPI_[A-Za-z0-9_]+|<[A-Za-z0-9_@]+>)"));
-                const QRegularExpressionMatch match = kSymRegex.match(cursor.block().text());
-                if (match.hasMatch()) candidate = match.captured(1);
-            }
-        }
-        if (candidate.isEmpty() && m_seekBar && !m_seekBar->text().trimmed().isEmpty()) candidate = m_seekBar->text().trimmed();
-        if (candidate.isEmpty()) candidate = QStringLiteral("MPI_Init");
-        lookupSymbolDocumentation(candidate);
-    });
+    // 4. Context-sensitive F1 shortcut is registered via ShortcutManager::initialize() ("docs.lookup_symbol").
 
     // 5. Wire cross-pane workflow bridges between Evaluator/Variables -> Watch Expressions and Disassembly -> RefMan.
     auto addPromotedWatch = [this](const QString& expr) {
@@ -178,12 +162,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         m_perspMpiBtn = makePerspBtn(QStringLiteral("MPI"), QStringLiteral("perspectiveMpiBtn"), QStringLiteral("MPI"), QStringLiteral("MPI Perspective (Alt+8) — topology & collective diagnostics"), false);
     }
 
-    // 8. Bind Alt+1/2/3/8 perspective shortcuts and Ctrl+M bottom console maximize toggle.
-    connect(new QShortcut(QKeySequence(Qt::ALT | Qt::Key_1), this), &QShortcut::activated, this, [this]() { setWorkspacePerspective(QStringLiteral("Source")); });
-    connect(new QShortcut(QKeySequence(Qt::ALT | Qt::Key_2), this), &QShortcut::activated, this, [this]() { setWorkspacePerspective(QStringLiteral("Debug")); });
-    connect(new QShortcut(QKeySequence(Qt::ALT | Qt::Key_3), this), &QShortcut::activated, this, [this]() { setWorkspacePerspective(QStringLiteral("Binary")); });
-    connect(new QShortcut(QKeySequence(Qt::ALT | Qt::Key_8), this), &QShortcut::activated, this, [this]() { setWorkspacePerspective(QStringLiteral("MPI")); });
-    connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_M), this), &QShortcut::activated, this, &MainWindow::toggleMaximizeBottomConsole);
+    // 8. Alt+1/2/3/8 perspective shortcuts and Ctrl+M bottom console maximize toggle are registered in ShortcutManager.
 
     // 9. Populate the 36px left vertical tool-window icon rail (#bottomToolWindowRail) with 4 linked tool groups.
     if (m_bottomToolRail && !m_bottomToolRail->layout()) {
@@ -233,7 +212,6 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             btn->setCheckable(true); btn->setIcon(makeRailIcon(sp.iconKind)); btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
             connect(btn, &QToolButton::clicked, this, [this, groupId]() { selectBottomToolGroup(groupId); });
-            connect(new QShortcut(QKeySequence(Qt::ALT | sp.key), this), &QShortcut::activated, this, [this, groupId]() { selectBottomToolGroup(groupId); });
             m_bottomRailButtons.insert(groupId, btn);
             railLayout->addWidget(btn, 0, Qt::AlignHCenter);
         }

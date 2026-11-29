@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `bbfdd8d` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 15 Completed (`[x]`) | 10 Open Items (`[ ]`)** (`1 High`, `7 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 50 Completed (`[x]`) | 13 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `de5d0ec` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 16 Completed (`[x]`) | 9 Open Items (`[ ]`)** (`1 High`, `6 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 51 Completed (`[x]`) | 12 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **15 Completed (`[x]`) | 10 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **7 Medium**, **2 Low**).
+**Summary:** **16 Completed (`[x]`) | 9 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **6 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
-| **5.2 Docks, Tabs & Focus** | 0 | 3 | 0 | **3** |
+| **5.2 Docks, Tabs & Focus** | 0 | 2 | 0 | **2** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 1 | 0 | **1** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **1** | **7** | **2** | **10** |
+| **Total** | **1** | **6** | **2** | **9** |
 
 ---
 
@@ -228,11 +228,10 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Added `MainWindow::bindSourceCodeViewSignals(SourceCodeView*)` (`src/ui/mainwindow/MainWindowDebugger.cpp`, `src/ui/mainwindow/MainWindowCohesion.cpp`) connected to `EditorTabManager::sourceViewCreated` (including `m_secondaryEditorView` in `EditorTabManager::splitEditor()`) so mid-session tabs and split panes immediately wire `breakpointOptionsChanged`, `runToCursorRequested`, `jumpToLineRequested`, `breakpointEnabledToggled`, `temporaryBreakpointInserted`, `breakpointCommandsChanged`, and `sourceLineSelected`.
   - Moved `Force Early Return...` into `CallStackDockWidget::createContextMenuForRow()` via `CallStackDockWidget::forceEarlyReturnRequested(int frameLevel)` (`src/ui/docks/CallStackDockWidget.{hpp,cpp}`) and removed the duplicate external `customContextMenuRequested` lambda from `MainWindowDebugger.cpp`, with headless regression coverage in `TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu`.
 
-- [ ] **[Medium] Fix dead `Alt+B` GDB shortcut, register 13 hardcoded `QShortcut`s in `ShortcutManager`, and stop Terminal key theft**:
-  - **Locations:** `src/core/managers/ShortcutManager.cpp:125-135`, `src/core/managers/ShortcutManager.cpp:203-213`, `src/core/commands/DebugCommands.cpp:118-129`, `src/ui/MainWindowCohesion.cpp:135`, `src/ui/MainWindowCohesion.cpp:216-220`, `src/ui/MainWindowCohesion.cpp:270`, `src/ui/MainWindowToolbar.cpp:386-387`, `src/ui/MainWindowBinaryNav.cpp:200`, `src/ui/docks/TerminalDockWidget.cpp:283-290`, `src/ui/docks/TerminalDockWidget.cpp:427-437`.
-  - **Symptom & Reproduction:** (1) Press `Alt+B` (`Toggle Line Breakpoint`) with GDB selected: nothing happens. (2) Open **Preferences -> Keybindings**: `F1`, `Alt+1..8`, `Ctrl+M`, `Alt+Left/Right`, and `Ctrl+Shift+F` are invisible to customization and conflict detection, triggering silent Qt `AmbiguousShortcut` failures if bound elsewhere. (3) Focus the embedded `Terminal` dock and press `Ctrl+L`, `Ctrl+P`, `Ctrl+B` (`tmux` prefix), `Ctrl+F`, or `Ctrl+M`: `MainWindow` steals the keystrokes (even triggering a build on `Ctrl+B`), and clicking **Clear Terminal** (`TerminalDockWidget.cpp:289`) sends `"\n"` instead of `"\x0c"`, executing any half-typed shell command.
-  - **Root Cause:** `ShortcutManager.cpp:129` `dynamic_cast`s `m_coordinator` to `DapCoordinator*` (ignoring `GdbRankCoordinator` and the editor gutter); 13 `new QShortcut(..., this)` instances bypass `ShortcutManager`; `TerminalDockWidget::eventFilter()` only intercepts `QEvent::ShortcutOverride` for copy/paste; and `clearTerminal()` writes `"\n"` to the PTY.
-  - **Remediation Plan:** Route `debug.toggle_breakpoint` to `view->toggleBreakpoint(view->getCurrentLineNumber())`, register all 13 `MainWindow` shortcuts through `ShortcutManager` (marking `existing.isMenuAction = true` on synced `QAction`s), accept `QEvent::ShortcutOverride` for standard terminal control chords (`Ctrl+A..Z` without `Shift`/`Alt`) when the terminal has focus, and send `"\x0c"` (`m_lastClearSentFormFeed = true`) in `clearTerminal()`.
+- [x] **[Medium] Fix dead `Alt+B` GDB shortcut, register 13 hardcoded `QShortcut`s in `ShortcutManager`, and stop Terminal key theft** (Completed):
+  - Routed `debug.toggle_breakpoint` (`Alt+B`) through `ShortcutManager::EditorToggleBreakpointHook` (`view->toggleBreakpoint(view->getCurrentLineNumber())`) so `Alt+B` updates the source editor gutter, persistent breakpoints, and active GDB/DAP backend uniformly.
+  - Registered all 13 standalone `MainWindow` shortcuts (`F1`, `Alt+1..8`, `Ctrl+M`, `Alt+Left/Right`, `Ctrl+Shift+F`) in `ShortcutManager::initialize()` with `existing.isMenuAction = true` on synced `QAction`s.
+  - Updated `TerminalDockWidget::eventFilter()`, `MainWindow::eventFilter()`, and `ShortcutManager::handleKeyPress()` to pass plain `Ctrl+A..Z` terminal control chords (`Ctrl+B`, `Ctrl+L`, `Ctrl+P`, `Ctrl+F`, `Ctrl+M`) directly to the terminal when focused, and updated `TerminalDockWidget::clearTerminal()` to send `"\x0c"` (`m_lastClearSentFormFeed = true`), verified by `TestMainWindowUI::testAltBGdbBreakpointRegisteredShortcutsAndTerminalCtrlChords`.
 
 - [ ] **[Medium] Synchronize execution PC highlights, breakpoints, inline variable ghosts, and theme reloads across all open tabs and split panes**:
   - **Locations:** `src/ui/MainWindowDebugger.cpp:438`, `src/ui/MainWindowDebugger.cpp:490`, `src/ui/MainWindowExecution.cpp:352`, `src/ui/MainWindowExecution.cpp:421`, `src/ui/EditorTabManager.cpp:236-253`, `src/ui/EditorTabManager.cpp:527-529`, `src/ui/MainWindowInspection.cpp:142-146`, `src/ui/MainWindowPerspectives.cpp:223-227`, `src/ui/MainWindowPerspectives.cpp:381`.

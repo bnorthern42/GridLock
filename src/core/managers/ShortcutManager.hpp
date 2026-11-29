@@ -32,6 +32,9 @@ namespace gridlock::core {
 class ShortcutManager : public QObject {
   Q_OBJECT
  public:
+  /** @brief Callback type for toggling a breakpoint on the active source editor's current line. */
+  using EditorToggleBreakpointHook = std::function<void()>;
+
   /** @brief UI-decoupled host callbacks registered by the workstation shell during startup. */
   struct HostHooks {
     QPointer<QObject> hostObject;          ///< Lifetime guard for the owning workstation shell.
@@ -44,10 +47,18 @@ class ShortcutManager : public QObject {
     std::function<void()> stopSession;
     std::function<void()> switchHeaderSource;
     std::function<void()> launchSession;
-    std::function<void()> toggleBreakpoint;
+    EditorToggleBreakpointHook toggleBreakpoint;
+    EditorToggleBreakpointHook editorToggleBreakpoint;
     std::function<void()> focusEditor;
     std::function<void()> focusExplorer;
     std::function<void()> gotoAddress;
+    std::function<void()> lookupDocumentation;
+    std::function<void(const QString&)> selectPerspective;
+    std::function<void(const QString&)> selectBottomToolGroup;
+    std::function<void()> toggleMaximizeBottomConsole;
+    std::function<void()> navigateBack;
+    std::function<void()> navigateForward;
+    std::function<void()> workspaceSearch;
   };
 
   /** @brief Metadata and live binding descriptor for a customizable workstation action. */

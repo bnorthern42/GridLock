@@ -443,6 +443,11 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             if (ke->key() == Qt::Key_Shift && (mods & ~Qt::ShiftModifier) == 0) m_bareShiftArmed = true;
             else { m_bareShiftArmed = false; m_lastBareShiftReleaseMs = 0; }
         }
+        const bool inTerminal = m_terminalDock && watched &&
+                                (watched == m_terminalDock || m_terminalDock->isAncestorOf(qobject_cast<QWidget*>(watched)));
+        if (inTerminal && mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z) {
+            return QMainWindow::eventFilter(watched, event);
+        }
         const QKeySequence pressed(ke->key() | mods);
         auto matchesAct = [this, &pressed](const QString& objName, const QKeySequence& fallback) {
             if (pressed.isEmpty()) return false;

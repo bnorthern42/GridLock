@@ -101,6 +101,7 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     connect(m_termWidget, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) { showTerminalContextMenu(m_termWidget->mapToGlobal(pos)); });
     installEventFilter(this);
     layout->addWidget(m_termWidget, 1);
+    enforceMonospaceOnChildren();
 #else
     m_shellProgram = ts.shellPath.trimmed().isEmpty() ? qEnvironmentVariable("SHELL", QStringLiteral("/bin/bash")) : ts.shellPath.trimmed();
     m_fallbackView = new QPlainTextEdit(this);
@@ -284,9 +285,12 @@ void TerminalDockWidget::clearTerminal() {
     m_lastClearSentFormFeed = false;
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (!m_termWidget) return;
-    m_termWidget->clear();
     ensureShellStarted();
-    if (shellPid() > 0) m_termWidget->sendText(QStringLiteral("\n"));
+    if (shellPid() > 0) {
+        m_termWidget->sendText(QStringLiteral("\x0c"));
+        m_lastClearSentFormFeed = true;
+    }
+    m_termWidget->clear();
     m_termWidget->setFocus(Qt::OtherFocusReason);
 #else
     if (!m_fallbackView) return;
@@ -294,7 +298,8 @@ void TerminalDockWidget::clearTerminal() {
     m_inputStartPos = 0;
     ensureShellStarted();
     if (m_fallbackShell && m_fallbackShell->state() == QProcess::Running) {
-        m_fallbackShell->write("\n");
+        m_fallbackShell->write("\x0c");
+        m_lastClearSentFormFeed = true;
     }
     m_fallbackView->setFocus(Qt::OtherFocusReason);
 #endif
@@ -432,8 +437,9 @@ bool TerminalDockWidget::eventFilter(QObject* watched, QEvent* event) {
             const bool isShiftInsert = (mods == Qt::ShiftModifier && ke->key() == Qt::Key_Insert);
             const bool isCtrlC = (mods == Qt::ControlModifier && ke->key() == Qt::Key_C);
             const bool isCtrlV = (mods == Qt::ControlModifier && ke->key() == Qt::Key_V);
+            const bool isPlainCtrlChord = (mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z);
             if (t == QEvent::ShortcutOverride) {
-                if (isCtrlShiftC || isCtrlShiftV || isShiftInsert || isCtrlC || isCtrlV) { ke->accept(); return true; }
+                if (isCtrlShiftC || isCtrlShiftV || isShiftInsert || isCtrlC || isCtrlV || isPlainCtrlChord) { ke->accept(); return true; }
             } else {
                 if (isCtrlShiftC) { copySelection(); ke->accept(); return true; }
                 if (isCtrlShiftV || isShiftInsert || isCtrlV) { pasteFromClipboard(); ke->accept(); return true; }

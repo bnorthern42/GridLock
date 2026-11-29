@@ -18,20 +18,25 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPixmap>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSettings>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTextBlock>
 #include <QTimer>
 #include <QToolButton>
 #include <QWindow>
@@ -237,15 +242,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         hooks.toggleBreakpoint = [self]() {
             if (!self || !self->editorTabManager()) return;
             if (auto* view = self->editorTabManager()->currentSourceCodeView()) {
-                if (auto* dapCoord = dynamic_cast<DapCoordinator*>(self->coordinator())) {
-                    auto cmd = std::make_unique<gridlock::core::commands::ToggleBreakpointCommand>(
-                        dapCoord, view->currentFile(), view->getCurrentLineNumber());
-                    self->executeCommand(std::move(cmd));
-                } else {
-                    view->toggleBreakpoint(view->getCurrentLineNumber());
-                }
+                view->toggleBreakpoint(view->getCurrentLineNumber());
             }
         };
+        hooks.editorToggleBreakpoint = hooks.toggleBreakpoint;
         hooks.focusEditor = [self]() {
             if (!self || !self->editorTabManager()) return;
             if (auto* sv = self->editorTabManager()->currentSourceCodeView()) sv->setFocus();
@@ -257,6 +257,58 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         hooks.gotoAddress = [self]() {
             if (self) self->triggerEditMenuAction(QStringLiteral("Go to Address"));
         };
+        hooks.lookupDocumentation = [self]() {
+            if (!self) return;
+            QString candidate;
+            if (self->m_disassemblyView) {
+                const QTextCursor cursor = self->m_disassemblyView->textCursor();
+                candidate = cursor.selectedText().trimmed();
+                if (candidate.isEmpty()) {
+                    static const QRegularExpression kSymRegex(QStringLiteral("(MPI_[A-Za-z0-9_]+|<[A-Za-z0-9_@]+>)"));
+                    const QRegularExpressionMatch match = kSymRegex.match(cursor.block().text());
+                    if (match.hasMatch()) candidate = match.captured(1);
+                }
+            }
+            if (candidate.isEmpty() && self->m_seekBar && !self->m_seekBar->text().trimmed().isEmpty()) {
+                candidate = self->m_seekBar->text().trimmed();
+            }
+            if (candidate.isEmpty()) candidate = QStringLiteral("MPI_Init");
+            self->lookupSymbolDocumentation(candidate);
+        };
+        hooks.selectPerspective = [self](const QString& persp) {
+            if (self) self->setWorkspacePerspective(persp);
+        };
+        hooks.selectBottomToolGroup = [self](const QString& groupId) {
+            if (self) self->selectBottomToolGroup(groupId);
+        };
+        hooks.toggleMaximizeBottomConsole = [self]() {
+            if (self) self->toggleMaximizeBottomConsole();
+        };
+        hooks.navigateBack = [self]() {
+            if (self) self->navigateBack();
+        };
+        hooks.navigateForward = [self]() {
+            if (self) self->navigateForward();
+        };
+        hooks.workspaceSearch = [self]() {
+            if (!self) return;
+            bool ok = false;
+            const QString query = QInputDialog::getText(
+                self, QObject::tr("Workspace Search"),
+                QObject::tr("Search symbols, strings, disassembly, and decompiler:"),
+                QLineEdit::Normal, QString(), &ok);
+            if (ok && !query.trimmed().isEmpty()) {
+                const auto matches = self->searchWorkspace(query.trimmed());
+                if (!matches.isEmpty()) {
+                    self->seekToAddressOrExpression(QStringLiteral("0x%1").arg(matches.first().address, 8, 16, QChar('0')));
+                }
+            }
+        };
+        for (QShortcut* sc : findChildren<QShortcut*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (sc->key() == QKeySequence(Qt::ALT | Qt::Key_Left) || sc->key() == QKeySequence(Qt::ALT | Qt::Key_Right)) {
+                delete sc;
+            }
+        }
         gridlock::core::ShortcutManager::instance().initialize(std::move(hooks));
     }
     qApp->installEventFilter(this);

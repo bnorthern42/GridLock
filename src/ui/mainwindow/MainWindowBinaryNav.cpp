@@ -195,23 +195,6 @@ QWidget* createAddressSpaceNavBar(MainWindow* window, QWidget* parent) {
             window->seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
         },
         parent);
-
-    // Ctrl+Shift+F global workspace search shortcut.
-    auto* searchShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), window);
-    QObject::connect(searchShortcut, &QShortcut::activated, window, [window]() {
-        bool ok = false;
-        const QString query = QInputDialog::getText(
-            window, QObject::tr("Workspace Search"),
-            QObject::tr("Search symbols, strings, disassembly, and decompiler:"),
-            QLineEdit::Normal, QString(), &ok);
-        if (ok && !query.trimmed().isEmpty()) {
-            const auto matches = window->searchWorkspace(query.trimmed());
-            if (!matches.isEmpty()) {
-                window->seekToAddressOrExpression(QStringLiteral("0x%1").arg(matches.first().address, 8, 16, QChar('0')));
-            }
-        }
-    });
-
     return nav;
 }
 

@@ -46,10 +46,11 @@
 #include <unistd.h>
 
 #include "../../src/core/hpc/analysis/DeadlockAnalyzer.hpp"
-#include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../src/core/managers/ShortcutManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
+#include "../../src/ui/docks/TerminalDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../../src/ui/dialogs/debugger/CheckpointDialog.hpp"
@@ -705,25 +706,16 @@ void TestMainWindowUI::testMpiLauncherFamilyClassificationAndFlags() {
     using namespace gridlock::core;
 
     // 1. Version string classification across OpenMPI, PRRTE, MPICH Hydra, Intel MPI, and unknown fallback.
-    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("mpirun (Open MPI) 4.1.6\nReport bugs to https://www.open-mpi.org/")),
-             MpiLauncherFamily::OpenMpi);
-    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("prterun (PRRTE) 3.0.4")),
-             MpiLauncherFamily::OpenMpi);
-    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("HYDRA build details:\n    Version: 4.2.1\n    Release Date: ...")),
-             MpiLauncherFamily::MpichOrIntel);
-    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("Intel(R) MPI Library for Linux* OS, Version 2021.12 Build 20240213")),
-             MpiLauncherFamily::MpichOrIntel);
-    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("unknown custom wrapper 1.0")),
-             MpiLauncherFamily::OpenMpi);
-
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("mpirun (Open MPI) 4.1.6\nReport bugs to https://www.open-mpi.org/")), MpiLauncherFamily::OpenMpi);
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("prterun (PRRTE) 3.0.4")), MpiLauncherFamily::OpenMpi);
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("HYDRA build details:\n    Version: 4.2.1\n    Release Date: ...")), MpiLauncherFamily::MpichOrIntel);
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("Intel(R) MPI Library for Linux* OS, Version 2021.12 Build 20240213")), MpiLauncherFamily::MpichOrIntel);
+    QCOMPARE(MpiLauncherCommandBuilder::classifyVersionOutput(QStringLiteral("unknown custom wrapper 1.0")), MpiLauncherFamily::OpenMpi);
     // 2. Binary probe auto-detection via executable shims.
-    QTemporaryDir shimDir;
-    QVERIFY(shimDir.isValid());
+    QTemporaryDir shimDir; QVERIFY(shimDir.isValid());
     auto writeShim = [&](const QString& name, const QString& body) {
-        const QString p = shimDir.filePath(name);
-        QFile f(p);
-        const bool ok = f.open(QIODevice::WriteOnly | QIODevice::Text) && f.write(body.toUtf8()) >= 0;
-        f.close();
+        const QString p = shimDir.filePath(name); QFile f(p);
+        const bool ok = f.open(QIODevice::WriteOnly | QIODevice::Text) && f.write(body.toUtf8()) >= 0; f.close();
         return (ok && QFile::setPermissions(p, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) ? p : QString();
     };
     const QString fakeOmpi = writeShim(QStringLiteral("mpirun_ompi"), QStringLiteral("#!/bin/sh\necho 'mpirun (Open MPI) 5.0.3'\n"));
@@ -731,36 +723,26 @@ void TestMainWindowUI::testMpiLauncherFamilyClassificationAndFlags() {
     QVERIFY(!fakeOmpi.isEmpty() && !fakeHydra.isEmpty());
     QCOMPARE(MpiLauncherCommandBuilder::resolveEffectiveFamily(MpiLauncherFamily::Auto, fakeOmpi), MpiLauncherFamily::OpenMpi);
     QCOMPARE(MpiLauncherCommandBuilder::resolveEffectiveFamily(MpiLauncherFamily::Auto, fakeHydra), MpiLauncherFamily::MpichOrIntel);
-
     // 3. Flag translation: OpenMPI vs MPICH/Intel MPI vs Custom raw escape hatch.
     MpiLaunchOptions opts;
-    opts.ranks = 4;
-    opts.hostfile = QStringLiteral("/etc/hosts.mpi");
-    opts.mapByNode = true;
-    opts.tagOutput = true;
-    opts.oversubscribe = true;
-    opts.rawExtraFlags = QStringLiteral("--oversubscribe --custom-arg=1");
-    opts.targetBinary = QStringLiteral("./solver");
-
+    opts.ranks = 4; opts.hostfile = QStringLiteral("/etc/hosts.mpi"); opts.mapByNode = true;
+    opts.tagOutput = true; opts.oversubscribe = true;
+    opts.rawExtraFlags = QStringLiteral("--oversubscribe --custom-arg=1"); opts.targetBinary = QStringLiteral("./solver");
     const QStringList ompiCmd = MpiLauncherCommandBuilder::buildLaunchCommand(opts, MpiLauncherFamily::OpenMpi);
     QVERIFY(ompiCmd.contains(QStringLiteral("-np")) && ompiCmd.contains(QStringLiteral("--hostfile")) &&
             ompiCmd.contains(QStringLiteral("--map-by")) && ompiCmd.contains(QStringLiteral("--tag-output")) &&
             ompiCmd.contains(QStringLiteral("--oversubscribe")) && ompiCmd.contains(QStringLiteral("--custom-arg=1")));
-
     const QStringList mpichCmd = MpiLauncherCommandBuilder::buildLaunchCommand(opts, MpiLauncherFamily::MpichOrIntel);
     QVERIFY(mpichCmd.contains(QStringLiteral("-n")) && mpichCmd.contains(QStringLiteral("-f")) &&
             mpichCmd.contains(QStringLiteral("-ppn")) && mpichCmd.contains(QStringLiteral("-l")) &&
             mpichCmd.contains(QStringLiteral("--custom-arg=1")));
     QVERIFY(!mpichCmd.contains(QStringLiteral("--oversubscribe")) && !mpichCmd.contains(QStringLiteral("--hostfile")) &&
             !mpichCmd.contains(QStringLiteral("--map-by")) && !mpichCmd.contains(QStringLiteral("--tag-output")));
-
     MpiLaunchOptions customOpts = opts;
     customOpts.rawExtraFlags = QStringLiteral("-N 2 --ntasks-per-node=2 --cpu-bind=cores");
     const QStringList customCmd = MpiLauncherCommandBuilder::buildLaunchCommand(customOpts, MpiLauncherFamily::Custom);
     QCOMPARE(customCmd, (QStringList{QStringLiteral("mpirun"), QStringLiteral("-N"), QStringLiteral("2"),
-                                     QStringLiteral("--ntasks-per-node=2"), QStringLiteral("--cpu-bind=cores"),
-                                     QStringLiteral("./solver")}));
-
+                                     QStringLiteral("--ntasks-per-node=2"), QStringLiteral("--cpu-bind=cores"), QStringLiteral("./solver")}));
     // 4. ProjectWizard family combo + live command preview updates across presets.
     gridlock::ui::dialogs::ProjectWizard wiz;
     auto* famCombo = wiz.findChild<QComboBox*>(QStringLiteral("wizardLauncherFamilyCombo"));
@@ -774,9 +756,42 @@ void TestMainWindowUI::testMpiLauncherFamilyClassificationAndFlags() {
             wiz.getMpiLaunchCommand().contains(QStringLiteral("-f nodes.txt")) &&
             !wiz.getMpiLaunchCommand().contains(QStringLiteral("--oversubscribe")));
     QCOMPARE(prevEdit->text(), wiz.getMpiLaunchCommand());
-
     rawEdit->setText(QStringLiteral("--custom-flag 42"));
     famCombo->setCurrentIndex(famCombo->findData(QStringLiteral("custom")));
     QCOMPARE(wiz.getMpiExtraFlags(), QStringLiteral("--custom-flag 42"));
     QCOMPARE(prevEdit->text(), QStringLiteral("mpirun --custom-flag 42"));
+}
+
+void TestMainWindowUI::testAltBGdbBreakpointRegisteredShortcutsAndTerminalCtrlChords() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString srcFile = tmp.filePath(QStringLiteral("solver.cpp"));
+    { QFile f(srcFile); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int main() {\n  int x = 1;\n  return x;\n}\n"); }
+    gridlock::ui::MainWindow mw;
+    gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2, true);
+    mw.setCoordinator(&coord);
+    auto* view = mw.editorTabManager()->openFile(srcFile); QVERIFY(view != nullptr);
+    QTextCursor cur(view->document()->findBlockByNumber(1)); view->setTextCursor(cur);
+    QVERIFY(!view->hasBreakpoint(2));
+    QKeyEvent altB(QEvent::KeyPress, Qt::Key_B, Qt::AltModifier);
+    QVERIFY(gridlock::core::ShortcutManager::instance().handleKeyPress(view, &altB));
+    QVERIFY(view->hasBreakpoint(2));
+    QVERIFY(gridlock::core::ShortcutManager::instance().handleKeyPress(view, &altB));
+    QVERIFY(!view->hasBreakpoint(2));
+    auto& sm = gridlock::core::ShortcutManager::instance();
+    for (const char* id : {"docs.lookup_symbol", "view.perspective_source", "view.perspective_debug", "view.perspective_binary",
+                           "view.bottom_debug", "view.bottom_mpi", "view.bottom_terminal", "view.bottom_docs",
+                           "view.perspective_mpi", "view.toggle_maximize_console", "nav.back", "nav.forward", "nav.workspace_search"}) {
+        QVERIFY2(!sm.shortcutForAction(QString::fromLatin1(id)).isEmpty(), id);
+    }
+    auto* term = mw.findChild<gridlock::ui::TerminalDockWidget*>(); QVERIFY(term != nullptr);
+    for (Qt::Key k : {Qt::Key_B, Qt::Key_L, Qt::Key_P, Qt::Key_F, Qt::Key_M}) {
+        QKeyEvent ov(QEvent::ShortcutOverride, k, Qt::ControlModifier);
+        ov.ignore(); QApplication::sendEvent(term, &ov); QVERIFY(ov.isAccepted());
+        QKeyEvent kp(QEvent::KeyPress, k, Qt::ControlModifier);
+        QVERIFY(!sm.handleKeyPress(term, &kp));
+    }
+    term->ensureShellStarted();
+    term->clearTerminal();
+    if (term->shellPid() > 0) QVERIFY(term->lastClearSentFormFeed());
+    mw.setCoordinator(nullptr);
 }

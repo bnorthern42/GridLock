@@ -58,7 +58,7 @@ void ShortcutManager::registerChordBinding(const QString& id, const QString& cat
 void ShortcutManager::rebuildChordTable() {
   m_actions.clear();
   for (const ActionBinding& b : m_bindings) {
-    if (!b.isMenuAction && b.callback && !b.currentShortcut.isEmpty()) {
+    if (b.callback && !b.currentShortcut.isEmpty()) {
       m_actions.insert(b.currentShortcut, b.callback);
     }
   }
@@ -105,7 +105,10 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
 
   registerChordBinding(QStringLiteral("debug.toggle_breakpoint"), QStringLiteral("Debug"),
                        QStringLiteral("Toggle Line Breakpoint"), QKeySequence(QStringLiteral("Alt+B")),
-                       [this, invokeHook]() { invokeHook(m_hostHooks.toggleBreakpoint); });
+                       [this, invokeHook]() {
+                         invokeHook(m_hostHooks.editorToggleBreakpoint ? m_hostHooks.editorToggleBreakpoint
+                                                                       : m_hostHooks.toggleBreakpoint);
+                       });
 
   registerChordBinding(QStringLiteral("nav.focus_editor"), QStringLiteral("Navigation"),
                        QStringLiteral("Focus Source Editor"), QKeySequence(QStringLiteral("Ctrl+W, H")),
@@ -118,6 +121,58 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
   registerChordBinding(QStringLiteral("nav.goto_address"), QStringLiteral("Navigation"),
                        QStringLiteral("Go to Address / Symbol"), QKeySequence(Qt::CTRL | Qt::Key_G),
                        [this, invokeHook]() { invokeHook(m_hostHooks.gotoAddress); });
+
+  registerChordBinding(QStringLiteral("docs.lookup_symbol"), QStringLiteral("Tools"),
+                       QStringLiteral("Lookup Symbol Documentation"), QKeySequence(Qt::Key_F1),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.lookupDocumentation); });
+
+  registerChordBinding(QStringLiteral("view.perspective_source"), QStringLiteral("View"),
+                       QStringLiteral("Source Perspective"), QKeySequence(Qt::ALT | Qt::Key_1),
+                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectPerspective) m_hostHooks.selectPerspective(QStringLiteral("Source")); });
+
+  registerChordBinding(QStringLiteral("view.perspective_debug"), QStringLiteral("View"),
+                       QStringLiteral("Debug Perspective"), QKeySequence(Qt::ALT | Qt::Key_2),
+                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectPerspective) m_hostHooks.selectPerspective(QStringLiteral("Debug")); });
+
+  registerChordBinding(QStringLiteral("view.perspective_binary"), QStringLiteral("View"),
+                       QStringLiteral("Binary Perspective"), QKeySequence(Qt::ALT | Qt::Key_3),
+                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectPerspective) m_hostHooks.selectPerspective(QStringLiteral("Binary")); });
+
+  registerChordBinding(QStringLiteral("view.bottom_debug"), QStringLiteral("View"),
+                       QStringLiteral("Bottom Console: Debug Tools"), QKeySequence(Qt::ALT | Qt::Key_4),
+                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectBottomToolGroup) m_hostHooks.selectBottomToolGroup(QStringLiteral("Debug")); });
+
+  registerChordBinding(QStringLiteral("view.bottom_mpi"), QStringLiteral("View"),
+                       QStringLiteral("Bottom Console: MPI Telemetry"), QKeySequence(Qt::ALT | Qt::Key_5),
+                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectBottomToolGroup) m_hostHooks.selectBottomToolGroup(QStringLiteral("MPI")); });
+
+  registerChordBinding(QStringLiteral("view.bottom_terminal"), QStringLiteral("View"),
+                       QStringLiteral("Bottom Console: Terminal"), QKeySequence(Qt::ALT | Qt::Key_6),
+                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectBottomToolGroup) m_hostHooks.selectBottomToolGroup(QStringLiteral("Terminal")); });
+
+  registerChordBinding(QStringLiteral("view.bottom_docs"), QStringLiteral("View"),
+                       QStringLiteral("Bottom Console: Reference Manual"), QKeySequence(Qt::ALT | Qt::Key_7),
+                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectBottomToolGroup) m_hostHooks.selectBottomToolGroup(QStringLiteral("Docs")); });
+
+  registerChordBinding(QStringLiteral("view.perspective_mpi"), QStringLiteral("View"),
+                       QStringLiteral("MPI Perspective"), QKeySequence(Qt::ALT | Qt::Key_8),
+                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectPerspective) m_hostHooks.selectPerspective(QStringLiteral("MPI")); });
+
+  registerChordBinding(QStringLiteral("view.toggle_maximize_console"), QStringLiteral("View"),
+                       QStringLiteral("Maximize / Restore Bottom Console"), QKeySequence(Qt::CTRL | Qt::Key_M),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.toggleMaximizeBottomConsole); });
+
+  registerChordBinding(QStringLiteral("nav.back"), QStringLiteral("Navigation"),
+                       QStringLiteral("Navigate Back in Address History"), QKeySequence(Qt::ALT | Qt::Key_Left),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.navigateBack); });
+
+  registerChordBinding(QStringLiteral("nav.forward"), QStringLiteral("Navigation"),
+                       QStringLiteral("Navigate Forward in Address History"), QKeySequence(Qt::ALT | Qt::Key_Right),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.navigateForward); });
+
+  registerChordBinding(QStringLiteral("nav.workspace_search"), QStringLiteral("Navigation"),
+                       QStringLiteral("Workspace Search"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.workspaceSearch); });
 
   rebuildChordTable();
   syncMenuActionsFromMainWindow();
@@ -178,6 +233,7 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
         }
         existing.label = cleanLabel;
         existing.category = category;
+        existing.isMenuAction = true;
         existing.currentShortcut = m_customOverrides.contains(id) ? m_customOverrides.value(id) : existing.defaultShortcut;
         if (act->shortcut() != existing.currentShortcut) act->setShortcut(existing.currentShortcut);
       } else {
@@ -200,6 +256,7 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
     if (!topAct || !topAct->menu()) continue;
     walkMenu(walkMenu, topAct->menu(), sanitizeActionLabel(topAct->text()));
   }
+  rebuildChordTable();
 }
 
 QKeySequence ShortcutManager::shortcutForAction(const QString& actionId) const {
@@ -245,7 +302,18 @@ bool ShortcutManager::handleKeyPress(QObject* watched, QKeyEvent* event) {
 
   const bool isInputWidget = watched->inherits("QLineEdit") || watched->inherits("QPlainTextEdit") ||
                              watched->inherits("QTextEdit") || watched->inherits("gridlock::ui::SourceCodeView");
-  const Qt::KeyboardModifiers mods = event->modifiers();
+  const Qt::KeyboardModifiers mods = event->modifiers() &
+                                     (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+  for (const QObject* cur = watched; cur != nullptr; cur = cur->parent()) {
+    if (cur->inherits("gridlock::ui::TerminalDockWidget") || cur->inherits("QTermWidget") ||
+        cur->objectName() == QStringLiteral("fallbackTerminalView")) {
+      if (mods == Qt::ControlModifier && keyInt >= Qt::Key_A && keyInt <= Qt::Key_Z) {
+        m_currentChord.clear();
+        return false;
+      }
+      break;
+    }
+  }
   m_currentChord.push_back(keyInt | mods);
 
   const int k1 = m_currentChord.size() > 0 ? m_currentChord[0] : 0;

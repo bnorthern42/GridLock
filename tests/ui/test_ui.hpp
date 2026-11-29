@@ -273,5 +273,8 @@ private slots:
 
     /** @brief Verifies mid-session tabs and split panes receive sourceViewCreated signal bindings and CallStackDockWidget has a single context menu. */
     void testMidSessionTabSplitSignalBindingAndCallStackMenu();
+
+    /** @brief Verifies Alt+B toggles breakpoints under GDB, all 13 MainWindow shortcuts register in ShortcutManager, and TerminalDockWidget handles Ctrl+A..Z and \\x0c clear. */
+    void testAltBGdbBreakpointRegisteredShortcutsAndTerminalCtrlChords();
 };
 
