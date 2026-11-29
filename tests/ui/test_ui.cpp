@@ -768,8 +768,7 @@ void TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu() {
     }
     gridlock::ui::MainWindow mw;
     gridlock::GdbRankCoordinator coord;
-    coord.initializeMockSession(2, true);
-    mw.setCoordinator(&coord);
+    coord.initializeMockSession(2, true); mw.setCoordinator(&coord);
     auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr);
     tabMgr->openFile(f1);
     gridlock::ui::SourceCodeView* v2 = tabMgr->openFile(f2);
@@ -788,13 +787,11 @@ void TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu() {
     auto* csDock = mw.findChild<gridlock::ui::CallStackDockWidget*>(); QVERIFY(csDock != nullptr);
     csDock->setStackFrames({{0, 0, 0x401000ULL, QStringLiteral("solver_step"), QStringLiteral("main.cpp"), 2}});
     std::unique_ptr<QMenu> menu(csDock->createContextMenuForRow(0));
-    QVERIFY(menu && menu->findChild<QAction*>(QStringLiteral("callStackCopyFrameAction")) &&
-            menu->findChild<QAction*>(QStringLiteral("callStackForceEarlyReturnAction")));
+    QVERIFY(menu && menu->findChild<QAction*>(QStringLiteral("callStackCopyFrameAction")) && menu->findChild<QAction*>(QStringLiteral("callStackForceEarlyReturnAction")));
     int forcedLevel = -1;
     QObject::connect(csDock, &gridlock::ui::CallStackDockWidget::forceEarlyReturnRequested, [&forcedLevel](int lvl) { forcedLevel = lvl; });
     menu->findChild<QAction*>(QStringLiteral("callStackForceEarlyReturnAction"))->trigger();
-    QCOMPARE(forcedLevel, 0);
-    mw.setCoordinator(nullptr);
+    QCOMPARE(forcedLevel, 0); mw.setCoordinator(nullptr);
 }
 
 QTEST_MAIN(TestMainWindowUI)
