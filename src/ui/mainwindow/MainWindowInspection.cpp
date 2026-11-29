@@ -141,7 +141,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
         QPointer<EditorTabManager> etmPtr(m_editorTabManager);
         connect(m_coordinator, &IBackendCoordinator::expressionEvaluated, this, [this, etmPtr](int rank, const QString& expr, const QString& val) {
             if (rank == m_focusedRank && etmPtr && (expr.contains(QLatin1Char('.')) || expr.contains(QStringLiteral("->"))) && !val.startsWith(QStringLiteral("Error:"))) {
-                if (auto* sv = etmPtr->currentSourceCodeView()) sv->mergeInlineVariableValue(expr, val);
+                etmPtr->mergeInlineVariableValue(expr, val);
             }
         });
     }
@@ -161,6 +161,11 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                     if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) {
                         SourceCodeView* view = m_editorTabManager ? m_editorTabManager->openFile(file) : getSourceCodeView();
                         if (view) { view->highlightCurrentLine(line); view->highlightExecutionLine(line); }
+                        if (m_editorTabManager) {
+                            for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
+                                if (sv && sv != view) sv->setExecutionLineOnly(line);
+                            }
+                        }
                     }
                     if (m_disassemblyView && address != 0ULL) { m_disassemblyView->setCurrentAddress(address); m_disassemblyView->setActiveSteppingRank(m_focusedRank, address); }
                     const auto stIt = m_latestStates.find(m_focusedRank);

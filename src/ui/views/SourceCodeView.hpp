@@ -166,6 +166,9 @@ public:
      */
     void syncBreakpointMetadata(const QMap<int, BreakpointVisualInfo>& metaByLine);
 
+    /** @brief Returns the full map of per-line breakpoint visual metadata. */
+    const QMap<int, BreakpointVisualInfo>& breakpointVisualInfoMap() const { return m_breakpointInfo; }
+
     /**
      * @brief Returns the set of active 1-based breakpoint line numbers.
      * @return QSet<int> of 1-based breakpoint lines.

@@ -456,7 +456,8 @@ bool MainWindow::continueExecutionWorkflow() {
     if (!m_previewFixtureOnly) {
         if (!m_debugSessionActive || !m_coordinator) return false;
         m_focusedRank = activeSteppingRank();
-        if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
+        if (m_editorTabManager) m_editorTabManager->clearAllExecutionLines();
+        else if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
         for (auto& [rk, st] : m_latestStates) {
             if (st.currentState == QLatin1String("stopped")) { st.currentState = QStringLiteral("running"); if (m_serverRackView) m_serverRackView->updateRankState(rk, st); }
         }
@@ -508,8 +509,8 @@ void MainWindow::stopTargetWorkflow() {
     }
     syncRankCountChrome();
     if (m_disassemblyView) { m_disassemblyView->setDeadlockCycleRanks({}); m_disassemblyView->setActiveSteppingRank(-1, 0ULL); }
-    if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
-    if (m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
+    if (m_editorTabManager) { m_editorTabManager->clearAllExecutionLines(); m_editorTabManager->clearInlineVariableValues(); }
+    else if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
     clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView);
     m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("IDLE"));

@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `de5d0ec` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 16 Completed (`[x]`) | 9 Open Items (`[ ]`)** (`1 High`, `6 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 51 Completed (`[x]`) | 12 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `0e496ff` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 17 Completed (`[x]`) | 8 Open Items (`[ ]`)** (`1 High`, `5 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 52 Completed (`[x]`) | 11 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **16 Completed (`[x]`) | 9 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **6 Medium**, **2 Low**).
+**Summary:** **17 Completed (`[x]`) | 8 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **5 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
-| **5.2 Docks, Tabs & Focus** | 0 | 2 | 0 | **2** |
+| **5.2 Docks, Tabs & Focus** | 0 | 1 | 0 | **1** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 1 | 0 | **1** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **1** | **6** | **2** | **9** |
+| **Total** | **1** | **5** | **2** | **8** |
 
 ---
 
@@ -233,11 +233,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Registered all 13 standalone `MainWindow` shortcuts (`F1`, `Alt+1..8`, `Ctrl+M`, `Alt+Left/Right`, `Ctrl+Shift+F`) in `ShortcutManager::initialize()` with `existing.isMenuAction = true` on synced `QAction`s.
   - Updated `TerminalDockWidget::eventFilter()`, `MainWindow::eventFilter()`, and `ShortcutManager::handleKeyPress()` to pass plain `Ctrl+A..Z` terminal control chords (`Ctrl+B`, `Ctrl+L`, `Ctrl+P`, `Ctrl+F`, `Ctrl+M`) directly to the terminal when focused, and updated `TerminalDockWidget::clearTerminal()` to send `"\x0c"` (`m_lastClearSentFormFeed = true`), verified by `TestMainWindowUI::testAltBGdbBreakpointRegisteredShortcutsAndTerminalCtrlChords`.
 
-- [ ] **[Medium] Synchronize execution PC highlights, breakpoints, inline variable ghosts, and theme reloads across all open tabs and split panes**:
-  - **Locations:** `src/ui/MainWindowDebugger.cpp:438`, `src/ui/MainWindowDebugger.cpp:490`, `src/ui/MainWindowExecution.cpp:352`, `src/ui/MainWindowExecution.cpp:421`, `src/ui/EditorTabManager.cpp:236-253`, `src/ui/EditorTabManager.cpp:527-529`, `src/ui/MainWindowInspection.cpp:142-146`, `src/ui/MainWindowPerspectives.cpp:223-227`, `src/ui/MainWindowPerspectives.cpp:381`.
-  - **Symptom & Reproduction:** Pause Rank 0 in `fileA.cpp` and Rank 1 in `fileB.cpp` (or open a split editor), then click **Continue** or **Stop Session**: inactive tabs and the unfocused split pane keep a stale green execution arrow and green line highlight while running or idle. Similarly, inline variable ghost values and gutter breakpoint toggles only update one split pane, and switching themes updates only the active `sourceCodeView()`.
-  - **Root Cause:** Continue/stop/exit cleanup calls `highlightExecutionLine(-1)` only on `getSourceCodeView()`; `getSourceCodeViewForFile()` returns only the first matching view; `setInlineVariableValues()` targets only `currentSourceCodeView()`; and `propagateThemeToAllWidgets()` / `applyTypographySettings()` omit `rehighlightAllTabs()` (`m_secondaryEditorView`).
-  - **Remediation Plan:** Add `EditorTabManager::clearAllExecutionLines()` and multi-view file lookup (`viewsForFile(path)`) so PC highlights, inline variable ghosts, breakpoint toggles, and `rehighlightAllTabs()` update all primary tabs and `m_secondaryEditorView` uniformly.
+- [x] **[Medium] Synchronize execution PC highlights, breakpoints, inline variable ghosts, and theme reloads across all open tabs and split panes** (Completed):
+  - Added `EditorTabManager::viewsForFile(const QString&)` and `EditorTabManager::clearAllExecutionLines()`, mirrored breakpoint and visual metadata edits across sibling split panes in `EditorTabManager::wireEditorView()`, and updated `setInlineVariableValues()` / `mergeInlineVariableValue()` to synchronize all views displaying the active file or execution line.
+  - Replaced single-view `highlightExecutionLine(-1)`, `getSourceCodeViewForFile()`, and `reloadStyle()` calls across `MainWindowDebugger.cpp`, `MainWindowExecution.cpp`, `MainWindowInspection.cpp`, `MainWindowLifecycle.cpp`, `MainWindowNavigation.cpp`, and `MainWindowPerspectives.cpp` with `clearAllExecutionLines()`, `viewsForFile(...)`, and `rehighlightAllTabs()`, verified by `TestMainWindowUI::testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync`.
 
 - [ ] **[Medium] Clear stale `DifferentialGrid` rows, exited-session inspection views, and `VariablesDockWidget::m_lastRankStates` across session transitions**:
   - **Locations:** `src/ui/MainWindowCohesion.cpp:505-513`, `src/ui/widgets/DifferentialGrid.cpp:308-369`, `src/ui/MainWindowExecution.cpp:416-429`, `src/ui/docks/VariablesDockWidget.cpp:110-137`, `src/ui/docks/VariablesDockWidget.cpp:524-531`.

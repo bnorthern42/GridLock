@@ -244,8 +244,8 @@ void MainWindow::loadSession() {
             const int line = parts[1].toInt();
             m_persistentBreakpoints[file].insert(line);
             if (m_editorTabManager) {
-                if (auto* view = m_editorTabManager->getSourceCodeViewForFile(file)) {
-                    view->setBreakpoints(m_persistentBreakpoints[file]);
+                for (SourceCodeView* view : m_editorTabManager->viewsForFile(file)) {
+                    if (view) view->setBreakpoints(m_persistentBreakpoints[file]);
                 }
             }
             if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
@@ -308,8 +308,8 @@ void MainWindow::rebuildRecentSessionsMenu() {
                 if (p.size() != 2) continue;
                 m_persistentBreakpoints[p[0]].insert(p[1].toInt());
                 if (m_editorTabManager) {
-                    if (auto* v = m_editorTabManager->getSourceCodeViewForFile(p[0])) {
-                        v->setBreakpoints(m_persistentBreakpoints[p[0]]);
+                    for (SourceCodeView* v : m_editorTabManager->viewsForFile(p[0])) {
+                        if (v) v->setBreakpoints(m_persistentBreakpoints[p[0]]);
                     }
                 }
             }
@@ -363,8 +363,8 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
         if (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0) {
             self->m_persistentBreakpoints = gridlock::core::ConfigManager::instance().getBreakpoints();
             if (self->m_editorTabManager) {
-                if (auto* view = self->m_editorTabManager->getSourceCodeViewForFile(absoluteFilePath)) {
-                    view->setBreakpoints(self->m_persistentBreakpoints[absoluteFilePath]);
+                for (SourceCodeView* view : self->m_editorTabManager->viewsForFile(absoluteFilePath)) {
+                    if (view) view->setBreakpoints(self->m_persistentBreakpoints[absoluteFilePath]);
                 }
             }
             if (self->m_coordinator) {

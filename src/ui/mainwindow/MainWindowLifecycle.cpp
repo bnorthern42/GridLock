@@ -225,11 +225,20 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             self->m_latestStates[rankId].currentFile = file; self->m_latestStates[rankId].currentLine = line;
             if (rankId != self->m_focusedRank || line <= 0) return;
             if (self->m_suppressExecutionTabSwitch || sameLoc) {
-                if (SourceCodeView* sv = (self->m_editorTabManager && !file.isEmpty()) ? self->m_editorTabManager->getSourceCodeViewForFile(file) : nullptr) sv->setExecutionLineOnly(line);
+                if (self->m_editorTabManager && !file.isEmpty()) {
+                    for (SourceCodeView* sv : self->m_editorTabManager->viewsForFile(file)) {
+                        if (sv) sv->setExecutionLineOnly(line);
+                    }
+                }
                 return;
             }
             SourceCodeView* view = (!file.isEmpty() && QFileInfo::exists(file) && self->m_editorTabManager) ? self->m_editorTabManager->openFile(file) : self->getSourceCodeView();
             if (view) { self->syncTabBreakpointMetadata(view); view->highlightExecutionLine(line); }
+            if (self->m_editorTabManager && !file.isEmpty()) {
+                for (SourceCodeView* sv : self->m_editorTabManager->viewsForFile(file)) {
+                    if (sv && sv != view) { self->syncTabBreakpointMetadata(sv); sv->setExecutionLineOnly(line); }
+                }
+            }
         });
         connect(m_coordinator, &IBackendCoordinator::rankStopped, this,
                 [self](int rankId, int, const QString&, const QString& file, int, const QString& func, uint64_t pc) {

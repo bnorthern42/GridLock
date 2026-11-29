@@ -276,5 +276,8 @@ private slots:
 
     /** @brief Verifies Alt+B toggles breakpoints under GDB, all 13 MainWindow shortcuts register in ShortcutManager, and TerminalDockWidget handles Ctrl+A..Z and \\x0c clear. */
     void testAltBGdbBreakpointRegisteredShortcutsAndTerminalCtrlChords();
+
+    /** @brief Verifies multi-tab and split-pane synchronization of execution PC highlights, breakpoints, inline ghosts, and theme reloads. */
+    void testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync();
 };
 

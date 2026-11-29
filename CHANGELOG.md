@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Synchronize Execution PC Highlights, Breakpoints, Inline Ghosts, & Theme Reloads Across All Tabs and Split Panes (`EditorTabManager.{hpp,cpp}`, `SourceCodeView.hpp`, `MainWindowDebugger.cpp`, `MainWindowExecution.cpp`, `MainWindowInspection.cpp`, `MainWindowLifecycle.cpp`, `MainWindowNavigation.cpp`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui_aux.cpp`, `docs/Stability-Audit.md`)**:
+  - Added `EditorTabManager::viewsForFile(const QString&)`, `EditorTabManager::clearAllExecutionLines()`, and `EditorTabManager::mergeInlineVariableValue(...)`, and mirrored breakpoint toggles and metadata changes across sibling primary/split views in `EditorTabManager::wireEditorView()`.
+  - Updated continue, stop, natural exit, disassembly fallback, and rank-stop handlers to clear or synchronize execution PC markers across all open tabs and `m_secondaryEditorView`, and routed `applyTypographySettings()` and `propagateThemeToAllWidgets()` through `EditorTabManager::rehighlightAllTabs()`.
+  - Added headless UI regression test `TestMainWindowUI::testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync`.
 - **Fix `Alt+B` Under GDB/DAP, Register All 13 `MainWindow` Shortcuts in `ShortcutManager`, & Pass `Ctrl+A..Z` Chords to `TerminalDockWidget` (`ShortcutManager.{hpp,cpp}`, `MainWindow.cpp`, `MainWindowCohesion.cpp`, `MainWindowBinaryNav.cpp`, `MainWindowLifecycle.cpp`, `TerminalDockWidget.cpp`, `tests/ui/test_ui_capture.cpp`, `docs/Stability-Audit.md`)**:
   - Routed `debug.toggle_breakpoint` (`Alt+B`) through `ShortcutManager::EditorToggleBreakpointHook` (`SourceCodeView::toggleBreakpoint(...)`) so `Alt+B` toggles the source gutter marker, persistent breakpoint store, and active GDB/DAP backend uniformly.
   - Registered all 13 standalone `MainWindow` shortcuts (`F1`, `Alt+1..8`, `Ctrl+M`, `Alt+Left/Right`, `Ctrl+Shift+F`) in `ShortcutManager` and marked synced menu `QAction` bindings with `isMenuAction = true`.

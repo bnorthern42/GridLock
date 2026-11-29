@@ -346,7 +346,8 @@ void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, con
     m_disassemblyView->setCurrentAddress(pcVal);
     m_disassemblyView->setActiveSteppingRank(rankId, pcVal);
     m_disassemblyView->raise();
-    if (SourceCodeView* sv = getSourceCodeView()) sv->highlightExecutionLine(-1);
+    if (m_editorTabManager) m_editorTabManager->clearAllExecutionLines();
+    else if (SourceCodeView* sv = getSourceCodeView()) sv->highlightExecutionLine(-1);
     const QString pcHex = QStringLiteral("0x%1").arg(pcVal, 0, 16);
     if (m_seekBar && m_seekBar->text() != pcHex) m_seekBar->setText(pcHex);
     const QString statusTag = (!funcName.isEmpty() && funcName != QLatin1String("??"))
@@ -399,8 +400,15 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
                     SourceCodeView* view = (QFileInfo::exists(state.currentFile) && m_editorTabManager)
                                                ? m_editorTabManager->openFile(state.currentFile) : getSourceCodeView();
                     if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); }
+                    if (m_editorTabManager) {
+                        for (SourceCodeView* sv : m_editorTabManager->viewsForFile(state.currentFile)) {
+                            if (sv && sv != view) { syncTabBreakpointMetadata(sv); sv->setExecutionLineOnly(state.currentLine); }
+                        }
+                    }
                 } else if (m_editorTabManager) {
-                    if (SourceCodeView* sv = m_editorTabManager->getSourceCodeViewForFile(state.currentFile)) sv->setExecutionLineOnly(state.currentLine);
+                    for (SourceCodeView* sv : m_editorTabManager->viewsForFile(state.currentFile)) {
+                        if (sv) sv->setExecutionLineOnly(state.currentLine);
+                    }
                 }
             }
         }
@@ -415,9 +423,9 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         if (allExited) {
             m_debugSessionActive = false; m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
             if (m_callStackDockWidget) m_callStackDockWidget->clearFrames();
-            if (m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
+            if (m_editorTabManager) { m_editorTabManager->clearInlineVariableValues(); m_editorTabManager->clearAllExecutionLines(); }
+            else if (SourceCodeView* sv = getSourceCodeView()) sv->highlightExecutionLine(-1);
             updateDebugToolbarState(); syncRankCountChrome(procCount);
-            if (SourceCodeView* sv = getSourceCodeView()) sv->highlightExecutionLine(-1);
             if (m_remoteAttachSession) {
                 const QString msg = QStringLiteral("[Remote Session] All %1 remote rank(s) exited cleanly.").arg(procCount);
                 if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, false);
@@ -479,6 +487,11 @@ void MainWindow::setFocusedRank(int rank) {
                 SourceCodeView* view = (QFileInfo::exists(state.currentFile) && m_editorTabManager)
                                            ? m_editorTabManager->openFile(state.currentFile) : getSourceCodeView();
                 if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); }
+                if (m_editorTabManager) {
+                    for (SourceCodeView* sv : m_editorTabManager->viewsForFile(state.currentFile)) {
+                        if (sv && sv != view) { syncTabBreakpointMetadata(sv); sv->setExecutionLineOnly(state.currentLine); }
+                    }
+                }
             }
         }
         if (m_differentialGrid) m_differentialGrid->setVariableData(target, state.variableWatches);

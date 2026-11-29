@@ -95,9 +95,35 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     view->installEventFilter(this);
     if (m_editorPluginMenuHook) view->setEditorPluginMenuHook(m_editorPluginMenuHook);
     if (m_breakpointPluginMenuHook) view->setBreakpointPluginMenuHook(m_breakpointPluginMenuHook);
+    auto syncSiblingBreakpoints = [this, view](const QString& file) {
+        if (!view) return;
+        const QString path = !file.isEmpty() ? file : view->property("absolutePath").toString();
+        for (SourceCodeView* sibling : viewsForFile(path)) {
+            if (sibling && sibling != view) {
+                sibling->setBreakpoints(view->breakpoints());
+                sibling->syncBreakpointMetadata(view->breakpointVisualInfoMap());
+            }
+        }
+    };
     connect(view, &SourceCodeView::toggleBreakpointRequested, this, &EditorTabManager::toggleBreakpointRequested);
-    connect(view, &SourceCodeView::breakpointToggled, this, &EditorTabManager::breakpointToggled);
-    connect(view, &SourceCodeView::rankBreakpointChanged, this, &EditorTabManager::rankBreakpointChanged);
+    connect(view, &SourceCodeView::breakpointToggled, this,
+            [this, syncSiblingBreakpoints](const QString& f, int ln, bool isSet, const QString& cond) {
+                syncSiblingBreakpoints(f);
+                emit breakpointToggled(f, ln, isSet, cond);
+            });
+    connect(view, &SourceCodeView::rankBreakpointChanged, this,
+            [this, syncSiblingBreakpoints](const QString& f, int ln, bool isSet, int rf, const QString& cond) {
+                syncSiblingBreakpoints(f);
+                emit rankBreakpointChanged(f, ln, isSet, rf, cond);
+            });
+    connect(view, &SourceCodeView::breakpointOptionsChanged, this,
+            [syncSiblingBreakpoints](const QString& f, int, int, const QString&) { syncSiblingBreakpoints(f); });
+    connect(view, &SourceCodeView::breakpointEnabledToggled, this,
+            [syncSiblingBreakpoints](const QString& f, int, bool) { syncSiblingBreakpoints(f); });
+    connect(view, &SourceCodeView::temporaryBreakpointInserted, this,
+            [syncSiblingBreakpoints](const QString& f, int, const QString&, int) { syncSiblingBreakpoints(f); });
+    connect(view, &SourceCodeView::breakpointCommandsChanged, this,
+            [syncSiblingBreakpoints](const QString& f, int, const QStringList&) { syncSiblingBreakpoints(f); });
     connect(view, &SourceCodeView::hoverVariableRequested, this, &EditorTabManager::hoverVariableRequested);
     connect(view, &SourceCodeView::hideHoverTooltip, this, &EditorTabManager::hideHoverTooltip);
     connect(view, &SourceCodeView::pinVariableRequested, this, &EditorTabManager::pinVariableRequested);
@@ -234,6 +260,13 @@ SourceCodeView* EditorTabManager::currentSourceCodeView() const {
 }
 
 SourceCodeView* EditorTabManager::getSourceCodeViewForFile(const QString& filePath) const {
+    const QList<SourceCodeView*> matches = viewsForFile(filePath);
+    return matches.isEmpty() ? nullptr : matches.first();
+}
+
+QList<SourceCodeView*> EditorTabManager::viewsForFile(const QString& filePath) const {
+    QList<SourceCodeView*> views;
+    if (filePath.isEmpty()) return views;
     QString resolvedPath = filePath;
     if (!QFileInfo::exists(resolvedPath) && QFileInfo::exists(QStringLiteral("../") + filePath)) {
         resolvedPath = QStringLiteral("../") + filePath;
@@ -242,14 +275,34 @@ SourceCodeView* EditorTabManager::getSourceCodeViewForFile(const QString& filePa
     const QString absolutePath = !resolvedInfo.canonicalFilePath().isEmpty()
                                      ? resolvedInfo.canonicalFilePath()
                                      : resolvedInfo.absoluteFilePath();
-    if (m_openFiles.contains(absolutePath)) {
-        return m_openFiles[absolutePath];
+    auto matchesPath = [&](SourceCodeView* v) {
+        if (!v) return false;
+        const QString propPath = v->property("absolutePath").toString();
+        const QString curPath = v->currentFile();
+        return propPath == absolutePath || curPath == absolutePath || curPath == filePath ||
+               (!curPath.isEmpty() && QFileInfo(curPath).canonicalFilePath() == absolutePath);
+    };
+    if (m_openFiles.contains(absolutePath) && m_openFiles[absolutePath]) {
+        views.append(m_openFiles[absolutePath]);
     }
-    if (m_splitActive && m_secondaryEditorView &&
-        m_secondaryEditorView->property("absolutePath").toString() == absolutePath) {
-        return m_secondaryEditorView;
+    for (int i = 0; i < count(); ++i) {
+        auto* v = qobject_cast<SourceCodeView*>(widget(i));
+        if (matchesPath(v) && !views.contains(v)) views.append(v);
     }
-    return nullptr;
+    if (m_splitActive && matchesPath(m_secondaryEditorView) && !views.contains(m_secondaryEditorView)) {
+        views.append(m_secondaryEditorView);
+    }
+    return views;
+}
+
+void EditorTabManager::clearAllExecutionLines() {
+    for (int i = 0; i < count(); ++i) {
+        if (auto* v = qobject_cast<SourceCodeView*>(widget(i))) v->highlightExecutionLine(-1);
+    }
+    for (SourceCodeView* v : m_openFiles) {
+        if (v) v->highlightExecutionLine(-1);
+    }
+    if (m_secondaryEditorView) m_secondaryEditorView->highlightExecutionLine(-1);
 }
 
 void EditorTabManager::closeTabUnchecked(int index) {
@@ -551,7 +604,45 @@ void EditorTabManager::setPluginMenuHooks(EditorPluginMenuHook editorHook, Break
 }
 
 void EditorTabManager::setInlineVariableValues(const QMap<QString, QString>& varValues) {
-    if (auto* view = currentSourceCodeView()) view->setInlineVariableValues(varValues);
+    QSet<SourceCodeView*> updated;
+    if (auto* cur = currentSourceCodeView()) {
+        cur->setInlineVariableValues(varValues);
+        updated.insert(cur);
+        const QString path = cur->property("absolutePath").toString().isEmpty() ? cur->currentFile() : cur->property("absolutePath").toString();
+        for (SourceCodeView* v : viewsForFile(path)) {
+            if (v && !updated.contains(v)) {
+                v->setInlineVariableValues(varValues);
+                updated.insert(v);
+            }
+        }
+    }
+    for (SourceCodeView* v : openViews()) {
+        if (v && v->executionLine() > 0 && !updated.contains(v)) {
+            v->setInlineVariableValues(varValues);
+            updated.insert(v);
+        }
+    }
+}
+
+void EditorTabManager::mergeInlineVariableValue(const QString& key, const QString& val) {
+    QSet<SourceCodeView*> updated;
+    if (auto* cur = currentSourceCodeView()) {
+        cur->mergeInlineVariableValue(key, val);
+        updated.insert(cur);
+        const QString path = cur->property("absolutePath").toString().isEmpty() ? cur->currentFile() : cur->property("absolutePath").toString();
+        for (SourceCodeView* v : viewsForFile(path)) {
+            if (v && !updated.contains(v)) {
+                v->mergeInlineVariableValue(key, val);
+                updated.insert(v);
+            }
+        }
+    }
+    for (SourceCodeView* v : openViews()) {
+        if (v && v->executionLine() > 0 && !updated.contains(v)) {
+            v->mergeInlineVariableValue(key, val);
+            updated.insert(v);
+        }
+    }
 }
 
 void EditorTabManager::clearInlineVariableValues() {

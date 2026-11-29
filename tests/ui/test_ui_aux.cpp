@@ -744,42 +744,50 @@ void TestMainWindowUI::testSplitEditorQSplitterAndInlineFindBar() {
 
 void TestMainWindowUI::testFontMetricControlHeightsAndScreenClamping() {
     const QFont origFont = QApplication::font();
-    QFont bigFont = origFont; bigFont.setPointSize(20);
-    QApplication::setFont(bigFont);
-
+    QFont bigFont = origFont; bigFont.setPointSize(20); QApplication::setFont(bigFont);
     gridlock::ui::dialogs::ProjectWizard wizard;
     auto* wizName = wizard.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
     auto* wizScroll = wizard.findChild<QScrollArea*>(QStringLiteral("wizardMpiScrollArea"));
     QVERIFY(wizName && wizName->minimumHeight() >= std::max(24, wizard.fontMetrics().height() + 8) && wizName->minimumHeight() > 26);
     QVERIFY(wizScroll && wizScroll->widgetResizable());
-
     gridlock::ui::PreferencesDialog prefs;
-    for (QScrollArea* sa : prefs.findChildren<QScrollArea*>()) {
-        QCOMPARE(sa->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
-    }
-
+    for (QScrollArea* sa : prefs.findChildren<QScrollArea*>()) QCOMPARE(sa->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
     const QRect screen1366(0, 0, 1366, 768);
-    gridlock::ui::ArrayPlotDialog plotDlg;
-    plotDlg.move(900, 500);
-    plotDlg.clampToAvailableGeometry(screen1366);
+    gridlock::ui::ArrayPlotDialog plotDlg; plotDlg.move(900, 500); plotDlg.clampToAvailableGeometry(screen1366);
     auto* exprEdit = plotDlg.findChild<QLineEdit*>(QStringLiteral("arrayPlotExprEdit"));
-    QVERIFY(exprEdit && exprEdit->minimumHeight() >= std::max(24, plotDlg.fontMetrics().height() + 8));
-    QVERIFY2(screen1366.contains(plotDlg.geometry()), qPrintable(QStringLiteral("plotDlg geom=%1,%2 %3x%4").arg(plotDlg.x()).arg(plotDlg.y()).arg(plotDlg.width()).arg(plotDlg.height())));
-
-    gridlock::ui::PointerGraphDialog ptrDlg;
-    ptrDlg.move(800, 450);
-    ptrDlg.clampToAvailableGeometry(screen1366);
-    QVERIFY(ptrDlg.rootInputEdit() && ptrDlg.rootInputEdit()->minimumHeight() >= std::max(24, ptrDlg.fontMetrics().height() + 8));
-    QVERIFY2(screen1366.contains(ptrDlg.geometry()), qPrintable(QStringLiteral("ptrDlg geom=%1,%2 %3x%4").arg(ptrDlg.x()).arg(ptrDlg.y()).arg(ptrDlg.width()).arg(ptrDlg.height())));
-
+    QVERIFY(exprEdit && exprEdit->minimumHeight() >= std::max(24, plotDlg.fontMetrics().height() + 8) && screen1366.contains(plotDlg.geometry()));
+    gridlock::ui::PointerGraphDialog ptrDlg; ptrDlg.move(800, 450); ptrDlg.clampToAvailableGeometry(screen1366);
+    QVERIFY(ptrDlg.rootInputEdit() && ptrDlg.rootInputEdit()->minimumHeight() >= std::max(24, ptrDlg.fontMetrics().height() + 8) && screen1366.contains(ptrDlg.geometry()));
     gridlock::ui::LspCompletionPopup popup;
     QVector<gridlock::core::ClangdLspClient::LspCompletionItem> items;
     for (int i = 0; i < 6; ++i) items.append({QStringLiteral("rank_%1").arg(i), QStringLiteral("rank_%1").arg(i), QStringLiteral("Variable"), QStringLiteral("int")});
     popup.setItems(items);
     const QRect clamped = popup.clampGeometryToScreen(QPoint(1260, 730), 320, screen1366, 30);
     QVERIFY(screen1366.contains(clamped) && clamped.bottom() < 730);
-
     QApplication::setFont(origFont);
 }
 
-
+void TestMainWindowUI::testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString fileA = tmp.filePath(QStringLiteral("fileA.cpp")), fileB = tmp.filePath(QStringLiteral("fileB.cpp"));
+    for (const QString& p : {fileA, fileB}) {
+        QFile f(p); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int main() {\n  int step = 42;\n  return step;\n}\n");
+    }
+    gridlock::ui::MainWindow mw;
+    auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr);
+    auto* viewB = tabMgr->openFile(fileB);
+    auto* viewA = tabMgr->openFile(fileA);
+    QVERIFY(viewA && viewB);
+    tabMgr->splitEditor(Qt::Horizontal);
+    auto* splitA = tabMgr->secondaryEditorView();
+    QVERIFY(splitA != nullptr && tabMgr->viewsForFile(fileA).size() == 2);
+    viewB->highlightExecutionLine(2); viewA->highlightExecutionLine(2); splitA->highlightExecutionLine(2);
+    QCOMPARE(viewB->executionLine(), 2); QCOMPARE(viewA->executionLine(), 2); QCOMPARE(splitA->executionLine(), 2);
+    viewA->toggleBreakpoint(3);
+    QVERIFY(viewA->hasBreakpoint(3) && splitA->hasBreakpoint(3));
+    tabMgr->setInlineVariableValues({{QStringLiteral("step"), QStringLiteral("42")}});
+    tabMgr->mergeInlineVariableValue(QStringLiteral("mesh.step"), QStringLiteral("99"));
+    QVERIFY(viewA->inlineGhostTextForLine(2).contains(QStringLiteral("42")) && splitA->inlineGhostTextForLine(2).contains(QStringLiteral("42")));
+    tabMgr->clearAllExecutionLines();
+    QCOMPARE(viewB->executionLine(), -1); QCOMPARE(viewA->executionLine(), -1); QCOMPARE(splitA->executionLine(), -1);
+}

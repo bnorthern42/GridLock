@@ -223,11 +223,7 @@ void MainWindow::applyTypographySettings(const QString& uiFamily, int uiSize,
   s.sync();
 
   gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
-  if (m_editorTabManager) {
-    for (int i = 0; i < m_editorTabManager->count(); ++i) {
-      if (auto* view = qobject_cast<SourceCodeView*>(m_editorTabManager->widget(i))) view->reloadStyle();
-    }
-  }
+  if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
   if (m_disassemblyView) m_disassemblyView->reloadStyle();
   if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
 }
@@ -381,7 +377,8 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_differentialGrid) m_differentialGrid->reloadStyle();
   if (m_serverRackView) m_serverRackView->reloadStyle();
   if (m_disassemblyView) m_disassemblyView->reloadStyle();
-  if (sourceCodeView()) sourceCodeView()->reloadStyle();
+  if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
+  else if (sourceCodeView()) sourceCodeView()->reloadStyle();
   if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
   if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
   if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();

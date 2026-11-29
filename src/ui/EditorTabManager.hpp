@@ -79,6 +79,14 @@ public:
      */
     SourceCodeView* getSourceCodeViewForFile(const QString& filePath) const;
 
+    /**
+     * @brief Returns all open SourceCodeView instances (across primary tabs and the active split pane) displaying @p filePath.
+     */
+    QList<SourceCodeView*> viewsForFile(const QString& filePath) const;
+
+    /** @brief Clears the execution PC highlight (`highlightExecutionLine(-1)`) across all open tabs and split panes. */
+    void clearAllExecutionLines();
+
     /** @brief Closes and deallocates all open primary tabs and collapses any active split. */
     void clearAllTabs();
 
@@ -133,8 +141,11 @@ public:
     /** @brief Returns the secondary `SourceCodeView` when a split is active, or nullptr otherwise. */
     SourceCodeView* secondaryEditorView() const { return m_splitActive ? m_secondaryEditorView : nullptr; }
 
-    /** @brief Updates inline variable ghost values on the active SourceCodeView. */
+    /** @brief Updates inline variable ghost values across all open views displaying the active file or execution line. */
     void setInlineVariableValues(const QMap<QString, QString>& varValues);
+
+    /** @brief Merges a single resolved inline variable ghost value across all open views displaying the active file or execution line. */
+    void mergeInlineVariableValue(const QString& key, const QString& val);
 
     /** @brief Clears inline variable ghost values across all open SourceCodeView panes. */
     void clearInlineVariableValues();
