@@ -9,6 +9,7 @@
 
 #include "MpiDiagnosticsWidget.hpp"
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 #include "MpiNetworkLogWidget.hpp"
 #include <QAbstractItemView>
 #include <QColor>
@@ -43,18 +44,11 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Unified 26px #21252b header strip displaying telemetry, inline mode pills, cycle badge, and filter box.
-    QWidget* headerBar = new QWidget(this);
-    headerBar->setObjectName(QStringLiteral("mpiDiagnosticsHeaderBar"));
-    headerBar->setFixedHeight(26);
-    headerBar->setStyleSheet(QStringLiteral(
-        "#mpiDiagnosticsHeaderBar { background: #21252b; border-bottom: 1px solid #2c313a; }"
-        "#mpiDiagnosticsHeaderBar QLabel { color: #abb2bf; font-family: 'JetBrains Mono', monospace; "
-        "font-size: 11px; font-weight: 600; }"
-        "#mpiDiagnosticsHeaderBar QPushButton { background: #1e222a; color: #9da5b4; border: 1px solid #2c313a; "
-        "border-radius: 2px; padding: 0px 8px; font-size: 10px; font-weight: 700; min-height: 20px; max-height: 20px; }"
-        "#mpiDiagnosticsHeaderBar QPushButton:hover { background: #282c34; color: #ffffff; border-color: #528bff; }"
-        "#mpiDiagnosticsHeaderBar QPushButton:checked { background: #2c313c; color: #61afef; border: 1px solid #528bff; }"));
+    // Unified 26px header strip displaying telemetry, inline mode pills, cycle badge, and filter box.
+    m_headerBar = new QWidget(this);
+    m_headerBar->setObjectName(QStringLiteral("mpiDiagnosticsHeaderBar"));
+    m_headerBar->setFixedHeight(26);
+    QWidget* headerBar = m_headerBar;
     QHBoxLayout* headerLayout = new QHBoxLayout(headerBar);
     headerLayout->setContentsMargins(6, 2, 6, 2);
     headerLayout->setSpacing(6);
@@ -78,9 +72,6 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     // Status pill badge indicating whether a circular wait-for cycle is currently active.
     m_statusBadge = new QLabel(QStringLiteral("STATUS: NO CYCLE"), headerBar);
     m_statusBadge->setObjectName(QStringLiteral("mpiDeadlockStatusBadge"));
-    m_statusBadge->setStyleSheet(QStringLiteral(
-        "color: #4ec9b0; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; "
-        "padding: 1px 6px; background: #1b2a2f; border: 1px solid #2c4a52; border-radius: 2px;"));
     headerLayout->addWidget(m_statusBadge);
     headerLayout->addStretch(1);
 
@@ -142,9 +133,6 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     m_deadlockList->setObjectName(QStringLiteral("mpiDeadlockList"));
     m_deadlockList->setFrameShape(QFrame::NoFrame);
     m_deadlockList->setMaximumHeight(56);
-    m_deadlockList->setStyleSheet(QStringLiteral(
-        "QListWidget#mpiDeadlockList { background: #16181d; color: #d7dae0; border: none; "
-        "border-top: 1px solid #282c34; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 6px; }"));
 
     analyzerLayout->addWidget(m_rankWaitTable, 1);
     analyzerLayout->addWidget(m_deadlockList);
@@ -186,6 +174,50 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
         }
     });
     connect(m_filterEdit, &QLineEdit::textChanged, this, &MpiDiagnosticsWidget::filterRankTable);
+    reloadStyle();
+}
+
+void MpiDiagnosticsWidget::applyStatusBadgeStyle(bool alertActive) {
+    m_hasActiveDeadlock = alertActive;
+    if (!m_statusBadge) return;
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (alertActive) {
+        m_statusBadge->setStyleSheet(pal.isDark
+            ? QStringLiteral("color: #f44747; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; padding: 1px 6px; background: #331c1f; border: 1px solid #6b2a30; border-radius: 2px;")
+            : QStringLiteral("color: #b42318; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; padding: 1px 6px; background: #feeceb; border: 1px solid #f5b5b0; border-radius: 2px;"));
+    } else {
+        m_statusBadge->setStyleSheet(pal.isDark
+            ? QStringLiteral("color: #4ec9b0; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; padding: 1px 6px; background: #1b2a2f; border: 1px solid #2c4a52; border-radius: 2px;")
+            : QStringLiteral("color: #0f766e; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; padding: 1px 6px; background: #e6f4f1; border: 1px solid #99d5c9; border-radius: 2px;"));
+    }
+}
+
+void MpiDiagnosticsWidget::reloadStyle() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (m_headerBar) {
+        m_headerBar->setStyleSheet(QStringLiteral(
+            "#mpiDiagnosticsHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
+            "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600; }"
+            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 8px; font-size: 10px; font-weight: 700; min-height: 20px; max-height: 20px; }"
+            "#mpiDiagnosticsHeaderBar QPushButton:hover { background-color: %2; color: %3; border-color: %5; }"
+            "#mpiDiagnosticsHeaderBar QPushButton:checked { background-color: %4; color: %5; border: 1px solid %5; }")
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));
+    }
+    if (m_deadlockList) {
+        m_deadlockList->setStyleSheet(QStringLiteral(
+            "QListWidget#mpiDeadlockList { background-color: %1; color: %2; border: none; border-top: 1px solid %3; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 6px; }")
+                                          .arg(pal.canvasHex, pal.textHex, pal.borderHex));
+    }
+    if (m_rankWaitTable) {
+        m_rankWaitTable->setStyleSheet(QStringLiteral(
+            "QTableWidget#mpiRankWaitTable { background-color: %1; color: %2; gridline-color: %3; border: none; }"
+            "QTableWidget#mpiRankWaitTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; }")
+                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex));
+    }
+    applyStatusBadgeStyle(m_hasActiveDeadlock);
+    if (m_networkLogWidget) m_networkLogWidget->reloadStyle();
 }
 
 /**
@@ -201,9 +233,7 @@ void MpiDiagnosticsWidget::clear() {
     }
     if (m_statusBadge) {
         m_statusBadge->setText(QStringLiteral("STATUS: NO CYCLE"));
-        m_statusBadge->setStyleSheet(QStringLiteral(
-            "color: #4ec9b0; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; "
-            "padding: 1px 6px; background: #1b2a2f; border: 1px solid #2c4a52; border-radius: 2px;"));
+        applyStatusBadgeStyle(false);
     }
 }
 
@@ -287,9 +317,7 @@ void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
     // Reset header status pill to green NO CYCLE state when starting a fresh live session.
     if (m_statusBadge) {
         m_statusBadge->setText(QStringLiteral("STATUS: NO CYCLE"));
-        m_statusBadge->setStyleSheet(QStringLiteral(
-            "color: #4ec9b0; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; "
-            "padding: 1px 6px; background: #1b2a2f; border: 1px solid #2c4a52; border-radius: 2px;"));
+        applyStatusBadgeStyle(false);
     }
     if (!m_rankWaitTable) {
         return;
@@ -490,9 +518,7 @@ void MpiDiagnosticsWidget::onDeadlockDetected(const gridlock::core::DeadlockInfo
         m_statusBadge->setText(info.isCollectiveMismatch
                                    ? QStringLiteral("STATUS: COLL DIVERGENCE")
                                    : QStringLiteral("STATUS: CYCLE DETECTED"));
-        m_statusBadge->setStyleSheet(QStringLiteral(
-            "color: #f44747; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; "
-            "padding: 1px 6px; background: #331c1f; border: 1px solid #6b2a30; border-radius: 2px;"));
+        applyStatusBadgeStyle(true);
     }
 
     // Update or append the corresponding row in m_rankWaitTable while preserving live PID text.
@@ -551,9 +577,7 @@ void MpiDiagnosticsWidget::onRankCleared(int rankId) {
     // Restore green NO CYCLE badge once all rank deadlock/divergence alerts have cleared.
     if (m_deadlockList && m_deadlockList->count() == 0 && m_statusBadge) {
         m_statusBadge->setText(QStringLiteral("STATUS: NO CYCLE"));
-        m_statusBadge->setStyleSheet(QStringLiteral(
-            "color: #4ec9b0; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; "
-            "padding: 1px 6px; background: #1b2a2f; border: 1px solid #2c4a52; border-radius: 2px;"));
+        applyStatusBadgeStyle(false);
     }
 }
 

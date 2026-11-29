@@ -34,6 +34,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../EditorTabManager.hpp"
+#include "../GdbConsoleWidget.hpp"
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
 #include "../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
@@ -50,6 +51,8 @@
 #include "../widgets/HpcConsoleWidget.hpp"
 #include "../widgets/MpiDiagnosticsWidget.hpp"
 #include "../widgets/ProjectExplorerWidget.hpp"
+#include "../widgets/ReferenceManualWidget.hpp"
+#include "../widgets/SpackManager.hpp"
 
 namespace gridlock::ui {
 
@@ -380,6 +383,16 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_disassemblyView) m_disassemblyView->reloadStyle();
   if (sourceCodeView()) sourceCodeView()->reloadStyle();
   if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
+  if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
+  if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();
+  if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();
+  if (m_referenceManualWidget) m_referenceManualWidget->reloadStyle();
+  if (m_spackManager) {
+    m_spackManager->setStyleSheet(QStringLiteral(
+        "#HpcConsoleDock { background-color: %1; } #HpcConsoleDock QLabel { color: %2; font-size: 10px; font-weight: 700; padding: 0px 4px; }"
+        "#HpcConsoleDock QTableWidget, #HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 4px; }")
+                                      .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex));
+  }
 }
 
 /** @brief Verifies that all chrome toolbars, ribbons, and dock headers align with the active theme. */

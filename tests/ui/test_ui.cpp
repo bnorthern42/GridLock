@@ -42,6 +42,7 @@
 #include <QTextLayout>
 #include <QToolBar>
 #include <QTreeView>
+#include <cmath>
 #include <cstring>
 #include <QtTest/QtTest>
 
@@ -63,11 +64,16 @@
 #include "../../src/ui/tutorial/TutorialDialog.hpp"
 #include "../../src/ui/views/DisassemblyView.hpp"
 #include "../../src/ui/views/MemView.hpp"
+#include "../../src/ui/views/MemoryProfilerWidget.hpp"
 #include "../../src/ui/views/RegisterView.hpp"
 #include "../../src/ui/views/ServerRackView.hpp"
 #include "../../src/ui/views/SourceCodeView.hpp"
 #include "../../src/ui/widgets/DifferentialGrid.hpp"
+#include "../../src/ui/widgets/ExpressionEvaluatorWidget.hpp"
 #include "../../src/ui/widgets/FileIconProvider.hpp"
+#include "../../src/ui/widgets/MpiDiagnosticsWidget.hpp"
+#include "../../src/ui/widgets/MpiNetworkLogWidget.hpp"
+#include "../../src/ui/widgets/ReferenceManualWidget.hpp"
 #include "../../src/ui/widgets/ProjectExplorerWidget.hpp"
 
 /**
@@ -683,6 +689,59 @@ void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
     mw.redockAllFloatingPanels();
     mw.setCoordinator(nullptr);
     mw.close();
+}
+
+void TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle() {
+    auto relLum = [](const QColor& c) -> double {
+        auto lin = [](double u) { return (u <= 0.03928) ? (u / 12.92) : std::pow((u + 0.055) / 1.055, 2.4); };
+        return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    auto contrast = [&](const QColor& a, const QColor& b) -> double {
+        const double l1 = relLum(a), l2 = relLum(b);
+        return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+    };
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString origTheme = tm.activeThemeId();
+    gridlock::ui::MpiNetworkLogWidget netLog(QStringLiteral("MPI Log"));
+    gridlock::ui::MpiDiagnosticsWidget mpiDiag;
+    gridlock::ui::GdbConsoleWidget gdbConsole;
+    gridlock::ui::ExpressionEvaluatorWidget exprEval;
+    gridlock::ui::ReferenceManualWidget refMan;
+    gridlock::ui::MemoryProfilerWidget memProf;
+    // Verify Q_INVOKABLE reloadStyle() is exposed on all six widgets.
+    for (QObject* obj : {static_cast<QObject*>(&netLog), static_cast<QObject*>(&mpiDiag), static_cast<QObject*>(&gdbConsole),
+                         static_cast<QObject*>(&exprEval), static_cast<QObject*>(&refMan), static_cast<QObject*>(&memProf)}) {
+        QVERIFY2(obj->metaObject()->indexOfMethod("reloadStyle()") >= 0, obj->metaObject()->className());
+    }
+    netLog.insertStructuredRow(QStringLiteral("00:00.001"), QStringLiteral("Rank 0"), QStringLiteral("Rank 1"),
+                               QStringLiteral("MPI_Send"), QStringLiteral("Tag=0"), QStringLiteral("64 B"), false);
+    netLog.insertStructuredRow(QStringLiteral("00:00.002"), QStringLiteral("Rank 1"), QStringLiteral("ALL"),
+                               QStringLiteral("DEADLOCK"), QStringLiteral("MPI_COMM_WORLD"), QStringLiteral("-"), true);
+    for (const QString& themeId : {QStringLiteral("daylight_light"), QStringLiteral("catppuccin_latte")}) {
+        tm.applyTheme(themeId, false);
+        for (QObject* obj : {static_cast<QObject*>(&netLog), static_cast<QObject*>(&mpiDiag), static_cast<QObject*>(&gdbConsole),
+                             static_cast<QObject*>(&exprEval), static_cast<QObject*>(&refMan), static_cast<QObject*>(&memProf)}) {
+            QVERIFY(QMetaObject::invokeMethod(obj, "reloadStyle", Qt::DirectConnection));
+        }
+        const auto pal = tm.paletteForTheme(themeId);
+        const QColor bg(pal.canvasHex);
+        auto* tbl = netLog.findChild<QTableWidget*>(QStringLiteral("mpiNetworkLogTable"));
+        QVERIFY(tbl && tbl->rowCount() >= 2);
+        for (int r = 0; r < 2; ++r) {
+            for (int c = 0; c < tbl->columnCount(); ++c) {
+                const double ratio = contrast(tbl->item(r, c)->foreground().color(), bg);
+                QVERIFY2(ratio >= 4.5, qPrintable(QStringLiteral("%1 r%2c%3 ratio=%4").arg(themeId).arg(r).arg(c).arg(ratio)));
+            }
+        }
+        for (auto* w : {gdbConsole.findChild<QWidget*>(QStringLiteral("gdbConsoleHeaderBar")),
+                        exprEval.findChild<QWidget*>(QStringLiteral("evaluatorHeaderBar")),
+                        mpiDiag.findChild<QWidget*>(QStringLiteral("mpiDiagnosticsHeaderBar")),
+                        refMan.findChild<QWidget*>(QStringLiteral("refManualHeaderBar"))}) {
+            QVERIFY(w && !w->styleSheet().contains(QStringLiteral("#21252b"), Qt::CaseInsensitive) &&
+                    !w->styleSheet().contains(QStringLiteral("#16181d"), Qt::CaseInsensitive));
+        }
+    }
+    tm.applyTheme(origTheme.isEmpty() ? QStringLiteral("gridlock_slate") : origTheme, false);
 }
 
 QTEST_MAIN(TestMainWindowUI)

@@ -85,6 +85,9 @@ public:
      */
     void clear();
 
+    /** @brief Re-applies active ThemeManager colors to header chrome, table, and log rows. */
+    Q_INVOKABLE void reloadStyle();
+
     /**
      * @brief Inserts a structured 6-column row into the MPI traffic table.
      * @param timestamp Event timestamp string (e.g., "12:00:01.042").
@@ -110,6 +113,10 @@ private:
      */
     void applyTrafficFilter();
 
+    QColor foregroundForColumn(int col, bool isError) const;
+
+    /// Top 26px filter and direction control strip.
+    QWidget* m_headerBar = nullptr;
     /// Substring filter input for rank, primitive, tag, or communicator.
     QLineEdit* m_filterEdit = nullptr;
     /// Traffic direction filter selector (All Traffic, Point-to-Point, Collectives).

@@ -11,6 +11,7 @@
 #include "ReferenceManualWidget.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/DocsetManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 
 #include <QColor>
 #include <QDebug>
@@ -74,11 +75,6 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent)
     m_resultsList = new QListWidget(leftWidget);
     m_resultsList->setObjectName(QStringLiteral("docsetResultsList"));
     m_resultsList->setFrameShape(QFrame::NoFrame);
-    m_resultsList->setStyleSheet(QStringLiteral(
-        "QListWidget#docsetResultsList { background: #1b1e24; color: #abb2bf; border: none; "
-        "border-right: 1px solid #282c34; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
-        "QListWidget#docsetResultsList::item { padding: 3px 8px; min-height: 20px; }"
-        "QListWidget#docsetResultsList::item:selected { background: #264f78; color: #ffffff; }"));
 
     leftLayout->addWidget(m_resultsList, 1);
 
@@ -88,15 +84,7 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent)
     m_textBrowser->setFrameShape(QFrame::NoFrame);
     m_textBrowser->setOpenExternalLinks(true);
     m_textBrowser->setReadOnly(true);
-    m_textBrowser->setStyleSheet(QStringLiteral(
-        "QTextBrowser#docsetTextBrowser { background: #16181d; color: #d7dae0; border: none; }"));
-
-    // Configure high-contrast dark slate palette for document view.
-    QPalette pal = m_textBrowser->palette();
-    pal.setColor(QPalette::Base, QColor("#16181d"));
-    pal.setColor(QPalette::Text, QColor("#d7dae0"));
-    pal.setColor(QPalette::Link, QColor("#61afef"));
-    m_textBrowser->setPalette(pal);
+    reloadStyle();
 
     // Add widgets to splitter and allocate generous viewport to documentation.
     splitter->addWidget(leftWidget);
@@ -132,6 +120,30 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent)
  * @brief Default virtual destructor for DocsetViewerWidget.
  */
 DocsetViewerWidget::~DocsetViewerWidget() = default;
+
+void DocsetViewerWidget::reloadStyle() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (m_resultsList) {
+        const QString selText = pal.isDark ? QStringLiteral("#ffffff") : QStringLiteral("#ffffff");
+        m_resultsList->setStyleSheet(QStringLiteral(
+            "QListWidget#docsetResultsList { background-color: %1; color: %2; border: none; "
+            "border-right: 1px solid %3; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
+            "QListWidget#docsetResultsList::item { padding: 3px 8px; min-height: 20px; }"
+            "QListWidget#docsetResultsList::item:selected { background-color: %4; color: %5; }")
+                                         .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, selText));
+    }
+    if (m_textBrowser) {
+        m_textBrowser->setStyleSheet(QStringLiteral(
+            "QTextBrowser#docsetTextBrowser { background-color: %1; color: %2; border: none; }")
+                                         .arg(pal.canvasHex, pal.textHex));
+        QPalette qpal = m_textBrowser->palette();
+        qpal.setColor(QPalette::Base, QColor(pal.canvasHex));
+        qpal.setColor(QPalette::Text, QColor(pal.textHex));
+        qpal.setColor(QPalette::Link, QColor(pal.accentHex));
+        m_textBrowser->setPalette(qpal);
+    }
+}
 
 void DocsetViewerWidget::ensureDocsetsInitialized() {
     if (m_docsetsInitialized) return;
@@ -375,14 +387,13 @@ ManPageViewerWidget::ManPageViewerWidget(QWidget* parent)
     m_searchEdit->setPlaceholderText(QStringLiteral("Search Man Pages (e.g., MPI_Init, printf)..."));
     m_searchEdit->setFixedHeight(22);
 
-    // Read-only HTML documentation viewport with borderless dark-slate canvas.
+    // Read-only HTML documentation viewport with borderless canvas.
     m_textBrowser = new QTextBrowser(this);
     m_textBrowser->setObjectName(QStringLiteral("manPageTextBrowser"));
     m_textBrowser->setFrameShape(QFrame::NoFrame);
     m_textBrowser->setOpenExternalLinks(true);
     m_textBrowser->setReadOnly(true);
-    m_textBrowser->setStyleSheet(QStringLiteral(
-        "QTextBrowser#manPageTextBrowser { background: #16181d; color: #d7dae0; border: none; }"));
+    reloadStyle();
     m_textBrowser->setHtml(
         gridlock::core::DocsetManager::instance().lookupBuiltInManualHtml(QStringLiteral("MPI_Init")));
 
@@ -400,6 +411,16 @@ ManPageViewerWidget::ManPageViewerWidget(QWidget* parent)
  * @brief Default virtual destructor for ManPageViewerWidget.
  */
 ManPageViewerWidget::~ManPageViewerWidget() = default;
+
+void ManPageViewerWidget::reloadStyle() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (m_textBrowser) {
+        m_textBrowser->setStyleSheet(QStringLiteral(
+            "QTextBrowser#manPageTextBrowser { background-color: %1; color: %2; border: none; }")
+                                         .arg(pal.canvasHex, pal.textHex));
+    }
+}
 
 /**
  * @brief Spawns the system `man` utility with `-Thtml` flag asynchronously.
@@ -444,37 +465,20 @@ void ManPageViewerWidget::onProcessFinished(int exitCode,
 
     QString htmlOutput = m_process->readAllStandardOutput();
 
-    // Stylized dark-mode stylesheet customized for groff/mandoc HTML output.
-    const QString customCss = R"(
-<style>
-    body {
-        background-color: #16181d;
-        color: #d7dae0;
-        font-family: sans-serif;
-        padding: 12px 16px;
-    }
-    h1, h2, h3, h4 {
-        color: #61afef;
-        font-weight: bold;
-    }
-    a {
-        color: #c678dd;
-        text-decoration: none;
-    }
-    pre, code, tt {
-        background-color: #1e222a;
-        border-left: 3px solid #528bff;
-        font-family: 'JetBrains Mono', monospace;
-        padding: 6px;
-        display: block;
-        margin: 8px 0;
-        white-space: pre-wrap;
-    }
-    b, strong {
-        color: #e5c07b;
-    }
-</style>
-)";
+    // Theme-aware stylesheet customized for groff/mandoc HTML output.
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QString headingColor = pal.isDark ? QStringLiteral("#61afef") : QStringLiteral("#0550ae");
+    const QString strongColor = pal.isDark ? QStringLiteral("#e5c07b") : QStringLiteral("#9a6700");
+    const QString customCss = QStringLiteral(
+        "<style>"
+        "body { background-color: %1; color: %2; font-family: sans-serif; padding: 12px 16px; }"
+        "h1, h2, h3, h4 { color: %3; font-weight: bold; }"
+        "a { color: %4; text-decoration: none; }"
+        "pre, code, tt { background-color: %5; border-left: 3px solid %4; font-family: 'JetBrains Mono', monospace; padding: 6px; display: block; margin: 8px 0; white-space: pre-wrap; }"
+        "b, strong { color: %6; }"
+        "</style>")
+                                  .arg(pal.canvasHex, pal.textHex, headingColor, pal.accentHex, pal.headerHex, strongColor);
 
     // Inject stylesheet into <head> or prepend.
     if (htmlOutput.contains("</head>")) {
@@ -514,18 +518,10 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent)
     m_stackedWidget->addWidget(m_docsetViewer);
     m_stackedWidget->addWidget(m_manPageViewer);
 
-    // Single 26px #21252b top control bar housing mode toggles, docset selector, quick topics, and search input.
+    // Single 26px top control bar housing mode toggles, docset selector, quick topics, and search input.
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("refManualHeaderBar"));
     m_headerBar->setFixedHeight(26);
-    m_headerBar->setStyleSheet(QStringLiteral(
-        "#refManualHeaderBar { background: #21252b; border-bottom: 1px solid #2c313a; }"
-        "#refManualHeaderBar QLabel { color: #abb2bf; font-size: 10px; font-weight: 600; }"
-        "#refManualHeaderBar QPushButton { min-height: 18px; max-height: 20px; padding: 1px 8px; "
-        "background: #252932; color: #abb2bf; border: 1px solid #323844; border-radius: 2px; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600; }"
-        "#refManualHeaderBar QPushButton:hover { background: #2c323d; border: 1px solid #528bff; color: #ffffff; }"
-        "#refManualHeaderBar QPushButton:checked { background: #2c3444; border: 1px solid #528bff; color: #ffffff; }"));
 
     auto* headerLayout = new QHBoxLayout(m_headerBar);
     headerLayout->setContentsMargins(6, 2, 6, 2);
@@ -620,6 +616,25 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent)
     QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int savedIndex = settings.value("ui/reference_manual_tab", 0).toInt();
     setModeIndex(savedIndex == 1 ? 1 : 0);
+    reloadStyle();
+}
+
+void ReferenceManualWidget::reloadStyle() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (m_headerBar) {
+        m_headerBar->setStyleSheet(QStringLiteral(
+            "#refManualHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
+            "#refManualHeaderBar QLabel { color: %3; font-size: 10px; font-weight: 600; }"
+            "#refManualHeaderBar QPushButton { min-height: 18px; max-height: 20px; padding: 1px 8px; "
+            "background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; "
+            "font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600; }"
+            "#refManualHeaderBar QPushButton:hover { background-color: %2; border: 1px solid %5; color: %3; }"
+            "#refManualHeaderBar QPushButton:checked { background-color: %4; border: 1px solid %5; color: %5; }")
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));
+    }
+    if (m_docsetViewer) m_docsetViewer->reloadStyle();
+    if (m_manPageViewer) m_manPageViewer->reloadStyle();
 }
 
 /**

@@ -7,6 +7,7 @@
  */
 
 #include "ExpressionEvaluatorWidget.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 
 #include <QFrame>
 #include <QHBoxLayout>
@@ -35,13 +36,10 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    // 1. Unified 26px #21252b top header strip: rank target selector, status badge, + Watch, and Clear.
+    // 1. Unified 26px top header strip: rank target selector, status badge, + Watch, and Clear.
     m_headerBar = new QWidget(content);
     m_headerBar->setObjectName(QStringLiteral("evaluatorHeaderBar"));
     m_headerBar->setFixedHeight(26);
-    m_headerBar->setStyleSheet(QStringLiteral(
-        "#evaluatorHeaderBar { background: #21252b; border-bottom: 1px solid #2c313a; }"
-        "#evaluatorHeaderBar QLabel { color: #abb2bf; font-size: 10px; font-weight: 700; }"));
 
     auto* headerLayout = new QHBoxLayout(m_headerBar);
     headerLayout->setContentsMargins(6, 2, 6, 2);
@@ -55,8 +53,8 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     m_rankCombo->addItem(QStringLiteral("Rank 0"), 0);
     m_rankCombo->addItem(QStringLiteral("Rank 1"), 1);
 
-    auto* statusBadge = new QLabel(QStringLiteral("DWARF / C++ EVALUATOR"), m_headerBar);
-    statusBadge->setStyleSheet(QStringLiteral("color: #7f848e; font-size: 10px; font-weight: 600;"));
+    m_statusBadge = new QLabel(QStringLiteral("DWARF / C++ EVALUATOR"), m_headerBar);
+    auto* statusBadge = m_statusBadge;
 
     // Compact "+ Watch" action button to promote tested expressions directly to DifferentialGrid.
     m_watchBtn = new QPushButton(QStringLiteral("+ Watch"), m_headerBar);
@@ -75,29 +73,23 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     headerLayout->addWidget(m_watchBtn);
     headerLayout->addWidget(m_clearBtn);
 
-    // 2. Flush read-only multi-line history log on #16181d dark-slate canvas.
+    // 2. Flush read-only multi-line history log.
     m_historyArea = new QPlainTextEdit(content);
     m_historyArea->setObjectName(QStringLiteral("evaluatorHistoryArea"));
     m_historyArea->setFrameShape(QFrame::NoFrame);
     m_historyArea->setReadOnly(true);
-    m_historyArea->setStyleSheet(QStringLiteral(
-        "QPlainTextEdit#evaluatorHistoryArea { background: #16181d; color: #d7dae0; border: none; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; }"));
 
-    // 3. Docked 26px #21252b bottom expression prompt bar with 'eval>' prefix and Evaluate button.
+    // 3. Docked 26px bottom expression prompt bar with 'eval>' prefix and Evaluate button.
     m_promptBar = new QWidget(content);
     m_promptBar->setObjectName(QStringLiteral("evaluatorPromptBar"));
     m_promptBar->setFixedHeight(26);
-    m_promptBar->setStyleSheet(QStringLiteral(
-        "#evaluatorPromptBar { background: #21252b; border-top: 1px solid #2c313a; }"));
 
     auto* inputLayout = new QHBoxLayout(m_promptBar);
     inputLayout->setContentsMargins(6, 2, 6, 2);
     inputLayout->setSpacing(6);
 
-    auto* promptLabel = new QLabel(QStringLiteral("eval>"), m_promptBar);
-    promptLabel->setStyleSheet(QStringLiteral(
-        "color: #528bff; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;"));
+    m_promptLabel = new QLabel(QStringLiteral("eval>"), m_promptBar);
+    auto* promptLabel = m_promptLabel;
 
     m_inputField = new QLineEdit(m_promptBar);
     m_inputField->setObjectName(QStringLiteral("evaluatorInputEdit"));
@@ -137,6 +129,38 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     m_batchFlushTimer->setSingleShot(true);
     m_batchFlushTimer->setInterval(1200);
     connect(m_batchFlushTimer, &QTimer::timeout, this, &ExpressionEvaluatorWidget::flushPendingMultiRankBatch);
+    reloadStyle();
+}
+
+void ExpressionEvaluatorWidget::reloadStyle() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (m_headerBar) {
+        m_headerBar->setStyleSheet(QStringLiteral(
+            "#evaluatorHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
+            "#evaluatorHeaderBar QLabel { color: %3; font-size: 10px; font-weight: 700; }")
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex));
+    }
+    if (m_statusBadge) {
+        m_statusBadge->setStyleSheet(QStringLiteral("color: %1; font-size: 10px; font-weight: 600;")
+                                         .arg(pal.isDark ? QStringLiteral("#9da5b4") : QStringLiteral("#57606a")));
+    }
+    if (m_historyArea) {
+        m_historyArea->setStyleSheet(QStringLiteral(
+            "QPlainTextEdit#evaluatorHistoryArea { background-color: %1; color: %2; border: none; "
+            "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; }")
+                                         .arg(pal.canvasHex, pal.textHex));
+    }
+    if (m_promptBar) {
+        m_promptBar->setStyleSheet(QStringLiteral(
+            "#evaluatorPromptBar { background-color: %1; border-top: 1px solid %2; }")
+                                       .arg(pal.headerHex, pal.borderHex));
+    }
+    if (m_promptLabel) {
+        m_promptLabel->setStyleSheet(QStringLiteral(
+            "color: %1; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;")
+                                         .arg(pal.accentHex));
+    }
 }
 
 int ExpressionEvaluatorWidget::headerBarHeight() const {

@@ -56,6 +56,9 @@ public:
      */
     bool hasCompactSingleRowHeader() const;
 
+    /** @brief Re-applies active ThemeManager colors to header chrome, badge, wait table, and network log. */
+    Q_INVOKABLE void reloadStyle();
+
 signals:
     /**
      * @brief Emitted when double-clicking a deadlock node to seek that rank's frame.
@@ -138,6 +141,12 @@ private slots:
     void filterRankTable(const QString& filterText);
 
 private:
+    void applyStatusBadgeStyle(bool alertActive);
+
+    /// Unified 26px top control strip.
+    QWidget* m_headerBar = nullptr;
+    /// Tracks whether the status pill is currently displaying a deadlock/divergence alert.
+    bool m_hasActiveDeadlock = false;
 
     /// Tab widget container (with hidden inner QTabBar for single-row header switching).
     QTabWidget* m_tabWidget = nullptr;

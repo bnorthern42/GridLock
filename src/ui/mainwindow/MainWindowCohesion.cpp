@@ -74,27 +74,12 @@ namespace gridlock::ui {
 void MainWindow::harmonizeBottomConsoleTabs() {
     if (!m_bottomTabs) return;
 
-    m_bottomTabs->setStyleSheet(QStringLiteral(
-        "QTabWidget::pane { border: 0px; margin: 0px; padding: 0px; background: #16181d; }"
-        "QTabBar { background: #181a1f; border-bottom: 1px solid #2c313a; }"
-        "QTabBar::tab { background: #181a1f; color: #9da5b4; padding: 3px 10px; min-height: 18px; max-height: 22px; border-right: 1px solid #282c34; border-bottom: 1px solid #2c313a; font-size: 11px; font-weight: 600; }"
-        "QTabBar::tab:selected { background: #21252b; color: #ffffff; border-bottom: 2px solid #528bff; }"
-        "QTabBar::tab:hover:!selected { background: #1e222a; color: #d7dae0; }"
-        "QLineEdit, QComboBox, QSpinBox { background: #141619; color: #d7dae0; border: 1px solid #323844; border-radius: 2px; padding: 0px 6px; min-height: 20px; max-height: 22px; font-size: 11px; }"
-        "QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #528bff; background: #1b1e24; }"
-        "QPushButton { background: #252932; color: #d7dae0; border: 1px solid #323844; border-radius: 2px; padding: 1px 8px; min-height: 20px; max-height: 22px; font-size: 10px; font-weight: 600; }"
-        "QPushButton:hover { background: #2c323d; border: 1px solid #528bff; color: #ffffff; }"
-        "QCheckBox { color: #abb2bf; font-size: 11px; font-weight: 600; spacing: 5px; }"
-        "QPlainTextEdit, QTextEdit, QTextBrowser, QListWidget { background: #16181d; color: #d7dae0; border: none; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"));
-
     // 1. Harmonize GdbConsoleWidget outer layout and control bar metrics.
     if (m_gdbConsoleWidget) {
         m_gdbConsoleWidget->setAttribute(Qt::WA_StyledBackground, true);
         m_gdbConsoleWidget->setContentsMargins(0, 0, 0, 0);
         if (QLayout* l = m_gdbConsoleWidget->layout()) { l->setContentsMargins(0, 0, 0, 0); l->setSpacing(0); }
-        m_gdbConsoleWidget->setStyleSheet(QStringLiteral(
-            "#GdbConsoleWidget { background: #16181d; } #gdbConsoleHeaderBar, #gdbConsolePromptBar { background: #21252b; border-bottom: 1px solid #2c313a; }"
-            "#GdbConsoleWidget QPlainTextEdit { background: #16181d; color: #d7dae0; border: none; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; }"));
+        m_gdbConsoleWidget->reloadStyle();
     }
 
     // 2. Harmonize SpackManager (HPC Console tab) outer layout and control bar metrics.
@@ -109,9 +94,6 @@ void MainWindow::harmonizeBottomConsoleTabs() {
                 }
             }
         }
-        m_spackManager->setStyleSheet(QStringLiteral(
-            "#HpcConsoleDock { background: #21252b; } #HpcConsoleDock QLabel { color: #abb2bf; font-size: 10px; font-weight: 700; padding: 0px 4px; }"
-            "#HpcConsoleDock QTableWidget, #HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background: #16181d; alternate-background-color: #1b1e24; color: #d7dae0; border: none; border-top: 1px solid #2c313a; border-bottom: 1px solid #2c313a; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 4px; }"));
     }
 
     // 3. Enforce zero-gutter outer margins, compact <= 22px controls, and borderless frames on all tabs.

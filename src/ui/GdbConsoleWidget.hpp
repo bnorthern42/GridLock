@@ -114,6 +114,9 @@ public:
     /** @brief Returns the `Tab` completion popup list widget (`#GdbCompletionPopup`). */
     QListWidget* completionPopup() const { return m_completionPopup; }
 
+    /** @brief Re-applies active ThemeManager colors to header, console viewport, popups, and prompt bar. */
+    Q_INVOKABLE void reloadStyle();
+
 public slots:
     /**
      * @brief Appends asynchronous output received from GDB for a rank.
@@ -184,6 +187,7 @@ private:
 
     QWidget* m_headerBar = nullptr;
     QWidget* m_promptBar = nullptr;
+    QLabel* m_promptLabel = nullptr;
     QLineEdit* m_filterEdit = nullptr;
     QPushButton* m_clearButton = nullptr;
     QPushButton* m_sendButton = nullptr;

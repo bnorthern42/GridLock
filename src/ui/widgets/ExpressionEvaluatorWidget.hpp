@@ -11,6 +11,7 @@
 
 #include <QComboBox>
 #include <QDockWidget>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMap>
 #include <QPlainTextEdit>
@@ -57,6 +58,9 @@ public:
     /** @brief Starts an All-Ranks batch expecting `appendResult()` replies for @p ranks. */
     void beginMultiRankEvaluation(const QString& expr, const QVector<int>& ranks);
 
+    /** @brief Re-applies active ThemeManager colors to header, history viewport, and prompt strip. */
+    Q_INVOKABLE void reloadStyle();
+
 public slots:
     /** @brief Appends evaluated expression results for @p rankId (or aggregates into an active All-Ranks batch). */
     void appendResult(int rankId, const QString& expr, const QString& result);
@@ -73,6 +77,8 @@ private:
 
     QWidget* m_headerBar = nullptr;
     QWidget* m_promptBar = nullptr;
+    QLabel* m_statusBadge = nullptr;
+    QLabel* m_promptLabel = nullptr;
     QComboBox* m_rankCombo = nullptr;
     QLineEdit* m_inputField = nullptr;
     QPushButton* m_evaluateBtn = nullptr;

@@ -120,7 +120,7 @@ class MemoryProfilerWidget : public QWidget {
   void clear();
 
   /// Re-applies active `ThemeManager` colors to controls, treemap canvas, and breakdown table.
-  void reloadStyle();
+  Q_INVOKABLE void reloadStyle();
 
   /// Computes a per-block fill color from the active palette scheme (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`).
   static QColor colorForEntry(int index, int totalCount, const MemoryProfileEntry& entry, const QString& scheme);

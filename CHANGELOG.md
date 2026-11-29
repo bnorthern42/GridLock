@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Resolve Light-Theme Contrast & Add `Q_INVOKABLE reloadStyle()` Across Console/Manual/Profiler Widgets (`MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget`, `MemoryProfilerWidget`, `MainWindowCohesion.cpp`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui.cpp`, `docs/Stability-Audit.md`)**:
+  - Removed hardcoded dark-slate `#16181d` / `#21252b` / `#1e222a` / `#d7dae0` widget stylesheets and resolved header, viewport, badge, and table cell colors dynamically from `ThemeManager::paletteForTheme(...)` so light themes (`daylight_light`, `catppuccin_latte`, `solarized_light`, `one_light`) maintain `>= 4.5:1` readability.
+  - Exposed `Q_INVOKABLE void reloadStyle()` on `MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget` (`DocsetViewerWidget` / `ManPageViewerWidget`), and `MemoryProfilerWidget`, and wired bottom-console style propagation in `MainWindow::propagateThemeToAllWidgets()`.
+  - Added headless UI regression test `TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle`.
 - **Preserve `.gridlock/workspace.toml`, Fix DAP `QtConcurrent` UAF / `MemView` Reentrancy, & Harden Slurm Staging + CI (`SessionManager`, `ConfigManager`, `DapCoordinator`, `MainWindowInspection`, `LocalSlurmBackend`, `tests/hpc/fixtures/`, `.github/workflows/ci.yml`, `docs/Stability-Audit.md`)**:
   - Updated `SessionManager::saveSession()` to parse and merge `[workspace]` keys into existing `.gridlock/workspace.toml` tables (preserving `[breakpoints]`, `[appearance]`, `[debugger]`, `[ui]`, and custom sections) and write atomically via `QSaveFile`, and upgraded `ConfigManager::saveGlobalConfig()` to `QSaveFile`.
   - Unified `behavior/confirm_quit` onto `ConfigManager::confirmQuitEnabled()` / `setConfirmQuitEnabled()` (`QSettings::IniFormat`) across `BehaviorSettingsPage`, `PreferencesDialog`, and `MainWindow::closeEvent()`.

@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `aeefa13` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 10 Completed (`[x]`) | 15 Open Items (`[ ]`)** (`1 High`, `12 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 45 Completed (`[x]`) | 18 Remaining (`[ ]`)**. `3` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `41f4efa` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 11 Completed (`[x]`) | 14 Open Items (`[ ]`)** (`1 High`, `11 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 46 Completed (`[x]`) | 17 Remaining (`[ ]`)**. `3` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **10 Completed (`[x]`) | 15 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **12 Medium**, **2 Low**).
+**Summary:** **11 Completed (`[x]`) | 14 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **11 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
 | **5.2 Docks, Tabs & Focus** | 0 | 4 | 0 | **4** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 2 | 0 | **2** |
-| **5.4 High-Rank UI Performance & Theme Polish** | 0 | 3 | 0 | **3** |
+| **5.4 High-Rank UI Performance & Theme Polish** | 0 | 2 | 0 | **2** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **1** | **12** | **2** | **15** |
+| **Total** | **1** | **11** | **2** | **14** |
 
 ---
 
@@ -293,11 +293,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Replaced `O((R * W)^2)` full-grid consensus rescans in `DifferentialGrid` (`src/ui/widgets/DifferentialGrid.{hpp,cpp}`) with `O(1)` column lookup (`m_colByName`) and incremental `QHash<QString, int>` frequency buckets (`ColumnStats`) per watch column, batching `setVariableData()` with `setUpdatesEnabled(false)` and `blockSignals(true)`.
   - Cached rank PCs incrementally in `ServerRackView` (`src/ui/views/ServerRackView.{hpp,cpp}`), guarded `doItemsLayout()` to visibility/count changes, coalesced `ranksUpdated` on a `16 ms` single-shot timer, added `16 ms` `scheduleCfgRebuild()` + unchanged/hidden skip + `static const` instruction regexes in `DisassemblyView` (`src/ui/views/DisassemblyView.{hpp,cpp}`, `DisassemblyAnalysis.cpp`, `DisassemblyViewActions.cpp`), and moved `defaultStartupDisassembly()` / `alignCfgViewportToActiveBlock()` into `DisassemblyView.cpp` (bringing `DisassemblyAnalysis.cpp` below `800` lines), verified by `TestMiParser::testHighRankDeadlockDeduplicationGridAndCfgCoalescing`.
 
-- [ ] **[Medium] Replace hardcoded dark-slate `setStyleSheet` overrides that cause unreadable light-theme contrast (`1.39:1`)**:
-  - **Locations:** `src/ui/widgets/MpiNetworkLogWidget.cpp:43-44,276-290`, `src/ui/widgets/MpiDiagnosticsWidget.cpp:50-57,81-83,145-147,204-206,289-291`, `src/ui/GdbConsoleWidget.cpp:88-90,131-166`, `src/ui/MainWindowCohesion.cpp:95-97,112-114`, `src/ui/widgets/ExpressionEvaluatorWidget.cpp:42-44,83-92`, `src/ui/widgets/ReferenceManualWidget.cpp:77-99`, `src/ui/MainWindowToolbar.cpp:190-194`, `src/ui/views/MemoryProfilerWidget.hpp:135`.
-  - **Symptom & Reproduction:** Switch to `Daylight Paper`, `Solarized Warm`, `Catppuccin Latte`, or `One Light`: `MpiNetworkLogWidget` renders `#d7dae0` light-gray text on a `#ffffff` white table (`1.39:1` contrast, unreadable), while `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget`, `MpiDiagnosticsWidget`, and the toolbar `Config` popover remain stuck with hardcoded `#16181d` / `#21252b` / `#1e222a` dark slabs.
-  - **Root Cause:** Widget-local `setStyleSheet(...)` calls with hardcoded dark hex literals override global `ThemeManager` QSS, none of those bottom-console widgets implements `Q_INVOKABLE void reloadStyle()`, and `MemoryProfilerWidget::reloadStyle()` is missing `Q_INVOKABLE`.
-  - **Remediation Plan:** Remove redundant hardcoded dark widget stylesheets already covered by `ThemeManager`, resolve dynamic cell/popover colors from `ThemeManager::paletteForTheme(tm.activeThemeId())`, and add `Q_INVOKABLE void reloadStyle()` across the console/manual widgets and `MemoryProfilerWidget`.
+- [x] **[Medium] Replace hardcoded dark-slate `setStyleSheet` overrides that cause unreadable light-theme contrast (`1.39:1`)** (Completed):
+  - Removed hardcoded dark hex overrides (`#16181d`, `#21252b`, `#1e222a`, `#d7dae0`) across `MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget` (`DocsetViewerWidget` / `ManPageViewerWidget`), and `MainWindow::harmonizeBottomConsoleTabs()`, resolving dynamic header/canvas/cell/badge colors from `ThemeManager::paletteForTheme(ThemeManager::instance().activeThemeId())`.
+  - Exposed `Q_INVOKABLE void reloadStyle()` on `MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget`, and `MemoryProfilerWidget` (wired into `MainWindow::propagateThemeToAllWidgets()`), verified for `>= 4.5:1` light-theme contrast by `TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle`.
 
 - [ ] **[Medium] Cap unbounded `GdbConsoleWidget::m_logs` retention and debounce full-history filter rebuilds**:
   - **Locations:** `src/ui/GdbConsoleWidget.hpp:218`, `src/ui/GdbConsoleWidget.cpp:274-338`, `src/ui/GdbConsoleWidget.cpp:690-727`.

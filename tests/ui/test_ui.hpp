@@ -258,5 +258,8 @@ private slots:
 
     /** @brief Verifies Cancel/reject rollback and Apply/OK staging across PreferencesDialog, ConditionalBreakpointDialog, and AttachProcessDialog. */
     void testDialogCancelRollbackAndApplyStaging();
+
+    /** @brief Verifies light-theme contrast (>= 4.5:1) in MpiNetworkLogWidget and Q_INVOKABLE reloadStyle() across console/manual/profiler widgets. */
+    void testLightThemeContrastAndConsoleReloadStyle();
 };
 

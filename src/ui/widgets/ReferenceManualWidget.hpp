@@ -77,6 +77,9 @@ public:
     /** @brief Returns true once Zeal docset discovery has run for this viewer. */
     bool isDocsetsInitialized() const { return m_docsetsInitialized; }
 
+    /** @brief Re-applies active ThemeManager colors to the docset results list and HTML reader. */
+    Q_INVOKABLE void reloadStyle();
+
 protected:
     /** @brief Triggers lazy docset discovery when the Reference Manual tab is first displayed. */
     void showEvent(QShowEvent* event) override;
@@ -128,6 +131,9 @@ public:
      * @return Pointer to the QLineEdit search input.
      */
     QLineEdit* searchEdit() const { return m_searchEdit; }
+
+    /** @brief Re-applies active ThemeManager colors to the man page browser. */
+    Q_INVOKABLE void reloadStyle();
 
 private slots:
     /**
@@ -191,6 +197,9 @@ public:
 
     /** @brief Returns true once Zeal docset discovery has run for the embedded DocsetViewerWidget. */
     bool isDocsetsInitialized() const { return m_docsetViewer && m_docsetViewer->isDocsetsInitialized(); }
+
+    /** @brief Re-applies active ThemeManager colors to the header bar and embedded docset/man viewers. */
+    Q_INVOKABLE void reloadStyle();
 
 protected:
     /** @brief Triggers lazy docset discovery when the Reference Manual tab is first displayed. */

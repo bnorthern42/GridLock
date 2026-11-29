@@ -8,6 +8,7 @@
  */
 
 #include "MpiNetworkLogWidget.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 
 #include <QAbstractItemView>
 #include <QColor>
@@ -36,12 +37,11 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Top 26px #21252b control strip hosting traffic filter, direction combo, and Clear button.
-    auto* headerBar = new QWidget(this);
-    headerBar->setObjectName(QStringLiteral("mpiNetworkLogHeaderBar"));
-    headerBar->setFixedHeight(26);
-    headerBar->setStyleSheet(QStringLiteral(
-        "#mpiNetworkLogHeaderBar { background: #21252b; border-bottom: 1px solid #2c313a; }"));
+    // Top 26px control strip hosting traffic filter, direction combo, and Clear button.
+    m_headerBar = new QWidget(this);
+    m_headerBar->setObjectName(QStringLiteral("mpiNetworkLogHeaderBar"));
+    m_headerBar->setFixedHeight(26);
+    auto* headerBar = m_headerBar;
 
     auto* headerLayout = new QHBoxLayout(headerBar);
     headerLayout->setContentsMargins(6, 2, 6, 2);
@@ -139,6 +139,7 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
                 if (m_filterDebounceTimer) m_filterDebounceTimer->start();
             });
     connect(m_clearBtn, &QPushButton::clicked, this, &MpiNetworkLogWidget::clearLogs);
+    reloadStyle();
 }
 
 /**
@@ -276,6 +277,39 @@ void MpiNetworkLogWidget::clear() {
  * @param payloadBytes Payload byte count or message summary.
  * @param isError True to style the row with alert red foreground accents.
  */
+QColor MpiNetworkLogWidget::foregroundForColumn(int col, bool isError) const {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (isError) return QColor(pal.isDark ? QStringLiteral("#e06c75") : QStringLiteral("#b42318"));
+    if (col == 3) return QColor(pal.isDark ? QStringLiteral("#61afef") : QStringLiteral("#0550ae"));
+    if (col == 1 || col == 2) return QColor(pal.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#0f766e"));
+    return QColor(pal.textHex);
+}
+
+void MpiNetworkLogWidget::reloadStyle() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (m_headerBar) {
+        m_headerBar->setStyleSheet(QStringLiteral(
+            "#mpiNetworkLogHeaderBar { background-color: %1; border-bottom: 1px solid %2; }")
+                                       .arg(pal.headerHex, pal.borderHex));
+    }
+    if (m_logTable) {
+        m_logTable->setStyleSheet(QStringLiteral(
+            "QTableWidget#mpiNetworkLogTable { background-color: %1; color: %2; gridline-color: %3; border: none; }"
+            "QTableWidget#mpiNetworkLogTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; }")
+                                      .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex));
+        for (int row = 0; row < m_logTable->rowCount(); ++row) {
+            const bool rowErr = m_logTable->item(row, 0) && m_logTable->item(row, 0)->data(Qt::UserRole).toBool();
+            for (int col = 0; col < m_logTable->columnCount(); ++col) {
+                if (QTableWidgetItem* item = m_logTable->item(row, col)) {
+                    item->setForeground(foregroundForColumn(col, rowErr));
+                }
+            }
+        }
+    }
+}
+
 void MpiNetworkLogWidget::insertStructuredRow(const QString& timestamp, const QString& srcRank,
                                               const QString& dstRank, const QString& primitive,
                                               const QString& tagComm, const QString& payloadBytes,
@@ -296,19 +330,12 @@ void MpiNetworkLogWidget::insertStructuredRow(const QString& timestamp, const QS
     const int row = m_logTable->rowCount();
     m_logTable->insertRow(row);
 
-    // Populate each cell with semantic foreground colors matching the workstation palette.
+    // Populate each cell with active ThemeManager semantic foreground colors.
     const QStringList cols = {timestamp, srcRank, dstRank, primitive, tagComm, payloadBytes};
     for (int col = 0; col < cols.size(); ++col) {
         auto* item = new QTableWidgetItem(cols[col]);
-        if (isError) {
-            item->setForeground(QColor("#e06c75"));
-        } else if (col == 3) {
-            item->setForeground(QColor("#61afef"));
-        } else if (col == 1 || col == 2) {
-            item->setForeground(QColor("#4ec9b0"));
-        } else {
-            item->setForeground(QColor("#d7dae0"));
-        }
+        if (col == 0) item->setData(Qt::UserRole, isError);
+        item->setForeground(foregroundForColumn(col, isError));
         item->setToolTip(cols[col]);
         m_logTable->setItem(row, col, item);
     }

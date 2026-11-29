@@ -22,6 +22,7 @@
 #include <QWidget>
 
 #include "../core/managers/ConfigManager.hpp"
+#include "../core/managers/ThemeManager.hpp"
 #include "widgets/InlineFindBar.hpp"
 
 namespace gridlock::ui {
@@ -81,13 +82,10 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // 1. Unified 26px #21252b top header control strip: Target rank selector, grep filter, Raw MI toggle, and Clear.
+    // 1. Unified 26px top header control strip: Target rank selector, grep filter, Raw MI toggle, and Clear.
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("gdbConsoleHeaderBar"));
     m_headerBar->setFixedHeight(26);
-    m_headerBar->setStyleSheet(QStringLiteral(
-        "#gdbConsoleHeaderBar { background: #21252b; border-bottom: 1px solid #2c313a; }"
-        "#gdbConsoleHeaderBar QLabel { color: #abb2bf; font-size: 10px; font-weight: 700; }"));
 
     auto* topLayout = new QHBoxLayout(m_headerBar);
     topLayout->setContentsMargins(6, 2, 6, 2);
@@ -118,7 +116,7 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     topLayout->addWidget(m_rawMiCheckbox);
     topLayout->addWidget(m_clearButton);
 
-    // 2. Flush #16181d read-only monospace console viewport with QFrame::NoFrame and lock-free batch settings.
+    // 2. Flush read-only monospace console viewport with QFrame::NoFrame and lock-free batch settings.
     m_consoleEdit = new QPlainTextEdit(this);
     m_consoleEdit->setObjectName(QStringLiteral("gdbConsoleViewport"));
     m_consoleEdit->setFrameShape(QFrame::NoFrame);
@@ -128,9 +126,6 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_consoleEdit->setWordWrapMode(QTextOption::NoWrap);
     m_consoleEdit->setTextInteractionFlags(Qt::TextBrowserInteraction |
                                            Qt::TextSelectableByKeyboard);
-    m_consoleEdit->setStyleSheet(QStringLiteral(
-        "QPlainTextEdit#gdbConsoleViewport { background: #16181d; color: #d7dae0; border: none; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; }"));
     m_findBar = new InlineFindBar(m_consoleEdit, false);
     m_flushTimer = new QTimer(this);
     m_flushTimer->setSingleShot(true);
@@ -141,9 +136,6 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_reverseSearchLabel = new QLabel(this);
     m_reverseSearchLabel->setObjectName(QStringLiteral("gdbReverseSearchStrip"));
     m_reverseSearchLabel->setFixedHeight(22);
-    m_reverseSearchLabel->setStyleSheet(QStringLiteral(
-        "QLabel#gdbReverseSearchStrip { background: #1e222a; color: #e5c07b; border-top: 1px solid #2c313a; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 8px; }"));
     m_reverseSearchLabel->hide();
 
     // Floating/anchored Tab completion popup list widget.
@@ -151,27 +143,21 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_completionPopup->setObjectName(QStringLiteral("GdbCompletionPopup"));
     m_completionPopup->setWindowFlags(Qt::SubWindow);
     m_completionPopup->setFocusPolicy(Qt::NoFocus);
-    m_completionPopup->setStyleSheet(QStringLiteral(
-        "QListWidget#GdbCompletionPopup { background: #1e222a; color: #d7dae0; border: 1px solid #528bff; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 11px; }"));
     m_completionPopup->hide();
     connect(m_completionPopup, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { acceptSelectedCompletion(); });
     connect(m_completionPopup, &QListWidget::itemClicked, this, [this](QListWidgetItem*) { acceptSelectedCompletion(); });
 
-    // 3. Docked 26px #21252b bottom command prompt bar with styled 'gdb>' prefix and Execute button.
+    // 3. Docked 26px bottom command prompt bar with styled 'gdb>' prefix and Execute button.
     m_promptBar = new QWidget(this);
     m_promptBar->setObjectName(QStringLiteral("gdbConsolePromptBar"));
     m_promptBar->setFixedHeight(26);
-    m_promptBar->setStyleSheet(QStringLiteral(
-        "#gdbConsolePromptBar { background: #21252b; border-top: 1px solid #2c313a; }"));
 
     auto* promptLayout = new QHBoxLayout(m_promptBar);
     promptLayout->setContentsMargins(6, 2, 6, 2);
     promptLayout->setSpacing(6);
 
-    auto* promptLabel = new QLabel(QStringLiteral("gdb>"), m_promptBar);
-    promptLabel->setStyleSheet(QStringLiteral(
-        "color: #528bff; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;"));
+    m_promptLabel = new QLabel(QStringLiteral("gdb>"), m_promptBar);
+    auto* promptLabel = m_promptLabel;
 
     m_commandEdit = new QLineEdit(m_promptBar);
     m_commandEdit->setObjectName(QStringLiteral("gdbConsoleCommandEdit"));
@@ -207,6 +193,47 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
             &GdbConsoleWidget::onRankFilterChanged);
     connect(m_rawMiCheckbox, &QCheckBox::toggled, this,
             &GdbConsoleWidget::onRawMiToggled);
+    reloadStyle();
+}
+
+void GdbConsoleWidget::reloadStyle() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    if (m_headerBar) {
+        m_headerBar->setStyleSheet(QStringLiteral(
+            "#gdbConsoleHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
+            "#gdbConsoleHeaderBar QLabel { color: %3; font-size: 10px; font-weight: 700; }")
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex));
+    }
+    if (m_consoleEdit) {
+        m_consoleEdit->setStyleSheet(QStringLiteral(
+            "QPlainTextEdit#gdbConsoleViewport { background-color: %1; color: %2; border: none; "
+            "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; }")
+                                         .arg(pal.canvasHex, pal.textHex));
+    }
+    if (m_reverseSearchLabel) {
+        const QString searchFg = pal.isDark ? QStringLiteral("#e5c07b") : QStringLiteral("#9a6700");
+        m_reverseSearchLabel->setStyleSheet(QStringLiteral(
+            "QLabel#gdbReverseSearchStrip { background-color: %1; color: %2; border-top: 1px solid %3; "
+            "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 8px; }")
+                                                .arg(pal.headerHex, searchFg, pal.borderHex));
+    }
+    if (m_completionPopup) {
+        m_completionPopup->setStyleSheet(QStringLiteral(
+            "QListWidget#GdbCompletionPopup { background-color: %1; color: %2; border: 1px solid %3; "
+            "font-family: 'JetBrains Mono', monospace; font-size: 11px; }")
+                                             .arg(pal.headerHex, pal.textHex, pal.accentHex));
+    }
+    if (m_promptBar) {
+        m_promptBar->setStyleSheet(QStringLiteral(
+            "#gdbConsolePromptBar { background-color: %1; border-top: 1px solid %2; }")
+                                       .arg(pal.headerHex, pal.borderHex));
+    }
+    if (m_promptLabel) {
+        m_promptLabel->setStyleSheet(QStringLiteral(
+            "color: %1; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;")
+                                         .arg(pal.accentHex));
+    }
 }
 
 /**
