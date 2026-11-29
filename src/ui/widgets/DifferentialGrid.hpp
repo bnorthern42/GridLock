@@ -109,6 +109,12 @@ public slots:
      */
     void clearWatches();
 
+    /**
+     * @brief Preserves configured watch expression columns while resizing/clearing rank rows and consensus buckets.
+     * @param rankCount Number of MPI rank rows to retain (`0` resets to only the watch-entry row).
+     */
+    void resetWatchValues(int rankCount = 0);
+
 signals:
     /**
      * @brief Emitted when a new variable is added to the watch table.

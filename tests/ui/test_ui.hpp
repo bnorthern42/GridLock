@@ -279,5 +279,8 @@ private slots:
 
     /** @brief Verifies multi-tab and split-pane synchronization of execution PC highlights, breakpoints, inline ghosts, and theme reloads. */
     void testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync();
+
+    /** @brief Verifies DifferentialGrid::resetWatchValues(), natural allExited inspection dock cleanup, and VariablesDockWidget::clear() m_lastRankStates reset. */
+    void testSessionTransitionDifferentialGridAndVariablesReset();
 };
 

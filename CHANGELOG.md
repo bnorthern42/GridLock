@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Clear Stale `DifferentialGrid` Rows, Exited Inspection Views, & `VariablesDockWidget::m_lastRankStates` Between Runs (`DifferentialGrid.{hpp,cpp}`, `VariablesDockWidget.{hpp,cpp}`, `MainWindowInternal.hpp`, `MainWindowCohesion.cpp`, `MainWindowDebugger.cpp`, `MainWindowExecution.cpp`, `MainWindowBuild.cpp`, `tests/ui/test_ui_viz_and_ux.cpp`, `docs/Stability-Audit.md`)**:
+  - Added `DifferentialGrid::resetWatchValues(int rankCount)` to preserve configured watch expression columns while resizing/clearing rank rows and resetting column consensus buckets.
+  - Updated `clearAllInspectionDocks()` to invoke `VariablesDockWidget::clear()` and `DifferentialGrid::resetWatchValues(0)`, called `clearAllInspectionDocks()` on natural `allExited` in `MainWindowExecution.cpp`, and cleared `VariablesDockWidget::m_lastRankStates` inside `setCoordinator()` and `clear()`.
+  - Added headless UI regression test `TestMainWindowUI::testSessionTransitionDifferentialGridAndVariablesReset`.
 - **Synchronize Execution PC Highlights, Breakpoints, Inline Ghosts, & Theme Reloads Across All Tabs and Split Panes (`EditorTabManager.{hpp,cpp}`, `SourceCodeView.hpp`, `MainWindowDebugger.cpp`, `MainWindowExecution.cpp`, `MainWindowInspection.cpp`, `MainWindowLifecycle.cpp`, `MainWindowNavigation.cpp`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui_aux.cpp`, `docs/Stability-Audit.md`)**:
   - Added `EditorTabManager::viewsForFile(const QString&)`, `EditorTabManager::clearAllExecutionLines()`, and `EditorTabManager::mergeInlineVariableValue(...)`, and mirrored breakpoint toggles and metadata changes across sibling primary/split views in `EditorTabManager::wireEditorView()`.
   - Updated continue, stop, natural exit, disassembly fallback, and rank-stop handlers to clear or synchronize execution PC markers across all open tabs and `m_secondaryEditorView`, and routed `applyTypographySettings()` and `propagateThemeToAllWidgets()` through `EditorTabManager::rehighlightAllTabs()`.

@@ -447,13 +447,15 @@ bool MainWindow::triggerEditMenuAction(const QString& actionName) {
 
 /** @brief Clears variable, register, call-stack, MPI diagnostics, network log, and memory docks to idle. */
 void clearAllInspectionDocks(VariablesDockWidget* varsDock, RegisterView* regView, CallStackDockWidget* csDock,
-                             MpiDiagnosticsWidget* mpiDiag, MpiNetworkLogWidget* netLog, MemView* memView) {
-    if (varsDock) if (auto* vm = varsDock->findChild<gridlock::VariableTreeModel*>()) vm->clear();
+                             MpiDiagnosticsWidget* mpiDiag, MpiNetworkLogWidget* netLog, MemView* memView,
+                             DifferentialGrid* diffGrid) {
+    if (varsDock) varsDock->clear();
     if (regView) regView->clearRegisters();
     if (csDock) csDock->clearFrames();
     if (mpiDiag) mpiDiag->clear();
     if (netLog) netLog->clear();
     if (memView) memView->clear();
+    if (diffGrid) diffGrid->resetWatchValues(0);
 }
 
 /** @brief Disconnects all child docks/dialogs from the active coordinator and stops live ranks synchronously. */

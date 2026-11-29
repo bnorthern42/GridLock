@@ -32,6 +32,7 @@
 #include "../../src/ui/views/MemView.hpp"
 #include "../../src/ui/views/RegisterView.hpp"
 #include "../../src/ui/views/SourceCodeView.hpp"
+#include "../../src/ui/widgets/DifferentialGrid.hpp"
 #include "../../src/ui/widgets/HpcConsoleWidget.hpp"
 #include "../../src/ui/widgets/ProjectExplorerWidget.hpp"
 #include "../../src/ui/widgets/ReferenceManualWidget.hpp"
@@ -726,58 +727,34 @@ void TestMainWindowUI::testFortranFrameDetectionAndColumnMajorPlotter() {
     using gridlock::SourceLanguage;
     using gridlock::ui::ArrayPlotDialog;
     using gridlock::ui::TensorSliceTableModel;
-
-    gridlock::GdbRankCoordinator coord;
-    coord.initializeMockSession(1);
+    gridlock::GdbRankCoordinator coord; coord.initializeMockSession(1);
     QStringList sentCmds;
-    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this,
-            [&](int /*rank*/, const QString& cmd) { sentCmds.append(cmd.trimmed()); });
-
-    ArrayPlotDialog dlg(&coord);
-    dlg.resize(980, 600);
-    dlg.show();
-    QApplication::processEvents();
-
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this, [&](int, const QString& cmd) { sentCmds.append(cmd.trimmed()); });
+    ArrayPlotDialog dlg(&coord); dlg.resize(980, 600); dlg.show(); QApplication::processEvents();
     auto* offsetSpin = dlg.findChild<QSpinBox*>(QStringLiteral("arrayPlotOffsetSpin"));
     auto* badge = dlg.findChild<QLabel*>(QStringLiteral("arrayPlotLanguageBadge"));
     QVERIFY(offsetSpin != nullptr && badge != nullptr);
     QCOMPARE(offsetSpin->minimum(), 0);
     QCOMPARE(dlg.memoryOrder(), TensorSliceTableModel::MemoryOrder::CRowMajor);
     QCOMPARE(badge->text(), QStringLiteral("C/C++ (0-based, row-major)"));
-
-    // Simulate stopping in a Fortran frame (`solver.f90`) and GDB `-gdb-show language` reply.
-    coord.processGdbOutput(
-        0,
-        QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401200\",func=\"jacobi_step\","
-                       "fullname=\"/tmp/solver.f90\",line=\"42\",args=[]}\n"));
+    coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401200\",func=\"jacobi_step\",fullname=\"/tmp/solver.f90\",line=\"42\",args=[]}\n"));
     QVERIFY(sentCmds.contains(QStringLiteral("215-gdb-show language")));
     coord.processGdbOutput(0, QStringLiteral("215^done,value=\"fortran\"\n"));
     QApplication::processEvents();
-
     QCOMPARE(coord.activeLanguageForRank(0), SourceLanguage::Fortran);
     QCOMPARE(dlg.sourceLanguage(), SourceLanguage::Fortran);
     QCOMPARE(dlg.memoryOrder(), TensorSliceTableModel::MemoryOrder::FortranColMajor);
-    QCOMPARE(offsetSpin->minimum(), 1);
-    QCOMPARE(offsetSpin->value(), 1);
+    QCOMPARE(offsetSpin->minimum(), 1); QCOMPARE(offsetSpin->value(), 1);
     QCOMPARE(badge->text(), QStringLiteral("Fortran (1-based, column-major)"));
-
-    // Verify 1-based Fortran headers and column-major indexing in TensorSliceTableModel.
     auto* tm = dlg.tensorTableModel(); QVERIFY(tm != nullptr); QCOMPARE(tm->indexBase(), 1);
     dlg.setElementTypeFromString(QStringLiteral("real(kind=8) (2,3)"));
     QVERIFY(dlg.elementType() == ArrayPlotDialog::ElementType::Float64 && dlg.rows() == 2 && dlg.cols() == 3);
-    // Column-major memory for a 2x3 matrix: col 1 = [10, 20], col 2 = [30, 40], col 3 = [50, 60].
     dlg.setSamples({10.0, 20.0, 30.0, 40.0, 50.0, 60.0}, 2, 3);
     QVERIFY(tm->headerData(0, Qt::Horizontal).toString() == QStringLiteral("(1)") && tm->headerData(1, Qt::Vertical).toString() == QStringLiteral("(2)"));
     QVERIFY(tm->cellValue(0, 0) == 10.0 && tm->cellValue(1, 0) == 20.0 && tm->cellValue(0, 1) == 30.0 && tm->cellValue(1, 2) == 60.0);
-
-    // Verify Fortran 1-based slice parsing (`vec(2:5)`) and Fortran base-address expression `&(vec)`.
-    sentCmds.clear();
-    dlg.setDimensions(1, 4); dlg.setExpression(QStringLiteral("vec(2:5)"));
+    sentCmds.clear(); dlg.setDimensions(1, 4); dlg.setExpression(QStringLiteral("vec(2:5)"));
     QVERIFY(dlg.baseExpression() == QStringLiteral("vec") && dlg.sliceOffset() == 1 && offsetSpin->value() == 2 && dlg.cols() == 4);
-    dlg.refreshPlot();
-    QVERIFY(sentCmds.contains(QStringLiteral("-data-read-memory-bytes &(vec) 40")));
-
-    // Verify resuming clears cached language and switching to a C++ frame restores 0-based row-major mode.
+    dlg.refreshPlot(); QVERIFY(sentCmds.contains(QStringLiteral("-data-read-memory-bytes &(vec) 40")));
     coord.processGdbOutput(0, QStringLiteral("*running,thread-id=\"all\"\n"));
     QCOMPARE(coord.activeLanguageForRank(0), SourceLanguage::Unknown);
     coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x402000\",func=\"main\",fullname=\"/tmp/main.cpp\",line=\"18\",args=[]}\n"));
@@ -785,4 +762,37 @@ void TestMainWindowUI::testFortranFrameDetectionAndColumnMajorPlotter() {
     QApplication::processEvents();
     QVERIFY(dlg.sourceLanguage() == SourceLanguage::Cpp && dlg.memoryOrder() == TensorSliceTableModel::MemoryOrder::CRowMajor && offsetSpin->minimum() == 0 && tm->indexBase() == 0 && badge->text() == QStringLiteral("C/C++ (0-based, row-major)"));
     dlg.close();
+}
+
+void TestMainWindowUI::testSessionTransitionDifferentialGridAndVariablesReset() {
+    gridlock::ui::DifferentialGrid grid;
+    grid.addVariableColumn(QStringLiteral("iter"));
+    for (int r = 0; r < 8; ++r) grid.updateVariableDisplay(r, QStringLiteral("iter"), QStringLiteral("10"));
+    QCOMPARE(grid.rowCount(), 9);
+    grid.resetWatchValues(2);
+    QCOMPARE(grid.rowCount(), 3);
+    QCOMPARE(grid.getWatchExpressions().size(), static_cast<size_t>(1));
+    grid.updateVariableDisplay(0, QStringLiteral("iter"), QStringLiteral("42"));
+    grid.updateVariableDisplay(1, QStringLiteral("iter"), QStringLiteral("42"));
+    QVERIFY(!grid.item(1, 1)->toolTip().contains(QStringLiteral("DIVERGENT")));
+    grid.resetWatchValues(0);
+    QCOMPARE(grid.rowCount(), 1);
+    QCOMPARE(grid.getWatchExpressions().size(), static_cast<size_t>(1));
+
+    gridlock::ui::MainWindow mw;
+    gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2);
+    QStringList sent;
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this, [&](int r, const QString& c) { if (r == 0) sent.append(c.trimmed()); });
+    mw.setCoordinator(&coord);
+    mw.differentialGrid()->addVariableColumn(QStringLiteral("norm"));
+    mw.differentialGrid()->updateVariableDisplay(0, QStringLiteral("norm"), QStringLiteral("1.0"));
+    auto* varsDock = mw.findChild<gridlock::VariablesDockWidget*>(); QVERIFY(varsDock != nullptr);
+    sent.clear();
+    coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/main.cpp\",line=\"10\",args=[]}\n"));
+    QVERIFY(sent.contains(QStringLiteral("-stack-list-variables --all-values")));
+    sent.clear(); emit coord.rankStateChanged(0, coord.getRankState(0));
+    QVERIFY(!sent.contains(QStringLiteral("-stack-list-variables --all-values")));
+    varsDock->clear(); emit coord.rankStateChanged(0, coord.getRankState(0));
+    QVERIFY(sent.contains(QStringLiteral("-stack-list-variables --all-values")));
+    mw.setCoordinator(nullptr);
 }

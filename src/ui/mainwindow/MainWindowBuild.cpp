@@ -407,7 +407,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (!m_activeWorkspaceDir.isEmpty()) saveSession(false);
     if (m_debugSessionActive) stopTargetWorkflow();
     if (m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
-    clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView);
+    clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);
     m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
     m_previewFixtureOnly = false; m_useRealBinaryTarget = false; m_elfInspector.reset(); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant());
     if (m_differentialGrid) m_differentialGrid->clearWatches();

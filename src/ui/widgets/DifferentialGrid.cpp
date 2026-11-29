@@ -319,6 +319,32 @@ void DifferentialGrid::clearWatches() {
     if (viewport()) viewport()->update();
 }
 
+void DifferentialGrid::resetWatchValues(int rankCount) {
+    const int cleanRanks = std::max(0, rankCount);
+    const bool prevSignals = blockSignals(true);
+    const bool prevUpdates = updatesEnabled();
+    setUpdatesEnabled(false);
+    setRowCount(1 + cleanRanks);
+    setVerticalHeaderItem(0, new QTableWidgetItem(QStringLiteral("Add Watch ->")));
+    if (!item(0, 0)) setItem(0, 0, new QTableWidgetItem(QString()));
+    for (int c = 1; c < columnCount(); ++c) {
+        setItem(0, c, new QTableWidgetItem(QStringLiteral("-")));
+    }
+    for (int r = 1; r <= cleanRanks; ++r) {
+        setVerticalHeaderItem(r, new QTableWidgetItem(QStringLiteral("Rank %1").arg(r - 1)));
+        for (int c = 0; c < columnCount(); ++c) {
+            setItem(r, c, new QTableWidgetItem(QStringLiteral("-")));
+        }
+    }
+    ensureColumnStatsCapacity(columnCount());
+    for (int c = 0; c < m_columnStats.size(); ++c) {
+        m_columnStats[c] = ColumnStats{};
+    }
+    setUpdatesEnabled(prevUpdates);
+    blockSignals(prevSignals);
+    if (viewport()) viewport()->update();
+}
+
 void DifferentialGrid::styleCellForColumn(int row, int col, const QString& varName,
                                           const ColumnStats& stats, bool hasRank0Num,
                                           double rank0Num, const QColor& divFg) {

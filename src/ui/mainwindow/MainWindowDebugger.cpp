@@ -36,6 +36,7 @@
 #include "../dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/VariablesDockWidget.hpp"
 #include "../views/DisassemblyView.hpp"
 #include "../views/RegisterView.hpp"
 #include "../views/ServerRackView.hpp"
@@ -374,6 +375,8 @@ void MainWindow::startTargetWorkflow() {
         m_latestStates.clear(); m_rankLoopCounter.clear(); m_focusedRank = preserveRank;
         if (m_disassemblyView) m_disassemblyView->setDeadlockCycleRanks({});
         if (m_gdbConsoleWidget) m_gdbConsoleWidget->resetRanks(rankCount);
+        if (m_differentialGrid) m_differentialGrid->resetWatchValues(rankCount);
+        if (m_variablesDockWidget) m_variablesDockWidget->clear();
         QList<RankState> initialRanks; initialRanks.reserve(rankCount);
         for (int r = 0; r < rankCount; ++r) {
             RankState st; st.rankId = r; st.currentState = QStringLiteral("running"); m_latestStates[r] = st; initialRanks.append(st);
@@ -511,7 +514,7 @@ void MainWindow::stopTargetWorkflow() {
     if (m_disassemblyView) { m_disassemblyView->setDeadlockCycleRanks({}); m_disassemblyView->setActiveSteppingRank(-1, 0ULL); }
     if (m_editorTabManager) { m_editorTabManager->clearAllExecutionLines(); m_editorTabManager->clearInlineVariableValues(); }
     else if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
-    clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView);
+    clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);
     m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("IDLE"));
     refreshStatusBarMemoryTelemetry();

@@ -422,7 +422,7 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             if (!m_latestStates.contains(r) || m_latestStates[r].currentState != QLatin1String("exited")) { allExited = false; break; }
         if (allExited) {
             m_debugSessionActive = false; m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
-            if (m_callStackDockWidget) m_callStackDockWidget->clearFrames();
+            clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);
             if (m_editorTabManager) { m_editorTabManager->clearInlineVariableValues(); m_editorTabManager->clearAllExecutionLines(); }
             else if (SourceCodeView* sv = getSourceCodeView()) sv->highlightExecutionLine(-1);
             updateDebugToolbarState(); syncRankCountChrome(procCount);

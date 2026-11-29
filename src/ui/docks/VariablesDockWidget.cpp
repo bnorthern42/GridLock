@@ -109,6 +109,7 @@ bool VariablesDockWidget::promoteVariableToWatch(const QString& variableName) {
  */
 void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
     m_coordinator = coordinator;
+    m_lastRankStates.clear();
     if (m_model) { m_model->setParent(nullptr); m_model->deleteLater(); }
     m_model = new VariableTreeModel(coordinator, this);
     connect(m_model, &VariableTreeModel::variableEditRequested, this, &VariablesDockWidget::variableEditRequested);
@@ -134,6 +135,11 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
         onProcessCountChanged();
     }
     emit coordinatorBound(m_coordinator);
+}
+
+void VariablesDockWidget::clear() {
+    m_lastRankStates.clear();
+    if (m_model) m_model->clear();
 }
 
 /**

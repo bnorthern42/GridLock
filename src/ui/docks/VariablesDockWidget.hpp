@@ -47,11 +47,13 @@ public:
      */
     ~VariablesDockWidget() override;
 
-    /**
-     * @brief Attaches a backend coordinator and hooks execution stop/state events.
+    /** @brief Attaches a backend coordinator and hooks execution stop/state events.
      * @param coordinator Pointer to active backend coordinator.
      */
     void setCoordinator(::IBackendCoordinator* coordinator);
+
+    /** @brief Clears the variable tree model and resets cached per-rank stop states across session transitions. */
+    void clear();
 
     /**
      * @brief Promotes a local variable name to the Watch Expressions differential grid.

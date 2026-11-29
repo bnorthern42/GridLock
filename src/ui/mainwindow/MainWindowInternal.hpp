@@ -111,7 +111,8 @@ void bindSourceViewGraphSignals(MainWindow* mw, SourceCodeView* sv);
 bool isRunnableElfExecutable(const QString& filePath);
 void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStringList* outMainSources);
 void clearAllInspectionDocks(VariablesDockWidget* varsDock, RegisterView* regView, CallStackDockWidget* csDock,
-                             MpiDiagnosticsWidget* mpiDiag, MpiNetworkLogWidget* netLog, MemView* memView);
+                             MpiDiagnosticsWidget* mpiDiag, MpiNetworkLogWidget* netLog, MemView* memView,
+                             DifferentialGrid* diffGrid = nullptr);
 
 namespace detail {
 

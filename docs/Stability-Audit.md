@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `0e496ff` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 17 Completed (`[x]`) | 8 Open Items (`[ ]`)** (`1 High`, `5 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 52 Completed (`[x]`) | 11 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `ae35661` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 18 Completed (`[x]`) | 7 Open Items (`[ ]`)** (`1 High`, `4 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 53 Completed (`[x]`) | 10 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **17 Completed (`[x]`) | 8 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **5 Medium**, **2 Low**).
+**Summary:** **18 Completed (`[x]`) | 7 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **4 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
-| **5.2 Docks, Tabs & Focus** | 0 | 1 | 0 | **1** |
+| **5.2 Docks, Tabs & Focus** | 0 | 0 | 0 | **0** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 1 | 0 | **1** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **1** | **5** | **2** | **8** |
+| **Total** | **1** | **4** | **2** | **7** |
 
 ---
 
@@ -237,11 +237,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Added `EditorTabManager::viewsForFile(const QString&)` and `EditorTabManager::clearAllExecutionLines()`, mirrored breakpoint and visual metadata edits across sibling split panes in `EditorTabManager::wireEditorView()`, and updated `setInlineVariableValues()` / `mergeInlineVariableValue()` to synchronize all views displaying the active file or execution line.
   - Replaced single-view `highlightExecutionLine(-1)`, `getSourceCodeViewForFile()`, and `reloadStyle()` calls across `MainWindowDebugger.cpp`, `MainWindowExecution.cpp`, `MainWindowInspection.cpp`, `MainWindowLifecycle.cpp`, `MainWindowNavigation.cpp`, and `MainWindowPerspectives.cpp` with `clearAllExecutionLines()`, `viewsForFile(...)`, and `rehighlightAllTabs()`, verified by `TestMainWindowUI::testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync`.
 
-- [ ] **[Medium] Clear stale `DifferentialGrid` rows, exited-session inspection views, and `VariablesDockWidget::m_lastRankStates` across session transitions**:
-  - **Locations:** `src/ui/MainWindowCohesion.cpp:505-513`, `src/ui/widgets/DifferentialGrid.cpp:308-369`, `src/ui/MainWindowExecution.cpp:416-429`, `src/ui/docks/VariablesDockWidget.cpp:110-137`, `src/ui/docks/VariablesDockWidget.cpp:524-531`.
-  - **Symptom & Reproduction:** (1) Run an 8-rank session with watch expressions, stop it, and start a 2-rank session: stale `Rank 2..7` rows remain in `DifferentialGrid` and outvote `Rank 0..1` in consensus computation, falsely flagging valid live ranks as `DIVERGENT`. (2) Let a session run to natural `EXITED (0)`: `VariablesDockWidget`, `RegisterView`, and `MemView` retain dead-process state. (3) Stop a session while Rank 0 is `"stopped"` and attach to a paused target: `VariablesDockWidget` skips `loadLocals(0)` and stays blank.
-  - **Root Cause:** `clearAllInspectionDocks()` omits `m_differentialGrid`, `DifferentialGrid` never shrinks `rowCount()` when rank count decreases, the `allExited` handler in `MainWindowExecution.cpp:416` does not call `clearAllInspectionDocks()`, and `VariablesDockWidget::m_lastRankStates` retains `"stopped"` across sessions.
-  - **Remediation Plan:** Add `DifferentialGrid::resetWatchValues(int rankCount)` (preserving watch columns while resizing/clearing rank rows), invoke `clearAllInspectionDocks()` on natural `allExited` as well as manual stop, and clear `m_lastRankStates` in `VariablesDockWidget::setCoordinator()` / `clear()`.
+- [x] **[Medium] Clear stale `DifferentialGrid` rows, exited-session inspection views, and `VariablesDockWidget::m_lastRankStates` across session transitions** (Completed):
+  - Added `DifferentialGrid::resetWatchValues(int rankCount)` (`src/ui/widgets/DifferentialGrid.{hpp,cpp}`) to preserve watch expression columns while resizing rank rows and resetting column consensus buckets.
+  - Updated `clearAllInspectionDocks()` (`src/ui/mainwindow/MainWindowCohesion.cpp`) to invoke `varsDock->clear()` and `diffGrid->resetWatchValues(0)`, invoked `clearAllInspectionDocks()` on natural `allExited` in `MainWindowExecution.cpp`, and cleared `VariablesDockWidget::m_lastRankStates` in `setCoordinator()` and `clear()`, verified by `TestMainWindowUI::testSessionTransitionDifferentialGridAndVariablesReset`.
 
 ---
 
