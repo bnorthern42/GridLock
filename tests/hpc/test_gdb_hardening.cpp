@@ -1,0 +1,393 @@
+/**
+ * @file test_gdb_hardening.cpp
+ * @brief Regression tests for GDB/MI token routing, RankProcess re-entrancy, breakpoint/catchpoint deduplication,
+ *        MI quoting/validation, single-pass unescaping, cross-thread language sync, and varobj cancellation.
+ */
+
+#include "test_coordinator.hpp"
+
+#include <QRegularExpression>
+#include <QSignalSpy>
+
+#include "../../src/core/hpc/gdb/GdbMiParser.hpp"
+
+using namespace gridlock;
+
+namespace {
+
+void stopMockRank(GdbRankCoordinator& coord, int rank, const QString& file = QStringLiteral("/tmp/app.cpp"), int line = 10) {
+  coord.processGdbOutput(
+      rank,
+      QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"%1\",line=\"%2\",args=[]}\n")
+          .arg(file)
+          .arg(line));
+}
+
+}  // namespace
+
+void TestGdbCoordinator::testExactMiTokenRoutingAndEvalIsolation() {
+  GdbRankCoordinator coordA;
+  GdbRankCoordinator coordB;
+  coordA.initializeMockSession(1);
+  coordB.initializeMockSession(1);
+  stopMockRank(coordA, 0);
+  stopMockRank(coordB, 0);
+
+  QSignalSpy addrSpy(&coordA, &IBackendCoordinator::tokenizedAddressEvaluated);
+  QSignalSpy hoverSpy(&coordA, &GdbRankCoordinator::hoverEvaluationComplete);
+  QSignalSpy evalSpyA(&coordA, &IBackendCoordinator::expressionEvaluated);
+  QSignalSpy evalSpyB(&coordB, &IBackendCoordinator::expressionEvaluated);
+
+  // Tokens 10001 and 10150 must route strictly to tokenizedAddressEvaluated, never hover (100) or eval (101).
+  coordA.processGdbOutput(0, QStringLiteral("10001^done,value=\"0x7fff1000 <arr>\"\n"));
+  coordA.processGdbOutput(0, QStringLiteral("10150^done,value=\"0x7fff2000\"\n"));
+  QCOMPARE(addrSpy.count(), 2);
+  QCOMPARE(addrSpy.at(0).at(1).toInt(), 10001);
+  QCOMPARE(addrSpy.at(0).at(2).toString(), QStringLiteral("0x7fff1000"));
+  QCOMPARE(addrSpy.at(1).at(1).toInt(), 10150);
+  QCOMPARE(addrSpy.at(1).at(2).toString(), QStringLiteral("0x7fff2000"));
+  QCOMPARE(hoverSpy.count(), 0);
+  QCOMPARE(evalSpyA.count(), 0);
+
+  // Exact hover token 100 routes only to hoverEvaluationComplete.
+  coordA.evaluateHoverVariable(0, QStringLiteral("my_var"), QPoint(12, 34));
+  coordA.processGdbOutput(0, QStringLiteral("100^done,value=\"42\"\n"));
+  QCOMPARE(hoverSpy.count(), 1);
+  QCOMPARE(hoverSpy.at(0).at(0).toString(), QStringLiteral("my_var"));
+  QCOMPARE(hoverSpy.at(0).at(1).toString(), QStringLiteral("42"));
+  QCOMPARE(evalSpyA.count(), 0);
+
+  // Per-instance evaluation token maps remain isolated between two coordinators and reset on stopAll().
+  QStringList cmdsA, cmdsB;
+  connect(&coordA, &GdbRankCoordinator::commandSentToGdb, [&](int, const QString& c) { cmdsA.append(c.trimmed()); });
+  connect(&coordB, &GdbRankCoordinator::commandSentToGdb, [&](int, const QString& c) { cmdsB.append(c.trimmed()); });
+  coordA.evaluateExpression(0, QStringLiteral("alpha"));
+  coordB.evaluateExpression(0, QStringLiteral("beta"));
+  QVERIFY(!cmdsA.isEmpty() && !cmdsB.isEmpty());
+  static const QRegularExpression tokRe(QStringLiteral("^(\\d+)-data-evaluate-expression"));
+  const auto mA = tokRe.match(cmdsA.last());
+  const auto mB = tokRe.match(cmdsB.last());
+  QVERIFY(mA.hasMatch() && mB.hasMatch());
+  const int tokA = mA.captured(1).toInt();
+  const int tokB = mB.captured(1).toInt();
+  QCOMPARE(tokA, tokB);  // Each coordinator has its own independent m_evalSeq starting at 101001.
+
+  coordA.processGdbOutput(0, QStringLiteral("%1^done,value=\"11\"\n").arg(tokA));
+  coordB.processGdbOutput(0, QStringLiteral("%1^done,value=\"22\"\n").arg(tokB));
+  QCOMPARE(evalSpyA.count(), 1);
+  QCOMPARE(evalSpyA.at(0).at(1).toString(), QStringLiteral("alpha"));
+  QCOMPARE(evalSpyB.count(), 1);
+  QCOMPARE(evalSpyB.at(0).at(1).toString(), QStringLiteral("beta"));
+
+  // Verify stopAll() clears stale eval token mappings cleanly.
+  coordA.evaluateExpression(0, QStringLiteral("stale_expr"));
+  coordA.stopAll();
+  coordA.initializeMockSession(1);
+  stopMockRank(coordA, 0);
+  evalSpyA.clear();
+  coordA.processGdbOutput(0, QStringLiteral("%1^done,value=\"99\"\n").arg(tokA + 1));
+  QCOMPARE(evalSpyA.count(), 1);
+  QCOMPARE(evalSpyA.at(0).at(1).toString(), QString());
+}
+
+void TestGdbCoordinator::testReEntrantStopAllDuringProcessGdbOutput() {
+  GdbRankCoordinator coord;
+  coord.initializeMockSession(2);
+
+  bool toreDown = false;
+  QStringList postTeardownCmds;
+  connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int, const QString& c) {
+    if (toreDown) postTeardownCmds.append(c.trimmed());
+  });
+  connect(&coord, &GdbRankCoordinator::rankStateChanged, [&](int, const RankState&) {
+    if (!toreDown) {
+      toreDown = true;
+      coord.terminateAllSessions();
+    }
+  });
+
+  // Multi-line MI batch whose first line triggers rankStateChanged -> terminateAllSessions().
+  // Subsequent lines in the same batch must bail cleanly without dereferencing freed RankProcess objects.
+  coord.processGdbOutput(
+      0,
+      QStringLiteral(
+          "*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/a.cpp\",line=\"5\",args=[]}\n"
+          "201^done,variables=[{name=\"x\",type=\"int\",value=\"1\"}]\n"
+          "200^done,asm_insns=[{address=\"0x401000\",inst=\"nop\"}]\n"
+          "^done,register-values=[{number=\"0\",value=\"0x1\"}]\n"));
+  QVERIFY(toreDown);
+  QVERIFY(postTeardownCmds.isEmpty());
+}
+
+void TestGdbCoordinator::testSyntheticSigintDrainsPendingWritesWhileStopped() {
+  GdbRankCoordinator coord;
+  coord.initializeMockSession(1);
+  stopMockRank(coord, 0);
+  coord.processGdbOutput(0, QStringLiteral("*running,thread-id=\"all\"\n"));
+
+  QStringList sent;
+  connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& c) {
+    if (r == 0) sent.append(c.trimmed());
+  });
+
+  // Queue a memory write and a checkpoint restore refresh while running.
+  coord.writeMemory(0, 0x1000, QByteArray::fromHex("deadbeef"));
+  QVERIFY(sent.contains(QStringLiteral("-exec-interrupt")));
+  sent.clear();
+
+  // Synthetic SIGINT stop must set currentState="stopped" BEFORE draining pendingAfterStopCmds,
+  // then auto-continue once drained.
+  coord.processGdbOutput(
+      0,
+      QStringLiteral("*stopped,reason=\"signal-received\",signal-name=\"SIGINT\",frame={addr=\"0x401000\",func=\"loop\",fullname=\"/tmp/a.cpp\",line=\"9\",args=[]}\n"));
+
+  const int writeIdx = sent.indexOf(QStringLiteral("-data-write-memory-bytes 0x1000 \"deadbeef\""));
+  const int contIdx = sent.indexOf(QStringLiteral("-exec-continue"));
+  QVERIFY2(writeIdx >= 0, qPrintable(sent.join(QLatin1Char('\n'))));
+  QVERIFY2(contIdx > writeIdx, qPrintable(sent.join(QLatin1Char('\n'))));
+}
+
+void TestGdbCoordinator::testBreakpointConditionUpdateAndDuplicateDelete() {
+  GdbRankCoordinator coord;
+  coord.initializeMockSession(2);
+  stopMockRank(coord, 0);
+  stopMockRank(coord, 1);
+
+  QMap<int, QStringList> sent;
+  connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& c) {
+    sent[r].append(c.trimmed());
+  });
+
+  // Install initial breakpoint and simulate two duplicate GDB IDs on rank 0 and one on rank 1.
+  coord.setBreakpoint(QStringLiteral("/tmp/sim.cpp"), 42, QString(), -1);
+  coord.processGdbOutput(0, QStringLiteral("^done,bkpt={number=\"1\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",fullname=\"/tmp/sim.cpp\",line=\"42\"}\n"));
+  coord.processGdbOutput(0, QStringLiteral("=breakpoint-created,bkpt={number=\"2\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",fullname=\"/tmp/sim.cpp\",line=\"42\"}\n"));
+  coord.processGdbOutput(1, QStringLiteral("^done,bkpt={number=\"1\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",fullname=\"/tmp/sim.cpp\",line=\"42\"}\n"));
+
+  sent.clear();
+  // Updating condition must delete existing GDB breakpoint IDs before inserting the replacement.
+  coord.setBreakpoint(QStringLiteral("/tmp/sim.cpp"), 42, QStringLiteral("iter > 5"), -1);
+  const int del1Idx = sent[0].indexOf(QStringLiteral("-break-delete 1"));
+  const int del2Idx = sent[0].indexOf(QStringLiteral("-break-delete 2"));
+  const int insIdx = sent[0].indexOf(QStringLiteral("-break-insert -c \"iter > 5\" \"/tmp/sim.cpp:42\""));
+  QVERIFY(del1Idx >= 0 && del2Idx >= 0 && insIdx > del1Idx && insIdx > del2Idx);
+  QVERIFY(sent[1].contains(QStringLiteral("-break-delete 1")));
+  QVERIFY(sent[1].contains(QStringLiteral("-break-insert -c \"iter > 5\" \"/tmp/sim.cpp:42\"")));
+
+  // broadcastBreakpoint(..., false) must delete ALL matching IDs on a rank, not just the first one.
+  coord.processGdbOutput(0, QStringLiteral("^done,bkpt={number=\"3\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",fullname=\"/tmp/sim.cpp\",line=\"42\"}\n"));
+  coord.processGdbOutput(0, QStringLiteral("=breakpoint-created,bkpt={number=\"4\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",fullname=\"/tmp/sim.cpp\",line=\"42\"}\n"));
+  sent.clear();
+  coord.broadcastBreakpoint(QStringLiteral("/tmp/sim.cpp"), 42, false);
+  QVERIFY(sent[0].contains(QStringLiteral("-break-delete 3")));
+  QVERIFY(sent[0].contains(QStringLiteral("-break-delete 4")));
+}
+
+void TestGdbCoordinator::testMultiRankTemporaryBreakpointAndCrossRankIsolation() {
+  GdbRankCoordinator coord;
+  coord.initializeMockSession(2);
+  stopMockRank(coord, 0);
+  stopMockRank(coord, 1);
+
+  QSignalSpy tempHitSpy(&coord, &IBackendCoordinator::temporaryBreakpointHit);
+  coord.insertTemporaryBreakpoint(QStringLiteral("/tmp/t.cpp"), 20, QString(), -1);
+  coord.processGdbOutput(0, QStringLiteral("^done,bkpt={number=\"10\",type=\"breakpoint\",disp=\"del\",enabled=\"y\",fullname=\"/tmp/t.cpp\",line=\"20\"}\n"));
+  coord.processGdbOutput(1, QStringLiteral("^done,bkpt={number=\"10\",type=\"breakpoint\",disp=\"del\",enabled=\"y\",fullname=\"/tmp/t.cpp\",line=\"20\"}\n"));
+
+  // Rank 0 hits and deletes its temporary breakpoint; rank 1 must still emit temporaryBreakpointHit afterwards.
+  coord.processGdbOutput(0, QStringLiteral("=breakpoint-deleted,id=\"10\"\n"));
+  QCOMPARE(tempHitSpy.count(), 1);
+  QCOMPARE(tempHitSpy.at(0).at(0).toInt(), 0);
+  QCOMPARE(tempHitSpy.at(0).at(2).toInt(), 20);
+
+  coord.processGdbOutput(1, QStringLiteral("=breakpoint-deleted,id=\"10\"\n"));
+  QCOMPARE(tempHitSpy.count(), 2);
+  QCOMPARE(tempHitSpy.at(1).at(0).toInt(), 1);
+  QCOMPARE(tempHitSpy.at(1).at(2).toInt(), 20);
+
+  // Rank-scoped temporary breakpoint on rank 0 must NOT fire when rank 1 deletes a normal breakpoint at the same line.
+  tempHitSpy.clear();
+  coord.insertTemporaryBreakpoint(QStringLiteral("/tmp/t.cpp"), 30, QString(), 0);
+  coord.processGdbOutput(0, QStringLiteral("^done,bkpt={number=\"11\",type=\"breakpoint\",disp=\"del\",enabled=\"y\",fullname=\"/tmp/t.cpp\",line=\"30\"}\n"));
+  coord.processGdbOutput(1, QStringLiteral("^done,bkpt={number=\"12\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",fullname=\"/tmp/t.cpp\",line=\"30\"}\n"));
+  coord.processGdbOutput(1, QStringLiteral("=breakpoint-deleted,id=\"12\"\n"));
+  QCOMPARE(tempHitSpy.count(), 0);
+  coord.processGdbOutput(0, QStringLiteral("=breakpoint-deleted,id=\"11\"\n"));
+  QCOMPARE(tempHitSpy.count(), 1);
+  QCOMPARE(tempHitSpy.at(0).at(0).toInt(), 0);
+}
+
+void TestGdbCoordinator::testCancelledInFlightSyscallCatchpointOrdering() {
+  GdbRankCoordinator coord;
+  coord.initializeMockSession(1);
+  stopMockRank(coord, 0);
+
+  QStringList sent;
+  connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& c) {
+    if (r == 0) sent.append(c.trimmed());
+  });
+
+  CatchpointSpec cp1;
+  cp1.kind = CatchpointSpec::Kind::Syscall;
+  cp1.filter = QStringLiteral("read");
+  CatchpointSpec cp2;
+  cp2.kind = CatchpointSpec::Kind::Syscall;
+  cp2.filter = QStringLiteral("write");
+
+  coord.insertCatchpoint(cp1);
+  coord.insertCatchpoint(cp2);
+  QCOMPARE(sent.size(), 2);
+  static const QRegularExpression tokRe(QStringLiteral("^(\\d+)-interpreter-exec"));
+  const int tok1 = tokRe.match(sent.at(0)).captured(1).toInt();
+  const int tok2 = tokRe.match(sent.at(1)).captured(1).toInt();
+  QVERIFY(tok1 > 0 && tok2 > tok1);
+
+  const auto beforeCancel = coord.activeCatchpoints();
+  QCOMPARE(beforeCancel.size(), 2);
+  const int handle1NegId = beforeCancel.at(0).gdbId;
+
+  // Cancel cp1 while both syscall catchpoints are still in flight.
+  sent.clear();
+  coord.removeCatchpoint(handle1NegId);
+  QCOMPARE(coord.activeCatchpoints().size(), 1);
+
+  // GDB emits =breakpoint-created followed by tok1^done for cancelled cp1.
+  // ID 21 must be deleted immediately and must NOT be misbound to cp2.
+  coord.processGdbOutput(0, QStringLiteral("=breakpoint-created,bkpt={number=\"21\",type=\"catchpoint\",disp=\"keep\",enabled=\"y\"}\n"));
+  coord.processGdbOutput(0, QStringLiteral("%1^done\n").arg(tok1));
+  QVERIFY(sent.contains(QStringLiteral("-break-delete 21")));
+  QCOMPARE(coord.catchpointGdbIdForRank(21, 0), -1);
+
+  // Now GDB emits =breakpoint-created followed by tok2^done for surviving cp2.
+  coord.processGdbOutput(0, QStringLiteral("=breakpoint-created,bkpt={number=\"22\",type=\"catchpoint\",disp=\"keep\",enabled=\"y\"}\n"));
+  coord.processGdbOutput(0, QStringLiteral("%1^done\n").arg(tok2));
+  QCOMPARE(coord.catchpointGdbIdForRank(22, 0), 22);
+  QCOMPARE(coord.activeCatchpoints().first().gdbId, 22);
+}
+
+void TestGdbCoordinator::testSinglePassMiUnescapePreservesEscapedBackslash() {
+  // Single-pass unescaping must turn `\\n` into literal `\n` (backslash + 'n'), NOT backslash + newline.
+  QCOMPARE(mi::unescapeMiString(QStringLiteral("a\\\\nb\\\\tc\\\\\\\"d")),
+           QStringLiteral("a\\nb\\tc\\\"d"));
+  QCOMPARE(mi::unescapeMiString(QStringLiteral("line1\\nline2\\t\\\"q\\\"")),
+           QStringLiteral("line1\nline2\t\"q\""));
+}
+
+void TestGdbCoordinator::testMiArgumentQuotingAndInjectionRejection() {
+  GdbRankCoordinator coord;
+  coord.initializeMockSession(1);
+  stopMockRank(coord, 0, QStringLiteral("/tmp/my path/app.cpp"), 12);
+
+  QStringList sent;
+  connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& c) {
+    if (r == 0) sent.append(c.trimmed());
+  });
+
+  // Valid arguments must be quoted cleanly.
+  coord.readMemory(0, QStringLiteral("&(vec)"), 40);
+  QVERIFY(sent.contains(QStringLiteral("-data-read-memory-bytes \"&(vec)\" 40")));
+
+  sent.clear();
+  coord.registerWatchVariable(QStringLiteral("my_struct.field"));
+  QVERIFY(sent.contains(QStringLiteral("300-var-create - * \"my_struct.field\"")));
+
+  sent.clear();
+  coord.insertTemporaryBreakpoint(QStringLiteral("/tmp/my path/app.cpp"), 15, QStringLiteral("a == 1"), 0);
+  QVERIFY(sent.contains(QStringLiteral("-break-insert -t -c \"a == 1\" \"/tmp/my path/app.cpp:15\"")));
+
+  sent.clear();
+  coord.requestDisassemblyFallback(0);
+  QVERIFY(sent.contains(QStringLiteral("200-data-disassemble -f \"/tmp/my path/app.cpp\" -l 12 -n 30 -- 0")));
+
+  sent.clear();
+  coord.createVariableObject(0, QStringLiteral("var_1_arr"), QStringLiteral("arr"));
+  QVERIFY(sent.contains(QStringLiteral("-var-create var_1_arr * \"arr\"")));
+
+  sent.clear();
+  coord.evaluateTokenizedAddress(0, 10042, QStringLiteral("arr"));
+  QVERIFY(sent.contains(QStringLiteral("10042-data-evaluate-expression \"&(arr)\"")));
+
+  // Newline, CR, NUL, and shell metacharacter injections must be rejected without emitting any MI commands.
+  sent.clear();
+  coord.readMemory(0, QStringLiteral("0x1000\n-exec-continue"), 16);
+  coord.readMemory(0, QStringLiteral("0x1000; shell id"), 16);
+  coord.registerWatchVariable(QStringLiteral("x\n-exec-continue"));
+  coord.requestPluginTypeQuery(0, QStringLiteral("x\r\n-exec-continue"));
+  coord.insertTemporaryBreakpoint(QStringLiteral("/tmp/a.cpp\n-exec-continue"), 5);
+  coord.createVariableObject(0, QStringLiteral("bad;var"), QStringLiteral("x"));
+  coord.createVariableObject(0, QStringLiteral("var_1_x"), QStringLiteral("x\n-exec-continue"));
+  coord.evaluateTokenizedAddress(0, 10043, QStringLiteral("x; rm -rf /"));
+  QVERIFY2(sent.isEmpty(), qPrintable(sent.join(QLatin1Char('\n'))));
+}
+
+void TestGdbCoordinator::testCrossThreadLanguageSyncStopAllCleanupAndVarChildCancel() {
+  GdbRankCoordinator coord;
+  coord.initializeMockSession(1);
+  stopMockRank(coord, 0, QStringLiteral("/tmp/main.cpp"), 10);
+  QCOMPARE(coord.activeLanguageForRank(0), SourceLanguage::Cpp);
+
+  QStringList sent;
+  connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& c) {
+    if (r == 0) sent.append(c.trimmed());
+  });
+
+  // 1. Cross-thread selectStackFrame must defer 215-gdb-show language until 202^done updates currentFile and SourceLanguage.
+  coord.selectStackFrame(0, 2, 0);
+  QVERIFY(sent.contains(QStringLiteral("202-stack-list-frames 0 63")));
+  QVERIFY(!sent.contains(QStringLiteral("215-gdb-show language")));
+
+  sent.clear();
+  coord.processGdbOutput(
+      0,
+      QStringLiteral("202^done,stack=[frame={level=\"0\",addr=\"0x402000\",func=\"solver_step_\",fullname=\"/tmp/kernel.f90\",line=\"33\"}]\n"));
+  QCOMPARE(coord.activeLanguageForRank(0), SourceLanguage::Fortran);
+  QVERIFY(sent.contains(QStringLiteral("215-gdb-show language")));
+
+  // 2. *running cancels in-flight requestVariableChildren queries and defers -var-delete until next *stopped.
+  QSignalSpy varChildSpy(&coord, &IBackendCoordinator::variableChildrenUpdated);
+  sent.clear();
+  coord.requestVariableChildren(0, QStringLiteral("mesh"));
+  QCOMPARE(sent.size(), 1);
+  static const QRegularExpression varCreateTokRe(QStringLiteral("^(\\d+)-var-create"));
+  const int vcTok = varCreateTokRe.match(sent.first()).captured(1).toInt();
+  QVERIFY(vcTok >= 4000);
+
+  // Deliver -var-create success so rootVarObj="var9" is allocated, then immediately transition to *running.
+  sent.clear();
+  coord.processGdbOutput(0, QStringLiteral("%1^done,name=\"var9\",numchild=\"2\",value=\"{...}\",type=\"Mesh\"\n").arg(vcTok));
+  QVERIFY(sent.size() == 1 && sent.first().contains(QStringLiteral("-var-list-children")));
+  const int vlTok = sent.first().section(QLatin1Char('-'), 0, 0).toInt();
+
+  sent.clear();
+  coord.processGdbOutput(0, QStringLiteral("*running,thread-id=\"all\"\n"));
+  QCOMPARE(varChildSpy.count(), 1);
+  QVERIFY(varChildSpy.at(0).at(2).toList().isEmpty());
+  QVERIFY(sent.isEmpty());  // Must NOT write -var-delete while rank is running.
+
+  // Late -var-list-children reply arriving while running must be ignored without sending follow-up commands.
+  coord.processGdbOutput(0, QStringLiteral("%1^done,numchild=\"1\",children=[child={name=\"var9.public\",exp=\"public\",numchild=\"1\"}]\n").arg(vlTok));
+  QVERIFY(sent.isEmpty());
+
+  // Next *stopped drains the deferred -var-delete "var9".
+  stopMockRank(coord, 0, QStringLiteral("/tmp/kernel.f90"), 34);
+  QVERIFY(sent.contains(QStringLiteral("-var-delete \"var9\"")));
+
+  // 3. Empty 213^done clears stale checkpoints, and stopAll() clears pending capture buffers.
+  QSignalSpy cpSpy(&coord, &IBackendCoordinator::checkpointsReady);
+  coord.requestCheckpoints(0);
+  coord.processGdbOutput(0, QStringLiteral("~\"  1 process 1234 at 0x401000, file main.cpp, line 10\\n\"\n213^done\n"));
+  QCOMPARE(coord.checkpointsForRank(0).size(), 1);
+  coord.requestCheckpoints(0);
+  coord.processGdbOutput(0, QStringLiteral("213^done\n"));
+  QVERIFY(coord.checkpointsForRank(0).isEmpty());
+  QVERIFY(cpSpy.count() >= 2);
+
+  // Start a pending completion capture, then call stopAll() and verify no stale consoleCompletionsReady leaks.
+  QSignalSpy compSpy(&coord, &IBackendCoordinator::consoleCompletionsReady);
+  coord.requestConsoleCompletions(QStringLiteral("print "));
+  coord.stopAll();
+  coord.initializeMockSession(1);
+  stopMockRank(coord, 0);
+  coord.processGdbOutput(0, QStringLiteral("~\"unsolicited stream line\\n\"\n"));
+  QCOMPARE(compSpy.count(), 0);
+}

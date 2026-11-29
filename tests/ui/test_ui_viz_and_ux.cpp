@@ -755,7 +755,7 @@ void TestMainWindowUI::testFortranFrameDetectionAndColumnMajorPlotter() {
     QVERIFY(tm->cellValue(0, 0) == 10.0 && tm->cellValue(1, 0) == 20.0 && tm->cellValue(0, 1) == 30.0 && tm->cellValue(1, 2) == 60.0);
     sentCmds.clear(); dlg.setDimensions(1, 4); dlg.setExpression(QStringLiteral("vec(2:5)"));
     QVERIFY(dlg.baseExpression() == QStringLiteral("vec") && dlg.sliceOffset() == 1 && offsetSpin->value() == 2 && dlg.cols() == 4);
-    dlg.refreshPlot(); QVERIFY(sentCmds.contains(QStringLiteral("-data-read-memory-bytes &(vec) 40")));
+    dlg.refreshPlot(); QVERIFY(sentCmds.contains(QStringLiteral("-data-read-memory-bytes \"&(vec)\" 40")));
     coord.processGdbOutput(0, QStringLiteral("*running,thread-id=\"all\"\n"));
     QCOMPARE(coord.activeLanguageForRank(0), SourceLanguage::Unknown);
     coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x402000\",func=\"main\",fullname=\"/tmp/main.cpp\",line=\"18\",args=[]}\n"));

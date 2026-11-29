@@ -620,7 +620,7 @@ void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
     QApplication::processEvents();
     QCOMPARE(static_cast<int>(diffGrid->getWatchExpressions().size()), 1);
     QCOMPARE(static_cast<int>(coord.registeredWatchVariables().size()), 1);
-    QVERIFY(gdbCmds.join(QLatin1Char('\n')).contains(QStringLiteral("-var-create - * residual_norm")));
+    QVERIFY(gdbCmds.join(QLatin1Char('\n')).contains(QStringLiteral("-var-create - * \"residual_norm\"")));
 
     diffGrid->updateVariableDisplay(0, QStringLiteral("residual_norm"), QStringLiteral("1.0"));
     diffGrid->updateVariableDisplay(1, QStringLiteral("residual_norm"), QStringLiteral("1.0"));

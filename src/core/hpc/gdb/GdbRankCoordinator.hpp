@@ -14,6 +14,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QList>
 #include <QMap>
@@ -26,6 +27,7 @@
 #include <QString>
 
 #include "../../../RankState.hpp"
+#include "GdbMiParser.hpp"
 #include "GdbMiTranscriptRecorder.hpp"
 #include "../IBackendCoordinator.hpp"
 #include "../system/ProcessScanner.hpp"
@@ -141,18 +143,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void requestFrameLocals(int rankId) override {
     sendCommand(rankId, QStringLiteral("-stack-list-variables --all-values"));
   }
-  void createVariableObject(int rankId, const QString& varobjName, const QString& expression) override {
-    writeCmd(rankId, QStringLiteral("-var-create %1 * %2\n").arg(varobjName, expression));
-  }
-  void listVariableObjectChildren(int rankId, const QString& varobjName) override {
-    writeCmd(rankId, QStringLiteral("-var-list-children --all-values %1\n").arg(varobjName));
-  }
-  void deleteVariableObject(int rankId, const QString& varobjName) override {
-    writeCmd(rankId, QStringLiteral("-var-delete %1\n").arg(varobjName));
-  }
-  void evaluateTokenizedAddress(int rankId, int token, const QString& symbolName) override {
-    writeCmd(rankId, QStringLiteral("%1-data-evaluate-expression &%2\n").arg(token).arg(symbolName));
-  }
+  void createVariableObject(int rankId, const QString& varobjName, const QString& expression) override;
+  void listVariableObjectChildren(int rankId, const QString& varobjName) override;
+  void deleteVariableObject(int rankId, const QString& varobjName) override;
+  void evaluateTokenizedAddress(int rankId, int token, const QString& symbolName) override;
   void writeVariableValue(int rank, const QString& expression, const QString& newValue) override;
   void writeRegisterValue(int rank, const QString& regName, const QString& newValue) override;
   void sendDebuggerCommand(int rank, const QString& command) override;
@@ -176,7 +170,12 @@ class GdbRankCoordinator : public IBackendCoordinator {
     const int r = qMax(0, rank);
     if (checkpointId < 0 || r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
     queueOrWriteCmd(r, QStringLiteral("-interpreter-exec console \"restart %1\"\n").arg(checkpointId));
-    requestStackAndThreads(r);
+    if (m_processes[r]->state.currentState == QLatin1String("stopped")) {
+      requestStackAndThreads(r);
+    } else {
+      queueOrWriteCmd(r, QStringLiteral("202-stack-list-frames 0 63\n"));
+      queueOrWriteCmd(r, QStringLiteral("203-thread-info\n"));
+    }
     queueOrWriteCmd(r, QStringLiteral("201-stack-list-variables --all-values\n"));
     queueOrWriteCmd(r, QStringLiteral("-data-list-register-values x\n"));
   }
@@ -268,15 +267,23 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void dispatchStoppedExecCmd(int rank, const QString& cmd);
   bool handleMiStackOrThreadRecord(int rankId, const QString& line);
   void handleWatchpointStopRecord(int rankId, const QString& line);
+  void cancelInFlightVarChildQueries(int rankId);
+  bool isRankValidForGen(int rankId, uint64_t gen) const noexcept {
+    return !m_shuttingDown && m_sessionGeneration == gen &&
+           rankId >= 0 && rankId < static_cast<int>(m_processes.size()) &&
+           m_processes[rankId] != nullptr;
+  }
 
   struct PendingBreakpoint {
     QString file; int line = 0; QString condition; int rankFilter = -1; int ignoreCount = 0;
     QString logMessage; bool enabled = true; bool temporary = false; QStringList commands;
+    QSet<int> remainingRanks;
   };
   struct RankProcess {
     int id = 0; std::unique_ptr<QProcess> process; int fifoInFd = -1, fifoOutFd = -1;
     QSocketNotifier* fifoNotifier = nullptr; pid_t inferiorPid = 0; RankState state; QString buffer;
     QString lastHoverVarName; QPoint lastHoverPos; QString lastEvalExpression; QStringList pendingAfterStopCmds;
+    QStringList deferredVarDeletes;
     bool autoContinueAfterPending = false, pendingAttach = false, isAttached = false, isRemoteAttach = false;
     int pendingInterruptSignals = 0, remoteAttachRetries = 0;
     QString remoteTargetSelectCmd, pendingLogpointMessage; QMap<QString, QString> pendingLogpointArgs;
@@ -288,7 +295,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
     int rankId = 0; QString parentExpression, rootVarObj; int inFlightLists = 0; QVariantList resolved;
   };
   struct PendingCatchpointInstall {
-    int token = 0; int handleId = 0; bool resolvedFromCreated = false;
+    int token = 0; int handleId = 0; bool resolvedFromCreated = false; bool cancelled = false;
   };
   struct TrackedCatchpoint {
     int handleId = 0; CatchpointSpec spec; QMap<int, int> rankGdbIds;
@@ -298,7 +305,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
   bool handleCatchpointMiTokenRecord(int rankId, int lineTok, const QString& line);
 
   bool handleBreakpointMiRecord(int rankId, const QString& line) {
-    auto& rp = m_processes[rankId];
+    const uint64_t sessionGen = m_sessionGeneration;
+    if (!isRankValidForGen(rankId, sessionGen)) return false;
+    RankProcess* rp = m_processes[rankId].get();
     auto parsePendingLoc = [](const QString& rawLoc, QString* outFile, int* outLine) {
       static const QRegularExpression locRe(QStringLiteral("^(.+):(\\d+)$"));
       if (const auto m = locRe.match(rawLoc.trimmed()); m.hasMatch()) { *outFile = m.captured(1); *outLine = m.captured(2).toInt(); }
@@ -316,13 +325,21 @@ class GdbRankCoordinator : public IBackendCoordinator {
               for (auto& pending : queue) {
                 if (!pending.resolvedFromCreated) {
                   pending.resolvedFromCreated = true;
-                  bindCatchpointGdbId(rankId, pending.handleId, bkptId);
+                  if (pending.cancelled) {
+                    if (bkptId > 0) queueOrWriteCmd(rankId, QStringLiteral("-break-delete %1\n").arg(bkptId));
+                  } else {
+                    bindCatchpointGdbId(rankId, pending.handleId, bkptId);
+                  }
                   break;
                 }
               }
             } else {
               const PendingCatchpointInstall pending = queue.takeFirst();
-              bindCatchpointGdbId(rankId, pending.handleId, bkptId);
+              if (pending.cancelled) {
+                if (bkptId > 0) queueOrWriteCmd(rankId, QStringLiteral("-break-delete %1\n").arg(bkptId));
+              } else {
+                bindCatchpointGdbId(rankId, pending.handleId, bkptId);
+              }
             }
             return true;
           }
@@ -334,6 +351,17 @@ class GdbRankCoordinator : public IBackendCoordinator {
         const bool isModified = line.startsWith("=breakpoint-modified"), isTemp = line.contains(QStringLiteral("disp=\"del\"")), isCreated = line.startsWith("=breakpoint-created");
         if (!fPath.isEmpty() && bkptLn > 0) rp->state.breakpoints[bkptId] = QString("%1:%2").arg(fPath).arg(bkptLn);
         else if (const auto fnM = fnRe.match(line); fnM.hasMatch()) rp->state.breakpoints[bkptId] = fnM.captured(1);
+        if (isTemp) {
+          m_rankTemporaryBkptIds[rankId].insert(bkptId);
+          const QString bkptBaseTmp = QFileInfo(fPath).fileName();
+          for (auto& pb : m_pendingBreakpoints) {
+            if (pb.temporary && bkptLn > 0 && pb.line == bkptLn &&
+                QFileInfo(pb.file).fileName() == bkptBaseTmp &&
+                (pb.rankFilter < 0 || pb.rankFilter == rankId)) {
+              pb.remainingRanks.insert(rankId);
+            }
+          }
+        }
         if (isModified) { if (rp->state.currentState != "stopped") emit rankStateChanged(rankId, rp->state); return true; }
         if (isCreated) {
           BreakpointSpec sp; sp.file = fPath; sp.line = bkptLn; sp.temporary = isTemp; sp.gdbId = bkptId;
@@ -342,28 +370,47 @@ class GdbRankCoordinator : public IBackendCoordinator {
           m_regexCreatedBreakpoints.append(sp);
         }
         emit breakpointRecordCreated(rankId, fPath, bkptLn, bkptId, isTemp);
+        if (!isRankValidForGen(rankId, sessionGen)) return true;
         const QString bkptBase = QFileInfo(fPath).fileName();
-        for (const auto& bp : m_pendingBreakpoints) if (bkptLn > 0 && bp.line == bkptLn && QFileInfo(bp.file).fileName() == bkptBase) {
+        const auto pendingCopy = m_pendingBreakpoints;
+        for (const auto& bp : pendingCopy) if (bkptLn > 0 && bp.line == bkptLn && QFileInfo(bp.file).fileName() == bkptBase) {
           if (bp.ignoreCount > 0) writeCmd(rankId, QString("-break-after %1 %2\n").arg(bkptId).arg(bp.ignoreCount));
           if (!bp.enabled) writeCmd(rankId, QString("-break-disable %1\n").arg(bkptId));
           if (!bp.commands.isEmpty()) writeCmd(rankId, formatBreakCommandsMi(bkptId, bp.commands));
+          if (!isRankValidForGen(rankId, sessionGen)) return true;
         }
-        if (rp->state.currentState == "sync_flushing") { if (--rp->state.pendingBreakpoints <= 0) { writeCmd(rankId, "-exec-continue\n"); rp->state.currentState = "running"; } }
-        else if (rp->state.currentState != "stopped") emit rankStateChanged(rankId, rp->state);
+        rp = m_processes[rankId].get();
+        if (rp->state.currentState == "sync_flushing") {
+          if (--rp->state.pendingBreakpoints <= 0) {
+            writeCmd(rankId, "-exec-continue\n");
+            if (isRankValidForGen(rankId, sessionGen)) m_processes[rankId]->state.currentState = "running";
+          }
+        } else if (rp->state.currentState != "stopped") {
+          emit rankStateChanged(rankId, rp->state);
+        }
       }
       return true;
     }
     if (line.startsWith("=breakpoint-deleted,id=")) {
       static const QRegularExpression delRe("id=\"(\\d+)\"");
       if (const auto dm = delRe.match(line); dm.hasMatch()) {
-        const QString loc = rp->state.breakpoints.take(dm.captured(1).toInt());
+        const int delId = dm.captured(1).toInt();
+        const bool wasTempOnRank = m_rankTemporaryBkptIds[rankId].remove(delId);
+        const QString loc = rp->state.breakpoints.take(delId);
         if (!loc.isEmpty()) {
           const QString f = loc.section(QLatin1Char(':'), 0, -2);
           const int ln = loc.section(QLatin1Char(':'), -1).toInt();
-          for (auto it = m_pendingBreakpoints.begin(); it != m_pendingBreakpoints.end(); ++it)
-            if (it->temporary && it->line == ln && QFileInfo(it->file).fileName() == QFileInfo(f).fileName()) {
-              emit temporaryBreakpointHit(rankId, it->file, it->line); m_pendingBreakpoints.erase(it); break;
+          for (auto it = m_pendingBreakpoints.begin(); it != m_pendingBreakpoints.end(); ++it) {
+            if (wasTempOnRank && it->temporary && (it->rankFilter < 0 || it->rankFilter == rankId) &&
+                it->line == ln && QFileInfo(it->file).fileName() == QFileInfo(f).fileName()) {
+              const QString hitFile = it->file;
+              const int hitLine = it->line;
+              it->remainingRanks.remove(rankId);
+              if (it->remainingRanks.isEmpty()) m_pendingBreakpoints.erase(it);
+              emit temporaryBreakpointHit(rankId, hitFile, hitLine);
+              break;
             }
+          }
         }
       }
       return true;
@@ -375,7 +422,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
     auto unquoteConsole = [](const QString& raw) {
       QString p = raw.mid(1).trimmed();
       if (p.startsWith(QLatin1Char('"')) && p.endsWith(QLatin1Char('"')) && p.size() >= 2) p = p.mid(1, p.size() - 2);
-      return p.replace(QStringLiteral("\\n"), QStringLiteral("\n")).replace(QStringLiteral("\\t"), QStringLiteral("\t")).replace(QStringLiteral("\\\""), QStringLiteral("\"")).replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
+      return mi::unescapeMiString(p);
     };
     auto upsertCheckpoint = [&](int r, const ProcessCheckpoint& entry) {
       auto& list = m_rankCheckpoints[r];
@@ -429,7 +476,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
                                             prev.timestamp.isEmpty() ? QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")) : prev.timestamp, prev.note});
           }
         }
-        if (!parsed.isEmpty()) m_rankCheckpoints[rankId] = parsed;
+        m_rankCheckpoints[rankId] = parsed;
         emit checkpointsReady(rankId, m_rankCheckpoints.value(rankId));
       }
       return true;
@@ -456,6 +503,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QMap<int, QList<int>> m_pendingPluginMemReads, m_pendingPluginMemWrites;
   QSet<int> m_pendingPluginEvals;
   QMap<int, QString> m_pendingPluginTypeVars;
+  QHash<int, QString> m_evalTokenExprs;
+  int m_evalSeq = 0;
+  uint64_t m_sessionGeneration = 0;
   int m_nextVarQueryId = 1, m_nextVarQueryToken = 4000, m_nextPluginMiToken = 500000;
   int m_nextCatchpointHandleId = 1, m_nextCatchpointMiToken = 600000;
   std::vector<QString> m_watchVariables;
@@ -463,7 +513,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QMap<QString, SignalDisposition> m_signalDispositions;
   QVector<TrackedCatchpoint> m_trackedCatchpoints;
   QMap<int, QList<PendingCatchpointInstall>> m_pendingCatchpointInstalls;
-  QMap<int, QSet<int>> m_cancelledCatchpointTokens;
+  QMap<int, QSet<int>> m_rankTemporaryBkptIds;
   QStringList m_pendingRegexBreakpoints;
   QVector<BreakpointSpec> m_regexCreatedBreakpoints;
   QMap<int, QVector<ProcessCheckpoint>> m_rankCheckpoints;
@@ -505,7 +555,7 @@ inline void GdbRankCoordinator::cancelPluginMemoryRequest(int rankId, int token)
   if (m_pendingPluginMemWrites.contains(rankId)) m_pendingPluginMemWrites[rankId].removeOne(token);
 }
 inline void GdbRankCoordinator::initializeMockSession(int rankCount, bool simulateInitialSync) {
-  terminateAllSessions(); m_watchVariables.clear();
+  terminateAllSessions(); ++m_sessionGeneration; m_watchVariables.clear();
   for (int i = 0; i < rankCount; ++i) {
     auto rp = std::make_unique<RankProcess>();
     rp->id = i; rp->state.rankId = i; rp->state.currentState = "running"; rp->state.currentLine = 0;

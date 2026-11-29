@@ -350,7 +350,7 @@ processed_plugin_abi_test_files = qt6.compile_moc(
 )
 
 gridlock_tests = executable('gridlock_tests',
-  ['tests/hpc/test_coordinator.cpp', 'tests/core/test_plugin_abi.cpp'],
+  ['tests/hpc/test_coordinator.cpp', 'tests/hpc/test_gdb_hardening.cpp', 'tests/core/test_plugin_abi.cpp'],
   qt6.compile_moc(headers : ['tests/hpc/test_coordinator.hpp'], dependencies : qt6_dep),
   processed_plugin_abi_test_files,
   dependencies : [gridlock_hpc_dep, qt6_test_dep],

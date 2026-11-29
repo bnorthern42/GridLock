@@ -640,7 +640,7 @@ private slots:
 
         coord.readMemory(0, QStringLiteral("0x1000"), 64);
         QCOMPARE(memCmds.size(), 1);
-        QCOMPARE(memCmds.first(), QStringLiteral("-data-read-memory-bytes 0x1000 64"));
+        QCOMPARE(memCmds.first(), QStringLiteral("-data-read-memory-bytes \"0x1000\" 64"));
     }
 
     /**

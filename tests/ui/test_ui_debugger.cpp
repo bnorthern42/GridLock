@@ -329,7 +329,7 @@ void TestMainWindowUI::testBreakpointLifecycleAndCommands() {
     coord.insertRegexBreakpoint(QStringLiteral("MPI_.*|Solver::step.*"));
     coord.processGdbOutput(0, QStringLiteral("=breakpoint-created,bkpt={number=\"5\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",func=\"MPI_Send\",fullname=\"/tmp/solver.cpp\",line=\"20\"}\n"));
     QVERIFY(sent.contains(QStringLiteral("-break-disable 3")) && sent.contains(QStringLiteral("-break-enable 3")) && sent.contains(QStringLiteral("-break-commands 3")));
-    QVERIFY(sent.contains(QStringLiteral("-break-commands 3 \"silent\" \"printf \\\"rank=%d\\\\n\\\", rank\" \"continue\"")) && sent.contains(QStringLiteral("-break-insert -t -f /tmp/solver.cpp:14")) && sent.contains(QStringLiteral("-interpreter-exec console \"rbreak MPI_.*|Solver::step.*\"")));
+    QVERIFY(sent.contains(QStringLiteral("-break-commands 3 \"silent\" \"printf \\\"rank=%d\\\\n\\\", rank\" \"continue\"")) && sent.contains(QStringLiteral("-break-insert -t -f \"/tmp/solver.cpp:14\"")) && sent.contains(QStringLiteral("-interpreter-exec console \"rbreak MPI_.*|Solver::step.*\"")));
     QVERIFY(tempHitSpy.count() == 1 && tempHitSpy.first().at(2).toInt() == 14 && createdSpy.count() >= 1 && !coord.regexCreatedBreakpoints().isEmpty() && coord.regexCreatedBreakpoints().last().gdbId == 5 && coord.regexCreatedBreakpoints().last().line == 20);
     gridlock::ui::SourceCodeView srcView; QString sampleCode; for (int i = 1; i <= 25; ++i) sampleCode += QStringLiteral("    int step_%1 = %1;\n").arg(i);
     srcView.setCurrentFile(QStringLiteral("/tmp/solver.cpp")); srcView.setSourceCode(sampleCode); srcView.resize(640, 420); srcView.show(); QApplication::processEvents();

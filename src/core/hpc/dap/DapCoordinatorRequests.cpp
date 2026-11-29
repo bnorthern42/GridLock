@@ -22,24 +22,6 @@
 #include "../memory/NativeMemoryReader.hpp"
 #include "core/managers/ConfigManager.hpp"
 
-namespace gridlock::core {
-/** @brief Weak `MiSanitizer::sanitize` fallback for standalone DAP test binaries omitting `MiSanitizer.cpp`. */
-__attribute__((weak)) MiSanitizer::SanitizationResult MiSanitizer::sanitize(std::string_view p) {
-  SanitizationResult r{"", p.size() > MAX_PAYLOAD_BYTES, false, false};
-  if (r.wasTruncated) p = p.substr(0, MAX_PAYLOAD_BYTES);
-  bool q = false, esc = false; size_t d = 0;
-  for (size_t i = 0; i < p.size(); ++i) {
-    const char c = p[i];
-    if (c == '\0' || (!q && (c == ';' || c == '|' || c == '&' || c == '`' || c == '$')) || c == '\n' || c == '\r') { r.dropped = true; return r; }
-    if (esc) esc = false; else if (c == '\\') esc = true; else if (c == '"') q = !q;
-    if ((c == '{' || c == '[') && ++d > MAX_MI_NESTING_DEPTH) { r.depthExceeded = r.dropped = true; return r; }
-    if ((c == '}' || c == ']') && d > 0) --d;
-  }
-  r.sanitizedPayload.assign(p.data(), p.size());
-  return r;
-}
-}  // namespace gridlock::core
-
 /** @brief Steps over the current source line (`threadId <= 0` broadcasts across active threads). */
 void DapCoordinator::stepOver(int threadId) {
   if (threadId > 0) { sendRequest("next", QJsonObject{{"threadId", threadId}}); return; }

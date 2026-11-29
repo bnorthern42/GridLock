@@ -289,9 +289,14 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     }
     if (const QString symBin = t.localSymbolBinary.trimmed(); !symBin.isEmpty())
       writeCmd(r, QStringLiteral("-file-exec-and-symbols %1\n").arg(detail::escapeGdbMiString(symBin)));
+    const QString cleanEndpoint = t.endpoint.trimmed();
+    if (cleanEndpoint.isEmpty() || cleanEndpoint.contains(QLatin1Char('\n')) ||
+        cleanEndpoint.contains(QLatin1Char('\r')) || cleanEndpoint.contains(QChar('\0'))) {
+      continue;
+    }
     const QString targetSelectCmd = QStringLiteral("-target-select %1 %2\n")
                                         .arg(t.extendedRemote ? QStringLiteral("extended-remote") : QStringLiteral("remote"),
-                                             t.endpoint.trimmed());
+                                             cleanEndpoint);
     m_processes[r]->remoteTargetSelectCmd = targetSelectCmd;
     writeCmd(r, targetSelectCmd);
     for (const auto& bp : m_pendingBreakpoints) {
@@ -411,11 +416,19 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
     rp->inferiorPid = 0;
   }
   const bool hadActiveSession = !m_processes.empty() || !m_rankFrames.isEmpty() || !m_rankThreads.isEmpty();
+  ++m_sessionGeneration;
   m_processes.clear(); m_rankPids.clear(); m_varNameMap.clear(); m_varNameRevMap.clear();
   m_rankFrames.clear(); m_rankThreads.clear(); m_activeThreadIds.clear(); m_pendingFrameSelect.clear();
   m_rankArch.clear(); m_activeLaneIds.clear(); m_pendingPluginMemReads.clear(); m_pendingPluginMemWrites.clear(); m_pendingPluginEvals.clear(); m_pendingPluginTypeVars.clear();
+  m_evalTokenExprs.clear();
   m_pendingConsoleCmdCount.clear(); m_consoleReplyBuffer.clear(); m_watchpointIds.clear();
-  m_pendingCatchpointInstalls.clear(); m_cancelledCatchpointTokens.clear();
+  m_pendingInfoHandle.clear(); m_infoHandleBuffer.clear();
+  m_pendingCompletePrefix.clear(); m_completeBuffer.clear();
+  m_pendingCheckpointCreate.clear(); m_checkpointCreateBuffer.clear(); m_pendingCheckpointNote.clear();
+  m_pendingInfoCheckpoints.clear(); m_infoCheckpointsBuffer.clear(); m_rankCheckpoints.clear();
+  m_varChildQueries.clear(); m_tokenToVarCreateQuery.clear(); m_tokenToVarListQuery.clear();
+  m_rankLanguage.clear(); m_regexCreatedBreakpoints.clear(); m_rankTemporaryBkptIds.clear();
+  m_pendingCatchpointInstalls.clear();
   for (auto& tc : m_trackedCatchpoints) { tc.rankGdbIds.clear(); tc.spec.gdbId = -tc.handleId; }
   if (m_mpirunProcess) {
     if (m_mpirunProcess->state() == QProcess::Starting) m_mpirunProcess->waitForStarted(250);
@@ -538,7 +551,10 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       QString escWd = workDir; escWd.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
       writeCmd(id, QStringLiteral("-environment-cd \"%1\"\n").arg(escWd));
     }
-    if (!execArgs.isEmpty()) writeCmd(id, QStringLiteral("-exec-arguments %1\n").arg(execArgs));
+    if (!execArgs.isEmpty() && !execArgs.contains(QLatin1Char('\n')) &&
+        !execArgs.contains(QLatin1Char('\r')) && !execArgs.contains(QChar('\0'))) {
+      writeCmd(id, QStringLiteral("-exec-arguments %1\n").arg(execArgs));
+    }
     if (!m_pendingBreakpoints.empty()) {
       for (const auto& bp : m_pendingBreakpoints)
         if (bp.rankFilter < 0 || bp.rankFilter == id) writeCmd(id, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, bp.temporary, !bp.enabled));
@@ -552,7 +568,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       const QString cmd = buildSanitizedCatchpointCommand(tc.spec);
       if (cmd.isEmpty()) continue;
       const int tok = m_nextCatchpointMiToken++;
-      m_pendingCatchpointInstalls[id].append(PendingCatchpointInstall{tok, tc.handleId, false});
+      m_pendingCatchpointInstalls[id].append(PendingCatchpointInstall{tok, tc.handleId, false, false});
       writeCmd(id, QStringLiteral("%1%2").arg(tok).arg(cmd));
     }
     writeCmd(id, "-exec-run\n");

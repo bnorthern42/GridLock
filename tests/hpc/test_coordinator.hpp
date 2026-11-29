@@ -87,6 +87,16 @@ private slots:
      */
     void testLiveRocgdbHipKernelOnGpuIfAvailable();
 
+    void testExactMiTokenRoutingAndEvalIsolation();
+    void testReEntrantStopAllDuringProcessGdbOutput();
+    void testSyntheticSigintDrainsPendingWritesWhileStopped();
+    void testBreakpointConditionUpdateAndDuplicateDelete();
+    void testMultiRankTemporaryBreakpointAndCrossRankIsolation();
+    void testCancelledInFlightSyscallCatchpointOrdering();
+    void testSinglePassMiUnescapePreservesEscapedBackslash();
+    void testMiArgumentQuotingAndInjectionRejection();
+    void testCrossThreadLanguageSyncStopAllCleanupAndVarChildCancel();
+
     /**
      * @brief Post-test environment cleanup.
      */

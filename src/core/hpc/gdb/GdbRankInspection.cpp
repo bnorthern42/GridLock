@@ -9,63 +9,19 @@
  */
 
 #include "GdbRankCoordinator.hpp"
+#include "GdbMiParser.hpp"
 #include "MiSanitizer.hpp"
 
 #include <algorithm>
-#include <iomanip>
-#include <sstream>
 
 #include <QFileInfo>
 #include <QRegularExpression>
 
-namespace gridlock::core {
-
-/**
- * @brief Weak linkage fallback for `MiSanitizer::sanitize` in standalone unit-test targets
- *        whose Meson source list omits `MiSanitizer.cpp` (superseded by strong symbol in `gridlock`).
- */
-__attribute__((weak)) MiSanitizer::SanitizationResult MiSanitizer::sanitize(std::string_view payload) {
-  SanitizationResult result{"", false, false, false};
-  if (payload.size() > MAX_PAYLOAD_BYTES) {
-    payload = payload.substr(0, MAX_PAYLOAD_BYTES);
-    result.wasTruncated = true;
-  }
-  size_t depth = 0;
-  bool inQuotes = false, escaped = false;
-  std::ostringstream out;
-  for (size_t i = 0; i < payload.size(); ++i) {
-    const char c = payload[i];
-    if (c == '\0') { result.dropped = true; return result; }
-    if (escaped) escaped = false;
-    else if (c == '\\') escaped = true;
-    else if (c == '"') inQuotes = !inQuotes;
-    if (!inQuotes && (c == ';' || c == '|' || c == '&' || c == '`' || c == '$')) { result.dropped = true; return result; }
-    if (c == '\n' || c == '\r') {
-      size_t nxt = i + 1;
-      while (nxt < payload.size() && (payload[nxt] == ' ' || payload[nxt] == '\t' || payload[nxt] == '\r' || payload[nxt] == '\n')) ++nxt;
-      if (nxt < payload.size()) { result.dropped = true; return result; }
-    }
-    if (c == '{' || c == '[') {
-      if (++depth > MAX_MI_NESTING_DEPTH) { result.depthExceeded = true; result.dropped = true; return result; }
-    } else if ((c == '}' || c == ']') && depth > 0) {
-      --depth;
-    }
-    const unsigned char uc = static_cast<unsigned char>(c);
-    if ((uc <= 0x1F || uc == 0x7F) && c != '\t' && c != '\n' && c != '\r') {
-      out << "\\x" << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(uc);
-    } else {
-      out << c;
-    }
-  }
-  result.sanitizedPayload = out.str();
-  return result;
-}
-
-}  // namespace gridlock::core
-
 namespace gridlock {
 
 namespace detail {
+
+QString escapeGdbMiString(const QString& str);
 
 /** @brief Validates interactive GDB input via `MiSanitizer`, blocking shell escapes while permitting `$reg` / `&var`. */
 bool validateSafeDebuggerInput(const QString& rawInput) {
@@ -81,81 +37,86 @@ bool validateSafeDebuggerInput(const QString& rawInput) {
     return false;
   }
   QString masked = trimmed;
-  static const QRegularExpression benignRegAddrRe(QStringLiteral("[$&](?=[A-Za-z0-9_])"));
+  static const QRegularExpression benignRegAddrRe(QStringLiteral("\\$(?=[A-Za-z0-9_])|&(?=[A-Za-z0-9_(])"));
   masked.replace(benignRegAddrRe, QStringLiteral("_GL_OP_"));
   const auto res = core::MiSanitizer::sanitize(masked.toStdString());
   return !res.dropped && !res.depthExceeded && !res.wasTruncated;
 }
 
-/** @brief Unescapes GDB/MI C-style string escapes (`\"`, `\\`, `\n`, `\t`) inside a captured value. */
+/** @brief Unescapes GDB/MI C-style string escapes in a single pass via `mi::unescapeMiString`. */
 QString unescapeMiValue(QString raw) {
-  raw.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
-  raw.replace(QStringLiteral("\\t"), QStringLiteral("\t"));
-  raw.replace(QStringLiteral("\\\""), QStringLiteral("\""));
-  raw.replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
-  return raw;
+  return mi::unescapeMiString(raw);
 }
 
 }  // namespace detail
 
 namespace {
 
-/** @brief Extracts top-level `{...}` tuple interiors from a GDB/MI list body while respecting quotes and nested braces. */
-QVector<QString> extractTopLevelMiTuples(const QString& listText) {
-  QVector<QString> tuples;
-  bool inQuotes = false, escaped = false;
-  int braceDepth = 0, tupleStart = -1;
-  for (int i = 0; i < listText.size(); ++i) {
-    const QChar ch = listText.at(i);
-    if (escaped) { escaped = false; continue; }
-    if (inQuotes) {
-      if (ch == QLatin1Char('\\')) escaped = true;
-      else if (ch == QLatin1Char('"')) inQuotes = false;
-      continue;
-    }
-    if (ch == QLatin1Char('"')) inQuotes = true;
-    else if (ch == QLatin1Char('{')) { if (braceDepth == 0) tupleStart = i + 1; ++braceDepth; }
-    else if (ch == QLatin1Char('}')) {
-      if (--braceDepth == 0 && tupleStart >= 0) {
-        tuples.append(listText.mid(tupleStart, i - tupleStart));
-        tupleStart = -1;
-      }
-    }
-  }
-  return tuples;
-}
-
-/** @brief Extracts the substring enclosed by `[` and its matching `]` after @p keyPrefix. */
-QString extractBracketBody(const QString& line, const QString& keyPrefix) {
-  const int startPos = line.indexOf(keyPrefix);
-  if (startPos < 0) return QString();
-  const int contentStart = startPos + keyPrefix.size();
-  bool inQuotes = false, escaped = false;
-  int bracketDepth = 1;
-  for (int i = contentStart; i < line.size(); ++i) {
-    const QChar ch = line.at(i);
-    if (escaped) { escaped = false; continue; }
-    if (inQuotes) {
-      if (ch == QLatin1Char('\\')) escaped = true;
-      else if (ch == QLatin1Char('"')) inQuotes = false;
-      continue;
-    }
-    if (ch == QLatin1Char('"')) inQuotes = true;
-    else if (ch == QLatin1Char('[')) ++bracketDepth;
-    else if (ch == QLatin1Char(']') && --bracketDepth == 0) return line.mid(contentStart, i - contentStart);
-  }
-  return line.mid(contentStart);
-}
-
 QString extractQuotedStreamPayload(const QString& line) {
   QString payload = line.mid(1).trimmed();
   if (payload.startsWith(QLatin1Char('"')) && payload.endsWith(QLatin1Char('"')) && payload.size() >= 2) {
-    payload = detail::unescapeMiValue(payload.mid(1, payload.size() - 2));
+    payload = mi::unescapeMiString(payload.mid(1, payload.size() - 2));
   }
   return payload;
 }
 
+bool isValidVarObjName(const QString& name) {
+  static const QRegularExpression kVarObjRe(QStringLiteral("^[A-Za-z0-9_.-]+$"));
+  return !name.isEmpty() && name.size() <= 256 && kVarObjRe.match(name).hasMatch();
+}
+
 }  // namespace
+
+void GdbRankCoordinator::createVariableObject(int rankId, const QString& varobjName, const QString& expression) {
+  const QString cleanName = varobjName.trimmed();
+  const QString cleanExpr = expression.trimmed();
+  if (!isValidVarObjName(cleanName) || cleanExpr.isEmpty() || !detail::validateSafeDebuggerInput(cleanExpr)) return;
+  writeCmd(rankId, QStringLiteral("-var-create %1 * %2\n").arg(cleanName, detail::escapeGdbMiString(cleanExpr)));
+}
+
+void GdbRankCoordinator::listVariableObjectChildren(int rankId, const QString& varobjName) {
+  const QString cleanName = varobjName.trimmed();
+  if (!isValidVarObjName(cleanName)) return;
+  writeCmd(rankId, QStringLiteral("-var-list-children --all-values %1\n").arg(cleanName));
+}
+
+void GdbRankCoordinator::deleteVariableObject(int rankId, const QString& varobjName) {
+  const QString cleanName = varobjName.trimmed();
+  if (!isValidVarObjName(cleanName)) return;
+  writeCmd(rankId, QStringLiteral("-var-delete %1\n").arg(cleanName));
+}
+
+void GdbRankCoordinator::evaluateTokenizedAddress(int rankId, int token, const QString& symbolName) {
+  const QString cleanSym = symbolName.trimmed();
+  if (token <= 0 || cleanSym.isEmpty() || !detail::validateSafeDebuggerInput(cleanSym)) return;
+  writeCmd(rankId, QStringLiteral("%1-data-evaluate-expression %2\n")
+                       .arg(token)
+                       .arg(detail::escapeGdbMiString(QStringLiteral("&(%1)").arg(cleanSym))));
+}
+
+void GdbRankCoordinator::cancelInFlightVarChildQueries(int rankId) {
+  QList<int> cancelledIds;
+  for (auto it = m_varChildQueries.constBegin(); it != m_varChildQueries.constEnd(); ++it) {
+    if (it.value().rankId == rankId) cancelledIds.append(it.key());
+  }
+  if (cancelledIds.isEmpty()) return;
+  const QSet<int> cancelledSet(cancelledIds.cbegin(), cancelledIds.cend());
+  for (auto it = m_tokenToVarCreateQuery.begin(); it != m_tokenToVarCreateQuery.end();) {
+    it = cancelledSet.contains(it.value()) ? m_tokenToVarCreateQuery.erase(it) : std::next(it);
+  }
+  for (auto it = m_tokenToVarListQuery.begin(); it != m_tokenToVarListQuery.end();) {
+    it = cancelledSet.contains(it.value()) ? m_tokenToVarListQuery.erase(it) : std::next(it);
+  }
+  const uint64_t sessionGen = m_sessionGeneration;
+  for (int qId : cancelledIds) {
+    const auto q = m_varChildQueries.take(qId);
+    if (!q.rootVarObj.isEmpty() && isRankValidForGen(rankId, sessionGen)) {
+      m_processes[rankId]->deferredVarDeletes.append(QStringLiteral("-var-delete \"%1\"\n").arg(q.rootVarObj));
+    }
+    emit variableChildrenUpdated(rankId, q.parentExpression, {});
+    if (m_sessionGeneration != sessionGen) return;
+  }
+}
 
 /** @brief Queries up to 64 call-stack frames (`-stack-list-frames 0 63`) and live threads (`-thread-info`) on @p rank. */
 void GdbRankCoordinator::requestStackAndThreads(int rank) {
@@ -255,7 +216,8 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
   }
 
   if (line.startsWith(QLatin1String("209^done")) || line.startsWith(QLatin1String("209^error"))) {
-    if (static_cast<size_t>(rankId) < m_processes.size() && m_processes[rankId] && !m_processes[rankId]->pendingLogpointMessage.isEmpty()) {
+    const uint64_t sessionGen = m_sessionGeneration;
+    if (isRankValidForGen(rankId, sessionGen) && !m_processes[rankId]->pendingLogpointMessage.isEmpty()) {
       auto& rp = m_processes[rankId];
       static const QRegularExpression rxLv(QStringLiteral("\\{name=\"([^\"]+)\",(?:type=\"[^\"]*\",)?value=\"((?:\\\\.|[^\"])*)\"\\}"));
       for (auto it = rxLv.globalMatch(line); it.hasNext();) {
@@ -269,8 +231,9 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
       rp->pendingLogpointMessage.clear();
       rp->pendingLogpointArgs.clear();
       emit programOutputReceived(rankId, QStringLiteral("[LOGPOINT Rank %1] %2\n").arg(rankId).arg(msg), false);
+      if (!isRankValidForGen(rankId, sessionGen)) return true;
       writeCmd(rankId, "-exec-continue\n");
-      rp->state.currentState = "running";
+      if (isRankValidForGen(rankId, sessionGen)) m_processes[rankId]->state.currentState = "running";
     }
     return true;
   }
@@ -288,10 +251,11 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
 
   // 1. Parse 64-frame backtrace response (`202^done,stack=[frame={...},...]`).
   if (line.startsWith(QLatin1String("202^done,stack=["))) {
+    const uint64_t sessionGen = m_sessionGeneration;
     static const QRegularExpression levelRe(QStringLiteral("level=\"(\\d+)\"")), addrRe(QStringLiteral("addr=\"(0x[0-9a-fA-F]+)\"")),
         funcRe(QStringLiteral("func=\"((?:\\\\.|[^\"])*)\"")), fullRe(QStringLiteral("fullname=\"((?:\\\\.|[^\"])*)\"")),
         fileRe(QStringLiteral("file=\"((?:\\\\.|[^\"])*)\"")), lineRe(QStringLiteral("line=\"(\\d+)\""));
-    const QVector<QString> tuples = extractTopLevelMiTuples(extractBracketBody(line, QStringLiteral("stack=[")));
+    const QVector<QString> tuples = mi::extractTopLevelMiTuples(mi::extractMiListBody(line, QStringLiteral("stack=[")));
     QVector<StackFrameEntry> frames;
     frames.reserve(tuples.size());
     for (int idx = 0; idx < tuples.size(); ++idx) {
@@ -312,26 +276,39 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
     }
     m_rankFrames[rankId] = frames;
     emit stackTraceUpdated(rankId, frames);
+    if (!isRankValidForGen(rankId, sessionGen)) return true;
 
     if (m_pendingFrameSelect.contains(rankId)) {
       const int targetLevel = m_pendingFrameSelect.take(rankId);
       for (const auto& f : frames) {
-        if (f.level == targetLevel && rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId]) {
+        if (f.level == targetLevel && isRankValidForGen(rankId, sessionGen)) {
           auto& rp = m_processes[rankId];
           rp->state.currentFunction = f.function;
-          if (f.address != 0ULL) {
-            const QString hexAddr = QStringLiteral("0x%1").arg(f.address, 0, 16);
-            rp->state.registers[16] = hexAddr;
-            writeCmd(rankId, QStringLiteral("200-data-disassemble -s %1 -e \"%1 + 64\" -- 0\n").arg(hexAddr));
-          }
           if (!f.file.isEmpty() && f.line > 0) {
             rp->state.currentFile = f.file;
             rp->state.currentLine = f.line;
-            emit locationChanged(rankId, f.file, f.line);
           }
-          emit rankStateChanged(rankId, rp->state);
+          if (const SourceLanguage fileLang = detectSourceLanguageFromFile(f.file);
+              fileLang != SourceLanguage::Unknown) {
+            updateRankLanguage(rankId, fileLang);
+            if (!isRankValidForGen(rankId, sessionGen)) return true;
+          }
+          if (f.address != 0ULL) {
+            const QString hexAddr = QStringLiteral("0x%1").arg(f.address, 0, 16);
+            m_processes[rankId]->state.registers[16] = hexAddr;
+            writeCmd(rankId, QStringLiteral("200-data-disassemble -s %1 -e \"%1 + 64\" -- 0\n").arg(hexAddr));
+            if (!isRankValidForGen(rankId, sessionGen)) return true;
+          }
+          if (!f.file.isEmpty() && f.line > 0) {
+            emit locationChanged(rankId, f.file, f.line);
+            if (!isRankValidForGen(rankId, sessionGen)) return true;
+          }
+          emit rankStateChanged(rankId, m_processes[rankId]->state);
           break;
         }
+      }
+      if (isRankValidForGen(rankId, sessionGen)) {
+        writeCmd(rankId, QStringLiteral("215-gdb-show language\n"));
       }
     }
     return true;
@@ -347,7 +324,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
     const auto curMatch = curThreadRe.match(line);
     const int currentThreadId = curMatch.hasMatch() ? curMatch.captured(1).toInt() : m_activeThreadIds.value(rankId, 1);
     if (currentThreadId > 0) m_activeThreadIds[rankId] = currentThreadId;
-    const QVector<QString> tuples = extractTopLevelMiTuples(extractBracketBody(line, QStringLiteral("threads=[")));
+    const QVector<QString> tuples = mi::extractTopLevelMiTuples(mi::extractMiListBody(line, QStringLiteral("threads=[")));
     QVector<ThreadEntry> threads;
     threads.reserve(tuples.size());
     for (int idx = 0; idx < tuples.size(); ++idx) {
@@ -390,6 +367,10 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
   // 3. Route tokenized varobj child expansion (`>= 4000`) for lazy `{...}` struct inspection.
   static const QRegularExpression varTokRe(QStringLiteral("^(\\d+)\\^(done|error)(.*)$"));
   if (const auto tm = varTokRe.match(line); tm.hasMatch()) {
+    const uint64_t sessionGen = m_sessionGeneration;
+    const auto isRankStopped = [&]() {
+      return isRankValidForGen(rankId, sessionGen) && m_processes[rankId]->state.currentState == QLatin1String("stopped");
+    };
     const int tok = tm.captured(1).toInt();
     const bool isErr = (tm.captured(2) == QLatin1String("error"));
     if (m_tokenToVarCreateQuery.contains(tok)) {
@@ -402,8 +383,17 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
         emit variableChildrenUpdated(rankId, q.parentExpression, {});
         return true;
       }
+      const QString rootVarObj = detail::unescapeMiValue(nm.captured(1));
+      if (!isRankStopped()) {
+        const auto doneQ = m_varChildQueries.take(qId);
+        if (!rootVarObj.isEmpty() && isRankValidForGen(rankId, sessionGen)) {
+          m_processes[rankId]->deferredVarDeletes.append(QStringLiteral("-var-delete \"%1\"\n").arg(rootVarObj));
+        }
+        emit variableChildrenUpdated(rankId, doneQ.parentExpression, {});
+        return true;
+      }
       auto& q = m_varChildQueries[qId];
-      q.rootVarObj = detail::unescapeMiValue(nm.captured(1));
+      q.rootVarObj = rootVarObj;
       const int nCh = numRe.match(line).hasMatch() ? numRe.match(line).captured(1).toInt() : 1;
       if (nCh <= 0) {
         const auto doneQ = m_varChildQueries.take(qId);
@@ -420,10 +410,21 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
     if (m_tokenToVarListQuery.contains(tok)) {
       const int qId = m_tokenToVarListQuery.take(tok);
       if (!m_varChildQueries.contains(qId)) return true;
+      if (!isRankStopped()) {
+        const auto doneQ = m_varChildQueries.take(qId);
+        for (auto it = m_tokenToVarListQuery.begin(); it != m_tokenToVarListQuery.end();) {
+          it = (it.value() == qId) ? m_tokenToVarListQuery.erase(it) : std::next(it);
+        }
+        if (!doneQ.rootVarObj.isEmpty() && isRankValidForGen(rankId, sessionGen)) {
+          m_processes[rankId]->deferredVarDeletes.append(QStringLiteral("-var-delete \"%1\"\n").arg(doneQ.rootVarObj));
+        }
+        emit variableChildrenUpdated(rankId, doneQ.parentExpression, {});
+        return true;
+      }
       auto& q = m_varChildQueries[qId];
       q.inFlightLists = std::max(0, q.inFlightLists - 1);
       if (!isErr && line.contains(QLatin1String("children=["))) {
-        const QVector<QString> tuples = extractTopLevelMiTuples(extractBracketBody(line, QStringLiteral("children=[")));
+        const QVector<QString> tuples = mi::extractTopLevelMiTuples(mi::extractMiListBody(line, QStringLiteral("children=[")));
         static const QRegularExpression nameRe(QStringLiteral("\\bname=\"((?:\\\\.|[^\"])*)\"")), expRe(QStringLiteral("\\bexp=\"((?:\\\\.|[^\"])*)\"")),
             numRe(QStringLiteral("\\bnumchild=\"(\\d+)\"")), valRe(QStringLiteral("\\bvalue=\"((?:\\\\.|[^\"])*)\"")),
             typeRe(QStringLiteral("\\btype=\"((?:\\\\.|[^\"])*)\""));
@@ -436,11 +437,12 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
           const bool isAccess = (exp == QLatin1String("public") || exp == QLatin1String("private") || exp == QLatin1String("protected"));
           const bool isBase = (!typeStr.isEmpty() && exp == typeStr && numCh > 0);
           if (isAccess || isBase) {
-            if (!childObj.isEmpty() && numCh > 0) {
+            if (!childObj.isEmpty() && numCh > 0 && isRankStopped()) {
               const int subTok = m_nextVarQueryToken++;
               m_tokenToVarListQuery[subTok] = qId;
               q.inFlightLists++;
               writeCmd(rankId, QStringLiteral("%1-var-list-children --all-values \"%2\"\n").arg(subTok).arg(childObj));
+              if (!isRankValidForGen(rankId, sessionGen)) return true;
             }
           } else if (!exp.isEmpty()) {
             if (val.isEmpty() && numCh > 0) val = QStringLiteral("{...}");
@@ -451,9 +453,16 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
           }
         }
       }
-      if (q.inFlightLists <= 0) {
+      if (!m_varChildQueries.contains(qId)) return true;
+      if (m_varChildQueries[qId].inFlightLists <= 0) {
         auto doneQ = m_varChildQueries.take(qId);
-        if (!doneQ.rootVarObj.isEmpty()) writeCmd(rankId, QStringLiteral("-var-delete \"%1\"\n").arg(doneQ.rootVarObj));
+        if (!doneQ.rootVarObj.isEmpty()) {
+          if (isRankStopped()) {
+            writeCmd(rankId, QStringLiteral("-var-delete \"%1\"\n").arg(doneQ.rootVarObj));
+          } else if (isRankValidForGen(rankId, sessionGen)) {
+            m_processes[rankId]->deferredVarDeletes.append(QStringLiteral("-var-delete \"%1\"\n").arg(doneQ.rootVarObj));
+          }
+        }
         QVariantList deduped;
         QSet<QString> seenNames;
         for (const QVariant& entry : doneQ.resolved) {
@@ -477,20 +486,17 @@ void GdbRankCoordinator::requestVariableChildren(int rank, const QString& parent
     emit variableChildrenUpdated(rank, parentExpression, {});
     return;
   }
-  QString escaped = expr;
-  escaped.replace(QStringLiteral("\\"), QStringLiteral("\\\\")).replace(QStringLiteral("\""), QStringLiteral("\\\""));
   const int qId = m_nextVarQueryId++;
   const int tok = m_nextVarQueryToken++;
   m_varChildQueries[qId] = PendingVarChildQuery{rank, expr, QString(), 0, {}};
   m_tokenToVarCreateQuery[tok] = qId;
-  writeCmd(rank, QStringLiteral("%1-var-create - * \"%2\"\n").arg(tok).arg(escaped));
+  writeCmd(rank, QStringLiteral("%1-var-create - * %2\n").arg(tok).arg(detail::escapeGdbMiString(expr)));
 }
 
 /** @brief Switches @p rank to @p threadId and @p frameLevel, refreshing locals, registers, disassembly, and source line. */
 void GdbRankCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
-  if (rank < 0 || rank >= static_cast<int>(m_processes.size())) return;
-  auto& rp = m_processes[rank];
-  if (!rp || rp->state.currentState != QLatin1String("stopped")) return;
+  const uint64_t sessionGen = m_sessionGeneration;
+  if (!isRankValidForGen(rank, sessionGen) || m_processes[rank]->state.currentState != QLatin1String("stopped")) return;
   const int clampedFrame = std::max(0, frameLevel);
   const int prevThread = m_activeThreadIds.value(rank, 1);
   const bool threadChanged = (threadId > 0 && threadId != prevThread);
@@ -498,43 +504,56 @@ void GdbRankCoordinator::selectStackFrame(int rank, int threadId, int frameLevel
   if (threadId > 0) {
     m_activeThreadIds[rank] = threadId;
     writeCmd(rank, QStringLiteral("-thread-select %1\n").arg(threadId));
+    if (!isRankValidForGen(rank, sessionGen)) return;
     if (m_rankThreads.contains(rank)) {
       auto& list = m_rankThreads[rank];
       for (auto& th : list) th.isCurrent = (th.threadId == threadId);
       emit threadsUpdated(rank, list);
+      if (!isRankValidForGen(rank, sessionGen)) return;
     }
   }
   writeCmd(rank, QStringLiteral("-stack-select-frame %1\n").arg(clampedFrame));
+  if (!isRankValidForGen(rank, sessionGen)) return;
   m_rankLanguage.remove(rank);
-  writeCmd(rank, QStringLiteral("215-gdb-show language\n"));
   writeCmd(rank, QStringLiteral("201-stack-list-variables --simple-values\n"));
+  if (!isRankValidForGen(rank, sessionGen)) return;
   writeCmd(rank, QStringLiteral("-data-list-register-values r\n"));
+  if (!isRankValidForGen(rank, sessionGen)) return;
 
   if (threadChanged) {
     m_pendingFrameSelect[rank] = clampedFrame;
     writeCmd(rank, QStringLiteral("202-stack-list-frames 0 63\n"));
     return;
   }
-  for (const auto& frame : m_rankFrames.value(rank)) {
-    if (frame.level == clampedFrame) {
-      rp->state.currentFunction = frame.function;
+  const auto framesCopy = m_rankFrames.value(rank);
+  for (const auto& frame : framesCopy) {
+    if (frame.level == clampedFrame && isRankValidForGen(rank, sessionGen)) {
+      m_processes[rank]->state.currentFunction = frame.function;
+      if (!frame.file.isEmpty() && frame.line > 0) {
+        m_processes[rank]->state.currentFile = frame.file;
+        m_processes[rank]->state.currentLine = frame.line;
+      }
       if (const SourceLanguage fileLang = detectSourceLanguageFromFile(frame.file);
           fileLang != SourceLanguage::Unknown) {
         updateRankLanguage(rank, fileLang);
+        if (!isRankValidForGen(rank, sessionGen)) return;
       }
       if (frame.address != 0ULL) {
         const QString hexAddr = QStringLiteral("0x%1").arg(frame.address, 0, 16);
-        rp->state.registers[16] = hexAddr;
+        m_processes[rank]->state.registers[16] = hexAddr;
         writeCmd(rank, QStringLiteral("200-data-disassemble -s %1 -e \"%1 + 64\" -- 0\n").arg(hexAddr));
+        if (!isRankValidForGen(rank, sessionGen)) return;
       }
       if (!frame.file.isEmpty() && frame.line > 0) {
-        rp->state.currentFile = frame.file;
-        rp->state.currentLine = frame.line;
         emit locationChanged(rank, frame.file, frame.line);
+        if (!isRankValidForGen(rank, sessionGen)) return;
       }
-      emit rankStateChanged(rank, rp->state);
+      emit rankStateChanged(rank, m_processes[rank]->state);
       break;
     }
+  }
+  if (isRankValidForGen(rank, sessionGen)) {
+    writeCmd(rank, QStringLiteral("215-gdb-show language\n"));
   }
 }
 
