@@ -109,18 +109,18 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
         "QCheckBox, QRadioButton { color: #d7dae0; background: transparent; font-size: 11px; spacing: 5px; }"
         "QCheckBox::indicator, QRadioButton::indicator { width: 13px; height: 13px; }"
         "QLineEdit { background: #1e2128; color: #e5e9f0; border: 1px solid #43454a; "
-        "border-radius: 4px; padding: 1px 6px; min-height: 22px; max-height: 24px; "
+        "border-radius: 4px; padding: 1px 6px; min-height: 24px; "
         "font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
         "QLineEdit:focus, QPlainTextEdit:focus { border: 1px solid #528bff; }"
         "QPlainTextEdit { background: #1e2128; color: #e5e9f0; border: 1px solid #43454a; "
         "border-radius: 4px; padding: 3px 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
         "QComboBox { background: #1e2128; color: #abb2bf; border: 1px solid #43454a; "
-        "border-radius: 4px; padding: 1px 6px; min-height: 22px; max-height: 24px; font-size: 11px; }"
+        "border-radius: 4px; padding: 1px 6px; min-height: 24px; font-size: 11px; }"
         "QComboBox:hover { border-color: #528bff; color: #ffffff; }"
         "QComboBox QAbstractItemView { background: #1e2128; color: #d7dae0; border: 1px solid #43454a; "
         "selection-background-color: #2c436b; }"
         "QPushButton { background: #35383d; color: #d7dae0; border: 1px solid #4c5057; "
-        "border-radius: 4px; padding: 2px 10px; min-height: 20px; max-height: 24px; font-size: 11px; }"
+        "border-radius: 4px; padding: 2px 10px; min-height: 24px; font-size: 11px; }"
         "QPushButton:hover { background: #3f434a; color: #ffffff; border-color: #528bff; }"
         "QPushButton#removeBreakpointBtn { background: transparent; color: #e06c75; border: 1px solid transparent; "
         "padding: 2px 6px; font-weight: 600; }"
@@ -171,9 +171,10 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_suspendAllRadio->setChecked(true);
     m_suspendRankRadio = new QRadioButton(QStringLiteral("Rank / Thread"), this);
 
+    const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
     m_makeDefaultBtn = new QPushButton(QStringLiteral("Make Default"), this);
     m_makeDefaultBtn->setObjectName(QStringLiteral("makeDefaultScopeBtn"));
-    m_makeDefaultBtn->setFixedHeight(22);
+    m_makeDefaultBtn->setMinimumHeight(ctrlMinH);
 
     suspendRow->addWidget(m_suspendCheck);
     suspendRow->addWidget(m_suspendAllRadio);
@@ -203,7 +204,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
 
     m_conditionEdit = new QLineEdit(this);
     m_conditionEdit->setObjectName(QStringLiteral("breakpointConditionEdit"));
-    m_conditionEdit->setFixedHeight(24);
+    m_conditionEdit->setMinimumHeight(ctrlMinH);
     m_conditionEdit->setPlaceholderText(QStringLiteral("e.g. rank == 0 && data[i].coords.x > 1.0"));
     m_conditionEdit->setText(currentCondition);
     m_conditionEdit->installEventFilter(this);
@@ -219,7 +220,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
         if (!items.isEmpty()) {
             m_completionPopup->setItems(items);
             const QPoint belowPos = m_conditionEdit->mapToGlobal(QPoint(0, m_conditionEdit->height() + 2));
-            m_completionPopup->positionBelow(belowPos, std::max(320, m_conditionEdit->width()));
+            m_completionPopup->positionBelow(belowPos, std::max(320, m_conditionEdit->width()), m_conditionEdit->height() + 2);
             m_completionPopup->show();
         } else {
             m_completionPopup->hide();
@@ -275,7 +276,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
 
     m_presetCombo = new QComboBox(this);
     m_presetCombo->setObjectName(QStringLiteral("breakpointPresetCombo"));
-    m_presetCombo->setFixedHeight(24);
+    m_presetCombo->setMinimumHeight(ctrlMinH);
     m_presetCombo->setFixedWidth(122);
     m_presetCombo->addItems({
         QStringLiteral("Presets ▾"),
@@ -299,7 +300,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_ignoreCountSpin->setObjectName(QStringLiteral("bpIgnoreCountSpin"));
     m_ignoreCountSpin->setRange(0, 10000000);
     m_ignoreCountSpin->setSuffix(QStringLiteral(" hits (0 = stop immediately)"));
-    m_ignoreCountSpin->setFixedHeight(24);
+    m_ignoreCountSpin->setMinimumHeight(ctrlMinH);
     ignoreRow->addWidget(m_ignoreCountSpin, 1);
     rootLayout->addLayout(ignoreRow);
 
@@ -311,7 +312,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_logpointCheck->setObjectName(QStringLiteral("bpLogpointCheck"));
     m_logMessageEdit = new QLineEdit(this);
     m_logMessageEdit->setObjectName(QStringLiteral("bpLogMessageEdit"));
-    m_logMessageEdit->setFixedHeight(24);
+    m_logMessageEdit->setMinimumHeight(ctrlMinH);
     m_logMessageEdit->setPlaceholderText(QStringLiteral("e.g., solver iter={iter}, norm={x_norm} (prints without pausing rank)"));
     m_logMessageEdit->setEnabled(false);
     connect(m_logpointCheck, &QCheckBox::toggled, this, [this](bool on) {

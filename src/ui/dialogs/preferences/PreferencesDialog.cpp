@@ -99,14 +99,16 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     setupButtonBox();
     rootLayout->addWidget(m_buttonBox);
 
+    const int ctrlMinH = std::max(26, fontMetrics().height() + 8);
     for (QPushButton* btn : findChildren<QPushButton*>()) {
         if (m_buttonBox && m_buttonBox->buttons().contains(btn)) continue;
-        btn->setFixedHeight(26);
+        btn->setMinimumHeight(ctrlMinH);
         if (btn->text().contains(QStringLiteral("Browse"), Qt::CaseInsensitive)) btn->setMinimumWidth(96);
     }
-    for (QLineEdit* edit : findChildren<QLineEdit*>()) edit->setFixedHeight(26);
+    for (QLineEdit* edit : findChildren<QLineEdit*>()) edit->setMinimumHeight(ctrlMinH);
+    for (QSpinBox* spin : findChildren<QSpinBox*>()) spin->setMinimumHeight(ctrlMinH);
     for (QComboBox* combo : findChildren<QComboBox*>()) {
-        combo->setFixedHeight(26);
+        combo->setMinimumHeight(ctrlMinH);
         for (int i = 0; i < combo->count(); ++i) {
             if (combo->itemData(i, Qt::ToolTipRole).toString().isEmpty()) {
                 const QString val = combo->itemData(i).toString();
@@ -216,7 +218,7 @@ void PreferencesDialog::setupPages() {
         page->setAttribute(Qt::WA_StyledBackground, true); page->setAutoFillBackground(true);
         auto* scroll = new QScrollArea(m_stack);
         scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         scroll->setAttribute(Qt::WA_StyledBackground, true); scroll->setAutoFillBackground(true);
         scroll->setWidget(page); m_stack->addWidget(scroll);

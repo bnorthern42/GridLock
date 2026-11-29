@@ -14,11 +14,13 @@
 #include <QAbstractItemView>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScreen>
 #ifdef GRIDLOCK_HAS_QT_SVG
 #include <QSvgGenerator>
 #endif
@@ -235,9 +237,40 @@ PointerGraphDialog::PointerGraphDialog(::IBackendCoordinator* coordinator, QWidg
     : QDialog(parent, Qt::Window | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint) {
   setObjectName(QStringLiteral("PointerGraphDialog"));
   setWindowTitle(QStringLiteral("Pointer & Struct Graph Visualizer"));
-  resize(1160, 740);
+  clampToAvailableGeometry();
   setupUi();
+  updateControlMinimumHeights();
   setCoordinator(coordinator);
+}
+
+void PointerGraphDialog::clampToAvailableGeometry(const QRect& availGeometry) {
+  QRect avail = availGeometry;
+  if (!avail.isValid()) {
+    const QScreen* scr = screen() ? screen() : QGuiApplication::primaryScreen();
+    if (scr && scr->availableGeometry().isValid()) avail = scr->availableGeometry();
+  }
+  int minW = 840, minH = 520, targetW = 1160, targetH = 740;
+  if (avail.isValid() && avail.width() > 0 && avail.height() > 0) {
+    const int maxW = std::max(640, avail.width() - 32);
+    const int maxH = std::max(460, avail.height() - 32);
+    minW = std::min(minW, maxW);
+    minH = std::min(minH, maxH);
+    targetW = std::min(targetW, maxW);
+    targetH = std::min(targetH, maxH);
+  }
+  setMinimumSize(minW, minH);
+  resize(targetW, targetH);
+  if (avail.isValid()) {
+    const int x = std::clamp(pos().x(), avail.left(), std::max(avail.left(), avail.left() + avail.width() - width()));
+    const int y = std::clamp(pos().y(), avail.top(), std::max(avail.top(), avail.top() + avail.height() - height()));
+    move(x, y);
+  }
+}
+
+void PointerGraphDialog::updateControlMinimumHeights() {
+  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+  for (QPushButton* b : findChildren<QPushButton*>()) b->setMinimumHeight(ctrlMinH);
+  for (QLineEdit* e : findChildren<QLineEdit*>()) e->setMinimumHeight(ctrlMinH);
 }
 
 void PointerGraphDialog::setupUi() {

@@ -267,5 +267,8 @@ private slots:
 
     /** @brief Verifies async MemoryProfilerWidget::refreshAllRanks(), capped ArrayPlotCanvas legend + Fortran Z-slice hover, and VariableTreeModel path keys. */
     void testAsyncProfilerFortranHoverAndVariableTreePathKeys();
+
+    /** @brief Verifies 20pt font-metric control heights, ProjectWizard/Preferences scroll areas, and 1366x768 screen clamping with popup flip. */
+    void testFontMetricControlHeightsAndScreenClamping();
 };
 

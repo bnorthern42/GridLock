@@ -42,14 +42,14 @@ void PreferencesDialog::applyDialogThemeChrome() {
         "QGroupBox { background-color: %2; border: 1px solid %3; border-radius: 4px; "
         "margin-top: 8px; padding-top: 10px; color: %5; font-size: 13px; font-weight: 600; }"
         "QLineEdit, QComboBox, QSpinBox { background-color: %1; color: %5; "
-        "border: 1px solid %3; border-radius: 3px; padding: 1px 6px; min-height: 22px; max-height: 26px; font-size: 13px; }"
+        "border: 1px solid %3; border-radius: 3px; padding: 1px 6px; min-height: 24px; font-size: 13px; }"
         "QTableWidget { background-color: %1; alternate-background-color: %2; color: %5; selection-background-color: %4; selection-color: %8; gridline-color: %3; border: 1px solid %3; border-radius: 4px; }"
         "QTableWidget::item { color: %5; padding: 2px 8px; }"
         "QTableWidget::item:selected { background-color: %4; color: %8; }"
         "QHeaderView:vertical { min-height: 0px; max-height: 16777215px; }"
         "QHeaderView::section { background-color: %2; color: %5; border: none; border-bottom: 1px solid %3; border-right: 1px solid %3; padding: 4px 8px; font-weight: 600; }"
         "QStackedWidget QPushButton { background-color: %2; color: %5; border: 1px solid %3; "
-        "border-radius: 3px; padding: 2px 10px; min-height: 22px; max-height: 26px; font-size: 13px; }"
+        "border-radius: 3px; padding: 2px 10px; min-height: 24px; font-size: 13px; }"
         "QStackedWidget QPushButton:hover { background-color: %6; color: %7; border-color: %4; }"
         "QLabel#separator { background-color: %3; }")
                       .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selFg));
@@ -160,13 +160,13 @@ void PreferencesDialog::applyDialogThemeChrome() {
         const QString okCss = QStringLiteral(
             "QPushButton, QPushButton#prefsOkBtn { background-color: %1; color: #ffffff; border: 1px solid %1; "
             "font-size: 13px; font-weight: 600; text-transform: none; padding: 6px 18px; margin: 0px; border-radius: 4px; "
-            "min-height: 16px; max-height: 16px; }"
+            "min-height: 18px; }"
             "QPushButton:hover, QPushButton#prefsOkBtn:hover { background-color: %1; color: #ffffff; border: 1px solid %2; }")
                                   .arg(accent, text);
         const QString secCss = QStringLiteral(
             "QPushButton, QPushButton#prefsSecBtn { background-color: %1; color: %2; border: 1px solid %3; "
             "font-size: 13px; text-transform: none; padding: 6px 16px; margin: 0px; border-radius: 4px; "
-            "min-height: 16px; max-height: 16px; }"
+            "min-height: 18px; }"
             "QPushButton:hover, QPushButton#prefsSecBtn:hover { background-color: %4; color: %5; border: 1px solid %6; }")
                                    .arg(header, text, border, hoverBg, hoverFg, accent);
         if (auto* okBtn = m_buttonBox->button(QDialogButtonBox::Ok)) {

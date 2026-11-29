@@ -43,7 +43,9 @@ class LspCompletionPopup : public QTreeWidget {
 public:
     explicit LspCompletionPopup(QWidget* parent = nullptr);
     void setItems(const QVector<core::ClangdLspClient::LspCompletionItem>& items);
-    void positionBelow(const QPoint& globalTopLeft, int preferredWidth = 320);
+    void positionBelow(const QPoint& globalTopLeft, int preferredWidth = 320, int anchorHeight = 26);
+    QRect clampGeometryToScreen(const QPoint& globalTopLeft, int preferredWidth,
+                                const QRect& availGeometry, int anchorHeight = 26) const;
     bool selectCurrent();
     void selectNext();
     void selectPrevious();

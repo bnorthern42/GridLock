@@ -11,8 +11,10 @@
 #include <QApplication>
 #include <QColor>
 #include <QFont>
+#include <QGuiApplication>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QScreen>
 #include <QTreeWidgetItem>
 
 namespace gridlock::ui {
@@ -99,19 +101,47 @@ void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspComple
         treeItem->setText(2, it.detailType);
         treeItem->setForeground(2, QColor(0x8c, 0x92, 0xa4));
         treeItem->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
-        treeItem->setSizeHint(0, QSize(0, 28));
+        const int rowH = std::max(28, fontMetrics().height() + 10);
+        treeItem->setSizeHint(0, QSize(0, rowH));
 
         addTopLevelItem(treeItem);
     }
     setCurrentItem(topLevelItem(0));
-    const int rowCount = std::min(8, topLevelItemCount());
-    resize(320, rowCount * 28 + 12);
+    const int rowH = std::max(28, fontMetrics().height() + 10);
+    const int rowCount = std::max(1, std::min(8, topLevelItemCount()));
+    resize(320, rowCount * rowH + 12);
 }
 
-void LspCompletionPopup::positionBelow(const QPoint& globalTopLeft, int preferredWidth) {
-    const int rowCount = std::min(8, topLevelItemCount());
-    resize(preferredWidth, rowCount * 28 + 12);
-    move(globalTopLeft);
+QRect LspCompletionPopup::clampGeometryToScreen(const QPoint& globalTopLeft, int preferredWidth,
+                                                const QRect& availGeometry, int anchorHeight) const {
+    const QRect avail = availGeometry.isValid() ? availGeometry : QRect(0, 0, 1366, 768);
+    const int rowH = std::max(28, fontMetrics().height() + 10);
+    const int rowCount = std::max(1, std::min(8, topLevelItemCount()));
+    const int popupW = std::min(std::max(240, preferredWidth), std::max(200, avail.width() - 16));
+    const int popupH = std::min(rowCount * rowH + 12, std::max(120, avail.height() - 16));
+    const int maxLeft = std::max(avail.left() + 8, avail.left() + avail.width() - popupW - 8);
+    const int x = std::clamp(globalTopLeft.x(), avail.left() + 8, maxLeft);
+    int y = globalTopLeft.y();
+    if (y + popupH > avail.top() + avail.height() - 8) {
+        const int flippedY = globalTopLeft.y() - std::max(0, anchorHeight) - popupH - 4;
+        if (flippedY >= avail.top() + 8) {
+            y = flippedY;
+        } else {
+            y = std::max(avail.top() + 8, avail.top() + avail.height() - popupH - 8);
+        }
+    } else if (y < avail.top() + 8) {
+        y = avail.top() + 8;
+    }
+    return QRect(x, y, popupW, popupH);
+}
+
+void LspCompletionPopup::positionBelow(const QPoint& globalTopLeft, int preferredWidth, int anchorHeight) {
+    const QScreen* scr = QGuiApplication::screenAt(globalTopLeft);
+    if (!scr) scr = screen() ? screen() : QGuiApplication::primaryScreen();
+    const QRect avail = (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry() : QRect(0, 0, 1366, 768);
+    const QRect clamped = clampGeometryToScreen(globalTopLeft, preferredWidth, avail, anchorHeight);
+    resize(clamped.size());
+    move(clamped.topLeft());
 }
 
 bool LspCompletionPopup::selectCurrent() {

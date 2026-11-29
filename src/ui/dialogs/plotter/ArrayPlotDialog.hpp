@@ -310,6 +310,12 @@ public:
     /** @brief Reloads dialog colors and widget styling from the active ThemeManager theme. */
     void reloadStyle();
 
+    /** @brief Clamps dialog minimum size, width/height, and position to fit within @p availGeometry (or active screen). */
+    void clampToAvailableGeometry(const QRect& availGeometry = QRect());
+
+    /** @brief Updates control minimum heights from current fontMetrics() (`std::max(24, fontMetrics().height() + 8)`). */
+    void updateControlMinimumHeights();
+
     /** @brief Populates live variable, struct field, and symbol autocomplete candidates on the expression box. */
     void setCompletionCandidates(const QStringList& candidates);
     /** @brief Returns the active expression autocomplete candidate list. */

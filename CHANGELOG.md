@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Use Font-Metric Control Heights & Clamp Dialogs/Popups to Screen Geometry (`PreferencesDialog`, `PreferencesDialogChrome`, `ProjectWizard`, `ArrayPlotDialog`, `PointerGraphDialog`, `ConditionalBreakpointDialog`, `LspCompletionPopup`, `tests/ui/test_ui_aux.cpp`, `docs/Stability-Audit.md`)**:
+  - Replaced rigid `setFixedHeight(24/26)` calls and QSS `max-height` caps across `PreferencesDialog`, `ProjectWizard`, `ConditionalBreakpointDialog`, `ArrayPlotDialog`, and `PointerGraphDialog` with font-metric-aware `setMinimumHeight(std::max(24, fontMetrics().height() + 8))`.
+  - Wrapped `ProjectWizard` Page 2 (`MPI Settings`) in a frameless `QScrollArea` (`#wizardMpiScrollArea`), enabled `Qt::ScrollBarAsNeeded` horizontally in `PreferencesDialog`, balanced `ArrayPlotDialog`'s control rows, and clamped `PointerGraphDialog`, `ArrayPlotDialog`, and `LspCompletionPopup` (with above-cursor flip near the bottom screen edge) to `QScreen::availableGeometry()`.
+  - Added headless UI regression test `TestMainWindowUI::testFontMetricControlHeightsAndScreenClamping`.
 - **Make Multi-Rank `smaps` Profiling Async, Fix Fortran/Z-Slice Hover Indexing, & Key `VariableTreeModel` by Full Expression Path (`MemoryProfilerWidget`, `MemoryProfilerChart.cpp`, `ProcSmapsCollector`, `ArrayPlotCanvas`, `VariableTreeModel`, `tests/ui/test_ui_workflows.cpp`, `docs/Stability-Audit.md`)**:
   - Offloaded multi-rank `MemoryProfilerWidget::refreshAllRanks()` onto `QtConcurrent::run` (`ProcSmapsCollector::collectMergedEntriesForPids()`) guarded by `QPointer` and generation tokens, and batched `addr2line` lookups once per module under a thread-safe symbol cache.
   - Capped `ArrayPlotCanvas::paintRankLegend()` to `8` ranks plus a `"+N more"` summary row and routed 2D heatmap hover coordinate lookup through `TensorSliceTableModel::computeLinearIndex(...)` for Fortran column-major and `Z > 0` slices.

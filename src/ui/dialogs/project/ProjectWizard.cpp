@@ -11,12 +11,17 @@
 #include "../../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 
+#include <algorithm>
+
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QVBoxLayout>
 
 namespace gridlock::ui::dialogs {
 
@@ -29,18 +34,20 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
   setMinimumSize(580, 480);
   resize(620, 520);
   setStyleSheet(QStringLiteral(
-      "QWizard, QWizardPage { background: #16181d; color: #d7dae0; }"
+      "QWizard, QWizardPage, QScrollArea { background: #16181d; color: #d7dae0; }"
       "QLineEdit, QSpinBox, QComboBox { background: #181a1f; color: #d7dae0; border: 1px solid #323844; "
-      "border-radius: 2px; padding: 1px 6px; min-height: 20px; max-height: 24px; }"
+      "border-radius: 2px; padding: 1px 6px; min-height: 24px; }"
       "QPushButton { background: #282c34; color: #d7dae0; border: 1px solid #3b4048; "
-      "border-radius: 2px; padding: 2px 10px; min-height: 22px; max-height: 24px; }"));
+      "border-radius: 2px; padding: 2px 10px; min-height: 24px; }"));
   addPage(createWorkspacePage());
   addPage(createMpiPage());
 
-  // Enforce 24px control height cap across all wizard inputs and navigation buttons.
-  for (QPushButton *btn : findChildren<QPushButton *>()) btn->setFixedHeight(24);
-  for (QLineEdit *edit : findChildren<QLineEdit *>()) edit->setFixedHeight(24);
-  for (QComboBox *combo : findChildren<QComboBox *>()) combo->setFixedHeight(24);
+  // Enforce font-metric-aware control minimum heights across all wizard inputs and navigation buttons.
+  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+  for (QPushButton *btn : findChildren<QPushButton *>()) btn->setMinimumHeight(ctrlMinH);
+  for (QLineEdit *edit : findChildren<QLineEdit *>()) edit->setMinimumHeight(ctrlMinH);
+  for (QComboBox *combo : findChildren<QComboBox *>()) combo->setMinimumHeight(ctrlMinH);
+  for (QSpinBox *spin : findChildren<QSpinBox *>()) spin->setMinimumHeight(ctrlMinH);
   updateMpiPreviewAndLabels();
 
   // Pre-warm `mpirun --version` dialect cache off the GUI thread so slow shared filesystems never stall wizard open.
@@ -77,18 +84,19 @@ QWizardPage *ProjectWizard::createWorkspacePage() {
 
   auto *layout = new QFormLayout(page);
 
+  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
   // Project name field.
   m_projectNameEdit = new QLineEdit();
   m_projectNameEdit->setObjectName(QStringLiteral("wizardProjectNameEdit"));
-  m_projectNameEdit->setFixedHeight(24);
+  m_projectNameEdit->setMinimumHeight(ctrlMinH);
   layout->addRow("Project Name:", m_projectNameEdit);
 
   // Workspace folder selector with directory browse button.
   m_workspaceDirEdit = new QLineEdit();
   m_workspaceDirEdit->setObjectName(QStringLiteral("wizardWorkspaceDirEdit"));
-  m_workspaceDirEdit->setFixedHeight(24);
+  m_workspaceDirEdit->setMinimumHeight(ctrlMinH);
   auto *dirBtn = new QPushButton("Browse...");
-  dirBtn->setFixedHeight(24);
+  dirBtn->setMinimumHeight(ctrlMinH);
   connect(dirBtn, &QPushButton::clicked, this, [this]() {
     QString dir = QFileDialog::getExistingDirectory(this, "Select Workspace Directory");
     if (!dir.isEmpty()) m_workspaceDirEdit->setText(dir);
@@ -101,9 +109,9 @@ QWizardPage *ProjectWizard::createWorkspacePage() {
   // Target executable path with file browse button.
   m_targetExecEdit = new QLineEdit();
   m_targetExecEdit->setObjectName(QStringLiteral("wizardTargetExecEdit"));
-  m_targetExecEdit->setFixedHeight(24);
+  m_targetExecEdit->setMinimumHeight(ctrlMinH);
   auto *execBtn = new QPushButton("Browse...");
-  execBtn->setFixedHeight(24);
+  execBtn->setMinimumHeight(ctrlMinH);
   connect(execBtn, &QPushButton::clicked, this, [this]() {
     QString file = QFileDialog::getOpenFileName(this, "Select Target Executable");
     if (!file.isEmpty()) m_targetExecEdit->setText(file);
@@ -116,7 +124,7 @@ QWizardPage *ProjectWizard::createWorkspacePage() {
   // CLI argument string passed to the inferior binary (never injected into mpirun flags).
   m_execArgsEdit = new QLineEdit();
   m_execArgsEdit->setObjectName(QStringLiteral("wizardExecArgsEdit"));
-  m_execArgsEdit->setFixedHeight(24);
+  m_execArgsEdit->setMinimumHeight(ctrlMinH);
   m_execArgsEdit->setPlaceholderText("-v --config=file.txt");
   layout->addRow("Executable Arguments:", m_execArgsEdit);
 
@@ -130,7 +138,18 @@ QWizardPage *ProjectWizard::createWorkspacePage() {
 QWizardPage *ProjectWizard::createMpiPage() {
   auto *page = new QWizardPage();
   page->setTitle("MPI Settings");
-  auto *layout = new QFormLayout(page);
+  auto *pageLayout = new QVBoxLayout(page);
+  pageLayout->setContentsMargins(0, 0, 0, 0);
+  auto *scroll = new QScrollArea(page);
+  scroll->setObjectName(QStringLiteral("wizardMpiScrollArea"));
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  auto *content = new QWidget(scroll);
+  auto *layout = new QFormLayout(content);
+  scroll->setWidget(content);
+  pageLayout->addWidget(scroll);
 
   // Launcher dialect preset selector (Auto-detect, OpenMPI, MPICH / Intel MPI, Custom).
   m_launcherFamilyCombo = new QComboBox();

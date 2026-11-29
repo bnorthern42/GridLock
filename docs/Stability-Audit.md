@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `80086cc` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 13 Completed (`[x]`) | 12 Open Items (`[ ]`)** (`1 High`, `9 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 48 Completed (`[x]`) | 15 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `7713cfe` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 14 Completed (`[x]`) | 11 Open Items (`[ ]`)** (`1 High`, `8 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 49 Completed (`[x]`) | 14 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **13 Completed (`[x]`) | 12 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **9 Medium**, **2 Low**).
+**Summary:** **14 Completed (`[x]`) | 11 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **8 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
 | **5.2 Docks, Tabs & Focus** | 0 | 4 | 0 | **4** |
-| **5.3 Dialogs & GUI-Thread Blocking** | 0 | 2 | 0 | **2** |
+| **5.3 Dialogs & GUI-Thread Blocking** | 0 | 1 | 0 | **1** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **1** | **9** | **2** | **12** |
+| **Total** | **1** | **8** | **2** | **11** |
 
 ---
 
@@ -275,11 +275,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - **Root Cause:** Missing `QWizardPage::validatePage()`, mismatched spinbox bounds (`1024` vs `256`), missing `basePort + ranks <= 65535` check, missing `ClangdLspClient::instance().restart()` hook on `clangdPath` change, and missing `QProcess::errorOccurred` handling in `LocalSlurmBackend::fetchPackages()`.
   - **Remediation Plan:** Add `validatePage()` to `ProjectWizard` (preserving configured `mpiExecutable` and unifying rank bounds at `1..1024`), disable `m_attachBtn` when selection is empty, validate `baseGdbserverPort + ranks <= 65535`, trigger `ClangdLspClient::instance().restart()` when `clangdPath` changes (plus a PTY restart notice when `shellPath` changes), and connect `QProcess::errorOccurred` + batch `setPlainText` in `SpackManager`.
 
-- [ ] **[Medium] Replace fixed `24px`/`26px` control heights and clamp dialogs/popups to `QScreen::availableGeometry()` for fractional-DPI & `1366x768` displays**:
-  - **Locations:** `src/ui/dialogs/preferences/PreferencesDialog.cpp:102-109,219,350`, `src/ui/dialogs/preferences/PreferencesDialogChrome.cpp:45,52`, `src/ui/dialogs/project/ProjectWizard.cpp:41-43,126-208`, `src/ui/dialogs/plotter/ArrayPlotDialog.cpp:31,110-139`, `src/ui/dialogs/graph/PointerGraphDialog.cpp:238`, `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp:157-161`.
-  - **Symptom & Reproduction:** Setting **UI Font Size** to `18-24 pt` (offered up to `32 pt`) or using `125%-150%` display scaling vertically clips text inside `24-26 px` fixed-height inputs/buttons, clips bottom rows of `ProjectWizard` Page 2, overflows `PointerGraphDialog` (`1160x740`) and `ArrayPlotDialog`'s 17-widget toolbar on `1366x768` screens, crushes `PluginSettingsPage` columns with `HorizontalScrollBarPolicy = ScrollBarAlwaysOff`, and renders `LspCompletionPopup` off-screen near the bottom edge.
-  - **Root Cause:** Hardcoded `setFixedHeight(24/26)` and QSS `max-height` rules override `QFontMetrics` size hints, `ProjectWizard` Page 2 lacks a `QScrollArea`, and dialog/popup initial geometries are not clamped against `QScreen::availableGeometry()`.
-  - **Remediation Plan:** Replace `setFixedHeight` / QSS `max-height` with font-metric-aware `setMinimumHeight(std::max(24, fontMetrics().height() + 8))`, wrap `ProjectWizard` Page 2 in a `QScrollArea`, enable `Qt::ScrollBarAsNeeded` horizontally in `PreferencesDialog`, wrap `ArrayPlotDialog`'s controls into two rows, and clamp `PointerGraphDialog`, `ArrayPlotDialog`, and `LspCompletionPopup` (flipping above cursor when near screen bottom) to `availableGeometry()`.
+- [x] **[Medium] Replace fixed `24px`/`26px` control heights and clamp dialogs/popups to `QScreen::availableGeometry()` for fractional-DPI & `1366x768` displays** (Completed):
+  - Replaced rigid `setFixedHeight(24/26)` and QSS `max-height` caps across `PreferencesDialog`, `PreferencesDialogChrome`, `ProjectWizard`, `ConditionalBreakpointDialog`, `ArrayPlotDialog`, and `PointerGraphDialog` with font-metric-aware `setMinimumHeight(std::max(24, fontMetrics().height() + 8))`.
+  - Wrapped `ProjectWizard` Page 2 (`createMpiPage()`) in a frameless `QScrollArea` (`#wizardMpiScrollArea`), enabled `Qt::ScrollBarAsNeeded` horizontally across `PreferencesDialog` scroll areas, balanced `ArrayPlotDialog`'s secondary control rows, and clamped `PointerGraphDialog`, `ArrayPlotDialog`, and `LspCompletionPopup` (with above-cursor flip via `clampGeometryToScreen()`) to `QScreen::availableGeometry()`, verified by `TestMainWindowUI::testFontMetricControlHeightsAndScreenClamping`.
 
 ---
 

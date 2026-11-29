@@ -167,6 +167,11 @@ class PointerGraphDialog : public QDialog {
   QLineEdit* rootInputEdit() const { return m_rootEdit; }
   void setRootInputText(const QString& text);
 
+  /** @brief Clamps dialog minimum size, width/height, and position to fit within @p availGeometry (or active screen). */
+  void clampToAvailableGeometry(const QRect& availGeometry = QRect());
+  /** @brief Updates control minimum heights from current fontMetrics() (`std::max(24, fontMetrics().height() + 8)`). */
+  void updateControlMinimumHeights();
+
  signals:
   void nodeExpansionRequested(const QString& nodeExpression, const QString& queryExpression);
 

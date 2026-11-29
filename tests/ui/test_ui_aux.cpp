@@ -19,7 +19,10 @@
 #include "../../src/ui/GdbConsoleWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
+#include "../../src/ui/dialogs/project/ProjectWizard.hpp"
+#include "../../src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../src/ui/dialogs/debugger/XrefInspectorDialog.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
@@ -737,6 +740,46 @@ void TestMainWindowUI::testSplitEditorQSplitterAndInlineFindBar() {
         gdbConsole->findBar()->closeBar();
     }
     mw.close();
+}
+
+void TestMainWindowUI::testFontMetricControlHeightsAndScreenClamping() {
+    const QFont origFont = QApplication::font();
+    QFont bigFont = origFont; bigFont.setPointSize(20);
+    QApplication::setFont(bigFont);
+
+    gridlock::ui::dialogs::ProjectWizard wizard;
+    auto* wizName = wizard.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
+    auto* wizScroll = wizard.findChild<QScrollArea*>(QStringLiteral("wizardMpiScrollArea"));
+    QVERIFY(wizName && wizName->minimumHeight() >= std::max(24, wizard.fontMetrics().height() + 8) && wizName->minimumHeight() > 26);
+    QVERIFY(wizScroll && wizScroll->widgetResizable());
+
+    gridlock::ui::PreferencesDialog prefs;
+    for (QScrollArea* sa : prefs.findChildren<QScrollArea*>()) {
+        QCOMPARE(sa->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
+    }
+
+    const QRect screen1366(0, 0, 1366, 768);
+    gridlock::ui::ArrayPlotDialog plotDlg;
+    plotDlg.move(900, 500);
+    plotDlg.clampToAvailableGeometry(screen1366);
+    auto* exprEdit = plotDlg.findChild<QLineEdit*>(QStringLiteral("arrayPlotExprEdit"));
+    QVERIFY(exprEdit && exprEdit->minimumHeight() >= std::max(24, plotDlg.fontMetrics().height() + 8));
+    QVERIFY2(screen1366.contains(plotDlg.geometry()), qPrintable(QStringLiteral("plotDlg geom=%1,%2 %3x%4").arg(plotDlg.x()).arg(plotDlg.y()).arg(plotDlg.width()).arg(plotDlg.height())));
+
+    gridlock::ui::PointerGraphDialog ptrDlg;
+    ptrDlg.move(800, 450);
+    ptrDlg.clampToAvailableGeometry(screen1366);
+    QVERIFY(ptrDlg.rootInputEdit() && ptrDlg.rootInputEdit()->minimumHeight() >= std::max(24, ptrDlg.fontMetrics().height() + 8));
+    QVERIFY2(screen1366.contains(ptrDlg.geometry()), qPrintable(QStringLiteral("ptrDlg geom=%1,%2 %3x%4").arg(ptrDlg.x()).arg(ptrDlg.y()).arg(ptrDlg.width()).arg(ptrDlg.height())));
+
+    gridlock::ui::LspCompletionPopup popup;
+    QVector<gridlock::core::ClangdLspClient::LspCompletionItem> items;
+    for (int i = 0; i < 6; ++i) items.append({QStringLiteral("rank_%1").arg(i), QStringLiteral("rank_%1").arg(i), QStringLiteral("Variable"), QStringLiteral("int")});
+    popup.setItems(items);
+    const QRect clamped = popup.clampGeometryToScreen(QPoint(1260, 730), 320, screen1366, 30);
+    QVERIFY(screen1366.contains(clamped) && clamped.bottom() < 730);
+
+    QApplication::setFont(origFont);
 }
 
 

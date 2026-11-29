@@ -13,8 +13,10 @@
 
 #include <QAbstractItemView>
 #include <QFileDialog>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QScreen>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -28,11 +30,13 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     : QDialog(parent, Qt::Window) {
     setObjectName(QStringLiteral("ArrayPlotDialog"));
     setWindowTitle(QStringLiteral("Scientific 1D/2D/3D Array, Complex & Tensor Plotter"));
-    setModal(false); setMinimumSize(960, 560); resize(1080, 640);
+    setModal(false);
+    clampToAvailableGeometry();
 
+    const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
     auto* root = new QVBoxLayout(this); root->setContentsMargins(10, 10, 10, 10); root->setSpacing(6);
-    auto makeCombo = [this](const QString& name, int h) {
-        auto* cb = new QComboBox(this); cb->setObjectName(name); cb->setFixedHeight(h);
+    auto makeCombo = [this, ctrlMinH](const QString& name, int h) {
+        auto* cb = new QComboBox(this); cb->setObjectName(name); cb->setMinimumHeight(std::max(h, ctrlMinH));
         connect(cb, &QComboBox::currentIndexChanged, this, [cb](int idx) {
             if (idx >= 0) cb->setToolTip(cb->itemData(idx, Qt::ToolTipRole).toString());
         });
@@ -42,12 +46,12 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
         const int idx = cb->count(); cb->addItem(label, data); cb->setItemData(idx, tip, Qt::ToolTipRole);
         if (idx == 0) cb->setToolTip(tip);
     };
-    auto makeSpin = [this](const QString& name, int minV, int maxV, int initV, int maxW) {
+    auto makeSpin = [this, ctrlMinH](const QString& name, int minV, int maxV, int initV, int maxW) {
         auto* sp = new QSpinBox(this); sp->setObjectName(name); sp->setRange(minV, maxV);
-        sp->setValue(initV); sp->setFixedHeight(24); sp->setMaximumWidth(maxW); return sp;
+        sp->setValue(initV); sp->setMinimumHeight(ctrlMinH); sp->setMaximumWidth(maxW); return sp;
     };
-    auto makeBtn = [this](const QString& text, const QString& name, int h = 24) {
-        auto* b = new QPushButton(text, this); b->setObjectName(name); b->setFixedHeight(h); return b;
+    auto makeBtn = [this, ctrlMinH](const QString& text, const QString& name, int h = 24) {
+        auto* b = new QPushButton(text, this); b->setObjectName(name); b->setMinimumHeight(std::max(h, ctrlMinH)); return b;
     };
     auto makeCheck = [this](const QString& text, const QString& name) {
         auto* c = new QCheckBox(text, this); c->setObjectName(name); c->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed); return c;
@@ -57,7 +61,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     auto* topRow = new QHBoxLayout(); topRow->setSpacing(6);
     m_exprEdit = new QLineEdit(this); m_exprEdit->setObjectName(QStringLiteral("arrayPlotExprEdit"));
     m_exprEdit->setPlaceholderText(QStringLiteral("Expr or slice (e.g., u[16:128:2], data[0], residual)..."));
-    m_exprEdit->setFixedHeight(26);
+    m_exprEdit->setMinimumHeight(std::max(26, ctrlMinH));
     m_completerModel = new QStringListModel(this);
     m_completer = new QCompleter(m_completerModel, this);
     m_completer->setCompletionMode(QCompleter::PopupCompletion);
@@ -134,10 +138,10 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     sliceRow->addWidget(m_memoryOrderCombo);
     sliceRow->addWidget(new QLabel(QStringLiteral("Off:"), this)); sliceRow->addWidget(m_offsetSpin);
     sliceRow->addWidget(new QLabel(QStringLiteral("Str:"), this)); sliceRow->addWidget(m_strideSpin);
-    sliceRow->addWidget(m_logScaleCheck); sliceRow->addWidget(m_resetZoomBtn); sliceRow->addWidget(m_clearHistoryBtn); sliceRow->addWidget(m_undoClearBtn);
+    sliceRow->addWidget(m_logScaleCheck);
     sliceRow->addStretch(1); root->addLayout(sliceRow);
 
-    // Row 3: Chart / Tensor Table view switcher, Rank controls, Auto-Refresh, and Exports.
+    // Row 3: Chart / Tensor Table view switcher, Rank controls, Auto-Refresh, Zoom/History, and Exports.
     auto* rankRow = new QHBoxLayout(); rankRow->setSpacing(6);
     m_chartViewBtn = makeBtn(QStringLiteral("Chart"), QStringLiteral("arrayPlotChartViewBtn")); m_chartViewBtn->setCheckable(true); m_chartViewBtn->setChecked(true);
     m_tableViewBtn = makeBtn(QStringLiteral("Tensor Table"), QStringLiteral("arrayPlotTableViewBtn")); m_tableViewBtn->setCheckable(true);
@@ -149,7 +153,9 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_rankSubsetEdit = new QLineEdit(QStringLiteral("All"), this);
     m_rankSubsetEdit->setObjectName(QStringLiteral("arrayPlotRankSubsetEdit"));
     m_rankSubsetEdit->setPlaceholderText(QStringLiteral("All or 0..3"));
-    m_rankSubsetEdit->setFixedSize(92, 24);
+    m_rankSubsetEdit->setMinimumWidth(80);
+    m_rankSubsetEdit->setMaximumWidth(108);
+    m_rankSubsetEdit->setMinimumHeight(ctrlMinH);
     m_autoRefreshCheck = makeCheck(QStringLiteral("Auto-Refresh"), QStringLiteral("arrayPlotAutoRefreshCheck"));
     m_autoRefreshCheck->setChecked(true);
 
@@ -160,7 +166,9 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     rankRow->addWidget(m_chartViewBtn); rankRow->addWidget(m_tableViewBtn);
     rankRow->addWidget(m_rankCombo); rankRow->addWidget(m_overlayRanksCheck);
     rankRow->addWidget(new QLabel(QStringLiteral("Ranks:"), this)); rankRow->addWidget(m_rankSubsetEdit);
-    rankRow->addWidget(m_autoRefreshCheck); rankRow->addStretch(1);
+    rankRow->addWidget(m_autoRefreshCheck);
+    rankRow->addWidget(m_resetZoomBtn); rankRow->addWidget(m_clearHistoryBtn); rankRow->addWidget(m_undoClearBtn);
+    rankRow->addStretch(1);
     rankRow->addWidget(m_exportCsvBtn); rankRow->addWidget(m_savePngBtn); rankRow->addWidget(m_gnuplotBtn);
     root->addLayout(rankRow);
 
@@ -270,6 +278,38 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
 
     setCoordinator(coordinator);
     reloadStyle();
+}
+
+void ArrayPlotDialog::clampToAvailableGeometry(const QRect& availGeometry) {
+    QRect avail = availGeometry;
+    if (!avail.isValid()) {
+        const QScreen* scr = screen() ? screen() : QGuiApplication::primaryScreen();
+        if (scr && scr->availableGeometry().isValid()) avail = scr->availableGeometry();
+    }
+    int minW = 860, minH = 520, targetW = 1080, targetH = 640;
+    if (avail.isValid() && avail.width() > 0 && avail.height() > 0) {
+        const int maxW = std::max(640, avail.width() - 32);
+        const int maxH = std::max(460, avail.height() - 32);
+        minW = std::min(minW, maxW);
+        minH = std::min(minH, maxH);
+        targetW = std::min(targetW, maxW);
+        targetH = std::min(targetH, maxH);
+    }
+    setMinimumSize(minW, minH);
+    resize(targetW, targetH);
+    if (avail.isValid()) {
+        const int x = std::clamp(pos().x(), avail.left(), std::max(avail.left(), avail.left() + avail.width() - width()));
+        const int y = std::clamp(pos().y(), avail.top(), std::max(avail.top(), avail.top() + avail.height() - height()));
+        move(x, y);
+    }
+}
+
+void ArrayPlotDialog::updateControlMinimumHeights() {
+    const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+    for (QPushButton* b : findChildren<QPushButton*>()) b->setMinimumHeight(ctrlMinH);
+    for (QLineEdit* e : findChildren<QLineEdit*>()) e->setMinimumHeight(ctrlMinH);
+    for (QComboBox* c : findChildren<QComboBox*>()) c->setMinimumHeight(ctrlMinH);
+    for (QSpinBox* s : findChildren<QSpinBox*>()) s->setMinimumHeight(ctrlMinH);
 }
 
 void ArrayPlotDialog::setCoordinator(::IBackendCoordinator* coordinator) {
