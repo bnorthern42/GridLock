@@ -204,14 +204,12 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   auto onSymbolActivated = [this](int row, int /*col*/) {
     if (auto* symItem = m_symbolsTable->item(row, 0)) emit symbolAddressSelected(symItem->data(Qt::UserRole).toULongLong(), symItem->text());
   };
-  connect(m_symbolsTable, &QTableWidget::cellDoubleClicked, this, onSymbolActivated);
   connect(m_symbolsTable, &QTableWidget::cellActivated, this, onSymbolActivated);
 
   auto onStringActivated = [this](int row, int /*col*/) {
     auto* addrItem = m_stringsTable->item(row, 0); auto* strItem = m_stringsTable->item(row, 2);
     if (addrItem && strItem) emit symbolAddressSelected(addrItem->data(Qt::UserRole).toULongLong(), strItem->text());
   };
-  connect(m_stringsTable, &QTableWidget::cellDoubleClicked, this, onStringActivated);
   connect(m_stringsTable, &QTableWidget::cellActivated, this, onStringActivated);
 
   connect(m_openFolderBtn, &QPushButton::clicked, this, &ProjectExplorerWidget::onOpenFolder);

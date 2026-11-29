@@ -327,8 +327,9 @@ bool ShortcutManager::handleKeyPress(QObject* watched, QKeyEvent* event) {
       m_currentChord.clear();
       return false;
     }
-    m_actions[seq]();
+    const auto actionCb = m_actions.value(seq);
     m_currentChord.clear();
+    if (actionCb) actionCb();
     return true;
   }
 

@@ -319,6 +319,13 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
 SourceCodeView* EditorTabManager::openRawTextPreview(const QString& filePath, qint64 maxBytes) {
     const QFileInfo fi(filePath);
     const QString absolutePath = resolveCanonicalOrAbsolutePath(filePath);
+    if (const int existingIdx = findTabIndexForPath(m_primaryTabWidget, absolutePath); existingIdx >= 0) {
+        if (auto* existingView = qobject_cast<SourceCodeView*>(m_primaryTabWidget->widget(existingIdx))) {
+            setFocusedPaneInternal(SplitPane::Primary, false);
+            m_primaryTabWidget->setCurrentIndex(existingIdx);
+            return existingView;
+        }
+    }
     QFile file(absolutePath);
     if (!file.open(QIODevice::ReadOnly)) return nullptr;
     const qint64 totalSize = file.size();

@@ -158,8 +158,8 @@ QColor SourceCodeView::activeCanvasBackgroundColor() const {
 
 /** @brief Reloads font size, font family, word wrap, tab width, and active theme surface from user configuration. */
 void SourceCodeView::reloadStyle() {
-    QSettings s("gridlock", "debugger");
-    const int codeFontSize = s.value("appearance/code_font_size", 11).toInt();
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    const int codeFontSize = qBound(6, s.value("appearance/code_font_size", 11).toInt(), 72);
     const QString codeFontFamily = s.value("appearance/code_font_family", QStringLiteral("JetBrains Mono")).toString();
     m_tabWidth = qBound(1, s.value("editing/tab_width", 4).toInt(), 16);
     setLineWrapMode((!m_largeFileMode && s.value("editing/word_wrap", false).toBool()) ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
@@ -335,16 +335,16 @@ void SourceCodeView::highlightCurrentLine() {
     addFullSel(textCursor(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104));
     for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
         const int bpLine = it.key(); if (bpLine <= 0 || bpLine == m_executionLine) continue;
-        if (QTextBlock b = document()->findBlockByLineNumber(bpLine - 1); b.isValid()) {
+        if (QTextBlock b = document()->findBlockByNumber(bpLine - 1); b.isValid()) {
             QColor tint = breakpointColorForLine(bpLine); tint.setAlpha(isBreakpointEnabledForLine(bpLine) ? 28 : 10);
             addFullSel(QTextCursor(b), tint);
         }
     }
-    if (m_executionLine > 0) if (QTextBlock eb = document()->findBlockByLineNumber(m_executionLine - 1); eb.isValid())
+    if (m_executionLine > 0) if (QTextBlock eb = document()->findBlockByNumber(m_executionLine - 1); eb.isValid())
         addFullSel(QTextCursor(eb), isDark ? QColor("#20342c") : QColor(46, 160, 67, 45));
     for (const auto& ann : m_pluginAnnotations) {
         if (ann.line <= 0) continue;
-        if (QTextBlock ab = document()->findBlockByLineNumber(ann.line - 1); ab.isValid()) {
+        if (QTextBlock ab = document()->findBlockByNumber(ann.line - 1); ab.isValid()) {
             const QString tok = ann.colorToken.trimmed().toLower();
             QColor c = (tok == QStringLiteral("error")) ? QColor(QStringLiteral("#ef4444"))
                        : (tok == QStringLiteral("warning")) ? QColor(QStringLiteral("#f59e0b"))
@@ -354,7 +354,7 @@ void SourceCodeView::highlightCurrentLine() {
         }
     }
     for (const auto& diag : m_diagnostics) {
-        QTextBlock dBlock = document()->findBlockByLineNumber(qMax(0, diag.line - 1)); if (!dBlock.isValid()) continue;
+        QTextBlock dBlock = document()->findBlockByNumber(qMax(0, diag.line - 1)); if (!dBlock.isValid()) continue;
         QTextEdit::ExtraSelection dSel; dSel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
         dSel.format.setUnderlineColor(diag.severity == 1 ? QColor(QStringLiteral("#f7768e")) : QColor(QStringLiteral("#e0af68")));
         dSel.format.setToolTip(diag.message); dSel.cursor = QTextCursor(dBlock);

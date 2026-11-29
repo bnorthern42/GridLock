@@ -12,6 +12,7 @@
 #include "../../src/core/models/VariableTreeModel.hpp"
 
 #define private public
+#include "../../src/core/binary/ElfBinaryInspector.hpp"
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #undef private
 
@@ -330,6 +331,46 @@ void TestAdvancedFeatures::testPluginTypeQueryCoordinatorHelper() {
     QCOMPARE(errArgs.at(1).toInt(), errTok);
     QCOMPARE(errArgs.at(2).toBool(), false);
     QCOMPARE(cmdSpy.count(), 0);
+}
+
+void TestAdvancedFeatures::testElfEndbr64AndSubRspDecoding() {
+    ElfBinaryInspector inspector;
+    // Construct a minimal 64-bit ELF64 header + raw .text bytes? Instead, test via a small ELF64 file in QTemporaryDir.
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString elfPath = tmpDir.filePath(QStringLiteral("tiny_endbr64"));
+    // Minimal ELF64 executable: 64-byte Ehdr + 56-byte Phdr + 64-byte Shdr (.text) + 9-byte code at offset 0xb8
+    // Code: f3 0f 1e fa (endbr64), 48 83 ec 38 (sub rsp, 0x38), c3 (ret)
+    QByteArray elf(0x100, '\0');
+    auto writeU16 = [&](int off, quint16 v) { memcpy(elf.data() + off, &v, 2); };
+    auto writeU32 = [&](int off, quint32 v) { memcpy(elf.data() + off, &v, 4); };
+    auto writeU64 = [&](int off, quint64 v) { memcpy(elf.data() + off, &v, 8); };
+    elf[0] = 0x7f; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+    elf[4] = 2; elf[5] = 1; elf[6] = 1;
+    writeU16(16, 2); writeU16(18, 62); writeU32(20, 1);
+    writeU64(24, 0x401000ULL); writeU64(32, 64); writeU64(40, 120);
+    writeU16(52, 64); writeU16(54, 56); writeU16(56, 1); writeU16(58, 64); writeU16(60, 1);
+    // Phdr PT_LOAD at offset 64
+    writeU32(64, 1); writeU32(68, 5);
+    writeU64(72, 0); writeU64(80, 0x400000ULL); writeU64(88, 0x400000ULL);
+    writeU64(96, 0x100); writeU64(104, 0x100); writeU64(112, 0x1000);
+    // Shdr SHT_PROGBITS at offset 120
+    writeU32(124, 1); writeU64(128, 6);
+    writeU64(136, 0x401000ULL); writeU64(144, 0xc0); writeU64(152, 9);
+    const unsigned char code[] = {0xf3, 0x0f, 0x1e, 0xfa, 0x48, 0x83, 0xec, 0x38, 0xc3};
+    memcpy(elf.data() + 0xc0, code, sizeof(code));
+    QFile f(elfPath);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    QCOMPARE(f.write(elf), elf.size());
+    f.close();
+
+    QVERIFY(inspector.loadFile(elfPath));
+    // Force fallback decoder by marking m_patchedByteCount > 0 so objdump is bypassed.
+    inspector.m_patchedByteCount = 9;
+    const QString disasm = inspector.disassembleRange(0x401000ULL, 9);
+    QVERIFY2(disasm.contains(QStringLiteral("endbr64")), qPrintable(disasm));
+    QVERIFY2(disasm.contains(QStringLiteral("sub    rsp, 0x38")), qPrintable(disasm));
+    QVERIFY2(disasm.contains(QStringLiteral("ret")), qPrintable(disasm));
 }
 
 QTEST_MAIN(TestAdvancedFeatures)

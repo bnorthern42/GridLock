@@ -290,7 +290,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
             connect(gdbCoord, &gridlock::GdbRankCoordinator::hoverEvaluationComplete, this, [self](const QString& varName, const QString& result, QPoint globalPos) {
                 if (self && !self->m_isShuttingDown && !self->m_isClosing && self->getSourceCodeView() && self->m_plainJaneTooltip)
-                    showPlainJaneTooltip(self->m_plainJaneTooltip, globalPos, QString("<b>%1</b>: %2").arg(varName).arg(result));
+                    showPlainJaneTooltip(self->m_plainJaneTooltip, globalPos,
+                                         QStringLiteral("<b>%1</b>: %2").arg(varName.toHtmlEscaped(), result.toHtmlEscaped()));
             });
             if (m_gdbConsoleWidget) {
                 connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, m_gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput, Qt::UniqueConnection);

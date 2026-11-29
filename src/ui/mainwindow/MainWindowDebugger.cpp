@@ -16,6 +16,7 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
 #include <QMenu>
@@ -35,9 +36,12 @@
 #include "../GdbConsoleWidget.hpp"
 #include "../dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
+#include "../dialogs/preferences/HpcSettingsPages.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/DisassemblyView.hpp"
+#include "../widgets/HpcConsoleWidget.hpp"
+#include "../widgets/SpackManager.hpp"
 #include "../views/RegisterView.hpp"
 #include "../views/ServerRackView.hpp"
 #include "../views/SourceCodeView.hpp"
@@ -422,7 +426,8 @@ void MainWindow::startTargetWorkflow() {
     }
     const QString stopHex = QStringLiteral("0x%1").arg(stopAddr, 8, 16, QChar('0'));
     const int stopLine = addressToSourceLine(stopAddr);
-    const int preserveRank = (m_serverRackView && m_serverRackView->selectedRank() >= 0) ? m_serverRackView->selectedRank() : 0;
+    const int rawPreserve = (m_serverRackView && m_serverRackView->selectedRank() >= 0) ? m_serverRackView->selectedRank() : 0;
+    const int preserveRank = qBound(0, rawPreserve, qMax(0, rankCount - 1));
     m_latestStates.clear(); m_rankLoopCounter.clear(); QList<RankState> rankList;
     for (int r = 0; r < rankCount; ++r) {
         RankState st; st.rankId = r; st.currentState = (r == preserveRank) ? QStringLiteral("stopped") : QStringLiteral("running");
@@ -541,6 +546,85 @@ int MainWindow::addressToSourceLine(uint64_t address) const {
     auto it = m_dynamicAddressToLine.upperBound(address);
     if (it != m_dynamicAddressToLine.begin()) return (--it).value();
     return !m_dynamicAddressToLine.isEmpty() ? m_dynamicAddressToLine.begin().value() : 12;
+}
+
+bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
+    if (m_debugSessionActive || m_remoteAttachSession) stopTargetWorkflow();
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    static const QSet<QString> kCxxExts = {
+        QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"),
+        QStringLiteral("cxx"), QStringLiteral("c++"), QStringLiteral("cp")};
+    static const QSet<QString> kNonBinExts = {
+        QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"),
+        QStringLiteral("c++"), QStringLiteral("cp"), QStringLiteral("csv"), QStringLiteral("tsv"),
+        QStringLiteral("txt"), QStringLiteral("md"), QStringLiteral("json"), QStringLiteral("toml"),
+        QStringLiteral("xml"), QStringLiteral("log"), QStringLiteral("h"), QStringLiteral("hpp"),
+        QStringLiteral("hh"), QStringLiteral("hxx"), QStringLiteral("sbatch"),
+        QStringLiteral("slurm"), QStringLiteral("sh")};
+    const auto isUsableBinary = [&](const QString& path) {
+        if (path.trimmed().isEmpty()) return false;
+        const QFileInfo fi(path);
+        return !kNonBinExts.contains(fi.suffix().toLower()) && fi.exists() && fi.isFile() && fi.isExecutable();
+    };
+
+    QString binPath = explicitBinaryPath.trimmed();
+    if (binPath.isEmpty()) {
+        const QString srcPath = activeTargetSourcePath();
+        if (!srcPath.isEmpty() && kCxxExts.contains(QFileInfo(srcPath).suffix().toLower())) {
+            if (!ensureTargetBinaryCompiled()) return false;
+        }
+        binPath = activeTargetBinaryPath();
+        if (!isUsableBinary(binPath) && isUsableBinary(m_loadedBinaryPath)) binPath = m_loadedBinaryPath;
+        if (!isUsableBinary(binPath)) {
+            const QString projBin = resolveWorkspacePath(QString::fromStdString(cfg.loadProjectSettings().targetBinary));
+            if (isUsableBinary(projBin)) binPath = projBin;
+        }
+        if (!isUsableBinary(binPath) && (!qApp || !qApp->property("gridlock_non_interactive_slurm").toBool())) {
+            binPath = QFileDialog::getOpenFileName(
+                this, tr("Select Compiled Target Executable for Slurm Job"),
+                m_activeWorkspaceDir.isEmpty() ? QDir::currentPath() : m_activeWorkspaceDir,
+                tr("Executables (*);;All Files (*)"), nullptr, QFileDialog::DontUseNativeDialog);
+        }
+    } else {
+        binPath = QFileInfo(binPath).absoluteFilePath();
+    }
+
+    selectBottomToolGroup(QStringLiteral("MPI"));
+    if (m_spackManager && m_bottomTabs) {
+        m_bottomTabs->setCurrentWidget(m_spackManager);
+        if (auto* hpcCon = dynamic_cast<HpcConsoleWidget*>(m_spackManager)) hpcCon->setViewMode(QStringLiteral("Raw"));
+    }
+
+    if (!isUsableBinary(binPath)) {
+        const QString err = QStringLiteral("No compiled target executable is selected for Slurm submission.");
+        if (m_spackManager) m_spackManager->appendMessage(err, true);
+        appendProgramOutput(-1, QStringLiteral("[Slurm] %1").arg(err), true);
+        flushProgramOutputBatch();
+        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("SLURM ABORTED"));
+        return false;
+    }
+
+    const QFileInfo binInfo(binPath);
+    const QString absBin = binInfo.absoluteFilePath();
+    const auto ps = cfg.loadProjectSettings();
+    const QString targetArgs = cfg.programArgs(absBin).trimmed();
+    QString workDir = QString::fromStdString(ps.workingDirectory).trimmed();
+    if (workDir.isEmpty()) workDir = m_activeWorkspaceDir.trimmed();
+    if (workDir.isEmpty()) workDir = binInfo.absolutePath();
+
+    const auto slurmCfg = cfg.getSlurmSettings();
+    if (auto* slurmBackend = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_hpcBackend)) {
+        slurmBackend->submitDebugJob(slurmCfg.scriptTemplate, absBin, targetArgs, workDir);
+        updateDebugToolbarState();
+        return true;
+    }
+    if (m_hpcBackend) {
+        const QString rendered = HpcIntegrationSettingsPage::substituteTargetBinary(
+            slurmCfg.scriptTemplate, absBin, targetArgs);
+        m_hpcBackend->submitSlurmJob(rendered);
+        return true;
+    }
+    return false;
 }
 
 }  // namespace gridlock::ui

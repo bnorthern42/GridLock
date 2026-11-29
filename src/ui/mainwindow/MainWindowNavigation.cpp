@@ -238,6 +238,7 @@ void MainWindow::loadSession() {
     }
 
     m_persistentBreakpoints.clear();
+    if (m_coordinator) m_coordinator->clearBreakpoints();
     for (const auto& bp : state.activeBreakpoints) {
         const auto parts = bp.split(':');
         if (parts.size() == 2) {
@@ -249,10 +250,8 @@ void MainWindow::loadSession() {
                     if (view) view->setBreakpoints(m_persistentBreakpoints[file]);
                 }
             }
-            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-                gdbCoord->broadcastBreakpoint(file, line, true, QString());
-            } else if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_coordinator)) {
-                dapCoord->toggleBreakpoint(file, line);
+            if (m_coordinator) {
+                m_coordinator->setBreakpoint(file, line, QString(), -1);
             }
         }
     }
@@ -289,14 +288,18 @@ void MainWindow::rebuildRecentSessionsMenu() {
         act->setData(path);
         act->setToolTip(path);
         connect(act, &QAction::triggered, this, [this, path]() {
-            if (QFileInfo(path).isFile() && !path.endsWith(QStringLiteral(".toml"), Qt::CaseInsensitive)) {
+            const QFileInfo fiPath(path);
+            if (fiPath.isFile() && !path.endsWith(QStringLiteral(".toml"), Qt::CaseInsensitive)) {
                 loadBinaryTarget(path);
                 return;
             }
-            const QString toml = QFileInfo(path).isDir() ? QDir(path).filePath(QStringLiteral(".gridlock/workspace.toml")) : path;
+            if (fiPath.isDir()) {
+                switchWorkspaceDirectory(path);
+            }
+            const QString toml = fiPath.isDir() ? QDir(path).filePath(QStringLiteral(".gridlock/workspace.toml")) : path;
             const auto opt = QFileInfo::exists(toml) ? gridlock::core::managers::SessionManager::instance().loadSession(toml) : std::nullopt;
             if (!opt.has_value()) {
-                switchWorkspaceDirectory(path);
+                if (!fiPath.isDir()) switchWorkspaceDirectory(path);
                 return;
             }
             if (m_differentialGrid) {
@@ -369,14 +372,8 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
                 }
             }
             if (self->m_coordinator) {
-                if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(self->m_coordinator)) {
-                    for (int line : self->m_persistentBreakpoints[absoluteFilePath]) {
-                        gdbCoord->broadcastBreakpoint(absoluteFilePath, line, true, QString());
-                    }
-                } else if (auto* dapCoord = dynamic_cast<DapCoordinator*>(self->m_coordinator)) {
-                    for (int line : self->m_persistentBreakpoints[absoluteFilePath]) {
-                        dapCoord->toggleBreakpoint(absoluteFilePath, line);
-                    }
+                for (int line : self->m_persistentBreakpoints[absoluteFilePath]) {
+                    self->m_coordinator->setBreakpoint(absoluteFilePath, line, QString(), -1);
                 }
             }
             const int ranks = (baseName == QLatin1String("deadlock_demo")) ? 2 : 3;

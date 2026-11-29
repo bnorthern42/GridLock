@@ -177,6 +177,10 @@ void DisassemblyView::highlightActiveDecompilerLine() {
 
 /** @brief Re-decompiles the active basic-block graph and refreshes the decompiler editor. */
 void DisassemblyView::refreshDecompilerView() {
+  if (m_autoRefreshCheck && !m_autoRefreshCheck->isChecked() &&
+      sender() != m_refreshDecompilerBtn && sender() != m_targetLangCombo) {
+    return;
+  }
   m_decompiledPseudocode = decompileToLanguage(m_targetLang);
   if (m_decompilerEdit) {
     m_updatingDecompilerCursor = true;

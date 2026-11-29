@@ -223,27 +223,33 @@ void MainWindow::setupToolbar() {
   auto persistLaunchOpts = [this]() {
     auto& cfg = gridlock::core::ConfigManager::instance();
     auto ps = cfg.loadProjectSettings();
+    const QString prevWd = QString::fromStdString(ps.workingDirectory).trimmed();
     ps.targetArguments = m_launchOptionsArgsEdit ? m_launchOptionsArgsEdit->text().trimmed() : QString();
     ps.programArguments = ps.targetArguments.toStdString();
-    ps.workingDirectory = (m_launchOptionsWorkDirEdit ? m_launchOptionsWorkDirEdit->text().trimmed() : QString()).toStdString();
+    const QString effWd = m_launchOptionsWorkDirEdit ? m_launchOptionsWorkDirEdit->text().trimmed() : QString();
+    ps.workingDirectory = effWd.toStdString();
     cfg.saveProjectSettings(ps);
-    if (!ps.workingDirectory.empty() && m_terminalDock && QDir(QString::fromStdString(ps.workingDirectory)).exists()) {
-      m_terminalDock->setWorkingDirectory(QString::fromStdString(ps.workingDirectory));
+    if (!effWd.isEmpty() && effWd != prevWd && m_terminalDock && QDir(effWd).exists()) {
+      m_terminalDock->setWorkingDirectory(effWd);
     }
     syncCoordinatorWithConfig();
   };
   connect(launchOptMenu, &QMenu::aboutToShow, this, [this]() {
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
     const QString args = !ps.targetArguments.isEmpty() ? ps.targetArguments : QString::fromStdString(ps.programArguments);
-    const QString wd = !ps.workingDirectory.empty() ? QString::fromStdString(ps.workingDirectory) : m_activeWorkspaceDir;
+    const QString wd = QString::fromStdString(ps.workingDirectory).trimmed();
     if (m_launchOptionsArgsEdit) { QSignalBlocker b(m_launchOptionsArgsEdit); m_launchOptionsArgsEdit->setText(args); }
-    if (m_launchOptionsWorkDirEdit) { QSignalBlocker b(m_launchOptionsWorkDirEdit); m_launchOptionsWorkDirEdit->setText(wd); }
+    if (m_launchOptionsWorkDirEdit) {
+      QSignalBlocker b(m_launchOptionsWorkDirEdit);
+      m_launchOptionsWorkDirEdit->setText(wd);
+      m_launchOptionsWorkDirEdit->setPlaceholderText(m_activeWorkspaceDir);
+    }
     if (m_launchOptionsStopAtMainCheck) { QSignalBlocker b(m_launchOptionsStopAtMainCheck); m_launchOptionsStopAtMainCheck->setChecked(m_stopAtMainOnLaunch); }
   });
   for (QLineEdit* edit : {m_launchOptionsArgsEdit, m_launchOptionsWorkDirEdit}) {
-    connect(edit, &QLineEdit::textEdited, this, [persistLaunchOpts](const QString&) { persistLaunchOpts(); });
     connect(edit, &QLineEdit::editingFinished, this, persistLaunchOpts);
   }
+  connect(launchOptMenu, &QMenu::aboutToHide, this, persistLaunchOpts);
   connect(wdBrowseBtn, &QPushButton::clicked, this, [this, persistLaunchOpts]() {
     const QString cur = (m_launchOptionsWorkDirEdit && !m_launchOptionsWorkDirEdit->text().trimmed().isEmpty())
                             ? m_launchOptionsWorkDirEdit->text().trimmed() : m_activeWorkspaceDir;
@@ -732,8 +738,12 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
   }
   if (viewMenu) {
     m_viewMenu = viewMenu;
-    for (QAction* act : viewMenu->actions())
-      if (act && act->objectName() != QLatin1String("actionCommandPalette")) viewMenu->removeAction(act);
+    for (QAction* act : viewMenu->actions()) {
+      if (act && act->objectName() != QLatin1String("actionCommandPalette")) {
+        viewMenu->removeAction(act);
+        if (act->parent() == viewMenu) delete act;
+      }
+    }
     if (auto* oldTbMenu = viewMenu->findChild<QMenu*>(QStringLiteral("menuViewToolbars"), Qt::FindDirectChildrenOnly)) delete oldTbMenu;
     QMenu* toolbarsMenu = viewMenu->addMenu(QStringLiteral("Toolbars"));
     toolbarsMenu->setObjectName(QStringLiteral("menuViewToolbars"));

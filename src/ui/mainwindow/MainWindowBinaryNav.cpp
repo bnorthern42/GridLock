@@ -204,16 +204,24 @@ QWidget* createAddressSpaceNavBar(MainWindow* window, QWidget* parent) {
  * @return True if target resolved and views updated.
  */
 bool MainWindow::seekToAddressOrExpression(const QString& expr) {
-    static bool s_inSeek = false;
-    if (s_inSeek) return false;
+    if (m_inSeek) return false;
     struct ReentrancyGuard {
         bool& flag;
         ~ReentrancyGuard() { flag = false; }
-    } guard{s_inSeek};
-    s_inSeek = true;
+    } guard{m_inSeek};
+    m_inSeek = true;
 
     const QString cleaned = expr.trimmed();
     if (cleaned.isEmpty()) return false;
+
+    // Check exact symbol/string table lookups BEFORE coercing bare hex-letter tokens (e.g., "add", "dead").
+    // Release m_inSeek prior to delegating so symbolAddressSelected -> seekToAddressOrExpression("0x...") succeeds.
+    if (!cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) && m_projectExplorerWidget) {
+        m_inSeek = false;
+        if (m_projectExplorerWidget->activateSymbol(cleaned)) return true;
+        if (m_projectExplorerWidget->activateString(cleaned)) return true;
+        m_inSeek = true;
+    }
 
     // Auto-prefix hexadecimal values missing the "0x" notation.
     QString normalized = cleaned;
@@ -229,12 +237,6 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
     QString hexPart = normalized;
     if (hexPart.startsWith("0x", Qt::CaseInsensitive)) hexPart = hexPart.mid(2);
     const uint64_t parsedAddr = hexPart.toULongLong(&hexOk, 16);
-
-    // Try symbol and string table lookups first if expression is non-numeric.
-    if ((!hexOk || parsedAddr == 0ULL) && m_projectExplorerWidget) {
-        if (m_projectExplorerWidget->activateSymbol(cleaned)) return true;
-        if (m_projectExplorerWidget->activateString(cleaned)) return true;
-    }
 
     if (m_seekBar && m_seekBar->text() != normalized) m_seekBar->setText(normalized);
 

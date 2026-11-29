@@ -116,8 +116,8 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
     static const QString kObjdumpBin = QStandardPaths::findExecutable(QStringLiteral("objdump"));
     uint64_t stopAddr = 0;
     const bool validRange = !__builtin_add_overflow(effectiveStart, effectiveSize, &stopAddr);
-    if (validRange && !kObjdumpBin.isEmpty() && !m_filePath.isEmpty() && !m_filePath.contains(QChar('\0')) &&
-        QFileInfo::exists(m_filePath)) {
+    if (m_patchedByteCount == 0 && validRange && !kObjdumpBin.isEmpty() && !m_filePath.isEmpty() &&
+        !m_filePath.contains(QChar('\0')) && QFileInfo::exists(m_filePath)) {
         QProcess proc;
         const QStringList args = {
             QStringLiteral("-d"), QStringLiteral("-l"), QStringLiteral("-C"),
@@ -250,10 +250,11 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                    static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 2)]) == 0xe5) {
             mnemonic = QStringLiteral("mov    rbp, rsp");
             insnLen = 3;
-        } else if (b == 0x48 && i + 2 < static_cast<size_t>(rawBytes.size()) &&
+        } else if (b == 0x48 && i + 3 < static_cast<size_t>(rawBytes.size()) &&
                    static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 1)]) == 0x83 &&
                    static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 2)]) == 0xec) {
-            mnemonic = QStringLiteral("sub    rsp, 0x20");
+            const unsigned char imm = static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 3)]);
+            mnemonic = QStringLiteral("sub    rsp, 0x%1").arg(static_cast<unsigned int>(imm), 2, 16, QChar('0'));
             insnLen = 4;
         } else if (b == 0xc3) {
             mnemonic = QStringLiteral("ret");
@@ -265,9 +266,10 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                    static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 1)]) == 0xc0) {
             mnemonic = QStringLiteral("xor    eax, eax");
             insnLen = 2;
-        } else if (b == 0x0f && i + 3 < static_cast<size_t>(rawBytes.size()) &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 1)]) == 0x1e &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 2)]) == 0xfa) {
+        } else if (b == 0xf3 && i + 3 < static_cast<size_t>(rawBytes.size()) &&
+                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 1)]) == 0x0f &&
+                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 2)]) == 0x1e &&
+                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 3)]) == 0xfa) {
             mnemonic = QStringLiteral("endbr64");
             insnLen = 4;
         } else {
@@ -394,8 +396,8 @@ ProcessMemoryTelemetry ElfBinaryInspector::queryProcessMemory(qint64 pid,
                 if (i == 4 || i == 5) idleTicks += v;
             }
             static quint64 s_prevTotal = 0, s_prevIdle = 0;
-            const quint64 dTotal = (s_prevTotal > 0 && totalTicks > s_prevTotal) ? (totalTicks - s_prevTotal) : totalTicks;
-            const quint64 dIdle = (s_prevTotal > 0 && idleTicks >= s_prevIdle) ? (idleTicks - s_prevIdle) : idleTicks;
+            const quint64 dTotal = (s_prevTotal > 0 && totalTicks > s_prevTotal) ? (totalTicks - s_prevTotal) : 0;
+            const quint64 dIdle = (s_prevTotal > 0 && idleTicks >= s_prevIdle) ? (idleTicks - s_prevIdle) : 0;
             s_prevTotal = totalTicks;
             s_prevIdle = idleTicks;
             if (dTotal > 0 && dTotal >= dIdle) {

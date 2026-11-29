@@ -308,25 +308,31 @@ void MainWindow::setupDocks() {
     seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
     if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(addressToSourceLine(addr));
   });
-  auto savedInstBytes = std::make_shared<QMap<uint64_t, QByteArray>>();
-  connect(m_disassemblyView, &DisassemblyView::instructionPatched, this, [this, savedInstBytes](uint64_t addr, const QByteArray& bytes) {
+  connect(m_disassemblyView, &DisassemblyView::instructionPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
     if (m_elfInspector && m_elfInspector->isValid()) {
-      if (!savedInstBytes->contains(addr)) savedInstBytes->insert(addr, m_elfInspector->readVirtualMemory(addr, bytes.size()));
+      if (!m_savedInstBytes.contains(addr)) m_savedInstBytes.insert(addr, m_elfInspector->readVirtualMemory(addr, bytes.size()));
       m_elfInspector->writeVirtualMemory(addr, bytes);
     }
     if (m_coordinator && (m_debugSessionActive || m_coordinator->getProcessCount() > 0)) {
-      m_coordinator->writeMemory(activeSteppingRank(), addr, bytes);
+      const int rk = activeSteppingRank();
+      m_patchedRanks.insert(rk);
+      m_coordinator->writeMemory(rk, addr, bytes);
     }
   });
-  connect(m_disassemblyView, &DisassemblyView::patchesReverted, this, [this, savedInstBytes]() {
-    for (auto it = savedInstBytes->cbegin(); it != savedInstBytes->cend(); ++it) {
+  connect(m_disassemblyView, &DisassemblyView::patchesReverted, this, [this]() {
+    for (auto it = m_savedInstBytes.cbegin(); it != m_savedInstBytes.cend(); ++it) {
       if (it.value().isEmpty()) continue;
       if (m_elfInspector && m_elfInspector->isValid()) m_elfInspector->writeVirtualMemory(it.key(), it.value());
       if (m_coordinator && (m_debugSessionActive || m_coordinator->getProcessCount() > 0)) {
-        m_coordinator->writeMemory(activeSteppingRank(), it.key(), it.value());
+        if (m_patchedRanks.isEmpty()) {
+          m_coordinator->writeMemory(activeSteppingRank(), it.key(), it.value());
+        } else {
+          for (int rk : m_patchedRanks) m_coordinator->writeMemory(rk, it.key(), it.value());
+        }
       }
     }
-    savedInstBytes->clear();
+    m_savedInstBytes.clear();
+    m_patchedRanks.clear();
   });
 
   masterHorizontalSplitter->addWidget(m_editorTabManager);

@@ -223,7 +223,7 @@ void MainWindow::toggleMaximizeBottomConsole() {
 /** @brief Applies UI and Code/Disassembly typography settings live across the entire workstation. */
 void MainWindow::applyTypographySettings(const QString& uiFamily, int uiSize,
                                          const QString& codeFamily, int codeSize) {
-  QSettings s("gridlock", "debugger");
+  QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
   if (!uiFamily.trimmed().isEmpty()) s.setValue("appearance/ui_font_family", uiFamily.trimmed());
   s.setValue("appearance/ui_font_size", qBound(7, uiSize, 32));
   if (!codeFamily.trimmed().isEmpty()) s.setValue("appearance/code_font_family", codeFamily.trimmed());

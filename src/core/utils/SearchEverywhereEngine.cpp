@@ -401,6 +401,11 @@ QVector<IndexedSymbol> SearchEverywhereEngine::collectSymbols(const QString& wor
         }
     };
 
+    QString canonActive;
+    if (!activeFilePath.trimmed().isEmpty()) {
+        const QFileInfo afi(activeFilePath);
+        canonActive = !afi.canonicalFilePath().isEmpty() ? afi.canonicalFilePath() : QDir::cleanPath(afi.absoluteFilePath());
+    }
     if (!activeBufferText.isEmpty()) {
         const QString rel = !activeFilePath.isEmpty() && !m_cachedRoot.isEmpty()
                                 ? QDir(m_cachedRoot).relativeFilePath(activeFilePath)
@@ -410,7 +415,14 @@ QVector<IndexedSymbol> SearchEverywhereEngine::collectSymbols(const QString& wor
                                activeFilePath, liveSyms);
         for (const auto& s : liveSyms) pushUnique(s);
     }
-    for (const auto& s : m_cachedDiskSymbols) pushUnique(s);
+    for (const auto& s : m_cachedDiskSymbols) {
+        if (!canonActive.isEmpty() && !activeBufferText.isEmpty()) {
+            const QFileInfo sfi(s.absPath);
+            const QString sCanon = !sfi.canonicalFilePath().isEmpty() ? sfi.canonicalFilePath() : QDir::cleanPath(sfi.absoluteFilePath());
+            if (sCanon == canonActive) continue;
+        }
+        pushUnique(s);
+    }
     return combined;
 }
 

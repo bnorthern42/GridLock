@@ -8,6 +8,7 @@
  */
 
 #include "DisassemblyView.hpp"
+#include "DisassemblyCfgBuilder.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -195,21 +196,30 @@ QString DisassemblyView::decompileToLanguage(const QString& lang) const {
 /** @brief Splices live instruction patches into the base assembly code listing. */
 QString DisassemblyView::applyPatchesToListing(const QString& rawCode) const {
   if (m_patchedInstructions.isEmpty()) return rawCode;
-  static const QRegularExpression lineAddrRe(
-      QStringLiteral("^(\\s*(?:=>\\s*)?(?:0x[0-9a-fA-F]+)(?:\\s*<[^>]+>)?\\s*:?\\s*)([^;\\n]+)(.*)$"));
-  static const QRegularExpression addrRe(QStringLiteral("0x[0-9a-fA-F]+"));
+  static const QRegularExpression prefixAddrRe(QStringLiteral("^(\\s*(?:=>\\s*)?(0x[0-9a-fA-F]+))"));
 
   QStringList lines = rawCode.split('\n');
   for (QString& line : lines) {
-    const QRegularExpressionMatch match = lineAddrRe.match(line);
+    const QRegularExpressionMatch match = prefixAddrRe.match(line);
     if (!match.hasMatch()) continue;
-    const QRegularExpressionMatch aMatch = addrRe.match(match.captured(1));
-    if (!aMatch.hasMatch()) continue;
     bool ok = false;
-    const uint64_t addr = aMatch.captured(0).toULongLong(&ok, 16);
-    if (ok && m_patchedInstructions.contains(addr)) {
-      line = match.captured(1) + m_patchedInstructions.value(addr) + QStringLiteral("  ; [PATCHED]") + match.captured(3);
+    const uint64_t addr = match.captured(2).toULongLong(&ok, 16);
+    if (!ok || !m_patchedInstructions.contains(addr)) continue;
+
+    int pos = match.capturedEnd(0);
+    while (pos < line.size() && line[pos].isSpace()) ++pos;
+    if (pos < line.size() && line[pos] == QLatin1Char('<')) {
+      const int closeIdx = findClosingDisasmSymbolAngle(line, pos);
+      if (closeIdx > pos) pos = closeIdx + 1;
     }
+    while (pos < line.size() && line[pos].isSpace()) ++pos;
+    if (pos < line.size() && line[pos] == QLatin1Char(':')) ++pos;
+    while (pos < line.size() && line[pos].isSpace()) ++pos;
+
+    const QString prefix = line.left(pos);
+    const int semiIdx = line.indexOf(QLatin1Char(';'), pos);
+    const QString suffix = (semiIdx >= 0) ? line.mid(semiIdx) : QString();
+    line = prefix + m_patchedInstructions.value(addr) + QStringLiteral("  ; [PATCHED]") + suffix;
   }
   return lines.join('\n');
 }

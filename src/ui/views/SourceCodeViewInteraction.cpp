@@ -204,11 +204,21 @@ void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPre
         return;
     }
     if (!accepted) return;
-    const QString cleanScope = suspendScope.trimmed().isEmpty() ? QStringLiteral("All") : suspendScope.trimmed();
-    int resolvedRank = -1;
-    if (cleanScope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) resolvedRank = qMax(0, m_activeFocusRank);
-    else if (cleanScope.startsWith(QStringLiteral("Rank "), Qt::CaseInsensitive)) { bool ok = false; const int parsed = cleanScope.mid(5).trimmed().toInt(&ok); resolvedRank = ok ? qMax(0, parsed) : qMax(0, m_activeFocusRank); }
+    const QString cleanScope = suspendScope.trimmed();
+    int resolvedRank = breakpointRankFilterForLine(lineOneBased);
+    if (cleanScope.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0) {
+        resolvedRank = -1;
+    } else if (cleanScope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) {
+        resolvedRank = qMax(0, m_activeFocusRank);
+    } else if (cleanScope.startsWith(QStringLiteral("Rank "), Qt::CaseInsensitive)) {
+        bool ok = false;
+        const int parsed = cleanScope.mid(5).trimmed().toInt(&ok);
+        resolvedRank = ok ? qMax(0, parsed) : qMax(0, m_activeFocusRank);
+    }
     setRankBreakpoint(lineOneBased, resolvedRank, condition.trimmed());
+    if (cleanScope.compare(QStringLiteral("None"), Qt::CaseInsensitive) == 0) {
+        m_breakpointSuspendScopes[lineOneBased] = QStringLiteral("None");
+    }
     setBreakpointEnabled(lineOneBased, enabledChecked);
 }
 
@@ -267,7 +277,7 @@ void SourceCodeView::setExecutionLineOnly(int lineOneBased) {
 void SourceCodeView::highlightExecutionLine(int lineOneBased) {
     if (lineOneBased <= 0) { setExecutionLineOnly(-1); return; }
     m_executionLine = lineOneBased;
-    if (QTextBlock block = document()->findBlockByLineNumber(lineOneBased - 1); block.isValid()) { setTextCursor(QTextCursor(block)); ensureCursorVisible(); centerCursor(); }
+    if (QTextBlock block = document()->findBlockByNumber(lineOneBased - 1); block.isValid()) { setTextCursor(QTextCursor(block)); ensureCursorVisible(); centerCursor(); }
     highlightCurrentLine(); if (m_lineNumberArea) m_lineNumberArea->update();
 }
 
@@ -292,17 +302,17 @@ void SourceCodeView::resizeEvent(QResizeEvent* e) {
 
 void SourceCodeView::setSourceCode(const QString& code, int activeLine) {
     if (code.size() >= kLargeFileThresholdBytes && !m_largeFileMode) setLargeFileMode(true);
-    if (!code.isEmpty() && (m_largeFileMode || toPlainText() != code)) { QPlainTextEdit::setPlainText(code); document()->setModified(false); }
-    QList<QTextEdit::ExtraSelection> extraSelections;
+    if (m_largeFileMode || toPlainText() != code) {
+        QPlainTextEdit::setPlainText(code);
+        document()->setModified(false);
+    }
+    m_executionLine = (activeLine > 0) ? activeLine : -1;
     if (activeLine > 0) {
-        if (QTextBlock block = document()->findBlockByLineNumber(activeLine - 1); block.isValid()) {
-            QTextEdit::ExtraSelection sel;
-            sel.format.setBackground(QColor(gridlock::core::ConfigManager::instance().getSourceActiveLine()));
-            sel.format.setProperty(QTextFormat::FullWidthSelection, true);
-            sel.cursor = QTextCursor(block); extraSelections.append(sel);
+        if (QTextBlock block = document()->findBlockByNumber(activeLine - 1); block.isValid()) {
+            setTextCursor(QTextCursor(block));
         }
     }
-    setExtraSelections(extraSelections);
+    highlightCurrentLine();
     if (!m_largeFileMode && !m_currentFilePath.isEmpty() && !code.trimmed().isEmpty()) syncLspDocument();
 }
 
@@ -388,7 +398,7 @@ QString SourceCodeView::inlineGhostTextForLine(int oneBasedLine) const {
 void SourceCodeView::paintEvent(QPaintEvent* event) {
     QPlainTextEdit::paintEvent(event);
     if (m_draggingExecutionPc && m_dragTargetLine > 0) {
-        if (const QTextBlock tb = document()->findBlockByLineNumber(m_dragTargetLine - 1); tb.isValid() && tb.isVisible()) {
+        if (const QTextBlock tb = document()->findBlockByNumber(m_dragTargetLine - 1); tb.isValid() && tb.isVisible()) {
             const QRectF g = blockBoundingGeometry(tb).translated(contentOffset()); QPainter p(viewport());
             p.fillRect(QRect(0, qRound(g.top()), viewport()->width(), qRound(g.height())), QColor(245, 158, 11, 32));
             p.setPen(QPen(QColor(245, 158, 11, 220), 1.5, Qt::DashLine)); p.drawLine(0, qRound(g.top()), viewport()->width(), qRound(g.top()));
@@ -534,7 +544,7 @@ void SourceCodeView::setGitLineStates(const QHash<int, GitLineState>& states) {
 void SourceCodeView::refreshGitDiffGutter() {
     if (m_gitDiffTimer) m_gitDiffTimer->stop();
     const quint64 seq = ++m_gitDiffSeq; const QString filePath = m_currentFilePath;
-    if (filePath.isEmpty()) { setGitLineStates({}); return; }
+    if (m_largeFileMode || filePath.isEmpty()) { setGitLineStates({}); return; }
     const QString bufferText = toPlainText(); const bool dirty = document() && document()->isModified();
     QPointer<SourceCodeView> self(this);
     QThreadPool::globalInstance()->start([self, seq, filePath, bufferText, dirty]() {

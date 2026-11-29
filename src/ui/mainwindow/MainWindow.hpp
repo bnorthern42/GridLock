@@ -514,6 +514,9 @@ private:
     bool m_pluginSessionActive = false;
     RemoteTargetDialogState m_remoteDialogState;
     QPointer<QProcess> m_activeCompileProcess;
+    bool m_inSeek = false;
+    QMap<uint64_t, QByteArray> m_savedInstBytes;
+    QSet<int> m_patchedRanks;
 };
 
 }  // namespace gridlock::ui

@@ -41,6 +41,10 @@
 #include "core/models/VariableTreeModel.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/utils/JsonRpcFramer.hpp"
+#include "ui/views/DisassemblyCfgBuilder.hpp"
+#include "ui/views/DisassemblyView.hpp"
+#include "ui/views/SourceCodeView.hpp"
+#include "ui/widgets/ProjectExplorerWidget.hpp"
 #ifdef GRIDLOCK_HAS_QT_SQL
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -742,5 +746,40 @@ void TestMainWindowUI::testSecurityPersistenceSqlNewOnlyAndFramerBounds() {
         QVERIFY(res.payloads.isEmpty());
         QVERIFY(!res.errors.isEmpty());
         QCOMPARE(framer.bufferedBytes(), qsizetype{0});
+    }
+
+    // 4. Prompt 361A regressions: RIP-relative xref next-insn base, nested-template patch listing,
+    //    word-wrap SourceCodeView line mapping, and symbol-first seek ("add") without re-entrancy lock.
+    {
+        const QString asmText = QStringLiteral(
+            "0x00401157 <main+55>: movsd xmm0, qword [rip+0xea9]\n"
+            "0x0040115f <main+63>: ret\n");
+        const auto cfg = gridlock::ui::buildDisassemblyCfg(asmText);
+        QVERIFY(!cfg.xrefs.isEmpty());
+        QCOMPARE(cfg.xrefs.first().toAddress, static_cast<uint64_t>(0x0040115fULL + 0xea9ULL));
+    }
+    {
+        gridlock::ui::DisassemblyView dv;
+        dv.updateDisassembly(QStringLiteral("0x00401200 <std::vector<int>+0x0>: nop\n"));
+        dv.patchInstruction(0x00401200ULL, QStringLiteral("c3"));
+        QVERIFY(dv.toPlainText().contains(QStringLiteral("; [PATCHED]")));
+    }
+    {
+        gridlock::ui::SourceCodeView sv;
+        sv.setWordWrapMode(QTextOption::WrapAnywhere);
+        sv.resize(120, 200);
+        sv.setSourceCode(QString(100, QLatin1Char('x')) + QStringLiteral("\nint y = 2;\n"));
+        sv.highlightCurrentLine(2);
+        QCOMPARE(sv.textCursor().blockNumber(), 1);
+    }
+    {
+        gridlock::ui::MainWindow mw;
+        auto* pe = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+        QVERIFY(pe != nullptr);
+        pe->setSymbols({{QStringLiteral("add"), 0x00401234ULL, 16}});
+        QSignalSpy symSpy(pe, &gridlock::ui::ProjectExplorerWidget::symbolAddressSelected);
+        mw.seekToAddressOrExpression(QStringLiteral("add"));
+        QCOMPARE(symSpy.count(), 1);
+        QCOMPARE(symSpy.takeFirst().at(0).toULongLong(), static_cast<uint64_t>(0x00401234ULL));
     }
 }

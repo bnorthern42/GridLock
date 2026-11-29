@@ -269,7 +269,7 @@ QColor DisassemblyView::activeCanvasBackgroundColor() const {
 
 /** @brief Reloads font size, background color, and theme styles from ConfigManager and ThemeManager. */
 void DisassemblyView::reloadStyle() {
-  QSettings s("gridlock", "debugger");
+  QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
   const int fontSize = s.value("appearance/code_font_size", 10).toInt();
   const QString fontFam = s.value("appearance/code_font_family", QStringLiteral("JetBrains Mono")).toString().trimmed();
   auto& tm = gridlock::core::ThemeManager::instance();
@@ -326,7 +326,7 @@ void DisassemblyView::reloadStyle() {
   if (m_cfgView) m_cfgView->setBackgroundBrush(QColor(bgHex));
   if (m_highlighter) m_highlighter->reloadRules();
   highlightActiveInstruction();
-  rebuildCfgScene();
+  scheduleCfgRebuild(true);
 }
 
 int DisassemblyView::codeFontPointSize() const {

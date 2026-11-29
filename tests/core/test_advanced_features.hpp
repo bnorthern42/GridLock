@@ -42,4 +42,9 @@ private slots:
      * @brief Verifies tokenized coordinator type query (`requestPluginTypeQuery` / `pluginTypeReady`) and automatic varobj cleanup.
      */
     void testPluginTypeQueryCoordinatorHelper();
+
+    /**
+     * @brief Verifies fallback x86_64 decoder handles `endbr64` (F3 0F 1E FA) and `sub rsp, imm8`.
+     */
+    void testElfEndbr64AndSubRspDecoding();
 };

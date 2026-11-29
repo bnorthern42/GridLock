@@ -285,8 +285,8 @@ void MainWindow::bindLiveMemViewHandlers() {
             auto connPtr = std::make_shared<QMetaObject::Connection>();
             *connPtr = QObject::connect(
                 m_coordinator, &IBackendCoordinator::expressionEvaluated, this,
-                [self, reqToken, rank, connPtr](int rId, const QString&, const QString& result) {
-                    if (rId != rank) return;
+                [self, reqToken, rank, expr, connPtr](int rId, const QString& evalExpr, const QString& result) {
+                    if (rId != rank || (!evalExpr.trimmed().isEmpty() && evalExpr.trimmed() != expr)) return;
                     QObject::disconnect(*connPtr);
                     if (!self || self->m_isClosing || self->m_isShuttingDown ||
                         reqToken != self->m_memInspectRequestSeq || !self->m_memView) {

@@ -208,6 +208,16 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
       QStringLiteral("ja"),  QStringLiteral("jae"), QStringLiteral("jb"),  QStringLiteral("jbe"),
       QStringLiteral("js"),  QStringLiteral("jns"), QStringLiteral("jo"),  QStringLiteral("jno")};
 
+  struct PendingRipXref {
+    int instIdx;
+    uint64_t addr;
+    bool isAdd;
+    uint64_t offset;
+    QString mnem;
+    QString rawLine;
+  };
+  QVector<PendingRipXref> pendingRipXrefs;
+
   for (int i = 0; i < lines.size(); ++i) {
     const QString& line = lines[i];
     uint64_t addr = 0;
@@ -254,10 +264,20 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
                                   QString()});
     } else if (const auto ripMatch = ripRegex.match(operands); ripMatch.hasMatch()) {
       const uint64_t offset = ripMatch.captured(2).toULongLong(nullptr, 16);
-      const uint64_t eff =
-          (ripMatch.captured(1) == QStringLiteral("+")) ? (addr + 7 + offset) : (addr + 7 - offset);
-      out.xrefs.append(XrefRecord{addr, eff, QStringLiteral("DATA"), mnem, inst.rawLine, QString()});
+      pendingRipXrefs.append(PendingRipXref{static_cast<int>(instructions.size()) - 1,
+                                            addr,
+                                            ripMatch.captured(1) == QStringLiteral("+"),
+                                            offset,
+                                            mnem,
+                                            inst.rawLine});
     }
+  }
+
+  for (const auto& p : pendingRipXrefs) {
+    const uint64_t ripBase =
+        (p.instIdx >= 0 && p.instIdx + 1 < instructions.size()) ? instructions[p.instIdx + 1].address : (p.addr + 7);
+    const uint64_t eff = p.isAdd ? (ripBase + p.offset) : (ripBase - p.offset);
+    out.xrefs.append(XrefRecord{p.addr, eff, QStringLiteral("DATA"), p.mnem, p.rawLine, QString()});
   }
 
   if (instructions.isEmpty()) {

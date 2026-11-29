@@ -260,6 +260,8 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     inspector->setSourceFileFilter(sourceFilter);
     m_elfInspector = std::move(inspector);
     m_loadedBinaryPath = binInfo.absoluteFilePath();
+    m_savedInstBytes.clear();
+    m_patchedRanks.clear();
     if (m_targetSelector && m_loadedBinaryPath != activeTargetBinaryPath()) {
         QSignalBlocker sb(m_targetSelector);
         int existingIdx = -1;

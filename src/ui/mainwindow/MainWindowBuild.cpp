@@ -386,8 +386,25 @@ bool MainWindow::selectTargetByName(const QString& targetName) {
     m_previewFixtureOnly = false; const QString query = targetName.trimmed();
     if (query.isEmpty() || !m_targetSelector) return false;
     int matchedIdx = -1;
-    for (int i = 0; i < m_targetSelector->count(); ++i)
-        if (const QString data = m_targetSelector->itemData(i).toString(); data != QStringLiteral("__open_binary__") && (m_targetSelector->itemText(i).contains(query, Qt::CaseInsensitive) || data.contains(query, Qt::CaseInsensitive))) { matchedIdx = i; break; }
+    for (int i = 0; i < m_targetSelector->count(); ++i) {
+        const QString data = m_targetSelector->itemData(i).toString();
+        if (data == QStringLiteral("__open_binary__")) continue;
+        if (data == query || m_targetSelector->itemText(i).compare(query, Qt::CaseInsensitive) == 0 ||
+            QFileInfo(data).fileName().compare(query, Qt::CaseInsensitive) == 0) {
+            matchedIdx = i;
+            break;
+        }
+    }
+    if (matchedIdx < 0) {
+        for (int i = 0; i < m_targetSelector->count(); ++i) {
+            if (const QString data = m_targetSelector->itemData(i).toString();
+                data != QStringLiteral("__open_binary__") &&
+                (m_targetSelector->itemText(i).contains(query, Qt::CaseInsensitive) || data.contains(query, Qt::CaseInsensitive))) {
+                matchedIdx = i;
+                break;
+            }
+        }
+    }
     if (matchedIdx < 0) return false;
     if (m_targetSelector->currentIndex() != matchedIdx) { m_targetSelector->blockSignals(true); m_targetSelector->setCurrentIndex(matchedIdx); m_targetSelector->blockSignals(false); }
     m_targetSelector->setProperty("gl_confirmed_idx", matchedIdx);
@@ -480,9 +497,26 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     recordRecentWorkspace(resolvedDir); syncDisassemblyDecompilerVisibility(true); return true;
 }
 
+namespace {
+
+QString resolveBuildRootDir(const QString& workspaceDir, const QString& resolved, const QFileInfo& info) {
+    QString dirPath = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
+    if (!workspaceDir.isEmpty() && resolved.startsWith(workspaceDir) &&
+        !QDir(dirPath).exists(QStringLiteral("meson.build")) &&
+        !QDir(dirPath).exists(QStringLiteral("CMakeLists.txt")) &&
+        !QDir(dirPath).exists(QStringLiteral("Makefile")) &&
+        !QDir(dirPath).exists(QStringLiteral("GNUmakefile"))) {
+        dirPath = workspaceDir;
+    }
+    return dirPath;
+}
+
+}  // namespace
+
 /** @brief Detects the build system ("Meson", "CMake", "Make", or "SingleFileMPI") for @p targetPath. */
 QString MainWindow::detectBuildSystem(const QString& targetPath) const {
-    const QString root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath(), resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
+    const QString root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath();
+    const QString resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
     const QFileInfo info(resolved);
     QList<QDir> dirs = {QDir(info.isDir() ? info.absoluteFilePath() : info.absolutePath())};
     if (!m_activeWorkspaceDir.isEmpty() && resolved.startsWith(m_activeWorkspaceDir)) dirs.append(QDir(m_activeWorkspaceDir));
@@ -498,8 +532,7 @@ QString MainWindow::detectBuildSystem(const QString& targetPath) const {
 QString MainWindow::buildCommandForPath(const QString& targetPath) const {
     const QString buildSys = detectBuildSystem(targetPath), root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath(), resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
     const QFileInfo info(resolved);
-    QString dirPath = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
-    if (!m_activeWorkspaceDir.isEmpty() && resolved.startsWith(m_activeWorkspaceDir) && !QDir(dirPath).exists(QStringLiteral("meson.build")) && !QDir(dirPath).exists(QStringLiteral("CMakeLists.txt")) && !QDir(dirPath).exists(QStringLiteral("Makefile"))) dirPath = m_activeWorkspaceDir;
+    const QString dirPath = resolveBuildRootDir(m_activeWorkspaceDir, resolved, info);
     const QDir dir(dirPath);
     if (buildSys == QStringLiteral("Meson")) {
         for (const QString& b : {QStringLiteral("build_meson"), QStringLiteral("builddir"), QStringLiteral("build")})
@@ -517,10 +550,18 @@ QString MainWindow::buildCommandForPath(const QString& targetPath) const {
 
 /** @brief Constructs the shell clean command for a project directory or standalone source file. */
 QString MainWindow::cleanCommandForPath(const QString& targetPath) const {
-    const QString buildSys = detectBuildSystem(targetPath), resolvedPath = targetPath.trimmed().isEmpty() ? QDir::currentPath() : resolveWorkspacePath(targetPath);
-    const QFileInfo info(resolvedPath); const QString dirPath = info.isDir() ? info.absoluteFilePath() : info.absolutePath(); const QDir dir(dirPath);
-    if (buildSys == QStringLiteral("Meson")) return QStringLiteral("ninja -C \"%1/%2\" -t clean").arg(dirPath, (dir.exists(QStringLiteral("build/build.ninja")) && !dir.exists(QStringLiteral("builddir/build.ninja"))) ? QStringLiteral("build") : QStringLiteral("builddir"));
-    if (buildSys == QStringLiteral("CMake")) return QStringLiteral("cmake --build \"%1/build\" --target clean").arg(dirPath);
+    const QString buildSys = detectBuildSystem(targetPath), root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath(), resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
+    const QFileInfo info(resolved);
+    const QString dirPath = resolveBuildRootDir(m_activeWorkspaceDir, resolved, info);
+    const QDir dir(dirPath);
+    if (buildSys == QStringLiteral("Meson")) {
+        QString bDir = QStringLiteral("builddir");
+        for (const QString& b : {QStringLiteral("build_meson"), QStringLiteral("builddir"), QStringLiteral("build")}) {
+            if (dir.exists(b + QStringLiteral("/build.ninja"))) { bDir = b; break; }
+        }
+        return QStringLiteral("ninja -C \"%1/%2\" -t clean").arg(dirPath, bDir);
+    }
+    if (buildSys == QStringLiteral("CMake")) return QStringLiteral("cmake --build \"%1/%2\" --target clean").arg(dirPath, dir.exists(QStringLiteral("build_cmake")) ? QStringLiteral("build_cmake") : QStringLiteral("build"));
     if (buildSys == QStringLiteral("Make")) return QStringLiteral("make clean -C \"%1\"").arg(dirPath);
     QString singleSrc = !info.isDir() ? info.absoluteFilePath() : activeTargetSourcePath();
     if (const QString sib = findSiblingSourceFile(singleSrc); !sib.isEmpty()) singleSrc = sib;
@@ -705,83 +746,6 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
     updateDebugToolbarState(); syncRankCountChrome(rankCount); syncExecutionScopeUi();
     updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("REMOTE (%1)").arg(explicitTargets.first().endpoint));
     refreshStatusBarMemoryTelemetry(); return true;
-}
-
-bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
-    if (m_debugSessionActive || m_remoteAttachSession) stopTargetWorkflow();
-    auto& cfg = gridlock::core::ConfigManager::instance();
-    const auto isSourceOrConfigFile = [](const QString& path) {
-        const QString ext = QFileInfo(path).suffix().toLower();
-        return isCompilableCxxSource(ext) || isNonCodeDataExtension(ext) ||
-               ext == QStringLiteral("h") || ext == QStringLiteral("hpp") ||
-               ext == QStringLiteral("hh") || ext == QStringLiteral("hxx") ||
-               ext == QStringLiteral("sbatch") || ext == QStringLiteral("slurm") ||
-               ext == QStringLiteral("sh") || ext == QStringLiteral("toml");
-    };
-    const auto isUsableBinary = [&](const QString& path) {
-        if (path.trimmed().isEmpty() || isSourceOrConfigFile(path)) return false;
-        const QFileInfo fi(path);
-        return fi.exists() && fi.isFile() && fi.isExecutable();
-    };
-
-    QString binPath = explicitBinaryPath.trimmed();
-    if (binPath.isEmpty()) {
-        const QString srcPath = activeTargetSourcePath();
-        if (!srcPath.isEmpty() && isCompilableCxxSource(QFileInfo(srcPath).suffix().toLower())) {
-            if (!ensureTargetBinaryCompiled()) return false;
-        }
-        binPath = activeTargetBinaryPath();
-        if (!isUsableBinary(binPath) && isUsableBinary(m_loadedBinaryPath)) binPath = m_loadedBinaryPath;
-        if (!isUsableBinary(binPath)) {
-            const QString projBin = resolveWorkspacePath(QString::fromStdString(cfg.loadProjectSettings().targetBinary));
-            if (isUsableBinary(projBin)) binPath = projBin;
-        }
-        if (!isUsableBinary(binPath) && (!qApp || !qApp->property("gridlock_non_interactive_slurm").toBool())) {
-            binPath = QFileDialog::getOpenFileName(
-                this, tr("Select Compiled Target Executable for Slurm Job"),
-                m_activeWorkspaceDir.isEmpty() ? QDir::currentPath() : m_activeWorkspaceDir,
-                tr("Executables (*);;All Files (*)"), nullptr, QFileDialog::DontUseNativeDialog);
-        }
-    } else {
-        binPath = QFileInfo(binPath).absoluteFilePath();
-    }
-
-    selectBottomToolGroup(QStringLiteral("MPI"));
-    if (m_spackManager && m_bottomTabs) {
-        m_bottomTabs->setCurrentWidget(m_spackManager);
-        if (auto* hpcCon = dynamic_cast<HpcConsoleWidget*>(m_spackManager)) hpcCon->setViewMode(QStringLiteral("Raw"));
-    }
-
-    if (!isUsableBinary(binPath)) {
-        const QString err = QStringLiteral("No compiled target executable is selected for Slurm submission.");
-        if (m_spackManager) m_spackManager->appendMessage(err, true);
-        appendProgramOutput(-1, QStringLiteral("[Slurm] %1").arg(err), true);
-        flushProgramOutputBatch();
-        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("SLURM ABORTED"));
-        return false;
-    }
-
-    const QFileInfo binInfo(binPath);
-    const QString absBin = binInfo.absoluteFilePath();
-    const auto ps = cfg.loadProjectSettings();
-    const QString targetArgs = cfg.programArgs(absBin).trimmed();
-    QString workDir = QString::fromStdString(ps.workingDirectory).trimmed();
-    if (workDir.isEmpty()) workDir = m_activeWorkspaceDir.trimmed();
-    if (workDir.isEmpty()) workDir = binInfo.absolutePath();
-
-    const auto slurmCfg = cfg.getSlurmSettings();
-    if (auto* slurmBackend = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_hpcBackend)) {
-        slurmBackend->submitDebugJob(slurmCfg.scriptTemplate, absBin, targetArgs, workDir);
-        updateDebugToolbarState();
-        return true;
-    }
-    if (m_hpcBackend) {
-        const QString rendered = HpcIntegrationSettingsPage::substituteTargetBinary(
-            slurmCfg.scriptTemplate, absBin, targetArgs);
-        m_hpcBackend->submitSlurmJob(rendered);
-        return true;
-    }
-    return false;
 }
 
 }  // namespace gridlock::ui

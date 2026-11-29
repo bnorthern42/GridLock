@@ -580,7 +580,11 @@ void MainWindow::initializePluginSubsystem() {
         return;
       }
       const QString appPath = QCoreApplication::applicationFilePath();
-      if (!appPath.isEmpty()) QProcess::startDetached(appPath, QCoreApplication::arguments().mid(1));
+      if (appPath.isEmpty() || !QProcess::startDetached(appPath, QCoreApplication::arguments().mid(1))) {
+        QMessageBox::warning(this, tr("Restart Failed"),
+                             tr("Could not launch a new GridLock instance (%1).").arg(appPath));
+        return;
+      }
       QCoreApplication::quit();
     });
   }

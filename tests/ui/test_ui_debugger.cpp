@@ -438,7 +438,7 @@ static void testLaunchOptionsCliArgsAndUnifiedSessionStart() {
     QVERIFY(mw.applyCliLaunchOptions(qCpp, {QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cfg.loadProjectSettings().programArguments == "--nx 64 --tol 1e-6");
     auto* loBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarLaunchOptionsBtn")); auto* argsEd = mw.findChild<QLineEdit*>(QStringLiteral("launchOptionsArgsEdit")); auto* wdEd = mw.findChild<QLineEdit*>(QStringLiteral("launchOptionsWorkDirEdit")); auto* stopChk = mw.findChild<QCheckBox*>(QStringLiteral("launchOptionsStopAtMainCheck"));
     QVERIFY(loBtn && loBtn->menu() && argsEd && wdEd && stopChk && mw.stopAtMainOnLaunch()); emit loBtn->menu()->aboutToShow(); QCOMPARE(argsEd->text(), QStringLiteral("--nx 64 --tol 1e-6")); QVERIFY(stopChk->isChecked());
-    argsEd->setText(QStringLiteral("--nx 128 --ny 64")); emit argsEd->textEdited(argsEd->text()); wdEd->setText(lDir.path()); emit wdEd->textEdited(wdEd->text());
+    argsEd->setText(QStringLiteral("--nx 128 --ny 64")); emit argsEd->editingFinished(); wdEd->setText(lDir.path()); emit wdEd->editingFinished();
     QVERIFY(cfg.loadProjectSettings().programArguments == "--nx 128 --ny 64" && QString::fromStdString(cfg.loadProjectSettings().workingDirectory) == lDir.path());
     if (auto* sv = mw.sourceCodeView()) sv->setBreakpoints({});
     if (auto* rs = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"))) rs->setValue(1);

@@ -400,7 +400,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (dock->widget()) { dock->widget()->setMinimumWidth(150); dock->widget()->setMaximumWidth(QWIDGETSIZE_MAX); }
         }
     }
-    for (auto* tabBar : findChildren<QTabBar*>()) {
+    for (auto* tabBar : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
         if (tabBar->count() == 0) tabBar->hide();
         tabBar->setUsesScrollButtons(false); tabBar->setElideMode(Qt::ElideNone); tabBar->setExpanding(false);
     }
