@@ -533,21 +533,66 @@ bool ProjectExplorerWidget::registerSourceInBuildFile(const QString& buildFilePa
   return true;
 }
 
-/** @brief Displays the interactive right-click CRUD context menu on the FILES tree view. */
-void ProjectExplorerWidget::onTreeCustomContextMenu(const QPoint& pos) {
-  if (!m_treeView || !m_fileSystemModel) return;
-  const QModelIndex idx = m_treeView->indexAt(pos);
+QModelIndex ProjectExplorerWidget::modelIndexForFilePath(const QString& filePath) const {
+  if (filePath.trimmed().isEmpty() || !m_treeView) return QModelIndex();
+  const QFileInfo fi(filePath);
+  const QString absPath = fi.exists() && !fi.canonicalFilePath().isEmpty()
+                              ? fi.canonicalFilePath()
+                              : fi.absoluteFilePath();
+  if (m_filteredFileModel && m_treeView->model() == m_filteredFileModel) {
+    QList<QStandardItem*> stack{m_filteredFileModel->invisibleRootItem()};
+    while (!stack.isEmpty()) {
+      QStandardItem* cur = stack.takeFirst();
+      if (!cur) continue;
+      for (int r = 0; r < cur->rowCount(); ++r) {
+        QStandardItem* child = cur->child(r, 0);
+        if (!child) continue;
+        const QString itemPath = child->data(Qt::UserRole).toString();
+        if (itemPath == absPath || QFileInfo(itemPath).canonicalFilePath() == absPath) {
+          return child->index();
+        }
+        if (child->hasChildren()) stack.append(child);
+      }
+    }
+    return QModelIndex();
+  }
+  return m_fileSystemModel ? m_fileSystemModel->index(absPath) : QModelIndex();
+}
+
+void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelIndex& idx) {
+  if (!menu) return;
   const QFileInfo selInfo = idx.isValid() ? fileInfoForIndex(idx) : QFileInfo(m_rootPath);
   const QString targetDir = selInfo.isDir() ? selInfo.absoluteFilePath() : selInfo.absolutePath();
 
-  QMenu menu(this);
-  QAction* newCppAct = menu.addAction(tr("New Source File (.cpp)..."));
-  QAction* newHppAct = menu.addAction(tr("New Header File (.hpp)..."));
-  QAction* newFolderAct = menu.addAction(tr("New Folder..."));
-  menu.addSeparator();
-  QAction* renameAct = menu.addAction(tr("Rename...\tF2"));
-  QAction* deleteAct = menu.addAction(tr("Delete..."));
-  renameAct->setEnabled(idx.isValid()); deleteAct->setEnabled(idx.isValid());
+  if (idx.isValid() && selInfo.isFile()) {
+    const QString absFilePath = selInfo.absoluteFilePath();
+    QAction* openTabAct = menu->addAction(tr("Open in New Tab"));
+    openTabAct->setObjectName(QStringLiteral("explorerOpenInNewTabAction"));
+    QAction* splitRightAct = menu->addAction(tr("Split Right"));
+    splitRightAct->setObjectName(QStringLiteral("explorerSplitRightAction"));
+    QAction* splitDownAct = menu->addAction(tr("Split Down"));
+    splitDownAct->setObjectName(QStringLiteral("explorerSplitDownAction"));
+    menu->addSeparator();
+
+    connect(openTabAct, &QAction::triggered, this, [this, absFilePath]() {
+      emit openFileRequested(absFilePath);
+    });
+    connect(splitRightAct, &QAction::triggered, this, [this, absFilePath]() {
+      emit splitFileRequested(absFilePath, Qt::Horizontal);
+    });
+    connect(splitDownAct, &QAction::triggered, this, [this, absFilePath]() {
+      emit splitFileRequested(absFilePath, Qt::Vertical);
+    });
+  }
+
+  QAction* newCppAct = menu->addAction(tr("New Source File (.cpp)..."));
+  QAction* newHppAct = menu->addAction(tr("New Header File (.hpp)..."));
+  QAction* newFolderAct = menu->addAction(tr("New Folder..."));
+  menu->addSeparator();
+  QAction* renameAct = menu->addAction(tr("Rename...\tF2"));
+  QAction* deleteAct = menu->addAction(tr("Delete..."));
+  renameAct->setEnabled(idx.isValid());
+  deleteAct->setEnabled(idx.isValid());
 
   connect(newCppAct, &QAction::triggered, this, [this, targetDir]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("New Source File"), tr("File name:"), QLineEdit::Normal, QStringLiteral("new_kernel.cpp"), &ok);
@@ -568,6 +613,14 @@ void ProjectExplorerWidget::onTreeCustomContextMenu(const QPoint& pos) {
   connect(deleteAct, &QAction::triggered, this, [this, selInfo]() {
     if (QMessageBox::question(this, tr("Delete Entry"), tr("Delete '%1' from disk?").arg(selInfo.fileName())) == QMessageBox::Yes) deleteEntry(selInfo.absoluteFilePath());
   });
+}
+
+/** @brief Displays the interactive right-click CRUD context menu on the FILES tree view. */
+void ProjectExplorerWidget::onTreeCustomContextMenu(const QPoint& pos) {
+  if (!m_treeView || !m_fileSystemModel) return;
+  const QModelIndex idx = m_treeView->indexAt(pos);
+  QMenu menu(this);
+  populateTreeContextMenu(&menu, idx);
   menu.exec(m_treeView->viewport()->mapToGlobal(pos));
 }
 

@@ -120,11 +120,12 @@ public:
 void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBased, bool split) {
     if (!mw || absPath.isEmpty()) return;
     if (split && mw->editorTabManager()) {
-        auto* etm = mw->editorTabManager(); etm->splitEditor(Qt::Horizontal);
-        if (SourceCodeView* sec = etm->secondaryEditorView()) {
-            QFile sf(absPath); if (sf.open(QIODevice::ReadOnly | QIODevice::Text)) sec->setSourceCode(QString::fromUtf8(sf.readAll()), lineOneBased);
-            sec->setCurrentFile(absPath); if (etm->secondaryTabWidget()) etm->secondaryTabWidget()->setTabText(0, QFileInfo(absPath).fileName());
-            sec->setTextCursor(QTextCursor(sec->document()->findBlockByNumber(qMax(0, lineOneBased - 1)))); sec->centerCursor(); sec->setFocus(); return;
+        auto* etm = mw->editorTabManager();
+        if (SourceCodeView* sec = etm->openFileInSplit(absPath, Qt::Horizontal)) {
+            sec->setTextCursor(QTextCursor(sec->document()->findBlockByNumber(qMax(0, lineOneBased - 1))));
+            sec->centerCursor();
+            sec->setFocus();
+            return;
         }
     }
     if (mw->editorTabManager() && lineOneBased > 1)

@@ -1,0 +1,499 @@
+/**
+ * @file EditorTabManagerSplits.cpp
+ * @brief Independent secondary QTabWidget split management, active-pane focus chrome,
+ *        tab cross-pane migration, and tab-header context menus for EditorTabManager.
+ */
+
+#include "EditorTabManager.hpp"
+
+#include <algorithm>
+
+#include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QMenu>
+#include <QStyle>
+#include <QTabBar>
+
+#include "../core/managers/ConfigManager.hpp"
+#include "../core/managers/ThemeManager.hpp"
+#include "views/SourceCodeView.hpp"
+
+namespace gridlock::ui {
+
+int EditorTabManager::findTabIndexForPath(const QTabWidget* tabWidget, const QString& canonicalPath) const {
+    if (!tabWidget || canonicalPath.isEmpty()) return -1;
+    for (int i = 0; i < tabWidget->count(); ++i) {
+        QWidget* w = tabWidget->widget(i);
+        if (!w) continue;
+        const QString propPath = w->property("absolutePath").toString();
+        if (propPath == canonicalPath) return i;
+        if (auto* sv = qobject_cast<SourceCodeView*>(w)) {
+            const QString cur = sv->currentFile();
+            if (cur == canonicalPath || (!cur.isEmpty() && QFileInfo(cur).canonicalFilePath() == canonicalPath)) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+SourceCodeView* EditorTabManager::secondaryEditorView() const {
+    if (!m_splitActive || !m_secondaryTabWidget) return nullptr;
+    return qobject_cast<SourceCodeView*>(m_secondaryTabWidget->currentWidget());
+}
+
+void EditorTabManager::setFocusedPaneInternal(SplitPane pane, bool emitSignal) {
+    const SplitPane normalized =
+        (m_splitActive && pane == SplitPane::Secondary) ? SplitPane::Secondary : SplitPane::Primary;
+    if (m_focusedPane == normalized) {
+        updateSplitFocusStyles();
+        return;
+    }
+    m_focusedPane = normalized;
+    updateSplitFocusStyles();
+    if (emitSignal) {
+        emit currentChanged(currentIndex());
+    }
+}
+
+void EditorTabManager::updateSplitFocusStyles() {
+    auto& tm = core::managers::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QString accentHex = pal.accentHex.isEmpty() ? QStringLiteral("#4da3ff") : pal.accentHex;
+    const QString borderHex = pal.borderHex.isEmpty() ? QStringLiteral("#3a404c") : pal.borderHex;
+    const QString surfaceHex = pal.canvasHex.isEmpty() ? QStringLiteral("#1c2028") : pal.canvasHex;
+    const QString bgHex = pal.headerHex.isEmpty() ? QStringLiteral("#151820") : pal.headerHex;
+    const QString textHex = pal.textHex.isEmpty() ? QStringLiteral("#e5e9f0") : pal.textHex;
+
+    QColor mutedText(textHex);
+    mutedText.setAlpha(155);
+    const QString mutedRgba = QStringLiteral("rgba(%1,%2,%3,%4)")
+                                  .arg(mutedText.red())
+                                  .arg(mutedText.green())
+                                  .arg(mutedText.blue())
+                                  .arg(mutedText.alpha());
+
+    auto styleTabWidget = [&](QTabWidget* tabs, bool isActivePane) {
+        if (!tabs) return;
+        tabs->setProperty("activeSplitPane", isActivePane);
+        const QString selIndicator = isActivePane ? accentHex : borderHex;
+        const QString selText = isActivePane ? textHex : mutedRgba;
+        const QString topBarAccent = (m_splitActive && isActivePane)
+                                         ? QStringLiteral("border-top: 2px solid %1;").arg(accentHex)
+                                         : QStringLiteral("border-top: 2px solid transparent;");
+        const QString qss = QStringLiteral(
+            "QTabWidget#%1 { %2 }"
+            "QTabWidget#%1 > QTabBar { background-color: %3; border-bottom: 1px solid %4; }"
+            "QTabWidget#%1 > QTabBar::tab {"
+            "  background-color: %3; color: %5; padding: 4px 10px;"
+            "  border-right: 1px solid %4; border-bottom: 2px solid transparent;"
+            "}"
+            "QTabWidget#%1 > QTabBar::tab:selected {"
+            "  background-color: %6; color: %7; border-bottom: 2px solid %8; font-weight: 600;"
+            "}")
+            .arg(tabs->objectName(), topBarAccent, bgHex, borderHex, mutedRgba, surfaceHex, selText, selIndicator);
+        if (tabs->styleSheet() != qss) {
+            tabs->setStyleSheet(qss);
+        }
+    };
+
+    const bool primaryActive = !m_splitActive || (m_focusedPane == SplitPane::Primary);
+    const bool secondaryActive = m_splitActive && (m_focusedPane == SplitPane::Secondary);
+    styleTabWidget(m_primaryTabWidget, primaryActive);
+    styleTabWidget(m_secondaryTabWidget, secondaryActive);
+}
+
+void EditorTabManager::ensureSplitVisible(Qt::Orientation orientation) {
+    if (!m_splitter || !m_secondaryTabWidget) return;
+    const bool wasActive = m_splitActive;
+    const bool orientationChanged = (m_splitOrientation != orientation);
+    m_splitOrientation = orientation;
+    m_splitter->setOrientation(orientation);
+    m_splitActive = true;
+    m_secondaryTabWidget->show();
+    if (m_secondaryTabWidget->tabBar() && m_secondaryTabWidget->tabBar()->isHidden()) {
+        m_secondaryTabWidget->tabBar()->show();
+    }
+    if (!wasActive || orientationChanged || m_splitter->sizes().value(1, 0) < 40) {
+        const int span = (orientation == Qt::Horizontal) ? std::max(280, width()) : std::max(200, height());
+        m_splitter->setSizes({span / 2, span - (span / 2)});
+    }
+    updateSplitFocusStyles();
+}
+
+void EditorTabManager::collapseSecondaryPaneIfEmpty() {
+    if (!m_secondaryTabWidget || m_secondaryTabWidget->count() > 0) return;
+    m_splitActive = false;
+    m_focusedPane = SplitPane::Primary;
+    m_secondaryTabWidget->hide();
+    if (m_splitter) {
+        m_splitter->setSizes({std::max(240, width()), 0});
+    }
+    updateSplitFocusStyles();
+    if (m_primaryTabWidget && m_primaryTabWidget->currentWidget()) {
+        m_primaryTabWidget->currentWidget()->setFocus();
+    }
+    emit currentChanged(currentIndex());
+}
+
+SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::Orientation orientation) {
+    if (!m_splitter || !m_secondaryTabWidget || filePath.trimmed().isEmpty()) return nullptr;
+    QString resolvedPath = filePath;
+    if (!QFileInfo::exists(resolvedPath) && QFileInfo::exists(QStringLiteral("../") + filePath)) {
+        resolvedPath = QStringLiteral("../") + filePath;
+    }
+    const QFileInfo resolvedInfo(resolvedPath);
+    const QString absolutePath = resolveCanonicalOrAbsolutePath(resolvedPath);
+
+    const int existingSecIdx = findTabIndexForPath(m_secondaryTabWidget, absolutePath);
+    if (existingSecIdx >= 0) {
+        ensureSplitVisible(orientation);
+        m_secondaryTabWidget->setCurrentIndex(existingSecIdx);
+        setFocusedPaneInternal(SplitPane::Secondary, true);
+        auto* existingView = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(existingSecIdx));
+        if (existingView) existingView->setFocus();
+        return existingView;
+    }
+
+    QString targetCode;
+    bool targetModified = false;
+    const QList<SourceCodeView*> openMatches = viewsForFile(absolutePath);
+    if (!openMatches.isEmpty() && openMatches.first()) {
+        targetCode = openMatches.first()->toPlainText();
+        targetModified = openMatches.first()->document() && openMatches.first()->document()->isModified();
+    } else {
+        QFile file(resolvedPath);
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return nullptr;
+        targetCode = QString::fromUtf8(file.readAll());
+        targetCode.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        file.close();
+    }
+
+    const qint64 largeLimit = SourceCodeView::isPlainDataFile(absolutePath) ? kLargeCsvPreviewThresholdBytes
+                                                                            : SourceCodeView::kLargeFileThresholdBytes;
+    const bool fastLargeOrData = resolvedInfo.exists() && resolvedInfo.size() >= largeLimit;
+
+    auto* view = new SourceCodeView(m_secondaryTabWidget);
+    const QString baseTitle = resolvedInfo.fileName().isEmpty() ? QStringLiteral("split") : resolvedInfo.fileName();
+    view->setProperty("absolutePath", absolutePath);
+    view->setProperty("tabBaseTitle", baseTitle);
+    if (fastLargeOrData) view->setLargeFileMode(true);
+    view->setCurrentFile(absolutePath);
+    view->setSourceCode(targetCode);
+    view->setActiveFocusRank(m_activeFocusRank);
+    if (view->document()) view->document()->setModified(targetModified);
+    if (!openMatches.isEmpty() && openMatches.first()) {
+        view->setBreakpoints(openMatches.first()->breakpoints());
+        view->syncBreakpointMetadata(openMatches.first()->breakpointVisualInfoMap());
+    } else {
+        const auto breakpoints = core::ConfigManager::instance().getBreakpoints();
+        view->setBreakpoints(breakpoints.contains(absolutePath) ? breakpoints[absolutePath] : QSet<int>());
+    }
+    wireEditorView(view);
+
+    const int secIdx = m_secondaryTabWidget->addTab(
+        view, targetModified ? (QStringLiteral("● ") + baseTitle) : baseTitle);
+    m_secondaryTabWidget->setTabToolTip(secIdx, absolutePath);
+    ensureSplitVisible(orientation);
+    m_secondaryTabWidget->setCurrentIndex(secIdx);
+    setFocusedPaneInternal(SplitPane::Secondary, true);
+    view->setFocus();
+    return view;
+}
+
+void EditorTabManager::splitEditor(Qt::Orientation orientation) {
+    if (!m_splitter || !m_secondaryTabWidget) return;
+
+    auto* primaryView = qobject_cast<SourceCodeView*>(currentWidget());
+    if (!primaryView) {
+        if (m_secondaryTabWidget->count() == 0) {
+            auto* emptyView = new SourceCodeView(m_secondaryTabWidget);
+            emptyView->setProperty("tabBaseTitle", QStringLiteral("split"));
+            emptyView->setActiveFocusRank(m_activeFocusRank);
+            wireEditorView(emptyView);
+            m_secondaryTabWidget->addTab(emptyView, QStringLiteral("split"));
+        }
+        ensureSplitVisible(orientation);
+        setFocusedPaneInternal(SplitPane::Secondary, true);
+        if (auto* sv = secondaryEditorView()) sv->setFocus();
+        return;
+    }
+
+    const QString activePath = primaryView->property("absolutePath").toString();
+    const QFileInfo fi(activePath);
+    QString targetPath = activePath;
+    QString targetCode = primaryView->toPlainText();
+    bool targetModified = primaryView->document() && primaryView->document()->isModified();
+
+    if (fi.exists()) {
+        const QString ext = fi.suffix().toLower();
+        const bool isHdr = (ext == QStringLiteral("hpp") || ext == QStringLiteral("h") ||
+                            ext == QStringLiteral("hxx") || ext == QStringLiteral("hh"));
+        const QStringList exts = isHdr
+                                     ? QStringList{QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cc"), QStringLiteral("c")}
+                                     : QStringList{QStringLiteral("hpp"), QStringLiteral("h"), QStringLiteral("hxx"), QStringLiteral("hh")};
+        for (const QString& e : exts) {
+            const QString cand = fi.dir().filePath(fi.completeBaseName() + QLatin1Char('.') + e);
+            if (!QFileInfo::exists(cand)) continue;
+            const QString candCanonical = resolveCanonicalOrAbsolutePath(cand);
+            const QList<SourceCodeView*> openCompanions = viewsForFile(candCanonical);
+            if (!openCompanions.isEmpty() && openCompanions.first()) {
+                targetPath = candCanonical;
+                targetCode = openCompanions.first()->toPlainText();
+                targetModified = openCompanions.first()->document() && openCompanions.first()->document()->isModified();
+                break;
+            }
+            QFile cf(cand);
+            if (cf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                targetPath = candCanonical;
+                targetCode = QString::fromUtf8(cf.readAll());
+                targetCode.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                targetModified = false;
+                break;
+            }
+        }
+    }
+
+    const int existingSecIdx = findTabIndexForPath(m_secondaryTabWidget, targetPath);
+    if (m_splitActive && existingSecIdx >= 0) {
+        auto* existingSecView = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(existingSecIdx));
+        if (existingSecView && existingSecView->document() && existingSecView->document()->isModified()) {
+            const auto choice = promptUnsavedDecision(targetPath);
+            if (choice == QMessageBox::Save) {
+                if (!existingSecView->saveToFile()) return;
+                updateTabTitleForView(existingSecView);
+                ensureSplitVisible(orientation);
+                m_secondaryTabWidget->setCurrentIndex(existingSecIdx);
+                setFocusedPaneInternal(SplitPane::Secondary, true);
+                existingSecView->setFocus();
+                return;
+            }
+            if (choice != QMessageBox::Discard) {
+                return;
+            }
+            existingSecView->setSourceCode(targetCode);
+            existingSecView->document()->setModified(targetModified);
+            updateTabTitleForView(existingSecView);
+        }
+        ensureSplitVisible(orientation);
+        m_secondaryTabWidget->setCurrentIndex(existingSecIdx);
+        setFocusedPaneInternal(SplitPane::Secondary, true);
+        if (existingSecView) existingSecView->setFocus();
+        return;
+    }
+
+    if (!targetPath.isEmpty()) {
+        openFileInSplit(targetPath, orientation);
+        return;
+    }
+
+    auto* fallbackView = new SourceCodeView(m_secondaryTabWidget);
+    fallbackView->setProperty("tabBaseTitle", QStringLiteral("split"));
+    fallbackView->setSourceCode(targetCode);
+    fallbackView->setActiveFocusRank(m_activeFocusRank);
+    if (fallbackView->document()) fallbackView->document()->setModified(targetModified);
+    wireEditorView(fallbackView);
+    const int idx = m_secondaryTabWidget->addTab(
+        fallbackView, targetModified ? QStringLiteral("● split") : QStringLiteral("split"));
+    ensureSplitVisible(orientation);
+    m_secondaryTabWidget->setCurrentIndex(idx);
+    setFocusedPaneInternal(SplitPane::Secondary, true);
+    fallbackView->setFocus();
+}
+
+void EditorTabManager::closeSplit() {
+    if (!m_secondaryTabWidget) return;
+    if (m_splitActive) {
+        for (int i = 0; i < m_secondaryTabWidget->count(); ++i) {
+            if (!isPaneTabModified(m_secondaryTabWidget, i)) continue;
+            m_secondaryTabWidget->setCurrentIndex(i);
+            auto* view = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(i));
+            const QString path = view ? view->property("absolutePath").toString() : QString();
+            const auto choice = promptUnsavedDecision(path);
+            if (choice == QMessageBox::Save) {
+                if (!savePaneTab(m_secondaryTabWidget, i)) return;
+            } else if (choice != QMessageBox::Discard) {
+                return;
+            }
+            if (view && view->document()) view->document()->setModified(false);
+        }
+    }
+    while (m_secondaryTabWidget->count() > 0) {
+        QWidget* w = m_secondaryTabWidget->widget(0);
+        const QString path = w ? w->property("absolutePath").toString() : QString();
+        m_secondaryTabWidget->removeTab(0);
+        if (w) {
+            if (qobject_cast<SourceCodeView*>(w) && !path.isEmpty() && viewsForFile(path).isEmpty()) {
+                gridlock::core::ClangdLspClient::instance().closeDocument(path);
+            }
+            w->deleteLater();
+        }
+    }
+    m_splitActive = false;
+    m_focusedPane = SplitPane::Primary;
+    m_secondaryTabWidget->hide();
+    if (m_splitter) m_splitter->setSizes({std::max(240, width()), 0});
+    updateSplitFocusStyles();
+    if (m_primaryTabWidget && m_primaryTabWidget->currentWidget()) {
+        m_primaryTabWidget->currentWidget()->setFocus();
+    }
+    emit currentChanged(currentIndex());
+}
+
+bool EditorTabManager::moveTabToOtherSplit(QTabWidget* sourceTabs, int tabIndex) {
+    if (!sourceTabs || tabIndex < 0 || tabIndex >= sourceTabs->count()) return false;
+    if (sourceTabs == m_primaryTabWidget && m_primaryTabWidget->count() <= 1 && !m_splitActive) {
+        return false;
+    }
+
+    QTabWidget* destTabs = (sourceTabs == m_primaryTabWidget) ? m_secondaryTabWidget : m_primaryTabWidget;
+    if (!destTabs) return false;
+
+    QWidget* page = sourceTabs->widget(tabIndex);
+    if (!page) return false;
+    const QString title = sourceTabs->tabText(tabIndex);
+    const QString toolTip = sourceTabs->tabToolTip(tabIndex);
+
+    sourceTabs->removeTab(tabIndex);
+    const int newIdx = destTabs->addTab(page, title);
+    destTabs->setTabToolTip(newIdx, toolTip);
+    syncPrimaryOpenFilesMap();
+
+    if (destTabs == m_secondaryTabWidget) {
+        ensureSplitVisible(m_splitActive ? m_splitOrientation : Qt::Horizontal);
+        destTabs->setCurrentIndex(newIdx);
+        setFocusedPaneInternal(SplitPane::Secondary, true);
+    } else {
+        destTabs->setCurrentIndex(newIdx);
+        if (m_secondaryTabWidget->count() == 0) {
+            collapseSecondaryPaneIfEmpty();
+        } else {
+            setFocusedPaneInternal(SplitPane::Primary, true);
+        }
+    }
+    page->setFocus();
+    return true;
+}
+
+SourceCodeView* EditorTabManager::openTabCopyInSplit(QTabWidget* sourceTabs,
+                                                     int tabIndex,
+                                                     Qt::Orientation orientation) {
+    if (!sourceTabs || tabIndex < 0 || tabIndex >= sourceTabs->count()) return nullptr;
+    QWidget* w = sourceTabs->widget(tabIndex);
+    if (!w) return nullptr;
+    const QString path = w->property("absolutePath").toString();
+    if (!path.isEmpty()) {
+        return openFileInSplit(path, orientation);
+    }
+    auto* srcView = qobject_cast<SourceCodeView*>(w);
+    if (!srcView || !m_secondaryTabWidget) return nullptr;
+
+    auto* copyView = new SourceCodeView(m_secondaryTabWidget);
+    const QString baseTitle = tabBaseTitleForWidget(srcView);
+    copyView->setProperty("tabBaseTitle", baseTitle);
+    copyView->setSourceCode(srcView->toPlainText());
+    copyView->setActiveFocusRank(m_activeFocusRank);
+    const bool modified = srcView->document() && srcView->document()->isModified();
+    if (copyView->document()) copyView->document()->setModified(modified);
+    copyView->setBreakpoints(srcView->breakpoints());
+    copyView->syncBreakpointMetadata(srcView->breakpointVisualInfoMap());
+    wireEditorView(copyView);
+
+    const int idx = m_secondaryTabWidget->addTab(
+        copyView, modified ? (QStringLiteral("● ") + baseTitle) : baseTitle);
+    ensureSplitVisible(orientation);
+    m_secondaryTabWidget->setCurrentIndex(idx);
+    setFocusedPaneInternal(SplitPane::Secondary, true);
+    copyView->setFocus();
+    return copyView;
+}
+
+bool EditorTabManager::closeTabInPane(QTabWidget* tabWidget, int tabIndex) {
+    if (!tabWidget || tabIndex < 0 || tabIndex >= tabWidget->count()) return false;
+    if (isPaneTabModified(tabWidget, tabIndex)) {
+        tabWidget->setCurrentIndex(tabIndex);
+        auto* view = qobject_cast<SourceCodeView*>(tabWidget->widget(tabIndex));
+        const QString filePath = view ? view->property("absolutePath").toString() : QString();
+        const auto choice = promptUnsavedDecision(filePath);
+        if (choice == QMessageBox::Save) {
+            if (!savePaneTab(tabWidget, tabIndex)) return false;
+        } else if (choice != QMessageBox::Discard) {
+            return false;
+        }
+    }
+    closePaneTabUnchecked(tabWidget, tabIndex);
+    return true;
+}
+
+bool EditorTabManager::closeOtherTabsInPane(QTabWidget* tabWidget, int keepIndex) {
+    if (!tabWidget || keepIndex < 0 || keepIndex >= tabWidget->count()) return false;
+    QWidget* keepWidget = tabWidget->widget(keepIndex);
+    if (!keepWidget) return false;
+
+    for (int i = tabWidget->count() - 1; i >= 0; --i) {
+        if (tabWidget->widget(i) == keepWidget) continue;
+        if (!closeTabInPane(tabWidget, i)) {
+            return false;
+        }
+    }
+    const int finalIdx = tabWidget->indexOf(keepWidget);
+    if (finalIdx >= 0) tabWidget->setCurrentIndex(finalIdx);
+    return true;
+}
+
+void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWidget, int tabIndex) {
+    if (!menu || !tabWidget) return;
+    const int effectiveIdx = (tabIndex >= 0 && tabIndex < tabWidget->count()) ? tabIndex : tabWidget->currentIndex();
+    const bool hasValidTab = (effectiveIdx >= 0 && effectiveIdx < tabWidget->count());
+
+    QAction* moveAct = menu->addAction(QStringLiteral("Move to Other Split"), this, [this, tabWidget, effectiveIdx]() {
+        moveTabToOtherSplit(tabWidget, effectiveIdx);
+    });
+    moveAct->setObjectName(QStringLiteral("tabActionMoveToOtherSplit"));
+    const bool canMove =
+        hasValidTab && !(tabWidget == m_primaryTabWidget && m_primaryTabWidget->count() <= 1 && !m_splitActive);
+    moveAct->setEnabled(canMove);
+
+    QAction* openSplitRightAct = menu->addAction(
+        QStringLiteral("Open in Split Right"), this, [this, tabWidget, effectiveIdx]() {
+            openTabCopyInSplit(tabWidget, effectiveIdx, Qt::Horizontal);
+        });
+    openSplitRightAct->setObjectName(QStringLiteral("tabActionOpenInSplitRight"));
+    openSplitRightAct->setEnabled(hasValidTab);
+
+    menu->addSeparator();
+
+    QAction* closeTabAct = menu->addAction(QStringLiteral("Close Tab"), this, [this, tabWidget, effectiveIdx]() {
+        closeTabInPane(tabWidget, effectiveIdx);
+    });
+    closeTabAct->setObjectName(QStringLiteral("tabActionCloseTab"));
+    closeTabAct->setEnabled(hasValidTab);
+
+    QAction* closeOthersAct = menu->addAction(
+        QStringLiteral("Close Other Tabs"), this, [this, tabWidget, effectiveIdx]() {
+            closeOtherTabsInPane(tabWidget, effectiveIdx);
+        });
+    closeOthersAct->setObjectName(QStringLiteral("tabActionCloseOtherTabs"));
+    closeOthersAct->setEnabled(hasValidTab && tabWidget->count() > 1);
+
+    menu->addSeparator();
+    menu->addAction(QStringLiteral("Split Editor Right"), this, [this]() { splitEditor(Qt::Horizontal); });
+    menu->addAction(QStringLiteral("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
+    QAction* closeSplitAct = menu->addAction(QStringLiteral("Close Split"), this, &EditorTabManager::closeSplit);
+    closeSplitAct->setEnabled(m_splitActive);
+    menu->addSeparator();
+    menu->addAction(QStringLiteral("Switch Header/Source (F4)"), this, &EditorTabManager::switchHeaderSource);
+}
+
+void EditorTabManager::showTabBarContextMenu(QTabWidget* tabWidget, const QPoint& pos) {
+    if (!tabWidget || !tabWidget->tabBar()) return;
+    QTabBar* bar = tabWidget->tabBar();
+    const int clickedTab = bar->tabAt(pos);
+    QMenu menu(this);
+    populateTabBarContextMenu(&menu, tabWidget, clickedTab);
+    menu.exec(bar->mapToGlobal(pos));
+}
+
+}  // namespace gridlock::ui

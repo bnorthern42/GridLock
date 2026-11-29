@@ -24,6 +24,8 @@
 #include <cstdint>
 #include <vector>
 
+class QMenu;
+
 namespace gridlock::ui {
 
 class FileIconProvider;
@@ -189,12 +191,34 @@ public:
      */
     bool registerSourceInBuildFile(const QString& buildFilePath, const QString& relativeSourcePath);
 
+    /** @brief Returns the underlying FILES QTreeView widget. */
+    QTreeView* fileTreeView() const { return m_treeView; }
+
+    /** @brief Resolves the tree model index for @p filePath in the active FILES model. */
+    QModelIndex modelIndexForFilePath(const QString& filePath) const;
+
+    /** @brief Populates @p menu with file open/split and CRUD context actions for @p idx. */
+    void populateTreeContextMenu(QMenu* menu, const QModelIndex& idx);
+
 signals:
     /**
      * @brief Emitted when a file is double-clicked in the tree view.
      * @param filePath Absolute path of the selected file.
      */
     void fileDoubleClicked(const QString& filePath);
+
+    /**
+     * @brief Emitted when "Open in New Tab" is triggered from the file tree context menu.
+     * @param filePath Absolute path of the selected file.
+     */
+    void openFileRequested(const QString& filePath);
+
+    /**
+     * @brief Emitted when "Split Right" or "Split Down" is triggered from the file tree context menu.
+     * @param filePath Absolute path of the selected file.
+     * @param orientation Target split orientation (`Qt::Horizontal` or `Qt::Vertical`).
+     */
+    void splitFileRequested(const QString& filePath, Qt::Orientation orientation);
 
     /**
      * @brief Emitted when a symbol or string entry is selected to seek that memory address.

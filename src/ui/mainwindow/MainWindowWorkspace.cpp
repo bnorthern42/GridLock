@@ -65,6 +65,24 @@ void MainWindow::setupDocks() {
   connect(m_projectExplorerWidget, &ProjectExplorerWidget::workspaceRootChanged, this, &MainWindow::switchWorkspaceDirectory);
   connect(m_projectExplorerWidget, &ProjectExplorerWidget::fileDoubleClicked, this,
           [this](const QString& filePath) { if (m_editorTabManager) loadSourceFile(filePath); });
+  connect(m_projectExplorerWidget, &ProjectExplorerWidget::openFileRequested, this,
+          [this](const QString& filePath) { if (m_editorTabManager) loadSourceFile(filePath); });
+  connect(m_projectExplorerWidget, &ProjectExplorerWidget::splitFileRequested, this,
+          [this](const QString& filePath, Qt::Orientation orientation) {
+            if (!m_editorTabManager) return;
+            if (auto* view = m_editorTabManager->openFileInSplit(filePath, orientation)) {
+              m_currentFile = !view->currentFile().isEmpty() ? view->currentFile() : filePath;
+              syncTabBreakpointMetadata(view);
+              view->setActiveFocusRank(m_focusedRank);
+              const QString absolutePath = QFileInfo(m_currentFile).absoluteFilePath();
+              const auto cachedDiags =
+                  gridlock::core::ClangdLspClient::instance().cachedDiagnosticsForFile(absolutePath);
+              if (!cachedDiags.isEmpty() && view->diagnostics().isEmpty()) {
+                view->setDiagnostics(cachedDiags);
+              }
+              syncDisassemblyDecompilerVisibility(false);
+            }
+          });
   connect(m_projectExplorerWidget, &ProjectExplorerWidget::symbolAddressSelected, this,
           [this](uint64_t address, const QString&) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(address, 8, 16, QChar('0'))); });
 

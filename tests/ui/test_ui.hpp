@@ -291,5 +291,8 @@ private slots:
 
     /** @brief Verifies ConditionalBreakpointDialog and LspCompletionPopup light-theme palette, >= 4.5:1 contrast, zero bottom-button overlap, and rendered screenshots. */
     void testBreakpointDialogLightThemeAndNoButtonOverlap();
+
+    /** @brief Verifies independent secondary split QTabWidget multi-tab lifecycle, active-pane focus highlights, tab-header Move/Split/Close context actions, and ProjectExplorer Open/Split file actions. */
+    void testSplitTabBarsTabContextActionsAndProjectExplorerSplits();
 };
 

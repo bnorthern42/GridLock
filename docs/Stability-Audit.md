@@ -31,9 +31,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 | Lines | File | Status / Recommended Decomposition |
 | :---: | :--- | :--- |
 | ~~921~~ **320** | `src/ui/dialogs/graph/PointerGraphLayout.cpp` | **Resolved (`47a84e9`)**: extracted `PointerGraphNodeItem` card rendering, slot hit-testing, and context menus into `src/ui/dialogs/graph/PointerGraphNodeItem.{hpp,cpp}` |
-| ~~907~~ **750** | `src/core/lsp/ClangdLspClient.cpp` | **Resolved (`8cb4033`, `330bded`, `d0c254e`, `e24bca0`)**: extracted `JsonRpcFramer.hpp` and `ClangdLspScopeAnalyzer.hpp`, unified `LspCoordinator` lifecycle, added crash-restart backoff, and relocated to `src/core/lsp/` |
+| ~~907~~ **755** | `src/core/lsp/ClangdLspClient.cpp` | **Resolved (`8cb4033`, `330bded`, `d0c254e`, `e24bca0`, `bda2373`)**: extracted `JsonRpcFramer.hpp` and `ClangdLspScopeAnalyzer.hpp`, unified `LspCoordinator` lifecycle, added crash-restart backoff + `qAddPostRoutine` shutdown, and relocated to `src/core/lsp/` |
 | ~~880~~ **654** | `src/ui/views/SourceCodeView.hpp` | **Resolved (`e24bca0`)**: extracted `SourceCodeTypes.hpp` and out-of-line gutter/diff/breakpoint helpers into `SourceCodeViewGutter.cpp` |
-| ~~865~~ **779** | `tests/ui/test_ui_aux.cpp` | **Resolved (`444b8a1`)**: extracted build-preflight, toolbar, and progressive-disclosure workflow tests into `tests/ui/test_ui_workflows.cpp` |
+| ~~865~~ **799** | `tests/ui/test_ui_aux.cpp` | **Resolved (`444b8a1`, `9108e5a`)**: extracted build-preflight, toolbar, and progressive-disclosure workflow tests into `tests/ui/test_ui_workflows.cpp` |
 | ~~857~~ **797** | `tests/ui/test_ui.cpp` | **Resolved (`444b8a1`, `de5d0ec`)**: extracted workflow test cases into `tests/ui/test_ui_workflows.cpp` |
 | ~~854~~ **686** | `src/core/lsp/ClangdLspNavigation.cpp` | **Resolved (`330bded`, `e24bca0`)**: extracted stateless path, hover markdown, `WorkspaceEdit`, and lexical helpers into `ClangdLspTextHelpers.hpp` and relocated to `src/core/lsp/` |
 | ~~836~~ **455** | `src/ui/views/DisassemblyAnalysis.cpp` | **Resolved (`aeefa13`, `47a84e9`)**: moved startup listing and CFG viewport alignment helpers to `DisassemblyView.cpp` and extracted stateless line normalization and basic-block CFG partitioning into `src/ui/views/DisassemblyCfgBuilder.{hpp,cpp}` |
@@ -70,21 +70,22 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 | 778 | `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp` | Watch |
 | 762 | `tests/hpc/test_coordinator.cpp` | Watch |
 | 762 | `src/ui/mainwindow/MainWindowBuild.cpp` | Watch |
-| 750 | `src/core/lsp/ClangdLspClient.cpp` | Watch |
+| 755 | `src/core/lsp/ClangdLspClient.cpp` | Watch |
 | 746 | `tests/core/test_config.cpp` | Watch |
-| 739 | `src/ui/dialogs/search/CommandPaletteDialog.cpp` | Watch |
-| 733 | `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp` | Watch |
+| 740 | `src/ui/dialogs/search/CommandPaletteDialog.cpp` | Watch |
+| 734 | `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp` | Watch |
 | 696 | `include/gridlock/plugin_api.h` | Frozen ABI Header (do not split) |
+| 693 | `src/ui/EditorTabManager.cpp` | Watch (`EditorTabManagerSplits.cpp` extracted) |
 | 687 | `src/ui/widgets/ReferenceManualWidget.cpp` | Watch |
 | 686 | `src/core/lsp/ClangdLspNavigation.cpp` | Watch |
 | 682 | `src/core/hpc/system/LocalSlurmBackend.cpp` | Watch |
-| 678 | `src/ui/EditorTabManager.cpp` | Watch |
 | 674 | `tests/hpc/test_lsp.cpp` | Watch |
 | 672 | `src/ui/dialogs/preferences/HpcSettingsPages.cpp` | Watch |
 | 665 | `src/ui/dialogs/plotter/ArrayPlotDialog.cpp` | Watch |
 | 659 | `src/core/hpc/gdb/GdbRankCommands.cpp` | Watch |
 | 654 | `src/ui/views/SourceCodeView.hpp` | Watch |
 | 654 | `src/core/plugins/PluginManifest.cpp` | Watch |
+| 653 | `src/ui/mainwindow/MainWindowDocks.cpp` | Watch |
 
 ---
 

@@ -1,10 +1,10 @@
 /**
  * @file EditorTabManager.hpp
- * @brief Multi-document source code tab manager and QSplitter split-editor container.
+ * @brief Multi-document source code tab manager and dual-QTabWidget split-editor container.
  *
- * Hosts a primary QTabWidget and an on-demand secondary split QTabWidget inside a
- * real QSplitter layout so both panes resize with full scrollbar visibility, active
- * editor tracking, gutter breakpoint forwarding, and dirty-buffer safeguards.
+ * Hosts a primary QTabWidget and an independent multi-tab secondary split QTabWidget
+ * inside a QSplitter layout with per-pane active focus highlights, tab-header split/move
+ * context menus, gutter breakpoint synchronization, and dirty-buffer safeguards.
  */
 
 #pragma once
@@ -29,18 +29,23 @@ class SourceCodeView;
 
 /**
  * @class EditorTabManager
- * @brief Manages open source files across primary and split editor panes in the central workspace.
- *
- * Embeds the primary and secondary `QTabWidget` instances inside a `QSplitter` managed by
- * a zero-margin layout, eliminating widget-overlay occlusion while forwarding tab, breakpoint,
- * hover, and Go-to-Definition signals to `MainWindow`.
+ * @brief Manages open source files across primary and secondary split QTabWidget panes.
  */
 class EditorTabManager : public QWidget {
     Q_OBJECT
 
 public:
     /**
-     * @brief Constructs the editor tab manager widget and internal horizontal QSplitter.
+     * @enum SplitPane
+     * @brief Identifies which split editor tab group currently holds focus.
+     */
+    enum class SplitPane {
+        Primary = 0,
+        Secondary = 1
+    };
+
+    /**
+     * @brief Constructs the editor tab manager widget and internal QSplitter.
      * @param parent Optional parent widget context.
      */
     explicit EditorTabManager(QWidget* parent = nullptr);
@@ -49,45 +54,62 @@ public:
     ~EditorTabManager() override = default;
 
     /**
-     * @brief Opens a source file in a new primary tab or activates its existing tab.
+     * @brief Opens a source file in a new primary tab or activates its existing primary tab.
      * @param filePath Relative or absolute path to the file on disk.
-     * @return Pointer to the active SourceCodeView, or nullptr if read failed.
+     * @return Pointer to the active SourceCodeView, or nullptr if read failed or preview-only.
      */
     SourceCodeView* openFile(const QString& filePath);
 
-    /// Byte threshold (256 KB) above which `.csv`/`.tsv` files open in the virtualized CsvTablePreviewWidget.
+    /// Byte threshold (256 KB) above which `.csv`/`.tsv` files open in CsvTablePreviewWidget.
     static constexpr qint64 kLargeCsvPreviewThresholdBytes = 256 * 1024;
 
     /**
-     * @brief Opens up to @p maxBytes of @p filePath in a fast raw-text SourceCodeView (no highlighting/wrap).
-     * @param filePath Path to the file on disk.
-     * @param maxBytes Maximum byte prefix to read (default 2 MB).
-     * @return Pointer to the opened SourceCodeView, or nullptr if read failed.
+     * @brief Opens up to @p maxBytes of @p filePath in a fast raw-text SourceCodeView.
      */
     SourceCodeView* openRawTextPreview(const QString& filePath, qint64 maxBytes = 2 * 1024 * 1024);
 
     /**
+     * @brief Opens @p filePath as a tab in the secondary split QTabWidget (or activates it if already open there).
+     * @param filePath Relative or absolute path to the file on disk.
+     * @param orientation Desired QSplitter orientation (`Qt::Horizontal` = Split Right, `Qt::Vertical` = Split Down).
+     * @return Pointer to the opened or activated secondary SourceCodeView, or nullptr on failure.
+     */
+    SourceCodeView* openFileInSplit(const QString& filePath,
+                                    Qt::Orientation orientation = Qt::Horizontal);
+
+    /**
      * @brief Returns the focused SourceCodeView across both split panes (falling back to primary active tab).
-     * @return Pointer to current SourceCodeView, or nullptr if no tabs are open.
      */
     SourceCodeView* currentSourceCodeView() const;
 
     /**
+     * @brief Returns the canonical/absolute file path of the active tab in the currently focused pane.
+     */
+    QString activeFilePath() const;
+
+    /**
+     * @brief Returns which split pane (`Primary` or `Secondary`) currently holds focus.
+     */
+    SplitPane focusedPane() const {
+        return (m_splitActive && m_focusedPane == SplitPane::Secondary)
+                   ? SplitPane::Secondary
+                   : SplitPane::Primary;
+    }
+
+    /**
      * @brief Looks up an existing open SourceCodeView by canonical file path across primary and split panes.
-     * @param filePath File path to search.
-     * @return Pointer to matched view or nullptr if not open.
      */
     SourceCodeView* getSourceCodeViewForFile(const QString& filePath) const;
 
     /**
-     * @brief Returns all open SourceCodeView instances (across primary tabs and the active split pane) displaying @p filePath.
+     * @brief Returns all open SourceCodeView instances across both tab widgets displaying @p filePath.
      */
     QList<SourceCodeView*> viewsForFile(const QString& filePath) const;
 
-    /** @brief Clears the execution PC highlight (`highlightExecutionLine(-1)`) across all open tabs and split panes. */
+    /** @brief Clears the execution PC highlight (`highlightExecutionLine(-1)`) across all open tabs in both panes. */
     void clearAllExecutionLines();
 
-    /** @brief Closes and deallocates all open primary tabs and collapses any active split. */
+    /** @brief Closes and deallocates all open primary and secondary tabs and collapses any active split. */
     void clearAllTabs();
 
     /// Callback returning Save, Discard, or Cancel for an unsaved file close prompt.
@@ -96,19 +118,25 @@ public:
     /** @brief Returns whether the primary editor tab at @p index has unsaved document modifications. */
     bool isTabModified(int index) const;
 
+    /** @brief Returns whether @p index in @p tabWidget has unsaved document modifications. */
+    bool isPaneTabModified(const QTabWidget* tabWidget, int index) const;
+
     /** @brief Installs a custom prompt handler (primarily for automated UI tests). */
     void setUnsavedPromptHandler(UnsavedPromptHandler handler) { m_unsavedPromptHandler = std::move(handler); }
 
     /** @brief Saves the primary editor tab at @p index to disk and clears its dirty indicator. */
     bool saveTab(int index);
 
-    /** @brief Returns whether any open primary or active split editor tab has unsaved modifications. */
+    /** @brief Saves @p index in @p tabWidget to disk and refreshes its tab title. */
+    bool savePaneTab(QTabWidget* tabWidget, int index);
+
+    /** @brief Returns whether any open tab in either pane has unsaved modifications. */
     bool hasModifiedTabs() const;
 
-    /** @brief Prompts Save/Discard/Cancel for every modified primary or split tab before closing. */
+    /** @brief Prompts Save/Discard/Cancel for every modified primary and secondary tab before closing. */
     bool confirmCloseAllModifiedTabs();
 
-    /** @brief Saves all modified primary and split editor buffers to disk. */
+    /** @brief Saves all modified primary and secondary editor buffers to disk. */
     int saveAllModifiedTabs();
 
     /** @brief Toggles the active editor tab between corresponding C/C++ header and source files. */
@@ -117,11 +145,41 @@ public:
     /** @brief Opens or activates @p filePath and places the cursor at `(oneBasedLine, zeroBasedColumn)`. */
     SourceCodeView* navigateToLocation(const QString& filePath, int oneBasedLine, int zeroBasedColumn = 0);
 
-    /** @brief Shows or reorients the secondary split editor pane inside the layout-managed QSplitter. */
+    /** @brief Shows or reorients the secondary split QTabWidget (seeding companion/active file). */
     void splitEditor(Qt::Orientation orientation);
 
-    /** @brief Collapses and hides the secondary split editor pane, restoring full width to the primary pane. */
+    /** @brief Collapses and closes all tabs in the secondary split QTabWidget after dirty-buffer checks. */
     void closeSplit();
+
+    /** @brief Convenience alias for closeSplit(). */
+    void closeSplitEditor() { closeSplit(); }
+
+    /**
+     * @brief Moves the tab at @p tabIndex in @p sourceTabs directly into the opposite split QTabWidget
+     *        without reloading from disk (preserving cursor, undo stack, unsaved edits, and breakpoints).
+     * @return True if the tab was moved across panes.
+     */
+    bool moveTabToOtherSplit(QTabWidget* sourceTabs, int tabIndex);
+
+    /**
+     * @brief Opens a synchronized copy of @p tabIndex from @p sourceTabs in `m_secondaryTabWidget`
+     *        using @p orientation, seeded from the source tab's current in-memory buffer.
+     */
+    SourceCodeView* openTabCopyInSplit(QTabWidget* sourceTabs,
+                                       int tabIndex,
+                                       Qt::Orientation orientation = Qt::Horizontal);
+
+    /** @brief Closes @p tabIndex in @p tabWidget after prompting Save/Discard/Cancel if modified. */
+    bool closeTabInPane(QTabWidget* tabWidget, int tabIndex);
+
+    /** @brief Closes all tabs other than @p keepIndex in @p tabWidget with Save/Discard/Cancel checks. */
+    bool closeOtherTabsInPane(QTabWidget* tabWidget, int keepIndex);
+
+    /** @brief Populates @p menu with tab-header context actions for @p tabIndex in @p tabWidget. */
+    void populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWidget, int tabIndex);
+
+    /** @brief Displays the tab-header context menu at local tab-bar coordinates @p pos. */
+    void showTabBarContextMenu(QTabWidget* tabWidget, const QPoint& pos);
 
     /** @brief Returns whether the secondary split editor pane is currently visible/active. */
     bool isSplitActive() const { return m_splitActive; }
@@ -138,8 +196,8 @@ public:
     /** @brief Returns the secondary `QTabWidget` pane. */
     QTabWidget* secondaryTabWidget() const { return m_secondaryTabWidget; }
 
-    /** @brief Returns the secondary `SourceCodeView` when a split is active, or nullptr otherwise. */
-    SourceCodeView* secondaryEditorView() const { return m_splitActive ? m_secondaryEditorView : nullptr; }
+    /** @brief Returns the active `SourceCodeView` in `m_secondaryTabWidget` when a split is open, or nullptr. */
+    SourceCodeView* secondaryEditorView() const;
 
     /** @brief Updates inline variable ghost values across all open views displaying the active file or execution line. */
     void setInlineVariableValues(const QMap<QString, QString>& varValues);
@@ -150,13 +208,13 @@ public:
     /** @brief Clears inline variable ghost values across all open SourceCodeView panes. */
     void clearInlineVariableValues();
 
-    /** @brief Reloads styles and syntax highlighting across all open tabs and the secondary split pane. */
+    /** @brief Reloads styles, active-pane focus chrome, and syntax highlighting across all open tabs in both panes. */
     void rehighlightAllTabs();
 
     /** @brief Propagates the currently focused MPI rank index to all open editor panes. */
     void setActiveFocusRank(int rankId);
 
-    /** @brief Returns all open SourceCodeView instances (including the secondary split view when active). */
+    /** @brief Returns all open SourceCodeView instances across both `m_primaryTabWidget` and `m_secondaryTabWidget`. */
     QList<SourceCodeView*> openViews() const;
 
     using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;
@@ -217,9 +275,25 @@ private slots:
     /** @brief Handles primary tab close requests with dirty-buffer Save/Discard/Cancel prompts. */
     void onTabCloseRequested(int index);
 
+    /** @brief Handles secondary split tab close requests and auto-hides the split pane when empty. */
+    void onSecondaryTabCloseRequested(int index);
+
 private:
-    /** @brief Connects breakpoint, hover, and navigation signals and focus tracking on @p view. */
+    static QString resolveCanonicalOrAbsolutePath(const QString& filePath);
+    static QString tabBaseTitleForWidget(const QWidget* w);
+    int findTabIndexForPath(const QTabWidget* tabWidget, const QString& canonicalPath) const;
+    void syncPrimaryOpenFilesMap();
+    void updateTabTitleForView(SourceCodeView* view);
+    void setFocusedPaneInternal(SplitPane pane, bool emitSignal = true);
+    void updateSplitFocusStyles();
+    void ensureSplitVisible(Qt::Orientation orientation);
+    void collapseSecondaryPaneIfEmpty();
+
+    /** @brief Connects breakpoint, hover, modification title, navigation signals, and focus tracking on @p view. */
     void wireEditorView(SourceCodeView* view);
+
+    /** @brief Removes @p index from @p tabWidget and schedules deletion (closing LSP doc if last view). */
+    void closePaneTabUnchecked(QTabWidget* tabWidget, int index);
 
     /** @brief Removes the primary tab at @p index from tracking and schedules deletion without prompting. */
     void closeTabUnchecked(int index);
@@ -235,9 +309,8 @@ private:
     QSplitter* m_splitter = nullptr;
     QTabWidget* m_primaryTabWidget = nullptr;
     QTabWidget* m_secondaryTabWidget = nullptr;
-    SourceCodeView* m_secondaryEditorView = nullptr;
     bool m_splitActive = false;
-    bool m_lastActiveSecondary = false;
+    SplitPane m_focusedPane = SplitPane::Primary;
     Qt::Orientation m_splitOrientation = Qt::Horizontal;
     int m_activeFocusRank = 0;
 };
