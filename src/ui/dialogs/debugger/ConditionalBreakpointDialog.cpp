@@ -9,6 +9,7 @@
 
 #include "ConditionalBreakpointDialog.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
+#include "core/managers/ThemeManager.hpp"
 
 #include <algorithm>
 
@@ -98,39 +99,12 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     setWindowTitle(QStringLiteral("Line Breakpoint"));
     setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground, true);
-    setFixedWidth(kPopoverWidthPx);
+    setMinimumWidth(kPopoverWidthPx);
     setMinimumHeight(kPopoverMinHeightPx);
-    resize(kPopoverWidthPx, 326);
 
-    // Apply compact dark-slate popover stylesheet keeping all interactive controls <= 24px tall.
-    setStyleSheet(QStringLiteral(
-        "QLabel { color: #d7dae0; background: transparent; font-size: 11px; }"
-        "QLabel#breakpointPopoverTitle { color: #e5e9f0; font-size: 12px; font-weight: 700; }"
-        "QCheckBox, QRadioButton { color: #d7dae0; background: transparent; font-size: 11px; spacing: 5px; }"
-        "QCheckBox::indicator, QRadioButton::indicator { width: 13px; height: 13px; }"
-        "QLineEdit { background: #1e2128; color: #e5e9f0; border: 1px solid #43454a; "
-        "border-radius: 4px; padding: 1px 6px; min-height: 24px; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
-        "QLineEdit:focus, QPlainTextEdit:focus { border: 1px solid #528bff; }"
-        "QPlainTextEdit { background: #1e2128; color: #e5e9f0; border: 1px solid #43454a; "
-        "border-radius: 4px; padding: 3px 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
-        "QComboBox { background: #1e2128; color: #abb2bf; border: 1px solid #43454a; "
-        "border-radius: 4px; padding: 1px 6px; min-height: 24px; font-size: 11px; }"
-        "QComboBox:hover { border-color: #528bff; color: #ffffff; }"
-        "QComboBox QAbstractItemView { background: #1e2128; color: #d7dae0; border: 1px solid #43454a; "
-        "selection-background-color: #2c436b; }"
-        "QPushButton { background: #35383d; color: #d7dae0; border: 1px solid #4c5057; "
-        "border-radius: 4px; padding: 2px 10px; min-height: 24px; font-size: 11px; }"
-        "QPushButton:hover { background: #3f434a; color: #ffffff; border-color: #528bff; }"
-        "QPushButton#removeBreakpointBtn { background: transparent; color: #e06c75; border: 1px solid transparent; "
-        "padding: 2px 6px; font-weight: 600; }"
-        "QPushButton#removeBreakpointBtn:hover { background: rgba(224, 108, 117, 0.14); border-color: #e06c75; }"
-        "QPushButton#doneBreakpointBtn { background: #3574f0; color: #ffffff; border: 1px solid #4a88ff; "
-        "font-weight: 600; padding: 2px 14px; }"
-        "QPushButton#doneBreakpointBtn:hover { background: #4682fa; }"));
-
-    // Reserve top 10px above the card interior for the upward-pointing callout caret (▲).
+    // Reserve top 10px above the card interior for the upward-pointing callout caret.
     auto* rootLayout = new QVBoxLayout(this);
+    rootLayout->setSizeConstraint(QLayout::SetMinimumSize);
     rootLayout->setContentsMargins(14, kCalloutCaretHeightPx + 10, 14, 12);
     rootLayout->setSpacing(6);
 
@@ -139,11 +113,10 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_titleLabel->setObjectName(QStringLiteral("breakpointPopoverTitle"));
     rootLayout->addWidget(m_titleLabel);
 
-    auto* divider = new QFrame(this);
-    divider->setFrameShape(QFrame::HLine);
-    divider->setFixedHeight(1);
-    divider->setStyleSheet(QStringLiteral("background: #393b40; border: none;"));
-    rootLayout->addWidget(divider);
+    m_divider = new QFrame(this);
+    m_divider->setFrameShape(QFrame::HLine);
+    m_divider->setFixedHeight(1);
+    rootLayout->addWidget(m_divider);
 
     // Row 1: Non-destructive Enabled toggle + Temporary (one-shot tbreak) checkbox.
     auto* stateRow = new QHBoxLayout();
@@ -327,7 +300,8 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     rootLayout->addWidget(new QLabel(QStringLiteral("GDB Commands on Hit (commands ... end):"), this));
     m_commandsEdit = new QPlainTextEdit(this);
     m_commandsEdit->setObjectName(QStringLiteral("bpCommandsEdit"));
-    m_commandsEdit->setFixedHeight(58);
+    m_commandsEdit->setMinimumHeight(std::max(58, fontMetrics().height() * 3 + 12));
+    m_commandsEdit->setMaximumHeight(std::max(76, fontMetrics().height() * 4 + 14));
     m_commandsEdit->setPlaceholderText(QStringLiteral("silent\nprintf \"rank=%d iter=%d\\n\", rank, i\nbt 3\ncontinue"));
     rootLayout->addWidget(m_commandsEdit);
 
@@ -350,15 +324,15 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
 
     m_removeBtn = new QPushButton(QStringLiteral("Remove Breakpoint (F9)"), this);
     m_removeBtn->setObjectName(QStringLiteral("removeBreakpointBtn"));
-    m_removeBtn->setFixedHeight(24);
+    m_removeBtn->setMinimumHeight(ctrlMinH);
 
     m_cancelBtn = new QPushButton(QStringLiteral("Cancel"), this);
     m_cancelBtn->setObjectName(QStringLiteral("cancelBreakpointBtn"));
-    m_cancelBtn->setFixedHeight(24);
+    m_cancelBtn->setMinimumHeight(ctrlMinH);
 
     m_doneBtn = new QPushButton(QStringLiteral("Done"), this);
     m_doneBtn->setObjectName(QStringLiteral("doneBreakpointBtn"));
-    m_doneBtn->setFixedHeight(24);
+    m_doneBtn->setMinimumHeight(ctrlMinH);
     m_doneBtn->setDefault(true);
 
     bottomRow->addWidget(m_removeBtn);
@@ -366,6 +340,11 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     bottomRow->addWidget(m_cancelBtn);
     bottomRow->addWidget(m_doneBtn);
     rootLayout->addLayout(bottomRow);
+
+    reloadStyle();
+    connect(&core::managers::ThemeManager::instance(), &core::managers::ThemeManager::themeModeChanged,
+            this, [this](bool) { reloadStyle(); });
+    adjustSize();
 
     // Wire Remove Breakpoint button and F9 shortcut to mark breakpoint removed and close.
     auto triggerRemove = [this]() {
@@ -602,9 +581,58 @@ void ConditionalBreakpointDialog::setCommands(const QStringList& commands) {
  * @brief Positions the popover directly beneath globalAnchorPos and aligns the top callout caret.
  * @param globalAnchorPos Global coordinate at the bottom-center of the clicked gutter icon.
  */
+void ConditionalBreakpointDialog::reloadStyle() {
+    const auto pal = core::managers::ThemeManager::paletteForTheme(
+        core::managers::ThemeManager::instance().activeThemeId());
+    const QColor accent(pal.accentHex);
+    const QColor header(pal.headerHex);
+    const QString titleHex = pal.isDark ? QColor(pal.textHex).lighter(110).name() : pal.textHex;
+    const QString inputBg = pal.isDark ? pal.canvasHex : QStringLiteral("#ffffff");
+    const QString selBg = pal.isDark ? accent.darker(170).name() : accent.lighter(175).name();
+    const QString btnHover = pal.isDark ? header.lighter(125).name() : header.darker(106).name();
+    const QString dangerHex = pal.isDark ? QStringLiteral("#e06c75") : QStringLiteral("#cf222e");
+    const QString dangerHover = pal.isDark ? QStringLiteral("rgba(224, 108, 117, 0.14)")
+                                           : QStringLiteral("rgba(207, 34, 46, 0.10)");
+    const QString doneFg = (accent.lightness() < 165) ? QStringLiteral("#ffffff") : QStringLiteral("#16181d");
+    const QString doneHover = pal.isDark ? accent.lighter(112).name() : accent.darker(110).name();
+
+    setStyleSheet(QStringLiteral(
+        "QLabel { color: %1; background: transparent; font-size: 11px; }\n"
+        "QLabel#breakpointPopoverTitle { color: %2; font-size: 12px; font-weight: 700; }\n"
+        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: 11px; spacing: 5px; }\n"
+        "QCheckBox::indicator, QRadioButton::indicator { width: 13px; height: 13px; }\n"
+        "QLineEdit, QSpinBox { background: %3; color: %1; border: 1px solid %4; "
+        "border-radius: 4px; padding: 1px 6px; min-height: 24px; "
+        "font-family: 'JetBrains Mono', monospace; font-size: 11px; }\n"
+        "QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus { border: 1px solid %5; }\n"
+        "QPlainTextEdit { background: %3; color: %1; border: 1px solid %4; "
+        "border-radius: 4px; padding: 3px 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; }\n"
+        "QComboBox { background: %3; color: %1; border: 1px solid %4; "
+        "border-radius: 4px; padding: 1px 6px; min-height: 24px; font-size: 11px; }\n"
+        "QComboBox:hover { border-color: %5; }\n"
+        "QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; "
+        "selection-background-color: %6; }\n"
+        "QPushButton { background: %7; color: %1; border: 1px solid %4; "
+        "border-radius: 4px; padding: 2px 10px; min-height: 24px; font-size: 11px; }\n"
+        "QPushButton:hover { background: %8; border-color: %5; }\n"
+        "QPushButton#removeBreakpointBtn { background: transparent; color: %9; border: 1px solid transparent; "
+        "padding: 2px 6px; font-weight: 600; }\n"
+        "QPushButton#removeBreakpointBtn:hover { background: %10; border-color: %9; }\n"
+        "QPushButton#doneBreakpointBtn { background: %5; color: %11; border: 1px solid %5; "
+        "font-weight: 600; padding: 2px 14px; }\n"
+        "QPushButton#doneBreakpointBtn:hover { background: %12; }\n")
+        .arg(pal.textHex, titleHex, inputBg, pal.borderHex, pal.accentHex,
+             selBg, pal.headerHex, btnHover, dangerHex, dangerHover, doneFg, doneHover));
+
+    if (m_divider) m_divider->setStyleSheet(QStringLiteral("background: %1; border: none;").arg(pal.borderHex));
+    if (m_completionPopup) m_completionPopup->reloadStyle();
+    update();
+}
+
 void ConditionalBreakpointDialog::positionNearAnchor(const QPoint& globalAnchorPos) {
-    const int dlgW = std::max(width(), kPopoverWidthPx);
-    const int dlgH = std::max(height(), kPopoverMinHeightPx);
+    adjustSize();
+    const int dlgW = std::max({width(), sizeHint().width(), kPopoverWidthPx});
+    const int dlgH = std::max({height(), sizeHint().height(), kPopoverMinHeightPx});
 
     // Offset left by 18px so the top callout caret (x ≈ 18..24) sits directly beneath globalAnchorPos.
     int targetX = std::max(kScreenEdgeMarginPx, globalAnchorPos.x() - kDefaultAnchorCaretOffsetPx);
@@ -694,9 +722,12 @@ void ConditionalBreakpointDialog::paintEvent(QPaintEvent* event) {
     caretPath.closeSubpath();
 
     // Unite card and caret paths so border stroke wraps cleanly around the pointer without a seam.
+    const auto pal = core::managers::ThemeManager::paletteForTheme(
+        core::managers::ThemeManager::instance().activeThemeId());
+    const QColor cardBg = pal.isDark ? QColor(pal.headerHex).lighter(115) : QColor(pal.canvasHex);
     const QPainterPath calloutShape = cardPath.united(caretPath);
-    painter.setPen(QPen(QColor("#43454a"), 1.2));
-    painter.setBrush(QColor("#2b2d30"));
+    painter.setPen(QPen(QColor(pal.borderHex), 1.2));
+    painter.setBrush(cardBg);
     painter.drawPath(calloutShape);
 }
 

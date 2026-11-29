@@ -4,6 +4,7 @@
  */
 
 #include "ConditionalBreakpointDialog.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <algorithm>
 
@@ -37,21 +38,9 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent) : QTreeWidget(parent) {
     }
     setColumnWidth(0, 32);
 
-    const bool isDark = !qApp || !qApp->property("gridlock_dark_mode").isValid() ||
-                        qApp->property("gridlock_dark_mode").toBool();
-    if (isDark) {
-        setStyleSheet(QStringLiteral(
-            "#lspCompletionPopup { background: #1e222a; border: 1px solid #528bff; border-radius: 6px; outline: none; }\n"
-            "#lspCompletionPopup::item { height: 28px; padding: 2px 6px; color: #d7dae0; }\n"
-            "#lspCompletionPopup::item:selected { background: #2c436b; color: #ffffff; border-radius: 4px; }\n"
-            "#lspCompletionPopup::item:hover { background: #282c34; }\n"));
-    } else {
-        setStyleSheet(QStringLiteral(
-            "#lspCompletionPopup { background: #ffffff; border: 1px solid #0969da; border-radius: 6px; outline: none; }\n"
-            "#lspCompletionPopup::item { height: 28px; padding: 2px 6px; color: #1f2328; }\n"
-            "#lspCompletionPopup::item:selected { background: #d0e2ff; color: #0969da; border-radius: 4px; }\n"
-            "#lspCompletionPopup::item:hover { background: #f6f8fa; }\n"));
-    }
+    reloadStyle();
+    connect(&core::managers::ThemeManager::instance(), &core::managers::ThemeManager::themeModeChanged,
+            this, [this](bool) { reloadStyle(); });
 
     connect(this, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         if (item) {
@@ -65,6 +54,25 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent) : QTreeWidget(parent) {
             hide();
         }
     });
+}
+
+void LspCompletionPopup::reloadStyle() {
+    const auto pal = core::managers::ThemeManager::paletteForTheme(
+        core::managers::ThemeManager::instance().activeThemeId());
+    const QColor accent(pal.accentHex);
+    const QColor hoverBg(pal.headerHex);
+    const QColor selBg = pal.isDark ? accent.darker(170) : accent.lighter(175);
+    const QString selFg = pal.isDark ? QStringLiteral("#ffffff") : accent.darker(125).name();
+    setStyleSheet(QStringLiteral(
+        "#lspCompletionPopup { background: %1; border: 1px solid %2; border-radius: 6px; outline: none; }\n"
+        "#lspCompletionPopup::item { height: 28px; padding: 2px 6px; color: %3; }\n"
+        "#lspCompletionPopup::item:selected { background: %4; color: %5; border-radius: 4px; }\n"
+        "#lspCompletionPopup::item:hover { background: %6; }\n")
+        .arg(pal.canvasHex, pal.accentHex, pal.textHex, selBg.name(), selFg, hoverBg.name()));
+    const QColor detailFg = pal.isDark ? QColor(0x8c, 0x92, 0xa4) : QColor(0x57, 0x60, 0x6a);
+    for (int i = 0; i < topLevelItemCount(); ++i) {
+        if (auto* item = topLevelItem(i)) item->setForeground(2, detailFg);
+    }
 }
 
 void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
@@ -98,8 +106,10 @@ void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspComple
         treeItem->setFont(1, f);
         treeItem->setTextAlignment(1, Qt::AlignLeft | Qt::AlignVCenter);
 
+        const auto pal = core::managers::ThemeManager::paletteForTheme(
+            core::managers::ThemeManager::instance().activeThemeId());
         treeItem->setText(2, it.detailType);
-        treeItem->setForeground(2, QColor(0x8c, 0x92, 0xa4));
+        treeItem->setForeground(2, pal.isDark ? QColor(0x8c, 0x92, 0xa4) : QColor(0x57, 0x60, 0x6a));
         treeItem->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
         const int rowH = std::max(28, fontMetrics().height() + 10);
         treeItem->setSizeHint(0, QSize(0, rowH));

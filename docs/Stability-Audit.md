@@ -46,6 +46,7 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 
 | Lines | File | Category |
 | :---: | :--- | :--- |
+| 799 | `tests/ui/test_ui_aux.cpp` | Caution (1 line below ceiling) |
 | 798 | `tests/hpc/test_mi_parser.cpp` | Caution (2 lines below ceiling) |
 | 797 | `tests/ui/test_ui_workflows.cpp` | Caution |
 | 797 | `tests/ui/test_ui.cpp` | Caution |
@@ -66,14 +67,13 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 | 782 | `src/ui/mainwindow/MainWindowToolbar.cpp` | Caution |
 | 781 | `src/core/plugins/PluginInstaller.cpp` | Caution |
 | 780 | `src/core/plugins/PluginManager.cpp` | Caution |
-| 779 | `tests/ui/test_ui_aux.cpp` | Watch |
 | 778 | `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp` | Watch |
 | 762 | `tests/hpc/test_coordinator.cpp` | Watch |
 | 762 | `src/ui/mainwindow/MainWindowBuild.cpp` | Watch |
 | 750 | `src/core/lsp/ClangdLspClient.cpp` | Watch |
 | 746 | `tests/core/test_config.cpp` | Watch |
 | 739 | `src/ui/dialogs/search/CommandPaletteDialog.cpp` | Watch |
-| 703 | `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp` | Watch |
+| 733 | `src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp` | Watch |
 | 696 | `include/gridlock/plugin_api.h` | Frozen ABI Header (do not split) |
 | 687 | `src/ui/widgets/ReferenceManualWidget.cpp` | Watch |
 | 686 | `src/core/lsp/ClangdLspNavigation.cpp` | Watch |

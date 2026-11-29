@@ -21,6 +21,7 @@
 class QCheckBox;
 class QComboBox;
 class QContextMenuEvent;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QPaintEvent;
@@ -49,6 +50,7 @@ public:
     bool selectCurrent();
     void selectNext();
     void selectPrevious();
+    Q_INVOKABLE void reloadStyle();
 
 signals:
     void itemChosen(const QString& insertText);
@@ -192,6 +194,9 @@ public:
     /** @brief Commits staged breakpoint enabled state and default suspend scope before closing. */
     void accept() override;
 
+    /** @brief Re-applies active ThemeManager palette colors to the popover and completion popup. */
+    Q_INVOKABLE void reloadStyle();
+
 signals:
     /** @brief Emitted on dialog acceptance when the Enabled checkbox changed non-destructively. */
     void breakpointEnabledToggled(const QString& filePath, int lineOneBased, bool enabled);
@@ -222,6 +227,7 @@ protected:
 
 private:
     QLabel* m_titleLabel = nullptr;          ///< Header label displaying "Line <N> breakpoint".
+    QFrame* m_divider = nullptr;             ///< Horizontal divider beneath popover title.
     QCheckBox* m_enabledCheck = nullptr;     ///< Toggle checkbox enabling or non-destructively disabling the breakpoint.
     QCheckBox* m_temporaryCheck = nullptr;   ///< Toggle checkbox marking a one-shot temporary (`tbreak`) breakpoint.
     QCheckBox* m_suspendCheck = nullptr;     ///< Toggle checkbox controlling execution suspension.

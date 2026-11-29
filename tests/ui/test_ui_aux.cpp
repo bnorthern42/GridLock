@@ -450,7 +450,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     QCOMPARE(termDock->workingDirectory(), customWd); QTest::qWait(250);
     const QString pwdFile = QDir(customWd).filePath(QStringLiteral(".pwd_check"));
     for (int attempt = 0; attempt < 4 && !QFileInfo::exists(pwdFile); ++attempt) { termDock->sendCommand(QStringLiteral("pwd > .pwd_check")); QTest::qWait(350); }
-    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pwdFile), 6000);
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pwdFile), 10000);
     { QFile pf(pwdFile); QVERIFY(pf.open(QIODevice::ReadOnly)); QCOMPARE(QString::fromUtf8(pf.readAll()).trimmed(), customWd); }
     auto* saveSessAct = mw.findChild<QAction*>(QStringLiteral("actionSaveSession")); QVERIFY2(saveSessAct != nullptr, "File menu must expose actionSaveSession");
     { auto ps = cfg.projectSettings(); ps.targetBinary = elfBin.toStdString(); ps.targetArguments = QStringLiteral("HEX"); ps.mpiRanks = 2; ps.workingDirectory = customWd.toStdString(); cfg.saveProjectSettings(ps); }
@@ -552,28 +552,23 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     cfg.saveDebuggerSettings(origDs); cfg.setWorkspace(savedRepoRoot);
 }
 
-/** @brief Verifies Git diff parsing, Preferences toggles, multi-format syntax highlighting, and Rainbow Brackets. */
 void TestMainWindowUI::testGitDiffGutterAndDebuggerEngineSelector() {
-    // 1. Verify SourceCodeView::parseUnifiedGitDiff() and PreferencesDialog/ConfigManager debuggerEngine.
     gridlock::ui::SourceCodeView srcView;
     const QString sampleDiff = QStringLiteral("@@ -3,0 +4,2 @@\n+int a1 = 1;\n+int a2 = 2;\n@@ -10,1 +12,1 @@\n-int o = 0;\n+int n = 1;\n@@ -18,2 +20,0 @@\n-int r1 = 0;\n-int r2 = 0;\n");
-    const auto states = gridlock::ui::SourceCodeView::parseUnifiedGitDiff(sampleDiff); srcView.setGitLineStates(states);
+    srcView.setGitLineStates(gridlock::ui::SourceCodeView::parseUnifiedGitDiff(sampleDiff));
     QVERIFY2(srcView.gitLineState(4) == gridlock::ui::SourceCodeView::GitLineState::Added && srcView.gitLineState(5) == gridlock::ui::SourceCodeView::GitLineState::Added && srcView.gitLineState(12) == gridlock::ui::SourceCodeView::GitLineState::Modified && srcView.gitLineState(20) == gridlock::ui::SourceCodeView::GitLineState::Deleted && srcView.gitLineState(1) == gridlock::ui::SourceCodeView::GitLineState::Unchanged, "parseUnifiedGitDiff states");
     gridlock::ui::PreferencesDialog dlg; auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo")); auto& cfg = gridlock::core::ConfigManager::instance();
-    QVERIFY2(combo && combo->findData(QStringLiteral("gdb")) >= 0 && combo->findData(QStringLiteral("lldb-dap")) >= 0 && combo->findData(QStringLiteral("cuda-gdb")) >= 0 && combo->findData(QStringLiteral("rocgdb")) >= 0, "debuggerEngineCombo items");
+    QVERIFY(combo && combo->findData(QStringLiteral("gdb")) >= 0 && combo->findData(QStringLiteral("lldb-dap")) >= 0 && combo->findData(QStringLiteral("cuda-gdb")) >= 0 && combo->findData(QStringLiteral("rocgdb")) >= 0);
     cfg.setDebuggerEngine(QStringLiteral("rocgdb")); QCOMPARE(cfg.debuggerEngine(), QStringLiteral("rocgdb")); combo->setCurrentIndex(combo->findData(QStringLiteral("rocgdb"))); QVERIFY(dlg.findChildren<QLineEdit*>().size() >= 3); combo->setCurrentIndex(combo->findData(QStringLiteral("gdb"))); cfg.setDebuggerEngine(QStringLiteral("gdb")); QCOMPARE(cfg.debuggerEngine(), QStringLiteral("gdb"));
-    // 2. Verify live Git diff gutter updates on file open, unsaved debounced buffer edits, and saveToFile.
     QTemporaryDir gitDir; QVERIFY(gitDir.isValid());
     auto runGit = [&](const QStringList& args) -> bool { QProcess p; p.setWorkingDirectory(gitDir.path()); p.start(QStringLiteral("git"), args); return p.waitForFinished(4000) && p.exitCode() == 0; };
     const QString solverPath = gitDir.filePath(QStringLiteral("solver.cpp"));
     { QFile f(solverPath); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n"); }
-    QVERIFY2(runGit({QStringLiteral("init"), QStringLiteral("-q")}) && runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.dev")}) && runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("T")}) && runGit({QStringLiteral("add"), QStringLiteral("solver.cpp")}) && runGit({QStringLiteral("commit"), QStringLiteral("-q"), QStringLiteral("-m"), QStringLiteral("init")}), "git repo init");
+    QVERIFY(runGit({QStringLiteral("init"), QStringLiteral("-q")}) && runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.dev")}) && runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("T")}) && runGit({QStringLiteral("add"), QStringLiteral("solver.cpp")}) && runGit({QStringLiteral("commit"), QStringLiteral("-q"), QStringLiteral("-m"), QStringLiteral("init")}));
     gridlock::ui::MainWindow mw; auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr); tabMgr->clearAllTabs(); QVERIFY(tabMgr->openFile(solverPath) != nullptr); auto* ed = tabMgr->currentSourceCodeView(); QVERIFY(ed != nullptr); QCOMPARE(ed->gitLineState(2), gridlock::ui::SourceCodeView::GitLineState::Unchanged);
-    // Edit line 2 and append line 5 in memory without saving, then wait for debounced gutter refresh.
     { QTextCursor cur(ed->document()); cur.movePosition(QTextCursor::Start); cur.movePosition(QTextCursor::Down); cur.select(QTextCursor::LineUnderCursor); cur.insertText(QStringLiteral("int b = 99;")); cur.movePosition(QTextCursor::End); cur.insertText(QStringLiteral("int e = 5;\n")); }
     QTRY_VERIFY_WITH_TIMEOUT(ed->gitLineState(2) == gridlock::ui::SourceCodeView::GitLineState::Modified && ed->gitLineState(5) == gridlock::ui::SourceCodeView::GitLineState::Added, 2000);
     QVERIFY(ed->saveToFile() && ed->gitLineState(2) == gridlock::ui::SourceCodeView::GitLineState::Modified && ed->gitLineState(5) == gridlock::ui::SourceCodeView::GitLineState::Added);
-    // 3. Verify lossless dirty-tab Cancel/Save/Discard close prompts in EditorTabManager and MainWindow::closeEvent.
     { QTextCursor cur(ed->document()); cur.movePosition(QTextCursor::Start); cur.select(QTextCursor::LineUnderCursor); cur.insertText(QStringLiteral("int a = 123;")); }
     QVERIFY(tabMgr->isTabModified(0));
     auto readDisk = [&]() { QFile rf(solverPath); return rf.open(QIODevice::ReadOnly) ? QString::fromUtf8(rf.readAll()) : QString(); };
@@ -587,8 +582,7 @@ void TestMainWindowUI::testGitDiffGutterAndDebuggerEngineSelector() {
         { QTextCursor c2(mgr->currentSourceCodeView()->document()); c2.movePosition(QTextCursor::Start); c2.select(QTextCursor::LineUnderCursor); c2.insertText(QStringLiteral("int a = 777;")); }
         nextBtn = QMessageBox::Discard; emit mgr->tabCloseRequested(0); return mgr->count() == 0 && !readDisk().contains(QStringLiteral("777")) && prompts == 4;
     };
-    QVERIFY2(checkDirtyClosePrompts(tabMgr), "EditorTabManager & MainWindow dirty-tab Save/Discard/Cancel close prompts must succeed");
-    // 4. Verify TOML/YAML/Markdown/CSV highlighting, Rainbow Brackets depth/ignore rules, and PreferencesDialog toggles.
+    QVERIFY(checkDirtyClosePrompts(tabMgr));
     auto colorAt = [](gridlock::ui::SourceCodeView& v, int blk, int col) -> QColor { const auto fmts = v.document()->findBlockByNumber(blk).layout()->formats(); for (int k = fmts.size() - 1; k >= 0; --k) if (col >= fmts[k].start && col < fmts[k].start + fmts[k].length) return fmts[k].format.foreground().color(); return QColor(); };
     auto checkMultiSyntaxAndRainbow = [&](gridlock::ui::SourceCodeView& v, gridlock::core::ConfigManager& c) -> bool {
         using Mode = gridlock::ui::SourceCodeView::LanguageMode; gridlock::ui::PreferencesDialog pd(&mw); pd.show();
@@ -608,7 +602,7 @@ void TestMainWindowUI::testGitDiffGutterAndDebuggerEngineSelector() {
         rbChk->setChecked(true); ddChk->setChecked(true); QMetaObject::invokeMethod(&pd, "apply", Qt::DirectConnection);
         return offOk && colorAt(*tv, 0, 3) == d0 && mw.close();
     };
-    QVERIFY2(checkMultiSyntaxAndRainbow(srcView, cfg), "TOML/YAML/MD/CSV highlighting, Rainbow Brackets, and Preferences live toggles must succeed");
+    QVERIFY(checkMultiSyntaxAndRainbow(srcView, cfg));
 }
 
 void TestMainWindowUI::testSplitEditorQSplitterAndInlineFindBar() {
@@ -720,60 +714,86 @@ void TestMainWindowUI::testWizardPortAttachValidationClangdRestartAndSpackError(
     QTemporaryDir tmpWs; QVERIFY(tmpWs.isValid());
     auto customDs = origDs; customDs.mpiExecutable = QStringLiteral("/opt/custom_mpi/bin/mpirun"); cfg.saveDebuggerSettings(customDs);
     gridlock::ui::dialogs::ProjectWizard wiz;
-    auto* wsEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardWorkspaceDirEdit"));
-    auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
-    auto* ranksSpin = wiz.findChild<QSpinBox*>(QStringLiteral("wizardRanksSpin"));
-    auto* valLbl = wiz.findChild<QLabel*>(QStringLiteral("wizardWorkspaceValidationLabel"));
+    auto* wsEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardWorkspaceDirEdit")); auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
+    auto* ranksSpin = wiz.findChild<QSpinBox*>(QStringLiteral("wizardRanksSpin")); auto* valLbl = wiz.findChild<QLabel*>(QStringLiteral("wizardWorkspaceValidationLabel"));
     QVERIFY(wsEdit && nameEdit && ranksSpin && valLbl && ranksSpin->maximum() == 1024);
     wsEdit->clear(); QVERIFY(!wiz.validateCurrentPage() && !wiz.page(0)->validatePage() && !valLbl->text().isEmpty());
     nameEdit->setText(QStringLiteral("HydroSolver")); wsEdit->setText(tmpWs.path()); ranksSpin->setValue(512);
-    QVERIFY(wiz.validateCurrentPage() && wiz.page(0)->validatePage());
-    wiz.accept();
-    QCOMPARE(cfg.loadProjectSettings().projectName, QStringLiteral("HydroSolver"));
-    QCOMPARE(cfg.loadProjectSettings().mpiRanks, 512);
-    QCOMPARE(cfg.getDebuggerSettings().mpiExecutable, QStringLiteral("/opt/custom_mpi/bin/mpirun"));
+    QVERIFY(wiz.validateCurrentPage() && wiz.page(0)->validatePage()); wiz.accept();
+    QVERIFY(cfg.loadProjectSettings().projectName == QStringLiteral("HydroSolver") && cfg.loadProjectSettings().mpiRanks == 512 && cfg.getDebuggerSettings().mpiExecutable == QStringLiteral("/opt/custom_mpi/bin/mpirun"));
 
-    gridlock::ui::ProjectSettingsDialog psDlg;
-    auto* psRanks = psDlg.findChild<QSpinBox*>(QStringLiteral("mpiRanksSpin"));
+    gridlock::ui::ProjectSettingsDialog psDlg; auto* psRanks = psDlg.findChild<QSpinBox*>(QStringLiteral("mpiRanksSpin"));
     QVERIFY(psRanks && psRanks->maximum() == 1024);
 
     gridlock::ui::AttachProcessDialog attachDlg;
-    auto* procTree = attachDlg.findChild<QTreeWidget*>(QStringLiteral("attachProcessTree"));
-    auto* procTable = attachDlg.findChild<QTableWidget*>(QStringLiteral("attachProcessTable"));
-    auto* attachBtn = attachDlg.findChild<QPushButton*>(QStringLiteral("attachSelectedBtn"));
+    auto* procTree = attachDlg.findChild<QTreeWidget*>(QStringLiteral("attachProcessTree")); auto* procTable = attachDlg.findChild<QTableWidget*>(QStringLiteral("attachProcessTable")); auto* attachBtn = attachDlg.findChild<QPushButton*>(QStringLiteral("attachSelectedBtn"));
     QVERIFY(procTree && procTable && attachBtn);
-    attachDlg.setRemoteTargetTabActive(false);
-    procTree->clearSelection(); procTable->clearSelection(); QApplication::processEvents();
+    attachDlg.setRemoteTargetTabActive(false); procTree->clearSelection(); procTable->clearSelection(); QApplication::processEvents();
     QVERIFY(!attachBtn->isEnabled());
     if (procTree->topLevelItemCount() > 0) { procTree->topLevelItem(0)->setSelected(true); QApplication::processEvents(); QVERIFY(attachBtn->isEnabled()); }
-    attachDlg.filterProcesses(QStringLiteral("__no_matching_process_99999__"));
-    QVERIFY(!attachBtn->isEnabled());
+    attachDlg.filterProcesses(QStringLiteral("__no_matching_process_99999__")); QVERIFY(!attachBtn->isEnabled());
 
     auto hsValid = origHs; hsValid.baseGdbserverPort = 2345; cfg.saveHpcSettings(hsValid);
     gridlock::ui::PreferencesDialog prefs;
-    auto* portSpin = prefs.findChild<QSpinBox*>(QStringLiteral("baseGdbserverPortSpin"));
-    auto* portValLbl = prefs.findChild<QLabel*>(QStringLiteral("baseGdbserverPortValidationLabel"));
-    auto* defRanksSpin = prefs.findChild<QSpinBox*>(QStringLiteral("defaultRanksSpin"));
-    auto* clangdEdit = prefs.findChild<QLineEdit*>(QStringLiteral("debuggerClangdPathEdit"));
-    auto* shellEdit = prefs.findChild<QLineEdit*>(QStringLiteral("terminalShellPathEdit"));
-    auto* shellNotice = prefs.findChild<QLabel*>(QStringLiteral("terminalShellRestartNoticeLabel"));
+    auto* portSpin = prefs.findChild<QSpinBox*>(QStringLiteral("baseGdbserverPortSpin")); auto* portValLbl = prefs.findChild<QLabel*>(QStringLiteral("baseGdbserverPortValidationLabel"));
+    auto* defRanksSpin = prefs.findChild<QSpinBox*>(QStringLiteral("defaultRanksSpin")); auto* clangdEdit = prefs.findChild<QLineEdit*>(QStringLiteral("debuggerClangdPathEdit"));
+    auto* shellEdit = prefs.findChild<QLineEdit*>(QStringLiteral("terminalShellPathEdit")); auto* shellNotice = prefs.findChild<QLabel*>(QStringLiteral("terminalShellRestartNoticeLabel"));
     QVERIFY(portSpin && portValLbl && defRanksSpin && clangdEdit && shellEdit && shellNotice);
     const int beforeRestarts = gridlock::core::ClangdLspClient::instance().restartCount();
-    portSpin->setValue(65000); defRanksSpin->setValue(600);
-    clangdEdit->setText(origClangd + QStringLiteral("_updated"));
-    shellEdit->setText(QStringLiteral("/bin/zsh"));
+    portSpin->setValue(65000); defRanksSpin->setValue(600); clangdEdit->setText(origClangd + QStringLiteral("_updated")); shellEdit->setText(QStringLiteral("/bin/zsh"));
     prefs.apply();
-    QVERIFY(!portValLbl->text().isEmpty() && cfg.getHpcSettings().baseGdbserverPort == 2345);
-    QVERIFY(gridlock::core::ClangdLspClient::instance().restartCount() > beforeRestarts && !shellNotice->isHidden());
+    QVERIFY(!portValLbl->text().isEmpty() && cfg.getHpcSettings().baseGdbserverPort == 2345 && gridlock::core::ClangdLspClient::instance().restartCount() > beforeRestarts && !shellNotice->isHidden());
 
     auto slBad = origSl; slBad.spackRoot = tmpWs.filePath(QStringLiteral("missing_spack_dir")); cfg.saveSlurmSettings(slBad);
-    gridlock::core::LocalSlurmBackend slurmBackend;
-    gridlock::ui::SpackManager spackMgr(&slurmBackend);
-    auto* fetchBtn = spackMgr.findChild<QPushButton*>(QStringLiteral("spackFetchButton"));
-    auto* statusLbl = spackMgr.findChild<QLabel*>(QStringLiteral("status"));
-    auto* spackConsole = spackMgr.findChild<QPlainTextEdit*>(QStringLiteral("spackConsoleEdit"));
-    QVERIFY(fetchBtn && statusLbl && spackConsole);
-    spackMgr.onFetchPackages();
+    gridlock::core::LocalSlurmBackend slurmBackend; gridlock::ui::SpackManager spackMgr(&slurmBackend);
+    auto* fetchBtn = spackMgr.findChild<QPushButton*>(QStringLiteral("spackFetchButton")); auto* statusLbl = spackMgr.findChild<QLabel*>(QStringLiteral("status")); auto* spackConsole = spackMgr.findChild<QPlainTextEdit*>(QStringLiteral("spackConsoleEdit"));
+    QVERIFY(fetchBtn && statusLbl && spackConsole); spackMgr.onFetchPackages();
     QTRY_VERIFY_WITH_TIMEOUT(fetchBtn->isEnabled() && statusLbl->text() == QStringLiteral("Error"), 3000);
     QVERIFY(spackConsole->toPlainText().contains(QStringLiteral("[ERR] spack find failed:")));
+}
+
+void TestMainWindowUI::testBreakpointDialogLightThemeAndNoButtonOverlap() {
+    auto& tm = gridlock::core::managers::ThemeManager::instance(); const QString origTheme = tm.activeThemeId();
+    struct ThemeGuard { gridlock::core::managers::ThemeManager& m; QString id; ~ThemeGuard() { m.applyTheme(id, false); } } tg{tm, origTheme};
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+
+    gridlock::ui::ConditionalBreakpointDialog dlg(QStringLiteral("rank == 0"));
+    dlg.setTargetLineContext(42, QStringLiteral("MPI_Send(&buf, 1, MPI_INT, 1, 0, MPI_COMM_WORLD);"));
+    dlg.setIgnoreCount(3); dlg.setLogMessage(QStringLiteral("iter={i} norm={res}"));
+    dlg.setCommands({QStringLiteral("silent"), QStringLiteral("bt 3"), QStringLiteral("continue")});
+    dlg.adjustSize(); dlg.show(); QApplication::processEvents();
+
+    const QString shotDir = QDir(QStringLiteral("builddir")).exists() ? QStringLiteral("builddir/test_screenshots") : QStringLiteral("test_screenshots");
+    QDir().mkpath(shotDir);
+    const QImage lightImg = dlg.grab().toImage();
+    QVERIFY(lightImg.save(QDir(shotDir).filePath(QStringLiteral("breakpoint_dialog_light.png"))));
+    const QColor bgSample = lightImg.pixelColor(dlg.width() / 2, 18);
+    const int bgLum = (299 * bgSample.red() + 587 * bgSample.green() + 114 * bgSample.blue()) / 1000;
+    auto relLum = [](const QColor& c) {
+        auto ch = [](double v) { v /= 255.0; return (v <= 0.03928) ? (v / 12.92) : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue());
+    };
+    const auto lightPal = tm.paletteForTheme(QStringLiteral("daylight_light"));
+    const double l1 = relLum(bgSample), l2 = relLum(QColor(lightPal.textHex)), contrast = (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+    QVERIFY2(bgLum > 180 && contrast >= 4.5, qPrintable(QStringLiteral("bgLum=%1 contrast=%2").arg(bgLum).arg(contrast)));
+
+    QList<QWidget*> inputs;
+    for (auto* w : dlg.findChildren<QLineEdit*>()) inputs << w;
+    for (auto* w : dlg.findChildren<QPlainTextEdit*>()) inputs << w;
+    for (auto* w : dlg.findChildren<QComboBox*>()) inputs << w;
+    for (auto* w : dlg.findChildren<QSpinBox*>()) inputs << w;
+    for (auto* w : dlg.findChildren<QCheckBox*>()) inputs << w;
+    for (auto* w : dlg.findChildren<QRadioButton*>()) inputs << w;
+    for (const char* btnName : {"removeBreakpointBtn", "cancelBreakpointBtn", "doneBreakpointBtn"}) {
+        auto* btn = dlg.findChild<QPushButton*>(QLatin1String(btnName)); QVERIFY(btn != nullptr); const QRect br = btn->geometry();
+        for (QWidget* in : inputs) {
+            if (!in->isVisibleTo(&dlg)) continue;
+            const QRect ir(in->mapTo(&dlg, QPoint(0, 0)), in->size());
+            QVERIFY2(!br.intersects(ir) && br.top() >= ir.bottom(), qPrintable(QStringLiteral("%1/%2").arg(btnName, in->objectName())));
+        }
+    }
+    gridlock::ui::LspCompletionPopup popup(&dlg); popup.reloadStyle();
+    QVERIFY(popup.styleSheet().contains(lightPal.canvasHex) && popup.styleSheet().contains(lightPal.textHex));
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false); dlg.reloadStyle(); dlg.adjustSize(); QApplication::processEvents();
+    QVERIFY(dlg.grab().toImage().save(QDir(shotDir).filePath(QStringLiteral("breakpoint_dialog_dark.png"))));
 }

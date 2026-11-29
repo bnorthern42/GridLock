@@ -288,5 +288,8 @@ private slots:
 
     /** @brief Verifies ProjectWizard validatePage/projectName/mpiExecutable, AttachProcessDialog empty-selection guard, gdbserver port overflow check, clangd/shell restart hooks, and Spack FailedToStart recovery. */
     void testWizardPortAttachValidationClangdRestartAndSpackError();
+
+    /** @brief Verifies ConditionalBreakpointDialog and LspCompletionPopup light-theme palette, >= 4.5:1 contrast, zero bottom-button overlap, and rendered screenshots. */
+    void testBreakpointDialogLightThemeAndNoButtonOverlap();
 };
 
