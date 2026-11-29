@@ -490,6 +490,7 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
     m_secondaryTabWidget->show();
     const int span = (orientation == Qt::Horizontal) ? std::max(240, width()) : std::max(180, height());
     m_splitter->setSizes({span / 2, span - (span / 2)});
+    if (m_secondaryEditorView) emit sourceViewCreated(m_secondaryEditorView);
 }
 
 void EditorTabManager::closeSplit() {

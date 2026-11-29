@@ -270,5 +270,8 @@ private slots:
 
     /** @brief Verifies 20pt font-metric control heights, ProjectWizard/Preferences scroll areas, and 1366x768 screen clamping with popup flip. */
     void testFontMetricControlHeightsAndScreenClamping();
+
+    /** @brief Verifies mid-session tabs and split panes receive sourceViewCreated signal bindings and CallStackDockWidget has a single context menu. */
+    void testMidSessionTabSplitSignalBindingAndCallStackMenu();
 };
 

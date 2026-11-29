@@ -298,6 +298,11 @@ class IBackendCoordinator : public QObject {
     m_breakpointExtras[QStringLiteral("%1:%2").arg(filePath).arg(line)].commands = commands;
   }
 
+  /** @brief Returns the configured extra breakpoint options for `filePath:line`. */
+  BreakpointExtraOptions breakpointExtraOptions(const QString& filePath, int line) const {
+    return m_breakpointExtras.value(QStringLiteral("%1:%2").arg(filePath).arg(line));
+  }
+
   /** @brief Clears all active breakpoints tracked by this coordinator. */
   virtual void clearBreakpoints() = 0;
 

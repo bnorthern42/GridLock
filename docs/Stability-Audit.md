@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `7713cfe` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 14 Completed (`[x]`) | 11 Open Items (`[ ]`)** (`1 High`, `8 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 49 Completed (`[x]`) | 14 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `bbfdd8d` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 15 Completed (`[x]`) | 10 Open Items (`[ ]`)** (`1 High`, `7 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 50 Completed (`[x]`) | 13 Remaining (`[ ]`)**. `2` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `VariableTreeModel.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **14 Completed (`[x]`) | 11 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **8 Medium**, **2 Low**).
+**Summary:** **15 Completed (`[x]`) | 10 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **7 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
-| **5.2 Docks, Tabs & Focus** | 0 | 4 | 0 | **4** |
+| **5.2 Docks, Tabs & Focus** | 0 | 3 | 0 | **3** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 1 | 0 | **1** |
 | **5.4 High-Rank UI Performance & Theme Polish** | 0 | 0 | 0 | **0** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **1** | **8** | **2** | **11** |
+| **Total** | **1** | **7** | **2** | **10** |
 
 ---
 
@@ -224,11 +224,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 - [x] **[High] Auto-save or prompt on modified editor tabs before `Build Target` / `Run Target` compilation** (Completed):
   - Added `MainWindow::flushModifiedEditorsBeforeBuild()` (`src/ui/mainwindow/MainWindowBuild.cpp`) calling `EditorTabManager::saveAllModifiedTabs()` and aborting cleanly if any untitled or read-only modified buffer fails to save, invoked at the entry of `ensureTargetBinaryCompiled()`, `buildTargetWorkflow()`, and `rebuildTargetWorkflow()` before any mtime check or build dispatch, with headless regression coverage in `TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation`.
 
-- [ ] **[Medium] Wire mid-session tabs and split panes via `sourceViewCreated` and remove duplicate Call Stack context menu**:
-  - **Locations:** `src/ui/MainWindowDebugger.cpp:169-196`, `src/ui/MainWindowDebugger.cpp:314-319`, `src/ui/EditorTabManager.cpp:93-106`, `src/ui/EditorTabManager.cpp:410-468`, `src/ui/docks/CallStackDockWidget.cpp:108-114`.
-  - **Symptom & Reproduction:** (1) During an active debug pause, open a second source file via `ProjectExplorer` or `F12` Go-to-Definition and configure a **Logpoint** or **Ignore Count** in its gutter: the yellow diamond appears, but GDB never receives `configureBreakpointOptions`. Similarly, open **View -> Split Editor Right** and right-click the split pane to run **Run to Cursor** or **Insert Temporary Breakpoint** before focusing it: nothing happens. (2) Right-click any row in `CallStackDockWidget` and close the popup menu: a second popup menu (`Force Early Return...`) immediately appears.
-  - **Root Cause:** `breakpointOptionsChanged` is connected only once at session start (`MainWindowDebugger.cpp:314-319`), while `bindSrcExec` (`lines 169-184`) hooks `currentChanged` instead of `EditorTabManager::sourceViewCreated` (missing `m_secondaryEditorView`). In `MainWindowDebugger.cpp:190`, `rebuildDynamicSourceLineMap()` attaches a second `customContextMenuRequested` lambda onto `CallStackDockWidget`'s table alongside `CallStackDockWidget.cpp:109`.
-  - **Remediation Plan:** Centralize all per-`SourceCodeView` signal connections in a single `bindSourceCodeViewSignals(SourceCodeView*)` slot connected to `EditorTabManager::sourceViewCreated`, and move the `Force Early Return...` action into `CallStackDockWidget::createContextMenuForRow()` via a dedicated signal instead of attaching an external context-menu lambda.
+- [x] **[Medium] Wire mid-session tabs and split panes via `sourceViewCreated` and remove duplicate Call Stack context menu** (Completed):
+  - Added `MainWindow::bindSourceCodeViewSignals(SourceCodeView*)` (`src/ui/mainwindow/MainWindowDebugger.cpp`, `src/ui/mainwindow/MainWindowCohesion.cpp`) connected to `EditorTabManager::sourceViewCreated` (including `m_secondaryEditorView` in `EditorTabManager::splitEditor()`) so mid-session tabs and split panes immediately wire `breakpointOptionsChanged`, `runToCursorRequested`, `jumpToLineRequested`, `breakpointEnabledToggled`, `temporaryBreakpointInserted`, `breakpointCommandsChanged`, and `sourceLineSelected`.
+  - Moved `Force Early Return...` into `CallStackDockWidget::createContextMenuForRow()` via `CallStackDockWidget::forceEarlyReturnRequested(int frameLevel)` (`src/ui/docks/CallStackDockWidget.{hpp,cpp}`) and removed the duplicate external `customContextMenuRequested` lambda from `MainWindowDebugger.cpp`, with headless regression coverage in `TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu`.
 
 - [ ] **[Medium] Fix dead `Alt+B` GDB shortcut, register 13 hardcoded `QShortcut`s in `ShortcutManager`, and stop Terminal key theft**:
   - **Locations:** `src/core/managers/ShortcutManager.cpp:125-135`, `src/core/managers/ShortcutManager.cpp:203-213`, `src/core/commands/DebugCommands.cpp:118-129`, `src/ui/MainWindowCohesion.cpp:135`, `src/ui/MainWindowCohesion.cpp:216-220`, `src/ui/MainWindowCohesion.cpp:270`, `src/ui/MainWindowToolbar.cpp:386-387`, `src/ui/MainWindowBinaryNav.cpp:200`, `src/ui/docks/TerminalDockWidget.cpp:283-290`, `src/ui/docks/TerminalDockWidget.cpp:427-437`.

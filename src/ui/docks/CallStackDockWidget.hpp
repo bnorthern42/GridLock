@@ -115,6 +115,9 @@ class CallStackDockWidget : public QWidget {
   void frameActivated(int threadId, int frameLevel, const QString& file,
                       int line, quint64 address);
 
+  /** @brief Emitted when the user triggers "Force Early Return..." from a call-stack row's context menu. */
+  void forceEarlyReturnRequested(int frameLevel);
+
  private slots:
   /**
    * @brief Handles user selection changes in `#threadSelectorCombo`.

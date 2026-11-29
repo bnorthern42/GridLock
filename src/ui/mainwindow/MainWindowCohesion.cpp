@@ -149,33 +149,17 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         });
     }
 
-    // 6. Wire bidirectional SourceCodeView::sourceLineSelected -> DisassemblyView seek choreography.
-    auto bindActiveSourceView = [this]() {
-        if (SourceCodeView* srcView = sourceCodeView()) {
-            if (!srcView->property("gridlockSourceSyncBound").toBool()) {
-                srcView->setProperty("gridlockSourceSyncBound", true);
-                connect(srcView, &SourceCodeView::sourceLineSelected, this, [this](int lineOneBased) {
-                    const uint64_t addr = sourceLineToAddress(lineOneBased);
-                    const bool keepLinear = m_disassemblyView && !m_disassemblyView->isGraphMode() &&
-                                            !m_disassemblyView->isDecompilerMode() &&
-                                            !m_disassemblyView->isSplitGraphDecompilerMode() &&
-                                            !m_forceDecompilerFallback && m_workspacePerspective != QStringLiteral("Binary");
-                    seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
-                    if (keepLinear && m_disassemblyView) {
-                        m_showingDecompilerFallback = false;
-                        m_disassemblyView->setSplitGraphDecompilerMode(false);
-                        m_disassemblyView->setGraphMode(false);
-                    }
-                });
-            }
-        }
-    };
-    bindActiveSourceView();
+    // 6. Wire bidirectional SourceCodeView::sourceLineSelected -> DisassemblyView seek choreography via bindSourceCodeViewSignals.
     if (m_editorTabManager) {
-        connect(m_editorTabManager, &EditorTabManager::currentChanged, this, [this, bindActiveSourceView](int) {
-            bindActiveSourceView();
+        for (SourceCodeView* sv : m_editorTabManager->openViews()) bindSourceCodeViewSignals(sv);
+        connect(m_editorTabManager, &EditorTabManager::sourceViewCreated, this,
+                &MainWindow::bindSourceCodeViewSignals, Qt::UniqueConnection);
+        connect(m_editorTabManager, &EditorTabManager::currentChanged, this, [this](int) {
+            bindSourceCodeViewSignals(sourceCodeView());
             syncDisassemblyDecompilerVisibility(false);
         });
+    } else {
+        bindSourceCodeViewSignals(sourceCodeView());
     }
 
     // 7. Mount one-click Workspace Perspective Switcher (SOURCE | DEBUG | BINARY | MPI) on MainToolbar.

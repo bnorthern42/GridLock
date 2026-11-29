@@ -10,6 +10,7 @@
 #include "test_ui.hpp"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QColor>
 #include <QComboBox>
 #include <QDir>
@@ -18,39 +19,42 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QGraphicsView>
 #include <QHash>
 #include <QIcon>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMargins>
+#include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSplitter>
 #include <QString>
 #include <QTabWidget>
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
-#include <QClipboard>
-#include <QGraphicsView>
-#include <QJsonArray>
-#include <QJsonObject>
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextEdit>
 #include <QTextLayout>
 #include <QToolBar>
 #include <QTreeView>
+#include <QtTest/QtTest>
 #include <cmath>
 #include <cstring>
-#include <QtTest/QtTest>
-
+#include <utime.h>
 #include "../../src/RankState.hpp"
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
+#include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/GdbConsoleWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
@@ -58,9 +62,6 @@
 #include "../../src/ui/dialogs/graph/PointerGraphDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
-#include <QMessageBox>
-#include <QPushButton>
-#include <utime.h>
 #include "../../src/ui/tutorial/TutorialDialog.hpp"
 #include "../../src/ui/views/DisassemblyView.hpp"
 #include "../../src/ui/views/MemView.hpp"
@@ -639,29 +640,22 @@ void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
     QVERIFY(mem != nullptr);
     QByteArray raw(32, '\0');
     const uint64_t w0 = 0x1111111111111111ULL, w8 = 0x0102030405060708ULL, w16 = 0xCAFEBABEDEADBEEFULL;
-    std::memcpy(raw.data() + 0, &w0, 8);
-    std::memcpy(raw.data() + 8, &w8, 8);
-    std::memcpy(raw.data() + 16, &w16, 8);
+    std::memcpy(raw.data() + 0, &w0, 8); std::memcpy(raw.data() + 8, &w8, 8); std::memcpy(raw.data() + 16, &w16, 8);
     mem->setMemoryData(QStringLiteral("0x00402000"), raw);
     auto* dumpEdit = mem->findChild<QTextEdit*>(QStringLiteral("cutterHexDumpEdit"));
     QVERIFY(dumpEdit != nullptr);
     const QString plain = dumpEdit->toPlainText();
     const int row1Idx = plain.indexOf(QStringLiteral("0x0000000000402010"));
     QVERIFY(row1Idx > 0);
-    QTextCursor cur16(dumpEdit->document());
-    cur16.setPosition(row1Idx + 20);
+    QTextCursor cur16(dumpEdit->document()); cur16.setPosition(row1Idx + 20);
     QCOMPARE(mem->byteOffsetAtCursor(cur16), 16);
     int bits = 0;
-    QCOMPARE(mem->wordHexAtByteOffset(16, &bits), QStringLiteral("0xCAFEBABEDEADBEEF"));
-    QCOMPARE(bits, 64);
-
+    QCOMPARE(mem->wordHexAtByteOffset(16, &bits), QStringLiteral("0xCAFEBABEDEADBEEF")); QCOMPARE(bits, 64);
     const int row0Idx = plain.indexOf(QStringLiteral("0x0000000000402000"));
     QVERIFY(row0Idx >= 0);
-    QTextCursor cur8(dumpEdit->document());
-    cur8.setPosition(row0Idx + 19 + 25);
+    QTextCursor cur8(dumpEdit->document()); cur8.setPosition(row0Idx + 19 + 25);
     QCOMPARE(mem->byteOffsetAtCursor(cur8), 8);
     QCOMPARE(mem->wordHexAtByteOffset(8, &bits), QStringLiteral("0x102030405060708"));
-
     // 4. VariableTreeModel Qt::ToolTipRole, VariablesDockWidget Ctrl+C copy, and floating signal routing.
     auto* varModel = mw.findChild<gridlock::VariableTreeModel*>();
     auto* varTree = varsWidget->findChild<QTreeView*>();
@@ -669,26 +663,19 @@ void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
     varModel->onLocalsUpdated(0, 0, QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("mesh_ptr")}, {QStringLiteral("value"), QStringLiteral("0x7fff00001000")}, {QStringLiteral("type"), QStringLiteral("MeshDomain *")}}});
     varModel->loadLocals(0);
     varModel->onLocalsUpdated(0, 0, QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("mesh_ptr")}, {QStringLiteral("value"), QStringLiteral("0x7fff00002000")}, {QStringLiteral("type"), QStringLiteral("MeshDomain *")}}});
-    const QModelIndex mIdx = varModel->index(0, 1);
-    const QString varTip = varModel->data(mIdx, Qt::ToolTipRole).toString();
+    const QString varTip = varModel->data(varModel->index(0, 1), Qt::ToolTipRole).toString();
     QVERIFY(varTip.contains(QStringLiteral("mesh_ptr")) && varTip.contains(QStringLiteral("MeshDomain *")) && varTip.contains(QStringLiteral("0x7fff00002000")) && varTip.contains(QStringLiteral("Previous: 0x7fff00001000")));
-
     varTree->setCurrentIndex(varTree->model()->index(0, 0));
     QVERIFY(varsWidget->copySelectedVariableValue());
     QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("0x7fff00002000"));
-
     auto* varsDock = mw.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
     QVERIFY(varsDock != nullptr);
-    mw.toggleDockFloating(varsDock);
-    QVERIFY(mw.isDockFloating(varsDock));
+    mw.toggleDockFloating(varsDock); QVERIFY(mw.isDockFloating(varsDock));
     emit varsWidget->plotArrayRequested(QStringLiteral("u_field"), QStringLiteral("double[64]"));
     QApplication::processEvents();
     auto* plotDlg = mw.findChild<gridlock::ui::ArrayPlotDialog*>();
     QVERIFY(plotDlg && plotDlg->isVisible());
-    plotDlg->close();
-    mw.redockAllFloatingPanels();
-    mw.setCoordinator(nullptr);
-    mw.close();
+    plotDlg->close(); mw.redockAllFloatingPanels(); mw.setCoordinator(nullptr); mw.close();
 }
 
 void TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle() {
@@ -771,6 +758,43 @@ void TestMainWindowUI::testGdbConsoleRingBufferCapAndDebouncedFilter() {
                              edit->toPlainText().contains(QStringLiteral("trace_line_24999")), 600);
     QVERIFY(edit->document()->blockCount() <= gridlock::ui::GdbConsoleWidget::kMaxRenderedFilterLines);
     QCOMPARE(edit->document()->blockCount(), gridlock::ui::GdbConsoleWidget::kMaxRenderedFilterLines);
+}
+
+void TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString f1 = tmp.filePath(QStringLiteral("main.cpp")), f2 = tmp.filePath(QStringLiteral("helper.cpp"));
+    for (const QString& p : {f1, f2}) {
+        QFile f(p); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int main() {\n  return 0;\n}\n"); f.close();
+    }
+    gridlock::ui::MainWindow mw;
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(2, true);
+    mw.setCoordinator(&coord);
+    auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr);
+    tabMgr->openFile(f1);
+    gridlock::ui::SourceCodeView* v2 = tabMgr->openFile(f2);
+    QVERIFY(v2 && v2->property("gl_exec_wired").toBool());
+    emit v2->breakpointOptionsChanged(f2, 2, 7, QStringLiteral("mid_tab_log"));
+    QCOMPARE(coord.breakpointExtraOptions(f2, 2).ignoreCount, 7);
+    QCOMPARE(coord.breakpointExtraOptions(f2, 2).logMessage, QStringLiteral("mid_tab_log"));
+    tabMgr->splitEditor(Qt::Horizontal);
+    gridlock::ui::SourceCodeView* splitView = tabMgr->secondaryEditorView();
+    QVERIFY(splitView && splitView->property("gl_exec_wired").toBool());
+    emit splitView->breakpointOptionsChanged(f2, 3, 4, QStringLiteral("split_log"));
+    QCOMPARE(coord.breakpointExtraOptions(f2, 3).ignoreCount, 4);
+    QCOMPARE(coord.breakpointExtraOptions(f2, 3).logMessage, QStringLiteral("split_log"));
+    emit splitView->temporaryBreakpointInserted(f2, 1, QString(), -1);
+    QVERIFY(coord.breakpointExtraOptions(f2, 1).temporary);
+    auto* csDock = mw.findChild<gridlock::ui::CallStackDockWidget*>(); QVERIFY(csDock != nullptr);
+    csDock->setStackFrames({{0, 0, 0x401000ULL, QStringLiteral("solver_step"), QStringLiteral("main.cpp"), 2}});
+    std::unique_ptr<QMenu> menu(csDock->createContextMenuForRow(0));
+    QVERIFY(menu && menu->findChild<QAction*>(QStringLiteral("callStackCopyFrameAction")) &&
+            menu->findChild<QAction*>(QStringLiteral("callStackForceEarlyReturnAction")));
+    int forcedLevel = -1;
+    QObject::connect(csDock, &gridlock::ui::CallStackDockWidget::forceEarlyReturnRequested, [&forcedLevel](int lvl) { forcedLevel = lvl; });
+    menu->findChild<QAction*>(QStringLiteral("callStackForceEarlyReturnAction"))->trigger();
+    QCOMPARE(forcedLevel, 0);
+    mw.setCoordinator(nullptr);
 }
 
 QTEST_MAIN(TestMainWindowUI)

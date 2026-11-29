@@ -106,6 +106,42 @@ void MainWindow::applyPreviewStopState(int rank, uint64_t addr, const QString& s
     updateStatusTelemetry(hex, status);
 }
 
+void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
+    if (!sv || sv->property("gl_exec_wired").toBool()) return;
+    sv->setProperty("gl_exec_wired", true);
+    connect(sv, &SourceCodeView::runToCursorRequested, this, [this](const QString& f, int ln) { runToCursorWorkflow(f, ln); });
+    connect(sv, &SourceCodeView::jumpToLineRequested, this, [this](const QString& f, int ln) { jumpToLocationWorkflow(f, ln); });
+    connect(sv, &SourceCodeView::breakpointEnabledToggled, this, [this](const QString& f, int ln, bool en) {
+        if (m_coordinator) m_coordinator->setBreakpointEnabled(f, ln, en);
+    });
+    connect(sv, &SourceCodeView::temporaryBreakpointInserted, this, [this](const QString& f, int ln, const QString& c, int rf) {
+        wireTemporaryBreakpointHit();
+        if (m_coordinator) m_coordinator->insertTemporaryBreakpoint(f, ln, c, rf);
+    });
+    connect(sv, &SourceCodeView::breakpointCommandsChanged, this, [this](const QString& f, int ln, const QStringList& cmds) {
+        if (m_coordinator) m_coordinator->setBreakpointCommands(f, ln, cmds);
+    });
+    connect(sv, &SourceCodeView::breakpointOptionsChanged, this, [this](const QString& f, int ln, int ign, const QString& logMsg) {
+        if (m_coordinator) m_coordinator->configureBreakpointOptions(f, ln, ign, logMsg);
+    });
+    if (!sv->property("gridlockSourceSyncBound").toBool()) {
+        sv->setProperty("gridlockSourceSyncBound", true);
+        connect(sv, &SourceCodeView::sourceLineSelected, this, [this](int lineOneBased) {
+            const uint64_t addr = sourceLineToAddress(lineOneBased);
+            const bool keepLinear = m_disassemblyView && !m_disassemblyView->isGraphMode() &&
+                                    !m_disassemblyView->isDecompilerMode() &&
+                                    !m_disassemblyView->isSplitGraphDecompilerMode() &&
+                                    !m_forceDecompilerFallback && m_workspacePerspective != QStringLiteral("Binary");
+            seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
+            if (keepLinear && m_disassemblyView) {
+                m_showingDecompilerFallback = false;
+                m_disassemblyView->setSplitGraphDecompilerMode(false);
+                m_disassemblyView->setGraphMode(false);
+            }
+        });
+    }
+}
+
 void MainWindow::rebuildDynamicSourceLineMap() {
     if (!findChild<QAction*>(QStringLiteral("actionArrayPlotter")) && menuBar()) {
         for (QAction* topAct : menuBar()->actions()) {
@@ -166,33 +202,23 @@ void MainWindow::rebuildDynamicSourceLineMap() {
         connect(m_disassemblyView, &DisassemblyView::jumpToAddressRequested, this, [this](uint64_t a) { jumpToAddressWorkflow(a); });
     }
     wireTemporaryBreakpointHit();
-    auto bindSrcExec = [this](SourceCodeView* sv) {
-        if (!sv || sv->property("gl_exec_wired").toBool()) return;
-        sv->setProperty("gl_exec_wired", true);
-        connect(sv, &SourceCodeView::runToCursorRequested, this, [this](const QString& f, int ln) { runToCursorWorkflow(f, ln); });
-        connect(sv, &SourceCodeView::jumpToLineRequested, this, [this](const QString& f, int ln) { jumpToLocationWorkflow(f, ln); });
-        connect(sv, &SourceCodeView::breakpointEnabledToggled, this, [this](const QString& f, int ln, bool en) { if (m_coordinator) m_coordinator->setBreakpointEnabled(f, ln, en); });
-        connect(sv, &SourceCodeView::temporaryBreakpointInserted, this, [this](const QString& f, int ln, const QString& c, int rf) { wireTemporaryBreakpointHit(); if (m_coordinator) m_coordinator->insertTemporaryBreakpoint(f, ln, c, rf); });
-        connect(sv, &SourceCodeView::breakpointCommandsChanged, this, [this](const QString& f, int ln, const QStringList& cmds) { if (m_coordinator) m_coordinator->setBreakpointCommands(f, ln, cmds); });
-    };
     if (m_editorTabManager) {
-        for (SourceCodeView* sv : m_editorTabManager->openViews()) bindSrcExec(sv);
+        for (SourceCodeView* sv : m_editorTabManager->openViews()) bindSourceCodeViewSignals(sv);
+        connect(m_editorTabManager, &EditorTabManager::sourceViewCreated, this,
+                &MainWindow::bindSourceCodeViewSignals, Qt::UniqueConnection);
         if (!m_editorTabManager->property("gl_exec_wired").toBool()) {
             m_editorTabManager->setProperty("gl_exec_wired", true);
-            connect(m_editorTabManager, &EditorTabManager::currentChanged, this, [this, bindSrcExec](int) { bindSrcExec(getSourceCodeView()); });
+            connect(m_editorTabManager, &EditorTabManager::currentChanged, this,
+                    [this](int) { bindSourceCodeViewSignals(getSourceCodeView()); });
         }
-    } else bindSrcExec(sourceCodeView());
+    } else {
+        bindSourceCodeViewSignals(sourceCodeView());
+    }
 
-    if (auto* tbl = m_callStackDockWidget ? m_callStackDockWidget->findChild<QTableWidget*>(QStringLiteral("callStackTable")) : nullptr;
-        tbl && !tbl->property("gl_exec_wired").toBool()) {
-        tbl->setProperty("gl_exec_wired", true);
-        tbl->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(tbl, &QWidget::customContextMenuRequested, this, [this, tbl](const QPoint& pos) {
-            if (const int row = tbl->rowAt(pos.y()); row >= 0 && m_callStackDockWidget) m_callStackDockWidget->selectFrameRow(row);
-            QMenu m(tbl);
-            m.addAction(QStringLiteral("Force Early Return..."), this, [this]() { forceEarlyReturnWorkflow(QString(), true); });
-            m.exec(tbl->viewport()->mapToGlobal(pos));
-        });
+    if (m_callStackDockWidget && !m_callStackDockWidget->property("gl_exec_wired").toBool()) {
+        m_callStackDockWidget->setProperty("gl_exec_wired", true);
+        connect(m_callStackDockWidget, &CallStackDockWidget::forceEarlyReturnRequested, this,
+                [this](int) { forceEarlyReturnWorkflow(QString(), true); });
     }
 
     m_dynamicLineToAddress.clear(); m_dynamicAddressToLine.clear();
@@ -311,12 +337,7 @@ void MainWindow::startTargetWorkflow() {
                 if (!bm.commands.isEmpty()) m_coordinator->setBreakpointCommands(viewPath, bpLine, bm.commands);
                 if (const uint64_t a = sourceLineToAddress(bpLine); m_disassemblyView && a != 0ULL && !m_disassemblyView->isBookmarked(a)) m_disassemblyView->toggleBookmark(a);
             }
-            if (!sv->property("gl_bp_opt_bound").toBool()) {
-                sv->setProperty("gl_bp_opt_bound", true);
-                connect(sv, &SourceCodeView::breakpointOptionsChanged, this, [this](const QString& f, int ln, int ign, const QString& msg) {
-                    if (m_coordinator) m_coordinator->configureBreakpointOptions(f, ln, ign, msg);
-                });
-            }
+            bindSourceCodeViewSignals(sv);
         };
         wireTemporaryBreakpointHit();
         if (m_editorTabManager) { for (SourceCodeView* sv : m_editorTabManager->openViews()) syncOpenView(sv); }

@@ -304,8 +304,12 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
                               .arg(entry.function.isEmpty() ? QStringLiteral("??") : entry.function,
                                    entry.file.isEmpty() ? QStringLiteral("<unknown>") : entry.file)
                               .arg(entry.line);
-  menu->addAction(QStringLiteral("Copy Frame Summary"), this,
-                  [summary]() { QApplication::clipboard()->setText(summary); });
+  QAction* copyAct = menu->addAction(QStringLiteral("Copy Frame Summary"), this,
+                                     [summary]() { QApplication::clipboard()->setText(summary); });
+  copyAct->setObjectName(QStringLiteral("callStackCopyFrameAction"));
+  QAction* forceRetAct = menu->addAction(QStringLiteral("Force Early Return..."), this,
+                                         [this, level = entry.level]() { emit forceEarlyReturnRequested(level); });
+  forceRetAct->setObjectName(QStringLiteral("callStackForceEarlyReturnAction"));
 
   if (m_pluginBridge != nullptr) {
     const auto matches =
