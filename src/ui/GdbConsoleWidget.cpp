@@ -8,6 +8,7 @@
 
 #include "GdbConsoleWidget.hpp"
 
+#include <algorithm>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
@@ -131,6 +132,11 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_flushTimer->setSingleShot(true);
     m_flushTimer->setInterval(16);
     connect(m_flushTimer, &QTimer::timeout, this, &GdbConsoleWidget::flushConsoleBatch);
+
+    m_filterTimer = new QTimer(this);
+    m_filterTimer->setSingleShot(true);
+    m_filterTimer->setInterval(120);
+    connect(m_filterTimer, &QTimer::timeout, this, &GdbConsoleWidget::applyFilter);
 
     // Inline (reverse-i-search) strip directly above the bottom prompt bar.
     m_reverseSearchLabel = new QLabel(this);
@@ -262,8 +268,10 @@ int GdbConsoleWidget::promptBarHeight() const {
  */
 void GdbConsoleWidget::resetRanks(int count) {
     m_logs.clear();
+    m_totalLogBytes = 0;
     m_pendingBatch.clear();
     if (m_flushTimer) m_flushTimer->stop();
+    if (m_filterTimer) m_filterTimer->stop();
     m_consoleEdit->clear();
     ensureRankCount(count);
 }
@@ -298,16 +306,33 @@ void GdbConsoleWidget::ensureRankCount(int count) {
  * @param rank Rank index that produced output.
  * @param output Output payload string.
  */
+void GdbConsoleWidget::appendRetainedLog(int rank, const QString& text, bool isInput,
+                                         bool isRepl, bool isError) {
+    QString stored = (text.size() > kMaxLogLineChars)
+                         ? (text.left(kMaxLogLineChars) + QStringLiteral("... [truncated]"))
+                         : text;
+    const qsizetype entryBytes = stored.size() * static_cast<qsizetype>(sizeof(QChar));
+    m_logs.push_back({rank, std::move(stored), isInput, isRepl, isError});
+    m_totalLogBytes += entryBytes;
+    while (static_cast<int>(m_logs.size()) > kMaxLogEntries ||
+           (m_totalLogBytes > kMaxLogBytes && m_logs.size() > 1)) {
+        m_totalLogBytes -= m_logs.front().text.size() * static_cast<qsizetype>(sizeof(QChar));
+        m_logs.pop_front();
+    }
+    if (m_totalLogBytes < 0) m_totalLogBytes = 0;
+}
+
 void GdbConsoleWidget::appendGdbOutput(int rank, const QString& output) {
     const bool showRaw = m_rawMiCheckbox->isChecked();
     // Drop high-frequency OpenMP/pthread lifecycle spam when Raw MI mode is disabled.
     if (!showRaw && isThreadLifecycleSpam(output)) return;
 
-    m_logs.append({rank, output, false, false, false});
+    appendRetainedLog(rank, output, false, false, false);
+    const QString& retained = m_logs.back().text;
     const int selectedRank = m_rankCombo->currentData().toInt();
     if (selectedRank != -1 && selectedRank != rank) return;
 
-    const QString displayStr = formatLogEntry(rank, output, false, showRaw);
+    const QString displayStr = formatLogEntry(rank, retained, false, showRaw);
     if (displayStr.isEmpty()) return;
 
     const QString filterText = m_filterEdit->text();
@@ -323,11 +348,12 @@ void GdbConsoleWidget::appendGdbOutput(int rank, const QString& output) {
  * @param input Command string dispatched.
  */
 void GdbConsoleWidget::appendGdbInput(int rank, const QString& input) {
-    m_logs.append({rank, input, true, false, false});
+    appendRetainedLog(rank, input, true, false, false);
+    const QString& retained = m_logs.back().text;
     const int selectedRank = m_rankCombo->currentData().toInt();
     if (selectedRank != -1 && selectedRank != rank) return;
 
-    const QString displayStr = formatLogEntry(rank, input, true, m_rawMiCheckbox->isChecked());
+    const QString displayStr = formatLogEntry(rank, retained, true, m_rawMiCheckbox->isChecked());
     if (displayStr.isEmpty()) return;
 
     const QString filterText = m_filterEdit->text();
@@ -352,14 +378,15 @@ void GdbConsoleWidget::appendDebuggerConsoleOutput(int rank, const QString& outp
     const QString displayStr = isError
                                    ? QStringLiteral("[Rank %1 ERR] %2").arg(normRank).arg(trimmed)
                                    : QStringLiteral("[Rank %1] %2").arg(normRank).arg(trimmed);
-    m_logs.append({normRank, displayStr, false, true, isError});
+    appendRetainedLog(normRank, displayStr, false, true, isError);
+    const QString& retained = m_logs.back().text;
 
     const int selectedRank = m_rankCombo->currentData().toInt();
     if (selectedRank != -1 && rank >= 0 && selectedRank != rank) return;
 
     const QString filterText = m_filterEdit->text();
-    if (filterText.isEmpty() || displayStr.contains(filterText, Qt::CaseInsensitive)) {
-        m_pendingBatch.append(displayStr);
+    if (filterText.isEmpty() || retained.contains(filterText, Qt::CaseInsensitive)) {
+        m_pendingBatch.append(retained);
         if (m_flushTimer && !m_flushTimer->isActive()) m_flushTimer->start();
     }
 }
@@ -390,8 +417,10 @@ void GdbConsoleWidget::flushConsoleBatch() {
  */
 void GdbConsoleWidget::onClearClicked() {
     m_logs.clear();
+    m_totalLogBytes = 0;
     m_pendingBatch.clear();
     if (m_flushTimer) m_flushTimer->stop();
+    if (m_filterTimer) m_filterTimer->stop();
     m_consoleEdit->clear();
 }
 
@@ -714,7 +743,10 @@ bool GdbConsoleWidget::eventFilter(QObject* watched, QEvent* event) {
 /**
  * @brief Re-applies viewport filtering when the substring search box changes.
  */
-void GdbConsoleWidget::onFilterTextChanged(const QString& /*text*/) { applyFilter(); }
+void GdbConsoleWidget::onFilterTextChanged(const QString& /*text*/) {
+    if (m_filterTimer) m_filterTimer->start();
+    else applyFilter();
+}
 
 /**
  * @brief Re-applies viewport filtering when the target MPI rank selector changes.
@@ -727,9 +759,10 @@ void GdbConsoleWidget::onRankFilterChanged(int /*index*/) { applyFilter(); }
 void GdbConsoleWidget::onRawMiToggled(bool /*checked*/) { applyFilter(); }
 
 /**
- * @brief Replays retained logs against updated filter predicates in a single document update.
+ * @brief Replays newest retained logs (up to 5,000 matches) against active filter predicates.
  */
 void GdbConsoleWidget::applyFilter() {
+    if (m_filterTimer) m_filterTimer->stop();
     if (m_flushTimer) m_flushTimer->stop();
     m_pendingBatch.clear();
     const int selectedRank = m_rankCombo->currentData().toInt();
@@ -737,7 +770,9 @@ void GdbConsoleWidget::applyFilter() {
     const bool showRaw = m_rawMiCheckbox->isChecked();
 
     QStringList matching;
-    for (const auto& log : m_logs) {
+    matching.reserve(qMin(static_cast<int>(m_logs.size()), kMaxRenderedFilterLines));
+    for (auto it = m_logs.rbegin(); it != m_logs.rend() && matching.size() < kMaxRenderedFilterLines; ++it) {
+        const auto& log = *it;
         if (selectedRank != -1 && selectedRank != log.rank) continue;
         // Preserve formatted REPL/sanitizer lines verbatim regardless of Raw MI checkbox state.
         const QString displayStr =
@@ -747,6 +782,7 @@ void GdbConsoleWidget::applyFilter() {
             matching.append(displayStr);
         }
     }
+    std::reverse(matching.begin(), matching.end());
     m_consoleEdit->setUpdatesEnabled(false);
     m_consoleEdit->setPlainText(matching.join(QLatin1Char('\n')));
     if (QScrollBar* sb = m_consoleEdit->verticalScrollBar()) sb->setValue(sb->maximum());

@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <deque>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -39,6 +41,11 @@ class GdbConsoleWidget : public QWidget {
     Q_OBJECT
 
 public:
+    static constexpr int kMaxLogEntries = 20000;
+    static constexpr qsizetype kMaxLogBytes = 16 * 1024 * 1024;
+    static constexpr int kMaxLogLineChars = 8192;
+    static constexpr int kMaxRenderedFilterLines = 5000;
+
     /**
      * @brief Constructs the GDB console widget.
      * @param parent Optional parent widget context.
@@ -117,6 +124,12 @@ public:
     /** @brief Re-applies active ThemeManager colors to header, console viewport, popups, and prompt bar. */
     Q_INVOKABLE void reloadStyle();
 
+    /** @brief Returns the number of retained log entries in the bounded ring buffer. */
+    int retainedLogCount() const { return static_cast<int>(m_logs.size()); }
+
+    /** @brief Returns the total UTF-16 byte footprint of retained log entries. */
+    qsizetype retainedLogBytes() const { return m_totalLogBytes; }
+
 public slots:
     /**
      * @brief Appends asynchronous output received from GDB for a rank.
@@ -169,6 +182,7 @@ private slots:
     void onRawMiToggled(bool checked);
 
 private:
+    void appendRetainedLog(int rank, const QString& text, bool isInput, bool isRepl, bool isError);
     /** @brief Re-evaluates active filter constraints and updates the console edit. */
     void applyFilter();
     /** @brief Flushes coalesced pending console lines using sticky-scroll preservation. */
@@ -199,6 +213,7 @@ private:
     QLabel* m_reverseSearchLabel = nullptr;
     QListWidget* m_completionPopup = nullptr;
     class QTimer* m_flushTimer = nullptr;
+    class QTimer* m_filterTimer = nullptr;
     QStringList m_pendingBatch;
 
     QStringList m_history;
@@ -219,7 +234,8 @@ private:
         bool isRepl = false;
         bool isError = false;
     };
-    QList<LogEntry> m_logs;
+    std::deque<LogEntry> m_logs;
+    qsizetype m_totalLogBytes = 0;
 };
 
 }  // namespace gridlock::ui

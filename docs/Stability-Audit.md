@@ -2,7 +2,7 @@
 
 **Scope:** Technical stability and dependency audit of `src/`, `include/`, `meson.build`, `meson_options.txt`, and `tests/` on `master` (GridLock `v0.9.1`, reconciled through `d0c254e`).  
 **Goal:** Track fragile external boundaries, build/packaging hazards on HPC clusters, file complexity hotspots, and test coverage gaps in a single living hardening checklist.  
-**Reconciliation Status (through `41f4efa` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 11 Completed (`[x]`) | 14 Open Items (`[ ]`)** (`1 High`, `11 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 46 Completed (`[x]`) | 17 Remaining (`[ ]`)**. `3` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
+**Reconciliation Status (through `443e5ee` + Phase 1/2 Hardening):** **Phase 1: 23 Completed (`[x]`) | 0 Remaining (`[ ]`)** across Sections 3 and 4; **Phase 2 UI/UX Addendum (Section 5, 2026-11-28): 12 Completed (`[x]`) | 13 Open Items (`[ ]`)** (`1 High`, `10 Medium`, `2 Low`); **Architectural Cohesion & Directory Audit (Section 6, 2026-11-28): 12 Completed (`[x]`) | 3 Remaining (`[ ]`)** across directory layout (`4` completed, `1` open), mixed-responsibility translation units (`4` completed, `2` open), and core/UI & Meson build modularity (`4` completed, `0` open); **Totals across document: 47 Completed (`[x]`) | 16 Remaining (`[ ]`)**. `3` pre-existing C++ files remain above the `800`-line `agent.md` ceiling (down from `11` baseline files after `ClangdLspClient.cpp`, `ClangdLspNavigation.cpp`, `tests/hpc/test_coordinator.cpp`, `ProjectSettingsDialog.cpp`, `SourceCodeView.hpp`, `DisassemblyAnalysis.cpp`, `tests/ui/test_ui.cpp`, and `tests/ui/test_ui_aux.cpp` were reduced below `800` lines). Companion documentation and onboarding updates also landed (`6a55e39`, `939d867`, `e1ae09a`, `cd3a60f`: streamlined `README.md` with Beta Status callout, `remote.toml` vs. Slurm clarification, `docs/Gallery.md`, and `docs/GDB-Reference.md`).
 
 ---
 
@@ -168,16 +168,16 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ## 5. Phase 2 Deep UI/UX, Edge-Case & Scalability Audit Addendum (2026-11-28)
 
 **Baseline Audited:** `master` at `a8c8734` (read-only audit across `src/`, `include/`, `tests/`, and `meson.build`).  
-**Summary:** **11 Completed (`[x]`) | 14 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **11 Medium**, **2 Low**).
+**Summary:** **12 Completed (`[x]`) | 13 Open Findings (`[ ]`)** across 5 subsystem categories (**1 High**, **10 Medium**, **2 Low**).
 
 | Category | High | Medium | Low | Total Open (`[ ]`) |
 | :--- | :---: | :---: | :---: | :---: |
 | **5.1 Toolbar & Action Persistence** | 1 | 2 | 2 | **5** |
 | **5.2 Docks, Tabs & Focus** | 0 | 4 | 0 | **4** |
 | **5.3 Dialogs & GUI-Thread Blocking** | 0 | 2 | 0 | **2** |
-| **5.4 High-Rank UI Performance & Theme Polish** | 0 | 2 | 0 | **2** |
+| **5.4 High-Rank UI Performance & Theme Polish** | 0 | 1 | 0 | **1** |
 | **5.5 Core Lifecycle & File Size Watchlist** | 0 | 1 | 0 | **1** |
-| **Total** | **1** | **11** | **2** | **14** |
+| **Total** | **1** | **10** | **2** | **13** |
 
 ---
 
@@ -297,11 +297,9 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
   - Removed hardcoded dark hex overrides (`#16181d`, `#21252b`, `#1e222a`, `#d7dae0`) across `MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget` (`DocsetViewerWidget` / `ManPageViewerWidget`), and `MainWindow::harmonizeBottomConsoleTabs()`, resolving dynamic header/canvas/cell/badge colors from `ThemeManager::paletteForTheme(ThemeManager::instance().activeThemeId())`.
   - Exposed `Q_INVOKABLE void reloadStyle()` on `MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget`, and `MemoryProfilerWidget` (wired into `MainWindow::propagateThemeToAllWidgets()`), verified for `>= 4.5:1` light-theme contrast by `TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle`.
 
-- [ ] **[Medium] Cap unbounded `GdbConsoleWidget::m_logs` retention and debounce full-history filter rebuilds**:
-  - **Locations:** `src/ui/GdbConsoleWidget.hpp:218`, `src/ui/GdbConsoleWidget.cpp:274-338`, `src/ui/GdbConsoleWidget.cpp:690-727`.
-  - **Symptom & Reproduction:** Over a long multi-rank GDB session (even with `Raw MI` unchecked), `GdbConsoleWidget` retains every raw MI line across all ranks (including multi-MB `-data-read-memory-bytes` hex dumps) in `QList<LogEntry> m_logs`, consuming hundreds of MB and freezing the UI on every keystroke in `#gdbConsoleFilterEdit`.
-  - **Root Cause:** `m_consoleEdit->setMaximumBlockCount(5000)` bounds only the rendered document, while `m_logs` has zero entry-count or byte cap and `applyFilter()` scans all of `m_logs` synchronously per keystroke.
-  - **Remediation Plan:** Bound `m_logs` as a ring buffer (e.g., `20,000` entries / `16 MiB`, truncating internal MI lines `> 8 KiB`), debounce `m_filterEdit` (`120 ms`), and cap `applyFilter()` output to the newest `5,000` matching lines.
+- [x] **[Medium] Cap unbounded `GdbConsoleWidget::m_logs` retention and debounce full-history filter rebuilds** (Completed):
+  - Replaced `QList<LogEntry>` with a bounded `std::deque<LogEntry>` ring buffer in `GdbConsoleWidget` (`src/ui/GdbConsoleWidget.{hpp,cpp}`) enforcing `20,000` entries and `16 MiB` total UTF-16 byte caps, truncating internal MI lines over `8,192` chars with `... [truncated]`.
+  - Debounced `#gdbConsoleFilterEdit` on a `120 ms` single-shot `QTimer` scanning backward to render at most the newest `5,000` matching lines inside `setUpdatesEnabled(false/true)`, verified by `TestMainWindowUI::testGdbConsoleRingBufferCapAndDebouncedFilter`.
 
 - [ ] **[Medium] Offload 256-rank `/proc/<pid>/smaps` + `addr2line` profiling off the GUI thread, cap `ArrayPlotCanvas` rank legends, and fix 2D Fortran/Z-slice hover indexing**:
   - **Locations:** `src/ui/views/MemoryProfilerChart.cpp:261-277`, `src/ui/views/MemoryProfilerWidget.cpp:344-405,434-442`, `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:612-655,696`, `src/core/models/VariableTreeModel.cpp:171-189,604,645,711,763`.

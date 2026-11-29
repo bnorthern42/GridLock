@@ -261,5 +261,8 @@ private slots:
 
     /** @brief Verifies light-theme contrast (>= 4.5:1) in MpiNetworkLogWidget and Q_INVOKABLE reloadStyle() across console/manual/profiler widgets. */
     void testLightThemeContrastAndConsoleReloadStyle();
+
+    /** @brief Verifies GdbConsoleWidget ring-buffer caps (20,000 entries / 16 MiB / 8 KiB truncation) and 120 ms debounced 5,000-line filter rendering. */
+    void testGdbConsoleRingBufferCapAndDebouncedFilter();
 };
 

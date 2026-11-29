@@ -242,10 +242,10 @@ void TestMainWindowUI::testGdbConsoleFiltering() {
     rankCombo->setCurrentIndex(2);
     QCOMPARE(consoleEdit->toPlainText(), QString("Segfault encountered"));
 
-    // Filter back to all ranks with text filter.
+    // Filter back to all ranks with debounced text filter.
     rankCombo->setCurrentIndex(0);
     filterEdit->setText("Variable");
-    QCOMPARE(consoleEdit->toPlainText(), QString("Variable x = 5"));
+    QTRY_COMPARE_WITH_TIMEOUT(consoleEdit->toPlainText(), QString("Variable x = 5"), 500);
 }
 
 /**
@@ -742,6 +742,35 @@ void TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle() {
         }
     }
     tm.applyTheme(origTheme.isEmpty() ? QStringLiteral("gridlock_slate") : origTheme, false);
+}
+
+void TestMainWindowUI::testGdbConsoleRingBufferCapAndDebouncedFilter() {
+    gridlock::ui::GdbConsoleWidget console;
+    console.resetRanks(2);
+    auto* edit = console.findChild<QPlainTextEdit*>(QStringLiteral("gdbConsoleViewport"));
+    auto* filterEdit = console.findChild<QLineEdit*>(QStringLiteral("gdbConsoleFilterEdit"));
+    QVERIFY(edit && filterEdit);
+    // Ingest an oversized 64 KiB MI payload plus 25,000 MI console lines.
+    const QString hugePayload = QStringLiteral("~\"") + QString(65536, QLatin1Char('A')) + QStringLiteral("\"");
+    console.appendGdbOutput(0, hugePayload);
+    QVERIFY(console.retainedLogBytes() <= gridlock::ui::GdbConsoleWidget::kMaxLogBytes);
+    QVERIFY(console.retainedLogBytes() < 20000);
+    for (int i = 0; i < 25000; ++i) {
+        console.appendGdbOutput(i % 2, QStringLiteral("~\"trace_line_%1\\n\"").arg(i));
+    }
+    QVERIFY(console.retainedLogCount() <= gridlock::ui::GdbConsoleWidget::kMaxLogEntries);
+    QCOMPARE(console.retainedLogCount(), gridlock::ui::GdbConsoleWidget::kMaxLogEntries);
+    QVERIFY(console.retainedLogBytes() <= gridlock::ui::GdbConsoleWidget::kMaxLogBytes);
+    // Oversized line injected at the tail is truncated cleanly to <= 8 KiB + suffix.
+    console.appendGdbOutput(0, hugePayload);
+    filterEdit->setText(QStringLiteral("[truncated]"));
+    QTRY_VERIFY_WITH_TIMEOUT(edit->toPlainText().contains(QStringLiteral("... [truncated]")), 600);
+    // Broad filter matching 20,000 entries renders at most 5,000 newest matching lines.
+    filterEdit->setText(QStringLiteral("trace_line_"));
+    QTRY_VERIFY_WITH_TIMEOUT(edit->document()->blockCount() > 0 &&
+                             edit->toPlainText().contains(QStringLiteral("trace_line_24999")), 600);
+    QVERIFY(edit->document()->blockCount() <= gridlock::ui::GdbConsoleWidget::kMaxRenderedFilterLines);
+    QCOMPARE(edit->document()->blockCount(), gridlock::ui::GdbConsoleWidget::kMaxRenderedFilterLines);
 }
 
 QTEST_MAIN(TestMainWindowUI)

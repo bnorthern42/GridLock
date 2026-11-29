@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Bound `GdbConsoleWidget` Log Ring Buffer & Debounce Filter Rebuilds (`GdbConsoleWidget`, `tests/ui/test_ui.cpp`, `docs/Stability-Audit.md`)**:
+  - Replaced unbounded `GdbConsoleWidget::m_logs` with a `std::deque<LogEntry>` ring buffer capped at `20,000` entries and `16 MiB` total footprint, truncating individual stored MI lines longer than `8,192` characters with `... [truncated]`.
+  - Debounced `#gdbConsoleFilterEdit` on a `120 ms` single-shot `QTimer` and updated `applyFilter()` to scan backward and render at most the newest `5,000` matching lines inside `setUpdatesEnabled(false/true)`.
+  - Added headless UI regression test `TestMainWindowUI::testGdbConsoleRingBufferCapAndDebouncedFilter`.
 - **Resolve Light-Theme Contrast & Add `Q_INVOKABLE reloadStyle()` Across Console/Manual/Profiler Widgets (`MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget`, `MemoryProfilerWidget`, `MainWindowCohesion.cpp`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui.cpp`, `docs/Stability-Audit.md`)**:
   - Removed hardcoded dark-slate `#16181d` / `#21252b` / `#1e222a` / `#d7dae0` widget stylesheets and resolved header, viewport, badge, and table cell colors dynamically from `ThemeManager::paletteForTheme(...)` so light themes (`daylight_light`, `catppuccin_latte`, `solarized_light`, `one_light`) maintain `>= 4.5:1` readability.
   - Exposed `Q_INVOKABLE void reloadStyle()` on `MpiNetworkLogWidget`, `MpiDiagnosticsWidget`, `GdbConsoleWidget`, `ExpressionEvaluatorWidget`, `ReferenceManualWidget` (`DocsetViewerWidget` / `ManPageViewerWidget`), and `MemoryProfilerWidget`, and wired bottom-console style propagation in `MainWindow::propagateThemeToAllWidgets()`.
