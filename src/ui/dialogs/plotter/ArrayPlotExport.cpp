@@ -254,6 +254,7 @@ void ArrayPlotDialog::clearScalarHistory() {
                           m_rankScalarHistories, m_rankOverlays, m_rows, m_cols, m_depth};
         m_hasUndoSnapshot = true;
         if (m_undoClearBtn) m_undoClearBtn->setEnabled(true);
+        if (m_undoClearAction) m_undoClearAction->setEnabled(true);
     }
     m_scalarHistory.clear();
     m_rankScalarHistories.clear();
@@ -273,6 +274,7 @@ bool ArrayPlotDialog::undoClearHistory() {
     const PlotUndoSnapshot snap = std::move(m_undoSnapshot);
     m_hasUndoSnapshot = false;
     if (m_undoClearBtn) m_undoClearBtn->setEnabled(false);
+    if (m_undoClearAction) m_undoClearAction->setEnabled(false);
     m_scalarHistory = snap.scalarHistory; m_rankScalarHistories = snap.rankScalarHistories;
     m_currentSamples = snap.currentSamples; m_previousSamples = snap.previousSamples;
     m_complexPairs = snap.complexPairs; m_rankOverlays = snap.rankOverlays;

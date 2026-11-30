@@ -379,9 +379,7 @@ void MainWindow::propagateThemeToAllWidgets() {
     tb->setUsesScrollButtons(false); tb->setElideMode(Qt::ElideNone); tb->setExpanding(false);
     if (tb->parentWidget() == this) tb->setStyleSheet(dockTabStyle);
   }
-  if (auto* vh = m_variablesDockWidget ? m_variablesDockWidget->findChild<QWidget*>(QStringLiteral("variablesHeaderBar")) : nullptr) {
-    vh->setStyleSheet(QStringLiteral("#variablesHeaderBar { background-color: %1; border-bottom: 1px solid %2; } #variablesHeaderBar QLabel { color: %3; font-size: 12px; font-weight: 600; }").arg(pal.headerHex, pal.borderHex, pal.textHex));
-  }
+  if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();
   if (m_callStackDockWidget) m_callStackDockWidget->reloadStyle();
   if (m_memView) m_memView->reloadStyle();
   if (m_differentialGrid) m_differentialGrid->reloadStyle();

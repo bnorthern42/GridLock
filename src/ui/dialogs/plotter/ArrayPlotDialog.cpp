@@ -12,10 +12,12 @@
 #include <utility>
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QMenu>
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -128,8 +130,10 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_resetZoomBtn = makeBtn(QStringLiteral("Reset Zoom"), QStringLiteral("arrayPlotResetZoomBtn"));
     m_resetZoomBtn->setEnabled(false);
     m_clearHistoryBtn = makeBtn(QStringLiteral("Clear History"), QStringLiteral("arrayPlotClearHistoryBtn"));
+    m_clearHistoryBtn->hide();
     m_undoClearBtn = makeBtn(QStringLiteral("Undo Clear"), QStringLiteral("arrayPlotUndoClearBtn"));
     m_undoClearBtn->setEnabled(false);
+    m_undoClearBtn->hide();
 
     sliceRow->addWidget(new QLabel(QStringLiteral("Ny:"), this)); sliceRow->addWidget(m_rowsSpin);
     sliceRow->addWidget(new QLabel(QStringLiteral("Nx:"), this)); sliceRow->addWidget(m_colsSpin);
@@ -160,16 +164,43 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_autoRefreshCheck->setChecked(true);
 
     m_exportCsvBtn = makeBtn(QStringLiteral("Export CSV"), QStringLiteral("arrayPlotExportCsvBtn"));
+    m_exportCsvBtn->hide();
     m_savePngBtn = makeBtn(QStringLiteral("Save PNG"), QStringLiteral("arrayPlotSavePngBtn"));
+    m_savePngBtn->hide();
     m_gnuplotBtn = makeBtn(QStringLiteral("Open in gnuplot"), QStringLiteral("arrayPlotGnuplotBtn"));
+    m_gnuplotBtn->hide();
+
+    m_actionsExportBtn = makeBtn(QStringLiteral("Actions / Export"), QStringLiteral("arrayPlotActionsExportBtn"));
+    auto* actionsMenu = new QMenu(m_actionsExportBtn);
+    actionsMenu->setObjectName(QStringLiteral("arrayPlotActionsExportMenu"));
+    actionsMenu->addAction(QStringLiteral("Clear History"), this, [this]() { clearScalarHistory(); });
+    m_undoClearAction = actionsMenu->addAction(QStringLiteral("Undo Clear"), this, [this]() { undoClearHistory(); });
+    m_undoClearAction->setEnabled(false);
+    actionsMenu->addSeparator();
+    actionsMenu->addAction(QStringLiteral("Export CSV..."), this, [this]() { if (m_exportCsvBtn) m_exportCsvBtn->click(); });
+    actionsMenu->addAction(QStringLiteral("Save PNG..."), this, [this]() { if (m_savePngBtn) m_savePngBtn->click(); });
+    actionsMenu->addAction(QStringLiteral("Open in gnuplot"), this, [this]() { openInGnuplot(); });
+    m_actionsExportBtn->setMenu(actionsMenu);
+
+    for (QPushButton* btn : {m_chartViewBtn, m_tableViewBtn, m_resetZoomBtn, m_actionsExportBtn}) {
+        if (!btn) continue;
+        btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+        const int extra = btn->menu() ? 34 : 20;
+        btn->setMinimumWidth(btn->fontMetrics().horizontalAdvance(btn->text()) + extra);
+    }
+    for (QCheckBox* chk : {m_overlayRanksCheck, m_autoRefreshCheck}) {
+        if (!chk) continue;
+        chk->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+        chk->setMinimumWidth(chk->fontMetrics().horizontalAdvance(chk->text()) + 28);
+    }
 
     rankRow->addWidget(m_chartViewBtn); rankRow->addWidget(m_tableViewBtn);
     rankRow->addWidget(m_rankCombo); rankRow->addWidget(m_overlayRanksCheck);
     rankRow->addWidget(new QLabel(QStringLiteral("Ranks:"), this)); rankRow->addWidget(m_rankSubsetEdit);
     rankRow->addWidget(m_autoRefreshCheck);
-    rankRow->addWidget(m_resetZoomBtn); rankRow->addWidget(m_clearHistoryBtn); rankRow->addWidget(m_undoClearBtn);
+    rankRow->addWidget(m_resetZoomBtn);
     rankRow->addStretch(1);
-    rankRow->addWidget(m_exportCsvBtn); rankRow->addWidget(m_savePngBtn); rankRow->addWidget(m_gnuplotBtn);
+    rankRow->addWidget(m_actionsExportBtn);
     root->addLayout(rankRow);
 
     // Central stacked view: [0] = ArrayPlotCanvas, [1] = virtualized TensorSliceTableModel QTableView.
@@ -201,8 +232,9 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_languageBadge->setStyleSheet(QStringLiteral(
         "QLabel#arrayPlotLanguageBadge { padding: 1px 6px; border-radius: 3px; font-weight: 600; "
         "background-color: rgba(56, 189, 248, 0.16); color: #38bdf8; }"));
-    m_hoverLabel = new QLabel(QStringLiteral("Drag to zoom, double-click to reset, hover to inspect values"), this);
+    m_hoverLabel = new QLabel(QStringLiteral("Drag: zoom | Dbl-click: reset | Hover: inspect"), this);
     m_hoverLabel->setObjectName(QStringLiteral("arrayPlotHoverLabel"));
+    m_statsLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     footerRow->addWidget(m_statsLabel, 1);
     footerRow->addWidget(m_languageBadge);
     footerRow->addWidget(m_hoverLabel);

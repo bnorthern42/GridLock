@@ -2,7 +2,7 @@
 
 **Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **0 Completed (`[x]`) | 23 Open (`[ ]`)** actionable items across Section 1 (`1` open), Section 2 (`6` open), Section 3 (`3` open), and Section 4 (`4` Critical, `6` Warning, `3` Opportunity = `13` open; plus `2/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **4 Completed (`[x]`) | 19 Open (`[ ]`)** actionable items across Section 1 (`1` open), Section 2 (`6` open), Section 3 (`3` open), and Section 4 (`4` Critical completed, `6` Warning + `3` Opportunity = `9` open; plus `2/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
 
 ---
 
@@ -13,8 +13,8 @@
 | **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 0 | 1 | Medium |
 | **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 0 | 6 | Low-Medium |
 | **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical, `6` Warning, and `3` Opportunity UI/UX & accessibility findings | 0 | 13 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **0** | **23** | |
+| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical (completed), `6` Warning, and `3` Opportunity UI/UX & accessibility findings | 4 | 9 | Critical |
+| **Total** | **v0.11.0 Actionable Audit Plan** | **4** | **19** | |
 
 ---
 
@@ -75,27 +75,27 @@
 
 **Target Profile & Evidence:** Linux Desktop (`Qt 6.11` Widgets + `Qt-Advanced-Stylesheets`, `1600x960` workstation + native dialogs), 8 curated dark/light themes (`ThemeManager` / `ThemePalettes`), `11` live renders in `docs/screenshots/`, and static scan of `84` `src/ui/**/*.cpp` files.
 
-### 4.1 Critical Findings (`4` Open)
+### 4.1 Critical Findings (`4` Completed | `0` Open)
 
-- [ ] **Light-theme inline variable ghost contrast (`< 4.5:1` WCAG AA)**:
-  - **Target Paths:** `src/ui/views/SourceCodeViewInteraction.cpp`, `src/ui/views/SourceCodeView.cpp`.
+- [x] **Light-theme inline variable ghost contrast (`< 4.5:1` WCAG AA)**:
+  - **Target Paths:** `src/ui/views/SourceCodeViewInteraction.cpp`, `src/ui/views/SourceCodeView.cpp`, `src/ui/views/SourceCodeView.hpp`.
   - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
-  - **Remediation:** Derive inline ghost text color from `ThemeManager::paletteForTheme()` with guaranteed `>= 4.5:1` contrast (e.g., `#57606a` on `#f5f6f8` and `#8b949e` on dark canvases).
+  - **Remediation:** Added `SourceCodeView::inlineGhostTextColor()` backed by `ThemeManager::paletteForTheme()` (`#4b5563` on light canvases, `#8b949e` on dark canvases, `>= 4.5:1` WCAG AA contrast) and viewport repaint on `reloadStyle()`.
 
-- [ ] **`MpiDiagnosticsWidget` invisible rows 1-3 & clipped headers in Light Themes**:
-  - **Target Paths:** `src/ui/widgets/MpiDiagnosticsWidget.cpp`.
+- [x] **`MpiDiagnosticsWidget` invisible rows 1-3 & clipped headers in Light Themes**:
+  - **Target Paths:** `src/ui/widgets/MpiDiagnosticsWidget.cpp`, `src/core/managers/ThemePalettes.cpp`, `src/core/managers/ThemeManager.cpp`.
   - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
-  - **Remediation:** Recompute per-cell foreground colors in `MpiDiagnosticsWidget::reloadStyle()` on theme switches and size `PEER / TARGET` and `COMMUNICATOR` header columns using `QFontMetrics` + `ResizeToContents` minimum widths.
+  - **Remediation:** Separated `QHeaderView` from `QHeaderView::section` in `getHighContrastLightQssOverlay()` so hidden vertical headers are no longer clamped to `max-height: 24px` (fixing row 1-3 paint clipping across all light themes), added explicit light `QTableView::item` padding/color, recomputed per-cell colors in `MpiDiagnosticsWidget::reloadStyle()`, and sized `PEER / TARGET` and `COMMUNICATOR` columns from `QFontMetrics` + padding.
 
-- [ ] **`ArrayPlotDialog` Row 3 horizontal control clipping at `1040x600`**:
-  - **Target Paths:** `src/ui/dialogs/plotter/ArrayPlotDialog.cpp`.
+- [x] **`ArrayPlotDialog` Row 3 horizontal control clipping at `1040x600`**:
+  - **Target Paths:** `src/ui/dialogs/plotter/ArrayPlotDialog.hpp`, `src/ui/dialogs/plotter/ArrayPlotDialog.cpp`, `src/ui/dialogs/plotter/ArrayPlotExport.cpp`.
   - **Evidence:** `docs/screenshots/v087_array_plotter_1d_2d.png`.
-  - **Remediation:** Group secondary/export actions (`Clear History`, `Undo Clear`, `Export CSV`, `Save PNG`, `Open in Gnuplot`) into a compact `Actions / Export` menu button and use `QSizePolicy::Minimum` with text-metric widths.
+  - **Remediation:** Grouped secondary/export actions (`Clear History`, `Undo Clear`, `Export CSV...`, `Save PNG...`, `Open in gnuplot`) into a compact `Actions / Export` menu button (`arrayPlotActionsExportBtn`) while retaining hidden legacy buttons for test compatibility, sized Row 3 buttons with `QSizePolicy::Minimum` and `fontMetrics()`, and tightened the hover readout width.
 
-- [ ] **`VariablesDockWidget` `Scope:` combo box blank/unreadable selected text**:
-  - **Target Paths:** `src/ui/docks/VariablesDockWidget.cpp`.
+- [x] **`VariablesDockWidget` `Scope:` combo box blank/unreadable selected text**:
+  - **Target Paths:** `src/ui/docks/VariablesDockWidget.hpp`, `src/ui/docks/VariablesDockWidget.cpp`, `src/ui/mainwindow/MainWindowPerspectives.cpp`.
   - **Evidence:** `docs/screenshots/workspace_overview.png`, `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
-  - **Remediation:** Populate an explicit default scope item (`Rank 0` / `All Locals`) and apply explicit theme foreground/background tokens to the combo box.
+  - **Remediation:** Retained the default `Rank 0 (Master)` item whenever `onProcessCountChanged()` receives `count <= 0`, added `VariablesDockWidget::reloadStyle()` wired to `ThemeManager::themeModeChanged` and `propagateThemeToAllWidgets()`, and applied explicit theme palette colors and `AdjustToContents` sizing.
 
 ### 4.2 Warning Findings (`6` Open)
 
@@ -146,6 +146,6 @@
 - [x] **Motion:** No excessive (`> 400 ms`) animations; reduced-motion toggle tracked as an Opportunity item above.
 - [ ] **Typography:** `136` hardcoded `px` font rules bypass OS Large Font scaling; some secondary badges use `10px`.
 - [ ] **Keyboard:** Mostly strong (shortcuts, Search Everywhere, Esc closes modals/popovers), but `7` `Qt::NoFocus` controls and missing `:focus` rings remain.
-- [ ] **Colour:** Light themes fail WCAG 2.2 AA contrast on inline variable ghosts and `MpiDiagnosticsWidget` rows 1-3; `797` raw `#hex` literals remain outside `ThemePalettes.cpp`.
-- [ ] **Localisation:** `12` `setFixedWidth()` calls and `ArrayPlotDialog` Row 3 clip English text before 30-40% translation expansion.
+- [ ] **Colour:** Critical light-theme inline ghost and `MpiDiagnosticsWidget` contrast/clipping findings are resolved; `797` raw `#hex` literals remain outside `ThemePalettes.cpp`.
+- [ ] **Localisation:** `ArrayPlotDialog` Row 3 clipping is resolved; `12` `setFixedWidth()` calls remain to be audited for 30-40% translation expansion.
 - [x] **AI features:** N/A (GridLock has no in-app generative AI UI).

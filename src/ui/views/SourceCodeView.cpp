@@ -182,6 +182,7 @@ void SourceCodeView::reloadStyle() {
     updateTabStopDistance();
     if (m_highlighter && !m_largeFileMode) m_highlighter->reloadPalette();
     highlightCurrentLine(); updateLineNumberAreaWidth(0); if (m_lineNumberArea) m_lineNumberArea->update();
+    if (viewport()) viewport()->update();
 }
 
 void SourceCodeView::setTabWidth(int spaces) {

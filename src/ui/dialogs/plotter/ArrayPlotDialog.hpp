@@ -12,6 +12,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCompleter>
+#include <QAction>
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -416,6 +417,8 @@ private:
     QPushButton* m_exportCsvBtn = nullptr;
     QPushButton* m_savePngBtn = nullptr;
     QPushButton* m_gnuplotBtn = nullptr;
+    QPushButton* m_actionsExportBtn = nullptr;
+    QAction* m_undoClearAction = nullptr;
     QPushButton* m_closeBtn = nullptr;
 
     QStackedWidget* m_viewStack = nullptr;

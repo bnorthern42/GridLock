@@ -90,6 +90,9 @@ public:
     /** @brief Returns the most recent full-value text shown in the `Inspect Full Value...` popover. */
     QString lastInspectedFullValue() const { return m_lastInspectedFullValue; }
 
+    /** @brief Re-applies active ThemeManager colors to the Scope header bar, combo box, and search edit. */
+    Q_INVOKABLE void reloadStyle();
+
 signals:
     /** @brief Emitted whenever `setCoordinator` attaches or clears the active backend coordinator. */
     void coordinatorBound(::IBackendCoordinator* coordinator);

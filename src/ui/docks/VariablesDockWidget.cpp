@@ -149,6 +149,29 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
     emit coordinatorBound(m_coordinator.data());
 }
 
+void VariablesDockWidget::reloadStyle() {
+    const auto pal = gridlock::core::ThemeManager::paletteForTheme(
+        gridlock::core::ThemeManager::instance().activeThemeId());
+    if (QWidget* headerBar = findChild<QWidget*>(QStringLiteral("variablesHeaderBar"))) {
+        headerBar->setStyleSheet(QStringLiteral(
+            "#variablesHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
+            "#variablesHeaderBar QLabel { color: %3; font-size: 11px; font-weight: 600; }"
+            "QComboBox#variablesRankSelector { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-size: 11px; }"
+            "QComboBox#variablesRankSelector QAbstractItemView { background-color: %4; color: %3; selection-background-color: %5; selection-color: #ffffff; border: 1px solid %2; }"
+            "QLineEdit#variableSearchEdit { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-size: 11px; }")
+                                     .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));
+    }
+    if (m_rankSelector) {
+        QPalette cp = m_rankSelector->palette();
+        cp.setColor(QPalette::Button, QColor(pal.canvasHex));
+        cp.setColor(QPalette::Base, QColor(pal.canvasHex));
+        cp.setColor(QPalette::ButtonText, QColor(pal.textHex));
+        cp.setColor(QPalette::Text, QColor(pal.textHex));
+        cp.setColor(QPalette::WindowText, QColor(pal.textHex));
+        m_rankSelector->setPalette(cp);
+    }
+}
+
 void VariablesDockWidget::clear() {
     m_lastRankStates.clear();
     if (m_model) m_model->clear();
@@ -166,9 +189,6 @@ void VariablesDockWidget::setupUi() {
     QWidget* headerBar = new QWidget(this);
     headerBar->setObjectName(QStringLiteral("variablesHeaderBar"));
     headerBar->setFixedHeight(26);
-    headerBar->setStyleSheet(QStringLiteral(
-        "#variablesHeaderBar { background: #21252b; border-bottom: 1px solid #2c313a; }"
-        "#variablesHeaderBar QLabel { color: #abb2bf; font-size: 11px; font-weight: 600; }"));
 
     QHBoxLayout* topBar = new QHBoxLayout(headerBar);
     topBar->setContentsMargins(6, 2, 6, 2);
@@ -178,7 +198,10 @@ void VariablesDockWidget::setupUi() {
     m_rankSelector = new QComboBox(headerBar);
     m_rankSelector->setObjectName(QStringLiteral("variablesRankSelector"));
     m_rankSelector->setFixedHeight(22);
+    m_rankSelector->setMinimumWidth(118);
+    m_rankSelector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     m_rankSelector->addItem(QStringLiteral("Rank 0 (Master)"), 0);
+    m_rankSelector->setCurrentIndex(0);
 
     m_searchEdit = new QLineEdit(headerBar);
     m_searchEdit->setObjectName(QStringLiteral("variableSearchEdit"));
@@ -190,6 +213,9 @@ void VariablesDockWidget::setupUi() {
     topBar->addWidget(m_rankSelector, 0);
     topBar->addWidget(m_searchEdit, 1);
     layout->addWidget(headerBar);
+    reloadStyle();
+    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+            this, [this](bool) { reloadStyle(); });
 
     // Configure recursive filter/sort proxy wrapping the source VariableTreeModel.
     m_proxyModel = new VariableFilterProxyModel(this);
@@ -505,15 +531,14 @@ void VariablesDockWidget::onProcessCountChanged() {
     {
         QSignalBlocker sb(m_rankSelector);
         m_rankSelector->clear();
-        for (int i = 0; i < count; ++i) {
+        const int itemCount = qMax(1, count);
+        for (int i = 0; i < itemCount; ++i) {
             m_rankSelector->addItem(i == 0 ? QStringLiteral("Rank 0 (Master)") : QStringLiteral("Rank %1").arg(i), i);
         }
-        if (count > 0) {
-            m_rankSelector->setVisible(count > 1);
-            if (auto* sl = findChild<QLabel*>(QStringLiteral("variablesScopeLabel"))) sl->setVisible(count > 1);
-            const int idx = m_rankSelector->findData(target);
-            if (idx >= 0) m_rankSelector->setCurrentIndex(idx);
-        }
+        m_rankSelector->setVisible(count != 1);
+        if (auto* sl = findChild<QLabel*>(QStringLiteral("variablesScopeLabel"))) sl->setVisible(count != 1);
+        const int idx = m_rankSelector->findData(target);
+        m_rankSelector->setCurrentIndex(idx >= 0 ? idx : 0);
     }
     if (count > 0) {
         m_currentRankId = target;

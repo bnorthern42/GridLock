@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Critical `qt-ui-design` UX & WCAG 2.2 Accessibility Fixes (`SourceCodeView*.{hpp,cpp}`, `MpiDiagnosticsWidget.cpp`, `ThemePalettes.cpp`, `ThemeManager.cpp`, `ArrayPlotDialog.{hpp,cpp}`, `ArrayPlotExport.cpp`, `VariablesDockWidget.{hpp,cpp}`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`, `docs/screenshots/`)**:
+  - Derived inline variable ghost annotation colors in `SourceCodeView::inlineGhostTextColor()` from `ThemeManager::paletteForTheme()` (`#4b5563` on light canvases, `#8b949e` on dark canvases) to achieve `>= 4.5:1` WCAG 2.2 AA contrast across all curated light and dark themes.
+  - Fixed light-theme `QTableView`/`QTableWidget` row clipping in `ThemePalettes.cpp` by separating `QHeaderView` from `QHeaderView::section` so hidden vertical headers are not clamped to `max-height: 24px`, refreshed per-cell foreground/background colors in `MpiDiagnosticsWidget::reloadStyle()`, and sized `PEER / TARGET` and `COMMUNICATOR` header columns from `QFontMetrics`.
+  - Eliminated horizontal Row 3 control clipping in `ArrayPlotDialog` at `1040x600` by grouping `Clear History`, `Undo Clear`, `Export CSV...`, `Save PNG...`, and `Open in gnuplot` into a compact `Actions / Export` menu button (`arrayPlotActionsExportBtn`) with `QSizePolicy::Minimum` sizing.
+  - Added `VariablesDockWidget::reloadStyle()`, wired theme propagation in `MainWindow::propagateThemeToAllWidgets()`, and preserved the default `Rank 0 (Master)` scope item in `onProcessCountChanged()` when no live ranks are attached.
+  - Added automated WCAG contrast, rendered pixel visibility, and geometry assertions in `TestMainWindowUI::testDocksDialogsStateAndConsoleSync`, and regenerated the affected documentation screenshots in `docs/screenshots/`.
+
 ## [0.10.0] - 2026-11-29
 
 ### Added

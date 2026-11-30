@@ -257,6 +257,8 @@ public:
     void clearInlineVariableValues();
     /** @brief Builds the deduplicated `// name = val, ...` ghost string for oneBasedLine (empty if disabled/none). */
     QString inlineGhostTextForLine(int oneBasedLine) const;
+    /** @brief Returns the active theme's WCAG AA (>= 4.5:1) foreground color for inline variable ghost annotations. */
+    static QColor inlineGhostTextColor();
 
     /**
      * @brief Returns the active C/C++ boolean condition attached to a 1-based breakpoint line.

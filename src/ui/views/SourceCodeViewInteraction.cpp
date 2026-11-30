@@ -15,6 +15,7 @@
 #include <QtWidgets>
 
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 
@@ -395,6 +396,12 @@ QString SourceCodeView::inlineGhostTextForLine(int oneBasedLine) const {
 }
 
 /** @brief Renders the editor viewport, PC drag drop-line indicator, and italic inline variable ghost values. */
+QColor SourceCodeView::inlineGhostTextColor() {
+    const auto pal = gridlock::core::ThemeManager::paletteForTheme(
+        gridlock::core::ThemeManager::instance().activeThemeId());
+    return pal.isDark ? QColor(QStringLiteral("#8b949e")) : QColor(QStringLiteral("#4b5563"));
+}
+
 void SourceCodeView::paintEvent(QPaintEvent* event) {
     QPlainTextEdit::paintEvent(event);
     if (m_draggingExecutionPc && m_dragTargetLine > 0) {
@@ -409,7 +416,7 @@ void SourceCodeView::paintEvent(QPaintEvent* event) {
     QPainter painter(viewport()); painter.setRenderHint(QPainter::Antialiasing, true);
     QFont ghostFont = font(); ghostFont.setItalic(true);
     QFont badgeFont = font(); badgeFont.setBold(true); badgeFont.setPointSize(qMax(8, font().pointSize() - 1));
-    QColor ghostColor(gridlock::core::ConfigManager::instance().getSourceText()); ghostColor.setAlpha(140);
+    const QColor ghostColor = inlineGhostTextColor();
     const QFontMetrics fm(font()), bfm(badgeFont); QTextBlock block = firstVisibleBlock(); const int vpBottom = viewport()->rect().bottom();
     while (block.isValid()) {
         const QRectF geom = blockBoundingGeometry(block).translated(contentOffset());

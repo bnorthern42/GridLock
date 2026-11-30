@@ -6,6 +6,10 @@
 
 #include "test_ui.hpp"
 
+#include <cmath>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHeaderView>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -17,8 +21,11 @@
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/GdbConsoleWidget.hpp"
+#include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
+#include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/views/RegisterView.hpp"
+#include "ui/views/SourceCodeView.hpp"
 #include "ui/widgets/ExpressionEvaluatorWidget.hpp"
 
 #define private public
@@ -152,5 +159,107 @@ void TestMainWindowUI::testDocksDialogsStateAndConsoleSync() {
         QVERIFY(timer && clearBtn && timer->isActive());
         clearBtn->click();
         QVERIFY(!timer->isActive());
+    }
+
+    // 7. WCAG 2.2 AA contrast & layout geometry assertions for the 4 Critical qt-ui-design fixes.
+    {
+        auto relLum = [](const QColor& c) -> double {
+            auto lin = [](double v) { return (v <= 0.03928) ? (v / 12.92) : std::pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+        };
+        auto contrastRatio = [&](const QColor& a, const QColor& b) -> double {
+            const double la = relLum(a), lb = relLum(b);
+            return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+        };
+
+        auto& tm = gridlock::core::ThemeManager::instance();
+        const QString savedTheme = tm.activeThemeId();
+
+        // 7a. Inline ghost color contrast >= 4.5:1 in daylight_light and catppuccin_latte.
+        for (const QString& lightId : {QStringLiteral("daylight_light"), QStringLiteral("catppuccin_latte")}) {
+            tm.applyTheme(lightId, false);
+            const auto pal = tm.paletteForTheme(lightId);
+            const QColor ghostFg = gridlock::ui::SourceCodeView::inlineGhostTextColor();
+            const double cr = contrastRatio(ghostFg, QColor(pal.canvasHex));
+            QVERIFY2(cr >= 4.5, qPrintable(QStringLiteral("%1 ghost contrast=%2").arg(lightId).arg(cr, 0, 'f', 2)));
+        }
+
+        // 7b. MpiDiagnosticsWidget rows 0..3 >= 4.5:1 contrast in daylight_light & unclipped headers.
+        tm.applyTheme(QStringLiteral("daylight_light"), false);
+        {
+            gridlock::ui::MpiDiagnosticsWidget mpi;
+            mpi.resize(1200, 320);
+            mpi.show();
+            mpi.populateDefaultRankTelemetry();
+            mpi.reloadStyle();
+            QApplication::processEvents();
+            auto* tbl = mpi.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"));
+            QVERIFY(tbl && tbl->rowCount() >= 4);
+            const QColor baseBg = tbl->palette().color(QPalette::Base);
+            const QColor altBg = tbl->palette().color(QPalette::AlternateBase);
+            for (int r = 0; r < 4; ++r) {
+                const QColor rowBg = (r % 2 == 0) ? baseBg : altBg;
+                const QColor fg = tbl->item(r, 0)->foreground().color();
+                QVERIFY2(contrastRatio(fg, rowBg) >= 4.5,
+                         qPrintable(QStringLiteral("row %1 contrast=%2").arg(r).arg(contrastRatio(fg, rowBg), 0, 'f', 2)));
+            }
+            const QFontMetrics hfm(tbl->horizontalHeader()->font());
+            QVERIFY(tbl->columnWidth(3) >= hfm.horizontalAdvance(QStringLiteral("PEER / TARGET")));
+            QVERIFY(tbl->columnWidth(4) >= hfm.horizontalAdvance(QStringLiteral("COMMUNICATOR")));
+            // Verify rendered viewport actually paints visible text pixels in all 4 rows in light mode.
+            const QImage vpImg = tbl->viewport()->grab().toImage();
+            for (int r = 0; r < 4; ++r) {
+                const QRect cellRect = tbl->visualRect(tbl->model()->index(r, 0)).intersected(vpImg.rect());
+                QVERIFY2(!cellRect.isEmpty(), qPrintable(QStringLiteral("row %1 empty cellRect").arg(r)));
+                int darkPixels = 0;
+                for (int y = cellRect.top() + 2; y <= cellRect.bottom() - 2; ++y) {
+                    for (int x = cellRect.left() + 2; x <= std::min(cellRect.right() - 2, cellRect.left() + 80); ++x) {
+                        if (qGray(vpImg.pixel(x, y)) < 140) ++darkPixels;
+                    }
+                }
+                QVERIFY2(darkPixels >= 20,
+                         qPrintable(QStringLiteral("row %1 rendered darkPixels=%2 rect=%3,%4 %5x%6")
+                                        .arg(r).arg(darkPixels).arg(cellRect.x()).arg(cellRect.y())
+                                        .arg(cellRect.width()).arg(cellRect.height())));
+            }
+        }
+
+        // 7c. ArrayPlotDialog at 1040x600 has zero horizontal Row 3 button/checkbox clipping.
+        {
+            gridlock::ui::ArrayPlotDialog dlg(nullptr);
+            dlg.resize(1040, 600);
+            dlg.show();
+            QApplication::processEvents();
+            for (const QString& obj : {QStringLiteral("arrayPlotChartViewBtn"), QStringLiteral("arrayPlotTableViewBtn"),
+                                       QStringLiteral("arrayPlotResetZoomBtn"), QStringLiteral("arrayPlotActionsExportBtn")}) {
+                auto* b = dlg.findChild<QPushButton*>(obj);
+                QVERIFY2(b && b->isVisible(), qPrintable(obj));
+                QVERIFY2(b->width() >= b->fontMetrics().horizontalAdvance(b->text()),
+                         qPrintable(QStringLiteral("%1 w=%2 textW=%3").arg(obj).arg(b->width()).arg(b->fontMetrics().horizontalAdvance(b->text()))));
+                QVERIFY(dlg.rect().contains(b->geometry()));
+            }
+            for (const QString& obj : {QStringLiteral("arrayPlotOverlayAllRanksCheck"), QStringLiteral("arrayPlotAutoRefreshCheck")}) {
+                auto* c = dlg.findChild<QCheckBox*>(obj);
+                QVERIFY2(c && c->isVisible(), qPrintable(obj));
+                QVERIFY(c->width() >= c->fontMetrics().horizontalAdvance(c->text()));
+                QVERIFY(dlg.rect().contains(c->geometry()));
+            }
+        }
+
+        // 7d. VariablesDockWidget Scope combo has non-empty currentText() and >= 4.5:1 contrast in dark & light themes.
+        {
+            gridlock::VariablesDockWidget vars;
+            auto* combo = vars.findChild<QComboBox*>(QStringLiteral("variablesRankSelector"));
+            QVERIFY(combo && !combo->currentText().trimmed().isEmpty());
+            for (const QString& tid : {QStringLiteral("gridlock_slate"), QStringLiteral("daylight_light")}) {
+                tm.applyTheme(tid, false);
+                vars.reloadStyle();
+                const double cr = contrastRatio(combo->palette().color(QPalette::ButtonText),
+                                                combo->palette().color(QPalette::Button));
+                QVERIFY2(cr >= 4.5, qPrintable(QStringLiteral("Scope combo %1 contrast=%2").arg(tid).arg(cr, 0, 'f', 2)));
+            }
+        }
+
+        tm.applyTheme(savedTheme, false);
     }
 }

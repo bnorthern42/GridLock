@@ -217,10 +217,44 @@ void MpiDiagnosticsWidget::reloadStyle() {
                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex));
     }
     if (m_rankWaitTable) {
+        const QColor baseBg(pal.canvasHex);
+        const QColor altBg = pal.isDark ? baseBg.lighter(112) : QColor(pal.headerHex);
+        const QColor fgColor(pal.textHex);
+        const QColor errFg(pal.isDark ? QStringLiteral("#f44747") : QStringLiteral("#b42318"));
         m_rankWaitTable->setStyleSheet(QStringLiteral(
-            "QTableWidget#mpiRankWaitTable { background-color: %1; color: %2; gridline-color: %3; border: none; }"
-            "QTableWidget#mpiRankWaitTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; }")
-                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex));
+            "QTableWidget#mpiRankWaitTable { background-color: %1; alternate-background-color: %5; color: %2; gridline-color: %3; border: none; }"
+            "QTableWidget#mpiRankWaitTable::item { color: %2; padding: 1px 4px; min-height: 18px; }"
+            "QTableWidget#mpiRankWaitTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 6px; font-weight: 600; }")
+                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, altBg.name()));
+        QPalette tblPal = m_rankWaitTable->palette();
+        tblPal.setColor(QPalette::Base, baseBg);
+        tblPal.setColor(QPalette::AlternateBase, altBg);
+        tblPal.setColor(QPalette::Text, fgColor);
+        tblPal.setColor(QPalette::WindowText, fgColor);
+        m_rankWaitTable->setPalette(tblPal);
+        for (int r = 0; r < m_rankWaitTable->rowCount(); ++r) {
+            const QString stText = m_rankWaitTable->item(r, 1) ? m_rankWaitTable->item(r, 1)->text() : QString();
+            const bool isAlert = stText.contains(QStringLiteral("DEADLOCK"), Qt::CaseInsensitive) ||
+                                 stText.contains(QStringLiteral("MISMATCH"), Qt::CaseInsensitive);
+            const QColor rowBg = (r % 2 == 0) ? baseBg : altBg;
+            for (int c = 0; c < m_rankWaitTable->columnCount(); ++c) {
+                if (QTableWidgetItem* it = m_rankWaitTable->item(r, c)) {
+                    it->setForeground(isAlert ? errFg : fgColor);
+                    it->setBackground(rowBg);
+                }
+            }
+        }
+        if (m_rankWaitTable->viewport()) m_rankWaitTable->viewport()->update();
+        if (QHeaderView* hdr = m_rankWaitTable->horizontalHeader()) {
+            const QFontMetrics hfm(hdr->font());
+            for (int c = 1; c < m_rankWaitTable->columnCount() - 1; ++c) {
+                const QString hText = m_rankWaitTable->horizontalHeaderItem(c)
+                                          ? m_rankWaitTable->horizontalHeaderItem(c)->text()
+                                          : QString();
+                const int minW = hfm.horizontalAdvance(hText) + 28;
+                if (m_rankWaitTable->columnWidth(c) < minW) m_rankWaitTable->setColumnWidth(c, minW);
+            }
+        }
     }
     applyStatusBadgeStyle(m_hasActiveDeadlock);
     if (m_networkLogWidget) m_networkLogWidget->reloadStyle();
