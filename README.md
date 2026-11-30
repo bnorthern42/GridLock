@@ -35,11 +35,11 @@ GridLock delivers a unified, open-source workstation built around rank-aware ins
 
 | Capability | Features |
 | :--- | :--- |
-| **Parallel Debugging** | Coordinate 1 to 256 MPI ranks via `mpirun`/`mpiexec`, switch between `All Ranks` and focused single-rank scope, unwind 64-frame call stacks, and switch OS/OpenMP threads. |
+| **Parallel Debugging** | Coordinate 1 to 256 MPI ranks via `mpirun`/`mpiexec`, switch across dynamic rank sub-groups (`All Ranks`, `Root`, `Workers`, `Stopped`, `Diverged`, custom subsets), isolate stragglers in the STAT-style Merged Parallel Stack Tree, and inspect OpenMP regions, barriers, and task backtraces via `libompd`. |
 | **MPI Diagnostics** | Automatic wait-for deadlock and collective mismatch detection across 16 `MPI_*` routines, per-rank state cards (`RUN`, `BRK`, `DEADLOCK`, `EXITED`), and cross-rank variable outlier highlighting. |
 | **Execution Control** | Source/instruction stepping (`F10`, `F11`, `Shift+F11`, `stepi`, `nexti`), Run to Cursor, reverse execution, Copy-on-Write fork checkpoints (`Ctrl+Alt+K`), conditional/rank-scoped breakpoints, logpoints, hardware watchpoints, signal handling, and C++/syscall/library catchpoints. |
 | **Remote Debugging** | Attach to running `/proc` OpenMPI, MPICH, PMIx, and Slurm jobs (`Ctrl+Alt+P`), or use `Attach -> Remote Target` with [`remote.toml`](examples/remote.toml) presets for QEMU, `gdbserver --multi`, and SSH-tunneled targets. |
-| **Memory Analysis** | Fast `process_vm_readv` hex/ASCII inspection, cross-rank byte diffing, CSV/`.bin` export, `/proc/<pid>/smaps` + `LD_PRELOAD` heap-caller treemap profiling, and a 64-bit programmer's calculator (`Ctrl+Alt+C`). |
+| **Memory Analysis** | Fast `process_vm_readv` hex/ASCII inspection, `(StructType*)0x...` typed overlays, DWARF struct layout & 64-byte cache-line padding inspector, cross-rank byte diffing, CSV/`.bin` export, `/proc/<pid>/smaps` + `LD_PRELOAD` heap-caller treemap profiling, and a 64-bit programmer's calculator (`Ctrl+Alt+C`). |
 | **Scientific Visualization** | Multi-rank 1D overlays, 2D/3D row-major (C/C++) and column-major (Fortran) heatmaps and tensor tables with `Complex64`/`Complex128` decoding and `gnuplot` export (`Ctrl+Alt+G`), plus topological pointer graphs with live mutation diffs. |
 | **Binary Analysis** | Source-synced ELF64 disassembly, interactive 2D control flow graphs (`Space`), pseudo-C decompiler, cross-references, register editing, and validated binary patching (`Alt+P`). |
 | **Source Editing** | `clangd` LSP diagnostics, go-to-definition (`F12`), cross-file rename, inline variable values, Search Everywhere (`Double Shift` / `Ctrl+P`), fuzzy project/symbol search, Git diff gutter, offline Zeal `.docset`/`man` lookup (`F1`), and 19 dark/light themes. |
@@ -101,6 +101,14 @@ chmod +x GridLock-0.10.0-Tutorials-x86_64.AppImage
 | :---: | :---: |
 | ![Bottom Tool Rail](docs/screenshots/tool_rail_debug_tabs.png) | ![Slurm Batch Importer](docs/screenshots/preferences_slurm_autodetect.png) |
 
+| DWARF Struct Layout & Cache-Line Inspector | Typed `(StructType*)0x...` Memory Overlay |
+| :---: | :---: |
+| ![DWARF Struct Layout and Cache-Line Inspector](docs/screenshots/dwarf_struct_layout_inspector.png) | ![Typed Struct Memory Overlay](docs/screenshots/memview_typed_struct_overlay.png) |
+
+| Merged Parallel Stack Tree & Rank Sub-Groups | OpenMP Logical Region & Barrier Inspector (OMPD) |
+| :---: | :---: |
+| ![Merged Parallel Stack Tree](docs/screenshots/merged_parallel_stack_tree.png) | ![OpenMP OMPD Inspector](docs/screenshots/openmp_ompd_inspector.png) |
+
 Browse the full [Screenshot Gallery](docs/Gallery.md) for checkpoints, signals, calculator, remote target dialogs, and themes.
 
 </details>
@@ -147,7 +155,9 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [User Manual: UI and Debugging](docs/User-Manual-UI-and-Debugging.md)
 * [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)
+* [OpenMP Logical Region, Task, and Barrier Inspector (OMPD)](docs/OpenMP-OMPD-Inspector.md)
 * [Memory, Reverse Engineering, and Profiling](docs/Memory-Reverse-Engineering-and-Profiling.md)
+* [Struct Layout, Cache-Line Inspector, and Typed Memory Overlays](docs/Struct-Layout-and-Cache-Line-Inspector.md)
 * [Reference Manual and Package Manager Search](docs/Reference-Manual-and-Package-Search.md)
 
 ### Customization & Reference

@@ -14,6 +14,14 @@ Extended visual tour of GridLock's workstation tools, preferences, remote debugg
 | :---: | :---: |
 | ![Conditional Breakpoint Popover anchored to line 34 of deadlock_ring.cpp](screenshots/breakpoint_popover.png) | ![Bottom Tool Rail in Debug mode showing GDB Console, Memory View, and Evaluator](screenshots/tool_rail_debug_tabs.png) |
 
+| Bottom Tool Rail (`MPI` / OpenMP OMPD Mode) | Merged Parallel Stack Tree & Sub-Groups |
+| :---: | :---: |
+| ![OpenMP Logical Region, Team, Task, and Barrier Inspector paired with collapsed OpenMP runtime frames in Call Stack](screenshots/openmp_ompd_inspector.png) | ![Call Stack dock in Merged Tree mode isolating straggler ranks alongside Diverged execution scope](screenshots/merged_parallel_stack_tree.png) |
+
+| DWARF Struct Layout & 64-Byte Cache-Line Inspector | Typed Struct Memory Overlay in `Memory View` |
+| :---: | :---: |
+| ![Struct Layout and 64-Byte Cache-Line Inspector analyzing HaloParticle](screenshots/dwarf_struct_layout_inspector.png) | ![Memory View displaying a live typed (Particle*)0x00404000 overlay alongside hex and ASCII rows](screenshots/memview_typed_struct_overlay.png) |
+
 ---
 
 ## Remote Targets, Slurm & HPC Package Discovery

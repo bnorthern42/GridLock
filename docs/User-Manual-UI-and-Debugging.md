@@ -46,6 +46,7 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 | `Save All` | `Ctrl+Shift+S` | Saves all dirty tabs (`●` indicator) in `EditorTabManager`. |
 | `Switch Header/Source` | `F10` *(idle)* | Toggles between matching `.cpp`/`.c` and `.hpp`/`.h`/`.hxx`/`.hh` files in the same directory. |
 | `Save Session` / `Save Session As...` / `Load Session...` | - | Saves or restores watched variables, active breakpoints, and focused rank via `.gridlock/workspace.toml`. |
+| `Session Snapshots` | - | Saves and switches rich named profiles in `.gridlock/sessions/<name>.toml` (breakpoint conditions, ignore counts, rank filters, logpoints, pinned Pointer Graph roots, target env vars, working dir, binary, and rank count). |
 | `Recent Sessions` | - | Lists up to 10 recent workspace/session paths (`~/.config/gridlock/debugger.conf`) plus `Clear Recent Sessions`. |
 | `Project Settings` | - | Opens `ProjectSettingsDialog` (`Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)`, `MPI Args`, and Programmer's Calculator defaults). |
 | `Attach to Process...` | `Ctrl+Alt+P` | Opens the two-tab `AttachProcessDialog` (`Local Processes (/proc)` and `Remote Target (gdbserver / QEMU)`). |
@@ -84,7 +85,7 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 | `Tools -> Pointer & Struct Graph Visualizer...` | - | Opens floating `PointerGraphDialog` with Sugiyama DAG layout, pinned roots, `Shift+Click` node width toggle, and `2x` PNG/SVG export. |
 | `Tools -> Array & Field Plotter...` | `Ctrl+Alt+G` | Opens floating `ArrayPlotDialog` for multi-rank 1D overlays, `Complex64/128`, 2D heatmaps, and virtualized 2D/3D tensor tables. |
 | `Tools -> Programmer's Calculator...` | `Ctrl+Alt+C` | Opens floating `ProgrammerCalculatorDialog` (`HEX`/`DEC`/`OCT`/`BIN`/IEEE-754/64-bit grid). |
-| `Tools -> Struct Layout & Cache-Line Inspector...` | - | Opens `StructLayoutDialog` showing DWARF field byte offsets, bitfields, `vptr` slots, alignment padding holes, 64-byte cache-line boundaries/straddles, and a greedy packed reordering preview. |
+| `Tools -> Struct Layout & Cache-Line Inspector...` | - | Opens the DWARF byte-map, padding hole, 64-byte cache-line, and greedy packing inspector (see [Struct Layout and Cache-Line Inspector](Struct-Layout-and-Cache-Line-Inspector)). |
 | `Tools -> Run Tests` / `Help -> About GridLock` | - | Triggers `--test-mode` automation runner or displays `v0.10.0` version metadata. |
 
 ---
@@ -196,8 +197,8 @@ Right-click any scalar variable, struct member, or array element in the **`Varia
 * **`Variables` (`VariablesDockWidget`)**: Sortable 3-column tree (`Name`, `Value`, `Type`) with a `Scope:` rank selector and recursive filter box. Supports live in-place scalar editing (`-gdb-set var ...`), un-elided hover tooltips, **`Inspect Full Value...`** copyable popover, lazy struct/`std::vector` expansion, coral (`#f38ba8`) mutation highlighting, 256-byte `Memory View` pointer reads, and right-click handoff to `WATCH`, `PointerGraphDialog`, `ArrayPlotDialog`, `ProgrammerCalculatorDialog`, or hardware watchpoints.
 * **`Registers` (`RegisterView`)**: Sortable 2-column table (`REG`, `VALUE / ROLE`) pinning `rip`, `rsp`, and `rbp` at the top, supporting live in-place register editing (`-gdb-set $reg=...`) and **`Inspect Full Value...`**, highlighting changed registers in bold red, and jumping to pointer targets on double-click.
 * **`WATCH` (`DifferentialGrid`)**: Cross-rank expression matrix (`Rank 0 .. Rank N-1` rows by watched expression columns) highlighting minority-consensus outliers in light red (`rgb(255, 200, 200)`), with functional watch removal and double-click **`Inspect Full Value...`**.
-* **`CALL STACK` (`CallStackDockWidget`)**: Displays an OS/OpenMP **`Thread:`** selector (`-thread-info` / DAP `threads`) above a 4-column backtrace table (`#`, `Function`, `Location`, `Address`) up to 64 frames deep. Right-click any row for **`Force Early Return...`**.
-* **`Server Rack` (`ServerRackView`)**: Wrapping grid of rank cards showing `RANK N`, state pill (`RUN`, `BRK`, `DEADLOCK`, `EXITED`, `IDLE`), state filter dropdown, and current PC (`0x...`).
+* **`CALL STACK`**: Displays an OS/OpenMP **`Thread:`** selector (`-thread-info` / DAP `threads`), **`Single` / `Merged Tree`** toggle (STAT-style prefix-trie view across ranks), **`Hide OMP`** runtime-frame collapsing, **`Symbol`** grouping toggle, and up to 64 backtrace frames. Right-click any row for **`Force Early Return...`**.
+* **`Server Rack`**: Wrapping grid of rank cards showing `RANK N`, state pill (`RUN`, `BRK`, `DLOCK`, `DIV`, `EXIT`, `IDLE`), state/sub-group filter, and current PC (`0x...`). See [Server Rack View](Server-Rack-View).
 
 ### Bottom Tool-Window Icon Rail
 
@@ -205,8 +206,8 @@ Right-click any scalar variable, struct member, or array element in the **`Varia
 
 | Rail Button | Hosted Bottom Tabs |
 | :--- | :--- |
-| **`Debug`** | **`GDB Console`** (`All Ranks` / `Rank N`, stream filter, `Raw MI` toggle, `MiSanitizer`-validated `gdb>` prompt with readline ergonomics), **`Memory View`** (`HEX DUMP` with typed `(StructType*)0x...` DWARF field overlays, exact cursor-offset calculator handoff, and `LIBRARY MEMORY MAP`), **`Evaluator`** (`DWARF / C++ EVALUATOR` with `All Ranks` broadcast and autocomplete), and **`Program Output`** (launch command `COPY`, rank filter, stdout/stderr & `[LOGPOINT]` stream). |
-| **`MPI`** | **`MPI Diagnostics`** (`DEADLOCK ANALYZER` and `NETWORK LOG`) and **`Package Manager`** (`HpcConsoleWidget`, lazy-loaded on first tab activation). |
+| **`Debug`** | **`GDB Console`** (`All Ranks` / `Rank N`, stream filter, `Raw MI` toggle, readline history/completion), **`Memory View`** (`HEX DUMP` with typed `(StructType*)0x...` overlays, cursor-offset calculator handoff, and `LIBRARY MEMORY MAP`), **`Evaluator`** (`All Ranks` broadcast and autocomplete), and **`Program Output`** (launch command `COPY`, rank filter, stdout/stderr & `[LOGPOINT]` stream). |
+| **`MPI`** | **`MPI Diagnostics`** (`DEADLOCK ANALYZER`, `NETWORK LOG`, and `OPENMP INSPECTOR` with `libompd` region/team/task/barrier trees) and **`Package Manager`** (lazy-loaded on first activation). |
 | **`Terminal`** | **`Terminal`** (`QTermWidget` `xterm-256color` truecolor Linux PTY with `Ctrl+Shift+C`/`V`, smart `Ctrl+C`/`V`, compact context menu, and clean prompt redraw on `Clear Terminal` without Zsh `Ctrl+L` expansion). |
 | **`Docs`** | **`Reference Manual`** (`DOCSETS` SQLite3 Zeal viewer + `MAN PAGES` `man -Thtml` viewer, lazy-indexed on first activation or `F1`). |
 

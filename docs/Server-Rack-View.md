@@ -36,12 +36,15 @@ When debugging dozens of ranks, use the filter strip along the top of the **Serv
 
 ### Dynamic Execution Rank Sub-Groups
 
-Use the **Execution Scope** dropdown on the main debugger toolbar to target **Continue**, **Pause**, **Step Over**, **Step Into**, and **Step Out** at a dynamic subset of ranks while filtering the **Server Rack** grid simultaneously:
+**Why use it:** Step a single coordinator rank or only straggling workers forward without advancing ranks that have already reached an `MPI_Barrier` or `MPI_Waitall`.
 
-* **`All Ranks`** / **`Rank k`**: Broadcast to every active rank or focus only the currently selected rank.
-* **`Root (Rank 0)`** / **`Workers (1..N-1)`**: Step Rank 0 independently from worker ranks during master/worker debugging.
-* **`Stopped`** / **`Diverged`**: Target only paused ranks or ranks whose program counter/state has diverged from the cluster majority.
-* **`Custom Subset...`**: Enter an arbitrary comma-and-range list such as `0, 2-5, 7` to control and view only those ranks.
+1. On the main debugger toolbar during any multi-rank session (`np >= 2`), open the **Execution Scope** dropdown next to the rank spinner.
+2. Select one of the dynamic sub-groups to govern **Continue** (`F5`), **Pause**, **Step Over** (`F10`), **Step Into** (`F11`), and **Step Out** (`Shift+F11`) while filtering **Server Rack** cards to matching active ranks:
+   * **`All Ranks`:** Broadcasts execution commands to every active rank and shows all rank cards.
+   * **`Rank k`:** Targets only the currently focused rank card.
+   * **`Root (Rank 0)` / `Workers (1..N-1)`:** Controls Rank 0 independently from worker ranks during master/worker debugging.
+   * **`Stopped` / `Diverged`:** Targets only paused ranks or ranks whose instruction pointer or state differs from the cluster majority.
+   * **`Custom Subset...`:** Prompts for an arbitrary comma-and-range list such as `0, 2-5, 7`, clamping automatically to active ranks and ignoring any rank that has already exited.
 
 ---
 

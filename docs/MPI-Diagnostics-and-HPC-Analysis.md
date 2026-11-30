@@ -38,14 +38,18 @@ flowchart LR
 
 When 8 or 64 ranks stop in different functions, stepping through call stacks one rank at a time is slow. Use the STAT-style **Merged Tree** mode inside the **Call Stack** dock to compare all active ranks in a single prefix trie:
 
+![Call Stack dock in Merged Tree mode isolating straggler ranks alongside Diverged execution scope](screenshots/merged_parallel_stack_tree.png)
+
 1. Pause the cluster (`F6` or **Debug -> Pause All Ranks**).
 2. In the **Call Stack** dock header bar, click **`Merged Tree`** (next to **`Single`**).
 3. Read the tree top-down from `main` / `_start` to leaf frames:
    * Each node displays a proportional **`[########] [M/N ranks]`** membership bar.
    * Full-consensus frames (`M == N`) appear in green; diverged/straggler branches (`M < N`) highlight in bold amber so outlier paths stand out immediately.
-   * Hover any node to see the exact compact rank range (for example, `Ranks: 0-2, 4-7 (7 of 8)`).
+   * Hover any node to see the exact compact rank range (for example, `Ranks: 0-2, 4-6 (6 of 8)`).
 4. Toggle **`Symbol`** in the header bar to merge frames by function name only when ranks are on slightly different lines inside the same routine.
 5. Click any node to focus its representative rank and jump the **Source Editor** and **Disassembly** view directly to that frame. Ranks that exit mid-session are removed cleanly from the tree.
+
+To narrow stepping and **Continue** / **Pause** actions strictly to those diverged or stopped ranks, combine **Merged Tree** with [Dynamic Execution Rank Sub-Groups](Server-Rack-View#dynamic-execution-rank-sub-groups).
 
 ---
 

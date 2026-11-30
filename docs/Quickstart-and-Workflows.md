@@ -38,8 +38,32 @@ This guide covers the four main debugging workflows in GridLock (`v0.10.0`):
 
 * **`File -> New Project...`:** Two-page wizard that configures the workspace directory, target binary, program arguments, rank count (`-np`), and MPI launcher flags (`--bind-to core`, `--map-by node`, `--use-hwthread-cpus`, `--oversubscribe`, `--report-bindings`, `--display-map`, `--tag-output`, `--timestamp-output`), saves `.gridlock/settings.toml`, and launches the session.
 * **`File -> Project Settings`:** Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (`1..256`), and extra `MPI Args` for the current workspace.
-* **`File -> Session Snapshots`:** Saves and restores named session profiles under `.gridlock/sessions/<name>.toml` (including breakpoint conditions, ignore counts, rank filters, logpoints, pinned Pointer Graph roots, target environment variables, working directory, and rank count).
-* **CLI Launch & Attach Automation Flags:** Launch directly from the terminal with `--ranks <N>` / `-np <N>` (`1..4096`), `--attach <pid>`, `--remote <host:port>`, `--core <file>`, `--session <name>`, and `--args <arg1 ...>` (or `-- <arg1 ...>`).
+
+### Save and Restore Named Session Snapshots (`File -> Session Snapshots`)
+
+When switching between multiple bug scenarios on the same repository (for example, investigating a rank-3 halo drift separately from an exit barrier hang), save named session profiles under `.gridlock/sessions/<name>.toml`:
+
+1. Set up your breakpoints (including condition expressions, hit ignore counts, target rank filters, enabled/disabled state, and non-suspending logpoint templates), watched variables in **Watch**, pinned roots in **Pointer Graph**, target binary, working directory, rank count, and target environment variables.
+2. Choose **File -> Session Snapshots -> Save Named Snapshot...**, enter a snapshot name (letters, digits, `.`, `_`, or `-`, such as `halo_drift_r3`), and press **OK**.
+3. To switch profiles later, open **File -> Session Snapshots** and click any saved profile name to restore all breakpoints, watches, graph roots, rank count, and target launch configuration together, or pass `--session <name>` on the command line at startup.
+
+### Launch and Attach From the Command Line
+
+Automate scripted test runs, core dump triage, and remote attaches directly from your terminal:
+
+```bash
+# Restore a named workspace snapshot at 16 ranks and pass inferior flags cleanly
+gridlock --session halo_drift_r3 --ranks 16 ./build/solver -- --steps 200 --cfl 0.45
+
+# Attach directly to a running local PID on startup
+gridlock --attach 48219 ./build/solver
+
+# Connect to a remote gdbserver or qemu-user stub and inspect a core dump
+gridlock --remote localhost:1234 ./build-arm64/solver
+gridlock --core ./core.48219 ./build/solver
+```
+
+All automation flags are validated up front (`--ranks` / `-np` in `1..4096`, positive `--attach` PIDs, `host:port` endpoints with ports `1..65535`, readable `--core` files, and path-safe `--session` names). See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) for the complete flag table.
 
 ---
 

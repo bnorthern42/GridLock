@@ -150,4 +150,4 @@ When a hybrid MPI + OpenMP job hangs (for example, one MPI rank stalls inside an
    * Review active and suspended **`omp task`** entries in the right-hand task pane and click any frame in a task's **Originating Creation Backtrace** to jump directly to the spawn site.
    * Click **Focus Team Thread** to switch debugger context to a straggling worker, or click **Sync Team Threads** to release `scheduler-locking` and align the team.
    * Enable **`Hide OMP`** in the **Call Stack** dock header bar to collapse internal `GOMP_*`, `__kmp_*`, and `ompc_*` runtime frames into compact summary markers while keeping outlined user region frames (`stencil_omp._omp_fn.0`) visible.
-   * GridLock loads `libompd.so` automatically when available on the host runtime and falls back cleanly to GDB/LLDB thread-symbol inspection when `libompd` is not installed.
+   * GridLock loads `libompd.so` automatically when available on the host runtime and falls back cleanly to GDB/LLDB thread-symbol inspection when `libompd` is not installed. See [OpenMP Logical Region, Task, and Barrier Inspector](OpenMP-OMPD-Inspector) for complete details.
