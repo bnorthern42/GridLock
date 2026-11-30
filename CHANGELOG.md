@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Rich Named Session Snapshots & CLI Automation Flags (`SessionManager.{hpp,cpp}`, `CliParser.{hpp,cpp}`, `MainWindow.{hpp,cpp}`, `MainWindowNavigation.cpp`, `main.cpp`, `tests/core/test_cliparser.cpp`)**:
+  - Extended `SessionManager` (`SessionState` / `SessionBreakpoint`) to serialize and restore named session profiles under `.gridlock/sessions/<name>.toml`, persisting full breakpoint metadata (enabled state, condition, ignore count, rank filter set, logpoint template), pinned pointer-graph roots, target launch environment variables, working directory, target binary, and rank count, with strict snapshot-name validation rejecting path traversal.
+  - Added **File -> Session Snapshots** (`Save Named Snapshot...` and live named-snapshot restore list) in `MainWindow`.
+  - Extended `CliParser` and `main.cpp` with validated `--ranks <N>` / `-np <N>` (`1..4096`), `--attach <pid>` (`> 0`), `--remote <host:port>` (`1..65535`), `--core <file>` (readable file check), `--session <name>` (path-traversal sanitized), and `--args <arg1 ...>` passthrough flags.
 - **Seven Curated Workstation Themes (`ThemeManager.{hpp,cpp}`, `ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
   - Added **One Dark** (`one_dark`), **Miasma** (`miasma`), **Bluloco Dark** (`bluloco_dark`), **Bluloco Light** (`bluloco_light`), **Adwaita Dark** (`adwaita_dark`), **Adwaita Light** (`adwaita_light`), and **Tango Dark** (`tango_dark`), bringing GridLock to `19` curated themes (`13` dark, `6` light) across Preferences -> Appearance and the Command Palette `theme:` switcher.
   - Added `ThemeManager::isLightTheme(themeId)` and `ThemeManager::availableThemeMetadata()` with automated WCAG 2.2 AA (`>= 4.5:1`) contrast verification for primary text, inline variable ghost annotations, and `MpiDiagnosticsWidget` rows in both light and dark modes.

@@ -14,6 +14,7 @@
 #include <optional>
 #include <vector>
 
+#include <QMap>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -21,17 +22,49 @@
 namespace gridlock::core::managers {
 
 /**
- * @brief Serializable snapshot of workspace watch expressions, breakpoints, and rank selections.
+ * @brief Rich per-breakpoint metadata persisted inside named and workspace session snapshots.
+ */
+struct SessionBreakpoint {
+    QString file;                  ///< Source file path (empty for address-only breakpoints).
+    int line = 0;                  ///< 1-based source line number (0 for address-only breakpoints).
+    QString address;               ///< Optional 0x-prefixed hex address.
+    bool enabled = true;           ///< Enabled/disabled state.
+    QString condition;             ///< Conditional expression (empty if unconditional).
+    int ignoreCount = 0;           ///< Hit ignore count (>= 0).
+    std::vector<int> rankFilter;   ///< Target MPI rank IDs (empty = all ranks).
+    QString logMessage;            ///< Non-suspending logpoint template (empty = standard breakpoint).
+};
+
+/**
+ * @brief Serializable snapshot of workspace watches, breakpoints, graph roots, env, and launch config.
  */
 struct SessionState {
     /** @brief Watched variable expressions pinned in the DifferentialGrid. */
     std::vector<QString> watchedVariables;
 
-    /** @brief Active source breakpoints formatted as `file:line` strings. */
+    /** @brief Legacy source breakpoints formatted as `file:line` strings. */
     std::vector<QString> activeBreakpoints;
+
+    /** @brief Rich breakpoint metadata entries (conditions, ignore counts, rank filters, logpoints). */
+    std::vector<SessionBreakpoint> breakpoints;
 
     /** @brief Selected MPI rank indices active in the session. */
     std::vector<int> selectedRanks;
+
+    /** @brief Pinned PointerGraph root expressions or addresses. */
+    std::vector<QString> pinnedGraphRoots;
+
+    /** @brief Target launch environment variables (KEY -> VALUE). */
+    QMap<QString, QString> targetEnvironment;
+
+    /** @brief Target launch working directory. */
+    QString workingDirectory;
+
+    /** @brief Target executable path. */
+    QString targetBinary;
+
+    /** @brief Configured MPI rank count (0 = unspecified). */
+    int rankCount = 0;
 };
 
 /**
@@ -64,6 +97,24 @@ public:
      * @return Populated SessionState on success, or std::nullopt if missing/malformed.
      */
     std::optional<SessionState> loadSession(const QString& filePath);
+
+    /** @brief Validates a named snapshot identifier (rejects path traversal, slashes, or empty names). */
+    static bool isValidSnapshotName(const QString& name);
+
+    /** @brief Resolves `<workspaceRoot>/.gridlock/sessions/<name>.toml`, or empty string if @p name is invalid. */
+    static QString namedSnapshotPath(const QString& workspaceRoot, const QString& name);
+
+    /** @brief Saves a rich named snapshot to `<workspaceRoot>/.gridlock/sessions/<name>.toml`. */
+    bool saveNamedSnapshot(const QString& workspaceRoot, const QString& name, const SessionState& state);
+
+    /** @brief Loads a rich named snapshot from `<workspaceRoot>/.gridlock/sessions/<name>.toml`. */
+    std::optional<SessionState> loadNamedSnapshot(const QString& workspaceRoot, const QString& name);
+
+    /** @brief Lists sorted named snapshot identifiers in `<workspaceRoot>/.gridlock/sessions/`. */
+    QStringList listNamedSnapshots(const QString& workspaceRoot) const;
+
+    /** @brief Deletes `<workspaceRoot>/.gridlock/sessions/<name>.toml` if valid and present. */
+    bool deleteNamedSnapshot(const QString& workspaceRoot, const QString& name);
 
     /** @brief Returns persisted Most-Recently-Used workspace and session paths (up to 10). */
     QStringList recentSessions() const;

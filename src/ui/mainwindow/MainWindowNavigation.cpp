@@ -19,12 +19,15 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLayout>
 #include <QMenu>
 #include <QPixmap>
 #include <QPointer>
 #include <QProcess>
+#include <QSpinBox>
+#include <QStatusBar>
 #include <QToolTip>
 
 #include "../../core/hpc/dap/DapCoordinator.hpp"
@@ -35,6 +38,7 @@
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../EditorTabManager.hpp"
 #include "../dialogs/calculator/ProgrammerCalculatorDialog.hpp"
+#include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -404,6 +408,137 @@ bool MainWindow::execTutorialDialog() {
         return true;
     }
     return false;
+}
+
+bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMessage) {
+    if (!gridlock::core::managers::SessionManager::isValidSnapshotName(name)) return false;
+    const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
+                               ? m_activeWorkspaceDir
+                               : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QDir::currentPath());
+    gridlock::core::managers::SessionState state;
+    if (m_differentialGrid) {
+        for (const auto& w : m_differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
+    }
+    for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
+        for (int line : *it) {
+            state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(it.key()).arg(line));
+            gridlock::core::managers::SessionBreakpoint bp;
+            bp.file = it.key();
+            bp.line = line;
+            bp.enabled = true;
+            state.breakpoints.push_back(std::move(bp));
+        }
+    }
+    if (m_pointerGraphDialog) {
+        for (const QString& root : m_pointerGraphDialog->pinnedRootExpressions()) state.pinnedGraphRoots.push_back(root);
+    }
+    state.selectedRanks.push_back(m_focusedRank);
+    const auto proj = gridlock::core::ConfigManager::instance().projectSettings();
+    state.targetBinary = QString::fromStdString(proj.targetBinary);
+    state.workingDirectory = QString::fromStdString(proj.workingDirectory);
+    state.rankCount = m_rankCountSpin ? m_rankCountSpin->value() : std::max(1, proj.mpiRanks);
+    const bool ok = gridlock::core::managers::SessionManager::instance().saveNamedSnapshot(wsRoot, name, state);
+    if (ok && showStatusMessage && statusBar()) {
+        statusBar()->showMessage(QStringLiteral("Saved session snapshot '%1'").arg(name), 3000);
+    }
+    return ok;
+}
+
+bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMessage) {
+    const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
+                               ? m_activeWorkspaceDir
+                               : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QDir::currentPath());
+    const auto opt = gridlock::core::managers::SessionManager::instance().loadNamedSnapshot(wsRoot, name);
+    if (!opt) return false;
+    const auto& state = *opt;
+    if (m_differentialGrid) {
+        m_differentialGrid->clearWatches();
+        for (const auto& w : state.watchedVariables) m_differentialGrid->addVariableColumn(w);
+    }
+    m_persistentBreakpoints.clear();
+    if (m_coordinator) m_coordinator->clearBreakpoints();
+    if (!state.breakpoints.empty()) {
+        for (const auto& bp : state.breakpoints) {
+            if (!bp.file.isEmpty() && bp.line > 0) {
+                m_persistentBreakpoints[bp.file].insert(bp.line);
+                if (m_editorTabManager) {
+                    for (SourceCodeView* v : m_editorTabManager->viewsForFile(bp.file)) {
+                        if (v) v->setBreakpoints(m_persistentBreakpoints[bp.file]);
+                    }
+                }
+                if (m_coordinator && bp.enabled) {
+                    const int targetRank = bp.rankFilter.empty() ? -1 : bp.rankFilter.front();
+                    m_coordinator->setBreakpoint(bp.file, bp.line, bp.condition, targetRank);
+                }
+            }
+        }
+    } else {
+        for (const auto& bp : state.activeBreakpoints) {
+            const auto parts = bp.split(QLatin1Char(':'));
+            if (parts.size() == 2) {
+                const QString& file = parts[0];
+                const int line = parts[1].toInt();
+                m_persistentBreakpoints[file].insert(line);
+                if (m_coordinator) m_coordinator->setBreakpoint(file, line, QString(), -1);
+            }
+        }
+    }
+    if (m_pointerGraphDialog) {
+        for (const QString& root : state.pinnedGraphRoots) m_pointerGraphDialog->pinRootExpression(root);
+    }
+    if (state.rankCount >= 1 && m_rankCountSpin) m_rankCountSpin->setValue(std::min(state.rankCount, m_rankCountSpin->maximum()));
+    if (!state.selectedRanks.empty()) {
+        m_focusedRank = state.selectedRanks.front();
+        onRankSelected(m_focusedRank);
+    }
+    if (showStatusMessage && statusBar()) {
+        statusBar()->showMessage(QStringLiteral("Loaded session snapshot '%1'").arg(name), 3000);
+    }
+    return true;
+}
+
+void MainWindow::rebuildSessionSnapshotsMenu() {
+    if (!m_sessionSnapshotsMenu) return;
+    m_sessionSnapshotsMenu->clear();
+    QAction* saveSnapAct = m_sessionSnapshotsMenu->addAction(QStringLiteral("Save Named Snapshot..."));
+    connect(saveSnapAct, &QAction::triggered, this, [this]() {
+        bool ok = false;
+        const QString name = QInputDialog::getText(
+            this, QStringLiteral("Save Session Snapshot"),
+            QStringLiteral("Snapshot name (letters, digits, '.', '_', '-'):"),
+            QLineEdit::Normal, QStringLiteral("default"), &ok).trimmed();
+        if (ok && !name.isEmpty()) saveNamedSessionSnapshot(name, true);
+    });
+    m_sessionSnapshotsMenu->addSeparator();
+    const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
+                               ? m_activeWorkspaceDir
+                               : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QDir::currentPath());
+    const QStringList names = gridlock::core::managers::SessionManager::instance().listNamedSnapshots(wsRoot);
+    if (names.isEmpty()) {
+        m_sessionSnapshotsMenu->addAction(QStringLiteral("(No Named Snapshots)"))->setEnabled(false);
+    } else {
+        for (const QString& n : names) {
+            connect(m_sessionSnapshotsMenu->addAction(n), &QAction::triggered, this,
+                    [this, n]() { loadNamedSessionSnapshot(n, true); });
+        }
+    }
+}
+
+void MainWindow::applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
+                                           const QString& coreFilePath, const QString& sessionName) {
+    if (ranks >= 1 && m_rankCountSpin) {
+        m_rankCountSpin->setValue(std::min(ranks, m_rankCountSpin->maximum()));
+    }
+    if (!sessionName.isEmpty()) {
+        (void)loadNamedSessionSnapshot(sessionName, true);
+    }
+    if (attachPid > 0 && statusBar()) {
+        statusBar()->showMessage(QStringLiteral("CLI attach target PID %1 queued").arg(attachPid), 4000);
+    } else if (!remoteEndpoint.isEmpty() && statusBar()) {
+        statusBar()->showMessage(QStringLiteral("CLI remote target %1 queued").arg(remoteEndpoint), 4000);
+    } else if (!coreFilePath.isEmpty() && statusBar()) {
+        statusBar()->showMessage(QStringLiteral("CLI core dump loaded: %1").arg(QFileInfo(coreFilePath).fileName()), 4000);
+    }
 }
 
 }  // namespace gridlock::ui

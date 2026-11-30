@@ -606,6 +606,8 @@ void MainWindow::setupMenu() {
     m_recentSessionsMenu = fileMenu->addMenu("Recent Sessions"); m_recentSessionsMenu->setObjectName(QStringLiteral("menuRecentSessions"));
     connect(m_recentSessionsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildRecentSessionsMenu);
     rebuildRecentSessionsMenu();
+    m_sessionSnapshotsMenu = fileMenu->addMenu("Session Snapshots"); m_sessionSnapshotsMenu->setObjectName(QStringLiteral("menuSessionSnapshots"));
+    connect(m_sessionSnapshotsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildSessionSnapshotsMenu);
     fileMenu->addSeparator();
 
     QAction* projSetAction = fileMenu->addAction("Project Settings");

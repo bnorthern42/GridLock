@@ -9,26 +9,41 @@
 
 #include "CliParser.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+
 #include <QCoreApplication>
+#include <QFileInfo>
 
 #include "../Version.hpp"
+#include "../managers/SessionManager.hpp"
 
 namespace gridlock {
 namespace core {
 namespace utils {
 
 namespace {
-void splitAtDashSeparator(const QStringList& args, QStringList* outBefore,
-                          QStringList* outAfter, bool* outHadSeparator) {
-    const int dashIdx = args.indexOf(QStringLiteral("--"), 1);
-    if (dashIdx >= 0) {
-        *outBefore = args.mid(0, dashIdx);
-        *outAfter = args.mid(dashIdx + 1);
-        *outHadSeparator = true;
-    } else {
-        *outBefore = args;
-        outAfter->clear();
-        *outHadSeparator = false;
+void preprocessCliArgs(const QStringList& args, QStringList* outBefore,
+                       QStringList* outAfter, bool* outHadSeparator) {
+    outBefore->clear();
+    outAfter->clear();
+    *outHadSeparator = false;
+    if (args.isEmpty()) return;
+    outBefore->append(args.first());
+    for (int i = 1; i < args.size(); ++i) {
+        const QString& a = args[i];
+        if (a == QLatin1String("--") || a == QLatin1String("--args")) {
+            *outAfter = args.mid(i + 1);
+            *outHadSeparator = true;
+            return;
+        }
+        if (a == QLatin1String("-np")) {
+            outBefore->append(QStringLiteral("--ranks"));
+        } else if (a.startsWith(QLatin1String("-np="))) {
+            outBefore->append(QStringLiteral("--ranks=") + a.mid(4));
+        } else {
+            outBefore->append(a);
+        }
     }
 }
 }  // namespace
@@ -44,6 +59,11 @@ CliParser::CliParser()
     , m_snapshotOption("snapshot", "Render the main window workspace and save a PNG snapshot to <file>, then exit.", "file")
     , m_verifyPluginOption("verify-plugin", "Verify a compiled C99 ABI plugin shared library in an isolated sandbox and exit.", "path")
     , m_exportMiTraceOption("export-mi-trace", "Export a sanitized GDB/MI session trace to <file> on exit.", "file")
+    , m_ranksOption("ranks", "Number of MPI ranks to launch (1..4096; alias: -np).", "N")
+    , m_attachOption("attach", "Attach to a running local process by positive PID.", "pid")
+    , m_remoteOption("remote", "Connect to a remote gdbserver or QEMU stub at <host:port>.", "host:port")
+    , m_coreOption("core", "Load a readable core dump file for post-mortem inspection.", "file")
+    , m_sessionOption("session", "Load a named session snapshot from .gridlock/sessions/<name>.toml.", "name")
 {
     // Configure the CLI help banner with the current semantic version string.
     m_parser.setApplicationDescription(
@@ -52,8 +72,8 @@ CliParser::CliParser()
     m_parser.addHelpOption();
     m_parser.addVersionOption();
 
-    // Register optional positional target binary/workspace/source argument and `-- <args...>`.
-    m_parser.addPositionalArgument("target", "Target binary, source file, or workspace directory", "[target] [-- <program_args...>]");
+    // Register optional positional target binary/workspace/source argument and `-- <args...>` / `--args <args...>`.
+    m_parser.addPositionalArgument("target", "Target binary, source file, or workspace directory", "[target] [--|--args <program_args...>]");
 
     // Register all boolean and value-taking CLI options.
     m_parser.addOption(m_testModeOption);
@@ -63,14 +83,43 @@ CliParser::CliParser()
     m_parser.addOption(m_snapshotOption);
     m_parser.addOption(m_verifyPluginOption);
     m_parser.addOption(m_exportMiTraceOption);
+    m_parser.addOption(m_ranksOption);
+    m_parser.addOption(m_attachOption);
+    m_parser.addOption(m_remoteOption);
+    m_parser.addOption(m_coreOption);
+    m_parser.addOption(m_sessionOption);
 }
 
-/** @brief Synchronizes `m_options` after `m_parser.parse()` or `m_parser.process()`. */
-void CliParser::syncParsedOptions(const QStringList& explicitProgramArgs, bool hadDashSeparator) {
+bool CliParser::isValidRemoteEndpoint(const QString& endpoint) {
+    const QString s = endpoint.trimmed();
+    if (s.isEmpty() || s.contains(QLatin1Char(' ')) || s.contains(QLatin1Char('\t'))) return false;
+    QString host;
+    QString portStr;
+    if (s.startsWith(QLatin1Char('['))) {
+        const int closeBracket = s.indexOf(QLatin1Char(']'));
+        if (closeBracket <= 1 || closeBracket + 2 >= s.size() || s[closeBracket + 1] != QLatin1Char(':')) return false;
+        host = s.mid(1, closeBracket - 1).trimmed();
+        portStr = s.mid(closeBracket + 2).trimmed();
+    } else {
+        const int colon = s.lastIndexOf(QLatin1Char(':'));
+        if (colon <= 0 || colon + 1 >= s.size()) return false;
+        host = s.left(colon).trimmed();
+        portStr = s.mid(colon + 1).trimmed();
+        if (host.contains(QLatin1Char(':'))) return false;
+    }
+    if (host.isEmpty()) return false;
+    bool ok = false;
+    const int port = portStr.toInt(&ok);
+    return ok && port >= 1 && port <= 65535;
+}
+
+/** @brief Synchronizes and validates `m_options` after `m_parser.parse()` or `m_parser.process()`. */
+bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs, bool hadArgSeparator) {
+    m_options = CliOptions{};
     const QStringList posArgs = m_parser.positionalArguments();
     m_options.targetPath = posArgs.isEmpty() ? QString() : posArgs.first();
-    m_options.programArgs = hadDashSeparator ? explicitProgramArgs
-                                             : (posArgs.size() > 1 ? posArgs.mid(1) : QStringList{});
+    m_options.programArgs = hadArgSeparator ? explicitProgramArgs
+                                            : (posArgs.size() > 1 ? posArgs.mid(1) : QStringList{});
     m_options.tutorialMode = isTutorialMode();
     m_options.testMode = isTestMode();
     m_options.verbose = isVerbose();
@@ -78,29 +127,80 @@ void CliParser::syncParsedOptions(const QStringList& explicitProgramArgs, bool h
     m_options.snapshotPath = snapshotFilePath();
     m_options.verifyPluginPath = verifyPluginPath();
     m_options.exportMiTracePath = exportMiTracePath();
+
+    if (m_parser.isSet(m_ranksOption)) {
+        bool ok = false;
+        const int n = m_parser.value(m_ranksOption).trimmed().toInt(&ok);
+        if (!ok || n < 1 || n > 4096) {
+            m_options.errorMessage = QStringLiteral("Invalid --ranks / -np value (expected integer 1..4096).");
+            return false;
+        }
+        m_options.ranks = n;
+    }
+    if (m_parser.isSet(m_attachOption)) {
+        bool ok = false;
+        const qint64 pid = m_parser.value(m_attachOption).trimmed().toLongLong(&ok);
+        if (!ok || pid <= 0) {
+            m_options.errorMessage = QStringLiteral("Invalid --attach PID (expected positive integer > 0).");
+            return false;
+        }
+        m_options.attachPid = pid;
+    }
+    if (m_parser.isSet(m_remoteOption)) {
+        const QString ep = m_parser.value(m_remoteOption).trimmed();
+        if (!isValidRemoteEndpoint(ep)) {
+            m_options.errorMessage = QStringLiteral("Invalid --remote endpoint (expected <host:port> with port 1..65535).");
+            return false;
+        }
+        m_options.remoteEndpoint = ep;
+    }
+    if (m_parser.isSet(m_coreOption)) {
+        const QString corePath = m_parser.value(m_coreOption).trimmed();
+        const QFileInfo fi(corePath);
+        if (corePath.isEmpty() || !fi.exists() || !fi.isFile() || !fi.isReadable()) {
+            m_options.errorMessage = QStringLiteral("Invalid --core path (file does not exist or is not readable).");
+            return false;
+        }
+        m_options.coreFilePath = fi.absoluteFilePath();
+    }
+    if (m_parser.isSet(m_sessionOption)) {
+        const QString name = m_parser.value(m_sessionOption).trimmed();
+        if (!gridlock::core::managers::SessionManager::isValidSnapshotName(name)) {
+            m_options.errorMessage = QStringLiteral("Invalid --session name (disallowed characters or path traversal).");
+            return false;
+        }
+        m_options.sessionName = name;
+    }
+    return true;
 }
 
 /**
  * @brief Parses @p args without exiting on error (used by unit test suites).
  */
 bool CliParser::parse(const QStringList& args) {
-    QStringList beforeDash, afterDash;
+    QStringList beforeSep, afterSep;
     bool hadSep = false;
-    splitAtDashSeparator(args, &beforeDash, &afterDash, &hadSep);
-    const bool ok = m_parser.parse(beforeDash);
-    if (ok) syncParsedOptions(afterDash, hadSep);
-    return ok;
+    preprocessCliArgs(args, &beforeSep, &afterSep, &hadSep);
+    if (!m_parser.parse(beforeSep)) {
+        m_options = CliOptions{};
+        m_options.errorMessage = m_parser.errorText();
+        return false;
+    }
+    return syncAndValidateOptions(afterSep, hadSep);
 }
 
 /**
  * @brief Processes CLI arguments from @p app and handles `--help` / `--version`.
  */
 void CliParser::process(const QCoreApplication& app) {
-    QStringList beforeDash, afterDash;
+    QStringList beforeSep, afterSep;
     bool hadSep = false;
-    splitAtDashSeparator(app.arguments(), &beforeDash, &afterDash, &hadSep);
-    m_parser.process(beforeDash);
-    syncParsedOptions(afterDash, hadSep);
+    preprocessCliArgs(app.arguments(), &beforeSep, &afterSep, &hadSep);
+    m_parser.process(beforeSep);
+    if (!syncAndValidateOptions(afterSep, hadSep)) {
+        std::fprintf(stderr, "gridlock: %s\n", m_options.errorMessage.toUtf8().constData());
+        std::exit(1);
+    }
 }
 
 /** @brief Returns `true` if `--tutorial-mode` was passed. */
@@ -135,7 +235,7 @@ bool CliParser::shouldUseOffscreenPlatform(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         if (!argv[i]) continue;
         const QString arg = QString::fromLocal8Bit(argv[i]);
-        if (arg == QLatin1String("--")) break;
+        if (arg == QLatin1String("--") || arg == QLatin1String("--args")) break;
         if (arg == QLatin1String("--headless") || arg == QLatin1String("--snapshot") ||
             arg.startsWith(QLatin1String("--snapshot=")) || arg == QLatin1String("--verify-plugin") ||
             arg.startsWith(QLatin1String("--verify-plugin="))) {

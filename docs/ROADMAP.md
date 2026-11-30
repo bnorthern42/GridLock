@@ -39,6 +39,5 @@ Following the `v0.10.0` stability, architecture, and Fortran/OpenMP release, nea
 
 ### Sessions, Automation, Languages & Workstation Ergonomics
 
-* **Rich Named Session Snapshots & CLI Flags:** Persisting full breakpoint metadata (conditions, ignore counts, rank filters, logpoints), pinned graph roots, and target environment variables across `.gridlock/` sessions, alongside expanded CLI launch/attach flags (`--ranks`/`-np`, `--attach`, `--remote`, `--core`, `--session`).
 * **Task-Focused Workspace Presets & Cross-View Cohesion:** Curated layout presets verified across 1080p, 1440p, 4K, and tiling Wayland compositors, plus unified keyboard focus traversal and synchronized selection across docked and floating windows.
 * **Odin, Zig, & Rust Container Support (Experimental / Community-Driven):** Breakpoints, stepping, stack unwinding, and scalar inspection work today via standard DWARF output (`odin build . -debug`, `zig build -Doptimize=Debug -fllvm`, `cargo build` / `rsmpi`). Richer fat-pointer/container unpacking (`[]T`, `[dynamic]T`, `std.ArrayList`, `Vec<T>`, slices) and language-specific pretty-printers remain community-driven candidates (and can also be built as native C ABI plugins).

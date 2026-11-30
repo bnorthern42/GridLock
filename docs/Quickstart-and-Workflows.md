@@ -38,6 +38,8 @@ This guide covers the four main debugging workflows in GridLock (`v0.10.0`):
 
 * **`File -> New Project...`:** Two-page wizard that configures the workspace directory, target binary, program arguments, rank count (`-np`), and MPI launcher flags (`--bind-to core`, `--map-by node`, `--use-hwthread-cpus`, `--oversubscribe`, `--report-bindings`, `--display-map`, `--tag-output`, `--timestamp-output`), saves `.gridlock/settings.toml`, and launches the session.
 * **`File -> Project Settings`:** Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (`1..256`), and extra `MPI Args` for the current workspace.
+* **`File -> Session Snapshots`:** Saves and restores named session profiles under `.gridlock/sessions/<name>.toml` (including breakpoint conditions, ignore counts, rank filters, logpoints, pinned Pointer Graph roots, target environment variables, working directory, and rank count).
+* **CLI Launch & Attach Automation Flags:** Launch directly from the terminal with `--ranks <N>` / `-np <N>` (`1..4096`), `--attach <pid>`, `--remote <host:port>`, `--core <file>`, `--session <name>`, and `--args <arg1 ...>` (or `-- <arg1 ...>`).
 
 ---
 

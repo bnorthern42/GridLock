@@ -96,6 +96,9 @@ public:
     void setStopAtMainOnLaunch(bool enabled);
     /** @brief Applies a CLI positional target binary/workspace/source path and `-- <program_args...>`. */
     bool applyCliLaunchOptions(const QString& targetPath, const QStringList& programArgs);
+    /** @brief Applies validated CLI automation options (`--ranks`, `--session`, `--attach`, `--remote`, `--core`). */
+    void applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
+                                   const QString& coreFilePath, const QString& sessionName);
     /** @brief Starts the target debugging workflow, spawning configured MPI ranks and pausing at entry. */
     void startTargetWorkflow();
     /** @brief Steps the focused rank by one machine instruction and synchronizes all inspection views. */
@@ -339,6 +342,10 @@ public slots:
     bool saveSession(bool showStatusMessage = true);
     void saveSessionAs();
     void loadSession();
+    /** @brief Saves a rich named session snapshot under `<workspace>/.gridlock/sessions/<name>.toml`. */
+    bool saveNamedSessionSnapshot(const QString& name, bool showStatusMessage = true);
+    /** @brief Loads a rich named session snapshot from `<workspace>/.gridlock/sessions/<name>.toml`. */
+    bool loadNamedSessionSnapshot(const QString& name, bool showStatusMessage = true);
     void onTutorialLaunchRequested(const QString& absoluteFilePath);
     bool execTutorialDialog();
     /** @brief Opens the modeless DDD Pointer & Struct Graph Visualizer and optionally graphs @p exprPath. */
@@ -387,6 +394,7 @@ private:
     void setupUi();
     void setupMenu();
     void rebuildRecentSessionsMenu();
+    void rebuildSessionSnapshotsMenu();
     void recordRecentWorkspace(const QString& path);
     void setupToolbar();
     void wireTemporaryBreakpointHit();
@@ -413,7 +421,7 @@ private:
 
     // Dock, View & Chrome Widget Pointers
     bool m_syncingFocusedRank = false;
-    ServerRackView* m_serverRackView = nullptr; QMenu* m_recentSessionsMenu = nullptr;
+    ServerRackView* m_serverRackView = nullptr; QMenu* m_recentSessionsMenu = nullptr; QMenu* m_sessionSnapshotsMenu = nullptr;
     EditorTabManager* m_editorTabManager = nullptr; DisassemblyView* m_disassemblyView = nullptr;
     ReferenceManualWidget* m_referenceManualWidget = nullptr; DifferentialGrid* m_differentialGrid = nullptr;
     ProjectExplorerWidget* m_projectExplorerWidget = nullptr; TerminalDockWidget* m_terminalDock = nullptr;

@@ -27,7 +27,7 @@ namespace utils {
  */
 struct CliOptions {
     QString targetPath;       ///< Positional binary, source file, or workspace directory path.
-    QStringList programArgs;  ///< Trailing inferior arguments captured after `--`.
+    QStringList programArgs;  ///< Trailing inferior arguments captured after `--` or `--args`.
     bool tutorialMode = false;///< True when `--tutorial-mode` is set.
     bool testMode = false;    ///< True when `--test-mode` is set.
     bool verbose = false;     ///< True when `--verbose` is set.
@@ -35,6 +35,12 @@ struct CliOptions {
     QString snapshotPath;     ///< Output PNG path when `--snapshot <file>` is set.
     QString verifyPluginPath; ///< Plugin shared library path when `--verify-plugin <path>` is set.
     QString exportMiTracePath;///< Output file path when `--export-mi-trace <file>` is set.
+    int ranks = 0;            ///< Validated MPI rank count when `--ranks` / `-np` is set (1..4096).
+    qint64 attachPid = 0;     ///< Validated positive OS PID when `--attach <pid>` is set.
+    QString remoteEndpoint;   ///< Validated `host:port` when `--remote <host:port>` is set.
+    QString coreFilePath;     ///< Validated readable core dump path when `--core <file>` is set.
+    QString sessionName;      ///< Validated named snapshot identifier when `--session <name>` is set.
+    QString errorMessage;     ///< Validation error detail populated when `parse()` fails.
 };
 
 /**
@@ -82,6 +88,27 @@ public:
     /** @brief Returns the output file path supplied to `--export-mi-trace`, or empty if unset. */
     QString exportMiTracePath() const;
 
+    /** @brief Returns the validated rank count from `--ranks` / `-np` (0 if unset). */
+    int ranks() const { return m_options.ranks; }
+
+    /** @brief Returns the validated PID from `--attach <pid>` (0 if unset). */
+    qint64 attachPid() const { return m_options.attachPid; }
+
+    /** @brief Returns the validated `host:port` from `--remote <host:port>`, or empty if unset. */
+    QString remoteEndpoint() const { return m_options.remoteEndpoint; }
+
+    /** @brief Returns the validated readable core dump path from `--core <file>`, or empty if unset. */
+    QString coreFilePath() const { return m_options.coreFilePath; }
+
+    /** @brief Returns the sanitized session snapshot name from `--session <name>`, or empty if unset. */
+    QString sessionName() const { return m_options.sessionName; }
+
+    /** @brief Returns the last validation error message from `parse()`. */
+    QString errorMessage() const { return m_options.errorMessage; }
+
+    /** @brief Validates a `host:port` remote endpoint string (`1 <= port <= 65535`). */
+    static bool isValidRemoteEndpoint(const QString& endpoint);
+
     /** @brief Returns the positional binary, source file, or workspace directory path. */
     QString targetPath() const;
 
@@ -106,7 +133,7 @@ public:
     QCommandLineParser& getParser();
 
 private:
-    void syncParsedOptions(const QStringList& explicitProgramArgs, bool hadDashSeparator);
+    bool syncAndValidateOptions(const QStringList& explicitProgramArgs, bool hadArgSeparator);
 
     QCommandLineParser m_parser;
     QCommandLineOption m_testModeOption;
@@ -116,6 +143,11 @@ private:
     QCommandLineOption m_snapshotOption;
     QCommandLineOption m_verifyPluginOption;
     QCommandLineOption m_exportMiTraceOption;
+    QCommandLineOption m_ranksOption;
+    QCommandLineOption m_attachOption;
+    QCommandLineOption m_remoteOption;
+    QCommandLineOption m_coreOption;
+    QCommandLineOption m_sessionOption;
     CliOptions m_options;
 };
 

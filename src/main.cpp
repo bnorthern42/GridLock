@@ -259,9 +259,14 @@ int main(int argc, char* argv[]) {
     window.resize(1440, 900);
   }
 
-  // Apply standard CLI target / workspace / `-- <program_args...>` before optional snapshot capture.
+  // Apply standard CLI target / workspace / `-- <program_args...>` and automation flags before optional snapshot capture.
   if (!parser.isTestMode() && (!parser.targetPath().isEmpty() || !parser.programArgs().isEmpty())) {
     window.applyCliLaunchOptions(parser.targetPath(), parser.programArgs());
+  }
+  if (parser.ranks() > 0 || parser.attachPid() > 0 || !parser.remoteEndpoint().isEmpty() ||
+      !parser.coreFilePath().isEmpty() || !parser.sessionName().isEmpty()) {
+    window.applyCliAutomationOptions(parser.ranks(), parser.attachPid(), parser.remoteEndpoint(),
+                                     parser.coreFilePath(), parser.sessionName());
   }
 
   // If --snapshot <file> was specified, render and save the workspace PNG immediately and exit cleanly.
@@ -345,7 +350,9 @@ int main(int argc, char* argv[]) {
       }
 
       window.applyCliLaunchOptions(launchBin, parser.programArgs());
-      const int configuredRanks = std::max(1, gridlock::core::ConfigManager::instance().getDefaultRanks());
+      const int configuredRanks = (parser.ranks() > 0)
+                                      ? parser.ranks()
+                                      : std::max(1, gridlock::core::ConfigManager::instance().getDefaultRanks());
       if (parser.isHeadless() || QGuiApplication::platformName() == QStringLiteral("offscreen")) {
         auto* coord = window.coordinator();
         using CoordBase = std::remove_pointer_t<decltype(coord)>;

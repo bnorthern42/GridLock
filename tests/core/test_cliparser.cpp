@@ -7,7 +7,10 @@
  */
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QtTest>
+#include "../../src/core/managers/SessionManager.hpp"
 #include "../../src/core/utils/CliParser.hpp"
 #include "../../src/core/Version.hpp"
 
@@ -141,6 +144,118 @@ private slots:
         QCOMPARE(gridlock::core::Version::getMajor(), parts[0].toInt());
         QCOMPARE(gridlock::core::Version::getMinor(), parts[1].toInt());
         QCOMPARE(gridlock::core::Version::getPatch(), parts[2].toInt());
+    }
+
+    /** @brief Verifies `--ranks`/`-np`, `--attach`, `--remote`, `--core`, `--session`, and `--args`. */
+    void testAutomationFlagsAndValidation() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const QString corePath = tmpDir.filePath(QStringLiteral("core.1234"));
+        {
+            QFile cf(corePath);
+            QVERIFY(cf.open(QIODevice::WriteOnly));
+            cf.write("ELF_CORE_STUB");
+        }
+
+        // Valid combined flags + `--args` passthrough (must not collide with GridLock `--verbose`).
+        {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY(parser.parse({"gridlock", "-np", "16", "--attach", "4242", "--remote", "localhost:1234",
+                                  "--core", corePath, "--session", "ring_debug-01",
+                                  "--args", "--verbose", "--grid", "256"}));
+            QCOMPARE(parser.ranks(), 16);
+            QCOMPARE(parser.attachPid(), qint64(4242));
+            QCOMPARE(parser.remoteEndpoint(), QStringLiteral("localhost:1234"));
+            QCOMPARE(parser.coreFilePath(), corePath);
+            QCOMPARE(parser.sessionName(), QStringLiteral("ring_debug-01"));
+            QVERIFY(!parser.isVerbose());
+            QCOMPARE(parser.programArgs(), (QStringList{"--verbose", "--grid", "256"}));
+        }
+        // IPv6 remote endpoint and `--ranks` long form.
+        {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY(parser.parse({"gridlock", "--ranks", "4096", "--remote", "[::1]:5555"}));
+            QCOMPARE(parser.ranks(), 4096);
+            QCOMPARE(parser.remoteEndpoint(), QStringLiteral("[::1]:5555"));
+        }
+        // Reject out-of-bounds ranks, non-positive PID, bad remote endpoints, missing core, and session traversal.
+        for (const QStringList& badArgs : {
+                 QStringList{"gridlock", "--ranks", "0"},
+                 QStringList{"gridlock", "--ranks", "4097"},
+                 QStringList{"gridlock", "-np", "abc"},
+                 QStringList{"gridlock", "--attach", "0"},
+                 QStringList{"gridlock", "--attach", "-9"},
+                 QStringList{"gridlock", "--remote", ":1234"},
+                 QStringList{"gridlock", "--remote", "host:0"},
+                 QStringList{"gridlock", "--remote", "host:70000"},
+                 QStringList{"gridlock", "--core", tmpDir.filePath(QStringLiteral("missing.core"))},
+                 QStringList{"gridlock", "--session", "../escape"},
+                 QStringList{"gridlock", "--session", "a/b"},
+                 QStringList{"gridlock", "--session", ".."}}) {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY2(!parser.parse(badArgs), qPrintable(badArgs.join(QLatin1Char(' '))));
+            QVERIFY(!parser.errorMessage().isEmpty());
+        }
+    }
+
+    /** @brief Verifies rich named session snapshot round-trip persistence and path-traversal guards. */
+    void testRichNamedSessionSnapshotRoundTrip() {
+        QTemporaryDir wsDir;
+        QVERIFY(wsDir.isValid());
+        auto& sm = gridlock::core::managers::SessionManager::instance();
+
+        // Path traversal and invalid snapshot names must be rejected.
+        QVERIFY(!sm.isValidSnapshotName(QString()));
+        QVERIFY(!sm.isValidSnapshotName(QStringLiteral("..")));
+        QVERIFY(!sm.isValidSnapshotName(QStringLiteral("../evil")));
+        QVERIFY(!sm.isValidSnapshotName(QStringLiteral("sub/name")));
+        QVERIFY(sm.namedSnapshotPath(wsDir.path(), QStringLiteral("../evil")).isEmpty());
+
+        gridlock::core::managers::SessionState out;
+        out.watchedVariables = {QStringLiteral("rank"), QStringLiteral("halo[0:4]")};
+        out.activeBreakpoints = {QStringLiteral("src/solver.cpp:42")};
+        out.selectedRanks = {0, 3};
+        out.pinnedGraphRoots = {QStringLiteral("mesh_root"), QStringLiteral("0x00404010")};
+        out.targetEnvironment.insert(QStringLiteral("OMP_NUM_THREADS"), QStringLiteral("4"));
+        out.targetEnvironment.insert(QStringLiteral("UCX_TLS"), QStringLiteral("sm,self"));
+        out.workingDirectory = wsDir.path();
+        out.targetBinary = wsDir.filePath(QStringLiteral("builddir/solver"));
+        out.rankCount = 8;
+
+        gridlock::core::managers::SessionBreakpoint bp1;
+        bp1.file = QStringLiteral("src/solver.cpp");
+        bp1.line = 42;
+        bp1.enabled = false;
+        bp1.condition = QStringLiteral("rank == 3 && iter > 10");
+        bp1.ignoreCount = 5;
+        bp1.rankFilter = {1, 3};
+        bp1.logMessage = QStringLiteral("iter={iter} residual={res}");
+        out.breakpoints.push_back(bp1);
+
+        QVERIFY(sm.saveNamedSnapshot(wsDir.path(), QStringLiteral("halo_triage"), out));
+        QCOMPARE(sm.listNamedSnapshots(wsDir.path()), QStringList{QStringLiteral("halo_triage")});
+
+        const auto loadedOpt = sm.loadNamedSnapshot(wsDir.path(), QStringLiteral("halo_triage"));
+        QVERIFY(loadedOpt.has_value());
+        const auto& in = *loadedOpt;
+        QCOMPARE(in.watchedVariables, out.watchedVariables);
+        QCOMPARE(in.selectedRanks, out.selectedRanks);
+        QCOMPARE(in.pinnedGraphRoots, out.pinnedGraphRoots);
+        QCOMPARE(in.targetEnvironment, out.targetEnvironment);
+        QCOMPARE(in.workingDirectory, out.workingDirectory);
+        QCOMPARE(in.targetBinary, out.targetBinary);
+        QCOMPARE(in.rankCount, 8);
+        QCOMPARE(in.breakpoints.size(), size_t(1));
+        QCOMPARE(in.breakpoints[0].file, bp1.file);
+        QCOMPARE(in.breakpoints[0].line, 42);
+        QCOMPARE(in.breakpoints[0].enabled, false);
+        QCOMPARE(in.breakpoints[0].condition, bp1.condition);
+        QCOMPARE(in.breakpoints[0].ignoreCount, 5);
+        QCOMPARE(in.breakpoints[0].rankFilter, bp1.rankFilter);
+        QCOMPARE(in.breakpoints[0].logMessage, bp1.logMessage);
+
+        QVERIFY(sm.deleteNamedSnapshot(wsDir.path(), QStringLiteral("halo_triage")));
+        QVERIFY(sm.listNamedSnapshots(wsDir.path()).isEmpty());
     }
 };
 

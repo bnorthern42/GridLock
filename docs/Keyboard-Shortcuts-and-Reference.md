@@ -115,3 +115,17 @@ Compact lookup reference for GridLock (`v0.10.0`) execution controls, Search Eve
 
 > [!WARNING]
 > **Binary Patching (`Alt+P`)**: Patching instructions updates the loaded ELF64 image buffer and marks the site `; [PATCHED]`. Use right-click **`Revert All Patches`** to restore original bytes before calling `savePatchedBinary` if an instruction replacement changes branch offsets or byte lengths unintentionally.
+
+
+---
+
+## 7. CLI Launch & Attach Automation Flags
+
+| Flag | Validation / Format | Effect |
+| :--- | :--- | :--- |
+| `--ranks <N>` / `-np <N>` | Integer `1..4096` | Sets the initial MPI rank count for the session. |
+| `--attach <pid>` | Positive integer `> 0` | Queues a local PID attach target on startup. |
+| `--remote <host:port>` | Non-empty host + port `1..65535` (supports `[::1]:port`) | Queues a remote `gdbserver` / QEMU target on startup. |
+| `--core <file>` | Readable regular file | Loads a core dump file for post-mortem inspection. |
+| `--session <name>` | `[A-Za-z0-9][A-Za-z0-9._-]*` (no `/` or `..`) | Restores `.gridlock/sessions/<name>.toml` on startup. |
+| `--args <arg1 ...>` / `-- <arg1 ...>` | Trailing inferior arguments | Forwards all trailing tokens verbatim to the target executable without colliding with GridLock flags. |
