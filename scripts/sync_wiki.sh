@@ -13,6 +13,9 @@ if [[ -z "${REPO_SLUG}" ]]; then
 fi
 REPO_SLUG="${REPO_SLUG:-bnorthern42/GridLock}"
 
+VERSION="$(grep -m1 -E "^[[:space:]]*version[[:space:]]*:" "${ROOT_DIR}/meson.build" | sed -E "s/.*'([^']+)'.*/\1/")"
+VERSION="${VERSION:-0.10.0}"
+
 mkdir -p "${WIKI_DIR}/screenshots"
 
 # Remove stale top-level Wiki Markdown pages before regenerating so deleted/renamed docs do not linger.
@@ -82,7 +85,7 @@ for src_rel in "${!PAGE_MAP[@]}"; do
 done
 
 cat > "${WIKI_DIR}/Home.md" << 'EOF'
-# GridLock Documentation Wiki (`v0.10.0`)
+# GridLock Documentation Wiki (`v__GRIDLOCK_VERSION__`)
 
 Welcome to the **GridLock** documentation wiki, synchronized automatically from `docs/` on `master`.
 
@@ -114,11 +117,11 @@ Welcome to the **GridLock** documentation wiki, synchronized automatically from 
 ## Architecture, Testing & Roadmap
 
 - [Developer Architecture and Testing](Developer-Architecture-and-Testing): Sub-500-line modular architecture, CLI flag reference, per-directory `README.md` guides, Graphify AST graph, all 24 Meson test suites, coverage, screenshot generation, and Wiki sync.
-- [Engineering Roadmap](Roadmap): Completed `v0.9.0` deliverables and planned pre-`v1.0.0` target milestones (`v0.10.0`, `v0.11.0`).
+- [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones (`v0.11.0`).
 EOF
 
 cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
-### GridLock Wiki
+### GridLock Wiki (`v__GRIDLOCK_VERSION__`)
 
 - [Home](Home)
 
@@ -155,4 +158,6 @@ cat > "${WIKI_DIR}/_Footer.md" << EOF
 *Documentation mirrored from \`docs/\` on \`master\`.*
 EOF
 
-echo "Synced ${#PAGE_MAP[@]} documentation pages + Home.md + _Sidebar.md + _Footer.md into ${WIKI_DIR}"
+sed -i "s/__GRIDLOCK_VERSION__/${VERSION}/g" "${WIKI_DIR}/Home.md" "${WIKI_DIR}/_Sidebar.md"
+
+echo "Synced ${#PAGE_MAP[@]} documentation pages + Home.md + _Sidebar.md + _Footer.md (v${VERSION}) into ${WIKI_DIR}"
