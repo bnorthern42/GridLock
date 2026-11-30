@@ -33,6 +33,7 @@ declare -A PAGE_MAP=(
     ["User-Manual-UI-and-Debugging.md"]="User-Manual-UI-and-Debugging"
     ["Keyboard-Shortcuts-and-Reference.md"]="Keyboard-Shortcuts-and-Reference"
     ["MPI-Diagnostics-and-HPC-Analysis.md"]="MPI-Diagnostics-and-HPC-Analysis"
+    ["Server-Rack-View.md"]="Server-Rack-View"
     ["Reference-Manual-and-Package-Search.md"]="Reference-Manual-and-Package-Search"
     ["Memory-Reverse-Engineering-and-Profiling.md"]="Memory-Reverse-Engineering-and-Profiling"
     ["Tutorials-Walkthrough.md"]="Tutorials-Walkthrough"
@@ -105,6 +106,7 @@ Welcome to the **GridLock** documentation wiki, synchronized automatically from 
 - [GDB Reference & Cheat Sheet](GDB-Reference): Concise GDB command reference mapped to GridLock's UI and console workflows alongside official GNU GDB documentation links.
 - [User Manual: UI and Debugging](User-Manual-UI-and-Debugging): Perspectives (`Alt+1..4`), Search Everywhere, non-linear execution, non-destructive/temporary/regex breakpoints, `SignalCatchpointDialog` (`Ctrl+Alt+S`), `CheckpointDialog` (`Ctrl+Alt+K`), and `GdbConsoleWidget` readline ergonomics.
 - [MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis): MPMD FIFO coordinator mechanics, `ServerRackView`, `DeadlockAnalyzer`, `MpiNetworkLogWidget`, `DifferentialGrid` outlier highlighting, and `Package Manager` (`spack`, `dnf`, `pacman`, `apt`).
+- [Server Rack View & Multi-Rank Topology](Server-Rack-View): Custom `ServerNodeDelegate` rank blade cards, `RUN`/`BRK`/`DLOCK`/`DIV`/`EXIT` badges, state filters, keyboard navigation, cross-dock synchronization, and `GRIDLOCK_SURFACE_RANK_LIST` context actions.
 - [Reference Manual & HPC Package Manager Search](Reference-Manual-and-Package-Search): Offline Zeal/Dash `.docset` browser, built-in MPI-3.1/x86-64/GDB-MI cards, live `man -Thtml` viewer, and multi-backend `HpcConsoleWidget` package search (`spack`, `dnf`, `pacman`, `apt-cache`, `zypper`, `eb`).
 - [Memory, Reverse Engineering, and Profiling](Memory-Reverse-Engineering-and-Profiling): `MemView` (`process_vm_readv`, `Diff Ranks`, `Export`), `MemoryProfilerWidget` (`smaps` + `LD_PRELOAD` heap callers), `ProgrammerCalculatorDialog` (`Ctrl+Alt+C`), `ArrayPlotDialog` (`Ctrl+Alt+G`), persistent `PointerGraphDialog`, `DisassemblyView` (2D CFG + Decompiler + Xrefs + `Alt+P` patching), and `RegisterView`.
 - [Configuration and Customization](Configuration-and-Customization): `PreferencesDialog`, 19 built-in dark and light theme palettes, `config.toml` and `.gridlock/` session files, and build auto-detection.
@@ -138,6 +140,7 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [GDB Reference & Cheat Sheet](GDB-Reference)
 - [UI & Debugging Manual](User-Manual-UI-and-Debugging)
 - [MPI Diagnostics & HPC](MPI-Diagnostics-and-HPC-Analysis)
+- [Server Rack View](Server-Rack-View)
 - [Reference Manual & Packages](Reference-Manual-and-Package-Search)
 - [Memory, RE & Profiling](Memory-Reverse-Engineering-and-Profiling)
 - [Configuration & Themes](Configuration-and-Customization)

@@ -532,6 +532,45 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     if (!saveGrab(QStringLiteral("reference_manual_manpage.png"))) return false;
   }
 
+  if (m_serverRackView) {
+    if (auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"))) {
+      rackDock->show();
+      rackDock->raise();
+    }
+    const std::vector<std::tuple<int, const char*, const char*, const char*>> rackDemo = {
+        {0, "stopped", "MPI_Send", "0x00401120"}, {1, "running", "MPI_Allreduce", "0x00401157"},
+        {2, "deadlocked", "MPI_Send", "0x0040115f"}, {3, "diverged", "MPI_Recv", "0x00401163"},
+        {4, "stopped", "MPI_Barrier", "0x00401178"}, {5, "running", "stencil_step", "0x00401190"},
+        {6, "deadlocked", "MPI_Recv", "0x00401163"}, {7, "exited", "main", ""}};
+    QList<RankState> demoStates;
+    for (const auto& [rid, stName, fnName, pcHex] : rackDemo) {
+      RankState rs;
+      rs.rankId = rid; rs.currentState = QString::fromLatin1(stName); rs.currentFunction = QString::fromLatin1(fnName);
+      if (pcHex[0] != '\0') rs.registers[16] = QString::fromLatin1(pcHex);
+      demoStates.append(rs);
+    }
+    m_serverRackView->setStateFilter(QStringLiteral("all"));
+    m_serverRackView->updateRanks(demoStates);
+    m_serverRackView->selectRank(0);
+    if (!saveGrab(QStringLiteral("server_rack_view_overview.png"))) return false;
+    if (auto* dBtn = findChild<QToolButton*>(QStringLiteral("serverRackFilterDeadlockBtn"))) dBtn->setChecked(true);
+    m_serverRackView->setStateFilter(QStringLiteral("deadlock"));
+    m_serverRackView->selectRank(2);
+    QApplication::processEvents();
+    {
+      QPixmap basePix = grab();
+      std::unique_ptr<QMenu> ctxMenu(m_serverRackView->createContextMenuForRank(2, this));
+      if (ctxMenu) {
+        ctxMenu->ensurePolished(); ctxMenu->adjustSize();
+        const QPoint cardPos = m_serverRackView->viewport()->mapTo(this, QPoint(40, 34));
+        QPainter painter(&basePix); painter.drawPixmap(cardPos, ctxMenu->grab()); painter.end();
+      }
+      if (!basePix.save(dir.filePath(QStringLiteral("server_rack_view_filtered_context.png")), "PNG", 88)) return false;
+    }
+    if (auto* aBtn = findChild<QToolButton*>(QStringLiteral("serverRackFilterAllBtn"))) aBtn->setChecked(true);
+    m_serverRackView->setStateFilter(QStringLiteral("all"));
+  }
+
   {
     PreferencesDialog prefsDlg(this); prefsDlg.resize(1040, 680);
     auto selectCategory = [&](const QString& label) {
