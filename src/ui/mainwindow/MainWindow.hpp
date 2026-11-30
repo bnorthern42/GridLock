@@ -78,6 +78,7 @@ public:
     PointerGraphDialog* pointerGraphDialog() const { return m_pointerGraphDialog; }
     CommandPaletteDialog* commandPaletteDialog() const { return m_commandPaletteDialog; }
     ProgrammerCalculatorDialog* programmerCalculatorDialog() const { return m_programmerCalculatorDialog; }
+    StructLayoutDialog* structLayoutDialog() const { return m_structLayoutDialog; }
     PluginReportDockWidget* pluginReportDockWidget() const { return m_pluginReportDock; }
     gridlock::core::plugins::PluginManager* pluginManager() const { return m_pluginManager; }
     IBackendCoordinator* coordinator() const { return m_coordinator; }
@@ -364,6 +365,8 @@ public slots:
     void openProgrammerCalculator();
     /** @brief Opens or raises the floating Programmer's Calculator pre-populated with @p text. */
     void openProgrammerCalculatorWithText(const QString& text);
+    /** @brief Opens or raises the DWARF Struct Layout & Cache-Line Inspector dialog. */
+    void openStructLayoutInspector(const QString& initialStruct = QString());
     /** @brief Opens or raises the Signal Disposition Matrix & Catchpoints dialog (Ctrl+Alt+S). */
     void openSignalsAndCatchpoints();
     /** @brief Opens or raises the Copy-on-Write Process Checkpoints dialog (Ctrl+Alt+K). */
@@ -506,6 +509,7 @@ private:
     PointerGraphDialog* m_pointerGraphDialog = nullptr;
     CommandPaletteDialog* m_commandPaletteDialog = nullptr;
     ProgrammerCalculatorDialog* m_programmerCalculatorDialog = nullptr;
+    StructLayoutDialog* m_structLayoutDialog = nullptr;
     SignalCatchpointDialog* m_signalCatchpointDialog = nullptr;
     CheckpointDialog* m_checkpointDialog = nullptr;
     qint64 m_lastBareShiftReleaseMs = 0;

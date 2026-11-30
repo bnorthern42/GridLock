@@ -84,6 +84,7 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 | `Tools -> Pointer & Struct Graph Visualizer...` | - | Opens floating `PointerGraphDialog` with Sugiyama DAG layout, pinned roots, `Shift+Click` node width toggle, and `2x` PNG/SVG export. |
 | `Tools -> Array & Field Plotter...` | `Ctrl+Alt+G` | Opens floating `ArrayPlotDialog` for multi-rank 1D overlays, `Complex64/128`, 2D heatmaps, and virtualized 2D/3D tensor tables. |
 | `Tools -> Programmer's Calculator...` | `Ctrl+Alt+C` | Opens floating `ProgrammerCalculatorDialog` (`HEX`/`DEC`/`OCT`/`BIN`/IEEE-754/64-bit grid). |
+| `Tools -> Struct Layout & Cache-Line Inspector...` | - | Opens `StructLayoutDialog` showing DWARF field byte offsets, bitfields, `vptr` slots, alignment padding holes, 64-byte cache-line boundaries/straddles, and a greedy packed reordering preview. |
 | `Tools -> Run Tests` / `Help -> About GridLock` | - | Triggers `--test-mode` automation runner or displays `v0.10.0` version metadata. |
 
 ---
@@ -204,7 +205,7 @@ Right-click any scalar variable, struct member, or array element in the **`Varia
 
 | Rail Button | Hosted Bottom Tabs |
 | :--- | :--- |
-| **`Debug`** | **`GDB Console`** (`All Ranks` / `Rank N`, stream filter, `Raw MI` toggle, `MiSanitizer`-validated `gdb>` prompt with readline ergonomics), **`Memory View`** (`HEX DUMP` with exact cursor-offset calculator handoff and `LIBRARY MEMORY MAP`), **`Evaluator`** (`DWARF / C++ EVALUATOR` with `All Ranks` broadcast and autocomplete), and **`Program Output`** (launch command `COPY`, rank filter, stdout/stderr & `[LOGPOINT]` stream). |
+| **`Debug`** | **`GDB Console`** (`All Ranks` / `Rank N`, stream filter, `Raw MI` toggle, `MiSanitizer`-validated `gdb>` prompt with readline ergonomics), **`Memory View`** (`HEX DUMP` with typed `(StructType*)0x...` DWARF field overlays, exact cursor-offset calculator handoff, and `LIBRARY MEMORY MAP`), **`Evaluator`** (`DWARF / C++ EVALUATOR` with `All Ranks` broadcast and autocomplete), and **`Program Output`** (launch command `COPY`, rank filter, stdout/stderr & `[LOGPOINT]` stream). |
 | **`MPI`** | **`MPI Diagnostics`** (`DEADLOCK ANALYZER` and `NETWORK LOG`) and **`Package Manager`** (`HpcConsoleWidget`, lazy-loaded on first tab activation). |
 | **`Terminal`** | **`Terminal`** (`QTermWidget` `xterm-256color` truecolor Linux PTY with `Ctrl+Shift+C`/`V`, smart `Ctrl+C`/`V`, compact context menu, and clean prompt redraw on `Clear Terminal` without Zsh `Ctrl+L` expansion). |
 | **`Docs`** | **`Reference Manual`** (`DOCSETS` SQLite3 Zeal viewer + `MAN PAGES` `man -Thtml` viewer, lazy-indexed on first activation or `F1`). |

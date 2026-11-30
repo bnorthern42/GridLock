@@ -13,6 +13,7 @@
 #include <QWidget>
 #include <cstdint>
 #include <functional>
+#include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../core/hpc/memory/MemoryDiffer.hpp"
 
 class QLineEdit;
@@ -40,9 +41,24 @@ public:
     using RankBytesFetcher = std::function<QByteArray(int rank, uint64_t address, int length)>;
     /// Queries the live OS child PID for `rank` (`0` when no active target rank is running).
     using RankPidGetter = std::function<qint64(int rank)>;
+    /// Resolves a DWARF struct layout report for `(StructType*)0x...` typed memory overlays.
+    using StructLayoutResolver = std::function<gridlock::core::hpc::StructLayoutReport(const QString& typeName)>;
 
     explicit MemView(QWidget* parent = nullptr);
     ~MemView() override;
+
+    /// Sets callback used to resolve `(StructType*)0x...` cast expressions into DWARF struct layouts.
+    void setStructLayoutResolver(StructLayoutResolver resolver) { m_structResolver = std::move(resolver); }
+    /// Applies a typed struct overlay at @p baseAddress onto the rendered hex/ASCII dump.
+    void setTypedStructOverlay(const gridlock::core::hpc::StructLayoutReport& layout, uint64_t baseAddress);
+    /// Clears any active typed struct overlay.
+    void clearTypedStructOverlay();
+    /// Parses a `(StructType*)0x...` expression, resolves its layout, seeks to the address, and renders the overlay.
+    bool applyTypedCastExpression(const QString& expr);
+    /// Returns true when a valid typed struct overlay is currently active.
+    bool hasTypedStructOverlay() const { return m_hasTypedOverlay && m_typedOverlay.isValid(); }
+    /// Returns the currently rendered HTML inside the hex dump viewport.
+    QString renderedDumpHtml() const;
 
     /// Binds live rank address resolution, `process_vm_readv` / debugger byte reads, and PID lookup.
     void setLiveMemoryCallbacks(RankAddressResolver resolver,
@@ -170,6 +186,10 @@ private:
     RankAddressResolver m_addressResolver{};
     RankBytesFetcher m_bytesFetcher{};
     RankPidGetter m_pidGetter{};
+    StructLayoutResolver m_structResolver{};
+    gridlock::core::hpc::StructLayoutReport m_typedOverlay{};
+    uint64_t m_typedOverlayBaseAddress = 0ULL;
+    bool m_hasTypedOverlay = false;
 };
 
 }  // namespace gridlock::ui

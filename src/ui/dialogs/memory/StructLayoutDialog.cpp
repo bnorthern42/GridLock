@@ -1,0 +1,222 @@
+/**
+ * @file StructLayoutDialog.cpp
+ * @brief Implementation of StructLayoutDialog (pahole-style DWARF struct & cache-line inspector).
+ */
+
+#include "StructLayoutDialog.hpp"
+
+#include <QColor>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QVBoxLayout>
+
+#include "../../../core/managers/ThemeManager.hpp"
+
+namespace gridlock::ui {
+
+StructLayoutDialog::StructLayoutDialog(QWidget* parent)
+    : QDialog(parent) {
+    setObjectName(QStringLiteral("StructLayoutDialog"));
+    setWindowTitle(QStringLiteral("Struct Layout & 64-Byte Cache-Line Inspector"));
+    resize(880, 620);
+
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(10, 10, 10, 10);
+    root->setSpacing(8);
+
+    auto* topBar = new QHBoxLayout();
+    topBar->setSpacing(6);
+    topBar->addWidget(new QLabel(QStringLiteral("Struct / Class:"), this));
+    m_structNameEdit = new QLineEdit(this);
+    m_structNameEdit->setObjectName(QStringLiteral("structLayoutNameEdit"));
+    m_structNameEdit->setPlaceholderText(QStringLiteral("Enter C/C++ struct name (e.g. Particle, GridCell)..."));
+    topBar->addWidget(m_structNameEdit, 1);
+
+    m_inspectBtn = new QPushButton(QStringLiteral("Inspect"), this);
+    m_inspectBtn->setObjectName(QStringLiteral("structLayoutInspectBtn"));
+    topBar->addWidget(m_inspectBtn);
+    root->addLayout(topBar);
+
+    m_summaryLabel = new QLabel(QStringLiteral("Enter a struct name and click Inspect to analyze DWARF layout and 64-byte cache lines."), this);
+    m_summaryLabel->setObjectName(QStringLiteral("structLayoutSummaryLabel"));
+    m_summaryLabel->setWordWrap(true);
+    root->addWidget(m_summaryLabel);
+
+    m_table = new QTableWidget(0, 6, this);
+    m_table->setObjectName(QStringLiteral("structLayoutTable"));
+    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setAlternatingRowColors(true);
+    m_table->verticalHeader()->setVisible(false);
+    m_table->setHorizontalHeaderLabels({
+        QStringLiteral("OFFSET"), QStringLiteral("SIZE"), QStringLiteral("CACHE LINE"),
+        QStringLiteral("FIELD / HOLE"), QStringLiteral("TYPE"), QStringLiteral("NOTES")});
+    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->setColumnWidth(0, 88);
+    m_table->setColumnWidth(1, 64);
+    m_table->setColumnWidth(2, 110);
+    m_table->setColumnWidth(3, 210);
+    m_table->setColumnWidth(4, 160);
+    root->addWidget(m_table, 3);
+
+    root->addWidget(new QLabel(QStringLiteral("Greedy Optimal Packed Layout Preview:"), this));
+    m_packedPreview = new QPlainTextEdit(this);
+    m_packedPreview->setObjectName(QStringLiteral("structLayoutPackedPreview"));
+    m_packedPreview->setReadOnly(true);
+    m_packedPreview->setMaximumHeight(165);
+    root->addWidget(m_packedPreview, 1);
+
+    auto runInspect = [this]() {
+        const QString name = m_structNameEdit ? m_structNameEdit->text().trimmed() : QString();
+        if (!name.isEmpty()) (void)inspectStruct(name);
+    };
+    connect(m_inspectBtn, &QPushButton::clicked, this, runInspect);
+    connect(m_structNameEdit, &QLineEdit::returnPressed, this, runInspect);
+
+    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+            this, [this](bool) { reloadStyle(); });
+    reloadStyle();
+}
+
+void StructLayoutDialog::displayReport(const gridlock::core::hpc::StructLayoutReport& report) {
+    m_report = report;
+    if (m_structNameEdit && !report.structName.isEmpty()) {
+        m_structNameEdit->setText(report.structName);
+    }
+    if (!report.isValid()) {
+        if (m_summaryLabel) {
+            m_summaryLabel->setText(report.errorMessage.isEmpty()
+                                        ? QStringLiteral("No valid DWARF struct layout available.")
+                                        : report.errorMessage);
+        }
+        if (m_table) m_table->setRowCount(0);
+        if (m_packedPreview) m_packedPreview->clear();
+        return;
+    }
+
+    const QString falseShareNote = report.hasFalseSharingRisk
+                                       ? QStringLiteral("FALSE-SHARING RISK (shared/straddling 64B line)")
+                                       : QStringLiteral("Clean 64B isolation");
+    if (m_summaryLabel) {
+        m_summaryLabel->setText(
+            QStringLiteral("struct %1 | sizeof = %2 B | align = %3 B | padding = %4 B (%5% wasted) | "
+                           "64B cache lines = %6 | packed = %7 B (saves %8 B) | %9")
+                .arg(report.structName)
+                .arg(report.totalSize)
+                .arg(report.naturalAlignment)
+                .arg(report.totalPaddingBytes)
+                .arg(report.wastedPercent, 0, 'f', 1)
+                .arg(report.cacheLineCount)
+                .arg(report.packedSize)
+                .arg(report.bytesSaved)
+                .arg(falseShareNote));
+    }
+
+    const auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QColor holeBg(pal.isDark ? QStringLiteral("#3a241c") : QStringLiteral("#fef3c7"));
+    const QColor holeFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#92400e"));
+    const QColor lineBg(pal.isDark ? QStringLiteral("#1f2937") : QStringLiteral("#e0f2fe"));
+    const QColor lineFg(pal.isDark ? QStringLiteral("#60a5fa") : QStringLiteral("#075985"));
+    const QColor straddleFg(pal.isDark ? QStringLiteral("#f87171") : QStringLiteral("#b91c1c"));
+    const QColor normalFg(pal.textHex);
+
+    m_table->setRowCount(0);
+    size_t currentLine = static_cast<size_t>(-1);
+
+    auto appendDivider = [&](size_t cl) {
+        const int row = m_table->rowCount();
+        m_table->insertRow(row);
+        const size_t startB = cl * gridlock::core::hpc::DwarfStructLayoutAnalyzer::kCacheLineBytes;
+        const size_t endB = startB + gridlock::core::hpc::DwarfStructLayoutAnalyzer::kCacheLineBytes - 1;
+        const QString banner = QStringLiteral("Cache Line %1 [%2..%3]").arg(cl).arg(startB).arg(endB);
+        for (int c = 0; c < 6; ++c) {
+            auto* it = new QTableWidgetItem(c == 2 ? banner : (c == 0 ? QStringLiteral("+%1").arg(startB) : QString()));
+            it->setBackground(lineBg);
+            it->setForeground(lineFg);
+            QFont f = it->font();
+            f.setBold(true);
+            it->setFont(f);
+            m_table->setItem(row, c, it);
+        }
+    };
+
+    for (const auto& entry : report.entries) {
+        if (entry.cacheLineStart != currentLine) {
+            currentLine = entry.cacheLineStart;
+            appendDivider(currentLine);
+        }
+        const int row = m_table->rowCount();
+        m_table->insertRow(row);
+        const QString offText = entry.isBitfield
+                                    ? QStringLiteral("+%1:%2").arg(entry.byteOffset).arg(entry.bitOffset)
+                                    : QStringLiteral("+%1").arg(entry.byteOffset);
+        const QString sizeText = entry.isBitfield && entry.bitWidth > 0
+                                     ? QStringLiteral("%1 B (%2b)").arg(entry.byteSize).arg(entry.bitWidth)
+                                     : QStringLiteral("%1 B").arg(entry.byteSize);
+        const QString clText = entry.straddlesCacheLine
+                                   ? QStringLiteral("L%1 -> L%2").arg(entry.cacheLineStart).arg(entry.cacheLineEnd)
+                                   : QStringLiteral("Line %1").arg(entry.cacheLineStart);
+        QStringList notes;
+        if (entry.isPaddingHole) notes << QStringLiteral("Alignment padding hole");
+        if (entry.isVptr) notes << QStringLiteral("Virtual table pointer (vptr)");
+        if (entry.straddlesCacheLine) notes << QStringLiteral("Straddles 64B cache-line boundary");
+        const QStringList cols = {offText, sizeText, clText, entry.name, entry.typeName, notes.join(QStringLiteral("; "))};
+        for (int c = 0; c < 6; ++c) {
+            auto* it = new QTableWidgetItem(cols[c]);
+            if (entry.isPaddingHole) {
+                it->setBackground(holeBg);
+                it->setForeground(holeFg);
+            } else if (entry.straddlesCacheLine) {
+                it->setForeground(straddleFg);
+            } else {
+                it->setForeground(normalFg);
+            }
+            m_table->setItem(row, c, it);
+        }
+    }
+
+    QString preview;
+    preview += QStringLiteral("// Reordered sizeof(%1) = %2 B (down from %3 B, saves %4 B)\n")
+                   .arg(report.structName)
+                   .arg(report.packedSize)
+                   .arg(report.totalSize)
+                   .arg(report.bytesSaved);
+    preview += QStringLiteral("struct %1_packed {\n").arg(report.structName);
+    for (const auto& pf : report.packedOrder) {
+        preview += QStringLiteral("    /* +%1 | %2 B */ %3 %4;\n")
+                       .arg(pf.newOffset, 3)
+                       .arg(pf.byteSize, 2)
+                       .arg(pf.typeName, pf.name);
+    }
+    preview += QStringLiteral("};\n");
+    if (m_packedPreview) m_packedPreview->setPlainText(preview);
+}
+
+bool StructLayoutDialog::inspectStruct(const QString& structName, const QString& binaryPath) {
+    const QString bin = !binaryPath.isEmpty()
+                            ? binaryPath
+                            : (m_binaryProvider ? m_binaryProvider() : QString());
+    const auto rep = gridlock::core::hpc::DwarfStructLayoutAnalyzer::inspectBinaryStruct(bin, structName);
+    displayReport(rep);
+    return rep.isValid();
+}
+
+void StructLayoutDialog::reloadStyle() {
+    const auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    setStyleSheet(QStringLiteral(
+        "QDialog#StructLayoutDialog { background-color: %1; color: %2; }"
+        "QLabel#structLayoutSummaryLabel { color: %2; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; background: %3; border: 1px solid %4; border-radius: 3px; }"
+        "QPlainTextEdit#structLayoutPackedPreview { background-color: %1; color: %2; border: 1px solid %4; font-family: 'JetBrains Mono', monospace; font-size: 11px; }")
+                      .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex));
+    if (m_report.isValid()) displayReport(m_report);
+}
+
+}  // namespace gridlock::ui

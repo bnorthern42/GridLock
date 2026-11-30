@@ -8,6 +8,7 @@
 
 #include "test_advanced_features.hpp"
 #include "../../src/core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
 
@@ -371,6 +372,97 @@ void TestAdvancedFeatures::testElfEndbr64AndSubRspDecoding() {
     QVERIFY2(disasm.contains(QStringLiteral("endbr64")), qPrintable(disasm));
     QVERIFY2(disasm.contains(QStringLiteral("sub    rsp, 0x38")), qPrintable(disasm));
     QVERIFY2(disasm.contains(QStringLiteral("ret")), qPrintable(disasm));
+}
+
+void TestAdvancedFeatures::testDwarfStructLayoutAndCacheLines() {
+    using namespace gridlock::core::hpc;
+
+    // 1. Analyze struct with internal padding, cache-line straddle, and greedy packing savings.
+    std::vector<StructFieldLayout> fields;
+    StructFieldLayout f0; f0.name = QStringLiteral("active"); f0.typeName = QStringLiteral("uint8_t");
+    f0.byteOffset = 0; f0.byteSize = 1; f0.alignment = 1;
+    StructFieldLayout f1; f1.name = QStringLiteral("mass"); f1.typeName = QStringLiteral("double");
+    f1.byteOffset = 8; f1.byteSize = 8; f1.alignment = 8;
+    StructFieldLayout f2; f2.name = QStringLiteral("tag"); f2.typeName = QStringLiteral("uint16_t");
+    f2.byteOffset = 16; f2.byteSize = 2; f2.alignment = 2;
+    StructFieldLayout f3; f3.name = QStringLiteral("pad_vec"); f3.typeName = QStringLiteral("char[42]");
+    f3.byteOffset = 18; f3.byteSize = 42; f3.alignment = 1;
+    StructFieldLayout f4; f4.name = QStringLiteral("energy"); f4.typeName = QStringLiteral("double");
+    f4.byteOffset = 60; f4.byteSize = 8; f4.alignment = 4;  // Straddles 64-byte boundary [60..67]
+    StructFieldLayout f5; f5.name = QStringLiteral("flag2"); f5.typeName = QStringLiteral("uint8_t");
+    f5.byteOffset = 68; f5.byteSize = 1; f5.alignment = 1;
+    fields = {f0, f1, f2, f3, f4, f5};
+
+    const auto report = DwarfStructLayoutAnalyzer::analyzeFromFields(QStringLiteral("HaloParticle"), fields, 72);
+    QVERIFY(report.isValid());
+    QCOMPARE(report.totalSize, static_cast<size_t>(72));
+    QCOMPARE(report.naturalAlignment, static_cast<size_t>(8));
+    QVERIFY(report.totalPaddingBytes >= 10U);  // 7-byte hole [1..7] + 3-byte tail [69..71]
+    QVERIFY(report.wastedPercent > 10.0);
+    QVERIFY(report.cacheLineCount >= 2U);
+    bool hasStraddle = false;
+    for (const auto& e : report.entries) {
+        if (e.name == QStringLiteral("energy") && e.straddlesCacheLine) hasStraddle = true;
+    }
+    QVERIFY(hasStraddle);
+    QVERIFY(report.hasFalseSharingRisk);
+    QVERIFY2(report.packedSize < report.totalSize, "Greedy packing should shrink padded struct");
+    QCOMPARE(report.bytesSaved, report.totalSize - report.packedSize);
+
+    // 2. Parse realistic GDB `ptype /o` output with vptr, bitfields, and padding hole comments.
+    const QString gdbOut = QStringLiteral(
+        "/* offset      |    size */  type = struct Node {\n"
+        "/*      0      |       8 */    int (**_vptr.Node)(void);\n"
+        "/*      8      |       1 */    bool visited;\n"
+        "/* XXX  3-byte hole      */\n"
+        "/*     12: 0   |       4 */    unsigned int color : 3;\n"
+        "/*     12: 3   |       4 */    unsigned int rank : 5;\n"
+        "/*     16      |       8 */    double weight;\n"
+        "                               /* total size (bytes):   24 */\n"
+        "                             }\n");
+    const auto parsed = DwarfStructLayoutAnalyzer::parseGdbPtypeOutput(QStringLiteral("Node"), gdbOut);
+    QVERIFY(parsed.isValid());
+    QCOMPARE(parsed.totalSize, static_cast<size_t>(24));
+    std::vector<StructFieldLayout> nonHoles;
+    for (const auto& e : parsed.entries) {
+        if (!e.isPaddingHole) nonHoles.push_back(e);
+    }
+    QCOMPARE(nonHoles.size(), static_cast<size_t>(5));
+    QVERIFY(nonHoles[0].isVptr);
+    QVERIFY(nonHoles[2].isBitfield);
+    QCOMPARE(nonHoles[2].bitOffset, 0);
+    QCOMPARE(nonHoles[2].bitWidth, 3);
+    QCOMPARE(nonHoles[3].bitOffset, 3);
+    QCOMPARE(nonHoles[3].bitWidth, 5);
+    QVERIFY(parsed.totalPaddingBytes >= 3U);
+
+    // 3. Value decoding from raw little-endian bytes.
+    QByteArray raw(24, '\0');
+    raw[0] = static_cast<char>(42);
+    const double dval = 3.5;
+    std::memcpy(raw.data() + 8, &dval, sizeof(double));
+    const uint32_t bfWord = (0x5U) | (0x12U << 3U);
+    std::memcpy(raw.data() + 16, &bfWord, sizeof(uint32_t));
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(f0, raw), QStringLiteral("42"));
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(f1, raw), QStringLiteral("3.5"));
+    StructFieldLayout bfField;
+    bfField.name = QStringLiteral("rank"); bfField.typeName = QStringLiteral("unsigned int");
+    bfField.byteOffset = 16; bfField.byteSize = 4; bfField.isBitfield = true;
+    bfField.bitOffset = 3; bfField.bitWidth = 5;
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(bfField, raw), QStringLiteral("18 (0x12)"));
+
+    // 4. Typed cast expression parsing.
+    QString typeName;
+    uint64_t addr = 0;
+    QVERIFY(DwarfStructLayoutAnalyzer::parseTypedCastExpression(QStringLiteral("(Particle*)0x00404000"), &typeName, &addr));
+    QCOMPARE(typeName, QStringLiteral("Particle"));
+    QCOMPARE(addr, 0x00404000ULL);
+
+    QVERIFY(DwarfStructLayoutAnalyzer::parseTypedCastExpression(QStringLiteral("(const struct HaloCell *) 0x7fff1234"), &typeName, &addr));
+    QCOMPARE(typeName, QStringLiteral("HaloCell"));
+    QCOMPARE(addr, 0x7fff1234ULL);
+
+    QVERIFY(!DwarfStructLayoutAnalyzer::parseTypedCastExpression(QStringLiteral("0x00404000"), &typeName, &addr));
 }
 
 QTEST_MAIN(TestAdvancedFeatures)

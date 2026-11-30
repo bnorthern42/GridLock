@@ -350,6 +350,11 @@ bool MemView::seekToAddress(uint64_t address) {
 }
 
 void MemView::onReadClicked() {
+    const QString rawInput = m_addressEdit ? m_addressEdit->text().trimmed() : QString();
+    if (gridlock::core::hpc::DwarfStructLayoutAnalyzer::parseTypedCastExpression(rawInput, nullptr, nullptr)) {
+        (void)applyTypedCastExpression(rawInput);
+        return;
+    }
     const QString addr = m_addressEdit ? m_addressEdit->text().trimmed() : QString();
     if (addr.isEmpty()) return;
     const int rank = m_baselineRankBox ? m_baselineRankBox->value() : 0;

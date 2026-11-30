@@ -193,11 +193,103 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
             }
         }
         asciiPart += QStringLiteral("|");
-        html += QStringLiteral(" ") + asciiPart + QStringLiteral("\n");
+        QString overlaySuffix;
+        if (m_hasTypedOverlay && m_typedOverlay.isValid()) {
+            const uint64_t rowStart = startAddress + static_cast<uint64_t>(i);
+            const uint64_t rowEnd = rowStart + 16ULL;
+            QStringList rowTags;
+            for (const auto& entry : m_typedOverlay.entries) {
+                const uint64_t fStart = m_typedOverlayBaseAddress + entry.byteOffset;
+                const uint64_t fEnd = fStart + std::max<size_t>(1, entry.byteSize);
+                if (fStart >= rowEnd || fEnd <= rowStart) continue;
+                if (entry.isPaddingHole) {
+                    rowTags << QStringLiteral("<span style=\"color: %1;\">%2</span>")
+                                   .arg(isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#92400e"),
+                                        entry.name.toHtmlEscaped());
+                } else {
+                    const size_t relBase = (m_typedOverlayBaseAddress >= startAddress)
+                                               ? static_cast<size_t>(m_typedOverlayBaseAddress - startAddress)
+                                               : 0;
+                    const QString valStr = gridlock::core::hpc::DwarfStructLayoutAnalyzer::decodeFieldValue(
+                        entry, currentData, relBase);
+                    rowTags << QStringLiteral("<span style=\"color: %1; font-weight: 600;\">%2</span>"
+                                              "<span style=\"color: %3;\">(%4)</span>="
+                                              "<span style=\"color: %5;\">%6</span>")
+                                   .arg(isDark ? QStringLiteral("#61afef") : QStringLiteral("#0550ae"),
+                                        entry.name.toHtmlEscaped(),
+                                        zeroColor,
+                                        entry.typeName.toHtmlEscaped(),
+                                        isDark ? QStringLiteral("#98c379") : QStringLiteral("#1a7f37"),
+                                        valStr.toHtmlEscaped());
+                }
+            }
+            if (!rowTags.isEmpty()) {
+                overlaySuffix = QStringLiteral("  ") + rowTags.join(QStringLiteral(", "));
+            }
+        }
+        html += QStringLiteral(" ") + asciiPart + overlaySuffix + QStringLiteral("\n");
+    }
+
+    if (m_hasTypedOverlay && m_typedOverlay.isValid()) {
+        const QString banner = QStringLiteral(
+            "<span style=\"color: %1; font-weight: bold;\">TYPED OVERLAY: (%2*)0x%3 | sizeof=%4 B | padding=%5 B (%6%)</span>\n")
+                                   .arg(isDark ? QStringLiteral("#61afef") : QStringLiteral("#0550ae"),
+                                        m_typedOverlay.structName.toHtmlEscaped())
+                                   .arg(m_typedOverlayBaseAddress, 0, 16)
+                                   .arg(m_typedOverlay.totalSize)
+                                   .arg(m_typedOverlay.totalPaddingBytes)
+                                   .arg(m_typedOverlay.wastedPercent, 0, 'f', 1);
+        const int preEnd = html.indexOf(QLatin1Char('>'));
+        if (preEnd > 0) html.insert(preEnd + 1, banner);
     }
 
     html += QStringLiteral("</pre>");
     return html;
+}
+
+void MemView::setTypedStructOverlay(const gridlock::core::hpc::StructLayoutReport& layout, uint64_t baseAddress) {
+    m_typedOverlay = layout;
+    m_typedOverlayBaseAddress = baseAddress;
+    m_hasTypedOverlay = layout.isValid();
+    if (m_dumpEdit && !m_lastRawData.isEmpty()) {
+        m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, {}));
+    }
+}
+
+void MemView::clearTypedStructOverlay() {
+    m_hasTypedOverlay = false;
+    m_typedOverlay = {};
+    if (m_dumpEdit && !m_lastRawData.isEmpty()) {
+        m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, {}));
+    }
+}
+
+bool MemView::applyTypedCastExpression(const QString& expr) {
+    QString typeName;
+    uint64_t addr = 0ULL;
+    if (!gridlock::core::hpc::DwarfStructLayoutAnalyzer::parseTypedCastExpression(expr, &typeName, &addr)) {
+        return false;
+    }
+    if (m_structResolver) {
+        const auto rep = m_structResolver(typeName);
+        if (rep.isValid()) {
+            m_typedOverlay = rep;
+            m_typedOverlayBaseAddress = addr;
+            m_hasTypedOverlay = true;
+        }
+    } else if (m_typedOverlay.isValid() && m_typedOverlay.structName == typeName) {
+        m_typedOverlayBaseAddress = addr;
+        m_hasTypedOverlay = true;
+    }
+    seekToAddress(addr);
+    if (m_dumpEdit && !m_lastRawData.isEmpty()) {
+        m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, {}));
+    }
+    return m_hasTypedOverlay;
+}
+
+QString MemView::renderedDumpHtml() const {
+    return m_dumpEdit ? m_dumpEdit->toHtml() : QString();
 }
 
 /** @brief Generates a plain-text hex dump representation of hexadecimal contents. */

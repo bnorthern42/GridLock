@@ -306,5 +306,8 @@ private slots:
 
     /** @brief Verifies KeySequenceRecorderWidget shortcut exemption, MpiDiagnosticsWidget exclusivity/filtering, RegisterView theme diff preservation, ServerRackView 0x/rankId=0 parsing, and SpackManager log preservation. */
     void testDocksDialogsStateAndConsoleSync();
+
+    /** @brief Verifies StructLayoutDialog byte-map/cache-line rendering and MemView (StructType*)0x... typed struct overlays. */
+    void testStructLayoutInspectorAndMemViewOverlay();
 };
 

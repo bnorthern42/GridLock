@@ -18,12 +18,15 @@
 #include <QTimer>
 
 #include "core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/GdbConsoleWidget.hpp"
+#include "ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
+#include "ui/views/MemView.hpp"
 #include "ui/views/RegisterView.hpp"
 #include "ui/views/SourceCodeView.hpp"
 #include "ui/widgets/ExpressionEvaluatorWidget.hpp"
@@ -308,4 +311,74 @@ void TestMainWindowUI::testDocksDialogsStateAndConsoleSync() {
 
         tm.applyTheme(savedTheme, false);
     }
+}
+
+void TestMainWindowUI::testStructLayoutInspectorAndMemViewOverlay() {
+    using namespace gridlock::core::hpc;
+
+    std::vector<StructFieldLayout> fields;
+    StructFieldLayout f0; f0.name = QStringLiteral("tag"); f0.typeName = QStringLiteral("uint8_t");
+    f0.byteOffset = 0; f0.byteSize = 1; f0.alignment = 1;
+    StructFieldLayout f1; f1.name = QStringLiteral("energy"); f1.typeName = QStringLiteral("double");
+    f1.byteOffset = 8; f1.byteSize = 8; f1.alignment = 8;
+    StructFieldLayout f2; f2.name = QStringLiteral("payload"); f2.typeName = QStringLiteral("char[46]");
+    f2.byteOffset = 16; f2.byteSize = 46; f2.alignment = 1;
+    StructFieldLayout f3; f3.name = QStringLiteral("velocity"); f3.typeName = QStringLiteral("double");
+    f3.byteOffset = 62; f3.byteSize = 8; f3.alignment = 2;  // Straddles 64-byte line 0/1
+    fields = {f0, f1, f2, f3};
+
+    const auto report = DwarfStructLayoutAnalyzer::analyzeFromFields(QStringLiteral("Particle"), fields, 72);
+    QVERIFY(report.isValid());
+
+    // 1. StructLayoutDialog renders cache-line dividers, padding holes, and greedy packed preview.
+    gridlock::ui::StructLayoutDialog dlg;
+    dlg.displayReport(report);
+    auto* tbl = dlg.findChild<QTableWidget*>(QStringLiteral("structLayoutTable"));
+    auto* preview = dlg.findChild<QPlainTextEdit*>(QStringLiteral("structLayoutPackedPreview"));
+    QVERIFY(tbl && tbl->rowCount() >= 6);
+    QVERIFY(preview != nullptr);
+
+    bool sawLine0 = false;
+    bool sawLine1 = false;
+    bool sawStraddle = false;
+    bool sawHole = false;
+    for (int r = 0; r < tbl->rowCount(); ++r) {
+        const QString col2 = tbl->item(r, 2) ? tbl->item(r, 2)->text() : QString();
+        const QString col3 = tbl->item(r, 3) ? tbl->item(r, 3)->text() : QString();
+        if (col2.contains(QStringLiteral("Cache Line 0 [0..63]"))) sawLine0 = true;
+        if (col2.contains(QStringLiteral("Cache Line 1 [64..127]"))) sawLine1 = true;
+        if (col2.contains(QStringLiteral("L0 -> L1"))) sawStraddle = true;
+        if (col3.contains(QStringLiteral("/* XXX 7-byte hole */"))) sawHole = true;
+    }
+    QVERIFY2(sawLine0 && sawLine1, "Expected 64-byte cache-line boundary divider rows");
+    QVERIFY2(sawStraddle, "Expected L0 -> L1 cache-line straddle indicator");
+    QVERIFY2(sawHole, "Expected 7-byte compiler alignment padding hole row");
+    QVERIFY2(preview->toPlainText().contains(QStringLiteral("struct Particle_packed")), qPrintable(preview->toPlainText()));
+
+    // 2. MemView typed (StructType*)0x... overlay decodes live fields and padding holes into hex dump HTML.
+    gridlock::ui::MemView memView;
+    std::vector<StructFieldLayout> smallFields = {f0, f1};
+    const auto smallReport = DwarfStructLayoutAnalyzer::analyzeFromFields(QStringLiteral("Particle"), smallFields, 16);
+    memView.setStructLayoutResolver([smallReport](const QString& typeName) {
+        return typeName == QStringLiteral("Particle") ? smallReport : StructLayoutReport{};
+    });
+
+    QByteArray memBytes(16, '\0');
+    memBytes[0] = static_cast<char>(42);
+    const double energyVal = 3.5;
+    std::memcpy(memBytes.data() + 8, &energyVal, sizeof(double));
+    memView.setMemoryData(QStringLiteral("0x00404000"), memBytes);
+
+    QVERIFY(memView.applyTypedCastExpression(QStringLiteral("(Particle*)0x00404000")));
+    QVERIFY(memView.hasTypedStructOverlay());
+    const QString html = memView.renderedDumpHtml();
+    QVERIFY2(html.contains(QStringLiteral("TYPED OVERLAY:")), qPrintable(html));
+    QVERIFY2(html.contains(QStringLiteral("tag")), qPrintable(html));
+    QVERIFY2(html.contains(QStringLiteral(">42<")), qPrintable(html));
+    QVERIFY2(html.contains(QStringLiteral("energy")), qPrintable(html));
+    QVERIFY2(html.contains(QStringLiteral(">3.5<")), qPrintable(html));
+    QVERIFY2(html.contains(QStringLiteral("/* XXX 7-byte hole */")), qPrintable(html));
+
+    memView.clearTypedStructOverlay();
+    QVERIFY(!memView.hasTypedStructOverlay());
 }

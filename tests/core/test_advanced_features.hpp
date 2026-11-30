@@ -47,4 +47,9 @@ private slots:
      * @brief Verifies fallback x86_64 decoder handles `endbr64` (F3 0F 1E FA) and `sub rsp, imm8`.
      */
     void testElfEndbr64AndSubRspDecoding();
+
+    /**
+     * @brief Verifies DWARF struct layout padding, 64-byte cache-line straddling, greedy packing, GDB ptype /o parsing, and typed cast decoding.
+     */
+    void testDwarfStructLayoutAndCacheLines();
 };

@@ -680,6 +680,9 @@ void MainWindow::setupMenu() {
     progCalcAction->setObjectName(QStringLiteral("actionProgrammerCalculator"));
     progCalcAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
     connect(progCalcAction, &QAction::triggered, this, &MainWindow::openProgrammerCalculator);
+    QAction* structLayoutAct = toolsMenu->addAction(QStringLiteral("Struct Layout & Cache-Line Inspector..."));
+    structLayoutAct->setObjectName(QStringLiteral("actionStructLayoutInspector"));
+    connect(structLayoutAct, &QAction::triggered, this, [this]() { openStructLayoutInspector(); });
 
     toolsMenu->addSeparator();
     QAction* exportMiTraceAction = toolsMenu->addAction(QStringLiteral("Export Sanitized GDB/MI Trace..."));

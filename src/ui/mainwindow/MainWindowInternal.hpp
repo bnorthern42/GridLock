@@ -77,6 +77,7 @@ class CommandPaletteDialog;
 class PointerGraphDialog;
 class ProgrammerCalculatorDialog;
 class SignalCatchpointDialog;
+class StructLayoutDialog;
 
 /** @brief Unified workspace search hit record across symbols, strings, disassembly, and decompiler. */
 struct WorkspaceSearchResult {

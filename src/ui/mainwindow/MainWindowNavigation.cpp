@@ -39,6 +39,7 @@
 #include "../EditorTabManager.hpp"
 #include "../dialogs/calculator/ProgrammerCalculatorDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
+#include "../dialogs/memory/StructLayoutDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -201,6 +202,23 @@ void MainWindow::openProgrammerCalculator() {
 void MainWindow::openProgrammerCalculatorWithText(const QString& text) {
     openProgrammerCalculator();
     if (m_programmerCalculatorDialog) m_programmerCalculatorDialog->setInitialTextOrValue(text);
+}
+
+/** @brief Opens and focuses the modeless DWARF Struct Layout & Cache-Line Inspector dialog. */
+void MainWindow::openStructLayoutInspector(const QString& initialStruct) {
+    if (!m_structLayoutDialog) {
+        m_structLayoutDialog = new StructLayoutDialog(this);
+        m_structLayoutDialog->setBinaryPathProvider([this]() {
+            return !m_loadedBinaryPath.isEmpty() ? m_loadedBinaryPath : activeTargetBinaryPath();
+        });
+    }
+    m_structLayoutDialog->reloadStyle();
+    if (!initialStruct.trimmed().isEmpty()) {
+        (void)m_structLayoutDialog->inspectStruct(initialStruct.trimmed());
+    }
+    m_structLayoutDialog->show();
+    m_structLayoutDialog->raise();
+    m_structLayoutDialog->activateWindow();
 }
 
 /** @brief Saves current session breakpoints, watch variables, and active ranks to TOML. */

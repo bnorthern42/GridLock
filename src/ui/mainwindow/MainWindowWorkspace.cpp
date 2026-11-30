@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
+#include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/memory/MemoryDiffer.hpp"
 #include "../../core/managers/ConfigManager.hpp"
@@ -407,6 +408,10 @@ void MainWindow::setupDocks() {
 
   m_memView = new MemView(m_bottomTabs);
   m_memView->setObjectName("MemViewDock");
+  m_memView->setStructLayoutResolver([this](const QString& typeName) {
+    const QString bin = !m_loadedBinaryPath.isEmpty() ? m_loadedBinaryPath : activeTargetBinaryPath();
+    return gridlock::core::hpc::DwarfStructLayoutAnalyzer::inspectBinaryStruct(bin, typeName);
+  });
 
   m_spackManager = new HpcConsoleWidget(m_hpcBackend, m_bottomTabs);
   m_spackManager->setObjectName("HpcConsoleDock");
