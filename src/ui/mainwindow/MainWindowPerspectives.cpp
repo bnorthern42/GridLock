@@ -509,9 +509,27 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     if (m_bottomTabs) m_bottomTabs->setCurrentWidget(pkgWidget);
     pkgWidget->searchPackagesSynchronously(QStringLiteral("mpi"), 3000);
     pkgWidget->setViewMode(QStringLiteral("Table"));
-    if (!saveGrab(QStringLiteral("package_manager_mpi_search.png"))) return false;
+    if (!saveGrab(QStringLiteral("package_manager_mpi_search.png")) || !saveGrab(QStringLiteral("hpc_package_manager_search.png"))) return false;
     pkgWidget->setViewMode(QStringLiteral("List"));
     if (!saveGrab(QStringLiteral("package_manager_list_view.png"))) return false;
+  }
+
+  if (m_referenceManualWidget && m_bottomTabs) {
+    lookupSymbolDocumentation(QStringLiteral("MPI_Send"));
+    if (!saveGrab(QStringLiteral("reference_manual_docsets.png"))) return false;
+    if (auto* manBtn = m_referenceManualWidget->findChild<QPushButton*>(QStringLiteral("refManPagesModeBtn"))) manBtn->click();
+    if (auto* manEdit = m_referenceManualWidget->findChild<QLineEdit*>(QStringLiteral("manPageSearchEdit"))) {
+      manEdit->setText(QStringLiteral("pthread_create"));
+      emit manEdit->returnPressed();
+      QElapsedTimer t; t.start();
+      while (t.elapsed() < 2000) {
+        QApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (auto* br = m_referenceManualWidget->findChild<QTextBrowser*>(QStringLiteral("manPageTextBrowser"))) {
+          if (br->toPlainText().contains(QStringLiteral("pthread_create"), Qt::CaseInsensitive)) break;
+        }
+      }
+    }
+    if (!saveGrab(QStringLiteral("reference_manual_manpage.png"))) return false;
   }
 
   {

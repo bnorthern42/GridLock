@@ -149,6 +149,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [User Manual: UI and Debugging](docs/User-Manual-UI-and-Debugging.md)
 * [GDB Reference & Cheat Sheet](docs/GDB-Reference.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)
+* [Reference Manual & HPC Package Manager Search](docs/Reference-Manual-and-Package-Search.md)
 * [Memory, Reverse Engineering, and Profiling](docs/Memory-Reverse-Engineering-and-Profiling.md)
 * [Configuration and Customization](docs/Configuration-and-Customization.md)
 * [Plugins User Guide](docs/Plugins.md)
