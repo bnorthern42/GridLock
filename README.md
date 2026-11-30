@@ -70,6 +70,24 @@ chmod +x GridLock-0.10.0-Tutorials-x86_64.AppImage
 > [!IMPORTANT]
 > Compile debug targets with `-g -O0` so DWARF symbols, locals, stepping, and container introspection work without inlining. See [Quickstart and Workflows](docs/Quickstart-and-Workflows.md) for a guided walkthrough.
 
+### Nix Flake (NixOS & Linux)
+
+Run, install, or develop declaratively via the root [flake.nix](flake.nix) (`default`/`full`, `lite`, and `devShells.default`):
+
+```bash
+# Run once (full or minimal lite edition):
+nix run github:bnorthern42/GridLock
+nix run github:bnorthern42/GridLock#lite
+
+# Install into your Nix profile:
+nix profile install github:bnorthern42/GridLock
+
+# Enter the full C++23 / Qt6 / OpenMPI / GDB contributor shell:
+nix develop
+```
+
+See [Installation and Building](docs/Installation-and-Building.md) for NixOS (`configuration.nix`) and Home Manager (`home.nix`) flake input snippets.
+
 ---
 
 ## Screenshot Gallery

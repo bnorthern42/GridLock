@@ -1,0 +1,45 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795911899,
+        "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "qt-advanced-stylesheets": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1765614238,
+        "narHash": "sha256-MR1SznTm1bwWEL7XSpNcTkmzC20p33KQ5eb9Ux8WNAs=",
+        "owner": "githubuser0xFFFF",
+        "repo": "Qt-Advanced-Stylesheets",
+        "rev": "892fddd857e2aa2b42288b60a31d567861de1e34",
+        "type": "github"
+      },
+      "original": {
+        "owner": "githubuser0xFFFF",
+        "repo": "Qt-Advanced-Stylesheets",
+        "rev": "892fddd857e2aa2b42288b60a31d567861de1e34",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "qt-advanced-stylesheets": "qt-advanced-stylesheets"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

@@ -107,7 +107,53 @@ cd GridLock
 
 ---
 
-## 4. Manual Source Build & Packaging Scripts
+## 4. Nix Flake (NixOS & Linux)
+
+GridLock provides a self-contained root `flake.nix` (`x86_64-linux` and `aarch64-linux`) that pins `Qt-Advanced-Stylesheets` independently so Nix users do not need `?submodules=1`.
+
+1. **One-Shot Execution (`nix run`)**:
+   ```bash
+   # Full edition (Qt6, qtermwidget6, SVG/SQL docsets, GDB, OpenMPI):
+   nix run github:bnorthern42/GridLock
+
+   # Lite minimal edition (-Dsql=disabled -Dsvg=disabled -Dqtermwidget=disabled):
+   nix run github:bnorthern42/GridLock#lite
+   ```
+
+2. **Imperative Profile Install (`nix profile install`)**:
+   ```bash
+   nix profile install github:bnorthern42/GridLock
+   # Or minimal edition:
+   nix profile install github:bnorthern42/GridLock#lite
+   ```
+
+3. **Declarative NixOS (`configuration.nix`) & Home Manager (`home.nix`)**:
+   ```nix
+   # In your system or home flake.nix inputs:
+   gridlock.url = "github:bnorthern42/GridLock";
+
+   # In NixOS configuration.nix:
+   environment.systemPackages = [
+     inputs.gridlock.packages.${pkgs.system}.default # or .lite
+   ];
+
+   # Or in Home Manager home.nix:
+   home.packages = [
+     inputs.gridlock.packages.${pkgs.system}.default # or .lite
+   ];
+   ```
+
+4. **Contributor Development Shell (`nix develop`)**:
+   ```bash
+   git clone https://github.com/bnorthern42/GridLock.git
+   cd GridLock
+   nix develop
+   ```
+   Enters a shell with the full C++23, Qt6, Meson, Ninja, CMake, OpenMPI, GDB, LLDB, and `clang-tools` toolchain ready for `meson setup builddir`.
+
+---
+
+## 5. Manual Source Build & Packaging Scripts
 
 ### 1. Clone With Submodules and Build `Qt-Advanced-Stylesheets`
 
@@ -162,7 +208,7 @@ Launch GridLock directly from the build directory:
 
 ---
 
-## 5. Building the Included MPI Tutorial Targets
+## 6. Building the Included MPI Tutorial Targets
 
 GridLock compiles any selected `tutorial/*.cpp` target on demand with `mpicxx -g -O0` (and sets `+x` executable permissions) when you click **`▶ Run`** or **`⚙ Build`** (`Ctrl+B`). To compile all 8 primary C++ showcase programs and the 5 auxiliary C/C++ demos manually from a terminal:
 
@@ -188,7 +234,7 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough.md) for line-by-line instructi
 
 ---
 
-## 6. Command-Line Options and Environment Variables
+## 7. Command-Line Options and Environment Variables
 
 ### CLI Flags (`src/main.cpp`, `src/core/utils/CliParser.cpp`)
 
