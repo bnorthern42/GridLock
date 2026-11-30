@@ -6,15 +6,12 @@ on:
       - master
     paths:
       - 'docs/**'
-      - 'ROADMAP.md'
-      - 'meson.build'
       - 'scripts/sync_wiki.sh'
-      - '.github/workflows/sync-wiki.yml'
   workflow_dispatch:
 
 concurrency:
-  group: sync-wiki-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write

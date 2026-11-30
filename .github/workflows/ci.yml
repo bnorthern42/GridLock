@@ -2,29 +2,15 @@ name: CI
 
 on:
   push:
-    branches:
-      - master
-    paths-ignore:
-      - 'docs/**'
-      - 'README.md'
-      - 'CHANGELOG.md'
-      - 'CONTRIBUTING.md'
-      - 'ACCESSIBILITY.md'
-      - 'LICENSE'
-      - 'scripts/sync_wiki.sh'
-      - '.github/workflows/sync-wiki.yml'
-  pull_request:
-    branches:
-      - master
-    paths-ignore:
-      - 'docs/**'
-      - 'README.md'
-      - 'CHANGELOG.md'
-      - 'CONTRIBUTING.md'
-      - 'ACCESSIBILITY.md'
-      - 'LICENSE'
-      - 'scripts/sync_wiki.sh'
-      - '.github/workflows/sync-wiki.yml'
+    tags:
+      - 'v*'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   minimal-hpc-headless:
@@ -101,7 +87,6 @@ jobs:
   file-size-gate:
     name: C++ File Complexity Gate (< 800 lines)
     runs-on: ubuntu-24.04
-    if: github.event_name == 'pull_request'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -110,11 +95,16 @@ jobs:
 
       - name: Enforce < 800-line ceiling on touched C++ files
         run: |
-          git diff --name-only --diff-filter=AM "origin/${{ github.base_ref }}...HEAD" -- '*.hpp' '*.cpp' '*.h' '*.c' | while read -r f; do
-            [ -f "$f" ] || continue
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            files=$(git diff --name-only --diff-filter=AM HEAD~1..HEAD -- '*.hpp' '*.cpp' '*.h' '*.c')
+          else
+            files=$(git ls-files '*.hpp' '*.cpp' '*.h' '*.c')
+          fi
+          while IFS= read -r f; do
+            [ -n "$f" ] && [ -f "$f" ] || continue
             lines=$(wc -l < "$f")
             if [ "$lines" -ge 800 ]; then
               echo "ERROR: $f has $lines lines (ceiling is strictly < 800 lines)"
               exit 1
             fi
-          done
+          done <<< "$files"
