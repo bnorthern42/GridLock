@@ -121,6 +121,12 @@ class CallStackDockWidget : public QWidget {
   /** @brief Returns the active merged-stack tree widget (`#mergedCallStackTree`). */
   QTreeWidget* mergedTreeWidget() const { return m_mergedTree; }
 
+  /** @brief Enables or disables collapsing internal OpenMP runtime frames (`GOMP_*`, `__kmp_*`, `ompc_*`). */
+  void setCollapseOpenMpRuntimeFrames(bool collapse);
+
+  /** @brief Returns true when internal OpenMP runtime frames are collapsed in the call stack table. */
+  bool collapseOpenMpRuntimeFrames() const { return m_collapseOmpRuntime; }
+
  signals:
   /**
    * @brief Emitted when the user selects a different OS/OpenMP thread in `#threadSelectorCombo`.
@@ -176,12 +182,15 @@ class CallStackDockWidget : public QWidget {
   QToolButton* m_singleModeBtn = nullptr; ///< Mode toggle button for Single-Rank call stack table.
   QToolButton* m_mergedModeBtn = nullptr; ///< Mode toggle button for STAT-style Merged Parallel Stack tree.
   QCheckBox* m_groupSymbolCheck = nullptr;///< Toggle to group merged stack frames by symbol only.
+  QCheckBox* m_collapseOmpCheck = nullptr;///< Toggle to collapse internal OpenMP runtime frames (`#callStackCollapseOmpCheck`).
   QStackedWidget* m_modeStack = nullptr;  ///< Switches between `#callStackTable` and `#mergedCallStackTree`.
   QTableWidget* m_table = nullptr;        ///< 4-column call-stack table (`#callStackTable`).
   QTreeWidget* m_mergedTree = nullptr;    ///< STAT-style merged parallel stack tree (`#mergedCallStackTree`).
   gridlock::core::hpc::ParallelStackTrie m_parallelTrie;
   bool m_mergedMode = false;
-  QVector<StackFrameEntry> m_frames;      ///< Cached stack frames for the focused MPI rank.
+  bool m_collapseOmpRuntime = false;
+  QVector<StackFrameEntry> m_rawFrames;   ///< Unfiltered unwound stack frames for the focused MPI rank.
+  QVector<StackFrameEntry> m_frames;      ///< Displayed stack frames (filtered if OpenMP collapsing enabled).
   QVector<ThreadEntry> m_threads;         ///< Cached OS/OpenMP threads for the focused MPI rank.
   int m_activeThreadId = 1;               ///< Currently selected 1-based thread identifier.
   int m_activeFrameLevel = 0;             ///< Currently inspected 0-based stack frame level.

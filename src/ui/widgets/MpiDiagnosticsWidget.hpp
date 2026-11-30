@@ -24,6 +24,7 @@ struct DeadlockInfo;
 
 namespace gridlock::ui {
 class MpiNetworkLogWidget;
+class OpenMpInspectorWidget;
 
 /**
  * @class MpiDiagnosticsWidget
@@ -84,6 +85,12 @@ public slots:
      * @return MpiNetworkLogWidget pointer.
      */
     MpiNetworkLogWidget* networkLogWidget() const { return m_networkLogWidget; }
+
+    /** @brief Returns the embedded OpenMP Logical Region, Task, and Barrier Inspector widget. */
+    OpenMpInspectorWidget* openMpInspectorWidget() const { return m_openMpInspectorWidget; }
+
+    /** @brief Activates the embedded OpenMP Inspector sub-page. */
+    void showOpenMpInspector();
 
     /**
      * @brief Clears static placeholder rows and prepares per-rank live telemetry rows.
@@ -157,6 +164,9 @@ private:
     /// Inline header button activating the Network Log packet/collective trace view.
     QPushButton* m_networkLogModeBtn = nullptr;
 
+    /// Inline header button activating the OpenMP Logical Region, Task, and Barrier Inspector.
+    QPushButton* m_openMpModeBtn = nullptr;
+
     /// Status badge label in the 26px control strip.
     QLabel* m_statusBadge = nullptr;
 
@@ -171,6 +181,9 @@ private:
 
     /// Integrated MPI network packet/call log widget.
     MpiNetworkLogWidget* m_networkLogWidget = nullptr;
+
+    /// Integrated OpenMP logical region, task, and barrier inspector widget.
+    OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
 
     /// Formats elapsed session time as MM:SS.mmm for live network log events.
     QString formatSessionTimestamp() const;

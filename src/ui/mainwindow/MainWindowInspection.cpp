@@ -26,6 +26,7 @@
 #include "../widgets/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/MpiDiagnosticsWidget.hpp"
+#include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/MpiNetworkLogWidget.hpp"
 #include "../widgets/ProjectExplorerWidget.hpp"
 
@@ -222,7 +223,23 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
         if (threads.isEmpty() && m_coordinator && m_coordinator->getProcessCount() == 0) return;
         m_cachedThreads[rank] = threads;
         if (rank == m_focusedRank && m_callStackDockWidget) m_callStackDockWidget->setThreads(threads);
+        if (rank == m_focusedRank && m_openMpInspectorWidget) {
+            QMap<int, QVector<StackFrameEntry>> stacksByTid;
+            const auto& focusedFrames = m_cachedStackFrames.value(rank);
+            for (const auto& th : threads) {
+                if (th.isCurrent && !focusedFrames.isEmpty()) stacksByTid.insert(th.threadId, focusedFrames);
+            }
+            m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid);
+        }
     });
+}
+
+void MainWindow::openOpenMpInspector() {
+    selectBottomToolGroup(QStringLiteral("MPI"));
+    if (m_bottomTabs && m_mpiDiagnosticsWidget) {
+        m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
+        m_mpiDiagnosticsWidget->showOpenMpInspector();
+    }
 }
 
 /** @brief Binds `GdbConsoleWidget` REPL dispatch, hardware data watchpoint triggers, and `WATCH` dock controls. */

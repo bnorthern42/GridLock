@@ -32,7 +32,6 @@ Following the `v0.10.0` stability, architecture, and Fortran/OpenMP release, nea
 
 ### Large-Scale HPC Runtime Introspection
 
-* **OpenMP Logical Region, Task & Barrier Inspector (`OMPD`):** Logical OpenMP team/thread hierarchy labeling via `libompd.so`, runtime frame collapsing, originating `omp task` backtraces, and team-thread alignment actions.
 * **MPI Message Queue & Unmatched Request Inspector (`MPIR` / `mqs_`):** Adapter for `mpi_interface.h` (`libompi_dbg_msgq.so` / `libtvmpich.so`) exposing **Posted Receives**, **Pending Sends**, **Unexpected Messages**, and a 2D Rank-by-Rank communication matrix.
 
 ### Sessions, Automation, Languages & Workstation Ergonomics

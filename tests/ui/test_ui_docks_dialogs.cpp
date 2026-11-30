@@ -31,6 +31,7 @@
 #include "ui/views/RegisterView.hpp"
 #include "ui/views/SourceCodeView.hpp"
 #include "ui/widgets/ExpressionEvaluatorWidget.hpp"
+#include "ui/widgets/OpenMpInspectorWidget.hpp"
 
 #define private public
 #include "ui/views/ServerRackView.hpp"
@@ -444,4 +445,96 @@ void TestMainWindowUI::testMergedParallelStackAndRankSubGroups() {
     rack.clearRankSubsetFilter();
     QVERIFY(!rack.hasRankSubsetFilter());
     QCOMPARE(rack.visibleRankCount(), 4);
+}
+
+void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
+    using namespace gridlock::core::hpc;
+
+    // 1. OpenMpInspectorWidget renders Parallel Region -> Team -> Thread hierarchy, barriers, and task backtraces.
+    const QByteArray mockOmpdJson = R"({
+      "api_version": 201811,
+      "status": "libompd active",
+      "regions": [{
+        "id": 1, "name": "stencil_omp._omp_fn.0", "location": "stencil_omp.f90:42",
+        "teams": [{
+          "team_id": 7, "parallel_level": 1,
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 3001, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 58, "address": "0x401200"},
+            {"debugger_tid": 2, "os_tid": 3002, "omp_thread_num": 1, "is_master": false, "barrier": "", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 51, "address": "0x401180"}
+          ]
+        }]
+      }],
+      "tasks": [{
+        "task_id": 11, "parent_task_id": 3, "omp_thread_num": 1, "state": "suspended", "label": "omp task update_tile",
+        "creation_backtrace": [
+          {"function": "enqueue_tiles", "file": "/src/tiles.cpp", "line": 77, "address": "0x402400"}
+        ]
+      }]
+    })";
+    const auto snap = OmpdInspector::parseStructuredOmpdJson(mockOmpdJson, true);
+
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.displaySnapshot(snap);
+    QTreeWidget* regTree = ompUi.regionTreeWidget();
+    QTreeWidget* taskTree = ompUi.taskTreeWidget();
+    QVERIFY(regTree && taskTree);
+    QCOMPARE(regTree->topLevelItemCount(), 1);
+    QTreeWidgetItem* regItem = regTree->topLevelItem(0);
+    QCOMPARE(regItem->childCount(), 1);
+    QTreeWidgetItem* teamItem = regItem->child(0);
+    QCOMPARE(teamItem->childCount(), 2);
+    QVERIFY2(teamItem->child(0)->text(2).contains(QStringLiteral("BARRIER")), qPrintable(teamItem->child(0)->text(2)));
+
+    QCOMPARE(taskTree->topLevelItemCount(), 1);
+    QTreeWidgetItem* taskItem = taskTree->topLevelItem(0);
+    QCOMPARE(taskItem->childCount(), 1);
+
+    // Verify signals: Focus Team Thread, Task Creation Frame jump, and Sync Team Threads.
+    QSignalSpy focusSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::focusThreadRequested);
+    QSignalSpy taskSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::taskCreationFrameActivated);
+    QSignalSpy syncSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::syncTeamThreadsRequested);
+
+    regTree->setCurrentItem(teamItem->child(1));
+    auto* focusBtn = ompUi.findChild<QPushButton*>(QStringLiteral("openMpFocusThreadBtn"));
+    auto* syncBtn = ompUi.findChild<QPushButton*>(QStringLiteral("openMpSyncTeamBtn"));
+    QVERIFY(focusBtn && syncBtn);
+    focusBtn->click();
+    QCOMPARE(focusSpy.count(), 1);
+    QCOMPARE(focusSpy.takeFirst().at(0).toInt(), 2);
+
+    syncBtn->click();
+    QCOMPARE(syncSpy.count(), 1);
+    QCOMPARE(syncSpy.takeFirst().at(0).toULongLong(), 7ULL);
+
+    emit taskTree->itemClicked(taskItem->child(0), 0);
+    QCOMPARE(taskSpy.count(), 1);
+    QCOMPARE(taskSpy.takeFirst().at(1).toInt(), 77);
+
+    // 2. CallStackDockWidget Collapse OpenMP Runtime Frames toggle collapses & restores cleanly.
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+        return f;
+    };
+    gridlock::ui::CallStackDockWidget csDock;
+    const QVector<StackFrameEntry> ompFrames = {
+        mkFrame(0, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil_omp.f90"), 51, 0x401200ULL),
+        mkFrame(1, QStringLiteral("GOMP_parallel"), QStringLiteral("parallel.c"), 170, 0x7f0100ULL),
+        mkFrame(2, QStringLiteral("__kmp_fork_call"), QStringLiteral("kmp_runtime.cpp"), 210, 0x7f0200ULL),
+        mkFrame(3, QStringLiteral("main"), QStringLiteral("/src/stencil_omp.f90"), 20, 0x401000ULL)
+    };
+    csDock.setStackFrames(ompFrames, 0);
+    auto* tbl = csDock.findChild<QTableWidget*>(QStringLiteral("callStackTable"));
+    QVERIFY(tbl != nullptr);
+    QCOMPARE(tbl->rowCount(), 4);
+
+    csDock.setCollapseOpenMpRuntimeFrames(true);
+    QVERIFY(csDock.collapseOpenMpRuntimeFrames());
+    QCOMPARE(tbl->rowCount(), 3);
+    QVERIFY2(tbl->item(1, 1)->text().contains(QStringLiteral("2 OpenMP runtime frames collapsed")),
+             qPrintable(tbl->item(1, 1)->text()));
+
+    csDock.setCollapseOpenMpRuntimeFrames(false);
+    QCOMPARE(tbl->rowCount(), 4);
+    QCOMPARE(tbl->item(1, 1)->text(), QStringLiteral("GOMP_parallel"));
 }

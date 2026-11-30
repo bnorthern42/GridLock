@@ -57,4 +57,9 @@ private slots:
      * @brief Verifies STAT-style ParallelStackTrie merging, [M/N] ratio math, mid-session rank exit safety, and RankSubGroupResolver filtering.
      */
     void testParallelStackTrieAndRankSubGroups();
+
+    /**
+     * @brief Verifies OmpdInspector libompd fallback, runtime frame collapsing, barrier classification, and OMPD task-backtrace parsing.
+     */
+    void testOmpdInspectorAndRuntimeCollapsing();
 };

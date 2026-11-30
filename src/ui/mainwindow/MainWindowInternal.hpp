@@ -71,6 +71,7 @@ class RegisterView;
 class SpackManager;
 class ExpressionEvaluatorWidget;
 class MpiDiagnosticsWidget;
+class OpenMpInspectorWidget;
 class ArrayPlotDialog;
 class CheckpointDialog;
 class CommandPaletteDialog;

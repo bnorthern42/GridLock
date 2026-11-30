@@ -11,6 +11,7 @@
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "MpiNetworkLogWidget.hpp"
+#include "OpenMpInspectorWidget.hpp"
 #include <QAbstractItemView>
 #include <QButtonGroup>
 #include <QColor>
@@ -70,10 +71,18 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     m_networkLogModeBtn->setFixedHeight(20);
     headerLayout->addWidget(m_networkLogModeBtn);
 
+    m_openMpModeBtn = new QPushButton(QStringLiteral("OPENMP INSPECTOR"), headerBar);
+    m_openMpModeBtn->setObjectName(QStringLiteral("mpiModeOpenMpBtn"));
+    m_openMpModeBtn->setCheckable(true);
+    m_openMpModeBtn->setChecked(false);
+    m_openMpModeBtn->setFixedHeight(20);
+    headerLayout->addWidget(m_openMpModeBtn);
+
     auto* modeGroup = new QButtonGroup(this);
     modeGroup->setExclusive(true);
     modeGroup->addButton(m_analyzerModeBtn, 0);
     modeGroup->addButton(m_networkLogModeBtn, 1);
+    modeGroup->addButton(m_openMpModeBtn, 2);
 
     // Status pill badge indicating whether a circular wait-for cycle is currently active.
     m_statusBadge = new QLabel(QStringLiteral("STATUS: NO CYCLE"), headerBar);
@@ -145,9 +154,13 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
 
     // Second sub-page: MPI point-to-point and collective network packet log.
     m_networkLogWidget = new MpiNetworkLogWidget("Network Log", this);
+    // Third sub-page: OpenMP logical region, team, task, and barrier inspector.
+    m_openMpInspectorWidget = new OpenMpInspectorWidget(this);
+    m_openMpInspectorWidget->setObjectName(QStringLiteral("OpenMpInspectorWidget"));
 
     m_tabWidget->addTab(analyzerPage, "Deadlock Analyzer");
     m_tabWidget->addTab(m_networkLogWidget, "Network Log");
+    m_tabWidget->addTab(m_openMpInspectorWidget, QStringLiteral("OpenMP Inspector"));
     if (m_tabWidget->tabBar()) {
         m_tabWidget->tabBar()->hide();
     }
@@ -161,9 +174,13 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     connect(m_networkLogModeBtn, &QPushButton::clicked, this, [this]() {
         m_tabWidget->setCurrentIndex(1);
     });
+    connect(m_openMpModeBtn, &QPushButton::clicked, this, [this]() {
+        m_tabWidget->setCurrentIndex(2);
+    });
     connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int idx) {
         if (m_analyzerModeBtn) m_analyzerModeBtn->setChecked(idx == 0);
         if (m_networkLogModeBtn) m_networkLogModeBtn->setChecked(idx == 1);
+        if (m_openMpModeBtn) m_openMpModeBtn->setChecked(idx == 2);
     });
 
     // Connect item activation and table double-click to frame seek dispatcher.
@@ -181,6 +198,12 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     });
     connect(m_filterEdit, &QLineEdit::textChanged, this, &MpiDiagnosticsWidget::filterRankTable);
     reloadStyle();
+}
+
+void MpiDiagnosticsWidget::showOpenMpInspector() {
+    if (m_tabWidget && m_openMpInspectorWidget) {
+        m_tabWidget->setCurrentWidget(m_openMpInspectorWidget);
+    }
 }
 
 void MpiDiagnosticsWidget::applyStatusBadgeStyle(bool alertActive) {

@@ -9,6 +9,7 @@
 
 #include "CallStackDockWidget.hpp"
 
+#include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 
@@ -94,8 +95,13 @@ void CallStackDockWidget::setupUi() {
   m_groupSymbolCheck->setToolTip(QStringLiteral("Group merged stack frames by function symbol only (ignore line differences)"));
   m_groupSymbolCheck->setVisible(false);
 
+  m_collapseOmpCheck = new QCheckBox(QStringLiteral("Hide OMP"), m_headerBar);
+  m_collapseOmpCheck->setObjectName(QStringLiteral("callStackCollapseOmpCheck"));
+  m_collapseOmpCheck->setToolTip(QStringLiteral("Collapse internal OpenMP runtime frames (GOMP_*, __kmp_*, ompc_*)"));
+
   headerLayout->addWidget(m_singleModeBtn);
   headerLayout->addWidget(m_mergedModeBtn);
+  headerLayout->addWidget(m_collapseOmpCheck);
   headerLayout->addWidget(m_groupSymbolCheck);
   rootLayout->addWidget(m_headerBar);
 
@@ -157,6 +163,7 @@ void CallStackDockWidget::setupUi() {
   connect(m_singleModeBtn, &QToolButton::clicked, this, [this]() { setMergedMode(false); });
   connect(m_mergedModeBtn, &QToolButton::clicked, this, [this]() { setMergedMode(true); });
   connect(m_groupSymbolCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setMergedStackGroupBySymbolOnly);
+  connect(m_collapseOmpCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setCollapseOpenMpRuntimeFrames);
   auto onMergedActivate = [this](QTreeWidgetItem* item, int) {
     if (!item) return;
     const int repRank = item->data(0, Qt::UserRole).toInt();
@@ -232,16 +239,19 @@ void CallStackDockWidget::setThreads(const QVector<ThreadEntry>& threads) {
  */
 void CallStackDockWidget::setStackFrames(const QVector<StackFrameEntry>& frames,
                                          int activeLevel) {
-  m_frames = frames;
+  m_rawFrames = frames;
+  m_frames = m_collapseOmpRuntime
+                 ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(frames)
+                 : frames;
   m_activeFrameLevel = (activeLevel >= 0) ? activeLevel : 0;
 
   // Block table item signals while rebuilding rows to avoid spurious frame activations.
   const QSignalBlocker blocker(m_table);
-  m_table->setRowCount(frames.size());
+  m_table->setRowCount(m_frames.size());
 
   // Populate #, Function, Location (basename:line), and 64-bit hex Address columns.
-  for (int row = 0; row < frames.size(); ++row) {
-    const StackFrameEntry& f = frames.at(row);
+  for (int row = 0; row < m_frames.size(); ++row) {
+    const StackFrameEntry& f = m_frames.at(row);
     const QString funcText = f.function.isEmpty() ? QStringLiteral("??") : f.function;
     const QString baseFile = f.file.isEmpty() ? QString() : QFileInfo(f.file).fileName();
     const QString locText = (!baseFile.isEmpty() && f.line > 0)
@@ -279,6 +289,7 @@ void CallStackDockWidget::setStackFrames(const QVector<StackFrameEntry>& frames,
  * @brief Clears cached stack/thread models and empties `#callStackTable` on session termination.
  */
 void CallStackDockWidget::clearFrames() {
+  m_rawFrames.clear();
   m_frames.clear();
   m_threads.clear();
   m_parallelTrie.clear();
@@ -445,7 +456,7 @@ void CallStackDockWidget::reloadStyle() {
       "QToolButton#callStackModeSingleBtn, QToolButton#callStackModeMergedBtn { background-color: %4; color: %3; "
       "border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-size: 11px; font-weight: 600; } "
       "QToolButton#callStackModeSingleBtn:checked, QToolButton#callStackModeMergedBtn:checked { background-color: %5; color: #ffffff; border-color: %5; } "
-      "QCheckBox#callStackGroupSymbolCheck { color: %3; font-size: 11px; background: transparent; } "
+      "QCheckBox#callStackGroupSymbolCheck, QCheckBox#callStackCollapseOmpCheck { color: %3; font-size: 11px; background: transparent; } "
       "QHeaderView::section { background-color: %1; color: %3; border: none; "
       "border-right: 1px solid %2; border-bottom: 1px solid %2; padding: 3px 6px; "
       "font-size: 12px; font-weight: 600; }")
@@ -478,6 +489,15 @@ void CallStackDockWidget::setMergedStackGroupBySymbolOnly(bool symbolOnly) {
     m_groupSymbolCheck->setChecked(symbolOnly);
   }
   rebuildMergedTree();
+}
+
+void CallStackDockWidget::setCollapseOpenMpRuntimeFrames(bool collapse) {
+  m_collapseOmpRuntime = collapse;
+  if (m_collapseOmpCheck && m_collapseOmpCheck->isChecked() != collapse) {
+    const QSignalBlocker sb(m_collapseOmpCheck);
+    m_collapseOmpCheck->setChecked(collapse);
+  }
+  setStackFrames(m_rawFrames, m_activeFrameLevel);
 }
 
 void CallStackDockWidget::updateParallelRankStack(int rank, const QVector<StackFrameEntry>& frames) {

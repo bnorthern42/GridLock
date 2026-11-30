@@ -31,6 +31,7 @@
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/HpcConsoleWidget.hpp"
 #include "../widgets/MpiDiagnosticsWidget.hpp"
+#include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
 
@@ -451,6 +452,29 @@ void MainWindow::setupDocks() {
 
   m_mpiDiagnosticsWidget = new MpiDiagnosticsWidget(m_bottomTabs);
   connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::jumpToFrameRequested, this, &MainWindow::onRankSelected);
+
+  m_openMpInspectorWidget = m_mpiDiagnosticsWidget->openMpInspectorWidget();
+  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::focusThreadRequested, this,
+          [this](int debuggerThreadId, const QString& file, int line, quint64 addr) {
+            if (m_coordinator && debuggerThreadId > 0) m_coordinator->selectStackFrame(m_focusedRank, debuggerThreadId, 0);
+            if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)openFileAtLine(file, line);
+            if (m_disassemblyView && addr != 0ULL) m_disassemblyView->setCurrentAddress(addr);
+          });
+  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::taskCreationFrameActivated, this,
+          [this](const QString& file, int line, quint64 addr) {
+            if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)openFileAtLine(file, line);
+            if (m_disassemblyView && addr != 0ULL) m_disassemblyView->setCurrentAddress(addr);
+          });
+  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::syncTeamThreadsRequested, this,
+          [this](quint64 teamId, const QVector<int>& tids) {
+            if (m_coordinator) {
+              m_coordinator->sendDebuggerCommand(m_focusedRank, QStringLiteral("set scheduler-locking off"));
+              if (!tids.isEmpty()) m_coordinator->selectStackFrame(m_focusedRank, tids.first(), 0);
+            }
+            if (statusBar()) {
+              statusBar()->showMessage(QStringLiteral("Aligned OpenMP Team #%1 (%2 thread(s); scheduler-locking off)").arg(teamId).arg(tids.size()), 3500);
+            }
+          });
 
   m_bottomTabs->addTab(m_terminalDock, "Terminal");
   m_bottomTabs->addTab(m_gdbConsoleWidget, "GDB Console");

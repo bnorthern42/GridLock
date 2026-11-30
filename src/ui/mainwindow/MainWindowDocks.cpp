@@ -22,6 +22,7 @@
 #include "../widgets/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/MpiDiagnosticsWidget.hpp"
+#include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
 #include "../GdbConsoleWidget.hpp"
@@ -433,7 +434,7 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   const QWidget* page = m_bottomTabs->widget(tabIndex);
   if (page == m_terminalDock) return QStringLiteral("Terminal");
   if (page == m_referenceManualWidget) return QStringLiteral("Docs");
-  if (page == m_mpiDiagnosticsWidget || page == m_spackManager) return QStringLiteral("MPI");
+  if (page == m_mpiDiagnosticsWidget || page == m_openMpInspectorWidget || page == m_spackManager) return QStringLiteral("MPI");
   if (page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget) {
     return QStringLiteral("Debug");
   }
@@ -442,6 +443,7 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (title.contains(QStringLiteral("Reference"), Qt::CaseInsensitive)) return QStringLiteral("Docs");
   if (title.contains(QStringLiteral("MPI"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("HPC"), Qt::CaseInsensitive) ||
+      title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("Package"), Qt::CaseInsensitive)) return QStringLiteral("MPI");
   return QStringLiteral("Debug");
 }

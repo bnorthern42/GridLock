@@ -10,6 +10,7 @@
 #include "../../src/core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../src/core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
+#include "../../src/core/hpc/openmp/OmpdInspector.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
 
@@ -553,6 +554,107 @@ void TestAdvancedFeatures::testParallelStackTrieAndRankSubGroups() {
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Stopped, 4, 0, states), (QSet<int>{0, 1}));
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Diverged, 4, 0, states), (QSet<int>{1}));
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Custom, 4, 0, states, QStringLiteral("0, 2, 3")), (QSet<int>{0, 2}));
+}
+
+void TestAdvancedFeatures::testOmpdInspectorAndRuntimeCollapsing() {
+    using namespace gridlock::core::hpc;
+
+    // 1. Clean graceful degradation when libompd.so is absent.
+    OmpdInspector missingOmpd(QStringLiteral("/nonexistent/path/libompd.so"));
+    QVERIFY(!missingOmpd.isOmpdLibraryAvailable());
+    QVERIFY(missingOmpd.loadedLibraryPath().isEmpty());
+    QVERIFY(missingOmpd.availabilitySummary().contains(QStringLiteral("fallback"), Qt::CaseInsensitive));
+
+    // 2. OpenMP runtime frame classification preserves outlined user functions and hides runtime boilerplate.
+    QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("GOMP_parallel")));
+    QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("__kmp_fork_call")));
+    QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("__kmpc_barrier")));
+    QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("ompc_barrier")));
+    QVERIFY(!OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("stencil_omp._omp_fn.0")));
+    QVERIFY(!OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("main")));
+
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+        return f;
+    };
+
+    // 3. Contiguous runtime frame collapsing.
+    const QVector<StackFrameEntry> raw = {
+        mkFrame(0, QStringLiteral("gomp_team_barrier_wait_end"), QStringLiteral("bar.c"), 92, 0x7f0010ULL),
+        mkFrame(1, QStringLiteral("GOMP_barrier"), QStringLiteral("barrier.c"), 41, 0x7f0020ULL),
+        mkFrame(2, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil_omp.f90"), 51, 0x401200ULL),
+        mkFrame(3, QStringLiteral("__kmp_fork_call"), QStringLiteral("kmp_runtime.cpp"), 210, 0x7f0100ULL),
+        mkFrame(4, QStringLiteral("main"), QStringLiteral("/src/stencil_omp.f90"), 20, 0x401000ULL)
+    };
+    int collapsedCount = 0;
+    const auto collapsed = OmpdInspector::collapseRuntimeFrames(raw, &collapsedCount);
+    QCOMPARE(collapsedCount, 3);
+    QCOMPARE(collapsed.size(), 4);
+    QVERIFY(collapsed[0].function.contains(QStringLiteral("2 OpenMP runtime frames collapsed")));
+    QCOMPARE(collapsed[1].function, QStringLiteral("stencil_omp._omp_fn.0"));
+    QVERIFY(collapsed[2].function.contains(QStringLiteral("1 OpenMP runtime frame collapsed")));
+    QCOMPARE(collapsed[3].function, QStringLiteral("main"));
+
+    // 4. Barrier classification from unwound frames.
+    QString barrierLabel;
+    QCOMPARE(OmpdInspector::classifyBarrierFromFrames(raw, &barrierLabel), OmpBarrierState::ExplicitBarrier);
+    QVERIFY(barrierLabel.contains(QStringLiteral("Explicit Barrier")));
+
+    // 5. Fallback debugger-thread inspection with task creation backtrace linking.
+    QVector<ThreadEntry> threads;
+    ThreadEntry t1; t1.threadId = 1; t1.name = QStringLiteral("Thread 1 (LWP 1001)"); t1.isCurrent = true;
+    ThreadEntry t2; t2.threadId = 2; t2.name = QStringLiteral("Thread 2 (LWP 1002)");
+    threads = {t1, t2};
+
+    QMap<int, QVector<StackFrameEntry>> stacks;
+    stacks[1] = raw;
+    stacks[2] = {
+        mkFrame(0, QStringLiteral("compute_block._omp_task.0"), QStringLiteral("/src/tasks.cpp"), 70, 0x401400ULL),
+        mkFrame(1, QStringLiteral("GOMP_task"), QStringLiteral("task.c"), 300, 0x7f0300ULL),
+        mkFrame(2, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil_omp.f90"), 55, 0x401250ULL)
+    };
+
+    const auto fallbackSnap = missingOmpd.inspectFromDebuggerThreads(threads, stacks);
+    QVERIFY(!fallbackSnap.ompdLibraryLoaded);
+    QCOMPARE(fallbackSnap.backendMode, QStringLiteral("gdb-fallback"));
+    QCOMPARE(fallbackSnap.totalOmpThreads(), 2);
+    QCOMPARE(fallbackSnap.totalBarrierWaiters(), 1);
+    QCOMPARE(fallbackSnap.tasks.size(), 1);
+    QCOMPARE(fallbackSnap.tasks[0].creationBacktrace.size(), 1);
+    QCOMPARE(fallbackSnap.tasks[0].creationBacktrace[0].function, QStringLiteral("stencil_omp._omp_fn.0"));
+
+    // 6. Structured OMPD JSON snapshot parsing with nested task lineage.
+    const QByteArray mockOmpdJson = R"({
+      "api_version": 201811,
+      "status": "libompd active",
+      "regions": [{
+        "id": 1, "name": "stencil_omp._omp_fn.0", "location": "stencil_omp.f90:42",
+        "teams": [{
+          "team_id": 10, "parallel_level": 1,
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 2001, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "stencil_omp.f90", "line": 58},
+            {"debugger_tid": 2, "os_tid": 2002, "omp_thread_num": 1, "is_master": false, "barrier": "reduction wait", "function": "stencil_omp._omp_fn.0", "file": "stencil_omp.f90", "line": 59}
+          ]
+        }]
+      }],
+      "tasks": [{
+        "task_id": 42, "parent_task_id": 7, "omp_thread_num": 1, "state": "suspended", "label": "omp task halo_tile",
+        "creation_backtrace": [
+          {"function": "spawn_halo_tasks", "file": "halo.cpp", "line": 94, "address": "0x402100"}
+        ]
+      }]
+    })";
+    const auto parsedSnap = OmpdInspector::parseStructuredOmpdJson(mockOmpdJson, true);
+    QVERIFY(parsedSnap.ompdLibraryLoaded);
+    QCOMPARE(parsedSnap.ompdApiVersion, 201811ULL);
+    QCOMPARE(parsedSnap.totalOmpThreads(), 2);
+    QCOMPARE(parsedSnap.totalBarrierWaiters(), 2);
+    QCOMPARE(parsedSnap.tasks.size(), 1);
+    QCOMPARE(parsedSnap.tasks[0].taskId, 42ULL);
+    QCOMPARE(parsedSnap.tasks[0].parentTaskId, 7ULL);
+    QCOMPARE(parsedSnap.tasks[0].creationBacktrace.size(), 1);
+    QCOMPARE(parsedSnap.tasks[0].creationBacktrace[0].line, 94);
 }
 
 QTEST_MAIN(TestAdvancedFeatures)

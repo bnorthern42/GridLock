@@ -312,5 +312,8 @@ private slots:
 
     /** @brief Verifies CallStackDockWidget STAT-style Merged Parallel Stack tree and ServerRackView dynamic rank sub-group filtering. */
     void testMergedParallelStackAndRankSubGroups();
+
+    /** @brief Verifies OpenMpInspectorWidget region/team/task/barrier rendering and CallStackDockWidget OpenMP runtime frame collapsing. */
+    void testOpenMpInspectorAndCallStackCollapsing();
 };
 

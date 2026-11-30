@@ -74,6 +74,7 @@ public:
     gridlock::VariablesDockWidget* variablesDockWidget() const { return m_variablesDockWidget; }
     CallStackDockWidget* callStackDockWidget() const { return m_callStackDockWidget; }
     MpiDiagnosticsWidget* mpiDiagnosticsWidget() const { return m_mpiDiagnosticsWidget; }
+    OpenMpInspectorWidget* openMpInspectorWidget() const { return m_openMpInspectorWidget; }
     ArrayPlotDialog* arrayPlotDialog() const { return m_arrayPlotDialog; }
     CheckpointDialog* checkpointDialog() const { return m_checkpointDialog; }
     PointerGraphDialog* pointerGraphDialog() const { return m_pointerGraphDialog; }
@@ -376,6 +377,8 @@ public slots:
     void openProgrammerCalculatorWithText(const QString& text);
     /** @brief Opens or raises the DWARF Struct Layout & Cache-Line Inspector dialog. */
     void openStructLayoutInspector(const QString& initialStruct = QString());
+    /** @brief Activates the bottom OpenMP Logical Region, Task, and Barrier Inspector tab. */
+    void openOpenMpInspector();
     /** @brief Opens or raises the Signal Disposition Matrix & Catchpoints dialog (Ctrl+Alt+S). */
     void openSignalsAndCatchpoints();
     /** @brief Opens or raises the Copy-on-Write Process Checkpoints dialog (Ctrl+Alt+K). */
@@ -441,6 +444,7 @@ private:
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;
     CallStackDockWidget* m_callStackDockWidget = nullptr; MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
+    OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
     QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;
     QLineEdit* m_programLaunchCommandEdit = nullptr; QPlainTextEdit* m_programOutputView = nullptr;
     QComboBox* m_programOutputRankFilter = nullptr;

@@ -53,6 +53,7 @@
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/HpcConsoleWidget.hpp"
 #include "../widgets/MpiDiagnosticsWidget.hpp"
+#include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
 #include "../widgets/SpackManager.hpp"
@@ -391,6 +392,7 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
   if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();
   if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();
+  if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
   if (m_referenceManualWidget) m_referenceManualWidget->reloadStyle();
   if (m_spackManager) {
     m_spackManager->setStyleSheet(QStringLiteral(
