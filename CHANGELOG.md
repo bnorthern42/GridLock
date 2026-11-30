@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Seven Curated Workstation Themes (`ThemeManager.{hpp,cpp}`, `ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
+  - Added **One Dark** (`one_dark`), **Miasma** (`miasma`), **Bluloco Dark** (`bluloco_dark`), **Bluloco Light** (`bluloco_light`), **Adwaita Dark** (`adwaita_dark`), **Adwaita Light** (`adwaita_light`), and **Tango Dark** (`tango_dark`), bringing GridLock to `19` curated themes (`13` dark, `6` light) across Preferences -> Appearance and the Command Palette `theme:` switcher.
+  - Added `ThemeManager::isLightTheme(themeId)` and `ThemeManager::availableThemeMetadata()` with automated WCAG 2.2 AA (`>= 4.5:1`) contrast verification for primary text, inline variable ghost annotations, and `MpiDiagnosticsWidget` rows in both light and dark modes.
+
 ### Fixed
 - **Critical `qt-ui-design` UX & WCAG 2.2 Accessibility Fixes (`SourceCodeView*.{hpp,cpp}`, `MpiDiagnosticsWidget.cpp`, `ThemePalettes.cpp`, `ThemeManager.cpp`, `ArrayPlotDialog.{hpp,cpp}`, `ArrayPlotExport.cpp`, `VariablesDockWidget.{hpp,cpp}`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`, `docs/screenshots/`)**:
   - Derived inline variable ghost annotation colors in `SourceCodeView::inlineGhostTextColor()` from `ThemeManager::paletteForTheme()` (`#4b5563` on light canvases, `#8b949e` on dark canvases) to achieve `>= 4.5:1` WCAG 2.2 AA contrast across all curated light and dark themes.

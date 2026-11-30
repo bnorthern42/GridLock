@@ -11,6 +11,7 @@
 
 #include <memory>
 
+#include <QList>
 #include <QObject>
 #include <QStringList>
 
@@ -35,11 +36,28 @@ public:
     /** @brief Returns the list of available QtAdvancedStylesheet theme names. */
     QStringList getAvailableThemes() const;
 
-    /** @brief Returns the 12 curated GridLock workstation theme identifiers (8 dark, 4 light). */
+    /** @brief Returns the 19 curated GridLock workstation theme identifiers (13 dark, 6 light). */
     QStringList availableThemeIds() const;
 
-    /** @brief Alias returning the 12 curated GridLock workstation theme identifiers. */
+    /** @brief Alias returning the 19 curated GridLock workstation theme identifiers. */
     QStringList availableThemes() const { return availableThemeIds(); }
+
+    /**
+     * @struct ThemeMetadata
+     * @brief Summary metadata for a registered workstation theme.
+     */
+    struct ThemeMetadata {
+        QString id;
+        QString displayName;
+        QStringList swatches;
+        bool isDark = true;
+    };
+
+    /** @brief Returns structured metadata for all registered workstation themes. */
+    QList<ThemeMetadata> availableThemeMetadata() const;
+
+    /** @brief Returns true when the given theme identifier corresponds to a light theme. */
+    static bool isLightTheme(const QString& themeId);
 
     /** @brief Returns the currently active theme identifier string. */
     QString activeThemeId() const { return m_activeThemeId; }

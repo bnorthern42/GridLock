@@ -366,23 +366,49 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
 
 QStringList ThemeManager::availableThemeIds() const {
     return {
-        QStringLiteral("gridlock_slate"), QStringLiteral("dark_teal"),
-        QStringLiteral("tokyo_night"),    QStringLiteral("catppuccin_mocha"),
-        QStringLiteral("gruvbox_dark"),   QStringLiteral("nord_dark"),
-        QStringLiteral("one_dark_pro"),   QStringLiteral("dracula_dark"),
-        QStringLiteral("daylight_light"), QStringLiteral("solarized_light"),
-        QStringLiteral("catppuccin_latte"), QStringLiteral("one_light")
+        QStringLiteral("gridlock_slate"),   QStringLiteral("dark_teal"),
+        QStringLiteral("tokyo_night"),      QStringLiteral("catppuccin_mocha"),
+        QStringLiteral("gruvbox_dark"),     QStringLiteral("nord_dark"),
+        QStringLiteral("one_dark"),         QStringLiteral("one_dark_pro"),
+        QStringLiteral("dracula_dark"),     QStringLiteral("miasma"),
+        QStringLiteral("bluloco_dark"),     QStringLiteral("adwaita_dark"),
+        QStringLiteral("tango_dark"),       QStringLiteral("daylight_light"),
+        QStringLiteral("solarized_light"),  QStringLiteral("catppuccin_latte"),
+        QStringLiteral("one_light"),        QStringLiteral("bluloco_light"),
+        QStringLiteral("adwaita_light")
     };
+}
+
+bool ThemeManager::isLightTheme(const QString& themeId) {
+    const QString id = themeId.trimmed().toLower();
+    return id.contains(QStringLiteral("light")) || id.contains(QStringLiteral("latte"));
+}
+
+QList<ThemeManager::ThemeMetadata> ThemeManager::availableThemeMetadata() const {
+    QList<ThemeMetadata> list;
+    const QStringList ids = availableThemeIds();
+    list.reserve(ids.size());
+    for (const QString& id : ids) {
+        list.push_back(ThemeMetadata{id, themeDisplayName(id), themeSwatchColors(id), !isLightTheme(id)});
+    }
+    return list;
 }
 
 QString ThemeManager::themeDisplayName(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
+    if (id.contains(QStringLiteral("bluloco_light"))) return QStringLiteral("Bluloco Light (Light)");
+    if (id.contains(QStringLiteral("adwaita_light"))) return QStringLiteral("Adwaita Light (Light)");
     if (id.contains(QStringLiteral("one_light"))) return QStringLiteral("One Light (Light)");
     if (id.contains(QStringLiteral("solarized"))) return QStringLiteral("Solarized Warm (Light)");
     if (id.contains(QStringLiteral("latte"))) return QStringLiteral("Catppuccin Latte (Light)");
     if (id.contains(QStringLiteral("daylight")) || id.startsWith(QStringLiteral("light"))) return QStringLiteral("Daylight Paper (Light)");
+    if (id.contains(QStringLiteral("bluloco_dark")) || id == QStringLiteral("bluloco")) return QStringLiteral("Bluloco Dark");
+    if (id.contains(QStringLiteral("adwaita_dark")) || id == QStringLiteral("adwaita")) return QStringLiteral("Adwaita Dark");
+    if (id.contains(QStringLiteral("miasma"))) return QStringLiteral("Miasma");
+    if (id.contains(QStringLiteral("tango"))) return QStringLiteral("Tango Dark");
     if (id.contains(QStringLiteral("nord"))) return QStringLiteral("Nord");
-    if (id.contains(QStringLiteral("one_dark"))) return QStringLiteral("One Dark Pro");
+    if (id.contains(QStringLiteral("one_dark_pro"))) return QStringLiteral("One Dark Pro");
+    if (id.contains(QStringLiteral("one_dark"))) return QStringLiteral("One Dark");
     if (id.contains(QStringLiteral("dracula"))) return QStringLiteral("Dracula");
     if (id.contains(QStringLiteral("tokyo"))) return QStringLiteral("Tokyo Night");
     if (id.contains(QStringLiteral("catppuccin"))) return QStringLiteral("Catppuccin Mocha");
@@ -393,6 +419,12 @@ QString ThemeManager::themeDisplayName(const QString& themeId) {
 
 QStringList ThemeManager::themeSwatchColors(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
+    if (id.contains(QStringLiteral("bluloco_light"))) {
+        return {QStringLiteral("#f9f9f9"), QStringLiteral("#f0f1f3"), QStringLiteral("#cfd3dc"), QStringLiteral("#1976d2"), QStringLiteral("#383a42")};
+    }
+    if (id.contains(QStringLiteral("adwaita_light"))) {
+        return {QStringLiteral("#ffffff"), QStringLiteral("#f6f5f4"), QStringLiteral("#cdc7c2"), QStringLiteral("#1c71d8"), QStringLiteral("#2e3436")};
+    }
     if (id.contains(QStringLiteral("one_light"))) {
         return {QStringLiteral("#fafafa"), QStringLiteral("#f0f0f1"), QStringLiteral("#d3d4d8"), QStringLiteral("#4078f2"), QStringLiteral("#383a42")};
     }
@@ -404,6 +436,18 @@ QStringList ThemeManager::themeSwatchColors(const QString& themeId) {
     }
     if (id.contains(QStringLiteral("daylight")) || id.startsWith(QStringLiteral("light"))) {
         return {QStringLiteral("#ffffff"), QStringLiteral("#eaeef2"), QStringLiteral("#d0d7de"), QStringLiteral("#0969da"), QStringLiteral("#1f2328")};
+    }
+    if (id.contains(QStringLiteral("bluloco_dark")) || id == QStringLiteral("bluloco")) {
+        return {QStringLiteral("#21242b"), QStringLiteral("#1d2026"), QStringLiteral("#424854"), QStringLiteral("#3691ff"), QStringLiteral("#d0d7e2")};
+    }
+    if (id.contains(QStringLiteral("adwaita_dark")) || id == QStringLiteral("adwaita")) {
+        return {QStringLiteral("#1e1e1e"), QStringLiteral("#202020"), QStringLiteral("#424242"), QStringLiteral("#3584e4"), QStringLiteral("#dedede")};
+    }
+    if (id.contains(QStringLiteral("miasma"))) {
+        return {QStringLiteral("#222222"), QStringLiteral("#2a2a26"), QStringLiteral("#4a4940"), QStringLiteral("#b3c46b"), QStringLiteral("#c2c2b0")};
+    }
+    if (id.contains(QStringLiteral("tango"))) {
+        return {QStringLiteral("#2e3436"), QStringLiteral("#252a2b"), QStringLiteral("#555753"), QStringLiteral("#729fcf"), QStringLiteral("#eeeeec")};
     }
     if (id.contains(QStringLiteral("nord"))) {
         return {QStringLiteral("#2e3440"), QStringLiteral("#3b4252"), QStringLiteral("#4c566a"), QStringLiteral("#88c0d0"), QStringLiteral("#eceff4")};
@@ -432,7 +476,6 @@ QStringList ThemeManager::themeSwatchColors(const QString& themeId) {
 ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
     const QStringList sw = themeSwatchColors(id);
-    const bool isLight = id.contains(QStringLiteral("light")) || id.contains(QStringLiteral("latte"));
     ThemePalette p;
     if (sw.size() >= 5) {
         p.canvasHex = sw[0];
@@ -447,7 +490,7 @@ ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId)
         p.accentHex = QStringLiteral("#528bff");
         p.textHex = QStringLiteral("#d7dae0");
     }
-    p.isDark = !isLight;
+    p.isDark = !isLightTheme(id);
     return p;
 }
 

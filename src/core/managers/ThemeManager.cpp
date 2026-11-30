@@ -50,17 +50,13 @@ QStringList ThemeManager::getAvailableThemes() const { return availableThemeIds(
 
 void ThemeManager::applyTheme(const QString& themeName, bool persist) {
     const QString id = themeName.trimmed();
-    const bool isLight = id.contains(QStringLiteral("light"), Qt::CaseInsensitive) ||
-                         id.contains(QStringLiteral("latte"), Qt::CaseInsensitive);
-    setTheme(id, !isLight, persist);
+    setTheme(id, !isLightTheme(id), persist);
 }
 
 void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist) {
     if (themeName.trimmed().isEmpty()) return;
     m_activeThemeId = themeName.trimmed();
-    const bool isLightTheme = m_activeThemeId.contains(QStringLiteral("light"), Qt::CaseInsensitive) ||
-                              m_activeThemeId.contains(QStringLiteral("latte"), Qt::CaseInsensitive);
-    m_darkMode = isDark && !isLightTheme;
+    m_darkMode = isDark && !isLightTheme(m_activeThemeId);
 
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int uiFontSize = s.value(QStringLiteral("appearance/ui_font_size"), 11).toInt();
@@ -184,8 +180,7 @@ QString ThemeManager::loadPersistedTheme() {
 
 void ThemeManager::setDarkMode(bool dark) {
     m_darkMode = dark;
-    const bool currentlyLight = m_activeThemeId.contains(QStringLiteral("light"), Qt::CaseInsensitive) ||
-                                m_activeThemeId.contains(QStringLiteral("latte"), Qt::CaseInsensitive);
+    const bool currentlyLight = isLightTheme(m_activeThemeId);
     if (!dark && !currentlyLight) m_activeThemeId = QStringLiteral("daylight_light");
     else if (dark && currentlyLight) m_activeThemeId = QStringLiteral("gridlock_slate");
     setTheme(m_activeThemeId, dark);

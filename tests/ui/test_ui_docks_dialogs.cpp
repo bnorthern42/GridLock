@@ -260,6 +260,52 @@ void TestMainWindowUI::testDocksDialogsStateAndConsoleSync() {
             }
         }
 
+        // 8. Verify the 7 new curated themes (One Dark, Miasma, Bluloco Dark/Light, Adwaita Dark/Light, Tango Dark).
+        {
+            const auto metaList = tm.availableThemeMetadata();
+            QHash<QString, gridlock::core::ThemeManager::ThemeMetadata> byId;
+            for (const auto& m : metaList) byId.insert(m.id, m);
+            struct ExpectedTheme { const char* id; bool isDark; };
+            const ExpectedTheme expected[] = {
+                {"one_dark", true}, {"miasma", true}, {"bluloco_dark", true}, {"bluloco_light", false},
+                {"adwaita_dark", true}, {"adwaita_light", false}, {"tango_dark", true}
+            };
+            for (const auto& e : expected) {
+                const QString tid = QString::fromLatin1(e.id);
+                QVERIFY2(byId.contains(tid), qPrintable(QStringLiteral("Missing theme metadata: %1").arg(tid)));
+                QCOMPARE(byId.value(tid).isDark, e.isDark);
+                QCOMPARE(gridlock::core::ThemeManager::isLightTheme(tid), !e.isDark);
+                tm.applyTheme(tid, false);
+                QCOMPARE(tm.activeThemeId(), tid);
+                QCOMPARE(tm.isDarkMode(), e.isDark);
+                const auto pal = tm.paletteForTheme(tid);
+                QCOMPARE(pal.isDark, e.isDark);
+                QVERIFY2(contrastRatio(QColor(pal.textHex), QColor(pal.canvasHex)) >= 4.5,
+                         qPrintable(QStringLiteral("%1 primary text contrast too low").arg(tid)));
+            }
+            for (const QString& lightId : {QStringLiteral("bluloco_light"), QStringLiteral("adwaita_light")}) {
+                tm.applyTheme(lightId, false);
+                const auto pal = tm.paletteForTheme(lightId);
+                QVERIFY2(contrastRatio(gridlock::ui::SourceCodeView::inlineGhostTextColor(), QColor(pal.canvasHex)) >= 4.5,
+                         qPrintable(QStringLiteral("%1 inline ghost contrast < 4.5").arg(lightId)));
+                gridlock::ui::MpiDiagnosticsWidget mpi;
+                mpi.resize(1200, 320);
+                mpi.show();
+                mpi.populateDefaultRankTelemetry();
+                mpi.reloadStyle();
+                QApplication::processEvents();
+                auto* tbl = mpi.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"));
+                QVERIFY(tbl && tbl->rowCount() >= 4);
+                const QColor baseBg = tbl->palette().color(QPalette::Base);
+                const QColor altBg = tbl->palette().color(QPalette::AlternateBase);
+                for (int r = 0; r < 4; ++r) {
+                    const QColor rowBg = (r % 2 == 0) ? baseBg : altBg;
+                    QVERIFY2(contrastRatio(tbl->item(r, 0)->foreground().color(), rowBg) >= 4.5,
+                             qPrintable(QStringLiteral("%1 MPI row %2 contrast < 4.5").arg(lightId).arg(r)));
+                }
+            }
+        }
+
         tm.applyTheme(savedTheme, false);
     }
 }

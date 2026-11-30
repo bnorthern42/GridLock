@@ -416,8 +416,8 @@ void TestMainWindowUI::testPreferencesSidebarContrastTerminalFontsAndSlurmAutoDe
     QVERIFY2(hasLightPixel(catImg, 10, 30, catImg.height() - 30, catImg.height() - 10, 200) && hasLightPixel(dlgImg, dlgImg.width() - 60, dlgImg.width() - 20, dlgImg.height() / 2 - 20, dlgImg.height() / 2 + 20, 210), "PreferencesDialog canvas and sidebar must render solid light surfaces");
 
     auto* themeCombo = dialog.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo"));
-    QVERIFY2(themeCombo != nullptr && themeCombo->count() == 12, qPrintable(QStringLiteral("Expected 12 themes, got %1").arg(themeCombo ? themeCombo->count() : -1)));
-    for (const QString& reqTheme : {QStringLiteral("nord_dark"), QStringLiteral("one_dark_pro"), QStringLiteral("dracula_dark"), QStringLiteral("one_light")})
+    QVERIFY2(themeCombo != nullptr && themeCombo->count() == 19, qPrintable(QStringLiteral("Expected 19 themes, got %1").arg(themeCombo ? themeCombo->count() : -1)));
+    for (const QString& reqTheme : {QStringLiteral("nord_dark"), QStringLiteral("one_dark"), QStringLiteral("one_dark_pro"), QStringLiteral("dracula_dark"), QStringLiteral("miasma"), QStringLiteral("bluloco_dark"), QStringLiteral("bluloco_light"), QStringLiteral("adwaita_dark"), QStringLiteral("adwaita_light"), QStringLiteral("tango_dark"), QStringLiteral("one_light")})
         QVERIFY2(themeCombo->findData(reqTheme) >= 0, qPrintable(QStringLiteral("Missing theme in combo: ") + reqTheme));
 
     themeCombo->setCurrentIndex(themeCombo->findData(QStringLiteral("gruvbox_dark"))); QApplication::processEvents();
