@@ -4,9 +4,27 @@ on:
   push:
     branches:
       - master
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'CONTRIBUTING.md'
+      - 'ACCESSIBILITY.md'
+      - 'LICENSE'
+      - 'scripts/sync_wiki.sh'
+      - '.github/workflows/sync-wiki.yml'
   pull_request:
     branches:
       - master
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'CONTRIBUTING.md'
+      - 'ACCESSIBILITY.md'
+      - 'LICENSE'
+      - 'scripts/sync_wiki.sh'
+      - '.github/workflows/sync-wiki.yml'
 
 jobs:
   minimal-hpc-headless:
@@ -19,7 +37,7 @@ jobs:
       QT_QPA_PLATFORM: "offscreen"
 
     steps:
-      - name: Install minimal headless Qt6 dependencies (no SQL, SVG, qtermwidget, or MPI)
+      - name: Install minimal headless Qt6 dependencies (no SQL, qtermwidget, or MPI)
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
@@ -33,6 +51,8 @@ jobs:
             ca-certificates \
             qt6-base-dev \
             qt6-base-dev-tools \
+            qt6-declarative-dev \
+            qt6-svg-dev \
             gdb \
             binutils
 
@@ -47,6 +67,7 @@ jobs:
           git submodule update --init --recursive || true
           cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -GNinja \
             -DQT_VERSION_MAJOR=6 \
+            -DACSS_BUILD_EXAMPLES=OFF \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr
           ninja -C external/Qt-Advanced-Stylesheets/build
