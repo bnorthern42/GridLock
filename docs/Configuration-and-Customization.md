@@ -1,77 +1,68 @@
 # Configuration and Customization
 
-GridLock stores global preferences in `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf` (`QSettings`), and per-workspace project and session state in `<workspace>/.gridlock/settings.toml` and `<workspace>/.gridlock/workspace.toml`.
+GridLock is designed to adapt to your workstation: switch between 19 dark and light themes with live swatch previews, tailor the main toolbar to keep your most-used actions one click away, rebind any keyboard shortcut, and store per-workspace MPI arguments in `.gridlock/settings.toml` so project settings never bleed across repositories.
 
 ---
 
-## 1. Hierarchical Preferences Dialog (`Edit -> Preferences` / `Ctrl+,`)
+## Switch Themes and Adjust Fonts
 
-`PreferencesDialog` uses a hierarchical `QTreeWidget` category sidebar (`#preferencesCategoryTree`, expanded by default) grouping UI layout and chrome customization under **`Appearance`**:
+**What you will do:** Pick a dark or light palette and tune UI and monospace code typography.
+
+1. Open **Edit -> Preferences** (`Ctrl+,`) and stay on **`Appearance`**.
+2. Choose any of the 19 built-in themes (`13` dark, `6` light) from **`Color Theme`**. The 5 luminance-checked swatch chips (`Canvas`, `Header`, `Border`, `Accent`, `Text`) and live workstation chrome update immediately.
+3. Adjust **`UI Font Family` / `UI Font Size`** (`7..32 pt`, default `Inter` `11 pt`) and **`Code Font Family` / `Code Font Size`** (`7..48 pt`, default `11 pt`).
+4. Optionally pick a **`Memory Map Color Scheme`** (`Distinct`, `Viridis`, `Plasma`, `Ocean`, or colorblind-safe `HighContrast`), **`File Tree Style`** (`Compact`, `Comfortable`, `Large`), and **`Search Everywhere Popup Size`** (`Small`, `Medium`, `Large`, `X-Large`).
+5. Click **`Apply`** or **`OK`**.
+
+> [!TIP]
+> You can also switch themes without opening Preferences by pressing `Double Shift` -> typing `theme:` -> selecting any theme name. Compiled QSS stylesheets are cached in `~/.config/gridlock/acss/` so theme switching stays instant across launches.
+
+---
+
+## Customize the Main Toolbar
+
+**What you will do:** Reorder buttons, add spacers or separators, or restore the default toolbar layout.
+
+1. Open **Edit -> Preferences** (`Ctrl+,`) and expand **`Appearance -> Toolbar`**.
+2. Use the dual-pane **`Available Actions`** and **`Current Toolbar`** lists to add or remove controls (including **`Binary Address Navigation`**). GridLock keeps at least one control on the toolbar so you cannot accidentally leave it empty.
+3. Click **`Move Up`** / **`Move Down`** to reorder items, or insert **`Add Spacer (24px)`**, **`Add Flex Spring`**, or **`Add Separator`**.
+4. Click **`Reset Default`** anytime to restore the standard workstation layout.
 
 ![Preferences Appearance -> Toolbar layout and spacing editor](screenshots/v088_preferences_toolbar.png)
 
-### 1. `Appearance` & `Appearance -> Toolbar`
-* **`Color Theme`**: Live-switching dropdown across all 19 built-in dark and light themes (`ThemeManager`: 13 dark, 6 light), paired with 5 luminance-checked swatch chips (`Canvas`, `Header`, `Border`, `Accent`, `Text`).
-* **`Memory Map Color Scheme`**: Default palette for `MemoryProfilerWidget`: `Category & Library Distinct` (`Distinct`), `Viridis Scientific` (`Viridis`), `Plasma Thermal` (`Plasma`), `Ocean Cool-Warm` (`Ocean`), or `High-Contrast Accessible` (`HighContrast`, Okabe-Ito).
-* **`File Tree Style`** (`Compact`, `Comfortable`, `Large`) and **`Enable Colorful File Icons`**.
-* **`UI Font Family` & `UI Font Size`**: `Inter` (default), `Cantarell`, `Ubuntu`, `JetBrains Mono`, or `Monospace`, `7..32 pt` (default `11 pt`).
-* **`Code Font Family` & `Code Font Size`**: Seeded with 16 monospace families (`JetBrains Mono`, `Fira Code`, `FiraCode Nerd Font`, `Hack`, `Source Code Pro`, `Cascadia Code`, `Iosevka`, `IBM Plex Mono`, `DejaVu Sans Mono`, `Liberation Mono`, `Ubuntu Mono`, `Noto Sans Mono`, `Inconsolata`, `Victor Mono`, `Terminus`, `Monospace`) plus system fixed-pitch fonts, `7..48 pt` (default `11 pt`).
-* **`Search Everywhere Popup Size`**: Configures `CommandPaletteDialog` modal scale across `Small (760 x 440)`, `Medium (840 x 500)`, `Large (940 x 560)` *(default)*, and `X-Large (1080 x 640)`.
-* **`Appearance -> Toolbar` (`ToolbarSettingsPage`)**: KDE-style dual-pane (`Available Actions` / `Current Toolbar`) layout editor backed by `ToolbarActionRegistry`, allowing you to reorder `#MainToolbar` items (`Move Up` / `Move Down`), add or remove controls (including `Binary Address Navigation` / `address_nav`, guarding the last remaining real control), insert `24px` spacers, flexible springs, or separators, and click `Reset Default`.
+---
 
-> [!TIP]
-> Compiled QSS theme stylesheets are hashed and cached per version in `~/.config/gridlock/acss/<themeId>-<ver>.qss` (`ThemeManager`), so switching across all 19 dark and light palettes stays instantaneous on subsequent launches.
+## Rebind Keyboard Shortcuts
 
-### 2. `Editing`
-* **`Tab Width`** (`1..16`, default `4`, enforced as exact soft-tab spaces on `Tab`/`Shift+Tab` and pixel-exact `tabStopDistance`), **`Indent With`** (`Spaces` or `Tabs`), **`Whitespace`** (`Hidden` or `Visible`).
-* **`Enable Word Wrap`** (default `false`), **`Show Edge Column Line`** (default `true`), **`Edge Column`** (`1..300`, default `80`), **`Show Code Minimap`**.
-* **`Enable Rainbow Brackets`** (5-level cyclic depth coloring on `()`, `{}`, `[]`, default `true`).
-* **`Enable Syntax Highlighting for Config & Docs`** (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`, default `true`, with automatic virtualized preview for multi-megabyte CSV files).
-* **`Show Inline Variable Values in Editor when Paused`** (default `true`).
-
-### 3. `Behavior`
-* **`Restore Breakpoints`**: `Always` (default), `Ask`, or `Never`.
-* **`Confirm Quit`**: `Yes` (default) or `No`.
-* **`Focus on Stop`**: `Yes` (default) or `No`.
-* **`Status Bar Resource Format`**: `GB / Total GB + CPU %` (`gb`), `Percentage (%) Only` (`percent`), or `Both (GB / Total GB + %)` (`both`).
-
-### 4. `Keybindings`
-* Filterable shortcut table backed by `ShortcutManager` and `ShortcutItemDelegate` (`KeySequenceRecorderWidget`), supporting click-to-record key sequences (including `Toggle Code Minimap`), conflict detection, **`Clear Shortcut`**, and **`Reset Defaults`** across all 19 dark and light themes.
-
-### 5. `Debugger`
-* **`Debugger Engine`**: `GNU GDB (gdb)`, `LLVM LLDB-DAP (lldb-dap)`, `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
-* **`Default Disassembly View`**: `Control Flow Graph (Map)` (`cfg`, default), `Linear Assembly List` (`linear`), or `Split CFG + Decompiler` (`split`).
-* **`Clangd Path`**, **`DAP Adapter Path`**, **`GDB Path`**: Executable names or absolute paths with `Browse...` pickers.
-* **`MPI Launcher Family`**: `Auto`, `OpenMPI`, `MPICH / Intel MPI`, or `Custom` (`debugger/mpi_launcher_family`), paired with **`MPI Executable`** (default `mpiexec`), **`MPI Args`** (default `--oversubscribe`), and **`Default Rank Count`** (`1..256`, default `2`).
-* **`Load user .gdbinit / Python pretty-printers`**: Opt-in toggle (`debugger/load_user_gdbinit`, default `false` so `--nx` is enforced by default).
-* **`Trap FPE (NaN/Overflow)`**: Sends `catch signal SIGFPE` across GDB ranks on session start.
-* **`Show Pseudo-C Decompiler when Source Editor is visible`**: Keeps the decompiler split open even when DWARF C/C++ source is already displayed.
-
-> [!WARNING]
-> Enabling **`Trap FPE (NaN/Overflow)`** installs a `SIGFPE` catchpoint across all GDB ranks on launch. Only combine it with targets that unmask `FE_INVALID` / `FE_DIVBYZERO` / `FE_OVERFLOW` exceptions or when diagnosing floating-point faults.
-
-### 6. `HPC / Cluster`
-* **`MPI Hosts File`** (`--hostfile`), **`MPI Env Vars`** (multi-line `KEY=VALUE`), and **`Strict Node Affinity`** (`--map-by node`).
-
-### 7. `HPC Integration`
-* **`Remote SSH Connection`**: `SSH Host`, `SSH User`, and `SSH Key Path`.
-* **`SLURM Batch Configuration`**: `"Load & Auto-Detect .sbatch Script..."`, `"Sync Fields -> Script Preview"`, 16 `#SBATCH` form controls (`--job-name`, `--account`, `--partition`, `--qos`, `--time`, `--mem`, `--nodes`, `--ntasks-per-node`, `--cpus-per-task`, `--constraint`, `--gres`, `MPI Launcher`, `module load`, `--output`, `--mail-type`, `--mail-user`), and editable `Script Template` (`{FILE}` placeholder).
-* **`Spack Install Path`**: Default `/opt/spack`.
-
-### 8. `Terminal`
-* **`Shell Path`** (defaults to `$SHELL` or `/bin/bash`), **`Font Family`** (default `FiraCode Nerd Font`), and **`Font Size`** (`6..72 pt`, default `12 pt`).
-
-### 9. `Docsets`
-* Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, and **Auto-Detect Needs** for the Reference Manual. For full offline `.docset` setup, built-in MPI/x86-64/GDB-MI cards, and live `man -Thtml` usage, see [Reference Manual & HPC Package Manager Search](Reference-Manual-and-Package-Search.md).
-
-### 10. `Plugins`
-* Manages installed native C99 `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins.md).
+1. Open **Edit -> Preferences -> Keybindings**.
+2. Filter the table by action name or category.
+3. Click any shortcut cell and press your new key combination to record it. GridLock flags conflicts immediately.
+4. Click **`Clear Shortcut`** to unbind a row, or **`Reset Defaults`** to restore factory keybindings.
 
 ---
 
-## 2. Built-In Dark and Light Themes (`ThemeManager`)
+## Reference
 
-All 19 theme palettes (`13` dark, `6` light) in `src/core/managers/ThemePalettes.cpp` propagate across `QtAdvancedStylesheet`, QSS chrome, `SourceCodeView`, `DisassemblyView` (CFG cards, branch arcs, decompiler), `MemView`, `MemoryProfilerWidget`, `ServerRackView`, `MpiDiagnosticsWidget`, and dialogs:
+### Preferences Categories (`Edit -> Preferences` / `Ctrl+,`)
+
+1. **`Appearance` & `Appearance -> Toolbar`**: 19 built-in dark and light themes, memory map color scheme, file tree density, colorful file icons, UI/code fonts, Search Everywhere popup size, and dual-pane toolbar layout editor.
+2. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), `Show Code Minimap`, `Enable Rainbow Brackets`, `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`), and `Show Inline Variable Values in Editor when Paused`.
+3. **`Behavior`**: `Restore Breakpoints` (`Always`, `Ask`, `Never`), `Confirm Quit`, `Focus on Stop`, and `Status Bar Resource Format` (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
+4. **`Keybindings`**: Filterable shortcut table with click-to-record input, conflict detection, `Clear Shortcut`, and `Reset Defaults`.
+5. **`Debugger`**:
+   * `Debugger Engine`: `GNU GDB (gdb)`, `LLVM LLDB-DAP (lldb-dap)`, `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
+   * `Default Disassembly View`: `Control Flow Graph (Map)`, `Linear Assembly List`, or `Split CFG + Decompiler`.
+   * Tool paths (`Clangd Path`, `DAP Adapter Path`, `GDB Path`) with `Browse...` pickers.
+   * `MPI Launcher Family` (`Auto`, `OpenMPI`, `MPICH / Intel MPI`, `Custom`), `MPI Executable` (default `mpiexec`), `MPI Args` (default `--oversubscribe`), and `Default Rank Count` (`1..256`, default `2`).
+   * `Load user .gdbinit / Python pretty-printers` (opt-in; disabled by default so `--nx` is enforced).
+   * `Trap FPE (NaN/Overflow)` (installs `catch signal SIGFPE` across GDB ranks on launch; use only when diagnosing floating-point exceptions) and `Show Pseudo-C Decompiler when Source Editor is visible`.
+6. **`HPC / Cluster`**: `MPI Hosts File` (`--hostfile`), `MPI Env Vars` (multi-line `KEY=VALUE`), and `Strict Node Affinity` (`--map-by node`).
+7. **`HPC Integration`**: `Remote SSH Connection` (`SSH Host`, `SSH User`, `SSH Key Path`), `SLURM Batch Configuration` (`Load & Auto-Detect .sbatch Script...`, `Sync Fields -> Script Preview`, 16 `#SBATCH` fields, editable `Script Template`), and `Spack Install Path` (default `/opt/spack`).
+8. **`Terminal`**: `Shell Path` (defaults to `$SHELL` or `/bin/bash`), `Font Family` (default `FiraCode Nerd Font`), and `Font Size` (`6..72 pt`, default `12 pt`).
+9. **`Docsets`**: Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, and **Auto-Detect Needs**. For full offline docset and live `man` page usage, see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search.md).
+10. **`Plugins`**: Manages installed native `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins.md).
+
+### Built-In Dark and Light Themes (`19` Curated Palettes)
 
 | Theme ID | Display Name | Polarity | Canvas | Header | Border | Accent | Text |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -127,13 +118,11 @@ All 19 theme palettes (`13` dark, `6` light) in `src/core/managers/ThemePalettes
 
 | Adwaita Light (`adwaita_light`) | |
 | :---: | :---: |
-| ![Adwaita Light Theme](screenshots/theme_adwaita_light.png) | Clean GNOME HIG neutral light palette with `>= 4.5:1` WCAG AA contrast across inline ghosts, Variables, and MPI Diagnostics. |
+| ![Adwaita Light Theme](screenshots/theme_adwaita_light.png) | Clean GNOME HIG neutral light palette with `>= 4.5:1` WCAG AA contrast across inline values, Variables, and MPI Diagnostics. |
 
----
+### Configuration Files & Build Auto-Detection
 
-## 3. Configuration Files and Build Auto-Detection
-
-### Global `~/.config/gridlock/config.toml`
+Global preferences are stored in `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, while per-workspace settings live in `<workspace>/.gridlock/settings.toml` and `<workspace>/.gridlock/workspace.toml`:
 
 ```toml
 [global]
@@ -169,31 +158,9 @@ font_family = "FiraCode Nerd Font"
 font_size = 12
 ```
 
-### Per-Target & Per-Workspace `.gridlock/` Files (`settings.toml` & `workspace.toml`)
-
-* **Scoped `programArguments`**: Target CLI arguments (`--args`) are scoped per target binary and per workspace (`<workspace>/.gridlock/settings.toml` and per-target entries in `ConfigManager`) so arguments configured for one executable never leak onto unrelated binaries or tutorial targets.
-* **`<workspace>/.gridlock/settings.toml`** (`ProjectSettingsDialog` / `ProjectWizard`):
-  ```toml
-  [project]
-  targetBinary = "builddir/solver"
-  programArguments = "--grid 256"
-  workingDirectory = "/path/to/workspace"
-  customGdbPath = "gdb"
-  mpiRanks = 4
-  mpiArgs = "--oversubscribe"
-  ```
-* **`<workspace>/.gridlock/workspace.toml`** (`SessionManager` / `ConfigManager`):
-  * `File -> Save Session` and `File -> Save Session As...` write `[workspace]` (`watched_variables`, `active_breakpoints`, `selected_ranks`).
-  * `ConfigManager` also reads per-workspace `[appearance] theme_id`, `[debugger] engine`, `[debugger] default_disassembly_mode`, `[debugger] show_decompiler_with_source`, and `[ui] telemetry_display_format`.
+* **Per-Workspace `.gridlock/settings.toml`** (`File -> Project Settings` / `File -> New Project...`): Stores `targetBinary`, per-target `programArguments`, `workingDirectory`, `customGdbPath`, `mpiRanks`, and `mpiArgs` so CLI arguments never leak onto unrelated executables.
+* **Per-Workspace `.gridlock/workspace.toml`** (`File -> Save Session`): Persists watched variables, active breakpoints, selected ranks, and optional per-workspace theme/engine overrides.
+* **Build Runner Auto-Detection (`Tools -> Build Target` / `Ctrl+B`):** Checks the active target directory and workspace root in order: (1) Meson (`meson.build`), (2) CMake (`CMakeLists.txt`), (3) GNU Make (`Makefile` / `GNUmakefile`), (4) single-file MPI/C/C++ compilation (`mpicxx -g -O0` / `mpicc -g -O0`, falling back to `g++` / `gcc`).
 
 > [!NOTE]
-> `.gridlock/` is listed in `.gitignore` so per-machine session state (`workspace.toml`, `settings.toml`, and local `.gridlock/plugins/*.so` binaries) is never committed into Git repositories accidentally. Note that `<workspace>/.gridlock/plugins.toml` can still be shared selectively if version-controlled intentionally.
-
-### Build Runner Auto-Detection (`Tools -> Build Target` / `Ctrl+B`)
-
-`MainWindow::detectBuildSystem` checks the active target directory and workspace root in strict priority order:
-
-1. **Meson (`meson.build`)**: Uses existing `build_meson/`, `builddir/`, or `build/` (`ninja -C "<dir>/<bdir>"`), or runs `meson setup "<dir>/builddir" "<dir>" && ninja -C "<dir>/builddir"`.
-2. **CMake (`CMakeLists.txt`)**: Runs `cmake -S "<dir>" -B "<dir>/build" -DCMAKE_BUILD_TYPE=Debug && cmake --build "<dir>/build" -j` (prefers `build_cmake/` if present).
-3. **GNU Make (`Makefile` or `GNUmakefile`)**: Runs `make -C "<dir>" -j`.
-4. **Single C/C++ MPI File**: Runs `mpicxx -g -O0 "<src>" -o "<bin>"` (or `mpicc` for `.c`, falling back to `g++` / `gcc`).
+> `.gridlock/` is listed in `.gitignore` so machine-local session state (`workspace.toml`, `settings.toml`, and local `.gridlock/plugins/*.so` binaries) is not accidentally committed. You can still selectively version-control `<workspace>/.gridlock/plugins.toml` to share plugin manifests with your team.

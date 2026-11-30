@@ -12,32 +12,32 @@ This guide covers the four main debugging workflows in GridLock (`v0.10.0`):
 
 ### Quick Launch From the Main Toolbar
 
-1. **Choose a Target (`#toolbarTargetSelector`)**:
-   * Select one of the bundled MPI showcase programs (`inspection_demo` through `catchpoint_exceptions`), pick a discovered workspace target after `File -> Open Workspace...`, or choose `Open ELF / Binary...` to load any C/C++ source file or ELF64 executable.
+1. **Choose a Target (Target dropdown on the main toolbar)**:
+   * Select one of the bundled MPI showcase programs (`inspection_demo` through `catchpoint_exceptions`), pick a discovered workspace target after **File -> Open Workspace...**, or choose **Open ELF / Binary...** to load any C/C++/Fortran source file or ELF64 executable.
 2. **Configure Per-Target Launch Options (`Config` Popover)**:
-   * Click **`Config`** next to the target dropdown to set CLI `--args` (persisted per target and per workspace so arguments never leak across unrelated binaries), custom working directory, and `Stop at main()`.
+   * Click **`Config`** next to the target dropdown to set CLI `--args` (saved per target and per workspace so arguments never leak across unrelated binaries), custom working directory, and **`Stop at main()`**.
 3. **Set the Rank Count (`np:`)**:
-   * Set the spinbox (`1..256`, default `8`). When `np == 1`, multi-rank chrome collapses automatically; when `np >= 2`, `ServerRackView` displays `IDLE` rank cards immediately.
+   * Set the spinbox (`1..256`, default `8`). When `np == 1`, multi-rank controls collapse automatically; when `np >= 2`, the **Server Rack** panel displays `IDLE` rank cards immediately.
 4. **Select a Debugger Engine (Optional)**:
-   * Open `Edit -> Preferences` (`Ctrl+,`) -> `Debugger` -> `Debugger Engine` to pick `GNU GDB (gdb)` (default, uses `GdbRankCoordinator`), `LLVM LLDB-DAP (lldb-dap)` (uses `DapCoordinator`), `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
+   * Open **Edit -> Preferences** (`Ctrl+,`) -> **Debugger** -> **Debugger Engine** to pick `GNU GDB (gdb)` (default), `LLVM LLDB-DAP (lldb-dap)`, `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
 5. **Set Breakpoints (Optional)**:
-   * Left-click any line in the `SourceCodeView` gutter to toggle an all-ranks breakpoint, or right-click a line in the gutter to set a rank-filtered condition, hit ignore count, or non-suspending logpoint.
+   * Left-click any line in the source editor gutter to toggle an all-ranks breakpoint, or right-click a line in the gutter to set a rank-filtered condition, hit ignore count, or non-suspending logpoint.
 6. **Start Execution (`▶ Run` or `Alt+R`)**:
    * If a standalone `.cpp` or `.c` source file is selected and its binary is missing or older than the source, GridLock compiles it with `mpicxx -g -O0` (or `mpicc -g -O0`), enforces `+x` permissions, and blocks stale-binary launches if compilation fails.
-   * `GdbRankCoordinator` creates per-rank POSIX named pipes (`/tmp/gridlock_mi_<pid>_<seq>/r<i>.in` and `r<i>.out`) and spawns a single MPMD `mpirun` job running one `gdb --interpreter=mi3` instance per rank. If `mpirun`/`mpiexec` is not installed on the host, it falls back to launching Rank 0 directly under `gdb`.
-   * OpenMP thread counts are auto-tuned to `OMP_NUM_THREADS = max(1, idealThreadCount / rankCount)` with `OMP_WAIT_POLICY=PASSIVE` unless overridden in your environment or `MPI Args`.
+   * GridLock spawns a single MPMD `mpirun` job wired to one GDB/MI3 session per rank. If `mpirun`/`mpiexec` is not installed on the host, it falls back to launching Rank 0 directly under `gdb`.
+   * OpenMP thread counts are auto-tuned to `OMP_NUM_THREADS = max(1, cores / rankCount)` with `OMP_WAIT_POLICY=PASSIVE` unless overridden in your environment or `MPI Args`.
 7. **Step, Scope Ranks, Inspect, and Reverse**:
-   * Click any card in **`SERVER RACK`** (`RANK 0 .. RANK N-1`) to focus that rank via `setFocusedRank()` across `Variables`, `Registers`, `Call Stack`, `SourceCodeView`, `DisassemblyView`, `Memory View`, `ArrayPlotDialog`, and `PointerGraphDialog`, and toggle execution scope between **`All Ranks`** and **`Rank k`**.
+   * Click any card in **Server Rack** (`RANK 0 .. RANK N-1`) to focus that rank across **Variables**, **Registers**, **Call Stack**, **Source Editor**, **Disassembly**, **Memory**, **Array & Field Plotter**, and **Pointer Graph**, and toggle execution scope between **`All Ranks`** and **`Rank k`**.
    * Use **`▶ Cont`** (`F5`), **`Over`** (`F10`), **`Into`** (`F11` split button with `Step Instruction`), **`Out`** (`Shift+F11`), **`⏸ Pause`** / **`Pause All Ranks`** (`F6`), and **`■ Stop`**.
    * To step backward in GDB sessions, toggle **`● REC`** on the toolbar (enables `record full` with `scheduler-locking on` and a 200,000-instruction ring buffer), then step or continue backward.
 
 > [!TIP]
-> Click any rank card in **`SERVER RACK`** (`RANK 0 .. RANK N-1`) to refocus all docks simultaneously, or toggle **`All Ranks`** vs. **`Rank k`** execution scope when stepping a single divergent process past a barrier.
+> Click any rank card in **Server Rack** (`RANK 0 .. RANK N-1`) to refocus all panels simultaneously, or toggle **`All Ranks`** vs. **`Rank k`** execution scope when stepping a single divergent process past a barrier.
 
 ### Creating or Configuring a Workspace Project
 
-* **`File -> New Project...` (`ProjectWizard`)**: Two-page wizard that configures the workspace directory, target binary, program arguments, rank count (`-np`), and OpenMPI topology flags (`--bind-to core`, `--map-by node`, `--use-hwthread-cpus`, `--oversubscribe`, `--report-bindings`, `--display-map`, `--tag-output`, `--timestamp-output`), saves `.gridlock/settings.toml`, and launches the session.
-* **`File -> Project Settings` (`ProjectSettingsDialog`)**: Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (`1..256`), and extra `MPI Args` for the current workspace.
+* **`File -> New Project...`:** Two-page wizard that configures the workspace directory, target binary, program arguments, rank count (`-np`), and MPI launcher flags (`--bind-to core`, `--map-by node`, `--use-hwthread-cpus`, `--oversubscribe`, `--report-bindings`, `--display-map`, `--tag-output`, `--timestamp-output`), saves `.gridlock/settings.toml`, and launches the session.
+* **`File -> Project Settings`:** Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (`1..256`), and extra `MPI Args` for the current workspace.
 
 ---
 
@@ -47,9 +47,9 @@ Open **`File -> Attach to Process...`** (or press **`Ctrl+Alt+P`**) and stay on 
 
 ![Attach to Running Process Dialog showing MPI Job grouping and ptrace_scope banner](screenshots/attach_process.png)
 
-### How `/proc` MPI Job Grouping Works (`ProcessScanner`)
+### How `/proc` MPI Job Grouping Works
 
-`ProcessScanner::scanRunningProcesses` reads `/proc/<pid>/{comm,status,cmdline,exe,environ}` (filtering to your UID by default when **`My Processes Only`** is checked) and checks MPI/scheduler environment variables in priority order:
+GridLock scans `/proc/<pid>` (filtering to your user ID by default when **`My Processes Only`** is checked) and groups sibling ranks using MPI and scheduler environment variables:
 
 * **World Rank**: `OMPI_COMM_WORLD_RANK`, `PMI_RANK`, `PMIX_RANK`, `SLURM_PROCID`, `MV2_COMM_WORLD_RANK`.
 * **World Size**: `OMPI_COMM_WORLD_SIZE`, `PMI_SIZE`, `SLURM_NTASKS`, `MV2_COMM_WORLD_SIZE`.
@@ -73,11 +73,11 @@ All sibling ranks belonging to the same job appear under an expandable **`MPI Jo
 > When `kernel.yama.ptrace_scope` is `1` (or `2`), GridLock's `process_vm_readv` direct memory reader and `gdb -p <pid>` attach calls fail with `EPERM` on external MPI jobs started from a separate terminal until one of the permissions above is granted.
 4. Filter the list using the **`Filter:`** box (matches PID, rank label, binary name, command line, or MPI job tag) and click **`Refresh`** if you started the process after opening the dialog.
 5. Select what to attach:
-   * **Entire MPI Job**: Click the top-level **`MPI Job (N ranks)`** row. `AttachProcessDialog::selectedProcesses()` expands all child rank PIDs in world-rank order.
+   * **Entire MPI Job**: Click the top-level **`MPI Job (N ranks)`** row to select all child rank PIDs in world-rank order.
    * **Subset or Single Process**: `Ctrl+Click` / `Shift+Click` specific rank rows or select any standalone PID row.
 6. Click **`Attach to Selected`** (or double-click the row):
-   * `GdbRankCoordinator::attachToProcesses` resolves `/proc/<pid>/exe` into `ElfBinaryInspector`, spawns one `gdb --interpreter=mi3` process per selected rank, issues `-target-attach <pid>`, syncs active breakpoints, and populates `ServerRackView`.
-   * When you later click **`■ Stop`** or **`✕ Terminate Session`**, attached GDB sessions issue `-target-detach` before `-gdb-exit` so the external process is not killed with `SIGKILL`.
+   * GridLock resolves each executable's symbols, attaches one GDB instance per selected rank, syncs active breakpoints, and populates the **Server Rack** panel.
+   * When you later click **`■ Stop`** or **`✕ Terminate Session`**, attached sessions detach cleanly (`-target-detach`) so external processes keep running instead of being killed.
 
 ---
 
@@ -87,7 +87,7 @@ Open **`File -> Attach to Process...`** (`Ctrl+Alt+P`) and switch to Tab 2: **`R
 
 ![Attach to Remote Target Dialog showing multi-rank localhost port range and gdb-multiarch](screenshots/attach_remote.png)
 
-### Endpoint Syntax (`ProcessScanner::expandRemoteEndpoints`)
+### Endpoint Syntax
 
 The **`Endpoint(s):`** field accepts three forms (ports must satisfy `1 <= start <= end <= 65535`, up to `1025` ports per range):
 
@@ -112,9 +112,9 @@ The **`Endpoint(s):`** field accepts three forms (ports must satisfy `1 <= start
      ```bash
      mpirun -np 4 bash -c 'gdbserver :$((1234 + OMPI_COMM_WORLD_RANK)) ./wave_solver'
      ```
-2. **Configure Tab 2 in `AttachProcessDialog`**:
+2. **Configure Tab 2 in the Attach Dialog**:
    * **`Endpoint(s):`**: Enter `localhost:1234` (single target) or `localhost:1234..1237` (4-rank job). Verify the green validation line reads `Resolved N remote rank endpoint(s): ...`.
-   * **`Local Symbol Binary (ELF):`**: Click **`Browse...`** and select the unstripped ELF binary on your workstation. `GdbRankCoordinator` loads DWARF symbols and disassembly locally via `ElfBinaryInspector` and sends `-file-exec-and-symbols "<path>"` to GDB before connecting.
+   * **`Local Symbol Binary (ELF):`**: Click **`Browse...`** and select the unstripped ELF binary on your workstation so GridLock loads DWARF symbols and disassembly locally before connecting.
    * **`GDB Binary:`**: Pick `gdb` (native x86_64), `gdb-multiarch` (recommended for cross-architecture QEMU targets), `aarch64-linux-gnu-gdb`, `riscv64-linux-gnu-gdb`, or type a custom path.
    * **`Protocol Mode:`**:
      * `remote (qemu-user -g / gdbserver)`: Sends `-target-select remote <host:port>`. Required for `qemu-user -g` stubs and standard single-process `gdbserver`.

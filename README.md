@@ -137,29 +137,32 @@ Read the [Plugins User Guide](docs/Plugins.md), [Why a Versioned C ABI Instead o
 
 All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](https://github.com/bnorthern42/GridLock/wiki).
 
-### Getting Started
+### Getting Started & Tutorials
 * [Installation and Building](docs/Installation-and-Building.md)
 * [Quickstart and Workflows](docs/Quickstart-and-Workflows.md)
-* [Keyboard Shortcuts and Quick Reference](docs/Keyboard-Shortcuts-and-Reference.md)
 * [Tutorials Walkthrough](docs/Tutorials-Walkthrough.md)
 * [Hybrid MPI + OpenMP Fortran Tutorial](docs/Tutorial-Fortran-OpenMP.md)
-* [Screenshot Gallery](docs/Gallery.md)
 
-### Debugging & Analysis
+### Debugging Workflows (How-To Guides)
 * [User Manual: UI and Debugging](docs/User-Manual-UI-and-Debugging.md)
-* [GDB Reference & Cheat Sheet](docs/GDB-Reference.md)
+* [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)
-* [Server Rack View & Multi-Rank Topology Inspection](docs/Server-Rack-View.md)
-* [Reference Manual & HPC Package Manager Search](docs/Reference-Manual-and-Package-Search.md)
 * [Memory, Reverse Engineering, and Profiling](docs/Memory-Reverse-Engineering-and-Profiling.md)
-* [Configuration and Customization](docs/Configuration-and-Customization.md)
-* [Plugins User Guide](docs/Plugins.md)
+* [Reference Manual and Package Manager Search](docs/Reference-Manual-and-Package-Search.md)
 
-### Development
+### Customization & Reference
+* [Configuration and Customization](docs/Configuration-and-Customization.md)
+* [Keyboard Shortcuts and Quick Reference](docs/Keyboard-Shortcuts-and-Reference.md)
+* [GDB Reference & Cheat Sheet](docs/GDB-Reference.md)
+* [Screenshot Gallery](docs/Gallery.md)
+* [Engineering Roadmap](docs/ROADMAP.md)
+
+### Extending & Contributing (Architecture & Plugins)
+* [Using Plugins in GridLock](docs/Plugins.md)
+* [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
 * [Plugin Architecture and Lifecycle](docs/Plugin-Architecture-and-Lifecycle.md)
 * [Plugin C99 ABI Reference](docs/Plugin-C99-ABI-Reference.md)
 * [Plugin Authoring and UI Surfaces](docs/Plugin-Authoring-and-UI-Surfaces.md)
-* [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
 * [Stability and Dependency Audit](docs/Stability-Audit.md)
 * [Engineering Roadmap](docs/ROADMAP.md)
 
