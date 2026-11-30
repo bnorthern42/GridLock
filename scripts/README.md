@@ -8,6 +8,9 @@ This directory contains developer automation, plugin scaffolding, packaging, UI 
 
 | Script | Runtime | Purpose |
 | :--- | :---: | :--- |
+| [`install.sh`](install.sh) | `bash` | Auto-detecting cross-distro (`dnf`, `apt-get`, `pacman`, `zypper`) and Spack installer (`--mode full\|lite`, `--prefix`, `--spack`, `--no-deps`, `--dry-run`). |
+| [`update.sh`](update.sh) | `bash` | Safe incremental updater (`git pull --ff-only`, submodule sync, rebuild, optional `--test`, and install into `--prefix`). |
+| [`spack_env.sh`](spack_env.sh) | `bash` | Sourceable and executable cluster Spack helper (`--discover`, `--check`, `--install-missing`, editable `SPACK_SPECS=( ... )` array). |
 | [`init_plugin.lua`](init_plugin.lua) | Lua 5.1 / 5.3 / 5.4 / LuaJIT | Interactive and CLI-flag generator for out-of-tree C++23 or C99 native GridLock plugin repositories. |
 | [`build_local.sh`](build_local.sh) | `bash` | Configures, compiles, and installs GridLock locally on a developer workstation. |
 | [`uninstall_local.sh`](uninstall_local.sh) | `bash` | Removes files installed by `build_local.sh`. |
@@ -83,6 +86,7 @@ Timestamped iteration logs, `VmHWM` peak RSS readings, and any sanitizer stack t
 ## Packaging & Manual E2E Policy
 
 > [!IMPORTANT]
+> * **Workstation & Cluster Installers (`install.sh`, `update.sh`, `spack_env.sh`)**: Run `./scripts/spack_env.sh --discover` on shared HPC clusters to pin exact multi-version specs (`@version%compiler` or `/hash`) in `SPACK_SPECS=( ... )` before running `./scripts/install.sh --spack`.
 > * **AppImage Packaging (`build_appimage.sh`)**: Always uses `CQtDeployer` with `-ext "wayland,xcb,vulkan"` (never `linuxdeploy`).
 > * **Manual E2E Runner (`e2e_cli_suite.mjs`)**: Strictly a manual local developer verification tool. Never register `scripts/e2e_cli_suite.mjs` in `meson.build` (`meson test`) and never add it to `.github/workflows/release.yml` or any automated CI workflow.
 > * **Manual Stress-Soak Harness (`stress_soak.sh`, `tests/stress/`)**: Strictly user-initiated local developer tooling. `gridlock_stress_soak` and `mpi_chaos_target` are marked `build_by_default : false` and `install : false` in `meson.build` and must never be registered in `meson test`, bundled by `scripts/build_appimage.sh` or `scripts/build_toolpak.sh`, or added to `.github/workflows/release.yml` or `.github/workflows/ci.yml`.

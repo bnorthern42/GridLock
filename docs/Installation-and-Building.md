@@ -80,7 +80,34 @@ export PATH="/usr/lib64/openmpi/bin:${PATH}"
 
 ---
 
-## 3. Building From Source
+## 3. One-Command Install & Incremental Update (`install.sh` / `update.sh`)
+
+GridLock provides self-contained installers that auto-detect your Linux package manager (`dnf`, `apt-get`, `pacman`, `zypper`) or cluster **Spack** toolchain (`scripts/spack_env.sh`), build the bundled `Qt-Advanced-Stylesheets` submodule, compile with Meson + Ninja, and install cleanly under `$HOME/.local` without requiring root permissions:
+
+```bash
+git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
+cd GridLock
+
+# Linux workstation (auto-detects dnf, apt-get, pacman, or zypper; installs to ~/.local):
+./scripts/install.sh
+
+# Lite headless/minimal build (disables optional SQL docsets, SVG export, and qtermwidget6):
+./scripts/install.sh --mode lite
+
+# HPC cluster using Spack (auto-enabled when SPACK_ROOT is set):
+./scripts/spack_env.sh --discover        # Print disambiguated SPACK_SPECS=(...) for multi-version clusters
+./scripts/install.sh --spack --mode full # Add --spack-install to install missing specs automatically
+
+# Fast incremental pull + submodule sync + rebuild + install (append --test for headless verification):
+./scripts/update.sh --test
+```
+
+* Pass `--prefix /usr/local` if you prefer a system-wide installation (`install.sh` and `update.sh` invoke `sudo` only when installing system packages or writing outside user-owned prefixes).
+* Pass `--no-deps` when using pre-loaded environment modules (`module load ...`), or `--dry-run` to preview every command before making changes.
+
+---
+
+## 4. Manual Source Build & Packaging Scripts
 
 ### 1. Clone With Submodules and Build `Qt-Advanced-Stylesheets`
 
@@ -135,7 +162,7 @@ Launch GridLock directly from the build directory:
 
 ---
 
-## 4. Building the Included MPI Tutorial Targets
+## 5. Building the Included MPI Tutorial Targets
 
 GridLock compiles any selected `tutorial/*.cpp` target on demand with `mpicxx -g -O0` (and sets `+x` executable permissions) when you click **`▶ Run`** or **`⚙ Build`** (`Ctrl+B`). To compile all 8 primary C++ showcase programs and the 5 auxiliary C/C++ demos manually from a terminal:
 
@@ -161,7 +188,7 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough.md) for line-by-line instructi
 
 ---
 
-## 5. Command-Line Options and Environment Variables
+## 6. Command-Line Options and Environment Variables
 
 ### CLI Flags (`src/main.cpp`, `src/core/utils/CliParser.cpp`)
 
