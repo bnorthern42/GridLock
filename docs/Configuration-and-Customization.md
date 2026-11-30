@@ -11,16 +11,16 @@ GridLock stores global preferences in `~/.config/gridlock/config.toml` and `~/.c
 ![Preferences Appearance -> Toolbar layout and spacing editor](screenshots/v088_preferences_toolbar.png)
 
 ### 1. `Appearance` & `Appearance -> Toolbar`
-* **`Color Theme`**: Live-switching dropdown across all 12 built-in dark and light themes (`ThemeManager`), paired with 5 luminance-checked swatch chips (`Canvas`, `Header`, `Border`, `Accent`, `Text`).
+* **`Color Theme`**: Live-switching dropdown across all 19 built-in dark and light themes (`ThemeManager`: 13 dark, 6 light), paired with 5 luminance-checked swatch chips (`Canvas`, `Header`, `Border`, `Accent`, `Text`).
 * **`Memory Map Color Scheme`**: Default palette for `MemoryProfilerWidget`: `Category & Library Distinct` (`Distinct`), `Viridis Scientific` (`Viridis`), `Plasma Thermal` (`Plasma`), `Ocean Cool-Warm` (`Ocean`), or `High-Contrast Accessible` (`HighContrast`, Okabe-Ito).
 * **`File Tree Style`** (`Compact`, `Comfortable`, `Large`) and **`Enable Colorful File Icons`**.
 * **`UI Font Family` & `UI Font Size`**: `Inter` (default), `Cantarell`, `Ubuntu`, `JetBrains Mono`, or `Monospace`, `7..32 pt` (default `11 pt`).
 * **`Code Font Family` & `Code Font Size`**: Seeded with 16 monospace families (`JetBrains Mono`, `Fira Code`, `FiraCode Nerd Font`, `Hack`, `Source Code Pro`, `Cascadia Code`, `Iosevka`, `IBM Plex Mono`, `DejaVu Sans Mono`, `Liberation Mono`, `Ubuntu Mono`, `Noto Sans Mono`, `Inconsolata`, `Victor Mono`, `Terminus`, `Monospace`) plus system fixed-pitch fonts, `7..48 pt` (default `11 pt`).
 * **`Search Everywhere Popup Size`**: Configures `CommandPaletteDialog` modal scale across `Small (760 x 440)`, `Medium (840 x 500)`, `Large (940 x 560)` *(default)*, and `X-Large (1080 x 640)`.
-* **`Appearance -> Toolbar` (`Main Toolbar Layout & Spacing`)**: Nested child page allowing you to reorder `#MainToolbar` items (`Move Up` / `Move Down`), hide or restore optional controls, insert `24px` fixed spacers (`Add Spacer (24px)`), insert right-aligning flexible springs (`Add Flex Spring`, ignored if trailing), insert vertical dividers (`Add Separator`), or click `Reset Default`.
+* **`Appearance -> Toolbar` (`ToolbarSettingsPage`)**: KDE-style dual-pane (`Available Actions` / `Current Toolbar`) layout editor backed by `ToolbarActionRegistry`, allowing you to reorder `#MainToolbar` items (`Move Up` / `Move Down`), add or remove controls (including `Binary Address Navigation` / `address_nav`, guarding the last remaining real control), insert `24px` spacers, flexible springs, or separators, and click `Reset Default`.
 
 > [!TIP]
-> Compiled QSS theme stylesheets are hashed and cached per version in `~/.config/gridlock/acss/<themeId>-<ver>.qss` (`ThemeManager`), so switching across all 12 dark and light palettes stays instantaneous on subsequent launches.
+> Compiled QSS theme stylesheets are hashed and cached per version in `~/.config/gridlock/acss/<themeId>-<ver>.qss` (`ThemeManager`), so switching across all 19 dark and light palettes stays instantaneous on subsequent launches.
 
 ### 2. `Editing`
 * **`Tab Width`** (`1..16`, default `4`, enforced as exact soft-tab spaces on `Tab`/`Shift+Tab` and pixel-exact `tabStopDistance`), **`Indent With`** (`Spaces` or `Tabs`), **`Whitespace`** (`Hidden` or `Visible`).
@@ -36,13 +36,14 @@ GridLock stores global preferences in `~/.config/gridlock/config.toml` and `~/.c
 * **`Status Bar Resource Format`**: `GB / Total GB + CPU %` (`gb`), `Percentage (%) Only` (`percent`), or `Both (GB / Total GB + %)` (`both`).
 
 ### 4. `Keybindings`
-* Filterable shortcut table backed by `ShortcutManager` and `ShortcutItemDelegate` (`KeySequenceRecorderWidget`), supporting click-to-record key sequences (including `Toggle Code Minimap`), conflict detection, **`Clear Shortcut`**, and **`Reset Defaults`** across all 12 dark and light themes.
+* Filterable shortcut table backed by `ShortcutManager` and `ShortcutItemDelegate` (`KeySequenceRecorderWidget`), supporting click-to-record key sequences (including `Toggle Code Minimap`), conflict detection, **`Clear Shortcut`**, and **`Reset Defaults`** across all 19 dark and light themes.
 
 ### 5. `Debugger`
 * **`Debugger Engine`**: `GNU GDB (gdb)`, `LLVM LLDB-DAP (lldb-dap)`, `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
 * **`Default Disassembly View`**: `Control Flow Graph (Map)` (`cfg`, default), `Linear Assembly List` (`linear`), or `Split CFG + Decompiler` (`split`).
 * **`Clangd Path`**, **`DAP Adapter Path`**, **`GDB Path`**: Executable names or absolute paths with `Browse...` pickers.
-* **`MPI Executable`** (default `mpiexec`), **`MPI Args`** (default `--oversubscribe`), **`Default Rank Count`** (`1..256`, default `2`).
+* **`MPI Launcher Family`**: `Auto`, `OpenMPI`, `MPICH / Intel MPI`, or `Custom` (`debugger/mpi_launcher_family`), paired with **`MPI Executable`** (default `mpiexec`), **`MPI Args`** (default `--oversubscribe`), and **`Default Rank Count`** (`1..256`, default `2`).
+* **`Load user .gdbinit / Python pretty-printers`**: Opt-in toggle (`debugger/load_user_gdbinit`, default `false` so `--nx` is enforced by default).
 * **`Trap FPE (NaN/Overflow)`**: Sends `catch signal SIGFPE` across GDB ranks on session start.
 * **`Show Pseudo-C Decompiler when Source Editor is visible`**: Keeps the decompiler split open even when DWARF C/C++ source is already displayed.
 
@@ -60,8 +61,11 @@ GridLock stores global preferences in `~/.config/gridlock/config.toml` and `~/.c
 ### 8. `Terminal`
 * **`Shell Path`** (defaults to `$SHELL` or `/bin/bash`), **`Font Family`** (default `FiraCode Nerd Font`), and **`Font Size`** (`6..72 pt`, default `12 pt`).
 
-### 9. `Docsets` (`Offline Docsets`)
-* **`Docset Directory`**, **`Auto-Detect Zeal Docsets`** (scans `~/.local/share/Zeal/Zeal/docsets`, `~/.config/Zeal/Zeal.conf`, Flatpak `org.zealdocs.Zeal`, and `/usr/share/zeal/docsets`, attaching up to 10 SQLite `.docset` indices), and **`Auto-Detect Needs`** (scans workspace `#include` headers for `<mpi.h>` and C++ STL usage).
+### 9. `Docsets`
+* Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, and **Auto-Detect Needs** for the Reference Manual. For full offline `.docset` setup, built-in MPI/x86-64/GDB-MI cards, and live `man -Thtml` usage, see [Reference Manual & HPC Package Manager Search](Reference-Manual-and-Package-Search.md).
+
+### 10. `Plugins`
+* Manages installed native C99 `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins.md).
 
 ---
 

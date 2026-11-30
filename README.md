@@ -15,7 +15,7 @@ Beyond standard stepping and breakpoints, GridLock detects MPI collective mismat
 
 [Download](#getting-started) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
-> **Beta Status (`0.9.x` / `0.10.x`):** GridLock is in active beta on the road to an eventual `v1.0` stable release. Core workflows are usable today, but rough edges and cluster-specific quirks may still occur across different GDB, MPI, and Slurm environments. Feedback, bug reports, and exported sanitized GDB/MI traces are very welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
+> **Beta Status (`0.10.x`):** GridLock is in active beta on the road to an eventual `v1.0` stable release. Core workflows are usable today, but rough edges and cluster-specific quirks may still occur across different GDB, MPI, and Slurm environments. Feedback, bug reports, and exported sanitized GDB/MI traces are very welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -42,7 +42,7 @@ GridLock delivers a unified, open-source workstation built around rank-aware ins
 | **Memory Analysis** | Fast `process_vm_readv` hex/ASCII inspection, cross-rank byte diffing, CSV/`.bin` export, `/proc/<pid>/smaps` + `LD_PRELOAD` heap-caller treemap profiling, and a 64-bit programmer's calculator (`Ctrl+Alt+C`). |
 | **Scientific Visualization** | Multi-rank 1D overlays, 2D/3D row-major (C/C++) and column-major (Fortran) heatmaps and tensor tables with `Complex64`/`Complex128` decoding and `gnuplot` export (`Ctrl+Alt+G`), plus topological pointer graphs with live mutation diffs. |
 | **Binary Analysis** | Source-synced ELF64 disassembly, interactive 2D control flow graphs (`Space`), pseudo-C decompiler, cross-references, register editing, and validated binary patching (`Alt+P`). |
-| **Source Editing** | `clangd` LSP diagnostics, go-to-definition (`F12`), cross-file rename, inline variable values, Search Everywhere (`Double Shift` / `Ctrl+P`), fuzzy project/symbol search, Git diff gutter, offline Zeal `.docset`/`man` lookup (`F1`), and 12 dark/light themes. |
+| **Source Editing** | `clangd` LSP diagnostics, go-to-definition (`F12`), cross-file rename, inline variable values, Search Everywhere (`Double Shift` / `Ctrl+P`), fuzzy project/symbol search, Git diff gutter, offline Zeal `.docset`/`man` lookup (`F1`), and 19 dark/light themes. |
 | **Extensibility** | Frozen C99 plugin ABI (`gridlock_plugin_init_v1`) with C++23 wrappers, zero-call DWARF container introspection, live hot-reload while paused, multi-forge Git installer, and `--verify-plugin` validation. |
 | **HPC Integration** | Opt-in experimental Slurm batch submit/attach (`sbatch` / `srun` with automatic compute-node endpoint discovery and `scancel` cleanup), `#SBATCH` auto-detection, Spack/system package search, and one-click sanitized GDB/MI trace export. |
 
@@ -199,7 +199,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro pa
 
 ## Roadmap
 
-During the `0.9.x` / `0.10.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
+During the `0.10.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 
