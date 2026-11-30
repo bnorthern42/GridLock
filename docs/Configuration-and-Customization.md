@@ -67,7 +67,7 @@ GridLock stores global preferences in `~/.config/gridlock/config.toml` and `~/.c
 
 ## 2. Built-In Dark and Light Themes (`ThemeManager`)
 
-All 12 theme palettes in `src/core/managers/ThemeManager.cpp` propagate across `QtAdvancedStylesheet`, QSS chrome, `SourceCodeView`, `DisassemblyView` (CFG cards, branch arcs, decompiler), `MemView`, `MemoryProfilerWidget`, `ServerRackView`, and dialogs:
+All 19 theme palettes (`13` dark, `6` light) in `src/core/managers/ThemePalettes.cpp` propagate across `QtAdvancedStylesheet`, QSS chrome, `SourceCodeView`, `DisassemblyView` (CFG cards, branch arcs, decompiler), `MemView`, `MemoryProfilerWidget`, `ServerRackView`, `MpiDiagnosticsWidget`, and dialogs:
 
 | Theme ID | Display Name | Polarity | Canvas | Header | Border | Accent | Text |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -77,12 +77,19 @@ All 12 theme palettes in `src/core/managers/ThemeManager.cpp` propagate across `
 | `catppuccin_mocha` | **Catppuccin Mocha** | Dark | `#1e1e2e` | `#181825` | `#313244` | `#89b4fa` | `#cdd6f4` |
 | `gruvbox_dark` | **Gruvbox Industrial** | Dark | `#1d2021` | `#282828` | `#3c3836` | `#fabd2f` | `#ebdbb2` |
 | `nord_dark` | **Nord** | Dark | `#2e3440` | `#3b4252` | `#4c566a` | `#88c0d0` | `#eceff4` |
+| `one_dark` | **One Dark** | Dark | `#282c34` | `#21252b` | `#3e4451` | `#61afef` | `#abb2bf` |
 | `one_dark_pro` | **One Dark Pro** | Dark | `#282c34` | `#21252b` | `#3e4451` | `#61afef` | `#abb2bf` |
 | `dracula_dark` | **Dracula** | Dark | `#282a36` | `#21222c` | `#44475a` | `#bd93f9` | `#f8f8f2` |
+| `miasma` | **Miasma** | Dark | `#222222` | `#2a2a26` | `#4a4940` | `#b3c46b` | `#c2c2b0` |
+| `bluloco_dark` | **Bluloco Dark** | Dark | `#21242b` | `#1d2026` | `#424854` | `#3691ff` | `#d0d7e2` |
+| `adwaita_dark` | **Adwaita Dark** | Dark | `#1e1e1e` | `#202020` | `#424242` | `#3584e4` | `#dedede` |
+| `tango_dark` | **Tango Dark** | Dark | `#2e3436` | `#252a2b` | `#555753` | `#729fcf` | `#eeeeec` |
 | `daylight_light` | **Daylight Paper (Light)** | Light | `#ffffff` | `#eaeef2` | `#d0d7de` | `#0969da` | `#1f2328` |
 | `solarized_light` | **Solarized Warm (Light)** | Light | `#fdf6e3` | `#eee8d5` | `#d3cbb7` | `#268bd2` | `#586e75` |
 | `catppuccin_latte` | **Catppuccin Latte (Light)** | Light | `#eff1f5` | `#e6e9ef` | `#ccd0da` | `#1e66f5` | `#4c4f69` |
 | `one_light` | **One Light (Light)** | Light | `#fafafa` | `#f0f0f1` | `#d3d4d8` | `#4078f2` | `#383a42` |
+| `bluloco_light` | **Bluloco Light (Light)** | Light | `#f9f9f9` | `#f0f1f3` | `#cfd3dc` | `#1976d2` | `#383a42` |
+| `adwaita_light` | **Adwaita Light (Light)** | Light | `#ffffff` | `#f6f5f4` | `#cdc7c2` | `#1c71d8` | `#2e3436` |
 
 ### Theme Gallery Previews
 
@@ -94,13 +101,29 @@ All 12 theme palettes in `src/core/managers/ThemeManager.cpp` propagate across `
 | :---: | :---: |
 | ![Tokyo Night Dark Theme](screenshots/theme_tokyo_night.png) | ![Catppuccin Mocha Dark Theme](screenshots/theme_catppuccin_mocha.png) |
 
-| Gruvbox Industrial (`gruvbox_dark`) | Daylight Paper (`daylight_light`) |
+| Gruvbox Industrial (`gruvbox_dark`) | One Dark (`one_dark`) |
 | :---: | :---: |
-| ![Gruvbox Industrial Dark Theme](screenshots/theme_gruvbox_dark.png) | ![Daylight Paper Light Theme](screenshots/theme_daylight_light.png) |
+| ![Gruvbox Industrial Dark Theme](screenshots/theme_gruvbox_dark.png) | ![One Dark Theme](screenshots/theme_one_dark.png) |
 
-| Solarized Warm (`solarized_light`) | Catppuccin Latte (`catppuccin_latte`) |
+| Miasma (`miasma`) | Bluloco Dark (`bluloco_dark`) |
 | :---: | :---: |
-| ![Solarized Warm Light Theme](screenshots/theme_solarized_light.png) | ![Catppuccin Latte Light Theme](screenshots/theme_catppuccin_latte.png) |
+| ![Miasma Dark Theme](screenshots/theme_miasma.png) | ![Bluloco Dark Theme](screenshots/theme_bluloco_dark.png) |
+
+| Adwaita Dark (`adwaita_dark`) | Tango Dark (`tango_dark`) |
+| :---: | :---: |
+| ![Adwaita Dark Theme](screenshots/theme_adwaita_dark.png) | ![Tango Dark Theme](screenshots/theme_tango_dark.png) |
+
+| Daylight Paper (`daylight_light`) | Solarized Warm (`solarized_light`) |
+| :---: | :---: |
+| ![Daylight Paper Light Theme](screenshots/theme_daylight_light.png) | ![Solarized Warm Light Theme](screenshots/theme_solarized_light.png) |
+
+| Catppuccin Latte (`catppuccin_latte`) | Bluloco Light (`bluloco_light`) |
+| :---: | :---: |
+| ![Catppuccin Latte Light Theme](screenshots/theme_catppuccin_latte.png) | ![Bluloco Light Theme](screenshots/theme_bluloco_light.png) |
+
+| Adwaita Light (`adwaita_light`) | |
+| :---: | :---: |
+| ![Adwaita Light Theme](screenshots/theme_adwaita_light.png) | Clean GNOME HIG neutral light palette with `>= 4.5:1` WCAG AA contrast across inline ghosts, Variables, and MPI Diagnostics. |
 
 ---
 

@@ -464,6 +464,10 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
   for (const auto& [presetId, fileName] : std::vector<std::pair<QString, QString>>{
            {QStringLiteral("dark_teal"), QStringLiteral("theme_obsidian_teal.png")}, {QStringLiteral("tokyo_night"), QStringLiteral("theme_tokyo_night.png")},
            {QStringLiteral("catppuccin_mocha"), QStringLiteral("theme_catppuccin_mocha.png")}, {QStringLiteral("gruvbox_dark"), QStringLiteral("theme_gruvbox_dark.png")},
+           {QStringLiteral("one_dark"), QStringLiteral("theme_one_dark.png")}, {QStringLiteral("miasma"), QStringLiteral("theme_miasma.png")},
+           {QStringLiteral("bluloco_dark"), QStringLiteral("theme_bluloco_dark.png")}, {QStringLiteral("bluloco_light"), QStringLiteral("theme_bluloco_light.png")},
+           {QStringLiteral("adwaita_dark"), QStringLiteral("theme_adwaita_dark.png")}, {QStringLiteral("adwaita_light"), QStringLiteral("theme_adwaita_light.png")},
+           {QStringLiteral("tango_dark"), QStringLiteral("theme_tango_dark.png")},
            {QStringLiteral("daylight_light"), QStringLiteral("theme_daylight_light.png")}, {QStringLiteral("solarized_light"), QStringLiteral("theme_solarized_light.png")},
            {QStringLiteral("catppuccin_latte"), QStringLiteral("theme_catppuccin_latte.png")}, {QStringLiteral("gridlock_slate"), QStringLiteral("theme_gridlock_slate.png")}}) {
     core::managers::ThemeManager::instance().applyTheme(presetId, false);
