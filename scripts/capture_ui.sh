@@ -44,7 +44,9 @@ if [[ "${DOCS_MODE}" == "1" ]]; then
         echo "Error: builddir/ or build/ not found." >&2
         exit 1
     fi
-    GRIDLOCK_CAPTURE_SCREENSHOTS=1 QT_QPA_PLATFORM=offscreen "${UI_TESTS_BIN}" testWorkstationUiCohesionAndIntegratedDocViewer
+    TMP_CFG_DIR="$(mktemp -d /tmp/gridlock_capture_cfg_XXXXXX)"
+    trap 'rm -rf "${TMP_CFG_DIR}"' EXIT
+    GRIDLOCK_TEST_CONFIG_DIR="${TMP_CFG_DIR}" GRIDLOCK_CAPTURE_SCREENSHOTS=1 QT_QPA_PLATFORM=offscreen "${UI_TESTS_BIN}" testWorkstationUiCohesionAndIntegratedDocViewer
     echo "Regenerated all documentation screenshots in ${PROJECT_ROOT}/docs/screenshots/"
     exit 0
 fi

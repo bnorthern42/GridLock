@@ -30,6 +30,7 @@
 #include <QTextCursor>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QWidgetAction>
 
 #include "../../core/managers/ConfigManager.hpp"
@@ -40,6 +41,7 @@
 #include "../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
+#include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/DisassemblyView.hpp"
@@ -511,10 +513,14 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
   }
 
   {
-    PreferencesDialog prefsDlg(this); prefsDlg.resize(940, 660);
-    if (auto* catList = prefsDlg.findChild<QListWidget*>()) {
-      for (int i = 0; i < catList->count(); ++i) if (catList->item(i)->text().contains(QStringLiteral("HPC"), Qt::CaseInsensitive)) catList->setCurrentRow(i);
-    }
+    PreferencesDialog prefsDlg(this); prefsDlg.resize(1040, 680);
+    auto selectCategory = [&](const QString& label) {
+      if (QTreeWidget* tree = prefsDlg.categoryTree()) {
+        const auto items = tree->findItems(label, Qt::MatchContains | Qt::MatchRecursive, 0);
+        if (!items.isEmpty()) tree->setCurrentItem(items.first());
+      }
+    };
+    selectCategory(QStringLiteral("HPC Integration"));
     prefsDlg.parseSlurmBatchScript(QStringLiteral(
         "#!/bin/bash\n#SBATCH --job-name=gridlock_ring_debug\n#SBATCH --partition=gpu-a100\n#SBATCH --account=hpc_devtools\n"
         "#SBATCH --qos=interactive\n#SBATCH --nodes=4\n#SBATCH --ntasks=16\n#SBATCH --ntasks-per-node=4\n#SBATCH --cpus-per-task=8\n"
@@ -522,9 +528,33 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
         "#SBATCH --reservation=maint_window\n#SBATCH --chdir=/scratch/hpc/gridlock\n#SBATCH --output=logs/slurm-%j.out\n"
         "#SBATCH --error=logs/slurm-%j.err\nmodule load openmpi/5.0.5 cuda/12.4\n"));
     QApplication::processEvents();
-    QPixmap basePix = grab(); QPainter painter(&basePix); const QPixmap dlgPix = prefsDlg.grab();
-    painter.drawPixmap((width() - dlgPix.width()) / 2, (height() - dlgPix.height()) / 2, dlgPix); painter.end();
-    if (!basePix.save(dir.filePath(QStringLiteral("preferences_slurm_autodetect.png")), "PNG", 88)) return false;
+    {
+      QPixmap basePix = grab(); QPainter painter(&basePix); const QPixmap dlgPix = prefsDlg.grab();
+      painter.drawPixmap((width() - dlgPix.width()) / 2, (height() - dlgPix.height()) / 2, dlgPix); painter.end();
+      if (!basePix.save(dir.filePath(QStringLiteral("preferences_slurm_autodetect.png")), "PNG", 88)) return false;
+    }
+    selectCategory(QStringLiteral("Toolbar"));
+    QApplication::processEvents();
+    {
+      QPixmap basePix = grab(); QPainter painter(&basePix); const QPixmap dlgPix = prefsDlg.grab();
+      painter.drawPixmap((width() - dlgPix.width()) / 2, (height() - dlgPix.height()) / 2, dlgPix); painter.end();
+      if (!basePix.save(dir.filePath(QStringLiteral("v088_preferences_toolbar.png")), "PNG", 88)) return false;
+    }
+  }
+
+  {
+    CommandPaletteDialog searchDlg(this);
+    searchDlg.populateFromMainWindow(this);
+    searchDlg.openWithScope(CommandPaletteDialog::Scope::All, QStringLiteral("MPI"));
+    searchDlg.setPreviewVisible(true);
+    searchDlg.resize(1080, 600);
+    QApplication::processEvents();
+    QPixmap basePix = grab(); QPainter painter(&basePix);
+    painter.fillRect(basePix.rect(), QColor(0, 0, 0, 95));
+    const QPixmap dlgPix = searchDlg.grab();
+    painter.drawPixmap((width() - dlgPix.width()) / 2, 72, dlgPix); painter.end();
+    searchDlg.hide();
+    if (!basePix.save(dir.filePath(QStringLiteral("v088_search_everywhere.png")), "PNG", 88)) return false;
   }
 
   {
