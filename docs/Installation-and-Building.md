@@ -167,7 +167,7 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough.md) for line-by-line instructi
 
 | Option | Description |
 | :--- | :--- |
-| `-v`, `--version` | Prints `gridlock 0.8.8` to `stdout` and exits `0` before initializing Qt/GUI plugins. |
+| `-v`, `--version` | Prints `gridlock 0.10.0` to `stdout` and exits `0` before initializing Qt/GUI plugins. |
 | `-h`, `--help` | Prints command-line usage options and exits `0`. |
 | `--help-all` | Prints GridLock options plus standard Qt6 command-line flags. |
 | `[target] [-- <args...>]` | Loads `[target]` (ELF binary, `.cpp`/`.c` source, or workspace directory) and scopes `<args...>` to that target. |

@@ -28,6 +28,17 @@ Each card in `ServerRackView` represents one MPI rank in a horizontal wrapping g
 
 ## 2. Selecting & Navigating Ranks Across Synchronized Docks
 
+```mermaid
+flowchart LR
+    Coord["GdbRankCoordinator / DapCoordinator"] -->|"RankState snapshots"| Rack["ServerRackView + ServerNodeDelegate"]
+    Filter["serverRackFilterBar (All / Deadlock / Stopped / Running)"] -->|"setStateFilter()"| Rack
+    Rack -->|"ranksUpdated(rankPcMap)"| Disasm["DisassemblyView (Cluster PC Badges)"]
+    Rack -->|"rankSelected(rankId, pcAddr)"| MW["MainWindow::onRankSelected()"]
+    MW --> Source["SourceCodeView (Line & Inline Ghosts)"]
+    MW --> Vars["VariablesDockWidget & CallStackDockWidget"]
+    MW --> LowLevel["RegisterView & MemView"]
+```
+
 * **Mouse Selection:** Click any rank blade card to focus that rank. The selected card highlights with a 2 px accent border.
 * **Keyboard Navigation:** Use `Left` / `Right` / `Up` / `Down`, `Home`, and `End` while `ServerRackView` has focus to step across rank cards without lifting your hands from the keyboard.
 * **Cross-Dock Synchronization:** Selecting a rank emits `ServerRackView::rankSelected(rankId, pcAddress)`, which updates:

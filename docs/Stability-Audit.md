@@ -38,7 +38,7 @@
   - **Goal:** Ensure read-only queries and `const` member functions do not rely on `const_cast` or non-const widget pointers when inspecting child state.
 
 - [ ] **Standardize timestamp generation on `QDateTime::currentDateTimeUtc()`**:
-  - **Target Paths:** `src/core/hpc/gdb/GdbMiTranscriptRecorder.hpp`, `src/core/managers/SessionManager.cpp`, `src/core/plugins/PluginManifest.cpp`, `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/ui/views/MemoryExporter.cpp`.
+  - **Target Paths:** `src/core/hpc/gdb/GdbMiTranscriptRecorder.hpp`, `src/core/managers/SessionManager.cpp`, `src/core/plugins/PluginManifest.cpp`, `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/core/hpc/memory/MemoryExporter.cpp`.
   - **Goal:** Replace remaining local-time `QDateTime::currentDateTime()` calls in logs, lockfiles, and exported artifacts with UTC ISO-8601 timestamps (`Qt::ISODateWithMs`) so multi-node cluster logs compare cleanly across timezones and DST boundaries.
 
 - [ ] **Replace unordered `QMap` lookups with `QHash` on hot paths**:

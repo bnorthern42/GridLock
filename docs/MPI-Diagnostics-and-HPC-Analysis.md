@@ -41,6 +41,16 @@ GridLock coordinates multi-rank MPI processes in real time, tracks per-rank exec
 
 ## 3. Deadlock and Collective Divergence Detection (`DeadlockAnalyzer`)
 
+```mermaid
+flowchart LR
+    MPMD["mpirun MPMD Ranks (0..N-1)"] --> FIFOs["POSIX FIFOs (r0..rN-1.out)"]
+    FIFOs --> GDB["GdbRankCoordinator (GDB/MI3)"]
+    GDB -->|"stackFramesReceived(rankId, frames)"| Analyzer["DeadlockAnalyzer (Frames 0..7)"]
+    Analyzer -->|"deadlockDetected(DeadlockInfo)"| MpiDiag["MpiDiagnosticsWidget (#mpiRankWaitTable)"]
+    Analyzer -.->|"deadlockDetected / rankCleared"| Rack["ServerRackView (DLOCK / DIV Badges)"]
+    MpiDiag -->|"jumpToFrameRequested(rankId)"| Editor["MainWindow -> SourceCodeView & DisassemblyView"]
+```
+
 Switch to the **`MPI`** perspective (or click **`MPI`** on the bottom tool rail) to open **`MPI Diagnostics`** (`MpiDiagnosticsWidget`).
 
 ![Bottom Tool Rail in MPI Diagnostics Mode](screenshots/tool_rail_mpi_diagnostics.png)

@@ -58,7 +58,86 @@ GridLock/
 
 ## 2. Core Subsystem Architecture
 
+### System Layer Architecture
+
+```mermaid
+flowchart TD
+    Entry(["main.cpp / CliParser"]) --> MW["MainWindow (Perspectives & Docks)"]
+    MW --> Editor["EditorTabManager & SourceCodeView"]
+    MW --> Docks["ServerRackView, Variables, CallStack, MemView, Disassembly"]
+    MW --> Dialogs["ArrayPlotDialog, PointerGraphDialog, CommandPalette, Preferences"]
+    MW --> Coord["IBackendCoordinator"]
+    MW --> LSP["ClangdLspClient"]
+    MW --> Plugins["PluginManager & PluginHostBridge"]
+    Coord --> GDB["GdbRankCoordinator (GDB/MI3 + POSIX FIFOs)"]
+    Coord --> DAP["DapCoordinator (lldb-dap JSON-RPC)"]
+    GDB --> MPI{{"mpirun / mpiexec / Local PID / gdbserver"}}
+    GDB --> Deadlock["DeadlockAnalyzer"]
+    Deadlock -.-> MpiUi["MpiDiagnosticsWidget"]
+    MW --> Managers[("ConfigManager, ThemeManager, SessionManager, DocsetManager")]
+```
+
 ### Polymorphic Debugger Coordinators (`src/core/hpc/gdb/`, `src/core/hpc/dap/`)
+
+```mermaid
+classDiagram
+    class IBackendCoordinator {
+        <<interface>>
+        +launchParallelMpi(binary, ranks, args)
+        +continueRank(rankId)
+        +stepOverRank(rankId)
+        +pauseAll()
+        +stopAll()
+        +requestStackFrames(rankId)
+        +evaluateExpression(rankId, expr)
+        +rankStateUpdated(rankId, state)
+        +stackFramesReceived(rankId, frames)
+    }
+    class GdbRankCoordinator {
+        -m_ranks: QHash~int, RankContext~
+        -m_fifoDir: QString
+        +attachToProcesses(entries)
+        +attachToRemoteTargets(targets)
+        +sendMiCommand(rankId, cmd)
+    }
+    class DapCoordinator {
+        -m_process: QProcess
+        -m_nextSeq: int
+        +sendRequest(command, args)
+        +readMemory(rankId, addr, count)
+    }
+    class RankState {
+        +int rankId
+        +QString currentState
+        +QString currentFunction
+        +QString currentFile
+        +int currentLine
+        +QMap~int, QString~ registers
+    }
+    IBackendCoordinator <|.. GdbRankCoordinator
+    IBackendCoordinator <|.. DapCoordinator
+    IBackendCoordinator ..> RankState : emits
+```
+
+### Multi-Rank MPI Launch, Stop & Inspection Sequence
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant MainWindow
+    participant GdbRankCoordinator
+    participant MpiProcess as "mpirun + gdb --interpreter=mi3"
+    participant Inspectors as "ServerRackView / Source / Variables"
+
+    User->>MainWindow: Click Run Target (-np N)
+    MainWindow->>GdbRankCoordinator: launchParallelMpi(binary, N, args)
+    GdbRankCoordinator->>MpiProcess: Spawn MPMD job wired to r0..rN-1 FIFOs
+    MpiProcess-->>GdbRankCoordinator: *stopped (breakpoint-hit, frame, thread-id)
+    GdbRankCoordinator-->>MainWindow: rankStateUpdated(rankId, RankState)
+    MainWindow->>Inspectors: Update ServerRackView, SourceCodeView, DisassemblyView
+    MainWindow->>GdbRankCoordinator: requestStackFrames(focusedRank) & -var-list-children
+    GdbRankCoordinator-->>Inspectors: Populate CallStackDockWidget & VariablesDockWidget
+```
 
 `IBackendCoordinator` defines a backend-agnostic Qt signal/slot contract implemented by two coordinators:
 

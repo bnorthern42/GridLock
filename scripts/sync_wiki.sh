@@ -38,6 +38,7 @@ declare -A PAGE_MAP=(
     ["Memory-Reverse-Engineering-and-Profiling.md"]="Memory-Reverse-Engineering-and-Profiling"
     ["Tutorials-Walkthrough.md"]="Tutorials-Walkthrough"
     ["Tutorial-Fortran-OpenMP.md"]="Tutorial-Fortran-OpenMP"
+    ["Gallery.md"]="Gallery"
     ["GDB-Reference.md"]="GDB-Reference"
     ["Configuration-and-Customization.md"]="Configuration-and-Customization"
     ["Plugins.md"]="Plugins"
@@ -99,6 +100,7 @@ Welcome to the **GridLock** documentation wiki, synchronized automatically from 
 - [Quickstart and Workflows](Quickstart-and-Workflows): Launching local MPI jobs, attaching to live `/proc` OpenMPI/MPICH/SLURM jobs (`Ctrl+Alt+P`), debugging `qemu-user -g` and `gdbserver` targets (`target remote`), and importing `#SBATCH` scripts.
 - [Tutorials Walkthrough](Tutorials-Walkthrough): Step-by-step exercises for all 8 primary C++ MPI showcase programs (including `catchpoint_exceptions.cpp`) and 5 auxiliary demos in `tutorial/`.
 - [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP): Compiling Fortran 90/2008 + OpenMP + MPI with DWARF symbols, navigating ranks and OpenMP threads, `scheduler-locking`, 1-based column-major slices and Z-slices in `ArrayPlotDialog`, and diagnosing OpenMP/MPI barrier stalls.
+- [Screenshot Gallery](Gallery): Visual tour of GridLock's Debug/Binary/MPI perspectives, themes, 2D CFG + Decompiler, Array Plotter, Pointer Graph, and Memory Profiler.
 
 ## User Reference
 
@@ -134,6 +136,7 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [Quickstart & Workflows](Quickstart-and-Workflows)
 - [Tutorials Walkthrough](Tutorials-Walkthrough)
 - [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP)
+- [Screenshot Gallery](Gallery)
 
 **User Reference**
 - [Keyboard Shortcuts](Keyboard-Shortcuts-and-Reference)
