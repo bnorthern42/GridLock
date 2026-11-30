@@ -11,6 +11,7 @@
 
 #include "../../RankState.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "MainWindowInternal.hpp"
 
@@ -204,6 +205,14 @@ public:
     int executionTargetRank() const;
     /** @brief Switches the toolbar execution scope selector between All Ranks and Focused Rank. */
     void setExecutionScopeAllRanks(bool allRanks);
+    /** @brief Returns the active dynamic rank sub-group selector kind. */
+    gridlock::core::hpc::RankSubGroupKind activeExecutionSubGroupKind() const;
+    /** @brief Resolves the active dynamic rank sub-group into concrete zero-based rank IDs. */
+    QSet<int> activeExecutionSubGroupRanks() const;
+    /** @brief Programmatically selects a dynamic rank sub-group (`All`, `Root`, `Workers`, `Stopped`, `Diverged`, `Custom`). */
+    void setExecutionRankSubGroup(gridlock::core::hpc::RankSubGroupKind kind, const QString& customSpec = QString());
+    /** @brief Handles user selection changes in `#toolbarExecutionScopeCombo`, prompting for custom rank subsets. */
+    void handleExecutionScopeComboChanged(int index);
     /** @brief Interrupts execution across all active ranks via `m_coordinator->haltAll()` (`F6`). */
     bool pauseAllRanksWorkflow();
     /** @brief Synchronizes `#toolbarExecutionScopeCombo` visibility, tooltips, and coordinator continue scope. */
@@ -455,6 +464,7 @@ private:
     QAction* m_stepOverAction = nullptr; QAction* m_stepIntoAction = nullptr; QAction* m_stepOutAction = nullptr;
     QAction* m_stepAction = nullptr; QAction* m_pauseAction = nullptr; QAction* m_pauseAllAction = nullptr; QAction* m_stopAction = nullptr;
     bool m_syncingScopeUi = false;
+    QString m_customRankSubsetSpec;
     QPushButton* m_navBackBtn = nullptr; QPushButton* m_navForwardBtn = nullptr;
     QLineEdit* m_seekBar = nullptr; QWidget* m_addressNavBar = nullptr; QLabel* m_statusTelemetryLabel = nullptr;
     QString m_currentSeekOrPc = QStringLiteral("0x00000000"), m_currentTargetState = QStringLiteral("IDLE"), m_preferredMonitorHint;

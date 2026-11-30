@@ -12,6 +12,7 @@
 #include <QList>
 #include <QListWidget>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <cstdint>
 #include <unordered_map>
@@ -125,6 +126,15 @@ public:
     /** @brief Applies a state filter (`"all"`, `"deadlock"`, `"stopped"`, `"running"`, `"exited"`). */
     void setStateFilter(const QString& filter);
 
+    /** @brief Restricts visible rank cards to @p allowedRanks (dynamic rank sub-group filter). */
+    void setRankSubsetFilter(const QSet<int>& allowedRanks);
+
+    /** @brief Clears any active dynamic rank sub-group filter so all state-matching ranks are shown. */
+    void clearRankSubsetFilter();
+
+    /** @brief Returns true when an explicit rank sub-group filter is active. */
+    bool hasRankSubsetFilter() const { return m_hasRankSubsetFilter; }
+
     /** @brief Returns the active rank state filter key. */
     QString stateFilter() const { return m_stateFilter; }
 
@@ -191,6 +201,10 @@ private:
 
     /// Active state filter key (`"all"`, `"deadlock"`, `"stopped"`, `"running"`, `"exited"`).
     QString m_stateFilter = QStringLiteral("all");
+
+    /// Optional dynamic rank sub-group filter restricting visible rank cards.
+    bool m_hasRankSubsetFilter = false;
+    QSet<int> m_rankSubsetFilter;
 
     /// Internal cache of rank states indexed by rank ID.
     std::unordered_map<int, RankState> m_states;

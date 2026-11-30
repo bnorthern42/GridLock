@@ -129,6 +129,7 @@ hpc_src_files = [
   'src/core/hpc/dap/DapCoordinatorRequests.cpp',
   'src/core/hpc/analysis/DeadlockAnalyzer.cpp',
   'src/core/hpc/analysis/MockHpcBackend.cpp',
+  'src/core/hpc/analysis/ParallelStackTrie.cpp',
   'src/core/hpc/analysis/ProcSmapsCollector.cpp',
   'src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp',
   'src/core/hpc/system/ProcessScanner.cpp',

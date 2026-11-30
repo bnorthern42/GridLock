@@ -8,6 +8,7 @@
 
 #include "test_advanced_features.hpp"
 #include "../../src/core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../src/core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
@@ -463,6 +464,95 @@ void TestAdvancedFeatures::testDwarfStructLayoutAndCacheLines() {
     QCOMPARE(addr, 0x7fff1234ULL);
 
     QVERIFY(!DwarfStructLayoutAnalyzer::parseTypedCastExpression(QStringLiteral("0x00404000"), &typeName, &addr));
+}
+
+void TestAdvancedFeatures::testParallelStackTrieAndRankSubGroups() {
+    using namespace gridlock::core::hpc;
+
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl;
+        f.function = fn;
+        f.file = file;
+        f.line = line;
+        f.address = addr;
+        return f;
+    };
+
+    ParallelStackTrie trie;
+    // Ranks 0, 1, 2 at MPI_Barrier; Rank 3 straggler at halo_exchange (innermost at index 0, main at index 1).
+    const QVector<StackFrameEntry> barrierStack = {
+        mkFrame(0, QStringLiteral("MPI_Barrier"), QStringLiteral("/src/sim.cpp"), 120, 0x401200ULL),
+        mkFrame(1, QStringLiteral("main"), QStringLiteral("/src/sim.cpp"), 42, 0x401000ULL)
+    };
+    const QVector<StackFrameEntry> stragglerStack = {
+        mkFrame(0, QStringLiteral("halo_exchange"), QStringLiteral("/src/sim.cpp"), 88, 0x401100ULL),
+        mkFrame(1, QStringLiteral("main"), QStringLiteral("/src/sim.cpp"), 42, 0x401000ULL)
+    };
+
+    trie.updateRankStack(0, barrierStack);
+    trie.updateRankStack(1, barrierStack);
+    trie.updateRankStack(2, barrierStack);
+    trie.updateRankStack(3, stragglerStack);
+
+    int totalRanks = 0;
+    auto root = trie.buildMergedTree(&totalRanks);
+    QCOMPARE(totalRanks, 4);
+    QCOMPARE(root->children.size(), static_cast<size_t>(1));
+    const auto mainNode = root->children[0];
+    QCOMPARE(mainNode->function, QStringLiteral("main"));
+    QCOMPARE(mainNode->ranks.size(), 4);
+    QCOMPARE(mainNode->membershipRatio(totalRanks), 1.0);
+    QVERIFY(!mainNode->isDiverged(totalRanks));
+    QCOMPARE(mainNode->children.size(), static_cast<size_t>(2));
+    // Sorted by descending rank count: MPI_Barrier [3/4] first, halo_exchange [1/4] second.
+    QCOMPARE(mainNode->children[0]->function, QStringLiteral("MPI_Barrier"));
+    QCOMPARE(mainNode->children[0]->ranks.size(), 3);
+    QCOMPARE(mainNode->children[0]->formattedRankRanges(), QStringLiteral("0-2"));
+    QVERIFY(mainNode->children[0]->isDiverged(totalRanks));
+    QCOMPARE(mainNode->children[1]->function, QStringLiteral("halo_exchange"));
+    QCOMPARE(mainNode->children[1]->ranks.size(), 1);
+    QCOMPARE(mainNode->children[1]->formattedRankRanges(), QStringLiteral("3"));
+    QCOMPARE(mainNode->children[1]->representativeRank, 3);
+
+    // Grouping by FunctionOnly merges frames in the same function at different lines.
+    const QVector<StackFrameEntry> altLineBarrier = {
+        mkFrame(0, QStringLiteral("MPI_Barrier"), QStringLiteral("/src/sim.cpp"), 135, 0x401240ULL),
+        mkFrame(1, QStringLiteral("main"), QStringLiteral("/src/sim.cpp"), 42, 0x401000ULL)
+    };
+    trie.updateRankStack(3, altLineBarrier);
+    QCOMPARE(trie.buildMergedTree(&totalRanks)->children[0]->children.size(), static_cast<size_t>(2));
+    trie.setGroupingMode(StackGroupingMode::FunctionOnly);
+    QCOMPARE(trie.buildMergedTree(&totalRanks)->children[0]->children.size(), static_cast<size_t>(1));
+
+    // Mid-session rank exit removes rank cleanly without crashes.
+    trie.removeRank(3);
+    trie.updateRankStack(2, {});
+    QCOMPARE(trie.activeRankCount(), 2);
+    auto afterExit = trie.buildMergedTree(&totalRanks);
+    QCOMPARE(totalRanks, 2);
+    QCOMPARE(afterExit->children[0]->formattedRankRanges(), QStringLiteral("0-1"));
+
+    // Compact range formatting and subset parsing.
+    const QSet<int> sampleRanks = {0, 2, 3, 4, 5, 7};
+    QCOMPARE(ParallelStackTrie::formatRankRanges(sampleRanks), QStringLiteral("0, 2-5, 7"));
+    QCOMPARE(ParallelStackTrie::parseRankSubset(QStringLiteral("0, 2-5, 7, 99, invalid"), 8), sampleRanks);
+
+    // Dynamic Rank Sub-Group resolution across All, Root, Workers, Stopped, Diverged, Custom, and Exited.
+    std::unordered_map<int, gridlock::RankState> states;
+    for (int r = 0; r < 4; ++r) {
+        gridlock::RankState st;
+        st.rankId = r;
+        st.currentState = (r == 3) ? QStringLiteral("exited") : (r == 2 ? QStringLiteral("running") : QStringLiteral("stopped"));
+        st.registers[16] = (r == 1) ? QStringLiteral("0x00401100") : QStringLiteral("0x00401200");
+        states[r] = st;
+    }
+    QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::AllRanks, 4, 0, states), (QSet<int>{0, 1, 2}));
+    QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Root, 4, 0, states), (QSet<int>{0}));
+    QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Workers, 4, 0, states), (QSet<int>{1, 2}));
+    QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Stopped, 4, 0, states), (QSet<int>{0, 1}));
+    QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Diverged, 4, 0, states), (QSet<int>{1}));
+    QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Custom, 4, 0, states, QStringLiteral("0, 2, 3")), (QSet<int>{0, 2}));
 }
 
 QTEST_MAIN(TestAdvancedFeatures)

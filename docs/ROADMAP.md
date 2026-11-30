@@ -32,7 +32,6 @@ Following the `v0.10.0` stability, architecture, and Fortran/OpenMP release, nea
 
 ### Large-Scale HPC Runtime Introspection
 
-* **Merged Parallel Stack Tree & Dynamic Rank Sub-Groups:** STAT-style prefix-trie call graph aggregating backtraces across $N$ ranks with proportional `[M/N ranks]` membership bars to isolate stragglers, paired with dynamic execution sub-groups (`All Ranks`, `Root`, `Workers`, `Stopped`, or custom subsets).
 * **OpenMP Logical Region, Task & Barrier Inspector (`OMPD`):** Logical OpenMP team/thread hierarchy labeling via `libompd.so`, runtime frame collapsing, originating `omp task` backtraces, and team-thread alignment actions.
 * **MPI Message Queue & Unmatched Request Inspector (`MPIR` / `mqs_`):** Adapter for `mpi_interface.h` (`libompi_dbg_msgq.so` / `libtvmpich.so`) exposing **Posted Receives**, **Pending Sends**, **Unexpected Messages**, and a 2D Rank-by-Rank communication matrix.
 

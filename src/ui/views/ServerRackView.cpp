@@ -431,11 +431,27 @@ int ServerRackView::visibleRankCount() const {
     return visible;
 }
 
+void ServerRackView::setRankSubsetFilter(const QSet<int>& allowedRanks) {
+    m_hasRankSubsetFilter = true;
+    m_rankSubsetFilter = allowedRanks;
+    applyStateFilter();
+}
+
+void ServerRackView::clearRankSubsetFilter() {
+    if (!m_hasRankSubsetFilter) return;
+    m_hasRankSubsetFilter = false;
+    m_rankSubsetFilter.clear();
+    applyStateFilter();
+}
+
 void ServerRackView::applyStateFilter() {
     for (int i = 0; i < count(); ++i) {
         if (QListWidgetItem* it = item(i)) {
+            const int rankId = it->data(Qt::UserRole).toInt();
             const RankState st = it->data(Qt::UserRole + 1).value<RankState>();
-            it->setHidden(!stateMatchesFilter(st.currentState, m_stateFilter));
+            const bool stateOk = stateMatchesFilter(st.currentState, m_stateFilter);
+            const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rankId);
+            it->setHidden(!(stateOk && subsetOk));
         }
     }
     doItemsLayout();

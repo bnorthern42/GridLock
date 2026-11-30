@@ -34,6 +34,15 @@ When debugging dozens of ranks, use the filter strip along the top of the **Serv
 3. Click **`Running`** to isolate ranks that are still actively executing (`RUN`).
 4. Click **`All`** to restore the full `RANK 0 .. RANK N-1` grid.
 
+### Dynamic Execution Rank Sub-Groups
+
+Use the **Execution Scope** dropdown on the main debugger toolbar to target **Continue**, **Pause**, **Step Over**, **Step Into**, and **Step Out** at a dynamic subset of ranks while filtering the **Server Rack** grid simultaneously:
+
+* **`All Ranks`** / **`Rank k`**: Broadcast to every active rank or focus only the currently selected rank.
+* **`Root (Rank 0)`** / **`Workers (1..N-1)`**: Step Rank 0 independently from worker ranks during master/worker debugging.
+* **`Stopped`** / **`Diverged`**: Target only paused ranks or ranks whose program counter/state has diverged from the cluster majority.
+* **`Custom Subset...`**: Enter an arbitrary comma-and-range list such as `0, 2-5, 7` to control and view only those ranks.
+
 ---
 
 ## Use Per-Rank Context Actions

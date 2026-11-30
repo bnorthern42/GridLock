@@ -52,4 +52,9 @@ private slots:
      * @brief Verifies DWARF struct layout padding, 64-byte cache-line straddling, greedy packing, GDB ptype /o parsing, and typed cast decoding.
      */
     void testDwarfStructLayoutAndCacheLines();
+
+    /**
+     * @brief Verifies STAT-style ParallelStackTrie merging, [M/N] ratio math, mid-session rank exit safety, and RankSubGroupResolver filtering.
+     */
+    void testParallelStackTrieAndRankSubGroups();
 };

@@ -173,6 +173,19 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                         m_coordinator->selectStackFrame(m_focusedRank, threadId, frameLevel);
                     }
                 });
+        connect(m_callStackDockWidget, &CallStackDockWidget::mergedFrameActivated, this,
+                [this](int repRank, int frameLevel, const QString& file, int line, quint64 address) {
+                    if (repRank >= 0 && repRank != m_focusedRank) setFocusedRank(repRank);
+                    m_selectedFrameLevel[m_focusedRank] = frameLevel;
+                    if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) {
+                        SourceCodeView* view = m_editorTabManager ? m_editorTabManager->openFile(file) : getSourceCodeView();
+                        if (view) { view->highlightCurrentLine(line); view->highlightExecutionLine(line); }
+                    }
+                    if (m_disassemblyView && address != 0ULL) {
+                        m_disassemblyView->setCurrentAddress(address);
+                        m_disassemblyView->setActiveSteppingRank(m_focusedRank, address);
+                    }
+                });
     }
     if (!m_coordinator) return;
 
@@ -183,7 +196,10 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             return;
         }
         m_cachedStackFrames[rank] = frames;
-        if (rank == m_focusedRank && m_callStackDockWidget) m_callStackDockWidget->setStackFrames(frames, m_selectedFrameLevel.value(rank, 0));
+        if (m_callStackDockWidget) {
+            m_callStackDockWidget->updateParallelRankStack(rank, frames);
+            if (rank == m_focusedRank) m_callStackDockWidget->setStackFrames(frames, m_selectedFrameLevel.value(rank, 0));
+        }
         if (rank == m_focusedRank && m_memView && m_coordinator && m_memView->isMemoryMapMode() && (m_memView->isVisible() || m_memView->isPoppedOut())) {
             m_memView->notifyRankStoppedOrSelected(rank, m_coordinator->getPidForRank(rank), std::max(1, m_coordinator->getProcessCount()));
         }

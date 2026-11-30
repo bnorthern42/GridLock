@@ -316,13 +316,17 @@ void MainWindow::setupToolbar() {
   m_executionScopeCombo = new QComboBox(toolbar);
   m_executionScopeCombo->setObjectName(QStringLiteral("toolbarExecutionScopeCombo"));
   m_executionScopeCombo->setFont(selectorFont);
-  m_executionScopeCombo->setMinimumWidth(115);
-  m_executionScopeCombo->setMaximumWidth(115);
-  m_executionScopeCombo->setFixedHeight(26);
-  m_executionScopeCombo->addItem(QStringLiteral("All Ranks"), -1);
-  m_executionScopeCombo->addItem(QStringLiteral("Rank 0"), 0);
+  m_executionScopeCombo->setMinimumWidth(124); m_executionScopeCombo->setMaximumWidth(156); m_executionScopeCombo->setFixedHeight(26);
+  using SubGrp = gridlock::core::hpc::RankSubGroupKind;
+  m_executionScopeCombo->addItem(QStringLiteral("All Ranks"), static_cast<int>(SubGrp::AllRanks));
+  m_executionScopeCombo->addItem(QStringLiteral("Rank 0"), static_cast<int>(SubGrp::FocusedRank));
+  m_executionScopeCombo->addItem(QStringLiteral("Root (Rank 0)"), static_cast<int>(SubGrp::Root));
+  m_executionScopeCombo->addItem(QStringLiteral("Workers (1..N-1)"), static_cast<int>(SubGrp::Workers));
+  m_executionScopeCombo->addItem(QStringLiteral("Stopped"), static_cast<int>(SubGrp::Stopped));
+  m_executionScopeCombo->addItem(QStringLiteral("Diverged"), static_cast<int>(SubGrp::Diverged));
+  m_executionScopeCombo->addItem(QStringLiteral("Custom Subset..."), static_cast<int>(SubGrp::Custom));
   m_executionScopeCombo->setCurrentIndex(0);
-  connect(m_executionScopeCombo, &QComboBox::currentIndexChanged, this, [this](int) { syncExecutionScopeUi(); });
+  connect(m_executionScopeCombo, &QComboBox::currentIndexChanged, this, &MainWindow::handleExecutionScopeComboChanged);
   m_executionScopeAction = wrapToolbarWidget(m_executionScopeCombo);
   m_executionScopeAction->setVisible(false);
 

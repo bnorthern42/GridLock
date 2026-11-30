@@ -309,5 +309,8 @@ private slots:
 
     /** @brief Verifies StructLayoutDialog byte-map/cache-line rendering and MemView (StructType*)0x... typed struct overlays. */
     void testStructLayoutInspectorAndMemViewOverlay();
+
+    /** @brief Verifies CallStackDockWidget STAT-style Merged Parallel Stack tree and ServerRackView dynamic rank sub-group filtering. */
+    void testMergedParallelStackAndRankSubGroups();
 };
 

@@ -25,6 +25,7 @@
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
+#include "ui/docks/CallStackDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/views/MemView.hpp"
 #include "ui/views/RegisterView.hpp"
@@ -381,4 +382,66 @@ void TestMainWindowUI::testStructLayoutInspectorAndMemViewOverlay() {
 
     memView.clearTypedStructOverlay();
     QVERIFY(!memView.hasTypedStructOverlay());
+}
+
+void TestMainWindowUI::testMergedParallelStackAndRankSubGroups() {
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+        return f;
+    };
+
+    gridlock::ui::CallStackDockWidget dock;
+    const QVector<StackFrameEntry> barrierStack = {
+        mkFrame(0, QStringLiteral("MPI_Barrier"), QStringLiteral("/tmp/sim.cpp"), 120, 0x401200ULL),
+        mkFrame(1, QStringLiteral("main"), QStringLiteral("/tmp/sim.cpp"), 42, 0x401000ULL)
+    };
+    const QVector<StackFrameEntry> stragglerStack = {
+        mkFrame(0, QStringLiteral("compute_flux"), QStringLiteral("/tmp/sim.cpp"), 88, 0x401100ULL),
+        mkFrame(1, QStringLiteral("main"), QStringLiteral("/tmp/sim.cpp"), 42, 0x401000ULL)
+    };
+    dock.updateParallelRankStack(0, barrierStack);
+    dock.updateParallelRankStack(1, barrierStack);
+    dock.updateParallelRankStack(2, barrierStack);
+    dock.updateParallelRankStack(3, stragglerStack);
+    dock.setMergedMode(true);
+    QVERIFY(dock.isMergedMode());
+
+    QTreeWidget* tree = dock.mergedTreeWidget();
+    QVERIFY(tree != nullptr);
+    QCOMPARE(tree->topLevelItemCount(), 1);
+    QTreeWidgetItem* mainItem = tree->topLevelItem(0);
+    QCOMPARE(mainItem->text(0), QStringLiteral("main"));
+    QVERIFY2(mainItem->text(1).contains(QStringLiteral("[4/4 ranks]")), qPrintable(mainItem->text(1)));
+    QCOMPARE(mainItem->childCount(), 2);
+    QCOMPARE(mainItem->child(0)->text(0), QStringLiteral("MPI_Barrier"));
+    QVERIFY2(mainItem->child(0)->text(1).contains(QStringLiteral("[3/4 ranks]")), qPrintable(mainItem->child(0)->text(1)));
+    QVERIFY2(mainItem->child(0)->toolTip(1).contains(QStringLiteral("Ranks: 0-2")), qPrintable(mainItem->child(0)->toolTip(1)));
+    QCOMPARE(mainItem->child(1)->text(0), QStringLiteral("compute_flux"));
+    QVERIFY2(mainItem->child(1)->text(1).contains(QStringLiteral("[1/4 ranks]")), qPrintable(mainItem->child(1)->text(1)));
+
+    // Clicking a merged node emits mergedFrameActivated with representative rank & address.
+    QSignalSpy navSpy(&dock, &gridlock::ui::CallStackDockWidget::mergedFrameActivated);
+    emit tree->itemClicked(mainItem->child(1), 0);
+    QCOMPARE(navSpy.count(), 1);
+    const auto navArgs = navSpy.takeFirst();
+    QCOMPARE(navArgs.at(0).toInt(), 3);
+    QCOMPARE(navArgs.at(3).toInt(), 88);
+    QCOMPARE(navArgs.at(4).toULongLong(), 0x401100ULL);
+
+    // Mid-session rank exit removes straggler cleanly without crashing.
+    dock.removeParallelRank(3);
+    QCOMPARE(tree->topLevelItemCount(), 1);
+    QVERIFY2(tree->topLevelItem(0)->text(1).contains(QStringLiteral("[3/3 ranks]")), qPrintable(tree->topLevelItem(0)->text(1)));
+
+    // ServerRackView dynamic rank sub-group filtering.
+    gridlock::ui::ServerRackView rack;
+    rack.resetRanks(4);
+    QCOMPARE(rack.visibleRankCount(), 4);
+    rack.setRankSubsetFilter(QSet<int>{0, 2});
+    QVERIFY(rack.hasRankSubsetFilter());
+    QCOMPARE(rack.visibleRankCount(), 2);
+    rack.clearRankSubsetFilter();
+    QVERIFY(!rack.hasRankSubsetFilter());
+    QCOMPARE(rack.visibleRankCount(), 4);
 }

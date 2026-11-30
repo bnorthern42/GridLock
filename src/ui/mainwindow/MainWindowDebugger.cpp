@@ -467,11 +467,25 @@ bool MainWindow::continueExecutionWorkflow() {
         m_focusedRank = activeSteppingRank();
         if (m_editorTabManager) m_editorTabManager->clearAllExecutionLines();
         else if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
-        for (auto& [rk, st] : m_latestStates) {
-            if (st.currentState == QLatin1String("stopped")) { st.currentState = QStringLiteral("running"); if (m_serverRackView) m_serverRackView->updateRankState(rk, st); }
+        const auto kind = activeExecutionSubGroupKind();
+        if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
+            for (auto& [rk, st] : m_latestStates) {
+                if (st.currentState == QLatin1String("stopped")) { st.currentState = QStringLiteral("running"); if (m_serverRackView) m_serverRackView->updateRankState(rk, st); }
+            }
+            updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING"));
+            m_coordinator->continueExecution(-1);
+            return true;
         }
-        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING"));
-        m_coordinator->continueExecution(-1);
+        const QSet<int> targets = activeExecutionSubGroupRanks();
+        if (targets.isEmpty()) return false;
+        for (int rk : targets) {
+            if (auto it = m_latestStates.find(rk); it != m_latestStates.end() && it->second.currentState == QLatin1String("stopped")) {
+                it->second.currentState = QStringLiteral("running");
+                if (m_serverRackView) m_serverRackView->updateRankState(rk, it->second);
+            }
+        }
+        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING GROUP (%1)").arg(targets.size()));
+        for (int rk : targets) m_coordinator->continueExecution(rk);
         return true;
     }
     if (!m_disassemblyView) return false;

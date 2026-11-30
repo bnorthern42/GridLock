@@ -11,9 +11,14 @@
 #pragma once
 
 #include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QStackedWidget>
 #include <QTableWidget>
+#include <QToolButton>
+#include <QTreeWidget>
 #include <QVector>
 #include <QWidget>
 
@@ -92,10 +97,29 @@ class CallStackDockWidget : public QWidget {
   /** @brief Builds a caller-owned context menu for call-stack @p row including matching **Plugin Actions**. */
   QMenu* createContextMenuForRow(int row, QWidget* menuParent = nullptr);
 
-  /**
-   * @brief Reapplies active `ThemeManager` palette tokens across header chrome and frame rows.
-   */
+  /** @brief Reapplies active `ThemeManager` palette tokens across header chrome and frame rows. */
   Q_INVOKABLE void reloadStyle();
+
+  /** @brief Switches between Single-Rank table mode (`false`) and STAT-style Merged Parallel Stack Tree mode (`true`). */
+  void setMergedMode(bool merged);
+
+  /** @brief Returns true when Merged Parallel Stack Tree mode is active. */
+  bool isMergedMode() const { return m_mergedMode; }
+
+  /** @brief Configures whether merged trie nodes group by function symbol only (`true`) or symbol + file:line (`false`). */
+  void setMergedStackGroupBySymbolOnly(bool symbolOnly);
+
+  /** @brief Updates the call stack for @p rank in the parallel prefix-trie aggregator and refreshes the merged tree. */
+  void updateParallelRankStack(int rank, const QVector<StackFrameEntry>& frames);
+
+  /** @brief Removes an exited @p rank from the parallel prefix-trie aggregator and refreshes the merged tree. */
+  void removeParallelRank(int rank);
+
+  /** @brief Rebuilds `#mergedCallStackTree` from the current `ParallelStackTrie` snapshot. */
+  void rebuildMergedTree();
+
+  /** @brief Returns the active merged-stack tree widget (`#mergedCallStackTree`). */
+  QTreeWidget* mergedTreeWidget() const { return m_mergedTree; }
 
  signals:
   /**
@@ -117,6 +141,10 @@ class CallStackDockWidget : public QWidget {
 
   /** @brief Emitted when the user triggers "Force Early Return..." from a call-stack row's context menu. */
   void forceEarlyReturnRequested(int frameLevel);
+
+  /** @brief Emitted when a merged parallel stack trie node is clicked or activated. */
+  void mergedFrameActivated(int representativeRank, int frameLevel, const QString& file,
+                            int line, quint64 address);
 
  private slots:
   /**
@@ -143,9 +171,16 @@ class CallStackDockWidget : public QWidget {
    */
   void refreshActiveRowHighlight();
 
-  QWidget* m_headerBar = nullptr;         ///< Unified 26px top strip hosting the Thread selector.
+  QWidget* m_headerBar = nullptr;         ///< Unified 26px top strip hosting the Thread selector and mode toggle.
   QComboBox* m_threadCombo = nullptr;     ///< OS / OpenMP thread selector (`#threadSelectorCombo`).
+  QToolButton* m_singleModeBtn = nullptr; ///< Mode toggle button for Single-Rank call stack table.
+  QToolButton* m_mergedModeBtn = nullptr; ///< Mode toggle button for STAT-style Merged Parallel Stack tree.
+  QCheckBox* m_groupSymbolCheck = nullptr;///< Toggle to group merged stack frames by symbol only.
+  QStackedWidget* m_modeStack = nullptr;  ///< Switches between `#callStackTable` and `#mergedCallStackTree`.
   QTableWidget* m_table = nullptr;        ///< 4-column call-stack table (`#callStackTable`).
+  QTreeWidget* m_mergedTree = nullptr;    ///< STAT-style merged parallel stack tree (`#mergedCallStackTree`).
+  gridlock::core::hpc::ParallelStackTrie m_parallelTrie;
+  bool m_mergedMode = false;
   QVector<StackFrameEntry> m_frames;      ///< Cached stack frames for the focused MPI rank.
   QVector<ThreadEntry> m_threads;         ///< Cached OS/OpenMP threads for the focused MPI rank.
   int m_activeThreadId = 1;               ///< Currently selected 1-based thread identifier.

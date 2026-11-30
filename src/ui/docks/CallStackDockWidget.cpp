@@ -12,11 +12,14 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QBrush>
+#include <QButtonGroup>
 #include <QClipboard>
 #include <QColor>
 #include <QFileInfo>
@@ -27,6 +30,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QSignalBlocker>
+#include <QTreeWidgetItem>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -65,10 +69,41 @@ void CallStackDockWidget::setupUi() {
 
   headerLayout->addWidget(threadLabel);
   headerLayout->addWidget(m_threadCombo, 1);
+
+  auto* modeGrp = new QButtonGroup(m_headerBar);
+  modeGrp->setExclusive(true);
+  m_singleModeBtn = new QToolButton(m_headerBar);
+  m_singleModeBtn->setObjectName(QStringLiteral("callStackModeSingleBtn"));
+  m_singleModeBtn->setText(QStringLiteral("Single"));
+  m_singleModeBtn->setToolTip(QStringLiteral("Show call stack for the focused MPI rank"));
+  m_singleModeBtn->setCheckable(true);
+  m_singleModeBtn->setChecked(true);
+  m_singleModeBtn->setFixedHeight(20);
+  modeGrp->addButton(m_singleModeBtn);
+
+  m_mergedModeBtn = new QToolButton(m_headerBar);
+  m_mergedModeBtn->setObjectName(QStringLiteral("callStackModeMergedBtn"));
+  m_mergedModeBtn->setText(QStringLiteral("Merged Tree"));
+  m_mergedModeBtn->setToolTip(QStringLiteral("STAT-style prefix-trie call graph merged across all active MPI ranks"));
+  m_mergedModeBtn->setCheckable(true);
+  m_mergedModeBtn->setFixedHeight(20);
+  modeGrp->addButton(m_mergedModeBtn);
+
+  m_groupSymbolCheck = new QCheckBox(QStringLiteral("Symbol"), m_headerBar);
+  m_groupSymbolCheck->setObjectName(QStringLiteral("callStackGroupSymbolCheck"));
+  m_groupSymbolCheck->setToolTip(QStringLiteral("Group merged stack frames by function symbol only (ignore line differences)"));
+  m_groupSymbolCheck->setVisible(false);
+
+  headerLayout->addWidget(m_singleModeBtn);
+  headerLayout->addWidget(m_mergedModeBtn);
+  headerLayout->addWidget(m_groupSymbolCheck);
   rootLayout->addWidget(m_headerBar);
 
+  m_modeStack = new QStackedWidget(this);
+  m_modeStack->setObjectName(QStringLiteral("callStackModeStack"));
+
   // Configure borderless, alternating-row 4-column Call Stack QTableWidget.
-  m_table = new QTableWidget(0, 4, this);
+  m_table = new QTableWidget(0, 4, m_modeStack);
   m_table->setObjectName(QStringLiteral("callStackTable"));
   m_table->setHorizontalHeaderLabels({QStringLiteral("#"),
                                       QStringLiteral("Function"),
@@ -96,7 +131,43 @@ void CallStackDockWidget::setupUi() {
   m_table->setColumnWidth(2, 112);
   m_table->setColumnWidth(3, 96);
 
-  rootLayout->addWidget(m_table, 1);
+  // Configure STAT-style Merged Parallel Stack QTreeWidget.
+  m_mergedTree = new QTreeWidget(m_modeStack);
+  m_mergedTree->setObjectName(QStringLiteral("mergedCallStackTree"));
+  m_mergedTree->setColumnCount(3);
+  m_mergedTree->setHeaderLabels({QStringLiteral("Function"), QStringLiteral("Ranks [M/N]"), QStringLiteral("Location")});
+  m_mergedTree->setFrameShape(QFrame::NoFrame);
+  m_mergedTree->setAlternatingRowColors(true);
+  m_mergedTree->setUniformRowHeights(true);
+  m_mergedTree->setSelectionBehavior(QAbstractItemView::SelectRows);
+  m_mergedTree->setSelectionMode(QAbstractItemView::SingleSelection);
+  QHeaderView* treeHdr = m_mergedTree->header();
+  treeHdr->setMinimumSectionSize(56);
+  treeHdr->setStretchLastSection(true);
+  treeHdr->setSectionResizeMode(0, QHeaderView::Stretch);
+  treeHdr->setSectionResizeMode(1, QHeaderView::Interactive);
+  treeHdr->setSectionResizeMode(2, QHeaderView::Interactive);
+  m_mergedTree->setColumnWidth(1, 164);
+  m_mergedTree->setColumnWidth(2, 120);
+
+  m_modeStack->addWidget(m_table);
+  m_modeStack->addWidget(m_mergedTree);
+  rootLayout->addWidget(m_modeStack, 1);
+
+  connect(m_singleModeBtn, &QToolButton::clicked, this, [this]() { setMergedMode(false); });
+  connect(m_mergedModeBtn, &QToolButton::clicked, this, [this]() { setMergedMode(true); });
+  connect(m_groupSymbolCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setMergedStackGroupBySymbolOnly);
+  auto onMergedActivate = [this](QTreeWidgetItem* item, int) {
+    if (!item) return;
+    const int repRank = item->data(0, Qt::UserRole).toInt();
+    const int frameLvl = item->data(0, Qt::UserRole + 1).toInt();
+    const QString file = item->data(0, Qt::UserRole + 2).toString();
+    const int line = item->data(0, Qt::UserRole + 3).toInt();
+    const quint64 addr = item->data(0, Qt::UserRole + 4).toULongLong();
+    emit mergedFrameActivated(repRank, frameLvl, file, line, addr);
+  };
+  connect(m_mergedTree, &QTreeWidget::itemClicked, this, onMergedActivate);
+  connect(m_mergedTree, &QTreeWidget::itemActivated, this, onMergedActivate);
 
   // Connect OS/OpenMP thread dropdown changes and single/double-click + Enter row activations.
   connect(m_threadCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -210,12 +281,17 @@ void CallStackDockWidget::setStackFrames(const QVector<StackFrameEntry>& frames,
 void CallStackDockWidget::clearFrames() {
   m_frames.clear();
   m_threads.clear();
+  m_parallelTrie.clear();
   m_activeThreadId = 1;
   m_activeFrameLevel = 0;
 
   // Clear all stack-frame table rows cleanly without emitting selection events.
   const QSignalBlocker tableBlocker(m_table);
   m_table->setRowCount(0);
+  if (m_mergedTree) {
+    const QSignalBlocker treeBlocker(m_mergedTree);
+    m_mergedTree->clear();
+  }
 
   // Restore idle placeholder item in `#threadSelectorCombo` after session teardown.
   const QSignalBlocker comboBlocker(m_threadCombo);
@@ -363,15 +439,118 @@ void CallStackDockWidget::reloadStyle() {
       "QComboBox#threadSelectorCombo { background-color: %4; color: %3; border: 1px solid %2; "
       "border-radius: 3px; padding: 0px 6px; min-height: 20px; max-height: 22px; font-size: 12px; } "
       "QComboBox#threadSelectorCombo:focus { border: 1px solid %5; } "
-      "QTableWidget#callStackTable { background-color: %4; alternate-background-color: %6; "
+      "QTableWidget#callStackTable, QTreeWidget#mergedCallStackTree { background-color: %4; alternate-background-color: %6; "
       "color: %3; gridline-color: %2; border: none; font-family: 'JetBrains Mono', monospace; font-size: 12px; } "
-      "QTableWidget#callStackTable::item:selected { background-color: %5; color: #ffffff; } "
+      "QTableWidget#callStackTable::item:selected, QTreeWidget#mergedCallStackTree::item:selected { background-color: %5; color: #ffffff; } "
+      "QToolButton#callStackModeSingleBtn, QToolButton#callStackModeMergedBtn { background-color: %4; color: %3; "
+      "border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-size: 11px; font-weight: 600; } "
+      "QToolButton#callStackModeSingleBtn:checked, QToolButton#callStackModeMergedBtn:checked { background-color: %5; color: #ffffff; border-color: %5; } "
+      "QCheckBox#callStackGroupSymbolCheck { color: %3; font-size: 11px; background: transparent; } "
       "QHeaderView::section { background-color: %1; color: %3; border: none; "
       "border-right: 1px solid %2; border-bottom: 1px solid %2; padding: 3px 6px; "
       "font-size: 12px; font-weight: 600; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, altRowHex));
 
   refreshActiveRowHighlight();
+  rebuildMergedTree();
+}
+
+void CallStackDockWidget::setMergedMode(bool merged) {
+  m_mergedMode = merged;
+  if (m_singleModeBtn) {
+    const QSignalBlocker sb(m_singleModeBtn);
+    m_singleModeBtn->setChecked(!merged);
+  }
+  if (m_mergedModeBtn) {
+    const QSignalBlocker sb(m_mergedModeBtn);
+    m_mergedModeBtn->setChecked(merged);
+  }
+  if (m_groupSymbolCheck) m_groupSymbolCheck->setVisible(merged);
+  if (m_modeStack) m_modeStack->setCurrentIndex(merged ? 1 : 0);
+  if (merged) rebuildMergedTree();
+}
+
+void CallStackDockWidget::setMergedStackGroupBySymbolOnly(bool symbolOnly) {
+  m_parallelTrie.setGroupingMode(symbolOnly ? gridlock::core::hpc::StackGroupingMode::FunctionOnly
+                                            : gridlock::core::hpc::StackGroupingMode::FunctionAndLocation);
+  if (m_groupSymbolCheck && m_groupSymbolCheck->isChecked() != symbolOnly) {
+    const QSignalBlocker sb(m_groupSymbolCheck);
+    m_groupSymbolCheck->setChecked(symbolOnly);
+  }
+  rebuildMergedTree();
+}
+
+void CallStackDockWidget::updateParallelRankStack(int rank, const QVector<StackFrameEntry>& frames) {
+  m_parallelTrie.updateRankStack(rank, frames);
+  if (m_mergedMode) rebuildMergedTree();
+}
+
+void CallStackDockWidget::removeParallelRank(int rank) {
+  m_parallelTrie.removeRank(rank);
+  if (m_mergedMode) rebuildMergedTree();
+}
+
+void CallStackDockWidget::rebuildMergedTree() {
+  if (!m_mergedTree) return;
+  const QSignalBlocker blocker(m_mergedTree);
+  m_mergedTree->clear();
+
+  int totalRanks = 0;
+  const auto root = m_parallelTrie.buildMergedTree(&totalRanks);
+  if (!root || totalRanks <= 0) return;
+
+  const auto& tm = gridlock::core::ThemeManager::instance();
+  const auto pal = tm.paletteForTheme(tm.activeThemeId());
+  const QColor normalFg(pal.textHex);
+  const QColor divergedFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309"));
+  const QColor fullFg(pal.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#1a7f37"));
+
+  auto makeBar = [](int count, int total) -> QString {
+    const double ratio = (total > 0) ? (static_cast<double>(count) / static_cast<double>(total)) : 0.0;
+    const int width = 8;
+    const int filled = std::clamp(static_cast<int>(std::lround(ratio * width)), (count > 0 ? 1 : 0), width);
+    const QString bar = QString(filled, QChar('#')) + QString(width - filled, QChar('.'));
+    return QStringLiteral("[%1] [%2/%3 ranks]").arg(bar).arg(count).arg(total);
+  };
+
+  std::function<void(const std::shared_ptr<gridlock::core::hpc::ParallelStackNode>&, QTreeWidgetItem*)> populate =
+      [&](const std::shared_ptr<gridlock::core::hpc::ParallelStackNode>& node, QTreeWidgetItem* parentItem) {
+        for (const auto& ch : node->children) {
+          auto* item = parentItem ? new QTreeWidgetItem(parentItem) : new QTreeWidgetItem(m_mergedTree);
+          const QString baseFile = ch->file.isEmpty() ? QString() : QFileInfo(ch->file).fileName();
+          const QString locText = (!baseFile.isEmpty() && ch->line > 0)
+                                      ? QStringLiteral("%1:%2").arg(baseFile).arg(ch->line)
+                                      : (!baseFile.isEmpty() ? baseFile : QStringLiteral("<unknown>"));
+          const QString ratioText = makeBar(ch->ranks.size(), totalRanks);
+          const QString rankList = ch->formattedRankRanges();
+          const QString tip = QStringLiteral("%1 (%2)\nRanks: %3 (%4 of %5)")
+                                  .arg(ch->function, locText, rankList)
+                                  .arg(ch->ranks.size())
+                                  .arg(totalRanks);
+
+          item->setText(0, ch->function);
+          item->setText(1, ratioText);
+          item->setText(2, locText);
+          for (int c = 0; c < 3; ++c) {
+            item->setToolTip(c, tip);
+            item->setForeground(c, c == 1 ? (ch->isDiverged(totalRanks) ? divergedFg : fullFg) : normalFg);
+          }
+          if (ch->isDiverged(totalRanks)) {
+            QFont f = item->font(0);
+            f.setBold(true);
+            item->setFont(0, f);
+          }
+          item->setData(0, Qt::UserRole, ch->representativeRank);
+          item->setData(0, Qt::UserRole + 1, ch->representativeFrameLevel);
+          item->setData(0, Qt::UserRole + 2, ch->file);
+          item->setData(0, Qt::UserRole + 3, ch->line);
+          item->setData(0, Qt::UserRole + 4, static_cast<qulonglong>(ch->address));
+          populate(ch, item);
+        }
+      };
+
+  populate(root, nullptr);
+  m_mergedTree->expandAll();
 }
 
 }  // namespace gridlock::ui
