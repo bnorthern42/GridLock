@@ -6,11 +6,9 @@ Modular `MainWindow` workstation shell, multi-pane editor tab container, MI cons
 
 - `mainwindow/`:
   - Modular `MainWindow` workstation shell (`MainWindow.hpp`, `MainWindowInternal.hpp`, and 14 domain-focused `MainWindow*.cpp` splits). See `src/ui/mainwindow/README.md`.
-- `EditorTabManager.hpp`, `EditorTabManager.cpp`:
+- `EditorTabManager.hpp`, `EditorTabManager.cpp`, `EditorTabManagerSplits.cpp`:
   - Split `QTabWidget` source container routing `.csv`/`.tsv` files `>= 256 KB` to `CsvTablePreviewWidget` and files `>= 512 KB` to fast plain-text mode.
-- `GdbConsoleWidget.hpp`, `GdbConsoleWidget.cpp`:
-  - Multi-rank interactive GDB/MI console viewer, rank filter bar, and command sender (`tests/hpc/test_mi_parser.cpp`).
-- Subdirectories: `mainwindow/`, `dialogs/`, `docks/`, `views/`, `widgets/`, `shaders/`, `tutorial/`, `utils/`.
+- Subdirectories: `mainwindow/`, `dialogs/`, `docks/`, `views/` (`editor/`, `disassembly/`, `memory/`, `mpi/`), `widgets/` (`mpi/`, `console/`, `explorer/`), `shaders/`, `utils/`.
 
 ## Expected Behavior & Invariants
 

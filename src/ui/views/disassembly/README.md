@@ -1,0 +1,11 @@
+# Disassembly, CFG & Decompiler Views (`src/ui/views/disassembly/`)
+
+ELF64 disassembly listing, 2D control-flow graph (`Space`), and pseudo-C decompiler pipeline.
+
+## Contents
+
+- `DisassemblyView.hpp`, `DisassemblyView.cpp`: `AsmSyntaxHighlighter`, `BranchFlowGutter`, `DisassemblyTextEdit`, and toolbar construction.
+- `DisassemblyViewActions.cpp`: Address/PC tracking, context menus, byte patching, comments, bookmarks, symbol renames, and theme updates.
+- `DisassemblyCfgBuilder.hpp`, `DisassemblyCfgBuilder.cpp`: Stateless disassembly line normalization and basic-block/branch-arc/xref CFG partitioning (`buildDisassemblyCfg`).
+- `DisassemblyAnalysis.cpp`: 2D `QGraphicsScene` CFG rendering, Manhattan edge routing, and minimap geometry (checked by `tests/ui/test_ui_cohesion.cpp`).
+- `DisassemblyDecompiler.cpp`, `DisassemblyDecompilerPasses.cpp`: Instruction lifter, expression simplifier, and control-flow structuring passes.

@@ -15,7 +15,7 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
 - `test_ui_capture.cpp`:
   - Offscreen documentation screenshot generator (`GRIDLOCK_CAPTURE_SCREENSHOTS`), tool dialog renders, and toolbar dropdown captures (`GRIDLOCK_SAVE_TOOLBAR_SHOT`).
 - `test_ui_cohesion.cpp`:
-  - Two-tier console chrome consistency, F1 docset routing, toolbar/dock theme alignment, and runtime checks reading `../src/ui/views/DisassemblyAnalysis.cpp`.
+  - Two-tier console chrome consistency, F1 docset routing, toolbar/dock theme alignment, and runtime checks reading `../src/ui/views/disassembly/DisassemblyAnalysis.cpp`.
 - `test_ui_debugger.cpp`:
   - Execution scope toggling, dynamic statement stepping, project wizard/settings, COW checkpoints, signal catchpoints, and keybindings verification (`GRIDLOCK_VERIFY_KEYBINDINGS_PNG`).
 - `test_ui_viz_and_ux.cpp`:

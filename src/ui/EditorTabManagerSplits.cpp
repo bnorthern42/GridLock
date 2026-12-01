@@ -18,7 +18,7 @@
 
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ThemeManager.hpp"
-#include "views/SourceCodeView.hpp"
+#include "views/editor/SourceCodeView.hpp"
 
 namespace gridlock::ui {
 

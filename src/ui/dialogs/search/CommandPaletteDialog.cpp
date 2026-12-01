@@ -34,10 +34,10 @@
 #include "../../../core/binary/ElfBinaryInspector.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
-#include "../../views/EditorSyntaxHighlighter.hpp"
-#include "../../views/ServerRackView.hpp"
-#include "../../views/SourceCodeView.hpp"
-#include "../../widgets/ProjectExplorerWidget.hpp"
+#include "../../views/editor/EditorSyntaxHighlighter.hpp"
+#include "../../views/mpi/ServerRackView.hpp"
+#include "../../views/editor/SourceCodeView.hpp"
+#include "../../widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace gridlock::ui {
 namespace {

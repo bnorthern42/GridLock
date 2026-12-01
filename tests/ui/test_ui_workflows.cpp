@@ -33,10 +33,10 @@
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
-#include "../../src/ui/views/DisassemblyView.hpp"
-#include "../../src/ui/views/MemoryProfilerWidget.hpp"
-#include "../../src/ui/views/SourceCodeView.hpp"
-#include "../../src/ui/widgets/DifferentialGrid.hpp"
+#include "../../src/ui/views/disassembly/DisassemblyView.hpp"
+#include "../../src/ui/views/memory/MemoryProfilerWidget.hpp"
+#include "../../src/ui/views/editor/SourceCodeView.hpp"
+#include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
 
 void TestMainWindowUI::testBuildPreflightValidatedPatchingAndSafetyGuards() {

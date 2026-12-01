@@ -46,7 +46,7 @@
 #include "core/utils/SearchEverywhereEngine.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
-#include "ui/widgets/DifferentialGrid.hpp"
+#include "ui/widgets/mpi/DifferentialGrid.hpp"
 
 namespace {
 

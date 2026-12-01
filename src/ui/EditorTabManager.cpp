@@ -22,8 +22,8 @@
 
 #include "../core/lsp/ClangdLspClient.hpp"
 #include "../core/managers/ConfigManager.hpp"
-#include "views/CsvTablePreviewWidget.hpp"
-#include "views/SourceCodeView.hpp"
+#include "views/editor/CsvTablePreviewWidget.hpp"
+#include "views/editor/SourceCodeView.hpp"
 
 namespace gridlock::ui {
 

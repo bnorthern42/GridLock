@@ -54,8 +54,8 @@
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/docks/PluginReportDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
-#include "../../src/ui/views/ServerRackView.hpp"
-#include "../../src/ui/views/SourceCodeView.hpp"
+#include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/views/editor/SourceCodeView.hpp"
 
 void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QTemporaryDir plugCfgDir;

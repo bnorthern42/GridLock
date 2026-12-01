@@ -43,13 +43,13 @@
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
-#include "../tutorial/TutorialDialog.hpp"
-#include "../views/DisassemblyView.hpp"
-#include "../views/RegisterView.hpp"
-#include "../views/SourceCodeView.hpp"
-#include "../widgets/DifferentialGrid.hpp"
-#include "../widgets/MpiNetworkLogWidget.hpp"
-#include "../widgets/ProjectExplorerWidget.hpp"
+#include "../dialogs/tutorial/TutorialDialog.hpp"
+#include "../views/disassembly/DisassemblyView.hpp"
+#include "../views/memory/RegisterView.hpp"
+#include "../views/editor/SourceCodeView.hpp"
+#include "../widgets/mpi/DifferentialGrid.hpp"
+#include "../widgets/mpi/MpiNetworkLogWidget.hpp"
+#include "../widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace gridlock::ui {
 

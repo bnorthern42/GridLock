@@ -14,8 +14,8 @@
 #include "../EditorTabManager.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
-#include "../views/DisassemblyView.hpp"
-#include "../views/ServerRackView.hpp"
+#include "../views/disassembly/DisassemblyView.hpp"
+#include "../views/mpi/ServerRackView.hpp"
 
 #include <QAbstractItemView>
 #include <QAction>

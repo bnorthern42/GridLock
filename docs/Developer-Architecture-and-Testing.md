@@ -33,7 +33,7 @@ GridLock/
     └── ui/
         ├── MainWindow*.cpp         # Cohesive < 500-line units (Toolbar, Perspectives, Execution, Plugins, etc.)
         ├── EditorTabManager.*      # Multi-tab and QSplitter horizontal/vertical split editor coordinator
-        ├── GdbConsoleWidget.*      # 60 FPS coalesced GDB/MI console with readline history, Ctrl+R, Tab complete
+        ├── widgets/console/GdbConsoleWidget.* # 60 FPS coalesced GDB/MI console with readline history, Ctrl+R, Tab complete
         ├── dialogs/                # Organized into plotter/, graph/, calculator/, debugger/, project/, search/, preferences/
         ├── docks/                  # VariablesDockWidget, CallStackDockWidget, TerminalDockWidget, PluginReportDockWidget
         ├── shaders/                # Precompiled SPIR-V GLSL 450 heatmap shaders

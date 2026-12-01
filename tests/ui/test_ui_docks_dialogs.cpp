@@ -21,23 +21,23 @@
 #include "core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
-#include "ui/GdbConsoleWidget.hpp"
+#include "ui/widgets/console/GdbConsoleWidget.hpp"
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
 #include "ui/docks/CallStackDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
-#include "ui/views/MemView.hpp"
-#include "ui/views/RegisterView.hpp"
-#include "ui/views/SourceCodeView.hpp"
+#include "ui/views/memory/MemView.hpp"
+#include "ui/views/memory/RegisterView.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/ExpressionEvaluatorWidget.hpp"
 #include "ui/widgets/OpenMpInspectorWidget.hpp"
 
 #define private public
-#include "ui/views/ServerRackView.hpp"
-#include "ui/widgets/HpcConsoleWidget.hpp"
-#include "ui/widgets/MpiDiagnosticsWidget.hpp"
-#include "ui/widgets/SpackManager.hpp"
+#include "ui/views/mpi/ServerRackView.hpp"
+#include "ui/widgets/console/HpcConsoleWidget.hpp"
+#include "ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "ui/widgets/explorer/SpackManager.hpp"
 #undef private
 
 void TestMainWindowUI::testDocksDialogsStateAndConsoleSync() {

@@ -1,8 +1,8 @@
 /** @file test_ui_aux.cpp @brief Companion translation unit for TestMainWindowUI integration tests. */
 #include "test_ui.hpp"
-#include "ui/views/MemoryProfilerWidget.hpp"
+#include "ui/views/memory/MemoryProfilerWidget.hpp"
 #include "ui/dialogs/graph/PointerGraphDialog.hpp"
-#include "ui/widgets/FileIconProvider.hpp"
+#include "ui/widgets/explorer/FileIconProvider.hpp"
 #include <cmath>
 #include <QtWidgets>
 #include <QtTest/QtTest>
@@ -16,7 +16,7 @@
 #include "../../src/core/utils/CliParser.hpp"
 #include "../../src/core/binary/ElfBinaryInspector.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
-#include "../../src/ui/GdbConsoleWidget.hpp"
+#include "../../src/ui/widgets/console/GdbConsoleWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
@@ -27,17 +27,17 @@
 #include "../../src/ui/dialogs/debugger/XrefInspectorDialog.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
-#include "../../src/ui/views/DisassemblyView.hpp"
-#include "../../src/ui/views/MemView.hpp"
-#include "../../src/ui/views/RegisterView.hpp"
-#include "../../src/ui/views/ServerRackView.hpp"
-#include "../../src/ui/views/SourceCodeView.hpp"
-#include "../../src/ui/widgets/DifferentialGrid.hpp"
-#include "../../src/ui/widgets/InlineFindBar.hpp"
+#include "../../src/ui/views/disassembly/DisassemblyView.hpp"
+#include "../../src/ui/views/memory/MemView.hpp"
+#include "../../src/ui/views/memory/RegisterView.hpp"
+#include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/views/editor/SourceCodeView.hpp"
+#include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
+#include "../../src/ui/widgets/explorer/InlineFindBar.hpp"
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
-#include "../../src/ui/widgets/HpcConsoleWidget.hpp"
-#include "../../src/ui/widgets/SpackManager.hpp"
-#include "../../src/ui/widgets/ProjectExplorerWidget.hpp"
+#include "../../src/ui/widgets/console/HpcConsoleWidget.hpp"
+#include "../../src/ui/widgets/explorer/SpackManager.hpp"
+#include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
 /** @brief Tests side dock resizability limits and xref / decompiler integration. */
 void TestMainWindowUI::testDockResizabilityAndXrefDecompiler() {

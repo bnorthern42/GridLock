@@ -58,14 +58,14 @@
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp"
 #include "../../src/ui/dialogs/debugger/SignalCatchpointDialog.hpp"
-#include "../../src/ui/views/DisassemblyView.hpp"
-#include "../../src/ui/views/MemView.hpp"
-#include "../../src/ui/views/RegisterView.hpp"
-#include "../../src/ui/views/ServerRackView.hpp"
-#include "../../src/ui/views/SourceCodeView.hpp"
-#include "../../src/ui/widgets/DifferentialGrid.hpp"
-#include "../../src/ui/widgets/MpiDiagnosticsWidget.hpp"
-#include "../../src/ui/widgets/ProjectExplorerWidget.hpp"
+#include "../../src/ui/views/disassembly/DisassemblyView.hpp"
+#include "../../src/ui/views/memory/MemView.hpp"
+#include "../../src/ui/views/memory/RegisterView.hpp"
+#include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/views/editor/SourceCodeView.hpp"
+#include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
+#include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace gridlock::tests {
 

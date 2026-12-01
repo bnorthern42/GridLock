@@ -19,14 +19,14 @@
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/hpc/system/HpcIpcCleaner.hpp"
 #include "../../src/core/hpc/gdb/LanguageExpressionHelper.hpp"
-#include "../../src/ui/GdbConsoleWidget.hpp"
+#include "../../src/ui/widgets/console/GdbConsoleWidget.hpp"
 #include "../../src/ui/dialogs/debugger/SignalCatchpointDialog.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
-#include "../../src/ui/views/DisassemblyView.hpp"
-#include "../../src/ui/views/ServerRackView.hpp"
-#include "../../src/ui/widgets/DifferentialGrid.hpp"
-#include "../../src/ui/widgets/MpiDiagnosticsWidget.hpp"
-#include "../../src/ui/widgets/MpiNetworkLogWidget.hpp"
+#include "../../src/ui/views/disassembly/DisassemblyView.hpp"
+#include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
+#include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../../src/ui/widgets/mpi/MpiNetworkLogWidget.hpp"
 
 using namespace gridlock::ui;
 

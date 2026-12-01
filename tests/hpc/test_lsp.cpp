@@ -26,7 +26,7 @@
 #include "../../src/core/lsp/ClangdLspClient.hpp"
 #include "../../src/core/lsp/ClangdLspScopeAnalyzer.hpp"
 #include "../../src/core/lsp/ClangdLspTextHelpers.hpp"
-#include "../../src/ui/views/SourceCodeView.hpp"
+#include "../../src/ui/views/editor/SourceCodeView.hpp"
 
 using namespace gridlock::core;
 

@@ -21,6 +21,8 @@ Domain-organized modal, modeless, and anchored popover dialogs serving debugging
   - `CommandPaletteDialog` for Double-Shift / `Ctrl+P` / `Ctrl+Shift+P` Search Everywhere and fuzzy action palette.
 - `preferences/`:
   - Thin `PreferencesDialog` shell paired with modular per-category settings pages (`<= 400` lines per file).
+- `tutorial/`:
+  - `TutorialDialog` onboarding launcher for the bundled `tutorial/` MPI showcase programs.
 
 ## Expected Behavior & Invariants
 

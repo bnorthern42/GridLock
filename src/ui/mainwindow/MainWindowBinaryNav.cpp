@@ -28,10 +28,10 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
-#include "../views/DisassemblyView.hpp"
-#include "../views/MemView.hpp"
-#include "../views/SourceCodeView.hpp"
-#include "../widgets/ProjectExplorerWidget.hpp"
+#include "../views/disassembly/DisassemblyView.hpp"
+#include "../views/memory/MemView.hpp"
+#include "../views/editor/SourceCodeView.hpp"
+#include "../widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace gridlock::ui {
 

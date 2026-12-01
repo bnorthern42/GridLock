@@ -37,7 +37,7 @@
 #include <QTimer>
 
 #include "QtAdvancedStylesheet.h"
-#include "backend/GridLockAutomationRunner.hpp"
+#include "automation/GridLockAutomationRunner.hpp"
 #include "core/Version.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
@@ -46,7 +46,7 @@
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/utils/CliParser.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
-#include "ui/tutorial/TutorialDialog.hpp"
+#include "ui/dialogs/tutorial/TutorialDialog.hpp"
 
 namespace {
 int g_signalPipeFds[2] = {-1, -1};

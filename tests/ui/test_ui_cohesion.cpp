@@ -36,7 +36,7 @@
 
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
-#include "../../src/ui/widgets/SpackManager.hpp"
+#include "../../src/ui/widgets/explorer/SpackManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
 #include "../../src/core/binary/ElfBinaryInspector.hpp"
@@ -45,15 +45,15 @@
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
-#include "../../src/ui/views/DisassemblyView.hpp"
-#include "../../src/ui/views/MemView.hpp"
-#include "../../src/ui/views/RegisterView.hpp"
-#include "../../src/ui/views/ServerRackView.hpp"
-#include "../../src/ui/views/SourceCodeView.hpp"
-#include "../../src/ui/widgets/DifferentialGrid.hpp"
+#include "../../src/ui/views/disassembly/DisassemblyView.hpp"
+#include "../../src/ui/views/memory/MemView.hpp"
+#include "../../src/ui/views/memory/RegisterView.hpp"
+#include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/views/editor/SourceCodeView.hpp"
+#include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
 #include "../../src/ui/widgets/ExpressionEvaluatorWidget.hpp"
-#include "../../src/ui/widgets/MpiDiagnosticsWidget.hpp"
-#include "../../src/ui/widgets/MpiNetworkLogWidget.hpp"
+#include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../../src/ui/widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../../src/ui/widgets/ReferenceManualWidget.hpp"
 
 namespace gridlock::tests {
@@ -221,8 +221,8 @@ void TestMainWindowUI::testCrossPaneWorkflowBridgesAndContextActions() {
     QVERIFY(bottomTabs->tabText(bottomTabs->currentIndex()).contains(QStringLiteral("Reference Manual"), Qt::CaseInsensitive));
     auto* refManual = mainWindow.findChild<gridlock::ui::ReferenceManualWidget*>(); auto* browser = refManual ? refManual->findChild<QTextBrowser*>() : nullptr;
     QVERIFY(refManual && browser && browser->toPlainText().contains(QStringLiteral("MPI_Init"), Qt::CaseInsensitive));
-    QFile disasmAnalysisFile(QStringLiteral("../src/ui/views/DisassemblyAnalysis.cpp"));
-    if (!disasmAnalysisFile.exists()) disasmAnalysisFile.setFileName(QStringLiteral("src/ui/views/DisassemblyAnalysis.cpp"));
+    QFile disasmAnalysisFile(QStringLiteral("../src/ui/views/disassembly/DisassemblyAnalysis.cpp"));
+    if (!disasmAnalysisFile.exists()) disasmAnalysisFile.setFileName(QStringLiteral("src/ui/views/disassembly/DisassemblyAnalysis.cpp"));
     QVERIFY(disasmAnalysisFile.open(QIODevice::ReadOnly | QIODevice::Text));
     const int lineCount = QString::fromUtf8(disasmAnalysisFile.readAll()).split('\n').size();
     QVERIFY2(lineCount < 850, qPrintable(QString("DisassemblyAnalysis.cpp has %1 lines (expected < 850)").arg(lineCount)));

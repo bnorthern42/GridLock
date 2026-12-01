@@ -41,10 +41,10 @@
 #include "core/models/VariableTreeModel.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/utils/JsonRpcFramer.hpp"
-#include "ui/views/DisassemblyCfgBuilder.hpp"
-#include "ui/views/DisassemblyView.hpp"
-#include "ui/views/SourceCodeView.hpp"
-#include "ui/widgets/ProjectExplorerWidget.hpp"
+#include "ui/views/disassembly/DisassemblyCfgBuilder.hpp"
+#include "ui/views/disassembly/DisassemblyView.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 #ifdef GRIDLOCK_HAS_QT_SQL
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -63,12 +63,12 @@
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/utils/FileDialogHelper.hpp"
-#include "ui/views/CsvTablePreviewWidget.hpp"
-#include "ui/views/DisassemblyView.hpp"
-#include "ui/views/SourceCodeTypes.hpp"
-#include "ui/views/SourceCodeView.hpp"
-#include "ui/widgets/HpcConsoleWidget.hpp"
-#include "ui/widgets/ProjectExplorerWidget.hpp"
+#include "ui/views/editor/CsvTablePreviewWidget.hpp"
+#include "ui/views/disassembly/DisassemblyView.hpp"
+#include "ui/views/editor/SourceCodeTypes.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/console/HpcConsoleWidget.hpp"
+#include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace {
 

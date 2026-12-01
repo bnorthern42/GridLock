@@ -14,7 +14,7 @@
 #include <QVector>
 #include <cstdint>
 
-#include "../../views/DisassemblyView.hpp"
+#include "../../views/disassembly/DisassemblyView.hpp"
 
 class QLabel;
 class QLineEdit;
