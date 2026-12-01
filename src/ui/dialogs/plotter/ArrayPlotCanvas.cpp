@@ -71,9 +71,9 @@ ArraySliceSpec parseArraySliceExpression(const QString& expression) {
         QStringLiteral(R"(^\s*(\d+)\s*\.\.\s*(\d+)(?:\s*:\s*(\d+))?\s*$)"));
     const QRegularExpressionMatch rm = kRangeRe.match(inside);
     if (rm.hasMatch()) {
-        const int start = qMax(0, rm.captured(1).toInt());
-        const int end = qMax(start, rm.captured(2).toInt());
-        const int stride = rm.captured(3).isEmpty() ? 1 : qMax(1, rm.captured(3).toInt());
+        const int start = std::max(0, rm.captured(1).toInt());
+        const int end = std::max(start, rm.captured(2).toInt());
+        const int stride = rm.captured(3).isEmpty() ? 1 : std::max(1, rm.captured(3).toInt());
         spec.baseExpression = base;
         spec.offset = start;
         spec.stride = stride;
@@ -101,8 +101,8 @@ ArraySliceSpec parseArraySliceExpression(const QString& expression) {
     int start = 0, end = 0, stride = 1;
     if (!parseOptInt(parts[0], &hasStart, &start) || !parseOptInt(parts[1], &hasEnd, &end)) return spec;
     if (parts.size() == 3 && !parseOptInt(parts[2], &hasStride, &stride)) return spec;
-    stride = hasStride ? qMax(1, stride) : 1;
-    start = hasStart ? qMax(0, start) : 0;
+    stride = hasStride ? std::max(1, stride) : 1;
+    start = hasStart ? std::max(0, start) : 0;
     spec.baseExpression = base;
     spec.offset = start;
     spec.stride = stride;
@@ -186,7 +186,7 @@ QColor ArrayPlotCanvas::rankOverlayColor(int rankId, bool isFocused) {
         QColor(QStringLiteral("#34d399")), QColor(QStringLiteral("#a78bfa")),
         QColor(QStringLiteral("#fbbf24")), QColor(QStringLiteral("#f472b6")),
         QColor(QStringLiteral("#60a5fa")), QColor(QStringLiteral("#fb923c"))};
-    return kRankPalette[qMax(0, rankId) % 6];
+    return kRankPalette[std::max(0, rankId) % 6];
 }
 
 void ArrayPlotCanvas::setLogScale(bool enabled) {
@@ -206,11 +206,11 @@ void ArrayPlotCanvas::resetZoom() {
 void ArrayPlotCanvas::setZoomIndexWindow(int xMin, int xMax) {
     if (!m_owner) return;
     const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
-    const int maxIdx = is2D ? qMax(0, m_owner->cols() - 1) : qMax(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
+    const int maxIdx = is2D ? std::max(0, m_owner->cols() - 1) : std::max(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
     if (xMin > xMax) std::swap(xMin, xMax);
     m_zoomXMin = std::clamp(xMin, 0, maxIdx);
     m_zoomXMax = std::clamp(xMax, m_zoomXMin, maxIdx);
-    m_zoomYMin = 0; m_zoomYMax = qMax(0, m_owner->rows() - 1);
+    m_zoomYMin = 0; m_zoomYMax = std::max(0, m_owner->rows() - 1);
     m_zoomed = true;
     emit zoomChanged(true);
     update();
@@ -219,7 +219,7 @@ void ArrayPlotCanvas::setZoomIndexWindow(int xMin, int xMax) {
 QPair<int, int> ArrayPlotCanvas::visibleXRange() const {
     if (!m_owner) return {0, 0};
     const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
-    const int maxIdx = is2D ? qMax(0, m_owner->cols() - 1) : qMax(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
+    const int maxIdx = is2D ? std::max(0, m_owner->cols() - 1) : std::max(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
     if (!m_zoomed) return {0, maxIdx};
     const int lo = std::clamp(m_zoomXMin, 0, maxIdx);
     return {lo, std::clamp(m_zoomXMax, lo, maxIdx)};
@@ -227,7 +227,7 @@ QPair<int, int> ArrayPlotCanvas::visibleXRange() const {
 
 QPair<int, int> ArrayPlotCanvas::visibleYRange() const {
     if (!m_owner) return {0, 0};
-    const int maxRow = qMax(0, m_owner->rows() - 1);
+    const int maxRow = std::max(0, m_owner->rows() - 1);
     if (!m_zoomed) return {0, maxRow};
     const int lo = std::clamp(m_zoomYMin, 0, maxRow);
     return {lo, std::clamp(m_zoomYMax, lo, maxRow)};
@@ -241,14 +241,14 @@ QPair<double, double> ArrayPlotCanvas::compute1DYBounds(int xMin, int xMax, bool
     double lo = 0.0, hi = 0.0;
     bool haveAny = false;
     auto considerSeries = [&](const QVector<double>& vec) {
-        const int end = qMin(xMax, static_cast<int>(vec.size()) - 1);
-        for (int i = qMax(0, xMin); i <= end; ++i) {
+        const int end = std::min(xMax, static_cast<int>(vec.size()) - 1);
+        for (int i = std::max(0, xMin); i <= end; ++i) {
             const double v = vec.at(i);
             if (!std::isfinite(v)) continue;
             if (m_logScale && v <= 0.0) { if (hasNonPositive) *hasNonPositive = true; continue; }
             const double val = m_logScale ? std::log10(v) : v;
             if (!haveAny) { lo = hi = val; haveAny = true; }
-            else { lo = qMin(lo, val); hi = qMax(hi, val); }
+            else { lo = std::min(lo, val); hi = std::max(hi, val); }
         }
     };
     considerSeries(m_owner->currentSamples());
@@ -319,12 +319,12 @@ void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const Q
                                      const QColor& axisCol, const QColor& textCol,
                                      const QColor& anomCol) const {
     const QVector<double>& samples = m_owner->currentSamples();
-    const int ny = qMax(1, m_owner->rows());
-    const int nx = qMax(1, m_owner->cols());
+    const int ny = std::max(1, m_owner->rows());
+    const int nx = std::max(1, m_owner->cols());
     const auto [colMin, colMax] = visibleXRange();
     const auto [rowMin, rowMax] = visibleYRange();
-    const int visCols = qMax(1, colMax - colMin + 1);
-    const int visRows = qMax(1, rowMax - rowMin + 1);
+    const int visCols = std::max(1, colMax - colMin + 1);
+    const int visRows = std::max(1, rowMax - rowMin + 1);
 
     double dispMin = m_owner->minValue();
     double dispMax = m_owner->maxValue();
@@ -334,7 +334,7 @@ void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const Q
             if (!std::isfinite(v) || v <= 0.0) continue;
             const double lv = std::log10(v);
             if (!havePos) { dispMin = dispMax = lv; havePos = true; }
-            else { dispMin = qMin(dispMin, lv); dispMax = qMax(dispMax, lv); }
+            else { dispMin = std::min(dispMin, lv); dispMax = std::max(dispMax, lv); }
         }
         if (!havePos) { dispMin = -1.0; dispMax = 0.0; }
     }
@@ -375,7 +375,7 @@ void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const Q
     // Draw right-side vertical colorbar legend and zoomed axis coordinates.
     const QRect barRect(plotRect.right() + 14, plotRect.top(), 14, plotRect.height());
     for (int y = 0; y < barRect.height(); ++y) {
-        const double t = 1.0 - static_cast<double>(y) / qMax(1, barRect.height() - 1);
+        const double t = 1.0 - static_cast<double>(y) / std::max(1, barRect.height() - 1);
         p.setPen(sampleColormap(t, cmId));
         p.drawLine(barRect.left(), barRect.top() + y, barRect.right(), barRect.top() + y);
     }
@@ -409,7 +409,7 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
     const bool isHistory = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::ScalarHistory);
     const bool isStem = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Stem1D);
     const auto [xMin, xMax] = visibleXRange();
-    const int visCount = qMax(1, xMax - xMin + 1);
+    const int visCount = std::max(1, xMax - xMin + 1);
 
     bool hasNonPositive = false;
     const auto [yMin, yMax] = compute1DYBounds(xMin, xMax, &hasNonPositive);
@@ -470,7 +470,7 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
     if (!isHistory && !prevSamples.isEmpty()) {
         QPainterPath ghostPath;
         bool started = false;
-        const int end = qMin(xMax, static_cast<int>(prevSamples.size()) - 1);
+        const int end = std::min(xMax, static_cast<int>(prevSamples.size()) - 1);
         for (int i = xMin; i <= end; ++i) {
             bool ok = false;
             const QPointF pt = mapPoint(i, prevSamples.at(i), &ok);
@@ -489,7 +489,7 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
         const QVector<double>& rv = it.value();
         QPainterPath rankPath;
         bool started = false;
-        const int end = qMin(xMax, static_cast<int>(rv.size()) - 1);
+        const int end = std::min(xMax, static_cast<int>(rv.size()) - 1);
         for (int i = xMin; i <= end; ++i) {
             bool ok = false;
             const QPointF pt = mapPoint(i, rv.at(i), &ok);
@@ -510,7 +510,7 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
                                     plotRect.height());
     QPainterPath activePath;
     bool activeStarted = false;
-    const int end = qMin(xMax, static_cast<int>(samples.size()) - 1);
+    const int end = std::min(xMax, static_cast<int>(samples.size()) - 1);
 
     for (int i = xMin; i <= end; ++i) {
         const double v = samples.at(i);
@@ -583,7 +583,7 @@ QStringList ArrayPlotCanvas::activeLegendLabels() const {
         if (!ranks.contains(it.key())) ranks.append(it.key());
     }
     std::sort(ranks.begin(), ranks.end());
-    const int shown = qMin(static_cast<int>(ranks.size()), kMaxLegendRanks);
+    const int shown = std::min(static_cast<int>(ranks.size()), kMaxLegendRanks);
     QVector<int> displayRanks = ranks.mid(0, shown);
     if (!displayRanks.contains(m_owner->focusedRank()) && !displayRanks.isEmpty()) {
         displayRanks.last() = m_owner->focusedRank();
@@ -606,7 +606,7 @@ void ArrayPlotCanvas::paintRankLegend(QPainter& p, const QRect& plotRect, bool i
         if (!ranks.contains(it.key())) ranks.append(it.key());
     }
     std::sort(ranks.begin(), ranks.end());
-    QVector<int> displayRanks = ranks.mid(0, qMin(static_cast<int>(ranks.size()), kMaxLegendRanks));
+    QVector<int> displayRanks = ranks.mid(0, std::min(static_cast<int>(ranks.size()), kMaxLegendRanks));
     if (!displayRanks.contains(m_owner->focusedRank()) && !displayRanks.isEmpty()) {
         displayRanks.last() = m_owner->focusedRank();
     }
@@ -667,14 +667,14 @@ void ArrayPlotCanvas::mouseMoveEvent(QMouseEvent* event) {
     if (is2D) {
         const auto [colMin, colMax] = visibleXRange();
         const auto [rowMin, rowMax] = visibleYRange();
-        const int visCols = qMax(1, colMax - colMin + 1);
-        const int visRows = qMax(1, rowMax - rowMin + 1);
+        const int visCols = std::max(1, colMax - colMin + 1);
+        const int visRows = std::max(1, rowMax - rowMin + 1);
         const int c = std::clamp(colMin + ((m_hoverPos.x() - plotRect.left()) * visCols) / plotRect.width(),
                                  colMin, colMax);
         const int r = std::clamp(rowMin + ((m_hoverPos.y() - plotRect.top()) * visRows) / plotRect.height(),
                                  rowMin, rowMax);
         const qsizetype idx = static_cast<qsizetype>(TensorSliceTableModel::computeLinearIndex(
-            c, r, m_owner->zSlice(), qMax(1, m_owner->cols()), qMax(1, m_owner->rows()), m_owner->memoryOrder()));
+            c, r, m_owner->zSlice(), std::max(1, m_owner->cols()), std::max(1, m_owner->rows()), m_owner->memoryOrder()));
         if (idx >= 0 && idx < samples.size()) {
             const int base = (m_owner->tensorTableModel() != nullptr) ? m_owner->tensorTableModel()->indexBase() : 0;
             m_owner->setHoverSummaryText(
@@ -683,8 +683,8 @@ void ArrayPlotCanvas::mouseMoveEvent(QMouseEvent* event) {
         }
     } else {
         const auto [xMin, xMax] = visibleXRange();
-        const int visSpan = qMax(0, xMax - xMin);
-        const double ratio = static_cast<double>(m_hoverPos.x() - plotRect.left()) / qMax(1, plotRect.width());
+        const int visSpan = std::max(0, xMax - xMin);
+        const double ratio = static_cast<double>(m_hoverPos.x() - plotRect.left()) / std::max(1, plotRect.width());
         const int idx = std::clamp(xMin + static_cast<int>(std::round(ratio * visSpan)), xMin, xMax);
         if (idx < samples.size()) {
             const double val = samples.at(idx);
@@ -726,16 +726,16 @@ void ArrayPlotCanvas::mouseReleaseEvent(QMouseEvent* event) {
 
     if (sel.width() >= 6 && sel.height() >= 6) {
         const auto [curXMin, curXMax] = visibleXRange();
-        const double rx0 = static_cast<double>(sel.left() - plotRect.left()) / qMax(1, plotRect.width());
-        const double rx1 = static_cast<double>(sel.right() - plotRect.left()) / qMax(1, plotRect.width());
+        const double rx0 = static_cast<double>(sel.left() - plotRect.left()) / std::max(1, plotRect.width());
+        const double rx1 = static_cast<double>(sel.right() - plotRect.left()) / std::max(1, plotRect.width());
         const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
 
         if (is2D) {
             const auto [curYMin, curYMax] = visibleYRange();
-            const int visCols = qMax(1, curXMax - curXMin + 1);
-            const int visRows = qMax(1, curYMax - curYMin + 1);
-            const double ry0 = static_cast<double>(sel.top() - plotRect.top()) / qMax(1, plotRect.height());
-            const double ry1 = static_cast<double>(sel.bottom() - plotRect.top()) / qMax(1, plotRect.height());
+            const int visCols = std::max(1, curXMax - curXMin + 1);
+            const int visRows = std::max(1, curYMax - curYMin + 1);
+            const double ry0 = static_cast<double>(sel.top() - plotRect.top()) / std::max(1, plotRect.height());
+            const double ry1 = static_cast<double>(sel.bottom() - plotRect.top()) / std::max(1, plotRect.height());
             m_zoomXMin = std::clamp(curXMin + static_cast<int>(std::floor(rx0 * visCols)), curXMin, curXMax);
             m_zoomXMax = std::clamp(curXMin + static_cast<int>(std::ceil(rx1 * visCols)) - 1, m_zoomXMin, curXMax);
             m_zoomYMin = std::clamp(curYMin + static_cast<int>(std::floor(ry0 * visRows)), curYMin, curYMax);
@@ -743,15 +743,15 @@ void ArrayPlotCanvas::mouseReleaseEvent(QMouseEvent* event) {
             m_hasZoomValY = false;
         } else {
             const auto [curValMin, curValMax] = compute1DYBounds(curXMin, curXMax);
-            const int xSpan = qMax(0, curXMax - curXMin);
+            const int xSpan = std::max(0, curXMax - curXMin);
             int newXMin = std::clamp(curXMin + static_cast<int>(std::floor(rx0 * xSpan)), curXMin, curXMax);
             int newXMax = std::clamp(curXMin + static_cast<int>(std::ceil(rx1 * xSpan)), newXMin, curXMax);
             if (newXMax == newXMin && curXMax > curXMin) {
                 if (newXMax < curXMax) ++newXMax;
                 else --newXMin;
             }
-            const double ryBottom = 1.0 - static_cast<double>(sel.bottom() - plotRect.top()) / qMax(1, plotRect.height());
-            const double ryTop = 1.0 - static_cast<double>(sel.top() - plotRect.top()) / qMax(1, plotRect.height());
+            const double ryBottom = 1.0 - static_cast<double>(sel.bottom() - plotRect.top()) / std::max(1, plotRect.height());
+            const double ryTop = 1.0 - static_cast<double>(sel.top() - plotRect.top()) / std::max(1, plotRect.height());
             const double valSpan = curValMax - curValMin;
             m_zoomXMin = newXMin;
             m_zoomXMax = newXMax;

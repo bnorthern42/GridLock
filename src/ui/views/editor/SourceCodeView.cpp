@@ -9,6 +9,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include <algorithm>
 
 #include <QtWidgets>
 
@@ -116,9 +117,9 @@ void SourceCodeView::syncLspDocument() {
 }
 
 int SourceCodeView::lineNumberAreaWidth() const {
-    int digits = 3, maxBlocks = qMax(1, blockCount());
+    int digits = 3, maxBlocks = std::max(1, blockCount());
     while (maxBlocks >= 1000) { maxBlocks /= 10; ++digits; }
-    return qMax(48, gutterIconLaneWidth() + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + 18);
+    return std::max(48, gutterIconLaneWidth() + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + 18);
 }
 
 QColor SourceCodeView::colorForRankBreakpoint(int rankFilter) {
@@ -141,7 +142,7 @@ void SourceCodeView::syncBreakpointMetadata(const QMap<int, BreakpointVisualInfo
     m_breakpoints.clear(); m_breakpointSuspendScopes.clear(); m_breakpointInfo.clear();
     for (auto it = metaByLine.constBegin(); it != metaByLine.constEnd(); ++it) {
         if (it.key() <= 0) continue;
-        BreakpointVisualInfo clean{it.value().rankFilter < 0 ? -1 : it.value().rankFilter, it.value().condition.trimmed(), qMax(0, it.value().ignoreCount), it.value().logMessage.trimmed(), it.value().enabled, it.value().temporary, it.value().commands};
+        BreakpointVisualInfo clean{it.value().rankFilter < 0 ? -1 : it.value().rankFilter, it.value().condition.trimmed(), std::max(0, it.value().ignoreCount), it.value().logMessage.trimmed(), it.value().enabled, it.value().temporary, it.value().commands};
         m_breakpointInfo[it.key()] = clean; m_breakpoints[it.key()] = clean.condition;
         m_breakpointSuspendScopes[it.key()] = (clean.rankFilter >= 0) ? QStringLiteral("Rank") : QStringLiteral("All");
     }
@@ -159,9 +160,9 @@ QColor SourceCodeView::activeCanvasBackgroundColor() const {
 /** @brief Reloads font size, font family, word wrap, tab width, and active theme surface from user configuration. */
 void SourceCodeView::reloadStyle() {
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    const int codeFontSize = qBound(6, s.value("appearance/code_font_size", 11).toInt(), 72);
+    const int codeFontSize = std::clamp(s.value("appearance/code_font_size", 11).toInt(), 6, 72);
     const QString codeFontFamily = s.value("appearance/code_font_family", QStringLiteral("JetBrains Mono")).toString();
-    m_tabWidth = qBound(1, s.value("editing/tab_width", 4).toInt(), 16);
+    m_tabWidth = std::clamp(s.value("editing/tab_width", 4).toInt(), 1, 16);
     setLineWrapMode((!m_largeFileMode && s.value("editing/word_wrap", false).toBool()) ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
     QFont codeFont = font();
     if (!codeFontFamily.trimmed().isEmpty()) codeFont.setFamily(codeFontFamily.trimmed());
@@ -186,7 +187,7 @@ void SourceCodeView::reloadStyle() {
 }
 
 void SourceCodeView::setTabWidth(int spaces) {
-    m_tabWidth = qBound(1, spaces, 16);
+    m_tabWidth = std::clamp(spaces, 1, 16);
     updateTabStopDistance();
 }
 
@@ -271,15 +272,15 @@ void SourceCodeView::setBreakpointOptions(int lineOneBased, const QString& condi
     const int rf = breakpointRankFilterForLine(lineOneBased); const QString cleanCond = condition.trimmed(), cleanLog = logMessage.trimmed();
     const bool needInsert = !hasBreakpoint(lineOneBased) || (m_breakpoints.value(lineOneBased) != cleanCond);
     const BreakpointVisualInfo prev = m_breakpointInfo.value(lineOneBased);
-    m_breakpointInfo.insert(lineOneBased, BreakpointVisualInfo{rf, cleanCond, qMax(0, ignoreCount), cleanLog, prev.enabled, prev.temporary, prev.commands});
+    m_breakpointInfo.insert(lineOneBased, BreakpointVisualInfo{rf, cleanCond, std::max(0, ignoreCount), cleanLog, prev.enabled, prev.temporary, prev.commands});
     m_breakpoints.insert(lineOneBased, cleanCond);
     if (needInsert) setRankBreakpoint(lineOneBased, rf, cleanCond);
     else { highlightCurrentLine(); if (m_lineNumberArea) { if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased)); m_lineNumberArea->update(); } }
-    emit breakpointOptionsChanged(m_currentFilePath, lineOneBased, qMax(0, ignoreCount), cleanLog);
+    emit breakpointOptionsChanged(m_currentFilePath, lineOneBased, std::max(0, ignoreCount), cleanLog);
 }
 
 bool SourceCodeView::isLogpointForLine(int lineOneBased) const { return hasBreakpoint(lineOneBased) && !m_breakpointInfo.value(lineOneBased).logMessage.trimmed().isEmpty(); }
-int SourceCodeView::breakpointIgnoreCountForLine(int lineOneBased) const { return hasBreakpoint(lineOneBased) ? qMax(0, m_breakpointInfo.value(lineOneBased).ignoreCount) : 0; }
+int SourceCodeView::breakpointIgnoreCountForLine(int lineOneBased) const { return hasBreakpoint(lineOneBased) ? std::max(0, m_breakpointInfo.value(lineOneBased).ignoreCount) : 0; }
 QString SourceCodeView::breakpointLogMessageForLine(int lineOneBased) const { return hasBreakpoint(lineOneBased) ? m_breakpointInfo.value(lineOneBased).logMessage.trimmed() : QString(); }
 SourceCodeView::BreakpointVisualInfo SourceCodeView::breakpointInfoForLine(int lineOneBased) const { return m_breakpointInfo.value(lineOneBased, BreakpointVisualInfo{-1, m_breakpoints.value(lineOneBased).trimmed(), 0, QString()}); }
 QColor SourceCodeView::breakpointColorForLine(int lineOneBased) const { return colorForRankBreakpoint(breakpointRankFilterForLine(lineOneBased)); }
@@ -297,7 +298,7 @@ QString SourceCodeView::breakpointTooltipForLine(int lineOneBased) const {
     return tip;
 }
 
-void SourceCodeView::setActiveFocusRank(int rankId) { m_activeFocusRank = qMax(0, rankId); }
+void SourceCodeView::setActiveFocusRank(int rankId) { m_activeFocusRank = std::max(0, rankId); }
 QString SourceCodeView::breakpointCondition(int lineOneBased) const { return m_breakpoints.value(lineOneBased).trimmed(); }
 QString SourceCodeView::breakpointSuspendScope(int lineOneBased) const { return m_breakpointSuspendScopes.value(lineOneBased, QStringLiteral("All")); }
 
@@ -361,12 +362,12 @@ void SourceCodeView::highlightCurrentLine() {
         }
     }
     for (const auto& diag : m_diagnostics) {
-        QTextBlock dBlock = document()->findBlockByNumber(qMax(0, diag.line - 1)); if (!dBlock.isValid()) continue;
+        QTextBlock dBlock = document()->findBlockByNumber(std::max(0, diag.line - 1)); if (!dBlock.isValid()) continue;
         QTextEdit::ExtraSelection dSel; dSel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
         dSel.format.setUnderlineColor(diag.severity == 1 ? QColor(QStringLiteral("#f7768e")) : QColor(QStringLiteral("#e0af68")));
         dSel.format.setToolTip(diag.message); dSel.cursor = QTextCursor(dBlock);
-        const int sCol = qBound(0, diag.column, qMax(0, dBlock.length() - 1));
-        const int eCol = (diag.endColumn > sCol) ? qMin(diag.endColumn, qMax(0, dBlock.length() - 1)) : qMax(0, dBlock.length() - 1);
+        const int sCol = std::clamp(diag.column, 0, std::max(0, dBlock.length() - 1));
+        const int eCol = (diag.endColumn > sCol) ? std::min(diag.endColumn, std::max(0, dBlock.length() - 1)) : std::max(0, dBlock.length() - 1);
         dSel.cursor.setPosition(dBlock.position() + sCol); dSel.cursor.setPosition(dBlock.position() + eCol, QTextCursor::KeepAnchor);
         selections.append(dSel);
     }
@@ -439,7 +440,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
             const int lineOneBased = blockNumber + 1;
-            const int rowH = qMax(14, bottom - top);
+            const int rowH = std::max(14, bottom - top);
             const qreal cx = iconLaneW * 0.5, cy = top + rowH * 0.5;
             const bool isHovered = (lineOneBased == m_hoveredGutterLine);
             const GutterMarkerState markerKind = gutterMarkerKindForLine(lineOneBased);
@@ -518,7 +519,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
             const QColor numColor = (lineOneBased == m_executionLine) ? QColor("#4ec9b0") : isHovered ? QColor("#61afef") : m_breakpoints.contains(lineOneBased) ? bpColor : QColor("#6b7280");
             painter.setPen(numColor);
-            const int numLeft = iconLaneW + 2, numWidth = qMax(12, gutterW - numLeft - 8);
+            const int numLeft = iconLaneW + 2, numWidth = std::max(12, gutterW - numLeft - 8);
             painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
 
             const GitLineState gitState = gitLineState(lineOneBased);

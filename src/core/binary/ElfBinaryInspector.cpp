@@ -401,7 +401,7 @@ ProcessMemoryTelemetry ElfBinaryInspector::queryProcessMemory(qint64 pid,
             s_prevTotal = totalTicks;
             s_prevIdle = idleTicks;
             if (dTotal > 0 && dTotal >= dIdle) {
-                mem.sysCpuPercent = qBound(0.0, 100.0 * static_cast<double>(dTotal - dIdle) / static_cast<double>(dTotal), 100.0);
+                mem.sysCpuPercent = std::clamp(100.0 * static_cast<double>(dTotal - dIdle) / static_cast<double>(dTotal), 0.0, 100.0);
             }
         }
     }

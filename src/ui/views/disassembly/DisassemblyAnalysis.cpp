@@ -249,12 +249,12 @@ int DisassemblyView::blockWidthForAddress(uint64_t blockStartAddr) const {
                                  .arg(bb.startAddress, 6, 16, QChar('0'))
                                  .arg(bb.endAddress, 6, 16, QChar('0'));
     int maxPixelW = fm.horizontalAdvance(hdrTitle) + 96;
-    const int charCellUnit = qMax(7, fm.horizontalAdvance(QLatin1Char('M')));
+    const int charCellUnit = std::max(7, fm.horizontalAdvance(QLatin1Char('M')));
     for (const QString &l : renderLines) {
       const int charCellW = static_cast<int>(l.length()) * charCellUnit;
-      maxPixelW = qMax(maxPixelW, qMax(fm.horizontalAdvance(l), charCellW));
+      maxPixelW = std::max(maxPixelW, std::max(fm.horizontalAdvance(l), charCellW));
     }
-    return qBound(280, maxPixelW + 32, kMaxCfgBlockWidth);
+    return std::clamp(maxPixelW + 32, 280, kMaxCfgBlockWidth);
   }
   return 0;
 }
@@ -349,7 +349,7 @@ void DisassemblyView::rebuildCfgScene() {
     }
 
     qreal lineY = currentY + headerH + 3.0;
-    const int maxTextPx = qMax(120, static_cast<int>(boxW) - 18);
+    const int maxTextPx = std::max(120, static_cast<int>(boxW) - 18);
     for (int li = 0; li < renderLines.size(); ++li) {
       const QString &instLine = renderLines[li];
       const QString &rawLine = rawLines.value(li, instLine);
@@ -434,7 +434,7 @@ void DisassemblyView::rebuildCfgScene() {
         path.lineTo(endPt.x(), midY);
         path.lineTo(endPt);
       } else {
-        const qreal loopX = qMin(srcRect.left(), dstRect.left()) - 28.0;
+        const qreal loopX = std::min(srcRect.left(), dstRect.left()) - 28.0;
         path.lineTo(startPt.x(), startPt.y() + 12.0);
         path.lineTo(loopX, startPt.y() + 12.0);
         path.lineTo(loopX, endPt.y() - 12.0);

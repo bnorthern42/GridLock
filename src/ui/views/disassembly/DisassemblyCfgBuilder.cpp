@@ -4,6 +4,7 @@
  */
 
 #include "DisassemblyCfgBuilder.hpp"
+#include <algorithm>
 
 #include <QRegularExpression>
 #include <QSet>
@@ -48,7 +49,7 @@ int findClosingDisasmSymbolAngle(const QString& s, int openIdx) {
 
 QString elideMiddleDisasmText(const QString& text, int maxLen) {
   if (text.length() <= maxLen || maxLen <= 5) {
-    return text.left(qMax(text.length(), 0) <= maxLen ? text.length() : maxLen);
+    return text.left(std::max<qsizetype>(text.length(), 0) <= maxLen ? text.length() : maxLen);
   }
   const int keepLeft = ((maxLen - 3) * 2) / 3;
   const int keepRight = (maxLen - 3) - keepLeft;
@@ -153,7 +154,7 @@ QString formatCfgBlockDisplayLine(const QString& rawLine) {
       if (tag.length() > 26) {
         const auto tm = tailDecRe.match(tag);
         tag = tm.hasMatch()
-                  ? (elideMiddleDisasmText(tm.captured(1), qMax(8, 26 - tm.captured(2).length())) + tm.captured(2))
+                  ? (elideMiddleDisasmText(tm.captured(1), static_cast<int>(std::max<qsizetype>(8, 26 - tm.captured(2).length()))) + tm.captured(2))
                   : elideMiddleDisasmText(tag, 26);
       }
       symPrefix = QStringLiteral(" <%1>: ").arg(tag);
@@ -176,7 +177,7 @@ QString formatCfgBlockDisplayLine(const QString& rawLine) {
                  codePart.mid(opClose);
     }
   }
-  const int budget = qMax(24, kMaxCfgLineChars - addrStr.length() - symPrefix.length());
+  const int budget = static_cast<int>(std::max<qsizetype>(24, kMaxCfgLineChars - addrStr.length() - symPrefix.length()));
   QString body = commentPart.isEmpty() ? codePart : (codePart + QLatin1Char(' ') + commentPart);
   if (body.length() > budget) {
     body = (!commentPart.isEmpty() && commentPart.length() <= 14 && budget > commentPart.length() + 14)

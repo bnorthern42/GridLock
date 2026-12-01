@@ -8,6 +8,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include <algorithm>
 
 #include <memory>
 
@@ -114,7 +115,7 @@ QString SourceCodeView::detectStructOrClassAtLine(const QString& lineText) {
 
 QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     if (!shouldOpenEditorContextMenuAt(editorPos)) return nullptr;
-    const QTextCursor posCur = cursorForPosition(editorPos); const int clickedLine = qMax(1, posCur.blockNumber() + 1);
+    const QTextCursor posCur = cursorForPosition(editorPos); const int clickedLine = std::max(1, posCur.blockNumber() + 1);
     const QString lineText = posCur.block().text();
     const QString selected = textCursor().hasSelection() ? textCursor().selectedText().replace(QChar::ParagraphSeparator, QLatin1Char(' ')).trimmed() : QString();
     QString exprTok = selected;
@@ -148,7 +149,7 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     menu->addAction(QStringLiteral("Set Breakpoint for Active Rank (Rank %1)").arg(m_activeFocusRank), this, [this, clickedLine]() { setRankBreakpoint(clickedLine, m_activeFocusRank); });
     menu->addAction(QStringLiteral("Set Breakpoint for Rank..."), this, [this, clickedLine]() { bool ok = false; const int r = QInputDialog::getInt(this, QStringLiteral("Breakpoint Rank Filter"), QStringLiteral("Target MPI Rank (0+):"), m_activeFocusRank, 0, 4095, 1, &ok); if (ok) setRankBreakpoint(clickedLine, r); });
     if (m_editorPluginMenuHook) {
-        const int clickedCol = qMax(1, posCur.positionInBlock() + 1);
+        const int clickedCol = std::max(1, posCur.positionInBlock() + 1);
         m_editorPluginMenuHook(menu, m_currentFilePath, clickedLine, clickedCol, exprTok, selected);
     }
     return menu;
@@ -174,9 +175,9 @@ QMenu* SourceCodeView::createBreakpointContextMenuAtLine(int lineOneBased, QWidg
 }
 
 bool SourceCodeView::triggerContextActionAtLine(int lineOneBased, const QString& actionSubstring) {
-    QTextBlock b = document()->findBlockByNumber(qMax(0, lineOneBased - 1)); if (!b.isValid()) return false;
+    QTextBlock b = document()->findBlockByNumber(std::max(0, lineOneBased - 1)); if (!b.isValid()) return false;
     if (!textCursor().hasSelection()) { QTextCursor c(b); setTextCursor(c); }
-    QPoint pos = cursorRect(QTextCursor(b)).center(); pos.setX(qMax(pos.x(), lineNumberAreaWidth() + 12)); pos.setY(qMax(4, pos.y()));
+    QPoint pos = cursorRect(QTextCursor(b)).center(); pos.setX(std::max(pos.x(), lineNumberAreaWidth() + 12)); pos.setY(std::max(4, pos.y()));
     std::unique_ptr<QMenu> menu(createEditorContextMenuAt(pos)); if (!menu) return false;
     for (QAction* act : menu->actions()) if (act && !act->isSeparator() && act->text().contains(actionSubstring, Qt::CaseInsensitive)) { act->trigger(); return true; }
     return false;
@@ -210,11 +211,11 @@ void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPre
     if (cleanScope.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0) {
         resolvedRank = -1;
     } else if (cleanScope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) {
-        resolvedRank = qMax(0, m_activeFocusRank);
+        resolvedRank = std::max(0, m_activeFocusRank);
     } else if (cleanScope.startsWith(QStringLiteral("Rank "), Qt::CaseInsensitive)) {
         bool ok = false;
         const int parsed = cleanScope.mid(5).trimmed().toInt(&ok);
-        resolvedRank = ok ? qMax(0, parsed) : qMax(0, m_activeFocusRank);
+        resolvedRank = ok ? std::max(0, parsed) : std::max(0, m_activeFocusRank);
     }
     setRankBreakpoint(lineOneBased, resolvedRank, condition.trimmed());
     if (cleanScope.compare(QStringLiteral("None"), Qt::CaseInsensitive) == 0) {
@@ -234,7 +235,7 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::RightButton) {
         const bool wasPreviouslySet = hasBreakpoint(lineNum); if (!wasPreviouslySet) toggleBreakpoint(lineNum);
-        const QPoint iconGlobalPos = m_lineNumberArea->mapToGlobal(QPoint(gutterIconLaneWidth() / 2, top + (qMax(14, bottom - top) / 2) + 5));
+        const QPoint iconGlobalPos = m_lineNumberArea->mapToGlobal(QPoint(gutterIconLaneWidth() / 2, top + (std::max(14, bottom - top) / 2) + 5));
         const BreakpointVisualInfo curMeta = breakpointInfoForLine(lineNum);
         ConditionalBreakpointDialog dlg(m_breakpoints.value(lineNum), this);
         dlg.setTargetLineContext(lineNum, document()->findBlockByNumber(lineNum - 1).text().trimmed()); dlg.setSourceDocumentContext(m_currentFilePath, toPlainText(), lineNum);
@@ -371,7 +372,7 @@ void SourceCodeView::mouseDoubleClickEvent(QMouseEvent* event) {
 void SourceCodeView::wheelEvent(QWheelEvent* event) {
     if (event->modifiers() & Qt::ControlModifier) {
         QFont f = font(); const int d = event->angleDelta().y();
-        f.setPointSize(qBound(6, f.pointSize() + ((d > 0) ? 1 : ((d < 0) ? -1 : 0)), 72));
+        f.setPointSize(std::clamp(f.pointSize() + ((d > 0) ? 1 : ((d < 0) ? -1 : 0)), 6, 72));
         setFont(f); updateTabStopDistance(); updateLineNumberAreaWidth(0); event->accept();
     } else QPlainTextEdit::wheelEvent(event);
 }
@@ -415,7 +416,7 @@ void SourceCodeView::paintEvent(QPaintEvent* event) {
     if (!drawGhostVars && m_pluginAnnotations.isEmpty()) return;
     QPainter painter(viewport()); painter.setRenderHint(QPainter::Antialiasing, true);
     QFont ghostFont = font(); ghostFont.setItalic(true);
-    QFont badgeFont = font(); badgeFont.setBold(true); badgeFont.setPointSize(qMax(8, font().pointSize() - 1));
+    QFont badgeFont = font(); badgeFont.setBold(true); badgeFont.setPointSize(std::max(8, font().pointSize() - 1));
     const QColor ghostColor = inlineGhostTextColor();
     const QFontMetrics fm(font()), bfm(badgeFont); QTextBlock block = firstVisibleBlock(); const int vpBottom = viewport()->rect().bottom();
     while (block.isValid()) {
@@ -436,7 +437,7 @@ void SourceCodeView::paintEvent(QPaintEvent* event) {
                                   : (tok == QStringLiteral("warning")) ? QColor(QStringLiteral("#f59e0b"))
                                   : (QColor::isValidColorName(ann.colorToken) ? QColor(ann.colorToken) : QColor(QStringLiteral("#38bdf8")));
                 const int pillW = bfm.horizontalAdvance(ann.badgeText) + 12;
-                const int pillH = qMax(14, qRound(geom.height()) - 4);
+                const int pillH = std::max(14, qRound(geom.height()) - 4);
                 const QRect pillRect(curX, qRound(geom.top()) + (qRound(geom.height()) - pillH) / 2, pillW, pillH);
                 QColor fill = ac; fill.setAlpha(42);
                 painter.setPen(QPen(ac, 1.0)); painter.setBrush(fill); painter.drawRoundedRect(pillRect, 3.0, 3.0);
@@ -464,7 +465,7 @@ void SourceCodeView::ensureCompletionPopup() {
     m_completionPopup = new LspCompletionPopup(this);
     connect(m_completionPopup, &LspCompletionPopup::itemChosen, this, [this](const QString& insertText) {
         QTextCursor cur = textCursor(); const QString line = cur.block().text().left(cur.positionInBlock());
-        const int sepPos = qMax(line.lastIndexOf(QLatin1Char('.')), qMax(line.lastIndexOf(QStringLiteral("->")) + 1, line.lastIndexOf(QStringLiteral("::")) + 1));
+        const int sepPos = std::max(line.lastIndexOf(QLatin1Char('.')), std::max(line.lastIndexOf(QStringLiteral("->")) + 1, line.lastIndexOf(QStringLiteral("::")) + 1));
         if (sepPos >= 0 && line.length() > sepPos + 1) cur.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, line.length() - (sepPos + 1));
         cur.insertText(insertText); setTextCursor(cur);
     });
@@ -477,7 +478,7 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
     else if (m_currentFilePath.isEmpty() && m_completionPopup) m_completionPopup->hide();
     if (!m_currentFilePath.isEmpty()) {
         const QTextCursor cur = textCursor(); const int zeroCol = (cur.blockNumber() + 1 == lineOneBased) ? cur.positionInBlock() : linePrefix.length();
-        m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(m_currentFilePath, toPlainText(), qMax(0, lineOneBased - 1), qMax(0, zeroCol), linePrefix.right(1));
+        m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(m_currentFilePath, toPlainText(), std::max(0, lineOneBased - 1), std::max(0, zeroCol), linePrefix.right(1));
     }
 }
 
@@ -525,7 +526,7 @@ bool SourceCodeView::triggerGoToDefinition() {
         if (!dstCanon.isEmpty() && dstCanon != curCanon) { emit definitionJumpRequested(dstCanon, loc.line, loc.column); return true; }
     }
     QTextBlock b = document()->findBlockByNumber(loc.line - 1); if (!b.isValid()) return false;
-    QTextCursor dest(b); dest.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, qMax(0, loc.column));
+    QTextCursor dest(b); dest.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, std::max(0, loc.column));
     setTextCursor(dest); ensureCursorVisible(); return true;
 }
 
@@ -538,7 +539,7 @@ QHash<int, SourceCodeView::GitLineState> SourceCodeView::parseUnifiedGitDiff(con
         const int oldCount = m.captured(2).isEmpty() ? 1 : m.captured(2).toInt(), newStart = m.captured(3).toInt(), newCount = m.captured(4).isEmpty() ? 1 : m.captured(4).toInt();
         if (newCount > 0 && oldCount == 0) { for (int i = 0; i < newCount; ++i) states.insert(newStart + i, GitLineState::Added); }
         else if (newCount > 0 && oldCount > 0) { for (int i = 0; i < newCount; ++i) states.insert(newStart + i, GitLineState::Modified); }
-        else if (newCount == 0 && oldCount > 0) { states.insert(qMax(1, newStart), GitLineState::Deleted); }
+        else if (newCount == 0 && oldCount > 0) { states.insert(std::max(1, newStart), GitLineState::Deleted); }
     }
     return states;
 }
@@ -592,7 +593,7 @@ void SourceCodeView::keyPressEvent(QKeyEvent* event) {
     const Qt::KeyboardModifiers navMods = event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
     if (navMods == Qt::NoModifier && (event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab)) {
         const bool isUnindent = (event->key() == Qt::Key_Backtab) || (event->modifiers() & Qt::ShiftModifier);
-        const int width = qBound(1, m_tabWidth, 16);
+        const int width = std::clamp(m_tabWidth, 1, 16);
         QTextCursor cur = textCursor();
         const int selStart = cur.selectionStart(), selEnd = cur.selectionEnd();
         QTextBlock startBlk = document()->findBlock(selStart), endBlk = document()->findBlock(selEnd);
