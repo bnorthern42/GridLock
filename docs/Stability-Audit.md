@@ -2,7 +2,7 @@
 
 **Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **4 Completed (`[x]`) | 19 Open (`[ ]`)** actionable items across Section 1 (`1` open), Section 2 (`6` open), Section 3 (`3` open), and Section 4 (`4` Critical completed, `6` Warning + `3` Opportunity = `9` open; plus `2/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **11 Completed (`[x]`) | 12 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical completed, `6` Warning + `3` Opportunity = `9` open; plus `2/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
 
 ---
 
@@ -10,46 +10,45 @@
 
 | Section | Focus Area | Completed (`[x]`) | Open (`[ ]`) | Priority |
 | :--- | :--- | :---: | :---: | :---: |
-| **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 0 | 1 | Medium |
-| **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 0 | 6 | Low-Medium |
+| **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
+| **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
 | **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
 | **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical (completed), `6` Warning, and `3` Opportunity UI/UX & accessibility findings | 4 | 9 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **4** | **19** | |
+| **Total** | **v0.11.0 Actionable Audit Plan** | **11** | **12** | |
 
 ---
 
 ## 1. Deferred Architectural & Directory Grouping (v0.10.0 Carry-Over)
 
-- [ ] **Partition dense `src/ui/views/` and `src/ui/widgets/` by feature domain and fold single-purpose sibling directories (`src/ui/tutorial/`, `src/backend/`)**:
-  - **Target Paths:** `meson.build`, `src/ui/views/{Disassembly*,SourceCode*,EditorSyntaxHighlighter*,CsvTablePreviewWidget*,MemView*,MemoryProfiler*,RegisterView*,ServerRackView*}`, `src/ui/widgets/{DifferentialGrid*,MpiDiagnosticsWidget*,MpiNetworkLogWidget*,ProjectExplorer*,FileIconProvider*,InlineFindBar*,SpackManager*,HpcConsole*}`, `src/ui/GdbConsoleWidget.{hpp,cpp}`, `src/ui/tutorial/TutorialDialog.{hpp,cpp}`, `src/backend/{GridLockAutomationRunner.*,TestGenerator.hpp}`.
-  - **Rationale:** `src/ui/views/` flattens three independent multi-file subsystems (Disassembly/CFG/Decompiler, Source Editor, and Memory/Hardware Inspection) into one directory; `src/ui/widgets/` mixes MPI rank telemetry with IDE explorer and console chrome; `src/ui/tutorial/` holds only `TutorialDialog.{hpp,cpp}` outside `src/ui/dialogs/`; and `src/backend/` drives `ui::MainWindow` for headless UI automation rather than implementing a debugger backend.
-  - **Target Layout:** Organize `src/ui/views/{editor,disassembly,memory}/` (with `ServerRackView` in `src/ui/views/mpi/` or `memory/`), split `src/ui/widgets/{mpi,console,explorer}/` (including `GdbConsoleWidget`), move `TutorialDialog.{hpp,cpp}` to `src/ui/dialogs/tutorial/`, and rename `src/backend/` to `src/automation/`. Update all module `README.md` indexes and run `graphify update . --force`.
+- [x] **Partition dense `src/ui/views/` and `src/ui/widgets/` by feature domain and fold single-purpose sibling directories (`src/ui/tutorial/`, `src/backend/`)** (`8296b16`):
+  - **Target Paths:** `meson.build`, `src/ui/views/{editor,disassembly,memory,mpi}/`, `src/ui/widgets/{mpi,console,explorer}/`, `src/ui/dialogs/tutorial/`, `src/automation/`.
+  - **Resolution:** Partitioned `src/ui/views/` and `src/ui/widgets/` by feature domain, moved `GdbConsoleWidget.{hpp,cpp}` to `src/ui/widgets/console/`, moved `TutorialDialog.{hpp,cpp}` to `src/ui/dialogs/tutorial/`, renamed `src/backend/` to `src/automation/`, updated all module `README.md` indexes, and refreshed `graphify` (`15,954` nodes).
 
 ---
 
 ## 2. Deferred `qt-cpp-review` Modernization Backlog
 
-- [ ] **Convert stringly-typed state, theme, perspective, gutter, and view-mode vocabularies to scoped `enum class` types**:
-  - **Target Paths:** `src/RankState.hpp`, `src/core/managers/ThemeManager.{hpp,cpp}`, `src/ui/mainwindow/MainWindowPerspectives.cpp`, `src/ui/views/SourceCodeTypes.hpp`, `src/ui/widgets/HpcConsoleWidget.{hpp,cpp}`, `src/ui/widgets/MpiDiagnosticsWidget.{hpp,cpp}`.
+- [x] **Convert stringly-typed state, theme, perspective, gutter, and view-mode vocabularies to scoped `enum class` types** (`80f16af`):
+  - **Target Paths:** `src/RankState.hpp`, `src/core/managers/ThemeManager.{hpp,cpp}`, `src/ui/mainwindow/MainWindowPerspectives.cpp`, `src/ui/views/editor/SourceCodeTypes.hpp`, `src/ui/widgets/console/HpcConsoleWidget.{hpp,cpp}`, `src/ui/widgets/mpi/MpiDiagnosticsWidget.{hpp,cpp}`.
   - **Goal:** Replace repeated string comparisons (`"stopped"`, `"running"`, `"Debug"`, `"Binary"`, `"Table"`, `"List"`, `"Raw"`) with strongly typed `enum class` values and explicit serialization helpers at persistence/UI boundaries.
 
-- [ ] **Add `const`-correct child-widget and sub-model accessor overloads**:
-  - **Target Paths:** `src/ui/mainwindow/MainWindow.hpp`, `src/ui/EditorTabManager.hpp`, `src/ui/dialogs/preferences/PreferencesDialog.hpp`, `src/ui/views/DisassemblyView.hpp`, `src/ui/widgets/ProjectExplorerWidget.hpp`.
+- [x] **Add `const`-correct child-widget and sub-model accessor overloads** (`497d02f`):
+  - **Target Paths:** `src/ui/mainwindow/MainWindow.hpp`, `src/ui/EditorTabManager.hpp`, `src/ui/dialogs/preferences/PreferencesDialog.hpp`, `src/ui/views/disassembly/DisassemblyView.hpp`, `src/ui/widgets/explorer/ProjectExplorerWidget.hpp`.
   - **Goal:** Ensure read-only queries and `const` member functions do not rely on `const_cast` or non-const widget pointers when inspecting child state.
 
-- [ ] **Standardize timestamp generation on `QDateTime::currentDateTimeUtc()`**:
-  - **Target Paths:** `src/core/hpc/gdb/GdbMiTranscriptRecorder.hpp`, `src/core/managers/SessionManager.cpp`, `src/core/plugins/PluginManifest.cpp`, `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/core/hpc/memory/MemoryExporter.cpp`.
+- [x] **Standardize timestamp generation on `QDateTime::currentDateTimeUtc()`** (`687b2d3`):
+  - **Target Paths:** `src/core/hpc/gdb/GdbMiTranscriptRecorder.hpp`, `src/core/hpc/gdb/GdbRankCoordinator.hpp`, `src/core/managers/SessionManager.cpp`, `src/core/plugins/PluginManifest.cpp`, `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/core/hpc/memory/MemoryExporter.cpp`.
   - **Goal:** Replace remaining local-time `QDateTime::currentDateTime()` calls in logs, lockfiles, and exported artifacts with UTC ISO-8601 timestamps (`Qt::ISODateWithMs`) so multi-node cluster logs compare cleanly across timezones and DST boundaries.
 
-- [ ] **Replace unordered `QMap` lookups with `QHash` on hot paths**:
-  - **Target Paths:** `src/core/hpc/gdb/GdbRankCoordinator.{hpp,cpp}`, `src/core/hpc/dap/DapCoordinator.{hpp,cpp}`, `src/ui/views/ServerRackView.{hpp,cpp}`, `src/ui/views/RegisterView.{hpp,cpp}`, `src/ui/dialogs/graph/PointerGraphEvaluator.cpp`.
+- [x] **Replace unordered `QMap` lookups with `QHash` on hot paths** (`c4d5623`):
+  - **Target Paths:** `src/core/hpc/gdb/GdbRankCoordinator.{hpp,cpp}`, `src/core/hpc/dap/DapCoordinator.{hpp,cpp}`, `src/ui/views/mpi/ServerRackView.{hpp,cpp}`, `src/ui/views/memory/RegisterView.{hpp,cpp}`, `src/ui/dialogs/graph/PointerGraphEvaluator.cpp`.
   - **Goal:** Keep `QMap` only where sorted key iteration or `lowerBound`/`upperBound` range queries (such as address-to-line tables) are required; switch pure key-lookup caches to `QHash`.
 
-- [ ] **Apply C++23 `std::pair` / `std::clamp` / structured-binding cleanups**:
-  - **Target Paths:** `src/ui/views/Disassembly*.cpp`, `src/ui/dialogs/plotter/ArrayPlot*.cpp`, `src/ui/views/SourceCodeView*.cpp`, `src/core/binary/ElfBinaryInspector.cpp`.
+- [x] **Apply C++23 `std::pair` / `std::clamp` / structured-binding cleanups** (`3d373fb`):
+  - **Target Paths:** `src/ui/views/disassembly/Disassembly*.cpp`, `src/ui/dialogs/plotter/ArrayPlot*.cpp`, `src/ui/views/editor/SourceCodeView*.cpp`, `src/core/binary/ElfBinaryInspector.cpp`.
   - **Goal:** Replace legacy `qBound`/`qMin`/`qMax` and verbose `QPair` boilerplate with standard C++23 `std::clamp`, `std::min`/`std::max`, and structured bindings where types match directly.
 
-- [ ] **Align getter naming conventions (`API-5`) across Core and UI headers**:
+- [x] **Align getter naming conventions (`API-5`) across Core and UI headers** (`2c91936`):
   - **Target Paths:** `src/core/managers/ConfigManager.hpp`, `src/core/hpc/IBackendCoordinator.hpp`, `src/core/Version.hpp`, `src/ui/dialogs/project/ProjectWizard.hpp`.
   - **Goal:** Standardize Qt-idiomatic getter names (dropping redundant `get*` prefixes on new or internal C++ accessors while keeping frozen C99 ABI headers under `include/gridlock/plugin_api.h` untouched).
 
@@ -66,7 +65,7 @@
   - **Goal:** Run `./scripts/stress_soak.sh --mode all --ranks 8 --duration 3600` (and overnight soak) prior to tagging `v0.11.0`, verifying zero ASan/UBSan/TSan diagnostics, zero deadlocks, and bounded `VmHWM` peak RSS in `builddir-soak-logs/`.
 
 - [ ] **Decompose caution-tier files sitting at `790` to `799` lines to restore headroom below the `800`-line ceiling**:
-  - **Target Paths:** `src/ui/GdbConsoleWidget.cpp` (`799`), `src/ui/dialogs/preferences/PluginSettingsPage.cpp` (`799`), `src/core/plugins/PluginInstaller.cpp` (`799`), `src/ui/mainwindow/MainWindowPlugins.cpp` (`797`), `src/core/plugins/PluginHostBridge.cpp` (`797`), `tests/ui/test_ui_aux.cpp` (`799`), `tests/hpc/test_mi_parser.cpp` (`798`).
+  - **Target Paths:** `src/ui/widgets/console/GdbConsoleWidget.cpp` (`799`), `src/ui/dialogs/preferences/PluginSettingsPage.cpp` (`799`), `src/core/plugins/PluginInstaller.cpp` (`799`), `src/ui/mainwindow/MainWindowPlugins.cpp` (`797`), `src/core/plugins/PluginHostBridge.cpp` (`797`), `tests/ui/test_ui_aux.cpp` (`799`), `tests/hpc/test_mi_parser.cpp` (`798`).
   - **Goal:** Extract focused helper units where natural so future `v0.11.0` feature work does not collide with the `800`-line file cap.
 
 ---
@@ -78,12 +77,12 @@
 ### 4.1 Critical Findings (`4` Completed | `0` Open)
 
 - [x] **Light-theme inline variable ghost contrast (`< 4.5:1` WCAG AA)**:
-  - **Target Paths:** `src/ui/views/SourceCodeViewInteraction.cpp`, `src/ui/views/SourceCodeView.cpp`, `src/ui/views/SourceCodeView.hpp`.
+  - **Target Paths:** `src/ui/views/editor/SourceCodeViewInteraction.cpp`, `src/ui/views/editor/SourceCodeView.cpp`, `src/ui/views/editor/SourceCodeView.hpp`.
   - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Added `SourceCodeView::inlineGhostTextColor()` backed by `ThemeManager::paletteForTheme()` (`#4b5563` on light canvases, `#8b949e` on dark canvases, `>= 4.5:1` WCAG AA contrast) and viewport repaint on `reloadStyle()`.
 
 - [x] **`MpiDiagnosticsWidget` invisible rows 1-3 & clipped headers in Light Themes**:
-  - **Target Paths:** `src/ui/widgets/MpiDiagnosticsWidget.cpp`, `src/core/managers/ThemePalettes.cpp`, `src/core/managers/ThemeManager.cpp`.
+  - **Target Paths:** `src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp`, `src/core/managers/ThemePalettes.cpp`, `src/core/managers/ThemeManager.cpp`.
   - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Separated `QHeaderView` from `QHeaderView::section` in `getHighContrastLightQssOverlay()` so hidden vertical headers are no longer clamped to `max-height: 24px` (fixing row 1-3 paint clipping across all light themes), added explicit light `QTableView::item` padding/color, recomputed per-cell colors in `MpiDiagnosticsWidget::reloadStyle()`, and sized `PEER / TARGET` and `COMMUNICATOR` columns from `QFontMetrics` + padding.
 
@@ -100,7 +99,7 @@
 ### 4.2 Warning Findings (`6` Open)
 
 - [ ] **`PROJECT / SYMBOL` dock title truncation in Light Themes**:
-  - **Target Paths:** `src/ui/mainwindow/MainWindowDocks.cpp`, `src/ui/widgets/ProjectExplorerWidget.cpp`.
+  - **Target Paths:** `src/ui/mainwindow/MainWindowDocks.cpp`, `src/ui/widgets/explorer/ProjectExplorerWidget.cpp`.
   - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Tighten dock title-bar spacing or use a concise `PROJECT` label / `fontMetrics()` minimum width.
 
@@ -109,7 +108,7 @@
   - **Remediation:** Migrate inline QSS font sizes to `pt` for OS font-scale accessibility and route widget colors through `ThemeManager::paletteForTheme()`.
 
 - [ ] **CFG minimap overlap on bottom-right basic block in `DisassemblyView`**:
-  - **Target Paths:** `src/ui/views/DisassemblyAnalysis.cpp`, `src/ui/views/DisassemblyView.cpp`.
+  - **Target Paths:** `src/ui/views/disassembly/DisassemblyAnalysis.cpp`, `src/ui/views/disassembly/DisassemblyView.cpp`.
   - **Evidence:** `docs/screenshots/cfg_decompiler_split.png`.
   - **Remediation:** Add bottom-right scene padding equal to the minimap footprint (or a collapsible minimap toggle).
 
