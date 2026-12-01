@@ -4,21 +4,133 @@
  */
 
 #include "AboutDialog.hpp"
+#include "../../../core/Version.hpp"
 #include "ProjectDialogStyle.hpp"
 
 #include <QAbstractButton>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QGroupBox>
+#include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QLibraryInfo>
+#include <QMessageBox>
+#include <QPixmap>
+#include <QPushButton>
+#include <QSysInfo>
+#include <QTimer>
 #include <QVBoxLayout>
+#include <QtGlobal>
 
 namespace gridlock::ui {
 
+namespace {
+
+QString cppStandardLabel() {
+#if __cplusplus >= 202302L
+    return QStringLiteral("C++23");
+#elif __cplusplus >= 202002L
+    return QStringLiteral("C++20");
+#elif __cplusplus >= 201703L
+    return QStringLiteral("C++17");
+#else
+    return QStringLiteral("C++ (%1)").arg(__cplusplus);
+#endif
+}
+
+QString compilerLabel() {
+#if defined(__clang__)
+    return QStringLiteral("Clang %1").arg(QStringLiteral(__clang_version__));
+#elif defined(__GNUC__)
+    return QStringLiteral("GCC %1.%2.%3")
+        .arg(__GNUC__)
+        .arg(__GNUC_MINOR__)
+        .arg(__GNUC_PATCHLEVEL__);
+#else
+    return QStringLiteral("Unknown Compiler");
+#endif
+}
+
+QString compiledFeaturesLabel() {
+    QStringList features;
+#if defined(GRIDLOCK_HAS_QT_SQL) && GRIDLOCK_HAS_QT_SQL
+    features << QStringLiteral("SQL");
+#endif
+#if defined(GRIDLOCK_HAS_QT_SVG) && GRIDLOCK_HAS_QT_SVG
+    features << QStringLiteral("SVG");
+#endif
+#if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
+    features << QStringLiteral("QTermWidget");
+#endif
+    features << QStringLiteral("DWARF/ELF")
+             << QStringLiteral("OpenMP/OMPD")
+             << QStringLiteral("STAT Stack Trie");
+    return features.join(QStringLiteral(", "));
+}
+
+}  // namespace
+
+QString AboutDialog::buildSystemInfoMarkdown() {
+    const QString version = gridlock::core::Version::string();
+    const QString qtRuntime = QString::fromLatin1(qVersion());
+    const QString qtCompile = QStringLiteral(QT_VERSION_STR);
+    const QString buildType = QLibraryInfo::isDebugBuild() ? QStringLiteral("Debug") : QStringLiteral("Release");
+    const QString osArch = QStringLiteral("%1 (%2, %3 %4)")
+                               .arg(QSysInfo::prettyProductName(),
+                                    QSysInfo::currentCpuArchitecture(),
+                                    QSysInfo::kernelType(),
+                                    QSysInfo::kernelVersion());
+    const QString platform = QGuiApplication::platformName().isEmpty()
+                                 ? QStringLiteral("unknown")
+                                 : QGuiApplication::platformName();
+    return QStringLiteral(
+               "### GridLock System Information\n"
+               "- **GridLock Version:** v%1 (Plugin C99 ABI v1.0)\n"
+               "- **Qt Version:** %2 (built against %3, %4)\n"
+               "- **C++ Standard:** %5\n"
+               "- **Compiler:** %6\n"
+               "- **OS & Architecture:** %7\n"
+               "- **Windowing Platform:** %8\n"
+               "- **Compiled Features:** %9\n")
+        .arg(version, qtRuntime, qtCompile, buildType, cppStandardLabel(),
+             compilerLabel(), osArch, platform, compiledFeaturesLabel());
+}
+
+QString AboutDialog::buildSystemInfoHtml() {
+    const QString version = gridlock::core::Version::string();
+    const QString qtRuntime = QString::fromLatin1(qVersion());
+    const QString qtCompile = QStringLiteral(QT_VERSION_STR);
+    const QString buildType = QLibraryInfo::isDebugBuild() ? QStringLiteral("Debug") : QStringLiteral("Release");
+    const QString osArch = QStringLiteral("%1 (%2, %3 %4)")
+                               .arg(QSysInfo::prettyProductName().toHtmlEscaped(),
+                                    QSysInfo::currentCpuArchitecture().toHtmlEscaped(),
+                                    QSysInfo::kernelType().toHtmlEscaped(),
+                                    QSysInfo::kernelVersion().toHtmlEscaped());
+    const QString platform = (QGuiApplication::platformName().isEmpty()
+                                  ? QStringLiteral("unknown")
+                                  : QGuiApplication::platformName())
+                                 .toHtmlEscaped();
+    return QStringLiteral(
+               "<b>Build &amp; Runtime Environment:</b><ul>"
+               "<li><b>GridLock Version:</b> v%1 (Plugin C99 ABI v1.0)</li>"
+               "<li><b>Qt Version:</b> %2 (built against %3, %4)</li>"
+               "<li><b>C++ Standard:</b> %5</li>"
+               "<li><b>Compiler:</b> %6</li>"
+               "<li><b>OS &amp; Architecture:</b> %7</li>"
+               "<li><b>Windowing Platform:</b> %8</li>"
+               "<li><b>Compiled Features:</b> %9</li>"
+               "</ul>")
+        .arg(version.toHtmlEscaped(), qtRuntime.toHtmlEscaped(), qtCompile.toHtmlEscaped(),
+             buildType, cppStandardLabel().toHtmlEscaped(), compilerLabel().toHtmlEscaped(),
+             osArch, platform, compiledFeaturesLabel().toHtmlEscaped());
+}
+
 AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(QStringLiteral("About GridLock Workstation"));
-    setMinimumSize(440, 240);
-    resize(460, 260);
+    setMinimumSize(480, 340);
+    resize(520, 380);
     setStyleSheet(workstationDialogStyleSheet());
 
     auto* rootLayout = new QVBoxLayout(this);
@@ -30,11 +142,9 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     cardLayout->setContentsMargins(10, 12, 10, 10);
     cardLayout->setSpacing(6);
 
-    const QString appVer = QCoreApplication::applicationVersion().isEmpty()
-                               ? QStringLiteral("0.9.1")
-                               : QCoreApplication::applicationVersion();
+    const QString appVer = gridlock::core::Version::string();
     auto* versionLabel = new QLabel(
-        QStringLiteral("<b>Version:</b> %1 &nbsp;|&nbsp; <b>ABI:</b> x86_64 ELF64 / System V")
+        QStringLiteral("<b>Version:</b> v%1 &nbsp;|&nbsp; <b>ABI:</b> x86_64 ELF64 / System V")
             .arg(appVer),
         card);
     auto* summaryLabel = new QLabel(
@@ -43,10 +153,30 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
         card);
     summaryLabel->setWordWrap(true);
 
+    auto* envLabel = new QLabel(buildSystemInfoHtml(), card);
+    envLabel->setTextFormat(Qt::RichText);
+    envLabel->setWordWrap(true);
+    envLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
     cardLayout->addWidget(versionLabel);
     cardLayout->addWidget(summaryLabel);
+    cardLayout->addWidget(envLabel);
     cardLayout->addStretch(1);
     rootLayout->addWidget(card, 1);
+
+    auto* btnRow = new QHBoxLayout();
+    auto* copyBtn = new QPushButton(QStringLiteral("Copy System Info"), this);
+    copyBtn->setObjectName(QStringLiteral("aboutCopySystemInfoBtn"));
+    copyBtn->setFixedHeight(24);
+    connect(copyBtn, &QPushButton::clicked, this, [copyBtn]() {
+        if (QClipboard* cb = QGuiApplication::clipboard()) {
+            cb->setText(AboutDialog::buildSystemInfoMarkdown());
+        }
+        copyBtn->setText(QStringLiteral("Copied!"));
+        QTimer::singleShot(1500, copyBtn, [copyBtn]() {
+            copyBtn->setText(QStringLiteral("Copy System Info"));
+        });
+    });
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     for (QAbstractButton* btn : buttons->buttons()) {
@@ -54,7 +184,49 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     }
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    rootLayout->addWidget(buttons);
+    btnRow->addWidget(copyBtn);
+    btnRow->addStretch(1);
+    btnRow->addWidget(buttons);
+    rootLayout->addLayout(btnRow);
+}
+
+void AboutDialog::execAboutDialog(QWidget* parent) {
+    const QString versionTag = QStringLiteral("v") + gridlock::core::Version::string();
+    QMessageBox msgBox(parent);
+    msgBox.setWindowTitle(QStringLiteral("About GridLock"));
+    msgBox.setIconPixmap(QPixmap(QStringLiteral(":/icon.png"))
+                             .scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    msgBox.setTextFormat(Qt::RichText);
+    msgBox.setText(QStringLiteral(
+                       "<b>GridLock IDE %1</b><br><br>A high-performance graphical debugger for MPI applications.<br><br>"
+                       "<a href=\"https://github.com/bnorthern42/GridLock\">GridLock on GitHub</a><br><br>"
+                       "%2"
+                       "<b>Acknowledgments &amp; Attributions:</b><ul>"
+                       "<li><a href=\"https://www.gnu.org/software/ddd/\">GNU DDD</a>: For pioneering visual data display in debugging.</li>"
+                       "<li><a href=\"https://www.kdbg.org/\">KDbg</a>: For early inspiration on KDE/Qt-based GDB frontend wrappers.</li>"
+                       "<li><a href=\"https://www.gdbgui.com/\">gdbgui</a>: For demonstrating the power of browser-based debug visualization, which inspired our native DifferentialGrid.</li>"
+                       "<li><a href=\"https://zealdocs.org/\">Zeal</a>: For the open-source .docset standard and offline documentation workflows that power our Reference Manual.</li>"
+                       "</ul><br>Special thanks to the <b>Spack</b>, <b>SLURM</b>, and <b>OpenMPI</b> communities for the tools that power our HPC environments.")
+                       .arg(versionTag, buildSystemInfoHtml()));
+    msgBox.setTextInteractionFlags(Qt::TextBrowserInteraction);
+    msgBox.addButton(QMessageBox::Ok);
+    if (auto* btnBox = msgBox.findChild<QDialogButtonBox*>()) {
+        if (auto* btnLay = qobject_cast<QHBoxLayout*>(btnBox->layout())) {
+            auto* copyBtn = new QPushButton(QStringLiteral("Copy System Info"), &msgBox);
+            copyBtn->setObjectName(QStringLiteral("aboutCopySystemInfoBtn"));
+            connect(copyBtn, &QPushButton::clicked, &msgBox, [copyBtn]() {
+                if (QClipboard* cb = QGuiApplication::clipboard()) {
+                    cb->setText(AboutDialog::buildSystemInfoMarkdown());
+                }
+                copyBtn->setText(QStringLiteral("Copied!"));
+                QTimer::singleShot(1500, copyBtn, [copyBtn]() {
+                    copyBtn->setText(QStringLiteral("Copy System Info"));
+                });
+            });
+            btnLay->insertWidget(0, copyBtn);
+        }
+    }
+    msgBox.exec();
 }
 
 }  // namespace gridlock::ui

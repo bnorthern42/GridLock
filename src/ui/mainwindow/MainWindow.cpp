@@ -53,6 +53,7 @@
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../EditorTabManager.hpp"
+#include "../dialogs/project/AboutDialog.hpp"
 #include "../dialogs/project/ProjectSettingsDialog.hpp"
 #include "../dialogs/project/ProjectWizard.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -689,23 +690,7 @@ void MainWindow::setupMenu() {
     QAction* aboutAction = helpMenu->addAction("About GridLock");
     aboutAction->setObjectName(QStringLiteral("actionAboutGridLock"));
     connect(aboutAction, &QAction::triggered, this, [this]() {
-        const QString versionTag = QStringLiteral("v") + gridlock::core::Version::string();
-
-        QMessageBox msgBox(this);
-        msgBox.setWindowTitle("About GridLock");
-        msgBox.setIconPixmap(QPixmap(":/icon.png").scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-        msgBox.setTextFormat(Qt::RichText);
-        msgBox.setText(QString(
-            "<b>GridLock IDE %1</b><br><br>A high-performance graphical debugger for MPI applications.<br><br>"
-            "<a href=\"https://github.com/bnorthern42/GridLock\">GridLock on GitHub</a><br><br>"
-            "<b>Acknowledgments & Attributions:</b><ul>"
-            "<li><a href=\"https://www.gnu.org/software/ddd/\">GNU DDD</a>: For pioneering visual data display in debugging.</li>"
-            "<li><a href=\"https://www.kdbg.org/\">KDbg</a>: For early inspiration on KDE/Qt-based GDB frontend wrappers.</li>"
-            "<li><a href=\"https://www.gdbgui.com/\">gdbgui</a>: For demonstrating the power of browser-based debug visualization, which inspired our native DifferentialGrid.</li>"
-            "<li><a href=\"https://zealdocs.org/\">Zeal</a>: For the open-source .docset standard and offline documentation workflows that power our Reference Manual.</li>"
-            "</ul><br>Special thanks to the <b>Spack</b>, <b>SLURM</b>, and <b>OpenMPI</b> communities for the tools that power our HPC environments.").arg(versionTag));
-        msgBox.setTextInteractionFlags(Qt::TextBrowserInteraction);
-        msgBox.exec();
+        AboutDialog::execAboutDialog(this);
     });
 }
 

@@ -21,6 +21,15 @@ public:
      * @param parent Optional parent widget.
      */
     explicit AboutDialog(QWidget* parent = nullptr);
+
+    /** @brief Returns structured Markdown system, Qt, compiler, and feature metadata for bug reports. */
+    static QString buildSystemInfoMarkdown();
+
+    /** @brief Returns formatted HTML Build & Runtime Environment metadata for About dialogs. */
+    static QString buildSystemInfoHtml();
+
+    /** @brief Displays the modal About GridLock dialog with Acknowledgments and Copy System Info. */
+    static void execAboutDialog(QWidget* parent);
 };
 
 }  // namespace gridlock::ui

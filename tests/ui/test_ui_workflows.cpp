@@ -554,11 +554,13 @@ void TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache() {
         if (!box) return;
         sawAboutBox = true;
         aboutText = box->text();
+        if (auto* copyBtn = box->findChild<QPushButton*>(QStringLiteral("aboutCopySystemInfoBtn"))) copyBtn->click();
         box->accept();
     });
     aboutAct->trigger();
-    QVERIFY(sawAboutBox);
-    QVERIFY(aboutText.contains(gridlock::core::Version::string()));
+    QVERIFY(sawAboutBox && aboutText.contains(gridlock::core::Version::string()) && aboutText.contains(QString::fromLatin1(qVersion())) && aboutText.contains(QStringLiteral(QT_VERSION_STR)) && aboutText.contains(QStringLiteral("C++")) && aboutText.contains(QGuiApplication::platformName()));
+    const QString clip = QGuiApplication::clipboard() ? QGuiApplication::clipboard()->text() : QString();
+    QVERIFY(clip.contains(gridlock::core::Version::string()) && clip.contains(QString::fromLatin1(qVersion())) && clip.contains(QStringLiteral(QT_VERSION_STR)) && clip.contains(QStringLiteral("C++")) && clip.contains(QGuiApplication::platformName()));
     QVERIFY2(aboutTimer.elapsed() < 1500, qPrintable(QStringLiteral("About dialog took %1 ms").arg(aboutTimer.elapsed())));
 
     // 4. ensureTargetBinaryCompiledAsync() compiles via async QProcess and invokes completion callback.
