@@ -335,13 +335,15 @@ void BuildDiagnosticsDockWidget::applyFilter() {
 }
 
 void BuildDiagnosticsDockWidget::reloadStyle() {
-  const auto pal = core::ThemeManager::instance().paletteForTheme(core::ThemeManager::instance().activeThemeId());
+  const auto pal = core::ThemeManager::activePalette();
+  const QString uiStack = core::ThemeManager::uiFontCssStack();
+  const QString codeStack = core::ThemeManager::codeFontCssStack();
   setStyleSheet(QStringLiteral(
-                    "QWidget#BuildDiagnosticsDock { background: %1; color: %2; font-size: 9pt; }"
-                    " QTableWidget#buildDiagnosticsTable { background: %1; color: %2; border: 1px solid %3; gridline-color: %3; font-size: 9pt; }"
-                    " QHeaderView::section { background: %4; color: %2; border: 1px solid %3; padding: 3px 6px; font-size: 9pt; font-weight: 600; }"
-                    " QPlainTextEdit#buildRawLogView { background: %1; color: %2; border: 1px solid %3; font-family: 'JetBrains Mono', monospace; font-size: 9pt; }")
-                    .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex));
+                    "QWidget#BuildDiagnosticsDock { background: %1; color: %2; font-family: %5; font-size: 9.5pt; }"
+                    " QTableWidget#buildDiagnosticsTable { background: %1; color: %2; border: 1px solid %3; gridline-color: %3; font-family: %5; font-size: 9.5pt; }"
+                    " QHeaderView::section { background: %4; color: %2; border: 1px solid %3; padding: 3px 6px; font-family: %5; font-size: 9pt; font-weight: 600; }"
+                    " QPlainTextEdit#buildRawLogView { background: %1; color: %2; border: 1px solid %3; font-family: %6; font-size: 9pt; }")
+                    .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, codeStack));
 }
 
 }  // namespace gridlock::ui

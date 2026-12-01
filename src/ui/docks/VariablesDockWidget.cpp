@@ -151,15 +151,16 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
 
 void VariablesDockWidget::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
     if (QWidget* headerBar = findChild<QWidget*>(QStringLiteral("variablesHeaderBar"))) {
         headerBar->setStyleSheet(QStringLiteral(
-            "#variablesHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#variablesHeaderBar QLabel { color: %3; font-size: 8.5pt; font-weight: 600; }"
-            "QComboBox#variablesRankSelector { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-size: 8.5pt; }"
+            "#variablesHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %7; }"
+            "#variablesHeaderBar QLabel { color: %3; font-family: %7; font-size: 9pt; font-weight: 600; }"
+            "QComboBox#variablesRankSelector { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-family: %7; font-size: 9pt; }"
             "QComboBox#variablesRankSelector QAbstractItemView { background-color: %4; color: %3; selection-background-color: %5; selection-color: %6; border: 1px solid %2; }"
-            "QLineEdit#variableSearchEdit { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-size: 8.5pt; }")
+            "QLineEdit#variableSearchEdit { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-family: %7; font-size: 9pt; }")
                                      .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex,
-                                          pal.accentHex, pal.accentTextHex));
+                                          pal.accentHex, pal.accentTextHex, uiStack));
     }
     if (m_rankSelector) {
         QPalette cp = m_rankSelector->palette();
@@ -169,6 +170,10 @@ void VariablesDockWidget::reloadStyle() {
         cp.setColor(QPalette::Text, QColor(pal.textHex));
         cp.setColor(QPalette::WindowText, QColor(pal.textHex));
         m_rankSelector->setPalette(cp);
+    }
+    if (m_variablesTree) {
+        m_variablesTree->setFont(gridlock::core::ThemeManager::uiFont(9.5));
+        if (m_variablesTree->viewport()) m_variablesTree->viewport()->update();
     }
 }
 
@@ -466,7 +471,7 @@ QDialog* VariablesDockWidget::inspectFullValue(const QString& title, const QStri
         auto* v = new QVBoxLayout(dlg); v->setContentsMargins(10, 10, 10, 10); v->setSpacing(8);
         auto* te = new QPlainTextEdit(dlg); te->setObjectName(QStringLiteral("fullValueInspectorTextEdit"));
         te->setReadOnly(true); te->setWordWrapMode(QTextOption::WrapAnywhere);
-        QFont mf(QStringLiteral("JetBrains Mono"), 10); mf.setStyleHint(QFont::Monospace); te->setFont(mf);
+        te->setFont(gridlock::core::ThemeManager::codeFont());
         v->addWidget(te, 1);
         auto* hb = new QHBoxLayout(); hb->addStretch(1);
         auto* copyBtn = new QPushButton(tr("Copy to Clipboard"), dlg); copyBtn->setObjectName(QStringLiteral("fullValueInspectorCopyBtn"));

@@ -24,6 +24,42 @@
 namespace gridlock::ui::prefs_detail {
 
 /**
+ * @brief Returns a deduplicated list of curated and installed proportional UI sans font families.
+ */
+inline QStringList discoverUiSansFontFamilies() {
+    QStringList families = {
+        QStringLiteral("Inter"),
+        QStringLiteral("Noto Sans"),
+        QStringLiteral("Cantarell"),
+        QStringLiteral("Ubuntu"),
+        QStringLiteral("Adwaita Sans"),
+        QStringLiteral("DejaVu Sans"),
+        QStringLiteral("Liberation Sans"),
+        QStringLiteral("Roboto"),
+        QStringLiteral("IBM Plex Sans"),
+        QStringLiteral("Source Sans 3"),
+    };
+    const QString defaultUi = gridlock::core::ThemeManager::defaultUiFontFamily();
+    if (!defaultUi.isEmpty() && !families.contains(defaultUi, Qt::CaseInsensitive)) {
+        families.prepend(defaultUi);
+    }
+    const QStringList sysFamilies = QFontDatabase::families();
+    for (const QString& fam : sysFamilies) {
+        if (QFontDatabase::isFixedPitch(fam)) continue;
+        const bool isSans = fam.contains(QStringLiteral("Sans"), Qt::CaseInsensitive) ||
+                            fam.contains(QStringLiteral("Inter"), Qt::CaseInsensitive) ||
+                            fam.contains(QStringLiteral("Cantarell"), Qt::CaseInsensitive) ||
+                            fam.contains(QStringLiteral("Ubuntu"), Qt::CaseInsensitive) ||
+                            fam.contains(QStringLiteral("Roboto"), Qt::CaseInsensitive) ||
+                            fam.contains(QStringLiteral("Segoe"), Qt::CaseInsensitive);
+        if (isSans && !families.contains(fam, Qt::CaseInsensitive)) {
+            families.append(fam);
+        }
+    }
+    return families;
+}
+
+/**
  * @brief Returns a deduplicated list of 16+ curated and system-installed monospace font families.
  */
 inline QStringList discoverMonospaceFontFamilies() {

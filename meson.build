@@ -214,7 +214,8 @@ gridlock_plugins_dep = declare_dependency(
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget
 ui_src_files = [
   'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp',
-  'src/ui/mainwindow/MainWindowToolbar.cpp', 'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp',
+  'src/ui/mainwindow/MainWindowToolbar.cpp', 'src/ui/mainwindow/MainWindowToolbarLayout.cpp',
+  'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp',
   'src/ui/mainwindow/MainWindowCohesion.cpp', 'src/ui/mainwindow/MainWindowPerspectives.cpp',
   'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
@@ -403,6 +404,7 @@ gridlock_ui_tests = executable('gridlock_ui_tests',
     'tests/ui/test_ui_splits.cpp', 'tests/ui/test_ui_docks_dialogs.cpp', 'tests/ui/test_ui_showcase.cpp',
     'tests/ui/test_ui_terminal_tabs.cpp', 'tests/ui/test_ui_code_folding.cpp',
     'tests/ui/test_ui_launch_configs.cpp', 'tests/ui/test_ui_build_diagnostics.cpp',
+    'tests/ui/test_ui_workstation_polish.cpp',
   ],
   qt6.compile_moc(headers : ['tests/ui/test_ui.hpp'], dependencies : qt6_dep),
   compiled_resources,

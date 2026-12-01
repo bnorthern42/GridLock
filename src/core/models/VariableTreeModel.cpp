@@ -19,6 +19,7 @@
 
 #include "../hpc/IBackendCoordinator.hpp"
 #include "../hpc/gdb/GdbMiParser.hpp"
+#include "../managers/ThemeManager.hpp"
 #include "VariableFormatters.hpp"
 
 namespace gridlock {
@@ -128,9 +129,7 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
         if (index.column() == 2) return node->type;
     } else if (role == Qt::FontRole) {
         if (index.column() == 1 || index.column() == 2) {
-            QFont font("JetBrains Mono");
-            font.setStyleHint(QFont::Monospace);
-            return font;
+            return core::ThemeManager::codeFont();
         }
     } else if (role == Qt::TextAlignmentRole) {
         if (index.column() == 2) return QVariant(Qt::AlignRight | Qt::AlignVCenter);

@@ -440,26 +440,27 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
  */
 void CallStackDockWidget::reloadStyle() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
 
-  // Style header bar, thread combobox, call-stack table, and section headers with >= 9pt fonts.
+  // Style header bar, thread combobox, call-stack table, and section headers with proportional UI sans >= 9pt.
   setStyleSheet(QStringLiteral(
-      "#callStackHeaderBar { background-color: %1; border-bottom: 1px solid %2; } "
-      "#callStackHeaderBar QLabel { color: %3; font-size: 9pt; font-weight: 600; background: transparent; } "
+      "#callStackHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %8; } "
+      "#callStackHeaderBar QLabel { color: %3; font-family: %8; font-size: 9pt; font-weight: 600; background: transparent; } "
       "QComboBox#threadSelectorCombo { background-color: %4; color: %3; border: 1px solid %2; "
-      "border-radius: 3px; padding: 0px 6px; min-height: 20px; max-height: 22px; font-size: 9pt; } "
+      "border-radius: 3px; padding: 0px 6px; min-height: 20px; max-height: 22px; font-family: %8; font-size: 9pt; } "
       "QComboBox#threadSelectorCombo:focus { border: 1px solid %5; } "
       "QTableWidget#callStackTable, QTreeWidget#mergedCallStackTree { background-color: %4; alternate-background-color: %6; "
-      "color: %3; gridline-color: %2; border: none; font-family: 'JetBrains Mono', monospace; font-size: 9pt; } "
+      "color: %3; gridline-color: %2; border: none; font-family: %8; font-size: 9.5pt; } "
       "QTableWidget#callStackTable::item:selected, QTreeWidget#mergedCallStackTree::item:selected { background-color: %5; color: %7; } "
       "QToolButton#callStackModeSingleBtn, QToolButton#callStackModeMergedBtn { background-color: %4; color: %3; "
-      "border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-size: 8.5pt; font-weight: 600; } "
+      "border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-family: %8; font-size: 9pt; font-weight: 600; text-transform: none; } "
       "QToolButton#callStackModeSingleBtn:checked, QToolButton#callStackModeMergedBtn:checked { background-color: %5; color: %7; border-color: %5; } "
-      "QCheckBox#callStackGroupSymbolCheck, QCheckBox#callStackCollapseOmpCheck { color: %3; font-size: 8.5pt; background: transparent; } "
+      "QCheckBox#callStackGroupSymbolCheck, QCheckBox#callStackCollapseOmpCheck { color: %3; font-family: %8; font-size: 9pt; background: transparent; } "
       "QHeaderView::section { background-color: %1; color: %3; border: none; "
       "border-right: 1px solid %2; border-bottom: 1px solid %2; padding: 3px 6px; "
-      "font-size: 9pt; font-weight: 600; }")
+      "font-family: %8; font-size: 9pt; font-weight: 600; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
-           pal.altRowHex, pal.accentTextHex));
+           pal.altRowHex, pal.accentTextHex, uiStack));
 
   refreshActiveRowHighlight();
   rebuildMergedTree();

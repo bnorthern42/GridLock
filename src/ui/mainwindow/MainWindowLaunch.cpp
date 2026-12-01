@@ -9,7 +9,9 @@
 
 #include <QComboBox>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QLayout>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -63,6 +65,16 @@ public:
 private:
     int m_width;
 };
+/** @brief Returns true when @p workspacePath persists at least one explicit `[[launch_config]]` entry. */
+bool hasExplicitWorkspaceLaunchConfigs(const QString& workspacePath) {
+    const QString wsClean = workspacePath.trimmed();
+    if (wsClean.isEmpty()) return false;
+    QFile f(QDir(wsClean).filePath(QStringLiteral(".gridlock/settings.toml")));
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+    const QString text = QString::fromUtf8(f.readAll());
+    return text.contains(QStringLiteral("[[launch_config]]"));
+}
+
 }  // namespace
 
 QComboBox* createCompactToolbarComboBox(QWidget* parent, int width) { return new CompactToolbarComboBox(width, parent); }
@@ -101,18 +113,34 @@ void MainWindow::refreshLaunchConfigSelector() {
     const QString ws = !m_activeWorkspaceDir.isEmpty()
                            ? m_activeWorkspaceDir
                            : gridlock::core::ConfigManager::instance().workspacePath();
-    auto& lcm = gridlock::core::LaunchConfigManager::instance();
-    const auto configs = lcm.loadForWorkspace(ws);
-    const QString activeId = lcm.activeConfigId(ws);
-    const QSignalBlocker blocker(m_launchConfigSelector);
-    m_launchConfigSelector->clear();
-    int activeIdx = 0;
-    for (int i = 0; i < configs.size(); ++i) {
-        m_launchConfigSelector->addItem(configs.at(i).name, configs.at(i).id);
-        if (configs.at(i).id == activeId) activeIdx = i;
+    const bool hasExplicit = hasExplicitWorkspaceLaunchConfigs(ws);
+    auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+    const bool onToolbar = !mainTb || !m_launchConfigSelectorAct || mainTb->actions().contains(m_launchConfigSelectorAct);
+    const bool shouldShow = hasExplicit && onToolbar;
+    {
+        const QSignalBlocker blocker(m_launchConfigSelector);
+        m_launchConfigSelector->clear();
+        if (hasExplicit) {
+            auto& lcm = gridlock::core::LaunchConfigManager::instance();
+            const auto configs = lcm.loadForWorkspace(ws);
+            const QString activeId = lcm.activeConfigId(ws);
+            int activeIdx = 0;
+            for (int i = 0; i < configs.size(); ++i) {
+                m_launchConfigSelector->addItem(configs.at(i).name, configs.at(i).id);
+                if (configs.at(i).id == activeId) activeIdx = i;
+            }
+            m_launchConfigSelector->addItem(tr("Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
+            if (m_launchConfigSelector->count() > 1) m_launchConfigSelector->setCurrentIndex(activeIdx);
+        } else {
+            m_launchConfigSelector->addItem(tr("Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
+        }
     }
-    m_launchConfigSelector->addItem(tr("Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
-    if (m_launchConfigSelector->count() > 1) m_launchConfigSelector->setCurrentIndex(activeIdx);
+    if (m_launchConfigSelectorAct) m_launchConfigSelectorAct->setVisible(shouldShow);
+    m_launchConfigSelector->setVisible(shouldShow);
+    if (mainTb && mainTb->layout()) {
+        mainTb->layout()->invalidate();
+        mainTb->layout()->activate();
+    }
 }
 
 void MainWindow::openLaunchConfigurationsDialog() {

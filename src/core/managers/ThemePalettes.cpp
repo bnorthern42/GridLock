@@ -30,17 +30,17 @@ QString getHighContrastLightQssOverlay() {
         "    font-size: 9pt; font-weight: 600; text-transform: uppercase;\n"
         "}\n"
         "QTabWidget::pane, QTabWidget#EditorTabManager::pane { border: 0px; background: #ffffff; }\n"
-        "QTabBar { background: #eaeef2; }\n"
+        "QTabBar { background: #eaeef2; font-size: 9pt; }\n"
         "QTabBar::tab {\n"
         "    background: #eaeef2; color: #57606a; padding: 4px 10px; height: 26px;\n"
         "    min-height: 22px; max-height: 26px; border-right: 1px solid #d0d7de;\n"
-        "    border-bottom: 1px solid #d0d7de; font-size: 8.5pt; font-weight: 600;\n"
+        "    border-bottom: 1px solid #d0d7de; font-size: 9pt; font-weight: 600; text-transform: none;\n"
         "}\n"
         "QTabBar::tab:selected { background: #ffffff; color: #1f2328; border-bottom: 2px solid #0969da; }\n"
         "QPushButton, QToolButton, QToolBar QToolButton {\n"
         "    height: 22px; min-height: 20px; max-height: 24px; padding: 1px 8px;\n"
         "    background-color: #f6f8fa; border: 1px solid #d0d7de; border-radius: 3px;\n"
-        "    color: #1f2328; font-size: 9pt; font-weight: 600;\n"
+        "    color: #1f2328; font-size: 9.5pt; font-weight: 600; text-transform: none;\n"
         "}\n"
         "QToolButton[popupMode=\"1\"], QToolBar QToolButton[popupMode=\"1\"] { padding-right: 22px; }\n"
         "QToolButton::menu-button, QToolBar QToolButton::menu-button { width: 18px; border-left: 1px solid #d0d7de; subcontrol-origin: padding; subcontrol-position: top right; }\n"
@@ -68,18 +68,14 @@ QString getHighContrastLightQssOverlay() {
         "QTextEdit, QPlainTextEdit, QTextBrowser, QListWidget, #cutterHexDumpEdit {\n"
         "    border: none; background: #ffffff; color: #1f2328;\n"
         "}\n"
-        "QTreeView, QTableView, QTableWidget, #cutterRegisterTable, #symbolsTable, #stringsTable, #mpiNetworkLogTable {\n"
-        "    font-family: 'JetBrains Mono', 'Fira Code', 'Monospace', monospace;\n"
+        "QTreeView, QTableView, QTableWidget, #symbolsTable, #stringsTable, #mpiNetworkLogTable {\n"
         "    background: #ffffff; alternate-background-color: #f6f8fa; color: #1f2328;\n"
         "    border: none; gridline-color: #d0d7de; selection-background-color: #ddf4ff; selection-color: #0969da;\n"
+        "    font-size: 9.5pt;\n"
         "}\n"
         "QTreeView::item, QTableView::item, QTableWidget::item { padding: 1px 4px; min-height: 18px; color: #1f2328; }\n"
-        "#ProjectExplorerWidget QTreeView, #ProjectExplorerDock QTreeView {\n"
-        "    font-family: 'Inter', 'Noto Sans', sans-serif;\n"
-        "}\n"
         "QHeaderView, QHeaderView:vertical, QHeaderView:horizontal { background-color: #eaeef2; border: none; }\n"
         "QHeaderView::section, QTableCornerButton::section {\n"
-        "    font-family: 'Inter', sans-serif;\n"
         "    background-color: #eaeef2; color: #1f2328; border-right: 1px solid #d0d7de; border-bottom: 1px solid #d0d7de;\n"
         "    padding: 2px 6px; height: 22px; min-height: 22px; max-height: 24px; font-size: 9pt; font-weight: 600;\n"
         "}\n"
@@ -115,11 +111,11 @@ QString getHighDensityQssOverlay(bool isDark) {
         "}\n"
         "QTabWidget::pane { border: 0px; margin: 0px; padding: 0px; background: #16181d; }\n"
         "QTabWidget#EditorTabManager::pane { border: 0px; margin: 0px; padding: 0px; background: #16181d; }\n"
-        "QTabBar { background: #181a1f; }\n"
+        "QTabBar { background: #181a1f; font-size: 9pt; }\n"
         "QTabBar::tab {\n"
         "    background: #181a1f; color: #abb2bf; padding: 4px 10px; height: 26px;\n"
         "    min-height: 22px; max-height: 26px; margin: 0px; border-right: 1px solid #282c34;\n"
-        "    border-bottom: 1px solid #2c313a; font-size: 8.5pt; font-weight: 600; text-transform: uppercase;\n"
+        "    border-bottom: 1px solid #2c313a; font-size: 9pt; font-weight: 600; text-transform: none;\n"
         "}\n"
         "QTabBar::tab:selected {\n"
         "    background: #21252b; color: #ffffff; border-bottom: 2px solid #528bff;\n"
@@ -127,7 +123,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QPushButton, QPushButton:disabled, QPushButton:flat:disabled {\n"
         "    height: 22px; min-height: 20px; max-height: 24px; padding: 1px 8px; margin: 0px;\n"
         "    background: #252932; border: 1px solid #323844; border-radius: 3px;\n"
-        "    color: #d7dae0; font-size: 9pt; font-weight: 600;\n"
+        "    color: #d7dae0; font-size: 9.5pt; font-weight: 600; text-transform: none;\n"
         "}\n"
         "QPushButton:hover:enabled {\n"
         "    background: #2c323d; border: 1px solid #3e4452; color: #ffffff;\n"
@@ -153,13 +149,10 @@ QString getHighDensityQssOverlay(bool isDark) {
         "    border: none; border-radius: 0px; padding: 0px; background: #16181d; color: #d7dae0;\n"
         "}\n"
         "QTreeView, QTableView, QTableWidget {\n"
-        "    font-family: 'JetBrains Mono', 'Fira Code', 'Monospace', monospace;\n"
         "    background: #16181d; alternate-background-color: #181b20; color: #d7dae0;\n"
         "    border: none; padding: 0px; gridline-color: #282c34;\n"
         "    selection-background-color: #264f78; selection-color: #ffffff;\n"
-        "}\n"
-        "#ProjectExplorerWidget QTreeView, #ProjectExplorerDock QTreeView {\n"
-        "    font-family: 'Inter', 'Noto Sans', sans-serif;\n"
+        "    font-size: 9.5pt;\n"
         "}\n"
         "QTreeView::item, QTableView::item { padding: 1px 4px; min-height: 18px; }\n"
         "QTreeView::item:selected, QTableView::item:selected, QTableWidget::item:selected {\n"
@@ -169,7 +162,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "    background-color: #16181d; border: none;\n"
         "}\n"
         "QHeaderView::section {\n"
-        "    font-family: 'Inter', sans-serif; background-color: #21252b; color: #abb2bf;\n"
+        "    background-color: #21252b; color: #abb2bf;\n"
         "    padding: 2px 6px; height: 22px; min-height: 22px; max-height: 24px;\n"
         "    border: 0px; border-right: 1px solid #2c313a; border-bottom: 1px solid #2c313a;\n"
         "    font-size: 9pt; font-weight: 600;\n"
@@ -193,7 +186,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QToolButton, QToolBar QToolButton {\n"
         "    height: 24px; min-height: 24px; max-height: 24px; padding: 0px 10px; margin: 0px;\n"
         "    background: #252932; border: 1px solid #323844; border-radius: 4px;\n"
-        "    color: #d7dae0; font-size: 9pt; font-weight: 600;\n"
+        "    color: #d7dae0; font-size: 9.5pt; font-weight: 600; text-transform: none;\n"
         "}\n"
         "QToolButton[popupMode=\"1\"], QToolBar QToolButton[popupMode=\"1\"] { padding-right: 22px; }\n"
         "QToolButton::menu-button, QToolBar QToolButton::menu-button { width: 18px; border-left: 1px solid #323844; subcontrol-origin: padding; subcontrol-position: top right; }\n"
@@ -256,8 +249,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "}\n"
         "#cutterHexDumpEdit { background: #16181d; border: none; border-top: 1px solid #282c34; }\n"
         "#cutterRegisterTable, #symbolsTable, #stringsTable, #mpiNetworkLogTable {\n"
-        "    background: #181a1f; border: none;\n"
-        "    font-family: 'JetBrains Mono', 'Fira Code', 'Monospace', monospace; font-size: 9pt;\n"
+        "    background: #181a1f; border: none; font-size: 9pt;\n"
         "}\n"
         "#AddressNavToolbar {\n"
         "    background: #141619; border-bottom: 1px solid #282c34;\n"
@@ -336,11 +328,13 @@ void applyApplicationPalette(const ThemeManager::ThemePalette& tp) {
 }
 
 QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFontSize,
-                                   const QString& uiFontFamily, const QString& themeId) {
+                                   const QString& uiFontStack, const QString& codeFontStack,
+                                   const QString& themeId) {
     QString overlay = getHighDensityQssOverlay(isDark);
     const int clampedPt = std::clamp(uiFontSize, 9, 32);
     if (uiFontSize > 11) {
         overlay.replace(QStringLiteral("font-size: 9pt;"), QStringLiteral("font-size: %1pt;").arg(clampedPt));
+        overlay.replace(QStringLiteral("font-size: 9.5pt;"), QStringLiteral("font-size: %1pt;").arg(clampedPt));
         overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg(std::max(24, clampedPt + 14)));
     }
 
@@ -373,16 +367,45 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                        .arg(sw[3], selFg);
     }
 
-    if (!uiFontFamily.trimmed().isEmpty()) {
-        const int bodyPt = (uiFontSize > 11) ? clampedPt : 9;
-        const int menuPt = std::max(10, bodyPt);
-        overlay += QStringLiteral("\nQMenuBar, QMenu { font-family: '%1'; font-size: %2pt; }\nQLabel, QPushButton, QComboBox, QLineEdit, QSpinBox { font-family: '%1'; font-size: %3pt; }\n")
-                       .arg(uiFontFamily.trimmed()).arg(menuPt).arg(bodyPt);
-    }
+    const QString effUiStack = uiFontStack.trimmed().isEmpty() ? ThemeManager::uiFontCssStack() : uiFontStack.trimmed();
+    const QString effCodeStack = codeFontStack.trimmed().isEmpty() ? ThemeManager::codeFontCssStack() : codeFontStack.trimmed();
+    const qreal densePt = (uiFontSize > 11) ? static_cast<qreal>(clampedPt) : 9.5;
+    const int bodyPt = (uiFontSize > 11) ? clampedPt : std::max(9, clampedPt);
+    const int menuPt = std::max(10, bodyPt);
+    // Two-tier workstation typography: proportional UI sans for all chrome, tables, trees, tabs, and status bar;
+    // monospace code font strictly for code/disassembly/hex/registers/terminals/raw build log.
+    overlay += QStringLiteral(
+                   "\nQWidget, QMainWindow, QDialog, QWizard, QDockWidget, QStatusBar, QTabBar, QTabBar::tab, "
+                   "QTreeView, QTableView, QTableWidget, QHeaderView::section, QLabel, QCheckBox, QRadioButton, "
+                   "QLineEdit, QComboBox, QSpinBox, QPushButton, QToolButton { font-family: %1; }\n"
+                   "QStatusBar, QTabBar, QTabBar::tab, QTreeView, QTableView, QTableWidget { font-size: %2pt; }\n"
+                   "QMenuBar, QMenu { font-family: %1; font-size: %3pt; }\n"
+                   "QLabel, QPushButton, QToolButton, QComboBox, QLineEdit, QSpinBox { font-family: %1; font-size: %4pt; }\n"
+                   "QPushButton, QToolButton, QTabBar::tab { text-transform: none; }\n"
+                   "QPlainTextEdit#buildRawLogView, QPlainTextEdit#gdbConsoleViewport, QTextEdit#cutterHexDumpEdit, "
+                   "QTableWidget#cutterRegisterTable, gridlock--ui--TerminalDockWidget, gridlock--ui--TerminalSessionContainer, "
+                   "#TerminalDock, QTermWidget, QTermWidget QWidget, QPlainTextEdit#fallbackTerminalView { font-family: %5; }\n")
+                   .arg(effUiStack)
+                   .arg(densePt, 0, 'f', 1)
+                   .arg(menuPt)
+                   .arg(bodyPt)
+                   .arg(effCodeStack);
+
     QString sanitizedBase = baseQss;
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {
-        sanitizedBase.replace(QStringLiteral("font-size: %1px").arg(subPx), QStringLiteral("font-size: 9pt"), Qt::CaseInsensitive);
+        sanitizedBase.replace(QStringLiteral("font-size: %1px").arg(subPx), QStringLiteral("font-size: 9.5pt"), Qt::CaseInsensitive);
     }
+    // Strip qt_material's fixed pixel line-height, forced uppercase transforms, and hardcoded Roboto universal rule
+    // so the two-tier proportional UI sans stack and natural vertical font metrics govern workstation chrome.
+    static const QRegularExpression kStripLineHeightRe(
+        QStringLiteral("line-height:\\s*\\d+(?:\\.\\d+)?px\\s*;"), QRegularExpression::CaseInsensitiveOption);
+    sanitizedBase.remove(kStripLineHeightRe);
+    static const QRegularExpression kStripUppercaseRe(
+        QStringLiteral("text-transform:\\s*uppercase\\s*;"), QRegularExpression::CaseInsensitiveOption);
+    sanitizedBase.remove(kStripUppercaseRe);
+    static const QRegularExpression kReplaceUniversalFontRe(
+        QStringLiteral("(\\*\\s*\\{[^}]*?)font-family:\\s*[^;]+;"));
+    sanitizedBase.replace(kReplaceUniversalFontRe, QStringLiteral("\\1font-family: %1;").arg(effUiStack));
     // Strip qt_material's SVG QCheckBox/QRadioButton/QGroupBox indicator rules and 30px height bloat
     // so WorkstationProxyStyle paints crisp HiDPI vector indicators across all themes and -Dsvg=disabled builds.
     static const QRegularExpression kStripCheckRadioHeightRe(

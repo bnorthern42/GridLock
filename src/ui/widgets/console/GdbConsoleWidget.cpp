@@ -206,29 +206,31 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
 void GdbConsoleWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
     if (m_headerBar) {
         m_headerBar->setStyleSheet(QStringLiteral(
-            "#gdbConsoleHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#gdbConsoleHeaderBar QLabel { color: %3; font-size: 8pt; font-weight: 700; }")
-                                       .arg(pal.headerHex, pal.borderHex, pal.textHex));
+            "#gdbConsoleHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %4; }"
+            "#gdbConsoleHeaderBar QLabel { color: %3; font-family: %4; font-size: 9pt; font-weight: 700; }")
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack));
     }
     if (m_consoleEdit) {
         m_consoleEdit->setStyleSheet(QStringLiteral(
             "QPlainTextEdit#gdbConsoleViewport { background-color: %1; color: %2; border: none; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 4px 6px; }")
-                                         .arg(pal.canvasHex, pal.textHex));
+            "font-family: %3; font-size: 9pt; padding: 4px 6px; }")
+                                         .arg(pal.canvasHex, pal.textHex, codeStack));
     }
     if (m_reverseSearchLabel) {
         m_reverseSearchLabel->setStyleSheet(QStringLiteral(
             "QLabel#gdbReverseSearchStrip { background-color: %1; color: %2; border-top: 1px solid %3; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 2px 8px; }")
-                                                .arg(pal.headerHex, pal.warningHex, pal.borderHex));
+            "font-family: %4; font-size: 8.5pt; padding: 2px 8px; }")
+                                                .arg(pal.headerHex, pal.warningHex, pal.borderHex, codeStack));
     }
     if (m_completionPopup) {
         m_completionPopup->setStyleSheet(QStringLiteral(
             "QListWidget#GdbCompletionPopup { background-color: %1; color: %2; border: 1px solid %3; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }")
-                                             .arg(pal.headerHex, pal.textHex, pal.accentHex));
+            "font-family: %4; font-size: 8.5pt; }")
+                                             .arg(pal.headerHex, pal.textHex, pal.accentHex, codeStack));
     }
     if (m_promptBar) {
         m_promptBar->setStyleSheet(QStringLiteral(
@@ -237,8 +239,8 @@ void GdbConsoleWidget::reloadStyle() {
     }
     if (m_promptLabel) {
         m_promptLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; font-weight: 700;")
-                                         .arg(pal.accentHex));
+            "color: %1; font-family: %2; font-size: 9pt; font-weight: 700;")
+                                         .arg(pal.accentHex, codeStack));
     }
 }
 
@@ -747,22 +749,16 @@ bool GdbConsoleWidget::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
-/**
- * @brief Re-applies viewport filtering when the substring search box changes.
- */
+/** @brief Re-applies viewport filtering when the substring search box changes. */
 void GdbConsoleWidget::onFilterTextChanged(const QString& /*text*/) {
     if (m_filterTimer) m_filterTimer->start();
     else applyFilter();
 }
 
-/**
- * @brief Re-applies viewport filtering when the target MPI rank selector changes.
- */
+/** @brief Re-applies viewport filtering when the target MPI rank selector changes. */
 void GdbConsoleWidget::onRankFilterChanged(int /*index*/) { applyFilter(); }
 
-/**
- * @brief Re-renders retained log entries when Raw MI visibility is toggled.
- */
+/** @brief Re-renders retained log entries when Raw MI visibility is toggled. */
 void GdbConsoleWidget::onRawMiToggled(bool /*checked*/) { applyFilter(); }
 
 /**

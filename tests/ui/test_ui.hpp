@@ -330,5 +330,8 @@ private slots:
 
     /** @brief Verifies BuildDiagnosticsDockWidget async QProcess build, filtering, jump-to-source, and editor squiggles. */
     void testBuildDiagnosticsDockJumpAndSquiggles();
+
+    /** @brief Verifies two-tier UI/code typography separation, AppearanceSettingsPage INI persistence, and unclipped #MainToolbar controls. */
+    void testTwoTierTypographyAndUnclippedToolbarControls();
 };
 

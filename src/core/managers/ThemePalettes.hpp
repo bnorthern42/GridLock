@@ -21,8 +21,9 @@ QString getHighDensityQssOverlay(bool isDark = true);
 /** @brief Synchronizes QApplication's QPalette roles with the active ThemePalette tokens. */
 void applyApplicationPalette(const ThemeManager::ThemePalette& tp);
 
-/** @brief Interpolates UI font size, font family, and curated theme palette tokens into QSS. */
+/** @brief Interpolates UI/code font stacks, UI font size, and curated theme palette tokens into QSS. */
 QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFontSize,
-                                   const QString& uiFontFamily, const QString& themeId);
+                                   const QString& uiFontStack, const QString& codeFontStack,
+                                   const QString& themeId);
 
 }  // namespace gridlock::core::managers::detail

@@ -9,14 +9,24 @@
 
 #pragma once
 
+#include <algorithm>
+#include <atomic>
 #include <memory>
 #include <optional>
 
 #include <QColor>
+#include <QDateTime>
+#include <QFileInfo>
+#include <QFont>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QList>
 #include <QObject>
+#include <QSettings>
 #include <QStringList>
 #include <QStringView>
+
+#include "ConfigManager.hpp"
 
 namespace acss {
 class QtAdvancedStylesheet;
@@ -149,6 +159,95 @@ public:
     /** @brief Returns structured palette tokens for the currently active workstation theme. */
     static ThemePalette activePalette() { return paletteForTheme(instance().activeThemeId()); }
 
+    /** @brief Returns the first installed proportional UI sans family (`Inter`, `Noto Sans`, `Cantarell`, `Ubuntu`, or system general font). */
+    static QString defaultUiFontFamily() {
+        static const QStringList kPreferredUiSans = {
+            QStringLiteral("Inter"),
+            QStringLiteral("Noto Sans"),
+            QStringLiteral("Cantarell"),
+            QStringLiteral("Ubuntu"),
+            QStringLiteral("Adwaita Sans"),
+            QStringLiteral("DejaVu Sans"),
+            QStringLiteral("Liberation Sans"),
+        };
+        for (const QString& fam : kPreferredUiSans) {
+            if (QFontDatabase::hasFamily(fam) && !QFontDatabase::isFixedPitch(fam)) {
+                return fam;
+            }
+        }
+        const QFont sysGeneral = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+        if (!sysGeneral.family().trimmed().isEmpty() && !QFontInfo(sysGeneral).fixedPitch()) {
+            return sysGeneral.family().trimmed();
+        }
+        return QStringLiteral("Sans Serif");
+    }
+
+    /** @brief Invalidates cached INI typography values after settings or theme updates. */
+    static void invalidateTypographyCache() noexcept {
+        s_typographyEpoch.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    /**
+     * @brief Returns the active proportional UI sans font for workstation chrome, tables, trees, tabs, and toolbars.
+     * @param pointSize Optional point-size override (`<= 0` uses the persisted `appearance/ui_font_size`, defaulting to `10pt`).
+     */
+    static QFont uiFont(qreal pointSize = -1.0) {
+        const TypographySnapshot snap = currentTypographySnapshot();
+        const qreal effPt = (pointSize > 0.0) ? pointSize : static_cast<qreal>(snap.uiSize);
+        QFont font(snap.uiFamily);
+        font.setPointSizeF(effPt);
+        font.setStyleHint(QFont::SansSerif);
+        return font;
+    }
+
+    /** @brief Returns a QSS `font-family` stack rooted at the active proportional UI sans font. */
+    static QString uiFontCssStack() {
+        const TypographySnapshot snap = currentTypographySnapshot();
+        return buildCssFontStack(snap.uiFamily,
+                                 {QStringLiteral("Inter"), QStringLiteral("Noto Sans"),
+                                  QStringLiteral("Cantarell"), QStringLiteral("Ubuntu")},
+                                 QStringLiteral("sans-serif"));
+    }
+
+    /**
+     * @brief Returns the active fixed-pitch monospace font strictly for code, disassembly, hex, registers, terminals, and data cells.
+     * @param pointSize Optional point-size override (`<= 0` uses the persisted `appearance/code_font_size`, defaulting to `10pt`).
+     */
+    static QFont codeFont(qreal pointSize = -1.0) {
+        const TypographySnapshot snap = currentTypographySnapshot();
+        const qreal effPt = (pointSize > 0.0) ? pointSize : static_cast<qreal>(snap.codeSize);
+        QFont font(snap.codeFamily);
+        font.setPointSizeF(effPt);
+        font.setStyleHint(QFont::Monospace);
+        font.setFixedPitch(true);
+        if (!QFontInfo(font).fixedPitch()) {
+            QFont fallback = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+            fallback.setPointSizeF(effPt);
+            fallback.setStyleHint(QFont::Monospace);
+            fallback.setFixedPitch(true);
+            if (QFontInfo(fallback).fixedPitch()) return fallback;
+            for (const QString& cand : {QStringLiteral("JetBrains Mono"), QStringLiteral("DejaVu Sans Mono"),
+                                        QStringLiteral("Liberation Mono"), QStringLiteral("Noto Sans Mono"),
+                                        QStringLiteral("Adwaita Mono")}) {
+                QFont f(cand);
+                f.setPointSizeF(effPt);
+                f.setStyleHint(QFont::Monospace);
+                f.setFixedPitch(true);
+                if (QFontInfo(f).fixedPitch()) return f;
+            }
+        }
+        return font;
+    }
+
+    /** @brief Returns a QSS `font-family` stack rooted at the active monospace code font. */
+    static QString codeFontCssStack() {
+        const TypographySnapshot snap = currentTypographySnapshot();
+        return buildCssFontStack(snap.codeFamily,
+                                 {QStringLiteral("JetBrains Mono"), QStringLiteral("Fira Code"),
+                                  QStringLiteral("DejaVu Sans Mono")},
+                                 QStringLiteral("monospace"));
+    }
+
     /** @brief Returns the currently active compiled QSS stylesheet string. */
     QString currentStyleSheet() const { return m_currentStyleSheet; }
 
@@ -189,6 +288,70 @@ signals:
     void themeModeChanged(bool isDark);
 
 private:
+    struct TypographySnapshot {
+        QString uiFamily;
+        int uiSize = 10;
+        QString codeFamily;
+        int codeSize = 10;
+    };
+
+    static QString sanitizeCssFamilyToken(const QString& raw) {
+        QString cleaned = raw.trimmed();
+        cleaned.remove(QLatin1Char('\''));
+        cleaned.remove(QLatin1Char('"'));
+        cleaned.remove(QLatin1Char(';'));
+        cleaned.remove(QLatin1Char('{'));
+        cleaned.remove(QLatin1Char('}'));
+        return cleaned.trimmed();
+    }
+
+    static QString buildCssFontStack(const QString& primary, const QStringList& fallbacks,
+                                     const QString& genericFamily) {
+        QStringList quoted;
+        auto appendIfNew = [&](const QString& fam) {
+            const QString clean = sanitizeCssFamilyToken(fam);
+            if (clean.isEmpty()) return;
+            const QString tok = QStringLiteral("'%1'").arg(clean);
+            if (!quoted.contains(tok, Qt::CaseInsensitive)) quoted.append(tok);
+        };
+        appendIfNew(primary);
+        for (const QString& fb : fallbacks) appendIfNew(fb);
+        quoted.append(genericFamily);
+        return quoted.join(QStringLiteral(", "));
+    }
+
+    static TypographySnapshot currentTypographySnapshot() {
+        static QString s_cachedPath;
+        static qint64 s_cachedMtimeMs = -1;
+        static qint64 s_cachedSize = -1;
+        static uint64_t s_cachedEpoch = 0;
+        static TypographySnapshot s_cachedSnap;
+
+        const QString path = gridlock::core::ConfigManager::debuggerSettingsPath();
+        const QFileInfo fi(path);
+        const qint64 mtimeMs = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1;
+        const qint64 fsize = fi.exists() ? fi.size() : -1;
+        const uint64_t epoch = s_typographyEpoch.load(std::memory_order_relaxed);
+        if (s_cachedEpoch != epoch || s_cachedPath != path || s_cachedMtimeMs != mtimeMs || s_cachedSize != fsize) {
+            QSettings s(path, QSettings::IniFormat);
+            const QString rawUiFam = s.value(QStringLiteral("appearance/ui_font_family"), QString()).toString().trimmed();
+            const int uiPt = std::clamp(s.value(QStringLiteral("appearance/ui_font_size"), 10).toInt(), 7, 32);
+            const QString rawCodeFam = s.value(QStringLiteral("appearance/code_font_family"), QStringLiteral("JetBrains Mono")).toString().trimmed();
+            const int codePt = std::clamp(s.value(QStringLiteral("appearance/code_font_size"), 10).toInt(), 7, 48);
+            s_cachedSnap.uiFamily = rawUiFam.isEmpty() ? defaultUiFontFamily() : rawUiFam;
+            s_cachedSnap.uiSize = uiPt;
+            s_cachedSnap.codeFamily = rawCodeFam.isEmpty() ? QStringLiteral("JetBrains Mono") : rawCodeFam;
+            s_cachedSnap.codeSize = codePt;
+            s_cachedPath = path;
+            s_cachedMtimeMs = mtimeMs;
+            s_cachedSize = fsize;
+            s_cachedEpoch = epoch;
+        }
+        return s_cachedSnap;
+    }
+
+    static inline std::atomic<uint64_t> s_typographyEpoch{1};
+
     ThemeManager();
     ~ThemeManager() override;
 

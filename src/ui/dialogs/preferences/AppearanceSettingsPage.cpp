@@ -19,6 +19,7 @@ namespace gridlock::ui {
 using prefs_detail::addFormNote;
 using prefs_detail::createStandardPageForm;
 using prefs_detail::discoverMonospaceFontFamilies;
+using prefs_detail::discoverUiSansFontFamilies;
 
 /**
  * @brief Constructs the visual appearance settings page.
@@ -82,14 +83,14 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     m_colorizeIconsCheck = new QCheckBox(tr("Enable Colorful File Icons"), this);
     form->addRow(QString(), m_colorizeIconsCheck);
 
-    // UI Font Family and Size selectors.
+    // UI Font Family and Size selectors populated with proportional UI sans fonts.
     m_uiFontFamilyCombo = new QComboBox(this);
-    m_uiFontFamilyCombo->addItems({QStringLiteral("Inter"), QStringLiteral("Cantarell"),
-                                   QStringLiteral("Ubuntu"), QStringLiteral("JetBrains Mono"),
-                                   QStringLiteral("Monospace")});
+    m_uiFontFamilyCombo->setObjectName(QStringLiteral("uiFontFamilyCombo"));
+    m_uiFontFamilyCombo->addItems(discoverUiSansFontFamilies());
     form->addRow(tr("UI Font Family:"), m_uiFontFamilyCombo);
 
     m_uiFontSizeBox = new QSpinBox(this);
+    m_uiFontSizeBox->setObjectName(QStringLiteral("uiFontSizeBox"));
     m_uiFontSizeBox->setRange(7, 32);
     form->addRow(tr("UI Font Size:"), m_uiFontSizeBox);
 
@@ -217,12 +218,12 @@ bool AppearanceSettingsPage::reducedMotion() const {
 
 /** @brief Loads persisted appearance preferences from user settings with signals blocked. */
 void AppearanceSettingsPage::loadFromSettings() {
-    // Query live active theme ID first (falling back to persisted QSettings), plus typography metrics.
-    QSettings s("gridlock", "debugger");
+    // Query live active theme ID first (falling back to persisted INI QSettings), plus typography metrics.
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const QString activeId = gridlock::core::managers::ThemeManager::instance().activeThemeId().trimmed();
     const QString theme = !activeId.isEmpty()
                               ? activeId
-                              : s.value("appearance/theme", QStringLiteral("gridlock_slate")).toString();
+                              : s.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")).toString();
     const QVector<QWidget*> ctrls = {m_darkModeCheck, m_themeCombo, m_fileTreeStyleCombo, m_colorizeIconsCheck,
                                      m_uiFontFamilyCombo, m_uiFontSizeBox, m_codeFontFamilyCombo, m_codeFontSizeBox,
                                      m_memoryMapColorSchemeCombo, m_reducedMotionCheck};
@@ -243,19 +244,34 @@ void AppearanceSettingsPage::loadFromSettings() {
 
     // Restore file tree density, icon colorization, and UI/Code font families and sizes.
     const int ftsIdx = m_fileTreeStyleCombo->findText(
-        s.value("appearance/file_tree_style", "Comfortable").toString());
+        s.value(QStringLiteral("appearance/file_tree_style"), QStringLiteral("Comfortable")).toString());
     if (ftsIdx >= 0) m_fileTreeStyleCombo->setCurrentIndex(ftsIdx);
-    m_colorizeIconsCheck->setChecked(s.value("appearance/colorize_icons", true).toBool());
+    m_colorizeIconsCheck->setChecked(s.value(QStringLiteral("appearance/colorize_icons"), true).toBool());
 
-    const int uiFamIdx = m_uiFontFamilyCombo->findText(
-        s.value("appearance/ui_font_family", "Inter").toString());
+    const QString savedUiFam =
+        s.value(QStringLiteral("appearance/ui_font_family"),
+                gridlock::core::managers::ThemeManager::defaultUiFontFamily())
+            .toString()
+            .trimmed();
+    int uiFamIdx = m_uiFontFamilyCombo->findText(savedUiFam, Qt::MatchFixedString);
+    if (uiFamIdx < 0 && !savedUiFam.isEmpty()) {
+        m_uiFontFamilyCombo->addItem(savedUiFam);
+        uiFamIdx = m_uiFontFamilyCombo->count() - 1;
+    }
     if (uiFamIdx >= 0) m_uiFontFamilyCombo->setCurrentIndex(uiFamIdx);
-    m_uiFontSizeBox->setValue(s.value("appearance/ui_font_size", 11).toInt());
+    m_uiFontSizeBox->setValue(s.value(QStringLiteral("appearance/ui_font_size"), 10).toInt());
 
-    const int codeFamIdx = m_codeFontFamilyCombo->findText(
-        s.value("appearance/code_font_family", "JetBrains Mono").toString());
+    const QString savedCodeFam =
+        s.value(QStringLiteral("appearance/code_font_family"), QStringLiteral("JetBrains Mono"))
+            .toString()
+            .trimmed();
+    int codeFamIdx = m_codeFontFamilyCombo->findText(savedCodeFam, Qt::MatchFixedString);
+    if (codeFamIdx < 0 && !savedCodeFam.isEmpty()) {
+        m_codeFontFamilyCombo->addItem(savedCodeFam);
+        codeFamIdx = m_codeFontFamilyCombo->count() - 1;
+    }
     if (codeFamIdx >= 0) m_codeFontFamilyCombo->setCurrentIndex(codeFamIdx);
-    m_codeFontSizeBox->setValue(s.value("appearance/code_font_size", 11).toInt());
+    m_codeFontSizeBox->setValue(s.value(QStringLiteral("appearance/code_font_size"), 10).toInt());
 
     if (m_reducedMotionCheck) {
         m_reducedMotionCheck->setChecked(gridlock::core::ConfigManager::instance().reducedMotion());

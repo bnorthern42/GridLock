@@ -20,8 +20,10 @@
 class QAction;
 class QCheckBox;
 class QCloseEvent;
+class QColor;
 class QComboBox;
 class QDockWidget;
+class QIcon;
 class QLabel;
 class QLineEdit;
 class QMenu;
@@ -32,6 +34,7 @@ class QSpinBox;
 class QSplitter;
 class QTabWidget;
 class QTimer;
+class QToolBar;
 class QToolButton;
 class QVulkanInstance;
 class QWidget;
@@ -104,6 +107,8 @@ struct BreakpointRankMeta {
 };
 
 // Cross-translation-unit internal helpers shared across MainWindow*.cpp files.
+QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color);
+void syncMainToolbarButtonMetrics(QToolBar* toolbar);
 void showPlainJaneTooltip(gridlock::PlainJaneTooltip* tooltip, const QPoint& globalPos, const QString& htmlText);
 QWidget* createAddressSpaceNavBar(MainWindow* window, QWidget* parent);
 QString resolveTutorialTarget(const QString& target);

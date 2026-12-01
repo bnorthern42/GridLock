@@ -12,8 +12,8 @@ Modular `MainWindow` workstation shell split by domain concern, sharing internal
   - Source/session TOML I/O, recent sessions, Search Everywhere, snapshots, `AddressSpaceNavBar` seek history, CFG/decompiler sync, and `F12` symbol jumps.
 - `MainWindowWorkspace.cpp`, `MainWindowDocks.cpp`, `MainWindowPerspectives.cpp`:
   - Dock/splitter layout choreography, float/redock behavior, Code/Debug/Binary perspectives, typography scaling, and theme propagation.
-- `MainWindowToolbar.cpp`, `MainWindowExecution.cpp`, `MainWindowDebugger.cpp`:
-  - `#MainToolbar` creation and customization persistence, launch validation, stepping/execution workflows, and rank focus switching.
+- `MainWindowToolbar.cpp`, `MainWindowToolbarLayout.cpp`, `MainWindowExecution.cpp`, `MainWindowDebugger.cpp`:
+  - `#MainToolbar` creation, HiDPI vector toolbar icons, Launch Options popover, dynamic toolbar layout rebuilding and metric sizing, View-menu dock/toolbar registration, launch validation, stepping/execution workflows, and rank focus switching.
 - `MainWindowBuild.cpp`, `MainWindowInspection.cpp`, `MainWindowCohesion.cpp`, `MainWindowPlugins.cpp`:
   - Pre-flight builds, process attach flows, inspection pivots, ELF loading, cohesion audits, and native C99 plugin UI wiring.
 

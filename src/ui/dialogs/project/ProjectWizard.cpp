@@ -71,8 +71,8 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
 
   auto *rightContent = new QWidget(m_rightScrollArea);
   auto *rightLayout = new QVBoxLayout(rightContent);
-  rightLayout->setContentsMargins(16, 10, 16, 10);
-  rightLayout->setSpacing(8);
+  rightLayout->setContentsMargins(16, 8, 16, 8);
+  rightLayout->setSpacing(6);
 
   m_templateTitleLabel = new QLabel(rightContent);
   m_templateTitleLabel->setObjectName(QStringLiteral("wizardTemplateTitleLabel"));

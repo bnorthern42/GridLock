@@ -58,18 +58,26 @@ void ThemeManager::applyTheme(const QString& themeName, bool persist) {
 void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist) {
     if (themeName.trimmed().isEmpty()) return;
     gridlock::ui::WorkstationProxyStyle::ensureInstalled();
+    invalidateTypographyCache();
     m_activeThemeId = themeName.trimmed();
     m_darkMode = isDark && !isLightTheme(m_activeThemeId);
 
-    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    const int uiFontSize = s.value(QStringLiteral("appearance/ui_font_size"), 11).toInt();
-    const QString uiFontFamily = s.value(QStringLiteral("appearance/ui_font_family"), QString()).toString();
+    const QFont activeUiFont = uiFont();
+    const QFont activeCodeFont = codeFont();
+    const int uiFontSize = qRound(activeUiFont.pointSizeF() > 0.0 ? activeUiFont.pointSizeF() : 10.0);
+    const QString uiFontFamily = activeUiFont.family().trimmed();
+    const QString uiStack = uiFontCssStack();
+    const QString codeStack = codeFontCssStack();
     const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
 
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
     const QString svgThemeDir = acssDir + QStringLiteral("/qt_material/") + acssTheme;
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:v9 */\n").arg(uiFontFamily.trimmed()).arg(uiFontSize);
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:v10 */\n")
+                                .arg(uiFontFamily)
+                                .arg(uiFontSize)
+                                .arg(activeCodeFont.family().trimmed())
+                                .arg(qRound(activeCodeFont.pointSizeF() > 0.0 ? activeCodeFont.pointSizeF() : 10.0));
 
     bool loadedFromDiskCache = false;
     if (QFileInfo::exists(qssCacheFile) && QFileInfo(qssCacheFile).size() > 0 && QDir(svgThemeDir).exists()) {
@@ -106,7 +114,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
             }
         }
         m_currentStyleSheet =
-            fontTag + detail::buildDynamicWorkstationQss(baseAcss, m_darkMode, uiFontSize, uiFontFamily, m_activeThemeId);
+            fontTag + detail::buildDynamicWorkstationQss(baseAcss, m_darkMode, uiFontSize, uiStack, codeStack, m_activeThemeId);
         if (!m_currentStyleSheet.isEmpty()) {
             QDir().mkpath(acssDir);
             QSaveFile cf(qssCacheFile);
@@ -124,6 +132,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
     if (qApp) {
         const bool themeOrQssChanged = (qApp->property("gridlock_active_theme").toString() != m_activeThemeId) ||
                                        (qApp->styleSheet() != m_currentStyleSheet);
+        qApp->setFont(activeUiFont);
         qApp->setProperty("gridlock_active_theme", m_activeThemeId);
         qApp->setProperty("gridlock_dark_mode", m_darkMode);
         qApp->setProperty("gridlock_swatch_colors", themeSwatchColors(m_activeThemeId));
@@ -243,16 +252,12 @@ QString ThemeManager::themeIdString(BuiltinThemeId id) {
 }
 
 void ThemeManager::applyThemeAndFonts() {
+    invalidateTypographyCache();
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const QString savedTheme = s.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")).toString();
-    const int uiFontSize = s.value(QStringLiteral("appearance/ui_font_size"), 11).toInt();
-    const QString uiFontFamily = s.value(QStringLiteral("appearance/ui_font_family"), QString()).toString();
     applyTheme(savedTheme);
     if (qApp) {
-        QFont appFont = qApp->font();
-        if (!uiFontFamily.trimmed().isEmpty()) appFont.setFamily(uiFontFamily.trimmed());
-        appFont.setPointSize(uiFontSize);
-        qApp->setFont(appFont);
+        qApp->setFont(uiFont());
     }
 }
 

@@ -20,6 +20,8 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
   - Execution scope toggling, dynamic statement stepping, project wizard/settings, COW checkpoints, signal catchpoints, and keybindings verification (`GRIDLOCK_VERIFY_KEYBINDINGS_PNG`).
 - `test_ui_viz_and_ux.cpp`:
   - Search Everywhere (`Double-Shift`, `Ctrl+P`, `Tab` cycling, `Esc` dismissal), `KeySequenceRecorderWidget` (`GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG`), `#MainToolbar` width budget (`GRIDLOCK_VERIFY_TOOLBAR_PNG`), array plotter, and pointer graph tests.
+- `test_ui_workstation_polish.cpp`:
+  - Two-tier `ThemeManager::uiFont()` / `codeFont()` typography separation across chrome, code/memory/terminal views, and `VariableTreeModel`, `AppearanceSettingsPage` INI persistence round-trip, zero `#MainToolbar` button clipping across `Source`/`Debug`/`Binary`/`MPI` perspectives, and `#toolbarLaunchConfigSelector` auto-hide/show behavior.
 
 ## Expected Behavior & Invariants
 

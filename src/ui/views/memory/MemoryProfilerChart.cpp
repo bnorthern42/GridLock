@@ -368,9 +368,24 @@ bool MemoryProfilerWidget::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void MemoryProfilerWidget::reloadStyle() {
-  auto& tm = gridlock::core::ThemeManager::instance(); const auto pal = tm.paletteForTheme(tm.activeThemeId());
-  if (auto* bar = findChild<QWidget*>(QStringLiteral("memProfileControlBar"))) bar->setStyleSheet(QStringLiteral("#memProfileControlBar { background-color: %1; border-bottom: 1px solid %2; } #memProfileControlBar QLabel, #memProfileControlBar QCheckBox { color: %3; font-size: 8.5pt; font-weight: 600; } #memProfileControlBar QLineEdit, #memProfileControlBar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 5px; font-size: 8.5pt; } #memProfileControlBar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 8px; font-size: 8pt; font-weight: 600; } #memProfileControlBar QPushButton:hover { background-color: %2; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex));
-  if (m_table) m_table->setStyleSheet(QStringLiteral("QTableWidget { background-color: %1; color: %2; gridline-color: %3; border: none; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; } QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 5px; font-size: 8.5pt; font-weight: 600; }").arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex));
+  auto& tm = gridlock::core::ThemeManager::instance();
+  const auto pal = tm.paletteForTheme(tm.activeThemeId());
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  if (auto* bar = findChild<QWidget*>(QStringLiteral("memProfileControlBar"))) {
+    bar->setStyleSheet(QStringLiteral(
+        "#memProfileControlBar { background-color: %1; border-bottom: 1px solid %2; font-family: %5; } "
+        "#memProfileControlBar QLabel, #memProfileControlBar QCheckBox { color: %3; font-family: %5; font-size: 9pt; font-weight: 600; } "
+        "#memProfileControlBar QLineEdit, #memProfileControlBar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 5px; font-family: %5; font-size: 9pt; } "
+        "#memProfileControlBar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 8px; font-family: %5; font-size: 9pt; font-weight: 600; text-transform: none; } "
+        "#memProfileControlBar QPushButton:hover { background-color: %2; }")
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, uiStack));
+  }
+  if (m_table) {
+    m_table->setStyleSheet(QStringLiteral(
+        "QTableWidget { background-color: %1; color: %2; gridline-color: %3; border: none; font-family: %5; font-size: 9.5pt; } "
+        "QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 5px; font-family: %5; font-size: 9pt; font-weight: 600; }")
+        .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack));
+  }
   if (m_canvas) m_canvas->update();
 }
 

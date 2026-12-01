@@ -339,9 +339,10 @@ void MemView::reloadStyle() {
         p.setColor(QPalette::Window, QColor(pal.canvasHex));
         p.setColor(QPalette::Text, activeHexTextColor());
         m_dumpEdit->setPalette(p);
+        m_dumpEdit->setFont(gridlock::core::ThemeManager::codeFont());
         m_dumpEdit->setStyleSheet(QStringLiteral(
-            "QTextEdit#cutterHexDumpEdit { background-color: %1; color: %2; border: none; }")
-            .arg(pal.canvasHex, activeHexTextColor().name()));
+            "QTextEdit#cutterHexDumpEdit { background-color: %1; color: %2; border: none; font-family: %3; }")
+            .arg(pal.canvasHex, activeHexTextColor().name(), gridlock::core::ThemeManager::codeFontCssStack()));
         if (m_dumpEdit->viewport()) {
             QPalette vp = m_dumpEdit->viewport()->palette();
             vp.setColor(QPalette::Base, QColor(pal.canvasHex));

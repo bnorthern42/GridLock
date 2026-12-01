@@ -482,6 +482,7 @@ private:
     void rebuildSessionSnapshotsMenu();
     void recordRecentWorkspace(const QString& path);
     void setupToolbar();
+    void refreshToolbarIcons();
     void wireTemporaryBreakpointHit();
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);
     void setupDocks();
@@ -554,7 +555,7 @@ private:
     QPushButton* m_perspBinaryBtn = nullptr; QPushButton* m_perspMpiBtn = nullptr;
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
     QPointer<QProcess> m_nonDebugRunProcess;
-    QAction* m_buildSplitAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
+    QAction* m_buildSplitAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
     QAction* m_stepBackTbAct = nullptr; QAction* m_revContinueTbAct = nullptr;
     QAction* m_navBackTbAct = nullptr; QAction* m_navForwardTbAct = nullptr;
     QAction* m_searchEverywhereAct = nullptr; QAction* m_seekBarTbAct = nullptr;
