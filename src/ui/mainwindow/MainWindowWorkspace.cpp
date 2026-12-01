@@ -23,6 +23,7 @@
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../docks/PluginReportDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
+#include "../docks/TerminalSessionContainer.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
@@ -393,7 +394,7 @@ void MainWindow::setupDocks() {
   bottomRowLayout->addWidget(m_bottomToolRail);
   bottomRowLayout->addWidget(m_bottomTabs, 1);
 
-  m_terminalDock = new TerminalDockWidget("Terminal", m_bottomTabs);
+  m_terminalDock = new TerminalSessionContainer(m_bottomTabs);
   m_terminalDock->setObjectName("TerminalDock");
 
   m_expressionEvaluatorWidget = new ExpressionEvaluatorWidget(m_bottomTabs);
@@ -592,6 +593,14 @@ void MainWindow::openNewProjectWizard() {
   if (dialog.exec() != QDialog::Accepted) return;
   const auto result = gridlock::core::ProjectScaffolder::scaffoldProject(dialog.scaffoldSpec());
   (void)applyScaffoldedProject(result, dialog.ranks());
+}
+
+TerminalSessionContainer* MainWindow::terminalSessionContainer() noexcept {
+  return qobject_cast<TerminalSessionContainer*>(m_terminalDock);
+}
+
+const TerminalSessionContainer* MainWindow::terminalSessionContainer() const noexcept {
+  return qobject_cast<const TerminalSessionContainer*>(m_terminalDock);
 }
 
 }  // namespace gridlock::ui

@@ -47,7 +47,7 @@ public:
      * @param family Monospace font family name (e.g. "JetBrains Mono").
      * @param pointSize Font size in points.
      */
-    void setTerminalFont(const QString& family, int pointSize);
+    virtual void setTerminalFont(const QString& family, int pointSize);
 
     /**
      * @brief Configures terminal font family and point size with strict monospace validation.
@@ -72,86 +72,91 @@ public:
      * @brief Sets the active QTermWidget color scheme.
      * @param scheme Color scheme name (e.g. "DarkPastels").
      */
-    void setColorScheme(const QString& scheme);
+    virtual void setColorScheme(const QString& scheme);
 
     /**
      * @brief Retrieves the current color scheme name.
      * @return Color scheme identifier string.
      */
-    QString colorScheme() const;
+    virtual QString colorScheme() const;
+
+    /**
+     * @brief Re-applies active ThemeManager palette colors and scheme to the terminal.
+     */
+    Q_INVOKABLE virtual void reloadStyle();
 
     /**
      * @brief Configures maximum scrollback buffer history size in lines.
      * @param lines Number of historical output lines to retain.
      */
-    void setScrollbackLines(int lines);
+    virtual void setScrollbackLines(int lines);
 
     /**
      * @brief Retrieves the active scrollback history buffer size.
      * @return Line count capacity.
      */
-    int scrollbackLines() const;
+    virtual int scrollbackLines() const;
 
     /**
      * @brief Injects custom environment variables into the terminal shell process.
      * @param env List of "KEY=VALUE" environment definitions.
      */
-    void setEnvironment(const QStringList& env);
+    virtual void setEnvironment(const QStringList& env);
 
     /**
      * @brief Retrieves the environment variables configured for the terminal.
      * @return List of environment variable strings.
      */
-    QStringList environment() const;
+    virtual QStringList environment() const;
 
     /**
      * @brief Dispatches a shell command to the embedded QTermWidget session and appends a newline.
      * @param command Shell command string to execute in the terminal.
      */
-    void sendCommand(const QString& command);
+    virtual void sendCommand(const QString& command);
 
     /**
      * @brief Retrieves the last command sent to the embedded terminal session.
      * @return Trimmed command string most recently sent via sendCommand().
      */
-    QString lastSentCommand() const { return m_lastSentCommand; }
+    virtual QString lastSentCommand() const { return m_lastSentCommand; }
 
     /**
      * @brief Updates the terminal working directory and cd's the live shell PTY when running.
      * @param dirPath Target directory (or file path whose parent directory will be used).
      */
-    void setWorkingDirectory(const QString& dirPath);
+    virtual void setWorkingDirectory(const QString& dirPath);
 
     /**
      * @brief Returns the canonical working directory currently tracked by the terminal dock.
      * @return Canonical working directory path.
      */
-    QString workingDirectory() const { return m_currentWorkingDir; }
+    virtual QString workingDirectory() const { return m_currentWorkingDir; }
 
     /**
      * @brief Verifies that QTermWidget and all internal display child widgets retain a fixed-pitch font.
      * @return True if every child widget inside TerminalDockWidget reports fixed-pitch typography.
      */
-    bool areAllChildWidgetsFixedPitch() const;
+    virtual bool areAllChildWidgetsFixedPitch() const;
 
     /**
      * @brief Lazily starts the underlying interactive shell PTY if it has not been launched yet.
      */
-    void ensureShellStarted();
+    virtual void ensureShellStarted();
 
     /**
      * @brief Returns true once the underlying shell PTY has been started.
      */
-    bool isShellStarted() const { return m_shellStarted; }
+    virtual bool isShellStarted() const { return m_shellStarted; }
 
     /**
      * @brief Returns the active PTY shell OS PID, or 0 if no shell process is running.
      */
-    int shellPid() const;
+    virtual int shellPid() const;
 
     /** @brief Gracefully exits and reaps the embedded PTY shell process (SIGTERM -> SIGKILL + QProcess::waitForFinished)
      *         so QTermWidget::Session::close() never logs 'did not die with SIGHUP'. */
-    void shutdownTerminalSession();
+    virtual void shutdownTerminalSession();
 
     /** @brief Returns true when the embedded terminal currently has non-empty selected text. */
     bool hasSelection() const;
@@ -162,15 +167,18 @@ public:
     /** @brief Selects all visible and scrollback text in the embedded terminal. */
     void selectAllText();
     /** @brief Clears the embedded terminal screen/scrollback, sends Ctrl+L (`\x0c`) to redraw the active shell prompt, and restores focus. */
-    void clearTerminal();
+    virtual void clearTerminal();
     /** @brief Builds a themed right-click context menu with Copy, Paste, Select All, and Clear Terminal. */
-    QMenu* createContextMenu(QWidget* parent = nullptr);
+    virtual QMenu* createContextMenu(QWidget* parent = nullptr);
     /** @brief Returns the most recent text pasted into the terminal via pasteFromClipboard(). */
     QString lastPastedText() const { return m_lastPastedText; }
     /** @brief Returns true if the most recent clearTerminal() call wrote `\x0c` to an active PTY shell. */
-    bool lastClearSentFormFeed() const { return m_lastClearSentFormFeed; }
+    virtual bool lastClearSentFormFeed() const { return m_lastClearSentFormFeed; }
 
 protected:
+    /** @brief Protected container-mode constructor skipping direct PTY creation for multi-tab wrappers. */
+    explicit TerminalDockWidget(QWidget* parent, bool containerMode);
+
     /** @brief Lazily launches the interactive shell PTY when the Terminal tab is first shown. */
     void showEvent(QShowEvent* event) override;
 
@@ -203,6 +211,7 @@ private:
     bool m_applyingFontGuard{false};       ///< Reentrancy guard preventing recursive FontChange loops.
     bool m_showingContextMenu{false};      ///< Reentrancy guard preventing duplicate nested right-click popups.
     bool m_shellStarted{false};            ///< True once m_termWidget->startShellProgram() has been invoked.
+    bool m_shutdownDone{false};            ///< Guards shutdownTerminalSession() against double-reap during teardown.
     bool m_pendingCdSync{false};           ///< Ensures active working directory is synced before the next shell command.
     bool m_lastClearSentFormFeed{false};   ///< True when the most recent clearTerminal() wrote `\x0c` to an active PTY.
     int m_scrollbackLines{1000};           ///< Configured scrollback buffer capacity in lines.

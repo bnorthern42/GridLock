@@ -43,6 +43,7 @@
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
@@ -450,6 +451,7 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();
   if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
   if (m_referenceManualWidget) m_referenceManualWidget->reloadStyle();
+  if (m_terminalDock) m_terminalDock->reloadStyle();
   if (m_spackManager) {
     m_spackManager->setStyleSheet(QStringLiteral(
         "#HpcConsoleDock { background-color: %1; } #HpcConsoleDock QLabel { color: %2; font-size: 8pt; font-weight: 700; padding: 0px 4px; }"

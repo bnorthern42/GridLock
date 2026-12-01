@@ -12,10 +12,12 @@ Dockable debugger and terminal panels integrated into `MainWindow`'s right and b
 - `VariablesDockWidget.hpp` (`170` lines), `VariablesDockWidget.cpp`:
   - Hierarchical local/watch tree wrapping `VariableTreeModel` and `QSortFilterProxyModel`, exposing **Plugin Actions** context menus for both `register_variable_action` and `GRIDLOCK_SURFACE_VARIABLES`.
   - Supports MPI rank switching, substring filtering, inline value editing, and lazy struct/pointer child expansion.
-- `TerminalDockWidget.hpp` (`198` lines), `TerminalDockWidget.cpp` (`467` lines):
-  - Embedded VT100/truecolor PTY terminal emulator wrapping `QTermWidget`.
+- `TerminalDockWidget.hpp`, `TerminalDockWidget.cpp`:
+  - Embedded VT100/truecolor PTY terminal emulator wrapping `QTermWidget` (with built-in Qt6 fallback).
   - Manages shell startup/teardown, monospace font sizing, and color-scheme updates.
   - Implements `sendCommand()` automation, scrollback buffers, compact `QMenu#terminalContextMenu` (`Copy`, `Paste`, `Select All`, `Clear Terminal` with clean newline prompt redraw), and clipboard `Ctrl+Shift+C` / `Ctrl+Shift+V` shortcuts.
+- `TerminalSessionContainer.hpp`, `TerminalSessionContainer.cpp`:
+  - Multi-tab terminal dock container (`#terminalTabWidget`, `#terminalNewTabBtn`) managing independent concurrent `TerminalDockWidget` PTY sessions with tab creation, switching, double-click/context-menu renaming, safe tab closing/PTY reaping, workspace working-directory inheritance, and `ThemeManager` palette propagation.
 
 ## Expected Behavior & Invariants
 

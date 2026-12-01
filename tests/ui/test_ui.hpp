@@ -318,5 +318,8 @@ private slots:
 
     /** @brief Verifies WorkstationProxyStyle vector indicators, --ui-showcase, and captures 1200x820 dark/light control screenshots. */
     void testWorkstationProxyStyleAndUiShowcaseCapture();
+
+    /** @brief Verifies multi-tab TerminalSessionContainer create, switch, rename, close, cwd inheritance, and theme reload. */
+    void testMultiTabTerminalCreateSwitchRenameAndClose();
 };
 

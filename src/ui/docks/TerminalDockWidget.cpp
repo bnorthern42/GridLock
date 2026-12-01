@@ -77,6 +77,12 @@ static QString stripAnsiEscapeSequences(QString text) {
 }
 #endif
 
+TerminalDockWidget::TerminalDockWidget(QWidget* parent, bool containerMode) : QWidget(parent) {
+    Q_UNUSED(containerMode);
+    const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
+    m_activeFont = resolveMonospaceFont(ts.fontFamily, ts.fontSize);
+}
+
 TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : QWidget(parent) {
     Q_UNUSED(title);
     QVBoxLayout* layout = new QVBoxLayout(this);
@@ -191,6 +197,8 @@ int TerminalDockWidget::shellPid() const {
 }
 
 void TerminalDockWidget::shutdownTerminalSession() {
+    if (m_shutdownDone) return;
+    m_shutdownDone = true;
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (!m_termWidget) return;
     m_termWidget->disconnect(this);
@@ -541,6 +549,11 @@ void TerminalDockWidget::setColorScheme(const QString& scheme) {
 }
 
 QString TerminalDockWidget::colorScheme() const { return m_colorScheme; }
+
+void TerminalDockWidget::reloadStyle() {
+    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+    setColorScheme(pal.isDark ? QStringLiteral("DarkPastels") : QStringLiteral("BlackOnWhite"));
+}
 
 void TerminalDockWidget::setScrollbackLines(int lines) {
     m_scrollbackLines = lines;

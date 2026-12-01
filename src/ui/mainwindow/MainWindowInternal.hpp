@@ -63,6 +63,7 @@ class DisassemblyView;
 class ReferenceManualWidget;
 class DifferentialGrid;
 class TerminalDockWidget;
+class TerminalSessionContainer;
 class MpiNetworkLogWidget;
 class ProjectExplorerWidget;
 class GdbConsoleWidget;

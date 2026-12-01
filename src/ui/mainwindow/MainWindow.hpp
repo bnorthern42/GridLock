@@ -77,6 +77,8 @@ public:
     const DifferentialGrid* differentialGrid() const noexcept { return m_differentialGrid; }
     TerminalDockWidget* terminalDock() noexcept { return m_terminalDock; }
     const TerminalDockWidget* terminalDock() const noexcept { return m_terminalDock; }
+    TerminalSessionContainer* terminalSessionContainer() noexcept;
+    const TerminalSessionContainer* terminalSessionContainer() const noexcept;
     MpiNetworkLogWidget* networkLog();
     const MpiNetworkLogWidget* networkLog() const;
     GdbConsoleWidget* gdbConsoleWidget() noexcept { return m_gdbConsoleWidget; }
