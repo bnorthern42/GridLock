@@ -1,0 +1,388 @@
+/**
+ * @file ProjectWizardMpi.cpp
+ * @brief MPI execution controls, collapsible topology drawer, command preview, and theme QSS for ProjectWizard.
+ */
+
+#include "ProjectWizard.hpp"
+
+#include "../../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
+#include "../../utils/FileDialogHelper.hpp"
+
+#include <algorithm>
+
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
+
+namespace gridlock::ui::dialogs {
+
+namespace {
+
+core::MpiLaunchOptions buildWizardLaunchOptions(
+    const QString &launcherExec, const QComboBox *familyCombo, const QSpinBox *ranksBox,
+    const QLineEdit *hostfileEdit, const QCheckBox *bindToCore, const QCheckBox *mapByNode,
+    const QCheckBox *useHwThreads, const QCheckBox *oversubscribe, const QCheckBox *reportBindings,
+    const QCheckBox *displayMap, const QCheckBox *tagOutput, const QCheckBox *timestampOutput,
+    const QLineEdit *customArgsEdit, const QLineEdit *targetExecEdit) {
+  core::MpiLaunchOptions opts;
+  opts.family = core::mpiLauncherFamilyFromKey(
+      familyCombo ? familyCombo->currentData().toString() : QStringLiteral("auto"));
+  opts.launcherExecutable = launcherExec.trimmed().isEmpty() ? QStringLiteral("mpirun") : launcherExec.trimmed();
+  opts.ranks = ranksBox ? ranksBox->value() : 1;
+  opts.hostfile = hostfileEdit ? hostfileEdit->text().trimmed() : QString();
+  opts.bindToCore = bindToCore && bindToCore->isChecked();
+  opts.mapByNode = mapByNode && mapByNode->isChecked();
+  opts.useHwThreads = useHwThreads && useHwThreads->isChecked();
+  opts.oversubscribe = oversubscribe && oversubscribe->isChecked();
+  opts.reportBindings = reportBindings && reportBindings->isChecked();
+  opts.displayMap = displayMap && displayMap->isChecked();
+  opts.tagOutput = tagOutput && tagOutput->isChecked();
+  opts.timestampOutput = timestampOutput && timestampOutput->isChecked();
+  opts.rawExtraFlags = customArgsEdit ? customArgsEdit->text().trimmed() : QString();
+  opts.targetBinary = targetExecEdit ? targetExecEdit->text().trimmed() : QString();
+  return opts;
+}
+
+}  // namespace
+
+QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
+  auto *group = new QGroupBox(tr("MPI & Execution Settings"), parent);
+  auto *vbox = new QVBoxLayout(group);
+  vbox->setContentsMargins(10, 14, 10, 10);
+  vbox->setSpacing(8);
+
+  auto *form = new QFormLayout();
+  form->setSpacing(8);
+
+  const auto dbgSettings = core::ConfigManager::instance().debuggerSettings();
+
+  m_targetExecEdit = new QLineEdit(group);
+  m_targetExecEdit->setObjectName(QStringLiteral("wizardTargetExecEdit"));
+  m_targetBrowseBtn = new QPushButton(tr("Browse..."), group);
+  m_targetBrowseBtn->setObjectName(QStringLiteral("wizardTargetBrowseBtn"));
+  connect(m_targetBrowseBtn, &QPushButton::clicked, this, [this]() {
+    const QString chosen = FileDialogHelper::getOpenFileName(
+        this, tr("Select Target Executable"), projectRoot());
+    if (!chosen.isEmpty()) m_targetExecEdit->setText(chosen);
+  });
+  auto *execRow = new QHBoxLayout();
+  execRow->setSpacing(6);
+  execRow->addWidget(m_targetExecEdit, 1);
+  execRow->addWidget(m_targetBrowseBtn);
+  form->addRow(tr("Target Executable:"), execRow);
+
+  m_execArgsEdit = new QLineEdit(group);
+  m_execArgsEdit->setObjectName(QStringLiteral("wizardExecArgsEdit"));
+  m_execArgsEdit->setPlaceholderText(tr("-v --config=file.txt"));
+  form->addRow(tr("Executable Arguments:"), m_execArgsEdit);
+
+  m_launcherExecCombo = new QComboBox(group);
+  m_launcherExecCombo->setObjectName(QStringLiteral("wizardLauncherExecCombo"));
+  m_launcherExecCombo->setEditable(true);
+  m_launcherExecCombo->addItems(
+      {QStringLiteral("mpirun"), QStringLiteral("mpiexec"), QStringLiteral("srun")});
+  const QString seededLauncher = dbgSettings.mpiExecutable.trimmed().isEmpty()
+                                     ? m_hostToolchain.preferredMpiLauncher()
+                                     : dbgSettings.mpiExecutable.trimmed();
+  m_launcherExecCombo->setCurrentText(seededLauncher);
+  form->addRow(tr("MPI Launcher:"), m_launcherExecCombo);
+
+  m_launcherFamilyCombo = new QComboBox(group);
+  m_launcherFamilyCombo->setObjectName(QStringLiteral("wizardLauncherFamilyCombo"));
+  m_launcherFamilyCombo->addItem(tr("Auto-detect (mpirun --version)"), QStringLiteral("auto"));
+  m_launcherFamilyCombo->addItem(tr("OpenMPI"), QStringLiteral("openmpi"));
+  m_launcherFamilyCombo->addItem(tr("MPICH / Hydra"), QStringLiteral("mpich"));
+  m_launcherFamilyCombo->addItem(tr("Custom (Raw Flags Only)"), QStringLiteral("custom"));
+  const int familyIdx = m_launcherFamilyCombo->findData(dbgSettings.mpiLauncherFamily);
+  if (familyIdx >= 0) m_launcherFamilyCombo->setCurrentIndex(familyIdx);
+  form->addRow(tr("Launcher Family:"), m_launcherFamilyCombo);
+
+  m_ranksBox = new QSpinBox(group);
+  m_ranksBox->setObjectName(QStringLiteral("wizardRanksSpin"));
+  m_ranksBox->setRange(1, 1024);
+  m_ranksBox->setValue(std::clamp(dbgSettings.defaultRanks > 0 ? dbgSettings.defaultRanks : 4, 1, 1024));
+  form->addRow(tr("Number of Ranks:"), m_ranksBox);
+  vbox->addLayout(form);
+
+  m_advancedMpiToggleBtn = new QToolButton(group);
+  m_advancedMpiToggleBtn->setObjectName(QStringLiteral("wizardAdvancedMpiToggleBtn"));
+  m_advancedMpiToggleBtn->setCheckable(true);
+  m_advancedMpiToggleBtn->setChecked(false);
+  m_advancedMpiToggleBtn->setFocusPolicy(Qt::TabFocus);
+  m_advancedMpiToggleBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  m_advancedMpiToggleBtn->setText(tr("▸ Advanced MPI Topology & Binding"));
+  vbox->addWidget(m_advancedMpiToggleBtn);
+
+  m_advancedMpiDrawer = new QWidget(group);
+  m_advancedMpiDrawer->setObjectName(QStringLiteral("wizardAdvancedMpiDrawer"));
+  m_advancedMpiDrawer->setVisible(false);
+  auto *drawerLayout = new QVBoxLayout(m_advancedMpiDrawer);
+  drawerLayout->setContentsMargins(6, 4, 0, 4);
+  drawerLayout->setSpacing(6);
+
+  auto *advForm = new QFormLayout();
+  advForm->setSpacing(6);
+  m_hostfileEdit = new QLineEdit(m_advancedMpiDrawer);
+  m_hostfileEdit->setObjectName(QStringLiteral("wizardHostfileEdit"));
+  m_hostfileEdit->setPlaceholderText(tr("Optional hostfile path (e.g., hosts.txt)"));
+  advForm->addRow(tr("Hostfile:"), m_hostfileEdit);
+  drawerLayout->addLayout(advForm);
+
+  auto *chkGrid = new QGridLayout();
+  chkGrid->setSpacing(6);
+  m_bindToCoreCheck = new QCheckBox(tr("Bind to Core (--bind-to core)"), m_advancedMpiDrawer);
+  m_mapByNodeCheck = new QCheckBox(tr("Map by Node (--map-by node)"), m_advancedMpiDrawer);
+  m_useHwThreadsCheck = new QCheckBox(tr("Use Hardware Threads (--use-hwthread-cpus)"), m_advancedMpiDrawer);
+  m_oversubscribeCheck = new QCheckBox(tr("Allow Oversubscription (--oversubscribe)"), m_advancedMpiDrawer);
+  m_oversubscribeCheck->setToolTip(tr("Allows running more MPI ranks than available physical CPU slots (OpenMPI)."));
+  m_reportBindingsCheck = new QCheckBox(tr("Report Bindings (--report-bindings)"), m_advancedMpiDrawer);
+  m_displayMapCheck = new QCheckBox(tr("Display Map (--display-map)"), m_advancedMpiDrawer);
+  m_tagOutputCheck = new QCheckBox(tr("Tag Output (--tag-output)"), m_advancedMpiDrawer);
+  m_tagOutputCheck->setToolTip(tr("Tags each line of output with the rank ID."));
+  m_timestampOutputCheck = new QCheckBox(tr("Timestamp Output (--timestamp-output)"), m_advancedMpiDrawer);
+
+  chkGrid->addWidget(m_bindToCoreCheck, 0, 0);
+  chkGrid->addWidget(m_mapByNodeCheck, 0, 1);
+  chkGrid->addWidget(m_useHwThreadsCheck, 1, 0);
+  chkGrid->addWidget(m_oversubscribeCheck, 1, 1);
+  chkGrid->addWidget(m_reportBindingsCheck, 2, 0);
+  chkGrid->addWidget(m_displayMapCheck, 2, 1);
+  chkGrid->addWidget(m_tagOutputCheck, 3, 0);
+  chkGrid->addWidget(m_timestampOutputCheck, 3, 1);
+  drawerLayout->addLayout(chkGrid);
+
+  auto *rawForm = new QFormLayout();
+  rawForm->setSpacing(6);
+  m_customMpiArgsEdit = new QLineEdit(m_advancedMpiDrawer);
+  m_customMpiArgsEdit->setObjectName(QStringLiteral("wizardCustomMpiArgsEdit"));
+  m_customMpiArgsEdit->setPlaceholderText(tr("e.g., -x LD_LIBRARY_PATH --mca btl tcp,self"));
+  rawForm->addRow(tr("Raw Launcher Flags:"), m_customMpiArgsEdit);
+  drawerLayout->addLayout(rawForm);
+  vbox->addWidget(m_advancedMpiDrawer);
+
+  connect(m_advancedMpiToggleBtn, &QToolButton::toggled, this, [this](bool open) {
+    if (m_advancedMpiDrawer) m_advancedMpiDrawer->setVisible(open);
+    m_advancedMpiToggleBtn->setText(
+        open ? tr("▾ Advanced MPI Topology & Binding")
+             : tr("▸ Advanced MPI Topology & Binding"));
+  });
+
+  auto *previewForm = new QFormLayout();
+  previewForm->setSpacing(6);
+  m_commandPreviewEdit = new QLineEdit(group);
+  m_commandPreviewEdit->setObjectName(QStringLiteral("wizardCommandPreviewEdit"));
+  m_commandPreviewEdit->setReadOnly(true);
+  previewForm->addRow(tr("Command Preview:"), m_commandPreviewEdit);
+  vbox->addLayout(previewForm);
+
+  auto refreshAll = [this]() {
+    updateMpiPreviewAndLabels();
+    updateGeneratedFilesPreview();
+    validateCurrentPage();
+  };
+  connect(m_targetExecEdit, &QLineEdit::textChanged, this, refreshAll);
+  connect(m_execArgsEdit, &QLineEdit::textChanged, this, refreshAll);
+  connect(m_launcherExecCombo, &QComboBox::currentTextChanged, this, refreshAll);
+  connect(m_launcherFamilyCombo, &QComboBox::currentIndexChanged, this, refreshAll);
+  connect(m_ranksBox, qOverload<int>(&QSpinBox::valueChanged), this, refreshAll);
+  connect(m_hostfileEdit, &QLineEdit::textChanged, this, refreshAll);
+  connect(m_customMpiArgsEdit, &QLineEdit::textChanged, this, refreshAll);
+  for (QCheckBox *chk : {m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck, m_oversubscribeCheck,
+                         m_reportBindingsCheck, m_displayMapCheck, m_tagOutputCheck, m_timestampOutputCheck}) {
+    connect(chk, &QCheckBox::toggled, this, refreshAll);
+  }
+
+  return group;
+}
+
+void ProjectWizard::updateMpiPreviewAndLabels() {
+  using namespace gridlock::core;
+  const QString targetId = ProjectScaffolder::sanitizeTargetIdentifier(projectName());
+  if (m_targetExecEdit) {
+    if (ProjectScaffolder::isCreationTemplate(selectedTemplate())) {
+      QString relBin = QStringLiteral("build/") + targetId;
+      if (selectedBuildSystem() == BuildSystemKind::Meson) relBin = QStringLiteral("builddir/") + targetId;
+      else if (selectedBuildSystem() == BuildSystemKind::SingleFile) relBin = QStringLiteral("src/") + targetId;
+      m_targetExecEdit->setPlaceholderText(tr("Auto (%1) or optional override").arg(relBin));
+    } else if (selectedTemplate() == ProjectTemplateId::ExistingBinarySlurm) {
+      m_targetExecEdit->setPlaceholderText(tr("Required path to existing ELF executable"));
+    } else {
+      m_targetExecEdit->setPlaceholderText(tr("Optional path to compiled target binary"));
+    }
+  }
+
+  const auto configured = mpiLauncherFamilyFromKey(mpiLauncherFamily());
+  const QString mpiBin = mpiExecutable();
+  const auto effective =
+      (configured != MpiLauncherFamily::Auto)
+          ? configured
+          : MpiLauncherCommandBuilder::cachedFamilyForBinary(mpiBin).value_or(
+                MpiLauncherCommandBuilder::pathFallbackFamily(mpiBin));
+
+  const bool isCustom = (effective == MpiLauncherFamily::Custom);
+  const bool isMpich = (effective == MpiLauncherFamily::MpichOrIntel);
+
+  if (m_bindToCoreCheck) {
+    m_bindToCoreCheck->setText(isMpich ? tr("Bind to Core (-bind-to core)")
+                                       : tr("Bind to Core (--bind-to core)"));
+    m_bindToCoreCheck->setEnabled(!isCustom);
+  }
+  if (m_mapByNodeCheck) {
+    m_mapByNodeCheck->setText(isMpich ? tr("Map by Node (-ppn 1)")
+                                      : tr("Map by Node (--map-by node)"));
+    m_mapByNodeCheck->setEnabled(!isCustom);
+  }
+  if (m_tagOutputCheck) {
+    m_tagOutputCheck->setText(isMpich ? tr("Tag Output (-l)")
+                                      : tr("Tag Output (--tag-output)"));
+    m_tagOutputCheck->setEnabled(!isCustom);
+  }
+  if (m_hostfileEdit) {
+    m_hostfileEdit->setPlaceholderText(isMpich ? tr("Optional hostfile path (-f <path>)")
+                                               : tr("Optional hostfile path (--hostfile <path>)"));
+    m_hostfileEdit->setEnabled(!isCustom);
+  }
+  for (QCheckBox *ompiOnly : {m_useHwThreadsCheck, m_oversubscribeCheck, m_reportBindingsCheck,
+                              m_displayMapCheck, m_timestampOutputCheck}) {
+    if (ompiOnly) ompiOnly->setEnabled(!isCustom && !isMpich);
+  }
+  if (m_commandPreviewEdit) {
+    m_commandPreviewEdit->setText(mpiLaunchCommand());
+  }
+}
+
+void ProjectWizard::reloadStyle() {
+  const auto pal = core::ThemeManager::activePalette();
+  setStyleSheet(
+      QStringLiteral(
+          "QDialog#NewProjectWizardDialog, QScrollArea#wizardMpiScrollArea, QScrollArea#wizardMpiScrollArea > QWidget > QWidget { "
+          "  background: %1; color: %2; "
+          "}"
+          "QFrame#wizardTemplateRail { "
+          "  background: %3; border-right: 1px solid %4; "
+          "}"
+          "QLabel#wizardTemplateRailHeader { "
+          "  color: %5; font-size: 8.5pt; font-weight: 700; "
+          "}"
+          "QLabel#wizardToolchainSummaryLabel { "
+          "  background: %6; color: %5; border: 1px solid %4; border-radius: 3px; padding: 6px 8px; font-size: 8.5pt; "
+          "}"
+          "QLabel#wizardTemplateTitleLabel { "
+          "  color: %2; font-size: 11pt; font-weight: 700; "
+          "}"
+          "QLabel#wizardTemplateDescLabel { "
+          "  color: %5; font-size: 9pt; "
+          "}"
+          "QListWidget#wizardTemplateList { "
+          "  background: %6; color: %2; border: 1px solid %4; border-radius: 3px; font-size: 9pt; outline: none; "
+          "}"
+          "QListWidget#wizardTemplateList::item { "
+          "  padding: 7px 8px; border-bottom: 1px solid %4; "
+          "}"
+          "QListWidget#wizardTemplateList::item:selected { "
+          "  background: %7; color: %8; font-weight: 600; "
+          "}"
+          "QListWidget#wizardTemplateList::item:hover:!selected { "
+          "  background: %9; color: %2; "
+          "}"
+          "QGroupBox { "
+          "  background: %6; border: 1px solid %4; border-radius: 3px; margin-top: 8px; padding-top: 8px; "
+          "  color: %2; font-size: 9pt; font-weight: 600; "
+          "}"
+          "QGroupBox::title { "
+          "  subcontrol-origin: margin; subcontrol-position: top left; padding: 0px 6px; color: %7; "
+          "}"
+          "QLineEdit, QSpinBox, QComboBox, QPlainTextEdit#wizardFilesPreviewEdit { "
+          "  background: %10; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-size: 9pt; "
+          "}"
+          "QLineEdit#wizardCommandPreviewEdit, QPlainTextEdit#wizardFilesPreviewEdit { "
+          "  font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 8.5pt; "
+          "}"
+          "QPushButton, QToolButton#wizardAdvancedMpiToggleBtn { "
+          "  background: %6; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 10px; font-size: 9pt; font-weight: 600; "
+          "}"
+          "QPushButton:hover:enabled, QToolButton#wizardAdvancedMpiToggleBtn:hover { "
+          "  background: %9; border: 1px solid %7; "
+          "}"
+          "QPushButton#wizardCreateProjectBtn:enabled { "
+          "  background: %7; color: %8; border: 1px solid %7; "
+          "}"
+          "QPushButton:disabled { "
+          "  background: %11; color: %12; border: 1px solid %4; "
+          "}"
+          "QDialogButtonBox#wizardFooterButtons { "
+          "  background: %3; border-top: 1px solid %4; padding: 8px 12px; "
+          "}")
+          .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, pal.mutedTextHex,
+               pal.surfaceHex, pal.accentHex, pal.accentTextHex, pal.hoverHex)
+          .arg(pal.inputHex, pal.disabledBgHex, pal.disabledTextHex));
+  updateControlMetrics();
+  validateCurrentPage();
+}
+
+void ProjectWizard::updateControlMetrics() {
+  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+  for (QPushButton *btn : findChildren<QPushButton *>()) {
+    btn->setMinimumHeight(ctrlMinH);
+    btn->setMinimumWidth(std::max(84, btn->sizeHint().width() + 16));
+  }
+  for (QLineEdit *edit : findChildren<QLineEdit *>()) edit->setMinimumHeight(ctrlMinH);
+  for (QComboBox *combo : findChildren<QComboBox *>()) combo->setMinimumHeight(ctrlMinH);
+  for (QSpinBox *spin : findChildren<QSpinBox *>()) spin->setMinimumHeight(ctrlMinH);
+  if (m_advancedMpiToggleBtn) {
+    m_advancedMpiToggleBtn->setMinimumHeight(ctrlMinH);
+    m_advancedMpiToggleBtn->setMinimumWidth(std::max(200, m_advancedMpiToggleBtn->sizeHint().width() + 16));
+  }
+  if (m_templateRail) {
+    const int railW = std::max(245, fontMetrics().horizontalAdvance(tr("MPI + OpenMP Hybrid (C++23)")) + 48);
+    m_templateRail->setMinimumWidth(railW);
+    m_templateRail->setMaximumWidth(std::max(railW + 40, 310));
+  }
+}
+
+QString ProjectWizard::mpiExecutable() const {
+  const QString raw = m_launcherExecCombo ? m_launcherExecCombo->currentText().trimmed() : QString();
+  return raw.isEmpty() ? QStringLiteral("mpirun") : raw;
+}
+
+QString ProjectWizard::mpiLauncherFamily() const {
+  return m_launcherFamilyCombo ? m_launcherFamilyCombo->currentData().toString() : QStringLiteral("auto");
+}
+
+QString ProjectWizard::mpiExtraFlags() const {
+  using namespace gridlock::core;
+  const auto opts = buildWizardLaunchOptions(
+      mpiExecutable(), m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
+      m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,
+      m_oversubscribeCheck, m_reportBindingsCheck, m_displayMapCheck,
+      m_tagOutputCheck, m_timestampOutputCheck, m_customMpiArgsEdit,
+      m_targetExecEdit);
+  const auto effective =
+      (opts.family != MpiLauncherFamily::Auto)
+          ? opts.family
+          : MpiLauncherCommandBuilder::cachedFamilyForBinary(opts.launcherExecutable).value_or(
+                MpiLauncherCommandBuilder::pathFallbackFamily(opts.launcherExecutable));
+  return MpiLauncherCommandBuilder::buildGlobalFlags(opts, effective).join(QLatin1Char(' '));
+}
+
+QString ProjectWizard::mpiLaunchCommand() const {
+  using namespace gridlock::core;
+  const auto opts = buildWizardLaunchOptions(
+      mpiExecutable(), m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
+      m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,
+      m_oversubscribeCheck, m_reportBindingsCheck, m_displayMapCheck,
+      m_tagOutputCheck, m_timestampOutputCheck, m_customMpiArgsEdit,
+      m_targetExecEdit);
+  const auto effective =
+      (opts.family != MpiLauncherFamily::Auto)
+          ? opts.family
+          : MpiLauncherCommandBuilder::cachedFamilyForBinary(opts.launcherExecutable).value_or(
+                MpiLauncherCommandBuilder::pathFallbackFamily(opts.launcherExecutable));
+  return MpiLauncherCommandBuilder::buildLaunchCommand(opts, effective).join(QLatin1Char(' '));
+}
+
+}  // namespace gridlock::ui::dialogs

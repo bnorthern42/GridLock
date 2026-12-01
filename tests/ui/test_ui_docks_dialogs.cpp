@@ -33,6 +33,7 @@
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/CallStackDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
@@ -43,6 +44,8 @@
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/ExpressionEvaluatorWidget.hpp"
 #include "ui/widgets/OpenMpInspectorWidget.hpp"
+#include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
+#include "ui/EditorTabManager.hpp"
 
 #define private public
 #include "ui/views/mpi/ServerRackView.hpp"
@@ -663,6 +666,75 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
         QStringList elfs, srcs;
         gridlock::ui::discoverWorkspaceTargets(fortWs.path(), &elfs, &srcs);
         QCOMPARE(srcs.size(), 2);
+    }
+
+    // 8. Split-pane ProjectWizard template switching, live path synthesis, validation, Ctrl+Shift+N, and MainWindow onboarding.
+    {
+        QTemporaryDir baseProjectsDir;
+        QVERIFY(baseProjectsDir.isValid());
+
+        gridlock::ui::dialogs::ProjectWizard wiz;
+        auto* baseEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardBaseLocationEdit"));
+        auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
+        auto* wsEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardWorkspaceDirEdit"));
+        auto* createBtn = wiz.findChild<QPushButton*>(QStringLiteral("wizardCreateProjectBtn"));
+        auto* previewEdit = wiz.findChild<QPlainTextEdit*>(QStringLiteral("wizardFilesPreviewEdit"));
+        QVERIFY(baseEdit && nameEdit && wsEdit && createBtn && previewEdit);
+
+        baseEdit->setText(baseProjectsDir.path());
+        nameEdit->setText(QStringLiteral("Wave Solver 3D"));
+        QCOMPARE(wsEdit->text(), baseProjectsDir.filePath(QStringLiteral("wave_solver_3d")));
+        QVERIFY(createBtn->isEnabled());
+        QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("CMakeLists.txt")));
+
+        wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::MpiFortran);
+        wiz.setSelectedBuildSystem(gridlock::core::BuildSystemKind::Meson);
+        QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("src/main.f90")));
+        QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("meson.build")));
+
+        // ExistingBinarySlurm disables Create Project until a real binary path is provided.
+        wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::ExistingBinarySlurm);
+        QVERIFY(!createBtn->isEnabled());
+
+        // Switch back to MpiCpp + CMake, scaffold via modal openNewProjectWizard, and verify onboarding.
+        gridlock::ui::MainWindow mw;
+        mw.resize(1440, 900);
+        mw.show();
+        QApplication::processEvents();
+
+        auto* newProjAct = mw.findChild<QAction*>(QStringLiteral("file.new_project"));
+        QVERIFY(newProjAct != nullptr);
+        QCOMPARE(newProjAct->shortcut(), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+        QCOMPARE(gridlock::core::ShortcutManager::instance().shortcutForAction(QStringLiteral("file.new_project")),
+                 QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+
+        gridlock::ui::CommandPaletteDialog cp(&mw);
+        cp.populateFromMainWindow(&mw);
+        cp.openWithPrefix(QStringLiteral(">New Project"));
+        QVERIFY(cp.resultCount() > 0);
+        QCOMPARE(cp.resultItemAt(0).badge, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N).toString(QKeySequence::NativeText));
+        cp.close();
+
+        QTimer::singleShot(0, [&baseProjectsDir]() {
+            for (QWidget* top : QApplication::topLevelWidgets()) {
+                if (auto* dlg = qobject_cast<gridlock::ui::dialogs::ProjectWizard*>(top)) {
+                    dlg->findChild<QLineEdit*>(QStringLiteral("wizardBaseLocationEdit"))->setText(baseProjectsDir.path());
+                    dlg->findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"))->setText(QStringLiteral("onboard_mpi"));
+                    dlg->findChild<QSpinBox*>(QStringLiteral("wizardRanksSpin"))->setValue(6);
+                    dlg->accept();
+                }
+            }
+        });
+        newProjAct->trigger();
+        QApplication::processEvents();
+
+        const QString expectedRoot = QFileInfo(baseProjectsDir.filePath(QStringLiteral("onboard_mpi"))).canonicalFilePath();
+        QCOMPARE(mw.activeWorkspaceDirectory(), expectedRoot);
+        QVERIFY(!mw.isDebugSessionActive());
+        QVERIFY(mw.projectExplorerWidget() && mw.projectExplorerWidget()->rootPath() == expectedRoot);
+        QVERIFY(mw.sourceCodeView() && mw.sourceCodeView()->currentFile().endsWith(QStringLiteral("/src/main.cpp")));
+        QVERIFY(!mw.sourceCodeView()->breakpoints().isEmpty());
+        mw.close();
     }
 }
 

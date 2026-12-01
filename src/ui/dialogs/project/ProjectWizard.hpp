@@ -1,129 +1,164 @@
 /**
  * @file ProjectWizard.hpp
- * @brief Multi-step wizard dialog for creating and initializing new MPI projects.
+ * @brief Single-screen split-pane modal dialog for creating and importing HPC/MPI projects.
  *
- * Guides users through project workspace folder selection, binary executable paths,
- * runtime arguments, MPI rank counts, CPU core binding rules, and OpenMPI flags.
+ * Combines a left-hand project template rail (backed by `ProjectScaffolder` and
+ * `detectHostToolchain()`) with a right-hand scrollable configuration pane, live
+ * target-path synthesis, collapsible MPI topology drawer, generated-files preview,
+ * and real-time inline validation.
  */
 
 #pragma once
 
+#include "../../../core/project/ProjectScaffolder.hpp"
+
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QString>
-#include <QWizard>
-#include <QWizardPage>
+#include <QToolButton>
+
+class QShowEvent;
+class QWidget;
 
 namespace gridlock::ui::dialogs {
 
 /**
  * @class ProjectWizard
- * @brief Multi-page wizard dialog configuring MPI project creation.
+ * @brief Split-pane modal dialog configuring HPC/MPI project creation and imports.
  */
-class ProjectWizard : public QWizard {
+class ProjectWizard : public QDialog {
   Q_OBJECT
 
-public:
-  /**
-   * @brief Constructs wizard pages and initializes default MPI launcher settings.
-   * @param parent Optional parent widget.
-   */
+ public:
   explicit ProjectWizard(QWidget *parent = nullptr);
-
-  /**
-   * @brief Default virtual destructor.
-   */
   ~ProjectWizard() override = default;
 
-  /** @brief Validates that the Workspace Directory is non-empty before advancing or finishing. */
-  bool validateCurrentPage() override;
+  /** @brief Re-evaluates inline validation rules, updates the banner, and returns true if valid. */
+  bool validateCurrentPage();
+
+  /** @brief Assembles a complete `ProjectScaffoldSpec` from the current dialog controls. */
+  [[nodiscard]] core::ProjectScaffoldSpec scaffoldSpec() const;
+
+  /** @brief Returns the currently selected `ProjectTemplateId` in the left rail. */
+  [[nodiscard]] core::ProjectTemplateId selectedTemplate() const;
+
+  /** @brief Programmatically selects @p id in the left template rail. */
+  void setSelectedTemplate(core::ProjectTemplateId id);
+
+  /** @brief Returns the selected `BuildSystemKind` (`CMake`, `Meson`, `Make`, `SingleFile`). */
+  [[nodiscard]] core::BuildSystemKind selectedBuildSystem() const;
+
+  /** @brief Programmatically selects @p kind in the build system combo box. */
+  void setSelectedBuildSystem(core::BuildSystemKind kind);
 
   /** @brief Returns the configured Project Name label (trimmed). */
-  QString projectName() const;
+  [[nodiscard]] QString projectName() const;
 
-  /**
-   * @brief Constructs the synthesized `mpirun` command string based on wizard selections.
-   * @return Shell command line string.
-   */
-  QString mpiLaunchCommand() const;
+  /** @brief Returns the configured parent Base Location directory (trimmed). */
+  [[nodiscard]] QString baseLocation() const;
 
-  /**
-   * @brief Returns only the translated launcher flags (excluding executable, rank count, and binary).
-   * @return Space-joined extra launcher flags suitable for `ProjectSettings::mpiArgs`.
-   */
-  QString mpiExtraFlags() const;
+  /** @brief Returns the chosen project root workspace directory. */
+  [[nodiscard]] QString projectRoot() const;
 
-  /**
-   * @brief Returns the selected MPI launcher family key (`auto`, `openmpi`, `mpich`, or `custom`).
-   */
-  QString mpiLauncherFamily() const;
+  /** @brief Returns the explicit target executable binary path (if set). */
+  [[nodiscard]] QString targetBinary() const;
 
-  /**
-   * @brief Retrieves the chosen project root workspace directory.
-   * @return Filesystem directory path.
-   */
-  QString projectRoot() const;
+  /** @brief Returns user-specified target command-line arguments. */
+  [[nodiscard]] QString executableArguments() const;
 
-  /**
-   * @brief Retrieves the target executable binary path.
-   * @return Absolute binary path.
-   */
-  QString targetBinary() const;
+  /** @brief Returns the selected MPI launcher executable (`mpirun`, `mpiexec`, `srun`, or custom path). */
+  [[nodiscard]] QString mpiExecutable() const;
 
-  /**
-   * @brief Retrieves user-specified target command-line arguments.
-   * @return Argument string.
-   */
-  QString executableArguments() const;
+  /** @brief Returns the selected MPI launcher family key (`auto`, `openmpi`, `mpich`, `custom`). */
+  [[nodiscard]] QString mpiLauncherFamily() const;
 
-  /**
-   * @brief Retrieves the number of MPI ranks configured in the wizard.
-   * @return Integer rank count.
-   */
-  int ranks() const;
+  /** @brief Returns translated extra MPI launcher flags (excluding executable, rank count, and binary). */
+  [[nodiscard]] QString mpiExtraFlags() const;
 
-private:
-  /**
-   * @brief Constructs Page 1: Workspace root, project name, target executable, and args.
-   * @return Configured wizard page instance.
-   */
-  QWizardPage *createWorkspacePage();
+  /** @brief Returns the live synthesized MPI launcher command string. */
+  [[nodiscard]] QString mpiLaunchCommand() const;
 
-  /**
-   * @brief Constructs Page 2: MPI ranks, launcher dialect, CPU binding, hostfile, and raw flags.
-   * @return Configured wizard page instance.
-   */
-  QWizardPage *createMpiPage();
+  /** @brief Returns the number of MPI ranks configured in the dialog. */
+  [[nodiscard]] int ranks() const;
 
-  /**
-   * @brief Updates family-specific checkbox labels, enabled state, and live command preview text.
-   */
+  /** @brief Reapplies theme-aware QSS tokens and font-metric minimum control dimensions. */
+  Q_INVOKABLE void reloadStyle();
+
+ protected:
+  void showEvent(QShowEvent *event) override;
+
+ private:
+  QWidget *createTemplateRail(QWidget *parent);
+  QWidget *createWorkspaceSection(QWidget *parent);
+  QWidget *createMpiSection(QWidget *parent);
+  QWidget *createPreviewSection(QWidget *parent);
+
+  void populateTemplateList();
+  void onTemplateSelectionChanged();
+  void syncSynthesizedWorkspacePath();
+  void updateGeneratedFilesPreview();
   void updateMpiPreviewAndLabels();
+  void updateControlMetrics();
 
-  // Page 1 Controls: Workspace & Executable
-  QLineEdit *m_projectNameEdit{nullptr};    ///< Name label for new project.
-  QLineEdit *m_workspaceDirEdit{nullptr};   ///< Target root directory path.
-  QLineEdit *m_targetExecEdit{nullptr};     ///< Target binary path.
-  QLineEdit *m_execArgsEdit{nullptr};       ///< Program execution arguments.
-  QLabel *m_workspaceValidationLabel{nullptr}; ///< Inline error label when workspace directory is empty.
+  core::HostToolchainInfo m_hostToolchain;
+  bool m_manualWorkspaceOverride = false;
+  bool m_updatingWorkspacePath = false;
+  bool m_initialShowDone = false;
 
-  // Page 2 Controls: MPI Topology & Flags
-  QComboBox *m_launcherFamilyCombo{nullptr};        ///< MPI launcher dialect preset (`auto`, `openmpi`, `mpich`, `custom`).
-  QSpinBox *m_ranksBox{nullptr};                    ///< Number of MPI ranks (-np / -n).
-  QLineEdit *m_hostfileEdit{nullptr};               ///< Optional MPI hostfile path (--hostfile / -f).
-  QCheckBox *m_bindToCoreCheck{nullptr};            ///< Bind ranks to CPU cores.
-  QCheckBox *m_mapByNodeCheck{nullptr};             ///< Map ranks by node (--map-by node / -ppn 1).
-  QCheckBox *m_useHwThreadsCheck{nullptr};          ///< Treat hardware hyperthreads as independent CPUs (OpenMPI).
-  QCheckBox *m_oversubscribeCheck{nullptr};         ///< Allow rank count to exceed physical slots (OpenMPI).
-  QCheckBox *m_reportBindingsCheck{nullptr};        ///< Report rank-to-core CPU bindings (OpenMPI).
-  QCheckBox *m_displayMapCheck{nullptr};            ///< Display process allocation map (OpenMPI).
-  QCheckBox *m_tagOutputCheck{nullptr};             ///< Prefix stdout lines with rank IDs (--tag-output / -l).
-  QCheckBox *m_timestampOutputCheck{nullptr};       ///< Prefix stdout lines with timestamps (OpenMPI).
-  QLineEdit *m_customMpiArgsEdit{nullptr};          ///< Raw / extra MPI launcher arguments escape hatch.
-  QLineEdit *m_commandPreviewEdit{nullptr};         ///< Read-only live synthesized launcher command preview.
+  // Left Rail: Template Catalog & Toolchain Summary
+  QWidget *m_templateRail{nullptr};
+  QListWidget *m_templateList{nullptr};
+  QLabel *m_toolchainSummaryLabel{nullptr};
+
+  // Right Pane: Project & Location Controls
+  QScrollArea *m_rightScrollArea{nullptr};
+  QLabel *m_templateTitleLabel{nullptr};
+  QLabel *m_templateDescLabel{nullptr};
+  QLineEdit *m_projectNameEdit{nullptr};
+  QLineEdit *m_baseLocationEdit{nullptr};
+  QPushButton *m_baseBrowseBtn{nullptr};
+  QLineEdit *m_workspaceDirEdit{nullptr};
+  QPushButton *m_workspaceBrowseBtn{nullptr};
+  QComboBox *m_buildSystemCombo{nullptr};
+  QCheckBox *m_gitIgnoreCheck{nullptr};
+  QCheckBox *m_slurmScriptCheck{nullptr};
+  QCheckBox *m_allowNonEmptyCheck{nullptr};
+  QLineEdit *m_targetExecEdit{nullptr};
+  QPushButton *m_targetBrowseBtn{nullptr};
+  QLineEdit *m_execArgsEdit{nullptr};
+  QLabel *m_workspaceValidationLabel{nullptr};
+
+  // Right Pane: MPI & Collapsible Topology Drawer
+  QComboBox *m_launcherExecCombo{nullptr};
+  QComboBox *m_launcherFamilyCombo{nullptr};
+  QSpinBox *m_ranksBox{nullptr};
+  QToolButton *m_advancedMpiToggleBtn{nullptr};
+  QWidget *m_advancedMpiDrawer{nullptr};
+  QLineEdit *m_hostfileEdit{nullptr};
+  QCheckBox *m_bindToCoreCheck{nullptr};
+  QCheckBox *m_mapByNodeCheck{nullptr};
+  QCheckBox *m_useHwThreadsCheck{nullptr};
+  QCheckBox *m_oversubscribeCheck{nullptr};
+  QCheckBox *m_reportBindingsCheck{nullptr};
+  QCheckBox *m_displayMapCheck{nullptr};
+  QCheckBox *m_tagOutputCheck{nullptr};
+  QCheckBox *m_timestampOutputCheck{nullptr};
+  QLineEdit *m_customMpiArgsEdit{nullptr};
+  QLineEdit *m_commandPreviewEdit{nullptr};
+
+  // Right Pane: Live Generated Files Preview & Footer
+  QPlainTextEdit *m_filesPreviewEdit{nullptr};
+  QDialogButtonBox *m_footerButtons{nullptr};
+  QPushButton *m_createBtn{nullptr};
 };
 
 }  // namespace gridlock::ui::dialogs

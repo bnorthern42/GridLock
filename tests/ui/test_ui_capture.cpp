@@ -752,14 +752,14 @@ void TestMainWindowUI::testMpiLauncherFamilyClassificationAndFlags() {
     QVERIFY(famCombo && hostEdit && rawEdit && prevEdit);
     hostEdit->setText(QStringLiteral("nodes.txt"));
     famCombo->setCurrentIndex(famCombo->findData(QStringLiteral("mpich")));
-    QVERIFY(wiz.mpiLaunchCommand().contains(QStringLiteral("-n 4")) &&
+    QVERIFY(wiz.mpiLaunchCommand().contains(QStringLiteral("-n %1").arg(wiz.ranks())) &&
             wiz.mpiLaunchCommand().contains(QStringLiteral("-f nodes.txt")) &&
             !wiz.mpiLaunchCommand().contains(QStringLiteral("--oversubscribe")));
     QCOMPARE(prevEdit->text(), wiz.mpiLaunchCommand());
     rawEdit->setText(QStringLiteral("--custom-flag 42"));
     famCombo->setCurrentIndex(famCombo->findData(QStringLiteral("custom")));
     QCOMPARE(wiz.mpiExtraFlags(), QStringLiteral("--custom-flag 42"));
-    QCOMPARE(prevEdit->text(), QStringLiteral("mpirun --custom-flag 42"));
+    QCOMPARE(prevEdit->text(), QStringLiteral("%1 --custom-flag 42").arg(wiz.mpiExecutable()));
 }
 
 void TestMainWindowUI::testAltBGdbBreakpointRegisteredShortcutsAndTerminalCtrlChords() {

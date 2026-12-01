@@ -16,6 +16,8 @@
 #include "../../core/hpc/memory/MemoryDiffer.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/SessionManager.hpp"
+#include "../../core/project/ProjectScaffolder.hpp"
+#include "../dialogs/project/ProjectWizard.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
@@ -43,6 +45,7 @@
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabBar>
@@ -547,6 +550,48 @@ bool MainWindow::saveSession(bool showStatusMessage) {
     }
   }
   return ok;
+}
+
+bool MainWindow::applyScaffoldedProject(const gridlock::core::ProjectScaffoldResult& result, int ranks) {
+  if (!result.success || result.resolvedProjectRoot.isEmpty()) {
+    if (!result.errorMessage.isEmpty()) {
+      if (statusBar()) statusBar()->showMessage(result.errorMessage, 8000);
+      appendProgramOutput(-1, QStringLiteral("[Project] %1").arg(result.errorMessage), true);
+      flushProgramOutputBatch();
+    }
+    return false;
+  }
+  if (!switchWorkspaceDirectory(result.resolvedProjectRoot)) return false;
+
+  const int clampedRanks = std::max(1, ranks);
+  if (m_rankCountSpin) {
+    m_rankCountSpin->setValue(
+        std::clamp(clampedRanks, m_rankCountSpin->minimum(), m_rankCountSpin->maximum()));
+  }
+  if (!m_debugSessionActive && m_serverRackView) {
+    m_serverRackView->setSessionIdle(m_rankCountSpin ? m_rankCountSpin->value() : clampedRanks);
+  }
+  if (!result.primarySourcePath.isEmpty() && QFileInfo::exists(result.primarySourcePath)) {
+    loadSourceFile(result.primarySourcePath);
+    if (SourceCodeView* sv = sourceCodeView()) {
+      if (result.suggestedBreakpointLine > 0 && !sv->hasBreakpoint(result.suggestedBreakpointLine)) {
+        sv->toggleBreakpoint(result.suggestedBreakpointLine);
+      }
+      sv->setFocus();
+    }
+  }
+  const QString msg =
+      tr("Project created. Press F5 to build and debug across %1 rank(s).").arg(clampedRanks);
+  if (statusBar()) statusBar()->showMessage(msg, 8000);
+  updateStatusTelemetry(m_currentSeekOrPc, msg);
+  return true;
+}
+
+void MainWindow::openNewProjectWizard() {
+  dialogs::ProjectWizard dialog(this);
+  if (dialog.exec() != QDialog::Accepted) return;
+  const auto result = gridlock::core::ProjectScaffolder::scaffoldProject(dialog.scaffoldSpec());
+  (void)applyScaffoldedProject(result, dialog.ranks());
 }
 
 }  // namespace gridlock::ui

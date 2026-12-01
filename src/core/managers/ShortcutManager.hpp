@@ -45,6 +45,7 @@ class ShortcutManager : public QObject {
     std::function<void()> stepInto;
     std::function<void()> stepOut;
     std::function<void()> stopSession;
+    std::function<void()> newProject;
     std::function<void()> switchHeaderSource;
     std::function<void()> launchSession;
     EditorToggleBreakpointHook toggleBreakpoint;

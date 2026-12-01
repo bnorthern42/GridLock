@@ -59,7 +59,7 @@
 #include "ui/dialogs/plotter/ArrayPlotCanvas.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
-#include "ui/dialogs/project/NewProjectDialog.hpp"
+#include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/utils/FileDialogHelper.hpp"
@@ -504,9 +504,10 @@ void TestMainWindowUI::testMetaObjectContractsModelBoundsAndNumericSafety() {
                  QStringLiteral("gridlock::ui::AboutDialog"));
         QVERIFY(qobject_cast<gridlock::ui::AboutDialog*>(static_cast<QObject*>(&aboutDlg)) != nullptr);
 
-        gridlock::ui::NewProjectDialog newProjDlg;
-        QCOMPARE(QString::fromLatin1(newProjDlg.metaObject()->className()),
-                 QStringLiteral("gridlock::ui::NewProjectDialog"));
+        gridlock::ui::dialogs::ProjectWizard projWiz;
+        QCOMPARE(QString::fromLatin1(projWiz.metaObject()->className()),
+                 QStringLiteral("gridlock::ui::dialogs::ProjectWizard"));
+        QVERIFY(QMetaObject::invokeMethod(&projWiz, "reloadStyle"));
 
         gridlock::ui::AttachProcessDialog attachDlg;
         QCOMPARE(QString::fromLatin1(attachDlg.metaObject()->className()),

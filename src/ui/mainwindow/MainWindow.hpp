@@ -28,6 +28,10 @@
 #include <memory>
 #include <unordered_map>
 
+namespace gridlock::core {
+struct ProjectScaffoldResult;
+}  // namespace gridlock::core
+
 namespace gridlock::core::plugins {
 class PluginManager;
 }  // namespace gridlock::core::plugins
@@ -369,6 +373,10 @@ public:
     QString activeWorkspaceDirectory() const { return m_activeWorkspaceDir; }
 
 public slots:
+    /** @brief Opens the split-pane New Project dialog and onboards the scaffolded workspace. */
+    void openNewProjectWizard();
+    /** @brief Switches into @p result, syncs rank count, opens primary source, and sets starter breakpoint. */
+    bool applyScaffoldedProject(const gridlock::core::ProjectScaffoldResult& result, int ranks);
     /** @brief Atomically switches the workstation to an opened folder or `.toml` workspace root. */
     bool switchWorkspaceDirectory(const QString& dirPath);
     /** @brief Enforces DisassemblyView pseudo-C decompiler and CFG/Linear visibility policy. */

@@ -2,7 +2,7 @@
 
 **Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **19 Completed (`[x]`) | 4 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `6` Warning + `2` Opportunity = `12` completed, `0` Warning + `1` Opportunity = `1` open; plus `5/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **20 Completed (`[x]`) | 4 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `6` Warning + `3` Opportunity = `13` completed, `0` Warning + `1` Opportunity = `1` open; plus `5/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
 
 ---
 
@@ -13,8 +13,8 @@
 | **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
 | **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
 | **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `6` Warning + `2` Opportunity (completed), and `1` Opportunity UI/UX & accessibility finding | 12 | 1 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **19** | **4** | |
+| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `6` Warning + `3` Opportunity (completed), and `1` Opportunity UI/UX & accessibility finding | 13 | 1 | Critical |
+| **Total** | **v0.11.0 Actionable Audit Plan** | **20** | **4** | |
 
 ---
 
@@ -126,7 +126,11 @@
   - **Target Paths:** `src/ui/dialogs/search/CommandPaletteDialog.cpp`, `src/ui/dialogs/preferences/ShortcutItemDelegate.cpp`, `src/ui/widgets/console/GdbConsoleWidget.cpp`, `src/core/managers/ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`.
   - **Remediation:** Restored `Qt::TabFocus` on interactive `CommandPaletteDialog` header buttons and `KeySequenceRecorderWidget`'s clear button, documented non-focus-stealing `Qt::NoFocus` on read-only preview/autocomplete popups, and added theme-aware `:focus` indicator borders across light and dark overlays.
 
-### 4.3 Opportunity Findings (`2` Completed | `1` Open)
+### 4.3 Opportunity Findings (`3` Completed | `1` Open)
+
+- [x] **New Project onboarding, template scaffolding, & `Ctrl+Shift+N` split-pane UX**:
+  - **Target Paths:** `src/core/project/ProjectScaffolder*.{hpp,cpp}`, `src/ui/dialogs/project/ProjectWizard*.{hpp,cpp}`, `src/ui/mainwindow/MainWindowWorkspace.cpp`, `src/core/managers/ShortcutManager.cpp`.
+  - **Remediation:** Replaced the blank two-page `QWizard` and unused `NewProjectDialog` duplicate with a single-screen split-pane `ProjectWizard` backed by `ProjectScaffolder` (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `Import Existing`, `Existing Binary / Slurm`), added live `<BaseLocation>/<ProjectName>` synthesis, inline validation, collapsible MPI topology options, `Ctrl+Shift+N` (`file.new_project`), and clean post-create editor/explorer onboarding without premature GDB launch aborts.
 
 - [ ] **Progressive disclosure (Hick's Law) in `ArrayPlotDialog` and `PointerGraphDialog`**:
   - **Target Paths:** `src/ui/dialogs/plotter/ArrayPlotDialog.cpp`, `src/ui/dialogs/graph/PointerGraphDialog.cpp`.

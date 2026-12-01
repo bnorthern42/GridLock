@@ -55,7 +55,6 @@
 #include "../EditorTabManager.hpp"
 #include "../dialogs/project/AboutDialog.hpp"
 #include "../dialogs/project/ProjectSettingsDialog.hpp"
-#include "../dialogs/project/ProjectWizard.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
@@ -215,6 +214,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         hooks.stepInto = [self]() { if (self) self->stepIntoWorkflow(); };
         hooks.stepOut = [self]() { if (self) self->stepOutWorkflow(); };
         hooks.stopSession = [self]() { if (self) self->stopTargetWorkflow(); };
+        hooks.newProject = [self]() { if (self) self->openNewProjectWizard(); };
         hooks.switchHeaderSource = [self]() {
             if (self && self->editorTabManager()) self->editorTabManager()->switchHeaderSource();
         };
@@ -528,34 +528,11 @@ void MainWindow::setupMenu() {
     // Construct File menu with workspace, project wizard, session, and SLURM triggers.
     QMenu* fileMenu = menuBar->addMenu("&File");
 
-    QAction* newAction = fileMenu->addAction("New Project...");
-    connect(newAction, &QAction::triggered, this, [this]() {
-        gridlock::ui::dialogs::ProjectWizard dialog(this);
-        if (dialog.exec() == QDialog::Accepted) {
-            const QString projectRoot = dialog.projectRoot().trimmed();
-            if (projectRoot.isEmpty()) return;
-
-            switchWorkspaceDirectory(projectRoot);
-            auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-            if (!dialog.projectName().isEmpty()) ps.projectName = dialog.projectName();
-            if (!dialog.targetBinary().trimmed().isEmpty()) ps.targetBinary = dialog.targetBinary().trimmed().toStdString();
-            ps.workingDirectory = projectRoot.toStdString();
-            ps.targetArguments = dialog.executableArguments().trimmed();
-            ps.programArguments = ps.targetArguments.toStdString();
-            ps.mpiRanks = dialog.ranks();
-            ps.mpiArgs = dialog.mpiExtraFlags();
-            gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
-
-            auto dbgSettings = gridlock::core::ConfigManager::instance().debuggerSettings();
-            if (dbgSettings.mpiExecutable.trimmed().isEmpty()) dbgSettings.mpiExecutable = QStringLiteral("mpirun");
-            dbgSettings.defaultRanks = dialog.ranks();
-            dbgSettings.mpiArgs = ps.mpiArgs;
-            dbgSettings.mpiLauncherFamily = dialog.mpiLauncherFamily();
-            gridlock::core::ConfigManager::instance().saveDebuggerSettings(dbgSettings);
-
-            if (m_coordinator) startDebuggingSession(dialog.targetBinary(), dialog.ranks());
-        }
-    });
+    QAction* newAction = fileMenu->addAction(tr("New Project..."));
+    newAction->setObjectName(QStringLiteral("file.new_project"));
+    newAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+    newAction->setToolTip(tr("Create or import an HPC/MPI workspace project"));
+    connect(newAction, &QAction::triggered, this, &MainWindow::openNewProjectWizard);
 
     QAction* openProjAction = fileMenu->addAction("Open Workspace...");
     connect(openProjAction, &QAction::triggered, this, [this]() {

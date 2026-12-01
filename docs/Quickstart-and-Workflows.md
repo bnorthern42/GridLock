@@ -36,8 +36,8 @@ This guide covers the four main debugging workflows in GridLock (`v0.10.0`):
 
 ### Creating or Configuring a Workspace Project
 
-* **`File -> New Project...`:** Two-page wizard that configures the workspace directory, target binary, program arguments, rank count (`-np`), and MPI launcher flags (`--bind-to core`, `--map-by node`, `--use-hwthread-cpus`, `--oversubscribe`, `--report-bindings`, `--display-map`, `--tag-output`, `--timestamp-output`), saves `.gridlock/settings.toml`, and launches the session.
-* **`File -> Project Settings`:** Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (`1..256`), and extra `MPI Args` for the current workspace.
+* **`File -> New Project...` (`Ctrl+Shift+N`):** Single-screen split-pane dialog that scaffolds ready-to-debug HPC workspaces (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `Import Existing Source Tree`, and `Existing Binary / Slurm Target`) across `CMake` (`CMAKE_EXPORT_COMPILE_COMMANDS ON`), `Meson`, `Makefile`, or `Single-File` compilation. Synthesizes `<BaseLocation>/<ProjectName>` live, probes host compilers/debuggers, configures MPI launcher dialect (`Auto`, `OpenMPI`, `MPICH / Hydra`, `Custom`), rank count (`-np`), and topology/binding flags in a collapsible drawer, writes `.gridlock/settings.toml` and `.gridlock/workspace.toml`, opens the primary source file with a starter breakpoint, and leaves the workspace ready to build and debug with `F5`.
+* **`File -> Project Settings`:** Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (`1..1024`), and extra `MPI Args` for the current workspace.
 
 ### Save and Restore Named Session Snapshots (`File -> Session Snapshots`)
 

@@ -717,9 +717,9 @@ void TestMainWindowUI::testWizardPortAttachValidationClangdRestartAndSpackError(
     auto* wsEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardWorkspaceDirEdit")); auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
     auto* ranksSpin = wiz.findChild<QSpinBox*>(QStringLiteral("wizardRanksSpin")); auto* valLbl = wiz.findChild<QLabel*>(QStringLiteral("wizardWorkspaceValidationLabel"));
     QVERIFY(wsEdit && nameEdit && ranksSpin && valLbl && ranksSpin->maximum() == 1024);
-    wsEdit->clear(); QVERIFY(!wiz.validateCurrentPage() && !wiz.page(0)->validatePage() && !valLbl->text().isEmpty());
+    wsEdit->clear(); QVERIFY(!wiz.validateCurrentPage() && !valLbl->text().isEmpty());
     nameEdit->setText(QStringLiteral("HydroSolver")); wsEdit->setText(tmpWs.path()); ranksSpin->setValue(512);
-    QVERIFY(wiz.validateCurrentPage() && wiz.page(0)->validatePage()); wiz.accept();
+    QVERIFY(wiz.validateCurrentPage()); wiz.accept(); QVERIFY(gridlock::core::ProjectScaffolder::scaffoldProject(wiz.scaffoldSpec()).success);
     QVERIFY(cfg.loadProjectSettings().projectName == QStringLiteral("HydroSolver") && cfg.loadProjectSettings().mpiRanks == 512 && cfg.debuggerSettings().mpiExecutable == QStringLiteral("/opt/custom_mpi/bin/mpirun"));
 
     gridlock::ui::ProjectSettingsDialog psDlg; auto* psRanks = psDlg.findChild<QSpinBox*>(QStringLiteral("mpiRanksSpin"));

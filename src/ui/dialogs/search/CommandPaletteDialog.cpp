@@ -650,7 +650,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     m_boundMainWindow = mainWindow;
     QVector<PaletteItem> catalog; catalog.reserve(512);
     QSet<QString> recentActSet(m_recentActions.begin(), m_recentActions.end());
-    if (recentActSet.isEmpty()) { recentActSet.insert(QStringLiteral("Debug: Run / Launch Target")); recentActSet.insert(QStringLiteral("Debug: Attach to Process...")); }
+    if (recentActSet.isEmpty()) { recentActSet.insert(QStringLiteral("File: New Project...")); recentActSet.insert(QStringLiteral("Debug: Run / Launch Target")); recentActSet.insert(QStringLiteral("Debug: Attach to Process...")); }
     QSet<QString> seenActions;
     auto regAct = [&](const QString& title, const QString& sub, const QString& badge, std::function<void()> cb) {
         if (!title.isEmpty() && !seenActions.contains(title)) { seenActions.insert(title); catalog.append(PaletteItem{Category::Action, title, sub, badge, std::move(cb), {}, 1, recentActSet.contains(title), {}}); }
