@@ -72,7 +72,9 @@ struct MainWindowDebugMenuBootstrap : public QObject {
     using QObject::QObject;
     bool eventFilter(QObject* watched, QEvent* event) override {
         if (event && (event->type() == QEvent::Show || event->type() == QEvent::Polish)) {
-            if (auto* mw = qobject_cast<MainWindow*>(watched); mw && !mw->findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints"))) {
+            if (auto* mw = qobject_cast<MainWindow*>(watched);
+                mw && mw->property("gl_ctor_done").toBool() &&
+                !mw->findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints"))) {
                 mw->rebuildDynamicSourceLineMap();
             }
         }

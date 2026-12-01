@@ -9,15 +9,18 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDockWidget>
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontInfo>
 #include <QFontMetrics>
+#include <QGraphicsView>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSet>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -315,6 +318,178 @@ void TestMainWindowUI::testTwoTierTypographyAndUnclippedToolbarControls() {
   QApplication::processEvents();
   QVERIFY2(lcSelector->isVisible(), "#toolbarLaunchConfigSelector must become visible once a workspace launch config is added");
   QCOMPARE(lcSelector->currentText(), QStringLiteral("MPI Smoke"));
+
+  mw.close();
+}
+
+void TestMainWindowUI::testRightSidebarTwoZoneTabsAndMinimapCornerOverlay() {
+  // Isolate settings so legacy State_v9 persistence test never mutates user/global test settings.
+  const QByteArray prevTestCfgDir = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  QTemporaryDir cfgDir;
+  QVERIFY(cfgDir.isValid());
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+  struct CfgEnvGuard {
+    QByteArray prev;
+    ~CfgEnvGuard() {
+      if (prev.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prev);
+    }
+  } cfgGuard{prevTestCfgDir};
+
+  gridlock::ui::MainWindow mw;
+  mw.resize(1280, 800);
+  mw.show();
+  QApplication::processEvents();
+
+  auto* varsDock = mw.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
+  auto* regsDock = mw.findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
+  auto* watchDock = mw.findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+  auto* cstackDock = mw.findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+  auto* rackDock = mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
+  auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"));
+  QVERIFY(varsDock && regsDock && watchDock && cstackDock && rackDock && rankSpin);
+
+  // 1. Right-Sidebar 2-Zone Topology & Full Tab Labels in Debug and MPI (ranks=8) at 1280x800.
+  rankSpin->setValue(8);
+  for (const QString& persp : {QStringLiteral("Debug"), QStringLiteral("MPI")}) {
+    mw.setWorkspacePerspective(persp);
+    QApplication::processEvents();
+
+    const QList<QDockWidget*> upperTabs = mw.tabifiedDockWidgets(varsDock);
+    const QList<QDockWidget*> lowerTabs = mw.tabifiedDockWidgets(cstackDock);
+    QVERIFY2(upperTabs.contains(regsDock) && upperTabs.contains(watchDock),
+             qPrintable(QStringLiteral("[%1] VariablesDock must be tabified with Registers and Watch").arg(persp)));
+    QVERIFY2(!upperTabs.contains(cstackDock) && !upperTabs.contains(rackDock),
+             qPrintable(QStringLiteral("[%1] Call Stack and Server Rack must reside in the lower right zone").arg(persp)));
+    QVERIFY2(lowerTabs.contains(rackDock),
+             qPrintable(QStringLiteral("[%1] Call Stack must be tabified with Server Rack in the lower right zone").arg(persp)));
+
+    QSet<QString> seenLabels;
+    for (QTabBar* tb : mw.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+      if (!tb || !tb->isVisible() || tb->count() == 0) continue;
+      if (tb->mapTo(&mw, QPoint(0, 0)).x() < mw.width() / 2) continue;
+      const QFontMetrics fm(tb->font());
+      for (int i = 0; i < tb->count(); ++i) {
+        const QString lbl = tb->tabText(i).trimmed();
+        seenLabels.insert(lbl);
+        const QRect tr = tb->tabRect(i);
+        const int textAdv = fm.horizontalAdvance(lbl);
+        QVERIFY2(!lbl.contains(QStringLiteral("...")),
+                 qPrintable(QStringLiteral("[%1] Truncated right-dock tab label: '%2'").arg(persp, lbl)));
+        QVERIFY2(tr.width() >= textAdv + 12,
+                 qPrintable(QStringLiteral("[%1] Crushed tab '%2': width=%3 < advance(%4)+12")
+                                .arg(persp, lbl)
+                                .arg(tr.width())
+                                .arg(textAdv)));
+      }
+    }
+    for (const QString& expected : {QStringLiteral("Variables"), QStringLiteral("Registers"),
+                                    QStringLiteral("Watch"), QStringLiteral("Call Stack"),
+                                    QStringLiteral("Server Rack")}) {
+      QVERIFY2(seenLabels.contains(expected),
+               qPrintable(QStringLiteral("[%1] Missing full right-sidebar tab label '%2' (seen: %3)")
+                              .arg(persp, expected, QStringList(seenLabels.cbegin(), seenLabels.cend()).join(QStringLiteral(", ")))));
+    }
+  }
+
+  // 2. Legacy State_v9 Un-Jamming: merge >= 4 right-sidebar docks into one tab group, save State_v9, and verify restore un-jams.
+  mw.tabifyDockWidget(varsDock, cstackDock);
+  mw.tabifyDockWidget(cstackDock, rackDock);
+  QApplication::processEvents();
+  QVERIFY(mw.tabifiedDockWidgets(varsDock).size() >= 3);
+  {
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    s.setValue(QStringLiteral("MainWindow/State_v9"), mw.saveState());
+    s.setValue(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Debug"));
+    s.sync();
+  }
+  {
+    gridlock::ui::MainWindow mwRestored;
+    mwRestored.resize(1280, 800);
+    mwRestored.show();
+    QApplication::processEvents();
+    auto* v2 = mwRestored.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
+    auto* cs2 = mwRestored.findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+    auto* r2 = mwRestored.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
+    QVERIFY(v2 && cs2 && r2);
+    QVERIFY2(!mwRestored.tabifiedDockWidgets(v2).contains(cs2) &&
+                 !mwRestored.tabifiedDockWidgets(v2).contains(r2),
+             "Startup State_v9 restoration must un-jam >= 4 merged right-sidebar docks into 2 zones");
+    QVERIFY2(mwRestored.tabifiedDockWidgets(cs2).contains(r2),
+             "Startup State_v9 restoration must keep Call Stack and Server Rack tabified in the lower right zone");
+    mwRestored.close();
+  }
+  // Switching perspectives after a jammed state must also restore the 2-zone split.
+  mw.setWorkspacePerspective(QStringLiteral("Debug"));
+  QApplication::processEvents();
+  QVERIFY(!mw.tabifiedDockWidgets(varsDock).contains(cstackDock));
+  QVERIFY(mw.tabifiedDockWidgets(cstackDock).contains(rackDock));
+
+  // 3. CFG Minimap Corner Overlay Placement.
+  auto* disasm = mw.disassemblyView();
+  QVERIFY(disasm != nullptr);
+  mw.setWorkspacePerspective(QStringLiteral("Binary"));
+  disasm->updateDisassembly(QStringLiteral(
+      "0x00401120: push rbp\n"
+      "0x00401121: mov rbp, rsp\n"
+      "0x00401124: cmp edi, 0\n"
+      "0x00401127: je 0x00401134\n"
+      "0x00401129: call 0x00401040\n"
+      "0x0040112e: jmp 0x00401138\n"
+      "0x00401134: xor eax, eax\n"
+      "0x00401138: pop rbp\n"
+      "0x00401139: ret\n"));
+  QApplication::processEvents();
+
+  auto* mmBtn = disasm->findChild<QPushButton*>(QStringLiteral("cutterMinimapToggleBtn"));
+  auto* disasmHdr = disasm->findChild<QWidget*>(QStringLiteral("cutterDisasmHeader"));
+  auto* cfgView = disasm->findChild<QGraphicsView*>(QStringLiteral("cutterCfgGraphView"));
+  QVERIFY(mmBtn && disasmHdr && cfgView && cfgView->viewport());
+
+  QVERIFY2(mmBtn->parentWidget() == cfgView->viewport(),
+           "#cutterMinimapToggleBtn must be parented inside m_cfgView->viewport()");
+  QVERIFY2(mmBtn->parentWidget() != disasmHdr,
+           "#cutterMinimapToggleBtn must not reside inside #cutterDisasmHeader");
+
+  // Linear and standalone Decompiler modes must hide the minimap toggle pill.
+  disasm->setGraphMode(false);
+  QApplication::processEvents();
+  QVERIFY2(!mmBtn->isVisible(), "#cutterMinimapToggleBtn must be hidden in Linear mode");
+  disasm->setDecompilerMode(true);
+  QApplication::processEvents();
+  QVERIFY2(!mmBtn->isVisible(), "#cutterMinimapToggleBtn must be hidden in standalone Decompiler mode");
+
+  // CFG and SPLIT (CFG+DECOMP) modes must show the pill anchored top-right directly above minimapRect().
+  for (bool splitMode : {false, true}) {
+    if (splitMode) disasm->setSplitGraphDecompilerMode(true);
+    else disasm->setGraphMode(true);
+    disasm->setGraphMinimapVisible(true);
+    QApplication::processEvents();
+
+    QVERIFY2(mmBtn->isVisible() && mmBtn->isChecked(),
+             "#cutterMinimapToggleBtn must be visible and checked when CFG view is active");
+    const QRect vp = cfgView->viewport()->rect();
+    const QRect btnRect = mmBtn->geometry();
+    const QRect mmRect = disasm->minimapRect();
+    QVERIFY(!mmRect.isEmpty());
+    QVERIFY2(btnRect.right() <= vp.right() - 4 && btnRect.top() <= vp.top() + 16,
+             qPrintable(QStringLiteral("Minimap button rect (%1,%2 %3x%4) not anchored top-right of viewport (%5x%6)")
+                            .arg(btnRect.x()).arg(btnRect.y()).arg(btnRect.width()).arg(btnRect.height())
+                            .arg(vp.width()).arg(vp.height())));
+    QVERIFY2(btnRect.bottom() <= mmRect.top(),
+             qPrintable(QStringLiteral("Minimap button bottom (%1) overlaps minimapRect top (%2)")
+                            .arg(btnRect.bottom()).arg(mmRect.top())));
+
+    // Toggling the minimap off and on must not shift #cutterMinimapToggleBtn's geometry.
+    mmBtn->click();
+    QApplication::processEvents();
+    QVERIFY(!disasm->isGraphMinimapVisible() && disasm->minimapRect().isEmpty());
+    QCOMPARE(mmBtn->geometry(), btnRect);
+    mmBtn->click();
+    QApplication::processEvents();
+    QVERIFY(disasm->isGraphMinimapVisible() && !disasm->minimapRect().isEmpty());
+    QCOMPARE(mmBtn->geometry(), btnRect);
+  }
 
   mw.close();
 }

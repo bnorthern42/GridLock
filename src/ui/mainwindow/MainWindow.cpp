@@ -387,6 +387,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (hasSavedState) {
                 hasRestoredStateV9 = restoreState(settings.value(QStringLiteral("MainWindow/State_v9")).toByteArray());
                 restoredPerspective = settings.value(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source")).toString();
+                if (hasRestoredStateV9) {
+                    ensureTwoZoneRightDocks(false);
+                }
             }
             for (auto* splitter : findChildren<QSplitter*>()) {
                 if (!splitter->objectName().isEmpty()) {
@@ -408,7 +411,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     for (auto* tabBar : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
         if (tabBar->count() == 0) tabBar->hide();
-        tabBar->setUsesScrollButtons(false); tabBar->setElideMode(Qt::ElideNone); tabBar->setExpanding(false);
+        tabBar->setUsesScrollButtons(true); tabBar->setElideMode(Qt::ElideNone); tabBar->setExpanding(false);
     }
 
     if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
@@ -467,6 +470,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_telemetryTimer = new QTimer(this);
     connect(m_telemetryTimer, &QTimer::timeout, this, &MainWindow::refreshStatusBarMemoryTelemetry);
     m_telemetryTimer->start(1500);
+    setProperty("gl_ctor_done", true);
 }
 
 int MainWindow::configuredRankCount() const {

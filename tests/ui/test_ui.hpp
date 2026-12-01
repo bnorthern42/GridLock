@@ -333,5 +333,8 @@ private slots:
 
     /** @brief Verifies two-tier UI/code typography separation, AppearanceSettingsPage INI persistence, and unclipped #MainToolbar controls. */
     void testTwoTierTypographyAndUnclippedToolbarControls();
+
+    /** @brief Verifies 2-zone right-sidebar dock stack, full un-truncated tab labels, legacy State_v9 un-jamming, and CFG minimap corner overlay. */
+    void testRightSidebarTwoZoneTabsAndMinimapCornerOverlay();
 };
 

@@ -224,7 +224,7 @@ void MainWindow::setupDocks() {
   watchBarLayout->addWidget(addWatchBtn);
   watchLayout->addWidget(watchToolbar);
   watchLayout->addWidget(m_differentialGrid, 1);
-  auto* watchDock = new QDockWidget("WATCH", this);
+  auto* watchDock = new QDockWidget("Watch", this);
   watchDock->setObjectName("WatchExpressionsDock");
   watchDock->setWidget(watchContainer);
   setupDockTitleBar(watchDock, QStringLiteral("WATCH"));
@@ -276,25 +276,18 @@ void MainWindow::setupDocks() {
   setupDockTitleBar(serverRackDock, QStringLiteral("SERVER RACK"));
   m_dockHomeSlots.insert(serverRackDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
-  // Consolidate right sidebar into two balanced vertical zones.
-  addDockWidget(Qt::RightDockWidgetArea, variablesDock);
-  splitDockWidget(variablesDock, serverRackDock, Qt::Vertical);
-  tabifyDockWidget(variablesDock, registersDock);
-  tabifyDockWidget(registersDock, watchDock);
+  // Consolidate right sidebar into two balanced vertical zones before setCentralWidget():
+  // Upper (Variables | Registers | Watch | hidden PluginReportDock) over Lower (Call Stack | Server Rack).
   if (!m_pluginReportDock) {
     m_pluginReportDock = new PluginReportDockWidget(this);
     m_pluginReportDock->installEventFilter(this);
     setupDockTitleBar(m_pluginReportDock, QStringLiteral("PLUGIN REPORTS"));
-    addDockWidget(Qt::RightDockWidgetArea, m_pluginReportDock);
-    tabifyDockWidget(watchDock, m_pluginReportDock);
     m_dockHomeSlots.insert(m_pluginReportDock, {nullptr, -1, Qt::RightDockWidgetArea});
     m_pluginReportDock->hide();
   }
-  variablesDock->raise();
-  resizeDocks({variablesDock, serverRackDock}, {520, 380}, Qt::Vertical);
-  resizeDocks({variablesDock}, {340}, Qt::Horizontal);
+  setupCallStackDock();
   for (auto* tb : findChildren<QTabBar*>()) {
-    tb->setUsesScrollButtons(false);
+    tb->setUsesScrollButtons(true);
     tb->setElideMode(Qt::ElideNone);
     tb->setExpanding(false);
   }
@@ -555,8 +548,10 @@ void MainWindow::setupDocks() {
     }
   }
   const int explorerWidth = std::max(215, m_projectExplorerWidget ? m_projectExplorerWidget->minimumWidth() : 215);
-  resizeDocks({m_projectExplorerWidget, registersDock}, {explorerWidth, 255}, Qt::Horizontal);
-  resizeDocks({registersDock, watchDock, serverRackDock}, {320, 210, 290}, Qt::Vertical);
+  resizeDocks({m_projectExplorerWidget, variablesDock}, {explorerWidth, 310}, Qt::Horizontal);
+  if (auto* callStackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
+    resizeDocks({variablesDock, callStackDock}, {550, 450}, Qt::Vertical);
+  }
   registerViewMenuToolbarAndDockActions();
 }
 

@@ -374,6 +374,9 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     const int menuPt = std::max(10, bodyPt);
     // Two-tier workstation typography: proportional UI sans for all chrome, tables, trees, tabs, and status bar;
     // monospace code font strictly for code/disassembly/hex/registers/terminals/raw build log.
+    const QString tabBg = (sw.size() >= 5) ? sw[1] : (isDark ? QStringLiteral("#181a1f") : QStringLiteral("#eaeef2"));
+    const QString tabBdr = (sw.size() >= 5) ? sw[2] : (isDark ? QStringLiteral("#2c313a") : QStringLiteral("#d0d7de"));
+    const QString tabFg = (sw.size() >= 5) ? sw[4] : (isDark ? QStringLiteral("#d7dae0") : QStringLiteral("#1f2328"));
     overlay += QStringLiteral(
                    "\nQWidget, QMainWindow, QDialog, QWizard, QDockWidget, QStatusBar, QTabBar, QTabBar::tab, "
                    "QTreeView, QTableView, QTableWidget, QHeaderView::section, QLabel, QCheckBox, QRadioButton, "
@@ -382,6 +385,8 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QMenuBar, QMenu { font-family: %1; font-size: %3pt; }\n"
                    "QLabel, QPushButton, QToolButton, QComboBox, QLineEdit, QSpinBox { font-family: %1; font-size: %4pt; }\n"
                    "QPushButton, QToolButton, QTabBar::tab { text-transform: none; }\n"
+                   "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: 22px; max-height: 24px; text-transform: none; }\n"
+                   "QTabBar QToolButton { background-color: %6; color: %8; border: 1px solid %7; width: 16px; padding: 0px; }\n"
                    "QPlainTextEdit#buildRawLogView, QPlainTextEdit#gdbConsoleViewport, QTextEdit#cutterHexDumpEdit, "
                    "QTableWidget#cutterRegisterTable, gridlock--ui--TerminalDockWidget, gridlock--ui--TerminalSessionContainer, "
                    "#TerminalDock, QTermWidget, QTermWidget QWidget, QPlainTextEdit#fallbackTerminalView { font-family: %5; }\n")
@@ -389,7 +394,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    .arg(densePt, 0, 'f', 1)
                    .arg(menuPt)
                    .arg(bodyPt)
-                   .arg(effCodeStack);
+                   .arg(effCodeStack, tabBg, tabBdr, tabFg);
 
     QString sanitizedBase = baseQss;
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {

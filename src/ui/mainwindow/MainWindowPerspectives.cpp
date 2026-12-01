@@ -179,20 +179,29 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
   auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
-  if (varsDock && regsDock && watchDock && !isDockFloating(varsDock) && !isDockFloating(regsDock) && !isDockFloating(watchDock)) {
-    if (!tabifiedDockWidgets(varsDock).contains(regsDock)) tabifyDockWidget(varsDock, regsDock);
-    if (!tabifiedDockWidgets(varsDock).contains(watchDock)) tabifyDockWidget(regsDock, watchDock);
-  }
+  auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
   if (m_disassemblyView) m_disassemblyView->setMinimumWidth(120);
 
   const bool wasBin = (m_workspacePerspective == WorkspacePerspective::Binary);
   m_workspacePerspective = perspective;
+  ensureTwoZoneRightDocks(false);
 
   const bool hideIdleRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive);
   for (QDockWidget* d : {varsDock, regsDock, watchDock, cstackDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
   }
-  if (!hideIdleRight && varsDock && !isDockFloating(varsDock)) { varsDock->raise(); resizeDocks({varsDock}, {320}, Qt::Horizontal); }
+  if (!hideIdleRight && varsDock && !isDockFloating(varsDock)) {
+    varsDock->raise();
+    resizeDocks({varsDock}, {310}, Qt::Horizontal);
+    if (cstackDock && !isDockFloating(cstackDock)) {
+      resizeDocks({varsDock, cstackDock}, {550, 450}, Qt::Vertical);
+      if (m_workspacePerspective == WorkspacePerspective::Mpi && rackDock && !isDockFloating(rackDock)) {
+        rackDock->raise();
+      } else {
+        cstackDock->raise();
+      }
+    }
+  }
 
   const bool showDis =
       (perspective == WorkspacePerspective::Binary) ||
@@ -311,10 +320,18 @@ void MainWindow::syncRankCountChrome(int rankCount) {
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
   auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
-  if (rackDock && !isDockFloating(rackDock)) rackDock->setVisible(!hideRight && showMpiChrome);
+  if (rackDock && !isDockFloating(rackDock)) {
+    const bool wasRackHidden = rackDock->isHidden();
+    const bool showRack = !hideRight && showMpiChrome;
+    rackDock->setVisible(showRack);
+    if (showRack && (isMpiPersp || wasRackHidden)) {
+      rackDock->raise();
+    } else if (!hideRight && cstackDock && !isDockFloating(cstackDock) && !isMpiPersp) {
+      cstackDock->raise();
+    }
+  }
   if (!hideRight && varsDock && cstackDock && !isDockFloating(varsDock) && !isDockFloating(cstackDock)) {
-    if (showMpiChrome && rackDock && !isDockFloating(rackDock)) resizeDocks({varsDock, cstackDock, rackDock}, {320, 200, 260}, Qt::Vertical);
-    else resizeDocks({varsDock, cstackDock}, {460, 320}, Qt::Vertical);
+    resizeDocks({varsDock, cstackDock}, {550, 450}, Qt::Vertical);
   }
   for (const QString& id : {QStringLiteral("variablesScopeLabel"), QStringLiteral("variablesRankSelector"),
                             QStringLiteral("gdbConsoleTargetLabel"), QStringLiteral("gdbConsoleRankCombo"),
@@ -471,9 +488,15 @@ void MainWindow::propagateThemeToAllWidgets() {
       }
     }
   }
-  const QString dockTabStyle = QStringLiteral("QTabBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; font-size: 9pt; } QTabBar::tab { background-color: %1; color: %3; padding: 3px 4px; margin: 0px; min-height: 20px; max-height: 24px; border-right: 1px solid %2; font-family: %6; font-size: 9pt; font-weight: 600; text-transform: none; } QTabBar::tab:selected { background-color: %4; color: %3; border-bottom: 2px solid %5; } QTabBar::tab:hover:!selected { background-color: %2; color: %3; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack);
+  const QString dockTabStyle = QStringLiteral(
+      "QTabBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; font-size: 9pt; } "
+      "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { background-color: %1; color: %3; padding: 3px 9px; margin: 0px; min-height: 22px; max-height: 24px; border-right: 1px solid %2; font-family: %6; font-size: 9pt; font-weight: 600; text-transform: none; } "
+      "QTabBar::tab:selected { background-color: %4; color: %3; border-bottom: 2px solid %5; } "
+      "QTabBar::tab:hover:!selected { background-color: %2; color: %3; } "
+      "QTabBar QToolButton { background-color: %1; color: %3; border: 1px solid %2; width: 16px; padding: 0px; }")
+      .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack);
   for (auto* tb : findChildren<QTabBar*>()) {
-    tb->setUsesScrollButtons(false); tb->setElideMode(Qt::ElideNone); tb->setExpanding(false);
+    tb->setUsesScrollButtons(true); tb->setElideMode(Qt::ElideNone); tb->setExpanding(false);
     if (tb->parentWidget() == this) tb->setStyleSheet(dockTabStyle);
   }
   if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();

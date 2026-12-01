@@ -158,21 +158,18 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   m_revertPatchesBtn->setEnabled(false);
   m_splitToggleBtn = makeHdrBtn(QStringLiteral("SPLIT (CFG+DECOMP)"), QStringLiteral("cutterSplitViewBtn"), QStringLiteral("Side-by-side CFG + Decompiler"), true);
   m_modeToggleBtn = makeHdrBtn(tr("CFG (Space)"), QStringLiteral("cutterCfgToggleBtn"), tr("Toggle Linear / CFG Graph (Space)"), false);
-  m_minimapToggleBtn = makeHdrBtn(tr("Minimap"), QStringLiteral("cutterMinimapToggleBtn"), tr("Show/Hide CFG Minimap"), true);
-  m_minimapToggleBtn->setChecked(m_graphMinimapVisible);
   m_decompilerToggleBtn = makeHdrBtn(tr("DECOMPILER"), QStringLiteral("cutterDecompilerBtn"), tr("Standalone Decompiler View"), true);
   connect(m_stepiBtn, &QPushButton::clicked, this, &DisassemblyView::stepInstructionRequested);
   connect(m_nextiBtn, &QPushButton::clicked, this, &DisassemblyView::nextInstructionRequested);
   connect(m_revertPatchesBtn, &QPushButton::clicked, this, &DisassemblyView::revertAllPatches);
   connect(m_splitToggleBtn, &QPushButton::clicked, this, &DisassemblyView::setSplitGraphDecompilerMode);
   connect(m_modeToggleBtn, &QPushButton::clicked, this, &DisassemblyView::toggleViewMode);
-  connect(m_minimapToggleBtn, &QPushButton::toggled, this, &DisassemblyView::setGraphMinimapVisible);
   connect(m_decompilerToggleBtn, &QPushButton::clicked, this, &DisassemblyView::setDecompilerMode);
 
   headerLayout->addWidget(m_headerBadge, 2); headerLayout->addWidget(m_statsBadge, 1);
   headerLayout->addWidget(m_stepiBtn, 0); headerLayout->addWidget(m_nextiBtn, 0); headerLayout->addWidget(m_revertPatchesBtn, 0);
   headerLayout->addWidget(m_splitToggleBtn, 0); headerLayout->addWidget(m_decompilerToggleBtn, 0);
-  headerLayout->addWidget(m_minimapToggleBtn, 0); headerLayout->addWidget(m_modeToggleBtn, 0);
+  headerLayout->addWidget(m_modeToggleBtn, 0);
   rootLayout->addWidget(headerWidget);
 
   const auto sigPal = gridlock::core::ThemeManager::activePalette();
@@ -234,9 +231,20 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
       if (viewport()) viewport()->setCursor(shape);
     }
     void endPan(bool releaseSpace = false) {
-      m_panning = false; m_leftCandidate = false; m_didPanDrag = false;
+      m_panning = false; m_minimapDragging = false; m_leftCandidate = false; m_didPanDrag = false;
       if (releaseSpace) { m_spaceHeld = false; m_spacePanned = false; }
       setPanCursor(false);
+    }
+    void panToMinimapPos(const QPoint& vpPos) {
+      if (!m_owner || !scene()) return;
+      const QRect mm = m_owner->minimapRect();
+      const QRect inner = mm.adjusted(4, 4, -4, -4);
+      const QRectF scRect = scene()->sceneRect();
+      if (inner.width() <= 0 || inner.height() <= 0 || scRect.width() <= 1.0 || scRect.height() <= 1.0) return;
+      const qreal rx = std::clamp<qreal>((vpPos.x() - inner.left()) / static_cast<qreal>(inner.width()), 0.0, 1.0);
+      const qreal ry = std::clamp<qreal>((vpPos.y() - inner.top()) / static_cast<qreal>(inner.height()), 0.0, 1.0);
+      m_owner->m_cfgUserScrolled = true;
+      centerOn(scRect.left() + rx * scRect.width(), scRect.top() + ry * scRect.height());
     }
     bool event(QEvent* e) override {
       if (e && e->type() == QEvent::ShortcutOverride && m_owner && m_owner->isGraphMode()) {
@@ -245,7 +253,15 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
       return QGraphicsView::event(e);
     }
     void mousePressEvent(QMouseEvent* e) override {
-      m_didPanDrag = false; m_leftCandidate = false;
+      m_didPanDrag = false; m_leftCandidate = false; m_minimapDragging = false;
+      if (e->button() == Qt::LeftButton && m_owner && m_owner->isGraphMinimapVisible() &&
+          m_owner->minimapRect().contains(e->pos())) {
+        m_minimapDragging = true;
+        setPanCursor(true);
+        panToMinimapPos(e->pos());
+        e->accept();
+        return;
+      }
       if (e->button() == Qt::MiddleButton || (e->button() == Qt::LeftButton && (m_spaceHeld || !itemAt(e->pos())))) {
         m_panning = true; m_lastPanPos = e->pos(); setPanCursor(true);
         if (m_spaceHeld) m_spacePanned = true;
@@ -255,6 +271,11 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
       QGraphicsView::mousePressEvent(e);
     }
     void mouseMoveEvent(QMouseEvent* e) override {
+      if (m_minimapDragging && (e->buttons() & Qt::LeftButton)) {
+        panToMinimapPos(e->pos());
+        e->accept();
+        return;
+      }
       if (!m_panning && m_leftCandidate && (e->buttons() & Qt::LeftButton) &&
           (e->pos() - m_pressPos).manhattanLength() >= QApplication::startDragDistance()) {
         m_panning = true; m_didPanDrag = true; m_lastPanPos = e->pos(); setPanCursor(true);
@@ -269,6 +290,7 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
       QGraphicsView::mouseMoveEvent(e);
     }
     void mouseReleaseEvent(QMouseEvent* e) override {
+      if (m_minimapDragging) { endPan(false); e->accept(); return; }
       const bool hadDrag = m_panning && (m_didPanDrag || e->button() == Qt::MiddleButton || m_spaceHeld);
       endPan(false);
       if (hadDrag) { e->accept(); return; }
@@ -317,47 +339,63 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
     }
     void showEvent(QShowEvent* e) override {
       QGraphicsView::showEvent(e);
-      if (m_owner && !m_owner->m_cfgUserScrolled) m_owner->alignCfgViewportToActiveBlock(false);
+      if (m_owner) {
+        m_owner->repositionMinimapOverlay();
+        if (!m_owner->m_cfgUserScrolled) m_owner->alignCfgViewportToActiveBlock(false);
+      }
     }
     void resizeEvent(QResizeEvent* e) override {
       QGraphicsView::resizeEvent(e);
-      if (m_owner && !m_owner->m_cfgUserScrolled) m_owner->alignCfgViewportToActiveBlock(false);
+      if (m_owner) {
+        m_owner->repositionMinimapOverlay();
+        if (!m_owner->m_cfgUserScrolled) m_owner->alignCfgViewportToActiveBlock(false);
+      }
     }
     void drawForeground(QPainter* painter, const QRectF& /*rect*/) override {
       if (!m_owner || !m_owner->isGraphMinimapVisible() || !scene()) return;
       const QRectF scRect = scene()->sceneRect();
       if (scRect.width() <= 1.0 || scRect.height() <= 1.0) return;
-      painter->save(); painter->resetTransform();
+      const auto pal = gridlock::core::ThemeManager::activePalette();
+      painter->save();
+      painter->resetTransform();
       const QRect mm = m_owner->minimapRect();
       painter->setRenderHint(QPainter::Antialiasing, true);
-      painter->fillRect(mm, QColor(0x14, 0x16, 0x1b, 225));
-      painter->setPen(QPen(QColor("#323844"), 1)); painter->drawRect(mm.adjusted(0, 0, -1, -1));
+      QColor bgFill(pal.headerHex);
+      bgFill.setAlpha(pal.isDark ? 228 : 238);
+      painter->fillRect(mm, bgFill);
+      painter->setPen(QPen(QColor(pal.borderHex), 1));
+      painter->drawRect(mm.adjusted(0, 0, -1, -1));
       const QRect inner = mm.adjusted(4, 4, -4, -4);
       const qreal sx = inner.width() / scRect.width(), sy = inner.height() / scRect.height();
+      const QColor idleFill(pal.isDark ? pal.hoverHex : pal.canvasHex);
+      const QColor occFill = pal.isDark ? QColor(pal.successHex).darker(230) : QColor(pal.accentHex).lighter(170);
       for (QGraphicsItem* item : scene()->items()) {
         if (qAbs(item->zValue() - 1.0) >= 0.05) continue;
         const QRectF br = item->sceneBoundingRect();
         const QRectF miniRect(inner.left() + (br.left() - scRect.left()) * sx, inner.top() + (br.top() - scRect.top()) * sy,
                               std::max(4.0, br.width() * sx), std::max(3.0, br.height() * sy));
         const QVector<int> occ = m_owner->ranksAtBlock(item->data(Qt::UserRole).toULongLong());
-        painter->fillRect(miniRect, occ.isEmpty() ? QColor("#252932") : QColor("#1f3442"));
-        painter->setPen(QPen(occ.isEmpty() ? QColor("#3e4452") : QColor("#4ec9b0"), 1)); painter->drawRect(miniRect);
+        painter->fillRect(miniRect, occ.isEmpty() ? idleFill : occFill);
+        painter->setPen(QPen(occ.isEmpty() ? QColor(pal.borderHex) : QColor(pal.successHex), 1));
+        painter->drawRect(miniRect);
         if (!occ.isEmpty()) {
-          painter->setBrush(occ.contains(0) ? QColor("#dcdcaa") : QColor("#4ec9b0"));
-          painter->setPen(Qt::NoPen); painter->drawEllipse(miniRect.center(), 2.2, 2.2);
+          painter->setBrush(occ.contains(0) ? QColor(pal.warningHex) : QColor(pal.successHex));
+          painter->setPen(Qt::NoPen);
+          painter->drawEllipse(miniRect.center(), 2.2, 2.2);
         }
       }
       const QRectF visScene = mapToScene(viewport()->rect()).boundingRect();
       const QRectF vpMini(inner.left() + (visScene.left() - scRect.left()) * sx, inner.top() + (visScene.top() - scRect.top()) * sy,
                           std::min<qreal>(inner.width(), visScene.width() * sx), std::min<qreal>(inner.height(), visScene.height() * sy));
-      painter->setBrush(Qt::NoBrush); painter->setPen(QPen(QColor("#528bff"), 1.2));
+      painter->setBrush(Qt::NoBrush);
+      painter->setPen(QPen(QColor(pal.accentHex), 1.3));
       painter->drawRect(vpMini.intersected(QRectF(inner)));
       painter->restore();
     }
 
   private:
     DisassemblyView* m_owner = nullptr;
-    bool m_panning = false, m_leftCandidate = false, m_didPanDrag = false, m_spaceHeld = false, m_spacePanned = false;
+    bool m_panning = false, m_minimapDragging = false, m_leftCandidate = false, m_didPanDrag = false, m_spaceHeld = false, m_spacePanned = false;
     QPoint m_pressPos, m_lastPanPos;
   };
 
@@ -369,6 +407,15 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   m_cfgView->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
   m_cfgView->setBackgroundBrush(QColor(0x16, 0x18, 0x1d)); m_cfgView->setMinimumWidth(180);
   if (m_cfgView->viewport()) { m_cfgView->viewport()->setCursor(Qt::ArrowCursor); m_cfgView->viewport()->installEventFilter(this); }
+  m_minimapToggleBtn = new QPushButton(tr("Minimap"), m_cfgView->viewport());
+  m_minimapToggleBtn->setObjectName(QStringLiteral("cutterMinimapToggleBtn"));
+  m_minimapToggleBtn->setCheckable(true);
+  m_minimapToggleBtn->setChecked(m_graphMinimapVisible);
+  m_minimapToggleBtn->setToolTip(tr("Show/Hide CFG Minimap"));
+  m_minimapToggleBtn->setCursor(Qt::PointingHandCursor);
+  m_minimapToggleBtn->setFixedHeight(20);
+  m_minimapToggleBtn->hide();
+  connect(m_minimapToggleBtn, &QPushButton::toggled, this, &DisassemblyView::setGraphMinimapVisible);
   auto markUserScrolled = [this]() { if (!m_aligningCfgViewport) m_cfgUserScrolled = true; };
   if (m_cfgView->horizontalScrollBar()) connect(m_cfgView->horizontalScrollBar(), &QScrollBar::valueChanged, this, markUserScrolled);
   if (m_cfgView->verticalScrollBar()) connect(m_cfgView->verticalScrollBar(), &QScrollBar::valueChanged, this, markUserScrolled);

@@ -210,19 +210,38 @@ void DisassemblyView::setGraphMinimapVisible(bool visible) {
     QSignalBlocker sb(m_minimapToggleBtn);
     m_minimapToggleBtn->setChecked(visible);
   }
+  repositionMinimapOverlay();
   if (m_cfgView && m_cfgView->viewport()) m_cfgView->viewport()->update();
+}
+
+void DisassemblyView::repositionMinimapOverlay() {
+  if (!m_minimapToggleBtn) return;
+  const bool cfgActive = m_splitGraphDecompiler || (m_graphMode && !m_decompilerMode);
+  m_minimapToggleBtn->setVisible(cfgActive);
+  if (!cfgActive || !m_cfgView || !m_cfgView->viewport()) return;
+  const QRect vp = m_cfgView->viewport()->rect();
+  m_minimapToggleBtn->ensurePolished();
+  const int btnW = std::max(56, m_minimapToggleBtn->fontMetrics().horizontalAdvance(m_minimapToggleBtn->text()) + 16);
+  constexpr int btnH = 20;
+  const int x = std::max(vp.left() + 8, vp.right() - btnW - 8);
+  const int y = vp.top() + 8;
+  m_minimapToggleBtn->setGeometry(x, y, btnW, btnH);
+  m_minimapToggleBtn->raise();
 }
 
 QRect DisassemblyView::minimapRect() const {
   if (!m_graphMinimapVisible) return QRect();
-  constexpr int mmW = 120, mmH = 90;
+  constexpr int mmW = 128, mmH = 92;
   if (m_cfgView && m_cfgView->viewport() &&
       m_cfgView->viewport()->width() >= mmW + 16 &&
-      m_cfgView->viewport()->height() >= mmH + 16) {
+      m_cfgView->viewport()->height() >= mmH + 38) {
     const QRect vp = m_cfgView->viewport()->rect();
-    return QRect(vp.right() - mmW - 8, vp.bottom() - mmH - 8, mmW, mmH);
+    const int minTop = (m_minimapToggleBtn && m_minimapToggleBtn->isVisible())
+                           ? std::max(vp.top() + 30, m_minimapToggleBtn->geometry().bottom() + 3)
+                           : (vp.top() + 30);
+    return QRect(vp.right() - mmW - 8, minTop, mmW, mmH);
   }
-  return QRect(8, 8, mmW, mmH);
+  return QRect(8, 30, mmW, mmH);
 }
 
 QStringList DisassemblyView::collectCfgBlockLines(int blockIndex, QStringList *outRawLines) const {
@@ -452,10 +471,11 @@ void DisassemblyView::rebuildCfgScene() {
     }
   }
 
-  constexpr qreal kMinimapPadX = 120.0 + 24.0;
-  constexpr qreal kMinimapPadY = 90.0 + 24.0;
-  m_cfgScene->setSceneRect(m_cfgScene->itemsBoundingRect().adjusted(-80, -40, kMinimapPadX, kMinimapPadY));
+  constexpr qreal kMinimapPadX = 144.0;
+  constexpr qreal kMinimapPadY = 114.0;
+  m_cfgScene->setSceneRect(m_cfgScene->itemsBoundingRect().adjusted(-80, -56, kMinimapPadX, kMinimapPadY));
   alignCfgViewportToActiveBlock(false);
+  repositionMinimapOverlay();
 }
 
 }  // namespace gridlock::ui

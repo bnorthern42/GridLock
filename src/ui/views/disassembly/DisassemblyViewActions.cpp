@@ -144,13 +144,14 @@ void DisassemblyView::updateViewModeLayout() {
     if (m_stack) { m_stack->show(); m_stack->setCurrentIndex(1); }
     showDecompPane();
     if (sp) { const int totalW = std::max(420, width()); sp->setSizes({totalW / 2, totalW / 2}); }
-    rebuildCfgScene(); refreshDecompilerView(); return;
+    rebuildCfgScene(); refreshDecompilerView(); repositionMinimapOverlay(); return;
   }
   if (m_decompilerMode) {
     if (m_stack) m_stack->hide();
     showDecompPane();
     if (sp) sp->setSizes({0, std::max(180, width())});
     refreshDecompilerView();
+    repositionMinimapOverlay();
   } else {
     if (m_decompilerEdit) { m_decompilerEdit->setMinimumWidth(0); m_decompilerEdit->resize(0, m_decompilerEdit->height()); }
     if (m_decompilerPage) { m_decompilerPage->setMinimumWidth(0); m_decompilerPage->resize(0, m_decompilerPage->height()); m_decompilerPage->hide(); }
@@ -161,6 +162,7 @@ void DisassemblyView::updateViewModeLayout() {
       if (m_cfgView) { m_cfgView->setCursor(Qt::ArrowCursor); if (m_cfgView->viewport()) m_cfgView->viewport()->setCursor(Qt::ArrowCursor); }
       rebuildCfgScene();
     } else if (m_linearEdit) m_linearEdit->updateGutter();
+    repositionMinimapOverlay();
   }
 }
 
@@ -245,6 +247,10 @@ void DisassemblyView::highlightActiveInstruction() {
 }
 
 bool DisassemblyView::eventFilter(QObject* watched, QEvent* event) {
+  if (m_cfgView && watched == m_cfgView->viewport() &&
+      (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+    repositionMinimapOverlay();
+  }
   if (watched == this && event->type() == QEvent::ChildPolished) {
     if (auto* cw = qobject_cast<QWidget*>(static_cast<QChildEvent*>(event)->child())) {
       QList<QWidget*> targets = cw->findChildren<QWidget*>();
@@ -306,11 +312,19 @@ void DisassemblyView::reloadStyle() {
   if (m_linearEdit) m_linearEdit->updateGutter();
   applyEditorPalette(m_decompilerEdit);
   if (auto* hdr = findChild<QWidget*>(QStringLiteral("cutterDisasmHeader"))) {
-    hdr->setStyleSheet(QStringLiteral("#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } #cutterDisasmBadge { color: %3; font-size: 9pt; font-weight: 600; } #cutterDisasmStats { color: %3; font-size: 9pt; } #disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterMinimapToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 8px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600; } #disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterMinimapToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover { background-color: %2; border: 1px solid %4; color: %3; } #cutterCfgToggleBtn:checked, #cutterMinimapToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
+    hdr->setStyleSheet(QStringLiteral("#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } #cutterDisasmBadge { color: %3; font-size: 9pt; font-weight: 600; } #cutterDisasmStats { color: %3; font-size: 9pt; } #disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 8px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600; } #disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover { background-color: %2; border: 1px solid %4; color: %3; } #cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
   }
-  for (QPushButton* btn : {m_stepiBtn, m_nextiBtn, m_splitToggleBtn, m_decompilerToggleBtn, m_minimapToggleBtn, m_modeToggleBtn}) {
+  if (m_minimapToggleBtn) {
+    m_minimapToggleBtn->setStyleSheet(QStringLiteral(
+        "QPushButton#cutterMinimapToggleBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; height: 18px; min-height: 18px; max-height: 18px; font-size: 8.5pt; font-weight: 600; text-transform: none; }"
+        " QPushButton#cutterMinimapToggleBtn:hover { background-color: %2; border: 1px solid %4; color: %3; }"
+        " QPushButton#cutterMinimapToggleBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }")
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
+  }
+  for (QPushButton* btn : {m_stepiBtn, m_nextiBtn, m_splitToggleBtn, m_decompilerToggleBtn, m_modeToggleBtn}) {
     if (btn) { btn->ensurePolished(); btn->setMinimumWidth(btn->sizeHint().width()); }
   }
+  repositionMinimapOverlay();
   if (auto* sigBar = findChild<QWidget*>(QStringLiteral("disasmSignatureBar"))) {
     sigBar->setStyleSheet(QStringLiteral("background: %1; border-bottom: 1px solid %2;").arg(bgHex, bdrHex));
   }

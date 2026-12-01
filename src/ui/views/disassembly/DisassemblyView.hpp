@@ -261,6 +261,8 @@ public:
     bool isGraphMinimapVisible() const { return m_graphMinimapVisible; }
     /// Computes viewport coordinates for the CFG minimap overlay.
     QRect minimapRect() const;
+    /// Anchors the CFG minimap toggle pill at the top-right corner of the CFG viewport above minimapRect().
+    void repositionMinimapOverlay();
 
     /// Attaches user comment annotation to an instruction address.
     void setAddressComment(uint64_t address, const QString& comment);

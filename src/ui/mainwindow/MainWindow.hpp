@@ -487,6 +487,7 @@ private:
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);
     void setupDocks();
     void setupCallStackDock();
+    void ensureTwoZoneRightDocks(bool forceSplit = false);
     void setupStatusBar();
     void bindLiveMemViewHandlers();
     void bindCallStackCoordinatorRoutes();
