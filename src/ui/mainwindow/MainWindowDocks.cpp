@@ -441,7 +441,8 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (page == m_terminalDock) return QStringLiteral("Terminal");
   if (page == m_referenceManualWidget) return QStringLiteral("Docs");
   if (page == m_mpiDiagnosticsWidget || page == m_openMpInspectorWidget || page == m_spackManager) return QStringLiteral("MPI");
-  if (page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget) {
+  if (page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
+      (page && page->objectName() == QStringLiteral("BuildDiagnosticsDock"))) {
     return QStringLiteral("Debug");
   }
   const QString title = m_bottomTabs->tabText(tabIndex);

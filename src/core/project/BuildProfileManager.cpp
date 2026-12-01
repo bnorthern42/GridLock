@@ -1,0 +1,541 @@
+/**
+ * @file BuildProfileManager.cpp
+ * @brief Implementation of BuildProfileManager command synthesis and CompilerDiagnosticParser.
+ */
+
+#include "BuildProfileManager.hpp"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStandardPaths>
+
+namespace gridlock::core {
+
+namespace {
+
+QString quoteShellArg(const QString& arg) {
+  QString escaped = arg;
+  escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+  return QStringLiteral("\"%1\"").arg(escaped);
+}
+
+QString findSiblingSource(const QString& targetPath) {
+  const QString trimmed = targetPath.trimmed();
+  if (trimmed.isEmpty()) return {};
+  const QFileInfo fi(trimmed);
+  if ((fi.exists() && fi.isDir()) || !fi.suffix().isEmpty()) return {};
+  for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"),
+                             QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90")}) {
+    const QFileInfo cand(trimmed + ext);
+    if (cand.exists() && cand.isFile()) {
+      return !cand.canonicalFilePath().isEmpty() ? cand.canonicalFilePath() : cand.absoluteFilePath();
+    }
+  }
+  return {};
+}
+
+QString mesonBuildTypeForProfile(BuildProfile profile) {
+  switch (profile) {
+    case BuildProfile::Release: return QStringLiteral("release");
+    case BuildProfile::RelWithDebInfo: return QStringLiteral("debugoptimized");
+    case BuildProfile::Sanitizers:
+    case BuildProfile::Debug:
+    default: return QStringLiteral("debug");
+  }
+}
+
+QString cmakeBuildTypeForProfile(BuildProfile profile) {
+  switch (profile) {
+    case BuildProfile::Release: return QStringLiteral("Release");
+    case BuildProfile::RelWithDebInfo: return QStringLiteral("RelWithDebInfo");
+    case BuildProfile::Sanitizers:
+    case BuildProfile::Debug:
+    default: return QStringLiteral("Debug");
+  }
+}
+
+bool isBenignBuildLine(const QString& line) {
+  static const QRegularExpression kNinjaProgress(QStringLiteral("^\\[\\s*\\d+\\s*/\\s*\\d+\\s*\\]\\s+"));
+  static const QRegularExpression kMakePercent(QStringLiteral("^\\[\\s*\\d+%\\]\\s+"));
+  return kNinjaProgress.match(line).hasMatch() || kMakePercent.match(line).hasMatch() ||
+         line.startsWith(QStringLiteral("ninja: Entering directory")) ||
+         line.startsWith(QStringLiteral("ninja: no work to do")) ||
+         line.startsWith(QStringLiteral("Scanning dependencies")) ||
+         line.startsWith(QStringLiteral("make[")) ||
+         line.startsWith(QStringLiteral("-- "));
+}
+
+}  // namespace
+
+QStringList BuildProfileManager::availableProfiles() {
+  return {QStringLiteral("Debug"), QStringLiteral("Release"),
+          QStringLiteral("RelWithDebInfo"), QStringLiteral("Sanitizers")};
+}
+
+QString BuildProfileManager::profileToString(BuildProfile profile) {
+  switch (profile) {
+    case BuildProfile::Release: return QStringLiteral("Release");
+    case BuildProfile::RelWithDebInfo: return QStringLiteral("RelWithDebInfo");
+    case BuildProfile::Sanitizers: return QStringLiteral("Sanitizers");
+    case BuildProfile::Debug:
+    default: return QStringLiteral("Debug");
+  }
+}
+
+BuildProfile BuildProfileManager::profileFromString(const QString& text) {
+  const QString norm = text.trimmed().toLower();
+  if (norm == QStringLiteral("release")) return BuildProfile::Release;
+  if (norm == QStringLiteral("relwithdebinfo")) return BuildProfile::RelWithDebInfo;
+  if (norm == QStringLiteral("sanitizers") || norm == QStringLiteral("asan") || norm == QStringLiteral("asan+ubsan")) {
+    return BuildProfile::Sanitizers;
+  }
+  return BuildProfile::Debug;
+}
+
+QStringList BuildProfileManager::compilerFlagsForProfile(BuildProfile profile) {
+  switch (profile) {
+    case BuildProfile::Release:
+      return {QStringLiteral("-O3"), QStringLiteral("-DNDEBUG")};
+    case BuildProfile::RelWithDebInfo:
+      return {QStringLiteral("-O2"), QStringLiteral("-g")};
+    case BuildProfile::Sanitizers:
+      return {QStringLiteral("-fsanitize=address,undefined"), QStringLiteral("-fno-omit-frame-pointer"),
+              QStringLiteral("-g"), QStringLiteral("-O1")};
+    case BuildProfile::Debug:
+    default:
+      return {QStringLiteral("-g"), QStringLiteral("-O0")};
+  }
+}
+
+bool BuildProfileManager::isFortranSourceExt(const QString& extLower) {
+  return extLower == QStringLiteral("f90") || extLower == QStringLiteral("f95") ||
+         extLower == QStringLiteral("f03") || extLower == QStringLiteral("f08");
+}
+
+bool BuildProfileManager::isCompilableSourceExt(const QString& extLower) {
+  static const QSet<QString> kSrcExts = {
+      QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"),
+      QStringLiteral("cxx"), QStringLiteral("c++"), QStringLiteral("cp"),
+      QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"), QStringLiteral("f08")};
+  return kSrcExts.contains(extLower);
+}
+
+QString BuildProfileManager::resolveCompilerExecutable(bool isCFile, bool isFortran) {
+  static QString s_cCompiler, s_cxxCompiler, s_fortranCompiler;
+  QString& cached = isFortran ? s_fortranCompiler : (isCFile ? s_cCompiler : s_cxxCompiler);
+  if (!cached.isEmpty() && QFileInfo(cached).isExecutable()) return cached;
+  const QStringList dirs = {
+      QStringLiteral("/usr/lib64/openmpi/bin"), QStringLiteral("/usr/lib/openmpi/bin"),
+      QStringLiteral("/usr/lib64/mpich/bin"), QStringLiteral("/usr/lib/mpich/bin"),
+      QStringLiteral("/usr/bin"), QStringLiteral("/usr/local/bin")};
+  if (isFortran) {
+    for (const QString& fc : {QStringLiteral("mpifort"), QStringLiteral("mpif90"), QStringLiteral("gfortran")}) {
+      if (!(cached = QStandardPaths::findExecutable(fc)).isEmpty() ||
+          !(cached = QStandardPaths::findExecutable(fc, dirs)).isEmpty()) {
+        return cached;
+      }
+    }
+    return cached;
+  }
+  const QString mpi = isCFile ? QStringLiteral("mpicc") : QStringLiteral("mpicxx");
+  const QString gnu = isCFile ? QStringLiteral("gcc") : QStringLiteral("g++");
+  if ((cached = QStandardPaths::findExecutable(mpi)).isEmpty() &&
+      (cached = QStandardPaths::findExecutable(mpi, dirs)).isEmpty()) {
+    cached = QStandardPaths::findExecutable(gnu);
+  }
+  return cached;
+}
+
+BuildToolKind BuildProfileManager::detectBuildSystem(const QString& targetPath, const QString& workspaceDir) {
+  const QString root = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : QDir::currentPath();
+  const QString resolved = targetPath.trimmed().isEmpty() ? root : targetPath.trimmed();
+  const QFileInfo info(resolved);
+  QList<QDir> dirs = {QDir(info.isDir() ? info.absoluteFilePath() : info.absolutePath())};
+  if (!workspaceDir.trimmed().isEmpty() && resolved.startsWith(workspaceDir)) {
+    dirs.append(QDir(workspaceDir));
+  }
+  for (const QDir& d : dirs) {
+    if (d.exists(QStringLiteral("meson.build"))) return BuildToolKind::Meson;
+    if (d.exists(QStringLiteral("CMakeLists.txt"))) return BuildToolKind::CMake;
+    if (d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("GNUmakefile"))) return BuildToolKind::Make;
+  }
+  return BuildToolKind::SingleFileMPI;
+}
+
+QString BuildProfileManager::buildSystemName(BuildToolKind kind) {
+  switch (kind) {
+    case BuildToolKind::Meson: return QStringLiteral("Meson");
+    case BuildToolKind::CMake: return QStringLiteral("CMake");
+    case BuildToolKind::Make: return QStringLiteral("Make");
+    case BuildToolKind::SingleFileMPI:
+    default: return QStringLiteral("SingleFileMPI");
+  }
+}
+
+QString BuildProfileManager::resolveProjectRoot(const QString& targetPath, const QString& workspaceDir) {
+  const QString root = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : QDir::currentPath();
+  const QString resolved = targetPath.trimmed().isEmpty() ? root : targetPath.trimmed();
+  const QFileInfo info(resolved);
+  QString dirPath = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
+  if (!workspaceDir.trimmed().isEmpty() && resolved.startsWith(workspaceDir) &&
+      !QDir(dirPath).exists(QStringLiteral("meson.build")) &&
+      !QDir(dirPath).exists(QStringLiteral("CMakeLists.txt")) &&
+      !QDir(dirPath).exists(QStringLiteral("Makefile")) &&
+      !QDir(dirPath).exists(QStringLiteral("GNUmakefile"))) {
+    dirPath = workspaceDir;
+  }
+  return QDir::cleanPath(dirPath);
+}
+
+QString BuildProfileManager::resolveBuildDirectory(BuildToolKind kind,
+                                                   const QString& projectRoot,
+                                                   const QString& configuredBuildDir) {
+  const QString trimmed = configuredBuildDir.trimmed();
+  if (!trimmed.isEmpty()) {
+    return QDir::cleanPath(QDir::isAbsolutePath(trimmed) ? trimmed : QDir(projectRoot).filePath(trimmed));
+  }
+  const QDir root(projectRoot);
+  if (kind == BuildToolKind::Meson) {
+    for (const QString& b : {QStringLiteral("build_meson"), QStringLiteral("builddir"), QStringLiteral("build")}) {
+      if (root.exists(b + QStringLiteral("/build.ninja"))) return QDir::cleanPath(root.filePath(b));
+    }
+    return QDir::cleanPath(root.filePath(QStringLiteral("builddir")));
+  }
+  if (kind == BuildToolKind::CMake) {
+    for (const QString& b : {QStringLiteral("build_cmake"), QStringLiteral("build")}) {
+      if (root.exists(b + QStringLiteral("/CMakeCache.txt")) || root.exists(b)) {
+        return QDir::cleanPath(root.filePath(b));
+      }
+    }
+    return QDir::cleanPath(root.filePath(QStringLiteral("build")));
+  }
+  return QDir::cleanPath(projectRoot);
+}
+
+BuildCommandSpec BuildProfileManager::configureCommand(BuildToolKind kind,
+                                                       const QString& projectRoot,
+                                                       BuildProfile profile,
+                                                       const QString& configuredBuildDir,
+                                                       bool reconfigure) {
+  BuildCommandSpec spec;
+  spec.buildSystem = kind;
+  spec.workingDirectory = projectRoot;
+  spec.resolvedBuildDir = resolveBuildDirectory(kind, projectRoot, configuredBuildDir);
+
+  if (kind == BuildToolKind::Meson) {
+    spec.program = QStringLiteral("meson");
+    spec.arguments << QStringLiteral("setup");
+    if (reconfigure) spec.arguments << QStringLiteral("--reconfigure");
+    spec.arguments << spec.resolvedBuildDir << projectRoot
+                   << QStringLiteral("--buildtype=%1").arg(mesonBuildTypeForProfile(profile));
+    if (profile == BuildProfile::Sanitizers) {
+      spec.arguments << QStringLiteral("-Db_sanitize=address,undefined");
+    }
+    QStringList quotedArgs;
+    for (const QString& a : spec.arguments) quotedArgs << (a.contains(QLatin1Char(' ')) || a.contains(QLatin1Char('/')) ? quoteShellArg(a) : a);
+    spec.shellCommand = QStringLiteral("meson %1").arg(quotedArgs.join(QLatin1Char(' ')));
+    return spec;
+  }
+  if (kind == BuildToolKind::CMake) {
+    spec.program = QStringLiteral("cmake");
+    spec.arguments << QStringLiteral("-S") << projectRoot
+                   << QStringLiteral("-B") << spec.resolvedBuildDir
+                   << QStringLiteral("-DCMAKE_BUILD_TYPE=%1").arg(cmakeBuildTypeForProfile(profile));
+    if (profile == BuildProfile::Sanitizers) {
+      const QString sanStr = QStringLiteral("-fsanitize=address,undefined -fno-omit-frame-pointer -g");
+      spec.arguments << QStringLiteral("-DCMAKE_CXX_FLAGS=%1").arg(sanStr)
+                     << QStringLiteral("-DCMAKE_C_FLAGS=%1").arg(sanStr);
+    }
+    QStringList quotedArgs;
+    for (const QString& a : spec.arguments) quotedArgs << (a.contains(QLatin1Char(' ')) || a.contains(QLatin1Char('/')) || a.contains(QLatin1Char('=')) ? quoteShellArg(a) : a);
+    spec.shellCommand = QStringLiteral("cmake %1").arg(quotedArgs.join(QLatin1Char(' ')));
+    return spec;
+  }
+  return spec;
+}
+
+BuildCommandSpec BuildProfileManager::reconfigureCommand(BuildToolKind kind,
+                                                         const QString& projectRoot,
+                                                         BuildProfile profile,
+                                                         const QString& configuredBuildDir) {
+  return configureCommand(kind, projectRoot, profile, configuredBuildDir, true);
+}
+
+BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
+                                                   const QString& workspaceDir,
+                                                   BuildProfile profile,
+                                                   const QString& configuredBuildDir) {
+  const BuildToolKind kind = detectBuildSystem(targetPath, workspaceDir);
+  const QString root = resolveProjectRoot(targetPath, workspaceDir);
+  const QString buildDir = resolveBuildDirectory(kind, root, configuredBuildDir);
+
+  BuildCommandSpec spec;
+  spec.buildSystem = kind;
+  spec.workingDirectory = root;
+  spec.resolvedBuildDir = buildDir;
+
+  if (kind == BuildToolKind::Meson) {
+    const QString ninjaCmd = QStringLiteral("ninja -C %1").arg(quoteShellArg(buildDir));
+    if (QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("build.ninja")))) {
+      spec.program = QStringLiteral("ninja");
+      spec.arguments = {QStringLiteral("-C"), buildDir};
+      spec.shellCommand = ninjaCmd;
+    } else {
+      const BuildCommandSpec cfg = configureCommand(kind, root, profile, configuredBuildDir, false);
+      spec.shellCommand = QStringLiteral("%1 && %2").arg(cfg.shellCommand, ninjaCmd);
+      spec.program = QStringLiteral("/bin/sh");
+      spec.arguments = {QStringLiteral("-c"), spec.shellCommand};
+    }
+    return spec;
+  }
+  if (kind == BuildToolKind::CMake) {
+    const QString buildCmd = QStringLiteral("cmake --build %1 -j").arg(quoteShellArg(buildDir));
+    if (QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("CMakeCache.txt")))) {
+      spec.program = QStringLiteral("cmake");
+      spec.arguments = {QStringLiteral("--build"), buildDir, QStringLiteral("-j")};
+      spec.shellCommand = buildCmd;
+    } else {
+      const BuildCommandSpec cfg = configureCommand(kind, root, profile, configuredBuildDir, false);
+      spec.shellCommand = QStringLiteral("%1 && %2").arg(cfg.shellCommand, buildCmd);
+      spec.program = QStringLiteral("/bin/sh");
+      spec.arguments = {QStringLiteral("-c"), spec.shellCommand};
+    }
+    return spec;
+  }
+  if (kind == BuildToolKind::Make) {
+    spec.program = QStringLiteral("make");
+    spec.arguments = {QStringLiteral("-C"), root, QStringLiteral("-j")};
+    spec.shellCommand = QStringLiteral("make -C %1 -j").arg(quoteShellArg(root));
+    return spec;
+  }
+
+  QString singleSrc = targetPath.trimmed();
+  if (const QString sib = findSiblingSource(singleSrc); !sib.isEmpty()) singleSrc = sib;
+  const QFileInfo srcInfo(singleSrc);
+  const QString extLower = srcInfo.suffix().toLower();
+  const bool isC = (extLower == QStringLiteral("c"));
+  const bool isFort = isFortranSourceExt(extLower);
+  const QString resolvedCc = resolveCompilerExecutable(isC, isFort);
+  spec.program = resolvedCc.isEmpty()
+                     ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("gcc") : QStringLiteral("g++")))
+                     : resolvedCc;
+  spec.arguments = compilerFlagsForProfile(profile);
+  const QString outBin = srcInfo.dir().filePath(srcInfo.completeBaseName());
+  spec.arguments << srcInfo.absoluteFilePath() << QStringLiteral("-o") << outBin;
+  spec.workingDirectory = srcInfo.absolutePath();
+  spec.resolvedBuildDir = srcInfo.absolutePath();
+  spec.shellCommand = QStringLiteral("%1 %2 %3 -o %4")
+                          .arg(QFileInfo(spec.program).fileName(),
+                               compilerFlagsForProfile(profile).join(QLatin1Char(' ')),
+                               quoteShellArg(srcInfo.absoluteFilePath()),
+                               quoteShellArg(outBin));
+  return spec;
+}
+
+BuildCommandSpec BuildProfileManager::cleanCommand(const QString& targetPath,
+                                                   const QString& workspaceDir,
+                                                   const QString& configuredBuildDir) {
+  const BuildToolKind kind = detectBuildSystem(targetPath, workspaceDir);
+  const QString root = resolveProjectRoot(targetPath, workspaceDir);
+  const QString buildDir = resolveBuildDirectory(kind, root, configuredBuildDir);
+
+  BuildCommandSpec spec;
+  spec.buildSystem = kind;
+  spec.workingDirectory = root;
+  spec.resolvedBuildDir = buildDir;
+
+  if (kind == BuildToolKind::Meson) {
+    spec.program = QStringLiteral("ninja");
+    spec.arguments = {QStringLiteral("-C"), buildDir, QStringLiteral("-t"), QStringLiteral("clean")};
+    spec.shellCommand = QStringLiteral("ninja -C %1 -t clean").arg(quoteShellArg(buildDir));
+    return spec;
+  }
+  if (kind == BuildToolKind::CMake) {
+    spec.program = QStringLiteral("cmake");
+    spec.arguments = {QStringLiteral("--build"), buildDir, QStringLiteral("--target"), QStringLiteral("clean")};
+    spec.shellCommand = QStringLiteral("cmake --build %1 --target clean").arg(quoteShellArg(buildDir));
+    return spec;
+  }
+  if (kind == BuildToolKind::Make) {
+    spec.program = QStringLiteral("make");
+    spec.arguments = {QStringLiteral("clean"), QStringLiteral("-C"), root};
+    spec.shellCommand = QStringLiteral("make clean -C %1").arg(quoteShellArg(root));
+    return spec;
+  }
+
+  QString singleSrc = targetPath.trimmed();
+  if (const QString sib = findSiblingSource(singleSrc); !sib.isEmpty()) singleSrc = sib;
+  const QFileInfo srcInfo(singleSrc);
+  const QString outBin = srcInfo.dir().filePath(srcInfo.completeBaseName());
+  spec.program = QStringLiteral("rm");
+  spec.arguments = {QStringLiteral("-f"), outBin};
+  spec.shellCommand = QStringLiteral("rm -f %1").arg(quoteShellArg(outBin));
+  return spec;
+}
+
+CompilerDiagnosticParser::CompilerDiagnosticParser(QString baseDirectory)
+    : m_baseDirectory(std::move(baseDirectory)) {}
+
+void CompilerDiagnosticParser::setBaseDirectory(const QString& baseDirectory) {
+  m_baseDirectory = baseDirectory;
+}
+
+void CompilerDiagnosticParser::clear() {
+  m_pendingRemainder.clear();
+  m_diagnostics.clear();
+  m_hasPendingFortranLoc = false;
+  m_hasPendingCmakeLoc = false;
+}
+
+void CompilerDiagnosticParser::feedChunk(const QString& chunk) {
+  if (chunk.isEmpty()) return;
+  m_pendingRemainder.append(chunk);
+  int nl = -1;
+  while ((nl = m_pendingRemainder.indexOf(QLatin1Char('\n'))) >= 0) {
+    QString line = m_pendingRemainder.left(nl);
+    if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
+    m_pendingRemainder.remove(0, nl + 1);
+    feedLine(line);
+  }
+}
+
+QString CompilerDiagnosticParser::resolveDiagnosticPath(const QString& rawPath) const {
+  const QString trimmed = rawPath.trimmed();
+  if (trimmed.isEmpty() || QDir::isAbsolutePath(trimmed) || m_baseDirectory.isEmpty()) {
+    return QDir::cleanPath(trimmed);
+  }
+  const QString cand = QDir(m_baseDirectory).filePath(trimmed);
+  if (QFileInfo::exists(cand)) return QDir::cleanPath(cand);
+  return QDir::cleanPath(trimmed);
+}
+
+void CompilerDiagnosticParser::appendDiagnostic(const CompilerDiagnostic& diag) {
+  for (const auto& existing : m_diagnostics) {
+    if (existing.filePath == diag.filePath && existing.line == diag.line &&
+        existing.column == diag.column && existing.severity == diag.severity &&
+        existing.message == diag.message) {
+      return;
+    }
+  }
+  m_diagnostics.append(diag);
+}
+
+void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
+  const QString line = rawLine.trimmed();
+  if (line.isEmpty() || isBenignBuildLine(line)) return;
+
+  // 1. Complete pending CMake Error/Warning block if active.
+  if (m_hasPendingCmakeLoc) {
+    m_hasPendingCmakeLoc = false;
+    CompilerDiagnostic d;
+    d.filePath = resolveDiagnosticPath(m_pendingCmakeFile);
+    d.line = m_pendingCmakeLine;
+    d.column = 1;
+    d.severity = m_pendingCmakeSeverity;
+    d.message = line;
+    appendDiagnostic(d);
+    return;
+  }
+
+  // 2. Complete pending GFortran location block on Error:/Warning: line.
+  if (m_hasPendingFortranLoc) {
+    static const QRegularExpression kFortranMsg(QStringLiteral("^(Error|Warning|Fatal Error):\\s*(.+)$"));
+    if (const auto fm = kFortranMsg.match(line); fm.hasMatch()) {
+      m_hasPendingFortranLoc = false;
+      CompilerDiagnostic d;
+      d.filePath = resolveDiagnosticPath(m_pendingFortranFile);
+      d.line = m_pendingFortranLine;
+      d.column = m_pendingFortranCol;
+      d.severity = (fm.captured(1) == QStringLiteral("Warning")) ? DiagnosticSeverity::Warning : DiagnosticSeverity::Error;
+      d.message = fm.captured(2).trimmed();
+      appendDiagnostic(d);
+      return;
+    }
+  }
+
+  // 3. GCC / Clang standard diagnostic: file:line[:col]: (error|warning|fatal error|note): message
+  static const QRegularExpression kGccClang(
+      QStringLiteral("^(.+?):(\\d+):(?:(\\d+):)?\\s*(fatal error|error|warning|note):\\s*(.+)$"));
+  if (const auto m = kGccClang.match(line); m.hasMatch()) {
+    m_hasPendingFortranLoc = false;
+    CompilerDiagnostic d;
+    d.filePath = resolveDiagnosticPath(m.captured(1));
+    d.line = m.captured(2).toInt();
+    d.column = m.captured(3).isEmpty() ? 1 : m.captured(3).toInt();
+    const QString sev = m.captured(4);
+    if (sev == QStringLiteral("warning")) d.severity = DiagnosticSeverity::Warning;
+    else if (sev == QStringLiteral("note")) d.severity = DiagnosticSeverity::Note;
+    else d.severity = DiagnosticSeverity::Error;
+    d.message = m.captured(5).trimmed();
+    appendDiagnostic(d);
+    return;
+  }
+
+  // 4. GFortran location header: file:line:col:
+  static const QRegularExpression kFortranLoc(QStringLiteral("^(.+?):(\\d+):(\\d+):$"));
+  if (const auto fl = kFortranLoc.match(line); fl.hasMatch()) {
+    m_hasPendingFortranLoc = true;
+    m_pendingFortranFile = fl.captured(1);
+    m_pendingFortranLine = fl.captured(2).toInt();
+    m_pendingFortranCol = fl.captured(3).toInt();
+    return;
+  }
+
+  // 5. CMake Error / Warning: CMake Error at path:line ...:
+  static const QRegularExpression kCmakeDiag(
+      QStringLiteral("^CMake\\s+(Error|Warning)\\s+at\\s+(.+?):(\\d+)(?:\\s+\\([^)]*\\))?:\\s*(.*)$"));
+  if (const auto cm = kCmakeDiag.match(line); cm.hasMatch()) {
+    const DiagnosticSeverity sev =
+        (cm.captured(1) == QStringLiteral("Warning")) ? DiagnosticSeverity::Warning : DiagnosticSeverity::Error;
+    const QString inlineMsg = cm.captured(4).trimmed();
+    if (!inlineMsg.isEmpty()) {
+      CompilerDiagnostic d;
+      d.filePath = resolveDiagnosticPath(cm.captured(2));
+      d.line = cm.captured(3).toInt();
+      d.column = 1;
+      d.severity = sev;
+      d.message = inlineMsg;
+      appendDiagnostic(d);
+    } else {
+      m_hasPendingCmakeLoc = true;
+      m_pendingCmakeFile = cm.captured(2);
+      m_pendingCmakeLine = cm.captured(3).toInt();
+      m_pendingCmakeSeverity = sev;
+    }
+    return;
+  }
+
+  // 6. Linker undefined reference / multiple definition: file:line: undefined reference to ...
+  static const QRegularExpression kLinkerDiag(
+      QStringLiteral("^(?:.*/ld:\\s+)?(.+?):(\\d+):\\s*(undefined reference to .+|multiple definition of .+)$"));
+  if (const auto lm = kLinkerDiag.match(line); lm.hasMatch()) {
+    CompilerDiagnostic d;
+    d.filePath = resolveDiagnosticPath(lm.captured(1));
+    d.line = lm.captured(2).toInt();
+    d.column = 1;
+    d.severity = DiagnosticSeverity::Error;
+    d.message = lm.captured(3).trimmed();
+    appendDiagnostic(d);
+    return;
+  }
+
+  static const QRegularExpression kLdBare(QStringLiteral("^(?:/.*)?ld:\\s*(undefined reference to .+)$"));
+  if (const auto lb = kLdBare.match(line); lb.hasMatch()) {
+    CompilerDiagnostic d;
+    d.line = 1;
+    d.column = 1;
+    d.severity = DiagnosticSeverity::Error;
+    d.message = lb.captured(1).trimmed();
+    appendDiagnostic(d);
+  }
+}
+
+QVector<CompilerDiagnostic> CompilerDiagnosticParser::parseOutput(const QString& text, const QString& baseDirectory) {
+  CompilerDiagnosticParser parser(baseDirectory);
+  parser.feedChunk(text.endsWith(QLatin1Char('\n')) ? text : (text + QLatin1Char('\n')));
+  return parser.diagnostics();
+}
+
+}  // namespace gridlock::core

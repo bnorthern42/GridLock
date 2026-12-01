@@ -13,6 +13,8 @@
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/project/BuildProfileManager.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/plugins/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
@@ -58,7 +60,7 @@ namespace gridlock::ui {
 bool validateTargetExecutableForLaunch(const QString& targetPath, bool wasJustCompiled, QString* errorOut);
 
 /** @brief Resolves a matching sibling C/C++ source file (`<target>.cpp`, `.c`, `.cc`, `.cxx`) for an extensionless target path. */
-static QString findSiblingSourceFile(const QString& targetPath) {
+QString findSiblingSourceFile(const QString& targetPath) {
     const QString trimmed = targetPath.trimmed();
     if (trimmed.isEmpty()) return QString();
     if (const QFileInfo fi(trimmed); (fi.exists() && fi.isDir()) || !fi.suffix().isEmpty()) return QString();
@@ -80,30 +82,13 @@ static bool isCompilableCxxSource(const QString& extLower) {
 }
 
 static bool isFortranSourceExt(const QString& extLower) {
-    return extLower == QStringLiteral("f90") || extLower == QStringLiteral("f95") || extLower == QStringLiteral("f03") || extLower == QStringLiteral("f08");
+    return gridlock::core::BuildProfileManager::isFortranSourceExt(extLower);
 }
 
 /** @brief Builds a cache stamp `absPath|mtimeMs|size|curFile` to skip redundant `loadBinaryTarget()` reloads. */
 static QString makeBinaryStamp(const QString& binPath, const QString& curFile) {
     const QFileInfo fi(binPath);
     return QStringLiteral("%1|%2|%3|%4").arg(fi.absoluteFilePath()).arg(fi.lastModified().toMSecsSinceEpoch()).arg(fi.size()).arg(curFile);
-}
-
-/** @brief Resolves and caches the preferred MPI or GNU C/C++/Fortran compiler executable path. */
-static QString resolveCompilerExecutable(bool isCFile, bool isFortran = false) {
-    static QString s_cCompiler, s_cxxCompiler, s_fortranCompiler;
-    QString& cached = isFortran ? s_fortranCompiler : (isCFile ? s_cCompiler : s_cxxCompiler);
-    if (!cached.isEmpty() && QFileInfo(cached).isExecutable()) return cached;
-    const QStringList dirs = {QStringLiteral("/usr/lib64/openmpi/bin"), QStringLiteral("/usr/lib/openmpi/bin"), QStringLiteral("/usr/lib64/mpich/bin"), QStringLiteral("/usr/lib/mpich/bin"), QStringLiteral("/usr/bin"), QStringLiteral("/usr/local/bin")};
-    if (isFortran) {
-        for (const QString& fc : {QStringLiteral("mpifort"), QStringLiteral("mpif90"), QStringLiteral("gfortran")}) {
-            if (!(cached = QStandardPaths::findExecutable(fc)).isEmpty() || !(cached = QStandardPaths::findExecutable(fc, dirs)).isEmpty()) return cached;
-        }
-        return cached;
-    }
-    const QString mpi = isCFile ? QStringLiteral("mpicc") : QStringLiteral("mpicxx"), gnu = isCFile ? QStringLiteral("gcc") : QStringLiteral("g++");
-    if ((cached = QStandardPaths::findExecutable(mpi)).isEmpty() && (cached = QStandardPaths::findExecutable(mpi, dirs)).isEmpty()) cached = QStandardPaths::findExecutable(gnu);
-    return cached;
 }
 
 /** @brief Resolves a tutorial target name or relative path across local and AppImage share directories. */
@@ -300,7 +285,7 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     if (!needCompile) { finish(finalizeTarget(false)); return; }
     if (binInfo.exists() && binInfo.isDir()) { abortTarget(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
     const bool isCFile = srcExt == QStringLiteral("c"), isFort = isFortranSourceExt(srcExt);
-    const QString compiler = resolveCompilerExecutable(isCFile, isFort);
+    const QString compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(isCFile, isFort);
     if (compiler.isEmpty()) { abortTarget(QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(isFort ? QStringLiteral("mpifort/gfortran") : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++"))), QStringLiteral("BUILD FAILED")); finish(false); return; }
 
     if (m_activeCompileProcess && m_activeCompileProcess->state() != QProcess::NotRunning) {
@@ -513,108 +498,142 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (!m_debugSessionActive && m_serverRackView) m_serverRackView->setSessionIdle(m_rankCountSpin ? m_rankCountSpin->value() : 8);
     if (m_projectExplorerWidget) m_projectExplorerWidget->setSymbolsMode(false);
     refreshLaunchConfigSelector();
+    if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->setSelectedProfile(loadedPs.buildProfile);
     recordRecentWorkspace(resolvedDir); syncDisassemblyDecompilerVisibility(true); return true;
 }
-
-namespace {
-
-QString resolveBuildRootDir(const QString& workspaceDir, const QString& resolved, const QFileInfo& info) {
-    QString dirPath = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
-    if (!workspaceDir.isEmpty() && resolved.startsWith(workspaceDir) &&
-        !QDir(dirPath).exists(QStringLiteral("meson.build")) &&
-        !QDir(dirPath).exists(QStringLiteral("CMakeLists.txt")) &&
-        !QDir(dirPath).exists(QStringLiteral("Makefile")) &&
-        !QDir(dirPath).exists(QStringLiteral("GNUmakefile"))) {
-        dirPath = workspaceDir;
-    }
-    return dirPath;
-}
-
-}  // namespace
 
 /** @brief Detects the build system ("Meson", "CMake", "Make", or "SingleFileMPI") for @p targetPath. */
 QString MainWindow::detectBuildSystem(const QString& targetPath) const {
     const QString root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath();
     const QString resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
-    const QFileInfo info(resolved);
-    QList<QDir> dirs = {QDir(info.isDir() ? info.absoluteFilePath() : info.absolutePath())};
-    if (!m_activeWorkspaceDir.isEmpty() && resolved.startsWith(m_activeWorkspaceDir)) dirs.append(QDir(m_activeWorkspaceDir));
-    for (const QDir& d : dirs) {
-        if (d.exists(QStringLiteral("meson.build"))) return QStringLiteral("Meson");
-        if (d.exists(QStringLiteral("CMakeLists.txt"))) return QStringLiteral("CMake");
-        if (d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("GNUmakefile"))) return QStringLiteral("Make");
-    }
-    return QStringLiteral("SingleFileMPI");
+    return gridlock::core::BuildProfileManager::buildSystemName(
+        gridlock::core::BuildProfileManager::detectBuildSystem(resolved, m_activeWorkspaceDir));
 }
 
 /** @brief Constructs the shell build command for a project directory or standalone source file. */
 QString MainWindow::buildCommandForPath(const QString& targetPath) const {
-    const QString buildSys = detectBuildSystem(targetPath), root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath(), resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
-    const QFileInfo info(resolved);
-    const QString dirPath = resolveBuildRootDir(m_activeWorkspaceDir, resolved, info);
-    const QDir dir(dirPath);
-    if (buildSys == QStringLiteral("Meson")) {
-        for (const QString& b : {QStringLiteral("build_meson"), QStringLiteral("builddir"), QStringLiteral("build")})
-            if (dir.exists(b + QStringLiteral("/build.ninja"))) return QStringLiteral("ninja -C \"%1/%2\"").arg(dirPath, b);
-        return QStringLiteral("meson setup \"%1/builddir\" \"%1\" && ninja -C \"%1/builddir\"").arg(dirPath);
-    }
-    if (buildSys == QStringLiteral("CMake")) return QStringLiteral("cmake -S \"%1\" -B \"%1/%2\" -DCMAKE_BUILD_TYPE=Debug && cmake --build \"%1/%2\" -j").arg(dirPath, dir.exists(QStringLiteral("build_cmake")) ? QStringLiteral("build_cmake") : QStringLiteral("build"));
-    if (buildSys == QStringLiteral("Make")) return QStringLiteral("make -C \"%1\" -j").arg(dirPath);
-    QString singleSrc = !info.isDir() ? info.absoluteFilePath() : activeTargetSourcePath();
-    if (const QString sib = findSiblingSourceFile(singleSrc); !sib.isEmpty()) singleSrc = sib;
-    const QFileInfo srcInfo(singleSrc); const QString extLower = srcInfo.suffix().toLower();
-    const bool isC = extLower == QStringLiteral("c"), isFort = isFortranSourceExt(extLower);
-    const QString resolvedCc = resolveCompilerExecutable(isC, isFort), cc = resolvedCc.isEmpty() ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("gcc") : QStringLiteral("g++"))) : QFileInfo(resolvedCc).fileName();
-    return QStringLiteral("%1 -g -O0 \"%2\" -o \"%3\"").arg(cc, srcInfo.absoluteFilePath(), srcInfo.dir().filePath(srcInfo.completeBaseName()));
+    const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    const auto prof = gridlock::core::BuildProfileManager::profileFromString(ps.buildProfile);
+    const QString root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath();
+    const QString resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
+    return gridlock::core::BuildProfileManager::buildCommand(resolved, m_activeWorkspaceDir, prof, ps.buildDirectory).shellCommand;
 }
 
 /** @brief Constructs the shell clean command for a project directory or standalone source file. */
 QString MainWindow::cleanCommandForPath(const QString& targetPath) const {
-    const QString buildSys = detectBuildSystem(targetPath), root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath(), resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
-    const QFileInfo info(resolved);
-    const QString dirPath = resolveBuildRootDir(m_activeWorkspaceDir, resolved, info);
-    const QDir dir(dirPath);
-    if (buildSys == QStringLiteral("Meson")) {
-        QString bDir = QStringLiteral("builddir");
-        for (const QString& b : {QStringLiteral("build_meson"), QStringLiteral("builddir"), QStringLiteral("build")}) {
-            if (dir.exists(b + QStringLiteral("/build.ninja"))) { bDir = b; break; }
+    const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    const QString root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath();
+    const QString resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
+    return gridlock::core::BuildProfileManager::cleanCommand(resolved, m_activeWorkspaceDir, ps.buildDirectory).shellCommand;
+}
+
+void MainWindow::pushBuildDiagnosticsToEditors(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics) {
+    if (!m_editorTabManager) return;
+    for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+        if (!sv || sv->currentFile().isEmpty()) continue;
+        const QString curCanon = QFileInfo::exists(sv->currentFile()) ? QFileInfo(sv->currentFile()).canonicalFilePath() : QFileInfo(sv->currentFile()).absoluteFilePath();
+        QVector<gridlock::core::utils::LspDiagnostic> mapped;
+        for (const auto& d : diagnostics) {
+            const QString diagCanon = QFileInfo::exists(d.filePath) ? QFileInfo(d.filePath).canonicalFilePath() : QFileInfo(d.filePath).absoluteFilePath();
+            if (diagCanon == curCanon) {
+                gridlock::core::utils::LspDiagnostic ld;
+                ld.line = std::max(1, d.line);
+                ld.column = std::max(0, d.column - 1);
+                ld.endColumn = ld.column + 1;
+                ld.severity = (d.severity == gridlock::core::DiagnosticSeverity::Warning) ? 2 : (d.severity == gridlock::core::DiagnosticSeverity::Note ? 3 : 1);
+                ld.message = d.message;
+                mapped.append(ld);
+            }
         }
-        return QStringLiteral("ninja -C \"%1/%2\" -t clean").arg(dirPath, bDir);
+        sv->setBuildDiagnostics(mapped);
     }
-    if (buildSys == QStringLiteral("CMake")) return QStringLiteral("cmake --build \"%1/%2\" --target clean").arg(dirPath, dir.exists(QStringLiteral("build_cmake")) ? QStringLiteral("build_cmake") : QStringLiteral("build"));
-    if (buildSys == QStringLiteral("Make")) return QStringLiteral("make clean -C \"%1\"").arg(dirPath);
-    QString singleSrc = !info.isDir() ? info.absoluteFilePath() : activeTargetSourcePath();
-    if (const QString sib = findSiblingSourceFile(singleSrc); !sib.isEmpty()) singleSrc = sib;
-    const QFileInfo srcInfo(singleSrc); return QStringLiteral("rm -f \"%1\"").arg(srcInfo.dir().filePath(srcInfo.completeBaseName()));
 }
 
-/** @brief Switches BottomConsoleTabs to Terminal and dispatches the detected build command without competing compilations. */
+/** @brief Switches BottomConsoleTabs to Build Output and dispatches the detected build command asynchronously. */
 bool MainWindow::buildTargetWorkflow() {
-    if (!m_terminalDock || !flushModifiedEditorsBeforeBuild()) return false;
-    const QString targetPath = activeTargetSourcePath(), buildSys = detectBuildSystem(targetPath), cmd = buildCommandForPath(targetPath);
-    if (cmd.isEmpty()) return false;
-    selectBottomToolGroup(QStringLiteral("Terminal")); if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
-    m_terminalDock->sendCommand(cmd);
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(buildSys)); return true;
+    if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
+    const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    const auto prof = gridlock::core::BuildProfileManager::profileFromString(m_buildDiagnosticsDock->selectedProfile().isEmpty() ? ps.buildProfile : m_buildDiagnosticsDock->selectedProfile());
+    const QString resolved = resolveWorkspacePath(activeTargetSourcePath());
+    const auto spec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_activeWorkspaceDir, prof, ps.buildDirectory);
+    if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) return false;
+    const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
+    if ((m_previewFixtureOnly || m_activeWorkspaceDir.isEmpty()) && m_terminalDock) {
+        selectBottomToolGroup(QStringLiteral("Terminal"));
+        if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
+        m_terminalDock->sendCommand(spec.shellCommand);
+        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
+        return true;
+    }
+    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) { d->show(); d->raise(); }
+    m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("BUILDING [%1]").arg(sysName));
+    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
+    return true;
 }
 
-/** @brief Switches BottomConsoleTabs to Terminal and dispatches the detected clean command. */
+/** @brief Switches BottomConsoleTabs to Build Output and dispatches the detected clean command asynchronously. */
 bool MainWindow::cleanTargetWorkflow() {
-    if (!m_terminalDock) return false;
-    const QString targetPath = activeTargetSourcePath(), buildSys = detectBuildSystem(targetPath), cmd = cleanCommandForPath(targetPath);
-    if (cmd.isEmpty()) return false;
-    selectBottomToolGroup(QStringLiteral("Terminal")); if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
-    m_terminalDock->sendCommand(cmd); updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(buildSys)); return true;
+    if (!m_buildDiagnosticsDock) return false;
+    const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    const QString resolved = resolveWorkspacePath(activeTargetSourcePath());
+    const auto spec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_activeWorkspaceDir, ps.buildDirectory);
+    if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) return false;
+    const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
+    if ((m_previewFixtureOnly || m_activeWorkspaceDir.isEmpty()) && m_terminalDock) {
+        selectBottomToolGroup(QStringLiteral("Terminal"));
+        if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
+        m_terminalDock->sendCommand(spec.shellCommand);
+        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(sysName));
+        return true;
+    }
+    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) { d->show(); d->raise(); }
+    m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("CLEANING [%1]").arg(sysName));
+    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(sysName));
+    return true;
 }
 
-/** @brief Switches BottomConsoleTabs to Terminal and dispatches a chained clean && build command. */
+/** @brief Switches BottomConsoleTabs to Build Output and dispatches a chained clean && build command asynchronously. */
 bool MainWindow::rebuildTargetWorkflow() {
-    if (!m_terminalDock || !flushModifiedEditorsBeforeBuild()) return false;
-    const QString targetPath = activeTargetSourcePath(), buildSys = detectBuildSystem(targetPath), cleanCmd = cleanCommandForPath(targetPath), buildCmd = buildCommandForPath(targetPath);
-    if (cleanCmd.isEmpty() || buildCmd.isEmpty()) return false;
-    selectBottomToolGroup(QStringLiteral("Terminal")); if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
-    m_terminalDock->sendCommand(QStringLiteral("%1 && %2").arg(cleanCmd, buildCmd));
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(buildSys)); return true;
+    if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
+    const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    const auto prof = gridlock::core::BuildProfileManager::profileFromString(m_buildDiagnosticsDock->selectedProfile().isEmpty() ? ps.buildProfile : m_buildDiagnosticsDock->selectedProfile());
+    const QString resolved = resolveWorkspacePath(activeTargetSourcePath());
+    const auto cleanSpec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_activeWorkspaceDir, ps.buildDirectory);
+    const auto buildSpec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_activeWorkspaceDir, prof, ps.buildDirectory);
+    if (cleanSpec.shellCommand.isEmpty() || buildSpec.shellCommand.isEmpty()) return false;
+    gridlock::core::BuildCommandSpec chained = buildSpec;
+    chained.program = QStringLiteral("/bin/sh");
+    chained.shellCommand = QStringLiteral("%1 && %2").arg(cleanSpec.shellCommand, buildSpec.shellCommand);
+    chained.arguments = {QStringLiteral("-c"), chained.shellCommand};
+    const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(buildSpec.buildSystem);
+    if ((m_previewFixtureOnly || m_activeWorkspaceDir.isEmpty()) && m_terminalDock) {
+        selectBottomToolGroup(QStringLiteral("Terminal"));
+        if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
+        m_terminalDock->sendCommand(chained.shellCommand);
+        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
+        return true;
+    }
+    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) { d->show(); d->raise(); }
+    m_buildDiagnosticsDock->startBuildCommand(chained, QStringLiteral("REBUILDING [%1]").arg(sysName));
+    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
+    return true;
+}
+
+/** @brief Reconfigures the active Meson/CMake build directory using the selected build profile. */
+bool MainWindow::reconfigureBuildWorkflow() {
+    if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
+    const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    const auto prof = gridlock::core::BuildProfileManager::profileFromString(m_buildDiagnosticsDock->selectedProfile().isEmpty() ? ps.buildProfile : m_buildDiagnosticsDock->selectedProfile());
+    const QString resolved = resolveWorkspacePath(activeTargetSourcePath());
+    const auto kind = gridlock::core::BuildProfileManager::detectBuildSystem(resolved, m_activeWorkspaceDir);
+    const QString projRoot = gridlock::core::BuildProfileManager::resolveProjectRoot(resolved, m_activeWorkspaceDir);
+    const auto spec = gridlock::core::BuildProfileManager::reconfigureCommand(kind, projRoot, prof, ps.buildDirectory);
+    if (spec.program.isEmpty()) return false;
+    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) { d->show(); d->raise(); }
+    const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(kind);
+    m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("RECONFIGURING [%1]").arg(sysName));
+    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RECONFIGURING [%1]").arg(sysName));
+    return true;
 }
 
 void MainWindow::loadRemoteTargetDialogState() {
@@ -663,109 +682,6 @@ void MainWindow::saveRemoteTargetDialogState(const RemoteTargetDialogState& stat
     s.endArray();
     s.endGroup();
     s.sync();
-}
-
-bool MainWindow::attachToProcessWorkflow(qint64 explicitPid) { return attachToRunningProcesses(explicitPid > 0 ? QList<qint64>{explicitPid} : QList<qint64>{}); }
-
-bool MainWindow::attachToRunningProcesses(const QList<qint64>& explicitPids) {
-    QList<ProcessEntry> targets;
-    if (explicitPids.isEmpty()) {
-        AttachProcessDialog dlg(this);
-        if (dlg.exec() != QDialog::Accepted) return false;
-        if (dlg.isRemoteTargetTabActive()) return attachToRemoteTargets(dlg.selectedRemoteTargets());
-        targets = dlg.selectedProcesses();
-    } else {
-        for (int i = 0; i < explicitPids.size(); ++i) {
-            if (explicitPids[i] <= 0) continue;
-            ProcessEntry e; e.pid = static_cast<pid_t>(explicitPids[i]); e.mpiRank = i; e.mpiWorldSize = static_cast<int>(explicitPids.size());
-            e.executablePath = QFileInfo(QStringLiteral("/proc/%1/exe").arg(e.pid)).symLinkTarget(); targets.append(e);
-        }
-    }
-    if (targets.isEmpty()) return false;
-    if (m_debugSessionActive || m_remoteAttachSession) stopTargetWorkflow();
-    m_remoteAttachSession = false;
-    syncCoordinatorWithConfig(); if (!m_coordinator) return false;
-    const bool attached = qobject_cast<GdbRankCoordinator*>(m_coordinator) ? qobject_cast<GdbRankCoordinator*>(m_coordinator)->attachToProcesses(targets)
-                        : (qobject_cast<DapCoordinator*>(m_coordinator) ? qobject_cast<DapCoordinator*>(m_coordinator)->attachToProcesses(targets) : m_coordinator->attachToProcess(static_cast<qint64>(targets.first().pid)));
-    if (!attached) return false;
-    const int rankCount = targets.size(); m_debugSessionActive = true; m_focusedRank = 0; m_latestStates.clear(); QList<RankState> rankStates;
-    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->beginLiveSession(rankCount);
-    for (int r = 0; r < rankCount; ++r) {
-        RankState st; st.rankId = r; st.currentState = QStringLiteral("stopped"); m_latestStates[r] = st; rankStates.append(st);
-        if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->updateLiveRankRow(r, static_cast<qint64>(targets[r].pid), QStringLiteral("PAUSED"), QStringLiteral("attached"), QStringLiteral("LOCAL PID"), QStringLiteral("0x00000000"), rankCount);
-    }
-    if (m_serverRackView) m_serverRackView->updateRanks(rankStates);
-    if (m_memView) m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK 0 (PID %1)").arg(targets.first().pid));
-    if (m_gdbConsoleWidget) m_gdbConsoleWidget->ensureRankCount(rankCount);
-    m_coordinator->requestStackAndThreads(0); updateDebugToolbarState();
-    updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("ATTACHED (%1 RANK%2)").arg(rankCount).arg(rankCount > 1 ? QStringLiteral("S") : QString()));
-    refreshStatusBarMemoryTelemetry(); return true;
-}
-
-bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTargets) {
-    if (explicitTargets.isEmpty()) return false;
-    if (m_debugSessionActive || m_remoteAttachSession) stopTargetWorkflow();
-    gridlock::core::ConfigManager::instance().setDebuggerEngine(QStringLiteral("gdb")); syncCoordinatorWithConfig();
-    auto* gdbCoord = qobject_cast<GdbRankCoordinator*>(m_coordinator);
-    if (!gdbCoord) return false;
-
-    if (m_editorTabManager) {
-        for (int i = m_editorTabManager->count() - 1; i >= 0; --i) {
-            if (m_editorTabManager->isTabModified(i)) continue;
-            const QWidget* w = m_editorTabManager->widget(i);
-            const QString tabPath = w ? w->property("absolutePath").toString() : QString();
-            const QString title = m_editorTabManager->tabText(i);
-            if (tabPath.contains(QStringLiteral("/tutorial/")) || tabPath.startsWith(QStringLiteral("tutorial/")) ||
-                title.contains(QStringLiteral("Welcome"), Qt::CaseInsensitive) ||
-                title.contains(QStringLiteral("Tutorial"), Qt::CaseInsensitive)) {
-                emit m_editorTabManager->tabCloseRequested(i);
-            }
-        }
-    }
-
-    const QString symBin = explicitTargets.first().localSymbolBinary.trimmed();
-    if (!symBin.isEmpty() && QFileInfo::exists(symBin)) {
-        loadBinaryTarget(symBin);
-        if (const QString sibSrc = findSiblingSourceFile(symBin); !sibSrc.isEmpty() && QFileInfo::exists(sibSrc)) {
-            loadSourceFile(sibSrc);
-        }
-    } else if (symBin.isEmpty()) {
-        m_useRealBinaryTarget = false;
-        m_loadedBinaryPath.clear();
-    }
-    if (!symBin.isEmpty() && m_editorTabManager) {
-        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
-            if (!sv || sv->currentFile().isEmpty()) continue;
-            for (int bpLine : sv->breakpoints()) {
-                const auto bm = sv->breakpointInfoForLine(bpLine);
-                if (bm.temporary) gdbCoord->insertTemporaryBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
-                else gdbCoord->setBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
-                if (!bm.enabled) gdbCoord->setBreakpointEnabled(sv->currentFile(), bpLine, false);
-            }
-        }
-    }
-    if (!gdbCoord->attachToRemoteTargets(explicitTargets)) return false;
-
-    const int rankCount = explicitTargets.size();
-    m_debugSessionActive = true; m_remoteAttachSession = true; m_focusedRank = 0; m_latestStates.clear();
-    QList<RankState> rankStates;
-    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->beginLiveSession(rankCount);
-    for (int r = 0; r < rankCount; ++r) {
-        RankState st; st.rankId = r; st.currentState = QStringLiteral("stopped"); m_latestStates[r] = st; rankStates.append(st);
-        if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->updateLiveRankRow(r, 0, QStringLiteral("PAUSED"), QStringLiteral("remote"), explicitTargets[r].endpoint, QStringLiteral("0x00000000"), rankCount);
-    }
-    if (m_serverRackView) { m_serverRackView->updateRanks(rankStates); m_serverRackView->selectRank(0); }
-    if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(WorkspacePerspective::Debug);
-    if (m_disassemblyView) {
-        m_disassemblyView->setVisible(true);
-        if (auto* ms = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter")); ms && ms->count() >= 2 && ms->sizes().value(1) == 0)
-            ms->setSizes({440, 520});
-    }
-    if (m_memView) m_memView->setSourceModeLabel(QStringLiteral("REMOTE RANK 0 (%1)").arg(explicitTargets.first().endpoint));
-    if (m_gdbConsoleWidget) m_gdbConsoleWidget->ensureRankCount(rankCount);
-    updateDebugToolbarState(); syncRankCountChrome(rankCount); syncExecutionScopeUi();
-    updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("REMOTE (%1)").arg(explicitTargets.first().endpoint));
-    refreshStatusBarMemoryTelemetry(); return true;
 }
 
 }  // namespace gridlock::ui

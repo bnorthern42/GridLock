@@ -299,6 +299,7 @@ void MainWindow::setupToolbar() {
   buildMenu->addAction(tr("Build Target (Ctrl+B)"), this, &MainWindow::buildTargetWorkflow);
   buildMenu->addAction(tr("Clean Target"), this, &MainWindow::cleanTargetWorkflow);
   buildMenu->addAction(tr("Rebuild Target"), this, &MainWindow::rebuildTargetWorkflow);
+  buildMenu->addAction(tr("Reconfigure Build Directory"), this, &MainWindow::reconfigureBuildWorkflow);
   buildSplitBtn->setMenu(buildMenu);
   m_buildSplitAct = wrapToolbarWidget(buildSplitBtn);
 

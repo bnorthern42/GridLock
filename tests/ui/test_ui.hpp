@@ -327,5 +327,8 @@ private slots:
 
     /** @brief Verifies LaunchConfigDialog, environment variable editor, toolbar selector, and Run without Debugger (Ctrl+F5). */
     void testLaunchConfigDialogEnvEditorAndRunWithoutDebugger();
+
+    /** @brief Verifies BuildDiagnosticsDockWidget async QProcess build, filtering, jump-to-source, and editor squiggles. */
+    void testBuildDiagnosticsDockJumpAndSquiggles();
 };
 

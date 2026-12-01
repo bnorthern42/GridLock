@@ -21,6 +21,7 @@
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/PluginReportDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/TerminalSessionContainer.hpp"
@@ -479,6 +480,43 @@ void MainWindow::setupDocks() {
               statusBar()->showMessage(QStringLiteral("Aligned OpenMP Team #%1 (%2 thread(s); scheduler-locking off)").arg(teamId).arg(tids.size()), 3500);
             }
           });
+
+  m_buildDiagnosticsDock = new BuildDiagnosticsDockWidget(this);
+  auto* buildOutDock = new QDockWidget(QStringLiteral("BUILD OUTPUT"), this);
+  buildOutDock->setObjectName(QStringLiteral("BuildOutputDock"));
+  buildOutDock->setWidget(m_buildDiagnosticsDock);
+  buildOutDock->installEventFilter(this);
+  setupDockTitleBar(buildOutDock, QStringLiteral("BUILD OUTPUT"));
+  addDockWidget(Qt::BottomDockWidgetArea, buildOutDock);
+  buildOutDock->hide();
+  m_dockHomeSlots[buildOutDock] = {nullptr, -1, Qt::BottomDockWidgetArea};
+  m_buildDiagnosticsDock->setSelectedProfile(gridlock::core::ConfigManager::instance().loadProjectSettings().buildProfile);
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::profileSelected, this, [](const QString& prof) {
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    auto ps = cfg.loadProjectSettings();
+    ps.buildProfile = prof;
+    cfg.saveProjectSettings(ps);
+  });
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildActionRequested, this, &MainWindow::buildTargetWorkflow);
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::rebuildActionRequested, this, &MainWindow::rebuildTargetWorkflow);
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::reconfigureActionRequested, this, &MainWindow::reconfigureBuildWorkflow);
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::cleanActionRequested, this, &MainWindow::cleanTargetWorkflow);
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticsUpdated, this, &MainWindow::pushBuildDiagnosticsToEditors);
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {
+    loadSourceFile(path);
+    if (auto* sv = sourceCodeView()) {
+      QTextCursor cur(sv->document()->findBlockByNumber(std::max(0, line - 1)));
+      cur.movePosition(QTextCursor::StartOfLine);
+      cur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, std::max(0, col));
+      sv->setTextCursor(cur);
+      sv->centerCursor();
+      sv->setFocus();
+    }
+  });
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this, [this](bool ok, int, const gridlock::core::BuildCommandSpec& spec) {
+    updateStatusTelemetry(m_currentSeekOrPc, ok ? QStringLiteral("BUILD SUCCEEDED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem))
+                                                : QStringLiteral("BUILD FAILED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem)));
+  });
 
   m_bottomTabs->addTab(m_terminalDock, "Terminal");
   m_bottomTabs->addTab(m_gdbConsoleWidget, "GDB Console");

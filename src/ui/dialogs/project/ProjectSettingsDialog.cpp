@@ -9,6 +9,7 @@
 #include "../calculator/ProgrammerCalculatorDialog.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/project/BuildProfileManager.hpp"
 
 #include <QDialogButtonBox>
 #include <QDir>
@@ -221,6 +222,24 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     mpiRow->addWidget(mpiArgsLbl);
     mpiRow->addWidget(m_mpiArgsEdit, 1);
 
+    m_buildProfileCombo = new QComboBox(card);
+    m_buildProfileCombo->setObjectName(QStringLiteral("projectBuildProfileCombo"));
+    m_buildProfileCombo->addItems(gridlock::core::BuildProfileManager::availableProfiles());
+    m_buildProfileCombo->setFixedHeight(24);
+
+    m_buildDirectoryEdit = new QLineEdit(card);
+    m_buildDirectoryEdit->setObjectName(QStringLiteral("projectBuildDirEdit"));
+    m_buildDirectoryEdit->setPlaceholderText(tr("Auto-detect (builddir / build)"));
+    m_buildDirectoryEdit->setFixedHeight(24);
+    m_buildDirBrowseBtn = new QPushButton(tr("Browse..."), card);
+    m_buildDirBrowseBtn->setObjectName(QStringLiteral("projectBuildDirBrowseBtn"));
+    m_buildDirBrowseBtn->setFixedSize(88, 24);
+    auto* bdRow = new QHBoxLayout();
+    bdRow->setContentsMargins(0, 0, 0, 0);
+    bdRow->setSpacing(6);
+    bdRow->addWidget(m_buildDirectoryEdit, 1);
+    bdRow->addWidget(m_buildDirBrowseBtn);
+
     m_envEditor = new EnvVarsEditorWidget(card);
 
     // Mount labelled form rows for each configurable execution parameter.
@@ -228,6 +247,8 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     form->addRow(tr("Program Arguments:"), m_binaryArguments);
     form->addRow(tr("Working Directory:"), wdRow);
     form->addRow(tr("MPI Ranks (-np):"), mpiRow);
+    form->addRow(tr("Build Profile:"), m_buildProfileCombo);
+    form->addRow(tr("Build Directory:"), bdRow);
     form->addRow(tr("Environment Variables:"), m_envEditor);
     rootLayout->addWidget(card, 1);
 
@@ -378,6 +399,13 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     const int initRanks = ps.mpiRanks > 0 ? ps.mpiRanks : (parentRankSpin ? parentRankSpin->value() : cfg.defaultRanks());
     m_mpiRanksSpin->setValue(qMax(1, initRanks));
     m_mpiArgsEdit->setText(ps.mpiArgs);
+    if (m_buildProfileCombo) {
+        const int pIdx = m_buildProfileCombo->findText(ps.buildProfile, Qt::MatchFixedString);
+        m_buildProfileCombo->setCurrentIndex(pIdx >= 0 ? pIdx : 0);
+    }
+    if (m_buildDirectoryEdit) {
+        m_buildDirectoryEdit->setText(ps.buildDirectory);
+    }
     if (m_envEditor) {
         m_envEditor->setSerializedEnvironment(QString::fromStdString(ps.environmentVariables));
     }
@@ -400,6 +428,11 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
         const QString picked = FileDialogHelper::getExistingDirectory(
             this, QStringLiteral("Select Working Directory"), seed);
         if (!picked.isEmpty()) m_workingDirectory->setText(picked);
+    });
+    connect(m_buildDirBrowseBtn, &QPushButton::clicked, this, [this, wsRoot]() {
+        const QString picked = FileDialogHelper::getExistingDirectory(
+            this, QStringLiteral("Select Build Directory"), wsRoot);
+        if (!picked.isEmpty() && m_buildDirectoryEdit) m_buildDirectoryEdit->setText(picked);
     });
 }
 
@@ -432,6 +465,8 @@ void ProjectSettingsDialog::accept() {
     ps.workingDirectory = wd.toStdString();
     ps.mpiRanks = m_mpiRanksSpin->value();
     ps.mpiArgs = m_mpiArgsEdit->text().trimmed();
+    if (m_buildProfileCombo) ps.buildProfile = m_buildProfileCombo->currentText().trimmed();
+    if (m_buildDirectoryEdit) ps.buildDirectory = m_buildDirectoryEdit->text().trimmed();
     if (m_envEditor) {
         ps.environmentVariables = m_envEditor->serializedEnvironment().toStdString();
     }

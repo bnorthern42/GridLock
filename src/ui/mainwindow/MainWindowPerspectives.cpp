@@ -43,6 +43,7 @@
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -439,6 +440,7 @@ void MainWindow::propagateThemeToAllWidgets() {
   }
   if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();
   if (m_callStackDockWidget) m_callStackDockWidget->reloadStyle();
+  if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->reloadStyle();
   if (m_memView) m_memView->reloadStyle();
   if (m_differentialGrid) m_differentialGrid->reloadStyle();
   if (m_serverRackView) m_serverRackView->reloadStyle();

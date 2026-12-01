@@ -4,6 +4,9 @@ Dockable debugger and terminal panels integrated into `MainWindow`'s right and b
 
 ## Contents
 
+- `BuildDiagnosticsDockWidget.hpp`, `BuildDiagnosticsDockWidget.cpp`:
+  - Non-blocking `QProcess` build runner (`#BuildDiagnosticsDock`) mounted in `BottomConsoleTabs` (`Build Output`).
+  - Features a Build Profile selector (`#buildProfileCombo`), `Build`/`Rebuild`/`Reconfigure`/`Clean`/`Cancel` actions, severity/text diagnostic filtering (`#buildFilterErrorsBtn`, `#buildFilterWarningsBtn`, `#buildFilterAllBtn`, `#buildFilterEdit`), click-to-jump diagnostic table (`#buildDiagnosticsTable`), and collapsible raw build log (`#buildRawLogView`).
 - `CallStackDockWidget.hpp` (`148` lines), `CallStackDockWidget.cpp`:
   - Combines an OS/OpenMP thread selector (`threadSelectorCombo`) with a 64-frame unwound call stack table (`callStackTable`) and **Plugin Actions** context menus (`GRIDLOCK_SURFACE_CALL_STACK`).
   - Clicking any caller frame or switching active threads synchronizes `SourceCodeView`, `DisassemblyView`, `VariablesDockWidget`, and `RegisterView`.

@@ -4,6 +4,10 @@ Core non-GUI engine for creating, importing, and validating HPC/MPI workspaces a
 
 ## Contents
 
+- `BuildProfileManager.hpp`, `BuildProfileManager.cpp`:
+  - `BuildProfile` (`Debug`, `Release`, `RelWithDebInfo`, `Sanitizers`) and `BuildToolKind` (`Meson`, `CMake`, `Make`, `SingleFileMPI`).
+  - Synthesizes configure, reconfigure, build, and clean commands with custom build directory support (`resolveBuildDirectory`, `configureCommand`, `reconfigureCommand`, `buildCommand`, `cleanCommand`).
+  - `CompilerDiagnosticParser`: streaming line-by-line parser for GCC, Clang, GFortran multi-line blocks, CMake errors/warnings, and linker diagnostics.
 - `ProjectScaffolder.hpp`, `ProjectScaffolder.cpp`, `ProjectScaffolderTemplates.hpp`, `ProjectScaffolderTemplates.cpp`:
   - `ProjectTemplateId` (`MpiCpp`, `MpiC`, `MpiOpenMpCpp`, `MpiFortran`, `ImportExisting`, `ExistingBinarySlurm`) and `BuildSystemKind` (`CMake`, `Meson`, `Make`, `SingleFile`).
   - `HostToolchainInfo` and `ProjectScaffolder::detectHostToolchain()`: discovers `mpicxx`, `mpicc`, `mpifort`, `mpirun`, `mpiexec`, `srun`, `cmake`, `meson`, `ninja`, `make`, `gdb`, `lldb-dap`, and `sbatch`.

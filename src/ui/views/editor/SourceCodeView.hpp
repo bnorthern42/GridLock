@@ -480,6 +480,12 @@ public:
     void setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics);
 
     /**
+     * @brief Applies compiler build diagnostics without clobbering live clangd LSP diagnostics.
+     * @param diagnostics Vector of LspDiagnostic records from BuildDiagnosticsDockWidget.
+     */
+    void setBuildDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics);
+
+    /**
      * @brief Returns the currently active compiler diagnostics on this editor buffer.
      * @return Vector of LspDiagnostic records.
      */
@@ -677,6 +683,8 @@ private:
     QMap<int, BreakpointVisualInfo> m_breakpointInfo;
     QHash<int, GitLineState> m_gitLineStates;
     QVector<core::utils::LspDiagnostic> m_diagnostics;
+    QVector<core::utils::LspDiagnostic> m_lspDiagnostics;
+    QVector<core::utils::LspDiagnostic> m_buildDiagnostics;
     QVector<PluginLineAnnotation> m_pluginAnnotations;
     QVector<core::utils::FoldRegion> m_foldRegions;
     QHash<int, int> m_foldRegionEndByStart;

@@ -272,6 +272,8 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
     ps.customGdbPath = (*proj)["customGdbPath"].value_or("gdb");
     ps.mpiRanks = qMax(1, (*proj)["mpiRanks"].value_or(ds.defaultRanks));
     if (proj->contains("mpiArgs")) ps.mpiArgs = QString::fromStdString((*proj)["mpiArgs"].value_or(""));
+    if (proj->contains("build_profile")) ps.buildProfile = QString::fromStdString((*proj)["build_profile"].value_or("Debug"));
+    if (proj->contains("build_directory")) ps.buildDirectory = QString::fromStdString((*proj)["build_directory"].value_or(""));
   }
   const QString workspaceFile = QDir(m_workspacePath).filePath(".gridlock/workspace.toml");
   toml::table wTbl;
@@ -327,6 +329,8 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   projTbl.insert_or_assign("customGdbPath", ps.customGdbPath.empty() ? "gdb" : ps.customGdbPath);
   projTbl.insert_or_assign("mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : defaultRanks());
   projTbl.insert_or_assign("mpiArgs", ps.mpiArgs.toStdString());
+  projTbl.insert_or_assign("build_profile", (ps.buildProfile.trimmed().isEmpty() ? QStringLiteral("Debug") : ps.buildProfile.trimmed()).toStdString());
+  projTbl.insert_or_assign("build_directory", ps.buildDirectory.trimmed().toStdString());
   tbl.insert_or_assign("project", projTbl);
   (void)writeTomlAtomically(settingsFile, tbl);
 

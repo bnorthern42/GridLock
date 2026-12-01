@@ -29,6 +29,7 @@
 #include <unordered_map>
 
 namespace gridlock::core {
+struct CompilerDiagnostic;
 struct ProjectScaffoldResult;
 }  // namespace gridlock::core
 
@@ -38,6 +39,7 @@ class PluginManager;
 
 namespace gridlock::ui {
 
+class BuildDiagnosticsDockWidget;
 class PluginReportDockWidget;
 
 /**
@@ -214,12 +216,16 @@ public:
     QString buildCommandForPath(const QString& targetPath) const;
     /** @brief Constructs the shell clean command for a project directory or standalone source file. */
     QString cleanCommandForPath(const QString& targetPath) const;
-    /** @brief Switches BottomConsoleTabs to Terminal and dispatches the detected build command. */
+    /** @brief Switches BottomConsoleTabs to Build Output and dispatches the detected build command. */
     bool buildTargetWorkflow();
-    /** @brief Switches BottomConsoleTabs to Terminal and dispatches the detected clean command. */
+    /** @brief Switches BottomConsoleTabs to Build Output and dispatches the detected clean command. */
     bool cleanTargetWorkflow();
-    /** @brief Switches BottomConsoleTabs to Terminal and dispatches a chained clean && build command. */
+    /** @brief Switches BottomConsoleTabs to Build Output and dispatches a chained clean && build command. */
     bool rebuildTargetWorkflow();
+    /** @brief Reconfigures the active Meson/CMake build directory using the active build profile. */
+    bool reconfigureBuildWorkflow();
+    /** @brief Returns the BuildDiagnosticsDockWidget mounted in BottomConsoleTabs. */
+    BuildDiagnosticsDockWidget* buildDiagnosticsDock() const { return m_buildDiagnosticsDock; }
     /** @brief Selects an active target in `#toolbarTargetSelector` by name or path and syncs all views. */
     bool selectTargetByName(const QString& targetName);
     /** @brief Flushes all modified primary and split editor buffers to disk before compilation. */
@@ -494,6 +500,7 @@ private:
     void appendProgramOutput(int rank, const QString& text, bool isError);
     Q_INVOKABLE void flushProgramOutputBatch();
     void syncProgramOutputForLaunch(int rankCount);
+    void pushBuildDiagnosticsToEditors(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics);
     void initializePluginSubsystem();
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
     static QString resolveWorkspacePath(const QString& rawPath);
@@ -504,6 +511,7 @@ private:
     EditorTabManager* m_editorTabManager = nullptr; DisassemblyView* m_disassemblyView = nullptr;
     ReferenceManualWidget* m_referenceManualWidget = nullptr; DifferentialGrid* m_differentialGrid = nullptr;
     ProjectExplorerWidget* m_projectExplorerWidget = nullptr; TerminalDockWidget* m_terminalDock = nullptr;
+    BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; RegisterView* m_registerView = nullptr;
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;

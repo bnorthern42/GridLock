@@ -384,7 +384,22 @@ void SourceCodeView::highlightCurrentLine() {
 }
 
 void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics) {
-    m_diagnostics = diagnostics; highlightCurrentLine(); if (m_lineNumberArea) m_lineNumberArea->update();
+    m_lspDiagnostics = diagnostics;
+    m_diagnostics = m_lspDiagnostics;
+    for (const auto& bd : m_buildDiagnostics) {
+        bool dup = false;
+        for (const auto& ld : m_diagnostics) {
+            if (ld.line == bd.line && ld.severity == bd.severity && ld.message == bd.message) { dup = true; break; }
+        }
+        if (!dup) m_diagnostics.append(bd);
+    }
+    highlightCurrentLine();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
+void SourceCodeView::setBuildDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics) {
+    m_buildDiagnostics = diagnostics;
+    setDiagnostics(m_lspDiagnostics);
 }
 
 void SourceCodeView::upsertPluginAnnotation(const PluginLineAnnotation& annotation) {

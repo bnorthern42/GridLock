@@ -654,6 +654,10 @@ void MainWindow::setupMenu() {
     QAction* rebuildAction = toolsMenu->addAction("Rebuild Target");
     connect(rebuildAction, &QAction::triggered, this, &MainWindow::rebuildTargetWorkflow);
 
+    QAction* reconfAction = toolsMenu->addAction(tr("Reconfigure Build Directory"));
+    reconfAction->setObjectName(QStringLiteral("actionReconfigureBuildDir"));
+    connect(reconfAction, &QAction::triggered, this, &MainWindow::reconfigureBuildWorkflow);
+
     toolsMenu->addSeparator();
     QAction* runTestsAction = toolsMenu->addAction("Run Tests");
     connect(runTestsAction, &QAction::triggered, this, &MainWindow::runTargetRequested);
