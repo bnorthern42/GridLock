@@ -589,6 +589,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vulkan CI Crash:** Completely purged lingering `QVulkanInstance` boilerplate from `src/main.cpp` that was causing `SIGABRT` compilation failures in environments lacking Vulkan headers.
 - **Test Suite Linker Errors:** Fixed a Meson dependency issue where `gridlock_lsp_tests` failed to link against the newly implemented `ConfigManager.cpp`.
 
-[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/bnorthern42/GridLock/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/bnorthern42/GridLock/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/bnorthern42/GridLock/releases/tag/v0.9.0
