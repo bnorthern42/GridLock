@@ -4,16 +4,17 @@ Multi-scope global Search Everywhere and fuzzy command palette overlay triggered
 
 ## Contents
 
-- `CommandPaletteDialog.hpp` (`166` lines):
-  - Defines `PaletteItem` metadata (`File`, `Symbol`, `Text`, `Action`, `Rank`).
-  - Declares `CommandPaletteDialog` entry points (`openSearchEverywhere`, `openFileSearch`, `openActionPalette`).
+- `CommandPaletteDialog.hpp`:
+  - Defines `PaletteItem` metadata (`File`, `Symbol`, `Text`, `Action`, `Rank`, `Theme`).
+  - Declares `CommandPaletteDialog` entry points (`openWithScope`, `openWithPrefix`, `populateFromMainWindow`).
   - Exposes scope tabs (`All | Files | Symbols | Text | Actions | Ranks`), recent items state, and preview widget hooks.
 - `CommandPaletteDialog.cpp`:
-  - Implements power-prefix parsing (`>`, `@`, `#`, `/`) across modes.
+  - Implements power-prefix parsing (`>`, `@`, `#`, `/`, `theme:`) across modes.
   - Ranks results via CamelCase/acronym fuzzy matching in `SearchEverywhereEngine`.
   - Populates Recent Files and Recent Actions lists whenever the query input is empty.
-  - Integrates an `ESC` keycap close pill button directly inside the top search bar.
-  - Installs child event filters and renders a live syntax-highlighted split preview pane.
+  - Integrates `Qt::AlignVCenter`-aligned top-bar scope tabs, match counter, size preset cycler (`S`/`M`/`L`/`XL`), `Preview` toggle, and `ESC` keycap close pill.
+- `CommandPaletteRender.cpp`:
+  - Implements `CommandPaletteItemDelegate`, theme-aware QSS geometry (`reloadStyle` / `updateScopeTabHeights`), `showEvent` DPI polish, size preset layout, and live syntax-highlighted source preview rendering.
 
 ## Expected Behavior & Invariants
 

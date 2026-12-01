@@ -1,6 +1,6 @@
 /**
  * @file CommandPaletteDialog.cpp
- * @brief Implementation of the JetBrains-style Search Everywhere overlay for GridLock.
+ * @brief Multi-scope Search Everywhere and fuzzy Command Palette overlay for GridLock.
  */
 
 #include "CommandPaletteDialog.hpp"
@@ -12,18 +12,15 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFont>
-#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QListWidgetItem>
 #include <QMenu>
 #include <QMenuBar>
-#include <QPainter>
 #include <QPointer>
 #include <QSet>
 #include <QShortcut>
-#include <QStyledItemDelegate>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QVBoxLayout>
@@ -41,81 +38,6 @@
 
 namespace gridlock::ui {
 namespace {
-
-class CommandPaletteItemDelegate : public QStyledItemDelegate {
-public:
-    explicit CommandPaletteItemDelegate(QObject* parent = nullptr) : QStyledItemDelegate(parent) {}
-    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return QSize(420, 42); }
-    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
-        if (!p) return;
-        p->save(); p->setRenderHint(QPainter::Antialiasing, true);
-        const auto pal = gridlock::core::ThemeManager::paletteForTheme(gridlock::core::ThemeManager::instance().activeThemeId());
-        const bool isDark = pal.isDark, isSel = (opt.state & QStyle::State_Selected) != 0, isHov = (opt.state & QStyle::State_MouseOver) != 0;
-        const QRect rr = opt.rect.adjusted(4, 2, -4, -2);
-        const QColor rowBg = isSel ? QColor(isDark ? QStringLiteral("#1e293b") : QStringLiteral("#dbeafe"))
-                                   : (isHov ? QColor(isDark ? QStringLiteral("#172030") : QStringLiteral("#eff6ff")) : QColor(Qt::transparent));
-        if (rowBg.alpha() > 0) { p->setPen(isSel ? QColor(pal.accentHex) : QColor(Qt::NoPen)); p->setBrush(rowBg); p->drawRoundedRect(rr, 5.0, 5.0); }
-        const QString title = idx.data(Qt::UserRole).toString(), subtitle = idx.data(Qt::UserRole + 1).toString(), badge = idx.data(Qt::UserRole + 2).toString();
-        QSet<int> matchedSet; for (const QVariant& v : idx.data(Qt::UserRole + 4).toList()) matchedSet.insert(v.toInt());
-        QString catTag = QStringLiteral("ACT"); QColor catColor(QStringLiteral("#38bdf8"));
-        switch (static_cast<PaletteItem::Category>(idx.data(Qt::UserRole + 3).toInt())) {
-            case PaletteItem::Category::Action: catTag = QStringLiteral("ACT");   catColor = QColor(QStringLiteral("#38bdf8")); break;
-            case PaletteItem::Category::File:   catTag = QStringLiteral("FILE");  catColor = QColor(QStringLiteral("#34d399")); break;
-            case PaletteItem::Category::Symbol: catTag = QStringLiteral("SYM");   catColor = QColor(QStringLiteral("#f59e0b")); break;
-            case PaletteItem::Category::Rank:   catTag = QStringLiteral("RANK");  catColor = QColor(QStringLiteral("#a78bfa")); break;
-            case PaletteItem::Category::Theme:  catTag = QStringLiteral("THEME"); catColor = QColor(QStringLiteral("#f472b6")); break;
-            case PaletteItem::Category::Text:   catTag = QStringLiteral("TEXT");  catColor = QColor(QStringLiteral("#fb923c")); break;
-        }
-        // Line 1: [BADGE] + bold primary Title + right-aligned [Tag Pill]
-        const int line1Top = rr.top() + 3, line1H = 18;
-        QFont tagFont = opt.font; tagFont.setPointSize(qMax(8, opt.font.pointSize() - 2)); tagFont.setBold(true); p->setFont(tagFont);
-        const QRect tagRect(rr.left() + 8, line1Top, 44, line1H);
-        QColor tagFill = catColor; tagFill.setAlpha(isDark ? 38 : 32);
-        p->setPen(catColor); p->setBrush(tagFill); p->drawRoundedRect(tagRect, 3.0, 3.0); p->drawText(tagRect, Qt::AlignCenter, catTag);
-        int rightLimit = rr.right() - 8;
-        if (!badge.isEmpty()) {
-            const QFontMetrics bfm(tagFont); const int bw = qMin(130, bfm.horizontalAdvance(badge) + 12);
-            const QRect br(rightLimit - bw, line1Top, bw, line1H);
-            p->setPen(QColor(isDark ? QStringLiteral("#334155") : QStringLiteral("#cbd5e1")));
-            p->setBrush(QColor(isDark ? QStringLiteral("#0f172a") : QStringLiteral("#e2e8f0")));
-            p->drawRoundedRect(br, 3.0, 3.0);
-            p->setPen(QColor(isDark ? QStringLiteral("#cbd5e1") : QStringLiteral("#334155")));
-            p->drawText(br, Qt::AlignCenter, bfm.elidedText(badge, Qt::ElideRight, bw - 6));
-            rightLimit = br.left() - 8;
-        }
-        const int titleX = tagRect.right() + 8;
-        int cursorX = titleX;
-        QFont titleFont = opt.font; titleFont.setWeight(QFont::DemiBold);
-        QFont matchFont = opt.font; matchFont.setBold(true);
-        const QFontMetrics tfm(titleFont), mfm(matchFont);
-        const QColor normalFg(isDark ? QStringLiteral("#e2e8f0") : QStringLiteral("#0f172a"));
-        const QColor matchFg(isDark ? QStringLiteral("#38bdf8") : QStringLiteral("#0284c7"));
-        const int ellW = tfm.horizontalAdvance(QStringLiteral("…"));
-        for (int i = 0; i < title.size(); ++i) {
-            const bool m = matchedSet.contains(i); p->setFont(m ? matchFont : titleFont); p->setPen(m ? matchFg : normalFg);
-            const QString ch(title.at(i)); const int cw = m ? mfm.horizontalAdvance(ch) : tfm.horizontalAdvance(ch);
-            if (cursorX + cw > rightLimit - (i + 1 < title.size() ? ellW : 0)) {
-                p->setFont(titleFont); p->setPen(normalFg);
-                p->drawText(QRect(cursorX, line1Top, ellW + 2, line1H), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("…"));
-                break;
-            }
-            p->drawText(QRect(cursorX, line1Top, cw + 2, line1H), Qt::AlignLeft | Qt::AlignVCenter, ch); cursorX += cw;
-        }
-        // Line 2: muted, smaller (-1 pt) Description / Workspace-Relative Path aligned under Title
-        if (!subtitle.isEmpty()) {
-            const int line2Top = line1Top + line1H + 1, line2H = qMax(14, rr.bottom() - line2Top - 1);
-            const int subW = rr.right() - 8 - titleX;
-            if (subW > 16) {
-                QFont subFont = opt.font; subFont.setPointSize(qMax(8, opt.font.pointSize() - 1));
-                p->setFont(subFont);
-                p->setPen(QColor(isDark ? QStringLiteral("#94a3b8") : QStringLiteral("#64748b")));
-                const Qt::TextElideMode elide = subtitle.contains(QLatin1Char('/')) ? Qt::ElideMiddle : Qt::ElideRight;
-                p->drawText(QRect(titleX, line2Top, subW, line2H), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(subFont).elidedText(subtitle, elide, subW));
-            }
-        }
-        p->restore();
-    }
-};
 
 void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBased, bool split) {
     if (!mw || absPath.isEmpty()) return;
@@ -145,12 +67,12 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint) {
     setObjectName(QStringLiteral("CommandPaletteDialog")); setWindowTitle(tr("Search Everywhere"));
     setModal(false); resize(960, 560);
-    auto* rootLayout = new QVBoxLayout(this); rootLayout->setContentsMargins(10, 8, 10, 10); rootLayout->setSpacing(6);
+    auto* rootLayout = new QVBoxLayout(this); rootLayout->setContentsMargins(12, 10, 12, 10); rootLayout->setSpacing(6);
 
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("commandPaletteHeaderBar"));
     auto* scopeBar = new QHBoxLayout(m_headerBar); scopeBar->setObjectName(QStringLiteral("commandPaletteScopeBar"));
-    scopeBar->setContentsMargins(0, 0, 0, 2); scopeBar->setSpacing(4);
+    scopeBar->setContentsMargins(0, 0, 0, 2); scopeBar->setSpacing(6);
     struct TabSpec { Scope scope; const char* label; const char* objName; const char* tip; };
     for (const auto& ts : {TabSpec{Scope::All, "All", "scopeTabAll", "Search Everywhere (Double Shift)"},
                            TabSpec{Scope::Files, "Files", "scopeTabFiles", "Search Files (Ctrl+P)"},
@@ -161,33 +83,39 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         auto* btn = new QToolButton(m_headerBar); btn->setObjectName(QLatin1String(ts.objName)); btn->setProperty("gl_scope_tab", true);
         btn->setText(QLatin1String(ts.label)); btn->setToolTip(tr("%1 - press Tab / Shift+Tab to cycle").arg(QLatin1String(ts.tip)));
         btn->setCheckable(true); btn->setFocusPolicy(Qt::TabFocus); btn->setCursor(Qt::PointingHandCursor);
+        btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
         const Scope sc = ts.scope;
         connect(btn, &QToolButton::clicked, this, [this, sc]() { setActiveScope(sc); });
-        m_scopeButtons.append(btn); scopeBar->addWidget(btn);
+        m_scopeButtons.append(btn);
+        scopeBar->addWidget(btn, 0, Qt::AlignVCenter);
     }
     scopeBar->addStretch(1);
 
     m_countLabel = new QLabel(tr("0 matches"), m_headerBar); m_countLabel->setObjectName(QStringLiteral("CommandPaletteCountLabel"));
-    m_countLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter); scopeBar->addWidget(m_countLabel);
+    m_countLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    scopeBar->addWidget(m_countLabel, 0, Qt::AlignVCenter);
 
     m_sizePresetBtn = new QToolButton(m_headerBar); m_sizePresetBtn->setObjectName(QStringLiteral("commandPaletteSizePresetBtn"));
     m_sizePresetBtn->setText(QStringLiteral("L"));
-    m_sizePresetBtn->setFocusPolicy(Qt::TabFocus); m_sizePresetBtn->setCursor(Qt::PointingHandCursor); m_sizePresetBtn->setFixedHeight(22);
+    m_sizePresetBtn->setFocusPolicy(Qt::TabFocus); m_sizePresetBtn->setCursor(Qt::PointingHandCursor);
+    m_sizePresetBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     connect(m_sizePresetBtn, &QToolButton::clicked, this, &CommandPaletteDialog::cycleSizePreset);
-    scopeBar->addWidget(m_sizePresetBtn);
+    scopeBar->addWidget(m_sizePresetBtn, 0, Qt::AlignVCenter);
 
     m_previewToggleBtn = new QToolButton(m_headerBar); m_previewToggleBtn->setObjectName(QStringLiteral("commandPalettePreviewToggleBtn"));
     m_previewToggleBtn->setText(tr("Preview"));
     m_previewToggleBtn->setToolTip(tr("Toggle live source preview pane (Enter: jump, Ctrl+Enter: open in split)"));
     m_previewToggleBtn->setCheckable(true); m_previewToggleBtn->setChecked(true);
     m_previewToggleBtn->setFocusPolicy(Qt::TabFocus); m_previewToggleBtn->setCursor(Qt::PointingHandCursor);
+    m_previewToggleBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     connect(m_previewToggleBtn, &QToolButton::toggled, this, &CommandPaletteDialog::setPreviewVisible);
-    scopeBar->addWidget(m_previewToggleBtn);
+    scopeBar->addWidget(m_previewToggleBtn, 0, Qt::AlignVCenter);
 
     m_closeBtn = new QToolButton(m_headerBar); m_closeBtn->setObjectName(QStringLiteral("commandPaletteCloseBtn"));
     m_closeBtn->setText(QStringLiteral("ESC")); m_closeBtn->setToolTip(tr("Close Command Palette (Esc)"));
-    m_closeBtn->setFocusPolicy(Qt::TabFocus); m_closeBtn->setCursor(Qt::PointingHandCursor); m_closeBtn->setFixedHeight(22);
-    scopeBar->addWidget(m_closeBtn);
+    m_closeBtn->setFocusPolicy(Qt::TabFocus); m_closeBtn->setCursor(Qt::PointingHandCursor);
+    m_closeBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    scopeBar->addWidget(m_closeBtn, 0, Qt::AlignVCenter);
     rootLayout->addWidget(m_headerBar);
 
     auto* headerSep = new QFrame(this);
@@ -198,22 +126,29 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
 
     auto* topBarLayout = new QHBoxLayout(); topBarLayout->setContentsMargins(0, 0, 0, 0); topBarLayout->setSpacing(6);
     m_modePillLabel = new QLabel(tr("ALL"), this); m_modePillLabel->setObjectName(QStringLiteral("CommandPaletteModePill"));
-    m_modePillLabel->setAlignment(Qt::AlignCenter); m_modePillLabel->setFixedHeight(26);
+    m_modePillLabel->setAlignment(Qt::AlignCenter);
     m_inputEdit = new QLineEdit(this); m_inputEdit->setObjectName(QStringLiteral("CommandPaletteInput"));
     m_inputEdit->setPlaceholderText(tr("Search Everywhere (CamelCase e.g. MWC, > actions, @ symbols, / text, # ranks - Tab cycles scopes)..."));
-    m_inputEdit->setClearButtonEnabled(true); m_inputEdit->setMinimumHeight(30);
-    topBarLayout->addWidget(m_modePillLabel); topBarLayout->addWidget(m_inputEdit, 1); rootLayout->addLayout(topBarLayout);
+    m_inputEdit->setClearButtonEnabled(true);
+    topBarLayout->addWidget(m_modePillLabel, 0, Qt::AlignVCenter);
+    topBarLayout->addWidget(m_inputEdit, 1, Qt::AlignVCenter);
+    rootLayout->addLayout(topBarLayout);
 
     m_contentSplitter = new QSplitter(Qt::Horizontal, this); m_contentSplitter->setObjectName(QStringLiteral("commandPaletteSplitter"));
     m_contentSplitter->setChildrenCollapsible(false);
+    m_contentSplitter->setHandleWidth(8);
 
-    m_resultsList = new QListWidget(m_contentSplitter); m_resultsList->setObjectName(QStringLiteral("CommandPaletteResults"));
-    m_resultsList->setItemDelegate(new CommandPaletteItemDelegate(m_resultsList));
+    auto* resultsPane = new QWidget(m_contentSplitter); resultsPane->setObjectName(QStringLiteral("commandPaletteResultsPane"));
+    auto* resultsLayout = new QVBoxLayout(resultsPane); resultsLayout->setContentsMargins(0, 0, 0, 0); resultsLayout->setSpacing(4);
+    m_resultsHeaderLabel = new QLabel(tr("Matching Items"), resultsPane); m_resultsHeaderLabel->setObjectName(QStringLiteral("commandPaletteResultsHeader"));
+    m_resultsList = new QListWidget(resultsPane); m_resultsList->setObjectName(QStringLiteral("CommandPaletteResults"));
+    installResultItemDelegate();
     m_resultsList->setMouseTracking(true); m_resultsList->setUniformItemSizes(true);
     m_resultsList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); m_resultsList->setSelectionMode(QAbstractItemView::SingleSelection);
+    resultsLayout->addWidget(m_resultsHeaderLabel); resultsLayout->addWidget(m_resultsList, 1);
 
     m_previewPane = new QWidget(m_contentSplitter); m_previewPane->setObjectName(QStringLiteral("commandPalettePreviewPane"));
-    auto* prevLayout = new QVBoxLayout(m_previewPane); prevLayout->setContentsMargins(6, 0, 0, 0); prevLayout->setSpacing(4);
+    auto* prevLayout = new QVBoxLayout(m_previewPane); prevLayout->setContentsMargins(0, 0, 0, 0); prevLayout->setSpacing(4);
     m_previewHeaderLabel = new QLabel(tr("Live Preview"), m_previewPane); m_previewHeaderLabel->setObjectName(QStringLiteral("commandPalettePreviewHeader"));
     m_previewEdit = new QPlainTextEdit(m_previewPane); m_previewEdit->setObjectName(QStringLiteral("commandPalettePreviewEdit"));
     // Non-interactive read-only preview pane; keyboard focus stays on search input and results list.
@@ -222,7 +157,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     m_previewHighlighter = new EditorSyntaxHighlighter(m_previewEdit->document());
     prevLayout->addWidget(m_previewHeaderLabel); prevLayout->addWidget(m_previewEdit, 1);
 
-    m_contentSplitter->addWidget(m_resultsList); m_contentSplitter->addWidget(m_previewPane);
+    m_contentSplitter->addWidget(resultsPane); m_contentSplitter->addWidget(m_previewPane);
     m_contentSplitter->setStretchFactor(0, 56); m_contentSplitter->setStretchFactor(1, 44); m_contentSplitter->setSizes({530, 410});
     rootLayout->addWidget(m_contentSplitter, 1);
 
@@ -328,50 +263,6 @@ void CommandPaletteDialog::cycleScope(int delta) {
     setActiveScope(static_cast<Scope>(next < 0 ? next + 6 : next));
 }
 
-void CommandPaletteDialog::reloadStyle() {
-    const auto pal = gridlock::core::ThemeManager::activePalette();
-    setStyleSheet(QStringLiteral(
-        "QDialog#CommandPaletteDialog { background-color: %1; border: 1px solid %2; border-radius: 8px; }"
-        "QWidget#commandPaletteHeaderBar { background-color: transparent; border: none; }"
-        "QFrame#commandPaletteHeaderSep { background-color: %2; border: none; }"
-        "QLineEdit#CommandPaletteInput { background-color: %3; color: %4; border: 1px solid %5; border-radius: 5px; padding: 4px 8px; font-size: 11pt; }"
-        "QLabel#CommandPaletteModePill { background-color: %3; color: %5; border: 1px solid %5; border-radius: 4px; padding: 2px 8px; font-size: 8pt; font-weight: bold; }"
-        "QLabel#CommandPaletteCountLabel, QLabel#commandPalettePreviewHeader { color: %6; font-size: 9pt; font-weight: 600; padding: 0 4px; }"
-        "QToolButton[gl_scope_tab=\"true\"], QToolButton#commandPalettePreviewToggleBtn { background-color: transparent; color: %6; border: 1px solid transparent; border-radius: 4px; padding: 3px 9px; font-size: 9pt; font-weight: 600; }"
-        "QToolButton[gl_scope_tab=\"true\"]:hover, QToolButton#commandPalettePreviewToggleBtn:hover { color: %4; border-color: %2; }"
-        "QToolButton[gl_scope_tab=\"true\"]:focus, QToolButton#commandPalettePreviewToggleBtn:focus { border: 1.5px solid %5; color: %4; }"
-        "QToolButton[gl_scope_tab=\"true\"]:checked, QToolButton#commandPalettePreviewToggleBtn:checked { background-color: %3; color: %5; border: 1px solid %5; }"
-        "QToolButton#commandPaletteSizePresetBtn, QToolButton#commandPaletteCloseBtn { background-color: %7; color: %4; border: 1px solid %2; border-radius: 4px; padding: 1px 6px; margin: 0px; min-width: 28px; max-width: 46px; min-height: 20px; max-height: 22px; font-size: 8pt; font-weight: bold; }"
-        "QToolButton#commandPaletteSizePresetBtn:hover, QToolButton#commandPaletteCloseBtn:hover, QToolButton#commandPaletteSizePresetBtn:focus, QToolButton#commandPaletteCloseBtn:focus { border: 1.5px solid %5; color: %4; }"
-        "QListWidget#CommandPaletteResults { background-color: %1; color: %4; border: none; outline: none; }"
-        "QPlainTextEdit#commandPalettePreviewEdit { background-color: %3; color: %4; border: 1px solid %2; border-radius: 5px; padding: 4px; }")
-                      .arg(pal.canvasHex, pal.borderHex, pal.inputHex, pal.textHex, pal.accentHex,
-                           pal.mutedTextHex, pal.surfaceHex));
-    updateScopeTabHeights();
-    if (m_previewHighlighter) m_previewHighlighter->reloadPalette();
-    if (m_resultsList && m_resultsList->viewport()) m_resultsList->viewport()->update();
-}
-
-void CommandPaletteDialog::updateScopeTabHeights() {
-    const int baseHeight = std::max(28, fontMetrics().height() + 10);
-    for (QToolButton* btn : m_scopeButtons) {
-        if (!btn) continue;
-        btn->setMinimumHeight(std::max(baseHeight, btn->fontMetrics().height() + 10));
-        btn->setMaximumHeight(QWIDGETSIZE_MAX);
-    }
-    if (m_previewToggleBtn) {
-        m_previewToggleBtn->setMinimumHeight(std::max(baseHeight, m_previewToggleBtn->fontMetrics().height() + 10));
-        m_previewToggleBtn->setMaximumHeight(QWIDGETSIZE_MAX);
-    }
-}
-
-void CommandPaletteDialog::changeEvent(QEvent* event) {
-    QDialog::changeEvent(event);
-    if (event && (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)) {
-        updateScopeTabHeights();
-    }
-}
-
 void CommandPaletteDialog::setItems(const QVector<PaletteItem>& items) { m_allItems = items; refreshFilteredResults(); }
 void CommandPaletteDialog::addItem(const PaletteItem& item) { m_allItems.append(item); refreshFilteredResults(); }
 void CommandPaletteDialog::clearItems() {
@@ -459,76 +350,6 @@ void CommandPaletteDialog::keyPressEvent(QKeyEvent* event) {
     QDialog::keyPressEvent(event);
 }
 
-void CommandPaletteDialog::applySizePreset(const QString& preset) {
-    const QString key = (preset.isEmpty() ? gridlock::core::ConfigManager::instance().searchPopupSize() : preset).trimmed().toLower();
-    QSize target(960, 560);
-    QString badge = QStringLiteral("L"), fullName = QStringLiteral("Large");
-    if (key == QStringLiteral("small") || key == QStringLiteral("s")) {
-        target = QSize(760, 440); badge = QStringLiteral("S"); fullName = QStringLiteral("Small");
-    } else if (key == QStringLiteral("medium") || key == QStringLiteral("m")) {
-        target = QSize(860, 500); badge = QStringLiteral("M"); fullName = QStringLiteral("Medium");
-    } else if (key == QStringLiteral("xlarge") || key == QStringLiteral("x-large") || key == QStringLiteral("xl")) {
-        target = QSize(1120, 650); badge = QStringLiteral("XL"); fullName = QStringLiteral("X-Large");
-    }
-    if (m_sizePresetBtn) {
-        m_sizePresetBtn->setText(badge);
-        m_sizePresetBtn->setToolTip(
-            tr("Search Everywhere Size: %1 (%2x%3) - click to cycle S / M / L / XL")
-                .arg(fullName).arg(target.width()).arg(target.height()));
-    }
-    if (QWidget* p = parentWidget()) {
-        const QRect g = p->geometry();
-        const int maxW = qMax(540, g.width() - 48), maxH = qMax(360, g.height() - 48);
-        const int w = qMin(maxW, target.width()), h = qMin(maxH, target.height());
-        resize(w, h);
-        if (m_contentSplitter) m_contentSplitter->setSizes({(w * 56) / 100, (w * 44) / 100});
-        move(p->mapToGlobal(QPoint((g.width() - w) / 2, qMax(24, (g.height() - h) / 6))));
-    } else {
-        resize(target);
-        if (m_contentSplitter) m_contentSplitter->setSizes({(target.width() * 56) / 100, (target.width() * 44) / 100});
-    }
-}
-
-void CommandPaletteDialog::cycleSizePreset() {
-    static const QStringList kOrder = {
-        QStringLiteral("small"), QStringLiteral("medium"),
-        QStringLiteral("large"), QStringLiteral("xlarge")};
-    const QString cur = gridlock::core::ConfigManager::instance().searchPopupSize();
-    const int idx = kOrder.indexOf(cur);
-    const QString next = kOrder.at((idx < 0 ? 2 : (idx + 1)) % kOrder.size());
-    gridlock::core::ConfigManager::instance().setSearchPopupSize(next);
-}
-
-void CommandPaletteDialog::positionOverlayNearTopCenter() {
-    applySizePreset();
-}
-
-void CommandPaletteDialog::updatePreviewForRow(int row) {
-    if (!m_previewEdit || !m_previewHeaderLabel) return;
-    if (row < 0 || row >= m_filteredItems.size()) {
-        m_previewHeaderLabel->setText(QStringLiteral("No Selection")); m_previewEdit->setPlainText(QString()); m_previewEdit->setExtraSelections({}); return;
-    }
-    const PaletteItem& item = m_filteredItems.at(row);
-    int startLn = 1, hiBlock = -1;
-    const QString snippet = !item.filePath.isEmpty() ? gridlock::core::utils::SearchEverywhereEngine::loadFilePreviewSnippet(item.filePath, item.lineNumber, 15, &startLn, &hiBlock) : QString();
-    if (!snippet.isEmpty()) {
-        if (m_previewHighlighter) m_previewHighlighter->setFilePath(item.filePath);
-        m_previewHeaderLabel->setText(QStringLiteral("%1:%2  (lines %3..%4)").arg(QFileInfo(item.filePath).fileName()).arg(item.lineNumber).arg(startLn).arg(startLn + snippet.count(QLatin1Char('\n'))));
-        m_previewEdit->setPlainText(snippet);
-        if (hiBlock >= 0) {
-            const auto pal = gridlock::core::ThemeManager::paletteForTheme(gridlock::core::ThemeManager::instance().activeThemeId());
-            QTextEdit::ExtraSelection sel; QColor lineBg(pal.accentHex); lineBg.setAlpha(pal.isDark ? 65 : 50);
-            sel.format.setBackground(lineBg); sel.format.setProperty(QTextFormat::FullWidthSelection, true);
-            sel.cursor = QTextCursor(m_previewEdit->document()->findBlockByNumber(hiBlock));
-            m_previewEdit->setExtraSelections({sel}); m_previewEdit->setTextCursor(sel.cursor); m_previewEdit->centerCursor();
-        }
-        return;
-    }
-    if (m_previewHighlighter) m_previewHighlighter->setLanguageMode(EditorSyntaxHighlighter::LanguageMode::PlainText);
-    m_previewHeaderLabel->setText(item.title); m_previewEdit->setExtraSelections({});
-    m_previewEdit->setPlainText(QStringLiteral("%1\n\n%2%3").arg(item.title, item.subtitle, item.badge.isEmpty() ? QString() : QStringLiteral("\nShortcut / Status: %1").arg(item.badge)));
-}
-
 void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults) {
     if (!m_textSearchWatcher || m_activeWorkspaceRoot.isEmpty() || query.trimmed().isEmpty()) return;
     const uint64_t gen = m_searchGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -559,7 +380,15 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
 
     syncScopeTabButtons(effectiveScope);
     static const QStringList kPills = {QStringLiteral("ALL"), QStringLiteral("FILES"), QStringLiteral("SYMBOLS (@)"), QStringLiteral("TEXT (/)"), QStringLiteral("ACTIONS (>)"), QStringLiteral("MPI RANKS (#)")};
-    if (m_modePillLabel) m_modePillLabel->setText(forceThemeOnly ? QStringLiteral("THEMES") : kPills.value(static_cast<int>(effectiveScope)));
+    static const QStringList kHeaders = {QStringLiteral("All Workspace Items"), QStringLiteral("Workspace Files"), QStringLiteral("Workspace & ELF Symbols"), QStringLiteral("Workspace Text Matches"), QStringLiteral("Commands & Actions"), QStringLiteral("MPI Process Ranks")};
+    if (m_modePillLabel) {
+        m_modePillLabel->setText(forceThemeOnly ? QStringLiteral("THEMES") : kPills.value(static_cast<int>(effectiveScope)));
+        m_modePillLabel->setMinimumWidth(
+            std::max(54, m_modePillLabel->fontMetrics().horizontalAdvance(m_modePillLabel->text()) + 22));
+    }
+    if (m_resultsHeaderLabel) {
+        m_resultsHeaderLabel->setText(forceThemeOnly ? tr("Workstation Themes") : kHeaders.value(static_cast<int>(effectiveScope)));
+    }
 
     auto matchesScope = [&](Category cat) -> bool {
         if (forceThemeOnly) return cat == Category::Theme;

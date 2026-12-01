@@ -15,7 +15,10 @@
 #include <QFileInfo>
 #include <QGroupBox>
 #include <QImage>
+#include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -25,6 +28,7 @@
 #include <QTemporaryDir>
 #include <QToolButton>
 
+#include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "core/utils/CliParser.hpp"
 #include "ui/dialogs/project/ProjectWizard.hpp"
@@ -210,5 +214,104 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
   QVERIFY(wiz.rect().contains(footerWrap->geometry()));
 
   wiz.close();
+
+  // 5. Verify CommandPaletteDialog (Search Everywhere) top-bar alignment, unclipped scope tabs,
+  //    and bottom margins across Dark (All) and Light (Symbols), capturing 1120x680 screenshots.
+  {
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString origSearchSize = cfg.searchPopupSize();
+    cfg.setSearchPopupSize(QStringLiteral("xlarge"));
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1440, 900);
+    mw.loadPreviewFixture();
+
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    gridlock::ui::CommandPaletteDialog searchDlg;
+    searchDlg.populateFromMainWindow(&mw);
+    searchDlg.openWithScope(gridlock::ui::CommandPaletteDialog::Scope::All);
+    searchDlg.resize(1120, 680);
+    QApplication::processEvents();
+    for (int r = 0; r < searchDlg.resultCount(); ++r) {
+      if (searchDlg.resultItemAt(r).filePath.endsWith(QStringLiteral(".cpp"))) {
+        searchDlg.setSelectedIndex(r);
+        break;
+      }
+    }
+    QApplication::processEvents();
+
+    auto verifySearchGeometry = [&](const char* label) {
+      auto* countLbl = searchDlg.findChild<QLabel*>(QStringLiteral("CommandPaletteCountLabel"));
+      auto* sizeBtn = searchDlg.sizePresetButton();
+      auto* prevBtn = searchDlg.findChild<QToolButton*>(QStringLiteral("commandPalettePreviewToggleBtn"));
+      auto* escBtn = searchDlg.closeButton();
+      auto* modePill = searchDlg.findChild<QLabel*>(QStringLiteral("CommandPaletteModePill"));
+      auto* inputBox = searchDlg.inputEdit();
+      auto* resList = searchDlg.resultsList();
+      auto* prevEdit = searchDlg.previewEdit();
+      QVERIFY2(countLbl && sizeBtn && prevBtn && escBtn && modePill && inputBox && resList && prevEdit, label);
+
+      QCOMPARE(sizeBtn->height(), prevBtn->height());
+      QCOMPARE(prevBtn->height(), escBtn->height());
+      QCOMPARE(countLbl->height(), prevBtn->height());
+      QVERIFY2(std::abs(countLbl->geometry().center().y() - prevBtn->geometry().center().y()) <= 1, label);
+      QVERIFY2(std::abs(sizeBtn->geometry().center().y() - prevBtn->geometry().center().y()) <= 1, label);
+      QVERIFY2(std::abs(escBtn->geometry().center().y() - prevBtn->geometry().center().y()) <= 1, label);
+
+      const int expectedTabMinH = std::max(28, searchDlg.fontMetrics().height() + 12);
+      int firstTabH = -1;
+      for (auto sc : {gridlock::ui::CommandPaletteDialog::Scope::All,
+                      gridlock::ui::CommandPaletteDialog::Scope::Files,
+                      gridlock::ui::CommandPaletteDialog::Scope::Symbols,
+                      gridlock::ui::CommandPaletteDialog::Scope::Text,
+                      gridlock::ui::CommandPaletteDialog::Scope::Actions,
+                      gridlock::ui::CommandPaletteDialog::Scope::Ranks}) {
+        QToolButton* tb = searchDlg.scopeTabButton(sc);
+        QVERIFY2(tb != nullptr, label);
+        QVERIFY2(tb->height() >= expectedTabMinH, label);
+        if (firstTabH < 0) firstTabH = tb->height();
+        QCOMPARE(tb->height(), firstTabH);
+        QVERIFY2(std::abs(tb->geometry().center().y() - prevBtn->geometry().center().y()) <= 1, label);
+      }
+
+      QCOMPARE(modePill->height(), inputBox->height());
+      QVERIFY2(std::abs(modePill->geometry().center().y() - inputBox->geometry().center().y()) <= 1, label);
+
+      const int resTopInDlg = resList->mapTo(&searchDlg, QPoint(0, 0)).y();
+      const int prevTopInDlg = prevEdit->mapTo(&searchDlg, QPoint(0, 0)).y();
+      const int resBottomInDlg = resList->mapTo(&searchDlg, QPoint(0, resList->height())).y();
+      const int prevBottomInDlg = prevEdit->mapTo(&searchDlg, QPoint(0, prevEdit->height())).y();
+      QVERIFY2(std::abs(resTopInDlg - prevTopInDlg) <= 1, label);
+      QVERIFY2(std::abs(resBottomInDlg - prevBottomInDlg) <= 1, label);
+      QVERIFY2(searchDlg.height() - resBottomInDlg >= 8, label);
+      QVERIFY2(searchDlg.height() - prevBottomInDlg >= 8, label);
+    };
+
+    verifySearchGeometry("SearchEverywhere Dark (All)");
+    QCOMPARE(searchDlg.sizePresetButton()->text(), QStringLiteral("XL"));
+    const QImage searchDarkImg = searchDlg.grab().toImage();
+    QCOMPARE(searchDarkImg.size(), QSize(1120, 680));
+    const QString searchDarkPath = QDir(screenshotsDir).filePath(QStringLiteral("search_everywhere_dark.png"));
+    QVERIFY(searchDarkImg.save(searchDarkPath));
+    QVERIFY(QFileInfo(searchDarkPath).size() > 10000);
+
+    tm.applyTheme(QStringLiteral("catppuccin_latte"), false);
+    searchDlg.reloadStyle();
+    searchDlg.setActiveScope(gridlock::ui::CommandPaletteDialog::Scope::Symbols);
+    if (searchDlg.resultCount() > 1) searchDlg.setSelectedIndex(1);
+    searchDlg.resize(1120, 680);
+    QApplication::processEvents();
+
+    verifySearchGeometry("SearchEverywhere Light (Symbols)");
+    const QImage searchLightImg = searchDlg.grab().toImage();
+    QCOMPARE(searchLightImg.size(), QSize(1120, 680));
+    const QString searchLightPath = QDir(screenshotsDir).filePath(QStringLiteral("search_everywhere_light.png"));
+    QVERIFY(searchLightImg.save(searchLightPath));
+    QVERIFY(QFileInfo(searchLightPath).size() > 10000);
+
+    searchDlg.close();
+    cfg.setSearchPopupSize(origSearchSize);
+  }
+
   tm.applyTheme(origTheme, false);
 }

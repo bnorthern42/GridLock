@@ -1,6 +1,6 @@
 /**
  * @file CommandPaletteDialog.hpp
- * @brief JetBrains-style Search Everywhere and fuzzy Command Palette overlay for GridLock.
+ * @brief Multi-scope Search Everywhere and fuzzy Command Palette overlay for GridLock.
  *
  * Supports Double-Shift (All), Ctrl+P (Files), and Ctrl+Shift+P (Actions), tabbed scope
  * switching (All | Files | Symbols | Text | Actions | Ranks) via click or Tab/Shift+Tab,
@@ -24,6 +24,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QShowEvent>
 #include <QSplitter>
 #include <QString>
 #include <QStringList>
@@ -129,6 +130,7 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
     void changeEvent(QEvent* event) override;
 
@@ -141,6 +143,7 @@ private:
         bool isDynamic = false;
     };
 
+    void installResultItemDelegate();
     void syncScopeTabButtons(Scope visualScope);
     void updateScopeTabHeights();
     void refreshFilteredResults(bool scheduleTextSearch = true, bool immediateTextSearch = false);
@@ -150,6 +153,8 @@ private:
     void positionOverlayNearTopCenter();
 
     Scope m_activeScope = Scope::All;
+    bool m_initialShowDone = false;
+    bool m_reloadingStyle = false;
     QWidget* m_headerBar = nullptr;
     QLineEdit* m_inputEdit = nullptr;
     QLabel* m_modePillLabel = nullptr;
@@ -159,6 +164,7 @@ private:
     QToolButton* m_closeBtn = nullptr;
     QVector<QToolButton*> m_scopeButtons;
     QSplitter* m_contentSplitter = nullptr;
+    QLabel* m_resultsHeaderLabel = nullptr;
     QListWidget* m_resultsList = nullptr;
     QWidget* m_previewPane = nullptr;
     QLabel* m_previewHeaderLabel = nullptr;
