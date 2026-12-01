@@ -10,9 +10,11 @@ Multi-scope global Search Everywhere and fuzzy command palette overlay triggered
   - Exposes scope tabs (`All | Files | Symbols | Text | Actions | Ranks`), recent items state, and preview widget hooks.
 - `CommandPaletteDialog.cpp`:
   - Implements power-prefix parsing (`>`, `@`, `#`, `/`, `theme:`) across modes.
-  - Ranks results via CamelCase/acronym fuzzy matching in `SearchEverywhereEngine`.
+  - Places inline **Case Sensitive (`Aa`, `Alt+C`)**, **Whole Word (`W`, `Alt+W`)**, and **Regular Expression (`.*`, `Alt+R`)** toggle pills directly to the right of the search input with a non-blocking inline invalid-regex warning badge.
   - Populates Recent Files and Recent Actions lists whenever the query input is empty.
   - Integrates `Qt::AlignVCenter`-aligned top-bar scope tabs, match counter, size preset cycler (`S`/`M`/`L`/`XL`), `Preview` toggle, and `ESC` keycap close pill.
+- `CommandPaletteMatcher.{hpp,cpp}`:
+  - Compiles unified `SearchQueryMatcher` instances supporting Case Sensitive, Whole Word (`\b`), and Regex (`QRegularExpression`) modes with safe invalid-regex error reporting across all Search Everywhere scopes.
 - `CommandPaletteRender.cpp`:
   - Implements `CommandPaletteItemDelegate`, theme-aware QSS geometry (`reloadStyle` / `updateScopeTabHeights`), `showEvent` DPI polish, size preset layout, and live syntax-highlighted source preview rendering.
 

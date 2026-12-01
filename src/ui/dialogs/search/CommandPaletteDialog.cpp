@@ -4,6 +4,7 @@
  */
 
 #include "CommandPaletteDialog.hpp"
+#include "CommandPaletteMatcher.hpp"
 
 #include <algorithm>
 #include <QAbstractButton>
@@ -21,6 +22,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QShortcut>
+#include <QStyle>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QVBoxLayout>
@@ -132,7 +134,45 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     m_inputEdit->setClearButtonEnabled(true);
     topBarLayout->addWidget(m_modePillLabel, 0, Qt::AlignVCenter);
     topBarLayout->addWidget(m_inputEdit, 1, Qt::AlignVCenter);
+
+    auto* filterPillLayout = new QHBoxLayout();
+    filterPillLayout->setContentsMargins(0, 0, 0, 0);
+    filterPillLayout->setSpacing(4);
+    auto makeFilterPill = [this, filterPillLayout](const QString& objName, const QString& label,
+                                                   const QString& tip, Qt::Key key) -> QToolButton* {
+        auto* btn = new QToolButton(this);
+        btn->setObjectName(objName);
+        btn->setProperty("gl_search_filter_pill", true);
+        btn->setText(label);
+        btn->setToolTip(tip);
+        btn->setCheckable(true);
+        btn->setFocusPolicy(Qt::TabFocus);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        connect(btn, &QToolButton::toggled, this, [this]() {
+            m_asyncTextQuery.clear();
+            m_asyncTextHits.clear();
+            refreshFilteredResults(true, true);
+        });
+        auto* sc = new QShortcut(QKeySequence(Qt::ALT | key), this);
+        sc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(sc, &QShortcut::activated, btn, &QToolButton::toggle);
+        filterPillLayout->addWidget(btn, 0, Qt::AlignVCenter);
+        return btn;
+    };
+    m_caseSensitiveBtn = makeFilterPill(QStringLiteral("searchCaseSensitiveBtn"), QStringLiteral("Aa"),
+                                        tr("Match Case (Alt+C)"), Qt::Key_C);
+    m_wholeWordBtn = makeFilterPill(QStringLiteral("searchWholeWordBtn"), QStringLiteral("W"),
+                                    tr("Match Whole Word (Alt+W)"), Qt::Key_W);
+    m_regexBtn = makeFilterPill(QStringLiteral("searchRegexBtn"), QStringLiteral(".*"),
+                                tr("Use Regular Expression (Alt+R)"), Qt::Key_R);
+    topBarLayout->addLayout(filterPillLayout, 0);
     rootLayout->addLayout(topBarLayout);
+
+    m_regexErrorLabel = new QLabel(this);
+    m_regexErrorLabel->setObjectName(QStringLiteral("searchRegexErrorLabel"));
+    m_regexErrorLabel->setVisible(false);
+    rootLayout->addWidget(m_regexErrorLabel);
 
     m_contentSplitter = new QSplitter(Qt::Horizontal, this); m_contentSplitter->setObjectName(QStringLiteral("commandPaletteSplitter"));
     m_contentSplitter->setChildrenCollapsible(false);
@@ -177,7 +217,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     m_textSearchDebounceTimer->setInterval(120);
     connect(m_textSearchDebounceTimer, &QTimer::timeout, this, [this]() {
         if (!m_pendingTextQuery.isEmpty() && !m_activeWorkspaceRoot.isEmpty()) {
-            launchAsyncTextSearch(m_pendingTextQuery, m_pendingTextScope, m_pendingTextMaxResults);
+            launchAsyncTextSearch(m_pendingTextQuery, m_pendingTextScope, m_pendingTextMaxResults, m_pendingTextOptions);
         }
     });
     m_textSearchWatcher = new QFutureWatcher<QVector<gridlock::core::utils::TextSearchHit>>(this);
@@ -186,6 +226,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         m_asyncTextHits = m_textSearchWatcher->result();
         m_asyncTextQuery = m_pendingTextQuery;
         m_asyncTextScope = m_pendingTextScope;
+        m_asyncTextOptions = m_pendingTextOptions;
         refreshFilteredResults(false, false);
     });
     m_fileIndexWatcher = new QFutureWatcher<QVector<gridlock::core::utils::IndexedFile>>(this);
@@ -235,6 +276,38 @@ void CommandPaletteDialog::hideEvent(QHideEvent* event) {
 QToolButton* CommandPaletteDialog::scopeTabButton(Scope scope) const {
     const int idx = static_cast<int>(scope);
     return (idx >= 0 && idx < m_scopeButtons.size()) ? m_scopeButtons.at(idx) : nullptr;
+}
+bool CommandPaletteDialog::isCaseSensitive() const { return m_caseSensitiveBtn && m_caseSensitiveBtn->isChecked(); }
+void CommandPaletteDialog::setCaseSensitive(bool enabled) {
+    if (m_caseSensitiveBtn && m_caseSensitiveBtn->isChecked() != enabled) m_caseSensitiveBtn->setChecked(enabled);
+}
+bool CommandPaletteDialog::isWholeWord() const { return m_wholeWordBtn && m_wholeWordBtn->isChecked(); }
+void CommandPaletteDialog::setWholeWord(bool enabled) {
+    if (m_wholeWordBtn && m_wholeWordBtn->isChecked() != enabled) m_wholeWordBtn->setChecked(enabled);
+}
+bool CommandPaletteDialog::isRegexEnabled() const { return m_regexBtn && m_regexBtn->isChecked(); }
+void CommandPaletteDialog::setRegexEnabled(bool enabled) {
+    if (m_regexBtn && m_regexBtn->isChecked() != enabled) m_regexBtn->setChecked(enabled);
+}
+gridlock::core::utils::SearchMatchOptions CommandPaletteDialog::matchOptions() const {
+    return {isCaseSensitive(), isWholeWord(), isRegexEnabled()};
+}
+void CommandPaletteDialog::setInvalidRegexState(const QString& errorMessage) {
+    const bool hasError = !errorMessage.isEmpty();
+    if (m_regexErrorLabel) {
+        m_regexErrorLabel->setText(hasError ? tr("Invalid regular expression: %1").arg(errorMessage) : QString());
+        m_regexErrorLabel->setToolTip(errorMessage);
+        m_regexErrorLabel->setVisible(hasError);
+    }
+    if (m_inputEdit && m_invalidRegexActive != hasError) {
+        m_invalidRegexActive = hasError;
+        m_inputEdit->setProperty("gl_invalid_regex", hasError);
+        if (QStyle* st = m_inputEdit->style()) {
+            st->unpolish(m_inputEdit);
+            st->polish(m_inputEdit);
+        }
+        m_inputEdit->update();
+    }
 }
 bool CommandPaletteDialog::isPreviewVisible() const { return m_previewPane && !m_previewPane->isHidden(); }
 void CommandPaletteDialog::setPreviewVisible(bool visible) {
@@ -350,19 +423,21 @@ void CommandPaletteDialog::keyPressEvent(QKeyEvent* event) {
     QDialog::keyPressEvent(event);
 }
 
-void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults) {
+void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults,
+                                                 const gridlock::core::utils::SearchMatchOptions& options) {
     if (!m_textSearchWatcher || m_activeWorkspaceRoot.isEmpty() || query.trimmed().isEmpty()) return;
     const uint64_t gen = m_searchGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
     m_inFlightTextGen = gen;
     m_pendingTextQuery = query;
     m_pendingTextScope = effectiveScope;
     m_pendingTextMaxResults = maxResults;
+    m_pendingTextOptions = options;
     const QString wsRoot = m_activeWorkspaceRoot;
     const QStringList cachedFiles = (m_indexedFilesRoot == wsRoot) ? m_indexedRelFiles : QStringList{};
     auto genPtr = m_searchGeneration;
-    m_textSearchWatcher->setFuture(QtConcurrent::run([wsRoot, cachedFiles, query, maxResults, genPtr, gen]() {
+    m_textSearchWatcher->setFuture(QtConcurrent::run([wsRoot, cachedFiles, query, maxResults, genPtr, gen, options]() {
         return gridlock::core::utils::SearchEverywhereEngine::searchWorkspaceTextStateless(
-            wsRoot, cachedFiles, query, maxResults, genPtr.get(), gen);
+            wsRoot, cachedFiles, query, maxResults, genPtr.get(), gen, options);
     }));
 }
 
@@ -390,6 +465,23 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
         m_resultsHeaderLabel->setText(forceThemeOnly ? tr("Workstation Themes") : kHeaders.value(static_cast<int>(effectiveScope)));
     }
 
+    const auto opts = matchOptions();
+    const SearchQueryMatcher matcher = buildSearchQueryMatcher(query, opts);
+    if (!matcher.valid) {
+        setInvalidRegexState(matcher.errorString);
+        if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->stop();
+        m_searchGeneration->fetch_add(1, std::memory_order_acq_rel);
+        m_asyncTextQuery.clear();
+        m_asyncTextHits.clear();
+        m_filteredItems.clear();
+        m_filteredMatchIndices.clear();
+        m_resultsList->clear();
+        if (m_countLabel) m_countLabel->setText(tr("0 matches"));
+        updatePreviewForRow(-1);
+        return;
+    }
+    setInvalidRegexState(QString());
+
     auto matchesScope = [&](Category cat) -> bool {
         if (forceThemeOnly) return cat == Category::Theme;
         switch (effectiveScope) {
@@ -408,18 +500,18 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
             const int base = item.isRecent ? 900 : (item.category == Category::File ? 500 : (item.category == Category::Action ? 400 : 300));
             scored.append(ScoredEntry{idx, base, {}, {}, false}); continue;
         }
-        QVector<int> matched; int sc = fuzzyScore(query, item.title, &matched);
-        if (sc < 0 && !item.subtitle.isEmpty()) { const int subSc = fuzzyScore(query, item.subtitle, nullptr); if (subSc >= 0) sc = qMax(1, subSc - 20); }
+        QVector<int> matched; int sc = matcher.match(item.title, &matched);
+        if (sc < 0 && !item.subtitle.isEmpty()) { const int subSc = matcher.match(item.subtitle, nullptr); if (subSc >= 0) sc = qMax(1, subSc - 20); }
         if (sc >= 0) scored.append(ScoredEntry{idx, sc + (item.isRecent ? 25 : 0), matched, {}, false});
     }
 
     const bool wantsTextSearch = !forceThemeOnly && !m_activeWorkspaceRoot.isEmpty() &&
                                  ((effectiveScope == Scope::Text && !query.isEmpty()) || (effectiveScope == Scope::All && query.size() >= 2));
     if (wantsTextSearch) {
-        if (m_asyncTextQuery == query && m_asyncTextScope == effectiveScope) {
+        if (m_asyncTextQuery == query && m_asyncTextScope == effectiveScope && m_asyncTextOptions == opts) {
             MainWindow* mw = m_boundMainWindow;
             for (const auto& h : m_asyncTextHits) {
-                QVector<int> mIdx; const int sc = qMax(60, fuzzyScore(query, h.linePreview, &mIdx));
+                QVector<int> mIdx; const int sc = qMax(60, matcher.match(h.linePreview, &mIdx));
                 const QString abs = h.absPath; const int ln = h.lineNumber;
                 PaletteItem ti{Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
                                [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, true); }};
@@ -429,9 +521,10 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
             m_pendingTextQuery = query;
             m_pendingTextScope = effectiveScope;
             m_pendingTextMaxResults = (effectiveScope == Scope::Text) ? 80 : 24;
+            m_pendingTextOptions = opts;
             if (immediateTextSearch) {
                 if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->stop();
-                launchAsyncTextSearch(query, effectiveScope, m_pendingTextMaxResults);
+                launchAsyncTextSearch(query, effectiveScope, m_pendingTextMaxResults, opts);
             } else {
                 m_searchGeneration->fetch_add(1, std::memory_order_acq_rel);
                 if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->start();

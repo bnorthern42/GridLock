@@ -279,6 +279,27 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
       QCOMPARE(modePill->height(), inputBox->height());
       QVERIFY2(std::abs(modePill->geometry().center().y() - inputBox->geometry().center().y()) <= 1, label);
 
+      auto* caseBtn = searchDlg.findChild<QToolButton*>(QStringLiteral("searchCaseSensitiveBtn"));
+      auto* wordBtn = searchDlg.findChild<QToolButton*>(QStringLiteral("searchWholeWordBtn"));
+      auto* regexBtn = searchDlg.findChild<QToolButton*>(QStringLiteral("searchRegexBtn"));
+      QVERIFY2(caseBtn && wordBtn && regexBtn, label);
+      QCOMPARE(caseBtn->text(), QStringLiteral("Aa"));
+      QCOMPARE(wordBtn->text(), QStringLiteral("W"));
+      QCOMPARE(regexBtn->text(), QStringLiteral(".*"));
+      QVERIFY2(caseBtn->isCheckable() && wordBtn->isCheckable() && regexBtn->isCheckable(), label);
+      QCOMPARE(caseBtn->height(), inputBox->height());
+      QCOMPARE(wordBtn->height(), inputBox->height());
+      QCOMPARE(regexBtn->height(), inputBox->height());
+      QVERIFY2(std::abs(caseBtn->geometry().center().y() - inputBox->geometry().center().y()) <= 1, label);
+      QVERIFY2(std::abs(wordBtn->geometry().center().y() - inputBox->geometry().center().y()) <= 1, label);
+      QVERIFY2(std::abs(regexBtn->geometry().center().y() - inputBox->geometry().center().y()) <= 1, label);
+      QVERIFY2(inputBox->geometry().right() < caseBtn->geometry().left(), label);
+      QVERIFY2(caseBtn->geometry().right() < wordBtn->geometry().left(), label);
+      QVERIFY2(wordBtn->geometry().right() < regexBtn->geometry().left(), label);
+      QVERIFY2(searchDlg.rect().contains(caseBtn->geometry()), label);
+      QVERIFY2(searchDlg.rect().contains(wordBtn->geometry()), label);
+      QVERIFY2(searchDlg.rect().contains(regexBtn->geometry()), label);
+
       const int resTopInDlg = resList->mapTo(&searchDlg, QPoint(0, 0)).y();
       const int prevTopInDlg = prevEdit->mapTo(&searchDlg, QPoint(0, 0)).y();
       const int resBottomInDlg = resList->mapTo(&searchDlg, QPoint(0, resList->height())).y();
@@ -310,6 +331,76 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
     const QString searchLightPath = QDir(screenshotsDir).filePath(QStringLiteral("search_everywhere_light.png"));
     QVERIFY(searchLightImg.save(searchLightPath));
     QVERIFY(QFileInfo(searchLightPath).size() > 10000);
+
+    // 5b. Verify Case Sensitive (Aa), Whole Word (W), Regex (.*), and invalid-regex safety.
+    {
+      tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+      searchDlg.reloadStyle();
+      searchDlg.setActiveScope(gridlock::ui::CommandPaletteDialog::Scope::All);
+      searchDlg.setCaseSensitive(false);
+      searchDlg.setWholeWord(false);
+      searchDlg.setRegexEnabled(false);
+
+      const QVector<gridlock::ui::PaletteItem> filterItems = {
+          {gridlock::ui::PaletteItem::Category::Symbol, QStringLiteral("MPI_Init"),
+           QStringLiteral("src/mpi_entry.cpp:12"), QStringLiteral("Function"), {}, {}, 12, false, {}},
+          {gridlock::ui::PaletteItem::Category::Symbol, QStringLiteral("mpi_init"),
+           QStringLiteral("src/legacy_entry.cpp:18"), QStringLiteral("Function"), {}, {}, 18, false, {}},
+          {gridlock::ui::PaletteItem::Category::Symbol, QStringLiteral("MPI_Send"),
+           QStringLiteral("src/halo_exchange.cpp:42"), QStringLiteral("Function"), {}, {}, 42, false, {}},
+          {gridlock::ui::PaletteItem::Category::Symbol, QStringLiteral("MPI_Recv"),
+           QStringLiteral("src/halo_exchange.cpp:55"), QStringLiteral("Function"), {}, {}, 55, false, {}},
+          {gridlock::ui::PaletteItem::Category::Symbol, QStringLiteral("mpi_send_helper"),
+           QStringLiteral("src/halo_exchange.cpp:71"), QStringLiteral("Function"), {}, {}, 71, false, {}},
+          {gridlock::ui::PaletteItem::Category::Symbol, QStringLiteral("rank"),
+           QStringLiteral("src/topology.cpp:10"), QStringLiteral("Variable"), {}, {}, 10, false, {}},
+          {gridlock::ui::PaletteItem::Category::Symbol, QStringLiteral("rankCount"),
+           QStringLiteral("src/topology.cpp:11"), QStringLiteral("Variable"), {}, {}, 11, false, {}},
+      };
+      searchDlg.setItems(filterItems);
+
+      // Case-sensitive toggle distinguishes MPI_Init vs. mpi_init.
+      searchDlg.setFilterText(QStringLiteral("@MPI_Init"));
+      QCOMPARE(searchDlg.resultCount(), 2);
+      searchDlg.setCaseSensitive(true);
+      QCOMPARE(searchDlg.resultCount(), 1);
+      QCOMPARE(searchDlg.resultItemAt(0).title, QStringLiteral("MPI_Init"));
+      searchDlg.setCaseSensitive(false);
+
+      // Whole-word toggle matches rank without matching rankCount.
+      searchDlg.setFilterText(QStringLiteral("@rank"));
+      QCOMPARE(searchDlg.resultCount(), 2);
+      searchDlg.setWholeWord(true);
+      QCOMPARE(searchDlg.resultCount(), 1);
+      QCOMPARE(searchDlg.resultItemAt(0).title, QStringLiteral("rank"));
+      searchDlg.setWholeWord(false);
+
+      // Regex toggle matches MPI_(Send|Recv) and safely handles malformed regex [unclosed.
+      searchDlg.setRegexEnabled(true);
+      searchDlg.setCaseSensitive(true);
+      searchDlg.setFilterText(QStringLiteral("@MPI_(Send|Recv)"));
+      QCOMPARE(searchDlg.resultCount(), 2);
+      QVERIFY(searchDlg.regexErrorLabel() && !searchDlg.regexErrorLabel()->isVisible());
+
+      searchDlg.setFilterText(QStringLiteral("@[unclosed"));
+      QCOMPARE(searchDlg.resultCount(), 0);
+      QVERIFY(searchDlg.regexErrorLabel() && searchDlg.regexErrorLabel()->isVisible());
+      QVERIFY(!searchDlg.regexErrorLabel()->text().isEmpty());
+
+      // Capture verification screenshot with Aa and .* active on a valid regex query.
+      searchDlg.setFilterText(QStringLiteral("@MPI_(Init|Send|Recv)"));
+      searchDlg.resize(1120, 680);
+      QApplication::processEvents();
+      QCOMPARE(searchDlg.resultCount(), 3);
+      QVERIFY(searchDlg.regexErrorLabel() && !searchDlg.regexErrorLabel()->isVisible());
+      verifySearchGeometry("SearchEverywhere Filters (Aa + .*)");
+      const QImage filtersImg = searchDlg.grab().toImage();
+      QCOMPARE(filtersImg.size(), QSize(1120, 680));
+      const QString filtersPngPath =
+          QDir(screenshotsDir).filePath(QStringLiteral("search_everywhere_filters.png"));
+      QVERIFY(filtersImg.save(filtersPngPath));
+      QVERIFY(QFileInfo(filtersPngPath).size() > 10000);
+    }
 
     searchDlg.close();
     cfg.setSearchPopupSize(origSearchSize);

@@ -190,6 +190,12 @@ void CommandPaletteDialog::reloadStyle() {
     const int inputContentH = std::max(30, inputOuterH - 2);
     const QString secBtnBorder = pal.isDark ? QColor(pal.borderHex).lighter(165).name()
                                             : QColor(pal.borderHex).darker(115).name();
+    const QColor accentCol(pal.accentHex);
+    const QString filterCheckedBg = QStringLiteral("rgba(%1, %2, %3, %4)")
+                                        .arg(accentCol.red())
+                                        .arg(accentCol.green())
+                                        .arg(accentCol.blue())
+                                        .arg(pal.isDark ? 64 : 42);
 
     setStyleSheet(QStringLiteral(
         "QDialog#CommandPaletteDialog { "
@@ -209,10 +215,34 @@ void CommandPaletteDialog::reloadStyle() {
         "  height: %12px; min-height: %12px; max-height: %12px; "
         "  padding: 0px 10px; margin: 0px; font-size: 10.5pt; "
         "}"
+        "QLineEdit#CommandPaletteInput[gl_invalid_regex=\"true\"] { "
+        "  border: 1px solid %14; "
+        "}"
         "QLabel#CommandPaletteModePill { "
         "  background-color: %3; color: %5; border: 1px solid %5; border-radius: 5px; "
         "  min-height: %12px; max-height: %12px; "
         "  padding: 0px 10px; margin: 0px; font-size: 8.5pt; font-weight: 700; "
+        "}"
+        "QToolButton[gl_search_filter_pill=\"true\"] { "
+        "  background-color: %7; color: %6; border: 1px solid %10; border-radius: 5px; "
+        "  height: %12px; min-height: %12px; max-height: %12px; "
+        "  padding: 0px 8px; margin: 0px; font-size: 9pt; font-weight: 700; text-transform: none; "
+        "}"
+        "QToolButton[gl_search_filter_pill=\"true\"]:hover { "
+        "  background-color: %8; color: %4; border: 1px solid %5; "
+        "}"
+        "QToolButton[gl_search_filter_pill=\"true\"]:focus { "
+        "  border: 1px solid %5; color: %4; "
+        "}"
+        "QToolButton[gl_search_filter_pill=\"true\"]:checked { "
+        "  background-color: %13; color: %4; border: 1px solid %5; font-weight: 700; "
+        "}"
+        "QToolButton[gl_search_filter_pill=\"true\"]:checked:hover { "
+        "  background-color: %13; color: %5; border: 1px solid %5; "
+        "}"
+        "QLabel#searchRegexErrorLabel { "
+        "  background-color: %15; color: %14; border: 1px solid %14; border-radius: 4px; "
+        "  padding: 3px 8px; margin: 0px; font-size: 8.5pt; font-weight: 600; "
         "}"
         "QLabel#CommandPaletteCountLabel { "
         "  background-color: transparent; color: %6; border: 1px solid transparent; "
@@ -274,7 +304,8 @@ void CommandPaletteDialog::reloadStyle() {
                       .arg(scopeTabContentH)
                       .arg(secBtnBorder)
                       .arg(rightCtrlContentH)
-                      .arg(inputContentH));
+                      .arg(inputContentH)
+                      .arg(filterCheckedBg, pal.errorHex, pal.errorBgHex));
 
     updateScopeTabHeights();
     if (m_previewHighlighter) m_previewHighlighter->reloadPalette();
@@ -314,6 +345,12 @@ void CommandPaletteDialog::updateScopeTabHeights() {
     }
     if (m_inputEdit) {
         m_inputEdit->setFixedHeight(inputH);
+    }
+    for (QToolButton* filterBtn : {m_caseSensitiveBtn, m_wholeWordBtn, m_regexBtn}) {
+        if (!filterBtn) continue;
+        filterBtn->setFixedHeight(inputH);
+        filterBtn->setMinimumWidth(
+            std::max(34, filterBtn->fontMetrics().horizontalAdvance(filterBtn->text()) + 18));
     }
 }
 

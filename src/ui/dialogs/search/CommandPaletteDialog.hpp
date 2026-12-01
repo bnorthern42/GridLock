@@ -117,6 +117,17 @@ public:
     QWidget* headerBar() const { return m_headerBar; }
     QToolButton* sizePresetButton() const { return m_sizePresetBtn; }
     QToolButton* closeButton() const { return m_closeBtn; }
+    QToolButton* caseSensitiveButton() const { return m_caseSensitiveBtn; }
+    QToolButton* wholeWordButton() const { return m_wholeWordBtn; }
+    QToolButton* regexButton() const { return m_regexBtn; }
+    QLabel* regexErrorLabel() const { return m_regexErrorLabel; }
+    bool isCaseSensitive() const;
+    void setCaseSensitive(bool enabled);
+    bool isWholeWord() const;
+    void setWholeWord(bool enabled);
+    bool isRegexEnabled() const;
+    void setRegexEnabled(bool enabled);
+    gridlock::core::utils::SearchMatchOptions matchOptions() const;
     QToolButton* scopeTabButton(Scope scope) const;
     QPlainTextEdit* previewEdit() const { return m_previewEdit; }
     QLabel* previewHeaderLabel() const { return m_previewHeaderLabel; }
@@ -147,7 +158,9 @@ private:
     void syncScopeTabButtons(Scope visualScope);
     void updateScopeTabHeights();
     void refreshFilteredResults(bool scheduleTextSearch = true, bool immediateTextSearch = false);
-    void launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults);
+    void launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults,
+                               const gridlock::core::utils::SearchMatchOptions& options);
+    void setInvalidRegexState(const QString& errorMessage);
     void cancelPendingBackgroundScans();
     void updatePreviewForRow(int row);
     void positionOverlayNearTopCenter();
@@ -155,9 +168,14 @@ private:
     Scope m_activeScope = Scope::All;
     bool m_initialShowDone = false;
     bool m_reloadingStyle = false;
+    bool m_invalidRegexActive = false;
     QWidget* m_headerBar = nullptr;
     QLineEdit* m_inputEdit = nullptr;
     QLabel* m_modePillLabel = nullptr;
+    QToolButton* m_caseSensitiveBtn = nullptr;
+    QToolButton* m_wholeWordBtn = nullptr;
+    QToolButton* m_regexBtn = nullptr;
+    QLabel* m_regexErrorLabel = nullptr;
     QLabel* m_countLabel = nullptr;
     QToolButton* m_sizePresetBtn = nullptr;
     QToolButton* m_previewToggleBtn = nullptr;
@@ -189,9 +207,11 @@ private:
     QString m_pendingTextQuery;
     Scope m_pendingTextScope = Scope::All;
     int m_pendingTextMaxResults = 24;
+    gridlock::core::utils::SearchMatchOptions m_pendingTextOptions = {};
     uint64_t m_inFlightTextGen = 0;
     QString m_asyncTextQuery;
     Scope m_asyncTextScope = Scope::All;
+    gridlock::core::utils::SearchMatchOptions m_asyncTextOptions = {};
     QVector<gridlock::core::utils::TextSearchHit> m_asyncTextHits;
     uint64_t m_inFlightFileIndexGen = 0;
     QString m_inFlightFileIndexRoot;

@@ -32,6 +32,18 @@ enum class SearchScope {
 };
 
 /**
+ * @struct SearchMatchOptions
+ * @brief Matching mode toggles shared between Search Everywhere filtering and workspace text grep.
+ */
+struct SearchMatchOptions {
+    bool caseSensitive = false;
+    bool wholeWord = false;
+    bool useRegex = false;
+
+    bool operator==(const SearchMatchOptions&) const = default;
+};
+
+/**
  * @struct IndexedSymbol
  * @brief Lightweight source-code symbol entry extracted from C/C++, CUDA, Fortran, or Python files.
  */
@@ -74,7 +86,8 @@ public:
     SearchEverywhereEngine() = default;
 
     static int scoreMatch(const QString& query, const QString& candidate,
-                          QVector<int>* matchedIndices = nullptr);
+                          QVector<int>* matchedIndices = nullptr,
+                          bool caseSensitive = false);
 
     static bool isBuildArtifactPath(const QString& path);
 
@@ -111,13 +124,14 @@ public:
                                           const QString& activeBufferText = QString());
 
     /**
-     * @brief Performs fast line-by-line case-insensitive text search across indexed workspace files.
+     * @brief Performs fast line-by-line text search across indexed workspace files.
      */
     QVector<TextSearchHit> searchWorkspaceText(const QString& workspaceRoot,
                                                const QString& query,
                                                int maxResults = 80,
                                                const std::atomic<uint64_t>* generation = nullptr,
-                                               uint64_t expectedGeneration = 0);
+                                               uint64_t expectedGeneration = 0,
+                                               const SearchMatchOptions& options = {});
 
     /**
      * @brief Stateless, thread-safe, cancellable text search across @p workspaceRoot / @p cachedFiles.
@@ -127,7 +141,8 @@ public:
                                                                const QString& query,
                                                                int maxResults = 80,
                                                                const std::atomic<uint64_t>* generation = nullptr,
-                                                               uint64_t expectedGeneration = 0);
+                                                               uint64_t expectedGeneration = 0,
+                                                               const SearchMatchOptions& options = {});
 
     /**
      * @brief Loads `+- contextLines` around @p targetOneBasedLine from @p filePath for the live preview pane.

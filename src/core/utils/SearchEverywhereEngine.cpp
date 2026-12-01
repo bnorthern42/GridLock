@@ -58,17 +58,23 @@ bool SearchEverywhereEngine::isBuildArtifactPath(const QString& path) {
 }
 
 int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& candidate,
-                                       QVector<int>* matchedIndices) {
+                                       QVector<int>* matchedIndices,
+                                       bool caseSensitive) {
     if (matchedIndices) matchedIndices->clear();
     if (query.isEmpty()) return 0;
     const int m = query.size();
     const int n = candidate.size();
     if (n == 0 || m > n) return -1;
 
-    // Fast linear case-insensitive subsequence pre-check.
+    const Qt::CaseSensitivity cs = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    auto charsMatch = [caseSensitive](QChar q, QChar c) -> bool {
+        return caseSensitive ? (q == c) : (q.toLower() == c.toLower());
+    };
+
+    // Fast linear subsequence pre-check.
     int checkIdx = 0;
     for (int j = 0; j < n && checkIdx < m; ++j) {
-        if (query.at(checkIdx).toLower() == candidate.at(j).toLower()) ++checkIdx;
+        if (charsMatch(query.at(checkIdx), candidate.at(j))) ++checkIdx;
     }
     if (checkIdx < m) return -1;
 
@@ -109,18 +115,18 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     QVector<QVector<int>> dp(m, QVector<int>(n, kNegInf));
     QVector<QVector<int>> parent(m, QVector<int>(n, -1));
 
-    const QChar firstLower = query.at(0).toLower();
+    const QChar firstChar = query.at(0);
     for (int j = 0; j < n; ++j) {
-        if (candidate.at(j).toLower() == firstLower) {
+        if (charsMatch(firstChar, candidate.at(j))) {
             const int distPenalty = (j >= basenameStart) ? std::min(j - basenameStart, 12) : std::min(j, 20);
             dp[0][j] = charBonus(0, j) - distPenalty;
         }
     }
 
     for (int i = 1; i < m; ++i) {
-        const QChar patLower = query.at(i).toLower();
+        const QChar patChar = query.at(i);
         for (int j = i; j < n; ++j) {
-            if (candidate.at(j).toLower() != patLower) continue;
+            if (!charsMatch(patChar, candidate.at(j))) continue;
             const int cBonus = charBonus(i, j);
             int bestPrevScore = kNegInf;
             int bestPrevIdx = -1;
@@ -169,12 +175,12 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
 
     const QString basename = candidate.mid(basenameStart);
     int finalScore = bestTotal + std::max(0, 40 - static_cast<int>(basename.size()) / 2);
-    if (query.compare(candidate, Qt::CaseInsensitive) == 0) finalScore += 350;
-    else if (query.compare(basename, Qt::CaseInsensitive) == 0) finalScore += 300;
-    else if (candidate.startsWith(query, Qt::CaseInsensitive)) finalScore += 220;
-    else if (basename.startsWith(query, Qt::CaseInsensitive)) finalScore += 190;
-    else if (basename.contains(query, Qt::CaseInsensitive)) finalScore += 95;
-    else if (candidate.contains(query, Qt::CaseInsensitive)) finalScore += 60;
+    if (query.compare(candidate, cs) == 0) finalScore += 350;
+    else if (query.compare(basename, cs) == 0) finalScore += 300;
+    else if (candidate.startsWith(query, cs)) finalScore += 220;
+    else if (basename.startsWith(query, cs)) finalScore += 190;
+    else if (basename.contains(query, cs)) finalScore += 95;
+    else if (candidate.contains(query, cs)) finalScore += 60;
 
     if (isBuildArtifactPath(candidate)) finalScore -= 260;
     return std::max(1, finalScore);
@@ -432,10 +438,30 @@ QVector<TextSearchHit> SearchEverywhereEngine::searchWorkspaceTextStateless(
     const QString& query,
     int maxResults,
     const std::atomic<uint64_t>* generation,
-    uint64_t expectedGeneration) {
+    uint64_t expectedGeneration,
+    const SearchMatchOptions& options) {
     QVector<TextSearchHit> hits;
     const QString needle = query.trimmed();
     if (needle.isEmpty() || maxResults <= 0 || isCancelled(generation, expectedGeneration)) return hits;
+
+    const bool useRx = options.useRegex || options.wholeWord;
+    QRegularExpression rx;
+    if (useRx) {
+        const auto rxOpts = options.caseSensitive ? QRegularExpression::NoPatternOption
+                                                  : QRegularExpression::CaseInsensitiveOption;
+        if (options.useRegex) {
+            const QRegularExpression rawRx(needle, rxOpts);
+            if (!rawRx.isValid()) return hits;
+            rx = options.wholeWord
+                     ? QRegularExpression(QStringLiteral("\\b(?:%1)\\b").arg(needle), rxOpts)
+                     : rawRx;
+        } else {
+            rx = QRegularExpression(
+                QStringLiteral("\\b%1\\b").arg(QRegularExpression::escape(needle)), rxOpts);
+        }
+        if (!rx.isValid()) return hits;
+    }
+    const Qt::CaseSensitivity cs = options.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
 
     const QString canon = QFileInfo(workspaceRoot).canonicalFilePath().isEmpty()
                               ? QFileInfo(workspaceRoot).absoluteFilePath()
@@ -460,7 +486,13 @@ QVector<TextSearchHit> SearchEverywhereEngine::searchWorkspaceTextStateless(
             if ((lineNum & 63) == 0 && isCancelled(generation, expectedGeneration)) return {};
             const QString line = in.readLine();
             ++lineNum;
-            const int col = line.indexOf(needle, 0, Qt::CaseInsensitive);
+            int col = -1;
+            if (useRx) {
+                const QRegularExpressionMatch m = rx.match(line);
+                if (m.hasMatch()) col = static_cast<int>(m.capturedStart(0));
+            } else {
+                col = static_cast<int>(line.indexOf(needle, 0, cs));
+            }
             if (col >= 0) {
                 QString preview = line.trimmed();
                 if (preview.size() > 120) preview = preview.left(117) + QStringLiteral("...");
@@ -475,10 +507,11 @@ QVector<TextSearchHit> SearchEverywhereEngine::searchWorkspaceText(const QString
                                                                    const QString& query,
                                                                    int maxResults,
                                                                    const std::atomic<uint64_t>* generation,
-                                                                   uint64_t expectedGeneration) {
+                                                                   uint64_t expectedGeneration,
+                                                                   const SearchMatchOptions& options) {
     if (isCancelled(generation, expectedGeneration)) return {};
     const QStringList& files = indexWorkspaceFiles(workspaceRoot);
-    return searchWorkspaceTextStateless(m_cachedRoot, files, query, maxResults, generation, expectedGeneration);
+    return searchWorkspaceTextStateless(m_cachedRoot, files, query, maxResults, generation, expectedGeneration, options);
 }
 
 QString SearchEverywhereEngine::loadFilePreviewSnippet(const QString& filePath,
