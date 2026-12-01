@@ -503,7 +503,7 @@ void MainWindow::setupDocks() {
       m_projectExplorerWidget, variablesDock, registersDock, watchDock, serverRackDock};
   for (QDockWidget* dock : sideDocks) {
     if (!dock) continue;
-    dock->setMinimumWidth(150);
+    dock->setMinimumWidth(std::max(150, dock->minimumWidth()));
     dock->setMaximumWidth(QWIDGETSIZE_MAX);
     dock->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     if (QWidget* inner = dock->widget()) {
@@ -512,7 +512,8 @@ void MainWindow::setupDocks() {
       inner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
   }
-  resizeDocks({m_projectExplorerWidget, registersDock}, {215, 255}, Qt::Horizontal);
+  const int explorerWidth = std::max(215, m_projectExplorerWidget ? m_projectExplorerWidget->minimumWidth() : 215);
+  resizeDocks({m_projectExplorerWidget, registersDock}, {explorerWidth, 255}, Qt::Horizontal);
   resizeDocks({registersDock, watchDock, serverRackDock}, {320, 210, 290}, Qt::Vertical);
   registerViewMenuToolbarAndDockActions();
 }

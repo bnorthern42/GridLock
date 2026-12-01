@@ -2,7 +2,7 @@
 
 **Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **18 Completed (`[x]`) | 5 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `5` Warning + `2` Opportunity = `11` completed, `1` Warning + `1` Opportunity = `2` open; plus `5/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **19 Completed (`[x]`) | 4 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `6` Warning + `2` Opportunity = `12` completed, `0` Warning + `1` Opportunity = `1` open; plus `5/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
 
 ---
 
@@ -13,8 +13,8 @@
 | **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
 | **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
 | **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `5` Warning + `2` Opportunity (completed), `1` Warning, and `1` Opportunity UI/UX & accessibility findings | 11 | 2 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **18** | **5** | |
+| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `6` Warning + `2` Opportunity (completed), and `1` Opportunity UI/UX & accessibility finding | 12 | 1 | Critical |
+| **Total** | **v0.11.0 Actionable Audit Plan** | **19** | **4** | |
 
 ---
 
@@ -96,9 +96,9 @@
   - **Evidence:** `docs/screenshots/workspace_overview.png`, `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Retained the default `Rank 0 (Master)` item whenever `onProcessCountChanged()` receives `count <= 0`, added `VariablesDockWidget::reloadStyle()` wired to `ThemeManager::themeModeChanged` and `propagateThemeToAllWidgets()`, and applied explicit theme palette colors and `AdjustToContents` sizing.
 
-### 4.2 Warning Findings (`5` Completed | `1` Open)
+### 4.2 Warning Findings (`6` Completed | `0` Open)
 
-- [ ] **`PROJECT / SYMBOL` dock title truncation in Light Themes**:
+- [x] **`PROJECT / SYMBOL` dock title truncation in Light Themes**:
   - **Target Paths:** `src/ui/mainwindow/MainWindowDocks.cpp`, `src/ui/widgets/explorer/ProjectExplorerWidget.cpp`.
   - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Tighten dock title-bar spacing or use a concise `PROJECT` label / `fontMetrics()` minimum width.

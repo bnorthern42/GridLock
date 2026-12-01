@@ -107,15 +107,15 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   header->setStyleSheet(QStringLiteral(
       "#customDockHeader { background: %1; border-bottom: 1px solid %2; } "
-      "#customDockHeader QLabel { color: %3; font-size: 9pt; font-weight: 700; padding-left: 6px; } "
+      "#customDockHeader QLabel { color: %3; font-size: 9pt; font-weight: 700; padding-left: 4px; } "
       "#dockFloatBtn, #dockCloseBtn { background: transparent; color: %3; border: none; font-size: 9pt; "
-      "font-weight: 700; min-width: 20px; max-width: 20px; min-height: 20px; max-height: 20px; } "
+      "font-weight: 700; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; padding: 0px; } "
       "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex));
 
   auto* hLayout = new QHBoxLayout(header);
-  hLayout->setContentsMargins(4, 2, 4, 2);
-  hLayout->setSpacing(4);
+  hLayout->setContentsMargins(4, 2, 2, 2);
+  hLayout->setSpacing(2);
 
   auto* titleLabel = new QLabel(titleText, header);
   titleLabel->setMinimumWidth(0);
@@ -140,9 +140,15 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   connect(closeBtn, &QToolButton::clicked, dock, &QDockWidget::close);
   hLayout->addWidget(closeBtn);
 
+  QFont titleFont = titleLabel->font();
+  titleFont.setPointSizeF(9.0);
+  titleFont.setWeight(QFont::Bold);
+  const int titleAdvance = QFontMetrics(titleFont).horizontalAdvance(titleText);
+  const int minHeaderWidth = std::max(150, titleAdvance + 56);
+  header->setMinimumWidth(minHeaderWidth);
   header->installEventFilter(this);
   dock->setTitleBarWidget(header);
-  dock->setMinimumWidth(150);
+  dock->setMinimumWidth(std::max(dock->minimumWidth(), minHeaderWidth));
   return header;
 }
 

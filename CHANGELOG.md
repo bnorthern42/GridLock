@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Replaced unordered `QMap` key-lookup tables with `QHash` on coordinator and inspector hot paths while preserving `QMap` where ordered iteration is required.
 
 ### Fixed
+- **`PROJECT / SYMBOLS` Dock Title Truncation in Light Themes (`MainWindowDocks.cpp`, `MainWindowWorkspace.cpp`, `MainWindowPerspectives.cpp`, `ProjectExplorerWidget.cpp`, `ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
+  - Tightened `#customDockHeader` horizontal margins/padding/spacing, reduced `#dockFloatBtn` / `#dockCloseBtn` to `18x18` with `padding: 0px`, tightened `QDockWidget::title` horizontal padding, and enforced a `QFontMetrics`-derived minimum dock and header width preserved during workspace dock sizing.
 - **Keyboard Focus Traversal & High-Contrast Focus Rings (`CommandPaletteDialog.cpp`, `ShortcutItemDelegate.cpp`, `GdbConsoleWidget.cpp`, `ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
   - Replaced `Qt::NoFocus` with `Qt::TabFocus` on interactive `CommandPaletteDialog` header buttons (scope tabs, size preset, preview toggle, close) and `KeySequenceRecorderWidget`'s clear button, documented non-focus-stealing `Qt::NoFocus` on read-only preview/autocomplete popups, and added theme-aware `:focus` indicator borders across light and dark workstation overlays.
 - **CFG Minimap Bottom-Right Padding & Collapsible Toggle (`DisassemblyView.{hpp,cpp}`, `DisassemblyAnalysis.cpp`, `DisassemblyViewActions.cpp`, `tests/ui/test_ui_debugger.cpp`)**:

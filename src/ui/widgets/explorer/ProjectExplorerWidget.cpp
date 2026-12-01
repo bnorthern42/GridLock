@@ -63,7 +63,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   modeBar->setFixedHeight(30);
   auto* modeLayout = new QHBoxLayout(modeBar);
   modeLayout->setContentsMargins(4, 2, 4, 2);
-  modeLayout->setSpacing(4);
+  modeLayout->setSpacing(3);
 
   m_filesModeBtn = new QPushButton("FILES", modeBar);
   m_filesModeBtn->setObjectName("explorerFilesModeBtn");
@@ -228,6 +228,10 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   });
 
   this->setObjectName("ProjectExplorerWidget");
+  QFont titleFont = font();
+  titleFont.setPointSizeF(9.0);
+  titleFont.setWeight(QFont::Bold);
+  setMinimumWidth(std::max(150, QFontMetrics(titleFont).horizontalAdvance(QStringLiteral("PROJECT / SYMBOLS")) + 56));
   this->setStyleSheet(
       "#ProjectExplorerWidget::close-button, #ProjectExplorerWidget::float-button { icon-size: 14px; width: 20px; height: 20px; }"
       "#ProjectExplorerWidget::close-button:hover, #ProjectExplorerWidget::float-button:hover { background: rgba(255, 255, 255, 0.1); border-radius: 3px; }");

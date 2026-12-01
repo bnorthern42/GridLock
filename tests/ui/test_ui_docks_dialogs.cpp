@@ -10,8 +10,10 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDockWidget>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -34,6 +36,7 @@
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/CallStackDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/memory/MemView.hpp"
 #include "ui/views/memory/RegisterView.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
@@ -611,6 +614,38 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     QVERIFY(!cfg.reducedMotion());
     cfg.setReducedMotion(origReduced);
     prefsDlg.close();
+
+    // 6. PROJECT / SYMBOLS dock header does not truncate under light themes at default dock width.
+    {
+        auto& tm = gridlock::core::ThemeManager::instance();
+        const QString origTheme = tm.activeThemeId();
+        tm.setTheme(QStringLiteral("Catppuccin Latte"));
+        gridlock::ui::MainWindow win;
+        win.resize(1600, 960);
+        win.show();
+        QApplication::processEvents();
+        auto* explorerDock = win.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"));
+        QVERIFY(explorerDock != nullptr);
+        auto* header = explorerDock->titleBarWidget();
+        QVERIFY(header != nullptr && header->objectName() == QStringLiteral("customDockHeader"));
+        auto* titleLabel = header->findChild<QLabel*>();
+        QVERIFY(titleLabel != nullptr);
+        QFont titleFont = titleLabel->font();
+        titleFont.setPointSizeF(9.0);
+        titleFont.setWeight(QFont::Bold);
+        const int neededTextW = QFontMetrics(titleFont).horizontalAdvance(titleLabel->text());
+        QVERIFY2(titleLabel->width() >= neededTextW,
+                 qPrintable(QStringLiteral("Explorer dock title width %1 < text advance %2 for '%3'")
+                                .arg(titleLabel->width())
+                                .arg(neededTextW)
+                                .arg(titleLabel->text())));
+        QVERIFY2(explorerDock->minimumWidth() >= neededTextW + 50,
+                 qPrintable(QStringLiteral("Explorer dock minimumWidth %1 too narrow for '%2'")
+                                .arg(explorerDock->minimumWidth())
+                                .arg(titleLabel->text())));
+        win.close();
+        tm.setTheme(origTheme);
+    }
 }
 
 int main(int argc, char* argv[]) {
