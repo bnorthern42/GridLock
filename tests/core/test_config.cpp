@@ -760,6 +760,15 @@ void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {
     cfg.setReducedMotion(false);
     QVERIFY(!cfg.reducedMotion());
     cfg.setReducedMotion(origReduced);
+
+    // 7. Stale ephemeral ui_tests fake_gdb paths fall back cleanly to default "gdb".
+    const auto origDbg = cfg.debuggerSettings();
+    auto staleDbg = origDbg;
+    staleDbg.gdbPath = QStringLiteral("/tmp/gridlock_ui_tests-nonexistent999/slurm_shims/fake_gdb");
+    cfg.saveDebuggerSettings(staleDbg);
+    QCOMPARE(cfg.debuggerSettings().gdbPath, QStringLiteral("gdb"));
+    QCOMPARE(cfg.gdbPath(), QStringLiteral("gdb"));
+    cfg.saveDebuggerSettings(origDbg);
 }
 
 QTEST_MAIN(TestConfig)

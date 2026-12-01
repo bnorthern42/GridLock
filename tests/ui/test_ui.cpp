@@ -793,5 +793,3 @@ void TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu() {
     menu->findChild<QAction*>(QStringLiteral("callStackForceEarlyReturnAction"))->trigger();
     QCOMPARE(forcedLevel, 0); mw.setCoordinator(nullptr);
 }
-
-QTEST_MAIN(TestMainWindowUI)

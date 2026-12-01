@@ -47,6 +47,20 @@ void ConfigManager::setWorkspace(const QString& path) {
 
 // ─── Debugger settings (QSettings-backed, seeded from TOML) ──────────────────
 
+namespace {
+
+/** @brief Returns true when @p path points to a deleted ephemeral `ui_tests` temporary directory. */
+bool isStaleEphemeralTestGdbPath(const QString& path) {
+  const QString trimmed = path.trimmed();
+  if (trimmed.isEmpty()) return false;
+  const QString tempPrefix = QDir::cleanPath(QDir::tempPath()) + QStringLiteral("/gridlock_ui_tests-");
+  const bool looksEphemeral = trimmed.startsWith(QStringLiteral("/tmp/gridlock_ui_tests-")) ||
+                              trimmed.startsWith(tempPrefix);
+  return looksEphemeral && !QFileInfo::exists(trimmed);
+}
+
+}  // namespace
+
 /** @brief Retrieves local MPI and GDB execution settings from QSettings. */
 DebuggerSettings ConfigManager::debuggerSettings() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
@@ -60,6 +74,9 @@ DebuggerSettings ConfigManager::debuggerSettings() const {
 
   DebuggerSettings ds;
   ds.gdbPath = s.value("debugger/gdb_path", tomlGdb).toString();
+  if (isStaleEphemeralTestGdbPath(ds.gdbPath)) {
+    ds.gdbPath = QStringLiteral("gdb");
+  }
   ds.mpiExecutable = s.value("debugger/mpi_executable", "mpiexec").toString();
   ds.mpiArgs = s.value("debugger/mpi_args", tomlMpiArgs).toString();
   ds.defaultRanks = s.value("debugger/default_ranks", tomlRanks).toInt();
@@ -219,10 +236,12 @@ int ConfigManager::defaultRanks() const { return debuggerSettings().defaultRanks
 /** @brief Returns the active project's custom GDB path or global debugger GDB path. */
 QString ConfigManager::gdbPath() const {
   const QString projGdb = QString::fromStdString(loadProjectSettings().customGdbPath).trimmed();
-  if (!projGdb.isEmpty() && projGdb != QLatin1String("gdb")) return projGdb;
+  if (!projGdb.isEmpty() && projGdb != QLatin1String("gdb") && !isStaleEphemeralTestGdbPath(projGdb)) {
+    return projGdb;
+  }
   const QString dsGdb = debuggerSettings().gdbPath.trimmed();
-  if (!dsGdb.isEmpty()) return dsGdb;
-  return projGdb.isEmpty() ? QStringLiteral("gdb") : projGdb;
+  if (!dsGdb.isEmpty() && !isStaleEphemeralTestGdbPath(dsGdb)) return dsGdb;
+  return QStringLiteral("gdb");
 }
 
 /** @brief Returns the configured MPI launcher executable name. */

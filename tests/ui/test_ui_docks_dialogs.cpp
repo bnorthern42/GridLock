@@ -16,7 +16,10 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QTimer>
 
 #include "core/hpc/analysis/DeadlockAnalyzer.hpp"
@@ -589,4 +592,22 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     QVERIFY(!cfg.reducedMotion());
     cfg.setReducedMotion(origReduced);
     prefsDlg.close();
+}
+
+int main(int argc, char* argv[]) {
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir uiTestConfigDir;
+    if (uiTestConfigDir.isValid()) {
+        if (qEnvironmentVariableIsEmpty("GRIDLOCK_TEST_CONFIG_DIR")) {
+            qputenv("GRIDLOCK_TEST_CONFIG_DIR", uiTestConfigDir.path().toUtf8());
+        }
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, uiTestConfigDir.path());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, uiTestConfigDir.path());
+    }
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    TestMainWindowUI tc;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&tc, argc, argv);
 }

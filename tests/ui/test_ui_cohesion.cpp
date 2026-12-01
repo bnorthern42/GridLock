@@ -485,24 +485,23 @@ void TestMainWindowUI::testSlurmFileMenuOptInToggle() {
 }
 
 void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
-    (void)gridlock::core::ConfigManager::instance();
+    auto& cfgInit = gridlock::core::ConfigManager::instance();
     const QString prevCfgPath = QString::fromUtf8(qgetenv("GRIDLOCK_TEST_CONFIG_DIR"));
-    QTemporaryDir isolatedDir;
-    QVERIFY(isolatedDir.isValid());
+    QTemporaryDir isolatedDir; QVERIFY(isolatedDir.isValid());
     struct ScopedIsolation {
-        QString prev;
+        QString prev; gridlock::core::ConfigManager* cfg;
         ~ScopedIsolation() {
             if (qApp) qApp->setProperty("gridlock_non_interactive_slurm", QVariant());
-            if (!prev.isEmpty()) {
-                QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, prev);
-                QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, prev);
-            }
+            if (prev.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR"); else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prev.toUtf8());
+            if (!prev.isEmpty()) { QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, prev); QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, prev); }
+            if (cfg) cfg->loadConfig();
         }
-    } isoGuard{prevCfgPath};
+    } isoGuard{prevCfgPath, &cfgInit};
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isolatedDir.path().toUtf8());
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, isolatedDir.path());
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, isolatedDir.path());
-    qApp->setProperty("gridlock_non_interactive_slurm", true);
+    cfgInit.loadConfig(); qApp->setProperty("gridlock_non_interactive_slurm", true);
 
     // 1. Verify SlurmBatchParser round-trips -n vs --ntasks-per-node, quoted --job-name, --error, --mem-per-cpu, --chdir, --exclusive, and "{FILE}".
     {

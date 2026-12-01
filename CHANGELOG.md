@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Replaced unordered `QMap` key-lookup tables with `QHash` on coordinator and inspector hot paths while preserving `QMap` where ordered iteration is required.
 
 ### Fixed
+- **Headless `ui_tests` Config Isolation & Stale Test GDB Path Guard (`ConfigManager.cpp`, `tests/ui/test_ui.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`, `tests/ui/test_ui_cohesion.cpp`, `tests/core/test_config.cpp`)**:
+  - Isolated `gridlock_ui_tests` startup with `QStandardPaths::setTestModeEnabled(true)`, a temporary `GRIDLOCK_TEST_CONFIG_DIR`, and `QSettings::setPath(...)` before `ConfigManager` initialization, and scoped `GRIDLOCK_TEST_CONFIG_DIR` inside `testSlurmParserPersistenceAndLocalBackendWorkflow()` so `fake_gdb` shim paths never overwrite user settings under `~/.config/gridlock/`.
+  - Added a defensive stale ephemeral test path guard in `ConfigManager::debuggerSettings()` and `ConfigManager::gdbPath()` so deleted `/tmp/gridlock_ui_tests-*` paths fall back cleanly to `gdb`.
 - **`PreferencesDialog` Footer Visual Separation (`PreferencesDialog.cpp`, `PreferencesDialogChrome.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
   - Added a theme-aware `1px solid` top border and balanced padding to the `PreferencesDialog` `#preferencesFooter` button box (`OK` / `Cancel` / `Apply`) sourced from `ThemeManager::paletteForTheme()`, alongside clean vertical margins on settings `QScrollArea` viewports.
 - **`CommandPaletteDialog` Scope-Tab Descender Clipping (`CommandPaletteDialog.{hpp,cpp}`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
