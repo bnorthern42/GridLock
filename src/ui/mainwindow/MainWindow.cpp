@@ -110,20 +110,12 @@ void MainWindow::hideHoverTooltipPopup() {
     if (m_plainJaneTooltip) m_plainJaneTooltip->hideTooltip();
 }
 
-/** @brief Returns the active network log widget embedded inside MPI diagnostics. */
-MpiNetworkLogWidget* MainWindow::networkLog() const {
-    return m_mpiDiagnosticsWidget ? m_mpiDiagnosticsWidget->networkLogWidget() : nullptr;
-}
-
-/** @brief Retrieves the active SourceCodeView tab in the editor manager. */
-SourceCodeView* MainWindow::sourceCodeView() const {
-    return m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr;
-}
-
-/** @brief Backward-compatible accessor for active SourceCodeView. */
-SourceCodeView* MainWindow::getSourceCodeView() const {
-    return sourceCodeView();
-}
+MpiNetworkLogWidget* MainWindow::networkLog() { return m_mpiDiagnosticsWidget ? m_mpiDiagnosticsWidget->networkLogWidget() : nullptr; }
+const MpiNetworkLogWidget* MainWindow::networkLog() const { return m_mpiDiagnosticsWidget ? m_mpiDiagnosticsWidget->networkLogWidget() : nullptr; }
+SourceCodeView* MainWindow::sourceCodeView() { return m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr; }
+const SourceCodeView* MainWindow::sourceCodeView() const { return m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr; }
+SourceCodeView* MainWindow::getSourceCodeView() { return sourceCodeView(); }
+const SourceCodeView* MainWindow::getSourceCodeView() const { return sourceCodeView(); }
 
 /**
  * @brief Constructs the main application window and initializes docking architecture.

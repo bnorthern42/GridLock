@@ -231,7 +231,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
     if (m_useRealBinaryTarget && !m_dwarfLineToAddress.isEmpty()) {
         m_dynamicLineToAddress = m_dwarfLineToAddress; m_dynamicAddressToLine = m_dwarfAddressToLine; return;
     }
-    SourceCodeView* srcView = sourceCodeView();
+    const SourceCodeView* srcView = sourceCodeView();
     if (!srcView || srcView->toPlainText().isEmpty()) return;
     const QStringList lines = srcView->toPlainText().split(QLatin1Char('\n'));
     bool inBlockComment = false;
@@ -268,7 +268,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
 
 /** @brief Scans active SourceCodeView text and returns 1-based line of first matching statement. */
 int MainWindow::findSourceLineForStatement(const QString& pattern) const {
-    SourceCodeView* srcView = sourceCodeView();
+    const SourceCodeView* srcView = sourceCodeView();
     if (!srcView) return -1;
     const QStringList lines = srcView->toPlainText().split(QLatin1Char('\n'));
     bool inBlockComment = false;

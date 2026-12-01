@@ -57,33 +57,60 @@ public:
     using DockHomeSlot = gridlock::ui::DockHomeSlot;
 
     // Subview Accessors
-    ServerRackView* serverRackView() const { return m_serverRackView; }
-    EditorTabManager* editorTabManager() const { return m_editorTabManager; }
-    SourceCodeView* sourceCodeView() const;
-    SourceCodeView* getSourceCodeView() const;
-    DisassemblyView* disassemblyView() const { return m_disassemblyView; }
-    ReferenceManualWidget* referenceManualWidget() const { return m_referenceManualWidget; }
-    DifferentialGrid* differentialGrid() const { return m_differentialGrid; }
-    TerminalDockWidget* terminalDock() const { return m_terminalDock; }
-    MpiNetworkLogWidget* networkLog() const;
-    GdbConsoleWidget* gdbConsoleWidget() const { return m_gdbConsoleWidget; }
-    MemView* memView() const { return m_memView; }
-    RegisterView* registerView() const { return m_registerView; }
-    ProjectExplorerWidget* projectExplorerWidget() const { return m_projectExplorerWidget; }
-    gridlock::core::ElfBinaryInspector* elfInspector() const { return m_elfInspector.get(); }
-    gridlock::VariablesDockWidget* variablesDockWidget() const { return m_variablesDockWidget; }
-    CallStackDockWidget* callStackDockWidget() const { return m_callStackDockWidget; }
-    MpiDiagnosticsWidget* mpiDiagnosticsWidget() const { return m_mpiDiagnosticsWidget; }
-    OpenMpInspectorWidget* openMpInspectorWidget() const { return m_openMpInspectorWidget; }
-    ArrayPlotDialog* arrayPlotDialog() const { return m_arrayPlotDialog; }
-    CheckpointDialog* checkpointDialog() const { return m_checkpointDialog; }
-    PointerGraphDialog* pointerGraphDialog() const { return m_pointerGraphDialog; }
-    CommandPaletteDialog* commandPaletteDialog() const { return m_commandPaletteDialog; }
-    ProgrammerCalculatorDialog* programmerCalculatorDialog() const { return m_programmerCalculatorDialog; }
-    StructLayoutDialog* structLayoutDialog() const { return m_structLayoutDialog; }
-    PluginReportDockWidget* pluginReportDockWidget() const { return m_pluginReportDock; }
-    gridlock::core::plugins::PluginManager* pluginManager() const { return m_pluginManager; }
-    IBackendCoordinator* coordinator() const { return m_coordinator; }
+    ServerRackView* serverRackView() noexcept { return m_serverRackView; }
+    const ServerRackView* serverRackView() const noexcept { return m_serverRackView; }
+    EditorTabManager* editorTabManager() noexcept { return m_editorTabManager; }
+    const EditorTabManager* editorTabManager() const noexcept { return m_editorTabManager; }
+    SourceCodeView* sourceCodeView();
+    const SourceCodeView* sourceCodeView() const;
+    SourceCodeView* getSourceCodeView();
+    const SourceCodeView* getSourceCodeView() const;
+    DisassemblyView* disassemblyView() noexcept { return m_disassemblyView; }
+    const DisassemblyView* disassemblyView() const noexcept { return m_disassemblyView; }
+    ReferenceManualWidget* referenceManualWidget() noexcept { return m_referenceManualWidget; }
+    const ReferenceManualWidget* referenceManualWidget() const noexcept { return m_referenceManualWidget; }
+    DifferentialGrid* differentialGrid() noexcept { return m_differentialGrid; }
+    const DifferentialGrid* differentialGrid() const noexcept { return m_differentialGrid; }
+    TerminalDockWidget* terminalDock() noexcept { return m_terminalDock; }
+    const TerminalDockWidget* terminalDock() const noexcept { return m_terminalDock; }
+    MpiNetworkLogWidget* networkLog();
+    const MpiNetworkLogWidget* networkLog() const;
+    GdbConsoleWidget* gdbConsoleWidget() noexcept { return m_gdbConsoleWidget; }
+    const GdbConsoleWidget* gdbConsoleWidget() const noexcept { return m_gdbConsoleWidget; }
+    MemView* memView() noexcept { return m_memView; }
+    const MemView* memView() const noexcept { return m_memView; }
+    RegisterView* registerView() noexcept { return m_registerView; }
+    const RegisterView* registerView() const noexcept { return m_registerView; }
+    ProjectExplorerWidget* projectExplorerWidget() noexcept { return m_projectExplorerWidget; }
+    const ProjectExplorerWidget* projectExplorerWidget() const noexcept { return m_projectExplorerWidget; }
+    gridlock::core::ElfBinaryInspector* elfInspector() noexcept { return m_elfInspector.get(); }
+    const gridlock::core::ElfBinaryInspector* elfInspector() const noexcept { return m_elfInspector.get(); }
+    gridlock::VariablesDockWidget* variablesDockWidget() noexcept { return m_variablesDockWidget; }
+    const gridlock::VariablesDockWidget* variablesDockWidget() const noexcept { return m_variablesDockWidget; }
+    CallStackDockWidget* callStackDockWidget() noexcept { return m_callStackDockWidget; }
+    const CallStackDockWidget* callStackDockWidget() const noexcept { return m_callStackDockWidget; }
+    MpiDiagnosticsWidget* mpiDiagnosticsWidget() noexcept { return m_mpiDiagnosticsWidget; }
+    const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept { return m_mpiDiagnosticsWidget; }
+    OpenMpInspectorWidget* openMpInspectorWidget() noexcept { return m_openMpInspectorWidget; }
+    const OpenMpInspectorWidget* openMpInspectorWidget() const noexcept { return m_openMpInspectorWidget; }
+    ArrayPlotDialog* arrayPlotDialog() noexcept { return m_arrayPlotDialog; }
+    const ArrayPlotDialog* arrayPlotDialog() const noexcept { return m_arrayPlotDialog; }
+    CheckpointDialog* checkpointDialog() noexcept { return m_checkpointDialog; }
+    const CheckpointDialog* checkpointDialog() const noexcept { return m_checkpointDialog; }
+    PointerGraphDialog* pointerGraphDialog() noexcept { return m_pointerGraphDialog; }
+    const PointerGraphDialog* pointerGraphDialog() const noexcept { return m_pointerGraphDialog; }
+    CommandPaletteDialog* commandPaletteDialog() noexcept { return m_commandPaletteDialog; }
+    const CommandPaletteDialog* commandPaletteDialog() const noexcept { return m_commandPaletteDialog; }
+    ProgrammerCalculatorDialog* programmerCalculatorDialog() noexcept { return m_programmerCalculatorDialog; }
+    const ProgrammerCalculatorDialog* programmerCalculatorDialog() const noexcept { return m_programmerCalculatorDialog; }
+    StructLayoutDialog* structLayoutDialog() noexcept { return m_structLayoutDialog; }
+    const StructLayoutDialog* structLayoutDialog() const noexcept { return m_structLayoutDialog; }
+    PluginReportDockWidget* pluginReportDockWidget() noexcept { return m_pluginReportDock; }
+    const PluginReportDockWidget* pluginReportDockWidget() const noexcept { return m_pluginReportDock; }
+    gridlock::core::plugins::PluginManager* pluginManager() noexcept { return m_pluginManager; }
+    const gridlock::core::plugins::PluginManager* pluginManager() const noexcept { return m_pluginManager; }
+    IBackendCoordinator* coordinator() noexcept { return m_coordinator; }
+    const IBackendCoordinator* coordinator() const noexcept { return m_coordinator; }
     int focusedRank() const { return m_focusedRank; }
     int configuredRankCount() const;
     const std::unordered_map<int, RankState>& latestRankStates() const { return m_latestStates; }
@@ -326,7 +353,8 @@ public:
     /** @brief Resolves the compiled target binary, submits a Slurm debug job via `LocalSlurmBackend`, and attaches on RUNNING. */
     bool onSubmitSlurmJob(const QString& explicitBinaryPath = QString());
     /** @brief Returns the active HPC/Slurm backend owned by this window. */
-    gridlock::core::HpcBackend* hpcBackend() const { return m_hpcBackend; }
+    gridlock::core::HpcBackend* hpcBackend() noexcept { return m_hpcBackend; }
+    const gridlock::core::HpcBackend* hpcBackend() const noexcept { return m_hpcBackend; }
     /** @brief Returns the persisted in-memory Remote Target dialog fields for this window session. */
     const RemoteTargetDialogState& remoteTargetDialogState() const { return m_remoteDialogState; }
     /** @brief Stores the latest Remote Target dialog fields in memory across dialog reopens. */

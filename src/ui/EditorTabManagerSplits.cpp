@@ -39,9 +39,14 @@ int EditorTabManager::findTabIndexForPath(const QTabWidget* tabWidget, const QSt
     return -1;
 }
 
-SourceCodeView* EditorTabManager::secondaryEditorView() const {
+SourceCodeView* EditorTabManager::secondaryEditorView() {
     if (!m_splitActive || !m_secondaryTabWidget) return nullptr;
     return qobject_cast<SourceCodeView*>(m_secondaryTabWidget->currentWidget());
+}
+
+const SourceCodeView* EditorTabManager::secondaryEditorView() const {
+    if (!m_splitActive || !m_secondaryTabWidget) return nullptr;
+    return qobject_cast<const SourceCodeView*>(m_secondaryTabWidget->currentWidget());
 }
 
 void EditorTabManager::setFocusedPaneInternal(SplitPane pane, bool emitSignal) {

@@ -192,7 +192,8 @@ public:
     bool registerSourceInBuildFile(const QString& buildFilePath, const QString& relativeSourcePath);
 
     /** @brief Returns the underlying FILES QTreeView widget. */
-    QTreeView* fileTreeView() const { return m_treeView; }
+    QTreeView* fileTreeView() noexcept { return m_treeView; }
+    const QTreeView* fileTreeView() const noexcept { return m_treeView; }
 
     /** @brief Resolves the tree model index for @p filePath in the active FILES model. */
     QModelIndex modelIndexForFilePath(const QString& filePath) const;

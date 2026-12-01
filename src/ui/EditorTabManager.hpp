@@ -81,7 +81,8 @@ public:
     /**
      * @brief Returns the focused SourceCodeView across both split panes (falling back to primary active tab).
      */
-    SourceCodeView* currentSourceCodeView() const;
+    SourceCodeView* currentSourceCodeView();
+    const SourceCodeView* currentSourceCodeView() const;
 
     /**
      * @brief Returns the canonical/absolute file path of the active tab in the currently focused pane.
@@ -100,7 +101,8 @@ public:
     /**
      * @brief Looks up an existing open SourceCodeView by canonical file path across primary and split panes.
      */
-    SourceCodeView* getSourceCodeViewForFile(const QString& filePath) const;
+    SourceCodeView* getSourceCodeViewForFile(const QString& filePath);
+    const SourceCodeView* getSourceCodeViewForFile(const QString& filePath) const;
 
     /**
      * @brief Returns all open SourceCodeView instances across both tab widgets displaying @p filePath.
@@ -189,16 +191,20 @@ public:
     Qt::Orientation splitOrientation() const { return m_splitOrientation; }
 
     /** @brief Returns the internal layout-managed `QSplitter` hosting primary and secondary tab panes. */
-    QSplitter* editorSplitter() const { return m_splitter; }
+    QSplitter* editorSplitter() noexcept { return m_splitter; }
+    const QSplitter* editorSplitter() const noexcept { return m_splitter; }
 
     /** @brief Returns the primary `QTabWidget` pane. */
-    QTabWidget* primaryTabWidget() const { return m_primaryTabWidget; }
+    QTabWidget* primaryTabWidget() noexcept { return m_primaryTabWidget; }
+    const QTabWidget* primaryTabWidget() const noexcept { return m_primaryTabWidget; }
 
     /** @brief Returns the secondary `QTabWidget` pane. */
-    QTabWidget* secondaryTabWidget() const { return m_secondaryTabWidget; }
+    QTabWidget* secondaryTabWidget() noexcept { return m_secondaryTabWidget; }
+    const QTabWidget* secondaryTabWidget() const noexcept { return m_secondaryTabWidget; }
 
     /** @brief Returns the active `SourceCodeView` in `m_secondaryTabWidget` when a split is open, or nullptr. */
-    SourceCodeView* secondaryEditorView() const;
+    SourceCodeView* secondaryEditorView();
+    const SourceCodeView* secondaryEditorView() const;
 
     /** @brief Updates inline variable ghost values across all open views displaying the active file or execution line. */
     void setInlineVariableValues(const QMap<QString, QString>& varValues);
@@ -232,15 +238,18 @@ public:
 
     // QTabWidget-compatible forwarding API for callers managing primary tabs.
     int count() const { return m_primaryTabWidget ? m_primaryTabWidget->count() : 0; }
-    QWidget* widget(int index) const { return m_primaryTabWidget ? m_primaryTabWidget->widget(index) : nullptr; }
+    QWidget* widget(int index) { return m_primaryTabWidget ? m_primaryTabWidget->widget(index) : nullptr; }
+    const QWidget* widget(int index) const { return m_primaryTabWidget ? m_primaryTabWidget->widget(index) : nullptr; }
     int indexOf(const QWidget* w) const { return m_primaryTabWidget ? m_primaryTabWidget->indexOf(const_cast<QWidget*>(w)) : -1; }
     int currentIndex() const { return m_primaryTabWidget ? m_primaryTabWidget->currentIndex() : -1; }
     void setCurrentIndex(int index);
-    QWidget* currentWidget() const { return m_primaryTabWidget ? m_primaryTabWidget->currentWidget() : nullptr; }
+    QWidget* currentWidget() { return m_primaryTabWidget ? m_primaryTabWidget->currentWidget() : nullptr; }
+    const QWidget* currentWidget() const { return m_primaryTabWidget ? m_primaryTabWidget->currentWidget() : nullptr; }
     void setCurrentWidget(QWidget* w);
     QString tabText(int index) const { return m_primaryTabWidget ? m_primaryTabWidget->tabText(index) : QString(); }
     void setTabText(int index, const QString& text);
-    QTabBar* tabBar() const { return m_primaryTabWidget ? m_primaryTabWidget->tabBar() : nullptr; }
+    QTabBar* tabBar() { return m_primaryTabWidget ? m_primaryTabWidget->tabBar() : nullptr; }
+    const QTabBar* tabBar() const { return m_primaryTabWidget ? m_primaryTabWidget->tabBar() : nullptr; }
     void setDocumentMode(bool enabled);
 
 signals:

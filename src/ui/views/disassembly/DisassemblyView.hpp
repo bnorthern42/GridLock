@@ -153,7 +153,8 @@ public:
     QString toPlainText() const;
     void setPlainText(const QString& text);
     void setInstructions(const QString& text) { updateDisassembly(text); }
-    QTextDocument* document() const;
+    QTextDocument* document();
+    const QTextDocument* document() const;
     QTextCursor textCursor() const;
     void setTextCursor(const QTextCursor& cursor);
     void centerCursor();
@@ -195,7 +196,8 @@ public:
     /// Updates the sub-header banner to prominently display the active stepping rank and current PC.
     void setActiveSteppingRank(int rank, uint64_t pc);
     /// Returns the sub-header banner label widget.
-    QLabel* functionBannerLabel() const { return m_functionBannerLabel; }
+    QLabel* functionBannerLabel() noexcept { return m_functionBannerLabel; }
+    const QLabel* functionBannerLabel() const noexcept { return m_functionBannerLabel; }
 
     /// Sets side-by-side CFG + Decompiler split mode.
     void setSplitGraphDecompilerMode(bool enabled);

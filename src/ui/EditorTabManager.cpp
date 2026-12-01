@@ -356,7 +356,11 @@ SourceCodeView* EditorTabManager::openRawTextPreview(const QString& filePath, qi
     return view;
 }
 
-SourceCodeView* EditorTabManager::currentSourceCodeView() const {
+SourceCodeView* EditorTabManager::currentSourceCodeView() {
+    return const_cast<SourceCodeView*>(std::as_const(*this).currentSourceCodeView());
+}
+
+const SourceCodeView* EditorTabManager::currentSourceCodeView() const {
     if (m_splitActive && m_secondaryTabWidget) {
         QWidget* fw = QApplication::focusWidget();
         if (fw && (fw == m_secondaryTabWidget || m_secondaryTabWidget->isAncestorOf(fw))) {
@@ -397,7 +401,12 @@ QString EditorTabManager::activeFilePath() const {
     return QString();
 }
 
-SourceCodeView* EditorTabManager::getSourceCodeViewForFile(const QString& filePath) const {
+SourceCodeView* EditorTabManager::getSourceCodeViewForFile(const QString& filePath) {
+    const QList<SourceCodeView*> matches = viewsForFile(filePath);
+    return matches.isEmpty() ? nullptr : matches.first();
+}
+
+const SourceCodeView* EditorTabManager::getSourceCodeViewForFile(const QString& filePath) const {
     const QList<SourceCodeView*> matches = viewsForFile(filePath);
     return matches.isEmpty() ? nullptr : matches.first();
 }

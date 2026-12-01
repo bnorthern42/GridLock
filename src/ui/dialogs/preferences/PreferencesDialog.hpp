@@ -34,11 +34,14 @@ public:
     explicit PreferencesDialog(QWidget* parent = nullptr);
 
     /// Returns the editable Keybindings settings page.
-    KeybindingsSettingsPage* keybindingsPage() const { return m_keybindingsPage; }
+    KeybindingsSettingsPage* keybindingsPage() noexcept { return m_keybindingsPage; }
+    const KeybindingsSettingsPage* keybindingsPage() const noexcept { return m_keybindingsPage; }
     /// Returns the native C99 Plugins settings page.
-    PluginSettingsPage* pluginPage() const { return m_pluginPage; }
+    PluginSettingsPage* pluginPage() noexcept { return m_pluginPage; }
+    const PluginSettingsPage* pluginPage() const noexcept { return m_pluginPage; }
     /// Returns the hierarchical category navigation tree.
-    QTreeWidget* categoryTree() const { return m_categoryTree; }
+    QTreeWidget* categoryTree() noexcept { return m_categoryTree; }
+    const QTreeWidget* categoryTree() const noexcept { return m_categoryTree; }
 
     /// Parses `#SBATCH` directives and module load lines into the SLURM settings page.
     bool parseSlurmBatchScript(const QString& scriptText);

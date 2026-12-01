@@ -99,7 +99,8 @@ void AsmSyntaxHighlighter::highlightBlock(const QString& text) {
 
 QString DisassemblyView::toPlainText() const { return m_linearEdit ? m_linearEdit->toPlainText() : QString(); }
 void DisassemblyView::setPlainText(const QString& text) { updateDisassembly(text); }
-QTextDocument* DisassemblyView::document() const { return m_linearEdit ? m_linearEdit->document() : nullptr; }
+QTextDocument* DisassemblyView::document() { return m_linearEdit ? m_linearEdit->document() : nullptr; }
+const QTextDocument* DisassemblyView::document() const { return m_linearEdit ? m_linearEdit->document() : nullptr; }
 QTextCursor DisassemblyView::textCursor() const { return m_linearEdit ? m_linearEdit->textCursor() : QTextCursor(); }
 void DisassemblyView::setTextCursor(const QTextCursor& cursor) { if (m_linearEdit) m_linearEdit->setTextCursor(cursor); }
 void DisassemblyView::centerCursor() { if (m_linearEdit) m_linearEdit->centerCursor(); }
