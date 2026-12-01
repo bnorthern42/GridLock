@@ -345,6 +345,36 @@ void ConfigManager::setMemoryMapColorScheme(const QString& scheme) {
   }
 }
 
+/** @brief Returns whether `appearance/reduced_motion` is enabled (default: `false`). */
+bool ConfigManager::reducedMotion() const {
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("appearance/reduced_motion"))) {
+    return s.value(QStringLiteral("appearance/reduced_motion"), false).toBool();
+  }
+  if (auto* ap = m_tomlState->config["appearance"].as_table()) {
+    if (auto v = ap->get("reduced_motion"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return false;
+}
+
+/** @brief Persists `appearance/reduced_motion` to TOML/QSettings and notifies live UI widgets. */
+void ConfigManager::setReducedMotion(bool enabled) {
+  toml::table apTbl;
+  if (auto* ex = m_tomlState->config["appearance"].as_table()) apTbl = *ex;
+  apTbl.insert_or_assign("reduced_motion", enabled);
+  m_tomlState->config.insert_or_assign("appearance", apTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("appearance/reduced_motion"), enabled);
+  s.sync();
+  if (auto* app = QCoreApplication::instance()) {
+    app->setProperty("gridlock_reduced_motion", enabled);
+    app->setProperty("gridlock_reduced_motion_rev", app->property("gridlock_reduced_motion_rev").toInt() + 1);
+  }
+}
+
 /** @brief Loads persisted user-customized shortcut overrides keyed by action identifier. */
 QMap<QString, QKeySequence> ConfigManager::customShortcuts() const {
   QMap<QString, QKeySequence> out;

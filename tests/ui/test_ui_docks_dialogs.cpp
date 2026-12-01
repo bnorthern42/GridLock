@@ -575,5 +575,18 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     QVERIFY(scrollArea != nullptr);
     QVERIFY2(prefsDlg.styleSheet().contains(QStringLiteral("QScrollArea#preferencesPageScrollArea { padding: 4px 0px 8px 0px; }")),
              qPrintable(prefsDlg.styleSheet()));
+
+    // 5. Appearance -> Reduced Motion checkbox persists to ConfigManager::reducedMotion().
+    auto* reducedCheck = prefsDlg.findChild<QCheckBox*>(QStringLiteral("reducedMotionCheck"));
+    QVERIFY(reducedCheck != nullptr);
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const bool origReduced = cfg.reducedMotion();
+    reducedCheck->setChecked(true);
+    prefsDlg.apply();
+    QVERIFY(cfg.reducedMotion());
+    reducedCheck->setChecked(false);
+    prefsDlg.apply();
+    QVERIFY(!cfg.reducedMotion());
+    cfg.setReducedMotion(origReduced);
     prefsDlg.close();
 }

@@ -282,6 +282,11 @@ class ConfigManager {
   /** @brief Updates and saves `[ui] open_unfocused` in `config.toml`. */
   void setOpenUnfocused(bool unfocused);
 
+  /** @brief Returns whether `appearance/reduced_motion` is enabled (default: `false`). */
+  bool reducedMotion() const;
+  /** @brief Persists `appearance/reduced_motion` to `config.toml` and `QSettings`. */
+  void setReducedMotion(bool enabled);
+
   /** @brief Returns whether `[ui] show_menubar_window_controls` is enabled (default: `true`). */
   bool showMenuBarWindowControls() const;
   /** @brief Persists `[ui] show_menubar_window_controls` to `config.toml` and `QSettings`, then notifies live `MainWindow` listeners. */

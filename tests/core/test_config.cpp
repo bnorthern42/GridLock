@@ -749,6 +749,17 @@ void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {
     QVERIFY(rs.isStopped() && !rs.isRunning() && rs.currentState == QStringLiteral("stopped"));
     QCOMPARE(gridlock::toDisplayName(gridlock::RankExecutionState::Deadlock), QStringLiteral("DEADLOCK"));
     QVERIFY(gridlock::rankExecutionStateFromString(u"paused") == gridlock::RankExecutionState::Stopped);
+
+    // 6. appearance/reduced_motion persistence round-trip.
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const bool origReduced = cfg.reducedMotion();
+    cfg.setReducedMotion(true);
+    QVERIFY(cfg.reducedMotion());
+    cfg.loadConfig();
+    QVERIFY(cfg.reducedMotion());
+    cfg.setReducedMotion(false);
+    QVERIFY(!cfg.reducedMotion());
+    cfg.setReducedMotion(origReduced);
 }
 
 QTEST_MAIN(TestConfig)

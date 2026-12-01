@@ -331,6 +331,16 @@ void MainWindow::propagateThemeToAllWidgets() {
   auto& tm = gridlock::core::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const bool isDark = pal.isDark;
+  const bool reducedMotion = core::ConfigManager::instance().reducedMotion();
+  setDockOptions(reducedMotion ? (dockOptions() & ~QMainWindow::AnimatedDocks)
+                               : (dockOptions() | QMainWindow::AnimatedDocks));
+  for (Qt::UIEffect eff : {Qt::UI_AnimateMenu, Qt::UI_FadeMenu, Qt::UI_AnimateCombo,
+                           Qt::UI_AnimateTooltip, Qt::UI_FadeTooltip, Qt::UI_AnimateToolBox}) {
+    QApplication::setEffectEnabled(eff, !reducedMotion);
+  }
+  for (auto* tv : findChildren<QTreeView*>()) {
+    if (tv) tv->setAnimated(!reducedMotion);
+  }
 
   if (auto* mainToolBar = findChild<QToolBar*>(QStringLiteral("MainToolbar"))) {
     mainToolBar->setMovable(true);

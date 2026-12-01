@@ -34,6 +34,7 @@ public:
     QString codeFontFamily() const;
     int codeFontSize() const;
     QString memoryMapColorScheme() const;
+    bool reducedMotion() const;
 
     void loadFromSettings();
     void updateSwatchPreview(const QString& themeId);
@@ -53,6 +54,7 @@ private:
     QComboBox* m_codeFontFamilyCombo = nullptr;
     QSpinBox* m_codeFontSizeBox = nullptr;
     QComboBox* m_memoryMapColorSchemeCombo = nullptr;
+    QCheckBox* m_reducedMotionCheck = nullptr;
 };
 
 }  // namespace gridlock::ui

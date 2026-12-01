@@ -102,6 +102,13 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     m_codeFontSizeBox->setRange(7, 48);
     form->addRow(tr("Code Font Size:"), m_codeFontSizeBox);
 
+    m_reducedMotionCheck = new QCheckBox(
+        tr("Reduce motion (disable smooth scrolling and fade transitions)"), this);
+    m_reducedMotionCheck->setObjectName(QStringLiteral("reducedMotionCheck"));
+    m_reducedMotionCheck->setToolTip(
+        tr("Disables animated dock/tree transitions and UI fade effects so view updates snap immediately."));
+    form->addRow(tr("Accessibility:"), m_reducedMotionCheck);
+
     addFormNote(this, form,
                 tr("<small>All color themes, UI fonts, and code/disassembly "
                    "typography scale live upon clicking Apply or OK.</small>"));
@@ -204,6 +211,9 @@ QString AppearanceSettingsPage::memoryMapColorScheme() const {
     return m_memoryMapColorSchemeCombo ? m_memoryMapColorSchemeCombo->currentData().toString()
                                        : QStringLiteral("Distinct");
 }
+bool AppearanceSettingsPage::reducedMotion() const {
+    return m_reducedMotionCheck && m_reducedMotionCheck->isChecked();
+}
 
 /** @brief Loads persisted appearance preferences from user settings with signals blocked. */
 void AppearanceSettingsPage::loadFromSettings() {
@@ -215,7 +225,7 @@ void AppearanceSettingsPage::loadFromSettings() {
                               : s.value("appearance/theme", QStringLiteral("gridlock_slate")).toString();
     const QVector<QWidget*> ctrls = {m_darkModeCheck, m_themeCombo, m_fileTreeStyleCombo, m_colorizeIconsCheck,
                                      m_uiFontFamilyCombo, m_uiFontSizeBox, m_codeFontFamilyCombo, m_codeFontSizeBox,
-                                     m_memoryMapColorSchemeCombo};
+                                     m_memoryMapColorSchemeCombo, m_reducedMotionCheck};
     // Temporarily suppress change signals while populating initial form state.
     for (QWidget* w : ctrls) if (w) w->blockSignals(true);
 
@@ -246,6 +256,10 @@ void AppearanceSettingsPage::loadFromSettings() {
         s.value("appearance/code_font_family", "JetBrains Mono").toString());
     if (codeFamIdx >= 0) m_codeFontFamilyCombo->setCurrentIndex(codeFamIdx);
     m_codeFontSizeBox->setValue(s.value("appearance/code_font_size", 11).toInt());
+
+    if (m_reducedMotionCheck) {
+        m_reducedMotionCheck->setChecked(gridlock::core::ConfigManager::instance().reducedMotion());
+    }
 
     for (QWidget* w : ctrls) if (w) w->blockSignals(false);
     m_initialThemeId = theme;

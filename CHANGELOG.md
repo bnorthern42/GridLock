@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Reduced-Motion Accessibility Preference (`ConfigManager.{hpp,cpp}`, `AppearanceSettingsPage.{hpp,cpp}`, `PreferencesDialog.cpp`, `MainWindowPerspectives.cpp`, `tests/core/test_config.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
+  - Added `appearance/reduced_motion` (`ConfigManager::reducedMotion()` / `setReducedMotion(bool)`) and a keyboard-accessible **Reduce motion (disable smooth scrolling and fade transitions)** checkbox in **Preferences -> Appearance** that disables dock animations (`QMainWindow::AnimatedDocks`), tree expand/collapse animations, and Qt menu/tooltip/combobox fade effects when enabled.
 - **Enriched About Dialog & Copyable System Diagnostics (`AboutDialog.{hpp,cpp}`, `MainWindow.cpp`, `tests/ui/test_ui_workflows.cpp`)**:
   - Updated **Help -> About GridLock** and `AboutDialog` to display runtime and compile-time Qt versions (`qVersion()` / `QT_VERSION_STR`), debug/release build mode, C++ standard, compiler version, OS/CPU architecture, active windowing platform (`wayland` / `xcb`), compiled feature flags, and a one-click **Copy System Info** clipboard action.
 - **OpenMP Logical Region, Task, and Barrier Inspector via `libompd` (`OmpdInspector.{hpp,cpp}`, `OpenMpInspectorWidget.{hpp,cpp}`, `CallStackDockWidget.{hpp,cpp}`, `MainWindow*.{hpp,cpp}`, `CommandPaletteDialog.cpp`, `tests/core/test_advanced_features.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:

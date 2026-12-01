@@ -266,6 +266,7 @@ void PreferencesDialog::apply() {
     s.sync();
     auto& cfg = gridlock::core::ConfigManager::instance();
     cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
+    cfg.setReducedMotion(m_appearancePage->reducedMotion());
     gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
     if (m_appearancePage) m_appearancePage->snapshotCurrentTheme();
 
