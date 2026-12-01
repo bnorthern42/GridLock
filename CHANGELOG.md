@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Replaced unordered `QMap` key-lookup tables with `QHash` on coordinator and inspector hot paths while preserving `QMap` where ordered iteration is required.
 
 ### Fixed
+- **`PreferencesDialog` Footer Visual Separation (`PreferencesDialog.cpp`, `PreferencesDialogChrome.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
+  - Added a theme-aware `1px solid` top border and balanced padding to the `PreferencesDialog` `#preferencesFooter` button box (`OK` / `Cancel` / `Apply`) sourced from `ThemeManager::paletteForTheme()`, alongside clean vertical margins on settings `QScrollArea` viewports.
 - **`CommandPaletteDialog` Scope-Tab Descender Clipping (`CommandPaletteDialog.{hpp,cpp}`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
   - Replaced the fixed `22px` max-height clamp on `CommandPaletteDialog` scope tabs (`All`, `Files`, `Symbols`, `Text`, `Actions`, `Ranks`) with dynamic `std::max(28, fontMetrics().height() + 10)` sizing refreshed on `FontChange` and `StyleChange` events so lowercase descenders (`y`, `p`, `g`, `q`) never clip across DPI scales or custom fonts.
 - **Critical `qt-ui-design` UX & WCAG 2.2 Accessibility Fixes (`SourceCodeView*.{hpp,cpp}`, `MpiDiagnosticsWidget.cpp`, `ThemePalettes.cpp`, `ThemeManager.cpp`, `ArrayPlotDialog.{hpp,cpp}`, `ArrayPlotExport.cpp`, `VariablesDockWidget.{hpp,cpp}`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`, `docs/screenshots/`)**:

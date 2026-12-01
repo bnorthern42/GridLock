@@ -38,6 +38,7 @@ void PreferencesDialog::applyDialogThemeChrome() {
     setStyleSheet(QStringLiteral(
         "QDialog, QDialog#PreferencesDialog, QWidget#PreferencesDialog, "
         "QStackedWidget, QStackedWidget > QWidget, QScrollArea { background-color: %1; color: %5; font-size: 10pt; }"
+        "QScrollArea#preferencesPageScrollArea { padding: 4px 0px 8px 0px; }"
         "QLabel, QCheckBox { color: %5; font-size: 10pt; }"
         "QGroupBox { background-color: %2; border: 1px solid %3; border-radius: 4px; "
         "margin-top: 8px; padding-top: 10px; color: %5; font-size: 10pt; font-weight: 600; }"
@@ -157,6 +158,9 @@ void PreferencesDialog::applyDialogThemeChrome() {
     }
 
     if (m_buttonBox) {
+        m_buttonBox->setStyleSheet(QStringLiteral(
+            "QDialogButtonBox#preferencesFooter { border-top: 1px solid %1; background-color: %2; padding: 10px 12px; }")
+                                       .arg(border, header));
         const QString okCss = QStringLiteral(
             "QPushButton, QPushButton#prefsOkBtn { background-color: %1; color: %3; border: 1px solid %1; "
             "font-size: 10pt; font-weight: 600; text-transform: none; padding: 6px 18px; margin: 0px; border-radius: 4px; "

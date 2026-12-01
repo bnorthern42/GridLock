@@ -9,11 +9,13 @@
 #include <cmath>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTableWidget>
 #include <QTimer>
 
@@ -25,6 +27,7 @@
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
+#include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/CallStackDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
@@ -557,4 +560,20 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
                             .arg(symTab->minimumHeight())
                             .arg(paletteDlg.fontMetrics().height() + 10)));
     paletteDlg.close();
+
+    // 4. PreferencesDialog footer has a theme-aware 1px top border and clean vertical scroll viewport margins.
+    gridlock::ui::PreferencesDialog prefsDlg;
+    prefsDlg.show();
+    QApplication::processEvents();
+    auto* footerBox = prefsDlg.findChild<QDialogButtonBox*>(QStringLiteral("preferencesFooter"));
+    QVERIFY(footerBox != nullptr);
+    const auto activePal = gridlock::core::ThemeManager::activePalette();
+    QVERIFY2(footerBox->styleSheet().contains(QStringLiteral("border-top: 1px solid")) &&
+                 footerBox->styleSheet().contains(activePal.borderHex, Qt::CaseInsensitive),
+             qPrintable(footerBox->styleSheet()));
+    auto* scrollArea = prefsDlg.findChild<QScrollArea*>(QStringLiteral("preferencesPageScrollArea"));
+    QVERIFY(scrollArea != nullptr);
+    QVERIFY2(prefsDlg.styleSheet().contains(QStringLiteral("QScrollArea#preferencesPageScrollArea { padding: 4px 0px 8px 0px; }")),
+             qPrintable(prefsDlg.styleSheet()));
+    prefsDlg.close();
 }

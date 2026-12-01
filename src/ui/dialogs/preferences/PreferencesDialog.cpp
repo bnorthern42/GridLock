@@ -221,6 +221,7 @@ void PreferencesDialog::setupPages() {
                           static_cast<QWidget*>(m_pluginPage)}) {
         page->setAttribute(Qt::WA_StyledBackground, true); page->setAutoFillBackground(true);
         auto* scroll = new QScrollArea(m_stack);
+        scroll->setObjectName(QStringLiteral("preferencesPageScrollArea"));
         scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -246,7 +247,9 @@ void PreferencesDialog::setupButtonBox() {
     };
 
     m_buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel, Qt::Horizontal, this);
-    m_buttonBox->setContentsMargins(12, 8, 12, 8);
+    m_buttonBox->setObjectName(QStringLiteral("preferencesFooter"));
+    m_buttonBox->setAttribute(Qt::WA_StyledBackground, true);
+    m_buttonBox->setContentsMargins(12, 10, 12, 10);
     for (QAbstractButton* btn : m_buttonBox->buttons()) if (btn) { btn->setIcon(QIcon()); btn->setIconSize(QSize(0, 0)); }
     m_buttonBox->installEventFilter(new IconStripFilter(m_buttonBox));
     connect(m_buttonBox, &QDialogButtonBox::accepted, this, &PreferencesDialog::acceptAndApply);
