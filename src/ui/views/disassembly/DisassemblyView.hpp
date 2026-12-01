@@ -370,6 +370,7 @@ private:
     QPushButton* m_stepiBtn = nullptr;
     QPushButton* m_nextiBtn = nullptr;
     QPushButton* m_modeToggleBtn = nullptr;
+    QPushButton* m_minimapToggleBtn = nullptr;
     QPushButton* m_decompilerToggleBtn = nullptr;
     QPushButton* m_splitToggleBtn = nullptr;
     QStackedWidget* m_stack = nullptr;

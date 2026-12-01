@@ -85,6 +85,10 @@ void TestMainWindowUI::testDynamicSourceMappingLoopBranchSteppingAndRankContext(
     const QPoint midPt = cfgView->viewport()->rect().center();
     QTest::mousePress(cfgView->viewport(), Qt::MiddleButton, Qt::NoModifier, midPt); QTest::mouseMove(cfgView->viewport(), midPt + QPoint(25, 10)); QTest::mouseRelease(cfgView->viewport(), Qt::MiddleButton, Qt::NoModifier, midPt + QPoint(25, 10));
     QApplication::processEvents(); QCOMPARE(cfgView->cursor().shape(), Qt::ArrowCursor); QCOMPARE(cfgView->viewport()->cursor().shape(), Qt::ArrowCursor);
+    const QRectF scR = cfgView->scene()->sceneRect(), itR = cfgView->scene()->itemsBoundingRect();
+    auto* mmBtn = cfgPane.findChild<QPushButton*>(QStringLiteral("cutterMinimapToggleBtn"));
+    QVERIFY(scR.right() >= itR.right() + 143.0 && scR.bottom() >= itR.bottom() + 113.0 && mmBtn && mmBtn->isChecked() && cfgPane.isGraphMinimapVisible() && !cfgPane.minimapRect().isEmpty());
+    mmBtn->click(); QVERIFY(!cfgPane.isGraphMinimapVisible() && cfgPane.minimapRect().isEmpty()); mmBtn->click(); QVERIFY(cfgPane.isGraphMinimapVisible() && !cfgPane.minimapRect().isEmpty());
 }
 void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatchedToolbar() {
     auto& cfg = gridlock::core::ConfigManager::instance(); cfg.setDebuggerEngine(QStringLiteral("gdb")); cfg.setGlobalMpiArgs(QStringLiteral("--oversubscribe"));

@@ -206,6 +206,10 @@ void DisassemblyView::setSelectedRank(int rankId) {
 
 void DisassemblyView::setGraphMinimapVisible(bool visible) {
   m_graphMinimapVisible = visible;
+  if (m_minimapToggleBtn && m_minimapToggleBtn->isChecked() != visible) {
+    QSignalBlocker sb(m_minimapToggleBtn);
+    m_minimapToggleBtn->setChecked(visible);
+  }
   if (m_cfgView && m_cfgView->viewport()) m_cfgView->viewport()->update();
 }
 
@@ -448,7 +452,9 @@ void DisassemblyView::rebuildCfgScene() {
     }
   }
 
-  m_cfgScene->setSceneRect(m_cfgScene->itemsBoundingRect().adjusted(-80, -40, 80, 48));
+  constexpr qreal kMinimapPadX = 120.0 + 24.0;
+  constexpr qreal kMinimapPadY = 90.0 + 24.0;
+  m_cfgScene->setSceneRect(m_cfgScene->itemsBoundingRect().adjusted(-80, -40, kMinimapPadX, kMinimapPadY));
   alignCfgViewportToActiveBlock(false);
 }
 
