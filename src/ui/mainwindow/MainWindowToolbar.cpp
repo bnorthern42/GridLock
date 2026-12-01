@@ -48,6 +48,7 @@
 #include <QWidgetAction>
 
 namespace gridlock::ui {
+QSpinBox* createCompactToolbarSpinBox(QWidget* parent, int width);
 namespace {
 
 QIcon makeSearchMagnifierIcon() {
@@ -105,8 +106,8 @@ void MainWindow::setupToolbar() {
   toolbar->setIconSize(QSize(10, 10));
   toolbar->setContentsMargins(0, 0, 0, 0);
   toolbar->setStyleSheet(QStringLiteral(
-      "#MainToolbar QToolButton, #MainToolbar QPushButton { padding: 1px 2px; margin: 0px; min-width: 0px; }"
-      " #MainToolbar QToolButton[popupMode=\"1\"] { padding-right: 16px; }"));
+      "#MainToolbar QToolButton, #MainToolbar QPushButton { padding: 1px 1px; margin: 0px; min-width: 0px; }"
+      " #MainToolbar QToolButton[popupMode=\"1\"] { padding-right: 13px; }"));
   if (QLayout* tbLayout = toolbar->layout()) tbLayout->setSpacing(0);
 
   // Target selector + inline ⚙ Launch Options popover (--args, Working Directory, Stop at main()).
@@ -169,7 +170,7 @@ void MainWindow::setupToolbar() {
     wa->setDefaultWidget(w); wa->setToolTip(w->toolTip()); toolbar->addAction(wa);
     return wa;
   };
-  m_targetSelectorAct = wrapToolbarWidget(m_targetSelector);
+  m_targetSelectorAct = wrapToolbarWidget(m_targetSelector); m_launchConfigSelectorAct = wrapToolbarWidget(createLaunchConfigSelector(toolbar));
 
   // Inline ⚙ Launch Options popover bound directly to ProjectSettings (--args, Working Directory, Stop at main()).
   m_launchOptionsBtn = new QToolButton(toolbar);
@@ -260,14 +261,11 @@ void MainWindow::setupToolbar() {
   m_launchOptionsAct = wrapToolbarWidget(m_launchOptionsBtn);
 
   // Compact self-labeled MPI rank count spin box ("np: 8").
-  m_rankCountSpin = new QSpinBox(toolbar);
+  m_rankCountSpin = createCompactToolbarSpinBox(toolbar, 80);
   m_rankCountSpin->setObjectName(QStringLiteral("toolbarRankSpin"));
   m_rankCountSpin->setPrefix(QStringLiteral("np: "));
   m_rankCountSpin->setRange(1, 1024);
   m_rankCountSpin->setValue(8);
-  m_rankCountSpin->setMinimumWidth(80);
-  m_rankCountSpin->setMaximumWidth(80);
-  m_rankCountSpin->setFixedHeight(26);
   m_rankCountSpin->setFont(selectorFont);
   m_rankCountSpin->setToolTip(tr("MPI Rank Count (-np): number of parallel processes spawned when launching the target"));
   connect(m_rankCountSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int val) {
@@ -289,7 +287,7 @@ void MainWindow::setupToolbar() {
   };
 
   // Compact Build / Clean / Rebuild split button (#toolbarBuildSplitBtn).
-  auto* toolbarBuildAct = makeDbgAct(QStringLiteral("Build Target"), QString(), QStringLiteral("⚙ Build"),
+  auto* toolbarBuildAct = makeDbgAct(QStringLiteral("Build Target"), QString(), QStringLiteral("Build"),
                                      QKeySequence(), &MainWindow::buildTargetWorkflow, false);
   toolbarBuildAct->setToolTip(tr("Build Active Target (Ctrl+B) - click arrow for Clean / Rebuild"));
   auto* buildSplitBtn = new QToolButton(toolbar);
@@ -305,7 +303,7 @@ void MainWindow::setupToolbar() {
   m_buildSplitAct = wrapToolbarWidget(buildSplitBtn);
 
   // Run Action: Compiles active target on-demand, latches Running state only on valid launch, and pauses at main() or first BP.
-  m_runAction = makeDbgAct(QStringLiteral("▶ Run Target"), QStringLiteral("actionRunTarget"), QStringLiteral("▶ Run"), QKeySequence(), [this]() {
+  m_runAction = makeDbgAct(QStringLiteral("▶ Run Target"), QStringLiteral("actionRunTarget"), QStringLiteral("Run"), QKeySequence(), [this]() {
     m_sessionRestoredEmptyBps = false;
     if (!m_previewFixtureOnly && !ensureTargetBinaryCompiled()) { updateDebugToolbarState(); return; }
     startTargetWorkflow();
@@ -316,7 +314,9 @@ void MainWindow::setupToolbar() {
   m_executionScopeCombo = new QComboBox(toolbar);
   m_executionScopeCombo->setObjectName(QStringLiteral("toolbarExecutionScopeCombo"));
   m_executionScopeCombo->setFont(selectorFont);
-  m_executionScopeCombo->setMinimumWidth(124); m_executionScopeCombo->setMaximumWidth(156); m_executionScopeCombo->setFixedHeight(26);
+  m_executionScopeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  m_executionScopeCombo->setMinimumContentsLength(4);
+  m_executionScopeCombo->setMinimumWidth(115); m_executionScopeCombo->setMaximumWidth(120); m_executionScopeCombo->setFixedHeight(26);
   using SubGrp = gridlock::core::hpc::RankSubGroupKind;
   m_executionScopeCombo->addItem(QStringLiteral("All Ranks"), static_cast<int>(SubGrp::AllRanks));
   m_executionScopeCombo->addItem(QStringLiteral("Rank 0"), static_cast<int>(SubGrp::FocusedRank));
@@ -335,9 +335,9 @@ void MainWindow::setupToolbar() {
                                 QKeySequence(Qt::Key_F5), &MainWindow::continueExecutionWorkflow);
   if (style()) m_continueAction->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
   connect(m_continueAction, &QAction::changed, this, &MainWindow::syncExecutionScopeUi);
-  m_stepOverAction = makeDbgAct(QStringLiteral("Step Over"), QStringLiteral("debug.step_over"), QStringLiteral("↷ Over"),
+  m_stepOverAction = makeDbgAct(QStringLiteral("Step Over"), QStringLiteral("debug.step_over"), QStringLiteral("Over"),
                                 QKeySequence(Qt::Key_F10), &MainWindow::stepOverWorkflow);
-  m_stepIntoAction = makeDbgAct(QStringLiteral("Step Into"), QStringLiteral("debug.step_into"), QStringLiteral("↳ Into"),
+  m_stepIntoAction = makeDbgAct(QStringLiteral("Step Into"), QStringLiteral("debug.step_into"), QStringLiteral("Into"),
                                 QKeySequence(Qt::Key_F11), &MainWindow::stepIntoWorkflow);
   m_stepAction = makeDbgAct(QStringLiteral("Step Instruction (stepi)"), QStringLiteral("actionStepInstruction"),
                             QString(), QKeySequence(), &MainWindow::stepInstructionWorkflow, false);
@@ -346,7 +346,7 @@ void MainWindow::setupToolbar() {
   QAction* nextiAct = m_stepIntoMenu->addAction(tr("Step Over Instruction (nexti) (Ctrl+Shift+F10)"), this,
                                                 &MainWindow::nextInstructionWorkflow);
   nextiAct->setObjectName(QStringLiteral("actionToolbarNexti"));
-  m_stepOutAction = makeDbgAct(QStringLiteral("Step Out"), QStringLiteral("debug.step_out"), QStringLiteral("↱ Out"),
+  m_stepOutAction = makeDbgAct(QStringLiteral("Step Out"), QStringLiteral("debug.step_out"), QStringLiteral("Out"),
                                QKeySequence(Qt::SHIFT | Qt::Key_F11), &MainWindow::stepOutWorkflow);
   m_pauseAction = makeDbgAct(QStringLiteral("Pause"), QStringLiteral("actionPauseRank"), QStringLiteral("⏸"),
                              QKeySequence(), &MainWindow::pauseRankWorkflow);
@@ -358,11 +358,11 @@ void MainWindow::setupToolbar() {
   pauseAllBtn->setDefaultAction(m_pauseAllAction);
   m_pauseAllTbAct = wrapToolbarWidget(pauseAllBtn, QStringLiteral("actionToolbarPauseAllRanks"));
   m_pauseAllTbAct->setVisible(false);
-  m_stopAction = makeDbgAct(QStringLiteral("Stop Session"), QStringLiteral("debug.stop"), QStringLiteral("■ Stop"),
+  m_stopAction = makeDbgAct(QStringLiteral("Stop Session"), QStringLiteral("debug.stop"), QStringLiteral("Stop"),
                             QKeySequence(Qt::SHIFT | Qt::Key_F5), &MainWindow::stopTargetWorkflow);
 
   // Time-travel Record button next to stepping group (Step Back & Rev Continue stay hidden until recording is active).
-  auto* recBtn = new QPushButton(tr("⏺ Rec"), toolbar);
+  auto* recBtn = new QPushButton(tr("Rec"), toolbar);
   recBtn->setObjectName(QStringLiteral("toolbarRecordHistoryBtn"));
   recBtn->setCheckable(true);
   auto* sbBtn = new QPushButton(tr("↶ Back"), toolbar);
@@ -398,9 +398,9 @@ void MainWindow::setupToolbar() {
   searchEverywhereBtn->setObjectName(QStringLiteral("toolbarSearchEverywhereBtn"));
   searchEverywhereBtn->setIcon(makeSearchMagnifierIcon());
   searchEverywhereBtn->setIconSize(QSize(16, 16));
-  searchEverywhereBtn->setMinimumSize(30, 24);
-  searchEverywhereBtn->setFixedSize(30, 26);
-  searchEverywhereBtn->setStyleSheet(QStringLiteral("QPushButton#toolbarSearchEverywhereBtn { min-width: 28px; min-height: 24px; padding: 2px 4px; }"));
+  searchEverywhereBtn->setMinimumSize(26, 24);
+  searchEverywhereBtn->setFixedSize(26, 26);
+  searchEverywhereBtn->setStyleSheet(QStringLiteral("QPushButton#toolbarSearchEverywhereBtn { min-width: 24px; min-height: 24px; padding: 1px 2px; }"));
   searchEverywhereBtn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   searchEverywhereBtn->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P)"));
   connect(searchEverywhereBtn, &QPushButton::clicked, this, [this]() { openSearchEverywhere(0); });
@@ -417,7 +417,7 @@ void MainWindow::setupToolbar() {
 
   // Mount one-click Workspace Perspective Switcher (SOURCE | DEBUG | BINARY | MPI) before initial toolbar build.
   const QString pStyle = QStringLiteral(
-      "QPushButton { background: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 0px 3px; margin: 0px; min-width: 0px; font-size: 7.5pt; font-weight: 700; min-height: 20px; max-height: 20px; }"
+      "QPushButton { background: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 0px 2px; margin: 0px; min-width: 0px; font-size: 7.5pt; font-weight: 700; min-height: 20px; max-height: 20px; }"
       " QPushButton:hover { background: %4; color: %5; border-color: %6; }"
       " QPushButton:checked { background: %6; color: %7; border: 1px solid %6; }")
                              .arg(lpPal.headerHex, lpPal.mutedTextHex, lpPal.borderHex, lpPal.hoverHex,
@@ -518,7 +518,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
       }
     }
   };
-  for (QAction* a : {m_targetSelectorAct, m_launchOptionsAct, m_rankCountAct, m_buildSplitAct,
+  for (QAction* a : {m_targetSelectorAct, m_launchConfigSelectorAct, m_launchOptionsAct, m_rankCountAct, m_buildSplitAct,
                      m_executionScopeAction, m_pauseAllTbAct, m_recordHistoryAct, m_stepBackTbAct,
                      m_revContinueTbAct, m_navBackTbAct, m_navForwardTbAct, m_searchEverywhereAct,
                      m_seekBarTbAct}) {
@@ -539,7 +539,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     registry.insert(id, ToolbarActionEntry{id, true, std::move(fn)});
   };
 
-  regSingle(QStringLiteral("target_selector"), [&](QToolBar*) { showAndAddWa(m_targetSelectorAct); });
+  regSingle(QStringLiteral("target_selector"), [&](QToolBar*) { showAndAddWa(m_targetSelectorAct); showAndAddWa(m_launchConfigSelectorAct); });
   regSingle(QStringLiteral("config_menu"), [&](QToolBar*) { showAndAddWa(m_launchOptionsAct); });
   regSingle(QStringLiteral("rank_spin"), [&](QToolBar*) { showAndAddWa(m_rankCountAct); });
   regSingle(QStringLiteral("build"), [&](QToolBar*) { showAndAddWa(m_buildSplitAct); });

@@ -12,6 +12,8 @@ Application-wide persistence, theming, keyboard chord routing, offline documenta
   - Global `~/.config/gridlock/config.toml` bootstrap (`XDG_CONFIG_HOME` / `GRIDLOCK_TEST_CONFIG_DIR`), legacy migration, `saveGlobalConfig()`, toolchain paths, syntax colors, `[ui]` monitor routing, and `TerminalSettings`.
 - `ConfigManagerWorkspace.cpp` (`481`):
   - Per-workspace `.gridlock/workspace.toml` and `.gridlock/settings.toml` persistence (`ProjectSettings`, target-scoped `programArgs`/`setProgramArgs` via `[project.target_args]` and in-memory map without global `QSettings` leakage, breakpoints, `BreakpointConfig`), workspace-scoped engine/theme/disassembly/telemetry overrides, and `Recent Sessions`.
+- `LaunchConfigManager.hpp`, `LaunchConfigManager.cpp`:
+  - Per-workspace named Run/Debug `[[launch_config]]` persistence in `.gridlock/settings.toml` (target binary, args, working directory, `KEY=VALUE` env map, MPI ranks/args, build profile) with legacy `ProjectSettings` migration and active config synchronization.
 - `ThemeManager.hpp` (`122`), `ThemeManager.cpp` (`204`), `ThemePalettes.hpp` (`30`), `ThemePalettes.cpp` (`388`):
   - `ThemeManager` singleton managing runtime `QtAdvancedStylesheet` switching, `QApplication` palette/stylesheet application, font sizing, and `themeChanged` broadcasts; `ThemePalettes` owns static built-in theme palettes, theme metadata, and workstation chrome QSS overlay templates.
 - `ShortcutManager.hpp` (`99`), `ShortcutManager.cpp`:

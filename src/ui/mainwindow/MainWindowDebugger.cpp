@@ -179,6 +179,8 @@ void MainWindow::rebuildDynamicSourceLineMap() {
             a->setObjectName(obj);
             if (!ks.isEmpty()) a->setShortcut(ks);
         };
+        addDbgAct(tr("Run without Debugger"), QStringLiteral("actionRunWithoutDebugger"), QKeySequence(Qt::CTRL | Qt::Key_F5), [this]() { (void)runTargetWithoutDebuggerWorkflow(); });
+        addDbgAct(tr("Run / Debug Configurations..."), QStringLiteral("actionLaunchConfigurations"), QKeySequence(), [this]() { openLaunchConfigurationsDialog(); });
         addDbgAct(QStringLiteral("Step Over Instruction (nexti)"), QStringLiteral("actionNextInstruction"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), [this]() { nextInstructionWorkflow(); });
         addDbgAct(QStringLiteral("Run to Cursor"), QStringLiteral("actionRunToCursor"), QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); });
         addDbgAct(QStringLiteral("Set Next Statement / Jump..."), QStringLiteral("actionJumpToLine"), QKeySequence(), [this]() {
@@ -512,6 +514,7 @@ bool MainWindow::continueExecutionWorkflow() {
 
 /** @brief Terminates the active debugging session, reaps child ranks, and restores static ELF inspection. */
 void MainWindow::stopTargetWorkflow() {
+    stopNonDebugRunProcess();
     m_debugSessionActive = false; m_remoteAttachSession = false; m_rankLoopCounter.clear();
     if (!m_attachingSlurmJob && m_hpcBackend) {
         if (auto* slurm = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_hpcBackend); slurm && slurm->isJobActive()) {

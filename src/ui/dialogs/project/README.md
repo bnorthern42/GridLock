@@ -8,7 +8,11 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, target binar
   - Single-screen split-pane `New Project` dialog (`Ctrl+Shift+N` / `File -> New Project...`) backed by `ProjectScaffolder` and `detectHostToolchain()`.
   - Left template rail (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `Import Existing Source Tree`, `Existing Binary / Slurm Target`) paired with live `<BaseLocation>/<ProjectName>` synthesis, build-system selection (`CMake`, `Meson`, `Makefile`, `Single-File`), collapsible MPI topology/binding drawer, generated-file preview, and real-time inline validation.
 - `ProjectSettingsDialog.hpp`, `ProjectSettingsDialog.cpp`:
-  - Configures executable binary path, runtime arguments, MPI rank count, and working directory persisted to `.gridlock/settings.toml`.
+  - Configures executable binary path, runtime arguments, MPI rank count, working directory, and `KEY=VALUE` environment variables persisted to `.gridlock/settings.toml`.
+- `LaunchConfigDialog.hpp`, `LaunchConfigDialog.cpp`:
+  - Split-pane Run/Debug configuration editor (`LaunchConfigManager`) supporting multiple named profiles, Add/Duplicate/Remove, build profile selection, and environment variable editing.
+- `EnvVarsEditorWidget.hpp`, `EnvVarsEditorWidget.cpp`:
+  - Reusable `KEY=VALUE` environment variable table supporting Add, Remove, and multi-line paste validation.
 - `AboutDialog.hpp`, `AboutDialog.cpp`:
   - Displays runtime/compile-time Qt and C++ toolchain metadata, windowing platform, and one-click `Copy System Info`.
 - `UiShowcaseDialog.hpp`, `UiShowcaseDialog.cpp`:

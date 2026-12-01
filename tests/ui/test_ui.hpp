@@ -324,5 +324,8 @@ private slots:
 
     /** @brief Verifies C/C++ code folding, nested fold preservation, gutter chevron click, keyboard shortcuts, and auto-unfold. */
     void testCodeFoldingWorkflowAndAutoUnfold();
+
+    /** @brief Verifies LaunchConfigDialog, environment variable editor, toolbar selector, and Run without Debugger (Ctrl+F5). */
+    void testLaunchConfigDialogEnvEditorAndRunWithoutDebugger();
 };
 

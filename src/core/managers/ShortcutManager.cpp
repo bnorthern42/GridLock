@@ -95,6 +95,10 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        QStringLiteral("Stop Session"), QKeySequence(Qt::SHIFT | Qt::Key_F5),
                        [this, invokeHook]() { invokeHook(m_hostHooks.stopSession); });
 
+  registerChordBinding(QStringLiteral("debug.run_without_debugger"), QStringLiteral("Debug"),
+                       QStringLiteral("Run without Debugger"), QKeySequence(Qt::CTRL | Qt::Key_F5),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.runWithoutDebugger); });
+
   registerChordBinding(QStringLiteral("file.new_project"), QStringLiteral("File"),
                        QStringLiteral("New Project"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N),
                        [this, invokeHook]() { invokeHook(m_hostHooks.newProject); });

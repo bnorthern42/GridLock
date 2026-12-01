@@ -137,6 +137,16 @@ public:
                                    const QString& coreFilePath, const QString& sessionName);
     /** @brief Starts the target debugging workflow, spawning configured MPI ranks and pausing at entry. */
     void startTargetWorkflow();
+    /** @brief Executes the active target or launch configuration directly via QProcess without GDB/DAP (`Ctrl+F5`). */
+    bool runTargetWithoutDebuggerWorkflow();
+    /** @brief Terminates any running non-debugger execution process cleanly. */
+    void stopNonDebugRunProcess();
+    /** @brief Returns true when a non-debugger `Ctrl+F5` run process is currently active. */
+    bool isNonDebugRunActive() const;
+    /** @brief Reloads `#toolbarLaunchConfigSelector` entries from LaunchConfigManager for the active workspace. */
+    void refreshLaunchConfigSelector();
+    /** @brief Opens the split-pane Run / Debug Configurations dialog (`LaunchConfigDialog`). */
+    void openLaunchConfigurationsDialog();
     /** @brief Steps the focused rank by one machine instruction and synchronizes all inspection views. */
     bool stepInstructionWorkflow();
     /** @brief Continues execution from current PC until the next active breakpoint or exit. */
@@ -513,7 +523,8 @@ private:
     bool m_isShuttingDown = false;
 
     // Toolbar, Execution Scope & Launch Options Controls
-    QComboBox* m_targetSelector = nullptr; QToolButton* m_launchOptionsBtn = nullptr;
+    QComboBox* createLaunchConfigSelector(QToolBar* toolbar);
+    QComboBox* m_targetSelector = nullptr; QComboBox* m_launchConfigSelector = nullptr; QToolButton* m_launchOptionsBtn = nullptr;
     QLineEdit* m_launchOptionsArgsEdit = nullptr; QLineEdit* m_launchOptionsWorkDirEdit = nullptr;
     QCheckBox* m_launchOptionsStopAtMainCheck = nullptr;
     bool m_stopAtMainOnLaunch = true, m_stopAtMainExplicit = false, m_sessionRestoredEmptyBps = false;
@@ -533,7 +544,8 @@ private:
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
     QPushButton* m_perspSourceBtn = nullptr; QPushButton* m_perspDebugBtn = nullptr;
     QPushButton* m_perspBinaryBtn = nullptr; QPushButton* m_perspMpiBtn = nullptr;
-    QAction* m_targetSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
+    QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
+    QPointer<QProcess> m_nonDebugRunProcess;
     QAction* m_buildSplitAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
     QAction* m_stepBackTbAct = nullptr; QAction* m_revContinueTbAct = nullptr;
     QAction* m_navBackTbAct = nullptr; QAction* m_navForwardTbAct = nullptr;

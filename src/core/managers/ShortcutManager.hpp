@@ -64,6 +64,7 @@ class ShortcutManager : public QObject {
     std::function<void()> unfoldBlock;
     std::function<void()> foldAll;
     std::function<void()> unfoldAll;
+    std::function<void()> runWithoutDebugger;
   };
 
   /** @brief Metadata and live binding descriptor for a customizable workstation action. */

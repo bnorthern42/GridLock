@@ -4,6 +4,7 @@
  */
 
 #include "ProjectSettingsDialog.hpp"
+#include "EnvVarsEditorWidget.hpp"
 #include "ProjectDialogStyle.hpp"
 #include "../calculator/ProgrammerCalculatorDialog.hpp"
 #include "../../utils/FileDialogHelper.hpp"
@@ -145,8 +146,8 @@ ProjectSettingsDialog::~ProjectSettingsDialog() {
 ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) {
     // Configure window title, dark-slate chrome, and spacious workstation modal geometry.
     setWindowTitle(tr("Project Settings"));
-    setMinimumSize(540, 290);
-    resize(600, 310);
+    setMinimumSize(560, 420);
+    resize(640, 470);
     setStyleSheet(workstationDialogStyleSheet());
 
     auto* rootLayout = new QVBoxLayout(this);
@@ -220,11 +221,14 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     mpiRow->addWidget(mpiArgsLbl);
     mpiRow->addWidget(m_mpiArgsEdit, 1);
 
+    m_envEditor = new EnvVarsEditorWidget(card);
+
     // Mount labelled form rows for each configurable execution parameter.
     form->addRow(tr("Target Binary:"), targetRow);
     form->addRow(tr("Program Arguments:"), m_binaryArguments);
     form->addRow(tr("Working Directory:"), wdRow);
     form->addRow(tr("MPI Ranks (-np):"), mpiRow);
+    form->addRow(tr("Environment Variables:"), m_envEditor);
     rootLayout->addWidget(card, 1);
 
     // Programmer's Calculator default configuration card (width, signed mode, and inline launcher).
@@ -374,6 +378,9 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     const int initRanks = ps.mpiRanks > 0 ? ps.mpiRanks : (parentRankSpin ? parentRankSpin->value() : cfg.defaultRanks());
     m_mpiRanksSpin->setValue(qMax(1, initRanks));
     m_mpiArgsEdit->setText(ps.mpiArgs);
+    if (m_envEditor) {
+        m_envEditor->setSerializedEnvironment(QString::fromStdString(ps.environmentVariables));
+    }
 
     // Wire workspace-aware executable picker to target combo box.
     connect(m_targetBrowseBtn, &QPushButton::clicked, this, [this, wsRoot]() {
@@ -425,6 +432,9 @@ void ProjectSettingsDialog::accept() {
     ps.workingDirectory = wd.toStdString();
     ps.mpiRanks = m_mpiRanksSpin->value();
     ps.mpiArgs = m_mpiArgsEdit->text().trimmed();
+    if (m_envEditor) {
+        ps.environmentVariables = m_envEditor->serializedEnvironment().toStdString();
+    }
     cfg.saveProjectSettings(ps);
     if (!chosenTarget.isEmpty()) cfg.setProgramArgs(chosenTarget, ps.targetArguments);
 

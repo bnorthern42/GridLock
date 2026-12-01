@@ -597,6 +597,8 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     struct ActSpec { QString title; QString sub; QString badge; std::function<void()> cb; };
     for (const auto& a : {ActSpec{QStringLiteral("Debug: Attach to Process..."), QStringLiteral("Attach GDB or LLDB-DAP to running /proc PIDs"), QStringLiteral("Ctrl+Alt+P"), [mainWindow]() { mainWindow->attachToProcessWorkflow(); }},
                           ActSpec{QStringLiteral("Debug: Run / Launch Target"), QStringLiteral("Compile and start configured MPI session"), QStringLiteral("F5"), [mainWindow]() { mainWindow->startTargetWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Run without Debugger"), QStringLiteral("Execute active target directly without GDB/DAP"), QStringLiteral("Ctrl+F5"), [mainWindow]() { mainWindow->runTargetWithoutDebuggerWorkflow(); }},
+                          ActSpec{QStringLiteral("Project: Run / Debug Configurations..."), QStringLiteral("Manage named launch configurations and environment variables"), QString(), [mainWindow]() { mainWindow->openLaunchConfigurationsDialog(); }},
                           ActSpec{QStringLiteral("Debug: Continue Execution"), QStringLiteral("Resume execution on %1").arg(sd), QStringLiteral("F5"), [mainWindow]() { mainWindow->continueExecutionWorkflow(); }},
                           ActSpec{QStringLiteral("Debug: Step Over"), QStringLiteral("Step over source line on %1").arg(sd), QStringLiteral("F10"), [mainWindow]() { mainWindow->stepOverWorkflow(); }},
                           ActSpec{QStringLiteral("Debug: Step Into"), QStringLiteral("Step into called function on %1").arg(sd), QStringLiteral("F11"), [mainWindow]() { mainWindow->stepIntoWorkflow(); }},

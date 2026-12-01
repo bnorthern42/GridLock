@@ -13,13 +13,16 @@
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/gdb/GdbMiParser.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/LaunchConfigManager.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../dialogs/debugger/CheckpointDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
+#include "../dialogs/project/LaunchConfigDialog.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -34,14 +37,22 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QSplitter>
+#include <QStandardPaths>
+#include <QTabWidget>
+#include <QToolBar>
 
 namespace gridlock::ui {
 
@@ -652,6 +663,7 @@ void MainWindow::syncTabBreakpointMetadata(SourceCodeView* view) const {
 
 /** @brief Safely shuts down live coordinators and disconnects signals before Qt destroys child docks. */
 MainWindow::~MainWindow() {
+    stopNonDebugRunProcess();
     if (!m_isShuttingDown) shutdownActiveSessionSync();
     m_isClosing = true;
     if (m_activeCompileProcess) {

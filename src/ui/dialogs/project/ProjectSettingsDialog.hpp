@@ -19,6 +19,8 @@
 
 namespace gridlock::ui {
 
+class EnvVarsEditorWidget;
+
 /**
  * @class ProjectSettingsDialog
  * @brief Form dialog for managing active project execution parameters and developer tool defaults.
@@ -47,6 +49,7 @@ private:
     QPushButton* m_workingDirBrowseBtn{nullptr}; ///< Browse button opening workspace-aware directory picker.
     QSpinBox* m_mpiRanksSpin{nullptr};           ///< Spinbox for workspace MPI rank count (-np).
     QLineEdit* m_mpiArgsEdit{nullptr};           ///< Input field for extra mpirun / mpiexec flags.
+    EnvVarsEditorWidget* m_envEditor{nullptr};   ///< Reusable KEY=VALUE environment variables editor.
     QComboBox* m_calcWidthCombo{nullptr};        ///< Default Programmer's Calculator word width selector (64/32/16/8-bit).
     QCheckBox* m_calcSignedCheck{nullptr};       ///< Default Programmer's Calculator signed decimal display toggle.
     QPushButton* m_openCalcBtn{nullptr};         ///< Inline launcher button opening the floating Programmer's Calculator.

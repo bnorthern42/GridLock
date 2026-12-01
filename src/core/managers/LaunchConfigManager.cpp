@@ -1,0 +1,302 @@
+/**
+ * @file LaunchConfigManager.cpp
+ * @brief Implementation of named `[[launch_config]]` TOML persistence and legacy ProjectSettings migration.
+ */
+
+#include "LaunchConfigManager.hpp"
+
+#include <algorithm>
+#include <sstream>
+
+#include <QDir>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSaveFile>
+
+#include <toml++/toml.hpp>
+#include "ConfigManager.hpp"
+
+namespace gridlock::core {
+namespace {
+
+QString settingsFilePathForWorkspace(const QString& workspacePath) {
+  return QDir(workspacePath).filePath(QStringLiteral(".gridlock/settings.toml"));
+}
+
+bool loadTomlTablePreserveUnknown(const QString& filePath, toml::table& outTbl) {
+  if (!QFileInfo::exists(filePath)) return true;
+  try {
+    outTbl = toml::parse_file(filePath.toStdString());
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+bool writeTomlAtomically(const QString& filePath, const toml::table& tbl) {
+  std::ostringstream oss;
+  oss << tbl << "\n";
+  const QByteArray payload = QByteArray::fromStdString(oss.str());
+  QSaveFile sf(filePath);
+  return sf.open(QIODevice::WriteOnly | QIODevice::Text) &&
+         sf.write(payload) == payload.size() &&
+         sf.commit();
+}
+
+QString sanitizeConfigId(const QString& rawId, const QString& fallbackName, int index) {
+  QString base = rawId.trimmed().isEmpty() ? fallbackName.trimmed() : rawId.trimmed();
+  base.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]+")), QStringLiteral("_"));
+  base.remove(QRegularExpression(QStringLiteral("^_+|_+$")));
+  if (base.isEmpty()) base = QStringLiteral("config_%1").arg(index + 1);
+  return base.toLower();
+}
+
+QString unquoteEnvValue(QString val) {
+  val = val.trimmed();
+  if (val.size() >= 2) {
+    const QChar first = val.front();
+    const QChar last = val.back();
+    if ((first == QLatin1Char('"') && last == QLatin1Char('"')) ||
+        (first == QLatin1Char('\'') && last == QLatin1Char('\''))) {
+      val = val.mid(1, val.size() - 2);
+      if (first == QLatin1Char('"')) {
+        val.replace(QStringLiteral("\\\""), QStringLiteral("\""));
+        val.replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
+      }
+    }
+  }
+  return val;
+}
+
+}  // namespace
+
+QString LaunchConfiguration::serializedEnvironment() const {
+  return LaunchConfigManager::serializeEnvironmentMap(environmentMap);
+}
+
+LaunchConfigManager& LaunchConfigManager::instance() {
+  static LaunchConfigManager s_instance;
+  return s_instance;
+}
+
+QMap<QString, QString> LaunchConfigManager::parseEnvironmentLines(const QString& raw) {
+  QMap<QString, QString> out;
+  const QStringList lines = raw.split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
+  for (const QString& rawLine : lines) {
+    const QString line = rawLine.trimmed();
+    if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
+    const int eqIdx = static_cast<int>(line.indexOf(QLatin1Char('=')));
+    if (eqIdx <= 0) continue;
+    const QString key = line.left(eqIdx).trimmed();
+    if (key.isEmpty()) continue;
+    const QString val = unquoteEnvValue(line.mid(eqIdx + 1));
+    out.insert(key, val);
+  }
+  return out;
+}
+
+QString LaunchConfigManager::serializeEnvironmentMap(const QMap<QString, QString>& envMap) {
+  QStringList lines;
+  lines.reserve(envMap.size());
+  for (auto it = envMap.constBegin(); it != envMap.constEnd(); ++it) {
+    const QString key = it.key().trimmed();
+    if (key.isEmpty()) continue;
+    lines.append(QStringLiteral("%1=%2").arg(key, it.value()));
+  }
+  return lines.join(QLatin1Char('\n'));
+}
+
+QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& workspacePath) const {
+  QList<LaunchConfiguration> out;
+  const QString wsClean = workspacePath.trimmed();
+  if (!wsClean.isEmpty()) {
+    const QString settingsFile = settingsFilePathForWorkspace(wsClean);
+    toml::table tbl;
+    if (loadTomlTablePreserveUnknown(settingsFile, tbl)) {
+      if (auto* arr = tbl["launch_config"].as_array()) {
+        int idx = 0;
+        for (const auto& elem : *arr) {
+          const auto* entry = elem.as_table();
+          if (!entry) continue;
+          LaunchConfiguration cfg;
+          cfg.name = QString::fromStdString((*entry)["name"].value_or(""));
+          cfg.id = sanitizeConfigId(QString::fromStdString((*entry)["id"].value_or("")), cfg.name, idx);
+          if (cfg.name.trimmed().isEmpty()) cfg.name = cfg.id;
+          cfg.targetBinary = QString::fromStdString((*entry)["targetBinary"].value_or(""));
+          cfg.programArgs = QString::fromStdString((*entry)["programArgs"].value_or(""));
+          cfg.workingDirectory = QString::fromStdString((*entry)["workingDirectory"].value_or(""));
+          cfg.mpiRanks = std::max(1, (*entry)["mpiRanks"].value_or(1));
+          cfg.mpiArgs = QString::fromStdString((*entry)["mpiArgs"].value_or(""));
+          cfg.buildProfile = QString::fromStdString((*entry)["buildProfile"].value_or("Debug"));
+          if (cfg.buildProfile.trimmed().isEmpty()) cfg.buildProfile = QStringLiteral("Debug");
+          if (const auto* envTbl = (*entry)["env"].as_table()) {
+            for (const auto& [k, v] : *envTbl) {
+              if (v.is_string()) {
+                cfg.environmentMap.insert(QString::fromStdString(std::string(k.str())),
+                                          QString::fromStdString(v.as_string()->get()));
+              }
+            }
+          } else if (auto envStr = (*entry)["environmentVariables"].value<std::string>()) {
+            cfg.environmentMap = parseEnvironmentLines(QString::fromStdString(*envStr));
+          }
+          out.append(std::move(cfg));
+          ++idx;
+        }
+      }
+    }
+  }
+
+  if (out.isEmpty()) {
+    const auto ps = ConfigManager::instance().loadProjectSettings();
+    LaunchConfiguration defCfg;
+    defCfg.id = QStringLiteral("default");
+    defCfg.name = ps.projectName.trimmed().isEmpty()
+                      ? QStringLiteral("Default Target")
+                      : ps.projectName.trimmed();
+    defCfg.targetBinary = QString::fromStdString(ps.targetBinary).trimmed();
+    defCfg.programArgs = !ps.targetArguments.isEmpty()
+                             ? ps.targetArguments
+                             : QString::fromStdString(ps.programArguments);
+    defCfg.workingDirectory = QString::fromStdString(ps.workingDirectory).trimmed();
+    if (defCfg.workingDirectory.isEmpty()) defCfg.workingDirectory = wsClean;
+    defCfg.environmentMap = parseEnvironmentLines(QString::fromStdString(ps.environmentVariables));
+    defCfg.mpiRanks = std::max(1, ps.mpiRanks);
+    defCfg.mpiArgs = ps.mpiArgs;
+    defCfg.buildProfile = QStringLiteral("Debug");
+    out.append(std::move(defCfg));
+  }
+  return out;
+}
+
+bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
+                                           const QList<LaunchConfiguration>& configs,
+                                           const QString& activeId) const {
+  const QString wsClean = workspacePath.trimmed();
+  if (wsClean.isEmpty() || configs.isEmpty()) return false;
+
+  QDir dir(wsClean);
+  QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
+  const QString settingsFile = settingsFilePathForWorkspace(wsClean);
+
+  toml::table tbl;
+  if (!loadTomlTablePreserveUnknown(settingsFile, tbl)) return false;
+
+  toml::array cfgArr;
+  QList<LaunchConfiguration> normalized;
+  normalized.reserve(configs.size());
+  for (int i = 0; i < configs.size(); ++i) {
+    LaunchConfiguration cfg = configs.at(i);
+    cfg.name = cfg.name.trimmed().isEmpty() ? QStringLiteral("Config %1").arg(i + 1) : cfg.name.trimmed();
+    cfg.id = sanitizeConfigId(cfg.id, cfg.name, i);
+    cfg.mpiRanks = std::max(1, cfg.mpiRanks);
+    if (cfg.buildProfile.trimmed().isEmpty()) cfg.buildProfile = QStringLiteral("Debug");
+
+    toml::table entry;
+    entry.insert("id", cfg.id.toStdString());
+    entry.insert("name", cfg.name.toStdString());
+    entry.insert("targetBinary", cfg.targetBinary.trimmed().toStdString());
+    entry.insert("programArgs", cfg.programArgs.trimmed().toStdString());
+    entry.insert("workingDirectory", cfg.workingDirectory.trimmed().toStdString());
+    entry.insert("mpiRanks", cfg.mpiRanks);
+    entry.insert("mpiArgs", cfg.mpiArgs.trimmed().toStdString());
+    entry.insert("buildProfile", cfg.buildProfile.trimmed().toStdString());
+
+    toml::table envTbl;
+    for (auto it = cfg.environmentMap.constBegin(); it != cfg.environmentMap.constEnd(); ++it) {
+      const QString key = it.key().trimmed();
+      if (!key.isEmpty()) envTbl.insert(key.toStdString(), it.value().toStdString());
+    }
+    entry.insert("env", std::move(envTbl));
+    cfgArr.push_back(std::move(entry));
+    normalized.append(std::move(cfg));
+  }
+  tbl.insert_or_assign("launch_config", std::move(cfgArr));
+
+  QString resolvedActive = activeId.trimmed();
+  bool activeFound = false;
+  for (const auto& c : normalized) {
+    if (c.id == resolvedActive) {
+      activeFound = true;
+      break;
+    }
+  }
+  if (!activeFound) resolvedActive = normalized.first().id;
+
+  toml::table projTbl;
+  if (auto* existing = tbl["project"].as_table()) projTbl = *existing;
+  projTbl.insert_or_assign("activeLaunchConfigId", resolvedActive.toStdString());
+  tbl.insert_or_assign("project", std::move(projTbl));
+
+  if (!writeTomlAtomically(settingsFile, tbl)) return false;
+
+  for (const auto& c : normalized) {
+    if (c.id == resolvedActive) {
+      syncProjectSettingsFromConfig(wsClean, c);
+      break;
+    }
+  }
+  return true;
+}
+
+QString LaunchConfigManager::activeConfigId(const QString& workspacePath) const {
+  const QString wsClean = workspacePath.trimmed();
+  if (wsClean.isEmpty()) return QStringLiteral("default");
+  toml::table tbl;
+  if (loadTomlTablePreserveUnknown(settingsFilePathForWorkspace(wsClean), tbl)) {
+    if (const auto* proj = tbl["project"].as_table()) {
+      const QString id = QString::fromStdString((*proj)["activeLaunchConfigId"].value_or("")).trimmed();
+      if (!id.isEmpty()) return id;
+    }
+  }
+  const auto all = loadForWorkspace(wsClean);
+  return all.isEmpty() ? QStringLiteral("default") : all.first().id;
+}
+
+bool LaunchConfigManager::setActiveConfigId(const QString& workspacePath, const QString& configId) const {
+  const QString wsClean = workspacePath.trimmed();
+  if (wsClean.isEmpty() || configId.trimmed().isEmpty()) return false;
+  const QList<LaunchConfiguration> all = loadForWorkspace(wsClean);
+  for (const auto& c : all) {
+    if (c.id == configId.trimmed()) {
+      return saveForWorkspace(wsClean, all, c.id);
+    }
+  }
+  return false;
+}
+
+LaunchConfiguration LaunchConfigManager::activeConfig(const QString& workspacePath) const {
+  const QList<LaunchConfiguration> all = loadForWorkspace(workspacePath);
+  if (all.isEmpty()) return {};
+  const QString id = activeConfigId(workspacePath);
+  for (const auto& c : all) {
+    if (c.id == id) return c;
+  }
+  return all.first();
+}
+
+void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspacePath,
+                                                        const LaunchConfiguration& cfg) const {
+  auto& cm = ConfigManager::instance();
+  const QString prevWs = cm.workspacePath();
+  if (!workspacePath.isEmpty() && prevWs != workspacePath) {
+    cm.setWorkspace(workspacePath);
+  }
+  auto ps = cm.loadProjectSettings();
+  ps.targetBinary = cfg.targetBinary.trimmed().toStdString();
+  ps.targetArguments = cfg.programArgs.trimmed();
+  ps.programArguments = ps.targetArguments.toStdString();
+  ps.workingDirectory = cfg.workingDirectory.trimmed().toStdString();
+  ps.environmentVariables = cfg.serializedEnvironment().toStdString();
+  ps.mpiRanks = std::max(1, cfg.mpiRanks);
+  ps.mpiArgs = cfg.mpiArgs.trimmed();
+  cm.saveProjectSettings(ps);
+  if (!cfg.targetBinary.trimmed().isEmpty()) {
+    cm.setProgramArgs(cfg.targetBinary, ps.targetArguments);
+  }
+  auto ds = cm.debuggerSettings();
+  ds.defaultRanks = ps.mpiRanks;
+  ds.mpiArgs = ps.mpiArgs;
+  cm.saveDebuggerSettings(ds);
+}
+
+}  // namespace gridlock::core

@@ -214,6 +214,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         hooks.stepInto = [self]() { if (self) self->stepIntoWorkflow(); };
         hooks.stepOut = [self]() { if (self) self->stepOutWorkflow(); };
         hooks.stopSession = [self]() { if (self) self->stopTargetWorkflow(); };
+        hooks.runWithoutDebugger = [self]() { if (self) (void)self->runTargetWithoutDebuggerWorkflow(); };
         hooks.newProject = [self]() { if (self) self->openNewProjectWizard(); };
         hooks.switchHeaderSource = [self]() {
             if (self && self->editorTabManager()) self->editorTabManager()->switchHeaderSource();
