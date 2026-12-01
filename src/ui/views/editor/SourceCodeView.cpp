@@ -54,11 +54,14 @@ SourceCodeView::SourceCodeView(QWidget* parent) : QPlainTextEdit(parent) {
     connect(m_lspSyncTimer, &QTimer::timeout, this, &SourceCodeView::syncLspDocument);
     m_gitDiffTimer = new QTimer(this); m_gitDiffTimer->setSingleShot(true);
     connect(m_gitDiffTimer, &QTimer::timeout, this, &SourceCodeView::refreshGitDiffGutter);
+    m_foldRefreshTimer = new QTimer(this); m_foldRefreshTimer->setSingleShot(true);
+    connect(m_foldRefreshTimer, &QTimer::timeout, this, &SourceCodeView::refreshFoldRegions);
     m_completionTimer = new QTimer(this); m_completionTimer->setSingleShot(true);
     connect(m_completionTimer, &QTimer::timeout, this, [this]() {
         const QTextCursor cur = textCursor(); triggerCompletionPopupAtCursor(cur.block().text().left(cur.positionInBlock()), cur.blockNumber() + 1);
     });
     connect(document(), &QTextDocument::contentsChanged, this, [this]() {
+        if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
         if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
     });
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::diagnosticsPublished,
@@ -107,7 +110,10 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
         setDiagnostics(core::ClangdLspClient::instance().cachedDiagnosticsForFile(m_currentFilePath));
         if (!toPlainText().trimmed().isEmpty()) syncLspDocument();
     }
-    if (!plainData) refreshGitDiffGutter();
+    if (!plainData) {
+        refreshGitDiffGutter();
+        refreshFoldRegions();
+    }
 }
 
 void SourceCodeView::syncLspDocument() {
@@ -119,7 +125,7 @@ void SourceCodeView::syncLspDocument() {
 int SourceCodeView::lineNumberAreaWidth() const {
     int digits = 3, maxBlocks = std::max(1, blockCount());
     while (maxBlocks >= 1000) { maxBlocks /= 10; ++digits; }
-    return std::max(48, gutterIconLaneWidth() + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + 18);
+    return std::max(60, gutterIconLaneWidth() + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + gutterFoldLaneWidth() + 14);
 }
 
 QColor SourceCodeView::colorForRankBreakpoint(int rankFilter) {
@@ -521,8 +527,34 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
             const QColor numColor = (lineOneBased == m_executionLine) ? QColor("#4ec9b0") : isHovered ? QColor("#61afef") : m_breakpoints.contains(lineOneBased) ? bpColor : QColor("#6b7280");
             painter.setPen(numColor);
-            const int numLeft = iconLaneW + 2, numWidth = std::max(12, gutterW - numLeft - 8);
+            const int foldLaneW = gutterFoldLaneWidth();
+            const int numLeft = iconLaneW + 2, numWidth = std::max(12, gutterW - numLeft - foldLaneW - 6);
             painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
+
+            if (isFoldableLine(lineOneBased)) {
+                painter.save();
+                const auto pal = core::ThemeManager::activePalette();
+                const bool folded = isLineFolded(lineOneBased);
+                const qreal fcx = gutterW - (foldLaneW * 0.5) - 3.5;
+                const qreal fcy = top + (rowH * 0.5);
+                QPainterPath foldChev;
+                if (folded) {
+                    foldChev.moveTo(fcx - 2.5, fcy - 3.8);
+                    foldChev.lineTo(fcx + 3.0, fcy);
+                    foldChev.lineTo(fcx - 2.5, fcy + 3.8);
+                    foldChev.closeSubpath();
+                } else {
+                    foldChev.moveTo(fcx - 3.8, fcy - 2.2);
+                    foldChev.lineTo(fcx + 3.8, fcy - 2.2);
+                    foldChev.lineTo(fcx, fcy + 3.0);
+                    foldChev.closeSubpath();
+                }
+                const QColor chevColor((folded || isHovered) ? pal.accentHex : pal.mutedTextHex);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(chevColor);
+                painter.drawPath(foldChev);
+                painter.restore();
+            }
 
             const GitLineState gitState = gitLineState(lineOneBased);
             if (gitState == GitLineState::Added) painter.fillRect(QRect(gutterW - 4, top, 3, rowH), QColor("#9ece6a"));

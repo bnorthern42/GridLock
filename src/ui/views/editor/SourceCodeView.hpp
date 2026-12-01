@@ -19,6 +19,7 @@
 #include <QVector>
 #include <atomic>
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/utils/SourceCodeFoldEngine.hpp"
 #include "EditorSyntaxHighlighter.hpp"
 #include "SourceCodeTypes.hpp"
 
@@ -125,6 +126,45 @@ public:
      * @return Icon lane width in pixels (20px).
      */
     int gutterIconLaneWidth() const { return 20; }
+
+    /** @brief Width of the right fold-chevron gutter lane in pixels (14px). */
+    int gutterFoldLaneWidth() const { return 14; }
+
+    /** @brief Recomputes foldable code regions from the current document buffer (skipped in large-file mode). */
+    void refreshFoldRegions();
+
+    /** @brief Returns all currently detected 1-based foldable code regions. */
+    QVector<core::utils::FoldRegion> foldRegions() const { return m_foldRegions; }
+
+    /** @brief Returns true when @p lineOneBased is the header line of a foldable block. */
+    bool isFoldableLine(int lineOneBased) const;
+
+    /** @brief Returns true when @p lineOneBased is currently collapsed. */
+    bool isLineFolded(int lineOneBased) const;
+
+    /** @brief Folds the block starting at or innermost enclosing @p lineOneBased. */
+    bool foldBlockAtLine(int lineOneBased);
+
+    /** @brief Unfolds the collapsed block starting at or innermost enclosing @p lineOneBased. */
+    bool unfoldBlockAtLine(int lineOneBased);
+
+    /** @brief Toggles the fold state at @p lineOneBased. */
+    bool toggleFoldAtLine(int lineOneBased);
+
+    /** @brief Collapses all detected foldable code regions in the document. */
+    void foldAll();
+
+    /** @brief Expands all collapsed code regions in the document. */
+    void unfoldAll();
+
+    /** @brief Expands any collapsed fold regions enclosing @p lineOneBased so the line is visible. */
+    void unfoldEnclosingLine(int lineOneBased);
+
+    /** @brief Unfolds enclosing regions and moves the active debugger execution line to @p lineOneBased. */
+    void setExecutionLine(int lineOneBased);
+
+    /** @brief Unfolds enclosing regions and moves the editor cursor to @p lineOneBased. */
+    void goToLine(int lineOneBased);
 
     /**
      * @brief Returns the total pixel width of the two-lane left gutter (icon lane + right-aligned line numbers).
@@ -622,6 +662,10 @@ private:
 
     /** @brief Resolves the 1-based source line at gutter pixel coordinate @p y (`-1` if none). */
     int gutterLineAtY(int y, int* outTop = nullptr, int* outBottom = nullptr) const;
+    /** @brief Reapplies QTextBlock visibility for all currently collapsed fold regions. */
+    void applyFoldVisibility();
+    /** @brief Returns true when gutter x-coordinate @p gutterX falls inside the fold-chevron lane. */
+    bool isInFoldLane(int gutterX) const;
 
     LineNumberArea* m_lineNumberArea = nullptr;
     EditorSyntaxHighlighter* m_highlighter = nullptr;
@@ -634,6 +678,10 @@ private:
     QHash<int, GitLineState> m_gitLineStates;
     QVector<core::utils::LspDiagnostic> m_diagnostics;
     QVector<PluginLineAnnotation> m_pluginAnnotations;
+    QVector<core::utils::FoldRegion> m_foldRegions;
+    QHash<int, int> m_foldRegionEndByStart;
+    QSet<int> m_foldedStartLines;
+    QTimer* m_foldRefreshTimer = nullptr;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
     QMap<QString, QString> m_inlineVarValues;

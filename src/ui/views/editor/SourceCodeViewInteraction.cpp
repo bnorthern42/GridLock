@@ -229,6 +229,11 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
     if (!event || (event->button() != Qt::LeftButton && event->button() != Qt::RightButton)) return;
     event->accept(); int top = 0, bottom = 0; const int lineNum = gutterLineAtY(event->pos().y(), &top, &bottom);
     if (lineNum <= 0) return;
+    if (event->button() == Qt::LeftButton && isInFoldLane(event->pos().x()) && isFoldableLine(lineNum)) {
+        toggleFoldAtLine(lineNum);
+        m_lineNumberArea->update();
+        return;
+    }
     if (event->button() == Qt::RightButton && (event->modifiers() & Qt::ShiftModifier)) {
         std::unique_ptr<QMenu> gMenu(createBreakpointContextMenuAtLine(lineNum, this));
         gMenu->exec(m_lineNumberArea->mapToGlobal(event->pos())); return;
@@ -272,12 +277,14 @@ void SourceCodeView::lineNumberAreaMouseMoveEvent(QMouseEvent* event) {
 }
 
 void SourceCodeView::setExecutionLineOnly(int lineOneBased) {
+    if (lineOneBased > 0) unfoldEnclosingLine(lineOneBased);
     m_executionLine = (lineOneBased > 0) ? lineOneBased : -1;
     highlightCurrentLine(); if (m_lineNumberArea) m_lineNumberArea->update();
 }
 
 void SourceCodeView::highlightExecutionLine(int lineOneBased) {
     if (lineOneBased <= 0) { setExecutionLineOnly(-1); return; }
+    unfoldEnclosingLine(lineOneBased);
     m_executionLine = lineOneBased;
     if (QTextBlock block = document()->findBlockByNumber(lineOneBased - 1); block.isValid()) { setTextCursor(QTextCursor(block)); ensureCursorVisible(); centerCursor(); }
     highlightCurrentLine(); if (m_lineNumberArea) m_lineNumberArea->update();
@@ -308,6 +315,7 @@ void SourceCodeView::setSourceCode(const QString& code, int activeLine) {
         QPlainTextEdit::setPlainText(code);
         document()->setModified(false);
     }
+    refreshFoldRegions();
     m_executionLine = (activeLine > 0) ? activeLine : -1;
     if (activeLine > 0) {
         if (QTextBlock block = document()->findBlockByNumber(activeLine - 1); block.isValid()) {
@@ -413,8 +421,10 @@ void SourceCodeView::paintEvent(QPaintEvent* event) {
         }
     }
     const bool drawGhostVars = !m_inlineVarValues.isEmpty() && gridlock::core::ConfigManager::instance().inlineVariableValuesEnabled();
-    if (!drawGhostVars && m_pluginAnnotations.isEmpty()) return;
+    const bool drawFoldEllipsis = !m_foldedStartLines.isEmpty();
+    if (!drawGhostVars && m_pluginAnnotations.isEmpty() && !drawFoldEllipsis) return;
     QPainter painter(viewport()); painter.setRenderHint(QPainter::Antialiasing, true);
+    const auto themePal = gridlock::core::ThemeManager::activePalette();
     QFont ghostFont = font(); ghostFont.setItalic(true);
     QFont badgeFont = font(); badgeFont.setBold(true); badgeFont.setPointSize(std::max(8, font().pointSize() - 1));
     const QColor ghostColor = inlineGhostTextColor();
@@ -425,6 +435,20 @@ void SourceCodeView::paintEvent(QPaintEvent* event) {
         if (block.isVisible() && geom.bottom() >= 0) {
             const int lineOneBased = block.blockNumber() + 1;
             int curX = qRound(geom.left()) + fm.horizontalAdvance(block.text()) + 20;
+            if (drawFoldEllipsis && isLineFolded(lineOneBased) && curX < viewport()->width() - 28) {
+                painter.save();
+                const int pillW = bfm.horizontalAdvance(QStringLiteral("...")) + 10;
+                const int pillH = std::max(14, qRound(geom.height()) - 4);
+                const QRect pillRect(curX - 8, qRound(geom.top()) + (qRound(geom.height()) - pillH) / 2, pillW, pillH);
+                painter.setPen(QPen(QColor(themePal.borderHex), 1.0));
+                painter.setBrush(QColor(themePal.surfaceHex));
+                painter.drawRoundedRect(pillRect, 3.0, 3.0);
+                painter.setFont(badgeFont);
+                painter.setPen(QColor(themePal.mutedTextHex));
+                painter.drawText(pillRect, Qt::AlignCenter, QStringLiteral("..."));
+                painter.restore();
+                curX += pillW + 4;
+            }
             if (drawGhostVars) if (const QString ghost = inlineGhostTextForLine(lineOneBased); !ghost.isEmpty()) {
                 painter.setFont(ghostFont); painter.setPen(ghostColor); painter.setBrush(Qt::NoBrush);
                 painter.drawText(QRect(curX, qRound(geom.top()), viewport()->width() - curX - 4, qRound(geom.height())), Qt::AlignLeft | Qt::AlignVCenter, ghost);
@@ -586,6 +610,13 @@ void SourceCodeView::keyPressEvent(QKeyEvent* event) {
         if (event->key() == Qt::Key_Up) { m_completionPopup->selectPrevious(); event->accept(); return; }
         if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Tab) && m_completionPopup->selectCurrent()) { event->accept(); return; }
         if (event->key() == Qt::Key_Escape) { m_completionPopup->hide(); event->accept(); return; }
+    }
+    if ((event->modifiers() & Qt::ControlModifier) && (event->modifiers() & Qt::ShiftModifier)) {
+        if (event->key() == Qt::Key_BracketLeft || event->key() == Qt::Key_BraceLeft) {
+            if (foldBlockAtLine(getCurrentLineNumber())) { event->accept(); return; }
+        } else if (event->key() == Qt::Key_BracketRight || event->key() == Qt::Key_BraceRight) {
+            if (unfoldBlockAtLine(getCurrentLineNumber())) { event->accept(); return; }
+        }
     }
     if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space) {
         QTextCursor cur = textCursor(); triggerCompletionPopupAtCursor(cur.block().text().left(cur.positionInBlock()), cur.blockNumber() + 1); event->accept(); return;

@@ -297,6 +297,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 }
             }
         };
+        hooks.foldBlock = [self]() {
+            if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldBlockAtLine(sv->getCurrentLineNumber());
+        };
+        hooks.unfoldBlock = [self]() {
+            if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldBlockAtLine(sv->getCurrentLineNumber());
+        };
+        hooks.foldAll = [self]() {
+            if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldAll();
+        };
+        hooks.unfoldAll = [self]() {
+            if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldAll();
+        };
         for (QShortcut* sc : findChildren<QShortcut*>(QString(), Qt::FindDirectChildrenOnly)) {
             if (sc->key() == QKeySequence(Qt::ALT | Qt::Key_Left) || sc->key() == QKeySequence(Qt::ALT | Qt::Key_Right)) {
                 delete sc;

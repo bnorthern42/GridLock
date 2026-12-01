@@ -60,6 +60,10 @@ class ShortcutManager : public QObject {
     std::function<void()> navigateBack;
     std::function<void()> navigateForward;
     std::function<void()> workspaceSearch;
+    std::function<void()> foldBlock;
+    std::function<void()> unfoldBlock;
+    std::function<void()> foldAll;
+    std::function<void()> unfoldAll;
   };
 
   /** @brief Metadata and live binding descriptor for a customizable workstation action. */

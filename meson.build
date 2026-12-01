@@ -85,6 +85,7 @@ core_src_files = [
   'src/core/binary/ElfBinaryInspector.cpp',
   'src/core/binary/ElfBinaryParser.cpp',
   'src/core/utils/SearchEverywhereEngine.cpp',
+  'src/core/utils/SourceCodeFoldEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/project/ProjectScaffolder.cpp',
@@ -398,7 +399,7 @@ gridlock_ui_tests = executable('gridlock_ui_tests',
     'tests/ui/test_ui_cohesion.cpp', 'tests/ui/test_ui_capture.cpp',
     'tests/ui/test_ui_debugger.cpp', 'tests/ui/test_ui_viz_and_ux.cpp',
     'tests/ui/test_ui_splits.cpp', 'tests/ui/test_ui_docks_dialogs.cpp', 'tests/ui/test_ui_showcase.cpp',
-    'tests/ui/test_ui_terminal_tabs.cpp',
+    'tests/ui/test_ui_terminal_tabs.cpp', 'tests/ui/test_ui_code_folding.cpp',
   ],
   qt6.compile_moc(headers : ['tests/ui/test_ui.hpp'], dependencies : qt6_dep),
   compiled_resources,
@@ -577,6 +578,14 @@ gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_test
   build_by_default : false,
 )
 test('project_scaffolder_tests', gridlock_project_scaffolder_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_code_folding_tests = executable('gridlock_code_folding_tests',
+  ['tests/core/test_code_folding.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_code_folding.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('code_folding_tests', gridlock_code_folding_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   ['tests/core/test_plugin_abi.cpp'],

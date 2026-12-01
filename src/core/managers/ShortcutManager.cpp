@@ -178,6 +178,22 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        QStringLiteral("Workspace Search"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F),
                        [this, invokeHook]() { invokeHook(m_hostHooks.workspaceSearch); });
 
+  registerChordBinding(QStringLiteral("editor.fold_block"), QStringLiteral("Edit"),
+                       QStringLiteral("Fold Block"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.foldBlock); });
+
+  registerChordBinding(QStringLiteral("editor.unfold_block"), QStringLiteral("Edit"),
+                       QStringLiteral("Unfold Block"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketRight),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.unfoldBlock); });
+
+  registerChordBinding(QStringLiteral("editor.fold_all"), QStringLiteral("Edit"),
+                       QStringLiteral("Fold All"), QKeySequence(Qt::CTRL | Qt::Key_K, Qt::CTRL | Qt::Key_0),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.foldAll); });
+
+  registerChordBinding(QStringLiteral("editor.unfold_all"), QStringLiteral("Edit"),
+                       QStringLiteral("Unfold All"), QKeySequence(Qt::CTRL | Qt::Key_K, Qt::CTRL | Qt::Key_J),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.unfoldAll); });
+
   rebuildChordTable();
   syncMenuActionsFromMainWindow();
 }

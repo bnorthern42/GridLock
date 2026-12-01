@@ -5,6 +5,9 @@
 
 #include "SourceCodeView.hpp"
 
+#include <algorithm>
+#include <limits>
+
 #include <QContextMenuEvent>
 #include <QDir>
 #include <QFileInfo>
@@ -12,6 +15,7 @@
 #include <QProcess>
 #include <QTemporaryFile>
 #include <QTextBlock>
+#include <QTextCursor>
 
 namespace gridlock::ui {
 
@@ -213,6 +217,191 @@ void SourceCodeView::removeBreakpointQuietly(int lineOneBased) {
     m_breakpointInfo.remove(lineOneBased);
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
+bool SourceCodeView::isInFoldLane(int gutterX) const {
+    return gutterX >= (lineNumberAreaWidth() - gutterFoldLaneWidth() - 4);
+}
+
+void SourceCodeView::refreshFoldRegions() {
+    if (m_foldRefreshTimer) m_foldRefreshTimer->stop();
+    if (m_largeFileMode) {
+        if (!m_foldRegions.isEmpty() || !m_foldedStartLines.isEmpty()) {
+            m_foldRegions.clear();
+            m_foldRegionEndByStart.clear();
+            m_foldedStartLines.clear();
+            applyFoldVisibility();
+        }
+        return;
+    }
+
+    auto lang = core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath);
+    if (lang == core::utils::FoldLanguage::PlainText &&
+        (m_currentFilePath.isEmpty() || languageMode() == LanguageMode::Cpp)) {
+        lang = core::utils::FoldLanguage::Cpp;
+    }
+
+    m_foldRegions = core::utils::SourceCodeFoldEngine::computeFoldRegions(toPlainText(), lang);
+    m_foldRegionEndByStart.clear();
+    m_foldRegionEndByStart.reserve(m_foldRegions.size());
+    for (const auto& r : m_foldRegions) {
+        m_foldRegionEndByStart.insert(r.startLine, r.endLine);
+    }
+
+    // Prune any previously folded start lines that no longer match a valid region.
+    QSet<int> validFolded;
+    for (int startLn : m_foldedStartLines) {
+        if (m_foldRegionEndByStart.contains(startLn)) validFolded.insert(startLn);
+    }
+    m_foldedStartLines = std::move(validFolded);
+    applyFoldVisibility();
+}
+
+void SourceCodeView::applyFoldVisibility() {
+    if (!document()) return;
+    QVector<QPair<int, int>> hiddenSpans;
+    hiddenSpans.reserve(m_foldedStartLines.size());
+    for (int startLn : m_foldedStartLines) {
+        const int endLn = m_foldRegionEndByStart.value(startLn, 0);
+        if (endLn > startLn) hiddenSpans.append({startLn + 1, endLn});
+    }
+    std::sort(hiddenSpans.begin(), hiddenSpans.end(), [](const auto& a, const auto& b) {
+        return a.first < b.first;
+    });
+
+    int spanIdx = 0;
+    int activeMaxEnd = -1;
+    bool changed = false;
+    for (QTextBlock blk = document()->begin(); blk.isValid(); blk = blk.next()) {
+        const int lineNum = blk.blockNumber() + 1;
+        while (spanIdx < hiddenSpans.size() && hiddenSpans.at(spanIdx).first <= lineNum) {
+            activeMaxEnd = std::max(activeMaxEnd, hiddenSpans.at(spanIdx).second);
+            ++spanIdx;
+        }
+        const bool shouldBeVisible = (lineNum > activeMaxEnd);
+        if (blk.isVisible() != shouldBeVisible) {
+            blk.setVisible(shouldBeVisible);
+            changed = true;
+        }
+    }
+    if (changed) {
+        document()->markContentsDirty(0, std::max(1, document()->characterCount()));
+        updateLineNumberAreaWidth(0);
+    }
+    if (m_lineNumberArea) m_lineNumberArea->update();
+    if (viewport()) viewport()->update();
+}
+
+bool SourceCodeView::isFoldableLine(int lineOneBased) const {
+    return m_foldRegionEndByStart.contains(lineOneBased);
+}
+
+bool SourceCodeView::isLineFolded(int lineOneBased) const {
+    return m_foldedStartLines.contains(lineOneBased);
+}
+
+bool SourceCodeView::foldBlockAtLine(int lineOneBased) {
+    if (lineOneBased <= 0) return false;
+    int targetStart = -1;
+    if (m_foldRegionEndByStart.contains(lineOneBased) && !m_foldedStartLines.contains(lineOneBased)) {
+        targetStart = lineOneBased;
+    } else {
+        int bestSpan = std::numeric_limits<int>::max();
+        for (const auto& r : m_foldRegions) {
+            if (r.startLine <= lineOneBased && lineOneBased <= r.endLine &&
+                !m_foldedStartLines.contains(r.startLine)) {
+                const int span = r.endLine - r.startLine;
+                if (span < bestSpan || (span == bestSpan && r.startLine > targetStart)) {
+                    bestSpan = span;
+                    targetStart = r.startLine;
+                }
+            }
+        }
+    }
+    if (targetStart <= 0) return false;
+    m_foldedStartLines.insert(targetStart);
+    applyFoldVisibility();
+    const int curLine = getCurrentLineNumber();
+    const int endLine = m_foldRegionEndByStart.value(targetStart, 0);
+    if (curLine > targetStart && curLine <= endLine) {
+        if (QTextBlock hdr = document()->findBlockByNumber(targetStart - 1); hdr.isValid()) {
+            setTextCursor(QTextCursor(hdr));
+        }
+    }
+    return true;
+}
+
+bool SourceCodeView::unfoldBlockAtLine(int lineOneBased) {
+    if (lineOneBased <= 0) return false;
+    int targetStart = -1;
+    if (m_foldedStartLines.contains(lineOneBased)) {
+        targetStart = lineOneBased;
+    } else {
+        int bestSpan = std::numeric_limits<int>::max();
+        for (int startLn : m_foldedStartLines) {
+            const int endLn = m_foldRegionEndByStart.value(startLn, 0);
+            if (startLn <= lineOneBased && lineOneBased <= endLn) {
+                const int span = endLn - startLn;
+                if (span < bestSpan || (span == bestSpan && startLn > targetStart)) {
+                    bestSpan = span;
+                    targetStart = startLn;
+                }
+            }
+        }
+    }
+    if (targetStart <= 0) return false;
+    m_foldedStartLines.remove(targetStart);
+    applyFoldVisibility();
+    return true;
+}
+
+bool SourceCodeView::toggleFoldAtLine(int lineOneBased) {
+    return isLineFolded(lineOneBased) ? unfoldBlockAtLine(lineOneBased) : foldBlockAtLine(lineOneBased);
+}
+
+void SourceCodeView::foldAll() {
+    if (m_foldRegionEndByStart.isEmpty()) return;
+    for (auto it = m_foldRegionEndByStart.constBegin(); it != m_foldRegionEndByStart.constEnd(); ++it) {
+        m_foldedStartLines.insert(it.key());
+    }
+    applyFoldVisibility();
+}
+
+void SourceCodeView::unfoldAll() {
+    if (m_foldedStartLines.isEmpty()) return;
+    m_foldedStartLines.clear();
+    applyFoldVisibility();
+}
+
+void SourceCodeView::unfoldEnclosingLine(int lineOneBased) {
+    if (lineOneBased <= 0 || m_foldedStartLines.isEmpty()) return;
+    bool changed = false;
+    QVector<int> toUnfold;
+    for (int startLn : m_foldedStartLines) {
+        const int endLn = m_foldRegionEndByStart.value(startLn, 0);
+        if (startLn < lineOneBased && lineOneBased <= endLn) {
+            toUnfold.append(startLn);
+        }
+    }
+    for (int startLn : toUnfold) {
+        m_foldedStartLines.remove(startLn);
+        changed = true;
+    }
+    if (changed) applyFoldVisibility();
+}
+
+void SourceCodeView::setExecutionLine(int lineOneBased) {
+    highlightExecutionLine(lineOneBased);
+}
+
+void SourceCodeView::goToLine(int lineOneBased) {
+    if (lineOneBased <= 0 || !document()) return;
+    unfoldEnclosingLine(lineOneBased);
+    if (QTextBlock block = document()->findBlockByNumber(lineOneBased - 1); block.isValid()) {
+        setTextCursor(QTextCursor(block));
+        ensureCursorVisible();
+        centerCursor();
+    }
 }
 
 }  // namespace gridlock::ui
