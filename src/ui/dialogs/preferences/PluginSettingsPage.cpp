@@ -137,7 +137,7 @@ PluginSettingsPage::PluginSettingsPage(PluginManager* pluginManager, QWidget* pa
   auto* root = new QVBoxLayout(this);
   root->setContentsMargins(14, 14, 14, 16); root->setSpacing(10);
 
-  auto* heading = new QLabel(QStringLiteral("<b>Native C99 Debugger Plugins</b>"), this);
+  auto* heading = new QLabel(tr("<b>Native C99 Debugger Plugins</b>"), this);
   heading->setObjectName(QStringLiteral("heading"));
   root->addWidget(heading);
   auto* sep = new QLabel(this);
@@ -387,10 +387,10 @@ QWidget* PluginSettingsPage::createGitInstallTab(QWidget* parent) {
 void PluginSettingsPage::updateGitRepoPlaceholder() {
   if (!m_repoUrlEdit || !m_gitHostCombo) return;
   switch (static_cast<GitForgeHost>(m_gitHostCombo->currentData().toInt())) {
-    case GitForgeHost::GitHub: m_repoUrlEdit->setPlaceholderText(QStringLiteral("owner/repo (e.g. bnorthern42/gridlock-stl-inspector)")); break;
-    case GitForgeHost::GitLab: m_repoUrlEdit->setPlaceholderText(QStringLiteral("owner/repo or group/sub/repo (gitlab.com)")); break;
-    case GitForgeHost::Codeberg: m_repoUrlEdit->setPlaceholderText(QStringLiteral("owner/repo (codeberg.org)")); break;
-    case GitForgeHost::CustomUrl: m_repoUrlEdit->setPlaceholderText(QStringLiteral("https://gitea.example.org/owner/repo.git or git@host:owner/repo.git")); break;
+    case GitForgeHost::GitHub: m_repoUrlEdit->setPlaceholderText(tr("owner/repo (e.g. bnorthern42/gridlock-stl-inspector)")); break;
+    case GitForgeHost::GitLab: m_repoUrlEdit->setPlaceholderText(tr("owner/repo or group/sub/repo (gitlab.com)")); break;
+    case GitForgeHost::Codeberg: m_repoUrlEdit->setPlaceholderText(tr("owner/repo (codeberg.org)")); break;
+    case GitForgeHost::CustomUrl: m_repoUrlEdit->setPlaceholderText(tr("https://gitea.example.org/owner/repo.git or git@host:owner/repo.git")); break;
   }
 }
 

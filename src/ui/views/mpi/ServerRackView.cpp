@@ -520,14 +520,14 @@ QMenu* ServerRackView::createContextMenuForRank(int rankId, QWidget* menuParent)
     const QString stateStr = st.currentState.trimmed().isEmpty() ? QStringLiteral("idle") : st.currentState.trimmed();
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
-    menu->addAction(QStringLiteral("Focus Rank %1 (%2)").arg(rankId).arg(badgeTextForState(stateStr)),
+    menu->addAction(tr("Focus Rank %1 (%2)").arg(rankId).arg(badgeTextForState(stateStr)),
                     this, [this, rankId]() { selectRank(rankId); });
 
     if (m_pluginBridge != nullptr) {
         const auto matches = m_pluginBridge->matchingContextActions(GRIDLOCK_SURFACE_RANK_LIST, stateStr.left(2048));
         if (!matches.isEmpty()) {
             menu->addSeparator();
-            QMenu* plugSub = menu->addMenu(QStringLiteral("Plugin Actions"));
+            QMenu* plugSub = menu->addMenu(tr("Plugin Actions"));
             plugSub->setObjectName(QStringLiteral("rankListPluginActionsMenu"));
             const uint64_t pcAddr = rankPcAddress(rankId);
             for (const auto& act : matches) {

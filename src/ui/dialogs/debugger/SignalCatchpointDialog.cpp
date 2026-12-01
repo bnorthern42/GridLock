@@ -19,7 +19,7 @@ namespace gridlock::ui {
 SignalCatchpointDialog::SignalCatchpointDialog(IBackendCoordinator* coordinator, QWidget* parent)
     : QDialog(parent) {
   setObjectName(QStringLiteral("SignalCatchpointDialog"));
-  setWindowTitle(QStringLiteral("Signals & Catchpoints"));
+  setWindowTitle(tr("Signals & Catchpoints"));
   setMinimumSize(780, 560);
   resize(860, 620);
 
@@ -54,9 +54,9 @@ void SignalCatchpointDialog::setupUi() {
 
   // Header bar with title and explicit Wayland-friendly close button.
   auto* headerLayout = new QHBoxLayout();
-  auto* titleLabel = new QLabel(QStringLiteral("SIGNAL DISPOSITION MATRIX & CATCHPOINTS"), this);
+  auto* titleLabel = new QLabel(tr("SIGNAL DISPOSITION MATRIX & CATCHPOINTS"), this);
   titleLabel->setObjectName(QStringLiteral("signalDialogTitleLabel"));
-  m_closeBtn = new QPushButton(QStringLiteral("✕ CLOSE"), this);
+  m_closeBtn = new QPushButton(tr("✕ CLOSE"), this);
   m_closeBtn->setObjectName(QStringLiteral("signalDialogCloseBtn"));
   m_closeBtn->setCursor(Qt::PointingHandCursor);
   connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::close);
@@ -79,21 +79,21 @@ void SignalCatchpointDialog::setupUi() {
   auto* sigTopBar = new QHBoxLayout();
   m_signalFilterEdit = new QLineEdit(sigTab);
   m_signalFilterEdit->setObjectName(QStringLiteral("signalFilterEdit"));
-  m_signalFilterEdit->setPlaceholderText(QStringLiteral("Filter signals by name or description (e.g., SIGFPE, MPI, fault)..."));
+  m_signalFilterEdit->setPlaceholderText(tr("Filter signals by name or description (e.g., SIGFPE, MPI, fault)..."));
   m_signalFilterEdit->setClearButtonEnabled(true);
   connect(m_signalFilterEdit, &QLineEdit::textChanged, this, &SignalCatchpointDialog::filterSignalTable);
 
-  m_hpcQuietPresetBtn = new QPushButton(QStringLiteral("HPC Quiet Defaults"), sigTab);
+  m_hpcQuietPresetBtn = new QPushButton(tr("HPC Quiet Defaults"), sigTab);
   m_hpcQuietPresetBtn->setObjectName(QStringLiteral("hpcQuietPresetBtn"));
-  m_hpcQuietPresetBtn->setToolTip(QStringLiteral("Set SIGUSR1, SIGUSR2, and SIGPIPE to nostop / noprint / pass"));
+  m_hpcQuietPresetBtn->setToolTip(tr("Set SIGUSR1, SIGUSR2, and SIGPIPE to nostop / noprint / pass"));
   connect(m_hpcQuietPresetBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::applyHpcQuietDefaultsPreset);
 
-  m_trapFaultsPresetBtn = new QPushButton(QStringLiteral("Trap Arithmetic/Memory Faults"), sigTab);
+  m_trapFaultsPresetBtn = new QPushButton(tr("Trap Arithmetic/Memory Faults"), sigTab);
   m_trapFaultsPresetBtn->setObjectName(QStringLiteral("trapFaultsPresetBtn"));
-  m_trapFaultsPresetBtn->setToolTip(QStringLiteral("Set SIGFPE, SIGBUS, and SIGSEGV to stop / print / nopass"));
+  m_trapFaultsPresetBtn->setToolTip(tr("Set SIGFPE, SIGBUS, and SIGSEGV to stop / print / nopass"));
   connect(m_trapFaultsPresetBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::applyTrapFaultsPreset);
 
-  m_refreshSignalsBtn = new QPushButton(QStringLiteral("Query GDB"), sigTab);
+  m_refreshSignalsBtn = new QPushButton(tr("Query GDB"), sigTab);
   m_refreshSignalsBtn->setObjectName(QStringLiteral("refreshSignalsBtn"));
   connect(m_refreshSignalsBtn, &QPushButton::clicked, this, [this]() {
     if (m_coordinator) m_coordinator->requestSignalDispositions();
@@ -159,7 +159,7 @@ void SignalCatchpointDialog::setupUi() {
   catchLayout->setSpacing(10);
 
   // 1. C++ Exceptions Group
-  auto* cppGroup = new QGroupBox(QStringLiteral("C++ Exception Catchpoints (throw / rethrow / catch)"), catchTab);
+  auto* cppGroup = new QGroupBox(tr("C++ Exception Catchpoints (throw / rethrow / catch)"), catchTab);
   auto* cppLayout = new QHBoxLayout(cppGroup);
   m_cppEventCombo = new QComboBox(cppGroup);
   m_cppEventCombo->setObjectName(QStringLiteral("cppEventCombo"));
@@ -169,23 +169,23 @@ void SignalCatchpointDialog::setupUi() {
 
   m_cppRegexEdit = new QLineEdit(cppGroup);
   m_cppRegexEdit->setObjectName(QStringLiteral("cppRegexEdit"));
-  m_cppRegexEdit->setPlaceholderText(QStringLiteral("Optional Exception Type Regex (e.g., std::bad_alloc|std::runtime_error)"));
+  m_cppRegexEdit->setPlaceholderText(tr("Optional Exception Type Regex (e.g., std::bad_alloc|std::runtime_error)"));
 
-  m_addCppCatchBtn = new QPushButton(QStringLiteral("Add C++ Catchpoint"), cppGroup);
+  m_addCppCatchBtn = new QPushButton(tr("Add C++ Catchpoint"), cppGroup);
   m_addCppCatchBtn->setObjectName(QStringLiteral("addCppCatchpointBtn"));
   connect(m_addCppCatchBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::addCppCatchpoint);
 
-  cppLayout->addWidget(new QLabel(QStringLiteral("Event:"), cppGroup));
+  cppLayout->addWidget(new QLabel(tr("Event:"), cppGroup));
   cppLayout->addWidget(m_cppEventCombo);
   cppLayout->addWidget(m_cppRegexEdit, 1);
   cppLayout->addWidget(m_addCppCatchBtn);
   catchLayout->addWidget(cppGroup);
 
   // 2. Linux Syscalls Group
-  auto* sysGroup = new QGroupBox(QStringLiteral("Linux Syscall Catchpoints"), catchTab);
+  auto* sysGroup = new QGroupBox(tr("Linux Syscall Catchpoints"), catchTab);
   auto* sysLayout = new QVBoxLayout(sysGroup);
   auto* chipsLayout = new QHBoxLayout();
-  chipsLayout->addWidget(new QLabel(QStringLiteral("Presets:"), sysGroup));
+  chipsLayout->addWidget(new QLabel(tr("Presets:"), sysGroup));
   for (const QString& chipName : {QStringLiteral("mmap"), QStringLiteral("openat"), QStringLiteral("clone3"),
                                   QStringLiteral("ioctl"), QStringLiteral("futex"), QStringLiteral("socket")}) {
     auto* chipBtn = new QPushButton(chipName, sysGroup);
@@ -201,9 +201,9 @@ void SignalCatchpointDialog::setupUi() {
   auto* sysInputRow = new QHBoxLayout();
   m_syscallCustomEdit = new QLineEdit(sysGroup);
   m_syscallCustomEdit->setObjectName(QStringLiteral("syscallCustomEdit"));
-  m_syscallCustomEdit->setPlaceholderText(QStringLiteral("Custom syscall names (comma or space separated, e.g., write, read, munmap)"));
+  m_syscallCustomEdit->setPlaceholderText(tr("Custom syscall names (comma or space separated, e.g., write, read, munmap)"));
 
-  m_addSyscallCatchBtn = new QPushButton(QStringLiteral("Add Syscall Catchpoint"), sysGroup);
+  m_addSyscallCatchBtn = new QPushButton(tr("Add Syscall Catchpoint"), sysGroup);
   m_addSyscallCatchBtn->setObjectName(QStringLiteral("addSyscallCatchpointBtn"));
   connect(m_addSyscallCatchBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::addSyscallCatchpoint);
 
@@ -213,7 +213,7 @@ void SignalCatchpointDialog::setupUi() {
   catchLayout->addWidget(sysGroup);
 
   // 3. Dynamic Libraries (dlopen / dlclose) Group
-  auto* libGroup = new QGroupBox(QStringLiteral("Dynamic Library Catchpoints (dlopen / dlclose)"), catchTab);
+  auto* libGroup = new QGroupBox(tr("Dynamic Library Catchpoints (dlopen / dlclose)"), catchTab);
   auto* libLayout = new QHBoxLayout(libGroup);
   m_libEventCombo = new QComboBox(libGroup);
   m_libEventCombo->setObjectName(QStringLiteral("libEventCombo"));
@@ -223,13 +223,13 @@ void SignalCatchpointDialog::setupUi() {
 
   m_libRegexEdit = new QLineEdit(libGroup);
   m_libRegexEdit->setObjectName(QStringLiteral("libRegexEdit"));
-  m_libRegexEdit->setPlaceholderText(QStringLiteral("Optional Library Regex (e.g., libmpi.*\\.so|libucp.*\\.so)"));
+  m_libRegexEdit->setPlaceholderText(tr("Optional Library Regex (e.g., libmpi.*\\.so|libucp.*\\.so)"));
 
-  m_addLibCatchBtn = new QPushButton(QStringLiteral("Add Library Catchpoint"), libGroup);
+  m_addLibCatchBtn = new QPushButton(tr("Add Library Catchpoint"), libGroup);
   m_addLibCatchBtn->setObjectName(QStringLiteral("addLibCatchpointBtn"));
   connect(m_addLibCatchBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::addLibraryCatchpoint);
 
-  libLayout->addWidget(new QLabel(QStringLiteral("Event:"), libGroup));
+  libLayout->addWidget(new QLabel(tr("Event:"), libGroup));
   libLayout->addWidget(m_libEventCombo);
   libLayout->addWidget(m_libRegexEdit, 1);
   libLayout->addWidget(m_addLibCatchBtn);
@@ -464,7 +464,7 @@ void SignalCatchpointDialog::onCatchpointsUpdated(const QVector<CatchpointSpec>&
     m_catchpointTable->setItem(i, 1, typeItem);
     m_catchpointTable->setItem(i, 2, filterItem);
 
-    auto* removeBtn = new QPushButton(QStringLiteral("Remove"), m_catchpointTable);
+    auto* removeBtn = new QPushButton(tr("Remove"), m_catchpointTable);
     removeBtn->setObjectName(QStringLiteral("removeCatchpointBtn_%1").arg(cp.gdbId));
     const int idToRemove = cp.gdbId;
     connect(removeBtn, &QPushButton::clicked, this, [this, idToRemove]() { removeCatchpointById(idToRemove); });

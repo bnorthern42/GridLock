@@ -93,7 +93,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   explorerFilterLayout->setSpacing(2);
   m_explorerFilterEdit = new QLineEdit(explorerFilterBar);
   m_explorerFilterEdit->setObjectName(QStringLiteral("explorerFilterEdit"));
-  m_explorerFilterEdit->setPlaceholderText(QStringLiteral("Filter files..."));
+  m_explorerFilterEdit->setPlaceholderText(tr("Filter files..."));
   m_explorerFilterEdit->setClearButtonEnabled(true);
   m_explorerFilterEdit->setFixedHeight(24);
   explorerFilterLayout->addWidget(m_explorerFilterEdit);

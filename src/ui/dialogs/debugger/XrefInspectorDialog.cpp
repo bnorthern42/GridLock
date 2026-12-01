@@ -36,7 +36,7 @@ namespace gridlock::ui {
  */
 XrefInspectorDialog::XrefInspectorDialog(QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle(QStringLiteral("Cross References & Call Graph"));
+    setWindowTitle(tr("Cross References & Call Graph"));
     setMinimumSize(760, 460);
     resize(850, 520);
     const auto pal = core::ThemeManager::activePalette();
@@ -59,7 +59,7 @@ void XrefInspectorDialog::setupUi() {
     headerLayout->setContentsMargins(0, 0, 0, 0);
     headerLayout->setSpacing(8);
 
-    m_titleLabel = new QLabel(QStringLiteral("XREFS & CALL GRAPH: 0x00000000"), headerWidget);
+    m_titleLabel = new QLabel(tr("XREFS & CALL GRAPH: 0x00000000"), headerWidget);
     QFont titleFont(QStringLiteral("JetBrains Mono"), 10, QFont::Bold);
     m_titleLabel->setFont(titleFont);
     m_titleLabel->setStyleSheet(QStringLiteral("color: %1;").arg(pal.infoHex));
@@ -67,7 +67,7 @@ void XrefInspectorDialog::setupUi() {
 
     m_filterEdit = new QLineEdit(headerWidget);
     m_filterEdit->setPlaceholderText(
-        QStringLiteral("Filter xrefs by address, symbol, or mnemonic..."));
+        tr("Filter xrefs by address, symbol, or mnemonic..."));
     m_filterEdit->setClearButtonEnabled(true);
     m_filterEdit->setFixedHeight(24);
     m_filterEdit->setStyleSheet(
@@ -146,7 +146,7 @@ void XrefInspectorDialog::setupUi() {
     previewLayout->setContentsMargins(0, 0, 0, 0);
     previewLayout->setSpacing(2);
 
-    auto* previewLabel = new QLabel(QStringLiteral("ASSEMBLY & CODE CONTEXT PREVIEW"), previewContainer);
+    auto* previewLabel = new QLabel(tr("ASSEMBLY & CODE CONTEXT PREVIEW"), previewContainer);
     previewLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold; font-size: 8pt;").arg(pal.warningHex));
     previewLayout->addWidget(previewLabel);
 

@@ -142,7 +142,7 @@ void applyPluginShortcutChecked(QAction* act, const QString& shortcutHint) {
   const QKeySequence seq = QKeySequence::fromString(shortcutHint.trimmed(), QKeySequence::PortableText);
   if (seq.isEmpty()) return;
   if (hasNonPluginShortcutCollision(seq))
-    act->setToolTip(QStringLiteral("%1 (shortcut '%2' already bound)").arg(act->text(), shortcutHint.trimmed()));
+    act->setToolTip(QObject::tr("%1 (shortcut '%2' already bound)").arg(act->text(), shortcutHint.trimmed()));
   else act->setShortcut(seq);
 }
 
@@ -262,7 +262,7 @@ void MainWindow::initializePluginSubsystem() {
       }
       if (matches.isEmpty()) return;
       menu->addSeparator();
-      QMenu* plugSub = menu->addMenu(QStringLiteral("Plugin Actions"));
+      QMenu* plugSub = menu->addMenu(QObject::tr("Plugin Actions"));
       plugSub->setObjectName(QStringLiteral("codeEditorPluginActionsMenu"));
       for (const auto& act : matches) {
         const QString actId = act.actionId;
@@ -293,7 +293,7 @@ void MainWindow::initializePluginSubsystem() {
       const auto matches = bridge->matchingContextActions(GRIDLOCK_SURFACE_BREAKPOINTS, locTarget.left(2048));
       if (matches.isEmpty()) return;
       menu->addSeparator();
-      QMenu* plugSub = menu->addMenu(QStringLiteral("Plugin Actions"));
+      QMenu* plugSub = menu->addMenu(QObject::tr("Plugin Actions"));
       plugSub->setObjectName(QStringLiteral("breakpointPluginActionsMenu"));
       for (const auto& act : matches) {
         const QString actId = act.actionId;

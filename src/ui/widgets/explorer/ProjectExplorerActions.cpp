@@ -59,7 +59,7 @@ void ProjectExplorerWidget::setStringsMode(bool enabled) {
   if (m_symbolsModeBtn) m_symbolsModeBtn->setChecked(false);
   if (m_stringsModeBtn) m_stringsModeBtn->setChecked(true);
   if (m_explorerFilterEdit) {
-    m_explorerFilterEdit->setPlaceholderText(QStringLiteral("Filter strings, sections, or addresses..."));
+    m_explorerFilterEdit->setPlaceholderText(tr("Filter strings, sections, or addresses..."));
   }
   applyExplorerFilter(m_explorerFilterEdit ? m_explorerFilterEdit->text() : QString());
 }

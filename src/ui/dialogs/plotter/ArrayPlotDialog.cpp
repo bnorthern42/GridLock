@@ -32,7 +32,7 @@ namespace gridlock::ui {
 ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* parent)
     : QDialog(parent, Qt::Window) {
     setObjectName(QStringLiteral("ArrayPlotDialog"));
-    setWindowTitle(QStringLiteral("Scientific 1D/2D/3D Array, Complex & Tensor Plotter"));
+    setWindowTitle(tr("Scientific 1D/2D/3D Array, Complex & Tensor Plotter"));
     setModal(false);
     clampToAvailableGeometry();
 
@@ -63,7 +63,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     // Row 1: Expression with live autocomplete, ElementType, ComplexComponent, PlotMode, Colormap, Refresh, Close.
     auto* topRow = new QHBoxLayout(); topRow->setSpacing(6);
     m_exprEdit = new QLineEdit(this); m_exprEdit->setObjectName(QStringLiteral("arrayPlotExprEdit"));
-    m_exprEdit->setPlaceholderText(QStringLiteral("Expr or slice (e.g., u[16:128:2], data[0], residual)..."));
+    m_exprEdit->setPlaceholderText(tr("Expr or slice (e.g., u[16:128:2], data[0], residual)..."));
     m_exprEdit->setMinimumHeight(std::max(26, ctrlMinH));
     m_completerModel = new QStringListModel(this);
     m_completer = new QCompleter(m_completerModel, this);
@@ -108,8 +108,8 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_refreshBtn = makeBtn(QStringLiteral("Plot / Refresh"), QStringLiteral("arrayPlotRefreshBtn"), 26);
     m_closeBtn = makeBtn(QStringLiteral("✕ CLOSE"), QStringLiteral("arrayPlotCloseBtn"), 26);
 
-    topRow->addWidget(new QLabel(QStringLiteral("Expr:"), this)); topRow->addWidget(m_exprEdit, 1);
-    topRow->addWidget(new QLabel(QStringLiteral("Type:"), this)); topRow->addWidget(m_typeCombo);
+    topRow->addWidget(new QLabel(tr("Expr:"), this)); topRow->addWidget(m_exprEdit, 1);
+    topRow->addWidget(new QLabel(tr("Type:"), this)); topRow->addWidget(m_typeCombo);
     topRow->addWidget(m_componentCombo); topRow->addWidget(m_modeCombo); topRow->addWidget(m_colormapCombo);
     topRow->addWidget(m_refreshBtn); topRow->addWidget(m_closeBtn);
     root->addLayout(topRow);
@@ -137,13 +137,13 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_undoClearBtn->setEnabled(false);
     m_undoClearBtn->hide();
 
-    sliceRow->addWidget(new QLabel(QStringLiteral("Ny:"), this)); sliceRow->addWidget(m_rowsSpin);
-    sliceRow->addWidget(new QLabel(QStringLiteral("Nx:"), this)); sliceRow->addWidget(m_colsSpin);
-    sliceRow->addWidget(new QLabel(QStringLiteral("Nz:"), this)); sliceRow->addWidget(m_depthSpin);
-    sliceRow->addWidget(new QLabel(QStringLiteral("Z:"), this));  sliceRow->addWidget(m_zSliceSpin);
+    sliceRow->addWidget(new QLabel(tr("Ny:"), this)); sliceRow->addWidget(m_rowsSpin);
+    sliceRow->addWidget(new QLabel(tr("Nx:"), this)); sliceRow->addWidget(m_colsSpin);
+    sliceRow->addWidget(new QLabel(tr("Nz:"), this)); sliceRow->addWidget(m_depthSpin);
+    sliceRow->addWidget(new QLabel(tr("Z:"), this));  sliceRow->addWidget(m_zSliceSpin);
     sliceRow->addWidget(m_memoryOrderCombo);
-    sliceRow->addWidget(new QLabel(QStringLiteral("Off:"), this)); sliceRow->addWidget(m_offsetSpin);
-    sliceRow->addWidget(new QLabel(QStringLiteral("Str:"), this)); sliceRow->addWidget(m_strideSpin);
+    sliceRow->addWidget(new QLabel(tr("Off:"), this)); sliceRow->addWidget(m_offsetSpin);
+    sliceRow->addWidget(new QLabel(tr("Str:"), this)); sliceRow->addWidget(m_strideSpin);
     sliceRow->addWidget(m_logScaleCheck);
     sliceRow->addStretch(1); root->addLayout(sliceRow);
 
@@ -158,7 +158,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_overlayRanksCheck = makeCheck(QStringLiteral("Overlay Ranks"), QStringLiteral("arrayPlotOverlayAllRanksCheck"));
     m_rankSubsetEdit = new QLineEdit(QStringLiteral("All"), this);
     m_rankSubsetEdit->setObjectName(QStringLiteral("arrayPlotRankSubsetEdit"));
-    m_rankSubsetEdit->setPlaceholderText(QStringLiteral("All or 0..3"));
+    m_rankSubsetEdit->setPlaceholderText(tr("All or 0..3"));
     m_rankSubsetEdit->setMinimumWidth(80);
     m_rankSubsetEdit->setMaximumWidth(108);
     m_rankSubsetEdit->setMinimumHeight(ctrlMinH);
@@ -175,13 +175,13 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_actionsExportBtn = makeBtn(QStringLiteral("Actions / Export"), QStringLiteral("arrayPlotActionsExportBtn"));
     auto* actionsMenu = new QMenu(m_actionsExportBtn);
     actionsMenu->setObjectName(QStringLiteral("arrayPlotActionsExportMenu"));
-    actionsMenu->addAction(QStringLiteral("Clear History"), this, [this]() { clearScalarHistory(); });
-    m_undoClearAction = actionsMenu->addAction(QStringLiteral("Undo Clear"), this, [this]() { undoClearHistory(); });
+    actionsMenu->addAction(tr("Clear History"), this, [this]() { clearScalarHistory(); });
+    m_undoClearAction = actionsMenu->addAction(tr("Undo Clear"), this, [this]() { undoClearHistory(); });
     m_undoClearAction->setEnabled(false);
     actionsMenu->addSeparator();
-    actionsMenu->addAction(QStringLiteral("Export CSV..."), this, [this]() { if (m_exportCsvBtn) m_exportCsvBtn->click(); });
-    actionsMenu->addAction(QStringLiteral("Save PNG..."), this, [this]() { if (m_savePngBtn) m_savePngBtn->click(); });
-    actionsMenu->addAction(QStringLiteral("Open in gnuplot"), this, [this]() { openInGnuplot(); });
+    actionsMenu->addAction(tr("Export CSV..."), this, [this]() { if (m_exportCsvBtn) m_exportCsvBtn->click(); });
+    actionsMenu->addAction(tr("Save PNG..."), this, [this]() { if (m_savePngBtn) m_savePngBtn->click(); });
+    actionsMenu->addAction(tr("Open in gnuplot"), this, [this]() { openInGnuplot(); });
     m_actionsExportBtn->setMenu(actionsMenu);
 
     for (QPushButton* btn : {m_chartViewBtn, m_tableViewBtn, m_resetZoomBtn, m_actionsExportBtn}) {
@@ -198,7 +198,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
 
     rankRow->addWidget(m_chartViewBtn); rankRow->addWidget(m_tableViewBtn);
     rankRow->addWidget(m_rankCombo); rankRow->addWidget(m_overlayRanksCheck);
-    rankRow->addWidget(new QLabel(QStringLiteral("Ranks:"), this)); rankRow->addWidget(m_rankSubsetEdit);
+    rankRow->addWidget(new QLabel(tr("Ranks:"), this)); rankRow->addWidget(m_rankSubsetEdit);
     rankRow->addWidget(m_autoRefreshCheck);
     rankRow->addWidget(m_resetZoomBtn);
     rankRow->addStretch(1);
@@ -227,7 +227,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     root->addWidget(m_viewStack, 1);
 
     auto* footerRow = new QHBoxLayout();
-    m_statsLabel = new QLabel(QStringLiteral("Min: 0 | Max: 0 | Mean: 0 | L2: 0 | NaN/Inf: 0 | Changed: 0"), this);
+    m_statsLabel = new QLabel(tr("Min: 0 | Max: 0 | Mean: 0 | L2: 0 | NaN/Inf: 0 | Changed: 0"), this);
     m_statsLabel->setObjectName(QStringLiteral("arrayPlotStatsLabel"));
     m_languageBadge = new QLabel(gridlock::sourceLanguageLabel(m_activeLanguage), this);
     m_languageBadge->setObjectName(QStringLiteral("arrayPlotLanguageBadge"));
@@ -235,7 +235,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_languageBadge->setStyleSheet(QStringLiteral(
         "QLabel#arrayPlotLanguageBadge { padding: 1px 6px; border-radius: 3px; font-weight: 600; "
         "background-color: %1; color: %2; }").arg(badgePal.selectionBgHex, badgePal.infoHex));
-    m_hoverLabel = new QLabel(QStringLiteral("Drag: zoom | Dbl-click: reset | Hover: inspect"), this);
+    m_hoverLabel = new QLabel(tr("Drag: zoom | Dbl-click: reset | Hover: inspect"), this);
     m_hoverLabel->setObjectName(QStringLiteral("arrayPlotHoverLabel"));
     m_statsLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     footerRow->addWidget(m_statsLabel, 1);

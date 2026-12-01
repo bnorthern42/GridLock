@@ -152,7 +152,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
     if (!findChild<QAction*>(QStringLiteral("actionArrayPlotter")) && menuBar()) {
         for (QAction* topAct : menuBar()->actions()) {
             if (QMenu* m = topAct->menu(); m && topAct->text().contains(QStringLiteral("Tools"), Qt::CaseInsensitive)) {
-                QAction* a = m->addAction(QStringLiteral("Array & Field Plotter..."), this, [this]() { openArrayPlotter(); });
+                QAction* a = m->addAction(tr("Array & Field Plotter..."), this, [this]() { openArrayPlotter(); });
                 a->setObjectName(QStringLiteral("actionArrayPlotter"));
                 a->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G));
                 break;

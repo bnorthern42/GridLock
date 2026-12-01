@@ -80,16 +80,16 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   footerLayout->setContentsMargins(6, 1, 6, 1);
   footerLayout->setSpacing(6);
 
-  m_autoRefreshCheck = new QCheckBox(QStringLiteral("Auto"), decompFooter);
+  m_autoRefreshCheck = new QCheckBox(QObject::tr("Auto"), decompFooter);
   m_autoRefreshCheck->setObjectName("decompilerAutoRefreshCheck");
   m_autoRefreshCheck->setChecked(true);
 
-  m_refreshDecompilerBtn = new QPushButton(QStringLiteral("Refresh"), decompFooter);
+  m_refreshDecompilerBtn = new QPushButton(QObject::tr("Refresh"), decompFooter);
   m_refreshDecompilerBtn->setObjectName("decompilerRefreshBtn");
   m_refreshDecompilerBtn->setFixedHeight(20);
   connect(m_refreshDecompilerBtn, &QPushButton::clicked, this, &DisassemblyView::refreshDecompilerView);
 
-  auto* targetLabel = new QLabel(QStringLiteral("Target:"), decompFooter);
+  auto* targetLabel = new QLabel(QObject::tr("Target:"), decompFooter);
   m_targetLangCombo = new QComboBox(decompFooter);
   m_targetLangCombo->setObjectName("decompilerTargetCombo");
   m_targetLangCombo->setFixedHeight(20);
@@ -383,10 +383,10 @@ void DisassemblyView::execAddressContextMenu(uint64_t addr, const QPoint& global
   const bool ownsMenu = (baseMenu == nullptr);
   QMenu* menu = baseMenu ? baseMenu : new QMenu(this);
   if (!ownsMenu) menu->addSeparator();
-  menu->addAction(QStringLiteral("Run to Instruction Address (%1)").arg(addrHex), this, [this, addr]() { emit runToAddressRequested(addr); });
-  menu->addAction(QStringLiteral("Jump / Set PC to Address (%1)").arg(addrHex), this, [this, addr]() { emit jumpToAddressRequested(addr); });
+  menu->addAction(QObject::tr("Run to Instruction Address (%1)").arg(addrHex), this, [this, addr]() { emit runToAddressRequested(addr); });
+  menu->addAction(QObject::tr("Jump / Set PC to Address (%1)").arg(addrHex), this, [this, addr]() { emit jumpToAddressRequested(addr); });
   menu->addSeparator();
-  QAction* calcAct = menu->addAction(QStringLiteral("Open Address in Programmer's Calculator (%1)").arg(addrHex));
+  QAction* calcAct = menu->addAction(QObject::tr("Open Address in Programmer's Calculator (%1)").arg(addrHex));
   for (const QString& actLabel : contextActionNamesForAddress(addr)) {
     QAction* a = menu->addAction(actLabel);
     if (actLabel == QStringLiteral("Revert All Patches")) a->setEnabled(!m_patchedInstructions.isEmpty());

@@ -87,7 +87,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     // Compact live search bar filtering register names, hex values, and decimal equivalents.
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setObjectName(QStringLiteral("registerSearchEdit"));
-    m_searchEdit->setPlaceholderText(QStringLiteral("Filter registers by name or hex/dec value..."));
+    m_searchEdit->setPlaceholderText(tr("Filter registers by name or hex/dec value..."));
     m_searchEdit->setClearButtonEnabled(true);
     m_searchEdit->setFixedHeight(24);
     layout->addWidget(m_searchEdit);
@@ -166,11 +166,11 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
         const QString regVal = fullVal.section(QLatin1Char(' '), 0, 0).trimmed();
         if (regVal.isEmpty()) return;
         QMenu menu(this);
-        QAction* editAct = menu.addAction(QStringLiteral("Edit Register Value..."));
-        QAction* inspectAct = menu.addAction(QStringLiteral("Inspect Full Value..."));
+        QAction* editAct = menu.addAction(tr("Edit Register Value..."));
+        QAction* inspectAct = menu.addAction(tr("Inspect Full Value..."));
         menu.addSeparator();
-        QAction* calcAct = menu.addAction(QStringLiteral("Open Register in Programmer's Calculator"));
-        QAction* seekAct = menu.addAction(QStringLiteral("Seek to Register Address"));
+        QAction* calcAct = menu.addAction(tr("Open Register in Programmer's Calculator"));
+        QAction* seekAct = menu.addAction(tr("Seek to Register Address"));
         QAction* chosen = menu.exec(m_table->viewport()->mapToGlobal(pos));
         if (chosen == editAct && m_table->item(row, 1)) {
             m_table->editItem(m_table->item(row, 1));
@@ -274,9 +274,9 @@ QDialog* RegisterView::inspectFullValue(const QString& title, const QString& ful
         v->addWidget(te, 1);
         auto* hb = new QHBoxLayout();
         hb->addStretch(1);
-        auto* copyBtn = new QPushButton(QStringLiteral("Copy to Clipboard"), dlg);
+        auto* copyBtn = new QPushButton(tr("Copy to Clipboard"), dlg);
         copyBtn->setObjectName(QStringLiteral("fullValueInspectorCopyBtn"));
-        auto* closeBtn = new QPushButton(QStringLiteral("Close"), dlg);
+        auto* closeBtn = new QPushButton(tr("Close"), dlg);
         closeBtn->setObjectName(QStringLiteral("fullValueInspectorCloseBtn"));
         connect(copyBtn, &QPushButton::clicked, dlg, [te]() { QApplication::clipboard()->setText(te->toPlainText()); });
         connect(closeBtn, &QPushButton::clicked, dlg, &QDialog::close);
@@ -284,7 +284,7 @@ QDialog* RegisterView::inspectFullValue(const QString& title, const QString& ful
         hb->addWidget(closeBtn);
         v->addLayout(hb);
     }
-    dlg->setWindowTitle(QStringLiteral("Inspect Full Value — %1").arg(title));
+    dlg->setWindowTitle(tr("Inspect Full Value - %1").arg(title));
     if (auto* te = dlg->findChild<QPlainTextEdit*>(QStringLiteral("fullValueInspectorTextEdit"))) te->setPlainText(fullText);
     dlg->show();
     return dlg;

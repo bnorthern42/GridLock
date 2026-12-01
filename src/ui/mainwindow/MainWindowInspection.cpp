@@ -260,7 +260,7 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
                 modeCombo->addItem(QStringLiteral("Write"), static_cast<int>(WatchpointAccessMode::Write));
                 modeCombo->addItem(QStringLiteral("Read"), static_cast<int>(WatchpointAccessMode::Read));
                 modeCombo->addItem(QStringLiteral("R/W"), static_cast<int>(WatchpointAccessMode::ReadWrite));
-                auto* wpBtn = new QPushButton(QStringLiteral("+ Watchpoint"), watchInput->parentWidget());
+                auto* wpBtn = new QPushButton(tr("+ Watchpoint"), watchInput->parentWidget());
                 wpBtn->setObjectName(QStringLiteral("addHardwareWatchpointBtn"));
                 wpBtn->setFixedHeight(22);
                 connect(wpBtn, &QPushButton::clicked, this, [this, watchInput, modeCombo]() {

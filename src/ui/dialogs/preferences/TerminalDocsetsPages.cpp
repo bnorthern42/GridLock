@@ -49,11 +49,11 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
 
     // Directory selection row with Browse dialog and 1-click Zeal auto-detection.
     auto* dirLayout = new QHBoxLayout();
-    dirLayout->addWidget(new QLabel(QStringLiteral("Docset Directory:"), this));
+    dirLayout->addWidget(new QLabel(tr("Docset Directory:"), this));
     m_dirEdit = new QLineEdit(this);
     m_dirEdit->setObjectName(QStringLiteral("docsetDirectoryEdit"));
     dirLayout->addWidget(m_dirEdit);
-    auto* browseBtn = new QPushButton(QStringLiteral("Browse..."), this);
+    auto* browseBtn = new QPushButton(tr("Browse..."), this);
     browseBtn->setObjectName(QStringLiteral("docsetBrowseBtn"));
     browseBtn->setMinimumWidth(92);
     connect(browseBtn, &QPushButton::clicked, this, [this]() {
@@ -79,7 +79,7 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
     dirLayout->addWidget(browseBtn);
 
     // One-click button to stage Zeal docset discovery without mutating DocsetManager until Apply/OK.
-    auto* detectZealBtn = new QPushButton(QStringLiteral("Auto-Detect Zeal Docsets"), this);
+    auto* detectZealBtn = new QPushButton(tr("Auto-Detect Zeal Docsets"), this);
     detectZealBtn->setObjectName(QStringLiteral("docsetDetectZealBtn"));
     connect(detectZealBtn, &QPushButton::clicked, this, [this]() {
         const QString zealDir = QDir::homePath() + QStringLiteral("/.local/share/Zeal/Zeal/docsets");
@@ -104,7 +104,7 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
     layout->addLayout(dirLayout);
 
     // Heuristic source-tree scanner button recommending relevant HPC/C++ docsets.
-    m_autoDetectBtn = new QPushButton(QStringLiteral("Auto-Detect Needs"), this);
+    m_autoDetectBtn = new QPushButton(tr("Auto-Detect Needs"), this);
     connect(m_autoDetectBtn, &QPushButton::clicked, this, &DocsetSettingsPage::onAutoDetect);
     layout->addWidget(m_autoDetectBtn, 0, Qt::AlignLeft);
 

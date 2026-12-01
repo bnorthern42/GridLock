@@ -69,7 +69,7 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
     root->setContentsMargins(20, 16, 20, 24);
     root->setSpacing(12);
 
-    auto* heading = new QLabel(QStringLiteral("<b>Main Toolbar Layout &amp; Spacing</b>"), this);
+    auto* heading = new QLabel(tr("<b>Main Toolbar Layout &amp; Spacing</b>"), this);
     heading->setObjectName(QStringLiteral("heading"));
     root->addWidget(heading);
 

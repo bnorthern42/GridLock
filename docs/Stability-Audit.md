@@ -2,7 +2,7 @@
 
 **Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **15 Completed (`[x]`) | 8 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `3` Warning + `1` Opportunity = `8` completed, `3` Warning + `2` Opportunity = `5` open; plus `3/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **16 Completed (`[x]`) | 7 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `3` Warning + `2` Opportunity = `9` completed, `3` Warning + `1` Opportunity = `4` open; plus `4/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
 
 ---
 
@@ -13,8 +13,8 @@
 | **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
 | **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
 | **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `3` Warning + `1` Opportunity (completed), `3` Warning, and `2` Opportunity UI/UX & accessibility findings | 8 | 5 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **15** | **8** | |
+| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `3` Warning + `2` Opportunity (completed), `3` Warning, and `1` Opportunity UI/UX & accessibility findings | 9 | 4 | Critical |
+| **Total** | **v0.11.0 Actionable Audit Plan** | **16** | **7** | |
 
 ---
 
@@ -126,7 +126,7 @@
   - **Target Paths:** `src/ui/**/*.cpp`.
   - **Remediation:** Audit `Qt::NoFocus` usages so interactive controls remain keyboard-accessible with visible `:focus` rings.
 
-### 4.3 Opportunity Findings (`1` Completed | `2` Open)
+### 4.3 Opportunity Findings (`2` Completed | `1` Open)
 
 - [ ] **Progressive disclosure (Hick's Law) in `ArrayPlotDialog` and `PointerGraphDialog`**:
   - **Target Paths:** `src/ui/dialogs/plotter/ArrayPlotDialog.cpp`, `src/ui/dialogs/graph/PointerGraphDialog.cpp`.
@@ -136,15 +136,15 @@
   - **Target Paths:** `src/ui/dialogs/preferences/AppearanceSettingsPage.{hpp,cpp}`, `src/ui/dialogs/preferences/PreferencesDialog.cpp`, `src/ui/mainwindow/MainWindowPerspectives.cpp`, `src/core/managers/ConfigManager.{hpp,cpp}`.
   - **Remediation:** Added `ConfigManager::reducedMotion()` / `setReducedMotion(bool)` persisted under `appearance/reduced_motion`, exposed **Reduce motion (disable smooth scrolling and fade transitions)** in **Preferences -> Appearance**, and wired `MainWindow::propagateThemeToAllWidgets()` to disable dock animations, tree animations, and Qt UI fade effects when enabled.
 
-- [ ] **Localization & text expansion readiness**:
+- [x] **Localization & text expansion readiness**:
   - **Target Paths:** `src/ui/**/*.cpp`.
-  - **Remediation:** Replace `12` `setFixedWidth()` calls on labeled buttons with `setMinimumWidth()` + `sizeHint()` and wrap user-visible `QStringLiteral` labels in `tr()`.
+  - **Remediation:** Replaced hardcoded `setFixedWidth()` / `setFixedSize()` caps on text-labeled buttons, labels, and combo boxes with `setMinimumWidth()` + `sizeHint()` padding and wrapped `372` user-visible `QStringLiteral` labels across `48` UI files in `tr()` / `QObject::tr()`.
 
 ### 4.4 Desktop Accessibility & UX Checklist (`qt-ui-design` §5)
 
-- [x] **Motion:** No excessive (`> 400 ms`) animations; reduced-motion toggle tracked as an Opportunity item above.
+- [x] **Motion:** No excessive (`> 400 ms`) animations; reduced-motion toggle (`appearance/reduced_motion`) implemented in **Preferences -> Appearance**.
 - [x] **Typography:** Migrated all inline QSS and workstation overlay font sizes across `src/ui/` and `ThemePalettes.cpp` from hardcoded `px` rules to OS-scalable `pt` units (`0` `px` QSS font rules remaining in `src/ui/`).
 - [ ] **Keyboard:** Mostly strong (shortcuts, Search Everywhere, Esc closes modals/popovers), but `7` `Qt::NoFocus` controls and missing `:focus` rings remain.
 - [ ] **Colour:** Critical light-theme inline ghost, `MpiDiagnosticsWidget` contrast/clipping, and all inline widget QSS `#hex` literals across `src/ui/` are resolved via `ThemeManager::paletteForTheme()`; custom `QPainter` canvas and syntax-highlighter `QColor` literals remain to be reviewed in Section 3.
-- [ ] **Localisation:** `ArrayPlotDialog` Row 3 clipping is resolved; `12` `setFixedWidth()` calls remain to be audited for 30-40% translation expansion.
+- [x] **Localisation:** `ArrayPlotDialog` Row 3 clipping is resolved, text-labeled button fixed widths are replaced with `setMinimumWidth()` + `sizeHint()`, and user-visible `QStringLiteral` UI labels across `src/ui/` are wrapped in `tr()` / `QObject::tr()`.
 - [x] **AI features:** N/A (GridLock has no in-app generative AI UI).

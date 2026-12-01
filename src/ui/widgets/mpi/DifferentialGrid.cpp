@@ -75,19 +75,19 @@ void showGridFullValueDialog(DifferentialGrid* grid, int row, int col) {
         v->addWidget(edit, 1);
         auto* btnRow = new QHBoxLayout();
         btnRow->addStretch();
-        auto* copyBtn = new QPushButton(QStringLiteral("Copy to Clipboard"), dlg);
+        auto* copyBtn = new QPushButton(QObject::tr("Copy to Clipboard"), dlg);
         copyBtn->setObjectName(QStringLiteral("fullValueInspectorCopyBtn"));
         QObject::connect(copyBtn, &QPushButton::clicked, dlg, [edit]() {
             QApplication::clipboard()->setText(edit->toPlainText());
         });
-        auto* closeBtn = new QPushButton(QStringLiteral("Close"), dlg);
+        auto* closeBtn = new QPushButton(QObject::tr("Close"), dlg);
         QObject::connect(closeBtn, &QPushButton::clicked, dlg, &QDialog::close);
         btnRow->addWidget(copyBtn);
         btnRow->addWidget(closeBtn);
         v->addLayout(btnRow);
     }
-    dlg->setWindowTitle(row >= 1 ? QStringLiteral("Full Value — Rank %1: %2").arg(row - 1).arg(colExpr)
-                                 : QStringLiteral("Full Values — %1 (All Ranks)").arg(colExpr));
+    dlg->setWindowTitle(row >= 1 ? QStringLiteral("Full Value - Rank %1: %2").arg(row - 1).arg(colExpr)
+                                 : QStringLiteral("Full Values - %1 (All Ranks)").arg(colExpr));
     if (auto* edit = dlg->findChild<QPlainTextEdit*>(QStringLiteral("fullValueInspectorTextEdit"))) {
         edit->setPlainText(fullText);
     }
@@ -154,7 +154,7 @@ DifferentialGrid::DifferentialGrid(QWidget *parent) : QTableWidget(parent) {
 }
 
 QString DifferentialGrid::emptyPlaceholderText() const {
-    return QStringLiteral("No watch expressions — enter a C/C++ expression above and click + Watch");
+    return QStringLiteral("No watch expressions - enter a C/C++ expression above and click + Watch");
 }
 
 void DifferentialGrid::paintEvent(QPaintEvent* event) {
@@ -188,19 +188,19 @@ void DifferentialGrid::showWatchContextMenu(int row, int col, const QPoint& glob
     const QString colExpr = (col >= 1 && horizontalHeaderItem(col)) ? horizontalHeaderItem(col)->text() : QString();
     const QString cellVal = (row >= 1 && col >= 1 && item(row, col)) ? item(row, col)->text() : QString();
     QMenu menu(this);
-    QAction* inspectAct = menu.addAction(QStringLiteral("Inspect Full Value..."));
+    QAction* inspectAct = menu.addAction(tr("Inspect Full Value..."));
     inspectAct->setEnabled(col >= 1);
-    QAction* copyAct = menu.addAction(QStringLiteral("Copy Value (Ctrl+C)"));
+    QAction* copyAct = menu.addAction(tr("Copy Value (Ctrl+C)"));
     copyAct->setEnabled(!cellVal.isEmpty());
     QAction* rmColAct = menu.addAction(colExpr.isEmpty() ? QStringLiteral("Remove Watch Column (Del)")
                                                          : QStringLiteral("Remove Watch Column '%1' (Del)").arg(colExpr));
     rmColAct->setEnabled(col >= 1);
-    QAction* clearAct = menu.addAction(QStringLiteral("Clear All Watches"));
+    QAction* clearAct = menu.addAction(tr("Clear All Watches"));
     clearAct->setEnabled(columnCount() > 1);
     menu.addSeparator();
-    QAction* plotAct = menu.addAction(QStringLiteral("Plot 1D/2D Array..."));
+    QAction* plotAct = menu.addAction(tr("Plot 1D/2D Array..."));
     plotAct->setEnabled(!colExpr.isEmpty());
-    QAction* graphAct = menu.addAction(QStringLiteral("Graph Pointer / Struct..."));
+    QAction* graphAct = menu.addAction(tr("Graph Pointer / Struct..."));
     graphAct->setEnabled(!colExpr.isEmpty());
 
     QAction* chosen = menu.exec(globalPos);

@@ -23,7 +23,7 @@ namespace gridlock::ui {
 StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     : QDialog(parent) {
     setObjectName(QStringLiteral("StructLayoutDialog"));
-    setWindowTitle(QStringLiteral("Struct Layout & 64-Byte Cache-Line Inspector"));
+    setWindowTitle(tr("Struct Layout & 64-Byte Cache-Line Inspector"));
     resize(880, 620);
 
     auto* root = new QVBoxLayout(this);
@@ -32,18 +32,18 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
 
     auto* topBar = new QHBoxLayout();
     topBar->setSpacing(6);
-    topBar->addWidget(new QLabel(QStringLiteral("Struct / Class:"), this));
+    topBar->addWidget(new QLabel(tr("Struct / Class:"), this));
     m_structNameEdit = new QLineEdit(this);
     m_structNameEdit->setObjectName(QStringLiteral("structLayoutNameEdit"));
-    m_structNameEdit->setPlaceholderText(QStringLiteral("Enter C/C++ struct name (e.g. Particle, GridCell)..."));
+    m_structNameEdit->setPlaceholderText(tr("Enter C/C++ struct name (e.g. Particle, GridCell)..."));
     topBar->addWidget(m_structNameEdit, 1);
 
-    m_inspectBtn = new QPushButton(QStringLiteral("Inspect"), this);
+    m_inspectBtn = new QPushButton(tr("Inspect"), this);
     m_inspectBtn->setObjectName(QStringLiteral("structLayoutInspectBtn"));
     topBar->addWidget(m_inspectBtn);
     root->addLayout(topBar);
 
-    m_summaryLabel = new QLabel(QStringLiteral("Enter a struct name and click Inspect to analyze DWARF layout and 64-byte cache lines."), this);
+    m_summaryLabel = new QLabel(tr("Enter a struct name and click Inspect to analyze DWARF layout and 64-byte cache lines."), this);
     m_summaryLabel->setObjectName(QStringLiteral("structLayoutSummaryLabel"));
     m_summaryLabel->setWordWrap(true);
     root->addWidget(m_summaryLabel);
@@ -65,7 +65,7 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     m_table->setColumnWidth(4, 160);
     root->addWidget(m_table, 3);
 
-    root->addWidget(new QLabel(QStringLiteral("Greedy Optimal Packed Layout Preview:"), this));
+    root->addWidget(new QLabel(tr("Greedy Optimal Packed Layout Preview:"), this));
     m_packedPreview = new QPlainTextEdit(this);
     m_packedPreview->setObjectName(QStringLiteral("structLayoutPackedPreview"));
     m_packedPreview->setReadOnly(true);

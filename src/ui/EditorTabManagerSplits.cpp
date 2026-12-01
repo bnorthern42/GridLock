@@ -456,7 +456,7 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     const int effectiveIdx = (tabIndex >= 0 && tabIndex < tabWidget->count()) ? tabIndex : tabWidget->currentIndex();
     const bool hasValidTab = (effectiveIdx >= 0 && effectiveIdx < tabWidget->count());
 
-    QAction* moveAct = menu->addAction(QStringLiteral("Move to Other Split"), this, [this, tabWidget, effectiveIdx]() {
+    QAction* moveAct = menu->addAction(tr("Move to Other Split"), this, [this, tabWidget, effectiveIdx]() {
         moveTabToOtherSplit(tabWidget, effectiveIdx);
     });
     moveAct->setObjectName(QStringLiteral("tabActionMoveToOtherSplit"));
@@ -465,7 +465,7 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     moveAct->setEnabled(canMove);
 
     QAction* openSplitRightAct = menu->addAction(
-        QStringLiteral("Open in Split Right"), this, [this, tabWidget, effectiveIdx]() {
+        tr("Open in Split Right"), this, [this, tabWidget, effectiveIdx]() {
             openTabCopyInSplit(tabWidget, effectiveIdx, Qt::Horizontal);
         });
     openSplitRightAct->setObjectName(QStringLiteral("tabActionOpenInSplitRight"));
@@ -473,26 +473,26 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
 
     menu->addSeparator();
 
-    QAction* closeTabAct = menu->addAction(QStringLiteral("Close Tab"), this, [this, tabWidget, effectiveIdx]() {
+    QAction* closeTabAct = menu->addAction(tr("Close Tab"), this, [this, tabWidget, effectiveIdx]() {
         closeTabInPane(tabWidget, effectiveIdx);
     });
     closeTabAct->setObjectName(QStringLiteral("tabActionCloseTab"));
     closeTabAct->setEnabled(hasValidTab);
 
     QAction* closeOthersAct = menu->addAction(
-        QStringLiteral("Close Other Tabs"), this, [this, tabWidget, effectiveIdx]() {
+        tr("Close Other Tabs"), this, [this, tabWidget, effectiveIdx]() {
             closeOtherTabsInPane(tabWidget, effectiveIdx);
         });
     closeOthersAct->setObjectName(QStringLiteral("tabActionCloseOtherTabs"));
     closeOthersAct->setEnabled(hasValidTab && tabWidget->count() > 1);
 
     menu->addSeparator();
-    menu->addAction(QStringLiteral("Split Editor Right"), this, [this]() { splitEditor(Qt::Horizontal); });
-    menu->addAction(QStringLiteral("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
-    QAction* closeSplitAct = menu->addAction(QStringLiteral("Close Split"), this, &EditorTabManager::closeSplit);
+    menu->addAction(tr("Split Editor Right"), this, [this]() { splitEditor(Qt::Horizontal); });
+    menu->addAction(tr("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
+    QAction* closeSplitAct = menu->addAction(tr("Close Split"), this, &EditorTabManager::closeSplit);
     closeSplitAct->setEnabled(m_splitActive);
     menu->addSeparator();
-    menu->addAction(QStringLiteral("Switch Header/Source (F4)"), this, &EditorTabManager::switchHeaderSource);
+    menu->addAction(tr("Switch Header/Source (F4)"), this, &EditorTabManager::switchHeaderSource);
 }
 
 void EditorTabManager::showTabBarContextMenu(QTabWidget* tabWidget, const QPoint& pos) {

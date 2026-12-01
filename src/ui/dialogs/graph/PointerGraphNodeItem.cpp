@@ -566,26 +566,26 @@ void PointerGraphNodeItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* even
   QMenu menu;
   const int fIdx = hitTestVisibleSlot(event->pos(), nullptr);
   QAction* expandNodeAct = m_fields.isEmpty()
-      ? menu.addAction(QStringLiteral("Expand / Reload Node Fields"))
+      ? menu.addAction(QObject::tr("Expand / Reload Node Fields"))
       : nullptr;
   QAction* hideFieldAct = (fIdx >= 0)
-      ? menu.addAction(QStringLiteral("Hide Field '%1'").arg(m_fields[fIdx].name))
+      ? menu.addAction(QObject::tr("Hide Field '%1'").arg(m_fields[fIdx].name))
       : nullptr;
   const int hiddenCnt = hiddenFieldCount();
   QAction* showHiddenAct = (hiddenCnt > 0)
-      ? menu.addAction(QStringLiteral("Show All Hidden Fields (%1)").arg(hiddenCnt))
+      ? menu.addAction(QObject::tr("Show All Hidden Fields (%1)").arg(hiddenCnt))
       : nullptr;
   if (expandNodeAct || hideFieldAct || showHiddenAct) menu.addSeparator();
 
   QAction* expandWidthAct = menu.addAction(m_displayOptions.expandedWidth
       ? QStringLiteral("Compact Card Width (Shift+Click)")
       : QStringLiteral("Expand Card Width to Fit Values (Shift+Click)"));
-  QAction* orientAct = menu.addAction(QStringLiteral("Toggle Horizontal / Vertical Layout"));
-  QMenu* fmtMenu = menu.addMenu(QStringLiteral("Display Format"));
-  QAction* fmtAuto = fmtMenu->addAction(QStringLiteral("Auto"));
-  QAction* fmtHex = fmtMenu->addAction(QStringLiteral("Hex (/x)"));
-  QAction* fmtDec = fmtMenu->addAction(QStringLiteral("Decimal (/d)"));
-  QAction* fmtBin = fmtMenu->addAction(QStringLiteral("Binary (/b)"));
+  QAction* orientAct = menu.addAction(QObject::tr("Toggle Horizontal / Vertical Layout"));
+  QMenu* fmtMenu = menu.addMenu(QObject::tr("Display Format"));
+  QAction* fmtAuto = fmtMenu->addAction(QObject::tr("Auto"));
+  QAction* fmtHex = fmtMenu->addAction(QObject::tr("Hex (/x)"));
+  QAction* fmtDec = fmtMenu->addAction(QObject::tr("Decimal (/d)"));
+  QAction* fmtBin = fmtMenu->addAction(QObject::tr("Binary (/b)"));
   for (auto* a : {fmtAuto, fmtHex, fmtDec, fmtBin}) a->setCheckable(true);
   const QString curFmt = m_displayOptions.formatOverride;
   fmtAuto->setChecked(curFmt.isEmpty());
@@ -594,8 +594,8 @@ void PointerGraphNodeItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* even
   fmtBin->setChecked(curFmt == QLatin1String("b"));
 
   menu.addSeparator();
-  QAction* unpinAct = m_isRoot ? menu.addAction(QStringLiteral("Unpin Root (%1)").arg(m_expression)) : nullptr;
-  QAction* resetPosAct = menu.addAction(QStringLiteral("Reset Card Position"));
+  QAction* unpinAct = m_isRoot ? menu.addAction(QObject::tr("Unpin Root (%1)").arg(m_expression)) : nullptr;
+  QAction* resetPosAct = menu.addAction(QObject::tr("Reset Card Position"));
 
   QAction* chosen = menu.exec(event->screenPos());
   if (!chosen) return;

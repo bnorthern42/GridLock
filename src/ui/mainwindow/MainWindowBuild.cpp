@@ -409,7 +409,7 @@ bool MainWindow::selectTargetByName(const QString& targetName) {
     if (m_targetSelector->currentIndex() != matchedIdx) { m_targetSelector->blockSignals(true); m_targetSelector->setCurrentIndex(matchedIdx); m_targetSelector->blockSignals(false); }
     m_targetSelector->setProperty("gl_confirmed_idx", matchedIdx);
     const QString resolvedPath = resolveWorkspacePath(m_targetSelector->itemData(matchedIdx).toString());
-    m_targetSelector->setToolTip(QStringLiteral("Active Target: %1\nPath: %2").arg(m_targetSelector->itemText(matchedIdx), resolvedPath));
+    m_targetSelector->setToolTip(tr("Active Target: %1\nPath: %2").arg(m_targetSelector->itemText(matchedIdx), resolvedPath));
     if (QFileInfo(resolvedPath).isDir()) { m_currentFile.clear(); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant()); if (m_debugSessionActive) stopTargetWorkflow(); return true; }
     if (m_disassemblyView) for (uint64_t oldBp : m_disassemblyView->bookmarkedAddresses()) m_disassemblyView->toggleBookmark(oldBp);
     if (const QString sib = findSiblingSourceFile(resolvedPath); !sib.isEmpty()) {
@@ -465,7 +465,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     for (const auto& w : loadedPs.watchExpressions) if (m_differentialGrid) m_differentialGrid->addVariableColumn(QString::fromStdString(w));
     if (m_terminalDock) { const QString psWd = QString::fromStdString(loadedPs.workingDirectory); m_terminalDock->setWorkingDirectory((!psWd.isEmpty() && QDir(psWd).exists()) ? psWd : resolvedDir); }
     const QString folderName = QFileInfo(resolvedDir).fileName();
-    setWindowTitle(QStringLiteral("GridLock - %1").arg(folderName.isEmpty() ? resolvedDir : folderName));
+    setWindowTitle(tr("GridLock - %1").arg(folderName.isEmpty() ? resolvedDir : folderName));
     QStringList elfTargets, mainSources; discoverWorkspaceTargets(resolvedDir, &elfTargets, &mainSources);
     if (m_targetSelector) {
         m_targetSelector->blockSignals(true); m_targetSelector->clear();

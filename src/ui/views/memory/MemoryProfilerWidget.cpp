@@ -44,15 +44,15 @@ MemoryProfilerWidget::MemoryProfilerWidget(QWidget* parent) : QWidget(parent) {
   m_rankCombo->addItem(QStringLiteral("All Ranks Overview"), -1);
   ctrlLayout->addWidget(m_rankCombo);
 
-  m_refreshBtn = new QPushButton(QStringLiteral("Refresh Now"), ctrlBar);
+  m_refreshBtn = new QPushButton(tr("Refresh Now"), ctrlBar);
   m_refreshBtn->setObjectName(QStringLiteral("memProfileRefreshBtn"));
   m_refreshBtn->setFixedHeight(22);
   ctrlLayout->addWidget(m_refreshBtn);
 
-  m_preloadCheck = new QCheckBox(QStringLiteral("Track Heap Callers (LD_PRELOAD)"), ctrlBar);
+  m_preloadCheck = new QCheckBox(tr("Track Heap Callers (LD_PRELOAD)"), ctrlBar);
   m_preloadCheck->setObjectName(QStringLiteral("memTrackPreloadCheck"));
   m_preloadCheck->setChecked(true);
-  m_preloadCheck->setToolTip(QStringLiteral("Preload lightweight >=4 KB malloc/new caller tracker into newly launched MPI ranks"));
+  m_preloadCheck->setToolTip(tr("Preload lightweight >=4 KB malloc/new caller tracker into newly launched MPI ranks"));
   ctrlLayout->addWidget(m_preloadCheck);
 
   m_schemeCombo = new QComboBox(ctrlBar);
@@ -77,13 +77,13 @@ MemoryProfilerWidget::MemoryProfilerWidget(QWidget* parent) : QWidget(parent) {
 
   m_searchEdit = new QLineEdit(ctrlBar);
   m_searchEdit->setObjectName(QStringLiteral("memProfileSearchEdit"));
-  m_searchEdit->setPlaceholderText(QStringLiteral("Filter libraries, symbols, or categories..."));
+  m_searchEdit->setPlaceholderText(tr("Filter libraries, symbols, or categories..."));
   m_searchEdit->setClearButtonEnabled(true);
   m_searchEdit->setFixedHeight(22);
   m_searchEdit->setMinimumWidth(180);
   ctrlLayout->addWidget(m_searchEdit, 1);
 
-  m_summaryLabel = new QLabel(QStringLiteral("TOTAL: 0.00 MB"), ctrlBar);
+  m_summaryLabel = new QLabel(tr("TOTAL: 0.00 MB"), ctrlBar);
   m_summaryLabel->setObjectName(QStringLiteral("memProfileSummaryLabel"));
   ctrlLayout->addWidget(m_summaryLabel);
   rootLayout->addWidget(ctrlBar);

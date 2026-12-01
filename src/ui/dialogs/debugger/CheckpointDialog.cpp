@@ -163,7 +163,7 @@ CheckpointSafetyReport inspectProcessCheckpointSafety(qint64 pid, const QString&
 CheckpointDialog::CheckpointDialog(IBackendCoordinator* coordinator, QWidget* parent)
     : QDialog(parent) {
   setObjectName(QStringLiteral("CheckpointDialog"));
-  setWindowTitle(QStringLiteral("Process Checkpoints (Copy-on-Write)"));
+  setWindowTitle(tr("Process Checkpoints (Copy-on-Write)"));
   setWindowFlags(windowFlags() | Qt::Window);
   setModal(false);
   setMinimumSize(780, 480);
@@ -181,24 +181,24 @@ void CheckpointDialog::setupUi() {
 
   // Header bar with rank selector, refresh button, and explicit Wayland-friendly close button.
   auto* header = new QHBoxLayout();
-  auto* title = new QLabel(QStringLiteral("COPY-ON-WRITE PROCESS CHECKPOINTS"), this);
+  auto* title = new QLabel(tr("COPY-ON-WRITE PROCESS CHECKPOINTS"), this);
   title->setObjectName(QStringLiteral("checkpointDialogTitleLabel"));
 
-  auto* rankLbl = new QLabel(QStringLiteral("Rank:"), this);
+  auto* rankLbl = new QLabel(tr("Rank:"), this);
   m_rankSpin = new QSpinBox(this);
   m_rankSpin->setObjectName(QStringLiteral("checkpointRankSpin"));
   m_rankSpin->setRange(0, 4096);
   m_rankSpin->setValue(0);
   connect(m_rankSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int r) { setFocusedRank(r); });
 
-  m_refreshBtn = new QPushButton(QStringLiteral("Rescan && Refresh"), this);
+  m_refreshBtn = new QPushButton(tr("Rescan && Refresh"), this);
   m_refreshBtn->setObjectName(QStringLiteral("checkpointRefreshBtn"));
   connect(m_refreshBtn, &QPushButton::clicked, this, [this]() {
     refreshSafetyScan();
     if (m_coordinator) m_coordinator->requestCheckpoints(m_focusedRank);
   });
 
-  m_closeBtn = new QPushButton(QStringLiteral("✕ CLOSE"), this);
+  m_closeBtn = new QPushButton(tr("✕ CLOSE"), this);
   m_closeBtn->setObjectName(QStringLiteral("checkpointCloseBtn"));
   m_closeBtn->setCursor(Qt::PointingHandCursor);
   connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::close);
@@ -219,13 +219,13 @@ void CheckpointDialog::setupUi() {
   bannerVBox->setSpacing(6);
 
   auto* bannerTop = new QHBoxLayout();
-  m_safetyBadgeLabel = new QLabel(QStringLiteral("SAFE"), m_safetyBanner);
+  m_safetyBadgeLabel = new QLabel(tr("SAFE"), m_safetyBanner);
   m_safetyBadgeLabel->setObjectName(QStringLiteral("checkpointSafetyBadgeLabel"));
-  m_safetySummaryLabel = new QLabel(QStringLiteral("Ready to inspect target rank /proc handles."), m_safetyBanner);
+  m_safetySummaryLabel = new QLabel(tr("Ready to inspect target rank /proc handles."), m_safetyBanner);
   m_safetySummaryLabel->setObjectName(QStringLiteral("checkpointSafetySummaryLabel"));
   m_safetySummaryLabel->setWordWrap(true);
 
-  m_diagToggleBtn = new QPushButton(QStringLiteral("Show /proc Details"), m_safetyBanner);
+  m_diagToggleBtn = new QPushButton(tr("Show /proc Details"), m_safetyBanner);
   m_diagToggleBtn->setObjectName(QStringLiteral("checkpointDiagnosticsToggleBtn"));
   m_diagToggleBtn->setCheckable(true);
   connect(m_diagToggleBtn, &QPushButton::toggled, this, [this](bool expanded) {
@@ -250,10 +250,10 @@ void CheckpointDialog::setupUi() {
   auto* createRow = new QHBoxLayout();
   m_noteEdit = new QLineEdit(this);
   m_noteEdit->setObjectName(QStringLiteral("checkpointNoteEdit"));
-  m_noteEdit->setPlaceholderText(QStringLiteral("Optional note (e.g., before halo exchange iter 42)..."));
+  m_noteEdit->setPlaceholderText(tr("Optional note (e.g., before halo exchange iter 42)..."));
   m_noteEdit->setClearButtonEnabled(true);
 
-  m_createBtn = new QPushButton(QStringLiteral("Create CoW Checkpoint (Ctrl+Shift+K)"), this);
+  m_createBtn = new QPushButton(tr("Create CoW Checkpoint (Ctrl+Shift+K)"), this);
   m_createBtn->setObjectName(QStringLiteral("createCheckpointBtn"));
   m_createBtn->setCursor(Qt::PointingHandCursor);
   connect(m_createBtn, &QPushButton::clicked, this, [this]() { createCheckpointNow(false); });
@@ -441,16 +441,16 @@ void CheckpointDialog::rebuildCheckpointTable() {
     m_checkpointTable->setItem(row, 4, new QTableWidgetItem(cp.timestamp));
     m_checkpointTable->setItem(row, 5, new QTableWidgetItem(cp.note));
 
-    auto* restoreBtn = new QPushButton(QStringLiteral("Restore"), m_checkpointTable);
+    auto* restoreBtn = new QPushButton(tr("Restore"), m_checkpointTable);
     restoreBtn->setObjectName(QStringLiteral("checkpointRestoreBtn_%1").arg(cp.id));
-    restoreBtn->setToolTip(QStringLiteral("Restore checkpoint %1 (restart %1) on Rank %2").arg(cp.id).arg(cp.rank));
+    restoreBtn->setToolTip(tr("Restore checkpoint %1 (restart %1) on Rank %2").arg(cp.id).arg(cp.rank));
     restoreBtn->setCursor(Qt::PointingHandCursor);
     connect(restoreBtn, &QPushButton::clicked, this, [this, r = cp.rank, cid = cp.id]() {
       restoreCheckpointWithConfirm(r, cid, false);
     });
     m_checkpointTable->setCellWidget(row, 6, restoreBtn);
 
-    auto* delBtn = new QPushButton(QStringLiteral("Delete"), m_checkpointTable);
+    auto* delBtn = new QPushButton(tr("Delete"), m_checkpointTable);
     delBtn->setObjectName(QStringLiteral("checkpointDeleteBtn_%1").arg(cp.id));
     delBtn->setCursor(Qt::PointingHandCursor);
     delBtn->setEnabled(cp.id > 0);

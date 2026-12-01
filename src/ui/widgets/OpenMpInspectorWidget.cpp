@@ -61,20 +61,20 @@ void OpenMpInspectorWidget::setupUi() {
     hdrLay->setContentsMargins(6, 1, 6, 1);
     hdrLay->setSpacing(6);
 
-    auto* titleLbl = new QLabel(QStringLiteral("OPENMP INSPECTOR"), m_headerBar);
+    auto* titleLbl = new QLabel(tr("OPENMP INSPECTOR"), m_headerBar);
     titleLbl->setObjectName(QStringLiteral("openMpTitleLabel"));
     m_statusBadge = new QLabel(m_headerBar);
     m_statusBadge->setObjectName(QStringLiteral("openMpStatusBadge"));
 
-    m_focusThreadBtn = new QPushButton(QStringLiteral("Focus Team Thread"), m_headerBar);
+    m_focusThreadBtn = new QPushButton(tr("Focus Team Thread"), m_headerBar);
     m_focusThreadBtn->setObjectName(QStringLiteral("openMpFocusThreadBtn"));
     m_focusThreadBtn->setFixedHeight(22);
-    m_focusThreadBtn->setToolTip(QStringLiteral("Switch debugger context to the selected OpenMP thread"));
+    m_focusThreadBtn->setToolTip(tr("Switch debugger context to the selected OpenMP thread"));
 
-    m_syncTeamBtn = new QPushButton(QStringLiteral("Sync Team Threads"), m_headerBar);
+    m_syncTeamBtn = new QPushButton(tr("Sync Team Threads"), m_headerBar);
     m_syncTeamBtn->setObjectName(QStringLiteral("openMpSyncTeamBtn"));
     m_syncTeamBtn->setFixedHeight(22);
-    m_syncTeamBtn->setToolTip(QStringLiteral("Align OpenMP team threads (unlock scheduler-locking and focus team master)"));
+    m_syncTeamBtn->setToolTip(tr("Align OpenMP team threads (unlock scheduler-locking and focus team master)"));
 
     hdrLay->addWidget(titleLbl);
     hdrLay->addWidget(m_statusBadge, 1);

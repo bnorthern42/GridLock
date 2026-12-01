@@ -54,24 +54,24 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     QHBoxLayout* headerLayout = new QHBoxLayout(headerBar);
     headerLayout->setContentsMargins(6, 2, 6, 2);
     headerLayout->setSpacing(6);
-    headerLayout->addWidget(new QLabel(QStringLiteral("MPI COLLECTIVE & WAIT-FOR GRAPH TELEMETRY"), headerBar));
+    headerLayout->addWidget(new QLabel(tr("MPI COLLECTIVE & WAIT-FOR GRAPH TELEMETRY"), headerBar));
 
     // Inline segmented mode toggle buttons replacing the redundant nested QTabBar row.
-    m_analyzerModeBtn = new QPushButton(QStringLiteral("DEADLOCK ANALYZER"), headerBar);
+    m_analyzerModeBtn = new QPushButton(tr("DEADLOCK ANALYZER"), headerBar);
     m_analyzerModeBtn->setObjectName(QStringLiteral("mpiModeAnalyzerBtn"));
     m_analyzerModeBtn->setCheckable(true);
     m_analyzerModeBtn->setChecked(true);
     m_analyzerModeBtn->setFixedHeight(20);
     headerLayout->addWidget(m_analyzerModeBtn);
 
-    m_networkLogModeBtn = new QPushButton(QStringLiteral("NETWORK LOG"), headerBar);
+    m_networkLogModeBtn = new QPushButton(tr("NETWORK LOG"), headerBar);
     m_networkLogModeBtn->setObjectName(QStringLiteral("mpiModeNetworkLogBtn"));
     m_networkLogModeBtn->setCheckable(true);
     m_networkLogModeBtn->setChecked(false);
     m_networkLogModeBtn->setFixedHeight(20);
     headerLayout->addWidget(m_networkLogModeBtn);
 
-    m_openMpModeBtn = new QPushButton(QStringLiteral("OPENMP INSPECTOR"), headerBar);
+    m_openMpModeBtn = new QPushButton(tr("OPENMP INSPECTOR"), headerBar);
     m_openMpModeBtn->setObjectName(QStringLiteral("mpiModeOpenMpBtn"));
     m_openMpModeBtn->setCheckable(true);
     m_openMpModeBtn->setChecked(false);
@@ -85,7 +85,7 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     modeGroup->addButton(m_openMpModeBtn, 2);
 
     // Status pill badge indicating whether a circular wait-for cycle is currently active.
-    m_statusBadge = new QLabel(QStringLiteral("STATUS: NO CYCLE"), headerBar);
+    m_statusBadge = new QLabel(tr("STATUS: NO CYCLE"), headerBar);
     m_statusBadge->setObjectName(QStringLiteral("mpiDeadlockStatusBadge"));
     headerLayout->addWidget(m_statusBadge);
     headerLayout->addStretch(1);
@@ -93,7 +93,7 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     // Compact 22px search filter input for narrowing rank rows by rank ID, primitive, or communicator.
     m_filterEdit = new QLineEdit(headerBar);
     m_filterEdit->setObjectName(QStringLiteral("mpiDiagnosticsFilterEdit"));
-    m_filterEdit->setPlaceholderText(QStringLiteral("Filter rank, primitive, or communicator..."));
+    m_filterEdit->setPlaceholderText(tr("Filter rank, primitive, or communicator..."));
     m_filterEdit->setFixedHeight(22);
     m_filterEdit->setMaximumWidth(240);
     headerLayout->addWidget(m_filterEdit);

@@ -92,7 +92,7 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     topLayout->setContentsMargins(6, 2, 6, 2);
     topLayout->setSpacing(6);
 
-    auto* targetLabel = new QLabel(QStringLiteral("TARGET:"), m_headerBar);
+    auto* targetLabel = new QLabel(tr("TARGET:"), m_headerBar);
     targetLabel->setObjectName(QStringLiteral("gdbConsoleTargetLabel"));
     m_rankCombo = new QComboBox(m_headerBar);
     m_rankCombo->setObjectName(QStringLiteral("gdbConsoleRankCombo"));
@@ -101,13 +101,13 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
 
     m_filterEdit = new QLineEdit(m_headerBar);
     m_filterEdit->setObjectName(QStringLiteral("gdbConsoleFilterEdit"));
-    m_filterEdit->setPlaceholderText(QStringLiteral("Filter GDB/MI stream..."));
+    m_filterEdit->setPlaceholderText(tr("Filter GDB/MI stream..."));
     m_filterEdit->setFixedHeight(22);
 
-    m_rawMiCheckbox = new QCheckBox(QStringLiteral("Raw MI"), m_headerBar);
+    m_rawMiCheckbox = new QCheckBox(tr("Raw MI"), m_headerBar);
     m_rawMiCheckbox->setChecked(false);
 
-    m_clearButton = new QPushButton(QStringLiteral("Clear"), m_headerBar);
+    m_clearButton = new QPushButton(tr("Clear"), m_headerBar);
     m_clearButton->setObjectName(QStringLiteral("gdbConsoleClearBtn"));
     m_clearButton->setFixedHeight(22);
 
@@ -162,16 +162,16 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     promptLayout->setContentsMargins(6, 2, 6, 2);
     promptLayout->setSpacing(6);
 
-    m_promptLabel = new QLabel(QStringLiteral("gdb>"), m_promptBar);
+    m_promptLabel = new QLabel(tr("gdb>"), m_promptBar);
     auto* promptLabel = m_promptLabel;
 
     m_commandEdit = new QLineEdit(m_promptBar);
     m_commandEdit->setObjectName(QStringLiteral("gdbConsoleCommandEdit"));
-    m_commandEdit->setPlaceholderText(QStringLiteral("Enter GDB command (e.g., info registers, bt, x/16gx $rsp)..."));
+    m_commandEdit->setPlaceholderText(tr("Enter GDB command (e.g., info registers, bt, x/16gx $rsp)..."));
     m_commandEdit->setFixedHeight(22);
     m_commandEdit->installEventFilter(this);
 
-    m_sendButton = new QPushButton(QStringLiteral("Execute"), m_promptBar);
+    m_sendButton = new QPushButton(tr("Execute"), m_promptBar);
     m_sendButton->setObjectName(QStringLiteral("gdbConsoleExecuteBtn"));
     m_sendButton->setFixedHeight(22);
 

@@ -77,7 +77,7 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
 
     // MPI launcher executable command.
     m_mpiExecEdit = new QLineEdit(this);
-    m_mpiExecEdit->setPlaceholderText(QStringLiteral("mpiexec"));
+    m_mpiExecEdit->setPlaceholderText(tr("mpiexec"));
     m_mpiExecEdit->setToolTip(
         tr("MPI launcher used when attaching the debugger to MPI ranks."));
     form->addRow(tr("MPI Executable:"), m_mpiExecEdit);
@@ -95,7 +95,7 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
 
     // Forwarded MPI command line arguments.
     m_mpiArgsEdit = new QLineEdit(this);
-    m_mpiArgsEdit->setPlaceholderText(QStringLiteral("e.g. --oversubscribe (OpenMPI) or raw launcher flags"));
+    m_mpiArgsEdit->setPlaceholderText(tr("e.g. --oversubscribe (OpenMPI) or raw launcher flags"));
     m_mpiArgsEdit->setToolTip(
         tr("Extra or raw launcher flags forwarded to the MPI launcher on every debug session."));
     form->addRow(tr("MPI Raw / Extra Flags:"), m_mpiArgsEdit);

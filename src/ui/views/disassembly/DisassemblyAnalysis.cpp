@@ -158,7 +158,7 @@ void DisassemblyView::parseDisassembly(const QString &asmCode) {
     m_headerBadge->setText(QStringLiteral("%1 @ 0x%2")
                                .arg(elideMiddleDisasmText(m_activeSymbol, 44))
                                .arg(m_currentAddress, 6, 16, QChar('0')));
-    m_headerBadge->setToolTip(QStringLiteral("%1 @ 0x%2")
+    m_headerBadge->setToolTip(QObject::tr("%1 @ 0x%2")
                                   .arg(m_activeSymbol)
                                   .arg(m_currentAddress, 6, 16, QChar('0')));
   }

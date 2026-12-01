@@ -136,7 +136,7 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   headerLayout->setContentsMargins(6, 2, 6, 2);
   headerLayout->setSpacing(4);
 
-  m_headerBadge = new QLabel(QStringLiteral("DISASM | No binary loaded"), headerWidget);
+  m_headerBadge = new QLabel(tr("DISASM | No binary loaded"), headerWidget);
   m_headerBadge->setObjectName("cutterDisasmBadge");
   m_headerBadge->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   m_headerBadge->setMinimumWidth(0);

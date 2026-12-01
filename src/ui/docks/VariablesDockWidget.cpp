@@ -193,7 +193,7 @@ void VariablesDockWidget::setupUi() {
     QHBoxLayout* topBar = new QHBoxLayout(headerBar);
     topBar->setContentsMargins(6, 2, 6, 2);
     topBar->setSpacing(6);
-    QLabel* scopeLabel = new QLabel(QStringLiteral("Scope:"), headerBar);
+    QLabel* scopeLabel = new QLabel(tr("Scope:"), headerBar);
     scopeLabel->setObjectName(QStringLiteral("variablesScopeLabel"));
     m_rankSelector = new QComboBox(headerBar);
     m_rankSelector->setObjectName(QStringLiteral("variablesRankSelector"));
@@ -205,7 +205,7 @@ void VariablesDockWidget::setupUi() {
 
     m_searchEdit = new QLineEdit(headerBar);
     m_searchEdit->setObjectName(QStringLiteral("variableSearchEdit"));
-    m_searchEdit->setPlaceholderText(QStringLiteral("Filter variables by name, value, or type..."));
+    m_searchEdit->setPlaceholderText(tr("Filter variables by name, value, or type..."));
     m_searchEdit->setClearButtonEnabled(true);
     m_searchEdit->setFixedHeight(22);
 
@@ -336,35 +336,35 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
     const QPersistentModelIndex persistentProxy(proxyIdx);
-    QAction* setValAct = menu->addAction(QStringLiteral("Set Value..."));
+    QAction* setValAct = menu->addAction(tr("Set Value..."));
     setValAct->setEnabled(isLeafEditable);
     connect(setValAct, &QAction::triggered, this, [this, persistentProxy, isLeafEditable]() {
         if (isLeafEditable && m_variablesTree && persistentProxy.isValid()) {
             m_variablesTree->edit(QModelIndex(persistentProxy).siblingAtColumn(1));
         }
     });
-    QAction* inspectFullAct = menu->addAction(QStringLiteral("Inspect Full Value..."));
+    QAction* inspectFullAct = menu->addAction(tr("Inspect Full Value..."));
     connect(inspectFullAct, &QAction::triggered, this, [this, exprPath, varTyp, varVal]() {
         inspectFullValue(QStringLiteral("%1 (%2)").arg(exprPath, varTyp.isEmpty() ? QStringLiteral("value") : varTyp),
                          varVal.isEmpty() ? exprPath : varVal);
     });
     menu->addSeparator();
-    QAction* copyValAct = menu->addAction(QStringLiteral("Copy Value (Ctrl+C)"));
+    QAction* copyValAct = menu->addAction(tr("Copy Value (Ctrl+C)"));
     connect(copyValAct, &QAction::triggered, this, [varVal, exprPath]() {
         QApplication::clipboard()->setText(varVal.isEmpty() ? exprPath : varVal);
     });
-    QAction* copyExprAct = menu->addAction(QStringLiteral("Copy Expression"));
+    QAction* copyExprAct = menu->addAction(tr("Copy Expression"));
     connect(copyExprAct, &QAction::triggered, this, [exprPath]() { QApplication::clipboard()->setText(exprPath); });
     menu->addSeparator();
-    QAction* watchAct = menu->addAction(QStringLiteral("Add to Watch Expressions"));
+    QAction* watchAct = menu->addAction(tr("Add to Watch Expressions"));
     connect(watchAct, &QAction::triggered, this, [this, exprPath]() { promoteVariableToWatch(exprPath); });
-    QAction* plotAct = menu->addAction(QStringLiteral("Plot 1D/2D Array..."));
+    QAction* plotAct = menu->addAction(tr("Plot 1D/2D Array..."));
     connect(plotAct, &QAction::triggered, this, [this, exprPath, varTyp]() { emit plotArrayRequested(exprPath, varTyp); });
-    QAction* graphAct = menu->addAction(QStringLiteral("Graph Pointer / Struct..."));
+    QAction* graphAct = menu->addAction(tr("Graph Pointer / Struct..."));
     connect(graphAct, &QAction::triggered, this, [this, exprPath, varName, varVal, varTyp]() {
         emit visualizeInPointerGraphRequested(exprPath, varName, varVal, varTyp);
     });
-    QAction* calcAct = menu->addAction(QStringLiteral("Open Value in Programmer's Calculator"));
+    QAction* calcAct = menu->addAction(tr("Open Value in Programmer's Calculator"));
     connect(calcAct, &QAction::triggered, this, [this, varVal, exprPath]() {
         emit sendToCalculatorRequested(varVal.isEmpty() ? exprPath : varVal);
     });
@@ -386,7 +386,7 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
         const auto ctxMatches = m_pluginBridge->matchingContextActions(GRIDLOCK_SURFACE_VARIABLES, ctxTarget);
         if (!varMatches.isEmpty() || !ctxMatches.isEmpty()) {
             menu->addSeparator();
-            QMenu* pluginSub = menu->addMenu(QStringLiteral("Plugin Actions"));
+            QMenu* pluginSub = menu->addMenu(tr("Plugin Actions"));
             pluginSub->setObjectName(QStringLiteral("variablePluginActionsMenu"));
             const QString hexTok = varVal.section(QLatin1Char(' '), 0, 0);
             bool addrOk = false;
@@ -469,13 +469,13 @@ QDialog* VariablesDockWidget::inspectFullValue(const QString& title, const QStri
         QFont mf(QStringLiteral("JetBrains Mono"), 10); mf.setStyleHint(QFont::Monospace); te->setFont(mf);
         v->addWidget(te, 1);
         auto* hb = new QHBoxLayout(); hb->addStretch(1);
-        auto* copyBtn = new QPushButton(QStringLiteral("Copy to Clipboard"), dlg); copyBtn->setObjectName(QStringLiteral("fullValueInspectorCopyBtn"));
-        auto* closeBtn = new QPushButton(QStringLiteral("Close"), dlg); closeBtn->setObjectName(QStringLiteral("fullValueInspectorCloseBtn"));
+        auto* copyBtn = new QPushButton(tr("Copy to Clipboard"), dlg); copyBtn->setObjectName(QStringLiteral("fullValueInspectorCopyBtn"));
+        auto* closeBtn = new QPushButton(tr("Close"), dlg); closeBtn->setObjectName(QStringLiteral("fullValueInspectorCloseBtn"));
         connect(copyBtn, &QPushButton::clicked, dlg, [te]() { QApplication::clipboard()->setText(te->toPlainText()); });
         connect(closeBtn, &QPushButton::clicked, dlg, &QDialog::close);
         hb->addWidget(copyBtn); hb->addWidget(closeBtn); v->addLayout(hb);
     }
-    dlg->setWindowTitle(QStringLiteral("Inspect Full Value - %1").arg(title));
+    dlg->setWindowTitle(tr("Inspect Full Value - %1").arg(title));
     if (auto* te = dlg->findChild<QPlainTextEdit*>(QStringLiteral("fullValueInspectorTextEdit"))) te->setPlainText(fullText);
     dlg->show();
     return dlg;

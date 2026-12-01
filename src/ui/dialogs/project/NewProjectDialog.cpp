@@ -16,7 +16,7 @@
 namespace gridlock::ui {
 
 NewProjectDialog::NewProjectDialog(QWidget* parent) : QDialog(parent) {
-    setWindowTitle(QStringLiteral("New MPI Project"));
+    setWindowTitle(tr("New MPI Project"));
     setMinimumSize(460, 260);
     resize(500, 280);
     setStyleSheet(workstationDialogStyleSheet());
@@ -25,7 +25,7 @@ NewProjectDialog::NewProjectDialog(QWidget* parent) : QDialog(parent) {
     rootLayout->setContentsMargins(10, 10, 10, 10);
     rootLayout->setSpacing(8);
 
-    auto* card = new QGroupBox(QStringLiteral("Workspace & MPI Target Configuration"), this);
+    auto* card = new QGroupBox(tr("Workspace & MPI Target Configuration"), this);
     auto* form = new QFormLayout(card);
     form->setContentsMargins(10, 12, 10, 10);
     form->setSpacing(8);
@@ -41,10 +41,10 @@ NewProjectDialog::NewProjectDialog(QWidget* parent) : QDialog(parent) {
     m_launcherCombo->addItems({QStringLiteral("mpirun"), QStringLiteral("mpiexec"), QStringLiteral("srun")});
     m_launcherCombo->setFixedHeight(24);
 
-    form->addRow(QStringLiteral("Project Name:"), m_projectNameEdit);
-    form->addRow(QStringLiteral("Workspace Path:"), m_workspaceDirEdit);
-    form->addRow(QStringLiteral("Target Binary:"), m_targetBinaryEdit);
-    form->addRow(QStringLiteral("MPI Launcher:"), m_launcherCombo);
+    form->addRow(tr("Project Name:"), m_projectNameEdit);
+    form->addRow(tr("Workspace Path:"), m_workspaceDirEdit);
+    form->addRow(tr("Target Binary:"), m_targetBinaryEdit);
+    form->addRow(tr("MPI Launcher:"), m_launcherCombo);
     rootLayout->addWidget(card, 1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);

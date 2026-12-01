@@ -79,13 +79,13 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
         btn->setMinimumWidth(textW + 20); btn->setFixedHeight(22); btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
     };
 
-    m_hexModeBtn = new QPushButton(QStringLiteral("HEX DUMP"), headerBar);
+    m_hexModeBtn = new QPushButton(tr("HEX DUMP"), headerBar);
     m_hexModeBtn->setObjectName(QStringLiteral("memHexModeBtn"));
     m_hexModeBtn->setCheckable(true); m_hexModeBtn->setChecked(true);
     configureToolbarButton(m_hexModeBtn);
     topLayout->addWidget(m_hexModeBtn);
 
-    m_mapModeBtn = new QPushButton(QStringLiteral("LIBRARY MEMORY MAP"), headerBar);
+    m_mapModeBtn = new QPushButton(tr("LIBRARY MEMORY MAP"), headerBar);
     m_mapModeBtn->setObjectName(QStringLiteral("memMapModeBtn"));
     m_mapModeBtn->setCheckable(true);
     configureToolbarButton(m_mapModeBtn);
@@ -93,13 +93,13 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     topLayout->addStretch(1);
 
-    m_sourceBadge = new QLabel(QStringLiteral("IDLE (NO BINARY)"), headerBar);
+    m_sourceBadge = new QLabel(tr("IDLE (NO BINARY)"), headerBar);
     m_sourceBadge->setObjectName(QStringLiteral("memSourceBadge"));
     m_sourceBadge->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
     m_sourceBadge->setFixedHeight(22);
     topLayout->addWidget(m_sourceBadge);
 
-    m_popOutBtn = new QPushButton(QStringLiteral("⤢ POP OUT"), headerBar);
+    m_popOutBtn = new QPushButton(tr("⤢ POP OUT"), headerBar);
     m_popOutBtn->setObjectName(QStringLiteral("memPopOutBtn"));
     configureToolbarButton(m_popOutBtn);
     topLayout->addWidget(m_popOutBtn);
@@ -117,7 +117,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     m_addressEdit = new QLineEdit(hexBar);
     m_addressEdit->setObjectName("cutterMemAddressEdit");
     m_addressEdit->setMinimumWidth(105); m_addressEdit->setFixedHeight(22);
-    m_addressEdit->setPlaceholderText(QStringLiteral("0x00000000"));
+    m_addressEdit->setPlaceholderText(tr("0x00000000"));
     hexLayout->addWidget(m_addressEdit);
 
     hexLayout->addWidget(new QLabel("Bytes:", hexBar));
@@ -139,9 +139,9 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     m_baselineRankBox = new QSpinBox(hexBar); m_baselineRankBox->setObjectName(QStringLiteral("memBaselineRankSpin"));
     m_baselineRankBox->setRange(0, 1000); m_baselineRankBox->setMinimumWidth(56); m_baselineRankBox->setFixedHeight(22);
     hexLayout->addWidget(m_baselineRankBox);
-    m_pinRankBtn = new QPushButton(QStringLiteral("Pin Rank"), hexBar); m_pinRankBtn->setObjectName(QStringLiteral("memPinRankBtn"));
+    m_pinRankBtn = new QPushButton(tr("Pin Rank"), hexBar); m_pinRankBtn->setObjectName(QStringLiteral("memPinRankBtn"));
     m_pinRankBtn->setCheckable(true); m_pinRankBtn->setChecked(false);
-    m_pinRankBtn->setToolTip(QStringLiteral("Pin MemView to the selected Base rank instead of following global rank focus"));
+    m_pinRankBtn->setToolTip(tr("Pin MemView to the selected Base rank instead of following global rank focus"));
     configureToolbarButton(m_pinRankBtn); hexLayout->addWidget(m_pinRankBtn);
 
     hexLayout->addWidget(new QLabel("Target:", hexBar));
@@ -166,10 +166,10 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
         const int byteOff = byteOffsetAtPosition(pos);
         const uint64_t cursorAddr = m_currentBaseAddress + static_cast<uint64_t>(std::max(0, byteOff));
         const QString addrHex = QStringLiteral("0x%1").arg(cursorAddr, 0, 16).toUpper();
-        QAction* addrAct = menu->addAction(QStringLiteral("Open Address in Programmer's Calculator (%1)").arg(addrHex));
+        QAction* addrAct = menu->addAction(tr("Open Address in Programmer's Calculator (%1)").arg(addrHex));
         int bits = 0;
         const QString wordHex = wordHexAtByteOffset(byteOff, &bits);
-        QAction* wordAct = (bits > 0) ? menu->addAction(QStringLiteral("Open %1-bit Word at Cursor in Programmer's Calculator (%2)").arg(bits).arg(wordHex)) : nullptr;
+        QAction* wordAct = (bits > 0) ? menu->addAction(tr("Open %1-bit Word at Cursor in Programmer's Calculator (%2)").arg(bits).arg(wordHex)) : nullptr;
         QAction* chosen = menu->exec(m_dumpEdit->viewport()->mapToGlobal(pos));
         if (chosen == addrAct) emit sendToCalculatorRequested(addrHex);
         else if (wordAct && chosen == wordAct) emit sendToCalculatorRequested(wordHex);
@@ -189,7 +189,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     m_placeholderWidget = new QWidget(this); m_placeholderWidget->setVisible(false);
     auto* phLayout = new QVBoxLayout(m_placeholderWidget); phLayout->addStretch(1);
-    auto* dockBackBtn = new QPushButton(QStringLiteral("Memory View is popped out — Click to Dock Back"), m_placeholderWidget);
+    auto* dockBackBtn = new QPushButton(tr("Memory View is popped out - Click to Dock Back"), m_placeholderWidget);
     dockBackBtn->setObjectName(QStringLiteral("memDockBackPlaceholderBtn"));
     phLayout->addWidget(dockBackBtn, 0, Qt::AlignCenter); phLayout->addStretch(1);
     mainLayout->addWidget(m_placeholderWidget, 1);
@@ -289,7 +289,7 @@ void MemView::setPoppedOut(bool poppedOut) {
     if (poppedOut) {
         if (!m_popOutWindow) {
             m_popOutWindow = new QWidget(nullptr, Qt::Window | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint | Qt::WindowCloseButtonHint);
-            m_popOutWindow->setWindowTitle(QStringLiteral("GridLock — Memory View & Library Memory Map"));
+            m_popOutWindow->setWindowTitle(tr("GridLock - Memory View & Library Memory Map"));
             m_popOutWindow->resize(1280, 820);
             auto* winLayout = new QVBoxLayout(m_popOutWindow); winLayout->setContentsMargins(0, 0, 0, 0);
             m_popOutWindow->installEventFilter(this);

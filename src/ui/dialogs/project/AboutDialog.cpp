@@ -128,7 +128,7 @@ QString AboutDialog::buildSystemInfoHtml() {
 }
 
 AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
-    setWindowTitle(QStringLiteral("About GridLock Workstation"));
+    setWindowTitle(QObject::tr("About GridLock Workstation"));
     setMinimumSize(480, 340);
     resize(520, 380);
     setStyleSheet(workstationDialogStyleSheet());
@@ -137,14 +137,14 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     rootLayout->setContentsMargins(10, 10, 10, 10);
     rootLayout->setSpacing(8);
 
-    auto* card = new QGroupBox(QStringLiteral("GridLock Multi-Rank HPC & Binary Workstation"), this);
+    auto* card = new QGroupBox(QObject::tr("GridLock Multi-Rank HPC & Binary Workstation"), this);
     auto* cardLayout = new QVBoxLayout(card);
     cardLayout->setContentsMargins(10, 12, 10, 10);
     cardLayout->setSpacing(6);
 
     const QString appVer = gridlock::core::Version::string();
     auto* versionLabel = new QLabel(
-        QStringLiteral("<b>Version:</b> v%1 &nbsp;|&nbsp; <b>ABI:</b> x86_64 ELF64 / System V")
+        QObject::tr("<b>Version:</b> v%1 &nbsp;|&nbsp; <b>ABI:</b> x86_64 ELF64 / System V")
             .arg(appVer),
         card);
     auto* summaryLabel = new QLabel(
@@ -165,7 +165,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     rootLayout->addWidget(card, 1);
 
     auto* btnRow = new QHBoxLayout();
-    auto* copyBtn = new QPushButton(QStringLiteral("Copy System Info"), this);
+    auto* copyBtn = new QPushButton(QObject::tr("Copy System Info"), this);
     copyBtn->setObjectName(QStringLiteral("aboutCopySystemInfoBtn"));
     copyBtn->setFixedHeight(24);
     connect(copyBtn, &QPushButton::clicked, this, [copyBtn]() {
@@ -193,7 +193,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
 void AboutDialog::execAboutDialog(QWidget* parent) {
     const QString versionTag = QStringLiteral("v") + gridlock::core::Version::string();
     QMessageBox msgBox(parent);
-    msgBox.setWindowTitle(QStringLiteral("About GridLock"));
+    msgBox.setWindowTitle(QObject::tr("About GridLock"));
     msgBox.setIconPixmap(QPixmap(QStringLiteral(":/icon.png"))
                              .scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     msgBox.setTextFormat(Qt::RichText);
@@ -212,7 +212,7 @@ void AboutDialog::execAboutDialog(QWidget* parent) {
     msgBox.addButton(QMessageBox::Ok);
     if (auto* btnBox = msgBox.findChild<QDialogButtonBox*>()) {
         if (auto* btnLay = qobject_cast<QHBoxLayout*>(btnBox->layout())) {
-            auto* copyBtn = new QPushButton(QStringLiteral("Copy System Info"), &msgBox);
+            auto* copyBtn = new QPushButton(QObject::tr("Copy System Info"), &msgBox);
             copyBtn->setObjectName(QStringLiteral("aboutCopySystemInfoBtn"));
             connect(copyBtn, &QPushButton::clicked, &msgBox, [copyBtn]() {
                 if (QClipboard* cb = QGuiApplication::clipboard()) {

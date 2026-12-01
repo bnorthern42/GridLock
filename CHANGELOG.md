@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `ThemeManager::isLightTheme(themeId)` and `ThemeManager::availableThemeMetadata()` with automated WCAG 2.2 AA (`>= 4.5:1`) contrast verification for primary text, inline variable ghost annotations, and `MpiDiagnosticsWidget` rows in both light and dark modes.
 
 ### Changed
+- **Localization & Text-Expansion Readiness (`src/ui/**/*.cpp`)**:
+  - Replaced hardcoded `setFixedWidth()` / `setFixedSize()` constraints on text-labeled buttons, labels, and combo boxes (`HpcConsoleWidget`, `SpackManager`, `MainWindowToolbar`, `ProgrammerCalculatorDialog`, `ConditionalBreakpointDialog`) with `setMinimumWidth()` + `sizeHint()` padding so translated labels expand cleanly.
+  - Wrapped `372` user-visible `QStringLiteral(...)` UI labels, dialog titles, tooltips, placeholders, and menu actions across `48` UI source files in `tr(...)` / `QObject::tr(...)` for Qt Linguist extraction while keeping object names, QSS strings, and programmatic identifiers as `QStringLiteral`.
 - **Scalable `pt` QSS Typography & Centralized `ThemeManager` Palette Routing (`ThemeManager.{hpp,cpp}`, `ThemePalettes.cpp`, `src/ui/**/*.{hpp,cpp}`)**:
   - Migrated inline QSS and workstation stylesheet overlay font sizes across `src/ui/` and `ThemePalettes.cpp` from fixed `px` rules to OS-scalable `pt` units so High-DPI displays and OS Large Font accessibility settings scale uniformly.
   - Extended `ThemeManager::ThemePalette` with semantic surface, input, hover, selection, muted/disabled text, status (`success`, `warning`, `error`, `info`), alternating-row, and contrast-foreground tokens (`ThemeManager::activePalette()`), routing inline widget QSS colors across dialogs, docks, views, widgets, and `MainWindow` chrome through `ThemeManager::paletteForTheme()`.

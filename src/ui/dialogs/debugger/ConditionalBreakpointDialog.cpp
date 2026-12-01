@@ -96,7 +96,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
                                                          QWidget* parent)
     : QDialog(parent) {
     // Configure frameless popup window flags and translucent outer margin for the top callout caret.
-    setWindowTitle(QStringLiteral("Line Breakpoint"));
+    setWindowTitle(tr("Line Breakpoint"));
     setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground, true);
     setMinimumWidth(kPopoverWidthPx);
@@ -109,7 +109,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     rootLayout->setSpacing(6);
 
     // Header Row: Bold "Line <N> breakpoint" banner with subtle horizontal divider.
-    m_titleLabel = new QLabel(QStringLiteral("Line breakpoint"), this);
+    m_titleLabel = new QLabel(tr("Line breakpoint"), this);
     m_titleLabel->setObjectName(QStringLiteral("breakpointPopoverTitle"));
     rootLayout->addWidget(m_titleLabel);
 
@@ -122,10 +122,10 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     auto* stateRow = new QHBoxLayout();
     stateRow->setContentsMargins(0, 0, 0, 0);
     stateRow->setSpacing(14);
-    m_enabledCheck = new QCheckBox(QStringLiteral("Enabled"), this);
+    m_enabledCheck = new QCheckBox(tr("Enabled"), this);
     m_enabledCheck->setObjectName(QStringLiteral("bpEnabledCheck"));
     m_enabledCheck->setChecked(true);
-    m_temporaryCheck = new QCheckBox(QStringLiteral("Temporary (one-shot tbreak)"), this);
+    m_temporaryCheck = new QCheckBox(tr("Temporary (one-shot tbreak)"), this);
     m_temporaryCheck->setObjectName(QStringLiteral("bpTemporaryCheck"));
     m_temporaryCheck->setChecked(false);
     stateRow->addWidget(m_enabledCheck);
@@ -138,14 +138,14 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     suspendRow->setContentsMargins(0, 0, 0, 0);
     suspendRow->setSpacing(8);
 
-    m_suspendCheck = new QCheckBox(QStringLiteral("Suspend:"), this);
+    m_suspendCheck = new QCheckBox(tr("Suspend:"), this);
     m_suspendCheck->setChecked(true);
-    m_suspendAllRadio = new QRadioButton(QStringLiteral("All"), this);
+    m_suspendAllRadio = new QRadioButton(tr("All"), this);
     m_suspendAllRadio->setChecked(true);
-    m_suspendRankRadio = new QRadioButton(QStringLiteral("Rank / Thread"), this);
+    m_suspendRankRadio = new QRadioButton(tr("Rank / Thread"), this);
 
     const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
-    m_makeDefaultBtn = new QPushButton(QStringLiteral("Make Default"), this);
+    m_makeDefaultBtn = new QPushButton(tr("Make Default"), this);
     m_makeDefaultBtn->setObjectName(QStringLiteral("makeDefaultScopeBtn"));
     m_makeDefaultBtn->setMinimumHeight(ctrlMinH);
 
@@ -172,7 +172,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     });
 
     // Row 3: Condition caption + monospace predicate input + MPI preset dropdown.
-    auto* condLabel = new QLabel(QStringLiteral("Condition:"), this);
+    auto* condLabel = new QLabel(tr("Condition:"), this);
     rootLayout->addWidget(condLabel);
 
     auto* condRow = new QHBoxLayout();
@@ -182,7 +182,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_conditionEdit = new QLineEdit(this);
     m_conditionEdit->setObjectName(QStringLiteral("breakpointConditionEdit"));
     m_conditionEdit->setMinimumHeight(ctrlMinH);
-    m_conditionEdit->setPlaceholderText(QStringLiteral("e.g. rank == 0 && data[i].coords.x > 1.0"));
+    m_conditionEdit->setPlaceholderText(tr("e.g. rank == 0 && data[i].coords.x > 1.0"));
     m_conditionEdit->setText(currentCondition);
     m_conditionEdit->installEventFilter(this);
 
@@ -254,7 +254,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_presetCombo = new QComboBox(this);
     m_presetCombo->setObjectName(QStringLiteral("breakpointPresetCombo"));
     m_presetCombo->setMinimumHeight(ctrlMinH);
-    m_presetCombo->setFixedWidth(122);
+    m_presetCombo->setMinimumWidth(std::max(122, m_presetCombo->sizeHint().width() + 16));
     m_presetCombo->addItems({
         QStringLiteral("Presets ▾"),
         QStringLiteral("rank == 0"),
@@ -272,7 +272,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     auto* ignoreRow = new QHBoxLayout();
     ignoreRow->setContentsMargins(0, 0, 0, 0);
     ignoreRow->setSpacing(6);
-    ignoreRow->addWidget(new QLabel(QStringLiteral("Ignore:"), this));
+    ignoreRow->addWidget(new QLabel(tr("Ignore:"), this));
     m_ignoreCountSpin = new QSpinBox(this);
     m_ignoreCountSpin->setObjectName(QStringLiteral("bpIgnoreCountSpin"));
     m_ignoreCountSpin->setRange(0, 10000000);
@@ -285,12 +285,12 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     auto* logRow = new QHBoxLayout();
     logRow->setContentsMargins(0, 0, 0, 0);
     logRow->setSpacing(6);
-    m_logpointCheck = new QCheckBox(QStringLiteral("Logpoint:"), this);
+    m_logpointCheck = new QCheckBox(tr("Logpoint:"), this);
     m_logpointCheck->setObjectName(QStringLiteral("bpLogpointCheck"));
     m_logMessageEdit = new QLineEdit(this);
     m_logMessageEdit->setObjectName(QStringLiteral("bpLogMessageEdit"));
     m_logMessageEdit->setMinimumHeight(ctrlMinH);
-    m_logMessageEdit->setPlaceholderText(QStringLiteral("e.g., solver iter={iter}, norm={x_norm} (prints without pausing rank)"));
+    m_logMessageEdit->setPlaceholderText(tr("e.g., solver iter={iter}, norm={x_norm} (prints without pausing rank)"));
     m_logMessageEdit->setEnabled(false);
     connect(m_logpointCheck, &QCheckBox::toggled, this, [this](bool on) {
         if (m_logMessageEdit) m_logMessageEdit->setEnabled(on);
@@ -301,7 +301,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     rootLayout->addLayout(logRow);
 
     // Multi-line GDB Commands on Hit (commands ... end) editor.
-    rootLayout->addWidget(new QLabel(QStringLiteral("GDB Commands on Hit (commands ... end):"), this));
+    rootLayout->addWidget(new QLabel(tr("GDB Commands on Hit (commands ... end):"), this));
     m_commandsEdit = new QPlainTextEdit(this);
     m_commandsEdit->setObjectName(QStringLiteral("bpCommandsEdit"));
     m_commandsEdit->setMinimumHeight(std::max(58, fontMetrics().height() * 3 + 12));
@@ -326,15 +326,15 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     bottomRow->setContentsMargins(0, 2, 0, 0);
     bottomRow->setSpacing(8);
 
-    m_removeBtn = new QPushButton(QStringLiteral("Remove Breakpoint (F9)"), this);
+    m_removeBtn = new QPushButton(tr("Remove Breakpoint (F9)"), this);
     m_removeBtn->setObjectName(QStringLiteral("removeBreakpointBtn"));
     m_removeBtn->setMinimumHeight(ctrlMinH);
 
-    m_cancelBtn = new QPushButton(QStringLiteral("Cancel"), this);
+    m_cancelBtn = new QPushButton(tr("Cancel"), this);
     m_cancelBtn->setObjectName(QStringLiteral("cancelBreakpointBtn"));
     m_cancelBtn->setMinimumHeight(ctrlMinH);
 
-    m_doneBtn = new QPushButton(QStringLiteral("Done"), this);
+    m_doneBtn = new QPushButton(tr("Done"), this);
     m_doneBtn->setObjectName(QStringLiteral("doneBreakpointBtn"));
     m_doneBtn->setMinimumHeight(ctrlMinH);
     m_doneBtn->setDefault(true);

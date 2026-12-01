@@ -566,7 +566,7 @@ void MainWindow::setupMenu() {
     QAction* openAction = fileMenu->addAction("Open Source File");
     connect(openAction, &QAction::triggered, this, &MainWindow::openFile);
 
-    QAction* quickOpenAction = fileMenu->addAction(QStringLiteral("Quick Open File..."));
+    QAction* quickOpenAction = fileMenu->addAction(tr("Quick Open File..."));
     quickOpenAction->setObjectName(QStringLiteral("actionQuickOpen"));
     quickOpenAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
     connect(quickOpenAction, &QAction::triggered, this, [this]() { openCommandPalette(QString()); });
@@ -617,7 +617,7 @@ void MainWindow::setupMenu() {
     attachProcAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P));
     connect(attachProcAction, &QAction::triggered, this, [this]() { attachToProcessWorkflow(); });
 
-    m_submitSlurmJobAction = fileMenu->addAction(QStringLiteral("Submit Slurm Job..."));
+    m_submitSlurmJobAction = fileMenu->addAction(tr("Submit Slurm Job..."));
     m_submitSlurmJobAction->setObjectName(QStringLiteral("actionSubmitSlurmJob"));
     m_submitSlurmJobAction->setVisible(gridlock::core::ConfigManager::instance().hpcSettings().enableSlurmMenu);
     connect(m_submitSlurmJobAction, &QAction::triggered, this, [this]() { onSubmitSlurmJob(); });
@@ -638,7 +638,7 @@ void MainWindow::setupMenu() {
         const QString actLabel = editActions[i].first;
         connect(act, &QAction::triggered, this, [this, actLabel]() { triggerEditMenuAction(actLabel); });
     }
-    QAction* gotoDefAction = editMenu->addAction(QStringLiteral("Go to Definition"));
+    QAction* gotoDefAction = editMenu->addAction(tr("Go to Definition"));
     connect(gotoDefAction, &QAction::triggered, this, &MainWindow::goToDefinitionAtCursor);
     editMenu->addSeparator();
     QAction* prefAction = editMenu->addAction("Preferences");
@@ -647,7 +647,7 @@ void MainWindow::setupMenu() {
 
     m_viewMenu = menuBar->addMenu("&View");
     m_viewMenu->setObjectName(QStringLiteral("menuView"));
-    QAction* cmdPaletteAction = m_viewMenu->addAction(QStringLiteral("Command Palette..."));
+    QAction* cmdPaletteAction = m_viewMenu->addAction(tr("Command Palette..."));
     cmdPaletteAction->setObjectName(QStringLiteral("actionCommandPalette"));
     cmdPaletteAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
     connect(cmdPaletteAction, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral(">")); });
@@ -669,20 +669,20 @@ void MainWindow::setupMenu() {
     connect(runTestsAction, &QAction::triggered, this, &MainWindow::runTargetRequested);
     QAction* ptrGraphAction = toolsMenu->addAction("Pointer & Struct Graph Visualizer...");
     connect(ptrGraphAction, &QAction::triggered, this, [this]() { openPointerGraphVisualizer(); });
-    QAction* progCalcAction = toolsMenu->addAction(QStringLiteral("Programmer's Calculator..."));
+    QAction* progCalcAction = toolsMenu->addAction(tr("Programmer's Calculator..."));
     progCalcAction->setObjectName(QStringLiteral("actionProgrammerCalculator"));
     progCalcAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
     connect(progCalcAction, &QAction::triggered, this, &MainWindow::openProgrammerCalculator);
-    QAction* structLayoutAct = toolsMenu->addAction(QStringLiteral("Struct Layout & Cache-Line Inspector..."));
+    QAction* structLayoutAct = toolsMenu->addAction(tr("Struct Layout & Cache-Line Inspector..."));
     structLayoutAct->setObjectName(QStringLiteral("actionStructLayoutInspector"));
     connect(structLayoutAct, &QAction::triggered, this, [this]() { openStructLayoutInspector(); });
 
     toolsMenu->addSeparator();
-    QAction* exportMiTraceAction = toolsMenu->addAction(QStringLiteral("Export Sanitized GDB/MI Trace..."));
+    QAction* exportMiTraceAction = toolsMenu->addAction(tr("Export Sanitized GDB/MI Trace..."));
     exportMiTraceAction->setObjectName(QStringLiteral("actionExportSanitizedMiTrace"));
     connect(exportMiTraceAction, &QAction::triggered, this, [this]() { (void)exportSanitizedMiTrace(); });
 
-    QAction* cleanShmAction = toolsMenu->addAction(QStringLiteral("Clean Stale HPC Shared Memory (/dev/shm/psm3_shm.*)..."));
+    QAction* cleanShmAction = toolsMenu->addAction(tr("Clean Stale HPC Shared Memory (/dev/shm/psm3_shm.*)..."));
     cleanShmAction->setObjectName(QStringLiteral("actionCleanHpcShmRemnants"));
     connect(cleanShmAction, &QAction::triggered, this, [this]() { (void)cleanHpcFabricRemnants(); });
 

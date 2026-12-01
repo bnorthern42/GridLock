@@ -50,7 +50,7 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
     // Substring filter input for rank, primitive, tag, or communicator.
     m_filterEdit = new QLineEdit(headerBar);
     m_filterEdit->setObjectName(QStringLiteral("mpiNetworkLogFilterEdit"));
-    m_filterEdit->setPlaceholderText(QStringLiteral("Filter traffic / rank / tag..."));
+    m_filterEdit->setPlaceholderText(tr("Filter traffic / rank / tag..."));
     m_filterEdit->setFixedHeight(22);
     headerLayout->addWidget(m_filterEdit, 1);
 
@@ -67,7 +67,7 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
     headerLayout->addWidget(m_directionCombo);
 
     // Action button to clear all rows in the network log table.
-    m_clearBtn = new QPushButton(QStringLiteral("Clear"), headerBar);
+    m_clearBtn = new QPushButton(tr("Clear"), headerBar);
     m_clearBtn->setObjectName(QStringLiteral("mpiNetworkClearBtn"));
     m_clearBtn->setFixedHeight(20);
     headerLayout->addWidget(m_clearBtn);

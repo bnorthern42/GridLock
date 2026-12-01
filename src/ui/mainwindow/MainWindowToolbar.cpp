@@ -131,7 +131,7 @@ void MainWindow::setupToolbar() {
     const int idx = m_targetSelector->currentIndex();
     const QString raw = m_targetSelector->itemData(idx).toString();
     const QString full = (raw.isEmpty() || raw == QStringLiteral("__open_binary__")) ? m_targetSelector->itemText(idx) : resolveWorkspacePath(raw);
-    m_targetSelector->setToolTip(QStringLiteral("Active Target: %1\nPath: %2").arg(m_targetSelector->itemText(idx), full.isEmpty() ? raw : full));
+    m_targetSelector->setToolTip(tr("Active Target: %1\nPath: %2").arg(m_targetSelector->itemText(idx), full.isEmpty() ? raw : full));
   };
   syncTargetTooltip();
   m_targetSelector->setProperty("gl_confirmed_idx", 0);
@@ -179,7 +179,7 @@ void MainWindow::setupToolbar() {
   m_launchOptionsBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   m_launchOptionsBtn->setFixedHeight(26);
   m_launchOptionsBtn->setToolTip(
-      QStringLiteral("Launch Options: Program Arguments (--args), Working Directory, and Entry Breakpoint"));
+      tr("Launch Options: Program Arguments (--args), Working Directory, and Entry Breakpoint"));
   auto* launchOptMenu = new QMenu(m_launchOptionsBtn);
   launchOptMenu->setObjectName(QStringLiteral("toolbarLaunchOptionsMenu"));
   const auto lpPal = core::ThemeManager::activePalette();
@@ -194,26 +194,26 @@ void MainWindow::setupToolbar() {
   lpForm->setSpacing(6);
   m_launchOptionsArgsEdit = new QLineEdit(launchPanel);
   m_launchOptionsArgsEdit->setObjectName(QStringLiteral("launchOptionsArgsEdit"));
-  m_launchOptionsArgsEdit->setPlaceholderText(QStringLiteral("--nx 64 --tol 1e-6"));
-  lpForm->addRow(QStringLiteral("Program Arguments (--args):"), m_launchOptionsArgsEdit);
+  m_launchOptionsArgsEdit->setPlaceholderText(tr("--nx 64 --tol 1e-6"));
+  lpForm->addRow(tr("Program Arguments (--args):"), m_launchOptionsArgsEdit);
   auto* wdRow = new QWidget(launchPanel);
   auto* wdHb = new QHBoxLayout(wdRow);
   wdHb->setContentsMargins(0, 0, 0, 0);
   wdHb->setSpacing(4);
   m_launchOptionsWorkDirEdit = new QLineEdit(wdRow);
   m_launchOptionsWorkDirEdit->setObjectName(QStringLiteral("launchOptionsWorkDirEdit"));
-  m_launchOptionsWorkDirEdit->setPlaceholderText(QStringLiteral("Workspace root (default)"));
-  auto* wdBrowseBtn = new QPushButton(QStringLiteral("..."), wdRow);
+  m_launchOptionsWorkDirEdit->setPlaceholderText(tr("Workspace root (default)"));
+  auto* wdBrowseBtn = new QPushButton(tr("..."), wdRow);
   wdBrowseBtn->setObjectName(QStringLiteral("launchOptionsWorkDirBrowseBtn"));
-  wdBrowseBtn->setFixedWidth(28);
+  wdBrowseBtn->setMinimumWidth(std::max(28, wdBrowseBtn->sizeHint().width() + 8));
   wdHb->addWidget(m_launchOptionsWorkDirEdit, 1);
   wdHb->addWidget(wdBrowseBtn);
-  lpForm->addRow(QStringLiteral("Working Directory:"), wdRow);
-  m_launchOptionsStopAtMainCheck = new QCheckBox(QStringLiteral("Stop at main()"), launchPanel);
+  lpForm->addRow(tr("Working Directory:"), wdRow);
+  m_launchOptionsStopAtMainCheck = new QCheckBox(tr("Stop at main()"), launchPanel);
   m_launchOptionsStopAtMainCheck->setObjectName(QStringLiteral("launchOptionsStopAtMainCheck"));
   m_launchOptionsStopAtMainCheck->setChecked(m_stopAtMainOnLaunch);
   m_launchOptionsStopAtMainCheck->setToolTip(
-      QStringLiteral("Automatically insert a temporary breakpoint at main() when no user breakpoints are set"));
+      tr("Automatically insert a temporary breakpoint at main() when no user breakpoints are set"));
   lpForm->addRow(QString(), m_launchOptionsStopAtMainCheck);
   auto* launchWidgetAct = new QWidgetAction(launchOptMenu);
   launchWidgetAct->setDefaultWidget(launchPanel);
@@ -269,7 +269,7 @@ void MainWindow::setupToolbar() {
   m_rankCountSpin->setMaximumWidth(80);
   m_rankCountSpin->setFixedHeight(26);
   m_rankCountSpin->setFont(selectorFont);
-  m_rankCountSpin->setToolTip(QStringLiteral("MPI Rank Count (-np): number of parallel processes spawned when launching the target"));
+  m_rankCountSpin->setToolTip(tr("MPI Rank Count (-np): number of parallel processes spawned when launching the target"));
   connect(m_rankCountSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int val) {
     if (!m_debugSessionActive && !m_previewFixtureOnly && m_serverRackView) m_serverRackView->setSessionIdle(val);
     syncRankCountChrome(val);
@@ -291,16 +291,16 @@ void MainWindow::setupToolbar() {
   // Compact Build / Clean / Rebuild split button (#toolbarBuildSplitBtn).
   auto* toolbarBuildAct = makeDbgAct(QStringLiteral("Build Target"), QString(), QStringLiteral("⚙ Build"),
                                      QKeySequence(), &MainWindow::buildTargetWorkflow, false);
-  toolbarBuildAct->setToolTip(QStringLiteral("Build Active Target (Ctrl+B) - click arrow for Clean / Rebuild"));
+  toolbarBuildAct->setToolTip(tr("Build Active Target (Ctrl+B) - click arrow for Clean / Rebuild"));
   auto* buildSplitBtn = new QToolButton(toolbar);
   buildSplitBtn->setObjectName(QStringLiteral("toolbarBuildSplitBtn"));
   buildSplitBtn->setPopupMode(QToolButton::MenuButtonPopup);
   buildSplitBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
   buildSplitBtn->setDefaultAction(toolbarBuildAct);
   auto* buildMenu = new QMenu(buildSplitBtn);
-  buildMenu->addAction(QStringLiteral("Build Target (Ctrl+B)"), this, &MainWindow::buildTargetWorkflow);
-  buildMenu->addAction(QStringLiteral("Clean Target"), this, &MainWindow::cleanTargetWorkflow);
-  buildMenu->addAction(QStringLiteral("Rebuild Target"), this, &MainWindow::rebuildTargetWorkflow);
+  buildMenu->addAction(tr("Build Target (Ctrl+B)"), this, &MainWindow::buildTargetWorkflow);
+  buildMenu->addAction(tr("Clean Target"), this, &MainWindow::cleanTargetWorkflow);
+  buildMenu->addAction(tr("Rebuild Target"), this, &MainWindow::rebuildTargetWorkflow);
   buildSplitBtn->setMenu(buildMenu);
   m_buildSplitAct = wrapToolbarWidget(buildSplitBtn);
 
@@ -343,7 +343,7 @@ void MainWindow::setupToolbar() {
                             QString(), QKeySequence(), &MainWindow::stepInstructionWorkflow, false);
   m_stepIntoMenu = new QMenu(this);
   m_stepIntoMenu->addAction(m_stepAction);
-  QAction* nextiAct = m_stepIntoMenu->addAction(QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10)"), this,
+  QAction* nextiAct = m_stepIntoMenu->addAction(tr("Step Over Instruction (nexti) (Ctrl+Shift+F10)"), this,
                                                 &MainWindow::nextInstructionWorkflow);
   nextiAct->setObjectName(QStringLiteral("actionToolbarNexti"));
   m_stepOutAction = makeDbgAct(QStringLiteral("Step Out"), QStringLiteral("debug.step_out"), QStringLiteral("↱ Out"),
@@ -362,12 +362,12 @@ void MainWindow::setupToolbar() {
                             QKeySequence(Qt::SHIFT | Qt::Key_F5), &MainWindow::stopTargetWorkflow);
 
   // Time-travel Record button next to stepping group (Step Back & Rev Continue stay hidden until recording is active).
-  auto* recBtn = new QPushButton(QStringLiteral("⏺ Rec"), toolbar);
+  auto* recBtn = new QPushButton(tr("⏺ Rec"), toolbar);
   recBtn->setObjectName(QStringLiteral("toolbarRecordHistoryBtn"));
   recBtn->setCheckable(true);
-  auto* sbBtn = new QPushButton(QStringLiteral("↶ Back"), toolbar);
+  auto* sbBtn = new QPushButton(tr("↶ Back"), toolbar);
   sbBtn->setObjectName(QStringLiteral("toolbarStepBackBtn"));
-  auto* rcBtn = new QPushButton(QStringLiteral("⏮ Rev"), toolbar);
+  auto* rcBtn = new QPushButton(tr("⏮ Rev"), toolbar);
   rcBtn->setObjectName(QStringLiteral("toolbarReverseContinueBtn"));
   m_recordHistoryAct = wrapToolbarWidget(recBtn);
   m_stepBackTbAct = wrapToolbarWidget(sbBtn, QStringLiteral("actionToolbarStepBack"));
@@ -402,14 +402,14 @@ void MainWindow::setupToolbar() {
   searchEverywhereBtn->setFixedSize(30, 26);
   searchEverywhereBtn->setStyleSheet(QStringLiteral("QPushButton#toolbarSearchEverywhereBtn { min-width: 28px; min-height: 24px; padding: 2px 4px; }"));
   searchEverywhereBtn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
-  searchEverywhereBtn->setToolTip(QStringLiteral("Search Everywhere (Double Shift / Ctrl+P)"));
+  searchEverywhereBtn->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P)"));
   connect(searchEverywhereBtn, &QPushButton::clicked, this, [this]() { openSearchEverywhere(0); });
   m_searchEverywhereAct = wrapToolbarWidget(searchEverywhereBtn);
 
   m_seekBar = new QLineEdit(toolbar);
   m_seekBar->setObjectName("cutterSeekBar");
-  m_seekBar->setPlaceholderText(QStringLiteral("Search Everywhere (Double Shift / Ctrl+P)"));
-  m_seekBar->setToolTip(QStringLiteral("Search Everywhere (Double Shift / Ctrl+P) - or Go to Address / Symbol (Ctrl+G)"));
+  m_seekBar->setPlaceholderText(tr("Search Everywhere (Double Shift / Ctrl+P)"));
+  m_seekBar->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P) - or Go to Address / Symbol (Ctrl+G)"));
   m_seekBar->setFixedHeight(26); m_seekBar->setFixedWidth(40);
   m_seekBarTbAct = wrapToolbarWidget(m_seekBar, QStringLiteral("actionToolbarSeekBar"));
   m_seekBarTbAct->setVisible(false);
@@ -675,26 +675,26 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
 /** @brief Synchronizes #MainToolbar action enablement, state-aware tooltips, and reverse-debug controls. */
 void MainWindow::updateDebugToolbarState() {
   const bool active = m_debugSessionActive;
-  const QString idleWhy = QStringLiteral(" — unavailable while idle (click ▶ Run first)");
+  const QString idleWhy = QStringLiteral(" - unavailable while idle (click ▶ Run first)");
   if (m_runAction) {
     m_runAction->setEnabled(true);
     m_runAction->setCheckable(false);
     m_runAction->setProperty("gl_latched", active);
     m_runAction->setText(active ? QStringLiteral("● Running") : QStringLiteral("▶ Run Target"));
     m_runAction->setIconText(active ? QStringLiteral("● Running") : QStringLiteral("▶ Run"));
-    m_runAction->setToolTip(active ? QStringLiteral("Target Session Active — click ■ Stop (Shift+F5) to end session")
-                                   : QStringLiteral("Run Target (Alt+R) — compile if needed and launch MPI debug session"));
+    m_runAction->setToolTip(active ? QStringLiteral("Target Session Active - click ■ Stop (Shift+F5) to end session")
+                                   : QStringLiteral("Run Target (Alt+R) - compile if needed and launch MPI debug session"));
   }
   auto syncAct = [&](QAction* a, const QString& onTip, const QString& name) { if (a) { a->setEnabled(active); a->setToolTip(active ? onTip : (name + idleWhy)); } };
-  syncAct(m_continueAction, QStringLiteral("Continue Execution (F5) — resume suspended ranks until the next breakpoint"), QStringLiteral("Continue Execution (F5)"));
-  syncAct(m_stepOverAction, QStringLiteral("Step Over (F10) — execute current source line without entering callees"), QStringLiteral("Step Over (F10)"));
-  syncAct(m_stepIntoAction, QStringLiteral("Step Into (F11) — step into called function (click arrow for stepi / nexti)"), QStringLiteral("Step Into (F11)"));
-  syncAct(m_stepOutAction, QStringLiteral("Step Out (Shift+F11) — finish current stack frame and pause in caller"), QStringLiteral("Step Out (Shift+F11)"));
-  syncAct(m_stepAction, QStringLiteral("Step Instruction (stepi) — execute one machine instruction"), QStringLiteral("Step Instruction (stepi)"));
-  syncAct(findChild<QAction*>(QStringLiteral("actionNextInstruction")), QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10) — step machine instruction over CALL"), QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10)"));
-  syncAct(findChild<QAction*>(QStringLiteral("actionToolbarNexti")), QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10) — step machine instruction over CALL"), QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10)"));
-  syncAct(m_pauseAction, QStringLiteral("Pause Focused Rank — interrupt execution on the active MPI rank"), QStringLiteral("Pause Focused Rank"));
-  syncAct(m_stopAction, QStringLiteral("Stop Session (Shift+F5) — terminate active debugging session"), QStringLiteral("Stop Session (Shift+F5)"));
+  syncAct(m_continueAction, QStringLiteral("Continue Execution (F5) - resume suspended ranks until the next breakpoint"), QStringLiteral("Continue Execution (F5)"));
+  syncAct(m_stepOverAction, QStringLiteral("Step Over (F10) - execute current source line without entering callees"), QStringLiteral("Step Over (F10)"));
+  syncAct(m_stepIntoAction, QStringLiteral("Step Into (F11) - step into called function (click arrow for stepi / nexti)"), QStringLiteral("Step Into (F11)"));
+  syncAct(m_stepOutAction, QStringLiteral("Step Out (Shift+F11) - finish current stack frame and pause in caller"), QStringLiteral("Step Out (Shift+F11)"));
+  syncAct(m_stepAction, QStringLiteral("Step Instruction (stepi) - execute one machine instruction"), QStringLiteral("Step Instruction (stepi)"));
+  syncAct(findChild<QAction*>(QStringLiteral("actionNextInstruction")), QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10) - step machine instruction over CALL"), QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10)"));
+  syncAct(findChild<QAction*>(QStringLiteral("actionToolbarNexti")), QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10) - step machine instruction over CALL"), QStringLiteral("Step Over Instruction (nexti) (Ctrl+Shift+F10)"));
+  syncAct(m_pauseAction, QStringLiteral("Pause Focused Rank - interrupt execution on the active MPI rank"), QStringLiteral("Pause Focused Rank"));
+  syncAct(m_stopAction, QStringLiteral("Stop Session (Shift+F5) - terminate active debugging session"), QStringLiteral("Stop Session (Shift+F5)"));
   if (m_stopAction && m_remoteAttachSession) m_stopAction->setEnabled(true);
   if (m_stopAction && m_hpcBackend) {
     if (auto* slurm = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_hpcBackend); slurm && slurm->isJobActive()) {
@@ -702,7 +702,7 @@ void MainWindow::updateDebugToolbarState() {
     }
   }
   auto syncBtn = [&](QWidget* w, const QString& onTip, const QString& name) { if (w) { w->setEnabled(active); w->setToolTip(active ? onTip : (name + idleWhy)); } };
-  syncBtn(findChild<QPushButton*>(QStringLiteral("disasmStepiBtn")), QStringLiteral("Step Instruction (stepi) — execute one machine instruction"), QStringLiteral("Step Instruction (stepi)"));
+  syncBtn(findChild<QPushButton*>(QStringLiteral("disasmStepiBtn")), QStringLiteral("Step Instruction (stepi) - execute one machine instruction"), QStringLiteral("Step Instruction (stepi)"));
   syncBtn(findChild<QPushButton*>(QStringLiteral("disasmNextiBtn")), QStringLiteral("Next Instruction (nexti) (Ctrl+Shift+F10)"), QStringLiteral("Next Instruction (nexti) (Ctrl+Shift+F10)"));
   syncBtn(findChild<QPushButton*>(QStringLiteral("addHardwareWatchpointBtn")), QStringLiteral("Arm CPU Hardware Data Watchpoint (Write / Read / R/W)"), QStringLiteral("Add Hardware Watchpoint"));
   if (auto* wpCombo = findChild<QComboBox*>(QStringLiteral("watchpointAccessCombo"))) wpCombo->setEnabled(active);
@@ -710,18 +710,18 @@ void MainWindow::updateDebugToolbarState() {
     const bool recOn = active && (m_coordinator ? m_coordinator->isReverseRecordingEnabled(activeSteppingRank()) : recBtn->isChecked());
     if (recBtn->isChecked() != recOn) { recBtn->blockSignals(true); recBtn->setChecked(recOn); recBtn->blockSignals(false); }
     recBtn->setEnabled(active);
-    recBtn->setToolTip(active ? (recOn ? QStringLiteral("Time-Travel Recording Active — click to stop recording")
-                                       : QStringLiteral("Record Execution History — enable reverse stepping on focused rank"))
+    recBtn->setToolTip(active ? (recOn ? QStringLiteral("Time-Travel Recording Active - click to stop recording")
+                                       : QStringLiteral("Record Execution History - enable reverse stepping on focused rank"))
                               : (QStringLiteral("Record Execution History") + idleWhy));
     if (auto* sbAct = findChild<QAction*>(QStringLiteral("actionToolbarStepBack"))) sbAct->setVisible(recOn);
     if (auto* rcAct = findChild<QAction*>(QStringLiteral("actionToolbarReverseContinue"))) rcAct->setVisible(recOn);
     if (auto* sbBtn = findChild<QPushButton*>(QStringLiteral("toolbarStepBackBtn"))) {
       sbBtn->setVisible(recOn); sbBtn->setEnabled(recOn);
-      sbBtn->setToolTip(QStringLiteral("Step Back — reverse step over previous source line (-exec-next --reverse)"));
+      sbBtn->setToolTip(tr("Step Back - reverse step over previous source line (-exec-next --reverse)"));
     }
     if (auto* rcBtn = findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"))) {
       rcBtn->setVisible(recOn); rcBtn->setEnabled(recOn);
-      rcBtn->setToolTip(QStringLiteral("Reverse Continue — run backward to previous breakpoint (-exec-continue --reverse)"));
+      rcBtn->setToolTip(tr("Reverse Continue - run backward to previous breakpoint (-exec-continue --reverse)"));
     }
   }
   if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(m_elfInspector.get(), active);
@@ -750,11 +750,11 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       }
     }
     if (auto* oldTbMenu = viewMenu->findChild<QMenu*>(QStringLiteral("menuViewToolbars"), Qt::FindDirectChildrenOnly)) delete oldTbMenu;
-    QMenu* toolbarsMenu = viewMenu->addMenu(QStringLiteral("Toolbars"));
+    QMenu* toolbarsMenu = viewMenu->addMenu(tr("Toolbars"));
     toolbarsMenu->setObjectName(QStringLiteral("menuViewToolbars"));
     for (auto* tb : findChildren<QToolBar*>()) { tb->setMovable(true); toolbarsMenu->addAction(tb->toggleViewAction()); }
     toolbarsMenu->addSeparator();
-    toolbarsMenu->addAction(QStringLiteral("Reset Toolbars"), this, [this]() {
+    toolbarsMenu->addAction(tr("Reset Toolbars"), this, [this]() {
       gridlock::core::ConfigManager::instance().setToolbarLayout(gridlock::core::ConfigManager::defaultToolbarLayout());
       auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
       auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
@@ -773,11 +773,11 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       for (auto* tb : allTbs) if (tb != mainTb && tb != navTb) { addToolBar(Qt::TopToolBarArea, tb); tb->setVisible(true); }
     });
     viewMenu->addSeparator();
-    viewMenu->addAction(QStringLiteral("Split Editor Right"), this, [this]() { if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal); });
-    viewMenu->addAction(QStringLiteral("Split Editor Down"), this, [this]() { if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Vertical); });
-    viewMenu->addAction(QStringLiteral("Close Split"), this, [this]() { if (m_editorTabManager) m_editorTabManager->closeSplit(); });
+    viewMenu->addAction(tr("Split Editor Right"), this, [this]() { if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal); });
+    viewMenu->addAction(tr("Split Editor Down"), this, [this]() { if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Vertical); });
+    viewMenu->addAction(tr("Close Split"), this, [this]() { if (m_editorTabManager) m_editorTabManager->closeSplit(); });
     viewMenu->addSeparator();
-    auto* redockAct = viewMenu->addAction(QStringLiteral("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
+    auto* redockAct = viewMenu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
   }
   for (auto* dock : findChildren<QDockWidget*>()) {

@@ -63,7 +63,7 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
                                          const QString& procRoot,
                                          const QString& sysctlPath)
     : QDialog(parent), m_procRoot(procRoot), m_sysctlPath(sysctlPath) {
-  setWindowTitle(QStringLiteral("Attach to Running Process / Remote GDB Target"));
+  setWindowTitle(tr("Attach to Running Process / Remote GDB Target"));
   setMinimumSize(740, 460);
   resize(840, 520);
 
@@ -97,7 +97,7 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   m_ptraceLabel = new QLabel(m_ptraceBanner);
   m_ptraceLabel->setObjectName(QStringLiteral("attachPtraceWarningLabel"));
   m_ptraceLabel->setWordWrap(true);
-  m_copySysctlBtn = new QPushButton(QStringLiteral("Copy sysctl Fix"), m_ptraceBanner);
+  m_copySysctlBtn = new QPushButton(tr("Copy sysctl Fix"), m_ptraceBanner);
   m_copySysctlBtn->setObjectName(QStringLiteral("attachCopySysctlFixBtn"));
   m_copySysctlBtn->setFixedHeight(24);
   bannerLayout->addWidget(m_ptraceLabel, 1);
@@ -114,16 +114,16 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   auto* filterRow = new QHBoxLayout();
   filterRow->setContentsMargins(0, 0, 0, 0);
   filterRow->setSpacing(8);
-  auto* filterLabel = new QLabel(QStringLiteral("Filter:"), localPage);
+  auto* filterLabel = new QLabel(tr("Filter:"), localPage);
   m_filterEdit = new QLineEdit(localPage);
   m_filterEdit->setObjectName(QStringLiteral("attachProcessFilterEdit"));
   m_filterEdit->setPlaceholderText(
-      QStringLiteral("Filter by PID, process name, command line, or MPI job..."));
+      tr("Filter by PID, process name, command line, or MPI job..."));
   m_filterEdit->setFixedHeight(24);
-  m_myProcessesCheck = new QCheckBox(QStringLiteral("My Processes Only"), localPage);
+  m_myProcessesCheck = new QCheckBox(tr("My Processes Only"), localPage);
   m_myProcessesCheck->setObjectName(QStringLiteral("attachMyProcessesOnlyCheck"));
   m_myProcessesCheck->setChecked(true);
-  m_refreshBtn = new QPushButton(QStringLiteral("Refresh"), localPage);
+  m_refreshBtn = new QPushButton(tr("Refresh"), localPage);
   m_refreshBtn->setObjectName(QStringLiteral("attachProcessRefreshBtn"));
   m_refreshBtn->setFixedHeight(24);
   filterRow->addWidget(filterLabel);
@@ -174,11 +174,11 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   auto* presetRow = new QHBoxLayout();
   presetRow->setContentsMargins(0, 0, 0, 0);
   presetRow->setSpacing(8);
-  auto* presetLabel = new QLabel(QStringLiteral("Target Preset:"), remotePage);
-  m_remoteImportTomlBtn = new QPushButton(QStringLiteral("IMPORT REMOTE.TOML..."), remotePage);
+  auto* presetLabel = new QLabel(tr("Target Preset:"), remotePage);
+  m_remoteImportTomlBtn = new QPushButton(tr("IMPORT REMOTE.TOML..."), remotePage);
   m_remoteImportTomlBtn->setObjectName(QStringLiteral("remoteImportTomlBtn"));
   m_remoteImportTomlBtn->setFixedHeight(24);
-  m_remoteExportTomlBtn = new QPushButton(QStringLiteral("EXPORT..."), remotePage);
+  m_remoteExportTomlBtn = new QPushButton(tr("EXPORT..."), remotePage);
   m_remoteExportTomlBtn->setObjectName(QStringLiteral("remoteExportTomlBtn"));
   m_remoteExportTomlBtn->setFixedHeight(24);
   presetRow->addWidget(presetLabel);
@@ -207,8 +207,8 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   m_remoteEndpointEdit = new QLineEdit(QStringLiteral("localhost:1234"), remotePage);
   m_remoteEndpointEdit->setObjectName(QStringLiteral("remoteEndpointEdit"));
   m_remoteEndpointEdit->setPlaceholderText(
-      QStringLiteral("localhost:1234 or localhost:1234..1237 or node0:1234, node1:1234"));
-  formLayout->addRow(QStringLiteral("Endpoint(s):"), m_remoteEndpointEdit);
+      tr("localhost:1234 or localhost:1234..1237 or node0:1234, node1:1234"));
+  formLayout->addRow(tr("Endpoint(s):"), m_remoteEndpointEdit);
 
   auto* symRow = new QHBoxLayout();
   symRow->setContentsMargins(0, 0, 0, 0);
@@ -218,13 +218,13 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   m_remoteSymbolBinaryEdit = new QLineEdit(defaultBin, remotePage);
   m_remoteSymbolBinaryEdit->setObjectName(QStringLiteral("remoteSymbolBinaryEdit"));
   m_remoteSymbolBinaryEdit->setPlaceholderText(
-      QStringLiteral("/path/to/local/unstripped/binary (for DWARF symbols)"));
-  m_remoteSymbolBrowseBtn = new QPushButton(QStringLiteral("Browse..."), remotePage);
+      tr("/path/to/local/unstripped/binary (for DWARF symbols)"));
+  m_remoteSymbolBrowseBtn = new QPushButton(tr("Browse..."), remotePage);
   m_remoteSymbolBrowseBtn->setObjectName(QStringLiteral("remoteSymbolBrowseBtn"));
   m_remoteSymbolBrowseBtn->setFixedHeight(24);
   symRow->addWidget(m_remoteSymbolBinaryEdit, 1);
   symRow->addWidget(m_remoteSymbolBrowseBtn);
-  formLayout->addRow(QStringLiteral("Local Symbol Binary (ELF):"), symRow);
+  formLayout->addRow(tr("Local Symbol Binary (ELF):"), symRow);
 
   connect(m_remoteSymbolBrowseBtn, &QPushButton::clicked, this, [this]() {
     const QString picked = QFileDialog::getOpenFileName(
@@ -248,7 +248,7 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
     m_remoteGdbCombo->insertItem(0, cfgGdb, cfgGdb);
     m_remoteGdbCombo->setCurrentIndex(0);
   }
-  formLayout->addRow(QStringLiteral("GDB Binary:"), m_remoteGdbCombo);
+  formLayout->addRow(tr("GDB Binary:"), m_remoteGdbCombo);
 
   m_remoteProtocolCombo = new QComboBox(remotePage);
   m_remoteProtocolCombo->setObjectName(QStringLiteral("remoteProtocolModeCombo"));
@@ -256,7 +256,7 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
       QStringLiteral("remote (qemu-user -g / gdbserver)"), false);
   m_remoteProtocolCombo->addItem(
       QStringLiteral("extended-remote (gdbserver --multi)"), true);
-  formLayout->addRow(QStringLiteral("Protocol Mode:"), m_remoteProtocolCombo);
+  formLayout->addRow(tr("Protocol Mode:"), m_remoteProtocolCombo);
 
   remoteLayout->addLayout(formLayout);
 

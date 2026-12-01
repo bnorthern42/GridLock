@@ -52,12 +52,12 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
         cardLayout->setContentsMargins(0, 4, 0, 4);
         cardLayout->setSpacing(6);
 
-        auto* titleLbl = new QLabel(QStringLiteral("<b>%1</b>").arg(title), card);
+        auto* titleLbl = new QLabel(tr("<b>%1</b>").arg(title), card);
         titleLbl->setObjectName(QStringLiteral("heading"));
         cardLayout->addWidget(titleLbl);
 
         const auto subPal = gridlock::core::ThemeManager::activePalette();
-        auto* subLbl = new QLabel(QStringLiteral("<small style='color:%1;'>%2</small>").arg(subPal.mutedTextHex, subtitle), card);
+        auto* subLbl = new QLabel(tr("<small style='color:%1;'>%2</small>").arg(subPal.mutedTextHex, subtitle), card);
         subLbl->setWordWrap(true);
         cardLayout->addWidget(subLbl);
 

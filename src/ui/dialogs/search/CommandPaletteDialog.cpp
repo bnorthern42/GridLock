@@ -143,7 +143,7 @@ int CommandPaletteDialog::fuzzyScore(const QString& pattern, const QString& cand
 
 CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint) {
-    setObjectName(QStringLiteral("CommandPaletteDialog")); setWindowTitle(QStringLiteral("Search Everywhere"));
+    setObjectName(QStringLiteral("CommandPaletteDialog")); setWindowTitle(tr("Search Everywhere"));
     setModal(false); resize(960, 560);
     auto* rootLayout = new QVBoxLayout(this); rootLayout->setContentsMargins(10, 8, 10, 10); rootLayout->setSpacing(6);
 
@@ -159,7 +159,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
                            TabSpec{Scope::Actions, "Actions", "scopeTabActions", "Search Commands & Actions (Ctrl+Shift+P / >)"},
                            TabSpec{Scope::Ranks, "Ranks", "scopeTabRanks", "Search MPI Ranks (#)"}}) {
         auto* btn = new QToolButton(m_headerBar); btn->setObjectName(QLatin1String(ts.objName)); btn->setProperty("gl_scope_tab", true);
-        btn->setText(QLatin1String(ts.label)); btn->setToolTip(QStringLiteral("%1 — press Tab / Shift+Tab to cycle").arg(QLatin1String(ts.tip)));
+        btn->setText(QLatin1String(ts.label)); btn->setToolTip(tr("%1 - press Tab / Shift+Tab to cycle").arg(QLatin1String(ts.tip)));
         btn->setCheckable(true); btn->setFocusPolicy(Qt::NoFocus); btn->setCursor(Qt::PointingHandCursor);
         const Scope sc = ts.scope;
         connect(btn, &QToolButton::clicked, this, [this, sc]() { setActiveScope(sc); });
@@ -167,7 +167,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     }
     scopeBar->addStretch(1);
 
-    m_countLabel = new QLabel(QStringLiteral("0 matches"), m_headerBar); m_countLabel->setObjectName(QStringLiteral("CommandPaletteCountLabel"));
+    m_countLabel = new QLabel(tr("0 matches"), m_headerBar); m_countLabel->setObjectName(QStringLiteral("CommandPaletteCountLabel"));
     m_countLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter); scopeBar->addWidget(m_countLabel);
 
     m_sizePresetBtn = new QToolButton(m_headerBar); m_sizePresetBtn->setObjectName(QStringLiteral("commandPaletteSizePresetBtn"));
@@ -178,14 +178,14 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
 
     m_previewToggleBtn = new QToolButton(m_headerBar); m_previewToggleBtn->setObjectName(QStringLiteral("commandPalettePreviewToggleBtn"));
     m_previewToggleBtn->setText(QStringLiteral("Preview"));
-    m_previewToggleBtn->setToolTip(QStringLiteral("Toggle live source preview pane (Enter: jump, Ctrl+Enter: open in split)"));
+    m_previewToggleBtn->setToolTip(tr("Toggle live source preview pane (Enter: jump, Ctrl+Enter: open in split)"));
     m_previewToggleBtn->setCheckable(true); m_previewToggleBtn->setChecked(true);
     m_previewToggleBtn->setFocusPolicy(Qt::NoFocus); m_previewToggleBtn->setCursor(Qt::PointingHandCursor);
     connect(m_previewToggleBtn, &QToolButton::toggled, this, &CommandPaletteDialog::setPreviewVisible);
     scopeBar->addWidget(m_previewToggleBtn);
 
     m_closeBtn = new QToolButton(m_headerBar); m_closeBtn->setObjectName(QStringLiteral("commandPaletteCloseBtn"));
-    m_closeBtn->setText(QStringLiteral("ESC")); m_closeBtn->setToolTip(QStringLiteral("Close Command Palette (Esc)"));
+    m_closeBtn->setText(QStringLiteral("ESC")); m_closeBtn->setToolTip(tr("Close Command Palette (Esc)"));
     m_closeBtn->setFocusPolicy(Qt::NoFocus); m_closeBtn->setCursor(Qt::PointingHandCursor); m_closeBtn->setFixedHeight(22);
     scopeBar->addWidget(m_closeBtn);
     rootLayout->addWidget(m_headerBar);
@@ -197,10 +197,10 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     rootLayout->addSpacing(2);
 
     auto* topBarLayout = new QHBoxLayout(); topBarLayout->setContentsMargins(0, 0, 0, 0); topBarLayout->setSpacing(6);
-    m_modePillLabel = new QLabel(QStringLiteral("ALL"), this); m_modePillLabel->setObjectName(QStringLiteral("CommandPaletteModePill"));
+    m_modePillLabel = new QLabel(tr("ALL"), this); m_modePillLabel->setObjectName(QStringLiteral("CommandPaletteModePill"));
     m_modePillLabel->setAlignment(Qt::AlignCenter); m_modePillLabel->setFixedHeight(26);
     m_inputEdit = new QLineEdit(this); m_inputEdit->setObjectName(QStringLiteral("CommandPaletteInput"));
-    m_inputEdit->setPlaceholderText(QStringLiteral("Search Everywhere (CamelCase e.g. MWC, > actions, @ symbols, / text, # ranks — Tab cycles scopes)..."));
+    m_inputEdit->setPlaceholderText(tr("Search Everywhere (CamelCase e.g. MWC, > actions, @ symbols, / text, # ranks - Tab cycles scopes)..."));
     m_inputEdit->setClearButtonEnabled(true); m_inputEdit->setMinimumHeight(30);
     topBarLayout->addWidget(m_modePillLabel); topBarLayout->addWidget(m_inputEdit, 1); rootLayout->addLayout(topBarLayout);
 
@@ -214,7 +214,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
 
     m_previewPane = new QWidget(m_contentSplitter); m_previewPane->setObjectName(QStringLiteral("commandPalettePreviewPane"));
     auto* prevLayout = new QVBoxLayout(m_previewPane); prevLayout->setContentsMargins(6, 0, 0, 0); prevLayout->setSpacing(4);
-    m_previewHeaderLabel = new QLabel(QStringLiteral("Live Preview"), m_previewPane); m_previewHeaderLabel->setObjectName(QStringLiteral("commandPalettePreviewHeader"));
+    m_previewHeaderLabel = new QLabel(tr("Live Preview"), m_previewPane); m_previewHeaderLabel->setObjectName(QStringLiteral("commandPalettePreviewHeader"));
     m_previewEdit = new QPlainTextEdit(m_previewPane); m_previewEdit->setObjectName(QStringLiteral("commandPalettePreviewEdit"));
     m_previewEdit->setReadOnly(true); m_previewEdit->setLineWrapMode(QPlainTextEdit::NoWrap); m_previewEdit->setFocusPolicy(Qt::NoFocus);
     QFont mono(gridlock::core::ConfigManager::instance().terminalSettings().fontFamily, 9); mono.setStyleHint(QFont::Monospace); m_previewEdit->setFont(mono);
@@ -471,7 +471,7 @@ void CommandPaletteDialog::applySizePreset(const QString& preset) {
     if (m_sizePresetBtn) {
         m_sizePresetBtn->setText(badge);
         m_sizePresetBtn->setToolTip(
-            QStringLiteral("Search Everywhere Size: %1 (%2x%3) — click to cycle S / M / L / XL")
+            tr("Search Everywhere Size: %1 (%2x%3) - click to cycle S / M / L / XL")
                 .arg(fullName).arg(target.width()).arg(target.height()));
     }
     if (QWidget* p = parentWidget()) {

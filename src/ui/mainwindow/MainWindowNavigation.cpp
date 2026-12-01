@@ -342,11 +342,11 @@ void MainWindow::rebuildRecentSessionsMenu() {
         });
     }
     if (entries.isEmpty()) {
-        m_recentSessionsMenu->addAction(QStringLiteral("(No Recent Sessions)"))->setEnabled(false);
+        m_recentSessionsMenu->addAction(tr("(No Recent Sessions)"))->setEnabled(false);
         return;
     }
     m_recentSessionsMenu->addSeparator();
-    connect(m_recentSessionsMenu->addAction(QStringLiteral("Clear Recent Sessions")), &QAction::triggered, this, [this]() {
+    connect(m_recentSessionsMenu->addAction(tr("Clear Recent Sessions")), &QAction::triggered, this, [this]() {
         gridlock::core::ConfigManager::instance().clearRecentSessions();
         gridlock::core::managers::SessionManager::instance().clearRecentSessions();
         rebuildRecentSessionsMenu();
@@ -518,7 +518,7 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
 void MainWindow::rebuildSessionSnapshotsMenu() {
     if (!m_sessionSnapshotsMenu) return;
     m_sessionSnapshotsMenu->clear();
-    QAction* saveSnapAct = m_sessionSnapshotsMenu->addAction(QStringLiteral("Save Named Snapshot..."));
+    QAction* saveSnapAct = m_sessionSnapshotsMenu->addAction(tr("Save Named Snapshot..."));
     connect(saveSnapAct, &QAction::triggered, this, [this]() {
         bool ok = false;
         const QString name = QInputDialog::getText(
@@ -533,7 +533,7 @@ void MainWindow::rebuildSessionSnapshotsMenu() {
                                : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QDir::currentPath());
     const QStringList names = gridlock::core::managers::SessionManager::instance().listNamedSnapshots(wsRoot);
     if (names.isEmpty()) {
-        m_sessionSnapshotsMenu->addAction(QStringLiteral("(No Named Snapshots)"))->setEnabled(false);
+        m_sessionSnapshotsMenu->addAction(tr("(No Named Snapshots)"))->setEnabled(false);
     } else {
         for (const QString& n : names) {
             connect(m_sessionSnapshotsMenu->addAction(n), &QAction::triggered, this,

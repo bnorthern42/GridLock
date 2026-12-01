@@ -236,7 +236,7 @@ void PointerGraphView::mouseReleaseEvent(QMouseEvent* event) {
 PointerGraphDialog::PointerGraphDialog(::IBackendCoordinator* coordinator, QWidget* parent)
     : QDialog(parent, Qt::Window | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint) {
   setObjectName(QStringLiteral("PointerGraphDialog"));
-  setWindowTitle(QStringLiteral("Pointer & Struct Graph Visualizer"));
+  setWindowTitle(tr("Pointer & Struct Graph Visualizer"));
   clampToAvailableGeometry();
   setupUi();
   updateControlMinimumHeights();
@@ -281,7 +281,7 @@ void PointerGraphDialog::setupUi() {
   // Row 1: Incremental Root Expression input with live autocomplete, Refresh, Auto-Refresh, Prune, and Close.
   auto* row1 = new QHBoxLayout(); row1->setSpacing(6);
   m_rootEdit = new QLineEdit(this); m_rootEdit->setObjectName(QStringLiteral("pointerGraphRootEdit"));
-  m_rootEdit->setPlaceholderText(QStringLiteral("Add root pointer or struct expression (e.g., headA, data[0], cfg)..."));
+  m_rootEdit->setPlaceholderText(tr("Add root pointer or struct expression (e.g., headA, data[0], cfg)..."));
   m_completerModel = new QStringListModel(this);
   m_completer = new QCompleter(m_completerModel, this);
   m_completer->setCompletionMode(QCompleter::PopupCompletion);
@@ -294,34 +294,34 @@ void PointerGraphDialog::setupUi() {
   }
   m_rootEdit->setCompleter(m_completer);
 
-  m_addBtn = new QPushButton(QStringLiteral("Graph Expression"), this); m_addBtn->setObjectName(QStringLiteral("pointerGraphAddBtn"));
-  m_refreshBtn = new QPushButton(QStringLiteral("Refresh Now"), this); m_refreshBtn->setObjectName(QStringLiteral("pointerGraphRefreshBtn"));
-  m_autoRefreshCheck = new QCheckBox(QStringLiteral("Auto-Refresh on Stop"), this); m_autoRefreshCheck->setObjectName(QStringLiteral("pointerGraphAutoRefreshCheck")); m_autoRefreshCheck->setChecked(true);
-  m_pruneCheck = new QCheckBox(QStringLiteral("Prune Unreferenced Nodes"), this); m_pruneCheck->setObjectName(QStringLiteral("pointerGraphPruneCheck")); m_pruneCheck->setChecked(true);
-  m_closeBtn = new QPushButton(QStringLiteral("✕ CLOSE"), this); m_closeBtn->setObjectName(QStringLiteral("pointerGraphCloseBtn"));
+  m_addBtn = new QPushButton(tr("Graph Expression"), this); m_addBtn->setObjectName(QStringLiteral("pointerGraphAddBtn"));
+  m_refreshBtn = new QPushButton(tr("Refresh Now"), this); m_refreshBtn->setObjectName(QStringLiteral("pointerGraphRefreshBtn"));
+  m_autoRefreshCheck = new QCheckBox(tr("Auto-Refresh on Stop"), this); m_autoRefreshCheck->setObjectName(QStringLiteral("pointerGraphAutoRefreshCheck")); m_autoRefreshCheck->setChecked(true);
+  m_pruneCheck = new QCheckBox(tr("Prune Unreferenced Nodes"), this); m_pruneCheck->setObjectName(QStringLiteral("pointerGraphPruneCheck")); m_pruneCheck->setChecked(true);
+  m_closeBtn = new QPushButton(tr("✕ CLOSE"), this); m_closeBtn->setObjectName(QStringLiteral("pointerGraphCloseBtn"));
   row1->addWidget(m_rootEdit, 1); row1->addWidget(m_addBtn); row1->addWidget(m_refreshBtn);
   row1->addWidget(m_autoRefreshCheck); row1->addWidget(m_pruneCheck); row1->addWidget(m_closeBtn);
   rootLayout->addLayout(row1);
 
   // Row 2: Re-Layout DAG, Expand 1-Hop, Clear Graph, SVG/PNG Export, and Zoom/Fit controls.
   auto* row2 = new QHBoxLayout(); row2->setSpacing(6);
-  m_layoutBtn = new QPushButton(QStringLiteral("Re-Layout DAG"), this); m_layoutBtn->setObjectName(QStringLiteral("pointerGraphLayoutBtn"));
-  m_layoutBtn->setToolTip(QStringLiteral("Reset manual card positions and compute a layered Sugiyama DAG layout"));
-  m_expandHopBtn = new QPushButton(QStringLiteral("Expand All Pointers (1 Hop)"), this); m_expandHopBtn->setObjectName(QStringLiteral("pointerGraphExpandHopBtn"));
-  m_clearBtn = new QPushButton(QStringLiteral("Clear Graph"), this); m_clearBtn->setObjectName(QStringLiteral("pointerGraphClearBtn"));
-  m_undoClearBtn = new QPushButton(QStringLiteral("Undo Clear"), this); m_undoClearBtn->setObjectName(QStringLiteral("pointerGraphUndoClearBtn"));
+  m_layoutBtn = new QPushButton(tr("Re-Layout DAG"), this); m_layoutBtn->setObjectName(QStringLiteral("pointerGraphLayoutBtn"));
+  m_layoutBtn->setToolTip(tr("Reset manual card positions and compute a layered Sugiyama DAG layout"));
+  m_expandHopBtn = new QPushButton(tr("Expand All Pointers (1 Hop)"), this); m_expandHopBtn->setObjectName(QStringLiteral("pointerGraphExpandHopBtn"));
+  m_clearBtn = new QPushButton(tr("Clear Graph"), this); m_clearBtn->setObjectName(QStringLiteral("pointerGraphClearBtn"));
+  m_undoClearBtn = new QPushButton(tr("Undo Clear"), this); m_undoClearBtn->setObjectName(QStringLiteral("pointerGraphUndoClearBtn"));
   m_undoClearBtn->setEnabled(false);
-  m_exportSvgBtn = new QPushButton(QStringLiteral("Export SVG..."), this); m_exportSvgBtn->setObjectName(QStringLiteral("pointerGraphExportSvgBtn"));
+  m_exportSvgBtn = new QPushButton(tr("Export SVG..."), this); m_exportSvgBtn->setObjectName(QStringLiteral("pointerGraphExportSvgBtn"));
 #ifndef GRIDLOCK_HAS_QT_SVG
   m_exportSvgBtn->setEnabled(false);
   m_exportSvgBtn->setVisible(false);
-  m_exportSvgBtn->setToolTip(QStringLiteral("SVG export unavailable (built with -Dsvg=disabled)"));
+  m_exportSvgBtn->setToolTip(tr("SVG export unavailable (built with -Dsvg=disabled)"));
 #endif
-  m_exportPngBtn = new QPushButton(QStringLiteral("Export PNG..."), this); m_exportPngBtn->setObjectName(QStringLiteral("pointerGraphExportPngBtn"));
-  auto* zoomOutBtn = new QPushButton(QStringLiteral("Zoom -"), this);
+  m_exportPngBtn = new QPushButton(tr("Export PNG..."), this); m_exportPngBtn->setObjectName(QStringLiteral("pointerGraphExportPngBtn"));
+  auto* zoomOutBtn = new QPushButton(tr("Zoom -"), this);
   m_resetZoomBtn = new QPushButton(QStringLiteral("100%"), this); m_resetZoomBtn->setObjectName(QStringLiteral("pointerGraphResetZoomBtn"));
-  auto* zoomInBtn = new QPushButton(QStringLiteral("Zoom +"), this);
-  m_fitBtn = new QPushButton(QStringLiteral("Fit Graph"), this); m_fitBtn->setObjectName(QStringLiteral("pointerGraphFitBtn"));
+  auto* zoomInBtn = new QPushButton(tr("Zoom +"), this);
+  m_fitBtn = new QPushButton(tr("Fit Graph"), this); m_fitBtn->setObjectName(QStringLiteral("pointerGraphFitBtn"));
 
   row2->addWidget(m_layoutBtn); row2->addWidget(m_expandHopBtn); row2->addWidget(m_clearBtn); row2->addWidget(m_undoClearBtn); row2->addStretch(1);
   row2->addWidget(m_exportSvgBtn); row2->addWidget(m_exportPngBtn);

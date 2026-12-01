@@ -129,14 +129,14 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   auto* floatBtn = new QToolButton(header);
   floatBtn->setObjectName(QStringLiteral("dockFloatBtn"));
   floatBtn->setText(QStringLiteral("⧉"));
-  floatBtn->setToolTip(QStringLiteral("Pop Out / Float Panel"));
+  floatBtn->setToolTip(tr("Pop Out / Float Panel"));
   connect(floatBtn, &QToolButton::clicked, this, [this, dock]() { toggleDockFloating(dock); });
   hLayout->addWidget(floatBtn);
 
   auto* closeBtn = new QToolButton(header);
   closeBtn->setObjectName(QStringLiteral("dockCloseBtn"));
   closeBtn->setText(QStringLiteral("✕"));
-  closeBtn->setToolTip(QStringLiteral("Close Panel"));
+  closeBtn->setToolTip(tr("Close Panel"));
   connect(closeBtn, &QToolButton::clicked, dock, &QDockWidget::close);
   hLayout->addWidget(closeBtn);
 
@@ -181,7 +181,7 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
   dock->move(mapToGlobal(rect().center()) - QPoint(dock->width() / 2, dock->height() / 2));
   dock->show(); dock->raise();
   if (auto* floatBtn = dock->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
-    floatBtn->setToolTip(QStringLiteral("Redock Panel to Workspace (Double-Click Title Bar)"));
+    floatBtn->setToolTip(tr("Redock Panel to Workspace (Double-Click Title Bar)"));
   }
 }
 
@@ -227,7 +227,7 @@ void MainWindow::redockWidget(QDockWidget* dock) {
     dock->setFloating(false); dock->show();
   }
   if (auto* floatBtn = dock->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
-    floatBtn->setToolTip(QStringLiteral("Pop Out / Float Panel"));
+    floatBtn->setToolTip(tr("Pop Out / Float Panel"));
   }
 }
 
@@ -343,7 +343,7 @@ bool MainWindow::handleDockHeaderEvent(QObject* watched, QEvent* event) {
     const bool floating = isDockFloating(dock);
     menu.addAction(floating ? QStringLiteral("Redock to Workspace") : QStringLiteral("Pop Out / Float Panel"),
                    this, [this, dock]() { toggleDockFloating(dock); });
-    menu.addAction(QStringLiteral("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
+    menu.addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     menu.exec(ce->globalPos());
     return true;
   }
@@ -592,8 +592,8 @@ QWidget* MainWindow::createProgramOutputTab() {
   auto* page = new QWidget(m_bottomTabs); page->setObjectName(QStringLiteral("ProgramOutputDock")); auto* lay = new QVBoxLayout(page); lay->setContentsMargins(0, 0, 0, 0); lay->setSpacing(0);
   auto* bar = new QWidget(page); bar->setFixedHeight(28); auto* hb = new QHBoxLayout(bar); hb->setContentsMargins(6, 2, 6, 2); hb->setSpacing(6);
   m_programLaunchCommandEdit = new QLineEdit(bar); m_programLaunchCommandEdit->setObjectName(QStringLiteral("programLaunchCommandEdit")); m_programLaunchCommandEdit->setReadOnly(true);
-  auto* copyBtn = new QPushButton(QStringLiteral("COPY"), bar); auto* clearBtn = new QPushButton(QStringLiteral("CLEAR"), bar); m_programOutputRankFilter = new QComboBox(bar); m_programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1);
-  hb->addWidget(new QLabel(QStringLiteral("CMD:"), bar)); hb->addWidget(m_programLaunchCommandEdit, 1); hb->addWidget(copyBtn); hb->addWidget(m_programOutputRankFilter); hb->addWidget(clearBtn);
+  auto* copyBtn = new QPushButton(tr("COPY"), bar); auto* clearBtn = new QPushButton(tr("CLEAR"), bar); m_programOutputRankFilter = new QComboBox(bar); m_programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1);
+  hb->addWidget(new QLabel(tr("CMD:"), bar)); hb->addWidget(m_programLaunchCommandEdit, 1); hb->addWidget(copyBtn); hb->addWidget(m_programOutputRankFilter); hb->addWidget(clearBtn);
   m_programOutputView = new QPlainTextEdit(page); m_programOutputView->setObjectName(QStringLiteral("programOutputView")); m_programOutputView->setReadOnly(true);
   // Disable undo/redo and wrapping and coalesce burst inserts at 60 FPS so 8-rank stdout never jitters.
   m_programOutputView->setUndoRedoEnabled(false); m_programOutputView->setMaximumBlockCount(10000); m_programOutputView->setWordWrapMode(QTextOption::NoWrap); m_programOutputView->setFont(QFont(QStringLiteral("JetBrains Mono"), 10));

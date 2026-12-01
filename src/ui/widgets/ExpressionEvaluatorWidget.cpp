@@ -45,7 +45,7 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     headerLayout->setContentsMargins(6, 2, 6, 2);
     headerLayout->setSpacing(6);
 
-    auto* targetLabel = new QLabel(QStringLiteral("TARGET:"), m_headerBar);
+    auto* targetLabel = new QLabel(tr("TARGET:"), m_headerBar);
     m_rankCombo = new QComboBox(m_headerBar);
     m_rankCombo->setObjectName(QStringLiteral("evaluatorRankCombo"));
     m_rankCombo->setFixedHeight(22);
@@ -53,16 +53,16 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     m_rankCombo->addItem(QStringLiteral("Rank 0"), 0);
     m_rankCombo->addItem(QStringLiteral("Rank 1"), 1);
 
-    m_statusBadge = new QLabel(QStringLiteral("DWARF / C++ EVALUATOR"), m_headerBar);
+    m_statusBadge = new QLabel(tr("DWARF / C++ EVALUATOR"), m_headerBar);
     auto* statusBadge = m_statusBadge;
 
     // Compact "+ Watch" action button to promote tested expressions directly to DifferentialGrid.
-    m_watchBtn = new QPushButton(QStringLiteral("+ Watch"), m_headerBar);
+    m_watchBtn = new QPushButton(tr("+ Watch"), m_headerBar);
     m_watchBtn->setObjectName(QStringLiteral("evaluatorPromoteWatchBtn"));
-    m_watchBtn->setToolTip(QStringLiteral("Promote current expression to Watch Expressions dock"));
+    m_watchBtn->setToolTip(tr("Promote current expression to Watch Expressions dock"));
     m_watchBtn->setFixedHeight(22);
 
-    m_clearBtn = new QPushButton(QStringLiteral("Clear"), m_headerBar);
+    m_clearBtn = new QPushButton(tr("Clear"), m_headerBar);
     m_clearBtn->setObjectName(QStringLiteral("evaluatorClearBtn"));
     m_clearBtn->setFixedHeight(22);
 
@@ -88,15 +88,15 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     inputLayout->setContentsMargins(6, 2, 6, 2);
     inputLayout->setSpacing(6);
 
-    m_promptLabel = new QLabel(QStringLiteral("eval>"), m_promptBar);
+    m_promptLabel = new QLabel(tr("eval>"), m_promptBar);
     auto* promptLabel = m_promptLabel;
 
     m_inputField = new QLineEdit(m_promptBar);
     m_inputField->setObjectName(QStringLiteral("evaluatorInputEdit"));
-    m_inputField->setPlaceholderText(QStringLiteral("Enter C/C++ expression (e.g., data[0].coords.x, rank * sizeof(double))..."));
+    m_inputField->setPlaceholderText(tr("Enter C/C++ expression (e.g., data[0].coords.x, rank * sizeof(double))..."));
     m_inputField->setFixedHeight(22);
 
-    m_evaluateBtn = new QPushButton(QStringLiteral("Evaluate"), m_promptBar);
+    m_evaluateBtn = new QPushButton(tr("Evaluate"), m_promptBar);
     m_evaluateBtn->setObjectName(QStringLiteral("evaluatorSubmitBtn"));
     m_evaluateBtn->setFixedHeight(22);
 

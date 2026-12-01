@@ -144,7 +144,7 @@ ProjectSettingsDialog::~ProjectSettingsDialog() {
  */
 ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) {
     // Configure window title, dark-slate chrome, and spacious workstation modal geometry.
-    setWindowTitle(QStringLiteral("Project Settings"));
+    setWindowTitle(tr("Project Settings"));
     setMinimumSize(540, 290);
     resize(600, 310);
     setStyleSheet(workstationDialogStyleSheet());
@@ -154,7 +154,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     rootLayout->setSpacing(8);
 
     // GroupBox card wrapping target binary, CLI args, working directory, and MPI execution settings.
-    auto* card = new QGroupBox(QStringLiteral("Target Execution Configuration"), this);
+    auto* card = new QGroupBox(tr("Target Execution Configuration"), this);
     auto* form = new QFormLayout(card);
     form->setContentsMargins(10, 12, 10, 10);
     form->setSpacing(8);
@@ -170,7 +170,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
         m_targetBinaryCombo->lineEdit()->setObjectName(QStringLiteral("targetBinaryEdit"));
     }
     // Browse button launching a workspace-rooted executable picker dialog.
-    m_targetBrowseBtn = new QPushButton(QStringLiteral("Browse..."), card);
+    m_targetBrowseBtn = new QPushButton(tr("Browse..."), card);
     m_targetBrowseBtn->setObjectName(QStringLiteral("targetBrowseBtn"));
     m_targetBrowseBtn->setFixedSize(88, 24);
     // Horizontal row grouping the editable target combo and its Browse trigger.
@@ -183,7 +183,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     // Command-line arguments forwarded to the inferior process upon launch.
     m_binaryArguments = new QLineEdit(card);
     m_binaryArguments->setObjectName(QStringLiteral("targetArgsEdit"));
-    m_binaryArguments->setPlaceholderText(QStringLiteral("e.g., config.toml --threads 4"));
+    m_binaryArguments->setPlaceholderText(tr("e.g., config.toml --threads 4"));
     m_binaryArguments->setFixedHeight(24);
 
     // Inferior working directory input paired with folder Browse button.
@@ -191,7 +191,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     m_workingDirectory->setObjectName(QStringLiteral("workingDirEdit"));
     m_workingDirectory->setFixedHeight(24);
     // Folder chooser button for selecting the execution working directory.
-    m_workingDirBrowseBtn = new QPushButton(QStringLiteral("Browse..."), card);
+    m_workingDirBrowseBtn = new QPushButton(tr("Browse..."), card);
     m_workingDirBrowseBtn->setObjectName(QStringLiteral("workingDirBrowseBtn"));
     m_workingDirBrowseBtn->setFixedSize(88, 24);
     // Horizontal row pairing working directory input and folder chooser trigger.
@@ -209,26 +209,26 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     // Additional flags forwarded directly to mpirun/mpiexec (e.g., oversubscribe/binding).
     m_mpiArgsEdit = new QLineEdit(card);
     m_mpiArgsEdit->setObjectName(QStringLiteral("mpiArgsEdit"));
-    m_mpiArgsEdit->setPlaceholderText(QStringLiteral("e.g., --oversubscribe --bind-to core"));
+    m_mpiArgsEdit->setPlaceholderText(tr("e.g., --oversubscribe --bind-to core"));
     m_mpiArgsEdit->setFixedHeight(24);
     // Inline row aligning MPI rank spinbox alongside optional mpirun flag input.
     auto* mpiRow = new QHBoxLayout();
     mpiRow->setContentsMargins(0, 0, 0, 0);
     mpiRow->setSpacing(6);
     mpiRow->addWidget(m_mpiRanksSpin);
-    auto* mpiArgsLbl = new QLabel(QStringLiteral("MPI Args:"), card);
+    auto* mpiArgsLbl = new QLabel(tr("MPI Args:"), card);
     mpiRow->addWidget(mpiArgsLbl);
     mpiRow->addWidget(m_mpiArgsEdit, 1);
 
     // Mount labelled form rows for each configurable execution parameter.
-    form->addRow(QStringLiteral("Target Binary:"), targetRow);
-    form->addRow(QStringLiteral("Program Arguments:"), m_binaryArguments);
-    form->addRow(QStringLiteral("Working Directory:"), wdRow);
-    form->addRow(QStringLiteral("MPI Ranks (-np):"), mpiRow);
+    form->addRow(tr("Target Binary:"), targetRow);
+    form->addRow(tr("Program Arguments:"), m_binaryArguments);
+    form->addRow(tr("Working Directory:"), wdRow);
+    form->addRow(tr("MPI Ranks (-np):"), mpiRow);
     rootLayout->addWidget(card, 1);
 
     // Programmer's Calculator default configuration card (width, signed mode, and inline launcher).
-    auto* calcCard = new QGroupBox(QStringLiteral("Programmer's Calculator"), this);
+    auto* calcCard = new QGroupBox(tr("Programmer's Calculator"), this);
     auto* calcForm = new QFormLayout(calcCard);
     calcForm->setContentsMargins(10, 12, 10, 10);
     calcForm->setSpacing(6);
@@ -239,9 +239,9 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     m_calcWidthCombo->addItem(QStringLiteral("32-bit (DWORD)"), 32);
     m_calcWidthCombo->addItem(QStringLiteral("16-bit (WORD)"), 16);
     m_calcWidthCombo->addItem(QStringLiteral("8-bit (BYTE)"), 8);
-    m_calcSignedCheck = new QCheckBox(QStringLiteral("Default Signed Decimal Display"), calcCard);
+    m_calcSignedCheck = new QCheckBox(tr("Default Signed Decimal Display"), calcCard);
     m_calcSignedCheck->setObjectName(QStringLiteral("calcDefaultSignedCheck"));
-    m_openCalcBtn = new QPushButton(QStringLiteral("Open Programmer's Calculator..."), calcCard);
+    m_openCalcBtn = new QPushButton(tr("Open Programmer's Calculator..."), calcCard);
     m_openCalcBtn->setObjectName(QStringLiteral("openProgrammerCalculatorBtn"));
     m_openCalcBtn->setFixedHeight(24);
     QSettings calcSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
@@ -263,7 +263,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     calcRow->addWidget(m_calcWidthCombo);
     calcRow->addWidget(m_calcSignedCheck, 1);
     calcRow->addWidget(m_openCalcBtn);
-    calcForm->addRow(QStringLiteral("Default Width:"), calcRow);
+    calcForm->addRow(tr("Default Width:"), calcRow);
     rootLayout->addWidget(calcCard);
 
     // Construct 24px-high Ok/Cancel dialog button strip.

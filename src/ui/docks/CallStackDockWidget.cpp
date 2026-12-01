@@ -62,7 +62,7 @@ void CallStackDockWidget::setupUi() {
   headerLayout->setContentsMargins(6, 1, 6, 1);
   headerLayout->setSpacing(6);
 
-  auto* threadLabel = new QLabel(QStringLiteral("Thread:"), m_headerBar);
+  auto* threadLabel = new QLabel(tr("Thread:"), m_headerBar);
   m_threadCombo = new QComboBox(m_headerBar);
   m_threadCombo->setObjectName(QStringLiteral("threadSelectorCombo"));
   m_threadCombo->setFixedHeight(22);
@@ -76,7 +76,7 @@ void CallStackDockWidget::setupUi() {
   m_singleModeBtn = new QToolButton(m_headerBar);
   m_singleModeBtn->setObjectName(QStringLiteral("callStackModeSingleBtn"));
   m_singleModeBtn->setText(QStringLiteral("Single"));
-  m_singleModeBtn->setToolTip(QStringLiteral("Show call stack for the focused MPI rank"));
+  m_singleModeBtn->setToolTip(tr("Show call stack for the focused MPI rank"));
   m_singleModeBtn->setCheckable(true);
   m_singleModeBtn->setChecked(true);
   m_singleModeBtn->setFixedHeight(20);
@@ -85,19 +85,19 @@ void CallStackDockWidget::setupUi() {
   m_mergedModeBtn = new QToolButton(m_headerBar);
   m_mergedModeBtn->setObjectName(QStringLiteral("callStackModeMergedBtn"));
   m_mergedModeBtn->setText(QStringLiteral("Merged Tree"));
-  m_mergedModeBtn->setToolTip(QStringLiteral("STAT-style prefix-trie call graph merged across all active MPI ranks"));
+  m_mergedModeBtn->setToolTip(tr("STAT-style prefix-trie call graph merged across all active MPI ranks"));
   m_mergedModeBtn->setCheckable(true);
   m_mergedModeBtn->setFixedHeight(20);
   modeGrp->addButton(m_mergedModeBtn);
 
-  m_groupSymbolCheck = new QCheckBox(QStringLiteral("Symbol"), m_headerBar);
+  m_groupSymbolCheck = new QCheckBox(tr("Symbol"), m_headerBar);
   m_groupSymbolCheck->setObjectName(QStringLiteral("callStackGroupSymbolCheck"));
-  m_groupSymbolCheck->setToolTip(QStringLiteral("Group merged stack frames by function symbol only (ignore line differences)"));
+  m_groupSymbolCheck->setToolTip(tr("Group merged stack frames by function symbol only (ignore line differences)"));
   m_groupSymbolCheck->setVisible(false);
 
-  m_collapseOmpCheck = new QCheckBox(QStringLiteral("Hide OMP"), m_headerBar);
+  m_collapseOmpCheck = new QCheckBox(tr("Hide OMP"), m_headerBar);
   m_collapseOmpCheck->setObjectName(QStringLiteral("callStackCollapseOmpCheck"));
-  m_collapseOmpCheck->setToolTip(QStringLiteral("Collapse internal OpenMP runtime frames (GOMP_*, __kmp_*, ompc_*)"));
+  m_collapseOmpCheck->setToolTip(tr("Collapse internal OpenMP runtime frames (GOMP_*, __kmp_*, ompc_*)"));
 
   headerLayout->addWidget(m_singleModeBtn);
   headerLayout->addWidget(m_mergedModeBtn);
@@ -391,10 +391,10 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
                               .arg(entry.function.isEmpty() ? QStringLiteral("??") : entry.function,
                                    entry.file.isEmpty() ? QStringLiteral("<unknown>") : entry.file)
                               .arg(entry.line);
-  QAction* copyAct = menu->addAction(QStringLiteral("Copy Frame Summary"), this,
+  QAction* copyAct = menu->addAction(tr("Copy Frame Summary"), this,
                                      [summary]() { QApplication::clipboard()->setText(summary); });
   copyAct->setObjectName(QStringLiteral("callStackCopyFrameAction"));
-  QAction* forceRetAct = menu->addAction(QStringLiteral("Force Early Return..."), this,
+  QAction* forceRetAct = menu->addAction(tr("Force Early Return..."), this,
                                          [this, level = entry.level]() { emit forceEarlyReturnRequested(level); });
   forceRetAct->setObjectName(QStringLiteral("callStackForceEarlyReturnAction"));
 
@@ -403,7 +403,7 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
         m_pluginBridge->matchingContextActions(GRIDLOCK_SURFACE_CALL_STACK, entry.function.left(2048));
     if (!matches.isEmpty()) {
       menu->addSeparator();
-      QMenu* plugSub = menu->addMenu(QStringLiteral("Plugin Actions"));
+      QMenu* plugSub = menu->addMenu(tr("Plugin Actions"));
       plugSub->setObjectName(QStringLiteral("callStackPluginActionsMenu"));
       const int rank = m_focusedRank;
       for (const auto& act : matches) {

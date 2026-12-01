@@ -68,7 +68,7 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent)
     // Search query input field capped at 22px height.
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setObjectName(QStringLiteral("docsetSearchEdit"));
-    m_searchEdit->setPlaceholderText(QStringLiteral("Search Zeal / MPI / C / C++ symbols..."));
+    m_searchEdit->setPlaceholderText(tr("Search Zeal / MPI / C / C++ symbols..."));
     m_searchEdit->setFixedHeight(22);
 
     // Results list widget populated dynamically by DocsetManager queries.
@@ -382,7 +382,7 @@ ManPageViewerWidget::ManPageViewerWidget(QWidget* parent)
     // Command / function search bar capped at 22px height (hosted in ReferenceManualWidget's single 26px bar).
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setObjectName(QStringLiteral("manPageSearchEdit"));
-    m_searchEdit->setPlaceholderText(QStringLiteral("Search Man Pages (e.g., MPI_Init, printf)..."));
+    m_searchEdit->setPlaceholderText(tr("Search Man Pages (e.g., MPI_Init, printf)..."));
     m_searchEdit->setFixedHeight(22);
 
     // Read-only HTML documentation viewport with borderless canvas.
@@ -524,14 +524,14 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent)
     headerLayout->setSpacing(6);
 
     // Mode toggle buttons: DOCSETS | MAN PAGES.
-    m_docsetsModeBtn = new QPushButton(QStringLiteral("DOCSETS"), m_headerBar);
+    m_docsetsModeBtn = new QPushButton(tr("DOCSETS"), m_headerBar);
     m_docsetsModeBtn->setObjectName(QStringLiteral("refDocsetsModeBtn"));
     m_docsetsModeBtn->setCheckable(true);
     m_docsetsModeBtn->setChecked(true);
     m_docsetsModeBtn->setFixedHeight(20);
     headerLayout->addWidget(m_docsetsModeBtn);
 
-    m_manPagesModeBtn = new QPushButton(QStringLiteral("MAN PAGES"), m_headerBar);
+    m_manPagesModeBtn = new QPushButton(tr("MAN PAGES"), m_headerBar);
     m_manPagesModeBtn->setObjectName(QStringLiteral("refManPagesModeBtn"));
     m_manPagesModeBtn->setCheckable(true);
     m_manPagesModeBtn->setChecked(false);

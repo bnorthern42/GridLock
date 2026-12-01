@@ -52,7 +52,7 @@ bool ProgrammerCalculatorDialog::evaluateExpression(const QString& expr, uint64_
 ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     : QDialog(parent, Qt::Window) {
     setObjectName(QStringLiteral("ProgrammerCalculatorDialog"));
-    setWindowTitle(QStringLiteral("Programmer's Calculator"));
+    setWindowTitle(tr("Programmer's Calculator"));
     setModal(false);
 
     // Load user defaults from QSettings ("tools/calcDefaultWidth" and "tools/calcDefaultSigned").
@@ -81,18 +81,18 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     m_width16Btn = makeWidthBtn(QStringLiteral("16-bit (WORD)"), QStringLiteral("calcWidth16Btn"), 16);
     m_width8Btn = makeWidthBtn(QStringLiteral("8-bit (BYTE)"), QStringLiteral("calcWidth8Btn"), 8);
 
-    m_signedCheck = new QCheckBox(QStringLiteral("Signed"), this);
+    m_signedCheck = new QCheckBox(tr("Signed"), this);
     m_signedCheck->setObjectName(QStringLiteral("calcSignedCheck"));
     m_signedCheck->setChecked(m_signedMode);
     connect(m_signedCheck, &QCheckBox::toggled, this, &ProgrammerCalculatorDialog::setSigned);
 
-    m_bswapBtn = new QPushButton(QStringLiteral("BSWAP"), this);
+    m_bswapBtn = new QPushButton(tr("BSWAP"), this);
     m_bswapBtn->setObjectName(QStringLiteral("calcBswapBtn"));
-    m_bswapBtn->setToolTip(QStringLiteral("Toggle little-endian / big-endian byte order for active width"));
+    m_bswapBtn->setToolTip(tr("Toggle little-endian / big-endian byte order for active width"));
     m_bswapBtn->setFixedHeight(26);
     connect(m_bswapBtn, &QPushButton::clicked, this, &ProgrammerCalculatorDialog::byteSwap);
 
-    m_closeBtn = new QPushButton(QStringLiteral("✕ CLOSE"), this);
+    m_closeBtn = new QPushButton(tr("✕ CLOSE"), this);
     m_closeBtn->setObjectName(QStringLiteral("calcCloseBtn"));
     m_closeBtn->setFixedHeight(26);
     connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::close);
@@ -104,17 +104,17 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     root->addLayout(topBar);
 
     // 2. Synchronized Base Editors card (HEX, DEC, OCT, BIN + 1-click Copy + IEEE-754/ASCII readouts).
-    auto* basesGroup = new QGroupBox(QStringLiteral("Synchronized Base Conversion"), this);
+    auto* basesGroup = new QGroupBox(tr("Synchronized Base Conversion"), this);
     auto* basesGrid = new QGridLayout(basesGroup);
     basesGrid->setContentsMargins(10, 12, 10, 10);
     basesGrid->setSpacing(6);
 
     auto addBaseRow = [&](int row, const QString& label, const QString& editObj,
                           const QString& copyObj, int radix, QLineEdit** outEdit) {
-        auto* lbl = new QLabel(label, basesGroup); lbl->setFixedWidth(48);
+        auto* lbl = new QLabel(label, basesGroup); lbl->setMinimumWidth(std::max(48, lbl->sizeHint().width() + 8));
         auto* ed = new QLineEdit(basesGroup); ed->setObjectName(editObj); ed->setFixedHeight(26);
-        auto* copyBtn = new QPushButton(QStringLiteral("Copy"), basesGroup);
-        copyBtn->setObjectName(copyObj); copyBtn->setFixedSize(56, 26);
+        auto* copyBtn = new QPushButton(tr("Copy"), basesGroup);
+        copyBtn->setObjectName(copyObj); copyBtn->setFixedHeight(26); copyBtn->setMinimumWidth(std::max(56, copyBtn->sizeHint().width() + 16));
         connect(copyBtn, &QPushButton::clicked, this, [ed]() {
             if (QClipboard* cb = QApplication::clipboard()) cb->setText(ed->text());
         });
@@ -143,7 +143,7 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     root->addWidget(basesGroup);
 
     // 3. Interactive 64-Bit Clickable Bit-Toggle Grid (63..32 on top, 31..0 on bottom, nibble-grouped).
-    auto* bitGroup = new QGroupBox(QStringLiteral("Interactive 64-Bit Toggle Grid"), this);
+    auto* bitGroup = new QGroupBox(tr("Interactive 64-Bit Toggle Grid"), this);
     auto* bitLayout = new QVBoxLayout(bitGroup);
     bitLayout->setContentsMargins(8, 10, 8, 8); bitLayout->setSpacing(6);
 
@@ -161,7 +161,7 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
                 auto* btn = new QPushButton(QStringLiteral("0"), bitGroup);
                 btn->setObjectName(QStringLiteral("calcBitBtn_%1").arg(b));
                 btn->setFixedSize(19, 22);
-                btn->setToolTip(QStringLiteral("Bit %1 (0x%2)").arg(b).arg(1ULL << b, 0, 16));
+                btn->setToolTip(tr("Bit %1 (0x%2)").arg(b).arg(1ULL << b, 0, 16));
                 connect(btn, &QPushButton::clicked, this, [this, b]() { toggleBit(b); });
                 m_bitButtons[static_cast<size_t>(b)] = btn;
                 nibbleBtns->addWidget(btn);
@@ -175,19 +175,19 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     root->addWidget(bitGroup);
 
     // 4. Bitwise & Arithmetic Expression Evaluator + Full Programmer's Calculator Keypad.
-    auto* exprGroup = new QGroupBox(QStringLiteral("Bitwise && Arithmetic Expression Evaluator"), this);
+    auto* exprGroup = new QGroupBox(tr("Bitwise && Arithmetic Expression Evaluator"), this);
     auto* exprVBox = new QVBoxLayout(exprGroup);
     exprVBox->setContentsMargins(10, 12, 10, 10); exprVBox->setSpacing(8);
 
     auto* exprRow = new QHBoxLayout(); exprRow->setSpacing(6);
     m_exprEdit = new QLineEdit(exprGroup);
     m_exprEdit->setObjectName(QStringLiteral("calcExprEdit"));
-    m_exprEdit->setPlaceholderText(QStringLiteral("e.g., 3.3 * 2, (0x10 << 4) | 0x05, 0b1010 ^ 0xff, $ + 64"));
+    m_exprEdit->setPlaceholderText(tr("e.g., 3.3 * 2, (0x10 << 4) | 0x05, 0b1010 ^ 0xff, $ + 64"));
     m_exprEdit->setFixedHeight(28);
     connect(m_exprEdit, &QLineEdit::returnPressed, this, [this]() { evaluateAndApplyExpression(m_exprEdit->text()); });
     exprRow->addWidget(m_exprEdit, 1);
 
-    auto* radixLbl = new QLabel(QStringLiteral("RADIX:"), exprGroup);
+    auto* radixLbl = new QLabel(tr("RADIX:"), exprGroup);
     radixLbl->setObjectName(QStringLiteral("calcBitIndexLabel"));
     exprRow->addWidget(radixLbl);
 
@@ -202,9 +202,9 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     m_radixOctBtn = makeRadixBtn(QStringLiteral("OCT"), QStringLiteral("calcRadixOctBtn"), 8);
     m_radixBinBtn = makeRadixBtn(QStringLiteral("BIN"), QStringLiteral("calcRadixBinBtn"), 2);
 
-    auto* ansBtn = new QPushButton(QStringLiteral("ANS"), exprGroup);
+    auto* ansBtn = new QPushButton(tr("ANS"), exprGroup);
     ansBtn->setObjectName(QStringLiteral("calcAnsBtn"));
-    ansBtn->setToolTip(QStringLiteral("Insert current register value into expression"));
+    ansBtn->setToolTip(tr("Insert current register value into expression"));
     ansBtn->setFixedSize(50, 28);
     connect(ansBtn, &QPushButton::clicked, this, &ProgrammerCalculatorDialog::insertCurrentValueToken);
     exprRow->addWidget(ansBtn);
