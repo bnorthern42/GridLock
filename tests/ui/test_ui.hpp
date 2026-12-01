@@ -336,5 +336,8 @@ private slots:
 
     /** @brief Verifies 2-zone right-sidebar dock stack, full un-truncated tab labels, legacy State_v9 un-jamming, and CFG minimap corner overlay. */
     void testRightSidebarTwoZoneTabsAndMinimapCornerOverlay();
+
+    /** @brief Verifies simultaneous Source+Disassembly split coexistence, split-aware orientation adaptation, and file-aware bidirectional sync. */
+    void testSimultaneousSourceAndDisassemblySplitSync();
 };
 

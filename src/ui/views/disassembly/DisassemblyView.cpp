@@ -159,17 +159,20 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   m_splitToggleBtn = makeHdrBtn(QStringLiteral("SPLIT (CFG+DECOMP)"), QStringLiteral("cutterSplitViewBtn"), QStringLiteral("Side-by-side CFG + Decompiler"), true);
   m_modeToggleBtn = makeHdrBtn(tr("CFG (Space)"), QStringLiteral("cutterCfgToggleBtn"), tr("Toggle Linear / CFG Graph (Space)"), false);
   m_decompilerToggleBtn = makeHdrBtn(tr("DECOMPILER"), QStringLiteral("cutterDecompilerBtn"), tr("Standalone Decompiler View"), true);
+  m_closeBtn = makeHdrBtn(QStringLiteral("\u00D7"), QStringLiteral("cutterDisasmCloseBtn"), tr("Close Disassembly Split (Ctrl+Alt+D)"), false);
+  m_closeBtn->setFixedSize(24, 24);
   connect(m_stepiBtn, &QPushButton::clicked, this, &DisassemblyView::stepInstructionRequested);
   connect(m_nextiBtn, &QPushButton::clicked, this, &DisassemblyView::nextInstructionRequested);
   connect(m_revertPatchesBtn, &QPushButton::clicked, this, &DisassemblyView::revertAllPatches);
   connect(m_splitToggleBtn, &QPushButton::clicked, this, &DisassemblyView::setSplitGraphDecompilerMode);
   connect(m_modeToggleBtn, &QPushButton::clicked, this, &DisassemblyView::toggleViewMode);
   connect(m_decompilerToggleBtn, &QPushButton::clicked, this, &DisassemblyView::setDecompilerMode);
+  connect(m_closeBtn, &QPushButton::clicked, this, &DisassemblyView::closeRequested);
 
   headerLayout->addWidget(m_headerBadge, 2); headerLayout->addWidget(m_statsBadge, 1);
   headerLayout->addWidget(m_stepiBtn, 0); headerLayout->addWidget(m_nextiBtn, 0); headerLayout->addWidget(m_revertPatchesBtn, 0);
   headerLayout->addWidget(m_splitToggleBtn, 0); headerLayout->addWidget(m_decompilerToggleBtn, 0);
-  headerLayout->addWidget(m_modeToggleBtn, 0);
+  headerLayout->addWidget(m_modeToggleBtn, 0); headerLayout->addWidget(m_closeBtn, 0);
   rootLayout->addWidget(headerWidget);
 
   const auto sigPal = gridlock::core::ThemeManager::activePalette();

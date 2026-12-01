@@ -204,6 +204,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   }
 
   const bool showDis =
+      m_disassemblySplitPinned ||
       (perspective == WorkspacePerspective::Binary) ||
       ((perspective == WorkspacePerspective::Mpi || perspective == WorkspacePerspective::Debug) &&
        core::ConfigManager::instance().showDecompilerWithSource()) ||
@@ -223,29 +224,45 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
 
   switch (perspective) {
     case WorkspacePerspective::Binary:
-      if (m_editorTabManager) m_editorTabManager->setVisible(false);
-      if (m_disassemblyView) { m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
-      if (masterSplitter) masterSplitter->setSizes({0, (std::max)(width() - 360, 640)});
+      if (m_disassemblySplitPinned) {
+        syncDisassemblySplitLayout();
+      } else {
+        if (m_editorTabManager) m_editorTabManager->setVisible(false);
+        if (m_disassemblyView) { m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
+        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({0, (std::max)(width() - 360, 640)}); }
+      }
       break;
     case WorkspacePerspective::Mpi:
-      if (m_editorTabManager) m_editorTabManager->setVisible(true);
-      if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
-      if (masterSplitter) masterSplitter->setSizes(showDis ? QList<int>{420, 500} : QList<int>{920, 0});
+      if (m_disassemblySplitPinned) {
+        syncDisassemblySplitLayout();
+      } else {
+        if (m_editorTabManager) m_editorTabManager->setVisible(true);
+        if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
+        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes(showDis ? QList<int>{420, 500} : QList<int>{920, 0}); }
+      }
       selectBottomToolGroup(QStringLiteral("MPI"));
       if (m_bottomTabs && m_mpiDiagnosticsWidget) m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
       if (mainVertSplitter) mainVertSplitter->setSizes({430, 410});
       break;
     case WorkspacePerspective::Debug:
-      if (m_editorTabManager) m_editorTabManager->setVisible(true);
-      if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
-      if (masterSplitter) masterSplitter->setSizes(showDis ? QList<int>{440, 520} : QList<int>{940, 0});
+      if (m_disassemblySplitPinned) {
+        syncDisassemblySplitLayout();
+      } else {
+        if (m_editorTabManager) m_editorTabManager->setVisible(true);
+        if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
+        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes(showDis ? QList<int>{440, 520} : QList<int>{940, 0}); }
+      }
       if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
       m_bottomConsoleMaximized = false;
       break;
     case WorkspacePerspective::Source:
-      if (m_editorTabManager) m_editorTabManager->setVisible(true);
-      if (m_disassemblyView) m_disassemblyView->setVisible(false);
-      if (masterSplitter) masterSplitter->setSizes({1020, 0});
+      if (m_disassemblySplitPinned) {
+        syncDisassemblySplitLayout();
+      } else {
+        if (m_editorTabManager) m_editorTabManager->setVisible(true);
+        if (m_disassemblyView) m_disassemblyView->setVisible(false);
+        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({1020, 0}); }
+      }
       if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
       m_bottomConsoleMaximized = false;
       break;
@@ -256,7 +273,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
   if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Mpi);
   syncRankCountChrome();
-  syncDisassemblyDecompilerVisibility(perspective == WorkspacePerspective::Binary || wasBin);
+  syncDisassemblyDecompilerVisibility((perspective == WorkspacePerspective::Binary && !m_disassemblySplitPinned) || wasBin);
 }
 
 /** @brief Toggles the bottom console dock between standard height (260px) and maximized height (65%). */

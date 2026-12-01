@@ -315,6 +315,8 @@ signals:
     void runToAddressRequested(uint64_t address);
     /// Emitted when the user selects "Jump / Set PC to Address" from the disassembly context menu.
     void jumpToAddressRequested(uint64_t address);
+    /// Emitted when the user clicks the compact close button on the disassembly header.
+    void closeRequested();
 
 public slots:
     /// Loads and analyzes new assembly code listing.
@@ -375,6 +377,7 @@ private:
     QPushButton* m_minimapToggleBtn = nullptr;
     QPushButton* m_decompilerToggleBtn = nullptr;
     QPushButton* m_splitToggleBtn = nullptr;
+    QPushButton* m_closeBtn = nullptr;
     QStackedWidget* m_stack = nullptr;
     QWidget* m_splitViewContainer = nullptr;
     QWidget* m_decompilerPage = nullptr;

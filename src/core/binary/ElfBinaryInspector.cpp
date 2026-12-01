@@ -142,6 +142,8 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                 "(\\))>(x?(?:callq?|jmpq?|je|jz|jne|jnz|jg|jge|jl|jle|ja|jae|jb|jbe|js|jns|jo|jno))\\b"));
 
             int currentDwarfLine = -1;
+            int currentAnyDwarfLine = -1;
+            QString currentAnyDwarfFile;
             QMap<int, uint64_t> parsedLineToAddr;
             QMap<uint64_t, int> parsedAddrToLine;
 
@@ -158,14 +160,21 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                     const QString dwarfPath = dwarfMatch.captured(1).trimmed();
                     const QString dwarfBase = QFileInfo(dwarfPath).fileName();
                     const int parsedLine = dwarfMatch.captured(2).toInt();
+                    const bool isSystemHdr = dwarfPath.startsWith(QStringLiteral("/usr/include")) ||
+                                             dwarfPath.startsWith(QStringLiteral("/usr/lib"));
+                    if (!isSystemHdr && parsedLine > 0 && !dwarfBase.isEmpty()) {
+                        currentAnyDwarfFile = dwarfPath;
+                        currentAnyDwarfLine = parsedLine;
+                    } else {
+                        currentAnyDwarfFile.clear();
+                        currentAnyDwarfLine = -1;
+                    }
                     if (!m_sourceFileFilter.isEmpty()) {
                         currentDwarfLine = (dwarfBase.compare(m_sourceFileFilter, Qt::CaseInsensitive) == 0)
                                                ? parsedLine
                                                : -1;
                     } else {
-                        currentDwarfLine = !dwarfPath.startsWith(QStringLiteral("/usr/include"))
-                                               ? parsedLine
-                                               : -1;
+                        currentDwarfLine = !isSystemHdr ? parsedLine : -1;
                     }
                     continue;
                 }
@@ -175,6 +184,18 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                 bool ok = false;
                 const uint64_t addr = insnMatch.captured(1).toULongLong(&ok, 16);
                 if (!ok) continue;
+
+                if (currentAnyDwarfLine > 0 && !currentAnyDwarfFile.isEmpty()) {
+                    m_dwarfAddrToLoc.insert(addr, DwarfSourceLocation{currentAnyDwarfFile, currentAnyDwarfLine});
+                    const QString normFull = QFileInfo(currentAnyDwarfFile).absoluteFilePath().toLower();
+                    const QString normBase = QFileInfo(currentAnyDwarfFile).fileName().toLower();
+                    if (!normFull.isEmpty() && !m_dwarfFileLineToAddr[normFull].contains(currentAnyDwarfLine)) {
+                        m_dwarfFileLineToAddr[normFull].insert(currentAnyDwarfLine, addr);
+                    }
+                    if (!normBase.isEmpty() && !m_dwarfFileLineToAddr[normBase].contains(currentAnyDwarfLine)) {
+                        m_dwarfFileLineToAddr[normBase].insert(currentAnyDwarfLine, addr);
+                    }
+                }
 
                 QString body = insnMatch.captured(2).trimmed();
                 if (body.isEmpty()) continue;
@@ -285,6 +306,154 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
     }
 
     return result.trimmed();
+}
+
+/**
+ * @brief Lazily populates file-aware DWARF `.debug_line` mappings via `objdump --dwarf=decodedline`.
+ */
+void ElfBinaryInspector::ensureDwarfLineTableLoaded() const {
+    if (m_dwarfLineTableLoaded) return;
+    m_dwarfLineTableLoaded = true;
+    if (!m_valid || m_filePath.isEmpty() || m_filePath.contains(QChar('\0')) || !QFileInfo::exists(m_filePath)) {
+        return;
+    }
+
+    static const QString kObjdumpBin = QStandardPaths::findExecutable(QStringLiteral("objdump"));
+    if (kObjdumpBin.isEmpty()) return;
+
+    QProcess proc;
+    proc.start(kObjdumpBin, {QStringLiteral("--dwarf=decodedline"), QStringLiteral("--"), m_filePath});
+    if (!proc.waitForFinished(3000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        return;
+    }
+
+    static const QRegularExpression kRowRe(QStringLiteral("^(\\S+)\\s+(\\d+)\\s+0x([0-9a-fA-F]+)\\b"));
+    const QString binDir = QFileInfo(m_filePath).absolutePath();
+    QString currentUnitDir = binDir;
+    const QString out = QString::fromUtf8(proc.readAllStandardOutput());
+    for (const QString& rawLine : out.split(QLatin1Char('\n'))) {
+        const QString trimmed = rawLine.trimmed();
+        if (trimmed.isEmpty() || trimmed.startsWith(QStringLiteral("File name")) ||
+            trimmed.startsWith(QStringLiteral("Contents of")) || trimmed.contains(QStringLiteral("file format"))) {
+            continue;
+        }
+        if (trimmed.endsWith(QLatin1Char(':')) && !trimmed.contains(QStringLiteral("0x"))) {
+            QString hdrPath = trimmed.left(trimmed.size() - 1).trimmed();
+            if (hdrPath.startsWith(QStringLiteral("CU:"))) hdrPath = hdrPath.mid(3).trimmed();
+            const QFileInfo hfi(hdrPath);
+            if (hfi.isAbsolute() && !hfi.absolutePath().isEmpty()) {
+                currentUnitDir = hfi.absolutePath();
+            }
+            continue;
+        }
+        const auto m = kRowRe.match(trimmed);
+        if (!m.hasMatch()) continue;
+
+        QString fileToken = m.captured(1).trimmed();
+        const int lineNo = m.captured(2).toInt();
+        bool ok = false;
+        const uint64_t addr = m.captured(3).toULongLong(&ok, 16);
+        if (!ok || addr == 0ULL || lineNo <= 0 || fileToken.isEmpty()) continue;
+
+        if (fileToken.startsWith(QStringLiteral("/usr/include")) || fileToken.startsWith(QStringLiteral("/usr/lib"))) {
+            continue;
+        }
+        QString resolvedPath = fileToken;
+        if (!QFileInfo(fileToken).isAbsolute() && !currentUnitDir.isEmpty()) {
+            const QString cand = currentUnitDir + QLatin1Char('/') + fileToken;
+            if (QFileInfo::exists(cand)) resolvedPath = QFileInfo(cand).absoluteFilePath();
+        } else if (QFileInfo::exists(fileToken)) {
+            resolvedPath = QFileInfo(fileToken).absoluteFilePath();
+        }
+        if (resolvedPath.startsWith(QStringLiteral("/usr/include")) || resolvedPath.startsWith(QStringLiteral("/usr/lib"))) {
+            continue;
+        }
+
+        if (!m_dwarfAddrToLoc.contains(addr)) {
+            m_dwarfAddrToLoc.insert(addr, DwarfSourceLocation{resolvedPath, lineNo});
+        }
+        const QString normFull = resolvedPath.toLower();
+        const QString normBase = QFileInfo(resolvedPath).fileName().toLower();
+        if (!normFull.isEmpty() && !m_dwarfFileLineToAddr[normFull].contains(lineNo)) {
+            m_dwarfFileLineToAddr[normFull].insert(lineNo, addr);
+        }
+        if (!normBase.isEmpty() && !m_dwarfFileLineToAddr[normBase].contains(lineNo)) {
+            m_dwarfFileLineToAddr[normBase].insert(lineNo, addr);
+        }
+    }
+}
+
+/**
+ * @brief Resolves a source file path and 1-based line number to its first DWARF instruction address.
+ */
+uint64_t ElfBinaryInspector::sourceLocationToAddress(const QString& filePath, int lineOneBased) const {
+    if (lineOneBased <= 0) return 0ULL;
+    ensureDwarfLineTableLoaded();
+
+    auto lookupInMap = [lineOneBased](const QMap<int, uint64_t>& lineMap) -> uint64_t {
+        if (lineMap.isEmpty()) return 0ULL;
+        if (lineMap.contains(lineOneBased)) return lineMap.value(lineOneBased);
+        auto it = lineMap.lowerBound(lineOneBased);
+        if (it != lineMap.end()) return it.value();
+        return (--it).value();
+    };
+
+    const QString cleaned = filePath.trimmed();
+    if (!cleaned.isEmpty()) {
+        const QFileInfo fi(cleaned);
+        const QString canonicalKey = fi.exists() ? fi.canonicalFilePath().toLower() : QString();
+        const QString absKey = fi.absoluteFilePath().toLower();
+        const QString rawKey = cleaned.toLower();
+        const QString baseKey = fi.fileName().toLower();
+        for (const QString& key : {canonicalKey, absKey, rawKey, baseKey}) {
+            if (!key.isEmpty() && m_dwarfFileLineToAddr.contains(key)) {
+                if (const uint64_t addr = lookupInMap(m_dwarfFileLineToAddr.value(key)); addr != 0ULL) {
+                    return addr;
+                }
+            }
+        }
+    }
+
+    if (!m_dwarfLineToAddr.isEmpty() &&
+        (cleaned.isEmpty() || m_sourceFileFilter.isEmpty() ||
+         QFileInfo(cleaned).fileName().compare(m_sourceFileFilter, Qt::CaseInsensitive) == 0)) {
+        return lookupInMap(m_dwarfLineToAddr);
+    }
+    return 0ULL;
+}
+
+/**
+ * @brief Resolves a virtual instruction address to its DWARF source file and 1-based line number.
+ */
+DwarfSourceLocation ElfBinaryInspector::addressToSourceLocation(uint64_t address) const {
+    if (address == 0ULL) return {};
+    ensureDwarfLineTableLoaded();
+
+    if (!m_dwarfAddrToLoc.isEmpty()) {
+        if (m_dwarfAddrToLoc.contains(address)) return m_dwarfAddrToLoc.value(address);
+        auto it = m_dwarfAddrToLoc.upperBound(address);
+        if (it != m_dwarfAddrToLoc.begin()) {
+            --it;
+            if (address >= it.key() && (address - it.key()) <= 128ULL) {
+                return it.value();
+            }
+        }
+    }
+
+    if (!m_dwarfAddrToLine.isEmpty()) {
+        int resolvedLine = -1;
+        if (m_dwarfAddrToLine.contains(address)) {
+            resolvedLine = m_dwarfAddrToLine.value(address);
+        } else {
+            auto it = m_dwarfAddrToLine.upperBound(address);
+            if (it != m_dwarfAddrToLine.begin()) {
+                --it;
+                if (address >= it.key() && (address - it.key()) <= 128ULL) resolvedLine = it.value();
+            }
+        }
+        if (resolvedLine > 0) return DwarfSourceLocation{m_sourceFileFilter, resolvedLine};
+    }
+    return {};
 }
 
 /**

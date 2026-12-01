@@ -278,6 +278,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         hooks.toggleMaximizeBottomConsole = [self]() {
             if (self) self->toggleMaximizeBottomConsole();
         };
+        hooks.toggleDisassemblySplit = [self]() {
+            if (self) self->toggleDisassemblySplit();
+        };
         hooks.navigateBack = [self]() {
             if (self) self->navigateBack();
         };
@@ -387,6 +390,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (hasSavedState) {
                 hasRestoredStateV9 = restoreState(settings.value(QStringLiteral("MainWindow/State_v9")).toByteArray());
                 restoredPerspective = settings.value(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source")).toString();
+                m_disassemblySplitPinned = settings.value(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), false).toBool();
+                const int savedDisOri = settings.value(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), 0).toInt();
+                if (savedDisOri == 1) m_disassemblySplitOrientationOverride = Qt::Horizontal;
+                else if (savedDisOri == 2) m_disassemblySplitOrientationOverride = Qt::Vertical;
                 if (hasRestoredStateV9) {
                     ensureTwoZoneRightDocks(false);
                 }
@@ -438,7 +445,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         m_workspacePerspective =
             workspacePerspectiveFromString(restoredPerspective).value_or(WorkspacePerspective::Source);
         const bool isBin = (m_workspacePerspective == WorkspacePerspective::Binary);
-        if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
+        if (m_disassemblySplitPinned) {
+            syncDisassemblySplitLayout();
+        } else if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
             const QList<int> sz = masterSplitter->sizes();
             if (m_editorTabManager) m_editorTabManager->setVisible(!isBin || sz.value(0) > 0);
             if (m_disassemblyView) m_disassemblyView->setVisible(isBin || sz.value(1) > 0);

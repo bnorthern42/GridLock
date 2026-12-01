@@ -12,6 +12,7 @@
 
 #include <elf.h>
 #include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QString>
@@ -52,6 +53,18 @@ struct ElfStringInfo {
     uint64_t address = 0;    ///< Virtual memory address of first character.
     QString section;         ///< Containing section name (.rodata, .dynstr, etc.).
     QString value;           ///< Printable string payload.
+};
+
+/**
+ * @struct DwarfSourceLocation
+ * @brief Resolved DWARF source file path and 1-based line number for a machine address.
+ */
+struct DwarfSourceLocation {
+    QString filePath; ///< Resolved source file path or basename.
+    int line = -1;    ///< 1-based source line number (`-1` when unmapped).
+
+    /** @brief Returns true when both a source file and a positive 1-based line are present. */
+    bool isValid() const noexcept { return !filePath.isEmpty() && line > 0; }
 };
 
 /**
@@ -187,6 +200,21 @@ public:
     const QMap<uint64_t, int>& dwarfAddressToLine() const { return m_dwarfAddrToLine; }
 
     /**
+     * @brief Resolves a source file path and 1-based line number to its first DWARF instruction address.
+     * @param filePath Full path or basename of the source file (e.g., `/path/to/helper.hpp` or `main.cpp`).
+     * @param lineOneBased 1-based source line number.
+     * @return Virtual instruction address, or `0` if no mapping exists.
+     */
+    uint64_t sourceLocationToAddress(const QString& filePath, int lineOneBased) const;
+
+    /**
+     * @brief Resolves a virtual instruction address to its DWARF source file and 1-based line number.
+     * @param address Virtual instruction address.
+     * @return Populated DwarfSourceLocation (invalid when unmapped).
+     */
+    DwarfSourceLocation addressToSourceLocation(uint64_t address) const;
+
+    /**
      * @brief Parses Linux /proc/<pid>/smaps (or /proc/<pid>/status) and /proc/meminfo text into telemetry.
      * @param statusOrSmapsText Raw text of /proc/<pid>/smaps or /proc/<pid>/status.
      * @param currentRsp Current stack pointer register value ($rsp), or 0 if unavailable.
@@ -236,6 +264,9 @@ private:
     /** @brief Scans read-only data sections for printable ASCII strings. */
     void extractStrings();
 
+    /** @brief Lazily populates file-aware DWARF `.debug_line` mappings via `objdump --dwarf=decodedline`. */
+    void ensureDwarfLineTableLoaded() const;
+
     QString m_filePath;               ///< Filesystem path to inspected binary.
     QByteArray m_fileData;            ///< Raw binary file contents in memory.
     bool m_valid = false;             ///< True if file is valid ELF64.
@@ -247,6 +278,9 @@ private:
     QString m_sourceFileFilter;       ///< Optional source file basename filter for DWARF entries.
     mutable QMap<int, uint64_t> m_dwarfLineToAddr; ///< Cached DWARF 1-based line -> first instruction address.
     mutable QMap<uint64_t, int> m_dwarfAddrToLine; ///< Cached DWARF instruction address -> 1-based line.
+    mutable QMap<uint64_t, DwarfSourceLocation> m_dwarfAddrToLoc; ///< Multi-file DWARF address -> file:line cache.
+    mutable QHash<QString, QMap<int, uint64_t>> m_dwarfFileLineToAddr; ///< Normalized file key -> (line -> addr).
+    mutable bool m_dwarfLineTableLoaded = false;   ///< True once `.debug_line` table has been decoded.
     mutable uint64_t m_cachedDisasmStart = 0;      ///< Start address of cached disassembly region.
     mutable uint64_t m_cachedDisasmSize = 0;       ///< Byte size of cached disassembly region.
     mutable int m_cachedPatchGen = -1;             ///< Patch generation counter of cached disassembly.
@@ -258,6 +292,7 @@ namespace utils {
 using ElfSectionInfo = core::ElfSectionInfo;
 using ElfSymbolInfo = core::ElfSymbolInfo;
 using ElfStringInfo = core::ElfStringInfo;
+using DwarfSourceLocation = core::DwarfSourceLocation;
 using ProcessMemoryTelemetry = core::ProcessMemoryTelemetry;
 using ElfBinaryInspector = core::ElfBinaryInspector;
 }  // namespace utils

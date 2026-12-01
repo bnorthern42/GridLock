@@ -283,6 +283,12 @@ signals:
     /// Emitted whenever a new SourceCodeView tab or split view is instantiated and wired.
     void sourceViewCreated(SourceCodeView* view);
 
+    /// Emitted when the user requests opening Disassembly Split alongside the editor in a specific orientation.
+    void disassemblySplitRequested(Qt::Orientation orientation);
+
+    /// Emitted whenever editor split activity or orientation changes.
+    void splitStateChanged(bool active, Qt::Orientation orientation);
+
 protected:
     /** @brief Tracks focus transitions between primary and secondary split editors. */
     bool eventFilter(QObject* watched, QEvent* event) override;

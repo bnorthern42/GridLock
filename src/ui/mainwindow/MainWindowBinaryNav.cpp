@@ -16,14 +16,19 @@
 #include <utility>
 #include <vector>
 
+#include <QAction>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSettings>
 #include <QShortcut>
+#include <QSplitter>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QToolBar>
 #include <QVariant>
+#include <QWidgetAction>
 
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
@@ -283,12 +288,14 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
             }
             const bool hasSourceMapping =
                 ((parsedAddr >= 0x00401120ULL && parsedAddr <= 0x004011ffULL) ||
-                 m_dwarfAddressToLine.contains(parsedAddr) || m_dynamicAddressToLine.contains(parsedAddr)) &&
+                 m_dwarfAddressToLine.contains(parsedAddr) || m_dynamicAddressToLine.contains(parsedAddr) ||
+                 (m_elfInspector && m_elfInspector->isValid() &&
+                  m_elfInspector->addressToSourceLocation(parsedAddr).isValid())) &&
                 !m_forceDecompilerFallback;
             m_disassemblyView->seekToAddress(parsedAddr);
             const bool sourceEditorOpen =
                 m_editorTabManager && !m_editorTabManager->isHidden() && m_editorTabManager->count() > 0 &&
-                m_workspacePerspective != WorkspacePerspective::Binary;
+                (m_workspacePerspective != WorkspacePerspective::Binary || m_disassemblySplitPinned);
             const bool allowDecompiler =
                 !sourceEditorOpen || gridlock::core::ConfigManager::instance().showDecompilerWithSource() ||
                 m_forceDecompilerFallback;
@@ -340,11 +347,98 @@ void MainWindow::enableDecompilerFallback(bool enabled) {
     if (m_disassemblyView) m_disassemblyView->setSplitGraphDecompilerMode(enabled);
 }
 
+/** @brief Resolves effective MasterHorizontalSplitter orientation respecting editor splits and window width. */
+Qt::Orientation MainWindow::effectiveDisassemblySplitOrientation() const {
+    if (m_disassemblySplitOrientationOverride.has_value()) {
+        return *m_disassemblySplitOrientationOverride;
+    }
+    if (m_editorTabManager && m_editorTabManager->isSplitActive()) {
+        if (m_editorTabManager->splitOrientation() == Qt::Horizontal && width() < 1320) {
+            return Qt::Vertical;
+        }
+        if (m_editorTabManager->splitOrientation() == Qt::Vertical) {
+            return Qt::Horizontal;
+        }
+    }
+    return Qt::Horizontal;
+}
+
+/** @brief Synchronizes MasterHorizontalSplitter orientation, visibility, and nav chrome for pinned Disassembly Split. */
+void MainWindow::syncDisassemblySplitLayout() {
+    auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+    auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
+    auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+    if (m_toggleDisassemblySplitAction && m_toggleDisassemblySplitAction->isChecked() != m_disassemblySplitPinned) {
+        const bool blocked = m_toggleDisassemblySplitAction->blockSignals(true);
+        m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
+        m_toggleDisassemblySplitAction->blockSignals(blocked);
+    }
+    if (!m_disassemblySplitPinned) return;
+
+    const Qt::Orientation ori = effectiveDisassemblySplitOrientation();
+    if (m_editorTabManager) m_editorTabManager->setVisible(true);
+    if (m_disassemblyView) {
+        m_disassemblyView->setMinimumWidth(120);
+        m_disassemblyView->setMinimumHeight(120);
+        m_disassemblyView->setVisible(true);
+    }
+    if (masterSplitter) {
+        const bool oriChanged = (masterSplitter->orientation() != ori);
+        masterSplitter->setOrientation(ori);
+        const QList<int> cur = masterSplitter->sizes();
+        const int span = (ori == Qt::Horizontal)
+                             ? std::max(masterSplitter->width(), std::max(600, width() - 360))
+                             : std::max(masterSplitter->height(), std::max(440, height() - 320));
+        if (oriChanged || cur.size() < 2 || cur.value(0) < 120 || cur.value(1) < 120) {
+            const int firstSz = std::max(220, (span * 55) / 100);
+            const int secondSz = std::max(220, span - firstSz);
+            masterSplitter->setSizes({firstSz, secondSz});
+        }
+    }
+    if (navTb) navTb->setVisible(true);
+    for (const QString& actId : {QStringLiteral("actionToolbarNavBack"), QStringLiteral("actionToolbarNavForward"),
+                                 QStringLiteral("actionToolbarSeekBar")}) {
+        if (auto* a = findChild<QAction*>(actId)) {
+            const bool onToolbar = mainTb && mainTb->actions().contains(a);
+            a->setVisible(onToolbar);
+            if (auto* wa = qobject_cast<QWidgetAction*>(a); wa && wa->defaultWidget()) {
+                wa->defaultWidget()->setVisible(onToolbar);
+            }
+        }
+    }
+    syncDisassemblyDecompilerVisibility(false);
+}
+
+/** @brief Pins or unpins simultaneous side-by-side Source + Disassembly viewing with optional orientation override. */
+void MainWindow::setDisassemblySplitVisible(bool visible, std::optional<Qt::Orientation> orientation) {
+    m_disassemblySplitPinned = visible;
+    if (visible) {
+        m_disassemblySplitOrientationOverride = orientation;
+        syncDisassemblySplitLayout();
+    } else {
+        m_disassemblySplitOrientationOverride.reset();
+        if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
+            masterSplitter->setOrientation(Qt::Horizontal);
+        }
+        if (m_toggleDisassemblySplitAction && m_toggleDisassemblySplitAction->isChecked()) {
+            const bool blocked = m_toggleDisassemblySplitAction->blockSignals(true);
+            m_toggleDisassemblySplitAction->setChecked(false);
+            m_toggleDisassemblySplitAction->blockSignals(blocked);
+        }
+        setWorkspacePerspective(m_workspacePerspective);
+    }
+}
+
+/** @brief Toggles the pinned Source + Disassembly split view (`Ctrl+Alt+D`). */
+void MainWindow::toggleDisassemblySplit() {
+    setDisassemblySplitVisible(!m_disassemblySplitPinned);
+}
+
 /** @brief Synchronizes DisassemblyView and decompiler visibility across Source, Debug, Binary, and MPI perspectives. */
 void MainWindow::syncDisassemblyDecompilerVisibility(bool applyDefaultMode) {
     if (!m_disassemblyView) return;
     const bool isBin = (m_workspacePerspective == WorkspacePerspective::Binary);
-    const bool sourceVisible = m_editorTabManager && !m_editorTabManager->isHidden() && !isBin;
+    const bool sourceVisible = m_editorTabManager && !m_editorTabManager->isHidden() && (!isBin || m_disassemblySplitPinned);
     m_disassemblyView->setSourceEditorActive(sourceVisible);
     if (!sourceVisible) {
         m_disassemblyView->setVisible(true);

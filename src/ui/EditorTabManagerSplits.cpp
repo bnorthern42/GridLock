@@ -126,10 +126,14 @@ void EditorTabManager::ensureSplitVisible(Qt::Orientation orientation) {
         m_splitter->setSizes({span / 2, span - (span / 2)});
     }
     updateSplitFocusStyles();
+    if (!wasActive || orientationChanged) {
+        emit splitStateChanged(true, m_splitOrientation);
+    }
 }
 
 void EditorTabManager::collapseSecondaryPaneIfEmpty() {
     if (!m_secondaryTabWidget || m_secondaryTabWidget->count() > 0) return;
+    const bool wasActive = m_splitActive;
     m_splitActive = false;
     m_focusedPane = SplitPane::Primary;
     m_secondaryTabWidget->hide();
@@ -139,6 +143,9 @@ void EditorTabManager::collapseSecondaryPaneIfEmpty() {
     updateSplitFocusStyles();
     if (m_primaryTabWidget && m_primaryTabWidget->currentWidget()) {
         m_primaryTabWidget->currentWidget()->setFocus();
+    }
+    if (wasActive) {
+        emit splitStateChanged(false, m_splitOrientation);
     }
     emit currentChanged(currentIndex());
 }
@@ -339,6 +346,7 @@ void EditorTabManager::closeSplit() {
             w->deleteLater();
         }
     }
+    const bool wasActive = m_splitActive;
     m_splitActive = false;
     m_focusedPane = SplitPane::Primary;
     m_secondaryTabWidget->hide();
@@ -346,6 +354,9 @@ void EditorTabManager::closeSplit() {
     updateSplitFocusStyles();
     if (m_primaryTabWidget && m_primaryTabWidget->currentWidget()) {
         m_primaryTabWidget->currentWidget()->setFocus();
+    }
+    if (wasActive) {
+        emit splitStateChanged(false, m_splitOrientation);
     }
     emit currentChanged(currentIndex());
 }
@@ -491,6 +502,15 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     menu->addAction(tr("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
     QAction* closeSplitAct = menu->addAction(tr("Close Split"), this, &EditorTabManager::closeSplit);
     closeSplitAct->setEnabled(m_splitActive);
+    menu->addSeparator();
+    QAction* openDisasmRightAct = menu->addAction(tr("Open Disassembly Split Right"), this, [this]() {
+        emit disassemblySplitRequested(Qt::Horizontal);
+    });
+    openDisasmRightAct->setObjectName(QStringLiteral("tabActionOpenDisassemblySplitRight"));
+    QAction* openDisasmDownAct = menu->addAction(tr("Open Disassembly Split Down"), this, [this]() {
+        emit disassemblySplitRequested(Qt::Vertical);
+    });
+    openDisasmDownAct->setObjectName(QStringLiteral("tabActionOpenDisassemblySplitDown"));
     menu->addSeparator();
     menu->addAction(tr("Switch Header/Source (F4)"), this, &EditorTabManager::switchHeaderSource);
 }

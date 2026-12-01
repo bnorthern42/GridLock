@@ -259,6 +259,16 @@ public:
 
     /** @brief Switches the workstation layout between "Source", "Debug", "Binary", and "MPI" perspectives. */
     void setWorkspacePerspective(const QString& perspective);
+    /** @brief Pins or unpins simultaneous side-by-side Source + Disassembly viewing with optional orientation override. */
+    void setDisassemblySplitVisible(bool visible, std::optional<Qt::Orientation> orientation = std::nullopt);
+    /** @brief Toggles the pinned Source + Disassembly split view (`Ctrl+Alt+D`). */
+    void toggleDisassemblySplit();
+    /** @brief Returns true when Source + Disassembly split coexistence is pinned across perspective switches. */
+    bool isDisassemblySplitPinned() const noexcept { return m_disassemblySplitPinned; }
+    /** @brief Resolves effective MasterHorizontalSplitter orientation respecting editor splits and window width. */
+    Qt::Orientation effectiveDisassemblySplitOrientation() const;
+    /** @brief Synchronizes MasterHorizontalSplitter orientation, visibility, and nav chrome for pinned Disassembly Split. */
+    void syncDisassemblySplitLayout();
     /** @brief Synchronizes ServerRackDock and multi-rank selector visibility for single vs multi-rank runs. */
     void syncRankCountChrome(int rankCount = -1);
     /** @brief Returns true when multi-rank execution commands target All Ranks rather than Focused Rank. */
@@ -549,6 +559,9 @@ private:
     QString m_currentSeekOrPc = QStringLiteral("0x00000000"), m_currentTargetState = QStringLiteral("IDLE"), m_preferredMonitorHint;
     QVector<QString> m_seekHistory; int m_seekHistoryIndex = -1;
     bool m_isNavigatingHistory = false, m_showingDecompilerFallback = false, m_forceDecompilerFallback = false;
+    bool m_disassemblySplitPinned = false;
+    std::optional<Qt::Orientation> m_disassemblySplitOrientationOverride;
+    QAction* m_toggleDisassemblySplitAction = nullptr;
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
     quint64 m_memInspectRequestSeq = 0;
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;

@@ -81,6 +81,9 @@ bool ElfBinaryInspector::loadFromData(const QByteArray& data, const QString& sou
     m_patchedByteCount = 0;
     m_dwarfLineToAddr.clear();
     m_dwarfAddrToLine.clear();
+    m_dwarfAddrToLoc.clear();
+    m_dwarfFileLineToAddr.clear();
+    m_dwarfLineTableLoaded = false;
     m_cachedDisasmStart = 0;
     m_cachedDisasmSize = 0;
     m_cachedPatchGen = -1;

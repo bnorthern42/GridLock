@@ -297,6 +297,14 @@ void MainWindow::setupDocks() {
     if (m_differentialGrid) m_differentialGrid->addVariableColumn(varName);
     if (watchDock) { watchDock->show(); watchDock->raise(); }
   });
+  connect(m_editorTabManager, &EditorTabManager::disassemblySplitRequested, this, [this](Qt::Orientation orientation) {
+    setDisassemblySplitVisible(true, orientation);
+  });
+  connect(m_editorTabManager, &EditorTabManager::splitStateChanged, this, [this](bool, Qt::Orientation) {
+    if (m_disassemblySplitPinned && !m_disassemblySplitOrientationOverride.has_value()) {
+      syncDisassemblySplitLayout();
+    }
+  });
 
   // Disassembly & CFG Graph View: Dual-mode linear assembly and basic-block graph renderer.
   m_disassemblyView = new DisassemblyView(masterHorizontalSplitter);
@@ -304,9 +312,75 @@ void MainWindow::setupDocks() {
   m_disassemblyView->setMaximumWidth(QWIDGETSIZE_MAX);
   m_disassemblyView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   m_disassemblyView->setContentsMargins(0, 0, 0, 0);
+  connect(m_disassemblyView, &DisassemblyView::closeRequested, this, [this]() {
+    if (m_disassemblySplitPinned) setDisassemblySplitVisible(false);
+    else if (m_workspacePerspective == WorkspacePerspective::Binary) setWorkspacePerspective(WorkspacePerspective::Source);
+    else setDisassemblySplitVisible(false);
+  });
   connect(m_disassemblyView, &DisassemblyView::addressSelected, this, [this](uint64_t addr) {
     seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
-    if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(addressToSourceLine(addr));
+    QString targetFile;
+    int targetLine = -1;
+    if (m_elfInspector && m_elfInspector->isValid()) {
+      const auto loc = m_elfInspector->addressToSourceLocation(addr);
+      if (loc.isValid()) {
+        targetFile = loc.filePath;
+        targetLine = loc.line;
+      }
+    }
+    if (targetLine <= 0) targetLine = addressToSourceLine(addr);
+    if (targetLine <= 0) return;
+
+    if (!targetFile.isEmpty() && m_editorTabManager) {
+      QList<SourceCodeView*> matches = m_editorTabManager->viewsForFile(targetFile);
+      if (matches.isEmpty()) {
+        const QString targetBase = QFileInfo(targetFile).fileName();
+        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+          if (sv && !targetBase.isEmpty() &&
+              QFileInfo(sv->currentFile()).fileName().compare(targetBase, Qt::CaseInsensitive) == 0) {
+            matches.append(sv);
+          }
+        }
+      }
+      if (!matches.isEmpty()) {
+        auto* priTabs = m_editorTabManager->primaryTabWidget();
+        auto* secTabs = m_editorTabManager->secondaryTabWidget();
+        bool alreadyVisibleInAnyPane = false;
+        for (SourceCodeView* sv : matches) {
+          if (!sv) continue;
+          if ((priTabs && priTabs->currentWidget() == sv) ||
+              (secTabs && secTabs->isVisible() && secTabs->currentWidget() == sv)) {
+            alreadyVisibleInAnyPane = true;
+            break;
+          }
+        }
+        if (!alreadyVisibleInAnyPane) {
+          SourceCodeView* preferred = matches.first();
+          const bool preferSecondary = (m_editorTabManager->focusedPane() == EditorTabManager::SplitPane::Secondary);
+          for (SourceCodeView* sv : matches) {
+            if (!sv) continue;
+            if (preferSecondary && secTabs && secTabs->indexOf(sv) >= 0) { preferred = sv; break; }
+            if (!preferSecondary && priTabs && priTabs->indexOf(sv) >= 0) { preferred = sv; break; }
+          }
+          if (preferred) {
+            if (priTabs && priTabs->indexOf(preferred) >= 0) priTabs->setCurrentWidget(preferred);
+            else if (secTabs && secTabs->indexOf(preferred) >= 0) secTabs->setCurrentWidget(preferred);
+          }
+        }
+        for (SourceCodeView* sv : matches) {
+          if (sv) sv->highlightExecutionLine(targetLine);
+        }
+        return;
+      }
+      if (QFileInfo::exists(targetFile)) {
+        SourceCodeView* opened = (m_editorTabManager->focusedPane() == EditorTabManager::SplitPane::Secondary)
+                                     ? m_editorTabManager->openFileInSplit(targetFile, m_editorTabManager->splitOrientation())
+                                     : m_editorTabManager->openFile(targetFile);
+        if (opened) opened->highlightExecutionLine(targetLine);
+        return;
+      }
+    }
+    if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(targetLine);
   });
   connect(m_disassemblyView, &DisassemblyView::instructionPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
     if (m_elfInspector && m_elfInspector->isValid()) {

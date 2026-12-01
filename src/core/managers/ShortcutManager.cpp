@@ -170,6 +170,10 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        QStringLiteral("Maximize / Restore Bottom Console"), QKeySequence(Qt::CTRL | Qt::Key_M),
                        [this, invokeHook]() { invokeHook(m_hostHooks.toggleMaximizeBottomConsole); });
 
+  registerChordBinding(QStringLiteral("view.toggle_disassembly_split"), QStringLiteral("View"),
+                       QStringLiteral("Toggle Disassembly Split"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.toggleDisassemblySplit); });
+
   registerChordBinding(QStringLiteral("nav.back"), QStringLiteral("Navigation"),
                        QStringLiteral("Navigate Back in Address History"), QKeySequence(Qt::ALT | Qt::Key_Left),
                        [this, invokeHook]() { invokeHook(m_hostHooks.navigateBack); });

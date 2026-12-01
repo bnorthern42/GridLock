@@ -57,6 +57,7 @@ class ShortcutManager : public QObject {
     std::function<void(const QString&)> selectPerspective;
     std::function<void(const QString&)> selectBottomToolGroup;
     std::function<void()> toggleMaximizeBottomConsole;
+    std::function<void()> toggleDisassemblySplit;
     std::function<void()> navigateBack;
     std::function<void()> navigateForward;
     std::function<void()> workspaceSearch;

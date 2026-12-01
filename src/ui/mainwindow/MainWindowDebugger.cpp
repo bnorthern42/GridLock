@@ -21,12 +21,14 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSpinBox>
 #include <QTableWidget>
 
 #include "../../RankState.hpp"
+#include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
@@ -134,12 +136,19 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
     });
     if (!sv->property("gridlockSourceSyncBound").toBool()) {
         sv->setProperty("gridlockSourceSyncBound", true);
-        connect(sv, &SourceCodeView::sourceLineSelected, this, [this](int lineOneBased) {
-            const uint64_t addr = sourceLineToAddress(lineOneBased);
+        const QPointer<SourceCodeView> viewGuard(sv);
+        connect(sv, &SourceCodeView::sourceLineSelected, this, [this, viewGuard](int lineOneBased) {
+            uint64_t addr = 0ULL;
+            if (viewGuard && !viewGuard->currentFile().isEmpty() && m_elfInspector && m_elfInspector->isValid()) {
+                addr = m_elfInspector->sourceLocationToAddress(viewGuard->currentFile(), lineOneBased);
+            }
+            if (addr == 0ULL) addr = sourceLineToAddress(lineOneBased);
+            if (addr == 0ULL) return;
             const bool keepLinear = m_disassemblyView && !m_disassemblyView->isGraphMode() &&
                                     !m_disassemblyView->isDecompilerMode() &&
                                     !m_disassemblyView->isSplitGraphDecompilerMode() &&
-                                    !m_forceDecompilerFallback && m_workspacePerspective != WorkspacePerspective::Binary;
+                                    !m_forceDecompilerFallback &&
+                                    (m_workspacePerspective != WorkspacePerspective::Binary || m_disassemblySplitPinned);
             seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
             if (keepLinear && m_disassemblyView) {
                 m_showingDecompilerFallback = false;

@@ -281,8 +281,21 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         connect(m_coordinator, &IBackendCoordinator::rankStopped, this,
                 [self](int rankId, int, const QString&, const QString& file, int, const QString& func, uint64_t pc) {
                     if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-                    if (rankId == self->m_focusedRank && pc != 0ULL && gridlock::mi::isMissingSourceFile(file)) {
-                        self->focusDisassemblyFallbackForStop(rankId, pc, func);
+                    if (rankId == self->m_focusedRank && pc != 0ULL) {
+                        if (gridlock::mi::isMissingSourceFile(file)) {
+                            self->focusDisassemblyFallbackForStop(rankId, pc, func);
+                        } else if (self->m_disassemblyView && !self->m_disassemblyView->isHidden()) {
+                            if (self->m_elfInspector && self->m_elfInspector->isValid() &&
+                                (self->m_disassemblyView->toPlainText().isEmpty() ||
+                                 self->m_disassemblyView->lineForAddress(pc) < 0)) {
+                                const QString disasm = self->m_elfInspector->disassembleRange(pc, 512, func);
+                                if (!disasm.isEmpty() && self->m_disassemblyView->toPlainText() != disasm) {
+                                    self->m_disassemblyView->setPlainText(disasm);
+                                }
+                            }
+                            self->m_disassemblyView->setCurrentAddress(pc);
+                            self->m_disassemblyView->setActiveSteppingRank(rankId, pc);
+                        }
                     }
                 });
 
@@ -343,6 +356,13 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 bool ok = false;
                 const uint64_t pcVal = pcToken.mid(pcToken.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&ok, 16);
                 if (ok && pcVal != 0ULL && self->m_disassemblyView) {
+                    if (!self->m_disassemblyView->isHidden() && self->m_elfInspector && self->m_elfInspector->isValid() &&
+                        (self->m_disassemblyView->toPlainText().isEmpty() || self->m_disassemblyView->lineForAddress(pcVal) < 0)) {
+                        const QString disasm = self->m_elfInspector->disassembleRange(pcVal, 512);
+                        if (!disasm.isEmpty() && self->m_disassemblyView->toPlainText() != disasm) {
+                            self->m_disassemblyView->setPlainText(disasm);
+                        }
+                    }
                     self->m_disassemblyView->setCurrentAddress(pcVal); self->m_disassemblyView->setActiveSteppingRank(rankId, pcVal);
                 }
             }
@@ -423,6 +443,11 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), saveGeometry());
         settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
         settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), workspacePerspectiveToString(m_workspacePerspective));
+        settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_disassemblySplitPinned);
+        const int disOri = !m_disassemblySplitOrientationOverride.has_value()
+                               ? 0
+                               : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
+        settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
         for (auto* splitter : findChildren<QSplitter*>()) {
             if (!splitter->objectName().isEmpty()) {
                 settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(),

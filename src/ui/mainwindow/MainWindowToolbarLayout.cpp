@@ -403,6 +403,11 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     viewMenu->addAction(tr("Close Split"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->closeSplit();
     });
+    m_toggleDisassemblySplitAction = viewMenu->addAction(tr("Toggle Disassembly Split"), this, &MainWindow::toggleDisassemblySplit);
+    m_toggleDisassemblySplitAction->setObjectName(QStringLiteral("view.toggle_disassembly_split"));
+    m_toggleDisassemblySplitAction->setCheckable(true);
+    m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
+    m_toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
     viewMenu->addSeparator();
     auto* redockAct = viewMenu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
