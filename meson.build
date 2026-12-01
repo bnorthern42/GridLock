@@ -88,6 +88,7 @@ core_src_files = [
   'src/core/lsp/ClangdLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/project/ProjectScaffolder.cpp',
+  'src/core/project/ProjectScaffolderTemplates.cpp',
 ]
 
 core_moc_headers = [

@@ -4,7 +4,7 @@ Core non-GUI engine for creating, importing, and validating HPC/MPI workspaces a
 
 ## Contents
 
-- `ProjectScaffolder.hpp`, `ProjectScaffolder.cpp`:
+- `ProjectScaffolder.hpp`, `ProjectScaffolder.cpp`, `ProjectScaffolderTemplates.hpp`, `ProjectScaffolderTemplates.cpp`:
   - `ProjectTemplateId` (`MpiCpp`, `MpiC`, `MpiOpenMpCpp`, `MpiFortran`, `ImportExisting`, `ExistingBinarySlurm`) and `BuildSystemKind` (`CMake`, `Meson`, `Make`, `SingleFile`).
   - `HostToolchainInfo` and `ProjectScaffolder::detectHostToolchain()`: discovers `mpicxx`, `mpicc`, `mpifort`, `mpirun`, `mpiexec`, `srun`, `cmake`, `meson`, `ninja`, `make`, `gdb`, `lldb-dap`, and `sbatch`.
   - `ProjectScaffolder::generatedFilePreview()` and `ProjectScaffolder::scaffoldProject()`: validates target paths, generates debug-ready (`-g -O0`) starter sources and build manifests (`CMakeLists.txt` with `CMAKE_EXPORT_COMPILE_COMMANDS ON`, `meson.build`, `Makefile`, `.gitignore`, `job.sbatch`), and initializes `.gridlock/settings.toml` and `.gridlock/workspace.toml` atomically via `ConfigManager`.
