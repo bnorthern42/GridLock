@@ -18,6 +18,7 @@
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QList>
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -107,6 +108,7 @@ class ProjectWizard : public QDialog {
   void syncSynthesizedWorkspacePath();
   void updateGeneratedFilesPreview();
   void updateMpiPreviewAndLabels();
+  void syncRankPresetButtons();
   void updateControlMetrics();
 
   core::HostToolchainInfo m_hostToolchain;
@@ -141,6 +143,7 @@ class ProjectWizard : public QDialog {
   QComboBox *m_launcherExecCombo{nullptr};
   QComboBox *m_launcherFamilyCombo{nullptr};
   QSpinBox *m_ranksBox{nullptr};
+  QList<QPushButton *> m_rankPresetBtns;
   QToolButton *m_advancedMpiToggleBtn{nullptr};
   QWidget *m_advancedMpiDrawer{nullptr};
   QLineEdit *m_hostfileEdit{nullptr};

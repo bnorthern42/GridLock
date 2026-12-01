@@ -38,7 +38,7 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 
 | Menu Action | Shortcut | Behavior |
 | :--- | :--- | :--- |
-| `New Project...` | - | Opens the 2-page `ProjectWizard` to configure workspace root, binary, arguments, `-np` ranks, and OpenMPI binding/output flags, then starts a session. |
+| `New Project...` | `Ctrl+Shift+N` | Opens the split-pane `ProjectWizard` to scaffold or import an HPC/MPI workspace, configure build system, launcher family, rank count presets (`2`, `4`, `8`, `16`, `32`), and MPI topology flags, and open the generated workspace ready for `F5`. |
 | `Open Workspace...` | - | Switches active workspace root (`switchWorkspaceDirectory`), re-roots `ProjectExplorerWidget`, scans for ELF binaries and sources, and updates the embedded terminal CWD. |
 | `Open Source File` | - | Opens a `.cpp`, `.hpp`, `.h`, or `.c` file in `EditorTabManager`. |
 | `Quick Open...` | `Ctrl+P` | Opens `CommandPaletteDialog` in `Files` / unified fuzzy search mode. |

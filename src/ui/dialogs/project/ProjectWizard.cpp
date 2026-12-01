@@ -17,6 +17,7 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QListWidgetItem>
 #include <QScreen>
@@ -45,8 +46,8 @@ QString resolveInitialBaseProjectsDir() {
 ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
   setObjectName(QStringLiteral("NewProjectWizardDialog"));
   setWindowTitle(tr("New Project"));
-  setMinimumSize(760, 520);
-  resize(880, 600);
+  setMinimumSize(920, 680);
+  resize(1040, 760);
 
   m_hostToolchain = core::ProjectScaffolder::detectHostToolchain();
 
@@ -70,8 +71,8 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
 
   auto *rightContent = new QWidget(m_rightScrollArea);
   auto *rightLayout = new QVBoxLayout(rightContent);
-  rightLayout->setContentsMargins(14, 12, 14, 12);
-  rightLayout->setSpacing(10);
+  rightLayout->setContentsMargins(16, 10, 16, 10);
+  rightLayout->setSpacing(8);
 
   m_templateTitleLabel = new QLabel(rightContent);
   m_templateTitleLabel->setObjectName(QStringLiteral("wizardTemplateTitleLabel"));
@@ -96,22 +97,33 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
   splitRow->addWidget(m_rightScrollArea, 1);
   rootLayout->addLayout(splitRow, 1);
 
-  m_footerButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+  auto *footerWrap = new QWidget(this);
+  footerWrap->setObjectName(QStringLiteral("wizardFooterWrap"));
+  auto *footerLay = new QHBoxLayout(footerWrap);
+  footerLay->setContentsMargins(16, 8, 16, 8);
+  footerLay->setSpacing(8);
+
+  m_footerButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, footerWrap);
   m_footerButtons->setObjectName(QStringLiteral("wizardFooterButtons"));
   m_createBtn = m_footerButtons->button(QDialogButtonBox::Ok);
   if (m_createBtn) {
     m_createBtn->setObjectName(QStringLiteral("wizardCreateProjectBtn"));
     m_createBtn->setText(tr("Create Project"));
+    m_createBtn->setCursor(Qt::PointingHandCursor);
     m_createBtn->setDefault(true);
   }
   if (QPushButton *cancelBtn = m_footerButtons->button(QDialogButtonBox::Cancel)) {
+    cancelBtn->setObjectName(QStringLiteral("wizardCancelBtn"));
+    cancelBtn->setProperty("role", QStringLiteral("secondaryBtn"));
+    cancelBtn->setCursor(Qt::PointingHandCursor);
     cancelBtn->setText(tr("Cancel"));
   }
   connect(m_footerButtons, &QDialogButtonBox::accepted, this, [this]() {
     if (validateCurrentPage()) accept();
   });
   connect(m_footerButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  rootLayout->addWidget(m_footerButtons);
+  footerLay->addWidget(m_footerButtons);
+  rootLayout->addWidget(footerWrap, 0);
 
   populateTemplateList();
   syncSynthesizedWorkspacePath();
@@ -128,16 +140,21 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
 
 void ProjectWizard::showEvent(QShowEvent *event) {
   QDialog::showEvent(event);
-  if (QScreen *scr = screen()) {
-    const QRect avail = scr->availableGeometry();
-    if (width() > avail.width() - 32 || height() > avail.height() - 32) {
-      resize(std::min(width(), avail.width() - 32), std::min(height(), avail.height() - 32));
+  if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
+    if (QScreen *scr = screen()) {
+      const QRect avail = scr->availableGeometry();
+      if (width() > avail.width() - 32 || height() > avail.height() - 32) {
+        resize(std::min(width(), avail.width() - 32), std::min(height(), avail.height() - 32));
+      }
     }
   }
-  if (!m_initialShowDone && m_projectNameEdit) {
+  if (!m_initialShowDone) {
     m_initialShowDone = true;
-    m_projectNameEdit->setFocus(Qt::OtherFocusReason);
-    m_projectNameEdit->selectAll();
+    reloadStyle();
+    if (m_projectNameEdit) {
+      m_projectNameEdit->setFocus(Qt::OtherFocusReason);
+      m_projectNameEdit->selectAll();
+    }
   }
 }
 
@@ -178,10 +195,10 @@ QWidget *ProjectWizard::createTemplateRail(QWidget *parent) {
 }
 
 QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
-  auto *group = new QGroupBox(tr("Project & Location"), parent);
+  auto *group = new QGroupBox(tr("Project Location"), parent);
   auto *form = new QFormLayout(group);
-  form->setContentsMargins(10, 14, 10, 10);
-  form->setSpacing(8);
+  form->setContentsMargins(10, 10, 10, 8);
+  form->setSpacing(6);
 
   m_projectNameEdit = new QLineEdit(QStringLiteral("mpi_app"), group);
   m_projectNameEdit->setObjectName(QStringLiteral("wizardProjectNameEdit"));
@@ -192,6 +209,8 @@ QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
   m_baseLocationEdit->setObjectName(QStringLiteral("wizardBaseLocationEdit"));
   m_baseBrowseBtn = new QPushButton(tr("Browse..."), group);
   m_baseBrowseBtn->setObjectName(QStringLiteral("wizardBaseBrowseBtn"));
+  m_baseBrowseBtn->setProperty("role", QStringLiteral("secondaryBtn"));
+  m_baseBrowseBtn->setCursor(Qt::PointingHandCursor);
   connect(m_baseBrowseBtn, &QPushButton::clicked, this, [this]() {
     const QString chosen = FileDialogHelper::getExistingDirectory(
         this, tr("Select Base Projects Directory"), m_baseLocationEdit->text());
@@ -210,6 +229,8 @@ QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
   m_workspaceDirEdit->setObjectName(QStringLiteral("wizardWorkspaceDirEdit"));
   m_workspaceBrowseBtn = new QPushButton(tr("Browse..."), group);
   m_workspaceBrowseBtn->setObjectName(QStringLiteral("wizardWorkspaceBrowseBtn"));
+  m_workspaceBrowseBtn->setProperty("role", QStringLiteral("secondaryBtn"));
+  m_workspaceBrowseBtn->setCursor(Qt::PointingHandCursor);
   connect(m_workspaceBrowseBtn, &QPushButton::clicked, this, [this]() {
     const QString chosen = FileDialogHelper::getExistingDirectory(
         this, tr("Select Project Directory"), m_workspaceDirEdit->text());
@@ -288,13 +309,14 @@ QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
 QWidget *ProjectWizard::createPreviewSection(QWidget *parent) {
   auto *group = new QGroupBox(tr("Generated Workspace Files"), parent);
   auto *vbox = new QVBoxLayout(group);
-  vbox->setContentsMargins(10, 12, 10, 10);
+  vbox->setContentsMargins(10, 10, 10, 8);
   vbox->setSpacing(4);
 
   m_filesPreviewEdit = new QPlainTextEdit(group);
   m_filesPreviewEdit->setObjectName(QStringLiteral("wizardFilesPreviewEdit"));
   m_filesPreviewEdit->setReadOnly(true);
-  m_filesPreviewEdit->setMaximumHeight(92);
+  m_filesPreviewEdit->setMinimumHeight(64);
+  m_filesPreviewEdit->setMaximumHeight(78);
   vbox->addWidget(m_filesPreviewEdit);
   return group;
 }

@@ -13,12 +13,21 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QGroupBox>
 #include <QImage>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
+#include <QSpinBox>
+#include <QTemporaryDir>
+#include <QToolButton>
 
 #include "core/managers/ThemeManager.hpp"
 #include "core/utils/CliParser.hpp"
+#include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/project/UiShowcaseDialog.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
@@ -137,5 +146,69 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
   QVERIFY(QFileInfo(lightPngPath).size() > 10000);
 
   dlg.close();
+
+  // 4. Verify New Project dialog (ProjectWizard) ergonomics and capture 1040x760 dark screenshot.
+  tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+  QTemporaryDir demoBaseDir(QDir::tempPath() + QStringLiteral("/gridlock_demo_ws-XXXXXX"));
+  QVERIFY(demoBaseDir.isValid());
+
+  gridlock::ui::dialogs::ProjectWizard wiz;
+  QCOMPARE(wiz.minimumSize(), QSize(920, 680));
+  QCOMPARE(wiz.size(), QSize(1040, 760));
+  if (auto* baseEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardBaseLocationEdit"))) {
+    baseEdit->setText(QStringLiteral("/tmp"));
+  }
+  if (auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"))) {
+    nameEdit->setText(QStringLiteral("heat_solver_2d"));
+  }
+  wiz.show();
+  QApplication::processEvents();
+  if (auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"))) {
+    nameEdit->deselect();
+  }
+  QCOMPARE(wiz.size(), QSize(1040, 760));
+
+  for (QGroupBox* gb : wiz.findChildren<QGroupBox*>()) {
+    QVERIFY2(!gb->title().contains(QLatin1Char('&')), qPrintable(gb->title()));
+    QVERIFY2(!gb->title().contains(QLatin1Char('_')), qPrintable(gb->title()));
+  }
+  auto* advToggle = wiz.findChild<QToolButton*>(QStringLiteral("wizardAdvancedMpiToggleBtn"));
+  QVERIFY(advToggle && !advToggle->text().contains(QLatin1Char('&')));
+
+  auto* baseBrowse = wiz.findChild<QPushButton*>(QStringLiteral("wizardBaseBrowseBtn"));
+  auto* wsBrowse = wiz.findChild<QPushButton*>(QStringLiteral("wizardWorkspaceBrowseBtn"));
+  auto* targetBrowse = wiz.findChild<QPushButton*>(QStringLiteral("wizardTargetBrowseBtn"));
+  QVERIFY(baseBrowse && wsBrowse && targetBrowse);
+  QCOMPARE(baseBrowse->text(), QStringLiteral("Browse..."));
+  QVERIFY(baseBrowse->width() >= 90);
+  QCOMPARE(baseBrowse->cursor().shape(), Qt::PointingHandCursor);
+
+  auto* ranksSpin = wiz.findChild<QSpinBox*>(QStringLiteral("wizardRanksSpin"));
+  auto* preset4 = wiz.findChild<QPushButton*>(QStringLiteral("wizardRankPreset_4"));
+  auto* preset16 = wiz.findChild<QPushButton*>(QStringLiteral("wizardRankPreset_16"));
+  QVERIFY(ranksSpin && preset4 && preset16);
+  QVERIFY(ranksSpin->width() >= 110 && ranksSpin->width() <= 122);
+  preset16->click();
+  QApplication::processEvents();
+  QCOMPARE(wiz.ranks(), 16);
+  QVERIFY(preset16->isChecked() && !preset4->isChecked());
+  preset4->click();
+  QApplication::processEvents();
+  QCOMPARE(wiz.ranks(), 4);
+  QVERIFY(preset4->isChecked() && !preset16->isChecked());
+
+  const QImage wizImg = wiz.grab().toImage();
+  QCOMPARE(wizImg.size(), QSize(1040, 760));
+  const QString wizPngPath = QDir(screenshotsDir).filePath(QStringLiteral("new_project_dialog.png"));
+  QVERIFY(wizImg.save(wizPngPath));
+  QVERIFY(QFileInfo(wizPngPath).size() > 10000);
+
+  auto* wizScroll = wiz.findChild<QScrollArea*>(QStringLiteral("wizardMpiScrollArea"));
+  auto* footerWrap = wiz.findChild<QWidget*>(QStringLiteral("wizardFooterWrap"));
+  QVERIFY(wizScroll && wizScroll->verticalScrollBar() && footerWrap);
+  QCOMPARE(wizScroll->verticalScrollBar()->maximum(), 0);
+  QVERIFY(wiz.rect().contains(footerWrap->geometry()));
+
+  wiz.close();
   tm.applyTheme(origTheme, false);
 }
