@@ -171,10 +171,11 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   headerLayout->addWidget(m_splitToggleBtn, 0); headerLayout->addWidget(m_decompilerToggleBtn, 0); headerLayout->addWidget(m_modeToggleBtn, 0);
   rootLayout->addWidget(headerWidget);
 
+  const auto sigPal = gridlock::core::ThemeManager::activePalette();
   auto* sigBar = new QWidget(this);
   sigBar->setObjectName("disasmSignatureBar");
   sigBar->setFixedHeight(22);
-  sigBar->setStyleSheet("background: #16181d; border-bottom: 1px solid #282c34;");
+  sigBar->setStyleSheet(QStringLiteral("background: %1; border-bottom: 1px solid %2;").arg(sigPal.canvasHex, sigPal.borderHex));
   auto* sigLayout = new QHBoxLayout(sigBar);
   sigLayout->setContentsMargins(8, 0, 8, 0);
   sigLayout->setSpacing(4);
@@ -183,8 +184,8 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   m_signatureLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   m_signatureLabel->setMinimumWidth(0);
   m_functionBannerLabel = m_signatureLabel;
-  const QString sigColor = gridlock::core::ThemeManager::instance().isDarkMode() ? QStringLiteral("#dcdcaa") : QStringLiteral("#1f2328");
-  m_signatureLabel->setStyleSheet(QStringLiteral("color: %1; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600;").arg(sigColor));
+  const QString sigColor = sigPal.isDark ? sigPal.warningHex : sigPal.textHex;
+  m_signatureLabel->setStyleSheet(QStringLiteral("color: %1; font-family: 'JetBrains Mono', monospace; font-size: 9pt; font-weight: 600;").arg(sigColor));
   sigLayout->addWidget(m_signatureLabel, 1);
   rootLayout->addWidget(sigBar);
 

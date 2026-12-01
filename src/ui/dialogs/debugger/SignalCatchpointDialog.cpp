@@ -239,7 +239,9 @@ void SignalCatchpointDialog::setupUi() {
   m_catchpointStatusLabel = new QLabel(catchTab);
   m_catchpointStatusLabel->setObjectName(QStringLiteral("catchpointStatusLabel"));
   m_catchpointStatusLabel->setWordWrap(true);
-  m_catchpointStatusLabel->setStyleSheet(QStringLiteral("QLabel { color: #e06c75; font-weight: 600; padding: 2px 4px; }"));
+  m_catchpointStatusLabel->setStyleSheet(
+      QStringLiteral("QLabel { color: %1; font-weight: 600; padding: 2px 4px; }")
+          .arg(core::ThemeManager::activePalette().errorHex));
   m_catchpointStatusLabel->setVisible(false);
   catchLayout->addWidget(m_catchpointStatusLabel);
 
@@ -475,7 +477,7 @@ void SignalCatchpointDialog::reloadStyle() {
       gridlock::core::ThemeManager::instance().activeThemeId());
   setStyleSheet(QStringLiteral(
       "QDialog#SignalCatchpointDialog { background-color: %1; color: %2; }"
-      "QLabel#signalDialogTitleLabel { font-weight: 700; font-size: 13px; color: %3; }"
+      "QLabel#signalDialogTitleLabel { font-weight: 700; font-size: 10pt; color: %3; }"
       "QPushButton#signalDialogCloseBtn { padding: 4px 10px; font-weight: 600; }"
       "QTableWidget { background-color: %4; color: %2; gridline-color: %5; }")
                     .arg(pal.canvasHex, pal.textHex, pal.accentHex, pal.headerHex, pal.borderHex));

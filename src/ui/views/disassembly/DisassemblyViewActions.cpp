@@ -251,9 +251,9 @@ bool DisassemblyView::eventFilter(QObject* watched, QEvent* event) {
       targets.prepend(cw);
       for (QWidget* w : targets) {
         QString ss = w->styleSheet();
-        if (ss.contains(QStringLiteral("font-size: 9px")) || ss.contains(QStringLiteral("font-size: 10px"))) {
-          ss.replace(QStringLiteral("font-size: 9px"), QStringLiteral("font-size: 12px"));
-          ss.replace(QStringLiteral("font-size: 10px"), QStringLiteral("font-size: 12px"));
+        if (ss.contains(QStringLiteral("font-size: 7pt")) || ss.contains(QStringLiteral("font-size: 8pt"))) {
+          ss.replace(QStringLiteral("font-size: 7pt"), QStringLiteral("font-size: 9pt"));
+          ss.replace(QStringLiteral("font-size: 8pt"), QStringLiteral("font-size: 9pt"));
           w->setStyleSheet(ss);
         }
       }
@@ -274,11 +274,10 @@ void DisassemblyView::reloadStyle() {
   QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
   const int fontSize = s.value("appearance/code_font_size", 10).toInt();
   const QString fontFam = s.value("appearance/code_font_family", QStringLiteral("JetBrains Mono")).toString().trimmed();
-  auto& tm = gridlock::core::ThemeManager::instance();
-  const QStringList sw = gridlock::core::ThemeManager::themeSwatchColors(tm.activeThemeId());
-  const QString bgHex = sw.value(0, tm.isDarkMode() ? gridlock::core::ConfigManager::instance().sourceBackground() : QStringLiteral("#f5f6f8"));
-  const QString fgHex = sw.value(4, tm.isDarkMode() ? gridlock::core::ConfigManager::instance().sourceText() : QStringLiteral("#1f2328"));
-  const QString bdrHex = sw.value(2, tm.isDarkMode() ? QStringLiteral("#282c34") : QStringLiteral("#d0d4dc"));
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QString bgHex = pal.canvasHex;
+  const QString fgHex = pal.textHex;
+  const QString bdrHex = pal.borderHex;
 
   const QString editorStyle =
       QString("QPlainTextEdit, QPlainTextEdit QWidget { background-color: %1; color: %2; font-size: %3pt; font-family: \"%4\", monospace; border: none; }")
@@ -294,11 +293,11 @@ void DisassemblyView::reloadStyle() {
     f.setPointSize(fontSize);
     ed->setFont(f);
     if (ed->viewport()) {
-      QPalette pal = ed->viewport()->palette();
-      pal.setColor(QPalette::Base, QColor(bgHex));
-      pal.setColor(QPalette::Window, QColor(bgHex));
-      pal.setColor(QPalette::Text, QColor(fgHex));
-      ed->viewport()->setPalette(pal);
+      QPalette vpPal = ed->viewport()->palette();
+      vpPal.setColor(QPalette::Base, QColor(bgHex));
+      vpPal.setColor(QPalette::Window, QColor(bgHex));
+      vpPal.setColor(QPalette::Text, QColor(fgHex));
+      ed->viewport()->setPalette(vpPal);
       ed->viewport()->setAutoFillBackground(true);
     }
   };
@@ -307,8 +306,7 @@ void DisassemblyView::reloadStyle() {
   if (m_linearEdit) m_linearEdit->updateGutter();
   applyEditorPalette(m_decompilerEdit);
   if (auto* hdr = findChild<QWidget*>(QStringLiteral("cutterDisasmHeader"))) {
-    const auto pal = gridlock::core::ThemeManager::paletteForTheme(tm.activeThemeId());
-    hdr->setStyleSheet(QStringLiteral("#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } #cutterDisasmBadge { color: %3; font-size: 12px; font-weight: 600; } #cutterDisasmStats { color: %3; font-size: 12px; } #disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 8px; min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 600; } #disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover { background-color: %2; border: 1px solid %4; color: %3; } #cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: #ffffff; border: 1px solid %4; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex));
+    hdr->setStyleSheet(QStringLiteral("#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } #cutterDisasmBadge { color: %3; font-size: 9pt; font-weight: 600; } #cutterDisasmStats { color: %3; font-size: 9pt; } #disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 8px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600; } #disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover { background-color: %2; border: 1px solid %4; color: %3; } #cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
   }
   for (QPushButton* btn : {m_stepiBtn, m_nextiBtn, m_splitToggleBtn, m_decompilerToggleBtn, m_modeToggleBtn}) {
     if (btn) { btn->ensurePolished(); btn->setMinimumWidth(btn->sizeHint().width()); }
@@ -317,13 +315,11 @@ void DisassemblyView::reloadStyle() {
     sigBar->setStyleSheet(QStringLiteral("background: %1; border-bottom: 1px solid %2;").arg(bgHex, bdrHex));
   }
   if (m_signatureLabel) {
-    const QString sigTextColor = tm.isDarkMode() ? QStringLiteral("#dcdcaa") : QStringLiteral("#1f2328");
-    m_signatureLabel->setStyleSheet(QStringLiteral("color: %1; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600;").arg(sigTextColor));
+    const QString sigTextColor = pal.isDark ? pal.warningHex : pal.textHex;
+    m_signatureLabel->setStyleSheet(QStringLiteral("color: %1; font-family: 'JetBrains Mono', monospace; font-size: 9pt; font-weight: 600;").arg(sigTextColor));
   }
   if (auto* footer = findChild<QWidget*>(QStringLiteral("decompilerFooterBar"))) {
-    const QString footerBg = tm.isDarkMode() ? QStringLiteral("#21252b") : sw.value(1, QStringLiteral("#eee8d5"));
-    const QString footerBdr = tm.isDarkMode() ? QStringLiteral("#2c313a") : sw.value(2, QStringLiteral("#d3cbb7"));
-    footer->setStyleSheet(QStringLiteral("background: %1; border-top: 1px solid %2; font-size: 12px; color: %3;").arg(footerBg, footerBdr, fgHex));
+    footer->setStyleSheet(QStringLiteral("background: %1; border-top: 1px solid %2; font-size: 9pt; color: %3;").arg(pal.headerHex, pal.borderHex, fgHex));
   }
   if (m_cfgView) m_cfgView->setBackgroundBrush(QColor(bgHex));
   if (m_highlighter) m_highlighter->reloadRules();

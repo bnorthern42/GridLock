@@ -94,8 +94,8 @@ KeySequenceRecorderWidget::KeySequenceRecorderWidget(QWidget* parent) : QFrame(p
     setPalette(wp);
     setStyleSheet(QStringLiteral(
         "QFrame { background-color: %1; border: 1.5px solid %3; border-radius: 4px; padding: 0px; margin: 0px; min-height: 0px; }"
-        "QLabel { background: transparent; border: none; color: %2; font-size: 12px; font-weight: 600; padding: 0px; margin: 0px; min-height: 0px; }"
-        "QToolButton { background: transparent; border: none; color: %2; font-size: 14px; font-weight: 600; padding: 0px; margin: 0px; min-width: 18px; max-width: 20px; min-height: 18px; max-height: 20px; }"
+        "QLabel { background: transparent; border: none; color: %2; font-size: 9pt; font-weight: 600; padding: 0px; margin: 0px; min-height: 0px; }"
+        "QToolButton { background: transparent; border: none; color: %2; font-size: 10.5pt; font-weight: 600; padding: 0px; margin: 0px; min-width: 18px; max-width: 20px; min-height: 18px; max-height: 20px; }"
         "QToolButton:hover { color: %3; }").arg(pal.canvasHex, pal.textHex, pal.accentHex));
     ensurePolished();
     setAttribute(Qt::WA_StyledBackground, true);

@@ -265,17 +265,14 @@ void MpiDiagnosticsWidget::showOpenMpInspector() {
 void MpiDiagnosticsWidget::applyStatusBadgeStyle(bool alertActive) {
     m_hasActiveDeadlock = alertActive;
     if (!m_statusBadge) return;
-    auto& tm = gridlock::core::ThemeManager::instance();
-    const auto pal = tm.paletteForTheme(tm.activeThemeId());
-    if (alertActive) {
-        m_statusBadge->setStyleSheet(pal.isDark
-            ? QStringLiteral("color: #f44747; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; padding: 1px 6px; background: #331c1f; border: 1px solid #6b2a30; border-radius: 2px;")
-            : QStringLiteral("color: #b42318; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; padding: 1px 6px; background: #feeceb; border: 1px solid #f5b5b0; border-radius: 2px;"));
-    } else {
-        m_statusBadge->setStyleSheet(pal.isDark
-            ? QStringLiteral("color: #4ec9b0; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; padding: 1px 6px; background: #1b2a2f; border: 1px solid #2c4a52; border-radius: 2px;")
-            : QStringLiteral("color: #0f766e; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; padding: 1px 6px; background: #e6f4f1; border: 1px solid #99d5c9; border-radius: 2px;"));
-    }
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QString fg = alertActive ? pal.errorHex : pal.successHex;
+    const QString bg = alertActive ? pal.errorBgHex : pal.successBgHex;
+    const QString bdr = QColor(fg).darker(pal.isDark ? 150 : 85).name();
+    m_statusBadge->setStyleSheet(
+        QStringLiteral("color: %1; font-family: 'JetBrains Mono', monospace; font-size: 8pt; "
+                       "font-weight: bold; padding: 1px 6px; background: %2; border: 1px solid %3; border-radius: 2px;")
+            .arg(fg, bg, bdr));
 }
 
 void MpiDiagnosticsWidget::reloadStyle() {
@@ -284,22 +281,22 @@ void MpiDiagnosticsWidget::reloadStyle() {
     if (m_headerBar) {
         m_headerBar->setStyleSheet(QStringLiteral(
             "#mpiDiagnosticsHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600; }"
-            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 8px; font-size: 10px; font-weight: 700; min-height: 20px; max-height: 20px; }"
+            "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; font-weight: 600; }"
+            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 8px; font-size: 8pt; font-weight: 700; min-height: 20px; max-height: 20px; }"
             "#mpiDiagnosticsHeaderBar QPushButton:hover { background-color: %2; color: %3; border-color: %5; }"
             "#mpiDiagnosticsHeaderBar QPushButton:checked { background-color: %4; color: %5; border: 1px solid %5; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));
     }
     if (m_deadlockList) {
         m_deadlockList->setStyleSheet(QStringLiteral(
-            "QListWidget#mpiDeadlockList { background-color: %1; color: %2; border: none; border-top: 1px solid %3; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 6px; }")
+            "QListWidget#mpiDeadlockList { background-color: %1; color: %2; border: none; border-top: 1px solid %3; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 2px 6px; }")
                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex));
     }
     if (m_rankWaitTable) {
         const QColor baseBg(pal.canvasHex);
         const QColor altBg = pal.isDark ? baseBg.lighter(112) : QColor(pal.headerHex);
         const QColor fgColor(pal.textHex);
-        const QColor errFg(pal.isDark ? QStringLiteral("#f44747") : QStringLiteral("#b42318"));
+        const QColor errFg(pal.errorHex);
         m_rankWaitTable->setStyleSheet(QStringLiteral(
             "QTableWidget#mpiRankWaitTable { background-color: %1; alternate-background-color: %5; color: %2; gridline-color: %3; border: none; }"
             "QTableWidget#mpiRankWaitTable::item { color: %2; padding: 1px 4px; min-height: 18px; }"

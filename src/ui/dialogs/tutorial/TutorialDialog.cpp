@@ -8,6 +8,7 @@
 
 #include "TutorialDialog.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -48,24 +49,28 @@ TutorialDialog::TutorialDialog(QWidget* parent)
     setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
     setMinimumSize(600, 380);
     resize(640, 420);
+    const auto pal = core::ThemeManager::activePalette();
     setStyleSheet(QStringLiteral(
-        "QDialog { background: #16181d; color: #d7dae0; }"
-        "QPushButton { background: #282c34; color: #d7dae0; border: 1px solid #3b4048; "
-        "border-radius: 2px; padding: 2px 12px; min-height: 22px; max-height: 24px; }"));
+        "QDialog { background: %1; color: %2; }"
+        "QPushButton { background: %3; color: %2; border: 1px solid %4; "
+        "border-radius: 2px; padding: 2px 12px; min-height: 22px; max-height: 24px; }")
+                      .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex));
 
-    // Configure sleek 180px dark-slate navigation sidebar with 28px rows.
+    // Configure sleek 180px workstation navigation sidebar with 28px rows.
     m_listWidget = new QListWidget(this);
     m_listWidget->setFixedWidth(180);
     m_listWidget->setFrameShape(QFrame::NoFrame);
     m_listWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_listWidget->setProperty("role", "sidebar");
     m_listWidget->setStyleSheet(QStringLiteral(
-        "QListWidget { background: #1e2128; color: #abb2bf; border: none; "
-        "border-right: 1px solid #2c313a; outline: none; font-size: 11px; }"
+        "QListWidget { background: %1; color: %2; border: none; "
+        "border-right: 1px solid %3; outline: none; font-size: 8.5pt; }"
         "QListWidget::item { height: 28px; padding: 2px 8px; border-left: 2px solid transparent; }"
-        "QListWidget::item:hover { background: #252932; color: #ffffff; }"
-        "QListWidget::item:selected { background: #262b36; color: #ffffff; "
-        "border-left: 2px solid #528bff; font-weight: 600; }"));
+        "QListWidget::item:hover { background: %4; color: %2; }"
+        "QListWidget::item:selected { background: %5; color: %6; "
+        "border-left: 2px solid %7; font-weight: 600; }")
+                                    .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.hoverHex,
+                                         pal.selectionBgHex, pal.selectionTextHex, pal.accentHex));
 
     m_stackedWidget = new QStackedWidget(this);
 

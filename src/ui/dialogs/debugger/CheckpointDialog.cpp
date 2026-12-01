@@ -344,17 +344,17 @@ void CheckpointDialog::applySafetyReportToBanner(const CheckpointSafetyReport& r
   m_safetyBadgeLabel->setText(report.badgeText);
   m_safetySummaryLabel->setText(report.summary);
 
-  QString badgeBg = QStringLiteral("#15803d");
-  QString borderCol = QStringLiteral("#22c55e");
+  const auto pal = core::ThemeManager::activePalette();
+  QString borderCol = pal.successHex;
   if (report.level == SafetyLevel::Warning) {
-    badgeBg = QStringLiteral("#b45309");
-    borderCol = QStringLiteral("#f59e0b");
+    borderCol = pal.warningHex;
   } else if (report.level == SafetyLevel::BlockedOrUnsafe) {
-    badgeBg = QStringLiteral("#b91c1c");
-    borderCol = QStringLiteral("#ef4444");
+    borderCol = pal.errorHex;
   }
+  const QString badgeBg = QColor(borderCol).darker(pal.isDark ? 135 : 105).name();
   m_safetyBadgeLabel->setStyleSheet(QStringLiteral(
-      "background-color: %1; color: #ffffff; font-weight: 700; padding: 3px 8px; border-radius: 4px;").arg(badgeBg));
+      "background-color: %1; color: %2; font-weight: 700; padding: 3px 8px; border-radius: 4px;")
+          .arg(badgeBg, pal.contrastTextFor(badgeBg)));
   if (m_safetyBanner) {
     m_safetyBanner->setStyleSheet(QStringLiteral(
         "QWidget#checkpointSafetyBanner { border: 1px solid %1; border-radius: 6px; }").arg(borderCol));
@@ -462,18 +462,20 @@ void CheckpointDialog::rebuildCheckpointTable() {
 }
 
 void CheckpointDialog::reloadStyle() {
-  const auto pal = core::ThemeManager::paletteForTheme(core::ThemeManager::instance().activeThemeId());
+  const auto pal = core::ThemeManager::activePalette();
+  const QString closeBg = QColor(pal.errorHex).darker(pal.isDark ? 140 : 105).name();
   setStyleSheet(QStringLiteral(
                     "QDialog#CheckpointDialog { background-color: %1; color: %2; }"
-                    "QLabel#checkpointDialogTitleLabel { font-weight: 700; font-size: 13px; color: %3; }"
+                    "QLabel#checkpointDialogTitleLabel { font-weight: 700; font-size: 10pt; color: %3; }"
                     "QTableWidget#checkpointTable { background-color: %4; color: %2; gridline-color: %5; border: 1px solid %5; }"
                     "QHeaderView::section { background-color: %4; color: %2; padding: 4px 6px; border: 1px solid %5; }"
                     "QLineEdit, QSpinBox, QPlainTextEdit { background-color: %4; color: %2; border: 1px solid %5; border-radius: 4px; padding: 3px 6px; }"
                     "QPushButton { background-color: %4; color: %2; border: 1px solid %5; border-radius: 4px; padding: 4px 10px; }"
                     "QPushButton:hover { border-color: %3; }"
-                    "QPushButton#createCheckpointBtn { background-color: %3; color: #ffffff; font-weight: 700; border: none; }"
-                    "QPushButton#checkpointCloseBtn { background-color: #991b1b; color: #ffffff; font-weight: 700; border: none; }")
-                    .arg(pal.canvasHex, pal.textHex, pal.accentHex, pal.headerHex, pal.borderHex));
+                    "QPushButton#createCheckpointBtn { background-color: %3; color: %6; font-weight: 700; border: none; }"
+                    "QPushButton#checkpointCloseBtn { background-color: %7; color: %8; font-weight: 700; border: none; }")
+                    .arg(pal.canvasHex, pal.textHex, pal.accentHex, pal.headerHex, pal.borderHex,
+                         pal.accentTextHex, closeBg, pal.contrastTextFor(closeBg)));
   applySafetyReportToBanner(m_lastReport);
 }
 

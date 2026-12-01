@@ -125,7 +125,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
         if (m_searchEdit) {
             m_searchEdit->setStyleSheet(QStringLiteral(
                 "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; "
-                "padding: 1px 6px; font-size: 11px; } QLineEdit:focus { border: 1px solid %4; }")
+                "padding: 1px 6px; font-size: 8.5pt; } QLineEdit:focus { border: 1px solid %4; }")
                 .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex));
         }
         QPalette p = m_table->palette();

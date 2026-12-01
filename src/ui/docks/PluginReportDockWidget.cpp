@@ -363,23 +363,21 @@ void PluginReportDockWidget::populateJsonTree(QTreeWidget* tree, const QString& 
 }
 
 void PluginReportDockWidget::reloadStyle() {
-  const auto& tm = gridlock::core::ThemeManager::instance();
-  const auto pal = tm.paletteForTheme(tm.activeThemeId());
-  const QString altRowHex = pal.isDark ? QStringLiteral("#1c2026") : QStringLiteral("#f1f4f8");
+  const auto pal = gridlock::core::ThemeManager::activePalette();
   if (m_container) {
     m_container->setStyleSheet(QStringLiteral(
         "#pluginReportContainer { background-color: %1; border: none; } "
         "QTabWidget#pluginReportTabWidget::pane { border: none; background-color: %1; } "
         "QTabWidget#pluginReportTabWidget QTabBar { background-color: %2; border-bottom: 1px solid %3; } "
         "QTabWidget#pluginReportTabWidget QTabBar::tab { background-color: %2; color: %4; "
-        "padding: 3px 8px; min-height: 20px; max-height: 24px; border-right: 1px solid %3; font-size: 12px; font-weight: 600; } "
+        "padding: 3px 8px; min-height: 20px; max-height: 24px; border-right: 1px solid %3; font-size: 9pt; font-weight: 600; } "
         "QTabWidget#pluginReportTabWidget QTabBar::tab:selected { background-color: %1; color: %4; border-bottom: 2px solid %5; } "
-        "QTextBrowser { background-color: %1; color: %4; border: none; padding: 6px; font-size: 12px; } "
+        "QTextBrowser { background-color: %1; color: %4; border: none; padding: 6px; font-size: 9pt; } "
         "QTableWidget, QTreeWidget { background-color: %1; alternate-background-color: %6; "
-        "color: %4; gridline-color: %3; border: none; font-family: 'JetBrains Mono', monospace; font-size: 12px; } "
+        "color: %4; gridline-color: %3; border: none; font-family: 'JetBrains Mono', monospace; font-size: 9pt; } "
         "QHeaderView::section { background-color: %2; color: %4; border: none; "
-        "border-right: 1px solid %3; border-bottom: 1px solid %3; padding: 3px 6px; font-size: 12px; font-weight: 600; }")
-        .arg(pal.canvasHex, pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, altRowHex));
+        "border-right: 1px solid %3; border-bottom: 1px solid %3; padding: 3px 6px; font-size: 9pt; font-weight: 600; }")
+        .arg(pal.canvasHex, pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.altRowHex));
   }
 }
 

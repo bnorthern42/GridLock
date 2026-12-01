@@ -288,8 +288,9 @@ void PointerGraphDialog::setupUi() {
   m_completer->setCaseSensitivity(Qt::CaseInsensitive);
   m_completer->setFilterMode(Qt::MatchContains);
   if (auto* pop = m_completer->popup()) {
+    const auto pal = core::ThemeManager::activePalette();
     pop->setObjectName(QStringLiteral("pointerGraphCompleterPopup"));
-    pop->setStyleSheet(QStringLiteral("QAbstractItemView { background-color: #1e222a; color: #e5e9f0; selection-background-color: #3b82f6; selection-color: #ffffff; border: 1px solid #3b4252; padding: 2px; font-size: 12px; }"));
+    pop->setStyleSheet(QStringLiteral("QAbstractItemView { background-color: %1; color: %2; selection-background-color: %3; selection-color: %4; border: 1px solid %5; padding: 2px; font-size: 9pt; }").arg(pal.headerHex, pal.textHex, pal.accentHex, pal.accentTextHex, pal.borderHex));
   }
   m_rootEdit->setCompleter(m_completer);
 

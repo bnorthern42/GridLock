@@ -103,7 +103,7 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     form->addRow(tr("Code Font Size:"), m_codeFontSizeBox);
 
     addFormNote(this, form,
-                tr("<small style='color:#888;'>All color themes, UI fonts, and code/disassembly "
+                tr("<small>All color themes, UI fonts, and code/disassembly "
                    "typography scale live upon clicking Apply or OK.</small>"));
 
     // Populate initial state with signals blocked so opening the dialog does not mutate QSS.
@@ -151,6 +151,7 @@ void AppearanceSettingsPage::revertThemePreview() {
  *        with clean role text, rounded pill styling, and hex code in tooltip.
  */
 void AppearanceSettingsPage::updateSwatchPreview(const QString& themeId) {
+    const auto pal = gridlock::core::managers::ThemeManager::paletteForTheme(themeId);
     const QStringList sw = gridlock::core::managers::ThemeManager::themeSwatchColors(themeId);
     const QStringList roles = {QStringLiteral("Canvas"), QStringLiteral("Header"),
                                QStringLiteral("Border"), QStringLiteral("Accent"),
@@ -159,8 +160,8 @@ void AppearanceSettingsPage::updateSwatchPreview(const QString& themeId) {
         const QColor bgColor(sw[i]);
         // Compute perceived luminance L = 0.299*R + 0.587*G + 0.114*B for WCAG contrast.
         const double lum = 0.299 * bgColor.red() + 0.587 * bgColor.green() + 0.114 * bgColor.blue();
-        const QString fgHex = (lum >= 145.0) ? QStringLiteral("#16181d") : QStringLiteral("#ffffff");
-        const QString bdrHex = (lum >= 145.0) ? QStringLiteral("#b8b09d") : QStringLiteral("#434955");
+        const QString fgHex = (lum >= 145.0) ? pal.contrastDarkTextHex : pal.contrastLightTextHex;
+        const QString bdrHex = (lum >= 145.0) ? bgColor.darker(128).name() : bgColor.lighter(145).name();
         const QColor fgColor(fgHex);
 
         // Display ONLY clean role name inside the rounded pill chip, with hex in tooltip.
@@ -170,7 +171,7 @@ void AppearanceSettingsPage::updateSwatchPreview(const QString& themeId) {
         m_swatchBoxes[i]->setStyleSheet(
             QStringLiteral("background-color: %1; color: %2; border: 1px solid %3; "
                            "border-radius: 6px; padding: 4px 10px; min-width: 68px; max-width: 84px; "
-                           "font-size: 11px; font-weight: 600;")
+                           "font-size: 8.5pt; font-weight: 600;")
                 .arg(sw[i], fgHex, bdrHex));
         QPalette swPal = m_swatchBoxes[i]->palette();
         for (auto grp : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {

@@ -344,7 +344,7 @@ void ToolbarSettingsPage::applySettings() const {
 
 void ToolbarSettingsPage::syncThemeChrome(const gridlock::core::managers::ThemeManager::ThemePalette& pal) {
     const QColor accentCol(pal.accentHex);
-    const QString selFg = (accentCol.lightness() < 165) ? QStringLiteral("#ffffff") : QStringLiteral("#16181d");
+    const QString selFg = pal.accentTextHex;
     auto styleList = [&](QListWidget* lw, const QString& objName) {
         if (!lw) return;
         lw->setStyleSheet(QStringLiteral(

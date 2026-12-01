@@ -100,8 +100,8 @@ QString resolveModelVariableType(const gridlock::VariableTreeModel* model, const
 QColor resolvePluginColorToken(const QString& colorToken,
                                const gridlock::core::ThemeManager::ThemePalette& pal) {
   const QString tok = colorToken.trimmed().toLower();
-  if (tok == QStringLiteral("error")) return QColor(pal.isDark ? QStringLiteral("#ef4444") : QStringLiteral("#dc2626"));
-  if (tok == QStringLiteral("warning")) return QColor(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#d97706"));
+  if (tok == QStringLiteral("error")) return QColor(pal.errorHex);
+  if (tok == QStringLiteral("warning")) return QColor(pal.warningHex);
   if (tok == QStringLiteral("accent")) return QColor(pal.accentHex);
   if (!colorToken.trimmed().isEmpty() && QColor::isValidColorName(colorToken.trimmed())) {
     return QColor(colorToken.trimmed());
@@ -120,11 +120,11 @@ GridLockThemeInfo buildCurrentPluginThemeInfo() {
   std::snprintf(info.bg_primary_hex, sizeof(info.bg_primary_hex), "%s", pal.canvasHex.toUtf8().constData());
   std::snprintf(info.bg_secondary_hex, sizeof(info.bg_secondary_hex), "%s", pal.headerHex.toUtf8().constData());
   std::snprintf(info.fg_primary_hex, sizeof(info.fg_primary_hex), "%s", pal.textHex.toUtf8().constData());
-  std::snprintf(info.fg_muted_hex, sizeof(info.fg_muted_hex), "%s", pal.isDark ? "#8c96a8" : "#57606a");
+  std::snprintf(info.fg_muted_hex, sizeof(info.fg_muted_hex), "%s", pal.mutedTextHex.toUtf8().constData());
   std::snprintf(info.accent_hex, sizeof(info.accent_hex), "%s", pal.accentHex.toUtf8().constData());
-  std::snprintf(info.selection_hex, sizeof(info.selection_hex), "%s", pal.isDark ? "#26344a" : "#ddf4ff");
-  std::snprintf(info.warning_hex, sizeof(info.warning_hex), "%s", pal.isDark ? "#f59e0b" : "#d97706");
-  std::snprintf(info.error_hex, sizeof(info.error_hex), "%s", pal.isDark ? "#ef4444" : "#dc2626");
+  std::snprintf(info.selection_hex, sizeof(info.selection_hex), "%s", pal.selectionBgHex.toUtf8().constData());
+  std::snprintf(info.warning_hex, sizeof(info.warning_hex), "%s", pal.warningHex.toUtf8().constData());
+  std::snprintf(info.error_hex, sizeof(info.error_hex), "%s", pal.errorHex.toUtf8().constData());
   return info;
 }
 
@@ -165,7 +165,7 @@ void styleStatusButton(QToolButton* btn, const QString& colorToken) {
   tint.setAlpha(pal.isDark ? 36 : 28);
   btn->setStyleSheet(QStringLiteral(
       "QToolButton { background-color: rgba(%1,%2,%3,%4); color: %5; border: 1px solid %6; "
-      "border-radius: 3px; padding: 0px 6px; font-size: 11px; font-weight: 600; min-height: 18px; max-height: 20px; } "
+      "border-radius: 3px; padding: 0px 6px; font-size: 8.5pt; font-weight: 600; min-height: 18px; max-height: 20px; } "
       "QToolButton:hover { border-color: %5; }")
       .arg(tint.red()).arg(tint.green()).arg(tint.blue()).arg(tint.alpha())
       .arg(fg.name(), colorToken.trimmed().isEmpty() ? pal.borderHex : fg.name()));
@@ -416,15 +416,14 @@ void MainWindow::initializePluginSubsystem() {
               connect(timer, &QTimer::timeout, banner, &QWidget::hide);
               uiState->toastBanner = banner; uiState->toastLabel = lbl; uiState->toastTimer = timer;
             }
-            const auto& tm = gridlock::core::ThemeManager::instance();
-            const auto pal = tm.paletteForTheme(tm.activeThemeId());
-            const QString borderHex = (severity == GRIDLOCK_DIALOG_ERROR)     ? QStringLiteral("#ef4444")
-                                      : (severity == GRIDLOCK_DIALOG_WARNING) ? QStringLiteral("#f59e0b")
+            const auto pal = gridlock::core::ThemeManager::activePalette();
+            const QString borderHex = (severity == GRIDLOCK_DIALOG_ERROR)     ? pal.errorHex
+                                      : (severity == GRIDLOCK_DIALOG_WARNING) ? pal.warningHex
                                                                               : pal.accentHex;
             uiState->toastBanner->setStyleSheet(QStringLiteral(
                 "QFrame#pluginToastBanner { background-color: %1; color: %2; border: 1px solid %3; "
                 "border-left: 4px solid %4; border-radius: 4px; } "
-                "QLabel#pluginToastLabel { color: %2; font-size: 12px; background: transparent; border: none; }")
+                "QLabel#pluginToastLabel { color: %2; font-size: 9pt; background: transparent; border: none; }")
                 .arg(pal.headerHex, pal.textHex, pal.borderHex, borderHex));
             uiState->toastLabel->setText(QStringLiteral("<b>%1</b>: %2").arg(title.toHtmlEscaped(), body.toHtmlEscaped()));
             const int bannerW = std::clamp(width() / 3, 280, 440);
@@ -524,10 +523,12 @@ void MainWindow::initializePluginSubsystem() {
   QFrame* restartNotice = nullptr;
   QLabel* noticeLbl = nullptr;
   if (QStatusBar* bar = statusBar()) {
+    const auto noticePal = gridlock::core::ThemeManager::activePalette();
     restartNotice = new QFrame(bar);
     restartNotice->setObjectName(QStringLiteral("mainWindowPluginRestartBanner"));
     restartNotice->setStyleSheet(QStringLiteral(
-        "QFrame#mainWindowPluginRestartBanner { background-color: rgba(217, 119, 6, 0.20); border: 1px solid #d97706; border-radius: 4px; }"));
+        "QFrame#mainWindowPluginRestartBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
+                                     .arg(noticePal.warningBgHex, noticePal.warningHex));
     auto* noticeLay = new QHBoxLayout(restartNotice);
     noticeLay->setContentsMargins(8, 1, 6, 1); noticeLay->setSpacing(8);
     noticeLbl = new QLabel(tr("Plugin changes require restart"), restartNotice);

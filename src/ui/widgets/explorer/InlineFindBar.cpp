@@ -20,6 +20,8 @@
 #include <QTextCursor>
 #include <QTextDocument>
 
+#include "../../../core/managers/ThemeManager.hpp"
+
 namespace gridlock::ui {
 
 InlineFindBar::InlineFindBar(QPlainTextEdit* editor, bool externalSelectionSync)
@@ -181,17 +183,18 @@ QList<QTextEdit::ExtraSelection> InlineFindBar::matchSelections() const {
 void InlineFindBar::updatePositionAndStyle() {
     if (!m_editor) return;
     const bool isDark = m_editor->palette().color(QPalette::Base).lightness() < 128;
-    const QString bg = isDark ? QStringLiteral("#21252b") : QStringLiteral("#f3f4f6");
-    const QString fieldBg = isDark ? QStringLiteral("#181a1f") : QStringLiteral("#ffffff");
-    const QString fg = isDark ? QStringLiteral("#dcdfe4") : QStringLiteral("#1f2328");
-    const QString border = isDark ? QStringLiteral("#3b4048") : QStringLiteral("#d0d7de");
+    const auto activePal = gridlock::core::ThemeManager::activePalette();
+    const auto pal = (activePal.isDark == isDark)
+                         ? activePal
+                         : gridlock::core::ThemeManager::paletteForTheme(
+                               isDark ? QStringLiteral("gridlock_slate") : QStringLiteral("daylight_light"));
 
     setStyleSheet(QStringLiteral(
         "QWidget#InlineFindBar { background-color: %1; border: 1px solid %4; border-radius: 4px; }"
-        "QWidget#InlineFindBar QLineEdit { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: 12px; }"
-        "QWidget#InlineFindBar QPushButton { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: 11px; }"
-        "QWidget#InlineFindBar QLabel, QWidget#InlineFindBar QCheckBox { color: %3; font-size: 11px; background: transparent; border: none; }")
-                      .arg(bg, fieldBg, fg, border));
+        "QWidget#InlineFindBar QLineEdit { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: 9pt; }"
+        "QWidget#InlineFindBar QPushButton { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: 8.5pt; }"
+        "QWidget#InlineFindBar QLabel, QWidget#InlineFindBar QCheckBox { color: %3; font-size: 8.5pt; background: transparent; border: none; }")
+                      .arg(pal.headerHex, pal.inputHex, pal.textHex, pal.borderHex));
 
     // Anchor inside the top-right corner of the editor while keeping the vertical scrollbar uncovered.
     const int sbW = (m_editor->verticalScrollBar() && m_editor->verticalScrollBar()->isVisible())

@@ -10,6 +10,7 @@
 
 #include "../../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <algorithm>
 
@@ -33,12 +34,14 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
   setWindowTitle("New Project Wizard");
   setMinimumSize(580, 480);
   resize(620, 520);
+  const auto pal = core::ThemeManager::activePalette();
   setStyleSheet(QStringLiteral(
-      "QWizard, QWizardPage, QScrollArea { background: #16181d; color: #d7dae0; }"
-      "QLineEdit, QSpinBox, QComboBox { background: #181a1f; color: #d7dae0; border: 1px solid #323844; "
+      "QWizard, QWizardPage, QScrollArea { background: %1; color: %2; }"
+      "QLineEdit, QSpinBox, QComboBox { background: %3; color: %2; border: 1px solid %4; "
       "border-radius: 2px; padding: 1px 6px; min-height: 24px; }"
-      "QPushButton { background: #282c34; color: #d7dae0; border: 1px solid #3b4048; "
-      "border-radius: 2px; padding: 2px 10px; min-height: 24px; }"));
+      "QPushButton { background: %5; color: %2; border: 1px solid %4; "
+      "border-radius: 2px; padding: 2px 10px; min-height: 24px; }")
+                    .arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex, pal.surfaceHex));
   addPage(createWorkspacePage());
   addPage(createMpiPage());
 
@@ -134,7 +137,8 @@ QWizardPage *ProjectWizard::createWorkspacePage() {
 
   m_workspaceValidationLabel = new QLabel(page);
   m_workspaceValidationLabel->setObjectName(QStringLiteral("wizardWorkspaceValidationLabel"));
-  m_workspaceValidationLabel->setStyleSheet(QStringLiteral("color: #e06c75; font-weight: bold;"));
+  m_workspaceValidationLabel->setStyleSheet(
+      QStringLiteral("color: %1; font-weight: bold;").arg(core::ThemeManager::activePalette().errorHex));
   m_workspaceValidationLabel->setVisible(false);
   layout->addRow(QString(), m_workspaceValidationLabel);
   connect(m_workspaceDirEdit, &QLineEdit::textChanged, this, [this](const QString &t) {

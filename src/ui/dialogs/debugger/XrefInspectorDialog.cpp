@@ -22,12 +22,14 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
+#include "core/managers/ThemeManager.hpp"
+
 namespace gridlock::ui {
 
 /**
  * @brief Constructs a new XrefInspectorDialog widget.
  *
- * Initializes the dialog geometry, sets up the dark-slate theme styles,
+ * Initializes the dialog geometry, sets up the workstation theme styles,
  * constructs the filter bar, split table layouts, and preview editor.
  *
  * @param parent Optional parent widget.
@@ -37,7 +39,8 @@ XrefInspectorDialog::XrefInspectorDialog(QWidget* parent)
     setWindowTitle(QStringLiteral("Cross References & Call Graph"));
     setMinimumSize(760, 460);
     resize(850, 520);
-    setStyleSheet(QStringLiteral("QDialog { background: #16181d; color: #d7dae0; }"));
+    const auto pal = core::ThemeManager::activePalette();
+    setStyleSheet(QStringLiteral("QDialog { background: %1; color: %2; }").arg(pal.canvasHex, pal.textHex));
     setupUi();
 }
 
@@ -45,6 +48,7 @@ XrefInspectorDialog::XrefInspectorDialog(QWidget* parent)
  * @brief Builds the visual hierarchy and configures signal-slot connections.
  */
 void XrefInspectorDialog::setupUi() {
+    const auto pal = core::ThemeManager::activePalette();
     auto* mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(8, 8, 8, 8);
     mainLayout->setSpacing(6);
@@ -58,7 +62,7 @@ void XrefInspectorDialog::setupUi() {
     m_titleLabel = new QLabel(QStringLiteral("XREFS & CALL GRAPH: 0x00000000"), headerWidget);
     QFont titleFont(QStringLiteral("JetBrains Mono"), 10, QFont::Bold);
     m_titleLabel->setFont(titleFont);
-    m_titleLabel->setStyleSheet(QStringLiteral("color: #61afef;"));
+    m_titleLabel->setStyleSheet(QStringLiteral("color: %1;").arg(pal.infoHex));
     headerLayout->addWidget(m_titleLabel);
 
     m_filterEdit = new QLineEdit(headerWidget);
@@ -67,9 +71,10 @@ void XrefInspectorDialog::setupUi() {
     m_filterEdit->setClearButtonEnabled(true);
     m_filterEdit->setFixedHeight(24);
     m_filterEdit->setStyleSheet(
-        QStringLiteral("QLineEdit { background: #21252b; color: #abb2bf; "
-                       "border: 1px solid #3b4048; border-radius: 3px; padding: 2px 6px; "
-                       "font-family: 'JetBrains Mono'; font-size: 11px; max-height: 24px; }"));
+        QStringLiteral("QLineEdit { background: %1; color: %2; "
+                       "border: 1px solid %3; border-radius: 3px; padding: 2px 6px; "
+                       "font-family: 'JetBrains Mono'; font-size: 8.5pt; max-height: 24px; }")
+            .arg(pal.headerHex, pal.textHex, pal.borderHex));
     headerLayout->addWidget(m_filterEdit, 1);
     mainLayout->addWidget(headerWidget);
 
@@ -82,14 +87,14 @@ void XrefInspectorDialog::setupUi() {
     tableSplitter->setHandleWidth(4);
 
     // Helper lambda to create standardized borderless reference tables
-    auto createTable = [this](const QString& title) -> QTableWidget* {
+    auto createTable = [this, &pal](const QString& title) -> QTableWidget* {
         auto* container = new QWidget(this);
         auto* lay = new QVBoxLayout(container);
         lay->setContentsMargins(0, 0, 0, 0);
         lay->setSpacing(2);
 
         auto* lbl = new QLabel(title, container);
-        lbl->setStyleSheet(QStringLiteral("color: #98c379; font-weight: bold; font-size: 10px;"));
+        lbl->setStyleSheet(QStringLiteral("color: %1; font-weight: bold; font-size: 8pt;").arg(pal.successHex));
         lay->addWidget(lbl);
 
         auto* tbl = new QTableWidget(container);
@@ -113,12 +118,14 @@ void XrefInspectorDialog::setupUi() {
         tbl->setSelectionMode(QAbstractItemView::SingleSelection);
         tbl->setEditTriggers(QAbstractItemView::NoEditTriggers);
         tbl->setStyleSheet(
-            QStringLiteral("QTableWidget { background: #1e2227; alternate-background-color: #21252d; "
-                           "color: #abb2bf; border: none; gridline-color: #2c313c; "
-                           "font-family: 'JetBrains Mono'; font-size: 11px; }"
-                           "QHeaderView::section { background: #282c34; color: #abb2bf; "
-                           "padding: 2px 6px; border: 1px solid #1e2227; font-size: 10px; }"
-                           "QTableWidget::item:selected { background: #264f78; color: #ffffff; }"));
+            QStringLiteral("QTableWidget { background: %1; alternate-background-color: %2; "
+                           "color: %3; border: none; gridline-color: %4; "
+                           "font-family: 'JetBrains Mono'; font-size: 8.5pt; }"
+                           "QHeaderView::section { background: %5; color: %3; "
+                           "padding: 2px 6px; border: 1px solid %4; font-size: 8pt; }"
+                           "QTableWidget::item:selected { background: %6; color: %7; }")
+                .arg(pal.canvasHex, pal.altRowHex, pal.textHex, pal.borderHex,
+                     pal.headerHex, pal.selectionBgHex, pal.selectionTextHex));
         lay->addWidget(tbl);
         return tbl;
     };
@@ -140,15 +147,16 @@ void XrefInspectorDialog::setupUi() {
     previewLayout->setSpacing(2);
 
     auto* previewLabel = new QLabel(QStringLiteral("ASSEMBLY & CODE CONTEXT PREVIEW"), previewContainer);
-    previewLabel->setStyleSheet(QStringLiteral("color: #e5c07b; font-weight: bold; font-size: 10px;"));
+    previewLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold; font-size: 8pt;").arg(pal.warningHex));
     previewLayout->addWidget(previewLabel);
 
     m_previewEdit = new QPlainTextEdit(previewContainer);
     m_previewEdit->setReadOnly(true);
     m_previewEdit->setFont(QFont(QStringLiteral("JetBrains Mono"), 10));
     m_previewEdit->setStyleSheet(
-        QStringLiteral("QPlainTextEdit { background: #14161a; color: #abb2bf; "
-                       "border: 1px solid #282c34; font-family: 'JetBrains Mono'; }"));
+        QStringLiteral("QPlainTextEdit { background: %1; color: %2; "
+                       "border: 1px solid %3; font-family: 'JetBrains Mono'; }")
+            .arg(pal.inputHex, pal.textHex, pal.borderHex));
     previewLayout->addWidget(m_previewEdit);
 
     mainSplitter->addWidget(previewContainer);

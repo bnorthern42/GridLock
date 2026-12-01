@@ -14,6 +14,7 @@
 #include <QtWidgets>
 
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../widgets/explorer/InlineFindBar.hpp"
@@ -30,9 +31,8 @@ QStringList activeAppSwatchColors() {
         const QStringList sw = qApp->property("gridlock_swatch_colors").toStringList();
         if (sw.size() >= 5) return sw;
     }
-    return isAppDarkThemeActive()
-               ? QStringList{QStringLiteral("#16181d"), QStringLiteral("#21252b"), QStringLiteral("#2c313a"), QStringLiteral("#00a2ff"), QStringLiteral("#d7dae0")}
-               : QStringList{QStringLiteral("#f5f6f8"), QStringLiteral("#e6e9ef"), QStringLiteral("#ccd0da"), QStringLiteral("#1e66f5"), QStringLiteral("#1f2328")};
+    return core::ThemeManager::themeSwatchColors(
+        isAppDarkThemeActive() ? QStringLiteral("gridlock_slate") : QStringLiteral("daylight_light"));
 }
 }  // namespace
 
@@ -168,9 +168,11 @@ void SourceCodeView::reloadStyle() {
     if (!codeFontFamily.trimmed().isEmpty()) codeFont.setFamily(codeFontFamily.trimmed());
     codeFont.setStyleHint(QFont::Monospace); codeFont.setPointSize(codeFontSize); setFont(codeFont);
     const bool isDark = isAppDarkThemeActive();
+    const auto fallbackPal = core::ThemeManager::paletteForTheme(
+        isDark ? QStringLiteral("gridlock_slate") : QStringLiteral("daylight_light"));
     const QStringList sw = activeAppSwatchColors();
-    const QString canvasHex = sw.value(0, isDark ? QStringLiteral("#16181d") : QStringLiteral("#f5f6f8"));
-    const QString textHex = sw.value(4, isDark ? QStringLiteral("#d7dae0") : QStringLiteral("#1f2328"));
+    const QString canvasHex = sw.value(0, fallbackPal.canvasHex);
+    const QString textHex = sw.value(4, fallbackPal.textHex);
     this->setStyleSheet(QStringLiteral(
         "QPlainTextEdit, QPlainTextEdit QWidget { background-color: %3; color: %4; border: none; "
         "font-family: '%2', 'JetBrains Mono', 'Fira Code', 'Monospace', monospace; font-size: %1pt; }"

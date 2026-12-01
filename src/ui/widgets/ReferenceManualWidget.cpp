@@ -122,16 +122,14 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent)
 DocsetViewerWidget::~DocsetViewerWidget() = default;
 
 void DocsetViewerWidget::reloadStyle() {
-    auto& tm = gridlock::core::ThemeManager::instance();
-    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     if (m_resultsList) {
-        const QString selText = pal.isDark ? QStringLiteral("#ffffff") : QStringLiteral("#ffffff");
         m_resultsList->setStyleSheet(QStringLiteral(
             "QListWidget#docsetResultsList { background-color: %1; color: %2; border: none; "
-            "border-right: 1px solid %3; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
+            "border-right: 1px solid %3; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }"
             "QListWidget#docsetResultsList::item { padding: 3px 8px; min-height: 20px; }"
             "QListWidget#docsetResultsList::item:selected { background-color: %4; color: %5; }")
-                                         .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, selText));
+                                         .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex));
     }
     if (m_textBrowser) {
         m_textBrowser->setStyleSheet(QStringLiteral(
@@ -456,20 +454,18 @@ void ManPageViewerWidget::onProcessFinished(int exitCode,
             m_textBrowser->setHtml(fallbackHtml);
             return;
         }
+        const auto errPal = gridlock::core::ThemeManager::activePalette();
         const QString errorOutput = m_process->readAllStandardError();
         m_textBrowser->setHtml(
-            "<div style='color: #e06c75;'><h2>Error loading man page.</h2><p>" +
-            errorOutput.toHtmlEscaped() + "</p></div>");
+            QStringLiteral("<div style='color: %1;'><h2>Error loading man page.</h2><p>%2</p></div>")
+                .arg(errPal.errorHex, errorOutput.toHtmlEscaped()));
         return;
     }
 
     QString htmlOutput = m_process->readAllStandardOutput();
 
     // Theme-aware stylesheet customized for groff/mandoc HTML output.
-    auto& tm = gridlock::core::ThemeManager::instance();
-    const auto pal = tm.paletteForTheme(tm.activeThemeId());
-    const QString headingColor = pal.isDark ? QStringLiteral("#61afef") : QStringLiteral("#0550ae");
-    const QString strongColor = pal.isDark ? QStringLiteral("#e5c07b") : QStringLiteral("#9a6700");
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     const QString customCss = QStringLiteral(
         "<style>"
         "body { background-color: %1; color: %2; font-family: sans-serif; padding: 12px 16px; }"
@@ -478,7 +474,7 @@ void ManPageViewerWidget::onProcessFinished(int exitCode,
         "pre, code, tt { background-color: %5; border-left: 3px solid %4; font-family: 'JetBrains Mono', monospace; padding: 6px; display: block; margin: 8px 0; white-space: pre-wrap; }"
         "b, strong { color: %6; }"
         "</style>")
-                                  .arg(pal.canvasHex, pal.textHex, headingColor, pal.accentHex, pal.headerHex, strongColor);
+                                  .arg(pal.canvasHex, pal.textHex, pal.infoHex, pal.accentHex, pal.headerHex, pal.warningHex);
 
     // Inject stylesheet into <head> or prepend.
     if (htmlOutput.contains("</head>")) {
@@ -625,10 +621,10 @@ void ReferenceManualWidget::reloadStyle() {
     if (m_headerBar) {
         m_headerBar->setStyleSheet(QStringLiteral(
             "#refManualHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#refManualHeaderBar QLabel { color: %3; font-size: 10px; font-weight: 600; }"
+            "#refManualHeaderBar QLabel { color: %3; font-size: 8pt; font-weight: 600; }"
             "#refManualHeaderBar QPushButton { min-height: 18px; max-height: 20px; padding: 1px 8px; "
             "background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600; }"
+            "font-family: 'JetBrains Mono', monospace; font-size: 8pt; font-weight: 600; }"
             "#refManualHeaderBar QPushButton:hover { background-color: %2; border: 1px solid %5; color: %3; }"
             "#refManualHeaderBar QPushButton:checked { background-color: %4; border: 1px solid %5; color: %5; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));

@@ -208,26 +208,25 @@ void GdbConsoleWidget::reloadStyle() {
     if (m_headerBar) {
         m_headerBar->setStyleSheet(QStringLiteral(
             "#gdbConsoleHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#gdbConsoleHeaderBar QLabel { color: %3; font-size: 10px; font-weight: 700; }")
+            "#gdbConsoleHeaderBar QLabel { color: %3; font-size: 8pt; font-weight: 700; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex));
     }
     if (m_consoleEdit) {
         m_consoleEdit->setStyleSheet(QStringLiteral(
             "QPlainTextEdit#gdbConsoleViewport { background-color: %1; color: %2; border: none; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; }")
+            "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 4px 6px; }")
                                          .arg(pal.canvasHex, pal.textHex));
     }
     if (m_reverseSearchLabel) {
-        const QString searchFg = pal.isDark ? QStringLiteral("#e5c07b") : QStringLiteral("#9a6700");
         m_reverseSearchLabel->setStyleSheet(QStringLiteral(
             "QLabel#gdbReverseSearchStrip { background-color: %1; color: %2; border-top: 1px solid %3; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 8px; }")
-                                                .arg(pal.headerHex, searchFg, pal.borderHex));
+            "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 2px 8px; }")
+                                                .arg(pal.headerHex, pal.warningHex, pal.borderHex));
     }
     if (m_completionPopup) {
         m_completionPopup->setStyleSheet(QStringLiteral(
             "QListWidget#GdbCompletionPopup { background-color: %1; color: %2; border: 1px solid %3; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 11px; }")
+            "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }")
                                              .arg(pal.headerHex, pal.textHex, pal.accentHex));
     }
     if (m_promptBar) {
@@ -237,7 +236,7 @@ void GdbConsoleWidget::reloadStyle() {
     }
     if (m_promptLabel) {
         m_promptLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;")
+            "color: %1; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; font-weight: 700;")
                                          .arg(pal.accentHex));
     }
 }

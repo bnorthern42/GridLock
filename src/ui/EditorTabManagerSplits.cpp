@@ -64,13 +64,13 @@ void EditorTabManager::setFocusedPaneInternal(SplitPane pane, bool emitSignal) {
 }
 
 void EditorTabManager::updateSplitFocusStyles() {
-    auto& tm = core::managers::ThemeManager::instance();
-    const auto pal = tm.paletteForTheme(tm.activeThemeId());
-    const QString accentHex = pal.accentHex.isEmpty() ? QStringLiteral("#4da3ff") : pal.accentHex;
-    const QString borderHex = pal.borderHex.isEmpty() ? QStringLiteral("#3a404c") : pal.borderHex;
-    const QString surfaceHex = pal.canvasHex.isEmpty() ? QStringLiteral("#1c2028") : pal.canvasHex;
-    const QString bgHex = pal.headerHex.isEmpty() ? QStringLiteral("#151820") : pal.headerHex;
-    const QString textHex = pal.textHex.isEmpty() ? QStringLiteral("#e5e9f0") : pal.textHex;
+    const auto pal = core::managers::ThemeManager::activePalette();
+    const auto fallbackPal = core::managers::ThemeManager::paletteForTheme(QStringLiteral("gridlock_slate"));
+    const QString accentHex = pal.accentHex.isEmpty() ? fallbackPal.accentHex : pal.accentHex;
+    const QString borderHex = pal.borderHex.isEmpty() ? fallbackPal.borderHex : pal.borderHex;
+    const QString surfaceHex = pal.canvasHex.isEmpty() ? fallbackPal.canvasHex : pal.canvasHex;
+    const QString bgHex = pal.headerHex.isEmpty() ? fallbackPal.headerHex : pal.headerHex;
+    const QString textHex = pal.textHex.isEmpty() ? fallbackPal.textHex : pal.textHex;
 
     QColor mutedText(textHex);
     mutedText.setAlpha(155);

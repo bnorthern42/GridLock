@@ -107,8 +107,8 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   header->setStyleSheet(QStringLiteral(
       "#customDockHeader { background: %1; border-bottom: 1px solid %2; } "
-      "#customDockHeader QLabel { color: %3; font-size: 12px; font-weight: 700; padding-left: 6px; } "
-      "#dockFloatBtn, #dockCloseBtn { background: transparent; color: %3; border: none; font-size: 12px; "
+      "#customDockHeader QLabel { color: %3; font-size: 9pt; font-weight: 700; padding-left: 6px; } "
+      "#dockFloatBtn, #dockCloseBtn { background: transparent; color: %3; border: none; font-size: 9pt; "
       "font-weight: 700; min-width: 20px; max-width: 20px; min-height: 20px; max-height: 20px; } "
       "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex));

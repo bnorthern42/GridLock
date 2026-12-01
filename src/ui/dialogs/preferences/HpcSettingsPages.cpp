@@ -56,7 +56,8 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
         titleLbl->setObjectName(QStringLiteral("heading"));
         cardLayout->addWidget(titleLbl);
 
-        auto* subLbl = new QLabel(QStringLiteral("<small style='color:#888;'>%1</small>").arg(subtitle), card);
+        const auto subPal = gridlock::core::ThemeManager::activePalette();
+        auto* subLbl = new QLabel(QStringLiteral("<small style='color:%1;'>%2</small>").arg(subPal.mutedTextHex, subtitle), card);
         subLbl->setWordWrap(true);
         cardLayout->addWidget(subLbl);
 
@@ -103,8 +104,10 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     hostsRow->addWidget(browseBtn);
     hostsCol->addLayout(hostsRow);
 
+    const auto hpcPal = gridlock::core::ThemeManager::activePalette();
     auto* hostsHint = new QLabel(
-        tr("<small style='color:#888;'>Optional hostfile override passed to mpirun via --hostfile.</small>"),
+        tr("<small style='color:%1;'>Optional hostfile override passed to mpirun via --hostfile.</small>")
+            .arg(hpcPal.mutedTextHex),
         hostsContainer);
     hostsHint->setWordWrap(true);
     hostsCol->addWidget(hostsHint);
@@ -145,7 +148,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
 
     m_portValidationLabel = new QLabel(this);
     m_portValidationLabel->setObjectName(QStringLiteral("baseGdbserverPortValidationLabel"));
-    m_portValidationLabel->setStyleSheet(QStringLiteral("color: #e06c75; font-weight: bold;"));
+    m_portValidationLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(hpcPal.errorHex));
     m_portValidationLabel->setWordWrap(true);
     m_portValidationLabel->setVisible(false);
     remoteForm->addRow(QString(), m_portValidationLabel);
@@ -178,7 +181,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
 
     m_slurmWarningLabel = new QLabel(tr("Experimental, untested, not responsible for breakage"), slurmOptInWidget);
     m_slurmWarningLabel->setObjectName(QStringLiteral("slurmExperimentalWarningLabel"));
-    m_slurmWarningLabel->setStyleSheet(QStringLiteral("color: #ff4d4f; font-weight: bold;"));
+    m_slurmWarningLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(hpcPal.errorHex));
     m_slurmWarningLabel->setContentsMargins(0, 0, 0, 0);
     m_slurmWarningLabel->setWordWrap(true);
     slurmOptInLayout->addWidget(m_slurmWarningLabel);
@@ -196,7 +199,9 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     remoteForm->addRow(tr("Slurm Integration:"), slurmOptInWidget);
 
     auto* footerNote = new QLabel(
-        tr("<small style='color:#888;'>Changes are applied on the <b>next</b> debug session launch.</small>"), this);
+        tr("<small style='color:%1;'>Changes are applied on the <b>next</b> debug session launch.</small>")
+            .arg(hpcPal.mutedTextHex),
+        this);
     footerNote->setWordWrap(true);
     root->addWidget(footerNote);
     root->addStretch(1);

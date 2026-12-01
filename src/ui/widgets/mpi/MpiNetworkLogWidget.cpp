@@ -278,11 +278,10 @@ void MpiNetworkLogWidget::clear() {
  * @param isError True to style the row with alert red foreground accents.
  */
 QColor MpiNetworkLogWidget::foregroundForColumn(int col, bool isError) const {
-    auto& tm = gridlock::core::ThemeManager::instance();
-    const auto pal = tm.paletteForTheme(tm.activeThemeId());
-    if (isError) return QColor(pal.isDark ? QStringLiteral("#e06c75") : QStringLiteral("#b42318"));
-    if (col == 3) return QColor(pal.isDark ? QStringLiteral("#61afef") : QStringLiteral("#0550ae"));
-    if (col == 1 || col == 2) return QColor(pal.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#0f766e"));
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    if (isError) return QColor(pal.errorHex);
+    if (col == 3) return QColor(pal.infoHex);
+    if (col == 1 || col == 2) return QColor(pal.successHex);
     return QColor(pal.textHex);
 }
 

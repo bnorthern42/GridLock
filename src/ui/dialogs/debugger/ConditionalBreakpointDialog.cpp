@@ -591,33 +591,32 @@ void ConditionalBreakpointDialog::reloadStyle() {
     const QColor accent(pal.accentHex);
     const QColor header(pal.headerHex);
     const QString titleHex = pal.isDark ? QColor(pal.textHex).lighter(110).name() : pal.textHex;
-    const QString inputBg = pal.isDark ? pal.canvasHex : QStringLiteral("#ffffff");
+    const QString inputBg = pal.isDark ? pal.canvasHex : pal.inputHex;
     const QString selBg = pal.isDark ? accent.darker(170).name() : accent.lighter(175).name();
     const QString btnHover = pal.isDark ? header.lighter(125).name() : header.darker(106).name();
-    const QString dangerHex = pal.isDark ? QStringLiteral("#e06c75") : QStringLiteral("#cf222e");
-    const QString dangerHover = pal.isDark ? QStringLiteral("rgba(224, 108, 117, 0.14)")
-                                           : QStringLiteral("rgba(207, 34, 46, 0.10)");
-    const QString doneFg = (accent.lightness() < 165) ? QStringLiteral("#ffffff") : QStringLiteral("#16181d");
+    const QString dangerHex = pal.errorHex;
+    const QString dangerHover = pal.errorBgHex;
+    const QString doneFg = pal.accentTextHex;
     const QString doneHover = pal.isDark ? accent.lighter(112).name() : accent.darker(110).name();
 
     setStyleSheet(QStringLiteral(
-        "QLabel { color: %1; background: transparent; font-size: 11px; }\n"
-        "QLabel#breakpointPopoverTitle { color: %2; font-size: 12px; font-weight: 700; }\n"
-        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: 11px; spacing: 5px; }\n"
+        "QLabel { color: %1; background: transparent; font-size: 8.5pt; }\n"
+        "QLabel#breakpointPopoverTitle { color: %2; font-size: 9pt; font-weight: 700; }\n"
+        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: 8.5pt; spacing: 5px; }\n"
         "QCheckBox::indicator, QRadioButton::indicator { width: 13px; height: 13px; }\n"
         "QLineEdit, QSpinBox { background: %3; color: %1; border: 1px solid %4; "
         "border-radius: 4px; padding: 1px 6px; min-height: 24px; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 11px; }\n"
+        "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }\n"
         "QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus { border: 1px solid %5; }\n"
         "QPlainTextEdit { background: %3; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 3px 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; }\n"
+        "border-radius: 4px; padding: 3px 6px; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }\n"
         "QComboBox { background: %3; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 1px 6px; min-height: 24px; font-size: 11px; }\n"
+        "border-radius: 4px; padding: 1px 6px; min-height: 24px; font-size: 8.5pt; }\n"
         "QComboBox:hover { border-color: %5; }\n"
         "QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; "
         "selection-background-color: %6; }\n"
         "QPushButton { background: %7; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 2px 10px; min-height: 24px; font-size: 11px; }\n"
+        "border-radius: 4px; padding: 2px 10px; min-height: 24px; font-size: 8.5pt; }\n"
         "QPushButton:hover { background: %8; border-color: %5; }\n"
         "QPushButton#removeBreakpointBtn { background: transparent; color: %9; border: 1px solid transparent; "
         "padding: 2px 6px; font-weight: 600; }\n"

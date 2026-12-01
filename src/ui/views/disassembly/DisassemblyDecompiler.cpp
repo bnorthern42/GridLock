@@ -74,7 +74,7 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   decompFooter->setStyleSheet(QStringLiteral(
       "background: %1; border-top: 1px solid %2; "
-      "font-family: 'JetBrains Mono', monospace; font-size: 10px; color: %3;")
+      "font-family: 'JetBrains Mono', monospace; font-size: 8pt; color: %3;")
       .arg(pal.headerHex, pal.borderHex, pal.textHex));
   auto* footerLayout = new QHBoxLayout(decompFooter);
   footerLayout->setContentsMargins(6, 1, 6, 1);

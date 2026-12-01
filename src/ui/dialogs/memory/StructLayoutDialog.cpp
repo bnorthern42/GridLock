@@ -213,8 +213,8 @@ void StructLayoutDialog::reloadStyle() {
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
     setStyleSheet(QStringLiteral(
         "QDialog#StructLayoutDialog { background-color: %1; color: %2; }"
-        "QLabel#structLayoutSummaryLabel { color: %2; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; background: %3; border: 1px solid %4; border-radius: 3px; }"
-        "QPlainTextEdit#structLayoutPackedPreview { background-color: %1; color: %2; border: 1px solid %4; font-family: 'JetBrains Mono', monospace; font-size: 11px; }")
+        "QLabel#structLayoutSummaryLabel { color: %2; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 4px 6px; background: %3; border: 1px solid %4; border-radius: 3px; }"
+        "QPlainTextEdit#structLayoutPackedPreview { background-color: %1; color: %2; border: 1px solid %4; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }")
                       .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex));
     if (m_report.isValid()) displayReport(m_report);
 }

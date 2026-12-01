@@ -45,6 +45,7 @@
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/DocsetManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/models/VariableTreeModel.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
@@ -152,11 +153,13 @@ void MainWindow::harmonizeBottomConsoleTabs() {
 
     // 9. Populate the 36px left vertical tool-window icon rail (#bottomToolWindowRail) with 4 linked tool groups.
     if (m_bottomToolRail && !m_bottomToolRail->layout()) {
+        const auto pal = core::ThemeManager::activePalette();
         m_bottomToolRail->setStyleSheet(QStringLiteral(
-            "#bottomToolWindowRail { background: #181a1f; border-right: 1px solid #252932; }"
-            "#bottomToolWindowRail QToolButton { background: transparent; color: #9da5b4; border: 1px solid transparent; border-radius: 4px; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; padding: 2px; margin: 0px; }"
-            "#bottomToolWindowRail QToolButton:hover { background: #21252b; color: #ffffff; border: 1px solid #323844; }"
-            "#bottomToolWindowRail QToolButton:checked { background: #21252b; color: #61afef; border: 1px solid #528bff; border-left: 2px solid #528bff; }"));
+            "#bottomToolWindowRail { background: %1; border-right: 1px solid %2; }"
+            "#bottomToolWindowRail QToolButton { background: transparent; color: %3; border: 1px solid transparent; border-radius: 4px; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; padding: 2px; margin: 0px; }"
+            "#bottomToolWindowRail QToolButton:hover { background: %4; color: %5; border: 1px solid %2; }"
+            "#bottomToolWindowRail QToolButton:checked { background: %4; color: %6; border: 1px solid %6; border-left: 2px solid %6; }")
+                .arg(pal.headerHex, pal.borderHex, pal.mutedTextHex, pal.canvasHex, pal.textHex, pal.accentHex));
         auto* railLayout = new QVBoxLayout(m_bottomToolRail);
         railLayout->setContentsMargins(3, 4, 3, 4); railLayout->setSpacing(4);
 

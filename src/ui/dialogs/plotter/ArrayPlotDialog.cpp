@@ -25,6 +25,7 @@
 #include "../../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../../core/hpc/IBackendCoordinator.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 namespace gridlock::ui {
 
@@ -70,8 +71,9 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_completer->setCaseSensitivity(Qt::CaseInsensitive);
     m_completer->setFilterMode(Qt::MatchContains);
     if (auto* pop = m_completer->popup()) {
+        const auto pal = core::ThemeManager::activePalette();
         pop->setObjectName(QStringLiteral("arrayPlotCompleterPopup"));
-        pop->setStyleSheet(QStringLiteral("QAbstractItemView { background-color: #1e222a; color: #e5e9f0; selection-background-color: #3b82f6; selection-color: #ffffff; border: 1px solid #3b4252; padding: 2px; font-size: 12px; }"));
+        pop->setStyleSheet(QStringLiteral("QAbstractItemView { background-color: %1; color: %2; selection-background-color: %3; selection-color: %4; border: 1px solid %5; padding: 2px; font-size: 9pt; }").arg(pal.headerHex, pal.textHex, pal.accentHex, pal.accentTextHex, pal.borderHex));
     }
     m_exprEdit->setCompleter(m_completer);
 
@@ -229,9 +231,10 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_statsLabel->setObjectName(QStringLiteral("arrayPlotStatsLabel"));
     m_languageBadge = new QLabel(gridlock::sourceLanguageLabel(m_activeLanguage), this);
     m_languageBadge->setObjectName(QStringLiteral("arrayPlotLanguageBadge"));
+    const auto badgePal = core::ThemeManager::activePalette();
     m_languageBadge->setStyleSheet(QStringLiteral(
         "QLabel#arrayPlotLanguageBadge { padding: 1px 6px; border-radius: 3px; font-weight: 600; "
-        "background-color: rgba(56, 189, 248, 0.16); color: #38bdf8; }"));
+        "background-color: %1; color: %2; }").arg(badgePal.selectionBgHex, badgePal.infoHex));
     m_hoverLabel = new QLabel(QStringLiteral("Drag: zoom | Dbl-click: reset | Hover: inspect"), this);
     m_hoverLabel->setObjectName(QStringLiteral("arrayPlotHoverLabel"));
     m_statsLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);

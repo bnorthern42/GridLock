@@ -5,6 +5,7 @@
 
 #include "KeybindingsSettingsPage.hpp"
 #include "../../../core/managers/ShortcutManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <QCoreApplication>
 #include <QHBoxLayout>
@@ -52,7 +53,9 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     m_conflictLabel = new QLabel(this);
     m_conflictLabel->setObjectName(QStringLiteral("keybindingsConflictLabel"));
     m_conflictLabel->setWordWrap(true);
-    m_conflictLabel->setStyleSheet(QStringLiteral("QLabel { color: #d97706; font-weight: 600; padding: 2px 4px; }"));
+    m_conflictLabel->setStyleSheet(
+        QStringLiteral("QLabel { color: %1; font-weight: 600; padding: 2px 4px; }")
+            .arg(core::ThemeManager::activePalette().warningHex));
     m_conflictLabel->setVisible(false);
     layout->addWidget(m_conflictLabel);
 

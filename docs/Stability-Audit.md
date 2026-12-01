@@ -2,7 +2,7 @@
 
 **Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **11 Completed (`[x]`) | 12 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical completed, `6` Warning + `3` Opportunity = `9` open; plus `2/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **12 Completed (`[x]`) | 11 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `1` Warning = `5` completed, `5` Warning + `3` Opportunity = `8` open; plus `3/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
 
 ---
 
@@ -13,8 +13,8 @@
 | **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
 | **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
 | **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical (completed), `6` Warning, and `3` Opportunity UI/UX & accessibility findings | 4 | 9 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **11** | **12** | |
+| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `1` Warning (completed), `5` Warning, and `3` Opportunity UI/UX & accessibility findings | 5 | 8 | Critical |
+| **Total** | **v0.11.0 Actionable Audit Plan** | **12** | **11** | |
 
 ---
 
@@ -96,16 +96,16 @@
   - **Evidence:** `docs/screenshots/workspace_overview.png`, `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Retained the default `Rank 0 (Master)` item whenever `onProcessCountChanged()` receives `count <= 0`, added `VariablesDockWidget::reloadStyle()` wired to `ThemeManager::themeModeChanged` and `propagateThemeToAllWidgets()`, and applied explicit theme palette colors and `AdjustToContents` sizing.
 
-### 4.2 Warning Findings (`6` Open)
+### 4.2 Warning Findings (`1` Completed | `5` Open)
 
 - [ ] **`PROJECT / SYMBOL` dock title truncation in Light Themes**:
   - **Target Paths:** `src/ui/mainwindow/MainWindowDocks.cpp`, `src/ui/widgets/explorer/ProjectExplorerWidget.cpp`.
   - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Tighten dock title-bar spacing or use a concise `PROJECT` label / `fontMetrics()` minimum width.
 
-- [ ] **Hardcoded pixel font sizes (`136` `font-size: *px` vs `7` `pt`) & `797` raw `#hex` literals across `src/ui/`**:
-  - **Target Paths:** `src/ui/**/*.cpp`, `src/core/managers/ThemePalettes.cpp`.
-  - **Remediation:** Migrate inline QSS font sizes to `pt` for OS font-scale accessibility and route widget colors through `ThemeManager::paletteForTheme()`.
+- [x] **Hardcoded pixel font sizes (`136` `font-size: *px` vs `7` `pt`) & `797` raw `#hex` literals across `src/ui/`**:
+  - **Target Paths:** `src/ui/**/*.{hpp,cpp}`, `src/core/managers/ThemeManager.{hpp,cpp}`, `src/core/managers/ThemePalettes.cpp`.
+  - **Remediation:** Migrated all inline QSS and workstation stylesheet overlay font sizes across `src/ui/` and `ThemePalettes.cpp` from `px` to OS-scalable `pt` units (`0` remaining `font-size: *px` rules in `src/ui/`), extended `ThemeManager::ThemePalette` with semantic surface/status/contrast tokens, and routed all inline widget QSS `#hex` colors across `src/ui/` through `ThemeManager::paletteForTheme()`.
 
 - [ ] **CFG minimap overlap on bottom-right basic block in `DisassemblyView`**:
   - **Target Paths:** `src/ui/views/disassembly/DisassemblyAnalysis.cpp`, `src/ui/views/disassembly/DisassemblyView.cpp`.
@@ -143,8 +143,8 @@
 ### 4.4 Desktop Accessibility & UX Checklist (`qt-ui-design` §5)
 
 - [x] **Motion:** No excessive (`> 400 ms`) animations; reduced-motion toggle tracked as an Opportunity item above.
-- [ ] **Typography:** `136` hardcoded `px` font rules bypass OS Large Font scaling; some secondary badges use `10px`.
+- [x] **Typography:** Migrated all inline QSS and workstation overlay font sizes across `src/ui/` and `ThemePalettes.cpp` from hardcoded `px` rules to OS-scalable `pt` units (`0` `px` QSS font rules remaining in `src/ui/`).
 - [ ] **Keyboard:** Mostly strong (shortcuts, Search Everywhere, Esc closes modals/popovers), but `7` `Qt::NoFocus` controls and missing `:focus` rings remain.
-- [ ] **Colour:** Critical light-theme inline ghost and `MpiDiagnosticsWidget` contrast/clipping findings are resolved; `797` raw `#hex` literals remain outside `ThemePalettes.cpp`.
+- [ ] **Colour:** Critical light-theme inline ghost, `MpiDiagnosticsWidget` contrast/clipping, and all inline widget QSS `#hex` literals across `src/ui/` are resolved via `ThemeManager::paletteForTheme()`; custom `QPainter` canvas and syntax-highlighter `QColor` literals remain to be reviewed in Section 3.
 - [ ] **Localisation:** `ArrayPlotDialog` Row 3 clipping is resolved; `12` `setFixedWidth()` calls remain to be audited for 30-40% translation expansion.
 - [x] **AI features:** N/A (GridLock has no in-app generative AI UI).

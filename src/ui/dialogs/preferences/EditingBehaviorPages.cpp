@@ -168,7 +168,7 @@ BehaviorSettingsPage::BehaviorSettingsPage(QWidget* parent)
     form->addRow(tr("Status Bar Resource Format:"), telemetryFormatCombo);
 
     addFormNote(this, form,
-                tr("<small style='color:#888;'>MPI executor and rank settings are "
+                tr("<small>MPI executor and rank settings are "
                    "in the <b>Debugger</b> category.</small>"));
 
     loadFromSettings();

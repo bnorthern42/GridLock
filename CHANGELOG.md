@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `ThemeManager::isLightTheme(themeId)` and `ThemeManager::availableThemeMetadata()` with automated WCAG 2.2 AA (`>= 4.5:1`) contrast verification for primary text, inline variable ghost annotations, and `MpiDiagnosticsWidget` rows in both light and dark modes.
 
 ### Changed
+- **Scalable `pt` QSS Typography & Centralized `ThemeManager` Palette Routing (`ThemeManager.{hpp,cpp}`, `ThemePalettes.cpp`, `src/ui/**/*.{hpp,cpp}`)**:
+  - Migrated inline QSS and workstation stylesheet overlay font sizes across `src/ui/` and `ThemePalettes.cpp` from fixed `px` rules to OS-scalable `pt` units so High-DPI displays and OS Large Font accessibility settings scale uniformly.
+  - Extended `ThemeManager::ThemePalette` with semantic surface, input, hover, selection, muted/disabled text, status (`success`, `warning`, `error`, `info`), alternating-row, and contrast-foreground tokens (`ThemeManager::activePalette()`), routing inline widget QSS colors across dialogs, docks, views, widgets, and `MainWindow` chrome through `ThemeManager::paletteForTheme()`.
 - **Domain-Partitioned UI Views, Widgets, & Automation Layout (`meson.build`, `src/ui/views/`, `src/ui/widgets/`, `src/ui/dialogs/tutorial/`, `src/automation/`)**:
   - Partitioned `src/ui/views/` (`editor/`, `disassembly/`, `memory/`, `mpi/`) and `src/ui/widgets/` (`mpi/`, `console/`, `explorer/`) by feature domain, moved `TutorialDialog` into `src/ui/dialogs/tutorial/`, and renamed `src/backend/` to `src/automation/` with updated module `README.md` indexes.
 - **Scoped `enum class` Vocabularies (`RankState.hpp`, `ThemeManager.{hpp,cpp}`, `MainWindowPerspectives.cpp`, `SourceCodeTypes.hpp`, `HpcConsoleWidget.{hpp,cpp}`, `MpiDiagnosticsWidget.{hpp,cpp}`)**:

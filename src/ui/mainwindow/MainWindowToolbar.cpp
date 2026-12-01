@@ -182,13 +182,13 @@ void MainWindow::setupToolbar() {
       QStringLiteral("Launch Options: Program Arguments (--args), Working Directory, and Entry Breakpoint"));
   auto* launchOptMenu = new QMenu(m_launchOptionsBtn);
   launchOptMenu->setObjectName(QStringLiteral("toolbarLaunchOptionsMenu"));
+  const auto lpPal = core::ThemeManager::activePalette();
   auto* launchPanel = new QWidget(launchOptMenu);
   launchPanel->setMinimumWidth(320);
   launchPanel->setStyleSheet(QStringLiteral(
-      "QWidget { background: #1e222a; color: #d7dae0; }"
-      "QLineEdit { background: #15181e; color: #e5e9f0; border: 1px solid #353b45; border-radius: 3px; padding: 2px 6px; min-height: 22px; }"
-      "QPushButton { background: #282c34; color: #d7dae0; border: 1px solid #3b4048; border-radius: 3px; padding: 2px 8px; min-height: 22px; }"
-      "QCheckBox { spacing: 6px; }"));
+      "QWidget { background: %1; color: %2; } QLineEdit { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; min-height: 22px; }"
+      "QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; min-height: 22px; } QCheckBox { spacing: 6px; }")
+                                 .arg(lpPal.headerHex, lpPal.textHex, lpPal.inputHex, lpPal.borderHex, lpPal.surfaceHex));
   auto* lpForm = new QFormLayout(launchPanel);
   lpForm->setContentsMargins(10, 8, 10, 8);
   lpForm->setSpacing(6);
@@ -409,7 +409,7 @@ void MainWindow::setupToolbar() {
   m_seekBar = new QLineEdit(toolbar);
   m_seekBar->setObjectName("cutterSeekBar");
   m_seekBar->setPlaceholderText(QStringLiteral("Search Everywhere (Double Shift / Ctrl+P)"));
-  m_seekBar->setToolTip(QStringLiteral("Search Everywhere (Double Shift / Ctrl+P) — or Go to Address / Symbol (Ctrl+G)"));
+  m_seekBar->setToolTip(QStringLiteral("Search Everywhere (Double Shift / Ctrl+P) - or Go to Address / Symbol (Ctrl+G)"));
   m_seekBar->setFixedHeight(26); m_seekBar->setFixedWidth(40);
   m_seekBarTbAct = wrapToolbarWidget(m_seekBar, QStringLiteral("actionToolbarSeekBar"));
   m_seekBarTbAct->setVisible(false);
@@ -417,9 +417,11 @@ void MainWindow::setupToolbar() {
 
   // Mount one-click Workspace Perspective Switcher (SOURCE | DEBUG | BINARY | MPI) before initial toolbar build.
   const QString pStyle = QStringLiteral(
-      "QPushButton { background: #1e222a; color: #9da5b4; border: 1px solid #2c313a; border-radius: 2px; padding: 0px 3px; margin: 0px; min-width: 0px; font-size: 10px; font-weight: 700; min-height: 20px; max-height: 20px; }"
-      " QPushButton:hover { background: #282c34; color: #fff; border-color: #528bff; }"
-      " QPushButton:checked { background: #2c313c; color: #61afef; border: 1px solid #528bff; }");
+      "QPushButton { background: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 0px 3px; margin: 0px; min-width: 0px; font-size: 7.5pt; font-weight: 700; min-height: 20px; max-height: 20px; }"
+      " QPushButton:hover { background: %4; color: %5; border-color: %6; }"
+      " QPushButton:checked { background: %6; color: %7; border: 1px solid %6; }")
+                             .arg(lpPal.headerHex, lpPal.mutedTextHex, lpPal.borderHex, lpPal.hoverHex,
+                                  lpPal.textHex, lpPal.accentHex, lpPal.accentTextHex);
   auto makePerspBtn = [&](const QString& label, const QString& obj, const QString& persp, const QString& tip, bool chk) {
     auto* b = new QPushButton(label, toolbar);
     b->setObjectName(obj); b->setCheckable(true); b->setChecked(chk); b->setToolTip(tip); b->setStyleSheet(pStyle);

@@ -140,11 +140,14 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
         m_searchEdit->setPlaceholderText(tr("Search HPC & system packages (e.g. openmpi, gdb, hypre, fftw, cmake)..."));
     }
 
+    const auto modePal = gridlock::core::ThemeManager::activePalette();
     const QString modeBtnQss = QStringLiteral(
-        "QPushButton { background: #1e222a; color: #9da5b4; border: 1px solid #323844; "
-        "border-radius: 2px; padding: 1px 8px; font-size: 10px; font-weight: 700; min-height: 20px; max-height: 22px; }"
-        "QPushButton:hover { background: #282c34; color: #ffffff; border-color: #528bff; }"
-        "QPushButton:checked { background: #264f78; color: #ffffff; border: 1px solid #528bff; }");
+        "QPushButton { background: %1; color: %2; border: 1px solid %3; "
+        "border-radius: 2px; padding: 1px 8px; font-size: 8pt; font-weight: 700; min-height: 20px; max-height: 22px; }"
+        "QPushButton:hover { background: %4; color: %5; border-color: %6; }"
+        "QPushButton:checked { background: %7; color: %8; border: 1px solid %6; }")
+                                   .arg(modePal.headerHex, modePal.mutedTextHex, modePal.borderHex, modePal.hoverHex,
+                                        modePal.textHex, modePal.accentHex, modePal.selectionBgHex, modePal.selectionTextHex);
 
     auto makeModeBtn = [&](const QString& text, const QString& objName, PackageViewMode mode, bool checked) {
         auto* btn = new QPushButton(text, this);

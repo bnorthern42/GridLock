@@ -108,18 +108,14 @@ PluginUpdateTarget makeUpdateTarget(const LoadedPluginInfo& info) {
 
 void applyPrimaryAccentButtonStyle(QPushButton* btn) {
   if (!btn) return;
-  auto& tm = gridlock::core::managers::ThemeManager::instance();
-  const auto pal = gridlock::core::managers::ThemeManager::paletteForTheme(tm.activeThemeId());
-  const QString fgHex =
-      (QColor(pal.accentHex).lightness() < 165) ? QStringLiteral("#ffffff") : QStringLiteral("#16181d");
-  const QString mutedFg = pal.isDark ? QStringLiteral("#6b7280") : QStringLiteral("#9ca3af");
+  const auto pal = gridlock::core::managers::ThemeManager::activePalette();
   btn->setStyleSheet(QStringLiteral(
       "QPushButton { background-color: %1; color: %2; border: 1px solid %1; "
-      "font-size: 13px; font-weight: 600; text-transform: none; padding: 2px 16px; border-radius: 4px; "
+      "font-size: 10pt; font-weight: 600; text-transform: none; padding: 2px 16px; border-radius: 4px; "
       "min-height: 22px; max-height: 26px; }"
       "QPushButton:hover { background-color: %1; color: %2; border: 1px solid %3; }"
       "QPushButton:disabled { background-color: %4; color: %5; border: 1px solid %4; }")
-                         .arg(pal.accentHex, fgHex, pal.textHex, pal.headerHex, mutedFg));
+                         .arg(pal.accentHex, pal.accentTextHex, pal.textHex, pal.headerHex, pal.disabledTextHex));
 }
 
 QWidget* makeCenteredCheckboxCell(QTableWidget* parent, QCheckBox** outCheck, const QString& objName,
@@ -216,10 +212,12 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
   m_installedStatusLabel->setWordWrap(true); m_installedStatusLabel->setVisible(false);
   lay->addWidget(m_installedStatusLabel);
 
+  const auto bannerPal = gridlock::core::managers::ThemeManager::activePalette();
   m_restartBanner = new QFrame(tab);
   m_restartBanner->setObjectName(QStringLiteral("pluginRestartBanner"));
   m_restartBanner->setStyleSheet(QStringLiteral(
-      "QFrame#pluginRestartBanner { background-color: rgba(217, 119, 6, 0.16); border: 1px solid #d97706; border-radius: 5px; }"));
+      "QFrame#pluginRestartBanner { background-color: %1; border: 1px solid %2; border-radius: 5px; }")
+                                     .arg(bannerPal.warningBgHex, bannerPal.warningHex));
   auto* bannerLay = new QHBoxLayout(m_restartBanner);
   bannerLay->setContentsMargins(12, 8, 12, 8); bannerLay->setSpacing(10);
   m_restartBannerLabel = new QLabel(
@@ -253,9 +251,9 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
   m_pluginTable->setAlternatingRowColors(true); m_pluginTable->setWordWrap(false);
   m_pluginTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
   m_pluginTable->setStyleSheet(QStringLiteral(
-      "QTableWidget#pluginsTableWidget { font-size: 12px; } "
+      "QTableWidget#pluginsTableWidget { font-size: 9pt; } "
       "QTableWidget#pluginsTableWidget::item { padding: 2px 5px; } "
-      "QTableWidget#pluginsTableWidget QHeaderView::section { padding: 3px 5px; font-size: 11px; }"));
+      "QTableWidget#pluginsTableWidget QHeaderView::section { padding: 3px 5px; font-size: 8.5pt; }"));
   m_pluginTable->setMinimumHeight(240);
 
   QHeaderView* hdr = m_pluginTable->horizontalHeader();

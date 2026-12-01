@@ -34,6 +34,7 @@
 #include <QVBoxLayout>
 
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 
 namespace gridlock::ui {
@@ -84,11 +85,12 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   localLayout->setContentsMargins(8, 8, 8, 8);
   localLayout->setSpacing(8);
 
+  const auto warnPal = core::ThemeManager::activePalette();
   m_ptraceBanner = new QWidget(localPage);
   m_ptraceBanner->setObjectName(QStringLiteral("attachPtraceWarningBanner"));
-  m_ptraceBanner->setStyleSheet(QStringLiteral(
-      "QWidget#attachPtraceWarningBanner { background-color: #2d2216; border: 1px solid #d19a66; border-radius: 4px; }"
-      "QLabel { color: #e5c07b; font-size: 11px; }"));
+  m_ptraceBanner->setStyleSheet(
+      QStringLiteral("QWidget#attachPtraceWarningBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+                     "QLabel { color: %2; font-size: 8.5pt; }").arg(warnPal.warningBgHex, warnPal.warningHex));
   auto* bannerLayout = new QHBoxLayout(m_ptraceBanner);
   bannerLayout->setContentsMargins(10, 6, 10, 6);
   bannerLayout->setSpacing(8);
@@ -434,7 +436,7 @@ bool AttachProcessDialog::importRemoteTomlFile(const QString& filePath) {
   if (!ProcessScanner::parseRemoteTomlFile(filePath, &parsed, &errMsg)) {
     if (m_remoteValidationLabel) {
       m_remoteValidationLabel->setText(QStringLiteral("remote.toml error: %1").arg(errMsg));
-      m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: #e06c75; font-weight: bold;"));
+      m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(core::ThemeManager::activePalette().errorHex));
     }
     return false;
   }
@@ -448,25 +450,22 @@ bool AttachProcessDialog::importRemoteTomlFile(const QString& filePath) {
     const QString namePrefix = parsed.targetName.isEmpty() ? QStringLiteral("Imported preset") : QStringLiteral("Imported '%1'").arg(parsed.targetName);
     const QString subSuffix = parsed.pathSubstitutions.isEmpty() ? QString() : QStringLiteral(" (%1 path mapping%2)").arg(parsed.pathSubstitutions.size()).arg(parsed.pathSubstitutions.size() > 1 ? QStringLiteral("s") : QString());
     m_remoteValidationLabel->setText(QStringLiteral("%1: %2 rank endpoint(s) ready%3").arg(namePrefix).arg(specs.size()).arg(subSuffix));
-    m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: #98c379;"));
+    m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: %1;").arg(core::ThemeManager::activePalette().successHex));
   }
   return true;
 }
 
 bool AttachProcessDialog::exportRemoteTomlFile(const QString& filePath) const {
   RemoteTargetDialogState st;
-  st.targetName = m_remoteTargetName;
-  st.endpoints = remoteEndpointText();
-  st.localSymbolBinary = localSymbolBinaryText();
-  st.gdbBinary = gdbBinaryText();
-  st.extendedRemote = isExtendedRemoteProtocol();
-  st.autoConnect = m_remoteAutoConnect;
+  st.targetName = m_remoteTargetName; st.endpoints = remoteEndpointText();
+  st.localSymbolBinary = localSymbolBinaryText(); st.gdbBinary = gdbBinaryText();
+  st.extendedRemote = isExtendedRemoteProtocol(); st.autoConnect = m_remoteAutoConnect;
   st.pathSubstitutions = m_remotePathSubstitutions;
   QString errMsg;
   if (!ProcessScanner::exportRemoteTomlFile(filePath, st, &errMsg)) {
     if (m_remoteValidationLabel) {
       m_remoteValidationLabel->setText(QStringLiteral("Export error: %1").arg(errMsg));
-      m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: #e06c75; font-weight: bold;"));
+      m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(core::ThemeManager::activePalette().errorHex));
     }
     return false;
   }
@@ -488,18 +487,18 @@ QList<RemoteTargetSpec> AttachProcessDialog::selectedRemoteTargets() const {
 
 void AttachProcessDialog::updateRemoteEndpointValidation() {
   const QList<RemoteTargetSpec> specs = selectedRemoteTargets();
+  const auto pal = core::ThemeManager::activePalette();
   if (m_remoteValidationLabel) {
     if (specs.isEmpty()) {
-      m_remoteValidationLabel->setText(
-          QStringLiteral("Invalid endpoint format (expected host:port or host:start..end)"));
-      m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: #e06c75; font-weight: bold;"));
+      m_remoteValidationLabel->setText(QStringLiteral("Invalid endpoint format (expected host:port or host:start..end)"));
+      m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(pal.errorHex));
     } else {
       m_remoteValidationLabel->setText(
           QStringLiteral("Resolved %1 remote rank endpoint(s): %2%3")
               .arg(specs.size())
               .arg(specs.first().endpoint)
               .arg(specs.size() > 1 ? QStringLiteral(" .. %1").arg(specs.last().endpoint) : QString()));
-      m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: #98c379;"));
+      m_remoteValidationLabel->setStyleSheet(QStringLiteral("color: %1;").arg(pal.successHex));
     }
   }
   if (m_attachBtn) {

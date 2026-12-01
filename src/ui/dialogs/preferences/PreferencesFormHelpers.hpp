@@ -19,6 +19,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include "../../../core/managers/ThemeManager.hpp"
+
 namespace gridlock::ui::prefs_detail {
 
 /**
@@ -104,12 +106,14 @@ inline QLineEdit* addBrowsePathRow(QWidget* parent, QFormLayout* form,
 }
 
 /**
- * @brief Adds an explanatory footnote label to a form layout.
+ * @brief Adds an explanatory footnote label to a form layout routed through ThemeManager.
  */
 inline void addFormNote(QWidget* parent, QFormLayout* form, const QString& html) {
     auto* note = new QLabel(html, parent);
     note->setWordWrap(true);
     note->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    note->setStyleSheet(QStringLiteral("color: %1; font-size: 8.5pt;")
+                            .arg(gridlock::core::ThemeManager::activePalette().mutedTextHex));
     form->addRow(note);
 }
 

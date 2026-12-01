@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 
+#include <QColor>
 #include <QList>
 #include <QObject>
 #include <QStringList>
@@ -115,11 +116,38 @@ public:
         QString borderHex;
         QString accentHex;
         QString textHex;
+        QString surfaceHex;
+        QString inputHex;
+        QString hoverHex;
+        QString selectionBgHex;
+        QString selectionTextHex;
+        QString mutedTextHex;
+        QString disabledBgHex;
+        QString disabledTextHex;
+        QString successHex;
+        QString successBgHex;
+        QString warningHex;
+        QString warningBgHex;
+        QString errorHex;
+        QString errorBgHex;
+        QString infoHex;
+        QString contrastDarkTextHex;
+        QString contrastLightTextHex;
+        QString altRowHex;
+        QString accentTextHex;
         bool isDark = true;
+
+        /** @brief Returns a high-contrast foreground hex for an arbitrary background hex. */
+        QString contrastTextFor(const QString& bgHex) const {
+            return (QColor(bgHex).lightness() < 165) ? contrastLightTextHex : contrastDarkTextHex;
+        }
     };
 
     /** @brief Returns structured palette tokens for a given theme identifier. */
     static ThemePalette paletteForTheme(const QString& themeId);
+
+    /** @brief Returns structured palette tokens for the currently active workstation theme. */
+    static ThemePalette activePalette() { return paletteForTheme(instance().activeThemeId()); }
 
     /** @brief Returns the currently active compiled QSS stylesheet string. */
     QString currentStyleSheet() const { return m_currentStyleSheet; }

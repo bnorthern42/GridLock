@@ -201,39 +201,42 @@ void HpcConsoleWidget::refreshFilteredViews() {
     QFont boldFont = m_packageTable->font();
     boldFont.setBold(true);
 
-    auto makeCell = [&](const QString& text, const char* hexColor, bool bold = false) {
+    auto makeCell = [&](const QString& text, const QString& hexColor, bool bold = false) {
         auto* item = new QTableWidgetItem(text);
         item->setForeground(QBrush(QColor(hexColor)));
         if (bold) item->setFont(boldFont);
         return item;
     };
 
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     for (int r = 0; r < filtered.size(); ++r) {
         const PackageRecord& rec = filtered[r];
         const bool isInstalled = rec.status.compare(QStringLiteral("Installed"), Qt::CaseInsensitive) == 0;
         m_packageTable->setItem(r, 0, makeCell(isInstalled ? QStringLiteral("● INSTALLED") : QStringLiteral("○ AVAILABLE"),
-                                               isInstalled ? "#98c379" : "#61afef", true));
-        m_packageTable->setItem(r, 1, makeCell(rec.name, "#e5c07b", true));
-        m_packageTable->setItem(r, 2, makeCell(rec.version, "#56b6c2"));
-        m_packageTable->setItem(r, 3, makeCell(rec.arch, "#c678dd"));
-        m_packageTable->setItem(r, 4, makeCell(rec.repository, "#4ec9b0"));
-        m_packageTable->setItem(r, 5, makeCell(rec.description, "#dcdfe4"));
+                                               isInstalled ? pal.successHex : pal.infoHex, true));
+        m_packageTable->setItem(r, 1, makeCell(rec.name, pal.warningHex, true));
+        m_packageTable->setItem(r, 2, makeCell(rec.version, pal.infoHex));
+        m_packageTable->setItem(r, 3, makeCell(rec.arch, pal.accentHex));
+        m_packageTable->setItem(r, 4, makeCell(rec.repository, pal.successHex));
+        m_packageTable->setItem(r, 5, makeCell(rec.description, pal.textHex));
     }
 
-    QString html = QStringLiteral("<div style='font-family:\"JetBrains Mono\",monospace; font-size:11px; color:#d7dae0;'>");
+    QString html = QStringLiteral("<div style='font-family:\"JetBrains Mono\",monospace; font-size:8.5pt; color:%1;'>").arg(pal.textHex);
     for (const auto& rec : filtered) {
         const bool isInstalled = rec.status.compare(QStringLiteral("Installed"), Qt::CaseInsensitive) == 0;
         html += QStringLiteral(
-                    "<div style='padding:5px 8px; border-bottom:1px solid #282c34;'>"
-                    "<div><span style='color:#c678dd;'>[%1]</span> <b style='color:#e5c07b;'>%2</b> "
-                    "<span style='color:#56b6c2;'>%3</span> <span style='color:#8b949e;'>(%4)</span> "
+                    "<div style='padding:5px 8px; border-bottom:1px solid %8;'>"
+                    "<div><span style='color:%9;'>[%1]</span> <b style='color:%10;'>%2</b> "
+                    "<span style='color:%11;'>%3</span> <span style='color:%12;'>(%4)</span> "
                     "<span style='color:%5; font-weight:700;'>[%6]</span></div>"
-                    "<div style='color:#abb2bf; padding-left:14px; margin-top:2px;'>%7</div></div>")
+                    "<div style='color:%13; padding-left:14px; margin-top:2px;'>%7</div></div>")
                     .arg(rec.repository.toHtmlEscaped(), rec.name.toHtmlEscaped(),
                          rec.version.toHtmlEscaped(), rec.arch.toHtmlEscaped(),
-                         isInstalled ? QStringLiteral("#98c379") : QStringLiteral("#61afef"),
+                         isInstalled ? pal.successHex : pal.infoHex,
                          isInstalled ? QStringLiteral("INSTALLED") : QStringLiteral("AVAILABLE"),
-                         rec.description.toHtmlEscaped());
+                         rec.description.toHtmlEscaped(),
+                         pal.borderHex, pal.accentHex, pal.warningHex, pal.infoHex,
+                         pal.mutedTextHex, pal.textHex);
     }
     html += QStringLiteral("</div>");
     m_listBrowser->setHtml(html);
@@ -284,31 +287,33 @@ int HpcConsoleWidget::visiblePackageCount() const {
     return m_packageTable ? m_packageTable->rowCount() : m_visibleCount;
 }
 
-/** @brief Applies modern dark/light themed QSS to package filter combo boxes. */
+/** @brief Applies modern dark/light themed QSS to package filter combo boxes and mode buttons. */
 void HpcConsoleWidget::reloadStyle() {
-    const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
-    const QString darkQss = QStringLiteral(
-        "QComboBox#packageStatusFilterCombo, QComboBox#packageBackendCombo { background: #1e222a; color: #d7dae0; border: 1px solid #3e4451; border-radius: 4px; padding: 1px 22px 1px 8px; font-size: 11px; font-weight: 600; min-height: 20px; max-height: 22px; }"
-        "QComboBox#packageStatusFilterCombo:hover, QComboBox#packageBackendCombo:hover, QComboBox#packageStatusFilterCombo:focus, QComboBox#packageBackendCombo:focus { background: #242933; border: 1px solid #528bff; color: #ffffff; }"
-        "QComboBox#packageStatusFilterCombo::drop-down, QComboBox#packageBackendCombo::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border-left: 1px solid #2d323b; border-top-right-radius: 4px; border-bottom-right-radius: 4px; background: #181b21; }"
-        "QComboBox#packageStatusFilterCombo::drop-down:hover, QComboBox#packageBackendCombo::drop-down:hover { background: #282c34; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView, QComboBox#packageBackendCombo QAbstractItemView { background-color: #1e222a; border: 1px solid #3e4451; border-radius: 6px; padding: 4px; selection-background-color: #264f78; selection-color: #ffffff; color: #d7dae0; font-size: 11px; outline: none; }"
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QString comboQss = QStringLiteral(
+        "QComboBox#packageStatusFilterCombo, QComboBox#packageBackendCombo { background: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 1px 22px 1px 8px; font-size: 8.5pt; font-weight: 600; min-height: 20px; max-height: 22px; }"
+        "QComboBox#packageStatusFilterCombo:hover, QComboBox#packageBackendCombo:hover, QComboBox#packageStatusFilterCombo:focus, QComboBox#packageBackendCombo:focus { background: %4; border: 1px solid %5; color: %2; }"
+        "QComboBox#packageStatusFilterCombo::drop-down, QComboBox#packageBackendCombo::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border-left: 1px solid %3; border-top-right-radius: 4px; border-bottom-right-radius: 4px; background: %6; }"
+        "QComboBox#packageStatusFilterCombo::drop-down:hover, QComboBox#packageBackendCombo::drop-down:hover { background: %4; }"
+        "QComboBox#packageStatusFilterCombo QAbstractItemView, QComboBox#packageBackendCombo QAbstractItemView { background-color: %1; border: 1px solid %3; border-radius: 6px; padding: 4px; selection-background-color: %7; selection-color: %8; color: %2; font-size: 8.5pt; outline: none; }"
         "QComboBox#packageStatusFilterCombo QAbstractItemView::item, QComboBox#packageBackendCombo QAbstractItemView::item { min-height: 24px; padding: 2px 8px; border-radius: 2px; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:hover, QComboBox#packageBackendCombo QAbstractItemView::item:hover { background-color: #282c34; color: #528bff; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:selected, QComboBox#packageBackendCombo QAbstractItemView::item:selected { background-color: #264f78; color: #ffffff; }");
-    const QString lightQss = QStringLiteral(
-        "QComboBox#packageStatusFilterCombo, QComboBox#packageBackendCombo { background: #ffffff; color: #1f2328; border: 1px solid #d0d7de; border-radius: 4px; padding: 1px 22px 1px 8px; font-size: 11px; font-weight: 600; min-height: 20px; max-height: 22px; }"
-        "QComboBox#packageStatusFilterCombo:hover, QComboBox#packageBackendCombo:hover { background: #f6f8fa; border: 1px solid #0969da; color: #0969da; }"
-        "QComboBox#packageStatusFilterCombo:focus, QComboBox#packageBackendCombo:focus { background: #ffffff; border: 1px solid #0969da; color: #1f2328; }"
-        "QComboBox#packageStatusFilterCombo::drop-down, QComboBox#packageBackendCombo::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border-left: 1px solid #e1e4e8; border-top-right-radius: 4px; border-bottom-right-radius: 4px; background: #f6f8fa; }"
-        "QComboBox#packageStatusFilterCombo::drop-down:hover, QComboBox#packageBackendCombo::drop-down:hover { background: #eaeef2; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView, QComboBox#packageBackendCombo QAbstractItemView { background-color: #ffffff; border: 1px solid #d0d7de; border-radius: 6px; padding: 4px; selection-background-color: #ddf4ff; selection-color: #0969da; color: #1f2328; font-size: 11px; outline: none; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item, QComboBox#packageBackendCombo QAbstractItemView::item { min-height: 24px; padding: 2px 8px; border-radius: 2px; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:hover, QComboBox#packageBackendCombo QAbstractItemView::item:hover { background-color: #eaeef2; color: #0969da; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:selected, QComboBox#packageBackendCombo QAbstractItemView::item:selected { background-color: #ddf4ff; color: #0969da; }");
-    const QString& activeQss = isDark ? darkQss : lightQss;
-    if (m_statusFilterCombo) m_statusFilterCombo->setStyleSheet(activeQss);
-    if (m_backendCombo) m_backendCombo->setStyleSheet(activeQss);
+        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:hover, QComboBox#packageBackendCombo QAbstractItemView::item:hover { background-color: %4; color: %5; }"
+        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:selected, QComboBox#packageBackendCombo QAbstractItemView::item:selected { background-color: %7; color: %8; }")
+                                 .arg(pal.inputHex, pal.textHex, pal.borderHex, pal.hoverHex, pal.accentHex,
+                                      pal.headerHex, pal.selectionBgHex, pal.selectionTextHex);
+    if (m_statusFilterCombo) m_statusFilterCombo->setStyleSheet(comboQss);
+    if (m_backendCombo) m_backendCombo->setStyleSheet(comboQss);
+
+    const QString modeBtnQss = QStringLiteral(
+        "QPushButton { background: %1; color: %2; border: 1px solid %3; "
+        "border-radius: 2px; padding: 1px 8px; font-size: 8pt; font-weight: 700; min-height: 20px; max-height: 22px; }"
+        "QPushButton:hover { background: %4; color: %5; border-color: %6; }"
+        "QPushButton:checked { background: %7; color: %8; border: 1px solid %6; }")
+                                   .arg(pal.headerHex, pal.mutedTextHex, pal.borderHex, pal.hoverHex,
+                                        pal.textHex, pal.accentHex, pal.selectionBgHex, pal.selectionTextHex);
+    for (QPushButton* btn : {m_tableModeBtn, m_listModeBtn, m_rawModeBtn}) {
+        if (btn) btn->setStyleSheet(modeBtnQss);
+    }
 }
 
 }  // namespace gridlock::ui

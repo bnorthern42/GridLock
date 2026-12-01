@@ -561,7 +561,7 @@ void DifferentialGrid::reloadStyle() {
         "QHeaderView, QHeaderView:vertical, QHeaderView:horizontal { background-color: %1; border: none; } "
         "QHeaderView::section { background-color: %5; color: %3; padding: 2px 6px; "
         "height: 20px; min-height: 20px; max-height: 22px; border: 0px; "
-        "border-right: 1px solid %4; border-bottom: 1px solid %4; font-size: 10px; font-weight: 600; } "
+        "border-right: 1px solid %4; border-bottom: 1px solid %4; font-size: 8pt; font-weight: 600; } "
         "QTableCornerButton::section { background-color: %5; border: 0px; border-right: 1px solid %4; border-bottom: 1px solid %4; }")
         .arg(pal.canvasHex, altColor.name(), pal.textHex, pal.borderHex, pal.headerHex));
 

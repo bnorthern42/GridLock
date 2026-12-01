@@ -328,10 +328,7 @@ void CommandPaletteDialog::cycleScope(int delta) {
 }
 
 void CommandPaletteDialog::reloadStyle() {
-    const auto pal = gridlock::core::ThemeManager::paletteForTheme(gridlock::core::ThemeManager::instance().activeThemeId());
-    const QString bg = pal.isDark ? QStringLiteral("#131722") : QStringLiteral("#f8fafc"), inputBg = pal.isDark ? QStringLiteral("#0d1117") : QStringLiteral("#ffffff");
-    const QString muted = pal.isDark ? QStringLiteral("#94a3b8") : QStringLiteral("#475569"), capBg = pal.isDark ? QStringLiteral("#0f172a") : QStringLiteral("#e2e8f0");
-    const QString capBdr = pal.isDark ? QStringLiteral("#334155") : QStringLiteral("#cbd5e1"), capFg = pal.isDark ? QStringLiteral("#cbd5e1") : QStringLiteral("#334155");
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     setStyleSheet(QStringLiteral(
         "QDialog#CommandPaletteDialog { background-color: %1; border: 1px solid %2; border-radius: 8px; }"
         "QWidget#commandPaletteHeaderBar { background-color: transparent; border: none; }"
@@ -340,13 +337,14 @@ void CommandPaletteDialog::reloadStyle() {
         "QLabel#CommandPaletteModePill { background-color: %3; color: %5; border: 1px solid %5; border-radius: 4px; padding: 2px 8px; font-size: 8pt; font-weight: bold; }"
         "QLabel#CommandPaletteCountLabel, QLabel#commandPalettePreviewHeader { color: %6; font-size: 9pt; font-weight: 600; padding: 0 4px; }"
         "QToolButton[gl_scope_tab=\"true\"], QToolButton#commandPalettePreviewToggleBtn { background-color: transparent; color: %6; border: 1px solid transparent; border-radius: 4px; padding: 2px 9px; min-height: 20px; max-height: 22px; font-size: 9pt; font-weight: 600; }"
-        "QToolButton[gl_scope_tab=\"true\"]:hover, QToolButton#commandPalettePreviewToggleBtn:hover { color: %4; border-color: %8; }"
+        "QToolButton[gl_scope_tab=\"true\"]:hover, QToolButton#commandPalettePreviewToggleBtn:hover { color: %4; border-color: %2; }"
         "QToolButton[gl_scope_tab=\"true\"]:checked, QToolButton#commandPalettePreviewToggleBtn:checked { background-color: %3; color: %5; border: 1px solid %5; }"
-        "QToolButton#commandPaletteSizePresetBtn, QToolButton#commandPaletteCloseBtn { background-color: %7; color: %9; border: 1px solid %8; border-radius: 4px; padding: 1px 6px; margin: 0px; min-width: 28px; max-width: 46px; min-height: 20px; max-height: 22px; font-size: 8pt; font-weight: bold; }"
+        "QToolButton#commandPaletteSizePresetBtn, QToolButton#commandPaletteCloseBtn { background-color: %7; color: %4; border: 1px solid %2; border-radius: 4px; padding: 1px 6px; margin: 0px; min-width: 28px; max-width: 46px; min-height: 20px; max-height: 22px; font-size: 8pt; font-weight: bold; }"
         "QToolButton#commandPaletteSizePresetBtn:hover, QToolButton#commandPaletteCloseBtn:hover { border-color: %5; color: %4; }"
         "QListWidget#CommandPaletteResults { background-color: %1; color: %4; border: none; outline: none; }"
         "QPlainTextEdit#commandPalettePreviewEdit { background-color: %3; color: %4; border: 1px solid %2; border-radius: 5px; padding: 4px; }")
-                      .arg(bg, pal.borderHex, inputBg, pal.textHex, pal.accentHex, muted, capBg, capBdr, capFg));
+                      .arg(pal.canvasHex, pal.borderHex, pal.inputHex, pal.textHex, pal.accentHex,
+                           pal.mutedTextHex, pal.surfaceHex));
     if (m_previewHighlighter) m_previewHighlighter->reloadPalette();
     if (m_resultsList && m_resultsList->viewport()) m_resultsList->viewport()->update();
 }

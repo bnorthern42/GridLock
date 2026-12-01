@@ -144,17 +144,17 @@ void ExpressionEvaluatorWidget::reloadStyle() {
     if (m_headerBar) {
         m_headerBar->setStyleSheet(QStringLiteral(
             "#evaluatorHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#evaluatorHeaderBar QLabel { color: %3; font-size: 10px; font-weight: 700; }")
+            "#evaluatorHeaderBar QLabel { color: %3; font-size: 8pt; font-weight: 700; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex));
     }
     if (m_statusBadge) {
-        m_statusBadge->setStyleSheet(QStringLiteral("color: %1; font-size: 10px; font-weight: 600;")
-                                         .arg(pal.isDark ? QStringLiteral("#9da5b4") : QStringLiteral("#57606a")));
+        m_statusBadge->setStyleSheet(QStringLiteral("color: %1; font-size: 8pt; font-weight: 600;")
+                                         .arg(pal.mutedTextHex));
     }
     if (m_historyArea) {
         m_historyArea->setStyleSheet(QStringLiteral(
             "QPlainTextEdit#evaluatorHistoryArea { background-color: %1; color: %2; border: none; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 4px 6px; }")
+            "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 4px 6px; }")
                                          .arg(pal.canvasHex, pal.textHex));
     }
     if (m_promptBar) {
@@ -164,7 +164,7 @@ void ExpressionEvaluatorWidget::reloadStyle() {
     }
     if (m_promptLabel) {
         m_promptLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;")
+            "color: %1; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; font-weight: 700;")
                                          .arg(pal.accentHex));
     }
 }
@@ -234,21 +234,23 @@ void ExpressionEvaluatorWidget::flushPendingMultiRankBatch() {
     for (auto it = m_pendingBatchResults.constBegin(); it != m_pendingBatchResults.constEnd(); ++it) {
         uniqueVals.insert(it.value().trimmed());
     }
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     const bool divergent = (uniqueVals.size() > 1);
     QStringList htmlParts;
     for (auto it = m_pendingBatchResults.constBegin(); it != m_pendingBatchResults.constEnd(); ++it) {
         const QString valEsc = it.value().toHtmlEscaped();
-        const QString color = divergent ? QStringLiteral("#f59e0b") : QStringLiteral("#4ec9b0");
-        htmlParts.append(QStringLiteral("<span style='color:#94a3b8;'>[Rank %1]:</span> <span style='color:%2;font-weight:%3;'>%4</span>")
+        const QString color = divergent ? pal.warningHex : pal.successHex;
+        htmlParts.append(QStringLiteral("<span style='color:%1;'>[Rank %2]:</span> <span style='color:%3;font-weight:%4;'>%5</span>")
+                             .arg(pal.mutedTextHex)
                              .arg(it.key())
                              .arg(color, divergent ? QStringLiteral("700") : QStringLiteral("400"), valEsc));
     }
     const QString exprEsc = m_pendingBatchExpr.toHtmlEscaped();
     const QString divBadge = divergent
-                                 ? QStringLiteral(" <span style='color:#f44747;font-weight:700;'>[DIVERGENT]</span>")
+                                 ? QStringLiteral(" <span style='color:%1;font-weight:700;'>[DIVERGENT]</span>").arg(pal.errorHex)
                                  : QString();
-    m_historyArea->appendHtml(QStringLiteral("<span style='color:#61afef;'>%1</span> =&gt; %2%3")
-                                  .arg(exprEsc, htmlParts.join(QStringLiteral("  |  ")), divBadge));
+    m_historyArea->appendHtml(QStringLiteral("<span style='color:%1;'>%2</span> =&gt; %3%4")
+                                  .arg(pal.infoHex, exprEsc, htmlParts.join(QStringLiteral("  |  ")), divBadge));
     m_pendingBatchExpr.clear();
     m_pendingBatchRanks.clear();
     m_pendingBatchResults.clear();

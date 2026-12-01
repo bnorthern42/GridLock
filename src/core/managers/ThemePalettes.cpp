@@ -5,6 +5,8 @@
 
 #include "ThemePalettes.hpp"
 
+#include <algorithm>
+
 #include <QApplication>
 #include <QColor>
 #include <QPalette>
@@ -24,20 +26,20 @@ QString getHighContrastLightQssOverlay() {
         "QDockWidget::title {\n"
         "    background: #eaeef2; color: #1f2328; padding: 3px 8px; height: 26px;\n"
         "    min-height: 22px; max-height: 26px; border-bottom: 1px solid #d0d7de;\n"
-        "    font-size: 12px; font-weight: 600; text-transform: uppercase;\n"
+        "    font-size: 9pt; font-weight: 600; text-transform: uppercase;\n"
         "}\n"
         "QTabWidget::pane, QTabWidget#EditorTabManager::pane { border: 0px; background: #ffffff; }\n"
         "QTabBar { background: #eaeef2; }\n"
         "QTabBar::tab {\n"
         "    background: #eaeef2; color: #57606a; padding: 4px 10px; height: 26px;\n"
         "    min-height: 22px; max-height: 26px; border-right: 1px solid #d0d7de;\n"
-        "    border-bottom: 1px solid #d0d7de; font-size: 11px; font-weight: 600;\n"
+        "    border-bottom: 1px solid #d0d7de; font-size: 8.5pt; font-weight: 600;\n"
         "}\n"
         "QTabBar::tab:selected { background: #ffffff; color: #1f2328; border-bottom: 2px solid #0969da; }\n"
         "QPushButton, QToolButton, QToolBar QToolButton {\n"
         "    height: 22px; min-height: 20px; max-height: 24px; padding: 1px 8px;\n"
         "    background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 3px;\n"
-        "    color: #1f2328; font-size: 12px; font-weight: 600;\n"
+        "    color: #1f2328; font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "QToolButton[popupMode=\"1\"], QToolBar QToolButton[popupMode=\"1\"] { padding-right: 22px; }\n"
         "QToolButton::menu-button, QToolBar QToolButton::menu-button { width: 18px; border-left: 1px solid #d0d7de; subcontrol-origin: padding; subcontrol-position: top right; }\n"
@@ -49,7 +51,7 @@ QString getHighContrastLightQssOverlay() {
         "QPushButton:disabled, QToolButton:disabled { background: #f6f8fa; color: #8c959f; border: 1px solid #d8dee4; }\n"
         "QLineEdit, QSpinBox, QComboBox, #toolbarTargetSelector, #cutterSeekBar, #symbolFilterEdit, #stringFilterEdit, #watchExpressionInput {\n"
         "    height: 24px; min-height: 22px; max-height: 26px; padding: 0px 6px;\n"
-        "    background: #ffffff; border: 1px solid #d0d7de; border-radius: 3px; color: #1f2328; font-size: 12px; font-weight: 500; font-style: normal;\n"
+        "    background: #ffffff; border: 1px solid #d0d7de; border-radius: 3px; color: #1f2328; font-size: 9pt; font-weight: 500; font-style: normal;\n"
         "}\n"
         "QSpinBox { padding-left: 6px; padding-right: 18px; }\n"
         "QSpinBox::up-button, QSpinBox::down-button { width: 16px; margin-right: 1px; }\n"
@@ -69,7 +71,7 @@ QString getHighContrastLightQssOverlay() {
         "QHeaderView::section, QTableCornerButton::section {\n"
         "    font-family: 'Inter', sans-serif;\n"
         "    background-color: #eaeef2; color: #1f2328; border-right: 1px solid #d0d7de; border-bottom: 1px solid #d0d7de;\n"
-        "    padding: 2px 6px; height: 22px; min-height: 22px; max-height: 24px; font-size: 12px; font-weight: 600;\n"
+        "    padding: 2px 6px; height: 22px; min-height: 22px; max-height: 24px; font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "QStatusBar, #cutterMemHeader, #watchToolbar, #evaluatorHeaderBar, #evaluatorPromptBar, "
         "#gdbConsoleHeaderBar, #gdbConsolePromptBar, #refManualHeaderBar, #mpiDiagnosticsHeaderBar, "
@@ -80,8 +82,8 @@ QString getHighContrastLightQssOverlay() {
         "    background: #eaeef2; color: #1f2328; border-bottom: 1px solid #d0d7de; min-height: 28px; max-height: 30px;\n"
         "}\n"
         "QToolBar::handle { background: #d0d7de; width: 5px; margin: 4px 3px; border-radius: 2px; }\n"
-        "QMenuBar, QMenu, QDialog, QWizard { font-size: 13px; }\n"
-        "#cutterStatusTelemetry, #cutterDisasmBadge, #cutterDisasmStats, QLabel, QCheckBox { color: #1f2328; font-size: 12px; }\n");
+        "QMenuBar, QMenu, QDialog, QWizard { font-size: 10pt; }\n"
+        "#cutterStatusTelemetry, #cutterDisasmBadge, #cutterDisasmStats, QLabel, QCheckBox { color: #1f2328; font-size: 9pt; }\n");
 }
 
 QString getHighDensityQssOverlay(bool isDark) {
@@ -99,7 +101,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QDockWidget::title {\n"
         "    background: #21252b; color: #abb2bf; padding: 3px 8px; height: 26px;\n"
         "    min-height: 22px; max-height: 26px; border-bottom: 1px solid #2c313a;\n"
-        "    font-size: 12px; font-weight: 600; text-transform: uppercase;\n"
+        "    font-size: 9pt; font-weight: 600; text-transform: uppercase;\n"
         "}\n"
         "QTabWidget::pane { border: 0px; margin: 0px; padding: 0px; background: #16181d; }\n"
         "QTabWidget#EditorTabManager::pane { border: 0px; margin: 0px; padding: 0px; background: #16181d; }\n"
@@ -107,7 +109,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QTabBar::tab {\n"
         "    background: #181a1f; color: #abb2bf; padding: 4px 10px; height: 26px;\n"
         "    min-height: 22px; max-height: 26px; margin: 0px; border-right: 1px solid #282c34;\n"
-        "    border-bottom: 1px solid #2c313a; font-size: 11px; font-weight: 600; text-transform: uppercase;\n"
+        "    border-bottom: 1px solid #2c313a; font-size: 8.5pt; font-weight: 600; text-transform: uppercase;\n"
         "}\n"
         "QTabBar::tab:selected {\n"
         "    background: #21252b; color: #ffffff; border-bottom: 2px solid #528bff;\n"
@@ -115,7 +117,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QPushButton, QPushButton:disabled, QPushButton:flat:disabled {\n"
         "    height: 22px; min-height: 20px; max-height: 24px; padding: 1px 8px; margin: 0px;\n"
         "    background: #252932; border: 1px solid #323844; border-radius: 3px;\n"
-        "    color: #d7dae0; font-size: 12px; font-weight: 600;\n"
+        "    color: #d7dae0; font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "QPushButton:hover:enabled {\n"
         "    background: #2c323d; border: 1px solid #3e4452; color: #ffffff;\n"
@@ -129,7 +131,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QLineEdit, QLineEdit:disabled, QSpinBox, QSpinBox:disabled, QComboBox, QComboBox:disabled, #toolbarTargetSelector {\n"
         "    height: 24px; min-height: 22px; max-height: 26px; padding: 0px 6px; margin: 0px;\n"
         "    background: #16181d; border: 1px solid #323844; border-radius: 3px;\n"
-        "    color: #d7dae0; font-size: 12px; font-weight: 500; font-style: normal;\n"
+        "    color: #d7dae0; font-size: 9pt; font-weight: 500; font-style: normal;\n"
         "}\n"
         "QSpinBox { padding-left: 6px; padding-right: 18px; }\n"
         "QSpinBox::up-button, QSpinBox::down-button { width: 16px; margin-right: 1px; }\n"
@@ -159,7 +161,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "    font-family: 'Inter', sans-serif; background-color: #21252b; color: #abb2bf;\n"
         "    padding: 2px 6px; height: 22px; min-height: 22px; max-height: 24px;\n"
         "    border: 0px; border-right: 1px solid #2c313a; border-bottom: 1px solid #2c313a;\n"
-        "    font-size: 12px; font-weight: 600;\n"
+        "    font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "QTableCornerButton::section {\n"
         "    background-color: #21252b; border: 0px; border-right: 1px solid #2c313a; border-bottom: 1px solid #2c313a;\n"
@@ -180,7 +182,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QToolButton, QToolBar QToolButton {\n"
         "    height: 24px; min-height: 24px; max-height: 24px; padding: 0px 10px; margin: 0px;\n"
         "    background: #252932; border: 1px solid #323844; border-radius: 4px;\n"
-        "    color: #d7dae0; font-size: 12px; font-weight: 600;\n"
+        "    color: #d7dae0; font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "QToolButton[popupMode=\"1\"], QToolBar QToolButton[popupMode=\"1\"] { padding-right: 22px; }\n"
         "QToolButton::menu-button, QToolBar QToolButton::menu-button { width: 18px; border-left: 1px solid #323844; subcontrol-origin: padding; subcontrol-position: top right; }\n"
@@ -201,7 +203,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "}\n"
         "#cutterSeekBar {\n"
         "    background: #141619; color: #d7dae0; border: 1px solid #323844; border-radius: 3px;\n"
-        "    padding: 1px 6px; min-height: 22px; max-height: 24px; font-size: 12px;\n"
+        "    padding: 1px 6px; min-height: 22px; max-height: 24px; font-size: 9pt;\n"
         "}\n"
         "#cutterSeekBar:focus { border: 1px solid #528bff; background: #181a1f; }\n"
         "QStatusBar {\n"
@@ -210,7 +212,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "}\n"
         "QStatusBar::item { border: none; }\n"
         "#cutterStatusTelemetry {\n"
-        "    color: #abb2bf; font-size: 12px; min-height: 18px; padding: 1px 4px;\n"
+        "    color: #abb2bf; font-size: 9pt; min-height: 18px; padding: 1px 4px;\n"
         "}\n"
         "#cutterMemHeader, #watchToolbar, #evaluatorHeaderBar, #evaluatorPromptBar, "
         "#gdbConsoleHeaderBar, #gdbConsolePromptBar, #refManualHeaderBar, "
@@ -220,11 +222,11 @@ QString getHighDensityQssOverlay(bool isDark) {
         "#cutterDisasmHeader, #projectModeBar {\n"
         "    background: #21252b; border-bottom: 1px solid #2c313a; min-height: 28px; max-height: 30px;\n"
         "}\n"
-        "#cutterDisasmBadge { color: #abb2bf; font-size: 12px; font-weight: 600; }\n"
-        "#cutterDisasmStats { color: #7f848e; font-size: 12px; }\n"
+        "#cutterDisasmBadge { color: #abb2bf; font-size: 9pt; font-weight: 600; }\n"
+        "#cutterDisasmStats { color: #7f848e; font-size: 9pt; }\n"
         "#cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn {\n"
         "    background: #21252b; color: #d7dae0; border: 1px solid #282c34; border-radius: 3px;\n"
-        "    padding: 0px 10px; min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 600;\n"
+        "    padding: 0px 10px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "#cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked {\n"
         "    background: #528bff; color: #ffffff; border: 1px solid #528bff;\n"
@@ -235,7 +237,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "#cutterHexDumpEdit { background: #16181d; border: none; border-top: 1px solid #282c34; }\n"
         "#cutterRegisterTable, #symbolsTable, #stringsTable, #mpiNetworkLogTable {\n"
         "    background: #181a1f; border: none;\n"
-        "    font-family: 'JetBrains Mono', 'Fira Code', 'Monospace', monospace; font-size: 12px;\n"
+        "    font-family: 'JetBrains Mono', 'Fira Code', 'Monospace', monospace; font-size: 9pt;\n"
         "}\n"
         "#AddressNavToolbar {\n"
         "    background: #141619; border-bottom: 1px solid #282c34;\n"
@@ -248,29 +250,29 @@ QString getHighDensityQssOverlay(bool isDark) {
         "#bottomToolWindowRail QToolButton:checked { background: #21252b; color: #61afef; border: 1px solid #528bff; border-left: 2px solid #528bff; }\n"
         "#explorerFilesModeBtn, #explorerSymbolsModeBtn, #explorerStringsModeBtn {\n"
         "    background: #21252b; color: #d7dae0; border: 1px solid #282c34; border-radius: 3px;\n"
-        "    padding: 0px 10px; min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 600;\n"
+        "    padding: 0px 10px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "#addWatchBtn {\n"
         "    background: #21252b; color: #d7dae0; border: 1px solid #282c34; border-radius: 3px;\n"
-        "    padding: 0px 8px; min-height: 22px; max-height: 24px; font-size: 12px; font-weight: 600;\n"
+        "    padding: 0px 8px; min-height: 22px; max-height: 24px; font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "#explorerFilesModeBtn:checked, #explorerSymbolsModeBtn:checked, #explorerStringsModeBtn:checked {\n"
         "    background: #528bff; color: #ffffff; border: 1px solid #528bff;\n"
         "}\n"
         "#symbolFilterEdit, #stringFilterEdit, #watchExpressionInput {\n"
         "    background: #141619; color: #d7dae0; border: 1px solid #323844; border-radius: 3px;\n"
-        "    padding: 1px 6px; min-height: 20px; max-height: 24px; font-size: 12px;\n"
+        "    padding: 1px 6px; min-height: 20px; max-height: 24px; font-size: 9pt;\n"
         "}\n"
-        "QDialog, QWizard { background: #16181d; color: #d7dae0; font-size: 13px; }\n"
+        "QDialog, QWizard { background: #16181d; color: #d7dae0; font-size: 10pt; }\n"
         "QGroupBox {\n"
         "    background: #1b1e24; border: 1px solid #2c313a; border-radius: 3px;\n"
-        "    margin-top: 8px; padding-top: 10px; color: #d7dae0; font-size: 13px; font-weight: 600;\n"
+        "    margin-top: 8px; padding-top: 10px; color: #d7dae0; font-size: 10pt; font-weight: 600;\n"
         "}\n"
         "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0px 6px; color: #61afef; }\n"
-        "QDialogButtonBox QPushButton { min-height: 16px; max-height: 18px; min-width: 72px; padding: 4px 14px; margin: 0px; font-size: 13px; }\n"
+        "QDialogButtonBox QPushButton { min-height: 16px; max-height: 18px; min-width: 72px; padding: 4px 14px; margin: 0px; font-size: 10pt; }\n"
         "QListWidget, QListWidget[role=\"sidebar\"] {\n"
         "    background: #1e2128; color: #abb2bf; selection-background-color: #264f78; selection-color: #ffffff;\n"
-        "    border: none; border-right: 1px solid #2c313a; outline: none; font-size: 13px;\n"
+        "    border: none; border-right: 1px solid #2c313a; outline: none; font-size: 10pt;\n"
         "}\n"
         "QListWidget[role=\"sidebar\"]::item { height: 28px; padding: 2px 8px; border-left: 2px solid transparent; }\n"
         "QListWidget::item:hover, QListWidget[role=\"sidebar\"]::item:hover {\n"
@@ -282,15 +284,15 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QListWidget[role=\"sidebar\"]::item:selected:!active {\n"
         "    background-color: #264f78; color: #ffffff; border-left: 3px solid #528bff; font-weight: 600;\n"
         "}\n"
-        "QMenuBar { font-size: 13px; }\n"
+        "QMenuBar { font-size: 10pt; }\n"
         "QMenu {\n"
-        "    background: #1e222a; color: #d7dae0; border: 1px solid #323844; padding: 3px 0px; font-size: 13px;\n"
+        "    background: #1e222a; color: #d7dae0; border: 1px solid #323844; padding: 3px 0px; font-size: 10pt;\n"
         "}\n"
         "QMenu::item { padding: 4px 20px; color: #d7dae0; background: transparent; }\n"
         "QMenu::item:selected { background: #264f78; color: #ffffff; }\n"
         "QMenu::separator { height: 1px; background: #2c313a; margin: 3px 6px; }\n"
         "QToolTip {\n"
-        "    background: #1e222a; color: #d7dae0; border: 1px solid #323844; padding: 3px 6px; font-size: 12px;\n"
+        "    background: #1e222a; color: #d7dae0; border: 1px solid #323844; padding: 3px 6px; font-size: 9pt;\n"
         "}\n");
 }
 
@@ -316,10 +318,10 @@ void applyApplicationPalette(const ThemeManager::ThemePalette& tp) {
 QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFontSize,
                                    const QString& uiFontFamily, const QString& themeId) {
     QString overlay = getHighDensityQssOverlay(isDark);
-    const int clampedUiSize = qBound(12, uiFontSize, 32);
-    if (uiFontSize > 12) {
-        overlay.replace(QStringLiteral("font-size: 12px;"), QStringLiteral("font-size: %1px;").arg(clampedUiSize));
-        overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg(qMax(24, clampedUiSize + 12)));
+    const int clampedPt = std::clamp(uiFontSize, 9, 32);
+    if (uiFontSize > 11) {
+        overlay.replace(QStringLiteral("font-size: 9pt;"), QStringLiteral("font-size: %1pt;").arg(clampedPt));
+        overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg(std::max(24, clampedPt + 14)));
     }
 
     const QString id = themeId.trimmed().toLower();
@@ -352,12 +354,14 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     }
 
     if (!uiFontFamily.trimmed().isEmpty()) {
-        overlay += QStringLiteral("\nQMenuBar, QMenu { font-family: '%1'; font-size: %2px; }\nQLabel, QPushButton, QComboBox, QLineEdit, QSpinBox { font-family: '%1'; font-size: %3px; }\n")
-                       .arg(uiFontFamily.trimmed()).arg(qMax(13, clampedUiSize)).arg(clampedUiSize);
+        const int bodyPt = (uiFontSize > 11) ? clampedPt : 9;
+        const int menuPt = std::max(10, bodyPt);
+        overlay += QStringLiteral("\nQMenuBar, QMenu { font-family: '%1'; font-size: %2pt; }\nQLabel, QPushButton, QComboBox, QLineEdit, QSpinBox { font-family: '%1'; font-size: %3pt; }\n")
+                       .arg(uiFontFamily.trimmed()).arg(menuPt).arg(bodyPt);
     }
     QString sanitizedBase = baseQss;
-    for (int subPx : {8, 9, 10, 11}) {
-        sanitizedBase.replace(QStringLiteral("font-size: %1px").arg(subPx), QStringLiteral("font-size: 12px"), Qt::CaseInsensitive);
+    for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {
+        sanitizedBase.replace(QStringLiteral("font-size: %1px").arg(subPx), QStringLiteral("font-size: 9pt"), Qt::CaseInsensitive);
     }
     return sanitizedBase + overlay;
 }
@@ -491,6 +495,25 @@ ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId)
         p.textHex = QStringLiteral("#d7dae0");
     }
     p.isDark = !isLightTheme(id);
+    p.surfaceHex = p.isDark ? QColor(p.headerHex).lighter(110).name() : p.headerHex;
+    p.inputHex = p.isDark ? QColor(p.canvasHex).darker(108).name() : QStringLiteral("#ffffff");
+    p.hoverHex = p.isDark ? QColor(p.headerHex).lighter(120).name() : QColor(p.headerHex).darker(105).name();
+    p.selectionBgHex = p.isDark ? QStringLiteral("#264f78") : QStringLiteral("#ddf4ff");
+    p.selectionTextHex = p.isDark ? QStringLiteral("#ffffff") : p.accentHex;
+    p.mutedTextHex = p.isDark ? QStringLiteral("#8b949e") : QStringLiteral("#57606a");
+    p.disabledBgHex = p.isDark ? QColor(p.canvasHex).darker(110).name() : p.headerHex;
+    p.disabledTextHex = p.isDark ? QStringLiteral("#5c6370") : QStringLiteral("#8c959f");
+    p.successHex = p.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#0f766e");
+    p.successBgHex = p.isDark ? QStringLiteral("#1b2a2f") : QStringLiteral("#e6f4f1");
+    p.warningHex = p.isDark ? QStringLiteral("#e5c07b") : QStringLiteral("#9a6700");
+    p.warningBgHex = p.isDark ? QStringLiteral("#2f291e") : QStringLiteral("#fff8c5");
+    p.errorHex = p.isDark ? QStringLiteral("#ff4d4f") : QStringLiteral("#b42318");
+    p.errorBgHex = p.isDark ? QStringLiteral("#331c1f") : QStringLiteral("#feeceb");
+    p.infoHex = p.isDark ? QStringLiteral("#61afef") : QStringLiteral("#0969da");
+    p.contrastDarkTextHex = QStringLiteral("#16181d");
+    p.contrastLightTextHex = QStringLiteral("#ffffff");
+    p.altRowHex = p.isDark ? QColor(p.canvasHex).lighter(115).name() : QColor(p.canvasHex).darker(104).name();
+    p.accentTextHex = p.contrastTextFor(p.accentHex);
     return p;
 }
 

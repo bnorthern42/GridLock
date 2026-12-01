@@ -150,16 +150,16 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
 }
 
 void VariablesDockWidget::reloadStyle() {
-    const auto pal = gridlock::core::ThemeManager::paletteForTheme(
-        gridlock::core::ThemeManager::instance().activeThemeId());
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     if (QWidget* headerBar = findChild<QWidget*>(QStringLiteral("variablesHeaderBar"))) {
         headerBar->setStyleSheet(QStringLiteral(
             "#variablesHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#variablesHeaderBar QLabel { color: %3; font-size: 11px; font-weight: 600; }"
-            "QComboBox#variablesRankSelector { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-size: 11px; }"
-            "QComboBox#variablesRankSelector QAbstractItemView { background-color: %4; color: %3; selection-background-color: %5; selection-color: #ffffff; border: 1px solid %2; }"
-            "QLineEdit#variableSearchEdit { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-size: 11px; }")
-                                     .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));
+            "#variablesHeaderBar QLabel { color: %3; font-size: 8.5pt; font-weight: 600; }"
+            "QComboBox#variablesRankSelector { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-size: 8.5pt; }"
+            "QComboBox#variablesRankSelector QAbstractItemView { background-color: %4; color: %3; selection-background-color: %5; selection-color: %6; border: 1px solid %2; }"
+            "QLineEdit#variableSearchEdit { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-size: 8.5pt; }")
+                                     .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex,
+                                          pal.accentHex, pal.accentTextHex));
     }
     if (m_rankSelector) {
         QPalette cp = m_rankSelector->palette();

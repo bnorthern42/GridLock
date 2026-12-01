@@ -308,19 +308,19 @@ void ProjectExplorerWidget::reloadStyle() {
   QSettings s("gridlock", "debugger");
   const QString style = s.value("appearance/file_tree_style", "Comfortable").toString();
 
-  int padding = 2, fontSize = 12;
-  if (style == "Compact") { padding = 1; fontSize = 12; }
-  else if (style == "Large") { padding = 4; fontSize = 13; }
+  int padding = 2, fontPt = 9;
+  if (style == "Compact") { padding = 1; fontPt = 9; }
+  else if (style == "Large") { padding = 4; fontPt = 10; }
 
   auto& tm = gridlock::core::managers::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
 
   const QString btnStyle = QStringLiteral(
       "QPushButton { background-color: %1; color: %2; border: 1px solid %3; "
-      "border-radius: 3px; padding: 0px 10px; font-size: 12px; font-weight: 600; min-height: 24px; max-height: 24px; }"
+      "border-radius: 3px; padding: 0px 10px; font-size: 9pt; font-weight: 600; min-height: 24px; max-height: 24px; }"
       "QPushButton:hover { background-color: %3; border: 1px solid %4; color: %2; }"
-      "QPushButton:checked { background-color: %4; color: #ffffff; border: 1px solid %4; }")
-      .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex);
+      "QPushButton:checked { background-color: %4; color: %5; border: 1px solid %4; }")
+      .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex);
 
   if (auto* modeBar = findChild<QWidget*>(QStringLiteral("projectModeBar"))) {
     modeBar->setStyleSheet(QStringLiteral("QWidget#projectModeBar { background-color: %1; border-bottom: 1px solid %2; } ").arg(pal.headerHex, pal.borderHex) + btnStyle);
@@ -334,19 +334,19 @@ void ProjectExplorerWidget::reloadStyle() {
   if (m_openFolderBtn) {
     m_openFolderBtn->setStyleSheet(QStringLiteral(
         "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; "
-        "padding: 0px 10px; font-size: 12px; font-weight: 600; min-height: 22px; max-height: 24px; }"
+        "padding: 0px 10px; font-size: 9pt; font-weight: 600; min-height: 22px; max-height: 24px; }"
         "QPushButton:hover { background-color: %3; border: 1px solid %4; color: %2; }")
         .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex));
   }
   if (m_collapseAllBtn) {
     m_collapseAllBtn->setStyleSheet(QStringLiteral(
-        "QPushButton { background-color: transparent; color: %1; border: none; font-family: 'Symbols Nerd Font'; font-size: 14px; }"
+        "QPushButton { background-color: transparent; color: %1; border: none; font-family: 'Symbols Nerd Font'; font-size: 10.5pt; }"
         "QPushButton:hover { background-color: %2; border-radius: 3px; }").arg(pal.textHex, pal.borderHex));
   }
 
   const QString filterStyle = QStringLiteral(
       "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; "
-      "border-radius: 3px; padding: 1px 6px; font-size: 12px; }"
+      "border-radius: 3px; padding: 1px 6px; font-size: 9pt; }"
       "QLineEdit:focus { border: 1px solid %4; }").arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex);
   if (m_explorerFilterEdit) {
     m_explorerFilterEdit->setStyleSheet(filterStyle);
@@ -358,9 +358,9 @@ void ProjectExplorerWidget::reloadStyle() {
 
   const QString tableStyle = QStringLiteral(
       "QTableWidget { background-color: %1; color: %2; gridline-color: %3; border: none; "
-      "font-family: 'JetBrains Mono', monospace; font-size: 12px; }"
+      "font-family: 'JetBrains Mono', monospace; font-size: 9pt; }"
       "QHeaderView::section { font-family: 'Inter', sans-serif; background-color: %4; color: %2; "
-      "border: 1px solid %3; padding: 2px 4px; font-size: 12px; font-weight: 600; }")
+      "border: 1px solid %3; padding: 2px 4px; font-size: 9pt; font-weight: 600; }")
       .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex);
 
   if (m_symbolsTable) {
@@ -375,15 +375,15 @@ void ProjectExplorerWidget::reloadStyle() {
   if (m_treeView) {
     QString uiFamily = s.value(QStringLiteral("appearance/ui_font_family"), QStringLiteral("Inter")).toString().trimmed();
     if (uiFamily.isEmpty()) uiFamily = QStringLiteral("Inter");
-    QFont treeFont(uiFamily); treeFont.setStyleHint(QFont::SansSerif); treeFont.setFixedPitch(false); treeFont.setPixelSize(fontSize);
-    if (QFontInfo(treeFont).fixedPitch()) { treeFont = QFont(QStringLiteral("Sans Serif")); treeFont.setStyleHint(QFont::SansSerif); treeFont.setPixelSize(fontSize); }
+    QFont treeFont(uiFamily); treeFont.setStyleHint(QFont::SansSerif); treeFont.setFixedPitch(false); treeFont.setPointSize(fontPt);
+    if (QFontInfo(treeFont).fixedPitch()) { treeFont = QFont(QStringLiteral("Sans Serif")); treeFont.setStyleHint(QFont::SansSerif); treeFont.setPointSize(fontPt); }
     m_treeView->setFont(treeFont); m_treeView->setIconSize(QSize(16, 16));
     m_treeView->setStyleSheet(QStringLiteral(
-        "QTreeView { font-family: '%7', 'Inter', 'Noto Sans', sans-serif; background-color: %3; color: %4; font-size: %2px; border: none; } "
+        "QTreeView { font-family: '%7', 'Inter', 'Noto Sans', sans-serif; background-color: %3; color: %4; font-size: %2pt; border: none; } "
         "QTreeView::item { padding: %1px 4px; } "
         "QHeaderView::section { font-family: '%7', 'Inter', 'Noto Sans', sans-serif; background-color: %5; color: %4; "
-        "border: 1px solid %6; padding: 2px 4px; font-size: 12px; font-weight: 600; }")
-        .arg(padding).arg(fontSize).arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, uiFamily));
+        "border: 1px solid %6; padding: 2px 4px; font-size: 9pt; font-weight: 600; }")
+        .arg(padding).arg(fontPt).arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, uiFamily));
   }
   if (m_fileSystemModel) { auto* np = new FileIconProvider(); m_fileSystemModel->setIconProvider(np); delete m_iconProvider; m_iconProvider = np; }
   if (m_filteredFileModel && m_treeView && m_treeView->model() == m_filteredFileModel && m_explorerFilterEdit) {

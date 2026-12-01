@@ -450,9 +450,13 @@ bool ArrayPlotDialog::openInGnuplot(bool showMessageBox) {
 void ArrayPlotDialog::setHoverSummaryText(const QString& text) { if (m_hoverLabel) m_hoverLabel->setText(text); }
 
 void ArrayPlotDialog::reloadStyle() {
-    const auto pal = gridlock::core::ThemeManager::paletteForTheme(gridlock::core::ThemeManager::instance().activeThemeId());
-    const QString bg = pal.isDark ? QStringLiteral("#141821") : QStringLiteral("#f8fafc"), inputBg = pal.isDark ? QStringLiteral("#0d1117") : QStringLiteral("#ffffff"), btnBg = pal.isDark ? QStringLiteral("#252b38") : QStringLiteral("#e2e8f0"), muted = pal.isDark ? QStringLiteral("#94a3b8") : QStringLiteral("#475569");
-    setStyleSheet(QStringLiteral("QDialog#ArrayPlotDialog { background: %1; color: %2; } QLineEdit, QComboBox, QSpinBox, QTableView { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; } QHeaderView::section { background: %5; color: %2; border: 1px solid %4; padding: 2px 4px; font-family: 'JetBrains Mono', monospace; font-size: 10px; } QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; font-size: 11px; } QPushButton:checked { border: 1px solid %6; color: %6; font-weight: bold; } QPushButton:hover { border: 1px solid %6; } QPushButton:disabled { color: %7; } QLabel#arrayPlotStatsLabel { color: %6; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: bold; } QLabel#arrayPlotHoverLabel { color: %7; font-family: 'JetBrains Mono', monospace; font-size: 10px; }").arg(bg, pal.textHex, inputBg, pal.borderHex, btnBg, pal.accentHex, muted));
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    setStyleSheet(QStringLiteral("QDialog#ArrayPlotDialog { background: %1; color: %2; } QLineEdit, QComboBox, QSpinBox, QTableView { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; } QHeaderView::section { background: %5; color: %2; border: 1px solid %4; padding: 2px 4px; font-family: 'JetBrains Mono', monospace; font-size: 8pt; } QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; font-size: 8.5pt; } QPushButton:checked { border: 1px solid %6; color: %6; font-weight: bold; } QPushButton:hover { border: 1px solid %6; } QPushButton:disabled { color: %7; } QLabel#arrayPlotStatsLabel { color: %6; font-family: 'JetBrains Mono', monospace; font-size: 8pt; font-weight: bold; } QLabel#arrayPlotHoverLabel { color: %7; font-family: 'JetBrains Mono', monospace; font-size: 8pt; }").arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex, pal.surfaceHex, pal.accentHex, pal.mutedTextHex));
+    if (m_languageBadge) {
+        m_languageBadge->setStyleSheet(QStringLiteral(
+            "QLabel#arrayPlotLanguageBadge { padding: 1px 6px; border-radius: 3px; font-weight: 600; "
+            "background-color: %1; color: %2; }").arg(pal.selectionBgHex, pal.infoHex));
+    }
     if (m_canvas) m_canvas->update();
 }
 

@@ -229,7 +229,8 @@ TerminalSettingsPage::TerminalSettingsPage(QWidget* parent)
     m_shellRestartNoticeLabel = new QLabel(
         tr("Shell path changed: existing terminal tabs keep their current PTY until reopened."), this);
     m_shellRestartNoticeLabel->setObjectName(QStringLiteral("terminalShellRestartNoticeLabel"));
-    m_shellRestartNoticeLabel->setStyleSheet(QStringLiteral("color: #e5c07b; font-weight: bold;"));
+    m_shellRestartNoticeLabel->setStyleSheet(
+        QStringLiteral("color: %1; font-weight: bold;").arg(core::ThemeManager::activePalette().warningHex));
     m_shellRestartNoticeLabel->setWordWrap(true);
     m_shellRestartNoticeLabel->setVisible(false);
     form->addRow(QString(), m_shellRestartNoticeLabel);

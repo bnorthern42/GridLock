@@ -510,11 +510,12 @@ void MainWindow::setupMenu() {
     menuBar->installEventFilter(new MenuBarDragFilter(this, menuBar));
     m_windowControlsWidget = new QWidget(this); m_windowControlsWidget->setObjectName(QStringLiteral("windowControlsWidget"));
     auto* wcLay = new QHBoxLayout(m_windowControlsWidget); wcLay->setContentsMargins(4, 0, 2, 0); wcLay->setSpacing(2);
+    const auto wcPal = core::ThemeManager::activePalette();
     auto mkWinBtn = [&](const QString& objName, const QString& glyph, const QString& tip, bool isClose) {
         auto* btn = new QToolButton(m_windowControlsWidget); btn->setObjectName(objName); btn->setText(glyph); btn->setToolTip(tip);
         btn->setFixedSize(28, 22); btn->setCursor(Qt::PointingHandCursor);
-        btn->setStyleSheet(isClose ? QStringLiteral("QToolButton { border: none; border-radius: 3px; font-weight: 700; } QToolButton:hover { background: #e06c75; color: #ffffff; }")
-                                   : QStringLiteral("QToolButton { border: none; border-radius: 3px; font-weight: 700; } QToolButton:hover { background: rgba(128,140,160,0.25); }"));
+        btn->setStyleSheet(isClose ? QStringLiteral("QToolButton { border: none; border-radius: 3px; font-weight: 700; } QToolButton:hover { background: %1; color: %2; }").arg(wcPal.errorHex, wcPal.contrastLightTextHex)
+                                   : QStringLiteral("QToolButton { border: none; border-radius: 3px; font-weight: 700; } QToolButton:hover { background: %1; }").arg(wcPal.hoverHex));
         wcLay->addWidget(btn); return btn;
     };
     m_windowMinimizeBtn = mkWinBtn(QStringLiteral("windowMinimizeBtn"), QStringLiteral("\u2500"), tr("Minimize Window"), false);

@@ -504,30 +504,25 @@ void ProgrammerCalculatorDialog::syncAllViews(QLineEdit* skipEditor) {
 }
 
 void ProgrammerCalculatorDialog::reloadStyle() {
-    const auto& tm = gridlock::core::ThemeManager::instance();
-    const auto pal = gridlock::core::ThemeManager::paletteForTheme(tm.activeThemeId());
-    const QString bg = pal.isDark ? QStringLiteral("#141821") : QStringLiteral("#f8fafc");
-    const QString cardBg = pal.isDark ? QStringLiteral("#1b202c") : QStringLiteral("#ffffff");
-    const QString inputBg = pal.isDark ? QStringLiteral("#0f131a") : QStringLiteral("#ffffff");
-    const QString btnBg = pal.isDark ? QStringLiteral("#252b38") : QStringLiteral("#e2e8f0");
-    const QString digitBg = pal.isDark ? QStringLiteral("#2d3548") : QStringLiteral("#cbd5e1");
-    const QString muted = pal.isDark ? QStringLiteral("#94a3b8") : QStringLiteral("#475569");
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QString digitBg = pal.isDark ? QColor(pal.surfaceHex).lighter(118).name() : QColor(pal.surfaceHex).darker(108).name();
     setStyleSheet(QStringLiteral(
         "QDialog#ProgrammerCalculatorDialog { background: %1; color: %2; }"
         "QGroupBox { background: %3; border: 1px solid %4; border-radius: 5px; margin-top: 8px; padding-top: 8px; font-weight: 600; color: %2; }"
         "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0 6px; color: %5; }"
-        "QLineEdit { background: %6; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
+        "QLineEdit { background: %6; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }"
         "QLineEdit:focus { border: 1px solid %5; }"
-        "QPushButton { background: %7; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-size: 11px; font-family: 'JetBrains Mono', monospace; }"
+        "QPushButton { background: %7; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-size: 8.5pt; font-family: 'JetBrains Mono', monospace; }"
         "QPushButton[calcRole] { padding: 4px 8px; margin: 1px; min-height: 22px; }"
-        "QPushButton[calcRole=\"digit\"], QPushButton[calcRole=\"hex\"] { background: %9; font-weight: bold; font-size: 12px; }"
-        "QPushButton[calcRole=\"eval\"] { background: %5; color: #0b1120; font-weight: bold; font-size: 13px; border: 1px solid %5; }"
+        "QPushButton[calcRole=\"digit\"], QPushButton[calcRole=\"hex\"] { background: %9; font-weight: bold; font-size: 9pt; }"
+        "QPushButton[calcRole=\"eval\"] { background: %5; color: %10; font-weight: bold; font-size: 10pt; border: 1px solid %5; }"
         "QPushButton:hover { border: 1px solid %5; }"
-        "QPushButton:checked, QPushButton[bitSet=\"true\"] { background: %5; color: #0b1120; font-weight: bold; border: 1px solid %5; }"
+        "QPushButton:checked, QPushButton[bitSet=\"true\"] { background: %5; color: %10; font-weight: bold; border: 1px solid %5; }"
         "QPushButton:disabled { opacity: 0.35; color: %8; }"
-        "QLabel#calcBitIndexLabel { color: %8; font-size: 9px; font-family: 'JetBrains Mono', monospace; }"
-        "QLabel#calcFloatLabel, QLabel#calcAsciiLabel, QLabel#calcExprStatusLabel { color: %8; font-size: 10px; font-family: 'JetBrains Mono', monospace; }")
-                      .arg(bg, pal.textHex, cardBg, pal.borderHex, pal.accentHex, inputBg, btnBg, muted, digitBg));
+        "QLabel#calcBitIndexLabel { color: %8; font-size: 7pt; font-family: 'JetBrains Mono', monospace; }"
+        "QLabel#calcFloatLabel, QLabel#calcAsciiLabel, QLabel#calcExprStatusLabel { color: %8; font-size: 8pt; font-family: 'JetBrains Mono', monospace; }")
+                      .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, pal.accentHex,
+                           pal.inputHex, pal.surfaceHex, pal.mutedTextHex, digitBg, pal.accentTextHex));
 }
 
 }  // namespace gridlock::ui

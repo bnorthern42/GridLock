@@ -350,19 +350,18 @@ void PreferencesDialog::reject() {
 }
 
 void PreferencesDialog::syncCategoryTreeChrome() {
-    const auto pal = gridlock::core::managers::ThemeManager::paletteForTheme(
-        gridlock::core::managers::ThemeManager::instance().activeThemeId());
+    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
     const QColor accentCol(pal.accentHex);
-    const QString selFg = (accentCol.lightness() < 165) ? QStringLiteral("#ffffff") : QStringLiteral("#16181d");
-    const QString hoverBg = pal.isDark ? QStringLiteral("#252932") : pal.canvasHex;
-    const QString hoverFg = pal.isDark ? QStringLiteral("#ffffff") : pal.textHex;
+    const QString selFg = pal.accentTextHex;
+    const QString hoverBg = pal.isDark ? pal.hoverHex : pal.canvasHex;
+    const QString hoverFg = pal.isDark ? pal.contrastLightTextHex : pal.textHex;
 
     if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
     if (!m_categoryTree) return;
 
     m_categoryTree->setStyleSheet(QStringLiteral(
         "QTreeWidget, QTreeView, QTreeWidget#preferencesCategoryTree { background-color: %1; color: %4; selection-background-color: %3; selection-color: %7; "
-        "padding: 0px; margin: 0px; border: none; border-right: 1px solid %2; border-radius: 0px; outline: none; font-size: 13px; }"
+        "padding: 0px; margin: 0px; border: none; border-right: 1px solid %2; border-radius: 0px; outline: none; font-size: 10pt; }"
         "QTreeWidget::item, QTreeView::item { padding: 5px 8px; min-height: 22px; background-color: %1; color: %4; }"
         "QTreeWidget::item:hover, QTreeView::item:hover { background-color: %5; color: %6; }"
         "QTreeWidget::item:selected, QTreeWidget::item:selected:active, QTreeWidget::item:selected:!active, "
