@@ -28,9 +28,11 @@
 #include <QTemporaryDir>
 #include <QToolButton>
 
+#include "core/lsp/ClangdLspClient.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "core/utils/CliParser.hpp"
+#include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/project/UiShowcaseDialog.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
@@ -311,6 +313,61 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
 
     searchDlg.close();
     cfg.setSearchPopupSize(origSearchSize);
+  }
+
+  // 6. Verify LspCompletionPopup column sizing (zero single-letter label elision) and clangd MPI fallback flags.
+  {
+    const QStringList parsed = gridlock::core::ClangdLspClient::parseMpiCompileFlags(
+        QStringLiteral("g++ -I/opt/ompi/include -pthread -DMPICH_SKIP_MPICXX -isystem /opt/mpi/sys -O2 -I /opt/ompi/include"));
+    QCOMPARE(parsed, QStringList({QStringLiteral("-I/opt/ompi/include"),
+                                  QStringLiteral("-DMPICH_SKIP_MPICXX"),
+                                  QStringLiteral("-isystem/opt/mpi/sys")}));
+    const QStringList fallbackFlags = gridlock::core::ClangdLspClient::detectFallbackCompileFlags();
+    QVERIFY(fallbackFlags.contains(QStringLiteral("-std=c++23")));
+
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    gridlock::ui::LspCompletionPopup popup;
+    const QVector<gridlock::core::ClangdLspClient::LspCompletionItem> sampleItems = {
+        {QStringLiteral("MPI_Comm_rank"), QStringLiteral("MPI_Comm_rank"), QStringLiteral("Function"),
+         QStringLiteral("int (MPI_Comm comm, int *rank)")},
+        {QStringLiteral("MPI_Allreduce"), QStringLiteral("MPI_Allreduce"), QStringLiteral("Function"),
+         QStringLiteral("int (const void *sendbuf, void *recvbuf, int count, MPI_Datatype datatype, MPI_Op op, MPI_Comm comm)")},
+        {QStringLiteral("std::vector"), QStringLiteral("std::vector"), QStringLiteral("Class"),
+         QStringLiteral("template<class T, class Allocator = std::allocator<T>>")},
+        {QStringLiteral("std::atomic"), QStringLiteral("std::atomic"), QStringLiteral("Class"),
+         QStringLiteral("template<class T>")},
+        {QStringLiteral("DeeplyNested"), QStringLiteral("DeeplyNested"), QStringLiteral("Struct"),
+         QStringLiteral("struct DeeplyNested")},
+        {QStringLiteral("double_buffer"), QStringLiteral("double_buffer"), QStringLiteral("Field"),
+         QStringLiteral("double[5]")},
+    };
+    popup.setItems(sampleItems);
+    popup.show();
+    QApplication::processEvents();
+
+    QFont boldF = popup.font();
+    boldF.setBold(true);
+    const QFontMetrics boldFm(boldF);
+    int maxLabelW = 0;
+    for (const auto& it : sampleItems) {
+      maxLabelW = std::max(maxLabelW, boldFm.horizontalAdvance(it.label));
+    }
+    const int labelColW = popup.columnWidth(1);
+    const int detailColW = popup.columnWidth(2);
+    const int vpW = popup.viewport()->width();
+    QVERIFY2(labelColW >= maxLabelW,
+             qPrintable(QStringLiteral("Label column %1 < maxLabelW %2").arg(labelColW).arg(maxLabelW)));
+    QVERIFY2(labelColW >= (vpW * 50) / 100,
+             qPrintable(QStringLiteral("Label column %1 < 50%% of viewport %2").arg(labelColW).arg(vpW)));
+    QVERIFY2(detailColW <= (vpW * 38) / 100,
+             qPrintable(QStringLiteral("Detail column %1 > 38%% of viewport %2").arg(detailColW).arg(vpW)));
+
+    const QImage popupImg = popup.grab().toImage();
+    QVERIFY(popupImg.width() >= 360 && popupImg.height() >= 150);
+    const QString popupPngPath = QDir(screenshotsDir).filePath(QStringLiteral("lsp_autocomplete_popup.png"));
+    QVERIFY(popupImg.save(popupPngPath));
+    QVERIFY(QFileInfo(popupPngPath).size() > 5000);
+    popup.close();
   }
 
   tm.applyTheme(origTheme, false);

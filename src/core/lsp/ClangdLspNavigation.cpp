@@ -11,6 +11,7 @@
 #include "ClangdLspTextHelpers.hpp"
 
 #include <algorithm>
+#include <mutex>
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -18,7 +19,9 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QUrl>
 
 namespace gridlock::core {
@@ -93,6 +96,84 @@ QString ClangdLspClient::discoverCompileCommandsDir(const QString& startPath,
         }
     }
     return {};
+}
+
+QStringList ClangdLspClient::parseMpiCompileFlags(const QString& rawOutput) {
+    QStringList flags;
+    auto appendUnique = [&flags](const QString& flag) {
+        if (!flag.isEmpty() && !flags.contains(flag)) flags.append(flag);
+    };
+    const QStringList tokens = QProcess::splitCommand(rawOutput.trimmed());
+    for (int i = 0; i < tokens.size(); ++i) {
+        const QString& tok = tokens.at(i);
+        if (tok == QStringLiteral("-I") || tok == QStringLiteral("-isystem") || tok == QStringLiteral("-D")) {
+            if (i + 1 < tokens.size() && !tokens.at(i + 1).isEmpty()) {
+                appendUnique(tok + tokens.at(i + 1));
+                ++i;
+            }
+        } else if ((tok.startsWith(QStringLiteral("-I")) && tok.size() > 2) ||
+                   (tok.startsWith(QStringLiteral("-isystem")) && tok.size() > 8) ||
+                   (tok.startsWith(QStringLiteral("-D")) && tok.size() > 2)) {
+            appendUnique(tok);
+        }
+    }
+    return flags;
+}
+
+QStringList ClangdLspClient::detectFallbackCompileFlags(const QString& workspaceRoot) {
+    static std::once_flag s_probeOnce;
+    static QStringList s_cachedMpiFlags;
+    std::call_once(s_probeOnce, []() {
+        auto probeCmd = [](const QString& program, const QStringList& args) -> QStringList {
+            const QString exe = QStandardPaths::findExecutable(program);
+            if (exe.isEmpty()) return {};
+            QProcess proc;
+            proc.setProcessChannelMode(QProcess::SeparateChannels);
+            proc.start(exe, args);
+            if (!proc.waitForFinished(400) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+                if (proc.state() != QProcess::NotRunning) {
+                    proc.kill();
+                    proc.waitForFinished(150);
+                }
+                return {};
+            }
+            return parseMpiCompileFlags(QString::fromUtf8(proc.readAllStandardOutput()));
+        };
+
+        struct ProbeSpec { const char* prog; QStringList args; };
+        const QVector<ProbeSpec> probes = {
+            {"mpicxx", {QStringLiteral("-showme:compile")}},
+            {"mpicc", {QStringLiteral("-showme:compile")}},
+            {"mpicxx", {QStringLiteral("-compile_info")}},
+            {"pkg-config", {QStringLiteral("--cflags"), QStringLiteral("ompi")}},
+            {"pkg-config", {QStringLiteral("--cflags"), QStringLiteral("mpich")}},
+        };
+        for (const auto& p : probes) {
+            const QStringList parsed = probeCmd(QLatin1String(p.prog), p.args);
+            if (!parsed.isEmpty()) {
+                s_cachedMpiFlags = parsed;
+                break;
+            }
+        }
+    });
+
+    QStringList flags{QStringLiteral("-std=c++23")};
+    auto appendUnique = [&flags](const QString& flag) {
+        if (!flag.isEmpty() && !flags.contains(flag)) flags.append(flag);
+    };
+    for (const QString& f : s_cachedMpiFlags) appendUnique(f);
+
+    for (const QString& dir : {QStringLiteral("/usr/include/openmpi-x86_64"),
+                               QStringLiteral("/usr/lib/x86_64-linux-gnu/openmpi/include"),
+                               QStringLiteral("/usr/include/mpich"),
+                               QStringLiteral("/usr/include/openmpi")}) {
+        if (QDir(dir).exists()) appendUnique(QStringLiteral("-I") + dir);
+    }
+    if (!workspaceRoot.trimmed().isEmpty()) {
+        const QString incDir = QDir(workspaceRoot).filePath(QStringLiteral("include"));
+        if (QDir(incDir).exists()) appendUnique(QStringLiteral("-I") + QDir::cleanPath(incDir));
+    }
+    return flags;
 }
 
 /**

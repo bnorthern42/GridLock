@@ -37,14 +37,15 @@ namespace gridlock::ui {
 
 /**
  * @class LspCompletionPopup
- * @brief Sleek floating IntelliSense completion card with kind badge, identifier, and type signature.
+ * @brief Floating LSP completion card with kind badge, stretched symbol label, and capped type signature.
  */
 class LspCompletionPopup : public QTreeWidget {
     Q_OBJECT
 public:
     explicit LspCompletionPopup(QWidget* parent = nullptr);
     void setItems(const QVector<core::ClangdLspClient::LspCompletionItem>& items);
-    void positionBelow(const QPoint& globalTopLeft, int preferredWidth = 320, int anchorHeight = 26);
+    int preferredPopupWidth() const { return m_preferredWidth; }
+    void positionBelow(const QPoint& globalTopLeft, int preferredWidth = 0, int anchorHeight = 26);
     QRect clampGeometryToScreen(const QPoint& globalTopLeft, int preferredWidth,
                                 const QRect& availGeometry, int anchorHeight = 26) const;
     bool selectCurrent();
@@ -57,6 +58,14 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+
+private:
+    void updateColumnWidths();
+
+    int m_preferredWidth = 360;
+    int m_maxDetailWidth = 0;
 };
 
 /**

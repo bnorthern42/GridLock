@@ -334,15 +334,17 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     m_activeRootDir = cleanRoot;
     m_activeCompileCommandsDir = ccDir;
 
-    // Build initialize request with C++23 and OpenMPI/MPICH fallback compile flags.
+    // Build initialize request with C++23 and probed host MPI fallback compile flags.
     const int initId = m_nextRequestId++;
     m_initializeRequestId = initId;
     QJsonObject initOptions;
-    initOptions[QStringLiteral("fallbackFlags")] = QJsonArray{
-        QStringLiteral("-std=c++23"),
-        QStringLiteral("-I/usr/include/openmpi-x86_64"),
-        QStringLiteral("-I/usr/lib/x86_64-linux-gnu/openmpi/include"),
-        QStringLiteral("-I/usr/include/mpich")};
+    if (ccDir.isEmpty() || !QFileInfo::exists(QDir(cleanRoot).filePath(QStringLiteral(".clangd")))) {
+        QJsonArray fallbackArr;
+        for (const QString& flag : detectFallbackCompileFlags(cleanRoot)) {
+            fallbackArr.append(flag);
+        }
+        initOptions[QStringLiteral("fallbackFlags")] = fallbackArr;
+    }
 
     QJsonObject params;
     params[QStringLiteral("processId")] = static_cast<qint64>(QCoreApplication::applicationPid());

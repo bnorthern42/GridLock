@@ -187,6 +187,16 @@ public:
                                               const QString& explicitOverride = QString());
 
     /**
+     * @brief Parses `-I`, `-isystem`, and `-D` preprocessor flags from `mpicxx -showme:compile` / `pkg-config` output.
+     */
+    static QStringList parseMpiCompileFlags(const QString& rawOutput);
+
+    /**
+     * @brief Returns cached C++23 + host MPI fallback compile flags for `clangd` `initializationOptions.fallbackFlags`.
+     */
+    static QStringList detectFallbackCompileFlags(const QString& workspaceRoot = QString());
+
+    /**
      * @brief Synchronizes an open editor buffer with clangd via `textDocument/didOpen` or `textDocument/didChange`.
      * @param filePath Local file path of the translation unit or header.
      * @param sourceText Full current text of the editor buffer.

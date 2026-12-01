@@ -474,7 +474,7 @@ void SourceCodeView::ensureCompletionPopup() {
 void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased) {
     if (m_largeFileMode) return;
     const auto items = (document()->blockCount() <= 500) ? core::ClangdLspClient::completeDetailedAtLine(m_currentFilePath, toPlainText(), lineOneBased, linePrefix, 0) : QVector<core::ClangdLspClient::LspCompletionItem>{};
-    if (!items.isEmpty()) { ensureCompletionPopup(); m_completionPopup->setItems(items); m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), 320); m_completionPopup->show(); }
+    if (!items.isEmpty()) { ensureCompletionPopup(); m_completionPopup->setItems(items); m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth()); m_completionPopup->show(); }
     else if (m_currentFilePath.isEmpty() && m_completionPopup) m_completionPopup->hide();
     if (!m_currentFilePath.isEmpty()) {
         const QTextCursor cur = textCursor(); const int zeroCol = (cur.blockNumber() + 1 == lineOneBased) ? cur.positionInBlock() : linePrefix.length();

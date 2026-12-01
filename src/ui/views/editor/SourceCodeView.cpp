@@ -75,7 +75,7 @@ SourceCodeView::SourceCodeView(QWidget* parent) : QPlainTextEdit(parent) {
                 const QString msgCanon = QFileInfo::exists(filePath) ? QFileInfo(filePath).canonicalFilePath() : QFileInfo(filePath).absoluteFilePath();
                 if (curCanon != msgCanon) return;
                 ensureCompletionPopup(); m_completionPopup->setItems(items);
-                m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), 320); m_completionPopup->show();
+                m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth()); m_completionPopup->show();
             });
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, qOverload<>(&SourceCodeView::highlightCurrentLine));
     connect(document(), &QTextDocument::modificationChanged, this, &SourceCodeView::modificationStateChanged);
