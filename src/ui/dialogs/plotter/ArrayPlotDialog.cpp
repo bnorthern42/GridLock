@@ -151,7 +151,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_tableViewBtn = makeBtn(QStringLiteral("Tensor Table"), QStringLiteral("arrayPlotTableViewBtn")); m_tableViewBtn->setCheckable(true);
 
     m_rankCombo = makeCombo(QStringLiteral("arrayPlotRankCombo"), 24);
-    const int initRanks = std::max(1, coordinator ? coordinator->getProcessCount() : 1);
+    const int initRanks = std::max(1, coordinator ? coordinator->processCount() : 1);
     for (int r = 0; r < initRanks; ++r) addItemWithTip(m_rankCombo, QStringLiteral("Rank %1").arg(r), r, QStringLiteral("Inspect array memory on MPI Rank %1").arg(r));
     m_overlayRanksCheck = makeCheck(QStringLiteral("Overlay Ranks"), QStringLiteral("arrayPlotOverlayAllRanksCheck"));
     m_rankSubsetEdit = new QLineEdit(QStringLiteral("All"), this);
@@ -583,7 +583,7 @@ QPair<int, int> ArrayPlotDialog::visibleYRange() const { return m_canvas ? m_can
 void ArrayPlotDialog::setFocusedRank(int rankId) {
     m_focusedRank = std::max(0, rankId);
     if (!m_rankCombo) return;
-    const int needed = std::max(1, std::max(m_coordinator ? m_coordinator->getProcessCount() : 0, m_focusedRank + 1));
+    const int needed = std::max(1, std::max(m_coordinator ? m_coordinator->processCount() : 0, m_focusedRank + 1));
     QSignalBlocker b(m_rankCombo);
     if (m_rankCombo->count() != needed || m_rankCombo->findData(m_focusedRank) < 0) {
         m_rankCombo->clear();
@@ -597,7 +597,7 @@ bool ArrayPlotDialog::isOverlayRanksEnabled() const { return m_overlayRanksCheck
 void ArrayPlotDialog::setRankSubsetSpec(const QString& spec) { if (m_rankSubsetEdit) m_rankSubsetEdit->setText(spec.trimmed()); }
 QString ArrayPlotDialog::rankSubsetSpec() const { return m_rankSubsetEdit ? m_rankSubsetEdit->text().trimmed() : QStringLiteral("All"); }
 QVector<int> ArrayPlotDialog::selectedOverlayRanks(int totalRanks) const {
-    return parseRankSubset(rankSubsetSpec(), (totalRanks >= 0) ? totalRanks : (m_coordinator ? m_coordinator->getProcessCount() : 0));
+    return parseRankSubset(rankSubsetSpec(), (totalRanks >= 0) ? totalRanks : (m_coordinator ? m_coordinator->processCount() : 0));
 }
 void ArrayPlotDialog::expectOverlayReadForRank(int rankId) { m_pendingOverlayRanks.insert(std::max(0, rankId)); }
 bool ArrayPlotDialog::isAutoRefreshEnabled() const { return m_autoRefreshCheck ? m_autoRefreshCheck->isChecked() : true; }
@@ -651,7 +651,7 @@ void ArrayPlotDialog::refreshPlot() {
         if (m_coordinator && !rawExpr.isEmpty()) {
             m_pendingScalarExpr = rawExpr;
             if (isOverlayRanksEnabled()) {
-                for (int r : selectedOverlayRanks(m_coordinator->getProcessCount())) {
+                for (int r : selectedOverlayRanks(m_coordinator->processCount())) {
                     m_pendingScalarRanks.insert(r); m_coordinator->evaluateExpression(r, rawExpr);
                 }
             } else {
@@ -682,7 +682,7 @@ void ArrayPlotDialog::refreshPlot() {
             m_pendingOverlayRanks.clear();
             emit multiRankPlotRequested(baseExpr, totalBytes, elementType(), m_sliceOffset, m_sliceStride);
             if (m_pendingOverlayRanks.isEmpty() && m_coordinator) {
-                for (int r : selectedOverlayRanks(m_coordinator->getProcessCount())) {
+                for (int r : selectedOverlayRanks(m_coordinator->processCount())) {
                     expectOverlayReadForRank(r); m_coordinator->readMemory(r, addrExpr, totalBytes);
                 }
             }

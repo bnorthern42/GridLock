@@ -68,7 +68,7 @@ CliParser::CliParser()
     // Configure the CLI help banner with the current semantic version string.
     m_parser.setApplicationDescription(
         QString("GridLock MPI Debugger - v%1\nFeaturing the new Zero-Copy Multi-Rank "
-                "Domain Heatmap!").arg(gridlock::core::Version::getString()));
+                "Domain Heatmap!").arg(gridlock::core::Version::string()));
     m_parser.addHelpOption();
     m_parser.addVersionOption();
 

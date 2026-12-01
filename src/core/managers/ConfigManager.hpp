@@ -160,69 +160,69 @@ class ConfigManager {
   void loadConfig();
 
   /** @brief Returns the configured source editor background color hex string. */
-  QString getSourceBackground() const;
+  QString sourceBackground() const;
   /** @brief Returns the configured source editor foreground text color hex string. */
-  QString getSourceText() const;
+  QString sourceText() const;
   /** @brief Returns the configured source editor active execution line color hex string. */
-  QString getSourceActiveLine() const;
+  QString sourceActiveLine() const;
 
   /** @brief Returns the configured assembly opcode syntax highlight color. */
-  QString getAssemblyOpcode() const;
+  QString assemblyOpcode() const;
   /** @brief Returns the configured assembly register syntax highlight color. */
-  QString getAssemblyRegister() const;
+  QString assemblyRegister() const;
   /** @brief Returns the configured assembly address gutter color. */
-  QString getAssemblyAddress() const;
+  QString assemblyAddress() const;
 
   /** @brief Returns the offline Zeal/Dash docset root directory path. */
-  QString getDocsetDirectory() const;
+  QString docsetDirectory() const;
   /** @brief Persists the offline Zeal/Dash docset root directory path. */
   void setDocsetDirectory(const QString& path);
 
   /** @brief Reads the active MPI/GDB settings from QSettings (seeded from TOML). */
-  DebuggerSettings getDebuggerSettings() const;
+  DebuggerSettings debuggerSettings() const;
   /** @brief Persists MPI/GDB settings to QSettings. */
   void saveDebuggerSettings(const DebuggerSettings& s);
 
   /** @brief Reads HPC hostfile and affinity settings from QSettings. */
-  HpcSettings getHpcSettings() const;
+  HpcSettings hpcSettings() const;
   /** @brief Persists HPC hostfile and affinity settings to QSettings. */
   void saveHpcSettings(const HpcSettings& s);
 
   /** @brief Reads remote SSH login settings from QSettings. */
-  SshSettings getSshSettings() const;
+  SshSettings sshSettings() const;
   /** @brief Persists remote SSH login settings to QSettings. */
   void saveSshSettings(const SshSettings& s);
 
   /** @brief Reads SLURM batch and Spack settings from QSettings. */
-  SlurmSettings getSlurmSettings() const;
+  SlurmSettings slurmSettings() const;
   /** @brief Persists SLURM batch and Spack settings to QSettings. */
   void saveSlurmSettings(const SlurmSettings& s);
 
   /** @brief Reads embedded terminal shell and font settings from `config.toml`. */
-  TerminalSettings getTerminalSettings() const;
+  TerminalSettings terminalSettings() const;
   /** @brief Persists embedded terminal shell and font settings to `config.toml`. */
   void saveTerminalSettings(const TerminalSettings& s);
 
   /** @brief Convenience accessor returning the default MPI rank count. */
-  int getDefaultRanks() const;
+  int defaultRanks() const;
   /** @brief Convenience accessor returning the project or global GDB path. */
-  QString getGdbPath() const;
+  QString gdbPath() const;
   /** @brief Convenience accessor returning the configured MPI launcher executable. */
-  QString getMpiExecutable() const;
+  QString mpiExecutable() const;
   /** @brief Convenience accessor returning the configured MPI launcher arguments. */
-  QString getMpiArgs() const;
+  QString mpiArgs() const;
   /** @brief Convenience accessor returning whether user `~/.gdbinit` / Python pretty-printer loading is opted in (default: false). */
-  bool getLoadUserGdbInit() const { return getDebuggerSettings().loadUserGdbInit; }
+  bool loadUserGdbInit() const { return debuggerSettings().loadUserGdbInit; }
 
   /** @brief Returns the last directory visited by a file-open dialog. */
-  QString getLastOpenDir() const;
+  QString lastOpenDir() const;
   /** @brief Persists the last directory visited by a file-open dialog. */
   void setLastOpenDir(const QString& path);
 
   /**
    * @brief Loads source-line breakpoints for @p targetExecutable from `.gridlock/workspace.toml`.
    */
-  QMap<QString, QSet<int>> getBreakpoints(QString targetExecutable = QString()) const;
+  QMap<QString, QSet<int>> breakpoints(QString targetExecutable = QString()) const;
 
   /**
    * @brief Saves source-line breakpoints for @p targetExecutable to `.gridlock/workspace.toml`.
@@ -231,7 +231,7 @@ class ConfigManager {
                        QString targetExecutable = QString());
 
   /** @brief Loads extended per-breakpoint metadata (condition, ignoreCount, logMessage). */
-  QList<BreakpointConfig> getBreakpointConfigs(const QString& targetExecutable = QString()) const;
+  QList<BreakpointConfig> breakpointConfigs(const QString& targetExecutable = QString()) const;
   /** @brief Persists extended per-breakpoint metadata (condition, ignoreCount, logMessage). */
   void saveBreakpointConfigs(const QList<BreakpointConfig>& configs, const QString& targetExecutable = QString());
 
@@ -253,22 +253,22 @@ class ConfigManager {
   QString workspacePath() const { return m_workspacePath; }
 
   /** @brief Returns the global `clangd` executable path from `config.toml`. */
-  QString getGlobalClangdPath() const;
+  QString globalClangdPath() const;
   /** @brief Updates and saves the global `clangd` executable path in `config.toml`. */
   void setGlobalClangdPath(const QString& path);
 
   /** @brief Returns the global `lldb-dap` adapter path from `config.toml`. */
-  QString getGlobalDapAdapterPath() const;
+  QString globalDapAdapterPath() const;
   /** @brief Updates and saves the global `lldb-dap` adapter path in `config.toml`. */
   void setGlobalDapAdapterPath(const QString& path);
 
   /** @brief Returns the global `gdb` executable path from `config.toml`. */
-  QString getGlobalGdbPath() const;
+  QString globalGdbPath() const;
   /** @brief Updates and saves the global `gdb` executable path in `config.toml`. */
   void setGlobalGdbPath(const QString& path);
 
   /** @brief Returns the global MPI launcher arguments from `config.toml`. */
-  QString getGlobalMpiArgs() const;
+  QString globalMpiArgs() const;
   /** @brief Updates and saves the global MPI launcher arguments in `config.toml`. */
   void setGlobalMpiArgs(const QString& args);
 
@@ -308,7 +308,7 @@ class ConfigManager {
   void registerSearchPopupSizeListener(QObject* context, std::function<void(const QString&)> callback);
 
   /** @brief Returns the persisted theme name from .gridlock/workspace.toml or QSettings. */
-  QString getThemeName() const;
+  QString themeName() const;
   /** @brief Persists the theme name to .gridlock/workspace.toml and QSettings. */
   void setThemeName(const QString& name);
 

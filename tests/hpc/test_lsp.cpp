@@ -533,7 +533,7 @@ void TestLspCoordinator::testBoundedJsonRpcFramerAndCompileCommands() {
 
 void TestLspCoordinator::testUnifiedLifecycleAndCrashRecovery() {
     struct ClangdPathGuard {
-        QString previous = ConfigManager::instance().getGlobalClangdPath();
+        QString previous = ConfigManager::instance().globalClangdPath();
         ~ClangdPathGuard() { ConfigManager::instance().setGlobalClangdPath(previous); }
     } guard;
 
@@ -609,7 +609,7 @@ void TestLspCoordinator::testUnifiedLifecycleAndCrashRecovery() {
 
 void TestLspCoordinator::testCrashRestartBackoffAndCircuitBreaker() {
     struct ClangdPathGuard {
-        QString previous = ConfigManager::instance().getGlobalClangdPath();
+        QString previous = ConfigManager::instance().globalClangdPath();
         ~ClangdPathGuard() { ConfigManager::instance().setGlobalClangdPath(previous); }
     } guard;
 
@@ -682,7 +682,7 @@ void TestLspCoordinator::testCrashRestartBackoffAndCircuitBreaker() {
 
 void TestLspCoordinator::testWorkspaceRetentionPrivateTempAndScopeAnalyzer() {
     struct ClangdPathGuard {
-        QString previous = ConfigManager::instance().getGlobalClangdPath();
+        QString previous = ConfigManager::instance().globalClangdPath();
         ~ClangdPathGuard() { ConfigManager::instance().setGlobalClangdPath(previous); }
     } guard;
 

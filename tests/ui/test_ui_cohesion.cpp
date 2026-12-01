@@ -400,7 +400,7 @@ void TestMainWindowUI::testFloatingDockPopOutAndDragBackRedock() {
 
 void TestMainWindowUI::testSlurmFileMenuOptInToggle() {
     auto& cfg = gridlock::core::ConfigManager::instance();
-    const auto origHpc = cfg.getHpcSettings();
+    const auto origHpc = cfg.hpcSettings();
     struct HpcRestore {
         gridlock::core::HpcSettings orig;
         ~HpcRestore() { gridlock::core::ConfigManager::instance().saveHpcSettings(orig); }
@@ -466,9 +466,9 @@ void TestMainWindowUI::testSlurmFileMenuOptInToggle() {
     QPushButton* okBtn = btnBox->button(QDialogButtonBox::Ok);
     QVERIFY(applyBtn && okBtn);
     applyBtn->click(); QApplication::processEvents();
-    QVERIFY2(cfg.getHpcSettings().enableSlurmMenu && slurmAct->isVisible(), "Applying opt-in checkbox must show Submit Slurm Job... in File menu");
-    QCOMPARE(cfg.getHpcSettings().baseGdbserverPort, 3456);
-    QCOMPARE(cfg.getHpcSettings().attachRetryTimeoutSec, 25);
+    QVERIFY2(cfg.hpcSettings().enableSlurmMenu && slurmAct->isVisible(), "Applying opt-in checkbox must show Submit Slurm Job... in File menu");
+    QCOMPARE(cfg.hpcSettings().baseGdbserverPort, 3456);
+    QCOMPARE(cfg.hpcSettings().attachRetryTimeoutSec, 25);
     auto* slurmBackend = dynamic_cast<gridlock::core::LocalSlurmBackend*>(mw.hpcBackend());
     QVERIFY(slurmBackend != nullptr);
     QCOMPARE(slurmBackend->basePort(), 3456);
@@ -481,7 +481,7 @@ void TestMainWindowUI::testSlurmFileMenuOptInToggle() {
     // Uncheck and click OK: File menu action hides again live.
     slurmCheck->setChecked(false);
     okBtn->click(); QApplication::processEvents();
-    QVERIFY2(!cfg.getHpcSettings().enableSlurmMenu && !slurmAct->isVisible(), "Unchecking opt-in checkbox and clicking OK must hide Submit Slurm Job...");
+    QVERIFY2(!cfg.hpcSettings().enableSlurmMenu && !slurmAct->isVisible(), "Unchecking opt-in checkbox and clicking OK must hide Submit Slurm Job...");
 }
 
 void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
@@ -655,9 +655,9 @@ void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
 
     auto& cfg = gridlock::core::ConfigManager::instance();
     cfg.saveSshSettings({});
-    auto dbg = cfg.getDebuggerSettings(); dbg.gdbPath = fakeGdb; cfg.saveDebuggerSettings(dbg);
+    auto dbg = cfg.debuggerSettings(); dbg.gdbPath = fakeGdb; cfg.saveDebuggerSettings(dbg);
     auto ps = cfg.loadProjectSettings(); ps.customGdbPath = fakeGdb.toStdString(); cfg.saveProjectSettings(ps);
-    auto sl = cfg.getSlurmSettings();
+    auto sl = cfg.slurmSettings();
     sl.sbatchPath = QDir(shimDir).filePath(QStringLiteral("sbatch"));
     sl.squeuePath = QDir(shimDir).filePath(QStringLiteral("squeue"));
     sl.scontrolPath = QDir(shimDir).filePath(QStringLiteral("scontrol"));

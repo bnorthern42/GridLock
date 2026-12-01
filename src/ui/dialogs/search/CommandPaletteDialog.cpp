@@ -217,7 +217,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     m_previewHeaderLabel = new QLabel(QStringLiteral("Live Preview"), m_previewPane); m_previewHeaderLabel->setObjectName(QStringLiteral("commandPalettePreviewHeader"));
     m_previewEdit = new QPlainTextEdit(m_previewPane); m_previewEdit->setObjectName(QStringLiteral("commandPalettePreviewEdit"));
     m_previewEdit->setReadOnly(true); m_previewEdit->setLineWrapMode(QPlainTextEdit::NoWrap); m_previewEdit->setFocusPolicy(Qt::NoFocus);
-    QFont mono(gridlock::core::ConfigManager::instance().getTerminalSettings().fontFamily, 9); mono.setStyleHint(QFont::Monospace); m_previewEdit->setFont(mono);
+    QFont mono(gridlock::core::ConfigManager::instance().terminalSettings().fontFamily, 9); mono.setStyleHint(QFont::Monospace); m_previewEdit->setFont(mono);
     m_previewHighlighter = new EditorSyntaxHighlighter(m_previewEdit->document());
     prevLayout->addWidget(m_previewHeaderLabel); prevLayout->addWidget(m_previewEdit, 1);
 

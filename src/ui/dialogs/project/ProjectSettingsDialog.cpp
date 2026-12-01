@@ -371,7 +371,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     });
     const QString savedWd = QString::fromStdString(ps.workingDirectory).trimmed();
     m_workingDirectory->setText((!savedWd.isEmpty() && QFileInfo(savedWd).isDir()) ? savedWd : wsRoot);
-    const int initRanks = ps.mpiRanks > 0 ? ps.mpiRanks : (parentRankSpin ? parentRankSpin->value() : cfg.getDefaultRanks());
+    const int initRanks = ps.mpiRanks > 0 ? ps.mpiRanks : (parentRankSpin ? parentRankSpin->value() : cfg.defaultRanks());
     m_mpiRanksSpin->setValue(qMax(1, initRanks));
     m_mpiArgsEdit->setText(ps.mpiArgs);
 
@@ -434,7 +434,7 @@ void ProjectSettingsDialog::accept() {
     if (m_calcSignedCheck) calcSettings.setValue(QStringLiteral("tools/calcDefaultSigned"), m_calcSignedCheck->isChecked());
 
     // Mirror updated MPI rank count and flags into global DebuggerSettings defaults.
-    auto ds = cfg.getDebuggerSettings();
+    auto ds = cfg.debuggerSettings();
     ds.defaultRanks = ps.mpiRanks;
     ds.mpiArgs = ps.mpiArgs;
     cfg.saveDebuggerSettings(ds);

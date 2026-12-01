@@ -177,8 +177,8 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     });
 
     QPalette p = m_dumpEdit->palette();
-    p.setColor(QPalette::Base, QColor(gridlock::core::ConfigManager::instance().getSourceBackground()));
-    p.setColor(QPalette::Text, QColor(gridlock::core::ConfigManager::instance().getSourceText()));
+    p.setColor(QPalette::Base, QColor(gridlock::core::ConfigManager::instance().sourceBackground()));
+    p.setColor(QPalette::Text, QColor(gridlock::core::ConfigManager::instance().sourceText()));
     m_dumpEdit->setPalette(p);
 
     m_profilerWidget = new MemoryProfilerWidget(m_viewStack);

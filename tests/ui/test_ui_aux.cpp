@@ -431,7 +431,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     QTRY_VERIFY_WITH_TIMEOUT(fsModel && QFileInfo(fsModel->filePath(tree->rootIndex())).canonicalFilePath() == QFileInfo(extDir.path()).canonicalFilePath() && visibleEntries().contains(QStringLiteral("SolverUtils")), 3000);
     QVERIFY2(targetCombo->currentText().contains(QStringLiteral("solver_demo")), "SessionManager loadSession(.gridlock/workspace.toml) must restore workspace target");
     const QString extCanon = QFileInfo(extDir.path()).canonicalFilePath(), altBin = extDir.filePath(QStringLiteral("build_meson/alt_solver"));
-    QFile::copy(elfBin, altBin); auto& cfg = gridlock::core::ConfigManager::instance(); const auto origDs = cfg.getDebuggerSettings();
+    QFile::copy(elfBin, altBin); auto& cfg = gridlock::core::ConfigManager::instance(); const auto origDs = cfg.debuggerSettings();
     gridlock::ui::ProjectSettingsDialog psDlg(&mw);
     auto* tbCombo = psDlg.findChild<QComboBox*>(QStringLiteral("targetBinaryCombo")); auto* tbBrowse = psDlg.findChild<QPushButton*>(QStringLiteral("targetBrowseBtn")); auto* argsEd = psDlg.findChild<QLineEdit*>(QStringLiteral("targetArgsEdit")); auto* wdEd = psDlg.findChild<QLineEdit*>(QStringLiteral("workingDirEdit")); auto* wdBrowse = psDlg.findChild<QPushButton*>(QStringLiteral("workingDirBrowseBtn")); auto* ranksSp = psDlg.findChild<QSpinBox*>(QStringLiteral("mpiRanksSpin")); auto* mpiArgsEd = psDlg.findChild<QLineEdit*>(QStringLiteral("mpiArgsEdit"));
     QVERIFY2(tbCombo && tbCombo->isEditable() && tbBrowse && argsEd && wdEd && wdBrowse && ranksSp && mpiArgsEd, "ProjectSettingsDialog missing controls");
@@ -702,9 +702,9 @@ void TestMainWindowUI::testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync
 
 void TestMainWindowUI::testWizardPortAttachValidationClangdRestartAndSpackError() {
     auto& cfg = gridlock::core::ConfigManager::instance();
-    const QString origWs = cfg.workspacePath(), origClangd = cfg.getGlobalClangdPath();
-    const auto origDs = cfg.getDebuggerSettings(); const auto origHs = cfg.getHpcSettings();
-    const auto origSl = cfg.getSlurmSettings(); const auto origTs = cfg.getTerminalSettings();
+    const QString origWs = cfg.workspacePath(), origClangd = cfg.globalClangdPath();
+    const auto origDs = cfg.debuggerSettings(); const auto origHs = cfg.hpcSettings();
+    const auto origSl = cfg.slurmSettings(); const auto origTs = cfg.terminalSettings();
     struct CfgGuard {
         gridlock::core::ConfigManager& c; QString ws, cd; gridlock::core::DebuggerSettings ds;
         gridlock::core::HpcSettings hs; gridlock::core::SlurmSettings sl; gridlock::core::TerminalSettings ts;
@@ -720,7 +720,7 @@ void TestMainWindowUI::testWizardPortAttachValidationClangdRestartAndSpackError(
     wsEdit->clear(); QVERIFY(!wiz.validateCurrentPage() && !wiz.page(0)->validatePage() && !valLbl->text().isEmpty());
     nameEdit->setText(QStringLiteral("HydroSolver")); wsEdit->setText(tmpWs.path()); ranksSpin->setValue(512);
     QVERIFY(wiz.validateCurrentPage() && wiz.page(0)->validatePage()); wiz.accept();
-    QVERIFY(cfg.loadProjectSettings().projectName == QStringLiteral("HydroSolver") && cfg.loadProjectSettings().mpiRanks == 512 && cfg.getDebuggerSettings().mpiExecutable == QStringLiteral("/opt/custom_mpi/bin/mpirun"));
+    QVERIFY(cfg.loadProjectSettings().projectName == QStringLiteral("HydroSolver") && cfg.loadProjectSettings().mpiRanks == 512 && cfg.debuggerSettings().mpiExecutable == QStringLiteral("/opt/custom_mpi/bin/mpirun"));
 
     gridlock::ui::ProjectSettingsDialog psDlg; auto* psRanks = psDlg.findChild<QSpinBox*>(QStringLiteral("mpiRanksSpin"));
     QVERIFY(psRanks && psRanks->maximum() == 1024);
@@ -742,7 +742,7 @@ void TestMainWindowUI::testWizardPortAttachValidationClangdRestartAndSpackError(
     const int beforeRestarts = gridlock::core::ClangdLspClient::instance().restartCount();
     portSpin->setValue(65000); defRanksSpin->setValue(600); clangdEdit->setText(origClangd + QStringLiteral("_updated")); shellEdit->setText(QStringLiteral("/bin/zsh"));
     prefs.apply();
-    QVERIFY(!portValLbl->text().isEmpty() && cfg.getHpcSettings().baseGdbserverPort == 2345 && gridlock::core::ClangdLspClient::instance().restartCount() > beforeRestarts && !shellNotice->isHidden());
+    QVERIFY(!portValLbl->text().isEmpty() && cfg.hpcSettings().baseGdbserverPort == 2345 && gridlock::core::ClangdLspClient::instance().restartCount() > beforeRestarts && !shellNotice->isHidden());
 
     auto slBad = origSl; slBad.spackRoot = tmpWs.filePath(QStringLiteral("missing_spack_dir")); cfg.saveSlurmSettings(slBad);
     gridlock::core::LocalSlurmBackend slurmBackend; gridlock::ui::SpackManager spackMgr(&slurmBackend);

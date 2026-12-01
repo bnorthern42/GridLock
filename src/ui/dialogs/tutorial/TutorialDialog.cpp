@@ -153,7 +153,7 @@ void TutorialDialog::injectBreakpoints(const QString& relativePath, const QStrin
     QSet<int> tutorialBps = getBreakpointsForFile(relativePath);
     if (!tutorialBps.isEmpty()) {
         // Merge demo breakpoints into persistent breakpoints map.
-        auto currentBps = gridlock::core::ConfigManager::instance().getBreakpoints();
+        auto currentBps = gridlock::core::ConfigManager::instance().breakpoints();
         currentBps[absPath].unite(tutorialBps);
         gridlock::core::ConfigManager::instance().saveBreakpoints(currentBps);
     }

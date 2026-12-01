@@ -295,7 +295,7 @@ void MainWindow::updateStatusTelemetry(const QString& pcOrSeek, const QString& t
 
 /** @brief Synchronizes ServerRackDock and multi-rank selector visibility for single vs multi-rank runs. */
 void MainWindow::syncRankCountChrome(int rankCount) {
-  const int liveCoordRanks = (m_coordinator && m_coordinator->getProcessCount() > 0) ? m_coordinator->getProcessCount() : 0;
+  const int liveCoordRanks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : 0;
   const int trackedRanks = static_cast<int>(m_latestStates.size());
   const int ranks = (rankCount > 0) ? rankCount
                     : (((m_debugSessionActive || m_remoteAttachSession) && (liveCoordRanks > 0 || trackedRanks > 0))
@@ -319,7 +319,7 @@ void MainWindow::syncRankCountChrome(int rankCount) {
     if (QWidget* w = findChild<QWidget*>(id)) w->setVisible(showMpiChrome);
   }
   if (m_programOutputRankFilter) m_programOutputRankFilter->setVisible(showMpiChrome);
-  const bool active = m_debugSessionActive || (m_coordinator && m_coordinator->getProcessCount() > 0);
+  const bool active = m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0);
   const bool showTbMulti = (active && multi) || isMpiPersp;
   if (m_executionScopeAction) m_executionScopeAction->setVisible(showTbMulti);
   if (auto* paTbAct = findChild<QAction*>(QStringLiteral("actionToolbarPauseAllRanks"))) paTbAct->setVisible(showTbMulti);

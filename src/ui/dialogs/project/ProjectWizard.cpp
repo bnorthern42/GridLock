@@ -57,25 +57,25 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QWizard(parent) {
 
   // Persist inferior executable arguments, project name, launcher family, and pure MPI flags on accept.
   connect(this, &QDialog::accepted, this, [this]() {
-    const QString wsRoot = getProjectRoot().trimmed();
+    const QString wsRoot = projectRoot().trimmed();
     if (wsRoot.isEmpty()) return;
     auto &cfg = gridlock::core::ConfigManager::instance();
     cfg.setWorkspace(wsRoot);
     auto ps = cfg.loadProjectSettings();
-    if (!getProjectName().isEmpty()) ps.projectName = getProjectName();
-    if (!getTargetBinary().trimmed().isEmpty()) ps.targetBinary = getTargetBinary().trimmed().toStdString();
+    if (!projectName().isEmpty()) ps.projectName = projectName();
+    if (!targetBinary().trimmed().isEmpty()) ps.targetBinary = targetBinary().trimmed().toStdString();
     ps.workingDirectory = wsRoot.toStdString();
-    ps.targetArguments = getExecutableArguments().trimmed();
+    ps.targetArguments = executableArguments().trimmed();
     ps.programArguments = ps.targetArguments.toStdString();
-    ps.mpiRanks = getRanks();
-    ps.mpiArgs = getMpiExtraFlags();
+    ps.mpiRanks = ranks();
+    ps.mpiArgs = mpiExtraFlags();
     cfg.saveProjectSettings(ps);
 
-    auto ds = cfg.getDebuggerSettings();
+    auto ds = cfg.debuggerSettings();
     if (ds.mpiExecutable.trimmed().isEmpty()) ds.mpiExecutable = QStringLiteral("mpirun");
-    ds.defaultRanks = getRanks();
+    ds.defaultRanks = ranks();
     ds.mpiArgs = ps.mpiArgs;
-    ds.mpiLauncherFamily = getMpiLauncherFamily();
+    ds.mpiLauncherFamily = mpiLauncherFamily();
     cfg.saveDebuggerSettings(ds);
   });
 }
@@ -91,7 +91,7 @@ private:
 }  // namespace
 
 bool ProjectWizard::validateCurrentPage() {
-  const bool valid = !getProjectRoot().trimmed().isEmpty();
+  const bool valid = !projectRoot().trimmed().isEmpty();
   if (m_workspaceValidationLabel) {
     m_workspaceValidationLabel->setText(valid ? QString() : tr("Workspace Directory is required."));
     m_workspaceValidationLabel->setVisible(!valid);
@@ -196,7 +196,7 @@ QWizardPage *ProjectWizard::createMpiPage() {
   m_launcherFamilyCombo->addItem(QStringLiteral("OpenMPI"), QStringLiteral("openmpi"));
   m_launcherFamilyCombo->addItem(QStringLiteral("MPICH / Intel MPI"), QStringLiteral("mpich"));
   m_launcherFamilyCombo->addItem(QStringLiteral("Custom (Raw Flags Only)"), QStringLiteral("custom"));
-  const QString savedFamily = gridlock::core::ConfigManager::instance().getDebuggerSettings().mpiLauncherFamily;
+  const QString savedFamily = gridlock::core::ConfigManager::instance().debuggerSettings().mpiLauncherFamily;
   const int familyIdx = m_launcherFamilyCombo->findData(savedFamily);
   if (familyIdx >= 0) m_launcherFamilyCombo->setCurrentIndex(familyIdx);
   layout->addRow("Launcher Family:", m_launcherFamilyCombo);
@@ -271,7 +271,7 @@ QWizardPage *ProjectWizard::createMpiPage() {
 
 void ProjectWizard::updateMpiPreviewAndLabels() {
   using namespace gridlock::core;
-  const auto configured = mpiLauncherFamilyFromKey(getMpiLauncherFamily());
+  const auto configured = mpiLauncherFamilyFromKey(mpiLauncherFamily());
   const QString mpiBin = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
   const auto effective =
       (configured != MpiLauncherFamily::Auto)
@@ -307,7 +307,7 @@ void ProjectWizard::updateMpiPreviewAndLabels() {
     if (ompiOnly) ompiOnly->setEnabled(!isCustom && !isMpich);
   }
   if (m_commandPreviewEdit) {
-    m_commandPreviewEdit->setText(getMpiLaunchCommand());
+    m_commandPreviewEdit->setText(mpiLaunchCommand());
   }
 }
 
@@ -338,11 +338,11 @@ gridlock::core::MpiLaunchOptions buildWizardOptions(
 }
 }  // namespace
 
-QString ProjectWizard::getMpiLauncherFamily() const {
+QString ProjectWizard::mpiLauncherFamily() const {
   return m_launcherFamilyCombo ? m_launcherFamilyCombo->currentData().toString() : QStringLiteral("auto");
 }
 
-QString ProjectWizard::getMpiExtraFlags() const {
+QString ProjectWizard::mpiExtraFlags() const {
   using namespace gridlock::core;
   const auto opts = buildWizardOptions(m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
                                        m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,
@@ -361,7 +361,7 @@ QString ProjectWizard::getMpiExtraFlags() const {
  * @brief Constructs the synthesized `mpirun` command string (pure MPI flags + binary; target `execArgs` are stored in `ProjectSettings::programArguments`).
  * @return Shell command line string.
  */
-QString ProjectWizard::getMpiLaunchCommand() const {
+QString ProjectWizard::mpiLaunchCommand() const {
   using namespace gridlock::core;
   const auto opts = buildWizardOptions(m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
                                        m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,
@@ -376,7 +376,7 @@ QString ProjectWizard::getMpiLaunchCommand() const {
   return MpiLauncherCommandBuilder::buildLaunchCommand(opts, effective).join(QLatin1Char(' '));
 }
 
-QString ProjectWizard::getProjectName() const {
+QString ProjectWizard::projectName() const {
   return m_projectNameEdit ? m_projectNameEdit->text().trimmed() : QString();
 }
 
@@ -384,24 +384,24 @@ QString ProjectWizard::getProjectName() const {
  * @brief Retrieves user-specified target command-line arguments.
  * @return Argument string.
  */
-QString ProjectWizard::getExecutableArguments() const { return m_execArgsEdit->text(); }
+QString ProjectWizard::executableArguments() const { return m_execArgsEdit->text(); }
 
 /**
  * @brief Retrieves the chosen project root workspace directory.
  * @return Filesystem directory path.
  */
-QString ProjectWizard::getProjectRoot() const { return m_workspaceDirEdit->text(); }
+QString ProjectWizard::projectRoot() const { return m_workspaceDirEdit->text(); }
 
 /**
  * @brief Retrieves the target executable binary path.
  * @return Absolute binary path.
  */
-QString ProjectWizard::getTargetBinary() const { return m_targetExecEdit->text(); }
+QString ProjectWizard::targetBinary() const { return m_targetExecEdit->text(); }
 
 /**
  * @brief Retrieves the number of MPI ranks configured in the wizard.
  * @return Integer rank count.
  */
-int ProjectWizard::getRanks() const { return m_ranksBox->value(); }
+int ProjectWizard::ranks() const { return m_ranksBox->value(); }
 
 }  // namespace gridlock::ui::dialogs

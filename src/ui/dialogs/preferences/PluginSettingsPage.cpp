@@ -541,7 +541,7 @@ void PluginSettingsPage::triggerHotReloadNow() {
   int rankCount = mgr->activeCoordinatorRankCount();
   if (rankCount <= 0) {
     if (MainWindow* mw = resolveMainWindow(); mw != nullptr && mw->coordinator() != nullptr)
-      rankCount = mw->coordinator()->getProcessCount();
+      rankCount = mw->coordinator()->processCount();
   }
   const int rc = mgr->hotReloadPlugins(rankCount);
   const bool hasUniqueAfter = mgr->hasLoadedGnuUniquePlugins();

@@ -43,7 +43,7 @@ DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
     // Register a dedicated SQLite connection handle for docset index queries.
     m_db = QSqlDatabase::addDatabase("QSQLITE", "DocsetDB");
 #endif
-    m_docsetDir = ConfigManager::instance().getDocsetDirectory();
+    m_docsetDir = ConfigManager::instance().docsetDirectory();
     if (m_docsetDir.isEmpty() || !QDir(m_docsetDir).exists()) {
         // Fall back to the standard XDG Zeal docset storage path on Linux when unset or stale.
         m_docsetDir = QDir::homePath() + "/.local/share/Zeal/Zeal/docsets";
@@ -80,7 +80,7 @@ void DocsetManager::setDocsetDirectory(const QString& path) {
 /**
  * @brief Returns the active docset root directory path.
  */
-QString DocsetManager::getDocsetDirectory() const {
+QString DocsetManager::docsetDirectory() const {
     return m_docsetDir;
 }
 

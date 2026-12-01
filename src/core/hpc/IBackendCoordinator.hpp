@@ -310,7 +310,7 @@ class IBackendCoordinator : public QObject {
   virtual QString activeEngineName() const = 0;
 
   /** @brief Returns the OS process ID of the target MPI rank @p rank, or `0` if not running. */
-  virtual qint64 getPidForRank(int rank) const = 0;
+  virtual qint64 pidForRank(int rank) const = 0;
 
   /**
    * @brief Attaches the debugger backend directly to a running local OS process @p pid.
@@ -319,10 +319,10 @@ class IBackendCoordinator : public QObject {
   virtual bool attachToProcess(qint64 pid) = 0;
 
   /** @brief Returns the filesystem path to the currently loaded target executable. */
-  virtual QString getCurrentBinaryPath() const = 0;
+  virtual QString currentBinaryPath() const = 0;
 
   /** @brief Returns the number of MPI rank processes in the active session. */
-  virtual int getProcessCount() const = 0;
+  virtual int processCount() const = 0;
 
   /** @brief Queries up to 64 call-stack frames and OS/OpenMP threads for @p rank. */
   virtual void requestStackAndThreads(int rank) { Q_UNUSED(rank); }

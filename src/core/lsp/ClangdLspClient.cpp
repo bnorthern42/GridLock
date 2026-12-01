@@ -178,7 +178,7 @@ void ClangdLspClient::stopServerProcess() {
 QString ClangdLspClient::resolveClangdExecutable(const QString& configuredPath) {
     QString candidate = configuredPath.trimmed();
     if (candidate.isEmpty()) {
-        candidate = ConfigManager::instance().getGlobalClangdPath().trimmed();
+        candidate = ConfigManager::instance().globalClangdPath().trimmed();
     }
     if (candidate.isEmpty()) {
         candidate = QStringLiteral("clangd");

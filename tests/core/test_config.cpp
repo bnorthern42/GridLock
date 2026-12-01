@@ -116,7 +116,7 @@ void TestConfig::testDeserialization() {
     manager.loadConfig();
 
     // Verify deserialized breakpoint sets match written values.
-    auto bps = manager.getBreakpoints();
+    auto bps = manager.breakpoints();
     QCOMPARE(bps.size(), 3);
     
     QVERIFY(bps.contains("/test/parser.c"));
@@ -164,15 +164,15 @@ void TestConfig::testFallbacks() {
     manager.loadConfig();
 
     // Verify fallback values are restored cleanly.
-    QCOMPARE(manager.getDefaultRanks(), 2);
-    QCOMPARE(manager.getGdbPath(), QString("gdb"));
-    QCOMPARE(manager.getSourceBackground(), QString("#1e1e1e"));
-    QCOMPARE(manager.getSourceText(), QString("#f0f0f0"));
-    QCOMPARE(manager.getSourceActiveLine(), QString("#505000"));
-    QCOMPARE(manager.getAssemblyOpcode(), QString("#00ff7f"));
-    QCOMPARE(manager.getAssemblyRegister(), QString("#ff7f50"));
-    QCOMPARE(manager.getAssemblyAddress(), QString("#555555"));
-    QCOMPARE(manager.getBreakpoints().size(), 0);
+    QCOMPARE(manager.defaultRanks(), 2);
+    QCOMPARE(manager.gdbPath(), QString("gdb"));
+    QCOMPARE(manager.sourceBackground(), QString("#1e1e1e"));
+    QCOMPARE(manager.sourceText(), QString("#f0f0f0"));
+    QCOMPARE(manager.sourceActiveLine(), QString("#505000"));
+    QCOMPARE(manager.assemblyOpcode(), QString("#00ff7f"));
+    QCOMPARE(manager.assemblyRegister(), QString("#ff7f50"));
+    QCOMPARE(manager.assemblyAddress(), QString("#555555"));
+    QCOMPARE(manager.breakpoints().size(), 0);
 
     qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     QDir::setCurrent(oldCwd);
@@ -216,7 +216,7 @@ void TestConfig::testMpiSettingsPersistence() {
 
     // Re-read through the accessor: must reflect what was saved.
     // Assert all debugger configurations match what was serialized into settings.
-    const auto loaded = mgr.getDebuggerSettings();
+    const auto loaded = mgr.debuggerSettings();
     QCOMPARE(loaded.gdbPath,       QString("/custom/gdb"));
     QCOMPARE(loaded.mpiExecutable, QString("srun"));
     QCOMPARE(loaded.mpiArgs,       QString("--nodes=4"));
@@ -258,14 +258,14 @@ void TestConfig::testSettingValidation() {
 
     // ConfigManager must clamp to at least 1 so the backend never receives invalid rank count.
     // Assert recovered rank count is at least 1.
-    const auto recovered = mgr.getDebuggerSettings();
+    const auto recovered = mgr.debuggerSettings();
     QVERIFY2(recovered.defaultRanks >= 1,
              "defaultRanks must be >= 1 after clamping an invalid value");
 
     // Try zero rank count: same expectation.
     bad.defaultRanks = 0;
     mgr.saveDebuggerSettings(bad);
-    const auto recovered2 = mgr.getDebuggerSettings();
+    const auto recovered2 = mgr.debuggerSettings();
     QVERIFY2(recovered2.defaultRanks >= 1,
              "defaultRanks must be >= 1 even when zero is written");
 
@@ -273,7 +273,7 @@ void TestConfig::testSettingValidation() {
     gridlock::core::DebuggerSettings good;
     good.defaultRanks = 4;
     mgr.saveDebuggerSettings(good);
-    QCOMPARE(mgr.getDebuggerSettings().defaultRanks, 4);
+    QCOMPARE(mgr.debuggerSettings().defaultRanks, 4);
 
     // Clean up production QSettings.
     QSettings prod("GridLock", "Debugger");
@@ -332,7 +332,7 @@ void TestConfig::testSlurmSettingsPersistence() {
     slurm.scontrolPath = "/opt/slurm/bin/scontrol";
     mgr.saveSlurmSettings(slurm);
 
-    const auto loaded = mgr.getSlurmSettings();
+    const auto loaded = mgr.slurmSettings();
     QCOMPARE(loaded.scriptTemplate, QString("sbatch --custom"));
     QCOMPARE(loaded.partition, QString("gpu"));
     QCOMPARE(loaded.nodes, 2);
@@ -377,7 +377,7 @@ void TestConfig::testSshSettingsPersistence() {
     mgr.saveSshSettings(ssh);
 
     // Verify host, user, and keyPath settings.
-    const auto loaded = mgr.getSshSettings();
+    const auto loaded = mgr.sshSettings();
     QCOMPARE(loaded.host, QString("192.168.1.100"));
     QCOMPARE(loaded.user, QString("hpcuser"));
     QCOMPARE(loaded.keyPath, QString("~/.ssh/id_rsa_hpc"));
@@ -407,7 +407,7 @@ void TestConfig::testTerminalSettingsPersistence() {
     mgr.saveTerminalSettings(term);
 
     // Verify configured terminal settings.
-    const auto loaded = mgr.getTerminalSettings();
+    const auto loaded = mgr.terminalSettings();
     QCOMPARE(loaded.shellPath, QString("/bin/zsh"));
     QCOMPARE(loaded.fontFamily, QString("Hack"));
     QCOMPARE(loaded.fontSize, 14);
@@ -432,7 +432,7 @@ void TestConfig::testTerminalSettingsPersistence() {
     mgr.loadConfig();
 
     // Validate fallback to default shell and standard font configurations.
-    const auto defaults = mgr.getTerminalSettings();
+    const auto defaults = mgr.terminalSettings();
     QString expectedShell = qEnvironmentVariable("SHELL");
     if (expectedShell.isEmpty()) expectedShell = "/bin/bash";
     QCOMPARE(defaults.shellPath, expectedShell);
@@ -553,18 +553,18 @@ void TestConfig::testLocalSlurmBackendPipeline() {
     cfg.saveSshSettings(emptySsh);
 
     // 1. Missing sbatch path emits clean actionable failure.
-    gridlock::core::SlurmSettings slCfg = cfg.getSlurmSettings();
+    gridlock::core::SlurmSettings slCfg = cfg.slurmSettings();
     slCfg.sbatchPath = QDir(binDir).filePath(QStringLiteral("nonexistent_sbatch"));
     cfg.saveSlurmSettings(slCfg);
 
     gridlock::core::LocalSlurmBackend backend;
     backend.setPollIntervalMs(20);
-    auto hpcPortTest = cfg.getHpcSettings();
+    auto hpcPortTest = cfg.hpcSettings();
     hpcPortTest.baseGdbserverPort = 4120;
     hpcPortTest.attachRetryTimeoutSec = 22;
     cfg.saveHpcSettings(hpcPortTest);
-    QCOMPARE(cfg.getHpcSettings().baseGdbserverPort, 4120);
-    QCOMPARE(cfg.getHpcSettings().attachRetryTimeoutSec, 22);
+    QCOMPARE(cfg.hpcSettings().baseGdbserverPort, 4120);
+    QCOMPARE(cfg.hpcSettings().attachRetryTimeoutSec, 22);
     QCOMPARE(backend.basePort(), 4120);
     hpcPortTest.baseGdbserverPort = 2345;
     hpcPortTest.attachRetryTimeoutSec = 15;
@@ -644,7 +644,7 @@ void TestConfig::testLocalSlurmBackendPipeline() {
 
 void TestConfig::testLoadUserGdbInitPersistence() {
     auto& mgr = gridlock::core::ConfigManager::instance();
-    const auto orig = mgr.getDebuggerSettings();
+    const auto orig = mgr.debuggerSettings();
     struct RestoreGuard {
         gridlock::core::ConfigManager* c;
         gridlock::core::DebuggerSettings prev;
@@ -657,15 +657,15 @@ void TestConfig::testLoadUserGdbInitPersistence() {
         raw.remove(QStringLiteral("debugger/load_user_gdbinit"));
         raw.sync();
     }
-    QVERIFY(!mgr.getDebuggerSettings().loadUserGdbInit);
-    QVERIFY(!mgr.getLoadUserGdbInit());
+    QVERIFY(!mgr.debuggerSettings().loadUserGdbInit);
+    QVERIFY(!mgr.loadUserGdbInit());
 
     // Opting in persists true via QSettings and survives fresh QSettings reads.
     auto updated = orig;
     updated.loadUserGdbInit = true;
     mgr.saveDebuggerSettings(updated);
-    QVERIFY(mgr.getDebuggerSettings().loadUserGdbInit);
-    QVERIFY(mgr.getLoadUserGdbInit());
+    QVERIFY(mgr.debuggerSettings().loadUserGdbInit);
+    QVERIFY(mgr.loadUserGdbInit());
     {
         QSettings raw(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         QCOMPARE(raw.value(QStringLiteral("debugger/load_user_gdbinit"), false).toBool(), true);
@@ -675,9 +675,9 @@ void TestConfig::testLoadUserGdbInitPersistence() {
     updated.loadUserGdbInit = false;
     updated.mpiLauncherFamily = QStringLiteral("mpich");
     mgr.saveDebuggerSettings(updated);
-    QVERIFY(!mgr.getDebuggerSettings().loadUserGdbInit);
-    QVERIFY(!mgr.getLoadUserGdbInit());
-    QCOMPARE(mgr.getDebuggerSettings().mpiLauncherFamily, QStringLiteral("mpich"));
+    QVERIFY(!mgr.debuggerSettings().loadUserGdbInit);
+    QVERIFY(!mgr.loadUserGdbInit());
+    QCOMPARE(mgr.debuggerSettings().mpiLauncherFamily, QStringLiteral("mpich"));
 }
 
 void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {

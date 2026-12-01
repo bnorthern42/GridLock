@@ -86,7 +86,7 @@ bool MainWindow::captureWorkspaceSnapshot(const QString& outputPath) {
 /** @brief Prompts user for a source file via file dialog and opens it. */
 void MainWindow::openFile() {
     auto& cfg = gridlock::core::ConfigManager::instance();
-    const QString startDir = cfg.getLastOpenDir();
+    const QString startDir = cfg.lastOpenDir();
 
     const QString fileName = QFileDialog::getOpenFileName(
         this, tr("Open Source File"), startDir, tr("C/C++ Files (*.cpp *.hpp *.h *.c)"),
@@ -160,7 +160,7 @@ void MainWindow::openPreferences() {
         if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
         gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
         if (m_terminalDock) {
-            const auto ts = gridlock::core::ConfigManager::instance().getTerminalSettings();
+            const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
             m_terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
         }
         if (m_editorTabManager) {
@@ -387,7 +387,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
         if (!self || self->m_isShuttingDown || self->m_isClosing) return;
 
         if (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0) {
-            self->m_persistentBreakpoints = gridlock::core::ConfigManager::instance().getBreakpoints();
+            self->m_persistentBreakpoints = gridlock::core::ConfigManager::instance().breakpoints();
             if (self->m_editorTabManager) {
                 for (SourceCodeView* view : self->m_editorTabManager->viewsForFile(absoluteFilePath)) {
                     if (view) view->setBreakpoints(self->m_persistentBreakpoints[absoluteFilePath]);

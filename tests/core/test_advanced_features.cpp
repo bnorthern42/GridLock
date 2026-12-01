@@ -122,7 +122,7 @@ void TestAdvancedFeatures::testDeadlockAnalyzer() {
  */
 void TestAdvancedFeatures::testFpeTrapper() {
     // Enable FPE trapping in debugger settings.
-    auto ds = core::ConfigManager::instance().getDebuggerSettings();
+    auto ds = core::ConfigManager::instance().debuggerSettings();
     ds.trapFpe = true;
     core::ConfigManager::instance().saveDebuggerSettings(ds);
     

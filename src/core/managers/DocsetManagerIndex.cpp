@@ -54,7 +54,7 @@ constexpr qint64 kMaxDocsetHtmlBytes = 16 * 1024 * 1024;
 QStringList DocsetManager::defaultZealSearchPaths() const {
     QStringList paths;
     // 1. User-configured docset directory from ConfigManager (if valid).
-    const QString cfgPath = ConfigManager::instance().getDocsetDirectory().trimmed();
+    const QString cfgPath = ConfigManager::instance().docsetDirectory().trimmed();
     if (!cfgPath.isEmpty()) {
         paths.append(cfgPath);
     }

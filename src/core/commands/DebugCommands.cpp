@@ -34,7 +34,7 @@ void LaunchCommand::execute() {
     IBackendCoordinator* coord = m_launchFn(m_binaryPath, m_ranks);
 
     // If floating-point exception trapping is enabled in settings, configure SIGFPE stop disposition polymorphically.
-    const auto ds = gridlock::core::ConfigManager::instance().getDebuggerSettings();
+    const auto ds = gridlock::core::ConfigManager::instance().debuggerSettings();
     if (ds.trapFpe && coord) {
         coord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
     }

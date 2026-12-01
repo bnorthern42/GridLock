@@ -89,7 +89,7 @@ bool DapCoordinator::validateLaunchEnvironment(int ranks, QString* outError) con
 
 /** @brief Resolves `lldb-dap` (or fallback `lldb-vscode`) and starts a parallel debugging session. */
 void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks) {
-  launchParallelSession(binaryPath, ranks, gridlock::core::ConfigManager::instance().getMpiArgs());
+  launchParallelSession(binaryPath, ranks, gridlock::core::ConfigManager::instance().mpiArgs());
 }
 
 /** @brief Resolves the configured DAP adapter and starts a debugging session with @p mpiArgs. */

@@ -44,7 +44,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void startDebugSession(int rankCount, const QString& executable);
   void launchParallelSession(const QString& executable, int rankCount) override;
   void launchParallelSession(const QString& executable, int rankCount, const QString& mpiArgs) override;
-  qint64 getPidForRank(int rank) const override;
+  qint64 pidForRank(int rank) const override;
   bool attachToProcess(qint64 pid) override;
   bool attachToPids(const QList<qint64>& pids);
   bool attachToProcesses(const QList<ProcessEntry>& targets);
@@ -119,7 +119,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void reverseStepInto(int rank) override;
   void reverseStepInstruction(int rank) override;
 
-  QString getCurrentBinaryPath() const override { return m_currentBinaryPath; }
+  QString currentBinaryPath() const override { return m_currentBinaryPath; }
   QString lastLaunchCommandSummary() const override { return m_lastLaunchCommandSummary; }
   void insertBreakpoint(const QString& location);
   void broadcastBreakpoint(const QString& file, int line, bool isSet, const QString& condition = QString());
@@ -136,7 +136,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
 
   void readMemory(int rankId, const QString& address, int length) override;
   void evaluateExpression(int rankId, const QString& expression) override;
-  int getProcessCount() const override { return static_cast<int>(m_processes.size()); }
+  int processCount() const override { return static_cast<int>(m_processes.size()); }
   void requestStackAndThreads(int rank) override;
   void selectStackFrame(int rank, int threadId, int frameLevel) override;
   void requestVariableChildren(int rank, const QString& parentExpression) override;
@@ -527,7 +527,7 @@ inline void GdbRankCoordinator::startDebugSession(int rankCount, const QString& 
 }
 inline void GdbRankCoordinator::terminateSession() { stopAll(m_shuttingDown); }
 inline void GdbRankCoordinator::terminateAllSessions() { stopAll(m_shuttingDown); }
-inline qint64 GdbRankCoordinator::getPidForRank(int rank) const {
+inline qint64 GdbRankCoordinator::pidForRank(int rank) const {
   if (m_rankPids.contains(rank) && m_rankPids.value(rank) > 0) return m_rankPids.value(rank);
   if (rank >= 0 && rank < static_cast<int>(m_processes.size()) && m_processes[rank] && m_processes[rank]->inferiorPid > 0)
     return static_cast<qint64>(m_processes[rank]->inferiorPid);

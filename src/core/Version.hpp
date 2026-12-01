@@ -19,16 +19,16 @@ namespace gridlock::core {
 class Version {
 public:
     /** @brief Returns the full "MAJOR.MINOR.PATCH" semantic version string. */
-    static QString getString();
+    static QString string();
 
     /** @brief Extracts and returns the major version integer component. */
-    static int getMajor();
+    static int major();
 
     /** @brief Extracts and returns the minor version integer component. */
-    static int getMinor();
+    static int minor();
 
     /** @brief Extracts and returns the patch version integer component. */
-    static int getPatch();
+    static int patch();
 };
 
 } // namespace gridlock::core

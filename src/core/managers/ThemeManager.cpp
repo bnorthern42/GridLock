@@ -43,7 +43,7 @@ QString ThemeManager::cachedQssFilePath(const QString& themeId) const {
     QString safeId = themeId.trimmed();
     safeId.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")));
     if (safeId.isEmpty()) safeId = QStringLiteral("gridlock_slate");
-    return acssDir + QStringLiteral("/%1-%2.qss").arg(safeId, gridlock::core::Version::getString());
+    return acssDir + QStringLiteral("/%1-%2.qss").arg(safeId, gridlock::core::Version::string());
 }
 
 QStringList ThemeManager::getAvailableThemes() const { return availableThemeIds(); }
@@ -157,7 +157,7 @@ void ThemeManager::savePersistedTheme() const {
 }
 
 QString ThemeManager::loadPersistedTheme() {
-    QString themeId = gridlock::core::ConfigManager::instance().getThemeName();
+    QString themeId = gridlock::core::ConfigManager::instance().themeName();
     if (themeId.trimmed().isEmpty()) {
         QSettings ws(gridlock::core::ConfigManager::workstationSettingsPath(), QSettings::IniFormat);
         QString sVal = ws.value(QStringLiteral("appearance/theme_id")).toString();

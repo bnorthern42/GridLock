@@ -42,48 +42,48 @@ public:
   bool validateCurrentPage() override;
 
   /** @brief Returns the configured Project Name label (trimmed). */
-  QString getProjectName() const;
+  QString projectName() const;
 
   /**
    * @brief Constructs the synthesized `mpirun` command string based on wizard selections.
    * @return Shell command line string.
    */
-  QString getMpiLaunchCommand() const;
+  QString mpiLaunchCommand() const;
 
   /**
    * @brief Returns only the translated launcher flags (excluding executable, rank count, and binary).
    * @return Space-joined extra launcher flags suitable for `ProjectSettings::mpiArgs`.
    */
-  QString getMpiExtraFlags() const;
+  QString mpiExtraFlags() const;
 
   /**
    * @brief Returns the selected MPI launcher family key (`auto`, `openmpi`, `mpich`, or `custom`).
    */
-  QString getMpiLauncherFamily() const;
+  QString mpiLauncherFamily() const;
 
   /**
    * @brief Retrieves the chosen project root workspace directory.
    * @return Filesystem directory path.
    */
-  QString getProjectRoot() const;
+  QString projectRoot() const;
 
   /**
    * @brief Retrieves the target executable binary path.
    * @return Absolute binary path.
    */
-  QString getTargetBinary() const;
+  QString targetBinary() const;
 
   /**
    * @brief Retrieves user-specified target command-line arguments.
    * @return Argument string.
    */
-  QString getExecutableArguments() const;
+  QString executableArguments() const;
 
   /**
    * @brief Retrieves the number of MPI ranks configured in the wizard.
    * @return Integer rank count.
    */
-  int getRanks() const;
+  int ranks() const;
 
 private:
   /**

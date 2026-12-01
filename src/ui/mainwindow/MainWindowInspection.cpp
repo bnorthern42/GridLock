@@ -61,7 +61,7 @@ void MainWindow::evaluateExpressionFromWidget(const QString& expr) {
     if (!m_coordinator || trimmed.isEmpty()) return;
     const int target = m_expressionEvaluatorWidget ? m_expressionEvaluatorWidget->selectedTargetRank() : m_focusedRank;
     if (target >= 0) { m_coordinator->evaluateExpression(target, trimmed); return; }
-    const int count = qMax(1, m_coordinator->getProcessCount());
+    const int count = qMax(1, m_coordinator->processCount());
     QVector<int> ranks;
     ranks.reserve(count);
     for (int r = 0; r < count; ++r) {
@@ -191,7 +191,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
     if (!m_coordinator) return;
 
     connect(m_coordinator, &IBackendCoordinator::stackTraceUpdated, this, [this](int rank, const QVector<StackFrameEntry>& frames) {
-        if (frames.isEmpty() && m_coordinator && m_coordinator->getProcessCount() == 0) {
+        if (frames.isEmpty() && m_coordinator && m_coordinator->processCount() == 0) {
             m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
             if (m_callStackDockWidget) m_callStackDockWidget->clearFrames();
             return;
@@ -202,7 +202,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             if (rank == m_focusedRank) m_callStackDockWidget->setStackFrames(frames, m_selectedFrameLevel.value(rank, 0));
         }
         if (rank == m_focusedRank && m_memView && m_coordinator && m_memView->isMemoryMapMode() && (m_memView->isVisible() || m_memView->isPoppedOut())) {
-            m_memView->notifyRankStoppedOrSelected(rank, m_coordinator->getPidForRank(rank), std::max(1, m_coordinator->getProcessCount()));
+            m_memView->notifyRankStoppedOrSelected(rank, m_coordinator->pidForRank(rank), std::max(1, m_coordinator->processCount()));
         }
         if (!frames.isEmpty() && m_mpiDiagnosticsWidget) {
             const StackFrameEntry* mpiFrame = &frames.first();
@@ -210,17 +210,17 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 if (frames[i].function.startsWith(QStringLiteral("MPI_")) || frames[i].function.startsWith(QStringLiteral("PMPI_")) ||
                     frames[i].function.contains(QStringLiteral("barrierWait"))) { mpiFrame = &frames[i]; break; }
             }
-            const qint64 livePid = m_coordinator ? m_coordinator->getPidForRank(rank) : 0;
+            const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rank) : 0;
             const QString locStr = (!mpiFrame->file.isEmpty() && mpiFrame->line > 0)
                 ? QStringLiteral("%1:%2 (0x%3)").arg(QFileInfo(mpiFrame->file).fileName()).arg(mpiFrame->line).arg(mpiFrame->address, 8, 16, QChar('0'))
                 : QStringLiteral("0x%1").arg(mpiFrame->address, 8, 16, QChar('0'));
             m_mpiDiagnosticsWidget->updateLiveRankRow(rank, livePid, QStringLiteral("PAUSED"),
                 mpiFrame->function.isEmpty() ? QStringLiteral("main") : mpiFrame->function,
-                QStringLiteral("LIVE"), locStr, m_coordinator ? std::max(1, m_coordinator->getProcessCount()) : 1);
+                QStringLiteral("LIVE"), locStr, m_coordinator ? std::max(1, m_coordinator->processCount()) : 1);
         }
     });
     connect(m_coordinator, &IBackendCoordinator::threadsUpdated, this, [this](int rank, const QVector<ThreadEntry>& threads) {
-        if (threads.isEmpty() && m_coordinator && m_coordinator->getProcessCount() == 0) return;
+        if (threads.isEmpty() && m_coordinator && m_coordinator->processCount() == 0) return;
         m_cachedThreads[rank] = threads;
         if (rank == m_focusedRank && m_callStackDockWidget) m_callStackDockWidget->setThreads(threads);
         if (rank == m_focusedRank && m_openMpInspectorWidget) {
@@ -340,7 +340,7 @@ void MainWindow::bindLiveMemViewHandlers() {
 
     auto fetcher = [this](int rank, uint64_t addr, int length) -> QByteArray {
         if (!m_debugSessionActive || !m_coordinator || addr == 0ULL || length <= 0) return {};
-        if (const qint64 pid = m_coordinator->getPidForRank(rank); pid > 0) {
+        if (const qint64 pid = m_coordinator->pidForRank(rank); pid > 0) {
             try {
                 const std::vector<double> words = NativeMemoryReader::readDoubles(
                     static_cast<pid_t>(pid), static_cast<uintptr_t>(addr), static_cast<size_t>((length + 7) / 8));
@@ -377,7 +377,7 @@ void MainWindow::bindLiveMemViewHandlers() {
     };
 
     m_memView->setLiveMemoryCallbacks(resolver, fetcher, [this](int rank) -> qint64 {
-        return (m_debugSessionActive && m_coordinator) ? m_coordinator->getPidForRank(rank) : 0LL;
+        return (m_debugSessionActive && m_coordinator) ? m_coordinator->pidForRank(rank) : 0LL;
     });
     if (menuBar()) {
         for (QAction* topAct : menuBar()->actions()) {
@@ -531,7 +531,7 @@ void MainWindow::openArrayPlotter(const QString& exprPath, const QString& typeHi
                     if (!m_coordinator || !m_arrayPlotDialog || baseExpr.isEmpty() || byteCount <= 0) return;
                     const QString addr = (baseExpr.startsWith(QLatin1Char('&')) || baseExpr.startsWith(QStringLiteral("0x")))
                                              ? baseExpr : QStringLiteral("&(%1)[0]").arg(baseExpr);
-                    for (int r : m_arrayPlotDialog->selectedOverlayRanks(m_coordinator->getProcessCount())) {
+                    for (int r : m_arrayPlotDialog->selectedOverlayRanks(m_coordinator->processCount())) {
                         m_arrayPlotDialog->expectOverlayReadForRank(r);
                         m_coordinator->readMemory(r, addr, byteCount);
                     }

@@ -761,7 +761,7 @@ private slots:
             gridlock::GdbRankCoordinator coord; coord.initializeMockSession(1, true);
             QSignalSpy localsSpy(&coord, &gridlock::GdbRankCoordinator::localsUpdated);
             coord.processGdbOutput(0, mi);
-            QCOMPARE(coord.getPidForRank(0), qint64{5100});
+            QCOMPARE(coord.pidForRank(0), qint64{5100});
             QCOMPARE(coord.getRankState(0).currentFunction, QStringLiteral("solveStep"));
             QCOMPARE(coord.getRankState(0).currentLine, 88);
             QCOMPARE(localsSpy.count(), 1);

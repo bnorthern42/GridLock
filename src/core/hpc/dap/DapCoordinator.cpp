@@ -62,7 +62,7 @@ DapCoordinator::~DapCoordinator() {
 
 QString DapCoordinator::resolveAdapterExecutable(const QString& explicitProgram, QString* outError) {
   QString candidate = explicitProgram.trimmed();
-  if (candidate.isEmpty()) candidate = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath().trimmed();
+  if (candidate.isEmpty()) candidate = gridlock::core::ConfigManager::instance().globalDapAdapterPath().trimmed();
   QString resolved;
   if (!candidate.isEmpty()) {
     if (candidate.contains(QLatin1Char('/'))) {

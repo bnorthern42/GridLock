@@ -48,7 +48,7 @@ void ConfigManager::setWorkspace(const QString& path) {
 // ─── Debugger settings (QSettings-backed, seeded from TOML) ──────────────────
 
 /** @brief Retrieves local MPI and GDB execution settings from QSettings. */
-DebuggerSettings ConfigManager::getDebuggerSettings() const {
+DebuggerSettings ConfigManager::debuggerSettings() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
 
   const int tomlRanks = m_tomlState->config["debugger"]["default_ranks"].value_or(2);
@@ -91,7 +91,7 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
 // ─── HPC settings ────────────────────────────────────────────────────────────
 
 /** @brief Retrieves HPC cluster hostfile, environment, and affinity settings. */
-HpcSettings ConfigManager::getHpcSettings() const {
+HpcSettings ConfigManager::hpcSettings() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   HpcSettings hs;
   hs.hostsFile = s.value("hpc/hosts_file", "").toString();
@@ -128,7 +128,7 @@ void ConfigManager::saveHpcSettings(const HpcSettings& hs) {
 // ─── SSH settings ────────────────────────────────────────────────────────────
 
 /** @brief Retrieves remote cluster SSH login node settings from QSettings. */
-SshSettings ConfigManager::getSshSettings() const {
+SshSettings ConfigManager::sshSettings() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   SshSettings ss;
   ss.host = s.value("ssh/host", "").toString();
@@ -149,7 +149,7 @@ void ConfigManager::saveSshSettings(const SshSettings& ss) {
 // ─── SLURM / Spack settings ─────────────────────────────────────────────────
 
 /** @brief Retrieves SLURM batch allocation, tool paths, and remote Spack root settings. */
-SlurmSettings ConfigManager::getSlurmSettings() const {
+SlurmSettings ConfigManager::slurmSettings() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   SlurmSettings sl;
   sl.scriptTemplate = s.value("slurm/script_template", "").toString();
@@ -214,25 +214,25 @@ void ConfigManager::saveSlurmSettings(const SlurmSettings& sl) {
 // ─── Convenience shims & dialog/docset directories ──────────────────────────
 
 /** @brief Returns the configured default MPI rank count. */
-int ConfigManager::getDefaultRanks() const { return getDebuggerSettings().defaultRanks; }
+int ConfigManager::defaultRanks() const { return debuggerSettings().defaultRanks; }
 
 /** @brief Returns the active project's custom GDB path or global debugger GDB path. */
-QString ConfigManager::getGdbPath() const {
+QString ConfigManager::gdbPath() const {
   const QString projGdb = QString::fromStdString(loadProjectSettings().customGdbPath).trimmed();
   if (!projGdb.isEmpty() && projGdb != QLatin1String("gdb")) return projGdb;
-  const QString dsGdb = getDebuggerSettings().gdbPath.trimmed();
+  const QString dsGdb = debuggerSettings().gdbPath.trimmed();
   if (!dsGdb.isEmpty()) return dsGdb;
   return projGdb.isEmpty() ? QStringLiteral("gdb") : projGdb;
 }
 
 /** @brief Returns the configured MPI launcher executable name. */
-QString ConfigManager::getMpiExecutable() const { return getDebuggerSettings().mpiExecutable; }
+QString ConfigManager::mpiExecutable() const { return debuggerSettings().mpiExecutable; }
 
 /** @brief Returns the configured MPI launcher CLI arguments. */
-QString ConfigManager::getMpiArgs() const { return getDebuggerSettings().mpiArgs; }
+QString ConfigManager::mpiArgs() const { return debuggerSettings().mpiArgs; }
 
 /** @brief Returns the last directory visited by a file-open dialog. */
-QString ConfigManager::getLastOpenDir() const {
+QString ConfigManager::lastOpenDir() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   return s.value("ui/last_open_dir", QDir::currentPath()).toString();
 }
@@ -245,7 +245,7 @@ void ConfigManager::setLastOpenDir(const QString& path) {
 }
 
 /** @brief Returns the configured Zeal/Dash docset directory path. */
-QString ConfigManager::getDocsetDirectory() const {
+QString ConfigManager::docsetDirectory() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   return s.value("docsets/directory", "").toString();
 }

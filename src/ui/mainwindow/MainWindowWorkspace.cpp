@@ -315,7 +315,7 @@ void MainWindow::setupDocks() {
       if (!m_savedInstBytes.contains(addr)) m_savedInstBytes.insert(addr, m_elfInspector->readVirtualMemory(addr, bytes.size()));
       m_elfInspector->writeVirtualMemory(addr, bytes);
     }
-    if (m_coordinator && (m_debugSessionActive || m_coordinator->getProcessCount() > 0)) {
+    if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
       const int rk = activeSteppingRank();
       m_patchedRanks.insert(rk);
       m_coordinator->writeMemory(rk, addr, bytes);
@@ -325,7 +325,7 @@ void MainWindow::setupDocks() {
     for (auto it = m_savedInstBytes.cbegin(); it != m_savedInstBytes.cend(); ++it) {
       if (it.value().isEmpty()) continue;
       if (m_elfInspector && m_elfInspector->isValid()) m_elfInspector->writeVirtualMemory(it.key(), it.value());
-      if (m_coordinator && (m_debugSessionActive || m_coordinator->getProcessCount() > 0)) {
+      if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
         if (m_patchedRanks.isEmpty()) {
           m_coordinator->writeMemory(activeSteppingRank(), it.key(), it.value());
         } else {
@@ -423,15 +423,15 @@ void MainWindow::setupDocks() {
   });
   connect(m_memView, &MemView::bytesPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
     if (m_elfInspector && m_elfInspector->isValid()) m_elfInspector->writeVirtualMemory(addr, bytes);
-    if (m_coordinator && (m_debugSessionActive || m_coordinator->getProcessCount() > 0)) {
+    if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
       m_coordinator->writeMemory(activeSteppingRank(), addr, bytes);
     }
   });
   connect(m_memView, &MemView::requestMemoryDiff, this,
           [this](int baseRank, int targetRank, const QString& addrStr, int length) {
             if (!m_coordinator) return;
-            const pid_t basePid = m_coordinator->getPidForRank(baseRank);
-            const pid_t targetPid = m_coordinator->getPidForRank(targetRank);
+            const pid_t basePid = m_coordinator->pidForRank(baseRank);
+            const pid_t targetPid = m_coordinator->pidForRank(targetRank);
             bool ok = false;
             const quint64 addrInt = addrStr.toULongLong(&ok, 16);
             if (!ok) return;

@@ -626,7 +626,7 @@ void TestMainWindowUI::testMpiLdLibraryPathAndSlurmDestructorCancel() {
     QVERIFY(mkShim(QStringLiteral("sbatch"), QStringLiteral("#!/bin/sh\necho \"99412\"\n")));
     QVERIFY(mkShim(QStringLiteral("squeue"), QStringLiteral("#!/bin/sh\necho \"PENDING\"\n")));
     QVERIFY(mkShim(QStringLiteral("scancel"), QStringLiteral("#!/bin/sh\necho \"$1\" > \"%1\"\n").arg(scancelLog)));
-    const auto prevSlurm = gridlock::core::ConfigManager::instance().getSlurmSettings();
+    const auto prevSlurm = gridlock::core::ConfigManager::instance().slurmSettings();
     auto testSlurm = prevSlurm;
     testSlurm.sbatchPath = tmpDir.filePath(QStringLiteral("sbatch"));
     testSlurm.squeuePath = tmpDir.filePath(QStringLiteral("squeue"));
@@ -664,7 +664,7 @@ void TestMainWindowUI::testGdbInitOptInFlagAndPreferencesToggle() {
 
     // 3. Preferences -> Debugger checkbox defaults unchecked and persists opt-in state via QSettings.
     auto& cfg = gridlock::core::ConfigManager::instance();
-    const auto origDs = cfg.getDebuggerSettings();
+    const auto origDs = cfg.debuggerSettings();
     struct RestoreGuard {
         gridlock::core::ConfigManager* c;
         gridlock::core::DebuggerSettings prev;
@@ -686,8 +686,8 @@ void TestMainWindowUI::testGdbInitOptInFlagAndPreferencesToggle() {
         QVERIFY(btnBox != nullptr && btnBox->button(QDialogButtonBox::Apply) != nullptr);
         btnBox->button(QDialogButtonBox::Apply)->click();
     }
-    QVERIFY(cfg.getDebuggerSettings().loadUserGdbInit);
-    QVERIFY(!gridlock::GdbRankCoordinator::buildGdbBaseArgs(cfg.getLoadUserGdbInit()).contains(QStringLiteral("--nx")));
+    QVERIFY(cfg.debuggerSettings().loadUserGdbInit);
+    QVERIFY(!gridlock::GdbRankCoordinator::buildGdbBaseArgs(cfg.loadUserGdbInit()).contains(QStringLiteral("--nx")));
 
     {
         gridlock::ui::PreferencesDialog reloaded;
@@ -698,8 +698,8 @@ void TestMainWindowUI::testGdbInitOptInFlagAndPreferencesToggle() {
         QVERIFY(btnBox != nullptr && btnBox->button(QDialogButtonBox::Apply) != nullptr);
         btnBox->button(QDialogButtonBox::Apply)->click();
     }
-    QVERIFY(!cfg.getDebuggerSettings().loadUserGdbInit);
-    QVERIFY(gridlock::GdbRankCoordinator::buildGdbBaseArgs(cfg.getLoadUserGdbInit()).contains(QStringLiteral("--nx")));
+    QVERIFY(!cfg.debuggerSettings().loadUserGdbInit);
+    QVERIFY(gridlock::GdbRankCoordinator::buildGdbBaseArgs(cfg.loadUserGdbInit()).contains(QStringLiteral("--nx")));
 }
 
 void TestMainWindowUI::testMpiLauncherFamilyClassificationAndFlags() {
@@ -752,13 +752,13 @@ void TestMainWindowUI::testMpiLauncherFamilyClassificationAndFlags() {
     QVERIFY(famCombo && hostEdit && rawEdit && prevEdit);
     hostEdit->setText(QStringLiteral("nodes.txt"));
     famCombo->setCurrentIndex(famCombo->findData(QStringLiteral("mpich")));
-    QVERIFY(wiz.getMpiLaunchCommand().contains(QStringLiteral("-n 4")) &&
-            wiz.getMpiLaunchCommand().contains(QStringLiteral("-f nodes.txt")) &&
-            !wiz.getMpiLaunchCommand().contains(QStringLiteral("--oversubscribe")));
-    QCOMPARE(prevEdit->text(), wiz.getMpiLaunchCommand());
+    QVERIFY(wiz.mpiLaunchCommand().contains(QStringLiteral("-n 4")) &&
+            wiz.mpiLaunchCommand().contains(QStringLiteral("-f nodes.txt")) &&
+            !wiz.mpiLaunchCommand().contains(QStringLiteral("--oversubscribe")));
+    QCOMPARE(prevEdit->text(), wiz.mpiLaunchCommand());
     rawEdit->setText(QStringLiteral("--custom-flag 42"));
     famCombo->setCurrentIndex(famCombo->findData(QStringLiteral("custom")));
-    QCOMPARE(wiz.getMpiExtraFlags(), QStringLiteral("--custom-flag 42"));
+    QCOMPARE(wiz.mpiExtraFlags(), QStringLiteral("--custom-flag 42"));
     QCOMPARE(prevEdit->text(), QStringLiteral("mpirun --custom-flag 42"));
 }
 

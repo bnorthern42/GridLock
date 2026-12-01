@@ -63,7 +63,7 @@ public:
     void setDocsetDirectory(const QString& path);
 
     /** @brief Returns the currently configured `.docset` root directory path. */
-    QString getDocsetDirectory() const;
+    QString docsetDirectory() const;
 
     /** @brief Scans the docset directory and attaches SQLite `docSet.dsidx` databases. */
     void loadDocsets();

@@ -133,10 +133,10 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     const int bpLine1 = mainWindow.findSourceLineForStatement(QStringLiteral("MPI_Comm_rank(")), bpLine2 = mainWindow.findSourceLineForStatement(QStringLiteral("printf("));
     QVERIFY(bpLine1 > 0 && bpLine2 > bpLine1); srcView->toggleBreakpoint(bpLine1); srcView->toggleBreakpoint(bpLine2);
     mainWindow.startTargetWorkflow();
-    QVERIFY(mainWindow.isDebugSessionActive() && mainWindow.isRunButtonLatched() && mainWindow.coordinator()->getProcessCount() == 2);
+    QVERIFY(mainWindow.isDebugSessionActive() && mainWindow.isRunButtonLatched() && mainWindow.coordinator()->processCount() == 2);
     QTRY_COMPARE_WITH_TIMEOUT(srcView->executionLine(), bpLine1, 8000);
-    QTRY_VERIFY_WITH_TIMEOUT(mainWindow.coordinator()->getPidForRank(0) > 0 && mainWindow.coordinator()->getPidForRank(1) > 0, 5000);
-    const qint64 pid0 = mainWindow.coordinator()->getPidForRank(0), pid1 = mainWindow.coordinator()->getPidForRank(1);
+    QTRY_VERIFY_WITH_TIMEOUT(mainWindow.coordinator()->pidForRank(0) > 0 && mainWindow.coordinator()->pidForRank(1) > 0, 5000);
+    const qint64 pid0 = mainWindow.coordinator()->pidForRank(0), pid1 = mainWindow.coordinator()->pidForRank(1);
     QVERIFY(pid0 > 0 && pid1 > 0 && pid0 != pid1 && pid0 != QCoreApplication::applicationPid() && pid1 != QCoreApplication::applicationPid());
     QVERIFY(QFileInfo::exists(QStringLiteral("/proc/%1/status").arg(pid0)) && QFileInfo::exists(QStringLiteral("/proc/%1/status").arg(pid1)));
     auto* mpiDiag = mainWindow.findChild<gridlock::ui::MpiDiagnosticsWidget*>();
@@ -160,7 +160,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     addrEdit->setText(QStringLiteral("$rsp")); readBtn->click(); QTRY_VERIFY_WITH_TIMEOUT(memView->currentBaseAddress() > 0x1000000ULL, 5000);
     memSpins[1]->setValue(0); memSpins[2]->setValue(1); diffBtn->click(); QTRY_VERIFY_WITH_TIMEOUT(memView->changedByteCount() > 0, 5000);
     mainWindow.stopTargetWorkflow();
-    QVERIFY(!mainWindow.isDebugSessionActive() && !mainWindow.isRunButtonLatched() && mainWindow.coordinator()->getProcessCount() == 0 && mainWindow.coordinator()->getPidForRank(0) == 0);
+    QVERIFY(!mainWindow.isDebugSessionActive() && !mainWindow.isRunButtonLatched() && mainWindow.coordinator()->processCount() == 0 && mainWindow.coordinator()->pidForRank(0) == 0);
     auto* callStackDock = mainWindow.findChild<QDockWidget*>(QStringLiteral("CallStackDock")); QVERIFY2(callStackDock != nullptr, "MainWindow must expose docked CallStackDock");
     auto* threadCombo = callStackDock->findChild<QComboBox*>(QStringLiteral("threadSelectorCombo")); auto* callStackTable = callStackDock->findChild<QTableWidget*>(QStringLiteral("callStackTable"));
     auto* varsDock = mainWindow.findChild<QDockWidget*>(QStringLiteral("VariablesDock")); auto* gdbConsole = mainWindow.findChild<gridlock::ui::GdbConsoleWidget*>();
@@ -254,7 +254,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     auto* progOut = mainWindow.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView")); QVERIFY(progOut != nullptr); QTRY_COMPARE_WITH_TIMEOUT(barrierView->executionLine(), solveBp, 10000);
     QTRY_VERIFY_WITH_TIMEOUT(([&]() { const QString o = progOut->toPlainText(); return o.contains(QStringLiteral("PRE_BARRIER_R0")) && o.contains(QStringLiteral("PRE_BARRIER_R1")) && o.contains(QStringLiteral("PRE_BARRIER_R2")) && o.contains(QStringLiteral("PRE_BARRIER_R3")) && o.contains(QStringLiteral("POL=PASSIVE")) && !o.contains(QStringLiteral("OMP=NONE")); })(), 5000);
     memMapBtn->click(); treemapCanvas->resize(720, 260); treemapCanvas->show(); QApplication::processEvents();
-    const qint64 liveRankPid = mainWindow.coordinator()->getPidForRank(0); int rectCount = 0; QVERIFY(liveRankPid > 0 && QMetaObject::invokeMethod(memProf, "refreshForPid", Q_ARG(qint64, liveRankPid)) && QMetaObject::invokeMethod(memProf, "treemapRectCount", Q_RETURN_ARG(int, rectCount)) && breakdownTable->rowCount() >= 3 && rectCount >= 2);
+    const qint64 liveRankPid = mainWindow.coordinator()->pidForRank(0); int rectCount = 0; QVERIFY(liveRankPid > 0 && QMetaObject::invokeMethod(memProf, "refreshForPid", Q_ARG(qint64, liveRankPid)) && QMetaObject::invokeMethod(memProf, "treemapRectCount", Q_RETURN_ARG(int, rectCount)) && breakdownTable->rowCount() >= 3 && rectCount >= 2);
     bool sawSharedLib = false, sawArena = false;
     for (int r = 0; r < breakdownTable->rowCount(); ++r) {
         const QString lib = breakdownTable->item(r, 0) ? breakdownTable->item(r, 0)->text() : QString(), cat = breakdownTable->item(r, 1) ? breakdownTable->item(r, 1)->text() : QString(), sym = breakdownTable->item(r, 5) ? breakdownTable->item(r, 5)->text() : QString();
@@ -366,15 +366,15 @@ static void testCleanExitWhileTargetRunning() {
     auto* td = mw->findChild<gridlock::ui::TerminalDockWidget*>(); QVERIFY(td != nullptr); td->ensureShellStarted(); td->sendCommand(QStringLiteral("trap '' HUP")); const int ptyPid = td->shellPid(); QVERIFY(ptyPid > 0 && !isGone(ptyPid));
     auto* tc = mw->findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rs = mw->findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); QVERIFY(tc && rs); rs->setValue(ranks); tc->insertItem(0, QStringLiteral("spin_exit"), spinCpp); QVERIFY(mw->selectTargetByName(QStringLiteral("spin_exit")) && mw->ensureTargetBinaryCompiled());
     if (auto* sv = mw->sourceCodeView()) for (int bp : sv->breakpoints().values()) sv->toggleBreakpoint(bp);
-    mw->startTargetWorkflow(); QVERIFY(mw->isDebugSessionActive() && mw->coordinator() != nullptr); QTRY_VERIFY_WITH_TIMEOUT(mw->coordinator()->getPidForRank(0) > 0 && (ranks < 2 || mw->coordinator()->getPidForRank(1) > 0), 8000);
-    const qint64 pid0 = mw->coordinator()->getPidForRank(0), pid1 = (ranks >= 2) ? mw->coordinator()->getPidForRank(1) : 0; QVERIFY(::kill(static_cast<pid_t>(pid0), 0) == 0 && (ranks < 2 || ::kill(static_cast<pid_t>(pid1), 0) == 0));
+    mw->startTargetWorkflow(); QVERIFY(mw->isDebugSessionActive() && mw->coordinator() != nullptr); QTRY_VERIFY_WITH_TIMEOUT(mw->coordinator()->pidForRank(0) > 0 && (ranks < 2 || mw->coordinator()->pidForRank(1) > 0), 8000);
+    const qint64 pid0 = mw->coordinator()->pidForRank(0), pid1 = (ranks >= 2) ? mw->coordinator()->pidForRank(1) : 0; QVERIFY(::kill(static_cast<pid_t>(pid0), 0) == 0 && (ranks < 2 || ::kill(static_cast<pid_t>(pid1), 0) == 0));
     QVERIFY(mw->close()); QApplication::processEvents(); QVERIFY(mw->isShuttingDown() && !mw->isDebugSessionActive() && td->shellPid() == 0 && isGone(ptyPid)); mw.reset(); QApplication::processEvents(); QTRY_VERIFY_WITH_TIMEOUT(isGone(pid0) && isGone(pid1) && isGone(ptyPid), 2500);
     auto mw2 = std::make_unique<gridlock::ui::MainWindow>(); mw2->resize(1280, 800); mw2->show(); QApplication::processEvents();
     auto* tc2 = mw2->findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rs2 = mw2->findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); QVERIFY(tc2 && rs2); rs2->setValue(1); tc2->insertItem(0, QStringLiteral("spin_exit"), spinCpp); QVERIFY(mw2->selectTargetByName(QStringLiteral("spin_exit")) && mw2->ensureTargetBinaryCompiled());
-    mw2->startTargetWorkflow(); QTRY_VERIFY_WITH_TIMEOUT(mw2->isDebugSessionActive() && mw2->coordinator() && mw2->coordinator()->getPidForRank(0) > 0, 8000);
+    mw2->startTargetWorkflow(); QTRY_VERIFY_WITH_TIMEOUT(mw2->isDebugSessionActive() && mw2->coordinator() && mw2->coordinator()->pidForRank(0) > 0, 8000);
     auto* td2 = mw2->findChild<gridlock::ui::TerminalDockWidget*>();
     if (td2) td2->ensureShellStarted();
-    const qint64 pidDirect = mw2->coordinator()->getPidForRank(0), ptyPid2 = td2 ? td2->shellPid() : 0;
+    const qint64 pidDirect = mw2->coordinator()->pidForRank(0), ptyPid2 = td2 ? td2->shellPid() : 0;
     QVERIFY(::kill(static_cast<pid_t>(pidDirect), 0) == 0 && ptyPid2 > 0); mw2.reset(); QApplication::processEvents(); QTRY_VERIFY_WITH_TIMEOUT(isGone(pidDirect) && isGone(ptyPid2), 2500);
     for (const QString& w : s_exitWarnings) QVERIFY2(!w.contains(QStringLiteral("did not die with SIGHUP"), Qt::CaseInsensitive), qPrintable(w));
 }
@@ -449,7 +449,7 @@ static void testLaunchOptionsCliArgsAndUnifiedSessionStart() {
     mw.stopTargetWorkflow(); QApplication::processEvents();
     gridlock::ui::dialogs::ProjectWizard wiz; wiz.findChild<QLineEdit*>(QStringLiteral("wizardWorkspaceDirEdit"))->setText(lDir.path()); wiz.findChild<QLineEdit*>(QStringLiteral("wizardTargetExecEdit"))->setText(mw.activeTargetBinaryPath());
     wiz.findChild<QLineEdit*>(QStringLiteral("wizardExecArgsEdit"))->setText(QStringLiteral("--mesh fine.msh --dt 0.01")); wiz.findChild<QLineEdit*>(QStringLiteral("wizardCustomMpiArgsEdit"))->setText(QStringLiteral("--bind-to core")); wiz.accept();
-    QVERIFY(!wiz.getMpiLaunchCommand().contains(QStringLiteral("--mesh")) && cfg.loadProjectSettings().programArguments == "--mesh fine.msh --dt 0.01" && !cfg.loadProjectSettings().mpiArgs.contains(QStringLiteral("--mesh")));
+    QVERIFY(!wiz.mpiLaunchCommand().contains(QStringLiteral("--mesh")) && cfg.loadProjectSettings().programArguments == "--mesh fine.msh --dt 0.01" && !cfg.loadProjectSettings().mpiArgs.contains(QStringLiteral("--mesh")));
     mw.loadPreviewFixture(); mw.stopTargetWorkflow(); QVERIFY(!mw.isDebugSessionActive()); mw.startDebuggingSession(QString(), 2); QVERIFY(mw.isDebugSessionActive() && mw.isRunButtonLatched());
     mw.stopTargetWorkflow(); QTest::keyClick(&mw, Qt::Key_R, Qt::AltModifier); QApplication::processEvents(); QVERIFY(mw.isDebugSessionActive()); mw.stopTargetWorkflow();
 }
@@ -531,12 +531,12 @@ static void testPreLaunchExecutableGuardAndExtensionlessSiblingCompile() {
     QVERIFY(targetCombo && progOut && runAct);
     targetCombo->insertItem(0, QStringLiteral("raw_unexecutable"), nonExecFile);
     QVERIFY(mw.selectTargetByName(QStringLiteral("raw_unexecutable"))); runAct->trigger(); QApplication::processEvents();
-    QVERIFY2(!mw.isDebugSessionActive() && !mw.isRunButtonLatched() && (!mw.coordinator() || mw.coordinator()->getProcessCount() == 0), "Non-executable target must abort pre-launch");
+    QVERIFY2(!mw.isDebugSessionActive() && !mw.isRunButtonLatched() && (!mw.coordinator() || mw.coordinator()->processCount() == 0), "Non-executable target must abort pre-launch");
     QVERIFY2(progOut->toPlainText().contains(QStringLiteral("Target is not executable")) && !progOut->toPlainText().contains(QStringLiteral("permission denied")), qPrintable(progOut->toPlainText()));
     targetCombo->insertItem(0, QStringLiteral("metrics_csv"), csvFile);
     QVERIFY(mw.selectTargetByName(QStringLiteral("metrics_csv")) && !QFileInfo::exists(tDir.filePath(QStringLiteral("metrics"))));
     mw.startTargetWorkflow(); QApplication::processEvents();
-    QVERIFY(!mw.isDebugSessionActive() && (!mw.coordinator() || mw.coordinator()->getProcessCount() == 0) && progOut->toPlainText().contains(csvFile));
+    QVERIFY(!mw.isDebugSessionActive() && (!mw.coordinator() || mw.coordinator()->processCount() == 0) && progOut->toPlainText().contains(csvFile));
     targetCombo->insertItem(0, QStringLiteral("dir_target"), subDir);
     QVERIFY(mw.selectTargetByName(QStringLiteral("dir_target"))); mw.startTargetWorkflow(); QApplication::processEvents();
     QVERIFY2(!mw.isDebugSessionActive() && progOut->toPlainText().contains(QStringLiteral("Target is a directory")), qPrintable(progOut->toPlainText()));

@@ -155,7 +155,7 @@ bool DebuggerSettingsPage::loadUserGdbInit() const { return m_loadUserGdbInitChe
  */
 void DebuggerSettingsPage::loadFromSettings() {
     auto& cfg = gridlock::core::ConfigManager::instance();
-    const auto ds = cfg.getDebuggerSettings();
+    const auto ds = cfg.debuggerSettings();
     (void)cfg.loadProjectSettings();
     if (auto* engineCombo = findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo"))) {
         const int idx = engineCombo->findData(cfg.debuggerEngine());
@@ -168,8 +168,8 @@ void DebuggerSettingsPage::loadFromSettings() {
     if (auto* showDecompCheck = findChild<QCheckBox*>(QStringLiteral("showDecompilerWithSourceCheck"))) {
         showDecompCheck->setChecked(cfg.showDecompilerWithSource());
     }
-    m_clangdPathEdit->setText(cfg.getGlobalClangdPath());
-    m_dapAdapterEdit->setText(cfg.getGlobalDapAdapterPath());
+    m_clangdPathEdit->setText(cfg.globalClangdPath());
+    m_dapAdapterEdit->setText(cfg.globalDapAdapterPath());
     const QString eng = cfg.debuggerEngine().trimmed().toLower();
     QString effectiveGdb = ds.gdbPath.trimmed();
     if ((eng == QStringLiteral("rocgdb") || eng == QStringLiteral("cuda-gdb")) &&

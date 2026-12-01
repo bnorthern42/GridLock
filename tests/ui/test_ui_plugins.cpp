@@ -605,7 +605,7 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QVERIFY(page3->restartBanner()->isHidden());
   QVERIFY(mwBanner->isHidden());
   QCOMPARE(tbl3->item(gitRow, 5)->text(), QStringLiteral("Loaded"));
-  QCOMPARE(hotCoord.getProcessCount(), 4);
+  QCOMPARE(hotCoord.processCount(), 4);
   QCOMPARE(hotCoord.getRankState(0).currentState, QStringLiteral("stopped"));
   bool sawSessionReplayLog = false;
   for (int i = 0; i < logSpy.count(); ++i) {

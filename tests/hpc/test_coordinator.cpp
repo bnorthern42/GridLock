@@ -14,7 +14,7 @@ void TestGdbCoordinator::initTestCase() {}
 /** @brief Verifies rank state initialization when zero processes are configured. */
 void TestGdbCoordinator::testInitialRankStates() {
     gridlock::GdbRankCoordinator coordinator;
-    QCOMPARE(coordinator.getProcessCount(), 0);
+    QCOMPARE(coordinator.processCount(), 0);
     QCOMPARE(coordinator.getRankState(0).currentState, QString("offline"));
 }
 
@@ -303,7 +303,7 @@ void TestGdbCoordinator::testProcessScannerAndCoordinatorAttach() {
 
     gridlock::GdbRankCoordinator coord;
     QVERIFY(coord.attachToProcesses({liveTarget}));
-    QCOMPARE(coord.getPidForRank(0), childPid);
+    QCOMPARE(coord.pidForRank(0), childPid);
     coord.terminateSession();
 
     childProc.kill();
@@ -355,7 +355,7 @@ void TestGdbCoordinator::testProcessScannerAndCoordinatorAttach() {
     connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb,
             &coord, [&](int, const QString& cmd) { sentCmds.append(cmd); });
     QVERIFY(coord.attachToRemoteTargets(singleSpec));
-    QCOMPARE(coord.getCurrentBinaryPath(), QStringLiteral("/tmp/guest.elf"));
+    QCOMPARE(coord.currentBinaryPath(), QStringLiteral("/tmp/guest.elf"));
     QVERIFY(sentCmds.contains(QStringLiteral("-file-exec-and-symbols \"/tmp/guest.elf\"")));
     QVERIFY(sentCmds.contains(QStringLiteral("-target-select extended-remote 127.0.0.1:2345")));
     coord.processGdbOutput(
@@ -535,7 +535,7 @@ void TestGdbCoordinator::testLiveRocgdbHipKernelOnGpuIfAvailable() {
 
     auto& cfg = gridlock::core::ConfigManager::instance();
     const QString origEngine = cfg.debuggerEngine();
-    const auto origDs = cfg.getDebuggerSettings();
+    const auto origDs = cfg.debuggerSettings();
     auto origPs = cfg.loadProjectSettings();
     struct RestoreGuard {
         gridlock::core::ConfigManager* c;

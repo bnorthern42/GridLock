@@ -33,7 +33,7 @@ void AsmSyntaxHighlighter::reloadRules() {
   HighlightingRule rule;
 
   QTextCharFormat opcodeFormat;
-  opcodeFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().getAssemblyOpcode()));
+  opcodeFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().assemblyOpcode()));
   opcodeFormat.setFontWeight(QFont::Bold);
   static const char* const kOpcodes[] = {
       "mov", "movl", "movq", "movsd", "movss", "movaps", "push", "pushq", "sub", "subq",
@@ -67,14 +67,14 @@ void AsmSyntaxHighlighter::reloadRules() {
   highlightingRules.append(rule);
 
   QTextCharFormat registerFormat;
-  registerFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().getAssemblyRegister()));
+  registerFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().assemblyRegister()));
   rule.pattern = QRegularExpression(
       QStringLiteral("(?:%[a-z0-9]+|\\b(?:r|e)?(?:ax|bx|cx|dx|si|di|bp|sp|ip)\\b|\\br(?:8|9|10|11|12|13|14|15)(?:d|w|b)?\\b|\\bxmm[0-9]+\\b)"));
   rule.format = registerFormat;
   highlightingRules.append(rule);
 
   QTextCharFormat hexFormat;
-  hexFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().getAssemblyAddress()));
+  hexFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().assemblyAddress()));
   rule.pattern = QRegularExpression(QStringLiteral("0x[0-9a-fA-F]+"));
   rule.format = hexFormat;
   highlightingRules.append(rule);
@@ -265,7 +265,7 @@ bool DisassemblyView::eventFilter(QObject* watched, QEvent* event) {
 QColor DisassemblyView::activeCanvasBackgroundColor() const {
   auto& tm = gridlock::core::ThemeManager::instance();
   const QStringList sw = gridlock::core::ThemeManager::themeSwatchColors(tm.activeThemeId());
-  return QColor(sw.value(0, tm.isDarkMode() ? gridlock::core::ConfigManager::instance().getSourceBackground()
+  return QColor(sw.value(0, tm.isDarkMode() ? gridlock::core::ConfigManager::instance().sourceBackground()
                                             : QStringLiteral("#f5f6f8")));
 }
 
@@ -276,8 +276,8 @@ void DisassemblyView::reloadStyle() {
   const QString fontFam = s.value("appearance/code_font_family", QStringLiteral("JetBrains Mono")).toString().trimmed();
   auto& tm = gridlock::core::ThemeManager::instance();
   const QStringList sw = gridlock::core::ThemeManager::themeSwatchColors(tm.activeThemeId());
-  const QString bgHex = sw.value(0, tm.isDarkMode() ? gridlock::core::ConfigManager::instance().getSourceBackground() : QStringLiteral("#f5f6f8"));
-  const QString fgHex = sw.value(4, tm.isDarkMode() ? gridlock::core::ConfigManager::instance().getSourceText() : QStringLiteral("#1f2328"));
+  const QString bgHex = sw.value(0, tm.isDarkMode() ? gridlock::core::ConfigManager::instance().sourceBackground() : QStringLiteral("#f5f6f8"));
+  const QString fgHex = sw.value(4, tm.isDarkMode() ? gridlock::core::ConfigManager::instance().sourceText() : QStringLiteral("#1f2328"));
   const QString bdrHex = sw.value(2, tm.isDarkMode() ? QStringLiteral("#282c34") : QStringLiteral("#d0d4dc"));
 
   const QString editorStyle =

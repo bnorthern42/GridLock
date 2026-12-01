@@ -469,7 +469,7 @@ void MainWindow::shutdownActiveSessionSync() {
         if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(nullptr);
         if (m_checkpointDialog) m_checkpointDialog->setCoordinator(nullptr);
     }
-    if (m_debugSessionActive || (m_coordinator && m_coordinator->getProcessCount() > 0)) stopTargetWorkflow();
+    if (m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0)) stopTargetWorkflow();
     else if (m_coordinator) m_coordinator->terminateSession();
 }
 

@@ -330,7 +330,7 @@ void CheckpointDialog::setProcRootForTesting(const QString& procRoot) {
 
 qint64 CheckpointDialog::activeRankPid() const {
   if (!m_coordinator) return 0;
-  return m_coordinator->getPidForRank(m_focusedRank);
+  return m_coordinator->pidForRank(m_focusedRank);
 }
 
 CheckpointSafetyReport CheckpointDialog::refreshSafetyScan() {

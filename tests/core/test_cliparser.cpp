@@ -137,13 +137,13 @@ private slots:
      * @brief Verifies semantic version string format and numeric breakdown.
      */
     void testVersionStringAndParsing() {
-        const QString ver = gridlock::core::Version::getString();
+        const QString ver = gridlock::core::Version::string();
         QVERIFY(!ver.isEmpty());
         QVERIFY(QRegularExpression(QStringLiteral("^\\d+\\.\\d+\\.\\d+$")).match(ver).hasMatch());
         const QStringList parts = ver.split(QLatin1Char('.'));
-        QCOMPARE(gridlock::core::Version::getMajor(), parts[0].toInt());
-        QCOMPARE(gridlock::core::Version::getMinor(), parts[1].toInt());
-        QCOMPARE(gridlock::core::Version::getPatch(), parts[2].toInt());
+        QCOMPARE(gridlock::core::Version::major(), parts[0].toInt());
+        QCOMPARE(gridlock::core::Version::minor(), parts[1].toInt());
+        QCOMPARE(gridlock::core::Version::patch(), parts[2].toInt());
     }
 
     /** @brief Verifies `--ranks`/`-np`, `--attach`, `--remote`, `--core`, `--session`, and `--args`. */

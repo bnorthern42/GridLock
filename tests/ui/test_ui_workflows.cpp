@@ -541,7 +541,7 @@ void TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache() {
     QCOMPARE(MpiLauncherCommandBuilder::cachedFamilyForBinary(asyncShim).value_or(MpiLauncherFamily::Auto),
              MpiLauncherFamily::MpichOrIntel);
 
-    // 3. Help -> About GridLock renders compiled Version::getString() immediately without network git ls-remote freeze.
+    // 3. Help -> About GridLock renders compiled Version::string() immediately without network git ls-remote freeze.
     auto* aboutAct = mw.findChild<QAction*>(QStringLiteral("actionAboutGridLock"));
     QVERIFY(aboutAct != nullptr);
     bool sawAboutBox = false;
@@ -558,7 +558,7 @@ void TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache() {
     });
     aboutAct->trigger();
     QVERIFY(sawAboutBox);
-    QVERIFY(aboutText.contains(gridlock::core::Version::getString()));
+    QVERIFY(aboutText.contains(gridlock::core::Version::string()));
     QVERIFY2(aboutTimer.elapsed() < 1500, qPrintable(QStringLiteral("About dialog took %1 ms").arg(aboutTimer.elapsed())));
 
     // 4. ensureTargetBinaryCompiledAsync() compiles via async QProcess and invokes completion callback.
@@ -645,7 +645,7 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
     auto& sm = gridlock::core::ShortcutManager::instance();
     auto& dm = gridlock::core::DocsetManager::instance();
     auto& cfg = gridlock::core::ConfigManager::instance();
-    const QString origTheme = tm.activeThemeId(), origDocDir = dm.getDocsetDirectory();
+    const QString origTheme = tm.activeThemeId(), origDocDir = dm.docsetDirectory();
     QSettings qset(QStringLiteral("gridlock"), QStringLiteral("debugger"));
     const QVariant origQsetTheme = qset.value(QStringLiteral("appearance/theme"));
     const QVariant origDefaultScope = qset.value(QStringLiteral("debugger/default_bp_suspend_scope"));
@@ -689,11 +689,11 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); QApplication::processEvents();
         QCOMPARE(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")), origPlotSeq);
         docDirEdit->setText(docTmpDir.path()); detectZealBtn->click(); QApplication::processEvents();
-        QCOMPARE(dm.getDocsetDirectory(), origDocDir);
+        QCOMPARE(dm.docsetDirectory(), origDocDir);
         prefs.reject(); QApplication::processEvents();
         QCOMPARE(tm.activeThemeId(), origTheme);
         QCOMPARE(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")), origPlotSeq);
-        QCOMPARE(dm.getDocsetDirectory(), origDocDir);
+        QCOMPARE(dm.docsetDirectory(), origDocDir);
         QVERIFY(!cfg.customShortcuts().contains(QStringLiteral("actionArrayPlotter")));
     }
 
@@ -713,7 +713,7 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         applyBtn->click(); QApplication::processEvents();
         QCOMPARE(tm.activeThemeId(), altThemeA);
         QVERIFY(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")).isEmpty());
-        QCOMPARE(dm.getDocsetDirectory(), docTmpDir.path());
+        QCOMPARE(dm.docsetDirectory(), docTmpDir.path());
         themeCombo->setCurrentIndex(themeCombo->findData(altThemeB)); QCOMPARE(tm.activeThemeId(), altThemeB);
         prefs.reject(); QCOMPARE(tm.activeThemeId(), altThemeA);
     }

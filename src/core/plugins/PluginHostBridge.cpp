@@ -363,7 +363,7 @@ GridLockStatus GRIDLOCK_CALL PluginHostBridge::cbGetRankCount(void* hostCtx, int
     *outRanks = 0;
     return ctx->bridge->runOnObjectThread(
         ctx, [&](gridlock::GdbRankCoordinator* coord) {
-          *outRanks = static_cast<int32_t>(coord->getProcessCount());
+          *outRanks = static_cast<int32_t>(coord->processCount());
           return GRIDLOCK_OK;
         }, GRIDLOCK_OK);
   } catch (...) { return GRIDLOCK_ERR_UNSUPPORTED; }
@@ -373,7 +373,7 @@ GridLockStatus PluginHostBridge::evalExprOnCoordinatorThread(
     const PluginBindingContext* ctx, gridlock::GdbRankCoordinator* coord, int32_t rank,
     const QString& expr, int timeoutMs, QByteArray* outPayload) {
   if (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_NOT_STOPPED;
-  if (rank < 0 || rank >= coord->getProcessCount()) return GRIDLOCK_ERR_INVALID_RANK;
+  if (rank < 0 || rank >= coord->processCount()) return GRIDLOCK_ERR_INVALID_RANK;
   if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
 
   const QPointer<gridlock::GdbRankCoordinator> coordGuard(coord);
@@ -432,12 +432,12 @@ GridLockStatus PluginHostBridge::readMemoryOnCoordinatorThread(
     const PluginBindingContext* ctx, gridlock::GdbRankCoordinator* coord, int32_t rank,
     uint64_t address, size_t numBytes, int timeoutMs, QByteArray* outBytes) {
   if (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_NOT_STOPPED;
-  if (rank < 0 || rank >= coord->getProcessCount()) return GRIDLOCK_ERR_INVALID_RANK;
+  if (rank < 0 || rank >= coord->processCount()) return GRIDLOCK_ERR_INVALID_RANK;
   if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
   outBytes->clear();
   if (numBytes == 0u) return GRIDLOCK_OK;
 
-  const qint64 livePid = coord->getPidForRank(rank);
+  const qint64 livePid = coord->pidForRank(rank);
   if (livePid > 0 && tryLocalProcessVmRead(static_cast<pid_t>(livePid), address, numBytes, outBytes)) return GRIDLOCK_OK;
 
   const QPointer<gridlock::GdbRankCoordinator> coordGuard(coord);
@@ -511,7 +511,7 @@ GridLockStatus PluginHostBridge::writeMemoryOnCoordinatorThread(
     uint64_t address, const uint8_t* inBytes, size_t numBytes, int timeoutMs, size_t* outWritten) {
   *outWritten = 0u;
   if (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_NOT_STOPPED;
-  if (rank < 0 || rank >= coord->getProcessCount()) return GRIDLOCK_ERR_INVALID_RANK;
+  if (rank < 0 || rank >= coord->processCount()) return GRIDLOCK_ERR_INVALID_RANK;
   if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
   if (numBytes == 0u) return GRIDLOCK_OK;
 
@@ -631,7 +631,7 @@ GridLockStatus PluginHostBridge::queryDwarfTypeOnCoordinatorThread(
     const PluginBindingContext* ctx, gridlock::GdbRankCoordinator* coord,
     int32_t rank, const QString& expr, int timeoutMs, QString* outType) {
   if (ctx != nullptr && ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_NOT_STOPPED;
-  if (rank < 0 || rank >= coord->getProcessCount()) return GRIDLOCK_ERR_INVALID_RANK;
+  if (rank < 0 || rank >= coord->processCount()) return GRIDLOCK_ERR_INVALID_RANK;
   if (coord->getRankState(rank).currentState != QLatin1String("stopped")) return GRIDLOCK_ERR_NOT_STOPPED;
 
   const QPointer<gridlock::GdbRankCoordinator> coordGuard(coord);

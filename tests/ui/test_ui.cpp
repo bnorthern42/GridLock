@@ -131,9 +131,9 @@ void TestMainWindowUI::testAsmSyntaxHighlighter() {
     // Inspect layout format ranges on first block.
     QTextBlock block = doc.findBlockByLineNumber(0);
     QVector<QTextLayout::FormatRange> formats = block.layout()->formats();
-    QString opcodeColor = gridlock::core::ConfigManager::instance().getAssemblyOpcode();
-    QString registerColor = gridlock::core::ConfigManager::instance().getAssemblyRegister();
-    QString addressColor = gridlock::core::ConfigManager::instance().getAssemblyAddress();
+    QString opcodeColor = gridlock::core::ConfigManager::instance().assemblyOpcode();
+    QString registerColor = gridlock::core::ConfigManager::instance().assemblyRegister();
+    QString addressColor = gridlock::core::ConfigManager::instance().assemblyAddress();
     bool foundOpcode = false, foundRegister = false, foundAddress = false;
 
     // Verify opcode, register, and memory address colors match theme definitions.
@@ -346,7 +346,7 @@ void TestMainWindowUI::testCutterDockDensityAndSnapshot() {
  * @brief Tests injecting interactive tutorial breakpoints into ConfigManager.
  */
 void TestMainWindowUI::testTutorialBreakpointInjection() {
-    const auto originalBps = gridlock::core::ConfigManager::instance().getBreakpoints();
+    const auto originalBps = gridlock::core::ConfigManager::instance().breakpoints();
 
     QString relativePath = "tutorial/inspection_demo.cpp";
     QSet<int> expectedLines = gridlock::ui::TutorialDialog::getBreakpointsForFile(relativePath);
@@ -362,7 +362,7 @@ void TestMainWindowUI::testTutorialBreakpointInjection() {
     gridlock::ui::TutorialDialog::injectBreakpoints(relativePath, absPath);
 
     // Verify injected breakpoint persisted.
-    QMap<QString, QSet<int>> savedBps = gridlock::core::ConfigManager::instance().getBreakpoints();
+    QMap<QString, QSet<int>> savedBps = gridlock::core::ConfigManager::instance().breakpoints();
     QVERIFY(savedBps.contains(absPath));
     QCOMPARE(savedBps[absPath], expectedLines);
 

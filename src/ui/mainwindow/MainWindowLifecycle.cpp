@@ -145,10 +145,10 @@ void MainWindow::executeCommand(std::unique_ptr<gridlock::core::commands::IDebug
 void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     if (m_coordinator == coord) {
         if (m_coordinator) {
-            if (m_coordinator->getProcessCount() > 0) {
+            if (m_coordinator->processCount() > 0) {
                 m_debugSessionActive = true;
                 if (m_expressionEvaluatorWidget) {
-                    m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->getProcessCount());
+                    m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->processCount());
                 }
             }
             if (!m_isShuttingDown && !m_isClosing) {
@@ -182,7 +182,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         });
     }
     if (!m_coordinator) m_debugSessionActive = false;
-    else if (m_coordinator->getProcessCount() > 0) m_debugSessionActive = true;
+    else if (m_coordinator->processCount() > 0) m_debugSessionActive = true;
     if (!m_isShuttingDown && !m_isClosing) { updateDebugToolbarState(); syncExecutionScopeUi(); }
     const QPointer<MainWindow> self(this);
 
@@ -197,7 +197,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             } else if (state == SessionState::Queued) { self->updateStatusTelemetry(QString(), QStringLiteral("QUEUED"));
             } else if (state == SessionState::Running) {
                 self->updateStatusTelemetry(QString(), QStringLiteral("RUNNING"));
-                for (int i = 0; i < dapGuard->getProcessCount(); ++i) {
+                for (int i = 0; i < dapGuard->processCount(); ++i) {
                     RankState rs = self->m_latestStates.contains(i) ? self->m_latestStates[i] : RankState{};
                     rs.rankId = i; rs.currentState = "running"; rs.executionTimer.start(); self->onRankStateChanged(i, rs);
                 }
@@ -218,8 +218,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(m_coordinator);
     if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(m_coordinator);
     if (m_checkpointDialog) m_checkpointDialog->setCoordinator(m_coordinator);
-    if (m_expressionEvaluatorWidget && m_coordinator && m_coordinator->getProcessCount() > 0)
-        m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->getProcessCount());
+    if (m_expressionEvaluatorWidget && m_coordinator && m_coordinator->processCount() > 0)
+        m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->processCount());
     if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
         connect(gdbCoord, &gridlock::GdbRankCoordinator::rankStateChanged, this, [self](int rankId, const RankState& st) {
             if (self && !self->m_isShuttingDown && !self->m_isClosing) self->onRankStateChanged(rankId, st);
@@ -310,7 +310,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 if (!self || self->m_isShuttingDown || self->m_isClosing) return;
                 if (!self->m_suppressMemViewBroadcast && self->m_memView && rankId == self->m_memView->focusedRank()) {
                     self->m_memView->setMemoryData(beginAddress, hexContents);
-                    self->m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_coordinator ? self->m_coordinator->getPidForRank(rankId) : 0LL));
+                    self->m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_coordinator ? self->m_coordinator->pidForRank(rankId) : 0LL));
                 }
             });
         }
@@ -326,7 +326,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             if (!self || self->m_isShuttingDown || self->m_isClosing) return;
             if (!self->m_suppressMemViewBroadcast && self->m_memView && rankId == self->m_memView->focusedRank()) {
                 self->m_memView->setMemoryData(address, data);
-                self->m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_coordinator ? self->m_coordinator->getPidForRank(rankId) : 0LL));
+                self->m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_coordinator ? self->m_coordinator->pidForRank(rankId) : 0LL));
             }
         });
         connect(m_coordinator, &IBackendCoordinator::registersUpdated, this, [self](int rankId, const QJsonArray& registers) {
@@ -353,7 +353,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
 /** @brief Appends live per-rank Stack/Heap and host RAM/CPU telemetry to the bottom status bar label. */
 void MainWindow::refreshStatusBarMemoryTelemetry() {
     if (m_isShuttingDown || m_isClosing || !m_statusTelemetryLabel) return;
-    const qint64 rankPid = (m_debugSessionActive && m_coordinator) ? m_coordinator->getPidForRank(m_focusedRank) : 0;
+    const qint64 rankPid = (m_debugSessionActive && m_coordinator) ? m_coordinator->pidForRank(m_focusedRank) : 0;
     quint64 currentRsp = 0, stackTop = 0;
     if (rankPid > 0 && m_latestStates.count(m_focusedRank)) {
         const QString rspStr = m_latestStates[m_focusedRank].registers.value(7).section(QLatin1Char(' '), 0, 0);

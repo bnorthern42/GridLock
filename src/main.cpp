@@ -120,7 +120,7 @@ int main(int argc, char* argv[]) {
     if (arg == QLatin1String("--")) break;
     if (arg == QLatin1String("--version") || arg == QLatin1String("-v")) {
       // Print semantic version banner directly to stdout and exit with code 0.
-      fprintf(stdout, "gridlock %s\n", gridlock::core::Version::getString().toUtf8().constData());
+      fprintf(stdout, "gridlock %s\n", gridlock::core::Version::string().toUtf8().constData());
       fflush(stdout);
       return 0;
     }
@@ -168,7 +168,7 @@ int main(int argc, char* argv[]) {
   // Configure organization and application metadata so QSettings paths remain deterministic.
   QApplication::setOrganizationName("gridlock");
   QApplication::setApplicationName("gridlock");
-  QApplication::setApplicationVersion(gridlock::core::Version::getString());
+  QApplication::setApplicationVersion(gridlock::core::Version::string());
 
   // Isolate --test-mode runs from the user's real ~/.config/gridlock/ only when no explicit config sandbox env is set.
   if (qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME") && qEnvironmentVariableIsEmpty("GRIDLOCK_TEST_CONFIG_DIR")) {
@@ -352,7 +352,7 @@ int main(int argc, char* argv[]) {
       window.applyCliLaunchOptions(launchBin, parser.programArgs());
       const int configuredRanks = (parser.ranks() > 0)
                                       ? parser.ranks()
-                                      : std::max(1, gridlock::core::ConfigManager::instance().getDefaultRanks());
+                                      : std::max(1, gridlock::core::ConfigManager::instance().defaultRanks());
       if (parser.isHeadless() || QGuiApplication::platformName() == QStringLiteral("offscreen")) {
         auto* coord = window.coordinator();
         using CoordBase = std::remove_pointer_t<decltype(coord)>;

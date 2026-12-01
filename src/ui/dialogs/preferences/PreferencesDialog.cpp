@@ -284,7 +284,7 @@ void PreferencesDialog::apply() {
     if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo"))) cfg.setDebuggerEngine(c->currentData().toString());
     if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("defaultDisassemblyModeCombo"))) cfg.setDefaultDisassemblyMode(c->currentData().toString());
     if (auto* c = m_debuggerPage->findChild<QCheckBox*>(QStringLiteral("showDecompilerWithSourceCheck"))) cfg.setShowDecompilerWithSource(c->isChecked());
-    const QString prevClangd = cfg.getGlobalClangdPath().trimmed();
+    const QString prevClangd = cfg.globalClangdPath().trimmed();
     const QString nextClangd = m_debuggerPage->clangdPath().trimmed();
     cfg.setGlobalClangdPath(nextClangd);
     cfg.setGlobalDapAdapterPath(m_debuggerPage->dapAdapterPath());
@@ -304,7 +304,7 @@ void PreferencesDialog::apply() {
     const int slurmRanks = m_hpcIntegrationPage ? (m_hpcIntegrationPage->slurmNodes() * m_hpcIntegrationPage->slurmTasks()) : 1;
     const int configuredRanks = std::max({1, ds.defaultRanks, ps.mpiRanks, slurmRanks});
     const bool portValid = m_hpcPage ? m_hpcPage->validatePortRange(configuredRanks) : true;
-    const int savedBasePort = portValid ? m_hpcPage->baseGdbserverPort() : cfg.getHpcSettings().baseGdbserverPort;
+    const int savedBasePort = portValid ? m_hpcPage->baseGdbserverPort() : cfg.hpcSettings().baseGdbserverPort;
     cfg.saveHpcSettings({m_hpcPage->hostsFile(), m_hpcPage->envVars(), m_hpcPage->strictAffinity(),
                          m_hpcPage->enableSlurmMenu(), savedBasePort,
                          m_hpcPage->attachRetryTimeoutSec()});
@@ -312,7 +312,7 @@ void PreferencesDialog::apply() {
     cfg.saveSlurmSettings(m_hpcIntegrationPage->toSlurmSettings());
 
     if (m_docsetPage) m_docsetPage->applySettings();
-    const QString prevShell = cfg.getTerminalSettings().shellPath.trimmed();
+    const QString prevShell = cfg.terminalSettings().shellPath.trimmed();
     const QString nextShell = m_terminalPage->shellPath().trimmed();
     cfg.saveTerminalSettings({nextShell, m_terminalPage->fontFamily(), m_terminalPage->fontSize()});
     if (m_terminalPage) m_terminalPage->setShellRestartNoticeVisible(prevShell != nextShell);

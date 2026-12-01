@@ -495,7 +495,7 @@ bool VariablesDockWidget::copySelectedVariableValue() const {
 
 void VariablesDockWidget::setFocusedRank(int rankId, int rankCount) {
     const int target = qMax(0, rankId);
-    const int coordCount = m_coordinator ? m_coordinator->getProcessCount() : 0;
+    const int coordCount = m_coordinator ? m_coordinator->processCount() : 0;
     const int desiredCount = qMax(qMax(coordCount, rankCount), target + 1);
     if (m_rankSelector) {
         QSignalBlocker sb(m_rankSelector);
@@ -526,7 +526,7 @@ bool VariablesDockWidget::applyLocalsForRank(int rankId, const QJsonArray& local
  */
 void VariablesDockWidget::onProcessCountChanged() {
     if (!m_coordinator) return;
-    const int count = m_coordinator->getProcessCount();
+    const int count = m_coordinator->processCount();
     const int target = (count > 0 && m_currentRankId >= 0 && m_currentRankId < count) ? m_currentRankId : 0;
     {
         QSignalBlocker sb(m_rankSelector);
@@ -566,7 +566,7 @@ void VariablesDockWidget::onRankSelected(int index) {
 void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state) {
     if (!m_coordinator) return;
     // Re-sync process count if rank topology changed.
-    if (m_rankSelector->count() != m_coordinator->getProcessCount()) {
+    if (m_rankSelector->count() != m_coordinator->processCount()) {
         onProcessCountChanged();
     }
 

@@ -82,7 +82,7 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0); layout->setSpacing(0);
 
-    const auto ts = gridlock::core::ConfigManager::instance().getTerminalSettings();
+    const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
     m_activeFont = resolveMonospaceFont(ts.fontFamily, ts.fontSize);
 
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6

@@ -64,7 +64,7 @@ bool writeTomlAtomically(const QString& filePath, const toml::table& tbl) {
  * Normalizes relative file keys against `m_workspacePath` so GDB always receives
  * canonical absolute file paths.
  */
-QMap<QString, QSet<int>> ConfigManager::getBreakpoints(QString targetExecutable) const {
+QMap<QString, QSet<int>> ConfigManager::breakpoints(QString targetExecutable) const {
   QMap<QString, QSet<int>> breakpoints;
   if (m_workspacePath.isEmpty()) return breakpoints;
 
@@ -134,7 +134,7 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
 }
 
 /** @brief Loads extended breakpoint metadata (condition, ignoreCount, logMessage) from QSettings. */
-QList<BreakpointConfig> ConfigManager::getBreakpointConfigs(const QString& targetExecutable) const {
+QList<BreakpointConfig> ConfigManager::breakpointConfigs(const QString& targetExecutable) const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   const int n = s.beginReadArray(QStringLiteral("bp_meta/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable));
   QList<BreakpointConfig> out;
@@ -232,7 +232,7 @@ void ConfigManager::setProgramArgs(const QString& targetBinaryPath, const QStrin
 
 /** @brief Loads target binary settings from `.gridlock/settings.toml` and watches from `workspace.toml`. */
 ProjectSettings ConfigManager::loadProjectSettings() const {
-  const DebuggerSettings ds = getDebuggerSettings();
+  const DebuggerSettings ds = debuggerSettings();
   ProjectSettings ps;
   ps.mpiRanks = ds.defaultRanks;
   ps.mpiArgs = ds.mpiArgs;
@@ -299,7 +299,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   s.setValue("project/targetBinary", QString::fromStdString(ps.targetBinary));
   s.remove("project/targetArguments");  // Never persist program arguments globally across targets/workspaces.
   s.setValue("project/workingDirectory", QString::fromStdString(ps.workingDirectory));
-  s.setValue("project/mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : getDefaultRanks());
+  s.setValue("project/mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : defaultRanks());
   s.setValue("project/mpiArgs", ps.mpiArgs);
   if (m_workspacePath.isEmpty()) { s.sync(); return; }
   QDir dir(m_workspacePath);
@@ -325,7 +325,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   projTbl.insert_or_assign("environmentVariables", ps.environmentVariables.empty() ? "" : ps.environmentVariables);
   projTbl.insert_or_assign("workingDirectory", ps.workingDirectory.empty() ? "" : ps.workingDirectory);
   projTbl.insert_or_assign("customGdbPath", ps.customGdbPath.empty() ? "gdb" : ps.customGdbPath);
-  projTbl.insert_or_assign("mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : getDefaultRanks());
+  projTbl.insert_or_assign("mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : defaultRanks());
   projTbl.insert_or_assign("mpiArgs", ps.mpiArgs.toStdString());
   tbl.insert_or_assign("project", projTbl);
   (void)writeTomlAtomically(settingsFile, tbl);
@@ -345,7 +345,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
 }
 
 /** @brief Returns the persisted theme identifier from `.gridlock/workspace.toml` or INI settings. */
-QString ConfigManager::getThemeName() const {
+QString ConfigManager::themeName() const {
   if (!m_workspacePath.isEmpty()) {
     try {
       auto tbl = toml::parse_file(QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml")).toStdString());

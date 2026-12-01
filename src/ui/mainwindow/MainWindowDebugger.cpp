@@ -308,7 +308,7 @@ void MainWindow::startTargetWorkflow() {
         const QString binPath = activeTargetBinaryPath();
         if (binPath.isEmpty() || !QFileInfo::exists(binPath)) { updateDebugToolbarState(); return; }
         const int rankCount = m_rankCountSpin ? std::clamp(m_rankCountSpin->value(), 1, 256)
-                                              : std::max(1, gridlock::core::ConfigManager::instance().getDefaultRanks());
+                                              : std::max(1, gridlock::core::ConfigManager::instance().defaultRanks());
         QString preflightErr;
         if (!m_coordinator->validateLaunchEnvironment(rankCount, &preflightErr)) {
             appendProgramOutput(-1, QStringLiteral("[Launch Aborted] %1").arg(preflightErr), true);
@@ -319,7 +319,7 @@ void MainWindow::startTargetWorkflow() {
             updateDebugToolbarState();
             return;
         }
-        const QString mpiArgs = gridlock::core::ConfigManager::instance().getMpiArgs();
+        const QString mpiArgs = gridlock::core::ConfigManager::instance().mpiArgs();
         const int preserveRank = (m_serverRackView && m_serverRackView->selectedRank() >= 0)
                                      ? std::clamp(m_serverRackView->selectedRank(), 0, rankCount - 1) : 0;
         m_coordinator->clearBreakpoints();
@@ -626,7 +626,7 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
     if (workDir.isEmpty()) workDir = m_activeWorkspaceDir.trimmed();
     if (workDir.isEmpty()) workDir = binInfo.absolutePath();
 
-    const auto slurmCfg = cfg.getSlurmSettings();
+    const auto slurmCfg = cfg.slurmSettings();
     if (auto* slurmBackend = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_hpcBackend)) {
         slurmBackend->submitDebugJob(slurmCfg.scriptTemplate, absBin, targetArgs, workDir);
         updateDebugToolbarState();

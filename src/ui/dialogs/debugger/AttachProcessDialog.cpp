@@ -241,7 +241,7 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   for (const QString& cand : gdbCandidates) {
     m_remoteGdbCombo->addItem(cand, cand);
   }
-  const QString cfgGdb = gridlock::core::ConfigManager::instance().getGdbPath().trimmed();
+  const QString cfgGdb = gridlock::core::ConfigManager::instance().gdbPath().trimmed();
   if (!cfgGdb.isEmpty() && m_remoteGdbCombo->findText(cfgGdb) < 0) {
     m_remoteGdbCombo->insertItem(0, cfgGdb, cfgGdb);
     m_remoteGdbCombo->setCurrentIndex(0);

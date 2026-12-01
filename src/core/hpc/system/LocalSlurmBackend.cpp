@@ -34,7 +34,7 @@ LocalSlurmBackend::~LocalSlurmBackend() {
   if (m_activeJobId > 0) {
     const int activeId = m_activeJobId;
     m_activeJobId = -1;
-    const auto sl = ConfigManager::instance().getSlurmSettings();
+    const auto sl = ConfigManager::instance().slurmSettings();
     QString sibDir = m_activeSiblingBinDir;
     if (sibDir.isEmpty() && sl.sbatchPath.contains(QLatin1Char('/'))) {
       sibDir = QFileInfo(sl.sbatchPath.trimmed()).absolutePath();
@@ -66,7 +66,7 @@ void LocalSlurmBackend::setBasePort(int basePort) {
 
 int LocalSlurmBackend::basePort() const {
   if (m_basePortOverridden) return m_basePort;
-  return qBound(1024, ConfigManager::instance().getHpcSettings().baseGdbserverPort, 65000);
+  return qBound(1024, ConfigManager::instance().hpcSettings().baseGdbserverPort, 65000);
 }
 
 void LocalSlurmBackend::setStagingDirectory(const QString& dirPath) {
@@ -170,12 +170,12 @@ QString LocalSlurmBackend::buildStagedBatchScript(const QString& rawScript,
                                                   const QString& targetArgs,
                                                   const QString& stagingDir) const {
   return SlurmScriptBuilder::buildStagedBatchScript(
-      rawScript, ConfigManager::instance().getSlurmSettings(),
+      rawScript, ConfigManager::instance().slurmSettings(),
       wrapperPath, targetBinary, targetArgs, stagingDir, basePort());
 }
 
 void LocalSlurmBackend::fetchPackages() {
-  const auto sl = ConfigManager::instance().getSlurmSettings();
+  const auto sl = ConfigManager::instance().slurmSettings();
   const QString configuredRoot = sl.spackRoot.trimmed();
   QString spackBin;
   if (!configuredRoot.isEmpty()) {
@@ -239,7 +239,7 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
   m_lastReportedState.clear();
   m_resolvedComputeEndpoints.clear();
 
-  const auto sl = ConfigManager::instance().getSlurmSettings();
+  const auto sl = ConfigManager::instance().slurmSettings();
   const QString sbatchExe = resolveSlurmExecutable(sl.sbatchPath, QStringLiteral("sbatch"));
   if (sbatchExe.isEmpty()) {
     const QString configured = sl.sbatchPath.trimmed().isEmpty() ? QStringLiteral("sbatch") : sl.sbatchPath.trimmed();
@@ -356,7 +356,7 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
 
 void LocalSlurmBackend::pollActiveJobState() {
   if (m_activeJobId <= 0 || m_pollInFlight) return;
-  const auto sl = ConfigManager::instance().getSlurmSettings();
+  const auto sl = ConfigManager::instance().slurmSettings();
   const QString squeueExe = resolveSlurmExecutable(sl.squeuePath, QStringLiteral("squeue"), m_activeSiblingBinDir);
   if (squeueExe.isEmpty()) {
     m_pollTimer->stop();
@@ -456,7 +456,7 @@ void LocalSlurmBackend::resolveRunningJobNodes(int jobId) {
     }
   }
 
-  const auto sl = ConfigManager::instance().getSlurmSettings();
+  const auto sl = ConfigManager::instance().slurmSettings();
   const QString squeueExe = resolveSlurmExecutable(sl.squeuePath, QStringLiteral("squeue"), m_activeSiblingBinDir);
   if (squeueExe.isEmpty()) {
     runScontrolShowHostnames(jobId, QString());
@@ -490,7 +490,7 @@ void LocalSlurmBackend::resolveRunningJobNodes(int jobId) {
 }
 
 void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodelistExpr) {
-  const auto sl = ConfigManager::instance().getSlurmSettings();
+  const auto sl = ConfigManager::instance().slurmSettings();
   const QString scontrolExe = resolveSlurmExecutable(sl.scontrolPath, QStringLiteral("scontrol"), m_activeSiblingBinDir);
   if (scontrolExe.isEmpty()) {
     const int failedId = m_activeJobId;
@@ -581,10 +581,10 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
 
   const int effBasePort = basePort();
   m_resolvedComputeEndpoints = buildComputeRankEndpoints(hostnames, m_expectedRanks, effBasePort);
-  const auto ssh = ConfigManager::instance().getSshSettings();
-  const QString gdbPath = ConfigManager::instance().getGdbPath().trimmed().isEmpty()
+  const auto ssh = ConfigManager::instance().sshSettings();
+  const QString gdbPath = ConfigManager::instance().gdbPath().trimmed().isEmpty()
                               ? QStringLiteral("gdb")
-                              : ConfigManager::instance().getGdbPath().trimmed();
+                              : ConfigManager::instance().gdbPath().trimmed();
 
   bool useSshForwards = !ssh.host.trimmed().isEmpty();
   QVector<int> localForwardPorts;
@@ -693,7 +693,7 @@ void LocalSlurmBackend::cancelSlurmJob(int jobId) {
     m_activeJobId = -1;
     stopSshTunnel();
   }
-  const auto sl = ConfigManager::instance().getSlurmSettings();
+  const auto sl = ConfigManager::instance().slurmSettings();
   QString sibDir = m_activeSiblingBinDir;
   if (sibDir.isEmpty() && sl.sbatchPath.contains(QLatin1Char('/'))) {
     sibDir = QFileInfo(sl.sbatchPath.trimmed()).absolutePath();

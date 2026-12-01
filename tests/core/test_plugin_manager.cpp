@@ -655,7 +655,7 @@ class TestPluginManager : public QObject {
     hotEvents.clear();
     QVERIFY(mgr.hotReloadPlugins(4) == 1 && mgr.plugins().first().version == QStringLiteral("1.1.0"));
     QVERIFY(!mgr.plugins().first().requiresRestart && !mgr.property("gl_restart_required").toBool());
-    QVERIFY(coord.getProcessCount() == 4 && coord.getRankState(0).currentState == QStringLiteral("stopped"));
+    QVERIFY(coord.processCount() == 4 && coord.getRankState(0).currentState == QStringLiteral("stopped"));
     QVERIFY(std::any_of(hotEvents.cbegin(), hotEvents.cend(), [](const auto& ev) {
       return ev.first == QStringLiteral("dummy.session_start") && ev.second == QStringLiteral("{\"ranks\":4}");
     }));

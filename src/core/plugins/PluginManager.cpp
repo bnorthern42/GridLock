@@ -382,7 +382,7 @@ bool PluginManager::hasLoadedGnuUniquePlugins() const {
 }
 
 int PluginManager::activeCoordinatorRankCount() const {
-  return m_coordinator ? m_coordinator->getProcessCount() : 0;
+  return m_coordinator ? m_coordinator->processCount() : 0;
 }
 
 int PluginManager::hotReloadPlugins(int activeSessionRankCount) {

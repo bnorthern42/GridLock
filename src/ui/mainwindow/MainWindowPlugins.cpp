@@ -241,7 +241,7 @@ void MainWindow::initializePluginSubsystem() {
     auto lookupEditorVarType = [this](const QString& expr) -> QString {
       if (!m_variablesDockWidget || !m_variablesDockWidget->variableModel() || expr.trimmed().isEmpty()) return {};
       if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator);
-          gdb && gdb->getProcessCount() > 0 && gdb->getRankState(m_focusedRank).currentState != QLatin1String("stopped")) {
+          gdb && gdb->processCount() > 0 && gdb->getRankState(m_focusedRank).currentState != QLatin1String("stopped")) {
         return {};
       }
       return resolveModelVariableType(m_variablesDockWidget->variableModel(), expr);
@@ -544,8 +544,8 @@ void MainWindow::initializePluginSubsystem() {
 
     connect(hotReloadBtn, &QPushButton::clicked, this, [this, restartNotice, noticeLbl, enqueueConsoleLine]() {
       if (!m_pluginManager) return;
-      const int ranks = (m_coordinator != nullptr && m_coordinator->getProcessCount() > 0)
-                            ? m_coordinator->getProcessCount()
+      const int ranks = (m_coordinator != nullptr && m_coordinator->processCount() > 0)
+                            ? m_coordinator->processCount()
                             : (m_debugSessionActive ? configuredRankCount() : 0);
       const bool hadPinnedUnique = m_pluginManager->hasLoadedGnuUniquePlugins();
       const int rc = m_pluginManager->hotReloadPlugins(ranks);
@@ -628,7 +628,7 @@ void MainWindow::initializePluginSubsystem() {
           [this, restartNotice, noticeLbl, enqueueConsoleLine, reconcilePluginUiState]() {
             rebuildToolsPluginsMenu(); reconcilePluginUiState();
             if (m_isShuttingDown || m_isClosing || m_pluginManager == nullptr) return;
-            if (m_coordinator != nullptr && m_coordinator->getProcessCount() > 0) m_pluginSessionActive = true;
+            if (m_coordinator != nullptr && m_coordinator->processCount() > 0) m_pluginSessionActive = true;
             const auto& list = m_pluginManager->plugins();
             const bool needRestart = m_pluginManager->property("gl_restart_required").toBool() ||
                                      std::any_of(list.cbegin(), list.cend(), [](const auto& i) { return i.requiresRestart; });
@@ -652,9 +652,9 @@ void MainWindow::initializePluginSubsystem() {
   if (m_runAction != nullptr) {
     connect(m_runAction, &QAction::changed, this, [this]() {
       if (m_isShuttingDown || m_isClosing || m_pluginManager == nullptr) return;
-      const bool active = m_debugSessionActive || (m_coordinator != nullptr && m_coordinator->getProcessCount() > 0);
+      const bool active = m_debugSessionActive || (m_coordinator != nullptr && m_coordinator->processCount() > 0);
       if (active && !m_pluginSessionActive) {
-        const int ranks = (m_coordinator != nullptr && m_coordinator->getProcessCount() > 0) ? m_coordinator->getProcessCount() : configuredRankCount();
+        const int ranks = (m_coordinator != nullptr && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : configuredRankCount();
         notifySessionStart(ranks, activeTargetBinaryPath());
       } else if (!active && m_pluginSessionActive) notifySessionEnd();
     });
@@ -687,9 +687,9 @@ void MainWindow::bindPluginCoordinatorSignals(IBackendCoordinator* coord) {
       gdbCoord, &gridlock::GdbRankCoordinator::rankStateChanged, this,
       [self, gdbGuard](int, const RankState& st) {
         if (!self || !gdbGuard || self->m_isShuttingDown || self->m_isClosing) return;
-        if (!self->m_pluginSessionActive && gdbGuard->getProcessCount() > 0 &&
+        if (!self->m_pluginSessionActive && gdbGuard->processCount() > 0 &&
             (st.currentState == QLatin1String("running") || st.currentState == QLatin1String("stopped"))) {
-          self->notifySessionStart(gdbGuard->getProcessCount(), gdbGuard->getCurrentBinaryPath());
+          self->notifySessionStart(gdbGuard->processCount(), gdbGuard->currentBinaryPath());
         }
       }));
 }
@@ -741,7 +741,7 @@ void MainWindow::rebuildToolsPluginsMenu() {
         const QByteArray idUtf8 = id.toUtf8(), lblUtf8 = label.toUtf8(), hintUtf8 = hint.toUtf8();
         GridLockCommandSpec spec{static_cast<uint32_t>(sizeof(GridLockCommandSpec)),
                                  GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
-                                 m_focusedRank, (m_coordinator != nullptr) ? m_coordinator->getProcessCount() : 0,
+                                 m_focusedRank, (m_coordinator != nullptr) ? m_coordinator->processCount() : 0,
                                  idUtf8.constData(), lblUtf8.constData(),
                                  hintUtf8.isEmpty() ? nullptr : hintUtf8.constData(), nullptr};
         auto* hb = m_pluginManager->hostBridge();

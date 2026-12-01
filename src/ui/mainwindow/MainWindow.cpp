@@ -228,7 +228,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             };
             auto cmd = std::make_unique<gridlock::core::commands::LaunchCommand>(
                 std::move(launchFn), QString::fromStdString(target),
-                gridlock::core::ConfigManager::instance().getDefaultRanks());
+                gridlock::core::ConfigManager::instance().defaultRanks());
             self->executeCommand(std::move(cmd));
         };
         hooks.toggleBreakpoint = [self]() {
@@ -340,7 +340,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (QFileInfo::exists(initialSource)) loadSourceFile(initialSource);
     bindSourceViewGraphSignals(this, sourceCodeView());
 
-    m_persistentBreakpoints = gridlock::core::ConfigManager::instance().getBreakpoints();
+    m_persistentBreakpoints = gridlock::core::ConfigManager::instance().breakpoints();
     if (m_editorTabManager) connect(m_editorTabManager, &EditorTabManager::rankBreakpointChanged, this, &MainWindow::onRankBreakpointChanged);
 
     auto& cfg = gridlock::core::ConfigManager::instance();
@@ -350,7 +350,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     setMenuBarWindowControlsVisible(cfg.showMenuBarWindowControls());
     cfg.registerMenuBarWindowControlsListener(this, [this](bool vis) { setMenuBarWindowControlsVisible(vis); });
-    if (m_submitSlurmJobAction) m_submitSlurmJobAction->setVisible(cfg.getHpcSettings().enableSlurmMenu);
+    if (m_submitSlurmJobAction) m_submitSlurmJobAction->setVisible(cfg.hpcSettings().enableSlurmMenu);
     cfg.registerSlurmMenuVisibilityListener(this, [this](bool vis) {
         if (m_submitSlurmJobAction) m_submitSlurmJobAction->setVisible(vis);
     });
@@ -530,28 +530,28 @@ void MainWindow::setupMenu() {
     connect(newAction, &QAction::triggered, this, [this]() {
         gridlock::ui::dialogs::ProjectWizard dialog(this);
         if (dialog.exec() == QDialog::Accepted) {
-            const QString projectRoot = dialog.getProjectRoot().trimmed();
+            const QString projectRoot = dialog.projectRoot().trimmed();
             if (projectRoot.isEmpty()) return;
 
             switchWorkspaceDirectory(projectRoot);
             auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-            if (!dialog.getProjectName().isEmpty()) ps.projectName = dialog.getProjectName();
-            if (!dialog.getTargetBinary().trimmed().isEmpty()) ps.targetBinary = dialog.getTargetBinary().trimmed().toStdString();
+            if (!dialog.projectName().isEmpty()) ps.projectName = dialog.projectName();
+            if (!dialog.targetBinary().trimmed().isEmpty()) ps.targetBinary = dialog.targetBinary().trimmed().toStdString();
             ps.workingDirectory = projectRoot.toStdString();
-            ps.targetArguments = dialog.getExecutableArguments().trimmed();
+            ps.targetArguments = dialog.executableArguments().trimmed();
             ps.programArguments = ps.targetArguments.toStdString();
-            ps.mpiRanks = dialog.getRanks();
-            ps.mpiArgs = dialog.getMpiExtraFlags();
+            ps.mpiRanks = dialog.ranks();
+            ps.mpiArgs = dialog.mpiExtraFlags();
             gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
 
-            auto dbgSettings = gridlock::core::ConfigManager::instance().getDebuggerSettings();
+            auto dbgSettings = gridlock::core::ConfigManager::instance().debuggerSettings();
             if (dbgSettings.mpiExecutable.trimmed().isEmpty()) dbgSettings.mpiExecutable = QStringLiteral("mpirun");
-            dbgSettings.defaultRanks = dialog.getRanks();
+            dbgSettings.defaultRanks = dialog.ranks();
             dbgSettings.mpiArgs = ps.mpiArgs;
-            dbgSettings.mpiLauncherFamily = dialog.getMpiLauncherFamily();
+            dbgSettings.mpiLauncherFamily = dialog.mpiLauncherFamily();
             gridlock::core::ConfigManager::instance().saveDebuggerSettings(dbgSettings);
 
-            if (m_coordinator) startDebuggingSession(dialog.getTargetBinary(), dialog.getRanks());
+            if (m_coordinator) startDebuggingSession(dialog.targetBinary(), dialog.ranks());
         }
     });
 
@@ -617,7 +617,7 @@ void MainWindow::setupMenu() {
 
     m_submitSlurmJobAction = fileMenu->addAction(QStringLiteral("Submit Slurm Job..."));
     m_submitSlurmJobAction->setObjectName(QStringLiteral("actionSubmitSlurmJob"));
-    m_submitSlurmJobAction->setVisible(gridlock::core::ConfigManager::instance().getHpcSettings().enableSlurmMenu);
+    m_submitSlurmJobAction->setVisible(gridlock::core::ConfigManager::instance().hpcSettings().enableSlurmMenu);
     connect(m_submitSlurmJobAction, &QAction::triggered, this, [this]() { onSubmitSlurmJob(); });
     fileMenu->addSeparator();
     fileMenu->addAction("Exit", this, &MainWindow::close);
@@ -689,7 +689,7 @@ void MainWindow::setupMenu() {
     QAction* aboutAction = helpMenu->addAction("About GridLock");
     aboutAction->setObjectName(QStringLiteral("actionAboutGridLock"));
     connect(aboutAction, &QAction::triggered, this, [this]() {
-        const QString versionTag = QStringLiteral("v") + gridlock::core::Version::getString();
+        const QString versionTag = QStringLiteral("v") + gridlock::core::Version::string();
 
         QMessageBox msgBox(this);
         msgBox.setWindowTitle("About GridLock");
@@ -723,11 +723,11 @@ bool MainWindow::exportSanitizedMiTrace(const QString& explicitPath) {
     QString errMsg;
     bool ok = false;
     if (auto* gdbCoord = qobject_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-        gdbCoord->miTranscriptRecorder().setGridLockVersion(gridlock::core::Version::getString());
+        gdbCoord->miTranscriptRecorder().setGridLockVersion(gridlock::core::Version::string());
         ok = gdbCoord->exportSanitizedMiTraceToFile(targetPath, &errMsg);
     } else {
         gridlock::core::GdbMiTranscriptRecorder emptyRecorder;
-        emptyRecorder.setGridLockVersion(gridlock::core::Version::getString());
+        emptyRecorder.setGridLockVersion(gridlock::core::Version::string());
         ok = emptyRecorder.exportToFile(targetPath, &errMsg);
     }
 

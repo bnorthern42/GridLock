@@ -151,7 +151,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     remoteForm->addRow(QString(), m_portValidationLabel);
     connect(m_baseGdbserverPortBox, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
         auto& cfg = gridlock::core::ConfigManager::instance();
-        const int ranks = std::max(1, std::max(cfg.getDefaultRanks(), cfg.loadProjectSettings().mpiRanks));
+        const int ranks = std::max(1, std::max(cfg.defaultRanks(), cfg.loadProjectSettings().mpiRanks));
         validatePortRange(ranks);
     });
 
@@ -238,7 +238,7 @@ QString HpcSettingsPage::portValidationText() const {
  * @brief Restores cluster settings from ConfigManager.
  */
 void HpcSettingsPage::loadFromSettings() {
-    const auto hs = gridlock::core::ConfigManager::instance().getHpcSettings();
+    const auto hs = gridlock::core::ConfigManager::instance().hpcSettings();
     m_hostsFileEdit->setText(hs.hostsFile);
     m_envVarsEdit->setPlainText(hs.envVars);
     m_strictAffinityBox->setChecked(hs.strictAffinity);
@@ -613,8 +613,8 @@ gridlock::core::SlurmSettings HpcIntegrationSettingsPage::toSlurmSettings() cons
 
 void HpcIntegrationSettingsPage::loadFromSettings() {
     auto& mgr = gridlock::core::ConfigManager::instance();
-    const auto ssh = mgr.getSshSettings();
-    const auto slurm = mgr.getSlurmSettings();
+    const auto ssh = mgr.sshSettings();
+    const auto slurm = mgr.slurmSettings();
 
     m_updatingWidgets = true;
     m_parsedExplicitNtasks = 0;

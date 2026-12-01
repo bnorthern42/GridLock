@@ -333,7 +333,7 @@ class DapCoordinator : public IBackendCoordinator {
   }
 
   /** @brief Returns the OS PID mapped to @p rank, or `0` if unmapped. */
-  qint64 getPidForRank(int rank) const override {
+  qint64 pidForRank(int rank) const override {
     return static_cast<qint64>(m_rankToPid.value(rank, 0));
   }
 
@@ -344,10 +344,10 @@ class DapCoordinator : public IBackendCoordinator {
   bool attachToProcesses(const QList<gridlock::ProcessEntry>& targets);
 
   /** @brief Returns the path to the target binary for the active session. */
-  QString getCurrentBinaryPath() const override { return m_currentBinaryPath; }
+  QString currentBinaryPath() const override { return m_currentBinaryPath; }
 
   /** @brief Returns the number of MPI ranks configured for the session. */
-  int getProcessCount() const override { return m_processCount; }
+  int processCount() const override { return m_processCount; }
 
   /** @brief Queries DAP `threads` and 64-frame `stackTrace` for @p rank. */
   void requestStackAndThreads(int rank) override;

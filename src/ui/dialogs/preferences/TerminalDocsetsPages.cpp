@@ -128,7 +128,7 @@ QString DocsetSettingsPage::docsetDirectory() const { return m_dirEdit->text(); 
  */
 void DocsetSettingsPage::loadFromSettings() {
     m_pendingAutoDetectZeal = false;
-    QString configuredDir = gridlock::core::ConfigManager::instance().getDocsetDirectory().trimmed();
+    QString configuredDir = gridlock::core::ConfigManager::instance().docsetDirectory().trimmed();
     const QString zealDir = QDir::homePath() + QStringLiteral("/.local/share/Zeal/Zeal/docsets");
     if (configuredDir.isEmpty() || configuredDir == QStringLiteral("/")) {
         configuredDir = QDir(zealDir).exists() ? zealDir : QDir::homePath();
@@ -158,7 +158,7 @@ void DocsetSettingsPage::previewDirectory(const QString& dirPath) {
 void DocsetSettingsPage::applySettings() {
     auto& docMgr = gridlock::core::DocsetManager::instance();
     const QString stagedDir = m_dirEdit ? m_dirEdit->text().trimmed() : QString();
-    if (!stagedDir.isEmpty() && docMgr.getDocsetDirectory() != stagedDir) {
+    if (!stagedDir.isEmpty() && docMgr.docsetDirectory() != stagedDir) {
         docMgr.setDocsetDirectory(stagedDir);
     }
     if (m_pendingAutoDetectZeal) {
@@ -234,7 +234,7 @@ TerminalSettingsPage::TerminalSettingsPage(QWidget* parent)
     m_shellRestartNoticeLabel->setVisible(false);
     form->addRow(QString(), m_shellRestartNoticeLabel);
     connect(m_shellPathEdit, &QLineEdit::textChanged, this, [this](const QString& text) {
-        const QString saved = gridlock::core::ConfigManager::instance().getTerminalSettings().shellPath.trimmed();
+        const QString saved = gridlock::core::ConfigManager::instance().terminalSettings().shellPath.trimmed();
         setShellRestartNoticeVisible(text.trimmed() != saved);
     });
 
@@ -270,7 +270,7 @@ QString TerminalSettingsPage::shellRestartNoticeText() const {
  * @brief Loads terminal font and shell preferences from ConfigManager.
  */
 void TerminalSettingsPage::loadFromSettings() {
-    const auto ts = gridlock::core::ConfigManager::instance().getTerminalSettings();
+    const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
     m_shellPathEdit->setText(ts.shellPath);
     setShellRestartNoticeVisible(false);
     const QString trimmedFamily = ts.fontFamily.trimmed();

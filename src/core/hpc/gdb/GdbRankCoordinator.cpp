@@ -54,7 +54,7 @@ QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
 }
 
 void GdbRankCoordinator::launchParallelSession(const QString& executable, int explicitRankCount) {
-  launchParallelSession(executable, explicitRankCount, core::ConfigManager::instance().getMpiArgs());
+  launchParallelSession(executable, explicitRankCount, core::ConfigManager::instance().mpiArgs());
 }
 
 namespace {
@@ -128,7 +128,7 @@ QStringList collectCandidatePythonPrefixes() {
 ResolvedGdbBinary resolveEffectiveGdbLaunch(const QString& explicitOverride = QString()) {
   const auto& cfg = core::ConfigManager::instance();
   const QString engine = cfg.debuggerEngine().trimmed().toLower();
-  const QString cfgGdb = explicitOverride.trimmed().isEmpty() ? cfg.getGdbPath().trimmed() : explicitOverride.trimmed();
+  const QString cfgGdb = explicitOverride.trimmed().isEmpty() ? cfg.gdbPath().trimmed() : explicitOverride.trimmed();
   const bool isDefaultToken = cfgGdb.isEmpty() || cfgGdb == QStringLiteral("gdb") ||
                               cfgGdb == QStringLiteral("cuda-gdb") || cfgGdb == QStringLiteral("rocgdb");
   QString targetName = cfgGdb.isEmpty() ? QStringLiteral("gdb") : cfgGdb;
@@ -202,7 +202,7 @@ bool GdbRankCoordinator::validateLaunchEnvironment(int ranks, QString* outError)
   const QStringList& searchDirs = defaultDebuggerSearchDirs();
   const ResolvedGdbBinary resolved = resolveEffectiveGdbLaunch();
   if (resolved.executablePath.isEmpty()) { if (outError) *outError = resolved.errorReason; return false; }
-  const QString prefMpi = core::ConfigManager::instance().getDebuggerSettings().mpiExecutable.trimmed();
+  const QString prefMpi = core::ConfigManager::instance().debuggerSettings().mpiExecutable.trimmed();
   if (!prefMpi.isEmpty() && prefMpi != QStringLiteral("mpirun") && prefMpi != QStringLiteral("mpiexec") && resolveCachedToolPath(prefMpi, searchDirs).isEmpty()) {
     if (outError) *outError = QStringLiteral("Configured MPI launcher ('%1') was not found.").arg(prefMpi);
     return false;
@@ -245,7 +245,7 @@ bool GdbRankCoordinator::attachToPids(const QList<qint64>& pids) {
     rp->pendingAttach = true; rp->isAttached = true; rp->state.rankId = r; rp->state.currentState = "launching"; rp->state.lastFiredTimestamp = "synced";
     rp->process->setProcessEnvironment(procEnv); m_rankPids[r] = pid;
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this, r]() { handleGdbOutput(r); });
-    QStringList args = buildGdbBaseArgs(core::ConfigManager::instance().getLoadUserGdbInit());
+    QStringList args = buildGdbBaseArgs(core::ConfigManager::instance().loadUserGdbInit());
     if (!m_currentBinaryPath.isEmpty() && QFileInfo::exists(m_currentBinaryPath)) args.append(m_currentBinaryPath);
     rp->process->start(resolved.executablePath, args);
     const bool started = rp->process->waitForStarted(2000);
@@ -266,7 +266,7 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
   m_currentBinaryPath = targets.first().localSymbolBinary.trimmed();
   for (int r = 0; r < targets.size(); ++r) {
     const RemoteTargetSpec& t = targets[r];
-    QString gdbPath = t.gdbBinary.trimmed().isEmpty() ? core::ConfigManager::instance().getGdbPath().trimmed() : t.gdbBinary.trimmed();
+    QString gdbPath = t.gdbBinary.trimmed().isEmpty() ? core::ConfigManager::instance().gdbPath().trimmed() : t.gdbBinary.trimmed();
     if (!QFileInfo::exists(gdbPath)) gdbPath = QStandardPaths::findExecutable(gdbPath);
     if (gdbPath.isEmpty()) gdbPath = QStandardPaths::findExecutable(QStringLiteral("gdb-multiarch"));
     if (gdbPath.isEmpty()) gdbPath = QStandardPaths::findExecutable(QStringLiteral("gdb"));
@@ -275,7 +275,7 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     rp->id = r; rp->process = std::make_unique<QProcess>(); rp->pendingAttach = true; rp->isAttached = true; rp->isRemoteAttach = true;
     rp->state.rankId = r; rp->state.currentState = QStringLiteral("launching"); rp->state.lastFiredTimestamp = QStringLiteral("synced");
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this, r]() { handleGdbOutput(r); });
-    rp->process->start(gdbPath, buildGdbBaseArgs(core::ConfigManager::instance().getLoadUserGdbInit()));
+    rp->process->start(gdbPath, buildGdbBaseArgs(core::ConfigManager::instance().loadUserGdbInit()));
     const bool started = rp->process->waitForStarted(2000);
     m_processes.push_back(std::move(rp));
     if (!started) { terminateAllSessions(); return false; }
@@ -304,7 +304,7 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
         writeCmd(r, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, bp.temporary, !bp.enabled));
     }
     if (!m_currentBinaryPath.isEmpty()) {
-      const auto cachedBps = core::ConfigManager::instance().getBreakpoints(m_currentBinaryPath);
+      const auto cachedBps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
       for (auto it = cachedBps.constBegin(); it != cachedBps.constEnd(); ++it) {
         for (int line : *it) writeCmd(r, detail::buildBreakInsertCmd(it.key(), line, QString()));
       }
@@ -374,7 +374,7 @@ void GdbRankCoordinator::writeCmd(int rankId, const QString& cmd) {
 }
 
 void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
-  const auto bps = core::ConfigManager::instance().getBreakpoints(m_currentBinaryPath);
+  const auto bps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
   auto& rp = m_processes[rankId];
   int count = 0;
   for (auto it = bps.constBegin(); it != bps.constEnd(); ++it)
@@ -480,8 +480,8 @@ QString GdbRankCoordinator::resolveMpiLdLibraryPath(const QProcessEnvironment& e
 void GdbRankCoordinator::launchParallelSession(const QString& executable, int explicitRankCount, const QString& customMpiArgs) {
   terminateAllSessions();
   if (executable.trimmed().isEmpty()) return;
-  const auto ds = core::ConfigManager::instance().getDebuggerSettings();
-  const auto hs = core::ConfigManager::instance().getHpcSettings();
+  const auto ds = core::ConfigManager::instance().debuggerSettings();
+  const auto hs = core::ConfigManager::instance().hpcSettings();
   const int rankCount = std::max(1, (explicitRankCount > 0) ? explicitRankCount : ds.defaultRanks);
   m_currentBinaryPath = executable;
 
@@ -559,7 +559,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       for (const auto& bp : m_pendingBreakpoints)
         if (bp.rankFilter < 0 || bp.rankFilter == id) writeCmd(id, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, bp.temporary, !bp.enabled));
     } else if (!m_breakpointsCleared) {
-      const auto persisted = core::ConfigManager::instance().getBreakpoints(m_currentBinaryPath);
+      const auto persisted = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
       for (auto it = persisted.constBegin(); it != persisted.constEnd(); ++it) for (int ln : *it) writeCmd(id, detail::buildBreakInsertCmd(it.key(), ln, QString()));
     }
     for (const QString& rx : m_pendingRegexBreakpoints) writeCmd(id, QStringLiteral("-interpreter-exec console \"rbreak %1\"\n").arg(rx));

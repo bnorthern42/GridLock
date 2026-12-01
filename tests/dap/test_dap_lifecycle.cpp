@@ -188,7 +188,7 @@ void TestDapLifecycle::testDetachedSlurmCancel() {
 
 void TestDapLifecycle::testPreLaunchBinaryVerification() {
     struct DapPathGuard {
-        QString prev = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath();
+        QString prev = gridlock::core::ConfigManager::instance().globalDapAdapterPath();
         ~DapPathGuard() { gridlock::core::ConfigManager::instance().setGlobalDapAdapterPath(prev); }
     } guard;
 
@@ -226,7 +226,7 @@ void TestDapLifecycle::testPreLaunchBinaryVerification() {
     dap.launchParallelSession(QStringLiteral("/bin/true"), 1);
     QCOMPARE(errSpy.count(), 1);
     QCOMPARE(sessErrSpy.count(), 1);
-    QCOMPARE(dap.getProcessCount(), 0);
+    QCOMPARE(dap.processCount(), 0);
     QCOMPARE(proc->state(), QProcess::NotRunning);
 
     errSpy.clear();
@@ -297,7 +297,7 @@ void TestDapLifecycle::testDetachedHeatmapReadSafeAfterDestroy() {
 
 void TestDapLifecycle::testAttachedSessionDetachDoesNotKillExternalPid() {
     struct DapPathGuard {
-        QString prev = gridlock::core::ConfigManager::instance().getGlobalDapAdapterPath();
+        QString prev = gridlock::core::ConfigManager::instance().globalDapAdapterPath();
         ~DapPathGuard() { gridlock::core::ConfigManager::instance().setGlobalDapAdapterPath(prev); }
     } pathGuard;
 

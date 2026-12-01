@@ -104,7 +104,7 @@ void MainWindow::syncCoordinatorWithConfig() {
 }
 
 bool MainWindow::isAllRanksExecutionScope() const {
-    const int ranks = (m_coordinator && m_coordinator->getProcessCount() > 0) ? m_coordinator->getProcessCount() : (m_rankCountSpin ? m_rankCountSpin->value() : 1);
+    const int ranks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : (m_rankCountSpin ? m_rankCountSpin->value() : 1);
     return ranks > 1 && activeExecutionSubGroupKind() == gridlock::core::hpc::RankSubGroupKind::AllRanks;
 }
 
@@ -124,8 +124,8 @@ gridlock::core::hpc::RankSubGroupKind MainWindow::activeExecutionSubGroupKind() 
 }
 
 QSet<int> MainWindow::activeExecutionSubGroupRanks() const {
-    const int ranks = (m_coordinator && m_coordinator->getProcessCount() > 0)
-                          ? m_coordinator->getProcessCount()
+    const int ranks = (m_coordinator && m_coordinator->processCount() > 0)
+                          ? m_coordinator->processCount()
                           : (m_rankCountSpin ? m_rankCountSpin->value() : 1);
     return gridlock::core::hpc::RankSubGroupResolver::resolveRanks(
         activeExecutionSubGroupKind(), ranks, activeSteppingRank(), m_latestStates, m_customRankSubsetSpec);
@@ -175,7 +175,7 @@ void MainWindow::setExecutionScopeAllRanks(bool allRanks) {
 void MainWindow::syncExecutionScopeUi() {
     if (m_syncingScopeUi) return;
     m_syncingScopeUi = true;
-    const int ranks = (m_coordinator && m_coordinator->getProcessCount() > 0) ? m_coordinator->getProcessCount() : (m_rankCountSpin ? m_rankCountSpin->value() : 1);
+    const int ranks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : (m_rankCountSpin ? m_rankCountSpin->value() : 1);
     const int focused = activeSteppingRank();
     if (m_executionScopeCombo && m_executionScopeCombo->count() >= 2) {
         QSignalBlocker sb(m_executionScopeCombo);
@@ -186,7 +186,7 @@ void MainWindow::syncExecutionScopeUi() {
                                                       gridlock::core::hpc::RankSubGroupKind::Custom, focused, m_customRankSubsetSpec));
         }
     }
-    const bool active = m_debugSessionActive || (m_coordinator && m_coordinator->getProcessCount() > 0);
+    const bool active = m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0);
     const bool showMultiRankControls = active && ranks > 1;
     if (m_executionScopeAction) m_executionScopeAction->setVisible(showMultiRankControls);
     if (auto* paTbAct = findChild<QAction*>(QStringLiteral("actionToolbarPauseAllRanks"))) paTbAct->setVisible(showMultiRankControls);
@@ -220,7 +220,7 @@ static uint64_t parseHexToken(const QString& raw, bool* okOut) {
 /** @brief Dispatches a scoped source-level step-over (`-exec-next` / DAP `next`). */
 bool MainWindow::stepOverWorkflow() {
     if (m_previewFixtureOnly) return stepInstructionWorkflow();
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = activeSteppingRank();
     const auto kind = activeExecutionSubGroupKind();
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
@@ -239,7 +239,7 @@ bool MainWindow::stepOverWorkflow() {
 /** @brief Dispatches a scoped source-level step-into (`-exec-step` / DAP `stepIn`). */
 bool MainWindow::stepIntoWorkflow() {
     if (m_previewFixtureOnly) return stepInstructionWorkflow();
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = activeSteppingRank();
     const auto kind = activeExecutionSubGroupKind();
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
@@ -258,7 +258,7 @@ bool MainWindow::stepIntoWorkflow() {
 /** @brief Dispatches a scoped source-level step-out (`-exec-finish` / DAP `stepOut`). */
 bool MainWindow::stepOutWorkflow() {
     if (m_previewFixtureOnly) return stepInstructionWorkflow();
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = activeSteppingRank();
     const auto kind = activeExecutionSubGroupKind();
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
@@ -294,7 +294,7 @@ bool MainWindow::pauseRankWorkflow() {
 
 /** @brief Interrupts execution across all active ranks (`F6` -> `m_coordinator->haltAll()`). */
 bool MainWindow::pauseAllRanksWorkflow() {
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("PAUSED ALL"));
     m_coordinator->haltAll(); return true;
 }
@@ -316,7 +316,7 @@ bool MainWindow::reverseContinueWorkflow() {
 /** @brief Steps over a single machine instruction (`nexti` / `-exec-next-instruction`) on the focused MPI rank. */
 bool MainWindow::nextInstructionWorkflow() {
     if (m_previewFixtureOnly) return stepInstructionWorkflow();
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = activeSteppingRank(); updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING (NEXTI)"));
     m_coordinator->nextInstruction(m_focusedRank); return true;
 }
@@ -333,7 +333,7 @@ bool MainWindow::runToCursorWorkflow(const QString& filePath, int lineOneBased) 
     const int targetLine = (lineOneBased > 0) ? lineOneBased : (sv ? sv->getCurrentLineNumber() : -1);
     if (targetFile.isEmpty() || targetLine <= 0) return false;
     if (m_previewFixtureOnly) { if (sv) sv->highlightExecutionLine(targetLine); return true; }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = activeSteppingRank(); updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING TO CURSOR"));
     m_coordinator->runToCursor(targetFile, targetLine, m_focusedRank); return true;
 }
@@ -342,7 +342,7 @@ bool MainWindow::runToCursorWorkflow(const QString& filePath, int lineOneBased) 
 bool MainWindow::runToAddressWorkflow(uint64_t address) {
     if (address == 0ULL) return false;
     if (m_previewFixtureOnly) { if (m_disassemblyView) m_disassemblyView->seekToAddress(address); return true; }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = activeSteppingRank();
     updateStatusTelemetry(QStringLiteral("0x%1").arg(address, 0, 16), QStringLiteral("RUNNING TO ADDR"));
     m_coordinator->runToAddress(address, m_focusedRank);
@@ -369,7 +369,7 @@ bool MainWindow::jumpToLocationWorkflow(const QString& filePath, int lineOneBase
                                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return false;
     }
     if (m_previewFixtureOnly) { if (sv) sv->highlightExecutionLine(lineOneBased); return true; }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = activeRank; m_coordinator->jumpToLocation(targetFile, lineOneBased, activeRank); return true;
 }
 
@@ -386,7 +386,7 @@ bool MainWindow::jumpToAddressWorkflow(uint64_t address, bool skipPrompt) {
         }
     }
     if (m_previewFixtureOnly) { if (m_disassemblyView) m_disassemblyView->seekToAddress(address); return true; }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = activeSteppingRank(); m_coordinator->jumpToAddress(address, m_focusedRank); return true;
 }
 
@@ -408,7 +408,7 @@ bool MainWindow::forceEarlyReturnWorkflow(const QString& explicitExpr, bool prom
                 tr("Force immediate return from Frame #%1 (%2) on Rank %3?\n\nRemaining instructions and local destructors in the unwound frame(s) will be skipped.")
                     .arg(frameLvl).arg(funcName).arg(rank), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return false;
     }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->getProcessCount() <= 0)) return false;
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = rank;
     if (m_callStackDockWidget) m_coordinator->selectStackFrame(rank, m_callStackDockWidget->activeThreadId(), frameLvl);
     m_coordinator->forceEarlyReturn(expr, rank); return true;
@@ -482,10 +482,10 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
     if (m_serverRackView) m_serverRackView->updateRankState(rankId, state);
     const QString pcAddr = state.registers.value(16, m_currentSeekOrPc);
     bool pcOk = false; const uint64_t pcVal = parseHexToken(pcAddr, &pcOk);
-    if (m_gdbConsoleWidget && m_coordinator && m_coordinator->getProcessCount() > 0) m_gdbConsoleWidget->ensureRankCount(m_coordinator->getProcessCount());
+    if (m_gdbConsoleWidget && m_coordinator && m_coordinator->processCount() > 0) m_gdbConsoleWidget->ensureRankCount(m_coordinator->processCount());
     if (m_mpiDiagnosticsWidget) {
         const QString diagStatus = (state.currentState == QLatin1String("stopped")) ? QStringLiteral("PAUSED") : state.currentState.toUpper();
-        const qint64 livePid = m_coordinator ? m_coordinator->getPidForRank(rankId) : 0;
+        const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rankId) : 0;
         QString activePrim = state.currentFunction.isEmpty() ? QStringLiteral("main") : state.currentFunction;
         for (const auto& fr : m_cachedStackFrames.value(rankId)) {
             if (fr.function.startsWith(QStringLiteral("MPI_")) || fr.function.startsWith(QStringLiteral("PMPI_")) ||
@@ -495,7 +495,7 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             ? QStringLiteral("%1:%2 (0x%3)").arg(QFileInfo(state.currentFile).fileName()).arg(state.currentLine).arg(pcOk ? pcVal : 0ULL, 8, 16, QChar('0'))
             : ((diagStatus == QLatin1String("RUNNING") && (!pcOk || pcVal == 0ULL)) ? QStringLiteral("running") : QStringLiteral("0x%1").arg(pcOk ? pcVal : 0ULL, 8, 16, QChar('0')));
         m_mpiDiagnosticsWidget->updateLiveRankRow(rankId, livePid, diagStatus.isEmpty() ? QStringLiteral("IDLE") : diagStatus,
-            activePrim, QStringLiteral("LIVE"), locStr, m_coordinator ? std::max(1, m_coordinator->getProcessCount()) : 1);
+            activePrim, QStringLiteral("LIVE"), locStr, m_coordinator ? std::max(1, m_coordinator->processCount()) : 1);
     }
     if (rankId == m_focusedRank) {
         if (m_disassemblyView && !state.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !pcOk || pcVal == 0ULL || m_disassemblyView->lineForAddress(pcVal) < 0))
@@ -526,8 +526,8 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         if (m_registerView && !state.registers.isEmpty()) m_registerView->updateRegisters(state);
     }
     if (m_differentialGrid) m_differentialGrid->setVariableData(rankId, state.variableWatches);
-    if (m_debugSessionActive && m_coordinator && m_coordinator->getProcessCount() > 0) {
-        const int procCount = m_coordinator->getProcessCount();
+    if (m_debugSessionActive && m_coordinator && m_coordinator->processCount() > 0) {
+        const int procCount = m_coordinator->processCount();
         bool allExited = true;
         for (int r = 0; r < procCount; ++r)
             if (!m_latestStates.contains(r) || m_latestStates[r].currentState != QLatin1String("exited")) { allExited = false; break; }
@@ -557,7 +557,7 @@ void MainWindow::setFocusedRank(int rank) {
     if (m_syncingFocusedRank) return;
     m_syncingFocusedRank = true;
     const int target = qMax(0, rank); const bool changed = (m_focusedRank != target); m_focusedRank = target;
-    const int effRanks = (m_coordinator && m_coordinator->getProcessCount() > 0) ? m_coordinator->getProcessCount() : qMax(m_rankCountSpin ? m_rankCountSpin->value() : 1, target + 1);
+    const int effRanks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : qMax(m_rankCountSpin ? m_rankCountSpin->value() : 1, target + 1);
     if (m_serverRackView && m_serverRackView->selectedRank() != target && target < m_serverRackView->count()) {
         QSignalBlocker sb(m_serverRackView); m_serverRackView->selectRank(target);
     }

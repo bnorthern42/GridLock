@@ -109,37 +109,37 @@ void ConfigManager::setConfirmQuitEnabled(bool enabled) {
 }
 
 /** @brief Returns `[theme.source] background` from `config.toml`. */
-QString ConfigManager::getSourceBackground() const {
+QString ConfigManager::sourceBackground() const {
   return QString::fromStdString(m_tomlState->config["theme"]["source"]["background"].value_or("#1e1e1e"));
 }
 
 /** @brief Returns `[theme.source] text` from `config.toml`. */
-QString ConfigManager::getSourceText() const {
+QString ConfigManager::sourceText() const {
   return QString::fromStdString(m_tomlState->config["theme"]["source"]["text"].value_or("#f0f0f0"));
 }
 
 /** @brief Returns `[theme.source] active_line` from `config.toml`. */
-QString ConfigManager::getSourceActiveLine() const {
+QString ConfigManager::sourceActiveLine() const {
   return QString::fromStdString(m_tomlState->config["theme"]["source"]["active_line"].value_or("#505000"));
 }
 
 /** @brief Returns `[theme.assembly] opcode` from `config.toml`. */
-QString ConfigManager::getAssemblyOpcode() const {
+QString ConfigManager::assemblyOpcode() const {
   return QString::fromStdString(m_tomlState->config["theme"]["assembly"]["opcode"].value_or("#00ff7f"));
 }
 
 /** @brief Returns `[theme.assembly] register` from `config.toml`. */
-QString ConfigManager::getAssemblyRegister() const {
+QString ConfigManager::assemblyRegister() const {
   return QString::fromStdString(m_tomlState->config["theme"]["assembly"]["register"].value_or("#ff7f50"));
 }
 
 /** @brief Returns `[theme.assembly] address` from `config.toml`. */
-QString ConfigManager::getAssemblyAddress() const {
+QString ConfigManager::assemblyAddress() const {
   return QString::fromStdString(m_tomlState->config["theme"]["assembly"]["address"].value_or("#555555"));
 }
 
 /** @brief Returns `[global] clangd_path` from `config.toml`. */
-QString ConfigManager::getGlobalClangdPath() const {
+QString ConfigManager::globalClangdPath() const {
   return QString::fromStdString(m_tomlState->config["global"]["clangd_path"].value_or("clangd"));
 }
 
@@ -159,7 +159,7 @@ void ConfigManager::setGlobalClangdPath(const QString& path) {
 }
 
 /** @brief Returns `[global] dap_adapter_path` from `config.toml`. */
-QString ConfigManager::getGlobalDapAdapterPath() const {
+QString ConfigManager::globalDapAdapterPath() const {
   return QString::fromStdString(m_tomlState->config["global"]["dap_adapter_path"].value_or("lldb-dap"));
 }
 
@@ -170,7 +170,7 @@ void ConfigManager::setGlobalDapAdapterPath(const QString& path) {
 }
 
 /** @brief Returns `[global] gdb_path` from `config.toml`. */
-QString ConfigManager::getGlobalGdbPath() const {
+QString ConfigManager::globalGdbPath() const {
   return QString::fromStdString(m_tomlState->config["global"]["gdb_path"].value_or("gdb"));
 }
 
@@ -181,7 +181,7 @@ void ConfigManager::setGlobalGdbPath(const QString& path) {
 }
 
 /** @brief Returns `[global] mpi_launch_args` from `config.toml`. */
-QString ConfigManager::getGlobalMpiArgs() const {
+QString ConfigManager::globalMpiArgs() const {
   return QString::fromStdString(m_tomlState->config["global"]["mpi_launch_args"].value_or("--oversubscribe"));
 }
 
@@ -409,7 +409,7 @@ void ConfigManager::setSearchPopupSize(const QString& preset) {
 }
 
 /** @brief Retrieves embedded terminal shell and font settings from `config.toml`. */
-TerminalSettings ConfigManager::getTerminalSettings() const {
+TerminalSettings ConfigManager::terminalSettings() const {
   TerminalSettings ts;
   QString defaultShell = qEnvironmentVariable("SHELL");
   if (defaultShell.isEmpty()) {

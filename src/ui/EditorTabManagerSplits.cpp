@@ -193,7 +193,7 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
         view->setBreakpoints(openMatches.first()->breakpoints());
         view->syncBreakpointMetadata(openMatches.first()->breakpointVisualInfoMap());
     } else {
-        const auto breakpoints = core::ConfigManager::instance().getBreakpoints();
+        const auto breakpoints = core::ConfigManager::instance().breakpoints();
         view->setBreakpoints(breakpoints.contains(absolutePath) ? breakpoints[absolutePath] : QSet<int>());
     }
     wireEditorView(view);
