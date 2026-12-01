@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Enriched About Dialog & Copyable System Diagnostics (`AboutDialog.{hpp,cpp}`, `MainWindow.cpp`, `tests/ui/test_ui_workflows.cpp`)**:
+  - Updated **Help -> About GridLock** and `AboutDialog` to display runtime and compile-time Qt versions (`qVersion()` / `QT_VERSION_STR`), debug/release build mode, C++ standard, compiler version, OS/CPU architecture, active windowing platform (`wayland` / `xcb`), compiled feature flags, and a one-click **Copy System Info** clipboard action.
 - **OpenMP Logical Region, Task, and Barrier Inspector via `libompd` (`OmpdInspector.{hpp,cpp}`, `OpenMpInspectorWidget.{hpp,cpp}`, `CallStackDockWidget.{hpp,cpp}`, `MainWindow*.{hpp,cpp}`, `CommandPaletteDialog.cpp`, `tests/core/test_advanced_features.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
   - Added RAII-managed `OmpdInspector` (`src/core/hpc/openmp/`) dynamically probing `libompd.so` via `dlopen`/`dlsym` with automatic graceful degradation to GDB/LLDB thread and symbol inspection when `libompd.so` is absent on the host runtime.
   - Queries logical `Parallel Region -> Team -> OpenMP Thread ID` (`omp_get_thread_num()` mapped to OS TID / debugger thread ID), barrier/reduction/taskwait states (`BARRIER`, `IMP BARRIER`, `REDUCTION`, `TASKWAIT`), active/suspended `omp task` lineage with originating task-creation backtraces, and classifies/collapses internal OpenMP runtime frames (`GOMP_*`, `__kmp_*`, `__kmpc_*`, `ompc_*`).
@@ -27,6 +29,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Seven Curated Workstation Themes (`ThemeManager.{hpp,cpp}`, `ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
   - Added **One Dark** (`one_dark`), **Miasma** (`miasma`), **Bluloco Dark** (`bluloco_dark`), **Bluloco Light** (`bluloco_light`), **Adwaita Dark** (`adwaita_dark`), **Adwaita Light** (`adwaita_light`), and **Tango Dark** (`tango_dark`), bringing GridLock to `19` curated themes (`13` dark, `6` light) across Preferences -> Appearance and the Command Palette `theme:` switcher.
   - Added `ThemeManager::isLightTheme(themeId)` and `ThemeManager::availableThemeMetadata()` with automated WCAG 2.2 AA (`>= 4.5:1`) contrast verification for primary text, inline variable ghost annotations, and `MpiDiagnosticsWidget` rows in both light and dark modes.
+
+### Changed
+- **Domain-Partitioned UI Views, Widgets, & Automation Layout (`meson.build`, `src/ui/views/`, `src/ui/widgets/`, `src/ui/dialogs/tutorial/`, `src/automation/`)**:
+  - Partitioned `src/ui/views/` (`editor/`, `disassembly/`, `memory/`, `mpi/`) and `src/ui/widgets/` (`mpi/`, `console/`, `explorer/`) by feature domain, moved `TutorialDialog` into `src/ui/dialogs/tutorial/`, and renamed `src/backend/` to `src/automation/` with updated module `README.md` indexes.
+- **Scoped `enum class` Vocabularies (`RankState.hpp`, `ThemeManager.{hpp,cpp}`, `MainWindowPerspectives.cpp`, `SourceCodeTypes.hpp`, `HpcConsoleWidget.{hpp,cpp}`, `MpiDiagnosticsWidget.{hpp,cpp}`)**:
+  - Converted stringly-typed rank execution states, theme polarities/identifiers, workspace perspectives, source gutter marker states, and console/MPI diagnostics view modes into scoped `enum class` types with explicit boundary converters.
+- **Const-Correct UI Child & Sub-Model Accessors (`MainWindow.hpp`, `EditorTabManager.{hpp,cpp}`, `PreferencesDialog.hpp`, `DisassemblyView.{hpp,cpp}`, `ProjectExplorerWidget.hpp`)**:
+  - Added matching `const`-qualified accessor overloads (`const T*`) alongside non-const widget and sub-model getters.
+- **UTC ISO-8601 Timestamps (`GdbRankCoordinator.hpp`)**:
+  - Standardized internal checkpoint, transcript, lockfile, and export timestamps across `src/core/` on `QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)`.
+- **C++23 Standard Library Modernization (`Disassembly*.cpp`, `ArrayPlot*.cpp`, `SourceCodeView*.cpp`, `ElfBinaryInspector.cpp`)**:
+  - Replaced legacy `qBound`, `qMin`, `qMax`, and `QPair` boilerplate with standard C++23 `std::clamp`, `std::min`/`std::max`, and structured bindings.
+- **Qt-Idiomatic Getter Naming (`ConfigManager.{hpp,cpp}`, `IBackendCoordinator.hpp`, `Version.{hpp,cpp}`, `ProjectWizard.{hpp,cpp}`)**:
+  - Dropped redundant `get*` prefixes on internal C++ getters across `ConfigManager`, `IBackendCoordinator`, `Version`, and `ProjectWizard` while keeping the C99 plugin ABI header (`include/gridlock/plugin_api.h`) frozen.
+
+### Performance
+- **O(1) `QHash` Hot-Path Lookups (`GdbRankCoordinator.hpp`, `DapCoordinator.{hpp,cpp}`, `ServerRackView.{hpp,cpp}`, `RegisterView.{hpp,cpp}`, `PointerGraphEvaluator.cpp`)**:
+  - Replaced unordered `QMap` key-lookup tables with `QHash` on coordinator and inspector hot paths while preserving `QMap` where ordered iteration is required.
 
 ### Fixed
 - **Critical `qt-ui-design` UX & WCAG 2.2 Accessibility Fixes (`SourceCodeView*.{hpp,cpp}`, `MpiDiagnosticsWidget.cpp`, `ThemePalettes.cpp`, `ThemeManager.cpp`, `ArrayPlotDialog.{hpp,cpp}`, `ArrayPlotExport.cpp`, `VariablesDockWidget.{hpp,cpp}`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`, `docs/screenshots/`)**:
