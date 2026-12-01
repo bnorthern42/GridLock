@@ -20,6 +20,8 @@ Non-GUI backend subsystems for debugger protocol coordination, native plugin loa
   - `VariableNode` and `VariableTreeModel` backing lazy stack-frame variable expansion and cross-step value diff highlighting.
 - `plugins/`:
   - `PluginManager`, `PluginHostBridge`, `PluginInstaller`, `PluginManifest`, and `PluginVerifier` (see `src/core/plugins/README.md`).
+- `project/`:
+  - `ProjectScaffolder` (`ProjectTemplateId`, `BuildSystemKind`, `HostToolchainInfo`) for HPC/MPI workspace scaffolding, build manifest generation, and host toolchain discovery (see `src/core/project/README.md`).
 - `utils/`:
   - `CliParser`, `SearchEverywhereEngine`, and `JsonRpcFramer`.
 

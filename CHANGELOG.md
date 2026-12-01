@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Core HPC Project Scaffolder, Host Toolchain Probe, & Fortran Target Discovery (`ProjectScaffolder.{hpp,cpp}`, `ConfigManagerWorkspace.cpp`, `MainWindowBuild.cpp`, `tests/core/test_project_scaffolder.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
+  - Added `ProjectScaffolder` (`src/core/project/`) supporting `MpiCpp`, `MpiC`, `MpiOpenMpCpp`, `MpiFortran`, `ImportExisting`, and `ExistingBinarySlurm` templates across `CMake` (`CMAKE_EXPORT_COMPILE_COMMANDS ON`), `Meson`, `Make`, and `SingleFile` build systems, with in-memory `generatedFilePreview()`, overwrite/path-traversal validation, and `detectHostToolchain()` probing MPI compilers, launchers, build tools, debuggers, and `sbatch`.
+  - Replaced non-recursive `dir.mkdir(".gridlock")` calls in `ConfigManagerWorkspace.cpp` with `QDir().mkpath(...)` and extended `discoverWorkspaceTargets()` / single-file compilation in `MainWindowBuild.cpp` to recognize Fortran `.f90` / `.F90` `program` entry files.
 - **Reduced-Motion Accessibility Preference (`ConfigManager.{hpp,cpp}`, `AppearanceSettingsPage.{hpp,cpp}`, `PreferencesDialog.cpp`, `MainWindowPerspectives.cpp`, `tests/core/test_config.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
   - Added `appearance/reduced_motion` (`ConfigManager::reducedMotion()` / `setReducedMotion(bool)`) and a keyboard-accessible **Reduce motion (disable smooth scrolling and fade transitions)** checkbox in **Preferences -> Appearance** that disables dock animations (`QMainWindow::AnimatedDocks`), tree expand/collapse animations, and Qt menu/tooltip/combobox fade effects when enabled.
 - **Enriched About Dialog & Copyable System Diagnostics (`AboutDialog.{hpp,cpp}`, `MainWindow.cpp`, `tests/ui/test_ui_workflows.cpp`)**:

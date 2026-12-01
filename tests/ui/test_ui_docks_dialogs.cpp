@@ -37,6 +37,7 @@
 #include "ui/docks/CallStackDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/mainwindow/MainWindowInternal.hpp"
 #include "ui/views/memory/MemView.hpp"
 #include "ui/views/memory/RegisterView.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
@@ -645,6 +646,23 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
                                 .arg(titleLabel->text())));
         win.close();
         tm.setTheme(origTheme);
+    }
+
+    // 7. discoverWorkspaceTargets recognizes Fortran .f90 and .F90 entry sources alongside C/C++ main().
+    {
+        QTemporaryDir fortWs;
+        QVERIFY(fortWs.isValid());
+        QVERIFY(QDir().mkpath(fortWs.filePath(QStringLiteral("src"))));
+        const QString f90Lower = fortWs.filePath(QStringLiteral("src/stencil.f90"));
+        const QString f90Upper = fortWs.filePath(QStringLiteral("src/helmholtz.F90"));
+        for (const auto& [p, prog] : {std::pair{f90Lower, "stencil_prog"}, std::pair{f90Upper, "helmholtz_prog"}}) {
+            QFile f(p);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(QStringLiteral("program %1\n  implicit none\nend program %1\n").arg(QLatin1String(prog)).toUtf8());
+        }
+        QStringList elfs, srcs;
+        gridlock::ui::discoverWorkspaceTargets(fortWs.path(), &elfs, &srcs);
+        QCOMPARE(srcs.size(), 2);
     }
 }
 

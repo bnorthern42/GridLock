@@ -62,7 +62,7 @@ static QString findSiblingSourceFile(const QString& targetPath) {
     const QString trimmed = targetPath.trimmed();
     if (trimmed.isEmpty()) return QString();
     if (const QFileInfo fi(trimmed); (fi.exists() && fi.isDir()) || !fi.suffix().isEmpty()) return QString();
-    for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"), QStringLiteral(".cxx")})
+    for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"), QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90")})
         if (const QFileInfo cand(trimmed + ext); cand.exists() && cand.isFile()) return !cand.canonicalFilePath().isEmpty() ? cand.canonicalFilePath() : cand.absoluteFilePath();
     return QString();
 }
@@ -73,10 +73,14 @@ static bool isNonCodeDataExtension(const QString& extLower) {
     return kDataExts.contains(extLower);
 }
 
-/** @brief Returns true when @p extLower is a single-file C/C++ source extension supported by on-demand compilation. */
+/** @brief Returns true when @p extLower is a single-file C/C++/Fortran source extension supported by on-demand compilation. */
 static bool isCompilableCxxSource(const QString& extLower) {
-    static const QSet<QString> kSrcExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("c++"), QStringLiteral("cp")};
+    static const QSet<QString> kSrcExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("c++"), QStringLiteral("cp"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"), QStringLiteral("f08")};
     return kSrcExts.contains(extLower);
+}
+
+static bool isFortranSourceExt(const QString& extLower) {
+    return extLower == QStringLiteral("f90") || extLower == QStringLiteral("f95") || extLower == QStringLiteral("f03") || extLower == QStringLiteral("f08");
 }
 
 /** @brief Builds a cache stamp `absPath|mtimeMs|size|curFile` to skip redundant `loadBinaryTarget()` reloads. */
@@ -85,12 +89,18 @@ static QString makeBinaryStamp(const QString& binPath, const QString& curFile) {
     return QStringLiteral("%1|%2|%3|%4").arg(fi.absoluteFilePath()).arg(fi.lastModified().toMSecsSinceEpoch()).arg(fi.size()).arg(curFile);
 }
 
-/** @brief Resolves and caches the preferred MPI or GNU C/C++ compiler executable path. */
-static QString resolveCompilerExecutable(bool isCFile) {
-    static QString s_cCompiler, s_cxxCompiler;
-    QString& cached = isCFile ? s_cCompiler : s_cxxCompiler;
+/** @brief Resolves and caches the preferred MPI or GNU C/C++/Fortran compiler executable path. */
+static QString resolveCompilerExecutable(bool isCFile, bool isFortran = false) {
+    static QString s_cCompiler, s_cxxCompiler, s_fortranCompiler;
+    QString& cached = isFortran ? s_fortranCompiler : (isCFile ? s_cCompiler : s_cxxCompiler);
     if (!cached.isEmpty() && QFileInfo(cached).isExecutable()) return cached;
     const QStringList dirs = {QStringLiteral("/usr/lib64/openmpi/bin"), QStringLiteral("/usr/lib/openmpi/bin"), QStringLiteral("/usr/lib64/mpich/bin"), QStringLiteral("/usr/lib/mpich/bin"), QStringLiteral("/usr/bin"), QStringLiteral("/usr/local/bin")};
+    if (isFortran) {
+        for (const QString& fc : {QStringLiteral("mpifort"), QStringLiteral("mpif90"), QStringLiteral("gfortran")}) {
+            if (!(cached = QStandardPaths::findExecutable(fc)).isEmpty() || !(cached = QStandardPaths::findExecutable(fc, dirs)).isEmpty()) return cached;
+        }
+        return cached;
+    }
     const QString mpi = isCFile ? QStringLiteral("mpicc") : QStringLiteral("mpicxx"), gnu = isCFile ? QStringLiteral("gcc") : QStringLiteral("g++");
     if ((cached = QStandardPaths::findExecutable(mpi)).isEmpty() && (cached = QStandardPaths::findExecutable(mpi, dirs)).isEmpty()) cached = QStandardPaths::findExecutable(gnu);
     return cached;
@@ -166,9 +176,11 @@ bool isRunnableElfExecutable(const QString& filePath) {
     return eType == 2U || eType == 3U;
 }
 
-/** @brief Scans @p rootDir and common build/source subdirectories for runnable ELF binaries and C/C++ `main` sources. */
+/** @brief Scans @p rootDir and common build/source subdirectories for runnable ELF binaries and C/C++/Fortran entry sources. */
 void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStringList* outMainSources) {
     static const QRegularExpression mainRe(QStringLiteral("\\bmain\\s*\\("));
+    static const QRegularExpression fortranProgRe(QStringLiteral("^\\s*program\\s+[A-Za-z_][A-Za-z0-9_]*"),
+                                                  QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
     QList<QPair<QString, int>> queue = {{rootDir, 0}};
     for (const QString& sub : {QStringLiteral("build_meson"), QStringLiteral("build_cmake"), QStringLiteral("builddir"), QStringLiteral("build"), QStringLiteral("bin"), QStringLiteral("src")})
         if (const QString cand = QDir(rootDir).filePath(sub); QDir(cand).exists()) queue.append({cand, 1});
@@ -187,10 +199,15 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
                 seenElfs.insert(canonFile); outElfs->append(canonFile);
             } else if (outMainSources && !inBuildSubtree && !seenSrcs.contains(canonFile)) {
                 const QString ext = entry.suffix().toLower();
-                if ((ext == QStringLiteral("cpp") || ext == QStringLiteral("cc") || ext == QStringLiteral("cxx") || ext == QStringLiteral("c")) && entry.size() <= 524288) {
+                const bool isCxx = (ext == QStringLiteral("cpp") || ext == QStringLiteral("cc") || ext == QStringLiteral("cxx") || ext == QStringLiteral("c"));
+                const bool isFort = isFortranSourceExt(ext);
+                if ((isCxx || isFort) && entry.size() <= 524288) {
                     QFile sf(canonFile);
-                    if (sf.open(QIODevice::ReadOnly | QIODevice::Text) && QString::fromUtf8(sf.read(65536)).contains(mainRe)) {
-                        seenSrcs.insert(canonFile); outMainSources->append(canonFile);
+                    if (sf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                        const QString head = QString::fromUtf8(sf.read(65536));
+                        if ((isCxx && head.contains(mainRe)) || (isFort && head.contains(fortranProgRe))) {
+                            seenSrcs.insert(canonFile); outMainSources->append(canonFile);
+                        }
                     }
                 }
             }
@@ -282,8 +299,9 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     const bool needCompile = compilableSrc && (!binInfo.exists() || !binInfo.isFile() || binInfo.lastModified() < srcInfo.lastModified() || !binInfo.isExecutable());
     if (!needCompile) { finish(finalizeTarget(false)); return; }
     if (binInfo.exists() && binInfo.isDir()) { abortTarget(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
-    const bool isCFile = srcExt == QStringLiteral("c"); const QString compiler = resolveCompilerExecutable(isCFile);
-    if (compiler.isEmpty()) { abortTarget(QStringLiteral("[Build Failed] No C/C++ or MPI compiler (%1) found in PATH.").arg(isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")), QStringLiteral("BUILD FAILED")); finish(false); return; }
+    const bool isCFile = srcExt == QStringLiteral("c"), isFort = isFortranSourceExt(srcExt);
+    const QString compiler = resolveCompilerExecutable(isCFile, isFort);
+    if (compiler.isEmpty()) { abortTarget(QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(isFort ? QStringLiteral("mpifort/gfortran") : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++"))), QStringLiteral("BUILD FAILED")); finish(false); return; }
 
     if (m_activeCompileProcess && m_activeCompileProcess->state() != QProcess::NotRunning) {
         abortTarget(QStringLiteral("[Build Busy] A target compilation is already in progress."), QStringLiteral("COMPILING..."));
@@ -543,8 +561,9 @@ QString MainWindow::buildCommandForPath(const QString& targetPath) const {
     if (buildSys == QStringLiteral("Make")) return QStringLiteral("make -C \"%1\" -j").arg(dirPath);
     QString singleSrc = !info.isDir() ? info.absoluteFilePath() : activeTargetSourcePath();
     if (const QString sib = findSiblingSourceFile(singleSrc); !sib.isEmpty()) singleSrc = sib;
-    const QFileInfo srcInfo(singleSrc); const bool isC = srcInfo.suffix().compare(QStringLiteral("c"), Qt::CaseInsensitive) == 0;
-    const QString resolvedCc = resolveCompilerExecutable(isC), cc = resolvedCc.isEmpty() ? (isC ? QStringLiteral("gcc") : QStringLiteral("g++")) : QFileInfo(resolvedCc).fileName();
+    const QFileInfo srcInfo(singleSrc); const QString extLower = srcInfo.suffix().toLower();
+    const bool isC = extLower == QStringLiteral("c"), isFort = isFortranSourceExt(extLower);
+    const QString resolvedCc = resolveCompilerExecutable(isC, isFort), cc = resolvedCc.isEmpty() ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("gcc") : QStringLiteral("g++"))) : QFileInfo(resolvedCc).fileName();
     return QStringLiteral("%1 -g -O0 \"%2\" -o \"%3\"").arg(cc, srcInfo.absoluteFilePath(), srcInfo.dir().filePath(srcInfo.completeBaseName()));
 }
 

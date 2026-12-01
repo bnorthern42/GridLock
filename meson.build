@@ -87,6 +87,7 @@ core_src_files = [
   'src/core/utils/SearchEverywhereEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
+  'src/core/project/ProjectScaffolder.cpp',
 ]
 
 core_moc_headers = [
@@ -564,6 +565,14 @@ gridlock_cliparser_tests = executable('gridlock_cliparser_tests',
   build_by_default : false,
 )
 test('cliparser_tests', gridlock_cliparser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_tests',
+  ['tests/core/test_project_scaffolder.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_project_scaffolder.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('project_scaffolder_tests', gridlock_project_scaffolder_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   ['tests/core/test_plugin_abi.cpp'],

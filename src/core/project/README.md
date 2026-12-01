@@ -1,0 +1,15 @@
+# Project Scaffolding & Toolchain Discovery (`src/core/project/`)
+
+Core non-GUI engine for creating, importing, and validating HPC/MPI workspaces and probing host compilers, MPI launchers, build tools, debuggers, and Slurm utilities.
+
+## Contents
+
+- `ProjectScaffolder.hpp`, `ProjectScaffolder.cpp`:
+  - `ProjectTemplateId` (`MpiCpp`, `MpiC`, `MpiOpenMpCpp`, `MpiFortran`, `ImportExisting`, `ExistingBinarySlurm`) and `BuildSystemKind` (`CMake`, `Meson`, `Make`, `SingleFile`).
+  - `HostToolchainInfo` and `ProjectScaffolder::detectHostToolchain()`: discovers `mpicxx`, `mpicc`, `mpifort`, `mpirun`, `mpiexec`, `srun`, `cmake`, `meson`, `ninja`, `make`, `gdb`, `lldb-dap`, and `sbatch`.
+  - `ProjectScaffolder::generatedFilePreview()` and `ProjectScaffolder::scaffoldProject()`: validates target paths, generates debug-ready (`-g -O0`) starter sources and build manifests (`CMakeLists.txt` with `CMAKE_EXPORT_COMPILE_COMMANDS ON`, `meson.build`, `Makefile`, `.gitignore`, `job.sbatch`), and initializes `.gridlock/settings.toml` and `.gridlock/workspace.toml` atomically via `ConfigManager`.
+
+## Invariants
+
+- Keeps zero `QtWidgets` dependencies so `ProjectScaffolder` compiles inside `gridlock_core_lib` and headless core unit tests.
+- Never overwrites pre-existing user source or build files in `ImportExisting` or `ExistingBinarySlurm` modes, and rejects conflicting files in creation mode unless `allowNonEmptyDir` is explicitly enabled.

@@ -109,7 +109,7 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
   }
 
   QDir dir(m_workspacePath);
-  if (!dir.exists(".gridlock")) dir.mkdir(".gridlock");
+  QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
   const QString workspaceFile = dir.filePath(".gridlock/workspace.toml");
 
   toml::table tbl;
@@ -210,7 +210,7 @@ void ConfigManager::setProgramArgs(const QString& targetBinaryPath, const QStrin
   else m_targetProgramArgs.insert(key, trimmedArgs);
   if (m_workspacePath.isEmpty()) return;
   QDir dir(m_workspacePath);
-  if (!dir.exists(".gridlock")) dir.mkdir(".gridlock");
+  QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
   const QString settingsFile = dir.filePath(".gridlock/settings.toml");
   toml::table tbl;
   if (!loadTomlForUpdate(settingsFile, tbl)) return;
@@ -303,7 +303,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   s.setValue("project/mpiArgs", ps.mpiArgs);
   if (m_workspacePath.isEmpty()) { s.sync(); return; }
   QDir dir(m_workspacePath);
-  if (!dir.exists(".gridlock")) dir.mkdir(".gridlock");
+  QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
   const QString settingsFile = dir.filePath(".gridlock/settings.toml");
   toml::table tbl;
   if (!loadTomlForUpdate(settingsFile, tbl)) return;

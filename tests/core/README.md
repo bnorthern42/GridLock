@@ -14,6 +14,8 @@ Standalone unit and integration tests for CLI parsing, TOML/`QSettings` configur
   - Tests `MemoryBoundsValidator` `size_t`/`uintptr_t` overflow guards, oversized stride rejection, out-of-bounds read checks, and null node guards.
 - `test_advanced_features.hpp`, `test_advanced_features.cpp` (`advanced_features_tests`):
   - Verifies `DeadlockAnalyzer` blocking MPI call patterns, `SIGFPE` trap configuration, conditional breakpoint emission, and variable delta highlighting.
+- `test_project_scaffolder.cpp` (`project_scaffolder_tests`):
+  - Verifies `ProjectScaffolder` templates (`MpiCpp`, `MpiC`, `MpiOpenMpCpp`, `MpiFortran`, `ImportExisting`, `ExistingBinarySlurm`), build manifests (`CMake`, `Meson`, `Make`, `SingleFile`), hermetic `detectHostToolchain()`, overwrite/traversal guards, and recursive `.gridlock/` TOML persistence.
 
 ## Expected Behavior & Invariants
 
