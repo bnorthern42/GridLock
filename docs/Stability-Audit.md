@@ -2,7 +2,7 @@
 
 **Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **17 Completed (`[x]`) | 6 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `4` Warning + `2` Opportunity = `10` completed, `2` Warning + `1` Opportunity = `3` open; plus `4/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **18 Completed (`[x]`) | 5 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `5` Warning + `2` Opportunity = `11` completed, `1` Warning + `1` Opportunity = `2` open; plus `5/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
 
 ---
 
@@ -13,8 +13,8 @@
 | **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
 | **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
 | **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `4` Warning + `2` Opportunity (completed), `2` Warning, and `1` Opportunity UI/UX & accessibility findings | 10 | 3 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **17** | **6** | |
+| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `5` Warning + `2` Opportunity (completed), `1` Warning, and `1` Opportunity UI/UX & accessibility findings | 11 | 2 | Critical |
+| **Total** | **v0.11.0 Actionable Audit Plan** | **18** | **5** | |
 
 ---
 
@@ -96,7 +96,7 @@
   - **Evidence:** `docs/screenshots/workspace_overview.png`, `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Retained the default `Rank 0 (Master)` item whenever `onProcessCountChanged()` receives `count <= 0`, added `VariablesDockWidget::reloadStyle()` wired to `ThemeManager::themeModeChanged` and `propagateThemeToAllWidgets()`, and applied explicit theme palette colors and `AdjustToContents` sizing.
 
-### 4.2 Warning Findings (`4` Completed | `2` Open)
+### 4.2 Warning Findings (`5` Completed | `1` Open)
 
 - [ ] **`PROJECT / SYMBOL` dock title truncation in Light Themes**:
   - **Target Paths:** `src/ui/mainwindow/MainWindowDocks.cpp`, `src/ui/widgets/explorer/ProjectExplorerWidget.cpp`.
@@ -122,9 +122,9 @@
   - **Evidence:** `docs/screenshots/preferences_slurm_autodetect.png`.
   - **Remediation:** Styled `QDialogButtonBox#preferencesFooter` with a theme-aware `1px solid` top border (`pal.borderHex`) and balanced padding, added clean vertical `QScrollArea` margins (`4px` top, `8px` bottom), and added headless regression coverage in `tests/ui/test_ui_docks_dialogs.cpp`.
 
-- [ ] **Keyboard focus traversal gaps (`7` `Qt::NoFocus` usages across `src/ui/`)**:
-  - **Target Paths:** `src/ui/**/*.cpp`.
-  - **Remediation:** Audit `Qt::NoFocus` usages so interactive controls remain keyboard-accessible with visible `:focus` rings.
+- [x] **Keyboard focus traversal gaps (`7` `Qt::NoFocus` usages across `src/ui/`)**:
+  - **Target Paths:** `src/ui/dialogs/search/CommandPaletteDialog.cpp`, `src/ui/dialogs/preferences/ShortcutItemDelegate.cpp`, `src/ui/widgets/console/GdbConsoleWidget.cpp`, `src/core/managers/ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`.
+  - **Remediation:** Restored `Qt::TabFocus` on interactive `CommandPaletteDialog` header buttons and `KeySequenceRecorderWidget`'s clear button, documented non-focus-stealing `Qt::NoFocus` on read-only preview/autocomplete popups, and added theme-aware `:focus` indicator borders across light and dark overlays.
 
 ### 4.3 Opportunity Findings (`2` Completed | `1` Open)
 
@@ -144,7 +144,7 @@
 
 - [x] **Motion:** No excessive (`> 400 ms`) animations; reduced-motion toggle (`appearance/reduced_motion`) implemented in **Preferences -> Appearance**.
 - [x] **Typography:** Migrated all inline QSS and workstation overlay font sizes across `src/ui/` and `ThemePalettes.cpp` from hardcoded `px` rules to OS-scalable `pt` units (`0` `px` QSS font rules remaining in `src/ui/`).
-- [ ] **Keyboard:** Mostly strong (shortcuts, Search Everywhere, Esc closes modals/popovers), but `7` `Qt::NoFocus` controls and missing `:focus` rings remain.
+- [x] **Keyboard:** Interactive controls support `Tab` traversal (`Qt::TabFocus` / `Qt::StrongFocus`), Search Everywhere / Esc work consistently, and theme-aware `:focus` rings are styled globally across light and dark overlays.
 - [ ] **Colour:** Critical light-theme inline ghost, `MpiDiagnosticsWidget` contrast/clipping, and all inline widget QSS `#hex` literals across `src/ui/` are resolved via `ThemeManager::paletteForTheme()`; custom `QPainter` canvas and syntax-highlighter `QColor` literals remain to be reviewed in Section 3.
 - [x] **Localisation:** `ArrayPlotDialog` Row 3 clipping is resolved, text-labeled button fixed widths are replaced with `setMinimumWidth()` + `sizeHint()`, and user-visible `QStringLiteral` UI labels across `src/ui/` are wrapped in `tr()` / `QObject::tr()`.
 - [x] **AI features:** N/A (GridLock has no in-app generative AI UI).

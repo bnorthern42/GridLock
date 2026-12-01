@@ -96,7 +96,7 @@ KeySequenceRecorderWidget::KeySequenceRecorderWidget(QWidget* parent) : QFrame(p
         "QFrame { background-color: %1; border: 1.5px solid %3; border-radius: 4px; padding: 0px; margin: 0px; min-height: 0px; }"
         "QLabel { background: transparent; border: none; color: %2; font-size: 9pt; font-weight: 600; padding: 0px; margin: 0px; min-height: 0px; }"
         "QToolButton { background: transparent; border: none; color: %2; font-size: 10.5pt; font-weight: 600; padding: 0px; margin: 0px; min-width: 18px; max-width: 20px; min-height: 18px; max-height: 20px; }"
-        "QToolButton:hover { color: %3; }").arg(pal.canvasHex, pal.textHex, pal.accentHex));
+        "QToolButton:hover, QToolButton:focus { color: %3; border: 1px solid %3; border-radius: 3px; }").arg(pal.canvasHex, pal.textHex, pal.accentHex));
     ensurePolished();
     setAttribute(Qt::WA_StyledBackground, true);
     setAutoFillBackground(true);
@@ -110,7 +110,7 @@ KeySequenceRecorderWidget::KeySequenceRecorderWidget(QWidget* parent) : QFrame(p
     m_clearBtn->setText(QStringLiteral("×"));
     m_clearBtn->setToolTip(tr("Clear shortcut"));
     m_clearBtn->setFixedSize(20, 20);
-    m_clearBtn->setFocusPolicy(Qt::NoFocus);
+    m_clearBtn->setFocusPolicy(Qt::TabFocus);
     m_clearBtn->setCursor(Qt::PointingHandCursor);
     connect(m_clearBtn, &QToolButton::clicked, this, [this]() { setKeySequence(QKeySequence()); });
     lay->addWidget(m_clearBtn);

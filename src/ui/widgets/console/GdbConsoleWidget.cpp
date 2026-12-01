@@ -148,6 +148,7 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_completionPopup = new QListWidget(this);
     m_completionPopup->setObjectName(QStringLiteral("GdbCompletionPopup"));
     m_completionPopup->setWindowFlags(Qt::SubWindow);
+    // Non-focus-stealing autocomplete popup; Up/Down/Enter keys remain handled by console input.
     m_completionPopup->setFocusPolicy(Qt::NoFocus);
     m_completionPopup->hide();
     connect(m_completionPopup, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { acceptSelectedCompletion(); });

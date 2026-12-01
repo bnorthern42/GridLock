@@ -160,7 +160,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
                            TabSpec{Scope::Ranks, "Ranks", "scopeTabRanks", "Search MPI Ranks (#)"}}) {
         auto* btn = new QToolButton(m_headerBar); btn->setObjectName(QLatin1String(ts.objName)); btn->setProperty("gl_scope_tab", true);
         btn->setText(QLatin1String(ts.label)); btn->setToolTip(tr("%1 - press Tab / Shift+Tab to cycle").arg(QLatin1String(ts.tip)));
-        btn->setCheckable(true); btn->setFocusPolicy(Qt::NoFocus); btn->setCursor(Qt::PointingHandCursor);
+        btn->setCheckable(true); btn->setFocusPolicy(Qt::TabFocus); btn->setCursor(Qt::PointingHandCursor);
         const Scope sc = ts.scope;
         connect(btn, &QToolButton::clicked, this, [this, sc]() { setActiveScope(sc); });
         m_scopeButtons.append(btn); scopeBar->addWidget(btn);
@@ -172,21 +172,21 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
 
     m_sizePresetBtn = new QToolButton(m_headerBar); m_sizePresetBtn->setObjectName(QStringLiteral("commandPaletteSizePresetBtn"));
     m_sizePresetBtn->setText(QStringLiteral("L"));
-    m_sizePresetBtn->setFocusPolicy(Qt::NoFocus); m_sizePresetBtn->setCursor(Qt::PointingHandCursor); m_sizePresetBtn->setFixedHeight(22);
+    m_sizePresetBtn->setFocusPolicy(Qt::TabFocus); m_sizePresetBtn->setCursor(Qt::PointingHandCursor); m_sizePresetBtn->setFixedHeight(22);
     connect(m_sizePresetBtn, &QToolButton::clicked, this, &CommandPaletteDialog::cycleSizePreset);
     scopeBar->addWidget(m_sizePresetBtn);
 
     m_previewToggleBtn = new QToolButton(m_headerBar); m_previewToggleBtn->setObjectName(QStringLiteral("commandPalettePreviewToggleBtn"));
-    m_previewToggleBtn->setText(QStringLiteral("Preview"));
+    m_previewToggleBtn->setText(tr("Preview"));
     m_previewToggleBtn->setToolTip(tr("Toggle live source preview pane (Enter: jump, Ctrl+Enter: open in split)"));
     m_previewToggleBtn->setCheckable(true); m_previewToggleBtn->setChecked(true);
-    m_previewToggleBtn->setFocusPolicy(Qt::NoFocus); m_previewToggleBtn->setCursor(Qt::PointingHandCursor);
+    m_previewToggleBtn->setFocusPolicy(Qt::TabFocus); m_previewToggleBtn->setCursor(Qt::PointingHandCursor);
     connect(m_previewToggleBtn, &QToolButton::toggled, this, &CommandPaletteDialog::setPreviewVisible);
     scopeBar->addWidget(m_previewToggleBtn);
 
     m_closeBtn = new QToolButton(m_headerBar); m_closeBtn->setObjectName(QStringLiteral("commandPaletteCloseBtn"));
     m_closeBtn->setText(QStringLiteral("ESC")); m_closeBtn->setToolTip(tr("Close Command Palette (Esc)"));
-    m_closeBtn->setFocusPolicy(Qt::NoFocus); m_closeBtn->setCursor(Qt::PointingHandCursor); m_closeBtn->setFixedHeight(22);
+    m_closeBtn->setFocusPolicy(Qt::TabFocus); m_closeBtn->setCursor(Qt::PointingHandCursor); m_closeBtn->setFixedHeight(22);
     scopeBar->addWidget(m_closeBtn);
     rootLayout->addWidget(m_headerBar);
 
@@ -216,6 +216,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     auto* prevLayout = new QVBoxLayout(m_previewPane); prevLayout->setContentsMargins(6, 0, 0, 0); prevLayout->setSpacing(4);
     m_previewHeaderLabel = new QLabel(tr("Live Preview"), m_previewPane); m_previewHeaderLabel->setObjectName(QStringLiteral("commandPalettePreviewHeader"));
     m_previewEdit = new QPlainTextEdit(m_previewPane); m_previewEdit->setObjectName(QStringLiteral("commandPalettePreviewEdit"));
+    // Non-interactive read-only preview pane; keyboard focus stays on search input and results list.
     m_previewEdit->setReadOnly(true); m_previewEdit->setLineWrapMode(QPlainTextEdit::NoWrap); m_previewEdit->setFocusPolicy(Qt::NoFocus);
     QFont mono(gridlock::core::ConfigManager::instance().terminalSettings().fontFamily, 9); mono.setStyleHint(QFont::Monospace); m_previewEdit->setFont(mono);
     m_previewHighlighter = new EditorSyntaxHighlighter(m_previewEdit->document());
@@ -338,9 +339,10 @@ void CommandPaletteDialog::reloadStyle() {
         "QLabel#CommandPaletteCountLabel, QLabel#commandPalettePreviewHeader { color: %6; font-size: 9pt; font-weight: 600; padding: 0 4px; }"
         "QToolButton[gl_scope_tab=\"true\"], QToolButton#commandPalettePreviewToggleBtn { background-color: transparent; color: %6; border: 1px solid transparent; border-radius: 4px; padding: 3px 9px; font-size: 9pt; font-weight: 600; }"
         "QToolButton[gl_scope_tab=\"true\"]:hover, QToolButton#commandPalettePreviewToggleBtn:hover { color: %4; border-color: %2; }"
+        "QToolButton[gl_scope_tab=\"true\"]:focus, QToolButton#commandPalettePreviewToggleBtn:focus { border: 1.5px solid %5; color: %4; }"
         "QToolButton[gl_scope_tab=\"true\"]:checked, QToolButton#commandPalettePreviewToggleBtn:checked { background-color: %3; color: %5; border: 1px solid %5; }"
         "QToolButton#commandPaletteSizePresetBtn, QToolButton#commandPaletteCloseBtn { background-color: %7; color: %4; border: 1px solid %2; border-radius: 4px; padding: 1px 6px; margin: 0px; min-width: 28px; max-width: 46px; min-height: 20px; max-height: 22px; font-size: 8pt; font-weight: bold; }"
-        "QToolButton#commandPaletteSizePresetBtn:hover, QToolButton#commandPaletteCloseBtn:hover { border-color: %5; color: %4; }"
+        "QToolButton#commandPaletteSizePresetBtn:hover, QToolButton#commandPaletteCloseBtn:hover, QToolButton#commandPaletteSizePresetBtn:focus, QToolButton#commandPaletteCloseBtn:focus { border: 1.5px solid %5; color: %4; }"
         "QListWidget#CommandPaletteResults { background-color: %1; color: %4; border: none; outline: none; }"
         "QPlainTextEdit#commandPalettePreviewEdit { background-color: %3; color: %4; border: 1px solid %2; border-radius: 5px; padding: 4px; }")
                       .arg(pal.canvasHex, pal.borderHex, pal.inputHex, pal.textHex, pal.accentHex,

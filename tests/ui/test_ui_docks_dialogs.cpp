@@ -562,7 +562,26 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
              qPrintable(QStringLiteral("Scaled Symbols tab minHeight %1 < expected %2")
                             .arg(symTab->minimumHeight())
                             .arg(paletteDlg.fontMetrics().height() + 10)));
+    for (auto sc : {gridlock::ui::CommandPaletteDialog::Scope::All,
+                    gridlock::ui::CommandPaletteDialog::Scope::Files,
+                    gridlock::ui::CommandPaletteDialog::Scope::Symbols,
+                    gridlock::ui::CommandPaletteDialog::Scope::Text,
+                    gridlock::ui::CommandPaletteDialog::Scope::Actions,
+                    gridlock::ui::CommandPaletteDialog::Scope::Ranks}) {
+        QToolButton* tb = paletteDlg.scopeTabButton(sc);
+        QVERIFY(tb && tb->focusPolicy() != Qt::NoFocus);
+    }
+    auto* previewToggle = paletteDlg.findChild<QToolButton*>(QStringLiteral("commandPalettePreviewToggleBtn"));
+    QVERIFY(paletteDlg.sizePresetButton() && paletteDlg.sizePresetButton()->focusPolicy() != Qt::NoFocus);
+    QVERIFY(paletteDlg.closeButton() && paletteDlg.closeButton()->focusPolicy() != Qt::NoFocus);
+    QVERIFY(previewToggle && previewToggle->focusPolicy() != Qt::NoFocus);
+    QVERIFY(paletteDlg.styleSheet().contains(QStringLiteral(":focus")));
     paletteDlg.close();
+
+    gridlock::ui::KeySequenceRecorderWidget recorder;
+    auto* recClear = recorder.findChild<QToolButton*>();
+    QVERIFY(recClear && recClear->focusPolicy() != Qt::NoFocus);
+    QVERIFY(qApp && qApp->styleSheet().contains(QStringLiteral("QPushButton:focus")));
 
     // 4. PreferencesDialog footer has a theme-aware 1px top border and clean vertical scroll viewport margins.
     gridlock::ui::PreferencesDialog prefsDlg;

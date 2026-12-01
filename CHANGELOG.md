@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Replaced unordered `QMap` key-lookup tables with `QHash` on coordinator and inspector hot paths while preserving `QMap` where ordered iteration is required.
 
 ### Fixed
+- **Keyboard Focus Traversal & High-Contrast Focus Rings (`CommandPaletteDialog.cpp`, `ShortcutItemDelegate.cpp`, `GdbConsoleWidget.cpp`, `ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
+  - Replaced `Qt::NoFocus` with `Qt::TabFocus` on interactive `CommandPaletteDialog` header buttons (scope tabs, size preset, preview toggle, close) and `KeySequenceRecorderWidget`'s clear button, documented non-focus-stealing `Qt::NoFocus` on read-only preview/autocomplete popups, and added theme-aware `:focus` indicator borders across light and dark workstation overlays.
 - **CFG Minimap Bottom-Right Padding & Collapsible Toggle (`DisassemblyView.{hpp,cpp}`, `DisassemblyAnalysis.cpp`, `DisassemblyViewActions.cpp`, `tests/ui/test_ui_debugger.cpp`)**:
   - Expanded the CFG `QGraphicsScene` bottom-right `sceneRect` padding to `120 + 24` px (right) and `90 + 24` px (bottom) so scrolling to the bottom-right corner clears the floating minimap footprint, and added a theme-aware **Minimap** (`#cutterMinimapToggleBtn`) toggle button in the Disassembly header bar.
 - **Headless `ui_tests` Config Isolation & Stale Test GDB Path Guard (`ConfigManager.cpp`, `tests/ui/test_ui.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`, `tests/ui/test_ui_cohesion.cpp`, `tests/core/test_config.cpp`)**:
