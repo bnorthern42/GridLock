@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Replaced unordered `QMap` key-lookup tables with `QHash` on coordinator and inspector hot paths while preserving `QMap` where ordered iteration is required.
 
 ### Fixed
+- **`CommandPaletteDialog` Scope-Tab Descender Clipping (`CommandPaletteDialog.{hpp,cpp}`, `tests/ui/test_ui_docks_dialogs.cpp`)**:
+  - Replaced the fixed `22px` max-height clamp on `CommandPaletteDialog` scope tabs (`All`, `Files`, `Symbols`, `Text`, `Actions`, `Ranks`) with dynamic `std::max(28, fontMetrics().height() + 10)` sizing refreshed on `FontChange` and `StyleChange` events so lowercase descenders (`y`, `p`, `g`, `q`) never clip across DPI scales or custom fonts.
 - **Critical `qt-ui-design` UX & WCAG 2.2 Accessibility Fixes (`SourceCodeView*.{hpp,cpp}`, `MpiDiagnosticsWidget.cpp`, `ThemePalettes.cpp`, `ThemeManager.cpp`, `ArrayPlotDialog.{hpp,cpp}`, `ArrayPlotExport.cpp`, `VariablesDockWidget.{hpp,cpp}`, `MainWindowPerspectives.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`, `docs/screenshots/`)**:
   - Derived inline variable ghost annotation colors in `SourceCodeView::inlineGhostTextColor()` from `ThemeManager::paletteForTheme()` (`#4b5563` on light canvases, `#8b949e` on dark canvases) to achieve `>= 4.5:1` WCAG 2.2 AA contrast across all curated light and dark themes.
   - Fixed light-theme `QTableView`/`QTableWidget` row clipping in `ThemePalettes.cpp` by separating `QHeaderView` from `QHeaderView::section` so hidden vertical headers are not clamped to `max-height: 24px`, refreshed per-cell foreground/background colors in `MpiDiagnosticsWidget::reloadStyle()`, and sized `PEER / TARGET` and `COMMUNICATOR` header columns from `QFontMetrics`.

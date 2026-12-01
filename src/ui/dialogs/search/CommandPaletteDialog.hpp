@@ -130,6 +130,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void hideEvent(QHideEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
     struct ScoredEntry {
@@ -141,6 +142,7 @@ private:
     };
 
     void syncScopeTabButtons(Scope visualScope);
+    void updateScopeTabHeights();
     void refreshFilteredResults(bool scheduleTextSearch = true, bool immediateTextSearch = false);
     void launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults);
     void cancelPendingBackgroundScans();

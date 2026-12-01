@@ -25,6 +25,7 @@
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
+#include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/CallStackDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/views/memory/MemView.hpp"
@@ -537,4 +538,23 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     csDock.setCollapseOpenMpRuntimeFrames(false);
     QCOMPARE(tbl->rowCount(), 4);
     QCOMPARE(tbl->item(1, 1)->text(), QStringLiteral("GOMP_parallel"));
+
+    // 3. CommandPaletteDialog scope-tab height derives from fontMetrics().height() + 10 to prevent descender clipping.
+    gridlock::ui::CommandPaletteDialog paletteDlg;
+    paletteDlg.show();
+    QApplication::processEvents();
+    auto* symTab = paletteDlg.scopeTabButton(gridlock::ui::CommandPaletteDialog::Scope::Symbols);
+    QVERIFY(symTab != nullptr);
+    const int minExpectedH = std::max(28, std::max(paletteDlg.fontMetrics().height(), symTab->fontMetrics().height()) + 10);
+    QVERIFY2(symTab->height() >= minExpectedH,
+             qPrintable(QStringLiteral("Symbols tab height %1 < expected %2").arg(symTab->height()).arg(minExpectedH)));
+    QFont largeFont = paletteDlg.font();
+    largeFont.setPointSize(16);
+    paletteDlg.setFont(largeFont);
+    QApplication::processEvents();
+    QVERIFY2(symTab->minimumHeight() >= paletteDlg.fontMetrics().height() + 10,
+             qPrintable(QStringLiteral("Scaled Symbols tab minHeight %1 < expected %2")
+                            .arg(symTab->minimumHeight())
+                            .arg(paletteDlg.fontMetrics().height() + 10)));
+    paletteDlg.close();
 }

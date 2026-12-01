@@ -2,7 +2,7 @@
 
 **Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **12 Completed (`[x]`) | 11 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `1` Warning = `5` completed, `5` Warning + `3` Opportunity = `8` open; plus `3/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **13 Completed (`[x]`) | 10 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `2` Warning = `6` completed, `4` Warning + `3` Opportunity = `7` open; plus `3/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
 
 ---
 
@@ -13,8 +13,8 @@
 | **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
 | **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
 | **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `1` Warning (completed), `5` Warning, and `3` Opportunity UI/UX & accessibility findings | 5 | 8 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **12** | **11** | |
+| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `2` Warning (completed), `4` Warning, and `3` Opportunity UI/UX & accessibility findings | 6 | 7 | Critical |
+| **Total** | **v0.11.0 Actionable Audit Plan** | **13** | **10** | |
 
 ---
 
@@ -96,7 +96,7 @@
   - **Evidence:** `docs/screenshots/workspace_overview.png`, `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
   - **Remediation:** Retained the default `Rank 0 (Master)` item whenever `onProcessCountChanged()` receives `count <= 0`, added `VariablesDockWidget::reloadStyle()` wired to `ThemeManager::themeModeChanged` and `propagateThemeToAllWidgets()`, and applied explicit theme palette colors and `AdjustToContents` sizing.
 
-### 4.2 Warning Findings (`1` Completed | `5` Open)
+### 4.2 Warning Findings (`2` Completed | `4` Open)
 
 - [ ] **`PROJECT / SYMBOL` dock title truncation in Light Themes**:
   - **Target Paths:** `src/ui/mainwindow/MainWindowDocks.cpp`, `src/ui/widgets/explorer/ProjectExplorerWidget.cpp`.
@@ -112,10 +112,10 @@
   - **Evidence:** `docs/screenshots/cfg_decompiler_split.png`.
   - **Remediation:** Add bottom-right scene padding equal to the minimap footprint (or a collapsible minimap toggle).
 
-- [ ] **`CommandPaletteDialog` `Symbols` tab descender clipping**:
-  - **Target Paths:** `src/ui/dialogs/search/CommandPaletteDialog.cpp`.
+- [x] **`CommandPaletteDialog` `Symbols` tab descender clipping**:
+  - **Target Paths:** `src/ui/dialogs/search/CommandPaletteDialog.{hpp,cpp}`, `tests/ui/test_ui_docks_dialogs.cpp`.
   - **Evidence:** `docs/screenshots/v088_search_everywhere.png`.
-  - **Remediation:** Derive scope-tab height from `fontMetrics().height() + 10` instead of a fixed pixel height.
+  - **Remediation:** Replaced the fixed `22px` max-height clamp on scope tabs with `std::max(28, fontMetrics().height() + 10)` updated via `updateScopeTabHeights()` on `reloadStyle()`, `QEvent::FontChange`, and `QEvent::StyleChange`, with headless regression coverage in `tests/ui/test_ui_docks_dialogs.cpp`.
 
 - [ ] **`PreferencesDialog` scroll boundary lacks visual separation above `OK / Cancel / Apply` footer**:
   - **Target Paths:** `src/ui/dialogs/preferences/PreferencesDialog.cpp`.

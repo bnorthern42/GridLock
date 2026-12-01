@@ -336,7 +336,7 @@ void CommandPaletteDialog::reloadStyle() {
         "QLineEdit#CommandPaletteInput { background-color: %3; color: %4; border: 1px solid %5; border-radius: 5px; padding: 4px 8px; font-size: 11pt; }"
         "QLabel#CommandPaletteModePill { background-color: %3; color: %5; border: 1px solid %5; border-radius: 4px; padding: 2px 8px; font-size: 8pt; font-weight: bold; }"
         "QLabel#CommandPaletteCountLabel, QLabel#commandPalettePreviewHeader { color: %6; font-size: 9pt; font-weight: 600; padding: 0 4px; }"
-        "QToolButton[gl_scope_tab=\"true\"], QToolButton#commandPalettePreviewToggleBtn { background-color: transparent; color: %6; border: 1px solid transparent; border-radius: 4px; padding: 2px 9px; min-height: 20px; max-height: 22px; font-size: 9pt; font-weight: 600; }"
+        "QToolButton[gl_scope_tab=\"true\"], QToolButton#commandPalettePreviewToggleBtn { background-color: transparent; color: %6; border: 1px solid transparent; border-radius: 4px; padding: 3px 9px; font-size: 9pt; font-weight: 600; }"
         "QToolButton[gl_scope_tab=\"true\"]:hover, QToolButton#commandPalettePreviewToggleBtn:hover { color: %4; border-color: %2; }"
         "QToolButton[gl_scope_tab=\"true\"]:checked, QToolButton#commandPalettePreviewToggleBtn:checked { background-color: %3; color: %5; border: 1px solid %5; }"
         "QToolButton#commandPaletteSizePresetBtn, QToolButton#commandPaletteCloseBtn { background-color: %7; color: %4; border: 1px solid %2; border-radius: 4px; padding: 1px 6px; margin: 0px; min-width: 28px; max-width: 46px; min-height: 20px; max-height: 22px; font-size: 8pt; font-weight: bold; }"
@@ -345,8 +345,29 @@ void CommandPaletteDialog::reloadStyle() {
         "QPlainTextEdit#commandPalettePreviewEdit { background-color: %3; color: %4; border: 1px solid %2; border-radius: 5px; padding: 4px; }")
                       .arg(pal.canvasHex, pal.borderHex, pal.inputHex, pal.textHex, pal.accentHex,
                            pal.mutedTextHex, pal.surfaceHex));
+    updateScopeTabHeights();
     if (m_previewHighlighter) m_previewHighlighter->reloadPalette();
     if (m_resultsList && m_resultsList->viewport()) m_resultsList->viewport()->update();
+}
+
+void CommandPaletteDialog::updateScopeTabHeights() {
+    const int baseHeight = std::max(28, fontMetrics().height() + 10);
+    for (QToolButton* btn : m_scopeButtons) {
+        if (!btn) continue;
+        btn->setMinimumHeight(std::max(baseHeight, btn->fontMetrics().height() + 10));
+        btn->setMaximumHeight(QWIDGETSIZE_MAX);
+    }
+    if (m_previewToggleBtn) {
+        m_previewToggleBtn->setMinimumHeight(std::max(baseHeight, m_previewToggleBtn->fontMetrics().height() + 10));
+        m_previewToggleBtn->setMaximumHeight(QWIDGETSIZE_MAX);
+    }
+}
+
+void CommandPaletteDialog::changeEvent(QEvent* event) {
+    QDialog::changeEvent(event);
+    if (event && (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)) {
+        updateScopeTabHeights();
+    }
 }
 
 void CommandPaletteDialog::setItems(const QVector<PaletteItem>& items) { m_allItems = items; refreshFilteredResults(); }
