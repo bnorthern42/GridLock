@@ -287,6 +287,11 @@ public:
     void setHoveredGutterLine(int lineOneBased);
 
     /**
+     * @brief Returns the strongly typed composite gutter marker state for a 1-based source line.
+     */
+    GutterMarkerState gutterMarkerKindForLine(int lineOneBased) const;
+
+    /**
      * @brief Returns the composite gutter badge state for a 1-based source line.
      * @param lineOneBased 1-based source line number.
      * @return One of "None", "HoverPreview", "Breakpoint", "ConditionalBreakpoint", "ExecutionPc", or "BreakpointAndExecutionPc".

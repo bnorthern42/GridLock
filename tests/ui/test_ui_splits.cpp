@@ -781,5 +781,13 @@ void TestMainWindowUI::testSecurityPersistenceSqlNewOnlyAndFramerBounds() {
         mw.seekToAddressOrExpression(QStringLiteral("add"));
         QCOMPARE(symSpy.count(), 1);
         QCOMPARE(symSpy.takeFirst().at(0).toULongLong(), static_cast<uint64_t>(0x00401234ULL));
+        mw.setWorkspacePerspective(gridlock::ui::MainWindow::WorkspacePerspective::Binary);
+        QCOMPARE(mw.workspacePerspectiveKind(), gridlock::ui::MainWindow::WorkspacePerspective::Binary);
+        QCOMPARE(gridlock::ui::HpcConsoleWidget::viewModeFromString(u"raw"), gridlock::ui::HpcConsoleWidget::PackageViewMode::Raw);
+        QVERIFY(gridlock::ui::gutterMarkerStateFromString(u"ConditionalBreakpoint") == gridlock::ui::GutterMarkerState::ConditionalBreakpoint);
+        QCOMPARE(gridlock::core::ThemeManager::polarityForTheme(u"daylight_light"), gridlock::core::managers::ThemePolarity::Light);
+        QCOMPARE(gridlock::core::ThemeManager::polarityForTheme(u"gridlock_slate"), gridlock::core::managers::ThemePolarity::Dark);
+        QCOMPARE(gridlock::core::ThemeManager::builtinThemeFromString(u"tokyo_night"), gridlock::core::managers::BuiltinThemeId::TokyoNight);
+        QVERIFY(!gridlock::core::ThemeManager::builtinThemeFromString(u"custom_user_theme").has_value());
     }
 }

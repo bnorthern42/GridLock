@@ -424,21 +424,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     propagateThemeToAllWidgets();
     if (!hasRestoredStateV9) {
-        setWorkspacePerspective(QStringLiteral("Source"));
+        setWorkspacePerspective(WorkspacePerspective::Source);
     } else {
-        const bool isBin = (restoredPerspective.compare(QStringLiteral("Binary"), Qt::CaseInsensitive) == 0);
-        const bool isMpi = (restoredPerspective.compare(QStringLiteral("MPI"), Qt::CaseInsensitive) == 0);
-        const bool isDbg = (restoredPerspective.compare(QStringLiteral("Debug"), Qt::CaseInsensitive) == 0);
-        m_workspacePerspective = isBin ? QStringLiteral("Binary") : (isMpi ? QStringLiteral("MPI") : (isDbg ? QStringLiteral("Debug") : QStringLiteral("Source")));
+        m_workspacePerspective =
+            workspacePerspectiveFromString(restoredPerspective).value_or(WorkspacePerspective::Source);
+        const bool isBin = (m_workspacePerspective == WorkspacePerspective::Binary);
         if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
             const QList<int> sz = masterSplitter->sizes();
             if (m_editorTabManager) m_editorTabManager->setVisible(!isBin || sz.value(0) > 0);
             if (m_disassemblyView) m_disassemblyView->setVisible(isBin || sz.value(1) > 0);
         }
-        if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == QStringLiteral("Source"));
-        if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == QStringLiteral("Debug"));
-        if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == QStringLiteral("Binary"));
-        if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == QStringLiteral("MPI"));
+        if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
+        if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
+        if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
+        if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Mpi);
         syncRankCountChrome();
         syncDisassemblyDecompilerVisibility(isBin);
     }

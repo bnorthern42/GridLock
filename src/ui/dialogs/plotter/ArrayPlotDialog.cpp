@@ -400,7 +400,7 @@ void ArrayPlotDialog::setCoordinator(::IBackendCoordinator* coordinator) {
     if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
         connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
                 [this](int rankId, const gridlock::RankState& state) {
-                    if (rankId == m_focusedRank && state.currentState == QLatin1String("stopped")) onTargetStopped(rankId);
+                    if (rankId == m_focusedRank && state.isStopped()) onTargetStopped(rankId);
                 });
     } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
         connect(dap, &DapCoordinator::executionStopped, this,

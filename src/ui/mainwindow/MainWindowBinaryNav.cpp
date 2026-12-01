@@ -275,8 +275,7 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
     if (m_disassemblyView) {
         if (hexOk && parsedAddr != 0ULL) {
             const bool disasmVisible = !m_disassemblyView->isHidden() || m_forceDecompilerFallback ||
-                                       m_workspacePerspective.compare(QStringLiteral("Binary"), Qt::CaseInsensitive) == 0 ||
-                                       m_workspacePerspective.compare(QStringLiteral("Reverse"), Qt::CaseInsensitive) == 0;
+                                       m_workspacePerspective == WorkspacePerspective::Binary;
             if (m_elfInspector && m_elfInspector->isValid() &&
                 (m_disassemblyView->toPlainText().isEmpty() || m_disassemblyView->lineForAddress(parsedAddr) < 0)) {
                 const QString disasm = m_elfInspector->disassembleRange(parsedAddr, disasmVisible ? 512 : 128);
@@ -289,7 +288,7 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
             m_disassemblyView->seekToAddress(parsedAddr);
             const bool sourceEditorOpen =
                 m_editorTabManager && !m_editorTabManager->isHidden() && m_editorTabManager->count() > 0 &&
-                m_workspacePerspective.compare(QStringLiteral("Reverse"), Qt::CaseInsensitive) != 0;
+                m_workspacePerspective != WorkspacePerspective::Binary;
             const bool allowDecompiler =
                 !sourceEditorOpen || gridlock::core::ConfigManager::instance().showDecompilerWithSource() ||
                 m_forceDecompilerFallback;
@@ -344,8 +343,7 @@ void MainWindow::enableDecompilerFallback(bool enabled) {
 /** @brief Synchronizes DisassemblyView and decompiler visibility across Source, Debug, Binary, and MPI perspectives. */
 void MainWindow::syncDisassemblyDecompilerVisibility(bool applyDefaultMode) {
     if (!m_disassemblyView) return;
-    const bool isBin = (m_workspacePerspective.compare(QStringLiteral("Binary"), Qt::CaseInsensitive) == 0 ||
-                        m_workspacePerspective.compare(QStringLiteral("Reverse"), Qt::CaseInsensitive) == 0);
+    const bool isBin = (m_workspacePerspective == WorkspacePerspective::Binary);
     const bool sourceVisible = m_editorTabManager && !m_editorTabManager->isHidden() && !isBin;
     m_disassemblyView->setSourceEditorActive(sourceVisible);
     if (!sourceVisible) {
@@ -354,7 +352,7 @@ void MainWindow::syncDisassemblyDecompilerVisibility(bool applyDefaultMode) {
         return;
     }
     const auto& cfg = gridlock::core::ConfigManager::instance();
-    if (m_workspacePerspective == QStringLiteral("Debug") && cfg.showDecompilerWithSource()) {
+    if (m_workspacePerspective == WorkspacePerspective::Debug && cfg.showDecompilerWithSource()) {
         m_disassemblyView->setVisible(true);
     }
     if (!cfg.showDecompilerWithSource()) {

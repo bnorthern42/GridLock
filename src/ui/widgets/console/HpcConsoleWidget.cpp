@@ -146,15 +146,15 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
         "QPushButton:hover { background: #282c34; color: #ffffff; border-color: #528bff; }"
         "QPushButton:checked { background: #264f78; color: #ffffff; border: 1px solid #528bff; }");
 
-    auto makeModeBtn = [&](const QString& text, const QString& objName, const QString& mode, bool checked) {
+    auto makeModeBtn = [&](const QString& text, const QString& objName, PackageViewMode mode, bool checked) {
         auto* btn = new QPushButton(text, this);
         btn->setObjectName(objName); btn->setCheckable(true); btn->setChecked(checked); btn->setFixedHeight(22); btn->setStyleSheet(modeBtnQss);
         connect(btn, &QPushButton::clicked, this, [this, mode]() { setViewMode(mode); });
         return btn;
     };
-    m_tableModeBtn = makeModeBtn(tr("⊞ Table"), QStringLiteral("pmTableViewBtn"), QStringLiteral("Table"), true);
-    m_listModeBtn = makeModeBtn(tr("☰ List"), QStringLiteral("pmListViewBtn"), QStringLiteral("List"), false);
-    m_rawModeBtn = makeModeBtn(tr(">_ Raw"), QStringLiteral("pmRawViewBtn"), QStringLiteral("Raw"), false);
+    m_tableModeBtn = makeModeBtn(tr("⊞ Table"), QStringLiteral("pmTableViewBtn"), PackageViewMode::Table, true);
+    m_listModeBtn = makeModeBtn(tr("☰ List"), QStringLiteral("pmListViewBtn"), PackageViewMode::List, false);
+    m_rawModeBtn = makeModeBtn(tr(">_ Raw"), QStringLiteral("pmRawViewBtn"), PackageViewMode::Raw, false);
 
     if (m_refreshBtn) { m_refreshBtn->disconnect(this); m_refreshBtn->setText(tr("⟳ Refresh")); m_refreshBtn->setFixedWidth(84); m_refreshBtn->setFixedHeight(22); }
     if (m_clearBtn) { m_clearBtn->disconnect(this); m_clearBtn->setFixedWidth(52); m_clearBtn->setFixedHeight(22); }
@@ -241,7 +241,7 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     }
 
     if (m_countLabel) m_countLabel->setText(tr("0 packages"));
-    setViewMode(QStringLiteral("Table"));
+    setViewMode(PackageViewMode::Table);
 }
 
 /** @brief Detects all installed HPC and system package managers in priority order. */

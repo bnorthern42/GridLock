@@ -10,16 +10,44 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include <QList>
 #include <QObject>
 #include <QStringList>
+#include <QStringView>
 
 namespace acss {
 class QtAdvancedStylesheet;
 } // namespace acss
 
 namespace gridlock::core::managers {
+
+/** @brief Polarity classification for workstation themes. */
+enum class ThemePolarity { Dark, Light };
+
+/** @brief Identifiers for GridLock's 19 built-in workstation themes. */
+enum class BuiltinThemeId {
+    GridlockSlate,
+    GridlockObsidian,
+    GridlockCobalt,
+    TokyoNight,
+    Dracula,
+    NordDark,
+    OneDarkPro,
+    CatppuccinMocha,
+    GruvboxDark,
+    MonokaiPro,
+    SolarizedDark,
+    HighContrastDark,
+    TerminalAmber,
+    DaylightLight,
+    SolarizedLight,
+    GitHubLight,
+    CatppuccinLatte,
+    PaperNord,
+    HighContrastLight,
+};
 
 /**
  * @brief Singleton manager controlling application-wide QSS themes and font sizing.
@@ -58,6 +86,15 @@ public:
 
     /** @brief Returns true when the given theme identifier corresponds to a light theme. */
     static bool isLightTheme(const QString& themeId);
+
+    /** @brief Resolves the ThemePolarity (Dark or Light) for a theme identifier. */
+    static ThemePolarity polarityForTheme(QStringView themeId);
+
+    /** @brief Parses a built-in theme identifier string, or std::nullopt for custom user themes. */
+    static std::optional<BuiltinThemeId> builtinThemeFromString(QStringView themeId) noexcept;
+
+    /** @brief Returns the canonical serialized ID string for a BuiltinThemeId. */
+    static QString themeIdString(BuiltinThemeId id);
 
     /** @brief Returns the currently active theme identifier string. */
     QString activeThemeId() const { return m_activeThemeId; }

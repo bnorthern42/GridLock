@@ -102,7 +102,7 @@ void MainWindow::applyPreviewStopState(int rank, uint64_t addr, const QString& s
     const int line = addressToSourceLine(addr);
     const bool keepLinear = m_disassemblyView && !m_disassemblyView->isGraphMode() && !m_disassemblyView->isDecompilerMode() &&
                             !m_disassemblyView->isSplitGraphDecompilerMode() && !m_forceDecompilerFallback &&
-                            m_workspacePerspective == QStringLiteral("Code");
+                            m_workspacePerspective == WorkspacePerspective::Debug;
     seekToAddressOrExpression(hex);
     if (keepLinear && m_disassemblyView) { m_showingDecompilerFallback = false; m_disassemblyView->setSplitGraphDecompilerMode(false); m_disassemblyView->setGraphMode(false); }
     if (m_disassemblyView) m_disassemblyView->setActiveSteppingRank(rank, addr);
@@ -137,7 +137,7 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
             const bool keepLinear = m_disassemblyView && !m_disassemblyView->isGraphMode() &&
                                     !m_disassemblyView->isDecompilerMode() &&
                                     !m_disassemblyView->isSplitGraphDecompilerMode() &&
-                                    !m_forceDecompilerFallback && m_workspacePerspective != QStringLiteral("Binary");
+                                    !m_forceDecompilerFallback && m_workspacePerspective != WorkspacePerspective::Binary;
             seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
             if (keepLinear && m_disassemblyView) {
                 m_showingDecompilerFallback = false;
@@ -389,7 +389,7 @@ void MainWindow::startTargetWorkflow() {
         }
         if (m_serverRackView) { m_serverRackView->updateRanks(initialRanks); m_serverRackView->selectRank(preserveRank); }
         m_debugSessionActive = true; m_remoteAttachSession = false;
-        if (m_workspacePerspective == QStringLiteral("Source")) setWorkspacePerspective(QStringLiteral("Debug"));
+        if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(WorkspacePerspective::Debug);
         updateDebugToolbarState(); syncRankCountChrome(rankCount); updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("RUNNING"));
         const auto projCfg = gridlock::core::ConfigManager::instance().loadProjectSettings();
         const QString tArgs = !projCfg.targetArguments.isEmpty() ? projCfg.targetArguments : QString::fromStdString(projCfg.programArguments);
@@ -407,7 +407,7 @@ void MainWindow::startTargetWorkflow() {
     }
 
     m_debugSessionActive = true;
-    if (m_workspacePerspective == QStringLiteral("Source")) setWorkspacePerspective(QStringLiteral("Debug"));
+    if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(WorkspacePerspective::Debug);
     updateDebugToolbarState(); rebuildDynamicSourceLineMap();
     if (m_disassemblyView) m_disassemblyView->setDeadlockCycleRanks({});
     const int rankCount = m_rankCountSpin ? std::clamp(m_rankCountSpin->value(), 1, 64) : 8;

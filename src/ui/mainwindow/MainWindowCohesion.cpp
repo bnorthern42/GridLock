@@ -302,7 +302,7 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
         if (m_disassemblyView && !disasm.isEmpty()) m_disassemblyView->setPlainText(disasm);
         const bool keepLinear = m_disassemblyView && !m_disassemblyView->isGraphMode() &&
                                 !m_disassemblyView->isDecompilerMode() && !m_disassemblyView->isSplitGraphDecompilerMode() &&
-                                !m_forceDecompilerFallback && m_workspacePerspective != QStringLiteral("Binary");
+                                !m_forceDecompilerFallback && m_workspacePerspective != WorkspacePerspective::Binary;
         seekToAddressOrExpression(QStringLiteral("0x%1").arg(mainAddr, 8, 16, QChar('0')));
         if (keepLinear && m_disassemblyView) { m_showingDecompilerFallback = false; m_disassemblyView->setSplitGraphDecompilerMode(false); m_disassemblyView->setGraphMode(false); }
         rebuildDynamicSourceLineMap();
@@ -312,7 +312,7 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
         if (entry != 0ULL) seekToAddressOrExpression(QStringLiteral("0x%1").arg(entry, 0, 16));
     }
     if (m_memView && !m_debugSessionActive && m_elfInspector->isValid()) m_memView->setSourceModeLabel(QStringLiteral("STATIC ELF (READ-ONLY)"));
-    const bool showBinNav = (m_workspacePerspective == QStringLiteral("Binary")) ||
+    const bool showBinNav = (m_workspacePerspective == WorkspacePerspective::Binary) ||
                             (m_disassemblyView && !m_disassemblyView->isHidden());
     if (auto* nt = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"))) nt->setVisible(showBinNav);
     if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(m_elfInspector.get(), m_debugSessionActive);

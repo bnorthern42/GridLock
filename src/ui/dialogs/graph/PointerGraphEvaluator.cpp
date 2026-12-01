@@ -57,7 +57,7 @@ void PointerGraphDialog::setCoordinator(::IBackendCoordinator* coordinator) {
     if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
       connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
               [this](int rankId, const gridlock::RankState& state) {
-                if (rankId == m_focusedRank && state.currentState == QLatin1String("stopped")) {
+                if (rankId == m_focusedRank && state.isStopped()) {
                   onTargetStopped(rankId);
                 }
               });

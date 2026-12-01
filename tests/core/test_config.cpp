@@ -7,6 +7,7 @@
  */
 
 #include "test_config.hpp"
+#include "../../src/RankState.hpp"
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 
@@ -741,6 +742,13 @@ void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {
         uniquePorts.insert(p);
     }
     QCOMPARE(uniquePorts.size(), 4);
+
+    // 5. Typed RankExecutionState round-trip.
+    gridlock::RankState rs;
+    rs.setExecutionState(gridlock::RankExecutionState::Stopped);
+    QVERIFY(rs.isStopped() && !rs.isRunning() && rs.currentState == QStringLiteral("stopped"));
+    QCOMPARE(gridlock::toDisplayName(gridlock::RankExecutionState::Deadlock), QStringLiteral("DEADLOCK"));
+    QVERIFY(gridlock::rankExecutionStateFromString(u"paused") == gridlock::RankExecutionState::Stopped);
 }
 
 QTEST_MAIN(TestConfig)

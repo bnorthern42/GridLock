@@ -241,21 +241,39 @@ void HpcConsoleWidget::refreshFilteredViews() {
     if (m_countLabel) m_countLabel->setText(tr("%1 packages").arg(m_visibleCount));
 }
 
-void HpcConsoleWidget::setViewMode(const QString& mode) {
-    const QString norm = mode.trimmed();
-    if (norm.compare(QStringLiteral("List"), Qt::CaseInsensitive) == 0) {
-        m_currentViewMode = QStringLiteral("List");
-        if (m_viewStack) m_viewStack->setCurrentIndex(1);
-    } else if (norm.compare(QStringLiteral("Raw"), Qt::CaseInsensitive) == 0) {
-        m_currentViewMode = QStringLiteral("Raw");
-        if (m_viewStack) m_viewStack->setCurrentIndex(2);
-    } else {
-        m_currentViewMode = QStringLiteral("Table");
-        if (m_viewStack) m_viewStack->setCurrentIndex(0);
+std::optional<HpcConsoleWidget::PackageViewMode> HpcConsoleWidget::viewModeFromString(QStringView mode) noexcept {
+    const QStringView norm = mode.trimmed();
+    if (norm.compare(u"Table", Qt::CaseInsensitive) == 0) return PackageViewMode::Table;
+    if (norm.compare(u"List", Qt::CaseInsensitive) == 0) return PackageViewMode::List;
+    if (norm.compare(u"Raw", Qt::CaseInsensitive) == 0) return PackageViewMode::Raw;
+    return std::nullopt;
+}
+
+QString HpcConsoleWidget::viewModeToString(PackageViewMode mode) {
+    switch (mode) {
+        case PackageViewMode::Table: return QStringLiteral("Table");
+        case PackageViewMode::List:  return QStringLiteral("List");
+        case PackageViewMode::Raw:   return QStringLiteral("Raw");
     }
-    if (m_tableModeBtn) m_tableModeBtn->setChecked(m_currentViewMode == QStringLiteral("Table"));
-    if (m_listModeBtn) m_listModeBtn->setChecked(m_currentViewMode == QStringLiteral("List"));
-    if (m_rawModeBtn) m_rawModeBtn->setChecked(m_currentViewMode == QStringLiteral("Raw"));
+    return QStringLiteral("Table");
+}
+
+void HpcConsoleWidget::setViewMode(PackageViewMode mode) {
+    m_viewMode = mode;
+    if (m_viewStack) {
+        switch (mode) {
+            case PackageViewMode::Table: m_viewStack->setCurrentIndex(0); break;
+            case PackageViewMode::List:  m_viewStack->setCurrentIndex(1); break;
+            case PackageViewMode::Raw:   m_viewStack->setCurrentIndex(2); break;
+        }
+    }
+    if (m_tableModeBtn) m_tableModeBtn->setChecked(m_viewMode == PackageViewMode::Table);
+    if (m_listModeBtn) m_listModeBtn->setChecked(m_viewMode == PackageViewMode::List);
+    if (m_rawModeBtn) m_rawModeBtn->setChecked(m_viewMode == PackageViewMode::Raw);
+}
+
+void HpcConsoleWidget::setViewMode(const QString& mode) {
+    setViewMode(viewModeFromString(mode).value_or(PackageViewMode::Table));
 }
 
 int HpcConsoleWidget::packageTableRowCount() const {

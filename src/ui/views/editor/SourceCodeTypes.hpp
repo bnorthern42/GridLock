@@ -6,10 +6,12 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include <QSize>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 #include <QWidget>
 
 class QContextMenuEvent;
@@ -40,6 +42,49 @@ struct SourceBreakpointVisualInfo {
  * @brief Per-line unified Git diff change state rendered in the SourceCodeView gutter.
  */
 enum class SourceGitLineState { Unchanged, Added, Modified, Deleted };
+
+/**
+ * @enum GutterMarkerState
+ * @brief Strongly typed composite marker state rendered in the SourceCodeView gutter.
+ */
+enum class GutterMarkerState {
+    None,
+    HoverPreview,
+    ExecutionPc,
+    Breakpoint,
+    ConditionalBreakpoint,
+    DisabledBreakpoint,
+    TemporaryBreakpoint,
+    BreakpointAndExecutionPc,
+};
+
+/** @brief Serializes a GutterMarkerState to its stable diagnostic string token. */
+inline QString toString(GutterMarkerState state) {
+    switch (state) {
+        case GutterMarkerState::None:                     return QStringLiteral("None");
+        case GutterMarkerState::HoverPreview:             return QStringLiteral("HoverPreview");
+        case GutterMarkerState::ExecutionPc:              return QStringLiteral("ExecutionPc");
+        case GutterMarkerState::Breakpoint:               return QStringLiteral("Breakpoint");
+        case GutterMarkerState::ConditionalBreakpoint:    return QStringLiteral("ConditionalBreakpoint");
+        case GutterMarkerState::DisabledBreakpoint:       return QStringLiteral("DisabledBreakpoint");
+        case GutterMarkerState::TemporaryBreakpoint:      return QStringLiteral("TemporaryBreakpoint");
+        case GutterMarkerState::BreakpointAndExecutionPc: return QStringLiteral("BreakpointAndExecutionPc");
+    }
+    return QStringLiteral("None");
+}
+
+/** @brief Parses a GutterMarkerState token if recognized. */
+inline std::optional<GutterMarkerState> gutterMarkerStateFromString(QStringView text) noexcept {
+    if (text == u"None") return GutterMarkerState::None;
+    if (text == u"HoverPreview") return GutterMarkerState::HoverPreview;
+    if (text == u"ExecutionPc") return GutterMarkerState::ExecutionPc;
+    if (text == u"Breakpoint") return GutterMarkerState::Breakpoint;
+    if (text == u"ConditionalBreakpoint") return GutterMarkerState::ConditionalBreakpoint;
+    if (text == u"DisabledBreakpoint") return GutterMarkerState::DisabledBreakpoint;
+    if (text == u"TemporaryBreakpoint") return GutterMarkerState::TemporaryBreakpoint;
+    if (text == u"BreakpointAndExecutionPc") return GutterMarkerState::BreakpointAndExecutionPc;
+    return std::nullopt;
+}
 
 /**
  * @brief Inline plugin diagnostic/badge annotation rendered alongside source text on a 1-based line.

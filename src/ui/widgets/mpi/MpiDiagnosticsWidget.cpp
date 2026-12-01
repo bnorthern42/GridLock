@@ -169,18 +169,19 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
 
     // Wire inline header mode toggle buttons and synchronize button checked state with active page.
     connect(m_analyzerModeBtn, &QPushButton::clicked, this, [this]() {
-        m_tabWidget->setCurrentIndex(0);
+        setActiveSubView(DiagnosticsSubView::DeadlockAnalyzer);
     });
     connect(m_networkLogModeBtn, &QPushButton::clicked, this, [this]() {
-        m_tabWidget->setCurrentIndex(1);
+        setActiveSubView(DiagnosticsSubView::NetworkLog);
     });
     connect(m_openMpModeBtn, &QPushButton::clicked, this, [this]() {
-        m_tabWidget->setCurrentIndex(2);
+        setActiveSubView(DiagnosticsSubView::OpenMpInspector);
     });
     connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int idx) {
-        if (m_analyzerModeBtn) m_analyzerModeBtn->setChecked(idx == 0);
-        if (m_networkLogModeBtn) m_networkLogModeBtn->setChecked(idx == 1);
-        if (m_openMpModeBtn) m_openMpModeBtn->setChecked(idx == 2);
+        const auto view = static_cast<DiagnosticsSubView>(idx);
+        if (m_analyzerModeBtn) m_analyzerModeBtn->setChecked(view == DiagnosticsSubView::DeadlockAnalyzer);
+        if (m_networkLogModeBtn) m_networkLogModeBtn->setChecked(view == DiagnosticsSubView::NetworkLog);
+        if (m_openMpModeBtn) m_openMpModeBtn->setChecked(view == DiagnosticsSubView::OpenMpInspector);
     });
 
     // Connect item activation and table double-click to frame seek dispatcher.
@@ -200,10 +201,65 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     reloadStyle();
 }
 
-void MpiDiagnosticsWidget::showOpenMpInspector() {
-    if (m_tabWidget && m_openMpInspectorWidget) {
-        m_tabWidget->setCurrentWidget(m_openMpInspectorWidget);
+std::optional<MpiDiagnosticsWidget::RankTelemetryState> MpiDiagnosticsWidget::rankTelemetryStateFromString(QStringView text) noexcept {
+    const QStringView norm = text.trimmed();
+    if (norm.compare(u"IDLE", Qt::CaseInsensitive) == 0) return RankTelemetryState::Idle;
+    if (norm.compare(u"RUNNING", Qt::CaseInsensitive) == 0) return RankTelemetryState::Running;
+    if (norm.compare(u"PAUSED", Qt::CaseInsensitive) == 0 ||
+        norm.compare(u"STOPPED", Qt::CaseInsensitive) == 0) {
+        return RankTelemetryState::Paused;
     }
+    if (norm.compare(u"STEPPED", Qt::CaseInsensitive) == 0) return RankTelemetryState::Stepped;
+    if (norm.compare(u"EXITED", Qt::CaseInsensitive) == 0) return RankTelemetryState::Exited;
+    if (norm.compare(u"DEADLOCKED", Qt::CaseInsensitive) == 0 ||
+        norm.compare(u"DEADLOCK", Qt::CaseInsensitive) == 0) {
+        return RankTelemetryState::Deadlocked;
+    }
+    if (norm.compare(u"COLL MISMATCH", Qt::CaseInsensitive) == 0) return RankTelemetryState::CollectiveMismatch;
+    return std::nullopt;
+}
+
+QString MpiDiagnosticsWidget::toDisplayName(RankTelemetryState state) {
+    switch (state) {
+        case RankTelemetryState::Idle:               return QStringLiteral("IDLE");
+        case RankTelemetryState::Running:            return QStringLiteral("RUNNING");
+        case RankTelemetryState::Paused:             return QStringLiteral("PAUSED");
+        case RankTelemetryState::Stepped:            return QStringLiteral("STEPPED");
+        case RankTelemetryState::Exited:             return QStringLiteral("EXITED");
+        case RankTelemetryState::Deadlocked:         return QStringLiteral("DEADLOCKED");
+        case RankTelemetryState::CollectiveMismatch: return QStringLiteral("COLL MISMATCH");
+        case RankTelemetryState::Unknown:            return QStringLiteral("UNKNOWN");
+    }
+    return QStringLiteral("UNKNOWN");
+}
+
+void MpiDiagnosticsWidget::setActiveSubView(DiagnosticsSubView view) {
+    if (!m_tabWidget) return;
+    switch (view) {
+        case DiagnosticsSubView::DeadlockAnalyzer:
+            m_tabWidget->setCurrentIndex(0);
+            break;
+        case DiagnosticsSubView::NetworkLog:
+            m_tabWidget->setCurrentIndex(1);
+            break;
+        case DiagnosticsSubView::OpenMpInspector:
+            if (m_openMpInspectorWidget) m_tabWidget->setCurrentWidget(m_openMpInspectorWidget);
+            else m_tabWidget->setCurrentIndex(2);
+            break;
+    }
+}
+
+MpiDiagnosticsWidget::DiagnosticsSubView MpiDiagnosticsWidget::activeSubView() const noexcept {
+    if (!m_tabWidget) return DiagnosticsSubView::DeadlockAnalyzer;
+    switch (m_tabWidget->currentIndex()) {
+        case 1: return DiagnosticsSubView::NetworkLog;
+        case 2: return DiagnosticsSubView::OpenMpInspector;
+        default: return DiagnosticsSubView::DeadlockAnalyzer;
+    }
+}
+
+void MpiDiagnosticsWidget::showOpenMpInspector() {
+    setActiveSubView(DiagnosticsSubView::OpenMpInspector);
 }
 
 void MpiDiagnosticsWidget::applyStatusBadgeStyle(bool alertActive) {
@@ -420,15 +476,18 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
         m_rankWaitTable->setRowCount(rankId + 1);
     }
 
+    const RankTelemetryState parsedState =
+        rankTelemetryStateFromString(stateText).value_or(RankTelemetryState::Unknown);
+
     // Clear stale deadlock alert entries whenever a rank resumes execution or exits.
-    if (stateText == QLatin1String("RUNNING") || stateText == QLatin1String("EXITED")) {
+    if (parsedState == RankTelemetryState::Running || parsedState == RankTelemetryState::Exited) {
         onRankCleared(rankId);
     }
 
     // Preserve any previously captured `(PID ...)` badge when pid is temporarily 0 during updates.
     QString rankLabel = (pid > 0) ? QStringLiteral("Rank %1 (PID %2)").arg(rankId).arg(pid)
                                   : QStringLiteral("Rank %1").arg(rankId);
-    if (pid <= 0 && stateText != QLatin1String("IDLE")) {
+    if (pid <= 0 && parsedState != RankTelemetryState::Idle) {
         if (const QTableWidgetItem* prevRank = m_rankWaitTable->item(rankId, 0)) {
             if (prevRank->text().contains(QStringLiteral("(PID "))) {
                 rankLabel = prevRank->text();
@@ -438,13 +497,14 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
 
     // Preserve active DEADLOCKED / COLL MISMATCH state badge if this rank is still flagged in m_deadlockList.
     QString effectiveState = stateText;
-    if (stateText == QLatin1String("PAUSED") && m_deadlockList) {
+    if (parsedState == RankTelemetryState::Paused && m_deadlockList) {
         for (int i = 0; i < m_deadlockList->count(); ++i) {
             if (m_deadlockList->item(i)->data(Qt::UserRole).toInt() == rankId) {
                 if (const QTableWidgetItem* prevSt = m_rankWaitTable->item(rankId, 1)) {
-                    if (prevSt->text() == QLatin1String("DEADLOCKED") ||
-                        prevSt->text() == QLatin1String("COLL MISMATCH")) {
-                        effectiveState = prevSt->text();
+                    const auto prevKind = rankTelemetryStateFromString(prevSt->text());
+                    if (prevKind == RankTelemetryState::Deadlocked ||
+                        prevKind == RankTelemetryState::CollectiveMismatch) {
+                        effectiveState = toDisplayName(*prevKind);
                     }
                 }
                 break;

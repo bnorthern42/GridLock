@@ -196,6 +196,18 @@ public:
                                  const QString& codeFamily, int codeSize);
 
     // Perspectives, Execution Scope & Theme Propagation
+    /** @brief Strongly typed workstation layout perspectives. */
+    enum class WorkspacePerspective { Source, Debug, Binary, Mpi };
+
+    /** @brief Parses a perspective token (including legacy "Code"/"Reverse" aliases). */
+    static std::optional<WorkspacePerspective> workspacePerspectiveFromString(QStringView perspective) noexcept;
+
+    /** @brief Serializes a WorkspacePerspective to its canonical name ("Source", "Debug", "Binary", "MPI"). */
+    static QString workspacePerspectiveToString(WorkspacePerspective perspective);
+
+    /** @brief Switches the workstation layout to a strongly typed WorkspacePerspective. */
+    void setWorkspacePerspective(WorkspacePerspective perspective, bool forceCodeMode = false);
+
     /** @brief Switches the workstation layout between "Source", "Debug", "Binary", and "MPI" perspectives. */
     void setWorkspacePerspective(const QString& perspective);
     /** @brief Synchronizes ServerRackDock and multi-rank selector visibility for single vs multi-rank runs. */
@@ -219,7 +231,9 @@ public:
     /** @brief Synchronizes `#toolbarExecutionScopeCombo` visibility, tooltips, and coordinator continue scope. */
     void syncExecutionScopeUi();
     /** @brief Returns the currently active workspace perspective identifier. */
-    QString workspacePerspective() const { return m_workspacePerspective; }
+    QString workspacePerspective() const { return workspacePerspectiveToString(m_workspacePerspective); }
+    /** @brief Returns the strongly typed active workspace perspective. */
+    WorkspacePerspective workspacePerspectiveKind() const noexcept { return m_workspacePerspective; }
     /** @brief Toggles the bottom console dock between standard height (260px) and maximized height (65%). */
     void toggleMaximizeBottomConsole();
     /** @brief Returns the ordered list of bottom tool-window icon rail group identifiers. */
@@ -476,7 +490,7 @@ private:
     bool m_isNavigatingHistory = false, m_showingDecompilerFallback = false, m_forceDecompilerFallback = false;
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
     quint64 m_memInspectRequestSeq = 0;
-    QString m_workspacePerspective = QStringLiteral("Source");
+    WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
     QPushButton* m_perspSourceBtn = nullptr; QPushButton* m_perspDebugBtn = nullptr;
     QPushButton* m_perspBinaryBtn = nullptr; QPushButton* m_perspMpiBtn = nullptr;
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;

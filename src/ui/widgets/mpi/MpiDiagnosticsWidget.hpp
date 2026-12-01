@@ -17,6 +17,8 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QWidget>
+#include <QStringView>
+#include <optional>
 
 namespace gridlock::core {
 struct DeadlockInfo;
@@ -34,6 +36,33 @@ class MpiDiagnosticsWidget : public QWidget {
     Q_OBJECT
 
 public:
+    /** @brief Sub-views housed inside MpiDiagnosticsWidget. */
+    enum class DiagnosticsSubView { DeadlockAnalyzer = 0, NetworkLog = 1, OpenMpInspector = 2 };
+
+    /** @brief Strongly typed rank wait-state badges rendered in MpiDiagnosticsWidget. */
+    enum class RankTelemetryState {
+        Idle,
+        Running,
+        Paused,
+        Stepped,
+        Exited,
+        Deadlocked,
+        CollectiveMismatch,
+        Unknown,
+    };
+
+    /** @brief Parses a wait-state badge string into RankTelemetryState if recognized. */
+    static std::optional<RankTelemetryState> rankTelemetryStateFromString(QStringView text) noexcept;
+
+    /** @brief Returns the canonical uppercase display badge for a RankTelemetryState. */
+    static QString toDisplayName(RankTelemetryState state);
+
+    /** @brief Activates one of the DiagnosticsSubView pages and syncs the header toggle buttons. */
+    void setActiveSubView(DiagnosticsSubView view);
+
+    /** @brief Returns the currently active DiagnosticsSubView page. */
+    DiagnosticsSubView activeSubView() const noexcept;
+
     /**
      * @brief Constructs a new MpiDiagnosticsWidget.
      * @param parent Optional parent widget.

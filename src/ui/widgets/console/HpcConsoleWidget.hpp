@@ -21,10 +21,12 @@
 #include <QStackedWidget>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 #include <QTableWidget>
 #include <QTextBrowser>
 #include <QTimer>
 #include <QVector>
+#include <optional>
 
 namespace gridlock::ui {
 
@@ -96,6 +98,20 @@ public:
     void displayPackageRecords(const QVector<PackageRecord>& records,
                                const QString& rawOutput = QString());
 
+    /** @brief Presentation modes supported by HpcConsoleWidget. */
+    enum class PackageViewMode { Table, List, Raw };
+
+    /** @brief Parses a view mode string ("Table", "List", "Raw") case-insensitively. */
+    static std::optional<PackageViewMode> viewModeFromString(QStringView mode) noexcept;
+
+    /** @brief Serializes a PackageViewMode to its canonical UI label ("Table", "List", "Raw"). */
+    static QString viewModeToString(PackageViewMode mode);
+
+    /**
+     * @brief Switches the active presentation mode using a strongly typed PackageViewMode.
+     */
+    void setViewMode(PackageViewMode mode);
+
     /**
      * @brief Switches the active presentation mode between "Table", "List", and "Raw".
      * @param mode Target view mode ("Table", "List", or "Raw").
@@ -103,10 +119,15 @@ public:
     void setViewMode(const QString& mode);
 
     /**
+     * @brief Returns the strongly typed active presentation mode.
+     */
+    PackageViewMode viewMode() const noexcept { return m_viewMode; }
+
+    /**
      * @brief Returns the active presentation mode identifier ("Table", "List", or "Raw").
      * @return Current view mode string.
      */
-    QString currentViewMode() const { return m_currentViewMode; }
+    QString currentViewMode() const { return viewModeToString(m_viewMode); }
 
     /**
      * @brief Returns the number of visible rows in the structured package table view.
@@ -199,7 +220,7 @@ private:
     QProcess* m_searchProcess = nullptr;
 
     QString m_detectedBackend;
-    QString m_currentViewMode = QStringLiteral("Table");
+    PackageViewMode m_viewMode = PackageViewMode::Table;
     QVector<PackageRecord> m_allRecords;
     QString m_lastRawOutput;
     int m_visibleCount = 0;

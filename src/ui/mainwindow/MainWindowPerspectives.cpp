@@ -136,8 +136,40 @@ class AddressRibbonThemeFilter final : public QObject {
 
 }  // namespace
 
-/** @brief Switches workstation between "Source", "Debug", "Binary", and "MPI" without force-redocking floating panels. */
+std::optional<MainWindow::WorkspacePerspective> MainWindow::workspacePerspectiveFromString(QStringView perspective) noexcept {
+  if (perspective.compare(u"Source", Qt::CaseInsensitive) == 0) return WorkspacePerspective::Source;
+  if (perspective.compare(u"Debug", Qt::CaseInsensitive) == 0 ||
+      perspective.compare(u"Code", Qt::CaseInsensitive) == 0) {
+    return WorkspacePerspective::Debug;
+  }
+  if (perspective.compare(u"Binary", Qt::CaseInsensitive) == 0 ||
+      perspective.compare(u"Reverse", Qt::CaseInsensitive) == 0) {
+    return WorkspacePerspective::Binary;
+  }
+  if (perspective.compare(u"MPI", Qt::CaseInsensitive) == 0) return WorkspacePerspective::Mpi;
+  return std::nullopt;
+}
+
+QString MainWindow::workspacePerspectiveToString(WorkspacePerspective perspective) {
+  switch (perspective) {
+    case WorkspacePerspective::Source: return QStringLiteral("Source");
+    case WorkspacePerspective::Debug:  return QStringLiteral("Debug");
+    case WorkspacePerspective::Binary: return QStringLiteral("Binary");
+    case WorkspacePerspective::Mpi:    return QStringLiteral("MPI");
+  }
+  return QStringLiteral("Source");
+}
+
 void MainWindow::setWorkspacePerspective(const QString& perspective) {
+  const WorkspacePerspective kind =
+      workspacePerspectiveFromString(perspective).value_or(WorkspacePerspective::Source);
+  const bool forceCodeMode =
+      (kind == WorkspacePerspective::Debug && perspective.compare(QStringLiteral("Code"), Qt::CaseInsensitive) == 0);
+  setWorkspacePerspective(kind, forceCodeMode);
+}
+
+/** @brief Switches workstation between Source, Debug, Binary, and MPI without force-redocking floating panels. */
+void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool forceCodeMode) {
   auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
   auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
   auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
@@ -151,22 +183,20 @@ void MainWindow::setWorkspacePerspective(const QString& perspective) {
   }
   if (m_disassemblyView) m_disassemblyView->setMinimumWidth(120);
 
-  const bool wasBin = (m_workspacePerspective == QStringLiteral("Binary"));
-  const bool isBin = (perspective.compare(QStringLiteral("Binary"), Qt::CaseInsensitive) == 0 ||
-                      perspective.compare(QStringLiteral("Reverse"), Qt::CaseInsensitive) == 0);
-  const bool isMpi = (perspective.compare(QStringLiteral("MPI"), Qt::CaseInsensitive) == 0);
-  const bool isDbg = (perspective.compare(QStringLiteral("Debug"), Qt::CaseInsensitive) == 0 ||
-                      perspective.compare(QStringLiteral("Code"), Qt::CaseInsensitive) == 0);
-  m_workspacePerspective = isBin ? QStringLiteral("Binary") : (isMpi ? QStringLiteral("MPI") : (isDbg ? QStringLiteral("Debug") : QStringLiteral("Source")));
+  const bool wasBin = (m_workspacePerspective == WorkspacePerspective::Binary);
+  m_workspacePerspective = perspective;
 
-  const bool hideIdleRight = (m_workspacePerspective == QStringLiteral("Source") && !m_debugSessionActive);
+  const bool hideIdleRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive);
   for (QDockWidget* d : {varsDock, regsDock, watchDock, cstackDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
   }
   if (!hideIdleRight && varsDock && !isDockFloating(varsDock)) { varsDock->raise(); resizeDocks({varsDock}, {320}, Qt::Horizontal); }
 
-  const bool showDis = isBin || ((isMpi || isDbg) && core::ConfigManager::instance().showDecompilerWithSource()) ||
-                       (isDbg && perspective.compare(QStringLiteral("Code"), Qt::CaseInsensitive) == 0);
+  const bool showDis =
+      (perspective == WorkspacePerspective::Binary) ||
+      ((perspective == WorkspacePerspective::Mpi || perspective == WorkspacePerspective::Debug) &&
+       core::ConfigManager::instance().showDecompilerWithSource()) ||
+      forceCodeMode;
   if (navTb) navTb->setVisible(showDis);
   auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
   for (const QString& actId : {QStringLiteral("actionToolbarNavBack"), QStringLiteral("actionToolbarNavForward"),
@@ -180,37 +210,42 @@ void MainWindow::setWorkspacePerspective(const QString& perspective) {
     }
   }
 
-  if (isBin) {
-    if (m_editorTabManager) m_editorTabManager->setVisible(false);
-    if (m_disassemblyView) { m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
-    if (masterSplitter) masterSplitter->setSizes({0, (std::max)(width() - 360, 640)});
-  } else if (isMpi) {
-    if (m_editorTabManager) m_editorTabManager->setVisible(true);
-    if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
-    if (masterSplitter) masterSplitter->setSizes(showDis ? QList<int>{420, 500} : QList<int>{920, 0});
-    selectBottomToolGroup(QStringLiteral("MPI"));
-    if (m_bottomTabs && m_mpiDiagnosticsWidget) m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
-    if (mainVertSplitter) mainVertSplitter->setSizes({430, 410});
-  } else if (isDbg) {
-    if (m_editorTabManager) m_editorTabManager->setVisible(true);
-    if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
-    if (masterSplitter) masterSplitter->setSizes(showDis ? QList<int>{440, 520} : QList<int>{940, 0});
-    if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
-    m_bottomConsoleMaximized = false;
-  } else {
-    if (m_editorTabManager) m_editorTabManager->setVisible(true);
-    if (m_disassemblyView) m_disassemblyView->setVisible(false);
-    if (masterSplitter) masterSplitter->setSizes({1020, 0});
-    if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
-    m_bottomConsoleMaximized = false;
+  switch (perspective) {
+    case WorkspacePerspective::Binary:
+      if (m_editorTabManager) m_editorTabManager->setVisible(false);
+      if (m_disassemblyView) { m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
+      if (masterSplitter) masterSplitter->setSizes({0, (std::max)(width() - 360, 640)});
+      break;
+    case WorkspacePerspective::Mpi:
+      if (m_editorTabManager) m_editorTabManager->setVisible(true);
+      if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
+      if (masterSplitter) masterSplitter->setSizes(showDis ? QList<int>{420, 500} : QList<int>{920, 0});
+      selectBottomToolGroup(QStringLiteral("MPI"));
+      if (m_bottomTabs && m_mpiDiagnosticsWidget) m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
+      if (mainVertSplitter) mainVertSplitter->setSizes({430, 410});
+      break;
+    case WorkspacePerspective::Debug:
+      if (m_editorTabManager) m_editorTabManager->setVisible(true);
+      if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
+      if (masterSplitter) masterSplitter->setSizes(showDis ? QList<int>{440, 520} : QList<int>{940, 0});
+      if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
+      m_bottomConsoleMaximized = false;
+      break;
+    case WorkspacePerspective::Source:
+      if (m_editorTabManager) m_editorTabManager->setVisible(true);
+      if (m_disassemblyView) m_disassemblyView->setVisible(false);
+      if (masterSplitter) masterSplitter->setSizes({1020, 0});
+      if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
+      m_bottomConsoleMaximized = false;
+      break;
   }
 
-  if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == QStringLiteral("Source"));
-  if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == QStringLiteral("Debug"));
-  if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == QStringLiteral("Binary"));
-  if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == QStringLiteral("MPI"));
+  if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
+  if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
+  if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
+  if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Mpi);
   syncRankCountChrome();
-  syncDisassemblyDecompilerVisibility(isBin || wasBin);
+  syncDisassemblyDecompilerVisibility(perspective == WorkspacePerspective::Binary || wasBin);
 }
 
 /** @brief Toggles the bottom console dock between standard height (260px) and maximized height (65%). */
@@ -267,9 +302,9 @@ void MainWindow::syncRankCountChrome(int rankCount) {
                            ? std::max(liveCoordRanks, trackedRanks)
                            : (m_rankCountSpin ? m_rankCountSpin->value() : 1));
   const bool multi = (ranks > 1);
-  const bool isMpiPersp = (m_workspacePerspective == QStringLiteral("MPI"));
+  const bool isMpiPersp = (m_workspacePerspective == WorkspacePerspective::Mpi);
   const bool showMpiChrome = multi || isMpiPersp || m_remoteAttachSession;
-  const bool hideRight = (m_workspacePerspective == QStringLiteral("Source") && !m_debugSessionActive && !m_remoteAttachSession);
+  const bool hideRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive && !m_remoteAttachSession);
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
   auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));

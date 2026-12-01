@@ -660,8 +660,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   updateDebugToolbarState();
   syncExecutionScopeUi();
   const bool isBin = hasAddressNavInLayout &&
-                     (m_workspacePerspective.compare(QStringLiteral("Binary"), Qt::CaseInsensitive) == 0 ||
-                      m_workspacePerspective.compare(QStringLiteral("Reverse"), Qt::CaseInsensitive) == 0);
+                     (m_workspacePerspective == WorkspacePerspective::Binary);
   for (QAction* binAct : {m_navBackTbAct, m_navForwardTbAct, m_seekBarTbAct}) {
     if (!binAct) continue;
     binAct->setVisible(isBin);
@@ -766,7 +765,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       if (navTb) {
         addToolBarBreak(Qt::TopToolBarArea); navTb->setOrientation(Qt::Horizontal);
         addToolBar(Qt::TopToolBarArea, navTb);
-        navTb->setVisible(m_workspacePerspective == QStringLiteral("Binary") ||
+        navTb->setVisible(m_workspacePerspective == WorkspacePerspective::Binary ||
                           (m_disassemblyView && !static_cast<QWidget*>(m_disassemblyView)->isHidden()));
       }
       for (auto* tb : allTbs) if (tb != mainTb && tb != navTb) { addToolBar(Qt::TopToolBarArea, tb); tb->setVisible(true); }

@@ -13,9 +13,98 @@
 #include <QHash>
 #include <QMap>
 #include <QString>
+#include <QStringView>
+#include <optional>
 #include <vector>
 
 namespace gridlock {
+
+/**
+ * @enum RankExecutionState
+ * @brief Strongly typed execution state for an individual MPI rank.
+ */
+enum class RankExecutionState {
+    Idle,
+    Offline,
+    Running,
+    Stopped,
+    Stepping,
+    SyncFlushing,
+    Diverged,
+    Deadlock,
+    Exited,
+    Error,
+    Unknown,
+};
+
+/** @brief Parses a serialized or MI/DAP rank state token into RankExecutionState if recognized. */
+inline std::optional<RankExecutionState> tryParseRankExecutionState(QStringView state) noexcept {
+    if (state.compare(u"stopped", Qt::CaseInsensitive) == 0 ||
+        state.compare(u"paused", Qt::CaseInsensitive) == 0) {
+        return RankExecutionState::Stopped;
+    }
+    if (state.compare(u"running", Qt::CaseInsensitive) == 0) return RankExecutionState::Running;
+    if (state.compare(u"exited", Qt::CaseInsensitive) == 0 ||
+        state.compare(u"terminated", Qt::CaseInsensitive) == 0) {
+        return RankExecutionState::Exited;
+    }
+    if (state.compare(u"idle", Qt::CaseInsensitive) == 0) return RankExecutionState::Idle;
+    if (state.compare(u"offline", Qt::CaseInsensitive) == 0) return RankExecutionState::Offline;
+    if (state.compare(u"stepping", Qt::CaseInsensitive) == 0 ||
+        state.compare(u"stepped", Qt::CaseInsensitive) == 0) {
+        return RankExecutionState::Stepping;
+    }
+    if (state.compare(u"sync_flushing", Qt::CaseInsensitive) == 0) return RankExecutionState::SyncFlushing;
+    if (state.compare(u"diverged", Qt::CaseInsensitive) == 0) return RankExecutionState::Diverged;
+    if (state.compare(u"deadlock", Qt::CaseInsensitive) == 0 ||
+        state.compare(u"deadlocked", Qt::CaseInsensitive) == 0) {
+        return RankExecutionState::Deadlock;
+    }
+    if (state.compare(u"error", Qt::CaseInsensitive) == 0) return RankExecutionState::Error;
+    if (state.compare(u"unknown", Qt::CaseInsensitive) == 0) return RankExecutionState::Unknown;
+    return std::nullopt;
+}
+
+/** @brief Parses a rank state string, returning RankExecutionState::Unknown when unrecognized. */
+inline RankExecutionState rankExecutionStateFromString(QStringView state) noexcept {
+    return tryParseRankExecutionState(state).value_or(RankExecutionState::Unknown);
+}
+
+/** @brief Serializes a RankExecutionState to its canonical lowercase protocol token. */
+inline QString toString(RankExecutionState state) {
+    switch (state) {
+        case RankExecutionState::Idle:         return QStringLiteral("idle");
+        case RankExecutionState::Offline:      return QStringLiteral("offline");
+        case RankExecutionState::Running:      return QStringLiteral("running");
+        case RankExecutionState::Stopped:      return QStringLiteral("stopped");
+        case RankExecutionState::Stepping:     return QStringLiteral("stepping");
+        case RankExecutionState::SyncFlushing: return QStringLiteral("sync_flushing");
+        case RankExecutionState::Diverged:     return QStringLiteral("diverged");
+        case RankExecutionState::Deadlock:     return QStringLiteral("deadlock");
+        case RankExecutionState::Exited:       return QStringLiteral("exited");
+        case RankExecutionState::Error:        return QStringLiteral("error");
+        case RankExecutionState::Unknown:      return QStringLiteral("unknown");
+    }
+    return QStringLiteral("unknown");
+}
+
+/** @brief Returns an uppercase human-readable display badge for a RankExecutionState. */
+inline QString toDisplayName(RankExecutionState state) {
+    switch (state) {
+        case RankExecutionState::Idle:         return QStringLiteral("IDLE");
+        case RankExecutionState::Offline:      return QStringLiteral("OFFLINE");
+        case RankExecutionState::Running:      return QStringLiteral("RUNNING");
+        case RankExecutionState::Stopped:      return QStringLiteral("STOPPED");
+        case RankExecutionState::Stepping:     return QStringLiteral("STEPPING");
+        case RankExecutionState::SyncFlushing: return QStringLiteral("FLUSHING");
+        case RankExecutionState::Diverged:     return QStringLiteral("DIVERGED");
+        case RankExecutionState::Deadlock:     return QStringLiteral("DEADLOCK");
+        case RankExecutionState::Exited:       return QStringLiteral("EXITED");
+        case RankExecutionState::Error:        return QStringLiteral("ERROR");
+        case RankExecutionState::Unknown:      return QStringLiteral("UNKNOWN");
+    }
+    return QStringLiteral("UNKNOWN");
+}
 
 /**
  * @struct RankState
@@ -30,6 +119,25 @@ struct RankState {
 
     /// Execution state string: "running", "stopped", "diverged", or "exited".
     QString currentState;
+
+    /** @brief Returns the typed RankExecutionState corresponding to currentState. */
+    RankExecutionState executionState() const noexcept {
+        return rankExecutionStateFromString(currentState);
+    }
+
+    /** @brief Updates currentState from a strongly typed RankExecutionState. */
+    void setExecutionState(RankExecutionState state) {
+        currentState = toString(state);
+    }
+
+    /** @brief Returns true when this rank is stopped at a breakpoint, signal, or pause. */
+    bool isStopped() const noexcept { return executionState() == RankExecutionState::Stopped; }
+
+    /** @brief Returns true when this rank is actively running. */
+    bool isRunning() const noexcept { return executionState() == RankExecutionState::Running; }
+
+    /** @brief Returns true when this rank has exited or terminated. */
+    bool isExited() const noexcept { return executionState() == RankExecutionState::Exited; }
 
     /// 1-based source line number corresponding to current program counter.
     int currentLine = 0;

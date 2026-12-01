@@ -180,10 +180,63 @@ QString ThemeManager::loadPersistedTheme() {
 
 void ThemeManager::setDarkMode(bool dark) {
     m_darkMode = dark;
-    const bool currentlyLight = isLightTheme(m_activeThemeId);
-    if (!dark && !currentlyLight) m_activeThemeId = QStringLiteral("daylight_light");
-    else if (dark && currentlyLight) m_activeThemeId = QStringLiteral("gridlock_slate");
+    const ThemePolarity targetPolarity = dark ? ThemePolarity::Dark : ThemePolarity::Light;
+    if (polarityForTheme(m_activeThemeId) != targetPolarity) {
+        m_activeThemeId = themeIdString(dark ? BuiltinThemeId::GridlockSlate : BuiltinThemeId::DaylightLight);
+    }
     setTheme(m_activeThemeId, dark);
+}
+
+ThemePolarity ThemeManager::polarityForTheme(QStringView themeId) {
+    return isLightTheme(themeId.toString()) ? ThemePolarity::Light : ThemePolarity::Dark;
+}
+
+std::optional<BuiltinThemeId> ThemeManager::builtinThemeFromString(QStringView themeId) noexcept {
+    if (themeId == u"gridlock_slate") return BuiltinThemeId::GridlockSlate;
+    if (themeId == u"gridlock_obsidian") return BuiltinThemeId::GridlockObsidian;
+    if (themeId == u"gridlock_cobalt") return BuiltinThemeId::GridlockCobalt;
+    if (themeId == u"tokyo_night") return BuiltinThemeId::TokyoNight;
+    if (themeId == u"dracula") return BuiltinThemeId::Dracula;
+    if (themeId == u"nord_dark") return BuiltinThemeId::NordDark;
+    if (themeId == u"one_dark_pro") return BuiltinThemeId::OneDarkPro;
+    if (themeId == u"catppuccin_mocha") return BuiltinThemeId::CatppuccinMocha;
+    if (themeId == u"gruvbox_dark") return BuiltinThemeId::GruvboxDark;
+    if (themeId == u"monokai_pro") return BuiltinThemeId::MonokaiPro;
+    if (themeId == u"solarized_dark") return BuiltinThemeId::SolarizedDark;
+    if (themeId == u"high_contrast_dark") return BuiltinThemeId::HighContrastDark;
+    if (themeId == u"terminal_amber") return BuiltinThemeId::TerminalAmber;
+    if (themeId == u"daylight_light") return BuiltinThemeId::DaylightLight;
+    if (themeId == u"solarized_light") return BuiltinThemeId::SolarizedLight;
+    if (themeId == u"github_light") return BuiltinThemeId::GitHubLight;
+    if (themeId == u"catppuccin_latte") return BuiltinThemeId::CatppuccinLatte;
+    if (themeId == u"paper_nord") return BuiltinThemeId::PaperNord;
+    if (themeId == u"high_contrast_light") return BuiltinThemeId::HighContrastLight;
+    return std::nullopt;
+}
+
+QString ThemeManager::themeIdString(BuiltinThemeId id) {
+    switch (id) {
+        case BuiltinThemeId::GridlockSlate:     return QStringLiteral("gridlock_slate");
+        case BuiltinThemeId::GridlockObsidian:  return QStringLiteral("gridlock_obsidian");
+        case BuiltinThemeId::GridlockCobalt:    return QStringLiteral("gridlock_cobalt");
+        case BuiltinThemeId::TokyoNight:        return QStringLiteral("tokyo_night");
+        case BuiltinThemeId::Dracula:           return QStringLiteral("dracula");
+        case BuiltinThemeId::NordDark:          return QStringLiteral("nord_dark");
+        case BuiltinThemeId::OneDarkPro:        return QStringLiteral("one_dark_pro");
+        case BuiltinThemeId::CatppuccinMocha:   return QStringLiteral("catppuccin_mocha");
+        case BuiltinThemeId::GruvboxDark:       return QStringLiteral("gruvbox_dark");
+        case BuiltinThemeId::MonokaiPro:        return QStringLiteral("monokai_pro");
+        case BuiltinThemeId::SolarizedDark:     return QStringLiteral("solarized_dark");
+        case BuiltinThemeId::HighContrastDark:  return QStringLiteral("high_contrast_dark");
+        case BuiltinThemeId::TerminalAmber:     return QStringLiteral("terminal_amber");
+        case BuiltinThemeId::DaylightLight:     return QStringLiteral("daylight_light");
+        case BuiltinThemeId::SolarizedLight:    return QStringLiteral("solarized_light");
+        case BuiltinThemeId::GitHubLight:       return QStringLiteral("github_light");
+        case BuiltinThemeId::CatppuccinLatte:   return QStringLiteral("catppuccin_latte");
+        case BuiltinThemeId::PaperNord:         return QStringLiteral("paper_nord");
+        case BuiltinThemeId::HighContrastLight: return QStringLiteral("high_contrast_light");
+    }
+    return QStringLiteral("gridlock_slate");
 }
 
 void ThemeManager::applyThemeAndFonts() {

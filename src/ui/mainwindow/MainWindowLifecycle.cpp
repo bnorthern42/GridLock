@@ -80,7 +80,7 @@ namespace gridlock::ui {
 void MainWindow::loadPreviewFixture() {
     m_previewFixtureOnly = true;
     m_useRealBinaryTarget = false;
-    if (m_workspacePerspective == QStringLiteral("Source")) setWorkspacePerspective(QStringLiteral("Code"));
+    if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(QStringLiteral("Code"));
     syncRankCountChrome(8);
     if (m_projectExplorerWidget) {
         m_projectExplorerWidget->seedDefaultSymbols();
@@ -422,7 +422,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), saveGeometry());
         settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
-        settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), m_workspacePerspective);
+        settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), workspacePerspectiveToString(m_workspacePerspective));
         for (auto* splitter : findChildren<QSplitter*>()) {
             if (!splitter->objectName().isEmpty()) {
                 settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(),

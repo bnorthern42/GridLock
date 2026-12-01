@@ -219,16 +219,21 @@ void DeadlockAnalyzer::reset() {
  */
 void DeadlockAnalyzer::onRankStateChanged(int rankId,
                                           const gridlock::RankState& state) {
-  if (state.currentState == QLatin1String("stopped")) {
-    if (m_coordinator) m_coordinator->requestStackAndThreads(rankId);
-  } else if (state.currentState == QLatin1String("running") ||
-             state.currentState == QLatin1String("exited")) {
-    // Remove resolved rank from active stall map and emit rankCleared.
-    m_activeBlockedRanks.remove(rankId);
-    m_lastEmittedRankState.remove(rankId);
-    m_emittedCycleSignatures.clear();
-    m_lastDivergenceSignature.clear();
-    emit rankCleared(rankId);
+  switch (state.executionState()) {
+    case gridlock::RankExecutionState::Stopped:
+      if (m_coordinator) m_coordinator->requestStackAndThreads(rankId);
+      break;
+    case gridlock::RankExecutionState::Running:
+    case gridlock::RankExecutionState::Exited:
+      // Remove resolved rank from active stall map and emit rankCleared.
+      m_activeBlockedRanks.remove(rankId);
+      m_lastEmittedRankState.remove(rankId);
+      m_emittedCycleSignatures.clear();
+      m_lastDivergenceSignature.clear();
+      emit rankCleared(rankId);
+      break;
+    default:
+      break;
   }
 }
 

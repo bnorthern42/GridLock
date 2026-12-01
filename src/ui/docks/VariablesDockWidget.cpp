@@ -133,14 +133,14 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
             // Wire DAP state change and stop events.
             connect(dap, &DapCoordinator::stateChanged, this, [this](SessionState state) {
                 if (state == SessionState::Paused) {
-                    RankState rs; rs.currentState = "stopped";
+                    RankState rs; rs.setExecutionState(RankExecutionState::Stopped);
                     onRankStateChanged(m_currentRankId, rs);
                 } else if (state == SessionState::Running) {
                     m_lastRankStates.clear();
                 }
             });
             connect(dap, &DapCoordinator::executionStopped, this, [this](int rankId, const QString&) {
-                RankState rs; rs.currentState = "stopped";
+                RankState rs; rs.setExecutionState(RankExecutionState::Stopped);
                 onRankStateChanged(rankId, rs);
             });
         }
@@ -571,8 +571,8 @@ void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state)
     }
 
     // If focused rank has stopped, reload stack frame local variables.
-    if (rankId == m_currentRankId && state.currentState == "stopped") {
-        if (m_lastRankStates.value(rankId) != "stopped") {
+    if (rankId == m_currentRankId && state.isStopped()) {
+        if (rankExecutionStateFromString(m_lastRankStates.value(rankId)) != RankExecutionState::Stopped) {
             m_model->loadLocals(rankId);
         }
     }
