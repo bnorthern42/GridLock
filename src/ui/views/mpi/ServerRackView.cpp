@@ -176,7 +176,7 @@ ServerRackView::ServerRackView(QWidget *parent) : QListWidget(parent) {
     m_ranksUpdatedTimer->setSingleShot(true);
     m_ranksUpdatedTimer->setInterval(16);
     connect(m_ranksUpdatedTimer, &QTimer::timeout, this, [this]() {
-        emit ranksUpdated(m_cachedRankPcs);
+        emit ranksUpdated(rankPcAddresses());
     });
 
     // Connect user clicks and keyboard selection changes to selection dispatcher
@@ -376,7 +376,7 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
     }
     if (pcChanged || grewCount) {
         if (m_ranksUpdatedTimer) m_ranksUpdatedTimer->start();
-        else emit ranksUpdated(m_cachedRankPcs);
+        else emit ranksUpdated(rankPcAddresses());
     }
 }
 
@@ -476,7 +476,11 @@ uint64_t ServerRackView::rankPcAddress(int rankId) const {
  * @return Map of rank ID to 64-bit PC address (omitting idle ranks with 0ULL PC).
  */
 QMap<int, uint64_t> ServerRackView::rankPcAddresses() const {
-    return m_cachedRankPcs;
+    QMap<int, uint64_t> ordered;
+    for (auto it = m_cachedRankPcs.cbegin(); it != m_cachedRankPcs.cend(); ++it) {
+        ordered.insert(it.key(), it.value());
+    }
+    return ordered;
 }
 
 /**

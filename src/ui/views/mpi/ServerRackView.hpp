@@ -11,6 +11,7 @@
 
 #include <QList>
 #include <QListWidget>
+#include <QHash>
 #include <QMap>
 #include <QSet>
 #include <QString>
@@ -210,7 +211,7 @@ private:
     std::unordered_map<int, RankState> m_states;
 
     /// Incrementally maintained map of non-zero rank program counters.
-    QMap<int, uint64_t> m_cachedRankPcs;
+    QHash<int, uint64_t> m_cachedRankPcs;
 
     /// Single-shot timer coalescing rapid ranksUpdated emissions during high-rank stops.
     QTimer* m_ranksUpdatedTimer = nullptr;

@@ -11,6 +11,7 @@
 
 #include <QJsonArray>
 #include <QLineEdit>
+#include <QHash>
 #include <QMap>
 #include <QSet>
 #include <QString>
@@ -158,10 +159,10 @@ private:
     QTableWidget* m_table = nullptr;
 
     /// Previous register snapshot used for delta/mutation comparison.
-    QMap<QString, QString> m_previousRegisters;
+    QHash<QString, QString> m_previousRegisters;
 
     /// Current register state.
-    QMap<QString, QString> m_currentRegisters;
+    QHash<QString, QString> m_currentRegisters;
 
     /// Set of register names whose values changed in the most recent update.
     QSet<QString> m_modifiedRegisters;

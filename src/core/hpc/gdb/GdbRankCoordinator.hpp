@@ -298,7 +298,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
     int token = 0; int handleId = 0; bool resolvedFromCreated = false; bool cancelled = false;
   };
   struct TrackedCatchpoint {
-    int handleId = 0; CatchpointSpec spec; QMap<int, int> rankGdbIds;
+    int handleId = 0; CatchpointSpec spec; QHash<int, int> rankGdbIds;
   };
 
   void bindCatchpointGdbId(int rankId, int handleId, int gdbBkptId);
@@ -462,7 +462,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
       m_pendingInfoCheckpoints[rankId] = false;
       const QString buf = m_infoCheckpointsBuffer.take(rankId);
       if (line.startsWith(QLatin1String("213^done"))) {
-        QMap<int, ProcessCheckpoint> prevById;
+        QHash<int, ProcessCheckpoint> prevById;
         for (const auto& existing : m_rankCheckpoints.value(rankId)) prevById.insert(existing.id, existing);
         static const QRegularExpression rowRe(QStringLiteral("^\\s*\\*?\\s*(\\d+)\\s+process\\s+(\\d+)\\s*(.*)$"), QRegularExpression::CaseInsensitiveOption);
         QVector<ProcessCheckpoint> parsed;
@@ -489,20 +489,20 @@ class GdbRankCoordinator : public IBackendCoordinator {
   std::vector<PendingBreakpoint> m_pendingBreakpoints;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;
   QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary;
-  QMap<int, QMap<QString, QString>> m_varNameMap, m_varNameRevMap;
-  QMap<int, qint64> m_rankPids;
-  QMap<int, QVector<StackFrameEntry>> m_rankFrames;
-  QMap<int, QVector<ThreadEntry>> m_rankThreads;
-  QMap<int, int> m_activeThreadIds, m_pendingFrameSelect, m_pendingConsoleCmdCount, m_activeLaneIds;
-  QMap<int, QString> m_consoleReplyBuffer, m_infoHandleBuffer, m_pendingCompletePrefix, m_completeBuffer, m_rankArch;
-  QMap<int, QString> m_checkpointCreateBuffer, m_pendingCheckpointNote, m_infoCheckpointsBuffer;
-  QMap<int, bool> m_pendingInfoHandle, m_pendingCheckpointCreate, m_pendingInfoCheckpoints;
-  QMap<int, QMap<QString, int>> m_watchpointIds;
-  QMap<int, PendingVarChildQuery> m_varChildQueries;
-  QMap<int, int> m_tokenToVarCreateQuery, m_tokenToVarListQuery;
-  QMap<int, QList<int>> m_pendingPluginMemReads, m_pendingPluginMemWrites;
+  QHash<int, QHash<QString, QString>> m_varNameMap, m_varNameRevMap;
+  QHash<int, qint64> m_rankPids;
+  QHash<int, QVector<StackFrameEntry>> m_rankFrames;
+  QHash<int, QVector<ThreadEntry>> m_rankThreads;
+  QHash<int, int> m_activeThreadIds, m_pendingFrameSelect, m_pendingConsoleCmdCount, m_activeLaneIds;
+  QHash<int, QString> m_consoleReplyBuffer, m_infoHandleBuffer, m_pendingCompletePrefix, m_completeBuffer, m_rankArch;
+  QHash<int, QString> m_checkpointCreateBuffer, m_pendingCheckpointNote, m_infoCheckpointsBuffer;
+  QHash<int, bool> m_pendingInfoHandle, m_pendingCheckpointCreate, m_pendingInfoCheckpoints;
+  QHash<int, QHash<QString, int>> m_watchpointIds;
+  QHash<int, PendingVarChildQuery> m_varChildQueries;
+  QHash<int, int> m_tokenToVarCreateQuery, m_tokenToVarListQuery;
+  QHash<int, QList<int>> m_pendingPluginMemReads, m_pendingPluginMemWrites;
   QSet<int> m_pendingPluginEvals;
-  QMap<int, QString> m_pendingPluginTypeVars;
+  QHash<int, QString> m_pendingPluginTypeVars;
   QHash<int, QString> m_evalTokenExprs;
   int m_evalSeq = 0;
   uint64_t m_sessionGeneration = 0;
@@ -512,13 +512,13 @@ class GdbRankCoordinator : public IBackendCoordinator {
   bool m_breakpointsCleared = false, m_shuttingDown = false;
   QMap<QString, SignalDisposition> m_signalDispositions;
   QVector<TrackedCatchpoint> m_trackedCatchpoints;
-  QMap<int, QList<PendingCatchpointInstall>> m_pendingCatchpointInstalls;
-  QMap<int, QSet<int>> m_rankTemporaryBkptIds;
+  QHash<int, QList<PendingCatchpointInstall>> m_pendingCatchpointInstalls;
+  QHash<int, QSet<int>> m_rankTemporaryBkptIds;
   QStringList m_pendingRegexBreakpoints;
   QVector<BreakpointSpec> m_regexCreatedBreakpoints;
-  QMap<int, QVector<ProcessCheckpoint>> m_rankCheckpoints;
-  QMap<QString, QHash<int, QString>> m_archRegisterNames;
-  QMap<int, SourceLanguage> m_rankLanguage;
+  QHash<int, QVector<ProcessCheckpoint>> m_rankCheckpoints;
+  QHash<QString, QHash<int, QString>> m_archRegisterNames;
+  QHash<int, SourceLanguage> m_rankLanguage;
   core::GdbMiTranscriptRecorder m_miTranscript;
 };
 

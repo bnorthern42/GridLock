@@ -179,7 +179,7 @@ void PointerGraphDialog::removeNode(PointerGraphNodeItem* node) {
 
 void PointerGraphDialog::pruneUnreferencedNodes() {
   if (m_nodes.isEmpty()) return;
-  QMap<const PointerGraphNodeItem*, int> indexOf;
+  QHash<const PointerGraphNodeItem*, int> indexOf;
   QSet<int> rootIndices;
   for (int i = 0; i < m_nodes.size(); ++i) {
     indexOf.insert(m_nodes[i], i);
@@ -379,7 +379,7 @@ bool PointerGraphDialog::connectPointerField(const QString& sourceExpr,
 }
 
 void PointerGraphDialog::recomputeCyclesAndRefreshEdges() {
-  QMap<const PointerGraphNodeItem*, int> indexOf;
+  QHash<const PointerGraphNodeItem*, int> indexOf;
   QVector<PointerLayoutNode> layoutNodes;
   QVector<QPointF> positions;
   layoutNodes.reserve(m_nodes.size());

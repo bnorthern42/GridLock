@@ -21,6 +21,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QList>
+#include <QHash>
 #include <QMap>
 #include <QObject>
 #include <QPair>
@@ -433,7 +434,7 @@ class DapCoordinator : public IBackendCoordinator {
 
   SessionState m_state = SessionState::Disconnected; ///< Current session lifecycle state.
   int m_processCount = 0;                            ///< Number of MPI ranks in the session.
-  QMap<int, pid_t> m_rankToPid;                      ///< Maps zero-based rank ID to OS `pid_t`.
+  QHash<int, pid_t> m_rankToPid;                      ///< Maps zero-based rank ID to OS `pid_t`.
 
  private:
   /** @brief Connects `m_process` stdout, error, finished, and started signals to this coordinator. */
@@ -458,21 +459,21 @@ class DapCoordinator : public IBackendCoordinator {
   QProcess* m_process = nullptr;                     ///< Underlying `lldb-dap` child process.
   gridlock::core::JsonRpcFramer m_framer;            ///< Bounded receive framer for partial DAP frames.
   std::atomic<int> m_sequenceNumber{1};              ///< Monotonic DAP `seq` counter.
-  QMap<QString, QList<int>> m_breakpoints;           ///< Active breakpoints keyed by source file path.
-  QMap<int, int> m_stackTraceRequests;               ///< Maps `request_seq` to `rankId`.
-  QMap<int, int> m_scopesRequests;                   ///< Maps `request_seq` to `rankId`.
-  QMap<int, QPair<int, int>> m_variablesRequests;    ///< Maps `request_seq` to `(rankId, varRef)`.
-  QMap<int, QPair<int, QString>> m_varChildRequests; ///< Maps `request_seq` to `(rankId, parentExpr)`.
-  QMap<int, int> m_registersRequests;                ///< Maps `request_seq` to `rankId`.
-  QMap<int, int> m_memoryRequests;                   ///< Maps `request_seq` to `rankId`.
-  QMap<int, int> m_activeFrameIds;                   ///< Maps `rankId` to active stack `frameId`.
-  QMap<int, int> m_activeThreadIds;                  ///< Maps `rankId` to active 1-based DAP `threadId`.
-  QMap<int, QVector<StackFrameEntry>> m_rankFrames;  ///< Cached 64-frame call stack per rank.
-  QMap<int, QVector<ThreadEntry>> m_rankThreads;     ///< Cached thread descriptors per rank.
-  QMap<int, QPair<int, QString>> m_evaluateRequests; ///< Maps `request_seq` to `(rankId, expr)`.
-  QMap<int, int> m_replRequests;                     ///< Maps `request_seq` to REPL target `rankId`.
-  QMap<int, QPair<QString, QString>> m_dataBpInfoRequests; ///< Maps `request_seq` to `(expr, accessType)`.
-  QMap<QString, QPair<QString, QString>> m_activeDataBreakpoints; ///< Maps `expr` to `(dataId, accessType)`.
+  QHash<QString, QList<int>> m_breakpoints;           ///< Active breakpoints keyed by source file path.
+  QHash<int, int> m_stackTraceRequests;               ///< Maps `request_seq` to `rankId`.
+  QHash<int, int> m_scopesRequests;                   ///< Maps `request_seq` to `rankId`.
+  QHash<int, QPair<int, int>> m_variablesRequests;    ///< Maps `request_seq` to `(rankId, varRef)`.
+  QHash<int, QPair<int, QString>> m_varChildRequests; ///< Maps `request_seq` to `(rankId, parentExpr)`.
+  QHash<int, int> m_registersRequests;                ///< Maps `request_seq` to `rankId`.
+  QHash<int, int> m_memoryRequests;                   ///< Maps `request_seq` to `rankId`.
+  QHash<int, int> m_activeFrameIds;                   ///< Maps `rankId` to active stack `frameId`.
+  QHash<int, int> m_activeThreadIds;                  ///< Maps `rankId` to active 1-based DAP `threadId`.
+  QHash<int, QVector<StackFrameEntry>> m_rankFrames;  ///< Cached 64-frame call stack per rank.
+  QHash<int, QVector<ThreadEntry>> m_rankThreads;     ///< Cached thread descriptors per rank.
+  QHash<int, QPair<int, QString>> m_evaluateRequests; ///< Maps `request_seq` to `(rankId, expr)`.
+  QHash<int, int> m_replRequests;                     ///< Maps `request_seq` to REPL target `rankId`.
+  QHash<int, QPair<QString, QString>> m_dataBpInfoRequests; ///< Maps `request_seq` to `(expr, accessType)`.
+  QHash<QString, QPair<QString, QString>> m_activeDataBreakpoints; ///< Maps `expr` to `(dataId, accessType)`.
 
   /**
    * @struct HeatmapRequest
@@ -483,14 +484,14 @@ class DapCoordinator : public IBackendCoordinator {
     int rows = 0;   ///< Matrix row count.
     int cols = 0;   ///< Matrix column count.
   };
-  QMap<int, HeatmapRequest> m_heatmapRequests; ///< Maps `request_seq` to `HeatmapRequest`.
+  QHash<int, HeatmapRequest> m_heatmapRequests; ///< Maps `request_seq` to `HeatmapRequest`.
 
   int m_slurmJobId = -1;       ///< Active SLURM job ID parsed from target output, or `-1`.
   qint64 m_pendingAttachPid = 0; ///< Target local OS PID queued for DAP `attach` after `initialize`.
   bool m_isAttachedSession = false; ///< True when the active session attached to external OS process(es).
   QString m_currentBinaryPath; ///< Filesystem path of the target binary being debugged.
-  QMap<QString, QMap<int, QString>> m_breakpointConditions; ///< Optional conditional expressions per `(file, line)`.
-  QMap<int, PendingDapRequest> m_pendingRequests; ///< Pending outbound DAP requests keyed by `seq`.
+  QHash<QString, QHash<int, QString>> m_breakpointConditions; ///< Optional conditional expressions per `(file, line)`.
+  QHash<int, PendingDapRequest> m_pendingRequests; ///< Pending outbound DAP requests keyed by `seq`.
   QElapsedTimer m_requestClock;                   ///< Monotonic clock for per-request timeout deadlines.
   QTimer* m_requestTimeoutTimer = nullptr;        ///< Periodic sweep timer for expired outbound DAP requests.
   int m_requestTimeoutMs = 15000;                 ///< Default per-request DAP timeout (15,000 ms).

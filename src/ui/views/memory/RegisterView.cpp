@@ -34,7 +34,7 @@ namespace gridlock::ui {
  */
 QString RegisterView::x86RegisterNameForIndex(int idx) {
     // Lookup table for standard 64-bit general purpose and segment registers
-    static const QMap<int, QString> kRegNames = {
+    static const QHash<int, QString> kRegNames = {
         {0, QStringLiteral("rax")},    {1, QStringLiteral("rbx")},
         {2, QStringLiteral("rcx")},    {3, QStringLiteral("rdx")},
         {4, QStringLiteral("rsi")},    {5, QStringLiteral("rdi")},

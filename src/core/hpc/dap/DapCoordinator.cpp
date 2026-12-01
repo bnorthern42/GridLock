@@ -606,7 +606,7 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       m_state = SessionState::Paused;
       emit stateChanged(m_state);
       if (reason.contains(QStringLiteral("data"), Qt::CaseInsensitive) || reason.contains(QStringLiteral("watchpoint"), Qt::CaseInsensitive)) {
-        const QString expr = m_activeDataBreakpoints.isEmpty() ? QStringLiteral("watchpoint") : m_activeDataBreakpoints.firstKey();
+        const QString expr = m_activeDataBreakpoints.isEmpty() ? QStringLiteral("watchpoint") : m_activeDataBreakpoints.cbegin().key();
         emit watchpointHit(rankId, expr, QString(), body["description"].toString(body["text"].toString()));
       }
       emit executionStopped(rankId, reason);
