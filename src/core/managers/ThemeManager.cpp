@@ -6,6 +6,7 @@
 #include "ThemeManager.hpp"
 
 #include "../Version.hpp"
+#include "../../ui/style/WorkstationProxyStyle.hpp"
 #include "ConfigManager.hpp"
 #include "ThemePalettes.hpp"
 
@@ -35,6 +36,7 @@ ThemeManager::ThemeManager()
 ThemeManager::~ThemeManager() = default;
 
 void ThemeManager::initialize() {
+    gridlock::ui::WorkstationProxyStyle::ensureInstalled();
     loadPersistedTheme();
 }
 
@@ -55,6 +57,7 @@ void ThemeManager::applyTheme(const QString& themeName, bool persist) {
 
 void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist) {
     if (themeName.trimmed().isEmpty()) return;
+    gridlock::ui::WorkstationProxyStyle::ensureInstalled();
     m_activeThemeId = themeName.trimmed();
     m_darkMode = isDark && !isLightTheme(m_activeThemeId);
 
@@ -66,7 +69,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
     const QString svgThemeDir = acssDir + QStringLiteral("/qt_material/") + acssTheme;
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:v5 */\n").arg(uiFontFamily.trimmed()).arg(uiFontSize);
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:v8 */\n").arg(uiFontFamily.trimmed()).arg(uiFontSize);
 
     bool loadedFromDiskCache = false;
     if (QFileInfo::exists(qssCacheFile) && QFileInfo(qssCacheFile).size() > 0 && QDir(svgThemeDir).exists()) {

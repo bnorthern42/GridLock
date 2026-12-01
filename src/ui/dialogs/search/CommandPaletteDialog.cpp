@@ -692,7 +692,8 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Struct Layout & Cache-Line Inspector..."), QStringLiteral("Inspect DWARF struct offsets, padding holes, and 64-byte cache lines"), QString(), [mainWindow]() { mainWindow->openStructLayoutInspector(); }},
                           ActSpec{QStringLiteral("OpenMP Logical Region & Barrier Inspector"), QStringLiteral("Inspect OpenMP teams, thread IDs, barrier waits, and omp task backtraces"), QString(), [mainWindow]() { mainWindow->openOpenMpInspector(); }},
                           ActSpec{QStringLiteral("Signals & Catchpoints..."), QStringLiteral("Configure POSIX signals and C++/syscall catchpoints"), QStringLiteral("Ctrl+Alt+S"), [mainWindow]() { mainWindow->openSignalsAndCatchpoints(); }},
-                          ActSpec{QStringLiteral("Process Checkpoints..."), QStringLiteral("Create/restore copy-on-write fork checkpoints"), QStringLiteral("Ctrl+Alt+K"), [mainWindow]() { mainWindow->openProcessCheckpoints(); }}}) regAct(a.title, a.sub, a.badge, a.cb);
+                          ActSpec{QStringLiteral("Process Checkpoints..."), QStringLiteral("Create/restore copy-on-write fork checkpoints"), QStringLiteral("Ctrl+Alt+K"), [mainWindow]() { mainWindow->openProcessCheckpoints(); }},
+                          ActSpec{QStringLiteral("Tools: UI Control Showcase"), QStringLiteral("Inspect workstation checkboxes, radio buttons, inputs, and themes"), QString(), [mainWindow]() { mainWindow->openUiControlShowcase(); }}}) regAct(a.title, a.sub, a.badge, a.cb);
 
     m_activeWorkspaceRoot = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         mainWindow->activeWorkspaceDirectory(), mainWindow->projectExplorerWidget() ? mainWindow->projectExplorerWidget()->rootPath() : QString());

@@ -602,8 +602,7 @@ void ConditionalBreakpointDialog::reloadStyle() {
     setStyleSheet(QStringLiteral(
         "QLabel { color: %1; background: transparent; font-size: 8.5pt; }\n"
         "QLabel#breakpointPopoverTitle { color: %2; font-size: 9pt; font-weight: 700; }\n"
-        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: 8.5pt; spacing: 5px; }\n"
-        "QCheckBox::indicator, QRadioButton::indicator { width: 13px; height: 13px; }\n"
+        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: 8.5pt; spacing: 8px; padding: 2px 0px; }\n"
         "QLineEdit, QSpinBox { background: %3; color: %1; border: 1px solid %4; "
         "border-radius: 4px; padding: 1px 6px; min-height: 24px; "
         "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }\n"

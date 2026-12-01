@@ -1,0 +1,245 @@
+/**
+ * @file WorkstationProxyStyle.cpp
+ * @brief Implementation of HiDPI vector QCheckBox and QRadioButton indicator painting.
+ */
+
+#include "WorkstationProxyStyle.hpp"
+
+#include "../../core/managers/ThemeManager.hpp"
+
+#include <algorithm>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPointer>
+#include <QRadioButton>
+#include <QStyleFactory>
+#include <QStyleOption>
+#include <QWidget>
+
+namespace gridlock::ui {
+
+namespace {
+
+constexpr int kIndicatorBoxExtent = 19;  // 15px visual indicator + 2px focus-ring margin per side.
+constexpr qreal kVisualIndicatorSize = 15.0;
+constexpr qreal kCheckBoxCornerRadius = 3.5;
+constexpr qreal kRadioInnerDotSize = 6.0;
+constexpr int kLabelGapPx = 8;
+
+QColor blendColors(const QColor &a, const QColor &b, qreal t) {
+  const qreal clamped = std::clamp(t, 0.0, 1.0);
+  return QColor::fromRgbF(
+      a.redF() * (1.0 - clamped) + b.redF() * clamped,
+      a.greenF() * (1.0 - clamped) + b.greenF() * clamped,
+      a.blueF() * (1.0 - clamped) + b.blueF() * clamped,
+      a.alphaF() * (1.0 - clamped) + b.alphaF() * clamped);
+}
+
+QRectF centeredIndicatorRect(const QRect &bounds) {
+  const qreal cx = bounds.x() + bounds.width() * 0.5;
+  const qreal cy = bounds.y() + bounds.height() * 0.5;
+  return QRectF(cx - kVisualIndicatorSize * 0.5,
+                cy - kVisualIndicatorSize * 0.5,
+                kVisualIndicatorSize,
+                kVisualIndicatorSize);
+}
+
+void drawCheckBoxVectorIndicator(const QStyleOption *option,
+                                 QPainter *painter,
+                                 const QWidget *widget) {
+  if (!option || !painter) return;
+  const auto pal = core::managers::ThemeManager::activePalette();
+
+  const bool enabled = (option->state & QStyle::State_Enabled);
+  const bool hovered = enabled && ((option->state & QStyle::State_MouseOver) ||
+                                   (widget && (widget->underMouse() || widget->property("gl_force_hover").toBool())));
+  const bool focused = enabled && ((option->state & QStyle::State_HasFocus) ||
+                                   (widget && (widget->hasFocus() || widget->property("gl_force_focus").toBool())));
+  const bool pressed = enabled && (option->state & QStyle::State_Sunken);
+  const bool checked = (option->state & QStyle::State_On);
+  const bool indeterminate = (option->state & QStyle::State_NoChange);
+
+  const QColor accent(pal.accentHex);
+  const QColor baseBorder = pal.isDark ? QColor(pal.borderHex).lighter(155)
+                                       : QColor(pal.borderHex).darker(118);
+  const QColor hoverBorder = blendColors(baseBorder, accent, 0.52);
+  const QColor uncheckedBg = pressed ? QColor(pal.hoverHex) : QColor(pal.inputHex);
+  const QColor glyphColor(pal.contrastTextFor(pal.accentHex));
+
+  painter->save();
+  painter->setRenderHint(QPainter::Antialiasing, true);
+  if (!enabled) painter->setOpacity(0.5);
+
+  const QRectF box = centeredIndicatorRect(option->rect);
+
+  if (focused) {
+    QColor ringCol = accent;
+    ringCol.setAlpha(pal.isDark ? 195 : 175);
+    QPen focusPen(ringCol, 2.0);
+    painter->setPen(focusPen);
+    painter->setBrush(Qt::NoBrush);
+    painter->drawRoundedRect(box.adjusted(-2.0, -2.0, 2.0, 2.0),
+                             kCheckBoxCornerRadius + 1.8,
+                             kCheckBoxCornerRadius + 1.8);
+  }
+
+  if (checked || indeterminate) {
+    const QColor fillCol = !enabled ? blendColors(QColor(pal.disabledBgHex), accent, 0.55)
+                                    : (pressed ? accent.darker(110) : (hovered ? accent.lighter(108) : accent));
+    painter->setPen(QPen(fillCol, 1.0));
+    painter->setBrush(fillCol);
+    painter->drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5),
+                             kCheckBoxCornerRadius,
+                             kCheckBoxCornerRadius);
+
+    QPen markPen(glyphColor, 1.95, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    painter->setPen(markPen);
+    painter->setBrush(Qt::NoBrush);
+    if (indeterminate) {
+      const qreal y = box.center().y();
+      painter->drawLine(QPointF(box.left() + 3.8, y), QPointF(box.right() - 3.8, y));
+    } else {
+      QPainterPath checkPath;
+      checkPath.moveTo(box.left() + 3.5, box.center().y() + 0.3);
+      checkPath.lineTo(box.left() + 6.3, box.bottom() - 3.7);
+      checkPath.lineTo(box.right() - 3.3, box.top() + 4.0);
+      painter->drawPath(checkPath);
+    }
+  } else {
+    const QColor fillCol = enabled ? uncheckedBg : QColor(pal.disabledBgHex);
+    const QColor borderCol = hovered ? hoverBorder : baseBorder;
+    painter->setPen(QPen(borderCol, 1.25));
+    painter->setBrush(fillCol);
+    painter->drawRoundedRect(box.adjusted(0.6, 0.6, -0.6, -0.6),
+                             kCheckBoxCornerRadius,
+                             kCheckBoxCornerRadius);
+  }
+
+  painter->restore();
+}
+
+void drawRadioVectorIndicator(const QStyleOption *option,
+                              QPainter *painter,
+                              const QWidget *widget) {
+  if (!option || !painter) return;
+  const auto pal = core::managers::ThemeManager::activePalette();
+
+  const bool enabled = (option->state & QStyle::State_Enabled);
+  const bool hovered = enabled && ((option->state & QStyle::State_MouseOver) ||
+                                   (widget && (widget->underMouse() || widget->property("gl_force_hover").toBool())));
+  const bool focused = enabled && ((option->state & QStyle::State_HasFocus) ||
+                                   (widget && (widget->hasFocus() || widget->property("gl_force_focus").toBool())));
+  const bool pressed = enabled && (option->state & QStyle::State_Sunken);
+  const bool checked = (option->state & QStyle::State_On);
+
+  const QColor accent(pal.accentHex);
+  const QColor baseBorder = pal.isDark ? QColor(pal.borderHex).lighter(155)
+                                       : QColor(pal.borderHex).darker(118);
+  const QColor hoverBorder = blendColors(baseBorder, accent, 0.52);
+  const QColor uncheckedBg = pressed ? QColor(pal.hoverHex) : QColor(pal.inputHex);
+  const QColor glyphColor(pal.contrastTextFor(pal.accentHex));
+
+  painter->save();
+  painter->setRenderHint(QPainter::Antialiasing, true);
+  if (!enabled) painter->setOpacity(0.5);
+
+  const QRectF box = centeredIndicatorRect(option->rect);
+
+  if (focused) {
+    QColor ringCol = accent;
+    ringCol.setAlpha(pal.isDark ? 195 : 175);
+    painter->setPen(QPen(ringCol, 2.0));
+    painter->setBrush(Qt::NoBrush);
+    painter->drawEllipse(box.adjusted(-2.0, -2.0, 2.0, 2.0));
+  }
+
+  if (checked) {
+    const QColor fillCol = !enabled ? blendColors(QColor(pal.disabledBgHex), accent, 0.55)
+                                    : (pressed ? accent.darker(110) : (hovered ? accent.lighter(108) : accent));
+    painter->setPen(QPen(fillCol, 1.0));
+    painter->setBrush(fillCol);
+    painter->drawEllipse(box.adjusted(0.5, 0.5, -0.5, -0.5));
+
+    const QPointF c = box.center();
+    const QRectF dot(c.x() - kRadioInnerDotSize * 0.5,
+                     c.y() - kRadioInnerDotSize * 0.5,
+                     kRadioInnerDotSize,
+                     kRadioInnerDotSize);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(glyphColor);
+    painter->drawEllipse(dot);
+  } else {
+    const QColor fillCol = enabled ? uncheckedBg : QColor(pal.disabledBgHex);
+    const QColor borderCol = hovered ? hoverBorder : baseBorder;
+    painter->setPen(QPen(borderCol, 1.25));
+    painter->setBrush(fillCol);
+    painter->drawEllipse(box.adjusted(0.6, 0.6, -0.6, -0.6));
+  }
+
+  painter->restore();
+}
+
+}  // namespace
+
+namespace {
+QPointer<WorkstationProxyStyle> g_activeProxyStyle;
+}  // namespace
+
+WorkstationProxyStyle::WorkstationProxyStyle(QStyle *baseStyle)
+    : QProxyStyle(baseStyle ? baseStyle : QStyleFactory::create(QStringLiteral("Fusion"))) {}
+
+void WorkstationProxyStyle::ensureInstalled() {
+  if (!qApp || !g_activeProxyStyle.isNull()) return;
+  auto *proxy = new WorkstationProxyStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+  g_activeProxyStyle = proxy;
+  qApp->setStyle(proxy);
+}
+
+bool WorkstationProxyStyle::isInstalled() {
+  return qApp != nullptr && !g_activeProxyStyle.isNull();
+}
+
+int WorkstationProxyStyle::pixelMetric(PixelMetric metric,
+                                       const QStyleOption *option,
+                                       const QWidget *widget) const {
+  switch (metric) {
+    case PM_IndicatorWidth:
+    case PM_IndicatorHeight:
+    case PM_ExclusiveIndicatorWidth:
+    case PM_ExclusiveIndicatorHeight:
+      return kIndicatorBoxExtent;
+    case PM_CheckBoxLabelSpacing:
+    case PM_RadioButtonLabelSpacing:
+      return kLabelGapPx;
+    default:
+      return QProxyStyle::pixelMetric(metric, option, widget);
+  }
+}
+
+void WorkstationProxyStyle::drawPrimitive(PrimitiveElement element,
+                                          const QStyleOption *option,
+                                          QPainter *painter,
+                                          const QWidget *widget) const {
+  switch (element) {
+    case PE_IndicatorCheckBox:
+    case PE_IndicatorItemViewItemCheck:
+      drawCheckBoxVectorIndicator(option, painter, widget);
+      return;
+    case PE_IndicatorRadioButton:
+      drawRadioVectorIndicator(option, painter, widget);
+      return;
+    case PE_FrameFocusRect:
+      if (qobject_cast<const QCheckBox *>(widget) || qobject_cast<const QRadioButton *>(widget)) {
+        return;
+      }
+      break;
+    default:
+      break;
+  }
+  QProxyStyle::drawPrimitive(element, option, painter, widget);
+}
+
+}  // namespace gridlock::ui

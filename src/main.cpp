@@ -46,6 +46,7 @@
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/utils/CliParser.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/dialogs/project/UiShowcaseDialog.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
 
 namespace {
@@ -269,8 +270,22 @@ int main(int argc, char* argv[]) {
                                      parser.coreFilePath(), parser.sessionName());
   }
 
-  // If --snapshot <file> was specified, render and save the workspace PNG immediately and exit cleanly.
+  // If --ui-showcase was passed with --snapshot <file>, capture UiShowcaseDialog directly and exit.
   const QString snapshotPath = parser.snapshotFilePath();
+  if (parser.isUiShowcase() && !snapshotPath.isEmpty()) {
+    if (splash) { splash->finish(&window); splash->deleteLater(); splash = nullptr; }
+    gridlock::ui::UiShowcaseDialog showcase;
+    showcase.resize(1200, 820);
+    showcase.show();
+    app.processEvents();
+    QDir().mkpath(QFileInfo(snapshotPath).absolutePath());
+    const bool ok = showcase.grab().save(snapshotPath);
+    showcase.close();
+    window.close();
+    return ok ? 0 : 1;
+  }
+
+  // If --snapshot <file> was specified, render and save the workspace PNG immediately and exit cleanly.
   if (!snapshotPath.isEmpty()) {
     if (splash) {
       splash->finish(&window);
@@ -310,7 +325,14 @@ int main(int argc, char* argv[]) {
     splash = nullptr;
   }
 
-  // In automated test mode, launch either a compiled ELF binary or compile a C/C++ source target.
+  if (parser.isUiShowcase()) {
+    window.openUiControlShowcase();
+    if (parser.isHeadless() || QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+      app.processEvents();
+      window.close();
+      return 0;
+    }
+  }
   if (parser.isTestMode()) {
     if (!parser.programArgs().isEmpty()) {
       window.applyCliLaunchOptions(QString(), parser.programArgs());

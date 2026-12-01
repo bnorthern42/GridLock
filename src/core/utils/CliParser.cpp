@@ -54,6 +54,7 @@ void preprocessCliArgs(const QStringList& args, QStringList* outBefore,
 CliParser::CliParser()
     : m_testModeOption("test-mode", "Run interactive visual simulation tests")
     , m_tutorialModeOption("tutorial-mode", "Launch the GridLock interactive tutorial suite")
+    , m_uiShowcaseOption("ui-showcase", "Open the UI Control Showcase inspection dialog")
     , m_verboseOption("verbose", "Enable verbose debug output")
     , m_headlessOption("headless", "Run using the offscreen platform without mapping a visible desktop window")
     , m_snapshotOption("snapshot", "Render the main window workspace and save a PNG snapshot to <file>, then exit.", "file")
@@ -76,8 +77,10 @@ CliParser::CliParser()
     m_parser.addPositionalArgument("target", "Target binary, source file, or workspace directory", "[target] [--|--args <program_args...>]");
 
     // Register all boolean and value-taking CLI options.
+    m_uiShowcaseOption.setFlags(QCommandLineOption::HiddenFromHelp);
     m_parser.addOption(m_testModeOption);
     m_parser.addOption(m_tutorialModeOption);
+    m_parser.addOption(m_uiShowcaseOption);
     m_parser.addOption(m_verboseOption);
     m_parser.addOption(m_headlessOption);
     m_parser.addOption(m_snapshotOption);
@@ -121,6 +124,7 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs, b
     m_options.programArgs = hadArgSeparator ? explicitProgramArgs
                                             : (posArgs.size() > 1 ? posArgs.mid(1) : QStringList{});
     m_options.tutorialMode = isTutorialMode();
+    m_options.uiShowcase = isUiShowcase();
     m_options.testMode = isTestMode();
     m_options.verbose = isVerbose();
     m_options.headless = isHeadless();
@@ -213,6 +217,8 @@ bool CliParser::isTestMode() const { return m_parser.isSet(m_testModeOption); }
 bool CliParser::isVerbose() const { return m_parser.isSet(m_verboseOption); }
 
 /** @brief Returns `true` if `--headless`, `--snapshot`, or `--verify-plugin` was passed. */
+bool CliParser::isUiShowcase() const { return m_parser.isSet(m_uiShowcaseOption); }
+
 bool CliParser::isHeadless() const {
     return m_parser.isSet(m_headlessOption) || m_parser.isSet(m_snapshotOption) ||
            m_parser.isSet(m_verifyPluginOption);

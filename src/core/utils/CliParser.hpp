@@ -29,6 +29,7 @@ struct CliOptions {
     QString targetPath;       ///< Positional binary, source file, or workspace directory path.
     QStringList programArgs;  ///< Trailing inferior arguments captured after `--` or `--args`.
     bool tutorialMode = false;///< True when `--tutorial-mode` is set.
+    bool uiShowcase = false;  ///< True when `--ui-showcase` is set.
     bool testMode = false;    ///< True when `--test-mode` is set.
     bool verbose = false;     ///< True when `--verbose` is set.
     bool headless = false;    ///< True when `--headless`, `--snapshot`, or `--verify-plugin` is set.
@@ -69,6 +70,9 @@ public:
 
     /** @brief Returns true if --tutorial-mode was passed on the command line. */
     bool isTutorialMode() const;
+
+    /** @brief Returns true if --ui-showcase was passed on the command line. */
+    bool isUiShowcase() const;
 
     /** @brief Returns true if --test-mode was passed on the command line. */
     bool isTestMode() const;
@@ -138,6 +142,7 @@ private:
     QCommandLineParser m_parser;
     QCommandLineOption m_testModeOption;
     QCommandLineOption m_tutorialModeOption;
+    QCommandLineOption m_uiShowcaseOption;
     QCommandLineOption m_verboseOption;
     QCommandLineOption m_headlessOption;
     QCommandLineOption m_snapshotOption;

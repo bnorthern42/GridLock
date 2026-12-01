@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QColor>
 #include <QPalette>
+#include <QRegularExpression>
 
 namespace gridlock::core::managers {
 
@@ -38,7 +39,7 @@ QString getHighContrastLightQssOverlay() {
         "QTabBar::tab:selected { background: #ffffff; color: #1f2328; border-bottom: 2px solid #0969da; }\n"
         "QPushButton, QToolButton, QToolBar QToolButton {\n"
         "    height: 22px; min-height: 20px; max-height: 24px; padding: 1px 8px;\n"
-        "    background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 3px;\n"
+        "    background-color: #f6f8fa; border: 1px solid #d0d7de; border-radius: 3px;\n"
         "    color: #1f2328; font-size: 9pt; font-weight: 600;\n"
         "}\n"
         "QToolButton[popupMode=\"1\"], QToolBar QToolButton[popupMode=\"1\"] { padding-right: 22px; }\n"
@@ -46,14 +47,20 @@ QString getHighContrastLightQssOverlay() {
         "QToolButton::menu-arrow, QToolBar QToolButton::menu-arrow { width: 10px; height: 10px; }\n"
         "QToolButton[popupMode=\"2\"], QToolBar QToolButton[popupMode=\"2\"] { padding-right: 20px; }\n"
         "QToolButton::menu-indicator, QToolBar QToolButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: center right; right: 6px; }\n"
-        "QPushButton:hover:enabled, QToolButton:hover { background: #eaeef2; border: 1px solid #0969da; color: #0969da; }\n"
-        "QToolButton:checked, QToolBar QToolButton:checked { background: #dafbe1; color: #1a7f37; border: 1px solid #2ea043; font-weight: 600; }\n"
-        "QPushButton:focus, QToolButton:focus, QCheckBox:focus, QRadioButton:focus { outline: none; border: 1.5px solid #0969da; }\n"
+        "QPushButton:hover:enabled, QToolButton:hover { background-color: #eaeef2; border: 1px solid #0969da; color: #0969da; }\n"
+        "QToolButton:checked, QToolBar QToolButton:checked { background-color: #dafbe1; color: #1a7f37; border: 1px solid #2ea043; font-weight: 600; }\n"
+        "QPushButton:focus, QToolButton:focus { outline: none; border: 1.5px solid #0969da; }\n"
+        "QCheckBox, QRadioButton { background: transparent; border: none; outline: none; spacing: 8px; padding: 3px 0px; color: #1f2328; font-size: 9pt; }\n"
+        "QCheckBox:disabled, QRadioButton:disabled { color: #8c959f; }\n"
+        "QCheckBox:focus, QRadioButton:focus { outline: none; border: none; }\n"
         "QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border: 1.5px solid #0969da; }\n"
         "QPushButton:disabled, QToolButton:disabled { background: #f6f8fa; color: #8c959f; border: 1px solid #d8dee4; }\n"
         "QLineEdit, QSpinBox, QComboBox, #toolbarTargetSelector, #cutterSeekBar, #symbolFilterEdit, #stringFilterEdit, #watchExpressionInput {\n"
         "    height: 24px; min-height: 22px; max-height: 26px; padding: 0px 6px;\n"
-        "    background: #ffffff; border: 1px solid #d0d7de; border-radius: 3px; color: #1f2328; font-size: 9pt; font-weight: 500; font-style: normal;\n"
+        "    background-color: #ffffff; border: 1px solid #d0d7de; border-radius: 3px; color: #1f2328; font-size: 9pt; font-weight: 500; font-style: normal;\n"
+        "}\n"
+        "QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled {\n"
+        "    background-color: #eaeef2; border: 1px solid #d0d7de; color: #8c959f;\n"
         "}\n"
         "QSpinBox { padding-left: 6px; padding-right: 18px; }\n"
         "QSpinBox::up-button, QSpinBox::down-button { width: 16px; margin-right: 1px; }\n"
@@ -200,9 +207,15 @@ QString getHighDensityQssOverlay(bool isDark) {
         "QToolButton:checked, QToolBar QToolButton:checked {\n"
         "    background-color: #19362b; color: #4ec9b0; border: 1px solid #2ea043; font-weight: 600;\n"
         "}\n"
-        "QPushButton:focus, QToolButton:focus, QCheckBox:focus, QRadioButton:focus {\n"
+        "QPushButton:focus, QToolButton:focus {\n"
         "    outline: none; border: 1.5px solid #528bff;\n"
         "}\n"
+        "QCheckBox, QRadioButton {\n"
+        "    background: transparent; border: none; outline: none;\n"
+        "    spacing: 8px; padding: 3px 0px; color: #d7dae0; font-size: 9pt;\n"
+        "}\n"
+        "QCheckBox:disabled, QRadioButton:disabled { color: #5c6370; }\n"
+        "QCheckBox:focus, QRadioButton:focus { outline: none; border: none; }\n"
         "QToolButton:disabled, QToolBar QToolButton:disabled {\n"
         "    background-color: #14161b; border: 1px solid #1e2128; color: #454c59;\n"
         "}\n"
@@ -368,6 +381,20 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {
         sanitizedBase.replace(QStringLiteral("font-size: %1px").arg(subPx), QStringLiteral("font-size: 9pt"), Qt::CaseInsensitive);
     }
+    // Strip qt_material's SVG QCheckBox/QRadioButton/QGroupBox indicator rules and 30px height bloat
+    // so WorkstationProxyStyle paints crisp HiDPI vector indicators across all themes and -Dsvg=disabled builds.
+    static const QRegularExpression kStripCheckRadioHeightRe(
+        QStringLiteral("(QRadioButton,\\s*QCheckBox\\s*\\{[^}]*?)height:\\s*30px;"));
+    sanitizedBase.replace(kStripCheckRadioHeightRe, QStringLiteral("\\1"));
+    static const QRegularExpression kStripIndicatorListRe(
+        QStringLiteral("QMenu::indicator,\\s*QListView::indicator,\\s*QTableWidget::indicator,\\s*QRadioButton::indicator,\\s*QCheckBox::indicator"));
+    sanitizedBase.replace(kStripIndicatorListRe, QStringLiteral("QMenu::indicator"));
+    static const QRegularExpression kStripGroupIndicatorSizeRe(
+        QStringLiteral("QGroupBox::indicator\\s*\\{[^}]*\\}"));
+    sanitizedBase.remove(kStripGroupIndicatorSizeRe);
+    static const QRegularExpression kStripSvgIndicatorBlocksRe(
+        QStringLiteral("(?:QCheckBox|QRadioButton|QGroupBox|QTableView|QListView)::indicator[^{]*\\{[^}]*\\}"));
+    sanitizedBase.remove(kStripSvgIndicatorBlocksRe);
     return sanitizedBase + overlay;
 }
 

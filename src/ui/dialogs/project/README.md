@@ -11,6 +11,8 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, target binar
   - Configures executable binary path, runtime arguments, MPI rank count, and working directory persisted to `.gridlock/settings.toml`.
 - `AboutDialog.hpp`, `AboutDialog.cpp`:
   - Displays runtime/compile-time Qt and C++ toolchain metadata, windowing platform, and one-click `Copy System Info`.
+- `UiShowcaseDialog.hpp`, `UiShowcaseDialog.cpp`:
+  - Hidden UI Control Showcase (`--ui-showcase` / Command Palette `Tools: UI Control Showcase`) rendering checkboxes, radio buttons, buttons, inputs, tabs, and group boxes side-by-side with a live theme switcher.
 - `ProjectDialogStyle.hpp`:
   - Shared `ThemeManager`-routed QSS helper for compact project dialogs.
 

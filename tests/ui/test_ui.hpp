@@ -315,5 +315,8 @@ private slots:
 
     /** @brief Verifies OpenMpInspectorWidget region/team/task/barrier rendering and CallStackDockWidget OpenMP runtime frame collapsing. */
     void testOpenMpInspectorAndCallStackCollapsing();
+
+    /** @brief Verifies WorkstationProxyStyle vector indicators, --ui-showcase, and captures 1200x820 dark/light control screenshots. */
+    void testWorkstationProxyStyleAndUiShowcaseCapture();
 };
 

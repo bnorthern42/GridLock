@@ -73,6 +73,7 @@ class ExpressionEvaluatorWidget;
 class MpiDiagnosticsWidget;
 class OpenMpInspectorWidget;
 class ArrayPlotDialog;
+class UiShowcaseDialog;
 class CheckpointDialog;
 class CommandPaletteDialog;
 class PointerGraphDialog;

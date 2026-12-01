@@ -40,6 +40,7 @@
 #include "../dialogs/calculator/ProgrammerCalculatorDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/memory/StructLayoutDialog.hpp"
+#include "../dialogs/project/UiShowcaseDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -219,6 +220,17 @@ void MainWindow::openStructLayoutInspector(const QString& initialStruct) {
     m_structLayoutDialog->show();
     m_structLayoutDialog->raise();
     m_structLayoutDialog->activateWindow();
+}
+
+/** @brief Opens and focuses the hidden UI Control Showcase dialog. */
+void MainWindow::openUiControlShowcase() {
+    if (!m_uiShowcaseDialog) {
+        m_uiShowcaseDialog = new UiShowcaseDialog(this);
+    }
+    m_uiShowcaseDialog->reloadStyle();
+    m_uiShowcaseDialog->show();
+    m_uiShowcaseDialog->raise();
+    m_uiShowcaseDialog->activateWindow();
 }
 
 /** @brief Saves current session breakpoints, watch variables, and active ranks to TOML. */

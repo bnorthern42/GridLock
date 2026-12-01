@@ -133,7 +133,8 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   drawerLayout->addLayout(advForm);
 
   auto *chkGrid = new QGridLayout();
-  chkGrid->setSpacing(6);
+  chkGrid->setHorizontalSpacing(14);
+  chkGrid->setVerticalSpacing(4);
   m_bindToCoreCheck = new QCheckBox(tr("Bind to Core (--bind-to core)"), m_advancedMpiDrawer);
   m_mapByNodeCheck = new QCheckBox(tr("Map by Node (--map-by node)"), m_advancedMpiDrawer);
   m_useHwThreadsCheck = new QCheckBox(tr("Use Hardware Threads (--use-hwthread-cpus)"), m_advancedMpiDrawer);
@@ -296,6 +297,10 @@ void ProjectWizard::reloadStyle() {
           "QGroupBox::title { "
           "  subcontrol-origin: margin; subcontrol-position: top left; padding: 0px 6px; color: %7; "
           "}"
+          "QCheckBox, QRadioButton { "
+          "  background: transparent; border: none; color: %2; font-size: 9pt; spacing: 8px; padding: 3px 0px; "
+          "}"
+          "QCheckBox:disabled, QRadioButton:disabled { color: %12; }"
           "QLineEdit, QSpinBox, QComboBox, QPlainTextEdit#wizardFilesPreviewEdit { "
           "  background: %10; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-size: 9pt; "
           "}"

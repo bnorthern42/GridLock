@@ -663,6 +663,11 @@ void MainWindow::setupMenu() {
     cleanShmAction->setObjectName(QStringLiteral("actionCleanHpcShmRemnants"));
     connect(cleanShmAction, &QAction::triggered, this, [this]() { (void)cleanHpcFabricRemnants(); });
 
+    QAction* uiShowcaseAct = toolsMenu->addAction(tr("UI Control Showcase"));
+    uiShowcaseAct->setObjectName(QStringLiteral("ui.control_showcase"));
+    uiShowcaseAct->setVisible(false);
+    connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
+
     // Construct Help menu with About dialog and attribution metadata.
     QMenu* helpMenu = menuBar->addMenu("&Help");
     QAction* aboutAction = helpMenu->addAction("About GridLock");

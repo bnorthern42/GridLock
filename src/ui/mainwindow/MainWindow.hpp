@@ -427,6 +427,8 @@ public slots:
     void openProgrammerCalculatorWithText(const QString& text);
     /** @brief Opens or raises the DWARF Struct Layout & Cache-Line Inspector dialog. */
     void openStructLayoutInspector(const QString& initialStruct = QString());
+    /** @brief Opens or raises the hidden UI Control Showcase inspection dialog. */
+    void openUiControlShowcase();
     /** @brief Activates the bottom OpenMP Logical Region, Task, and Barrier Inspector tab. */
     void openOpenMpInspector();
     /** @brief Opens or raises the Signal Disposition Matrix & Catchpoints dialog (Ctrl+Alt+S). */
@@ -574,6 +576,7 @@ private:
     CommandPaletteDialog* m_commandPaletteDialog = nullptr;
     ProgrammerCalculatorDialog* m_programmerCalculatorDialog = nullptr;
     StructLayoutDialog* m_structLayoutDialog = nullptr;
+    UiShowcaseDialog* m_uiShowcaseDialog = nullptr;
     SignalCatchpointDialog* m_signalCatchpointDialog = nullptr;
     CheckpointDialog* m_checkpointDialog = nullptr;
     qint64 m_lastBareShiftReleaseMs = 0;
