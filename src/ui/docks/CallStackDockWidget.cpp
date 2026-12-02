@@ -59,8 +59,8 @@ void CallStackDockWidget::setupUi() {
   m_headerBar->setFixedHeight(26);
 
   auto* headerLayout = new QHBoxLayout(m_headerBar);
-  headerLayout->setContentsMargins(4, 1, 4, 1);
-  headerLayout->setSpacing(4);
+  headerLayout->setContentsMargins(3, 1, 3, 1);
+  headerLayout->setSpacing(3);
 
   m_threadCombo = new QComboBox(m_headerBar);
   m_threadCombo->setObjectName(QStringLiteral("threadSelectorCombo"));
@@ -68,8 +68,8 @@ void CallStackDockWidget::setupUi() {
   m_threadCombo->setAccessibleName(tr("Thread"));
   m_threadCombo->setFixedHeight(22);
   m_threadCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  m_threadCombo->setMinimumContentsLength(5);
-  m_threadCombo->setMinimumWidth(48);
+  m_threadCombo->setMinimumContentsLength(4);
+  m_threadCombo->setMinimumWidth(40);
   m_threadCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   m_threadCombo->addItem(QStringLiteral("Thread #1 [idle]"), 1);
 
@@ -449,38 +449,39 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
 void CallStackDockWidget::reloadStyle() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
 
-  // Style header bar, thread combobox, call-stack table, and section headers with proportional UI sans >= 9pt.
+  // Style header bar, thread combobox, call-stack table, and section headers at the unified UI font scale.
   setStyleSheet(QStringLiteral(
       "#callStackHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %8; } "
-      "#callStackHeaderBar QLabel { color: %3; font-family: %8; font-size: 9pt; font-weight: 600; background: transparent; } "
+      "#callStackHeaderBar QLabel { color: %3; font-family: %8; font-size: %9pt; font-weight: 600; background: transparent; } "
       "QComboBox#threadSelectorCombo { background-color: %4; color: %3; border: 1px solid %2; "
-      "border-radius: 3px; padding: 0px 6px; min-height: 20px; max-height: 22px; font-family: %8; font-size: 9pt; } "
+      "border-radius: 3px; padding: 0px 5px; min-height: 20px; max-height: 22px; font-family: %8; font-size: %9pt; } "
       "QComboBox#threadSelectorCombo:focus { border: 1px solid %5; } "
       "QTableWidget#callStackTable, QTreeWidget#mergedCallStackTree { background-color: %4; alternate-background-color: %6; "
-      "color: %3; gridline-color: %2; border: none; font-family: %8; font-size: 9.5pt; } "
+      "color: %3; gridline-color: %2; border: none; font-family: %8; font-size: %9pt; } "
       "QTableWidget#callStackTable::item:selected, QTreeWidget#mergedCallStackTree::item:selected { background-color: %5; color: %7; } "
       "QToolButton#callStackModeSingleBtn, QToolButton#callStackModeMergedBtn { background-color: %4; color: %3; "
-      "border: 1px solid %2; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: 9pt; font-weight: 600; text-transform: none; } "
+      "border: 1px solid %2; border-radius: 3px; padding: 2px 5px; font-family: %8; font-size: %9pt; font-weight: 600; text-transform: none; } "
       "QToolButton#callStackModeSingleBtn:checked, QToolButton#callStackModeMergedBtn:checked { background-color: %5; color: %7; border-color: %5; } "
-      "QCheckBox#callStackGroupSymbolCheck, QCheckBox#callStackCollapseOmpCheck { color: %3; font-family: %8; font-size: 9pt; padding: 0px 2px; background: transparent; } "
+      "QCheckBox#callStackGroupSymbolCheck, QCheckBox#callStackCollapseOmpCheck { color: %3; font-family: %8; font-size: %9pt; spacing: 4px; padding: 0px 2px; background: transparent; } "
       "QHeaderView::section { background-color: %1; color: %3; border: none; "
       "border-right: 1px solid %2; border-bottom: 1px solid %2; padding: 3px 6px; "
-      "font-family: %8; font-size: 9pt; font-weight: 600; }")
+      "font-family: %8; font-size: %9pt; font-weight: 600; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
-           pal.altRowHex, pal.accentTextHex, uiStack));
+           pal.altRowHex, pal.accentTextHex, uiStack, uiPtStr));
 
   for (QToolButton* btn : {m_singleModeBtn, m_mergedModeBtn}) {
     if (!btn) continue;
     btn->ensurePolished();
-    const int minW = btn->fontMetrics().horizontalAdvance(btn->text()) + 14;
+    const int minW = std::max(btn->sizeHint().width(), btn->fontMetrics().horizontalAdvance(btn->text()) + 12);
     btn->setMinimumWidth(minW);
     btn->setFixedWidth(minW);
   }
   for (QCheckBox* chk : {m_collapseOmpCheck, m_groupSymbolCheck}) {
     if (!chk) continue;
     chk->ensurePolished();
-    const int minW = chk->fontMetrics().horizontalAdvance(chk->text()) + 24;
+    const int minW = std::max(chk->sizeHint().width() + 2, chk->fontMetrics().horizontalAdvance(chk->text()) + 26);
     chk->setMinimumWidth(minW);
     chk->setFixedWidth(minW);
   }

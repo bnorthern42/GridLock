@@ -110,6 +110,7 @@ void MainWindow::setupCallStackDock() {
     tb->setElideMode(Qt::ElideNone);
     tb->setExpanding(false);
   }
+  syncDockHeaderVisibility();
 }
 
 /**
@@ -210,69 +211,7 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
     tb->setElideMode(Qt::ElideNone);
     tb->setExpanding(false);
   }
-}
-
-/**
- * @brief Creates and mounts a custom title bar widget on the specified dock widget.
- * @param dock Pointer to the target dock widget.
- * @param titleText Header display title string.
- * @return Constructed custom title bar header widget.
- */
-QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleText) {
-  if (!dock) return nullptr;
-  auto* header = new QWidget(dock);
-  header->setObjectName(QStringLiteral("customDockHeader"));
-  header->setProperty("associatedDock", QVariant::fromValue(static_cast<void*>(dock)));
-  header->setFixedHeight(26);
-  header->setMinimumWidth(0);
-
-  const auto& tm = gridlock::core::ThemeManager::instance();
-  const auto pal = tm.paletteForTheme(tm.activeThemeId());
-  header->setStyleSheet(QStringLiteral(
-      "#customDockHeader { background: %1; border-bottom: 1px solid %2; } "
-      "#customDockHeader QLabel { color: %3; font-size: 9pt; font-weight: 700; padding-left: 4px; } "
-      "#dockFloatBtn, #dockCloseBtn { background: transparent; color: %3; border: none; font-size: 9pt; "
-      "font-weight: 700; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; padding: 0px; } "
-      "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; }")
-      .arg(pal.headerHex, pal.borderHex, pal.textHex));
-
-  auto* hLayout = new QHBoxLayout(header);
-  hLayout->setContentsMargins(4, 2, 2, 2);
-  hLayout->setSpacing(2);
-
-  auto* titleLabel = new QLabel(titleText, header);
-  titleLabel->setMinimumWidth(0);
-  titleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  // Make the title label transparent to mouse events and install the event filter so
-  // clicking/dragging the text label itself triggers header drag and double-click float.
-  titleLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-  titleLabel->installEventFilter(this);
-  hLayout->addWidget(titleLabel, 1);
-
-  auto* floatBtn = new QToolButton(header);
-  floatBtn->setObjectName(QStringLiteral("dockFloatBtn"));
-  floatBtn->setText(QStringLiteral("⧉"));
-  floatBtn->setToolTip(tr("Pop Out / Float Panel"));
-  connect(floatBtn, &QToolButton::clicked, this, [this, dock]() { toggleDockFloating(dock); });
-  hLayout->addWidget(floatBtn);
-
-  auto* closeBtn = new QToolButton(header);
-  closeBtn->setObjectName(QStringLiteral("dockCloseBtn"));
-  closeBtn->setText(QStringLiteral("✕"));
-  closeBtn->setToolTip(tr("Close Panel"));
-  connect(closeBtn, &QToolButton::clicked, dock, &QDockWidget::close);
-  hLayout->addWidget(closeBtn);
-
-  QFont titleFont = titleLabel->font();
-  titleFont.setPointSizeF(9.0);
-  titleFont.setWeight(QFont::Bold);
-  const int titleAdvance = QFontMetrics(titleFont).horizontalAdvance(titleText);
-  const int minHeaderWidth = std::max(150, titleAdvance + 56);
-  header->setMinimumWidth(minHeaderWidth);
-  header->installEventFilter(this);
-  dock->setTitleBarWidget(header);
-  dock->setMinimumWidth(std::max(dock->minimumWidth(), minHeaderWidth));
-  return header;
+  syncDockHeaderVisibility();
 }
 
 /**
@@ -312,6 +251,7 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
   if (auto* floatBtn = dock->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
     floatBtn->setToolTip(tr("Redock Panel to Workspace (Double-Click Title Bar)"));
   }
+  syncDockHeaderVisibility();
 }
 
 /**
@@ -360,6 +300,7 @@ void MainWindow::redockWidget(QDockWidget* dock) {
   if (auto* floatBtn = dock->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
     floatBtn->setToolTip(tr("Pop Out / Float Panel"));
   }
+  syncDockHeaderVisibility();
 }
 
 /**

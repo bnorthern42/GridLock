@@ -342,5 +342,8 @@ private slots:
 
     /** @brief Verifies Edit menu Revert All Patches relocation, unclipped #disasmModeBadge in split view, and unclipped CallStackDockWidget controls at 280px. */
     void testEditMenuRevertPatchesAndUnclippedSplitHeaders();
+
+    /** @brief Verifies unified default/dynamic UI font scale across all chrome and suppression of duplicate #customDockHeader bars on tabified docks. */
+    void testUnifiedUiFontScaleAndNoDuplicateTabDockHeaders();
 };
 

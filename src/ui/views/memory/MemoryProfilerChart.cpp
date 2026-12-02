@@ -371,20 +371,21 @@ void MemoryProfilerWidget::reloadStyle() {
   auto& tm = gridlock::core::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
   if (auto* bar = findChild<QWidget*>(QStringLiteral("memProfileControlBar"))) {
     bar->setStyleSheet(QStringLiteral(
         "#memProfileControlBar { background-color: %1; border-bottom: 1px solid %2; font-family: %5; } "
-        "#memProfileControlBar QLabel, #memProfileControlBar QCheckBox { color: %3; font-family: %5; font-size: 9pt; font-weight: 600; } "
-        "#memProfileControlBar QLineEdit, #memProfileControlBar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 5px; font-family: %5; font-size: 9pt; } "
-        "#memProfileControlBar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 8px; font-family: %5; font-size: 9pt; font-weight: 600; text-transform: none; } "
+        "#memProfileControlBar QLabel, #memProfileControlBar QCheckBox { color: %3; font-family: %5; font-size: %6pt; font-weight: 600; } "
+        "#memProfileControlBar QLineEdit, #memProfileControlBar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 5px; font-family: %5; font-size: %6pt; } "
+        "#memProfileControlBar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 8px; font-family: %5; font-size: %6pt; font-weight: 600; text-transform: none; } "
         "#memProfileControlBar QPushButton:hover { background-color: %2; }")
-        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, uiStack));
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, uiStack, uiPtStr));
   }
   if (m_table) {
     m_table->setStyleSheet(QStringLiteral(
-        "QTableWidget { background-color: %1; color: %2; gridline-color: %3; border: none; font-family: %5; font-size: 9.5pt; } "
-        "QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 5px; font-family: %5; font-size: 9pt; font-weight: 600; }")
-        .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack));
+        "QTableWidget { background-color: %1; color: %2; gridline-color: %3; border: none; font-family: %5; font-size: %6pt; } "
+        "QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 5px; font-family: %5; font-size: %6pt; font-weight: 600; }")
+        .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, uiPtStr));
   }
   if (m_canvas) m_canvas->update();
 }

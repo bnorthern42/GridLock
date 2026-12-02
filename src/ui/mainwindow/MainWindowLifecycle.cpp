@@ -490,6 +490,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             }
         }
         if (event->type() == QEvent::Show) {
+            if (watched == this) {
+                syncDockHeaderVisibility();
+                QTimer::singleShot(0, this, &MainWindow::syncDockHeaderVisibility);
+            }
             if (m_pauseAllAction && menuBar()) {
                 for (QAction* ma : menuBar()->actions())
                     if (QMenu* dm = ma ? ma->menu() : nullptr; dm && dm->title().remove(QLatin1Char('&')) == QLatin1String("Debug") && !dm->actions().contains(m_pauseAllAction)) {

@@ -71,8 +71,8 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
 
   auto *rightContent = new QWidget(m_rightScrollArea);
   auto *rightLayout = new QVBoxLayout(rightContent);
-  rightLayout->setContentsMargins(16, 8, 16, 8);
-  rightLayout->setSpacing(6);
+  rightLayout->setContentsMargins(16, 4, 16, 4);
+  rightLayout->setSpacing(4);
 
   m_templateTitleLabel = new QLabel(rightContent);
   m_templateTitleLabel->setObjectName(QStringLiteral("wizardTemplateTitleLabel"));
@@ -197,8 +197,8 @@ QWidget *ProjectWizard::createTemplateRail(QWidget *parent) {
 QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
   auto *group = new QGroupBox(tr("Project Location"), parent);
   auto *form = new QFormLayout(group);
-  form->setContentsMargins(10, 10, 10, 8);
-  form->setSpacing(6);
+  form->setContentsMargins(10, 6, 10, 6);
+  form->setSpacing(4);
 
   m_projectNameEdit = new QLineEdit(QStringLiteral("mpi_app"), group);
   m_projectNameEdit->setObjectName(QStringLiteral("wizardProjectNameEdit"));

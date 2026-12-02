@@ -27,6 +27,7 @@
 #include <QSettings>
 #include <QStandardItem>
 
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 #include "FileIconProvider.hpp"
@@ -305,22 +306,30 @@ void ProjectExplorerWidget::filterStrings(const QString& filterText) { populateS
 
 /** @brief Reloads font size, item padding, mode buttons, filter bar, and icon provider from theme settings. */
 void ProjectExplorerWidget::reloadStyle() {
-  QSettings s("gridlock", "debugger");
-  const QString style = s.value("appearance/file_tree_style", "Comfortable").toString();
-
-  int padding = 2, fontPt = 9;
-  if (style == "Compact") { padding = 1; fontPt = 9; }
-  else if (style == "Large") { padding = 4; fontPt = 10; }
+  QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+  const QString style = s.value(QStringLiteral("appearance/file_tree_style"), QStringLiteral("Comfortable")).toString();
 
   auto& tm = gridlock::core::managers::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+  const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
+  const qreal codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
+  const QString uiPtStr = QString::number(uiPt, 'g', 4);
+  const QString codePtStr = QString::number(codePt, 'g', 4);
+
+  int padding = 2;
+  qreal treePt = uiPt;
+  if (style == QLatin1String("Compact")) { padding = 1; }
+  else if (style == QLatin1String("Large")) { padding = 4; treePt = uiPt + 1.0; }
+  const QString treePtStr = QString::number(treePt, 'g', 4);
 
   const QString btnStyle = QStringLiteral(
       "QPushButton { background-color: %1; color: %2; border: 1px solid %3; "
-      "border-radius: 3px; padding: 0px 10px; font-size: 9pt; font-weight: 600; min-height: 24px; max-height: 24px; }"
+      "border-radius: 3px; padding: 0px 5px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: 24px; max-height: 24px; }"
       "QPushButton:hover { background-color: %3; border: 1px solid %4; color: %2; }"
       "QPushButton:checked { background-color: %4; color: %5; border: 1px solid %4; }")
-      .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex);
+      .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex, uiStack, uiPtStr);
 
   if (auto* modeBar = findChild<QWidget*>(QStringLiteral("projectModeBar"))) {
     modeBar->setStyleSheet(QStringLiteral("QWidget#projectModeBar { background-color: %1; border-bottom: 1px solid %2; } ").arg(pal.headerHex, pal.borderHex) + btnStyle);
@@ -334,9 +343,9 @@ void ProjectExplorerWidget::reloadStyle() {
   if (m_openFolderBtn) {
     m_openFolderBtn->setStyleSheet(QStringLiteral(
         "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; "
-        "padding: 0px 10px; font-size: 9pt; font-weight: 600; min-height: 22px; max-height: 24px; }"
+        "padding: 0px 10px; font-family: %5; font-size: %6pt; font-weight: 600; min-height: 22px; max-height: 24px; }"
         "QPushButton:hover { background-color: %3; border: 1px solid %4; color: %2; }")
-        .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex));
+        .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, uiStack, uiPtStr));
   }
   if (m_collapseAllBtn) {
     m_collapseAllBtn->setStyleSheet(QStringLiteral(
@@ -346,8 +355,8 @@ void ProjectExplorerWidget::reloadStyle() {
 
   const QString filterStyle = QStringLiteral(
       "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; "
-      "border-radius: 3px; padding: 1px 6px; font-size: 9pt; }"
-      "QLineEdit:focus { border: 1px solid %4; }").arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex);
+      "border-radius: 3px; padding: 1px 6px; font-family: %5; font-size: %6pt; }"
+      "QLineEdit:focus { border: 1px solid %4; }").arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, uiStack, uiPtStr);
   if (m_explorerFilterEdit) {
     m_explorerFilterEdit->setStyleSheet(filterStyle);
     if (m_explorerFilterEdit->parentWidget()) {
@@ -358,10 +367,10 @@ void ProjectExplorerWidget::reloadStyle() {
 
   const QString tableStyle = QStringLiteral(
       "QTableWidget { background-color: %1; color: %2; gridline-color: %3; border: none; "
-      "font-family: 'JetBrains Mono', monospace; font-size: 9pt; }"
-      "QHeaderView::section { font-family: 'Inter', sans-serif; background-color: %4; color: %2; "
-      "border: 1px solid %3; padding: 2px 4px; font-size: 9pt; font-weight: 600; }")
-      .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex);
+      "font-family: %5; font-size: %6pt; }"
+      "QHeaderView::section { font-family: %7; background-color: %4; color: %2; "
+      "border: 1px solid %3; padding: 2px 4px; font-size: %8pt; font-weight: 600; }")
+      .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, codeStack, codePtStr, uiStack, uiPtStr);
 
   if (m_symbolsTable) {
     m_symbolsTable->setStyleSheet(tableStyle);
@@ -373,17 +382,14 @@ void ProjectExplorerWidget::reloadStyle() {
   }
 
   if (m_treeView) {
-    QString uiFamily = s.value(QStringLiteral("appearance/ui_font_family"), QStringLiteral("Inter")).toString().trimmed();
-    if (uiFamily.isEmpty()) uiFamily = QStringLiteral("Inter");
-    QFont treeFont(uiFamily); treeFont.setStyleHint(QFont::SansSerif); treeFont.setFixedPitch(false); treeFont.setPointSize(fontPt);
-    if (QFontInfo(treeFont).fixedPitch()) { treeFont = QFont(QStringLiteral("Sans Serif")); treeFont.setStyleHint(QFont::SansSerif); treeFont.setPointSize(fontPt); }
+    QFont treeFont = gridlock::core::ThemeManager::uiFont(treePt);
     m_treeView->setFont(treeFont); m_treeView->setIconSize(QSize(16, 16));
     m_treeView->setStyleSheet(QStringLiteral(
-        "QTreeView { font-family: '%7', 'Inter', 'Noto Sans', sans-serif; background-color: %3; color: %4; font-size: %2pt; border: none; } "
+        "QTreeView { font-family: %7; background-color: %3; color: %4; font-size: %2pt; border: none; } "
         "QTreeView::item { padding: %1px 4px; } "
-        "QHeaderView::section { font-family: '%7', 'Inter', 'Noto Sans', sans-serif; background-color: %5; color: %4; "
-        "border: 1px solid %6; padding: 2px 4px; font-size: 9pt; font-weight: 600; }")
-        .arg(padding).arg(fontPt).arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, uiFamily));
+        "QHeaderView::section { font-family: %7; background-color: %5; color: %4; "
+        "border: 1px solid %6; padding: 2px 4px; font-size: %8pt; font-weight: 600; }")
+        .arg(padding).arg(treePtStr, pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, uiStack, uiPtStr));
   }
   if (m_fileSystemModel) { auto* np = new FileIconProvider(); m_fileSystemModel->setIconProvider(np); delete m_iconProvider; m_iconProvider = np; }
   if (m_filteredFileModel && m_treeView && m_treeView->model() == m_filteredFileModel && m_explorerFilterEdit) {

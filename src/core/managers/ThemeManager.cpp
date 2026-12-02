@@ -19,6 +19,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
+#include <QTimer>
 #include <QWidget>
 
 #include "QtAdvancedStylesheet.h"
@@ -73,7 +74,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
     const QString svgThemeDir = acssDir + QStringLiteral("/qt_material/") + acssTheme;
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:v10 */\n")
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:v11 */\n")
                                 .arg(uiFontFamily)
                                 .arg(uiFontSize)
                                 .arg(activeCodeFont.family().trimmed())
@@ -132,7 +133,6 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
     if (qApp) {
         const bool themeOrQssChanged = (qApp->property("gridlock_active_theme").toString() != m_activeThemeId) ||
                                        (qApp->styleSheet() != m_currentStyleSheet);
-        qApp->setFont(activeUiFont);
         qApp->setProperty("gridlock_active_theme", m_activeThemeId);
         qApp->setProperty("gridlock_dark_mode", m_darkMode);
         qApp->setProperty("gridlock_swatch_colors", themeSwatchColors(m_activeThemeId));
@@ -147,6 +147,16 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
                 }
             }
         }
+        QGuiApplication::setFont(activeUiFont);
+        qApp->setFont(activeUiFont);
+        static uint64_t s_fontApplySeq = 0;
+        const uint64_t seq = ++s_fontApplySeq;
+        QTimer::singleShot(0, this, [seq, activeUiFont]() {
+            if (qApp && s_fontApplySeq == seq) {
+                QGuiApplication::setFont(activeUiFont);
+                qApp->setFont(activeUiFont);
+            }
+        });
     }
     if (persist) savePersistedTheme();
     emit themeModeChanged(m_darkMode);
@@ -257,7 +267,9 @@ void ThemeManager::applyThemeAndFonts() {
     const QString savedTheme = s.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")).toString();
     applyTheme(savedTheme);
     if (qApp) {
-        qApp->setFont(uiFont());
+        const QFont f = uiFont();
+        QGuiApplication::setFont(f);
+        qApp->setFont(f);
     }
 }
 

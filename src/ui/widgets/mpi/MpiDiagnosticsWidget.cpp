@@ -269,29 +269,31 @@ void MpiDiagnosticsWidget::applyStatusBadgeStyle(bool alertActive) {
     const QString fg = alertActive ? pal.errorHex : pal.successHex;
     const QString bg = alertActive ? pal.errorBgHex : pal.successBgHex;
     const QString bdr = QColor(fg).darker(pal.isDark ? 150 : 85).name();
+    const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
     m_statusBadge->setStyleSheet(
-        QStringLiteral("color: %1; font-family: %4; font-size: 9pt; "
+        QStringLiteral("color: %1; font-family: %4; font-size: %5pt; "
                        "font-weight: bold; padding: 1px 6px; background: %2; border: 1px solid %3; border-radius: 2px;")
-            .arg(fg, bg, bdr, gridlock::core::ThemeManager::uiFontCssStack()));
+            .arg(fg, bg, bdr, gridlock::core::ThemeManager::uiFontCssStack(), uiPtStr));
 }
 
 void MpiDiagnosticsWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
     if (m_headerBar) {
         m_headerBar->setStyleSheet(QStringLiteral(
             "#mpiDiagnosticsHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; }"
-            "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: %6; font-size: 9pt; font-weight: 600; }"
-            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 8px; font-family: %6; font-size: 9pt; font-weight: 600; min-height: 20px; max-height: 20px; text-transform: none; }"
+            "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: %6; font-size: %7pt; font-weight: 600; }"
+            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 8px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: 20px; max-height: 20px; text-transform: none; }"
             "#mpiDiagnosticsHeaderBar QPushButton:hover { background-color: %2; color: %3; border-color: %5; }"
             "#mpiDiagnosticsHeaderBar QPushButton:checked { background-color: %4; color: %5; border: 1px solid %5; }")
-                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack));
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack, uiPtStr));
     }
     if (m_deadlockList) {
         m_deadlockList->setStyleSheet(QStringLiteral(
-            "QListWidget#mpiDeadlockList { background-color: %1; color: %2; border: none; border-top: 1px solid %3; font-family: %4; font-size: 9pt; padding: 2px 6px; }")
-                                          .arg(pal.canvasHex, pal.textHex, pal.borderHex, uiStack));
+            "QListWidget#mpiDeadlockList { background-color: %1; color: %2; border: none; border-top: 1px solid %3; font-family: %4; font-size: %5pt; padding: 2px 6px; }")
+                                          .arg(pal.canvasHex, pal.textHex, pal.borderHex, uiStack, uiPtStr));
     }
     if (m_rankWaitTable) {
         const QColor baseBg(pal.canvasHex);
@@ -299,10 +301,10 @@ void MpiDiagnosticsWidget::reloadStyle() {
         const QColor fgColor(pal.textHex);
         const QColor errFg(pal.errorHex);
         m_rankWaitTable->setStyleSheet(QStringLiteral(
-            "QTableWidget#mpiRankWaitTable { background-color: %1; alternate-background-color: %5; color: %2; gridline-color: %3; border: none; font-family: %6; font-size: 9.5pt; }"
+            "QTableWidget#mpiRankWaitTable { background-color: %1; alternate-background-color: %5; color: %2; gridline-color: %3; border: none; font-family: %6; font-size: %7pt; }"
             "QTableWidget#mpiRankWaitTable::item { color: %2; padding: 1px 4px; min-height: 18px; }"
-            "QTableWidget#mpiRankWaitTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 6px; font-family: %6; font-size: 9pt; font-weight: 600; }")
-                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, altBg.name(), uiStack));
+            "QTableWidget#mpiRankWaitTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 6px; font-family: %6; font-size: %7pt; font-weight: 600; }")
+                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, altBg.name(), uiStack, uiPtStr));
         QPalette tblPal = m_rankWaitTable->palette();
         tblPal.setColor(QPalette::Base, baseBg);
         tblPal.setColor(QPalette::AlternateBase, altBg);

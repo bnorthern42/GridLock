@@ -152,7 +152,7 @@ void MainWindow::setupToolbar() {
   m_targetSelector->setMinimumWidth(165); m_targetSelector->setMaximumWidth(165);
   m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); m_targetSelector->setFixedHeight(26);
   if (m_targetSelector->view()) { m_targetSelector->view()->setTextElideMode(Qt::ElideMiddle); m_targetSelector->view()->setMinimumWidth(260); }
-  QFont selectorFont = core::ThemeManager::uiFont(9.5);
+  QFont selectorFont = core::ThemeManager::uiFont();
   selectorFont.setItalic(false); selectorFont.setWeight(QFont::Medium); m_targetSelector->setFont(selectorFont);
   m_targetSelector->addItem(QStringLiteral("inspection_demo (MPI)"), QStringLiteral("tutorial/inspection_demo.cpp"));
   m_targetSelector->addItem(QStringLiteral("deadlock_ring (MPI)"), QStringLiteral("tutorial/deadlock_ring.cpp"));

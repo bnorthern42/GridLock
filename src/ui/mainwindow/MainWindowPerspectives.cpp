@@ -274,6 +274,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Mpi);
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility((perspective == WorkspacePerspective::Binary && !m_disassemblySplitPinned) || wasBin);
+  syncDockHeaderVisibility();
 }
 
 /** @brief Toggles the bottom console dock between standard height (260px) and maximized height (65%). */
@@ -361,6 +362,7 @@ void MainWindow::syncRankCountChrome(int rankCount) {
   if (m_executionScopeAction) m_executionScopeAction->setVisible(showTbMulti);
   if (auto* paTbAct = findChild<QAction*>(QStringLiteral("actionToolbarPauseAllRanks"))) paTbAct->setVisible(showTbMulti);
   if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->setAvailableRankCount(ranks);
+  syncDockHeaderVisibility();
 }
 
 /** @brief Propagates the active ThemeManager palette across all chrome toolbars, dock headers, and views. */
@@ -379,31 +381,35 @@ void MainWindow::propagateThemeToAllWidgets() {
     if (tv) tv->setAnimated(!reducedMotion);
   }
 
-  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-  const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack(), codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+  const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF(), codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
+  const QString uiPtStr = QString::number(uiPt, 'g', 4), codePtStr = QString::number(codePt, 'g', 4),
+                perspPtStr = QString::number(std::max(8.5, uiPt - 1.0), 'g', 4);
+  const int tbBtnH = std::max(24, qRound(uiPt) + 14), tbFixedH = std::max(26, qRound(uiPt) + 16),
+            tbBarH = std::max(28, tbFixedH + 2), tabMaxH = std::max(24, qRound(uiPt) + 14);
   if (auto* mainToolBar = findChild<QToolBar*>(QStringLiteral("MainToolbar"))) {
     const QString runCheckedBg = isDark ? QColor(pal.successHex).darker(150).name() : pal.accentHex;
     const QString runCheckedFg = pal.contrastTextFor(runCheckedBg);
     mainToolBar->setMovable(true);
     mainToolBar->setStyleSheet(QStringLiteral(
-        "QToolBar#MainToolbar { background-color: %1; border-bottom: 1px solid %2; spacing: 0px; padding: 0px 0px; height: 28px; min-height: 28px; max-height: 30px; font-family: %9; }"
+        "QToolBar#MainToolbar { background-color: %1; border-bottom: 1px solid %2; spacing: 0px; padding: 0px 0px; height: %15px; min-height: %15px; max-height: %16px; font-family: %9; font-size: %13pt; }"
         "QToolBar#MainToolbar::handle { background-color: %2; width: 3px; margin: 4px 0px; border-radius: 1px; }"
         "QToolBar#MainToolbar::separator { background-color: %2; width: 1px; margin: 4px 1px; }"
-        "QToolBar#MainToolbar QLabel { background: transparent; color: %3; font-family: %9; font-size: 9pt; font-weight: 700; font-style: normal; padding: 0px 2px; border: none; }"
-        "QToolBar#MainToolbar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 5px; margin: 0px; height: 24px; min-height: 24px; max-height: 24px; font-family: %9; font-size: 9pt; font-weight: 500; }"
-        "QToolBar#MainToolbar QSpinBox, #toolbarRankSpin { background-color: %4; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 16px 0px 5px; margin: 0px; height: 24px; min-height: 24px; max-height: 24px; font-family: %9; font-size: 9pt; font-weight: 500; }"
+        "QToolBar#MainToolbar QLabel { background: transparent; color: %3; font-family: %9; font-size: %13pt; font-weight: 700; font-style: normal; padding: 0px 2px; border: none; }"
+        "QToolBar#MainToolbar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 5px; margin: 0px; height: %17px; min-height: %17px; max-height: %17px; font-family: %9; font-size: %13pt; font-weight: 500; }"
+        "QToolBar#MainToolbar QSpinBox, #toolbarRankSpin { background-color: %4; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 16px 0px 5px; margin: 0px; height: %17px; min-height: %17px; max-height: %17px; font-family: %9; font-size: %13pt; font-weight: 500; }"
         "QToolBar#MainToolbar QSpinBox::up-button, QToolBar#MainToolbar QSpinBox::down-button { width: 13px; margin-right: 1px; }"
-        "QToolBar#MainToolbar QToolButton, QToolBar#MainToolbar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 0px; margin: 0px; min-width: 0px; height: 24px; min-height: 24px; max-height: 24px; font-family: %9; font-size: 9pt; font-weight: 600; text-transform: none; }"
-        "QToolBar#MainToolbar QToolButton[popupMode=\"1\"] { padding-left: 6px; padding-right: 19px; }"
-        "QToolBar#MainToolbar QToolButton::menu-button { width: 17px; border-left: 1px solid %2; subcontrol-origin: padding; subcontrol-position: top right; }"
+        "QToolBar#MainToolbar QToolButton, QToolBar#MainToolbar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 0px; margin: 0px; min-width: 0px; height: %17px; min-height: %17px; max-height: %17px; font-family: %9; font-size: %13pt; font-weight: 600; text-transform: none; }"
+        "QToolBar#MainToolbar QToolButton[popupMode=\"1\"] { padding-left: 4px; padding-right: 17px; }"
+        "QToolBar#MainToolbar QToolButton::menu-button { width: 15px; border-left: 1px solid %2; subcontrol-origin: padding; subcontrol-position: top right; }"
         "QToolBar#MainToolbar QToolButton::menu-arrow { width: 10px; height: 10px; }"
-        "QToolBar#MainToolbar QToolButton[popupMode=\"2\"] { padding-left: 6px; padding-right: 18px; }"
-        "QToolBar#MainToolbar QToolButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: center right; right: 5px; }"
-        "QToolBar#MainToolbar QPushButton#toolbarSearchEverywhereBtn { min-width: 24px; max-width: 26px; min-height: 24px; padding: 1px 2px; }"
+        "QToolBar#MainToolbar QToolButton[popupMode=\"2\"] { padding-left: 5px; padding-right: 17px; }"
+        "QToolBar#MainToolbar QToolButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: center right; right: 4px; }"
+        "QToolBar#MainToolbar QPushButton#toolbarSearchEverywhereBtn { min-width: 22px; max-width: 22px; min-height: %17px; padding: 1px 2px; }"
         "QToolBar#MainToolbar QPushButton#perspectiveSourceBtn, QToolBar#MainToolbar QPushButton#perspectiveDebugBtn, "
         "QToolBar#MainToolbar QPushButton#perspectiveBinaryBtn, QToolBar#MainToolbar QPushButton#perspectiveMpiBtn { "
         "background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 1px; margin: 0px; min-width: 0px; "
-        "font-family: %9; font-size: 7.5pt; font-weight: 700; min-height: 24px; max-height: 24px; text-transform: none; }"
+        "font-family: %9; font-size: %14pt; font-weight: 700; min-height: %17px; max-height: %17px; text-transform: none; }"
         "QToolBar#MainToolbar QPushButton#perspectiveSourceBtn:hover, QToolBar#MainToolbar QPushButton#perspectiveDebugBtn:hover, "
         "QToolBar#MainToolbar QPushButton#perspectiveBinaryBtn:hover, QToolBar#MainToolbar QPushButton#perspectiveMpiBtn:hover { background-color: %2; color: %3; border: 1px solid %5; }"
         "QToolBar#MainToolbar QPushButton#perspectiveSourceBtn:checked, QToolBar#MainToolbar QPushButton#perspectiveDebugBtn:checked, "
@@ -418,31 +424,23 @@ void MainWindow::propagateThemeToAllWidgets() {
         "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:disabled { background-color: %2; color: %7; border: 1px solid %2; }")
         .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
              isDark ? pal.successBgHex : pal.accentHex, pal.disabledTextHex,
-             isDark ? pal.contrastLightTextHex : pal.accentTextHex, uiStack,
-             pal.accentTextHex, runCheckedBg, runCheckedFg));
-    for (QToolButton* btn : mainToolBar->findChildren<QToolButton*>()) {
-      btn->setFixedHeight(26);
-      btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
-    }
+             isDark ? pal.contrastLightTextHex : pal.accentTextHex, uiStack)
+        .arg(pal.accentTextHex, runCheckedBg, runCheckedFg, uiPtStr, perspPtStr)
+        .arg(tbBarH).arg(tbBarH + 2).arg(tbBtnH));
+    for (QToolButton* btn : mainToolBar->findChildren<QToolButton*>()) { btn->setFixedHeight(tbFixedH); btn->setAttribute(Qt::WA_AlwaysShowToolTips, true); }
     for (QPushButton* btn : mainToolBar->findChildren<QPushButton*>()) {
-      if (!btn->objectName().startsWith(QStringLiteral("perspective"))) btn->setFixedHeight(26);
+      if (!btn->objectName().startsWith(QStringLiteral("perspective"))) btn->setFixedHeight(tbFixedH);
       btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
     }
-    if (m_rankCountSpin) { m_rankCountSpin->setMinimumWidth(80); m_rankCountSpin->setMaximumWidth(80); m_rankCountSpin->setFixedHeight(26); }
-    if (m_targetSelector) { m_targetSelector->setMinimumWidth(165); m_targetSelector->setMaximumWidth(165); m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); m_targetSelector->setFixedHeight(26); }
-    if (m_executionScopeCombo) { m_executionScopeCombo->setMinimumWidth(115); m_executionScopeCombo->setMaximumWidth(115); m_executionScopeCombo->setFixedHeight(26); }
-    if (m_runAction) {
-      if (QWidget* runBtn = mainToolBar->widgetForAction(m_runAction)) {
-        runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn"));
-        runBtn->setFixedHeight(26);
-      }
-    }
+    QFont selFont = gridlock::core::ThemeManager::uiFont();
+    selFont.setItalic(false); selFont.setWeight(QFont::Medium);
+    if (m_rankCountSpin) { m_rankCountSpin->setFont(selFont); m_rankCountSpin->setMinimumWidth(80); m_rankCountSpin->setMaximumWidth(80); m_rankCountSpin->setFixedHeight(tbFixedH); }
+    if (m_targetSelector) { m_targetSelector->setFont(selFont); m_targetSelector->setMinimumWidth(165); m_targetSelector->setMaximumWidth(165); m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); m_targetSelector->setFixedHeight(tbFixedH); }
+    if (m_executionScopeCombo) { m_executionScopeCombo->setFont(selFont); m_executionScopeCombo->setMinimumWidth(115); m_executionScopeCombo->setMaximumWidth(115); m_executionScopeCombo->setFixedHeight(tbFixedH); }
+    if (m_runAction) if (QWidget* runBtn = mainToolBar->widgetForAction(m_runAction)) { runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn")); runBtn->setFixedHeight(tbFixedH); }
     refreshToolbarIcons();
     syncMainToolbarButtonMetrics(mainToolBar);
-    if (QLayout* tbLay = mainToolBar->layout()) {
-      tbLay->invalidate();
-      tbLay->activate();
-    }
+    if (QLayout* tbLay = mainToolBar->layout()) { tbLay->invalidate(); tbLay->activate(); }
   }
 
   if (auto* navToolBar = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"))) {
@@ -463,9 +461,9 @@ void MainWindow::propagateThemeToAllWidgets() {
     m_addressNavBar->update();
   }
 
-  const QString navBtnStyle = QStringLiteral("QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 0px; margin: 0px; font-size: 8.5pt; font-weight: 700; min-width: 20px; max-width: 24px; min-height: 22px; max-height: 24px; } QPushButton:hover:enabled { background-color: %3; border-color: %4; color: %2; } QPushButton:disabled { background-color: %1; color: %5; border: 1px solid %3; }").arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.disabledTextHex);
+  const QString navBtnStyle = QStringLiteral("QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 0px; margin: 0px; font-size: %6pt; font-weight: 700; min-width: 20px; max-width: 24px; min-height: 22px; max-height: 24px; } QPushButton:hover:enabled { background-color: %3; border-color: %4; color: %2; } QPushButton:disabled { background-color: %1; color: %5; border: 1px solid %3; }").arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.disabledTextHex, uiPtStr);
   for (QPushButton* btn : {m_navBackBtn, m_navForwardBtn}) if (btn) btn->setStyleSheet(navBtnStyle);
-  if (m_seekBar) m_seekBar->setStyleSheet(QStringLiteral("QLineEdit#cutterSeekBar { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 0px 3px; margin: 0px; min-width: 40px; max-width: 48px; min-height: 22px; max-height: 24px; font-size: 8.5pt; } QLineEdit#cutterSeekBar:focus { border: 1px solid %4; }").arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex));
+  if (m_seekBar) m_seekBar->setStyleSheet(QStringLiteral("QLineEdit#cutterSeekBar { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 0px 3px; margin: 0px; min-width: 40px; max-width: 48px; min-height: 22px; max-height: 24px; font-size: %5pt; } QLineEdit#cutterSeekBar:focus { border: 1px solid %4; }").arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, uiPtStr));
 
   for (QPushButton* btn : {m_perspSourceBtn, m_perspDebugBtn, m_perspBinaryBtn, m_perspMpiBtn}) {
     if (btn && !btn->styleSheet().isEmpty()) btn->setStyleSheet(QString());
@@ -476,20 +474,21 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_bottomTabs) {
     m_bottomTabs->setStyleSheet(QStringLiteral(
         "QTabWidget::pane { border: 0px; margin: 0px; padding: 0px; background-color: %1; } "
-        "QTabBar { background-color: %2; border-bottom: 1px solid %3; font-family: %6; font-size: 9pt; } "
-        "QTabBar::tab { background-color: %2; color: %4; padding: 3px 10px; min-height: 20px; max-height: 24px; border-right: 1px solid %3; border-bottom: 1px solid %3; font-family: %6; font-size: 9pt; font-weight: 600; text-transform: none; } "
+        "QTabBar { background-color: %2; border-bottom: 1px solid %3; font-family: %6; font-size: %8pt; } "
+        "QTabBar::tab { background-color: %2; color: %4; padding: 3px 10px; min-height: 20px; max-height: %10px; border-right: 1px solid %3; border-bottom: 1px solid %3; font-family: %6; font-size: %8pt; font-weight: 600; text-transform: none; } "
         "QTabBar::tab:selected { background-color: %1; color: %4; border-bottom: 2px solid %5; } "
         "QTabBar::tab:hover:!selected { background-color: %3; color: %4; } "
-        "QLineEdit, QComboBox, QSpinBox { background-color: %1; color: %4; border: 1px solid %3; border-radius: 3px; padding: 0px 6px; min-height: 20px; max-height: 22px; font-family: %6; font-size: 9pt; } "
+        "QLineEdit, QComboBox, QSpinBox { background-color: %1; color: %4; border: 1px solid %3; border-radius: 3px; padding: 0px 6px; min-height: 20px; max-height: %10px; font-family: %6; font-size: %8pt; } "
         "QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid %5; background-color: %1; } "
-        "QPushButton { background-color: %2; color: %4; border: 1px solid %3; border-radius: 3px; padding: 1px 8px; min-height: 20px; max-height: 22px; font-family: %6; font-size: 9pt; font-weight: 600; text-transform: none; } "
+        "QPushButton { background-color: %2; color: %4; border: 1px solid %3; border-radius: 3px; padding: 1px 8px; min-height: 20px; max-height: %10px; font-family: %6; font-size: %8pt; font-weight: 600; text-transform: none; } "
         "QPushButton:hover { background-color: %3; border: 1px solid %5; color: %4; } "
-        "QCheckBox { color: %4; font-family: %6; font-size: 9pt; font-weight: 600; spacing: 5px; } "
-        "QListWidget { background-color: %1; color: %4; border: none; font-family: %6; font-size: 9pt; } "
-        "QPlainTextEdit, QTextEdit, QTextBrowser { background-color: %1; color: %4; border: none; font-family: %7; font-size: 9pt; }")
-        .arg(pal.canvasHex, pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, uiStack, codeStack));
+        "QCheckBox { color: %4; font-family: %6; font-size: %8pt; font-weight: 600; spacing: 5px; } "
+        "QListWidget { background-color: %1; color: %4; border: none; font-family: %6; font-size: %8pt; } "
+        "QPlainTextEdit, QTextEdit, QTextBrowser { background-color: %1; color: %4; border: none; font-family: %7; font-size: %9pt; }")
+        .arg(pal.canvasHex, pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, uiStack, codeStack, uiPtStr, codePtStr)
+        .arg(tabMaxH));
   }
-  const QString dockHeaderStyle = QStringLiteral("#customDockHeader { background-color: %1; border-bottom: 1px solid %2; font-family: %4; } #customDockHeader QLabel { color: %3; font-family: %4; font-size: 9pt; font-weight: 700; padding-left: 4px; } #dockFloatBtn, #dockCloseBtn { background-color: transparent; color: %3; border: none; font-family: %4; font-size: 9pt; font-weight: 700; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; padding: 0px; } #dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; }").arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack);
+  const QString dockHeaderStyle = QStringLiteral("#customDockHeader { background-color: %1; border-bottom: 1px solid %2; font-family: %4; } #customDockHeader[collapsed=\"true\"] { background-color: transparent; border: none; margin: 0px; padding: 0px; } #customDockHeader QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; padding-left: 4px; } #dockFloatBtn, #dockCloseBtn { background-color: transparent; color: %3; border: none; font-family: %4; font-size: %5pt; font-weight: 700; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; padding: 0px; } #dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; }").arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPtStr);
   for (auto* dock : findChildren<QDockWidget*>()) {
     if (dock && dock->titleBarWidget() && dock->titleBarWidget()->objectName() == QStringLiteral("customDockHeader")) {
       QWidget* header = dock->titleBarWidget();
@@ -497,7 +496,7 @@ void MainWindow::propagateThemeToAllWidgets() {
       if (auto* titleLabel = header->findChild<QLabel*>()) {
         titleLabel->ensurePolished();
         QFont titleFont = titleLabel->font();
-        titleFont.setPointSizeF(9.0);
+        titleFont.setPointSizeF(uiPt);
         titleFont.setWeight(QFont::Bold);
         const int minHeaderWidth = std::max(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 56);
         header->setMinimumWidth(minHeaderWidth);
@@ -506,12 +505,13 @@ void MainWindow::propagateThemeToAllWidgets() {
     }
   }
   const QString dockTabStyle = QStringLiteral(
-      "QTabBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; font-size: 9pt; } "
-      "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { background-color: %1; color: %3; padding: 3px 9px; margin: 0px; min-height: 22px; max-height: 24px; border-right: 1px solid %2; font-family: %6; font-size: 9pt; font-weight: 600; text-transform: none; } "
+      "QTabBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; font-size: %7pt; } "
+      "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { background-color: %1; color: %3; padding: 3px 9px; margin: 0px; min-height: 22px; max-height: %8px; border-right: 1px solid %2; font-family: %6; font-size: %7pt; font-weight: 600; text-transform: none; } "
       "QTabBar::tab:selected { background-color: %4; color: %3; border-bottom: 2px solid %5; } "
       "QTabBar::tab:hover:!selected { background-color: %2; color: %3; } "
       "QTabBar QToolButton { background-color: %1; color: %3; border: 1px solid %2; width: 16px; padding: 0px; }")
-      .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack);
+      .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack, uiPtStr)
+      .arg(tabMaxH);
   for (auto* tb : findChildren<QTabBar*>()) {
     tb->setUsesScrollButtons(true); tb->setElideMode(Qt::ElideNone); tb->setExpanding(false);
     if (tb->parentWidget() == this) tb->setStyleSheet(dockTabStyle);
@@ -534,11 +534,12 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_terminalDock) m_terminalDock->reloadStyle();
   if (m_spackManager) {
     m_spackManager->setStyleSheet(QStringLiteral(
-        "#HpcConsoleDock { background-color: %1; font-family: %5; } #HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: 9pt; font-weight: 700; padding: 0px 4px; }"
-        "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: 9pt; padding: 2px 4px; }"
-        "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: 9pt; padding: 2px 4px; }")
-                                      .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack));
+        "#HpcConsoleDock { background-color: %1; font-family: %5; } #HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; }"
+        "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; }"
+        "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
+                                      .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
   }
+  syncDockHeaderVisibility();
 }
 
 /** @brief Verifies that all chrome toolbars, ribbons, and dock headers align with the active theme. */

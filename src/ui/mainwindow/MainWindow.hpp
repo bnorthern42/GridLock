@@ -331,6 +331,8 @@ public:
     bool handleDockHeaderEvent(QObject* watched, QEvent* event);
     /** @brief Creates and mounts a custom title bar widget on the specified dock widget. */
     QWidget* setupDockTitleBar(QDockWidget* dock, const QString& titleText);
+    /** @brief Hides redundant `#customDockHeader` title bars on tabified dock groups and restores them when standalone or floating. */
+    void syncDockHeaderVisibility();
     /** @brief Dispatches a debug command through the coordinator. */
     void executeCommand(std::unique_ptr<gridlock::core::commands::IDebugCommand> cmd);
     /** @brief Attaches a backend coordinator instance. */
@@ -502,6 +504,7 @@ private:
     void setupDocks();
     void setupCallStackDock();
     void ensureTwoZoneRightDocks(bool forceSplit = false);
+    void ensureDockTabBarContextMenus();
     void setupStatusBar();
     void bindLiveMemViewHandlers();
     void bindCallStackCoordinatorRoutes();
@@ -543,6 +546,7 @@ private:
     QMap<QString, QToolButton*> m_bottomRailButtons;
     QString m_activeBottomToolGroup = QStringLiteral("Debug");
     bool m_syncingBottomToolGroup = false;
+    bool m_syncingDockHeaders = false;
     bool m_isClosing = false;
     bool m_isShuttingDown = false;
 

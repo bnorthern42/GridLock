@@ -331,11 +331,14 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                                    const QString& uiFontStack, const QString& codeFontStack,
                                    const QString& themeId) {
     QString overlay = getHighDensityQssOverlay(isDark);
-    const int clampedPt = std::clamp(uiFontSize, 9, 32);
-    if (uiFontSize > 11) {
-        overlay.replace(QStringLiteral("font-size: 9pt;"), QStringLiteral("font-size: %1pt;").arg(clampedPt));
-        overlay.replace(QStringLiteral("font-size: 9.5pt;"), QStringLiteral("font-size: %1pt;").arg(clampedPt));
-        overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg(std::max(24, clampedPt + 14)));
+    const int uiPt = std::clamp(uiFontSize, 8, 32);
+    const QString uiPtRule = QStringLiteral("font-size: %1pt;").arg(uiPt);
+    overlay.replace(QStringLiteral("font-size: 9pt;"), uiPtRule);
+    overlay.replace(QStringLiteral("font-size: 9.5pt;"), uiPtRule);
+    overlay.replace(QStringLiteral("font-size: 10pt;"), uiPtRule);
+    if (uiPt > 11) {
+        overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg(std::max(24, uiPt + 14)));
+        overlay.replace(QStringLiteral("max-height: 26px;"), QStringLiteral("max-height: %1px;").arg(std::max(26, uiPt + 16)));
     }
 
     const QString id = themeId.trimmed().toLower();
@@ -369,36 +372,36 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
 
     const QString effUiStack = uiFontStack.trimmed().isEmpty() ? ThemeManager::uiFontCssStack() : uiFontStack.trimmed();
     const QString effCodeStack = codeFontStack.trimmed().isEmpty() ? ThemeManager::codeFontCssStack() : codeFontStack.trimmed();
-    const qreal densePt = (uiFontSize > 11) ? static_cast<qreal>(clampedPt) : 9.5;
-    const int bodyPt = (uiFontSize > 11) ? clampedPt : std::max(9, clampedPt);
-    const int menuPt = std::max(10, bodyPt);
-    // Two-tier workstation typography: proportional UI sans for all chrome, tables, trees, tabs, and status bar;
-    // monospace code font strictly for code/disassembly/hex/registers/terminals/raw build log.
+    const int tabMinH = std::max(22, uiPt + 12);
+    const int tabMaxH = std::max(24, uiPt + 14);
+    // Unified two-tier workstation typography: proportional UI sans at the single active uiPt baseline
+    // for all shell chrome, menus, toolbars, tabs, docks, tables, trees, and status bar; monospace code
+    // font strictly for code/disassembly/hex/registers/terminals/raw build log.
     const QString tabBg = (sw.size() >= 5) ? sw[1] : (isDark ? QStringLiteral("#181a1f") : QStringLiteral("#eaeef2"));
     const QString tabBdr = (sw.size() >= 5) ? sw[2] : (isDark ? QStringLiteral("#2c313a") : QStringLiteral("#d0d7de"));
     const QString tabFg = (sw.size() >= 5) ? sw[4] : (isDark ? QStringLiteral("#d7dae0") : QStringLiteral("#1f2328"));
     overlay += QStringLiteral(
-                   "\nQWidget, QMainWindow, QDialog, QWizard, QDockWidget, QStatusBar, QTabBar, QTabBar::tab, "
-                   "QTreeView, QTableView, QTableWidget, QHeaderView::section, QLabel, QCheckBox, QRadioButton, "
-                   "QLineEdit, QComboBox, QSpinBox, QPushButton, QToolButton { font-family: %1; }\n"
-                   "QStatusBar, QTabBar, QTabBar::tab, QTreeView, QTableView, QTableWidget { font-size: %2pt; }\n"
-                   "QMenuBar, QMenu { font-family: %1; font-size: %3pt; }\n"
-                   "QLabel, QPushButton, QToolButton, QComboBox, QLineEdit, QSpinBox { font-family: %1; font-size: %4pt; }\n"
+                   "\nQWidget, QMainWindow, QDialog, QWizard, QDockWidget, QDockWidget::title, "
+                   "QMenuBar, QMenuBar::item, QMenu, QMenu::item, "
+                   "QToolBar, QToolButton, QPushButton, QStatusBar, QToolTip, "
+                   "QTabBar, QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom, "
+                   "QTreeView, QTableView, QTableWidget, QHeaderView::section, "
+                   "QLabel, QCheckBox, QRadioButton, QLineEdit, QComboBox, QSpinBox { font-family: %1; font-size: %2pt; }\n"
                    "QPushButton, QToolButton, QTabBar::tab { text-transform: none; }\n"
-                   "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: 22px; max-height: 24px; text-transform: none; }\n"
-                   "QTabBar QToolButton { background-color: %6; color: %8; border: 1px solid %7; width: 16px; padding: 0px; }\n"
+                   "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: %7px; max-height: %8px; text-transform: none; }\n"
+                   "QTabBar QToolButton { background-color: %4; color: %6; border: 1px solid %5; width: 16px; padding: 0px; }\n"
                    "QPlainTextEdit#buildRawLogView, QPlainTextEdit#gdbConsoleViewport, QTextEdit#cutterHexDumpEdit, "
                    "QTableWidget#cutterRegisterTable, gridlock--ui--TerminalDockWidget, gridlock--ui--TerminalSessionContainer, "
-                   "#TerminalDock, QTermWidget, QTermWidget QWidget, QPlainTextEdit#fallbackTerminalView { font-family: %5; }\n")
+                   "#TerminalDock, QTermWidget, QTermWidget QWidget, QPlainTextEdit#fallbackTerminalView { font-family: %3; }\n")
                    .arg(effUiStack)
-                   .arg(densePt, 0, 'f', 1)
-                   .arg(menuPt)
-                   .arg(bodyPt)
-                   .arg(effCodeStack, tabBg, tabBdr, tabFg);
+                   .arg(uiPt)
+                   .arg(effCodeStack, tabBg, tabBdr, tabFg)
+                   .arg(tabMinH)
+                   .arg(tabMaxH);
 
     QString sanitizedBase = baseQss;
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {
-        sanitizedBase.replace(QStringLiteral("font-size: %1px").arg(subPx), QStringLiteral("font-size: 9.5pt"), Qt::CaseInsensitive);
+        sanitizedBase.replace(QStringLiteral("font-size: %1px").arg(subPx), QStringLiteral("font-size: %1pt").arg(uiPt), Qt::CaseInsensitive);
     }
     // Strip qt_material's fixed pixel line-height, forced uppercase transforms, and hardcoded Roboto universal rule
     // so the two-tier proportional UI sans stack and natural vertical font metrics govern workstation chrome.

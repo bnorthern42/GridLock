@@ -88,13 +88,17 @@ void syncMainToolbarButtonMetrics(QToolBar* toolbar) {
   if (!toolbar) return;
   for (QToolButton* btn : toolbar->findChildren<QToolButton*>()) {
     if (!btn || btn->objectName() == QLatin1String("qt_toolbar_ext_button")) continue;
-    if (btn->popupMode() != QToolButton::DelayedPopup) continue;
     btn->ensurePolished();
     const QString clean = btn->text().remove(QLatin1Char('&')).trimmed();
     if (clean.isEmpty()) continue;
     const int textAdv = btn->fontMetrics().horizontalAdvance(clean);
     const bool hasBesideIcon = !btn->icon().isNull() && btn->toolButtonStyle() == Qt::ToolButtonTextBesideIcon;
-    const int targetW = hasBesideIcon ? (textAdv + btn->iconSize().width() + 8) : (textAdv + 13);
+    int targetW = 0;
+    if (btn->popupMode() != QToolButton::DelayedPopup) {
+      targetW = std::max(btn->sizeHint().width(), textAdv + 35);
+    } else {
+      targetW = hasBesideIcon ? (textAdv + btn->iconSize().width() + 4) : (textAdv + 12);
+    }
     btn->setMinimumWidth(targetW);
     btn->setMaximumWidth(targetW);
   }

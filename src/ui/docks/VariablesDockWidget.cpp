@@ -152,15 +152,16 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
 void VariablesDockWidget::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
     if (QWidget* headerBar = findChild<QWidget*>(QStringLiteral("variablesHeaderBar"))) {
         headerBar->setStyleSheet(QStringLiteral(
             "#variablesHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %7; }"
-            "#variablesHeaderBar QLabel { color: %3; font-family: %7; font-size: 9pt; font-weight: 600; }"
-            "QComboBox#variablesRankSelector { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-family: %7; font-size: 9pt; }"
+            "#variablesHeaderBar QLabel { color: %3; font-family: %7; font-size: %8pt; font-weight: 600; }"
+            "QComboBox#variablesRankSelector { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-family: %7; font-size: %8pt; }"
             "QComboBox#variablesRankSelector QAbstractItemView { background-color: %4; color: %3; selection-background-color: %5; selection-color: %6; border: 1px solid %2; }"
-            "QLineEdit#variableSearchEdit { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-family: %7; font-size: 9pt; }")
+            "QLineEdit#variableSearchEdit { background-color: %4; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; font-family: %7; font-size: %8pt; }")
                                      .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex,
-                                          pal.accentHex, pal.accentTextHex, uiStack));
+                                          pal.accentHex, pal.accentTextHex, uiStack, uiPtStr));
     }
     if (m_rankSelector) {
         QPalette cp = m_rankSelector->palette();
@@ -172,7 +173,7 @@ void VariablesDockWidget::reloadStyle() {
         m_rankSelector->setPalette(cp);
     }
     if (m_variablesTree) {
-        m_variablesTree->setFont(gridlock::core::ThemeManager::uiFont(9.5));
+        m_variablesTree->setFont(gridlock::core::ThemeManager::uiFont());
         if (m_variablesTree->viewport()) m_variablesTree->viewport()->update();
     }
 }

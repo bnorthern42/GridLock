@@ -457,6 +457,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Mpi);
         syncRankCountChrome();
         syncDisassemblyDecompilerVisibility(isBin);
+        syncDockHeaderVisibility();
     }
     syncExecutionScopeUi();
     if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::rankSelectionChanged, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
