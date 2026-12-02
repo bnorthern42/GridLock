@@ -15,6 +15,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
+#include <QHash>
+#include <QMainWindow>
 #include <QMap>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -74,25 +76,33 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
     const QString svgThemeDir = acssDir + QStringLiteral("/qt_material/") + acssTheme;
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:v13 */\n")
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:v14 */\n")
                                 .arg(uiFontFamily)
                                 .arg(uiFontSize)
                                 .arg(activeCodeFont.family().trimmed())
                                 .arg(qRound(activeCodeFont.pointSizeF() > 0.0 ? activeCodeFont.pointSizeF() : 10.0));
 
-    bool loadedFromDiskCache = false;
-    if (QFileInfo::exists(qssCacheFile) && QFileInfo(qssCacheFile).size() > 0 && QDir(svgThemeDir).exists()) {
+    static QHash<QString, QString> s_compiledQssCache;
+    const QString compiledKey =
+        fontTag + m_activeThemeId + (m_darkMode ? QLatin1String(":1") : QLatin1String(":0"));
+
+    bool loadedFromMemoryOrDisk = false;
+    if (const auto memIt = s_compiledQssCache.constFind(compiledKey); memIt != s_compiledQssCache.constEnd()) {
+        m_currentStyleSheet = memIt.value();
+        loadedFromMemoryOrDisk = true;
+    } else if (QFileInfo::exists(qssCacheFile) && QFileInfo(qssCacheFile).size() > 0 && QDir(svgThemeDir).exists()) {
         QFile cf(qssCacheFile);
         if (cf.open(QIODevice::ReadOnly)) {
             const QString cached = QString::fromUtf8(cf.readAll());
             if (cached.startsWith(fontTag)) {
                 m_currentStyleSheet = cached;
-                loadedFromDiskCache = true;
+                s_compiledQssCache.insert(compiledKey, cached);
+                loadedFromMemoryOrDisk = true;
             }
         }
     }
 
-    if (!loadedFromDiskCache) {
+    if (!loadedFromMemoryOrDisk) {
         if (m_advancedStylesheet && m_advancedStylesheet->outputDirPath().isEmpty()) {
             m_advancedStylesheet->setStylesDirPath(QStringLiteral(":/styles"));
             m_advancedStylesheet->setOutputDirPath(acssDir);
@@ -117,49 +127,73 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
         m_currentStyleSheet =
             fontTag + detail::buildDynamicWorkstationQss(baseAcss, m_darkMode, uiFontSize, uiStack, codeStack, m_activeThemeId);
         if (!m_currentStyleSheet.isEmpty()) {
-            QDir().mkpath(acssDir);
-            QSaveFile cf(qssCacheFile);
-            if (cf.open(QIODevice::WriteOnly | QIODevice::Text)) {
-                const QByteArray bytes = m_currentStyleSheet.toUtf8();
-                if (cf.write(bytes) == bytes.size()) {
-                    (void)cf.commit();
-                }
+            s_compiledQssCache.insert(compiledKey, m_currentStyleSheet);
+        }
+    }
+
+    if (!m_currentStyleSheet.isEmpty() && !QFileInfo::exists(qssCacheFile)) {
+        QDir().mkpath(acssDir);
+        QSaveFile cf(qssCacheFile);
+        if (cf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            const QByteArray bytes = m_currentStyleSheet.toUtf8();
+            if (cf.write(bytes) == bytes.size()) {
+                (void)cf.commit();
             }
         }
     }
 
     const ThemePalette activePal = paletteForTheme(m_activeThemeId);
-    detail::applyApplicationPalette(activePal);
+    const auto sameUiFont = [](const QFont& a, const QFont& b) {
+        return a.family() == b.family() &&
+               qFuzzyCompare(a.pointSizeF() > 0.0 ? a.pointSizeF() : 10.0,
+                             b.pointSizeF() > 0.0 ? b.pointSizeF() : 10.0) &&
+               a.weight() == b.weight();
+    };
+    bool shouldEmitThemeChanged = true;
     if (qApp) {
         const bool themeOrQssChanged = (qApp->property("gridlock_active_theme").toString() != m_activeThemeId) ||
                                        (qApp->styleSheet() != m_currentStyleSheet);
+        const bool fontNeedsSync = !sameUiFont(qApp->font(), activeUiFont);
+        shouldEmitThemeChanged = themeOrQssChanged || fontNeedsSync;
         qApp->setProperty("gridlock_active_theme", m_activeThemeId);
         qApp->setProperty("gridlock_dark_mode", m_darkMode);
         qApp->setProperty("gridlock_swatch_colors", themeSwatchColors(m_activeThemeId));
+        if (fontNeedsSync) {
+            QGuiApplication::setFont(activeUiFont);
+            qApp->setFont(activeUiFont);
+        }
         if (themeOrQssChanged) {
+            detail::applyApplicationPalette(activePal);
             if (qApp->styleSheet() != m_currentStyleSheet) {
                 qApp->setStyleSheet(m_currentStyleSheet);
             }
-            detail::applyApplicationPalette(activePal);
-            for (QWidget* w : QApplication::allWidgets()) {
-                if (w && w->metaObject()->indexOfMethod("reloadStyle()") >= 0) {
-                    QMetaObject::invokeMethod(w, "reloadStyle", Qt::DirectConnection);
-                }
-            }
-        }
-        QGuiApplication::setFont(activeUiFont);
-        qApp->setFont(activeUiFont);
-        static uint64_t s_fontApplySeq = 0;
-        const uint64_t seq = ++s_fontApplySeq;
-        QTimer::singleShot(0, this, [seq, activeUiFont]() {
-            if (qApp && s_fontApplySeq == seq) {
+            if (!sameUiFont(qApp->font(), activeUiFont)) {
                 QGuiApplication::setFont(activeUiFont);
                 qApp->setFont(activeUiFont);
             }
-        });
+            for (QWidget* w : QApplication::allWidgets()) {
+                if (!w || w->metaObject()->indexOfMethod("reloadStyle()") < 0) continue;
+                // Skip MainWindow and its child docks/views here: MainWindow::propagateThemeToAllWidgets()
+                // runs once via themeModeChanged below and refreshes its entire dock/view hierarchy cleanly.
+                if (qobject_cast<QMainWindow*>(w) || qobject_cast<QMainWindow*>(w->window())) continue;
+                QMetaObject::invokeMethod(w, "reloadStyle", Qt::DirectConnection);
+            }
+            static uint64_t s_fontApplySeq = 0;
+            const uint64_t seq = ++s_fontApplySeq;
+            QTimer::singleShot(0, this, [seq, activeUiFont, sameUiFont]() {
+                if (qApp && s_fontApplySeq == seq && !sameUiFont(qApp->font(), activeUiFont)) {
+                    QGuiApplication::setFont(activeUiFont);
+                    qApp->setFont(activeUiFont);
+                }
+            });
+        }
+    } else {
+        detail::applyApplicationPalette(activePal);
     }
     if (persist) savePersistedTheme();
-    emit themeModeChanged(m_darkMode);
+    if (shouldEmitThemeChanged) {
+        emit themeModeChanged(m_darkMode);
+    }
 }
 
 void ThemeManager::savePersistedTheme() const {
@@ -268,8 +302,13 @@ void ThemeManager::applyThemeAndFonts() {
     applyTheme(savedTheme);
     if (qApp) {
         const QFont f = uiFont();
-        QGuiApplication::setFont(f);
-        qApp->setFont(f);
+        if (qApp->font().family() != f.family() ||
+            !qFuzzyCompare(qApp->font().pointSizeF() > 0.0 ? qApp->font().pointSizeF() : 10.0,
+                           f.pointSizeF() > 0.0 ? f.pointSizeF() : 10.0) ||
+            qApp->font().weight() != f.weight()) {
+            QGuiApplication::setFont(f);
+            qApp->setFont(f);
+        }
     }
 }
 

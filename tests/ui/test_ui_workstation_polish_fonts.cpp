@@ -63,8 +63,8 @@ void TestMainWindowUI::testUnifiedUiFontScaleAndNoDuplicateTabDockHeaders() {
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
   gridlock::core::ThemeManager::instance().applyThemeAndFonts();
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1440, 900);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+  mw.propagateThemeToAllWidgets();
   auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"));
   QVERIFY(rankSpin != nullptr);
   rankSpin->setValue(8);
@@ -190,7 +190,7 @@ void TestMainWindowUI::testUnifiedUiFontScaleAndNoDuplicateTabDockHeaders() {
   QVERIFY2(!varsHdr->isVisible() || varsHdr->height() == 0,
            "Redocked tabified VariablesDock must hide its redundant #customDockHeader again");
 
-  mw.close();
+  mw.hide();
 }
 
 void TestMainWindowUI::testNativeWindowChromeAndCleanMenuBarRendering() {
@@ -220,8 +220,8 @@ void TestMainWindowUI::testNativeWindowChromeAndCleanMenuBarRendering() {
   QVERIFY2(!cfg.showMenuBarWindowControls(),
            "ConfigManager::showMenuBarWindowControls() must default to false on fresh config");
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1280, 800);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
+  cfg.setShowMenuBarWindowControls(cfg.showMenuBarWindowControls());
   mw.show();
   QApplication::processEvents();
 
@@ -309,6 +309,8 @@ void TestMainWindowUI::testNativeWindowChromeAndCleanMenuBarRendering() {
   QDir shotsDir(QStringLiteral("docs/screenshots"));
   if (!shotsDir.exists()) shotsDir.setPath(QStringLiteral("../docs/screenshots"));
   QVERIFY(shotsDir.exists());
+  QTemporaryDir tempMenuShotsDir;
+  QVERIFY(tempMenuShotsDir.isValid());
 
   QAction* fileTopAct = nullptr;
   for (QAction* a : mw.menuBar()->actions()) {
@@ -344,15 +346,16 @@ void TestMainWindowUI::testNativeWindowChromeAndCleanMenuBarRendering() {
     QPainter p(&basePix);
     p.drawPixmap(QPoint(actRect.left(), actRect.bottom() + 1), menuPix);
     p.end();
-    const QString outPath = shotsDir.filePath(fileName);
-    QVERIFY(basePix.save(outPath, "PNG", 90));
-    QVERIFY(QFileInfo(outPath).size() > 10000);
+    QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+        basePix.toImage(), shotsDir.path(), fileName, tempMenuShotsDir.path(), 10000));
   }
 
-  mw.close();
+  gridlock::core::ThemeManager::instance().applyTheme(QStringLiteral("gridlock_slate"), false);
+  mw.hide();
 }
 
 void TestMainWindowUI::testCallStackDockColumnsAndControlsFitNarrowRightSidebar() {
+  gridlock::tests::releaseSharedMainWindow();
   QTemporaryDir cfgDir;
   QVERIFY(cfgDir.isValid());
 
@@ -374,8 +377,7 @@ void TestMainWindowUI::testCallStackDockColumnsAndControlsFitNarrowRightSidebar(
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
   gridlock::core::ThemeManager::instance().applyThemeAndFonts();
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1280, 800);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
   mw.show();
   mw.setWorkspacePerspective(QStringLiteral("Debug"));
   QApplication::processEvents();
@@ -506,5 +508,5 @@ void TestMainWindowUI::testCallStackDockColumnsAndControlsFitNarrowRightSidebar(
   QApplication::processEvents();
   verifyControlsInsideBounds(QStringLiteral("Merged"));
 
-  mw.close();
+  mw.hide();
 }

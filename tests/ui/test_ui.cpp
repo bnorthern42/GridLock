@@ -87,7 +87,7 @@ void TestMainWindowUI::testSourceFileLoading() {
     tempFile.close();
 
     // Instantiate main window and load temporary file.
-    gridlock::ui::MainWindow mainWindow;
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow();
     mainWindow.loadSourceFile(tempFile.fileName());
 
     // Verify source code view exists and displays loaded file content.
@@ -308,8 +308,7 @@ void TestMainWindowUI::testFileIconProvider() {
  * @brief Tests cutter dock styling density, dock features, and workspace snapshot export.
  */
 void TestMainWindowUI::testCutterDockDensityAndSnapshot() {
-    gridlock::ui::MainWindow mainWindow;
-    mainWindow.resize(1440, 900);
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
 
     // 1. Verify dock nesting is enabled
     QVERIFY(mainWindow.isDockNestingEnabled());
@@ -374,8 +373,7 @@ void TestMainWindowUI::testTutorialBreakpointInjection() {
  * @brief Tests cutter zone grouping and address seek bar synchronization.
  */
 void TestMainWindowUI::testCutterZoneGroupingAndSeekBar() {
-    gridlock::ui::MainWindow mainWindow;
-    mainWindow.resize(1440, 900);
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
 
     // 1. Verify Registers and Watch Expressions docks are in RightDockWidgetArea
     QDockWidget* registersDock = nullptr;
@@ -432,8 +430,7 @@ void TestMainWindowUI::testCutterZoneGroupingAndSeekBar() {
  * @brief Tests linear and CFG graph disassembly views, branch arcs, and basic block counts.
  */
 void TestMainWindowUI::testCutterDisassemblyCfgAndBranchFlow() {
-    gridlock::ui::MainWindow mainWindow;
-    mainWindow.resize(1440, 900);
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
 
     gridlock::ui::DisassemblyView* disassemblyView = mainWindow.disassemblyView();
     QVERIFY(disassemblyView != nullptr);
@@ -473,14 +470,15 @@ void TestMainWindowUI::testCutterDisassemblyCfgAndBranchFlow() {
     QCOMPARE(disassemblyView->currentAddress(), 0x401130ULL);
 
     // Capture Linear and CFG Graph mode snapshots for visual verification
-    gridlock::core::managers::ThemeManager::instance().initialize();
+    QTemporaryDir cfgSnapDir;
+    QVERIFY(cfgSnapDir.isValid());
     disassemblyView->loadSampleDisassembly();
     disassemblyView->seekToAddress(0x401120ULL);
     disassemblyView->setGraphMode(false);
     mainWindow.show();
-    QVERIFY(mainWindow.captureWorkspaceSnapshot("/tmp/gridlock_cutter_v3_linear.png"));
+    QVERIFY(mainWindow.captureWorkspaceSnapshot(cfgSnapDir.filePath(QStringLiteral("gridlock_cutter_v3_linear.png"))));
     disassemblyView->setGraphMode(true);
-    QVERIFY(mainWindow.captureWorkspaceSnapshot("/tmp/gridlock_cutter_v3_cfg.png"));
+    QVERIFY(mainWindow.captureWorkspaceSnapshot(cfgSnapDir.filePath(QStringLiteral("gridlock_cutter_v3_cfg.png"))));
     disassemblyView->setGraphMode(false);
 }
 
@@ -488,8 +486,7 @@ void TestMainWindowUI::testCutterDisassemblyCfgAndBranchFlow() {
  * @brief Tests register stepping diffs, hexdump byte diffs, and register seek synchronization.
  */
 void TestMainWindowUI::testCutterHexdumpDiffAndRegisterSeekSync() {
-    gridlock::ui::MainWindow mainWindow;
-    mainWindow.resize(1440, 900);
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
 
     gridlock::ui::RegisterView* registerView = mainWindow.registerView();
     gridlock::ui::MemView* memView = mainWindow.memView();
@@ -542,8 +539,7 @@ void TestMainWindowUI::testCutterHexdumpDiffAndRegisterSeekSync() {
  * @brief Tests symbol sidebar selection and address space navigation ribbon.
  */
 void TestMainWindowUI::testSymbolSidebarAndNavRibbon() {
-    gridlock::ui::MainWindow mainWindow;
-    mainWindow.resize(1440, 900);
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
     mainWindow.loadPreviewFixture();
     QWidget* navBar = mainWindow.findChild<QWidget*>("addressNavBar");
     QVERIFY(navBar != nullptr);
@@ -569,8 +565,7 @@ void TestMainWindowUI::testSymbolSidebarAndNavRibbon() {
 }
 
 void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
-    gridlock::ui::MainWindow mw;
-    mw.resize(1280, 800);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
     mw.setWorkspacePerspective(QStringLiteral("Binary"));
     mw.show();
     QApplication::processEvents();
@@ -675,7 +670,7 @@ void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
     QApplication::processEvents();
     auto* plotDlg = mw.findChild<gridlock::ui::ArrayPlotDialog*>();
     QVERIFY(plotDlg && plotDlg->isVisible());
-    plotDlg->close(); mw.redockAllFloatingPanels(); mw.setCoordinator(nullptr); mw.close();
+    plotDlg->close(); mw.redockAllFloatingPanels(); mw.setCoordinator(nullptr);
 }
 
 void TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle() {
@@ -687,6 +682,7 @@ void TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle() {
         const double l1 = relLum(a), l2 = relLum(b);
         return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
     };
+    gridlock::tests::releaseSharedMainWindow();
     auto& tm = gridlock::core::ThemeManager::instance();
     const QString origTheme = tm.activeThemeId();
     gridlock::ui::MpiNetworkLogWidget netLog(QStringLiteral("MPI Log"));
@@ -766,7 +762,7 @@ void TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu() {
     for (const QString& p : {f1, f2}) {
         QFile f(p); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int main() {\n  return 0;\n}\n"); f.close();
     }
-    gridlock::ui::MainWindow mw;
+    auto& mw = gridlock::tests::acquireSharedMainWindow();
     gridlock::GdbRankCoordinator coord;
     coord.initializeMockSession(2, true); mw.setCoordinator(&coord);
     auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr);
@@ -784,6 +780,7 @@ void TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu() {
     QCOMPARE(coord.breakpointExtraOptions(f2, 3).logMessage, QStringLiteral("split_log"));
     emit splitView->temporaryBreakpointInserted(f2, 1, QString(), -1);
     QVERIFY(coord.breakpointExtraOptions(f2, 1).temporary);
+    mw.setCoordinator(nullptr);
     auto* csDock = mw.findChild<gridlock::ui::CallStackDockWidget*>(); QVERIFY(csDock != nullptr);
     csDock->setStackFrames({{0, 0, 0x401000ULL, QStringLiteral("solver_step"), QStringLiteral("main.cpp"), 2}});
     std::unique_ptr<QMenu> menu(csDock->createContextMenuForRow(0));
@@ -791,5 +788,5 @@ void TestMainWindowUI::testMidSessionTabSplitSignalBindingAndCallStackMenu() {
     int forcedLevel = -1;
     QObject::connect(csDock, &gridlock::ui::CallStackDockWidget::forceEarlyReturnRequested, [&forcedLevel](int lvl) { forcedLevel = lvl; });
     menu->findChild<QAction*>(QStringLiteral("callStackForceEarlyReturnAction"))->trigger();
-    QCOMPARE(forcedLevel, 0); mw.setCoordinator(nullptr);
+    QCOMPARE(forcedLevel, 0);
 }

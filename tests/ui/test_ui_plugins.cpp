@@ -438,15 +438,15 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
     p.start(QStringLiteral("git"), args);
     return p.waitForFinished(10000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
   };
-  QVERIFY(runGitUi(bareRepo, {QStringLiteral("init"), QStringLiteral("--bare"), QStringLiteral("-b"), QStringLiteral("main")}));
-  QVERIFY(runGitUi(workRepo, {QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")}));
-  QVERIFY(runGitUi(workRepo, {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("ui@gridlock.local")}));
-  QVERIFY(runGitUi(workRepo, {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("GridLock UI")}));
   QVERIFY(QFile::copy(QStringLiteral(GRIDLOCK_TEST_DUMMY_PLUGIN_SRC), dstSrc));
-  QVERIFY(runGitUi(workRepo, {QStringLiteral("add"), QStringLiteral("plugin_src.c")}));
-  QVERIFY(runGitUi(workRepo, {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("ui v1")}));
-  QVERIFY(runGitUi(workRepo, {QStringLiteral("remote"), QStringLiteral("add"), QStringLiteral("origin"), bareRepo}));
-  QVERIFY(runGitUi(workRepo, {QStringLiteral("push"), QStringLiteral("origin"), QStringLiteral("main")}));
+  { QProcess sh;
+    sh.start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"),
+        QStringLiteral("git -C \"$1\" init -q --bare -b main && git -C \"$2\" init -q -b main && "
+                       "git -C \"$2\" config user.email ui@gridlock.local && git -C \"$2\" config user.name 'GridLock UI' && "
+                       "git -C \"$2\" add plugin_src.c && git -C \"$2\" commit -q -m 'ui v1' && "
+                       "git -C \"$2\" remote add origin \"$1\" && git -C \"$2\" push -q origin main"),
+        QStringLiteral("sh"), bareRepo, workRepo});
+    QVERIFY(sh.waitForFinished(10000) && sh.exitStatus() == QProcess::NormalExit && sh.exitCode() == 0); }
   const QString sha1 = gridlock::core::plugins::PluginManifest::queryLocalHeadSha(workRepo);
   QCOMPARE(sha1.size(), 40);
 
@@ -634,7 +634,7 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   }
   {
     QProcess gpp;
-    gpp.start(QStringLiteral("g++"), {QStringLiteral("-std=c++23"), QStringLiteral("-shared"), QStringLiteral("-fPIC"),
+    gpp.start(QStringLiteral("g++"), {QStringLiteral("-std=c++23"), QStringLiteral("-O0"), QStringLiteral("-shared"), QStringLiteral("-fPIC"),
                                       QStringLiteral("-I") + QStringLiteral(GRIDLOCK_TEST_INCLUDE_DIR),
                                       uniqCppPath, QStringLiteral("-o"), uniqSoPath});
     QVERIFY(gpp.waitForFinished(10000) && gpp.exitCode() == 0);
@@ -666,7 +666,7 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text) || f.write(cppBody) < 0) return {};
     f.close();
     QProcess gpp;
-    gpp.start(QStringLiteral("g++"), {QStringLiteral("-std=c++23"), QStringLiteral("-shared"), QStringLiteral("-fPIC"),
+    gpp.start(QStringLiteral("g++"), {QStringLiteral("-std=c++23"), QStringLiteral("-O0"), QStringLiteral("-shared"), QStringLiteral("-fPIC"),
                                       QStringLiteral("-I") + QStringLiteral(GRIDLOCK_TEST_INCLUDE_DIR),
                                       src, QStringLiteral("-o"), so});
     return (gpp.waitForFinished(10000) && gpp.exitCode() == 0) ? so : QString();
@@ -732,7 +732,7 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
   QCOMPARE(pm.hostBridge()->liveAllocationCount(), 0);
 
   // 5. MainWindow Tools -> Export Sanitized GDB/MI Trace action and exportSanitizedMiTrace().
-  gridlock::ui::MainWindow mw;
+  auto& mw = gridlock::tests::acquireSharedMainWindow();
   auto* exportAct = mw.findChild<QAction*>(QStringLiteral("actionExportSanitizedMiTrace"));
   QVERIFY(exportAct != nullptr);
   gridlock::GdbRankCoordinator coord;
@@ -762,7 +762,7 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
 }
 
 void TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf() {
-  gridlock::ui::MainWindow mw;
+  auto& mw = gridlock::tests::acquireSharedMainWindow();
   mw.rebuildToolsPluginsMenu();
   auto* manageAct = mw.findChild<QAction*>(QStringLiteral("actionManagePlugins"));
   QVERIFY(manageAct != nullptr);

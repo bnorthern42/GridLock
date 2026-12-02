@@ -112,6 +112,11 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     for (QSpinBox* spin : findChildren<QSpinBox*>()) spin->setMinimumHeight(ctrlMinH);
     for (QComboBox* combo : findChildren<QComboBox*>()) {
         combo->setMinimumHeight(ctrlMinH);
+        if (combo->count() > 24) {
+            combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            combo->setMinimumContentsLength(20);
+        }
+        const QSignalBlocker modelBlocker(combo->model());
         for (int i = 0; i < combo->count(); ++i) {
             if (combo->itemData(i, Qt::ToolTipRole).toString().isEmpty()) {
                 const QString val = combo->itemData(i).toString();
@@ -160,7 +165,7 @@ void PreferencesDialog::setupSidebar() {
                           TopEntry{tr("Plugins"), 10, QStringLiteral("\uf1e6")}}) {
         m_categoryTree->addTopLevelItem(makeNode(e.label, e.pageIdx, e.iconGlyph));
     }
-    m_categoryTree->expandAll(); m_categoryTree->setCurrentItem(appearanceItem); syncCategoryTreeChrome();
+    m_categoryTree->expandAll(); m_categoryTree->setCurrentItem(appearanceItem);
     connect(m_categoryTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
         if (current && m_stack) {
             const int pageIdx = current->data(0, Qt::UserRole).toInt();
@@ -267,7 +272,16 @@ void PreferencesDialog::apply() {
     auto& cfg = gridlock::core::ConfigManager::instance();
     cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
     cfg.setReducedMotion(m_appearancePage->reducedMotion());
-    gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
+    auto& tm = gridlock::core::managers::ThemeManager::instance();
+    const bool themeOrFontsDirty =
+        !m_appearancePage || m_appearancePage->hasAppearanceOrFontChanges() ||
+        tm.activeThemeId() != m_appearancePage->selectedTheme() ||
+        (qApp && qRound(qApp->font().pointSizeF() > 0.0 ? qApp->font().pointSizeF() : 10.0) != m_appearancePage->uiFontSize());
+    if (themeOrFontsDirty) {
+        tm.applyThemeAndFonts();
+    } else {
+        tm.invalidateTypographyCache();
+    }
     if (m_appearancePage) m_appearancePage->snapshotCurrentTheme();
 
     s.setValue("editing/tab_width", m_editingPage->tabWidth()); s.setValue("editing/insert_spaces", m_editingPage->insertSpaces());
@@ -363,7 +377,7 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
     if (!m_categoryTree) return;
 
-    m_categoryTree->setStyleSheet(QStringLiteral(
+    const QString treeCss = QStringLiteral(
         "QTreeWidget, QTreeView, QTreeWidget#preferencesCategoryTree { background-color: %1; color: %4; selection-background-color: %3; selection-color: %7; "
         "padding: 0px; margin: 0px; border: none; border-right: 1px solid %2; border-radius: 0px; outline: none; font-size: 10pt; }"
         "QTreeWidget::item, QTreeView::item { padding: 5px 8px; min-height: 22px; background-color: %1; color: %4; }"
@@ -371,8 +385,11 @@ void PreferencesDialog::syncCategoryTreeChrome() {
         "QTreeWidget::item:selected, QTreeWidget::item:selected:active, QTreeWidget::item:selected:!active, "
         "QTreeView::item:selected, QTreeView::item:selected:active, QTreeView::item:selected:!active { "
         "background-color: %3; selection-background-color: %3; color: %7; selection-color: %7; font-weight: 600; }")
-        .arg(pal.headerHex, pal.borderHex, pal.accentHex, pal.textHex, hoverBg, hoverFg, selFg));
-    m_categoryTree->ensurePolished();
+        .arg(pal.headerHex, pal.borderHex, pal.accentHex, pal.textHex, hoverBg, hoverFg, selFg);
+    if (m_categoryTree->styleSheet() != treeCss) {
+        m_categoryTree->setStyleSheet(treeCss);
+        m_categoryTree->ensurePolished();
+    }
 
     QPalette sidePal = m_categoryTree->palette();
     for (auto cg : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
@@ -386,9 +403,10 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     const QColor selFgCol(selFg), textCol(pal.textHex);
     const bool forceVectorIcons = property("gl_force_sidebar_vector_icons").toBool() ||
                                   (qApp && qApp->property("gl_force_sidebar_vector_icons").toBool());
-    const bool hasNerdFamily = !forceVectorIcons &&
-                               QFontDatabase::hasFamily(QStringLiteral("Symbols Nerd Font"));
-    const QFont nerdFont(QStringLiteral("Symbols Nerd Font"), 11);
+    static const bool s_sysHasNerdFamily = QFontDatabase::hasFamily(QStringLiteral("Symbols Nerd Font"));
+    static const QFont s_nerdFont(QStringLiteral("Symbols Nerd Font"), 11);
+    const bool hasNerdFamily = !forceVectorIcons && s_sysHasNerdFamily;
+    const QFont& nerdFont = s_nerdFont;
     const QFontMetrics nerdFm(nerdFont);
 
     auto renderCategoryPixmap = [&](int pageIdx, const QString& glyph, const QColor& fg) -> QPixmap {

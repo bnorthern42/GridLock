@@ -398,6 +398,7 @@ test_bad_abi_plugin = shared_module('test_bad_abi_plugin',
 
 gridlock_ui_tests = executable('gridlock_ui_tests',
   [
+    'tests/ui/test_ui_main.cpp',
     'tests/ui/test_ui.cpp', 'tests/ui/test_ui_aux.cpp', 'tests/ui/test_ui_workflows.cpp', 'tests/ui/test_ui_plugins.cpp',
     'tests/ui/test_ui_cohesion.cpp', 'tests/ui/test_ui_capture.cpp',
     'tests/ui/test_ui_debugger.cpp', 'tests/ui/test_ui_viz_and_ux.cpp',

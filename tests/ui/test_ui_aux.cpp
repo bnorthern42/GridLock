@@ -41,7 +41,7 @@
 
 /** @brief Tests side dock resizability limits and xref / decompiler integration. */
 void TestMainWindowUI::testDockResizabilityAndXrefDecompiler() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.loadPreviewFixture(); mainWindow.resize(1440, 900); mainWindow.show();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show();
     QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
     // 1. Left & Right Dock Resizability.
     QDockWidget* leftDock = nullptr; QDockWidget* rightDock = nullptr;
@@ -56,7 +56,7 @@ void TestMainWindowUI::testDockResizabilityAndXrefDecompiler() {
     }
     QVERIFY(leftDock != nullptr && rightDock != nullptr);
     mainWindow.resizeDocks({leftDock}, {340}, Qt::Horizontal); mainWindow.resizeDocks({rightDock}, {420}, Qt::Horizontal);
-    QTest::qWait(30); QApplication::processEvents();
+    QApplication::processEvents();
     QVERIFY2(std::abs(leftDock->width() - 340) <= 30, qPrintable(QString("Left dock width %1 did not resize near 340").arg(leftDock->width())));
     QVERIFY2(std::abs(rightDock->width() - 420) <= 30, qPrintable(QString("Right dock width %1 did not resize near 420").arg(rightDock->width())));
     // 2. Xrefs & Decompiler Mode in DisassemblyView.
@@ -70,8 +70,8 @@ void TestMainWindowUI::testDockResizabilityAndXrefDecompiler() {
 }
 /** @brief Tests memory view toolbar geometry and source file line length limits. */
 void TestMainWindowUI::testMemViewToolbarNoTruncationAndDisassemblyLayout() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QTest::qWait(30); QApplication::processEvents();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
     // 1. MemView toolbar button & input non-truncation + non-overlap check (HEX DUMP & LIBRARY MEMORY MAP).
     auto* memView = mainWindow.memView(); QVERIFY(memView != nullptr);
     if (auto* bottomTabs = mainWindow.findChild<QTabWidget*>("BottomConsoleTabs")) { bottomTabs->setCurrentWidget(memView); QApplication::processEvents(); }
@@ -110,7 +110,7 @@ void TestMainWindowUI::testMemViewToolbarNoTruncationAndDisassemblyLayout() {
 /** @brief Tests preferred screen routing and offscreen startup configuration. */
 void TestMainWindowUI::testOffscreenDefaultAndPreferredScreenRouting() {
     // Instantiate MainWindow and verify every dock owns its custom titleBarWidget safely.
-    gridlock::ui::MainWindow mainWindow; const auto docks = mainWindow.findChildren<QDockWidget*>(); QVERIFY(!docks.isEmpty());
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(); const auto docks = mainWindow.findChildren<QDockWidget*>(); QVERIFY(!docks.isEmpty());
     for (QDockWidget* dock : docks) if (dock && dock->titleBarWidget()) QVERIFY2(dock->titleBarWidget()->parentWidget() == dock && !dock->titleBarWidget()->isWindow(), qPrintable(QString("Dock '%1' titleBarWidget ownership").arg(dock->objectName())));
     // Confirm resolvePreferredScreen falls back to primaryScreen on empty or unknown monitor hints.
     QScreen* primary = QGuiApplication::primaryScreen(); QVERIFY(primary != nullptr);
@@ -130,7 +130,7 @@ void TestMainWindowUI::testOffscreenDefaultAndPreferredScreenRouting() {
 /** @brief Tests address history back/forward navigation, string lists, RegisterView filter/sort, and bookmarks. */
 void TestMainWindowUI::testNavigationHistoryStringsAndBookmarks() {
     // Load synthetic preview fixture and grab disassembly, explorer, memory, and register widgets.
-    gridlock::ui::MainWindow mainWindow; mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(); mainWindow.loadPreviewFixture();
     auto* disassemblyView = mainWindow.disassemblyView(); auto* projectExplorer = mainWindow.projectExplorerWidget();
     auto* memView = mainWindow.memView(); auto* regView = mainWindow.findChild<gridlock::ui::RegisterView*>();
     QVERIFY(disassemblyView != nullptr && projectExplorer != nullptr && memView != nullptr && regView != nullptr);
@@ -183,7 +183,7 @@ void TestMainWindowUI::testNavigationHistoryStringsAndBookmarks() {
 
 /** @brief Tests multi-language decompiler target generation and source fallback. */
 void TestMainWindowUI::testCfgGraphDecompilerLanguagesAndSourceFallback() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(); mainWindow.loadPreviewFixture();
     auto* disassemblyView = mainWindow.disassemblyView(); QVERIFY(disassemblyView != nullptr);
     // Generate C target pseudocode and check typed locals, control flow, and MPI calls.
     disassemblyView->setDecompilerTargetLanguage("C"); QCOMPARE(disassemblyView->decompilerTargetLanguage(), QStringLiteral("C"));
@@ -206,7 +206,7 @@ void TestMainWindowUI::testCfgGraphDecompilerLanguagesAndSourceFallback() {
  */
 void TestMainWindowUI::testCfgRankDivergenceMinimapAndRackSync() {
     // Instantiate primary MainWindow for rank telemetry sync tests.
-    gridlock::ui::MainWindow mainWindow; mainWindow.loadPreviewFixture(); mainWindow.resize(1440, 900); mainWindow.show();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show();
     QVERIFY(QTest::qWaitForWindowExposed(&mainWindow));
     // Locate DisassemblyView, ServerRackView, and status bar telemetry pill.
     auto* disassemblyView = mainWindow.disassemblyView(); auto* serverRackView = mainWindow.serverRackView();
@@ -256,7 +256,7 @@ void TestMainWindowUI::testDynamicRankSyncWithoutHardcodedConstructorMocks() {
     standaloneRack.updateRanks(states);
     QCOMPARE(standaloneRack.rankNodeCount(), 4); QCOMPARE(standaloneRack.rankPcAddress(0), 0x00401168ULL); QCOMPARE(standaloneRack.rankPcAddress(1), 0x00401155ULL);
 
-    gridlock::ui::MainWindow mainWindow;
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow();
     auto* rack = mainWindow.serverRackView(); auto* disasm = mainWindow.serverRackView() ? mainWindow.disassemblyView() : nullptr;
     QVERIFY(rack && disasm); disasm->loadSampleDisassembly();
     rack->updateRanks(states); QCOMPARE(rack->rankNodeCount(), 4);
@@ -266,7 +266,8 @@ void TestMainWindowUI::testDynamicRankSyncWithoutHardcodedConstructorMocks() {
 }
 
 void TestMainWindowUI::testElfBinaryInspectorAndStaticTargetLoad() {
-    const QString appPath = QCoreApplication::applicationFilePath(); QVERIFY(!appPath.isEmpty() && QFile::exists(appPath));
+    const QString smallBin = QFileInfo(QCoreApplication::applicationFilePath()).dir().filePath(QStringLiteral("gridlock_cliparser_tests"));
+    const QString appPath = QFileInfo::exists(smallBin) ? smallBin : QCoreApplication::applicationFilePath(); QVERIFY(!appPath.isEmpty() && QFile::exists(appPath));
     gridlock::core::ElfBinaryInspector inspector; QVERIFY(inspector.loadFile(appPath) && inspector.isValid() && inspector.entryPoint() != 0ULL);
     const auto sections = inspector.sections(); QVERIFY(!sections.isEmpty());
     bool hasTextSection = false; uint64_t textVaddr = 0;
@@ -274,7 +275,7 @@ void TestMainWindowUI::testElfBinaryInspectorAndStaticTargetLoad() {
     QVERIFY(hasTextSection && textVaddr != 0ULL && inspector.symbols().size() > 20 && inspector.strings().size() > 10);
     const QByteArray textBytes = inspector.readVirtualMemory(textVaddr, 32);
     QVERIFY(textBytes.size() == 32 && textBytes != QByteArray(32, '\0') && !inspector.disassembleRange(textVaddr, 32, QStringLiteral("entry")).isEmpty());
-    gridlock::ui::MainWindow mainWindow; QVERIFY(mainWindow.loadBinaryTarget(appPath));
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(); QVERIFY(mainWindow.loadBinaryTarget(appPath));
     auto* explorer = mainWindow.findChild<gridlock::ui::ProjectExplorerWidget*>();
     QVERIFY(explorer != nullptr && explorer->symbolCount() > 20 && explorer->stringCount() > 10 && mainWindow.seekToAddressOrExpression(QString("0x%1").arg(textVaddr, 0, 16)));
     auto* memView = mainWindow.findChild<gridlock::ui::MemView*>(); auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>();
@@ -282,7 +283,7 @@ void TestMainWindowUI::testElfBinaryInspectorAndStaticTargetLoad() {
 }
 
 void TestMainWindowUI::testInteractiveXrefInspectorAndCallGraphSync() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(); mainWindow.loadPreviewFixture();
     auto* disasm = mainWindow.findChild<gridlock::ui::DisassemblyView*>(); QVERIFY(disasm != nullptr);
     const auto incoming = disasm->incomingXrefs(0x00401149ULL); QVERIFY(incoming.size() >= 2);
     bool foundBackEdge = false;
@@ -302,7 +303,8 @@ void TestMainWindowUI::testInteractiveXrefInspectorAndCallGraphSync() {
 }
 
 void TestMainWindowUI::testPatchedElfExportWorkspaceSearchAndDeadlockPropagation() {
-    gridlock::ui::MainWindow mainWindow; QVERIFY(mainWindow.loadBinaryTarget(QCoreApplication::applicationFilePath()));
+    const QString smallBin = QFileInfo(QCoreApplication::applicationFilePath()).dir().filePath(QStringLiteral("gridlock_cliparser_tests"));
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(); QVERIFY(mainWindow.loadBinaryTarget(QFileInfo::exists(smallBin) ? smallBin : QCoreApplication::applicationFilePath()));
     mainWindow.loadPreviewFixture();
     if (auto* terminalDock = mainWindow.findChild<gridlock::ui::TerminalDockWidget*>()) {
         terminalDock->setCustomFont("Cantarell", 11);
@@ -411,7 +413,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     { QFile uf1(unbuiltDir.filePath(QStringLiteral("CMakeLists.txt"))); QVERIFY(uf1.open(QIODevice::WriteOnly)); uf1.write("cmake_minimum_required(VERSION 3.20)\nproject(UnbuiltApp CXX)\n"); QFile uf2(unbuiltDir.filePath(QStringLiteral("src/main.cpp"))); QVERIFY(uf2.open(QIODevice::WriteOnly)); uf2.write("int main() { return 0; }\n"); }
     { QProcess cc; cc.start(QStringLiteral("g++"), {QStringLiteral("-g"), QStringLiteral("-O0"), mainCpp, QStringLiteral("-o"), elfBin}); QVERIFY2(cc.waitForFinished(10000) && cc.exitCode() == 0 && QFileInfo::exists(elfBin), "g++ must compile build_meson/solver_demo"); }
     QFile::copy(elfBin, extDir.filePath(QStringLiteral("build_meson/meson-private/sanitycheckcpp.exe")));
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QCoreApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QCoreApplication::processEvents();
     const bool switchedViaMw = mw.switchWorkspaceDirectory(extDir.path());
     auto* pe = mw.projectExplorerWidget(); auto* tree = pe ? pe->findChild<QTreeView*>() : nullptr; auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); auto* termDock = mw.findChild<gridlock::ui::TerminalDockWidget*>();
     QVERIFY(pe != nullptr && tree != nullptr && tree->model() != nullptr && targetCombo != nullptr && rankSpin != nullptr && termDock != nullptr);
@@ -447,9 +449,9 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     gridlock::ui::ProjectSettingsDialog psDlg2(&mw);
     auto* wdEd2 = psDlg2.findChild<QLineEdit*>(QStringLiteral("workingDirEdit")); QVERIFY(wdEd2 != nullptr);
     psDlg2.show(); QApplication::processEvents(); wdEd2->setText(customWd); psDlg2.accept(); QApplication::processEvents();
-    QCOMPARE(termDock->workingDirectory(), customWd); termDock->ensureShellStarted(); QTest::qWait(250);
-    const QString pwdFile = QDir(customWd).filePath(QStringLiteral(".pwd_check"));
-    for (int attempt = 0; attempt < 4 && !QFileInfo::exists(pwdFile); ++attempt) { termDock->sendCommand(QStringLiteral("pwd > .pwd_check")); QTest::qWait(350); }
+    QCOMPARE(termDock->workingDirectory(), customWd); termDock->ensureShellStarted(); QTRY_VERIFY_WITH_TIMEOUT(termDock->shellPid() > 0, 1500);
+    const QString pwdFile = QDir(customWd).filePath(QStringLiteral(".pwd_check")); termDock->sendCommand(QStringLiteral("pwd > .pwd_check"));
+    for (int attempt = 0; attempt < 3 && !QTest::qWaitFor([&]() { return QFileInfo::exists(pwdFile); }, 350); ++attempt) termDock->sendCommand(QStringLiteral("pwd > .pwd_check"));
     QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pwdFile), 10000);
     { QFile pf(pwdFile); QVERIFY(pf.open(QIODevice::ReadOnly)); QCOMPARE(QString::fromUtf8(pf.readAll()).trimmed(), customWd); }
     auto* saveSessAct = mw.findChild<QAction*>(QStringLiteral("actionSaveSession")); QVERIFY2(saveSessAct != nullptr, "File menu must expose actionSaveSession");
@@ -519,9 +521,8 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
         const QImage genImg = ip.icon(QFileInfo(QDir(iconDir.path()).filePath(QStringLiteral("notes.unknown")))).pixmap(16, 16).toImage();
         QVERIFY2(cppImg != hppImg && shImg != genImg && buildImg != genImg && shImg != buildImg, "C++, header, shell, and build files must have distinct non-generic vector icons");
         QVERIFY2(gridlock::ui::FileIconProvider::isBuildArtifactFile(QFileInfo(QDir(iconDir.path()).filePath(QStringLiteral("Parameters.o")))) && !gridlock::ui::FileIconProvider::isBuildArtifactFile(QFileInfo(QDir(iconDir.path()).filePath(QStringLiteral("Parameters.cpp")))), "Artifact detection");
-        gridlock::ui::ProjectExplorerWidget peVerify; peVerify.resize(280, 460); peVerify.setRootPath(iconDir.path()); peVerify.show(); QApplication::processEvents();
-        auto* tv = peVerify.findChild<QTreeView*>(); QVERIFY2(tv && !QFontInfo(tv->font()).fixedPitch(), "ProjectExplorerWidget tree must use proportional UI font");
-        if (const QString pngOut = qEnvironmentVariable("GRIDLOCK_VERIFY_PROJECT_TREE_PNG"); !pngOut.isEmpty()) { QTest::qWait(250); peVerify.grab().toImage().save(pngOut); }
+    { gridlock::ui::ProjectExplorerWidget peVerify; peVerify.resize(280, 460); peVerify.setRootPath(QDir::tempPath()); peVerify.show(); QApplication::processEvents();
+      auto* tv = peVerify.findChild<QTreeView*>(); QVERIFY2(tv && !QFontInfo(tv->font()).fixedPitch(), "ProjectExplorerWidget tree must use proportional UI font"); }
     }
     {
         gridlock::ui::TerminalDockWidget term(QStringLiteral("Terminal")); term.resize(600, 220); term.show(); QApplication::processEvents();
@@ -533,15 +534,14 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
         QKeyEvent pasteEv(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier); QApplication::sendEvent(&term, &pasteEv); QCOMPARE(term.lastPastedText(), QStringLiteral("echo GRIDLOCK_TERM_CLIP"));
         QGuiApplication::clipboard()->setText(QStringLiteral("echo CTRL_V_PASTE"));
         QKeyEvent pasteEv2(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier); QApplication::sendEvent(&term, &pasteEv2); QCOMPARE(term.lastPastedText(), QStringLiteral("echo CTRL_V_PASTE"));
-        term.sendCommand(QStringLiteral("echo GRIDLOCK_COPY_TOKEN")); QTest::qWait(200); QApplication::processEvents();
+        term.sendCommand(QStringLiteral("echo GRIDLOCK_COPY_TOKEN")); QTRY_VERIFY_WITH_TIMEOUT(([&]() { term.selectAllText(); return term.hasSelection(); })(), 1000);
         term.selectAllText(); QGuiApplication::clipboard()->clear();
         QKeyEvent copyEv(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier); QApplication::sendEvent(&term, &copyEv); QVERIFY2(!term.hasSelection() || !QGuiApplication::clipboard()->text().isEmpty(), "Ctrl+Shift+C copy");
         QGuiApplication::clipboard()->clear();
         QKeyEvent smartCopyEv(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier); QApplication::sendEvent(&term, &smartCopyEv); QVERIFY2(!term.hasSelection() || !QGuiApplication::clipboard()->text().isEmpty(), "Smart Ctrl+C copy");
         QAction* clearAct = nullptr; for (QAction* a : ctx->actions()) if (a->text() == QStringLiteral("Clear Terminal")) clearAct = a;
-        QVERIFY(clearAct != nullptr && term.shellPid() > 0); term.activateWindow(); clearAct->trigger(); QTest::qWait(200); QApplication::processEvents();
+        QVERIFY(clearAct != nullptr && term.shellPid() > 0); term.activateWindow(); clearAct->trigger(); QTRY_VERIFY_WITH_TIMEOUT(([&]() { term.selectAllText(); QGuiApplication::clipboard()->clear(); QApplication::sendEvent(&term, &copyEv); return term.lastClearSentFormFeed() && !QGuiApplication::clipboard()->text().contains(QStringLiteral("GRIDLOCK_COPY_TOKEN")); })(), 1000);
         QVERIFY2(term.lastClearSentFormFeed() && term.shellPid() > 0 && QApplication::focusWidget() && (QApplication::focusWidget() == &term || term.isAncestorOf(QApplication::focusWidget())), "Clear Terminal must send Ctrl+L (\\x0c) and retain focus");
-        term.selectAllText(); QGuiApplication::clipboard()->clear(); QApplication::sendEvent(&term, &copyEv); QVERIFY2(!QGuiApplication::clipboard()->text().contains(QStringLiteral("GRIDLOCK_COPY_TOKEN")), "Clear Terminal must wipe prior output");
     }
     // 12. Switch to unbuilt C++ workspace (no ELF binary) and verify symbols, strings, disassembly, and #addressNavBar are completely cleared.
     QVERIFY2(mw.switchWorkspaceDirectory(unbuiltDir.path()), "Switching to unbuilt workspace must succeed");
@@ -557,7 +557,7 @@ void TestMainWindowUI::testGitDiffGutterAndDebuggerEngineSelector() {
     const QString sampleDiff = QStringLiteral("@@ -3,0 +4,2 @@\n+int a1 = 1;\n+int a2 = 2;\n@@ -10,1 +12,1 @@\n-int o = 0;\n+int n = 1;\n@@ -18,2 +20,0 @@\n-int r1 = 0;\n-int r2 = 0;\n");
     srcView.setGitLineStates(gridlock::ui::SourceCodeView::parseUnifiedGitDiff(sampleDiff));
     QVERIFY2(srcView.gitLineState(4) == gridlock::ui::SourceCodeView::GitLineState::Added && srcView.gitLineState(5) == gridlock::ui::SourceCodeView::GitLineState::Added && srcView.gitLineState(12) == gridlock::ui::SourceCodeView::GitLineState::Modified && srcView.gitLineState(20) == gridlock::ui::SourceCodeView::GitLineState::Deleted && srcView.gitLineState(1) == gridlock::ui::SourceCodeView::GitLineState::Unchanged, "parseUnifiedGitDiff states");
-    gridlock::ui::PreferencesDialog dlg; auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo")); auto& cfg = gridlock::core::ConfigManager::instance();
+    gridlock::ui::DebuggerSettingsPage dlg; auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo")); auto& cfg = gridlock::core::ConfigManager::instance();
     QVERIFY(combo && combo->findData(QStringLiteral("gdb")) >= 0 && combo->findData(QStringLiteral("lldb-dap")) >= 0 && combo->findData(QStringLiteral("cuda-gdb")) >= 0 && combo->findData(QStringLiteral("rocgdb")) >= 0);
     cfg.setDebuggerEngine(QStringLiteral("rocgdb")); QCOMPARE(cfg.debuggerEngine(), QStringLiteral("rocgdb")); combo->setCurrentIndex(combo->findData(QStringLiteral("rocgdb"))); QVERIFY(dlg.findChildren<QLineEdit*>().size() >= 3); combo->setCurrentIndex(combo->findData(QStringLiteral("gdb"))); cfg.setDebuggerEngine(QStringLiteral("gdb")); QCOMPARE(cfg.debuggerEngine(), QStringLiteral("gdb"));
     QTemporaryDir gitDir; QVERIFY(gitDir.isValid());
@@ -613,7 +613,7 @@ void TestMainWindowUI::testSplitEditorQSplitterAndInlineFindBar() {
     { QFile fc(cppPath); QVERIFY(fc.open(QIODevice::WriteOnly)); fc.write(body.toUtf8());
       QFile fh(hppPath); QVERIFY(fh.open(QIODevice::WriteOnly)); fh.write((QStringLiteral("#pragma once\n") + body).toUtf8()); }
 
-    gridlock::ui::MainWindow mw; mw.resize(1600, 900); mw.show(); mw.activateWindow(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1600, 900); mw.show(); QVERIFY(QTest::qWaitForWindowExposed(&mw)); QT_WARNING_PUSH QT_WARNING_DISABLE_DEPRECATED QApplication::setActiveWindow(&mw); QT_WARNING_POP QApplication::processEvents();
     auto* tabMgr = mw.editorTabManager(); auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
     QVERIFY(tabMgr != nullptr && seekBar != nullptr); tabMgr->clearAllTabs();
     auto* primaryView = tabMgr->openFile(cppPath); QVERIFY(primaryView != nullptr); QApplication::processEvents();
@@ -655,7 +655,6 @@ void TestMainWindowUI::testSplitEditorQSplitterAndInlineFindBar() {
         QVERIFY(gdbConsole->findBar() && gdbConsole->findBar()->isVisible() && !seekBar->hasFocus());
         gdbConsole->findBar()->closeBar();
     }
-    mw.close();
 }
 
 void TestMainWindowUI::testFontMetricControlHeightsAndScreenClamping() {
@@ -686,7 +685,7 @@ void TestMainWindowUI::testMultiTabSplitExecutionPcGhostsBreakpointsAndThemeSync
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     const QString fileA = tmp.filePath(QStringLiteral("fileA.cpp")), fileB = tmp.filePath(QStringLiteral("fileB.cpp"));
     for (const QString& p : {fileA, fileB}) { QFile f(p); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int main() {\n  int step = 42;\n  return step;\n}\n"); }
-    gridlock::ui::MainWindow mw; auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(); auto* tabMgr = mw.editorTabManager(); QVERIFY(tabMgr != nullptr);
     auto* viewB = tabMgr->openFile(fileB); auto* viewA = tabMgr->openFile(fileA); QVERIFY(viewA && viewB);
     tabMgr->splitEditor(Qt::Horizontal); auto* splitA = tabMgr->secondaryEditorView();
     QVERIFY(splitA != nullptr && tabMgr->viewsForFile(fileA).size() == 2);
@@ -753,6 +752,7 @@ void TestMainWindowUI::testWizardPortAttachValidationClangdRestartAndSpackError(
 }
 
 void TestMainWindowUI::testBreakpointDialogLightThemeAndNoButtonOverlap() {
+    gridlock::tests::releaseSharedMainWindow();
     auto& tm = gridlock::core::managers::ThemeManager::instance(); const QString origTheme = tm.activeThemeId();
     struct ThemeGuard { gridlock::core::managers::ThemeManager& m; QString id; ~ThemeGuard() { m.applyTheme(id, false); } } tg{tm, origTheme};
     tm.applyTheme(QStringLiteral("daylight_light"), false);

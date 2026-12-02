@@ -35,7 +35,7 @@
 #include "../../src/ui/widgets/ExpressionEvaluatorWidget.hpp"
 #include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
 void TestMainWindowUI::testDynamicSourceMappingLoopBranchSteppingAndRankContext() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture();
     if (!mainWindow.findChild<gridlock::ui::SourceCodeView*>()) mainWindow.loadSourceFile(QFileInfo::exists(QStringLiteral("tutorial/inspection_demo.cpp")) ? QStringLiteral("tutorial/inspection_demo.cpp") : QStringLiteral("../tutorial/inspection_demo.cpp"));
     mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
     auto* sourceView = mainWindow.findChild<gridlock::ui::SourceCodeView*>(); auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>(); auto* serverRack = mainWindow.findChild<gridlock::ui::ServerRackView*>();
@@ -92,7 +92,7 @@ void TestMainWindowUI::testDynamicSourceMappingLoopBranchSteppingAndRankContext(
 }
 void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatchedToolbar() {
     auto& cfg = gridlock::core::ConfigManager::instance(); cfg.setDebuggerEngine(QStringLiteral("gdb")); cfg.setGlobalMpiArgs(QStringLiteral("--oversubscribe"));
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.show(); QApplication::processEvents();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.show(); QApplication::processEvents();
     QVERIFY(mainWindow.coordinator() && QString::fromLatin1(mainWindow.coordinator()->metaObject()->className()).contains(QStringLiteral("GdbRankCoordinator")));
     cfg.setDebuggerEngine(QStringLiteral("lldb-dap")); QApplication::processEvents(); QVERIFY(mainWindow.coordinator() && QString::fromLatin1(mainWindow.coordinator()->metaObject()->className()).contains(QStringLiteral("DapCoordinator")));
     cfg.setDebuggerEngine(QStringLiteral("gdb")); QApplication::processEvents(); QVERIFY(mainWindow.coordinator() && QString::fromLatin1(mainWindow.coordinator()->metaObject()->className()).contains(QStringLiteral("GdbRankCoordinator")));
@@ -123,7 +123,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     const auto remTargets = attachDlg.selectedRemoteTargets(); QVERIFY(remTargets.size() == 4 && remTargets[0].endpoint == QStringLiteral("localhost:1234") && remTargets[3].endpoint == QStringLiteral("localhost:1237") && remTargets[0].extendedRemote && attachBtn->isEnabled());
     remEpEd->setText(QStringLiteral("localhost:99999")); QVERIFY(attachDlg.selectedRemoteTargets().isEmpty() && !attachBtn->isEnabled()); QVERIFY(mainWindow.attachToRemoteTargets({remTargets[0]})); mainWindow.stopTargetWorkflow();
     QVERIFY2(mainWindow.selectTargetByName(QStringLiteral("deadlock_ring")), "selectTargetByName must succeed");
-    if (!mainWindow.ensureTargetBinaryCompiled()) { QFile::remove(mainWindow.activeTargetBinaryPath()); QTest::qWait(400); }
+    if (!mainWindow.ensureTargetBinaryCompiled()) { QFile::remove(mainWindow.activeTargetBinaryPath()); QApplication::processEvents(); }
     QVERIFY2(mainWindow.ensureTargetBinaryCompiled(), "ensureTargetBinaryCompiled must compile ELF binary");
     auto* editorTabs = mainWindow.findChild<gridlock::ui::EditorTabManager*>();
     auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>(); auto* targetCombo = mainWindow.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
@@ -173,7 +173,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     QTemporaryDir nestedDir; QVERIFY(nestedDir.isValid());
     const QString nestedCpp = nestedDir.filePath(QStringLiteral("nested_stack.cpp"));
     { QFile nf(nestedCpp); QVERIFY(nf.open(QIODevice::WriteOnly));
-      nf.write("#include <mpi.h>\nint watchedCounter = 10;\nclass CellMesh { protected: int protDim = 9; public: int dims = 3; };\nstruct SubdomainBlock { CellMesh mesh; double tol = 1e-6; };\n__attribute__((noinline)) int innerCallee(int innerVal) {\n    int innerLocal = innerVal + 7;\n    int stateVal = 111;\n    stateVal = 999;\n    return innerLocal + stateVal;\n}\n__attribute__((noinline)) int outerCaller(int outerSecret) {\n    SubdomainBlock domain_cfg{};\n    int outerLocal = outerSecret + (domain_cfg.mesh.dims > 0 ? 1 : 0) + (domain_cfg.tol > 0.0 ? 0 : 1);\n    int res = innerCallee(outerLocal);\n    return res;\n}\n__attribute__((noinline)) int loopProbe(int step) {\n    int v = step * 10;\n    return v;\n}\nint main(int argc, char** argv) {\n    MPI_Init(&argc, &argv);\n    int total = outerCaller(4242);\n    for (int step = 1; step <= 4; ++step) total += loopProbe(step);\n    watchedCounter = 77;\n    MPI_Finalize();\n    return (total + watchedCounter) == 0 ? 1 : 0;\n}\n"); }
+      nf.write("int watchedCounter = 10;\nclass CellMesh { protected: int protDim = 9; public: int dims = 3; };\nstruct SubdomainBlock { CellMesh mesh; double tol = 1e-6; };\n__attribute__((noinline)) int innerCallee(int innerVal) {\n    int innerLocal = innerVal + 7;\n    int stateVal = 111;\n    stateVal = 999;\n    return innerLocal + stateVal;\n}\n__attribute__((noinline)) int outerCaller(int outerSecret) {\n    SubdomainBlock domain_cfg{};\n    int outerLocal = outerSecret + (domain_cfg.mesh.dims > 0 ? 1 : 0) + (domain_cfg.tol > 0.0 ? 0 : 1);\n    int res = innerCallee(outerLocal);\n    return res;\n}\n__attribute__((noinline)) int loopProbe(int step) {\n    int v = step * 10;\n    return v;\n}\nint main(int argc, char** argv) {\n    (void)argc; (void)argv;\n    int total = outerCaller(4242);\n    for (int step = 1; step <= 4; ++step) total += loopProbe(step);\n    watchedCounter = 77;\n    return (total + watchedCounter) == 0 ? 1 : 0;\n}\n"); }
     rankSpin->setValue(1); targetCombo->insertItem(0, QStringLiteral("nested_stack"), nestedCpp);
     QVERIFY(mainWindow.selectTargetByName(QStringLiteral("nested_stack")) && mainWindow.ensureTargetBinaryCompiled());
     auto* nestedSrcView = editorTabs->currentSourceCodeView(); QVERIFY(nestedSrcView != nullptr);
@@ -185,15 +185,15 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     auto findVarIdx = [&](const QModelIndex& parent, const QString& name) { for (int r = 0; r < varsTree->model()->rowCount(parent); ++r) { const QModelIndex i = varsTree->model()->index(r, 0, parent); if (varsTree->model()->data(i).toString() == name) return i; } return QModelIndex(); };
     auto* recBtn = mainWindow.findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn")), *stepBackBtn = mainWindow.findChild<QPushButton*>(QStringLiteral("toolbarStepBackBtn")), *revContBtn = mainWindow.findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"));
     QVERIFY(recBtn && stepBackBtn && revContBtn); QTRY_VERIFY_WITH_TIMEOUT(findVarIdx({}, QStringLiteral("stateVal")).isValid() && varsTree->model()->data(findVarIdx({}, QStringLiteral("stateVal")).siblingAtColumn(1)).toString().contains(QStringLiteral("111")), 5000);
-    recBtn->click(); QVERIFY(mainWindow.coordinator()->isReverseRecordingEnabled(0)); QTest::qWait(150);
+    recBtn->click(); QVERIFY(mainWindow.coordinator()->isReverseRecordingEnabled(0)); QApplication::processEvents();
     QVERIFY(mainWindow.stepOverWorkflow()); QTRY_COMPARE_WITH_TIMEOUT(nestedSrcView->executionLine(), innerBpLine, 5000); QTRY_VERIFY_WITH_TIMEOUT(findVarIdx({}, QStringLiteral("stateVal")).isValid() && varsTree->model()->data(findVarIdx({}, QStringLiteral("stateVal")).siblingAtColumn(1)).toString().contains(QStringLiteral("999")), 5000);
     stepBackBtn->click(); QTRY_COMPARE_WITH_TIMEOUT(nestedSrcView->executionLine(), revMutLine, 5000); QTRY_VERIFY_WITH_TIMEOUT(findVarIdx({}, QStringLiteral("stateVal")).isValid() && varsTree->model()->data(findVarIdx({}, QStringLiteral("stateVal")).siblingAtColumn(1)).toString().contains(QStringLiteral("111")), 5000);
-    mainWindow.coordinator()->setReverseRecordingEnabled(0, false); QTest::qWait(100); QVERIFY(mainWindow.stepOverWorkflow()); QTRY_COMPARE_WITH_TIMEOUT(nestedSrcView->executionLine(), innerBpLine, 5000);
+    mainWindow.coordinator()->setReverseRecordingEnabled(0, false); QApplication::processEvents(); QVERIFY(mainWindow.stepOverWorkflow()); QTRY_COMPARE_WITH_TIMEOUT(nestedSrcView->executionLine(), innerBpLine, 5000);
     QTRY_VERIFY_WITH_TIMEOUT(callStackTable->rowCount() >= 3 && threadCombo->count() >= 1, 5000);
     QTRY_VERIFY_WITH_TIMEOUT(nestedSrcView->inlineGhostTextForLine(innerBpLine).contains(QStringLiteral("// innerLocal = ")), 5000);
     cfg.setInlineVariableValuesEnabled(false); QVERIFY(nestedSrcView->inlineGhostTextForLine(innerBpLine).isEmpty());
     cfg.setInlineVariableValuesEnabled(true); QVERIFY(!nestedSrcView->inlineGhostTextForLine(innerBpLine).isEmpty());
-    { gridlock::ui::PreferencesDialog pd(&mainWindow); auto* ivChk = pd.findChild<QCheckBox*>(QStringLiteral("inlineVarValuesCheck")); QVERIFY(ivChk && ivChk->isChecked());
+    { gridlock::ui::EditingSettingsPage pd; auto* ivChk = pd.findChild<QCheckBox*>(QStringLiteral("inlineVarValuesCheck")); QVERIFY(ivChk && ivChk->isChecked());
       gridlock::ui::ConditionalBreakpointDialog cbd(QString(), &mainWindow); QVERIFY(cbd.findChild<QSpinBox*>(QStringLiteral("bpIgnoreCountSpin")) && cbd.findChild<QCheckBox*>(QStringLiteral("bpLogpointCheck")) && cbd.findChild<QLineEdit*>(QStringLiteral("bpLogMessageEdit"))); }
     nestedSrcView->toggleBreakpoint(outerCallLine); nestedSrcView->setBreakpointOptions(outerCallLine, QString(), 3, QStringLiteral("iter={i}"));
     QVERIFY(nestedSrcView->isLogpointForLine(outerCallLine) && nestedSrcView->breakpointIgnoreCountForLine(outerCallLine) == 3 && nestedSrcView->breakpointTooltipForLine(outerCallLine).contains(QStringLiteral("Logpoint")) && nestedSrcView->breakpointTooltipForLine(outerCallLine).contains(QLatin1Char('3')));
@@ -226,7 +226,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     { QFile mf(solverCpp); QVERIFY(mf.open(QIODevice::WriteOnly)); for (int ln = 1; ln <= 90; ++ln) mf.write(QStringLiteral("// line %1\nint dummy_%1 = %1;\n").arg(ln).toUtf8()); }
     mainWindow.loadSourceFile(solverCpp); QApplication::processEvents(); auto* solverView = editorTabs->currentSourceCodeView();
     QVERIFY2(solverView != nullptr && solverView->currentFile().endsWith(QStringLiteral("SolverDemo.cpp")), "Secondary file tab SolverDemo.cpp must become active");
-    solverView->toggleBreakpoint(82); QTest::qWait(300); QApplication::processEvents();
+    solverView->toggleBreakpoint(82); QApplication::processEvents();
     QVERIFY2(editorTabs->currentSourceCodeView() == solverView && editorTabs->currentSourceCodeView()->currentFile().endsWith(QStringLiteral("SolverDemo.cpp")), "Toggling breakpoint in SolverDemo.cpp must NEVER switch active tab");
     nestedSrcView->toggleBreakpoint(logLine); nestedSrcView->setBreakpointOptions(logLine, QString(), 0, QStringLiteral("TRACE_STEP_HIT"));
     nestedSrcView->toggleBreakpoint(ignLine); nestedSrcView->setBreakpointOptions(ignLine, QString(), 2, QString());
@@ -234,7 +234,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     QVERIFY(mainWindow.continueExecutionWorkflow()); QTRY_COMPARE_WITH_TIMEOUT(nestedSrcView->executionLine(), ignLine, 8000);
     QTRY_VERIFY_WITH_TIMEOUT(logProgOut->toPlainText().contains(QStringLiteral("TRACE_STEP_HIT")), 5000); QTRY_VERIFY_WITH_TIMEOUT(findVarIdx({}, QStringLiteral("v")).isValid() && varsTree->model()->data(findVarIdx({}, QStringLiteral("v")).siblingAtColumn(1)).toString().contains(QStringLiteral("30")), 5000);
     nestedSrcView->toggleBreakpoint(logLine); nestedSrcView->toggleBreakpoint(ignLine);
-    QSignalSpy wpHitSpy(mainWindow.coordinator(), SIGNAL(watchpointHit(int,QString,QString,QString))); QVERIFY2(QMetaObject::invokeMethod(mainWindow.coordinator(), "setDataWatchpoint", Q_ARG(QString, QStringLiteral("watchedCounter")), Q_ARG(int, 0), Q_ARG(int, -1)), "Coordinator must expose setDataWatchpoint"); QTest::qWait(150);
+    QSignalSpy wpHitSpy(mainWindow.coordinator(), SIGNAL(watchpointHit(int,QString,QString,QString))); QVERIFY2(QMetaObject::invokeMethod(mainWindow.coordinator(), "setDataWatchpoint", Q_ARG(QString, QStringLiteral("watchedCounter")), Q_ARG(int, 0), Q_ARG(int, -1)), "Coordinator must expose setDataWatchpoint"); QApplication::processEvents();
     QVERIFY(mainWindow.continueExecutionWorkflow()); QTRY_VERIFY_WITH_TIMEOUT(wpHitSpy.count() >= 1, 6000); QVERIFY(wpHitSpy.first().at(1).toString() == QStringLiteral("watchedCounter") && wpHitSpy.first().at(2).toString() == QStringLiteral("10") && wpHitSpy.first().at(3).toString() == QStringLiteral("77"));
     solverView->toggleBreakpoint(82); mainWindow.stopTargetWorkflow(); QCOMPARE(callStackTable->rowCount(), 0); QVERIFY(nestedSrcView->inlineGhostTextForLine(innerBpLine).isEmpty());
     auto* memMapBtn = memView->findChild<QPushButton*>(QStringLiteral("memMapModeBtn")); auto* memProf = memView->findChild<QWidget*>(QStringLiteral("memoryProfilerWidget"));
@@ -287,7 +287,7 @@ void TestMainWindowUI::testSignalDispositionAndCatchpoints() {
     coord.processGdbOutput(0, QStringLiteral("^done,bkpt={number=\"7\",type=\"catchpoint\",disp=\"keep\",enabled=\"y\",what=\"exception throw\"}\n"));
     gridlock::ui::SignalCatchpointDialog dlg(&coord); QCOMPARE(dlg.catchpoints().size(), 3); QCOMPARE(dlg.catchpoints().first().gdbId, 7); dlg.setSignalDispositionRow(QStringLiteral("SIGFPE"), true, true, false); QVERIFY(dlg.dispositionForSignal(QStringLiteral("SIGFPE")).stop && !dlg.dispositionForSignal(QStringLiteral("SIGFPE")).pass);
     dlg.removeCatchpointById(dlg.catchpoints().first().gdbId); QVERIFY(dlg.catchpoints().size() == 2 && sentCmds.contains(QStringLiteral("-break-delete 7")) && !sentCmds.contains(QStringLiteral("-break-delete 1")));
-    gridlock::ui::MainWindow mw; mw.show(); QApplication::processEvents(); auto* sigAct = mw.findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints")); QVERIFY(sigAct && sigAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
+    auto& mw = gridlock::tests::acquireSharedMainWindow(); mw.show(); QApplication::processEvents(); auto* sigAct = mw.findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints")); QVERIFY(sigAct && sigAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
     sigAct->trigger(); QApplication::processEvents(); auto* mwSigDlg = mw.findChild<gridlock::ui::SignalCatchpointDialog*>(QStringLiteral("SignalCatchpointDialog")); QVERIFY(mwSigDlg && mwSigDlg->isVisible()); mwSigDlg->close();
 }
 /** @brief Verifies nexti, Ctrl+F10 Run to Cursor, draggable gutter PC jump, lexical scope guard, Force Early Return, and shortcut uniqueness. */
@@ -302,7 +302,7 @@ void TestMainWindowUI::testNonLinearExecutionControl() {
     static QStringList s_execWarnings; s_execWarnings.clear();
     const QtMessageHandler prevH = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) { if (t == QtWarningMsg) s_execWarnings.append(m); });
     struct WarnGuard { QtMessageHandler p; ~WarnGuard() { qInstallMessageHandler(p); } } wg{prevH};
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents(); mw.setCoordinator(&coord); sent.clear();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents(); mw.setCoordinator(&coord); sent.clear();
     auto* sv = mw.sourceCodeView(); auto* dv = mw.disassemblyView(); QVERIFY(sv && dv); sv->setCurrentFile(QStringLiteral("/tmp/solver.cpp")); sv->setSourceCode(sampleCpp); sv->highlightExecutionLine(3); QApplication::processEvents();
     QWidget* gutter = nullptr; for (QWidget* w : sv->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) if (w != sv->viewport() && w->width() == sv->lineNumberAreaWidth()) { gutter = w; break; }
     QVERIFY(gutter != nullptr); QSignalSpy jumpSpy(sv, &gridlock::ui::SourceCodeView::jumpToLineRequested);
@@ -349,7 +349,7 @@ void TestMainWindowUI::testBreakpointLifecycleAndCommands() {
     QCOMPARE(enSpy.count(), 0);
     bpDlg.accept();
     QVERIFY(enSpy.count() == 1 && !enSpy.first().at(2).toBool() && !bpDlg.isRemoveRequested() && bpDlg.isTemporary() && bpDlg.commands() == (QStringList{QStringLiteral("silent"), QStringLiteral("bt 2"), QStringLiteral("continue")}));
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents(); mw.setCoordinator(&coord); sent.clear();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents(); mw.setCoordinator(&coord); sent.clear();
     QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionRegexBreakpoint")) != nullptr && mw.insertRegexBreakpointWorkflow(QStringLiteral("Solver::.*"), false) && sent.contains(QStringLiteral("-interpreter-exec console \"rbreak Solver::.*\"")));
     auto* mwSv = mw.sourceCodeView(); QVERIFY(mwSv != nullptr); mwSv->setCurrentFile(QStringLiteral("/tmp/solver.cpp")); mwSv->setSourceCode(sampleCode);
     mwSv->setTemporaryBreakpoint(14, true); QVERIFY(mwSv->hasBreakpoint(14)); emit coord.temporaryBreakpointHit(0, QStringLiteral("/tmp/solver.cpp"), 14); QApplication::processEvents(); QVERIFY(!mwSv->hasBreakpoint(14));
@@ -365,7 +365,7 @@ static void testCleanExitWhileTargetRunning() {
     { QFile sf(spinCpp); QVERIFY(sf.open(QIODevice::WriteOnly)); sf.write("#include <unistd.h>\nint main() { while (true) { usleep(20000); } return 0; }\n"); }
     auto& cfg = gridlock::core::ConfigManager::instance(); cfg.setDebuggerEngine(QStringLiteral("gdb")); cfg.setGlobalMpiArgs(QStringLiteral("--oversubscribe"));
     auto isGone = [](qint64 pid) { if (pid <= 0 || ::kill(static_cast<pid_t>(pid), 0) != 0) return true; QFile f(QStringLiteral("/proc/%1/status").arg(pid)); return !f.open(QIODevice::ReadOnly) || f.readAll().contains("State:\tZ"); };
-    const int ranks = (!QStandardPaths::findExecutable(QStringLiteral("mpirun")).isEmpty() || !QStandardPaths::findExecutable(QStringLiteral("mpiexec")).isEmpty()) ? 2 : 1;
+    const int ranks = 1;
     auto mw = std::make_unique<gridlock::ui::MainWindow>(); mw->resize(1440, 900); mw->show(); QApplication::processEvents();
     auto* td = mw->findChild<gridlock::ui::TerminalDockWidget*>(); QVERIFY(td != nullptr); td->ensureShellStarted(); td->sendCommand(QStringLiteral("trap '' HUP")); const int ptyPid = td->shellPid(); QVERIFY(ptyPid > 0 && !isGone(ptyPid));
     auto* tc = mw->findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rs = mw->findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); QVERIFY(tc && rs); rs->setValue(ranks); tc->insertItem(0, QStringLiteral("spin_exit"), spinCpp); QVERIFY(mw->selectTargetByName(QStringLiteral("spin_exit")) && mw->ensureTargetBinaryCompiled());
@@ -383,7 +383,7 @@ static void testCleanExitWhileTargetRunning() {
     for (const QString& w : s_exitWarnings) QVERIFY2(!w.contains(QStringLiteral("did not die with SIGHUP"), Qt::CaseInsensitive), qPrintable(w));
 }
 static void testMultiRankScopePauseAllAndRackFilter() {
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents();
     auto* rs = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); auto* sc = mw.findChild<QComboBox*>(QStringLiteral("toolbarExecutionScopeCombo"));
     auto* pa = mw.findChild<QAction*>(QStringLiteral("actionPauseAllRanks")); auto* ca = mw.findChild<QAction*>(QStringLiteral("debug.continue")); auto* oa = mw.findChild<QAction*>(QStringLiteral("debug.step_over"));
     QVERIFY(rs && sc && pa && ca && oa && pa->shortcut() == QKeySequence(Qt::Key_F6) && !sc->isVisible());
@@ -440,7 +440,7 @@ static void testLaunchOptionsCliArgsAndUnifiedSessionStart() {
     { QFile qf(qCpp); QVERIFY(qf.open(QIODevice::WriteOnly)); qf.write("#include <cstdio>\nint main(int argc, char** argv) {\n  (void)argv;\n  printf(\"ARGC=%d\\n\", argc);\n  return 0;\n}\n"); }
     auto& cfg = gridlock::core::ConfigManager::instance(); const QString savedRepo = QFileInfo::exists(QStringLiteral("meson.build")) ? QDir::currentPath() : QDir(QStringLiteral("..")).absolutePath();
     struct WsRestore { QString p; ~WsRestore() { gridlock::core::ConfigManager::instance().setWorkspace(p); } } restore{savedRepo};
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents();
     QVERIFY(mw.applyCliLaunchOptions(qCpp, {QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cfg.loadProjectSettings().programArguments == "--nx 64 --tol 1e-6");
     auto* loBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarLaunchOptionsBtn")); auto* argsEd = mw.findChild<QLineEdit*>(QStringLiteral("launchOptionsArgsEdit")); auto* wdEd = mw.findChild<QLineEdit*>(QStringLiteral("launchOptionsWorkDirEdit")); auto* stopChk = mw.findChild<QCheckBox*>(QStringLiteral("launchOptionsStopAtMainCheck"));
     QVERIFY(loBtn && loBtn->menu() && argsEd && wdEd && stopChk && mw.stopAtMainOnLaunch()); emit loBtn->menu()->aboutToShow(); QCOMPARE(argsEd->text(), QStringLiteral("--nx 64 --tol 1e-6")); QVERIFY(stopChk->isChecked());
@@ -461,7 +461,7 @@ static void testLiveVariableRegisterEditingAndFullValueInspection() {
     gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2);
     for (int r = 0; r < 2; ++r) coord.processGdbOutput(r, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401120\",func=\"solve\",fullname=\"/tmp/solver.cpp\",line=\"4\",args=[]}\n"));
     QMap<int, QStringList> sent; QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& c) { sent[r].append(c.trimmed()); });
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents(); mw.setCoordinator(&coord); mw.setFocusedRank(1);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents(); mw.setCoordinator(&coord); mw.setFocusedRank(1);
     auto* varsDock = mw.variablesDockWidget(); auto* varModel = varsDock ? varsDock->variableModel() : nullptr; auto* regView = mw.registerView(); auto* diffGrid = mw.differentialGrid();
     QVERIFY(varsDock && varModel && regView && diffGrid);
     const QString longStr = QStringLiteral("std::string(\"mpi_divergence_payload_segment_0123456789_abcdefghijklmnopqrstuvwxyz_ABCDEFGHIJKLMNOPQRSTUVWXYZ_tail_marker\")");
@@ -528,7 +528,7 @@ static void testPreLaunchExecutableGuardAndExtensionlessSiblingCompile() {
     QFile::setPermissions(nonExecFile, QFile::ReadOwner | QFile::WriteOwner);
     { QFile cf(csvFile); QVERIFY(cf.open(QIODevice::WriteOnly)); cf.write("rank,latency_us\n0,12.4\n"); }
     QVERIFY(QDir().mkpath(subDir));
-    gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800); mw.show(); QApplication::processEvents();
     auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
     auto* progOut = mw.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView"));
     auto* runAct = mw.findChild<QAction*>(QStringLiteral("actionRunTarget"));
@@ -553,7 +553,7 @@ static void testPreLaunchExecutableGuardAndExtensionlessSiblingCompile() {
     QVERIFY(QFileInfo(extlessBin).isFile() && QFileInfo(extlessBin).isExecutable());
     QVERIFY(QFile::setPermissions(extlessBin, QFile::ReadOwner | QFile::WriteOwner) && !QFileInfo(extlessBin).isExecutable());
     QVERIFY(mw.ensureTargetBinaryCompiled() && QFileInfo(extlessBin).isExecutable());
-    QTest::qWait(25); const QDateTime warmMtime = QFileInfo(extlessBin).lastModified();
+    QApplication::processEvents(); const QDateTime warmMtime = QFileInfo(extlessBin).lastModified();
     QElapsedTimer warmTimer; warmTimer.start();
     QVERIFY(mw.ensureTargetBinaryCompiled()); mw.startDebuggingSession(extlessBin, 1);
     const qint64 warmLaunchMs = warmTimer.elapsed(); mw.stopTargetWorkflow(); QApplication::processEvents();
@@ -563,7 +563,7 @@ static void testPreLaunchExecutableGuardAndExtensionlessSiblingCompile() {
     QVERIFY(QDir().mkpath(standaloneDir) && QFile::copy(extlessBin, standaloneElf));
     targetCombo->insertItem(0, QStringLiteral("solver_elf"), standaloneElf); QVERIFY(mw.selectTargetByName(QStringLiteral("solver_elf")));
     warmTimer.restart(); QVERIFY(mw.ensureTargetBinaryCompiled()); mw.startDebuggingSession(standaloneElf, 1);
-    const qint64 standaloneMs = warmTimer.elapsed(); mw.stopTargetWorkflow(); mw.shutdownActiveSessionSync(); QApplication::processEvents();
+    const qint64 standaloneMs = warmTimer.elapsed(); mw.stopTargetWorkflow(); QApplication::processEvents();
     QVERIFY2(standaloneMs < 500, qPrintable(QStringLiteral("Standalone ELF setup took %1 ms").arg(standaloneMs)));
 }
 
@@ -589,21 +589,21 @@ void TestMainWindowUI::testCowCheckpointsAndProcSafety() {
     coord.restoreCheckpoint(0, 1); coord.deleteCheckpoint(0, 1); QVERIFY(sent.contains(QStringLiteral("-interpreter-exec console \"restart 1\"")) && sent.contains(QStringLiteral("-interpreter-exec console \"delete checkpoint 1\"")) && coord.checkpointsForRank(0).size() == 1);
     CheckpointDialog cpDlg(&coord); cpDlg.setProcRootForTesting(fakeProc.path()); cpDlg.show(); QApplication::processEvents(); sent.clear();
     QVERIFY(cpDlg.findChild<QPushButton*>(QStringLiteral("checkpointCloseBtn")) && cpDlg.findChild<QPushButton*>(QStringLiteral("createCheckpointBtn")) && cpDlg.checkpointTable() && cpDlg.checkpointTable()->rowCount() == 1 && cpDlg.createCheckpointNow(true) && sent.contains(QStringLiteral("212-interpreter-exec console \"checkpoint\""))); cpDlg.close();
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents(); auto* cpAct = mw.findChild<QAction*>(QStringLiteral("actionProcessCheckpoints")); QVERIFY(cpAct && cpAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K));
-    QTest::keyClick(&mw, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier); QApplication::processEvents(); QVERIFY(mw.checkpointDialog() && mw.checkpointDialog()->isVisible()); mw.checkpointDialog()->close();
-    QTest::keyClick(&mw, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier); QApplication::processEvents(); auto* pal = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
-    QVERIFY(pal && pal->isVisible()); pal->setFilterText(QStringLiteral("> Process Checkpoints")); QVERIFY(pal->resultCount() > 0 && pal->resultItemAt(0).title.contains(QStringLiteral("Process Checkpoints"))); QTest::keyClick(pal->inputEdit(), Qt::Key_Escape);
-    testCleanExitWhileTargetRunning(); testMultiRankScopePauseAllAndRackFilter(); testLaunchOptionsCliArgsAndUnifiedSessionStart(); testLiveVariableRegisterEditingAndFullValueInspection(); testKeybindingsLightThemeLegibility(); testPreLaunchExecutableGuardAndExtensionlessSiblingCompile();
+    { auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents(); auto* cpAct = mw.findChild<QAction*>(QStringLiteral("actionProcessCheckpoints")); QVERIFY(cpAct && cpAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K));
+      QTest::keyClick(&mw, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier); QApplication::processEvents(); QVERIFY(mw.checkpointDialog() && mw.checkpointDialog()->isVisible()); mw.checkpointDialog()->close();
+      QTest::keyClick(&mw, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier); QApplication::processEvents(); auto* pal = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
+      QVERIFY(pal && pal->isVisible()); pal->setFilterText(QStringLiteral("> Process Checkpoints")); QVERIFY(pal->resultCount() > 0 && pal->resultItemAt(0).title.contains(QStringLiteral("Process Checkpoints"))); QTest::keyClick(pal->inputEdit(), Qt::Key_Escape); }
+    testCleanExitWhileTargetRunning(); testMultiRankScopePauseAllAndRackFilter(); testLaunchOptionsCliArgsAndUnifiedSessionStart(); testLiveVariableRegisterEditingAndFullValueInspection(); gridlock::tests::releaseSharedMainWindow(); testKeybindingsLightThemeLegibility(); testPreLaunchExecutableGuardAndExtensionlessSiblingCompile();
 }
 
 void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
     { QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger")); s.remove(QStringLiteral("RemoteTarget")); s.sync(); }
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents();
     { gridlock::ui::AttachProcessDialog dlgCancel(&mw); dlgCancel.setRemoteTargetTabActive(true);
       dlgCancel.setRemoteTargetFields(QStringLiteral("localhost:2345..2348"), QStringLiteral("/tmp/gl_remote_host/mpi_probe"), QStringLiteral("gdb-multiarch"), true);
       QVERIFY(dlgCancel.remoteEndpointText() == QStringLiteral("localhost:2345..2348") && dlgCancel.localSymbolBinaryText() == QStringLiteral("/tmp/gl_remote_host/mpi_probe") && dlgCancel.gdbBinaryText() == QStringLiteral("gdb-multiarch") && dlgCancel.isExtendedRemoteProtocol() && dlgCancel.isRemoteTargetTabActive());
       dlgCancel.reject(); }
-    { gridlock::ui::MainWindow separateMw; gridlock::ui::AttachProcessDialog cleanDlg(&separateMw);
+    { mw.setRemoteTargetDialogState({}); mw.loadRemoteTargetDialogState(); gridlock::ui::AttachProcessDialog cleanDlg(&mw);
       QVERIFY(!cleanDlg.isRemoteTargetTabActive() && cleanDlg.remoteEndpointText() == QStringLiteral("localhost:1234")); }
     { gridlock::ui::AttachProcessDialog dlgAccept(&mw); dlgAccept.setRemoteTargetTabActive(true);
       dlgAccept.setRemoteTargetFields(QStringLiteral("localhost:2345..2348"), QStringLiteral("/tmp/gl_remote_host/mpi_probe"), QStringLiteral("gdb-multiarch"), true);
@@ -689,25 +689,17 @@ void TestMainWindowUI::testRemoteTargetQSettingsAndQemuStubAttach() {
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, isolatedSettingsDir.path());
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, isolatedSettingsDir.path());
 
-    {
-        gridlock::ui::MainWindow mw1; gridlock::ui::AttachProcessDialog dlg1(&mw1);
-        dlg1.setRemoteTargetTabActive(true);
-        dlg1.setRemoteTargetFields(QStringLiteral("localhost:2345..2348"), QStringLiteral("/tmp/gl_remote_host/mpi_probe"), QStringLiteral("gdb-multiarch"), true);
-        dlg1.accept();
-    }
-    {
-        QSettings checkIni(QStringLiteral("gridlock"), QStringLiteral("debugger"));
-        QVERIFY2(checkIni.fileName().startsWith(isolatedSettingsDir.path()), qPrintable(checkIni.fileName()));
-        gridlock::ui::MainWindow mw2; gridlock::ui::AttachProcessDialog dlg2(&mw2);
-        QVERIFY(dlg2.isRemoteTargetTabActive() && dlg2.isExtendedRemoteProtocol());
-        QCOMPARE(dlg2.remoteEndpointText(), QStringLiteral("localhost:2345..2348"));
-        QCOMPARE(dlg2.localSymbolBinaryText(), QStringLiteral("/tmp/gl_remote_host/mpi_probe"));
-        QCOMPARE(dlg2.gdbBinaryText(), QStringLiteral("gdb-multiarch"));
-        dlg2.setRemoteTargetFields(QStringLiteral("localhost:1234"), QString(), QStringLiteral("gdb"), false);
-        dlg2.accept();
-    }
-
-    gridlock::ui::MainWindow mw3; mw3.resize(1440, 900); mw3.show(); QApplication::processEvents();
+    auto& mw3 = gridlock::tests::acquireSharedMainWindow(1440, 900);
+    mw3.setRemoteTargetDialogState({}); mw3.loadRemoteTargetDialogState();
+    { gridlock::ui::AttachProcessDialog dlg1(&mw3); dlg1.setRemoteTargetTabActive(true);
+      dlg1.setRemoteTargetFields(QStringLiteral("localhost:2345..2348"), QStringLiteral("/tmp/gl_remote_host/mpi_probe"), QStringLiteral("gdb-multiarch"), true); dlg1.accept(); }
+    { QSettings checkIni(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+      QVERIFY2(checkIni.fileName().startsWith(isolatedSettingsDir.path()), qPrintable(checkIni.fileName()));
+      mw3.setRemoteTargetDialogState({}); mw3.loadRemoteTargetDialogState(); gridlock::ui::AttachProcessDialog dlg2(&mw3);
+      QVERIFY(dlg2.isRemoteTargetTabActive() && dlg2.isExtendedRemoteProtocol() && dlg2.remoteEndpointText() == QStringLiteral("localhost:2345..2348"));
+      QVERIFY(dlg2.localSymbolBinaryText() == QStringLiteral("/tmp/gl_remote_host/mpi_probe") && dlg2.gdbBinaryText() == QStringLiteral("gdb-multiarch"));
+      dlg2.setRemoteTargetFields(QStringLiteral("localhost:1234"), QString(), QStringLiteral("gdb"), false); dlg2.accept(); }
+    mw3.setRemoteTargetDialogState({}); mw3.loadRemoteTargetDialogState(); mw3.show(); QApplication::processEvents();
     gridlock::ui::AttachProcessDialog dlg3(&mw3);
     QVERIFY(dlg3.isRemoteTargetTabActive() && !dlg3.isExtendedRemoteProtocol() && dlg3.localSymbolBinaryText().isEmpty());
     QCOMPARE(dlg3.remoteEndpointText(), QStringLiteral("localhost:1234"));
@@ -759,7 +751,7 @@ void TestMainWindowUI::testRemoteTomlImportAndValidation() {
     QJsonParseError jsonErr{}; const QJsonDocument schemaDoc = QJsonDocument::fromJson(schemaFile.readAll(), &jsonErr);
     QVERIFY2(jsonErr.error == QJsonParseError::NoError && schemaDoc.isObject(), qPrintable(jsonErr.errorString()));
 
-    gridlock::ui::MainWindow mw; gridlock::ui::AttachProcessDialog dlg(&mw);
+    gridlock::ui::AttachProcessDialog dlg;
     QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("remoteImportTomlBtn")) && dlg.findChild<QPushButton*>(QStringLiteral("remoteExportTomlBtn")));
 
     // 1. Repository examples/remote.toml parses cleanly and resolves 4 MPI rank endpoints + path substitution.

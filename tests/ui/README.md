@@ -1,46 +1,64 @@
 # Headless UI & UX Test Suite (`tests/ui/`)
 
-Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Meson target `ui_tests`, 64 test methods) verifying docking, views, dialogs, search, and visual cohesion.
+Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Meson target `ui_tests`, 112 test slots) verifying docking, views, dialogs, search, typography, and visual cohesion.
 
 ## Contents
 
 - `test_ui.hpp`:
-  - `TestUi` QTest fixture declaring all 64 private test slots alongside shared setup/teardown helpers.
-- `test_ui.cpp` (`857` lines):
+  - `TestMainWindowUI` QTest fixture declaring all private test slots alongside shared `gridlock::tests` `MainWindow` reuse and screenshot-gating helpers.
+- `test_ui_main.cpp`:
+  - Isolated `GRIDLOCK_TEST_CONFIG_DIR` / `QSettings` test-mode bootstrap (`main()`), shared `MainWindow` reuse (`acquireSharedMainWindow()`, `releaseSharedMainWindow()`), and `GRIDLOCK_UPDATE_SCREENSHOTS` helpers (`shouldUpdateTrackedScreenshots()`, `saveScreenshotOrVerifyInTemp()`).
+- `test_ui.cpp`:
   - Core `MainWindow` bootstrapping, splitter/docking geometry, source gutter/bookmarks, CFG minimap, rank badges, and code-style checks.
-- `test_ui_aux.cpp` (`865` lines):
+- `test_ui_aux.cpp`:
   - Preferences, `ThemeManager`, unified `XDG_CONFIG_HOME` persistence, `ProjectExplorerWidget`, `TerminalDockWidget` clipboard shortcuts (`Ctrl+Shift+C`/`Ctrl+Shift+V`), and large CSV/file regression checks.
-- `test_ui_plugins.cpp` (`202` lines):
-  - `Preferences -> Plugins` dual `Global` / `Workspace` checkbox staging (`Cancel` vs `Apply`), workspace SHA-256 trust approval button, inline/status-bar self-restart flow, `Install from GitHub` compiler diagnostics tab, and `VariablesDockWidget` **Plugin Actions** integration.
-- `test_ui_capture.cpp`:
-  - Offscreen documentation screenshot generator (`GRIDLOCK_CAPTURE_SCREENSHOTS`), tool dialog renders, and toolbar dropdown captures (`GRIDLOCK_SAVE_TOOLBAR_SHOT`).
+- `test_ui_workflows.cpp`:
+  - Progressive disclosure across `Source`/`Debug`/`Binary`/`MPI` perspectives, unsaved buffer guards, async search/LSP cancellation, and dialog `Cancel` rollback vs `Apply` staging.
+- `test_ui_plugins.cpp`:
+  - `Preferences -> Plugins` dual `Global` / `Workspace` checkbox staging (`Cancel` vs `Apply`), workspace SHA-256 trust approval, hot-reload/restart flows, `Install from Git` diagnostics, and 5-surface context actions.
 - `test_ui_cohesion.cpp`:
-  - Two-tier console chrome consistency, F1 docset routing, toolbar/dock theme alignment, and runtime checks reading `../src/ui/views/disassembly/DisassemblyAnalysis.cpp`.
+  - Two-tier console chrome consistency, F1 docset routing, toolbar/dock theme alignment, and Slurm File-menu opt-in toggles.
+- `test_ui_capture.cpp`:
+  - Opt-in documentation screenshot generators, `PreferencesDialog` light-theme contrast and monospace font checks, fuzzy project search, and MPI launcher flag classification.
 - `test_ui_debugger.cpp`:
-  - Execution scope toggling, dynamic statement stepping, project wizard/settings, COW checkpoints, signal catchpoints, and keybindings verification (`GRIDLOCK_VERIFY_KEYBINDINGS_PNG`).
+  - Live DWARF target debugging, execution scope toggling, reverse recording, COW checkpoints, `/proc` safety checks, and remote `gdbserver` / `remote.toml` workflows.
 - `test_ui_viz_and_ux.cpp`:
-  - Search Everywhere (`Double-Shift`, `Ctrl+P`, `Tab` cycling, `Esc` dismissal), `KeySequenceRecorderWidget` (`GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG`), `#MainToolbar` width budget (`GRIDLOCK_VERIFY_TOOLBAR_PNG`), array plotter, and pointer graph tests.
-- `test_ui_workstation_polish.cpp`:
-  - Two-tier `ThemeManager::uiFont()` / `codeFont()` typography separation across chrome, code/memory/terminal views, and `VariableTreeModel`, `AppearanceSettingsPage` INI persistence round-trip, zero `#MainToolbar` button clipping across `Source`/`Debug`/`Binary`/`MPI` perspectives, and `#toolbarLaunchConfigSelector` auto-hide/show behavior.
+  - Search Everywhere (`Double-Shift`, `Ctrl+P`, `Tab` cycling, `Esc` dismissal), `KeySequenceRecorderWidget`, `ProgrammerCalculatorDialog`, `ArrayPlotDialog`, and `PointerGraphDialog` tests.
+- `test_ui_splits.cpp`:
+  - Independent secondary split `QTabWidget` lifecycle, tab-header Move/Split/Close context actions, and coordinator-switch dialog safety.
+- `test_ui_docks_dialogs.cpp`:
+  - Meta-object contracts, `StructLayoutDialog`, STAT-style Merged Parallel Stack tree, `OpenMpInspectorWidget`, and `ProjectWizard` onboarding.
+- `test_ui_showcase.cpp`:
+  - `WorkstationProxyStyle` vector indicators, `--ui-showcase` (`UiShowcaseDialog`), `ProjectWizard` layout, Search Everywhere inline filter pills (`Aa`, `W`, `.*`), and `LspCompletionPopup` column widths.
+- `test_ui_terminal_tabs.cpp`, `test_ui_code_folding.cpp`, `test_ui_launch_configs.cpp`, `test_ui_build_diagnostics.cpp`:
+  - Focused coverage for multi-tab `TerminalSessionContainer`, C/C++/Fortran structural code folding, named `LaunchConfigDialog` profiles (`Ctrl+F5`), and `BuildDiagnosticsDockWidget` (`Reconfigure Build Directory`).
+- `test_ui_workstation_polish.cpp` & `test_ui_workstation_polish_fonts.cpp`:
+  - Two-tier `ThemeManager::uiFont()` / `codeFont()` typography, unified `10pt` UI font scaling, collapsed duplicate `#customDockHeader` bars on tabified docks, native window chrome defaults, zero menu underscoring, and narrow `280px` `CallStackDockWidget` column/control layout.
 
 ## Expected Behavior & Invariants
 
 - **Direct & Meson Execution**:
   - Build with `ninja -C builddir gridlock_ui_tests`.
-  - Run via `meson test -C builddir ui_tests --print-errorlogs` or `QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests`.
-  - Targeted single-slot runs work directly (e.g., `./builddir/gridlock_ui_tests testSearchEverywherePalette`).
-- **Optional Screenshot Env Vars**:
-  - Leave screenshot env vars unset in normal runs; set `GRIDLOCK_CAPTURE_SCREENSHOTS=1`, `GRIDLOCK_SAVE_TOOLBAR_SHOT=1`, `GRIDLOCK_VERIFY_TOOLBAR_PNG`, `GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG`, `GRIDLOCK_VERIFY_PROJECT_TREE_PNG`, or `GRIDLOCK_VERIFY_KEYBINDINGS_PNG` on demand for visual audits.
+  - Run via `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests --print-errorlogs` or `QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests`.
+  - Targeted single-slot runs work directly (e.g., `QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests testWorkstationProxyStyleAndUiShowcaseCapture`).
+- **Opt-In Screenshot Regeneration (`GRIDLOCK_UPDATE_SCREENSHOTS=1`)**:
+  - Routine `meson test` runs **never** write to tracked `docs/screenshots/*.png` files, keeping `git status` clean while still executing all offscreen rendering, pixel/contrast assertions, and fast `QTemporaryDir` serialization checks in memory.
+  - To regenerate tracked documentation screenshots intentionally, pass `GRIDLOCK_UPDATE_SCREENSHOTS=1`:
+    ```bash
+    QT_QPA_PLATFORM=offscreen GRIDLOCK_UPDATE_SCREENSHOTS=1 ./builddir/gridlock_ui_tests
+    ```
+  - Optional ad-hoc diagnostic env vars (`GRIDLOCK_CAPTURE_SCREENSHOTS=1`, `GRIDLOCK_SAVE_TOOLBAR_SHOT=1`, `GRIDLOCK_VERIFY_TOOLBAR_PNG`, `GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG`, `GRIDLOCK_VERIFY_PROJECT_TREE_PNG`, `GRIDLOCK_VERIFY_KEYBINDINGS_PNG`) also remain unset during normal test runs.
+- **Fast-Fixture & Event-Driven Wait Guidelines**:
+  - When testing an isolated dialog or widget (`PreferencesDialog`, `AppearanceSettingsPage`, `DebuggerSettingsPage`, `EditingSettingsPage`, `ProjectWizard`, `LaunchConfigDialog`, `ConditionalBreakpointDialog`, `CommandPaletteDialog`, `ArrayPlotDialog`, `PointerGraphDialog`, `ProgrammerCalculatorDialog`, `AttachProcessDialog`), instantiate that widget directly instead of booting a full `MainWindow`. For multi-dock, perspective, menu, toolbar, and live session integration tests, prefer `gridlock::tests::acquireSharedMainWindow(width, height)` over cold-constructing a new `MainWindow` unless testing constructor-time `State_v9` restoration.
+  - Never add blind `QTest::qWait(100..500)` sleeps; use `QCoreApplication::processEvents()`, `QSignalSpy`, or tight `QTRY_VERIFY_WITH_TIMEOUT(..., 1000)` predicates on observable state.
 - **Config Isolation Hygiene**:
   - Any slot modifying `ConfigManager` or `ShortcutManager` must guard/restore `XDG_CONFIG_HOME` and `GRIDLOCK_TEST_CONFIG_DIR`.
 
 ## Maintainer & Agent Notes
 
-- **Critical Line Ceiling Warning (`944 / 950`)**:
-  - `test_ui_aux.cpp` sits at `944` lines (right beneath the `< 950` limit).
-  - Add new UX checks to `test_ui_viz_and_ux.cpp` or split a new `test_ui_*.cpp` translation unit registered in `ui_test_src` inside `meson.build`.
-- Include & CWD Rules:
-  - `#include` directives inside `tests/ui/` use `../../src/...`, whereas runtime `QFile` checks execute from `builddir/` (`../src/...`).
-- Artifact & Workspace Cleanup:
-  - Remove any temporary tutorial executables compiled during test runs (`tutorial/collective_mismatch`, `tutorial/inspection_demo`, etc.) before committing.
-  - Keep this `README.md` synchronized whenever adding new `test_ui_*.cpp` splits or visual verification hooks.
+- **Strict `< 800`-Line File Ceiling**:
+  - Every `.hpp` and `.cpp` file in `tests/ui/` must remain strictly `< 800` lines (`test_ui_aux.cpp`, `test_ui_debugger.cpp`, and `test_ui_workflows.cpp` are right near the ceiling). Add new UI tests to a focused `test_ui_*.cpp` translation unit registered in `meson.build`.
+- **Include & CWD Rules**:
+  - `#include` directives inside `tests/ui/` use `../../src/...` (or `src/` include root), whereas runtime `QFile` checks execute from the repository root (`meson test`) or `builddir/`.
+- **Artifact & Workspace Cleanup**:
+  - Remove any temporary tutorial executables compiled during manual runs before committing, and verify `git status --short` shows zero modified PNGs under `docs/screenshots/` after `meson test`.

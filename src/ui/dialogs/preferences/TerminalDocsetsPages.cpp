@@ -241,6 +241,8 @@ TerminalSettingsPage::TerminalSettingsPage(QWidget* parent)
 
     m_fontFamilyCombo = new QComboBox(this);
     m_fontFamilyCombo->setObjectName(QStringLiteral("terminalFontFamilyCombo"));
+    m_fontFamilyCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_fontFamilyCombo->setMinimumContentsLength(20);
     m_fontFamilyCombo->addItems(discoverMonospaceFontFamilies());
     m_fontFamilyCombo->setToolTip(tr("Monospace font for the embedded terminal."));
     form->addRow(tr("Font Family:"), m_fontFamilyCombo);

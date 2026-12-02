@@ -161,25 +161,28 @@ public:
 
     /** @brief Returns the first installed proportional UI sans family (`Inter`, `Noto Sans`, `Cantarell`, `Ubuntu`, or system general font). */
     static QString defaultUiFontFamily() {
-        static const QStringList kPreferredUiSans = {
-            QStringLiteral("Inter"),
-            QStringLiteral("Noto Sans"),
-            QStringLiteral("Cantarell"),
-            QStringLiteral("Ubuntu"),
-            QStringLiteral("Adwaita Sans"),
-            QStringLiteral("DejaVu Sans"),
-            QStringLiteral("Liberation Sans"),
-        };
-        for (const QString& fam : kPreferredUiSans) {
-            if (QFontDatabase::hasFamily(fam) && !QFontDatabase::isFixedPitch(fam)) {
-                return fam;
+        static const QString s_defaultUi = []() {
+            const QStringList preferredUiSans = {
+                QStringLiteral("Inter"),
+                QStringLiteral("Noto Sans"),
+                QStringLiteral("Cantarell"),
+                QStringLiteral("Ubuntu"),
+                QStringLiteral("Adwaita Sans"),
+                QStringLiteral("DejaVu Sans"),
+                QStringLiteral("Liberation Sans"),
+            };
+            for (const QString& fam : preferredUiSans) {
+                if (QFontDatabase::hasFamily(fam) && !QFontDatabase::isFixedPitch(fam)) {
+                    return fam;
+                }
             }
-        }
-        const QFont sysGeneral = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
-        if (!sysGeneral.family().trimmed().isEmpty() && !QFontInfo(sysGeneral).fixedPitch()) {
-            return sysGeneral.family().trimmed();
-        }
-        return QStringLiteral("Sans Serif");
+            const QFont sysGeneral = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+            if (!sysGeneral.family().trimmed().isEmpty() && !QFontInfo(sysGeneral).fixedPitch()) {
+                return sysGeneral.family().trimmed();
+            }
+            return QStringLiteral("Sans Serif");
+        }();
+        return s_defaultUi;
     }
 
     /** @brief Invalidates cached INI typography values after settings or theme updates. */

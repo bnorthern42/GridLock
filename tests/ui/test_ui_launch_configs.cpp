@@ -46,8 +46,7 @@ void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
   const QString origWs = cfg.workspacePath();
   cfg.setWorkspace(wsDir.path());
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1440, 900);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
   mw.show();
   QApplication::processEvents();
   QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
@@ -127,6 +126,6 @@ void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
       outputView->toPlainText().contains(QStringLiteral("TAG=HYDROGEN_42")), 8000);
   QTRY_VERIFY_WITH_TIMEOUT(!mw.isNonDebugRunActive(), 5000);
 
-  mw.close();
+  mw.hide();
   cfg.setWorkspace(origWs);
 }

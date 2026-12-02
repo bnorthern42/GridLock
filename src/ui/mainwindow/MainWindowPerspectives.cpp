@@ -385,6 +385,13 @@ void MainWindow::propagateThemeToAllWidgets() {
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF(), codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
   const QString uiPtStr = QString::number(uiPt, 'g', 4), codePtStr = QString::number(codePt, 'g', 4),
                 perspPtStr = QString::number(std::max(8.5, uiPt - 1.0), 'g', 4);
+  const QString themeSig = QStringLiteral("%1|%2|%3|%4|%5|%6")
+                               .arg(tm.activeThemeId(), uiStack, codeStack, uiPtStr, codePtStr)
+                               .arg(reducedMotion ? 1 : 0);
+  if (property("gl_applied_theme_sig").toString() == themeSig) {
+    return;
+  }
+  setProperty("gl_applied_theme_sig", themeSig);
   const int tbBtnH = std::max(24, qRound(uiPt) + 14), tbFixedH = std::max(26, qRound(uiPt) + 16),
             tbBarH = std::max(28, tbFixedH + 2), tabMaxH = std::max(24, qRound(uiPt) + 14);
   if (auto* mainToolBar = findChild<QToolBar*>(QStringLiteral("MainToolbar"))) {

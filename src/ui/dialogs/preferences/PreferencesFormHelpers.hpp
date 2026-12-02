@@ -27,34 +27,38 @@ namespace gridlock::ui::prefs_detail {
  * @brief Returns a deduplicated list of curated and installed proportional UI sans font families.
  */
 inline QStringList discoverUiSansFontFamilies() {
-    QStringList families = {
-        QStringLiteral("Inter"),
-        QStringLiteral("Noto Sans"),
-        QStringLiteral("Cantarell"),
-        QStringLiteral("Ubuntu"),
-        QStringLiteral("Adwaita Sans"),
-        QStringLiteral("DejaVu Sans"),
-        QStringLiteral("Liberation Sans"),
-        QStringLiteral("Roboto"),
-        QStringLiteral("IBM Plex Sans"),
-        QStringLiteral("Source Sans 3"),
-    };
+    static const QStringList s_baseFamilies = []() {
+        QStringList families = {
+            QStringLiteral("Inter"),
+            QStringLiteral("Noto Sans"),
+            QStringLiteral("Cantarell"),
+            QStringLiteral("Ubuntu"),
+            QStringLiteral("Adwaita Sans"),
+            QStringLiteral("DejaVu Sans"),
+            QStringLiteral("Liberation Sans"),
+            QStringLiteral("Roboto"),
+            QStringLiteral("IBM Plex Sans"),
+            QStringLiteral("Source Sans 3"),
+        };
+        const QStringList sysFamilies = QFontDatabase::families();
+        for (const QString& fam : sysFamilies) {
+            if (QFontDatabase::isFixedPitch(fam)) continue;
+            const bool isSans = fam.contains(QStringLiteral("Sans"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Inter"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Cantarell"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Ubuntu"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Roboto"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Segoe"), Qt::CaseInsensitive);
+            if (isSans && !families.contains(fam, Qt::CaseInsensitive)) {
+                families.append(fam);
+            }
+        }
+        return families;
+    }();
+    QStringList families = s_baseFamilies;
     const QString defaultUi = gridlock::core::ThemeManager::defaultUiFontFamily();
     if (!defaultUi.isEmpty() && !families.contains(defaultUi, Qt::CaseInsensitive)) {
         families.prepend(defaultUi);
-    }
-    const QStringList sysFamilies = QFontDatabase::families();
-    for (const QString& fam : sysFamilies) {
-        if (QFontDatabase::isFixedPitch(fam)) continue;
-        const bool isSans = fam.contains(QStringLiteral("Sans"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Inter"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Cantarell"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Ubuntu"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Roboto"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Segoe"), Qt::CaseInsensitive);
-        if (isSans && !families.contains(fam, Qt::CaseInsensitive)) {
-            families.append(fam);
-        }
     }
     return families;
 }
@@ -63,35 +67,38 @@ inline QStringList discoverUiSansFontFamilies() {
  * @brief Returns a deduplicated list of 16+ curated and system-installed monospace font families.
  */
 inline QStringList discoverMonospaceFontFamilies() {
-    // Seed with 16 curated developer monospace families so headless/CI environments always have >= 15 entries.
-    QStringList families = {
-        QStringLiteral("JetBrains Mono"),     QStringLiteral("Fira Code"),
-        QStringLiteral("FiraCode Nerd Font"), QStringLiteral("Hack"),
-        QStringLiteral("Source Code Pro"),    QStringLiteral("Cascadia Code"),
-        QStringLiteral("Iosevka"),            QStringLiteral("IBM Plex Mono"),
-        QStringLiteral("DejaVu Sans Mono"),   QStringLiteral("Liberation Mono"),
-        QStringLiteral("Ubuntu Mono"),        QStringLiteral("Noto Sans Mono"),
-        QStringLiteral("Inconsolata"),        QStringLiteral("Victor Mono"),
-        QStringLiteral("Terminus"),           QStringLiteral("Monospace")
-    };
-    // Merge all fixed-pitch or monospace-named system font families discovered via QFontDatabase.
-    const QStringList sysFamilies = QFontDatabase::families();
-    for (const QString& fam : sysFamilies) {
-        const bool isMono = QFontDatabase::isFixedPitch(fam) ||
-                            fam.contains(QStringLiteral("Mono"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Code"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Console"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Term"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Nerd"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Courier"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Iosevka"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Hack"), Qt::CaseInsensitive) ||
-                            fam.contains(QStringLiteral("Inconsolata"), Qt::CaseInsensitive);
-        if (isMono && !families.contains(fam, Qt::CaseInsensitive)) {
-            families.append(fam);
+    static const QStringList s_families = []() {
+        // Seed with 16 curated developer monospace families so headless/CI environments always have >= 15 entries.
+        QStringList families = {
+            QStringLiteral("JetBrains Mono"),     QStringLiteral("Fira Code"),
+            QStringLiteral("FiraCode Nerd Font"), QStringLiteral("Hack"),
+            QStringLiteral("Source Code Pro"),    QStringLiteral("Cascadia Code"),
+            QStringLiteral("Iosevka"),            QStringLiteral("IBM Plex Mono"),
+            QStringLiteral("DejaVu Sans Mono"),   QStringLiteral("Liberation Mono"),
+            QStringLiteral("Ubuntu Mono"),        QStringLiteral("Noto Sans Mono"),
+            QStringLiteral("Inconsolata"),        QStringLiteral("Victor Mono"),
+            QStringLiteral("Terminus"),           QStringLiteral("Monospace")
+        };
+        // Merge all fixed-pitch or monospace-named system font families discovered via QFontDatabase once per process.
+        const QStringList sysFamilies = QFontDatabase::families();
+        for (const QString& fam : sysFamilies) {
+            const bool isMono = QFontDatabase::isFixedPitch(fam) ||
+                                fam.contains(QStringLiteral("Mono"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Code"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Console"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Term"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Nerd"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Courier"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Iosevka"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Hack"), Qt::CaseInsensitive) ||
+                                fam.contains(QStringLiteral("Inconsolata"), Qt::CaseInsensitive);
+            if (isMono && !families.contains(fam, Qt::CaseInsensitive)) {
+                families.append(fam);
+            }
         }
-    }
-    return families;
+        return families;
+    }();
+    return s_families;
 }
 
 /**

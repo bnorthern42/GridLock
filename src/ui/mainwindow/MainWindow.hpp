@@ -405,6 +405,8 @@ public:
     void saveRemoteTargetDialogState(const RemoteTargetDialogState& state);
     /** @brief Populates preview fixtures for automated headless snapshots. */
     void loadPreviewFixture();
+    /** @brief Resets session, target, dock, and editor state so headless test suites can reuse one window cleanly. */
+    void resetForTestReuse(int width = 1440, int height = 900);
     /** @brief Returns the canonical or absolute path of the active workspace directory. */
     QString activeWorkspaceDirectory() const { return m_activeWorkspaceDir; }
 
@@ -524,6 +526,8 @@ private:
     void pushBuildDiagnosticsToEditors(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics);
     void initializePluginSubsystem();
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
+    void bindShortcutManagerHooks();
+    void populateDefaultShowcaseTargets();
     static QString resolveWorkspacePath(const QString& rawPath);
 
     // Dock, View & Chrome Widget Pointers

@@ -389,12 +389,11 @@ bool captureV087ToolScreenshots(gridlock::ui::MainWindow& mw, const QString& out
 
 /** @brief Verifies Preferences sidebar contrast under solarized_light, 12 themes, >=15 terminal fonts, and SLURM auto-detect. */
 void TestMainWindowUI::testPreferencesSidebarContrastTerminalFontsAndSlurmAutoDetect() {
+    gridlock::tests::releaseSharedMainWindow();
     auto& tm = gridlock::core::ThemeManager::instance();
-    tm.initialize(); tm.applyTheme(QStringLiteral("solarized_light"));
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1280, 800); mainWindow.loadPreviewFixture();
-    mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
+    tm.initialize(); tm.applyTheme(QStringLiteral("solarized_light"), false);
 
-    gridlock::ui::PreferencesDialog dialog(&mainWindow); dialog.resize(860, 620); dialog.show();
+    gridlock::ui::PreferencesDialog dialog; dialog.resize(860, 620); dialog.show();
     QVERIFY(QTest::qWaitForWindowExposed(&dialog)); QApplication::processEvents();
     const QImage dlgImg = dialog.grab().toImage(); QVERIFY(!dlgImg.isNull());
     auto* categoryList = dialog.findChild<QListWidget*>();
@@ -448,10 +447,11 @@ void TestMainWindowUI::testPreferencesSidebarContrastTerminalFontsAndSlurmAutoDe
 
 /** @brief Verifies full workstation light theme propagation, non-colliding palette swatches, theme switching, and toolbar dropdown clearance. */
 void TestMainWindowUI::testFullWorkstationLightThemePropagationAndLineCountHeadroom() {
+    gridlock::tests::releaseSharedMainWindow();
     auto& tm = gridlock::core::ThemeManager::instance(); const QStringList themeIds = tm.availableThemeIds();
-    QVERIFY(themeIds.size() >= 12 && !tm.paletteForTheme(QStringLiteral("one_light")).isDark && tm.paletteForTheme(QStringLiteral("nord_dark")).isDark);
-    tm.applyTheme(QStringLiteral("catppuccin_latte")); QVERIFY(!tm.isDarkMode()); tm.applyTheme(QStringLiteral("solarized_light")); QVERIFY(!tm.isDarkMode());
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture();
+    QVERIFY(themeIds.size() >= 12 && !tm.paletteForTheme(QStringLiteral("one_light")).isDark && !tm.paletteForTheme(QStringLiteral("catppuccin_latte")).isDark && tm.paletteForTheme(QStringLiteral("nord_dark")).isDark);
+    tm.applyTheme(QStringLiteral("solarized_light")); QVERIFY(!tm.isDarkMode());
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture();
     mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
     gridlock::tests::callPropagateTheme(&mainWindow, 0); QApplication::processEvents();
     auto* memView = mainWindow.findChild<gridlock::ui::MemView*>(); auto* diffGrid = mainWindow.findChild<gridlock::ui::DifferentialGrid*>(); auto* serverRack = mainWindow.findChild<gridlock::ui::ServerRackView*>(); auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>();
@@ -474,7 +474,7 @@ void TestMainWindowUI::testFullWorkstationLightThemePropagationAndLineCountHeadr
     }
     QVERIFY2(popupBtnsChecked >= 3, "Expected Build, Into, and Launch Options popup QToolButtons in #MainToolbar");
     if (!qEnvironmentVariableIsEmpty("GRIDLOCK_SAVE_TOOLBAR_SHOT")) QVERIFY(mainTb->grab().save(QStringLiteral("/tmp/toolbar_dropdown_verify.png")));
-    gridlock::ui::PreferencesDialog prefsDialog; prefsDialog.resize(860, 620); prefsDialog.show(); QApplication::processEvents();
+    gridlock::ui::AppearanceSettingsPage prefsDialog; prefsDialog.resize(620, 480); prefsDialog.show(); QApplication::processEvents();
     QList<QLabel*> swatchBoxes;
     for (QLabel* lbl : prefsDialog.findChildren<QLabel*>()) for (const QString& r : {QStringLiteral("Canvas"), QStringLiteral("Header"), QStringLiteral("Border"), QStringLiteral("Accent"), QStringLiteral("Text")}) if (lbl->text().trimmed() == r) { swatchBoxes.append(lbl); break; }
     QVERIFY2(swatchBoxes.size() == 5 && swatchBoxes.first()->toolTip().contains('#'), "Expected 5 spaced role swatch boxes with hex tooltips");
@@ -646,7 +646,7 @@ void TestMainWindowUI::testMpiLdLibraryPathAndSlurmDestructorCancel() {
 }
 
 void TestMainWindowUI::testGdbInitOptInFlagAndPreferencesToggle() {
-    // 1. Default buildGdbBaseArgs preserves --nx alongside --quiet, debuginfod disable, and --interpreter=mi3.
+    gridlock::tests::releaseSharedMainWindow(); // 1. Default buildGdbBaseArgs preserves --nx alongside --quiet, debuginfod disable, and --interpreter=mi3.
     const QStringList defaultArgs = gridlock::GdbRankCoordinator::buildGdbBaseArgs();
     const QStringList explicitFalseArgs = gridlock::GdbRankCoordinator::buildGdbBaseArgs(false);
     QCOMPARE(defaultArgs, explicitFalseArgs);
@@ -766,7 +766,7 @@ void TestMainWindowUI::testAltBGdbBreakpointRegisteredShortcutsAndTerminalCtrlCh
     QTemporaryDir tmp; QVERIFY(tmp.isValid());
     const QString srcFile = tmp.filePath(QStringLiteral("solver.cpp"));
     { QFile f(srcFile); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("int main() {\n  int x = 1;\n  return x;\n}\n"); }
-    gridlock::ui::MainWindow mw;
+    auto& mw = gridlock::tests::acquireSharedMainWindow();
     gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2, true);
     mw.setCoordinator(&coord);
     auto* view = mw.editorTabManager()->openFile(srcFile); QVERIFY(view != nullptr);

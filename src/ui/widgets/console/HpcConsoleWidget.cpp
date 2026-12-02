@@ -76,7 +76,7 @@ QIcon createBackendIcon() {
 
 void resolveRepoSearchCommand(const QString& pm, const QString& q, QString* outProg, QStringList* outArgs) {
     if (pm == QLatin1String("dnf") && !QStandardPaths::findExecutable(QStringLiteral("dnf")).isEmpty()) {
-        *outProg = QStringLiteral("dnf"); *outArgs = {QStringLiteral("--quiet"), QStringLiteral("search"), q};
+        *outProg = QStringLiteral("dnf"); *outArgs = {QStringLiteral("-C"), QStringLiteral("--quiet"), QStringLiteral("search"), q};
     } else if (pm == QLatin1String("pacman") && !QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
         *outProg = QStringLiteral("pacman"); *outArgs = {QStringLiteral("-Ss"), q};
     } else if (pm == QLatin1String("apt") && !QStandardPaths::findExecutable(QStringLiteral("apt-cache")).isEmpty()) {
@@ -287,6 +287,11 @@ void HpcConsoleWidget::setPackageManagerBackend(const QString& backend) {
     }
 }
 
+namespace {
+QString g_cachedLocalProg;
+QVector<PackageRecord> g_cachedLocalRecords;
+}  // namespace
+
 /** @brief Queries the local installed package database (`rpm -qa`, `dpkg-query -W`, `pacman -Qs`). */
 QVector<PackageRecord> HpcConsoleWidget::queryLocalInstalledPackages(
     const QString& backend, const QString& filterQuery, QString* outRawLog) const {
@@ -307,11 +312,9 @@ QVector<PackageRecord> HpcConsoleWidget::queryLocalInstalledPackages(
     QVector<PackageRecord> matched;
     if (prog.isEmpty()) return matched;
 
-    static QString s_cachedLocalProg;
-    static QVector<PackageRecord> s_cachedLocalRecords;
     QVector<PackageRecord> allLocal;
-    if (prog != QLatin1String("pacman") && s_cachedLocalProg == prog && !s_cachedLocalRecords.isEmpty()) {
-        allLocal = s_cachedLocalRecords;
+    if (prog != QLatin1String("pacman") && g_cachedLocalProg == prog && !g_cachedLocalRecords.isEmpty()) {
+        allLocal = g_cachedLocalRecords;
     } else {
         QProcess proc; proc.start(prog, args);
         if (proc.waitForFinished(2500) && proc.exitStatus() == QProcess::NormalExit) {
@@ -319,7 +322,7 @@ QVector<PackageRecord> HpcConsoleWidget::queryLocalInstalledPackages(
             std::sort(allLocal.begin(), allLocal.end(), [](const PackageRecord& a, const PackageRecord& b) {
                 return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
             });
-            if (prog != QLatin1String("pacman") && !allLocal.isEmpty()) { s_cachedLocalProg = prog; s_cachedLocalRecords = allLocal; }
+            if (prog != QLatin1String("pacman") && !allLocal.isEmpty()) { g_cachedLocalProg = prog; g_cachedLocalRecords = allLocal; }
         }
     }
 
@@ -351,6 +354,18 @@ void HpcConsoleWidget::ensurePackagesLoaded() {
         prog = QStringLiteral("pacman"); parseTag = QStringLiteral("pacman"); args = {QStringLiteral("-Qs")};
     }
     if (prog.isEmpty()) return;
+    if (prog != QLatin1String("pacman") && g_cachedLocalProg == prog && !g_cachedLocalRecords.isEmpty()) {
+        QVector<PackageRecord> matched;
+        QString rawBuilder = QStringLiteral("$ %1 %2\n").arg(prog, args.join(QLatin1Char(' ')));
+        for (const auto& rec : g_cachedLocalRecords) {
+            matched.append(rec);
+            rawBuilder += QStringLiteral("%1|%2|%3|%4|%5|%6\n")
+                              .arg(rec.name, rec.version, rec.arch, rec.repository, rec.status, rec.description);
+            if (matched.size() >= 12) break;
+        }
+        displayPackageRecords(matched, rawBuilder);
+        return;
+    }
     if (m_allRecords.isEmpty()) {
         displayPackageRecords({{QStringLiteral("Loading installed packages..."), QStringLiteral("..."),
                                 QStringLiteral("host"), pm, QStringLiteral("Installed"),
@@ -365,6 +380,10 @@ void HpcConsoleWidget::ensurePackagesLoaded() {
                     std::sort(allLocal.begin(), allLocal.end(), [](const PackageRecord& a, const PackageRecord& b) {
                         return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
                     });
+                    if (prog != QLatin1String("pacman") && !allLocal.isEmpty()) {
+                        g_cachedLocalProg = prog;
+                        g_cachedLocalRecords = allLocal;
+                    }
                     QVector<PackageRecord> matched;
                     QString rawBuilder = QStringLiteral("$ %1 %2\n").arg(prog, args.join(QLatin1Char(' ')));
                     for (const auto& rec : allLocal) {

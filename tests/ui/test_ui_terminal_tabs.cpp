@@ -26,8 +26,7 @@ void TestMainWindowUI::testMultiTabTerminalCreateSwitchRenameAndClose() {
   auto& tm = gridlock::core::managers::ThemeManager::instance();
   const QString origTheme = tm.activeThemeId();
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1440, 900);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
   mw.show();
   QApplication::processEvents();
 
@@ -132,22 +131,25 @@ void TestMainWindowUI::testMultiTabTerminalCreateSwitchRenameAndClose() {
   QCOMPARE(tabWidget->tabText(0), QStringLiteral("Terminal 1"));
 
   // 6. reloadStyle() propagates active ThemeManager palette changes across all open terminal tabs.
-  container->createSession(QStringLiteral("Build Monitor"));
+  gridlock::tests::releaseSharedMainWindow();
+  gridlock::ui::TerminalSessionContainer standaloneContainer;
+  standaloneContainer.createSession(QStringLiteral("Build Monitor"));
   QApplication::processEvents();
-  QCOMPARE(container->sessionCount(), 2);
+  QCOMPARE(standaloneContainer.sessionCount(), 2);
+  auto* standaloneTabs = standaloneContainer.findChild<QTabWidget*>(QStringLiteral("terminalTabWidget"));
+  QVERIFY(standaloneTabs != nullptr);
 
   tm.applyTheme(QStringLiteral("catppuccin_latte"), false);
-  container->reloadStyle();
+  standaloneContainer.reloadStyle();
   QApplication::processEvents();
   const QString lightBg = tm.activePalette().canvasHex;
-  QVERIFY(container->styleSheet().contains(lightBg, Qt::CaseInsensitive));
-  for (int i = 0; i < container->sessionCount(); ++i) {
-    auto* sess = qobject_cast<gridlock::ui::TerminalDockWidget*>(tabWidget->widget(i));
+  QVERIFY(standaloneContainer.styleSheet().contains(lightBg, Qt::CaseInsensitive));
+  for (int i = 0; i < standaloneContainer.sessionCount(); ++i) {
+    auto* sess = qobject_cast<gridlock::ui::TerminalDockWidget*>(standaloneTabs->widget(i));
     QVERIFY(sess != nullptr);
     QVERIFY(!sess->colorScheme().isEmpty());
   }
 
   tm.applyTheme(origTheme, false);
-  container->reloadStyle();
-  mw.close();
+  standaloneContainer.reloadStyle();
 }

@@ -11,6 +11,10 @@
 #include <QObject>
 #include <QtTest/QtTest>
 
+namespace gridlock::ui {
+class MainWindow;
+}  // namespace gridlock::ui
+
 /**
  * @class TestMainWindowUI
  * @brief Comprehensive UI integration test harness for MainWindow and all child views.
@@ -19,6 +23,10 @@ class TestMainWindowUI : public QObject {
     Q_OBJECT
 
 private slots:
+    /** @brief Hides and sanitizes the shared MainWindow after each UI test slot. */
+    void cleanup();
+    /** @brief Releases shared MainWindow resources after all UI test slots finish. */
+    void cleanupTestCase();
     /** @brief Verifies source file loading into the editor. */
     void testSourceFileLoading();
 
@@ -355,4 +363,31 @@ private slots:
     /** @brief Verifies CallStackDockWidget #, Function, Location, Address columns and 2-row Thread/Single/Merged/Hide OMP controls fit unclipped in a 280px right dock. */
     void testCallStackDockColumnsAndControlsFitNarrowRightSidebar();
 };
+
+namespace gridlock::tests {
+
+/** @brief Returns true when opt-in tracked screenshot regeneration is enabled via environment variable. */
+bool shouldUpdateTrackedScreenshots();
+
+/**
+ * @brief Writes @p image to `docs/screenshots/<fileName>` only when `GRIDLOCK_UPDATE_SCREENSHOTS=1` is set;
+ *        otherwise verifies PNG serialization into @p tempDirPath without dirtying tracked repository assets.
+ */
+bool saveScreenshotOrVerifyInTemp(const QImage& image,
+                                  const QString& trackedScreenshotsDir,
+                                  const QString& fileName,
+                                  const QString& tempDirPath,
+                                  qint64 minBytes = 5000);
+
+/**
+ * @brief Returns a clean, reset shared MainWindow instance so integration slots avoid redundant full-window boots.
+ */
+gridlock::ui::MainWindow& acquireSharedMainWindow(int width = 1440, int height = 900);
+
+/**
+ * @brief Destroys the shared MainWindow instance (used before cold-boot or standalone theme-switch slots).
+ */
+void releaseSharedMainWindow();
+
+}  // namespace gridlock::tests
 

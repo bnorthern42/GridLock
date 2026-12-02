@@ -99,8 +99,7 @@ void TestMainWindowUI::testTwoTierTypographyAndUnclippedToolbarControls() {
     f.write("int main() { return 0; }\n");
   }
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1280, 800);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
   QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
   mw.loadSourceFile(sampleSrc);
   mw.show();
@@ -205,7 +204,7 @@ void TestMainWindowUI::testTwoTierTypographyAndUnclippedToolbarControls() {
   QString chosenUiFamily;
   const int chosenUiSize = 12;
   {
-    gridlock::ui::PreferencesDialog prefsDlg(&mw);
+    gridlock::ui::PreferencesDialog prefsDlg;
     auto* appPage = prefsDlg.findChild<gridlock::ui::AppearanceSettingsPage*>();
     QVERIFY(appPage != nullptr);
     QComboBox* uiFamCombo = nullptr;
@@ -248,11 +247,9 @@ void TestMainWindowUI::testTwoTierTypographyAndUnclippedToolbarControls() {
     QCOMPARE(ini.value(QStringLiteral("appearance/ui_font_size")).toInt(), chosenUiSize);
   }
   {
-    gridlock::ui::PreferencesDialog reopenDlg(&mw);
-    auto* appPage = reopenDlg.findChild<gridlock::ui::AppearanceSettingsPage*>();
-    QVERIFY(appPage != nullptr);
-    QCOMPARE(appPage->uiFontFamily(), chosenUiFamily);
-    QCOMPARE(appPage->uiFontSize(), chosenUiSize);
+    gridlock::ui::AppearanceSettingsPage reopenPage;
+    QCOMPARE(reopenPage.uiFontFamily(), chosenUiFamily);
+    QCOMPARE(reopenPage.uiFontSize(), chosenUiSize);
   }
 
   // Restore default 10pt UI typography before verifying default toolbar geometry budget.
@@ -329,7 +326,7 @@ void TestMainWindowUI::testTwoTierTypographyAndUnclippedToolbarControls() {
   QVERIFY2(lcSelector->isVisible(), "#toolbarLaunchConfigSelector must become visible once a workspace launch config is added");
   QCOMPARE(lcSelector->currentText(), QStringLiteral("MPI Smoke"));
 
-  mw.close();
+  mw.hide();
 }
 
 void TestMainWindowUI::testRightSidebarTwoZoneTabsAndMinimapCornerOverlay() {
@@ -346,8 +343,7 @@ void TestMainWindowUI::testRightSidebarTwoZoneTabsAndMinimapCornerOverlay() {
     }
   } cfgGuard{prevTestCfgDir};
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1280, 800);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
   mw.show();
   QApplication::processEvents();
 
@@ -500,11 +496,10 @@ void TestMainWindowUI::testRightSidebarTwoZoneTabsAndMinimapCornerOverlay() {
     QVERIFY(disasm->isGraphMinimapVisible() && !disasm->minimapRect().isEmpty());
     QCOMPARE(mmBtn->geometry(), btnRect);
   }
-
-  mw.close();
 }
 
 void TestMainWindowUI::testSimultaneousSourceAndDisassemblySplitSync() {
+  gridlock::tests::releaseSharedMainWindow();
   QTemporaryDir cfgDir;
   QTemporaryDir wsDir;
   QVERIFY(cfgDir.isValid() && wsDir.isValid());
@@ -557,8 +552,7 @@ void TestMainWindowUI::testSimultaneousSourceAndDisassemblySplitSync() {
   cc.start(cxx, {QStringLiteral("-g"), QStringLiteral("-O0"), mainPath, QStringLiteral("-o"), binPath});
   QVERIFY(cc.waitForFinished(15000) && cc.exitStatus() == QProcess::NormalExit && cc.exitCode() == 0);
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1440, 900);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
   mw.show();
   QApplication::processEvents();
 
@@ -697,7 +691,7 @@ void TestMainWindowUI::testSimultaneousSourceAndDisassemblySplitSync() {
   QApplication::processEvents();
   QCOMPARE(disasm->currentAddress(), addrMain);
 
-  mw.close();
+  mw.hide();
 }
 
 void TestMainWindowUI::testEditMenuRevertPatchesAndUnclippedSplitHeaders() {
@@ -707,8 +701,8 @@ void TestMainWindowUI::testEditMenuRevertPatchesAndUnclippedSplitHeaders() {
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
   struct EnvGuard { QByteArray prevCfg; ~EnvGuard() { if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR"); else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg); } } guard{prevCfg};
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1280, 800); mw.show(); QApplication::processEvents();
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
+  mw.show(); QApplication::processEvents();
   auto* disasm = mw.disassemblyView(); QVERIFY(disasm != nullptr);
   auto* disasmHdr = disasm->findChild<QWidget*>(QStringLiteral("cutterDisasmHeader"));
   auto* editMenu = mw.findChild<QMenu*>(QStringLiteral("menuEdit"));
@@ -774,5 +768,5 @@ void TestMainWindowUI::testEditMenuRevertPatchesAndUnclippedSplitHeaders() {
              qPrintable(QStringLiteral("CallStack control '%1' clipped at 280px: w=%2 req=%3 right=%4 barRight=%5")
                             .arg(btn->text()).arg(btn->width()).arg(reqW).arg(btn->geometry().right()).arg(hdrBar->rect().right())));
   }
-  mw.close();
+  mw.hide();
 }

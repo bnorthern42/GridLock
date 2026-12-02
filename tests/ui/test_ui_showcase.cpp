@@ -80,7 +80,7 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
 
   // 2. Verify hidden ui.control_showcase action and Command Palette discoverability.
   {
-    gridlock::ui::MainWindow mw;
+    auto& mw = gridlock::tests::acquireSharedMainWindow();
     auto* act = mw.findChild<QAction*>(QStringLiteral("ui.control_showcase"));
     QVERIFY(act != nullptr);
     QVERIFY(!act->isVisible());
@@ -91,13 +91,16 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
     QVERIFY(cp.resultCount() > 0);
     cp.close();
   }
+  // Release shared MainWindow before multi-theme showcase captures so QApplication::setStyleSheet() only polishes active dialogs.
+  gridlock::tests::releaseSharedMainWindow();
 
   // 3. Render UiShowcaseDialog at 1200x820 in GridLock Slate (Dark) and Catppuccin Latte (Light).
   const QString repoRoot = QDir(QStringLiteral("docs/screenshots")).exists()
                                ? QDir::currentPath()
                                : QFileInfo(QStringLiteral("..")).absoluteFilePath();
   const QString screenshotsDir = QDir(repoRoot).filePath(QStringLiteral("docs/screenshots"));
-  QVERIFY(QDir().mkpath(screenshotsDir));
+  QTemporaryDir tempShotsDir(QDir::tempPath() + QStringLiteral("/gridlock_showcase_shots-XXXXXX"));
+  QVERIFY(tempShotsDir.isValid());
 
   tm.applyTheme(QStringLiteral("gridlock_slate"), false);
   QVERIFY(gridlock::ui::WorkstationProxyStyle::isInstalled());
@@ -127,9 +130,8 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
   QCOMPARE(darkImg.size(), QSize(1200, 820));
   QVERIFY(countDistinctSampledColors(darkImg) >= 24);
   QVERIFY(darkImg.pixelColor(20, 60).lightness() < 70);
-  const QString darkPngPath = QDir(screenshotsDir).filePath(QStringLiteral("ui_controls_dark.png"));
-  QVERIFY(darkImg.save(darkPngPath));
-  QVERIFY(QFileInfo(darkPngPath).size() > 10000);
+  QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+      darkImg, screenshotsDir, QStringLiteral("ui_controls_dark.png"), tempShotsDir.path(), 10000));
 
   // Switch live via showcaseThemeCombo to Catppuccin Latte (Light) and capture.
   const int latteIdx = dlg.themeCombo()->findData(QStringLiteral("catppuccin_latte"));
@@ -147,9 +149,8 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
   QCOMPARE(lightImg.size(), QSize(1200, 820));
   QVERIFY(countDistinctSampledColors(lightImg) >= 24);
   QVERIFY(lightImg.pixelColor(20, 60).lightness() > 200);
-  const QString lightPngPath = QDir(screenshotsDir).filePath(QStringLiteral("ui_controls_light.png"));
-  QVERIFY(lightImg.save(lightPngPath));
-  QVERIFY(QFileInfo(lightPngPath).size() > 10000);
+  QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+      lightImg, screenshotsDir, QStringLiteral("ui_controls_light.png"), tempShotsDir.path(), 10000));
 
   dlg.close();
 
@@ -205,9 +206,8 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
 
   const QImage wizImg = wiz.grab().toImage();
   QCOMPARE(wizImg.size(), QSize(1040, 760));
-  const QString wizPngPath = QDir(screenshotsDir).filePath(QStringLiteral("new_project_dialog.png"));
-  QVERIFY(wizImg.save(wizPngPath));
-  QVERIFY(QFileInfo(wizPngPath).size() > 10000);
+  QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+      wizImg, screenshotsDir, QStringLiteral("new_project_dialog.png"), tempShotsDir.path(), 10000));
 
   auto* wizScroll = wiz.findChild<QScrollArea*>(QStringLiteral("wizardMpiScrollArea"));
   auto* footerWrap = wiz.findChild<QWidget*>(QStringLiteral("wizardFooterWrap"));
@@ -224,13 +224,14 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
     const QString origSearchSize = cfg.searchPopupSize();
     cfg.setSearchPopupSize(QStringLiteral("xlarge"));
 
-    gridlock::ui::MainWindow mw;
-    mw.resize(1440, 900);
-    mw.loadPreviewFixture();
-
     tm.applyTheme(QStringLiteral("gridlock_slate"), false);
     gridlock::ui::CommandPaletteDialog searchDlg;
-    searchDlg.populateFromMainWindow(&mw);
+    {
+      auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+      mw.loadPreviewFixture();
+      searchDlg.populateFromMainWindow(&mw);
+    }
+    gridlock::tests::releaseSharedMainWindow();
     searchDlg.openWithScope(gridlock::ui::CommandPaletteDialog::Scope::All);
     searchDlg.resize(1120, 680);
     QApplication::processEvents();
@@ -314,9 +315,8 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
     QCOMPARE(searchDlg.sizePresetButton()->text(), QStringLiteral("XL"));
     const QImage searchDarkImg = searchDlg.grab().toImage();
     QCOMPARE(searchDarkImg.size(), QSize(1120, 680));
-    const QString searchDarkPath = QDir(screenshotsDir).filePath(QStringLiteral("search_everywhere_dark.png"));
-    QVERIFY(searchDarkImg.save(searchDarkPath));
-    QVERIFY(QFileInfo(searchDarkPath).size() > 10000);
+    QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+        searchDarkImg, screenshotsDir, QStringLiteral("search_everywhere_dark.png"), tempShotsDir.path(), 10000));
 
     tm.applyTheme(QStringLiteral("catppuccin_latte"), false);
     searchDlg.reloadStyle();
@@ -328,9 +328,8 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
     verifySearchGeometry("SearchEverywhere Light (Symbols)");
     const QImage searchLightImg = searchDlg.grab().toImage();
     QCOMPARE(searchLightImg.size(), QSize(1120, 680));
-    const QString searchLightPath = QDir(screenshotsDir).filePath(QStringLiteral("search_everywhere_light.png"));
-    QVERIFY(searchLightImg.save(searchLightPath));
-    QVERIFY(QFileInfo(searchLightPath).size() > 10000);
+    QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+        searchLightImg, screenshotsDir, QStringLiteral("search_everywhere_light.png"), tempShotsDir.path(), 10000));
 
     // 5b. Verify Case Sensitive (Aa), Whole Word (W), Regex (.*), and invalid-regex safety.
     {
@@ -396,10 +395,8 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
       verifySearchGeometry("SearchEverywhere Filters (Aa + .*)");
       const QImage filtersImg = searchDlg.grab().toImage();
       QCOMPARE(filtersImg.size(), QSize(1120, 680));
-      const QString filtersPngPath =
-          QDir(screenshotsDir).filePath(QStringLiteral("search_everywhere_filters.png"));
-      QVERIFY(filtersImg.save(filtersPngPath));
-      QVERIFY(QFileInfo(filtersPngPath).size() > 10000);
+      QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+          filtersImg, screenshotsDir, QStringLiteral("search_everywhere_filters.png"), tempShotsDir.path(), 10000));
     }
 
     searchDlg.close();
@@ -455,9 +452,8 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
 
     const QImage popupImg = popup.grab().toImage();
     QVERIFY(popupImg.width() >= 360 && popupImg.height() >= 150);
-    const QString popupPngPath = QDir(screenshotsDir).filePath(QStringLiteral("lsp_autocomplete_popup.png"));
-    QVERIFY(popupImg.save(popupPngPath));
-    QVERIFY(QFileInfo(popupPngPath).size() > 5000);
+    QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+        popupImg, screenshotsDir, QStringLiteral("lsp_autocomplete_popup.png"), tempShotsDir.path(), 5000));
     popup.close();
   }
 

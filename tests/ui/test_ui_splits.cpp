@@ -113,8 +113,7 @@ void TestMainWindowUI::testSplitTabBarsTabContextActionsAndProjectExplorerSplits
     QVERIFY(writeSampleCpp(betaPath, QStringLiteral("beta")));
     QVERIFY(writeSampleCpp(gammaPath, QStringLiteral("gamma")));
 
-    gridlock::ui::MainWindow mw;
-    mw.resize(1500, 900);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1500, 900);
     mw.show();
     mw.activateWindow();
     QApplication::processEvents();
@@ -339,7 +338,7 @@ void TestMainWindowUI::testSplitTabBarsTabContextActionsAndProjectExplorerSplits
     }
 
     tabMgr->setUnsavedPromptHandler(nullptr);
-    mw.close();
+    mw.hide();
 }
 
 void TestMainWindowUI::testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup() {
@@ -774,7 +773,7 @@ void TestMainWindowUI::testSecurityPersistenceSqlNewOnlyAndFramerBounds() {
         QCOMPARE(sv.textCursor().blockNumber(), 1);
     }
     {
-        gridlock::ui::MainWindow mw;
+        auto& mw = gridlock::tests::acquireSharedMainWindow();
         auto* pe = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
         QVERIFY(pe != nullptr);
         pe->setSymbols({{QStringLiteral("add"), 0x00401234ULL, 16}});

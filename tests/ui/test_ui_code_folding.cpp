@@ -128,7 +128,7 @@ void TestMainWindowUI::testCodeFoldingWorkflowAndAutoUnfold() {
   QVERIFY2(!view.isLineFolded(9), "Ctrl+Shift+] must unfold enclosing block");
 
   // 6. Verify ShortcutManager and CommandPaletteDialog registration.
-  gridlock::ui::MainWindow mw;
+  auto& mw = gridlock::tests::acquireSharedMainWindow();
   auto& sm = gridlock::core::ShortcutManager::instance();
   QVERIFY(!sm.shortcutForAction(QStringLiteral("editor.fold_block")).isEmpty());
   QVERIFY(!sm.shortcutForAction(QStringLiteral("editor.unfold_block")).isEmpty());

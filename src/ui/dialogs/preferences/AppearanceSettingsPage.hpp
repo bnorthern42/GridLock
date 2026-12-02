@@ -41,9 +41,14 @@ public:
     void snapshotCurrentTheme();
     void revertThemePreview();
     QString initialThemeId() const { return m_initialThemeId; }
+    bool hasAppearanceOrFontChanges() const;
 
 private:
     QString m_initialThemeId;
+    QString m_initialUiFontFamily;
+    int m_initialUiFontSize = 10;
+    QString m_initialCodeFontFamily;
+    int m_initialCodeFontSize = 10;
     QComboBox* m_themeCombo = nullptr;
     QVector<QLabel*> m_swatchBoxes;
     QCheckBox* m_darkModeCheck = nullptr;

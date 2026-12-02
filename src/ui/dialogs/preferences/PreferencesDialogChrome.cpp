@@ -35,7 +35,7 @@ void PreferencesDialog::applyDialogThemeChrome() {
     const QString hoverBg = pal.isDark ? pal.hoverHex : canvas;
     const QString hoverFg = pal.isDark ? pal.contrastLightTextHex : text;
 
-    setStyleSheet(QStringLiteral(
+    const QString dlgCss = QStringLiteral(
         "QDialog, QDialog#PreferencesDialog, QWidget#PreferencesDialog, "
         "QStackedWidget, QStackedWidget > QWidget, QScrollArea { background-color: %1; color: %5; font-size: 10pt; }"
         "QScrollArea#preferencesPageScrollArea { padding: 4px 0px 8px 0px; }"
@@ -53,8 +53,11 @@ void PreferencesDialog::applyDialogThemeChrome() {
         "border-radius: 3px; padding: 2px 10px; min-height: 24px; font-size: 10pt; }"
         "QStackedWidget QPushButton:hover { background-color: %6; color: %7; border-color: %4; }"
         "QLabel#separator { background-color: %3; }")
-                      .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selFg));
-    ensurePolished();
+                               .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selFg);
+    if (styleSheet() != dlgCss) {
+        setStyleSheet(dlgCss);
+        ensurePolished();
+    }
 
     const QColor canvasCol(canvas);
     const QColor headerCol(header);

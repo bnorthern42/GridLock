@@ -426,6 +426,15 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     static const QRegularExpression kReplaceUniversalFontRe(
         QStringLiteral("(\\*\\s*\\{[^}]*?)font-family:\\s*[^;]+;"));
     sanitizedBase.replace(kReplaceUniversalFontRe, QStringLiteral("\\1font-family: %1;").arg(effUiStack));
+    // Rewrite qt_material universal '*' / '*:focus' / '.danger/.warning/.success' selectors into class-indexed QWidget
+    // rules so Qt's QCss::StyleSelector::universalRules stays empty instead of matching every QObject in the tree.
+    static const QRegularExpression kUniversalFocusRe(QStringLiteral("(^|\\n)\\s*\\*:focus\\s*\\{"));
+    sanitizedBase.replace(kUniversalFocusRe, QStringLiteral("\\1QWidget:focus {"));
+    static const QRegularExpression kUniversalStarRe(QStringLiteral("(^|\\n)\\s*\\*\\s*\\{"));
+    sanitizedBase.replace(kUniversalStarRe, QStringLiteral("\\1QWidget {"));
+    static const QRegularExpression kUnusedClassRulesRe(
+        QStringLiteral("\\.(?:danger|warning|success)\\s*\\{[^}]*\\}"));
+    sanitizedBase.remove(kUnusedClassRulesRe);
     // Strip qt_material's SVG QCheckBox/QRadioButton/QGroupBox indicator rules and 30px height bloat
     // so WorkstationProxyStyle paints crisp HiDPI vector indicators across all themes and -Dsvg=disabled builds.
     static const QRegularExpression kStripCheckRadioHeightRe(

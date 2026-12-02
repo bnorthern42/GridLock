@@ -403,6 +403,7 @@ bool MainWindow::jumpToAddressWorkflow(uint64_t address, bool skipPrompt) {
 
 /** @brief Forces an immediate return from the active/selected frame (`-exec-return [expr]`) on the focused MPI rank. */
 bool MainWindow::forceEarlyReturnWorkflow(const QString& explicitExpr, bool promptIfEmpty) {
+    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     const int rank = activeSteppingRank();
     const int frameLvl = m_callStackDockWidget ? m_callStackDockWidget->activeFrameLevel() : m_selectedFrameLevel.value(rank, 0);
     const QString funcName = (m_callStackDockWidget && !m_callStackDockWidget->activeFrameFunction().isEmpty())
@@ -419,7 +420,6 @@ bool MainWindow::forceEarlyReturnWorkflow(const QString& explicitExpr, bool prom
                 tr("Force immediate return from Frame #%1 (%2) on Rank %3?\n\nRemaining instructions and local destructors in the unwound frame(s) will be skipped.")
                     .arg(frameLvl).arg(funcName).arg(rank), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return false;
     }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
     m_focusedRank = rank;
     if (m_callStackDockWidget) m_coordinator->selectStackFrame(rank, m_callStackDockWidget->activeThreadId(), frameLvl);
     m_coordinator->forceEarlyReturn(expr, rank); return true;

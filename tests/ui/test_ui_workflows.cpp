@@ -50,8 +50,7 @@ void TestMainWindowUI::testBuildPreflightValidatedPatchingAndSafetyGuards() {
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write("int main() { return 0; }\n");
     }
-    gridlock::ui::MainWindow mw;
-    mw.resize(1366, 840);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1366, 840);
     mw.show();
     QApplication::processEvents();
     auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
@@ -205,7 +204,6 @@ void TestMainWindowUI::testBuildPreflightValidatedPatchingAndSafetyGuards() {
     QVERIFY(plotDlg.scalarHistory().size() == 2 && qAbs(plotDlg.scalarHistory().at(0) - 1.25) < 1e-9 && !plotDlg.canUndoClear());
 
     mw.setCoordinator(nullptr);
-    mw.close();
 }
 
 void TestMainWindowUI::testConsolidatedToolbarSourceSteppingAndTooltips() {
@@ -220,7 +218,7 @@ void TestMainWindowUI::testConsolidatedToolbarSourceSteppingAndTooltips() {
     { QFile fc(cppPath); QVERIFY(fc.open(QIODevice::WriteOnly)); fc.write("#include \"stepper.hpp\"\nint helper(int v) { return v + 1; }\nint main() { return helper(4); }\n");
       QFile fh(hppPath); QVERIFY(fh.open(QIODevice::WriteOnly)); fh.write("#pragma once\nint helper(int v);\n"); }
 
-    gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); mw.activateWindow(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800); mw.show(); mw.activateWindow(); QApplication::processEvents();
     auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar"));
     auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
     auto* buildBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarBuildSplitBtn"));
@@ -277,11 +275,11 @@ void TestMainWindowUI::testConsolidatedToolbarSourceSteppingAndTooltips() {
     markStopped(); sent.clear(); QTest::keyClick(&mw, Qt::Key_F11); QApplication::processEvents(); QVERIFY(sent.contains(QStringLiteral("-exec-step")));
     markStopped(); sent.clear(); QTest::keyClick(&mw, Qt::Key_F11, Qt::ShiftModifier); QApplication::processEvents(); QVERIFY(sent.contains(QStringLiteral("-exec-finish")));
     for (const QString& w : s_warnings) QVERIFY2(!w.contains(QStringLiteral("Ambiguous shortcut overload"), Qt::CaseInsensitive), qPrintable(w));
-    mw.setCoordinator(nullptr); mw.close();
+    mw.setCoordinator(nullptr);
 }
 
 void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
-    gridlock::ui::MainWindow mw; mw.resize(1280, 800);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
     const QString demoPath = QFileInfo::exists(QStringLiteral("tutorial/inspection_demo.cpp")) ? QStringLiteral("tutorial/inspection_demo.cpp") : QStringLiteral("../tutorial/inspection_demo.cpp");
     mw.loadSourceFile(demoPath); mw.show(); mw.activateWindow(); QApplication::processEvents();
 
@@ -328,7 +326,6 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     // 5. Verify Preferences -> Plugins staging, trust approval, GitHub tab, and VariablesDockWidget Plugin Actions.
     extern void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw);
     gridlockVerifyPluginSubsystemUi(mw);
-    mw.close();
 }
 
 void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
@@ -344,7 +341,7 @@ void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
         QFile fo(wsBFile); QVERIFY(fo.open(QIODevice::WriteOnly | QIODevice::Text)); fo.write("int main() { return 0; }\n");
     }
 
-    gridlock::ui::MainWindow mw;
+    auto& mw = gridlock::tests::acquireSharedMainWindow();
     auto* tabMgr = mw.editorTabManager();
     QVERIFY(tabMgr != nullptr);
     QVERIFY(mw.switchWorkspaceDirectory(wsA.path()));
@@ -409,7 +406,7 @@ void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
     qunsetenv("GRIDLOCK_DRY_RUN_SELF_RESTART");
 
     tabMgr->setUnsavedPromptHandler({});
-    mw.close();
+    for (auto* v : tabMgr->openViews()) if (v && v->document()) v->document()->setModified(false);
 }
 
 void TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation() {
@@ -423,7 +420,7 @@ void TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation() {
         f.write("int main() { return 7; }\n");
     }
 
-    gridlock::ui::MainWindow mw;
+    auto& mw = gridlock::tests::acquireSharedMainWindow();
     auto* tabMgr = mw.editorTabManager();
     QVERIFY(tabMgr != nullptr);
     QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
@@ -493,7 +490,6 @@ void TestMainWindowUI::testAutoSaveModifiedTabsBeforeCompilation() {
         QVERIFY(tabMgr->hasModifiedTabs());
     }
     ed->document()->setModified(false);
-    mw.close();
 }
 
 void TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache() {
@@ -529,7 +525,7 @@ void TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache() {
     QCOMPARE(MpiLauncherCommandBuilder::cachedFamilyForBinary(flakyShim).value(), MpiLauncherFamily::MpichOrIntel);
 
     // 2. warmCacheAsync() probes off the GUI thread and delivers a queued callback.
-    gridlock::ui::MainWindow mw;
+    auto& mw = gridlock::tests::acquireSharedMainWindow();
     bool warmDone = false;
     MpiLauncherFamily warmFamily = MpiLauncherFamily::Auto;
     MpiLauncherCommandBuilder::warmCacheAsync(asyncShim, &mw, [&](MpiLauncherFamily fam) {
@@ -585,7 +581,6 @@ void TestMainWindowUI::testAsyncBuildAboutDialogAndLauncherProbeCache() {
     QTRY_VERIFY_WITH_TIMEOUT(compileDone, 10000);
     QVERIFY(compileOk);
     QVERIFY(QFileInfo(binPath).exists() && QFileInfo(binPath).isExecutable());
-    mw.close();
 }
 
 void TestMainWindowUI::testAsyncSearchCancellationLspCancelAndProjectBinaries() {
@@ -665,7 +660,11 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         }
     } restoreGuard{origTheme, origDocDir, origQsetTheme, origDefaultScope};
 
-    gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); QApplication::processEvents();
+    // Seed ShortcutManager bindings once if absent, then release shared MainWindow so standalone PreferencesDialog theme switches stay fast.
+    if (sm.shortcutForAction(QStringLiteral("actionArrayPlotter")).isEmpty()) {
+        (void)gridlock::tests::acquireSharedMainWindow(1280, 800);
+    }
+    gridlock::tests::releaseSharedMainWindow();
     const QString altThemeA = (origTheme == QStringLiteral("gruvbox_dark")) ? QStringLiteral("nord_dark") : QStringLiteral("gruvbox_dark");
     const QString altThemeB = (origTheme == QStringLiteral("dracula_dark")) ? QStringLiteral("one_dark") : QStringLiteral("dracula_dark");
     const QKeySequence origPlotSeq = sm.shortcutForAction(QStringLiteral("actionArrayPlotter"));
@@ -678,7 +677,7 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
 
     // 1. PreferencesDialog: preview Theme, edit Keybinding, stage Docset dir, then Cancel -> zero persistence.
     {
-        gridlock::ui::PreferencesDialog prefs(&mw);
+        gridlock::ui::PreferencesDialog prefs;
         auto* themeCombo = prefs.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo"));
         auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable"));
         auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn"));
@@ -697,20 +696,13 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         QCOMPARE(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")), origPlotSeq);
         QCOMPARE(dm.docsetDirectory(), origDocDir);
         QVERIFY(!cfg.customShortcuts().contains(QStringLiteral("actionArrayPlotter")));
-    }
 
-    // 2. PreferencesDialog: Apply commits Theme/Keybindings/Docsets and updates snapshot for subsequent Cancel.
-    {
-        gridlock::ui::PreferencesDialog prefs(&mw);
-        auto* themeCombo = prefs.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo"));
-        auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable"));
-        auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn"));
-        auto* docDirEdit = prefs.findChild<QLineEdit*>(QStringLiteral("docsetDirectoryEdit"));
+        // 2. PreferencesDialog: Apply commits Theme/Keybindings/Docsets and updates snapshot for subsequent Cancel.
+        prefs.show();
         auto* btnBox = prefs.findChild<QDialogButtonBox*>();
         auto* applyBtn = btnBox ? btnBox->button(QDialogButtonBox::Apply) : nullptr;
-        QVERIFY(themeCombo && kbTbl && clearBtn && docDirEdit && applyBtn);
+        QVERIFY(applyBtn != nullptr);
         themeCombo->setCurrentIndex(themeCombo->findData(altThemeA));
-        const int plotRow = findPlotRow(kbTbl); QVERIFY(plotRow >= 0);
         kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); docDirEdit->setText(docTmpDir.path());
         applyBtn->click(); QApplication::processEvents();
         QCOMPARE(tm.activeThemeId(), altThemeA);
@@ -723,7 +715,7 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
     // 3. ConditionalBreakpointDialog: toggle Enabled + Make Default + Cancel emits nothing; Accept commits.
     {
         qset.remove(QStringLiteral("debugger/default_bp_suspend_scope")); qset.sync();
-        gridlock::ui::ConditionalBreakpointDialog bpDlg(QString(), &mw);
+        gridlock::ui::ConditionalBreakpointDialog bpDlg;
         bpDlg.setSourceDocumentContext(QStringLiteral("/tmp/cancel_bp.cpp"), QStringLiteral("int x = 1;\n"), 1);
         bpDlg.setTargetLineContext(1, QStringLiteral("int x = 1;")); bpDlg.setBreakpointEnabled(true);
         QSignalSpy toggleSpy(&bpDlg, &gridlock::ui::ConditionalBreakpointDialog::breakpointEnabledToggled);
@@ -740,6 +732,8 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
 
     // 4. AttachProcessDialog: editing Remote Target fields + Cancel leaves state untouched; Accept persists.
     {
+        tm.applyTheme(origTheme, true);
+        auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800); mw.show(); QApplication::processEvents();
         qset.remove(QStringLiteral("RemoteTarget")); qset.sync();
         mw.setRemoteTargetDialogState(gridlock::RemoteTargetDialogState{});
         gridlock::ui::AttachProcessDialog cancelDlg(&mw); cancelDlg.setRemoteTargetTabActive(true);
@@ -753,7 +747,6 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         QVERIFY(mw.remoteTargetDialogState().initialized && mw.remoteTargetDialogState().endpoints == QStringLiteral("node9:5555..5558"));
         qset.sync(); QCOMPARE(qset.value(QStringLiteral("RemoteTarget/endpoints")).toString(), QStringLiteral("node9:5555..5558"));
     }
-    mw.close();
 }
 
 void TestMainWindowUI::testAsyncProfilerFortranHoverAndVariableTreePathKeys() {

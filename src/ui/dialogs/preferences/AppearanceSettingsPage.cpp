@@ -86,6 +86,8 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     // UI Font Family and Size selectors populated with proportional UI sans fonts.
     m_uiFontFamilyCombo = new QComboBox(this);
     m_uiFontFamilyCombo->setObjectName(QStringLiteral("uiFontFamilyCombo"));
+    m_uiFontFamilyCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_uiFontFamilyCombo->setMinimumContentsLength(20);
     m_uiFontFamilyCombo->addItems(discoverUiSansFontFamilies());
     form->addRow(tr("UI Font Family:"), m_uiFontFamilyCombo);
 
@@ -96,6 +98,8 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
 
     // Code / Disassembly Font Family and Size selectors populated with 16+ monospace fonts.
     m_codeFontFamilyCombo = new QComboBox(this);
+    m_codeFontFamilyCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_codeFontFamilyCombo->setMinimumContentsLength(20);
     m_codeFontFamilyCombo->addItems(discoverMonospaceFontFamilies());
     form->addRow(tr("Code Font Family:"), m_codeFontFamilyCombo);
 
@@ -132,6 +136,18 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
 void AppearanceSettingsPage::snapshotCurrentTheme() {
     const QString activeId = gridlock::core::managers::ThemeManager::instance().activeThemeId().trimmed();
     m_initialThemeId = activeId.isEmpty() ? selectedTheme() : activeId;
+    m_initialUiFontFamily = uiFontFamily();
+    m_initialUiFontSize = uiFontSize();
+    m_initialCodeFontFamily = codeFontFamily();
+    m_initialCodeFontSize = codeFontSize();
+}
+
+bool AppearanceSettingsPage::hasAppearanceOrFontChanges() const {
+    return selectedTheme() != m_initialThemeId ||
+           uiFontFamily() != m_initialUiFontFamily ||
+           uiFontSize() != m_initialUiFontSize ||
+           codeFontFamily() != m_initialCodeFontFamily ||
+           codeFontSize() != m_initialCodeFontSize;
 }
 
 void AppearanceSettingsPage::revertThemePreview() {
@@ -279,6 +295,10 @@ void AppearanceSettingsPage::loadFromSettings() {
 
     for (QWidget* w : ctrls) if (w) w->blockSignals(false);
     m_initialThemeId = theme;
+    m_initialUiFontFamily = uiFontFamily();
+    m_initialUiFontSize = uiFontSize();
+    m_initialCodeFontFamily = codeFontFamily();
+    m_initialCodeFontSize = codeFontSize();
 }
 
 }  // namespace gridlock::ui

@@ -83,7 +83,7 @@ void TestMainWindowUI::testWorkstationUiCohesionAndIntegratedDocViewer() {
     auto& tm = gridlock::core::ThemeManager::instance(); tm.initialize();
     auto& cfg = gridlock::core::ConfigManager::instance();
     gridlock::tests::callSetShowDecompilerWithSource(&cfg, false, 0);
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900);
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
     // 0. Gate 1 Zero-Mock Startup, Idle Telemetry, Preview Seeding, and Stop-Clear Verification.
     gridlock::ui::MpiDiagnosticsWidget standaloneDiag; gridlock::ui::MpiNetworkLogWidget standaloneNet(QStringLiteral("Net")); gridlock::ui::MemView standaloneMem;
     auto* standaloneBadge = standaloneMem.findChild<QLabel*>(QStringLiteral("memSourceBadge")); auto* standaloneDump = standaloneMem.findChild<QTextEdit*>(QStringLiteral("cutterHexDumpEdit"));
@@ -189,7 +189,7 @@ void TestMainWindowUI::testWorkstationUiCohesionAndIntegratedDocViewer() {
     auto* telemetryCombo = prefsDecompDlg.findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"));
     QVERIFY2(telemetryCombo != nullptr && telemetryCombo->findData(QStringLiteral("gb")) >= 0 && telemetryCombo->findData(QStringLiteral("percent")) >= 0 && telemetryCombo->findData(QStringLiteral("both")) >= 0, "PreferencesDialog must expose telemetryFormatCombo");
 
-    if (qEnvironmentVariableIsSet("GRIDLOCK_CAPTURE_SCREENSHOTS")) {
+    if (gridlock::tests::shouldUpdateTrackedScreenshots()) {
         const QString outDir = QFileInfo::exists(QStringLiteral("docs/screenshots")) ? QStringLiteral("docs/screenshots") : QStringLiteral("../docs/screenshots");
         QVERIFY2(mainWindow.captureDocumentationScreenshots(outDir), "MainWindow::captureDocumentationScreenshots failed");
         QVERIFY2(gridlock::tests::captureTutorialDocumentationScreenshots(mainWindow, outDir), "captureTutorialDocumentationScreenshots failed");
@@ -199,7 +199,7 @@ void TestMainWindowUI::testWorkstationUiCohesionAndIntegratedDocViewer() {
 
 /** @brief Verifies cross-pane workflow bridges, DisassemblyView context actions, and line rebalance. */
 void TestMainWindowUI::testCrossPaneWorkflowBridgesAndContextActions() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture();
     mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
     auto* evaluatorWidget = mainWindow.findChild<gridlock::ui::ExpressionEvaluatorWidget*>(); auto* diffGrid = mainWindow.findChild<gridlock::ui::DifferentialGrid*>();
     QVERIFY(evaluatorWidget && diffGrid); evaluatorWidget->setExpression(QStringLiteral("data[0].coords.z"));
@@ -230,7 +230,7 @@ void TestMainWindowUI::testCrossPaneWorkflowBridgesAndContextActions() {
 
 /** @brief Verifies toolbar target/rank controls, debugger actions, and synchronized Run/Step/Stop loop. */
 void TestMainWindowUI::testEndToEndStepDebuggingWorkflowAndToolbarState() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture();
     if (!mainWindow.findChild<gridlock::ui::SourceCodeView*>()) {
         const QString demoPath = QFileInfo::exists(QStringLiteral("tutorial/inspection_demo.cpp")) ? QStringLiteral("tutorial/inspection_demo.cpp") : QStringLiteral("../tutorial/inspection_demo.cpp");
         mainWindow.loadSourceFile(demoPath);
@@ -286,8 +286,9 @@ void TestMainWindowUI::testEndToEndStepDebuggingWorkflowAndToolbarState() {
     }
     QVERIFY2(foundRipMatch, "RegisterView 'rip' row must update to 0x00401125 after second step");
 
+    QTemporaryDir snapTmpDir;
     const QPixmap snap = mainWindow.grab();
-    QVERIFY(!snap.isNull() && snap.save(QStringLiteral("/tmp/gridlock_ui_v28.png")));
+    QVERIFY(snapTmpDir.isValid() && !snap.isNull() && snap.save(snapTmpDir.filePath(QStringLiteral("gridlock_ui_v28.png")), "PNG", 100));
 
     mainWindow.stopTargetWorkflow(); QApplication::processEvents();
     auto* statusLabel = mainWindow.findChild<QLabel*>(QStringLiteral("cutterStatusTelemetry")); QVERIFY(statusLabel != nullptr);
@@ -298,7 +299,7 @@ void TestMainWindowUI::testEndToEndStepDebuggingWorkflowAndToolbarState() {
 
 /** @brief Verifies bidirectional SourceCodeView <-> DisassemblyView line/address sync and workspace perspectives. */
 void TestMainWindowUI::testSourceToAssemblySyncAndWorkspacePerspectives() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture();
     if (!mainWindow.findChild<gridlock::ui::SourceCodeView*>()) {
         const QString demoPath = QFileInfo::exists(QStringLiteral("tutorial/inspection_demo.cpp")) ? QStringLiteral("tutorial/inspection_demo.cpp") : QStringLiteral("../tutorial/inspection_demo.cpp");
         mainWindow.loadSourceFile(demoPath);
@@ -337,7 +338,7 @@ void TestMainWindowUI::testSourceToAssemblySyncAndWorkspacePerspectives() {
 
 /** @brief Verifies breakpoint-aware Run/Continue, source-to-RIP line mapping, and CFG active instruction markers. */
 void TestMainWindowUI::testBreakpointAwareRunContinueAndActiveCfgInstructionMarker() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture();
     if (!mainWindow.findChild<gridlock::ui::SourceCodeView*>()) {
         const QString demoPath = QFileInfo::exists(QStringLiteral("tutorial/inspection_demo.cpp")) ? QStringLiteral("tutorial/inspection_demo.cpp") : QStringLiteral("../tutorial/inspection_demo.cpp");
         mainWindow.loadSourceFile(demoPath);
@@ -373,7 +374,7 @@ void TestMainWindowUI::testBreakpointAwareRunContinueAndActiveCfgInstructionMark
 
 /** @brief Verifies floating dock pop-out, drag-back redocking via drop zone, and 1-click/double-click restore. */
 void TestMainWindowUI::testFloatingDockPopOutAndDragBackRedock() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture();
     mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
 
     auto* serverRackDock = mainWindow.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
@@ -409,7 +410,7 @@ void TestMainWindowUI::testSlurmFileMenuOptInToggle() {
     // Reset opt-in to default false before instantiating MainWindow.
     auto resetHpc = origHpc; resetHpc.enableSlurmMenu = false; cfg.saveHpcSettings(resetHpc);
 
-    gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800); mw.show(); QApplication::processEvents();
     auto* slurmAct = mw.findChild<QAction*>(QStringLiteral("actionSubmitSlurmJob"));
     QVERIFY2(slurmAct != nullptr && !slurmAct->isVisible(), "Submit Slurm Job... must be hidden in File menu by default");
 
@@ -485,7 +486,7 @@ void TestMainWindowUI::testSlurmFileMenuOptInToggle() {
 }
 
 void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
-    auto& cfgInit = gridlock::core::ConfigManager::instance();
+    gridlock::tests::releaseSharedMainWindow(); auto& cfgInit = gridlock::core::ConfigManager::instance();
     const QString prevCfgPath = QString::fromUtf8(qgetenv("GRIDLOCK_TEST_CONFIG_DIR"));
     QTemporaryDir isolatedDir; QVERIFY(isolatedDir.isValid());
     struct ScopedIsolation {
@@ -664,7 +665,7 @@ void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
     sl.scriptTemplate = QStringLiteral("#!/bin/bash\n#SBATCH --nodes=2\n#SBATCH --ntasks-per-node=2\nsrun \"{FILE}\"\n");
     cfg.saveSlurmSettings(sl);
 
-    gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800); mw.show(); QApplication::processEvents();
     auto* slurmBackend = dynamic_cast<gridlock::core::LocalSlurmBackend*>(mw.hpcBackend());
     QVERIFY(slurmBackend != nullptr); slurmBackend->setPollIntervalMs(20);
 
@@ -722,7 +723,7 @@ void TestMainWindowUI::testGdbMiNestedBraceLocalsAndStoppedFrame() {
     coord.processGdbOutput(0, QStringLiteral("201^done,variables=[{name=\"trunc\",value=\"unclosed {brace\n"));
     QCOMPARE(lastLocals.size(), 0);
 
-    gridlock::ui::MainWindow mw; mw.setWorkspacePerspective(QStringLiteral("Debug")); mw.setCoordinator(&coord);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(); mw.setWorkspacePerspective(QStringLiteral("Debug")); mw.setCoordinator(&coord);
     QApplication::processEvents(); QVERIFY(mw.disassemblyView() != nullptr);
     QStringList sentCmds;
     connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this, [&](int, const QString& cmd) { sentCmds.append(cmd); });
@@ -747,6 +748,7 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
     };
     struct StateGuard { decltype(cleanStateV9) fn; ~StateGuard() { fn(); } } guard{cleanStateV9};
     cleanStateV9();
+    gridlock::tests::releaseSharedMainWindow();
 
     QList<int> savedHorizSizes, savedVertSizes;
     {

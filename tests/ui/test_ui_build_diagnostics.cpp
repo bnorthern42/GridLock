@@ -46,8 +46,7 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
         "}\n");
   }
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1280, 800);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
   mw.show();
   QApplication::processEvents();
 
@@ -142,8 +141,7 @@ void TestMainWindowUI::testReconfigureBuildDirectoryAndNaturalToolbarSizing() {
     cf.write("int main(void) { return 0; }\n");
   }
 
-  gridlock::ui::MainWindow mw;
-  mw.resize(1280, 800);
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
   mw.show();
   QApplication::processEvents();
 
@@ -304,5 +302,5 @@ void TestMainWindowUI::testReconfigureBuildDirectoryAndNaturalToolbarSizing() {
            qPrintable(QStringLiteral("MPI #MainToolbar sizeHint width %1 > 1180").arg(mainTb->sizeHint().width())));
   verifyNaturalToolbarButtons(QStringLiteral("MPI"));
 
-  mw.close();
+  mw.hide();
 }

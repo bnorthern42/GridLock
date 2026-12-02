@@ -55,6 +55,7 @@
 #undef private
 
 void TestMainWindowUI::testDocksDialogsStateAndConsoleSync() {
+    gridlock::tests::releaseSharedMainWindow();
     // 1. KeySequenceRecorderWidget must be exempt from ShortcutManager global interception (D-034).
     {
         gridlock::ui::KeySequenceRecorderWidget rec;
@@ -591,6 +592,7 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     QVERIFY(qApp && qApp->styleSheet().contains(QStringLiteral("QPushButton:focus")));
 
     // 4. PreferencesDialog footer has a theme-aware 1px top border and clean vertical scroll viewport margins.
+    gridlock::tests::releaseSharedMainWindow();
     gridlock::ui::PreferencesDialog prefsDlg;
     prefsDlg.show();
     QApplication::processEvents();
@@ -620,15 +622,15 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     prefsDlg.close();
 
     // 6. PROJECT / SYMBOLS dock header does not truncate under light themes at default dock width.
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString origTheme = tm.activeThemeId();
+    tm.setTheme(QStringLiteral("Catppuccin Latte"));
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1600, 960);
     {
-        auto& tm = gridlock::core::ThemeManager::instance();
-        const QString origTheme = tm.activeThemeId();
-        tm.setTheme(QStringLiteral("Catppuccin Latte"));
-        gridlock::ui::MainWindow win;
-        win.resize(1600, 960);
-        win.show();
+        mw.resize(1600, 960);
+        mw.show();
         QApplication::processEvents();
-        auto* explorerDock = win.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"));
+        auto* explorerDock = mw.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"));
         QVERIFY(explorerDock != nullptr);
         auto* header = explorerDock->titleBarWidget();
         QVERIFY(header != nullptr && header->objectName() == QStringLiteral("customDockHeader"));
@@ -647,7 +649,6 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
                  qPrintable(QStringLiteral("Explorer dock minimumWidth %1 too narrow for '%2'")
                                 .arg(explorerDock->minimumWidth())
                                 .arg(titleLabel->text())));
-        win.close();
         tm.setTheme(origTheme);
     }
 
@@ -696,10 +697,8 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
         wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::ExistingBinarySlurm);
         QVERIFY(!createBtn->isEnabled());
 
-        // Switch back to MpiCpp + CMake, scaffold via modal openNewProjectWizard, and verify onboarding.
-        gridlock::ui::MainWindow mw;
+        // Reuse existing MainWindow to scaffold via modal openNewProjectWizard and verify onboarding.
         mw.resize(1440, 900);
-        mw.show();
         QApplication::processEvents();
 
         auto* newProjAct = mw.findChild<QAction*>(QStringLiteral("file.new_project"));
@@ -734,24 +733,6 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
         QVERIFY(mw.projectExplorerWidget() && mw.projectExplorerWidget()->rootPath() == expectedRoot);
         QVERIFY(mw.sourceCodeView() && mw.sourceCodeView()->currentFile().endsWith(QStringLiteral("/src/main.cpp")));
         QVERIFY(!mw.sourceCodeView()->breakpoints().isEmpty());
-        mw.close();
+        mw.hide();
     }
-}
-
-int main(int argc, char* argv[]) {
-    QStandardPaths::setTestModeEnabled(true);
-    QTemporaryDir uiTestConfigDir;
-    if (uiTestConfigDir.isValid()) {
-        if (qEnvironmentVariableIsEmpty("GRIDLOCK_TEST_CONFIG_DIR")) {
-            qputenv("GRIDLOCK_TEST_CONFIG_DIR", uiTestConfigDir.path().toUtf8());
-        }
-        QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, uiTestConfigDir.path());
-        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, uiTestConfigDir.path());
-    }
-    QApplication app(argc, argv);
-    app.setAttribute(Qt::AA_Use96Dpi, true);
-    TestMainWindowUI tc;
-    QTEST_SET_MAIN_SOURCE_PATH
-    return QTest::qExec(&tc, argc, argv);
 }

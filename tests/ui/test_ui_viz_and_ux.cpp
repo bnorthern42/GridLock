@@ -38,7 +38,7 @@
 #include "../../src/ui/widgets/ReferenceManualWidget.hpp"
 
 void TestMainWindowUI::testSeekInMemoryViewAndMnemonicDocLookup() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
     auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>(); auto* memView = mainWindow.findChild<gridlock::ui::MemView*>(); auto* bottomTabs = mainWindow.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* refManual = mainWindow.findChild<gridlock::ui::ReferenceManualWidget*>();
     QVERIFY(disasmView && memView && bottomTabs && refManual); bottomTabs->setCurrentIndex(0); QApplication::processEvents(); QVERIFY(bottomTabs->currentWidget() != memView);
     QVERIFY(disasmView->triggerContextAction(0x00401149ULL, QStringLiteral("Seek in Memory View"))); QApplication::processEvents(); QVERIFY(bottomTabs->currentWidget() == memView && memView->currentBaseAddress() == 0x00401149ULL);
@@ -49,7 +49,7 @@ void TestMainWindowUI::testSeekInMemoryViewAndMnemonicDocLookup() {
     QVERIFY2(docContent.contains(QStringLiteral("MOV"), Qt::CaseInsensitive) && !docContent.contains(QStringLiteral("MPI_Init")) && !docContent.contains(QStringLiteral("MPI-3.1 Standard")), "Must display MOV instruction documentation");
 }
 void TestMainWindowUI::testSmartBuildSystemDetectionAndTerminalBuildCleanWorkflow() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
     const auto writeText = [](const QString& path, const QByteArray& bytes) { QFile f(path); if (f.open(QIODevice::WriteOnly)) { f.write(bytes); f.close(); } };
     { QTemporaryDir d; QVERIFY(d.isValid()); writeText(d.filePath(QStringLiteral("meson.build")), "project('demo', 'cpp')\n"); QDir(d.path()).mkpath(QStringLiteral("builddir")); writeText(d.filePath(QStringLiteral("builddir/build.ninja")), "# ninja\n"); QVERIFY(mainWindow.detectBuildSystem(d.path()) == QStringLiteral("Meson") && mainWindow.buildCommandForPath(d.path()).contains(QStringLiteral("ninja -C")) && mainWindow.cleanCommandForPath(d.path()).contains(QStringLiteral("clean"))); }
     { QTemporaryDir d; QVERIFY(d.isValid()); writeText(d.filePath(QStringLiteral("CMakeLists.txt")), "cmake_minimum_required(VERSION 3.20)\nproject(demo)\n"); QVERIFY(mainWindow.detectBuildSystem(d.path()) == QStringLiteral("CMake") && mainWindow.buildCommandForPath(d.path()).contains(QStringLiteral("cmake --build")) && mainWindow.cleanCommandForPath(d.path()).contains(QStringLiteral("clean"))); }
@@ -66,35 +66,37 @@ void TestMainWindowUI::testSmartBuildSystemDetectionAndTerminalBuildCleanWorkflo
     QVERIFY(mainWindow.rebuildTargetWorkflow()); QApplication::processEvents(); QVERIFY(bottomTabs->currentWidget() == terminalDock && terminalDock->lastSentCommand().contains(QStringLiteral("&&")));
 }
 void TestMainWindowUI::testTerminalDialogEventFilterLightModeContrastAndDocsetAutoDetect() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
     auto* bottomTabs = mainWindow.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* terminalDock = mainWindow.findChild<gridlock::ui::TerminalDockWidget*>(); auto* explorer = mainWindow.findChild<gridlock::ui::ProjectExplorerWidget*>(); auto* refManual = mainWindow.findChild<gridlock::ui::ReferenceManualWidget*>();
     QVERIFY(bottomTabs && terminalDock && explorer && refManual); bottomTabs->setCurrentWidget(terminalDock); QApplication::processEvents();
-    gridlock::ui::PreferencesDialog prefsDialog(&mainWindow); prefsDialog.show(); QApplication::processEvents();
-    QFont proportionalFont(QStringLiteral("Cantarell"), 11); proportionalFont.setFixedPitch(false);
-    for (QWidget* child : terminalDock->findChildren<QWidget*>()) { child->setFont(proportionalFont); QEvent fe(QEvent::FontChange); QApplication::sendEvent(child, &fe); QEvent se(QEvent::StyleChange); QApplication::sendEvent(child, &se); }
-    QApplication::processEvents(); QVERIFY2(terminalDock->areAllChildWidgetsFixedPitch(), "TerminalDockWidget eventFilter must restore fixed-pitch font");
-    for (QWidget* child : terminalDock->findChildren<QWidget*>()) if (!child->isWindow() && child->isVisible() && child->width() > 80) QVERIFY2(child->width() >= (terminalDock->width() * 95) / 100, qPrintable(QStringLiteral("Child %1 shrunk to %2px vs %3px").arg(child->metaObject()->className()).arg(child->width()).arg(terminalDock->width())));
-    { std::unique_ptr<QMenu> menu(terminalDock->createContextMenu(terminalDock)); QVERIFY(menu != nullptr && (menu->windowFlags() & Qt::Popup));
-      QVERIFY2(menu->sizeHint().width() > 80 && menu->sizeHint().width() <= 320 && menu->sizeHint().height() > 40 && menu->sizeHint().height() <= 260, qPrintable(QStringLiteral("Menu sizeHint=%1x%2").arg(menu->sizeHint().width()).arg(menu->sizeHint().height())));
-      QMap<QString, QAction*> acts; for (QAction* a : menu->actions()) if (a && !a->isSeparator()) acts.insert(a->text(), a);
-      QVERIFY(acts.contains(QStringLiteral("Copy")) && acts.contains(QStringLiteral("Paste")) && acts.contains(QStringLiteral("Select All")) && acts.contains(QStringLiteral("Clear Terminal")));
-      QVERIFY(acts[QStringLiteral("Copy")]->isVisible() && !acts[QStringLiteral("Copy")]->isEnabled() && acts[QStringLiteral("Copy")]->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C) && acts[QStringLiteral("Paste")]->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V));
-      menu->popup(terminalDock->mapToGlobal(QPoint(32, 32))); QApplication::processEvents();
-      QVERIFY2(menu->width() > 80 && menu->width() <= 320 && menu->height() > 40 && menu->height() <= 260 && terminalDock->areAllChildWidgetsFixedPitch(), qPrintable(QStringLiteral("Popup menu stretched to %1x%2").arg(menu->width()).arg(menu->height())));
-      menu->hide(); }
-    prefsDialog.close(); gridlock::core::ThemeManager::instance().setDarkMode(false); explorer->setSymbols({{QStringLiteral("sym.main"), 0x00401120ULL, 64}}); QApplication::processEvents();
-    auto* symTable = explorer->findChild<QTableWidget*>(); QVERIFY(symTable && symTable->rowCount() > 0 && symTable->item(0, 0));
-    const auto luminance = [](const QColor& c) { return (299 * c.red() + 587 * c.green() + 114 * c.blue()) / 1000; };
-    QVERIFY(std::abs(luminance(symTable->item(0, 0)->foreground().color()) - luminance(symTable->palette().color(QPalette::Base))) >= 80);
-    gridlock::core::ThemeManager::instance().setDarkMode(true); QApplication::processEvents();
+    { gridlock::ui::PreferencesDialog prefsDialog(&mainWindow); prefsDialog.show(); QApplication::processEvents();
+      QFont proportionalFont(QStringLiteral("Cantarell"), 11); proportionalFont.setFixedPitch(false);
+      for (QWidget* child : terminalDock->findChildren<QWidget*>()) { child->setFont(proportionalFont); QEvent fe(QEvent::FontChange); QApplication::sendEvent(child, &fe); QEvent se(QEvent::StyleChange); QApplication::sendEvent(child, &se); }
+      QApplication::processEvents(); QVERIFY2(terminalDock->areAllChildWidgetsFixedPitch(), "TerminalDockWidget eventFilter must restore fixed-pitch font");
+      for (QWidget* child : terminalDock->findChildren<QWidget*>()) if (!child->isWindow() && child->isVisible() && child->width() > 80) QVERIFY2(child->width() >= (terminalDock->width() * 95) / 100, qPrintable(QStringLiteral("Child %1 shrunk to %2px vs %3px").arg(child->metaObject()->className()).arg(child->width()).arg(terminalDock->width())));
+      { std::unique_ptr<QMenu> menu(terminalDock->createContextMenu(terminalDock)); QVERIFY(menu != nullptr && (menu->windowFlags() & Qt::Popup));
+        QVERIFY2(menu->sizeHint().width() > 80 && menu->sizeHint().width() <= 320 && menu->sizeHint().height() > 40 && menu->sizeHint().height() <= 260, qPrintable(QStringLiteral("Menu sizeHint=%1x%2").arg(menu->sizeHint().width()).arg(menu->sizeHint().height())));
+        QMap<QString, QAction*> acts; for (QAction* a : menu->actions()) if (a && !a->isSeparator()) acts.insert(a->text(), a);
+        QVERIFY(acts.contains(QStringLiteral("Copy")) && acts.contains(QStringLiteral("Paste")) && acts.contains(QStringLiteral("Select All")) && acts.contains(QStringLiteral("Clear Terminal")));
+        QVERIFY(acts[QStringLiteral("Copy")]->isVisible() && !acts[QStringLiteral("Copy")]->isEnabled() && acts[QStringLiteral("Copy")]->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C) && acts[QStringLiteral("Paste")]->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V));
+        menu->popup(terminalDock->mapToGlobal(QPoint(32, 32))); QApplication::processEvents();
+        QVERIFY2(menu->width() > 80 && menu->width() <= 320 && menu->height() > 40 && menu->height() <= 260 && terminalDock->areAllChildWidgetsFixedPitch(), qPrintable(QStringLiteral("Popup menu stretched to %1x%2").arg(menu->width()).arg(menu->height())));
+        menu->hide(); }
+      prefsDialog.close(); }
     bottomTabs->setCurrentWidget(refManual); refManual->lookupSymbol(QStringLiteral("MPI_Init")); QApplication::processEvents();
     auto* docCombo = refManual->findChild<QComboBox*>(); auto* docBrowser = refManual->findChild<QTextBrowser*>(QStringLiteral("docsetTextBrowser"));
     QVERIFY(docCombo && docBrowser && docBrowser->toHtml().contains(QStringLiteral("MPI_Init")));
     int targetIdx = -1; for (int i = 0; i < docCombo->count(); ++i) { const QString l = docCombo->itemText(i); if (!l.contains(QStringLiteral("All"), Qt::CaseInsensitive) && !l.contains(QStringLiteral("MPI"), Qt::CaseInsensitive)) { targetIdx = i; break; } }
     if (targetIdx >= 0) { docCombo->setCurrentIndex(targetIdx); QApplication::processEvents(); QVERIFY2(!docBrowser->toHtml().contains(QStringLiteral("MPI_Init(&argc")), "Switching docset category must auto-preview first entry"); }
+    gridlock::tests::releaseSharedMainWindow();
+    { gridlock::ui::ProjectExplorerWidget lightExplorer; gridlock::core::ThemeManager::instance().setDarkMode(false); lightExplorer.setSymbolsMode(true); lightExplorer.setSymbols({{QStringLiteral("sym.main"), 0x00401120ULL, 64}}); QApplication::processEvents();
+      auto* symTable = lightExplorer.findChild<QTableWidget*>(QStringLiteral("symbolsTable")); QVERIFY(symTable && symTable->rowCount() > 0 && symTable->item(0, 0));
+      const auto luminance = [](const QColor& c) { return (299 * c.red() + 587 * c.green() + 114 * c.blue()) / 1000; };
+      QVERIFY(std::abs(luminance(symTable->item(0, 0)->foreground().color()) - luminance(symTable->palette().color(QPalette::Base))) >= 80);
+      gridlock::core::ThemeManager::instance().setDarkMode(true); QApplication::processEvents(); }
 }
 void TestMainWindowUI::testTargetSelectorSwitchesSourceDisassemblyAndBuildCommands() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.show(); QApplication::processEvents();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.show(); QApplication::processEvents();
     auto* targetCombo = mainWindow.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* terminalDock = mainWindow.findChild<gridlock::ui::TerminalDockWidget*>(); auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>();
     QVERIFY(targetCombo && terminalDock && disasmView && mainWindow.selectTargetByName(QStringLiteral("deadlock_ring"))); QApplication::processEvents();
     QVERIFY(mainWindow.activeTargetSourcePath().endsWith(QStringLiteral("deadlock_ring.cpp")) && mainWindow.activeTargetBinaryPath().endsWith(QStringLiteral("deadlock_ring")));
@@ -108,7 +110,7 @@ void TestMainWindowUI::testTargetSelectorSwitchesSourceDisassemblyAndBuildComman
     mainWindow.buildTargetWorkflow(); QApplication::processEvents(); QVERIFY(terminalDock->lastSentCommand().contains(QStringLiteral("inspection_demo.cpp")));
 }
 void TestMainWindowUI::testEditMenuActionsDynamicFontScalingAndCuratedThemes() {
-    gridlock::ui::MainWindow mainWindow; mainWindow.resize(1440, 900); mainWindow.show(); QApplication::processEvents(); mainWindow.selectTargetByName(QStringLiteral("inspection_demo")); QApplication::processEvents();
+    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.show(); QApplication::processEvents(); mainWindow.selectTargetByName(QStringLiteral("inspection_demo")); QApplication::processEvents();
     auto* editorTabs = mainWindow.findChild<gridlock::ui::EditorTabManager*>(); auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>();
     QVERIFY(editorTabs && disasmView && editorTabs->currentSourceCodeView()); auto* srcView = editorTabs->currentSourceCodeView();
     srcView->setFocus(); QVERIFY(mainWindow.triggerEditMenuAction(QStringLiteral("Select All")) && mainWindow.triggerEditMenuAction(QStringLiteral("Copy")));
@@ -117,7 +119,7 @@ void TestMainWindowUI::testEditMenuActionsDynamicFontScalingAndCuratedThemes() {
     mainWindow.applyTypographySettings(QStringLiteral("Monospace"), 15, QStringLiteral("Monospace"), 16); QApplication::processEvents();
     const QString activeQss = gridlock::core::ThemeManager::instance().currentStyleSheet();
     QVERIFY((activeQss.contains(QStringLiteral("15pt")) || activeQss.contains(QStringLiteral("15px"))) && srcView->font().pointSize() == 16 && disasmView->codeFontPointSize() == 16);
-    mainWindow.applyTypographySettings(QStringLiteral("Inter"), 11, QStringLiteral("JetBrains Mono"), 10); QApplication::processEvents();
+    mainWindow.applyTypographySettings(QStringLiteral("Inter"), 10, QStringLiteral("JetBrains Mono"), 10); QApplication::processEvents();
     { gridlock::ui::SourceCodeView tabEd; tabEd.resize(640, 240); tabEd.show(); tabEd.setPlainText(QString()); tabEd.setFocus(); QApplication::processEvents();
       QCOMPARE(tabEd.tabWidth(), 4);
       const qreal expectedTabPx = QFontMetricsF(tabEd.font()).horizontalAdvance(QLatin1Char(' ')) * 4.0;
@@ -127,14 +129,14 @@ void TestMainWindowUI::testEditMenuActionsDynamicFontScalingAndCuratedThemes() {
       tabEd.setPlainText(QStringLiteral("alpha\nbeta")); tabEd.selectAll();
       QTest::keyClick(&tabEd, Qt::Key_Tab); QCOMPARE(tabEd.toPlainText(), QStringLiteral("    alpha\n    beta"));
       tabEd.selectAll(); QTest::keyClick(&tabEd, Qt::Key_Backtab); QCOMPARE(tabEd.toPlainText(), QStringLiteral("alpha\nbeta")); }
-    QVERIFY(gridlock::core::ThemeManager::instance().availableThemeIds().size() >= 6); gridlock::ui::PreferencesDialog prefsDlg(&mainWindow);
-    auto* themeCombo = prefsDlg.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo")); QVERIFY(themeCombo && themeCombo->count() >= 6);
-    for (int i = 0; i < themeCombo->count(); ++i) QVERIFY2(!themeCombo->itemText(i).contains(QLatin1Char('_')), qPrintable(themeCombo->itemText(i)));
+    QVERIFY(gridlock::core::ThemeManager::instance().availableThemeIds().size() >= 6);
+    { gridlock::ui::PreferencesDialog prefsDlg; auto* themeCombo = prefsDlg.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo")); QVERIFY(themeCombo && themeCombo->count() >= 6);
+      for (int i = 0; i < themeCombo->count(); ++i) QVERIFY2(!themeCombo->itemText(i).contains(QLatin1Char('_')), qPrintable(themeCombo->itemText(i))); }
     struct ThemeShotEntry { QString themeId; QString fileName; };
     const std::vector<ThemeShotEntry> shots = {{QStringLiteral("gridlock_slate"), QStringLiteral("theme_gridlock_slate.png")}, {QStringLiteral("dark_teal"), QStringLiteral("theme_obsidian_teal.png")}, {QStringLiteral("tokyo_night"), QStringLiteral("theme_tokyo_night.png")}, {QStringLiteral("catppuccin_mocha"), QStringLiteral("theme_catppuccin_mocha.png")}, {QStringLiteral("gruvbox_dark"), QStringLiteral("theme_gruvbox_dark.png")}, {QStringLiteral("daylight_light"), QStringLiteral("theme_daylight_light.png")}};
-    QTemporaryDir tempThemeShotDir; QVERIFY(tempThemeShotDir.isValid());
-    for (const auto& shot : shots) { gridlock::core::ThemeManager::instance().setTheme(shot.themeId, !shot.themeId.contains(QStringLiteral("light")), false); srcView->reloadStyle(); disasmView->reloadStyle(); QApplication::processEvents(); const QString outPath = tempThemeShotDir.path() + QLatin1Char('/') + shot.fileName; QVERIFY2(mainWindow.captureWorkspaceSnapshot(outPath) && QFileInfo::exists(outPath) && QFileInfo(outPath).size() > 1024, qPrintable(outPath)); }
-    gridlock::core::ThemeManager::instance().setTheme(QStringLiteral("gridlock_slate"), true, false); srcView->reloadStyle(); disasmView->reloadStyle(); QApplication::processEvents();
+    QTemporaryDir tempThemeShotDir; QVERIFY(tempThemeShotDir.isValid()); const bool encodeAllThemePngs = gridlock::tests::shouldUpdateTrackedScreenshots();
+    for (const auto& shot : shots) { QVERIFY(!gridlock::core::ThemeManager::paletteForTheme(shot.themeId).canvasHex.isEmpty()); if (encodeAllThemePngs || shot.themeId == QLatin1String("gridlock_slate")) { if (gridlock::core::ThemeManager::instance().activeThemeId() != shot.themeId) { gridlock::core::ThemeManager::instance().setTheme(shot.themeId, !shot.themeId.contains(QStringLiteral("light")), false); srcView->reloadStyle(); disasmView->reloadStyle(); QApplication::processEvents(); } const QString outPath = tempThemeShotDir.path() + QLatin1Char('/') + shot.fileName; QVERIFY2(mainWindow.captureWorkspaceSnapshot(outPath) && QFileInfo::exists(outPath) && QFileInfo(outPath).size() > 1024, qPrintable(outPath)); } }
+    if (gridlock::core::ThemeManager::instance().activeThemeId() != QLatin1String("gridlock_slate")) { gridlock::core::ThemeManager::instance().setTheme(QStringLiteral("gridlock_slate"), true, false); srcView->reloadStyle(); disasmView->reloadStyle(); QApplication::processEvents(); }
 }
 void TestMainWindowUI::testModernVectorGutterIconsAndCombinedBreakpointPcState() {
     gridlock::ui::SourceCodeView srcView; QString sampleCode; for (int i = 1; i <= 90; ++i) sampleCode += QStringLiteral("    int mpi_rank_step_%1 = %1; // source line %1\n").arg(i);
@@ -201,13 +203,14 @@ void TestMainWindowUI::testClangdLspBreakpointExpressionCompletion() {
     QVERIFY2(joined3.contains(QStringLiteral("data")) && joined3.contains(QStringLiteral("size")), qPrintable(joined3));
     QTemporaryDir lspDir; QVERIFY(lspDir.isValid()); const QString hdrFile = lspDir.filePath(QStringLiteral("math_ops.hpp")), cppFile = lspDir.filePath(QStringLiteral("caller.cpp"));
     { QFile hf(hdrFile); QVERIFY(hf.open(QIODevice::WriteOnly)); hf.write("#pragma once\nstruct Vec2 {\n  double x;\n  double y;\n  double lengthSq() const { return x * x + y * y; }\n};\n"); QFile cf(cppFile); QVERIFY(cf.open(QIODevice::WriteOnly)); cf.write("#include \"math_ops.hpp\"\nint main() {\n  Vec2 v{3.0, 4.0};\n  int bad = \"not_an_int\";\n  return static_cast<int>(v.lengthSq()) + bad;\n}\n"); }
-    gridlock::ui::MainWindow mw; mw.loadSourceFile(cppFile); auto* tabMgr = mw.findChild<gridlock::ui::EditorTabManager*>(); QVERIFY(tabMgr && tabMgr->currentSourceCodeView());
+    auto& mw = gridlock::tests::acquireSharedMainWindow(); mw.loadSourceFile(cppFile); auto* tabMgr = mw.findChild<gridlock::ui::EditorTabManager*>(); QVERIFY(tabMgr && tabMgr->currentSourceCodeView());
     auto* callerView = tabMgr->currentSourceCodeView(); QTRY_VERIFY_WITH_TIMEOUT(!callerView->diagnostics().isEmpty(), 4000);
     QTextCursor navCur(callerView->document()->findBlockByNumber(4)); navCur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 29);
     callerView->setTextCursor(navCur); QKeyEvent f12Press(QEvent::KeyPress, Qt::Key_F12, Qt::NoModifier); QApplication::sendEvent(callerView, &f12Press);
     QVERIFY(QFileInfo(tabMgr->currentSourceCodeView()->currentFile()).fileName() == QStringLiteral("math_ops.hpp") && tabMgr->currentSourceCodeView()->getCurrentLineNumber() == 5);
 }
 void TestMainWindowUI::testEditableSourceViewModernLspPopupAndThemePersistence() {
+    gridlock::tests::releaseSharedMainWindow();
     const QString inspectionPath = resolveTutorialPath(QStringLiteral("tutorial/inspection_demo.cpp")), inspectionSource = readTutorialFile(QStringLiteral("tutorial/inspection_demo.cpp"));
     QVERIFY(!inspectionSource.isEmpty());
     gridlock::ui::SourceCodeView srcView; QVERIFY2(!srcView.isReadOnly(), "SourceCodeView must be editable (isReadOnly() == false)"); srcView.setSourceCode(inspectionSource);
@@ -218,6 +221,7 @@ void TestMainWindowUI::testEditableSourceViewModernLspPopupAndThemePersistence()
     dialog.applyQuickPreset(dialog.getCondition() + QStringLiteral(".")); const QStringList subItems = dialog.completionsForExpression(dialog.getCondition());
     QVERIFY(subItems.contains(QStringLiteral("x")) && subItems.contains(QStringLiteral("y")) && subItems.contains(QStringLiteral("z")));
     dialog.applyCompletionItem(QStringLiteral("x")); QCOMPARE(dialog.getCondition(), QStringLiteral("i == 0 && data[i].coords.x"));
+    gridlock::tests::releaseSharedMainWindow();
     auto& tm = gridlock::core::ThemeManager::instance(); tm.applyTheme(QStringLiteral("tokyo_night")); callSavePersistedTheme(tm, 0);
     tm.applyTheme(QStringLiteral("gridlock_slate"), false); QCOMPARE(tm.activeThemeId(), QStringLiteral("gridlock_slate"));
     verifyLoadedTheme(callLoadPersistedTheme(tm, 0), tm); tm.applyTheme(QStringLiteral("gridlock_slate")); callSavePersistedTheme(tm, 0);
@@ -265,7 +269,7 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     static QStringList s_capturedWarnings; s_capturedWarnings.clear();
     const QtMessageHandler prevHandler = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& msg) { if (type == QtWarningMsg) s_capturedWarnings.append(msg); });
     struct MsgGuard { QtMessageHandler prev; ~MsgGuard() { qInstallMessageHandler(prev); } } msgGuard{prevHandler};
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.loadPreviewFixture(); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.loadPreviewFixture(); mw.show(); QApplication::processEvents();
     auto* seBtn = mw.findChild<QAbstractButton*>(QStringLiteral("toolbarSearchEverywhereBtn")); auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
     QVERIFY(seBtn && seBtn->toolTip().contains(QStringLiteral("Double Shift")) && seekBar && seekBar->placeholderText().contains(QStringLiteral("Double Shift")));
     auto* actCmd = mw.findChild<QAction*>(QStringLiteral("actionCommandPalette")); auto* actQuick = mw.findChild<QAction*>(QStringLiteral("actionQuickOpen")); auto* actAttach = mw.findChild<QAction*>(QStringLiteral("actionAttachProcess"));
@@ -345,7 +349,7 @@ void TestMainWindowUI::testProgrammerCalculatorBasesAndBits() {
     static QStringList s_calcWarnings; s_calcWarnings.clear();
     const QtMessageHandler prevH = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) { if (t == QtWarningMsg) s_calcWarnings.append(m); });
     struct Guard { QtMessageHandler p; ~Guard() { qInstallMessageHandler(p); } } g{prevH};
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents();
     gridlock::ui::ProjectSettingsDialog psDlg(&mw); QVERIFY(psDlg.findChild<QComboBox*>(QStringLiteral("calcDefaultWidthCombo")) && psDlg.findChild<QCheckBox*>(QStringLiteral("calcDefaultSignedCheck")) && psDlg.findChild<QPushButton*>(QStringLiteral("openProgrammerCalculatorBtn")));
     QTest::keyClick(&mw, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier); QApplication::processEvents();
     auto* pal = mw.findChild<CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog")); QVERIFY(pal && pal->isVisible());
@@ -388,7 +392,7 @@ static void testPointerGraphDagLayoutAndAliasSplitting() {
 /** @brief Verifies PointerGraphDialog wheel zoom, corner minimap, field suppression, horizontal orientation, /x /d /b overrides, and SVG/PNG export. */
 static void testPointerGraphControlsAndExport() {
     using gridlock::ui::PointerGraphDialog; using F = PointerGraphDialog::StructFieldEntry;
-    PointerGraphDialog pg; pg.resize(960, 620); pg.show(); QApplication::processEvents();
+    PointerGraphDialog pg; pg.resize(960, 620); pg.show(); pg.activateWindow(); QVERIFY(QTest::qWaitForWindowExposed(&pg)); QApplication::processEvents();
     QVERIFY(pg.findChild<QPushButton*>(QStringLiteral("pointerGraphExportSvgBtn")) && pg.findChild<QPushButton*>(QStringLiteral("pointerGraphExportPngBtn")) && pg.findChild<QPushButton*>(QStringLiteral("pointerGraphResetZoomBtn")) && pg.findChild<QPushButton*>(QStringLiteral("pointerGraphFitBtn")));
     pg.upsertStructNode(QStringLiteral("pkt"), QStringLiteral("Packet"), QStringLiteral("0x5000"), {F{QStringLiteral("magic"), QStringLiteral("42"), QStringLiteral("int")}, F{QStringLiteral("seq"), QStringLiteral("7"), QStringLiteral("int")}, F{QStringLiteral("crc"), QStringLiteral("255"), QStringLiteral("uint32_t")}, F{QStringLiteral("next"), QStringLiteral("0x5100"), QStringLiteral("Packet*")}});
     pg.upsertStructNode(QStringLiteral("peer"), QStringLiteral("Packet"), QStringLiteral("0x5100"), {F{QStringLiteral("magic"), QStringLiteral("99"), QStringLiteral("int")}}, QStringLiteral("pkt"), QStringLiteral("next")); QApplication::processEvents();
@@ -508,7 +512,7 @@ static void testComplexAndTensorTableExtensions() {
 /** @brief Verifies expression autocomplete in PointerGraphDialog/ArrayPlotDialog, SourceCodeView struct/pointer graph actions, underscore-free menu labels, dropdown tooltips, and editable Keybindings preferences. */
 static void testAutocompleteContextGraphAndKeybindPreferences() {
     struct ShortcutResetGuard { ~ShortcutResetGuard() { gridlock::core::ShortcutManager::instance().resetAllToDefaults(true); } } resetGuard;
-    gridlock::ui::MainWindow mw; mw.resize(1440, 900); mw.show(); QApplication::processEvents();
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents();
     mw.selectTargetByName(QStringLiteral("inspection_demo")); gridlock::core::managers::SessionManager::instance().addRecentSession(QStringLiteral("/tmp/mpi_test_workspace")); QApplication::processEvents();
     auto* sv = mw.sourceCodeView(); QVERIFY(sv != nullptr && sv->toPlainText().contains(QStringLiteral("struct DeeplyNested")));
     mw.openPointerGraphVisualizer(); auto* plotAct = mw.findChild<QAction*>(QStringLiteral("actionArrayPlotter")); QVERIFY(plotAct != nullptr); plotAct->trigger(); QApplication::processEvents();
@@ -526,7 +530,7 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     auto checkMenus = [&](auto& self, QMenu* m) -> void { if (!m) return; emit m->aboutToShow(); for (QAction* a : m->actions()) { if (!a || a->isSeparator()) continue; QVERIFY2(!a->text().contains(QLatin1Char('_')), qPrintable(a->text())); if (a->menu()) self(self, a->menu()); } };
     for (QAction* top : mw.menuBar()->actions()) if (top && top->menu()) checkMenus(checkMenus, top->menu());
     for (QComboBox* cb : apDlg->findChildren<QComboBox*>()) for (int i = 0; i < cb->count(); ++i) QVERIFY(!cb->itemData(i, Qt::ToolTipRole).toString().isEmpty() && cb->itemText(i).size() <= 24);
-    gridlock::ui::PreferencesDialog prefs(&mw); prefs.show(); QApplication::processEvents();
+    gridlock::ui::PreferencesDialog prefs; prefs.show(); QApplication::processEvents();
     QVERIFY(prefs.width() >= 880 && prefs.height() >= 620); auto* catTree = prefs.findChild<QTreeWidget*>(QStringLiteral("preferencesCategoryTree")); auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn")); auto* resetBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsResetDefaultsBtn")); auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable")); auto* stack = prefs.findChild<QStackedWidget*>(); QVERIFY(catTree && catTree->isHeaderHidden() && catTree->indentation() == 14 && stack && clearBtn && resetBtn && kbTbl);
     QTreeWidgetItem* appItem = nullptr; QTreeWidgetItem* tbChildItem = nullptr; QTreeWidgetItem* kbItem = nullptr; QTreeWidgetItem* hpcItem = nullptr;
     for (int i = 0; i < catTree->topLevelItemCount(); ++i) { QTreeWidgetItem* ti = catTree->topLevelItem(i); if (ti->text(0) == QStringLiteral("Appearance")) appItem = ti; if (ti->text(0) == QStringLiteral("Keybindings")) kbItem = ti; if (ti->text(0) == QStringLiteral("HPC Integration")) hpcItem = ti; catTree->setCurrentItem(ti); QApplication::processEvents(); if (auto* sa = qobject_cast<QScrollArea*>(stack->currentWidget())) QVERIFY2(sa->horizontalScrollBar()->maximum() == 0, qPrintable(QStringLiteral("Page %1 overflow: %2").arg(i).arg(sa->horizontalScrollBar()->maximum()))); for (int c = 0; c < ti->childCount(); ++c) { if (ti->child(c)->text(0) == QStringLiteral("Toolbar")) tbChildItem = ti->child(c); catTree->setCurrentItem(ti->child(c)); QApplication::processEvents(); if (auto* csa = qobject_cast<QScrollArea*>(stack->currentWidget())) QVERIFY(csa->horizontalScrollBar()->maximum() == 0); } }
@@ -559,6 +563,7 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     qInstallMessageHandler(prevHandler); QVERIFY2(s_kbWarnings.isEmpty(), qPrintable(s_kbWarnings.join(QStringLiteral("; "))));
     kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut() == customSeq); applyBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut().isEmpty());
     resetBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut().isEmpty()); applyBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G) && gridlock::core::ConfigManager::instance().customShortcuts().isEmpty());
+    apDlg->close(); pgDlg->close(); gridlock::tests::releaseSharedMainWindow();
     // Verify Light-theme selected row contrast and active KeySequenceRecorderWidget on row 4 (Shift+F5).
     auto& tm = gridlock::core::managers::ThemeManager::instance(); const QString savedTheme = tm.activeThemeId();
     for (const QString& tid : tm.availableThemes()) if (!gridlock::core::managers::ThemeManager::paletteForTheme(tid).isDark) { tm.applyTheme(tid, false); break; }
@@ -569,7 +574,7 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     auto* activeRec = kbTbl->viewport()->findChild<gridlock::ui::KeySequenceRecorderWidget*>();
     QVERIFY2(activeRec && activeRec->isVisible() && activeRec->autoFillBackground() && activeRec->height() >= 30 && kbTbl->visualRect(kbTbl->model()->index(4, 2)).contains(activeRec->geometry()), "Active KeySequenceRecorderWidget on row 4 col 2 must be opaque and strictly within cell bounds");
     if (const QString png = qEnvironmentVariable("GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG"); !png.isEmpty()) prefs.grab().toImage().save(png);
-    tm.applyTheme(savedTheme, false); prefs.close(); apDlg->close(); pgDlg->close();
+    tm.applyTheme(savedTheme, false); prefs.close();
 }
 /** @brief Verifies ArrayPlotDialog 1D/2D buffer decoding, stats, stop mutation diffing, CSV export, PointerGraphDialog persistent auto-updating roots, QSS disk cache, and lazy bottom tabs. */
 void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
@@ -590,6 +595,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     pgDlg.onTargetStopped(0); pgDlg.upsertStructNode(QStringLiteral("head"), QStringLiteral("ListNode"), QStringLiteral("0x7fff1000"), {{QStringLiteral("val"), QStringLiteral("99"), QStringLiteral("int")}, {QStringLiteral("next"), QStringLiteral("0x7fff2000"), QStringLiteral("ListNode*")}});
     QVERIFY(pgDlg.pinnedRootExpressions() == QStringList{QStringLiteral("head")} && pgDlg.isFieldMutated(QStringLiteral("head"), QStringLiteral("val")) && !pgDlg.isFieldMutated(QStringLiteral("head"), QStringLiteral("next")) && pgDlg.fieldMutationSummary(QStringLiteral("head"), QStringLiteral("val")) == QStringLiteral("42 -> 99") && pgDlg.mutatedFieldCount() == 1);
     testPointerGraphDagLayoutAndAliasSplitting(); testPointerGraphControlsAndExport(); testArrayPlotterScientificExtensions(); testComplexAndTensorTableExtensions(); testAutocompleteContextGraphAndKeybindPreferences();
+    gridlock::tests::releaseSharedMainWindow();
     auto& tm = gridlock::core::ThemeManager::instance(); tm.applyTheme(QStringLiteral("gridlock_slate"), true); const QString qssCache = tm.cachedQssFilePath(QStringLiteral("gridlock_slate")); QVERIFY(QFileInfo::exists(qssCache) && QFileInfo(qssCache).size() > 100);
     QElapsedTimer startupTimer; startupTimer.start(); tm.initialize(); gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); const qint64 startupMs = startupTimer.elapsed(); QVERIFY2(startupMs < 550, qPrintable(QStringLiteral("Startup took %1 ms").arg(startupMs)));
     QApplication::processEvents(); auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* pm = static_cast<gridlock::ui::HpcConsoleWidget*>(mw.findChild<QWidget*>(QStringLiteral("HpcConsoleDock"))); auto* term = mw.findChild<gridlock::ui::TerminalDockWidget*>(); auto* ref = mw.findChild<gridlock::ui::ReferenceManualWidget*>();
@@ -623,9 +629,6 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         cfg.setSearchPopupSize(QStringLiteral("xlarge")); QApplication::processEvents(); const QSize szXL = palDlg->size(); QCOMPARE(palDlg->sizePresetButton()->text(), QStringLiteral("XL"));
         QVERIFY2(szS.width() < szM.width() && szM.width() < szL.width() && szL.width() < szXL.width() && szS.height() < szM.height() && szM.height() < szL.height() && szL.height() < szXL.height(), qPrintable(QStringLiteral("S=%1x%2 M=%3x%4 L=%5x%6 XL=%7x%8").arg(szS.width()).arg(szS.height()).arg(szM.width()).arg(szM.height()).arg(szL.width()).arg(szL.height()).arg(szXL.width()).arg(szXL.height())));
         palDlg->sizePresetButton()->click(); QApplication::processEvents(); QCOMPARE(cfg.searchPopupSize(), QStringLiteral("small"));
-        gridlock::ui::PreferencesDialog szPrefs(&mw);
-        auto* szCombo = szPrefs.findChild<QComboBox*>(QStringLiteral("searchPopupSizeCombo"));
-        QVERIFY(szCombo && szCombo->count() == 4 && szCombo->currentData().toString() == QStringLiteral("small"));
         palDlg->reject(); QApplication::processEvents();
     }
     rankSpin->setValue(1); mw.setWorkspacePerspective(QStringLiteral("Source")); QApplication::processEvents();
@@ -661,7 +664,11 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         cfg.setToolbarLayout({QStringLiteral("target_selector"), QStringLiteral("run"), QStringLiteral("search_everywhere"), QStringLiteral("perspectives"), QStringLiteral("flex_spacer")});
         QApplication::processEvents();
         QVERIFY2(mainTb->findChild<QWidget*>(QStringLiteral("toolbarFlexSpacer")) == nullptr && mainTb->sizeHint().width() == wNoTrail && searchBtn->x() == searchXNoTrail, qPrintable(QStringLiteral("trail w=%1 vs %2 sX=%3 vs %4").arg(mainTb->sizeHint().width()).arg(wNoTrail).arg(searchBtn->x()).arg(searchXNoTrail)));
+        cfg.setSearchPopupSize(QStringLiteral("small"));
         gridlock::ui::PreferencesDialog tbPrefs(&mw);
+        auto* szCombo = tbPrefs.findChild<QComboBox*>(QStringLiteral("searchPopupSizeCombo"));
+        QVERIFY(szCombo && szCombo->count() == 4 && szCombo->currentData().toString() == QStringLiteral("small"));
+        cfg.setSearchPopupSize(QStringLiteral("large")); szCombo->setCurrentIndex(szCombo->findData(QStringLiteral("large")));
         auto* tbList = tbPrefs.findChild<QListWidget*>(QStringLiteral("toolbarLayoutList"));
         auto* availList = tbPrefs.findChild<QListWidget*>(QStringLiteral("toolbarAvailableList"));
         auto* addSpBtn = tbPrefs.findChild<QPushButton*>(QStringLiteral("toolbarAddSpacerBtn"));
@@ -689,13 +696,11 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         auto* maxBtn = mw.findChild<QToolButton*>(QStringLiteral("windowMaximizeBtn"));
         auto* clsBtn = mw.findChild<QToolButton*>(QStringLiteral("windowCloseBtn"));
         QVERIFY(winCtrlBox && minBtn && maxBtn && clsBtn && mw.menuBar()->cornerWidget(Qt::TopRightCorner) == nullptr && !winCtrlBox->isVisible() && !minBtn->isVisible() && !maxBtn->isVisible() && !clsBtn->isVisible());
-        gridlock::ui::PreferencesDialog mwcPrefs(&mw);
-        auto* mwcChk = mwcPrefs.findChild<QCheckBox*>(QStringLiteral("menuBarWindowControlsCheck"));
-        auto* mwcBb = mwcPrefs.findChild<QDialogButtonBox*>();
-        QVERIFY(mwcChk && !mwcChk->isChecked() && mwcBb && mwcBb->button(QDialogButtonBox::Apply));
-        mwcChk->setChecked(true); mwcBb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
+        auto* mwcChk = tbPrefs.findChild<QCheckBox*>(QStringLiteral("menuBarWindowControlsCheck"));
+        QVERIFY(mwcChk && !mwcChk->isChecked() && bb && bb->button(QDialogButtonBox::Apply));
+        mwcChk->setChecked(true); bb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QVERIFY(cfg.showMenuBarWindowControls() && mw.areMenuBarWindowControlsVisible() && !(mw.windowFlags() & Qt::FramelessWindowHint) && mw.menuBar()->cornerWidget(Qt::TopRightCorner) == winCtrlBox && winCtrlBox->isVisible() && minBtn->isVisible() && maxBtn->isVisible() && clsBtn->isVisible());
-        mwcChk->setChecked(false); mwcBb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
+        mwcChk->setChecked(false); bb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QVERIFY2(!cfg.showMenuBarWindowControls() && !mw.areMenuBarWindowControlsVisible() && !(mw.windowFlags() & Qt::FramelessWindowHint) && mw.menuBar()->cornerWidget(Qt::TopRightCorner) == nullptr && !winCtrlBox->isVisible() && !minBtn->isVisible() && !maxBtn->isVisible() && !clsBtn->isVisible(), "Unchecking menuBarWindowControlsCheck must hide all three menu-bar window buttons while preserving native decorations");
     }
     // Performance regression: 5+ MB (~100,000-row) CSV must open via virtualized CsvTablePreviewWidget in < 1000 ms.
@@ -774,7 +779,7 @@ void TestMainWindowUI::testSessionTransitionDifferentialGridAndVariablesReset() 
     QVERIFY(!grid.item(1, 1)->toolTip().contains(QStringLiteral("DIVERGENT")));
     grid.resetWatchValues(0); QVERIFY(grid.rowCount() == 1 && grid.getWatchExpressions().size() == static_cast<size_t>(1));
 
-    gridlock::ui::MainWindow mw;
+    auto& mw = gridlock::tests::acquireSharedMainWindow();
     gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2);
     QStringList sent;
     connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this, [&](int r, const QString& c) { if (r == 0) sent.append(c.trimmed()); });

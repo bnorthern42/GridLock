@@ -13,28 +13,38 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
+#include <QDir>
 #include <QDockWidget>
 #include <QDynamicPropertyChangeEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMap>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QSettings>
+#include <QShortcut>
+#include <QSpinBox>
 #include <QSplitter>
+#include <QTextBlock>
 #include <QThreadPool>
 #include <QTimer>
 
+#include "MainWindowInternal.hpp"
 #include "../../core/commands/DebugCommands.hpp"
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
@@ -43,6 +53,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/plugins/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
@@ -564,6 +575,127 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (gridlock::core::ShortcutManager::instance().handleKeyPress(watched, ke)) return true;
     }
     return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::resetForTestReuse(int width, int height) {
+    stopNonDebugRunProcess();
+    if (m_coordinator) stopTargetWorkflow();
+    setCoordinator(nullptr);
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString repoRoot = QFileInfo::exists(QStringLiteral("meson.build"))
+                                 ? QDir::currentPath()
+                                 : QDir(QStringLiteral("..")).absolutePath();
+    cfg.setWorkspace(repoRoot);
+    cfg.setDebuggerEngine(QStringLiteral("gdb"));
+    gridlock::core::ProjectSettings cleanPs;
+    cleanPs.mpiRanks = 8;
+    cfg.saveProjectSettings(cleanPs);
+
+    m_isClosing = false;
+    m_isShuttingDown = false;
+    m_previewFixtureOnly = false;
+    m_useRealBinaryTarget = false;
+    m_debugSessionActive = false;
+    m_remoteAttachSession = false;
+    m_attachingSlurmJob = false;
+    m_stopAtMainOnLaunch = true;
+    m_stopAtMainExplicit = false;
+    m_sessionRestoredEmptyBps = false;
+    m_showingDecompilerFallback = false;
+    m_forceDecompilerFallback = false;
+    m_activeWorkspaceDir.clear();
+    m_loadedBinaryPath.clear();
+    m_elfInspector.reset();
+    m_dynamicLineToAddress.clear();
+    m_dynamicAddressToLine.clear();
+    m_dwarfLineToAddress.clear();
+    m_dwarfAddressToLine.clear();
+    m_rankLoopCounter.clear();
+    m_latestStates.clear();
+    m_cachedStackFrames.clear();
+    m_cachedThreads.clear();
+    m_selectedFrameLevel.clear();
+    m_breakpointRankMeta.clear();
+    m_persistentBreakpoints.clear();
+    m_seekHistory.clear();
+    m_seekHistoryIndex = -1;
+    m_customRankSubsetSpec.clear();
+    m_currentSeekOrPc = QStringLiteral("0x00000000");
+    m_currentTargetState = QStringLiteral("IDLE");
+
+    if (qApp) {
+        qApp->removeEventFilter(this);
+        qApp->installEventFilter(this);
+    }
+    bindShortcutManagerHooks();
+    syncCoordinatorWithConfig();
+
+    if (m_pluginManager) m_pluginManager->unloadAll();
+    rebuildToolsPluginsMenu();
+    if (auto* b = findChild<QWidget*>(QStringLiteral("mainWindowPluginRestartBanner"))) b->hide();
+
+    for (QDialog* d : findChildren<QDialog*>()) {
+        if (d && d->isVisible()) d->close();
+    }
+    if (m_bottomConsoleMaximized) toggleMaximizeBottomConsole();
+    redockAllFloatingPanels();
+    if (m_disassemblySplitPinned) toggleDisassemblySplit();
+    m_disassemblySplitOrientationOverride.reset();
+
+    populateDefaultShowcaseTargets();
+    if (m_launchOptionsArgsEdit) m_launchOptionsArgsEdit->clear();
+    if (m_launchOptionsWorkDirEdit) m_launchOptionsWorkDirEdit->clear();
+    if (m_launchOptionsStopAtMainCheck) m_launchOptionsStopAtMainCheck->setChecked(true);
+    if (m_rankCountSpin) m_rankCountSpin->setValue(8);
+    setExecutionScopeAllRanks(false);
+    setFocusedRank(0);
+
+    if (m_editorTabManager) {
+        m_editorTabManager->setUnsavedPromptHandler(nullptr);
+        for (auto* sv : m_editorTabManager->openViews()) {
+            if (sv && sv->document()) sv->document()->setModified(false);
+        }
+        if (m_editorTabManager->isSplitActive()) m_editorTabManager->closeSplit();
+        m_editorTabManager->clearAllTabs();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
+    if (m_differentialGrid) m_differentialGrid->clearWatches();
+    if (m_variablesDockWidget) m_variablesDockWidget->clear();
+    if (m_registerView) m_registerView->clearRegisters();
+    if (m_callStackDockWidget) m_callStackDockWidget->clearFrames();
+    if (m_memView) m_memView->clear();
+    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->clear();
+    if (auto* nl = networkLog()) nl->clear();
+    if (m_serverRackView) m_serverRackView->setSessionIdle(8);
+    if (m_disassemblyView) {
+        m_disassemblyView->setSplitGraphDecompilerMode(false);
+        m_disassemblyView->setDecompilerMode(false);
+        m_disassemblyView->setGraphMode(false);
+    }
+    if (m_projectExplorerWidget) {
+        m_projectExplorerWidget->setSymbolsMode(false);
+        if (m_projectExplorerWidget->rootPath() != repoRoot) m_projectExplorerWidget->setRootPath(repoRoot);
+    }
+
+    const QString initialSource = resolveTutorialTarget(QStringLiteral("tutorial/inspection_demo.cpp"));
+    if (QFileInfo::exists(initialSource)) loadSourceFile(initialSource);
+    bindSourceViewGraphSignals(this, sourceCodeView());
+    rebuildDynamicSourceLineMap();
+    if (auto* sv = sourceCodeView()) {
+        sv->setBreakpoints({});
+        sv->highlightExecutionLine(-1);
+        sv->setInlineVariableValues({});
+    }
+
+    setWorkspacePerspective(QStringLiteral("Source"));
+    selectBottomToolGroup(QStringLiteral("Debug"));
+    applyPreferredScreenRouting(QString(), false);
+    updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("IDLE"));
+    refreshStatusBarMemoryTelemetry();
+    updateDebugToolbarState();
+    resize(width, height);
 }
 
 }  // namespace gridlock::ui
