@@ -17,6 +17,8 @@ class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QShowEvent;
+class QSplitter;
 class QTableWidget;
 
 namespace gridlock::ui {
@@ -36,6 +38,9 @@ class BuildDiagnosticsDockWidget : public QWidget {
   int errorCount() const { return m_errorCount; }
   int warningCount() const { return m_warningCount; }
   QVector<core::CompilerDiagnostic> diagnostics() const { return m_allDiagnostics; }
+  QString rawLogText() const;
+  QSplitter* contentSplitter() const { return m_contentSplitter; }
+  bool isUserAdjustedSplitter() const { return m_userAdjustedSplitter; }
 
   QString selectedProfile() const;
   void setSelectedProfile(const QString& profileName);
@@ -64,6 +69,9 @@ class BuildDiagnosticsDockWidget : public QWidget {
   void reconfigureActionRequested();
   void cleanActionRequested();
 
+ protected:
+  void showEvent(QShowEvent* event) override;
+
  private slots:
   void applyFilter();
 
@@ -71,6 +79,7 @@ class BuildDiagnosticsDockWidget : public QWidget {
   enum class SeverityFilter { All, ErrorsOnly, WarningsOnly };
 
   void setupUi();
+  void applyDynamicSplitterProportions(bool force = false);
   void handleProcessOutput(const QString& chunk);
   void finishBuild(int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart);
   void updateRunningUiState(bool running);
@@ -89,9 +98,13 @@ class BuildDiagnosticsDockWidget : public QWidget {
   QLineEdit* m_textFilterEdit = nullptr;
   QLabel* m_statusLabel = nullptr;
 
+  QSplitter* m_contentSplitter = nullptr;
   QTableWidget* m_table = nullptr;
   QPushButton* m_rawLogToggleBtn = nullptr;
   QPlainTextEdit* m_rawLogView = nullptr;
+  bool m_userAdjustedSplitter = false;
+  bool m_applyingDynamicSplit = false;
+  int m_lastRightPaneWidth = 0;
 
   QPointer<QProcess> m_process;
   core::BuildCommandSpec m_activeSpec;

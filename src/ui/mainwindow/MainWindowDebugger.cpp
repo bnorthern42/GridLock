@@ -33,6 +33,7 @@
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
@@ -412,6 +413,9 @@ void MainWindow::startTargetWorkflow() {
         m_coordinator->launchParallelSession(binPath, rankCount, projCfg.mpiArgs.isEmpty() ? mpiArgs : projCfg.mpiArgs);
         recordRecentWorkspace(!m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : binPath);
         syncProgramOutputForLaunch(rankCount);
+        if (m_bottomTabs && m_bottomTabs->currentWidget() == m_buildDiagnosticsDock) {
+            if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) activateBottomTab(po);
+        }
         if (m_differentialGrid) {
             if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
                 for (const auto& w : m_differentialGrid->getWatchExpressions()) gdbCoord->registerWatchVariable(QString::fromStdString(w));

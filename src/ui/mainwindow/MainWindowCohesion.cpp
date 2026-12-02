@@ -189,7 +189,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
 
         struct RailSpec { const char* id; const char* tip; Qt::Key key; int iconKind; };
         static const RailSpec kSpecs[] = {
-            {"Debug", "Debug Tools: GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4, 0},
+            {"Debug", "Build, Debug & Search: Build, Program Output, Find in Files, GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4, 0},
             {"MPI", "MPI Telemetry: Deadlock Analyzer, Network Log & Package Manager (Alt+5)", Qt::Key_5, 1},
             {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6, 2},
             {"Docs", "Offline Reference Manual (Alt+7)", Qt::Key_7, 3},

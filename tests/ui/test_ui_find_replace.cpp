@@ -25,6 +25,7 @@
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/EditorTabManager.hpp"
+#include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/FindInFilesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
@@ -138,27 +139,78 @@ void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
   QVERIFY(tabMgr->saveAllModifiedTabs() >= 0);
   findBar->closeBar();
 
-  // 2. FindInFilesDockWidget (Ctrl+Shift+F / Ctrl+Shift+H), checked-match replacement, & open-buffer sync.
+  // 2. FindInFilesDockWidget hosted natively in #BottomConsoleTabs (Ctrl+Shift+F / Ctrl+Shift+H)
+  //    with checked-match replacement, open-buffer sync, and Search Everywhere handoff.
   QCOMPARE(gridlock::core::ShortcutManager::instance().shortcutForAction(QStringLiteral("edit.find_in_files")),
            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
   QCOMPARE(gridlock::core::ShortcutManager::instance().shortcutForAction(QStringLiteral("edit.replace_in_files")),
            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
 
+  auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+  auto* findDock = mw.findChild<gridlock::ui::FindInFilesDockWidget*>(QStringLiteral("FindInFilesDock"));
+  QVERIFY(bottomTabs != nullptr && findDock != nullptr);
+  QVERIFY2(mw.findChild<QDockWidget*>(QStringLiteral("FindInFilesDockHost")) == nullptr,
+           "FindInFilesDockWidget must live inside #BottomConsoleTabs without a FindInFilesDockHost QDockWidget");
+  QVERIFY2(bottomTabs->indexOf(findDock) >= 0,
+           "FindInFilesDockWidget must be hosted directly inside #BottomConsoleTabs");
+
+  // Triggering Ctrl+Shift+F from MPI perspective activates Find in Files inside #BottomConsoleTabs.
+  mw.setWorkspacePerspective(QStringLiteral("MPI"));
+  QApplication::processEvents();
   QTest::keyClick(&mw, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
   QApplication::processEvents();
-
-  auto* findDock = mw.findChild<gridlock::ui::FindInFilesDockWidget*>(QStringLiteral("FindInFilesDock"));
-  QVERIFY(findDock != nullptr && findDock->isVisible());
+  QCOMPARE(bottomTabs->currentWidget(), static_cast<QWidget*>(findDock));
+  QVERIFY(findDock->isVisible());
 
   auto* queryEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesQueryEdit"));
   auto* replEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesReplaceEdit"));
   auto* incEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesIncludeEdit"));
   auto* excEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesExcludeEdit"));
+  auto* caseBtn = findDock->findChild<QToolButton*>(QStringLiteral("findInFilesCaseBtn"));
   auto* wwBtn = findDock->findChild<QToolButton*>(QStringLiteral("findInFilesWholeWordBtn"));
+  auto* findRegexBtn = findDock->findChild<QToolButton*>(QStringLiteral("findInFilesRegexBtn"));
   auto* findBtn = findDock->findChild<QPushButton*>(QStringLiteral("findInFilesSearchBtn"));
   auto* repCheckedBtn = findDock->findChild<QPushButton*>(QStringLiteral("findInFilesReplaceCheckedBtn"));
   auto* tree = findDock->findChild<QTreeWidget*>(QStringLiteral("findInFilesResultsTree"));
-  QVERIFY(queryEdit && replEdit && incEdit && excEdit && wwBtn && findBtn && repCheckedBtn && tree);
+  QVERIFY(queryEdit && replEdit && incEdit && excEdit && caseBtn && wwBtn && findRegexBtn && findBtn && repCheckedBtn && tree);
+
+  // 3. Search Everywhere (Text mode) -> Open in Find in Files transfers query and Aa/W/.* flags.
+  mw.setWorkspacePerspective(QStringLiteral("Source"));
+  QApplication::processEvents();
+  mw.openSearchEverywhere(static_cast<int>(gridlock::core::utils::SearchScope::Text), QStringLiteral("foo"));
+  QApplication::processEvents();
+  auto* palDlg = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
+  QVERIFY(palDlg != nullptr && palDlg->isVisible());
+  palDlg->setCaseSensitive(true);
+  palDlg->setWholeWord(true);
+  palDlg->setRegexEnabled(false);
+  auto* openInFindBtn = palDlg->findChild<QToolButton*>(QStringLiteral("paletteOpenInFindDockBtn"));
+  QVERIFY2(openInFindBtn != nullptr && openInFindBtn->isVisible(),
+           "Search Everywhere Text mode must show #paletteOpenInFindDockBtn");
+  openInFindBtn->click();
+  QApplication::processEvents();
+  QVERIFY2(!palDlg->isVisible(), "Opening in Find in Files must close the Search Everywhere popup");
+  QCOMPARE(bottomTabs->currentWidget(), static_cast<QWidget*>(findDock));
+  QVERIFY(findDock->isVisible());
+  QCOMPARE(queryEdit->text(), QStringLiteral("foo"));
+  QVERIFY(caseBtn->isChecked() && wwBtn->isChecked() && !findRegexBtn->isChecked());
+  QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() >= 2, 3000);
+
+  // Verify Alt+Return shortcut inside Search Everywhere Text mode also hands off to Find in Files.
+  mw.openSearchEverywhere(static_cast<int>(gridlock::core::utils::SearchScope::Text), QStringLiteral("foobar"));
+  QApplication::processEvents();
+  QVERIFY(palDlg->isVisible());
+  palDlg->setCaseSensitive(false);
+  palDlg->setWholeWord(false);
+  QTest::keyClick(palDlg->inputEdit(), Qt::Key_Return, Qt::AltModifier);
+  QApplication::processEvents();
+  QVERIFY(!palDlg->isVisible());
+  QCOMPARE(bottomTabs->currentWidget(), static_cast<QWidget*>(findDock));
+  QCOMPARE(queryEdit->text(), QStringLiteral("foobar"));
+  QVERIFY(!caseBtn->isChecked() && !wwBtn->isChecked());
+  QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() == 1, 3000);
+
+  caseBtn->setChecked(false);
 
   // Verify unified typography: tree chrome uses uiFont(), matched code previews use codeFont().
   QVERIFY(!QFontInfo(tree->font()).fixedPitch());

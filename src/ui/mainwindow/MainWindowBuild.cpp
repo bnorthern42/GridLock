@@ -248,7 +248,7 @@ bool MainWindow::flushModifiedEditorsBeforeBuild() {
     return false;
 }
 
-/** @brief Compiles the active C/C++ MPI target asynchronously with `-g -O0` and invokes @p onComplete on completion. */
+/** @brief Compiles the active C/C++ MPI target asynchronously via BuildDiagnosticsDockWidget and invokes @p onComplete on finish. */
 void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onComplete) {
     auto finish = [cb = std::move(onComplete)](bool ok) { if (cb) cb(ok); };
     if (!flushModifiedEditorsBeforeBuild()) { finish(false); return; }
@@ -256,16 +256,21 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     QString srcPath = activeTargetSourcePath(), binPath = activeTargetBinaryPath();
     const QString binSibling = findSiblingSourceFile(binPath);
     if (!binSibling.isEmpty()) srcPath = binSibling;
-    auto abortTarget = [this](const QString& msg, const QString& badge) {
+    auto abortLaunch = [this](const QString& msg, const QString& badge) {
         appendProgramOutput(-1, msg, true); flushProgramOutputBatch();
         if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
-        selectBottomToolGroup(QStringLiteral("Debug"));
-        if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock")); po && m_bottomTabs) m_bottomTabs->setCurrentWidget(po);
+        if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) activateBottomTab(po);
         updateStatusTelemetry(m_currentSeekOrPc, badge); updateDebugToolbarState();
     };
-    auto finalizeTarget = [this, binPath, abortTarget](bool compiled) -> bool {
+    auto abortBuild = [this](const QString& msg, const QString& badge) {
+        appendProgramOutput(-1, msg, true); flushProgramOutputBatch();
+        if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
+        if (m_buildDiagnosticsDock) activateBottomTab(m_buildDiagnosticsDock);
+        updateStatusTelemetry(m_currentSeekOrPc, badge); updateDebugToolbarState();
+    };
+    auto finalizeTarget = [this, binPath, abortLaunch](bool compiled) -> bool {
         if (QString execErr; !validateTargetExecutableForLaunch(binPath, compiled, &execErr)) {
-            abortTarget(QStringLiteral("[Launch Aborted] %1").arg(execErr), QStringLiteral("LAUNCH FAILED"));
+            abortLaunch(QStringLiteral("[Launch Aborted] %1").arg(execErr), QStringLiteral("LAUNCH FAILED"));
             return false;
         }
         const QString absBinPath = QFileInfo(binPath).absoluteFilePath(), stamp = makeBinaryStamp(binPath, m_currentFile);
@@ -277,83 +282,87 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         }
         return true;
     };
-    if (binPath.isEmpty()) { abortTarget(QStringLiteral("[Launch Aborted] No runnable target binary is selected."), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
+    if (binPath.isEmpty()) { abortLaunch(QStringLiteral("[Launch Aborted] No runnable target binary is selected."), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
     const QFileInfo srcInfo(srcPath), binInfo(binPath);
     const QString srcExt = srcInfo.suffix().toLower();
     const bool directElfSelected = binSibling.isEmpty() && m_targetSelector && resolveWorkspacePath(m_targetSelector->currentData().toString()) == binInfo.absoluteFilePath() && isRunnableElfExecutable(binPath);
     const bool compilableSrc = !directElfSelected && !srcPath.isEmpty() && srcInfo.exists() && srcInfo.isFile() && !isNonCodeDataExtension(srcExt) && isCompilableCxxSource(srcExt);
     const bool needCompile = compilableSrc && (!binInfo.exists() || !binInfo.isFile() || binInfo.lastModified() < srcInfo.lastModified() || !binInfo.isExecutable());
     if (!needCompile) { finish(finalizeTarget(false)); return; }
-    if (binInfo.exists() && binInfo.isDir()) { abortTarget(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
+    if (binInfo.exists() && binInfo.isDir()) { abortLaunch(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
     const bool isCFile = srcExt == QStringLiteral("c"), isFort = isFortranSourceExt(srcExt);
     const QString compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(isCFile, isFort);
-    if (compiler.isEmpty()) { abortTarget(QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(isFort ? QStringLiteral("mpifort/gfortran") : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++"))), QStringLiteral("BUILD FAILED")); finish(false); return; }
-
-    if (m_activeCompileProcess && m_activeCompileProcess->state() != QProcess::NotRunning) {
-        abortTarget(QStringLiteral("[Build Busy] A target compilation is already in progress."), QStringLiteral("COMPILING..."));
+    if (compiler.isEmpty()) {
+        const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(isFort ? QStringLiteral("mpifort/gfortran") : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
+        if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Compiler Missing"), errMsg, srcPath);
+        abortBuild(errMsg, QStringLiteral("BUILD FAILED"));
         finish(false);
         return;
     }
-    auto* proc = new QProcess(this);
-    m_activeCompileProcess = proc;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("PATH"), QStringLiteral("/usr/lib64/openmpi/bin:/usr/lib/openmpi/bin:/usr/lib64/mpich/bin:/usr/lib/mpich/bin:/usr/bin:/usr/local/bin:") + env.value(QStringLiteral("PATH")));
-    proc->setProcessEnvironment(env);
-    proc->setProcessChannelMode(QProcess::MergedChannels);
+    if (!m_buildDiagnosticsDock) {
+        abortBuild(QStringLiteral("[Build Failed] Build diagnostics runner is unavailable."), QStringLiteral("BUILD FAILED"));
+        finish(false);
+        return;
+    }
+    if (m_buildDiagnosticsDock->isBuildRunning()) {
+        abortBuild(QStringLiteral("[Build Busy] A target compilation is already in progress."), QStringLiteral("COMPILING..."));
+        finish(false);
+        return;
+    }
 
-    auto diagBuf = std::make_shared<QString>();
+    gridlock::core::BuildCommandSpec spec;
+    spec.buildSystem = gridlock::core::BuildToolKind::SingleFileMPI;
+    spec.program = compiler;
+    spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0"), srcPath, QStringLiteral("-o"), binPath};
+    spec.workingDirectory = srcInfo.absolutePath();
+    spec.shellCommand = QStringLiteral("%1 -g -O0 \"%2\" -o \"%3\"").arg(compiler, srcPath, binPath);
+
     auto completed = std::make_shared<bool>(false);
     auto timedOut = std::make_shared<bool>(false);
-    auto* timeoutTimer = new QTimer(proc);
+    auto connPtr = std::make_shared<QMetaObject::Connection>();
+    auto* timeoutTimer = new QTimer(this);
     timeoutTimer->setSingleShot(true);
     timeoutTimer->setInterval(15000);
     const QPointer<MainWindow> self(this);
 
-    connect(proc, &QProcess::readyReadStandardOutput, this, [self, proc, diagBuf]() {
-        const QString chunk = QString::fromUtf8(proc->readAllStandardOutput());
-        if (chunk.isEmpty()) return;
-        diagBuf->append(chunk);
-        if (self && !self->m_isShuttingDown && !self->m_isClosing) self->appendProgramOutput(-1, chunk, false);
-    });
-    auto settle = [self, proc, timeoutTimer, diagBuf, completed, timedOut, compiler, srcPath, binPath, abortTarget, finalizeTarget, finish](int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart) mutable {
+    auto settle = [self, timeoutTimer, connPtr, completed, timedOut, compiler, srcPath, binPath, abortBuild, finalizeTarget, finish](bool ok, int exitCode) mutable {
         if (*completed) return;
         *completed = true;
+        if (*connPtr) QObject::disconnect(*connPtr);
         timeoutTimer->stop();
-        if (self && self->m_activeCompileProcess == proc) self->m_activeCompileProcess.clear();
-        if (proc->bytesAvailable() > 0) diagBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
-        const QString errStr = proc->errorString();
-        proc->deleteLater();
+        timeoutTimer->deleteLater();
         if (!self || self->m_isShuttingDown || self->m_isClosing) { finish(false); return; }
-        const QString diag = diagBuf->trimmed();
-        if (*timedOut || failedToStart || exitStatus != QProcess::NormalExit || exitCode != 0) {
-            const int code = (*timedOut || failedToStart) ? -1 : exitCode;
-            const QString detail = *timedOut ? QStringLiteral("Compiler timed out after 15 s.") : (diag.isEmpty() ? errStr : diag);
-            abortTarget(QStringLiteral("[Build Failed (exit %1)] %2 -g -O0 \"%3\" -o \"%4\"\n%5").arg(code).arg(compiler, srcPath, binPath, detail), QStringLiteral("BUILD FAILED"));
+        if (*timedOut || !ok) {
+            const int code = *timedOut ? -1 : exitCode;
+            const QString diag = self->m_buildDiagnosticsDock ? self->m_buildDiagnosticsDock->rawLogText().trimmed() : QString();
+            const QString detail = *timedOut ? QStringLiteral("Compiler timed out after 15 s.") : diag;
+            abortBuild(QStringLiteral("[Build Failed (exit %1)] %2 -g -O0 \"%3\" -o \"%4\"\n%5").arg(code).arg(compiler, srcPath, binPath, detail), QStringLiteral("BUILD FAILED"));
             finish(false);
             return;
         }
         QFile::setPermissions(binPath, QFile::permissions(binPath) | QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
         finish(finalizeTarget(true));
     };
-    connect(timeoutTimer, &QTimer::timeout, proc, [proc, timedOut, settle]() mutable {
+
+    *connPtr = connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this,
+                       [settle](bool ok, int exitCode, const gridlock::core::BuildCommandSpec&) mutable {
+                           settle(ok, exitCode);
+                       });
+    connect(timeoutTimer, &QTimer::timeout, this, [self, timedOut, settle]() mutable {
         *timedOut = true;
-        if (proc->state() != QProcess::NotRunning) proc->kill();
-        settle(-1, QProcess::CrashExit, false);
+        if (self && self->m_buildDiagnosticsDock) self->m_buildDiagnosticsDock->cancelBuild();
+        settle(false, -1);
     });
-    connect(proc, &QProcess::errorOccurred, this, [settle](QProcess::ProcessError err) mutable {
-        if (err == QProcess::FailedToStart) settle(-1, QProcess::CrashExit, true);
-    });
-    connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, [settle](int code, QProcess::ExitStatus st) mutable {
-        settle(code, st, false);
-    });
+
+    activateBottomTab(m_buildDiagnosticsDock);
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING..."));
     timeoutTimer->start();
-    proc->start(compiler, {QStringLiteral("-g"), QStringLiteral("-O0"), srcPath, QStringLiteral("-o"), binPath});
+    m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("COMPILING..."));
 }
 
 /** @brief Compiles the active C/C++ MPI target on-demand while keeping the Qt event loop responsive. */
 bool MainWindow::ensureTargetBinaryCompiled() {
-    if (m_activeCompileProcess && m_activeCompileProcess->state() != QProcess::NotRunning) return false;
+    if (m_buildDiagnosticsDock && m_buildDiagnosticsDock->isBuildRunning()) return false;
     struct SyncCompileState {
         bool finished = false;
         bool result = false;
@@ -374,12 +383,8 @@ bool MainWindow::ensureTargetBinaryCompiled() {
     if (!state->finished) loop.exec();
     disconnect(destroyConn);
     if (quitConn) disconnect(quitConn);
-    if (!state->finished && self && self->m_activeCompileProcess) {
-        if (self->m_activeCompileProcess->state() != QProcess::NotRunning) {
-            self->m_activeCompileProcess->kill();
-            self->m_activeCompileProcess->waitForFinished(250);
-        }
-        self->m_activeCompileProcess.clear();
+    if (!state->finished && self && self->m_buildDiagnosticsDock) {
+        self->m_buildDiagnosticsDock->cancelBuild();
         return false;
     }
     return state->result;
@@ -554,7 +559,7 @@ void MainWindow::pushBuildDiagnosticsToEditors(const QVector<gridlock::core::Com
     }
 }
 
-/** @brief Switches BottomConsoleTabs to Build Output and dispatches the detected build command asynchronously. */
+/** @brief Switches BottomConsoleTabs to Build and dispatches the detected build command asynchronously. */
 bool MainWindow::buildTargetWorkflow() {
     if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
@@ -563,20 +568,13 @@ bool MainWindow::buildTargetWorkflow() {
     const auto spec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_activeWorkspaceDir, prof, ps.buildDirectory);
     if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) return false;
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
-    if ((m_previewFixtureOnly || m_activeWorkspaceDir.isEmpty()) && m_terminalDock) {
-        selectBottomToolGroup(QStringLiteral("Terminal"));
-        if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
-        m_terminalDock->sendCommand(spec.shellCommand);
-        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
-        return true;
-    }
-    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) { d->show(); d->raise(); }
+    activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("BUILDING [%1]").arg(sysName));
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
     return true;
 }
 
-/** @brief Switches BottomConsoleTabs to Build Output and dispatches the detected clean command asynchronously. */
+/** @brief Switches BottomConsoleTabs to Build and dispatches the detected clean command asynchronously. */
 bool MainWindow::cleanTargetWorkflow() {
     if (!m_buildDiagnosticsDock) return false;
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
@@ -584,20 +582,13 @@ bool MainWindow::cleanTargetWorkflow() {
     const auto spec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_activeWorkspaceDir, ps.buildDirectory);
     if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) return false;
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
-    if ((m_previewFixtureOnly || m_activeWorkspaceDir.isEmpty()) && m_terminalDock) {
-        selectBottomToolGroup(QStringLiteral("Terminal"));
-        if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
-        m_terminalDock->sendCommand(spec.shellCommand);
-        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(sysName));
-        return true;
-    }
-    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) { d->show(); d->raise(); }
+    activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("CLEANING [%1]").arg(sysName));
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(sysName));
     return true;
 }
 
-/** @brief Switches BottomConsoleTabs to Build Output and dispatches a chained clean && build command asynchronously. */
+/** @brief Switches BottomConsoleTabs to Build and dispatches a chained clean && build command asynchronously. */
 bool MainWindow::rebuildTargetWorkflow() {
     if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
@@ -611,14 +602,7 @@ bool MainWindow::rebuildTargetWorkflow() {
     chained.shellCommand = QStringLiteral("%1 && %2").arg(cleanSpec.shellCommand, buildSpec.shellCommand);
     chained.arguments = {QStringLiteral("-c"), chained.shellCommand};
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(buildSpec.buildSystem);
-    if ((m_previewFixtureOnly || m_activeWorkspaceDir.isEmpty()) && m_terminalDock) {
-        selectBottomToolGroup(QStringLiteral("Terminal"));
-        if (m_bottomTabs) m_bottomTabs->setCurrentWidget(m_terminalDock);
-        m_terminalDock->sendCommand(chained.shellCommand);
-        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
-        return true;
-    }
-    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) { d->show(); d->raise(); }
+    activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(chained, QStringLiteral("REBUILDING [%1]").arg(sysName));
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
     return true;
@@ -636,10 +620,7 @@ bool MainWindow::reconfigureTargetWorkflow() {
         m_buildDiagnosticsDock->setSelectedProfile(ps.buildProfile);
     }
     m_buildDiagnosticsDock->setWorkspaceContext(wsRoot, ps.buildDirectory);
-    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) {
-        d->show();
-        d->raise();
-    }
+    activateBottomTab(m_buildDiagnosticsDock);
     const QString probe = (!m_currentFile.trimmed().isEmpty()) ? resolveWorkspacePath(m_currentFile) : wsRoot;
     const auto kind = gridlock::core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(kind);

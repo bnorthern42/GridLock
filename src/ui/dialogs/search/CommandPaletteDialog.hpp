@@ -117,6 +117,7 @@ public:
     QWidget* headerBar() const { return m_headerBar; }
     QToolButton* sizePresetButton() const { return m_sizePresetBtn; }
     QToolButton* closeButton() const { return m_closeBtn; }
+    QToolButton* openInFindInFilesButton() const { return m_openInFindDockBtn; }
     QToolButton* caseSensitiveButton() const { return m_caseSensitiveBtn; }
     QToolButton* wholeWordButton() const { return m_wholeWordBtn; }
     QToolButton* regexButton() const { return m_regexBtn; }
@@ -137,6 +138,10 @@ public:
     void cycleSizePreset();
 
     void reloadStyle();
+
+signals:
+    void openInFindInFilesRequested(const QString& query, bool caseSensitive,
+                                    bool wholeWord, bool regex, bool focusReplace);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -161,6 +166,7 @@ private:
     void launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults,
                                const gridlock::core::utils::SearchMatchOptions& options);
     void setInvalidRegexState(const QString& errorMessage);
+    void triggerOpenInFindInFiles(bool focusReplace = false);
     void cancelPendingBackgroundScans();
     void updatePreviewForRow(int row);
     void positionOverlayNearTopCenter();
@@ -180,6 +186,7 @@ private:
     QToolButton* m_sizePresetBtn = nullptr;
     QToolButton* m_previewToggleBtn = nullptr;
     QToolButton* m_closeBtn = nullptr;
+    QToolButton* m_openInFindDockBtn = nullptr;
     QVector<QToolButton*> m_scopeButtons;
     QSplitter* m_contentSplitter = nullptr;
     QLabel* m_resultsHeaderLabel = nullptr;

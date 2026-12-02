@@ -23,6 +23,7 @@
 #include "../dialogs/debugger/CheckpointDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/project/LaunchConfigDialog.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -666,13 +667,7 @@ MainWindow::~MainWindow() {
     stopNonDebugRunProcess();
     if (!m_isShuttingDown) shutdownActiveSessionSync();
     m_isClosing = true;
-    if (m_activeCompileProcess) {
-        if (m_activeCompileProcess->state() != QProcess::NotRunning) {
-            m_activeCompileProcess->kill();
-            m_activeCompileProcess->waitForFinished(250);
-        }
-        m_activeCompileProcess.clear();
-    }
+    if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->cancelBuild();
     if (qApp) qApp->removeEventFilter(this);
     delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr;
     if (m_coordinator) QObject::disconnect(m_coordinator, nullptr, this, nullptr);

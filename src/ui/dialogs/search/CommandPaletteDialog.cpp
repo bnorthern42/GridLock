@@ -180,12 +180,25 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
 
     auto* resultsPane = new QWidget(m_contentSplitter); resultsPane->setObjectName(QStringLiteral("commandPaletteResultsPane"));
     auto* resultsLayout = new QVBoxLayout(resultsPane); resultsLayout->setContentsMargins(0, 0, 0, 0); resultsLayout->setSpacing(4);
+    auto* resultsHeaderRow = new QHBoxLayout(); resultsHeaderRow->setContentsMargins(0, 0, 0, 0); resultsHeaderRow->setSpacing(6);
     m_resultsHeaderLabel = new QLabel(tr("Matching Items"), resultsPane); m_resultsHeaderLabel->setObjectName(QStringLiteral("commandPaletteResultsHeader"));
+    m_openInFindDockBtn = new QToolButton(resultsPane);
+    m_openInFindDockBtn->setObjectName(QStringLiteral("paletteOpenInFindDockBtn"));
+    m_openInFindDockBtn->setText(tr("Open in Find in Files (Ctrl+Shift+H)"));
+    m_openInFindDockBtn->setToolTip(tr("Transfer query and match flags into the bottom Find in Files panel (Ctrl+Shift+H / Alt+Enter)"));
+    m_openInFindDockBtn->setFocusPolicy(Qt::TabFocus);
+    m_openInFindDockBtn->setCursor(Qt::PointingHandCursor);
+    m_openInFindDockBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_openInFindDockBtn->setVisible(false);
+    connect(m_openInFindDockBtn, &QToolButton::clicked, this, [this]() { triggerOpenInFindInFiles(false); });
+    resultsHeaderRow->addWidget(m_resultsHeaderLabel, 0, Qt::AlignVCenter);
+    resultsHeaderRow->addStretch(1);
+    resultsHeaderRow->addWidget(m_openInFindDockBtn, 0, Qt::AlignVCenter);
     m_resultsList = new QListWidget(resultsPane); m_resultsList->setObjectName(QStringLiteral("CommandPaletteResults"));
     installResultItemDelegate();
     m_resultsList->setMouseTracking(true); m_resultsList->setUniformItemSizes(true);
     m_resultsList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); m_resultsList->setSelectionMode(QAbstractItemView::SingleSelection);
-    resultsLayout->addWidget(m_resultsHeaderLabel); resultsLayout->addWidget(m_resultsList, 1);
+    resultsLayout->addLayout(resultsHeaderRow); resultsLayout->addWidget(m_resultsList, 1);
 
     m_previewPane = new QWidget(m_contentSplitter); m_previewPane->setObjectName(QStringLiteral("commandPalettePreviewPane"));
     auto* prevLayout = new QVBoxLayout(m_previewPane); prevLayout->setContentsMargins(0, 0, 0, 0); prevLayout->setSpacing(4);
@@ -204,6 +217,9 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     auto* escShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     escShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(escShortcut, &QShortcut::activated, this, &QDialog::reject);
+    auto* openInFindShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H), this);
+    openInFindShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(openInFindShortcut, &QShortcut::activated, this, [this]() { triggerOpenInFindInFiles(true); });
     connect(m_closeBtn, &QToolButton::clicked, this, &QDialog::reject);
     installEventFilter(this);
     for (QWidget* child : findChildren<QWidget*>()) child->installEventFilter(this);
@@ -412,6 +428,8 @@ bool CommandPaletteDialog::eventFilter(QObject* watched, QEvent* event) {
             const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
             if (key == Qt::Key_Down || (key == Qt::Key_N && mods == Qt::ControlModifier)) { moveSelection(+1); return true; }
             if (key == Qt::Key_Up || (key == Qt::Key_P && mods == Qt::ControlModifier)) { moveSelection(-1); return true; }
+            if ((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::AltModifier) { triggerOpenInFindInFiles(false); return true; }
+            if (key == Qt::Key_H && mods == (Qt::ControlModifier | Qt::ShiftModifier)) { triggerOpenInFindInFiles(true); return true; }
             if (key == Qt::Key_Return || key == Qt::Key_Enter) { triggerSelected((mods & Qt::ControlModifier) != 0); return true; }
         }
     }
@@ -421,6 +439,16 @@ bool CommandPaletteDialog::eventFilter(QObject* watched, QEvent* event) {
 void CommandPaletteDialog::keyPressEvent(QKeyEvent* event) {
     if (event && event->key() == Qt::Key_Escape) { reject(); event->accept(); return; }
     QDialog::keyPressEvent(event);
+}
+
+void CommandPaletteDialog::triggerOpenInFindInFiles(bool focusReplace) {
+    QString raw = m_inputEdit ? m_inputEdit->text().trimmed() : QString();
+    if (raw.startsWith(QLatin1Char('/'))) raw = raw.mid(1).trimmed();
+    const bool cs = isCaseSensitive();
+    const bool ww = isWholeWord();
+    const bool rx = isRegexEnabled();
+    accept();
+    emit openInFindInFilesRequested(raw, cs, ww, rx, focusReplace);
 }
 
 void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults,
@@ -463,6 +491,9 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
     }
     if (m_resultsHeaderLabel) {
         m_resultsHeaderLabel->setText(forceThemeOnly ? tr("Workstation Themes") : kHeaders.value(static_cast<int>(effectiveScope)));
+    }
+    if (m_openInFindDockBtn) {
+        m_openInFindDockBtn->setVisible(!forceThemeOnly && effectiveScope == Scope::Text);
     }
 
     const auto opts = matchOptions();

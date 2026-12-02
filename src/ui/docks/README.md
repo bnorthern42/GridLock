@@ -5,13 +5,13 @@ Dockable debugger and terminal panels integrated into `MainWindow`'s right and b
 ## Contents
 
 - `BuildDiagnosticsDockWidget.hpp`, `BuildDiagnosticsDockWidget.cpp`:
-  - Non-blocking `QProcess` build runner (`#BuildDiagnosticsDock`) mounted in `BottomConsoleTabs` (`Build Output`).
-  - Features a Build Profile selector (`#buildProfileCombo`), `Build`/`Rebuild`/`Reconfigure`/`Clean`/`Cancel` actions, severity/text diagnostic filtering (`#buildFilterErrorsBtn`, `#buildFilterWarningsBtn`, `#buildFilterAllBtn`, `#buildFilterEdit`), click-to-jump diagnostic table (`#buildDiagnosticsTable`), and collapsible raw build log (`#buildRawLogView`).
+  - Non-blocking `QProcess` build runner (`#BuildDiagnosticsDock`) mounted natively in `BottomConsoleTabs` (`Build` / `Build (N)` live diagnostic count badge) and used as the single destination for all project builds, rebuilds, cleans, reconfigures, single-file MPI compiles, and pre-run builds.
+  - Features a Build Profile selector (`#buildProfileCombo`), `Build`/`Rebuild`/`Reconfigure`/`Clean`/`Cancel` actions, severity/text diagnostic filtering (`#buildFilterErrorsBtn`, `#buildFilterWarningsBtn`, `#buildFilterAllBtn`, `#buildFilterEdit`), and a dynamic side-by-side `QSplitter(Qt::Horizontal)` (`#buildContentSplitter`) separating the click-to-jump diagnostic table (`#buildDiagnosticsTable`, left) and streaming monospace raw build output (`#buildRawLogView`, right, toggleable via `#buildToggleRawLogBtn`) with preserved manual splitter resizing.
 - `CallStackDockWidget.hpp` (`148` lines), `CallStackDockWidget.cpp`:
   - Combines an OS/OpenMP thread selector (`threadSelectorCombo`) with a 64-frame unwound call stack table (`callStackTable`) and **Plugin Actions** context menus (`GRIDLOCK_SURFACE_CALL_STACK`).
   - Clicking any caller frame or switching active threads synchronizes `SourceCodeView`, `DisassemblyView`, `VariablesDockWidget`, and `RegisterView`.
 - `FindInFilesDockWidget.hpp`, `FindInFilesDockWidget.cpp`:
-  - Bottom-dock workspace Find & Replace panel (`#FindInFilesDock`, `Ctrl+Shift+F` / `Ctrl+Shift+H`) backed by `WorkspaceReplaceEngine`, featuring `Aa` / `W` / `.*` toggles, include/exclude file globs, tri-state file/match checkboxes, click-to-jump navigation, and `EditorTabManager::syncFilesFromDisk()` synchronization.
+  - Workspace Find & Replace tab (`#FindInFilesDock`, `Ctrl+Shift+F` / `Ctrl+Shift+H`) mounted natively inside `BottomConsoleTabs` and backed by `WorkspaceReplaceEngine`, featuring `Aa` / `W` / `.*` toggles, include/exclude file globs, tri-state file/match checkboxes, click-to-jump navigation, `EditorTabManager::syncFilesFromDisk()` synchronization, and direct handoff from Search Everywhere (`CommandPaletteDialog` `Text` mode via `#paletteOpenInFindDockBtn`, `Ctrl+Shift+H`, or `Alt+Return`).
 - `PluginReportDockWidget.hpp` (`96` lines), `PluginReportDockWidget.cpp`:
   - Host-owned closable `QTabWidget` dock (`PluginReportDock`) rendering C99 plugin report panels in `MARKDOWN` (`QTextBrowser`), `KEY_VALUE_TABLE` (`QTableWidget`), and `JSON_TREE` (`QTreeWidget`) formats.
 - `VariablesDockWidget.hpp` (`170` lines), `VariablesDockWidget.cpp`:

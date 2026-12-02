@@ -16,7 +16,9 @@
 #include <QPlainTextEdit>
 #include <QProcessEnvironment>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QSignalBlocker>
+#include <QSplitter>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
@@ -50,7 +52,7 @@ void BuildDiagnosticsDockWidget::setupUi() {
   root->setSpacing(4);
 
   auto* topBar = new QHBoxLayout();
-  topBar->setContentsMargins(0, 0, 0, 0);
+  topBar->setContentsMargins(6, 4, 6, 4);
   topBar->setSpacing(6);
 
   m_profileCombo = new QComboBox(this);
@@ -110,9 +112,9 @@ void BuildDiagnosticsDockWidget::setupUi() {
   m_statusLabel->setObjectName(QStringLiteral("buildStatusLabel"));
 
   m_rawLogToggleBtn = new QPushButton(tr("Raw Log"), this);
-  m_rawLogToggleBtn->setObjectName(QStringLiteral("buildRawLogToggleBtn"));
+  m_rawLogToggleBtn->setObjectName(QStringLiteral("buildToggleRawLogBtn"));
   m_rawLogToggleBtn->setCheckable(true);
-  m_rawLogToggleBtn->setChecked(false);
+  m_rawLogToggleBtn->setChecked(true);
 
   topBar->addWidget(new QLabel(tr("Profile:"), this));
   topBar->addWidget(m_profileCombo);
@@ -130,18 +132,25 @@ void BuildDiagnosticsDockWidget::setupUi() {
   topBar->addWidget(m_rawLogToggleBtn);
   root->addLayout(topBar);
 
-  m_table = new QTableWidget(0, 4, this);
+  m_contentSplitter = new QSplitter(Qt::Horizontal, this);
+  m_contentSplitter->setObjectName(QStringLiteral("buildContentSplitter"));
+  m_contentSplitter->setChildrenCollapsible(true);
+  m_contentSplitter->setHandleWidth(5);
+
+  m_table = new QTableWidget(0, 4, m_contentSplitter);
   m_table->setObjectName(QStringLiteral("buildDiagnosticsTable"));
   m_table->setHorizontalHeaderLabels({tr("Severity"), tr("File"), tr("Line"), tr("Message")});
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_table->setSelectionMode(QAbstractItemView::SingleSelection);
   m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  m_table->setTextElideMode(Qt::ElideRight);
+  m_table->setWordWrap(false);
+  m_table->setMinimumWidth(0);
   m_table->verticalHeader()->setVisible(false);
   m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
   m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
   m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
-  root->addWidget(m_table, 1);
 
   auto activateRow = [this](int row, int) {
     if (!m_table || row < 0 || row >= m_table->rowCount()) return;
@@ -156,15 +165,76 @@ void BuildDiagnosticsDockWidget::setupUi() {
   connect(m_table, &QTableWidget::cellActivated, this, activateRow);
   connect(m_table, &QTableWidget::cellDoubleClicked, this, activateRow);
 
-  m_rawLogView = new QPlainTextEdit(this);
+  m_rawLogView = new QPlainTextEdit(m_contentSplitter);
   m_rawLogView->setObjectName(QStringLiteral("buildRawLogView"));
   m_rawLogView->setReadOnly(true);
   m_rawLogView->setMaximumBlockCount(10000);
-  m_rawLogView->setVisible(false);
-  m_rawLogView->setFixedHeight(130);
-  root->addWidget(m_rawLogView);
+  m_rawLogView->setMinimumWidth(0);
+  m_rawLogView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  m_rawLogView->setFont(core::ThemeManager::codeFont());
+  m_rawLogView->setVisible(true);
 
-  connect(m_rawLogToggleBtn, &QPushButton::toggled, m_rawLogView, &QWidget::setVisible);
+  m_contentSplitter->addWidget(m_table);
+  m_contentSplitter->addWidget(m_rawLogView);
+  m_contentSplitter->setStretchFactor(0, 55);
+  m_contentSplitter->setStretchFactor(1, 45);
+  root->addWidget(m_contentSplitter, 1);
+
+  connect(m_contentSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+    if (m_applyingDynamicSplit || !m_contentSplitter) return;
+    m_userAdjustedSplitter = true;
+    const QList<int> sz = m_contentSplitter->sizes();
+    if (sz.size() >= 2) {
+      if (sz[1] > 0) m_lastRightPaneWidth = sz[1];
+      if (m_rawLogToggleBtn) {
+        const QSignalBlocker blocker(m_rawLogToggleBtn);
+        m_rawLogToggleBtn->setChecked(sz[1] > 0 && m_rawLogView && !m_rawLogView->isHidden());
+      }
+    }
+  });
+
+  connect(m_rawLogToggleBtn, &QPushButton::toggled, this, [this](bool visible) {
+    if (!m_rawLogView || !m_contentSplitter) return;
+    if (!visible) {
+      const QList<int> sz = m_contentSplitter->sizes();
+      if (sz.size() >= 2 && sz[1] > 0) m_lastRightPaneWidth = sz[1];
+      m_rawLogView->setVisible(false);
+      return;
+    }
+    m_rawLogView->setVisible(true);
+    if (m_userAdjustedSplitter && m_lastRightPaneWidth > 0) {
+      const int totalW = std::max(m_contentSplitter->width(), width() > 100 ? width() : 1000);
+      const int rightW = std::clamp(m_lastRightPaneWidth, 120, std::max(120, totalW - 120));
+      m_applyingDynamicSplit = true;
+      m_contentSplitter->setSizes({std::max(0, totalW - rightW), rightW});
+      m_applyingDynamicSplit = false;
+    } else {
+      applyDynamicSplitterProportions(true);
+    }
+  });
+  applyDynamicSplitterProportions(true);
+}
+
+void BuildDiagnosticsDockWidget::showEvent(QShowEvent* event) {
+  QWidget::showEvent(event);
+  if (!m_userAdjustedSplitter) applyDynamicSplitterProportions();
+}
+
+void BuildDiagnosticsDockWidget::applyDynamicSplitterProportions(bool force) {
+  if (!m_contentSplitter || (!force && m_userAdjustedSplitter)) return;
+  if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) return;
+  const int totalW = std::max(m_contentSplitter->width(), width() > 100 ? width() : 1000);
+  const bool hasDiagnostics = !m_allDiagnostics.isEmpty();
+  const int leftW = hasDiagnostics ? (totalW * 55) / 100 : (totalW * 30) / 100;
+  const int rightW = std::max(1, totalW - leftW);
+  m_applyingDynamicSplit = true;
+  if (m_rawLogView && m_rawLogView->isHidden()) m_rawLogView->setVisible(true);
+  m_contentSplitter->setSizes({leftW, rightW});
+  m_applyingDynamicSplit = false;
+}
+
+QString BuildDiagnosticsDockWidget::rawLogText() const {
+  return m_rawLogView ? m_rawLogView->toPlainText() : QString();
 }
 
 bool BuildDiagnosticsDockWidget::isBuildRunning() const {
@@ -215,6 +285,7 @@ void BuildDiagnosticsDockWidget::showStatusDiagnostic(const QString& statusText,
   }
   updateSummaryCounts();
   applyFilter();
+  applyDynamicSplitterProportions();
   if (m_statusLabel) m_statusLabel->setText(statusText);
   emit diagnosticsUpdated(m_allDiagnostics);
 }
@@ -258,6 +329,7 @@ void BuildDiagnosticsDockWidget::clearDiagnostics() {
   if (m_table) m_table->setRowCount(0);
   if (m_rawLogView) m_rawLogView->clear();
   updateSummaryCounts();
+  applyDynamicSplitterProportions();
   emit diagnosticsUpdated({});
 }
 
@@ -277,6 +349,7 @@ void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec&
     if (!spec.shellCommand.isEmpty()) m_rawLogView->appendPlainText(QStringLiteral("$ %1").arg(spec.shellCommand));
   }
   updateSummaryCounts();
+  applyDynamicSplitterProportions();
 
   auto* proc = new QProcess(this);
   m_process = proc;
@@ -325,6 +398,7 @@ void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {
   if (m_allDiagnostics.size() != prevCount) {
     updateSummaryCounts();
     applyFilter();
+    if (prevCount == 0 && !m_allDiagnostics.isEmpty()) applyDynamicSplitterProportions();
     emit diagnosticsUpdated(m_allDiagnostics);
   }
 }
@@ -343,6 +417,7 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
   updateRunningUiState(false);
   updateSummaryCounts();
   applyFilter();
+  applyDynamicSplitterProportions();
   emit diagnosticsUpdated(m_allDiagnostics);
 
   const bool ok = (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0);
@@ -396,6 +471,7 @@ void BuildDiagnosticsDockWidget::applyFilter() {
     auto* lineItem = new QTableWidgetItem(QString::number(d.line));
     lineItem->setData(Qt::UserRole, std::max(0, d.column - 1));
     auto* msgItem = new QTableWidgetItem(d.message);
+    msgItem->setToolTip(d.message);
     m_table->setItem(row, 0, sevItem);
     m_table->setItem(row, 1, fileItem);
     m_table->setItem(row, 2, lineItem);
@@ -409,12 +485,15 @@ void BuildDiagnosticsDockWidget::reloadStyle() {
   const QString codeStack = core::ThemeManager::codeFontCssStack();
   const QString uiPtStr = QString::number(core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
   const QString codePtStr = QString::number(core::ThemeManager::codeFont().pointSizeF(), 'g', 4);
+  if (m_rawLogView) m_rawLogView->setFont(core::ThemeManager::codeFont());
   setStyleSheet(QStringLiteral(
                     "QWidget#BuildDiagnosticsDock { background: %1; color: %2; font-family: %5; font-size: %7pt; }"
                     " QTableWidget#buildDiagnosticsTable { background: %1; color: %2; border: 1px solid %3; gridline-color: %3; font-family: %5; font-size: %7pt; }"
                     " QHeaderView::section { background: %4; color: %2; border: 1px solid %3; padding: 3px 6px; font-family: %5; font-size: %7pt; font-weight: 600; }"
-                    " QPlainTextEdit#buildRawLogView { background: %1; color: %2; border: 1px solid %3; font-family: %6; font-size: %8pt; }")
-                    .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, codeStack, uiPtStr, codePtStr));
+                    " QPlainTextEdit#buildRawLogView { background: %1; color: %2; border: 1px solid %3; font-family: %6; font-size: %8pt; }"
+                    " QSplitter#buildContentSplitter::handle { background: %3; }"
+                    " QSplitter#buildContentSplitter::handle:hover { background: %9; }")
+                    .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, codeStack, uiPtStr, codePtStr, pal.accentHex));
 }
 
 }  // namespace gridlock::ui

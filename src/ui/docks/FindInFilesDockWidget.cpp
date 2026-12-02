@@ -36,7 +36,7 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
   rootLayout->setSpacing(4);
 
   auto* controlsGrid = new QGridLayout();
-  controlsGrid->setContentsMargins(0, 0, 0, 0);
+  controlsGrid->setContentsMargins(6, 4, 6, 4);
   controlsGrid->setHorizontalSpacing(6);
   controlsGrid->setVerticalSpacing(4);
 
@@ -166,6 +166,16 @@ void FindInFilesDockWidget::focusInputs(bool focusReplace, const QString& seedQu
     target->setFocus(Qt::ShortcutFocusReason);
     target->selectAll();
   }
+}
+
+void FindInFilesDockWidget::searchWithOptions(const QString& query, bool caseSensitive,
+                                              bool wholeWord, bool regex, bool focusReplace) {
+  if (m_queryEdit) m_queryEdit->setText(query);
+  if (m_caseBtn) m_caseBtn->setChecked(caseSensitive);
+  if (m_wholeWordBtn) m_wholeWordBtn->setChecked(wholeWord);
+  if (m_regexBtn) m_regexBtn->setChecked(regex);
+  focusInputs(focusReplace);
+  if (!query.isEmpty()) runSearch();
 }
 
 void FindInFilesDockWidget::runSearch() {

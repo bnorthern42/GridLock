@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 
 #include <memory>
 
@@ -427,13 +428,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     m_isClosing = true;
     if (qApp) qApp->removeEventFilter(this);
     if (m_telemetryTimer) m_telemetryTimer->stop();
-    if (m_activeCompileProcess) {
-        if (m_activeCompileProcess->state() != QProcess::NotRunning) {
-            m_activeCompileProcess->kill();
-            m_activeCompileProcess->waitForFinished(250);
-        }
-        m_activeCompileProcess.clear();
-    }
+    if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->cancelBuild();
     for (auto* t : findChildren<QTimer*>()) if (t) t->stop();
     if (m_memView && m_memView->isPoppedOut()) m_memView->setPoppedOut(false);
     if (!m_activeWorkspaceDir.isEmpty()) {
@@ -661,6 +656,11 @@ void MainWindow::resetForTestReuse(int width, int height) {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
+    if (m_buildDiagnosticsDock) {
+        m_buildDiagnosticsDock->cancelBuild();
+        m_buildDiagnosticsDock->clearDiagnostics();
+        updateBuildTabTitle();
+    }
     if (m_differentialGrid) m_differentialGrid->clearWatches();
     if (m_variablesDockWidget) m_variablesDockWidget->clear();
     if (m_registerView) m_registerView->clearRegisters();

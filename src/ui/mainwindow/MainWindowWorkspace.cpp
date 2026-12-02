@@ -552,15 +552,7 @@ void MainWindow::setupDocks() {
             }
           });
 
-  m_buildDiagnosticsDock = new BuildDiagnosticsDockWidget(this);
-  auto* buildOutDock = new QDockWidget(QStringLiteral("BUILD OUTPUT"), this);
-  buildOutDock->setObjectName(QStringLiteral("BuildOutputDock"));
-  buildOutDock->setWidget(m_buildDiagnosticsDock);
-  buildOutDock->installEventFilter(this);
-  setupDockTitleBar(buildOutDock, QStringLiteral("BUILD OUTPUT"));
-  addDockWidget(Qt::BottomDockWidgetArea, buildOutDock);
-  buildOutDock->hide();
-  m_dockHomeSlots[buildOutDock] = {nullptr, -1, Qt::BottomDockWidgetArea};
+  m_buildDiagnosticsDock = new BuildDiagnosticsDockWidget(m_bottomTabs);
   m_buildDiagnosticsDock->setSelectedProfile(gridlock::core::ConfigManager::instance().loadProjectSettings().buildProfile);
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::profileSelected, this, [](const QString& prof) {
     auto& cfg = gridlock::core::ConfigManager::instance();
@@ -572,7 +564,11 @@ void MainWindow::setupDocks() {
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::rebuildActionRequested, this, &MainWindow::rebuildTargetWorkflow);
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::reconfigureActionRequested, this, &MainWindow::reconfigureTargetWorkflow);
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::cleanActionRequested, this, &MainWindow::cleanTargetWorkflow);
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticsUpdated, this, &MainWindow::pushBuildDiagnosticsToEditors);
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticsUpdated, this,
+          [this](const QVector<gridlock::core::CompilerDiagnostic>& diagnostics) {
+            pushBuildDiagnosticsToEditors(diagnostics);
+            updateBuildTabTitle();
+          });
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {
     loadSourceFile(path);
     if (auto* sv = sourceCodeView()) {
@@ -585,31 +581,27 @@ void MainWindow::setupDocks() {
     }
   });
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this, [this](bool ok, int, const gridlock::core::BuildCommandSpec& spec) {
+    updateBuildTabTitle();
     updateStatusTelemetry(m_currentSeekOrPc, ok ? QStringLiteral("BUILD SUCCEEDED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem))
                                                 : QStringLiteral("BUILD FAILED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem)));
   });
 
-  m_bottomTabs->addTab(m_terminalDock, "Terminal");
-  m_bottomTabs->addTab(m_gdbConsoleWidget, "GDB Console");
-  m_bottomTabs->addTab(m_memView, "Memory View");
-  m_bottomTabs->addTab(m_mpiDiagnosticsWidget, "MPI Diagnostics");
-  m_bottomTabs->addTab(m_spackManager, QStringLiteral("Package Manager"));
-  m_bottomTabs->addTab(m_expressionEvaluatorWidget, "Evaluator");
-  m_bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
-  m_findInFilesDock = new FindInFilesDockWidget(this);
-  auto* findDockHost = new QDockWidget(tr("Find in Files"), this);
-  findDockHost->setObjectName(QStringLiteral("FindInFilesDockHost"));
-  findDockHost->setWidget(m_findInFilesDock);
-  findDockHost->installEventFilter(this);
-  setupDockTitleBar(findDockHost, QStringLiteral("FIND IN FILES"));
-  addDockWidget(Qt::BottomDockWidgetArea, findDockHost);
-  findDockHost->hide();
-  m_dockHomeSlots[findDockHost] = {nullptr, -1, Qt::BottomDockWidgetArea};
+  m_findInFilesDock = new FindInFilesDockWidget(m_bottomTabs);
   connect(m_findInFilesDock, &FindInFilesDockWidget::navigateToMatchRequested, this,
           [this](const QString& absPath, int line, int col) { (void)openFileAtLine(absPath, line, col + 1); });
   connect(m_findInFilesDock, &FindInFilesDockWidget::filesModified, this, [this](const QStringList& paths) {
     if (m_editorTabManager) m_editorTabManager->syncFilesFromDisk(paths);
   });
+
+  m_bottomTabs->addTab(m_buildDiagnosticsDock, tr("Build"));
+  m_bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
+  m_bottomTabs->addTab(m_findInFilesDock, tr("Find in Files"));
+  m_bottomTabs->addTab(m_gdbConsoleWidget, "GDB Console");
+  m_bottomTabs->addTab(m_memView, "Memory View");
+  m_bottomTabs->addTab(m_expressionEvaluatorWidget, "Evaluator");
+  m_bottomTabs->addTab(m_mpiDiagnosticsWidget, "MPI Diagnostics");
+  m_bottomTabs->addTab(m_spackManager, QStringLiteral("Package Manager"));
+  m_bottomTabs->addTab(m_terminalDock, "Terminal");
   m_bottomTabs->addTab(m_referenceManualWidget, "Reference Manual");
   m_bottomTabs->setCurrentWidget(m_memView);
   connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int) {

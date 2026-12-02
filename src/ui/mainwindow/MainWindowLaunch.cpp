@@ -230,9 +230,8 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
     proc->setProcessEnvironment(env);
     proc->setProcessChannelMode(QProcess::MergedChannels);
 
-    selectBottomToolGroup(QStringLiteral("Debug"));
-    if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock")); po && m_bottomTabs) {
-        m_bottomTabs->setCurrentWidget(po);
+    if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) {
+        activateBottomTab(po);
     }
     syncProgramOutputForLaunch(ranks);
     if (m_programLaunchCommandEdit) {

@@ -46,6 +46,10 @@ class FindInFilesDockWidget : public QWidget {
   /** @brief Focuses the search query input (or replace input when @p focusReplace is true). */
   void focusInputs(bool focusReplace = false, const QString& seedQuery = QString());
 
+  /** @brief Applies query and match flags (`Aa`/`W`/`.*`), focuses inputs, and triggers search. */
+  void searchWithOptions(const QString& query, bool caseSensitive, bool wholeWord, bool regex,
+                         bool focusReplace = false);
+
   /** @brief Triggers a non-blocking workspace search using the current inputs and toggles. */
   void runSearch();
 

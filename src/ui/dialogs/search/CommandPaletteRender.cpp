@@ -267,7 +267,7 @@ void CommandPaletteDialog::reloadStyle() {
         "QToolButton[gl_scope_tab=\"true\"]:checked { "
         "  background-color: %3; color: %5; border: 1px solid %5; font-weight: 700; "
         "}"
-        "QToolButton#commandPaletteSizePresetBtn, QToolButton#commandPalettePreviewToggleBtn, QToolButton#commandPaletteCloseBtn { "
+        "QToolButton#commandPaletteSizePresetBtn, QToolButton#commandPalettePreviewToggleBtn, QToolButton#commandPaletteCloseBtn, QToolButton#paletteOpenInFindDockBtn { "
         "  background-color: %7; color: %4; border: 1px solid %10; border-radius: 4px; "
         "  height: %11px; min-height: %11px; max-height: %11px; "
         "  padding: 0px 9px; margin: 0px; font-size: 8.5pt; font-weight: 600; text-transform: none; "
@@ -275,8 +275,8 @@ void CommandPaletteDialog::reloadStyle() {
         "QToolButton#commandPalettePreviewToggleBtn:checked { "
         "  background-color: %3; color: %5; border: 1px solid %5; font-weight: 700; "
         "}"
-        "QToolButton#commandPaletteSizePresetBtn:hover, QToolButton#commandPalettePreviewToggleBtn:hover, QToolButton#commandPaletteCloseBtn:hover, "
-        "QToolButton#commandPaletteSizePresetBtn:focus, QToolButton#commandPalettePreviewToggleBtn:focus, QToolButton#commandPaletteCloseBtn:focus { "
+        "QToolButton#commandPaletteSizePresetBtn:hover, QToolButton#commandPalettePreviewToggleBtn:hover, QToolButton#commandPaletteCloseBtn:hover, QToolButton#paletteOpenInFindDockBtn:hover, "
+        "QToolButton#commandPaletteSizePresetBtn:focus, QToolButton#commandPalettePreviewToggleBtn:focus, QToolButton#commandPaletteCloseBtn:focus, QToolButton#paletteOpenInFindDockBtn:focus { "
         "  background-color: %8; border: 1px solid %5; color: %4; "
         "}"
         "QToolButton#commandPalettePreviewToggleBtn:checked:hover { "
@@ -328,7 +328,7 @@ void CommandPaletteDialog::updateScopeTabHeights() {
     if (m_countLabel) {
         m_countLabel->setFixedHeight(rightCtrlH);
     }
-    for (QToolButton* rightBtn : {m_sizePresetBtn, m_previewToggleBtn, m_closeBtn}) {
+    for (QToolButton* rightBtn : {m_sizePresetBtn, m_previewToggleBtn, m_closeBtn, m_openInFindDockBtn}) {
         if (!rightBtn) continue;
         const int h = std::max(rightCtrlH, rightBtn->fontMetrics().height() + 10);
         rightBtn->setFixedHeight(rightCtrlH);

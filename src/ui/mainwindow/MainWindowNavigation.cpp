@@ -177,41 +177,52 @@ void MainWindow::openPreferences() {
     dlg.exec();
 }
 
+/** @brief Lazily constructs the unified Command Palette / Search Everywhere dialog and wires its handoff signals. */
+void MainWindow::ensureCommandPaletteDialog() {
+    if (m_commandPaletteDialog) return;
+    m_commandPaletteDialog = new CommandPaletteDialog(this);
+    connect(m_commandPaletteDialog, &CommandPaletteDialog::openInFindInFilesRequested, this,
+            &MainWindow::openFindInFilesWithQuery);
+}
+
 /** @brief Opens the unified Command Palette / Search Everywhere dialog with an optional prefix. */
 void MainWindow::openCommandPalette(const QString& initialPrefix) {
-    if (!m_commandPaletteDialog) m_commandPaletteDialog = new CommandPaletteDialog(this);
+    ensureCommandPaletteDialog();
     m_commandPaletteDialog->populateFromMainWindow(this);
     m_commandPaletteDialog->openWithPrefix(initialPrefix);
 }
 
 /** @brief Opens Search Everywhere directly in the requested scope tab (`All`, `Files`, `Symbols`, `Text`, `Actions`, `Ranks`). */
 void MainWindow::openSearchEverywhere(int scope, const QString& initialQuery) {
-    if (!m_commandPaletteDialog) m_commandPaletteDialog = new CommandPaletteDialog(this);
+    ensureCommandPaletteDialog();
     m_commandPaletteDialog->populateFromMainWindow(this);
     m_commandPaletteDialog->openWithScope(static_cast<CommandPaletteDialog::Scope>(std::clamp(scope, 0, 5)), initialQuery);
 }
 
-/** @brief Opens and focuses the workspace Find in Files dock (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
+/** @brief Opens and focuses the workspace Find in Files tab inside BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
 void MainWindow::openFindInFilesDock(bool focusReplace) {
     if (!m_findInFilesDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
     m_findInFilesDock->setWorkspaceRoot(root);
-    if (auto* hostDock = qobject_cast<QDockWidget*>(m_findInFilesDock->parentWidget())) {
-        hostDock->show();
-        hostDock->raise();
-        syncDockHeaderVisibility();
-    } else if (m_bottomTabs) {
-        selectBottomToolGroup(QStringLiteral("Debug"));
-        m_bottomTabs->setCurrentWidget(m_findInFilesDock);
-        m_bottomTabs->show();
-    }
+    activateBottomTab(m_findInFilesDock);
     QString seed;
     if (auto* sv = sourceCodeView()) {
         const QString sel = sv->textCursor().selectedText();
         if (!sel.isEmpty() && !sel.contains(QChar(0x2029)) && !sel.contains(QLatin1Char('\n'))) seed = sel;
     }
     m_findInFilesDock->focusInputs(focusReplace, seed);
+}
+
+/** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
+void MainWindow::openFindInFilesWithQuery(const QString& query, bool caseSensitive, bool wholeWord,
+                                          bool regex, bool focusReplace) {
+    if (!m_findInFilesDock) return;
+    const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
+        m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+    m_findInFilesDock->setWorkspaceRoot(root);
+    activateBottomTab(m_findInFilesDock);
+    m_findInFilesDock->searchWithOptions(query, caseSensitive, wholeWord, regex, focusReplace);
 }
 
 /** @brief Opens and focuses the modeless Programmer's Calculator dialog. */

@@ -308,6 +308,8 @@ public:
     QString activeBottomToolGroup() const { return m_activeBottomToolGroup; }
     /** @brief Activates a bottom tool-window group, filtering visible tabs strictly to its linked views. */
     void selectBottomToolGroup(const QString& groupName);
+    /** @brief Expands the bottom console splitter if collapsed, activates @p page's rail group, and selects it. */
+    void activateBottomTab(QWidget* page);
     /** @brief Synchronizes the bottom tool rail button state with the specified tab index. */
     void syncBottomToolRailToTab(int tabIndex);
     /** @brief Propagates the active ThemeManager palette across all chrome toolbars, docks, and views. */
@@ -458,8 +460,11 @@ public slots:
     void openCommandPalette(const QString& initialPrefix = QStringLiteral(">"));
     /** @brief Opens JetBrains-style Search Everywhere in the requested scope (0 = All, 1 = Files, 4 = Actions). */
     void openSearchEverywhere(int scope = 0, const QString& initialQuery = QString());
-    /** @brief Opens and focuses the workspace Find in Files dock (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
+    /** @brief Opens and focuses the workspace Find in Files tab in BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
     void openFindInFilesDock(bool focusReplace = false);
+    /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
+    void openFindInFilesWithQuery(const QString& query, bool caseSensitive, bool wholeWord, bool regex,
+                                  bool focusReplace = false);
     /** @brief Opens Search Everywhere in Files mode (Ctrl+P). */
     void openQuickOpenPalette() { openCommandPalette(QString()); }
     /** @brief Opens or raises the floating Programmer's Calculator tool window (Ctrl+Alt+C). */
@@ -518,6 +523,8 @@ private:
     void bindConsoleAndWatchpointRoutes();
     void harmonizeBottomConsoleTabs();
     QString bottomToolGroupForTabIndex(int tabIndex) const;
+    void updateBuildTabTitle();
+    void ensureCommandPaletteDialog();
     void updateStatusTelemetry(const QString& pcOrSeek = QString(), const QString& targetState = QString());
     void refreshStatusBarMemoryTelemetry();
     void updateNavigationButtons();
@@ -649,7 +656,6 @@ private:
     QList<QMetaObject::Connection> m_pluginCoordConns;
     bool m_pluginSessionActive = false;
     RemoteTargetDialogState m_remoteDialogState;
-    QPointer<QProcess> m_activeCompileProcess;
     bool m_inSeek = false;
     QMap<uint64_t, QByteArray> m_savedInstBytes;
     QSet<int> m_patchedRanks;

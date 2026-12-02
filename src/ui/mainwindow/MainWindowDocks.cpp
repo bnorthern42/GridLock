@@ -11,7 +11,9 @@
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -507,9 +509,11 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (page == m_terminalDock) return QStringLiteral("Terminal");
   if (page == m_referenceManualWidget) return QStringLiteral("Docs");
   if (page == m_mpiDiagnosticsWidget || page == m_openMpInspectorWidget || page == m_spackManager) return QStringLiteral("MPI");
-  if (page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
+  if (page == m_buildDiagnosticsDock || page == m_findInFilesDock ||
+      page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
       (page && (page->objectName() == QStringLiteral("BuildDiagnosticsDock") ||
-                page->objectName() == QStringLiteral("FindInFilesDock")))) {
+                page->objectName() == QStringLiteral("FindInFilesDock") ||
+                page->objectName() == QStringLiteral("ProgramOutputDock")))) {
     return QStringLiteral("Debug");
   }
   const QString title = m_bottomTabs->tabText(tabIndex);
@@ -552,6 +556,44 @@ void MainWindow::selectBottomToolGroup(const QString& groupName) {
     m_bottomTabs->setCurrentIndex(firstTabInGroup);
   }
   m_syncingBottomToolGroup = false;
+}
+
+/**
+ * @brief Expands the bottom console panel if collapsed and selects @p page inside BottomConsoleTabs.
+ */
+void MainWindow::activateBottomTab(QWidget* page) {
+  if (!m_bottomTabs || !page) return;
+  const int idx = m_bottomTabs->indexOf(page);
+  if (idx < 0) return;
+  if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
+    bottomContainer->show();
+  }
+  if (auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+      mainVertSplitter && mainVertSplitter->count() >= 2) {
+    const QList<int> sizes = mainVertSplitter->sizes();
+    const int bottomH = sizes.value(1);
+    if (bottomH < 180) {
+      const int totalH = std::max(mainVertSplitter->height(), sizes.value(0) + bottomH);
+      const int targetBottom = std::max(260, totalH * 32 / 100);
+      const int targetTop = std::max(240, totalH - targetBottom);
+      mainVertSplitter->setSizes({targetTop, targetBottom});
+    }
+  }
+  const QString grp = bottomToolGroupForTabIndex(idx);
+  if (!grp.isEmpty()) selectBottomToolGroup(grp);
+  m_bottomTabs->setTabVisible(idx, true);
+  m_bottomTabs->setCurrentWidget(page);
+}
+
+/**
+ * @brief Updates the Build tab title inside BottomConsoleTabs with live error/warning count badge.
+ */
+void MainWindow::updateBuildTabTitle() {
+  if (!m_bottomTabs || !m_buildDiagnosticsDock) return;
+  const int idx = m_bottomTabs->indexOf(m_buildDiagnosticsDock);
+  if (idx < 0) return;
+  const int total = m_buildDiagnosticsDock->errorCount() + m_buildDiagnosticsDock->warningCount();
+  m_bottomTabs->setTabText(idx, total > 0 ? tr("Build (%1)").arg(total) : tr("Build"));
 }
 
 /**
