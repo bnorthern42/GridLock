@@ -368,6 +368,9 @@ private slots:
 
     /** @brief Verifies smart Enter auto-indent, bracket/quote auto-close + matching highlights, and clickable EditorBreadcrumbBar navigation. */
     void testEditorAutoIndentBracketCloseAndBreadcrumbNavigation();
+
+    /** @brief Verifies WorkstationProxyStyle vector PE_IndicatorMenuCheckMark rendering, clean QMenu::indicator QSS, and aligned dark/light #menuView items. */
+    void testCheckableMenuIndicatorsAndViewMenuUx();
 };
 
 namespace gridlock::tests {

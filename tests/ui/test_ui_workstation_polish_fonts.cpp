@@ -5,6 +5,7 @@
  */
 
 #include "test_ui.hpp"
+#include "ui/style/WorkstationProxyStyle.hpp"
 
 #include <cmath>
 
@@ -509,4 +510,146 @@ void TestMainWindowUI::testCallStackDockColumnsAndControlsFitNarrowRightSidebar(
   verifyControlsInsideBounds(QStringLiteral("Merged"));
 
   mw.hide();
+}
+
+void TestMainWindowUI::testCheckableMenuIndicatorsAndViewMenuUx() {
+  QTemporaryDir tempHome;
+  QVERIFY(tempHome.isValid());
+  const QByteArray prevXdg = qgetenv("XDG_CONFIG_HOME");
+  const QByteArray prevTestDir = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  qputenv("XDG_CONFIG_HOME", tempHome.path().toUtf8());
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", tempHome.path().toUtf8());
+  QStandardPaths::setTestModeEnabled(true);
+  auto restoreEnv = qScopeGuard([&]() {
+    if (prevXdg.isNull()) qunsetenv("XDG_CONFIG_HOME");
+    else qputenv("XDG_CONFIG_HOME", prevXdg);
+    if (prevTestDir.isNull()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestDir);
+  });
+
+  gridlock::ui::WorkstationProxyStyle::ensureInstalled();
+  QVERIFY(gridlock::ui::WorkstationProxyStyle::isInstalled());
+
+  auto& tm = gridlock::core::ThemeManager::instance();
+  const QString prevTheme = tm.activeThemeId();
+  auto restoreTheme = qScopeGuard([&]() { tm.applyTheme(prevTheme, false); });
+
+  QDir shotsDir(QStringLiteral("docs/screenshots"));
+  if (!shotsDir.exists()) shotsDir.setPath(QStringLiteral("../docs/screenshots"));
+  QVERIFY(shotsDir.exists());
+
+  auto relativeLuminance = [](const QColor& c) -> double {
+    auto lin = [](double v) -> double {
+      return (v <= 0.03928) ? (v / 12.92) : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+  };
+  auto contrastRatio = [&](const QColor& a, const QColor& b) -> double {
+    const double l1 = relativeLuminance(a);
+    const double l2 = relativeLuminance(b);
+    return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+  };
+
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1600, 960);
+  auto* viewMenu = mw.findChild<QMenu*>(QStringLiteral("menuView"));
+  QVERIFY2(viewMenu, "Missing #menuView on MainWindow");
+
+  auto* toolbarsMenu = viewMenu->findChild<QMenu*>(QStringLiteral("menuViewToolbars"));
+  QVERIFY2(toolbarsMenu, "Missing #menuViewToolbars submenu inside #menuView");
+  QVERIFY(!toolbarsMenu->actions().isEmpty());
+
+  const auto checkTheme = [&](const QString& themeId, const QString& shotName) {
+    tm.applyTheme(themeId, false);
+    mw.propagateThemeToAllWidgets();
+    QApplication::processEvents();
+
+    const QString qss = qApp->styleSheet();
+    // Ensure no qt_material SVG/url(...) image rule remains for QMenu::indicator so WorkstationProxyStyle paints PE_IndicatorMenuCheckMark.
+    const QRegularExpression menuIndRe(QStringLiteral("QMenu::indicator[^{]*\\{[^}]*\\}"));
+    auto it = menuIndRe.globalMatch(qss);
+    while (it.hasNext()) {
+      const QString block = it.next().captured(0);
+      QVERIFY2(!block.contains(QStringLiteral("image:"), Qt::CaseInsensitive) &&
+                   !block.contains(QStringLiteral("url("), Qt::CaseInsensitive),
+               qPrintable(QStringLiteral("[%1] Broken qt_material url() in QMenu::indicator: %2").arg(themeId, block)));
+    }
+
+    // Verify PE_IndicatorMenuCheckMark paints distinct checked/unchecked/exclusive vector indicators.
+    auto renderIndicator = [&](bool checked, bool exclusive) {
+      QImage img(24, 24, QImage::Format_ARGB32_Premultiplied);
+      img.fill(Qt::transparent);
+      QPainter p(&img);
+      QStyleOptionMenuItem opt;
+      opt.rect = QRect(2, 2, 19, 19);
+      opt.state = QStyle::State_Enabled | (checked ? QStyle::State_On : QStyle::State_Off);
+      opt.checkType = exclusive ? QStyleOptionMenuItem::Exclusive : QStyleOptionMenuItem::NonExclusive;
+      opt.checked = checked;
+      qApp->style()->drawPrimitive(QStyle::PE_IndicatorMenuCheckMark, &opt, &p, viewMenu);
+      p.end();
+      return img;
+    };
+
+    const QImage uncheckedImg = renderIndicator(false, false);
+    const QImage checkedImg = renderIndicator(true, false);
+    const QImage exclusiveCheckedImg = renderIndicator(true, true);
+    QVERIFY2(uncheckedImg != checkedImg,
+             qPrintable(QStringLiteral("[%1] Checked and unchecked PE_IndicatorMenuCheckMark look identical").arg(themeId)));
+    QVERIFY2(checkedImg != exclusiveCheckedImg,
+             qPrintable(QStringLiteral("[%1] Exclusive radio and non-exclusive checkbox menu indicators look identical").arg(themeId)));
+
+    // Verify CT_MenuItem reserves clearance for indicator + label + shortcut.
+    QStyleOptionMenuItem itemOpt;
+    itemOpt.initFrom(viewMenu);
+    itemOpt.menuHasCheckableItems = true;
+    itemOpt.checkType = QStyleOptionMenuItem::NonExclusive;
+    itemOpt.checked = true;
+    itemOpt.text = QStringLiteral("Toggle Disassembly Split\tCtrl+Alt+D");
+    const QSize itemSz = qApp->style()->sizeFromContents(
+        QStyle::CT_MenuItem, &itemOpt, QSize(180, 22), viewMenu);
+    const int labelW = viewMenu->fontMetrics().horizontalAdvance(QStringLiteral("Toggle Disassembly Split"));
+    const int scW = viewMenu->fontMetrics().horizontalAdvance(QStringLiteral("Ctrl+Alt+D"));
+    QVERIFY2(itemSz.width() >= labelW + scW + 44,
+             qPrintable(QStringLiteral("[%1] CT_MenuItem too narrow (%2 < %3)").arg(themeId).arg(itemSz.width()).arg(labelW + scW + 44)));
+
+    // Ensure at least one checkable item is checked so we verify checked vector indicator rendering.
+    if (auto* disasmAct = mw.findChild<QAction*>(QStringLiteral("view.toggle_disassembly_split"))) {
+      disasmAct->setChecked(true);
+    }
+
+    // Render #menuView and verify geometry + non-empty screenshot.
+    viewMenu->ensurePolished();
+    viewMenu->adjustSize();
+    const QSize menuSz = viewMenu->sizeHint().expandedTo(QSize(240, 120));
+    viewMenu->resize(menuSz);
+    viewMenu->show();
+    QApplication::processEvents();
+
+    int checkableCount = 0;
+    for (QAction* act : viewMenu->actions()) {
+      if (!act || act->isSeparator()) continue;
+      const QRect ag = viewMenu->actionGeometry(act);
+      QVERIFY2(ag.width() >= 180 && ag.height() >= 20,
+               qPrintable(QStringLiteral("[%1] View menu action '%2' clipped: %3x%4")
+                              .arg(themeId, act->text())
+                              .arg(ag.width())
+                              .arg(ag.height())));
+      if (act->isCheckable()) ++checkableCount;
+    }
+    QVERIFY2(checkableCount >= 2, "Expected checkable actions in #menuView");
+
+    const QPixmap shot = viewMenu->grab();
+    QVERIFY(!shot.isNull() && shot.width() >= 180 && shot.height() >= 100);
+    QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
+        shot.toImage(), shotsDir.absolutePath(), shotName, tempHome.path()));
+
+    const auto pal = gridlock::core::ThemeManager::paletteForTheme(themeId);
+    QVERIFY2(contrastRatio(QColor(pal.textHex), QColor(pal.surfaceHex)) >= 4.5,
+             qPrintable(QStringLiteral("[%1] Menu text/surface contrast below 4.5:1").arg(themeId)));
+
+    viewMenu->hide();
+  };
+
+  checkTheme(QStringLiteral("gridlock_slate"), QStringLiteral("view_menu_dark.png"));
+  checkTheme(QStringLiteral("daylight_light"), QStringLiteral("view_menu_light.png"));
+  gridlock::tests::releaseSharedMainWindow();
 }

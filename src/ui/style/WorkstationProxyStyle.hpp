@@ -44,6 +44,11 @@ class WorkstationProxyStyle : public QProxyStyle {
                      const QStyleOption *option,
                      QPainter *painter,
                      const QWidget *widget = nullptr) const override;
+
+  QSize sizeFromContents(ContentsType type,
+                         const QStyleOption *option,
+                         const QSize &size,
+                         const QWidget *widget = nullptr) const override;
 };
 
 }  // namespace gridlock::ui

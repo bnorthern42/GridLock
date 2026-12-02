@@ -393,7 +393,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QMenuBar::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; padding: 4px 8px; margin: 0px; text-decoration: none; }\n"
                    "QMenuBar::item:selected, QMenuBar::item:pressed { background-color: %10; color: %6; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
                    "QMenu { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; margin-top: 1px; }\n"
-                   "QMenu::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; height: 22px; padding: 4px 14px; margin: 1px 0px; text-decoration: none; }\n"
+                   "QMenu::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; height: 22px; padding: 4px 24px 4px 10px; margin: 1px 0px; text-decoration: none; }\n"
                    "QMenu::item:selected { background-color: %12; color: %13; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
                    "QMenu::item:disabled { color: %14; background-color: transparent; border: none; border-bottom: none; text-decoration: none; }\n"
                    "QMenu::separator { height: 1px; background-color: %5; margin: 4px 8px; }\n"
@@ -447,7 +447,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
         QStringLiteral("QGroupBox::indicator\\s*\\{[^}]*\\}"));
     sanitizedBase.remove(kStripGroupIndicatorSizeRe);
     static const QRegularExpression kStripSvgIndicatorBlocksRe(
-        QStringLiteral("(?:QCheckBox|QRadioButton|QGroupBox|QTableView|QListView)::indicator[^{]*\\{[^}]*\\}"));
+        QStringLiteral("(?:QMenu|QCheckBox|QRadioButton|QGroupBox|QTableView|QListView)::indicator[^{]*\\{[^}]*\\}"));
     sanitizedBase.remove(kStripSvgIndicatorBlocksRe);
     return sanitizedBase + overlay;
 }

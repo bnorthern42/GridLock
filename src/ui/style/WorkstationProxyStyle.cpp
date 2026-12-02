@@ -250,6 +250,19 @@ void WorkstationProxyStyle::drawPrimitive(PrimitiveElement element,
     case PE_IndicatorRadioButton:
       drawRadioVectorIndicator(option, painter, widget);
       return;
+    case PE_IndicatorMenuCheckMark: {
+      const auto *menuOpt = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+      QStyleOption normalizedOpt = *option;
+      if (menuOpt && menuOpt->checked) {
+        normalizedOpt.state |= QStyle::State_On;
+      }
+      if (menuOpt && menuOpt->checkType == QStyleOptionMenuItem::Exclusive) {
+        drawRadioVectorIndicator(&normalizedOpt, painter, widget);
+      } else {
+        drawCheckBoxVectorIndicator(&normalizedOpt, painter, widget);
+      }
+      return;
+    }
     case PE_FrameFocusRect:
       if (qobject_cast<const QCheckBox *>(widget) || qobject_cast<const QRadioButton *>(widget)) {
         return;
@@ -259,6 +272,33 @@ void WorkstationProxyStyle::drawPrimitive(PrimitiveElement element,
       break;
   }
   QProxyStyle::drawPrimitive(element, option, painter, widget);
+}
+
+QSize WorkstationProxyStyle::sizeFromContents(ContentsType type,
+                                              const QStyleOption *option,
+                                              const QSize &size,
+                                              const QWidget *widget) const {
+  QSize result = QProxyStyle::sizeFromContents(type, option, size, widget);
+  if (type == CT_MenuItem) {
+    if (const auto *menuOpt = qstyleoption_cast<const QStyleOptionMenuItem *>(option)) {
+      if (menuOpt->menuItemType != QStyleOptionMenuItem::Separator) {
+        const QFontMetrics fm = widget ? widget->fontMetrics() : menuOpt->fontMetrics;
+        const QString rawText = menuOpt->text;
+        const int tabIdx = rawText.indexOf(QLatin1Char('\t'));
+        QString labelText = (tabIdx >= 0) ? rawText.left(tabIdx) : rawText;
+        labelText.remove(QLatin1Char('&'));
+        const QString shortcutText = (tabIdx >= 0) ? rawText.mid(tabIdx + 1) : QString();
+
+        const int leftPad = std::max(kIndicatorBoxExtent + 16, menuOpt->maxIconWidth + 12);
+        const int labelW = fm.horizontalAdvance(labelText);
+        const int shortcutW = shortcutText.isEmpty() ? 0 : (24 + fm.horizontalAdvance(shortcutText));
+        const int rightPad = (menuOpt->menuItemType == QStyleOptionMenuItem::SubMenu) ? 24 : 18;
+        result.setWidth(std::max(result.width(), leftPad + labelW + shortcutW + rightPad));
+        result.setHeight(std::max(result.height(), 24));
+      }
+    }
+  }
+  return result;
 }
 
 }  // namespace gridlock::ui
