@@ -40,6 +40,7 @@ class PluginManager;
 namespace gridlock::ui {
 
 class BuildDiagnosticsDockWidget;
+class FindInFilesDockWidget;
 class PluginReportDockWidget;
 
 /**
@@ -457,6 +458,8 @@ public slots:
     void openCommandPalette(const QString& initialPrefix = QStringLiteral(">"));
     /** @brief Opens JetBrains-style Search Everywhere in the requested scope (0 = All, 1 = Files, 4 = Actions). */
     void openSearchEverywhere(int scope = 0, const QString& initialQuery = QString());
+    /** @brief Opens and focuses the workspace Find in Files dock (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
+    void openFindInFilesDock(bool focusReplace = false);
     /** @brief Opens Search Everywhere in Files mode (Ctrl+P). */
     void openQuickOpenPalette() { openCommandPalette(QString()); }
     /** @brief Opens or raises the floating Programmer's Calculator tool window (Ctrl+Alt+C). */
@@ -537,6 +540,7 @@ private:
     ReferenceManualWidget* m_referenceManualWidget = nullptr; DifferentialGrid* m_differentialGrid = nullptr;
     ProjectExplorerWidget* m_projectExplorerWidget = nullptr; TerminalDockWidget* m_terminalDock = nullptr;
     BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
+    FindInFilesDockWidget* m_findInFilesDock = nullptr;
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; RegisterView* m_registerView = nullptr;
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;

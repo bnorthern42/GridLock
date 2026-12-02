@@ -87,6 +87,7 @@ core_src_files = [
   'src/core/binary/ElfBinaryParser.cpp',
   'src/core/utils/SearchEverywhereEngine.cpp',
   'src/core/utils/SourceCodeFoldEngine.cpp',
+  'src/core/utils/WorkspaceReplaceEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/project/BuildProfileManager.cpp',
@@ -243,7 +244,7 @@ ui_src_files = [
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/mpi/DifferentialGrid.cpp',
   'src/ui/widgets/mpi/MpiNetworkLogWidget.cpp', 'src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp',
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp',
@@ -277,7 +278,7 @@ ui_moc_headers = [
   'src/ui/widgets/ExpressionEvaluatorWidget.hpp', 'src/ui/widgets/explorer/InlineFindBar.hpp',
   'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
@@ -406,6 +407,7 @@ gridlock_ui_tests = executable('gridlock_ui_tests',
     'tests/ui/test_ui_terminal_tabs.cpp', 'tests/ui/test_ui_code_folding.cpp',
     'tests/ui/test_ui_launch_configs.cpp', 'tests/ui/test_ui_build_diagnostics.cpp',
     'tests/ui/test_ui_workstation_polish.cpp', 'tests/ui/test_ui_workstation_polish_fonts.cpp',
+    'tests/ui/test_ui_find_replace.cpp',
   ],
   qt6.compile_moc(headers : ['tests/ui/test_ui.hpp'], dependencies : qt6_dep),
   compiled_resources,
@@ -592,6 +594,14 @@ gridlock_code_folding_tests = executable('gridlock_code_folding_tests',
   build_by_default : false,
 )
 test('code_folding_tests', gridlock_code_folding_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_workspace_replace_tests = executable('gridlock_workspace_replace_tests',
+  ['tests/core/test_workspace_replace.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_workspace_replace.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('workspace_replace_tests', gridlock_workspace_replace_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_launch_config_tests = executable('gridlock_launch_config_tests',
   ['tests/core/test_launch_config.cpp'],

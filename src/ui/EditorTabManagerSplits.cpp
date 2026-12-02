@@ -524,4 +524,46 @@ void EditorTabManager::showTabBarContextMenu(QTabWidget* tabWidget, const QPoint
     menu.exec(bar->mapToGlobal(pos));
 }
 
+void EditorTabManager::syncFilesFromDisk(const QStringList& filePaths) {
+    for (const QString& rawPath : filePaths) {
+        if (rawPath.trimmed().isEmpty()) continue;
+        const QList<SourceCodeView*> views = viewsForFile(rawPath);
+        if (views.isEmpty()) continue;
+        QFile file(rawPath);
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+        QString updatedText = QString::fromUtf8(file.readAll());
+        updatedText.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        file.close();
+
+        for (SourceCodeView* sv : views) {
+            if (!sv || !sv->document()) continue;
+            if (sv->toPlainText() == updatedText) {
+                sv->document()->setModified(false);
+                updateTabTitleForView(sv);
+                continue;
+            }
+            const QTextCursor prevCur = sv->textCursor();
+            const int prevBlock = prevCur.blockNumber();
+            const int prevCol = prevCur.positionInBlock();
+
+            QTextCursor editCur(sv->document());
+            editCur.beginEditBlock();
+            editCur.select(QTextCursor::Document);
+            editCur.insertText(updatedText);
+            editCur.endEditBlock();
+            sv->document()->setModified(false);
+
+            const int clampedBlock = std::clamp(prevBlock, 0, std::max(0, sv->document()->blockCount() - 1));
+            QTextBlock blk = sv->document()->findBlockByNumber(clampedBlock);
+            if (blk.isValid()) {
+                QTextCursor restored(blk);
+                restored.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor,
+                                      std::clamp(prevCol, 0, blk.length() - 1));
+                sv->setTextCursor(restored);
+            }
+            updateTabTitleForView(sv);
+        }
+    }
+}
+
 }  // namespace gridlock::ui

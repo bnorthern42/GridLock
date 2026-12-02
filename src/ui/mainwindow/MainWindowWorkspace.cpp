@@ -22,6 +22,7 @@
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
+#include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/PluginReportDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/TerminalSessionContainer.hpp"
@@ -595,6 +596,20 @@ void MainWindow::setupDocks() {
   m_bottomTabs->addTab(m_spackManager, QStringLiteral("Package Manager"));
   m_bottomTabs->addTab(m_expressionEvaluatorWidget, "Evaluator");
   m_bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
+  m_findInFilesDock = new FindInFilesDockWidget(this);
+  auto* findDockHost = new QDockWidget(tr("Find in Files"), this);
+  findDockHost->setObjectName(QStringLiteral("FindInFilesDockHost"));
+  findDockHost->setWidget(m_findInFilesDock);
+  findDockHost->installEventFilter(this);
+  setupDockTitleBar(findDockHost, QStringLiteral("FIND IN FILES"));
+  addDockWidget(Qt::BottomDockWidgetArea, findDockHost);
+  findDockHost->hide();
+  m_dockHomeSlots[findDockHost] = {nullptr, -1, Qt::BottomDockWidgetArea};
+  connect(m_findInFilesDock, &FindInFilesDockWidget::navigateToMatchRequested, this,
+          [this](const QString& absPath, int line, int col) { (void)openFileAtLine(absPath, line, col + 1); });
+  connect(m_findInFilesDock, &FindInFilesDockWidget::filesModified, this, [this](const QStringList& paths) {
+    if (m_editorTabManager) m_editorTabManager->syncFilesFromDisk(paths);
+  });
   m_bottomTabs->addTab(m_referenceManualWidget, "Reference Manual");
   m_bottomTabs->setCurrentWidget(m_memView);
   connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int) {

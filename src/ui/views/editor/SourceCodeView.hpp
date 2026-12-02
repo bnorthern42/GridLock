@@ -52,6 +52,8 @@ public:
 
     /** @brief Opens and focuses the compact inline search bar (`Ctrl+F`) inside this editor. */
     void openFindBar();
+    /** @brief Opens and focuses the compact inline search/replace bar (`Ctrl+H`) inside this editor. */
+    void openReplaceBar();
     /** @brief Closes the inline search bar (`Esc`) and restores focus to this editor. */
     void closeFindBar();
     /** @brief Returns the inline search bar widget owned by this editor. */

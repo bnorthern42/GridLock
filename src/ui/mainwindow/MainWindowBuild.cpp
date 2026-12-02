@@ -15,6 +15,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
+#include "../docks/FindInFilesDockWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/plugins/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
@@ -458,6 +459,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (m_differentialGrid) m_differentialGrid->clearWatches();
     if (m_editorTabManager && (m_currentFile.isEmpty() || !m_currentFile.startsWith(resolvedDir + QLatin1Char('/')))) { m_editorTabManager->clearAllTabs(); m_currentFile.clear(); }
     m_activeWorkspaceDir = resolvedDir; m_activeSessionFilePath = QDir(resolvedDir).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    if (m_findInFilesDock) m_findInFilesDock->setWorkspaceRoot(resolvedDir);
     gridlock::core::ClangdLspClient::instance().setWorkspaceRoot(resolvedDir);
     if (m_projectExplorerWidget && (m_projectExplorerWidget->rootPath() != resolvedDir || m_projectExplorerWidget->isSymbolsMode() || m_projectExplorerWidget->isStringsMode()))
         m_projectExplorerWidget->setRootPath(resolvedDir);

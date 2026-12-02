@@ -18,6 +18,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTextEdit>
+#include <QToolButton>
 #include <QVector>
 #include <QWidget>
 
@@ -52,6 +53,17 @@ public:
     void openAndFocus();
 
     /**
+     * @brief Shows the find bar with the collapsible Replace row expanded and focuses Replace/Find.
+     */
+    void openReplaceAndFocus();
+
+    /** @brief Shows or hides the collapsible Replace row and updates bar geometry. */
+    void setReplaceVisible(bool visible);
+
+    /** @brief Returns true when the collapsible Replace row is currently visible. */
+    bool isReplaceVisible() const;
+
+    /**
      * @brief Hides the find bar, clears match highlights, and restores keyboard focus to the host editor.
      */
     void closeBar();
@@ -80,6 +92,24 @@ public:
     /** @brief Enables or disables case-sensitive matching and recomputes matches. */
     void setCaseSensitive(bool enabled);
 
+    /** @brief Returns whether whole-word matching (`\b`) is enabled. */
+    bool isWholeWord() const;
+
+    /** @brief Enables or disables whole-word matching and recomputes matches. */
+    void setWholeWord(bool enabled);
+
+    /** @brief Returns whether regular-expression matching (`.*`) is enabled. */
+    bool isRegex() const;
+
+    /** @brief Enables or disables regular-expression matching and recomputes matches. */
+    void setRegex(bool enabled);
+
+    /** @brief Replaces the active match with `m_replaceEdit->text()` and advances to the next match. */
+    bool replaceCurrent();
+
+    /** @brief Replaces all matches in the host document inside a single undoable edit block. */
+    int replaceAll();
+
     /** @brief Returns the total number of matches in the host document for the current query. */
     int matchCount() const { return static_cast<int>(m_matches.size()); }
 
@@ -97,6 +127,15 @@ public:
 
     /** @brief Returns the `"Case Sensitive"` checkbox (`#inlineFindCaseCheck`). */
     QCheckBox* caseSensitiveCheckBox() const { return m_caseCheck; }
+
+    /** @brief Returns the `"Whole Word"` pill button (`#inlineFindWholeWordBtn`). */
+    QToolButton* wholeWordButton() const { return m_wholeWordBtn; }
+
+    /** @brief Returns the `"Regex"` pill button (`#inlineFindRegexBtn`). */
+    QToolButton* regexButton() const { return m_regexBtn; }
+
+    /** @brief Returns the replacement input `QLineEdit` (`#inlineReplaceEdit`). */
+    QLineEdit* replaceEdit() const { return m_replaceEdit; }
 
     /** @brief Returns `ExtraSelection` highlights for all matches and the active match. */
     QList<QTextEdit::ExtraSelection> matchSelections() const;
@@ -125,15 +164,23 @@ private:
     void updateMatchLabel();
 
     QPlainTextEdit* m_editor = nullptr;
+    QToolButton* m_toggleReplaceBtn = nullptr;
     QLineEdit* m_findEdit = nullptr;
     QLabel* m_matchLabel = nullptr;
     QPushButton* m_prevBtn = nullptr;
     QPushButton* m_nextBtn = nullptr;
     QCheckBox* m_caseCheck = nullptr;
+    QToolButton* m_wholeWordBtn = nullptr;
+    QToolButton* m_regexBtn = nullptr;
     QPushButton* m_closeBtn = nullptr;
+    QWidget* m_replaceRow = nullptr;
+    QLineEdit* m_replaceEdit = nullptr;
+    QPushButton* m_replaceOneBtn = nullptr;
+    QPushButton* m_replaceAllBtn = nullptr;
     QVector<QPair<int, int>> m_matches;
     int m_activeMatchIndex = -1;
     bool m_externalSelectionSync = false;
+    bool m_invalidRegex = false;
 };
 
 }  // namespace gridlock::ui

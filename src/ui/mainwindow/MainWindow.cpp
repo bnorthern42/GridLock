@@ -734,6 +734,8 @@ void MainWindow::bindShortcutManagerHooks() {
             }
         }
     };
+    hooks.findInFiles = [self]() { if (self) self->openFindInFilesDock(false); };
+    hooks.replaceInFiles = [self]() { if (self) self->openFindInFilesDock(true); };
     hooks.foldBlock = [self]() {
         if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldBlockAtLine(sv->getCurrentLineNumber());
     };

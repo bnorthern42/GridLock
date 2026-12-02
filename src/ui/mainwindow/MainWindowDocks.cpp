@@ -508,7 +508,8 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (page == m_referenceManualWidget) return QStringLiteral("Docs");
   if (page == m_mpiDiagnosticsWidget || page == m_openMpInspectorWidget || page == m_spackManager) return QStringLiteral("MPI");
   if (page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
-      (page && page->objectName() == QStringLiteral("BuildDiagnosticsDock"))) {
+      (page && (page->objectName() == QStringLiteral("BuildDiagnosticsDock") ||
+                page->objectName() == QStringLiteral("FindInFilesDock")))) {
     return QStringLiteral("Debug");
   }
   const QString title = m_bottomTabs->tabText(tabIndex);

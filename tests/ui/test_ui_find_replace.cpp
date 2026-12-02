@@ -1,0 +1,205 @@
+/**
+ * @file test_ui_find_replace.cpp
+ * @brief Headless QTest coverage for InlineFindBar Replace + Whole Word/Regex toggles and FindInFilesDockWidget.
+ */
+
+#include "test_ui.hpp"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QDir>
+#include <QDockWidget>
+#include <QFile>
+#include <QFontInfo>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QStandardPaths>
+#include <QTabWidget>
+#include <QTemporaryDir>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QtTest/QtTest>
+
+#include "core/managers/ConfigManager.hpp"
+#include "core/managers/ShortcutManager.hpp"
+#include "core/managers/ThemeManager.hpp"
+#include "ui/EditorTabManager.hpp"
+#include "ui/docks/FindInFilesDockWidget.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/explorer/InlineFindBar.hpp"
+
+void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
+  QTemporaryDir cfgDir;
+  QTemporaryDir wsDir;
+  QVERIFY(cfgDir.isValid() && wsDir.isValid());
+
+  const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  const QString prevWorkspace = gridlock::core::ConfigManager::instance().workspacePath();
+  const bool prevTestMode = QStandardPaths::isTestModeEnabled();
+  struct EnvGuard {
+    QByteArray cfg;
+    QString ws;
+    bool testMode;
+    ~EnvGuard() {
+      if (cfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfg);
+      QStandardPaths::setTestModeEnabled(testMode);
+      gridlock::core::ConfigManager::instance().setWorkspace(ws);
+      gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+    }
+  } envGuard{prevCfg, prevWorkspace, prevTestMode};
+
+  QStandardPaths::setTestModeEnabled(true);
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+  gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+
+  const QString fileA = wsDir.filePath(QStringLiteral("src/alpha.cpp"));
+  const QString fileB = wsDir.filePath(QStringLiteral("src/beta.cpp"));
+  const QString excludedFile = wsDir.filePath(QStringLiteral("build/ignored.cpp"));
+  QVERIFY(QDir().mkpath(wsDir.filePath(QStringLiteral("src"))));
+  QVERIFY(QDir().mkpath(wsDir.filePath(QStringLiteral("build"))));
+  {
+    QFile fa(fileA);
+    QVERIFY(fa.open(QIODevice::WriteOnly | QIODevice::Text));
+    fa.write("int foo = 1;\nint foobar = 2;\nint foo_next = foo + 3;\n");
+  }
+  {
+    QFile fb(fileB);
+    QVERIFY(fb.open(QIODevice::WriteOnly | QIODevice::Text));
+    fb.write("int foo = 10;\nint other = foo * 2;\n");
+  }
+  {
+    QFile fe(excludedFile);
+    QVERIFY(fe.open(QIODevice::WriteOnly | QIODevice::Text));
+    fe.write("int foo = 999;\n");
+  }
+
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+  mw.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&mw));
+  QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
+  mw.loadSourceFile(fileA);
+  QApplication::processEvents();
+
+  auto* tabMgr = mw.editorTabManager();
+  QVERIFY(tabMgr != nullptr);
+  auto* sv = tabMgr->currentSourceCodeView();
+  QVERIFY(sv != nullptr);
+  auto* findBar = sv->findBar();
+  QVERIFY(findBar != nullptr);
+
+  // 1. InlineFindBar Whole Word (W), Regex (.*), and Replace row (Ctrl+H) with single-undo Replace All.
+  sv->setFocus();
+  QTest::keyClick(sv, Qt::Key_H, Qt::ControlModifier);
+  QApplication::processEvents();
+  QVERIFY(findBar->isVisible() && findBar->isReplaceVisible());
+
+  auto* wholeWordBtn = findBar->findChild<QToolButton*>(QStringLiteral("inlineFindWholeWordBtn"));
+  auto* regexBtn = findBar->findChild<QToolButton*>(QStringLiteral("inlineFindRegexBtn"));
+  auto* replaceEdit = findBar->findChild<QLineEdit*>(QStringLiteral("inlineReplaceEdit"));
+  auto* replaceBtn = findBar->findChild<QPushButton*>(QStringLiteral("inlineReplaceOneBtn"));
+  auto* replaceAllBtn = findBar->findChild<QPushButton*>(QStringLiteral("inlineReplaceAllBtn"));
+  QVERIFY(wholeWordBtn && regexBtn && replaceEdit && replaceBtn && replaceAllBtn);
+
+  findBar->setSearchText(QStringLiteral("foo"));
+  wholeWordBtn->setChecked(true);
+  QApplication::processEvents();
+  // Whole word "foo" matches line 1 ("foo") and line 3 ("foo"), NOT "foobar" or "foo_next".
+  QCOMPARE(findBar->matchCount(), 2);
+
+  replaceEdit->setText(QStringLiteral("baz"));
+  replaceBtn->click();
+  QApplication::processEvents();
+  QVERIFY(sv->toPlainText().contains(QStringLiteral("int baz = 1;")));
+  QVERIFY(sv->toPlainText().contains(QStringLiteral("int foobar = 2;")));
+  QCOMPARE(findBar->matchCount(), 1);
+
+  wholeWordBtn->setChecked(false);
+  regexBtn->setChecked(true);
+  findBar->setSearchText(QStringLiteral("baz|foobar"));
+  replaceEdit->setText(QStringLiteral("item"));
+  QApplication::processEvents();
+  QCOMPARE(findBar->matchCount(), 2);
+  replaceAllBtn->click();
+  QApplication::processEvents();
+  QVERIFY(sv->toPlainText().contains(QStringLiteral("int item = 1;")));
+  QVERIFY(sv->toPlainText().contains(QStringLiteral("int item = 2;")));
+
+  // Single undo restores both Replace All edits at once.
+  sv->undo();
+  QApplication::processEvents();
+  QVERIFY(sv->toPlainText().contains(QStringLiteral("int baz = 1;")));
+  QVERIFY(sv->toPlainText().contains(QStringLiteral("int foobar = 2;")));
+  // Revert fileA cleanly so workspace search sees original contents.
+  sv->undo();
+  QApplication::processEvents();
+  QVERIFY(tabMgr->saveAllModifiedTabs() >= 0);
+  findBar->closeBar();
+
+  // 2. FindInFilesDockWidget (Ctrl+Shift+F / Ctrl+Shift+H), checked-match replacement, & open-buffer sync.
+  QCOMPARE(gridlock::core::ShortcutManager::instance().shortcutForAction(QStringLiteral("edit.find_in_files")),
+           QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
+  QCOMPARE(gridlock::core::ShortcutManager::instance().shortcutForAction(QStringLiteral("edit.replace_in_files")),
+           QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
+
+  QTest::keyClick(&mw, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+  QApplication::processEvents();
+
+  auto* findDock = mw.findChild<gridlock::ui::FindInFilesDockWidget*>(QStringLiteral("FindInFilesDock"));
+  QVERIFY(findDock != nullptr && findDock->isVisible());
+
+  auto* queryEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesQueryEdit"));
+  auto* replEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesReplaceEdit"));
+  auto* incEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesIncludeEdit"));
+  auto* excEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesExcludeEdit"));
+  auto* wwBtn = findDock->findChild<QToolButton*>(QStringLiteral("findInFilesWholeWordBtn"));
+  auto* findBtn = findDock->findChild<QPushButton*>(QStringLiteral("findInFilesSearchBtn"));
+  auto* repCheckedBtn = findDock->findChild<QPushButton*>(QStringLiteral("findInFilesReplaceCheckedBtn"));
+  auto* tree = findDock->findChild<QTreeWidget*>(QStringLiteral("findInFilesResultsTree"));
+  QVERIFY(queryEdit && replEdit && incEdit && excEdit && wwBtn && findBtn && repCheckedBtn && tree);
+
+  // Verify unified typography: tree chrome uses uiFont(), matched code previews use codeFont().
+  QVERIFY(!QFontInfo(tree->font()).fixedPitch());
+  QVERIFY(std::abs(tree->font().pointSizeF() - gridlock::core::ThemeManager::uiFont().pointSizeF()) <= 0.5);
+
+  queryEdit->setText(QStringLiteral("foo"));
+  replEdit->setText(QStringLiteral("omega"));
+  incEdit->setText(QStringLiteral("*.cpp"));
+  excEdit->setText(QStringLiteral("!build/*"));
+  wwBtn->setChecked(true);
+  findBtn->click();
+  QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() == 2, 3000);
+
+  // Check that matched child rows carry codeFont().
+  QTreeWidgetItem* firstFileItem = tree->topLevelItem(0);
+  QVERIFY(firstFileItem && firstFileItem->childCount() >= 1);
+  const QFont previewFont = firstFileItem->child(0)->font(1);
+  QVERIFY(QFontInfo(previewFont).fixedPitch());
+
+  // Uncheck the second match in beta.cpp so only checked matches are replaced.
+  for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+    QTreeWidgetItem* fItem = tree->topLevelItem(i);
+    if (fItem->text(0).contains(QStringLiteral("beta.cpp")) && fItem->childCount() >= 2) {
+      fItem->child(1)->setCheckState(0, Qt::Unchecked);
+    }
+  }
+
+  // Keep fileA open in EditorTabManager and fileB closed on disk; Replace Checked must sync both!
+  repCheckedBtn->click();
+  QTRY_VERIFY_WITH_TIMEOUT(sv->toPlainText().contains(QStringLiteral("int omega = 1;")), 3000);
+  QVERIFY(sv->toPlainText().contains(QStringLiteral("int foo_next = omega + 3;")));
+
+  QFile fbCheck(fileB);
+  QVERIFY(fbCheck.open(QIODevice::ReadOnly | QIODevice::Text));
+  const QString betaText = QString::fromUtf8(fbCheck.readAll());
+  QVERIFY(betaText.contains(QStringLiteral("int omega = 10;")));
+  QVERIFY(betaText.contains(QStringLiteral("int other = foo * 2;")));
+
+  QFile feCheck(excludedFile);
+  QVERIFY(feCheck.open(QIODevice::ReadOnly | QIODevice::Text));
+  QCOMPARE(QString::fromUtf8(feCheck.readAll()), QStringLiteral("int foo = 999;\n"));
+
+  mw.hide();
+}

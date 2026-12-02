@@ -1,0 +1,361 @@
+/**
+ * @file FindInFilesDockWidget.cpp
+ * @brief Implementation of the workspace-wide Find & Replace dock panel.
+ */
+
+#include "FindInFilesDockWidget.hpp"
+
+#include <algorithm>
+
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrent>
+
+#include "../../core/managers/ThemeManager.hpp"
+
+namespace gridlock::ui {
+
+using core::managers::ThemeManager;
+using core::utils::SearchMatchOptions;
+using core::utils::WorkspaceReplaceEngine;
+using core::utils::WorkspaceReplaceFileResult;
+using core::utils::WorkspaceReplaceMatch;
+using core::utils::WorkspaceReplaceRequest;
+using core::utils::WorkspaceReplaceResult;
+
+FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
+    : QWidget(parent) {
+  setObjectName(QStringLiteral("FindInFilesDock"));
+  setAttribute(Qt::WA_StyledBackground, true);
+
+  auto* rootLayout = new QVBoxLayout(this);
+  rootLayout->setContentsMargins(6, 6, 6, 6);
+  rootLayout->setSpacing(4);
+
+  auto* controlsGrid = new QGridLayout();
+  controlsGrid->setContentsMargins(0, 0, 0, 0);
+  controlsGrid->setHorizontalSpacing(6);
+  controlsGrid->setVerticalSpacing(4);
+
+  // Row 0: Find input + Aa / W / .* pills + Find button
+  m_queryEdit = new QLineEdit(this);
+  m_queryEdit->setObjectName(QStringLiteral("findInFilesQueryEdit"));
+  m_queryEdit->setPlaceholderText(tr("Search in workspace files..."));
+  m_queryEdit->setClearButtonEnabled(true);
+  controlsGrid->addWidget(m_queryEdit, 0, 0);
+
+  auto* toggleStrip = new QHBoxLayout();
+  toggleStrip->setContentsMargins(0, 0, 0, 0);
+  toggleStrip->setSpacing(3);
+  auto makeToggle = [this, toggleStrip](const QString& objName, const QString& label, const QString& tip) {
+    auto* btn = new QToolButton(this);
+    btn->setObjectName(objName);
+    btn->setProperty("gl_search_filter_pill", true);
+    btn->setText(label);
+    btn->setToolTip(tip);
+    btn->setCheckable(true);
+    btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    toggleStrip->addWidget(btn);
+    return btn;
+  };
+  m_caseBtn = makeToggle(QStringLiteral("findInFilesCaseBtn"), QStringLiteral("Aa"), tr("Match Case"));
+  m_wholeWordBtn = makeToggle(QStringLiteral("findInFilesWholeWordBtn"), QStringLiteral("W"), tr("Match Whole Word"));
+  m_regexBtn = makeToggle(QStringLiteral("findInFilesRegexBtn"), QStringLiteral(".*"), tr("Use Regular Expression"));
+  controlsGrid->addLayout(toggleStrip, 0, 1);
+
+  m_findBtn = new QPushButton(tr("Find"), this);
+  m_findBtn->setObjectName(QStringLiteral("findInFilesSearchBtn"));
+  controlsGrid->addWidget(m_findBtn, 0, 2);
+
+  // Row 1: Replace input + Replace Checked + Replace All
+  m_replaceEdit = new QLineEdit(this);
+  m_replaceEdit->setObjectName(QStringLiteral("findInFilesReplaceEdit"));
+  m_replaceEdit->setPlaceholderText(tr("Replace with..."));
+  m_replaceEdit->setClearButtonEnabled(true);
+  controlsGrid->addWidget(m_replaceEdit, 1, 0);
+
+  m_replaceCheckedBtn = new QPushButton(tr("Replace Checked"), this);
+  m_replaceCheckedBtn->setObjectName(QStringLiteral("findInFilesReplaceCheckedBtn"));
+  m_replaceCheckedBtn->setToolTip(tr("Replace all checked matches in the results tree"));
+  controlsGrid->addWidget(m_replaceCheckedBtn, 1, 1);
+
+  m_replaceAllBtn = new QPushButton(tr("Replace All"), this);
+  m_replaceAllBtn->setObjectName(QStringLiteral("findInFilesReplaceAllBtn"));
+  controlsGrid->addWidget(m_replaceAllBtn, 1, 2);
+
+  // Row 2: Include / Exclude globs + Status
+  auto* globRow = new QHBoxLayout();
+  globRow->setContentsMargins(0, 0, 0, 0);
+  globRow->setSpacing(6);
+  m_includeEdit = new QLineEdit(this);
+  m_includeEdit->setObjectName(QStringLiteral("findInFilesIncludeEdit"));
+  m_includeEdit->setPlaceholderText(tr("Include globs (e.g. *.cpp, *.hpp)"));
+  m_excludeEdit = new QLineEdit(this);
+  m_excludeEdit->setObjectName(QStringLiteral("findInFilesExcludeEdit"));
+  m_excludeEdit->setPlaceholderText(tr("Exclude globs (e.g. !build/*, !*.min.js)"));
+  globRow->addWidget(m_includeEdit, 1);
+  globRow->addWidget(m_excludeEdit, 1);
+  controlsGrid->addLayout(globRow, 2, 0);
+
+  m_statusLabel = new QLabel(tr("Ready"), this);
+  m_statusLabel->setObjectName(QStringLiteral("findInFilesStatusLabel"));
+  controlsGrid->addWidget(m_statusLabel, 2, 1, 1, 2);
+
+  controlsGrid->setColumnStretch(0, 1);
+  rootLayout->addLayout(controlsGrid);
+
+  m_resultsTree = new QTreeWidget(this);
+  m_resultsTree->setObjectName(QStringLiteral("findInFilesResultsTree"));
+  m_resultsTree->setColumnCount(2);
+  m_resultsTree->setHeaderLabels({tr("File / Location"), tr("Preview")});
+  m_resultsTree->setUniformRowHeights(true);
+  m_resultsTree->setAlternatingRowColors(true);
+  m_resultsTree->header()->setStretchLastSection(true);
+  m_resultsTree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
+  m_resultsTree->setColumnWidth(0, 220);
+  rootLayout->addWidget(m_resultsTree, 1);
+
+  m_searchWatcher = new QFutureWatcher<WorkspaceReplaceResult>(this);
+  connect(m_searchWatcher, &QFutureWatcherBase::finished, this, [this]() {
+    if (m_inFlightGen != m_generation->load(std::memory_order_acquire)) return;
+    applyResultToTree(m_searchWatcher->result());
+  });
+
+  connect(m_findBtn, &QPushButton::clicked, this, &FindInFilesDockWidget::runSearch);
+  connect(m_queryEdit, &QLineEdit::returnPressed, this, &FindInFilesDockWidget::runSearch);
+  connect(m_includeEdit, &QLineEdit::returnPressed, this, &FindInFilesDockWidget::runSearch);
+  connect(m_excludeEdit, &QLineEdit::returnPressed, this, &FindInFilesDockWidget::runSearch);
+  connect(m_replaceCheckedBtn, &QPushButton::clicked, this, &FindInFilesDockWidget::replaceChecked);
+  connect(m_replaceAllBtn, &QPushButton::clicked, this, &FindInFilesDockWidget::replaceAll);
+
+  connect(m_resultsTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
+    if (!item) return;
+    const QString absPath = item->data(0, Qt::UserRole).toString();
+    const int line = item->data(0, Qt::UserRole + 1).toInt();
+    const int col = item->data(0, Qt::UserRole + 2).toInt();
+    if (!absPath.isEmpty() && line > 0) {
+      emit navigateToMatchRequested(absPath, line, col);
+    }
+  });
+
+  reloadStyle();
+  updateActionStates();
+  connect(&ThemeManager::instance(), &ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
+}
+
+FindInFilesDockWidget::~FindInFilesDockWidget() {
+  m_generation->fetch_add(1, std::memory_order_acq_rel);
+  if (m_searchWatcher && m_searchWatcher->isRunning()) {
+    m_searchWatcher->waitForFinished();
+  }
+}
+
+void FindInFilesDockWidget::setWorkspaceRoot(const QString& rootPath) {
+  m_workspaceRoot = rootPath.trimmed();
+}
+
+void FindInFilesDockWidget::focusInputs(bool focusReplace, const QString& seedQuery) {
+  if (!seedQuery.isEmpty() && m_queryEdit) {
+    m_queryEdit->setText(seedQuery);
+  }
+  QLineEdit* target = (focusReplace && m_replaceEdit) ? m_replaceEdit : m_queryEdit;
+  if (target) {
+    target->setFocus(Qt::ShortcutFocusReason);
+    target->selectAll();
+  }
+}
+
+void FindInFilesDockWidget::runSearch() {
+  if (!m_queryEdit) return;
+  const QString query = m_queryEdit->text();
+  if (query.isEmpty()) {
+    m_resultsTree->clear();
+    m_lastPreview = WorkspaceReplaceResult{};
+    if (m_statusLabel) m_statusLabel->setText(tr("Enter a search query"));
+    updateActionStates();
+    return;
+  }
+
+  WorkspaceReplaceRequest req;
+  req.workspaceRoot = m_workspaceRoot;
+  req.query = query;
+  req.replacement = m_replaceEdit ? m_replaceEdit->text() : QString();
+  req.includeGlobs = m_includeEdit ? m_includeEdit->text() : QString();
+  req.excludeGlobs = m_excludeEdit ? m_excludeEdit->text() : QString();
+  req.options = SearchMatchOptions{
+      m_caseBtn && m_caseBtn->isChecked(),
+      m_wholeWordBtn && m_wholeWordBtn->isChecked(),
+      m_regexBtn && m_regexBtn->isChecked()};
+
+  QString err;
+  if (!WorkspaceReplaceEngine::validateQuery(req.query, req.options, &err)) {
+    m_resultsTree->clear();
+    m_lastPreview = WorkspaceReplaceResult{};
+    if (m_statusLabel) m_statusLabel->setText(tr("Invalid pattern: %1").arg(err));
+    updateActionStates();
+    return;
+  }
+
+  m_lastRequest = req;
+  const uint64_t gen = m_generation->fetch_add(1, std::memory_order_acq_rel) + 1;
+  m_inFlightGen = gen;
+  if (m_statusLabel) m_statusLabel->setText(tr("Searching..."));
+
+  auto genPtr = m_generation;
+  m_searchWatcher->setFuture(QtConcurrent::run([req, genPtr, gen]() {
+    return WorkspaceReplaceEngine::preview(req, genPtr.get(), gen);
+  }));
+}
+
+void FindInFilesDockWidget::applyResultToTree(const WorkspaceReplaceResult& result) {
+  m_lastPreview = result;
+  m_resultsTree->clear();
+  if (!result.valid) {
+    if (m_statusLabel) m_statusLabel->setText(tr("Invalid pattern: %1").arg(result.errorString));
+    updateActionStates();
+    return;
+  }
+
+  const QFont uiF = ThemeManager::uiFont();
+  const QFont codeF = ThemeManager::codeFont();
+  const QSignalBlocker blockTree(m_resultsTree);
+
+  for (int fi = 0; fi < result.files.size(); ++fi) {
+    const WorkspaceReplaceFileResult& f = result.files[fi];
+    auto* fileItem = new QTreeWidgetItem(m_resultsTree);
+    fileItem->setText(0, QStringLiteral("%1 (%2)").arg(f.relPath).arg(f.matches.size()));
+    fileItem->setToolTip(0, f.absPath);
+    fileItem->setFont(0, uiF);
+    fileItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable | Qt::ItemIsAutoTristate);
+    fileItem->setCheckState(0, Qt::Checked);
+    fileItem->setData(0, Qt::UserRole, f.absPath);
+    fileItem->setData(0, Qt::UserRole + 3, fi);
+
+    for (int mi = 0; mi < f.matches.size(); ++mi) {
+      const WorkspaceReplaceMatch& m = f.matches[mi];
+      auto* child = new QTreeWidgetItem(fileItem);
+      child->setText(0, QStringLiteral("L%1:%2").arg(m.lineNumber).arg(m.column + 1));
+      child->setText(1, m.lineText);
+      child->setFont(0, uiF);
+      child->setFont(1, codeF);
+      child->setToolTip(1, QStringLiteral("%1 -> %2").arg(m.lineText, m.replacementPreview));
+      child->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+      child->setCheckState(0, m.checked ? Qt::Checked : Qt::Unchecked);
+      child->setData(0, Qt::UserRole, f.absPath);
+      child->setData(0, Qt::UserRole + 1, m.lineNumber);
+      child->setData(0, Qt::UserRole + 2, m.column);
+      child->setData(0, Qt::UserRole + 3, mi);
+    }
+    fileItem->setExpanded(true);
+  }
+
+  if (m_statusLabel) {
+    m_statusLabel->setText(tr("%1 matches in %2 files")
+                               .arg(result.totalMatchCount)
+                               .arg(result.files.size()));
+  }
+  updateActionStates();
+}
+
+void FindInFilesDockWidget::executeReplace(bool onlyChecked) {
+  if (!m_lastPreview.valid || m_lastPreview.files.isEmpty()) return;
+
+  WorkspaceReplaceRequest req = m_lastRequest;
+  req.replacement = m_replaceEdit ? m_replaceEdit->text() : QString();
+  WorkspaceReplaceResult toApply = m_lastPreview;
+
+  if (onlyChecked) {
+    for (int i = 0; i < m_resultsTree->topLevelItemCount(); ++i) {
+      QTreeWidgetItem* fileItem = m_resultsTree->topLevelItem(i);
+      const int fi = fileItem ? fileItem->data(0, Qt::UserRole + 3).toInt() : -1;
+      if (fi < 0 || fi >= toApply.files.size()) continue;
+      for (int c = 0; c < fileItem->childCount(); ++c) {
+        QTreeWidgetItem* child = fileItem->child(c);
+        const int mi = child ? child->data(0, Qt::UserRole + 3).toInt() : -1;
+        if (mi >= 0 && mi < toApply.files[fi].matches.size()) {
+          toApply.files[fi].matches[mi].checked = (child->checkState(0) == Qt::Checked);
+        }
+      }
+    }
+  } else {
+    for (WorkspaceReplaceFileResult& f : toApply.files) {
+      for (WorkspaceReplaceMatch& m : f.matches) m.checked = true;
+    }
+  }
+
+  const WorkspaceReplaceResult applied = WorkspaceReplaceEngine::apply(req, toApply);
+  if (!applied.valid) {
+    if (m_statusLabel) m_statusLabel->setText(tr("Replace failed: %1").arg(applied.errorString));
+    return;
+  }
+
+  if (!applied.modifiedFiles.isEmpty()) {
+    emit filesModified(applied.modifiedFiles);
+  }
+  if (m_statusLabel) {
+    m_statusLabel->setText(tr("Replaced %1 occurrences in %2 files")
+                               .arg(applied.replacedMatchCount)
+                               .arg(applied.modifiedFiles.size()));
+  }
+  runSearch();
+}
+
+void FindInFilesDockWidget::replaceChecked() { executeReplace(true); }
+void FindInFilesDockWidget::replaceAll() { executeReplace(false); }
+
+void FindInFilesDockWidget::updateActionStates() {
+  const bool hasHits = m_lastPreview.valid && m_lastPreview.totalMatchCount > 0;
+  if (m_replaceCheckedBtn) m_replaceCheckedBtn->setEnabled(hasHits);
+  if (m_replaceAllBtn) m_replaceAllBtn->setEnabled(hasHits);
+}
+
+void FindInFilesDockWidget::reloadStyle() {
+  const auto pal = ThemeManager::activePalette();
+  const QFont uiF = ThemeManager::uiFont();
+  const QFont codeF = ThemeManager::codeFont();
+  const QString uiStack = ThemeManager::uiFontCssStack();
+  const qreal uiPt = std::max(8.5, uiF.pointSizeF());
+  const qreal pillPt = std::max(8.0, uiPt - 0.5);
+
+  setFont(uiF);
+  if (m_resultsTree) {
+    m_resultsTree->setFont(uiF);
+    for (int i = 0; i < m_resultsTree->topLevelItemCount(); ++i) {
+      QTreeWidgetItem* fItem = m_resultsTree->topLevelItem(i);
+      if (!fItem) continue;
+      fItem->setFont(0, uiF);
+      for (int c = 0; c < fItem->childCount(); ++c) {
+        if (QTreeWidgetItem* child = fItem->child(c)) {
+          child->setFont(0, uiF);
+          child->setFont(1, codeF);
+        }
+      }
+    }
+  }
+
+  const QString qss = QStringLiteral(
+      "QWidget#FindInFilesDock { background-color: %1; color: %2; font-family: %8; font-size: %9pt; }"
+      "QWidget#FindInFilesDock QLineEdit { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %9pt; }"
+      "QWidget#FindInFilesDock QPushButton { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 10px; font-family: %8; font-size: %9pt; text-transform: none; }"
+      "QWidget#FindInFilesDock QPushButton:hover { background-color: %7; }"
+      "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"] {"
+      "  background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %10pt; font-weight: 600; text-transform: none; }"
+      "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:checked {"
+      "  background-color: %5; color: %6; border-color: %5; }"
+      "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree {"
+      "  background-color: %1; alternate-background-color: %11; color: %2; border: 1px solid %4; font-family: %8; font-size: %9pt; }"
+      "QWidget#FindInFilesDock QLabel#findInFilesStatusLabel { color: %12; font-family: %8; font-size: %10pt; }")
+                          .arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex,
+                               pal.accentHex, pal.accentTextHex, pal.hoverHex, uiStack)
+                          .arg(uiPt, 0, 'f', 1)
+                          .arg(pillPt, 0, 'f', 1)
+                          .arg(pal.altRowHex, pal.mutedTextHex);
+  if (styleSheet() != qss) {
+    setStyleSheet(qss);
+  }
+}
+
+}  // namespace gridlock::ui

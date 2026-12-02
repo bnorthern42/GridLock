@@ -85,6 +85,7 @@ SourceCodeView::SourceCodeView(QWidget* parent) : QPlainTextEdit(parent) {
 }
 
 void SourceCodeView::openFindBar() { if (m_findBar) m_findBar->openAndFocus(); }
+void SourceCodeView::openReplaceBar() { if (m_findBar) m_findBar->openReplaceAndFocus(); }
 void SourceCodeView::closeFindBar() { if (m_findBar) m_findBar->closeBar(); }
 
 bool SourceCodeView::isPlainDataFile(const QString& filePath) {

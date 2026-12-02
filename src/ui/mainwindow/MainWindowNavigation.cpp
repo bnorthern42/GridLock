@@ -43,6 +43,7 @@
 #include "../dialogs/project/UiShowcaseDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
+#include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../dialogs/tutorial/TutorialDialog.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -188,6 +189,29 @@ void MainWindow::openSearchEverywhere(int scope, const QString& initialQuery) {
     if (!m_commandPaletteDialog) m_commandPaletteDialog = new CommandPaletteDialog(this);
     m_commandPaletteDialog->populateFromMainWindow(this);
     m_commandPaletteDialog->openWithScope(static_cast<CommandPaletteDialog::Scope>(std::clamp(scope, 0, 5)), initialQuery);
+}
+
+/** @brief Opens and focuses the workspace Find in Files dock (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
+void MainWindow::openFindInFilesDock(bool focusReplace) {
+    if (!m_findInFilesDock) return;
+    const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
+        m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+    m_findInFilesDock->setWorkspaceRoot(root);
+    if (auto* hostDock = qobject_cast<QDockWidget*>(m_findInFilesDock->parentWidget())) {
+        hostDock->show();
+        hostDock->raise();
+        syncDockHeaderVisibility();
+    } else if (m_bottomTabs) {
+        selectBottomToolGroup(QStringLiteral("Debug"));
+        m_bottomTabs->setCurrentWidget(m_findInFilesDock);
+        m_bottomTabs->show();
+    }
+    QString seed;
+    if (auto* sv = sourceCodeView()) {
+        const QString sel = sv->textCursor().selectedText();
+        if (!sel.isEmpty() && !sel.contains(QChar(0x2029)) && !sel.contains(QLatin1Char('\n'))) seed = sel;
+    }
+    m_findInFilesDock->focusInputs(focusReplace, seed);
 }
 
 /** @brief Opens and focuses the modeless Programmer's Calculator dialog. */

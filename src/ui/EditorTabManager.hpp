@@ -218,6 +218,9 @@ public:
     /** @brief Reloads styles, active-pane focus chrome, and syntax highlighting across all open tabs in both panes. */
     void rehighlightAllTabs();
 
+    /** @brief Reloads any open tabs matching @p filePaths from disk while preserving cursor position and breakpoints. */
+    void syncFilesFromDisk(const QStringList& filePaths);
+
     /** @brief Propagates the currently focused MPI rank index to all open editor panes. */
     void setActiveFocusRank(int rankId);
 

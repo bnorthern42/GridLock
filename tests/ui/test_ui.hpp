@@ -362,6 +362,9 @@ private slots:
 
     /** @brief Verifies CallStackDockWidget #, Function, Location, Address columns and 2-row Thread/Single/Merged/Hide OMP controls fit unclipped in a 280px right dock. */
     void testCallStackDockColumnsAndControlsFitNarrowRightSidebar();
+
+    /** @brief Verifies InlineFindBar Replace + W/.* toggles and FindInFilesDockWidget workspace search/replace + open-buffer sync. */
+    void testInlineFindReplaceAndFindInFilesDockSync();
 };
 
 namespace gridlock::tests {

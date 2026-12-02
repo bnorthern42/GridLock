@@ -183,8 +183,16 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        [this, invokeHook]() { invokeHook(m_hostHooks.navigateForward); });
 
   registerChordBinding(QStringLiteral("nav.workspace_search"), QStringLiteral("Navigation"),
-                       QStringLiteral("Workspace Search"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F),
+                       QStringLiteral("Workspace Search"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F),
                        [this, invokeHook]() { invokeHook(m_hostHooks.workspaceSearch); });
+
+  registerChordBinding(QStringLiteral("edit.find_in_files"), QStringLiteral("Edit"),
+                       QStringLiteral("Find in Files"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.findInFiles); });
+
+  registerChordBinding(QStringLiteral("edit.replace_in_files"), QStringLiteral("Edit"),
+                       QStringLiteral("Replace in Files"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.replaceInFiles); });
 
   registerChordBinding(QStringLiteral("editor.fold_block"), QStringLiteral("Edit"),
                        QStringLiteral("Fold Block"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft),

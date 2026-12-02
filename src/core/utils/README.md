@@ -11,6 +11,8 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
   - Defines `SearchScope`, `IndexedSymbol`, `TextSearchHit`, and `IndexedFile`.
   - Implements deterministic CamelCase, `snake_case`, and path-segment fuzzy scoring.
   - Caches workspace file/symbol indices, performs fast capped text grep, and extracts context-window source snippets.
+- `WorkspaceReplaceEngine.hpp`, `WorkspaceReplaceEngine.cpp`:
+  - Cancellable multi-file search and atomic `QSaveFile` replacement engine with comma-separated include/exclude glob filtering (`!build/*`), NUL-byte binary exclusion, whole-word (`\b`) and regex capture-group (`$1`/`\1`) expansion, and non-mutating dry-run previews (`tests/core/test_workspace_replace.cpp`).
 - `JsonRpcFramer.hpp`:
   - Bounded `Content-Length` JSON-RPC message framing shared by `src/core/lsp/ClangdLspClient` and `src/core/hpc/dap/DapCoordinator`.
 - Related domain subdirectories:

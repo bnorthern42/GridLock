@@ -62,6 +62,8 @@ class ShortcutManager : public QObject {
     std::function<void()> navigateBack;
     std::function<void()> navigateForward;
     std::function<void()> workspaceSearch;
+    std::function<void()> findInFiles;
+    std::function<void()> replaceInFiles;
     std::function<void()> foldBlock;
     std::function<void()> unfoldBlock;
     std::function<void()> foldAll;
