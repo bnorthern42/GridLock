@@ -18,6 +18,7 @@
 
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ThemeManager.hpp"
+#include "views/editor/EditorBreadcrumbBar.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
 namespace gridlock::ui {
@@ -49,15 +50,55 @@ const SourceCodeView* EditorTabManager::secondaryEditorView() const {
     return qobject_cast<const SourceCodeView*>(m_secondaryTabWidget->currentWidget());
 }
 
+void EditorTabManager::setupBreadcrumbBar(QVBoxLayout* rootLayout) {
+    if (!rootLayout || m_breadcrumbBar) return;
+    m_breadcrumbBar = new EditorBreadcrumbBar(this);
+    rootLayout->addWidget(m_breadcrumbBar);
+    connect(m_breadcrumbBar, &EditorBreadcrumbBar::openFileRequested, this, [this](const QString& absPath) {
+        if (m_splitActive && m_focusedPane == SplitPane::Secondary) {
+            (void)openFileInSplit(absPath, m_splitOrientation);
+        } else {
+            (void)openFile(absPath);
+        }
+    });
+    connect(m_breadcrumbBar, &EditorBreadcrumbBar::jumpToLineRequested, this, [this](int line) {
+        if (auto* sv = currentSourceCodeView()) {
+            sv->goToLine(line);
+            sv->setFocus();
+        }
+    });
+}
+
+void EditorTabManager::refreshBreadcrumbBar() {
+    if (!m_breadcrumbBar) return;
+    m_breadcrumbBar->reloadStyle();
+    auto* sv = currentSourceCodeView();
+    if (!sv) {
+        m_breadcrumbBar->setContext(QString(), QString(), QString(), QString(), false);
+        return;
+    }
+    const QString wsRoot = core::ConfigManager::instance().workspacePath();
+    const QString filePath = !sv->currentFile().isEmpty()
+                                 ? sv->currentFile()
+                                 : sv->property("absolutePath").toString();
+    const bool large = sv->isLargeFileMode();
+    m_breadcrumbBar->setContext(wsRoot, filePath,
+                                large ? QString() : sv->currentScopeBreadcrumb(),
+                                large ? QString() : sv->toPlainText(),
+                                large);
+}
+
 void EditorTabManager::setFocusedPaneInternal(SplitPane pane, bool emitSignal) {
     const SplitPane normalized =
         (m_splitActive && pane == SplitPane::Secondary) ? SplitPane::Secondary : SplitPane::Primary;
     if (m_focusedPane == normalized) {
         updateSplitFocusStyles();
+        refreshBreadcrumbBar();
         return;
     }
     m_focusedPane = normalized;
     updateSplitFocusStyles();
+    refreshBreadcrumbBar();
     if (emitSignal) {
         emit currentChanged(currentIndex());
     }

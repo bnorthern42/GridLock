@@ -57,6 +57,8 @@ EditorTabManager::EditorTabManager(QWidget* parent)
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
 
+    setupBreadcrumbBar(rootLayout);
+
     m_splitter = new QSplitter(Qt::Horizontal, this);
     m_splitter->setObjectName(QStringLiteral("EditorInternalSplitter"));
     m_splitter->setChildrenCollapsible(false);
@@ -137,6 +139,7 @@ EditorTabManager::EditorTabManager(QWidget* parent)
     installTabMenu(m_secondaryTabWidget);
 
     updateSplitFocusStyles();
+    refreshBreadcrumbBar();
 }
 
 void EditorTabManager::syncPrimaryOpenFilesMap() {
@@ -207,6 +210,7 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     connect(view, &SourceCodeView::hideHoverTooltip, this, &EditorTabManager::hideHoverTooltip);
     connect(view, &SourceCodeView::pinVariableRequested, this, &EditorTabManager::pinVariableRequested);
     connect(view, &SourceCodeView::definitionJumpRequested, this, &EditorTabManager::navigateToLocation);
+    connect(view, &QPlainTextEdit::cursorPositionChanged, this, [this]() { refreshBreadcrumbBar(); });
     emit sourceViewCreated(view);
 }
 
@@ -634,6 +638,7 @@ void EditorTabManager::rehighlightAllTabs() {
         if (view) view->reloadStyle();
     }
     updateSplitFocusStyles();
+    refreshBreadcrumbBar();
 }
 
 void EditorTabManager::setActiveFocusRank(int rankId) {

@@ -9,6 +9,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "SourceCodeEditingHelpers.hpp"
 #include <algorithm>
 
 #include <QtWidgets>
@@ -381,6 +382,15 @@ void SourceCodeView::highlightCurrentLine() {
         selections.append(dSel);
     }
     if (m_findBar && m_findBar->isVisible()) selections.append(m_findBar->matchSelections());
+    if (!m_largeFileMode) {
+        const auto pal = core::ThemeManager::activePalette();
+        const bool isFortran = (core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath) ==
+                                core::utils::FoldLanguage::Fortran);
+        selections.append(SourceCodeEditingHelpers::bracketSelections(
+            document(), textCursor().position(), isFortran, pal, &m_hasUnmatchedBracket));
+    } else {
+        m_hasUnmatchedBracket = false;
+    }
     setExtraSelections(selections);
 }
 

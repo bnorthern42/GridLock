@@ -1,6 +1,6 @@
 # Headless UI & UX Test Suite (`tests/ui/`)
 
-Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Meson target `ui_tests`, 112 test slots) verifying docking, views, dialogs, search, typography, and visual cohesion.
+Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Meson target `ui_tests`, 113 test slots) verifying docking, views, dialogs, search, typography, and visual cohesion.
 
 ## Contents
 
@@ -36,6 +36,8 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
   - Two-tier `ThemeManager::uiFont()` / `codeFont()` typography, unified `10pt` UI font scaling, collapsed duplicate `#customDockHeader` bars on tabified docks, native window chrome defaults, zero menu underscoring, and narrow `280px` `CallStackDockWidget` column/control layout.
 - `test_ui_find_replace.cpp`:
   - `InlineFindBar` Whole Word (`W`), Regex (`.*`), and collapsible Replace row (`Ctrl+H`) with single-undo `Replace All`, plus `FindInFilesDockWidget` (`Ctrl+Shift+F` / `Ctrl+Shift+H`) glob filtering, checked-match replacement, and open-buffer synchronization.
+- `test_ui_editor_ergonomics.cpp`:
+  - Smart `Enter`/`Return` auto-indentation (C/C++ `{` and `{|}` expansion, Fortran `subroutine`/`if ... then` blocks), bracket/quote auto-closing, closing-delimiter skip-over, paired `Backspace`, matching-bracket `ExtraSelection` highlights, and interactive `EditorBreadcrumbBar` navigation.
 
 ## Expected Behavior & Invariants
 

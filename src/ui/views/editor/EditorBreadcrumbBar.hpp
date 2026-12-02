@@ -1,0 +1,71 @@
+/**
+ * @file EditorBreadcrumbBar.hpp
+ * @brief Interactive clickable file-path and symbol-scope breadcrumb bar above EditorTabManager.
+ */
+
+#pragma once
+
+#include <QHBoxLayout>
+#include <QMenu>
+#include <QString>
+#include <QStringList>
+#include <QToolButton>
+#include <QVector>
+#include <QWidget>
+
+namespace gridlock::ui {
+
+/**
+ * @class EditorBreadcrumbBar
+ * @brief Clickable workspace path + symbol scope breadcrumb strip with quick-jump popup menus.
+ */
+class EditorBreadcrumbBar : public QWidget {
+  Q_OBJECT
+
+ public:
+  /** @brief Constructs the breadcrumb bar widget. */
+  explicit EditorBreadcrumbBar(QWidget* parent = nullptr);
+
+  /** @brief Updates displayed path and symbol segments from the active editor context. */
+  void setContext(const QString& workspaceRoot,
+                  const QString& filePath,
+                  const QString& scopeBreadcrumb,
+                  const QString& bufferText,
+                  bool largeFileMode = false);
+
+  /** @brief Refreshes `ThemeManager::uiFont()` and `activePalette()` chrome styling. */
+  void reloadStyle();
+
+  /** @brief Returns the currently rendered breadcrumb segment labels (excluding separators). */
+  QStringList segmentTexts() const;
+
+  /** @brief Builds a sibling-files popup menu for @p dirPath (exposed for UI testing). */
+  QMenu* createSiblingFilesMenuForTesting(const QString& dirPath, QWidget* parent = nullptr);
+
+  /** @brief Builds a symbol-jump popup menu for the active file buffer (exposed for UI testing). */
+  QMenu* createSymbolMenuForTesting(QWidget* parent = nullptr);
+
+ signals:
+  /** @brief Emitted when the user picks a sibling file from a path-segment menu. */
+  void openFileRequested(const QString& absPath);
+
+  /** @brief Emitted when the user picks a symbol from a symbol-segment menu. */
+  void jumpToLineRequested(int oneBasedLine);
+
+ private:
+  void rebuildSegments();
+  void addSegmentButton(const QString& label,
+                        const QString& fullTarget,
+                        bool isDirSegment,
+                        bool isSymbolSegment);
+
+  QString m_workspaceRoot;
+  QString m_filePath;
+  QString m_scopeBreadcrumb;
+  QString m_bufferText;
+  bool m_largeFileMode = false;
+  QHBoxLayout* m_layout = nullptr;
+  QStringList m_segmentTexts;
+};
+
+}  // namespace gridlock::ui

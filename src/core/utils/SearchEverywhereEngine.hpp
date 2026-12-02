@@ -159,11 +159,13 @@ public:
                                           int* outStartLine = nullptr,
                                           int* outHighlightedBlock = nullptr);
 
-private:
+    /** @brief Extracts C/C++, Python, and Fortran symbol definitions from in-memory source text. */
     static void extractSymbolsFromText(const QString& text,
                                        const QString& relPath,
                                        const QString& absPath,
                                        QVector<IndexedSymbol>& out);
+
+private:
 
     QString m_cachedRoot;
     QStringList m_cachedFiles;

@@ -8,6 +8,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "SourceCodeEditingHelpers.hpp"
 #include <algorithm>
 
 #include <memory>
@@ -621,7 +622,25 @@ void SourceCodeView::keyPressEvent(QKeyEvent* event) {
     if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space) {
         QTextCursor cur = textCursor(); triggerCompletionPopupAtCursor(cur.block().text().left(cur.positionInBlock()), cur.blockNumber() + 1); event->accept(); return;
     }
+    const bool isFortran = (core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath) ==
+                            core::utils::FoldLanguage::Fortran);
     const Qt::KeyboardModifiers navMods = event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (navMods == Qt::NoModifier && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+        if (SourceCodeEditingHelpers::handleSmartReturn(this, isFortran, m_tabWidth)) {
+            event->accept();
+            return;
+        }
+    }
+    if (navMods == Qt::NoModifier && event->key() == Qt::Key_Backspace) {
+        if (SourceCodeEditingHelpers::handlePairedBackspace(this)) {
+            event->accept();
+            return;
+        }
+    }
+    if (SourceCodeEditingHelpers::handleAutoCloseKey(this, event, isFortran)) {
+        event->accept();
+        return;
+    }
     if (navMods == Qt::NoModifier && (event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab)) {
         const bool isUnindent = (event->key() == Qt::Key_Backtab) || (event->modifiers() & Qt::ShiftModifier);
         const int width = std::clamp(m_tabWidth, 1, 16);

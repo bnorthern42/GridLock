@@ -365,6 +365,9 @@ private slots:
 
     /** @brief Verifies InlineFindBar Replace + W/.* toggles and FindInFilesDockWidget workspace search/replace + open-buffer sync. */
     void testInlineFindReplaceAndFindInFilesDockSync();
+
+    /** @brief Verifies smart Enter auto-indent, bracket/quote auto-close + matching highlights, and clickable EditorBreadcrumbBar navigation. */
+    void testEditorAutoIndentBracketCloseAndBreadcrumbNavigation();
 };
 
 namespace gridlock::tests {

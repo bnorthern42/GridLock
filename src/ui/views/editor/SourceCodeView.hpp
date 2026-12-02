@@ -657,6 +657,8 @@ public:
     void setTabWidth(int spaces);
     /** @brief Recomputes QPlainTextEdit::setTabStopDistance() in exact pixels from the active monospace font metrics. */
     void updateTabStopDistance();
+    /** @brief Returns true when the delimiter adjacent to the cursor has no matching counterpart. */
+    bool hasUnmatchedBracketAtCursor() const { return m_hasUnmatchedBracket; }
 
 private slots:
     void updateLineNumberAreaWidth(int newBlockCount);
@@ -710,6 +712,7 @@ private:
     int m_activeFocusRank = 0;
     bool m_pcDragCandidate = false;
     bool m_draggingExecutionPc = false;
+    bool m_hasUnmatchedBracket = false;
     int m_dragTargetLine = -1;
     int m_tabWidth = 4;
     QPoint m_pcDragPressPos;

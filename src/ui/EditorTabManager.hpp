@@ -23,9 +23,11 @@
 #include <QWidget>
 
 class QMenu;
+class QVBoxLayout;
 
 namespace gridlock::ui {
 
+class EditorBreadcrumbBar;
 class SourceCodeView;
 
 /**
@@ -221,6 +223,12 @@ public:
     /** @brief Reloads any open tabs matching @p filePaths from disk while preserving cursor position and breakpoints. */
     void syncFilesFromDisk(const QStringList& filePaths);
 
+    /** @brief Returns the interactive path/symbol breadcrumb bar mounted above the editor panes. */
+    EditorBreadcrumbBar* breadcrumbBar() const noexcept { return m_breadcrumbBar; }
+
+    /** @brief Synchronizes the breadcrumb bar with the currently focused editor tab and cursor scope. */
+    void refreshBreadcrumbBar();
+
     /** @brief Propagates the currently focused MPI rank index to all open editor panes. */
     void setActiveFocusRank(int rankId);
 
@@ -309,6 +317,7 @@ private:
     int findTabIndexForPath(const QTabWidget* tabWidget, const QString& canonicalPath) const;
     void syncPrimaryOpenFilesMap();
     void updateTabTitleForView(SourceCodeView* view);
+    void setupBreadcrumbBar(QVBoxLayout* rootLayout);
     void setFocusedPaneInternal(SplitPane pane, bool emitSignal = true);
     void updateSplitFocusStyles();
     void ensureSplitVisible(Qt::Orientation orientation);
@@ -332,6 +341,7 @@ private:
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
     QSplitter* m_splitter = nullptr;
+    EditorBreadcrumbBar* m_breadcrumbBar = nullptr;
     QTabWidget* m_primaryTabWidget = nullptr;
     QTabWidget* m_secondaryTabWidget = nullptr;
     bool m_splitActive = false;
