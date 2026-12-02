@@ -317,6 +317,9 @@ void MainWindow::setupDocks() {
     else if (m_workspacePerspective == WorkspacePerspective::Binary) setWorkspacePerspective(WorkspacePerspective::Source);
     else setDisassemblySplitVisible(false);
   });
+  connect(m_disassemblyView, &DisassemblyView::patchesChanged, this, [this](bool hasPatches) {
+    if (m_revertAllPatchesAction) m_revertAllPatchesAction->setEnabled(hasPatches);
+  });
   connect(m_disassemblyView, &DisassemblyView::addressSelected, this, [this](uint64_t addr) {
     seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
     QString targetFile;

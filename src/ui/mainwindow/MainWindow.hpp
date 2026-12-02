@@ -269,6 +269,10 @@ public:
     Qt::Orientation effectiveDisassemblySplitOrientation() const;
     /** @brief Synchronizes MasterHorizontalSplitter orientation, visibility, and nav chrome for pinned Disassembly Split. */
     void syncDisassemblySplitLayout();
+    /** @brief Registers binary patch management actions (e.g. Revert All Patches) in `#menuEdit`. */
+    void registerEditMenuBinaryPatchActions(QMenu* editMenu);
+    /** @brief Reverts all active disassembly instruction patches across ELF inspector and live ranks. */
+    void revertAllBinaryPatches();
     /** @brief Synchronizes ServerRackDock and multi-rank selector visibility for single vs multi-rank runs. */
     void syncRankCountChrome(int rankCount = -1);
     /** @brief Returns true when multi-rank execution commands target All Ranks rather than Focused Rank. */
@@ -562,6 +566,7 @@ private:
     bool m_disassemblySplitPinned = false;
     std::optional<Qt::Orientation> m_disassemblySplitOrientationOverride;
     QAction* m_toggleDisassemblySplitAction = nullptr;
+    QAction* m_revertAllPatchesAction = nullptr;
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
     quint64 m_memInspectRequestSeq = 0;
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;

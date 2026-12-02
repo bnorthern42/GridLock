@@ -278,9 +278,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         hooks.toggleMaximizeBottomConsole = [self]() {
             if (self) self->toggleMaximizeBottomConsole();
         };
-        hooks.toggleDisassemblySplit = [self]() {
-            if (self) self->toggleDisassemblySplit();
-        };
+        hooks.toggleDisassemblySplit = [self]() { if (self) self->toggleDisassemblySplit(); };
+        hooks.revertAllPatches = [self]() { if (self) self->revertAllBinaryPatches(); };
         hooks.navigateBack = [self]() {
             if (self) self->navigateBack();
         };
@@ -629,6 +628,7 @@ void MainWindow::setupMenu() {
 
     // Construct Edit menu with focus-aware editor operations and Preferences dialog trigger.
     QMenu* editMenu = menuBar->addMenu("&Edit");
+    editMenu->setObjectName(QStringLiteral("menuEdit"));
     const QList<QPair<QString, QKeySequence>> editActions = {
         {QStringLiteral("Undo"), QKeySequence::Undo}, {QStringLiteral("Redo"), QKeySequence::Redo}, {QStringLiteral("Cut"), QKeySequence::Cut},
         {QStringLiteral("Copy"), QKeySequence::Copy}, {QStringLiteral("Paste"), QKeySequence::Paste}, {QStringLiteral("Select All"), QKeySequence::SelectAll},
@@ -643,6 +643,7 @@ void MainWindow::setupMenu() {
     }
     QAction* gotoDefAction = editMenu->addAction(tr("Go to Definition"));
     connect(gotoDefAction, &QAction::triggered, this, &MainWindow::goToDefinitionAtCursor);
+    registerEditMenuBinaryPatchActions(editMenu);
     editMenu->addSeparator();
     QAction* prefAction = editMenu->addAction("Preferences");
     prefAction->setShortcut(QKeySequence::Preferences);

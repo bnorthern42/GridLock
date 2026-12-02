@@ -306,6 +306,7 @@ bool DisassemblyView::patchInstruction(uint64_t address, const QString& newInstr
   updateDisassembly(m_baseDisassembly);
   refreshDecompilerView();
   emit instructionPatched(address, bytes);
+  emit patchesChanged(true);
   return true;
 }
 
@@ -316,6 +317,7 @@ void DisassemblyView::revertAllPatches() {
   updateDisassembly(m_baseDisassembly);
   refreshDecompilerView();
   emit patchesReverted();
+  emit patchesChanged(false);
 }
 
 }  // namespace gridlock::ui

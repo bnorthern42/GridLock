@@ -59,50 +59,58 @@ void CallStackDockWidget::setupUi() {
   m_headerBar->setFixedHeight(26);
 
   auto* headerLayout = new QHBoxLayout(m_headerBar);
-  headerLayout->setContentsMargins(6, 1, 6, 1);
-  headerLayout->setSpacing(6);
+  headerLayout->setContentsMargins(4, 1, 4, 1);
+  headerLayout->setSpacing(4);
 
-  auto* threadLabel = new QLabel(tr("Thread:"), m_headerBar);
   m_threadCombo = new QComboBox(m_headerBar);
   m_threadCombo->setObjectName(QStringLiteral("threadSelectorCombo"));
+  m_threadCombo->setToolTip(tr("Active thread selector"));
+  m_threadCombo->setAccessibleName(tr("Thread"));
   m_threadCombo->setFixedHeight(22);
+  m_threadCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  m_threadCombo->setMinimumContentsLength(5);
+  m_threadCombo->setMinimumWidth(48);
+  m_threadCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   m_threadCombo->addItem(QStringLiteral("Thread #1 [idle]"), 1);
 
-  headerLayout->addWidget(threadLabel);
   headerLayout->addWidget(m_threadCombo, 1);
 
   auto* modeGrp = new QButtonGroup(m_headerBar);
   modeGrp->setExclusive(true);
   m_singleModeBtn = new QToolButton(m_headerBar);
   m_singleModeBtn->setObjectName(QStringLiteral("callStackModeSingleBtn"));
-  m_singleModeBtn->setText(QStringLiteral("Single"));
+  m_singleModeBtn->setText(tr("Single"));
   m_singleModeBtn->setToolTip(tr("Show call stack for the focused MPI rank"));
   m_singleModeBtn->setCheckable(true);
   m_singleModeBtn->setChecked(true);
   m_singleModeBtn->setFixedHeight(20);
+  m_singleModeBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   modeGrp->addButton(m_singleModeBtn);
 
   m_mergedModeBtn = new QToolButton(m_headerBar);
   m_mergedModeBtn->setObjectName(QStringLiteral("callStackModeMergedBtn"));
-  m_mergedModeBtn->setText(QStringLiteral("Merged Tree"));
+  m_mergedModeBtn->setText(tr("Merged"));
   m_mergedModeBtn->setToolTip(tr("STAT-style prefix-trie call graph merged across all active MPI ranks"));
   m_mergedModeBtn->setCheckable(true);
   m_mergedModeBtn->setFixedHeight(20);
+  m_mergedModeBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   modeGrp->addButton(m_mergedModeBtn);
 
   m_groupSymbolCheck = new QCheckBox(tr("Symbol"), m_headerBar);
   m_groupSymbolCheck->setObjectName(QStringLiteral("callStackGroupSymbolCheck"));
   m_groupSymbolCheck->setToolTip(tr("Group merged stack frames by function symbol only (ignore line differences)"));
+  m_groupSymbolCheck->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   m_groupSymbolCheck->setVisible(false);
 
   m_collapseOmpCheck = new QCheckBox(tr("Hide OMP"), m_headerBar);
   m_collapseOmpCheck->setObjectName(QStringLiteral("callStackCollapseOmpCheck"));
   m_collapseOmpCheck->setToolTip(tr("Collapse internal OpenMP runtime frames (GOMP_*, __kmp_*, ompc_*)"));
+  m_collapseOmpCheck->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-  headerLayout->addWidget(m_singleModeBtn);
-  headerLayout->addWidget(m_mergedModeBtn);
-  headerLayout->addWidget(m_collapseOmpCheck);
-  headerLayout->addWidget(m_groupSymbolCheck);
+  headerLayout->addWidget(m_singleModeBtn, 0);
+  headerLayout->addWidget(m_mergedModeBtn, 0);
+  headerLayout->addWidget(m_collapseOmpCheck, 0);
+  headerLayout->addWidget(m_groupSymbolCheck, 0);
   rootLayout->addWidget(m_headerBar);
 
   m_modeStack = new QStackedWidget(this);
@@ -453,14 +461,29 @@ void CallStackDockWidget::reloadStyle() {
       "color: %3; gridline-color: %2; border: none; font-family: %8; font-size: 9.5pt; } "
       "QTableWidget#callStackTable::item:selected, QTreeWidget#mergedCallStackTree::item:selected { background-color: %5; color: %7; } "
       "QToolButton#callStackModeSingleBtn, QToolButton#callStackModeMergedBtn { background-color: %4; color: %3; "
-      "border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-family: %8; font-size: 9pt; font-weight: 600; text-transform: none; } "
+      "border: 1px solid %2; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: 9pt; font-weight: 600; text-transform: none; } "
       "QToolButton#callStackModeSingleBtn:checked, QToolButton#callStackModeMergedBtn:checked { background-color: %5; color: %7; border-color: %5; } "
-      "QCheckBox#callStackGroupSymbolCheck, QCheckBox#callStackCollapseOmpCheck { color: %3; font-family: %8; font-size: 9pt; background: transparent; } "
+      "QCheckBox#callStackGroupSymbolCheck, QCheckBox#callStackCollapseOmpCheck { color: %3; font-family: %8; font-size: 9pt; padding: 0px 2px; background: transparent; } "
       "QHeaderView::section { background-color: %1; color: %3; border: none; "
       "border-right: 1px solid %2; border-bottom: 1px solid %2; padding: 3px 6px; "
       "font-family: %8; font-size: 9pt; font-weight: 600; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
            pal.altRowHex, pal.accentTextHex, uiStack));
+
+  for (QToolButton* btn : {m_singleModeBtn, m_mergedModeBtn}) {
+    if (!btn) continue;
+    btn->ensurePolished();
+    const int minW = btn->fontMetrics().horizontalAdvance(btn->text()) + 14;
+    btn->setMinimumWidth(minW);
+    btn->setFixedWidth(minW);
+  }
+  for (QCheckBox* chk : {m_collapseOmpCheck, m_groupSymbolCheck}) {
+    if (!chk) continue;
+    chk->ensurePolished();
+    const int minW = chk->fontMetrics().horizontalAdvance(chk->text()) + 24;
+    chk->setMinimumWidth(minW);
+    chk->setFixedWidth(minW);
+  }
 
   refreshActiveRowHighlight();
   rebuildMergedTree();

@@ -127,8 +127,23 @@ void DisassemblyView::setDecompilerPaneVisible(bool visible, bool applyDefaultMo
 void DisassemblyView::setDecompilerVisibleWhenSourceShown(bool visible) { setDecompilerPaneVisible(visible, true); }
 bool DisassemblyView::isDecompilerVisible() const { return m_decompilerPage && !m_decompilerPage->isHidden() && (m_decompilerMode || m_splitGraphDecompiler); }
 
+/** @brief Synchronizes `#disasmModeBadge` label and fixed unclipped width for the active mode. */
+void DisassemblyView::syncModeBadge() {
+  if (!m_modeBadge) return;
+  const QString modeText = (m_decompilerMode && !m_splitGraphDecompiler)
+                               ? QStringLiteral("DECOMP")
+                               : ((m_graphMode || m_splitGraphDecompiler) ? QStringLiteral("CFG")
+                                                                          : QStringLiteral("DISASM"));
+  m_modeBadge->setText(modeText);
+  m_modeBadge->ensurePolished();
+  const int badgeW = std::max(44, m_modeBadge->fontMetrics().horizontalAdvance(modeText) + 14);
+  m_modeBadge->setMinimumWidth(badgeW);
+  m_modeBadge->setFixedWidth(badgeW);
+}
+
 /** @brief Synchronizes UI toggles, splitter ratios, and visible pages for the active view mode. */
 void DisassemblyView::updateViewModeLayout() {
+  syncModeBadge();
   if (m_decompilerToggleBtn) m_decompilerToggleBtn->setChecked(m_decompilerMode && !m_splitGraphDecompiler);
   if (m_splitToggleBtn) m_splitToggleBtn->setChecked(m_splitGraphDecompiler);
   if (m_modeToggleBtn) {
@@ -312,8 +327,9 @@ void DisassemblyView::reloadStyle() {
   if (m_linearEdit) m_linearEdit->updateGutter();
   applyEditorPalette(m_decompilerEdit);
   if (auto* hdr = findChild<QWidget*>(QStringLiteral("cutterDisasmHeader"))) {
-    hdr->setStyleSheet(QStringLiteral("#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } #cutterDisasmBadge { color: %3; font-size: 9pt; font-weight: 600; } #cutterDisasmStats { color: %3; font-size: 9pt; } #disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 8px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600; } #cutterDisasmCloseBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; font-size: 10pt; font-weight: 700; } #disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover, #cutterDisasmCloseBtn:hover { background-color: %2; border: 1px solid %4; color: %3; } #cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
+    hdr->setStyleSheet(QStringLiteral("#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } #disasmModeBadge { background-color: %2; color: %3; border: 1px solid %2; border-radius: 3px; padding: 1px 5px; font-size: 8.5pt; font-weight: 700; } #cutterDisasmBadge { color: %3; font-size: 9pt; font-weight: 600; } #cutterDisasmStats { color: %3; font-size: 9pt; } #disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600; } #cutterDisasmCloseBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; font-size: 10pt; font-weight: 700; } #disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover, #cutterDisasmCloseBtn:hover { background-color: %2; border: 1px solid %4; color: %3; } #cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
   }
+  syncModeBadge();
   if (m_minimapToggleBtn) {
     m_minimapToggleBtn->setStyleSheet(QStringLiteral(
         "QPushButton#cutterMinimapToggleBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; height: 18px; min-height: 18px; max-height: 18px; font-size: 8.5pt; font-weight: 600; text-transform: none; }"

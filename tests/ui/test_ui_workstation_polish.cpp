@@ -7,6 +7,7 @@
 #include "test_ui.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -696,5 +697,82 @@ void TestMainWindowUI::testSimultaneousSourceAndDisassemblySplitSync() {
   QApplication::processEvents();
   QCOMPARE(disasm->currentAddress(), addrMain);
 
+  mw.close();
+}
+
+void TestMainWindowUI::testEditMenuRevertPatchesAndUnclippedSplitHeaders() {
+  QTemporaryDir cfgDir;
+  QVERIFY(cfgDir.isValid());
+  const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+  struct EnvGuard { QByteArray prevCfg; ~EnvGuard() { if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR"); else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg); } } guard{prevCfg};
+
+  gridlock::ui::MainWindow mw;
+  mw.resize(1280, 800); mw.show(); QApplication::processEvents();
+  auto* disasm = mw.disassemblyView(); QVERIFY(disasm != nullptr);
+  auto* disasmHdr = disasm->findChild<QWidget*>(QStringLiteral("cutterDisasmHeader"));
+  auto* editMenu = mw.findChild<QMenu*>(QStringLiteral("menuEdit"));
+  QVERIFY2(disasmHdr && editMenu, "#cutterDisasmHeader and #menuEdit must exist");
+
+  // 1. Edit Menu & Context Menu Placement (no permanent Revert All Patches button in #cutterDisasmHeader).
+  for (QPushButton* btn : disasmHdr->findChildren<QPushButton*>()) {
+    QVERIFY2(!btn->text().contains(QStringLiteral("Revert"), Qt::CaseInsensitive) &&
+                 btn->objectName() != QLatin1String("disasmRevertPatchesBtn") &&
+                 btn->objectName() != QLatin1String("cutterRevertPatchesBtn"),
+             "#cutterDisasmHeader must not house a permanent Revert All Patches button");
+  }
+  QAction* revertAct = nullptr;
+  for (QAction* act : editMenu->actions()) {
+    if (act && act->objectName() == QLatin1String("edit.revert_all_patches")) { revertAct = act; break; }
+  }
+  QVERIFY2(revertAct != nullptr, "#menuEdit must contain edit.revert_all_patches action");
+  QVERIFY(!disasm->hasActivePatches() && !revertAct->isEnabled());
+
+  mw.loadPreviewFixture();
+  QVERIFY(disasm->patchInstruction(0x00401155ULL, QStringLiteral("31 c0")));
+  QVERIFY(disasm->hasActivePatches() && revertAct->isEnabled());
+  revertAct->trigger(); QApplication::processEvents();
+  QVERIFY(!disasm->hasActivePatches() && !revertAct->isEnabled());
+  QVERIFY(disasm->contextActionNamesForAddress(0x00401155ULL).contains(QStringLiteral("Revert All Patches")));
+
+  gridlock::ui::CommandPaletteDialog pal(&mw);
+  pal.populateFromMainWindow(&mw);
+  pal.setFilterText(QStringLiteral("> Revert All"));
+  QVERIFY2(pal.resultCount() > 0, "Command Palette must expose Revert All Binary Patches");
+
+  // 2. Unclipped #disasmModeBadge in 1280x800 side-by-side split view.
+  mw.toggleDisassemblySplit(); QApplication::processEvents();
+  auto* badge = disasmHdr->findChild<QLabel*>(QStringLiteral("disasmModeBadge"));
+  QVERIFY2(badge != nullptr, "#disasmModeBadge must exist inside #cutterDisasmHeader");
+  for (const QPair<int, QString>& modeCase : {QPair<int, QString>{0, QStringLiteral("DISASM")},
+                                              QPair<int, QString>{1, QStringLiteral("CFG")},
+                                              QPair<int, QString>{2, QStringLiteral("DECOMP")}}) {
+    if (modeCase.first == 0) disasm->setGraphMode(false);
+    else if (modeCase.first == 1) disasm->setGraphMode(true);
+    else disasm->setDecompilerMode(true);
+    QApplication::processEvents();
+    const int minReq = badge->fontMetrics().horizontalAdvance(badge->text()) + 8;
+    QVERIFY(badge->isVisible() && badge->text() == modeCase.second);
+    QVERIFY2(badge->width() >= minReq, qPrintable(QStringLiteral("#disasmModeBadge '%1' clipped: %2 < %3").arg(badge->text()).arg(badge->width()).arg(minReq)));
+  }
+
+  // 3. Unclipped CallStackDockWidget controls at 280px right-dock width.
+  mw.setWorkspacePerspective(QStringLiteral("Debug"));
+  auto* cstackDock = mw.findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+  auto* cstackWidget = mw.findChild<gridlock::ui::CallStackDockWidget*>();
+  QVERIFY(cstackDock && cstackWidget);
+  mw.resizeDocks({cstackDock}, {280}, Qt::Horizontal); cstackWidget->resize(280, 320); QApplication::processEvents();
+  auto* singleBtn = cstackWidget->findChild<QToolButton*>(QStringLiteral("callStackModeSingleBtn"));
+  auto* mergedBtn = cstackWidget->findChild<QToolButton*>(QStringLiteral("callStackModeMergedBtn"));
+  auto* ompCheck = cstackWidget->findChild<QCheckBox*>(QStringLiteral("callStackCollapseOmpCheck"));
+  auto* hdrBar = cstackWidget->findChild<QWidget*>(QStringLiteral("callStackHeaderBar"));
+  QVERIFY(singleBtn && mergedBtn && ompCheck && hdrBar);
+  QVERIFY(singleBtn->text() == QLatin1String("Single") && mergedBtn->text() == QLatin1String("Merged") && ompCheck->text() == QLatin1String("Hide OMP"));
+  for (QAbstractButton* btn : {static_cast<QAbstractButton*>(singleBtn), static_cast<QAbstractButton*>(mergedBtn), static_cast<QAbstractButton*>(ompCheck)}) {
+    const int reqW = btn->fontMetrics().horizontalAdvance(btn->text()) + 8;
+    QVERIFY2(btn->isVisible() && btn->width() >= reqW && btn->geometry().right() <= hdrBar->rect().right(),
+             qPrintable(QStringLiteral("CallStack control '%1' clipped at 280px: w=%2 req=%3 right=%4 barRight=%5")
+                            .arg(btn->text()).arg(btn->width()).arg(reqW).arg(btn->geometry().right()).arg(hdrBar->rect().right())));
+  }
   mw.close();
 }

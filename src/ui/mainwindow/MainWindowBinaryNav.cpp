@@ -19,6 +19,7 @@
 #include <QAction>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QSettings>
@@ -432,6 +433,24 @@ void MainWindow::setDisassemblySplitVisible(bool visible, std::optional<Qt::Orie
 /** @brief Toggles the pinned Source + Disassembly split view (`Ctrl+Alt+D`). */
 void MainWindow::toggleDisassemblySplit() {
     setDisassemblySplitVisible(!m_disassemblySplitPinned);
+}
+
+/** @brief Registers binary patch management actions (e.g. Revert All Patches) in `#menuEdit`. */
+void MainWindow::registerEditMenuBinaryPatchActions(QMenu* editMenu) {
+    if (!editMenu) return;
+    editMenu->addSeparator();
+    m_revertAllPatchesAction = editMenu->addAction(tr("Revert All Binary Patches"), this, &MainWindow::revertAllBinaryPatches);
+    m_revertAllPatchesAction->setObjectName(QStringLiteral("edit.revert_all_patches"));
+    m_revertAllPatchesAction->setToolTip(tr("Restore all patched disassembly instructions to original machine code"));
+    m_revertAllPatchesAction->setEnabled(m_disassemblyView && m_disassemblyView->hasActivePatches());
+}
+
+/** @brief Reverts all active disassembly instruction patches across ELF inspector and live ranks. */
+void MainWindow::revertAllBinaryPatches() {
+    if (m_disassemblyView) m_disassemblyView->revertAllPatches();
+    if (m_revertAllPatchesAction) {
+        m_revertAllPatchesAction->setEnabled(m_disassemblyView && m_disassemblyView->hasActivePatches());
+    }
 }
 
 /** @brief Synchronizes DisassemblyView and decompiler visibility across Source, Debug, Binary, and MPI perspectives. */

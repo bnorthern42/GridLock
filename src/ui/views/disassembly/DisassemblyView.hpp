@@ -252,6 +252,8 @@ public:
     bool patchInstruction(uint64_t address, const QString& newInstruction);
     /// Returns total number of actively patched assembly instructions.
     int patchedInstructionCount() const { return m_patchedInstructions.size(); }
+    /// Returns true when one or more instruction patches are currently active.
+    bool hasActivePatches() const noexcept { return !m_patchedInstructions.isEmpty(); }
     /// Reverts all actively applied instruction patches.
     void revertAllPatches();
 
@@ -303,6 +305,8 @@ signals:
     void instructionPatched(uint64_t address, const QByteArray& newBytes);
     /// Emitted when all DisassemblyView instruction patches are reverted.
     void patchesReverted();
+    /// Emitted whenever active binary patch state changes (empty vs non-empty).
+    void patchesChanged(bool hasPatches);
     /// Emitted when the user requests Reference Manual documentation for a symbol or mnemonic.
     void documentationRequested(const QString& symbol);
     /// Emitted when the user selects "Open Address in Programmer's Calculator" on an instruction row.
@@ -346,6 +350,8 @@ private:
     void rebuildCfgScene();
     /// Synchronizes linear, CFG graph, and decompiler stacked pages and toggle state.
     void updateViewModeLayout();
+    /// Synchronizes `#disasmModeBadge` label and fixed unclipped width for the active mode.
+    void syncModeBadge();
     /// Highlights the active instruction row in the linear assembly listing.
     void highlightActiveInstruction();
     /// Highlights the mapped pseudocode line in the decompiler view.
@@ -367,6 +373,7 @@ private:
     QString applyPatchesToListing(const QString& rawCode) const;
     static QString defaultStartupDisassembly();
 
+    QLabel* m_modeBadge = nullptr;
     QLabel* m_headerBadge = nullptr;
     QLabel* m_signatureLabel = nullptr;
     QLabel* m_functionBannerLabel = nullptr;

@@ -339,5 +339,8 @@ private slots:
 
     /** @brief Verifies simultaneous Source+Disassembly split coexistence, split-aware orientation adaptation, and file-aware bidirectional sync. */
     void testSimultaneousSourceAndDisassemblySplitSync();
+
+    /** @brief Verifies Edit menu Revert All Patches relocation, unclipped #disasmModeBadge in split view, and unclipped CallStackDockWidget controls at 280px. */
+    void testEditMenuRevertPatchesAndUnclippedSplitHeaders();
 };
 

@@ -133,10 +133,15 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   headerWidget->setObjectName("cutterDisasmHeader");
   headerWidget->setFixedHeight(30);
   auto* headerLayout = new QHBoxLayout(headerWidget);
-  headerLayout->setContentsMargins(6, 2, 6, 2);
-  headerLayout->setSpacing(4);
+  headerLayout->setContentsMargins(4, 2, 4, 2);
+  headerLayout->setSpacing(3);
 
-  m_headerBadge = new QLabel(tr("DISASM | No binary loaded"), headerWidget);
+  m_modeBadge = new QLabel(QStringLiteral("DISASM"), headerWidget);
+  m_modeBadge->setObjectName(QStringLiteral("disasmModeBadge"));
+  m_modeBadge->setAlignment(Qt::AlignCenter);
+  m_modeBadge->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+
+  m_headerBadge = new QLabel(tr("No binary loaded"), headerWidget);
   m_headerBadge->setObjectName("cutterDisasmBadge");
   m_headerBadge->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   m_headerBadge->setMinimumWidth(0);
@@ -154,8 +159,12 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   };
   m_stepiBtn = makeHdrBtn(QStringLiteral("stepi"), QStringLiteral("disasmStepiBtn"), QStringLiteral("Step Instruction (stepi)"), false);
   m_nextiBtn = makeHdrBtn(QStringLiteral("nexti"), QStringLiteral("disasmNextiBtn"), QStringLiteral("Next Instruction (nexti) [Ctrl+Shift+F10]"), false);
-  m_revertPatchesBtn = makeHdrBtn(QStringLiteral("Revert All Patches"), QStringLiteral("disasmRevertPatchesBtn"), QStringLiteral("Restore all patched instructions to original machine code"), false);
+  // Keep a hidden proxy button parented to DisassemblyView (outside #cutterDisasmHeader) for programmatic/legacy callers;
+  // user-facing Revert All Patches lives in #menuEdit and the Disassembly context menu.
+  m_revertPatchesBtn = new QPushButton(tr("Revert All Patches"), this);
+  m_revertPatchesBtn->setObjectName(QStringLiteral("disasmRevertPatchesBtn"));
   m_revertPatchesBtn->setEnabled(false);
+  m_revertPatchesBtn->hide();
   m_splitToggleBtn = makeHdrBtn(QStringLiteral("SPLIT (CFG+DECOMP)"), QStringLiteral("cutterSplitViewBtn"), QStringLiteral("Side-by-side CFG + Decompiler"), true);
   m_modeToggleBtn = makeHdrBtn(tr("CFG (Space)"), QStringLiteral("cutterCfgToggleBtn"), tr("Toggle Linear / CFG Graph (Space)"), false);
   m_decompilerToggleBtn = makeHdrBtn(tr("DECOMPILER"), QStringLiteral("cutterDecompilerBtn"), tr("Standalone Decompiler View"), true);
@@ -169,8 +178,9 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   connect(m_decompilerToggleBtn, &QPushButton::clicked, this, &DisassemblyView::setDecompilerMode);
   connect(m_closeBtn, &QPushButton::clicked, this, &DisassemblyView::closeRequested);
 
+  headerLayout->addWidget(m_modeBadge, 0);
   headerLayout->addWidget(m_headerBadge, 2); headerLayout->addWidget(m_statsBadge, 1);
-  headerLayout->addWidget(m_stepiBtn, 0); headerLayout->addWidget(m_nextiBtn, 0); headerLayout->addWidget(m_revertPatchesBtn, 0);
+  headerLayout->addWidget(m_stepiBtn, 0); headerLayout->addWidget(m_nextiBtn, 0);
   headerLayout->addWidget(m_splitToggleBtn, 0); headerLayout->addWidget(m_decompilerToggleBtn, 0);
   headerLayout->addWidget(m_modeToggleBtn, 0); headerLayout->addWidget(m_closeBtn, 0);
   rootLayout->addWidget(headerWidget);
