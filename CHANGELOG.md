@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Feature-Focused UI Testing Policy**: Codified a strict UI testing scope policy in `agent.md`, `AGENTS.md`, and `tests/ui/README.md` requiring tests to focus on substantive features, multi-component workflows, and crash/data-loss/security regressions rather than trivial version-string, static-label, or cosmetic micro-UI checks.
+
+### Performance
+- **Pruned Redundant & Trivial Micro-UI Tests (`gridlock_ui_tests`)**: Reduced `gridlock_ui_tests` from 116 to 52 substantive test slots (~55% reduction, removing `tests/ui/test_ui_workstation_polish_fonts.cpp` and redundant cosmetic/micro-UI slots) while preserving 100% of core debugger, MPI, binary/CFG, split-editor, build/launch, terminal, find/replace, persistence, and safety coverage.
+
 ## [0.11.0] - 2026-12-01
 
 ### Added

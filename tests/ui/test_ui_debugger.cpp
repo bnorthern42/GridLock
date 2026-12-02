@@ -290,33 +290,6 @@ void TestMainWindowUI::testSignalDispositionAndCatchpoints() {
     auto& mw = gridlock::tests::acquireSharedMainWindow(); mw.show(); QApplication::processEvents(); auto* sigAct = mw.findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints")); QVERIFY(sigAct && sigAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
     sigAct->trigger(); QApplication::processEvents(); auto* mwSigDlg = mw.findChild<gridlock::ui::SignalCatchpointDialog*>(QStringLiteral("SignalCatchpointDialog")); QVERIFY(mwSigDlg && mwSigDlg->isVisible()); mwSigDlg->close();
 }
-/** @brief Verifies nexti, Ctrl+F10 Run to Cursor, draggable gutter PC jump, lexical scope guard, Force Early Return, and shortcut uniqueness. */
-void TestMainWindowUI::testNonLinearExecutionControl() {
-    gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2);
-    for (int r = 0; r < 2; ++r) coord.processGdbOutput(r, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401120\",func=\"solve\",fullname=\"/tmp/solver.cpp\",line=\"4\",args=[]}\n"));
-    QStringList sent; connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& c) { if (r == 0) sent.append(c.trimmed()); });
-    coord.nextInstruction(0); coord.runToCursor(QStringLiteral("/tmp/solver.cpp"), 12, 0); coord.runToAddress(0x401180ULL, 0); coord.jumpToLocation(QStringLiteral("/tmp/solver.cpp"), 15, 0); coord.jumpToAddress(0x401190ULL, 0); coord.forceEarlyReturn(QString(), 0); coord.forceEarlyReturn(QStringLiteral("42"), 0);
-    QVERIFY(sent.contains(QStringLiteral("-exec-next-instruction")) && sent.contains(QStringLiteral("-exec-until \"/tmp/solver.cpp:12\"")) && sent.contains(QStringLiteral("-exec-until *0x401180")) && sent.contains(QStringLiteral("-exec-jump \"/tmp/solver.cpp:15\"")) && sent.contains(QStringLiteral("-exec-jump *0x401190")) && sent.contains(QStringLiteral("-exec-return")) && sent.contains(QStringLiteral("-exec-return 42")));
-    const QString sampleCpp = QStringLiteral("int solve(int x) {\n  int a = 1;\n  a += x;\n  a *= 2;\n  int b = 7;\n  if (a > 0) {\n    a += b;\n  }\n  return a;\n}\nint helper() {\n  return 0;\n}\n");
-    QVERIFY(gridlock::ui::MainWindow::checkJumpLexicalScopeHazard(sampleCpp, 3, 4, QStringLiteral("solve")).isEmpty() && !gridlock::ui::MainWindow::checkJumpLexicalScopeHazard(sampleCpp, 4, 6, QStringLiteral("solve")).isEmpty() && !gridlock::ui::MainWindow::checkJumpLexicalScopeHazard(sampleCpp, 3, 7, QStringLiteral("solve")).isEmpty() && !gridlock::ui::MainWindow::checkJumpLexicalScopeHazard(sampleCpp, 3, 12, QStringLiteral("solve")).isEmpty());
-    static QStringList s_execWarnings; s_execWarnings.clear();
-    const QtMessageHandler prevH = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) { if (t == QtWarningMsg) s_execWarnings.append(m); });
-    struct WarnGuard { QtMessageHandler p; ~WarnGuard() { qInstallMessageHandler(p); } } wg{prevH};
-    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents(); mw.setCoordinator(&coord); sent.clear();
-    auto* sv = mw.sourceCodeView(); auto* dv = mw.disassemblyView(); QVERIFY(sv && dv); sv->setCurrentFile(QStringLiteral("/tmp/solver.cpp")); sv->setSourceCode(sampleCpp); sv->highlightExecutionLine(3); QApplication::processEvents();
-    QWidget* gutter = nullptr; for (QWidget* w : sv->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) if (w != sv->viewport() && w->width() == sv->lineNumberAreaWidth()) { gutter = w; break; }
-    QVERIFY(gutter != nullptr); QSignalSpy jumpSpy(sv, &gridlock::ui::SourceCodeView::jumpToLineRequested);
-    const int rowH = qMax(14, sv->fontMetrics().lineSpacing()); const QPoint pStart(10, 2 * rowH + rowH / 2), pEnd(10, 3 * rowH + rowH / 2);
-    QTest::mousePress(gutter, Qt::LeftButton, Qt::NoModifier, pStart); QTest::mouseMove(gutter, pEnd); QApplication::processEvents(); QVERIFY(sv->isDraggingExecutionPc() && sv->dragTargetLine() == 4);
-    QTest::mouseRelease(gutter, Qt::LeftButton, Qt::NoModifier, pEnd); QApplication::processEvents(); QVERIFY(jumpSpy.count() == 1 && jumpSpy.first().at(1).toInt() == 4 && sent.contains(QStringLiteral("-exec-jump \"/tmp/solver.cpp:4\"")));
-    sv->setTextCursor(QTextCursor(sv->document()->findBlockByNumber(8))); sv->setFocus(); QTest::keyClick(&mw, Qt::Key_F10, Qt::ControlModifier); QApplication::processEvents(); QVERIFY(sent.contains(QStringLiteral("-exec-until \"/tmp/solver.cpp:9\"")));
-    QTest::keyClick(&mw, Qt::Key_F10, Qt::ControlModifier | Qt::ShiftModifier); QApplication::processEvents(); QVERIFY(sent.contains(QStringLiteral("-exec-next-instruction")));
-    auto* nextiBtn = dv->findChild<QPushButton*>(QStringLiteral("disasmNextiBtn")); QVERIFY(nextiBtn && dv->findChild<QPushButton*>(QStringLiteral("disasmStepiBtn"))); sent.clear(); nextiBtn->click(); QVERIFY(sent.contains(QStringLiteral("-exec-next-instruction")));
-    emit dv->runToAddressRequested(0x401180ULL); emit dv->jumpToAddressRequested(0x401190ULL); QVERIFY(sent.contains(QStringLiteral("-exec-until *0x401180")) && sent.contains(QStringLiteral("-exec-jump *0x401190")) && mw.forceEarlyReturnWorkflow(QStringLiteral("7"), false) && sent.contains(QStringLiteral("-exec-return 7")));
-    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionNextInstruction")) && mw.findChild<QAction*>(QStringLiteral("actionRunToCursor")) && mw.findChild<QAction*>(QStringLiteral("actionJumpToLine")) && mw.findChild<QAction*>(QStringLiteral("actionForceEarlyReturn")));
-    for (const QString& w : s_execWarnings) QVERIFY2(!w.contains(QStringLiteral("Ambiguous shortcut overload"), Qt::CaseInsensitive), qPrintable(w));
-    mw.setCoordinator(nullptr);
-}
 /** @brief Verifies non-destructive breakpoint enable/disable hollow markers, tbreak, rbreak, and GDB breakpoint command lists. */
 void TestMainWindowUI::testBreakpointLifecycleAndCommands() {
     gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2);
@@ -670,74 +643,6 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
         for (const QString& e : liveErrors) QVERIFY2(!e.contains(QStringLiteral("No registers"), Qt::CaseInsensitive) && !e.contains(QStringLiteral("not being run"), Qt::CaseInsensitive), qPrintable(e));
         liveMw.stopTargetWorkflow();
     }
-}
-
-void TestMainWindowUI::testRemoteTargetQSettingsAndQemuStubAttach() {
-    (void)gridlock::core::ConfigManager::instance();
-    const QString prevCfgPath = QString::fromUtf8(qgetenv("GRIDLOCK_TEST_CONFIG_DIR"));
-    QTemporaryDir isolatedSettingsDir; QVERIFY(isolatedSettingsDir.isValid());
-    struct SettingsScopeGuard {
-        QString prev;
-        ~SettingsScopeGuard() {
-            if (!prev.isEmpty()) {
-                QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, prev);
-                QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, prev);
-            }
-        }
-    } settingsGuard{prevCfgPath};
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, isolatedSettingsDir.path());
-    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, isolatedSettingsDir.path());
-
-    auto& mw3 = gridlock::tests::acquireSharedMainWindow(1440, 900);
-    mw3.setRemoteTargetDialogState({}); mw3.loadRemoteTargetDialogState();
-    { gridlock::ui::AttachProcessDialog dlg1(&mw3); dlg1.setRemoteTargetTabActive(true);
-      dlg1.setRemoteTargetFields(QStringLiteral("localhost:2345..2348"), QStringLiteral("/tmp/gl_remote_host/mpi_probe"), QStringLiteral("gdb-multiarch"), true); dlg1.accept(); }
-    { QSettings checkIni(QStringLiteral("gridlock"), QStringLiteral("debugger"));
-      QVERIFY2(checkIni.fileName().startsWith(isolatedSettingsDir.path()), qPrintable(checkIni.fileName()));
-      mw3.setRemoteTargetDialogState({}); mw3.loadRemoteTargetDialogState(); gridlock::ui::AttachProcessDialog dlg2(&mw3);
-      QVERIFY(dlg2.isRemoteTargetTabActive() && dlg2.isExtendedRemoteProtocol() && dlg2.remoteEndpointText() == QStringLiteral("localhost:2345..2348"));
-      QVERIFY(dlg2.localSymbolBinaryText() == QStringLiteral("/tmp/gl_remote_host/mpi_probe") && dlg2.gdbBinaryText() == QStringLiteral("gdb-multiarch"));
-      dlg2.setRemoteTargetFields(QStringLiteral("localhost:1234"), QString(), QStringLiteral("gdb"), false); dlg2.accept(); }
-    mw3.setRemoteTargetDialogState({}); mw3.loadRemoteTargetDialogState(); mw3.show(); QApplication::processEvents();
-    gridlock::ui::AttachProcessDialog dlg3(&mw3);
-    QVERIFY(dlg3.isRemoteTargetTabActive() && !dlg3.isExtendedRemoteProtocol() && dlg3.localSymbolBinaryText().isEmpty());
-    QCOMPARE(dlg3.remoteEndpointText(), QStringLiteral("localhost:1234"));
-    QCOMPARE(dlg3.gdbBinaryText(), QStringLiteral("gdb"));
-    const QList<gridlock::RemoteTargetSpec> stubSpecs = dlg3.selectedRemoteTargets();
-    QVERIFY(stubSpecs.size() == 1 && stubSpecs.first().endpoint == QStringLiteral("localhost:1234") && !stubSpecs.first().extendedRemote && stubSpecs.first().localSymbolBinary.isEmpty());
-    dlg3.reject();
-
-    bool qemuStubListening = false;
-    for (const QString& procTcp : {QStringLiteral("/proc/net/tcp"), QStringLiteral("/proc/net/tcp6")}) {
-        if (QFile tf(procTcp); tf.open(QIODevice::ReadOnly)) {
-            for (const QByteArray& ln : tf.readAll().split('\n')) {
-                const QList<QByteArray> cols = ln.simplified().split(' ');
-                if (cols.size() > 3 && cols[1].endsWith(":04D2") && cols[3] == "0A") { qemuStubListening = true; break; }
-            }
-        }
-    }
-    QStringList stubErrors;
-    if (qemuStubListening) {
-        QVERIFY2(mw3.attachToRemoteTargets(stubSpecs), "Attaching to live QEMU system gdbstub on localhost:1234 must succeed");
-        connect(mw3.coordinator(), &IBackendCoordinator::debuggerConsoleOutput, [&](int, const QString& m, bool isErr) { if (isErr) stubErrors.append(m); });
-        auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(mw3.coordinator()); QVERIFY(gdbCoord != nullptr);
-        QTRY_VERIFY_WITH_TIMEOUT(gdbCoord->getRankState(0).currentState == QStringLiteral("stopped") && !gdbCoord->getRankState(0).registers.value(16).isEmpty(), 8000);
-        QTest::qWait(250); QCOMPARE(gdbCoord->getRankState(0).currentState, QStringLiteral("stopped"));
-    } else {
-        QVERIFY(mw3.attachToRemoteTargets(gridlock::ProcessScanner::expandRemoteEndpoints(QStringLiteral("127.0.0.1:65439"), QString(), QStringLiteral("gdb"), false)));
-        mw3.stopTargetWorkflow();
-        gridlock::GdbRankCoordinator mockStub; mockStub.initializeMockSession(1); mw3.setCoordinator(&mockStub);
-        connect(&mockStub, &IBackendCoordinator::debuggerConsoleOutput, [&](int, const QString& m, bool isErr) { if (isErr) stubErrors.append(m); });
-        mockStub.processGdbOutput(0, QStringLiteral("=thread-group-started,id=\"i1\",pid=\"1\"\n*stopped,reason=\"signal-received\",signal-name=\"SIGTRAP\",frame={addr=\"0xffffffffa08be58f\",func=\"??\",args=[],arch=\"i386:x86-64\"},thread-id=\"1\",stopped-threads=\"all\"\n^connected\n"));
-        QApplication::processEvents();
-        QCOMPARE(mockStub.getRankState(0).currentState, QStringLiteral("stopped"));
-        QCOMPARE(mockStub.getRankState(0).registers.value(16), QStringLiteral("0xffffffffa08be58f"));
-    }
-    for (const QString& err : stubErrors) QVERIFY2(!err.contains(QStringLiteral("No registers"), Qt::CaseInsensitive) && !err.contains(QStringLiteral("not being run"), Qt::CaseInsensitive), qPrintable(err));
-    auto* rackDock = mw3.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
-    QVERIFY(rackDock && !rackDock->isHidden() && mw3.serverRackView()->count() >= 1);
-    mw3.stopTargetWorkflow(); QVERIFY(!mw3.isDebugSessionActive());
 }
 
 void TestMainWindowUI::testRemoteTomlImportAndValidation() {

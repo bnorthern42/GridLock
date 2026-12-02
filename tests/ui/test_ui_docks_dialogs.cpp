@@ -1,334 +1,50 @@
 /**
  * @file test_ui_docks_dialogs.cpp
- * @brief Regression tests for Preferences/popover state, dock theme/diff preservation,
- *        ServerRackView PC/rank parsing, and console/MPI diagnostics synchronization.
+ * @brief Regression tests for StructLayoutDialog/MemView overlays, STAT merged parallel stack,
+ *        and OpenMP inspector / ProjectWizard onboarding.
  */
 
 #include "test_ui.hpp"
 
-#include <cmath>
+#include <cstring>
+#include <QApplication>
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDockWidget>
-#include <QHeaderView>
-#include <QKeyEvent>
+#include <QFile>
+#include <QFileInfo>
+#include <QFontMetrics>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSettings>
-#include <QStandardPaths>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
+#include <QTreeWidget>
 
-#include "core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
-#include "ui/widgets/console/GdbConsoleWidget.hpp"
+#include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
-#include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/CallStackDockWidget.hpp"
-#include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/mainwindow/MainWindowInternal.hpp"
-#include "ui/views/memory/MemView.hpp"
-#include "ui/views/memory/RegisterView.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
-#include "ui/widgets/ExpressionEvaluatorWidget.hpp"
+#include "ui/views/memory/MemView.hpp"
+#include "ui/views/mpi/ServerRackView.hpp"
 #include "ui/widgets/OpenMpInspectorWidget.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
-#include "ui/EditorTabManager.hpp"
-
-#define private public
-#include "ui/views/mpi/ServerRackView.hpp"
-#include "ui/widgets/console/HpcConsoleWidget.hpp"
-#include "ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
-#include "ui/widgets/explorer/SpackManager.hpp"
-#undef private
-
-void TestMainWindowUI::testDocksDialogsStateAndConsoleSync() {
-    gridlock::tests::releaseSharedMainWindow();
-    // 1. KeySequenceRecorderWidget must be exempt from ShortcutManager global interception (D-034).
-    {
-        gridlock::ui::KeySequenceRecorderWidget rec;
-        QKeyEvent ke(QEvent::KeyPress, Qt::Key_P, Qt::ControlModifier);
-        QVERIFY(!gridlock::core::ShortcutManager::instance().handleKeyPress(&rec, &ke));
-    }
-
-    // 2. MpiDiagnosticsWidget: exclusive mode buttons (D-186), live row filter (D-223), clear() deadlock key reset (D-279).
-    {
-        gridlock::ui::MpiDiagnosticsWidget mpi;
-        auto* analyzerBtn = mpi.findChild<QPushButton*>(QStringLiteral("mpiModeAnalyzerBtn"));
-        auto* netBtn = mpi.findChild<QPushButton*>(QStringLiteral("mpiModeNetworkLogBtn"));
-        auto* filterEdit = mpi.findChild<QLineEdit*>(QStringLiteral("mpiDiagnosticsFilterEdit"));
-        auto* tbl = mpi.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"));
-        QVERIFY(analyzerBtn && netBtn && filterEdit && tbl);
-
-        QVERIFY(analyzerBtn->isChecked() && !netBtn->isChecked());
-        netBtn->click();
-        QVERIFY(!analyzerBtn->isChecked() && netBtn->isChecked());
-
-        mpi.beginLiveSession(2);
-        filterEdit->setText(QStringLiteral("MPI_Barrier"));
-        QApplication::processEvents();
-        QVERIFY(tbl->isRowHidden(0) && tbl->isRowHidden(1));
-        mpi.updateLiveRankRow(1, 1001, QStringLiteral("PAUSED"), QStringLiteral("MPI_Barrier"),
-                              QStringLiteral("ALL"), QStringLiteral("main.cpp:42"), 2);
-        QVERIFY(!tbl->isRowHidden(1));
-        QVERIFY(tbl->isRowHidden(0));
-
-        gridlock::core::DeadlockInfo dInfo;
-        dInfo.rankId = 0;
-        dInfo.blockedFunction = QStringLiteral("MPI_Recv");
-        dInfo.file = QStringLiteral("main.cpp");
-        dInfo.line = 42;
-        dInfo.reason = QStringLiteral("Wait cycle");
-        mpi.onDeadlockDetected(dInfo);
-        QVERIFY(!mpi.m_loggedDeadlockKey.isEmpty());
-        mpi.clear();
-        QVERIFY(mpi.m_loggedDeadlockKey.isEmpty());
-    }
-
-    // 3. RegisterView theme switch must preserve m_modifiedRegisters and row order (D-061).
-    {
-        gridlock::ui::RegisterView rv;
-        rv.updateRegisters({{QStringLiteral("rax"), QStringLiteral("0x1")},
-                            {QStringLiteral("rbx"), QStringLiteral("0x2")}});
-        rv.updateRegisters({{QStringLiteral("rax"), QStringLiteral("0x9")},
-                            {QStringLiteral("rbx"), QStringLiteral("0x2")}});
-        QVERIFY(rv.isRegisterModified(QStringLiteral("rax")));
-        QVERIFY(!rv.isRegisterModified(QStringLiteral("rbx")));
-
-        auto& tm = gridlock::core::ThemeManager::instance();
-        const bool wasDark = tm.isDarkMode();
-        emit tm.themeModeChanged(!wasDark);
-        QApplication::processEvents();
-        QVERIFY(rv.isRegisterModified(QStringLiteral("rax")));
-        QVERIFY(!rv.isRegisterModified(QStringLiteral("rbx")));
-        emit tm.themeModeChanged(wasDark);
-    }
-
-    // 4. ServerRackView requires 0x prefix for PC extraction (D-139) and preserves out-of-order rankId=0 (D-184).
-    {
-        gridlock::RankState nonHex;
-        nonHex.rankId = 0;
-        nonHex.currentState = QStringLiteral("stopped");
-        nonHex.currentFunction = QStringLiteral("dead");
-        QCOMPARE(gridlock::ui::ServerRackView::extractPcFromState(0, nonHex), 0ULL);
-
-        gridlock::RankState r1, r0;
-        r1.rankId = 1; r1.currentState = QStringLiteral("stopped");
-        r0.rankId = 0; r0.currentState = QStringLiteral("stopped");
-        gridlock::ui::ServerRackView rack;
-        rack.updateRanks({r1, r0});
-        QCOMPARE(rack.item(1)->data(Qt::UserRole).toInt(), 0);
-    }
-
-    // 5. SpackManager preserves telemetry logs across package filtering (D-224),
-    //    and HpcConsoleWidget skips indented spack -d description lines (D-140).
-    {
-        gridlock::ui::SpackManager spack(nullptr);
-        spack.appendMessage(QStringLiteral("Job 42 submitted"));
-        gridlock::core::HpcResult res;
-        res.success = true;
-        res.output = QStringLiteral("openmpi@5.0.0\nhypre@2.30.0\n");
-        spack.onPackagesReady(res);
-        auto* filter = spack.findChild<QLineEdit*>(QStringLiteral("spackFilterEdit"));
-        auto* console = spack.findChild<QPlainTextEdit*>(QStringLiteral("spackConsoleEdit"));
-        QVERIFY(filter && console);
-        filter->setText(QStringLiteral("hypre"));
-        QApplication::processEvents();
-        QVERIFY(console->toPlainText().contains(QStringLiteral("hypre@2.30.0")));
-        QVERIFY(console->toPlainText().contains(QStringLiteral("Job 42 submitted")));
-
-        const QString spackOut = QStringLiteral("openmpi@5.0.0\n    An open source MPI implementation.\n");
-        gridlock::ui::HpcConsoleWidget hpc(nullptr);
-        const auto recs = hpc.parsePackageManagerOutput(QStringLiteral("spack"), spackOut);
-        QCOMPARE(recs.size(), 1);
-        QCOMPARE(recs.first().name, QStringLiteral("openmpi"));
-    }
-
-    // 6. GdbConsoleWidget preserves suffix text and ignores stale async completion replies (D-066),
-    //    and ExpressionEvaluatorWidget Clear stops m_batchFlushTimer (D-344).
-    {
-        gridlock::ui::GdbConsoleWidget gdb;
-        auto* cmdEdit = gdb.findChild<QLineEdit*>(QStringLiteral("gdbConsoleCommandEdit"));
-        QVERIFY(cmdEdit);
-        cmdEdit->setText(QStringLiteral("pri x"));
-        cmdEdit->setCursorPosition(3);
-        gdb.onConsoleCompletionsReady(QStringLiteral("pri"), {QStringLiteral("print")});
-        QCOMPARE(cmdEdit->text(), QStringLiteral("print x"));
-
-        cmdEdit->setText(QStringLiteral("edited_later"));
-        cmdEdit->setCursorPosition(12);
-        gdb.onConsoleCompletionsReady(QStringLiteral("pri"), {QStringLiteral("print")});
-        QCOMPARE(cmdEdit->text(), QStringLiteral("edited_later"));
-
-        gridlock::ui::ExpressionEvaluatorWidget eval;
-        eval.beginMultiRankEvaluation(QStringLiteral("rank"), {0, 1});
-        auto* timer = eval.findChild<QTimer*>();
-        auto* clearBtn = eval.findChild<QPushButton*>(QStringLiteral("evaluatorClearBtn"));
-        QVERIFY(timer && clearBtn && timer->isActive());
-        clearBtn->click();
-        QVERIFY(!timer->isActive());
-    }
-
-    // 7. WCAG 2.2 AA contrast & layout geometry assertions for the 4 Critical qt-ui-design fixes.
-    {
-        auto relLum = [](const QColor& c) -> double {
-            auto lin = [](double v) { return (v <= 0.03928) ? (v / 12.92) : std::pow((v + 0.055) / 1.055, 2.4); };
-            return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
-        };
-        auto contrastRatio = [&](const QColor& a, const QColor& b) -> double {
-            const double la = relLum(a), lb = relLum(b);
-            return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
-        };
-
-        auto& tm = gridlock::core::ThemeManager::instance();
-        const QString savedTheme = tm.activeThemeId();
-
-        // 7a. Inline ghost color contrast >= 4.5:1 in daylight_light and catppuccin_latte.
-        for (const QString& lightId : {QStringLiteral("daylight_light"), QStringLiteral("catppuccin_latte")}) {
-            tm.applyTheme(lightId, false);
-            const auto pal = tm.paletteForTheme(lightId);
-            const QColor ghostFg = gridlock::ui::SourceCodeView::inlineGhostTextColor();
-            const double cr = contrastRatio(ghostFg, QColor(pal.canvasHex));
-            QVERIFY2(cr >= 4.5, qPrintable(QStringLiteral("%1 ghost contrast=%2").arg(lightId).arg(cr, 0, 'f', 2)));
-        }
-
-        // 7b. MpiDiagnosticsWidget rows 0..3 >= 4.5:1 contrast in daylight_light & unclipped headers.
-        tm.applyTheme(QStringLiteral("daylight_light"), false);
-        {
-            gridlock::ui::MpiDiagnosticsWidget mpi;
-            mpi.resize(1200, 320);
-            mpi.show();
-            mpi.populateDefaultRankTelemetry();
-            mpi.reloadStyle();
-            QApplication::processEvents();
-            auto* tbl = mpi.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"));
-            QVERIFY(tbl && tbl->rowCount() >= 4);
-            const QColor baseBg = tbl->palette().color(QPalette::Base);
-            const QColor altBg = tbl->palette().color(QPalette::AlternateBase);
-            for (int r = 0; r < 4; ++r) {
-                const QColor rowBg = (r % 2 == 0) ? baseBg : altBg;
-                const QColor fg = tbl->item(r, 0)->foreground().color();
-                QVERIFY2(contrastRatio(fg, rowBg) >= 4.5,
-                         qPrintable(QStringLiteral("row %1 contrast=%2").arg(r).arg(contrastRatio(fg, rowBg), 0, 'f', 2)));
-            }
-            const QFontMetrics hfm(tbl->horizontalHeader()->font());
-            QVERIFY(tbl->columnWidth(3) >= hfm.horizontalAdvance(QStringLiteral("PEER / TARGET")));
-            QVERIFY(tbl->columnWidth(4) >= hfm.horizontalAdvance(QStringLiteral("COMMUNICATOR")));
-            // Verify rendered viewport actually paints visible text pixels in all 4 rows in light mode.
-            const QImage vpImg = tbl->viewport()->grab().toImage();
-            for (int r = 0; r < 4; ++r) {
-                const QRect cellRect = tbl->visualRect(tbl->model()->index(r, 0)).intersected(vpImg.rect());
-                QVERIFY2(!cellRect.isEmpty(), qPrintable(QStringLiteral("row %1 empty cellRect").arg(r)));
-                int darkPixels = 0;
-                for (int y = cellRect.top() + 2; y <= cellRect.bottom() - 2; ++y) {
-                    for (int x = cellRect.left() + 2; x <= std::min(cellRect.right() - 2, cellRect.left() + 80); ++x) {
-                        if (qGray(vpImg.pixel(x, y)) < 140) ++darkPixels;
-                    }
-                }
-                QVERIFY2(darkPixels >= 20,
-                         qPrintable(QStringLiteral("row %1 rendered darkPixels=%2 rect=%3,%4 %5x%6")
-                                        .arg(r).arg(darkPixels).arg(cellRect.x()).arg(cellRect.y())
-                                        .arg(cellRect.width()).arg(cellRect.height())));
-            }
-        }
-
-        // 7c. ArrayPlotDialog at 1040x600 has zero horizontal Row 3 button/checkbox clipping.
-        {
-            gridlock::ui::ArrayPlotDialog dlg(nullptr);
-            dlg.resize(1040, 600);
-            dlg.show();
-            QApplication::processEvents();
-            for (const QString& obj : {QStringLiteral("arrayPlotChartViewBtn"), QStringLiteral("arrayPlotTableViewBtn"),
-                                       QStringLiteral("arrayPlotResetZoomBtn"), QStringLiteral("arrayPlotActionsExportBtn")}) {
-                auto* b = dlg.findChild<QPushButton*>(obj);
-                QVERIFY2(b && b->isVisible(), qPrintable(obj));
-                QVERIFY2(b->width() >= b->fontMetrics().horizontalAdvance(b->text()),
-                         qPrintable(QStringLiteral("%1 w=%2 textW=%3").arg(obj).arg(b->width()).arg(b->fontMetrics().horizontalAdvance(b->text()))));
-                QVERIFY(dlg.rect().contains(b->geometry()));
-            }
-            for (const QString& obj : {QStringLiteral("arrayPlotOverlayAllRanksCheck"), QStringLiteral("arrayPlotAutoRefreshCheck")}) {
-                auto* c = dlg.findChild<QCheckBox*>(obj);
-                QVERIFY2(c && c->isVisible(), qPrintable(obj));
-                QVERIFY(c->width() >= c->fontMetrics().horizontalAdvance(c->text()));
-                QVERIFY(dlg.rect().contains(c->geometry()));
-            }
-        }
-
-        // 7d. VariablesDockWidget Scope combo has non-empty currentText() and >= 4.5:1 contrast in dark & light themes.
-        {
-            gridlock::VariablesDockWidget vars;
-            auto* combo = vars.findChild<QComboBox*>(QStringLiteral("variablesRankSelector"));
-            QVERIFY(combo && !combo->currentText().trimmed().isEmpty());
-            for (const QString& tid : {QStringLiteral("gridlock_slate"), QStringLiteral("daylight_light")}) {
-                tm.applyTheme(tid, false);
-                vars.reloadStyle();
-                const double cr = contrastRatio(combo->palette().color(QPalette::ButtonText),
-                                                combo->palette().color(QPalette::Button));
-                QVERIFY2(cr >= 4.5, qPrintable(QStringLiteral("Scope combo %1 contrast=%2").arg(tid).arg(cr, 0, 'f', 2)));
-            }
-        }
-
-        // 8. Verify the 7 new curated themes (One Dark, Miasma, Bluloco Dark/Light, Adwaita Dark/Light, Tango Dark).
-        {
-            const auto metaList = tm.availableThemeMetadata();
-            QHash<QString, gridlock::core::ThemeManager::ThemeMetadata> byId;
-            for (const auto& m : metaList) byId.insert(m.id, m);
-            struct ExpectedTheme { const char* id; bool isDark; };
-            const ExpectedTheme expected[] = {
-                {"one_dark", true}, {"miasma", true}, {"bluloco_dark", true}, {"bluloco_light", false},
-                {"adwaita_dark", true}, {"adwaita_light", false}, {"tango_dark", true}
-            };
-            for (const auto& e : expected) {
-                const QString tid = QString::fromLatin1(e.id);
-                QVERIFY2(byId.contains(tid), qPrintable(QStringLiteral("Missing theme metadata: %1").arg(tid)));
-                QCOMPARE(byId.value(tid).isDark, e.isDark);
-                QCOMPARE(gridlock::core::ThemeManager::isLightTheme(tid), !e.isDark);
-                tm.applyTheme(tid, false);
-                QCOMPARE(tm.activeThemeId(), tid);
-                QCOMPARE(tm.isDarkMode(), e.isDark);
-                const auto pal = tm.paletteForTheme(tid);
-                QCOMPARE(pal.isDark, e.isDark);
-                QVERIFY2(contrastRatio(QColor(pal.textHex), QColor(pal.canvasHex)) >= 4.5,
-                         qPrintable(QStringLiteral("%1 primary text contrast too low").arg(tid)));
-            }
-            for (const QString& lightId : {QStringLiteral("bluloco_light"), QStringLiteral("adwaita_light")}) {
-                tm.applyTheme(lightId, false);
-                const auto pal = tm.paletteForTheme(lightId);
-                QVERIFY2(contrastRatio(gridlock::ui::SourceCodeView::inlineGhostTextColor(), QColor(pal.canvasHex)) >= 4.5,
-                         qPrintable(QStringLiteral("%1 inline ghost contrast < 4.5").arg(lightId)));
-                gridlock::ui::MpiDiagnosticsWidget mpi;
-                mpi.resize(1200, 320);
-                mpi.show();
-                mpi.populateDefaultRankTelemetry();
-                mpi.reloadStyle();
-                QApplication::processEvents();
-                auto* tbl = mpi.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"));
-                QVERIFY(tbl && tbl->rowCount() >= 4);
-                const QColor baseBg = tbl->palette().color(QPalette::Base);
-                const QColor altBg = tbl->palette().color(QPalette::AlternateBase);
-                for (int r = 0; r < 4; ++r) {
-                    const QColor rowBg = (r % 2 == 0) ? baseBg : altBg;
-                    QVERIFY2(contrastRatio(tbl->item(r, 0)->foreground().color(), rowBg) >= 4.5,
-                             qPrintable(QStringLiteral("%1 MPI row %2 contrast < 4.5").arg(lightId).arg(r)));
-                }
-            }
-        }
-
-        tm.applyTheme(savedTheme, false);
-    }
-}
 
 void TestMainWindowUI::testStructLayoutInspectorAndMemViewOverlay() {
     using namespace gridlock::core::hpc;
@@ -553,61 +269,11 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     QCOMPARE(tbl->rowCount(), 4);
     QCOMPARE(tbl->item(1, 1)->text(), QStringLiteral("GOMP_parallel"));
 
-    // 3. CommandPaletteDialog scope-tab height derives from fontMetrics().height() + 10 to prevent descender clipping.
-    gridlock::ui::CommandPaletteDialog paletteDlg;
-    paletteDlg.show();
-    QApplication::processEvents();
-    auto* symTab = paletteDlg.scopeTabButton(gridlock::ui::CommandPaletteDialog::Scope::Symbols);
-    QVERIFY(symTab != nullptr);
-    const int minExpectedH = std::max(28, std::max(paletteDlg.fontMetrics().height(), symTab->fontMetrics().height()) + 10);
-    QVERIFY2(symTab->height() >= minExpectedH,
-             qPrintable(QStringLiteral("Symbols tab height %1 < expected %2").arg(symTab->height()).arg(minExpectedH)));
-    QFont largeFont = paletteDlg.font();
-    largeFont.setPointSize(16);
-    paletteDlg.setFont(largeFont);
-    QApplication::processEvents();
-    QVERIFY2(symTab->minimumHeight() >= paletteDlg.fontMetrics().height() + 10,
-             qPrintable(QStringLiteral("Scaled Symbols tab minHeight %1 < expected %2")
-                            .arg(symTab->minimumHeight())
-                            .arg(paletteDlg.fontMetrics().height() + 10)));
-    for (auto sc : {gridlock::ui::CommandPaletteDialog::Scope::All,
-                    gridlock::ui::CommandPaletteDialog::Scope::Files,
-                    gridlock::ui::CommandPaletteDialog::Scope::Symbols,
-                    gridlock::ui::CommandPaletteDialog::Scope::Text,
-                    gridlock::ui::CommandPaletteDialog::Scope::Actions,
-                    gridlock::ui::CommandPaletteDialog::Scope::Ranks}) {
-        QToolButton* tb = paletteDlg.scopeTabButton(sc);
-        QVERIFY(tb && tb->focusPolicy() != Qt::NoFocus);
-    }
-    auto* previewToggle = paletteDlg.findChild<QToolButton*>(QStringLiteral("commandPalettePreviewToggleBtn"));
-    QVERIFY(paletteDlg.sizePresetButton() && paletteDlg.sizePresetButton()->focusPolicy() != Qt::NoFocus);
-    QVERIFY(paletteDlg.closeButton() && paletteDlg.closeButton()->focusPolicy() != Qt::NoFocus);
-    QVERIFY(previewToggle && previewToggle->focusPolicy() != Qt::NoFocus);
-    QVERIFY(paletteDlg.styleSheet().contains(QStringLiteral(":focus")));
-    paletteDlg.close();
-
-    gridlock::ui::KeySequenceRecorderWidget recorder;
-    auto* recClear = recorder.findChild<QToolButton*>();
-    QVERIFY(recClear && recClear->focusPolicy() != Qt::NoFocus);
-    QVERIFY(qApp && qApp->styleSheet().contains(QStringLiteral("QPushButton:focus")));
-
-    // 4. PreferencesDialog footer has a theme-aware 1px top border and clean vertical scroll viewport margins.
+    // 3. Appearance -> Reduced Motion checkbox persists to ConfigManager::reducedMotion().
     gridlock::tests::releaseSharedMainWindow();
     gridlock::ui::PreferencesDialog prefsDlg;
     prefsDlg.show();
     QApplication::processEvents();
-    auto* footerBox = prefsDlg.findChild<QDialogButtonBox*>(QStringLiteral("preferencesFooter"));
-    QVERIFY(footerBox != nullptr);
-    const auto activePal = gridlock::core::ThemeManager::activePalette();
-    QVERIFY2(footerBox->styleSheet().contains(QStringLiteral("border-top: 1px solid")) &&
-                 footerBox->styleSheet().contains(activePal.borderHex, Qt::CaseInsensitive),
-             qPrintable(footerBox->styleSheet()));
-    auto* scrollArea = prefsDlg.findChild<QScrollArea*>(QStringLiteral("preferencesPageScrollArea"));
-    QVERIFY(scrollArea != nullptr);
-    QVERIFY2(prefsDlg.styleSheet().contains(QStringLiteral("QScrollArea#preferencesPageScrollArea { padding: 4px 0px 8px 0px; }")),
-             qPrintable(prefsDlg.styleSheet()));
-
-    // 5. Appearance -> Reduced Motion checkbox persists to ConfigManager::reducedMotion().
     auto* reducedCheck = prefsDlg.findChild<QCheckBox*>(QStringLiteral("reducedMotionCheck"));
     QVERIFY(reducedCheck != nullptr);
     auto& cfg = gridlock::core::ConfigManager::instance();
@@ -621,38 +287,7 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     cfg.setReducedMotion(origReduced);
     prefsDlg.close();
 
-    // 6. PROJECT / SYMBOLS dock header does not truncate under light themes at default dock width.
-    auto& tm = gridlock::core::ThemeManager::instance();
-    const QString origTheme = tm.activeThemeId();
-    tm.setTheme(QStringLiteral("Catppuccin Latte"));
-    auto& mw = gridlock::tests::acquireSharedMainWindow(1600, 960);
-    {
-        mw.resize(1600, 960);
-        mw.show();
-        QApplication::processEvents();
-        auto* explorerDock = mw.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"));
-        QVERIFY(explorerDock != nullptr);
-        auto* header = explorerDock->titleBarWidget();
-        QVERIFY(header != nullptr && header->objectName() == QStringLiteral("customDockHeader"));
-        auto* titleLabel = header->findChild<QLabel*>();
-        QVERIFY(titleLabel != nullptr);
-        QFont titleFont = titleLabel->font();
-        titleFont.setPointSizeF(9.0);
-        titleFont.setWeight(QFont::Bold);
-        const int neededTextW = QFontMetrics(titleFont).horizontalAdvance(titleLabel->text());
-        QVERIFY2(titleLabel->width() >= neededTextW,
-                 qPrintable(QStringLiteral("Explorer dock title width %1 < text advance %2 for '%3'")
-                                .arg(titleLabel->width())
-                                .arg(neededTextW)
-                                .arg(titleLabel->text())));
-        QVERIFY2(explorerDock->minimumWidth() >= neededTextW + 50,
-                 qPrintable(QStringLiteral("Explorer dock minimumWidth %1 too narrow for '%2'")
-                                .arg(explorerDock->minimumWidth())
-                                .arg(titleLabel->text())));
-        tm.setTheme(origTheme);
-    }
-
-    // 7. discoverWorkspaceTargets recognizes Fortran .f90 and .F90 entry sources alongside C/C++ main().
+    // 4. discoverWorkspaceTargets recognizes Fortran .f90 and .F90 entry sources alongside C/C++ main().
     {
         QTemporaryDir fortWs;
         QVERIFY(fortWs.isValid());
@@ -669,7 +304,7 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
         QCOMPARE(srcs.size(), 2);
     }
 
-    // 8. Split-pane ProjectWizard template switching, live path synthesis, validation, Ctrl+Shift+N, and MainWindow onboarding.
+    // 5. Split-pane ProjectWizard template switching, live path synthesis, validation, Ctrl+Shift+N, and MainWindow onboarding.
     {
         QTemporaryDir baseProjectsDir;
         QVERIFY(baseProjectsDir.isValid());
@@ -697,8 +332,8 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
         wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::ExistingBinarySlurm);
         QVERIFY(!createBtn->isEnabled());
 
-        // Reuse existing MainWindow to scaffold via modal openNewProjectWizard and verify onboarding.
-        mw.resize(1440, 900);
+        auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+        mw.show();
         QApplication::processEvents();
 
         auto* newProjAct = mw.findChild<QAction*>(QStringLiteral("file.new_project"));

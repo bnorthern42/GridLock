@@ -257,14 +257,6 @@ private slots:
         QVERIFY(sm.deleteNamedSnapshot(wsDir.path(), QStringLiteral("halo_triage")));
         QVERIFY(sm.listNamedSnapshots(wsDir.path()).isEmpty());
     }
-
-    /** @brief Verifies canonical semantic version 0.11.0 components from VersionConfig.hpp. */
-    void testReleaseVersion0110() {
-        QCOMPARE(gridlock::core::Version::string(), QStringLiteral("0.11.0"));
-        QCOMPARE(gridlock::core::Version::major(), 0);
-        QCOMPARE(gridlock::core::Version::minor(), 11);
-        QCOMPARE(gridlock::core::Version::patch(), 0);
-    }
 };
 
 QTEST_MAIN(TestCliParser)

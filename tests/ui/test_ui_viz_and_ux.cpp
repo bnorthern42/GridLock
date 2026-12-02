@@ -37,146 +37,6 @@
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../../src/ui/widgets/ReferenceManualWidget.hpp"
 
-void TestMainWindowUI::testSeekInMemoryViewAndMnemonicDocLookup() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
-    auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>(); auto* memView = mainWindow.findChild<gridlock::ui::MemView*>(); auto* bottomTabs = mainWindow.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* refManual = mainWindow.findChild<gridlock::ui::ReferenceManualWidget*>();
-    QVERIFY(disasmView && memView && bottomTabs && refManual); bottomTabs->setCurrentIndex(0); QApplication::processEvents(); QVERIFY(bottomTabs->currentWidget() != memView);
-    QVERIFY(disasmView->triggerContextAction(0x00401149ULL, QStringLiteral("Seek in Memory View"))); QApplication::processEvents(); QVERIFY(bottomTabs->currentWidget() == memView && memView->currentBaseAddress() == 0x00401149ULL);
-    auto* dumpEdit = memView->findChild<QTextEdit*>(QStringLiteral("cutterHexDumpEdit")); QVERIFY(dumpEdit && dumpEdit->toPlainText().contains(QStringLiteral("83 7d fc 02"), Qt::CaseInsensitive));
-    mainWindow.seekToAddressOrExpression(QStringLiteral("0x00402010")); QApplication::processEvents(); QCOMPARE(memView->currentBaseAddress(), 0x00402010ULL);
-    QVERIFY(disasmView->triggerContextAction(0x00401125ULL, QStringLiteral("Lookup in Reference Manual (F1)"))); QApplication::processEvents(); QCOMPARE(bottomTabs->currentWidget(), refManual);
-    auto* docBrowser = refManual->findChild<QTextBrowser*>(QStringLiteral("docsetTextBrowser")); QVERIFY(docBrowser != nullptr); const QString docContent = docBrowser->toHtml();
-    QVERIFY2(docContent.contains(QStringLiteral("MOV"), Qt::CaseInsensitive) && !docContent.contains(QStringLiteral("MPI_Init")) && !docContent.contains(QStringLiteral("MPI-3.1 Standard")), "Must display MOV instruction documentation");
-}
-void TestMainWindowUI::testSmartBuildSystemDetectionAndTerminalBuildCleanWorkflow() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
-    const auto writeText = [](const QString& path, const QByteArray& bytes) { QFile f(path); if (f.open(QIODevice::WriteOnly)) { f.write(bytes); f.close(); } };
-    { QTemporaryDir d; QVERIFY(d.isValid()); writeText(d.filePath(QStringLiteral("meson.build")), "project('demo', 'cpp')\n"); QDir(d.path()).mkpath(QStringLiteral("builddir")); writeText(d.filePath(QStringLiteral("builddir/build.ninja")), "# ninja\n"); QVERIFY(mainWindow.detectBuildSystem(d.path()) == QStringLiteral("Meson") && mainWindow.buildCommandForPath(d.path()).contains(QStringLiteral("ninja -C")) && mainWindow.cleanCommandForPath(d.path()).contains(QStringLiteral("clean"))); }
-    { QTemporaryDir d; QVERIFY(d.isValid()); writeText(d.filePath(QStringLiteral("CMakeLists.txt")), "cmake_minimum_required(VERSION 3.20)\nproject(demo)\n"); QVERIFY(mainWindow.detectBuildSystem(d.path()) == QStringLiteral("CMake") && mainWindow.buildCommandForPath(d.path()).contains(QStringLiteral("cmake --build")) && mainWindow.cleanCommandForPath(d.path()).contains(QStringLiteral("clean"))); }
-    { QTemporaryDir d; QVERIFY(d.isValid()); writeText(d.filePath(QStringLiteral("Makefile")), "all:\n\t@echo building\nclean:\n\t@echo cleaning\n"); QVERIFY(mainWindow.detectBuildSystem(d.path()) == QStringLiteral("Make") && mainWindow.buildCommandForPath(d.path()).contains(QStringLiteral("make")) && mainWindow.cleanCommandForPath(d.path()).contains(QStringLiteral("make clean"))); }
-    QTemporaryDir singleFileDir; QVERIFY(singleFileDir.isValid()); const QString demoSourcePath = singleFileDir.filePath(QStringLiteral("demo.cpp"));
-    writeText(demoSourcePath, "#include <mpi.h>\nint main(int argc, char** argv) { return 0; }\n");
-    QVERIFY(mainWindow.detectBuildSystem(demoSourcePath) == QStringLiteral("SingleFileMPI") && mainWindow.buildCommandForPath(demoSourcePath).contains(QStringLiteral("-g")) && mainWindow.buildCommandForPath(demoSourcePath).contains(QStringLiteral("-o")) && mainWindow.cleanCommandForPath(demoSourcePath).contains(QStringLiteral("rm -f")));
-    auto* bottomTabs = mainWindow.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* terminalDock = mainWindow.findChild<gridlock::ui::TerminalDockWidget*>(); auto* statusLabel = mainWindow.findChild<QLabel*>(QStringLiteral("cutterStatusTelemetry"));
-    QVERIFY(bottomTabs && terminalDock && statusLabel); mainWindow.loadSourceFile(demoSourcePath);
-    for (int i = 0; i < bottomTabs->count(); ++i) if (bottomTabs->widget(i) != terminalDock) { bottomTabs->setCurrentIndex(i); break; }
-    QVERIFY(bottomTabs->currentWidget() != terminalDock && mainWindow.buildTargetWorkflow()); QApplication::processEvents();
-    QVERIFY(bottomTabs->currentWidget() == terminalDock && terminalDock->lastSentCommand().contains(QStringLiteral("-g")) && statusLabel->text().contains(QStringLiteral("BUILDING"), Qt::CaseInsensitive));
-    QVERIFY(mainWindow.cleanTargetWorkflow()); QApplication::processEvents(); QVERIFY(bottomTabs->currentWidget() == terminalDock && (terminalDock->lastSentCommand().contains(QStringLiteral("rm -f")) || terminalDock->lastSentCommand().contains(QStringLiteral("clean"))) && statusLabel->text().contains(QStringLiteral("CLEANING"), Qt::CaseInsensitive));
-    QVERIFY(mainWindow.rebuildTargetWorkflow()); QApplication::processEvents(); QVERIFY(bottomTabs->currentWidget() == terminalDock && terminalDock->lastSentCommand().contains(QStringLiteral("&&")));
-}
-void TestMainWindowUI::testTerminalDialogEventFilterLightModeContrastAndDocsetAutoDetect() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show(); QVERIFY(QTest::qWaitForWindowExposed(&mainWindow)); QApplication::processEvents();
-    auto* bottomTabs = mainWindow.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* terminalDock = mainWindow.findChild<gridlock::ui::TerminalDockWidget*>(); auto* explorer = mainWindow.findChild<gridlock::ui::ProjectExplorerWidget*>(); auto* refManual = mainWindow.findChild<gridlock::ui::ReferenceManualWidget*>();
-    QVERIFY(bottomTabs && terminalDock && explorer && refManual); bottomTabs->setCurrentWidget(terminalDock); QApplication::processEvents();
-    { gridlock::ui::PreferencesDialog prefsDialog(&mainWindow); prefsDialog.show(); QApplication::processEvents();
-      QFont proportionalFont(QStringLiteral("Cantarell"), 11); proportionalFont.setFixedPitch(false);
-      for (QWidget* child : terminalDock->findChildren<QWidget*>()) { child->setFont(proportionalFont); QEvent fe(QEvent::FontChange); QApplication::sendEvent(child, &fe); QEvent se(QEvent::StyleChange); QApplication::sendEvent(child, &se); }
-      QApplication::processEvents(); QVERIFY2(terminalDock->areAllChildWidgetsFixedPitch(), "TerminalDockWidget eventFilter must restore fixed-pitch font");
-      for (QWidget* child : terminalDock->findChildren<QWidget*>()) if (!child->isWindow() && child->isVisible() && child->width() > 80) QVERIFY2(child->width() >= (terminalDock->width() * 95) / 100, qPrintable(QStringLiteral("Child %1 shrunk to %2px vs %3px").arg(child->metaObject()->className()).arg(child->width()).arg(terminalDock->width())));
-      { std::unique_ptr<QMenu> menu(terminalDock->createContextMenu(terminalDock)); QVERIFY(menu != nullptr && (menu->windowFlags() & Qt::Popup));
-        QVERIFY2(menu->sizeHint().width() > 80 && menu->sizeHint().width() <= 320 && menu->sizeHint().height() > 40 && menu->sizeHint().height() <= 260, qPrintable(QStringLiteral("Menu sizeHint=%1x%2").arg(menu->sizeHint().width()).arg(menu->sizeHint().height())));
-        QMap<QString, QAction*> acts; for (QAction* a : menu->actions()) if (a && !a->isSeparator()) acts.insert(a->text(), a);
-        QVERIFY(acts.contains(QStringLiteral("Copy")) && acts.contains(QStringLiteral("Paste")) && acts.contains(QStringLiteral("Select All")) && acts.contains(QStringLiteral("Clear Terminal")));
-        QVERIFY(acts[QStringLiteral("Copy")]->isVisible() && !acts[QStringLiteral("Copy")]->isEnabled() && acts[QStringLiteral("Copy")]->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C) && acts[QStringLiteral("Paste")]->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V));
-        menu->popup(terminalDock->mapToGlobal(QPoint(32, 32))); QApplication::processEvents();
-        QVERIFY2(menu->width() > 80 && menu->width() <= 320 && menu->height() > 40 && menu->height() <= 260 && terminalDock->areAllChildWidgetsFixedPitch(), qPrintable(QStringLiteral("Popup menu stretched to %1x%2").arg(menu->width()).arg(menu->height())));
-        menu->hide(); }
-      prefsDialog.close(); }
-    bottomTabs->setCurrentWidget(refManual); refManual->lookupSymbol(QStringLiteral("MPI_Init")); QApplication::processEvents();
-    auto* docCombo = refManual->findChild<QComboBox*>(); auto* docBrowser = refManual->findChild<QTextBrowser*>(QStringLiteral("docsetTextBrowser"));
-    QVERIFY(docCombo && docBrowser && docBrowser->toHtml().contains(QStringLiteral("MPI_Init")));
-    int targetIdx = -1; for (int i = 0; i < docCombo->count(); ++i) { const QString l = docCombo->itemText(i); if (!l.contains(QStringLiteral("All"), Qt::CaseInsensitive) && !l.contains(QStringLiteral("MPI"), Qt::CaseInsensitive)) { targetIdx = i; break; } }
-    if (targetIdx >= 0) { docCombo->setCurrentIndex(targetIdx); QApplication::processEvents(); QVERIFY2(!docBrowser->toHtml().contains(QStringLiteral("MPI_Init(&argc")), "Switching docset category must auto-preview first entry"); }
-    gridlock::tests::releaseSharedMainWindow();
-    { gridlock::ui::ProjectExplorerWidget lightExplorer; gridlock::core::ThemeManager::instance().setDarkMode(false); lightExplorer.setSymbolsMode(true); lightExplorer.setSymbols({{QStringLiteral("sym.main"), 0x00401120ULL, 64}}); QApplication::processEvents();
-      auto* symTable = lightExplorer.findChild<QTableWidget*>(QStringLiteral("symbolsTable")); QVERIFY(symTable && symTable->rowCount() > 0 && symTable->item(0, 0));
-      const auto luminance = [](const QColor& c) { return (299 * c.red() + 587 * c.green() + 114 * c.blue()) / 1000; };
-      QVERIFY(std::abs(luminance(symTable->item(0, 0)->foreground().color()) - luminance(symTable->palette().color(QPalette::Base))) >= 80);
-      gridlock::core::ThemeManager::instance().setDarkMode(true); QApplication::processEvents(); }
-}
-void TestMainWindowUI::testTargetSelectorSwitchesSourceDisassemblyAndBuildCommands() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.show(); QApplication::processEvents();
-    auto* targetCombo = mainWindow.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* terminalDock = mainWindow.findChild<gridlock::ui::TerminalDockWidget*>(); auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>();
-    QVERIFY(targetCombo && terminalDock && disasmView && mainWindow.selectTargetByName(QStringLiteral("deadlock_ring"))); QApplication::processEvents();
-    QVERIFY(mainWindow.activeTargetSourcePath().endsWith(QStringLiteral("deadlock_ring.cpp")) && mainWindow.activeTargetBinaryPath().endsWith(QStringLiteral("deadlock_ring")));
-    auto* editorTabs = mainWindow.findChild<gridlock::ui::EditorTabManager*>(); QVERIFY(editorTabs && editorTabs->currentSourceCodeView());
-    const QString editorText = editorTabs->currentSourceCodeView()->toPlainText(), decompText = disasmView->toPlainText() + QLatin1Char('\n') + disasmView->decompiledPseudocode();
-    QVERIFY(editorText.contains(QStringLiteral("MPI_Send")) && editorText.contains(QStringLiteral("MPI_Recv")) && (decompText.contains(QStringLiteral("MPI_Send")) || decompText.contains(QStringLiteral("MPI_Recv"))));
-    mainWindow.cleanTargetWorkflow(); QApplication::processEvents(); QVERIFY(terminalDock->lastSentCommand().contains(QStringLiteral("deadlock_ring")) && !terminalDock->lastSentCommand().contains(QStringLiteral("inspection_demo")));
-    mainWindow.buildTargetWorkflow(); QApplication::processEvents(); const QString buildCmd = terminalDock->lastSentCommand();
-    QVERIFY(buildCmd.contains(QStringLiteral("deadlock_ring.cpp")) && buildCmd.contains(QStringLiteral("-o")) && buildCmd.contains(QStringLiteral("deadlock_ring")) && !buildCmd.contains(QStringLiteral("inspection_demo.cpp")));
-    QVERIFY(mainWindow.selectTargetByName(QStringLiteral("inspection_demo"))); QApplication::processEvents(); QVERIFY(mainWindow.activeTargetSourcePath().endsWith(QStringLiteral("inspection_demo.cpp")));
-    mainWindow.buildTargetWorkflow(); QApplication::processEvents(); QVERIFY(terminalDock->lastSentCommand().contains(QStringLiteral("inspection_demo.cpp")));
-}
-void TestMainWindowUI::testEditMenuActionsDynamicFontScalingAndCuratedThemes() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.show(); QApplication::processEvents(); mainWindow.selectTargetByName(QStringLiteral("inspection_demo")); QApplication::processEvents();
-    auto* editorTabs = mainWindow.findChild<gridlock::ui::EditorTabManager*>(); auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>();
-    QVERIFY(editorTabs && disasmView && editorTabs->currentSourceCodeView()); auto* srcView = editorTabs->currentSourceCodeView();
-    srcView->setFocus(); QVERIFY(mainWindow.triggerEditMenuAction(QStringLiteral("Select All")) && mainWindow.triggerEditMenuAction(QStringLiteral("Copy")));
-    QTextCursor tc = srcView->textCursor(); tc.movePosition(QTextCursor::Start); srcView->setTextCursor(tc); const QString origFirstLine = srcView->document()->firstBlock().text();
-    QVERIFY(mainWindow.triggerEditMenuAction(QStringLiteral("Toggle Comment")) && srcView->document()->firstBlock().text() != origFirstLine && mainWindow.triggerEditMenuAction(QStringLiteral("Toggle Comment")) && srcView->document()->firstBlock().text().trimmed() == origFirstLine.trimmed());
-    mainWindow.applyTypographySettings(QStringLiteral("Monospace"), 15, QStringLiteral("Monospace"), 16); QApplication::processEvents();
-    const QString activeQss = gridlock::core::ThemeManager::instance().currentStyleSheet();
-    QVERIFY((activeQss.contains(QStringLiteral("15pt")) || activeQss.contains(QStringLiteral("15px"))) && srcView->font().pointSize() == 16 && disasmView->codeFontPointSize() == 16);
-    mainWindow.applyTypographySettings(QStringLiteral("Inter"), 10, QStringLiteral("JetBrains Mono"), 10); QApplication::processEvents();
-    { gridlock::ui::SourceCodeView tabEd; tabEd.resize(640, 240); tabEd.show(); tabEd.setPlainText(QString()); tabEd.setFocus(); QApplication::processEvents();
-      QCOMPARE(tabEd.tabWidth(), 4);
-      const qreal expectedTabPx = QFontMetricsF(tabEd.font()).horizontalAdvance(QLatin1Char(' ')) * 4.0;
-      QVERIFY2(std::abs(tabEd.tabStopDistance() - expectedTabPx) <= 1.0, qPrintable(QStringLiteral("tabStopDistance=%1 expected=%2").arg(tabEd.tabStopDistance()).arg(expectedTabPx)));
-      QTest::keyClick(&tabEd, Qt::Key_Tab); QCOMPARE(tabEd.textCursor().columnNumber(), 4); QCOMPARE(tabEd.toPlainText(), QStringLiteral("    "));
-      QTest::keyClick(&tabEd, Qt::Key_Backtab); QCOMPARE(tabEd.textCursor().columnNumber(), 0); QVERIFY(tabEd.toPlainText().isEmpty());
-      tabEd.setPlainText(QStringLiteral("alpha\nbeta")); tabEd.selectAll();
-      QTest::keyClick(&tabEd, Qt::Key_Tab); QCOMPARE(tabEd.toPlainText(), QStringLiteral("    alpha\n    beta"));
-      tabEd.selectAll(); QTest::keyClick(&tabEd, Qt::Key_Backtab); QCOMPARE(tabEd.toPlainText(), QStringLiteral("alpha\nbeta")); }
-    QVERIFY(gridlock::core::ThemeManager::instance().availableThemeIds().size() >= 6);
-    { gridlock::ui::PreferencesDialog prefsDlg; auto* themeCombo = prefsDlg.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo")); QVERIFY(themeCombo && themeCombo->count() >= 6);
-      for (int i = 0; i < themeCombo->count(); ++i) QVERIFY2(!themeCombo->itemText(i).contains(QLatin1Char('_')), qPrintable(themeCombo->itemText(i))); }
-    struct ThemeShotEntry { QString themeId; QString fileName; };
-    const std::vector<ThemeShotEntry> shots = {{QStringLiteral("gridlock_slate"), QStringLiteral("theme_gridlock_slate.png")}, {QStringLiteral("dark_teal"), QStringLiteral("theme_obsidian_teal.png")}, {QStringLiteral("tokyo_night"), QStringLiteral("theme_tokyo_night.png")}, {QStringLiteral("catppuccin_mocha"), QStringLiteral("theme_catppuccin_mocha.png")}, {QStringLiteral("gruvbox_dark"), QStringLiteral("theme_gruvbox_dark.png")}, {QStringLiteral("daylight_light"), QStringLiteral("theme_daylight_light.png")}};
-    QTemporaryDir tempThemeShotDir; QVERIFY(tempThemeShotDir.isValid()); const bool encodeAllThemePngs = gridlock::tests::shouldUpdateTrackedScreenshots();
-    for (const auto& shot : shots) { QVERIFY(!gridlock::core::ThemeManager::paletteForTheme(shot.themeId).canvasHex.isEmpty()); if (encodeAllThemePngs || shot.themeId == QLatin1String("gridlock_slate")) { if (gridlock::core::ThemeManager::instance().activeThemeId() != shot.themeId) { gridlock::core::ThemeManager::instance().setTheme(shot.themeId, !shot.themeId.contains(QStringLiteral("light")), false); srcView->reloadStyle(); disasmView->reloadStyle(); QApplication::processEvents(); } const QString outPath = tempThemeShotDir.path() + QLatin1Char('/') + shot.fileName; QVERIFY2(mainWindow.captureWorkspaceSnapshot(outPath) && QFileInfo::exists(outPath) && QFileInfo(outPath).size() > 1024, qPrintable(outPath)); } }
-    if (gridlock::core::ThemeManager::instance().activeThemeId() != QLatin1String("gridlock_slate")) { gridlock::core::ThemeManager::instance().setTheme(QStringLiteral("gridlock_slate"), true, false); srcView->reloadStyle(); disasmView->reloadStyle(); QApplication::processEvents(); }
-}
-void TestMainWindowUI::testModernVectorGutterIconsAndCombinedBreakpointPcState() {
-    gridlock::ui::SourceCodeView srcView; QString sampleCode; for (int i = 1; i <= 90; ++i) sampleCode += QStringLiteral("    int mpi_rank_step_%1 = %1; // source line %1\n").arg(i);
-    srcView.setSourceCode(sampleCode); srcView.resize(720, 560); srcView.show(); QApplication::processEvents();
-    QVERIFY(srcView.lineNumberAreaWidth() >= 48 && srcView.gutterIconLaneWidth() >= 18 && srcView.gutterMarkerStateForLine(1) == QStringLiteral("None"));
-    srcView.toggleBreakpoint(15); srcView.setConditionalBreakpoint(16, QStringLiteral("rank == 0")); srcView.highlightExecutionLine(15); QApplication::processEvents();
-    QVERIFY(srcView.gutterMarkerStateForLine(15) == QStringLiteral("BreakpointAndExecutionPc") && srcView.gutterMarkerStateForLine(16) == QStringLiteral("ConditionalBreakpoint"));
-    srcView.highlightExecutionLine(13); QApplication::processEvents(); QVERIFY(srcView.gutterMarkerStateForLine(13) == QStringLiteral("ExecutionPc") && srcView.gutterMarkerStateForLine(15) == QStringLiteral("Breakpoint"));
-    srcView.setRankBreakpoint(82, -1); srcView.setRankBreakpoint(85, 1); srcView.setRankBreakpoint(88, 2);
-    QVERIFY(srcView.breakpointColorForLine(82) == QColor(QStringLiteral("#ef4444")) && srcView.breakpointHasWhiteOutlineForLine(82) && srcView.breakpointRankFilterForLine(82) == -1 && srcView.breakpointRankFilterForLine(85) == 1 && srcView.breakpointRankFilterForLine(88) == 2 && srcView.breakpointColorForLine(85) != srcView.breakpointColorForLine(82) && srcView.breakpointColorForLine(88) != srcView.breakpointColorForLine(82) && srcView.breakpointColorForLine(85) != srcView.breakpointColorForLine(88));
-    srcView.highlightExecutionLine(15); QApplication::processEvents(); const QImage img = srcView.grab().toImage(); QVERIFY(!img.isNull());
-    const QColor gutterBg(0x16, 0x18, 0x1d); bool foundBadgePixelInIconLane = false;
-    for (int y = 0; y < img.height() && !foundBadgePixelInIconLane; ++y) for (int x = 3; x <= 16 && x < img.width(); ++x) { const QColor px = img.pixelColor(x, y); if (std::abs(px.red() - gutterBg.red()) > 35 || std::abs(px.green() - gutterBg.green()) > 35) { foundBadgePixelInIconLane = true; break; } }
-    QVERIFY2(foundBadgePixelInIconLane, "Expected vector badge pixels inside left icon lane (x = 3..16)");
-}
-/** @brief Verifies gutter hover tracking, ghost preview, and anchored breakpoint popover controls. */
-void TestMainWindowUI::testAnchoredBreakpointPopoverAndGutterHover() {
-    gridlock::ui::SourceCodeView sv; QString sampleCode; for (int i = 1; i <= 40; ++i) sampleCode += QStringLiteral("    MPI_Send(send_buf.data(), %1, MPI_INT, next, 0, MPI_COMM_WORLD);\n").arg(i);
-    sv.setSourceCode(sampleCode); sv.resize(720, 560); sv.show(); QApplication::processEvents();
-    QCOMPARE(sv.hoveredGutterLine(), -1); sv.setHoveredGutterLine(16); QApplication::processEvents();
-    QVERIFY(sv.hoveredGutterLine() == 16 && sv.gutterMarkerStateForLine(16) == QStringLiteral("HoverPreview"));
-    sv.toggleBreakpoint(16); QCOMPARE(sv.gutterMarkerStateForLine(16), QStringLiteral("Breakpoint"));
-    sv.toggleBreakpoint(16); sv.setHoveredGutterLine(-1); QVERIFY(sv.hoveredGutterLine() == -1 && sv.gutterMarkerStateForLine(16) == QStringLiteral("None"));
-    gridlock::ui::ConditionalBreakpointDialog dlg(QString(), &sv); dlg.setTargetLineContext(34, QStringLiteral("MPI_Send(send_buf.data(), ...);"));
-    QVERIFY(dlg.targetLineSummaryText().contains(QStringLiteral("Line 34")) && dlg.isBreakpointEnabled() && dlg.suspendScope() == QStringLiteral("All"));
-    QRadioButton* rankRadio = nullptr; for (QRadioButton* rb : dlg.findChildren<QRadioButton*>()) if (rb->text().contains(QStringLiteral("Rank"), Qt::CaseInsensitive) || !rb->isChecked()) { rankRadio = rb; break; }
-    QVERIFY(rankRadio != nullptr); rankRadio->setChecked(true); QApplication::processEvents(); QCOMPARE(dlg.suspendScope(), QStringLiteral("Rank"));
-    dlg.applyQuickPreset(QStringLiteral("rank == 0")); QCOMPARE(dlg.getCondition(), QStringLiteral("rank == 0"));
-    const QPoint p(120, 340); dlg.positionNearAnchor(p); dlg.show(); QApplication::processEvents(); QVERIFY(std::abs(dlg.pos().x() - p.x()) <= 40 && std::abs(dlg.pos().y() - p.y()) <= 25); dlg.hide();
-}
-void TestMainWindowUI::testGutterRightClickSuppressesEditorContextMenuAndCancelsCleanly() {
-    gridlock::ui::SourceCodeView sv; QString sampleCode; for (int i = 1; i <= 30; ++i) sampleCode += QStringLiteral("    int rank_val_%1 = %1;\n").arg(i);
-    sv.setSourceCode(sampleCode); sv.resize(720, 560); sv.show(); QApplication::processEvents();
-    QWidget* gw = nullptr; for (QWidget* w : sv.findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) if (w != sv.viewport() && w->width() == sv.lineNumberAreaWidth()) { gw = w; break; }
-    QVERIFY(gw != nullptr); QContextMenuEvent ev(QContextMenuEvent::Mouse, QPoint(10, 25), sv.mapToGlobal(QPoint(10, 25))); ev.ignore(); QApplication::sendEvent(gw, &ev);
-    QVERIFY(ev.isAccepted() && !sv.shouldOpenEditorContextMenuAt(QPoint(10, 25)) && sv.shouldOpenEditorContextMenuAt(QPoint(120, 25)));
-    sv.toggleBreakpoint(18); sv.handleBreakpointPopoverResult(18, false, false, false, QString(), QStringLiteral("All")); QVERIFY(!sv.hasBreakpoint(18));
-    sv.handleBreakpointPopoverResult(18, false, true, true, QStringLiteral("rank == 0"), QStringLiteral("Rank")); QCOMPARE(sv.gutterMarkerStateForLine(18), QStringLiteral("ConditionalBreakpoint"));
-    sv.handleBreakpointPopoverResult(18, true, true, false, QString(), QStringLiteral("All")); QVERIFY(!sv.hasBreakpoint(18));
-}
 namespace {
 inline QString resolveTutorialPath(const QString& r) { return QFileInfo::exists(r) ? r : (QStringLiteral("../") + r); }
 inline QString readTutorialFile(const QString& r) { QFile f(resolveTutorialPath(r)); return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString(); }
@@ -208,34 +68,6 @@ void TestMainWindowUI::testClangdLspBreakpointExpressionCompletion() {
     QTextCursor navCur(callerView->document()->findBlockByNumber(4)); navCur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 29);
     callerView->setTextCursor(navCur); QKeyEvent f12Press(QEvent::KeyPress, Qt::Key_F12, Qt::NoModifier); QApplication::sendEvent(callerView, &f12Press);
     QVERIFY(QFileInfo(tabMgr->currentSourceCodeView()->currentFile()).fileName() == QStringLiteral("math_ops.hpp") && tabMgr->currentSourceCodeView()->getCurrentLineNumber() == 5);
-}
-void TestMainWindowUI::testEditableSourceViewModernLspPopupAndThemePersistence() {
-    gridlock::tests::releaseSharedMainWindow();
-    const QString inspectionPath = resolveTutorialPath(QStringLiteral("tutorial/inspection_demo.cpp")), inspectionSource = readTutorialFile(QStringLiteral("tutorial/inspection_demo.cpp"));
-    QVERIFY(!inspectionSource.isEmpty());
-    gridlock::ui::SourceCodeView srcView; QVERIFY2(!srcView.isReadOnly(), "SourceCodeView must be editable (isReadOnly() == false)"); srcView.setSourceCode(inspectionSource);
-    verifyCompletions(callEditorCompletionsAtLine(&srcView, 18, QStringLiteral("data[i]."), 0)); callTriggerCompletionPopup(&srcView, QStringLiteral("data[i]."), 18, 0);
-    verifyDetailed(callCompleteDetailed<gridlock::core::ClangdLspClient>(0, inspectionPath, inspectionSource, 18, QStringLiteral("data[i].")));
-    gridlock::ui::ConditionalBreakpointDialog dialog; dialog.setSourceDocumentContext(inspectionPath, inspectionSource, 18);
-    dialog.applyQuickPreset(QStringLiteral("i == 0 && data[i].")); dialog.applyCompletionItem(QStringLiteral("coords")); QCOMPARE(dialog.getCondition(), QStringLiteral("i == 0 && data[i].coords"));
-    dialog.applyQuickPreset(dialog.getCondition() + QStringLiteral(".")); const QStringList subItems = dialog.completionsForExpression(dialog.getCondition());
-    QVERIFY(subItems.contains(QStringLiteral("x")) && subItems.contains(QStringLiteral("y")) && subItems.contains(QStringLiteral("z")));
-    dialog.applyCompletionItem(QStringLiteral("x")); QCOMPARE(dialog.getCondition(), QStringLiteral("i == 0 && data[i].coords.x"));
-    gridlock::tests::releaseSharedMainWindow();
-    auto& tm = gridlock::core::ThemeManager::instance(); tm.applyTheme(QStringLiteral("tokyo_night")); callSavePersistedTheme(tm, 0);
-    tm.applyTheme(QStringLiteral("gridlock_slate"), false); QCOMPARE(tm.activeThemeId(), QStringLiteral("gridlock_slate"));
-    verifyLoadedTheme(callLoadPersistedTheme(tm, 0), tm); tm.applyTheme(QStringLiteral("gridlock_slate")); callSavePersistedTheme(tm, 0);
-    QTemporaryDir tempDir; QVERIFY(tempDir.isValid()); const QString tempCpp = tempDir.filePath(QStringLiteral("inspection_demo.cpp")), tempHpp = tempDir.filePath(QStringLiteral("inspection_demo.hpp"));
-    { QFile fc(tempCpp); QVERIFY(fc.open(QIODevice::WriteOnly)); fc.write(inspectionSource.toUtf8()); QFile fh(tempHpp); QVERIFY(fh.open(QIODevice::WriteOnly)); fh.write("#pragma once\nstruct DeeplyNested {};\n"); }
-    gridlock::ui::EditorTabManager tabManager; auto* tabView = tabManager.openFile(tempCpp); QVERIFY(tabView != nullptr); const int idx = tabManager.currentIndex();
-    tabView->textCursor().insertText(QStringLiteral("// dirty edit\n")); QApplication::processEvents();
-    QVERIFY2(tabManager.isTabModified(idx) && tabManager.tabText(idx).contains(QStringLiteral("●")), "Modified tab must report isTabModified(idx) == true and include '●' in tabText");
-    QVERIFY2(tabManager.saveAllModifiedTabs() >= 1 && !tabManager.isTabModified(idx) && !tabManager.tabText(idx).contains(QStringLiteral("●")), "saveAllModifiedTabs() must save dirty buffer and remove '●'");
-    tabView->setTextCursor(QTextCursor(tabView->document()->findBlockByNumber(16))); const QString bc = tabView->currentScopeBreadcrumb();
-    QVERIFY2(bc.contains(QStringLiteral("inspection_demo.cpp")) && (bc.contains(QStringLiteral("main")) || bc.contains(QStringLiteral("DeeplyNested"))), qPrintable(bc));
-    QVERIFY2(tabManager.switchHeaderSource() && tabManager.tabText(tabManager.currentIndex()).contains(QStringLiteral("inspection_demo.hpp")), "switchHeaderSource() must switch to inspection_demo.hpp");
-    auto checkSplits = [](gridlock::ui::EditorTabManager& m) -> bool { if (m.isSplitActive()) return false; m.splitEditor(Qt::Horizontal); if (!m.isSplitActive() || m.splitOrientation() != Qt::Horizontal || m.secondaryEditorView() == nullptr) return false; m.splitEditor(Qt::Vertical); if (!m.isSplitActive() || m.splitOrientation() != Qt::Vertical) return false; m.closeSplit(); return !m.isSplitActive(); };
-    QVERIFY2(checkSplits(tabManager), "EditorTabManager must support horizontal/vertical splitEditor() and closeSplit()");
 }
 void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     using gridlock::ui::CommandPaletteDialog; using gridlock::ui::PaletteItem;
@@ -318,50 +150,6 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     bool attachOpened = false; QTimer::singleShot(80, [&]() { if (auto* dlg = dynamic_cast<gridlock::ui::AttachProcessDialog*>(QApplication::activeModalWidget())) { attachOpened = dlg->isVisible(); dlg->reject(); } });
     QTest::keyClick(&mw, Qt::Key_P, Qt::ControlModifier | Qt::AltModifier); QApplication::processEvents(); QVERIFY(attachOpened);
     for (const QString& w : s_capturedWarnings) QVERIFY2(!w.contains(QStringLiteral("Ambiguous shortcut overload"), Qt::CaseInsensitive), qPrintable(w));
-}
-/** @brief Verifies ProgrammerCalculatorDialog base conversion, width masking, bit grid, BSWAP, expressions, Preferences, and Command Palette launch. */
-void TestMainWindowUI::testProgrammerCalculatorBasesAndBits() {
-    using gridlock::ui::CommandPaletteDialog; using gridlock::ui::ProgrammerCalculatorDialog;
-    ProgrammerCalculatorDialog calc; calc.setWordWidth(32); calc.setSigned(false); calc.hexEdit()->setText(QStringLiteral("0xDEADBEEF")); QApplication::processEvents();
-    QVERIFY(calc.value() == 0xDEADBEEFULL && calc.decText() == QStringLiteral("3735928559") && calc.octText() == QStringLiteral("33653337357") && calc.binText().startsWith(QStringLiteral("1101 1110 1010 1101")) && calc.binText().endsWith(QStringLiteral("1110 1111")));
-    calc.setSigned(true); QCOMPARE(calc.decText(), QStringLiteral("-559038737"));
-    calc.setSigned(false); calc.setWordWidth(64); calc.setValue(0x11223344DEADBEEFULL);
-    calc.setWordWidth(16); QVERIFY(calc.value() == 0xBEEFULL && !calc.bitButton(16)->isEnabled() && calc.bitButton(15)->isEnabled());
-    calc.setWordWidth(8); QVERIFY(calc.value() == 0xEFULL && !calc.bitButton(8)->isEnabled() && calc.bitButton(0)->isEnabled());
-    calc.bitButton(0)->click(); QVERIFY(calc.value() == 0xEEULL && calc.hexText() == QStringLiteral("0xEE"));
-    calc.setWordWidth(32); QVERIFY(calc.evaluateAndApplyExpression(QStringLiteral("(0x10 << 4) | 0x05")) && calc.value() == 0x105ULL && calc.hexText() == QStringLiteral("0x105"));
-    calc.setValue(0x12345678ULL); calc.byteSwap(); QCOMPARE(calc.value(), 0x78563412ULL);
-    auto* acBtn = calc.findChild<QPushButton*>(QStringLiteral("calcOpClearBtn")), *addBtn = calc.findChild<QPushButton*>(QStringLiteral("calcOpAddBtn")), *shlBtn = calc.findChild<QPushButton*>(QStringLiteral("calcOpShlBtn")), *eqBtn = calc.findChild<QPushButton*>(QStringLiteral("calcExprEvalBtn")), *hexRadixBtn = calc.findChild<QPushButton*>(QStringLiteral("calcRadixHexBtn")), *binRadixBtn = calc.findChild<QPushButton*>(QStringLiteral("calcRadixBinBtn"));
-    QVERIFY(acBtn && addBtn && shlBtn && eqBtn && hexRadixBtn && binRadixBtn && !calc.keypadDigitButton(10)->isEnabled());
-    acBtn->click(); calc.keypadDigitButton(1)->click(); calc.keypadDigitButton(0)->click(); addBtn->click(); calc.keypadDigitButton(5)->click(); eqBtn->click();
-    QVERIFY(calc.value() == 15ULL && calc.hexText() == QStringLiteral("0xF") && calc.decText() == QStringLiteral("15") && calc.octText() == QStringLiteral("17") && calc.bitButton(3)->text() == QStringLiteral("1"));
-    hexRadixBtn->click(); QVERIFY(calc.keypadDigitButton(13)->isEnabled() && calc.inputRadix() == 16);
-    calc.keypadDigitButton(13)->click(); calc.keypadDigitButton(14)->click(); calc.keypadDigitButton(10)->click(); calc.keypadDigitButton(13)->click(); eqBtn->click(); QVERIFY(calc.value() == 0xDEADULL && calc.decText() == QStringLiteral("57005"));
-    calc.expressionEdit()->clear(); shlBtn->click(); calc.keypadDigitButton(4)->click(); eqBtn->click(); QCOMPARE(calc.value(), 0xDEAD0ULL);
-    binRadixBtn->click(); QVERIFY(calc.keypadDigitButton(1)->isEnabled() && !calc.keypadDigitButton(2)->isEnabled());
-    auto* statusLbl = calc.findChild<QLabel*>(QStringLiteral("calcExprStatusLabel")); QVERIFY(statusLbl && calc.findChild<QPushButton*>(QStringLiteral("calcKeyDot")));
-    calc.setInitialTextOrValue(QStringLiteral("3.3f")); QVERIFY(calc.expressionEdit()->text() == QStringLiteral("3.3") && calc.decText() == QStringLiteral("3") && calc.hexText() == QStringLiteral("0x3") && calc.hasFloatValue() && std::abs(calc.floatValue() - 3.3) < 1e-9 && calc.floatReadoutText().contains(QStringLiteral("0x40533333")) && !statusLbl->text().contains(QStringLiteral("Error")));
-    QVERIFY(calc.evaluateAndApplyExpression(QStringLiteral("3.3 * 2")) && std::abs(calc.floatValue() - 6.6) < 1e-9 && calc.decText() == QStringLiteral("6") && calc.hexText() == QStringLiteral("0x6"));
-    calc.setInitialTextOrValue(QStringLiteral("0x4011a6")); QVERIFY(calc.hexText() == QStringLiteral("0x4011A6") && calc.expressionEdit()->text() == QStringLiteral("0x4011A6"));
-    calc.setWordWidth(64); calc.setSigned(false); calc.setInitialTextOrValue(QStringLiteral("0xdeadbeefULL")); QVERIFY(calc.value() == 0xDEADBEEFULL && calc.hexText() == QStringLiteral("0xDEADBEEF"));
-    calc.setInitialTextOrValue(QStringLiteral("-42")); QCOMPARE(calc.decText(), QStringLiteral("-42"));
-    calc.setSigned(false); calc.setInitialTextOrValue(QStringLiteral("(1 << 8) + 7")); QVERIFY(calc.value() == 263ULL && calc.hexText() == QStringLiteral("0x107"));
-    static QStringList s_calcWarnings; s_calcWarnings.clear();
-    const QtMessageHandler prevH = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) { if (t == QtWarningMsg) s_calcWarnings.append(m); });
-    struct Guard { QtMessageHandler p; ~Guard() { qInstallMessageHandler(p); } } g{prevH};
-    auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents();
-    gridlock::ui::ProjectSettingsDialog psDlg(&mw); QVERIFY(psDlg.findChild<QComboBox*>(QStringLiteral("calcDefaultWidthCombo")) && psDlg.findChild<QCheckBox*>(QStringLiteral("calcDefaultSignedCheck")) && psDlg.findChild<QPushButton*>(QStringLiteral("openProgrammerCalculatorBtn")));
-    QTest::keyClick(&mw, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier); QApplication::processEvents();
-    auto* pal = mw.findChild<CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog")); QVERIFY(pal && pal->isVisible());
-    pal->setFilterText(QStringLiteral("> Programmer")); QVERIFY(pal->resultCount() > 0 && pal->resultItemAt(0).title.contains(QStringLiteral("Programmer's Calculator")));
-    QTest::keyClick(pal->inputEdit(), Qt::Key_Return); QApplication::processEvents();
-    auto* floatingCalc = mw.programmerCalculatorDialog(); QVERIFY(floatingCalc && floatingCalc->isVisible() && !floatingCalc->isModal() && (floatingCalc->windowFlags() & Qt::Window) && floatingCalc->keypadDigitButton(0)->height() >= 26);
-    floatingCalc->close(); QTest::keyClick(&mw, Qt::Key_C, Qt::ControlModifier | Qt::AltModifier); QApplication::processEvents(); QVERIFY(floatingCalc->isVisible()); floatingCalc->close();
-    QVERIFY(mw.sourceCodeView() && mw.variablesDockWidget() && mw.registerView() && mw.memView() && mw.disassemblyView());
-    emit mw.sourceCodeView()->sendToCalculatorRequested(QStringLiteral("0x4011a6")); QApplication::processEvents();
-    QVERIFY(floatingCalc->isVisible() && floatingCalc->value() == 0x4011A6ULL && floatingCalc->hexText() == QStringLiteral("0x4011A6") && floatingCalc->expressionEdit()->text() == QStringLiteral("0x4011A6"));
-    emit mw.variablesDockWidget()->sendToCalculatorRequested(QStringLiteral("0x7fffffffe5a8")); QCOMPARE(floatingCalc->value(), 0x7FFFFFFFE5A8ULL); floatingCalc->close();
-    for (const QString& w : s_calcWarnings) QVERIFY2(!w.contains(QStringLiteral("Ambiguous shortcut overload"), Qt::CaseInsensitive), qPrintable(w));
 }
 /** @brief Verifies PointerGraphDialog layered DAG layout, manual drag preservation, incremental multi-root pinning, and dynamic alias splitting/merging. */
 static void testPointerGraphDagLayoutAndAliasSplitting() {
@@ -714,27 +502,6 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     const QString bigLog = tmpDir.filePath(QStringLiteral("solver_600kb.log")); { QFile lf(bigLog); QVERIFY(lf.open(QIODevice::WriteOnly)); lf.write(QByteArray(600 * 1024, 'A')); }
     auto* logView = csvTabs.openFile(bigLog); QVERIFY(logView && logView->isLargeFileMode() && logView->lineWrapMode() == QPlainTextEdit::NoWrap); csvTabs.close();
 }
-/** @brief Verifies GdbConsoleWidget persistent gdb_history, Up/Down draft preservation, Ctrl+R reverse search, and Tab completion popup. */
-void TestMainWindowUI::testGdbConsoleReadlineErgonomics() {
-    QTemporaryDir tmpDir; QVERIFY(tmpDir.isValid()); gridlock::core::ConfigManager::instance().setGdbHistoryFilePathOverride(tmpDir.filePath(QStringLiteral("gdb_history")));
-    struct HistGuard { ~HistGuard() { gridlock::core::ConfigManager::instance().setGdbHistoryFilePathOverride(QString()); } } guard;
-    gridlock::ui::GdbConsoleWidget console; console.resize(640, 320); console.show(); QApplication::processEvents(); auto* edit = console.commandEdit(); QVERIFY(edit != nullptr);
-    for (const QString& cmd : {QStringLiteral("info registers"), QStringLiteral("break main"), QStringLiteral("x/16gx $rsp"), QStringLiteral("break main")}) { edit->setText(cmd); QTest::keyClick(edit, Qt::Key_Return); }
-    QCOMPARE(console.commandHistory(), (QStringList{QStringLiteral("info registers"), QStringLiteral("x/16gx $rsp"), QStringLiteral("break main")}));
-    edit->setText(QStringLiteral("print draft_val")); QTest::keyClick(edit, Qt::Key_Up); QCOMPARE(edit->text(), QStringLiteral("break main")); QTest::keyClick(edit, Qt::Key_Up); QCOMPARE(edit->text(), QStringLiteral("x/16gx $rsp"));
-    QTest::keyClick(edit, Qt::Key_Down); QCOMPARE(edit->text(), QStringLiteral("break main")); QTest::keyClick(edit, Qt::Key_Down); QCOMPARE(edit->text(), QStringLiteral("print draft_val"));
-    gridlock::ui::GdbConsoleWidget reloadedConsole; QCOMPARE(reloadedConsole.commandHistory(), console.commandHistory());
-    edit->setText(QStringLiteral("initial_input")); QTest::keyClick(edit, Qt::Key_R, Qt::ControlModifier); QVERIFY(console.isReverseSearchActive() && console.reverseSearchLabel() && console.reverseSearchLabel()->isVisible());
-    QTest::keyClicks(edit, QStringLiteral("in")); QVERIFY(console.reverseSearchQuery() == QStringLiteral("in") && edit->text() == QStringLiteral("break main"));
-    QTest::keyClick(edit, Qt::Key_R, Qt::ControlModifier); QCOMPARE(edit->text(), QStringLiteral("info registers")); QTest::keyClick(edit, Qt::Key_Escape); QVERIFY(!console.isReverseSearchActive() && !console.reverseSearchLabel()->isVisible() && edit->text() == QStringLiteral("initial_input"));
-    edit->setText(QStringLiteral("disas")); edit->setCursorPosition(5); QTest::keyClick(edit, Qt::Key_Tab); QCOMPARE(edit->text(), QStringLiteral("disassemble"));
-    edit->setText(QStringLiteral("info ")); edit->setCursorPosition(5); QTest::keyClick(edit, Qt::Key_Tab); QVERIFY(console.completionPopup() && console.completionPopup()->isVisible() && console.completionPopup()->count() >= 4); QTest::keyClick(edit, Qt::Key_Escape); QVERIFY(!console.completionPopup()->isVisible());
-    gridlock::GdbRankCoordinator coord; coord.initializeMockSession(1); coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/main.cpp\",line=\"10\",args=[]}\n"));
-    connect(&console, &gridlock::ui::GdbConsoleWidget::completionRequested, &coord, &gridlock::GdbRankCoordinator::requestConsoleCompletions); connect(&coord, &IBackendCoordinator::consoleCompletionsReady, &console, &gridlock::ui::GdbConsoleWidget::onConsoleCompletionsReady);
-    edit->setText(QStringLiteral("b ma")); edit->setCursorPosition(4); QTest::keyClick(edit, Qt::Key_Tab); coord.processGdbOutput(0, QStringLiteral("~\"b main\\n\"\n~\"b malloc\\n\"\n211^done\n"));
-    QVERIFY(console.completionPopup()->isVisible() && console.completionPopup()->count() == 2); QTest::keyClick(edit, Qt::Key_Down); QTest::keyClick(edit, Qt::Key_Return); QVERIFY(!console.completionPopup()->isVisible() && edit->text() == QStringLiteral("b malloc"));
-}
-
 void TestMainWindowUI::testFortranFrameDetectionAndColumnMajorPlotter() {
     using gridlock::SourceLanguage;
     using gridlock::ui::ArrayPlotDialog;

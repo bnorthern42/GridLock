@@ -115,3 +115,9 @@ Whenever you add, rename, or remove user-facing UI views, docks, dialogs, themes
 2. **Wiki Navigation (`docs/Home.md` & `docs/_Sidebar.md`):** Register every new or renamed guide in both `docs/Home.md` and `docs/_Sidebar.md` under the appropriate category.
 3. **Wiki Link Formatting:** Inside `docs/*.md`, write internal wiki page links **without** the `.md` suffix (for example, `[Server Rack View](Server-Rack-View)` rather than `[Server Rack View](Server-Rack-View.md)`), because GitHub Wiki resolves slug URLs without `.md` extensions. Inside `README.md`, link to `docs/<Page>.md`.
 4. **Screenshots (`docs/screenshots/`):** Capture crisp `1600x960` offscreen renders under `QT_QPA_PLATFORM=offscreen` (using an isolated `GRIDLOCK_TEST_CONFIG_DIR`) whenever a new theme, dock, or dialog is introduced, embed them via `screenshots/<name>.png`, and verify zero broken image paths before committing.
+
+## UI Testing Scope Policy (`tests/ui/`)
+
+* **Test Substantive Features & Safety Only:** Only write tests for substantive features, multi-component workflows (multi-rank GDB/MPI stepping, breakpoints, build/launch profiles, split Source + Disassembly sync, find/replace, editor ergonomics, session persistence), and crash, data-loss, or security regressions.
+* **No Trivial Micro-UI or Version-String Tests:** Do **not** add UI or unit tests for version-number bumps (`AboutDialog` version strings), static labels, individual button widths/margins, or minor cosmetic tweaks.
+* **Keep `ui_tests` Fast (`< 35s` Headless):** Test cohesive workflows using targeted widget fixtures or `acquireSharedMainWindow()` rather than booting a full `MainWindow` per minor UI adjustment.

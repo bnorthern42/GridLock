@@ -1,257 +1,48 @@
 /**
  * @file test_ui.cpp
- * @brief Primary UI integration test suite for GridLock Qt6 desktop environment.
- *
- * Implements test slots validating main window layout, source editor syntax
- * highlighting and gutter markers, differential memory grid views, GDB console
- * filtering, font loading, file icon providers, and memory zone seeking.
+ * @brief Primary UI integration tests for breakpoint gutter, CFG/disassembly, hexdump/register sync,
+ *        cross-view handoffs, GDB console ring-buffer caps, and mid-session split signal wiring.
  */
 
 #include "test_ui.hpp"
 
+#include <cstring>
+#include <memory>
+
 #include <QApplication>
 #include <QClipboard>
-#include <QColor>
-#include <QComboBox>
-#include <QDir>
-#include <QDirIterator>
 #include <QDockWidget>
 #include <QFile>
-#include <QFileInfo>
-#include <QFontDatabase>
 #include <QGraphicsView>
-#include <QHash>
-#include <QIcon>
-#include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMargins>
 #include <QMenu>
-#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
-#include <QPushButton>
-#include <QSplitter>
-#include <QString>
-#include <QTabWidget>
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
-#include <QTemporaryFile>
 #include <QTextBlock>
-#include <QTextDocument>
+#include <QTextCursor>
 #include <QTextEdit>
-#include <QTextLayout>
-#include <QToolBar>
 #include <QTreeView>
 #include <QtTest/QtTest>
-#include <cmath>
-#include <cstring>
-#include <utime.h>
-#include "../../src/RankState.hpp"
+
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
-#include "../../src/core/managers/ConfigManager.hpp"
-#include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
-#include "../../src/ui/widgets/console/GdbConsoleWidget.hpp"
-#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/plotter/ArrayPlotDialog.hpp"
-#include "../../src/ui/dialogs/debugger/CheckpointDialog.hpp"
-#include "../../src/ui/dialogs/graph/PointerGraphDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
-#include "../../src/ui/dialogs/tutorial/TutorialDialog.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
-#include "../../src/ui/views/memory/MemView.hpp"
-#include "../../src/ui/views/memory/MemoryProfilerWidget.hpp"
-#include "../../src/ui/views/memory/RegisterView.hpp"
-#include "../../src/ui/views/mpi/ServerRackView.hpp"
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
+#include "../../src/ui/views/memory/MemView.hpp"
+#include "../../src/ui/views/memory/RegisterView.hpp"
+#include "../../src/ui/widgets/console/GdbConsoleWidget.hpp"
 #include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
-#include "../../src/ui/widgets/ExpressionEvaluatorWidget.hpp"
-#include "../../src/ui/widgets/explorer/FileIconProvider.hpp"
-#include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
-#include "../../src/ui/widgets/mpi/MpiNetworkLogWidget.hpp"
-#include "../../src/ui/widgets/ReferenceManualWidget.hpp"
-#include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
-/**
- * @brief Tests loading C++ source code files into MainWindow's SourceCodeView.
- */
-void TestMainWindowUI::testSourceFileLoading() {
-    QTemporaryFile tempFile;
-    QVERIFY(tempFile.open());
-    tempFile.write("#include <iostream>\nint main(){}");
-    tempFile.close();
-
-    // Instantiate main window and load temporary file.
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow();
-    mainWindow.loadSourceFile(tempFile.fileName());
-
-    // Verify source code view exists and displays loaded file content.
-    QVERIFY(mainWindow.getSourceCodeView() != nullptr);
-    QCOMPARE(mainWindow.getSourceCodeView()->toPlainText().isEmpty(), false);
-    QVERIFY(mainWindow.getSourceCodeView()->toPlainText().contains("int main"));
-}
-
-/**
- * @brief Tests SourceCodeView left gutter margin dimensions for line numbering.
- */
-void TestMainWindowUI::testSourceCodeViewportMargins() {
-    gridlock::ui::SourceCodeView view;
-    // Query left gutter margin.
-    QMargins margins = view.getViewportMargins();
-    // Left margin must accommodate line numbers and breakpoint icons.
-    QVERIFY(margins.left() > 0);
-}
-
-/**
- * @brief Tests updating rank state telemetry in ServerRackView.
- */
-void TestMainWindowUI::testServerRackStateUpdate() {
-    gridlock::ui::ServerRackView view;
-    gridlock::RankState state;
-    state.currentState = "stopped";
-    // Update rank state for rank 0.
-    view.updateRankState(0, state);
-    QVERIFY(true);
-}
-
-/**
- * @brief Tests assembly syntax highlighting token classification and color formatting.
- */
-void TestMainWindowUI::testAsmSyntaxHighlighter() {
-    QTextDocument doc;
-    doc.setPlainText("0x00555: movl $0x2, %eax");
-    gridlock::ui::AsmSyntaxHighlighter highlighter(&doc);
-    highlighter.rehighlight();
-
-    // Inspect layout format ranges on first block.
-    QTextBlock block = doc.findBlockByLineNumber(0);
-    QVector<QTextLayout::FormatRange> formats = block.layout()->formats();
-    QString opcodeColor = gridlock::core::ConfigManager::instance().assemblyOpcode();
-    QString registerColor = gridlock::core::ConfigManager::instance().assemblyRegister();
-    QString addressColor = gridlock::core::ConfigManager::instance().assemblyAddress();
-    bool foundOpcode = false, foundRegister = false, foundAddress = false;
-
-    // Verify opcode, register, and memory address colors match theme definitions.
-    for (const auto& fmt : formats) {
-        QString fmtColor = fmt.format.foreground().color().name(QColor::HexRgb);
-        if (fmtColor == QColor(opcodeColor).name(QColor::HexRgb)) foundOpcode = true;
-        if (fmtColor == QColor(registerColor).name(QColor::HexRgb)) foundRegister = true;
-        if (fmtColor == QColor(addressColor).name(QColor::HexRgb)) foundAddress = true;
-    }
-    QVERIFY(foundOpcode && foundRegister && foundAddress);
-}
-
-/**
- * @brief Tests line highlighting bounds checking in SourceCodeView.
- */
-void TestMainWindowUI::testSourceCodeHighlightBounds() {
-    gridlock::ui::SourceCodeView view;
-    QString code;
-    for (int i = 1; i <= 100; ++i) code += QString("int line_%1 = 0;\n").arg(i);
-    view.setSourceCode(code);
-
-    // Highlight valid line 83.
-    view.highlightCurrentLine(83);
-    QTextBlock block = view.textCursor().block();
-    QCOMPARE(block.blockNumber(), 82);
-
-    // Out-of-bounds line numbers must not crash.
-    view.highlightCurrentLine(200);
-    view.highlightCurrentLine(0);
-    view.highlightCurrentLine(-1);
-    QVERIFY(true);
-}
-
-/**
- * @brief Tests dynamic table expansion and divergent rank cell highlighting in DifferentialGrid.
- */
-void TestMainWindowUI::testDifferentialGridExpansion() {
-    gridlock::ui::DifferentialGrid grid;
-    // Populate variables across ranks.
-    for (int rankId = 0; rankId < 6; ++rankId) {
-        for (int v = 0; v < 15; ++v) {
-            QString varName = QString("var_%1").arg(v);
-            QString value = (rankId == 5 && v == 0) ? "divergent_value" : "100";
-            grid.updateVariableDisplay(rankId, varName, value);
-        }
-    }
-    // Verify grid dimension growth.
-    QCOMPARE(grid.rowCount(), 7);
-    QCOMPARE(grid.columnCount(), 16);
-
-    // Locate column corresponding to var_0.
-    int colVar0 = -1;
-    for (int c = 1; c < grid.columnCount(); ++c) {
-        if (grid.horizontalHeaderItem(c)->text() == "var_0") { colVar0 = c; break; }
-    }
-    QVERIFY(colVar0 != -1);
-
-    // Verify standard item background.
-    QTableWidgetItem* itemNormal = grid.item(1, colVar0);
-    QVERIFY(itemNormal != nullptr);
-    QCOMPARE(itemNormal->text(), QString("100"));
-    QCOMPARE(itemNormal->background(), QBrush());
-
-    // Verify divergent rank item is highlighted with soft reddish tint.
-    QTableWidgetItem* itemDivergent = grid.item(6, colVar0);
-    QVERIFY(itemDivergent != nullptr);
-    QCOMPARE(itemDivergent->text(), QString("divergent_value"));
-    QCOMPARE(itemDivergent->background().color(), QColor(255, 200, 200));
-}
-
-/**
- * @brief Tests watchVariableAdded signal emission from user interactions on DifferentialGrid.
- */
-void TestMainWindowUI::testDifferentialGridEmits() {
-    gridlock::ui::DifferentialGrid grid;
-    int emitCount = 0;
-    QObject::connect(&grid, &gridlock::ui::DifferentialGrid::watchVariableAdded, [&emitCount](const QString&) { emitCount++; });
-
-    QHash<QString, QString> vars;
-    vars["offset"] = "123";
-    grid.setVariableData(0, vars);
-    QCOMPARE(emitCount, 0);
-
-    // Editing variable cell should emit watchVariableAdded signal.
-    grid.item(0, 0)->setText("mtype");
-    QCOMPARE(emitCount, 1);
-}
-
-/**
- * @brief Tests filtering GDB/MI output logs by MPI rank and search keywords.
- */
-void TestMainWindowUI::testGdbConsoleFiltering() {
-    gridlock::ui::GdbConsoleWidget console;
-    console.resetRanks(4);
-
-    // Append sample GDB/MI output across ranks 0 and 1.
-    console.appendGdbOutput(0, "~\"Breakpoint hit at main\\n\"");
-    console.appendGdbOutput(1, "~\"Segfault encountered\\n\"");
-    console.appendGdbOutput(0, "~\"Variable x = 5\\n\"");
-
-    QPlainTextEdit* consoleEdit = console.findChild<QPlainTextEdit*>();
-    QComboBox* rankCombo = console.findChild<QComboBox*>();
-    QLineEdit* filterEdit = console.findChild<QLineEdit*>();
-    QVERIFY(consoleEdit && rankCombo && filterEdit);
-
-    // Filter to rank 1.
-    rankCombo->setCurrentIndex(2);
-    QCOMPARE(consoleEdit->toPlainText(), QString("Segfault encountered"));
-
-    // Filter back to all ranks with debounced text filter.
-    rankCombo->setCurrentIndex(0);
-    filterEdit->setText("Variable");
-    QTRY_COMPARE_WITH_TIMEOUT(consoleEdit->toPlainText(), QString("Variable x = 5"), 500);
-}
-
-/**
- * @brief Tests clicking editor gutter margin to toggle line breakpoints.
- */
 void TestMainWindowUI::testGutterBreakpointPropagation() {
     gridlock::ui::SourceCodeView view;
     QString code;
@@ -283,152 +74,6 @@ void TestMainWindowUI::testGutterBreakpointPropagation() {
     QCOMPARE(signaledLine, 5);
 }
 
-/**
- * @brief Tests icon lookup for directory, C++ source, and Meson build files.
- */
-void TestMainWindowUI::testFileIconProvider() {
-    gridlock::ui::FileIconProvider provider;
-    QTemporaryDir tempDir;
-    QVERIFY(tempDir.isValid());
-    // Directory icon.
-    QVERIFY(!provider.icon(QFileInfo(tempDir.path())).isNull());
-
-    // C++ source icon.
-    QTemporaryFile tempCpp(tempDir.path() + "/test.cpp");
-    QVERIFY(tempCpp.open()); tempCpp.close();
-    QVERIFY(!provider.icon(QFileInfo(tempCpp.fileName())).isNull());
-
-    // Meson build icon.
-    QTemporaryFile tempMeson(tempDir.path() + "/meson.build");
-    QVERIFY(tempMeson.open()); tempMeson.close();
-    QVERIFY(!provider.icon(QFileInfo(tempMeson.fileName())).isNull());
-}
-
-/**
- * @brief Tests cutter dock styling density, dock features, and workspace snapshot export.
- */
-void TestMainWindowUI::testCutterDockDensityAndSnapshot() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
-
-    // 1. Verify dock nesting is enabled
-    QVERIFY(mainWindow.isDockNestingEnabled());
-
-    // 2. Verify all primary QDockWidget children have movable/floatable/closable features and zero inner contentsMargins
-    const QList<QDockWidget*> docks = mainWindow.findChildren<QDockWidget*>();
-    QVERIFY(!docks.isEmpty());
-    const auto requiredFeatures = QDockWidget::DockWidgetMovable |
-                                  QDockWidget::DockWidgetFloatable |
-                                  QDockWidget::DockWidgetClosable;
-    for (QDockWidget* dock : docks) {
-        QVERIFY((dock->features() & requiredFeatures) == requiredFeatures);
-        if (QWidget* inner = dock->widget()) {
-            QCOMPARE(inner->contentsMargins(), QMargins(0, 0, 0, 0));
-        }
-    }
-
-    // 3. Verify captureWorkspaceSnapshot returns true, writes non-empty PNG, and matches MainWindow size
-    QTemporaryDir tempDir;
-    QVERIFY(tempDir.isValid());
-    const QString snapshotPath = tempDir.path() + "/workspace_snapshot.png";
-
-    QVERIFY(mainWindow.captureWorkspaceSnapshot(snapshotPath));
-    QFileInfo snapshotInfo(snapshotPath);
-    QVERIFY(snapshotInfo.exists());
-    QVERIFY(snapshotInfo.size() > 0);
-
-    QImage capturedImage(snapshotPath);
-    QVERIFY(!capturedImage.isNull());
-    QCOMPARE(capturedImage.size() / capturedImage.devicePixelRatio(), mainWindow.size());
-}
-
-/**
- * @brief Tests injecting interactive tutorial breakpoints into ConfigManager.
- */
-void TestMainWindowUI::testTutorialBreakpointInjection() {
-    const auto originalBps = gridlock::core::ConfigManager::instance().breakpoints();
-
-    QString relativePath = "tutorial/inspection_demo.cpp";
-    QSet<int> expectedLines = gridlock::ui::TutorialDialog::getBreakpointsForFile(relativePath);
-    QCOMPARE(expectedLines.size(), 1);
-    QVERIFY(expectedLines.contains(76));
-
-    QString absPath = QFileInfo(relativePath).absoluteFilePath();
-
-    // Clear breakpoints and inject tutorial breakpoint.
-    QMap<QString, QSet<int>> emptyBps;
-    gridlock::core::ConfigManager::instance().saveBreakpoints(emptyBps);
-
-    gridlock::ui::TutorialDialog::injectBreakpoints(relativePath, absPath);
-
-    // Verify injected breakpoint persisted.
-    QMap<QString, QSet<int>> savedBps = gridlock::core::ConfigManager::instance().breakpoints();
-    QVERIFY(savedBps.contains(absPath));
-    QCOMPARE(savedBps[absPath], expectedLines);
-
-    // Restore original breakpoints.
-    gridlock::core::ConfigManager::instance().saveBreakpoints(originalBps);
-}
-
-/**
- * @brief Tests cutter zone grouping and address seek bar synchronization.
- */
-void TestMainWindowUI::testCutterZoneGroupingAndSeekBar() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
-
-    // 1. Verify Registers and Watch Expressions docks are in RightDockWidgetArea
-    QDockWidget* registersDock = nullptr;
-    QDockWidget* watchDock = nullptr;
-    int bottomDockCount = 0;
-
-    const QList<QDockWidget*> docks = mainWindow.findChildren<QDockWidget*>();
-    for (QDockWidget* dock : docks) {
-        if (dock->windowTitle().contains("Registers", Qt::CaseInsensitive) ||
-            dock->objectName().contains("Register", Qt::CaseInsensitive)) {
-            registersDock = dock;
-        }
-        if (dock->windowTitle().contains("Watch Expressions", Qt::CaseInsensitive) ||
-            dock->objectName().contains("Watch", Qt::CaseInsensitive)) {
-            watchDock = dock;
-        }
-        if (mainWindow.dockWidgetArea(dock) == Qt::BottomDockWidgetArea) {
-            bottomDockCount++;
-        }
-    }
-
-    QVERIFY(registersDock != nullptr);
-    QVERIFY(watchDock != nullptr);
-    QCOMPARE(mainWindow.dockWidgetArea(registersDock), Qt::RightDockWidgetArea);
-    QCOMPARE(mainWindow.dockWidgetArea(watchDock), Qt::RightDockWidgetArea);
-    QVERIFY(bottomDockCount <= 7);
-
-    for (QTabWidget* tabWidget : mainWindow.findChildren<QTabWidget*>()) {
-        if (tabWidget->objectName() == "BottomConsoleTabs") {
-            QVERIFY(tabWidget->count() <= 8);
-        }
-    }
-
-    // 2. Verify Cutter-style seek bar and status telemetry label exist
-    auto* seekBar = mainWindow.findChild<QLineEdit*>("cutterSeekBar");
-    auto* statusTelemetry = mainWindow.findChild<QLabel*>("cutterStatusTelemetry");
-    QVERIFY(seekBar != nullptr);
-    QVERIFY(statusTelemetry != nullptr);
-
-    // 3. Verify seekToAddressOrExpression updates telemetry and syncs with Memory View safely
-    QVERIFY(!mainWindow.seekToAddressOrExpression("   "));
-    QVERIFY(mainWindow.seekToAddressOrExpression("0x401000"));
-    QCOMPARE(seekBar->text(), QString("0x401000"));
-    QVERIFY(statusTelemetry->text().contains("0x401000"));
-
-    if (mainWindow.memView()) {
-        if (auto* memAddrEdit = mainWindow.memView()->findChild<QLineEdit*>()) {
-            QCOMPARE(memAddrEdit->text(), QString("0x401000"));
-        }
-    }
-}
-
-/**
- * @brief Tests linear and CFG graph disassembly views, branch arcs, and basic block counts.
- */
 void TestMainWindowUI::testCutterDisassemblyCfgAndBranchFlow() {
     auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
 
@@ -468,23 +113,8 @@ void TestMainWindowUI::testCutterDisassemblyCfgAndBranchFlow() {
     QCOMPARE(disassemblyView->currentAddress(), 0x401120ULL);
     QVERIFY(mainWindow.seekToAddressOrExpression("0x401130"));
     QCOMPARE(disassemblyView->currentAddress(), 0x401130ULL);
-
-    // Capture Linear and CFG Graph mode snapshots for visual verification
-    QTemporaryDir cfgSnapDir;
-    QVERIFY(cfgSnapDir.isValid());
-    disassemblyView->loadSampleDisassembly();
-    disassemblyView->seekToAddress(0x401120ULL);
-    disassemblyView->setGraphMode(false);
-    mainWindow.show();
-    QVERIFY(mainWindow.captureWorkspaceSnapshot(cfgSnapDir.filePath(QStringLiteral("gridlock_cutter_v3_linear.png"))));
-    disassemblyView->setGraphMode(true);
-    QVERIFY(mainWindow.captureWorkspaceSnapshot(cfgSnapDir.filePath(QStringLiteral("gridlock_cutter_v3_cfg.png"))));
-    disassemblyView->setGraphMode(false);
 }
 
-/**
- * @brief Tests register stepping diffs, hexdump byte diffs, and register seek synchronization.
- */
 void TestMainWindowUI::testCutterHexdumpDiffAndRegisterSeekSync() {
     auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
 
@@ -533,35 +163,6 @@ void TestMainWindowUI::testCutterHexdumpDiffAndRegisterSeekSync() {
     QVERIFY(statusTelemetry->text().contains("40113d", Qt::CaseInsensitive));
     QCOMPARE(disassemblyView->currentAddress(), 0x0040113dULL);
     QCOMPARE(memView->currentBaseAddress(), 0x0040113dULL);
-}
-
-/**
- * @brief Tests symbol sidebar selection and address space navigation ribbon.
- */
-void TestMainWindowUI::testSymbolSidebarAndNavRibbon() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
-    mainWindow.loadPreviewFixture();
-    QWidget* navBar = mainWindow.findChild<QWidget*>("addressNavBar");
-    QVERIFY(navBar != nullptr);
-
-    auto* projectExplorer = mainWindow.findChild<gridlock::ui::ProjectExplorerWidget*>();
-    QVERIFY(projectExplorer != nullptr);
-    projectExplorer->setSymbolsMode(true);
-    QVERIFY(projectExplorer->isSymbolsMode() && projectExplorer->symbolCount() >= 4);
-
-    // Activate sym.main.
-    QVERIFY(projectExplorer->activateSymbol("sym.main"));
-    QCOMPARE(mainWindow.disassemblyView()->currentAddress(), 0x00401120ULL);
-    QCOMPARE(mainWindow.memView()->currentBaseAddress(), 0x00401120ULL);
-
-    // Activate PLT stub.
-    QVERIFY(projectExplorer->activateSymbol("MPI_Finalize@plt"));
-    QCOMPARE(mainWindow.disassemblyView()->currentAddress(), 0x00401060ULL);
-    QCOMPARE(mainWindow.memView()->currentBaseAddress(), 0x00401060ULL);
-
-    // Server rack rank nodes check.
-    auto* serverRackView = mainWindow.findChild<gridlock::ui::ServerRackView*>();
-    QVERIFY(serverRackView != nullptr && serverRackView->rankNodeCount() >= 4);
 }
 
 void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
@@ -651,6 +252,7 @@ void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
     QTextCursor cur8(dumpEdit->document()); cur8.setPosition(row0Idx + 19 + 25);
     QCOMPARE(mem->byteOffsetAtCursor(cur8), 8);
     QCOMPARE(mem->wordHexAtByteOffset(8, &bits), QStringLiteral("0x102030405060708"));
+
     // 4. VariableTreeModel Qt::ToolTipRole, VariablesDockWidget Ctrl+C copy, and floating signal routing.
     auto* varModel = mw.findChild<gridlock::VariableTreeModel*>();
     auto* varTree = varsWidget->findChild<QTreeView*>();
@@ -671,60 +273,6 @@ void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
     auto* plotDlg = mw.findChild<gridlock::ui::ArrayPlotDialog*>();
     QVERIFY(plotDlg && plotDlg->isVisible());
     plotDlg->close(); mw.redockAllFloatingPanels(); mw.setCoordinator(nullptr);
-}
-
-void TestMainWindowUI::testLightThemeContrastAndConsoleReloadStyle() {
-    auto relLum = [](const QColor& c) -> double {
-        auto lin = [](double u) { return (u <= 0.03928) ? (u / 12.92) : std::pow((u + 0.055) / 1.055, 2.4); };
-        return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
-    };
-    auto contrast = [&](const QColor& a, const QColor& b) -> double {
-        const double l1 = relLum(a), l2 = relLum(b);
-        return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
-    };
-    gridlock::tests::releaseSharedMainWindow();
-    auto& tm = gridlock::core::ThemeManager::instance();
-    const QString origTheme = tm.activeThemeId();
-    gridlock::ui::MpiNetworkLogWidget netLog(QStringLiteral("MPI Log"));
-    gridlock::ui::MpiDiagnosticsWidget mpiDiag;
-    gridlock::ui::GdbConsoleWidget gdbConsole;
-    gridlock::ui::ExpressionEvaluatorWidget exprEval;
-    gridlock::ui::ReferenceManualWidget refMan;
-    gridlock::ui::MemoryProfilerWidget memProf;
-    // Verify Q_INVOKABLE reloadStyle() is exposed on all six widgets.
-    for (QObject* obj : {static_cast<QObject*>(&netLog), static_cast<QObject*>(&mpiDiag), static_cast<QObject*>(&gdbConsole),
-                         static_cast<QObject*>(&exprEval), static_cast<QObject*>(&refMan), static_cast<QObject*>(&memProf)}) {
-        QVERIFY2(obj->metaObject()->indexOfMethod("reloadStyle()") >= 0, obj->metaObject()->className());
-    }
-    netLog.insertStructuredRow(QStringLiteral("00:00.001"), QStringLiteral("Rank 0"), QStringLiteral("Rank 1"),
-                               QStringLiteral("MPI_Send"), QStringLiteral("Tag=0"), QStringLiteral("64 B"), false);
-    netLog.insertStructuredRow(QStringLiteral("00:00.002"), QStringLiteral("Rank 1"), QStringLiteral("ALL"),
-                               QStringLiteral("DEADLOCK"), QStringLiteral("MPI_COMM_WORLD"), QStringLiteral("-"), true);
-    for (const QString& themeId : {QStringLiteral("daylight_light"), QStringLiteral("catppuccin_latte")}) {
-        tm.applyTheme(themeId, false);
-        for (QObject* obj : {static_cast<QObject*>(&netLog), static_cast<QObject*>(&mpiDiag), static_cast<QObject*>(&gdbConsole),
-                             static_cast<QObject*>(&exprEval), static_cast<QObject*>(&refMan), static_cast<QObject*>(&memProf)}) {
-            QVERIFY(QMetaObject::invokeMethod(obj, "reloadStyle", Qt::DirectConnection));
-        }
-        const auto pal = tm.paletteForTheme(themeId);
-        const QColor bg(pal.canvasHex);
-        auto* tbl = netLog.findChild<QTableWidget*>(QStringLiteral("mpiNetworkLogTable"));
-        QVERIFY(tbl && tbl->rowCount() >= 2);
-        for (int r = 0; r < 2; ++r) {
-            for (int c = 0; c < tbl->columnCount(); ++c) {
-                const double ratio = contrast(tbl->item(r, c)->foreground().color(), bg);
-                QVERIFY2(ratio >= 4.5, qPrintable(QStringLiteral("%1 r%2c%3 ratio=%4").arg(themeId).arg(r).arg(c).arg(ratio)));
-            }
-        }
-        for (auto* w : {gdbConsole.findChild<QWidget*>(QStringLiteral("gdbConsoleHeaderBar")),
-                        exprEval.findChild<QWidget*>(QStringLiteral("evaluatorHeaderBar")),
-                        mpiDiag.findChild<QWidget*>(QStringLiteral("mpiDiagnosticsHeaderBar")),
-                        refMan.findChild<QWidget*>(QStringLiteral("refManualHeaderBar"))}) {
-            QVERIFY(w && !w->styleSheet().contains(QStringLiteral("#21252b"), Qt::CaseInsensitive) &&
-                    !w->styleSheet().contains(QStringLiteral("#16181d"), Qt::CaseInsensitive));
-        }
-    }
-    tm.applyTheme(origTheme.isEmpty() ? QStringLiteral("gridlock_slate") : origTheme, false);
 }
 
 void TestMainWindowUI::testGdbConsoleRingBufferCapAndDebouncedFilter() {

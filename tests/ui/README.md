@@ -1,6 +1,6 @@
 # Headless UI & UX Test Suite (`tests/ui/`)
 
-Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Meson target `ui_tests`, 113 test slots) verifying docking, views, dialogs, search, typography, and visual cohesion.
+Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Meson target `ui_tests`, 52 substantive test slots) verifying multi-rank debugging, binary/CFG inspection, split views, build/launch workflows, find/replace, editor ergonomics, session persistence, and crash/security safety.
 
 ## Contents
 
@@ -32,12 +32,18 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
   - `WorkstationProxyStyle` vector indicators, `--ui-showcase` (`UiShowcaseDialog`), `ProjectWizard` layout, Search Everywhere inline filter pills (`Aa`, `W`, `.*`), and `LspCompletionPopup` column widths.
 - `test_ui_terminal_tabs.cpp`, `test_ui_code_folding.cpp`, `test_ui_launch_configs.cpp`, `test_ui_build_diagnostics.cpp`:
   - Focused coverage for multi-tab `TerminalSessionContainer`, C/C++/Fortran structural code folding, named `LaunchConfigDialog` profiles (`Ctrl+F5`), and `BuildDiagnosticsDockWidget` (`Reconfigure Build Directory`).
-- `test_ui_workstation_polish.cpp` & `test_ui_workstation_polish_fonts.cpp`:
-  - Two-tier `ThemeManager::uiFont()` / `codeFont()` typography, unified `10pt` UI font scaling, collapsed duplicate `#customDockHeader` bars on tabified docks, native window chrome defaults, zero menu underscoring, and narrow `280px` `CallStackDockWidget` column/control layout.
+- `test_ui_workstation_polish.cpp`:
+  - Simultaneous split Source + Disassembly view coexistence (`Ctrl+Alt+D`), orientation adaptation, and DWARF file-aware bidirectional synchronization across split panes.
 - `test_ui_find_replace.cpp`:
   - `InlineFindBar` Whole Word (`W`), Regex (`.*`), and collapsible Replace row (`Ctrl+H`) with single-undo `Replace All`, plus `FindInFilesDockWidget` (`Ctrl+Shift+F` / `Ctrl+Shift+H`) glob filtering, checked-match replacement, and open-buffer synchronization.
 - `test_ui_editor_ergonomics.cpp`:
   - Smart `Enter`/`Return` auto-indentation (C/C++ `{` and `{|}` expansion, Fortran `subroutine`/`if ... then` blocks), bracket/quote auto-closing, closing-delimiter skip-over, paired `Backspace`, matching-bracket `ExtraSelection` highlights, and interactive `EditorBreadcrumbBar` navigation.
+
+## UI Testing Scope Policy
+
+- **Only write tests for substantive features, multi-component workflows, and crash/data-loss/security regressions.**
+- **Do NOT add UI or unit tests for version-number bumps (`AboutDialog` version strings), static labels, individual button widths/margins, or minor cosmetic tweaks.**
+- **Keep `ui_tests` fast (`< 35s` headless)** by testing cohesive workflows rather than booting a full `MainWindow` per minor UI adjustment.
 
 ## Expected Behavior & Invariants
 
