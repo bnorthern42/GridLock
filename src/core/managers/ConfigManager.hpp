@@ -289,7 +289,7 @@ class ConfigManager {
   /** @brief Persists `appearance/reduced_motion` to `config.toml` and `QSettings`. */
   void setReducedMotion(bool enabled);
 
-  /** @brief Returns whether `[ui] show_menubar_window_controls` is enabled (default: `true`). */
+  /** @brief Returns whether `[ui] show_menubar_window_controls` is enabled (default: `false`). */
   bool showMenuBarWindowControls() const;
   /** @brief Persists `[ui] show_menubar_window_controls` to `config.toml` and `QSettings`, then notifies live `MainWindow` listeners. */
   void setShowMenuBarWindowControls(bool enabled);

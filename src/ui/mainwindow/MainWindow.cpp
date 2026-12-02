@@ -490,6 +490,7 @@ void MainWindow::setMenuBarWindowControlsVisible(bool visible) {
     m_menuBarWindowControlsVisible = visible;
     if (QMenuBar* mb = menuBar(); mb && m_windowControlsWidget) {
         if (visible) {
+            refreshToolbarIcons();
             if (mb->cornerWidget(Qt::TopRightCorner) != m_windowControlsWidget) {
                 mb->setCornerWidget(m_windowControlsWidget, Qt::TopRightCorner);
             }
@@ -536,23 +537,23 @@ void MainWindow::setupMenu() {
     menuBar->installEventFilter(new MenuBarDragFilter(this, menuBar));
     m_windowControlsWidget = new QWidget(this); m_windowControlsWidget->setObjectName(QStringLiteral("windowControlsWidget"));
     auto* wcLay = new QHBoxLayout(m_windowControlsWidget); wcLay->setContentsMargins(4, 0, 2, 0); wcLay->setSpacing(2);
-    const auto wcPal = core::ThemeManager::activePalette();
-    auto mkWinBtn = [&](const QString& objName, const QString& glyph, const QString& tip, bool isClose) {
-        auto* btn = new QToolButton(m_windowControlsWidget); btn->setObjectName(objName); btn->setText(glyph); btn->setToolTip(tip);
-        btn->setFixedSize(28, 22); btn->setCursor(Qt::PointingHandCursor);
-        btn->setStyleSheet(isClose ? QStringLiteral("QToolButton { border: none; border-radius: 3px; font-weight: 700; } QToolButton:hover { background: %1; color: %2; }").arg(wcPal.errorHex, wcPal.contrastLightTextHex)
-                                   : QStringLiteral("QToolButton { border: none; border-radius: 3px; font-weight: 700; } QToolButton:hover { background: %1; }").arg(wcPal.hoverHex));
+    auto mkWinBtn = [&](const QString& objName, const QString& tip) {
+        auto* btn = new QToolButton(m_windowControlsWidget); btn->setObjectName(objName); btn->setToolTip(tip);
+        btn->setAutoRaise(true); btn->setFixedSize(28, 22); btn->setCursor(Qt::PointingHandCursor);
         wcLay->addWidget(btn); return btn;
     };
-    m_windowMinimizeBtn = mkWinBtn(QStringLiteral("windowMinimizeBtn"), QStringLiteral("\u2500"), tr("Minimize Window"), false);
-    m_windowMaximizeBtn = mkWinBtn(QStringLiteral("windowMaximizeBtn"), QStringLiteral("\u25a1"), tr("Maximize / Restore Window"), false);
-    m_windowCloseBtn = mkWinBtn(QStringLiteral("windowCloseBtn"), QStringLiteral("\u2715"), tr("Close Window"), true);
+    m_windowMinimizeBtn = mkWinBtn(QStringLiteral("windowMinimizeBtn"), tr("Minimize"));
+    m_windowMaximizeBtn = mkWinBtn(QStringLiteral("windowMaximizeBtn"), tr("Maximize"));
+    m_windowCloseBtn = mkWinBtn(QStringLiteral("windowCloseBtn"), tr("Close"));
+    m_windowControlsWidget->setVisible(false);
     connect(m_windowMinimizeBtn, &QToolButton::clicked, this, &QWidget::showMinimized);
-    connect(m_windowMaximizeBtn, &QToolButton::clicked, this, [this]() { isMaximized() ? showNormal() : showMaximized(); });
+    connect(m_windowMaximizeBtn, &QToolButton::clicked, this, [this]() { isMaximized() ? showNormal() : showMaximized(); refreshToolbarIcons(); });
     connect(m_windowCloseBtn, &QToolButton::clicked, this, &QWidget::close);
+    refreshToolbarIcons();
 
     // Construct File menu with workspace, project wizard, session, and SLURM triggers.
-    QMenu* fileMenu = menuBar->addMenu("&File");
+    QMenu* fileMenu = menuBar->addMenu(tr("File"));
+    fileMenu->setObjectName(QStringLiteral("menuFile"));
 
     QAction* newAction = fileMenu->addAction(tr("New Project..."));
     newAction->setObjectName(QStringLiteral("file.new_project"));
@@ -628,7 +629,7 @@ void MainWindow::setupMenu() {
     fileMenu->addAction("Exit", this, &MainWindow::close);
 
     // Construct Edit menu with focus-aware editor operations and Preferences dialog trigger.
-    QMenu* editMenu = menuBar->addMenu("&Edit");
+    QMenu* editMenu = menuBar->addMenu(tr("Edit"));
     editMenu->setObjectName(QStringLiteral("menuEdit"));
     const QList<QPair<QString, QKeySequence>> editActions = {
         {QStringLiteral("Undo"), QKeySequence::Undo}, {QStringLiteral("Redo"), QKeySequence::Redo}, {QStringLiteral("Cut"), QKeySequence::Cut},
@@ -650,7 +651,7 @@ void MainWindow::setupMenu() {
     prefAction->setShortcut(QKeySequence::Preferences);
     connect(prefAction, &QAction::triggered, this, &MainWindow::openPreferences);
 
-    m_viewMenu = menuBar->addMenu("&View");
+    m_viewMenu = menuBar->addMenu(tr("View"));
     m_viewMenu->setObjectName(QStringLiteral("menuView"));
     QAction* cmdPaletteAction = m_viewMenu->addAction(tr("Command Palette..."));
     cmdPaletteAction->setObjectName(QStringLiteral("actionCommandPalette"));
@@ -658,7 +659,8 @@ void MainWindow::setupMenu() {
     connect(cmdPaletteAction, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral(">")); });
 
     // Construct Tools menu for smart build system compilation, cleaning, rebuilding, and unit tests.
-    QMenu* toolsMenu = menuBar->addMenu("&Tools");
+    QMenu* toolsMenu = menuBar->addMenu(tr("Tools"));
+    toolsMenu->setObjectName(QStringLiteral("menuTools"));
     QAction* buildAction = toolsMenu->addAction("Build Target");
     buildAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
     connect(buildAction, &QAction::triggered, this, &MainWindow::buildTargetWorkflow);
@@ -676,13 +678,13 @@ void MainWindow::setupMenu() {
     toolsMenu->addSeparator();
     QAction* runTestsAction = toolsMenu->addAction("Run Tests");
     connect(runTestsAction, &QAction::triggered, this, &MainWindow::runTargetRequested);
-    QAction* ptrGraphAction = toolsMenu->addAction("Pointer & Struct Graph Visualizer...");
+    QAction* ptrGraphAction = toolsMenu->addAction(tr("Pointer && Struct Graph Visualizer..."));
     connect(ptrGraphAction, &QAction::triggered, this, [this]() { openPointerGraphVisualizer(); });
     QAction* progCalcAction = toolsMenu->addAction(tr("Programmer's Calculator..."));
     progCalcAction->setObjectName(QStringLiteral("actionProgrammerCalculator"));
     progCalcAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
     connect(progCalcAction, &QAction::triggered, this, &MainWindow::openProgrammerCalculator);
-    QAction* structLayoutAct = toolsMenu->addAction(tr("Struct Layout & Cache-Line Inspector..."));
+    QAction* structLayoutAct = toolsMenu->addAction(tr("Struct Layout && Cache-Line Inspector..."));
     structLayoutAct->setObjectName(QStringLiteral("actionStructLayoutInspector"));
     connect(structLayoutAct, &QAction::triggered, this, [this]() { openStructLayoutInspector(); });
 
@@ -701,7 +703,8 @@ void MainWindow::setupMenu() {
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
 
     // Construct Help menu with About dialog and attribution metadata.
-    QMenu* helpMenu = menuBar->addMenu("&Help");
+    QMenu* helpMenu = menuBar->addMenu(tr("Help"));
+    helpMenu->setObjectName(QStringLiteral("menuHelp"));
     QAction* aboutAction = helpMenu->addAction("About GridLock");
     aboutAction->setObjectName(QStringLiteral("actionAboutGridLock"));
     connect(aboutAction, &QAction::triggered, this, [this]() {

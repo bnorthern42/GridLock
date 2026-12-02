@@ -110,6 +110,21 @@ QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color) {
     p.setPen(Qt::NoPen); p.setBrush(color);
     p.drawPolygon(QPolygonF({QPointF(6.2, 2.2), QPointF(1.4, 6.0), QPointF(6.2, 9.8)}));
     p.drawPolygon(QPolygonF({QPointF(10.8, 2.2), QPointF(6.0, 6.0), QPointF(10.8, 9.8)}));
+  } else if (kind == u"win_minimize") {
+    p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap)); p.setBrush(Qt::NoBrush);
+    p.drawLine(QPointF(2.2, 6.5), QPointF(9.8, 6.5));
+  } else if (kind == u"win_maximize") {
+    p.setPen(QPen(color, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(QRectF(2.2, 2.2, 7.6, 7.6), 1.0, 1.0);
+  } else if (kind == u"win_restore") {
+    p.setPen(QPen(color, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(QRectF(2.0, 3.6, 6.2, 6.2), 0.8, 0.8);
+    p.drawLine(QPointF(3.8, 2.2), QPointF(9.8, 2.2));
+    p.drawLine(QPointF(9.8, 2.2), QPointF(9.8, 8.2));
+  } else if (kind == u"win_close") {
+    p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap)); p.setBrush(Qt::NoBrush);
+    p.drawLine(QPointF(2.4, 2.4), QPointF(9.6, 9.6));
+    p.drawLine(QPointF(9.6, 2.4), QPointF(2.4, 9.6));
   }
   p.end();
   return QIcon(pm);
@@ -396,7 +411,7 @@ void MainWindow::setupToolbar() {
   // Global Search Everywhere icon button (#toolbarSearchEverywhereBtn) advertising Double Shift / Ctrl+P.
   auto* searchEverywhereBtn = new QPushButton(QString(), toolbar);
   searchEverywhereBtn->setObjectName(QStringLiteral("toolbarSearchEverywhereBtn"));
-  searchEverywhereBtn->setMinimumSize(26, 24); searchEverywhereBtn->setFixedSize(26, 26);
+  searchEverywhereBtn->setMinimumSize(22, 24); searchEverywhereBtn->setFixedSize(22, 26);
   searchEverywhereBtn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   searchEverywhereBtn->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P)"));
   connect(searchEverywhereBtn, &QPushButton::clicked, this, [this]() { openSearchEverywhere(0); });
@@ -412,7 +427,7 @@ void MainWindow::setupToolbar() {
 
   // Mount one-click Workspace Perspective Switcher (SOURCE | DEBUG | BINARY | MPI) before initial toolbar build.
   auto makePerspBtn = [&](const QString& label, const QString& obj, const QString& persp, const QString& tip, bool chk) {
-    auto* b = new CompactToolbarPushButton(label, 6, toolbar);
+    auto* b = new CompactToolbarPushButton(label, 4, toolbar);
     b->setObjectName(obj); b->setCheckable(true); b->setChecked(chk); b->setToolTip(tip);
     connect(b, &QPushButton::clicked, this, [this, persp]() { setWorkspacePerspective(persp); });
     auto* wa = new QWidgetAction(this); wa->setDefaultWidget(b); m_perspActs.append(wa);

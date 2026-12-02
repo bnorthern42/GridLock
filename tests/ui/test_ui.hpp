@@ -345,5 +345,8 @@ private slots:
 
     /** @brief Verifies unified default/dynamic UI font scale across all chrome and suppression of duplicate #customDockHeader bars on tabified docks. */
     void testUnifiedUiFontScaleAndNoDuplicateTabDockHeaders();
+
+    /** @brief Verifies default native Qt/WM window chrome, opt-in vector menu-bar window controls, zero stray menu underscores, and dark/light menu renders. */
+    void testNativeWindowChromeAndCleanMenuBarRendering();
 };
 

@@ -65,7 +65,7 @@ void ConfigManager::loadConfig() {
           << "[theme.source]\nbackground = \"#1e1e1e\"\ntext = \"#f0f0f0\"\nactive_line = \"#505000\"\n\n"
           << "[theme.assembly]\nopcode = \"#00ff7f\"\nregister = \"#ff7f50\"\naddress = \"#555555\"\n\n"
           << "[debugger]\ndefault_ranks = 2\ngdb_path = \"gdb\"\n\n"
-          << "[ui]\npreferred_monitor = \"\"\nopen_unfocused = false\nshow_menubar_window_controls = true\n";
+          << "[ui]\npreferred_monitor = \"\"\nopen_unfocused = false\nshow_menubar_window_controls = false\n";
       file.close();
     }
   }
@@ -213,13 +213,13 @@ void ConfigManager::setOpenUnfocused(bool unfocused) {
   saveGlobalConfig();
 }
 
-/** @brief Reads `[ui] show_menubar_window_controls` from `config.toml` (falling back to `QSettings` or `true`). */
+/** @brief Reads `[ui] show_menubar_window_controls` from `config.toml` (falling back to `QSettings` or `false`). */
 bool ConfigManager::showMenuBarWindowControls() const {
   if (const auto* uiTbl = m_tomlState->config["ui"].as_table()) {
     if (auto bv = (*uiTbl)["show_menubar_window_controls"].value<bool>()) return *bv;
   }
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  return s.value(QStringLiteral("ui/show_menubar_window_controls"), true).toBool();
+  return s.value(QStringLiteral("ui/show_menubar_window_controls"), false).toBool();
 }
 
 /** @brief Persists `[ui] show_menubar_window_controls` to `config.toml` and `QSettings`, then notifies live listeners. */

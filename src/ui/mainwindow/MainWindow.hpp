@@ -349,7 +349,7 @@ public:
     void applyCutterWorkspaceLayout();
     /** @brief Reorders, shows/hides, and inserts spacers/separators on `#MainToolbar` from @p layout tokens. */
     void rebuildToolbarFromLayout(const QStringList& layout);
-    /** @brief Shows (`true`, default) or hides (`false`) the `Minimize / Maximize / Close` corner controls in `menuBar()`. */
+    /** @brief Shows (`true`) or hides (`false`, default) the opt-in `Minimize / Maximize / Close` corner controls in `menuBar()`. */
     void setMenuBarWindowControlsVisible(bool visible);
     /** @brief Returns true when the menu-bar window control buttons are visible. */
     bool areMenuBarWindowControlsVisible() const { return m_menuBarWindowControlsVisible; }
@@ -631,7 +631,7 @@ private:
     QToolButton* m_windowMinimizeBtn = nullptr;
     QToolButton* m_windowMaximizeBtn = nullptr;
     QToolButton* m_windowCloseBtn = nullptr;
-    bool m_menuBarWindowControlsVisible = true;
+    bool m_menuBarWindowControlsVisible = false;
     gridlock::core::plugins::PluginManager* m_pluginManager = nullptr;
     PluginReportDockWidget* m_pluginReportDock = nullptr;
     QPointer<QMenu> m_toolsPluginsMenu;

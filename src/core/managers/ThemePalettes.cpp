@@ -380,6 +380,8 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     const QString tabBg = (sw.size() >= 5) ? sw[1] : (isDark ? QStringLiteral("#181a1f") : QStringLiteral("#eaeef2"));
     const QString tabBdr = (sw.size() >= 5) ? sw[2] : (isDark ? QStringLiteral("#2c313a") : QStringLiteral("#d0d7de"));
     const QString tabFg = (sw.size() >= 5) ? sw[4] : (isDark ? QStringLiteral("#d7dae0") : QStringLiteral("#1f2328"));
+    const ThemeManager::ThemePalette menuPal = ThemeManager::paletteForTheme(themeId);
+    const QString menuBg = isDark ? menuPal.headerHex : menuPal.canvasHex;
     overlay += QStringLiteral(
                    "\nQWidget, QMainWindow, QDialog, QWizard, QDockWidget, QDockWidget::title, "
                    "QMenuBar, QMenuBar::item, QMenu, QMenu::item, "
@@ -387,6 +389,14 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QTabBar, QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom, "
                    "QTreeView, QTableView, QTableWidget, QHeaderView::section, "
                    "QLabel, QCheckBox, QRadioButton, QLineEdit, QComboBox, QSpinBox { font-family: %1; font-size: %2pt; }\n"
+                   "QMenuBar { background-color: %9; color: %6; border: none; border-bottom: 1px solid %5; spacing: 2px; padding: 2px 4px; text-decoration: none; }\n"
+                   "QMenuBar::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; padding: 4px 8px; margin: 0px; text-decoration: none; }\n"
+                   "QMenuBar::item:selected, QMenuBar::item:pressed { background-color: %10; color: %6; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
+                   "QMenu { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; margin-top: 1px; }\n"
+                   "QMenu::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; height: 22px; padding: 4px 14px; margin: 1px 0px; text-decoration: none; }\n"
+                   "QMenu::item:selected { background-color: %12; color: %13; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
+                   "QMenu::item:disabled { color: %14; background-color: transparent; border: none; border-bottom: none; text-decoration: none; }\n"
+                   "QMenu::separator { height: 1px; background-color: %5; margin: 4px 8px; }\n"
                    "QPushButton, QToolButton, QTabBar::tab { text-transform: none; }\n"
                    "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: %7px; max-height: %8px; text-transform: none; }\n"
                    "QTabBar QToolButton { background-color: %4; color: %6; border: 1px solid %5; width: 16px; padding: 0px; }\n"
@@ -397,7 +407,9 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    .arg(uiPt)
                    .arg(effCodeStack, tabBg, tabBdr, tabFg)
                    .arg(tabMinH)
-                   .arg(tabMaxH);
+                   .arg(tabMaxH)
+                   .arg(menuPal.headerHex)
+                   .arg(menuPal.hoverHex, menuBg, menuPal.accentHex, menuPal.accentTextHex, menuPal.disabledTextHex);
 
     QString sanitizedBase = baseQss;
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {

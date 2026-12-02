@@ -9,12 +9,19 @@
 #include <cmath>
 
 #include <QApplication>
+#include <QColor>
+#include <QDir>
 #include <QDockWidget>
+#include <QFileInfo>
+#include <QMenu>
 #include <QMenuBar>
+#include <QPainter>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -178,6 +185,165 @@ void TestMainWindowUI::testUnifiedUiFontScaleAndNoDuplicateTabDockHeaders() {
   QVERIFY(!mw.isDockFloating(varsDock));
   QVERIFY2(!varsHdr->isVisible() || varsHdr->height() == 0,
            "Redocked tabified VariablesDock must hide its redundant #customDockHeader again");
+
+  mw.close();
+}
+
+void TestMainWindowUI::testNativeWindowChromeAndCleanMenuBarRendering() {
+  QTemporaryDir cfgDir;
+  QVERIFY(cfgDir.isValid());
+  const QByteArray prevTestCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  const bool prevTestMode = QStandardPaths::isTestModeEnabled();
+  struct EnvRestoreGuard {
+    QByteArray testCfg;
+    bool testMode;
+    ~EnvRestoreGuard() {
+      if (testCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", testCfg);
+      QStandardPaths::setTestModeEnabled(testMode);
+      gridlock::core::ConfigManager::instance().loadConfig();
+      gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+    }
+  } envGuard{prevTestCfg, prevTestMode};
+
+  QStandardPaths::setTestModeEnabled(true);
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+  auto& cfg = gridlock::core::ConfigManager::instance();
+  cfg.loadConfig();
+  gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+
+  // 1. Fresh configuration defaults to native Qt / WM window chrome (no duplicate menu-bar controls).
+  QVERIFY2(!cfg.showMenuBarWindowControls(),
+           "ConfigManager::showMenuBarWindowControls() must default to false on fresh config");
+
+  gridlock::ui::MainWindow mw;
+  mw.resize(1280, 800);
+  mw.show();
+  QApplication::processEvents();
+
+  QVERIFY2(!(mw.windowFlags() & Qt::FramelessWindowHint),
+           "MainWindow must preserve native Qt / window-manager decorations");
+  QVERIFY(!mw.areMenuBarWindowControlsVisible());
+  QWidget* corner = mw.menuBar()->cornerWidget(Qt::TopRightCorner);
+  QVERIFY2(corner == nullptr || !corner->isVisible(),
+           "TopRightCorner menu-bar window controls must be absent or hidden by default");
+
+  // 2. Opt-in menu-bar controls render crisp vector QIcons and clean tooltips, then hide cleanly when disabled.
+  cfg.setShowMenuBarWindowControls(true);
+  QApplication::processEvents();
+  QVERIFY(mw.areMenuBarWindowControlsVisible());
+  QWidget* optInCorner = mw.menuBar()->cornerWidget(Qt::TopRightCorner);
+  QVERIFY2(optInCorner != nullptr && optInCorner->isVisible(),
+           "Opt-in menu-bar window controls must become visible when explicitly enabled");
+  auto* minBtn = mw.findChild<QToolButton*>(QStringLiteral("windowMinimizeBtn"));
+  auto* maxBtn = mw.findChild<QToolButton*>(QStringLiteral("windowMaximizeBtn"));
+  auto* clsBtn = mw.findChild<QToolButton*>(QStringLiteral("windowCloseBtn"));
+  QVERIFY(minBtn && maxBtn && clsBtn);
+  for (QToolButton* btn : {minBtn, maxBtn, clsBtn}) {
+    QVERIFY2(!btn->icon().isNull(),
+             qPrintable(QStringLiteral("%1 must use a crisp vector QIcon rather than text glyphs").arg(btn->objectName())));
+    QVERIFY2(btn->text().trimmed().isEmpty(),
+             qPrintable(QStringLiteral("%1 must not set fallback Unicode text when using a vector QIcon").arg(btn->objectName())));
+  }
+  QVERIFY(minBtn->toolTip().contains(QStringLiteral("Minimize"), Qt::CaseInsensitive));
+  QVERIFY(maxBtn->toolTip().contains(QStringLiteral("Maximize"), Qt::CaseInsensitive));
+  QVERIFY(clsBtn->toolTip().contains(QStringLiteral("Close"), Qt::CaseInsensitive));
+
+  cfg.setShowMenuBarWindowControls(false);
+  QApplication::processEvents();
+  QVERIFY(!mw.areMenuBarWindowControlsVisible());
+  QWidget* cornerAfter = mw.menuBar()->cornerWidget(Qt::TopRightCorner);
+  QVERIFY(cornerAfter == nullptr || !cornerAfter->isVisible());
+
+  // 3. No persistent mnemonic underscores (SH_UnderlineShortcut == 0) and zero stray single-& markers.
+  QCOMPARE(qApp->style()->styleHint(QStyle::SH_UnderlineShortcut, nullptr, mw.menuBar()), 0);
+  auto hasStrayMnemonicAmpersand = [](const QString& text) -> bool {
+    for (int i = 0; i < text.size(); ++i) {
+      if (text.at(i) == QLatin1Char('&')) {
+        if (i + 1 < text.size() && text.at(i + 1) == QLatin1Char('&')) {
+          ++i;  // Escaped literal ampersand ("&&") is valid.
+        } else {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  std::function<void(QMenu*, const QString&)> auditMenuLabels = [&](QMenu* menu, const QString& path) {
+    if (!menu) return;
+    for (QAction* act : menu->actions()) {
+      if (!act || act->isSeparator() || !act->isVisible()) continue;
+      QVERIFY2(!hasStrayMnemonicAmpersand(act->text()),
+               qPrintable(QStringLiteral("Stray mnemonic '&' in %1 -> '%2'").arg(path, act->text())));
+      if (QMenu* sub = act->menu()) {
+        auditMenuLabels(sub, path + QStringLiteral(" -> ") + act->text());
+      }
+    }
+  };
+  for (QAction* topAct : mw.menuBar()->actions()) {
+    if (!topAct || !topAct->isVisible()) continue;
+    QVERIFY2(!hasStrayMnemonicAmpersand(topAct->text()),
+             qPrintable(QStringLiteral("Stray mnemonic '&' in top-level QMenuBar action '%1'").arg(topAct->text())));
+    if (QMenu* m = topAct->menu()) {
+      auditMenuLabels(m, topAct->text());
+    }
+  }
+
+  // 4. Rendered dark and light menu bar + open dropdown PNG verification with WCAG AA (>= 4.5:1) contrast.
+  auto relativeLuminance = [](const QColor& c) -> double {
+    auto lin = [](double ch) -> double {
+      return (ch <= 0.03928) ? (ch / 12.92) : std::pow((ch + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+  };
+  auto contrastRatio = [&](const QColor& a, const QColor& b) -> double {
+    const double l1 = relativeLuminance(a);
+    const double l2 = relativeLuminance(b);
+    return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+  };
+
+  QDir shotsDir(QStringLiteral("docs/screenshots"));
+  if (!shotsDir.exists()) shotsDir.setPath(QStringLiteral("../docs/screenshots"));
+  QVERIFY(shotsDir.exists());
+
+  QAction* fileTopAct = nullptr;
+  for (QAction* a : mw.menuBar()->actions()) {
+    if (a && a->menu() && a->text().compare(QStringLiteral("File"), Qt::CaseInsensitive) == 0) {
+      fileTopAct = a;
+      break;
+    }
+  }
+  QVERIFY2(fileTopAct != nullptr && fileTopAct->menu() != nullptr, "Missing top-level File menu");
+
+  for (const auto& [themeId, fileName] : {std::make_pair(QStringLiteral("gridlock_slate"), QStringLiteral("menu_bar_dark.png")),
+                                          std::make_pair(QStringLiteral("daylight_light"), QStringLiteral("menu_bar_light.png"))}) {
+    gridlock::core::ThemeManager::instance().applyTheme(themeId, false);
+    mw.propagateThemeToAllWidgets();
+    QApplication::processEvents();
+
+    const auto pal = gridlock::core::ThemeManager::paletteForTheme(themeId);
+    const double menuContrast = contrastRatio(QColor(pal.textHex), QColor(pal.headerHex));
+    QVERIFY2(menuContrast >= 4.5,
+             qPrintable(QStringLiteral("Menu contrast %1 < 4.5 for theme %2").arg(menuContrast, 0, 'f', 2).arg(themeId)));
+
+    QMenu* fileMenu = fileTopAct->menu();
+    fileMenu->ensurePolished();
+    fileMenu->adjustSize();
+    const QRect actRect = mw.menuBar()->actionGeometry(fileTopAct);
+    QVERIFY2(actRect.width() >= 20 && actRect.height() >= 18, "File menu bar geometry must be non-empty");
+    QVERIFY2(fileMenu->sizeHint().width() >= 140 && fileMenu->sizeHint().height() >= 100,
+             "Dropdown File QMenu must have non-empty rendered bounds");
+
+    QPixmap basePix = mw.grab();
+    QPixmap menuPix = fileMenu->grab();
+    QVERIFY(!basePix.isNull() && !menuPix.isNull());
+    QPainter p(&basePix);
+    p.drawPixmap(QPoint(actRect.left(), actRect.bottom() + 1), menuPix);
+    p.end();
+    const QString outPath = shotsDir.filePath(fileName);
+    QVERIFY(basePix.save(outPath, "PNG", 90));
+    QVERIFY(QFileInfo(outPath).size() > 10000);
+  }
 
   mw.close();
 }

@@ -163,7 +163,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
     if (!findChild<QAction*>(QStringLiteral("actionArrayPlotter")) && menuBar()) {
         for (QAction* topAct : menuBar()->actions()) {
             if (QMenu* m = topAct->menu(); m && topAct->text().contains(QStringLiteral("Tools"), Qt::CaseInsensitive)) {
-                QAction* a = m->addAction(tr("Array & Field Plotter..."), this, [this]() { openArrayPlotter(); });
+                QAction* a = m->addAction(tr("Array && Field Plotter..."), this, [this]() { openArrayPlotter(); });
                 a->setObjectName(QStringLiteral("actionArrayPlotter"));
                 a->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G));
                 break;
@@ -178,7 +178,8 @@ void MainWindow::rebuildDynamicSourceLineMap() {
             else if (topAct->text().contains(QStringLiteral("Tools"), Qt::CaseInsensitive)) toolsTopAct = topAct;
         }
         if (!debugMenu) {
-            debugMenu = new QMenu(QStringLiteral("&Debug"), menuBar());
+            debugMenu = new QMenu(tr("Debug"), menuBar());
+            debugMenu->setObjectName(QStringLiteral("menuDebug"));
             if (toolsTopAct) menuBar()->insertMenu(toolsTopAct, debugMenu); else menuBar()->addMenu(debugMenu);
         }
         for (QAction* sa : {m_runAction, m_continueAction, m_stepOverAction, m_stepIntoAction, m_stepOutAction, m_stepAction, m_pauseAction, m_stopAction}) {
@@ -209,7 +210,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
         addDbgAct(QStringLiteral("Break on Function Regex (rbreak)..."), QStringLiteral("actionRegexBreakpoint"), QKeySequence(), [this]() { insertRegexBreakpointWorkflow(QString(), true); });
         debugMenu->addSeparator();
         addDbgAct(QStringLiteral("Process Checkpoints..."), QStringLiteral("actionProcessCheckpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K), [this]() { openProcessCheckpoints(); });
-        addDbgAct(QStringLiteral("Signals & Catchpoints..."), QStringLiteral("actionSignalsAndCatchpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this]() { openSignalsAndCatchpoints(); });
+        addDbgAct(tr("Signals && Catchpoints..."), QStringLiteral("actionSignalsAndCatchpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this]() { openSignalsAndCatchpoints(); });
         gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();
     }
 

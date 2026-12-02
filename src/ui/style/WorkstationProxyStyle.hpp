@@ -35,6 +35,11 @@ class WorkstationProxyStyle : public QProxyStyle {
                   const QStyleOption *option = nullptr,
                   const QWidget *widget = nullptr) const override;
 
+  int styleHint(StyleHint hint,
+                const QStyleOption *option = nullptr,
+                const QWidget *widget = nullptr,
+                QStyleHintReturn *returnData = nullptr) const override;
+
   void drawPrimitive(PrimitiveElement element,
                      const QStyleOption *option,
                      QPainter *painter,

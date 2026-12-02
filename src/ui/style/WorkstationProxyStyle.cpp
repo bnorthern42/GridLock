@@ -219,6 +219,16 @@ int WorkstationProxyStyle::pixelMetric(PixelMetric metric,
   }
 }
 
+int WorkstationProxyStyle::styleHint(StyleHint hint,
+                                     const QStyleOption *option,
+                                     const QWidget *widget,
+                                     QStyleHintReturn *returnData) const {
+  if (hint == SH_UnderlineShortcut) {
+    return (QApplication::keyboardModifiers() & Qt::AltModifier) ? 1 : 0;
+  }
+  return QProxyStyle::styleHint(hint, option, widget, returnData);
+}
+
 void WorkstationProxyStyle::drawPrimitive(PrimitiveElement element,
                                           const QStyleOption *option,
                                           QPainter *painter,

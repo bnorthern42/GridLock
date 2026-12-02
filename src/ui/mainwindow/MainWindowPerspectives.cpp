@@ -391,6 +391,7 @@ void MainWindow::propagateThemeToAllWidgets() {
     const QString runCheckedBg = isDark ? QColor(pal.successHex).darker(150).name() : pal.accentHex;
     const QString runCheckedFg = pal.contrastTextFor(runCheckedBg);
     mainToolBar->setMovable(true);
+    mainToolBar->setIconSize(QSize(12, 12));
     mainToolBar->setStyleSheet(QStringLiteral(
         "QToolBar#MainToolbar { background-color: %1; border-bottom: 1px solid %2; spacing: 0px; padding: 0px 0px; height: %15px; min-height: %15px; max-height: %16px; font-family: %9; font-size: %13pt; }"
         "QToolBar#MainToolbar::handle { background-color: %2; width: 3px; margin: 4px 0px; border-radius: 1px; }"
@@ -418,7 +419,7 @@ void MainWindow::propagateThemeToAllWidgets() {
         "QToolBar#MainToolbar QToolButton:pressed:enabled, QToolBar#MainToolbar QPushButton:pressed:enabled { background-color: %4; border: 1px solid %5; }"
         "QToolBar#MainToolbar QToolButton:checked, QToolBar#MainToolbar QPushButton:checked { background-color: %6; color: %8; border: 1px solid %5; font-weight: 600; }"
         "QToolBar#MainToolbar QToolButton:disabled, QToolBar#MainToolbar QPushButton:disabled { background-color: %1; color: %7; border: 1px solid %2; }"
-        "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn { background-color: %5; color: %10; border: 1px solid %5; padding: 0px 1px; }"
+        "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn { background-color: %5; color: %10; border: 1px solid %5; padding: 0px 0px; }"
         "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:hover:enabled { background-color: %5; color: %10; border: 1px solid %3; }"
         "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:checked { background-color: %11; color: %12; border: 1px solid %5; }"
         "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:disabled { background-color: %2; color: %7; border: 1px solid %2; }")

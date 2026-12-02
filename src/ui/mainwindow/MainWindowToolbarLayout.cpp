@@ -93,11 +93,13 @@ void syncMainToolbarButtonMetrics(QToolBar* toolbar) {
     if (clean.isEmpty()) continue;
     const int textAdv = btn->fontMetrics().horizontalAdvance(clean);
     const bool hasBesideIcon = !btn->icon().isNull() && btn->toolButtonStyle() == Qt::ToolButtonTextBesideIcon;
+    if (hasBesideIcon && btn->iconSize().width() > 12) btn->setIconSize(QSize(12, 12));
     int targetW = 0;
     if (btn->popupMode() != QToolButton::DelayedPopup) {
       targetW = std::max(btn->sizeHint().width(), textAdv + 35);
     } else {
-      targetW = hasBesideIcon ? (textAdv + btn->iconSize().width() + 4) : (textAdv + 12);
+      const int extra = (btn->objectName() == QLatin1String("toolbarRunTargetBtn")) ? 9 : 7;
+      targetW = hasBesideIcon ? (textAdv + btn->iconSize().width() + extra) : (textAdv + 12);
     }
     btn->setMinimumWidth(targetW);
     btn->setMaximumWidth(targetW);
@@ -120,6 +122,30 @@ void MainWindow::refreshToolbarIcons() {
   }
   if (auto* searchBtn = findChild<QPushButton*>(QStringLiteral("toolbarSearchEverywhereBtn"))) {
     searchBtn->setIcon(makeToolbarVectorIcon(u"search", fg)); searchBtn->setIconSize(QSize(16, 16));
+  }
+  const QString winBtnStyle = QStringLiteral(
+      "QToolButton { background: transparent; border: none; border-radius: 3px; padding: 0px; } "
+      "QToolButton:hover { background: %1; }").arg(pal.hoverHex);
+  const QString closeBtnStyle = QStringLiteral(
+      "QToolButton { background: transparent; border: none; border-radius: 3px; padding: 0px; } "
+      "QToolButton:hover { background: %1; }").arg(pal.errorHex);
+  if (m_windowMinimizeBtn) {
+    m_windowMinimizeBtn->setText(QString());
+    m_windowMinimizeBtn->setIcon(makeToolbarVectorIcon(u"win_minimize", fg));
+    m_windowMinimizeBtn->setIconSize(QSize(12, 12));
+    m_windowMinimizeBtn->setStyleSheet(winBtnStyle);
+  }
+  if (m_windowMaximizeBtn) {
+    m_windowMaximizeBtn->setText(QString());
+    m_windowMaximizeBtn->setIcon(makeToolbarVectorIcon(isMaximized() ? u"win_restore" : u"win_maximize", fg));
+    m_windowMaximizeBtn->setIconSize(QSize(12, 12));
+    m_windowMaximizeBtn->setStyleSheet(winBtnStyle);
+  }
+  if (m_windowCloseBtn) {
+    m_windowCloseBtn->setText(QString());
+    m_windowCloseBtn->setIcon(makeToolbarVectorIcon(u"win_close", fg));
+    m_windowCloseBtn->setIconSize(QSize(12, 12));
+    m_windowCloseBtn->setStyleSheet(closeBtnStyle);
   }
 }
 
