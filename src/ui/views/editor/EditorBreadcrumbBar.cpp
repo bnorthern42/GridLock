@@ -92,7 +92,11 @@ void EditorBreadcrumbBar::rebuildSegments() {
   if (!m_layout) return;
   while (m_layout->count() > 0) {
     QLayoutItem* item = m_layout->takeAt(0);
-    if (item->widget()) item->widget()->deleteLater();
+    if (QWidget* w = item->widget()) {
+      w->hide();
+      w->setParent(nullptr);
+      w->deleteLater();
+    }
     delete item;
   }
   m_segmentTexts.clear();

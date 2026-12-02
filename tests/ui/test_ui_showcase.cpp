@@ -457,5 +457,11 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
     popup.close();
   }
 
+  if (gridlock::tests::shouldUpdateTrackedScreenshots()) {
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1600, 960);
+    QVERIFY(mw.captureDocumentationScreenshots(screenshotsDir));
+    mw.hide();
+  }
+
   tm.applyTheme(origTheme, false);
 }

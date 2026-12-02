@@ -218,6 +218,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowToolbar.cpp', 'src/ui/mainwindow/MainWindowToolbarLayout.cpp',
   'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp',
   'src/ui/mainwindow/MainWindowCohesion.cpp', 'src/ui/mainwindow/MainWindowPerspectives.cpp',
+  'src/ui/mainwindow/MainWindowDocCapture.cpp',
   'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp',

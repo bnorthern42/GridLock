@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Documentation & Gallery Screenshots Regenerated for `v0.11.0` UI**: Extracted `MainWindow::captureDocumentationScreenshots()` into `src/ui/mainwindow/MainWindowDocCapture.cpp` with complete coverage of all 54 workstation, theme, tutorial, DWARF/STAT/OpenMP, and dialog PNGs under `docs/screenshots/`, wired `GRIDLOCK_UPDATE_SCREENSHOTS=1` into `testWorkstationProxyStyleAndUiShowcaseCapture` and `scripts/capture_ui.sh --docs`, removed orphaned legacy `menu_bar_*.png` assets, and fixed `EditorBreadcrumbBar::rebuildSegments()` to hide and detach removed segment widgets immediately so stale breadcrumb text never overlaps on tab switches.
 - **Feature-Focused UI Testing Policy**: Codified a strict UI testing scope policy in `agent.md`, `AGENTS.md`, and `tests/ui/README.md` requiring tests to focus on substantive features, multi-component workflows, and crash/data-loss/security regressions rather than trivial version-string, static-label, or cosmetic micro-UI checks.
 
 ### Performance
