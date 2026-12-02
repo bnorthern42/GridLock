@@ -14,7 +14,7 @@ fi
 REPO_SLUG="${REPO_SLUG:-bnorthern42/GridLock}"
 
 VERSION="$(grep -m1 -E "^[[:space:]]*version[[:space:]]*:" "${ROOT_DIR}/meson.build" | sed -E "s/.*'([^']+)'.*/\1/")"
-VERSION="${VERSION:-0.10.0}"
+VERSION="${VERSION:-0.11.0}"
 
 mkdir -p "${WIKI_DIR}/screenshots"
 

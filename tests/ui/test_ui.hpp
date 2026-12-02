@@ -371,6 +371,9 @@ private slots:
 
     /** @brief Verifies WorkstationProxyStyle vector PE_IndicatorMenuCheckMark rendering, clean QMenu::indicator QSS, and aligned dark/light #menuView items. */
     void testCheckableMenuIndicatorsAndViewMenuUx();
+
+    /** @brief Verifies AboutDialog renders version 0.11.0 cleanly with no stale 0.10.0 text. */
+    void testReleaseVersionAndAboutDialog();
 };
 
 namespace gridlock::tests {

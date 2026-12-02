@@ -5,6 +5,7 @@
  */
 
 #include "test_ui.hpp"
+#include "ui/dialogs/project/AboutDialog.hpp"
 #include "ui/style/WorkstationProxyStyle.hpp"
 
 #include <cmath>
@@ -652,4 +653,16 @@ void TestMainWindowUI::testCheckableMenuIndicatorsAndViewMenuUx() {
   checkTheme(QStringLiteral("gridlock_slate"), QStringLiteral("view_menu_dark.png"));
   checkTheme(QStringLiteral("daylight_light"), QStringLiteral("view_menu_light.png"));
   gridlock::tests::releaseSharedMainWindow();
+}
+
+void TestMainWindowUI::testReleaseVersionAndAboutDialog() {
+  gridlock::ui::AboutDialog dlg;
+  QString combinedText = gridlock::ui::AboutDialog::buildSystemInfoMarkdown();
+  for (auto* lbl : dlg.findChildren<QLabel*>()) {
+    if (lbl) combinedText += QLatin1Char('\n') + lbl->text();
+  }
+  QVERIFY2(combinedText.contains(QStringLiteral("0.11.0")),
+           "AboutDialog must display version 0.11.0");
+  QVERIFY2(!combinedText.contains(QStringLiteral("0.10.0")),
+           "AboutDialog must not display stale 0.10.0 version text");
 }

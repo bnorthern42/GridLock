@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-01
+
 ### Added
 - **Smart Auto-Indent, Bracket/Quote Auto-Close, & Interactive Editor Breadcrumb Bar**: Added `SourceCodeEditingHelpers` for C/C++ brace and Fortran block-aware `Enter` auto-indentation (including `{|}` multi-line expansion), automatic bracket/quote pairing (`()`, `[]`, `{}`, `""`, `''`), closing-delimiter skip-over, paired `Backspace` deletion, and balanced matching-bracket highlighting; added `EditorBreadcrumbBar` above `EditorTabManager` tabs with clickable workspace path segments and symbol scope quick-jump menus.
 - **Inline Find & Replace (`Ctrl+H`) and Project-Wide `Find in Files` (`Ctrl+Shift+F` / `Ctrl+Shift+H`)**: Upgraded `InlineFindBar` with Whole Word (`W`), Regex (`.*`), and a collapsible Replace row (`Replace`, `Replace All` in a single undoable edit block); added `WorkspaceReplaceEngine` (include/exclude file globs, NUL-byte binary skipping, regex capture-group `$1`/`\1` expansion, dry-run previews, and atomic `QSaveFile` commits) and `FindInFilesDockWidget` with tri-state file/match checkboxes and live open-buffer synchronization via `EditorTabManager::syncFilesFromDisk()`.
@@ -603,7 +605,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vulkan CI Crash:** Completely purged lingering `QVulkanInstance` boilerplate from `src/main.cpp` that was causing `SIGABRT` compilation failures in environments lacking Vulkan headers.
 - **Test Suite Linker Errors:** Fixed a Meson dependency issue where `gridlock_lsp_tests` failed to link against the newly implemented `ConfigManager.cpp`.
 
-[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/bnorthern42/GridLock/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/bnorthern42/GridLock/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/bnorthern42/GridLock/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/bnorthern42/GridLock/releases/tag/v0.9.0

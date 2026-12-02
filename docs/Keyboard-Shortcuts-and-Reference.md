@@ -1,6 +1,6 @@
 # Keyboard Shortcuts and Quick Reference
 
-Compact lookup reference for GridLock (`v0.10.0`) execution controls, Search Everywhere scopes, floating diagnostic windows, breakpoint lifecycle actions, editor/terminal shortcuts, GDB console readline bindings, and disassembly/CFG navigation.
+Compact lookup reference for GridLock (`v0.11.0`) execution controls, Search Everywhere scopes, floating diagnostic windows, breakpoint lifecycle actions, editor/terminal shortcuts, GDB console readline bindings, and disassembly/CFG navigation.
 
 > [!TIP]
 > Every global and editor binding listed below can be re-recorded interactively in **Edit -> Preferences -> Keybindings** (`KeySequenceRecorderWidget`), and toolbar button order/spacing can be customized in **Preferences -> Appearance -> Toolbar**.
