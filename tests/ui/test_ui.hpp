@@ -351,5 +351,8 @@ private slots:
 
     /** @brief Verifies end-to-end Reconfigure Build Directory (Meson/CMake initial + reconfigure + fallback diagnostic) and natural QStyle #MainToolbar sizing. */
     void testReconfigureBuildDirectoryAndNaturalToolbarSizing();
+
+    /** @brief Verifies CallStackDockWidget #, Function, Location, Address columns and 2-row Thread/Single/Merged/Hide OMP controls fit unclipped in a 280px right dock. */
+    void testCallStackDockColumnsAndControlsFitNarrowRightSidebar();
 };
 

@@ -9,10 +9,14 @@
 #include <cmath>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QFileInfo>
+#include <QHeaderView>
+#include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPainter>
@@ -344,6 +348,163 @@ void TestMainWindowUI::testNativeWindowChromeAndCleanMenuBarRendering() {
     QVERIFY(basePix.save(outPath, "PNG", 90));
     QVERIFY(QFileInfo(outPath).size() > 10000);
   }
+
+  mw.close();
+}
+
+void TestMainWindowUI::testCallStackDockColumnsAndControlsFitNarrowRightSidebar() {
+  QTemporaryDir cfgDir;
+  QVERIFY(cfgDir.isValid());
+
+  const QByteArray prevTestCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  const bool prevTestMode = QStandardPaths::isTestModeEnabled();
+
+  struct EnvRestoreGuard {
+    QByteArray testCfg;
+    bool testMode;
+    ~EnvRestoreGuard() {
+      if (testCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", testCfg);
+      QStandardPaths::setTestModeEnabled(testMode);
+      gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+    }
+  } envGuard{prevTestCfg, prevTestMode};
+
+  QStandardPaths::setTestModeEnabled(true);
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+  gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+
+  gridlock::ui::MainWindow mw;
+  mw.resize(1280, 800);
+  mw.show();
+  mw.setWorkspacePerspective(QStringLiteral("Debug"));
+  QApplication::processEvents();
+
+  auto* varsDock = mw.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
+  auto* callStackDock = mw.findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+  auto* csWidget = mw.findChild<gridlock::ui::CallStackDockWidget*>();
+  QVERIFY(varsDock != nullptr && callStackDock != nullptr && csWidget != nullptr);
+
+  callStackDock->show();
+  callStackDock->raise();
+  mw.resizeDocks({varsDock}, {280}, Qt::Horizontal);
+  mw.resizeDocks({callStackDock}, {280}, Qt::Horizontal);
+  csWidget->resize(280, 320);
+  QApplication::processEvents();
+
+  ThreadEntry th1;
+  th1.threadId = 1;
+  th1.name = QStringLiteral("main");
+  th1.state = QStringLiteral("stopped");
+  th1.isCurrent = true;
+  ThreadEntry th2;
+  th2.threadId = 2;
+  th2.name = QStringLiteral("omp_worker");
+  th2.state = QStringLiteral("stopped");
+  th2.isCurrent = false;
+  csWidget->setThreads({th1, th2});
+
+  StackFrameEntry f0;
+  f0.level = 0;
+  f0.function = QStringLiteral("main");
+  f0.file = QStringLiteral("/workspace/tutorial/inspection_demo.cpp");
+  f0.line = 13;
+  f0.address = 0x004004beULL;
+  StackFrameEntry f1;
+  f1.level = 1;
+  f1.function = QStringLiteral("__libc_start_main");
+  f1.file = QStringLiteral("/lib64/libc.so.6");
+  f1.line = 29;
+  f1.address = 0x7ffff7c29590ULL;
+  csWidget->setStackFrames({f0, f1}, 0);
+  csWidget->resize(280, 320);
+  QApplication::processEvents();
+
+  // 1. Verify #, Function, Location, and Address header sections are unclipped and fit within viewport width at 280px.
+  auto* table = csWidget->findChild<QTableWidget*>(QStringLiteral("callStackTable"));
+  QVERIFY(table != nullptr && table->horizontalHeader() != nullptr);
+  QHeaderView* hdr = table->horizontalHeader();
+  QCOMPARE(table->columnCount(), 4);
+  hdr->ensurePolished();
+  const QFontMetrics hdrFm = hdr->fontMetrics();
+
+  const QStringList expectedHeaders = {
+      QStringLiteral("#"), QStringLiteral("Function"), QStringLiteral("Location"), QStringLiteral("Address")};
+  int totalColWidth = 0;
+  for (int col = 0; col < 4; ++col) {
+    const QString label = table->horizontalHeaderItem(col) ? table->horizontalHeaderItem(col)->text() : expectedHeaders[col];
+    QCOMPARE(label, expectedHeaders[col]);
+    const int minSectionW = hdrFm.horizontalAdvance(label) + 8;
+    const int secW = hdr->sectionSize(col);
+    totalColWidth += secW;
+    QVERIFY2(secW >= minSectionW,
+             qPrintable(QStringLiteral("Column %1 ('%2') clipped at 280px: sectionSize=%3 < %4")
+                            .arg(col)
+                            .arg(label)
+                            .arg(secW)
+                            .arg(minSectionW)));
+  }
+  const int viewportW = table->viewport()->width();
+  QVERIFY2(totalColWidth <= viewportW,
+           qPrintable(QStringLiteral("CallStack columns overflow viewport at 280px: sum=%1 > viewport=%2 (col0=%3 col1=%4 col2=%5 col3=%6)")
+                          .arg(totalColWidth)
+                          .arg(viewportW)
+                          .arg(hdr->sectionSize(0))
+                          .arg(hdr->sectionSize(1))
+                          .arg(hdr->sectionSize(2))
+                          .arg(hdr->sectionSize(3))));
+
+  // 2. Verify Thread selector, Single/Merged toggles, and Hide OMP fit completely inside #callStackHeaderBar / CallStackDockWidget at 280px.
+  auto* hdrBar = csWidget->findChild<QWidget*>(QStringLiteral("callStackHeaderBar"));
+  auto* threadCombo = csWidget->findChild<QComboBox*>(QStringLiteral("threadSelectorCombo"));
+  auto* singleBtn = csWidget->findChild<QToolButton*>(QStringLiteral("callStackModeSingleBtn"));
+  auto* mergedBtn = csWidget->findChild<QToolButton*>(QStringLiteral("callStackModeMergedBtn"));
+  auto* ompCheck = csWidget->findChild<QCheckBox*>(QStringLiteral("callStackCollapseOmpCheck"));
+  QVERIFY(hdrBar && threadCombo && singleBtn && mergedBtn && ompCheck);
+
+  QCOMPARE(singleBtn->text(), QStringLiteral("Single"));
+  QCOMPARE(mergedBtn->text(), QStringLiteral("Merged"));
+  QCOMPARE(ompCheck->text(), QStringLiteral("Hide OMP"));
+
+  // Thread selector must get generous horizontal room on its row (not crushed to ~60px "Thre").
+  QVERIFY2(threadCombo->width() >= 140,
+           qPrintable(QStringLiteral("#threadSelectorCombo crushed at 280px: width=%1 < 140").arg(threadCombo->width())));
+
+  auto verifyControlsInsideBounds = [&](const QString& modeLabel) {
+    for (QWidget* ctrl : hdrBar->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+      if (!ctrl || !ctrl->isVisible()) continue;
+      const QRect geomInDock(ctrl->mapTo(csWidget, QPoint(0, 0)), ctrl->size());
+      QVERIFY2(ctrl->geometry().left() >= 0 && ctrl->geometry().right() <= hdrBar->rect().right() &&
+                   geomInDock.left() >= 0 && geomInDock.right() <= csWidget->rect().right(),
+               qPrintable(QStringLiteral("[%1] Control '%2' overflows CallStackDockWidget at 280px: geom=(%3..%4) hdrRight=%5 dockRight=%6")
+                              .arg(modeLabel, ctrl->objectName())
+                              .arg(geomInDock.left())
+                              .arg(geomInDock.right())
+                              .arg(hdrBar->rect().right())
+                              .arg(csWidget->rect().right())));
+    }
+    for (QToolButton* btn : {singleBtn, mergedBtn}) {
+      const int minBtnW = btn->fontMetrics().horizontalAdvance(btn->text()) + 8;
+      QVERIFY2(btn->width() >= minBtnW && btn->width() >= btn->sizeHint().width(),
+               qPrintable(QStringLiteral("[%1] ToolButton '%2' clipped: w=%3 min=%4 hint=%5")
+                              .arg(modeLabel, btn->text())
+                              .arg(btn->width())
+                              .arg(minBtnW)
+                              .arg(btn->sizeHint().width())));
+    }
+    const int minOmpW = ompCheck->fontMetrics().horizontalAdvance(ompCheck->text()) + 20;
+    QVERIFY2(ompCheck->width() >= minOmpW && ompCheck->width() >= ompCheck->sizeHint().width(),
+             qPrintable(QStringLiteral("[%1] Checkbox '%2' clipped: w=%3 min=%4 hint=%5")
+                            .arg(modeLabel, ompCheck->text())
+                            .arg(ompCheck->width())
+                            .arg(minOmpW)
+                            .arg(ompCheck->sizeHint().width())));
+  };
+
+  verifyControlsInsideBounds(QStringLiteral("Single"));
+  csWidget->setMergedMode(true);
+  QApplication::processEvents();
+  verifyControlsInsideBounds(QStringLiteral("Merged"));
 
   mw.close();
 }

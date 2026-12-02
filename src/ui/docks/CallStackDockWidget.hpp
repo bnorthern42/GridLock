@@ -15,6 +15,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLabel>
 #include <QStackedWidget>
 #include <QTableWidget>
 #include <QToolButton>
@@ -127,6 +128,10 @@ class CallStackDockWidget : public QWidget {
   /** @brief Returns true when internal OpenMP runtime frames are collapsed in the call stack table. */
   bool collapseOpenMpRuntimeFrames() const { return m_collapseOmpRuntime; }
 
+ protected:
+  void resizeEvent(QResizeEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
  signals:
   /**
    * @brief Emitted when the user selects a different OS/OpenMP thread in `#threadSelectorCombo`.
@@ -177,7 +182,13 @@ class CallStackDockWidget : public QWidget {
    */
   void refreshActiveRowHighlight();
 
-  QWidget* m_headerBar = nullptr;         ///< Unified 26px top strip hosting the Thread selector and mode toggle.
+  /**
+   * @brief Rebalances `Function` and `Location` column widths to fill `m_table->viewport()->width()` without clipping `Address`.
+   */
+  void rebalanceTableColumns();
+
+  QWidget* m_headerBar = nullptr;         ///< Two-row compact control strip hosting Thread selector and mode toggles.
+  QLabel* m_threadLabel = nullptr;        ///< `Thread:` prefix label on Row 1 (`#callStackThreadLabel`).
   QComboBox* m_threadCombo = nullptr;     ///< OS / OpenMP thread selector (`#threadSelectorCombo`).
   QToolButton* m_singleModeBtn = nullptr; ///< Mode toggle button for Single-Rank call stack table.
   QToolButton* m_mergedModeBtn = nullptr; ///< Mode toggle button for STAT-style Merged Parallel Stack tree.
@@ -189,6 +200,7 @@ class CallStackDockWidget : public QWidget {
   gridlock::core::hpc::ParallelStackTrie m_parallelTrie;
   bool m_mergedMode = false;
   bool m_collapseOmpRuntime = false;
+  bool m_rebalancingColumns = false;
   QVector<StackFrameEntry> m_rawFrames;   ///< Unfiltered unwound stack frames for the focused MPI rank.
   QVector<StackFrameEntry> m_frames;      ///< Displayed stack frames (filtered if OpenMP collapsing enabled).
   QVector<ThreadEntry> m_threads;         ///< Cached OS/OpenMP threads for the focused MPI rank.
