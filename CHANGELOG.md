@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 - **Pruned Redundant & Trivial Micro-UI Tests (`gridlock_ui_tests`)**: Reduced `gridlock_ui_tests` from 116 to 52 substantive test slots (~55% reduction, removing `tests/ui/test_ui_workstation_polish_fonts.cpp` and redundant cosmetic/micro-UI slots) while preserving 100% of core debugger, MPI, binary/CFG, split-editor, build/launch, terminal, find/replace, persistence, and safety coverage.
 
+### Documentation
+- **Aligned Active Tabs & Memory View Typed Struct Overlay Captures**: Updated `MainWindowDocCapture.cpp` so `memview_typed_struct_overlay.png` switches to the `Debug` tool group and `Memory View` (`HEX DUMP`) with a live `(Particle*)0x00404000` decoded field/padding overlay, `tutorial_differential_grid.png` raises `WatchExpressionsDock`, `tutorial_register_simd.png` raises `RegisterViewDock`, and `tutorial_deadlock_analyzer.png` / `mpi_diagnostics_docsets.png` display the active `STATUS: CYCLE DETECTED` deadlock banner.
+
 ## [0.11.0] - 2026-12-01
 
 ### Added

@@ -31,6 +31,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 
+#include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -74,8 +75,20 @@ bool captureTutorialAndToolShots(MainWindow* mw, const QDir& dir) {
 
   mw->selectBottomToolGroup(QStringLiteral("MPI"));
   mw->detectAndHighlightDeadlock({{0, 1}, {1, 2}, {2, 3}, {3, 0}});
-  if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
-    if (auto* mpiDiag = mw->findChild<MpiDiagnosticsWidget*>()) tabs->setCurrentWidget(mpiDiag);
+  if (auto* mpiDiag = mw->findChild<MpiDiagnosticsWidget*>()) {
+    if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
+      tabs->setCurrentWidget(mpiDiag);
+    }
+    if (auto* dlBtn = mpiDiag->findChild<QPushButton*>(QStringLiteral("mpiModeAnalyzerBtn"))) {
+      dlBtn->click();
+    }
+    for (int r = 0; r < 4; ++r) {
+      gridlock::core::DeadlockInfo info;
+      info.rankId = r;
+      info.blockedFunction = QStringLiteral("MPI_Send");
+      info.reason = QStringLiteral("Circular wait in MPI_Send -> Rank %1 (tag 100)").arg((r + 1) % 4);
+      mpiDiag->onDeadlockDetected(info);
+    }
   }
   if (!saveGrab(QStringLiteral("tutorial_deadlock_analyzer.png"))) return false;
 
@@ -87,7 +100,7 @@ bool captureTutorialAndToolShots(MainWindow* mw, const QDir& dir) {
       diffGrid->updateVariableDisplay(r, QStringLiteral("residual_norm"), r == 2 ? QStringLiteral("4.512e-2") : QStringLiteral("1.004e-5"));
       diffGrid->updateVariableDisplay(r, QStringLiteral("halo_ghost_val"), r == 2 ? QStringLiteral("NaN") : QStringLiteral("0.9981"));
     }
-    if (auto* watchDock = mw->findChild<QDockWidget*>(QStringLiteral("WatchDock"))) {
+    if (auto* watchDock = mw->findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {
       watchDock->show();
       watchDock->raise();
     }
@@ -96,7 +109,7 @@ bool captureTutorialAndToolShots(MainWindow* mw, const QDir& dir) {
 
   if (auto* regView = mw->registerView()) {
     regView->seedPreviewRegisters();
-    if (auto* regDock = mw->findChild<QDockWidget*>(QStringLiteral("RegistersDock"))) {
+    if (auto* regDock = mw->findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"))) {
       regDock->show();
       regDock->raise();
     }
@@ -171,18 +184,23 @@ bool captureTutorialAndToolShots(MainWindow* mw, const QDir& dir) {
     slDlg.close();
 
     if (auto* memView = mw->memView()) {
+      mw->selectBottomToolGroup(QStringLiteral("Debug"));
+      if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
+        tabs->setCurrentWidget(memView);
+      }
       const auto smallReport = DwarfStructLayoutAnalyzer::analyzeFromFields(QStringLiteral("Particle"), {f0, f1}, 16);
       memView->setStructLayoutResolver([smallReport](const QString& typeName) {
         return typeName == QStringLiteral("Particle") ? smallReport : StructLayoutReport{};
       });
-      QByteArray memBytes(32, '\0');
+      QByteArray memBytes(64, '\0');
       memBytes[0] = static_cast<char>(42);
       const double eVal = 3.5;
       std::memcpy(memBytes.data() + 8, &eVal, sizeof(double));
-      memView->setMemoryData(QStringLiteral("0x00404000"), memBytes);
       memView->applyTypedCastExpression(QStringLiteral("(Particle*)0x00404000"));
-      if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
-        tabs->setCurrentWidget(memView);
+      memView->setMemoryData(QStringLiteral("0x00404000"), memBytes);
+      memView->setSourceModeLabel(QStringLiteral("LIVE RANK 0 (TYPED OVERLAY)"));
+      if (auto* addrEd = memView->findChild<QLineEdit*>()) {
+        addrEd->setText(QStringLiteral("(Particle*)0x00404000"));
       }
       if (!saveGrab(QStringLiteral("memview_typed_struct_overlay.png"))) return false;
       memView->clearTypedStructOverlay();
@@ -363,7 +381,16 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
   if (!saveGrab(QStringLiteral("tool_rail_debug_tabs.png"))) return false;
   selectBottomToolGroup(QStringLiteral("MPI"));
   detectAndHighlightDeadlock({{0, 1}, {1, 2}, {2, 3}, {3, 0}});
-  if (m_bottomTabs && m_mpiDiagnosticsWidget) m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
+  if (m_bottomTabs && m_mpiDiagnosticsWidget) {
+    m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
+    for (int r = 0; r < 4; ++r) {
+      gridlock::core::DeadlockInfo info;
+      info.rankId = r;
+      info.blockedFunction = QStringLiteral("MPI_Send");
+      info.reason = QStringLiteral("Circular wait in MPI_Send -> Rank %1 (tag 100)").arg((r + 1) % 4);
+      m_mpiDiagnosticsWidget->onDeadlockDetected(info);
+    }
+  }
   if (!saveGrab(QStringLiteral("tool_rail_mpi_diagnostics.png")) || !saveGrab(QStringLiteral("mpi_diagnostics_docsets.png"))) return false;
 
   if (auto* pkgWidget = static_cast<HpcConsoleWidget*>(m_spackManager)) {
