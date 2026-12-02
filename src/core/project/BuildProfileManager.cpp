@@ -149,14 +149,29 @@ QString BuildProfileManager::resolveCompilerExecutable(bool isCFile, bool isFort
 }
 
 BuildToolKind BuildProfileManager::detectBuildSystem(const QString& targetPath, const QString& workspaceDir) {
-  const QString root = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : QDir::currentPath();
-  const QString resolved = targetPath.trimmed().isEmpty() ? root : targetPath.trimmed();
+  const QString wsClean = workspaceDir.trimmed().isEmpty() ? QString() : QDir::cleanPath(QFileInfo(workspaceDir.trimmed()).absoluteFilePath());
+  const QString root = !wsClean.isEmpty() ? wsClean : QDir::cleanPath(QDir::currentPath());
+  const QString resolved = targetPath.trimmed().isEmpty() ? root : QDir::cleanPath(QFileInfo(targetPath.trimmed()).absoluteFilePath());
   const QFileInfo info(resolved);
-  QList<QDir> dirs = {QDir(info.isDir() ? info.absoluteFilePath() : info.absolutePath())};
-  if (!workspaceDir.trimmed().isEmpty() && resolved.startsWith(workspaceDir)) {
-    dirs.append(QDir(workspaceDir));
+  const QString leafDir = QDir::cleanPath(info.isDir() ? info.absoluteFilePath() : info.absolutePath());
+
+  QStringList chain;
+  if (!wsClean.isEmpty() && (leafDir == wsClean || leafDir.startsWith(wsClean + QLatin1Char('/')))) {
+    QString cur = leafDir;
+    while (true) {
+      chain.prepend(cur);
+      if (cur == wsClean) break;
+      const QString parent = QDir::cleanPath(QFileInfo(cur).absolutePath());
+      if (parent.isEmpty() || parent == cur) break;
+      cur = parent;
+    }
+  } else {
+    if (!wsClean.isEmpty()) chain.append(wsClean);
+    if (!leafDir.isEmpty() && !chain.contains(leafDir)) chain.append(leafDir);
   }
-  for (const QDir& d : dirs) {
+
+  for (const QString& dirStr : chain) {
+    const QDir d(dirStr);
     if (d.exists(QStringLiteral("meson.build"))) return BuildToolKind::Meson;
     if (d.exists(QStringLiteral("CMakeLists.txt"))) return BuildToolKind::CMake;
     if (d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("GNUmakefile"))) return BuildToolKind::Make;
@@ -175,18 +190,35 @@ QString BuildProfileManager::buildSystemName(BuildToolKind kind) {
 }
 
 QString BuildProfileManager::resolveProjectRoot(const QString& targetPath, const QString& workspaceDir) {
-  const QString root = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : QDir::currentPath();
-  const QString resolved = targetPath.trimmed().isEmpty() ? root : targetPath.trimmed();
+  const QString wsClean = workspaceDir.trimmed().isEmpty() ? QString() : QDir::cleanPath(QFileInfo(workspaceDir.trimmed()).absoluteFilePath());
+  const QString root = !wsClean.isEmpty() ? wsClean : QDir::cleanPath(QDir::currentPath());
+  const QString resolved = targetPath.trimmed().isEmpty() ? root : QDir::cleanPath(QFileInfo(targetPath.trimmed()).absoluteFilePath());
   const QFileInfo info(resolved);
-  QString dirPath = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
-  if (!workspaceDir.trimmed().isEmpty() && resolved.startsWith(workspaceDir) &&
-      !QDir(dirPath).exists(QStringLiteral("meson.build")) &&
-      !QDir(dirPath).exists(QStringLiteral("CMakeLists.txt")) &&
-      !QDir(dirPath).exists(QStringLiteral("Makefile")) &&
-      !QDir(dirPath).exists(QStringLiteral("GNUmakefile"))) {
-    dirPath = workspaceDir;
+  const QString leafDir = QDir::cleanPath(info.isDir() ? info.absoluteFilePath() : info.absolutePath());
+
+  QStringList chain;
+  if (!wsClean.isEmpty() && (leafDir == wsClean || leafDir.startsWith(wsClean + QLatin1Char('/')))) {
+    QString cur = leafDir;
+    while (true) {
+      chain.prepend(cur);
+      if (cur == wsClean) break;
+      const QString parent = QDir::cleanPath(QFileInfo(cur).absolutePath());
+      if (parent.isEmpty() || parent == cur) break;
+      cur = parent;
+    }
+  } else {
+    if (!wsClean.isEmpty()) chain.append(wsClean);
+    if (!leafDir.isEmpty() && !chain.contains(leafDir)) chain.append(leafDir);
   }
-  return QDir::cleanPath(dirPath);
+
+  for (const QString& dirStr : chain) {
+    const QDir d(dirStr);
+    if (d.exists(QStringLiteral("meson.build")) || d.exists(QStringLiteral("CMakeLists.txt")) ||
+        d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("GNUmakefile"))) {
+      return dirStr;
+    }
+  }
+  return !wsClean.isEmpty() ? wsClean : leafDir;
 }
 
 QString BuildProfileManager::resolveBuildDirectory(BuildToolKind kind,
@@ -199,7 +231,10 @@ QString BuildProfileManager::resolveBuildDirectory(BuildToolKind kind,
   const QDir root(projectRoot);
   if (kind == BuildToolKind::Meson) {
     for (const QString& b : {QStringLiteral("build_meson"), QStringLiteral("builddir"), QStringLiteral("build")}) {
-      if (root.exists(b + QStringLiteral("/build.ninja"))) return QDir::cleanPath(root.filePath(b));
+      if (root.exists(b + QStringLiteral("/build.ninja")) ||
+          root.exists(b + QStringLiteral("/meson-private/coredata.dat"))) {
+        return QDir::cleanPath(root.filePath(b));
+      }
     }
     return QDir::cleanPath(root.filePath(QStringLiteral("builddir")));
   }
@@ -212,6 +247,19 @@ QString BuildProfileManager::resolveBuildDirectory(BuildToolKind kind,
     return QDir::cleanPath(root.filePath(QStringLiteral("build")));
   }
   return QDir::cleanPath(projectRoot);
+}
+
+bool BuildProfileManager::isBuildDirectoryConfigured(BuildToolKind kind,
+                                                     const QString& projectRoot,
+                                                     const QString& configuredBuildDir) {
+  const QString buildDir = resolveBuildDirectory(kind, projectRoot, configuredBuildDir);
+  if (kind == BuildToolKind::Meson) {
+    return QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("meson-private/coredata.dat")));
+  }
+  if (kind == BuildToolKind::CMake) {
+    return QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("CMakeCache.txt")));
+  }
+  return false;
 }
 
 BuildCommandSpec BuildProfileManager::configureCommand(BuildToolKind kind,
@@ -259,8 +307,11 @@ BuildCommandSpec BuildProfileManager::configureCommand(BuildToolKind kind,
 BuildCommandSpec BuildProfileManager::reconfigureCommand(BuildToolKind kind,
                                                          const QString& projectRoot,
                                                          BuildProfile profile,
-                                                         const QString& configuredBuildDir) {
-  return configureCommand(kind, projectRoot, profile, configuredBuildDir, true);
+                                                         const QString& configuredBuildDir,
+                                                         bool fallbackIfUnconfigured) {
+  const bool useReconfigure =
+      !fallbackIfUnconfigured || isBuildDirectoryConfigured(kind, projectRoot, configuredBuildDir);
+  return configureCommand(kind, projectRoot, profile, configuredBuildDir, useReconfigure);
 }
 
 BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
@@ -455,16 +506,17 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
     }
   }
 
-  // 3. GCC / Clang standard diagnostic: file:line[:col]: (error|warning|fatal error|note): message
+  // 3. GCC / Clang / Meson standard diagnostic: file:line[:col]: (error|warning|fatal error|note): message
   static const QRegularExpression kGccClang(
-      QStringLiteral("^(.+?):(\\d+):(?:(\\d+):)?\\s*(fatal error|error|warning|note):\\s*(.+)$"));
+      QStringLiteral("^(.+?):(\\d+):(?:(\\d+):)?\\s*(fatal error|error|warning|note):\\s*(.+)$"),
+      QRegularExpression::CaseInsensitiveOption);
   if (const auto m = kGccClang.match(line); m.hasMatch()) {
     m_hasPendingFortranLoc = false;
     CompilerDiagnostic d;
     d.filePath = resolveDiagnosticPath(m.captured(1));
     d.line = m.captured(2).toInt();
     d.column = m.captured(3).isEmpty() ? 1 : m.captured(3).toInt();
-    const QString sev = m.captured(4);
+    const QString sev = m.captured(4).toLower();
     if (sev == QStringLiteral("warning")) d.severity = DiagnosticSeverity::Warning;
     else if (sev == QStringLiteral("note")) d.severity = DiagnosticSeverity::Note;
     else d.severity = DiagnosticSeverity::Error;

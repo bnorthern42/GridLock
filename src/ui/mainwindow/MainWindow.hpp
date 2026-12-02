@@ -222,8 +222,10 @@ public:
     bool cleanTargetWorkflow();
     /** @brief Switches BottomConsoleTabs to Build Output and dispatches a chained clean && build command. */
     bool rebuildTargetWorkflow();
-    /** @brief Reconfigures the active Meson/CMake build directory using the active build profile. */
-    bool reconfigureBuildWorkflow();
+    /** @brief Reconfigures (or initially sets up) the active Meson/CMake build directory using the active build profile. */
+    bool reconfigureTargetWorkflow();
+    /** @brief Legacy alias forwarding to reconfigureTargetWorkflow(). */
+    bool reconfigureBuildWorkflow() { return reconfigureTargetWorkflow(); }
     /** @brief Returns the BuildDiagnosticsDockWidget mounted in BottomConsoleTabs. */
     BuildDiagnosticsDockWidget* buildDiagnosticsDock() const { return m_buildDiagnosticsDock; }
     /** @brief Selects an active target in `#toolbarTargetSelector` by name or path and syncs all views. */
@@ -578,7 +580,8 @@ private:
     QPushButton* m_perspBinaryBtn = nullptr; QPushButton* m_perspMpiBtn = nullptr;
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
     QPointer<QProcess> m_nonDebugRunProcess;
-    QAction* m_buildSplitAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
+    QAction* m_buildSplitAct = nullptr; QAction* m_stepOverTbAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_stepOutTbAct = nullptr;
+    QAction* m_pauseTbAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_stopTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
     QAction* m_stepBackTbAct = nullptr; QAction* m_revContinueTbAct = nullptr;
     QAction* m_navBackTbAct = nullptr; QAction* m_navForwardTbAct = nullptr;
     QAction* m_searchEverywhereAct = nullptr; QAction* m_seekBarTbAct = nullptr;

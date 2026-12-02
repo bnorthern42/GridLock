@@ -7,6 +7,7 @@
 
 #include <QAbstractItemView>
 #include <QComboBox>
+#include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -179,6 +180,74 @@ void BuildDiagnosticsDockWidget::setSelectedProfile(const QString& profileName) 
   const QSignalBlocker blocker(m_profileCombo);
   const int idx = m_profileCombo->findText(profileName, Qt::MatchFixedString);
   m_profileCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+}
+
+void BuildDiagnosticsDockWidget::setWorkspaceContext(const QString& workspaceRoot,
+                                                     const QString& configuredBuildDir) {
+  m_workspaceRoot = workspaceRoot.trimmed();
+  m_configuredBuildDir = configuredBuildDir.trimmed();
+}
+
+void BuildDiagnosticsDockWidget::showStatusDiagnostic(const QString& statusText,
+                                                      const QString& detailMessage,
+                                                      const QString& filePath) {
+  if (isBuildRunning()) cancelBuild();
+  m_parser.clear();
+  m_allDiagnostics.clear();
+  m_errorCount = 0;
+  m_warningCount = 0;
+  if (m_table) m_table->setRowCount(0);
+  if (m_rawLogView) {
+    m_rawLogView->clear();
+    if (!detailMessage.isEmpty()) m_rawLogView->appendPlainText(detailMessage);
+  }
+  if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) {
+    m_rawLogToggleBtn->setChecked(true);
+  }
+  if (!detailMessage.isEmpty()) {
+    core::CompilerDiagnostic diag;
+    diag.filePath = filePath;
+    diag.line = 1;
+    diag.column = 1;
+    diag.severity = core::DiagnosticSeverity::Note;
+    diag.message = detailMessage;
+    m_allDiagnostics.append(diag);
+  }
+  updateSummaryCounts();
+  applyFilter();
+  if (m_statusLabel) m_statusLabel->setText(statusText);
+  emit diagnosticsUpdated(m_allDiagnostics);
+}
+
+bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
+  const QString wsRoot = !m_workspaceRoot.isEmpty() ? m_workspaceRoot : QDir::currentPath();
+  const QString probe = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : wsRoot;
+  const auto kind = core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
+  const QString projRoot = core::BuildProfileManager::resolveProjectRoot(probe, wsRoot);
+  if (kind != core::BuildToolKind::Meson && kind != core::BuildToolKind::CMake) {
+    showStatusDiagnostic(
+        tr("Reconfigure Unavailable (no Meson or CMake project)"),
+        tr("No meson.build or CMakeLists.txt found in %1. Reconfigure Build Directory requires a Meson or CMake workspace.")
+            .arg(projRoot),
+        projRoot);
+    return false;
+  }
+  const auto prof = core::BuildProfileManager::profileFromString(selectedProfile());
+  const bool alreadyConfigured =
+      core::BuildProfileManager::isBuildDirectoryConfigured(kind, projRoot, m_configuredBuildDir);
+  const core::BuildCommandSpec spec =
+      alreadyConfigured
+          ? core::BuildProfileManager::reconfigureCommand(kind, projRoot, prof, m_configuredBuildDir, true)
+          : core::BuildProfileManager::configureCommand(kind, projRoot, prof, m_configuredBuildDir, false);
+  if (spec.program.isEmpty() && spec.shellCommand.isEmpty()) return false;
+  if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) {
+    m_rawLogToggleBtn->setChecked(true);
+  }
+  const QString sysName = core::BuildProfileManager::buildSystemName(kind);
+  const QString label = alreadyConfigured ? tr("RECONFIGURING [%1]").arg(sysName)
+                                          : tr("CONFIGURING [%1]").arg(sysName);
+  startBuildCommand(spec, label);
+  return true;
 }
 
 void BuildDiagnosticsDockWidget::clearDiagnostics() {

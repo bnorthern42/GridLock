@@ -348,5 +348,8 @@ private slots:
 
     /** @brief Verifies default native Qt/WM window chrome, opt-in vector menu-bar window controls, zero stray menu underscores, and dark/light menu renders. */
     void testNativeWindowChromeAndCleanMenuBarRendering();
+
+    /** @brief Verifies end-to-end Reconfigure Build Directory (Meson/CMake initial + reconfigure + fallback diagnostic) and natural QStyle #MainToolbar sizing. */
+    void testReconfigureBuildDirectoryAndNaturalToolbarSizing();
 };
 

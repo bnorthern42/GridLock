@@ -40,6 +40,14 @@ class BuildDiagnosticsDockWidget : public QWidget {
   QString selectedProfile() const;
   void setSelectedProfile(const QString& profileName);
 
+  void setWorkspaceContext(const QString& workspaceRoot, const QString& configuredBuildDir = QString());
+  QString workspaceRoot() const { return m_workspaceRoot; }
+  QString configuredBuildDirectory() const { return m_configuredBuildDir; }
+
+  bool reconfigureProject(const QString& targetPath = QString());
+  void showStatusDiagnostic(const QString& statusText,
+                            const QString& detailMessage,
+                            const QString& filePath = QString());
   void startBuildCommand(const core::BuildCommandSpec& spec, const QString& statusLabel = QString());
   void cancelBuild();
   void clearDiagnostics();
@@ -93,6 +101,8 @@ class BuildDiagnosticsDockWidget : public QWidget {
   int m_errorCount = 0;
   int m_warningCount = 0;
   bool m_buildSettled = false;
+  QString m_workspaceRoot;
+  QString m_configuredBuildDir;
 };
 
 }  // namespace gridlock::ui

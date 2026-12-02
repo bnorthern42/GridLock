@@ -79,41 +79,61 @@ QString canonicalToolbarItemId(const QString& raw) {
 }  // namespace
 
 /**
- * @brief Sizes non-popup `#MainToolbar` `QToolButton`s tightly from live font metrics and icon extents.
- *
- * Prevents Qt Fusion's `CT_ToolButton` horizontal margin inflation from pushing `#MainToolbar` past
- * `1040px` (`Source`) / `1180px` (`MPI`) while preserving unclipped label clearance (`>= textAdv + 13px`).
+ * @brief Ensures `#MainToolbar` buttons use natural `QStyle::sizeFromContents()` sizing driven by QSS padding.
  */
 void syncMainToolbarButtonMetrics(QToolBar* toolbar) {
   if (!toolbar) return;
   for (QToolButton* btn : toolbar->findChildren<QToolButton*>()) {
     if (!btn || btn->objectName() == QLatin1String("qt_toolbar_ext_button")) continue;
-    btn->ensurePolished();
-    const QString clean = btn->text().remove(QLatin1Char('&')).trimmed();
-    if (clean.isEmpty()) continue;
-    const int textAdv = btn->fontMetrics().horizontalAdvance(clean);
-    const bool hasBesideIcon = !btn->icon().isNull() && btn->toolButtonStyle() == Qt::ToolButtonTextBesideIcon;
-    if (hasBesideIcon && btn->iconSize().width() > 12) btn->setIconSize(QSize(12, 12));
-    int targetW = 0;
-    if (btn->popupMode() != QToolButton::DelayedPopup) {
-      targetW = std::max(btn->sizeHint().width(), textAdv + 35);
-    } else {
-      const int extra = (btn->objectName() == QLatin1String("toolbarRunTargetBtn")) ? 9 : 7;
-      targetW = hasBesideIcon ? (textAdv + btn->iconSize().width() + extra) : (textAdv + 12);
+    if (!btn->icon().isNull() && btn->iconSize().width() > 12) {
+      btn->setIconSize(QSize(12, 12));
     }
-    btn->setMinimumWidth(targetW);
-    btn->setMaximumWidth(targetW);
+    btn->setMinimumWidth(0);
+    btn->setMaximumWidth(QWIDGETSIZE_MAX);
+    btn->updateGeometry();
+  }
+  for (QPushButton* btn : toolbar->findChildren<QPushButton*>()) {
+    if (!btn) continue;
+    btn->setMinimumWidth(0);
+    btn->setMaximumWidth(QWIDGETSIZE_MAX);
+    btn->updateGeometry();
   }
 }
 
 /** @brief Re-renders all `#MainToolbar` HiDPI vector icons using the active theme's contrast tokens. */
 void MainWindow::refreshToolbarIcons() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
-  const QColor fg(pal.textHex), runFg(pal.accentTextHex);
+  const QColor fg(pal.textHex), runFg(pal.accentTextHex), recFg(pal.errorHex);
   if (m_runAction) m_runAction->setIcon(makeToolbarVectorIcon(m_debugSessionActive ? u"running" : u"run", runFg));
   if (m_continueAction) m_continueAction->setIcon(makeToolbarVectorIcon(u"continue", fg));
+  if (m_stepOverAction) m_stepOverAction->setIcon(makeToolbarVectorIcon(u"step_over", fg));
+  if (m_stepIntoAction) m_stepIntoAction->setIcon(makeToolbarVectorIcon(u"step_into", fg));
+  if (m_stepOutAction) m_stepOutAction->setIcon(makeToolbarVectorIcon(u"step_out", fg));
   if (m_pauseAction) m_pauseAction->setIcon(makeToolbarVectorIcon(u"pause", fg));
   if (m_pauseAllAction) m_pauseAllAction->setIcon(makeToolbarVectorIcon(u"pause_all", fg));
+  if (m_stopAction) m_stopAction->setIcon(makeToolbarVectorIcon(u"stop", fg));
+  if (auto* overBtn = findChild<QToolButton*>(QStringLiteral("toolbarStepOverBtn"))) {
+    overBtn->setIcon(makeToolbarVectorIcon(u"step_over", fg)); overBtn->setIconSize(QSize(12, 12));
+  }
+  if (auto* intoBtn = findChild<QToolButton*>(QStringLiteral("toolbarStepIntoBtn"))) {
+    intoBtn->setIcon(makeToolbarVectorIcon(u"step_into", fg)); intoBtn->setIconSize(QSize(12, 12));
+  }
+  if (auto* outBtn = findChild<QToolButton*>(QStringLiteral("toolbarStepOutBtn"))) {
+    outBtn->setIcon(makeToolbarVectorIcon(u"step_out", fg)); outBtn->setIconSize(QSize(12, 12));
+  }
+  if (auto* pauseBtn = findChild<QToolButton*>(QStringLiteral("toolbarPauseBtn"))) {
+    pauseBtn->setIcon(makeToolbarVectorIcon(u"pause", fg)); pauseBtn->setIconSize(QSize(12, 12));
+  }
+  if (auto* pauseAllBtn = findChild<QToolButton*>(QStringLiteral("toolbarPauseAllRanksBtn"))) {
+    pauseAllBtn->setIcon(makeToolbarVectorIcon(u"pause_all", fg)); pauseAllBtn->setIconSize(QSize(12, 12));
+  }
+  if (auto* stopBtn = findChild<QToolButton*>(QStringLiteral("toolbarStopBtn"))) {
+    stopBtn->setIcon(makeToolbarVectorIcon(u"stop", fg)); stopBtn->setIconSize(QSize(12, 12));
+  }
+  if (auto* recBtn = findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn"))) {
+    recBtn->setIcon(makeToolbarVectorIcon(u"record", recBtn->isChecked() ? recFg : fg));
+    recBtn->setIconSize(QSize(12, 12));
+  }
   if (auto* sbBtn = findChild<QPushButton*>(QStringLiteral("toolbarStepBackBtn"))) {
     sbBtn->setIcon(makeToolbarVectorIcon(u"step_back", fg)); sbBtn->setIconSize(QSize(12, 12));
   }
@@ -181,9 +201,9 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     }
   };
   for (QAction* a : {m_targetSelectorAct, m_launchConfigSelectorAct, m_launchOptionsAct, m_rankCountAct,
-                     m_buildSplitAct, m_stepIntoTbAct, m_executionScopeAction, m_pauseAllTbAct,
-                     m_recordHistoryAct, m_stepBackTbAct, m_revContinueTbAct, m_navBackTbAct,
-                     m_navForwardTbAct, m_searchEverywhereAct, m_seekBarTbAct}) {
+                     m_buildSplitAct, m_stepOverTbAct, m_stepIntoTbAct, m_stepOutTbAct, m_executionScopeAction,
+                     m_pauseTbAct, m_pauseAllTbAct, m_stopTbAct, m_recordHistoryAct, m_stepBackTbAct,
+                     m_revContinueTbAct, m_navBackTbAct, m_navForwardTbAct, m_searchEverywhereAct, m_seekBarTbAct}) {
     hideWa(a);
   }
   for (QAction* pa : m_perspActs) hideWa(pa);
@@ -217,20 +237,14 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   regSingle(QStringLiteral("continue"), [&](QToolBar* tb) {
     if (m_continueAction) tb->addAction(m_continueAction);
   });
-  regSingle(QStringLiteral("step_over"), [&](QToolBar* tb) {
-    if (m_stepOverAction) tb->addAction(m_stepOverAction);
-  });
+  regSingle(QStringLiteral("step_over"), [&](QToolBar*) { showAndAddWa(m_stepOverTbAct); });
   regSingle(QStringLiteral("step_into"), [&](QToolBar*) { showAndAddWa(m_stepIntoTbAct); });
-  regSingle(QStringLiteral("step_out"), [&](QToolBar* tb) {
-    if (m_stepOutAction) tb->addAction(m_stepOutAction);
-  });
+  regSingle(QStringLiteral("step_out"), [&](QToolBar*) { showAndAddWa(m_stepOutTbAct); });
   regSingle(QStringLiteral("pause"), [&](QToolBar* tb) {
-    if (m_pauseAction) tb->addAction(m_pauseAction);
+    showAndAddWa(m_pauseTbAct);
     if (m_pauseAllTbAct) tb->addAction(m_pauseAllTbAct);
   });
-  regSingle(QStringLiteral("stop"), [&](QToolBar* tb) {
-    if (m_stopAction) tb->addAction(m_stopAction);
-  });
+  regSingle(QStringLiteral("stop"), [&](QToolBar*) { showAndAddWa(m_stopTbAct); });
   regSingle(QStringLiteral("record"), [&](QToolBar* tb) {
     showAndAddWa(m_recordHistoryAct);
     if (m_stepBackTbAct) tb->addAction(m_stepBackTbAct);
@@ -330,10 +344,6 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_continueAction))) {
     contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
     contBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  }
-  if (auto* pauseBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_pauseAction))) {
-    pauseBtn->setObjectName(QStringLiteral("toolbarPauseBtn"));
-    pauseBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   }
   for (QToolButton* btn : toolbar->findChildren<QToolButton*>()) {
     btn->setFixedHeight(26);

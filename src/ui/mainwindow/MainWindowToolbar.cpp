@@ -43,6 +43,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../docks/TerminalDockWidget.hpp"
+#include "../style/WorkstationProxyStyle.hpp"
 #include "../utils/FileDialogHelper.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 
@@ -51,30 +52,10 @@ namespace gridlock::ui {
 QComboBox* createCompactToolbarComboBox(QWidget* parent, int width);
 QSpinBox* createCompactToolbarSpinBox(QWidget* parent, int width);
 
-namespace {
-
-/** @brief Compact QPushButton subclass avoiding Fusion's excessive CT_PushButton horizontal bloat on `#MainToolbar`. */
-class CompactToolbarPushButton final : public QPushButton {
- public:
-  CompactToolbarPushButton(const QString& text, int horizontalPad, QWidget* parent = nullptr)
-      : QPushButton(text, parent), m_horizontalPad(horizontalPad) {}
-
-  QSize sizeHint() const override {
-    const QString clean = text().remove(QLatin1Char('&'));
-    return QSize(std::max(26, fontMetrics().horizontalAdvance(clean) + m_horizontalPad), 24);
-  }
-  QSize minimumSizeHint() const override { return sizeHint(); }
-
- private:
-  int m_horizontalPad = 10;
-};
-
-}  // namespace
-
 /**
  * @brief Renders a crisp HiDPI (`@2x` DPR) anti-aliased `QPainter` vector icon for `#MainToolbar`.
  * @param kind Logical icon identifier (`"run"`, `"running"`, `"continue"`, `"pause"`, `"pause_all"`,
- *             `"step_back"`, `"reverse_continue"`, `"search"`).
+ *             `"stop"`, `"record"`, `"step_back"`, `"reverse_continue"`, `"search"`).
  * @param color Foreground stroke/fill color routed from `ThemeManager::activePalette()`.
  */
 QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color) {
@@ -102,6 +83,29 @@ QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color) {
     p.setPen(Qt::NoPen); p.setBrush(color);
     p.drawRoundedRect(QRectF(1.4, 2.0, 2.0, 8.0), 0.5, 0.5); p.drawRoundedRect(QRectF(4.8, 2.0, 2.0, 8.0), 0.5, 0.5);
     p.drawRoundedRect(QRectF(8.6, 2.4, 2.0, 2.0), 0.4, 0.4); p.drawRoundedRect(QRectF(8.6, 5.2, 2.0, 2.0), 0.4, 0.4); p.drawRoundedRect(QRectF(8.6, 8.0, 2.0, 2.0), 0.4, 0.4);
+  } else if (kind == u"stop") {
+    p.setPen(Qt::NoPen); p.setBrush(color);
+    p.drawRoundedRect(QRectF(2.4, 2.4, 7.2, 7.2), 1.0, 1.0);
+  } else if (kind == u"step_over") {
+    p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+    QPainterPath arc; arc.moveTo(2.0, 7.6); arc.cubicTo(2.4, 2.6, 9.2, 2.6, 9.8, 7.2); p.drawPath(arc);
+    p.drawLine(QPointF(9.8, 7.2), QPointF(7.6, 5.4)); p.drawLine(QPointF(9.8, 7.2), QPointF(10.6, 4.8));
+    p.setPen(Qt::NoPen); p.setBrush(color); p.drawEllipse(QRectF(4.8, 8.2, 2.4, 2.4));
+  } else if (kind == u"step_into") {
+    p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+    p.drawLine(QPointF(6.0, 1.8), QPointF(6.0, 7.6));
+    p.drawLine(QPointF(6.0, 7.6), QPointF(3.6, 5.2)); p.drawLine(QPointF(6.0, 7.6), QPointF(8.4, 5.2));
+    p.setPen(Qt::NoPen); p.setBrush(color); p.drawEllipse(QRectF(4.8, 8.8, 2.4, 2.4));
+  } else if (kind == u"step_out") {
+    p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+    p.drawLine(QPointF(6.0, 8.2), QPointF(6.0, 2.2));
+    p.drawLine(QPointF(6.0, 2.2), QPointF(3.6, 4.6)); p.drawLine(QPointF(6.0, 2.2), QPointF(8.4, 4.6));
+    p.drawLine(QPointF(2.4, 10.0), QPointF(9.6, 10.0));
+  } else if (kind == u"record") {
+    p.setPen(QPen(color, 1.3)); p.setBrush(Qt::NoBrush);
+    p.drawEllipse(QRectF(1.8, 1.8, 8.4, 8.4));
+    p.setPen(Qt::NoPen); p.setBrush(color);
+    p.drawEllipse(QRectF(4.0, 4.0, 4.0, 4.0));
   } else if (kind == u"step_back") {
     p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
     QPainterPath arc; arc.moveTo(9.8, 9.2); arc.cubicTo(9.8, 5.2, 7.6, 3.2, 3.2, 3.6); p.drawPath(arc);
@@ -150,12 +154,13 @@ void MainWindow::applyCutterWorkspaceLayout() {
 
 /** @brief Constructs primary debugger control toolbar and secondary address space ribbon. */
 void MainWindow::setupToolbar() {
+  WorkstationProxyStyle::ensureInstalled();
   QToolBar* toolbar = addToolBar(tr("Main Toolbar"));
   toolbar->setObjectName(QStringLiteral("MainToolbar"));
   toolbar->setMovable(true); toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
   toolbar->setMinimumHeight(28); toolbar->setMaximumHeight(32);
   toolbar->setIconSize(QSize(12, 12)); toolbar->setContentsMargins(0, 0, 0, 0);
-  if (QLayout* tbLayout = toolbar->layout()) tbLayout->setSpacing(0);
+  if (QLayout* tbLayout = toolbar->layout()) tbLayout->setSpacing(1);
   connect(toolbar, &QToolBar::orientationChanged, this, [toolbar](Qt::Orientation orient) {
     toolbar->setMinimumHeight(orient == Qt::Horizontal ? 28 : 0);
     toolbar->setMaximumHeight(orient == Qt::Horizontal ? 32 : QWIDGETSIZE_MAX);
@@ -323,7 +328,7 @@ void MainWindow::setupToolbar() {
   buildMenu->addAction(tr("Build Target (Ctrl+B)"), this, &MainWindow::buildTargetWorkflow);
   buildMenu->addAction(tr("Clean Target"), this, &MainWindow::cleanTargetWorkflow);
   buildMenu->addAction(tr("Rebuild Target"), this, &MainWindow::rebuildTargetWorkflow);
-  buildMenu->addAction(tr("Reconfigure Build Directory"), this, &MainWindow::reconfigureBuildWorkflow);
+  buildMenu->addAction(tr("Reconfigure Build Directory"), this, &MainWindow::reconfigureTargetWorkflow);
   buildSplitBtn->setMenu(buildMenu);
   m_buildSplitAct = wrapToolbarWidget(buildSplitBtn);
 
@@ -352,10 +357,32 @@ void MainWindow::setupToolbar() {
   m_executionScopeAction = wrapToolbarWidget(m_executionScopeCombo);
   m_executionScopeAction->setVisible(false);
 
+  auto wrapIconToolBtn = [this, toolbar, &wrapToolbarWidget](QAction* srcAct, const QString& btnObj, const QString& actObj = QString()) -> QAction* {
+    auto* btn = new QToolButton(toolbar);
+    btn->setObjectName(btnObj);
+    btn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    btn->setIconSize(QSize(12, 12));
+    QAction* wa = wrapToolbarWidget(btn, actObj);
+    if (srcAct) {
+      wa->setText(srcAct->text());
+      auto syncFromAct = [srcAct, btn, wa]() {
+        btn->setEnabled(srcAct->isEnabled());
+        btn->setToolTip(srcAct->toolTip());
+        wa->setEnabled(srcAct->isEnabled());
+        wa->setToolTip(srcAct->toolTip());
+      };
+      syncFromAct();
+      connect(btn, &QToolButton::clicked, srcAct, &QAction::trigger);
+      connect(srcAct, &QAction::changed, btn, syncFromAct);
+    }
+    return wa;
+  };
+
   // Continue (F5), Step Over (F10), Step Into (F11 + stepi/nexti menu), Step Out (Shift+F11), Pause, Pause All (F6), Stop (Shift+F5).
   m_continueAction = makeDbgAct(tr("Continue"), QStringLiteral("debug.continue"), tr("Cont"), QKeySequence(Qt::Key_F5), &MainWindow::continueExecutionWorkflow);
   connect(m_continueAction, &QAction::changed, this, &MainWindow::syncExecutionScopeUi);
-  m_stepOverAction = makeDbgAct(tr("Step Over"), QStringLiteral("debug.step_over"), tr("Over"), QKeySequence(Qt::Key_F10), &MainWindow::stepOverWorkflow);
+  m_stepOverAction = makeDbgAct(tr("Step Over"), QStringLiteral("debug.step_over"), tr("Over"), QKeySequence(Qt::Key_F10), &MainWindow::stepOverWorkflow, false);
+  m_stepOverTbAct = wrapIconToolBtn(m_stepOverAction, QStringLiteral("toolbarStepOverBtn"), QStringLiteral("actionToolbarStepOver"));
   m_stepIntoAction = makeDbgAct(tr("Step Into"), QStringLiteral("debug.step_into"), tr("Into"), QKeySequence(Qt::Key_F11), &MainWindow::stepIntoWorkflow, false);
   m_stepAction = makeDbgAct(tr("Step Instruction (stepi)"), QStringLiteral("actionStepInstruction"), QString(), QKeySequence(), &MainWindow::stepInstructionWorkflow, false);
   m_stepIntoMenu = new QMenu(this);
@@ -366,24 +393,37 @@ void MainWindow::setupToolbar() {
   auto* stepIntoBtn = new QToolButton(toolbar);
   stepIntoBtn->setObjectName(QStringLiteral("toolbarStepIntoBtn"));
   stepIntoBtn->setPopupMode(QToolButton::MenuButtonPopup);
-  stepIntoBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  stepIntoBtn->setDefaultAction(m_stepIntoAction);
+  stepIntoBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+  stepIntoBtn->setIconSize(QSize(12, 12));
   stepIntoBtn->setMenu(m_stepIntoMenu);
   m_stepIntoTbAct = wrapToolbarWidget(stepIntoBtn, QStringLiteral("actionToolbarStepInto"));
+  m_stepIntoTbAct->setText(m_stepIntoAction->text());
+  auto syncStepIntoBtn = [this, stepIntoBtn]() {
+    if (!m_stepIntoAction) return;
+    stepIntoBtn->setEnabled(m_stepIntoAction->isEnabled());
+    stepIntoBtn->setToolTip(m_stepIntoAction->toolTip());
+    if (m_stepIntoTbAct) {
+      m_stepIntoTbAct->setEnabled(m_stepIntoAction->isEnabled());
+      m_stepIntoTbAct->setToolTip(m_stepIntoAction->toolTip());
+    }
+  };
+  syncStepIntoBtn();
+  connect(stepIntoBtn, &QToolButton::clicked, m_stepIntoAction, &QAction::trigger);
+  connect(m_stepIntoAction, &QAction::changed, stepIntoBtn, syncStepIntoBtn);
 
-  m_stepOutAction = makeDbgAct(tr("Step Out"), QStringLiteral("debug.step_out"), tr("Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11), &MainWindow::stepOutWorkflow);
-  m_pauseAction = makeDbgAct(tr("Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow);
+  m_stepOutAction = makeDbgAct(tr("Step Out"), QStringLiteral("debug.step_out"), tr("Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11), &MainWindow::stepOutWorkflow, false);
+  m_stepOutTbAct = wrapIconToolBtn(m_stepOutAction, QStringLiteral("toolbarStepOutBtn"), QStringLiteral("actionToolbarStepOut"));
+  m_pauseAction = makeDbgAct(tr("Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow, false);
+  m_pauseTbAct = wrapIconToolBtn(m_pauseAction, QStringLiteral("toolbarPauseBtn"), QStringLiteral("actionToolbarPauseRank"));
+
   m_pauseAllAction = makeDbgAct(tr("Pause All Ranks"), QStringLiteral("actionPauseAllRanks"), tr("All"), QKeySequence(Qt::Key_F6), &MainWindow::pauseAllRanksWorkflow, false);
-  auto* pauseAllBtn = new QToolButton(toolbar);
-  pauseAllBtn->setObjectName(QStringLiteral("toolbarPauseAllRanksBtn"));
-  pauseAllBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  pauseAllBtn->setDefaultAction(m_pauseAllAction);
-  m_pauseAllTbAct = wrapToolbarWidget(pauseAllBtn, QStringLiteral("actionToolbarPauseAllRanks"));
+  m_pauseAllTbAct = wrapIconToolBtn(m_pauseAllAction, QStringLiteral("toolbarPauseAllRanksBtn"), QStringLiteral("actionToolbarPauseAllRanks"));
   m_pauseAllTbAct->setVisible(false);
-  m_stopAction = makeDbgAct(tr("Stop Session"), QStringLiteral("debug.stop"), tr("Stop"), QKeySequence(Qt::SHIFT | Qt::Key_F5), &MainWindow::stopTargetWorkflow);
+  m_stopAction = makeDbgAct(tr("Stop Session"), QStringLiteral("debug.stop"), tr("Stop"), QKeySequence(Qt::SHIFT | Qt::Key_F5), &MainWindow::stopTargetWorkflow, false);
+  m_stopTbAct = wrapIconToolBtn(m_stopAction, QStringLiteral("toolbarStopBtn"), QStringLiteral("actionToolbarStop"));
 
   // Time-travel Record button next to stepping group (Step Back & Rev Continue stay hidden until recording is active).
-  auto* recBtn = new CompactToolbarPushButton(tr("Rec"), 10, toolbar);
+  auto* recBtn = new QPushButton(QString(), toolbar);
   recBtn->setObjectName(QStringLiteral("toolbarRecordHistoryBtn")); recBtn->setCheckable(true);
   auto* sbBtn = new QPushButton(tr("Back"), toolbar); sbBtn->setObjectName(QStringLiteral("toolbarStepBackBtn"));
   auto* rcBtn = new QPushButton(tr("Rev"), toolbar); rcBtn->setObjectName(QStringLiteral("toolbarReverseContinueBtn"));
@@ -397,7 +437,7 @@ void MainWindow::setupToolbar() {
   // History back/forward navigation buttons (< / >) and Alt+Left/Right shortcuts.
   auto makeNavBtn = [&](const QString& label, const QString& obj, const QString& actObj, const QString& tip, auto slot, QAction** outAct) {
     auto* btn = new QPushButton(label, toolbar);
-    btn->setObjectName(obj); btn->setFixedSize(20, 26); btn->setEnabled(false);
+    btn->setObjectName(obj); btn->setFixedHeight(26); btn->setEnabled(false);
     btn->setAttribute(Qt::WA_AlwaysShowToolTips, true); btn->setToolTip(tip);
     connect(btn, &QPushButton::clicked, this, slot);
     *outAct = wrapToolbarWidget(btn, actObj); (*outAct)->setVisible(false);
@@ -411,7 +451,7 @@ void MainWindow::setupToolbar() {
   // Global Search Everywhere icon button (#toolbarSearchEverywhereBtn) advertising Double Shift / Ctrl+P.
   auto* searchEverywhereBtn = new QPushButton(QString(), toolbar);
   searchEverywhereBtn->setObjectName(QStringLiteral("toolbarSearchEverywhereBtn"));
-  searchEverywhereBtn->setMinimumSize(22, 24); searchEverywhereBtn->setFixedSize(22, 26);
+  searchEverywhereBtn->setFixedHeight(26);
   searchEverywhereBtn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   searchEverywhereBtn->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P)"));
   connect(searchEverywhereBtn, &QPushButton::clicked, this, [this]() { openSearchEverywhere(0); });
@@ -427,7 +467,7 @@ void MainWindow::setupToolbar() {
 
   // Mount one-click Workspace Perspective Switcher (SOURCE | DEBUG | BINARY | MPI) before initial toolbar build.
   auto makePerspBtn = [&](const QString& label, const QString& obj, const QString& persp, const QString& tip, bool chk) {
-    auto* b = new CompactToolbarPushButton(label, 4, toolbar);
+    auto* b = new QPushButton(label, toolbar);
     b->setObjectName(obj); b->setCheckable(true); b->setChecked(chk); b->setToolTip(tip);
     connect(b, &QPushButton::clicked, this, [this, persp]() { setWorkspacePerspective(persp); });
     auto* wa = new QWidgetAction(this); wa->setDefaultWidget(b); m_perspActs.append(wa);

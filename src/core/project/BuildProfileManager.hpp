@@ -70,6 +70,9 @@ class BuildProfileManager {
   static QString resolveBuildDirectory(BuildToolKind kind,
                                        const QString& projectRoot,
                                        const QString& configuredBuildDir = QString());
+  static bool isBuildDirectoryConfigured(BuildToolKind kind,
+                                         const QString& projectRoot,
+                                         const QString& configuredBuildDir = QString());
 
   static BuildCommandSpec configureCommand(BuildToolKind kind,
                                            const QString& projectRoot,
@@ -79,7 +82,8 @@ class BuildProfileManager {
   static BuildCommandSpec reconfigureCommand(BuildToolKind kind,
                                              const QString& projectRoot,
                                              BuildProfile profile,
-                                             const QString& configuredBuildDir = QString());
+                                             const QString& configuredBuildDir = QString(),
+                                             bool fallbackIfUnconfigured = false);
   static BuildCommandSpec buildCommand(const QString& targetPath,
                                        const QString& workspaceDir,
                                        BuildProfile profile,

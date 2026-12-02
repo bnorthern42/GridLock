@@ -569,7 +569,7 @@ void MainWindow::setupDocks() {
   });
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildActionRequested, this, &MainWindow::buildTargetWorkflow);
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::rebuildActionRequested, this, &MainWindow::rebuildTargetWorkflow);
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::reconfigureActionRequested, this, &MainWindow::reconfigureBuildWorkflow);
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::reconfigureActionRequested, this, &MainWindow::reconfigureTargetWorkflow);
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::cleanActionRequested, this, &MainWindow::cleanTargetWorkflow);
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticsUpdated, this, &MainWindow::pushBuildDiagnosticsToEditors);
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {

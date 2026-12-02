@@ -14,9 +14,11 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QStyleFactory>
 #include <QStyleOption>
+#include <QToolBar>
 #include <QWidget>
 
 namespace gridlock::ui {
@@ -214,6 +216,13 @@ int WorkstationProxyStyle::pixelMetric(PixelMetric metric,
     case PM_CheckBoxLabelSpacing:
     case PM_RadioButtonLabelSpacing:
       return kLabelGapPx;
+    case PM_ButtonMargin:
+      if (qobject_cast<const QPushButton *>(widget) &&
+          widget->parentWidget() &&
+          qobject_cast<const QToolBar *>(widget->parentWidget())) {
+        return 0;
+      }
+      return QProxyStyle::pixelMetric(metric, option, widget);
     default:
       return QProxyStyle::pixelMetric(metric, option, widget);
   }

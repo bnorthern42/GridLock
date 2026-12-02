@@ -498,7 +498,10 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (!m_debugSessionActive && m_serverRackView) m_serverRackView->setSessionIdle(m_rankCountSpin ? m_rankCountSpin->value() : 8);
     if (m_projectExplorerWidget) m_projectExplorerWidget->setSymbolsMode(false);
     refreshLaunchConfigSelector();
-    if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->setSelectedProfile(loadedPs.buildProfile);
+    if (m_buildDiagnosticsDock) {
+        m_buildDiagnosticsDock->setSelectedProfile(loadedPs.buildProfile);
+        m_buildDiagnosticsDock->setWorkspaceContext(resolvedDir, loadedPs.buildDirectory);
+    }
     recordRecentWorkspace(resolvedDir); syncDisassemblyDecompilerVisibility(true); return true;
 }
 
@@ -619,21 +622,30 @@ bool MainWindow::rebuildTargetWorkflow() {
     return true;
 }
 
-/** @brief Reconfigures the active Meson/CMake build directory using the selected build profile. */
-bool MainWindow::reconfigureBuildWorkflow() {
+/** @brief Reconfigures (or initially sets up) the active Meson/CMake build directory using the selected build profile. */
+bool MainWindow::reconfigureTargetWorkflow() {
     if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
-    const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-    const auto prof = gridlock::core::BuildProfileManager::profileFromString(m_buildDiagnosticsDock->selectedProfile().isEmpty() ? ps.buildProfile : m_buildDiagnosticsDock->selectedProfile());
-    const QString resolved = resolveWorkspacePath(activeTargetSourcePath());
-    const auto kind = gridlock::core::BuildProfileManager::detectBuildSystem(resolved, m_activeWorkspaceDir);
-    const QString projRoot = gridlock::core::BuildProfileManager::resolveProjectRoot(resolved, m_activeWorkspaceDir);
-    const auto spec = gridlock::core::BuildProfileManager::reconfigureCommand(kind, projRoot, prof, ps.buildDirectory);
-    if (spec.program.isEmpty()) return false;
-    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) { d->show(); d->raise(); }
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString wsRoot = !m_activeWorkspaceDir.trimmed().isEmpty()
+                               ? m_activeWorkspaceDir
+                               : (!cfg.workspacePath().trimmed().isEmpty() ? cfg.workspacePath() : QDir::currentPath());
+    const auto ps = cfg.loadProjectSettings();
+    if (m_buildDiagnosticsDock->selectedProfile().isEmpty() && !ps.buildProfile.isEmpty()) {
+        m_buildDiagnosticsDock->setSelectedProfile(ps.buildProfile);
+    }
+    m_buildDiagnosticsDock->setWorkspaceContext(wsRoot, ps.buildDirectory);
+    if (auto* d = findChild<QDockWidget*>(QStringLiteral("BuildOutputDock"))) {
+        d->show();
+        d->raise();
+    }
+    const QString probe = (!m_currentFile.trimmed().isEmpty()) ? resolveWorkspacePath(m_currentFile) : wsRoot;
+    const auto kind = gridlock::core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(kind);
-    m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("RECONFIGURING [%1]").arg(sysName));
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RECONFIGURING [%1]").arg(sysName));
-    return true;
+    const bool ok = m_buildDiagnosticsDock->reconfigureProject(probe);
+    updateStatusTelemetry(m_currentSeekOrPc,
+                          ok ? QStringLiteral("RECONFIGURING [%1]").arg(sysName)
+                             : QStringLiteral("RECONFIGURE UNAVAILABLE"));
+    return ok;
 }
 
 void MainWindow::loadRemoteTargetDialogState() {
