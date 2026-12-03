@@ -83,10 +83,35 @@ if not libdw_opt.disabled()
   endif
 endif
 add_project_arguments(have_libdw ? '-DGRIDLOCK_HAS_LIBDW=1' : '-DGRIDLOCK_HAS_LIBDW=0', language: 'cpp')
+lua_opt = get_option('lua')
+lua_dep = dependency('', required: false)
+have_lua = false
+lua_provider_name = 'disabled'
+if not lua_opt.disabled()
+  lua_dep = dependency('luajit', required: false)
+  if lua_dep.found()
+    lua_provider_name = 'LuaJIT'
+  else
+    foreach cand : ['lua-5.4', 'lua5.4', 'lua']
+      if not lua_dep.found()
+        lua_dep = dependency(cand, required: false)
+        if lua_dep.found()
+          lua_provider_name = cand
+        endif
+      endif
+    endforeach
+  endif
+  if lua_dep.found()
+    have_lua = true
+  elif lua_opt.enabled()
+    error('Lua scripting bridge requested (-Dlua=enabled), but neither luajit nor lua-5.4/lua was found via pkg-config')
+  endif
+endif
 summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
   'Disassembly backend': have_capstone ? 'Capstone (x86_64/AArch64) + objdump fallback' : 'objdump fallback',
   'DWARF backend': have_libdw ? 'elfutils libdw (DWARF 4/5) + objdump/GDB fallback' : 'objdump/GDB fallback',
+  'Lua plugin host': have_lua ? 'enabled (' + lua_provider_name + ', optional Tier-2 plugin)' : 'disabled',
   'Qt6::Svg export': have_qt6_svg,
   'Qt6::Sql docsets': have_qt6_sql,
   'Qt6::Test suites': qt6_test_dep.found(),
@@ -106,6 +131,10 @@ conf_data.set('GRIDLOCK_VERSION', meson.project_version())
 configure_file(input : 'src/core/VersionConfig.hpp.in',
                output : 'VersionConfig.hpp',
                configuration : conf_data)
+
+if have_lua
+  subdir('plugins/gridlock_lua')
+endif
 
 # Include directories
 inc = include_directories('src', 'include')
@@ -751,6 +780,22 @@ gridlock_syntax_tests = executable('gridlock_syntax_tests', ['tests/ui/test_synt
   qt6.compile_moc(sources : 'tests/ui/test_syntax_highlighting.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('syntax_highlighting_tests', gridlock_syntax_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+if have_lua
+  gridlock_lua_plugin_tests = executable('gridlock_lua_plugin_tests',
+    ['tests/core/test_lua_plugin_host.cpp'],
+    qt6.compile_moc(sources : 'tests/core/test_lua_plugin_host.cpp', dependencies : qt6_dep),
+    cpp_args : [
+      '-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"',
+    ],
+    dependencies : [gridlock_plugins_dep, qt6_test_dep],
+    build_by_default : false,
+  )
+  test('lua_plugin_tests', gridlock_lua_plugin_tests,
+    depends : [gridlock_lua_plugin],
+    env : ['QT_QPA_PLATFORM=offscreen'],
+  )
+endif
 endif
 
 mpicc_prog = find_program('mpicc', required: false)

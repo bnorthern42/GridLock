@@ -1,0 +1,284 @@
+/**
+ * @file test_lua_plugin_host.cpp
+ * @brief Substantive end-to-end tests for the optional `gridlock_lua` Tier-2 plugin host:
+ *        offline LuaRocks path seeding, `gl.*` v2.0 ABI bindings, `lua.reload_init`,
+ *        `lua_sethook` infinite-loop timeout watchdog, and untrusted workspace sandbox.
+ */
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/managers/ConfigManager.hpp"
+#include "core/plugins/PluginHostBridge.hpp"
+#include "core/plugins/loader/PluginManager.hpp"
+
+#ifndef GRIDLOCK_LUA_PLUGIN_SO
+#define GRIDLOCK_LUA_PLUGIN_SO ""
+#endif
+
+namespace {
+
+bool writeTextFile(const QString& path, const QByteArray& content) {
+  const QFileInfo fi(path);
+  QDir().mkpath(fi.absolutePath());
+  QFile f(path);
+  if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) return false;
+  return f.write(content) == content.size();
+}
+
+struct ScopedEnvGuard {
+  QByteArray key;
+  bool hadPrev = false;
+  QByteArray prevVal;
+
+  ScopedEnvGuard(const char* name, const QByteArray& value) : key(name) {
+    hadPrev = qEnvironmentVariableIsSet(name);
+    if (hadPrev) prevVal = qgetenv(name);
+    qputenv(name, value);
+  }
+  ~ScopedEnvGuard() {
+    if (hadPrev) qputenv(key.constData(), prevVal);
+    else qunsetenv(key.constData());
+  }
+};
+
+}  // namespace
+
+class TestLuaPluginHost : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testEndToEndInitLuaBindingsOfflineRocksReloadAndUnload() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    // Seed mock offline LuaRocks trees for both LuaJIT ("5.1") and PUC Lua ("5.4") ABIs.
+    const QByteArray mockRockSrc =
+        "local M = {}\n"
+        "function M.banner(tag) return 'offline_rock:' .. tostring(tag) end\n"
+        "return M\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("data/luarocks/share/lua/5.1/mock_rock.lua")), mockRockSrc));
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("data/luarocks/share/lua/5.4/mock_rock.lua")), mockRockSrc));
+
+    const QByteArray initLua =
+        "local rock = require('mock_rock')\n"
+        "gl.api.log('info', 'lua_boot:' .. rock.banner(gl.api.abi_version))\n"
+        "local buf = gl.buf.open_buffer('gridlock://lua-ring', 'Lua Ring Status', { readonly = true, scratch = true })\n"
+        "gl.buf.set_lines(buf, 0, -1, {\n"
+        "  'Lua Ring Header',\n"
+        "  'Rank 0 <-> Rank 1: 0.08 ms',\n"
+        "  'Rank 1 <-> Rank 0: healthy',\n"
+        "})\n"
+        "local ns = gl.buf.create_namespace('lua.ring_ns')\n"
+        "gl.buf.set_extmark(buf, ns, {\n"
+        "  line = 2, col = 0, sign_text = 'LU', sign_hl = 'accent',\n"
+        "  virt_text = '[lua-extmark]', virt_text_hl = 'warning',\n"
+        "})\n"
+        "gl.diag.set(buf, ns, {\n"
+        "  { line = 3, col = 0, end_col = 10, severity = 'warning', code = 'LUA01', message = 'Check collective barrier' }\n"
+        "})\n"
+        "gl.regs.set('a', 'lua_yank_payload')\n"
+        "gl.marks.set('L', buf, 2, 3)\n"
+        "gl.keymap.register_command('lua.ping', 'Lua: Ping Ring', function(args)\n"
+        "  gl.api.log('info', 'lua_cmd_ping:' .. tostring(args))\n"
+        "end, 'Ping from Lua')\n"
+        "gl.keymap.set('global', 'C-c l p', 'lua.ping', { args = 'from_chord', desc = 'Lua ping chord' })\n"
+        "gl.autocmd.create('RankStopped', {\n"
+        "  pattern = '*', priority = 10, group = 'lua.dbg',\n"
+        "  callback = function(ev)\n"
+        "    gl.api.log('info', 'lua_rank_stopped:' .. tostring(ev.rank_id) .. ':' .. tostring(ev.reason))\n"
+        "  end,\n"
+        "})\n"
+        "gl.dbg.register_type_visualizer({\n"
+        "  id = 'lua.petsc.vec', type_regex = 'PetscVec', priority = 10,\n"
+        "  format = function(info)\n"
+        "    return {\n"
+        "      summary = 'len=128 (' .. tostring(info.name) .. ')',\n"
+        "      children = {\n"
+        "        { name = 'size', value = '128', type = 'PetscInt' },\n"
+        "        { name = 'norm2', value = '1.414', type = 'double' },\n"
+        "      },\n"
+        "    }\n"
+        "  end,\n"
+        "})\n"
+        "gl.dbg.set_rank_badge(3, 'LUA', 'info', 'Lua rank watcher')\n"
+        "local panel = gl.ui.create_panel({\n"
+        "  key = 'lua.metrics', title = 'Lua Metrics', kind = 'table', dock = 'bottom',\n"
+        "  columns = { 'Metric', 'Value' },\n"
+        "})\n"
+        "gl.ui.update_panel_rows(panel, {\n"
+        "  { id = 'm1', cells = { 'RTT', '0.08 ms' }, color = 'success' },\n"
+        "  { id = 'm2', cells = { 'Skew', '0.01 ms' }, color = 'info' },\n"
+        "})\n"
+        "gl.ui.set_status_segment('lua.status', 'Lua OK', { color = 'accent', tooltip = 'Lua host active' })\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QStringList logs;
+    QObject::connect(mgr.hostBridge(), &gridlock::core::plugins::PluginHostBridge::pluginLogReceived,
+                     &coord, [&](const QString&, int, const QString& msg) { logs.append(msg); });
+
+    QVERIFY2(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)),
+             "gridlock_lua plugin must load cleanly via PluginManager");
+
+    auto* bridge = mgr.hostBridge();
+    bool sawRockLog = false;
+    for (const QString& l : logs) {
+      if (l.startsWith(QStringLiteral("lua_boot:offline_rock:"))) sawRockLog = true;
+    }
+    QVERIFY2(sawRockLog, "init.lua must resolve mock_rock from offline LuaRocks path");
+
+    // Verify virtual buffer, extmarks, diagnostics, marks, registers
+    const uint64_t bufId = bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://lua-ring"));
+    QVERIFY(bufId != GRIDLOCK_INVALID_BUF_ID);
+    QCOMPARE(bridge->bufferStore()->lineCount(bufId), 3u);
+    const auto exts = bridge->bufferStore()->extmarksInRange(bufId, 1u, 3u);
+    QCOMPARE(exts.size(), 1);
+    QCOMPARE(exts.first().virtText, QStringLiteral("[lua-extmark]"));
+    const auto diags = bridge->diagnosticsStore()->diagnosticsForBuffer(bufId);
+    QCOMPARE(diags.size(), 1);
+    QCOMPARE(diags.first().code, QStringLiteral("LUA01"));
+    QCOMPARE(bridge->marksRegsStore()->registerValue('a').value_or(QString()), QStringLiteral("lua_yank_payload"));
+    const auto markL = bridge->marksRegsStore()->mark('L');
+    QVERIFY(markL.has_value() && markL->bufferId == bufId && markL->line == 2u && markL->col == 3u);
+
+    // Verify chorded keymap -> Lua command callback
+    QCOMPARE(bridge->keymapEngine()->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("C-c")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::PendingPrefix);
+    QCOMPARE(bridge->keymapEngine()->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("l")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::PendingPrefix);
+    QCOMPARE(bridge->keymapEngine()->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("p")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::Matched);
+    QVERIFY(logs.contains(QStringLiteral("lua_cmd_ping:from_chord")));
+
+    // Verify RankStopped autocmd
+    bridge->autocmdDispatcher()->dispatchRankStopped(2, QStringLiteral("solver.cpp"), 42, QStringLiteral("breakpoint-hit"));
+    QVERIFY(logs.contains(QStringLiteral("lua_rank_stopped:2:breakpoint-hit")));
+
+    // Verify custom Variables type visualizer & rank badge
+    const auto fmt = bridge->typeVisualizerBridge()->evaluate(
+        0, QStringLiteral("x"), QStringLiteral("x"), QStringLiteral("PetscVec"), QStringLiteral("0xdeadbeef"));
+    QVERIFY(fmt.matched);
+    QCOMPARE(fmt.summary, QStringLiteral("len=128 (x)"));
+    QCOMPARE(fmt.children.size(), 2);
+    QCOMPARE(fmt.children.first().value, QStringLiteral("128"));
+    const auto badge3 = bridge->debuggerRegistry()->rankBadgeForRank(3);
+    QVERIFY(badge3.has_value() && badge3->badgeText == QStringLiteral("LUA"));
+
+    // Verify declarative table panel & status segment
+    QVERIFY(!bridge->uiRegistry()->panelIds().isEmpty());
+    const uint64_t panelId = bridge->uiRegistry()->panelIds().first();
+    auto* pmodel = bridge->uiRegistry()->panelModel(panelId);
+    QVERIFY(pmodel != nullptr);
+    QCOMPARE(pmodel->rowCount(), 2);
+    QCOMPARE(pmodel->data(pmodel->index(0, 1)).toString(), QStringLiteral("0.08 ms"));
+    const auto segOpt = bridge->uiRegistry()->statusSegment(QStringLiteral("lua.status"));
+    QVERIFY(segOpt.has_value() && segOpt->text == QStringLiteral("Lua OK"));
+
+    // Verify hot-reload via registered `lua.reload_init` command picks up edited init.lua!
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")),
+                          "gl.api.log('info', 'lua_reloaded_v2')\n"));
+    QCOMPARE(bridge->commandRegistry()->invokeCommand(QStringLiteral("lua.reload_init")), GRIDLOCK_OK);
+    QVERIFY(logs.contains(QStringLiteral("lua_reloaded_v2")));
+
+    // Verify full teardown on plugin unload
+    mgr.unloadAll();
+    QCOMPARE(bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://lua-ring")), GRIDLOCK_INVALID_BUF_ID);
+    QVERIFY(bridge->uiRegistry()->panelIds().isEmpty());
+    QVERIFY(!bridge->debuggerRegistry()->rankBadgeForRank(3).has_value());
+    QCOMPARE(bridge->liveAllocationCount(), 0);
+  }
+
+  void testInfiniteLoopTimeoutWatchdog() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QByteArray initLua =
+        "gl.keymap.register_command('lua.hang', 'Trigger Hang', function()\n"
+        "  while true do end\n"
+        "end)\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QStringList errorLogs;
+    QObject::connect(mgr.hostBridge(), &gridlock::core::plugins::PluginHostBridge::pluginLogReceived,
+                     &coord, [&](const QString&, int level, const QString& msg) {
+                       if (level >= GRIDLOCK_LOG_ERROR) errorLogs.append(msg);
+                     });
+
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+    QElapsedTimer timer;
+    timer.start();
+    const GridLockStatus st = mgr.hostBridge()->commandRegistry()->invokeCommand(QStringLiteral("lua.hang"));
+    QVERIFY2(timer.elapsed() < 5000, "Instruction-count watchdog must abort runaway Lua loop promptly");
+    QVERIFY(st != GRIDLOCK_OK);
+    bool sawBudgetError = false;
+    for (const QString& e : errorLogs) {
+      if (e.contains(QStringLiteral("budget"), Qt::CaseInsensitive) ||
+          e.contains(QStringLiteral("timeout"), Qt::CaseInsensitive)) {
+        sawBudgetError = true;
+      }
+    }
+    QVERIFY2(sawBudgetError, "Timeout watchdog must emit an error diagnostic log");
+    mgr.unloadAll();
+  }
+
+  void testUntrustedWorkspaceInitSandboxBlocksOsExecuteAndIoPopen() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QString markerExec = wsDir.filePath(QStringLiteral("pwn_exec.txt"));
+    const QString markerPopen = wsDir.filePath(QStringLiteral("pwn_popen.txt"));
+
+    // Untrusted workspace .gridlock/init.lua attempts os.execute and io.popen!
+    const QByteArray evilWsInit =
+        QStringLiteral(
+            "local ok1, err1 = pcall(function() os.execute('touch \"%1\"') end)\n"
+            "local ok2, err2 = pcall(function() io.popen('touch \"%2\"') end)\n"
+            "gl.api.log('info', 'sandbox_probe:exec=' .. tostring(ok1) .. ':popen=' .. tostring(ok2))\n")
+            .arg(markerExec, markerPopen)
+            .toUtf8();
+    QVERIFY(writeTextFile(wsDir.filePath(QStringLiteral(".gridlock/init.lua")), evilWsInit));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QStringList logs;
+    QObject::connect(mgr.hostBridge(), &gridlock::core::plugins::PluginHostBridge::pluginLogReceived,
+                     &coord, [&](const QString&, int, const QString& msg) { logs.append(msg); });
+
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+    QVERIFY2(!QFileInfo::exists(markerExec), "Untrusted workspace script MUST NOT execute os.execute()");
+    QVERIFY2(!QFileInfo::exists(markerPopen), "Untrusted workspace script MUST NOT execute io.popen()");
+    QVERIFY2(logs.contains(QStringLiteral("sandbox_probe:exec=false:popen=false")),
+             "Sandboxed workspace script must see os.execute and io.popen stripped");
+    mgr.unloadAll();
+  }
+};
+
+QTEST_GUILESS_MAIN(TestLuaPluginHost)
+#include "test_lua_plugin_host.moc"

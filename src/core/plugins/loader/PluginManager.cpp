@@ -461,7 +461,7 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
   }
 
   auto lib = std::make_unique<QLibrary>(canonical);
-  lib->setLoadHints(QLibrary::ResolveAllSymbolsHint);
+  lib->setLoadHints(QLibrary::ResolveAllSymbolsHint | QLibrary::ExportExternalSymbolsHint);
   if (!lib->load()) {
     upsertInfo(makeStatusInfo(fi.completeBaseName(), fi.fileName(), canonical, sha256Hex, scope, isTrusted,
                               QStringLiteral("Failed to load shared library: %1").arg(lib->errorString())));

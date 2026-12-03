@@ -1,0 +1,526 @@
+/**
+ * @file LuaBindingsDbgUi.cpp
+ * @brief Binds `gl.dbg` (`gl.mpi` alias) and `gl.ui` onto GridLock's pure-C99 v2.0
+ *        `gridlock_dbg_api_t` and `gridlock_ui_api_t` vtables.
+ */
+
+#include "LuaVmRuntime.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <vector>
+
+namespace gridlock::lua_host {
+
+namespace {
+
+std::string toLowerCopy(const char* raw) {
+  if (!raw) return {};
+  std::string out(raw);
+  std::transform(out.begin(), out.end(), out.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return out;
+}
+
+const char* optFieldString(lua_State* L, int tableIdx, const char* key, std::string& storage) {
+  lua_getfield(L, tableIdx, key);
+  if (lua_isstring(L, -1)) {
+    size_t len = 0u;
+    const char* s = lua_tolstring(L, -1, &len);
+    storage.assign(s, len);
+    lua_pop(L, 1);
+    return storage.c_str();
+  }
+  lua_pop(L, 1);
+  return nullptr;
+}
+
+lua_Integer optFieldInt(lua_State* L, int tableIdx, const char* key, lua_Integer fallback) {
+  lua_getfield(L, tableIdx, key);
+  lua_Integer val = lua_isnumber(L, -1) ? lua_tointeger(L, -1) : fallback;
+  lua_pop(L, 1);
+  return val;
+}
+
+bool optFieldBool(lua_State* L, int tableIdx, const char* key, bool fallback) {
+  lua_getfield(L, tableIdx, key);
+  bool val = lua_isnil(L, -1) ? fallback : (lua_toboolean(L, -1) != 0);
+  lua_pop(L, 1);
+  return val;
+}
+
+GridLockBadgeSeverity parseBadgeSeverity(const char* s) {
+  const std::string lo = toLowerCopy(s);
+  if (lo == "success" || lo == "ok") return GRIDLOCK_BADGE_SUCCESS;
+  if (lo == "warning" || lo == "warn") return GRIDLOCK_BADGE_WARNING;
+  if (lo == "error" || lo == "err") return GRIDLOCK_BADGE_ERROR;
+  return GRIDLOCK_BADGE_INFO;
+}
+
+GridLockPanelKind parsePanelKind(const char* s) {
+  const std::string lo = toLowerCopy(s);
+  if (lo == "tree") return GRIDLOCK_PANEL_TREE;
+  if (lo == "text") return GRIDLOCK_PANEL_TEXT;
+  if (lo == "custom_buffer") return GRIDLOCK_PANEL_CUSTOM_BUFFER;
+  return GRIDLOCK_PANEL_TABLE;
+}
+
+GridLockPanelDockArea parseDockArea(const char* s) {
+  return (toLowerCopy(s) == "right") ? GRIDLOCK_PANEL_DOCK_RIGHT : GRIDLOCK_PANEL_DOCK_BOTTOM;
+}
+
+// --- C Trampolines ---
+
+void GRIDLOCK_CALL trampolineMiReplyFn(void* userData,
+                                       int32_t rank,
+                                       GridLockStatus status,
+                                       const char* miPayloadUtf8) noexcept {
+  auto* slot = static_cast<LuaCallbackSlot*>(userData);
+  if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) return;
+  LuaVmRuntime* rt = slot->runtime;
+  lua_State* L = rt->state();
+  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
+  lua_pushinteger(L, rank);
+  lua_pushinteger(L, status);
+  lua_pushstring(L, miPayloadUtf8 ? miPayloadUtf8 : "");
+  (void)rt->runProtectedCall(3, 0, "gl.dbg.send_mi_async");
+  rt->releaseCallbackSlot(slot);
+}
+
+GridLockStatus GRIDLOCK_CALL trampolineTypeVisualizerFn(void* pluginCtx,
+                                                        const gridlock_host_api_t* /*host*/,
+                                                        const gridlock_visualizer_input_t* input,
+                                                        gridlock_visualizer_output_t* output) noexcept {
+  auto* slot = static_cast<LuaCallbackSlot*>(pluginCtx);
+  if (!slot || !slot->runtime || !slot->runtime->state() || !input || !output ||
+      slot->luaFuncRef == LUA_NOREF) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+  LuaVmRuntime* rt = slot->runtime;
+  lua_State* L = rt->state();
+  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
+
+  lua_newtable(L);
+  lua_pushinteger(L, input->rank);
+  lua_setfield(L, -2, "rank");
+  lua_pushstring(L, input->name_utf8 ? input->name_utf8 : "");
+  lua_setfield(L, -2, "name");
+  lua_pushstring(L, input->expression_utf8 ? input->expression_utf8 : "");
+  lua_setfield(L, -2, "expression");
+  lua_pushstring(L, input->type_utf8 ? input->type_utf8 : "");
+  lua_setfield(L, -2, "type");
+  lua_pushstring(L, input->raw_value_utf8 ? input->raw_value_utf8 : "");
+  lua_setfield(L, -2, "value");
+  lua_pushinteger(L, static_cast<lua_Integer>(input->address));
+  lua_setfield(L, -2, "address");
+
+  if (!rt->runProtectedCall(1, 1, "gl.dbg.type_visualizer")) {
+    return rt->timedOutFlag() ? GRIDLOCK_ERR_TIMEOUT : GRIDLOCK_ERR_EVAL_FAILED;
+  }
+
+  if (lua_isstring(L, -1)) {
+    if (output->set_summary) (void)output->set_summary(output->writer_ctx, lua_tostring(L, -1));
+  } else if (lua_istable(L, -1)) {
+    const int resIdx = lua_gettop(L);
+    std::string summary;
+    if (const char* s = optFieldString(L, resIdx, "summary", summary); s && output->set_summary) {
+      (void)output->set_summary(output->writer_ctx, s);
+    }
+    lua_getfield(L, resIdx, "children");
+    if (lua_istable(L, -1) && output->add_child) {
+      const int chIdx = lua_gettop(L);
+      const size_t n = glLuaRawLen(L, chIdx);
+      for (size_t i = 1u; i <= n; ++i) {
+        lua_rawgeti(L, chIdx, static_cast<int>(i));
+        if (lua_istable(L, -1)) {
+          const int cIdx = lua_gettop(L);
+          std::string cname, cval, ctype;
+          const char* ns = optFieldString(L, cIdx, "name", cname);
+          const char* vs = optFieldString(L, cIdx, "value", cval);
+          const char* ts = optFieldString(L, cIdx, "type", ctype);
+          (void)output->add_child(output->writer_ctx, ns ? ns : "", vs ? vs : "", ts ? ts : "");
+        }
+        lua_pop(L, 1);
+      }
+    }
+    lua_pop(L, 1);
+  }
+  lua_pop(L, 1);
+  return GRIDLOCK_OK;
+}
+
+GridLockStatus GRIDLOCK_CALL trampolineStatusClickFn(void* pluginCtx,
+                                                     const gridlock_host_api_t* /*host*/,
+                                                     const char* itemIdUtf8) noexcept {
+  auto* slot = static_cast<LuaCallbackSlot*>(pluginCtx);
+  if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+  LuaVmRuntime* rt = slot->runtime;
+  lua_State* L = rt->state();
+  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
+  lua_pushstring(L, itemIdUtf8 ? itemIdUtf8 : "");
+  return rt->runProtectedCall(1, 0, "gl.ui.status_segment_click") ? GRIDLOCK_OK : GRIDLOCK_ERR_EVAL_FAILED;
+}
+
+void GRIDLOCK_CALL trampolinePromptReplyFn(void* userData,
+                                           bool accepted,
+                                           const char* valueUtf8) noexcept {
+  auto* slot = static_cast<LuaCallbackSlot*>(userData);
+  if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) return;
+  LuaVmRuntime* rt = slot->runtime;
+  lua_State* L = rt->state();
+  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
+  lua_pushboolean(L, accepted ? 1 : 0);
+  lua_pushstring(L, valueUtf8 ? valueUtf8 : "");
+  (void)rt->runProtectedCall(2, 0, "gl.ui.prompt_input");
+  rt->releaseCallbackSlot(slot);
+}
+
+// --- gl.dbg / gl.mpi ---
+
+int l_dbg_active_rank(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  int32_t r = 0;
+  if (rt && rt->host()->dbg && rt->host()->dbg->active_rank) {
+    (void)rt->host()->dbg->active_rank(rt->host()->host_ctx, &r);
+  }
+  lua_pushinteger(L, r);
+  return 1;
+}
+
+int l_dbg_rank_count(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  int32_t c = 0;
+  if (rt && rt->host()->dbg && rt->host()->dbg->rank_count) {
+    (void)rt->host()->dbg->rank_count(rt->host()->host_ctx, &c);
+  }
+  lua_pushinteger(L, c);
+  return 1;
+}
+
+int l_dbg_rank_state(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->dbg || !rt->host()->dbg->rank_state) return 0;
+  const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
+  char buf[128]{};
+  size_t len = 0u;
+  if (rt->host()->dbg->rank_state(rt->host()->host_ctx, rank, buf, sizeof(buf), &len) != GRIDLOCK_OK) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_pushlstring(L, buf, len);
+  return 1;
+}
+
+int l_dbg_send_mi_async(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->dbg || !rt->host()->dbg->send_mi_async) return 0;
+  const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
+  const char* cmd = luaL_checkstring(L, 2);
+  LuaCallbackSlot* slot = nullptr;
+  gridlock_mi_reply_fn_t cb = nullptr;
+  if (lua_isfunction(L, 3)) {
+    slot = rt->retainCallback(3);
+    cb = &trampolineMiReplyFn;
+  }
+  const GridLockStatus st = rt->host()->dbg->send_mi_async(rt->host()->host_ctx, rank, cmd, cb, slot);
+  if (st != GRIDLOCK_OK && slot) rt->releaseCallbackSlot(slot);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_dbg_register_type_visualizer(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->dbg || !rt->host()->dbg->register_type_visualizer) return 0;
+  luaL_checktype(L, 1, LUA_TTABLE);
+  std::string visId, regexStr;
+  const char* idRaw = optFieldString(L, 1, "id", visId);
+  const char* rxRaw = optFieldString(L, 1, "type_regex", regexStr);
+  if (!idRaw || !rxRaw) return luaL_error(L, "register_type_visualizer requires 'id' and 'type_regex'");
+  const auto prio = static_cast<int32_t>(optFieldInt(L, 1, "priority", 0));
+
+  lua_getfield(L, 1, "format");
+  luaL_checktype(L, -1, LUA_TFUNCTION);
+  LuaCallbackSlot* slot = rt->retainCallback(-1, visId);
+  lua_pop(L, 1);
+
+  gridlock_type_visualizer_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.visualizer_id_utf8 = visId.c_str();
+  desc.type_regex_utf8 = regexStr.c_str();
+  desc.priority = prio;
+  desc.format_fn = &trampolineTypeVisualizerFn;
+  desc.plugin_ctx = slot;
+
+  const GridLockStatus st = rt->host()->dbg->register_type_visualizer(rt->host()->host_ctx, &desc);
+  if (st == GRIDLOCK_OK) rt->trackVisualizer(visId);
+  else rt->releaseCallbackSlot(slot);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_dbg_set_rank_badge(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->dbg || !rt->host()->dbg->set_rank_badge) return 0;
+  const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
+  const char* text = luaL_checkstring(L, 2);
+  const char* sev = luaL_optstring(L, 3, "info");
+  const char* tip = luaL_optstring(L, 4, "");
+  gridlock_rank_badge_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.rank = rank;
+  desc.badge_text_utf8 = text;
+  desc.tooltip_utf8 = tip;
+  desc.severity = parseBadgeSeverity(sev);
+  const GridLockStatus st = rt->host()->dbg->set_rank_badge(rt->host()->host_ctx, &desc);
+  if (st == GRIDLOCK_OK) rt->trackRankBadge(rank);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_dbg_clear_rank_badge(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->dbg || !rt->host()->dbg->clear_rank_badge) return 0;
+  const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
+  lua_pushboolean(L, rt->host()->dbg->clear_rank_badge(rt->host()->host_ctx, rank) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+// --- gl.ui ---
+
+int l_ui_create_panel(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->create_panel) return 0;
+  luaL_checktype(L, 1, LUA_TTABLE);
+  std::string key, title, kindStr, dockStr;
+  const char* keyRaw = optFieldString(L, 1, "key", key);
+  const char* titleRaw = optFieldString(L, 1, "title", title);
+  const char* kindRaw = optFieldString(L, 1, "kind", kindStr);
+  const char* dockRaw = optFieldString(L, 1, "dock", dockStr);
+  if (!keyRaw) return luaL_error(L, "gl.ui.create_panel requires 'key'");
+
+  std::vector<std::string> colStorage;
+  std::vector<const char*> colPtrs;
+  lua_getfield(L, 1, "columns");
+  if (lua_istable(L, -1)) {
+    const int cIdx = lua_gettop(L);
+    const size_t n = glLuaRawLen(L, cIdx);
+    colStorage.reserve(n);
+    for (size_t i = 1u; i <= n; ++i) {
+      lua_rawgeti(L, cIdx, static_cast<int>(i));
+      colStorage.emplace_back(lua_tostring(L, -1) ? lua_tostring(L, -1) : "");
+      lua_pop(L, 1);
+    }
+    for (const auto& s : colStorage) colPtrs.push_back(s.c_str());
+  }
+  lua_pop(L, 1);
+
+  gridlock_panel_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.panel_key_utf8 = keyRaw;
+  desc.title_utf8 = titleRaw ? titleRaw : keyRaw;
+  desc.kind = parsePanelKind(kindRaw);
+  desc.dock_area = parseDockArea(dockRaw);
+  desc.column_headers_utf8 = colPtrs.empty() ? nullptr : colPtrs.data();
+  desc.column_count = colPtrs.size();
+  desc.custom_buffer_id = static_cast<uint64_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "custom_buffer_id", 0)));
+
+  gridlock_panel_id_t pid = GRIDLOCK_INVALID_PANEL_ID;
+  if (rt->host()->ui->create_panel(rt->host()->host_ctx, &desc, &pid) != GRIDLOCK_OK) {
+    lua_pushnil(L);
+    return 1;
+  }
+  rt->trackPanel(pid);
+  lua_pushinteger(L, static_cast<lua_Integer>(pid));
+  return 1;
+}
+
+int l_ui_update_panel_rows(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->update_panel_rows) return 0;
+  const auto pid = static_cast<gridlock_panel_id_t>(luaL_checkinteger(L, 1));
+  luaL_checktype(L, 2, LUA_TTABLE);
+  const size_t n = glLuaRawLen(L, 2);
+
+  struct RowStorage {
+    std::string id;
+    std::string parentId;
+    std::string color;
+    std::string tooltip;
+    std::vector<std::string> cells;
+    std::vector<const char*> cellPtrs;
+  };
+  std::vector<RowStorage> store(n);
+  std::vector<gridlock_panel_row_t> rows(n);
+
+  for (size_t i = 0u; i < n; ++i) {
+    lua_rawgeti(L, 2, static_cast<int>(i + 1u));
+    if (lua_istable(L, -1)) {
+      const int rIdx = lua_gettop(L);
+      rows[i].struct_size = static_cast<uint32_t>(sizeof(gridlock_panel_row_t));
+      rows[i].row_id_utf8 = optFieldString(L, rIdx, "id", store[i].id);
+      rows[i].parent_row_id_utf8 = optFieldString(L, rIdx, "parent_id", store[i].parentId);
+      rows[i].color_token_utf8 = optFieldString(L, rIdx, "color", store[i].color);
+      rows[i].tooltip_utf8 = optFieldString(L, rIdx, "tooltip", store[i].tooltip);
+      lua_getfield(L, rIdx, "cells");
+      if (lua_istable(L, -1)) {
+        const int cIdx = lua_gettop(L);
+        const size_t cn = glLuaRawLen(L, cIdx);
+        store[i].cells.reserve(cn);
+        for (size_t j = 1u; j <= cn; ++j) {
+          lua_rawgeti(L, cIdx, static_cast<int>(j));
+          store[i].cells.emplace_back(lua_tostring(L, -1) ? lua_tostring(L, -1) : "");
+          lua_pop(L, 1);
+        }
+        for (const auto& cs : store[i].cells) store[i].cellPtrs.push_back(cs.c_str());
+        rows[i].cells_utf8 = store[i].cellPtrs.empty() ? nullptr : store[i].cellPtrs.data();
+        rows[i].cell_count = store[i].cellPtrs.size();
+      }
+      lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+  }
+
+  const GridLockStatus st = rt->host()->ui->update_panel_rows(
+      rt->host()->host_ctx, pid, rows.empty() ? nullptr : rows.data(), rows.size());
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_ui_close_panel(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->close_panel) return 0;
+  const auto pid = static_cast<gridlock_panel_id_t>(luaL_checkinteger(L, 1));
+  lua_pushboolean(L, rt->host()->ui->close_panel(rt->host()->host_ctx, pid) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_ui_open_popup(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->open_popup) return 0;
+  luaL_checktype(L, 1, LUA_TTABLE);
+  std::string title, body;
+  gridlock_popup_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.title_utf8 = optFieldString(L, 1, "title", title);
+  desc.body_utf8 = optFieldString(L, 1, "body", body);
+  desc.anchor_buffer_id = static_cast<uint64_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "buffer_id", 0)));
+  desc.anchor_line = static_cast<uint32_t>(std::max<lua_Integer>(1, optFieldInt(L, 1, "line", 1)));
+  desc.anchor_col = static_cast<uint32_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "col", 0)));
+  desc.width_px = static_cast<uint32_t>(std::max<lua_Integer>(120, optFieldInt(L, 1, "width", 280)));
+  desc.height_px = static_cast<uint32_t>(std::max<lua_Integer>(48, optFieldInt(L, 1, "height", 96)));
+  desc.border = optFieldBool(L, 1, "border", true);
+  desc.focusable = optFieldBool(L, 1, "focusable", false);
+  gridlock_popup_id_t popId = GRIDLOCK_INVALID_POPUP_ID;
+  if (rt->host()->ui->open_popup(rt->host()->host_ctx, &desc, &popId) != GRIDLOCK_OK) {
+    lua_pushnil(L);
+    return 1;
+  }
+  rt->trackPopup(popId);
+  lua_pushinteger(L, static_cast<lua_Integer>(popId));
+  return 1;
+}
+
+int l_ui_close_popup(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->close_popup) return 0;
+  const auto popId = static_cast<gridlock_popup_id_t>(luaL_checkinteger(L, 1));
+  lua_pushboolean(L, rt->host()->ui->close_popup(rt->host()->host_ctx, popId) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_ui_set_status_segment(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->set_status_segment) return 0;
+  const char* segId = luaL_checkstring(L, 1);
+  const char* text = luaL_checkstring(L, 2);
+  std::string tip, color;
+  gridlock_status_segment_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.segment_id_utf8 = segId;
+  desc.text_utf8 = text;
+  LuaCallbackSlot* slot = nullptr;
+  if (lua_istable(L, 3)) {
+    desc.tooltip_utf8 = optFieldString(L, 3, "tooltip", tip);
+    desc.color_token_utf8 = optFieldString(L, 3, "color", color);
+    desc.priority = static_cast<int32_t>(optFieldInt(L, 3, "priority", 0));
+    lua_getfield(L, 3, "on_click");
+    if (lua_isfunction(L, -1)) {
+      slot = rt->retainCallback(-1, segId);
+      desc.on_click = &trampolineStatusClickFn;
+      desc.plugin_ctx = slot;
+    }
+    lua_pop(L, 1);
+  }
+  const GridLockStatus st = rt->host()->ui->set_status_segment(rt->host()->host_ctx, &desc);
+  if (st == GRIDLOCK_OK) rt->trackStatusSegment(segId);
+  else if (slot) rt->releaseCallbackSlot(slot);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_ui_remove_status_segment(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->remove_status_segment) return 0;
+  const char* segId = luaL_checkstring(L, 1);
+  lua_pushboolean(L, rt->host()->ui->remove_status_segment(rt->host()->host_ctx, segId) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_ui_prompt_input(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->prompt_input) return 0;
+  luaL_checktype(L, 1, LUA_TTABLE);
+  luaL_checktype(L, 2, LUA_TFUNCTION);
+  std::string title, label, defVal, ph;
+  gridlock_prompt_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.title_utf8 = optFieldString(L, 1, "title", title);
+  desc.label_utf8 = optFieldString(L, 1, "label", label);
+  desc.default_value_utf8 = optFieldString(L, 1, "default", defVal);
+  desc.placeholder_utf8 = optFieldString(L, 1, "placeholder", ph);
+  LuaCallbackSlot* slot = rt->retainCallback(2);
+  const GridLockStatus st = rt->host()->ui->prompt_input(rt->host()->host_ctx, &desc, &trampolinePromptReplyFn, slot);
+  if (st != GRIDLOCK_OK) rt->releaseCallbackSlot(slot);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+}  // namespace
+
+void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx) {
+  static constexpr luaL_Reg kDbgFuncs[] = {
+      {"active_rank", &l_dbg_active_rank},
+      {"rank_count", &l_dbg_rank_count},
+      {"rank_state", &l_dbg_rank_state},
+      {"send_mi_async", &l_dbg_send_mi_async},
+      {"register_type_visualizer", &l_dbg_register_type_visualizer},
+      {"set_rank_badge", &l_dbg_set_rank_badge},
+      {"clear_rank_badge", &l_dbg_clear_rank_badge},
+      {nullptr, nullptr},
+  };
+  lua_newtable(L);
+  glLuaSetFuncs(L, kDbgFuncs, 0);
+  lua_pushvalue(L, -1);
+  lua_setfield(L, glTableIdx, "mpi");
+  lua_setfield(L, glTableIdx, "dbg");
+
+  static constexpr luaL_Reg kUiFuncs[] = {
+      {"create_panel", &l_ui_create_panel},
+      {"update_panel_rows", &l_ui_update_panel_rows},
+      {"close_panel", &l_ui_close_panel},
+      {"open_popup", &l_ui_open_popup},
+      {"close_popup", &l_ui_close_popup},
+      {"set_status_segment", &l_ui_set_status_segment},
+      {"remove_status_segment", &l_ui_remove_status_segment},
+      {"prompt_input", &l_ui_prompt_input},
+      {nullptr, nullptr},
+  };
+  lua_newtable(L);
+  glLuaSetFuncs(L, kUiFuncs, 0);
+  lua_setfield(L, glTableIdx, "ui");
+}
+
+}  // namespace gridlock::lua_host

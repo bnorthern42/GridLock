@@ -8,3 +8,5 @@ option('capstone', type: 'feature', value: 'auto',
        description: 'Enable optional Capstone multi-architecture disassembly decoder')
 option('libdw', type: 'feature', value: 'auto',
        description: 'Enable optional elfutils libdw in-process DWARF 4/5 reader')
+option('lua', type: 'feature', value: 'auto',
+       description: 'Optional LuaJIT / Lua 5.4 scripting bridge plugin')

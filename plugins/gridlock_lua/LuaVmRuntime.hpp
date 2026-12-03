@@ -1,0 +1,164 @@
+/**
+ * @file LuaVmRuntime.hpp
+ * @brief RAII Lua / LuaJIT VM runtime for GridLock's optional Tier-2 Lua plugin host.
+ *
+ * Pure C++23 + Lua C API + `include/gridlock/plugin_api.h` (zero Qt headers).
+ */
+
+#pragma once
+
+#include "gridlock/plugin_api.h"
+
+extern "C" {
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+}
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace gridlock::lua_host {
+
+inline constexpr int kLuaInstructionBudget = 1000000;
+
+inline const char* luaAbiVersionString() noexcept {
+#if LUA_VERSION_NUM == 501
+  return "5.1";
+#elif LUA_VERSION_NUM == 502
+  return "5.2";
+#elif LUA_VERSION_NUM == 503
+  return "5.3";
+#else
+  return "5.4";
+#endif
+}
+
+inline size_t glLuaRawLen(lua_State* L, int idx) {
+#if LUA_VERSION_NUM == 501
+  return lua_objlen(L, idx);
+#else
+  return lua_rawlen(L, idx);
+#endif
+}
+
+inline void glLuaSetFuncs(lua_State* L, const luaL_Reg* funcs, int nup) {
+#if LUA_VERSION_NUM == 501
+  for (; funcs->name != nullptr; ++funcs) {
+    for (int i = 0; i < nup; ++i) lua_pushvalue(L, -nup);
+    lua_pushcclosure(L, funcs->func, nup);
+    lua_setfield(L, -(nup + 2), funcs->name);
+  }
+  lua_pop(L, nup);
+#else
+  luaL_setfuncs(L, funcs, nup);
+#endif
+}
+
+inline void glLuaSetChunkEnv(lua_State* L, int chunkIdx, int envIdx) {
+  lua_pushvalue(L, envIdx);
+#if LUA_VERSION_NUM == 501
+  lua_setfenv(L, chunkIdx);
+#else
+  lua_setupvalue(L, chunkIdx, 1);
+#endif
+}
+
+class LuaVmRuntime;
+
+struct LuaCallbackSlot {
+  LuaVmRuntime* runtime = nullptr;
+  int luaFuncRef = LUA_NOREF;
+  std::string extraId;
+};
+
+struct TrackedKeymap {
+  int32_t mode = GRIDLOCK_KEYMAP_MODE_GLOBAL;
+  std::string lhs;
+};
+
+/**
+ * @class LuaVmRuntime
+ * @brief Owns the embedded `lua_State*`, offline LuaRocks paths, timeout watchdog,
+ *        untrusted workspace sandbox, and callback lifetime tracking.
+ */
+class LuaVmRuntime {
+ public:
+  explicit LuaVmRuntime(const gridlock_host_api_t* host);
+  ~LuaVmRuntime();
+
+  LuaVmRuntime(const LuaVmRuntime&) = delete;
+  LuaVmRuntime& operator=(const LuaVmRuntime&) = delete;
+
+  bool initialize();
+  bool reloadInitScripts();
+  void shutdown();
+
+  lua_State* state() noexcept { return m_L; }
+  const gridlock_host_api_t* host() const noexcept { return m_host; }
+
+  void log(GridLockLogLevel level, const std::string& msg) const;
+  std::string queryHostDir(GridLockStatus (GRIDLOCK_CALL *fn)(void*, char*, size_t, size_t*)) const;
+  bool isWorkspaceTrusted() const;
+
+  bool runProtectedCall(int nargs, int nresults, const char* contextTag);
+  bool loadAndRunFile(const std::string& filePath, bool sandboxed);
+
+  LuaCallbackSlot* retainCallback(int luaFnStackIdx, std::string extraId = {});
+  void releaseCallbackSlot(LuaCallbackSlot* slot);
+
+  // Resource tracking for clean `lua.reload_init` hot-reload without leaks.
+  void trackCommand(const std::string& cmdId);
+  void trackKeymap(int32_t mode, const std::string& lhs);
+  void trackAutocmd(uint64_t hookId);
+  void trackBuffer(uint64_t bufId);
+  void trackPanel(uint64_t panelId);
+  void trackPopup(uint64_t popupId);
+  void trackStatusSegment(const std::string& segId);
+  void trackVisualizer(const std::string& visId);
+  void trackRankBadge(int32_t rank);
+
+  std::string nextSyntheticCommandId();
+  static LuaVmRuntime* fromLua(lua_State* L) noexcept;
+
+  bool timedOutFlag() const noexcept { return m_timedOut; }
+  void setTimedOutFlag(bool v) noexcept { m_timedOut = v; }
+
+ private:
+  void createVmState();
+  void destroyVmState();
+  void cleanupTrackedUserResources();
+  void seedOfflineLuaRocksPaths();
+  void pushSandboxedEnvTable();
+  void registerGlobalGlTable();
+  void registerReloadCommand();
+
+  static void instructionTimeoutHook(lua_State* L, lua_Debug* ar);
+  static GridLockStatus GRIDLOCK_CALL cbReloadInitCommand(void* pluginCtx,
+                                                          const char* commandIdUtf8,
+                                                          const char* argsUtf8) noexcept;
+
+  const gridlock_host_api_t* m_host = nullptr;
+  lua_State* m_L = nullptr;
+  bool m_timedOut = false;
+  uint64_t m_synthCmdSeq = 1u;
+
+  std::vector<std::unique_ptr<LuaCallbackSlot>> m_callbackSlots;
+  std::vector<std::string> m_trackedCommands;
+  std::vector<TrackedKeymap> m_trackedKeymaps;
+  std::vector<uint64_t> m_trackedAutocmds;
+  std::vector<uint64_t> m_trackedBuffers;
+  std::vector<uint64_t> m_trackedPanels;
+  std::vector<uint64_t> m_trackedPopups;
+  std::vector<std::string> m_trackedStatusSegments;
+  std::vector<std::string> m_trackedVisualizers;
+  std::vector<int32_t> m_trackedRankBadges;
+};
+
+void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
+void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
+
+}  // namespace gridlock::lua_host

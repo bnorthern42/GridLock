@@ -12,7 +12,10 @@
 #include <cstring>
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QMetaObject>
 #include <QPointer>
 #include <QStandardPaths>
@@ -236,7 +239,26 @@ GridLockStatus GRIDLOCK_CALL CoreApiSubSystem::cbIsWorkspaceTrusted(
   try {
     PluginBindingContext* ctx = nullptr;
     if (coreFromHostCtx(hostCtx, &ctx) == nullptr || outTrusted == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-    *outTrusted = ctx->workspaceTrusted;
+    if (!ctx->workspaceTrusted) {
+      *outTrusted = false;
+      return GRIDLOCK_OK;
+    }
+    const QString wsRoot = ConfigManager::instance().workspacePath().trimmed();
+    if (!wsRoot.isEmpty()) {
+      const QFileInfo initFi(QDir(wsRoot).filePath(QStringLiteral(".gridlock/init.lua")));
+      if (initFi.exists() && initFi.isFile()) {
+        const QString canon = initFi.canonicalFilePath().isEmpty() ? initFi.absoluteFilePath() : initFi.canonicalFilePath();
+        QFile f(canon);
+        QString sha256Hex;
+        if (f.open(QIODevice::ReadOnly)) {
+          QCryptographicHash h(QCryptographicHash::Sha256);
+          if (h.addData(&f)) sha256Hex = QString::fromLatin1(h.result().toHex()).toLower();
+        }
+        *outTrusted = !sha256Hex.isEmpty() && ConfigManager::instance().isWorkspacePluginTrusted(canon, sha256Hex);
+        return GRIDLOCK_OK;
+      }
+    }
+    *outTrusted = true;
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
