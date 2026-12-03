@@ -145,7 +145,10 @@ void DeclarativeUiRegistry::onPluginUnloading(uint32_t numericPluginId, const QS
       }
     }
   }
-  for (const auto& [pid, pkey] : removedPanels) emit panelClosed(pid, pkey);
+  for (const auto& [pid, pkey] : removedPanels) {
+    emit panelClosed(pid, pkey);
+    emit panelDestroyed(pid);
+  }
   for (const uint64_t popId : removedPopups) emit popupClosed(popId);
   for (const QString& segId : removedSegments) emit statusSegmentRemoved(segId);
 }
@@ -165,7 +168,10 @@ void DeclarativeUiRegistry::clearAll() {
     m_statusSegments.clear();
     m_pendingPrompts.clear();
   }
-  for (const auto& [pid, pkey] : removedPanels) emit panelClosed(pid, pkey);
+  for (const auto& [pid, pkey] : removedPanels) {
+    emit panelClosed(pid, pkey);
+    emit panelDestroyed(pid);
+  }
   for (const uint64_t popId : removedPopups) emit popupClosed(popId);
   for (const QString& segId : removedSegments) emit statusSegmentRemoved(segId);
 }
@@ -325,10 +331,26 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbClosePanel(void* hostCtx, 
       self->m_panels.erase(it);
     }
     emit self->panelClosed(panelId, key);
+    emit self->panelDestroyed(panelId);
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }
+}
+
+void DeclarativeUiRegistry::destroyPanel(uint64_t panelId) {
+  if (panelId == GRIDLOCK_INVALID_PANEL_ID) return;
+  QString key;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto it = m_panels.find(panelId);
+    if (it == m_panels.end()) return;
+    key = it->second.info.panelKey;
+    m_panelKeyToId.remove(key);
+    m_panels.erase(it);
+  }
+  emit panelClosed(panelId, key);
+  emit panelDestroyed(panelId);
 }
 
 GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbUpdatePanelRows(

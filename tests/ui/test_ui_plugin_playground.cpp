@@ -240,6 +240,88 @@ class TestPluginPlaygroundUi : public QObject {
     sidebar->clearExecutionLog();
     QVERIFY(sidebar->logText().isEmpty());
   }
+
+  void testFloatingCanvasPopupDestroyOnUnloadAndBuildRunWithPlaygroundOpen() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+    qputenv("GRIDLOCK_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(isoCfgDir.path());
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      if (hadCfgEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevCfgEnv);
+      else qunsetenv("GRIDLOCK_CONFIG_DIR");
+    });
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+
+    auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+    auto* tabMgr = mw.editorTabManager();
+    QVERIFY(explorer != nullptr && tabMgr != nullptr);
+
+    auto* pgBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerPlaygroundModeBtn"));
+    QVERIFY(pgBtn != nullptr);
+    pgBtn->click();
+    QApplication::processEvents();
+
+    auto* sidebar = explorer->findChild<gridlock::ui::PluginPlaygroundSidebarWidget*>();
+    QVERIFY(sidebar != nullptr);
+    QVERIFY(sidebar->openTemplateByIndex(0));
+    QApplication::processEvents();
+
+    auto* pgView = tabMgr->currentSourceCodeView();
+    QVERIFY(pgView != nullptr && pgView->property("isPlaygroundTab").toBool());
+
+#ifdef GRIDLOCK_PLAYGROUND_LUA_SO
+    pgView->setPlainText(QStringLiteral(
+        "local cid = gl.ui.create_canvas('Stack Memory Inspector', 'popup')\n"
+        "gl.ui.canvas_draw(cid, {\n"
+        "  { type = 'rect', x0 = 20, y0 = 30, x1 = 120, y1 = 80, rgba = 0x50FA7BFF, filled = true },\n"
+        "  { op = 'text', x0 = 25, y0 = 50, text = 'RSP', rgba = 0xF8F8F2FF },\n"
+        "})\n"));
+    // Mark playground tab modified as if user typed in it!
+    pgView->document()->setModified(true);
+
+    auto* reloadBtn = sidebar->findChild<QPushButton*>(QStringLiteral("playgroundReloadBtn"));
+    auto* unloadBtn = sidebar->findChild<QPushButton*>(QStringLiteral("playgroundUnloadBtn"));
+    QVERIFY(reloadBtn != nullptr && unloadBtn != nullptr);
+    reloadBtn->click();
+    QApplication::processEvents();
+
+    auto* floatDlg = mw.findChild<QDialog*>(QStringLiteral("pluginFloatingPanel_lua.canvas.stack_memory_inspector"));
+    QVERIFY2(floatDlg != nullptr && floatDlg->isVisible(),
+             "Floating canvas popup must be visible after Lua playground reload");
+    QVERIFY2(QApplication::activePopupWidget() == nullptr,
+             "Floating canvas must use non-modal Qt::Tool window, never Qt::Popup");
+    QVERIFY(floatDlg->windowFlags() & Qt::Tool);
+    QVERIFY(floatDlg->windowFlags() & Qt::WindowCloseButtonHint);
+
+    // Build must still succeed for inspection_demo.cpp even while modified playground tab + floating canvas are open!
+    QVERIFY2(mw.buildTargetWorkflow(),
+             "Build toolbar action must NOT abort when a modified playground tab or floating canvas is open");
+    if (auto* buildDock = mw.buildDiagnosticsDock(); buildDock && buildDock->isBuildRunning()) {
+      QSignalSpy buildSpy(buildDock, &gridlock::ui::BuildDiagnosticsDockWidget::buildFinished);
+      QVERIFY(buildSpy.wait(15000));
+    }
+
+    // Clicking Unload must immediately hide, close, and destroy the floating canvas dialog.
+    unloadBtn->click();
+    QApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY2(mw.findChild<QDialog*>(QStringLiteral("pluginFloatingPanel_lua.canvas.stack_memory_inspector")) == nullptr,
+             "Clicking Unload must completely destroy the floating canvas dialog");
+
+    // Clicking Build after Unload must also succeed for inspection_demo.cpp.
+    QVERIFY(mw.buildTargetWorkflow());
+    if (auto* buildDock = mw.buildDiagnosticsDock(); buildDock && buildDock->isBuildRunning()) {
+      QSignalSpy buildSpy(buildDock, &gridlock::ui::BuildDiagnosticsDockWidget::buildFinished);
+      QVERIFY(buildSpy.wait(15000));
+    }
+#endif
+  }
 };
 
 QTEST_MAIN(TestPluginPlaygroundUi)

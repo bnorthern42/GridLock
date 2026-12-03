@@ -120,6 +120,7 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
   GridLockStatus invokeStatusSegmentClick(const QString& segmentId);
 
   void completePrompt(uint64_t promptId, bool accepted, const QString& value);
+  void destroyPanel(uint64_t panelId);
 
   std::optional<CanvasSurfaceSnapshot> canvasSnapshot(uint64_t panelId) const;
   static QImage scalarGridToImage(const float* data,
@@ -140,6 +141,7 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
   void panelUpdated(uint64_t panelId);
   void canvasUpdated(uint64_t panelId);
   void panelClosed(uint64_t panelId, const QString& panelKey);
+  void panelDestroyed(uint64_t panelId);
   void popupOpened(uint64_t popupId);
   void popupClosed(uint64_t popupId);
   void statusSegmentUpdated(const QString& segmentId);

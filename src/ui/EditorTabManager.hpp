@@ -141,6 +141,7 @@ public:
 
     /** @brief Returns whether any open tab in either pane has unsaved modifications. */
     bool hasModifiedTabs() const;
+    bool hasModifiedDiskTabs() const;
 
     /** @brief Prompts Save/Discard/Cancel for every modified primary and secondary tab before closing. */
     bool confirmCloseAllModifiedTabs();
@@ -339,6 +340,7 @@ private slots:
 
 private:
     static QString resolveCanonicalOrAbsolutePath(const QString& filePath);
+    static bool isVirtualOrPlaygroundTab(const QWidget* w);
     static QString tabBaseTitleForWidget(const QWidget* w);
     int findTabIndexForPath(const QTabWidget* tabWidget, const QString& canonicalPath) const;
     void syncPrimaryOpenFilesMap();

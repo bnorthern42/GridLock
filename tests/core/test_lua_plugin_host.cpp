@@ -474,6 +474,58 @@ class TestLuaPluginHost : public QObject {
     mgr.unloadAll();
     QVERIFY(uiReg->panelIds().isEmpty());
   }
+
+  void testLuaCanvasDrawFieldAliasesTypeX0Y0X1Y1RgbaAndFilled() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QByteArray initLua =
+        "local pid = gl.ui.create_canvas('Alias Canvas', 'popup')\n"
+        "assert(gl.ui.canvas_draw(pid, {\n"
+        "  { type = 'rect', x0 = 20, y0 = 30, x1 = 120, y1 = 80, rgba = 0x50FA7BFF, filled = true },\n"
+        "  { op = 'text', x0 = 25, y0 = 50, text = 'RSP', rgba = 0xF8F8F2FF },\n"
+        "  { type = 'line', x0 = 10, y0 = 15, x1 = 90, y1 = 75, rgba = 0x8BE9FDFF },\n"
+        "}))\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+
+    auto* uiReg = mgr.hostBridge()->uiRegistry();
+    QVERIFY(!uiReg->panelIds().isEmpty());
+    const auto snap = uiReg->canvasSnapshot(uiReg->panelIds().first());
+    QVERIFY(snap.has_value());
+    QCOMPARE(snap->drawCommands.size(), 3);
+
+    const auto& rectCmd = snap->drawCommands.at(0);
+    QCOMPARE(rectCmd.op, static_cast<gridlock_draw_op_t>(GRIDLOCK_DRAW_RECT));
+    QCOMPARE(rectCmd.x, 20.0f);
+    QCOMPARE(rectCmd.y, 30.0f);
+    QCOMPARE(rectCmd.w, 100.0f);
+    QCOMPARE(rectCmd.h, 50.0f);
+    QCOMPARE(rectCmd.rgbaFill, 0x50FA7BFFu);
+
+    const auto& textCmd = snap->drawCommands.at(1);
+    QCOMPARE(textCmd.op, static_cast<gridlock_draw_op_t>(GRIDLOCK_DRAW_TEXT));
+    QCOMPARE(textCmd.x, 25.0f);
+    QCOMPARE(textCmd.y, 50.0f);
+    QCOMPARE(textCmd.rgbaStroke, 0xF8F8F2FFu);
+
+    const auto& lineCmd = snap->drawCommands.at(2);
+    QCOMPARE(lineCmd.op, static_cast<gridlock_draw_op_t>(GRIDLOCK_DRAW_LINE));
+    QCOMPARE(lineCmd.x, 10.0f);
+    QCOMPARE(lineCmd.y, 15.0f);
+    QCOMPARE(lineCmd.w, 90.0f);
+    QCOMPARE(lineCmd.h, 75.0f);
+    mgr.unloadAll();
+  }
 };
 
 QTEST_GUILESS_MAIN(TestLuaPluginHost)

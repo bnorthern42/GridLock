@@ -201,7 +201,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     const QString tabTitle = info.title.isEmpty() ? info.panelKey : info.title;
 
     if (info.dockArea == GRIDLOCK_PANEL_DOCK_POPUP) {
-      auto* dlg = new QDialog(this, Qt::Tool);
+      auto* dlg = new QDialog(
+          this, Qt::Window | Qt::Tool | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
       dlg->setObjectName(QStringLiteral("pluginFloatingPanel_") + info.panelKey);
       dlg->setWindowTitle(tabTitle);
       dlg->setModal(false);
@@ -214,6 +215,9 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       dlgLayout->setSpacing(0);
       panelWidget->setParent(dlg);
       dlgLayout->addWidget(panelWidget, 1);
+      connect(dlg, &QDialog::finished, this, [uiReg, panelId](int) {
+        if (uiReg) uiReg->destroyPanel(panelId);
+      });
       dlg->show();
       dlg->raise();
       state->floatingPanelDialogs.insert(panelId, dlg);
@@ -242,7 +246,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         if (w) w->setObjectName(QString());
         dlg->setObjectName(QString());
         dlg->hide();
-        dlg->setParent(nullptr);
+        dlg->close();
         dlg->deleteLater();
       }
       return;
@@ -395,6 +399,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::panelUpdated, this, mountOrUpdatePanel);
   connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::panelClosed, this,
           [removePanel](uint64_t panelId, const QString&) { removePanel(panelId); });
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::panelDestroyed, this, removePanel);
   connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::popupOpened, this, mountOrUpdatePopup);
   connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::popupClosed, this, removePopup);
   connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::statusSegmentUpdated, this, mountOrUpdateStatusSegment);

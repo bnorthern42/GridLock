@@ -46,6 +46,13 @@ lua_Integer optFieldInt(lua_State* L, int tableIdx, const char* key, lua_Integer
   return val;
 }
 
+bool optFieldBool(lua_State* L, int tableIdx, const char* key, bool fallback) {
+  lua_getfield(L, tableIdx, key);
+  bool val = lua_isnil(L, -1) ? fallback : (lua_toboolean(L, -1) != 0);
+  lua_pop(L, 1);
+  return val;
+}
+
 float optFieldFloat(lua_State* L, int tableIdx, const char* key, float fallback) {
   lua_getfield(L, tableIdx, key);
   float val = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : fallback;
@@ -107,6 +114,10 @@ GridLockPanelDockArea parseDockArea(const char* s) {
 
 gridlock_draw_op_t parseDrawOp(lua_State* L, int tableIdx) {
   lua_getfield(L, tableIdx, "op");
+  if (lua_isnil(L, -1)) {
+    lua_pop(L, 1);
+    lua_getfield(L, tableIdx, "type");
+  }
   gridlock_draw_op_t op = GRIDLOCK_DRAW_CLEAR;
   if (lua_isnumber(L, -1)) {
     op = static_cast<gridlock_draw_op_t>(lua_tointeger(L, -1));
@@ -200,17 +211,42 @@ int l_ui_canvas_draw(lua_State* L) {
     if (lua_istable(L, -1)) {
       const int idx = lua_gettop(L);
       c.op = parseDrawOp(L, idx);
-      c.x = hasField(L, idx, "x1") ? optFieldFloat(L, idx, "x1", 0.0f) : optFieldFloat(L, idx, "x", 0.0f);
-      c.y = hasField(L, idx, "y1") ? optFieldFloat(L, idx, "y1", 0.0f) : optFieldFloat(L, idx, "y", 0.0f);
-      c.w = hasField(L, idx, "x2") ? optFieldFloat(L, idx, "x2", 0.0f) : optFieldFloat(L, idx, "w", 0.0f);
-      c.h = hasField(L, idx, "y2") ? optFieldFloat(L, idx, "y2", 0.0f) : optFieldFloat(L, idx, "h", 0.0f);
+      const bool hasX0 = hasField(L, idx, "x0");
+      const bool hasY0 = hasField(L, idx, "y0");
+      c.x = hasX0 ? optFieldFloat(L, idx, "x0", 0.0f)
+                  : (hasField(L, idx, "x1") ? optFieldFloat(L, idx, "x1", 0.0f) : optFieldFloat(L, idx, "x", 0.0f));
+      c.y = hasY0 ? optFieldFloat(L, idx, "y0", 0.0f)
+                  : (hasField(L, idx, "y1") ? optFieldFloat(L, idx, "y1", 0.0f) : optFieldFloat(L, idx, "y", 0.0f));
+      if (hasField(L, idx, "w")) {
+        c.w = optFieldFloat(L, idx, "w", 0.0f);
+      } else if (hasField(L, idx, "x2")) {
+        c.w = optFieldFloat(L, idx, "x2", 0.0f);
+      } else if (hasX0 && hasField(L, idx, "x1")) {
+        const float x1Val = optFieldFloat(L, idx, "x1", 0.0f);
+        c.w = (c.op == GRIDLOCK_DRAW_RECT) ? (x1Val - c.x) : x1Val;
+      } else {
+        c.w = 0.0f;
+      }
+      if (hasField(L, idx, "h")) {
+        c.h = optFieldFloat(L, idx, "h", 0.0f);
+      } else if (hasField(L, idx, "y2")) {
+        c.h = optFieldFloat(L, idx, "y2", 0.0f);
+      } else if (hasY0 && hasField(L, idx, "y1")) {
+        const float y1Val = optFieldFloat(L, idx, "y1", 0.0f);
+        c.h = (c.op == GRIDLOCK_DRAW_RECT) ? (y1Val - c.y) : y1Val;
+      } else {
+        c.h = 0.0f;
+      }
       c.radius = hasField(L, idx, "r") ? optFieldFloat(L, idx, "r", 0.0f) : optFieldFloat(L, idx, "radius", 0.0f);
       c.stroke_width = optFieldFloat(L, idx, "width", optFieldFloat(L, idx, "stroke_width", 1.5f));
-      const uint32_t col = optFieldColor(L, idx, "color");
+      uint32_t col = optFieldColor(L, idx, "color");
+      if (col == 0u) col = optFieldColor(L, idx, "rgba");
       c.rgba_stroke = optFieldColor(L, idx, "stroke");
       if (c.rgba_stroke == 0u && c.op != GRIDLOCK_DRAW_CLEAR) c.rgba_stroke = col;
       c.rgba_fill = optFieldColor(L, idx, "fill");
-      if (c.rgba_fill == 0u && c.op == GRIDLOCK_DRAW_CLEAR) c.rgba_fill = col;
+      if (c.rgba_fill == 0u && (c.op == GRIDLOCK_DRAW_CLEAR || optFieldBool(L, idx, "filled", false))) {
+        c.rgba_fill = (col != 0u) ? col : c.rgba_stroke;
+      }
       c.font_pt = optFieldFloat(L, idx, "font_pt", 9.0f);
       c.text_utf8 = optFieldString(L, idx, "text", textStorage[i]);
 

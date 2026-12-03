@@ -16,6 +16,25 @@
 
 namespace gridlock::ui {
 
+bool EditorTabManager::isVirtualOrPlaygroundTab(const QWidget* w) {
+    if (!w) return false;
+    const QString p = w->property("absolutePath").toString();
+    return w->property("isPlaygroundTab").toBool() ||
+           w->property("isVirtualPluginBuffer").toBool() ||
+           p.startsWith(QStringLiteral("playground://")) ||
+           p.startsWith(QStringLiteral("gridlock://"));
+}
+
+bool EditorTabManager::hasModifiedDiskTabs() const {
+    for (const QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
+        if (!tabs) continue;
+        for (int i = 0; i < tabs->count(); ++i) {
+            if (isPaneTabModified(tabs, i) && !isVirtualOrPlaygroundTab(tabs->widget(i))) return true;
+        }
+    }
+    return false;
+}
+
 SourceCodeView* EditorTabManager::viewForBufferId(uint64_t bufferId) const {
     if (bufferId == 0u) return nullptr;
     for (SourceCodeView* sv : openViews()) {
