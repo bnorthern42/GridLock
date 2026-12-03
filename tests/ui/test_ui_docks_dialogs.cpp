@@ -9,6 +9,7 @@
 #include <cstring>
 #include <QApplication>
 #include <QCheckBox>
+#include <QCompleter>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
@@ -370,4 +371,51 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
         QVERIFY(!mw.sourceCodeView()->breakpoints().isEmpty());
         mw.hide();
     }
+}
+
+void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
+    gridlock::ui::StructLayoutDialog dlg;
+    dlg.show();
+    QApplication::processEvents();
+
+    // 1. Standard window chrome (never frameless) with title bar and close button hint.
+    const Qt::WindowFlags flags = dlg.windowFlags();
+    QVERIFY(!(flags & Qt::FramelessWindowHint));
+    QVERIFY(flags & Qt::WindowTitleHint);
+    QVERIFY(flags & Qt::WindowCloseButtonHint);
+    QVERIFY(!dlg.windowTitle().trimmed().isEmpty());
+
+    // 2. Explicit visible clickable Close button (#structLayoutCloseBtn).
+    auto* closeBtn = dlg.findChild<QPushButton*>(QStringLiteral("structLayoutCloseBtn"));
+    QVERIFY2(closeBtn != nullptr, "StructLayoutDialog must expose #structLayoutCloseBtn");
+    QVERIFY(closeBtn->isVisible());
+
+    // 3. Case-insensitive QCompleter type autocomplete on the Struct / Class input.
+    auto* nameEdit = dlg.findChild<QLineEdit*>(QStringLiteral("structLayoutNameEdit"));
+    QVERIFY(nameEdit != nullptr);
+    dlg.setAvailableTypes({QStringLiteral("DeeplyNested"), QStringLiteral("Particle"),
+                           QStringLiteral("HaloExchangeBuffer"), QStringLiteral("GridCell"),
+                           QStringLiteral("Particle")});
+    QCompleter* comp = nameEdit->completer();
+    QVERIFY2(comp != nullptr, "Struct / Class QLineEdit must attach a QCompleter");
+    QCOMPARE(comp->caseSensitivity(), Qt::CaseInsensitive);
+    QCOMPARE(comp->filterMode(), Qt::MatchContains);
+
+    comp->setCompletionPrefix(QStringLiteral("deep"));
+    QCOMPARE(comp->completionCount(), 1);
+    QCOMPARE(comp->currentCompletion(), QStringLiteral("DeeplyNested"));
+
+    comp->setCompletionPrefix(QStringLiteral("Part"));
+    QCOMPARE(comp->completionCount(), 1);
+    QCOMPARE(comp->currentCompletion(), QStringLiteral("Particle"));
+
+    // Selecting a completion populates the input cleanly.
+    QMetaObject::invokeMethod(comp, "activated", Q_ARG(QString, QStringLiteral("HaloExchangeBuffer")));
+    QApplication::processEvents();
+    QCOMPARE(nameEdit->text(), QStringLiteral("HaloExchangeBuffer"));
+
+    // Clicking Close dismisses the dialog cleanly.
+    QTest::mouseClick(closeBtn, Qt::LeftButton);
+    QApplication::processEvents();
+    QVERIFY(!dlg.isVisible());
 }

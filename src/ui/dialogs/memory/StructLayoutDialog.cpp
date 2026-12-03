@@ -5,13 +5,16 @@
 
 #include "StructLayoutDialog.hpp"
 
+#include <QAbstractItemView>
 #include <QColor>
+#include <QCompleter>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStringListModel>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
@@ -23,7 +26,10 @@ namespace gridlock::ui {
 StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     : QDialog(parent) {
     setObjectName(QStringLiteral("StructLayoutDialog"));
-    setWindowTitle(tr("Struct Layout & 64-Byte Cache-Line Inspector"));
+    setWindowFlags((windowFlags() | Qt::Dialog | Qt::WindowTitleHint |
+                    Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint) &
+                   ~Qt::FramelessWindowHint);
+    setWindowTitle(tr("Struct & Cache-Line Layout Inspector"));
     resize(880, 620);
 
     auto* root = new QVBoxLayout(this);
@@ -35,7 +41,13 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     topBar->addWidget(new QLabel(tr("Struct / Class:"), this));
     m_structNameEdit = new QLineEdit(this);
     m_structNameEdit->setObjectName(QStringLiteral("structLayoutNameEdit"));
-    m_structNameEdit->setPlaceholderText(tr("Enter C/C++ struct name (e.g. Particle, GridCell)..."));
+    m_structNameEdit->setPlaceholderText(tr("Type struct or class name (e.g. Particle)..."));
+    m_typeModel = new QStringListModel(this);
+    m_typeCompleter = new QCompleter(m_typeModel, this);
+    m_typeCompleter->setCaseSensitivity(Qt::CaseInsensitive);
+    m_typeCompleter->setFilterMode(Qt::MatchContains);
+    m_typeCompleter->setCompletionMode(QCompleter::PopupCompletion);
+    m_structNameEdit->setCompleter(m_typeCompleter);
     topBar->addWidget(m_structNameEdit, 1);
 
     m_inspectBtn = new QPushButton(tr("Inspect"), this);
@@ -72,12 +84,24 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     m_packedPreview->setMaximumHeight(165);
     root->addWidget(m_packedPreview, 1);
 
+    auto* footerBar = new QHBoxLayout();
+    footerBar->addStretch(1);
+    m_closeBtn = new QPushButton(tr("Close"), this);
+    m_closeBtn->setObjectName(QStringLiteral("structLayoutCloseBtn"));
+    connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::reject);
+    footerBar->addWidget(m_closeBtn);
+    root->addLayout(footerBar);
+
     auto runInspect = [this]() {
         const QString name = m_structNameEdit ? m_structNameEdit->text().trimmed() : QString();
         if (!name.isEmpty()) (void)inspectStruct(name);
     };
     connect(m_inspectBtn, &QPushButton::clicked, this, runInspect);
     connect(m_structNameEdit, &QLineEdit::returnPressed, this, runInspect);
+    connect(m_typeCompleter, qOverload<const QString&>(&QCompleter::activated), this, [this](const QString& chosen) {
+        if (m_structNameEdit) m_structNameEdit->setText(chosen);
+        if (!chosen.trimmed().isEmpty()) (void)inspectStruct(chosen.trimmed());
+    });
 
     connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
             this, [this](bool) { reloadStyle(); });
@@ -208,14 +232,38 @@ bool StructLayoutDialog::inspectStruct(const QString& structName, const QString&
     return rep.isValid();
 }
 
+void StructLayoutDialog::setAvailableTypes(const QStringList& types) {
+    if (!m_typeModel) return;
+    QStringList deduped;
+    deduped.reserve(types.size());
+    for (const QString& raw : types) {
+        const QString t = raw.trimmed();
+        if (!t.isEmpty() && !deduped.contains(t)) deduped.append(t);
+    }
+    deduped.sort(Qt::CaseInsensitive);
+    m_typeModel->setStringList(deduped);
+}
+
 void StructLayoutDialog::reloadStyle() {
     const auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QFont codeF = gridlock::core::ThemeManager::codeFont();
+    const double codePt = (codeF.pointSizeF() > 0.0) ? codeF.pointSizeF() : 9.5;
     setStyleSheet(QStringLiteral(
         "QDialog#StructLayoutDialog { background-color: %1; color: %2; }"
-        "QLabel#structLayoutSummaryLabel { color: %2; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 4px 6px; background: %3; border: 1px solid %4; border-radius: 3px; }"
-        "QPlainTextEdit#structLayoutPackedPreview { background-color: %1; color: %2; border: 1px solid %4; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }")
-                      .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex));
+        "QLabel#structLayoutSummaryLabel { color: %2; font-family: '%5'; font-size: %6pt; padding: 4px 6px; background: %3; border: 1px solid %4; border-radius: 3px; }"
+        "QPlainTextEdit#structLayoutPackedPreview { background-color: %1; color: %2; border: 1px solid %4; font-family: '%5'; font-size: %6pt; }")
+                      .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, codeF.family())
+                      .arg(codePt, 0, 'f', 1));
+    if (m_typeCompleter && m_typeCompleter->popup()) {
+        m_typeCompleter->popup()->setFont(codeF);
+        m_typeCompleter->popup()->setStyleSheet(QStringLiteral(
+            "QAbstractItemView { background-color: %1; color: %2; border: 1px solid %3;"
+            "  selection-background-color: %4; selection-color: %5; font-family: '%6'; font-size: %7pt; }")
+                                                    .arg(pal.surfaceHex, pal.textHex, pal.borderHex,
+                                                         pal.selectionBgHex, pal.selectionTextHex, codeF.family())
+                                                    .arg(codePt, 0, 'f', 1));
+    }
     if (m_report.isValid()) displayReport(m_report);
 }
 

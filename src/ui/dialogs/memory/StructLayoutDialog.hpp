@@ -9,13 +9,16 @@
 
 #include <QDialog>
 #include <QString>
+#include <QStringList>
 
 #include "../../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 
+class QCompleter;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QStringListModel;
 class QTableWidget;
 
 namespace gridlock::ui {
@@ -34,6 +37,9 @@ public:
     /** @brief Sets callback returning the active ELF binary path for `Inspect` queries. */
     void setBinaryPathProvider(BinaryPathProvider provider) { m_binaryProvider = std::move(provider); }
 
+    /** @brief Populates case-insensitive type autocomplete suggestions on the Struct / Class input. */
+    void setAvailableTypes(const QStringList& types);
+
     /** @brief Populates the inspector table and packed preview directly from a computed report. */
     void displayReport(const gridlock::core::hpc::StructLayoutReport& report);
 
@@ -48,7 +54,10 @@ public:
 
 private:
     QLineEdit* m_structNameEdit = nullptr;
+    QCompleter* m_typeCompleter = nullptr;
+    QStringListModel* m_typeModel = nullptr;
     QPushButton* m_inspectBtn = nullptr;
+    QPushButton* m_closeBtn = nullptr;
     QLabel* m_summaryLabel = nullptr;
     QTableWidget* m_table = nullptr;
     QPlainTextEdit* m_packedPreview = nullptr;

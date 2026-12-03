@@ -186,6 +186,9 @@ private slots:
 
     /** @brief Verifies MPI_Finalize wait-state FINALIZING badges in ServerRackView and MpiDiagnosticsWidget without false deadlock alerts. */
     void testMpiFinalizeBadgeAndDiagnosticsTable();
+
+    /** @brief Verifies StructLayoutDialog standard window chrome, clickable Close button, and case-insensitive QCompleter type autocomplete. */
+    void testStructLayoutDialogChromeCloseAndAutocomplete();
 };
 
 namespace gridlock::tests {

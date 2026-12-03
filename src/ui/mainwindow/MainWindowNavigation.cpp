@@ -40,6 +40,7 @@
 #include "../dialogs/calculator/ProgrammerCalculatorDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/memory/StructLayoutDialog.hpp"
+#include "../../core/utils/SearchEverywhereEngine.hpp"
 #include "../dialogs/project/UiShowcaseDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
@@ -250,6 +251,22 @@ void MainWindow::openStructLayoutInspector(const QString& initialStruct) {
         });
     }
     m_structLayoutDialog->reloadStyle();
+    QStringList availableTypes;
+    if (!m_activeWorkspaceDir.isEmpty()) {
+        gridlock::core::utils::SearchEverywhereEngine symEngine;
+        auto* sv = m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr;
+        const QString activeFile = sv ? sv->currentFile() : QString();
+        const QString activeText = sv ? sv->toPlainText() : QString();
+        const auto syms = symEngine.collectSymbols(m_activeWorkspaceDir, activeFile, activeText);
+        for (const auto& sym : syms) {
+            if (sym.kind == QLatin1String("struct") || sym.kind == QLatin1String("class") ||
+                sym.kind == QLatin1String("union")) {
+                availableTypes.append(sym.name);
+            }
+        }
+    }
+    if (!initialStruct.trimmed().isEmpty()) availableTypes.append(initialStruct.trimmed());
+    m_structLayoutDialog->setAvailableTypes(availableTypes);
     if (!initialStruct.trimmed().isEmpty()) {
         (void)m_structLayoutDialog->inspectStruct(initialStruct.trimmed());
     }
