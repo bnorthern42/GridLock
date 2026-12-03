@@ -299,6 +299,16 @@ class TestPluginPlaygroundUi : public QObject {
              "Floating canvas must use non-modal Qt::Tool window, never Qt::Popup");
     QVERIFY(floatDlg->windowFlags() & Qt::Tool);
     QVERIFY(floatDlg->windowFlags() & Qt::WindowCloseButtonHint);
+    auto* hdrBar = floatDlg->findChild<QWidget*>(QStringLiteral("floatingPanelHeaderBar"));
+    auto* closeBtn = floatDlg->findChild<QToolButton*>(QStringLiteral("floatingPanelCloseButton"));
+    QVERIFY(hdrBar != nullptr && closeBtn != nullptr);
+    QVERIFY2(closeBtn->geometry().right() <= hdrBar->rect().right() - 8,
+             qPrintable(QStringLiteral("closeBtn right=%1 too close to hdrBar right=%2")
+                            .arg(closeBtn->geometry().right()).arg(hdrBar->rect().right())));
+    QVERIFY2(closeBtn->width() >= 22 && closeBtn->height() >= 22,
+             qPrintable(QStringLiteral("closeBtn size %1x%2 too small").arg(closeBtn->width()).arg(closeBtn->height())));
+    QVERIFY2(closeBtn->styleSheet().contains(QStringLiteral("padding: 0px")),
+             "floatingPanelCloseButton must use padding: 0px so the close glyph is never clipped");
 
     // Build must still succeed for inspection_demo.cpp even while modified playground tab + floating canvas are open!
     QVERIFY2(mw.buildTargetWorkflow(),

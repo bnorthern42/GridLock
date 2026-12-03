@@ -255,10 +255,11 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
           QStringLiteral("QWidget#floatingPanelHeaderBar { background-color: %1; border-bottom: 1px solid %2; }")
               .arg(pal.hoverHex, pal.borderHex));
       auto* hdrLayout = new QHBoxLayout(hdrBar);
-      hdrLayout->setContentsMargins(10, 4, 6, 4);
-      hdrLayout->setSpacing(6);
+      hdrLayout->setContentsMargins(10, 4, 10, 4);
+      hdrLayout->setSpacing(8);
       auto* hdrTitle = new QLabel(tabTitle, hdrBar);
       hdrTitle->setObjectName(QStringLiteral("floatingPanelTitleLabel"));
+      hdrTitle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
       hdrTitle->setStyleSheet(
           QStringLiteral("color: %1; font-size: 9pt; font-weight: 600; background: transparent;").arg(pal.textHex));
       hdrLayout->addWidget(hdrTitle, 1);
@@ -267,9 +268,10 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       closeBtn->setText(QStringLiteral("\u00D7"));
       closeBtn->setToolTip(tr("Close"));
       closeBtn->setAutoRaise(true);
+      closeBtn->setFixedSize(24, 24);
       closeBtn->setCursor(Qt::PointingHandCursor);
       closeBtn->setStyleSheet(
-          QStringLiteral("QToolButton { color: %1; font-size: 11pt; font-weight: 700; padding: 1px 6px; border: none; }"
+          QStringLiteral("QToolButton { color: %1; font-size: 11pt; font-weight: 700; padding: 0px; margin: 0px; border: none; }"
                          "QToolButton:hover { color: %2; background-color: %3; border-radius: 3px; }")
               .arg(pal.mutedTextHex, pal.textHex, pal.borderHex));
       connect(closeBtn, &QToolButton::clicked, dlg, &QDialog::reject);
