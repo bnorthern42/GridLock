@@ -178,6 +178,9 @@ private slots:
     /** @brief Verifies simultaneous Source+Disassembly split coexistence, split-aware orientation adaptation, and file-aware bidirectional sync. */
     void testSimultaneousSourceAndDisassemblySplitSync();
 
+    /** @brief Verifies DEBUG perspective opens side-by-side Source+Assembly split around paused PC and SOURCE collapses it cleanly. */
+    void testDebugPerspectiveRestoresSourceAndAssemblySplit();
+
     /** @brief Verifies end-to-end Reconfigure Build Directory (Meson/CMake initial + reconfigure + fallback diagnostic) and natural QStyle #MainToolbar sizing. */
     void testReconfigureBuildDirectoryAndNaturalToolbarSizing();
 
