@@ -485,15 +485,53 @@ void BuildDiagnosticsDockWidget::reloadStyle() {
   const QString codeStack = core::ThemeManager::codeFontCssStack();
   const QString uiPtStr = QString::number(core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
   const QString codePtStr = QString::number(core::ThemeManager::codeFont().pointSizeF(), 'g', 4);
+  const QString accentHoverHex =
+      pal.isDark ? QColor(pal.accentHex).lighter(112).name() : QColor(pal.accentHex).darker(112).name();
+  const QString errOnHex = pal.contrastTextFor(pal.errorHex);
+  const QString errHoverHex =
+      pal.isDark ? QColor(pal.errorHex).lighter(112).name() : QColor(pal.errorHex).darker(112).name();
+  const QString warnOnHex = pal.contrastTextFor(pal.warningHex);
+  const QString warnHoverHex =
+      pal.isDark ? QColor(pal.warningHex).lighter(110).name() : QColor(pal.warningHex).darker(112).name();
   if (m_rawLogView) m_rawLogView->setFont(core::ThemeManager::codeFont());
-  setStyleSheet(QStringLiteral(
-                    "QWidget#BuildDiagnosticsDock { background: %1; color: %2; font-family: %5; font-size: %7pt; }"
-                    " QTableWidget#buildDiagnosticsTable { background: %1; color: %2; border: 1px solid %3; gridline-color: %3; font-family: %5; font-size: %7pt; }"
-                    " QHeaderView::section { background: %4; color: %2; border: 1px solid %3; padding: 3px 6px; font-family: %5; font-size: %7pt; font-weight: 600; }"
-                    " QPlainTextEdit#buildRawLogView { background: %1; color: %2; border: 1px solid %3; font-family: %6; font-size: %8pt; }"
-                    " QSplitter#buildContentSplitter::handle { background: %3; }"
-                    " QSplitter#buildContentSplitter::handle:hover { background: %9; }")
-                    .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, codeStack, uiPtStr, codePtStr, pal.accentHex));
+  const QString btnQss =
+      QStringLiteral(
+          " QWidget#BuildDiagnosticsDock QPushButton {"
+          " background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px;"
+          " padding: 2px 9px; font-family: %4; font-size: %5pt; font-weight: 500; text-transform: none; }"
+          " QWidget#BuildDiagnosticsDock QPushButton:hover { background-color: %6; border-color: %7; }"
+          " QWidget#BuildDiagnosticsDock QPushButton:disabled { background-color: %8; color: %9; border-color: %3; }"
+          " QWidget#BuildDiagnosticsDock QPushButton[checkable=\"true\"]:checked,"
+          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterAllBtn:checked,"
+          " QWidget#BuildDiagnosticsDock QPushButton#buildToggleRawLogBtn:checked {"
+          " background-color: %7; color: %10; border: 1px solid %7; font-weight: 700; }"
+          " QWidget#BuildDiagnosticsDock QPushButton[checkable=\"true\"]:checked:hover,"
+          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterAllBtn:checked:hover,"
+          " QWidget#BuildDiagnosticsDock QPushButton#buildToggleRawLogBtn:checked:hover {"
+          " background-color: %11; color: %10; border: 1px solid %11; font-weight: 700; }")
+          .arg(pal.surfaceHex, pal.textHex, pal.borderHex, uiStack, uiPtStr, pal.hoverHex,
+               pal.accentHex, pal.disabledBgHex, pal.disabledTextHex, pal.accentTextHex, accentHoverHex);
+  const QString sevBtnQss =
+      QStringLiteral(
+          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterErrorsBtn:checked {"
+          " background-color: %1; color: %2; border: 1px solid %1; font-weight: 700; }"
+          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterErrorsBtn:checked:hover {"
+          " background-color: %3; color: %2; border: 1px solid %3; font-weight: 700; }"
+          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterWarningsBtn:checked {"
+          " background-color: %4; color: %5; border: 1px solid %4; font-weight: 700; }"
+          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterWarningsBtn:checked:hover {"
+          " background-color: %6; color: %5; border: 1px solid %6; font-weight: 700; }")
+          .arg(pal.errorHex, errOnHex, errHoverHex, pal.warningHex, warnOnHex, warnHoverHex);
+  setStyleSheet(
+      QStringLiteral(
+          "QWidget#BuildDiagnosticsDock { background: %1; color: %2; font-family: %5; font-size: %7pt; }"
+          " QTableWidget#buildDiagnosticsTable { background: %1; color: %2; border: 1px solid %3; gridline-color: %3; font-family: %5; font-size: %7pt; }"
+          " QHeaderView::section { background: %4; color: %2; border: 1px solid %3; padding: 3px 6px; font-family: %5; font-size: %7pt; font-weight: 600; }"
+          " QPlainTextEdit#buildRawLogView { background: %1; color: %2; border: 1px solid %3; font-family: %6; font-size: %8pt; }"
+          " QSplitter#buildContentSplitter::handle { background: %3; }"
+          " QSplitter#buildContentSplitter::handle:hover { background: %9; }")
+          .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, codeStack, uiPtStr, codePtStr, pal.accentHex) +
+      btnQss + sevBtnQss);
 }
 
 }  // namespace gridlock::ui

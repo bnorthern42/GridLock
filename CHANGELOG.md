@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Feature-Focused UI Testing Policy**: Codified a strict UI testing scope policy in `agent.md`, `AGENTS.md`, and `tests/ui/README.md` requiring tests to focus on substantive features, multi-component workflows, and crash/data-loss/security regressions rather than trivial version-string, static-label, or cosmetic micro-UI checks.
 
 ### Fixed
+- **Active `:checked` Visual States on Build Diagnostics Filter & Raw Log Toggles**: Added explicit theme-aware `:checked` and `:checked:hover` QSS rules in `BuildDiagnosticsDockWidget::reloadStyle()` (semantic error/warning accents on `#buildFilterErrorsBtn` / `#buildFilterWarningsBtn` and primary workspace accent fills on `#buildFilterAllBtn` / `#buildToggleRawLogBtn` via `ThemeManager::activePalette()`) and aligned `:checked:hover` feedback on `FindInFilesDockWidget` and `InlineFindBar` filter pills so active toggles remain unmistakable across dark and light themes.
 - **Single Build Destination (Zero Terminal Hijacking)**: Routed 100% of project builds, rebuilds, cleans, reconfigures, single-file MPI compiles, and pre-launch (`Run` / `Debug`) compilations exclusively through `BuildDiagnosticsDockWidget` inside `#BottomConsoleTabs`, leaving `Terminal` strictly as an interactive user shell and keeping the `Build` tab focused with parsed diagnostics and editor squiggles when a pre-run compile fails while transitioning automatically into `Program Output` / debugger on success.
 
 ### Performance

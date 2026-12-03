@@ -346,6 +346,8 @@ void FindInFilesDockWidget::reloadStyle() {
     }
   }
 
+  const QString accentHoverHex =
+      pal.isDark ? QColor(pal.accentHex).lighter(112).name() : QColor(pal.accentHex).darker(112).name();
   const QString qss = QStringLiteral(
       "QWidget#FindInFilesDock { background-color: %1; color: %2; font-family: %8; font-size: %9pt; }"
       "QWidget#FindInFilesDock QLineEdit { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %9pt; }"
@@ -353,8 +355,11 @@ void FindInFilesDockWidget::reloadStyle() {
       "QWidget#FindInFilesDock QPushButton:hover { background-color: %7; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"] {"
       "  background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %10pt; font-weight: 600; text-transform: none; }"
+      "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:hover { background-color: %7; border-color: %5; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:checked {"
-      "  background-color: %5; color: %6; border-color: %5; }"
+      "  background-color: %5; color: %6; border: 1px solid %5; font-weight: 700; }"
+      "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:checked:hover {"
+      "  background-color: %13; color: %6; border: 1px solid %13; font-weight: 700; }"
       "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree {"
       "  background-color: %1; alternate-background-color: %11; color: %2; border: 1px solid %4; font-family: %8; font-size: %9pt; }"
       "QWidget#FindInFilesDock QLabel#findInFilesStatusLabel { color: %12; font-family: %8; font-size: %10pt; }")
@@ -362,7 +367,7 @@ void FindInFilesDockWidget::reloadStyle() {
                                pal.accentHex, pal.accentTextHex, pal.hoverHex, uiStack)
                           .arg(uiPt, 0, 'f', 1)
                           .arg(pillPt, 0, 'f', 1)
-                          .arg(pal.altRowHex, pal.mutedTextHex);
+                          .arg(pal.altRowHex, pal.mutedTextHex, accentHoverHex);
   if (styleSheet() != qss) {
     setStyleSheet(qss);
   }

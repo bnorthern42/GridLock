@@ -406,19 +406,24 @@ void InlineFindBar::updatePositionAndStyle() {
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
     const qreal uiPt = std::max(8.5, uiF.pointSizeF() - 1.0);
 
+    const QString accentHoverHex =
+        pal.isDark ? QColor(pal.accentHex).lighter(112).name() : QColor(pal.accentHex).darker(112).name();
     setStyleSheet(QStringLiteral(
         "QWidget#InlineFindBar { background-color: %1; border: 1px solid %4; border-radius: 4px; font-family: %8; }"
         "QWidget#InlineFindBar QLineEdit { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: %9pt; font-family: %8; }"
         "QWidget#InlineFindBar QPushButton { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: %9pt; font-family: %8; text-transform: none; }"
         "QWidget#InlineFindBar QToolButton[gl_search_filter_pill=\"true\"], QWidget#InlineFindBar QToolButton#inlineFindToggleReplaceBtn {"
         "  background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 5px; font-size: %9pt; font-weight: 600; font-family: %8; text-transform: none; }"
-        "QWidget#InlineFindBar QToolButton[gl_search_filter_pill=\"true\"]:checked, QWidget#InlineFindBar QToolButton#inlineFindToggleReplaceBtn:checked {"
-        "  background-color: %5; color: %6; border-color: %5; }"
         "QWidget#InlineFindBar QToolButton:hover, QWidget#InlineFindBar QPushButton:hover { background-color: %7; }"
+        "QWidget#InlineFindBar QToolButton[gl_search_filter_pill=\"true\"]:checked, QWidget#InlineFindBar QToolButton#inlineFindToggleReplaceBtn:checked {"
+        "  background-color: %5; color: %6; border: 1px solid %5; font-weight: 700; }"
+        "QWidget#InlineFindBar QToolButton[gl_search_filter_pill=\"true\"]:checked:hover, QWidget#InlineFindBar QToolButton#inlineFindToggleReplaceBtn:checked:hover {"
+        "  background-color: %10; color: %6; border: 1px solid %10; font-weight: 700; }"
         "QWidget#InlineFindBar QLabel, QWidget#InlineFindBar QCheckBox { color: %3; font-size: %9pt; font-family: %8; background: transparent; border: none; }")
                       .arg(pal.headerHex, pal.inputHex, pal.textHex, pal.borderHex,
                            pal.accentHex, pal.accentTextHex, pal.hoverHex, uiStack)
-                      .arg(uiPt, 0, 'f', 1));
+                      .arg(uiPt, 0, 'f', 1)
+                      .arg(accentHoverHex));
 
     const int sbW = (m_editor->verticalScrollBar() && m_editor->verticalScrollBar()->isVisible())
                         ? m_editor->verticalScrollBar()->width()

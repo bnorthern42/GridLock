@@ -135,13 +135,26 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
   QVERIFY(sv);
   QVERIFY(!sv->diagnostics().isEmpty());
 
-  // Filtering by Errors / All / text updates visible row count cleanly.
+  // Filtering by Errors / All / text updates visible row count and mutually exclusive checked state cleanly.
+  const QString dockQss = buildDock->styleSheet();
+  const auto activePal = gridlock::core::ThemeManager::activePalette();
+  QVERIFY2(dockQss.contains(QStringLiteral(":checked")) &&
+               dockQss.contains(QStringLiteral("background-color")) &&
+               dockQss.contains(QStringLiteral("border")) &&
+               dockQss.contains(activePal.accentHex, Qt::CaseInsensitive),
+           "BuildDiagnosticsDockWidget::styleSheet() must explicitly style :checked toggle buttons with ThemeManager::activePalette() background-color and border");
+
   errFilterBtn->click();
   QApplication::processEvents();
+  QVERIFY(errFilterBtn->isChecked());
+  QVERIFY(!warnFilterBtn->isChecked());
+  QVERIFY(!allFilterBtn->isChecked());
   const int errRows = diagTable->rowCount();
   QVERIFY(errRows >= 1 && errRows == buildDock->errorCount());
   allFilterBtn->click();
   QApplication::processEvents();
+  QVERIFY(allFilterBtn->isChecked());
+  QVERIFY(!errFilterBtn->isChecked());
   QVERIFY(diagTable->rowCount() >= errRows);
 
   // Activating a diagnostic row jumps the editor cursor to the diagnostic's line.
