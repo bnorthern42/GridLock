@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QStringDecoder>
 
@@ -203,26 +204,47 @@ SafeFileWriteResult SafeFileLoader::writeAtomicChecked(const QString& filePath,
     return res;
   }
 
-  // Reject overwriting special files or circular symlinks.
+  // Reject overwriting special files, circular symlinks, or read-only targets (even as root in CI).
   const QByteArray nativePath = QFile::encodeName(filePath);
   struct stat lst {};
   if (::lstat(nativePath.constData(), &lst) == 0) {
     struct stat st = lst;
+    bool targetExists = true;
     if (S_ISLNK(lst.st_mode)) {
-      if (::stat(nativePath.constData(), &st) != 0 && errno != ENOENT) {
-        res.status = SafeFileStatus::SpecialOrUnreadableFile;
-        res.errorMessage = QString::fromLocal8Bit(std::strerror(errno));
-        return res;
+      if (::stat(nativePath.constData(), &st) != 0) {
+        if (errno != ENOENT) {
+          res.status = SafeFileStatus::SpecialOrUnreadableFile;
+          res.errorMessage = QString::fromLocal8Bit(std::strerror(errno));
+          return res;
+        }
+        targetExists = false;
       }
     }
-    if (!S_ISLNK(lst.st_mode) && !S_ISREG(st.st_mode)) {
+    if (targetExists && !S_ISREG(st.st_mode)) {
       res.status = SafeFileStatus::SpecialOrUnreadableFile;
       res.errorMessage = QStringLiteral("Refused to write to %1.").arg(describeSpecialMode(st.st_mode));
+      return res;
+    }
+    if (targetExists &&
+        ((st.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) == 0 || !QFileInfo(filePath).isWritable())) {
+      res.status = SafeFileStatus::WriteError;
+      res.errorMessage = QStringLiteral("Target file is read-only.");
       return res;
     }
   } else if (errno == ELOOP) {
     res.status = SafeFileStatus::SpecialOrUnreadableFile;
     res.errorMessage = QStringLiteral("Circular symbolic link detected (ELOOP).");
+    return res;
+  }
+
+  const QString parentDir = QFileInfo(filePath).absolutePath();
+  const QFileInfo parentInfo(parentDir);
+  struct stat pst {};
+  const bool parentStatOk = (::stat(QFile::encodeName(parentDir).constData(), &pst) == 0);
+  if (!parentInfo.exists() || !parentInfo.isDir() || !parentInfo.isWritable() ||
+      (parentStatOk && (pst.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) == 0)) {
+    res.status = SafeFileStatus::WriteError;
+    res.errorMessage = QStringLiteral("Parent directory does not exist or is not writable.");
     return res;
   }
 

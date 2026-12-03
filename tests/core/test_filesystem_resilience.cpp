@@ -148,7 +148,7 @@ private slots:
         QVERIFY(preview.valid);
         QCOMPARE(preview.totalMatchCount, 0);
 
-        // 2. Saving to a read-only (0444) file or simulated write failure (ENOSPC) preserves original bytes atomically.
+        // 2. Saving to a read-only (0444) file (even inside a writable directory or as root in CI) preserves original bytes.
         const QString roPath = tmpDir.filePath(QStringLiteral("readonly.cpp"));
         const QByteArray roOriginal("int immutable = 42;\n");
         {
@@ -158,7 +158,14 @@ private slots:
             f.close();
             QVERIFY(::chmod(QFile::encodeName(roPath).constData(), 0444) == 0);
         }
-        // Make parent directory read-only too so QSaveFile cannot create/rename temp file even for owner.
+        const auto roFileRes = SafeFileLoader::writeTextAtomicChecked(roPath, QStringLiteral("int clobbered = 7;\n"));
+        QCOMPARE(roFileRes.status, SafeFileStatus::WriteError);
+        {
+            QFile verify(roPath);
+            QVERIFY(verify.open(QIODevice::ReadOnly));
+            QCOMPARE(verify.readAll(), roOriginal);
+        }
+        // Writing into a read-only (0555) directory with a 0444 target must also return WriteError.
         const QString roSubDir = tmpDir.filePath(QStringLiteral("ro_dir"));
         QVERIFY(QDir().mkpath(roSubDir));
         const QString roDirFile = roSubDir + QStringLiteral("/locked.cpp");
@@ -172,6 +179,11 @@ private slots:
         }
         const auto roWriteRes = SafeFileLoader::writeTextAtomicChecked(roDirFile, QStringLiteral("int mutated = 99;\n"));
         QCOMPARE(roWriteRes.status, SafeFileStatus::WriteError);
+        if (::geteuid() != 0) {
+            const auto roNewInLockedDir = SafeFileLoader::writeTextAtomicChecked(
+                roSubDir + QStringLiteral("/new_file.cpp"), QStringLiteral("int blocked = 1;\n"));
+            QCOMPARE(roNewInLockedDir.status, SafeFileStatus::WriteError);
+        }
         QVERIFY(::chmod(QFile::encodeName(roSubDir).constData(), 0755) == 0);
         {
             QFile verify(roDirFile);
