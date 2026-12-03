@@ -768,4 +768,25 @@ void TestMainWindowUI::testVirtualBufferFocusKeymapConsumptionAndGroupedMenus() 
   QApplication::processEvents();
   QCOMPARE(kstate.menuCmdCount, 1);
   QCOMPARE(kstate.lastMenuCmd, QStringLiteral("gridgame.cmd_5"));
+
+  // Floating "popup" panel must be a top-level Qt::Tool window with title bar & close button chrome.
+  gridlock_panel_desc_t pdesc{};
+  pdesc.struct_size = sizeof(pdesc);
+  pdesc.panel_key_utf8 = "floating_tool_chrome_test";
+  pdesc.title_utf8 = "Floating Tool Chrome";
+  pdesc.kind = GRIDLOCK_PANEL_CANVAS;
+  pdesc.dock_area = GRIDLOCK_PANEL_DOCK_POPUP;
+  uint64_t floatPanelId = 0u;
+  QCOMPARE(api.ui->create_panel(api.host_ctx, &pdesc, &floatPanelId), GRIDLOCK_OK);
+  QApplication::processEvents();
+  auto* floatDlg = mw.findChild<QDialog*>(QStringLiteral("pluginFloatingPanel_floating_tool_chrome_test"));
+  QVERIFY2(floatDlg != nullptr, "Floating popup panel must create a QDialog host");
+  const Qt::WindowFlags fl = floatDlg->windowFlags();
+  QVERIFY2((fl & Qt::WindowType_Mask) == Qt::Tool, "Floating panel must use Qt::Tool window type");
+  QVERIFY2(fl.testFlag(Qt::WindowTitleHint), "Floating panel must have Qt::WindowTitleHint");
+  QVERIFY2(fl.testFlag(Qt::WindowCloseButtonHint), "Floating panel must have Qt::WindowCloseButtonHint");
+  QVERIFY2(!fl.testFlag(Qt::FramelessWindowHint), "Floating panel must not set Qt::FramelessWindowHint");
+  QVERIFY2((fl & Qt::WindowType_Mask) != Qt::Popup, "Floating panel must not use Qt::Popup");
+  QCOMPARE(api.ui->close_panel(api.host_ctx, floatPanelId), GRIDLOCK_OK);
+  QApplication::processEvents();
 }

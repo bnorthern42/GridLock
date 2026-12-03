@@ -526,6 +526,57 @@ class TestLuaPluginHost : public QObject {
     QCOMPARE(lineCmd.h, 75.0f);
     mgr.unloadAll();
   }
+
+  void testSendMiAsyncForwardsResultTableToLua() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid());
+    QVERIFY(wsDir.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    auto restoreEnv = qScopeGuard([&]() {
+      if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+    });
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QByteArray initLua =
+        "gl.dbg.send_mi_async(0, '-data-evaluate-expression \"(unsigned long long)$rsp\"', function(res)\n"
+        "  assert(type(res) == 'table', 'expected table result, got ' .. type(res))\n"
+        "  assert(res.ok == true, 'expected res.ok == true')\n"
+        "  assert(res.status == 'done', 'expected res.status == done, got ' .. tostring(res.status))\n"
+        "  assert(res.value == '140737488347424', 'expected res.value == 140737488347424, got ' .. tostring(res.value))\n"
+        "  assert(type(res.raw) == 'string' and res.raw:find('140737488347424', 1, true), 'expected res.raw with payload')\n"
+        "  gl.ui.set_status_segment('mi_rsp_test', res.value)\n"
+        "end)\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x0040052b\",func=\"main\",file=\"a.cpp\",line=\"1\"}\n"));
+
+    QString sentCmd;
+    QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord,
+                     [&](int, const QString& cmd) { sentCmd = cmd; });
+
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+    QCoreApplication::processEvents();
+    QVERIFY2(!sentCmd.isEmpty(), "gl.dbg.send_mi_async must dispatch tokenized MI command");
+
+    const QString tokPrefix = sentCmd.section(QLatin1Char('-'), 0, 0);
+    emit coord.gdbOutputReceived(0, tokPrefix + QStringLiteral("^done,value=\"140737488347424\""));
+    QCoreApplication::processEvents();
+
+    auto* uiReg = mgr.hostBridge()->uiRegistry();
+    const auto seg = uiReg->statusSegment(QStringLiteral("mi_rsp_test"));
+    QVERIFY2(seg.has_value(), "Expected Lua send_mi_async callback to set status segment 'mi_rsp_test'");
+    QCOMPARE(seg->text, QStringLiteral("140737488347424"));
+    mgr.unloadAll();
+  }
 };
 
 QTEST_GUILESS_MAIN(TestLuaPluginHost)

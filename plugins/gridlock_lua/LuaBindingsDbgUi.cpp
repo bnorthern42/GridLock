@@ -86,6 +86,68 @@ GridLockPanelDockArea parseDockArea(const char* s) {
 
 // --- C Trampolines ---
 
+namespace {
+
+std::string extractMiQuotedField(const std::string& raw, const char* keyWithEqQuote) {
+  const std::string needle(keyWithEqQuote);
+  const size_t pos = raw.find(needle);
+  if (pos == std::string::npos) return {};
+  std::string out;
+  bool escaped = false;
+  for (size_t i = pos + needle.size(); i < raw.size(); ++i) {
+    const char c = raw[i];
+    if (escaped) {
+      if (c == 'n') out.push_back('\n');
+      else if (c == 'r') out.push_back('\r');
+      else if (c == 't') out.push_back('\t');
+      else out.push_back(c);
+      escaped = false;
+    } else if (c == '\\') {
+      escaped = true;
+    } else if (c == '"') {
+      break;
+    } else {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
+std::string extractMiBracketField(const std::string& raw, const char* keyWithEqBracket) {
+  const std::string needle(keyWithEqBracket);
+  const size_t pos = raw.find(needle);
+  if (pos == std::string::npos) return {};
+  int depth = 0;
+  bool inQuotes = false;
+  bool escaped = false;
+  const size_t start = pos + needle.size() - 1u;
+  for (size_t i = start; i < raw.size(); ++i) {
+    const char c = raw[i];
+    if (inQuotes) {
+      if (escaped) escaped = false;
+      else if (c == '\\') escaped = true;
+      else if (c == '"') inQuotes = false;
+      continue;
+    }
+    if (c == '"') inQuotes = true;
+    else if (c == '[') ++depth;
+    else if (c == ']') {
+      --depth;
+      if (depth == 0) return raw.substr(start, i - start + 1u);
+    }
+  }
+  return {};
+}
+
+const char* miStatusName(GridLockStatus st) noexcept {
+  if (st == GRIDLOCK_OK) return "done";
+  if (st == GRIDLOCK_ERR_TIMEOUT) return "timeout";
+  if (st == GRIDLOCK_ERR_NOT_STOPPED) return "not_stopped";
+  return "error";
+}
+
+}  // namespace
+
 void GRIDLOCK_CALL trampolineMiReplyFn(void* userData,
                                        int32_t rank,
                                        GridLockStatus status,
@@ -94,11 +156,29 @@ void GRIDLOCK_CALL trampolineMiReplyFn(void* userData,
   if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) return;
   LuaVmRuntime* rt = slot->runtime;
   lua_State* L = rt->state();
+  const std::string raw = miPayloadUtf8 ? std::string(miPayloadUtf8) : std::string();
+  const std::string val = extractMiQuotedField(raw, "value=\"");
+  const std::string mem = extractMiBracketField(raw, "memory=[");
+
   lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
-  lua_pushinteger(L, rank);
+  lua_createtable(L, 0, 7);
+  lua_pushboolean(L, status == GRIDLOCK_OK ? 1 : 0);
+  lua_setfield(L, -2, "ok");
+  lua_pushstring(L, miStatusName(status));
+  lua_setfield(L, -2, "status");
   lua_pushinteger(L, status);
-  lua_pushstring(L, miPayloadUtf8 ? miPayloadUtf8 : "");
-  (void)rt->runProtectedCall(3, 0, "gl.dbg.send_mi_async");
+  lua_setfield(L, -2, "status_code");
+  lua_pushinteger(L, rank);
+  lua_setfield(L, -2, "rank");
+  lua_pushlstring(L, raw.data(), raw.size());
+  lua_setfield(L, -2, "raw");
+  lua_pushlstring(L, val.data(), val.size());
+  lua_setfield(L, -2, "value");
+  if (!mem.empty()) {
+    lua_pushlstring(L, mem.data(), mem.size());
+    lua_setfield(L, -2, "memory");
+  }
+  (void)rt->runProtectedCall(1, 0, "gl.dbg.send_mi_async");
   rt->releaseCallbackSlot(slot);
 }
 
