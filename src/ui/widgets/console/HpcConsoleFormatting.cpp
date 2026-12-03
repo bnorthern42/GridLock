@@ -314,6 +314,16 @@ void HpcConsoleWidget::reloadStyle() {
     for (QPushButton* btn : {m_tableModeBtn, m_listModeBtn, m_rawModeBtn}) {
         if (btn) btn->setStyleSheet(modeBtnQss);
     }
+    if (m_searchSubmitBtn) {
+        const QString submitBtnQss = QStringLiteral(
+            "QPushButton#packageSearchSubmitBtn { background: %1; color: %2; border: 1px solid %3; "
+            "border-radius: 3px; padding: 1px 10px; font-size: 8pt; font-weight: 700; min-height: 20px; max-height: 22px; }"
+            "QPushButton#packageSearchSubmitBtn:hover { background: %4; color: %2; border-color: %3; }"
+            "QPushButton#packageSearchSubmitBtn:pressed { background: %5; color: %6; border-color: %3; }")
+                                         .arg(pal.selectionBgHex, pal.selectionTextHex, pal.accentHex,
+                                              pal.accentHex, pal.hoverHex, pal.textHex);
+        m_searchSubmitBtn->setStyleSheet(submitBtnQss);
+    }
 }
 
 }  // namespace gridlock::ui

@@ -389,6 +389,50 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     QApplication::processEvents(); auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* pm = static_cast<gridlock::ui::HpcConsoleWidget*>(mw.findChild<QWidget*>(QStringLiteral("HpcConsoleDock"))); auto* term = mw.findChild<gridlock::ui::TerminalDockWidget*>(); auto* ref = mw.findChild<gridlock::ui::ReferenceManualWidget*>();
     QVERIFY(bottomTabs && pm && term && ref && !pm->isPackagesLoaded() && !term->isShellStarted() && !ref->isDocsetsInitialized());
     bottomTabs->setCurrentWidget(term); QApplication::processEvents(); bottomTabs->setCurrentWidget(ref); QApplication::processEvents(); bottomTabs->setCurrentWidget(pm); QApplication::processEvents(); QVERIFY(term->isShellStarted() && ref->isDocsetsInitialized() && pm->isPackagesLoaded());
+    // Package Manager lives under the last (Docs) vertical bottom rail tab and submits searches explicitly (no keystroke hotload).
+    {
+        auto* bottomRail = mw.findChild<QWidget*>(QStringLiteral("bottomToolWindowRail"));
+        auto* mpiRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_MPI"));
+        auto* docsRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Docs"));
+        QVERIFY(bottomRail && mpiRailBtn && docsRailBtn);
+        const auto railBtns = bottomRail->findChildren<QToolButton*>();
+        QVERIFY(!railBtns.isEmpty());
+        QCOMPARE(railBtns.last(), docsRailBtn);
+        QVERIFY2(!mpiRailBtn->toolTip().contains(QStringLiteral("Package Manager"), Qt::CaseInsensitive), qPrintable(mpiRailBtn->toolTip()));
+        QVERIFY2(docsRailBtn->toolTip().contains(QStringLiteral("Package Manager"), Qt::CaseInsensitive), qPrintable(docsRailBtn->toolTip()));
+        const int pmIdx = bottomTabs->indexOf(pm);
+        QVERIFY(pmIdx >= 0);
+        mpiRailBtn->click(); QApplication::processEvents();
+        QVERIFY2(!bottomTabs->isTabVisible(pmIdx), "Package Manager must not be visible under MPI rail group");
+        docsRailBtn->click(); QApplication::processEvents();
+        QVERIFY2(bottomTabs->isTabVisible(pmIdx), "Package Manager must be visible under the last (Docs) rail group");
+        bottomTabs->setCurrentWidget(pm); QApplication::processEvents();
+        auto* pmSearchEdit = pm->findChild<QLineEdit*>(QStringLiteral("packageSearchInput"));
+        auto* pmSubmitBtn = pm->findChild<QPushButton*>(QStringLiteral("packageSearchSubmitBtn"));
+        auto* pmRawArea = pm->findChild<QPlainTextEdit*>();
+        QPushButton* pmClearBtn = nullptr;
+        for (QPushButton* b : pm->findChildren<QPushButton*>()) {
+            if (b->text().contains(QStringLiteral("Clear"), Qt::CaseInsensitive)) { pmClearBtn = b; break; }
+        }
+        QVERIFY(pmSearchEdit && pmSubmitBtn && pmSubmitBtn->isVisible() && pmRawArea && pmClearBtn);
+        pmClearBtn->click(); QApplication::processEvents();
+        QVERIFY(pmRawArea->toPlainText().isEmpty());
+        QTest::keyClicks(pmSearchEdit, QStringLiteral("zzzz_no_hotload_query"));
+        QApplication::processEvents();
+        for (QTimer* t : pm->findChildren<QTimer*>()) QVERIFY2(!t->isActive(), "Typing in Package Manager must not arm a hotload timer");
+        QTest::qWait(350);
+        QVERIFY2(pmRawArea->toPlainText().isEmpty(), "Typing in Package Manager must not execute a query before submit");
+        pmSubmitBtn->click(); QApplication::processEvents();
+        QVERIFY2(!pmRawArea->toPlainText().isEmpty(), "Clicking Search/Submit must execute the package query");
+        pmClearBtn->click(); QApplication::processEvents();
+        QVERIFY(pmRawArea->toPlainText().isEmpty());
+        QTest::keyClicks(pmSearchEdit, QStringLiteral("zzzz_return_submit_query"));
+        QApplication::processEvents();
+        QVERIFY(pmRawArea->toPlainText().isEmpty());
+        QTest::keyClick(pmSearchEdit, Qt::Key_Return);
+        QApplication::processEvents();
+        QVERIFY2(!pmRawArea->toPlainText().isEmpty(), "Pressing Return in package search input must execute the package query");
+    }
     // Progressive disclosure & <=1180px toolbar audit across Source, Debug, Binary, and MPI (ranks=8) at 1280x800.
     auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar")); auto* navTb = mw.findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
     auto* rackDock = mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock")); auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"));

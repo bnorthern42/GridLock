@@ -205,6 +205,7 @@ private:
     QComboBox* m_backendCombo = nullptr;
     QComboBox* m_statusFilterCombo = nullptr;
     QLineEdit* m_searchEdit = nullptr;
+    QPushButton* m_searchSubmitBtn = nullptr;
     QPushButton* m_tableModeBtn = nullptr;
     QPushButton* m_listModeBtn = nullptr;
     QPushButton* m_rawModeBtn = nullptr;
@@ -216,7 +217,6 @@ private:
     QTableWidget* m_packageTable = nullptr;
     QTextBrowser* m_listBrowser = nullptr;
     QPlainTextEdit* m_outputArea = nullptr;
-    QTimer* m_searchDebounceTimer = nullptr;
     QProcess* m_searchProcess = nullptr;
 
     QString m_detectedBackend;

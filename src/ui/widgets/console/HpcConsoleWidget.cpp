@@ -129,7 +129,6 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     m_statusFilterCombo->addItem(createStatusBadgeIcon(QColor(QStringLiteral("#98c379")), false), tr("Installed Only"));
     m_statusFilterCombo->addItem(createStatusBadgeIcon(QColor(QStringLiteral("#61afef")), true), tr("Available Only"));
 
-    reloadStyle();
     connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
             this, [this](bool) { reloadStyle(); });
 
@@ -140,24 +139,22 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
         m_searchEdit->setPlaceholderText(tr("Search HPC & system packages (e.g. openmpi, gdb, hypre, fftw, cmake)..."));
     }
 
-    const auto modePal = gridlock::core::ThemeManager::activePalette();
-    const QString modeBtnQss = QStringLiteral(
-        "QPushButton { background: %1; color: %2; border: 1px solid %3; "
-        "border-radius: 2px; padding: 1px 8px; font-size: 8pt; font-weight: 700; min-height: 20px; max-height: 22px; }"
-        "QPushButton:hover { background: %4; color: %5; border-color: %6; }"
-        "QPushButton:checked { background: %7; color: %8; border: 1px solid %6; }")
-                                   .arg(modePal.headerHex, modePal.mutedTextHex, modePal.borderHex, modePal.hoverHex,
-                                        modePal.textHex, modePal.accentHex, modePal.selectionBgHex, modePal.selectionTextHex);
+    m_searchSubmitBtn = new QPushButton(tr("Search"), this);
+    m_searchSubmitBtn->setObjectName(QStringLiteral("packageSearchSubmitBtn"));
+    m_searchSubmitBtn->setFixedHeight(22);
+    m_searchSubmitBtn->setMinimumWidth(std::max(64, m_searchSubmitBtn->sizeHint().width() + 14));
+    m_searchSubmitBtn->setToolTip(tr("Execute package search (Enter)"));
 
     auto makeModeBtn = [&](const QString& text, const QString& objName, PackageViewMode mode, bool checked) {
         auto* btn = new QPushButton(text, this);
-        btn->setObjectName(objName); btn->setCheckable(true); btn->setChecked(checked); btn->setFixedHeight(22); btn->setStyleSheet(modeBtnQss);
+        btn->setObjectName(objName); btn->setCheckable(true); btn->setChecked(checked); btn->setFixedHeight(22);
         connect(btn, &QPushButton::clicked, this, [this, mode]() { setViewMode(mode); });
         return btn;
     };
     m_tableModeBtn = makeModeBtn(tr("⊞ Table"), QStringLiteral("pmTableViewBtn"), PackageViewMode::Table, true);
     m_listModeBtn = makeModeBtn(tr("☰ List"), QStringLiteral("pmListViewBtn"), PackageViewMode::List, false);
     m_rawModeBtn = makeModeBtn(tr(">_ Raw"), QStringLiteral("pmRawViewBtn"), PackageViewMode::Raw, false);
+    reloadStyle();
 
     if (m_refreshBtn) { m_refreshBtn->disconnect(this); m_refreshBtn->setText(tr("⟳ Refresh")); m_refreshBtn->setMinimumWidth(std::max(84, m_refreshBtn->sizeHint().width() + 16)); m_refreshBtn->setFixedHeight(22); }
     if (m_clearBtn) { m_clearBtn->disconnect(this); m_clearBtn->setMinimumWidth(std::max(52, m_clearBtn->sizeHint().width() + 16)); m_clearBtn->setFixedHeight(22); }
@@ -168,9 +165,10 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
         topBar->insertWidget(1, m_backendCombo);
         topBar->insertWidget(2, m_statusFilterCombo);
         const int searchIdx = m_searchEdit ? topBar->indexOf(m_searchEdit) : 3;
-        topBar->insertWidget(searchIdx + 1, m_tableModeBtn);
-        topBar->insertWidget(searchIdx + 2, m_listModeBtn);
-        topBar->insertWidget(searchIdx + 3, m_rawModeBtn);
+        topBar->insertWidget(searchIdx + 1, m_searchSubmitBtn);
+        topBar->insertWidget(searchIdx + 2, m_tableModeBtn);
+        topBar->insertWidget(searchIdx + 3, m_listModeBtn);
+        topBar->insertWidget(searchIdx + 4, m_rawModeBtn);
     }
 
     m_viewStack = new QStackedWidget(this);
@@ -208,18 +206,15 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     if (rootVBox) rootVBox->addWidget(m_viewStack, 1);
 
     m_searchProcess = new QProcess(this);
-    m_searchDebounceTimer = new QTimer(this);
-    m_searchDebounceTimer->setSingleShot(true);
-    m_searchDebounceTimer->setInterval(300);
-    connect(m_searchDebounceTimer, &QTimer::timeout, this, [this]() {
-        executePackageSearch(m_searchEdit ? m_searchEdit->text() : QString());
-    });
 
     if (m_searchEdit) {
-        connect(m_searchEdit, &QLineEdit::textEdited, this, [this]() { m_searchDebounceTimer->start(); });
         connect(m_searchEdit, &QLineEdit::returnPressed, this, [this]() {
-            m_searchDebounceTimer->stop();
             executePackageSearch(m_searchEdit->text());
+        });
+    }
+    if (m_searchSubmitBtn) {
+        connect(m_searchSubmitBtn, &QPushButton::clicked, this, [this]() {
+            executePackageSearch(m_searchEdit ? m_searchEdit->text() : QString());
         });
     }
     connect(m_backendCombo, &QComboBox::currentIndexChanged, this, [this](int) {
@@ -482,7 +477,6 @@ void HpcConsoleWidget::executePackageSearch(const QString& query) {
 }
 
 HpcConsoleWidget::~HpcConsoleWidget() {
-    if (m_searchDebounceTimer) m_searchDebounceTimer->stop();
     for (QProcess* proc : findChildren<QProcess*>()) {
         if (proc && proc->state() != QProcess::NotRunning) {
             proc->disconnect(this); proc->kill(); proc->waitForFinished(500);

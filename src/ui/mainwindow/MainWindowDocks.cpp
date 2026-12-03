@@ -523,8 +523,8 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (!m_bottomTabs || tabIndex < 0 || tabIndex >= m_bottomTabs->count()) return {};
   const QWidget* page = m_bottomTabs->widget(tabIndex);
   if (page == m_terminalDock) return QStringLiteral("Terminal");
-  if (page == m_referenceManualWidget) return QStringLiteral("Docs");
-  if (page == m_mpiDiagnosticsWidget || page == m_openMpInspectorWidget || page == m_spackManager) return QStringLiteral("MPI");
+  if (page == m_referenceManualWidget || page == m_spackManager) return QStringLiteral("Docs");
+  if (page == m_mpiDiagnosticsWidget || page == m_openMpInspectorWidget) return QStringLiteral("MPI");
   if (page == m_buildDiagnosticsDock || page == m_findInFilesDock ||
       page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
       (page && (page->objectName() == QStringLiteral("BuildDiagnosticsDock") ||
@@ -534,11 +534,11 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   }
   const QString title = m_bottomTabs->tabText(tabIndex);
   if (title.contains(QStringLiteral("Terminal"), Qt::CaseInsensitive)) return QStringLiteral("Terminal");
-  if (title.contains(QStringLiteral("Reference"), Qt::CaseInsensitive)) return QStringLiteral("Docs");
+  if (title.contains(QStringLiteral("Reference"), Qt::CaseInsensitive) ||
+      title.contains(QStringLiteral("Package"), Qt::CaseInsensitive)) return QStringLiteral("Docs");
   if (title.contains(QStringLiteral("MPI"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("HPC"), Qt::CaseInsensitive) ||
-      title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive) ||
-      title.contains(QStringLiteral("Package"), Qt::CaseInsensitive)) return QStringLiteral("MPI");
+      title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive)) return QStringLiteral("MPI");
   return QStringLiteral("Debug");
 }
 

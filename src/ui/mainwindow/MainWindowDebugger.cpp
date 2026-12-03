@@ -622,7 +622,7 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
         binPath = QFileInfo(binPath).absoluteFilePath();
     }
 
-    selectBottomToolGroup(QStringLiteral("MPI"));
+    selectBottomToolGroup(QStringLiteral("Docs"));
     if (m_spackManager && m_bottomTabs) {
         m_bottomTabs->setCurrentWidget(m_spackManager);
         if (auto* hpcCon = dynamic_cast<HpcConsoleWidget*>(m_spackManager)) hpcCon->setViewMode(QStringLiteral("Raw"));

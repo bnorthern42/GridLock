@@ -207,9 +207,9 @@ Right-click any scalar variable, struct member, or array element in the **`Varia
 | Rail Button | Hosted Bottom Tabs |
 | :--- | :--- |
 | **`Debug`** | **`GDB Console`** (`All Ranks` / `Rank N`, stream filter, `Raw MI` toggle, readline history/completion), **`Memory View`** (`HEX DUMP` with typed `(StructType*)0x...` overlays, cursor-offset calculator handoff, and `LIBRARY MEMORY MAP`), **`Evaluator`** (`All Ranks` broadcast and autocomplete), and **`Program Output`** (launch command `COPY`, rank filter, stdout/stderr & `[LOGPOINT]` stream). |
-| **`MPI`** | **`MPI Diagnostics`** (`DEADLOCK ANALYZER`, `NETWORK LOG`, and `OPENMP INSPECTOR` with `libompd` region/team/task/barrier trees) and **`Package Manager`** (lazy-loaded on first activation). |
+| **`MPI`** | **`MPI Diagnostics`** (`DEADLOCK ANALYZER`, `NETWORK LOG`, and `OPENMP INSPECTOR` with `libompd` region/team/task/barrier trees). |
 | **`Terminal`** | **`Terminal`** (`QTermWidget` `xterm-256color` truecolor Linux PTY with `Ctrl+Shift+C`/`V`, smart `Ctrl+C`/`V`, compact context menu, and clean prompt redraw on `Clear Terminal` without Zsh `Ctrl+L` expansion). |
-| **`Docs`** | **`Reference Manual`** (`DOCSETS` SQLite3 Zeal viewer + `MAN PAGES` `man -Thtml` viewer, lazy-indexed on first activation or `F1`). |
+| **`Docs`** | **`Reference Manual`** (`DOCSETS` SQLite3 Zeal viewer + `MAN PAGES` `man -Thtml` viewer, lazy-indexed on first activation or `F1`) and **`Package Manager`** (lazy-loaded on first activation). |
 
 ### GDB Console Readline Ergonomics (`GdbConsoleWidget`)
 

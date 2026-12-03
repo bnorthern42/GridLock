@@ -47,13 +47,13 @@ GridLock ships with built-in offline reference cards for MPI-3.1, x86-64 instruc
 
 **What you will do:** Check whether MPI toolchains, debuggers, or scientific libraries (`openmpi`, `mpich`, `gdb`, `hypre`, `fftw`, `cmake`) are installed on your workstation or available from Spack and system repositories.
 
-1. Click the **MPI** icon on the bottom tool rail (`Alt+5`) and select the **`Package Manager`** tab.
+1. Click the **Docs** icon (last vertical tab) on the bottom tool rail (`Alt+7`) and select the **`Package Manager`** tab.
 2. Leave the **Backend** selector on **`Auto (<detected>)`** or explicitly pick `spack`, `dnf`, `pacman`, `apt`, `zypper`, or `rpm`.
 3. Choose a **Status Filter**:
    * **`All Packages`** merges installed packages with repository results.
    * **`Installed Only`** filters strictly against your local host inventory (instant and offline).
    * **`Available Only`** shows uninstalled packages available from configured repositories.
-4. Type a query (such as `mpi` or `fftw`) to filter cached local packages immediately, then press **Enter** to run an asynchronous repository search.
+4. Type a query (such as `mpi` or `fftw`) and click **`Search`** (or press **Enter**) to run the local + asynchronous repository search without mid-keystroke queries.
 5. Switch output layouts anytime using **`Table`** (structured columns), **`List`** (compact scannable rows), or **`Raw`** (full backend CLI transcript). Click **`Refresh`** after installing new packages or Spack specs to re-index the local cache.
 
 ![HPC Package Manager Search in Table View](screenshots/hpc_package_manager_search.png)
