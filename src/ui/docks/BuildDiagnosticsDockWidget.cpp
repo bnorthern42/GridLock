@@ -24,6 +24,7 @@
 #include <QVBoxLayout>
 
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/utils/WorkspaceSecurityGuard.hpp"
 
 namespace gridlock::ui {
 
@@ -391,9 +392,11 @@ void BuildDiagnosticsDockWidget::cancelBuild() {
 
 void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {
   if (chunk.isEmpty()) return;
-  if (m_rawLogView) m_rawLogView->appendPlainText(chunk.trimmed());
+  const QString safeChunk = core::utils::WorkspaceSecurityGuard::sanitizeProcessOutput(chunk);
+  if (safeChunk.isEmpty()) return;
+  if (m_rawLogView) m_rawLogView->appendPlainText(safeChunk.trimmed());
   const int prevCount = m_allDiagnostics.size();
-  m_parser.feedChunk(chunk);
+  m_parser.feedChunk(safeChunk);
   m_allDiagnostics = m_parser.diagnostics();
   if (m_allDiagnostics.size() != prevCount) {
     updateSummaryCounts();

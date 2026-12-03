@@ -129,6 +129,7 @@ core_src_files = [
   'src/core/utils/CliParser.cpp',
   'src/core/utils/SafeFileLoader.cpp',
   'src/core/utils/BufferRecoveryJournal.cpp',
+  'src/core/utils/WorkspaceSecurityGuard.cpp',
   'src/core/binary/CapstoneDecoder.cpp',
   'src/core/binary/ElfBinaryInspector.cpp',
   'src/core/binary/ElfBinaryParser.cpp',
@@ -654,20 +655,14 @@ gridlock_workspace_replace_tests = executable('gridlock_workspace_replace_tests'
 )
 test('workspace_replace_tests', gridlock_workspace_replace_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_launch_config_tests = executable('gridlock_launch_config_tests',
-  ['tests/core/test_launch_config.cpp'],
+gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['tests/core/test_launch_config.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_launch_config.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('launch_config_tests', gridlock_launch_config_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_build_profiles_tests = executable('gridlock_build_profiles_tests',
-  ['tests/core/test_build_profiles.cpp'],
+gridlock_build_profiles_tests = executable('gridlock_build_profiles_tests', ['tests/core/test_build_profiles.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_build_profiles.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('build_profiles_tests', gridlock_build_profiles_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
@@ -726,6 +721,11 @@ gridlock_state_recovery_tests = executable('gridlock_state_recovery_tests', ['te
   qt6.compile_moc(sources : 'tests/core/test_state_recovery.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('state_recovery_tests', gridlock_state_recovery_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_ws_security_tests = executable('gridlock_ws_security_tests', ['tests/core/test_workspace_security.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_workspace_security.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+test('workspace_security_tests', gridlock_ws_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)

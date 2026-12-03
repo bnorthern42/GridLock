@@ -4,6 +4,7 @@
  */
 
 #include "BuildProfileManager.hpp"
+#include "../utils/WorkspaceSecurityGuard.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -16,9 +17,7 @@ namespace gridlock::core {
 namespace {
 
 QString quoteShellArg(const QString& arg) {
-  QString escaped = arg;
-  escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
-  return QStringLiteral("\"%1\"").arg(escaped);
+  return utils::WorkspaceSecurityGuard::shellQuotePosix(arg);
 }
 
 QString findSiblingSource(const QString& targetPath) {

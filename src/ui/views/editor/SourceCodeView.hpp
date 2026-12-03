@@ -20,6 +20,7 @@
 #include <atomic>
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/utils/SourceCodeFoldEngine.hpp"
+#include "../../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "EditorSyntaxHighlighter.hpp"
 #include "SourceCodeTypes.hpp"
 
@@ -689,6 +690,7 @@ private:
     QVector<core::utils::LspDiagnostic> m_diagnostics;
     QVector<core::utils::LspDiagnostic> m_lspDiagnostics;
     QVector<core::utils::LspDiagnostic> m_buildDiagnostics;
+    QVector<core::utils::BidiControlMatch> m_bidiMatches;
     QVector<PluginLineAnnotation> m_pluginAnnotations;
     QVector<core::utils::FoldRegion> m_foldRegions;
     QHash<int, int> m_foldRegionEndByStart;

@@ -381,6 +381,22 @@ void SourceCodeView::highlightCurrentLine() {
         dSel.cursor.setPosition(dBlock.position() + sCol); dSel.cursor.setPosition(dBlock.position() + eCol, QTextCursor::KeepAnchor);
         selections.append(dSel);
     }
+    for (const auto& bidi : m_bidiMatches) {
+        QTextBlock bBlock = document()->findBlockByNumber(std::max(0, bidi.line - 1));
+        if (!bBlock.isValid()) continue;
+        QTextEdit::ExtraSelection bSel;
+        bSel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+        bSel.format.setUnderlineColor(QColor(QStringLiteral("#f59e0b")));
+        bSel.format.setBackground(QColor(245, 158, 11, isDark ? 55 : 70));
+        bSel.format.setToolTip(QStringLiteral("Trojan Source warning (CVE-2021-42574): %1 %2")
+                                   .arg(bidi.codePointHex, bidi.description));
+        bSel.cursor = QTextCursor(bBlock);
+        const int col = std::clamp(bidi.column, 0, std::max(0, bBlock.length() - 1));
+        bSel.cursor.setPosition(bBlock.position() + col);
+        bSel.cursor.setPosition(std::min(bBlock.position() + col + 1, bBlock.position() + std::max(0, bBlock.length() - 1)),
+                                QTextCursor::KeepAnchor);
+        selections.append(bSel);
+    }
     if (m_findBar && m_findBar->isVisible()) selections.append(m_findBar->matchSelections());
     if (!m_largeFileMode) {
         const auto pal = core::ThemeManager::activePalette();

@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/managers/ConfigManager.hpp"
@@ -755,8 +756,9 @@ void MainWindow::syncProgramOutputForLaunch(int rankCount) {
 }
 /** @brief Queues one or more cleaned rank stdout/stderr lines and arms the 16ms coalescing timer. */
 void MainWindow::appendProgramOutput(int rank, const QString& text, bool isError) {
+  const QString sanitized = gridlock::core::utils::WorkspaceSecurityGuard::sanitizeProcessOutput(text);
   const int filterRank = m_programOutputRankFilter ? m_programOutputRankFilter->currentData().toInt() : -1; bool queued = false;
-  for (const QString& ln : text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+  for (const QString& ln : sanitized.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
     const QString clean = ln.trimmed(); if (clean.isEmpty()) continue;
     const QString fmt = (rank < 0)
                             ? (clean.startsWith(QLatin1Char('[')) ? clean : QStringLiteral("[Diagnostics] %1").arg(clean))

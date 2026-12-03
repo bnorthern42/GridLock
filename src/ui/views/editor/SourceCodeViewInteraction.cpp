@@ -317,6 +317,8 @@ void SourceCodeView::setSourceCode(const QString& code, int activeLine) {
         QPlainTextEdit::setPlainText(code);
         document()->setModified(false);
     }
+    m_bidiMatches = m_largeFileMode ? QVector<core::utils::BidiControlMatch>{}
+                                    : core::utils::WorkspaceSecurityGuard::detectBidiControls(code);
     refreshFoldRegions();
     m_executionLine = (activeLine > 0) ? activeLine : -1;
     if (activeLine > 0) {
