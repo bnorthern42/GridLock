@@ -9,10 +9,13 @@
 
 #include <QtTest/QtTest>
 
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/plugins/autocmds/AutocmdDispatcher.hpp"
 #include "core/plugins/buffers/BufferExtensionStore.hpp"
 #include "core/plugins/core_api/CoreApiSubSystem.hpp"
+#include "core/plugins/debugger/DebuggerExtensionRegistry.hpp"
+#include "core/plugins/debugger/TypeVisualizerBridge.hpp"
 #include "core/plugins/keymaps/CommandRegistry.hpp"
 #include "core/plugins/keymaps/KeymapTrieEngine.hpp"
 #include "gridlock/plugin_api.h"
@@ -57,7 +60,7 @@ class TestPluginAbi : public QObject {
     QCOMPARE(api.struct_size, static_cast<uint32_t>(sizeof(gridlock_host_api_t)));
     QCOMPARE(api.host_ctx, static_cast<void*>(&ctx));
 
-    // Milestone 1 active sub-tables must be populated with valid struct_size headers.
+    // Milestone 1 & 2A active sub-tables must be populated with valid struct_size headers.
     QVERIFY(api.core != nullptr);
     QCOMPARE(api.core->struct_size, static_cast<uint32_t>(sizeof(gridlock_core_api_t)));
     QVERIFY(api.buf != nullptr);
@@ -66,12 +69,167 @@ class TestPluginAbi : public QObject {
     QCOMPARE(api.keymap->struct_size, static_cast<uint32_t>(sizeof(gridlock_keymap_api_t)));
     QVERIFY(api.autocmd != nullptr);
     QCOMPARE(api.autocmd->struct_size, static_cast<uint32_t>(sizeof(gridlock_autocmd_api_t)));
+    QVERIFY(api.dbg != nullptr);
+    QCOMPARE(api.dbg->struct_size, static_cast<uint32_t>(sizeof(gridlock_dbg_api_t)));
 
-    // Milestone 2 sub-table pointers MUST be NULL in Milestone 1.
-    QVERIFY(api.dbg == nullptr);
+    // Milestone 2B/2C sub-table pointers MUST remain NULL in Prompt 59A.
     QVERIFY(api.ui == nullptr);
     QVERIFY(api.marks_regs == nullptr);
     QVERIFY(api.diag == nullptr);
+  }
+
+  void testDebuggerSubsystemVisualizersBadgesMiAsyncAndAutocmds() {
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(4, false);
+    coord.processGdbOutput(2, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",fullname=\"solver.cpp\",line=\"12\"}\n"));
+    gridlock::core::plugins::PluginHostBridge bridge(&coord);
+    bridge.setActiveRank(2);
+
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 14u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.dbg");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    int32_t activeRk = -1, rkCount = -1;
+    QCOMPARE(api.dbg->active_rank(api.host_ctx, &activeRk), GRIDLOCK_OK);
+    QCOMPARE(activeRk, 2);
+    QCOMPARE(api.dbg->rank_count(api.host_ctx, &rkCount), GRIDLOCK_OK);
+    QCOMPARE(rkCount, 4);
+
+    char stBuf[64] = {};
+    size_t stLen = 0u;
+    QCOMPARE(api.dbg->rank_state(api.host_ctx, 2, stBuf, sizeof(stBuf), &stLen), GRIDLOCK_OK);
+    QCOMPARE(QString::fromUtf8(stBuf), QStringLiteral("stopped"));
+
+    // Register type visualizer for mfem::SparseMatrix -> summary "nnz=42, rows=6" + 2 children.
+    gridlock_type_visualizer_desc_t vis{};
+    vis.struct_size = sizeof(vis);
+    vis.visualizer_id_utf8 = "mfem.sparse";
+    vis.type_regex_utf8 = "mfem::SparseMatrix";
+    vis.priority = 10;
+    vis.format_fn = +[](void*, const gridlock_host_api_t*, const gridlock_visualizer_input_t*,
+                        gridlock_visualizer_output_t* out) -> GridLockStatus {
+      out->set_summary(out->writer_ctx, "nnz=42, rows=6");
+      out->add_child(out->writer_ctx, "nnz", "42", "int");
+      out->add_child(out->writer_ctx, "rows", "6", "int");
+      return GRIDLOCK_OK;
+    };
+    QCOMPARE(api.dbg->register_type_visualizer(api.host_ctx, &vis), GRIDLOCK_OK);
+    const auto formatted = bridge.typeVisualizerBridge()->evaluate(
+        0, QStringLiteral("A"), QStringLiteral("A"), QStringLiteral("mfem::SparseMatrix"), QStringLiteral("{...}"));
+    QVERIFY(formatted.matched);
+    QCOMPARE(formatted.summary, QStringLiteral("nnz=42, rows=6"));
+    QCOMPARE(formatted.children.size(), 2);
+    QCOMPARE(formatted.children.at(0).name, QStringLiteral("nnz"));
+    QCOMPARE(formatted.children.at(0).value, QStringLiteral("42"));
+    QCOMPARE(formatted.children.at(1).name, QStringLiteral("rows"));
+    QCOMPARE(formatted.children.at(1).value, QStringLiteral("6"));
+
+    // Rank 2 custom badge override ("SKEW", warning severity).
+    gridlock_rank_badge_desc_t badge{};
+    badge.struct_size = sizeof(badge);
+    badge.rank = 2;
+    badge.badge_text_utf8 = "SKEW";
+    badge.tooltip_utf8 = "Rank 2 imbalance";
+    badge.severity = GRIDLOCK_BADGE_WARNING;
+    QCOMPARE(api.dbg->set_rank_badge(api.host_ctx, &badge), GRIDLOCK_OK);
+    const auto optBadge = bridge.debuggerRegistry()->rankBadgeForRank(2);
+    QVERIFY(optBadge.has_value());
+    QCOMPARE(optBadge->badgeText, QStringLiteral("SKEW"));
+    QCOMPARE(optBadge->severity, static_cast<GridLockBadgeSeverity>(GRIDLOCK_BADGE_WARNING));
+
+    // Async MI command marshaled onto GUI thread via QMetaObject::invokeMethod.
+    struct MiCapture {
+      bool invoked = false;
+      int32_t rank = -1;
+      GridLockStatus status = GRIDLOCK_ERR_TIMEOUT;
+      QString payload;
+    } miCap;
+    QCOMPARE(api.dbg->send_mi_async(
+                 api.host_ctx, 2, "-data-evaluate-expression rank",
+                 +[](void* ud, int32_t rk, GridLockStatus st, const char* pl) {
+                   auto* c = static_cast<MiCapture*>(ud);
+                   c->invoked = true;
+                   c->rank = rk;
+                   c->status = st;
+                   c->payload = QString::fromUtf8(pl ? pl : "");
+                 },
+                 &miCap),
+             GRIDLOCK_OK);
+    QString sentCmd;
+    QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord,
+                     [&](int, const QString& cmd) { sentCmd = cmd; });
+    QCoreApplication::processEvents();
+    QVERIFY2(!sentCmd.isEmpty(), "send_mi_async must dispatch tokenized MI command via GUI thread");
+    const QString tokPrefix = sentCmd.section(QLatin1Char('-'), 0, 0);
+    emit coord.gdbOutputReceived(2, tokPrefix + QStringLiteral("^done,value=\"2\""));
+    QTRY_VERIFY_WITH_TIMEOUT(miCap.invoked, 1000);
+    QCOMPARE(miCap.rank, 2);
+    QCOMPARE(miCap.status, GRIDLOCK_OK);
+    QVERIFY(miCap.payload.contains(QStringLiteral("value=\"2\"")));
+
+    // Debugger autocmds: vetoable DebugLaunchPre + DebugSessionStart + RankStopped + BreakpointHit + FinalizeDetected.
+    struct DbgEvents {
+      int32_t stoppedRank = -1;
+      int32_t bpHitRank = -1;
+      int32_t finalizeRank = -1;
+      int32_t sessionRanks = 0;
+    } evState;
+    uint64_t hid = 0u;
+    gridlock_autocmd_desc_t launchPre{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE, 10,
+                                      "*veto_launch*", "dbg", false,
+                                      +[](void*, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                        if (e->veto) *e->veto = true;
+                                        return GRIDLOCK_OK;
+                                      }, nullptr};
+    gridlock_autocmd_desc_t sessStart{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_DEBUG_SESSION_START, 10,
+                                      "*", "dbg", false,
+                                      +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                        static_cast<DbgEvents*>(p)->sessionRanks = e->rank_count;
+                                        return GRIDLOCK_OK;
+                                      }, &evState};
+    gridlock_autocmd_desc_t rkStop{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_RANK_STOPPED, 10,
+                                   "*", "dbg", false,
+                                   +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                     static_cast<DbgEvents*>(p)->stoppedRank = e->rank_id;
+                                     return GRIDLOCK_OK;
+                                   }, &evState};
+    gridlock_autocmd_desc_t bpHit{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_BREAKPOINT_HIT, 10,
+                                  "*", "dbg", false,
+                                  +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                    static_cast<DbgEvents*>(p)->bpHitRank = e->rank_id;
+                                    return GRIDLOCK_OK;
+                                  }, &evState};
+    gridlock_autocmd_desc_t finDet{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_FINALIZE_DETECTED, 10,
+                                   "*", "dbg", false,
+                                   +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                     static_cast<DbgEvents*>(p)->finalizeRank = e->rank_id;
+                                     return GRIDLOCK_OK;
+                                   }, &evState};
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &launchPre, &hid), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &sessStart, &hid), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &rkStop, &hid), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &bpHit, &hid), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &finDet, &hid), GRIDLOCK_OK);
+
+    QVERIFY(bridge.autocmdDispatcher()->dispatchDebugLaunchPre(QStringLiteral("/tmp/veto_launch_bin"), 4));
+    QVERIFY(!bridge.autocmdDispatcher()->dispatchDebugLaunchPre(QStringLiteral("/tmp/normal_bin"), 4));
+    bridge.autocmdDispatcher()->dispatchDebugSessionStart(QStringLiteral("/tmp/normal_bin"), 4);
+    bridge.autocmdDispatcher()->dispatchRankStopped(2, QStringLiteral("solver.cpp"), 42u, QStringLiteral("breakpoint-hit"));
+    bridge.autocmdDispatcher()->dispatchFinalizeDetected(3, QStringLiteral("solver.cpp"), 88u, QStringLiteral("MPI_Finalize"));
+    QCOMPARE(evState.sessionRanks, 4);
+    QCOMPARE(evState.stoppedRank, 2);
+    QCOMPARE(evState.bpHitRank, 2);
+    QCOMPARE(evState.finalizeRank, 3);
+
+    // Unloading plugin 14 purges type visualizers, rank badges, and autocmds cleanly.
+    bridge.notifyPluginUnloading(14u, ctx.pluginId);
+    QVERIFY(!bridge.typeVisualizerBridge()->evaluate(
+                0, QStringLiteral("A"), QStringLiteral("A"), QStringLiteral("mfem::SparseMatrix"), QStringLiteral("{...}")).matched);
+    QVERIFY(!bridge.debuggerRegistry()->rankBadgeForRank(2).has_value());
+    QVERIFY(!bridge.autocmdDispatcher()->dispatchDebugLaunchPre(QStringLiteral("/tmp/veto_launch_bin"), 4));
   }
 
   void testVirtualBufferSliceExtmarksAndNamespaceClear() {

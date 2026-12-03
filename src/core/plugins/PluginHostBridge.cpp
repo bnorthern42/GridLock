@@ -16,6 +16,8 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
       m_commandRegistry(this),
       m_autocmdDispatcher(this),
       m_keymapEngine(&m_commandRegistry, &m_autocmdDispatcher, this),
+      m_typeVisualizerBridge(this),
+      m_debuggerRegistry(&m_typeVisualizerBridge, this),
       m_coordinator(coordinator) {
   qRegisterMetaType<gridlock::core::plugins::PluginStatusItem>("gridlock::core::plugins::PluginStatusItem");
   qRegisterMetaType<gridlock::core::plugins::PluginEditorAnnotation>("gridlock::core::plugins::PluginEditorAnnotation");
@@ -27,6 +29,8 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
       &m_commandRegistry,
       &m_keymapEngine,
       &m_autocmdDispatcher,
+      &m_typeVisualizerBridge,
+      &m_debuggerRegistry,
   };
 
   m_defaultContext.bridge = this;
@@ -56,8 +60,8 @@ gridlock_host_api_t PluginHostBridge::makeHostApi(PluginBindingContext* bindingC
   api.buf = m_bufferStore.vtable();
   api.keymap = m_keymapEngine.vtable();
   api.autocmd = m_autocmdDispatcher.vtable();
-  // Milestone 2 sub-tables remain NULL in Milestone 1.
-  api.dbg = nullptr;
+  api.dbg = m_debuggerRegistry.vtable();
+  // Milestone 2B/2C sub-tables remain NULL in Milestone 2A.
   api.ui = nullptr;
   api.marks_regs = nullptr;
   api.diag = nullptr;

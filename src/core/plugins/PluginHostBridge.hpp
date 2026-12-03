@@ -10,6 +10,8 @@
 #include "autocmds/AutocmdDispatcher.hpp"
 #include "buffers/BufferExtensionStore.hpp"
 #include "core_api/CoreApiSubSystem.hpp"
+#include "debugger/DebuggerExtensionRegistry.hpp"
+#include "debugger/TypeVisualizerBridge.hpp"
 #include "gridlock/plugin_api.h"
 #include "keymaps/CommandRegistry.hpp"
 #include "keymaps/KeymapTrieEngine.hpp"
@@ -69,6 +71,12 @@ class PluginHostBridge : public QObject {
 
   AutocmdDispatcher* autocmdDispatcher() noexcept { return &m_autocmdDispatcher; }
   const AutocmdDispatcher* autocmdDispatcher() const noexcept { return &m_autocmdDispatcher; }
+
+  DebuggerExtensionRegistry* debuggerRegistry() noexcept { return &m_debuggerRegistry; }
+  const DebuggerExtensionRegistry* debuggerRegistry() const noexcept { return &m_debuggerRegistry; }
+
+  TypeVisualizerBridge* typeVisualizerBridge() noexcept { return &m_typeVisualizerBridge; }
+  const TypeVisualizerBridge* typeVisualizerBridge() const noexcept { return &m_typeVisualizerBridge; }
 
   void notifyPluginLoaded(uint32_t numericPluginId, const QString& pluginId);
   void notifyPluginUnloading(uint32_t numericPluginId, const QString& pluginId);
@@ -152,6 +160,8 @@ class PluginHostBridge : public QObject {
   CommandRegistry m_commandRegistry;
   AutocmdDispatcher m_autocmdDispatcher;
   KeymapTrieEngine m_keymapEngine;
+  TypeVisualizerBridge m_typeVisualizerBridge;
+  DebuggerExtensionRegistry m_debuggerRegistry;
   std::vector<IPluginSubsystem*> m_subsystems;
 
   PluginBindingContext m_defaultContext{};

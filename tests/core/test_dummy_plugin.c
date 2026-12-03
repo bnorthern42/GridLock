@@ -120,6 +120,51 @@ static GridLockStatus GRIDLOCK_CALL dummy_mode_changed_hook(
   return GRIDLOCK_OK;
 }
 
+static GridLockStatus GRIDLOCK_CALL dummy_mfem_sparse_visualizer(
+    void* plugin_ctx,
+    const gridlock_host_api_t* host,
+    const gridlock_visualizer_input_t* input,
+    gridlock_visualizer_output_t* output) {
+  (void)plugin_ctx;
+  (void)host;
+  if (input == NULL || output == NULL || output->set_summary == NULL || output->add_child == NULL) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+  (void)output->set_summary(output->writer_ctx, "nnz=42, rows=6");
+  (void)output->add_child(output->writer_ctx, "nnz", "42", "int");
+  (void)output->add_child(output->writer_ctx, "rows", "6", "int");
+  return GRIDLOCK_OK;
+}
+
+static GridLockStatus GRIDLOCK_CALL dummy_debug_launch_pre_hook(
+    void* plugin_ctx,
+    const gridlock_autocmd_event_t* event) {
+  DummyV2State* st = (DummyV2State*)plugin_ctx;
+  if (st == NULL || event == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (event->file_or_uri_utf8 != NULL && strstr(event->file_or_uri_utf8, "veto_launch") != NULL) {
+    if (event->veto != NULL) *event->veto = true;
+    if (st->host != NULL && st->host->core != NULL) {
+      (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, "autocmd:debug_launch_pre:veto=1");
+    }
+  }
+  return GRIDLOCK_OK;
+}
+
+static GridLockStatus GRIDLOCK_CALL dummy_rank_stopped_hook(
+    void* plugin_ctx,
+    const gridlock_autocmd_event_t* event) {
+  DummyV2State* st = (DummyV2State*)plugin_ctx;
+  char msg[128];
+  if (st == NULL || event == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (st->host != NULL && st->host->core != NULL) {
+    (void)snprintf(msg, sizeof(msg), "autocmd:rank_stopped:rank=%d:reason=%s",
+                   (int)event->rank_id,
+                   event->reason_utf8 != NULL ? event->reason_utf8 : "");
+    (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, msg);
+  }
+  return GRIDLOCK_OK;
+}
+
 static GridLockStatus GRIDLOCK_CALL dummy_on_session_start(
     void* plugin_ctx,
     const gridlock_host_api_t* host,
@@ -168,6 +213,10 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
   gridlock_autocmd_desc_t ac_hi;
   gridlock_autocmd_desc_t ac_lo;
   gridlock_autocmd_desc_t ac_mode;
+  gridlock_autocmd_desc_t ac_launch_pre;
+  gridlock_autocmd_desc_t ac_rank_stop;
+  gridlock_type_visualizer_desc_t vis;
+  gridlock_rank_badge_desc_t badge;
   uint64_t hook_id = 0u;
   char dir_buf[256];
   size_t dir_len = 0u;
@@ -285,6 +334,48 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
   ac_mode.callback = &dummy_mode_changed_hook;
   ac_mode.plugin_ctx = st;
   (void)host->autocmd->subscribe(host->host_ctx, &ac_mode, &hook_id);
+
+  memset(&ac_launch_pre, 0, sizeof(ac_launch_pre));
+  ac_launch_pre.struct_size = (uint32_t)sizeof(ac_launch_pre);
+  ac_launch_pre.event_kind = GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE;
+  ac_launch_pre.priority = 10;
+  ac_launch_pre.pattern_utf8 = "*";
+  ac_launch_pre.group_utf8 = "dummy.dbg_guard";
+  ac_launch_pre.callback = &dummy_debug_launch_pre_hook;
+  ac_launch_pre.plugin_ctx = st;
+  (void)host->autocmd->subscribe(host->host_ctx, &ac_launch_pre, &hook_id);
+
+  memset(&ac_rank_stop, 0, sizeof(ac_rank_stop));
+  ac_rank_stop.struct_size = (uint32_t)sizeof(ac_rank_stop);
+  ac_rank_stop.event_kind = GRIDLOCK_AUTOCMD_RANK_STOPPED;
+  ac_rank_stop.priority = 10;
+  ac_rank_stop.pattern_utf8 = "*";
+  ac_rank_stop.group_utf8 = "dummy.dbg_guard";
+  ac_rank_stop.callback = &dummy_rank_stopped_hook;
+  ac_rank_stop.plugin_ctx = st;
+  (void)host->autocmd->subscribe(host->host_ctx, &ac_rank_stop, &hook_id);
+
+  if (host->dbg != NULL) {
+    memset(&vis, 0, sizeof(vis));
+    vis.struct_size = (uint32_t)sizeof(vis);
+    vis.visualizer_id_utf8 = "dummy.mfem.sparse";
+    vis.type_regex_utf8 = "mfem::SparseMatrix";
+    vis.priority = 10;
+    vis.format_fn = &dummy_mfem_sparse_visualizer;
+    vis.plugin_ctx = st;
+    if (host->dbg->register_type_visualizer != NULL) {
+      (void)host->dbg->register_type_visualizer(host->host_ctx, &vis);
+    }
+    memset(&badge, 0, sizeof(badge));
+    badge.struct_size = (uint32_t)sizeof(badge);
+    badge.rank = 2;
+    badge.badge_text_utf8 = "SKEW";
+    badge.tooltip_utf8 = "MPI load skew detected on Rank 2";
+    badge.severity = GRIDLOCK_BADGE_WARNING;
+    if (host->dbg->set_rank_badge != NULL) {
+      (void)host->dbg->set_rank_badge(host->host_ctx, &badge);
+    }
+  }
 
   out_desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;
   out_desc->struct_size = (uint32_t)sizeof(gridlock_plugin_descriptor_t);

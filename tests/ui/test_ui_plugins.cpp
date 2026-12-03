@@ -13,6 +13,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -30,6 +32,7 @@
 
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
+#include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/core/plugins/PluginHostBridge.hpp"
 #include "../../src/core/plugins/PluginInstaller.hpp"
 #include "../../src/core/plugins/loader/PluginManager.hpp"
@@ -38,8 +41,10 @@
 #include "../../src/ui/dialogs/preferences/PluginSettingsPage.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "../../src/ui/docks/VariablesDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
+#include "../../src/ui/views/mpi/ServerRackView.hpp"
 
 void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QTemporaryDir plugCfgDir;
@@ -188,8 +193,46 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   allowView->setPlainText(QStringLiteral("int ok = 42;\n"));
   QVERIFY(allowView->saveToFile());
 
-  // 4. Preferences -> Plugins page reflects v2.0 plugin, rejected v1.0 plugin, and untrusted workspace binary;
-  //    disabling the v2.0 plugin purges the virtual buffer tab, command, keymaps, and autocmds cleanly.
+  // 4. Custom Type Visualizer (VariablesDockWidget), Rank 2 Custom Badge (ServerRackView),
+  //    and Vetoable DebugLaunchPre / RankStopped Autocmds from compiled C99 .so plugin.
+  auto* varsDock = mw.findChild<gridlock::VariablesDockWidget*>();
+  QVERIFY(varsDock != nullptr && varsDock->variableModel() != nullptr);
+  varsDock->setFocusedRank(0, 4);
+  QJsonArray locals;
+  locals.append(QJsonObject{
+      {QStringLiteral("name"), QStringLiteral("A")},
+      {QStringLiteral("type"), QStringLiteral("mfem::SparseMatrix")},
+      {QStringLiteral("value"), QStringLiteral("{raw_ptr = 0x1000}")},
+  });
+  QVERIFY(varsDock->applyLocalsForRank(0, locals));
+  auto* varModel = varsDock->variableModel();
+  QCOMPARE(varModel->rowCount(), 1);
+  const QModelIndex matNameIdx = varModel->index(0, 0);
+  const QModelIndex matValIdx = varModel->index(0, 1);
+  QCOMPARE(varModel->data(matValIdx, Qt::DisplayRole).toString(), QStringLiteral("nnz=42, rows=6"));
+  QCOMPARE(varModel->rowCount(matNameIdx), 2);
+  QCOMPARE(varModel->data(varModel->index(0, 0, matNameIdx), Qt::DisplayRole).toString(), QStringLiteral("nnz"));
+  QCOMPARE(varModel->data(varModel->index(0, 1, matNameIdx), Qt::DisplayRole).toString(), QStringLiteral("42"));
+  QCOMPARE(varModel->data(varModel->index(1, 0, matNameIdx), Qt::DisplayRole).toString(), QStringLiteral("rows"));
+  QCOMPARE(varModel->data(varModel->index(1, 1, matNameIdx), Qt::DisplayRole).toString(), QStringLiteral("6"));
+
+  auto* rack = mw.serverRackView();
+  QVERIFY(rack != nullptr);
+  rack->resetRanks(4);
+  QCOMPARE(rack->effectiveBadgeTextForRank(2), QStringLiteral("SKEW"));
+  QCOMPARE(rack->effectiveBadgeColorForRank(2), QColor(gridlock::core::ThemeManager::activePalette().warningHex));
+  QVERIFY(!rack->grab().isNull());
+
+  // Vetoable DebugLaunchPre cancels launch for "*veto_launch*", and RankStopped delivers rank on GUI thread.
+  QVERIFY(mw.checkPluginDebugLaunchVeto(QStringLiteral("/tmp/veto_launch_solver"), 4));
+  QVERIFY(pluginLogs.contains(QStringLiteral("autocmd:debug_launch_pre:veto=1")));
+  QVERIFY(!mw.checkPluginDebugLaunchVeto(QStringLiteral("/tmp/clean_solver"), 4));
+  mw.notifyRankStopped(2, QStringLiteral("solver.cpp"), 55, QStringLiteral("breakpoint-hit"));
+  QApplication::processEvents();
+  QVERIFY(pluginLogs.contains(QStringLiteral("autocmd:rank_stopped:rank=2:reason=breakpoint-hit")));
+
+  // 5. Preferences -> Plugins page reflects v2.0 plugin, rejected v1.0 plugin, and untrusted workspace binary;
+  //    disabling the v2.0 plugin purges virtual buffers, commands, keymaps, autocmds, visualizers, and rank badges cleanly.
   {
     gridlock::ui::PreferencesDialog pd(&mw);
     auto* page = pd.findChild<gridlock::ui::PluginSettingsPage*>();
@@ -202,6 +245,9 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QVERIFY(tabMgr->viewForBufferId(vbufId) == nullptr);
   QVERIFY(bridge->commandRegistry()->commands().isEmpty());
   QVERIFY(vetoView->saveToFile());
+  QCOMPARE(varModel->data(varModel->index(0, 1), Qt::DisplayRole).toString(), QStringLiteral("{raw_ptr = 0x1000}"));
+  QCOMPARE(varModel->rowCount(varModel->index(0, 0)), 0);
+  QCOMPARE(rack->effectiveBadgeTextForRank(2), QStringLiteral("IDLE"));
 }
 
 void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {

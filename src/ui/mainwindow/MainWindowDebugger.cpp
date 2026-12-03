@@ -33,6 +33,8 @@
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/plugins/PluginHostBridge.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../EditorTabManager.hpp"
@@ -323,6 +325,12 @@ uint64_t MainWindow::advanceRankProgramCounter(int rank, uint64_t pc) {
     }
 }
 
+bool MainWindow::checkPluginDebugLaunchVeto(const QString& targetBinaryPath, int rankCount) {
+    if (!m_pluginManager || !m_pluginManager->hostBridge()) return false;
+    return m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchDebugLaunchPre(
+        targetBinaryPath, static_cast<int32_t>(rankCount));
+}
+
 /** @brief Compiles the active C/C++/MPI target, syncs UI breakpoints, and launches a live parallel debug session. */
 void MainWindow::startTargetWorkflow() {
     if (!m_previewFixtureOnly) {
@@ -332,6 +340,13 @@ void MainWindow::startTargetWorkflow() {
         if (binPath.isEmpty() || !QFileInfo::exists(binPath)) { updateDebugToolbarState(); return; }
         const int rankCount = m_rankCountSpin ? std::clamp(m_rankCountSpin->value(), 1, 256)
                                               : std::max(1, gridlock::core::ConfigManager::instance().defaultRanks());
+        if (checkPluginDebugLaunchVeto(binPath, rankCount)) {
+            appendProgramOutput(-1, QStringLiteral("[Launch Vetoed] DebugLaunchPre plugin hook cancelled launch of '%1'").arg(binPath), false);
+            flushProgramOutputBatch();
+            updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("LAUNCH VETOED"));
+            updateDebugToolbarState();
+            return;
+        }
         QString preflightErr;
         if (!m_coordinator->validateLaunchEnvironment(rankCount, &preflightErr)) {
             appendProgramOutput(-1, QStringLiteral("[Launch Aborted] %1").arg(preflightErr), true);

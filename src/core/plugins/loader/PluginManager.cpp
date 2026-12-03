@@ -737,6 +737,11 @@ void PluginManager::notifyRankStopped(const GridLockStopInfo& stopInfo) {
         invokePluginHook("on_rank_stopped", h.id, [&]() { (void)h.descriptor.on_rank_stopped(h.descriptor.plugin_ctx, h.hostApi.get(), &info); });
       }
     }
+    m_bridge.autocmdDispatcher()->dispatchRankStopped(
+        cur.rank,
+        cur.hasFile ? QString::fromUtf8(cur.fileUtf8) : QString(),
+        static_cast<uint32_t>(std::max(1, cur.line)),
+        cur.hasReason ? QString::fromUtf8(cur.reasonUtf8) : QStringLiteral("stopped"));
   }
   m_dispatchingStop = false;
 }

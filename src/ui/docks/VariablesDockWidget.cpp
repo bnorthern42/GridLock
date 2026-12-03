@@ -124,6 +124,7 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
     m_model = new VariableTreeModel(coordinator, this);
     connect(m_model, &VariableTreeModel::variableEditRequested, this, &VariablesDockWidget::variableEditRequested);
     m_proxyModel->setSourceModel(m_model);
+    if (m_pluginBridge) setPluginHostBridge(m_pluginBridge);
 
     if (m_coordinator) {
         // Wire GDB state change notifications to variable tree refreshes.
@@ -181,6 +182,34 @@ void VariablesDockWidget::reloadStyle() {
 void VariablesDockWidget::clear() {
     m_lastRankStates.clear();
     if (m_model) m_model->clear();
+}
+
+void VariablesDockWidget::setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) {
+    if (m_visualizerConn) QObject::disconnect(m_visualizerConn);
+    m_pluginBridge = bridge;
+    if (!m_model) return;
+    if (m_pluginBridge && m_pluginBridge->typeVisualizerBridge()) {
+        auto* visBridge = m_pluginBridge->typeVisualizerBridge();
+        m_visualizerConn = connect(
+            visBridge, &gridlock::core::plugins::TypeVisualizerBridge::visualizersChanged,
+            this, [this]() { if (m_model) m_model->refreshCustomVisualizers(); });
+        m_model->setTypeVisualizerResolver(
+            [visBridge](int rankId, const QString& name, const QString& expr,
+                        const QString& typeName, const QString& rawValue, uint64_t address) {
+                VariableTreeModel::CustomVariableVisualization out;
+                const auto eval = visBridge->evaluate(rankId, name, expr, typeName, rawValue, address);
+                if (!eval.matched) return out;
+                out.matched = true;
+                out.summary = eval.summary;
+                out.children.reserve(eval.children.size());
+                for (const auto& ch : eval.children) {
+                    out.children.append({ch.name, ch.value, ch.type});
+                }
+                return out;
+            });
+    } else {
+        m_model->setTypeVisualizerResolver(nullptr);
+    }
 }
 
 /**

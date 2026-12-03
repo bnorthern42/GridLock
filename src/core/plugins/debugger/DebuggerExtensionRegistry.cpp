@@ -1,0 +1,321 @@
+/**
+ * @file DebuggerExtensionRegistry.cpp
+ * @brief Implementation of `gridlock_dbg_api_t` rank telemetry, async GUI-marshaled MI commands,
+ *        rank badge overrides, and type visualizer delegation.
+ */
+
+#include "DebuggerExtensionRegistry.hpp"
+
+#include "../../hpc/gdb/GdbRankCoordinator.hpp"
+#include "../PluginHostBridge.hpp"
+#include "../core_api/CoreApiSubSystem.hpp"
+
+#include <memory>
+
+#include <QByteArray>
+#include <QMetaObject>
+#include <QPointer>
+#include <QTimer>
+
+namespace gridlock::core::plugins {
+
+namespace {
+
+DebuggerExtensionRegistry* dbgRegFromHostCtx(void* hostCtx, PluginBindingContext** outCtx = nullptr) {
+  auto* ctx = static_cast<PluginBindingContext*>(hostCtx);
+  if (outCtx != nullptr) *outCtx = ctx;
+  if (ctx == nullptr || ctx->bridge == nullptr) return nullptr;
+  return ctx->bridge->debuggerRegistry();
+}
+
+}  // namespace
+
+DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visualizerBridge,
+                                                     QObject* parent)
+    : QObject(parent), m_visualizerBridge(visualizerBridge) {
+  m_vtable.struct_size = static_cast<uint32_t>(sizeof(gridlock_dbg_api_t));
+  m_vtable.active_rank = &DebuggerExtensionRegistry::cbActiveRank;
+  m_vtable.rank_count = &DebuggerExtensionRegistry::cbRankCount;
+  m_vtable.rank_state = &DebuggerExtensionRegistry::cbRankState;
+  m_vtable.send_mi_async = &DebuggerExtensionRegistry::cbSendMiAsync;
+  m_vtable.register_type_visualizer = &DebuggerExtensionRegistry::cbRegisterTypeVisualizer;
+  m_vtable.unregister_type_visualizer = &DebuggerExtensionRegistry::cbUnregisterTypeVisualizer;
+  m_vtable.set_rank_badge = &DebuggerExtensionRegistry::cbSetRankBadge;
+  m_vtable.clear_rank_badge = &DebuggerExtensionRegistry::cbClearRankBadge;
+}
+
+void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
+  bool badgesChanged = false;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (auto it = m_rankBadges.begin(); it != m_rankBadges.end();) {
+      if ((numericPluginId != 0u && it->second.ownerPluginId == numericPluginId) ||
+          (!pluginId.isEmpty() && it->second.pluginIdStr == pluginId)) {
+        it = m_rankBadges.erase(it);
+        badgesChanged = true;
+      } else {
+        ++it;
+      }
+    }
+    for (auto it = m_pendingMi.begin(); it != m_pendingMi.end();) {
+      if (numericPluginId != 0u && it->second.ownerPluginId == numericPluginId) {
+        it = m_pendingMi.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+  if (badgesChanged) emit rankBadgesChanged();
+}
+
+void DebuggerExtensionRegistry::clearAll() {
+  bool hadBadges = false;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    hadBadges = !m_rankBadges.empty();
+    m_rankBadges.clear();
+    m_pendingMi.clear();
+  }
+  if (hadBadges) emit rankBadgesChanged();
+}
+
+GridLockStatus DebuggerExtensionRegistry::setRankBadge(uint32_t ownerPluginId,
+                                                       const QString& pluginIdStr,
+                                                       const gridlock_rank_badge_desc_t* desc) {
+  if (desc == nullptr || desc->struct_size < sizeof(gridlock_rank_badge_desc_t) || desc->rank < 0) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+  const QString text = desc->badge_text_utf8 ? QString::fromUtf8(desc->badge_text_utf8).trimmed() : QString();
+  if (text.isEmpty()) {
+    return clearRankBadge(ownerPluginId, desc->rank);
+  }
+  RankBadgeOverride ov;
+  ov.ownerPluginId = ownerPluginId;
+  ov.pluginIdStr = pluginIdStr;
+  ov.rank = desc->rank;
+  ov.badgeText = text.left(16);
+  ov.tooltip = desc->tooltip_utf8 ? QString::fromUtf8(desc->tooltip_utf8).trimmed() : QString();
+  ov.severity = (desc->severity >= GRIDLOCK_BADGE_INFO && desc->severity <= GRIDLOCK_BADGE_ERROR)
+                    ? desc->severity
+                    : GRIDLOCK_BADGE_INFO;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_rankBadges[desc->rank] = std::move(ov);
+  }
+  emit rankBadgesChanged();
+  return GRIDLOCK_OK;
+}
+
+GridLockStatus DebuggerExtensionRegistry::clearRankBadge(uint32_t ownerPluginId, int32_t rank) {
+  if (rank < 0) return GRIDLOCK_ERR_INVALID_ARG;
+  bool removed = false;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto it = m_rankBadges.find(rank);
+    if (it != m_rankBadges.end() && (ownerPluginId == 0u || it->second.ownerPluginId == ownerPluginId)) {
+      m_rankBadges.erase(it);
+      removed = true;
+    }
+  }
+  if (removed) emit rankBadgesChanged();
+  return removed ? GRIDLOCK_OK : GRIDLOCK_ERR_NOT_FOUND;
+}
+
+std::optional<RankBadgeOverride> DebuggerExtensionRegistry::rankBadgeForRank(int32_t rank) const {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  const auto it = m_rankBadges.find(rank);
+  if (it == m_rankBadges.end()) return std::nullopt;
+  return it->second;
+}
+
+void DebuggerExtensionRegistry::completePendingMiRequest(uint64_t reqId,
+                                                         int32_t rank,
+                                                         GridLockStatus status,
+                                                         const QString& payload) {
+  PendingMiRequest req;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto it = m_pendingMi.find(reqId);
+    if (it == m_pendingMi.end()) return;
+    req = it->second;
+    m_pendingMi.erase(it);
+  }
+  if (req.callback != nullptr) {
+    const QByteArray utf8 = payload.toUtf8();
+    try {
+      req.callback(req.userData, rank, status, utf8.constData());
+    } catch (...) {
+    }
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbActiveRank(void* hostCtx, int32_t* outRank) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    if (dbgRegFromHostCtx(hostCtx, &ctx) == nullptr || outRank == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    *outRank = ctx->bridge->activeRank();
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRankCount(void* hostCtx, int32_t* outRanks) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    if (dbgRegFromHostCtx(hostCtx, &ctx) == nullptr || outRanks == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    auto* coord = ctx->bridge->coordinator();
+    *outRanks = coord ? static_cast<int32_t>(coord->processCount()) : 0;
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRankState(
+    void* hostCtx, int32_t rank, char* outStateUtf8, size_t cap, size_t* outLen) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    if (dbgRegFromHostCtx(hostCtx, &ctx) == nullptr || rank < 0) return GRIDLOCK_ERR_INVALID_ARG;
+    auto* coord = ctx->bridge->coordinator();
+    const QString state = (coord != nullptr) ? coord->getRankState(rank).currentState : QStringLiteral("idle");
+    const QString norm = state.trimmed().isEmpty() ? QStringLiteral("idle") : state.trimmed();
+    return CoreApiSubSystem::writeUtf8Output(norm.toUtf8(), outStateUtf8, cap, outLen);
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSendMiAsync(
+    void* hostCtx, int32_t rank, const char* miCommandUtf8,
+    gridlock_mi_reply_fn_t replyCb, void* userData) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || miCommandUtf8 == nullptr || rank < 0 ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const QString cmd = QString::fromUtf8(miCommandUtf8).trimmed();
+    if (cmd.isEmpty()) return GRIDLOCK_ERR_INVALID_ARG;
+
+    uint64_t reqId = 0u;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      reqId = self->m_nextMiReqId++;
+      self->m_pendingMi.emplace(reqId, PendingMiRequest{ctx->numericPluginId, rank, replyCb, userData});
+    }
+
+    QPointer<DebuggerExtensionRegistry> selfGuard(self);
+    QPointer<PluginHostBridge> bridgeGuard(ctx->bridge);
+    const int timeoutMs = ctx->bridge->requestTimeoutMs();
+
+    QMetaObject::invokeMethod(
+        self,
+        [selfGuard, bridgeGuard, reqId, rank, cmd, timeoutMs]() {
+          if (!selfGuard || !bridgeGuard) return;
+          auto* coord = bridgeGuard->coordinator();
+          if (coord == nullptr || rank < 0 || rank >= coord->processCount()) {
+            selfGuard->completePendingMiRequest(reqId, rank, GRIDLOCK_ERR_NOT_STOPPED, QString());
+            return;
+          }
+          static const QRegularExpression kInspectRe(QStringLiteral("^-(?:stack|thread|var|data)-"));
+          if (kInspectRe.match(cmd).hasMatch() &&
+              coord->getRankState(rank).currentState != QLatin1String("stopped")) {
+            selfGuard->completePendingMiRequest(reqId, rank, GRIDLOCK_ERR_NOT_STOPPED, QString());
+            return;
+          }
+          const int miTok = coord->allocatePluginMiToken();
+          const QString tokPrefix = QString::number(miTok);
+          QString fullCmd;
+          if (cmd.startsWith(QLatin1Char('-'))) {
+            fullCmd = tokPrefix + cmd;
+          } else {
+            QString escaped = cmd;
+            escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+            escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+            fullCmd = QStringLiteral("%1-interpreter-exec console \"%2\"").arg(tokPrefix, escaped);
+          }
+
+          auto connHolder = std::make_shared<QMetaObject::Connection>();
+          *connHolder = QObject::connect(
+              coord, &gridlock::GdbRankCoordinator::gdbOutputReceived, selfGuard.data(),
+              [selfGuard, connHolder, reqId, rank, tokPrefix](int outRank, const QString& line) {
+                if (!selfGuard || outRank != rank) return;
+                const QString trimmed = line.trimmed();
+                if (!trimmed.startsWith(tokPrefix + QLatin1Char('^'))) return;
+                QObject::disconnect(*connHolder);
+                const bool isErr = trimmed.startsWith(tokPrefix + QStringLiteral("^error"));
+                selfGuard->completePendingMiRequest(reqId, rank, isErr ? GRIDLOCK_ERR_EVAL_FAILED : GRIDLOCK_OK, trimmed);
+              });
+
+          QTimer::singleShot(timeoutMs, selfGuard.data(), [selfGuard, connHolder, reqId, rank]() {
+            QObject::disconnect(*connHolder);
+            if (selfGuard) {
+              selfGuard->completePendingMiRequest(reqId, rank, GRIDLOCK_ERR_TIMEOUT, QString());
+            }
+          });
+
+          coord->sendCommand(rank, fullCmd);
+        },
+        Qt::QueuedConnection);
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRegisterTypeVisualizer(
+    void* hostCtx, const gridlock_type_visualizer_desc_t* desc) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || self->m_visualizerBridge == nullptr ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    return self->m_visualizerBridge->registerVisualizer(
+        ctx->numericPluginId, ctx->pluginId, ctx->boundApi ? ctx->boundApi : ctx->bridge->hostApi(), desc);
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbUnregisterTypeVisualizer(
+    void* hostCtx, const char* visualizerIdUtf8) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || self->m_visualizerBridge == nullptr || visualizerIdUtf8 == nullptr) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    return self->m_visualizerBridge->unregisterVisualizer(ctx->numericPluginId, QString::fromUtf8(visualizerIdUtf8));
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSetRankBadge(
+    void* hostCtx, const gridlock_rank_badge_desc_t* desc) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_INVALID_ARG;
+    return self->setRankBadge(ctx->numericPluginId, ctx->pluginId, desc);
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbClearRankBadge(void* hostCtx, int32_t rank) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    return self->clearRankBadge(ctx->numericPluginId, rank);
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+}  // namespace gridlock::core::plugins

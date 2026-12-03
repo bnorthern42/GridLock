@@ -144,6 +144,8 @@ public:
                                    const QString& coreFilePath, const QString& sessionName);
     /** @brief Starts the target debugging workflow, spawning configured MPI ranks and pausing at entry. */
     void startTargetWorkflow();
+    /** @brief Evaluates vetoable `DebugLaunchPre` plugin autocmds before launching @p targetBinaryPath; returns true if vetoed. */
+    bool checkPluginDebugLaunchVeto(const QString& targetBinaryPath, int rankCount);
     /** @brief Executes the active target or launch configuration directly via QProcess without GDB/DAP (`Ctrl+F5`). */
     bool runTargetWithoutDebuggerWorkflow();
     /** @brief Terminates any running non-debugger execution process cleanly. */

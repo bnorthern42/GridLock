@@ -77,6 +77,24 @@ class AutocmdDispatcher : public QObject, public IPluginSubsystem {
   /** @brief Dispatches `GRIDLOCK_AUTOCMD_THEME_CHANGED` on the GUI thread. */
   void dispatchThemeChanged(const QString& themeId, bool isDark);
 
+  /** @brief Dispatches vetoable `GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE`; returns `true` if a hook set `*veto = true`. */
+  bool dispatchDebugLaunchPre(const QString& targetPath, int32_t rankCount);
+
+  /** @brief Dispatches `GRIDLOCK_AUTOCMD_DEBUG_SESSION_START` on the GUI thread. */
+  void dispatchDebugSessionStart(const QString& targetPath, int32_t rankCount);
+
+  /** @brief Dispatches `GRIDLOCK_AUTOCMD_RANK_STOPPED` (and `BREAKPOINT_HIT` when reason indicates a breakpoint). */
+  void dispatchRankStopped(int32_t rankId,
+                           const QString& file,
+                           uint32_t lineOneBased,
+                           const QString& reason);
+
+  /** @brief Dispatches `GRIDLOCK_AUTOCMD_FINALIZE_DETECTED` when a rank enters `MPI_Finalize()`. */
+  void dispatchFinalizeDetected(int32_t rankId,
+                                const QString& file,
+                                uint32_t lineOneBased,
+                                const QString& primitive);
+
  private:
   static GridLockStatus GRIDLOCK_CALL cbSubscribe(void* hostCtx,
                                                   const gridlock_autocmd_desc_t* desc,
@@ -94,7 +112,10 @@ class AutocmdDispatcher : public QObject, public IPluginSubsystem {
                                int32_t exitCode,
                                const QString& themeId,
                                bool isDark,
-                               bool allowVeto);
+                               bool allowVeto,
+                               int32_t rankId = -1,
+                               int32_t rankCount = 0,
+                               const QString& reason = QString());
 
   gridlock_autocmd_api_t m_vtable{};
   mutable std::mutex m_mutex;

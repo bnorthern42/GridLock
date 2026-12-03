@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 
 #include <QAbstractItemModel>
@@ -20,6 +22,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVector>
 
 #include "../hpc/IBackendCoordinator.hpp"
 #include "VariableNode.hpp"
@@ -89,6 +92,30 @@ public:
 
     /** @brief Clears stale locals immediately and shows a non-editable running/status placeholder row for @p rankId. */
     void showRunningPlaceholder(int rankId, const QString& statusLabel = QString());
+
+    struct CustomVariableVisualization {
+        bool matched = false;
+        QString summary;
+        struct ChildRow {
+            QString name;
+            QString value;
+            QString type;
+        };
+        QVector<ChildRow> children;
+    };
+    using TypeVisualizerResolver = std::function<CustomVariableVisualization(
+        int rankId,
+        const QString& name,
+        const QString& expression,
+        const QString& typeName,
+        const QString& rawValue,
+        uint64_t address)>;
+
+    /** @brief Installs or clears a plugin type visualizer callback transforming matching variable rows. */
+    void setTypeVisualizerResolver(TypeVisualizerResolver resolver);
+
+    /** @brief Re-evaluates plugin type visualizers across all currently loaded variable rows. */
+    void refreshCustomVisualizers();
 
 signals:
     /** @brief Emitted when a leaf variable value is modified via `setData()`. */
@@ -162,6 +189,9 @@ private:
     /** @brief Recursively records current scalar values into m_previousValues before a refresh. */
     void storePreviousValues(VariableNode* node);
 
+    /** @brief Applies or reverts plugin custom type visualization on @p node. */
+    void applyVisualizerToNode(VariableNode* node);
+
     QPointer<IBackendCoordinator> m_coordinator;
     std::unique_ptr<VariableNode> m_rootNode;
     int m_currentRankId = -1;
@@ -175,6 +205,7 @@ private:
     int m_activeLocalsVarRef = -1;
     QMap<int, QString> m_evalTokenToVarobj;
     QMap<QString, QString> m_previousValues;
+    TypeVisualizerResolver m_typeVisualizerResolver;
 };
 
 } // namespace gridlock

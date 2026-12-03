@@ -21,7 +21,12 @@ enum gridlock_autocmd_event_kind_e {
   GRIDLOCK_AUTOCMD_MODE_CHANGED = 4,
   GRIDLOCK_AUTOCMD_BUILD_FINISHED = 5,
   GRIDLOCK_AUTOCMD_THEME_CHANGED = 6,
-  GRIDLOCK_AUTOCMD_EVENT_COUNT = 7
+  GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE = 7,
+  GRIDLOCK_AUTOCMD_DEBUG_SESSION_START = 8,
+  GRIDLOCK_AUTOCMD_RANK_STOPPED = 9,
+  GRIDLOCK_AUTOCMD_BREAKPOINT_HIT = 10,
+  GRIDLOCK_AUTOCMD_FINALIZE_DETECTED = 11,
+  GRIDLOCK_AUTOCMD_EVENT_COUNT = 12
 };
 
 typedef struct gridlock_autocmd_event_s {
@@ -36,6 +41,9 @@ typedef struct gridlock_autocmd_event_s {
   int32_t exit_code;
   const char* theme_id_utf8;
   bool is_dark_theme;
+  int32_t rank_id;
+  int32_t rank_count;
+  const char* reason_utf8;
   bool* veto;
 } gridlock_autocmd_event_t;
 

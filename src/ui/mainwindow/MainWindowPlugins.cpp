@@ -684,10 +684,11 @@ void MainWindow::bindPluginCoordinatorSignals(IBackendCoordinator* coord) {
 }
 
 void MainWindow::notifySessionStart(int numRanks, const QString& targetPath) {
-  Q_UNUSED(targetPath);
   if (m_pluginManager == nullptr) return;
   m_pluginSessionActive = true;
   m_pluginManager->notifySessionStarted(static_cast<int32_t>(numRanks));
+  m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchDebugSessionStart(
+      targetPath, static_cast<int32_t>(numRanks));
 }
 
 void MainWindow::notifyRankStopped(int rank, const QString& file, int line, const QString& reason) {

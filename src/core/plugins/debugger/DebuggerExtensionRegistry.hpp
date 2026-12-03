@@ -1,0 +1,96 @@
+/**
+ * @file DebuggerExtensionRegistry.hpp
+ * @brief Implements `gridlock_dbg_api_t` (`active_rank`, `rank_count`, `rank_state`, `send_mi_async`,
+ *        `register_type_visualizer`, and `set_rank_badge`).
+ */
+
+#pragma once
+
+#include "../IPluginSubsystem.hpp"
+#include "TypeVisualizerBridge.hpp"
+#include "gridlock/plugin_dbg_api.h"
+
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <unordered_map>
+
+#include <QObject>
+#include <QString>
+
+namespace gridlock::core::plugins {
+
+struct RankBadgeOverride {
+  uint32_t ownerPluginId = 0u;
+  QString pluginIdStr;
+  int32_t rank = -1;
+  QString badgeText;
+  QString tooltip;
+  GridLockBadgeSeverity severity = GRIDLOCK_BADGE_INFO;
+};
+
+/**
+ * @class DebuggerExtensionRegistry
+ * @brief Backing subsystem for `gridlock_host_api_t::dbg` with automatic unload cleanup.
+ */
+class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
+  Q_OBJECT
+
+ public:
+  explicit DebuggerExtensionRegistry(TypeVisualizerBridge* visualizerBridge,
+                                     QObject* parent = nullptr);
+  ~DebuggerExtensionRegistry() override = default;
+
+  const gridlock_dbg_api_t* vtable() const noexcept { return &m_vtable; }
+
+  void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
+  void clearAll() override;
+
+  GridLockStatus setRankBadge(uint32_t ownerPluginId,
+                              const QString& pluginIdStr,
+                              const gridlock_rank_badge_desc_t* desc);
+  GridLockStatus clearRankBadge(uint32_t ownerPluginId, int32_t rank);
+  std::optional<RankBadgeOverride> rankBadgeForRank(int32_t rank) const;
+
+ signals:
+  void rankBadgesChanged();
+
+ private:
+  struct PendingMiRequest {
+    uint32_t ownerPluginId = 0u;
+    int32_t rank = 0;
+    gridlock_mi_reply_fn_t callback = nullptr;
+    void* userData = nullptr;
+  };
+
+  void completePendingMiRequest(uint64_t reqId, int32_t rank, GridLockStatus status, const QString& payload);
+
+  static GridLockStatus GRIDLOCK_CALL cbActiveRank(void* hostCtx, int32_t* outRank) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbRankCount(void* hostCtx, int32_t* outRanks) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbRankState(void* hostCtx,
+                                                  int32_t rank,
+                                                  char* outStateUtf8,
+                                                  size_t cap,
+                                                  size_t* outLen) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSendMiAsync(void* hostCtx,
+                                                    int32_t rank,
+                                                    const char* miCommandUtf8,
+                                                    gridlock_mi_reply_fn_t replyCb,
+                                                    void* userData) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbRegisterTypeVisualizer(void* hostCtx,
+                                                               const gridlock_type_visualizer_desc_t* desc) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbUnregisterTypeVisualizer(void* hostCtx,
+                                                                 const char* visualizerIdUtf8) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSetRankBadge(void* hostCtx,
+                                                     const gridlock_rank_badge_desc_t* desc) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbClearRankBadge(void* hostCtx, int32_t rank) noexcept;
+
+  gridlock_dbg_api_t m_vtable{};
+  TypeVisualizerBridge* m_visualizerBridge = nullptr;
+  mutable std::mutex m_mutex;
+  std::unordered_map<int32_t, RankBadgeOverride> m_rankBadges;
+  uint64_t m_nextMiReqId = 1u;
+  std::unordered_map<uint64_t, PendingMiRequest> m_pendingMi;
+};
+
+}  // namespace gridlock::core::plugins

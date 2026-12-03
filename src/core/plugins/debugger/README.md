@@ -1,13 +1,14 @@
 # Debugger & MPI Inspection Subsystem (`src/core/plugins/debugger/`)
 
 ## 1. Purpose & C99 Sub-Table Mapping
-Milestone 2 scaffolding directory for `gridlock_dbg_api_t` (`include/gridlock/plugin_dbg_api.h`): multi-rank expression evaluation, target memory reads/writes, breakpoints, DWARF type/contiguous-range inspection, and typed variable actions. In Milestone 1, `gridlock_host_api_t::dbg` is initialized to `NULL`.
+Implements `gridlock_dbg_api_t` (`host->dbg`, defined in `include/gridlock/plugin_dbg_api.h`): rank telemetry (`active_rank`, `rank_count`, `rank_state`), GUI-marshaled asynchronous GDB/MI dispatch (`send_mi_async`), custom regex variable type visualizers (`register_type_visualizer`, `unregister_type_visualizer`), and custom per-rank badge overrides (`set_rank_badge`, `clear_rank_badge`).
 
 ## 2. Key Classes, Virtual Overrides & Containers
-Planned Milestone 2 `DebuggerPluginSubSystem` implementing `IPluginSubsystem` (`onPluginLoaded`, `onPluginUnloading`, `clearAll`) with per-plugin breakpoint and variable-action containers.
+- `DebuggerExtensionRegistry` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Stores `std::unordered_map<int32_t, RankBadgeOverride>` and `std::unordered_map<uint64_t, PendingMiRequest>` guarded by `std::mutex`, emitting `rankBadgesChanged()`.
+- `TypeVisualizerBridge` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Stores priority-sorted `std::vector<RegisteredTypeVisualizer>` entries with compiled `QRegularExpression` matchers, emitting `visualizersChanged()`.
 
 ## 3. Thread-Affinity & Lifecycle Guarantees
-Milestone 2 callbacks will marshal synchronous GDB/MI and DAP requests onto the `GdbRankCoordinator` thread with bounded timeouts and purge plugin-owned breakpoints on `onPluginUnloading()`.
+All C99 trampolines are thread-safe and exception-guarded (`noexcept`). `send_mi_async` marshals MI command execution and reply callbacks onto the Qt GUI thread via `QMetaObject::invokeMethod(..., Qt::QueuedConnection)` with bounded timeouts. `onPluginUnloading()` cancels pending MI requests and automatically purges every rank badge and type visualizer owned by the unloading plugin.
 
 ## 4. Integration Boundary
-Pure-C99 ABI types are declared in `include/gridlock/plugin_dbg_api.h`; runtime vtable wiring into `PluginHostBridge` and `GdbRankCoordinator` is scheduled for Milestone 2.
+Owned by `PluginHostBridge` (`api.dbg`) and wired into `VariablesDockWidget` / `VariableTreeModel` (custom summary and expandable child rows), `ServerRackView` (theme-aware rank badge overrides), and `MainWindowDebugger` / `MainWindowLifecycle` / `PluginManager` (`DebugLaunchPre`, `DebugSessionStart`, `RankStopped`, `BreakpointHit`, and `FinalizeDetected` autocmds).

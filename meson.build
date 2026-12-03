@@ -242,6 +242,8 @@ plugins_src_files = [
   'src/core/plugins/keymaps/CommandRegistry.cpp',
   'src/core/plugins/keymaps/KeymapTrieEngine.cpp',
   'src/core/plugins/autocmds/AutocmdDispatcher.cpp',
+  'src/core/plugins/debugger/TypeVisualizerBridge.cpp',
+  'src/core/plugins/debugger/DebuggerExtensionRegistry.cpp',
 ]
 
 plugins_moc_headers = [
@@ -253,6 +255,8 @@ plugins_moc_headers = [
   'src/core/plugins/keymaps/CommandRegistry.hpp',
   'src/core/plugins/keymaps/KeymapTrieEngine.hpp',
   'src/core/plugins/autocmds/AutocmdDispatcher.hpp',
+  'src/core/plugins/debugger/TypeVisualizerBridge.hpp',
+  'src/core/plugins/debugger/DebuggerExtensionRegistry.hpp',
 ]
 
 plugins_moc_files = qt6.compile_moc(

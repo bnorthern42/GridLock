@@ -127,7 +127,10 @@ bool AutocmdDispatcher::executeHooksOnGuiThread(int32_t eventKind,
                                                 int32_t exitCode,
                                                 const QString& themeId,
                                                 bool isDark,
-                                                bool allowVeto) {
+                                                bool allowVeto,
+                                                int32_t rankId,
+                                                int32_t rankCount,
+                                                const QString& reason) {
   if (eventKind < 0 || eventKind >= GRIDLOCK_AUTOCMD_EVENT_COUNT) return false;
 
   std::vector<AutocmdHook> snapshot;
@@ -140,6 +143,7 @@ bool AutocmdDispatcher::executeHooksOnGuiThread(int32_t eventKind,
 
   const QByteArray fileUtf8 = fileOrUri.toUtf8();
   const QByteArray themeUtf8 = themeId.toUtf8();
+  const QByteArray reasonUtf8 = reason.toUtf8();
   bool vetoed = false;
   std::vector<uint64_t> firedOnceIds;
 
@@ -159,6 +163,9 @@ bool AutocmdDispatcher::executeHooksOnGuiThread(int32_t eventKind,
     ev.exit_code = exitCode;
     ev.theme_id_utf8 = themeUtf8.isEmpty() ? nullptr : themeUtf8.constData();
     ev.is_dark_theme = isDark;
+    ev.rank_id = rankId;
+    ev.rank_count = rankCount;
+    ev.reason_utf8 = reasonUtf8.isEmpty() ? nullptr : reasonUtf8.constData();
     ev.veto = allowVeto ? &vetoed : nullptr;
 
     try {
@@ -241,6 +248,83 @@ void AutocmdDispatcher::dispatchBuildFinished(const QString& workspaceOrTarget, 
 void AutocmdDispatcher::dispatchThemeChanged(const QString& themeId, bool isDark) {
   (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_THEME_CHANGED, 0u, QString(),
                                 1u, 0u, 0, 0, 0, themeId, isDark, false);
+}
+
+bool AutocmdDispatcher::dispatchDebugLaunchPre(const QString& targetPath, int32_t rankCount) {
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    bool vetoed = false;
+    QMetaObject::invokeMethod(
+        this,
+        [&]() {
+          vetoed = executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE, 0u, targetPath,
+                                           1u, 0u, 0, 0, 0, QString(), false, true, -1, rankCount);
+        },
+        Qt::BlockingQueuedConnection);
+    return vetoed;
+  }
+  return executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE, 0u, targetPath,
+                                 1u, 0u, 0, 0, 0, QString(), false, true, -1, rankCount);
+}
+
+void AutocmdDispatcher::dispatchDebugSessionStart(const QString& targetPath, int32_t rankCount) {
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    QPointer<AutocmdDispatcher> self(this);
+    QMetaObject::invokeMethod(
+        this,
+        [self, targetPath, rankCount]() {
+          if (self) {
+            (void)self->executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_DEBUG_SESSION_START, 0u, targetPath,
+                                                1u, 0u, 0, 0, 0, QString(), false, false, -1, rankCount);
+          }
+        },
+        Qt::QueuedConnection);
+    return;
+  }
+  (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_DEBUG_SESSION_START, 0u, targetPath,
+                                1u, 0u, 0, 0, 0, QString(), false, false, -1, rankCount);
+}
+
+void AutocmdDispatcher::dispatchRankStopped(int32_t rankId,
+                                            const QString& file,
+                                            uint32_t lineOneBased,
+                                            const QString& reason) {
+  auto fireOnGui = [this, rankId, file, lineOneBased, reason]() {
+    (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_RANK_STOPPED, 0u, file, lineOneBased, 0u,
+                                  0, 0, 0, QString(), false, false, rankId, 0, reason);
+    if (reason.contains(QStringLiteral("breakpoint"), Qt::CaseInsensitive)) {
+      (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_BREAKPOINT_HIT, 0u, file, lineOneBased, 0u,
+                                    0, 0, 0, QString(), false, false, rankId, 0, reason);
+    }
+  };
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    QPointer<AutocmdDispatcher> self(this);
+    QMetaObject::invokeMethod(
+        this,
+        [self, rankId, file, lineOneBased, reason]() {
+          if (self) self->dispatchRankStopped(rankId, file, lineOneBased, reason);
+        },
+        Qt::QueuedConnection);
+    return;
+  }
+  fireOnGui();
+}
+
+void AutocmdDispatcher::dispatchFinalizeDetected(int32_t rankId,
+                                                 const QString& file,
+                                                 uint32_t lineOneBased,
+                                                 const QString& primitive) {
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    QPointer<AutocmdDispatcher> self(this);
+    QMetaObject::invokeMethod(
+        this,
+        [self, rankId, file, lineOneBased, primitive]() {
+          if (self) self->dispatchFinalizeDetected(rankId, file, lineOneBased, primitive);
+        },
+        Qt::QueuedConnection);
+    return;
+  }
+  (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_FINALIZE_DETECTED, 0u, file, lineOneBased, 0u,
+                                0, 0, 0, QString(), false, false, rankId, 0, primitive);
 }
 
 GridLockStatus GRIDLOCK_CALL AutocmdDispatcher::cbSubscribe(

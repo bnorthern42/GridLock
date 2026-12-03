@@ -31,14 +31,23 @@ struct VariableNode {
     /** @brief Formatted scalar or aggregate summary value string. */
     QString value;
 
+    /** @brief Original debugger value before any plugin type visualizer override. */
+    QString rawValue;
+
     /** @brief Internal GDB/MI variable object identifier (e.g. "var_1_data"). */
     QString varobjName;
 
     /** @brief Number of child fields reported by the backend debugger. */
     int numChildren = 0;
 
+    /** @brief Original backend child count preserved across visualizer toggles. */
+    int rawNumChildren = 0;
+
     /** @brief True once child nodes have been lazily fetched and populated. */
     bool childrenLoaded = false;
+
+    /** @brief True when a plugin type visualizer currently owns `value` and synthetic `children`. */
+    bool hasVisualizerOverride = false;
 
     /** @brief Positive LLDB-DAP variablesReference handle for structured expansion. */
     int variablesReference = 0;

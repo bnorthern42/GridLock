@@ -1,7 +1,7 @@
 /*
- * plugin_dbg_api.h - GridLock Plugin ABI v2.0 Debugger & MPI Sub-Table (Milestone 2)
+ * plugin_dbg_api.h - GridLock Plugin ABI v2.0 Debugger & MPI Sub-Table (Milestone 2A)
  *
- * Pure C99 ABI header: struct declarations exposed in v2.0; `host->dbg` is NULL in Milestone 1.
+ * Pure C99 ABI header: zero C++ or GUI framework dependencies.
  */
 
 #ifndef GRIDLOCK_PLUGIN_DBG_API_H
@@ -14,6 +14,14 @@ extern "C" {
 #endif
 
 struct gridlock_host_api_s;
+
+typedef int32_t GridLockBadgeSeverity;
+enum GridLockBadgeSeverityCode {
+  GRIDLOCK_BADGE_INFO = 0,
+  GRIDLOCK_BADGE_SUCCESS = 1,
+  GRIDLOCK_BADGE_WARNING = 2,
+  GRIDLOCK_BADGE_ERROR = 3
+};
 
 typedef struct GridLockStopInfo {
   uint32_t struct_size;
@@ -74,10 +82,79 @@ typedef GridLockStatus (GRIDLOCK_CALL *GridLockVariableActionCallback)(
     const struct gridlock_host_api_s* host,
     const GridLockVariableContext* var_ctx);
 
+typedef void (GRIDLOCK_CALL *gridlock_mi_reply_fn_t)(
+    void* user_data,
+    int32_t rank,
+    GridLockStatus status,
+    const char* mi_payload_utf8);
+
+typedef struct gridlock_visualizer_input_s {
+  uint32_t struct_size;
+  int32_t rank;
+  const char* name_utf8;
+  const char* expression_utf8;
+  const char* type_utf8;
+  const char* raw_value_utf8;
+  uint64_t address;
+} gridlock_visualizer_input_t;
+
+typedef GridLockStatus (GRIDLOCK_CALL *gridlock_visualizer_emit_child_fn_t)(
+    void* writer_ctx,
+    const char* name_utf8,
+    const char* value_utf8,
+    const char* type_utf8);
+
+typedef struct gridlock_visualizer_output_s {
+  uint32_t struct_size;
+  void* writer_ctx;
+  GridLockStatus (GRIDLOCK_CALL *set_summary)(void* writer_ctx, const char* summary_utf8);
+  gridlock_visualizer_emit_child_fn_t add_child;
+} gridlock_visualizer_output_t;
+
+typedef GridLockStatus (GRIDLOCK_CALL *gridlock_type_visualizer_fn_t)(
+    void* plugin_ctx,
+    const struct gridlock_host_api_s* host,
+    const gridlock_visualizer_input_t* input,
+    gridlock_visualizer_output_t* output);
+
+typedef struct gridlock_type_visualizer_desc_s {
+  uint32_t struct_size;
+  const char* visualizer_id_utf8;
+  const char* type_regex_utf8;
+  int32_t priority;
+  gridlock_type_visualizer_fn_t format_fn;
+  void* plugin_ctx;
+} gridlock_type_visualizer_desc_t;
+
+typedef struct gridlock_rank_badge_desc_s {
+  uint32_t struct_size;
+  int32_t rank;
+  const char* badge_text_utf8;
+  const char* tooltip_utf8;
+  GridLockBadgeSeverity severity;
+} gridlock_rank_badge_desc_t;
+
 typedef struct gridlock_dbg_api_s {
   uint32_t struct_size;
-  GridLockStatus (GRIDLOCK_CALL *get_rank_count)(void* host_ctx, int32_t* out_ranks);
-  GridLockStatus (GRIDLOCK_CALL *get_active_rank)(void* host_ctx, int32_t* out_rank);
+  GridLockStatus (GRIDLOCK_CALL *active_rank)(void* host_ctx, int32_t* out_rank);
+  GridLockStatus (GRIDLOCK_CALL *rank_count)(void* host_ctx, int32_t* out_ranks);
+  GridLockStatus (GRIDLOCK_CALL *rank_state)(void* host_ctx,
+                                             int32_t rank,
+                                             char* out_state_utf8,
+                                             size_t cap,
+                                             size_t* out_len);
+  GridLockStatus (GRIDLOCK_CALL *send_mi_async)(void* host_ctx,
+                                                int32_t rank,
+                                                const char* mi_command_utf8,
+                                                gridlock_mi_reply_fn_t reply_cb,
+                                                void* user_data);
+  GridLockStatus (GRIDLOCK_CALL *register_type_visualizer)(void* host_ctx,
+                                                           const gridlock_type_visualizer_desc_t* desc);
+  GridLockStatus (GRIDLOCK_CALL *unregister_type_visualizer)(void* host_ctx,
+                                                             const char* visualizer_id_utf8);
+  GridLockStatus (GRIDLOCK_CALL *set_rank_badge)(void* host_ctx,
+                                                 const gridlock_rank_badge_desc_t* desc);
+  GridLockStatus (GRIDLOCK_CALL *clear_rank_badge)(void* host_ctx, int32_t rank);
   GridLockStatus (GRIDLOCK_CALL *eval_expr)(void* host_ctx,
                                             int32_t rank,
                                             const char* expr_utf8,

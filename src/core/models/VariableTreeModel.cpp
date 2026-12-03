@@ -257,6 +257,63 @@ void VariableTreeModel::showRunningPlaceholder(int rankId, const QString& status
     endInsertRows();
 }
 
+void VariableTreeModel::setTypeVisualizerResolver(TypeVisualizerResolver resolver) {
+    m_typeVisualizerResolver = std::move(resolver);
+    refreshCustomVisualizers();
+}
+
+void VariableTreeModel::applyVisualizerToNode(VariableNode* node) {
+    if (!node || node == m_rootNode.get() || node->type == QLatin1String("status")) return;
+    if (!node->hasVisualizerOverride) {
+        node->rawValue = node->value;
+        node->rawNumChildren = node->numChildren;
+    }
+    if (m_typeVisualizerResolver) {
+        const auto vis = m_typeVisualizerResolver(
+            qMax(0, m_currentRankId), node->name, buildExpressionPath(node),
+            node->type, node->rawValue, static_cast<uint64_t>(node->memoryBaseAddress));
+        if (vis.matched) {
+            node->value = vis.summary;
+            node->children.clear();
+            node->children.reserve(static_cast<size_t>(vis.children.size()));
+            for (const auto& ch : vis.children) {
+                auto childNode = std::make_unique<VariableNode>(
+                    ch.name, ch.type, ch.value, QString(), 0, 0, node);
+                childNode->childrenLoaded = true;
+                node->children.push_back(std::move(childNode));
+            }
+            node->numChildren = static_cast<int>(node->children.size());
+            node->childrenLoaded = true;
+            node->hasVisualizerOverride = true;
+            return;
+        }
+    }
+    if (node->hasVisualizerOverride) {
+        node->value = node->rawValue;
+        node->numChildren = node->rawNumChildren;
+        node->children.clear();
+        node->childrenLoaded = false;
+        node->hasVisualizerOverride = false;
+    }
+}
+
+void VariableTreeModel::refreshCustomVisualizers() {
+    if (!m_rootNode || m_rootNode->children.empty()) return;
+    beginResetModel();
+    std::function<void(VariableNode*)> walk = [&](VariableNode* parent) {
+        for (const auto& ch : parent->children) {
+            if (!ch) continue;
+            const bool wasOverridden = ch->hasVisualizerOverride;
+            applyVisualizerToNode(ch.get());
+            if (!ch->hasVisualizerOverride && !wasOverridden && !ch->children.empty()) {
+                walk(ch.get());
+            }
+        }
+    };
+    walk(m_rootNode.get());
+    endResetModel();
+}
+
 void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJsonArray& variables) {
     if (m_currentRankId != -1 && rankId != m_currentRankId) return;
     if (m_currentRankId == -1) m_currentRankId = rankId;
@@ -330,6 +387,7 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         if (isCompositeVariable(node.get())) {
             node->numChildren = 1;
         }
+        applyVisualizerToNode(node.get());
         if (seenByName.contains(name)) {
             const int mappedIdx = seenByName.value(name);
             VariableNode* prev = (mappedIdx < 0)
@@ -562,6 +620,7 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
         if (isCompositeVariable(targetNode) && targetNode->numChildren == 0) {
             targetNode->numChildren = 1;
         }
+        applyVisualizerToNode(targetNode);
         m_rootNode->children.push_back(std::unique_ptr<VariableNode>(targetNode));
         m_varobjToNode[varobjName] = targetNode;
         m_createdVarobjs.append(varobjName);
