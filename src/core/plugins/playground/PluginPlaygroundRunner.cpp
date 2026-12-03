@@ -29,7 +29,9 @@ using LuaUnloadFn = void(GRIDLOCK_CALL*)(void);
 }  // namespace
 
 PluginPlaygroundRunner::PluginPlaygroundRunner(PluginManager* pluginManager, QObject* parent)
-    : QObject(parent), m_pluginManager(pluginManager) {}
+    : QObject(parent),
+      m_pluginManager(pluginManager),
+      m_hostBridge(pluginManager ? pluginManager->hostBridge() : nullptr) {}
 
 PluginPlaygroundRunner::~PluginPlaygroundRunner() {
   unloadLuaPlayground();
@@ -141,9 +143,9 @@ void PluginPlaygroundRunner::unloadLuaPlayground() {
       unloadFn();
     }
   }
-  if (m_pluginManager && m_pluginManager->hostBridge() && m_luaActive) {
-    m_pluginManager->hostBridge()->notifyPluginUnloading(kLuaPlaygroundNumericId,
-                                                         QStringLiteral("org.gridlock.playground.lua"));
+  if (m_hostBridge && m_luaActive) {
+    m_hostBridge->notifyPluginUnloading(kLuaPlaygroundNumericId,
+                                        QStringLiteral("org.gridlock.playground.lua"));
   }
   m_luaActive = false;
   m_luaApi.reset();
@@ -159,9 +161,9 @@ void PluginPlaygroundRunner::unloadC99Playground() {
       } catch (...) {
       }
     }
-    if (m_pluginManager && m_pluginManager->hostBridge()) {
-      m_pluginManager->hostBridge()->notifyPluginUnloading(kC99PlaygroundNumericId,
-                                                           QStringLiteral("org.gridlock.playground.c99"));
+    if (m_hostBridge) {
+      m_hostBridge->notifyPluginUnloading(kC99PlaygroundNumericId,
+                                          QStringLiteral("org.gridlock.playground.c99"));
     }
   }
   m_c99Active = false;

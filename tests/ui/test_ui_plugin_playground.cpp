@@ -8,12 +8,14 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QDir>
 #include <QFileInfo>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #include "../../src/core/managers/ConfigManager.hpp"
@@ -170,6 +172,73 @@ class TestPluginPlaygroundUi : public QObject {
     QVERIFY(!bridge->typeVisualizerBridge()->evaluate(
         0, QStringLiteral("M"), QStringLiteral("M"), QStringLiteral("SparseMatrix"),
         QStringLiteral("{rows = 12, cols = 12, nnz = 36}")).matched);
+  }
+
+  void testExecutionLogClearButtonAutoClearAndContextMenu() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+    qputenv("GRIDLOCK_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(isoCfgDir.path());
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      if (hadCfgEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevCfgEnv);
+      else qunsetenv("GRIDLOCK_CONFIG_DIR");
+    });
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+
+    auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+    QVERIFY(explorer != nullptr);
+    auto* pgBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerPlaygroundModeBtn"));
+    QVERIFY(pgBtn != nullptr);
+    pgBtn->click();
+    QApplication::processEvents();
+
+    auto* sidebar = explorer->findChild<gridlock::ui::PluginPlaygroundSidebarWidget*>();
+    QVERIFY(sidebar != nullptr);
+
+    auto* clearBtn = sidebar->findChild<QAbstractButton*>(QStringLiteral("playgroundClearLogButton"));
+    auto* autoClearCheck = sidebar->findChild<QCheckBox*>(QStringLiteral("playgroundAutoClearCheck"));
+    auto* reloadBtn = sidebar->findChild<QPushButton*>(QStringLiteral("playgroundReloadBtn"));
+    QVERIFY2(clearBtn != nullptr, "Playground Execution Log header must expose playgroundClearLogButton");
+    QVERIFY2(autoClearCheck != nullptr && autoClearCheck->isChecked(),
+             "playgroundAutoClearCheck must exist and be checked by default");
+    QVERIFY(reloadBtn != nullptr);
+
+    // 1. Appending log entries populates log, and clicking Clear empties it completely.
+    sidebar->appendLog(QStringLiteral("stale error line 1"), true);
+    sidebar->appendLog(QStringLiteral("stale info line 2"), false);
+    QVERIFY(sidebar->logText().contains(QStringLiteral("stale error line 1")));
+    clearBtn->click();
+    QApplication::processEvents();
+    QVERIFY2(sidebar->logText().isEmpty(), "Clicking playgroundClearLogButton must clear the execution log");
+
+    // 2. With Clear on Reload checked, Run / Reload clears stale lines before logging the new result.
+    QVERIFY(sidebar->openTemplateByIndex(3));  // C99 SparseMatrix template
+    QApplication::processEvents();
+    sidebar->appendLog(QStringLiteral("STALE_PREVIOUS_RUN_ERROR"), true);
+    QVERIFY(sidebar->logText().contains(QStringLiteral("STALE_PREVIOUS_RUN_ERROR")));
+    reloadBtn->click();
+    QApplication::processEvents();
+    QVERIFY2(!sidebar->logText().contains(QStringLiteral("STALE_PREVIOUS_RUN_ERROR")),
+             "Run / Reload with Clear on Reload checked must clear stale previous-run lines");
+    QVERIFY(!sidebar->logText().trimmed().isEmpty());
+
+    // 3. Unchecking Clear on Reload preserves prior lines across reload.
+    autoClearCheck->setChecked(false);
+    sidebar->appendLog(QStringLiteral("KEEP_THIS_LINE"), false);
+    reloadBtn->click();
+    QApplication::processEvents();
+    QVERIFY2(sidebar->logText().contains(QStringLiteral("KEEP_THIS_LINE")),
+             "Unchecked Clear on Reload must preserve prior log lines");
+
+    // 4. Direct clearExecutionLog() empties the log.
+    sidebar->clearExecutionLog();
+    QVERIFY(sidebar->logText().isEmpty());
   }
 };
 

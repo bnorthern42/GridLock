@@ -15,6 +15,7 @@
 
 #include <QLibrary>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QTemporaryDir>
 #include <QVector>
@@ -62,7 +63,8 @@ class PluginPlaygroundRunner : public QObject {
   QString locateLuaHostLibrary() const;
   QString locateIncludeDirectory() const;
 
-  PluginManager* m_pluginManager = nullptr;
+  QPointer<PluginManager> m_pluginManager;
+  QPointer<PluginHostBridge> m_hostBridge;
   std::unique_ptr<QTemporaryDir> m_tempDir;
   uint64_t m_buildSeq = 1u;
 

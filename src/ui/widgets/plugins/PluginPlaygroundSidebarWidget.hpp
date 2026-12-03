@@ -10,10 +10,12 @@
 #include <QVector>
 #include <QWidget>
 
+class QCheckBox;
 class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QToolButton;
 
 namespace gridlock::ui {
 
@@ -39,8 +41,10 @@ class PluginPlaygroundSidebarWidget : public QWidget {
   int templateCount() const { return static_cast<int>(m_templates.size()); }
   bool openTemplateByIndex(int index);
   QString logText() const;
+  bool isAutoClearOnReload() const;
 
   void appendLog(const QString& text, bool isError = false);
+  void clearExecutionLog();
   void setActiveStatus(bool active, const QString& label);
   void reloadStyle();
 
@@ -53,6 +57,8 @@ class PluginPlaygroundSidebarWidget : public QWidget {
  private:
   void seedTemplates();
   void setupUi();
+  void onRunReloadClicked();
+  void showLogContextMenu(const QPoint& pos);
 
   QVector<PlaygroundTemplate> m_templates;
   QListWidget* m_templateList = nullptr;
@@ -60,6 +66,8 @@ class PluginPlaygroundSidebarWidget : public QWidget {
   QPushButton* m_reloadBtn = nullptr;
   QPushButton* m_unloadBtn = nullptr;
   QPushButton* m_loadExternalBtn = nullptr;
+  QToolButton* m_clearLogBtn = nullptr;
+  QCheckBox* m_autoClearCheck = nullptr;
   QLabel* m_statusLabel = nullptr;
   QPlainTextEdit* m_logView = nullptr;
 };

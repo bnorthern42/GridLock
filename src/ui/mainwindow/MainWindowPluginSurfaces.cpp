@@ -537,6 +537,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     };
 
     auto triggerReloadOnView = [runner, sidebar, activePlaygroundView](SourceCodeView* target) {
+      if (sidebar && sidebar->isAutoClearOnReload()) sidebar->clearExecutionLog();
       SourceCodeView* v = target ? target : activePlaygroundView();
       if (!v) {
         sidebar->appendLog(QStringLiteral("Open a Playground template or file first."), true);

@@ -9,12 +9,18 @@
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -183,13 +189,31 @@ void PluginPlaygroundSidebarWidget::setupUi() {
   m_statusLabel->setWordWrap(true);
   root->addWidget(m_statusLabel);
 
+  auto* logHdrRow = new QHBoxLayout();
+  logHdrRow->setContentsMargins(0, 0, 0, 0);
+  logHdrRow->setSpacing(6);
   auto* logHdr = new QLabel(tr("Playground Execution Log"), this);
   logHdr->setObjectName(QStringLiteral("playgroundLogHeader"));
-  root->addWidget(logHdr);
+  logHdrRow->addWidget(logHdr, 1);
+
+  m_autoClearCheck = new QCheckBox(tr("Clear on Reload"), this);
+  m_autoClearCheck->setObjectName(QStringLiteral("playgroundAutoClearCheck"));
+  m_autoClearCheck->setChecked(true);
+  m_autoClearCheck->setToolTip(tr("Automatically clear the execution log before each Run / Reload"));
+  logHdrRow->addWidget(m_autoClearCheck);
+
+  m_clearLogBtn = new QToolButton(this);
+  m_clearLogBtn->setObjectName(QStringLiteral("playgroundClearLogButton"));
+  m_clearLogBtn->setText(tr("Clear"));
+  m_clearLogBtn->setToolTip(tr("Clear the Playground Execution Log"));
+  m_clearLogBtn->setAutoRaise(false);
+  logHdrRow->addWidget(m_clearLogBtn);
+  root->addLayout(logHdrRow);
 
   m_logView = new QPlainTextEdit(this);
   m_logView->setObjectName(QStringLiteral("playgroundLogView"));
   m_logView->setReadOnly(true);
+  m_logView->setContextMenuPolicy(Qt::CustomContextMenu);
   root->addWidget(m_logView, 1);
 
   connect(m_openBtn, &QPushButton::clicked, this, [this]() {
@@ -198,8 +222,11 @@ void PluginPlaygroundSidebarWidget::setupUi() {
   connect(m_templateList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
     if (m_templateList && item) openTemplateByIndex(m_templateList->row(item));
   });
-  connect(m_reloadBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::reloadActiveRequested);
+  connect(m_reloadBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::onRunReloadClicked);
   connect(m_unloadBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::unloadActiveRequested);
+  connect(m_clearLogBtn, &QToolButton::clicked, this, &PluginPlaygroundSidebarWidget::clearExecutionLog);
+  connect(m_logView, &QWidget::customContextMenuRequested,
+          this, &PluginPlaygroundSidebarWidget::showLogContextMenu);
   connect(m_loadExternalBtn, &QPushButton::clicked, this, [this]() {
     const QString path = QFileDialog::getOpenFileName(
         this, tr("Open Lua or C99 Playground Plugin"), QString(),
@@ -220,10 +247,42 @@ QString PluginPlaygroundSidebarWidget::logText() const {
   return m_logView ? m_logView->toPlainText() : QString();
 }
 
+bool PluginPlaygroundSidebarWidget::isAutoClearOnReload() const {
+  return m_autoClearCheck && m_autoClearCheck->isChecked();
+}
+
 void PluginPlaygroundSidebarWidget::appendLog(const QString& text, bool isError) {
   if (!m_logView) return;
   const QString prefix = isError ? QStringLiteral("[ERR] ") : QString();
   m_logView->appendPlainText(prefix + text);
+}
+
+void PluginPlaygroundSidebarWidget::clearExecutionLog() {
+  if (m_logView) m_logView->clear();
+}
+
+void PluginPlaygroundSidebarWidget::onRunReloadClicked() {
+  if (isAutoClearOnReload()) clearExecutionLog();
+  emit reloadActiveRequested();
+}
+
+void PluginPlaygroundSidebarWidget::showLogContextMenu(const QPoint& pos) {
+  if (!m_logView) return;
+  QMenu menu(this);
+  QAction* clearAct = menu.addAction(tr("Clear Log"));
+  clearAct->setObjectName(QStringLiteral("playgroundContextClearLog"));
+  clearAct->setEnabled(!m_logView->toPlainText().isEmpty());
+  connect(clearAct, &QAction::triggered, this, &PluginPlaygroundSidebarWidget::clearExecutionLog);
+
+  QAction* copyAct = menu.addAction(tr("Copy All"));
+  copyAct->setObjectName(QStringLiteral("playgroundContextCopyAllLog"));
+  copyAct->setEnabled(!m_logView->toPlainText().isEmpty());
+  connect(copyAct, &QAction::triggered, this, [this]() {
+    if (m_logView && QApplication::clipboard()) {
+      QApplication::clipboard()->setText(m_logView->toPlainText());
+    }
+  });
+  menu.exec(m_logView->viewport()->mapToGlobal(pos));
 }
 
 void PluginPlaygroundSidebarWidget::setActiveStatus(bool active, const QString& label) {
@@ -240,8 +299,9 @@ void PluginPlaygroundSidebarWidget::reloadStyle() {
       QStringLiteral(
           "QWidget#PluginPlaygroundSidebar { background: %1; color: %2; font-family: %5; font-size: 9pt; }"
           "QListWidget#playgroundTemplateList { background: %3; color: %2; border: 1px solid %4; font-size: 8.5pt; }"
-          "QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 6px; font-size: 8.5pt; }"
-          "QPushButton:hover { background: %6; border-color: %7; }"
+          "QPushButton, QToolButton#playgroundClearLogButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 7px; font-size: 8.5pt; }"
+          "QPushButton:hover, QToolButton#playgroundClearLogButton:hover { background: %6; border-color: %7; }"
+          "QCheckBox#playgroundAutoClearCheck { color: %9; font-size: 8pt; spacing: 4px; }"
           "QPlainTextEdit#playgroundLogView { background: %1; color: %2; border: 1px solid %4; font-family: %8; font-size: 8.5pt; }"
           "QLabel#playgroundStatusLabel { color: %9; font-size: 8.5pt; }")
           .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
