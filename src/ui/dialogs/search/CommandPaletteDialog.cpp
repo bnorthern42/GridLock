@@ -31,6 +31,8 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/binary/ElfBinaryInspector.hpp"
+#include "../../../core/plugins/PluginHostBridge.hpp"
+#include "../../../core/plugins/loader/PluginManager.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../views/editor/EditorSyntaxHighlighter.hpp"
@@ -657,6 +659,20 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Editor: Fold All"), QStringLiteral("Collapse all foldable code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+0"), [mainWindow]() { if (auto* sv = mainWindow->sourceCodeView()) sv->foldAll(); }},
                           ActSpec{QStringLiteral("Editor: Unfold All"), QStringLiteral("Expand all collapsed code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+J"), [mainWindow]() { if (auto* sv = mainWindow->sourceCodeView()) sv->unfoldAll(); }},
                           ActSpec{QStringLiteral("Tools: UI Control Showcase"), QStringLiteral("Inspect workstation checkboxes, radio buttons, inputs, and themes"), QString(), [mainWindow]() { mainWindow->openUiControlShowcase(); }}}) regAct(a.title, a.sub, a.badge, a.cb);
+
+    if (auto* pm = mainWindow->pluginManager(); pm && pm->hostBridge()) {
+        auto* bridge = pm->hostBridge();
+        for (const auto& cmd : bridge->commandRegistry()->commands()) {
+            const QString hint = bridge->keymapEngine()->shortcutHintForCommand(cmd.commandId);
+            const QString label = QStringLiteral("%1 (%2)").arg(cmd.title, cmd.commandId);
+            const QString sub = cmd.description.isEmpty()
+                                    ? QStringLiteral("Plugin Command [%1]").arg(cmd.commandId)
+                                    : QStringLiteral("%1 [%2]").arg(cmd.description, cmd.commandId);
+            regAct(label, sub, hint, [bridge, cmdId = cmd.commandId]() {
+                (void)bridge->commandRegistry()->invokeCommand(cmdId);
+            });
+        }
+    }
 
     m_activeWorkspaceRoot = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         mainWindow->activeWorkspaceDirectory(), mainWindow->projectExplorerWidget() ? mainWindow->projectExplorerWidget()->rootPath() : QString());

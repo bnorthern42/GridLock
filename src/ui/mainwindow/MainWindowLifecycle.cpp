@@ -55,7 +55,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
-#include "../../core/plugins/PluginManager.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"

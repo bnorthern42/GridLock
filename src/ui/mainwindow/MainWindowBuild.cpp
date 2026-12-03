@@ -18,7 +18,7 @@
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
-#include "../../core/plugins/PluginManager.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"

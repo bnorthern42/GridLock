@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "PluginManager.hpp"
+#include "loader/PluginManager.hpp"
 
 #include <cstdint>
 #include <memory>

@@ -5,7 +5,7 @@
 
 #include "PluginInstaller.hpp"
 
-#include "PluginManifest.hpp"
+#include "loader/PluginManifestParser.hpp"
 #include "PluginVerifier.hpp"
 
 #include <cstdio>

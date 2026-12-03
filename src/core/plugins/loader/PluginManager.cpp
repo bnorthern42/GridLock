@@ -1,11 +1,11 @@
 /**
  * @file PluginManager.cpp
- * @brief Shared-library discovery, SHA-256 workspace trust gating, ABI v1.x enforcement, and lifecycle dispatch.
+ * @brief Shared-library discovery, SHA-256 workspace trust gating, ABI v2.0 enforcement, and lifecycle dispatch.
  */
 
 #include "PluginManager.hpp"
 
-#include "PluginManifest.hpp"
+#include "PluginManifestParser.hpp"
 
 #ifdef __linux__
 #include <elf.h>
@@ -33,8 +33,8 @@
 #include <QProcess>
 #include <QSettings>
 
-#include "../hpc/gdb/GdbRankCoordinator.hpp"
-#include "../managers/ConfigManager.hpp"
+#include "../../hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../managers/ConfigManager.hpp"
 
 namespace gridlock::core::plugins {
 
@@ -150,6 +150,17 @@ QString formatLoadDiagnostic(const LoadedPluginInfo& info) {
   if (!info.gitCommitShort.isEmpty()) diag += QStringLiteral(" (%1)").arg(info.gitCommitShort);
   diag += QStringLiteral(" [ABI %1.%2]").arg(info.abiMajor).arg(info.abiMinor);
   return diag;
+}
+
+template <typename Fn>
+void invokePluginHook(const char* hookName, const QString& pluginId, Fn&& fn) noexcept {
+  try {
+    fn();
+  } catch (const std::exception& e) {
+    qWarning() << "[Plugins] Exception in" << hookName << "for" << pluginId << ":" << e.what();
+  } catch (...) {
+    qWarning() << "[Plugins] Unknown exception in" << hookName << "for" << pluginId;
+  }
 }
 
 }  // namespace
@@ -303,7 +314,7 @@ bool PluginManager::lookupCachedMetadata(const QString& canonicalPath, LoadedPlu
   outInfo->version = s.value(k + QStringLiteral("/version")).toString();
   outInfo->description = s.value(k + QStringLiteral("/description")).toString();
   outInfo->libraryPath = canonicalPath;
-  outInfo->abiMajor = s.value(k + QStringLiteral("/abi_major"), 1u).toUInt();
+  outInfo->abiMajor = s.value(k + QStringLiteral("/abi_major"), 2u).toUInt();
   outInfo->abiMinor = s.value(k + QStringLiteral("/abi_minor"), 0u).toUInt();
   return true;
 }
@@ -457,39 +468,49 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
     return false;
   }
   if (hasGnuUniqueSymbols(canonical)) m_pinnedGnuUniquePaths.insert(canonical);
-  const QFunctionPointer rawSym = lib->resolve(GRIDLOCK_PLUGIN_INIT_SYMBOL_V1);
+  const QFunctionPointer rawSym = lib->resolve(GRIDLOCK_PLUGIN_INIT_SYMBOL);
   if (rawSym == nullptr) {
-    const QString err = lib->errorString(); lib->unload();
-    upsertInfo(makeStatusInfo(fi.completeBaseName(), fi.fileName(), canonical, sha256Hex, scope, isTrusted,
-                              QStringLiteral("Missing entry point '%1': %2")
-                                  .arg(QLatin1String(GRIDLOCK_PLUGIN_INIT_SYMBOL_V1), err)));
+    const bool hasLegacyV1 = (lib->resolve("gridlock_plugin_init_v1") != nullptr);
+    const QString err = lib->errorString();
+    lib->unload();
+    const QString diag = hasLegacyV1
+        ? QStringLiteral("Legacy ABI v1.0 symbol 'gridlock_plugin_init_v1' rejected; host requires ABI v2.0 '%1'")
+              .arg(QLatin1String(GRIDLOCK_PLUGIN_INIT_SYMBOL))
+        : QStringLiteral("Missing entry point '%1': %2")
+              .arg(QLatin1String(GRIDLOCK_PLUGIN_INIT_SYMBOL), err);
+    upsertInfo(makeStatusInfo(fi.completeBaseName(), fi.fileName(), canonical, sha256Hex, scope, isTrusted, diag));
     return false;
   }
 
-  GridLockPluginDescriptor desc{};
-  desc.struct_size = static_cast<uint32_t>(sizeof(GridLockPluginDescriptor));
-  desc.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR; desc.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
+  const uint32_t numericId = m_nextNumericPluginId++;
+  gridlock_plugin_descriptor_t desc{};
+  desc.api_version = GRIDLOCK_PLUGIN_API_VERSION;
+  desc.struct_size = static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t));
   auto bindingCtx = std::make_unique<PluginBindingContext>();
-  bindingCtx->bridge = &m_bridge; bindingCtx->pluginId = fi.completeBaseName();
-  auto pluginApi = std::make_unique<GridLockHostApi>(m_bridge.makeHostApi(bindingCtx.get()));
+  bindingCtx->bridge = &m_bridge;
+  bindingCtx->numericPluginId = numericId;
+  bindingCtx->pluginId = fi.completeBaseName();
+  bindingCtx->workspaceTrusted = isTrusted;
+  auto pluginApi = std::make_unique<gridlock_host_api_t>(m_bridge.makeHostApi(bindingCtx.get()));
   bindingCtx->boundApi = pluginApi.get();
 
-  m_bridge.beginInitStaging();
   GridLockStatus status = GRIDLOCK_ERR_UNSUPPORTED;
   QString initExceptionMsg;
   {
     ScopedCallbackDepth guard(this);
     try {
-      status = reinterpret_cast<GridLockPluginInitV1Fn>(rawSym)(pluginApi.get(), &desc);
+      status = reinterpret_cast<gridlock_plugin_init_fn_t>(rawSym)(pluginApi.get(), &desc);
     } catch (const std::exception& e) {
-      initExceptionMsg = QStringLiteral("Uncaught std::exception in gridlock_plugin_init_v1: %1")
+      initExceptionMsg = QStringLiteral("Uncaught std::exception in gridlock_plugin_init: %1")
                              .arg(QString::fromUtf8(e.what()));
     } catch (...) {
-      initExceptionMsg = QStringLiteral("Uncaught non-standard exception in gridlock_plugin_init_v1");
+      initExceptionMsg = QStringLiteral("Uncaught non-standard exception in gridlock_plugin_init");
     }
   }
-  const bool abiMajorOk = (desc.abi_major == GRIDLOCK_PLUGIN_ABI_MAJOR);
-  const bool structSizeOk = (desc.struct_size >= static_cast<uint32_t>(sizeof(GridLockPluginDescriptor)) &&
+  const uint32_t reportedMajor = GRIDLOCK_API_VERSION_MAJOR(desc.api_version);
+  const uint32_t reportedMinor = GRIDLOCK_API_VERSION_MINOR(desc.api_version);
+  const bool abiMajorOk = (reportedMajor == GRIDLOCK_PLUGIN_ABI_MAJOR);
+  const bool structSizeOk = (desc.struct_size >= static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t)) &&
                              desc.struct_size <= kMaxSupportedPluginDescriptorSize);
   const bool reservedFlagsOk = (desc.reserved_flags == 0u);
 
@@ -497,22 +518,16 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
     bindingCtx->shuttingDown.store(true, std::memory_order_release);
     if (canInvokeShutdown && desc.shutdown != nullptr) {
       ScopedCallbackDepth guard(this);
-      try {
-        desc.shutdown(desc.plugin_ctx, pluginApi.get());
-      } catch (const std::exception& e) {
-        qWarning() << "[Plugins] Exception in plugin shutdown:" << e.what();
-      } catch (...) {
-        qWarning() << "[Plugins] Unknown exception in plugin shutdown";
-      }
+      invokePluginHook("shutdown", bindingCtx->pluginId, [&]() { desc.shutdown(desc.plugin_ctx, pluginApi.get()); });
     }
     if (const size_t reclaimed = m_bridge.reclaimPluginAllocations(bindingCtx.get()); reclaimed > 0u) {
       const QString msg = QStringLiteral("Reclaimed %1 leaked host allocation(s) from plugin '%2'")
-                              .arg(reclaimed)
-                              .arg(bindingCtx->pluginId);
+                              .arg(reclaimed).arg(bindingCtx->pluginId);
       qWarning() << "[Plugins]" << msg;
       emit m_bridge.pluginLogReceived(bindingCtx->pluginId, GRIDLOCK_LOG_WARN, msg);
     }
-    m_bridge.discardStagedActions(); lib->unload();
+    m_bridge.notifyPluginUnloading(numericId, bindingCtx->pluginId);
+    lib->unload();
   };
   auto rejectPlugin = [&](const QString& reason, bool canInvokeShutdown) {
     const QString parsedId = (abiMajorOk && structSizeOk) ? safeUtf8(desc.plugin_id_utf8) : QString();
@@ -521,38 +536,56 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
     LoadedPluginInfo rejected = makeStatusInfo(
         !parsedId.isEmpty() ? parsedId : fi.completeBaseName(),
         !parsedName.isEmpty() ? parsedName : fi.fileName(), canonical, sha256Hex, scope, isTrusted, reason);
-    rejected.abiMajor = desc.abi_major; rejected.abiMinor = desc.abi_minor;
+    rejected.abiMajor = reportedMajor; rejected.abiMinor = reportedMinor;
     upsertInfo(rejected);
     return false;
   };
 
   if (!initExceptionMsg.isEmpty()) return rejectPlugin(initExceptionMsg, false);
-  if (status != GRIDLOCK_OK) return rejectPlugin(QStringLiteral("gridlock_plugin_init_v1 failed with status %1").arg(status), false);
-  if (!abiMajorOk) return rejectPlugin(QStringLiteral("ABI major mismatch: plugin reported v%1.%2, host requires v%3.x").arg(desc.abi_major).arg(desc.abi_minor).arg(GRIDLOCK_PLUGIN_ABI_MAJOR), false);
-  if (!structSizeOk) return rejectPlugin(QStringLiteral("Invalid GridLockPluginDescriptor struct_size (%1 bytes; expected %2..%3)").arg(desc.struct_size).arg(sizeof(GridLockPluginDescriptor)).arg(kMaxSupportedPluginDescriptorSize), false);
-  if (!reservedFlagsOk) return rejectPlugin(QStringLiteral("Invalid GridLockPluginDescriptor reserved_flags (0x%1; must be 0)").arg(desc.reserved_flags, 0, 16), false);
+  if (status != GRIDLOCK_OK) return rejectPlugin(QStringLiteral("gridlock_plugin_init failed with status %1").arg(status), false);
+  if (!abiMajorOk) {
+    return rejectPlugin(QStringLiteral("ABI major mismatch: plugin reported v%1.%2, host requires v%3.x")
+                            .arg(reportedMajor).arg(reportedMinor).arg(GRIDLOCK_PLUGIN_ABI_MAJOR), false);
+  }
+  if (!structSizeOk) {
+    return rejectPlugin(QStringLiteral("Invalid gridlock_plugin_descriptor_t struct_size (%1 bytes; expected %2..%3)")
+                            .arg(desc.struct_size).arg(sizeof(gridlock_plugin_descriptor_t)).arg(kMaxSupportedPluginDescriptorSize), false);
+  }
+  if (!reservedFlagsOk) {
+    return rejectPlugin(QStringLiteral("Invalid gridlock_plugin_descriptor_t reserved_flags (0x%1; must be 0)")
+                            .arg(desc.reserved_flags, 0, 16), false);
+  }
 
   const QString pluginId = safeUtf8(desc.plugin_id_utf8), pluginName = safeUtf8(desc.plugin_name_utf8);
-  if (pluginId.isEmpty() || pluginName.isEmpty()) return rejectPlugin(QStringLiteral("Plugin descriptor must provide non-empty UTF-8 id and name"), true);
+  if (pluginId.isEmpty() || pluginName.isEmpty()) {
+    return rejectPlugin(QStringLiteral("Plugin descriptor must provide non-empty UTF-8 id and name"), true);
+  }
   bindingCtx->pluginId = pluginId;
-  if (findActiveHandle(pluginId) != nullptr) return rejectPlugin(QStringLiteral("Duplicate plugin ID '%1' rejected").arg(pluginId), true);
+  if (findActiveHandle(pluginId) != nullptr) {
+    return rejectPlugin(QStringLiteral("Duplicate plugin ID '%1' rejected").arg(pluginId), true);
+  }
 
   LoadedPluginInfo info = makeStatusInfo(pluginId, pluginName, canonical, sha256Hex, scope, isTrusted);
-  info.version = safeUtf8(desc.plugin_version_utf8); info.description = safeUtf8(desc.description_utf8);
-  info.abiMajor = desc.abi_major; info.abiMinor = desc.abi_minor;
+  info.version = safeUtf8(desc.plugin_version_utf8);
+  info.description = safeUtf8(desc.description_utf8);
+  info.abiMajor = reportedMajor;
+  info.abiMinor = reportedMinor;
   cachePluginMetadata(canonical, info);
 
-  if (!cfg.effectivePluginEnabled(pluginId)) { teardownUncommitted(true); upsertInfo(info); return false; }
-  if (!m_bridge.commitStagedActions(pluginId, pluginApi.get())) {
-    return rejectPlugin(QStringLiteral("Plugin '%1' registered a duplicate action or command ID").arg(pluginId), true);
+  if (!cfg.effectivePluginEnabled(pluginId)) {
+    teardownUncommitted(true);
+    upsertInfo(info);
+    return false;
   }
+  m_bridge.notifyPluginLoaded(numericId, pluginId);
   info.enabled = true;
   const LoadedPluginInfo committed = upsertInfo(info);
   const QString loadDiag = formatLoadDiagnostic(committed);
   m_loadDiagnostics.append(loadDiag);
   emit m_bridge.pluginLogReceived(pluginId, GRIDLOCK_LOG_INFO, loadDiag);
   m_activePlugins.push_back(ActivePluginHandle{
-      pluginId, canonical, sha256Hex, scope, desc, std::move(bindingCtx), std::move(pluginApi), std::move(lib)});
+      numericId, pluginId, canonical, sha256Hex, scope, desc,
+      std::move(bindingCtx), std::move(pluginApi), std::move(lib)});
   return true;
 }
 
@@ -563,35 +596,22 @@ PluginManager::ActivePluginHandle* PluginManager::findActiveHandle(const QString
 
 void PluginManager::shutdownAndUnloadHandle(ActivePluginHandle& handle) {
   if (handle.bindingCtx) handle.bindingCtx->shuttingDown.store(true, std::memory_order_release);
-  const GridLockHostApi* api = handle.hostApi ? handle.hostApi.get() : m_bridge.hostApi();
+  const gridlock_host_api_t* api = handle.hostApi ? handle.hostApi.get() : m_bridge.hostApi();
   if (m_sessionActive && handle.descriptor.on_session_end != nullptr) {
     ScopedCallbackDepth guard(this);
-    try {
-      (void)handle.descriptor.on_session_end(handle.descriptor.plugin_ctx, api);
-    } catch (const std::exception& e) {
-      qWarning() << "[Plugins] Exception in on_session_end for" << handle.id << ":" << e.what();
-    } catch (...) {
-      qWarning() << "[Plugins] Unknown exception in on_session_end for" << handle.id;
-    }
+    invokePluginHook("on_session_end", handle.id, [&]() { (void)handle.descriptor.on_session_end(handle.descriptor.plugin_ctx, api); });
   }
   if (handle.descriptor.shutdown != nullptr) {
     ScopedCallbackDepth guard(this);
-    try {
-      handle.descriptor.shutdown(handle.descriptor.plugin_ctx, api);
-    } catch (const std::exception& e) {
-      qWarning() << "[Plugins] Exception in shutdown for" << handle.id << ":" << e.what();
-    } catch (...) {
-      qWarning() << "[Plugins] Unknown exception in shutdown for" << handle.id;
-    }
+    invokePluginHook("shutdown", handle.id, [&]() { handle.descriptor.shutdown(handle.descriptor.plugin_ctx, api); });
   }
   if (const size_t reclaimed = m_bridge.reclaimPluginAllocations(handle.bindingCtx.get()); reclaimed > 0u) {
     const QString msg = QStringLiteral("Reclaimed %1 leaked host allocation(s) on unload of plugin '%2'")
-                            .arg(reclaimed)
-                            .arg(handle.id);
+                            .arg(reclaimed).arg(handle.id);
     qWarning() << "[Plugins]" << msg;
     emit m_bridge.pluginLogReceived(handle.id, GRIDLOCK_LOG_WARN, msg);
   }
-  m_bridge.unregisterPluginResources(handle.id);
+  m_bridge.notifyPluginUnloading(handle.numericId, handle.id);
   if (handle.library) { handle.library->unload(); handle.library.reset(); }
 }
 
@@ -687,13 +707,7 @@ void PluginManager::notifySessionStarted(int32_t rankCount) {
   for (size_t i = 0; i < m_activePlugins.size() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad; ++i) {
     auto& h = m_activePlugins[i];
     if (h.descriptor.on_session_start != nullptr) {
-      try {
-        (void)h.descriptor.on_session_start(h.descriptor.plugin_ctx, h.hostApi.get(), rankCount);
-      } catch (const std::exception& e) {
-        qWarning() << "[Plugins] Exception in on_session_start for" << h.id << ":" << e.what();
-      } catch (...) {
-        qWarning() << "[Plugins] Unknown exception in on_session_start for" << h.id;
-      }
+      invokePluginHook("on_session_start", h.id, [&]() { (void)h.descriptor.on_session_start(h.descriptor.plugin_ctx, h.hostApi.get(), rankCount); });
     }
   }
 }
@@ -720,13 +734,7 @@ void PluginManager::notifyRankStopped(const GridLockStopInfo& stopInfo) {
     for (size_t i = 0; i < m_activePlugins.size() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad; ++i) {
       auto& h = m_activePlugins[i];
       if (h.descriptor.on_rank_stopped != nullptr) {
-        try {
-          (void)h.descriptor.on_rank_stopped(h.descriptor.plugin_ctx, h.hostApi.get(), &info);
-        } catch (const std::exception& e) {
-          qWarning() << "[Plugins] Exception in on_rank_stopped for" << h.id << ":" << e.what();
-        } catch (...) {
-          qWarning() << "[Plugins] Unknown exception in on_rank_stopped for" << h.id;
-        }
+        invokePluginHook("on_rank_stopped", h.id, [&]() { (void)h.descriptor.on_rank_stopped(h.descriptor.plugin_ctx, h.hostApi.get(), &info); });
       }
     }
   }
@@ -753,26 +761,19 @@ void PluginManager::notifySessionEnded() {
   for (size_t i = 0; i < m_activePlugins.size() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad; ++i) {
     auto& h = m_activePlugins[i];
     if (h.descriptor.on_session_end != nullptr) {
-      try {
-        (void)h.descriptor.on_session_end(h.descriptor.plugin_ctx, h.hostApi.get());
-      } catch (const std::exception& e) {
-        qWarning() << "[Plugins] Exception in on_session_end for" << h.id << ":" << e.what();
-      } catch (...) {
-        qWarning() << "[Plugins] Unknown exception in on_session_end for" << h.id;
-      }
+      invokePluginHook("on_session_end", h.id, [&]() { (void)h.descriptor.on_session_end(h.descriptor.plugin_ctx, h.hostApi.get()); });
     }
   }
 }
 
 void PluginManager::notifyThemeChanged(const GridLockThemeInfo& theme) {
+  m_bridge.autocmdDispatcher()->dispatchThemeChanged(
+      QString::fromUtf8(theme.theme_id_utf8), theme.is_dark != 0);
   ScopedCallbackDepth guard(this);
   for (size_t i = 0; i < m_activePlugins.size() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad; ++i) {
     auto& h = m_activePlugins[i];
     if (h.descriptor.on_theme_changed != nullptr) {
-      try {
-        h.descriptor.on_theme_changed(h.descriptor.plugin_ctx, &theme);
-      } catch (...) {
-      }
+      invokePluginHook("on_theme_changed", h.id, [&]() { h.descriptor.on_theme_changed(h.descriptor.plugin_ctx, &theme); });
     }
   }
 }

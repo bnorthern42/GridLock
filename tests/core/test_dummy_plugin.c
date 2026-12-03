@@ -1,24 +1,19 @@
-/**
- * @file test_dummy_plugin.c
- * @brief Pure C99 test shared-library plugin exercising the complete GridLock ABI v1.0 surface.
+/*
+ * test_dummy_plugin.c - Pure C99 v2.0 Test Plugin for GridLock Milestone 1
  *
- * Compiles into two Meson `shared_module` test artifacts (`test_dummy_plugin` and
- * `test_bad_abi_plugin`), includes an optional ELF constructor canary gated on
- * `GRIDLOCK_TEST_CTOR_MARKER_FILE` to verify untrusted workspace binaries never run
- * `.init_array` constructors prior to SHA-256 approval, and exercises dialogs, prompts,
- * toasts, nested slash menus, status-bar items, all 5 context-menu surfaces, editor
- * navigation/annotations, theme queries/broadcasts, declarative reports, and shutdown lockout.
+ * Exercises `gridlock_host_api_t` v2.0 (`core`, `buf`, `keymap`, `autocmd`),
+ * ELF constructor canary gating (`GRIDLOCK_TEST_CTOR_MARKER_FILE`), and legacy
+ * v1.0 (`0x00010000u`) ABI rejection when built with `-DGRIDLOCK_TEST_BAD_ABI_MAJOR=1`.
  */
 
 #include "gridlock/plugin_api.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#define DUMMY_MAX_EVAL_BYTES ((size_t)16u * 1024u * 1024u)
 
 #if !defined(GRIDLOCK_MESON_PLUGIN_BUILD)
 /* Emits a deterministic -Wunused-variable diagnostic when built out-of-tree by PluginInstaller. */
@@ -39,368 +34,268 @@ static void dummy_elf_constructor_canary(void) {
 }
 #endif
 
-typedef struct DummyPluginState {
-  const GridLockHostApi* host;
-  int32_t stop_count;
-  int32_t session_ranks;
-  int32_t init_is_dark;
-  int32_t theme_changes;
-  char init_theme_id[64];
-} DummyPluginState;
+typedef struct DummyV2State {
+  const gridlock_host_api_t* host;
+  void* tracked_scratch;
+  gridlock_buf_id_t status_buf_id;
+  uint32_t extmark_ns;
+  uint32_t extmark_id;
+  int32_t inspect_ring_calls;
+  int32_t deferred_ticks;
+  int32_t hook_order[4];
+  int32_t hook_count;
+  bool low_prio_observed_veto;
+} DummyV2State;
 
-static GridLockStatus GRIDLOCK_CALL dummy_on_variable_action(
-    void* plugin_ctx,
-    const GridLockHostApi* host,
-    const GridLockVariableContext* var_ctx) {
-  char tiny_buf[4];
-  size_t required_len = 0u;
-  size_t retry_len = 0u;
-  char* exact_buf = NULL;
-  GridLockStatus st = GRIDLOCK_OK;
-
-  if (plugin_ctx == NULL || host == NULL || var_ctx == NULL || var_ctx->expression_utf8 == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-
-  st = host->eval_expr(
-      host->host_ctx, var_ctx->rank, var_ctx->expression_utf8, tiny_buf, sizeof(tiny_buf), &required_len);
-  if (st == GRIDLOCK_OK) {
-    return host->emit_structured_event(host->host_ctx, "dummy.var_eval", tiny_buf);
-  }
-  if (st != GRIDLOCK_ERR_BUFFER_TOO_SMALL || required_len >= DUMMY_MAX_EVAL_BYTES) {
-    return st;
-  }
-
-  exact_buf = (char*)host->alloc_bytes(host->host_ctx, required_len + 1u);
-  if (exact_buf == NULL) {
-    return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-  }
-
-  st = host->eval_expr(
-      host->host_ctx, var_ctx->rank, var_ctx->expression_utf8, exact_buf, required_len + 1u, &retry_len);
-  if (st == GRIDLOCK_OK) {
-    (void)host->emit_structured_event(host->host_ctx, "dummy.var_eval", exact_buf);
-  }
-  host->free_bytes(host->host_ctx, exact_buf);
-  return st;
-}
-
-#if !defined(GRIDLOCK_TEST_BAD_ABI_PLUGIN)
-static GridLockStatus GRIDLOCK_CALL dummy_on_command_action(
-    void* plugin_ctx,
-    const GridLockHostApi* host,
-    const GridLockCommandSpec* cmd_spec) {
-  int32_t ranks = 0;
-  char payload[96];
-
-  if (plugin_ctx == NULL || host == NULL || cmd_spec == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-  if (host->get_rank_count(host->host_ctx, &ranks) != GRIDLOCK_OK) {
-    return GRIDLOCK_ERR_UNSUPPORTED;
-  }
-  (void)snprintf(payload, sizeof(payload), "{\"ranks\":%d,\"active\":%d}",
-                 (int)ranks, (int)cmd_spec->active_rank);
-  return host->emit_structured_event(host->host_ctx, "dummy.cmd", payload);
-}
-
-static GridLockStatus GRIDLOCK_CALL dummy_on_menu_action(
-    void* plugin_ctx,
-    const GridLockHostApi* host,
-    const GridLockCommandSpec* cmd_spec) {
-  GridLockStatus st = GRIDLOCK_OK;
-  if (plugin_ctx == NULL || host == NULL || cmd_spec == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-  st = host->publish_report_view(host->host_ctx,
-                                 "dummy.report.md",
-                                 "Mesh Summary",
-                                 GRIDLOCK_REPORT_MARKDOWN,
-                                 "# Mesh Summary\n\nAll ranks converged.");
-  if (st != GRIDLOCK_OK) return st;
-
-  st = host->publish_report_view(host->host_ctx,
-                                 "dummy.report.kv",
-                                 "Solver Metrics",
-                                 GRIDLOCK_REPORT_KEY_VALUE_TABLE,
-                                 "{\"iterations\":42,\"residual\":1.25e-6}");
-  if (st != GRIDLOCK_OK) return st;
-
-  st = host->publish_report_view(host->host_ctx,
-                                 "dummy.report.json",
-                                 "Rank Topology",
-                                 GRIDLOCK_REPORT_JSON_TREE,
-                                 "{\"comm\":\"MPI_COMM_WORLD\",\"ranks\":[0,1]}");
-  if (st != GRIDLOCK_OK) return st;
-
-  (void)host->show_toast(
-      host->host_ctx, GRIDLOCK_DIALOG_INFO, "Mesh Exported", "Published 3 report views", 2500);
-  return host->emit_structured_event(
-      host->host_ctx, "dummy.menu", cmd_spec->menu_label_utf8 != NULL ? cmd_spec->menu_label_utf8 : "");
-}
-
-static GridLockStatus GRIDLOCK_CALL dummy_on_status_click(
-    void* plugin_ctx,
-    const GridLockHostApi* host,
-    const char* item_id_utf8);
-
-static GridLockStatus GRIDLOCK_CALL dummy_on_status_click(
-    void* plugin_ctx,
-    const GridLockHostApi* host,
-    const char* item_id_utf8) {
-  int32_t dlg_res = 0;
-  char small_prompt[8];
-  size_t prompt_len = 0u;
-  char tag_value[96];
-  char payload[256];
-  GridLockStatus pst = GRIDLOCK_OK;
-
-  if (plugin_ctx == NULL || host == NULL || item_id_utf8 == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-
-  tag_value[0] = '\0';
-  (void)host->show_message_box(host->host_ctx,
-                               GRIDLOCK_DIALOG_QUESTION,
-                               GRIDLOCK_BUTTONS_YES_NO,
-                               "Confirm Probe",
-                               "Run mesh probe?",
-                               &dlg_res);
-
-  pst = host->prompt_input(host->host_ctx,
-                           "Probe Label",
-                           "Tag:",
-                           "step_0",
-                           small_prompt,
-                           sizeof(small_prompt),
-                           &prompt_len);
-  if (pst == GRIDLOCK_OK) {
-    (void)snprintf(tag_value, sizeof(tag_value), "%s", small_prompt);
-  } else if (pst == GRIDLOCK_ERR_BUFFER_TOO_SMALL && prompt_len < 4096u) {
-    char* heap_buf = (char*)host->alloc_bytes(host->host_ctx, prompt_len + 1u);
-    if (heap_buf != NULL) {
-      size_t retry_len = 0u;
-      if (host->prompt_input(host->host_ctx,
-                             "Probe Label",
-                             "Tag:",
-                             "step_0",
-                             heap_buf,
-                             prompt_len + 1u,
-                             &retry_len) == GRIDLOCK_OK) {
-        (void)snprintf(tag_value, sizeof(tag_value), "%s", heap_buf);
-      }
-      host->free_bytes(host->host_ctx, heap_buf);
+static void GRIDLOCK_CALL dummy_deferred_cb(void* user_data) {
+  DummyV2State* st = (DummyV2State*)user_data;
+  if (st != NULL) {
+    st->deferred_ticks += 1;
+    if (st->host != NULL && st->host->core != NULL && st->host->core->log_message != NULL) {
+      (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, "dummy_v2:deferred_tick");
     }
   }
-
-  (void)host->set_status_item(host->host_ctx,
-                              "dummy.mesh_status",
-                              "Mesh: Active",
-                              "Probe active",
-                              "warning",
-                              &dummy_on_status_click,
-                              plugin_ctx);
-  (void)snprintf(payload, sizeof(payload),
-                 "{\"item\":\"%s\",\"dialog\":%d,\"tag\":\"%s\"}",
-                 item_id_utf8, (int)dlg_res, tag_value);
-  return host->emit_structured_event(host->host_ctx, "dummy.status_click", payload);
 }
 
-static GridLockStatus GRIDLOCK_CALL dummy_on_context_action(
+static GridLockStatus GRIDLOCK_CALL dummy_inspect_ring_cmd(
     void* plugin_ctx,
-    const GridLockHostApi* host,
-    const GridLockSurfaceContext* ctx) {
-  char payload[256];
-  const char* sym = NULL;
-
-  if (plugin_ctx == NULL || host == NULL || ctx == NULL) {
+    const char* command_id_utf8,
+    const char* args_utf8) {
+  DummyV2State* st = (DummyV2State*)plugin_ctx;
+  char msg[256];
+  if (st == NULL || st->host == NULL || st->host->core == NULL || command_id_utf8 == NULL) {
     return GRIDLOCK_ERR_INVALID_ARG;
   }
-  if (ctx->surface == GRIDLOCK_SURFACE_CODE_EDITOR && ctx->file_utf8 != NULL && ctx->line > 0) {
-    (void)host->set_editor_annotation(host->host_ctx,
-                                      "dummy.ann.hotspot",
-                                      ctx->file_utf8,
-                                      ctx->line,
-                                      "HOTSPOT",
-                                      "MPI halo exchange bottleneck",
-                                      "warning");
-  } else if (ctx->surface == GRIDLOCK_SURFACE_CALL_STACK && ctx->file_utf8 != NULL && ctx->line > 0) {
-    (void)host->navigate_to_location(host->host_ctx, ctx->file_utf8, ctx->line, 1);
-  }
-
-  sym = (ctx->symbol_utf8 != NULL) ? ctx->symbol_utf8
-                                   : ((ctx->selected_text_utf8 != NULL) ? ctx->selected_text_utf8 : "");
-  (void)snprintf(payload, sizeof(payload),
-                 "{\"surface\":%d,\"rank\":%d,\"line\":%d,\"bp\":%d,\"sym\":\"%s\"}",
-                 (int)ctx->surface, (int)ctx->rank, (int)ctx->line, (int)ctx->bp_id, sym);
-  return host->emit_structured_event(host->host_ctx, "dummy.ctx", payload);
+  st->inspect_ring_calls += 1;
+  (void)snprintf(msg, sizeof(msg), "cmd:%s:calls=%d:args=%s",
+                 command_id_utf8, (int)st->inspect_ring_calls,
+                 (args_utf8 != NULL) ? args_utf8 : "");
+  (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, msg);
+  return GRIDLOCK_OK;
 }
 
-static void GRIDLOCK_CALL dummy_on_theme_changed(
+static GridLockStatus GRIDLOCK_CALL dummy_write_pre_prio10(
     void* plugin_ctx,
-    const GridLockThemeInfo* theme) {
-  DummyPluginState* st = (DummyPluginState*)plugin_ctx;
-  char payload[160];
-  if (st == NULL || st->host == NULL || theme == NULL) {
-    return;
+    const gridlock_autocmd_event_t* event) {
+  DummyV2State* st = (DummyV2State*)plugin_ctx;
+  if (st == NULL || event == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (st->hook_count < 4) st->hook_order[st->hook_count++] = 10;
+  if (event->file_or_uri_utf8 != NULL && strstr(event->file_or_uri_utf8, "veto_me") != NULL) {
+    if (event->veto != NULL) {
+      *event->veto = true;
+    }
   }
-  st->theme_changes += 1;
-  (void)snprintf(payload, sizeof(payload),
-                 "{\"theme\":\"%s\",\"is_dark\":%d,\"count\":%d}",
-                 theme->theme_id_utf8, (int)theme->is_dark, (int)st->theme_changes);
-  (void)st->host->emit_structured_event(st->host->host_ctx, "dummy.theme_changed", payload);
+  if (st->host != NULL && st->host->core != NULL) {
+    (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, "autocmd:prio10");
+  }
+  return GRIDLOCK_OK;
+}
+
+static GridLockStatus GRIDLOCK_CALL dummy_write_pre_prio50(
+    void* plugin_ctx,
+    const gridlock_autocmd_event_t* event) {
+  DummyV2State* st = (DummyV2State*)plugin_ctx;
+  char msg[128];
+  if (st == NULL || event == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (st->hook_count < 4) st->hook_order[st->hook_count++] = 50;
+  st->low_prio_observed_veto = (event->veto != NULL && *event->veto);
+  if (st->host != NULL && st->host->core != NULL) {
+    (void)snprintf(msg, sizeof(msg), "autocmd:prio50:veto=%d", st->low_prio_observed_veto ? 1 : 0);
+    (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, msg);
+  }
+  return GRIDLOCK_OK;
+}
+
+static GridLockStatus GRIDLOCK_CALL dummy_mode_changed_hook(
+    void* plugin_ctx,
+    const gridlock_autocmd_event_t* event) {
+  DummyV2State* st = (DummyV2State*)plugin_ctx;
+  char msg[96];
+  if (st == NULL || event == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (st->host != NULL && st->host->core != NULL) {
+    (void)snprintf(msg, sizeof(msg), "autocmd:mode_changed:%d->%d",
+                   (int)event->old_mode, (int)event->new_mode);
+    (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, msg);
+  }
+  return GRIDLOCK_OK;
 }
 
 static GridLockStatus GRIDLOCK_CALL dummy_on_session_start(
     void* plugin_ctx,
-    const GridLockHostApi* host,
+    const gridlock_host_api_t* host,
     int32_t rank_count) {
-  DummyPluginState* st = (DummyPluginState*)plugin_ctx;
-  if (st == NULL || host == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-  st->session_ranks = rank_count;
-  return host->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, "dummy session started");
+  char msg[96];
+  (void)plugin_ctx;
+  if (host == NULL || host->core == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  (void)snprintf(msg, sizeof(msg), "session_start:ranks=%d", (int)rank_count);
+  return host->core->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, msg);
 }
 
 static GridLockStatus GRIDLOCK_CALL dummy_on_rank_stopped(
     void* plugin_ctx,
-    const GridLockHostApi* host,
+    const gridlock_host_api_t* host,
     const GridLockStopInfo* stop_info) {
-  DummyPluginState* st = (DummyPluginState*)plugin_ctx;
-  char payload[128];
-
-  if (st == NULL || host == NULL || stop_info == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-  st->stop_count += 1;
-  (void)snprintf(payload, sizeof(payload),
-                 "{\"rank\":%d,\"line\":%d,\"stops\":%d}",
-                 (int)stop_info->rank, (int)stop_info->line, (int)st->stop_count);
-  return host->emit_structured_event(host->host_ctx, "dummy.stop", payload);
+  char msg[128];
+  (void)plugin_ctx;
+  if (host == NULL || host->core == NULL || stop_info == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  (void)snprintf(msg, sizeof(msg), "rank_stopped:rank=%d:line=%d",
+                 (int)stop_info->rank, (int)stop_info->line);
+  return host->core->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, msg);
 }
 
-static GridLockStatus GRIDLOCK_CALL dummy_on_session_end(
-    void* plugin_ctx, const GridLockHostApi* host) {
-  if (plugin_ctx == NULL || host == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-  return host->emit_structured_event(host->host_ctx, "dummy.lifecycle", "{\"event\":\"ended\"}");
-}
-
-static void GRIDLOCK_CALL dummy_shutdown(void* plugin_ctx, const GridLockHostApi* host) {
-  if (host != NULL) {
-    char reg_payload[64];
-    GridLockStatus reg_st = host->register_variable_action(
-        host->host_ctx, "dummy.shutdown_leak", "Leaked", ".*", &dummy_on_variable_action, NULL);
-    (void)snprintf(reg_payload, sizeof(reg_payload), "{\"reg_status\":%d}", (int)reg_st);
-    (void)host->emit_structured_event(host->host_ctx, "dummy.shutdown_reg", reg_payload);
-    (void)host->emit_structured_event(
-        host->host_ctx, "dummy.lifecycle", "{\"event\":\"shutdown\"}");
-    if (plugin_ctx != NULL && host->free_bytes != NULL) {
-      host->free_bytes(host->host_ctx, plugin_ctx);
+static void GRIDLOCK_CALL dummy_on_shutdown(
+    void* plugin_ctx,
+    const gridlock_host_api_t* host) {
+  DummyV2State* st = (DummyV2State*)plugin_ctx;
+  if (st != NULL && host != NULL && host->core != NULL) {
+    if (st->tracked_scratch != NULL) {
+      host->core->free_bytes(host->host_ctx, st->tracked_scratch);
+      st->tracked_scratch = NULL;
     }
+    host->core->free_bytes(host->host_ctx, st);
   }
 }
+
+GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
+    const gridlock_host_api_t* host,
+    gridlock_plugin_descriptor_t* out_desc) {
+  DummyV2State* st = NULL;
+  const char* init_lines[3];
+  gridlock_extmark_desc_t ext;
+  gridlock_command_desc_t cmd;
+  gridlock_keymap_desc_t km_emacs;
+  gridlock_keymap_desc_t km_vim;
+  gridlock_autocmd_desc_t ac_hi;
+  gridlock_autocmd_desc_t ac_lo;
+  gridlock_autocmd_desc_t ac_mode;
+  uint64_t hook_id = 0u;
+  char dir_buf[256];
+  size_t dir_len = 0u;
+  bool trusted = false;
+
+  if (host == NULL || out_desc == NULL) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+
+#if defined(GRIDLOCK_TEST_BAD_ABI_PLUGIN) || defined(GRIDLOCK_TEST_BAD_ABI_MAJOR)
+  out_desc->api_version = GRIDLOCK_MAKE_API_VERSION(1u, 0u);
+  out_desc->struct_size = (uint32_t)sizeof(gridlock_plugin_descriptor_t);
+  out_desc->plugin_id_utf8 = "org.gridlock.test.bad_abi_v1";
+  out_desc->plugin_name_utf8 = "Legacy v1.0 Plugin";
+  out_desc->plugin_version_utf8 = "1.0.0";
+  out_desc->description_utf8 = "Intentionally reports legacy ABI v1.0 for rejection tests.";
+  return GRIDLOCK_OK;
 #endif
 
-GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init_v1(
-    const GridLockHostApi* host,
-    GridLockPluginDescriptor* out_desc) {
-#if defined(GRIDLOCK_TEST_BAD_ABI_PLUGIN)
-  if (host == NULL || out_desc == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-  (void)host->register_variable_action(host->host_ctx,
-                                       "bad_abi.leaked_action",
-                                       "Should Never Appear",
-                                       ".*",
-                                       &dummy_on_variable_action,
-                                       NULL);
-  out_desc->struct_size = (uint32_t)sizeof(GridLockPluginDescriptor);
-  out_desc->abi_major = 999u;
-  out_desc->abi_minor = 0u;
-  out_desc->reserved_flags = 0u;
-  out_desc->plugin_id_utf8 = "org.gridlock.bad_abi";
-  out_desc->plugin_name_utf8 = "Bad ABI Test Plugin";
-  return GRIDLOCK_OK;
-#else
-  DummyPluginState* state = NULL;
-  GridLockThemeInfo theme;
-  GridLockStatus st = GRIDLOCK_OK;
-
-  if (host == NULL || out_desc == NULL) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-  if (host->abi_major != GRIDLOCK_PLUGIN_ABI_MAJOR ||
-      host->struct_size < offsetof(GridLockHostApi, reserved)) {
+  if (host->api_version != GRIDLOCK_PLUGIN_API_VERSION ||
+      host->struct_size < (uint32_t)sizeof(gridlock_host_api_t) ||
+      host->core == NULL || host->buf == NULL || host->keymap == NULL || host->autocmd == NULL) {
     return GRIDLOCK_ERR_ABI_MISMATCH;
   }
 
-  state = (DummyPluginState*)host->alloc_bytes(host->host_ctx, sizeof(DummyPluginState));
-  if (state == NULL) {
-    return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-  }
-  memset(state, 0, sizeof(*state));
-  state->host = host;
-
-  memset(&theme, 0, sizeof(theme));
-  theme.struct_size = (uint32_t)sizeof(theme);
-  theme.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
-  theme.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
-  st = host->get_theme_info(host->host_ctx, &theme);
-  if (st != GRIDLOCK_OK) {
-    host->free_bytes(host->host_ctx, state);
-    return st;
-  }
-  state->init_is_dark = theme.is_dark;
-  (void)snprintf(state->init_theme_id, sizeof(state->init_theme_id), "%s", theme.theme_id_utf8);
-
-  if ((st = host->register_variable_action(
-           host->host_ctx, "dummy.inspect_field", "Inspect Domain Field",
-           "^(?:PetscVec|Kokkos::View.*)$", &dummy_on_variable_action, state)) != GRIDLOCK_OK ||
-      (st = host->register_command_action(
-           host->host_ctx, "dummy.ping_ranks", "Ping Active Ranks",
-           "Ctrl+Alt+P", &dummy_on_command_action, state)) != GRIDLOCK_OK ||
-      (st = host->register_menu_action(
-           host->host_ctx, "dummy.export_vtk", "Mesh Tools/Refinement/Export VTK",
-           "Ctrl+Alt+M", &dummy_on_menu_action, state)) != GRIDLOCK_OK ||
-      (st = host->set_status_item(
-           host->host_ctx, "dummy.mesh_status", "Mesh: Ready",
-           "Click to run mesh probe", "accent", &dummy_on_status_click, state)) != GRIDLOCK_OK ||
-      (st = host->register_context_action(
-           host->host_ctx, GRIDLOCK_SURFACE_VARIABLES, "dummy.ctx.vars",
-           "Tag Variable Context", "^(?:PetscVec|Kokkos::View.*)$", &dummy_on_context_action, state)) != GRIDLOCK_OK ||
-      (st = host->register_context_action(
-           host->host_ctx, GRIDLOCK_SURFACE_CODE_EDITOR, "dummy.ctx.editor",
-           "Annotate Editor Line", NULL, &dummy_on_context_action, state)) != GRIDLOCK_OK ||
-      (st = host->register_context_action(
-           host->host_ctx, GRIDLOCK_SURFACE_CALL_STACK, "dummy.ctx.stack",
-           "Inspect Frame Context", NULL, &dummy_on_context_action, state)) != GRIDLOCK_OK ||
-      (st = host->register_context_action(
-           host->host_ctx, GRIDLOCK_SURFACE_BREAKPOINTS, "dummy.ctx.bp",
-           "Audit Breakpoint Context", NULL, &dummy_on_context_action, state)) != GRIDLOCK_OK ||
-      (st = host->register_context_action(
-           host->host_ctx, GRIDLOCK_SURFACE_RANK_LIST, "dummy.ctx.rank",
-           "Inspect Rank State", NULL, &dummy_on_context_action, state)) != GRIDLOCK_OK) {
-    host->free_bytes(host->host_ctx, state);
-    return st;
+  st = (DummyV2State*)host->core->alloc_bytes(host->host_ctx, sizeof(DummyV2State));
+  if (st == NULL) return GRIDLOCK_ERR_MEMORY_READ_FAILED;
+  memset(st, 0, sizeof(*st));
+  st->host = host;
+  st->tracked_scratch = host->core->alloc_bytes(host->host_ctx, 128u);
+  if (st->tracked_scratch == NULL) {
+    host->core->free_bytes(host->host_ctx, st);
+    return GRIDLOCK_ERR_MEMORY_READ_FAILED;
   }
 
-  out_desc->struct_size = (uint32_t)sizeof(GridLockPluginDescriptor);
-  out_desc->abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
-  out_desc->abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
+  (void)host->core->get_config_dir(host->host_ctx, dir_buf, sizeof(dir_buf), &dir_len);
+  (void)host->core->is_workspace_trusted(host->host_ctx, &trusted);
+  (void)host->core->defer_fn(host->host_ctx, 0u, &dummy_deferred_cb, st);
+
+  init_lines[0] = "MPI Ring Status: HEALTHY";
+  init_lines[1] = "Rank 0 -> Rank 1: 0 pending Isend";
+  init_lines[2] = "Rank 1 -> Rank 0: synchronized";
+  if (host->buf->open_virtual(host->host_ctx, "gridlock://mpi-status", "MPI Status",
+                              GRIDLOCK_BUF_FLAG_READONLY | GRIDLOCK_BUF_FLAG_SCRATCH,
+                              &st->status_buf_id) == GRIDLOCK_OK) {
+    (void)host->buf->set_lines(host->host_ctx, st->status_buf_id, 0, -1, init_lines, 3u);
+    if (host->buf->create_namespace(host->host_ctx, "dummy.mpi", &st->extmark_ns) == GRIDLOCK_OK) {
+      memset(&ext, 0, sizeof(ext));
+      ext.struct_size = (uint32_t)sizeof(ext);
+      ext.line = 2u;
+      ext.col = 0u;
+      ext.sign_text_utf8 = "R0";
+      ext.sign_hl_token_utf8 = "accent";
+      ext.virt_text_utf8 = "[0.12 ms latency]";
+      ext.virt_text_hl_token_utf8 = "warning";
+      ext.virt_text_pos = GRIDLOCK_VIRT_TEXT_EOL;
+      ext.line_hl_token_utf8 = "accent";
+      (void)host->buf->set_extmark(host->host_ctx, st->status_buf_id, st->extmark_ns, &ext, &st->extmark_id);
+    }
+  }
+
+  memset(&cmd, 0, sizeof(cmd));
+  cmd.struct_size = (uint32_t)sizeof(cmd);
+  cmd.command_id_utf8 = "mpi.inspect_ring";
+  cmd.title_utf8 = "MPI: Inspect Ring Topology";
+  cmd.description_utf8 = "Inspect MPI ring status buffer and rank latency";
+  cmd.callback = &dummy_inspect_ring_cmd;
+  cmd.plugin_ctx = st;
+  (void)host->keymap->register_command(host->host_ctx, &cmd);
+
+  memset(&km_emacs, 0, sizeof(km_emacs));
+  km_emacs.struct_size = (uint32_t)sizeof(km_emacs);
+  km_emacs.mode = GRIDLOCK_KEYMAP_MODE_GLOBAL;
+  km_emacs.lhs_utf8 = "C-c m r";
+  km_emacs.command_id_utf8 = "mpi.inspect_ring";
+  km_emacs.args_utf8 = "emacs";
+  km_emacs.desc_utf8 = "Inspect MPI ring (Emacs chord)";
+  (void)host->keymap->set_keymap(host->host_ctx, &km_emacs);
+
+  memset(&km_vim, 0, sizeof(km_vim));
+  km_vim.struct_size = (uint32_t)sizeof(km_vim);
+  km_vim.mode = GRIDLOCK_KEYMAP_MODE_NORMAL;
+  km_vim.lhs_utf8 = "<leader>mr";
+  km_vim.command_id_utf8 = "mpi.inspect_ring";
+  km_vim.args_utf8 = "vim";
+  km_vim.desc_utf8 = "Inspect MPI ring (Normal leader)";
+  (void)host->keymap->set_keymap(host->host_ctx, &km_vim);
+
+  memset(&ac_lo, 0, sizeof(ac_lo));
+  ac_lo.struct_size = (uint32_t)sizeof(ac_lo);
+  ac_lo.event_kind = GRIDLOCK_AUTOCMD_BUF_WRITE_PRE;
+  ac_lo.priority = 50;
+  ac_lo.pattern_utf8 = "*";
+  ac_lo.group_utf8 = "dummy.write_guard";
+  ac_lo.callback = &dummy_write_pre_prio50;
+  ac_lo.plugin_ctx = st;
+  (void)host->autocmd->subscribe(host->host_ctx, &ac_lo, &hook_id);
+
+  memset(&ac_hi, 0, sizeof(ac_hi));
+  ac_hi.struct_size = (uint32_t)sizeof(ac_hi);
+  ac_hi.event_kind = GRIDLOCK_AUTOCMD_BUF_WRITE_PRE;
+  ac_hi.priority = 10;
+  ac_hi.pattern_utf8 = "*";
+  ac_hi.group_utf8 = "dummy.write_guard";
+  ac_hi.callback = &dummy_write_pre_prio10;
+  ac_hi.plugin_ctx = st;
+  (void)host->autocmd->subscribe(host->host_ctx, &ac_hi, &hook_id);
+
+  memset(&ac_mode, 0, sizeof(ac_mode));
+  ac_mode.struct_size = (uint32_t)sizeof(ac_mode);
+  ac_mode.event_kind = GRIDLOCK_AUTOCMD_MODE_CHANGED;
+  ac_mode.priority = 0;
+  ac_mode.pattern_utf8 = "*";
+  ac_mode.group_utf8 = "dummy.mode_guard";
+  ac_mode.callback = &dummy_mode_changed_hook;
+  ac_mode.plugin_ctx = st;
+  (void)host->autocmd->subscribe(host->host_ctx, &ac_mode, &hook_id);
+
+  out_desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;
+  out_desc->struct_size = (uint32_t)sizeof(gridlock_plugin_descriptor_t);
   out_desc->reserved_flags = 0u;
-  out_desc->plugin_id_utf8 = "org.gridlock.test_dummy";
-  out_desc->plugin_name_utf8 = "GridLock Test Dummy Plugin";
-  out_desc->plugin_version_utf8 = "1.0.0";
-  out_desc->description_utf8 = "Compiled C99 test plugin for PluginManager verification.";
-  out_desc->plugin_ctx = state;
+  out_desc->plugin_id_utf8 = "org.gridlock.test.dummy_v2";
+  out_desc->plugin_name_utf8 = "Dummy v2 Extensibility Plugin";
+  out_desc->plugin_version_utf8 = "2.0.0";
+  out_desc->description_utf8 = "Pure C99 v2.0 plugin exercising core, buf, keymap, and autocmd.";
+  out_desc->plugin_ctx = st;
+  out_desc->shutdown = &dummy_on_shutdown;
   out_desc->on_session_start = &dummy_on_session_start;
   out_desc->on_rank_stopped = &dummy_on_rank_stopped;
-  out_desc->on_session_end = &dummy_on_session_end;
-  out_desc->shutdown = &dummy_shutdown;
-  out_desc->on_theme_changed = &dummy_on_theme_changed;
   return GRIDLOCK_OK;
-#endif
 }

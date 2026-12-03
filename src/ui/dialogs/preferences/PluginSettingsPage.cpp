@@ -33,8 +33,8 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginInstaller.hpp"
-#include "../../../core/plugins/PluginManager.hpp"
-#include "../../../core/plugins/PluginManifest.hpp"
+#include "../../../core/plugins/loader/PluginManager.hpp"
+#include "../../../core/plugins/loader/PluginManifestParser.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 

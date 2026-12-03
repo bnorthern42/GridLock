@@ -1,0 +1,14 @@
+# Modal Keymap Trie & Command Registry (`src/core/plugins/keymaps/`)
+
+## 1. Purpose & C99 Sub-Table Mapping
+Implements `gridlock_keymap_api_t` (`host->keymap`): named command registration/invocation (`register_command`, `unregister_command`, `invoke_command`), Emacs (`C-c m r`) and Vim (`<leader>mr`) multi-key chord bindings (`set_keymap`, `del_keymap`, `set_leader_key`), and modal editor state (`get_editor_mode`, `set_editor_mode`).
+
+## 2. Key Classes, Virtual Overrides & Containers
+- `CommandRegistry` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Thread-safe `QVector<RegisteredPluginCommand>` catalog.
+- `KeymapTrieEngine` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Owns `std::array<TrieNode, GRIDLOCK_KEYMAP_MODE_COUNT>` where each `TrieNode` holds `std::map<KeyChord, std::unique_ptr<TrieNode>>` prefix edges and `std::map<uint64_t, KeymapLeafBinding>` global/buffer-local leaves.
+
+## 3. Thread-Affinity & Lifecycle Guarantees
+Protects command and trie structures with `std::mutex`. Partial chord prefixes return `PendingPrefix` without firing single-key actions prematurely; switching modes resets `m_pendingPrefix` cleanly and dispatches `ModeChanged`. `onPluginUnloading()` recursively prunes owned leaves/branches and unregisters owned commands.
+
+## 4. Integration Boundary
+Intercepted in `SourceCodeView::keyPressEvent()` prior to default editor key handling and surfaced in `CommandPaletteDialog::populateFromMainWindow()` and `Tools -> Plugins`.

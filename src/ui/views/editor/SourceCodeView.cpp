@@ -17,12 +17,23 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../widgets/explorer/InlineFindBar.hpp"
 
 namespace gridlock::ui {
 
 namespace {
+QColor resolveExtmarkTokenColor(const QString& rawToken, const core::ThemeManager::ThemePalette& pal) {
+    const QString tok = rawToken.trimmed().toLower();
+    if (tok == QStringLiteral("error")) return QColor(pal.errorHex);
+    if (tok == QStringLiteral("warning") || tok == QStringLiteral("warn")) return QColor(pal.warningHex);
+    if (tok == QStringLiteral("success") || tok == QStringLiteral("ok")) return QColor(pal.successHex);
+    if (tok == QStringLiteral("info")) return QColor(pal.infoHex);
+    if (tok == QStringLiteral("muted") || tok == QStringLiteral("comment")) return QColor(pal.mutedTextHex);
+    if (!rawToken.isEmpty() && QColor::isValidColorName(rawToken)) return QColor(rawToken);
+    return QColor(pal.accentHex);
+}
 bool isAppDarkThemeActive() {
     return (qApp && qApp->property("gridlock_dark_mode").isValid()) ? qApp->property("gridlock_dark_mode").toBool() : true;
 }
@@ -64,6 +75,24 @@ SourceCodeView::SourceCodeView(QWidget* parent) : QPlainTextEdit(parent) {
     connect(document(), &QTextDocument::contentsChanged, this, [this]() {
         if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
         if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
+        if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
+            m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, toPlainText());
+        }
+    });
+    connect(this, &QPlainTextEdit::selectionChanged, this, &SourceCodeView::syncCursorAndSelectionToPluginStore);
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this]() {
+        syncCursorAndSelectionToPluginStore();
+        if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
+            const QTextCursor cur = textCursor();
+            const auto ln = static_cast<uint32_t>(cur.blockNumber() + 1);
+            const auto col = static_cast<uint32_t>(cur.positionInBlock());
+            if (ln != m_lastPluginCursorLine || col != m_lastPluginCursorCol) {
+                m_lastPluginCursorLine = ln;
+                m_lastPluginCursorCol = col;
+                (void)m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(
+                    GRIDLOCK_AUTOCMD_CURSOR_MOVED, m_bufferId, m_currentFilePath, ln, col, false);
+            }
+        }
     });
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::diagnosticsPublished,
             this, [this](const QString& filePath, const QVector<core::LspDiagnostic>& diags) {
@@ -371,6 +400,19 @@ void SourceCodeView::highlightCurrentLine() {
             addFullSel(QTextCursor(ab), c);
         }
     }
+    if (m_pluginBridge && m_bufferId != 0u) {
+        const auto pal = core::ThemeManager::activePalette();
+        const auto extmarks = m_pluginBridge->bufferStore()->extmarksInRange(
+            m_bufferId, 1u, static_cast<uint32_t>(std::max(1, blockCount())));
+        for (const auto& ext : extmarks) {
+            if (ext.lineHlToken.isEmpty() || ext.line == 0u) continue;
+            if (QTextBlock eb = document()->findBlockByNumber(static_cast<int>(ext.line) - 1); eb.isValid()) {
+                QColor hl = resolveExtmarkTokenColor(ext.lineHlToken, pal);
+                hl.setAlpha(pal.isDark ? 32 : 38);
+                addFullSel(QTextCursor(eb), hl);
+            }
+        }
+    }
     for (const auto& diag : m_diagnostics) {
         QTextBlock dBlock = document()->findBlockByNumber(std::max(0, diag.line - 1)); if (!dBlock.isValid()) continue;
         QTextEdit::ExtraSelection dSel; dSel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
@@ -464,6 +506,68 @@ QVector<SourceCodeView::PluginLineAnnotation> SourceCodeView::pluginAnnotationsF
     return out;
 }
 
+void SourceCodeView::setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) {
+    m_pluginBridge = bridge;
+    if (m_pluginBridge) {
+        m_editorMode = m_pluginBridge->keymapEngine()->editorMode();
+        connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::editorModeChanged,
+                this, &SourceCodeView::onPluginEditorModeChanged, Qt::UniqueConnection);
+    }
+}
+
+void SourceCodeView::onPluginEditorModeChanged(int32_t newMode) {
+    m_editorMode = newMode;
+}
+
+void SourceCodeView::setEditorMode(int32_t mode) {
+    if (mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT || m_editorMode == mode) return;
+    m_editorMode = mode;
+    if (m_pluginBridge) {
+        m_pluginBridge->keymapEngine()->setEditorMode(mode, m_bufferId, m_currentFilePath);
+    }
+}
+
+void SourceCodeView::applyPluginBufferText(const QString& fullText) {
+    m_suppressPluginBufferSync = true;
+    const bool prevReadOnly = isReadOnly();
+    setPlainText(fullText);
+    setReadOnly(prevReadOnly);
+    if (document()) document()->setModified(false);
+    m_suppressPluginBufferSync = false;
+    highlightCurrentLine();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+    if (viewport()) viewport()->update();
+}
+
+QVector<gridlock::core::plugins::ExtmarkRecord> SourceCodeView::extmarksInLineRange(
+    int startLineOneBased, int endLineOneBased) const {
+    if (!m_pluginBridge || m_bufferId == 0u || endLineOneBased < startLineOneBased) return {};
+    return m_pluginBridge->bufferStore()->extmarksInRange(
+        m_bufferId, static_cast<uint32_t>(std::max(1, startLineOneBased)),
+        static_cast<uint32_t>(std::max(1, endLineOneBased)));
+}
+
+void SourceCodeView::syncCursorAndSelectionToPluginStore() {
+    if (!m_pluginBridge || m_bufferId == 0u || m_suppressPluginBufferSync) return;
+    const QTextCursor cur = textCursor();
+    const auto curLine = static_cast<uint32_t>(cur.blockNumber() + 1);
+    const auto curCol = static_cast<uint32_t>(cur.positionInBlock());
+    uint32_t sl = curLine, sc = curCol, el = curLine, ec = curCol;
+    const bool hasSel = cur.hasSelection();
+    if (hasSel) {
+        const QTextBlock sb = document()->findBlock(cur.selectionStart());
+        const QTextBlock eb = document()->findBlock(cur.selectionEnd());
+        if (sb.isValid() && eb.isValid()) {
+            sl = static_cast<uint32_t>(sb.blockNumber() + 1);
+            sc = static_cast<uint32_t>(cur.selectionStart() - sb.position());
+            el = static_cast<uint32_t>(eb.blockNumber() + 1);
+            ec = static_cast<uint32_t>(cur.selectionEnd() - eb.position());
+        }
+    }
+    m_pluginBridge->bufferStore()->syncHostCursorAndSelection(
+        m_bufferId, curLine, curCol, hasSel, sl, sc, el, ec);
+}
+
 /** @brief Paints the two-lane gutter with hover previews, vector badges, line numbers, and Git diff bars. */
 void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     QPainter painter(m_lineNumberArea);
@@ -486,6 +590,16 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     int blockNumber = block.blockNumber();
     int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
     int bottom = top + qRound(blockBoundingRect(block).height());
+    const auto gutterThemePal = core::ThemeManager::activePalette();
+    QHash<int, core::plugins::ExtmarkRecord> signByLine;
+    if (m_pluginBridge && m_bufferId != 0u && block.isValid()) {
+        const auto visExts = m_pluginBridge->bufferStore()->extmarksInRange(
+            m_bufferId, static_cast<uint32_t>(blockNumber + 1),
+            static_cast<uint32_t>(std::max(blockNumber + 1, blockCount())));
+        for (const auto& ext : visExts) {
+            if (!ext.signText.isEmpty()) signByLine.insert(static_cast<int>(ext.line), ext);
+        }
+    }
 
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
@@ -562,6 +676,14 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                         break;
                     }
                     case GutterMarkerState::None:
+                        if (const auto sit = signByLine.constFind(lineOneBased); sit != signByLine.constEnd()) {
+                            QFont sFont = baseGutterFont;
+                            sFont.setBold(true);
+                            sFont.setPointSize(std::max(7, baseGutterFont.pointSize() - 2));
+                            painter.setFont(sFont);
+                            painter.setPen(resolveExtmarkTokenColor(sit->signHlToken, gutterThemePal));
+                            painter.drawText(QRectF(1.0, top, iconLaneW, rowH), Qt::AlignCenter, sit->signText.left(2));
+                        }
                         break;
                 }
             }

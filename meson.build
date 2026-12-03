@@ -229,20 +229,30 @@ gridlock_hpc_dep = declare_dependency(
   dependencies : [gridlock_core_dep],
 )
 
-# 3. Plugins library: C99 ABI host bridge, SHA-256 trust manager, lockfile manifest, installer, verifier
+# 3. Plugins library: C99 ABI v2.0 host bridge, subsystems, SHA-256 trust loader, installer, verifier
 plugins_src_files = [
   'src/core/plugins/PluginHostBridge.cpp',
-  'src/core/plugins/PluginHostBridgeUi.cpp',
   'src/core/plugins/PluginInstaller.cpp',
-  'src/core/plugins/PluginManifest.cpp',
-  'src/core/plugins/PluginManager.cpp',
   'src/core/plugins/PluginVerifier.cpp',
+  'src/core/plugins/loader/PluginManifestParser.cpp',
+  'src/core/plugins/loader/PluginManager.cpp',
+  'src/core/plugins/core_api/CoreApiSubSystem.cpp',
+  'src/core/plugins/buffers/VirtualBufferModel.cpp',
+  'src/core/plugins/buffers/BufferExtensionStore.cpp',
+  'src/core/plugins/keymaps/CommandRegistry.cpp',
+  'src/core/plugins/keymaps/KeymapTrieEngine.cpp',
+  'src/core/plugins/autocmds/AutocmdDispatcher.cpp',
 ]
 
 plugins_moc_headers = [
   'src/core/plugins/PluginHostBridge.hpp',
   'src/core/plugins/PluginInstaller.hpp',
-  'src/core/plugins/PluginManager.hpp',
+  'src/core/plugins/loader/PluginManager.hpp',
+  'src/core/plugins/core_api/CoreApiSubSystem.hpp',
+  'src/core/plugins/buffers/BufferExtensionStore.hpp',
+  'src/core/plugins/keymaps/CommandRegistry.hpp',
+  'src/core/plugins/keymaps/KeymapTrieEngine.hpp',
+  'src/core/plugins/autocmds/AutocmdDispatcher.hpp',
 ]
 
 plugins_moc_files = qt6.compile_moc(
@@ -287,7 +297,7 @@ ui_src_files = [
   'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
   'src/ui/dialogs/search/CommandPaletteDialog.cpp', 'src/ui/dialogs/search/CommandPaletteMatcher.cpp', 'src/ui/dialogs/search/CommandPaletteRender.cpp',
-  'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerSplits.cpp',
+  'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
   'src/ui/widgets/explorer/ProjectExplorerWidget.cpp', 'src/ui/widgets/explorer/ProjectExplorerActions.cpp',
   'src/ui/widgets/explorer/FileIconProvider.cpp', 'src/ui/widgets/ExpressionEvaluatorWidget.cpp',
   'src/ui/widgets/explorer/InlineFindBar.cpp', 'src/ui/widgets/console/HpcConsoleWidget.cpp', 'src/ui/widgets/console/HpcConsoleFormatting.cpp', 'src/ui/widgets/explorer/SpackManager.cpp',
@@ -385,7 +395,13 @@ compiled_resources = qt6.compile_resources(
 
 install_headers(
   'include/gridlock/plugin_api.h',
-  'include/gridlock/plugin_cpp_helpers.hpp',
+  'include/gridlock/plugin_core_api.h',
+  'include/gridlock/plugin_buf_api.h',
+  'include/gridlock/plugin_keymap_api.h',
+  'include/gridlock/plugin_autocmd_api.h',
+  'include/gridlock/plugin_dbg_api.h',
+  'include/gridlock/plugin_ui_api.h',
+  'include/gridlock/plugin_editor_extras_api.h',
   subdir : 'gridlock',
 )
 
@@ -419,9 +435,8 @@ processed_plugin_abi_test_files = qt6.compile_moc(
 )
 
 gridlock_tests = executable('gridlock_tests',
-  ['tests/hpc/test_coordinator.cpp', 'tests/hpc/test_gdb_hardening.cpp', 'tests/core/test_plugin_abi.cpp'],
+  ['tests/hpc/test_coordinator.cpp', 'tests/hpc/test_gdb_hardening.cpp'],
   qt6.compile_moc(headers : ['tests/hpc/test_coordinator.hpp'], dependencies : qt6_dep),
-  processed_plugin_abi_test_files,
   dependencies : [gridlock_hpc_dep, qt6_test_dep],
   build_by_default : false,
 )
@@ -658,7 +673,7 @@ gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   processed_plugin_abi_test_files,
   include_directories : inc,
   cpp_args : ['-DGRIDLOCK_PLUGIN_ABI_STANDALONE_MAIN'],
-  dependencies : [qt6_dep],
+  dependencies : [gridlock_plugins_dep, qt6_test_dep],
   build_by_default : false,
 )
 test('plugin_abi_tests', gridlock_plugin_abi_tests, env: ['QT_QPA_PLATFORM=offscreen'])

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Modular Pure-C99 Plugin ABI v2.0 & Editor Extension Subsystems (`include/gridlock/`, `src/core/plugins/`)**: Introduced the modular pure-C99 `gridlock_host_api_t` v2.0 host vtable (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`) across `plugin_api.h`, `plugin_core_api.h`, `plugin_buf_api.h`, `plugin_keymap_api.h`, `plugin_autocmd_api.h`, and forward-declared Milestone 2 headers (`plugin_dbg_api.h`, `plugin_ui_api.h`, `plugin_editor_extras_api.h`), backed by polymorphic `IPluginSubsystem` lifecycle management (`onPluginLoaded`, `onPluginUnloading`, `clearAll`) in `PluginHostBridge`:
+  - **`core_api/` (`CoreApiSubSystem`)**: Per-plugin tracked heap allocation (`alloc_bytes`/`free_bytes`) with automatic leak reclamation, ANSI/OSC-sanitized structured logging, workstation config/data/workspace path queries, workspace trust queries, and cancellable GUI-thread `defer_fn` timers.
+  - **`buffers/` (`BufferExtensionStore` & `VirtualBufferModel`)**: Read-only and scratch virtual buffer tabs (`gridlock://...`) in `EditorTabManager` (`EditorTabManagerPlugins.cpp`), 0-based line-slice reads/mutations (`get_lines`/`set_lines`), cursor and selection synchronization (`get_cursor`/`set_cursor`/`get_selection`/`set_selection`), and namespaced $O(\log L + K)$ extmarks rendered as theme-aware gutter signs, full-line highlights, and inline EOL virtual text in `SourceCodeView`.
+  - **`keymaps/` (`KeymapTrieEngine` & `CommandRegistry`)**: Modal (`Global`, `Normal`, `Insert`, `Visual`, `Command`) and multi-key chord trie supporting both Emacs (`C-c m r`) and Vim (`<leader>mr`) prefix sequences intercepted in `SourceCodeView::keyPressEvent()`, with registered commands and shortcut hints surfaced in `CommandPaletteDialog` and `Tools -> Plugins`.
+  - **`autocmds/` (`AutocmdDispatcher`)**: Priority-sorted, glob-filtered, and vetoable event hooks (`BufReadPost`, `BufWritePre` cancelling `SourceCodeView::saveToFile()` before disk writes when `*veto = true`, `BufWritePost`, `CursorMoved`, `ModeChanged`, `BuildFinished`, and `ThemeChanged`) marshaled safely onto the GUI thread.
+
+### Changed
+- **Plugin Loader Upgrade to ABI v2.0 (`src/core/plugins/loader/`)**: Relocated `PluginManager` and `PluginManifestParser` under `src/core/plugins/loader/`, removed the legacy `v1.0` flat ABI (`gridlock_plugin_init_v1` and `include/gridlock/plugin_cpp_helpers.hpp`), added deterministic `numericPluginId` tracking so disabling or hot-reloading a plugin automatically sweeps every `IPluginSubsystem`, and updated `PluginVerifier` and headless/UI plugin test suites (`plugin_abi_tests`, `plugin_manager_tests`, `ui_tests`) for `v2.0`.
+
 ## [0.12.0] - 2026-12-02
 
 > **Note from the Author:** I know I have been pushing rapid releases back-to-back lately. `v0.12.0` will be the last planned release for a while as I step back to let things settle and wait for community bug reports and feature requests. This release brings new capabilities, deeper stability and resilience testing, UI polish fixes, and performance improvements wherever I could find them. If you run into any issue, big or small, or have ideas for what you would like to see next, please open an issue or discussion.

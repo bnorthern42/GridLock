@@ -1,9 +1,9 @@
 /**
- * @file PluginManifest.cpp
+ * @file PluginManifestParser.cpp
  * @brief Multi-forge Git URL normalization, `plugins.toml` parsing, and user-global `plugins-lock.toml` persistence.
  */
 
-#include "PluginManifest.hpp"
+#include "PluginManifestParser.hpp"
 
 #include <sstream>
 #include <string>
@@ -19,7 +19,7 @@
 #include <QSaveFile>
 #include <toml++/toml.h>
 
-#include "../managers/ConfigManager.hpp"
+#include "../../managers/ConfigManager.hpp"
 
 namespace gridlock::core::plugins {
 
