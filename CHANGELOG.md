@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-02
+
+> **Note from the Author:** I know I have been pushing rapid releases back-to-back lately. `v0.12.0` will be the last planned release for a while as I step back to let things settle and wait for community bug reports and feature requests. This release brings new capabilities, deeper stability and resilience testing, UI polish fixes, and performance improvements wherever I could find them. If you run into any issue, big or small, or have ideas for what you would like to see next, please open an issue or discussion.
+
 ### Added
 - **Auto-Focus Next Stopped Rank & Preference Toggle (`auto_focus_stopped_rank`)**: Added `ConfigManager::autoFocusStoppedRank()` / `setAutoFocusStoppedRank()` persisted under `[debugger] auto_focus_stopped_rank` in `config.toml` (default `true`), exposed `#autoFocusStoppedRankCheck` in `PreferencesDialog` (**Behavior**), and updated `MainWindow::onRankStateChanged()` so whenever the currently focused rank is `Running`, `Finalizing`, or `Exited` and at least one rank is `Stopped`, GridLock automatically switches active rank focus across `Variables`, `Registers`, `Watch`, `Call Stack`, `SourceCodeView`, `DisassemblyView`, and `ServerRackView` to the lowest-index stopped rank without stealing focus from an already-stopped rank.
 - **Theme-Driven Fortran, Nix, and JSON/JSONC Syntax Highlighting**: Extended `EditorSyntaxHighlighter` and added `EditorSyntaxRules` (`src/ui/views/editor/EditorSyntaxRules.{hpp,cpp}`) with dedicated highlighting for Fortran (`.f`, `.for`, `.f77` fixed-form column-1 comments and `.f90`/`.f95`/`.f03`/`.f08`/`.fpp` free-form keywords, intrinsic types/procedures, `!$omp`/`!$acc` directives, dot operators, and `_kind` numeric literals), Nix (`.nix` keywords, builtins, attribute paths, relative/search paths, `#` and multi-line `/* ... */` comments, and `'' ... ''` / `"..."` strings with `${...}` interpolation), and JSON/JSONC (`.json`/`.jsonc` distinct object keys vs. string values, `\uXXXX` escape highlights, numbers, constants, and JSONC comments); unified all editor languages to derive token colors directly from `ThemeManager::activePalette()` with `>= 4.5:1` WCAG-AA contrast enforcement and live `ThemeManager::themeModeChanged` updates across all 19 dark and light themes (`tests/ui/test_syntax_highlighting.cpp`).
@@ -24,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Feature-Focused UI Testing Policy**: Codified a strict UI testing scope policy in `agent.md`, `AGENTS.md`, and `tests/ui/README.md` requiring tests to focus on substantive features, multi-component workflows, and crash/data-loss/security regressions rather than trivial version-string, static-label, or cosmetic micro-UI checks.
 
 ### Security
-- **Workspace Security Guardrails (`WorkspaceSecurityGuard`)**: Added `WorkspaceSecurityGuard` (`src/core/utils/WorkspaceSecurityGuard.{hpp,cpp}`) and headless `workspace_security_tests` (`tests/core/test_workspace_security.cpp`) providing canonical path-traversal and symlink-escape containment (`resolveContainedPath`), POSIX single-quote shell escaping (`shellQuotePosix`) wired into `BuildProfileManager` to neutralize `$(...)`/backtick/metacharacter expansion, Trojan Source (CVE-2021-42574) Unicode bidi override/isolate detection (`U+202A`-`U+202E`, `U+2066`-`U+2069`) highlighted with warning underlines and tooltips in `SourceCodeView`, and ANSI/OSC/DCS/BEL escape sequence sanitization (`sanitizeProcessOutput`) wired into `BuildDiagnosticsDockWidget` and `Program Output`.
+- **Workspace Security Guardrails (`WorkspaceSecurityGuard`)**: Added `WorkspaceSecurityGuard` (`src/core/utils/WorkspaceSecurityGuard.{hpp,cpp}`) and headless `workspace_security_tests` (`tests/core/test_workspace_security.cpp`) providing POSIX single-quote shell escaping (`shellQuotePosix`) wired into `BuildProfileManager` to neutralize `$(...)`/backtick/metacharacter expansion, Trojan Source (CVE-2021-42574) Unicode bidi override/isolate detection (`U+202A`-`U+202E`, `U+2066`-`U+2069`) highlighted with warning underlines and tooltips in `SourceCodeView`, and ANSI/OSC/DCS/BEL escape sequence sanitization (`sanitizeProcessOutput`) wired into `BuildDiagnosticsDockWidget` and `Program Output`.
 
 ### Performance
 - **Pruned Redundant & Trivial Micro-UI Tests (`gridlock_ui_tests`)**: Reduced `gridlock_ui_tests` from 116 to 52 substantive test slots (~55% reduction, removing `tests/ui/test_ui_workstation_polish_fonts.cpp` and redundant cosmetic/micro-UI slots) while preserving 100% of core debugger, MPI, binary/CFG, split-editor, build/launch, terminal, find/replace, persistence, and safety coverage.
@@ -641,7 +645,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vulkan CI Crash:** Completely purged lingering `QVulkanInstance` boilerplate from `src/main.cpp` that was causing `SIGABRT` compilation failures in environments lacking Vulkan headers.
 - **Test Suite Linker Errors:** Fixed a Meson dependency issue where `gridlock_lsp_tests` failed to link against the newly implemented `ConfigManager.cpp`.
 
-[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/bnorthern42/GridLock/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/bnorthern42/GridLock/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/bnorthern42/GridLock/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/bnorthern42/GridLock/compare/v0.9.0...v0.9.1

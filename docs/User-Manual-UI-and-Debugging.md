@@ -1,6 +1,6 @@
 # User Manual: UI and Debugging Reference
 
-This manual documents every workspace perspective, menu action, customizable toolbar control, dock widget, execution control, breakpoint lifecycle feature, signal/catchpoint manager, copy-on-write checkpoint tool, and keyboard shortcut in GridLock (`v0.11.0`). For a compact lookup table, see [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference.md).
+This manual documents every workspace perspective, menu action, customizable toolbar control, dock widget, execution control, breakpoint lifecycle feature, signal/catchpoint manager, copy-on-write checkpoint tool, and keyboard shortcut in GridLock (`v0.12.0`). For a compact lookup table, see [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference.md).
 
 ![GridLock Debug Perspective Overview](screenshots/workspace_overview.png)
 
@@ -86,7 +86,7 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 | `Tools -> Array & Field Plotter...` | `Ctrl+Alt+G` | Opens floating `ArrayPlotDialog` for multi-rank 1D overlays, `Complex64/128`, 2D heatmaps, and virtualized 2D/3D tensor tables. |
 | `Tools -> Programmer's Calculator...` | `Ctrl+Alt+C` | Opens floating `ProgrammerCalculatorDialog` (`HEX`/`DEC`/`OCT`/`BIN`/IEEE-754/64-bit grid). |
 | `Tools -> Struct Layout & Cache-Line Inspector...` | - | Opens the DWARF byte-map, padding hole, 64-byte cache-line, and greedy packing inspector (see [Struct Layout and Cache-Line Inspector](Struct-Layout-and-Cache-Line-Inspector)). |
-| `Tools -> Run Tests` / `Help -> About GridLock` | - | Triggers `--test-mode` automation runner or displays `v0.11.0` version metadata. |
+| `Tools -> Run Tests` / `Help -> About GridLock` | - | Triggers `--test-mode` automation runner or displays `v0.12.0` version metadata. |
 
 ---
 

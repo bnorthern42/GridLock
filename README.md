@@ -2,7 +2,7 @@
 
 *An open-source graphical debugger for parallel and high-performance computing.*
 
-[![release v0.11.0](https://img.shields.io/badge/release-v0.11.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.12.0](https://img.shields.io/badge/release-v0.12.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
 [![build passing](https://img.shields.io/badge/build-passing-2ea44f?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/bnorthern42/GridLock/actions/workflows/release.yml)
@@ -15,7 +15,7 @@ Beyond standard stepping and breakpoints, GridLock detects MPI collective mismat
 
 [Download](#getting-started) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
-> **Beta Status (`0.11.x`):** GridLock is in active beta on the road to an eventual `v1.0` stable release. Core workflows are usable today, but rough edges and cluster-specific quirks may still occur across different GDB, MPI, and Slurm environments. Feedback, bug reports, and exported sanitized GDB/MI traces are very welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
+> **Beta Status (`0.12.x`):** GridLock is in active beta on the road to an eventual `v1.0` stable release. Core workflows are usable today, but rough edges and cluster-specific quirks may still occur across different GDB, MPI, and Slurm environments. Feedback, bug reports, and exported sanitized GDB/MI traces are very welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -56,15 +56,15 @@ GridLock delivers a unified, open-source workstation built around rank-aware ins
 
 Download a standalone Linux `x86_64` AppImage (Wayland & X11) from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases):
 
-* **`GridLock-0.11.0-x86_64.AppImage`** (Lite Edition)
-* **`GridLock-0.11.0-Tutorials-x86_64.AppImage`** (Includes C++ and Fortran MPI tutorials and pre-built debug binaries)
+* **`GridLock-0.12.0-x86_64.AppImage`** (Lite Edition)
+* **`GridLock-0.12.0-Tutorials-x86_64.AppImage`** (Includes C++ and Fortran MPI tutorials and pre-built debug binaries)
 
 ```bash
-chmod +x GridLock-0.11.0-Tutorials-x86_64.AppImage
-./GridLock-0.11.0-Tutorials-x86_64.AppImage
+chmod +x GridLock-0.12.0-Tutorials-x86_64.AppImage
+./GridLock-0.12.0-Tutorials-x86_64.AppImage
 
 # Or open a target binary with program arguments directly:
-./GridLock-0.11.0-x86_64.AppImage ./build/my_mpi_solver -- --steps 100
+./GridLock-0.12.0-x86_64.AppImage ./build/my_mpi_solver -- --steps 100
 ```
 
 > [!IMPORTANT]
@@ -235,7 +235,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro pa
 
 ## Roadmap
 
-During the `0.11.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
+During the `0.12.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 

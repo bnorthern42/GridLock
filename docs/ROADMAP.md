@@ -1,15 +1,15 @@
 # GridLock Engineering Roadmap
 
-GridLock is currently at **`v0.11.0`**. For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/`. For active quality-gate tracking, see [docs/Stability-Audit.md](https://github.com/bnorthern42/GridLock/blob/master/docs/Stability-Audit.md).
+GridLock is currently at **`v0.12.0`**. For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/`. For active quality-gate tracking, see [docs/Stability-Audit.md](https://github.com/bnorthern42/GridLock/blob/master/docs/Stability-Audit.md).
 
 > [!IMPORTANT]
 > **Scope Boundary:** GridLock focuses on local workstation MPI debugging, remote `gdbserver` / `qemu-user` target attachment (`remote.toml`), and opt-in Slurm batch submission (`sbatch` / `squeue` / `scontrol` with per-rank `gdbserver --multi` auto-attach, experimental on production clusters).
 
 ---
 
-## Current Focus (Post-`v0.11.0` Cycle)
+## Current Focus (Post-`v0.12.0` Cycle)
 
-Following the `v0.11.0` workstation polish, editor ergonomics, and diagnostics release, near-term development prioritizes reliability and polish over broad feature expansion:
+Following the `v0.12.0` feature, UI polish, stability, and performance milestone, near-term development prioritizes reliability and community feedback over broad feature expansion:
 
 * **Continued Stability & Reliability:** Deepening multi-rank concurrency hardening, extended ASan/UBSan and TSan stress-soak verification, and debugger protocol resilience across GDB/MI3, LLDB-DAP, OpenMPI, MPICH, and Slurm environments.
 * **UI/UX & Accessibility Polish:** Resolving visual contrast, layout responsiveness, keyboard focus traversal, and workstation ergonomics across all 19 dark and light themes.
