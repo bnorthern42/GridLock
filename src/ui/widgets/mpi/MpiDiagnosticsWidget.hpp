@@ -116,6 +116,11 @@ public slots:
     void onRankFinalizing(int rankId, const QString& primitive, const QString& file, int line);
 
     /**
+     * @brief Records an unexpected GDB worker crash for @p rankId in the table and network log.
+     */
+    void onRankProcessCrashed(int rankId, const QString& reason);
+
+    /**
      * @brief Returns a pointer to the child MPI network log widget.
      * @return MpiNetworkLogWidget pointer.
      */

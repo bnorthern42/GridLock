@@ -11,7 +11,9 @@
 #include "GdbRankCoordinator.hpp"
 #include "GdbMiParser.hpp"
 #include "MiSanitizer.hpp"
+#include "../system/HpcIpcCleaner.hpp"
 
+#include <unistd.h>
 #include <algorithm>
 
 #include <QFileInfo>
@@ -555,6 +557,116 @@ void GdbRankCoordinator::selectStackFrame(int rank, int threadId, int frameLevel
   if (isRankValidForGen(rank, sessionGen)) {
     writeCmd(rank, QStringLiteral("215-gdb-show language\n"));
   }
+}
+
+void GdbRankCoordinator::failAllPendingCommandsForRank(int rankId, const QString& reason) {
+  const QString err = reason.trimmed().isEmpty() ? QStringLiteral("GDB process terminated unexpectedly") : reason.trimmed();
+  for (int tok : m_pendingPluginMemReads.take(rankId)) {
+    emit pluginMemoryChunkReady(rankId, tok, QByteArray{}, err);
+  }
+  for (int tok : m_pendingPluginMemWrites.take(rankId)) {
+    emit pluginMemoryWriteDone(rankId, tok, err);
+  }
+  cancelInFlightVarChildQueries(rankId);
+  m_pendingCatchpointInstalls.remove(rankId);
+  m_pendingConsoleCmdCount.remove(rankId);
+  m_pendingFrameSelect.remove(rankId);
+  m_pendingInfoHandle.remove(rankId);
+  m_pendingCheckpointCreate.remove(rankId);
+  m_pendingInfoCheckpoints.remove(rankId);
+  m_consoleReplyBuffer.remove(rankId);
+  m_infoHandleBuffer.remove(rankId);
+  m_checkpointCreateBuffer.remove(rankId);
+  m_infoCheckpointsBuffer.remove(rankId);
+  m_pendingCompletePrefix.remove(rankId);
+  m_completeBuffer.remove(rankId);
+  for (auto& pb : m_pendingBreakpoints) pb.remainingRanks.remove(rankId);
+  if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId]) {
+    auto& rp = m_processes[rankId];
+    rp->pendingAfterStopCmds.clear();
+    rp->autoContinueAfterPending = false;
+    rp->pendingInterruptSignals = 0;
+    rp->state.pendingBreakpoints = 0;
+  }
+}
+
+void GdbRankCoordinator::onRankProcessCrashed(int rankId, const QString& reason) {
+  if (m_shuttingDown || rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
+  auto& rp = m_processes[rankId];
+  if (rp->crashed) return;
+  rp->crashed = true;
+
+  if (rp->fifoNotifier) {
+    rp->fifoNotifier->setEnabled(false);
+    rp->fifoNotifier->disconnect();
+    rp->fifoNotifier->deleteLater();
+    rp->fifoNotifier = nullptr;
+  }
+  if (rp->fifoInFd >= 0) { ::close(rp->fifoInFd); rp->fifoInFd = -1; }
+  if (rp->fifoOutFd >= 0) { ::close(rp->fifoOutFd); rp->fifoOutFd = -1; }
+
+  const QString msg = reason.trimmed().isEmpty() ? QStringLiteral("GDB process terminated unexpectedly") : reason.trimmed();
+  failAllPendingCommandsForRank(rankId, msg);
+
+  rp->inferiorPid = 0;
+  m_rankPids.remove(rankId);
+  rp->state.setExecutionState(RankExecutionState::Exited);
+  rp->state.currentFunction = QStringLiteral("CRASHED");
+  rp->state.lastFiredTimestamp = QStringLiteral("crashed");
+
+  bool anyActive = false;
+  for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
+    if (isRankActiveForCoordination(i)) { anyActive = true; break; }
+  }
+  if (!anyActive) {
+    (void)core::HpcIpcCleaner::cleanHpcFabricRemnants();
+  }
+
+  emit debuggerConsoleOutput(rankId, QStringLiteral("[Rank %1] %2").arg(rankId).arg(msg), true);
+  emit rankProcessCrashed(rankId, msg);
+  emit rankStateChanged(rankId, rp->state);
+}
+
+void GdbRankCoordinator::pollFifoWorkerHealth() {
+  if (m_shuttingDown || m_processes.empty() || m_fifoTempDir.isEmpty()) {
+    if (m_workerWatchdog) m_workerWatchdog->stop();
+    return;
+  }
+  bool anyFifoActive = false;
+  for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
+    if (!isRankActiveForCoordination(i)) continue;
+    auto& rp = m_processes[i];
+    if (rp->process || rp->fifoOutFd < 0) continue;
+    anyFifoActive = true;
+    if (rp->workerPid <= 0) {
+      QFile pf(QStringLiteral("%1/r%2.pid").arg(m_fifoTempDir).arg(i));
+      if (pf.open(QIODevice::ReadOnly)) {
+        bool ok = false;
+        const qint64 pid = QString::fromUtf8(pf.readAll()).trimmed().toLongLong(&ok);
+        if (ok && pid > 0) rp->workerPid = static_cast<pid_t>(pid);
+      }
+    }
+    if (rp->workerPid <= 0) continue;
+    bool dead = (::kill(rp->workerPid, 0) == -1 && errno == ESRCH);
+    if (!dead) {
+      QFile statFile(QStringLiteral("/proc/%1/stat").arg(static_cast<qint64>(rp->workerPid)));
+      if (!statFile.open(QIODevice::ReadOnly)) {
+        dead = true;
+      } else {
+        const QByteArray raw = statFile.readAll();
+        const qsizetype rparen = raw.lastIndexOf(')');
+        if (rparen > 0 && rparen + 2 < raw.size()) {
+          const char st = raw[rparen + 2];
+          if (st == 'Z' || st == 'X' || st == 'x') dead = true;
+        }
+      }
+    }
+    if (dead) {
+      onRankProcessCrashed(
+          i, QStringLiteral("GDB worker process (PID %1) terminated unexpectedly").arg(static_cast<qint64>(rp->workerPid)));
+    }
+  }
+  if (!anyFifoActive && m_workerWatchdog) m_workerWatchdog->stop();
 }
 
 }  // namespace gridlock

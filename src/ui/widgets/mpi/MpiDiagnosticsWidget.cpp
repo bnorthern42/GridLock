@@ -738,6 +738,17 @@ void MpiDiagnosticsWidget::onRankFinalizing(int rankId, const QString& primitive
     updateLiveRankRow(rankId, 0, QStringLiteral("FINALIZING"), prim, QStringLiteral("FINALIZE WAIT"), loc);
 }
 
+void MpiDiagnosticsWidget::onRankProcessCrashed(int rankId, const QString& reason) {
+    const QString detail = reason.trimmed().isEmpty() ? QStringLiteral("GDB process terminated unexpectedly") : reason.trimmed();
+    updateLiveRankRow(rankId, 0, QStringLiteral("EXITED"), QStringLiteral("GDB CRASH"), QStringLiteral("CRASHED"), detail);
+    if (m_networkLogWidget) {
+        m_networkLogWidget->insertStructuredRow(
+            formatSessionTimestamp(), QStringLiteral("Rank %1").arg(rankId),
+            QStringLiteral("GDB"), QStringLiteral("GDB_CRASH"),
+            QStringLiteral("MPI_COMM_WORLD"), detail, true);
+    }
+}
+
 /**
  * @brief Handles double-clicking an alert row to request focusing the deadlocked rank.
  * @param item Pointer to the clicked list item.

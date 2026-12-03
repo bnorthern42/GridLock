@@ -13,6 +13,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
@@ -25,6 +26,7 @@
 #include <QSet>
 #include <QSocketNotifier>
 #include <QString>
+#include <QTimer>
 
 #include "../../../RankState.hpp"
 #include "GdbMiParser.hpp"
@@ -45,6 +47,8 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void launchParallelSession(const QString& executable, int rankCount) override;
   void launchParallelSession(const QString& executable, int rankCount, const QString& mpiArgs) override;
   qint64 pidForRank(int rank) const override;
+  qint64 gdbWorkerPidForRank(int rank) const;
+  bool isRankActiveForCoordination(int rank) const noexcept;
   bool attachToProcess(qint64 pid) override;
   bool attachToPids(const QList<qint64>& pids);
   bool attachToProcesses(const QList<ProcessEntry>& targets);
@@ -222,6 +226,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void pluginMemoryWriteDone(int rank, int token, const QString& error);
   void pluginExpressionReady(int rank, int token, bool ok, const QString& resultOrError);
   void pluginTypeReady(int rank, int token, bool ok, const QString& typeOrError);
+  void rankProcessCrashed(int rankId, const QString& reason);
 
  public slots:
   virtual void stepAll();
@@ -268,6 +273,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
   bool handleMiStackOrThreadRecord(int rankId, const QString& line);
   void handleWatchpointStopRecord(int rankId, const QString& line);
   void cancelInFlightVarChildQueries(int rankId);
+  void attachRankProcessCrashHandlers(int rankId, uint64_t sessionGen);
+  void failAllPendingCommandsForRank(int rankId, const QString& reason);
+  void onRankProcessCrashed(int rankId, const QString& reason);
+  void pollFifoWorkerHealth();
   bool isRankValidForGen(int rankId, uint64_t gen) const noexcept {
     return !m_shuttingDown && m_sessionGeneration == gen &&
            rankId >= 0 && rankId < static_cast<int>(m_processes.size()) &&
@@ -281,10 +290,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
   };
   struct RankProcess {
     int id = 0; std::unique_ptr<QProcess> process; int fifoInFd = -1, fifoOutFd = -1;
-    QSocketNotifier* fifoNotifier = nullptr; pid_t inferiorPid = 0; RankState state; QString buffer;
+    QSocketNotifier* fifoNotifier = nullptr; pid_t inferiorPid = 0; pid_t workerPid = 0; RankState state; QString buffer;
     QString lastHoverVarName; QPoint lastHoverPos; QString lastEvalExpression; QStringList pendingAfterStopCmds;
     QStringList deferredVarDeletes;
-    bool autoContinueAfterPending = false, pendingAttach = false, isAttached = false, isRemoteAttach = false;
+    bool autoContinueAfterPending = false, pendingAttach = false, isAttached = false, isRemoteAttach = false, crashed = false;
     int pendingInterruptSignals = 0, remoteAttachRetries = 0;
     QString remoteTargetSelectCmd, pendingLogpointMessage; QMap<QString, QString> pendingLogpointArgs;
   };
@@ -485,6 +494,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   }
 
   std::unique_ptr<QProcess> m_mpirunProcess;
+  QTimer* m_workerWatchdog = nullptr;
   std::vector<std::unique_ptr<RankProcess>> m_processes;
   std::vector<PendingBreakpoint> m_pendingBreakpoints;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;
@@ -532,6 +542,26 @@ inline qint64 GdbRankCoordinator::pidForRank(int rank) const {
   if (rank >= 0 && rank < static_cast<int>(m_processes.size()) && m_processes[rank] && m_processes[rank]->inferiorPid > 0)
     return static_cast<qint64>(m_processes[rank]->inferiorPid);
   return 0;
+}
+inline qint64 GdbRankCoordinator::gdbWorkerPidForRank(int rank) const {
+  if (rank >= 0 && rank < static_cast<int>(m_processes.size()) && m_processes[rank]) {
+    if (m_processes[rank]->process) return m_processes[rank]->process->processId();
+    if (!m_fifoTempDir.isEmpty()) {
+      QFile pf(QStringLiteral("%1/r%2.pid").arg(m_fifoTempDir).arg(rank));
+      if (pf.open(QIODevice::ReadOnly)) {
+        bool ok = false;
+        const qint64 pid = QString::fromUtf8(pf.readAll()).trimmed().toLongLong(&ok);
+        if (ok && pid > 0) return pid;
+      }
+    }
+    if (m_mpirunProcess && m_mpirunProcess->processId() > 0) return m_mpirunProcess->processId();
+  }
+  return 0;
+}
+inline bool GdbRankCoordinator::isRankActiveForCoordination(int rank) const noexcept {
+  if (rank < 0 || rank >= static_cast<int>(m_processes.size()) || !m_processes[rank]) return false;
+  const auto& rp = m_processes[rank];
+  return !rp->crashed && !rp->state.isExited() && rp->state.executionState() != RankExecutionState::Error;
 }
 inline bool GdbRankCoordinator::isMockRank(int rankId) const {
   return rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId] &&

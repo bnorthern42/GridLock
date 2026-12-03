@@ -252,6 +252,15 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             self->appendProgramOutput(-1, QStringLiteral("[Session Error] %1").arg(errMsg), true); self->flushProgramOutputBatch();
             self->updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("ATTACH / LAUNCH FAILED"));
         });
+        if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+            connect(gdbCoord, &gridlock::GdbRankCoordinator::rankProcessCrashed, this,
+                    [self](int rankId, const QString& reason) {
+                        if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                        if (self->m_mpiDiagnosticsWidget) self->m_mpiDiagnosticsWidget->onRankProcessCrashed(rankId, reason);
+                        self->appendProgramOutput(rankId, QStringLiteral("[GDB Crash] %1").arg(reason), true);
+                        self->flushProgramOutputBatch();
+                    });
+        }
         bindCallStackCoordinatorRoutes();
         bindConsoleAndWatchpointRoutes();
         m_deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_coordinator, this);

@@ -274,6 +274,29 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     QVERIFY(visProfCount() > 0 && visProfCount() < fullProfCount);
     profSearch->clear(); QApplication::processEvents(); QCOMPARE(visProfCount(), fullProfCount);
     mainWindow.stopTargetWorkflow();
+
+    // Mid-run GDB worker crash: UI remains responsive (< 500ms), logs crash alert, resets toolbar, and cleanly restarts.
+    rankSpin->setValue(1);
+    QVERIFY(mainWindow.selectTargetByName(QStringLiteral("nested_stack")) && mainWindow.ensureTargetBinaryCompiled());
+    nestedSrcView = editorTabs->currentSourceCodeView();
+    QVERIFY(nestedSrcView != nullptr);
+    nestedSrcView->toggleBreakpoint(revMutLine);
+    mainWindow.startTargetWorkflow();
+    QTRY_COMPARE_WITH_TIMEOUT(nestedSrcView->executionLine(), revMutLine, 8000);
+    auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(mainWindow.coordinator());
+    QVERIFY(gdbCoord != nullptr);
+    const qint64 gdbPid = gdbCoord->gdbWorkerPidForRank(0);
+    QVERIFY(gdbPid > 0);
+    QElapsedTimer crashTimer;
+    crashTimer.start();
+    QCOMPARE(::kill(static_cast<pid_t>(gdbPid), SIGKILL), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(!mainWindow.isDebugSessionActive() && !mainWindow.isRunButtonLatched(), 500);
+    QVERIFY2(crashTimer.elapsed() < 500, qPrintable(QStringLiteral("UI recovery took %1ms").arg(crashTimer.elapsed())));
+    QTRY_VERIFY_WITH_TIMEOUT(consoleViewport->toPlainText().contains(QStringLiteral("terminated unexpectedly"), Qt::CaseInsensitive), 500);
+    // Launching a subsequent debug session immediately succeeds without restarting GridLock.
+    mainWindow.startTargetWorkflow();
+    QTRY_COMPARE_WITH_TIMEOUT(nestedSrcView->executionLine(), revMutLine, 8000);
+    mainWindow.stopTargetWorkflow();
 }
 /** @brief Verifies GdbRankCoordinator signal disposition/catchpoint MI commands and SignalCatchpointDialog UI integration. */
 void TestMainWindowUI::testSignalDispositionAndCatchpoints() {

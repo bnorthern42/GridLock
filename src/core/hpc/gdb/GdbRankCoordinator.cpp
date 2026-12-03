@@ -251,6 +251,7 @@ bool GdbRankCoordinator::attachToPids(const QList<qint64>& pids) {
     const bool started = rp->process->waitForStarted(2000);
     m_processes.push_back(std::move(rp));
     if (!started) { terminateAllSessions(); return false; }
+    attachRankProcessCrashHandlers(r, m_sessionGeneration);
     writeCmd(r, "-gdb-set pagination off\n"); writeCmd(r, "-gdb-set confirm off\n");
     writeCmd(r, QStringLiteral("-target-attach %1\n").arg(pid)); writeCmd(r, "-list-thread-groups\n");
     emit rankStateChanged(r, m_processes[r]->state);
@@ -279,6 +280,7 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     const bool started = rp->process->waitForStarted(2000);
     m_processes.push_back(std::move(rp));
     if (!started) { terminateAllSessions(); return false; }
+    attachRankProcessCrashHandlers(r, m_sessionGeneration);
     writeCmd(r, "-gdb-set pagination off\n"); writeCmd(r, "-gdb-set confirm off\n");
     for (const auto& [fromPrefix, toPrefix] : t.pathSubstitutions) {
       if (!fromPrefix.trimmed().isEmpty() && !toPrefix.trimmed().isEmpty()) {
@@ -333,7 +335,7 @@ void GdbRankCoordinator::writeCmd(int rankId, const QString& cmd) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
   auto& rp = m_processes[rankId];
   const QString trimmedCmd = cmd.trimmed();
-  if (rp->state.currentState == QLatin1String("exited") &&
+  if ((rp->crashed || rp->state.currentState == QLatin1String("exited")) &&
       !trimmedCmd.startsWith(QLatin1String("-gdb-exit")) &&
       !trimmedCmd.startsWith(QLatin1String("-target-detach"))) {
     return;
@@ -344,15 +346,23 @@ void GdbRankCoordinator::writeCmd(int rankId, const QString& cmd) {
     const QByteArray bytes = cmd.toUtf8();
     const char* ptr = bytes.constData();
     size_t remaining = static_cast<size_t>(bytes.size());
+    bool brokenPipe = false;
     while (remaining > 0u) {
       const ssize_t n = ::write(rp->fifoInFd, ptr, remaining);
       if (n > 0) { ptr += n; remaining -= static_cast<size_t>(n); continue; }
       if (n < 0 && errno == EINTR) continue;
       if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
         struct pollfd pfd{rp->fifoInFd, POLLOUT, 0};
-        if (::poll(&pfd, 1, 2000) > 0 && (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) == 0) continue;
+        if (::poll(&pfd, 1, 200) > 0 && (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) == 0) continue;
+        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) brokenPipe = true;
+      } else if (n < 0 && (errno == EPIPE || errno == EBADF)) {
+        brokenPipe = true;
       }
       break;
+    }
+    if (brokenPipe && !m_shuttingDown) {
+      onRankProcessCrashed(rankId, QStringLiteral("GDB process terminated unexpectedly (broken FIFO pipe)"));
+      return;
     }
     if (remaining == 0u && !bytes.isEmpty()) {
       m_miTranscript.record(rankId, true, trimmedCmd);
@@ -366,6 +376,10 @@ void GdbRankCoordinator::writeCmd(int rankId, const QString& cmd) {
       rp->process->write(cmd.toUtf8());
       m_miTranscript.record(rankId, true, trimmedCmd);
       emit commandSentToGdb(rankId, trimmedCmd);
+    } else if (!m_shuttingDown && rp->process->state() == QProcess::NotRunning &&
+               !trimmedCmd.startsWith(QLatin1String("-gdb-exit")) &&
+               !trimmedCmd.startsWith(QLatin1String("-target-detach"))) {
+      onRankProcessCrashed(rankId, QStringLiteral("GDB process terminated unexpectedly"));
     }
   } else {
     m_miTranscript.record(rankId, true, trimmedCmd);
@@ -386,6 +400,7 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
 void GdbRankCoordinator::stopAll(bool silentShutdown) {
   const bool prevShuttingDown = m_shuttingDown;
   m_shuttingDown = true;
+  if (m_workerWatchdog) m_workerWatchdog->stop();
   QVector<pid_t> spawnedPids;
   if (m_mpirunProcess) m_mpirunProcess->disconnect();
   const bool killRemoteStub = property("gl_terminate_remote_gdbserver").toBool();
@@ -585,6 +600,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     QStringList gdbArgs = buildGdbBaseArgs(ds.loadUserGdbInit);
     if (!splitExecArgs.isEmpty()) gdbArgs << QStringLiteral("--args") << executable << splitExecArgs; else gdbArgs << executable;
     rp->process->start(gdbPath, gdbArgs); m_processes.push_back(std::move(rp));
+    attachRankProcessCrashHandlers(0, m_sessionGeneration);
     bootstrapRankGdb(0); emit rankStateChanged(0, m_processes[0]->state); return;
   }
 
@@ -644,10 +660,11 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       connect(rp->fifoNotifier, &QSocketNotifier::activated, this, [this, id = i]() { handleGdbOutput(id); });
     }
     m_processes.push_back(std::move(rp));
+    const QString pidFile = QStringLiteral("%1/r%2.pid").arg(m_fifoTempDir).arg(i);
     if (i > 0) mpiArgs << QStringLiteral(":");
     mpiArgs << perRankFlag << QStringLiteral("1") << QStringLiteral("/bin/sh") << QStringLiteral("-c")
-            << QStringLiteral("in=\"$1\"; out=\"$2\"; shift 2; exec \"$@\" <\"$in\" >\"$out\" 2>&1")
-            << QStringLiteral("sh") << inFifo << outFifo << gdbPath << buildGdbBaseArgs(ds.loadUserGdbInit);
+            << QStringLiteral("in=\"$1\"; out=\"$2\"; pf=\"$3\"; shift 3; echo $$ >\"$pf\"; exec \"$@\" <\"$in\" >\"$out\" 2>&1")
+            << QStringLiteral("sh") << inFifo << outFifo << pidFile << gdbPath << buildGdbBaseArgs(ds.loadUserGdbInit);
     if (!splitExecArgs.isEmpty()) mpiArgs << QStringLiteral("--args") << executable << splitExecArgs; else mpiArgs << executable;
   }
   m_mpirunProcess = std::make_unique<QProcess>();
@@ -656,8 +673,59 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   m_mpirunProcess->setProcessEnvironment(env);
   connect(m_mpirunProcess.get(), &QProcess::readyReadStandardOutput, this, [this]() { emit targetOutputReceived("stdout", QString::fromUtf8(m_mpirunProcess->readAllStandardOutput())); });
   connect(m_mpirunProcess.get(), &QProcess::readyReadStandardError, this, [this]() { emit targetOutputReceived("stderr", QString::fromUtf8(m_mpirunProcess->readAllStandardError())); });
+  const uint64_t mpiGen = m_sessionGeneration;
+  connect(m_mpirunProcess.get(), &QProcess::errorOccurred, this, [this, mpiGen](QProcess::ProcessError err) {
+    if (m_shuttingDown || m_sessionGeneration != mpiGen) return;
+    if (err == QProcess::Crashed || err == QProcess::WriteError || err == QProcess::ReadError) {
+      for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
+        if (isRankActiveForCoordination(i)) {
+          onRankProcessCrashed(i, QStringLiteral("MPI launcher/GDB process terminated unexpectedly"));
+        }
+      }
+    }
+  });
+  connect(m_mpirunProcess.get(), qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+          [this, mpiGen](int exitCode, QProcess::ExitStatus exitStatus) {
+            if (m_shuttingDown || m_sessionGeneration != mpiGen) return;
+            if (exitStatus == QProcess::CrashExit || exitCode != 0) {
+              const QString reason = (exitStatus == QProcess::CrashExit)
+                                         ? QStringLiteral("MPI launcher/GDB process terminated unexpectedly (crashed)")
+                                         : QStringLiteral("MPI launcher/GDB process terminated unexpectedly (exit %1)").arg(exitCode);
+              for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
+                if (isRankActiveForCoordination(i)) onRankProcessCrashed(i, reason);
+              }
+            }
+          });
   m_mpirunProcess->start(mpiBin, mpiArgs);
+  if (!m_workerWatchdog) {
+    m_workerWatchdog = new QTimer(this);
+    m_workerWatchdog->setInterval(80);
+    connect(m_workerWatchdog, &QTimer::timeout, this, &GdbRankCoordinator::pollFifoWorkerHealth);
+  }
+  m_workerWatchdog->start();
   for (int i = 0; i < rankCount; ++i) { bootstrapRankGdb(i); emit rankStateChanged(i, m_processes[i]->state); }
+}
+
+void GdbRankCoordinator::attachRankProcessCrashHandlers(int rankId, uint64_t sessionGen) {
+  if (!isRankValidForGen(rankId, sessionGen) || !m_processes[rankId]->process) return;
+  QProcess* proc = m_processes[rankId]->process.get();
+  connect(proc, &QProcess::errorOccurred, this, [this, rankId, sessionGen](QProcess::ProcessError err) {
+    if (!isRankValidForGen(rankId, sessionGen)) return;
+    if (err == QProcess::Crashed || err == QProcess::WriteError || err == QProcess::ReadError) {
+      onRankProcessCrashed(rankId, QStringLiteral("GDB process terminated unexpectedly (QProcess error %1)").arg(static_cast<int>(err)));
+    }
+  });
+  connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+          [this, rankId, sessionGen](int exitCode, QProcess::ExitStatus exitStatus) {
+            if (!isRankValidForGen(rankId, sessionGen)) return;
+            const auto& rp = m_processes[rankId];
+            if (exitStatus == QProcess::CrashExit || (!rp->state.isExited() && !rp->crashed)) {
+              const QString reason = (exitStatus == QProcess::CrashExit)
+                                         ? QStringLiteral("GDB process terminated unexpectedly (signal/crash)")
+                                         : QStringLiteral("GDB process terminated unexpectedly (exit %1)").arg(exitCode);
+              onRankProcessCrashed(rankId, reason);
+            }
+          });
 }
 
 void GdbRankCoordinator::handleGdbOutput(int rankId) {

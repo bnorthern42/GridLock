@@ -718,6 +718,14 @@ gridlock_finalize_wait_tests = executable('gridlock_finalize_wait_tests',
   build_by_default : false,
 )
 test('finalize_wait_detection_tests', gridlock_finalize_wait_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_gdb_crash_tests = executable('gridlock_gdb_crash_tests',
+  ['tests/hpc/test_gdb_crash_resilience.cpp'],
+  qt6.compile_moc(sources : 'tests/hpc/test_gdb_crash_resilience.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('gdb_crash_resilience_tests', gridlock_gdb_crash_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)
