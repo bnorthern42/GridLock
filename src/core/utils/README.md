@@ -13,6 +13,8 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
   - Caches workspace file/symbol indices, performs fast capped text grep, and extracts context-window source snippets.
 - `WorkspaceReplaceEngine.hpp`, `WorkspaceReplaceEngine.cpp`:
   - Cancellable multi-file search and atomic `QSaveFile` replacement engine with comma-separated include/exclude glob filtering (`!build/*`), NUL-byte binary exclusion, whole-word (`\b`) and regex capture-group (`$1`/`\1`) expansion, and non-mutating dry-run previews (`tests/core/test_workspace_replace.cpp`).
+- `WorkspaceGitBranchProbe.hpp`, `WorkspaceGitBranchProbe.cpp`:
+  - Lightweight, non-blocking workspace VCS branch probe supporting Git (`.git` dirs and `gitdir:` worktree/submodule files), Jujutsu (`.jj`), Mercurial (`.hg`), Perforce (`.p4config`), Subversion (`.svn`), Sapling (`.sl`), Fossil (`.fslckout`/`_FOSSIL_`), Pijul (`.pijul`), Plastic SCM (`.plastic`), and Darcs (`_darcs`), with `QFileSystemWatcher` live updates, Preferences enable/disable toggle, and optional custom VCS CLI path (`tests/core/test_cliparser.cpp`).
 - `JsonRpcFramer.hpp`:
   - Bounded `Content-Length` JSON-RPC message framing shared by `src/core/lsp/ClangdLspClient` and `src/core/hpc/dap/DapCoordinator`.
 - Related domain subdirectories:

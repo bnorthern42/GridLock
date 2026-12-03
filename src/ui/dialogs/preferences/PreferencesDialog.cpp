@@ -299,6 +299,8 @@ void PreferencesDialog::apply() {
     if (m_searchPopupSizeCombo) cfg.setSearchPopupSize(m_searchPopupSizeCombo->currentData().toString());
     if (m_menuBarWindowControlsCheck) cfg.setShowMenuBarWindowControls(m_menuBarWindowControlsCheck->isChecked());
     if (auto* c = m_behaviorPage->findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"))) cfg.setTelemetryDisplayFormat(c->currentData().toString());
+    cfg.setShowVcsStatusBadge(m_behaviorPage->showVcsStatusBadge());
+    cfg.setVcsExecutablePath(m_behaviorPage->vcsExecutablePath());
     if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo"))) cfg.setDebuggerEngine(c->currentData().toString());
     if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("defaultDisassemblyModeCombo"))) cfg.setDefaultDisassemblyMode(c->currentData().toString());
     if (auto* c = m_debuggerPage->findChild<QCheckBox*>(QStringLiteral("showDecompilerWithSourceCheck"))) cfg.setShowDecompilerWithSource(c->isChecked());

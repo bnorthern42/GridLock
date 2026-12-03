@@ -37,6 +37,10 @@ namespace gridlock::core::plugins {
 class PluginManager;
 }  // namespace gridlock::core::plugins
 
+namespace gridlock::core::utils {
+class WorkspaceGitBranchProbe;
+}  // namespace gridlock::core::utils
+
 namespace gridlock::ui {
 
 class BuildDiagnosticsDockWidget;
@@ -527,6 +531,8 @@ private:
     void ensureCommandPaletteDialog();
     void updateStatusTelemetry(const QString& pcOrSeek = QString(), const QString& targetState = QString());
     void refreshStatusBarMemoryTelemetry();
+    void updateGitBranchStatusBadge(const QString& branchDisplay, bool inGitRepo);
+    void syncVcsStatusConfig();
     void updateNavigationButtons();
     void hideHoverTooltipPopup();
     QWidget* createProgramOutputTab();
@@ -581,6 +587,8 @@ private:
     QString m_customRankSubsetSpec;
     QPushButton* m_navBackBtn = nullptr; QPushButton* m_navForwardBtn = nullptr;
     QLineEdit* m_seekBar = nullptr; QWidget* m_addressNavBar = nullptr; QLabel* m_statusTelemetryLabel = nullptr;
+    QLabel* m_statusGitBranchLabel = nullptr;
+    gridlock::core::utils::WorkspaceGitBranchProbe* m_gitBranchProbe = nullptr;
     QString m_currentSeekOrPc = QStringLiteral("0x00000000"), m_currentTargetState = QStringLiteral("IDLE"), m_preferredMonitorHint;
     QVector<QString> m_seekHistory; int m_seekHistoryIndex = -1;
     bool m_isNavigatingHistory = false, m_showingDecompilerFallback = false, m_forceDecompilerFallback = false;

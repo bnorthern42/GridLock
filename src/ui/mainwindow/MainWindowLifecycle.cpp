@@ -525,6 +525,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                 gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();
                 if (prefs->keybindingsPage()) prefs->keybindingsPage()->refreshBindings();
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncCoordinatorWithConfig, Qt::UniqueConnection);
+                connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncVcsStatusConfig, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, qOverload<>(&MainWindow::syncDisassemblyDecompilerVisibility), Qt::UniqueConnection);
                 if (m_editorTabManager) connect(prefs, &PreferencesDialog::preferencesChanged, m_editorTabManager, &EditorTabManager::rehighlightAllTabs, Qt::UniqueConnection);
             }

@@ -7,11 +7,14 @@
  */
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 #include "../../src/core/managers/SessionManager.hpp"
 #include "../../src/core/utils/CliParser.hpp"
+#include "../../src/core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../../src/core/Version.hpp"
 
 /**
@@ -256,6 +259,130 @@ private slots:
 
         QVERIFY(sm.deleteNamedSnapshot(wsDir.path(), QStringLiteral("halo_triage")));
         QVERIFY(sm.listNamedSnapshots(wsDir.path()).isEmpty());
+    }
+
+    /** @brief Verifies WorkspaceGitBranchProbe resolves standard repos, worktrees, detached HEADs, live HEAD switches, and non-Git folders. */
+    void testWorkspaceGitBranchProbeResolution() {
+        using gridlock::core::utils::WorkspaceGitBranchProbe;
+
+        QTemporaryDir rootTmp;
+        QVERIFY(rootTmp.isValid());
+
+        // 1. Plain non-Git directory returns empty without errors.
+        const QString plainDir = rootTmp.filePath(QStringLiteral("plain_ws"));
+        QVERIFY(QDir().mkpath(plainDir));
+        const auto plainSnap = WorkspaceGitBranchProbe::inspectDirectory(plainDir);
+        QVERIFY(!plainSnap.inGitRepo);
+        QVERIFY(plainSnap.branchName.isEmpty());
+
+        // 2. Standard .git/ directory with nested subdirectory walk-up and branch name.
+        const QString repoDir = rootTmp.filePath(QStringLiteral("repo_ws"));
+        const QString nestedDir = QDir(repoDir).filePath(QStringLiteral("src/core"));
+        const QString gitDir = QDir(repoDir).filePath(QStringLiteral(".git"));
+        QVERIFY(QDir().mkpath(nestedDir));
+        QVERIFY(QDir().mkpath(QDir(gitDir).filePath(QStringLiteral("refs/heads/feature"))));
+        const QString headFile = QDir(gitDir).filePath(QStringLiteral("HEAD"));
+        {
+            QFile f(headFile);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write("ref: refs/heads/feature/status-badge\n");
+        }
+        const auto branchSnap = WorkspaceGitBranchProbe::inspectDirectory(nestedDir);
+        QVERIFY(branchSnap.inGitRepo);
+        QVERIFY(!branchSnap.detachedHead);
+        QCOMPARE(branchSnap.branchName, QStringLiteral("feature/status-badge"));
+
+        // 3. Detached HEAD 40-hex commit SHA -> "@<7-char-sha>".
+        {
+            QFile f(headFile);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+            f.write("a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\n");
+        }
+        const auto detachedSnap = WorkspaceGitBranchProbe::inspectDirectory(repoDir);
+        QVERIFY(detachedSnap.inGitRepo);
+        QVERIFY(detachedSnap.detachedHead);
+        QCOMPARE(detachedSnap.branchName, QStringLiteral("@a1b2c3d"));
+
+        // 4. Worktree / submodule `.git` file with relative `gitdir:` pointer.
+        const QString wtDir = rootTmp.filePath(QStringLiteral("wt_ws"));
+        const QString wtGitDir = rootTmp.filePath(QStringLiteral("wt_gitdir"));
+        QVERIFY(QDir().mkpath(wtDir));
+        QVERIFY(QDir().mkpath(wtGitDir));
+        {
+            QFile pf(QDir(wtDir).filePath(QStringLiteral(".git")));
+            QVERIFY(pf.open(QIODevice::WriteOnly | QIODevice::Text));
+            pf.write("gitdir: ../wt_gitdir\n");
+            QFile hf(QDir(wtGitDir).filePath(QStringLiteral("HEAD")));
+            QVERIFY(hf.open(QIODevice::WriteOnly | QIODevice::Text));
+            hf.write("ref: refs/heads/worktree-branch\n");
+        }
+        const auto wtSnap = WorkspaceGitBranchProbe::inspectDirectory(wtDir);
+        QVERIFY(wtSnap.inGitRepo);
+        QCOMPARE(wtSnap.branchName, QStringLiteral("worktree-branch"));
+
+        // 5. Live QFileSystemWatcher updates on .git/HEAD changes and clears cleanly on non-Git switch.
+        {
+            QFile f(headFile);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+            f.write("ref: refs/heads/main\n");
+        }
+        WorkspaceGitBranchProbe probe;
+        QSignalSpy spy(&probe, &WorkspaceGitBranchProbe::branchChanged);
+        probe.setWorkspaceRoot(repoDir);
+        QVERIFY(probe.isInGitRepo());
+        QVERIFY(probe.currentBranchDisplay().startsWith(QStringLiteral("main")));
+
+        {
+            QFile f(headFile);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+            f.write("ref: refs/heads/release/0.12\n");
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(probe.currentBranchDisplay().startsWith(QStringLiteral("release/0.12")), 3000);
+        QVERIFY(spy.count() >= 1);
+
+        probe.setWorkspaceRoot(plainDir);
+        QVERIFY(!probe.isInGitRepo());
+        QVERIFY(probe.currentBranchDisplay().isEmpty());
+
+        // 6. Multi-VCS zero-fork detection (jj, hg, sl, svn, fossil, pijul, plastic, p4, darcs) + Preferences disable/path.
+        auto checkVcsDir = [&](const QString& name, const QString& markerRel, bool isFile,
+                               const QByteArray& content, const QString& expectedKind, const QString& expectedBranch) {
+            const QString d = rootTmp.filePath(name);
+            QVERIFY(QDir().mkpath(d));
+            const QString marker = QDir(d).filePath(markerRel);
+            if (isFile) {
+                QVERIFY(QDir().mkpath(QFileInfo(marker).absolutePath()));
+                QFile f(marker);
+                QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+                if (!content.isEmpty()) f.write(content);
+            } else {
+                QVERIFY(QDir().mkpath(marker));
+            }
+            const auto snap = WorkspaceGitBranchProbe::inspectDirectory(d);
+            QVERIFY2(snap.inGitRepo, qPrintable(QStringLiteral("Expected %1 detected").arg(expectedKind)));
+            QCOMPARE(snap.vcsKind, expectedKind);
+            if (!expectedBranch.isEmpty()) QCOMPARE(snap.branchName, expectedBranch);
+        };
+        checkVcsDir(QStringLiteral("jj_ws"), QStringLiteral(".jj"), false, {}, QStringLiteral("JJ"), QString());
+        checkVcsDir(QStringLiteral("hg_ws"), QStringLiteral(".hg/branch"), true, "stable\n", QStringLiteral("HG"), QStringLiteral("stable"));
+        checkVcsDir(QStringLiteral("sl_ws"), QStringLiteral(".sl/bookmarks.current"), true, "stack-top\n", QStringLiteral("SL"), QStringLiteral("stack-top"));
+        checkVcsDir(QStringLiteral("svn_ws"), QStringLiteral(".svn"), false, {}, QStringLiteral("SVN"), QString());
+        checkVcsDir(QStringLiteral("fossil_ws"), QStringLiteral(".fslckout"), true, "sqlite", QStringLiteral("FOSSIL"), QString());
+        checkVcsDir(QStringLiteral("pijul_ws"), QStringLiteral(".pijul"), false, {}, QStringLiteral("PIJUL"), QString());
+        checkVcsDir(QStringLiteral("plastic_ws"), QStringLiteral(".plastic"), false, {}, QStringLiteral("PLASTIC"), QString());
+        checkVcsDir(QStringLiteral("p4_ws"), QStringLiteral(".p4config"), true, "P4CLIENT=hpc_ws\n", QStringLiteral("P4"), QStringLiteral("hpc_ws"));
+        checkVcsDir(QStringLiteral("darcs_ws"), QStringLiteral("_darcs"), false, {}, QStringLiteral("DARCS"), QString());
+
+        probe.setWorkspaceRoot(repoDir);
+        QVERIFY(probe.isInGitRepo());
+        probe.setEnabled(false);
+        QVERIFY(!probe.isInGitRepo());
+        QVERIFY(probe.currentStatusBadgeText().isEmpty());
+        probe.setVcsExecutablePath(QStringLiteral("/custom/bin/git"));
+        QCOMPARE(probe.vcsExecutablePath(), QStringLiteral("/custom/bin/git"));
+        probe.setEnabled(true);
+        QVERIFY(probe.isInGitRepo());
+        QVERIFY(probe.currentStatusBadgeText().startsWith(QStringLiteral("GIT: ")));
     }
 };
 

@@ -7,6 +7,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLineEdit>
 #include <QSpinBox>
 #include <QString>
 #include <QWidget>
@@ -60,6 +61,8 @@ public:
     QString restoreBreakpoints() const;
     bool confirmQuit() const;
     bool focusOnStop() const;
+    bool showVcsStatusBadge() const;
+    QString vcsExecutablePath() const;
 
     void loadFromSettings();
 
@@ -67,6 +70,8 @@ private:
     QComboBox* m_restoreBreakpointsCheck = nullptr;
     QComboBox* m_confirmQuitCheck = nullptr;
     QComboBox* m_focusOnStopCheck = nullptr;
+    QCheckBox* m_vcsShowBadgeCheck = nullptr;
+    QLineEdit* m_vcsExecutableEdit = nullptr;
 };
 
 }  // namespace gridlock::ui

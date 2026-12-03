@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -324,6 +325,29 @@ void MainWindow::updateStatusTelemetry(const QString& pcOrSeek, const QString& t
   }
 }
 
+void MainWindow::updateGitBranchStatusBadge(const QString& branchDisplay, bool inGitRepo) {
+  if (!m_statusGitBranchLabel) return;
+  const QString badgeText = m_gitBranchProbe ? m_gitBranchProbe->currentStatusBadgeText()
+                                             : (branchDisplay.trimmed().isEmpty()
+                                                    ? QString()
+                                                    : QStringLiteral("GIT: %1").arg(branchDisplay.trimmed()));
+  if (!inGitRepo || badgeText.isEmpty()) {
+    m_statusGitBranchLabel->clear();
+    m_statusGitBranchLabel->setVisible(false);
+    return;
+  }
+  m_statusGitBranchLabel->setText(badgeText);
+  m_statusGitBranchLabel->setToolTip(tr("Active workspace VCS: %1").arg(badgeText));
+  m_statusGitBranchLabel->setVisible(true);
+}
+
+void MainWindow::syncVcsStatusConfig() {
+  if (!m_gitBranchProbe) return;
+  const auto& cfg = gridlock::core::ConfigManager::instance();
+  m_gitBranchProbe->setVcsExecutablePath(cfg.vcsExecutablePath());
+  m_gitBranchProbe->setEnabled(cfg.showVcsStatusBadge());
+}
+
 /** @brief Synchronizes ServerRackDock and multi-rank selector visibility for single vs multi-rank runs. */
 void MainWindow::syncRankCountChrome(int rankCount) {
   const int liveCoordRanks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : 0;
@@ -552,6 +576,13 @@ void MainWindow::propagateThemeToAllWidgets() {
         "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; }"
         "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
                                       .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+  }
+  if (m_statusGitBranchLabel) {
+    const QColor infoFg = isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(125);
+    m_statusGitBranchLabel->setStyleSheet(QStringLiteral(
+        "QLabel#cutterStatusGitBranch { color: %1; background: transparent; border-left: 1px solid %2; "
+        "padding: 0px 8px; font-family: %3; font-size: %4pt; font-weight: 600; }")
+                                              .arg(infoFg.name(), pal.borderHex, uiStack, uiPtStr));
   }
   syncDockHeaderVisibility();
 }

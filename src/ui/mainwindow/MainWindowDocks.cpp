@@ -10,7 +10,9 @@
 #include "MainWindow.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
+#include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
@@ -436,6 +438,19 @@ void MainWindow::setupStatusBar() {
   m_statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
   m_statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
   bar->addPermanentWidget(m_statusTelemetryLabel, 1);
+
+  m_statusGitBranchLabel = new QLabel(bar);
+  m_statusGitBranchLabel->setObjectName(QStringLiteral("cutterStatusGitBranch"));
+  m_statusGitBranchLabel->setAlignment(Qt::AlignVCenter | Qt::AlignRight);
+  m_statusGitBranchLabel->setVisible(false);
+  bar->addPermanentWidget(m_statusGitBranchLabel, 0);
+
+  m_gitBranchProbe = new gridlock::core::utils::WorkspaceGitBranchProbe(this);
+  connect(m_gitBranchProbe, &gridlock::core::utils::WorkspaceGitBranchProbe::branchChanged,
+          this, &MainWindow::updateGitBranchStatusBadge);
+  syncVcsStatusConfig();
+  m_gitBranchProbe->setWorkspaceRoot(m_activeWorkspaceDir.isEmpty() ? QDir::currentPath() : m_activeWorkspaceDir);
+
   updateStatusTelemetry(m_currentSeekOrPc, m_currentTargetState);
 }
 

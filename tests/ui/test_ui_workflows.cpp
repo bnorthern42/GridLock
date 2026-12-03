@@ -335,6 +335,66 @@ void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
 
     tabMgr->setUnsavedPromptHandler({});
     for (auto* v : tabMgr->openViews()) if (v && v->document()) v->document()->setModified(false);
+
+    // 5. Bottom status bar #cutterStatusGitBranch visibility across Git vs non-Git workspaces and live HEAD switches.
+    mw.show();
+    QApplication::processEvents();
+    auto* telemetryLabel = mw.findChild<QLabel*>(QStringLiteral("cutterStatusTelemetry"));
+    auto* gitBranchLabel = mw.findChild<QLabel*>(QStringLiteral("cutterStatusGitBranch"));
+    QVERIFY(telemetryLabel != nullptr);
+    QVERIFY2(gitBranchLabel != nullptr, "Status bar must host #cutterStatusGitBranch alongside #cutterStatusTelemetry");
+    QVERIFY(!gitBranchLabel->isVisible());
+
+    const QString wsBGitDir = QDir(wsB.path()).filePath(QStringLiteral(".git"));
+    QVERIFY(QDir().mkpath(wsBGitDir));
+    const QString wsBHead = QDir(wsBGitDir).filePath(QStringLiteral("HEAD"));
+    {
+        QFile hf(wsBHead);
+        QVERIFY(hf.open(QIODevice::WriteOnly | QIODevice::Text));
+        hf.write("ref: refs/heads/feature/git-pill\n");
+    }
+    QVERIFY(mw.switchWorkspaceDirectory(wsB.path()));
+    QApplication::processEvents();
+    QVERIFY2(gitBranchLabel->isVisible(), "#cutterStatusGitBranch must be visible inside a Git repository");
+    QVERIFY2(gitBranchLabel->text().startsWith(QStringLiteral("GIT: feature/git-pill")),
+             qPrintable(QStringLiteral("Unexpected git status badge text: %1").arg(gitBranchLabel->text())));
+
+    {
+        QFile hf(wsBHead);
+        QVERIFY(hf.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+        hf.write("ref: refs/heads/hotfix/mpi\n");
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(gitBranchLabel->text().startsWith(QStringLiteral("GIT: hotfix/mpi")), 3000);
+
+    // PreferencesDialog allows disabling the status-bar VCS badge and configuring an explicit VCS CLI path.
+    {
+        auto& cfg = gridlock::core::ConfigManager::instance();
+        const bool prevShow = cfg.showVcsStatusBadge();
+        const QString prevPath = cfg.vcsExecutablePath();
+        gridlock::ui::PreferencesDialog prefs(&mw);
+        QObject::connect(&prefs, &gridlock::ui::PreferencesDialog::preferencesChanged, &mw, [&mw]() {
+            mw.switchWorkspaceDirectory(mw.activeWorkspaceDirectory());
+        });
+        auto* vcsCheck = prefs.findChild<QCheckBox*>(QStringLiteral("vcsShowStatusBadgeCheck"));
+        auto* vcsPathEdit = prefs.findChild<QLineEdit*>(QStringLiteral("vcsExecutablePathEdit"));
+        QVERIFY(vcsCheck != nullptr && vcsPathEdit != nullptr);
+        QVERIFY(vcsCheck->isChecked());
+        vcsCheck->setChecked(false);
+        vcsPathEdit->setText(QStringLiteral("/usr/bin/git"));
+        prefs.apply();
+        QApplication::processEvents();
+        QVERIFY(!cfg.showVcsStatusBadge());
+        QCOMPARE(cfg.vcsExecutablePath(), QStringLiteral("/usr/bin/git"));
+        QVERIFY2(!gitBranchLabel->isVisible(), "Disabling VCS status badge in Preferences must hide #cutterStatusGitBranch");
+        vcsCheck->setChecked(prevShow);
+        vcsPathEdit->setText(prevPath);
+        prefs.apply();
+        QApplication::processEvents();
+    }
+
+    QVERIFY(mw.switchWorkspaceDirectory(wsA.path()));
+    QApplication::processEvents();
+    QVERIFY2(!gitBranchLabel->isVisible(), "#cutterStatusGitBranch must hide cleanly in a non-Git workspace");
 }
 
 void TestMainWindowUI::testAsyncSearchCancellationLspCancelAndProjectBinaries() {

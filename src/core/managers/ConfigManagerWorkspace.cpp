@@ -484,6 +484,32 @@ void ConfigManager::setTelemetryDisplayFormat(const QString& fmt) {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("ui/telemetry_display_format"), clean); s.sync();
 }
 
+/** @brief Returns whether the bottom status bar VCS branch badge is enabled (default: true). */
+bool ConfigManager::showVcsStatusBadge() const {
+  return QSettings(debuggerSettingsPath(), QSettings::IniFormat)
+      .value(QStringLiteral("ui/show_vcs_status_badge"), true).toBool();
+}
+
+/** @brief Sets and persists whether the bottom status bar VCS branch badge is shown. */
+void ConfigManager::setShowVcsStatusBadge(bool enabled) {
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("ui/show_vcs_status_badge"), enabled);
+  s.sync();
+}
+
+/** @brief Returns the optional custom VCS CLI executable path (empty = auto-detect on PATH). */
+QString ConfigManager::vcsExecutablePath() const {
+  return QSettings(debuggerSettingsPath(), QSettings::IniFormat)
+      .value(QStringLiteral("ui/vcs_executable_path"), QString()).toString().trimmed();
+}
+
+/** @brief Sets and persists the optional custom VCS CLI executable path. */
+void ConfigManager::setVcsExecutablePath(const QString& path) {
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("ui/vcs_executable_path"), path.trimmed());
+  s.sync();
+}
+
 /** @brief Returns deduplicated existing recent session/workspace paths (most recent first, capped at 10). */
 QStringList ConfigManager::recentSessions() const {
   QStringList out;

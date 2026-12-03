@@ -133,6 +133,7 @@ core_src_files = [
   'src/core/hpc/dwarf/LibdwDwarfReader.cpp',
   'src/core/utils/SearchEverywhereEngine.cpp',
   'src/core/utils/SourceCodeFoldEngine.cpp',
+  'src/core/utils/WorkspaceGitBranchProbe.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
@@ -146,6 +147,7 @@ core_moc_headers = [
   'src/core/managers/DocsetManager.hpp',
   'src/core/managers/SessionManager.hpp',
   'src/core/lsp/ClangdLspClient.hpp',
+  'src/core/utils/WorkspaceGitBranchProbe.hpp',
 ]
 
 core_moc_files = qt6.compile_moc(

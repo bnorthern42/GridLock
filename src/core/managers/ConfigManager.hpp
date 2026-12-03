@@ -339,6 +339,16 @@ class ConfigManager {
   /** @brief Sets and persists the status bar resource telemetry display format ("gb", "percent", or "both"). */
   void setTelemetryDisplayFormat(const QString& fmt);
 
+  /** @brief Returns whether the bottom status bar VCS branch indicator is enabled (default: true). */
+  bool showVcsStatusBadge() const;
+  /** @brief Sets and persists whether the bottom status bar VCS branch indicator is shown. */
+  void setShowVcsStatusBadge(bool enabled);
+
+  /** @brief Returns the optional custom VCS CLI executable path (empty = auto-detect on PATH). */
+  QString vcsExecutablePath() const;
+  /** @brief Sets and persists the optional custom VCS CLI executable path. */
+  void setVcsExecutablePath(const QString& path);
+
   /** @brief Returns whether GridLock should prompt before quitting (default: true, unified INI store). */
   bool confirmQuitEnabled() const;
   /** @brief Sets and persists the confirm-before-quit preference in the unified INI settings store. */

@@ -6,8 +6,11 @@
 #include "EditingBehaviorPages.hpp"
 #include "PreferencesFormHelpers.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../utils/FileDialogHelper.hpp"
 
 #include <QFormLayout>
+#include <QHBoxLayout>
+#include <QPushButton>
 #include <QSettings>
 
 namespace gridlock::ui {
@@ -167,6 +170,35 @@ BehaviorSettingsPage::BehaviorSettingsPage(QWidget* parent)
         tr("Choose how system RAM and CPU utilization are formatted alongside per-rank Stack and Heap in the bottom status bar."));
     form->addRow(tr("Status Bar Resource Format:"), telemetryFormatCombo);
 
+    // Status bar workspace VCS branch indicator toggle and optional CLI executable path.
+    m_vcsShowBadgeCheck = new QCheckBox(
+        tr("Show Workspace VCS Branch in Status Bar (Git, jj, hg, p4, svn, sl, fossil, pijul, cm, darcs)"), this);
+    m_vcsShowBadgeCheck->setObjectName(QStringLiteral("vcsShowStatusBadgeCheck"));
+    m_vcsShowBadgeCheck->setToolTip(
+        tr("Display the active workspace VCS branch/bookmark in the bottom status bar; uncheck to disable."));
+    form->addRow(QString(), m_vcsShowBadgeCheck);
+
+    auto* vcsPathRow = new QWidget(this);
+    auto* vcsPathLayout = new QHBoxLayout(vcsPathRow);
+    vcsPathLayout->setContentsMargins(0, 0, 0, 0);
+    vcsPathLayout->setSpacing(6);
+    m_vcsExecutableEdit = new QLineEdit(vcsPathRow);
+    m_vcsExecutableEdit->setObjectName(QStringLiteral("vcsExecutablePathEdit"));
+    m_vcsExecutableEdit->setPlaceholderText(
+        tr("Auto-detect on PATH (git, jj, hg, p4, svn, sl, fossil, pijul, cm, darcs)"));
+    m_vcsExecutableEdit->setToolTip(
+        tr("Optional explicit path to a VCS CLI binary (leave blank to auto-detect on PATH)."));
+    auto* vcsBrowseBtn = new QPushButton(tr("Browse..."), vcsPathRow);
+    vcsBrowseBtn->setObjectName(QStringLiteral("vcsExecutableBrowseBtn"));
+    connect(vcsBrowseBtn, &QPushButton::clicked, this, [this]() {
+        const QString picked = FileDialogHelper::getOpenFileName(
+            this, tr("Select VCS Executable"), m_vcsExecutableEdit ? m_vcsExecutableEdit->text() : QString());
+        if (!picked.isEmpty() && m_vcsExecutableEdit) m_vcsExecutableEdit->setText(picked);
+    });
+    vcsPathLayout->addWidget(m_vcsExecutableEdit, 1);
+    vcsPathLayout->addWidget(vcsBrowseBtn);
+    form->addRow(tr("VCS CLI Path (Optional):"), vcsPathRow);
+
     addFormNote(this, form,
                 tr("<small>MPI executor and rank settings are "
                    "in the <b>Debugger</b> category.</small>"));
@@ -182,6 +214,12 @@ bool BehaviorSettingsPage::confirmQuit() const {
 }
 bool BehaviorSettingsPage::focusOnStop() const {
     return m_focusOnStopCheck->currentIndex() == 0;
+}
+bool BehaviorSettingsPage::showVcsStatusBadge() const {
+    return !m_vcsShowBadgeCheck || m_vcsShowBadgeCheck->isChecked();
+}
+QString BehaviorSettingsPage::vcsExecutablePath() const {
+    return m_vcsExecutableEdit ? m_vcsExecutableEdit->text().trimmed() : QString();
 }
 
 /**
@@ -200,6 +238,12 @@ void BehaviorSettingsPage::loadFromSettings() {
         const QString fmt = gridlock::core::ConfigManager::instance().telemetryDisplayFormat();
         const int fmtIdx = telemetryCombo->findData(fmt);
         telemetryCombo->setCurrentIndex(fmtIdx >= 0 ? fmtIdx : 0);
+    }
+    if (m_vcsShowBadgeCheck) {
+        m_vcsShowBadgeCheck->setChecked(gridlock::core::ConfigManager::instance().showVcsStatusBadge());
+    }
+    if (m_vcsExecutableEdit) {
+        m_vcsExecutableEdit->setText(gridlock::core::ConfigManager::instance().vcsExecutablePath());
     }
 }
 
