@@ -250,10 +250,11 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
   m_pluginTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_pluginTable->setAlternatingRowColors(true); m_pluginTable->setWordWrap(false);
   m_pluginTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+  const QString tblPtStr = QString::number(std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5), 'g', 4);
   m_pluginTable->setStyleSheet(QStringLiteral(
-      "QTableWidget#pluginsTableWidget { font-size: 9pt; } "
+      "QTableWidget#pluginsTableWidget { font-size: %1pt; } "
       "QTableWidget#pluginsTableWidget::item { padding: 2px 5px; } "
-      "QTableWidget#pluginsTableWidget QHeaderView::section { padding: 3px 5px; font-size: 8.5pt; }"));
+      "QTableWidget#pluginsTableWidget QHeaderView::section { padding: 3px 5px; font-size: %1pt; }").arg(tblPtStr));
   m_pluginTable->setMinimumHeight(240);
 
   QHeaderView* hdr = m_pluginTable->horizontalHeader();

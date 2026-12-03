@@ -115,8 +115,8 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     form->addRow(tr("Accessibility:"), m_reducedMotionCheck);
 
     addFormNote(this, form,
-                tr("<small>All color themes, UI fonts, and code/disassembly "
-                   "typography scale live upon clicking Apply or OK.</small>"));
+                tr("All color themes, UI fonts, and code/disassembly "
+                   "typography scale live upon clicking Apply or OK."));
 
     // Populate initial state with signals blocked so opening the dialog does not mutate QSS.
     loadFromSettings();
@@ -192,11 +192,12 @@ void AppearanceSettingsPage::updateSwatchPreview(const QString& themeId) {
         m_swatchBoxes[i]->setText(roles[i]);
         m_swatchBoxes[i]->setFixedHeight(26);
         m_swatchBoxes[i]->setMinimumWidth(82);
+        const qreal chipPt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
         m_swatchBoxes[i]->setStyleSheet(
             QStringLiteral("background-color: %1; color: %2; border: 1px solid %3; "
                            "border-radius: 6px; padding: 4px 10px; min-width: 68px; max-width: 84px; "
-                           "font-size: 8.5pt; font-weight: 600;")
-                .arg(sw[i], fgHex, bdrHex));
+                           "font-size: %4pt; font-weight: 600;")
+                .arg(sw[i], fgHex, bdrHex, QString::number(chipPt, 'g', 4)));
         QPalette swPal = m_swatchBoxes[i]->palette();
         for (auto grp : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
             swPal.setColor(grp, QPalette::WindowText, fgColor);

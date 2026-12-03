@@ -200,8 +200,8 @@ BehaviorSettingsPage::BehaviorSettingsPage(QWidget* parent)
     form->addRow(tr("VCS CLI Path (Optional):"), vcsPathRow);
 
     addFormNote(this, form,
-                tr("<small>MPI executor and rank settings are "
-                   "in the <b>Debugger</b> category.</small>"));
+                tr("MPI executor and rank settings are "
+                   "in the <b>Debugger</b> category."));
 
     loadFromSettings();
 }

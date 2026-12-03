@@ -131,9 +131,9 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
     form->addRow(QString(), showDecompCheck);
 
     addFormNote(this, form,
-                tr("<small>GDB must support the MI2 protocol "
+                tr("GDB must support the MI2 protocol "
                    "(<code>--interpreter=mi2</code>).<br>Changes take effect on "
-                   "the next debug session launch.</small>"));
+                   "the next debug session launch."));
 
     loadFromSettings();
 }

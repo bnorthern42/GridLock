@@ -57,7 +57,10 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
         cardLayout->addWidget(titleLbl);
 
         const auto subPal = gridlock::core::ThemeManager::activePalette();
-        auto* subLbl = new QLabel(tr("<small style='color:%1;'>%2</small>").arg(subPal.mutedTextHex, subtitle), card);
+        const qreal subPt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
+        auto* subLbl = new QLabel(subtitle, card);
+        subLbl->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt;")
+                                  .arg(subPal.textHex, QString::number(subPt, 'g', 4)));
         subLbl->setWordWrap(true);
         cardLayout->addWidget(subLbl);
 
@@ -105,10 +108,12 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     hostsCol->addLayout(hostsRow);
 
     const auto hpcPal = gridlock::core::ThemeManager::activePalette();
+    const qreal hintPt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
     auto* hostsHint = new QLabel(
-        tr("<small style='color:%1;'>Optional hostfile override passed to mpirun via --hostfile.</small>")
-            .arg(hpcPal.mutedTextHex),
+        tr("Optional hostfile override passed to mpirun via --hostfile."),
         hostsContainer);
+    hostsHint->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt; margin-top: 2px;")
+                                 .arg(hpcPal.textHex, QString::number(hintPt, 'g', 4)));
     hostsHint->setWordWrap(true);
     hostsCol->addWidget(hostsHint);
     mpiForm->addRow(tr("MPI Hosts File:"), hostsContainer);
@@ -199,9 +204,10 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     remoteForm->addRow(tr("Slurm Integration:"), slurmOptInWidget);
 
     auto* footerNote = new QLabel(
-        tr("<small style='color:%1;'>Changes are applied on the <b>next</b> debug session launch.</small>")
-            .arg(hpcPal.mutedTextHex),
+        tr("Changes are applied on the <b>next</b> debug session launch."),
         this);
+    footerNote->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt; margin-top: 6px;")
+                                  .arg(hpcPal.textHex, QString::number(hintPt, 'g', 4)));
     footerNote->setWordWrap(true);
     root->addWidget(footerNote);
     root->addStretch(1);
