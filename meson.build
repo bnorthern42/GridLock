@@ -135,6 +135,7 @@ configure_file(input : 'src/core/VersionConfig.hpp.in',
 if have_lua
   subdir('plugins/gridlock_lua')
 endif
+subdir('plugins/examples')
 
 # Include directories
 inc = include_directories('src', 'include')
@@ -524,12 +525,13 @@ gridlock_ui_tests = executable('gridlock_ui_tests',
     '-DGRIDLOCK_TEST_BAD_ABI_PLUGIN_SO="' + test_bad_abi_plugin.full_path() + '"',
     '-DGRIDLOCK_TEST_DUMMY_PLUGIN_SRC="' + meson.current_source_dir() + '/tests/core/test_dummy_plugin.c"',
     '-DGRIDLOCK_TEST_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
+    '-DGRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO="' + example_sparse_matrix_viz.full_path() + '"',
   ],
   dependencies : [gridlock_ui_dep, qt6_test_dep],
   build_by_default : false,
 )
 test('ui_tests', gridlock_ui_tests,
-  depends : [test_dummy_plugin, test_bad_abi_plugin],
+  depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz],
   env: ['QT_QPA_PLATFORM=offscreen'],
   timeout: 240,
 )
@@ -681,7 +683,7 @@ test('mi_parser_tests', gridlock_mi_parser_tests, env: ['QT_QPA_PLATFORM=offscre
 
 gridlock_cliparser_tests = executable('gridlock_cliparser_tests', ['tests/core/test_cliparser.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_cliparser.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+  dependencies : [gridlock_plugins_dep, qt6_test_dep], build_by_default : false)
 test('cliparser_tests', gridlock_cliparser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_tests', ['tests/core/test_project_scaffolder.cpp'],
@@ -787,6 +789,7 @@ if have_lua
     qt6.compile_moc(sources : 'tests/core/test_lua_plugin_host.cpp', dependencies : qt6_dep),
     cpp_args : [
       '-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"',
+      '-DGRIDLOCK_MPI_WORKFLOW_LUA_SRC="' + meson.current_source_dir() + '/plugins/examples/mpi_workflow_lua/init.lua"',
     ],
     dependencies : [gridlock_plugins_dep, qt6_test_dep],
     build_by_default : false,

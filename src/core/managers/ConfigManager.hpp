@@ -420,15 +420,34 @@ class ConfigManager {
   /** @brief Removes @p canonicalPath from `[plugins.trusted_workspace_binaries]` in `config.toml`. */
   void revokeWorkspacePluginTrust(const QString& canonicalPath);
 
-  /** @brief Returns the canonical GridLock configuration directory (`~/.config/gridlock`, or `GRIDLOCK_TEST_CONFIG_DIR`). */
+  /** @brief Sets an explicit process-wide config directory override (from `--config-dir <path>`). */
+  static void setConfigDirectoryOverride(const QString& path) {
+    const QString trimmed = path.trimmed();
+    if (trimmed.isEmpty()) {
+      s_configDirOverride().clear();
+    } else {
+      s_configDirOverride() = QDir::cleanPath(QDir::isAbsolutePath(trimmed) ? trimmed : QDir::current().filePath(trimmed));
+    }
+  }
+  /** @brief Returns true when `--config-dir`, `GRIDLOCK_CONFIG_DIR`, or `GRIDLOCK_TEST_CONFIG_DIR` isolates config storage. */
+  static bool hasConfigDirectoryOverride() {
+    if (!s_configDirOverride().isEmpty()) return true;
+    if (!qEnvironmentVariable("GRIDLOCK_CONFIG_DIR").trimmed().isEmpty()) return true;
+    return !qEnvironmentVariable("GRIDLOCK_TEST_CONFIG_DIR").trimmed().isEmpty();
+  }
+  /** @brief Returns the canonical GridLock configuration directory (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock`). */
   static QString configDirectory() {
-    if (qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR")) {
-      const QString overrideDir = qEnvironmentVariable("GRIDLOCK_TEST_CONFIG_DIR").trimmed();
-      if (!overrideDir.isEmpty()) return overrideDir;
+    if (!s_configDirOverride().isEmpty()) return s_configDirOverride();
+    if (const QString envDir = qEnvironmentVariable("GRIDLOCK_CONFIG_DIR").trimmed(); !envDir.isEmpty()) {
+      return QDir::cleanPath(QDir::isAbsolutePath(envDir) ? envDir : QDir::current().filePath(envDir));
+    }
+    if (const QString testDir = qEnvironmentVariable("GRIDLOCK_TEST_CONFIG_DIR").trimmed(); !testDir.isEmpty()) {
+      return QDir::cleanPath(testDir);
     }
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     return (base.isEmpty() ? (QDir::homePath() + QStringLiteral("/.config")) : base) + QStringLiteral("/gridlock");
   }
+  static QString& s_configDirOverride() { static QString p; return p; }
   /** @brief Returns the canonical INI path for workstation preferences (`~/.config/gridlock/workstation.conf`). */
   static QString workstationSettingsPath() { return configDirectory() + QStringLiteral("/workstation.conf"); }
   /** @brief Returns the canonical INI path for debugger preferences (`~/.config/gridlock/debugger.conf`). */

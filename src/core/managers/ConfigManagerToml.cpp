@@ -43,11 +43,11 @@ void ConfigManager::loadConfig() {
   m_globalConfigPath = dir.filePath(QStringLiteral("config.toml"));
 
   // Non-destructive one-time migration from legacy ~/.config/gridlock/gridlock/config.toml and ~/.config/GridLock/*.conf.
-  if (!QFile::exists(m_globalConfigPath) && !qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR")) {
+  if (!QFile::exists(m_globalConfigPath) && !hasConfigDirectoryOverride()) {
     const QString legacyNested = dir.filePath(QStringLiteral("gridlock/config.toml"));
     if (QFile::exists(legacyNested)) QFile::copy(legacyNested, m_globalConfigPath);
   }
-  if (!QFile::exists(workstationSettingsPath()) && !qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR")) {
+  if (!QFile::exists(workstationSettingsPath()) && !hasConfigDirectoryOverride()) {
     const QString genericBase = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     for (const QString& legacyName : {QStringLiteral("GridLock/GridLockWorkstation.conf"), QStringLiteral("GridLock/Workstation.conf")}) {
       const QString legacyFile = QDir(genericBase).filePath(legacyName);

@@ -215,7 +215,7 @@ GridLockStatus GRIDLOCK_CALL CoreApiSubSystem::cbGetDataDir(
     void* hostCtx, char* outUtf8, size_t cap, size_t* outLen) noexcept {
   try {
     if (coreFromHostCtx(hostCtx) == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-    const QString dataDir = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR")
+    const QString dataDir = ConfigManager::hasConfigDirectoryOverride()
                                 ? QDir::cleanPath(ConfigManager::configDirectory() + QStringLiteral("/data"))
                                 : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     return writeUtf8Output(dataDir.toUtf8(), outUtf8, cap, outLen);

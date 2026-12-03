@@ -170,12 +170,8 @@ void LuaVmRuntime::seedOfflineLuaRocksPaths() {
   };
 
   addLuaRoots(cfgDir, dataDir);
-  if (!homeDir.empty()) {
-    const std::string stdCfg = homeDir + "/.config/gridlock";
-    const std::string stdData = homeDir + "/.local/share/gridlock";
-    if (stdCfg != cfgDir || stdData != dataDir) {
-      addLuaRoots(stdCfg, stdData);
-    }
+  if (cfgDir.empty() && !homeDir.empty()) {
+    addLuaRoots(homeDir + "/.config/gridlock", homeDir + "/.local/share/gridlock");
   }
 
   lua_getglobal(m_L, "package");

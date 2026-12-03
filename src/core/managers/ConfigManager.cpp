@@ -23,7 +23,7 @@ namespace gridlock::core {
 
 /** @brief Initializes the singleton with the current working directory and loads `config.toml`. */
 ConfigManager::ConfigManager() : m_tomlState(std::make_unique<ConfigTomlState>()) {
-  if (!qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR") &&
+  if (!hasConfigDirectoryOverride() &&
       QCoreApplication::applicationName().endsWith(QStringLiteral("_tests"))) {
     static QTemporaryDir s_testCfgDir;
     if (s_testCfgDir.isValid()) {

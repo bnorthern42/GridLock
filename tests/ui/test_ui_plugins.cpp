@@ -352,6 +352,43 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
     }
   }
   QVERIFY(!residualPluginDiag);
+
+  // 8. Reference C99 `sparse_matrix_viz` plugin: custom SparseMatrix visualizer & `viz.matrix_summary` virtual buffer.
+#ifdef GRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO
+  QVERIFY2(mw.pluginManager()->loadPluginFromPath(QStringLiteral(GRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO)),
+           "Reference C99 sparse_matrix_viz plugin must load cleanly");
+  QApplication::processEvents();
+  QJsonArray sparseLocals;
+  sparseLocals.append(QJsonObject{
+      {QStringLiteral("name"), QStringLiteral("K")},
+      {QStringLiteral("type"), QStringLiteral("mfem::SparseMatrix")},
+      {QStringLiteral("value"), QStringLiteral("{rows = 100, cols = 100, nnz = 480}")},
+  });
+  QVERIFY(varsDock->applyLocalsForRank(0, sparseLocals));
+  QCOMPARE(varModel->rowCount(), 1);
+  const QModelIndex kNameIdx = varModel->index(0, 0);
+  const QModelIndex kValIdx = varModel->index(0, 1);
+  QCOMPARE(varModel->data(kValIdx, Qt::DisplayRole).toString(), QStringLiteral("100 x 100, nnz=480"));
+  QCOMPARE(varModel->rowCount(kNameIdx), 4);
+  QCOMPARE(varModel->data(varModel->index(0, 0, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("rows"));
+  QCOMPARE(varModel->data(varModel->index(0, 1, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("100"));
+  QCOMPARE(varModel->data(varModel->index(1, 0, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("cols"));
+  QCOMPARE(varModel->data(varModel->index(2, 0, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("nnz"));
+  QCOMPARE(varModel->data(varModel->index(2, 1, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("480"));
+  QCOMPARE(varModel->data(varModel->index(3, 0, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("density"));
+  QCOMPARE(varModel->data(varModel->index(3, 1, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("4.80%"));
+
+  QCOMPARE(bridge->commandRegistry()->invokeCommand(QStringLiteral("viz.matrix_summary")), GRIDLOCK_OK);
+  QApplication::processEvents();
+  const uint64_t matBufId = bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://matrix-summary"));
+  QVERIFY2(matBufId != GRIDLOCK_INVALID_BUF_ID, "viz.matrix_summary must open gridlock://matrix-summary");
+  gridlock::ui::SourceCodeView* matView = tabMgr->viewForBufferId(matBufId);
+  QVERIFY(matView != nullptr && matView->toPlainText().contains(QStringLiteral("100 x 100")));
+
+  mw.pluginManager()->unloadAll();
+  QApplication::processEvents();
+  QCOMPARE(bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://matrix-summary")), GRIDLOCK_INVALID_BUF_ID);
+#endif
 }
 
 void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {

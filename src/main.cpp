@@ -171,23 +171,32 @@ int main(int argc, char* argv[]) {
   QApplication::setApplicationName("gridlock");
   QApplication::setApplicationVersion(gridlock::core::Version::string());
 
-  // Isolate --test-mode runs from the user's real ~/.config/gridlock/ only when no explicit config sandbox env is set.
-  if (qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME") && qEnvironmentVariableIsEmpty("GRIDLOCK_TEST_CONFIG_DIR")) {
+  // Isolate --test-mode runs from the user's real ~/.config/gridlock/ only when no explicit config sandbox is set.
+  if (qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME") &&
+      qEnvironmentVariableIsEmpty("GRIDLOCK_CONFIG_DIR") &&
+      qEnvironmentVariableIsEmpty("GRIDLOCK_TEST_CONFIG_DIR")) {
+    bool hasCliCfgDir = false;
+    bool hasTestMode = false;
     for (int i = 1; i < argc; ++i) {
-      if (QString::fromLocal8Bit(argv[i]) == QLatin1String("--test-mode")) {
-        QStandardPaths::setTestModeEnabled(true);
-        break;
-      }
+      const QString a = QString::fromLocal8Bit(argv[i]);
+      if (a == QLatin1String("--config-dir") || a.startsWith(QLatin1String("--config-dir="))) hasCliCfgDir = true;
+      if (a == QLatin1String("--test-mode")) hasTestMode = true;
     }
+    if (hasTestMode && !hasCliCfgDir) QStandardPaths::setTestModeEnabled(true);
   }
 
   // Bind the Wayland xdg_toplevel app_id to the desktop entry name.
   QGuiApplication::setDesktopFileName("gridlock");
   QApplication::setWindowIcon(QIcon(":/icon.png"));
 
-  // Parse structured CLI flags (--headless, --snapshot, --verify-plugin, --tutorial-mode, --test-mode, --verbose) early.
+  // Parse structured CLI flags (--config-dir, --headless, --snapshot, --verify-plugin, --tutorial-mode, --test-mode, --verbose) early.
   gridlock::core::utils::CliParser parser;
   parser.process(app);
+
+  if (!parser.configDir().isEmpty()) {
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(parser.configDir());
+    QDir().mkpath(gridlock::core::ConfigManager::configDirectory());
+  }
 
   if (!parser.verifyPluginPath().trimmed().isEmpty()) {
     gridlock::core::plugins::PluginVerifyReport report;

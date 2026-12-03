@@ -20,6 +20,9 @@
 #ifndef GRIDLOCK_LUA_PLUGIN_SO
 #define GRIDLOCK_LUA_PLUGIN_SO ""
 #endif
+#ifndef GRIDLOCK_MPI_WORKFLOW_LUA_SRC
+#define GRIDLOCK_MPI_WORKFLOW_LUA_SRC ""
+#endif
 
 namespace {
 
@@ -276,6 +279,71 @@ class TestLuaPluginHost : public QObject {
     QVERIFY2(!QFileInfo::exists(markerPopen), "Untrusted workspace script MUST NOT execute io.popen()");
     QVERIFY2(logs.contains(QStringLiteral("sandbox_probe:exec=false:popen=false")),
              "Sandboxed workspace script must see os.execute and io.popen stripped");
+    mgr.unloadAll();
+  }
+
+  void testReferenceMpiWorkflowLuaPackAndGridlockConfigDir() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+
+    // Isolate strictly via GRIDLOCK_CONFIG_DIR (not GRIDLOCK_TEST_CONFIG_DIR) to verify user isolation path!
+    const bool hadTestEnv = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevTestEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    ScopedEnvGuard cfgEnv("GRIDLOCK_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::instance().setWorkspace(prevWs);
+      if (hadTestEnv) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestEnv);
+    });
+
+    QFile srcInit(QStringLiteral(GRIDLOCK_MPI_WORKFLOW_LUA_SRC));
+    QVERIFY2(srcInit.open(QIODevice::ReadOnly), "Reference mpi_workflow_lua/init.lua must exist");
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), srcInit.readAll()));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+
+    auto* bridge = mgr.hostBridge();
+    const uint64_t ovBuf = bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://mpi-overview"));
+    QVERIFY2(ovBuf != GRIDLOCK_INVALID_BUF_ID, "mpi_workflow_lua must open gridlock://mpi-overview");
+    QVERIFY(!bridge->bufferStore()->extmarksInRange(ovBuf, 1u, 10u).isEmpty());
+
+    // Trigger Emacs chord C-c m r -> refresh command
+    QCOMPARE(bridge->keymapEngine()->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("C-c")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::PendingPrefix);
+    QCOMPARE(bridge->keymapEngine()->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("m")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::PendingPrefix);
+    QCOMPARE(bridge->keymapEngine()->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("r")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::Matched);
+
+    // Fire RankStopped & FinalizeDetected -> updates "MPI Rank Telemetry" declarative table panel!
+    bridge->autocmdDispatcher()->dispatchRankStopped(1, QStringLiteral("stencil.cpp"), 88, QStringLiteral("breakpoint-hit"));
+    bridge->autocmdDispatcher()->dispatchFinalizeDetected(2, QStringLiteral("stencil.cpp"), 120u, QStringLiteral("MPI_Finalize"));
+
+    uint64_t telemetryPanelId = GRIDLOCK_INVALID_PANEL_ID;
+    for (uint64_t pid : bridge->uiRegistry()->panelIds()) {
+      const auto info = bridge->uiRegistry()->panelInfo(pid);
+      if (info.has_value() && info->title == QStringLiteral("MPI Rank Telemetry")) {
+        telemetryPanelId = pid;
+        break;
+      }
+    }
+    QVERIFY2(telemetryPanelId != GRIDLOCK_INVALID_PANEL_ID,
+             "mpi_workflow_lua must create 'MPI Rank Telemetry' declarative table panel");
+    auto* model = bridge->uiRegistry()->panelModel(telemetryPanelId);
+    QVERIFY(model != nullptr && model->rowCount() >= 2);
+    bool sawRank1 = false, sawRank2 = false;
+    for (int r = 0; r < model->rowCount(); ++r) {
+      const QString rankCell = model->data(model->index(r, 0)).toString();
+      const QString stateCell = model->data(model->index(r, 1)).toString();
+      if (rankCell == QStringLiteral("1") && stateCell.contains(QStringLiteral("STOPPED"), Qt::CaseInsensitive)) sawRank1 = true;
+      if (rankCell == QStringLiteral("2") && stateCell.contains(QStringLiteral("FINALIZING"), Qt::CaseInsensitive)) sawRank2 = true;
+    }
+    QVERIFY2(sawRank1 && sawRank2, "MPI Rank Telemetry table must reflect RankStopped and FinalizeDetected rows");
     mgr.unloadAll();
   }
 };

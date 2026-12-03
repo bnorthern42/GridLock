@@ -195,6 +195,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
 * [Plugin Architecture and Lifecycle](docs/Plugin-Architecture-and-Lifecycle.md)
 * [Plugin C99 ABI Reference](docs/Plugin-C99-ABI-Reference.md)
+* [Plugin Authoring Guide (ABI v2.0 & Lua Host)](docs/Plugin-Authoring.md)
 * [Plugin Authoring and UI Surfaces](docs/Plugin-Authoring-and-UI-Surfaces.md)
 * [Stability and Dependency Audit](docs/Stability-Audit.md)
 * [Engineering Roadmap](docs/ROADMAP.md)
