@@ -787,6 +787,12 @@ void TestMainWindowUI::testVirtualBufferFocusKeymapConsumptionAndGroupedMenus() 
   QVERIFY2(fl.testFlag(Qt::WindowCloseButtonHint), "Floating panel must have Qt::WindowCloseButtonHint");
   QVERIFY2(!fl.testFlag(Qt::FramelessWindowHint), "Floating panel must not set Qt::FramelessWindowHint");
   QVERIFY2((fl & Qt::WindowType_Mask) != Qt::Popup, "Floating panel must not use Qt::Popup");
-  QCOMPARE(api.ui->close_panel(api.host_ctx, floatPanelId), GRIDLOCK_OK);
+  auto* hdrTitle = floatDlg->findChild<QLabel*>(QStringLiteral("floatingPanelTitleLabel"));
+  auto* closeBtn = floatDlg->findChild<QToolButton*>(QStringLiteral("floatingPanelCloseButton"));
+  QVERIFY2(hdrTitle && hdrTitle->text() == QLatin1String("Floating Tool Chrome"), "Floating panel must show title header");
+  QVERIFY2(closeBtn != nullptr, "Floating panel must expose #floatingPanelCloseButton");
+  closeBtn->click();
   QApplication::processEvents();
+  QVERIFY2(!mw.pluginManager()->hostBridge()->uiRegistry()->panelIds().contains(floatPanelId),
+           "Clicking #floatingPanelCloseButton must destroy the floating panel");
 }

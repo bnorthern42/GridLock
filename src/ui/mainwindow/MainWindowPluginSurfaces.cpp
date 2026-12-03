@@ -14,12 +14,14 @@
 #include <QDialog>
 #include <QDockWidget>
 #include <QFrame>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QStatusBar>
@@ -201,6 +203,39 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     const QString tabTitle = info.title.isEmpty() ? info.panelKey : info.title;
 
     if (info.dockArea == GRIDLOCK_PANEL_DOCK_POPUP) {
+      class DraggableHeaderBar final : public QWidget {
+       public:
+        explicit DraggableHeaderBar(QDialog* owner) : QWidget(owner), m_owner(owner) {
+          setCursor(Qt::SizeAllCursor);
+        }
+       protected:
+        void mousePressEvent(QMouseEvent* ev) override {
+          if (ev && ev->button() == Qt::LeftButton && m_owner) {
+            m_dragging = true;
+            m_dragOffset = ev->globalPosition().toPoint() - m_owner->frameGeometry().topLeft();
+            ev->accept();
+            return;
+          }
+          QWidget::mousePressEvent(ev);
+        }
+        void mouseMoveEvent(QMouseEvent* ev) override {
+          if (ev && m_dragging && (ev->buttons() & Qt::LeftButton) && m_owner) {
+            m_owner->move(ev->globalPosition().toPoint() - m_dragOffset);
+            ev->accept();
+            return;
+          }
+          QWidget::mouseMoveEvent(ev);
+        }
+        void mouseReleaseEvent(QMouseEvent* ev) override {
+          m_dragging = false;
+          QWidget::mouseReleaseEvent(ev);
+        }
+       private:
+        QPointer<QDialog> m_owner;
+        bool m_dragging = false;
+        QPoint m_dragOffset;
+      };
+
       auto* dlg = new QDialog(
           this, Qt::Window | Qt::Tool | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
       dlg->setObjectName(QStringLiteral("pluginFloatingPanel_") + info.panelKey);
@@ -208,11 +243,39 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       dlg->setModal(false);
       dlg->resize(560, 400);
       const auto pal = gridlock::core::ThemeManager::activePalette();
-      dlg->setStyleSheet(QStringLiteral("QDialog { background-color: %1; color: %2; }")
-                             .arg(pal.surfaceHex, pal.textHex));
+      dlg->setStyleSheet(QStringLiteral("QDialog { background-color: %1; color: %2; border: 1px solid %3; }")
+                             .arg(pal.surfaceHex, pal.textHex, pal.borderHex));
       auto* dlgLayout = new QVBoxLayout(dlg);
-      dlgLayout->setContentsMargins(6, 6, 6, 6);
+      dlgLayout->setContentsMargins(0, 0, 0, 0);
       dlgLayout->setSpacing(0);
+
+      auto* hdrBar = new DraggableHeaderBar(dlg);
+      hdrBar->setObjectName(QStringLiteral("floatingPanelHeaderBar"));
+      hdrBar->setStyleSheet(
+          QStringLiteral("QWidget#floatingPanelHeaderBar { background-color: %1; border-bottom: 1px solid %2; }")
+              .arg(pal.hoverHex, pal.borderHex));
+      auto* hdrLayout = new QHBoxLayout(hdrBar);
+      hdrLayout->setContentsMargins(10, 4, 6, 4);
+      hdrLayout->setSpacing(6);
+      auto* hdrTitle = new QLabel(tabTitle, hdrBar);
+      hdrTitle->setObjectName(QStringLiteral("floatingPanelTitleLabel"));
+      hdrTitle->setStyleSheet(
+          QStringLiteral("color: %1; font-size: 9pt; font-weight: 600; background: transparent;").arg(pal.textHex));
+      hdrLayout->addWidget(hdrTitle, 1);
+      auto* closeBtn = new QToolButton(hdrBar);
+      closeBtn->setObjectName(QStringLiteral("floatingPanelCloseButton"));
+      closeBtn->setText(QStringLiteral("\u00D7"));
+      closeBtn->setToolTip(tr("Close"));
+      closeBtn->setAutoRaise(true);
+      closeBtn->setCursor(Qt::PointingHandCursor);
+      closeBtn->setStyleSheet(
+          QStringLiteral("QToolButton { color: %1; font-size: 11pt; font-weight: 700; padding: 1px 6px; border: none; }"
+                         "QToolButton:hover { color: %2; background-color: %3; border-radius: 3px; }")
+              .arg(pal.mutedTextHex, pal.textHex, pal.borderHex));
+      connect(closeBtn, &QToolButton::clicked, dlg, &QDialog::reject);
+      hdrLayout->addWidget(closeBtn, 0);
+      dlgLayout->addWidget(hdrBar, 0);
+
       panelWidget->setParent(dlg);
       dlgLayout->addWidget(panelWidget, 1);
       connect(dlg, &QDialog::finished, this, [uiReg, panelId](int) {

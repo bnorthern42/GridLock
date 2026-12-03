@@ -577,6 +577,82 @@ class TestLuaPluginHost : public QObject {
     QCOMPARE(seg->text, QStringLiteral("140737488347424"));
     mgr.unloadAll();
   }
+
+  void testSendMiAsyncStripsTokenAndForwardsMemoryAndHelpers() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    auto restoreEnv = qScopeGuard([&]() {
+      if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+    });
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QByteArray initLua =
+        "gl.dbg.send_mi_async(0, '-data-evaluate-expression \"(unsigned long long)$rsp\"', function(res)\n"
+        "  assert(res.ok and res.status == 'done')\n"
+        "  assert(res.raw:sub(1, 6) == '^done,', 'MI token must be stripped from res.raw, got: ' .. tostring(res.raw))\n"
+        "  assert(res.value == '140737488344784', 'unexpected value: ' .. tostring(res.value))\n"
+        "  gl.ui.set_status_segment('mi_tok_rsp', res.value)\n"
+        "end)\n"
+        "gl.dbg.send_mi_async(0, '-data-read-memory-bytes 0x7fffffffd6d0 16', function(res)\n"
+        "  assert(res.ok and res.status == 'done')\n"
+        "  assert(res.raw:sub(1, 6) == '^done,', 'MI token must be stripped from memory raw: ' .. tostring(res.raw))\n"
+        "  assert(type(res.memory) == 'string' and res.memory:find('begin=\"0x00007fffffffd6d0\"', 1, true))\n"
+        "  assert(res.memory:find('contents=\"efbeadde000000002a00000000000000\"', 1, true))\n"
+        "  gl.ui.set_status_segment('mi_tok_mem', 'efbeadde000000002a00000000000000')\n"
+        "end)\n"
+        "gl.dbg.read_register(0, '$rbp', function(res)\n"
+        "  assert(res.ok and res.value == '140737488344848')\n"
+        "  gl.ui.set_status_segment('mi_reg_rbp', res.value)\n"
+        "end)\n"
+        "gl.dbg.read_memory(0, '0x7fffffffd6d0', 16, function(res)\n"
+        "  assert(res.ok and res.contents == 'efbeadde000000002a00000000000000')\n"
+        "  gl.ui.set_status_segment('mi_mem_hex', res.contents)\n"
+        "end)\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x0040052b\",func=\"main\",file=\"a.cpp\",line=\"1\"}\n"));
+
+    QStringList sentCmds;
+    QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord,
+                     [&](int, const QString& cmd) { sentCmds.append(cmd); });
+
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+    QCoreApplication::processEvents();
+    QCOMPARE(sentCmds.size(), 4);
+
+    const QString t0 = sentCmds[0].section(QLatin1Char('-'), 0, 0);
+    const QString t1 = sentCmds[1].section(QLatin1Char('-'), 0, 0);
+    const QString t2 = sentCmds[2].section(QLatin1Char('-'), 0, 0);
+    const QString t3 = sentCmds[3].section(QLatin1Char('-'), 0, 0);
+    emit coord.gdbOutputReceived(0, t0 + QStringLiteral("^done,value=\"140737488344784\""));
+    emit coord.gdbOutputReceived(
+        0, t1 + QStringLiteral("^done,memory=[{begin=\"0x00007fffffffd6d0\",offset=\"0x0000000000000000\",end=\"0x00007fffffffd6e0\",contents=\"efbeadde000000002a00000000000000\"}]"));
+    emit coord.gdbOutputReceived(0, t2 + QStringLiteral("^done,value=\"140737488344848\""));
+    emit coord.gdbOutputReceived(
+        0, t3 + QStringLiteral("^done,memory=[{begin=\"0x00007fffffffd6d0\",offset=\"0x0000000000000000\",end=\"0x00007fffffffd6e0\",contents=\"efbeadde000000002a00000000000000\"}]"));
+    QCoreApplication::processEvents();
+
+    auto* uiReg = mgr.hostBridge()->uiRegistry();
+    auto segText = [&](const char* k) {
+      const auto s = uiReg->statusSegment(QString::fromUtf8(k));
+      return s.has_value() ? s->text : QString();
+    };
+    QCOMPARE(segText("mi_tok_rsp"), QStringLiteral("140737488344784"));
+    QCOMPARE(segText("mi_tok_mem"), QStringLiteral("efbeadde000000002a00000000000000"));
+    QCOMPARE(segText("mi_reg_rbp"), QStringLiteral("140737488344848"));
+    QCOMPARE(segText("mi_mem_hex"), QStringLiteral("efbeadde000000002a00000000000000"));
+    mgr.unloadAll();
+  }
 };
 
 QTEST_GUILESS_MAIN(TestLuaPluginHost)

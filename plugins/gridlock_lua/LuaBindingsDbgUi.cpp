@@ -139,6 +139,13 @@ std::string extractMiBracketField(const std::string& raw, const char* keyWithEqB
   return {};
 }
 
+std::string stripLeadingMiToken(const std::string& raw) {
+  size_t i = 0;
+  while (i < raw.size() && raw[i] >= '0' && raw[i] <= '9') ++i;
+  if (i > 0 && i < raw.size() && raw[i] == '^') return raw.substr(i);
+  return raw;
+}
+
 const char* miStatusName(GridLockStatus st) noexcept {
   if (st == GRIDLOCK_OK) return "done";
   if (st == GRIDLOCK_ERR_TIMEOUT) return "timeout";
@@ -156,12 +163,14 @@ void GRIDLOCK_CALL trampolineMiReplyFn(void* userData,
   if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) return;
   LuaVmRuntime* rt = slot->runtime;
   lua_State* L = rt->state();
-  const std::string raw = miPayloadUtf8 ? std::string(miPayloadUtf8) : std::string();
+  const std::string raw = stripLeadingMiToken(miPayloadUtf8 ? std::string(miPayloadUtf8) : std::string());
   const std::string val = extractMiQuotedField(raw, "value=\"");
   const std::string mem = extractMiBracketField(raw, "memory=[");
+  const std::string memBegin = !mem.empty() ? extractMiQuotedField(mem, "begin=\"") : std::string();
+  const std::string memContents = !mem.empty() ? extractMiQuotedField(mem, "contents=\"") : std::string();
 
   lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
-  lua_createtable(L, 0, 7);
+  lua_createtable(L, 0, 9);
   lua_pushboolean(L, status == GRIDLOCK_OK ? 1 : 0);
   lua_setfield(L, -2, "ok");
   lua_pushstring(L, miStatusName(status));
@@ -177,6 +186,14 @@ void GRIDLOCK_CALL trampolineMiReplyFn(void* userData,
   if (!mem.empty()) {
     lua_pushlstring(L, mem.data(), mem.size());
     lua_setfield(L, -2, "memory");
+    if (!memBegin.empty()) {
+      lua_pushlstring(L, memBegin.data(), memBegin.size());
+      lua_setfield(L, -2, "begin");
+    }
+    if (!memContents.empty()) {
+      lua_pushlstring(L, memContents.data(), memContents.size());
+      lua_setfield(L, -2, "contents");
+    }
   }
   (void)rt->runProtectedCall(1, 0, "gl.dbg.send_mi_async");
   rt->releaseCallbackSlot(slot);
@@ -320,6 +337,57 @@ int l_dbg_send_mi_async(lua_State* L) {
     cb = &trampolineMiReplyFn;
   }
   const GridLockStatus st = rt->host()->dbg->send_mi_async(rt->host()->host_ctx, rank, cmd, cb, slot);
+  if (st != GRIDLOCK_OK && slot) rt->releaseCallbackSlot(slot);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_dbg_read_register(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->dbg || !rt->host()->dbg->send_mi_async) return 0;
+  const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
+  const char* regRaw = luaL_checkstring(L, 2);
+  std::string regName(regRaw ? regRaw : "");
+  if (regName.empty()) return luaL_error(L, "read_register requires a non-empty register name");
+  if (regName[0] != '$') regName.insert(regName.begin(), '$');
+  const std::string cmd = "-data-evaluate-expression \"(unsigned long long)" + regName + "\"";
+  LuaCallbackSlot* slot = nullptr;
+  gridlock_mi_reply_fn_t cb = nullptr;
+  if (lua_isfunction(L, 3)) {
+    slot = rt->retainCallback(3);
+    cb = &trampolineMiReplyFn;
+  }
+  const GridLockStatus st = rt->host()->dbg->send_mi_async(rt->host()->host_ctx, rank, cmd.c_str(), cb, slot);
+  if (st != GRIDLOCK_OK && slot) rt->releaseCallbackSlot(slot);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_dbg_read_memory(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->dbg || !rt->host()->dbg->send_mi_async) return 0;
+  const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
+  std::string addrStr;
+  if (lua_type(L, 2) == LUA_TNUMBER) {
+    char hexBuf[32]{};
+    const auto addrVal = static_cast<unsigned long long>(lua_tointeger(L, 2));
+    std::snprintf(hexBuf, sizeof(hexBuf), "0x%llx", addrVal);
+    addrStr = hexBuf;
+  } else {
+    const char* s = luaL_checkstring(L, 2);
+    addrStr = s ? s : "";
+  }
+  const lua_Integer byteLenRaw = luaL_checkinteger(L, 3);
+  if (addrStr.empty() || byteLenRaw <= 0) return luaL_error(L, "read_memory requires valid address and positive length");
+  const long long clampedLen = std::min<long long>(static_cast<long long>(byteLenRaw), 1048576LL);
+  const std::string cmd = "-data-read-memory-bytes " + addrStr + " " + std::to_string(clampedLen);
+  LuaCallbackSlot* slot = nullptr;
+  gridlock_mi_reply_fn_t cb = nullptr;
+  if (lua_isfunction(L, 4)) {
+    slot = rt->retainCallback(4);
+    cb = &trampolineMiReplyFn;
+  }
+  const GridLockStatus st = rt->host()->dbg->send_mi_async(rt->host()->host_ctx, rank, cmd.c_str(), cb, slot);
   if (st != GRIDLOCK_OK && slot) rt->releaseCallbackSlot(slot);
   lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
   return 1;
@@ -603,6 +671,8 @@ void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx
       {"rank_count", &l_dbg_rank_count},
       {"rank_state", &l_dbg_rank_state},
       {"send_mi_async", &l_dbg_send_mi_async},
+      {"read_register", &l_dbg_read_register},
+      {"read_memory", &l_dbg_read_memory},
       {"register_type_visualizer", &l_dbg_register_type_visualizer},
       {"set_rank_badge", &l_dbg_set_rank_badge},
       {"clear_rank_badge", &l_dbg_clear_rank_badge},

@@ -245,8 +245,10 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSendMiAsync(
                 const QString trimmed = line.trimmed();
                 if (!trimmed.startsWith(tokPrefix + QLatin1Char('^'))) return;
                 QObject::disconnect(*connHolder);
-                const bool isErr = trimmed.startsWith(tokPrefix + QStringLiteral("^error"));
-                selfGuard->completePendingMiRequest(reqId, rank, isErr ? GRIDLOCK_ERR_EVAL_FAILED : GRIDLOCK_OK, trimmed);
+                const QString strippedPayload = trimmed.mid(tokPrefix.size());
+                const bool isErr = strippedPayload.startsWith(QLatin1String("^error"));
+                selfGuard->completePendingMiRequest(
+                    reqId, rank, isErr ? GRIDLOCK_ERR_EVAL_FAILED : GRIDLOCK_OK, strippedPayload);
               });
 
           QTimer::singleShot(timeoutMs, selfGuard.data(), [selfGuard, connHolder, reqId, rank]() {
