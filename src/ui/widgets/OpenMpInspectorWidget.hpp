@@ -35,7 +35,9 @@ public:
 
     /** @brief Updates the inspector from live debugger threads and per-thread stack frames. */
     void updateFromDebuggerThreads(const QVector<ThreadEntry>& threads,
-                                   const QMap<int, QVector<StackFrameEntry>>& perThreadStacks);
+                                   const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+                                   bool targetHasOpenMpRuntime = false,
+                                   const QStringList& loadedLibraries = {});
 
     /** @brief Clears active region, team, and task views (preserving OMPD library status). */
     void clearInspector();

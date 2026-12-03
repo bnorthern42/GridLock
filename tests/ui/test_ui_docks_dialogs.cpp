@@ -242,6 +242,24 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     QCOMPARE(taskSpy.count(), 1);
     QCOMPARE(taskSpy.takeFirst().at(1).toInt(), 77);
 
+    // 1b. Non-OpenMP MPI threads (e.g., PMIx/libevent helpers) must show a clean empty state, not Parallel Region #1.
+    QVector<ThreadEntry> pureMpiThreads;
+    ThreadEntry m1; m1.threadId = 1; m1.name = QStringLiteral("Thread 1 (LWP 5001)"); m1.isCurrent = true;
+    m1.topFrameSummary = QStringLiteral("main at inspection_demo.cpp:14");
+    ThreadEntry m2; m2.threadId = 2; m2.name = QStringLiteral("Thread 2 (LWP 5002)");
+    m2.topFrameSummary = QStringLiteral("__syscall_cancel_arch");
+    ThreadEntry m3; m3.threadId = 4; m3.name = QStringLiteral("Thread 4 (LWP 5004)");
+    m3.topFrameSummary = QStringLiteral("__syscall_cancel_arch");
+    pureMpiThreads = {m1, m2, m3};
+    ompUi.updateFromDebuggerThreads(pureMpiThreads, {}, false, {QStringLiteral("/usr/lib64/libmpi.so.40")});
+    QCOMPARE(regTree->topLevelItemCount(), 0);
+    QCOMPARE(taskTree->topLevelItemCount(), 0);
+    auto* statusBadge = ompUi.findChild<QLabel*>(QStringLiteral("openMpStatusBadge"));
+    QVERIFY(statusBadge != nullptr);
+    QVERIFY2(statusBadge->text().contains(QStringLiteral("No OpenMP runtime"), Qt::CaseInsensitive),
+             qPrintable(statusBadge->text()));
+    QVERIFY2(!statusBadge->text().contains(QStringLiteral("3 thread(s)")), qPrintable(statusBadge->text()));
+
     // 2. CallStackDockWidget Collapse OpenMP Runtime Frames toggle collapses & restores cleanly.
     auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
         StackFrameEntry f;

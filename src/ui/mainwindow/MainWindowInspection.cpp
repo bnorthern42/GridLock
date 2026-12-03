@@ -229,7 +229,10 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             for (const auto& th : threads) {
                 if (th.isCurrent && !focusedFrames.isEmpty()) stacksByTid.insert(th.threadId, focusedFrames);
             }
-            m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid);
+            const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rank) : 0;
+            const QString binPath = m_coordinator ? m_coordinator->currentBinaryPath() : QString();
+            const bool hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
+            m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
         }
     });
 }

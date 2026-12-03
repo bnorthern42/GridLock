@@ -152,17 +152,21 @@ void OpenMpInspectorWidget::setupUi() {
 
 void OpenMpInspectorWidget::updateFromDebuggerThreads(
     const QVector<ThreadEntry>& threads,
-    const QMap<int, QVector<StackFrameEntry>>& perThreadStacks) {
-    displaySnapshot(m_inspector.inspectFromDebuggerThreads(threads, perThreadStacks));
+    const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+    bool targetHasOpenMpRuntime,
+    const QStringList& loadedLibraries) {
+    displaySnapshot(
+        m_inspector.inspectFromDebuggerThreads(threads, perThreadStacks, targetHasOpenMpRuntime, loadedLibraries));
 }
 
 void OpenMpInspectorWidget::clearInspector() {
     gridlock::core::hpc::OmpdSnapshot empty;
+    empty.hasOpenmpRuntime = false;
     empty.ompdLibraryLoaded = m_inspector.isOmpdLibraryAvailable();
     empty.ompdApiVersion = m_inspector.ompdApiVersion();
     empty.backendMode = empty.ompdLibraryLoaded ? QStringLiteral("libompd") : QStringLiteral("gdb-fallback");
     empty.libraryPath = m_inspector.loadedLibraryPath();
-    empty.statusMessage = m_inspector.availabilitySummary();
+    empty.statusMessage = tr("OpenMP Inspector: No OpenMP runtime detected in target");
     displaySnapshot(empty);
 }
 
@@ -175,18 +179,27 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
     const QColor warnFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309"));
     const QColor alertFg(pal.isDark ? QStringLiteral("#f44747") : QStringLiteral("#b91c1c"));
 
+    const bool hasActiveOpenMp = snapshot.hasOpenmpRuntime || !snapshot.regions.isEmpty() || !snapshot.tasks.isEmpty();
     const int threadTotal = snapshot.totalOmpThreads();
     const int barrierWaiters = snapshot.totalBarrierWaiters();
     const QString modeTag = snapshot.ompdLibraryLoaded ? QStringLiteral("OMPD: libompd")
                                                        : QStringLiteral("OMPD: GDB Fallback");
     if (m_statusBadge) {
-        m_statusBadge->setText(QStringLiteral("%1 | %2 thread(s) | %3 at barrier | %4 task(s)")
-                                   .arg(modeTag)
-                                   .arg(threadTotal)
-                                   .arg(barrierWaiters)
-                                   .arg(snapshot.tasks.size()));
-        m_statusBadge->setToolTip(snapshot.statusMessage);
+        if (!hasActiveOpenMp) {
+            m_statusBadge->setText(tr("OpenMP Inspector: No OpenMP runtime detected in target"));
+            m_statusBadge->setToolTip(snapshot.statusMessage.isEmpty() ? m_inspector.availabilitySummary()
+                                                                       : snapshot.statusMessage);
+        } else {
+            m_statusBadge->setText(QStringLiteral("%1 | %2 thread(s) | %3 at barrier | %4 task(s)")
+                                       .arg(modeTag)
+                                       .arg(threadTotal)
+                                       .arg(barrierWaiters)
+                                       .arg(snapshot.tasks.size()));
+            m_statusBadge->setToolTip(snapshot.statusMessage);
+        }
     }
+    if (m_focusThreadBtn) m_focusThreadBtn->setEnabled(!snapshot.regions.isEmpty());
+    if (m_syncTeamBtn) m_syncTeamBtn->setEnabled(!snapshot.regions.isEmpty());
 
     if (m_regionTree) {
         const QSignalBlocker sb(m_regionTree);

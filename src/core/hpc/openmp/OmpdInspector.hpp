@@ -10,6 +10,7 @@
 
 #include <QMap>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include "../IBackendCoordinator.hpp"
@@ -81,6 +82,7 @@ struct OmpParallelRegion {
 
 /** @brief Complete OpenMP runtime inspection snapshot returned by `OmpdInspector`. */
 struct OmpdSnapshot {
+    bool hasOpenmpRuntime = false;
     bool ompdLibraryLoaded = false;
     uint64_t ompdApiVersion = 0;
     QString backendMode;
@@ -165,10 +167,26 @@ public:
     static QString barrierBadgeText(OmpBarrierState state);
 
     /**
+     * @brief Returns true if @p loadedLibraries contains a known OpenMP runtime (`libgomp`, `libomp`, `libiomp5`).
+     */
+    static bool hasOpenMpLibrary(const QStringList& loadedLibraries);
+
+    /**
+     * @brief Detects whether the target process (@p pid via `/proc/<pid>/maps`) or ELF @p binaryPath links an OpenMP runtime.
+     */
+    static bool detectOpenMpRuntimeForTarget(const QString& binaryPath, qint64 pid = 0);
+
+    /**
      * @brief Builds an `OmpdSnapshot` from debugger thread descriptors and per-thread stack traces.
+     *
+     * Region/team synthesis is gated on verified OpenMP runtime presence (@p targetHasOpenMpRuntime,
+     * @p loadedLibraries, or OpenMP runtime/outlined symbols in thread frames) so pure MPI or plain
+     * C/C++ processes do not misreport background helper pthreads as OpenMP regions.
      */
     OmpdSnapshot inspectFromDebuggerThreads(const QVector<ThreadEntry>& threads,
-                                            const QMap<int, QVector<StackFrameEntry>>& perThreadStacks) const;
+                                            const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+                                            bool targetHasOpenMpRuntime = false,
+                                            const QStringList& loadedLibraries = {}) const;
 
     /**
      * @brief Parses a structured JSON OMPD telemetry payload into an `OmpdSnapshot` (for OMPD bridge & tests).

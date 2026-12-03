@@ -617,12 +617,51 @@ void TestAdvancedFeatures::testOmpdInspectorAndRuntimeCollapsing() {
 
     const auto fallbackSnap = missingOmpd.inspectFromDebuggerThreads(threads, stacks);
     QVERIFY(!fallbackSnap.ompdLibraryLoaded);
+    QVERIFY(fallbackSnap.hasOpenmpRuntime);
     QCOMPARE(fallbackSnap.backendMode, QStringLiteral("gdb-fallback"));
     QCOMPARE(fallbackSnap.totalOmpThreads(), 2);
     QCOMPARE(fallbackSnap.totalBarrierWaiters(), 1);
     QCOMPARE(fallbackSnap.tasks.size(), 1);
     QCOMPARE(fallbackSnap.tasks[0].creationBacktrace.size(), 1);
     QCOMPARE(fallbackSnap.tasks[0].creationBacktrace[0].function, QStringLiteral("stencil_omp._omp_fn.0"));
+
+    // 5b. Pure MPI / non-OpenMP binary with PMIx/libevent background pthreads must NOT synthesize OpenMP regions.
+    QVector<ThreadEntry> mpiThreads;
+    ThreadEntry mt1; mt1.threadId = 1; mt1.name = QStringLiteral("Thread 1 (LWP 4001)"); mt1.isCurrent = true;
+    mt1.topFrameSummary = QStringLiteral("main at inspection_demo.cpp:14");
+    ThreadEntry mt2; mt2.threadId = 2; mt2.name = QStringLiteral("Thread 2 (LWP 4002)");
+    mt2.topFrameSummary = QStringLiteral("__syscall_cancel_arch");
+    ThreadEntry mt3; mt3.threadId = 4; mt3.name = QStringLiteral("Thread 4 (LWP 4004)");
+    mt3.topFrameSummary = QStringLiteral("__syscall_cancel_arch");
+    mpiThreads = {mt1, mt2, mt3};
+
+    QMap<int, QVector<StackFrameEntry>> mpiStacks;
+    mpiStacks[1] = {mkFrame(0, QStringLiteral("main"), QStringLiteral("/src/inspection_demo.cpp"), 14, 0x400507ULL)};
+    mpiStacks[2] = {mkFrame(0, QStringLiteral("__syscall_cancel_arch"), QString(), 0, 0x7ffff7a01000ULL),
+                    mkFrame(1, QStringLiteral("epoll_wait"), QString(), 0, 0x7ffff7a02000ULL)};
+    mpiStacks[4] = {mkFrame(0, QStringLiteral("__syscall_cancel_arch"), QString(), 0, 0x7ffff7a01000ULL)};
+
+    const QStringList nonOmpLibs = {QStringLiteral("/usr/lib64/openmpi/lib/libmpi.so.40"),
+                                    QStringLiteral("/usr/lib64/libpmix.so.2"),
+                                    QStringLiteral("/usr/lib64/libevent_core-2.1.so.7")};
+    QVERIFY(!OmpdInspector::hasOpenMpLibrary(nonOmpLibs));
+    QVERIFY(OmpdInspector::hasOpenMpLibrary({QStringLiteral("/usr/lib64/libgomp.so.1")}));
+    QVERIFY(OmpdInspector::hasOpenMpLibrary({QStringLiteral("/usr/lib/x86_64-linux-gnu/libomp.so.5")}));
+    QVERIFY(OmpdInspector::hasOpenMpLibrary({QStringLiteral("/opt/intel/lib/libiomp5.so")}));
+
+    const auto pureMpiSnap = missingOmpd.inspectFromDebuggerThreads(mpiThreads, mpiStacks, false, nonOmpLibs);
+    QVERIFY(!pureMpiSnap.hasOpenmpRuntime);
+    QVERIFY(pureMpiSnap.regions.isEmpty());
+    QVERIFY(pureMpiSnap.tasks.isEmpty());
+    QCOMPARE(pureMpiSnap.totalOmpThreads(), 0);
+    QVERIFY(pureMpiSnap.statusMessage.contains(QStringLiteral("No OpenMP runtime"), Qt::CaseInsensitive));
+
+    // 5c. Genuine OpenMP binary with libgomp.so.1 loaded synthesizes regions even if threads are paused outside runtime frames.
+    const auto ompLibSnap = missingOmpd.inspectFromDebuggerThreads(
+        mpiThreads, mpiStacks, false, {QStringLiteral("/usr/lib64/libgomp.so.1")});
+    QVERIFY(ompLibSnap.hasOpenmpRuntime);
+    QVERIFY(!ompLibSnap.regions.isEmpty());
+    QCOMPARE(ompLibSnap.totalOmpThreads(), 3);
 
     // 6. Structured OMPD JSON snapshot parsing with nested task lineage.
     const QByteArray mockOmpdJson = R"({

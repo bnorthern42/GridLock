@@ -9,6 +9,7 @@
 
 #include <algorithm>
 
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -26,6 +27,29 @@ bool isOutlinedUserOmpFunction(const QString& fn) {
     // Compiler-generated user region entry functions (e.g. `stencil_omp._omp_fn.0`, `.omp_outlined.`).
     return fn.contains(QStringLiteral("._omp_fn")) || fn.contains(QStringLiteral(".omp_outlined")) ||
            fn.contains(QStringLiteral("_omp_task"));
+}
+
+bool isExplicitOpenMpSymbol(const QString& text) {
+    const QString fn = text.trimmed();
+    if (fn.isEmpty()) return false;
+    if (isOutlinedUserOmpFunction(fn)) return true;
+    static const QStringList kExplicitMarkers = {
+        QStringLiteral("__kmp_"),
+        QStringLiteral("__kmpc_"),
+        QStringLiteral("kmp_"),
+        QStringLiteral("GOMP_"),
+        QStringLiteral("gomp_"),
+        QStringLiteral("ompc_"),
+        QStringLiteral("__omp_"),
+        QStringLiteral("omp_in_barrier"),
+        QStringLiteral("omp_fulfill_event"),
+        QStringLiteral("omp_get_thread_num"),
+        QStringLiteral("omp_get_num_threads")
+    };
+    for (const QString& marker : kExplicitMarkers) {
+        if (fn.startsWith(marker) || fn.contains(QStringLiteral(" ") + marker)) return true;
+    }
+    return false;
 }
 
 QString firstUserFrameLocation(const QVector<StackFrameEntry>& frames,
@@ -304,9 +328,58 @@ QString OmpdInspector::barrierBadgeText(OmpBarrierState state) {
     return QStringLiteral("ACTIVE");
 }
 
+bool OmpdInspector::hasOpenMpLibrary(const QStringList& loadedLibraries) {
+    static const QRegularExpression kOmpLibRe(
+        QStringLiteral("(?:^|[/\\\\])lib(?:gomp|omp|iomp5)(?:[-.\\d]*)?\\.(?:so|dylib|dll)(?:\\.[\\d.]+)?$"),
+        QRegularExpression::CaseInsensitiveOption);
+    for (const QString& lib : loadedLibraries) {
+        const QString trimmed = lib.trimmed();
+        if (trimmed.isEmpty()) continue;
+        if (kOmpLibRe.match(trimmed).hasMatch()) return true;
+    }
+    return false;
+}
+
+bool OmpdInspector::detectOpenMpRuntimeForTarget(const QString& binaryPath, qint64 pid) {
+    if (pid > 0) {
+        QFile mapsFile(QStringLiteral("/proc/%1/maps").arg(pid));
+        if (mapsFile.open(QIODevice::ReadOnly)) {
+            const QByteArray raw = mapsFile.readAll();
+            const QList<QByteArray> lines = raw.split('\n');
+            QStringList mappedPaths;
+            for (const QByteArray& line : lines) {
+                const int slashIdx = line.indexOf('/');
+                if (slashIdx < 0) continue;
+                QString path = QString::fromUtf8(line.mid(slashIdx)).trimmed();
+                if (path.endsWith(QStringLiteral(" (deleted)"))) {
+                    path.chop(10);
+                }
+                if (!path.isEmpty()) mappedPaths.append(path);
+            }
+            return hasOpenMpLibrary(mappedPaths);
+        }
+    }
+    if (!binaryPath.isEmpty()) {
+        QFile bin(binaryPath);
+        if (bin.open(QIODevice::ReadOnly)) {
+            const qint64 maxScan = std::min<qint64>(bin.size(), 16 * 1024 * 1024);
+            const QByteArray data = bin.read(maxScan);
+            if (data.size() >= 4 && data.startsWith("\x7f""ELF")) {
+                if (data.contains("libgomp.so") || data.contains("libomp.so") ||
+                    data.contains("libomp-") || data.contains("libiomp5.so")) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
     const QVector<ThreadEntry>& threads,
-    const QMap<int, QVector<StackFrameEntry>>& perThreadStacks) const {
+    const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+    bool targetHasOpenMpRuntime,
+    const QStringList& loadedLibraries) const {
     OmpdSnapshot snap;
     snap.ompdLibraryLoaded = m_library.isLoaded();
     snap.ompdApiVersion = m_library.apiVersion();
@@ -315,6 +388,32 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
     snap.statusMessage = availabilitySummary();
 
     if (threads.isEmpty()) return snap;
+
+    bool hasOpenMpEvidence = targetHasOpenMpRuntime || hasOpenMpLibrary(loadedLibraries);
+    if (!hasOpenMpEvidence) {
+        for (const ThreadEntry& th : threads) {
+            if (isExplicitOpenMpSymbol(th.topFrameSummary)) {
+                hasOpenMpEvidence = true;
+                break;
+            }
+            const QVector<StackFrameEntry> frames = perThreadStacks.value(th.threadId);
+            for (const StackFrameEntry& fr : frames) {
+                if (isExplicitOpenMpSymbol(fr.function)) {
+                    hasOpenMpEvidence = true;
+                    break;
+                }
+            }
+            if (hasOpenMpEvidence) break;
+        }
+    }
+
+    if (!hasOpenMpEvidence) {
+        snap.hasOpenmpRuntime = false;
+        snap.statusMessage = QStringLiteral("OpenMP Inspector: No OpenMP runtime detected in target");
+        return snap;
+    }
+
+    snap.hasOpenmpRuntime = true;
 
     // Group threads into logical parallel regions by their outermost outlined OpenMP function or default team.
     QMap<QString, OmpTeamInfo> teamsByRegion;
@@ -470,6 +569,7 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
         snap.tasks.append(std::move(task));
     }
 
+    snap.hasOpenmpRuntime = !snap.regions.isEmpty() || !snap.tasks.isEmpty();
     return snap;
 }
 
