@@ -125,6 +125,12 @@ class JsonRpcFramer {
       if (!hasContentLength || !parseOk || contentLength < 0) {
         result.errors.append(QStringLiteral("Invalid or missing Content-Length header; discarding header block"));
         m_buffer.remove(0, headerEnd + 4);
+        const qsizetype nextHdr = m_buffer.toLower().indexOf("content-length:");
+        if (nextHdr > 0) {
+          m_buffer.remove(0, nextHdr);
+        } else if (nextHdr < 0) {
+          m_buffer.clear();
+        }
         continue;
       }
 

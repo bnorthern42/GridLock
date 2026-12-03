@@ -631,20 +631,14 @@ gridlock_cliparser_tests = executable('gridlock_cliparser_tests',
 )
 test('cliparser_tests', gridlock_cliparser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_tests',
-  ['tests/core/test_project_scaffolder.cpp'],
+gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_tests', ['tests/core/test_project_scaffolder.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_project_scaffolder.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('project_scaffolder_tests', gridlock_project_scaffolder_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_code_folding_tests = executable('gridlock_code_folding_tests',
-  ['tests/core/test_code_folding.cpp'],
+gridlock_code_folding_tests = executable('gridlock_code_folding_tests', ['tests/core/test_code_folding.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_code_folding.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('code_folding_tests', gridlock_code_folding_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_workspace_replace_tests = executable('gridlock_workspace_replace_tests',
@@ -726,6 +720,11 @@ gridlock_ws_security_tests = executable('gridlock_ws_security_tests', ['tests/co
   qt6.compile_moc(sources : 'tests/core/test_workspace_security.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('workspace_security_tests', gridlock_ws_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_adv_parser_tests = executable('gridlock_adv_parser_tests', ['tests/hpc/test_adversarial_parsers.cpp'],
+  qt6.compile_moc(sources : 'tests/hpc/test_adversarial_parsers.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
+test('adversarial_parser_tests', gridlock_adv_parser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)

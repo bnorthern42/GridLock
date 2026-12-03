@@ -22,6 +22,9 @@
 
 namespace gridlock::mi {
 
+/** @brief Maximum permitted nested `{...}` / `[...]` delimiter depth in GDB/MI payloads. */
+inline constexpr int kMaxMiNestingDepth = 64;
+
 /**
  * @brief Unescapes a GDB/MI C-style quoted string body in a single linear pass.
  */
@@ -106,7 +109,7 @@ inline QString extractBalancedInterior(const QString& text,
     if (ch == QLatin1Char('"')) {
       inQuotes = true;
     } else if (ch == openCh) {
-      ++depth;
+      if (++depth > kMaxMiNestingDepth) return QString();
     } else if (ch == closeCh) {
       if (--depth == 0) {
         if (outFound) *outFound = true;
@@ -170,7 +173,7 @@ inline QVector<QString> extractTopLevelMiTuples(const QString& listBody) {
       inQuotes = true;
     } else if (ch == QLatin1Char('{')) {
       if (braceDepth == 0) tupleStart = i + 1;
-      ++braceDepth;
+      if (++braceDepth > kMaxMiNestingDepth) return {};
     } else if (ch == QLatin1Char('}')) {
       if (braceDepth > 0 && --braceDepth == 0 && tupleStart >= 0) {
         tuples.append(listBody.mid(tupleStart, i - tupleStart));

@@ -55,6 +55,7 @@ struct WorkspaceReplaceRequest {
   int maxFiles = 2000;
   int maxTotalMatches = 10000;
   qint64 maxFileSizeBytes = 2 * 1024 * 1024;
+  int regexTimeoutMs = 250;
 };
 
 /**
@@ -64,6 +65,7 @@ struct WorkspaceReplaceRequest {
 struct WorkspaceReplaceResult {
   bool valid = false;
   bool cancelled = false;
+  bool timedOut = false;
   QString errorString;
   int totalMatchCount = 0;
   int replacedMatchCount = 0;

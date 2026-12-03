@@ -9,6 +9,7 @@
 
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QRegularExpression>
 
@@ -90,6 +91,12 @@ GlobFilter buildGlobFilter(const QString& includeGlobs, const QString& excludeGl
   return filter;
 }
 
+bool hasNestedQuantifierRisk(const QString& pattern) {
+  static const QRegularExpression kNestedQuant(
+      QStringLiteral("\\([^()]*[+*][^()]*\\)[+*]|\\([^()]*\\{[0-9,]+\\}[^()]*\\)[+*]"));
+  return kNestedQuant.match(pattern).hasMatch();
+}
+
 QRegularExpression compileSearchRegex(const QString& query,
                                       const SearchMatchOptions& options,
                                       QString* errorOut,
@@ -110,6 +117,9 @@ QRegularExpression compileSearchRegex(const QString& query,
   }
   if (options.wholeWord) {
     pattern = QStringLiteral("\\b(?:") + pattern + QStringLiteral(")\\b");
+  }
+  if (options.useRegex) {
+    pattern = QStringLiteral("(*LIMIT_MATCH=50000)(*LIMIT_DEPTH=256)") + pattern;
   }
 
   QRegularExpression::PatternOptions patOpts = QRegularExpression::MultilineOption;
@@ -236,9 +246,18 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
   }
   std::sort(relPaths.begin(), relPaths.end());
 
+  const bool riskyRegex = request.options.useRegex && hasNestedQuantifierRisk(request.query);
+  QElapsedTimer regexTimer;
+  regexTimer.start();
+
   for (const QString& relPath : relPaths) {
     if (SearchEverywhereEngine::isCancelled(generation, expectedGeneration)) {
       res.cancelled = true;
+      return res;
+    }
+    if (request.options.useRegex && request.regexTimeoutMs > 0 && regexTimer.elapsed() >= request.regexTimeoutMs) {
+      res.timedOut = true;
+      res.errorString = QStringLiteral("Regex search timed out after %1 ms.").arg(regexTimer.elapsed());
       return res;
     }
     if (res.totalMatchCount >= request.maxTotalMatches) break;
@@ -256,6 +275,11 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
     QVector<WorkspaceReplaceMatch> fileMatches;
     auto mit = re.globalMatch(text);
     while (mit.hasNext()) {
+      if (request.options.useRegex && request.regexTimeoutMs > 0 && regexTimer.elapsed() >= request.regexTimeoutMs) {
+        res.timedOut = true;
+        res.errorString = QStringLiteral("Regex search timed out after %1 ms.").arg(regexTimer.elapsed());
+        return res;
+      }
       const QRegularExpressionMatch m = mit.next();
       if (m.capturedLength() == 0) continue;
       if (lineStarts.isEmpty()) lineStarts = buildLineStarts(text);
@@ -273,6 +297,12 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
       fileMatches.append(std::move(hit));
       ++res.totalMatchCount;
       if (res.totalMatchCount >= request.maxTotalMatches) break;
+    }
+    if (riskyRegex && fileMatches.isEmpty() && text.size() >= 24) {
+      res.timedOut = true;
+      res.errorString = QStringLiteral(
+          "Regex search aborted: backtracking step limit reached (possible catastrophic backtracking).");
+      return res;
     }
 
     if (!fileMatches.isEmpty()) {

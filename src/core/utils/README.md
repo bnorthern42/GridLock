@@ -23,6 +23,8 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
   - Lightweight, non-blocking workspace VCS branch probe supporting Git (`.git` dirs and `gitdir:` worktree/submodule files), Jujutsu (`.jj`), Mercurial (`.hg`), Perforce (`.p4config`), Subversion (`.svn`), Sapling (`.sl`), Fossil (`.fslckout`/`_FOSSIL_`), Pijul (`.pijul`), Plastic SCM (`.plastic`), and Darcs (`_darcs`), with `QFileSystemWatcher` live updates, Preferences enable/disable toggle, and optional custom VCS CLI path (`tests/core/test_cliparser.cpp`).
 - `JsonRpcFramer.hpp`:
   - Bounded `Content-Length` JSON-RPC message framing shared by `src/core/lsp/ClangdLspClient` and `src/core/hpc/dap/DapCoordinator`.
+- `RankOutputRingBuffer.hpp`:
+  - Thread-safe bounded per-rank stdout/stderr/MI ring buffer (`kDefaultMaxLinesPerRank = 2000`) with lock-free cancellation backpressure for 256-rank output bursts (`tests/hpc/test_adversarial_parsers.cpp`).
 - Related domain subdirectories:
   - Native ELF64 inspection lives in `src/core/binary/` (`ElfBinaryInspector.{hpp,cpp}`, `ElfBinaryParser.cpp`).
   - `clangd` LSP client lives in `src/core/lsp/` (`ClangdLspClient.{hpp,cpp}`, `ClangdLspNavigation.cpp`, `ClangdLspScopeAnalyzer.hpp`, `ClangdLspTextHelpers.hpp`).
