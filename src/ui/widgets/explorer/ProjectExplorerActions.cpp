@@ -626,6 +626,15 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
   connect(deleteAct, &QAction::triggered, this, [this, selInfo]() {
     if (QMessageBox::question(this, tr("Delete Entry"), tr("Delete '%1' from disk?").arg(selInfo.fileName())) == QMessageBox::Yes) deleteEntry(selInfo.absoluteFilePath());
   });
+
+  menu->addSeparator();
+  QAction* showHiddenAct = menu->addAction(tr("Show Hidden Files"));
+  showHiddenAct->setObjectName(QStringLiteral("projectExplorerShowHiddenAction"));
+  showHiddenAct->setCheckable(true);
+  showHiddenAct->setChecked(m_showHiddenFiles);
+  connect(showHiddenAct, &QAction::toggled, this, [this](bool checked) {
+    setShowHiddenFiles(checked);
+  });
 }
 
 /** @brief Displays the interactive right-click CRUD context menu on the FILES tree view. */

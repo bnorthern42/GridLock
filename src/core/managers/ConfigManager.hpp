@@ -349,6 +349,11 @@ class ConfigManager {
   /** @brief Sets and persists the optional custom VCS CLI executable path. */
   void setVcsExecutablePath(const QString& path);
 
+  /** @brief Returns whether hidden files/directories are shown in ProjectExplorerWidget (default: false). */
+  bool showHiddenFiles() const;
+  /** @brief Sets and persists whether hidden files/directories are shown in ProjectExplorerWidget. */
+  void setShowHiddenFiles(bool show);
+
   /** @brief Returns whether GridLock should prompt before quitting (default: true, unified INI store). */
   bool confirmQuitEnabled() const;
   /** @brief Sets and persists the confirm-before-quit preference in the unified INI settings store. */

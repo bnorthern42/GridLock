@@ -148,8 +148,11 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   };
 
   m_rootPath = QDir::currentPath();
+  m_showHiddenFiles = gridlock::core::ConfigManager::instance().showHiddenFiles();
   m_fileSystemModel = new ExplorerFileSystemModel(this);
-  m_fileSystemModel->setFilter(QDir::NoDotAndDotDot | QDir::AllDirs | QDir::Files);
+  QDir::Filters fsFilters = QDir::NoDotAndDotDot | QDir::AllDirs | QDir::Files;
+  if (m_showHiddenFiles) fsFilters |= QDir::Hidden;
+  m_fileSystemModel->setFilter(fsFilters);
   m_fileSystemModel->setRootPath(m_rootPath);
   m_filteredFileModel = new QStandardItemModel(this);
   m_filteredFileModel->setHorizontalHeaderLabels({QStringLiteral("Name")});
@@ -396,6 +399,20 @@ void ProjectExplorerWidget::configureSortableTable(QTableWidget* table, const QS
       hdr->setSectionResizeMode(i, QHeaderView::Interactive);
       if (i < widths.size()) table->setColumnWidth(i, widths.at(i));
     }
+  }
+}
+
+void ProjectExplorerWidget::setShowHiddenFiles(bool show) {
+  m_showHiddenFiles = show;
+  gridlock::core::ConfigManager::instance().setShowHiddenFiles(show);
+  if (m_fileSystemModel) {
+    QDir::Filters filters = QDir::NoDotAndDotDot | QDir::AllDirs | QDir::Files;
+    if (show) filters |= QDir::Hidden;
+    m_fileSystemModel->setFilter(filters);
+  }
+  m_fileIndexDirty = true;
+  if (m_explorerFilterEdit && !m_explorerFilterEdit->text().trimmed().isEmpty()) {
+    applyExplorerFilter(m_explorerFilterEdit->text());
   }
 }
 

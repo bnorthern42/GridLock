@@ -510,6 +510,29 @@ void ConfigManager::setVcsExecutablePath(const QString& path) {
   s.sync();
 }
 
+/** @brief Returns whether hidden files/directories are shown in ProjectExplorerWidget (default: false). */
+bool ConfigManager::showHiddenFiles() const {
+  if (auto* ws = m_tomlState->config["workspace"].as_table()) {
+    if (auto v = ws->get("show_hidden_files"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return QSettings(debuggerSettingsPath(), QSettings::IniFormat)
+      .value(QStringLiteral("workspace/show_hidden_files"), false).toBool();
+}
+
+/** @brief Sets and persists whether hidden files/directories are shown in ProjectExplorerWidget. */
+void ConfigManager::setShowHiddenFiles(bool show) {
+  toml::table ws;
+  if (auto* ex = m_tomlState->config["workspace"].as_table()) ws = *ex;
+  ws.insert_or_assign("show_hidden_files", show);
+  m_tomlState->config.insert_or_assign("workspace", ws);
+  (void)writeTomlAtomically(configFilePath(), m_tomlState->config);
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("workspace/show_hidden_files"), show);
+  s.sync();
+}
+
 /** @brief Returns deduplicated existing recent session/workspace paths (most recent first, capped at 10). */
 QStringList ConfigManager::recentSessions() const {
   QStringList out;

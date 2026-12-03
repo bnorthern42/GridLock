@@ -33,6 +33,7 @@
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
+#include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
 #include "../../src/ui/views/memory/MemoryProfilerWidget.hpp"
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
@@ -395,6 +396,73 @@ void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
     QVERIFY(mw.switchWorkspaceDirectory(wsA.path()));
     QApplication::processEvents();
     QVERIFY2(!gitBranchLabel->isVisible(), "#cutterStatusGitBranch must hide cleanly in a non-Git workspace");
+
+    // 6. ProjectExplorerWidget: Show Hidden Files context menu toggle & ConfigManager persistence.
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir cfgDir;
+        QTemporaryDir hiddenWs;
+        QVERIFY(cfgDir.isValid() && hiddenWs.isValid());
+        const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+        struct CfgGuard {
+            QByteArray prev;
+            ~CfgGuard() {
+                if (prev.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+                else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prev);
+            }
+        } cfgGuard{prevCfg};
+
+        QVERIFY(QDir().mkpath(hiddenWs.filePath(QStringLiteral("src"))));
+        QVERIFY(QDir().mkpath(hiddenWs.filePath(QStringLiteral(".github"))));
+        {
+            QFile f1(hiddenWs.filePath(QStringLiteral("main.cpp")));
+            QVERIFY(f1.open(QIODevice::WriteOnly | QIODevice::Text));
+            f1.write("int main() { return 0; }\n");
+            QFile f2(hiddenWs.filePath(QStringLiteral(".gitignore")));
+            QVERIFY(f2.open(QIODevice::WriteOnly | QIODevice::Text));
+            f2.write("builddir/\n");
+        }
+        auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+        QVERIFY(explorer != nullptr);
+        QVERIFY(mw.switchWorkspaceDirectory(hiddenWs.path()));
+        QApplication::processEvents();
+
+        auto& cfg = gridlock::core::ConfigManager::instance();
+        QVERIFY(!cfg.showHiddenFiles());
+        QVERIFY(!explorer->showHiddenFiles());
+        QTRY_VERIFY_WITH_TIMEOUT(explorer->modelIndexForFilePath(hiddenWs.filePath(QStringLiteral("main.cpp"))).isValid(), 3000);
+        QVERIFY2(!explorer->modelIndexForFilePath(hiddenWs.filePath(QStringLiteral(".gitignore"))).isValid(),
+                 "Hidden .gitignore must be excluded by default");
+        QVERIFY2(!explorer->modelIndexForFilePath(hiddenWs.filePath(QStringLiteral(".github"))).isValid(),
+                 "Hidden .github/ must be excluded by default");
+
+        // Context menu on empty viewport space must expose checkable #projectExplorerShowHiddenAction.
+        QMenu ctxMenu;
+        explorer->populateTreeContextMenu(&ctxMenu, QModelIndex());
+        QAction* showHiddenAct = nullptr;
+        for (QAction* act : ctxMenu.actions()) {
+            if (act && act->objectName() == QLatin1String("projectExplorerShowHiddenAction")) {
+                showHiddenAct = act;
+                break;
+            }
+        }
+        QVERIFY2(showHiddenAct != nullptr && showHiddenAct->isCheckable() && !showHiddenAct->isChecked(),
+                 "Context menu must expose unchecked checkable #projectExplorerShowHiddenAction");
+
+        showHiddenAct->trigger();
+        QApplication::processEvents();
+        QVERIFY(explorer->showHiddenFiles());
+        QVERIFY(cfg.showHiddenFiles());
+        QTRY_VERIFY_WITH_TIMEOUT(explorer->modelIndexForFilePath(hiddenWs.filePath(QStringLiteral(".gitignore"))).isValid(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(explorer->modelIndexForFilePath(hiddenWs.filePath(QStringLiteral(".github"))).isValid(), 3000);
+
+        showHiddenAct->trigger();
+        QApplication::processEvents();
+        QVERIFY(!explorer->showHiddenFiles());
+        QVERIFY(!cfg.showHiddenFiles());
+        QTRY_VERIFY_WITH_TIMEOUT(!explorer->modelIndexForFilePath(hiddenWs.filePath(QStringLiteral(".gitignore"))).isValid(), 3000);
+    }
 }
 
 void TestMainWindowUI::testAsyncSearchCancellationLspCancelAndProjectBinaries() {

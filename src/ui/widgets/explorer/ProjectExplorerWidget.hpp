@@ -201,6 +201,12 @@ public:
     /** @brief Populates @p menu with file open/split and CRUD context actions for @p idx. */
     void populateTreeContextMenu(QMenu* menu, const QModelIndex& idx);
 
+    /** @brief Toggles visibility of hidden dotfiles and dot-directories in the FILES tree. */
+    void setShowHiddenFiles(bool show);
+
+    /** @brief Returns true when hidden dotfiles and dot-directories are visible in the FILES tree. */
+    bool showHiddenFiles() const noexcept { return m_showHiddenFiles; }
+
 signals:
     /**
      * @brief Emitted when a file is double-clicked in the tree view.
@@ -279,6 +285,7 @@ private:
     FileIconProvider* m_iconProvider = nullptr;
     QVector<QPair<QString, QString>> m_indexedFiles;
     bool m_fileIndexDirty = true;
+    bool m_showHiddenFiles = false;
     QPushButton* m_openFolderBtn = nullptr;
     QPushButton* m_collapseAllBtn = nullptr;
     QPushButton* m_filesModeBtn = nullptr;
