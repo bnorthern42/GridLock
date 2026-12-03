@@ -157,7 +157,8 @@ Qt::ItemFlags VariableTreeModel::flags(const QModelIndex& index) const {
 bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value, int role) {
     if (!index.isValid() || index.column() != 1 || role != Qt::EditRole) return false;
     VariableNode* node = getNode(index);
-    if (!node || node == m_rootNode.get() || isCompositeVariable(node) || !node->children.empty()) return false;
+    if (!node || node == m_rootNode.get() || node->type == QLatin1String("status") ||
+        isCompositeVariable(node) || !node->children.empty()) return false;
     const QString newVal = value.toString().trimmed();
     if (newVal.isEmpty() || newVal == node->value.trimmed()) return false;
     const QString fullExpr = buildExpressionPath(node).trimmed();
@@ -239,6 +240,21 @@ void VariableTreeModel::loadLocals(int rankId) {
     if (m_coordinator) {
         m_coordinator->requestFrameLocals(rankId);
     }
+}
+
+void VariableTreeModel::showRunningPlaceholder(int rankId, const QString& statusLabel) {
+    clear();
+    m_currentRankId = rankId;
+    const QString label = statusLabel.trimmed().isEmpty()
+                              ? QStringLiteral("Rank %1 is running...").arg(rankId)
+                              : statusLabel.trimmed();
+    auto placeholder = std::make_unique<VariableNode>(label, QStringLiteral("status"), QString(), QString(), 0, 0,
+                                                      m_rootNode.get());
+    placeholder->childrenLoaded = true;
+    beginInsertRows(QModelIndex(), 0, 0);
+    m_rootNode->children.push_back(std::move(placeholder));
+    m_rootNode->numChildren = 1;
+    endInsertRows();
 }
 
 void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJsonArray& variables) {

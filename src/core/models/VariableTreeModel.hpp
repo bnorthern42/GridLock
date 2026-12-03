@@ -87,6 +87,9 @@ public:
     /** @brief Deletes backend GDB varobjs and resets the tree model to an empty root. */
     void clear();
 
+    /** @brief Clears stale locals immediately and shows a non-editable running/status placeholder row for @p rankId. */
+    void showRunningPlaceholder(int rankId, const QString& statusLabel = QString());
+
 signals:
     /** @brief Emitted when a leaf variable value is modified via `setData()`. */
     void variableEditRequested(int rankId, const QString& fullExpression, const QString& newValue);

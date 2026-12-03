@@ -642,6 +642,70 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
     for (int r = 0; r < 4; ++r) QVERIFY(rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>().currentState == QStringLiteral("exited") && !rackView->item(r)->isHidden());
     if (statusLbl) QVERIFY(statusLbl->text().contains(QStringLiteral("EXITED"), Qt::CaseInsensitive));
 
+    // 8-rank Continue -> Rank 1 breakpoint (0x40065a) -> sibling MPI_Finalize reconciliation & reactive Variables/ServerRackView sync.
+    {
+        gridlock::GdbRankCoordinator syncCoord; syncCoord.initializeMockSession(8); mw.setCoordinator(&syncCoord);
+        auto* varsDock = mw.findChild<gridlock::VariablesDockWidget*>();
+        auto* varsTree = varsDock ? varsDock->findChild<QTreeView*>() : nullptr;
+        QVERIFY(varsDock && varsTree && varsTree->model());
+        rackView->setStateFilter(QStringLiteral("all"));
+        for (int r = 0; r < 8; ++r) {
+            syncCoord.processGdbOutput(r, QStringLiteral(
+                "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"2\","
+                "frame={addr=\"0x0000000000400507\",func=\"main\",args=[],file=\"inspection_demo.cpp\","
+                "fullname=\"/tmp/inspection_demo.cpp\",line=\"16\"},thread-id=\"1\",stopped-threads=\"all\"\n"));
+        }
+        syncCoord.processGdbOutput(0, QStringLiteral("201^done,variables=[{name=\"i\",type=\"int\",value=\"32767\"}]\n"));
+        QApplication::processEvents();
+        QCOMPARE(rackView->count(), 8);
+        QCOMPARE(rackView->rankPcAddress(0), 0x400507ULL);
+        QVERIFY2(varsTree->model()->rowCount() >= 1 && varsTree->model()->index(0, 0).data().toString() == QStringLiteral("i"), "Rank 0 stopped locals must display 'i'");
+
+        QSet<int> probedSiblings;
+        connect(&syncCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, [&](int rk, const QString& cmd) {
+            if (cmd.contains(QStringLiteral("202-stack-list-frames 0 47"))) probedSiblings.insert(rk);
+        });
+        for (int r = 0; r < 8; ++r) syncCoord.processGdbOutput(r, QStringLiteral("*running,thread-id=\"all\"\n"));
+        QApplication::processEvents();
+        QVERIFY2(varsTree->model()->rowCount() == 0 ||
+                     (varsTree->model()->index(0, 0).data().toString() != QStringLiteral("i") &&
+                      varsTree->model()->index(0, 0).data().toString().contains(QStringLiteral("running"), Qt::CaseInsensitive)),
+                 qPrintable(QStringLiteral("Stale variable remained after *running: %1").arg(varsTree->model()->index(0, 0).data().toString())));
+        for (int r = 0; r < 8; ++r) {
+            const auto st = rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>();
+            QCOMPARE(st.currentState, QStringLiteral("running"));
+            QVERIFY2(rackView->rankPcAddress(r) == 0ULL && st.registers.value(16) == QStringLiteral("RUNNING..."),
+                     qPrintable(QStringLiteral("Rank %1 kept stale PC '%2'").arg(r).arg(st.registers.value(16))));
+        }
+
+        probedSiblings.clear();
+        syncCoord.processGdbOutput(1, QStringLiteral(
+            "*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\","
+            "frame={addr=\"0x000000000040065a\",func=\"main\",args=[],file=\"inspection_demo.cpp\","
+            "fullname=\"/tmp/inspection_demo.cpp\",line=\"23\"},thread-id=\"1\",stopped-threads=\"all\"\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(probedSiblings.contains(0) && probedSiblings.contains(7) && !probedSiblings.contains(1), 500);
+        const QString finStack = QStringLiteral(
+            "202^done,stack=[frame={level=\"0\",addr=\"0x00007ffff7a11234\",func=\"opal_progress\"},"
+            "frame={level=\"1\",addr=\"0x00007ffff7b22345\",func=\"ompi_mpi_finalize\"},"
+            "frame={level=\"2\",addr=\"0x00007ffff7b22400\",func=\"PMPI_Finalize\"},"
+            "frame={level=\"3\",addr=\"0x0000000000400680\",func=\"main\",file=\"inspection_demo.cpp\",fullname=\"/tmp/inspection_demo.cpp\",line=\"24\"}]\n");
+        for (int r = 0; r < 8; ++r) { if (r != 1) syncCoord.processGdbOutput(r, finStack); }
+        QApplication::processEvents();
+        QCOMPARE(rackView->item(1)->data(Qt::UserRole + 1).value<gridlock::RankState>().currentState, QStringLiteral("stopped"));
+        for (int r = 0; r < 8; ++r) {
+            if (r == 1) continue;
+            QCOMPARE(syncCoord.getRankState(r).currentState, QStringLiteral("finalizing"));
+            QCOMPARE(rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>().currentState, QStringLiteral("finalizing"));
+        }
+        rackView->setStateFilter(QStringLiteral("stopped"));
+        QCOMPARE(rackView->visibleRankCount(), 1);
+        syncCoord.processGdbOutput(2, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\",frame={addr=\"0x000000000040065a\",func=\"main\",line=\"23\"},thread-id=\"1\"\n"));
+        QApplication::processEvents();
+        QCOMPARE(rackView->visibleRankCount(), 2);
+        rackView->setStateFilter(QStringLiteral("all"));
+        mw.setCoordinator(nullptr);
+    }
+
     if (qEnvironmentVariableIntValue("GL_VERIFY_LIVE_QEMU_REMOTE") == 1) {
         gridlock::ui::MainWindow liveMw; liveMw.resize(1440, 900); liveMw.show(); QApplication::processEvents();
         QStringList liveErrors;

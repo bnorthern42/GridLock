@@ -397,7 +397,17 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
   int count = 0;
   for (auto it = bps.constBegin(); it != bps.constEnd(); ++it)
     for (int line : *it) { writeCmd(rankId, detail::buildBreakInsertCmd(it.key(), line, QString())); count++; }
-  if (count == 0) { writeCmd(rankId, "-exec-continue\n"); rp->state.currentState = "running"; }
+  if (count == 0) {
+    writeCmd(rankId, "-exec-continue\n");
+    rp->state.currentState = "running";
+    rp->state.registers.remove(16);
+    rp->state.currentFunction.clear();
+    rp->state.currentFile.clear();
+    rp->state.currentLine = 0;
+    rp->state.userAnchorAddress = 0ULL;
+    rp->state.userAnchorFile.clear();
+    rp->state.userAnchorLine = 0;
+  }
   else { rp->state.pendingBreakpoints = count; rp->state.currentState = "sync_flushing"; }
 }
 
@@ -405,6 +415,7 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   const bool prevShuttingDown = m_shuttingDown;
   m_shuttingDown = true;
   if (m_workerWatchdog) m_workerWatchdog->stop();
+  if (m_siblingFinalizeProbeTimer) m_siblingFinalizeProbeTimer->stop();
   QVector<pid_t> spawnedPids;
   if (m_mpirunProcess) m_mpirunProcess->disconnect();
   const bool killRemoteStub = property("gl_terminate_remote_gdbserver").toBool();

@@ -488,7 +488,12 @@ bool MainWindow::continueExecutionWorkflow() {
         const auto kind = activeExecutionSubGroupKind();
         if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
             for (auto& [rk, st] : m_latestStates) {
-                if (st.currentState == QLatin1String("stopped")) { st.currentState = QStringLiteral("running"); if (m_serverRackView) m_serverRackView->updateRankState(rk, st); }
+                if (st.currentState == QLatin1String("stopped")) {
+                    st.currentState = QStringLiteral("running");
+                    st.registers.remove(16); st.currentFunction.clear(); st.currentFile.clear(); st.currentLine = 0; st.userAnchorAddress = 0ULL;
+                    if (m_serverRackView) m_serverRackView->updateRankState(rk, st);
+                    if (m_variablesDockWidget && m_variablesDockWidget->currentRankId() == rk) m_variablesDockWidget->clearForRunningRank(rk);
+                }
             }
             updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING"));
             m_coordinator->continueExecution(-1);
@@ -499,7 +504,9 @@ bool MainWindow::continueExecutionWorkflow() {
         for (int rk : targets) {
             if (auto it = m_latestStates.find(rk); it != m_latestStates.end() && it->second.currentState == QLatin1String("stopped")) {
                 it->second.currentState = QStringLiteral("running");
+                it->second.registers.remove(16); it->second.currentFunction.clear(); it->second.currentFile.clear(); it->second.currentLine = 0; it->second.userAnchorAddress = 0ULL;
                 if (m_serverRackView) m_serverRackView->updateRankState(rk, it->second);
+                if (m_variablesDockWidget && m_variablesDockWidget->currentRankId() == rk) m_variablesDockWidget->clearForRunningRank(rk);
             }
         }
         updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING GROUP (%1)").arg(targets.size()));

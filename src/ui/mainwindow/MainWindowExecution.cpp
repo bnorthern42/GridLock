@@ -482,9 +482,17 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
     const bool hadPrev = m_latestStates.contains(rankId);
     const RankState prev = hadPrev ? m_latestStates[rankId] : RankState{};
     RankState effectiveState = state;
+    StackFrameEntry curLeafFrame;
+    curLeafFrame.function = effectiveState.currentFunction;
+    curLeafFrame.file = effectiveState.currentFile.isEmpty() ? QStringLiteral("<user>") : effectiveState.currentFile;
+    curLeafFrame.line = (effectiveState.currentLine > 0) ? effectiveState.currentLine : 1;
+    const bool inUserFuncStop =
+        effectiveState.isStopped() && !effectiveState.currentFunction.isEmpty() &&
+        !gridlock::core::DeadlockAnalyzer::isFinalizeFrame(effectiveState.currentFunction) &&
+        !gridlock::core::DeadlockAnalyzer::isSystemRuntimeFrame(curLeafFrame);
     const bool isFinalizeRank =
         effectiveState.isFinalizing() ||
-        (!effectiveState.isExited() &&
+        (!effectiveState.isExited() && !inUserFuncStop &&
          (gridlock::core::DeadlockAnalyzer::isFinalizeFrame(effectiveState.currentFunction) ||
           gridlock::core::DeadlockAnalyzer::hasFinalizeFrame(m_cachedStackFrames.value(rankId)) ||
           (m_deadlockAnalyzer && m_deadlockAnalyzer->isRankFinalizing(rankId) && !effectiveState.isRunning())));
@@ -504,8 +512,20 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         if (m_callStackDockWidget) m_callStackDockWidget->removeParallelRank(rankId);
     }
     if (effectiveState.isRunning()) {
+        m_cachedStackFrames.remove(rankId);
         m_selectedFrameLevel[rankId] = 0;
+        effectiveState.registers.remove(16);
+        effectiveState.currentFunction.clear();
+        effectiveState.currentFile.clear();
+        effectiveState.currentLine = 0;
+        effectiveState.userAnchorAddress = 0ULL;
+        effectiveState.userAnchorFile.clear();
+        effectiveState.userAnchorLine = 0;
+        m_latestStates[rankId] = effectiveState;
         if (rankId == m_focusedRank && m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
+        if (m_variablesDockWidget && m_variablesDockWidget->currentRankId() == rankId) {
+            m_variablesDockWidget->clearForRunningRank(rankId);
+        }
     }
     if (m_serverRackView) m_serverRackView->updateRankState(rankId, effectiveState);
     const QString pcAddr = effectiveState.registers.value(16, m_currentSeekOrPc);

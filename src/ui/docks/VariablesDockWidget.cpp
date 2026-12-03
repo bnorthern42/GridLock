@@ -564,6 +564,11 @@ void VariablesDockWidget::onRankSelected(int index) {
     emit rankSelectionChanged(rankId);
 }
 
+void VariablesDockWidget::clearForRunningRank(int rankId, const QString& statusLabel) {
+    if (rankId != m_currentRankId || !m_model) return;
+    m_model->showRunningPlaceholder(rankId, statusLabel);
+}
+
 /**
  * @brief Handles state changes on MPI ranks to refresh variable trees upon suspension.
  * @param rankId Zero-based rank index.
@@ -576,10 +581,17 @@ void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state)
         onProcessCountChanged();
     }
 
-    // If focused rank has stopped, reload stack frame local variables.
-    if (rankId == m_currentRankId && state.isStopped()) {
-        if (rankExecutionStateFromString(m_lastRankStates.value(rankId)) != RankExecutionState::Stopped) {
-            m_model->loadLocals(rankId);
+    if (rankId == m_currentRankId) {
+        if (state.isRunning()) {
+            clearForRunningRank(rankId, tr("Rank %1 is running...").arg(rankId));
+        } else if (state.isFinalizing()) {
+            clearForRunningRank(rankId, tr("Rank %1 is finalizing (MPI_Finalize)...").arg(rankId));
+        } else if (state.isExited()) {
+            clearForRunningRank(rankId, tr("Rank %1 exited").arg(rankId));
+        } else if (state.isStopped()) {
+            if (rankExecutionStateFromString(m_lastRankStates.value(rankId)) != RankExecutionState::Stopped) {
+                m_model->loadLocals(rankId);
+            }
         }
     }
     m_lastRankStates[rankId] = state.currentState;

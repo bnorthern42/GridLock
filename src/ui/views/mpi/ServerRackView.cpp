@@ -304,9 +304,17 @@ void ServerRackView::updateRanks(const QList<RankState>& ranks) {
         st.rankId = rankId;
         const bool isIdle = (st.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
                              st.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0);
-        // Ensure register 16 holds a dash when idle/exited or a valid formatted PC when active
+        const bool isRunning = (st.currentState.compare(QStringLiteral("running"), Qt::CaseInsensitive) == 0);
+        // Ensure register 16 holds a dash when idle/exited, RUNNING... when active, or a valid formatted PC when stopped
         if (isIdle) {
             st.registers[16] = QStringLiteral("-");
+            st.userAnchorAddress = 0ULL;
+        } else if (isRunning) {
+            st.registers[16] = QStringLiteral("RUNNING...");
+            st.userAnchorAddress = 0ULL;
+            st.currentFunction.clear();
+            st.currentFile.clear();
+            st.currentLine = 0;
         } else if (!st.registers.contains(16) || st.registers.value(16).trimmed().isEmpty()) {
             const uint64_t pc = extractPcFromState(rankId, st);
             st.registers[16] = (pc != 0ULL) ? QStringLiteral("0x%1").arg(pc, 8, 16, QChar('0')) : QStringLiteral("-");
@@ -345,8 +353,16 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
     normalized.rankId = rank;
     const bool isIdle = (normalized.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
                          normalized.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0);
+    const bool isRunning = (normalized.currentState.compare(QStringLiteral("running"), Qt::CaseInsensitive) == 0);
     if (isIdle) {
         normalized.registers[16] = QStringLiteral("—");
+        normalized.userAnchorAddress = 0ULL;
+    } else if (isRunning) {
+        normalized.registers[16] = QStringLiteral("RUNNING...");
+        normalized.userAnchorAddress = 0ULL;
+        normalized.currentFunction.clear();
+        normalized.currentFile.clear();
+        normalized.currentLine = 0;
     } else if (!normalized.registers.contains(16) || normalized.registers.value(16).trimmed().isEmpty()) {
         const uint64_t pc = extractPcFromState(rank, normalized);
         normalized.registers[16] = (pc != 0ULL) ? QStringLiteral("0x%1").arg(pc, 8, 16, QChar('0')) : QStringLiteral("—");
@@ -380,11 +396,12 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
     m_rankCount = count();
     if (QListWidgetItem* item = this->item(rank)) {
         item->setData(Qt::UserRole + 1, QVariant::fromValue(normalized));
-        const bool wasHidden = item->isHidden();
-        const bool nowHidden = !stateMatchesFilter(normalized.currentState, m_stateFilter);
-        item->setHidden(nowHidden);
-        if (grewCount || wasHidden != nowHidden) doItemsLayout();
+        const bool stateOk = stateMatchesFilter(normalized.currentState, m_stateFilter);
+        const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rank);
+        item->setHidden(!(stateOk && subsetOk));
+        doItemsLayout();
         viewport()->update();
+        update();
     }
     if (pcChanged || grewCount) {
         if (m_ranksUpdatedTimer) m_ranksUpdatedTimer->start();

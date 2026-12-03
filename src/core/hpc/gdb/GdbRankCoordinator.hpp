@@ -144,6 +144,8 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void requestStackAndThreads(int rank) override;
   /** @brief Sends a non-blocking stack-frame probe to still-running sibling ranks when @p stoppedRankId pauses. */
   void probeRunningSiblingRanks(int stoppedRankId);
+  /** @brief Schedules a short settle-window (~50 ms) sibling MPI_Finalize probe after a breakpoint stop. */
+  void scheduleSiblingFinalizeProbe(int stoppedRankId);
   void selectStackFrame(int rank, int threadId, int frameLevel) override;
   void requestVariableChildren(int rank, const QString& parentExpression) override;
   void requestFrameLocals(int rankId) override {
@@ -497,6 +499,8 @@ class GdbRankCoordinator : public IBackendCoordinator {
 
   std::unique_ptr<QProcess> m_mpirunProcess;
   QTimer* m_workerWatchdog = nullptr;
+  QTimer* m_siblingFinalizeProbeTimer = nullptr;
+  int m_pendingSiblingProbeRank = -1;
   std::vector<std::unique_ptr<RankProcess>> m_processes;
   std::vector<PendingBreakpoint> m_pendingBreakpoints;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;

@@ -11,6 +11,7 @@
 #include "GdbRankCoordinator.hpp"
 #include "GdbMiParser.hpp"
 #include "MiSanitizer.hpp"
+#include "../analysis/DeadlockAnalyzer.hpp"
 #include "../system/HpcIpcCleaner.hpp"
 
 #include <unistd.h>
@@ -279,6 +280,19 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
     m_rankFrames[rankId] = frames;
     emit stackTraceUpdated(rankId, frames);
     if (!isRankValidForGen(rankId, sessionGen)) return true;
+
+    if (auto& rp = m_processes[rankId]; !rp->state.isExited() && gridlock::core::DeadlockAnalyzer::hasFinalizeFrame(frames)) {
+      const auto anchor = gridlock::core::DeadlockAnalyzer::findFinalizeUserAnchorFrame(frames);
+      rp->state.setExecutionState(RankExecutionState::Finalizing);
+      rp->state.currentFunction = QStringLiteral("MPI_Finalize");
+      if (anchor.has_value()) {
+        rp->state.userAnchorAddress = anchor->address;
+        rp->state.userAnchorFile = anchor->file;
+        rp->state.userAnchorLine = anchor->line;
+      }
+      emit rankStateChanged(rankId, rp->state);
+      if (!isRankValidForGen(rankId, sessionGen)) return true;
+    }
 
     if (m_pendingFrameSelect.contains(rankId)) {
       const int targetLevel = m_pendingFrameSelect.take(rankId);
@@ -667,6 +681,21 @@ void GdbRankCoordinator::pollFifoWorkerHealth() {
     }
   }
   if (!anyFifoActive && m_workerWatchdog) m_workerWatchdog->stop();
+}
+
+void GdbRankCoordinator::scheduleSiblingFinalizeProbe(int stoppedRankId) {
+  if (m_shuttingDown || m_processes.size() <= 1) return;
+  m_pendingSiblingProbeRank = stoppedRankId;
+  if (!m_siblingFinalizeProbeTimer) {
+    m_siblingFinalizeProbeTimer = new QTimer(this);
+    m_siblingFinalizeProbeTimer->setSingleShot(true);
+    connect(m_siblingFinalizeProbeTimer, &QTimer::timeout, this, [this]() {
+      if (!m_shuttingDown && m_pendingSiblingProbeRank >= 0) {
+        probeRunningSiblingRanks(m_pendingSiblingProbeRank);
+      }
+    });
+  }
+  m_siblingFinalizeProbeTimer->start(50);
 }
 
 void GdbRankCoordinator::probeRunningSiblingRanks(int stoppedRankId) {

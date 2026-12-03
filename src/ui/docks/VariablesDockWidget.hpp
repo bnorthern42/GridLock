@@ -93,6 +93,12 @@ public:
     /** @brief Re-applies active ThemeManager colors to the Scope header bar, combo box, and search edit. */
     Q_INVOKABLE void reloadStyle();
 
+    /** @brief Returns the currently selected rank scope ID. */
+    int currentRankId() const { return m_currentRankId; }
+
+    /** @brief Immediately clears stale variables for @p rankId when that rank resumes running. */
+    void clearForRunningRank(int rankId, const QString& statusLabel = QString());
+
 signals:
     /** @brief Emitted whenever `setCoordinator` attaches or clears the active backend coordinator. */
     void coordinatorBound(::IBackendCoordinator* coordinator);

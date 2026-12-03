@@ -374,7 +374,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         if ((rp = currentRp()) != nullptr) rp->state.currentState = QStringLiteral("running");
       } else {
         if (line.contains("breakpoint-hit") && m_processes.size() > 1) {
-          probeRunningSiblingRanks(rankId);
+          scheduleSiblingFinalizeProbe(rankId);
         }
         writeCmd(rankId, QString("200-data-disassemble -s %1 -e \"%1 + 64\" -- 0\n").arg(stopAddress));
         const bool isNonX86Arch = !frameArch.isEmpty() && !frameArch.contains(QLatin1String("x86"), Qt::CaseInsensitive) &&
@@ -456,7 +456,15 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       }
     } else if (line.startsWith("*running")) {
       m_rankLanguage.remove(rankId);
+      m_rankFrames.remove(rankId);
       rp->state.currentState = "running";
+      rp->state.registers.remove(16);
+      rp->state.currentFunction.clear();
+      rp->state.currentFile.clear();
+      rp->state.currentLine = 0;
+      rp->state.userAnchorAddress = 0ULL;
+      rp->state.userAnchorFile.clear();
+      rp->state.userAnchorLine = 0;
       rp->state.executionTimer.start();
       cancelInFlightVarChildQueries(rankId);
       if ((rp = currentRp()) != nullptr) emit rankStateChanged(rankId, rp->state);
