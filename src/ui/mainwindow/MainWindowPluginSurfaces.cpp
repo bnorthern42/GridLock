@@ -11,6 +11,7 @@
 
 #include <QAction>
 #include <QColor>
+#include <QDialog>
 #include <QDockWidget>
 #include <QFrame>
 #include <QHeaderView>
@@ -33,6 +34,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
+#include "../../core/plugins/ui_surfaces/PluginCanvasWidget.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -86,6 +88,7 @@ QString buildStatusSegmentStyleSheet(const gridlock::core::ThemeManager::ThemePa
 
 struct DeclarativeSurfaceState {
   QHash<uint64_t, QPointer<QWidget>> panelWidgets;
+  QHash<uint64_t, QPointer<QDialog>> floatingPanelDialogs;
   QHash<uint64_t, GridLockPanelDockArea> panelDockAreas;
   QHash<uint64_t, QPointer<QFrame>> popupFrames;
   QHash<uint64_t, bool> popupBorders;
@@ -139,6 +142,12 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         }
       } else if (auto* view = qobject_cast<QAbstractItemView*>(existing)) {
         if (view->viewport()) view->viewport()->update();
+      } else if (auto* canvas = qobject_cast<gridlock::core::plugins::PluginCanvasWidget*>(existing)) {
+        canvas->syncFromRegistry();
+        if (QDialog* dlg = state->floatingPanelDialogs.value(panelId, nullptr).data()) {
+          dlg->show();
+          dlg->raise();
+        }
       }
       return;
     }
@@ -182,12 +191,33 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         panelWidget = textEdit;
         break;
       }
+      case GRIDLOCK_PANEL_CANVAS: {
+        panelWidget = new gridlock::core::plugins::PluginCanvasWidget(panelId, uiReg, this);
+        break;
+      }
     }
     if (!panelWidget) return;
     panelWidget->setObjectName(QStringLiteral("pluginPanelWidget_") + info.panelKey);
     const QString tabTitle = info.title.isEmpty() ? info.panelKey : info.title;
 
-    if (info.dockArea == GRIDLOCK_PANEL_DOCK_RIGHT) {
+    if (info.dockArea == GRIDLOCK_PANEL_DOCK_POPUP) {
+      auto* dlg = new QDialog(this, Qt::Tool);
+      dlg->setObjectName(QStringLiteral("pluginFloatingPanel_") + info.panelKey);
+      dlg->setWindowTitle(tabTitle);
+      dlg->setModal(false);
+      dlg->resize(560, 400);
+      const auto pal = gridlock::core::ThemeManager::activePalette();
+      dlg->setStyleSheet(QStringLiteral("QDialog { background-color: %1; color: %2; }")
+                             .arg(pal.surfaceHex, pal.textHex));
+      auto* dlgLayout = new QVBoxLayout(dlg);
+      dlgLayout->setContentsMargins(6, 6, 6, 6);
+      dlgLayout->setSpacing(0);
+      panelWidget->setParent(dlg);
+      dlgLayout->addWidget(panelWidget, 1);
+      dlg->show();
+      dlg->raise();
+      state->floatingPanelDialogs.insert(panelId, dlg);
+    } else if (info.dockArea == GRIDLOCK_PANEL_DOCK_RIGHT) {
       QTabWidget* rightTabs = ensureRightPanelDock();
       rightTabs->addTab(panelWidget, tabTitle);
       if (state->rightPanelDock) state->rightPanelDock->show();
@@ -207,6 +237,16 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   auto removePanel = [this, state](uint64_t panelId) {
     const GridLockPanelDockArea area = state->panelDockAreas.take(panelId);
     QWidget* w = state->panelWidgets.take(panelId).data();
+    if (area == GRIDLOCK_PANEL_DOCK_POPUP) {
+      if (QDialog* dlg = state->floatingPanelDialogs.take(panelId).data()) {
+        if (w) w->setObjectName(QString());
+        dlg->setObjectName(QString());
+        dlg->hide();
+        dlg->setParent(nullptr);
+        dlg->deleteLater();
+      }
+      return;
+    }
     if (!w) return;
     if (area == GRIDLOCK_PANEL_DOCK_RIGHT && state->rightPanelTabs) {
       const int idx = state->rightPanelTabs->indexOf(w);
@@ -415,6 +455,17 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged, this,
           [state]() {
             const auto pal = gridlock::core::ThemeManager::activePalette();
+            for (auto it = state->panelWidgets.cbegin(); it != state->panelWidgets.cend(); ++it) {
+              if (auto* canvas = qobject_cast<gridlock::core::plugins::PluginCanvasWidget*>(it.value().data())) {
+                canvas->update();
+              }
+            }
+            for (auto it = state->floatingPanelDialogs.cbegin(); it != state->floatingPanelDialogs.cend(); ++it) {
+              if (QDialog* dlg = it.value().data()) {
+                dlg->setStyleSheet(QStringLiteral("QDialog { background-color: %1; color: %2; }")
+                                       .arg(pal.surfaceHex, pal.textHex));
+              }
+            }
             for (auto it = state->popupFrames.cbegin(); it != state->popupFrames.cend(); ++it) {
               if (QFrame* frame = it.value().data()) {
                 frame->setStyleSheet(buildPopupStyleSheet(pal, state->popupBorders.value(it.key(), true)));

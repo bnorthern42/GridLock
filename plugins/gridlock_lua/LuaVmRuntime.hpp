@@ -168,5 +168,6 @@ class LuaVmRuntime {
 
 void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
+void registerLuaCanvasBindings(lua_State* L, int uiTableIdx);
 
 }  // namespace gridlock::lua_host

@@ -17,12 +17,41 @@
 #include <unordered_map>
 
 #include <QHash>
+#include <QImage>
 #include <QObject>
+#include <QPointF>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
 namespace gridlock::core::plugins {
+
+struct RetainedDrawCmd {
+  gridlock_draw_op_t op = GRIDLOCK_DRAW_CLEAR;
+  float x = 0.0f;
+  float y = 0.0f;
+  float w = 0.0f;
+  float h = 0.0f;
+  float radius = 0.0f;
+  float strokeWidth = 1.5f;
+  uint32_t rgbaStroke = 0u;
+  uint32_t rgbaFill = 0u;
+  QVector<QPointF> points;
+  QString text;
+  float fontPt = 9.0f;
+};
+
+struct CanvasSurfaceSnapshot {
+  QVector<RetainedDrawCmd> drawCommands;
+  QImage backingImage;
+  QVector<float> scalarGrid;
+  uint32_t gridRows = 0u;
+  uint32_t gridCols = 0u;
+  float vmin = 0.0f;
+  float vmax = 1.0f;
+  gridlock_colormap_t colormap = GRIDLOCK_CMAP_VIRIDIS;
+  uint64_t revision = 0u;
+};
 
 struct DeclarativePanelInfo {
   uint64_t panelId = GRIDLOCK_INVALID_PANEL_ID;
@@ -92,9 +121,24 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
 
   void completePrompt(uint64_t promptId, bool accepted, const QString& value);
 
+  std::optional<CanvasSurfaceSnapshot> canvasSnapshot(uint64_t panelId) const;
+  static QImage scalarGridToImage(const float* data,
+                                  uint32_t rows,
+                                  uint32_t cols,
+                                  float vmin,
+                                  float vmax,
+                                  gridlock_colormap_t cmap);
+  void invokeCanvasClick(uint64_t panelId,
+                         float worldX,
+                         float worldY,
+                         int32_t gridRow,
+                         int32_t gridCol,
+                         int32_t button);
+
  signals:
   void panelCreated(uint64_t panelId);
   void panelUpdated(uint64_t panelId);
+  void canvasUpdated(uint64_t panelId);
   void panelClosed(uint64_t panelId, const QString& panelKey);
   void popupOpened(uint64_t popupId);
   void popupClosed(uint64_t popupId);
@@ -110,6 +154,9 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
   struct ManagedPanel {
     DeclarativePanelInfo info;
     std::unique_ptr<PluginPanelModel> model;
+    CanvasSurfaceSnapshot canvas;
+    gridlock_canvas_click_cb canvasClickCb = nullptr;
+    void* canvasClickUserData = nullptr;
   };
 
   struct PendingPrompt {
@@ -152,6 +199,27 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbEmitStructuredEvent(void* hostCtx,
                                                             const char* channelUtf8,
                                                             const char* jsonPayloadUtf8) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbCanvasSubmitCommands(void* hostCtx,
+                                                             gridlock_panel_id_t panelId,
+                                                             const gridlock_draw_cmd_t* cmds,
+                                                             uint32_t count) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbCanvasBlitScalarGrid(void* hostCtx,
+                                                             gridlock_panel_id_t panelId,
+                                                             const float* data,
+                                                             uint32_t rows,
+                                                             uint32_t cols,
+                                                             float vmin,
+                                                             float vmax,
+                                                             gridlock_colormap_t cmap) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbCanvasBlitRgba(void* hostCtx,
+                                                       gridlock_panel_id_t panelId,
+                                                       const uint8_t* rgbaBytes,
+                                                       uint32_t width,
+                                                       uint32_t height) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbCanvasSetClickHandler(void* hostCtx,
+                                                              gridlock_panel_id_t panelId,
+                                                              gridlock_canvas_click_cb cb,
+                                                              void* userData) noexcept;
 
   gridlock_ui_api_t m_vtable{};
   mutable std::mutex m_mutex;

@@ -22,18 +22,70 @@ typedef uint64_t gridlock_popup_id_t;
 #define GRIDLOCK_INVALID_POPUP_ID ((gridlock_popup_id_t)0u)
 
 typedef int32_t GridLockPanelKind;
+typedef GridLockPanelKind gridlock_panel_kind_t;
 enum GridLockPanelKindCode {
   GRIDLOCK_PANEL_TABLE = 0,
   GRIDLOCK_PANEL_TREE = 1,
   GRIDLOCK_PANEL_TEXT = 2,
-  GRIDLOCK_PANEL_CUSTOM_BUFFER = 3
+  GRIDLOCK_PANEL_CUSTOM_BUFFER = 3,
+  GRIDLOCK_PANEL_CANVAS = 4
 };
 
 typedef int32_t GridLockPanelDockArea;
 enum GridLockPanelDockAreaCode {
   GRIDLOCK_PANEL_DOCK_BOTTOM = 0,
-  GRIDLOCK_PANEL_DOCK_RIGHT = 1
+  GRIDLOCK_PANEL_DOCK_RIGHT = 1,
+  GRIDLOCK_PANEL_DOCK_POPUP = 2
 };
+
+typedef int32_t gridlock_draw_op_t;
+enum gridlock_draw_op_code_e {
+  GRIDLOCK_DRAW_CLEAR = 0,
+  GRIDLOCK_DRAW_LINE = 1,
+  GRIDLOCK_DRAW_POLYLINE = 2,
+  GRIDLOCK_DRAW_RECT = 3,
+  GRIDLOCK_DRAW_CIRCLE = 4,
+  GRIDLOCK_DRAW_TEXT = 5
+};
+
+typedef int32_t gridlock_colormap_t;
+enum gridlock_colormap_code_e {
+  GRIDLOCK_CMAP_VIRIDIS = 0,
+  GRIDLOCK_CMAP_PLASMA = 1,
+  GRIDLOCK_CMAP_COOLWARM = 2,
+  GRIDLOCK_CMAP_GRAYSCALE = 3
+};
+
+typedef struct gridlock_point_f_s {
+  float x;
+  float y;
+} gridlock_point_f_t;
+
+typedef struct gridlock_draw_cmd_s {
+  uint32_t struct_size;
+  gridlock_draw_op_t op;
+  float x;
+  float y;
+  float w;
+  float h;
+  float radius;
+  float stroke_width;
+  uint32_t rgba_stroke;
+  uint32_t rgba_fill;
+  const gridlock_point_f_t* points;
+  uint32_t point_count;
+  const char* text_utf8;
+  float font_pt;
+} gridlock_draw_cmd_t;
+
+typedef void (GRIDLOCK_CALL *gridlock_canvas_click_cb)(
+    void* user_data,
+    gridlock_panel_id_t panel_id,
+    float world_x,
+    float world_y,
+    int32_t grid_row,
+    int32_t grid_col,
+    int32_t button);
 
 typedef int32_t GridLockDialogSeverity;
 enum GridLockDialogSeverityCode {
@@ -233,6 +285,27 @@ typedef struct gridlock_ui_api_s {
   GridLockStatus (GRIDLOCK_CALL *emit_structured_event)(void* host_ctx,
                                                         const char* channel_utf8,
                                                         const char* json_payload_utf8);
+  GridLockStatus (GRIDLOCK_CALL *canvas_submit_commands)(void* host_ctx,
+                                                         gridlock_panel_id_t panel_id,
+                                                         const gridlock_draw_cmd_t* cmds,
+                                                         uint32_t count);
+  GridLockStatus (GRIDLOCK_CALL *canvas_blit_scalar_grid)(void* host_ctx,
+                                                          gridlock_panel_id_t panel_id,
+                                                          const float* data,
+                                                          uint32_t rows,
+                                                          uint32_t cols,
+                                                          float vmin,
+                                                          float vmax,
+                                                          gridlock_colormap_t cmap);
+  GridLockStatus (GRIDLOCK_CALL *canvas_blit_rgba)(void* host_ctx,
+                                                   gridlock_panel_id_t panel_id,
+                                                   const uint8_t* rgba_bytes,
+                                                   uint32_t width,
+                                                   uint32_t height);
+  GridLockStatus (GRIDLOCK_CALL *canvas_set_click_handler)(void* host_ctx,
+                                                           gridlock_panel_id_t panel_id,
+                                                           gridlock_canvas_click_cb cb,
+                                                           void* user_data);
 } gridlock_ui_api_t;
 
 #ifdef __cplusplus

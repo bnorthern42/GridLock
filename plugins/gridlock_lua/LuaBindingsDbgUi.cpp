@@ -50,6 +50,16 @@ bool optFieldBool(lua_State* L, int tableIdx, const char* key, bool fallback) {
   return val;
 }
 
+std::string sanitizePanelKey(const char* rawTitle) {
+  std::string out = "lua.panel.";
+  if (!rawTitle || rawTitle[0] == '\0') return out + "default";
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(rawTitle); *p; ++p) {
+    if (std::isalnum(*p)) out.push_back(static_cast<char>(std::tolower(*p)));
+    else if (out.back() != '_') out.push_back('_');
+  }
+  return out;
+}
+
 GridLockBadgeSeverity parseBadgeSeverity(const char* s) {
   const std::string lo = toLowerCopy(s);
   if (lo == "success" || lo == "ok") return GRIDLOCK_BADGE_SUCCESS;
@@ -63,11 +73,15 @@ GridLockPanelKind parsePanelKind(const char* s) {
   if (lo == "tree") return GRIDLOCK_PANEL_TREE;
   if (lo == "text") return GRIDLOCK_PANEL_TEXT;
   if (lo == "custom_buffer") return GRIDLOCK_PANEL_CUSTOM_BUFFER;
+  if (lo == "canvas") return GRIDLOCK_PANEL_CANVAS;
   return GRIDLOCK_PANEL_TABLE;
 }
 
 GridLockPanelDockArea parseDockArea(const char* s) {
-  return (toLowerCopy(s) == "right") ? GRIDLOCK_PANEL_DOCK_RIGHT : GRIDLOCK_PANEL_DOCK_BOTTOM;
+  const std::string lo = toLowerCopy(s);
+  if (lo == "right") return GRIDLOCK_PANEL_DOCK_RIGHT;
+  if (lo == "popup" || lo == "floating") return GRIDLOCK_PANEL_DOCK_POPUP;
+  return GRIDLOCK_PANEL_DOCK_BOTTOM;
 }
 
 // --- C Trampolines ---
@@ -293,39 +307,52 @@ int l_dbg_clear_rank_badge(lua_State* L) {
 int l_ui_create_panel(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt || !rt->host()->ui || !rt->host()->ui->create_panel) return 0;
-  luaL_checktype(L, 1, LUA_TTABLE);
   std::string key, title, kindStr, dockStr;
-  const char* keyRaw = optFieldString(L, 1, "key", key);
-  const char* titleRaw = optFieldString(L, 1, "title", title);
-  const char* kindRaw = optFieldString(L, 1, "kind", kindStr);
-  const char* dockRaw = optFieldString(L, 1, "dock", dockStr);
-  if (!keyRaw) return luaL_error(L, "gl.ui.create_panel requires 'key'");
-
   std::vector<std::string> colStorage;
   std::vector<const char*> colPtrs;
-  lua_getfield(L, 1, "columns");
-  if (lua_istable(L, -1)) {
-    const int cIdx = lua_gettop(L);
-    const size_t n = glLuaRawLen(L, cIdx);
-    colStorage.reserve(n);
-    for (size_t i = 1u; i <= n; ++i) {
-      lua_rawgeti(L, cIdx, static_cast<int>(i));
-      colStorage.emplace_back(lua_tostring(L, -1) ? lua_tostring(L, -1) : "");
-      lua_pop(L, 1);
+  uint64_t customBufId = 0u;
+
+  if (lua_isstring(L, 1)) {
+    title = lua_tostring(L, 1);
+    key = sanitizePanelKey(title.c_str());
+    dockStr = luaL_optstring(L, 2, "bottom");
+    kindStr = luaL_optstring(L, 3, "table");
+  } else {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    const char* keyRaw = optFieldString(L, 1, "key", key);
+    const char* titleRaw = optFieldString(L, 1, "title", title);
+    (void)optFieldString(L, 1, "kind", kindStr);
+    if (!optFieldString(L, 1, "dock", dockStr)) (void)optFieldString(L, 1, "location", dockStr);
+    if (!keyRaw) {
+      if (!titleRaw) return luaL_error(L, "gl.ui.create_panel requires 'key' or 'title'");
+      key = sanitizePanelKey(titleRaw);
     }
-    for (const auto& s : colStorage) colPtrs.push_back(s.c_str());
+    if (!titleRaw) title = key;
+    lua_getfield(L, 1, "columns");
+    if (lua_istable(L, -1)) {
+      const int cIdx = lua_gettop(L);
+      const size_t n = glLuaRawLen(L, cIdx);
+      colStorage.reserve(n);
+      for (size_t i = 1u; i <= n; ++i) {
+        lua_rawgeti(L, cIdx, static_cast<int>(i));
+        colStorage.emplace_back(lua_tostring(L, -1) ? lua_tostring(L, -1) : "");
+        lua_pop(L, 1);
+      }
+      for (const auto& s : colStorage) colPtrs.push_back(s.c_str());
+    }
+    lua_pop(L, 1);
+    customBufId = static_cast<uint64_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "custom_buffer_id", 0)));
   }
-  lua_pop(L, 1);
 
   gridlock_panel_desc_t desc{};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
-  desc.panel_key_utf8 = keyRaw;
-  desc.title_utf8 = titleRaw ? titleRaw : keyRaw;
-  desc.kind = parsePanelKind(kindRaw);
-  desc.dock_area = parseDockArea(dockRaw);
+  desc.panel_key_utf8 = key.c_str();
+  desc.title_utf8 = title.c_str();
+  desc.kind = parsePanelKind(kindStr.c_str());
+  desc.dock_area = parseDockArea(dockStr.c_str());
   desc.column_headers_utf8 = colPtrs.empty() ? nullptr : colPtrs.data();
   desc.column_count = colPtrs.size();
-  desc.custom_buffer_id = static_cast<uint64_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "custom_buffer_id", 0)));
+  desc.custom_buffer_id = customBufId;
 
   gridlock_panel_id_t pid = GRIDLOCK_INVALID_PANEL_ID;
   if (rt->host()->ui->create_panel(rt->host()->host_ctx, &desc, &pid) != GRIDLOCK_OK) {
@@ -520,6 +547,7 @@ void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx
   };
   lua_newtable(L);
   glLuaSetFuncs(L, kUiFuncs, 0);
+  registerLuaCanvasBindings(L, lua_gettop(L));
   lua_setfield(L, glTableIdx, "ui");
 }
 

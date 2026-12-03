@@ -7,7 +7,8 @@ Optional Tier-2 plugin (`libgridlock_lua.so`, controlled via `-Dlua=auto|enabled
 - `LuaPluginMain.cpp`: Exports `gridlock_plugin_init` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`), constructs `LuaVmRuntime`, and tears down cleanly on `shutdown`.
 - `LuaVmRuntime.{hpp,cpp}`: Owns `lua_State*` via RAII, seeds offline LuaRocks `package.path` / `package.cpath` (`~/.config/gridlock/lua` and `~/.local/share/gridlock/luarocks/{share,lib}/lua/<abi>` plus `pcall(require, "luarocks.loader")`, zero networking), enforces a `1,000,000`-instruction `lua_sethook` timeout watchdog around every `lua_pcall`, sandboxes untrusted workspace `.gridlock/init.lua` scripts, and exposes `lua.reload_init` (`Reload Lua Configuration`) hot-reload.
 - `LuaBindingsCore.cpp`: Registers `gl.api`, `gl.buf`, `gl.keymap`, `gl.autocmd`, `gl.marks`, `gl.regs`, and `gl.diag`.
-- `LuaBindingsDbgUi.cpp`: Registers `gl.dbg` / `gl.mpi` and `gl.ui`.
+- `LuaBindingsDbgUi.cpp`: Registers `gl.dbg` / `gl.mpi` and `gl.ui` panels, popups, status segments, and prompts.
+- `LuaBindingsCanvas.cpp`: Registers retained-mode 2D canvas helpers (`gl.ui.create_canvas`, `gl.ui.canvas_draw`, `gl.ui.canvas_heatmap`, `gl.ui.canvas_blit`, `gl.ui.canvas_on_click`) supporting docked and `"popup"` / `"floating"` overlays.
 
 ## 3. Thread-Affinity & Safety Guarantees
 All Lua script execution and callback invocations occur on the host GUI thread under a `lua_sethook(..., LUA_MASKCOUNT, 1000000)` watchdog that latches on timeout so runaway loops (`while true do end`) abort immediately without freezing GridLock. Untrusted workspace `.gridlock/init.lua` files (queried via `core->is_workspace_trusted`) run inside an isolated environment table with `os.execute`, `os.remove`, `os.rename`, `io.popen`, `package.loadlib`, `dofile`, and `loadfile` stripped.

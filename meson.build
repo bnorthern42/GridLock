@@ -373,6 +373,7 @@ ui_src_files = [
   'src/ui/dialogs/preferences/ToolbarSettingsPage.cpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
+  'src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp',
   'src/ui/dialogs/tutorial/TutorialDialog.cpp',
 ] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp'] : [])
 
@@ -405,6 +406,7 @@ ui_moc_headers = [
   'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
   'src/ui/widgets/explorer/SpackManager.hpp',
   'src/core/managers/ThemeManager.hpp',
+  'src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp',
   'src/ui/dialogs/tutorial/TutorialDialog.hpp',
 ] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.hpp'] : [])
 

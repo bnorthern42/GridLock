@@ -39,6 +39,7 @@ typedef struct DummyV2State {
   void* tracked_scratch;
   gridlock_buf_id_t status_buf_id;
   gridlock_panel_id_t audit_panel_id;
+  gridlock_panel_id_t canvas_panel_id;
   gridlock_popup_id_t detail_popup_id;
   uint32_t extmark_ns;
   uint32_t extmark_id;
@@ -49,6 +50,26 @@ typedef struct DummyV2State {
   int32_t hook_count;
   bool low_prio_observed_veto;
 } DummyV2State;
+
+static void GRIDLOCK_CALL dummy_canvas_click_cb(
+    void* user_data,
+    gridlock_panel_id_t panel_id,
+    float world_x,
+    float world_y,
+    int32_t grid_row,
+    int32_t grid_col,
+    int32_t button) {
+  DummyV2State* st = (DummyV2State*)user_data;
+  char msg[160];
+  (void)panel_id;
+  (void)world_x;
+  (void)world_y;
+  if (st != NULL && st->host != NULL && st->host->core != NULL && st->host->core->log_message != NULL) {
+    (void)snprintf(msg, sizeof(msg), "canvas:click:row=%d:col=%d:btn=%d",
+                   (int)grid_row, (int)grid_col, (int)button);
+    (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, msg);
+  }
+}
 
 static void GRIDLOCK_CALL dummy_deferred_cb(void* user_data) {
   DummyV2State* st = (DummyV2State*)user_data;
@@ -509,6 +530,61 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
     popup.focusable = false;
     if (host->ui->open_popup != NULL) {
       (void)host->ui->open_popup(host->host_ctx, &popup, &st->detail_popup_id);
+    }
+
+    /* Retained-mode 2D canvas: vector draw list + 4x4 Viridis scalar heatmap + click handler. */
+    {
+      gridlock_panel_desc_t cpanel;
+      gridlock_point_f_t poly_pts[4];
+      gridlock_draw_cmd_t cmds[4];
+      float grid4x4[16];
+      uint32_t i = 0u;
+      memset(&cpanel, 0, sizeof(cpanel));
+      cpanel.struct_size = (uint32_t)sizeof(cpanel);
+      cpanel.panel_key_utf8 = "mpi.field_canvas";
+      cpanel.title_utf8 = "MPI Field Canvas";
+      cpanel.kind = GRIDLOCK_PANEL_CANVAS;
+      cpanel.dock_area = GRIDLOCK_PANEL_DOCK_BOTTOM;
+      if (host->ui->create_panel != NULL &&
+          host->ui->create_panel(host->host_ctx, &cpanel, &st->canvas_panel_id) == GRIDLOCK_OK) {
+        poly_pts[0].x = 0.0f; poly_pts[0].y = 0.0f;
+        poly_pts[1].x = 1.0f; poly_pts[1].y = 0.6f;
+        poly_pts[2].x = 2.0f; poly_pts[2].y = 1.4f;
+        poly_pts[3].x = 3.0f; poly_pts[3].y = 2.5f;
+        memset(cmds, 0, sizeof(cmds));
+        cmds[0].struct_size = (uint32_t)sizeof(gridlock_draw_cmd_t);
+        cmds[0].op = GRIDLOCK_DRAW_CLEAR;
+        cmds[0].rgba_fill = 0x16181DFFu;
+        cmds[1].struct_size = (uint32_t)sizeof(gridlock_draw_cmd_t);
+        cmds[1].op = GRIDLOCK_DRAW_POLYLINE;
+        cmds[1].rgba_stroke = 0x38BDF8FFu;
+        cmds[1].stroke_width = 2.0f;
+        cmds[1].points = poly_pts;
+        cmds[1].point_count = 4u;
+        cmds[2].struct_size = (uint32_t)sizeof(gridlock_draw_cmd_t);
+        cmds[2].op = GRIDLOCK_DRAW_RECT;
+        cmds[2].x = 0.25f; cmds[2].y = 0.25f; cmds[2].w = 1.5f; cmds[2].h = 1.0f;
+        cmds[2].rgba_stroke = 0xF59E0BFFu;
+        cmds[2].rgba_fill = 0xF59E0B44u;
+        cmds[2].stroke_width = 1.5f;
+        cmds[3].struct_size = (uint32_t)sizeof(gridlock_draw_cmd_t);
+        cmds[3].op = GRIDLOCK_DRAW_TEXT;
+        cmds[3].x = 0.5f; cmds[3].y = 0.5f;
+        cmds[3].rgba_stroke = 0xE2E8F0FFu;
+        cmds[3].text_utf8 = "Residual";
+        cmds[3].font_pt = 9.0f;
+        if (host->ui->canvas_submit_commands != NULL) {
+          (void)host->ui->canvas_submit_commands(host->host_ctx, st->canvas_panel_id, cmds, 4u);
+        }
+        for (i = 0u; i < 16u; ++i) grid4x4[i] = (float)i / 15.0f;
+        if (host->ui->canvas_blit_scalar_grid != NULL) {
+          (void)host->ui->canvas_blit_scalar_grid(
+              host->host_ctx, st->canvas_panel_id, grid4x4, 4u, 4u, 0.0f, 1.0f, GRIDLOCK_CMAP_VIRIDIS);
+        }
+        if (host->ui->canvas_set_click_handler != NULL) {
+          (void)host->ui->canvas_set_click_handler(host->host_ctx, st->canvas_panel_id, &dummy_canvas_click_cb, st);
+        }
+      }
     }
   }
 

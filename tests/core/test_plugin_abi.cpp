@@ -605,6 +605,64 @@ class TestPluginAbi : public QObject {
     QVERIFY(!bridge.autocmdDispatcher()->dispatchBufferEvent(
         GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, 1u, QStringLiteral("/ws/solver.cpp"), 1u, 0u, true));
   }
+
+  void testCanvasPanelVectorHeatmapRgbaAndClick() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 14u;
+    ctx.pluginId = QStringLiteral("org.test.canvas_abi");
+    ctx.workspaceTrusted = true;
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    QVERIFY(api.ui != nullptr);
+    QVERIFY2(api.ui->canvas_submit_commands != nullptr, "canvas_submit_commands must be populated");
+    QVERIFY2(api.ui->canvas_blit_scalar_grid != nullptr, "canvas_blit_scalar_grid must be populated");
+    QVERIFY2(api.ui->canvas_blit_rgba != nullptr, "canvas_blit_rgba must be populated");
+    QVERIFY2(api.ui->canvas_set_click_handler != nullptr, "canvas_set_click_handler must be populated");
+
+    gridlock_panel_desc_t desc{};
+    desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+    desc.panel_key_utf8 = "abi.canvas";
+    desc.title_utf8 = "ABI Canvas";
+    desc.kind = GRIDLOCK_PANEL_CANVAS;
+    desc.dock_area = GRIDLOCK_PANEL_DOCK_POPUP;
+    gridlock_panel_id_t pid = GRIDLOCK_INVALID_PANEL_ID;
+    QCOMPARE(api.ui->create_panel(api.host_ctx, &desc, &pid), GRIDLOCK_OK);
+    QVERIFY(pid != GRIDLOCK_INVALID_PANEL_ID);
+
+    gridlock_point_f_t pts[4]{{0.f, 0.f}, {1.f, 2.f}, {2.f, 1.f}, {3.f, 3.f}};
+    gridlock_draw_cmd_t cmds[2]{};
+    cmds[0].struct_size = static_cast<uint32_t>(sizeof(gridlock_draw_cmd_t));
+    cmds[0].op = GRIDLOCK_DRAW_CLEAR;
+    cmds[0].rgba_fill = 0x101216FFu;
+    cmds[1].struct_size = static_cast<uint32_t>(sizeof(gridlock_draw_cmd_t));
+    cmds[1].op = GRIDLOCK_DRAW_POLYLINE;
+    cmds[1].rgba_stroke = 0x38BDF8FFu;
+    cmds[1].stroke_width = 2.0f;
+    cmds[1].points = pts;
+    cmds[1].point_count = 4u;
+    QCOMPARE(api.ui->canvas_submit_commands(api.host_ctx, pid, cmds, 2u), GRIDLOCK_OK);
+
+    const float grid[4] = {0.0f, 0.33f, 0.66f, 1.0f};
+    QCOMPARE(api.ui->canvas_blit_scalar_grid(api.host_ctx, pid, grid, 2u, 2u, 0.0f, 1.0f, GRIDLOCK_CMAP_VIRIDIS),
+             GRIDLOCK_OK);
+
+    const uint8_t rgba[16] = {
+        255, 0, 0, 255,   0, 255, 0, 255,
+        0, 0, 255, 255,   255, 255, 0, 255};
+    QCOMPARE(api.ui->canvas_blit_rgba(api.host_ctx, pid, rgba, 2u, 2u), GRIDLOCK_OK);
+
+    int clicks = 0;
+    auto cb = +[](void* ud, gridlock_panel_id_t, float, float, int32_t, int32_t, int32_t) noexcept {
+      ++(*static_cast<int*>(ud));
+    };
+    QCOMPARE(api.ui->canvas_set_click_handler(api.host_ctx, pid, cb, &clicks), GRIDLOCK_OK);
+
+    bridge.notifyPluginUnloading(14u, ctx.pluginId);
+    QVERIFY(!bridge.uiRegistry()->panelInfo(pid).has_value());
+  }
 };
 
 #ifdef GRIDLOCK_PLUGIN_ABI_STANDALONE_MAIN

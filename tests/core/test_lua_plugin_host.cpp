@@ -408,6 +408,72 @@ class TestLuaPluginHost : public QObject {
     QVERIFY(logs.contains(QStringLiteral("lua_space_pressed")));
     mgr.unloadAll();
   }
+
+  void testLuaCanvasDrawHeatmapRgbaBlitPopupAndClick() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QByteArray initLua =
+        "local pid = gl.ui.create_canvas('Stack Memory Inspector', 'popup')\n"
+        "assert(pid ~= nil and pid > 0, 'create_canvas must return valid panel id')\n"
+        "assert(gl.ui.canvas_draw(pid, {\n"
+        "  { op = 'clear', color = 0x16181DFF },\n"
+        "  { op = 'polyline', points = { {0, 0}, {1, 2}, {2, 1}, {3, 3} }, color = '#38bdf8', width = 2 },\n"
+        "  { op = 'rect', x = 0.5, y = 0.5, w = 1.5, h = 1.0, stroke = '#f59e0b', fill = '#f59e0b44' },\n"
+        "  { op = 'circle', x = 2.0, y = 2.0, r = 0.4, stroke = '#22c55e' },\n"
+        "  { op = 'text', x = 0.2, y = 0.3, text = 'Heap', color = '#e2e8f0', font_pt = 9 },\n"
+        "}))\n"
+        "assert(gl.ui.canvas_heatmap(pid, {\n"
+        "  { 0.0, 0.25, 0.5, 0.75 },\n"
+        "  { 0.1, 0.40, 0.7, 1.00 },\n"
+        "}, { vmin = 0.0, vmax = 1.0, colormap = 'plasma' }))\n"
+        "local px = string.char(255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,0,255)\n"
+        "assert(gl.ui.canvas_blit(pid, px, 2, 2))\n"
+        "assert(gl.ui.canvas_on_click(pid, function(wx, wy, row, col, btn)\n"
+        "  gl.api.log('info', string.format('lua_canvas_click:%d:%d:%d', row, col, btn))\n"
+        "end))\n"
+        "gl.api.log('info', 'lua_canvas_ready:' .. tostring(pid))\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QStringList logs;
+    QObject::connect(mgr.hostBridge(), &gridlock::core::plugins::PluginHostBridge::pluginLogReceived,
+                     &coord, [&](const QString&, int, const QString& msg) { logs.append(msg); });
+
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+    bool sawReady = false;
+    for (const QString& l : logs) {
+      if (l.startsWith(QStringLiteral("lua_canvas_ready:"))) sawReady = true;
+    }
+    QVERIFY2(sawReady, "Lua canvas script must create popup canvas, draw, heatmap, blit, and register click");
+
+    auto* uiReg = mgr.hostBridge()->uiRegistry();
+    QVERIFY(!uiReg->panelIds().isEmpty());
+    const uint64_t pid = uiReg->panelIds().first();
+    const auto infoOpt = uiReg->panelInfo(pid);
+    QVERIFY(infoOpt.has_value());
+    QCOMPARE(infoOpt->kind, static_cast<GridLockPanelKind>(GRIDLOCK_PANEL_CANVAS));
+    QCOMPARE(infoOpt->dockArea, static_cast<GridLockPanelDockArea>(GRIDLOCK_PANEL_DOCK_POPUP));
+    const auto snap = uiReg->canvasSnapshot(pid);
+    QVERIFY(snap.has_value());
+    QCOMPARE(snap->drawCommands.size(), 5);
+    QCOMPARE(snap->backingImage.width(), 2);
+    QCOMPARE(snap->backingImage.height(), 2);
+    QCOMPARE(snap->backingImage.pixelColor(0, 0), QColor(255, 0, 0, 255));
+    QCOMPARE(snap->backingImage.pixelColor(1, 0), QColor(0, 255, 0, 255));
+    uiReg->invokeCanvasClick(pid, 1.5f, 0.5f, 0, 1, 1);
+    QVERIFY2(logs.contains(QStringLiteral("lua_canvas_click:0:1:1")),
+             "Lua canvas_on_click callback must receive coordinates and button");
+    mgr.unloadAll();
+    QVERIFY(uiReg->panelIds().isEmpty());
+  }
 };
 
 QTEST_GUILESS_MAIN(TestLuaPluginHost)

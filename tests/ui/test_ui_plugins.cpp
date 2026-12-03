@@ -267,6 +267,52 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QVERIFY(popupBody != nullptr && popupBody->text().contains(QStringLiteral("0.12 ms RTT across ring")));
   QVERIFY(!popupFrame->grab().isNull());
 
+  // 5b. Retained-mode 2D Canvas panel (`mpi.field_canvas`): renders non-empty, dispatches C99 click handler
+  //     with resolved 4x4 grid cell coordinates, and supports `GRIDLOCK_PANEL_DOCK_POPUP` floating tool overlay.
+  auto* canvasWidget = mw.findChild<QWidget*>(QStringLiteral("pluginPanelWidget_mpi.field_canvas"));
+  QVERIFY2(canvasWidget != nullptr, "GRIDLOCK_PANEL_CANVAS 'mpi.field_canvas' must mount in BottomConsoleTabs");
+  bottomTabs->setCurrentWidget(canvasWidget);
+  canvasWidget->resize(240, 200);
+  QApplication::processEvents();
+  const QPixmap canvasSnap = canvasWidget->grab();
+  QVERIFY(!canvasSnap.isNull() && canvasSnap.width() >= 200 && canvasSnap.height() >= 160);
+  QTest::mouseClick(canvasWidget, Qt::LeftButton, Qt::NoModifier, canvasWidget->rect().center());
+  QApplication::processEvents();
+  bool sawCanvasClick = false;
+  for (const QString& l : pluginLogs) {
+    if (l.startsWith(QStringLiteral("canvas:click:row=")) && l.contains(QStringLiteral(":btn=1")) &&
+        !l.contains(QStringLiteral("row=-1")) && !l.contains(QStringLiteral("col=-1"))) {
+      sawCanvasClick = true;
+      break;
+    }
+  }
+  QVERIFY2(sawCanvasClick, "Clicking PluginCanvasWidget must invoke C99 click handler with resolved (row, col)");
+
+  // Popup/floating canvas overlay opens in a Qt::Tool dialog rather than docking into BottomConsoleTabs.
+  {
+    gridlock::core::plugins::PluginBindingContext pctx;
+    pctx.bridge = bridge; pctx.numericPluginId = 909u; pctx.pluginId = QStringLiteral("org.test.popup_canvas");
+    const gridlock_host_api_t papi = bridge->makeHostApi(&pctx);
+    pctx.boundApi = &papi;
+    gridlock_panel_desc_t pdesc{};
+    pdesc.struct_size = static_cast<uint32_t>(sizeof(pdesc));
+    pdesc.panel_key_utf8 = "stack.memory.inspector";
+    pdesc.title_utf8 = "Stack Memory Inspector";
+    pdesc.kind = GRIDLOCK_PANEL_CANVAS;
+    pdesc.dock_area = GRIDLOCK_PANEL_DOCK_POPUP;
+    gridlock_panel_id_t fpid = GRIDLOCK_INVALID_PANEL_ID;
+    QCOMPARE(papi.ui->create_panel(papi.host_ctx, &pdesc, &fpid), GRIDLOCK_OK);
+    QApplication::processEvents();
+    auto* floatDlg = mw.findChild<QWidget*>(QStringLiteral("pluginFloatingPanel_stack.memory.inspector"));
+    QVERIFY2(floatDlg != nullptr && (floatDlg->windowFlags() & Qt::Tool),
+             "GRIDLOCK_PANEL_DOCK_POPUP must wrap PluginCanvasWidget in a floating Qt::Tool overlay");
+    auto* floatCanvas = floatDlg->findChild<QWidget*>(QStringLiteral("pluginPanelWidget_stack.memory.inspector"));
+    QVERIFY(floatCanvas != nullptr && bottomTabs->indexOf(floatCanvas) < 0);
+    bridge->notifyPluginUnloading(pctx.numericPluginId, pctx.pluginId);
+    QApplication::processEvents();
+    QVERIFY(mw.findChild<QWidget*>(QStringLiteral("pluginFloatingPanel_stack.memory.inspector")) == nullptr);
+  }
+
   // 6. Marks, Registers & Custom Plugin Diagnostics (Milestone 2C):
   //    Register 'a' populated by C99 .so; opening 14-line lint_target.cpp triggers mark 'M' at line 12
   //    and diagnostic warning on line 8 painted in SourceCodeView + surfaced in BuildDiagnosticsDockWidget.
@@ -339,6 +385,7 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QCOMPARE(varModel->rowCount(varModel->index(0, 0)), 0);
   QCOMPARE(rack->effectiveBadgeTextForRank(2), QStringLiteral("IDLE"));
   QVERIFY(mw.findChild<QTableView*>(QStringLiteral("pluginPanelWidget_mpi.collective_audit")) == nullptr);
+  QVERIFY(mw.findChild<QWidget*>(QStringLiteral("pluginPanelWidget_mpi.field_canvas")) == nullptr);
   QVERIFY(mw.findChild<QToolButton*>(QStringLiteral("pluginStatusSegment_mpi.audit")) == nullptr);
   QVERIFY(mw.findChild<QFrame*>(QStringLiteral("pluginFloatingPopup_%1").arg(popId)) == nullptr);
   QVERIFY(!bridge->marksRegsStore()->mark('M').has_value());

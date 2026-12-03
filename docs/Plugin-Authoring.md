@@ -124,8 +124,27 @@ Core `gridlock` never links `liblua`. Only `plugins/gridlock_lua/libgridlock_lua
 - **`gl.keymap`**: `register_command(id, title, fn, desc)`, `set(mode, lhs, rhs_cmd_or_fn, opts)`, `del(mode, lhs, buf_id)`.
 - **`gl.autocmd`**: `create(event_name, { pattern, priority, group, callback })`, `delete(hook_id)`.
 - **`gl.dbg` / `gl.mpi`**: `active_rank()`, `rank_count()`, `rank_state(rank)`, `send_mi_async(rank, cmd, fn)`, `register_type_visualizer({ id, type_regex, priority, format })`, `set_rank_badge(rank, text, severity, tooltip)`, `clear_rank_badge(rank)`.
-- **`gl.ui`**: `create_panel(opts)`, `update_panel_rows(panel_id, rows)`, `close_panel(panel_id)`, `open_popup(opts)`, `close_popup(popup_id)`, `set_status_segment(id, text, opts)`, `remove_status_segment(id)`, `prompt_input(opts, fn)`.
+- **`gl.ui`**: `create_panel(opts_or_title, location, kind)`, `create_canvas(title, location)`, `update_panel_rows(panel_id, rows)`, `close_panel(panel_id)`, `canvas_draw(panel_id, cmds)`, `canvas_heatmap(panel_id, grid, opts)`, `canvas_blit(panel_id, rgba_bytes, width, height)`, `canvas_on_click(panel_id, fn)`, `open_popup(opts)`, `close_popup(popup_id)`, `set_status_segment(id, text, opts)`, `remove_status_segment(id)`, `prompt_input(opts, fn)`.
 - **`gl.marks`, `gl.regs`, `gl.diag`**: `gl.marks.set/get/del`, `gl.regs.get/set`, `gl.diag.set/clear`.
+
+#### 2D Retained-Mode Canvas, Heatmaps & Floating Overlays
+
+Both C99 (`GRIDLOCK_PANEL_CANVAS` + `canvas_submit_commands`, `canvas_blit_scalar_grid`, `canvas_blit_rgba`, `canvas_set_click_handler`) and Lua plugins can render interactive 2D plots, colormapped scalar heatmaps (`viridis`, `plasma`, `coolwarm`, `grayscale`), and RGBA8888 framebuffers in `"bottom"`, `"right"`, or floating `"popup"` (`Qt::Tool` overlay) containers with wheel zoom, drag pan, double-click view reset, and click callbacks:
+
+```lua
+local cid = gl.ui.create_canvas("Stack Memory Inspector", "popup")
+gl.ui.canvas_heatmap(cid, {
+  { 0.0, 0.25, 0.50, 0.75 },
+  { 0.1, 0.40, 0.70, 1.00 },
+}, { vmin = 0.0, vmax = 1.0, colormap = "viridis" })
+gl.ui.canvas_draw(cid, {
+  { op = "polyline", points = { {0, 0}, {1, 1}, {2, 0.5}, {3, 1.5} }, color = "#38bdf8", width = 2 },
+  { op = "text", x = 0.2, y = 0.3, text = "Residual", color = "#e2e8f0", font_pt = 9 },
+})
+gl.ui.canvas_on_click(cid, function(wx, wy, row, col, btn)
+  gl.api.log("info", string.format("Clicked cell [%d, %d] (%.2f, %.2f) btn=%d", row, col, wx, wy, btn))
+end)
+```
 
 Run **`Reload Lua Configuration`** (`lua.reload_init`) from the Command Palette (`Ctrl+Shift+P`) to cleanly tear down script-created resources and reload `init.lua` without restarting GridLock.
 
