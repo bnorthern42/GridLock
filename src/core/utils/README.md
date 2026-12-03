@@ -12,7 +12,7 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
 - `BufferRecoveryJournal.hpp`, `BufferRecoveryJournal.cpp`:
   - Atomic `0600` per-buffer unsaved-edit crash-recovery journal under `AppLocalDataLocation/recovery/` keyed by SHA-256 of workspace + canonical path, clean/unclean session markers, plus defensive `State_v9` Qt layout blob validation and `compile_commands.json` parsing (`tests/core/test_state_recovery.cpp`).
 - `WorkspaceSecurityGuard.hpp`, `WorkspaceSecurityGuard.cpp`:
-  - Canonical path-containment validation (`resolveContainedPath`) rejecting `../`, mixed-separator `..\..`, and escaping symlinks; POSIX single-quote shell escaping (`shellQuotePosix`) neutralizing `$(...)`/backtick/metacharacter expansion; Trojan Source (CVE-2021-42574) Unicode bidi override/isolate detection (`detectBidiControls`); and ANSI CSI/OSC/DCS/BEL escape stripping (`sanitizeProcessOutput`) for `BuildDiagnosticsDockWidget` and `Program Output` (`tests/core/test_workspace_security.cpp`).
+  - POSIX single-quote shell escaping (`shellQuotePosix`) neutralizing `$(...)`/backtick/metacharacter expansion; Trojan Source (CVE-2021-42574) Unicode bidi override/isolate detection (`detectBidiControls`); and ANSI CSI/OSC/DCS/BEL escape stripping (`sanitizeProcessOutput`) for `BuildDiagnosticsDockWidget` and `Program Output` (`tests/core/test_workspace_security.cpp`).
 - `SearchEverywhereEngine.hpp`, `SearchEverywhereEngine.cpp`:
   - Defines `SearchScope`, `IndexedSymbol`, `TextSearchHit`, and `IndexedFile`.
   - Implements deterministic CamelCase, `snake_case`, and path-segment fuzzy scoring.

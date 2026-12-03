@@ -1,6 +1,6 @@
 /**
  * @file WorkspaceSecurityGuard.hpp
- * @brief Centralized security guardrails for path-traversal containment, POSIX shell quoting,
+ * @brief Centralized security guardrails for POSIX shell quoting,
  *        Trojan Source bidirectional Unicode detection (CVE-2021-42574), and ANSI/OSC sanitization.
  */
 
@@ -21,26 +21,12 @@ struct BidiControlMatch {
   QString description;    ///< Human-readable Unicode control name.
 };
 
-/** @brief Result of canonical path-containment validation against a root directory. */
-struct ContainedPathResult {
-  bool valid = false;
-  QString canonicalPath;
-  QString errorMessage;
-};
-
 /**
  * @class WorkspaceSecurityGuard
- * @brief Stateless security helpers protecting workspace boundaries, shell commands, editors, and consoles.
+ * @brief Stateless security helpers protecting shell commands, editors, and consoles.
  */
 class WorkspaceSecurityGuard {
  public:
-  /**
-   * @brief Resolves @p candidatePath against @p rootDir and verifies the canonical result stays
-   *        strictly within @p rootDir (rejecting `../`, mixed `..\\..`, and escaping symlinks).
-   */
-  static ContainedPathResult resolveContainedPath(const QString& rootDir,
-                                                  const QString& candidatePath);
-
   /**
    * @brief Escapes @p arg with POSIX single-quote semantics (`'...'`, internal `'` -> `'\\''`)
    *        so command substitutions (`$(...)`, backticks), `$VAR`, and `;` cannot execute in `/bin/sh`.

@@ -1,11 +1,8 @@
 /**
  * @file test_workspace_security.cpp
  * @brief Headless QTest suite verifying WorkspaceSecurityGuard command/argument isolation,
- *        path traversal and symlink escape rejection, Trojan Source bidi detection, and
- *        ANSI/OSC process output sanitization.
+ *        Trojan Source bidi detection, and ANSI/OSC process output sanitization.
  */
-
-#include <unistd.h>
 
 #include <QDir>
 #include <QFile>
@@ -51,49 +48,6 @@ private slots:
         QVERIFY(quoted.endsWith(QLatin1Char('\'')));
         QVERIFY(quoted.contains(QStringLiteral("'\\''")));
         QVERIFY(spec.shellCommand.contains(WorkspaceSecurityGuard::shellQuotePosix(srcFile)));
-    }
-
-    void testPathTraversalAndSymlinkEscapeRejection() {
-        QTemporaryDir outerDir;
-        QVERIFY(outerDir.isValid());
-        const QString wsRoot = outerDir.filePath(QStringLiteral("workspace"));
-        const QString outsideSecret = outerDir.filePath(QStringLiteral("secret.txt"));
-        QVERIFY(QDir().mkpath(wsRoot + QStringLiteral("/src")));
-        {
-            QFile f(outsideSecret);
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("secret");
-            f.close();
-        }
-        const QString validFile = wsRoot + QStringLiteral("/src/app.cpp");
-        {
-            QFile f(validFile);
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("int x = 0;\n");
-            f.close();
-        }
-
-        // Valid relative and absolute paths inside workspaceRoot pass.
-        const auto okRel = WorkspaceSecurityGuard::resolveContainedPath(wsRoot, QStringLiteral("src/app.cpp"));
-        QVERIFY(okRel.valid);
-        QCOMPARE(okRel.canonicalPath, QFileInfo(validFile).canonicalFilePath());
-
-        // Classic ../ traversal rejected.
-        const auto trav1 = WorkspaceSecurityGuard::resolveContainedPath(wsRoot, QStringLiteral("../../etc/passwd"));
-        QVERIFY(!trav1.valid);
-        QVERIFY(!trav1.errorMessage.isEmpty());
-
-        // Mixed-separator ..\.. traversal rejected.
-        const auto trav2 = WorkspaceSecurityGuard::resolveContainedPath(wsRoot, QStringLiteral("src\\..\\..\\secret.txt"));
-        QVERIFY(!trav2.valid);
-
-        // Symlink inside workspace pointing outside workspaceRoot rejected.
-        const QString escapeLink = wsRoot + QStringLiteral("/src/escape.txt");
-        QCOMPARE(::symlink(QFile::encodeName(outsideSecret).constData(),
-                           QFile::encodeName(escapeLink).constData()),
-                 0);
-        const auto symRes = WorkspaceSecurityGuard::resolveContainedPath(wsRoot, QStringLiteral("src/escape.txt"));
-        QVERIFY(!symRes.valid);
     }
 
     void testTrojanSourceBidiDetection() {

@@ -332,7 +332,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         rp = currentRp();
         if (!rp) return;
       }
-      if (!isWatchTrigger && rp->state.lastFiredTimestamp.isEmpty()) {
+      if (!isWatchTrigger && !line.contains("breakpoint-hit") && rp->state.lastFiredTimestamp.isEmpty()) {
         rp->state.lastFiredTimestamp = "synced";
         flushCachedBreakpoints(rankId);
         continue;

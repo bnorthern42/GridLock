@@ -1,12 +1,9 @@
 /**
  * @file WorkspaceSecurityGuard.cpp
- * @brief Implementation of path-containment checks, POSIX shell quoting, bidi detection, and ANSI/OSC stripping.
+ * @brief Implementation of POSIX shell quoting, bidi detection, and ANSI/OSC stripping.
  */
 
 #include "WorkspaceSecurityGuard.hpp"
-
-#include <QDir>
-#include <QFileInfo>
 
 namespace gridlock::core::utils {
 namespace {
@@ -30,86 +27,7 @@ bool isBidiOverrideOrIsolate(char32_t cp) noexcept {
   return (cp >= 0x202Au && cp <= 0x202Eu) || (cp >= 0x2066u && cp <= 0x2069u);
 }
 
-bool isPathWithinRoot(const QString& canonRoot, const QString& candidate) {
-  if (canonRoot.isEmpty() || candidate.isEmpty()) return false;
-  if (candidate == canonRoot) return true;
-  if (canonRoot == QStringLiteral("/")) return candidate.startsWith(QLatin1Char('/'));
-  return candidate.startsWith(canonRoot + QLatin1Char('/'));
-}
-
 }  // namespace
-
-ContainedPathResult WorkspaceSecurityGuard::resolveContainedPath(const QString& rootDir,
-                                                                 const QString& candidatePath) {
-  ContainedPathResult res;
-  if (rootDir.trimmed().isEmpty() || candidatePath.trimmed().isEmpty()) {
-    res.errorMessage = QStringLiteral("Root directory and candidate path must be non-empty.");
-    return res;
-  }
-  if (candidatePath.contains(QChar('\0'))) {
-    res.errorMessage = QStringLiteral("Path contains embedded NUL character.");
-    return res;
-  }
-
-  const QFileInfo rootInfo(rootDir);
-  const QString canonRoot = rootInfo.canonicalFilePath();
-  if (canonRoot.isEmpty() || !rootInfo.isDir()) {
-    res.errorMessage = QStringLiteral("Workspace root directory does not exist or is not a directory.");
-    return res;
-  }
-
-  // Normalize Windows-style backslashes so mixed-separator `..\\..` traversal is caught on POSIX too.
-  QString normCand = candidatePath;
-  normCand.replace(QLatin1Char('\\'), QLatin1Char('/'));
-
-  const QString joined = QDir::isAbsolutePath(normCand)
-                             ? QDir::cleanPath(normCand)
-                             : QDir::cleanPath(QDir(canonRoot).filePath(normCand));
-
-  const QFileInfo targetInfo(joined);
-  QString resolved;
-  if (targetInfo.exists()) {
-    resolved = targetInfo.canonicalFilePath();
-    if (resolved.isEmpty()) {
-      res.errorMessage = QStringLiteral("Unable to canonicalize path (possible symlink loop).");
-      return res;
-    }
-  } else if (targetInfo.isSymLink()) {
-    res.errorMessage = QStringLiteral("Refused broken symbolic link outside verified root.");
-    return res;
-  } else {
-    // Target does not exist yet: canonicalize deepest existing ancestor and re-append clean relative tail.
-    QStringList tailParts;
-    QString probe = joined;
-    while (!probe.isEmpty() && !QFileInfo::exists(probe)) {
-      const QFileInfo pi(probe);
-      const QString name = pi.fileName();
-      const QString parent = pi.path();
-      if (name.isEmpty() || parent == probe) break;
-      if (name == QStringLiteral("..")) {
-        res.errorMessage = QStringLiteral("Path traversal outside workspace root rejected.");
-        return res;
-      }
-      tailParts.prepend(name);
-      probe = parent;
-    }
-    const QString canonAncestor = QFileInfo(probe).canonicalFilePath();
-    if (canonAncestor.isEmpty()) {
-      res.errorMessage = QStringLiteral("Target ancestor cannot be canonicalized.");
-      return res;
-    }
-    resolved = tailParts.isEmpty() ? canonAncestor : QDir::cleanPath(QDir(canonAncestor).filePath(tailParts.join(QLatin1Char('/'))));
-  }
-
-  if (!isPathWithinRoot(canonRoot, resolved)) {
-    res.errorMessage = QStringLiteral("Path '%1' escapes root boundary '%2'.").arg(candidatePath, canonRoot);
-    return res;
-  }
-
-  res.valid = true;
-  res.canonicalPath = resolved;
-  return res;
-}
 
 QString WorkspaceSecurityGuard::shellQuotePosix(const QString& arg) {
   QString out;
