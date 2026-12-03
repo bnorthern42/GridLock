@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
@@ -24,9 +25,11 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTabWidget>
+#include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 
@@ -231,8 +234,41 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QApplication::processEvents();
   QVERIFY(pluginLogs.contains(QStringLiteral("autocmd:rank_stopped:rank=2:reason=breakpoint-hit")));
 
-  // 5. Preferences -> Plugins page reflects v2.0 plugin, rejected v1.0 plugin, and untrusted workspace binary;
-  //    disabling the v2.0 plugin purges virtual buffers, commands, keymaps, autocmds, visualizers, and rank badges cleanly.
+  // 5. Declarative UI Surfaces (Milestone 2B): table panel in #BottomConsoleTabs,
+  //    status-bar segment ("mpi.audit" -> "2 collectives"), and anchored floating popup.
+  auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+  QVERIFY(bottomTabs != nullptr);
+  auto* auditTable = mw.findChild<QTableView*>(QStringLiteral("pluginPanelWidget_mpi.collective_audit"));
+  QVERIFY2(auditTable != nullptr, "Declarative table panel 'MPI Collective Audit' must mount in BottomConsoleTabs");
+  QVERIFY(auditTable->model() != nullptr);
+  QCOMPARE(auditTable->model()->rowCount(), 2);
+  QCOMPARE(auditTable->model()->columnCount(), 3);
+  QCOMPARE(auditTable->model()->data(auditTable->model()->index(0, 1)).toString(), QStringLiteral("MPI_Allreduce"));
+  QCOMPARE(auditTable->model()->data(auditTable->model()->index(1, 2)).toString(), QStringLiteral("STALLED"));
+  bool foundAuditTab = false;
+  for (int i = 0; i < bottomTabs->count(); ++i) {
+    if (bottomTabs->tabText(i) == QStringLiteral("MPI Collective Audit")) {
+      foundAuditTab = true;
+      break;
+    }
+  }
+  QVERIFY(foundAuditTab);
+
+  auto* statusSegBtn = mw.findChild<QToolButton*>(QStringLiteral("pluginStatusSegment_mpi.audit"));
+  QVERIFY2(statusSegBtn != nullptr, "Declarative status-bar segment 'mpi.audit' must mount in statusBar()");
+  QCOMPARE(statusSegBtn->text(), QStringLiteral("2 collectives"));
+
+  QVERIFY(!bridge->uiRegistry()->popupIds().isEmpty());
+  const uint64_t popId = bridge->uiRegistry()->popupIds().first();
+  auto* popupFrame = mw.findChild<QFrame*>(QStringLiteral("pluginFloatingPopup_%1").arg(popId));
+  QVERIFY2(popupFrame != nullptr && popupFrame->isVisible(), "Anchored floating popup must render over buffer");
+  auto* popupBody = popupFrame->findChild<QLabel*>(QStringLiteral("pluginPopupBody_%1").arg(popId));
+  QVERIFY(popupBody != nullptr && popupBody->text().contains(QStringLiteral("0.12 ms RTT across ring")));
+  QVERIFY(!popupFrame->grab().isNull());
+
+  // 6. Preferences -> Plugins page reflects v2.0 plugin, rejected v1.0 plugin, and untrusted workspace binary;
+  //    disabling the v2.0 plugin purges virtual buffers, commands, keymaps, autocmds, visualizers, rank badges,
+  //    declarative panels, status segments, and floating popups cleanly.
   {
     gridlock::ui::PreferencesDialog pd(&mw);
     auto* page = pd.findChild<gridlock::ui::PluginSettingsPage*>();
@@ -248,6 +284,9 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QCOMPARE(varModel->data(varModel->index(0, 1), Qt::DisplayRole).toString(), QStringLiteral("{raw_ptr = 0x1000}"));
   QCOMPARE(varModel->rowCount(varModel->index(0, 0)), 0);
   QCOMPARE(rack->effectiveBadgeTextForRank(2), QStringLiteral("IDLE"));
+  QVERIFY(mw.findChild<QTableView*>(QStringLiteral("pluginPanelWidget_mpi.collective_audit")) == nullptr);
+  QVERIFY(mw.findChild<QToolButton*>(QStringLiteral("pluginStatusSegment_mpi.audit")) == nullptr);
+  QVERIFY(mw.findChild<QFrame*>(QStringLiteral("pluginFloatingPopup_%1").arg(popId)) == nullptr);
 }
 
 void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {

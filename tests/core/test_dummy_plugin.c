@@ -38,6 +38,8 @@ typedef struct DummyV2State {
   const gridlock_host_api_t* host;
   void* tracked_scratch;
   gridlock_buf_id_t status_buf_id;
+  gridlock_panel_id_t audit_panel_id;
+  gridlock_popup_id_t detail_popup_id;
   uint32_t extmark_ns;
   uint32_t extmark_id;
   int32_t inspect_ring_calls;
@@ -217,6 +219,13 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
   gridlock_autocmd_desc_t ac_rank_stop;
   gridlock_type_visualizer_desc_t vis;
   gridlock_rank_badge_desc_t badge;
+  gridlock_panel_desc_t panel;
+  gridlock_panel_row_t panel_rows[2];
+  gridlock_status_segment_desc_t seg;
+  gridlock_popup_desc_t popup;
+  const char* cols[3];
+  const char* row0_cells[3];
+  const char* row1_cells[3];
   uint64_t hook_id = 0u;
   char dir_buf[256];
   size_t dir_len = 0u;
@@ -374,6 +383,69 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
     badge.severity = GRIDLOCK_BADGE_WARNING;
     if (host->dbg->set_rank_badge != NULL) {
       (void)host->dbg->set_rank_badge(host->host_ctx, &badge);
+    }
+  }
+
+  if (host->ui != NULL) {
+    cols[0] = "Rank";
+    cols[1] = "Collective";
+    cols[2] = "Status";
+    memset(&panel, 0, sizeof(panel));
+    panel.struct_size = (uint32_t)sizeof(panel);
+    panel.panel_key_utf8 = "mpi.collective_audit";
+    panel.title_utf8 = "MPI Collective Audit";
+    panel.kind = GRIDLOCK_PANEL_TABLE;
+    panel.dock_area = GRIDLOCK_PANEL_DOCK_BOTTOM;
+    panel.column_headers_utf8 = cols;
+    panel.column_count = 3u;
+    if (host->ui->create_panel != NULL &&
+        host->ui->create_panel(host->host_ctx, &panel, &st->audit_panel_id) == GRIDLOCK_OK) {
+      row0_cells[0] = "0";
+      row0_cells[1] = "MPI_Allreduce";
+      row0_cells[2] = "OK";
+      row1_cells[0] = "1";
+      row1_cells[1] = "MPI_Allreduce";
+      row1_cells[2] = "STALLED";
+      memset(panel_rows, 0, sizeof(panel_rows));
+      panel_rows[0].struct_size = (uint32_t)sizeof(gridlock_panel_row_t);
+      panel_rows[0].row_id_utf8 = "r0";
+      panel_rows[0].cells_utf8 = row0_cells;
+      panel_rows[0].cell_count = 3u;
+      panel_rows[0].color_token_utf8 = "success";
+      panel_rows[1].struct_size = (uint32_t)sizeof(gridlock_panel_row_t);
+      panel_rows[1].row_id_utf8 = "r1";
+      panel_rows[1].cells_utf8 = row1_cells;
+      panel_rows[1].cell_count = 3u;
+      panel_rows[1].color_token_utf8 = "warning";
+      if (host->ui->update_panel_rows != NULL) {
+        (void)host->ui->update_panel_rows(host->host_ctx, st->audit_panel_id, panel_rows, 2u);
+      }
+    }
+
+    memset(&seg, 0, sizeof(seg));
+    seg.struct_size = (uint32_t)sizeof(seg);
+    seg.segment_id_utf8 = "mpi.audit";
+    seg.text_utf8 = "2 collectives";
+    seg.tooltip_utf8 = "2 MPI collectives audited";
+    seg.color_token_utf8 = "warning";
+    seg.priority = 10;
+    if (host->ui->set_status_segment != NULL) {
+      (void)host->ui->set_status_segment(host->host_ctx, &seg);
+    }
+
+    memset(&popup, 0, sizeof(popup));
+    popup.struct_size = (uint32_t)sizeof(popup);
+    popup.title_utf8 = "Rank 0 Ring Detail";
+    popup.body_utf8 = "0.12 ms RTT across ring";
+    popup.anchor_buffer_id = st->status_buf_id;
+    popup.anchor_line = 2u;
+    popup.anchor_col = 0u;
+    popup.width_px = 260u;
+    popup.height_px = 76u;
+    popup.border = true;
+    popup.focusable = false;
+    if (host->ui->open_popup != NULL) {
+      (void)host->ui->open_popup(host->host_ctx, &popup, &st->detail_popup_id);
     }
   }
 

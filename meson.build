@@ -244,6 +244,8 @@ plugins_src_files = [
   'src/core/plugins/autocmds/AutocmdDispatcher.cpp',
   'src/core/plugins/debugger/TypeVisualizerBridge.cpp',
   'src/core/plugins/debugger/DebuggerExtensionRegistry.cpp',
+  'src/core/plugins/ui_surfaces/PluginPanelModel.cpp',
+  'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp',
 ]
 
 plugins_moc_headers = [
@@ -257,6 +259,8 @@ plugins_moc_headers = [
   'src/core/plugins/autocmds/AutocmdDispatcher.hpp',
   'src/core/plugins/debugger/TypeVisualizerBridge.hpp',
   'src/core/plugins/debugger/DebuggerExtensionRegistry.hpp',
+  'src/core/plugins/ui_surfaces/PluginPanelModel.hpp',
+  'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp',
 ]
 
 plugins_moc_files = qt6.compile_moc(
@@ -286,7 +290,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowDocCapture.cpp',
   'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
-  'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp',
+  'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/EditorSyntaxHighlighter.cpp', 'src/ui/views/editor/EditorSyntaxRules.cpp', 'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',

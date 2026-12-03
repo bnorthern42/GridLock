@@ -34,6 +34,7 @@ struct ProjectScaffoldResult;
 }  // namespace gridlock::core
 
 namespace gridlock::core::plugins {
+class PluginHostBridge;
 class PluginManager;
 }  // namespace gridlock::core::plugins
 
@@ -545,6 +546,7 @@ private:
     void syncProgramOutputForLaunch(int rankCount);
     void pushBuildDiagnosticsToEditors(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics);
     void initializePluginSubsystem();
+    void initializeDeclarativePluginSurfaces(gridlock::core::plugins::PluginHostBridge* bridge);
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();

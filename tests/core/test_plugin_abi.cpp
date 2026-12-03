@@ -18,6 +18,8 @@
 #include "core/plugins/debugger/TypeVisualizerBridge.hpp"
 #include "core/plugins/keymaps/CommandRegistry.hpp"
 #include "core/plugins/keymaps/KeymapTrieEngine.hpp"
+#include "core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp"
+#include "core/plugins/ui_surfaces/PluginPanelModel.hpp"
 #include "gridlock/plugin_api.h"
 
 namespace {
@@ -71,11 +73,151 @@ class TestPluginAbi : public QObject {
     QCOMPARE(api.autocmd->struct_size, static_cast<uint32_t>(sizeof(gridlock_autocmd_api_t)));
     QVERIFY(api.dbg != nullptr);
     QCOMPARE(api.dbg->struct_size, static_cast<uint32_t>(sizeof(gridlock_dbg_api_t)));
+    QVERIFY(api.ui != nullptr);
+    QCOMPARE(api.ui->struct_size, static_cast<uint32_t>(sizeof(gridlock_ui_api_t)));
 
-    // Milestone 2B/2C sub-table pointers MUST remain NULL in Prompt 59A.
-    QVERIFY(api.ui == nullptr);
+    // Milestone 2C sub-table pointers MUST remain NULL in Prompt 59B.
     QVERIFY(api.marks_regs == nullptr);
     QVERIFY(api.diag == nullptr);
+  }
+
+  void testDeclarativeUiPanelsPopupsStatusSegmentsAndPromptInput() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 21u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.ui");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    // 1. Table panel with 2 structured rows backed by QAbstractItemModel (PluginPanelModel).
+    const char* cols[3] = {"Rank", "Collective", "Status"};
+    gridlock_panel_desc_t pdesc{};
+    pdesc.struct_size = sizeof(pdesc);
+    pdesc.panel_key_utf8 = "mpi.collective_audit";
+    pdesc.title_utf8 = "MPI Collective Audit";
+    pdesc.kind = GRIDLOCK_PANEL_TABLE;
+    pdesc.dock_area = GRIDLOCK_PANEL_DOCK_BOTTOM;
+    pdesc.column_headers_utf8 = cols;
+    pdesc.column_count = 3u;
+    gridlock_panel_id_t panelId = GRIDLOCK_INVALID_PANEL_ID;
+    QCOMPARE(api.ui->create_panel(api.host_ctx, &pdesc, &panelId), GRIDLOCK_OK);
+    QVERIFY(panelId != GRIDLOCK_INVALID_PANEL_ID);
+
+    const char* r0[3] = {"0", "MPI_Allreduce", "OK"};
+    const char* r1[3] = {"1", "MPI_Allreduce", "STALLED"};
+    gridlock_panel_row_t rows[2]{};
+    rows[0].struct_size = sizeof(gridlock_panel_row_t);
+    rows[0].row_id_utf8 = "r0";
+    rows[0].cells_utf8 = r0;
+    rows[0].cell_count = 3u;
+    rows[0].color_token_utf8 = "success";
+    rows[1].struct_size = sizeof(gridlock_panel_row_t);
+    rows[1].row_id_utf8 = "r1";
+    rows[1].cells_utf8 = r1;
+    rows[1].cell_count = 3u;
+    rows[1].color_token_utf8 = "warning";
+    QCOMPARE(api.ui->update_panel_rows(api.host_ctx, panelId, rows, 2u), GRIDLOCK_OK);
+
+    auto* model = bridge.uiRegistry()->panelModel(panelId);
+    QVERIFY(model != nullptr);
+    QCOMPARE(model->rowCount(), 2);
+    QCOMPARE(model->columnCount(), 3);
+    QCOMPARE(model->headerData(1, Qt::Horizontal, Qt::DisplayRole).toString(), QStringLiteral("Collective"));
+    QCOMPARE(model->data(model->index(1, 2), Qt::DisplayRole).toString(), QStringLiteral("STALLED"));
+
+    // 2. Tree panel with parent -> child hierarchy.
+    gridlock_panel_desc_t tdesc{};
+    tdesc.struct_size = sizeof(tdesc);
+    tdesc.panel_key_utf8 = "mpi.comm_tree";
+    tdesc.title_utf8 = "Communicators";
+    tdesc.kind = GRIDLOCK_PANEL_TREE;
+    tdesc.dock_area = GRIDLOCK_PANEL_DOCK_RIGHT;
+    const char* tcols[2] = {"Comm", "Ranks"};
+    tdesc.column_headers_utf8 = tcols;
+    tdesc.column_count = 2u;
+    gridlock_panel_id_t treeId = GRIDLOCK_INVALID_PANEL_ID;
+    QCOMPARE(api.ui->create_panel(api.host_ctx, &tdesc, &treeId), GRIDLOCK_OK);
+    const char* pCells[2] = {"MPI_COMM_WORLD", "4"};
+    const char* cCells[2] = {"SubComm_0", "2"};
+    gridlock_panel_row_t trows[2]{};
+    trows[0].struct_size = sizeof(gridlock_panel_row_t);
+    trows[0].row_id_utf8 = "world";
+    trows[0].cells_utf8 = pCells;
+    trows[0].cell_count = 2u;
+    trows[1].struct_size = sizeof(gridlock_panel_row_t);
+    trows[1].row_id_utf8 = "sub0";
+    trows[1].parent_row_id_utf8 = "world";
+    trows[1].cells_utf8 = cCells;
+    trows[1].cell_count = 2u;
+    QCOMPARE(api.ui->update_panel_rows(api.host_ctx, treeId, trows, 2u), GRIDLOCK_OK);
+    auto* treeModel = bridge.uiRegistry()->panelModel(treeId);
+    QVERIFY(treeModel != nullptr);
+    QCOMPARE(treeModel->rowCount(), 1);
+    const QModelIndex rootIdx = treeModel->index(0, 0);
+    QCOMPARE(treeModel->rowCount(rootIdx), 1);
+    QCOMPARE(treeModel->data(treeModel->index(0, 0, rootIdx), Qt::DisplayRole).toString(), QStringLiteral("SubComm_0"));
+
+    // 3. Status segment, floating popup, and non-blocking prompt_input callback.
+    gridlock_status_segment_desc_t seg{};
+    seg.struct_size = sizeof(seg);
+    seg.segment_id_utf8 = "mpi.audit";
+    seg.text_utf8 = "2 collectives";
+    seg.color_token_utf8 = "warning";
+    QCOMPARE(api.ui->set_status_segment(api.host_ctx, &seg), GRIDLOCK_OK);
+    const auto segOpt = bridge.uiRegistry()->statusSegment(QStringLiteral("mpi.audit"));
+    QVERIFY(segOpt.has_value());
+    QCOMPARE(segOpt->text, QStringLiteral("2 collectives"));
+
+    gridlock_popup_desc_t pop{};
+    pop.struct_size = sizeof(pop);
+    pop.title_utf8 = "Popup";
+    pop.body_utf8 = "Details";
+    pop.anchor_buffer_id = 1u;
+    pop.anchor_line = 2u;
+    pop.width_px = 220u;
+    pop.height_px = 80u;
+    pop.border = true;
+    gridlock_popup_id_t popId = GRIDLOCK_INVALID_POPUP_ID;
+    QCOMPARE(api.ui->open_popup(api.host_ctx, &pop, &popId), GRIDLOCK_OK);
+    QVERIFY(bridge.uiRegistry()->popupSpec(popId).has_value());
+
+    struct PromptCapture {
+      bool called = false;
+      bool accepted = false;
+      QString val;
+    } pcap;
+    uint64_t capturedPromptId = 0u;
+    QObject::connect(bridge.uiRegistry(), &gridlock::core::plugins::DeclarativeUiRegistry::promptRequested,
+                     &bridge, [&](uint64_t pid, const QString&, const QString&, const QString&, const QString&) {
+                       capturedPromptId = pid;
+                     });
+    gridlock_prompt_desc_t pr{};
+    pr.struct_size = sizeof(pr);
+    pr.title_utf8 = "Filter";
+    pr.label_utf8 = "Rank expression:";
+    pr.default_value_utf8 = "rank == 1";
+    QCOMPARE(api.ui->prompt_input(
+                 api.host_ctx, &pr,
+                 +[](void* ud, bool acc, const char* v) {
+                   auto* c = static_cast<PromptCapture*>(ud);
+                   c->called = true;
+                   c->accepted = acc;
+                   c->val = QString::fromUtf8(v ? v : "");
+                 },
+                 &pcap),
+             GRIDLOCK_OK);
+    QVERIFY(capturedPromptId != 0u);
+    bridge.uiRegistry()->completePrompt(capturedPromptId, true, QStringLiteral("rank == 2"));
+    QVERIFY(pcap.called && pcap.accepted);
+    QCOMPARE(pcap.val, QStringLiteral("rank == 2"));
+
+    // 4. Plugin unload sweeps all panels, popups, and status segments cleanly.
+    bridge.notifyPluginUnloading(21u, ctx.pluginId);
+    QVERIFY(bridge.uiRegistry()->panelModel(panelId) == nullptr);
+    QVERIFY(bridge.uiRegistry()->panelModel(treeId) == nullptr);
+    QVERIFY(!bridge.uiRegistry()->popupSpec(popId).has_value());
+    QVERIFY(!bridge.uiRegistry()->statusSegment(QStringLiteral("mpi.audit")).has_value());
   }
 
   void testDebuggerSubsystemVisualizersBadgesMiAsyncAndAutocmds() {

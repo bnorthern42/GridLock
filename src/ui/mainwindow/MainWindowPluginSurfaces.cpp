@@ -1,0 +1,432 @@
+/**
+ * @file MainWindowPluginSurfaces.cpp
+ * @brief Mounts declarative v2.0 plugin UI surfaces (`gridlock_ui_api_t`): bottom/right panels,
+ *        anchored floating popups, status-bar segments, and non-blocking input prompts.
+ */
+
+#include "MainWindow.hpp"
+
+#include <algorithm>
+#include <memory>
+
+#include <QColor>
+#include <QDockWidget>
+#include <QFrame>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QTableView>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QToolButton>
+#include <QTreeView>
+#include <QVBoxLayout>
+
+#include "../../core/managers/ThemeManager.hpp"
+#include "../../core/plugins/PluginHostBridge.hpp"
+#include "../EditorTabManager.hpp"
+#include "../views/editor/SourceCodeView.hpp"
+
+namespace gridlock::ui {
+
+namespace {
+
+QColor resolveSurfaceColorToken(const QString& colorToken,
+                                const gridlock::core::ThemeManager::ThemePalette& pal) {
+  const QString tok = colorToken.trimmed().toLower();
+  if (tok == QStringLiteral("error")) return QColor(pal.errorHex);
+  if (tok == QStringLiteral("warning")) return QColor(pal.warningHex);
+  if (tok == QStringLiteral("success")) return QColor(pal.successHex);
+  if (tok == QStringLiteral("info")) return QColor(pal.infoHex);
+  if (tok == QStringLiteral("accent")) return QColor(pal.accentHex);
+  if (tok == QStringLiteral("muted")) return QColor(pal.mutedTextHex);
+  if (!colorToken.trimmed().isEmpty() && QColor::isValidColorName(colorToken.trimmed())) {
+    return QColor(colorToken.trimmed());
+  }
+  return QColor(pal.textHex);
+}
+
+QString buildPopupStyleSheet(const gridlock::core::ThemeManager::ThemePalette& pal, bool border) {
+  const QString borderRule = border
+                                 ? QStringLiteral("1px solid %1").arg(pal.borderHex)
+                                 : QStringLiteral("none");
+  return QStringLiteral(
+             "QFrame { background-color: %1; border: %2; border-radius: 4px; }"
+             "QLabel { color: %3; background: transparent; border: none; font-size: 9pt; }")
+      .arg(pal.surfaceHex, borderRule, pal.textHex);
+}
+
+QString buildStatusSegmentStyleSheet(const gridlock::core::ThemeManager::ThemePalette& pal,
+                                     const QString& colorToken) {
+  const QColor fg = resolveSurfaceColorToken(colorToken, pal);
+  return QStringLiteral(
+             "QToolButton { color: %1; background: transparent; border: 1px solid %2;"
+             " border-radius: 3px; padding: 1px 6px; font-size: 8.5pt; }"
+             "QToolButton:hover { background-color: %3; }")
+      .arg(fg.name(), pal.borderHex, pal.hoverHex);
+}
+
+struct DeclarativeSurfaceState {
+  QHash<uint64_t, QPointer<QWidget>> panelWidgets;
+  QHash<uint64_t, GridLockPanelDockArea> panelDockAreas;
+  QHash<uint64_t, QPointer<QFrame>> popupFrames;
+  QHash<uint64_t, bool> popupBorders;
+  QHash<QString, QPointer<QToolButton>> statusSegments;
+  QHash<QString, QString> statusColorTokens;
+  QPointer<QDockWidget> rightPanelDock;
+  QPointer<QTabWidget> rightPanelTabs;
+};
+
+}  // namespace
+
+void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::PluginHostBridge* bridge) {
+  if (!bridge || !bridge->uiRegistry()) return;
+  auto* uiReg = bridge->uiRegistry();
+  auto* bufStore = bridge->bufferStore();
+  auto state = std::make_shared<DeclarativeSurfaceState>();
+
+  auto ensureRightPanelDock = [this, state]() -> QTabWidget* {
+    if (state->rightPanelTabs) return state->rightPanelTabs.data();
+    auto* dock = new QDockWidget(tr("Plugin Panels"), this);
+    dock->setObjectName(QStringLiteral("PluginPanelsRightDock"));
+    dock->setAllowedAreas(Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
+    auto* tabs = new QTabWidget(dock);
+    tabs->setObjectName(QStringLiteral("PluginRightRailTabs"));
+    tabs->setDocumentMode(true);
+    dock->setWidget(tabs);
+    addDockWidget(Qt::RightDockWidgetArea, dock);
+    state->rightPanelDock = dock;
+    state->rightPanelTabs = tabs;
+    return tabs;
+  };
+
+  auto mountOrUpdatePanel = [this, bridge, uiReg, bufStore, state, ensureRightPanelDock](uint64_t panelId) {
+    if (m_isShuttingDown || m_isClosing) return;
+    const auto infoOpt = uiReg->panelInfo(panelId);
+    auto* model = uiReg->panelModel(panelId);
+    if (!infoOpt.has_value() || !model) return;
+    const auto& info = *infoOpt;
+
+    model->setColorTokenResolver([](const QString& token) -> QColor {
+      return resolveSurfaceColorToken(token, gridlock::core::ThemeManager::activePalette());
+    });
+
+    QWidget* existing = state->panelWidgets.value(panelId, nullptr).data();
+    if (existing) {
+      if (auto* textEdit = qobject_cast<QPlainTextEdit*>(existing)) {
+        if (info.kind == GRIDLOCK_PANEL_CUSTOM_BUFFER && bufStore && info.customBufferId != 0u) {
+          textEdit->setPlainText(bufStore->fullText(info.customBufferId));
+        } else {
+          textEdit->setPlainText(model->plainText());
+        }
+      } else if (auto* view = qobject_cast<QAbstractItemView*>(existing)) {
+        if (view->viewport()) view->viewport()->update();
+      }
+      return;
+    }
+
+    QWidget* panelWidget = nullptr;
+    switch (info.kind) {
+      case GRIDLOCK_PANEL_TABLE: {
+        auto* table = new QTableView(this);
+        table->setModel(model);
+        table->setAlternatingRowColors(true);
+        table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        table->setSelectionMode(QAbstractItemView::SingleSelection);
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->verticalHeader()->setVisible(false);
+        table->horizontalHeader()->setStretchLastSection(true);
+        table->setFont(gridlock::core::ThemeManager::uiFont());
+        panelWidget = table;
+        break;
+      }
+      case GRIDLOCK_PANEL_TREE: {
+        auto* tree = new QTreeView(this);
+        tree->setModel(model);
+        tree->setAlternatingRowColors(true);
+        tree->setSelectionBehavior(QAbstractItemView::SelectRows);
+        tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        tree->header()->setStretchLastSection(true);
+        tree->setFont(gridlock::core::ThemeManager::uiFont());
+        panelWidget = tree;
+        break;
+      }
+      case GRIDLOCK_PANEL_TEXT:
+      case GRIDLOCK_PANEL_CUSTOM_BUFFER: {
+        auto* textEdit = new QPlainTextEdit(this);
+        textEdit->setReadOnly(true);
+        textEdit->setFont(gridlock::core::ThemeManager::codeFont());
+        if (info.kind == GRIDLOCK_PANEL_CUSTOM_BUFFER && bufStore && info.customBufferId != 0u) {
+          textEdit->setPlainText(bufStore->fullText(info.customBufferId));
+        } else {
+          textEdit->setPlainText(model->plainText());
+        }
+        panelWidget = textEdit;
+        break;
+      }
+    }
+    if (!panelWidget) return;
+    panelWidget->setObjectName(QStringLiteral("pluginPanelWidget_") + info.panelKey);
+    const QString tabTitle = info.title.isEmpty() ? info.panelKey : info.title;
+
+    if (info.dockArea == GRIDLOCK_PANEL_DOCK_RIGHT) {
+      QTabWidget* rightTabs = ensureRightPanelDock();
+      rightTabs->addTab(panelWidget, tabTitle);
+      if (state->rightPanelDock) state->rightPanelDock->show();
+    } else if (m_bottomTabs) {
+      m_bottomTabs->addTab(panelWidget, tabTitle);
+    } else {
+      QTabWidget* rightTabs = ensureRightPanelDock();
+      rightTabs->addTab(panelWidget, tabTitle);
+      if (state->rightPanelDock) state->rightPanelDock->show();
+    }
+
+    state->panelWidgets.insert(panelId, panelWidget);
+    state->panelDockAreas.insert(panelId, info.dockArea);
+    (void)bridge;
+  };
+
+  auto removePanel = [this, state](uint64_t panelId) {
+    const GridLockPanelDockArea area = state->panelDockAreas.take(panelId);
+    QWidget* w = state->panelWidgets.take(panelId).data();
+    if (!w) return;
+    if (area == GRIDLOCK_PANEL_DOCK_RIGHT && state->rightPanelTabs) {
+      const int idx = state->rightPanelTabs->indexOf(w);
+      if (idx >= 0) state->rightPanelTabs->removeTab(idx);
+      if (state->rightPanelTabs->count() == 0 && state->rightPanelDock) {
+        state->rightPanelDock->hide();
+      }
+    } else if (m_bottomTabs) {
+      const int idx = m_bottomTabs->indexOf(w);
+      if (idx >= 0) m_bottomTabs->removeTab(idx);
+    }
+    w->setObjectName(QString());
+    w->hide();
+    w->setParent(nullptr);
+    w->deleteLater();
+  };
+
+  auto positionPopupFrame = [this](QFrame* frame, const gridlock::core::plugins::DeclarativePopupSpec& spec) {
+    const int w = std::clamp<int>(static_cast<int>(spec.widthPx), 160, 720);
+    const int h = std::clamp<int>(static_cast<int>(spec.heightPx), 56, 480);
+    frame->resize(w, h);
+
+    QPoint anchor(24, 48);
+    bool anchoredToEditor = false;
+    if (spec.anchorBufferId != 0u && m_editorTabManager) {
+      if (SourceCodeView* view = m_editorTabManager->viewForBufferId(spec.anchorBufferId)) {
+        if (view->document() && view->viewport()) {
+          const int zeroLine = std::max(0, static_cast<int>(spec.anchorLine) - 1);
+          const QTextBlock blk = view->document()->findBlockByNumber(zeroLine);
+          if (blk.isValid()) {
+            QTextCursor cur(blk);
+            const int col = std::min(static_cast<int>(spec.anchorCol), std::max(0, blk.length() - 1));
+            cur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, col);
+            const QRect cr = view->cursorRect(cur);
+            anchor = view->viewport()->mapTo(this, cr.bottomLeft() + QPoint(8, 6));
+            anchoredToEditor = true;
+          }
+        }
+      }
+    }
+    if (!anchoredToEditor && centralWidget()) {
+      const QRect cg = centralWidget()->geometry();
+      anchor = QPoint(std::max(cg.left() + 12, cg.right() - w - 16), cg.top() + 16);
+    }
+
+    const int maxX = std::max(0, width() - w - 8);
+    const int maxY = std::max(0, height() - h - 8);
+    frame->move(std::clamp(anchor.x(), 4, maxX), std::clamp(anchor.y(), 4, maxY));
+  };
+
+  auto mountOrUpdatePopup = [this, uiReg, state, positionPopupFrame](uint64_t popupId) {
+    if (m_isShuttingDown || m_isClosing) return;
+    const auto specOpt = uiReg->popupSpec(popupId);
+    if (!specOpt.has_value()) return;
+    const auto& spec = *specOpt;
+
+    if (QFrame* old = state->popupFrames.take(popupId).data()) {
+      old->setObjectName(QString());
+      old->hide();
+      old->setParent(nullptr);
+      old->deleteLater();
+    }
+
+    auto* frame = new QFrame(this);
+    frame->setObjectName(QStringLiteral("pluginFloatingPopup_%1").arg(popupId));
+    frame->setFrameShape(spec.border ? QFrame::StyledPanel : QFrame::NoFrame);
+    frame->setFocusPolicy(spec.focusable ? Qt::StrongFocus : Qt::NoFocus);
+    frame->setAttribute(Qt::WA_StyledBackground, true);
+
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    frame->setStyleSheet(buildPopupStyleSheet(pal, spec.border));
+
+    auto* layout = new QVBoxLayout(frame);
+    layout->setContentsMargins(8, 6, 8, 6);
+    layout->setSpacing(4);
+    if (!spec.title.isEmpty()) {
+      auto* titleLbl = new QLabel(spec.title, frame);
+      titleLbl->setObjectName(QStringLiteral("pluginPopupTitle_%1").arg(popupId));
+      QFont tf = gridlock::core::ThemeManager::uiFont(9.0);
+      tf.setBold(true);
+      titleLbl->setFont(tf);
+      titleLbl->setStyleSheet(QStringLiteral("color: %1; font-size: 9pt; font-weight: 600;").arg(pal.accentHex));
+      layout->addWidget(titleLbl);
+    }
+    auto* bodyLbl = new QLabel(spec.body, frame);
+    bodyLbl->setObjectName(QStringLiteral("pluginPopupBody_%1").arg(popupId));
+    bodyLbl->setWordWrap(true);
+    bodyLbl->setFont(gridlock::core::ThemeManager::uiFont(8.5));
+    layout->addWidget(bodyLbl, 1);
+
+    positionPopupFrame(frame, spec);
+    frame->show();
+    frame->raise();
+    state->popupFrames.insert(popupId, frame);
+    state->popupBorders.insert(popupId, spec.border);
+  };
+
+  auto removePopup = [state](uint64_t popupId) {
+    state->popupBorders.remove(popupId);
+    if (QFrame* frame = state->popupFrames.take(popupId).data()) {
+      frame->setObjectName(QString());
+      frame->hide();
+      frame->setParent(nullptr);
+      frame->deleteLater();
+    }
+  };
+
+  auto mountOrUpdateStatusSegment = [this, uiReg, state](const QString& segmentId) {
+    if (m_isShuttingDown || m_isClosing || !statusBar()) return;
+    const auto segOpt = uiReg->statusSegment(segmentId);
+    if (!segOpt.has_value()) return;
+    const auto& seg = *segOpt;
+
+    QToolButton* btn = state->statusSegments.value(segmentId, nullptr).data();
+    if (!btn) {
+      btn = new QToolButton(statusBar());
+      btn->setObjectName(QStringLiteral("pluginStatusSegment_") + segmentId);
+      btn->setAutoRaise(true);
+      btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+      btn->setFont(gridlock::core::ThemeManager::uiFont(8.5));
+      connect(btn, &QToolButton::clicked, this, [uiReg, segmentId]() {
+        (void)uiReg->invokeStatusSegmentClick(segmentId);
+      });
+      statusBar()->addPermanentWidget(btn);
+      state->statusSegments.insert(segmentId, btn);
+    }
+    btn->setText(seg.text);
+    btn->setToolTip(seg.tooltip);
+    state->statusColorTokens.insert(segmentId, seg.colorToken);
+    btn->setStyleSheet(buildStatusSegmentStyleSheet(gridlock::core::ThemeManager::activePalette(), seg.colorToken));
+    btn->show();
+  };
+
+  auto removeStatusSegment = [this, state](const QString& segmentId) {
+    state->statusColorTokens.remove(segmentId);
+    if (QToolButton* btn = state->statusSegments.take(segmentId).data()) {
+      if (statusBar()) statusBar()->removeWidget(btn);
+      btn->setObjectName(QString());
+      btn->hide();
+      btn->setParent(nullptr);
+      btn->deleteLater();
+    }
+  };
+
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::panelCreated, this, mountOrUpdatePanel);
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::panelUpdated, this, mountOrUpdatePanel);
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::panelClosed, this,
+          [removePanel](uint64_t panelId, const QString&) { removePanel(panelId); });
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::popupOpened, this, mountOrUpdatePopup);
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::popupClosed, this, removePopup);
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::statusSegmentUpdated, this, mountOrUpdateStatusSegment);
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::statusSegmentRemoved, this, removeStatusSegment);
+
+  if (bufStore) {
+    connect(bufStore, &gridlock::core::plugins::BufferExtensionStore::bufferLinesChanged, this,
+            [uiReg, bufStore, state](uint64_t bufferId) {
+              for (auto it = state->panelWidgets.cbegin(); it != state->panelWidgets.cend(); ++it) {
+                const auto infoOpt = uiReg->panelInfo(it.key());
+                if (infoOpt.has_value() && infoOpt->kind == GRIDLOCK_PANEL_CUSTOM_BUFFER &&
+                    infoOpt->customBufferId == bufferId) {
+                  if (auto* te = qobject_cast<QPlainTextEdit*>(it.value().data())) {
+                    te->setPlainText(bufStore->fullText(bufferId));
+                  }
+                }
+              }
+            });
+  }
+
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::promptRequested, this,
+          [this, uiReg](uint64_t promptId, const QString& title, const QString& label,
+                        const QString& defaultValue, const QString& placeholder) {
+            if (m_isShuttingDown || m_isClosing) {
+              uiReg->completePrompt(promptId, false, QString());
+              return;
+            }
+            if (property("gl_plugin_prompt_auto_accept").isValid()) {
+              uiReg->completePrompt(promptId,
+                                    property("gl_plugin_prompt_auto_accept").toBool(),
+                                    property("gl_plugin_prompt_auto_value").toString());
+              return;
+            }
+            auto* dlg = new QInputDialog(this);
+            dlg->setObjectName(QStringLiteral("pluginPromptDialog_%1").arg(promptId));
+            dlg->setModal(false);
+            dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+            dlg->setWindowTitle(title.isEmpty() ? tr("Plugin Input") : title);
+            dlg->setLabelText(label);
+            dlg->setTextValue(defaultValue);
+            if (!placeholder.isEmpty()) {
+              if (auto* le = dlg->findChild<QLineEdit*>()) le->setPlaceholderText(placeholder);
+            }
+            auto replied = std::make_shared<bool>(false);
+            connect(dlg, &QInputDialog::accepted, this, [uiReg, promptId, dlg, replied]() {
+              if (*replied) return;
+              *replied = true;
+              uiReg->completePrompt(promptId, true, dlg->textValue());
+            });
+            connect(dlg, &QInputDialog::rejected, this, [uiReg, promptId, replied]() {
+              if (*replied) return;
+              *replied = true;
+              uiReg->completePrompt(promptId, false, QString());
+            });
+            dlg->show();
+          });
+
+  connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged, this,
+          [state]() {
+            const auto pal = gridlock::core::ThemeManager::activePalette();
+            for (auto it = state->popupFrames.cbegin(); it != state->popupFrames.cend(); ++it) {
+              if (QFrame* frame = it.value().data()) {
+                frame->setStyleSheet(buildPopupStyleSheet(pal, state->popupBorders.value(it.key(), true)));
+                if (auto* title = frame->findChild<QLabel*>(QStringLiteral("pluginPopupTitle_%1").arg(it.key()))) {
+                  title->setStyleSheet(
+                      QStringLiteral("color: %1; font-size: 9pt; font-weight: 600;").arg(pal.accentHex));
+                }
+              }
+            }
+            for (auto it = state->statusSegments.cbegin(); it != state->statusSegments.cend(); ++it) {
+              if (QToolButton* btn = it.value().data()) {
+                btn->setStyleSheet(buildStatusSegmentStyleSheet(pal, state->statusColorTokens.value(it.key())));
+              }
+            }
+            for (auto it = state->panelWidgets.cbegin(); it != state->panelWidgets.cend(); ++it) {
+              if (auto* view = qobject_cast<QAbstractItemView*>(it.value().data())) {
+                if (view->viewport()) view->viewport()->update();
+              }
+            }
+          });
+
+  // Materialize any surfaces already registered before MainWindow connected.
+  for (uint64_t pid : uiReg->panelIds()) mountOrUpdatePanel(pid);
+  for (uint64_t popId : uiReg->popupIds()) mountOrUpdatePopup(popId);
+  for (const QString& sid : uiReg->statusSegmentIds()) mountOrUpdateStatusSegment(sid);
+}
+
+}  // namespace gridlock::ui

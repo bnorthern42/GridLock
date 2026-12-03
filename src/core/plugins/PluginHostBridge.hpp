@@ -15,6 +15,7 @@
 #include "gridlock/plugin_api.h"
 #include "keymaps/CommandRegistry.hpp"
 #include "keymaps/KeymapTrieEngine.hpp"
+#include "ui_surfaces/DeclarativeUiRegistry.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -77,6 +78,9 @@ class PluginHostBridge : public QObject {
 
   TypeVisualizerBridge* typeVisualizerBridge() noexcept { return &m_typeVisualizerBridge; }
   const TypeVisualizerBridge* typeVisualizerBridge() const noexcept { return &m_typeVisualizerBridge; }
+
+  DeclarativeUiRegistry* uiRegistry() noexcept { return &m_uiRegistry; }
+  const DeclarativeUiRegistry* uiRegistry() const noexcept { return &m_uiRegistry; }
 
   void notifyPluginLoaded(uint32_t numericPluginId, const QString& pluginId);
   void notifyPluginUnloading(uint32_t numericPluginId, const QString& pluginId);
@@ -162,6 +166,7 @@ class PluginHostBridge : public QObject {
   KeymapTrieEngine m_keymapEngine;
   TypeVisualizerBridge m_typeVisualizerBridge;
   DebuggerExtensionRegistry m_debuggerRegistry;
+  DeclarativeUiRegistry m_uiRegistry;
   std::vector<IPluginSubsystem*> m_subsystems;
 
   PluginBindingContext m_defaultContext{};

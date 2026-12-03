@@ -1,13 +1,14 @@
 # Workstation UI Surfaces Subsystem (`src/core/plugins/ui_surfaces/`)
 
 ## 1. Purpose & C99 Sub-Table Mapping
-Milestone 2 scaffolding directory for `gridlock_ui_api_t` (`include/gridlock/plugin_ui_api.h`): modal dialogs, input prompts, toasts, nested menu actions, status-bar items, context-menu surfaces, theme palette queries, and report panels. In Milestone 1, `gridlock_host_api_t::ui` is initialized to `NULL`.
+Implements `gridlock_ui_api_t` (`host->ui`, defined in `include/gridlock/plugin_ui_api.h`): declarative `table`/`tree`/`text`/`custom_buffer` panels (`create_panel`, `close_panel`, `update_panel_rows`), anchored floating popups (`open_popup`, `close_popup`), status-bar segments (`set_status_segment`, `remove_status_segment`), non-blocking input prompts (`prompt_input`), toasts, editor navigation, theme palette queries, and structured events without requiring plugins to link Qt6 headers.
 
 ## 2. Key Classes, Virtual Overrides & Containers
-Planned Milestone 2 `UiSurfacesSubSystem` implementing `IPluginSubsystem` (`onPluginLoaded`, `onPluginUnloading`, `clearAll`) backed by the UI registration models in `src/core/plugins/PluginUiModels.hpp`.
+- `PluginPanelModel` (`QAbstractItemModel`): Backs `table`, `tree`, and `text` panels via owned `PanelNode` trees with semantic color token resolution and tooltip support.
+- `DeclarativeUiRegistry` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Stores `std::unordered_map<uint64_t, ManagedPanel>`, `std::unordered_map<uint64_t, DeclarativePopupSpec>`, `QHash<QString, DeclarativeStatusSegment>`, and `std::unordered_map<uint64_t, PendingPrompt>` guarded by `std::mutex`.
 
 ## 3. Thread-Affinity & Lifecycle Guarantees
-Milestone 2 UI surface callbacks will marshal widget creation and modal prompts onto the Qt GUI thread and automatically remove menus, status items, and report panels on `onPluginUnloading()`.
+All C99 callbacks are mutex-protected and `noexcept`; `update_panel_rows` marshals `QAbstractItemModel` resets onto the Qt GUI thread via `QMetaObject::invokeMethod(..., Qt::QueuedConnection)` when invoked off-thread. `onPluginUnloading()` cancels pending prompt callbacks and emits `panelClosed`, `popupClosed`, and `statusSegmentRemoved` so `MainWindow` destroys all mounted widgets immediately.
 
 ## 4. Integration Boundary
-Pure-C99 ABI types are declared in `include/gridlock/plugin_ui_api.h`; runtime vtable wiring into `PluginHostBridge`, `MainWindowPlugins`, and `PluginReportDockWidget` is scheduled for Milestone 2.
+Owned by `PluginHostBridge` (`api.ui`) and rendered by `MainWindowPluginSurfaces.cpp` inside `#BottomConsoleTabs`, right-rail dock widgets, anchored editor overlays, and `QStatusBar`, routing all colors through `ThemeManager::activePalette()` with `pt` font sizes.

@@ -652,6 +652,7 @@ void MainWindow::initializePluginSubsystem() {
     connect(m_stopAction, &QAction::triggered, this, [this]() { if (m_pluginSessionActive) notifySessionEnd(); });
   }
 
+  initializeDeclarativePluginSurfaces(bridge);
   bindPluginCoordinatorSignals(m_coordinator);
   m_pluginManager->discoverAndLoad();
   reconcilePluginUiState();

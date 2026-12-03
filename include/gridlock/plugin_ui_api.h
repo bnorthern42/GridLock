@@ -1,7 +1,7 @@
 /*
- * plugin_ui_api.h - GridLock Plugin ABI v2.0 UI Surfaces Sub-Table (Milestone 2)
+ * plugin_ui_api.h - GridLock Plugin ABI v2.0 Declarative UI Surfaces Sub-Table (Milestone 2B)
  *
- * Pure C99 ABI header: struct declarations exposed in v2.0; `host->ui` is NULL in Milestone 1.
+ * Pure C99 ABI header: zero C++ or GUI framework dependencies.
  */
 
 #ifndef GRIDLOCK_PLUGIN_UI_API_H
@@ -14,6 +14,26 @@ extern "C" {
 #endif
 
 struct gridlock_host_api_s;
+
+typedef uint64_t gridlock_panel_id_t;
+typedef uint64_t gridlock_popup_id_t;
+
+#define GRIDLOCK_INVALID_PANEL_ID ((gridlock_panel_id_t)0u)
+#define GRIDLOCK_INVALID_POPUP_ID ((gridlock_popup_id_t)0u)
+
+typedef int32_t GridLockPanelKind;
+enum GridLockPanelKindCode {
+  GRIDLOCK_PANEL_TABLE = 0,
+  GRIDLOCK_PANEL_TREE = 1,
+  GRIDLOCK_PANEL_TEXT = 2,
+  GRIDLOCK_PANEL_CUSTOM_BUFFER = 3
+};
+
+typedef int32_t GridLockPanelDockArea;
+enum GridLockPanelDockAreaCode {
+  GRIDLOCK_PANEL_DOCK_BOTTOM = 0,
+  GRIDLOCK_PANEL_DOCK_RIGHT = 1
+};
 
 typedef int32_t GridLockDialogSeverity;
 enum GridLockDialogSeverityCode {
@@ -117,61 +137,99 @@ typedef GridLockStatus (GRIDLOCK_CALL *GridLockContextActionFn)(
     const struct gridlock_host_api_s* host,
     const GridLockSurfaceContext* surface_ctx);
 
+typedef void (GRIDLOCK_CALL *gridlock_prompt_reply_fn_t)(
+    void* user_data,
+    bool accepted,
+    const char* value_utf8);
+
+typedef struct gridlock_panel_desc_s {
+  uint32_t struct_size;
+  const char* panel_key_utf8;
+  const char* title_utf8;
+  GridLockPanelKind kind;
+  GridLockPanelDockArea dock_area;
+  const char* const* column_headers_utf8;
+  size_t column_count;
+  uint64_t custom_buffer_id;
+} gridlock_panel_desc_t;
+
+typedef struct gridlock_panel_row_s {
+  uint32_t struct_size;
+  const char* row_id_utf8;
+  const char* parent_row_id_utf8;
+  const char* const* cells_utf8;
+  size_t cell_count;
+  const char* color_token_utf8;
+  const char* tooltip_utf8;
+} gridlock_panel_row_t;
+
+typedef struct gridlock_popup_desc_s {
+  uint32_t struct_size;
+  const char* title_utf8;
+  const char* body_utf8;
+  uint64_t anchor_buffer_id;
+  uint32_t anchor_line;
+  uint32_t anchor_col;
+  uint32_t width_px;
+  uint32_t height_px;
+  bool border;
+  bool focusable;
+} gridlock_popup_desc_t;
+
+typedef struct gridlock_status_segment_desc_s {
+  uint32_t struct_size;
+  const char* segment_id_utf8;
+  const char* text_utf8;
+  const char* tooltip_utf8;
+  const char* color_token_utf8;
+  int32_t priority;
+  GridLockStatusItemCallback on_click;
+  void* plugin_ctx;
+} gridlock_status_segment_desc_t;
+
+typedef struct gridlock_prompt_desc_s {
+  uint32_t struct_size;
+  const char* title_utf8;
+  const char* label_utf8;
+  const char* default_value_utf8;
+  const char* placeholder_utf8;
+} gridlock_prompt_desc_t;
+
 typedef struct gridlock_ui_api_s {
   uint32_t struct_size;
-  GridLockStatus (GRIDLOCK_CALL *show_message_box)(void* host_ctx,
-                                                   GridLockDialogSeverity severity,
-                                                   GridLockDialogButtons buttons,
-                                                   const char* title_utf8,
-                                                   const char* body_utf8,
-                                                   int32_t* out_result);
+  GridLockStatus (GRIDLOCK_CALL *create_panel)(void* host_ctx,
+                                               const gridlock_panel_desc_t* desc,
+                                               gridlock_panel_id_t* out_panel_id);
+  GridLockStatus (GRIDLOCK_CALL *close_panel)(void* host_ctx,
+                                              gridlock_panel_id_t panel_id);
+  GridLockStatus (GRIDLOCK_CALL *update_panel_rows)(void* host_ctx,
+                                                    gridlock_panel_id_t panel_id,
+                                                    const gridlock_panel_row_t* rows,
+                                                    size_t row_count);
+  GridLockStatus (GRIDLOCK_CALL *open_popup)(void* host_ctx,
+                                             const gridlock_popup_desc_t* desc,
+                                             gridlock_popup_id_t* out_popup_id);
+  GridLockStatus (GRIDLOCK_CALL *close_popup)(void* host_ctx,
+                                              gridlock_popup_id_t popup_id);
+  GridLockStatus (GRIDLOCK_CALL *set_status_segment)(void* host_ctx,
+                                                     const gridlock_status_segment_desc_t* desc);
+  GridLockStatus (GRIDLOCK_CALL *remove_status_segment)(void* host_ctx,
+                                                        const char* segment_id_utf8);
   GridLockStatus (GRIDLOCK_CALL *prompt_input)(void* host_ctx,
-                                               const char* title_utf8,
-                                               const char* label_utf8,
-                                               const char* default_utf8,
-                                               char* out_utf8,
-                                               size_t cap,
-                                               size_t* out_len);
+                                               const gridlock_prompt_desc_t* desc,
+                                               gridlock_prompt_reply_fn_t reply_cb,
+                                               void* user_data);
   GridLockStatus (GRIDLOCK_CALL *show_toast)(void* host_ctx,
                                              GridLockDialogSeverity severity,
                                              const char* title_utf8,
                                              const char* body_utf8,
                                              int32_t duration_ms);
-  GridLockStatus (GRIDLOCK_CALL *register_menu_action)(void* host_ctx,
-                                                       const char* action_id,
-                                                       const char* menu_path_utf8,
-                                                       const char* shortcut_hint,
-                                                       GridLockCommandActionCallback cb,
-                                                       void* plugin_ctx);
-  GridLockStatus (GRIDLOCK_CALL *set_status_item)(void* host_ctx,
-                                                  const char* item_id,
-                                                  const char* text_utf8,
-                                                  const char* tooltip_utf8,
-                                                  const char* color_token_utf8,
-                                                  GridLockStatusItemCallback cb,
-                                                  void* plugin_ctx);
-  GridLockStatus (GRIDLOCK_CALL *remove_status_item)(void* host_ctx,
-                                                     const char* item_id);
-  GridLockStatus (GRIDLOCK_CALL *register_context_action)(void* host_ctx,
-                                                          GridLockContextSurface surface,
-                                                          const char* action_id,
-                                                          const char* menu_label,
-                                                          const char* filter_regex,
-                                                          GridLockContextActionFn cb,
-                                                          void* plugin_ctx);
   GridLockStatus (GRIDLOCK_CALL *navigate_to_location)(void* host_ctx,
                                                        const char* file_utf8,
                                                        int32_t line,
                                                        int32_t column);
   GridLockStatus (GRIDLOCK_CALL *get_theme_info)(void* host_ctx,
                                                  GridLockThemeInfo* out_theme);
-  GridLockStatus (GRIDLOCK_CALL *publish_report_view)(void* host_ctx,
-                                                      const char* panel_id,
-                                                      const char* title_utf8,
-                                                      GridLockReportFormat format,
-                                                      const char* content_utf8);
-  GridLockStatus (GRIDLOCK_CALL *close_report_view)(void* host_ctx,
-                                                    const char* panel_id);
   GridLockStatus (GRIDLOCK_CALL *emit_structured_event)(void* host_ctx,
                                                         const char* channel_utf8,
                                                         const char* json_payload_utf8);
