@@ -126,6 +126,30 @@ DeadlockAnalyzer::DeadlockAnalyzer(::IBackendCoordinator* coordinator,
   }
 }
 
+bool DeadlockAnalyzer::isFinalizeFrame(const QString& rawSymbol) {
+  const QString sym = rawSymbol.trimmed();
+  static const QStringList kFinalizeSyms = {
+      QStringLiteral("MPI_Finalize"),
+      QStringLiteral("PMPI_Finalize"),
+      QStringLiteral("ompi_mpi_finalize"),
+      QStringLiteral("MPIR_Finalize"),
+  };
+  for (const QString& fn : kFinalizeSyms) {
+    if (sym == fn || sym.startsWith(fn + QLatin1Char('(')) || sym.startsWith(fn + QLatin1Char('@'))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool DeadlockAnalyzer::hasFinalizeFrame(const QVector<StackFrameEntry>& frames) {
+  const int limit = std::min<int>(16, frames.size());
+  for (int i = 0; i < limit; ++i) {
+    if (isFinalizeFrame(frames.at(i).function)) return true;
+  }
+  return false;
+}
+
 QVector<int> DeadlockAnalyzer::canonicalizeCycle(const QVector<int>& ranks) {
   if (ranks.size() <= 1) return ranks;
   int minIdx = 0;
@@ -205,7 +229,9 @@ QVector<QVector<int>> DeadlockAnalyzer::analyzeWaitGraph(const QMap<int, int>& w
 void DeadlockAnalyzer::reset() {
   const QList<int> prevRanks = m_activeBlockedRanks.keys();
   m_activeBlockedRanks.clear();
+  m_finalizingRanks.clear();
   m_lastEmittedRankState.clear();
+  m_lastEmittedFinalizingState.clear();
   m_emittedCycleSignatures.clear();
   m_lastDivergenceSignature.clear();
   setLastDiagnosticAlert(QString());
@@ -225,9 +251,11 @@ void DeadlockAnalyzer::onRankStateChanged(int rankId,
       break;
     case gridlock::RankExecutionState::Running:
     case gridlock::RankExecutionState::Exited:
-      // Remove resolved rank from active stall map and emit rankCleared.
+      // Remove resolved rank from active stall and finalizing maps and emit rankCleared.
       m_activeBlockedRanks.remove(rankId);
+      m_finalizingRanks.remove(rankId);
       m_lastEmittedRankState.remove(rankId);
+      m_lastEmittedFinalizingState.remove(rankId);
       m_emittedCycleSignatures.clear();
       m_lastDivergenceSignature.clear();
       emit rankCleared(rankId);
@@ -238,7 +266,7 @@ void DeadlockAnalyzer::onRankStateChanged(int rankId,
 }
 
 /**
- * @brief Inspects live `StackFrameEntry` backtraces (frames `0..7`) for MPI stalls and collective divergence.
+ * @brief Inspects live `StackFrameEntry` backtraces (frames `0..15`) for MPI_Finalize wait states, stalls, and collective divergence.
  * @param rankId Zero-based MPI rank index whose call stack was unwound.
  * @param frames Ordered stack frames (`0` = innermost active frame).
  */
@@ -246,16 +274,81 @@ void DeadlockAnalyzer::updateRankBacktrace(int rankId,
                                            const QVector<StackFrameEntry>& frames) {
   if (frames.isEmpty()) {
     m_activeBlockedRanks.remove(rankId);
+    m_finalizingRanks.remove(rankId);
     m_lastEmittedRankState.remove(rankId);
+    m_lastEmittedFinalizingState.remove(rankId);
     m_emittedCycleSignatures.clear();
     emit rankCleared(rankId);
     return;
   }
 
-  QString detectedFunc;
   QString callerFile = frames.front().file;
   int callerLine = frames.front().line;
 
+  // Pass 0: Detect MPI_Finalize wait-state frames before generic blocking primitives so internal
+  // runtime barriers inside ompi_mpi_finalize / PMPI_Finalize are never misreported as user deadlocks.
+  int finalizeIdx = -1;
+  const int finalizeDepth = std::min<int>(16, frames.size());
+  for (int i = 0; i < finalizeDepth; ++i) {
+    if (isFinalizeFrame(frames.at(i).function)) {
+      finalizeIdx = i;
+      break;
+    }
+  }
+  bool finalizingBySource = false;
+  if (finalizeIdx < 0 && !callerFile.isEmpty() && callerLine > 0 &&
+      frames.front().function == QLatin1String("??")) {
+    QFile file(callerFile);
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      QTextStream in(&file);
+      for (int cur = 1; !in.atEnd(); ++cur) {
+        const QString lineCode = in.readLine();
+        if (cur == callerLine) {
+          finalizingBySource = lineCode.contains(QStringLiteral("MPI_Finalize"));
+          break;
+        }
+      }
+    }
+  }
+  if (finalizeIdx >= 0 || finalizingBySource) {
+    for (int i = std::max(0, finalizeIdx); i < frames.size(); ++i) {
+      const QString& fn = frames.at(i).function;
+      if (!frames.at(i).file.isEmpty() && frames.at(i).line > 0) {
+        callerFile = frames.at(i).file;
+        callerLine = frames.at(i).line;
+        if (!fn.startsWith(QLatin1String("MPI_")) && !fn.startsWith(QLatin1String("PMPI_")) &&
+            !fn.startsWith(QLatin1String("ompi_")) && !fn.startsWith(QLatin1String("MPIR_"))) {
+          break;
+        }
+      }
+    }
+    const bool wasBlocked = (m_activeBlockedRanks.remove(rankId) > 0);
+    DeadlockInfo finInfo;
+    finInfo.rankId = rankId;
+    finInfo.blockedFunction = QStringLiteral("MPI_Finalize");
+    finInfo.file = callerFile;
+    finInfo.line = callerLine;
+    finInfo.reason = QStringLiteral("Waiting inside MPI_Finalize");
+    m_finalizingRanks[rankId] = finInfo;
+
+    const QString finKey = QStringLiteral("FIN|%1|%2").arg(callerFile).arg(callerLine);
+    if (m_lastEmittedFinalizingState.value(rankId) != finKey) {
+      m_lastEmittedFinalizingState.insert(rankId, finKey);
+      emit rankFinalizingDetected(rankId, QStringLiteral("MPI_Finalize"), callerFile, callerLine);
+    }
+    if (wasBlocked) {
+      m_lastEmittedRankState.remove(rankId);
+      m_emittedCycleSignatures.clear();
+      emit rankCleared(rankId);
+    }
+    evaluateClusterStalls(rankId);
+    return;
+  }
+
+  m_finalizingRanks.remove(rankId);
+  m_lastEmittedFinalizingState.remove(rankId);
+
+  QString detectedFunc;
   // Pass 1: Scan innermost 8 frames for an active blocking MPI/PMPI symbol and user caller site.
   const int maxDepth = std::min<int>(8, frames.size());
   for (int i = 0; i < maxDepth; ++i) {
@@ -316,7 +409,7 @@ void DeadlockAnalyzer::updateRankBacktrace(int rankId,
 }
 
 /**
- * @brief Detects cross-rank collective call divergence (`MPI_Bcast` vs `MPI_Barrier`) and P2P wait cycles.
+ * @brief Detects cross-rank collective call divergence (`MPI_Bcast` vs `MPI_Barrier` / `MPI_Finalize`) and P2P wait cycles.
  * @param updatedRankId Most recently updated MPI rank index.
  */
 void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
@@ -326,7 +419,7 @@ void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
   rankSummaries.reserve(kMaxPreviewRanks);
   int p2pWaitCount = 0;
 
-  // Inspect currently paused ranks stalled inside MPI primitives (bounded summary preview).
+  // Inspect currently paused ranks stalled inside blocking MPI primitives (bounded summary preview).
   for (auto it = m_activeBlockedRanks.constBegin(); it != m_activeBlockedRanks.constEnd(); ++it) {
     const QString& fn = it.value().blockedFunction;
     if (rankSummaries.size() < kMaxPreviewRanks) {
@@ -338,13 +431,32 @@ void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
       ++p2pWaitCount;
     }
   }
-  const int totalBlocked = m_activeBlockedRanks.size();
+
+  // Genuine collective divergence: one or more ranks reached MPI_Finalize while peer(s) remain
+  // blocked inside a non-finalize collective (e.g. MPI_Bcast / MPI_Barrier) that finalizing ranks skipped.
+  const bool finalizeVsCollective = (!m_finalizingRanks.isEmpty() && !distinctCollectives.isEmpty());
+  if (finalizeVsCollective) {
+    distinctCollectives.insert(QStringLiteral("MPI_Finalize"));
+    for (auto it = m_finalizingRanks.constBegin(); it != m_finalizingRanks.constEnd(); ++it) {
+      if (rankSummaries.size() < kMaxPreviewRanks) {
+        rankSummaries.append(QStringLiteral("Rank %1 in MPI_Finalize").arg(it.key()));
+      }
+    }
+  }
+
+  // Ranks parked in MPI_Finalize with no non-finalize collective mismatch are normal wait states, never deadlocks.
+  if (m_activeBlockedRanks.isEmpty()) {
+    return;
+  }
+
+  const int totalBlocked = m_activeBlockedRanks.size() + (finalizeVsCollective ? m_finalizingRanks.size() : 0);
   const QString overflowSuffix =
       (totalBlocked > kMaxPreviewRanks)
           ? QStringLiteral(" (+%1 more)").arg(totalBlocked - kMaxPreviewRanks)
           : QString();
 
   const bool hasCollectiveMismatch =
+      finalizeVsCollective ||
       (distinctCollectives.size() >= 2) ||
       (distinctCollectives.size() == 1 && p2pWaitCount >= 1 && totalBlocked >= 2);
   const bool hasWaitCycle = (!hasCollectiveMismatch && p2pWaitCount >= 2);
@@ -374,6 +486,13 @@ void DeadlockAnalyzer::evaluateClusterStalls(int updatedRankId) {
       it.value().isCollectiveMismatch = true;
       it.value().reason = m_lastDiagnosticAlert;
       emitIfRankStateChanged(it.value(), QStringLiteral("COLL"));
+    }
+    if (finalizeVsCollective) {
+      for (auto it = m_finalizingRanks.begin(); it != m_finalizingRanks.end(); ++it) {
+        it.value().isCollectiveMismatch = true;
+        it.value().reason = m_lastDiagnosticAlert;
+        emitIfRankStateChanged(it.value(), QStringLiteral("COLL_FIN"));
+      }
     }
     return;
   }

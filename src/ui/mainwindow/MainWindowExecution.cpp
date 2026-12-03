@@ -481,35 +481,58 @@ void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, con
 void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
     const bool hadPrev = m_latestStates.contains(rankId);
     const RankState prev = hadPrev ? m_latestStates[rankId] : RankState{};
-    const bool isNewStop = (state.currentState == QLatin1String("stopped")) &&
-                           (!hadPrev || prev.currentState != QLatin1String("stopped") || prev.currentFile != state.currentFile ||
-                            prev.currentLine != state.currentLine || prev.registers.value(16) != state.registers.value(16));
-    m_latestStates[rankId] = state;
-    if (state.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0) {
+    RankState effectiveState = state;
+    const bool isFinalizeRank =
+        effectiveState.isFinalizing() ||
+        (!effectiveState.isExited() &&
+         (gridlock::core::DeadlockAnalyzer::isFinalizeFrame(effectiveState.currentFunction) ||
+          gridlock::core::DeadlockAnalyzer::hasFinalizeFrame(m_cachedStackFrames.value(rankId)) ||
+          (m_deadlockAnalyzer && m_deadlockAnalyzer->isRankFinalizing(rankId) && !effectiveState.isRunning())));
+    if (isFinalizeRank) {
+        effectiveState.setExecutionState(RankExecutionState::Finalizing);
+        if (effectiveState.currentFunction.isEmpty() ||
+            gridlock::core::DeadlockAnalyzer::isFinalizeFrame(effectiveState.currentFunction)) {
+            effectiveState.currentFunction = QStringLiteral("MPI_Finalize");
+        }
+    }
+    const bool isNewStop = (effectiveState.currentState == QLatin1String("stopped")) &&
+                           (!hadPrev || prev.currentState != QLatin1String("stopped") || prev.currentFile != effectiveState.currentFile ||
+                            prev.currentLine != effectiveState.currentLine || prev.registers.value(16) != effectiveState.registers.value(16));
+    m_latestStates[rankId] = effectiveState;
+    if (effectiveState.isExited()) {
         m_cachedStackFrames.remove(rankId);
         if (m_callStackDockWidget) m_callStackDockWidget->removeParallelRank(rankId);
     }
-    if (state.currentState == QLatin1String("running")) {
+    if (effectiveState.isRunning()) {
         m_selectedFrameLevel[rankId] = 0;
         if (rankId == m_focusedRank && m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
     }
-    if (m_serverRackView) m_serverRackView->updateRankState(rankId, state);
-    const QString pcAddr = state.registers.value(16, m_currentSeekOrPc);
+    if (m_serverRackView) m_serverRackView->updateRankState(rankId, effectiveState);
+    const QString pcAddr = effectiveState.registers.value(16, m_currentSeekOrPc);
     bool pcOk = false; const uint64_t pcVal = parseHexToken(pcAddr, &pcOk);
     if (m_gdbConsoleWidget && m_coordinator && m_coordinator->processCount() > 0) m_gdbConsoleWidget->ensureRankCount(m_coordinator->processCount());
     if (m_mpiDiagnosticsWidget) {
-        const QString diagStatus = (state.currentState == QLatin1String("stopped")) ? QStringLiteral("PAUSED") : state.currentState.toUpper();
+        const QString diagStatus = effectiveState.isFinalizing()
+                                       ? QStringLiteral("FINALIZING")
+                                       : ((effectiveState.currentState == QLatin1String("stopped"))
+                                              ? QStringLiteral("PAUSED")
+                                              : effectiveState.currentState.toUpper());
         const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rankId) : 0;
-        QString activePrim = state.currentFunction.isEmpty() ? QStringLiteral("main") : state.currentFunction;
-        for (const auto& fr : m_cachedStackFrames.value(rankId)) {
-            if (fr.function.startsWith(QStringLiteral("MPI_")) || fr.function.startsWith(QStringLiteral("PMPI_")) ||
-                fr.function.contains(QStringLiteral("barrierWait"))) { activePrim = fr.function; break; }
+        QString activePrim = effectiveState.isFinalizing()
+                                 ? QStringLiteral("MPI_Finalize")
+                                 : (effectiveState.currentFunction.isEmpty() ? QStringLiteral("main") : effectiveState.currentFunction);
+        if (!effectiveState.isFinalizing()) {
+            for (const auto& fr : m_cachedStackFrames.value(rankId)) {
+                if (fr.function.startsWith(QStringLiteral("MPI_")) || fr.function.startsWith(QStringLiteral("PMPI_")) ||
+                    fr.function.contains(QStringLiteral("barrierWait"))) { activePrim = fr.function; break; }
+            }
         }
-        const QString locStr = (!gridlock::mi::isMissingSourceFile(state.currentFile) && state.currentLine > 0)
-            ? QStringLiteral("%1:%2 (0x%3)").arg(QFileInfo(state.currentFile).fileName()).arg(state.currentLine).arg(pcOk ? pcVal : 0ULL, 8, 16, QChar('0'))
+        const QString locStr = (!gridlock::mi::isMissingSourceFile(effectiveState.currentFile) && effectiveState.currentLine > 0)
+            ? QStringLiteral("%1:%2 (0x%3)").arg(QFileInfo(effectiveState.currentFile).fileName()).arg(effectiveState.currentLine).arg(pcOk ? pcVal : 0ULL, 8, 16, QChar('0'))
             : ((diagStatus == QLatin1String("RUNNING") && (!pcOk || pcVal == 0ULL)) ? QStringLiteral("running") : QStringLiteral("0x%1").arg(pcOk ? pcVal : 0ULL, 8, 16, QChar('0')));
         m_mpiDiagnosticsWidget->updateLiveRankRow(rankId, livePid, diagStatus.isEmpty() ? QStringLiteral("IDLE") : diagStatus,
-            activePrim, QStringLiteral("LIVE"), locStr, m_coordinator ? std::max(1, m_coordinator->processCount()) : 1);
+            activePrim, effectiveState.isFinalizing() ? QStringLiteral("FINALIZE WAIT") : QStringLiteral("LIVE"),
+            locStr, m_coordinator ? std::max(1, m_coordinator->processCount()) : 1);
     }
     if (rankId == m_focusedRank) {
         if (m_disassemblyView && !state.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !pcOk || pcVal == 0ULL || m_disassemblyView->lineForAddress(pcVal) < 0))

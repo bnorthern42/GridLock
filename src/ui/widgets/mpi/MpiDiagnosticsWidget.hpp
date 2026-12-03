@@ -43,6 +43,7 @@ public:
     enum class RankTelemetryState {
         Idle,
         Running,
+        Finalizing,
         Paused,
         Stepped,
         Exited,
@@ -108,6 +109,11 @@ public slots:
      * @param rankId Resolved MPI rank index.
      */
     void onRankCleared(int rankId);
+
+    /**
+     * @brief Updates a rank row to FINALIZING (`MPI_Finalize`) without raising a deadlock alert.
+     */
+    void onRankFinalizing(int rankId, const QString& primitive, const QString& file, int line);
 
     /**
      * @brief Returns a pointer to the child MPI network log widget.

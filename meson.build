@@ -708,6 +708,14 @@ gridlock_libdw_dwarf_tests = executable('gridlock_libdw_dwarf_tests',
   build_by_default : false,
 )
 test('libdw_dwarf_tests', gridlock_libdw_dwarf_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_finalize_wait_tests = executable('gridlock_finalize_wait_tests',
+  ['tests/hpc/test_finalize_wait_detection.cpp'],
+  qt6.compile_moc(sources : 'tests/hpc/test_finalize_wait_detection.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('finalize_wait_detection_tests', gridlock_finalize_wait_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)

@@ -62,6 +62,15 @@ class DeadlockAnalyzer : public QObject {
   /** @brief Returns the latest human-readable cycle or collective divergence diagnostic summary. */
   QString lastDiagnosticAlert() const { return m_lastDiagnosticAlert; }
 
+  /** @brief Returns true when @p rawSymbol is an MPI finalization routine (`MPI_Finalize`, `PMPI_Finalize`, `ompi_mpi_finalize`, `MPIR_Finalize`). */
+  static bool isFinalizeFrame(const QString& rawSymbol);
+
+  /** @brief Returns true when any of the innermost frames in @p frames is parked inside an MPI finalization routine. */
+  static bool hasFinalizeFrame(const QVector<StackFrameEntry>& frames);
+
+  /** @brief Returns true when @p rankId is currently tracked as waiting inside `MPI_Finalize()`. */
+  bool isRankFinalizing(int rankId) const { return m_finalizingRanks.contains(rankId); }
+
   /** @brief Rotates @p ranks so the lowest rank ID is first, producing a canonical cycle ordering. */
   static QVector<int> canonicalizeCycle(const QVector<int>& ranks);
 
@@ -90,6 +99,9 @@ class DeadlockAnalyzer : public QObject {
   /** @brief Emitted when @p rankId resumes execution or stops outside any blocking MPI call. */
   void rankCleared(int rankId);
 
+  /** @brief Emitted when @p rankId is parked waiting inside `MPI_Finalize()` without a deadlock cycle. */
+  void rankFinalizingDetected(int rankId, const QString& primitive, const QString& file, int line);
+
   /** @brief Emitted when two or more paused ranks are stalled in mismatched MPI collective primitives. */
   void collectiveDivergenceDetected(const QString& summary);
 
@@ -111,7 +123,9 @@ class DeadlockAnalyzer : public QObject {
   ::IBackendCoordinator* m_backend = nullptr;            ///< Non-owning pointer to polymorphic backend coordinator.
   gridlock::GdbRankCoordinator* m_coordinator = nullptr; ///< Non-owning pointer when backed by `GdbRankCoordinator`.
   QMap<int, DeadlockInfo> m_activeBlockedRanks;          ///< Currently paused ranks stalled inside blocking MPI calls.
+  QMap<int, DeadlockInfo> m_finalizingRanks;             ///< Currently paused/waiting ranks parked inside MPI_Finalize.
   QHash<int, QString> m_lastEmittedRankState;            ///< Per-rank deduplication key preventing quadratic re-broadcasts.
+  QHash<int, QString> m_lastEmittedFinalizingState;      ///< Per-rank deduplication key for rankFinalizingDetected emissions.
   QSet<QString> m_emittedCycleSignatures;                ///< Canonical cycle signatures emitted in the current stall pass.
   QString m_lastDivergenceSignature;                     ///< Deduplication signature for collective divergence alerts.
   QString m_lastDiagnosticAlert;                         ///< Latest formatted cycle or collective mismatch summary.

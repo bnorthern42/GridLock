@@ -56,6 +56,7 @@ public:
 
         QString status = state.currentState.isEmpty() ? QStringLiteral("idle") : state.currentState.toLower();
         const bool isDeadlock = (status == QStringLiteral("deadlock") || status == QStringLiteral("deadlocked") || status == QStringLiteral("diverged"));
+        const bool isFinalizing = (status == QStringLiteral("finalizing"));
         const bool isExited = (status == QStringLiteral("exited"));
         const bool isIdleOrExited = (status == QStringLiteral("idle") || isExited);
         QString pcStr = (isIdleOrExited || !state.registers.contains(16) ||
@@ -66,6 +67,7 @@ public:
         // Determine background and outline colors based on selection, hover, and deadlock state
         const auto& tm = gridlock::core::ThemeManager::instance();
         const auto pal = tm.paletteForTheme(tm.activeThemeId());
+        const QColor finBorder = pal.isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(130);
         QColor bgColor;
         QColor borderColor;
         if (pal.isDark) {
@@ -74,14 +76,16 @@ public:
                                                : (isHovered ? QColor("#1f242c") : QColor("#181b20")));
             borderColor = isSelected ? QColor("#528bff")
                                      : (isDeadlock ? QColor("#f44747")
-                                                   : (isHovered ? QColor("#569cd6") : QColor("#2d323b")));
+                                                   : (isFinalizing ? finBorder
+                                                                   : (isHovered ? QColor("#569cd6") : QColor("#2d323b"))));
         } else {
             bgColor = isSelected ? QColor("#ddf4ff")
                                  : (isDeadlock ? QColor("#fee2e2")
                                                : (isHovered ? QColor(pal.headerHex).darker(108) : QColor(pal.headerHex)));
             borderColor = isSelected ? QColor(pal.accentHex)
                                      : (isDeadlock ? QColor("#f44747")
-                                                   : (isHovered ? QColor(pal.accentHex).lighter(120) : QColor(pal.borderHex)));
+                                                   : (isFinalizing ? finBorder
+                                                                   : (isHovered ? QColor(pal.accentHex).lighter(120) : QColor(pal.borderHex))));
         }
 
         QPainterPath path;
@@ -98,28 +102,35 @@ public:
         const QColor ledColor = ServerRackView::badgeColorForState(status);
         const QString badgeText = ServerRackView::badgeTextForState(status);
 
+        // Compute dynamic pill width so longer states like FINALIZING never clip.
+        QFont badgeFont = gridlock::core::ThemeManager::uiFont();
+        badgeFont.setPointSizeF(7.0);
+        badgeFont.setBold(true);
+        const int badgeW = std::min(rect.width() - 48,
+                                    std::max(40, QFontMetrics(badgeFont).horizontalAdvance(badgeText) + 10));
+        QRect badgeRect(rect.right() - badgeW - 4, rect.top() + 3, badgeW, 13);
+
         // Top row: Rank [N] header text
-        QFont rankFont("JetBrains Mono", 8, QFont::Bold);
-        rankFont.setStyleHint(QFont::Monospace);
+        QFont rankFont = gridlock::core::ThemeManager::uiFont();
+        rankFont.setPointSizeF(8.0);
+        rankFont.setBold(true);
         painter->setFont(rankFont);
         const QColor rankTextColor = isExited
                                          ? (pal.isDark ? QColor("#94a3b8") : QColor("#64748b"))
                                          : (pal.isDark ? QColor("#e5e9f0") : QColor(pal.textHex));
         painter->setPen(rankTextColor);
-        painter->drawText(QRect(rect.left() + 6, rect.top() + 3, 56, 14),
+        const int rankLabelW = std::max(36, badgeRect.left() - rect.left() - 8);
+        painter->drawText(QRect(rect.left() + 6, rect.top() + 3, rankLabelW, 14),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           QStringLiteral("RANK %1").arg(rankId));
 
         // State badge pill rendered on top-right
-        QRect badgeRect(rect.right() - 44, rect.top() + 3, 40, 13);
         QPainterPath badgePath;
         badgePath.addRoundedRect(badgeRect, 2, 2);
         QColor badgeBg = ledColor;
-        badgeBg.setAlpha(isDeadlock ? 64 : 45);
+        badgeBg.setAlpha(isDeadlock ? 64 : (isFinalizing ? (pal.isDark ? 36 : 24) : 45));
         painter->fillPath(badgePath, badgeBg);
         painter->setPen(ledColor);
-        QFont badgeFont("JetBrains Mono", 7, QFont::Bold);
-        badgeFont.setStyleHint(QFont::Monospace);
         painter->setFont(badgeFont);
         painter->drawText(badgeRect, Qt::AlignCenter, badgeText);
 
@@ -129,7 +140,8 @@ public:
         painter->setFont(pcFont);
         painter->setPen(isIdleOrExited ? QColor("#64748b")
                                        : (isDeadlock ? QColor("#f87171")
-                                                     : (pal.isDark ? QColor("#4ec9b0") : QColor(pal.accentHex))));
+                                                     : (isFinalizing ? ledColor
+                                                                     : (pal.isDark ? QColor("#4ec9b0") : QColor(pal.accentHex)))));
         painter->drawText(QRect(rect.left() + 6, rect.top() + 18, rect.width() - 12, 14),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           pcStr);
@@ -139,10 +151,10 @@ public:
 
     /**
      * @brief Computes the fixed card size hint for each rank blade item.
-     * @return Blade node dimensions (116 x 34 px).
+     * @return Blade node dimensions (136 x 34 px).
      */
     QSize sizeHint(const QStyleOptionViewItem &/*option*/, const QModelIndex &/*index*/) const override {
-        return QSize(116, 34);
+        return QSize(136, 34);
     }
 
 private:
@@ -383,6 +395,7 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
 QString ServerRackView::badgeTextForState(const QString& state) {
     const QString s = state.trimmed().toLower();
     if (s == QStringLiteral("running")) return QStringLiteral("RUN");
+    if (s == QStringLiteral("finalizing")) return QStringLiteral("FINALIZING");
     if (s == QStringLiteral("stopped") || s == QStringLiteral("paused")) return QStringLiteral("BRK");
     if (s == QStringLiteral("deadlock") || s == QStringLiteral("deadlocked")) return QStringLiteral("DLOCK");
     if (s == QStringLiteral("diverged")) return QStringLiteral("DIV");
@@ -393,6 +406,11 @@ QString ServerRackView::badgeTextForState(const QString& state) {
 QColor ServerRackView::badgeColorForState(const QString& state) {
     const QString s = state.trimmed().toLower();
     if (s == QStringLiteral("running")) return QColor(QStringLiteral("#2ecc71"));
+    if (s == QStringLiteral("finalizing")) {
+        const auto pal = gridlock::core::ThemeManager::activePalette();
+        const QColor infoCol(pal.infoHex);
+        return pal.isDark ? infoCol.lighter(108) : infoCol.darker(130);
+    }
     if (s == QStringLiteral("stopped") || s == QStringLiteral("paused")) return QColor(QStringLiteral("#f1c40f"));
     if (s == QStringLiteral("deadlock") || s == QStringLiteral("deadlocked") || s == QStringLiteral("diverged"))
         return QColor(QStringLiteral("#f44747"));
@@ -411,7 +429,8 @@ bool ServerRackView::stateMatchesFilter(const QString& state, const QString& fil
     if (f == QStringLiteral("deadlock_stopped"))
         return s == QStringLiteral("deadlock") || s == QStringLiteral("deadlocked") ||
                s == QStringLiteral("diverged") || s == QStringLiteral("stopped") || s == QStringLiteral("paused");
-    if (f == QStringLiteral("running")) return s == QStringLiteral("running");
+    if (f == QStringLiteral("running"))
+        return s == QStringLiteral("running") || s == QStringLiteral("finalizing");
     if (f == QStringLiteral("exited")) return s == QStringLiteral("exited");
     return s == f;
 }

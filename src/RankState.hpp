@@ -30,6 +30,7 @@ enum class RankExecutionState {
     Stopped,
     Stepping,
     SyncFlushing,
+    Finalizing,
     Diverged,
     Deadlock,
     Exited,
@@ -55,6 +56,7 @@ inline std::optional<RankExecutionState> tryParseRankExecutionState(QStringView 
         return RankExecutionState::Stepping;
     }
     if (state.compare(u"sync_flushing", Qt::CaseInsensitive) == 0) return RankExecutionState::SyncFlushing;
+    if (state.compare(u"finalizing", Qt::CaseInsensitive) == 0) return RankExecutionState::Finalizing;
     if (state.compare(u"diverged", Qt::CaseInsensitive) == 0) return RankExecutionState::Diverged;
     if (state.compare(u"deadlock", Qt::CaseInsensitive) == 0 ||
         state.compare(u"deadlocked", Qt::CaseInsensitive) == 0) {
@@ -79,6 +81,7 @@ inline QString toString(RankExecutionState state) {
         case RankExecutionState::Stopped:      return QStringLiteral("stopped");
         case RankExecutionState::Stepping:     return QStringLiteral("stepping");
         case RankExecutionState::SyncFlushing: return QStringLiteral("sync_flushing");
+        case RankExecutionState::Finalizing:   return QStringLiteral("finalizing");
         case RankExecutionState::Diverged:     return QStringLiteral("diverged");
         case RankExecutionState::Deadlock:     return QStringLiteral("deadlock");
         case RankExecutionState::Exited:       return QStringLiteral("exited");
@@ -97,6 +100,7 @@ inline QString toDisplayName(RankExecutionState state) {
         case RankExecutionState::Stopped:      return QStringLiteral("STOPPED");
         case RankExecutionState::Stepping:     return QStringLiteral("STEPPING");
         case RankExecutionState::SyncFlushing: return QStringLiteral("FLUSHING");
+        case RankExecutionState::Finalizing:   return QStringLiteral("FINALIZING");
         case RankExecutionState::Diverged:     return QStringLiteral("DIVERGED");
         case RankExecutionState::Deadlock:     return QStringLiteral("DEADLOCK");
         case RankExecutionState::Exited:       return QStringLiteral("EXITED");
@@ -135,6 +139,9 @@ struct RankState {
 
     /** @brief Returns true when this rank is actively running. */
     bool isRunning() const noexcept { return executionState() == RankExecutionState::Running; }
+
+    /** @brief Returns true when this rank is parked waiting inside MPI_Finalize(). */
+    bool isFinalizing() const noexcept { return executionState() == RankExecutionState::Finalizing; }
 
     /** @brief Returns true when this rank has exited or terminated. */
     bool isExited() const noexcept { return executionState() == RankExecutionState::Exited; }

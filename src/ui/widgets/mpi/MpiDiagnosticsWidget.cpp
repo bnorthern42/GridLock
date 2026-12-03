@@ -205,6 +205,7 @@ std::optional<MpiDiagnosticsWidget::RankTelemetryState> MpiDiagnosticsWidget::ra
     const QStringView norm = text.trimmed();
     if (norm.compare(u"IDLE", Qt::CaseInsensitive) == 0) return RankTelemetryState::Idle;
     if (norm.compare(u"RUNNING", Qt::CaseInsensitive) == 0) return RankTelemetryState::Running;
+    if (norm.compare(u"FINALIZING", Qt::CaseInsensitive) == 0) return RankTelemetryState::Finalizing;
     if (norm.compare(u"PAUSED", Qt::CaseInsensitive) == 0 ||
         norm.compare(u"STOPPED", Qt::CaseInsensitive) == 0) {
         return RankTelemetryState::Paused;
@@ -223,6 +224,7 @@ QString MpiDiagnosticsWidget::toDisplayName(RankTelemetryState state) {
     switch (state) {
         case RankTelemetryState::Idle:               return QStringLiteral("IDLE");
         case RankTelemetryState::Running:            return QStringLiteral("RUNNING");
+        case RankTelemetryState::Finalizing:         return QStringLiteral("FINALIZING");
         case RankTelemetryState::Paused:             return QStringLiteral("PAUSED");
         case RankTelemetryState::Stepped:            return QStringLiteral("STEPPED");
         case RankTelemetryState::Exited:             return QStringLiteral("EXITED");
@@ -300,6 +302,7 @@ void MpiDiagnosticsWidget::reloadStyle() {
         const QColor altBg = pal.isDark ? baseBg.lighter(112) : QColor(pal.headerHex);
         const QColor fgColor(pal.textHex);
         const QColor errFg(pal.errorHex);
+        const QColor finFg = pal.isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(130);
         m_rankWaitTable->setStyleSheet(QStringLiteral(
             "QTableWidget#mpiRankWaitTable { background-color: %1; alternate-background-color: %5; color: %2; gridline-color: %3; border: none; font-family: %6; font-size: %7pt; }"
             "QTableWidget#mpiRankWaitTable::item { color: %2; padding: 1px 4px; min-height: 18px; }"
@@ -315,10 +318,11 @@ void MpiDiagnosticsWidget::reloadStyle() {
             const QString stText = m_rankWaitTable->item(r, 1) ? m_rankWaitTable->item(r, 1)->text() : QString();
             const bool isAlert = stText.contains(QStringLiteral("DEADLOCK"), Qt::CaseInsensitive) ||
                                  stText.contains(QStringLiteral("MISMATCH"), Qt::CaseInsensitive);
+            const bool isFinalizing = (stText.compare(QStringLiteral("FINALIZING"), Qt::CaseInsensitive) == 0);
             const QColor rowBg = (r % 2 == 0) ? baseBg : altBg;
             for (int c = 0; c < m_rankWaitTable->columnCount(); ++c) {
                 if (QTableWidgetItem* it = m_rankWaitTable->item(r, c)) {
-                    it->setForeground(isAlert ? errFg : fgColor);
+                    it->setForeground(isAlert ? errFg : (isFinalizing && c == 1 ? finFg : fgColor));
                     it->setBackground(rowBg);
                 }
             }
@@ -479,8 +483,9 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
     const RankTelemetryState parsedState =
         rankTelemetryStateFromString(stateText).value_or(RankTelemetryState::Unknown);
 
-    // Clear stale deadlock alert entries whenever a rank resumes execution or exits.
-    if (parsedState == RankTelemetryState::Running || parsedState == RankTelemetryState::Exited) {
+    // Clear stale deadlock alert entries whenever a rank resumes execution, waits in MPI_Finalize, or exits.
+    if (parsedState == RankTelemetryState::Running || parsedState == RankTelemetryState::Finalizing ||
+        parsedState == RankTelemetryState::Exited) {
         onRankCleared(rankId);
     }
 
@@ -496,7 +501,13 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
     }
 
     // Preserve active DEADLOCKED / COLL MISMATCH state badge if this rank is still flagged in m_deadlockList.
-    QString effectiveState = stateText;
+    QString effectiveState = (parsedState == RankTelemetryState::Finalizing)
+                                 ? toDisplayName(RankTelemetryState::Finalizing)
+                                 : stateText;
+    const QString effectivePrim = (parsedState == RankTelemetryState::Finalizing &&
+                                   (primitive.trimmed().isEmpty() || primitive == QLatin1String("main")))
+                                      ? QStringLiteral("MPI_Finalize")
+                                      : primitive;
     if (parsedState == RankTelemetryState::Paused && m_deadlockList) {
         for (int i = 0; i < m_deadlockList->count(); ++i) {
             if (m_deadlockList->item(i)->data(Qt::UserRole).toInt() == rankId) {
@@ -519,12 +530,19 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
     }
 
     // Populate all 6 columns (`Rank`, `State`, `Primitive`, `Peer/Target`, `Comm`, `Location`) with tooltips.
-    const QStringList colTexts = {rankLabel, effectiveState, primitive, target,
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QColor finFg = pal.isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(130);
+    const QStringList colTexts = {rankLabel, effectiveState, effectivePrim, target,
                                   QStringLiteral("MPI_COMM_WORLD"), location};
     for (int col = 0; col < colTexts.size(); ++col) {
         auto* cell = new QTableWidgetItem(colTexts[col]);
         if (col == 0) {
             cell->setData(Qt::UserRole, rankId);
+        } else if (col == 1 && parsedState == RankTelemetryState::Finalizing) {
+            cell->setForeground(finFg);
+            QFont f = gridlock::core::ThemeManager::uiFont();
+            f.setBold(true);
+            cell->setFont(f);
         }
         cell->setToolTip(colTexts[col]);
         m_rankWaitTable->setItem(rankId, col, cell);
@@ -535,19 +553,20 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
 
     // Emit deduplicated live execution events to MpiNetworkLogWidget for MPI calls, state changes, and PID attach.
     if (m_networkLogWidget) {
-        const bool isMpiPrim = primitive.startsWith(QStringLiteral("MPI_")) ||
-                               primitive.startsWith(QStringLiteral("PMPI_")) ||
-                               primitive.contains(QStringLiteral("barrierWait"));
+        const bool isMpiPrim = effectivePrim.startsWith(QStringLiteral("MPI_")) ||
+                               effectivePrim.startsWith(QStringLiteral("PMPI_")) ||
+                               effectivePrim.contains(QStringLiteral("barrierWait"));
         const bool isNotableState = effectiveState == QLatin1String("PAUSED") ||
+                                    effectiveState == QLatin1String("FINALIZING") ||
                                     effectiveState == QLatin1String("EXITED") ||
                                     effectiveState == QLatin1String("DEADLOCKED") ||
                                     effectiveState == QLatin1String("COLL MISMATCH");
-        const QString sig = QStringLiteral("%1|%2|%3|%4").arg(pid).arg(effectiveState, primitive, location);
+        const QString sig = QStringLiteral("%1|%2|%3|%4").arg(pid).arg(effectiveState, effectivePrim, location);
         if (m_lastLoggedRankEvent.value(rankId) != sig) {
             const bool firstAttach = pid > 0 && !m_lastLoggedRankEvent.contains(rankId);
             m_lastLoggedRankEvent.insert(rankId, sig);
             if (firstAttach || isMpiPrim || isNotableState) {
-                const QString loggedPrim = isMpiPrim ? primitive
+                const QString loggedPrim = isMpiPrim ? effectivePrim
                                                      : (firstAttach ? QStringLiteral("MPI_Attach") : effectiveState);
                 const bool isErr = effectiveState == QLatin1String("DEADLOCKED") ||
                                    effectiveState == QLatin1String("COLL MISMATCH");
@@ -702,6 +721,21 @@ void MpiDiagnosticsWidget::onRankCleared(int rankId) {
         m_statusBadge->setText(QStringLiteral("STATUS: NO CYCLE"));
         applyStatusBadgeStyle(false);
     }
+}
+
+void MpiDiagnosticsWidget::onRankFinalizing(int rankId, const QString& primitive,
+                                            const QString& file, int line) {
+    const QString prim = primitive.trimmed().isEmpty() ? QStringLiteral("MPI_Finalize") : primitive.trimmed();
+    QString loc = (!file.isEmpty() && line > 0)
+                      ? QStringLiteral("%1:%2").arg(QFileInfo(file).fileName()).arg(line)
+                      : QStringLiteral("MPI_Finalize");
+    if (m_rankWaitTable && rankId >= 0 && rankId < m_rankWaitTable->rowCount()) {
+        if (const QTableWidgetItem* prevLoc = m_rankWaitTable->item(rankId, 5);
+            prevLoc && !prevLoc->text().trimmed().isEmpty() && (file.isEmpty() || line <= 0)) {
+            loc = prevLoc->text();
+        }
+    }
+    updateLiveRankRow(rankId, 0, QStringLiteral("FINALIZING"), prim, QStringLiteral("FINALIZE WAIT"), loc);
 }
 
 /**

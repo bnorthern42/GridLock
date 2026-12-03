@@ -183,6 +183,9 @@ private slots:
 
     /** @brief Verifies smart Enter auto-indent, bracket/quote auto-close + matching highlights, and clickable EditorBreadcrumbBar navigation. */
     void testEditorAutoIndentBracketCloseAndBreadcrumbNavigation();
+
+    /** @brief Verifies MPI_Finalize wait-state FINALIZING badges in ServerRackView and MpiDiagnosticsWidget without false deadlock alerts. */
+    void testMpiFinalizeBadgeAndDiagnosticsTable();
 };
 
 namespace gridlock::tests {

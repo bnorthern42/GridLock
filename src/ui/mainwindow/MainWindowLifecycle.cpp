@@ -258,7 +258,20 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         if (m_mpiDiagnosticsWidget) {
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected);
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared);
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing);
         }
+        connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
+                [self](int rankId, const QString& primitive, const QString& file, int line) {
+                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    RankState rs = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId] : RankState{};
+                    if (rs.isExited()) return;
+                    rs.rankId = rankId;
+                    rs.setExecutionState(RankExecutionState::Finalizing);
+                    rs.currentFunction = primitive.isEmpty() ? QStringLiteral("MPI_Finalize") : primitive;
+                    if (!file.isEmpty() && line > 0) { rs.currentFile = file; rs.currentLine = line; }
+                    self->m_latestStates[rankId] = rs;
+                    if (self->m_serverRackView) self->m_serverRackView->updateRankState(rankId, rs);
+                });
         connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
             if (!self || self->m_isShuttingDown || self->m_isClosing) return;
             RankState rs = self->m_latestStates.contains(info.rankId) ? self->m_latestStates[info.rankId] : RankState{};
