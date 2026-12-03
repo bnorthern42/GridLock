@@ -12,15 +12,23 @@ Extended visual tour of GridLock's workstation tools, preferences, remote debugg
 
 | Line-Anchored Conditional Breakpoint & Logpoint Popover | Bottom Tool-Window Rail (`Debug` Mode) |
 | :---: | :---: |
-| ![Conditional Breakpoint Popover anchored to line 34 of deadlock_ring.cpp](screenshots/breakpoint_popover.png) | ![Bottom Tool Rail in Debug mode showing GDB Console, Memory View, and Evaluator](screenshots/tool_rail_debug_tabs.png) |
+| ![Conditional Breakpoint Popover anchored to line 34 of deadlock_ring.cpp](screenshots/breakpoint_popover.png) | ![Bottom Tool Rail in Debug mode showing Build, Program Output, Find in Files, GDB Console, Memory View, and Evaluator](screenshots/tool_rail_debug_tabs.png) |
 
-| Bottom Tool Rail (`MPI` / OpenMP OMPD Mode) | Merged Parallel Stack Tree & Sub-Groups |
+| Unified Build Diagnostics & Side-by-Side Splitter | Find in Files (`Ctrl+Shift+F` / `Ctrl+Shift+H`) |
 | :---: | :---: |
-| ![OpenMP Logical Region, Team, Task, and Barrier Inspector paired with collapsed OpenMP runtime frames in Call Stack](screenshots/openmp_ompd_inspector.png) | ![Call Stack dock in Merged Tree mode isolating straggler ranks alongside Diverged execution scope](screenshots/merged_parallel_stack_tree.png) |
+| ![Build tab inside BottomConsoleTabs with side-by-side diagnostics table, raw compiler log, and checked filter toggles](screenshots/build_diagnostics_splitter.png) | ![Find in Files tab inside BottomConsoleTabs with grouped matches, Replace input, and active Aa toggle](screenshots/find_in_files_bottom_tab.png) |
 
-| DWARF Struct Layout & 64-Byte Cache-Line Inspector | Typed Struct Memory Overlay in `Memory View` |
+| Toolbar Build Dropdown Menu | Bottom Tool Rail (`MPI` / OpenMP OMPD Mode) |
 | :---: | :---: |
-| ![Struct Layout and 64-Byte Cache-Line Inspector analyzing HaloParticle](screenshots/dwarf_struct_layout_inspector.png) | ![Memory View displaying a live typed (Particle*)0x00404000 overlay alongside hex and ASCII rows](screenshots/memview_typed_struct_overlay.png) |
+| ![Toolbar Build split-button menu open above the unified Build tab](screenshots/build_menu.png) | ![OpenMP Logical Region, Team, Task, and Barrier Inspector paired with collapsed OpenMP runtime frames in Call Stack](screenshots/openmp_ompd_inspector.png) |
+
+| Merged Parallel Stack Tree & Sub-Groups | DWARF Struct Layout & 64-Byte Cache-Line Inspector |
+| :---: | :---: |
+| ![Call Stack dock in Merged Tree mode isolating straggler ranks alongside Diverged execution scope](screenshots/merged_parallel_stack_tree.png) | ![Struct Layout and 64-Byte Cache-Line Inspector analyzing HaloParticle](screenshots/dwarf_struct_layout_inspector.png) |
+
+| Typed Struct Memory Overlay in `Memory View` | |
+| :---: | :---: |
+| ![Memory View displaying a live typed (Particle*)0x00404000 overlay alongside hex and ASCII rows](screenshots/memview_typed_struct_overlay.png) | Typed struct overlays decode DWARF field offsets, padding holes, and live values directly beside hex and ASCII rows. |
 
 ---
 

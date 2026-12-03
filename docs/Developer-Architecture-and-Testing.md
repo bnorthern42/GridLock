@@ -163,7 +163,7 @@ sequenceDiagram
 ### Startup Performance, QSS Disk Cache & Lazy-Loading Architecture
 
 * **Asynchronous Binary Launch & QSS Disk Cache (`ThemeManager`, `MainWindowExecution`)**: Compiled theme stylesheets from `Qt-Advanced-Stylesheets` are hashed and cached under `AppConfigLocation/acss`, and binary launch avoids synchronous disassembly/symbol stalls on the UI thread.
-* **Deferred Bottom-Tab Initialization**: Hidden bottom-rail tabs (**`Package Manager`**, **`Terminal`**, and **`Reference Manual`**) initialize lazily on first activation or explicit lookup (`F1`, `Build Target`), while `SourceCodeView` routes multi-megabyte data files through a virtualized large-CSV viewer.
+* **Deferred Bottom-Tab Initialization**: Hidden bottom-rail tabs (**`Package Manager`**, **`Terminal`**, and **`Reference Manual`**) initialize lazily on first activation or explicit lookup (`F1`), while all builds route directly into the unified **`Build`** tab (`BuildDiagnosticsDockWidget`) and `SourceCodeView` routes multi-megabyte data files through a virtualized large-CSV viewer.
 * **AST Knowledge Graph (`graphify-out/`)**: Developers and coding agents query `graphify` (`graphify query ...`) alongside local `README.md` guides to trace cross-module dependencies before modifying translation units.
 
 > [!NOTE]

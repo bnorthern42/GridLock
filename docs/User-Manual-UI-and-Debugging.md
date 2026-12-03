@@ -81,7 +81,7 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 | `Debug -> Break on Function Regex (rbreak)...` | - | Installs GDB regex function breakpoints (`rbreak <pattern>`) across matching symbols. |
 | `Debug -> Process Checkpoints...` | `Ctrl+Alt+K` | Opens floating `CheckpointDialog` for copy-on-write GDB `checkpoint`/`restart` snapshots with `/proc` safety checks. |
 | `Debug -> Signals & Catchpoints...` | `Ctrl+Alt+S` | Opens `SignalCatchpointDialog` for per-signal `handle <SIG>` dispositions and C++/syscall/`dlopen` catchpoints. |
-| `Tools -> Build Target` / `Clean Target` / `Rebuild Target` | `Ctrl+B` / - / - | Auto-detects `Meson`, `CMake`, `Make`, or standalone `mpicxx`/`mpicc`. |
+| `Tools -> Build Target` / `Clean Target` / `Rebuild Target` / `Reconfigure Build Directory` | `Ctrl+B` / - / - / - | Auto-detects `Meson`, `CMake`, `Make`, or standalone `mpicxx`/`mpicc` and streams output + diagnostics into the unified **`Build`** bottom tab (also accessible from the toolbar **`Build`** dropdown; see [Build Diagnostics and Find in Files](Build-and-Find-in-Files)). |
 | `Tools -> Pointer & Struct Graph Visualizer...` | - | Opens floating `PointerGraphDialog` with Sugiyama DAG layout, pinned roots, `Shift+Click` node width toggle, and `2x` PNG/SVG export. |
 | `Tools -> Array & Field Plotter...` | `Ctrl+Alt+G` | Opens floating `ArrayPlotDialog` for multi-rank 1D overlays, `Complex64/128`, 2D heatmaps, and virtualized 2D/3D tensor tables. |
 | `Tools -> Programmer's Calculator...` | `Ctrl+Alt+C` | Opens floating `ProgrammerCalculatorDialog` (`HEX`/`DEC`/`OCT`/`BIN`/IEEE-754/64-bit grid). |
@@ -206,7 +206,7 @@ Right-click any scalar variable, struct member, or array element in the **`Varia
 
 | Rail Button | Hosted Bottom Tabs |
 | :--- | :--- |
-| **`Debug`** | **`GDB Console`** (`All Ranks` / `Rank N`, stream filter, `Raw MI` toggle, readline history/completion), **`Memory View`** (`HEX DUMP` with typed `(StructType*)0x...` overlays, cursor-offset calculator handoff, and `LIBRARY MEMORY MAP`), **`Evaluator`** (`All Ranks` broadcast and autocomplete), and **`Program Output`** (launch command `COPY`, rank filter, stdout/stderr & `[LOGPOINT]` stream). |
+| **`Debug`** | **`Build`** (side-by-side diagnostics table + monospace raw output splitter, profile selector, and highlighted checked filter toggles), **`Program Output`** (launch command `COPY`, rank filter, stdout/stderr & `[LOGPOINT]` stream), **`Find in Files`** (`Ctrl+Shift+F` / `Ctrl+Shift+H`, globs, atomic `QSaveFile` replace, and 1-click Search Everywhere handoff), **`GDB Console`** (`All Ranks` / `Rank N`, stream filter, `Raw MI` toggle, readline history/completion), **`Memory View`** (`HEX DUMP` with typed `(StructType*)0x...` overlays, cursor-offset calculator handoff, and `LIBRARY MEMORY MAP`), and **`Evaluator`** (`All Ranks` broadcast and autocomplete). |
 | **`MPI`** | **`MPI Diagnostics`** (`DEADLOCK ANALYZER`, `NETWORK LOG`, and `OPENMP INSPECTOR` with `libompd` region/team/task/barrier trees). |
 | **`Terminal`** | **`Terminal`** (`QTermWidget` `xterm-256color` truecolor Linux PTY with `Ctrl+Shift+C`/`V`, smart `Ctrl+C`/`V`, compact context menu, and clean prompt redraw on `Clear Terminal` without Zsh `Ctrl+L` expansion). |
 | **`Docs`** | **`Reference Manual`** (`DOCSETS` SQLite3 Zeal viewer + `MAN PAGES` `man -Thtml` viewer, lazy-indexed on first activation or `F1`) and **`Package Manager`** (lazy-loaded on first activation). |

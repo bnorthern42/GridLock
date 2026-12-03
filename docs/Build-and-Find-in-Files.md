@@ -1,0 +1,51 @@
+# Build Diagnostics and Find in Files
+
+GridLock integrates both **compiler build diagnostics** and **workspace-wide Find & Replace** directly into the unified bottom panel (`#BottomConsoleTabs`, under the **`Debug`** bottom rail group / `Alt+4`). Neither workflow hijacks the interactive **`Terminal`** tab or spawns detached floating docks.
+
+---
+
+## Unified Build Tab & Side-by-Side Splitter
+
+All build triggers in GridLock—toolbar **`Build`** (`Ctrl+B`), the toolbar **Build** dropdown menu, **`Tools -> Build Target / Clean Target / Rebuild Target / Reconfigure Build Directory`**, and pre-launch compilation when clicking **`Run`**—route exclusively into the **`Build`** tab inside `#BottomConsoleTabs`.
+
+![Unified Build tab showing side-by-side diagnostics table, raw compiler log, and active checked filter toggles](screenshots/build_diagnostics_splitter.png)
+
+### Key Capabilities
+
+* **Auto-Detected Build Systems & Profiles:** Detects `Meson` (`meson.build`), `CMake` (`CMakeLists.txt`), `Make` (`Makefile` / `GNUmakefile`), or standalone MPI/C/C++ targets (`mpicxx -g -O0` / `mpicc -g -O0`) with quick profile switching (`Debug`, `Release`, `RelWithDebInfo`, `Sanitize`).
+* **Dynamic Side-by-Side Splitter:** Displays structured compiler diagnostics (`Severity`, `File`, `Line`, `Message`) on the left and live monospace raw build output on the right:
+  * During clean builds, the raw log expands automatically.
+  * When errors or warnings are parsed, the splitter snaps to a **55% / 45%** split and updates the tab badge (`Build (N)`).
+  * Manual splitter drags are preserved for the session.
+* **Highlighted Checked Filter Pills:** Toggle **`Errors (N)`**, **`Warnings (N)`**, **`All`**, and **`Raw Log`** with theme-aware active states across all dark and light themes, or narrow diagnostics further with the inline text filter.
+* **Source Navigation & Squiggles:** Double-clicking any diagnostic row jumps straight to the file, line, and column in `SourceCodeView` alongside inline diagnostic squiggles.
+* **Toolbar Build Dropdown:** Click the dropdown arrow next to **`Build`** on the main toolbar for one-click access to **`Build Target (Ctrl+B)`**, **`Clean Target`**, **`Rebuild Target`**, and **`Reconfigure Build Directory`**.
+
+![Toolbar Build split-button menu open above the unified Build tab](screenshots/build_menu.png)
+
+---
+
+## Workspace Find & Replace (`Find in Files`)
+
+**`Find in Files`** lives natively inside `#BottomConsoleTabs` alongside `Build`, `Program Output`, `GDB Console`, `Memory View`, and `Evaluator`.
+
+![Find in Files tab inside the unified bottom panel with grouped matches, Replace input, and active Aa toggle](screenshots/find_in_files_bottom_tab.png)
+
+### Opening Find in Files
+
+* **Keyboard Shortcuts:** Press **`Ctrl+Shift+F`** to focus the Find query input, or **`Ctrl+Shift+H`** to focus the Replace input.
+* **Menu:** Choose **`Edit -> Find in Files...`** or **`Edit -> Replace in Files...`**.
+* **1-Click Search Everywhere Handoff:** Inside **Search Everywhere** (`Double Shift` / `Ctrl+P` / `Ctrl+K`), switch to `Text` mode and click **`Open in Find in Files (Ctrl+Shift+H)`** (or press **`Alt+Enter`**) to transfer your query and `Aa` / `W` / `.*` flags straight into the bottom `Find in Files` tab.
+
+### Search & Safe Atomic Replacement
+
+* **Match Flags & Globs:** Toggle case sensitivity (**`Aa`**), whole word (**`W`**), and regular expressions (**`.*`**), and scope scans with include/exclude glob patterns (for example `*.cpp, *.hpp` and `!build/*, !*.min.js`).
+* **Selective or Bulk Replacement:** Check or uncheck individual files or match lines in the results tree, then click **`Replace Checked`** or **`Replace All`**. Replacements write atomically via `QSaveFile`, synchronize any open editor buffers automatically, and enforce PCRE2 match/depth limits and timeouts to prevent catastrophic regex backtracking.
+
+---
+
+## See Also
+
+* [User Manual: UI and Debugging](User-Manual-UI-and-Debugging)
+* [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference)
+* [Configuration and Customization](Configuration-and-Customization)

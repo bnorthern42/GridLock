@@ -44,9 +44,10 @@ Compact lookup reference for GridLock (`v0.11.0`) execution controls, Search Eve
 | `Ctrl+W, H` / `Ctrl+W, L` | Focus central source editor / Focus `Project / Symbols` dock | Global 2-key chords |
 | `Ctrl+F` | Open inline Find bar in active `SourceCodeView` or `GdbConsoleWidget` | Editor / Console |
 | `Ctrl+G` | Focus address/symbol seek input (`#cutterSeekBar`) | Global (`MainWindow`) |
-| `Ctrl+Shift+F` | Open Workspace Search across symbols, `.rodata` strings, and disassembly | Global (`MainWindow`) |
+| `Ctrl+Shift+F` | Open **Find in Files** inside the unified `#BottomConsoleTabs` panel | Global (`Edit` menu) |
+| `Ctrl+Shift+H` | Open **Replace in Files** inside `#BottomConsoleTabs` (or hand off Search Everywhere `Text` query via `Ctrl+Shift+H` / `Alt+Enter`) | Global (`Edit` menu / Search Everywhere) |
 | `Alt+Left` / `Alt+Right` | Navigate backward / forward in address history | Global (`MainWindow`) |
-| `Ctrl+B` | Build active target (`Meson`, `CMake`, `Make`, or standalone `mpicxx`/`mpicc`) | Global (`Tools` menu) |
+| `Ctrl+B` | Build active target (`Meson`, `CMake`, `Make`, or standalone `mpicxx`/`mpicc`) in the unified **`Build`** bottom tab | Global (`Tools` menu / Toolbar `Build`) |
 | `Ctrl+,` | Open hierarchical `PreferencesDialog` (`Appearance -> Toolbar`, `Keybindings`, etc.) | Global (`Edit` menu) |
 | `F1` | Look up symbol or x86_64 mnemonic under cursor in `Reference Manual` | Global / Disassembly |
 

@@ -123,6 +123,10 @@ See [Installation and Building](docs/Installation-and-Building.md) for NixOS (`c
 | :---: | :---: |
 | ![DWARF Struct Layout and Cache-Line Inspector](docs/screenshots/dwarf_struct_layout_inspector.png) | ![Typed Struct Memory Overlay](docs/screenshots/memview_typed_struct_overlay.png) |
 
+| Unified Build Diagnostics & Side-by-Side Splitter | Find in Files Inside Unified Bottom Pane |
+| :---: | :---: |
+| ![Unified Build Diagnostics Splitter](docs/screenshots/build_diagnostics_splitter.png) | ![Find in Files Bottom Tab](docs/screenshots/find_in_files_bottom_tab.png) |
+
 | Merged Parallel Stack Tree & Rank Sub-Groups | OpenMP Logical Region & Barrier Inspector (OMPD) |
 | :---: | :---: |
 | ![Merged Parallel Stack Tree](docs/screenshots/merged_parallel_stack_tree.png) | ![OpenMP OMPD Inspector](docs/screenshots/openmp_ompd_inspector.png) |
@@ -171,6 +175,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ### Debugging Workflows (How-To Guides)
 * [User Manual: UI and Debugging](docs/User-Manual-UI-and-Debugging.md)
+* [Build Diagnostics and Find in Files](docs/Build-and-Find-in-Files.md)
 * [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)
 * [OpenMP Logical Region, Task, and Barrier Inspector (OMPD)](docs/OpenMP-OMPD-Inspector.md)

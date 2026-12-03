@@ -46,7 +46,9 @@
 #include "../dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/FindInFilesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
@@ -379,6 +381,72 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
 
   selectBottomToolGroup(QStringLiteral("Debug"));
   if (!saveGrab(QStringLiteral("tool_rail_debug_tabs.png"))) return false;
+
+  // Unified Bottom Panel: Build Diagnostics side-by-side splitter, Build menu dropdown, and Find in Files tab.
+  if (m_buildDiagnosticsDock && m_bottomTabs) {
+    activateBottomTab(m_buildDiagnosticsDock);
+    gridlock::core::BuildCommandSpec demoSpec;
+    demoSpec.program = QStringLiteral("/bin/sh");
+    demoSpec.workingDirectory = QDir::currentPath();
+    demoSpec.arguments = {
+        QStringLiteral("-c"),
+        QStringLiteral(
+            "printf '%s\\n' "
+            "'[1/2] Compiling C++ object tutorial/deadlock_ring.cpp.o' "
+            "'tutorial/deadlock_ring.cpp:34:14: error: no matching function for call to MPI_Send(int*, int, MPI_Datatype)' "
+            "'   34 |     MPI_Send(send_buf.data(), count, MPI_INT);' "
+            "'      |     ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~' "
+            "'tutorial/deadlock_ring.cpp:27:9: warning: unused variable halo_stride [-Wunused-variable]' "
+            "'   27 |     int halo_stride = 4;' "
+            "'      |         ^~~~~~~~~~~' "
+            "'ninja: build stopped: subcommand failed.'; exit 1")};
+    m_buildDiagnosticsDock->startBuildCommand(demoSpec, QStringLiteral("BUILDING [Meson]"));
+    QElapsedTimer bt; bt.start();
+    while (m_buildDiagnosticsDock->isBuildRunning() && bt.elapsed() < 2000) {
+      QApplication::processEvents(QEventLoop::AllEvents, 30);
+    }
+    if (auto* rawBtn = m_buildDiagnosticsDock->findChild<QPushButton*>(QStringLiteral("buildToggleRawLogBtn"))) {
+      if (!rawBtn->isChecked()) rawBtn->click();
+    }
+    if (auto* allBtn = m_buildDiagnosticsDock->findChild<QPushButton*>(QStringLiteral("buildFilterAllBtn"))) {
+      if (!allBtn->isChecked()) allBtn->click();
+    }
+    QApplication::processEvents();
+    if (!saveGrab(QStringLiteral("build_diagnostics_splitter.png"))) return false;
+
+    if (auto* buildBtn = findChild<QToolButton*>(QStringLiteral("toolbarBuildSplitBtn"));
+        buildBtn && buildBtn->menu()) {
+      QMenu* buildMenu = buildBtn->menu();
+      buildMenu->ensurePolished();
+      buildMenu->adjustSize();
+      QPixmap basePix = grab();
+      const QPoint anchor = buildBtn->mapTo(this, QPoint(0, buildBtn->height() + 1));
+      QPainter painter(&basePix);
+      painter.drawPixmap(anchor, buildMenu->grab());
+      painter.end();
+      if (!basePix.save(dir.filePath(QStringLiteral("build_menu.png")), "PNG", 88)) return false;
+    }
+    m_buildDiagnosticsDock->clearDiagnostics();
+  }
+
+  if (m_findInFilesDock && m_bottomTabs) {
+    const QString tutorialDir = resolveWorkspacePath(QStringLiteral("tutorial"));
+    if (!tutorialDir.isEmpty()) m_findInFilesDock->setWorkspaceRoot(tutorialDir);
+    openFindInFilesDock(true);
+    if (auto* repEd = m_findInFilesDock->findChild<QLineEdit*>(QStringLiteral("findInFilesReplaceEdit"))) {
+      repEd->setText(QStringLiteral("MPI_Isend"));
+    }
+    m_findInFilesDock->searchWithOptions(QStringLiteral("MPI_Send"), true, false, false, true);
+    QElapsedTimer ft; ft.start();
+    auto* resTree = m_findInFilesDock->findChild<QTreeWidget*>(QStringLiteral("findInFilesResultsTree"));
+    while (resTree && resTree->topLevelItemCount() == 0 && ft.elapsed() < 2000) {
+      QApplication::processEvents(QEventLoop::AllEvents, 30);
+    }
+    if (resTree) resTree->expandAll();
+    QApplication::processEvents();
+    if (!saveGrab(QStringLiteral("find_in_files_bottom_tab.png"))) return false;
+  }
+
   selectBottomToolGroup(QStringLiteral("MPI"));
   detectAndHighlightDeadlock({{0, 1}, {1, 2}, {2, 3}, {3, 0}});
   if (m_bottomTabs && m_mpiDiagnosticsWidget) {
@@ -394,6 +462,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
   if (!saveGrab(QStringLiteral("tool_rail_mpi_diagnostics.png")) || !saveGrab(QStringLiteral("mpi_diagnostics_docsets.png"))) return false;
 
   if (auto* pkgWidget = static_cast<HpcConsoleWidget*>(m_spackManager)) {
+    selectBottomToolGroup(QStringLiteral("Docs"));
     if (m_bottomTabs) m_bottomTabs->setCurrentWidget(pkgWidget);
     pkgWidget->searchPackagesSynchronously(QStringLiteral("mpi"), 3000);
     pkgWidget->setViewMode(QStringLiteral("Table"));
