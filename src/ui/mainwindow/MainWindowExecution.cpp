@@ -626,6 +626,22 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             }
         }
     }
+    if (rankId == m_focusedRank && effectiveState.isStopped()) m_singleRankStepInFlight = false;
+    if (!m_autoFocusCheckPending && !m_syncingFocusedRank && gridlock::core::ConfigManager::instance().autoFocusStoppedRank()) {
+        m_autoFocusCheckPending = true;
+        QTimer::singleShot(0, this, [this]() {
+            m_autoFocusCheckPending = false;
+            if (m_isClosing || m_isShuttingDown || m_syncingFocusedRank || m_singleRankStepInFlight ||
+                !gridlock::core::ConfigManager::instance().autoFocusStoppedRank()) return;
+            const auto focusedIt = m_latestStates.find(m_focusedRank);
+            if (focusedIt != m_latestStates.end() && focusedIt->second.isStopped()) return;
+            int nextStoppedRank = -1;
+            for (const auto& [rk, st] : m_latestStates) {
+                if (st.isStopped() && (nextStoppedRank < 0 || rk < nextStoppedRank)) nextStoppedRank = rk;
+            }
+            if (nextStoppedRank >= 0 && nextStoppedRank != m_focusedRank) setFocusedRank(nextStoppedRank);
+        });
+    }
 }
 
 /** @brief Delegates legacy rank-selection slots directly to the master `setFocusedRank()` hub. */

@@ -160,6 +160,15 @@ BehaviorSettingsPage::BehaviorSettingsPage(QWidget* parent)
         tr("Automatically raise the GridLock window when a rank hits a breakpoint."));
     form->addRow(tr("Focus on Stop:"), m_focusOnStopCheck);
 
+    m_autoFocusStoppedRankCheck = new QCheckBox(
+        tr("Auto-focus next stopped rank when current rank is running or finalizing"), this);
+    m_autoFocusStoppedRankCheck->setObjectName(QStringLiteral("autoFocusStoppedRankCheck"));
+    m_autoFocusStoppedRankCheck->setToolTip(
+        tr("Automatically switch Variables, Registers, Watch, Call Stack, Source, Disassembly, and Server Rack focus to the next stopped rank whenever the active rank is running, finalizing, or exited."));
+    form->addRow(QString(), m_autoFocusStoppedRankCheck);
+    addFormNote(this, form,
+                tr("Automatically follows the next stopped rank whenever the active rank is running, finalizing, or exited."));
+
     // Status bar live Stack/Heap and system RAM/CPU telemetry presentation format selector.
     auto* telemetryFormatCombo = new QComboBox(this);
     telemetryFormatCombo->setObjectName(QStringLiteral("telemetryFormatCombo"));
@@ -215,6 +224,9 @@ bool BehaviorSettingsPage::confirmQuit() const {
 bool BehaviorSettingsPage::focusOnStop() const {
     return m_focusOnStopCheck->currentIndex() == 0;
 }
+bool BehaviorSettingsPage::autoFocusStoppedRank() const {
+    return !m_autoFocusStoppedRankCheck || m_autoFocusStoppedRankCheck->isChecked();
+}
 bool BehaviorSettingsPage::showVcsStatusBadge() const {
     return !m_vcsShowBadgeCheck || m_vcsShowBadgeCheck->isChecked();
 }
@@ -234,6 +246,9 @@ void BehaviorSettingsPage::loadFromSettings() {
         gridlock::core::ConfigManager::instance().confirmQuitEnabled() ? 0 : 1);
     m_focusOnStopCheck->setCurrentIndex(
         s.value("behavior/focus_on_stop", true).toBool() ? 0 : 1);
+    if (m_autoFocusStoppedRankCheck) {
+        m_autoFocusStoppedRankCheck->setChecked(gridlock::core::ConfigManager::instance().autoFocusStoppedRank());
+    }
     if (auto* telemetryCombo = findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"))) {
         const QString fmt = gridlock::core::ConfigManager::instance().telemetryDisplayFormat();
         const int fmtIdx = telemetryCombo->findData(fmt);

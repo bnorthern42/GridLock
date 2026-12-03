@@ -216,6 +216,10 @@ class ConfigManager {
   QString mpiArgs() const;
   /** @brief Convenience accessor returning whether user `~/.gdbinit` / Python pretty-printer loading is opted in (default: false). */
   bool loadUserGdbInit() const { return debuggerSettings().loadUserGdbInit; }
+  /** @brief Returns whether active rank focus automatically switches to the next stopped rank when the focused rank is running/finalizing/exited (default: true). */
+  bool autoFocusStoppedRank() const;
+  /** @brief Persists `[debugger] auto_focus_stopped_rank` into `config.toml`. */
+  void setAutoFocusStoppedRank(bool enabled);
 
   /** @brief Returns the last directory visited by a file-open dialog. */
   QString lastOpenDir() const;

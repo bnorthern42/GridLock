@@ -32,6 +32,8 @@
 #include "../../src/ui/dialogs/plotter/TensorSliceTableModel.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
+#include "../../src/ui/docks/VariablesDockWidget.hpp"
+#include "../../src/ui/views/mpi/ServerRackView.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
@@ -628,5 +630,55 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         acceptDlg.accept();
         QVERIFY(mw.remoteTargetDialogState().initialized && mw.remoteTargetDialogState().endpoints == QStringLiteral("node9:5555..5558"));
         qset.sync(); QCOMPARE(qset.value(QStringLiteral("RemoteTarget/endpoints")).toString(), QStringLiteral("node9:5555..5558"));
+
+        // 5. Auto-focus next stopped rank when active rank is Running/Finalizing/Exited + TOML-persisted preference toggle.
+        auto& cfg = gridlock::core::ConfigManager::instance();
+        const bool savedAutoFocus = cfg.autoFocusStoppedRank();
+        struct AutoFocusGuard { bool prev; ~AutoFocusGuard() { gridlock::core::ConfigManager::instance().setAutoFocusStoppedRank(prev); } } afGuard{savedAutoFocus};
+        QVERIFY2(cfg.autoFocusStoppedRank(), "auto_focus_stopped_rank must default to true");
+        {
+            gridlock::ui::PreferencesDialog prefsDlg(&mw);
+            auto* afChk = prefsDlg.findChild<QCheckBox*>(QStringLiteral("autoFocusStoppedRankCheck"));
+            QVERIFY2(afChk && afChk->isChecked(), "PreferencesDialog must expose #autoFocusStoppedRankCheck checked by default");
+            afChk->setChecked(false);
+            auto* okBtn = prefsDlg.findChild<QDialogButtonBox*>() ? prefsDlg.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok) : nullptr;
+            QVERIFY(okBtn != nullptr);
+            okBtn->click();
+            cfg.loadConfig();
+            QVERIFY2(!cfg.autoFocusStoppedRank(), "Toggling #autoFocusStoppedRankCheck off must persist to config.toml");
+            cfg.setAutoFocusStoppedRank(true);
+            cfg.loadConfig();
+            QVERIFY(cfg.autoFocusStoppedRank());
+        }
+        gridlock::GdbRankCoordinator afCoord; afCoord.initializeMockSession(6); mw.setCoordinator(&afCoord);
+        auto* rackView = mw.serverRackView();
+        auto* varsDock = mw.findChild<gridlock::VariablesDockWidget*>();
+        auto* varsTree = varsDock ? varsDock->findChild<QTreeView*>() : nullptr;
+        QVERIFY(rackView && varsDock && varsTree && varsTree->model());
+        mw.setFocusedRank(0); QApplication::processEvents();
+        for (int r = 0; r < 6; ++r) afCoord.processGdbOutput(r, QStringLiteral("*running,thread-id=\"all\"\n"));
+        afCoord.processGdbOutput(1, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\",frame={addr=\"0x000000000040065a\",func=\"main\",file=\"inspection_demo.cpp\",fullname=\"/tmp/inspection_demo.cpp\",line=\"23\"},thread-id=\"1\",stopped-threads=\"all\"\n"));
+        QApplication::processEvents();
+        afCoord.processGdbOutput(1, QStringLiteral("201^done,variables=[{name=\"r1_local\",type=\"int\",value=\"7\"}]\n"));
+        QApplication::processEvents();
+        QCOMPARE(rackView->selectedRank(), 1);
+        QCOMPARE(varsDock->currentRankId(), 1);
+        QVERIFY2(varsTree->model()->rowCount() >= 1 && varsTree->model()->index(0, 0).data().toString() == QStringLiteral("r1_local"), "Variables must populate Rank 1 locals after auto-focus");
+        // Another rank stopping must NOT steal focus from already-stopped Rank 1.
+        afCoord.processGdbOutput(3, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\",frame={addr=\"0x000000000040065a\",func=\"main\",file=\"inspection_demo.cpp\",fullname=\"/tmp/inspection_demo.cpp\",line=\"23\"},thread-id=\"1\",stopped-threads=\"all\"\n"));
+        QApplication::processEvents();
+        QCOMPARE(rackView->selectedRank(), 1);
+        // Explicitly select stopped Rank 3, then resume Rank 3 -> auto-focus switches back to lowest stopped rank (Rank 1).
+        mw.setFocusedRank(3); QApplication::processEvents(); QCOMPARE(rackView->selectedRank(), 3);
+        afCoord.processGdbOutput(3, QStringLiteral("*running,thread-id=\"all\"\n")); QApplication::processEvents();
+        QCOMPARE(rackView->selectedRank(), 1);
+        // Disable auto-focus -> keep user's selected Rank 0 even when Rank 0 is running and Rank 2 stops.
+        cfg.setAutoFocusStoppedRank(false);
+        mw.setFocusedRank(0); QApplication::processEvents();
+        afCoord.processGdbOutput(2, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\",frame={addr=\"0x000000000040065a\",func=\"main\",file=\"inspection_demo.cpp\",fullname=\"/tmp/inspection_demo.cpp\",line=\"23\"},thread-id=\"1\",stopped-threads=\"all\"\n"));
+        QApplication::processEvents();
+        QCOMPARE(rackView->selectedRank(), 0);
+        QCOMPARE(varsDock->currentRankId(), 0);
+        mw.setCoordinator(nullptr);
     }
 }

@@ -292,6 +292,7 @@ void PreferencesDialog::apply() {
     s.setValue("behavior/restore_breakpoints", m_behaviorPage->restoreBreakpoints());
     cfg.setConfirmQuitEnabled(m_behaviorPage->confirmQuit());
     s.setValue("behavior/focus_on_stop", m_behaviorPage->focusOnStop());
+    cfg.setAutoFocusStoppedRank(m_behaviorPage->autoFocusStoppedRank());
 
     cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
     cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());

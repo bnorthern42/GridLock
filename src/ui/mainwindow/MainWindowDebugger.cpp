@@ -475,6 +475,7 @@ bool MainWindow::stepInstructionWorkflow() {
     if (!m_previewFixtureOnly) {
         if (!m_debugSessionActive || !m_coordinator) return false;
         const int activeRank = activeSteppingRank(); m_focusedRank = activeRank;
+        m_singleRankStepInFlight = true;
         updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING"));
         m_coordinator->stepInstruction(activeRank + 1);
         return true;
@@ -496,6 +497,7 @@ bool MainWindow::stepInstructionWorkflow() {
 bool MainWindow::continueExecutionWorkflow() {
     if (!m_previewFixtureOnly) {
         if (!m_debugSessionActive || !m_coordinator) return false;
+        m_singleRankStepInFlight = false;
         m_focusedRank = activeSteppingRank();
         if (m_editorTabManager) m_editorTabManager->clearAllExecutionLines();
         else if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);

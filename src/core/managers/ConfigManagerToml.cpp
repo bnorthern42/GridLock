@@ -111,6 +111,18 @@ void ConfigManager::saveGlobalConfig() {
   }
 }
 
+bool ConfigManager::autoFocusStoppedRank() const {
+  return m_tomlState->config["debugger"]["auto_focus_stopped_rank"].value_or(true);
+}
+
+void ConfigManager::setAutoFocusStoppedRank(bool enabled) {
+  if (!m_tomlState->config["debugger"].is_table()) {
+    m_tomlState->config.insert_or_assign("debugger", toml::table());
+  }
+  m_tomlState->config["debugger"].as_table()->insert_or_assign("auto_focus_stopped_rank", enabled);
+  saveGlobalConfig();
+}
+
 bool ConfigManager::confirmQuitEnabled() const {
   QSettings ini(debuggerSettingsPath(), QSettings::IniFormat);
   if (ini.contains(QStringLiteral("behavior/confirm_quit"))) {

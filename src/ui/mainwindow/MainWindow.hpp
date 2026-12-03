@@ -642,6 +642,8 @@ private:
     QString m_loadedBinaryPath;
     bool m_useRealBinaryTarget = false;
     bool m_previewFixtureOnly = false;
+    bool m_autoFocusCheckPending = false;
+    bool m_singleRankStepInFlight = false;
     QMap<QDockWidget*, DockHomeSlot> m_dockHomeSlots;
     QPointer<QDockWidget> m_draggingDock = nullptr;
     QPoint m_dragOffset;
