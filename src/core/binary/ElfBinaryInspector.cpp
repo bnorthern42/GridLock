@@ -29,6 +29,26 @@ void ElfBinaryInspector::setUseCapstone(bool enabled) {
     }
 }
 
+void ElfBinaryInspector::setUseLibdw(bool enabled) {
+    if (m_useLibdw != enabled) {
+        m_useLibdw = enabled;
+        m_dwarfLineTableLoaded = false;
+        m_dwarfAddrToLoc.clear();
+        m_dwarfFileLineToAddr.clear();
+        m_dwarfLineToAddr.clear();
+        m_dwarfAddrToLine.clear();
+    }
+}
+
+QVector<hpc::DwarfInlineFrame> ElfBinaryInspector::inlineChainAtAddress(uint64_t address) const {
+    if (!m_valid || !m_useLibdw || !hpc::LibdwDwarfReader::isAvailable() ||
+        m_filePath.isEmpty() || address == 0ULL) {
+        return {};
+    }
+    hpc::LibdwDwarfReader reader(m_filePath);
+    return reader.isValid() ? reader.inlineChainAtAddress(address) : QVector<hpc::DwarfInlineFrame>{};
+}
+
 QVector<DecodedInstruction> ElfBinaryInspector::decodeRange(uint64_t startAddr, uint64_t size) const {
     if (!m_valid || size == 0 || !m_useCapstone || !CapstoneDecoder::isAvailable()) return {};
     const DisasmArchitecture arch = CapstoneDecoder::architectureFromElfMachine(m_elfMachine);
@@ -431,6 +451,32 @@ void ElfBinaryInspector::ensureDwarfLineTableLoaded() const {
         return;
     }
 
+    // Fast path: in-process elfutils libdw DWARF 4/5 .debug_line scan (zero objdump subprocess).
+    if (m_useLibdw && hpc::LibdwDwarfReader::isAvailable()) {
+        hpc::LibdwDwarfReader reader(m_filePath);
+        if (reader.isValid()) {
+            const QVector<hpc::DwarfLineEntry> entries = reader.collectAllLineEntries();
+            if (!entries.isEmpty()) {
+                for (const auto& entry : entries) {
+                    if (entry.address == 0ULL || entry.line <= 0 || entry.filePath.isEmpty()) continue;
+                    if (!m_dwarfAddrToLoc.contains(entry.address)) {
+                        m_dwarfAddrToLoc.insert(entry.address, DwarfSourceLocation{entry.filePath, entry.line});
+                    }
+                    const QString normFull = entry.filePath.toLower();
+                    const QString normBase = QFileInfo(entry.filePath).fileName().toLower();
+                    if (!normFull.isEmpty() && !m_dwarfFileLineToAddr[normFull].contains(entry.line)) {
+                        m_dwarfFileLineToAddr[normFull].insert(entry.line, entry.address);
+                    }
+                    if (!normBase.isEmpty() && !m_dwarfFileLineToAddr[normBase].contains(entry.line)) {
+                        m_dwarfFileLineToAddr[normBase].insert(entry.line, entry.address);
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    // Fallback path: shell out to objdump --dwarf=decodedline.
     static const QString kObjdumpBin = QStandardPaths::findExecutable(QStringLiteral("objdump"));
     if (kObjdumpBin.isEmpty()) return;
 

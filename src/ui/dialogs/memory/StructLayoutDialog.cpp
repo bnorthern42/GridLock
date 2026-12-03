@@ -203,7 +203,7 @@ bool StructLayoutDialog::inspectStruct(const QString& structName, const QString&
     const QString bin = !binaryPath.isEmpty()
                             ? binaryPath
                             : (m_binaryProvider ? m_binaryProvider() : QString());
-    const auto rep = gridlock::core::hpc::DwarfStructLayoutAnalyzer::inspectBinaryStruct(bin, structName);
+    const auto rep = gridlock::core::hpc::DwarfStructLayoutAnalyzer::analyzeStructFromBinary(bin, structName);
     displayReport(rep);
     return rep.isValid();
 }

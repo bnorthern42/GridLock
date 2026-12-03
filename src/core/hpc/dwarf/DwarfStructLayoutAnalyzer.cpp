@@ -4,6 +4,7 @@
  */
 
 #include "DwarfStructLayoutAnalyzer.hpp"
+#include "LibdwDwarfReader.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -226,11 +227,12 @@ StructLayoutReport DwarfStructLayoutAnalyzer::parseGdbPtypeOutput(const QString&
     return analyzeFromFields(structName, fields, totalSize, 0);
 }
 
-StructLayoutReport DwarfStructLayoutAnalyzer::inspectBinaryStruct(const QString& binaryPath,
-                                                                  const QString& structName,
-                                                                  int timeoutMs) {
+StructLayoutReport DwarfStructLayoutAnalyzer::analyzeStructFromBinary(const QString& binaryPath,
+                                                                      const QString& typeName,
+                                                                      int timeoutMs,
+                                                                      bool allowLibdw) {
     StructLayoutReport err;
-    err.structName = structName.trimmed();
+    err.structName = typeName.trimmed();
     if (err.structName.isEmpty()) {
         err.errorMessage = QStringLiteral("Struct name must not be empty.");
         return err;
@@ -241,6 +243,18 @@ StructLayoutReport DwarfStructLayoutAnalyzer::inspectBinaryStruct(const QString&
         return err;
     }
 
+    // Fast path: in-process elfutils libdw DWARF 4/5 .debug_info traversal (no GDB needed).
+    if (allowLibdw && LibdwDwarfReader::isAvailable()) {
+        LibdwDwarfReader reader(binInfo.absoluteFilePath());
+        if (reader.isValid()) {
+            const DwarfStructRawLayout raw = reader.inspectStructLayout(err.structName);
+            if (raw.isValid()) {
+                return analyzeFromFields(raw.structName, raw.fields, raw.totalSize, raw.alignment);
+            }
+        }
+    }
+
+    // Fallback path: batch GDB `ptype /o <StructType>`.
     const QString gdbPath = QStandardPaths::findExecutable(QStringLiteral("gdb"));
     if (gdbPath.isEmpty()) {
         err.errorMessage = QStringLiteral("gdb executable not found in PATH for DWARF struct inspection.");
@@ -261,6 +275,12 @@ StructLayoutReport DwarfStructLayoutAnalyzer::inspectBinaryStruct(const QString&
         rep.errorMessage = QStringLiteral("Could not parse DWARF layout for '%1'.").arg(err.structName);
     }
     return rep;
+}
+
+StructLayoutReport DwarfStructLayoutAnalyzer::inspectBinaryStruct(const QString& binaryPath,
+                                                                  const QString& structName,
+                                                                  int timeoutMs) {
+    return analyzeStructFromBinary(binaryPath, structName, timeoutMs, true);
 }
 
 QString DwarfStructLayoutAnalyzer::decodeFieldValue(const StructFieldLayout& field,

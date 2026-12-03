@@ -20,6 +20,7 @@
 #include <cstdint>
 
 #include "CapstoneDecoder.hpp"
+#include "../hpc/dwarf/LibdwDwarfReader.hpp"
 
 namespace gridlock {
 namespace core {
@@ -132,6 +133,15 @@ public:
 
     /** @brief Returns true if Capstone decoding is enabled for this inspector instance. */
     bool useCapstone() const noexcept { return m_useCapstone; }
+
+    /** @brief Enables or bypasses optional libdw in-process DWARF loading (falls back to objdump when false). */
+    void setUseLibdw(bool enabled);
+
+    /** @brief Returns true if libdw DWARF reading is enabled for this inspector instance. */
+    bool useLibdw() const noexcept { return m_useLibdw; }
+
+    /** @brief Unwinds DWARF inline call-site frames at @p address via libdw when available. */
+    QVector<hpc::DwarfInlineFrame> inlineChainAtAddress(uint64_t address) const;
 
     /** @brief Decodes raw instructions in virtual address range using Capstone when available. */
     QVector<DecodedInstruction> decodeRange(uint64_t startAddr, uint64_t size) const;
@@ -289,6 +299,7 @@ private:
     bool m_valid = false;             ///< True if file is valid ELF64.
     uint16_t m_elfMachine = EM_NONE;  ///< ELF e_machine architecture identifier.
     bool m_useCapstone = (GRIDLOCK_HAS_CAPSTONE != 0); ///< When true, prefer Capstone over objdump.
+    bool m_useLibdw = (GRIDLOCK_HAS_LIBDW != 0);       ///< When true, prefer libdw over objdump --dwarf.
     uint64_t m_entryPoint = 0;        ///< Program entry point virtual address.
     QList<ElfSectionInfo> m_sections; ///< List of parsed section headers.
     QList<ElfSymbolInfo> m_symbols;   ///< List of parsed symbols.

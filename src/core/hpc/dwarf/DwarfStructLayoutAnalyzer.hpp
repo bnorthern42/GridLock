@@ -81,7 +81,13 @@ public:
     /** @brief Parses GDB `ptype /o <StructType>` output into a full `StructLayoutReport`. */
     static StructLayoutReport parseGdbPtypeOutput(const QString& structName, const QString& ptypeOutput);
 
-    /** @brief Inspects @p structName in @p binaryPath via `gdb -batch -nx -ex "ptype /o ..."` (or `pahole`). */
+    /** @brief Inspects @p typeName in @p binaryPath directly via libdw when available, falling back to GDB `ptype /o`. */
+    static StructLayoutReport analyzeStructFromBinary(const QString& binaryPath,
+                                                      const QString& typeName,
+                                                      int timeoutMs = 4000,
+                                                      bool allowLibdw = true);
+
+    /** @brief Inspects @p structName in @p binaryPath via libdw or `gdb -batch -nx -ex "ptype /o ..."`. */
     static StructLayoutReport inspectBinaryStruct(const QString& binaryPath,
                                                   const QString& structName,
                                                   int timeoutMs = 4000);

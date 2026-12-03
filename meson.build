@@ -72,9 +72,21 @@ if not capstone_opt.disabled()
   endif
 endif
 add_project_arguments(have_capstone ? '-DGRIDLOCK_HAS_CAPSTONE=1' : '-DGRIDLOCK_HAS_CAPSTONE=0', language: 'cpp')
+libdw_opt = get_option('libdw')
+libdw_deps = []
+have_libdw = false
+if not libdw_opt.disabled()
+  libdw_dep = dependency('libdw', required: libdw_opt)
+  if libdw_dep.found()
+    libdw_deps = [libdw_dep]
+    have_libdw = true
+  endif
+endif
+add_project_arguments(have_libdw ? '-DGRIDLOCK_HAS_LIBDW=1' : '-DGRIDLOCK_HAS_LIBDW=0', language: 'cpp')
 summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
   'Disassembly backend': have_capstone ? 'Capstone (x86_64/AArch64) + objdump fallback' : 'objdump fallback',
+  'DWARF backend': have_libdw ? 'elfutils libdw (DWARF 4/5) + objdump/GDB fallback' : 'objdump/GDB fallback',
   'Qt6::Svg export': have_qt6_svg,
   'Qt6::Sql docsets': have_qt6_sql,
   'Qt6::Test suites': qt6_test_dep.found(),
@@ -118,6 +130,7 @@ core_src_files = [
   'src/core/binary/CapstoneDecoder.cpp',
   'src/core/binary/ElfBinaryInspector.cpp',
   'src/core/binary/ElfBinaryParser.cpp',
+  'src/core/hpc/dwarf/LibdwDwarfReader.cpp',
   'src/core/utils/SearchEverywhereEngine.cpp',
   'src/core/utils/SourceCodeFoldEngine.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
@@ -144,13 +157,13 @@ gridlock_core_lib = static_library('gridlock_core',
   core_src_files,
   core_moc_files,
   include_directories : inc,
-  dependencies : qt6_app_deps + [tomlplusplus_dep] + capstone_deps,
+  dependencies : qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
 )
 
 gridlock_core_dep = declare_dependency(
   link_with : gridlock_core_lib,
   include_directories : inc,
-  dependencies : qt6_app_deps + [tomlplusplus_dep] + capstone_deps,
+  dependencies : qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
 )
 
 # 2. HPC library: GDB/MI, LLDB-DAP, Slurm, /proc scanner, memory readers, deadlock, commands, variable model
@@ -687,6 +700,14 @@ gridlock_capstone_decoder_tests = executable('gridlock_capstone_decoder_tests',
   build_by_default : false,
 )
 test('capstone_decoder_tests', gridlock_capstone_decoder_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_libdw_dwarf_tests = executable('gridlock_libdw_dwarf_tests',
+  ['tests/hpc/test_libdw_dwarf.cpp'],
+  qt6.compile_moc(sources : 'tests/hpc/test_libdw_dwarf.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('libdw_dwarf_tests', gridlock_libdw_dwarf_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)
