@@ -207,6 +207,9 @@ class PluginManager : public QObject {
   /** @brief Emitted whenever the discovered/enabled/trusted plugin list changes. */
   void pluginsChanged();
 
+  /** @brief Emitted at the start of teardown before `PluginHostBridge` and plugins are destroyed. */
+  void aboutToDestroy();
+
  private:
   struct ActivePluginHandle {
     uint32_t numericId = 0u;

@@ -31,7 +31,12 @@ using LuaUnloadFn = void(GRIDLOCK_CALL*)(void);
 PluginPlaygroundRunner::PluginPlaygroundRunner(PluginManager* pluginManager, QObject* parent)
     : QObject(parent),
       m_pluginManager(pluginManager),
-      m_hostBridge(pluginManager ? pluginManager->hostBridge() : nullptr) {}
+      m_hostBridge(pluginManager ? pluginManager->hostBridge() : nullptr) {
+  if (m_pluginManager) {
+    connect(m_pluginManager, &PluginManager::aboutToDestroy,
+            this, &PluginPlaygroundRunner::unloadActive, Qt::DirectConnection);
+  }
+}
 
 PluginPlaygroundRunner::~PluginPlaygroundRunner() {
   unloadLuaPlayground();
@@ -138,7 +143,7 @@ QString PluginPlaygroundRunner::locateIncludeDirectory() const {
 }
 
 void PluginPlaygroundRunner::unloadLuaPlayground() {
-  if (m_luaHostLib && m_luaHostLib->isLoaded()) {
+  if (m_luaActive && m_luaHostLib && m_luaHostLib->isLoaded()) {
     if (auto unloadFn = reinterpret_cast<LuaUnloadFn>(m_luaHostLib->resolve("gridlock_lua_playground_unload"))) {
       unloadFn();
     }

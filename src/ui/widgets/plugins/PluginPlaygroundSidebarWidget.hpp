@@ -53,6 +53,7 @@ class PluginPlaygroundSidebarWidget : public QWidget {
   void loadExternalFileRequested(const QString& filePath);
   void reloadActiveRequested();
   void unloadActiveRequested();
+  void saveActiveRequested();
 
  private:
   void seedTemplates();
@@ -66,6 +67,7 @@ class PluginPlaygroundSidebarWidget : public QWidget {
   QPushButton* m_reloadBtn = nullptr;
   QPushButton* m_unloadBtn = nullptr;
   QPushButton* m_loadExternalBtn = nullptr;
+  QPushButton* m_saveFileBtn = nullptr;
   QToolButton* m_clearLogBtn = nullptr;
   QCheckBox* m_autoClearCheck = nullptr;
   QLabel* m_statusLabel = nullptr;

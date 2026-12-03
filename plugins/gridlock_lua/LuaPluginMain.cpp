@@ -43,7 +43,10 @@ extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_lua_play
     if (outErrorUtf8 && errCap > 0u) {
       std::snprintf(outErrorUtf8, errCap, "%s", errMsg.c_str());
     }
-    return g_playgroundRuntime->timedOutFlag() ? GRIDLOCK_ERR_TIMEOUT : GRIDLOCK_ERR_EVAL_FAILED;
+    const GridLockStatus failStatus =
+        g_playgroundRuntime->timedOutFlag() ? GRIDLOCK_ERR_TIMEOUT : GRIDLOCK_ERR_EVAL_FAILED;
+    g_playgroundRuntime.reset();
+    return failStatus;
   }
   return GRIDLOCK_OK;
 }

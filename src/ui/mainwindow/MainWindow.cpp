@@ -435,9 +435,18 @@ void MainWindow::setupMenu() {
     connect(quickOpenAction, &QAction::triggered, this, [this]() { openCommandPalette(QString()); });
 
     QAction* saveAction = fileMenu->addAction("Save Source File");
+    saveAction->setObjectName(QStringLiteral("actionSaveSourceFile"));
     saveAction->setShortcut(QKeySequence::Save);
     connect(saveAction, &QAction::triggered, this, [this]() {
-        if (auto* v = getSourceCodeView(); v && v->document()->isModified()) v->saveToFile();
+        if (auto* v = getSourceCodeView()) {
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+            if (v->property("isPlaygroundTab").toBool() && m_editorTabManager) {
+                (void)m_editorTabManager->savePlaygroundBuffer(v, false);
+                return;
+            }
+#endif
+            if (v->document() && v->document()->isModified()) v->saveToFile();
+        }
     });
 
     QAction* saveAllAction = fileMenu->addAction("Save All");

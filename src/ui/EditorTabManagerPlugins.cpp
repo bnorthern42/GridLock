@@ -8,10 +8,13 @@
 
 #include <algorithm>
 
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QTextBlock>
 #include <QTextCursor>
 
 #include "../core/plugins/PluginHostBridge.hpp"
+#include "../core/utils/SafeFileLoader.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
 namespace gridlock::ui {
@@ -232,6 +235,10 @@ SourceCodeView* EditorTabManager::openPlaygroundBuffer(const QString& uri,
     view->setProperty("absolutePath", uri);
     view->setProperty("tabBaseTitle", cleanTitle);
     view->setProperty("isPlaygroundTab", true);
+    if (!uri.startsWith(QStringLiteral("playground://")) &&
+        !uri.startsWith(QStringLiteral("gridlock://"))) {
+        view->setProperty("playgroundDiskPath", uri);
+    }
     view->setCurrentFile(uri);
     view->setPlainText(initialContent);
     view->setReadOnly(false);
@@ -248,6 +255,46 @@ SourceCodeView* EditorTabManager::openPlaygroundBuffer(const QString& uri,
     setFocusedPaneInternal(SplitPane::Primary, false);
     m_primaryTabWidget->setCurrentIndex(idx);
     return view;
+}
+
+bool EditorTabManager::savePlaygroundBuffer(SourceCodeView* view,
+                                            bool forcePrompt,
+                                            const QString& explicitPath) {
+    if (!view || !view->document()) return false;
+    QString targetPath = explicitPath.trimmed();
+    if (targetPath.isEmpty() && !forcePrompt) {
+        const QString bound = view->property("playgroundDiskPath").toString().trimmed();
+        if (!bound.isEmpty()) {
+            targetPath = bound;
+        } else {
+            const QString cur = view->currentFile().trimmed();
+            if (!cur.isEmpty() && !cur.startsWith(QStringLiteral("playground://")) &&
+                !cur.startsWith(QStringLiteral("gridlock://")) && QFileInfo(cur).isAbsolute()) {
+                targetPath = cur;
+            }
+        }
+    }
+    if (targetPath.isEmpty()) {
+        const bool isC = view->currentFile().endsWith(QStringLiteral(".c"), Qt::CaseInsensitive);
+        const QString defName = isC ? QStringLiteral("scratch.c") : QStringLiteral("scratch.lua");
+        const QString filter = isC
+                                   ? tr("C99 Plugin (*.c);;Lua Plugin (*.lua);;All Files (*)")
+                                   : tr("Lua Plugin (*.lua);;C99 Plugin (*.c);;All Files (*)");
+        targetPath = QFileDialog::getSaveFileName(this, tr("Save Playground Script"), defName, filter);
+        if (targetPath.isEmpty()) return false;
+    }
+
+    const auto wr = core::utils::SafeFileLoader::writeAtomicChecked(
+        targetPath, view->toPlainText().toUtf8());
+    if (!wr.isOk()) {
+        emit fileLoadWarning(targetPath, wr.errorMessage);
+        return false;
+    }
+    view->setProperty("playgroundDiskPath", targetPath);
+    view->setProperty("tabBaseTitle", QFileInfo(targetPath).fileName());
+    view->document()->setModified(false);
+    updateTabTitleForView(view);
+    return true;
 }
 #endif
 

@@ -262,6 +262,9 @@ public:
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
     /** @brief Opens or activates an editable syntax-highlighted Lua/C99 Playground buffer tab. */
     SourceCodeView* openPlaygroundBuffer(const QString& uri, const QString& title, const QString& initialContent);
+    bool savePlaygroundBuffer(SourceCodeView* view,
+                              bool forcePrompt = false,
+                              const QString& explicitPath = QString());
 #endif
 
     // QTabWidget-compatible forwarding API for callers managing primary tabs.
@@ -325,6 +328,8 @@ signals:
     void playgroundReloadRequested(SourceCodeView* view);
     /// Emitted when the user triggers "Unload Playground Plugin" from a playground tab context menu.
     void playgroundUnloadRequested(SourceCodeView* view);
+    /// Emitted when the user triggers "Save Playground As..." from a playground tab context menu.
+    void playgroundSaveAsRequested(SourceCodeView* view);
 #endif
 
 protected:

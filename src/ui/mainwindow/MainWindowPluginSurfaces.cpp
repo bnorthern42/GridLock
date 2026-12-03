@@ -571,10 +571,23 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
             [triggerReloadOnView]() { triggerReloadOnView(nullptr); });
     connect(sidebar, &PluginPlaygroundSidebarWidget::unloadActiveRequested, runner,
             &gridlock::core::plugins::PluginPlaygroundRunner::unloadActive);
+    connect(sidebar, &PluginPlaygroundSidebarWidget::saveActiveRequested, this,
+            [this, sidebar, activePlaygroundView]() {
+              SourceCodeView* v = activePlaygroundView();
+              if (!v) {
+                sidebar->appendLog(QStringLiteral("Open a Playground template or file first."), true);
+                return;
+              }
+              if (m_editorTabManager) (void)m_editorTabManager->savePlaygroundBuffer(v, true);
+            });
 
     connect(m_editorTabManager, &EditorTabManager::playgroundReloadRequested, this, triggerReloadOnView);
     connect(m_editorTabManager, &EditorTabManager::playgroundUnloadRequested, runner,
             [runner](SourceCodeView*) { runner->unloadActive(); });
+    connect(m_editorTabManager, &EditorTabManager::playgroundSaveAsRequested, this,
+            [this](SourceCodeView* v) {
+              if (m_editorTabManager && v) (void)m_editorTabManager->savePlaygroundBuffer(v, true);
+            });
 
     connect(runner, &gridlock::core::plugins::PluginPlaygroundRunner::logMessage,
             sidebar, &PluginPlaygroundSidebarWidget::appendLog);

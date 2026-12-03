@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QListWidget>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -133,7 +134,7 @@ class TestPluginPlaygroundUi : public QObject {
 #endif
 
     // 6. C99 template compile-and-reload + compiler error routing into BuildDiagnosticsDockWidget.
-    QVERIFY(sidebar->openTemplateByIndex(3));  // Custom SparseMatrix Visualizer (C99)
+    QVERIFY(sidebar->openTemplateByIndex(5));  // Custom SparseMatrix Visualizer (C99)
     QApplication::processEvents();
     auto* cView = tabMgr->currentSourceCodeView();
     QVERIFY(cView != nullptr && cView->currentFile().endsWith(QStringLiteral(".c")));
@@ -321,6 +322,98 @@ class TestPluginPlaygroundUi : public QObject {
       QVERIFY(buildSpy.wait(15000));
     }
 #endif
+  }
+
+  void testBlankScratchpadsAndPlaygroundSaveCtrlSRoundTrip() {
+    QTemporaryDir isoCfgDir;
+    QTemporaryDir saveDir;
+    QVERIFY(isoCfgDir.isValid() && saveDir.isValid());
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+    qputenv("GRIDLOCK_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(isoCfgDir.path());
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      if (hadCfgEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevCfgEnv);
+      else qunsetenv("GRIDLOCK_CONFIG_DIR");
+    });
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+
+    auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+    auto* tabMgr = mw.editorTabManager();
+    QVERIFY(explorer != nullptr && tabMgr != nullptr);
+    auto* pgBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerPlaygroundModeBtn"));
+    QVERIFY(pgBtn != nullptr);
+    pgBtn->click();
+    QApplication::processEvents();
+
+    auto* sidebar = explorer->findChild<gridlock::ui::PluginPlaygroundSidebarWidget*>();
+    QVERIFY(sidebar != nullptr);
+    auto* list = sidebar->findChild<QListWidget*>(QStringLiteral("playgroundTemplateList"));
+    auto* saveBtn = sidebar->findChild<QPushButton*>(QStringLiteral("playgroundSaveFileButton"));
+    QVERIFY(list != nullptr);
+    QVERIFY2(saveBtn != nullptr, "PluginPlaygroundSidebarWidget must expose playgroundSaveFileButton");
+    QVERIFY(list->count() >= 6);
+    QCOMPARE(list->item(0)->text(), QStringLiteral("Blank Scratchpad (Lua)"));
+    QCOMPARE(list->item(1)->text(), QStringLiteral("Blank Plugin (C99)"));
+
+    // 1. Open Blank Plugin (C99) -> .c tab, and Blank Scratchpad (Lua) -> .lua tab.
+    QVERIFY(sidebar->openTemplateByIndex(1));
+    QApplication::processEvents();
+    auto* cScratch = tabMgr->currentSourceCodeView();
+    QVERIFY(cScratch != nullptr && cScratch->currentFile().endsWith(QStringLiteral(".c")));
+    QVERIFY(cScratch->toPlainText().contains(QStringLiteral("gridlock_plugin_init")));
+
+    QVERIFY(sidebar->openTemplateByIndex(0));
+    QApplication::processEvents();
+    auto* luaScratch = tabMgr->currentSourceCodeView();
+    QVERIFY(luaScratch != nullptr && luaScratch->currentFile().endsWith(QStringLiteral(".lua")));
+    const QString originalScratchText = luaScratch->toPlainText();
+
+    // 2. Context menu exposes Save Playground As...
+    QMenu tabMenu;
+    tabMgr->populateTabBarContextMenu(&tabMenu, tabMgr->primaryTabWidget(), tabMgr->currentIndex());
+    QVERIFY2(tabMenu.findChild<QAction*>(QStringLiteral("tabActionSavePlaygroundAs")) != nullptr,
+             "Playground tab context menu must expose Save Playground As...");
+
+    // 3. Save to explicit disk path, clear dirty flag, and update via Ctrl+S (actionSaveSourceFile).
+    const QString savedLuaPath = saveDir.filePath(QStringLiteral("my_scratch.lua"));
+    luaScratch->setPlainText(QStringLiteral("gl.api.log('info', 'saved_v1')\n"));
+    luaScratch->document()->setModified(true);
+    QVERIFY(luaScratch->document()->isModified());
+    QVERIFY(tabMgr->savePlaygroundBuffer(luaScratch, false, savedLuaPath));
+    QVERIFY(!luaScratch->document()->isModified());
+    {
+      QFile f(savedLuaPath);
+      QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+      QCOMPARE(QString::fromUtf8(f.readAll()), QStringLiteral("gl.api.log('info', 'saved_v1')\n"));
+    }
+
+    // Mutate again and trigger File -> Save (Ctrl+S action) -> writes in place to bound path!
+    auto* saveAct = mw.findChild<QAction*>(QStringLiteral("actionSaveSourceFile"));
+    QVERIFY(saveAct != nullptr);
+    luaScratch->setPlainText(QStringLiteral("gl.api.log('info', 'saved_v2')\n"));
+    luaScratch->document()->setModified(true);
+    QVERIFY(luaScratch->document()->isModified());
+    saveAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(!luaScratch->document()->isModified());
+    {
+      QFile f(savedLuaPath);
+      QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+      QCOMPARE(QString::fromUtf8(f.readAll()), QStringLiteral("gl.api.log('info', 'saved_v2')\n"));
+    }
+
+    // Built-in Blank Scratchpad preset remains unchanged when re-opened after closing.
+    const int curIdx = tabMgr->primaryTabWidget()->indexOf(luaScratch);
+    tabMgr->primaryTabWidget()->setCurrentIndex(curIdx);
+    QVERIFY(tabMgr->closeTabInPane(tabMgr->primaryTabWidget(), curIdx));
+    QVERIFY(sidebar->openTemplateByIndex(0));
+    QApplication::processEvents();
+    QCOMPARE(tabMgr->currentSourceCodeView()->toPlainText(), originalScratchText);
   }
 };
 

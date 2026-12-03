@@ -580,6 +580,11 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
                     emit playgroundUnloadRequested(pgView);
                 });
             unloadPgAct->setObjectName(QStringLiteral("tabActionUnloadPlaygroundPlugin"));
+            QAction* savePgAct = menu->addAction(
+                tr("Save Playground As..."), this, [this, pgView]() {
+                    emit playgroundSaveAsRequested(pgView);
+                });
+            savePgAct->setObjectName(QStringLiteral("tabActionSavePlaygroundAs"));
             menu->addSeparator();
         }
     }

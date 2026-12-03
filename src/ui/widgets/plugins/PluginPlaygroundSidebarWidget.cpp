@@ -37,6 +37,46 @@ PluginPlaygroundSidebarWidget::PluginPlaygroundSidebarWidget(QWidget* parent) : 
 void PluginPlaygroundSidebarWidget::seedTemplates() {
   m_templates = {
       {
+          QStringLiteral("lua_blank_scratchpad"),
+          QStringLiteral("Blank Scratchpad (Lua)"),
+          QStringLiteral("lua"),
+          QStringLiteral("playground://scratch.lua"),
+          QStringLiteral(
+              "-- Blank Lua Playground Scratchpad\n"
+              "-- APIs: gl.api (log, defer), gl.buf (open_buffer, set_lines, set_extmark),\n"
+              "--       gl.keymap (register_command, set), gl.ui (create_canvas, open_popup)\n"
+              "-- Press Ctrl+Shift+R to run, Ctrl+S to save to disk.\n\n"
+              "gl.api.log('info', 'Lua scratchpad ready')\n"),
+      },
+      {
+          QStringLiteral("c99_blank_scratchpad"),
+          QStringLiteral("Blank Plugin (C99)"),
+          QStringLiteral("c"),
+          QStringLiteral("playground://scratch.c"),
+          QStringLiteral(
+              "/* Blank C99 v2.0 Plugin Scratchpad */\n"
+              "#include \"gridlock/plugin_api.h\"\n"
+              "\n"
+              "static void GRIDLOCK_CALL scratch_shutdown(void* ctx, const gridlock_host_api_t* host) {\n"
+              "  (void)ctx; (void)host;\n"
+              "}\n"
+              "\n"
+              "GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(\n"
+              "    const gridlock_host_api_t* host, gridlock_plugin_descriptor_t* desc) {\n"
+              "  if (!host || !desc) return GRIDLOCK_ERR_INVALID_ARG;\n"
+              "  if (host->core && host->core->log_message) {\n"
+              "    (void)host->core->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, \"C99 scratchpad ready\");\n"
+              "  }\n"
+              "  desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+              "  desc->struct_size = (uint32_t)sizeof(*desc);\n"
+              "  desc->plugin_id_utf8 = \"org.gridlock.playground.c99\";\n"
+              "  desc->plugin_name_utf8 = \"Blank C99 Scratchpad\";\n"
+              "  desc->plugin_version_utf8 = \"2.0.0\";\n"
+              "  desc->shutdown = &scratch_shutdown;\n"
+              "  return GRIDLOCK_OK;\n"
+              "}\n"),
+      },
+      {
           QStringLiteral("lua_stack_popup"),
           QStringLiteral("Live Stack Memory Popup (Lua)"),
           QStringLiteral("lua"),
@@ -180,8 +220,12 @@ void PluginPlaygroundSidebarWidget::setupUi() {
   m_unloadBtn->setObjectName(QStringLiteral("playgroundUnloadBtn"));
   m_loadExternalBtn = new QPushButton(tr("Load File..."), this);
   m_loadExternalBtn->setObjectName(QStringLiteral("playgroundLoadFileBtn"));
+  m_saveFileBtn = new QPushButton(tr("Save File..."), this);
+  m_saveFileBtn->setObjectName(QStringLiteral("playgroundSaveFileButton"));
+  m_saveFileBtn->setToolTip(tr("Save active Playground script to a file on disk"));
   row2->addWidget(m_unloadBtn, 1);
   row2->addWidget(m_loadExternalBtn, 1);
+  row2->addWidget(m_saveFileBtn, 1);
   root->addLayout(row2);
 
   m_statusLabel = new QLabel(tr("Status: Idle (zero config writes)"), this);
@@ -224,6 +268,7 @@ void PluginPlaygroundSidebarWidget::setupUi() {
   });
   connect(m_reloadBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::onRunReloadClicked);
   connect(m_unloadBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::unloadActiveRequested);
+  connect(m_saveFileBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::saveActiveRequested);
   connect(m_clearLogBtn, &QToolButton::clicked, this, &PluginPlaygroundSidebarWidget::clearExecutionLog);
   connect(m_logView, &QWidget::customContextMenuRequested,
           this, &PluginPlaygroundSidebarWidget::showLogContextMenu);

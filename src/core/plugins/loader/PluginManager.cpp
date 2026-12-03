@@ -172,6 +172,7 @@ PluginManager::PluginManager(gridlock::GdbRankCoordinator* coordinator, QObject*
 }
 
 PluginManager::~PluginManager() {
+  emit aboutToDestroy();
   m_inDestructor = true; m_bridge.setCallbackScopeHook(nullptr);
   m_pendingDiscoverAndLoad = false; m_pendingUnloadAll = false; m_callbackDepth = 0;
   unloadAll();
