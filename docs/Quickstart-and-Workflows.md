@@ -13,7 +13,7 @@ This guide covers the four main debugging workflows in GridLock (`v0.12.0`):
 ### Quick Launch From the Main Toolbar
 
 1. **Choose a Target (Target dropdown on the main toolbar)**:
-   * Select one of the bundled MPI showcase programs (`inspection_demo` through `catchpoint_exceptions`), pick a discovered workspace target after **File -> Open Workspace...**, or choose **Open ELF / Binary...** to load any C/C++/Fortran source file or ELF64 executable.
+   * Select any of the 14 bundled C, C++, and Fortran MPI/OpenMP showcase programs (`inspection_demo` through `stencil_omp`), pick a discovered workspace target after **File -> Open Workspace...**, or choose **Open ELF / Binary...** to load any C/C++/Fortran source file or ELF64 executable.
 2. **Configure Per-Target Launch Options (`Config` Popover)**:
    * Click **`Config`** next to the target dropdown to set CLI `--args` (saved per target and per workspace so arguments never leak across unrelated binaries), custom working directory, and **`Stop at main()`**.
 3. **Set the Rank Count (`np:`)**:

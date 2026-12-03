@@ -3,7 +3,7 @@
 This hands-on guide walks you through finding, inspecting, and fixing real parallel C++ and MPI bugs in GridLock. Every lab uses a runnable program from the `tutorial/` folder, shows the exact C++ code from disk, and tells you each button, tab, and line number to click.
 
 > [!TIP]
-> Debugging hybrid MPI + OpenMP Fortran (`gfortran` / `ifx`)? See the dedicated [Hybrid MPI + OpenMP Fortran Debugging Tutorial](Tutorial-Fortran-OpenMP.md) and runnable example in [`tutorial/stencil_omp.f90`](../tutorial/stencil_omp.f90).
+> Debugging hybrid MPI + OpenMP Fortran (`gfortran` / `ifx`)? See the dedicated [Hybrid MPI + OpenMP Fortran Debugging Tutorial](Tutorial-Fortran-OpenMP) and runnable example in [`tutorial/stencil_omp.f90`](../tutorial/stencil_omp.f90).
 
 ---
 
@@ -15,9 +15,9 @@ If you have never used a multi-process debugger before, start here. Unlike a sin
 
 ### Step 1: Select or Build a Target Binary
 Look at the top-left of the main toolbar (outlined in cyan above):
-1. Click the **`TARGET:`** dropdown. The bundled MPI showcase tutorials (`inspection_demo (MPI)` through `simd_struct_watch (MPI)`) are pre-listed, and `tutorial/catchpoint_exceptions.cpp` (Tutorial 8) can be opened via **`File -> Open Source File`** or **`Ctrl+P`**. Selecting a target opens its `.cpp` source file in the center editor.
+1. Click the **`TARGET:`** dropdown. All 14 bundled C, C++, and Fortran MPI/OpenMP tutorials (`inspection_demo (MPI)` through `stencil_omp (Fortran MPI+OpenMP)`) are pre-listed. Selecting any target opens its source file in the center editor.
    * To open your own file or binary instead, choose **`Open ELF / Binary...`** at the bottom of **`TARGET:`**, or use **`File -> Open Source File`**.
-2. Click **`⚙ Build`** on the toolbar (or press **`Ctrl+B`**, or choose **`Tools -> Build Target`**) to compile the target with debug symbols (`mpicxx -g -O0`). Clicking **`▶ Run Target`** also compiles any unbuilt tutorial file automatically.
+2. Click **`⚙ Build`** on the toolbar (or press **`Ctrl+B`**, or choose **`Tools -> Build Target`**) to compile the target with debug symbols (`mpicxx`, `mpicc`, or `mpifort -g -O0`, automatically adding `-fopenmp` for OpenMP sources such as `stencil_omp.f90`). Clicking **`▶ Run Target`** also compiles any unbuilt tutorial file automatically.
 
 > [!IMPORTANT]
 > Always keep `-g -O0` enabled when running the tutorial labs so DWARF locals (`data`, `packet`, `left_ghost`, `send_tag`) and exact source line numbers match the step-by-step instructions.
@@ -497,14 +497,23 @@ void performCoordinatorSyscallAndSignalProbe(int rank) {
 
 ---
 
-## Auxiliary Tutorial Demos (`tutorial/`)
+## Complete 14-Tutorial Catalog (`tutorial/`)
 
-Five smaller C and C++ micro-demos are also included in `tutorial/` (and in `./builddir/gridlock --tutorial-mode`):
+All 14 bundled tutorial sources under `tutorial/` are pre-registered in the toolbar **`TARGET:`** dropdown (and available in `./builddir/gridlock --tutorial-mode`). Clicking **`⚙ Build`** (`Ctrl+B`) or **`▶ Run Target`** compiles any selected tutorial automatically with `-g -O0` (and `-fopenmp` for OpenMP targets).
 
-| File | Compile Command | Run / Inspect |
-| :--- | :--- | :--- |
-| `tutorial/deadlock_demo.c` | `mpicc -g -O0 tutorial/deadlock_demo.c -o tutorial/deadlock_demo` | `-np 2`: 2-rank synchronous `MPI_Ssend` deadlock on lines `25` and `28`. |
-| `tutorial/register_demo.cpp` | `mpicxx -g -O0 tutorial/register_demo.cpp -o tutorial/register_demo` | `-np 2`: Break at line `24`, click **`↷ Step Inst`**, and watch `%eax` / `rax` update in **`REGISTERS`**. |
-| `tutorial/memview_demo.cpp` | `mpicxx -g -O0 tutorial/memview_demo.cpp -o tutorial/memview_demo` | `-np 2`: Break at line `25` and read `memory_block` (`256` bytes: `0xAA`, `0xBB`, and `"Hello, MemView!"` at `+16`) in **`Memory View`**. |
-| `tutorial/memview_diff_demo.cpp` | `mpicxx -g -O0 tutorial/memview_diff_demo.cpp -o tutorial/memview_diff_demo` | `-np 2`: Break at line `30` and click **`Diff Ranks`** (`0` vs `1`) on `array` (`40` bytes) to spot `array[5] = 999` on Rank 1. |
-| `tutorial/mpi_mm.c` | `mpicc -g -O0 tutorial/mpi_mm.c -o builddir/mpi_mm` *(built by Meson)* | `-np 4`: Master/worker `500x500` dense matrix multiply (`MPI_Send` / `MPI_Recv` at lines `84, 99, 114, 130`). |
+| Toolbar Target | Source File | Manual Compile Command | Recommended `-np` & Focus |
+| :--- | :--- | :--- | :--- |
+| `inspection_demo (MPI)` | `tutorial/inspection_demo.cpp` | `mpicxx -g -O0 tutorial/inspection_demo.cpp -o tutorial/inspection_demo` | `-np 4` (Tutorial 1): Rank-conditional breakpoints, locals, and `SERVER RACK` focus switching. |
+| `deadlock_demo (C MPI)` | `tutorial/deadlock_demo.c` | `mpicc -g -O0 tutorial/deadlock_demo.c -o tutorial/deadlock_demo` | `-np 2`: Classic 2-rank synchronous `MPI_Ssend` deadlock on lines `25` and `28`. |
+| `deadlock_ring (MPI)` | `tutorial/deadlock_ring.cpp` | `mpicxx -g -O0 tutorial/deadlock_ring.cpp -o tutorial/deadlock_ring` | `-np 4` (Tutorial 2): 4-rank ring `MPI_Ssend` cycle detected by **Deadlock Analyzer**. |
+| `collective_mismatch (MPI)` | `tutorial/collective_mismatch.cpp` | `mpicxx -g -O0 tutorial/collective_mismatch.cpp -o tutorial/collective_mismatch` | `-np 4` (Tutorial 3): `MPI_Bcast` vs. `MPI_Reduce` collective divergence across ranks. |
+| `ghost_cell_drift (MPI)` | `tutorial/ghost_cell_drift.cpp` | `mpicxx -g -O0 tutorial/ghost_cell_drift.cpp -o tutorial/ghost_cell_drift` | `-np 4` (Tutorial 4): Halo-exchange numerical drift isolated via **Differential Watch Grid** and **Array Plotter**. |
+| `heap_imbalance (MPI)` | `tutorial/heap_imbalance.cpp` | `mpicxx -g -O0 tutorial/heap_imbalance.cpp -o tutorial/heap_imbalance` | `-np 4` (Tutorial 5): Per-rank RSS skew diagnosed in **Memory Profiler** (`/proc/<pid>/smaps`). |
+| `tag_mismatch_stall (MPI)` | `tutorial/tag_mismatch_stall.cpp` | `mpicxx -g -O0 tutorial/tag_mismatch_stall.cpp -o tutorial/tag_mismatch_stall` | `-np 4` (Tutorial 6): Point-to-point `MPI_Send`/`MPI_Recv` tag mismatch stall. |
+| `simd_struct_watch (MPI)` | `tutorial/simd_struct_watch.cpp` | `mpicxx -g -O0 tutorial/simd_struct_watch.cpp -o tutorial/simd_struct_watch` | `-np 4` (Tutorial 7): Hardware watchpoints, SIMD registers, and DWARF struct layout inspection. |
+| `catchpoint_exceptions (C++ Exceptions / MPI)` | `tutorial/catchpoint_exceptions.cpp` | `mpicxx -g -O0 tutorial/catchpoint_exceptions.cpp -o tutorial/catchpoint_exceptions` | `-np 4` (Tutorial 8): `SIGUSR1` signal policy and C++ `throw`/`catch` catchpoints. |
+| `memview_demo (Memory View MPI)` | `tutorial/memview_demo.cpp` | `mpicxx -g -O0 tutorial/memview_demo.cpp -o tutorial/memview_demo` | `-np 2`: Break at line `25` and read `memory_block` (`256` bytes: `0xAA`, `0xBB`, and `"Hello, MemView!"` at `+16`) in **Memory View**. |
+| `memview_diff_demo (Diff Memory View MPI)` | `tutorial/memview_diff_demo.cpp` | `mpicxx -g -O0 tutorial/memview_diff_demo.cpp -o tutorial/memview_diff_demo` | `-np 2`: Break at line `30` and click **`Diff Ranks`** (`0` vs `1`) on `array` (`40` bytes) to spot `array[5] = 999` on Rank 1. |
+| `mpi_mm (C Master/Worker Matrix Multiply MPI)` | `tutorial/mpi_mm.c` | `mpicc -g -O0 tutorial/mpi_mm.c -o tutorial/mpi_mm` | `-np 4`: Master/worker `500x500` dense matrix multiply (`MPI_Send` / `MPI_Recv` at lines `84, 99, 114, 130`). |
+| `register_demo (Registers & ABI MPI)` | `tutorial/register_demo.cpp` | `mpicxx -g -O0 tutorial/register_demo.cpp -o tutorial/register_demo` | `-np 2`: Break at line `24`, click **`↷ Step Inst`**, and watch `%eax` / `rax` update in **REGISTERS**. |
+| `stencil_omp (Fortran MPI+OpenMP)` | `tutorial/stencil_omp.f90` | `mpifort -g -O0 -fopenmp tutorial/stencil_omp.f90 -o tutorial/stencil_omp` | `-np 2` ([Fortran OpenMP Guide](Tutorial-Fortran-OpenMP)): Hybrid MPI + OpenMP 2D stencil, `scheduler-locking`, 1-based array slicing, and **OpenMP Inspector**. |

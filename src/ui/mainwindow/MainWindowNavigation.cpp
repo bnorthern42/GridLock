@@ -33,6 +33,7 @@
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/project/BuildProfileManager.hpp"
 #include "../../core/managers/SessionManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
@@ -428,7 +429,11 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     const QFileInfo fi(absoluteFilePath);
     if (m_projectExplorerWidget) m_projectExplorerWidget->setRootPath(fi.absolutePath());
 
-    const QString compiler = fi.suffix() == "c" ? "mpicc" : "mpic++";
+    const QString extLower = fi.suffix().toLower();
+    const bool isC = (extLower == QLatin1String("c"));
+    const bool isFort = gridlock::core::BuildProfileManager::isFortranSourceExt(extLower);
+    const QString resolvedCc = gridlock::core::BuildProfileManager::resolveCompilerExecutable(isC, isFort);
+    const QString compiler = resolvedCc.isEmpty() ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))) : resolvedCc;
     const QString outBin = QDir::tempPath() + "/" + fi.baseName() + "_demo";
     const QString baseName = fi.baseName();
 
@@ -468,7 +473,10 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
             [finishTutorialBuild](int code, QProcess::ExitStatus status) { finishTutorialBuild(code, status, false); });
 
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING TUTORIAL..."));
-    proc->start(compiler, QStringList() << absoluteFilePath << "-g" << "-O0" << "-o" << outBin);
+    QStringList args = {QStringLiteral("-g"), QStringLiteral("-O0")};
+    if (gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(absoluteFilePath)) args << QStringLiteral("-fopenmp");
+    args << absoluteFilePath << QStringLiteral("-o") << outBin;
+    proc->start(compiler, args);
 }
 
 /** @brief Executes interactive modal tutorial dialog. */

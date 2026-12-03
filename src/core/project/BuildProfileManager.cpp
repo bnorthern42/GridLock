@@ -121,6 +121,26 @@ bool BuildProfileManager::isCompilableSourceExt(const QString& extLower) {
   return kSrcExts.contains(extLower);
 }
 
+bool BuildProfileManager::sourceFileUsesOpenMp(const QString& sourceFilePath) {
+  if (sourceFilePath.trimmed().isEmpty()) return false;
+  const QFileInfo fi(sourceFilePath);
+  const QString base = fi.completeBaseName().toLower();
+  if (base == QStringLiteral("stencil_omp") || base.endsWith(QStringLiteral("_omp"))) return true;
+  QFile f(sourceFilePath);
+  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+  const QString text = QString::fromUtf8(f.read(262144));
+  if (isFortranSourceExt(fi.suffix().toLower())) {
+    return text.contains(QStringLiteral("!$omp"), Qt::CaseInsensitive) ||
+           text.contains(QStringLiteral("use omp_lib"), Qt::CaseInsensitive) ||
+           text.contains(QStringLiteral("omp_lib.h"), Qt::CaseInsensitive) ||
+           text.contains(QStringLiteral("omp_get_"), Qt::CaseInsensitive);
+  }
+  return text.contains(QStringLiteral("#pragma omp")) ||
+         text.contains(QStringLiteral("<omp.h>")) ||
+         text.contains(QStringLiteral("\"omp.h\"")) ||
+         text.contains(QStringLiteral("omp_get_"));
+}
+
 QString BuildProfileManager::resolveCompilerExecutable(bool isCFile, bool isFortran) {
   static QString s_cCompiler, s_cxxCompiler, s_fortranCompiler;
   QString& cached = isFortran ? s_fortranCompiler : (isCFile ? s_cCompiler : s_cxxCompiler);
@@ -371,14 +391,18 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
   spec.program = resolvedCc.isEmpty()
                      ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("gcc") : QStringLiteral("g++")))
                      : resolvedCc;
-  spec.arguments = compilerFlagsForProfile(profile);
+  QStringList flags = compilerFlagsForProfile(profile);
+  if (sourceFileUsesOpenMp(srcInfo.absoluteFilePath()) && !flags.contains(QStringLiteral("-fopenmp"))) {
+    flags << QStringLiteral("-fopenmp");
+  }
+  spec.arguments = flags;
   const QString outBin = srcInfo.dir().filePath(srcInfo.completeBaseName());
   spec.arguments << srcInfo.absoluteFilePath() << QStringLiteral("-o") << outBin;
   spec.workingDirectory = srcInfo.absolutePath();
   spec.resolvedBuildDir = srcInfo.absolutePath();
   spec.shellCommand = QStringLiteral("%1 %2 %3 -o %4")
                           .arg(QFileInfo(spec.program).fileName(),
-                               compilerFlagsForProfile(profile).join(QLatin1Char(' ')),
+                               flags.join(QLatin1Char(' ')),
                                quoteShellArg(srcInfo.absoluteFilePath()),
                                quoteShellArg(outBin));
   return spec;

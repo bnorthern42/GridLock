@@ -62,6 +62,7 @@ class BuildProfileManager {
 
   static bool isFortranSourceExt(const QString& extLower);
   static bool isCompilableSourceExt(const QString& extLower);
+  static bool sourceFileUsesOpenMp(const QString& sourceFilePath);
   static QString resolveCompilerExecutable(bool isCFile, bool isFortran = false);
 
   static BuildToolKind detectBuildSystem(const QString& targetPath, const QString& workspaceDir = QString());

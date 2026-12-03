@@ -116,6 +116,31 @@ void TestBuildProfiles::testProfileCommandSynthesisAndDiagnosticParsing() {
   const BuildCommandSpec fortBuild = BuildProfileManager::buildCommand(fortFile, wsTmp.path(), BuildProfile::Release);
   QCOMPARE(fortBuild.buildSystem, BuildToolKind::SingleFileMPI);
   QVERIFY(fortBuild.arguments.contains(QStringLiteral("-O3")));
+  QVERIFY(!fortBuild.arguments.contains(QStringLiteral("-fopenmp")));
+
+  const QString ompFortFile = wsTmp.filePath(QStringLiteral("stencil_omp.f90"));
+  {
+    QFile f(ompFortFile);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write("program stencil_omp\n  use omp_lib\n  !$omp parallel\n  print *, omp_get_thread_num()\n  !$omp end parallel\nend program\n");
+  }
+  QVERIFY(BuildProfileManager::sourceFileUsesOpenMp(ompFortFile));
+  const BuildCommandSpec ompFortBuild = BuildProfileManager::buildCommand(ompFortFile, wsTmp.path(), BuildProfile::Debug);
+  QCOMPARE(ompFortBuild.buildSystem, BuildToolKind::SingleFileMPI);
+  QVERIFY2(ompFortBuild.arguments.contains(QStringLiteral("-fopenmp")), qPrintable(ompFortBuild.arguments.join(QLatin1Char(' '))));
+  QVERIFY(ompFortBuild.arguments.contains(QStringLiteral("-o")));
+  QVERIFY(ompFortBuild.shellCommand.contains(QStringLiteral("-fopenmp")));
+
+  const QString ompCppFile = wsTmp.filePath(QStringLiteral("solver.cpp"));
+  {
+    QFile f(ompCppFile);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write("#include <omp.h>\nint main() { #pragma omp parallel\n return 0; }\n");
+  }
+  QVERIFY(BuildProfileManager::sourceFileUsesOpenMp(ompCppFile));
+  const BuildCommandSpec ompCppBuild = BuildProfileManager::buildCommand(ompCppFile, wsTmp.path(), BuildProfile::Debug);
+  QVERIFY(ompCppBuild.arguments.contains(QStringLiteral("-fopenmp")));
+  QVERIFY(ompCppBuild.arguments.contains(QStringLiteral("-o")));
 
   // 5. ProjectSettings build_profile & build_directory persistence in .gridlock/settings.toml.
   auto& cfg = ConfigManager::instance();

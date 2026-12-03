@@ -762,12 +762,18 @@ void MainWindow::populateDefaultShowcaseTargets() {
     m_targetSelector->clear();
     const QList<QPair<QString, QString>> showcaseTargets = {
         {QStringLiteral("inspection_demo (MPI)"), QStringLiteral("tutorial/inspection_demo.cpp")},
+        {QStringLiteral("deadlock_demo (C MPI)"), QStringLiteral("tutorial/deadlock_demo.c")},
         {QStringLiteral("deadlock_ring (MPI)"), QStringLiteral("tutorial/deadlock_ring.cpp")},
         {QStringLiteral("collective_mismatch (MPI)"), QStringLiteral("tutorial/collective_mismatch.cpp")},
         {QStringLiteral("ghost_cell_drift (MPI)"), QStringLiteral("tutorial/ghost_cell_drift.cpp")},
         {QStringLiteral("heap_imbalance (MPI)"), QStringLiteral("tutorial/heap_imbalance.cpp")},
         {QStringLiteral("tag_mismatch_stall (MPI)"), QStringLiteral("tutorial/tag_mismatch_stall.cpp")},
         {QStringLiteral("simd_struct_watch (MPI)"), QStringLiteral("tutorial/simd_struct_watch.cpp")},
+        {QStringLiteral("catchpoint_exceptions (C++ Exceptions / MPI)"), QStringLiteral("tutorial/catchpoint_exceptions.cpp")},
+        {QStringLiteral("memview_demo (Memory View MPI)"), QStringLiteral("tutorial/memview_demo.cpp")},
+        {QStringLiteral("memview_diff_demo (Diff Memory View MPI)"), QStringLiteral("tutorial/memview_diff_demo.cpp")},
+        {QStringLiteral("mpi_mm (C Master/Worker Matrix Multiply MPI)"), QStringLiteral("tutorial/mpi_mm.c")},
+        {QStringLiteral("register_demo (Registers & ABI MPI)"), QStringLiteral("tutorial/register_demo.cpp")},
         {QStringLiteral("stencil_omp (Fortran MPI+OpenMP)"), QStringLiteral("tutorial/stencil_omp.f90")}};
     for (const auto& entry : showcaseTargets) {
         const bool localExists = QFileInfo::exists(entry.second) || QFileInfo::exists(QStringLiteral("../") + entry.second);

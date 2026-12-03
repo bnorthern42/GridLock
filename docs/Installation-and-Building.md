@@ -9,7 +9,7 @@ GridLock (`v0.12.0`) runs on x86_64 Linux systems under both native Wayland comp
 Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releases) ships two self-contained AppImage editions:
 
 * **`GridLock-0.12.0-x86_64.AppImage` (Lite Edition)**: Bundles the `gridlock` binary, Qt6 Wayland (`libqwayland*.so`, `wayland-decoration-client`, `wayland-graphics-integration-client`, `wayland-shell-integration`) and XCB (`libqxcb.so`, `xcbglintegrations`, `libxcb-cursor.so.0`) platform plugins, `libqtadvancedcss`, `qtermwidget6` color schemes and keyboard layouts, and SQLite3 docset drivers without tutorial binaries.
-* **`GridLock-0.12.0-Tutorials-x86_64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus all 8 MPI tutorial source files and pre-compiled debug binaries under `usr/share/gridlock/tutorial/`.
+* **`GridLock-0.12.0-Tutorials-x86_64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus all 14 C, C++, and Fortran MPI/OpenMP tutorial source files and pre-compiled debug binaries under `usr/share/gridlock/tutorial/`.
 
 ### Running the AppImage
 
@@ -210,24 +210,25 @@ Launch GridLock directly from the build directory:
 
 ## 6. Building the Included MPI Tutorial Targets
 
-GridLock compiles any selected `tutorial/*.cpp` target on demand with `mpicxx -g -O0` (and sets `+x` executable permissions) when you click **`▶ Run`** or **`⚙ Build`** (`Ctrl+B`). To compile all 8 primary C++ showcase programs and the 5 auxiliary C/C++ demos manually from a terminal:
+GridLock compiles any selected `tutorial/*` target on demand with `mpicxx`, `mpicc`, or `mpifort` (`-g -O0`, automatically adding `-fopenmp` when OpenMP constructs such as `!$omp`, `use omp_lib`, `#pragma omp`, or `<omp.h>` are detected, and setting `+x` executable permissions) when you click **`▶ Run`** or **`⚙ Build`** (`Ctrl+B`). To compile all 14 bundled C, C++, and Fortran MPI/OpenMP tutorials manually from a terminal:
 
 ```bash
-# 8 primary C++ MPI showcase programs
+# C++ MPI tutorials (11 targets)
 for prog in inspection_demo deadlock_ring collective_mismatch ghost_cell_drift \
-            heap_imbalance tag_mismatch_stall simd_struct_watch catchpoint_exceptions; do
+            heap_imbalance tag_mismatch_stall simd_struct_watch catchpoint_exceptions \
+            register_demo memview_demo memview_diff_demo; do
   mpicxx -g -O0 "tutorial/${prog}.cpp" -o "tutorial/${prog}"
 done
 
-# 5 auxiliary C/C++ tutorial programs (used by --tutorial-mode and manual labs)
-mpicc  -g -O0 tutorial/deadlock_demo.c       -o tutorial/deadlock_demo
-mpicc  -g -O0 tutorial/mpi_mm.c              -o tutorial/mpi_mm
-mpicxx -g -O0 tutorial/register_demo.cpp     -o tutorial/register_demo
-mpicxx -g -O0 tutorial/memview_demo.cpp      -o tutorial/memview_demo
-mpicxx -g -O0 tutorial/memview_diff_demo.cpp -o tutorial/memview_diff_demo
+# C MPI tutorials (2 targets)
+mpicc -g -O0 tutorial/deadlock_demo.c -o tutorial/deadlock_demo
+mpicc -g -O0 tutorial/mpi_mm.c        -o tutorial/mpi_mm
+
+# Fortran MPI + OpenMP tutorial (1 target)
+mpifort -g -O0 -fopenmp tutorial/stencil_omp.f90 -o tutorial/stencil_omp
 ```
 
-See [Tutorials Walkthrough](Tutorials-Walkthrough.md) for line-by-line instructions on reproducing and inspecting each bug.
+See [Tutorials Walkthrough](Tutorials-Walkthrough) for line-by-line instructions on reproducing and inspecting each bug.
 
 > [!TIP]
 > Always pass `-g -O0` when compiling tutorial or solver debug binaries. Optimization flags (`-O2`, `-O3`) inline STL accessors, eliminate local variables, and reorder loops away from source line numbers.

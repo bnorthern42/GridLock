@@ -8,7 +8,7 @@ GridLock (`v0.12.0`) is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and
 
 ```text
 GridLock/
-├── meson.build                     # Build definition: gridlock, mpi_mm_bin, and 24 test suites
+├── meson.build                     # Build definition: gridlock, tutorial binaries, and 38 test suites
 ├── agent.md                        # Architectural invariants, Graphify workflow, and style rules
 ├── include/gridlock/               # Frozen C99 plugin ABI (plugin_api.h) and C++23 helpers
 ├── examples/plugins/               # Standalone out-of-tree native plugin examples (domain_mesh_probe)
@@ -17,7 +17,7 @@ GridLock/
 │   └── tomlplusplus.wrap           # Meson wrap fallback for toml++ 3.4.0
 ├── resources/                      # Qt .qrc bundles (icons, Nerd Font glyphs, base stylesheets)
 ├── scripts/                        # init_plugin.lua, packaging, UI capture, coverage, Wiki sync (see scripts/README.md)
-├── tutorial/                       # 8 primary C++ MPI showcase targets + 5 auxiliary C/C++ demos
+├── tutorial/                       # 14 bundled C, C++, and Fortran MPI/OpenMP tutorial targets
 ├── tests/                          # Modular QtTest suites (ui/, dap/, hpc/, core/) with README guides
 └── src/
     ├── main.cpp                    # CLI fast-path (--verify-plugin, --snapshot), Wayland/QPA setup, mode dispatch

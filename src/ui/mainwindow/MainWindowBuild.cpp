@@ -311,12 +311,16 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         return;
     }
 
+    const bool useOpenMp = gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(srcPath);
     gridlock::core::BuildCommandSpec spec;
     spec.buildSystem = gridlock::core::BuildToolKind::SingleFileMPI;
     spec.program = compiler;
-    spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0"), srcPath, QStringLiteral("-o"), binPath};
+    spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0")};
+    if (useOpenMp) spec.arguments << QStringLiteral("-fopenmp");
+    spec.arguments << srcPath << QStringLiteral("-o") << binPath;
     spec.workingDirectory = srcInfo.absolutePath();
-    spec.shellCommand = QStringLiteral("%1 -g -O0 \"%2\" -o \"%3\"").arg(compiler, srcPath, binPath);
+    spec.shellCommand = QStringLiteral("%1 -g -O0%2 \"%3\" -o \"%4\"")
+                            .arg(compiler, useOpenMp ? QStringLiteral(" -fopenmp") : QString(), srcPath, binPath);
 
     auto completed = std::make_shared<bool>(false);
     auto timedOut = std::make_shared<bool>(false);
