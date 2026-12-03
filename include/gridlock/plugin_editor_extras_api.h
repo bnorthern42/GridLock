@@ -1,7 +1,7 @@
 /*
- * plugin_editor_extras_api.h - GridLock Plugin ABI v2.0 Marks, Registers & Diagnostics (Milestone 2)
+ * plugin_editor_extras_api.h - GridLock Plugin ABI v2.0 Marks, Registers & Diagnostics
  *
- * Pure C99 ABI header: struct declarations exposed in v2.0; `marks_regs` and `diag` are NULL in Milestone 1.
+ * Pure C99 ABI header: cross-file marks, named registers, and namespaced plugin diagnostics.
  */
 
 #ifndef GRIDLOCK_PLUGIN_EDITOR_EXTRAS_API_H

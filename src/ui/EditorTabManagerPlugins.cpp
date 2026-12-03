@@ -33,6 +33,7 @@ void EditorTabManager::onSourceViewCreatedForPlugins(SourceCodeView* view) {
         view->setBufferId(bufId);
         (void)m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(
             GRIDLOCK_AUTOCMD_BUF_READ_POST, bufId, path, 1u, 0u, false);
+        view->reloadStyle();
     }
 }
 
@@ -170,6 +171,15 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
         this, [this](uint64_t bufferId) {
             for (SourceCodeView* sv : openViews()) {
                 if (!sv || sv->bufferId() != bufferId) continue;
+                sv->reloadStyle();
+            }
+        }));
+
+    m_pluginBridgeConns.append(connect(
+        bridge->diagnosticsStore(), &core::plugins::PluginDiagnosticsStore::diagnosticsChanged,
+        this, [this](uint64_t bufferId) {
+            for (SourceCodeView* sv : openViews()) {
+                if (!sv || (bufferId != 0u && sv->bufferId() != bufferId)) continue;
                 sv->reloadStyle();
             }
         }));

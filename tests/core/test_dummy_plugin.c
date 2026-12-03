@@ -42,6 +42,7 @@ typedef struct DummyV2State {
   gridlock_popup_id_t detail_popup_id;
   uint32_t extmark_ns;
   uint32_t extmark_id;
+  uint32_t diag_ns;
   int32_t inspect_ring_calls;
   int32_t deferred_ticks;
   int32_t hook_order[4];
@@ -167,6 +168,41 @@ static GridLockStatus GRIDLOCK_CALL dummy_rank_stopped_hook(
   return GRIDLOCK_OK;
 }
 
+static GridLockStatus GRIDLOCK_CALL dummy_lint_buf_read_hook(
+    void* plugin_ctx,
+    const gridlock_autocmd_event_t* event) {
+  DummyV2State* st = (DummyV2State*)plugin_ctx;
+  gridlock_mark_info_t minfo;
+  gridlock_diagnostic_item_t ditem;
+  char msg[160];
+  if (st == NULL || event == NULL || st->host == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (st->host->marks_regs != NULL && st->host->marks_regs->set_mark != NULL &&
+      st->host->marks_regs->get_mark != NULL) {
+    if (st->host->marks_regs->set_mark(st->host->host_ctx, 'M', event->buffer_id, 12u, 4u) == GRIDLOCK_OK) {
+      memset(&minfo, 0, sizeof(minfo));
+      minfo.struct_size = (uint32_t)sizeof(minfo);
+      if (st->host->marks_regs->get_mark(st->host->host_ctx, 'M', &minfo) == GRIDLOCK_OK &&
+          st->host->core != NULL) {
+        (void)snprintf(msg, sizeof(msg), "extras:mark_%c:line=%u:col=%u",
+                       minfo.mark_char, (unsigned)minfo.line, (unsigned)minfo.col);
+        (void)st->host->core->log_message(st->host->host_ctx, GRIDLOCK_LOG_INFO, msg);
+      }
+    }
+  }
+  if (st->host->diag != NULL && st->host->diag->set_diagnostics != NULL) {
+    memset(&ditem, 0, sizeof(ditem));
+    ditem.struct_size = (uint32_t)sizeof(ditem);
+    ditem.line = 8u;
+    ditem.col = 2u;
+    ditem.end_col = 20u;
+    ditem.severity = GRIDLOCK_DIAG_WARNING;
+    ditem.code_utf8 = "MPI001";
+    ditem.message_utf8 = "Unmatched MPI_Isend without MPI_Wait";
+    (void)st->host->diag->set_diagnostics(st->host->host_ctx, event->buffer_id, st->diag_ns, &ditem, 1u);
+  }
+  return GRIDLOCK_OK;
+}
+
 static GridLockStatus GRIDLOCK_CALL dummy_on_session_start(
     void* plugin_ctx,
     const gridlock_host_api_t* host,
@@ -217,6 +253,7 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
   gridlock_autocmd_desc_t ac_mode;
   gridlock_autocmd_desc_t ac_launch_pre;
   gridlock_autocmd_desc_t ac_rank_stop;
+  gridlock_autocmd_desc_t ac_lint_read;
   gridlock_type_visualizer_desc_t vis;
   gridlock_rank_badge_desc_t badge;
   gridlock_panel_desc_t panel;
@@ -228,7 +265,10 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
   const char* row1_cells[3];
   uint64_t hook_id = 0u;
   char dir_buf[256];
+  char reg_buf[128];
+  char reg_log[160];
   size_t dir_len = 0u;
+  size_t reg_len = 0u;
   bool trusted = false;
 
   if (host == NULL || out_desc == NULL) {
@@ -363,6 +403,29 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
   ac_rank_stop.callback = &dummy_rank_stopped_hook;
   ac_rank_stop.plugin_ctx = st;
   (void)host->autocmd->subscribe(host->host_ctx, &ac_rank_stop, &hook_id);
+
+  (void)host->buf->create_namespace(host->host_ctx, "dummy.mpi_lint", &st->diag_ns);
+  memset(&ac_lint_read, 0, sizeof(ac_lint_read));
+  ac_lint_read.struct_size = (uint32_t)sizeof(ac_lint_read);
+  ac_lint_read.event_kind = GRIDLOCK_AUTOCMD_BUF_READ_POST;
+  ac_lint_read.priority = 10;
+  ac_lint_read.pattern_utf8 = "*lint_target*";
+  ac_lint_read.group_utf8 = "dummy.lint_guard";
+  ac_lint_read.callback = &dummy_lint_buf_read_hook;
+  ac_lint_read.plugin_ctx = st;
+  (void)host->autocmd->subscribe(host->host_ctx, &ac_lint_read, &hook_id);
+
+  if (host->marks_regs != NULL && host->marks_regs->set_register != NULL &&
+      host->marks_regs->get_register != NULL) {
+    if (host->marks_regs->set_register(host->host_ctx, 'a',
+                                       "MPI_Allreduce(send, recv, n, MPI_DOUBLE, MPI_SUM, comm);") == GRIDLOCK_OK) {
+      memset(reg_buf, 0, sizeof(reg_buf));
+      if (host->marks_regs->get_register(host->host_ctx, 'a', reg_buf, sizeof(reg_buf), &reg_len) == GRIDLOCK_OK) {
+        (void)snprintf(reg_log, sizeof(reg_log), "extras:reg_a=%s", reg_buf);
+        (void)host->core->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, reg_log);
+      }
+    }
+  }
 
   if (host->dbg != NULL) {
     memset(&vis, 0, sizeof(vis));

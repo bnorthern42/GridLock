@@ -246,6 +246,8 @@ plugins_src_files = [
   'src/core/plugins/debugger/DebuggerExtensionRegistry.cpp',
   'src/core/plugins/ui_surfaces/PluginPanelModel.cpp',
   'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp',
+  'src/core/plugins/extras/MarksAndRegistersStore.cpp',
+  'src/core/plugins/extras/PluginDiagnosticsStore.cpp',
 ]
 
 plugins_moc_headers = [
@@ -261,6 +263,8 @@ plugins_moc_headers = [
   'src/core/plugins/debugger/DebuggerExtensionRegistry.hpp',
   'src/core/plugins/ui_surfaces/PluginPanelModel.hpp',
   'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp',
+  'src/core/plugins/extras/MarksAndRegistersStore.hpp',
+  'src/core/plugins/extras/PluginDiagnosticsStore.hpp',
 ]
 
 plugins_moc_files = qt6.compile_moc(

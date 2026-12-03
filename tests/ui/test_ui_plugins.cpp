@@ -44,6 +44,7 @@
 #include "../../src/ui/dialogs/preferences/PluginSettingsPage.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "../../src/ui/docks/BuildDiagnosticsDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
@@ -266,9 +267,62 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QVERIFY(popupBody != nullptr && popupBody->text().contains(QStringLiteral("0.12 ms RTT across ring")));
   QVERIFY(!popupFrame->grab().isNull());
 
-  // 6. Preferences -> Plugins page reflects v2.0 plugin, rejected v1.0 plugin, and untrusted workspace binary;
+  // 6. Marks, Registers & Custom Plugin Diagnostics (Milestone 2C):
+  //    Register 'a' populated by C99 .so; opening 14-line lint_target.cpp triggers mark 'M' at line 12
+  //    and diagnostic warning on line 8 painted in SourceCodeView + surfaced in BuildDiagnosticsDockWidget.
+  QVERIFY(pluginLogs.contains(QStringLiteral("extras:reg_a=MPI_Allreduce(send, recv, n, MPI_DOUBLE, MPI_SUM, comm);")));
+  const QString lintPath = plugWsDir.filePath(QStringLiteral("lint_target.cpp"));
+  {
+    QFile lf(lintPath);
+    QVERIFY(lf.open(QIODevice::WriteOnly | QIODevice::Text));
+    for (int i = 1; i <= 14; ++i) {
+      lf.write(QStringLiteral("int mpi_step_%1 = %1; // line %1\n").arg(i).toUtf8());
+    }
+  }
+  gridlock::ui::SourceCodeView* lintView = tabMgr->openFile(lintPath);
+  QVERIFY(lintView != nullptr);
+  QApplication::processEvents();
+
+  QVERIFY(pluginLogs.contains(QStringLiteral("extras:mark_M:line=12:col=4")));
+  const auto markOpt = bridge->marksRegsStore()->mark('M');
+  QVERIFY(markOpt.has_value());
+  QCOMPARE(markOpt->bufferId, lintView->bufferId());
+  QCOMPARE(markOpt->line, 12u);
+  QCOMPARE(markOpt->col, 4u);
+  const auto regAOpt = bridge->marksRegsStore()->registerValue('a');
+  QVERIFY(regAOpt.has_value());
+  QCOMPARE(*regAOpt, QStringLiteral("MPI_Allreduce(send, recv, n, MPI_DOUBLE, MPI_SUM, comm);"));
+
+  const auto line8Diags = lintView->pluginDiagnosticsForLine(8);
+  QCOMPARE(line8Diags.size(), 1);
+  QCOMPARE(line8Diags.first().code, QStringLiteral("MPI001"));
+  QCOMPARE(line8Diags.first().message, QStringLiteral("Unmatched MPI_Isend without MPI_Wait"));
+  bool foundWaveOnLine8 = false;
+  for (const auto& sel : lintView->extraSelections()) {
+    if (sel.format.underlineStyle() == QTextCharFormat::WaveUnderline &&
+        sel.cursor.blockNumber() == 7 &&
+        sel.format.toolTip().contains(QStringLiteral("Unmatched MPI_Isend"))) {
+      foundWaveOnLine8 = true;
+      break;
+    }
+  }
+  QVERIFY2(foundWaveOnLine8, "SourceCodeView must render WaveUnderline selection for plugin diagnostic on line 8");
+  QVERIFY(!lintView->grab().isNull());
+
+  auto* buildDock = mw.findChild<gridlock::ui::BuildDiagnosticsDockWidget*>();
+  QVERIFY(buildDock != nullptr);
+  bool foundInBuildDock = false;
+  for (const auto& d : buildDock->diagnostics()) {
+    if (d.line == 8 && d.message.contains(QStringLiteral("Unmatched MPI_Isend"))) {
+      foundInBuildDock = true;
+      break;
+    }
+  }
+  QVERIFY2(foundInBuildDock, "BuildDiagnosticsDockWidget must surface custom plugin diagnostic");
+
+  // 7. Preferences -> Plugins page reflects v2.0 plugin, rejected v1.0 plugin, and untrusted workspace binary;
   //    disabling the v2.0 plugin purges virtual buffers, commands, keymaps, autocmds, visualizers, rank badges,
-  //    declarative panels, status segments, and floating popups cleanly.
+  //    declarative panels, status segments, floating popups, marks, registers, and plugin diagnostics cleanly.
   {
     gridlock::ui::PreferencesDialog pd(&mw);
     auto* page = pd.findChild<gridlock::ui::PluginSettingsPage*>();
@@ -287,6 +341,17 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QVERIFY(mw.findChild<QTableView*>(QStringLiteral("pluginPanelWidget_mpi.collective_audit")) == nullptr);
   QVERIFY(mw.findChild<QToolButton*>(QStringLiteral("pluginStatusSegment_mpi.audit")) == nullptr);
   QVERIFY(mw.findChild<QFrame*>(QStringLiteral("pluginFloatingPopup_%1").arg(popId)) == nullptr);
+  QVERIFY(!bridge->marksRegsStore()->mark('M').has_value());
+  QVERIFY(!bridge->marksRegsStore()->registerValue('a').has_value());
+  QVERIFY(lintView->pluginDiagnosticsForLine(8).isEmpty());
+  bool residualPluginDiag = false;
+  for (const auto& d : buildDock->diagnostics()) {
+    if (d.message.contains(QStringLiteral("Unmatched MPI_Isend"))) {
+      residualPluginDiag = true;
+      break;
+    }
+  }
+  QVERIFY(!residualPluginDiag);
 }
 
 void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {

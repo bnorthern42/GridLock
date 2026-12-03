@@ -12,6 +12,8 @@
 #include "core_api/CoreApiSubSystem.hpp"
 #include "debugger/DebuggerExtensionRegistry.hpp"
 #include "debugger/TypeVisualizerBridge.hpp"
+#include "extras/MarksAndRegistersStore.hpp"
+#include "extras/PluginDiagnosticsStore.hpp"
 #include "gridlock/plugin_api.h"
 #include "keymaps/CommandRegistry.hpp"
 #include "keymaps/KeymapTrieEngine.hpp"
@@ -81,6 +83,12 @@ class PluginHostBridge : public QObject {
 
   DeclarativeUiRegistry* uiRegistry() noexcept { return &m_uiRegistry; }
   const DeclarativeUiRegistry* uiRegistry() const noexcept { return &m_uiRegistry; }
+
+  MarksAndRegistersStore* marksRegsStore() noexcept { return &m_marksRegsStore; }
+  const MarksAndRegistersStore* marksRegsStore() const noexcept { return &m_marksRegsStore; }
+
+  PluginDiagnosticsStore* diagnosticsStore() noexcept { return &m_diagnosticsStore; }
+  const PluginDiagnosticsStore* diagnosticsStore() const noexcept { return &m_diagnosticsStore; }
 
   void notifyPluginLoaded(uint32_t numericPluginId, const QString& pluginId);
   void notifyPluginUnloading(uint32_t numericPluginId, const QString& pluginId);
@@ -167,6 +175,8 @@ class PluginHostBridge : public QObject {
   TypeVisualizerBridge m_typeVisualizerBridge;
   DebuggerExtensionRegistry m_debuggerRegistry;
   DeclarativeUiRegistry m_uiRegistry;
+  MarksAndRegistersStore m_marksRegsStore;
+  PluginDiagnosticsStore m_diagnosticsStore;
   std::vector<IPluginSubsystem*> m_subsystems;
 
   PluginBindingContext m_defaultContext{};

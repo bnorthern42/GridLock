@@ -412,6 +412,25 @@ void SourceCodeView::highlightCurrentLine() {
                 addFullSel(QTextCursor(eb), hl);
             }
         }
+        const auto plugDiags = m_pluginBridge->diagnosticsStore()->diagnosticsForBuffer(m_bufferId);
+        for (const auto& pd : plugDiags) {
+            QTextBlock pBlock = document()->findBlockByNumber(std::max(0, static_cast<int>(pd.line) - 1));
+            if (!pBlock.isValid()) continue;
+            const QColor pCol = (pd.severity == GRIDLOCK_DIAG_ERROR) ? QColor(pal.errorHex)
+                                : (pd.severity == GRIDLOCK_DIAG_WARNING) ? QColor(pal.warningHex)
+                                : (pd.severity == GRIDLOCK_DIAG_INFO) ? QColor(pal.infoHex) : QColor(pal.mutedTextHex);
+            QTextEdit::ExtraSelection pSel;
+            pSel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+            pSel.format.setUnderlineColor(pCol);
+            pSel.format.setToolTip(pd.code.isEmpty() ? pd.message : QStringLiteral("[%1] %2").arg(pd.code, pd.message));
+            pSel.cursor = QTextCursor(pBlock);
+            const int maxC = std::max(0, pBlock.length() - 1);
+            const int sCol = std::clamp(static_cast<int>(pd.col), 0, maxC);
+            const int eCol = (pd.endCol > pd.col) ? std::min(static_cast<int>(pd.endCol), maxC) : maxC;
+            pSel.cursor.setPosition(pBlock.position() + sCol);
+            pSel.cursor.setPosition(pBlock.position() + std::max(sCol, eCol), QTextCursor::KeepAnchor);
+            selections.append(pSel);
+        }
     }
     for (const auto& diag : m_diagnostics) {
         QTextBlock dBlock = document()->findBlockByNumber(std::max(0, diag.line - 1)); if (!dBlock.isValid()) continue;
@@ -547,6 +566,13 @@ QVector<gridlock::core::plugins::ExtmarkRecord> SourceCodeView::extmarksInLineRa
         static_cast<uint32_t>(std::max(1, endLineOneBased)));
 }
 
+QVector<gridlock::core::plugins::PluginDiagnosticRecord> SourceCodeView::pluginDiagnosticsForLine(
+    int lineOneBased) const {
+    if (!m_pluginBridge || m_bufferId == 0u || lineOneBased <= 0) return {};
+    return m_pluginBridge->diagnosticsStore()->diagnosticsForBufferLine(
+        m_bufferId, static_cast<uint32_t>(lineOneBased));
+}
+
 void SourceCodeView::syncCursorAndSelectionToPluginStore() {
     if (!m_pluginBridge || m_bufferId == 0u || m_suppressPluginBufferSync) return;
     const QTextCursor cur = textCursor();
@@ -592,12 +618,17 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     int bottom = top + qRound(blockBoundingRect(block).height());
     const auto gutterThemePal = core::ThemeManager::activePalette();
     QHash<int, core::plugins::ExtmarkRecord> signByLine;
+    QHash<int, int32_t> diagSevByLine;
     if (m_pluginBridge && m_bufferId != 0u && block.isValid()) {
         const auto visExts = m_pluginBridge->bufferStore()->extmarksInRange(
             m_bufferId, static_cast<uint32_t>(blockNumber + 1),
             static_cast<uint32_t>(std::max(blockNumber + 1, blockCount())));
         for (const auto& ext : visExts) {
             if (!ext.signText.isEmpty()) signByLine.insert(static_cast<int>(ext.line), ext);
+        }
+        for (const auto& pd : m_pluginBridge->diagnosticsStore()->diagnosticsForBuffer(m_bufferId)) {
+            const int ln = static_cast<int>(pd.line);
+            diagSevByLine[ln] = std::max(diagSevByLine.value(ln, -1), pd.severity);
         }
     }
 
@@ -683,6 +714,13 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                             painter.setFont(sFont);
                             painter.setPen(resolveExtmarkTokenColor(sit->signHlToken, gutterThemePal));
                             painter.drawText(QRectF(1.0, top, iconLaneW, rowH), Qt::AlignCenter, sit->signText.left(2));
+                        } else if (const auto dit = diagSevByLine.constFind(lineOneBased); dit != diagSevByLine.constEnd()) {
+                            const QColor dc = (*dit == GRIDLOCK_DIAG_ERROR) ? QColor(gutterThemePal.errorHex)
+                                              : (*dit == GRIDLOCK_DIAG_WARNING) ? QColor(gutterThemePal.warningHex)
+                                              : QColor(gutterThemePal.infoHex);
+                            painter.setPen(Qt::NoPen);
+                            painter.setBrush(dc);
+                            painter.drawEllipse(QPointF(cx, cy), 3.2, 3.2);
                         }
                         break;
                 }

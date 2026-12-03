@@ -1,13 +1,14 @@
 # Editor Marks, Registers & Diagnostics Subsystem (`src/core/plugins/extras/`)
 
 ## 1. Purpose & C99 Sub-Table Mapping
-Milestone 2 scaffolding directory for `gridlock_marks_regs_api_t` and `gridlock_diag_api_t` (`include/gridlock/plugin_editor_extras_api.h`): buffer-local/global Vim-style marks (`a`-`z`, `A`-`Z`), named yank/macro registers, and custom plugin diagnostic namespaces. In Milestone 1, `gridlock_host_api_t::marks_regs` and `gridlock_host_api_t::diag` are initialized to `NULL`.
+Implements `gridlock_marks_regs_api_t` and `gridlock_diag_api_t` (`include/gridlock/plugin_editor_extras_api.h`), providing Vim/Emacs-style cross-file marks (`a`-`z`, `A`-`Z`, `0`-`9`), named registers (`a`-`z`, `A`-`Z`, `0`-`9`, `"`, `+`, `*`, `_`, `/`, `-`), and namespaced custom plugin diagnostics (`set_diagnostics`, `clear_diagnostics`).
 
 ## 2. Key Classes, Virtual Overrides & Containers
-Planned Milestone 2 `MarksRegistersSubSystem` and `DiagnosticsSubSystem` classes implementing `IPluginSubsystem` (`onPluginLoaded`, `onPluginUnloading`, `clearAll`).
+- `MarksAndRegistersStore`: Inherits from `QObject` and `IPluginSubsystem` (`onPluginUnloading`, `clearAll`), storing `PluginMarkRecord` and `RegisterEntry` records keyed by character with automatic buffer URI lookup via `BufferExtensionStore`.
+- `PluginDiagnosticsStore`: Inherits from `QObject` and `IPluginSubsystem` (`onPluginUnloading`, `clearAll`), storing sanitized `PluginDiagnosticRecord` vectors in a `std::map<BucketKey, DiagnosticBucket>` keyed by `(bufferId, nsId)`.
 
 ## 3. Thread-Affinity & Lifecycle Guarantees
-Milestone 2 implementations will guard mark, register, and diagnostic tables with mutexes and purge plugin-published diagnostic namespaces during `onPluginUnloading()`.
+Both stores guard internal containers with `std::mutex`, validate C99 `struct_size` fields and UTF-8 lengths defensively, and purge all plugin-owned marks, registers, and diagnostic namespaces automatically during `onPluginUnloading()` so disabling or unloading a plugin leaves zero dangling markers or diagnostics.
 
 ## 4. Integration Boundary
-Pure-C99 ABI types are declared in `include/gridlock/plugin_editor_extras_api.h`; runtime vtable wiring into `PluginHostBridge`, `SourceCodeView`, and `BuildDiagnosticsDockWidget` is scheduled for Milestone 2.
+Wired into `PluginHostBridge` (`gridlock_host_api_t::marks_regs` and `gridlock_host_api_t::diag`), `SourceCodeView` (theme-aware `WaveUnderline` squiggles, hover tooltips, and gutter severity dots via `ThemeManager::activePalette()`), `EditorTabManagerPlugins` (live editor repaints on `diagnosticsChanged`), and `BuildDiagnosticsDockWidget` via `MainWindowPluginSurfaces` (non-LSP static-analysis rows synchronized on `allDiagnosticsChanged`).

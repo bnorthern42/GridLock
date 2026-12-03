@@ -16,6 +16,8 @@
 #include "core/plugins/core_api/CoreApiSubSystem.hpp"
 #include "core/plugins/debugger/DebuggerExtensionRegistry.hpp"
 #include "core/plugins/debugger/TypeVisualizerBridge.hpp"
+#include "core/plugins/extras/MarksAndRegistersStore.hpp"
+#include "core/plugins/extras/PluginDiagnosticsStore.hpp"
 #include "core/plugins/keymaps/CommandRegistry.hpp"
 #include "core/plugins/keymaps/KeymapTrieEngine.hpp"
 #include "core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp"
@@ -62,7 +64,7 @@ class TestPluginAbi : public QObject {
     QCOMPARE(api.struct_size, static_cast<uint32_t>(sizeof(gridlock_host_api_t)));
     QCOMPARE(api.host_ctx, static_cast<void*>(&ctx));
 
-    // Milestone 1 & 2A active sub-tables must be populated with valid struct_size headers.
+    // All v2.0 C99 Host Vtable sub-tables are now populated with valid struct_size headers.
     QVERIFY(api.core != nullptr);
     QCOMPARE(api.core->struct_size, static_cast<uint32_t>(sizeof(gridlock_core_api_t)));
     QVERIFY(api.buf != nullptr);
@@ -75,10 +77,90 @@ class TestPluginAbi : public QObject {
     QCOMPARE(api.dbg->struct_size, static_cast<uint32_t>(sizeof(gridlock_dbg_api_t)));
     QVERIFY(api.ui != nullptr);
     QCOMPARE(api.ui->struct_size, static_cast<uint32_t>(sizeof(gridlock_ui_api_t)));
+    QVERIFY(api.marks_regs != nullptr);
+    QCOMPARE(api.marks_regs->struct_size, static_cast<uint32_t>(sizeof(gridlock_marks_regs_api_t)));
+    QVERIFY(api.diag != nullptr);
+    QCOMPARE(api.diag->struct_size, static_cast<uint32_t>(sizeof(gridlock_diag_api_t)));
+  }
 
-    // Milestone 2C sub-table pointers MUST remain NULL in Prompt 59B.
-    QVERIFY(api.marks_regs == nullptr);
-    QVERIFY(api.diag == nullptr);
+  void testMarksRegistersAndNamespacedDiagnostics() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 31u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.extras");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    // 1. Named register 'a' set/get + buffer-too-small probe + missing register + blackhole '_'.
+    const char* payload = "MPI_Allreduce(send, recv, n, MPI_DOUBLE, MPI_SUM, comm);";
+    QCOMPARE(api.marks_regs->set_register(api.host_ctx, 'a', payload), GRIDLOCK_OK);
+    char smallBuf[8]{};
+    size_t reqLen = 0u;
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, 'a', smallBuf, sizeof(smallBuf), &reqLen),
+             GRIDLOCK_ERR_BUFFER_TOO_SMALL);
+    QCOMPARE(reqLen, std::strlen(payload));
+    char regBuf[128]{};
+    size_t regLen = 0u;
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, 'a', regBuf, sizeof(regBuf), &regLen), GRIDLOCK_OK);
+    QCOMPARE(QString::fromUtf8(regBuf), QString::fromUtf8(payload));
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, 'z', regBuf, sizeof(regBuf), &regLen),
+             GRIDLOCK_ERR_NOT_FOUND);
+    QCOMPARE(api.marks_regs->set_register(api.host_ctx, '_', "discarded"), GRIDLOCK_OK);
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, '_', regBuf, sizeof(regBuf), &regLen), GRIDLOCK_OK);
+    QCOMPARE(regLen, static_cast<size_t>(0u));
+
+    // 2. Cross-file mark 'M' bound to an open buffer at line 12, col 4.
+    const uint64_t fileBufId =
+        bridge.bufferStore()->registerOrUpdateFileBuffer(QStringLiteral("/tmp/mpi_solver.cpp"),
+                                                         QStringLiteral("line1\nline2\n"));
+    QCOMPARE(api.marks_regs->set_mark(api.host_ctx, 'M', fileBufId, 12u, 4u), GRIDLOCK_OK);
+    gridlock_mark_info_t minfo{};
+    minfo.struct_size = sizeof(minfo);
+    QCOMPARE(api.marks_regs->get_mark(api.host_ctx, 'M', &minfo), GRIDLOCK_OK);
+    QCOMPARE(minfo.mark_char, 'M');
+    QCOMPARE(minfo.buffer_id, fileBufId);
+    QCOMPARE(minfo.line, 12u);
+    QCOMPARE(minfo.col, 4u);
+    QCOMPARE(QString::fromUtf8(minfo.file_or_uri_utf8), QStringLiteral("/tmp/mpi_solver.cpp"));
+
+    // 3. Namespaced plugin diagnostics (ns1 vs ns2) + clear_diagnostics + unload purge.
+    uint32_t ns1 = 0u, ns2 = 0u;
+    QCOMPARE(api.buf->create_namespace(api.host_ctx, "mpi.lint", &ns1), GRIDLOCK_OK);
+    QCOMPARE(api.buf->create_namespace(api.host_ctx, "omp.lint", &ns2), GRIDLOCK_OK);
+
+    gridlock_diagnostic_item_t d1{};
+    d1.struct_size = sizeof(d1);
+    d1.line = 8u;
+    d1.col = 2u;
+    d1.end_col = 20u;
+    d1.severity = GRIDLOCK_DIAG_WARNING;
+    d1.code_utf8 = "MPI001";
+    d1.message_utf8 = "Unmatched MPI_Isend without MPI_Wait";
+    QCOMPARE(api.diag->set_diagnostics(api.host_ctx, fileBufId, ns1, &d1, 1u), GRIDLOCK_OK);
+
+    gridlock_diagnostic_item_t d2{};
+    d2.struct_size = sizeof(d2);
+    d2.line = 10u;
+    d2.col = 0u;
+    d2.end_col = 12u;
+    d2.severity = GRIDLOCK_DIAG_ERROR;
+    d2.code_utf8 = "OMP002";
+    d2.message_utf8 = "Race on shared loop variable";
+    QCOMPARE(api.diag->set_diagnostics(api.host_ctx, fileBufId, ns2, &d2, 1u), GRIDLOCK_OK);
+
+    QCOMPARE(bridge.diagnosticsStore()->diagnosticsForBuffer(fileBufId).size(), 2);
+    QCOMPARE(api.diag->clear_diagnostics(api.host_ctx, fileBufId, ns1), GRIDLOCK_OK);
+    const auto rem = bridge.diagnosticsStore()->diagnosticsForBuffer(fileBufId);
+    QCOMPARE(rem.size(), 1);
+    QCOMPARE(rem.first().code, QStringLiteral("OMP002"));
+
+    // Unloading plugin purges remaining plugin-owned marks, registers, and diagnostics.
+    bridge.notifyPluginUnloading(ctx.numericPluginId, ctx.pluginId);
+    QVERIFY(bridge.diagnosticsStore()->diagnosticsForBuffer(fileBufId).isEmpty());
+    QCOMPARE(api.marks_regs->get_mark(api.host_ctx, 'M', &minfo), GRIDLOCK_ERR_NOT_FOUND);
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, 'a', regBuf, sizeof(regBuf), &regLen),
+             GRIDLOCK_ERR_NOT_FOUND);
   }
 
   void testDeclarativeUiPanelsPopupsStatusSegmentsAndPromptInput() {

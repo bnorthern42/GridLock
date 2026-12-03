@@ -30,6 +30,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../EditorTabManager.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 
 namespace gridlock::ui {
@@ -427,6 +428,32 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   for (uint64_t pid : uiReg->panelIds()) mountOrUpdatePanel(pid);
   for (uint64_t popId : uiReg->popupIds()) mountOrUpdatePopup(popId);
   for (const QString& sid : uiReg->statusSegmentIds()) mountOrUpdateStatusSegment(sid);
+
+  // Sync custom plugin diagnostics into BuildDiagnosticsDockWidget.
+  auto syncPluginDiagnosticsToDock = [this, bridge, bufStore]() {
+    if (m_isShuttingDown || m_isClosing || !m_buildDiagnosticsDock || !bridge || !bridge->diagnosticsStore()) return;
+    QVector<gridlock::core::CompilerDiagnostic> converted;
+    const auto raw = bridge->diagnosticsStore()->allDiagnostics();
+    converted.reserve(raw.size());
+    for (const auto& rec : raw) {
+      gridlock::core::CompilerDiagnostic cd;
+      cd.filePath = bufStore ? bufStore->uriForBuffer(rec.bufferId) : QString();
+      cd.line = static_cast<int>(rec.line);
+      cd.column = static_cast<int>(rec.col) + 1;
+      cd.severity = (rec.severity == GRIDLOCK_DIAG_ERROR) ? gridlock::core::DiagnosticSeverity::Error
+                    : (rec.severity == GRIDLOCK_DIAG_WARNING) ? gridlock::core::DiagnosticSeverity::Warning
+                    : gridlock::core::DiagnosticSeverity::Note;
+      cd.message = rec.code.isEmpty() ? rec.message : QStringLiteral("[%1] %2").arg(rec.code, rec.message);
+      converted.append(std::move(cd));
+    }
+    m_buildDiagnosticsDock->setPluginDiagnostics(converted);
+    updateBuildTabTitle();
+  };
+  if (bridge->diagnosticsStore()) {
+    connect(bridge->diagnosticsStore(), &gridlock::core::plugins::PluginDiagnosticsStore::allDiagnosticsChanged,
+            this, syncPluginDiagnosticsToDock);
+    syncPluginDiagnosticsToDock();
+  }
 }
 
 }  // namespace gridlock::ui

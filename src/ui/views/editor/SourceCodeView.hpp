@@ -31,6 +31,7 @@ class QTimer;
 namespace gridlock::core::plugins {
 class PluginHostBridge;
 struct ExtmarkRecord;
+struct PluginDiagnosticRecord;
 }  // namespace gridlock::core::plugins
 
 namespace gridlock::ui {
@@ -598,6 +599,8 @@ public:
     /** @brief Queries v2.0 extmarks attached to `[startLineOneBased, endLineOneBased]` on this buffer. */
     QVector<gridlock::core::plugins::ExtmarkRecord> extmarksInLineRange(int startLineOneBased,
                                                                         int endLineOneBased) const;
+    /** @brief Queries custom v2.0 plugin diagnostics published on 1-based @p lineOneBased of this buffer. */
+    QVector<gridlock::core::plugins::PluginDiagnosticRecord> pluginDiagnosticsForLine(int lineOneBased) const;
 
 signals:
     /** @brief Emitted to request running the target application. */
