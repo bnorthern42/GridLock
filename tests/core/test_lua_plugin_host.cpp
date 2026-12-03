@@ -653,6 +653,85 @@ class TestLuaPluginHost : public QObject {
     QCOMPARE(segText("mi_mem_hex"), QStringLiteral("efbeadde000000002a00000000000000"));
     mgr.unloadAll();
   }
+
+  void testDeferFnTimerDispatchRecursiveRescheduleAndUnloadCancel() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    auto restoreEnv = qScopeGuard([&]() {
+      if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+    });
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QByteArray initLua =
+        "local ticks = 0\n"
+        "local function step()\n"
+        "  ticks = ticks + 1\n"
+        "  gl.ui.set_status_segment('defer_ticks', tostring(ticks))\n"
+        "  if ticks < 3 then\n"
+        "    assert(gl.api.defer_fn(15, step))\n"
+        "  else\n"
+        "    assert(gl.core.defer_fn(500, function()\n"
+        "      gl.ui.set_status_segment('defer_after_unload', 'SHOULD_NOT_FIRE')\n"
+        "    end))\n"
+        "  end\n"
+        "end\n"
+        "assert(type(gl.api.defer_fn) == 'function', 'gl.api.defer_fn must be a function')\n"
+        "assert(type(gl.core.defer_fn) == 'function', 'gl.core.defer_fn must be a function')\n"
+        "assert(gl.api.defer_fn(15, step))\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+
+    auto* uiReg = mgr.hostBridge()->uiRegistry();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        uiReg->statusSegment(QStringLiteral("defer_ticks")).has_value() &&
+            uiReg->statusSegment(QStringLiteral("defer_ticks"))->text == QLatin1String("3"),
+        1500);
+
+    // Unload must cancel the pending 500ms timer cleanly without firing.
+    mgr.unloadAll();
+    QTest::qWait(60);
+    QVERIFY(!uiReg->statusSegment(QStringLiteral("defer_after_unload")).has_value());
+
+    // Playground script defer_fn dispatch + clean cancellation on playground unload.
+    QLibrary luaLib(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO));
+    QVERIFY(luaLib.load());
+    using EvalFn = GridLockStatus (*)(const gridlock_host_api_t*, const char*, const char*, char*, size_t);
+    using UnloadFn = void (*)();
+    auto evalFn = reinterpret_cast<EvalFn>(luaLib.resolve("gridlock_lua_playground_eval"));
+    auto unloadFn = reinterpret_cast<UnloadFn>(luaLib.resolve("gridlock_lua_playground_unload"));
+    QVERIFY(evalFn != nullptr && unloadFn != nullptr);
+    gridlock::core::plugins::PluginBindingContext pgCtx;
+    pgCtx.bridge = mgr.hostBridge();
+    pgCtx.numericPluginId = 0x706c6701u;
+    pgCtx.pluginId = QStringLiteral("org.gridlock.playground.lua");
+    pgCtx.workspaceTrusted = true;
+    gridlock_host_api_t pgApi = mgr.hostBridge()->makeHostApi(&pgCtx);
+    pgCtx.boundApi = &pgApi;
+    char errBuf[256]{};
+    const char* pgSrc =
+        "gl.api.defer_fn(15, function()\n"
+        "  gl.ui.set_status_segment('pg_defer_ok', 'FIRED')\n"
+        "  gl.api.defer_fn(400, function() gl.ui.set_status_segment('pg_defer_stale', 'NO') end)\n"
+        "end)\n";
+    QCOMPARE(evalFn(&pgApi, pgSrc, "defer_pg.lua", errBuf, sizeof(errBuf)), GRIDLOCK_OK);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        uiReg->statusSegment(QStringLiteral("pg_defer_ok")).has_value() &&
+            uiReg->statusSegment(QStringLiteral("pg_defer_ok"))->text == QLatin1String("FIRED"),
+        1000);
+    unloadFn();
+    mgr.hostBridge()->notifyPluginUnloading(pgCtx.numericPluginId, pgCtx.pluginId);
+    QTest::qWait(50);
+    QVERIFY(!uiReg->statusSegment(QStringLiteral("pg_defer_stale")).has_value());
+  }
 };
 
 QTEST_GUILESS_MAIN(TestLuaPluginHost)

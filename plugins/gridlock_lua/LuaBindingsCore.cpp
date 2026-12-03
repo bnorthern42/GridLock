@@ -233,9 +233,16 @@ int l_api_is_workspace_trusted(lua_State* L) {
 int l_api_defer(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt || !rt->host()->core || !rt->host()->core->defer_fn) return 0;
-  const auto delayMs = static_cast<uint32_t>(std::max<lua_Integer>(0, luaL_checkinteger(L, 1)));
-  luaL_checktype(L, 2, LUA_TFUNCTION);
-  LuaCallbackSlot* slot = rt->retainCallback(2);
+  uint32_t delayMs = 0u;
+  int fnIdx = 2;
+  if (lua_isfunction(L, 1)) {
+    fnIdx = 1;
+    delayMs = static_cast<uint32_t>(std::max<lua_Integer>(0, luaL_optinteger(L, 2, 0)));
+  } else {
+    delayMs = static_cast<uint32_t>(std::max<lua_Integer>(0, luaL_checkinteger(L, 1)));
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+  }
+  LuaCallbackSlot* slot = rt->retainCallback(fnIdx);
   const GridLockStatus st = rt->host()->core->defer_fn(rt->host()->host_ctx, delayMs, &trampolineDeferredFn, slot);
   if (st != GRIDLOCK_OK) rt->releaseCallbackSlot(slot);
   lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
@@ -686,12 +693,15 @@ void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx)
       {"workspace_root", &l_api_workspace_root},
       {"is_workspace_trusted", &l_api_is_workspace_trusted},
       {"defer", &l_api_defer},
+      {"defer_fn", &l_api_defer},
       {nullptr, nullptr},
   };
   lua_newtable(L);
   glLuaSetFuncs(L, kApiFuncs, 0);
   lua_pushstring(L, luaAbiVersionString());
   lua_setfield(L, -2, "abi_version");
+  lua_pushvalue(L, -1);
+  lua_setfield(L, glTableIdx, "core");
   lua_setfield(L, glTableIdx, "api");
 
   static constexpr luaL_Reg kBufFuncs[] = {
