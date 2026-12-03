@@ -1,0 +1,251 @@
+/**
+ * @file PluginPlaygroundSidebarWidget.cpp
+ * @brief Implementation of the opt-in Plugin Playground sidebar with starter Lua/C99 templates,
+ *        reload/unload controls, external file loader, and theme-styled execution log.
+ */
+
+#include "PluginPlaygroundSidebarWidget.hpp"
+
+#include "../../../core/managers/ThemeManager.hpp"
+#include "../../utils/FileDialogHelper.hpp"
+
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+namespace gridlock::ui {
+
+PluginPlaygroundSidebarWidget::PluginPlaygroundSidebarWidget(QWidget* parent) : QWidget(parent) {
+  setObjectName(QStringLiteral("PluginPlaygroundSidebar"));
+  seedTemplates();
+  setupUi();
+  reloadStyle();
+  connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+          this, [this](bool) { reloadStyle(); });
+}
+
+void PluginPlaygroundSidebarWidget::seedTemplates() {
+  m_templates = {
+      {
+          QStringLiteral("lua_stack_popup"),
+          QStringLiteral("Live Stack Memory Popup (Lua)"),
+          QStringLiteral("lua"),
+          QStringLiteral("playground://stack_popup.lua"),
+          QStringLiteral(
+              "-- Live Stack Memory Popup (Lua Playground)\n"
+              "-- Press Ctrl+Shift+R or right-click this tab -> Reload Playground Plugin.\n"
+              "local buf = gl.buf.open_buffer('gridlock://pg-stack-mem', 'Stack Memory Notes', { readonly = true, scratch = true })\n"
+              "gl.buf.set_lines(buf, 0, -1, {\n"
+              "  'Rank 0 Stack Snapshot',\n"
+              "  'RSP: 0x7fffffffd840 | Frame: solve_stencil()',\n"
+              "  'Halo buffer size: 4096 bytes',\n"
+              "})\n"
+              "gl.ui.open_popup({\n"
+              "  title = 'Stack Frame Summary',\n"
+              "  body = 'Frame 0: 4096 B active halo scratch',\n"
+              "  buffer_id = buf, line = 2, col = 0, width = 280, height = 78, border = true,\n"
+              "})\n"
+              "gl.api.log('info', 'Playground: Live Stack Memory Popup active')\n"),
+      },
+      {
+          QStringLiteral("lua_mpi_telemetry"),
+          QStringLiteral("MPI Rank Telemetry Panel (Lua)"),
+          QStringLiteral("lua"),
+          QStringLiteral("playground://mpi_telemetry.lua"),
+          QStringLiteral(
+              "-- MPI Rank Telemetry Panel (Lua Playground)\n"
+              "local panel = gl.ui.create_panel({\n"
+              "  key = 'pg.mpi_telemetry', title = 'PG MPI Telemetry', kind = 'table', dock = 'bottom',\n"
+              "  columns = { 'Rank', 'State', 'Reason' },\n"
+              "})\n"
+              "gl.ui.update_panel_rows(panel, {\n"
+              "  { id = 'r0', cells = { '0', 'STOPPED', 'breakpoint-hit' }, color = 'warning' },\n"
+              "  { id = 'r1', cells = { '1', 'RUNNING', 'active' }, color = 'success' },\n"
+              "})\n"
+              "gl.autocmd.create('RankStopped', {\n"
+              "  pattern = '*', priority = 10, group = 'pg.mpi',\n"
+              "  callback = function(ev)\n"
+              "    gl.ui.update_panel_rows(panel, {\n"
+              "      { id = 'live', cells = { tostring(ev.rank_id), 'STOPPED', tostring(ev.reason) }, color = 'warning' },\n"
+              "    })\n"
+              "  end,\n"
+              "})\n"
+              "gl.ui.set_status_segment('pg.mpi', 'PG MPI: Ready', { color = 'accent' })\n"),
+      },
+      {
+          QStringLiteral("lua_extmarks_chords"),
+          QStringLiteral("Extmarks & Chord Keymaps (Lua)"),
+          QStringLiteral("lua"),
+          QStringLiteral("playground://extmarks_chords.lua"),
+          QStringLiteral(
+              "-- Extmarks & Chord Keymaps (Lua Playground)\n"
+              "local buf = gl.buf.open_buffer('gridlock://pg-extmarks', 'PG Extmarks', { readonly = true, scratch = true })\n"
+              "gl.buf.set_lines(buf, 0, -1, { 'Line 1: Normal', 'Line 2: Annotated by Lua', 'Line 3: Ready' })\n"
+              "local ns = gl.buf.create_namespace('pg.extmarks')\n"
+              "gl.buf.set_extmark(buf, ns, {\n"
+              "  line = 2, col = 0, sign_text = 'PG', sign_hl = 'accent',\n"
+              "  virt_text = '[live playground extmark]', virt_text_hl = 'warning',\n"
+              "})\n"
+              "gl.keymap.register_command('pg.chord_ping', 'Playground: Chord Ping', function(args)\n"
+              "  gl.api.log('info', 'Playground chord fired: ' .. tostring(args))\n"
+              "end)\n"
+              "gl.keymap.set('global', 'C-c p p', 'pg.chord_ping', { args = 'emacs_chord' })\n"),
+      },
+      {
+          QStringLiteral("c99_sparse_viz"),
+          QStringLiteral("Custom SparseMatrix Visualizer (C99)"),
+          QStringLiteral("c"),
+          QStringLiteral("playground://sparse_matrix_viz.c"),
+          QStringLiteral(
+              "/* Custom SparseMatrix Visualizer (C99 v2.0 Playground) */\n"
+              "#include \"gridlock/plugin_api.h\"\n"
+              "#include <stdio.h>\n"
+              "#include <string.h>\n"
+              "\n"
+              "static GridLockStatus GRIDLOCK_CALL pg_fmt(\n"
+              "    void* ctx, const gridlock_host_api_t* host,\n"
+              "    const gridlock_visualizer_input_t* in, gridlock_visualizer_output_t* out) {\n"
+              "  (void)ctx; (void)host;\n"
+              "  if (!in || !out || !out->set_summary || !out->add_child) return GRIDLOCK_ERR_INVALID_ARG;\n"
+              "  (void)out->set_summary(out->writer_ctx, \"12 x 12, nnz=36 (playground)\");\n"
+              "  (void)out->add_child(out->writer_ctx, \"rows\", \"12\", \"int\");\n"
+              "  (void)out->add_child(out->writer_ctx, \"nnz\", \"36\", \"int\");\n"
+              "  return GRIDLOCK_OK;\n"
+              "}\n"
+              "\n"
+              "GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(\n"
+              "    const gridlock_host_api_t* host, gridlock_plugin_descriptor_t* desc) {\n"
+              "  gridlock_type_visualizer_desc_t vis;\n"
+              "  if (!host || !desc || !host->dbg) return GRIDLOCK_ERR_INVALID_ARG;\n"
+              "  memset(&vis, 0, sizeof(vis));\n"
+              "  vis.struct_size = (uint32_t)sizeof(vis);\n"
+              "  vis.visualizer_id_utf8 = \"pg.sparse_viz\";\n"
+              "  vis.type_regex_utf8 = \"SparseMatrix\";\n"
+              "  vis.priority = 30;\n"
+              "  vis.format_fn = &pg_fmt;\n"
+              "  (void)host->dbg->register_type_visualizer(host->host_ctx, &vis);\n"
+              "  desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+              "  desc->struct_size = (uint32_t)sizeof(*desc);\n"
+              "  desc->plugin_id_utf8 = \"org.gridlock.playground.c99\";\n"
+              "  desc->plugin_name_utf8 = \"Playground SparseMatrix Visualizer\";\n"
+              "  desc->plugin_version_utf8 = \"2.0.0\";\n"
+              "  return GRIDLOCK_OK;\n"
+              "}\n"),
+      },
+  };
+}
+
+void PluginPlaygroundSidebarWidget::setupUi() {
+  auto* root = new QVBoxLayout(this);
+  root->setContentsMargins(6, 6, 6, 6);
+  root->setSpacing(6);
+
+  auto* hdr = new QLabel(tr("Starter Templates"), this);
+  hdr->setObjectName(QStringLiteral("playgroundTemplatesHeader"));
+  root->addWidget(hdr);
+
+  m_templateList = new QListWidget(this);
+  m_templateList->setObjectName(QStringLiteral("playgroundTemplateList"));
+  m_templateList->setMaximumHeight(140);
+  for (const auto& t : m_templates) {
+    m_templateList->addItem(t.title);
+  }
+  if (m_templateList->count() > 0) m_templateList->setCurrentRow(0);
+  root->addWidget(m_templateList);
+
+  auto* row1 = new QHBoxLayout();
+  row1->setSpacing(4);
+  m_openBtn = new QPushButton(tr("Open in Editor"), this);
+  m_openBtn->setObjectName(QStringLiteral("playgroundOpenBtn"));
+  m_reloadBtn = new QPushButton(tr("Run / Reload"), this);
+  m_reloadBtn->setObjectName(QStringLiteral("playgroundReloadBtn"));
+  m_reloadBtn->setToolTip(tr("Reload active Playground buffer (Ctrl+Shift+R)"));
+  row1->addWidget(m_openBtn, 1);
+  row1->addWidget(m_reloadBtn, 1);
+  root->addLayout(row1);
+
+  auto* row2 = new QHBoxLayout();
+  row2->setSpacing(4);
+  m_unloadBtn = new QPushButton(tr("Unload"), this);
+  m_unloadBtn->setObjectName(QStringLiteral("playgroundUnloadBtn"));
+  m_loadExternalBtn = new QPushButton(tr("Load File..."), this);
+  m_loadExternalBtn->setObjectName(QStringLiteral("playgroundLoadFileBtn"));
+  row2->addWidget(m_unloadBtn, 1);
+  row2->addWidget(m_loadExternalBtn, 1);
+  root->addLayout(row2);
+
+  m_statusLabel = new QLabel(tr("Status: Idle (zero config writes)"), this);
+  m_statusLabel->setObjectName(QStringLiteral("playgroundStatusLabel"));
+  m_statusLabel->setWordWrap(true);
+  root->addWidget(m_statusLabel);
+
+  auto* logHdr = new QLabel(tr("Playground Execution Log"), this);
+  logHdr->setObjectName(QStringLiteral("playgroundLogHeader"));
+  root->addWidget(logHdr);
+
+  m_logView = new QPlainTextEdit(this);
+  m_logView->setObjectName(QStringLiteral("playgroundLogView"));
+  m_logView->setReadOnly(true);
+  root->addWidget(m_logView, 1);
+
+  connect(m_openBtn, &QPushButton::clicked, this, [this]() {
+    openTemplateByIndex(m_templateList ? m_templateList->currentRow() : 0);
+  });
+  connect(m_templateList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+    if (m_templateList && item) openTemplateByIndex(m_templateList->row(item));
+  });
+  connect(m_reloadBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::reloadActiveRequested);
+  connect(m_unloadBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::unloadActiveRequested);
+  connect(m_loadExternalBtn, &QPushButton::clicked, this, [this]() {
+    const QString path = QFileDialog::getOpenFileName(
+        this, tr("Open Lua or C99 Playground Plugin"), QString(),
+        tr("Plugin Scripts (*.lua *.c);;All Files (*)"));
+    if (!path.isEmpty()) emit loadExternalFileRequested(path);
+  });
+}
+
+bool PluginPlaygroundSidebarWidget::openTemplateByIndex(int index) {
+  if (index < 0 || index >= m_templates.size()) return false;
+  if (m_templateList) m_templateList->setCurrentRow(index);
+  const auto& t = m_templates.at(index);
+  emit openTemplateRequested(t.virtualUri, t.title, t.sourceCode);
+  return true;
+}
+
+QString PluginPlaygroundSidebarWidget::logText() const {
+  return m_logView ? m_logView->toPlainText() : QString();
+}
+
+void PluginPlaygroundSidebarWidget::appendLog(const QString& text, bool isError) {
+  if (!m_logView) return;
+  const QString prefix = isError ? QStringLiteral("[ERR] ") : QString();
+  m_logView->appendPlainText(prefix + text);
+}
+
+void PluginPlaygroundSidebarWidget::setActiveStatus(bool active, const QString& label) {
+  if (!m_statusLabel) return;
+  m_statusLabel->setText(active ? tr("Active: %1").arg(label) : tr("Status: Idle (zero config writes)"));
+}
+
+void PluginPlaygroundSidebarWidget::reloadStyle() {
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+  if (m_logView) m_logView->setFont(gridlock::core::ThemeManager::codeFont(8.5));
+  setStyleSheet(
+      QStringLiteral(
+          "QWidget#PluginPlaygroundSidebar { background: %1; color: %2; font-family: %5; font-size: 9pt; }"
+          "QListWidget#playgroundTemplateList { background: %3; color: %2; border: 1px solid %4; font-size: 8.5pt; }"
+          "QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 6px; font-size: 8.5pt; }"
+          "QPushButton:hover { background: %6; border-color: %7; }"
+          "QPlainTextEdit#playgroundLogView { background: %1; color: %2; border: 1px solid %4; font-family: %8; font-size: 8.5pt; }"
+          "QLabel#playgroundStatusLabel { color: %9; font-size: 8.5pt; }")
+          .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
+               uiStack, pal.hoverHex, pal.accentHex, codeStack, pal.mutedTextHex));
+}
+
+}  // namespace gridlock::ui

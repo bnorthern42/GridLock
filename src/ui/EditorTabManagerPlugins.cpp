@@ -193,4 +193,39 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
     }
 }
 
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+SourceCodeView* EditorTabManager::openPlaygroundBuffer(const QString& uri,
+                                                       const QString& title,
+                                                       const QString& initialContent) {
+    if (!m_primaryTabWidget || uri.isEmpty()) return nullptr;
+    for (SourceCodeView* sv : openViews()) {
+        if (sv && sv->currentFile() == uri) {
+            setCurrentWidget(sv);
+            return sv;
+        }
+    }
+    auto* view = new SourceCodeView(m_primaryTabWidget);
+    const QString cleanTitle = title.trimmed().isEmpty() ? uri : title.trimmed();
+    view->setProperty("absolutePath", uri);
+    view->setProperty("tabBaseTitle", cleanTitle);
+    view->setProperty("isPlaygroundTab", true);
+    view->setCurrentFile(uri);
+    view->setPlainText(initialContent);
+    view->setReadOnly(false);
+    if (view->document()) view->document()->setModified(false);
+    view->setActiveFocusRank(m_activeFocusRank);
+    wireEditorView(view);
+
+    const int idx = m_primaryTabWidget->addTab(view, cleanTitle);
+    m_primaryTabWidget->setTabToolTip(idx, uri);
+    m_openFiles[uri] = view;
+    if (m_primaryTabWidget->tabBar() && m_primaryTabWidget->tabBar()->isHidden()) {
+        m_primaryTabWidget->tabBar()->show();
+    }
+    setFocusedPaneInternal(SplitPane::Primary, false);
+    m_primaryTabWidget->setCurrentIndex(idx);
+    return view;
+}
+#endif
+
 }  // namespace gridlock::ui

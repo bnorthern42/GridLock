@@ -258,6 +258,11 @@ public:
     /** @brief Finds the primary or secondary `SourceCodeView` bound to `BufferExtensionStore` @p bufferId. */
     SourceCodeView* viewForBufferId(uint64_t bufferId) const;
 
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    /** @brief Opens or activates an editable syntax-highlighted Lua/C99 Playground buffer tab. */
+    SourceCodeView* openPlaygroundBuffer(const QString& uri, const QString& title, const QString& initialContent);
+#endif
+
     // QTabWidget-compatible forwarding API for callers managing primary tabs.
     int count() const { return m_primaryTabWidget ? m_primaryTabWidget->count() : 0; }
     QWidget* widget(int index) { return m_primaryTabWidget ? m_primaryTabWidget->widget(index) : nullptr; }
@@ -313,6 +318,13 @@ signals:
 
     /// Emitted when SafeFileLoader blocks a special/binary/oversized file or detects invalid UTF-8.
     void fileLoadWarning(const QString& filePath, const QString& message);
+
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    /// Emitted when the user triggers "Reload Playground Plugin" from a playground tab context menu.
+    void playgroundReloadRequested(SourceCodeView* view);
+    /// Emitted when the user triggers "Unload Playground Plugin" from a playground tab context menu.
+    void playgroundUnloadRequested(SourceCodeView* view);
+#endif
 
 protected:
     /** @brief Tracks focus transitions between primary and secondary split editors. */

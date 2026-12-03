@@ -1,0 +1,177 @@
+/**
+ * @file test_ui_plugin_playground.cpp
+ * @brief Substantive live UI & integration tests for the opt-in `-Dplugin_playground=true`
+ *        Plugin Playground: 4th `PLAYGROUND` sidebar tab, full-width Lua/C99 editor tabs with
+ *        right-click reload, zero `~/.config/gridlock` pollution, C99 compile-and-reload,
+ *        live Lua eval/unload, and error routing to `BuildDiagnosticsDockWidget`.
+ */
+
+#include <QAction>
+#include <QApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QMenu>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include "../../src/core/managers/ConfigManager.hpp"
+#include "../../src/core/plugins/PluginHostBridge.hpp"
+#include "../../src/core/plugins/loader/PluginManager.hpp"
+#include "../../src/core/plugins/playground/PluginPlaygroundRunner.hpp"
+#include "../../src/ui/EditorTabManager.hpp"
+#include "../../src/ui/docks/BuildDiagnosticsDockWidget.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
+#include "../../src/ui/views/editor/EditorSyntaxHighlighter.hpp"
+#include "../../src/ui/views/editor/SourceCodeView.hpp"
+#include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
+#include "../../src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.hpp"
+
+class TestPluginPlaygroundUi : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testSidebarTabContextMenuLiveReloadErrorRoutingAndCleanUnload() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+    qputenv("GRIDLOCK_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(isoCfgDir.path());
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      if (hadCfgEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevCfgEnv);
+      else qunsetenv("GRIDLOCK_CONFIG_DIR");
+    });
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+
+    // 1. Left sidebar exposes 4th `PLAYGROUND` tab alongside `FILES`, `SYMBOLS`, and `STRINGS`.
+    auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+    QVERIFY(explorer != nullptr);
+    auto* filesBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerFilesModeBtn"));
+    auto* symsBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerSymbolsModeBtn"));
+    auto* strsBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerStringsModeBtn"));
+    auto* pgBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerPlaygroundModeBtn"));
+    QVERIFY(filesBtn != nullptr && symsBtn != nullptr && strsBtn != nullptr);
+    QVERIFY2(pgBtn != nullptr && pgBtn->text() == QStringLiteral("PLAYGROUND"),
+             "Left sidebar must expose PLAYGROUND 4th tab when -Dplugin_playground=true");
+
+    pgBtn->click();
+    QApplication::processEvents();
+    auto* sidebar = explorer->findChild<gridlock::ui::PluginPlaygroundSidebarWidget*>();
+    QVERIFY2(sidebar != nullptr, "PluginPlaygroundSidebarWidget must mount inside ProjectExplorerWidget");
+    QVERIFY(sidebar->templateCount() >= 4);
+
+    // 2. Selecting a starter Lua template opens a full-width `.lua` editor tab with Lua syntax highlighting
+    //    and right-click tab context menu `"Reload Playground Plugin"`.
+    QVERIFY(sidebar->openTemplateByIndex(0));
+    QApplication::processEvents();
+    auto* tabMgr = mw.editorTabManager();
+    QVERIFY(tabMgr != nullptr);
+    auto* activeView = tabMgr->currentSourceCodeView();
+    QVERIFY(activeView != nullptr);
+    QVERIFY(activeView->currentFile().endsWith(QStringLiteral(".lua")));
+    QVERIFY(activeView->property("isPlaygroundTab").toBool());
+    QCOMPARE(gridlock::ui::EditorSyntaxHighlighter::detectLanguageForFile(activeView->currentFile()),
+             gridlock::ui::EditorSyntaxHighlighter::LanguageMode::Lua);
+
+    QMenu tabMenu;
+    tabMgr->populateTabBarContextMenu(&tabMenu, tabMgr->primaryTabWidget(), tabMgr->currentIndex());
+    auto* reloadAct = tabMenu.findChild<QAction*>(QStringLiteral("tabActionReloadPlaygroundPlugin"));
+    auto* unloadAct = tabMenu.findChild<QAction*>(QStringLiteral("tabActionUnloadPlaygroundPlugin"));
+    QVERIFY2(reloadAct != nullptr && reloadAct->text().contains(QStringLiteral("Reload Playground Plugin")),
+             "Playground tab context menu must expose 'Reload Playground Plugin'");
+    QVERIFY(unloadAct != nullptr);
+
+    auto* bridge = mw.pluginManager()->hostBridge();
+    QVERIFY(bridge != nullptr);
+    auto* buildDock = mw.findChild<gridlock::ui::BuildDiagnosticsDockWidget*>();
+    QVERIFY(buildDock != nullptr);
+
+#ifdef GRIDLOCK_PLAYGROUND_LUA_SO
+    // 3. Live Lua reload activates buffer/command in PluginHostBridge WITHOUT writing to config-dir/plugins/.
+    activeView->setPlainText(QStringLiteral(
+        "local b = gl.buf.open_buffer('gridlock://pg-live', 'PG Live', { readonly = true, scratch = true })\n"
+        "gl.buf.set_lines(b, 0, -1, { 'hello from live playground' })\n"
+        "gl.keymap.register_command('pg.hello', 'PG: Hello', function() gl.api.log('info', 'pg_ran') end)\n"));
+    reloadAct->trigger();
+    QApplication::processEvents();
+
+    QVERIFY2(bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://pg-live")) != GRIDLOCK_INVALID_BUF_ID,
+             "Reload Playground Plugin must execute Lua buffer live");
+    QVERIFY(!QFileInfo::exists(isoCfgDir.filePath(QStringLiteral("plugins"))));
+    QVERIFY(!QFileInfo::exists(isoCfgDir.filePath(QStringLiteral("init.lua"))));
+
+    // 4. Lua syntax error routes File | Line | Message into BuildDiagnosticsDockWidget & playground log.
+    activeView->setPlainText(QStringLiteral(
+        "local x = 1\n"
+        "local y = 2\n"
+        "function broken(\n"));
+    reloadAct->trigger();
+    QApplication::processEvents();
+
+    bool foundLuaDiag = false;
+    for (const auto& d : buildDock->diagnostics()) {
+      if (d.line >= 3 && d.severity == gridlock::core::DiagnosticSeverity::Error) {
+        foundLuaDiag = true;
+        break;
+      }
+    }
+    QVERIFY2(foundLuaDiag, "Lua syntax error in playground must route into BuildDiagnosticsDockWidget");
+    QVERIFY(!sidebar->logText().trimmed().isEmpty());
+
+    // 5. Unload sweeps all playground buffers/commands cleanly.
+    unloadAct->trigger();
+    QApplication::processEvents();
+    QCOMPARE(bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://pg-live")), GRIDLOCK_INVALID_BUF_ID);
+#endif
+
+    // 6. C99 template compile-and-reload + compiler error routing into BuildDiagnosticsDockWidget.
+    QVERIFY(sidebar->openTemplateByIndex(3));  // Custom SparseMatrix Visualizer (C99)
+    QApplication::processEvents();
+    auto* cView = tabMgr->currentSourceCodeView();
+    QVERIFY(cView != nullptr && cView->currentFile().endsWith(QStringLiteral(".c")));
+    QMenu cMenu;
+    tabMgr->populateTabBarContextMenu(&cMenu, tabMgr->primaryTabWidget(), tabMgr->currentIndex());
+    auto* cReloadAct = cMenu.findChild<QAction*>(QStringLiteral("tabActionReloadPlaygroundPlugin"));
+    auto* cUnloadAct = cMenu.findChild<QAction*>(QStringLiteral("tabActionUnloadPlaygroundPlugin"));
+    QVERIFY(cReloadAct != nullptr && cUnloadAct != nullptr);
+
+    cReloadAct->trigger();
+    QApplication::processEvents();
+    const auto fmt = bridge->typeVisualizerBridge()->evaluate(
+        0, QStringLiteral("M"), QStringLiteral("M"), QStringLiteral("SparseMatrix"),
+        QStringLiteral("{rows = 12, cols = 12, nnz = 36}"));
+    QVERIFY2(fmt.matched, "Compiled C99 playground plugin must register live type visualizer");
+    QVERIFY(fmt.summary.contains(QStringLiteral("12")));
+    QVERIFY(!QFileInfo::exists(isoCfgDir.filePath(QStringLiteral("plugins"))));
+
+    // Deliberate C99 compile error on line 2 routes into BuildDiagnosticsDockWidget!
+    cView->setPlainText(QStringLiteral(
+        "#include \"gridlock/plugin_api.h\"\n"
+        "int broken_syntax = ;\n"));
+    cReloadAct->trigger();
+    QApplication::processEvents();
+    bool foundC99Diag = false;
+    for (const auto& d : buildDock->diagnostics()) {
+      if (d.line == 2 && d.severity == gridlock::core::DiagnosticSeverity::Error) {
+        foundC99Diag = true;
+        break;
+      }
+    }
+    QVERIFY2(foundC99Diag, "C99 compile error in playground must route line 2 into BuildDiagnosticsDockWidget");
+
+    cUnloadAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(!bridge->typeVisualizerBridge()->evaluate(
+        0, QStringLiteral("M"), QStringLiteral("M"), QStringLiteral("SparseMatrix"),
+        QStringLiteral("{rows = 12, cols = 12, nnz = 36}")).matched);
+  }
+};
+
+QTEST_MAIN(TestPluginPlaygroundUi)
+#include "test_ui_plugin_playground.moc"

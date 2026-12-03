@@ -95,6 +95,9 @@ class LuaVmRuntime {
 
   bool initialize();
   bool reloadInitScripts();
+  bool evalPlaygroundScript(const std::string& source,
+                            const std::string& chunkName,
+                            std::string* outError = nullptr);
   void shutdown();
 
   lua_State* state() noexcept { return m_L; }
@@ -104,7 +107,7 @@ class LuaVmRuntime {
   std::string queryHostDir(GridLockStatus (GRIDLOCK_CALL *fn)(void*, char*, size_t, size_t*)) const;
   bool isWorkspaceTrusted() const;
 
-  bool runProtectedCall(int nargs, int nresults, const char* contextTag);
+  bool runProtectedCall(int nargs, int nresults, const char* contextTag, std::string* outError = nullptr);
   bool loadAndRunFile(const std::string& filePath, bool sandboxed);
 
   LuaCallbackSlot* retainCallback(int luaFnStackIdx, std::string extraId = {});

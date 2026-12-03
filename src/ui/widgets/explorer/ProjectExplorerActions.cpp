@@ -39,6 +39,10 @@ void ProjectExplorerWidget::setSymbolsMode(bool enabled) {
   if (m_filesModeBtn) m_filesModeBtn->setChecked(!enabled);
   if (m_symbolsModeBtn) m_symbolsModeBtn->setChecked(enabled);
   if (m_stringsModeBtn) m_stringsModeBtn->setChecked(false);
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+  if (m_playgroundModeBtn) m_playgroundModeBtn->setChecked(false);
+  if (m_explorerFilterEdit && m_explorerFilterEdit->parentWidget()) m_explorerFilterEdit->parentWidget()->setVisible(true);
+#endif
   if (m_explorerFilterEdit) {
     m_explorerFilterEdit->setPlaceholderText(
         enabled ? QStringLiteral("Filter symbols by name or address...")
@@ -59,11 +63,39 @@ void ProjectExplorerWidget::setStringsMode(bool enabled) {
   if (m_filesModeBtn) m_filesModeBtn->setChecked(false);
   if (m_symbolsModeBtn) m_symbolsModeBtn->setChecked(false);
   if (m_stringsModeBtn) m_stringsModeBtn->setChecked(true);
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+  if (m_playgroundModeBtn) m_playgroundModeBtn->setChecked(false);
+  if (m_explorerFilterEdit && m_explorerFilterEdit->parentWidget()) m_explorerFilterEdit->parentWidget()->setVisible(true);
+#endif
   if (m_explorerFilterEdit) {
     m_explorerFilterEdit->setPlaceholderText(tr("Filter strings, sections, or addresses..."));
   }
   applyExplorerFilter(m_explorerFilterEdit ? m_explorerFilterEdit->text() : QString());
 }
+
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+void ProjectExplorerWidget::attachPlaygroundTab(QWidget* playgroundWidget) {
+  if (!m_stack || !playgroundWidget) return;
+  if (m_playgroundPage) {
+    m_stack->removeWidget(m_playgroundPage);
+    m_playgroundPage->deleteLater();
+  }
+  m_playgroundPage = playgroundWidget;
+  m_stack->addWidget(m_playgroundPage);
+}
+
+void ProjectExplorerWidget::setPlaygroundMode(bool enabled) {
+  if (!enabled) { setSymbolsMode(false); return; }
+  if (m_stack && m_playgroundPage) m_stack->setCurrentWidget(m_playgroundPage);
+  if (m_filesModeBtn) m_filesModeBtn->setChecked(false);
+  if (m_symbolsModeBtn) m_symbolsModeBtn->setChecked(false);
+  if (m_stringsModeBtn) m_stringsModeBtn->setChecked(false);
+  if (m_playgroundModeBtn) m_playgroundModeBtn->setChecked(true);
+  if (m_explorerFilterEdit && m_explorerFilterEdit->parentWidget()) {
+    m_explorerFilterEdit->parentWidget()->setVisible(false);
+  }
+}
+#endif
 
 bool ProjectExplorerWidget::isStringsMode() const { return m_stack && m_stack->currentIndex() == 2; }
 

@@ -10,3 +10,5 @@ option('libdw', type: 'feature', value: 'auto',
        description: 'Enable optional elfutils libdw in-process DWARF 4/5 reader')
 option('lua', type: 'feature', value: 'auto',
        description: 'Optional LuaJIT / Lua 5.4 scripting bridge plugin')
+option('plugin_playground', type: 'boolean', value: false,
+       description: 'Include live Plugin Playground tab for on-the-fly Lua/C99 plugin testing')

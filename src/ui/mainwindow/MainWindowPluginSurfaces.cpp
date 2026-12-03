@@ -32,6 +32,14 @@
 #include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+#include <QFile>
+#include <QFileInfo>
+#include <QShortcut>
+#include "../../core/plugins/playground/PluginPlaygroundRunner.hpp"
+#include "../widgets/explorer/ProjectExplorerWidget.hpp"
+#include "../widgets/plugins/PluginPlaygroundSidebarWidget.hpp"
+#endif
 
 namespace gridlock::ui {
 
@@ -454,6 +462,91 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
             this, syncPluginDiagnosticsToDock);
     syncPluginDiagnosticsToDock();
   }
+
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+  if (m_projectExplorerWidget && m_editorTabManager && m_pluginManager) {
+    auto* runner = new gridlock::core::plugins::PluginPlaygroundRunner(m_pluginManager, this);
+    auto* sidebar = new PluginPlaygroundSidebarWidget(m_projectExplorerWidget);
+    m_projectExplorerWidget->attachPlaygroundTab(sidebar);
+
+    auto activePlaygroundView = [this]() -> SourceCodeView* {
+      if (!m_editorTabManager) return nullptr;
+      if (SourceCodeView* cur = m_editorTabManager->currentSourceCodeView();
+          cur && cur->property("isPlaygroundTab").toBool()) {
+        return cur;
+      }
+      for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+        if (sv && sv->property("isPlaygroundTab").toBool()) return sv;
+      }
+      return nullptr;
+    };
+
+    auto triggerReloadOnView = [runner, sidebar, activePlaygroundView](SourceCodeView* target) {
+      SourceCodeView* v = target ? target : activePlaygroundView();
+      if (!v) {
+        sidebar->appendLog(QStringLiteral("Open a Playground template or file first."), true);
+        return;
+      }
+      (void)runner->reloadBuffer(v->toPlainText(), v->currentFile());
+    };
+
+    connect(sidebar, &PluginPlaygroundSidebarWidget::openTemplateRequested, this,
+            [this](const QString& uri, const QString& title, const QString& code) {
+              if (m_editorTabManager) m_editorTabManager->openPlaygroundBuffer(uri, title, code);
+            });
+    connect(sidebar, &PluginPlaygroundSidebarWidget::loadExternalFileRequested, this,
+            [this, sidebar](const QString& filePath) {
+              QFile f(filePath);
+              if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                sidebar->appendLog(QStringLiteral("Unable to read %1").arg(filePath), true);
+                return;
+              }
+              const QString title = QFileInfo(filePath).fileName();
+              if (m_editorTabManager) {
+                m_editorTabManager->openPlaygroundBuffer(filePath, title, QString::fromUtf8(f.readAll()));
+              }
+            });
+    connect(sidebar, &PluginPlaygroundSidebarWidget::reloadActiveRequested, this,
+            [triggerReloadOnView]() { triggerReloadOnView(nullptr); });
+    connect(sidebar, &PluginPlaygroundSidebarWidget::unloadActiveRequested, runner,
+            &gridlock::core::plugins::PluginPlaygroundRunner::unloadActive);
+
+    connect(m_editorTabManager, &EditorTabManager::playgroundReloadRequested, this, triggerReloadOnView);
+    connect(m_editorTabManager, &EditorTabManager::playgroundUnloadRequested, runner,
+            [runner](SourceCodeView*) { runner->unloadActive(); });
+
+    connect(runner, &gridlock::core::plugins::PluginPlaygroundRunner::logMessage,
+            sidebar, &PluginPlaygroundSidebarWidget::appendLog);
+    connect(runner, &gridlock::core::plugins::PluginPlaygroundRunner::activePluginChanged,
+            sidebar, &PluginPlaygroundSidebarWidget::setActiveStatus);
+    connect(runner, &gridlock::core::plugins::PluginPlaygroundRunner::diagnosticsProduced, this,
+            [this](const QVector<gridlock::core::CompilerDiagnostic>& diags) {
+              if (m_isShuttingDown || m_isClosing || !m_buildDiagnosticsDock) return;
+              m_buildDiagnosticsDock->setPluginDiagnostics(diags);
+              updateBuildTabTitle();
+            });
+
+    if (m_buildDiagnosticsDock) {
+      connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this,
+              [this](const QString& filePath, int line, int col) {
+                if (!m_editorTabManager || !filePath.startsWith(QStringLiteral("playground://"))) return;
+                for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+                  if (sv && sv->currentFile() == filePath) {
+                    m_editorTabManager->setCurrentWidget(sv);
+                    sv->goToLine(std::max(1, line));
+                    (void)col;
+                    break;
+                  }
+                }
+              });
+    }
+
+    auto* reloadShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+R")), this);
+    reloadShortcut->setContext(Qt::WindowShortcut);
+    connect(reloadShortcut, &QShortcut::activated, this,
+            [triggerReloadOnView]() { triggerReloadOnView(nullptr); });
+  }
+#endif
 }
 
 }  // namespace gridlock::ui

@@ -107,11 +107,23 @@ if not lua_opt.disabled()
     error('Lua scripting bridge requested (-Dlua=enabled), but neither luajit nor lua-5.4/lua was found via pkg-config')
   endif
 endif
+have_plugin_playground = get_option('plugin_playground')
+if have_plugin_playground
+  playground_proj_args = [
+    '-DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1',
+    '-DGRIDLOCK_PLAYGROUND_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
+  ]
+  if have_lua
+    playground_proj_args += ['-DGRIDLOCK_PLAYGROUND_LUA_SO="' + meson.current_build_dir() + '/plugins/gridlock_lua/libgridlock_lua.so"']
+  endif
+  add_project_arguments(playground_proj_args, language: 'cpp')
+endif
 summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
   'Disassembly backend': have_capstone ? 'Capstone (x86_64/AArch64) + objdump fallback' : 'objdump fallback',
   'DWARF backend': have_libdw ? 'elfutils libdw (DWARF 4/5) + objdump/GDB fallback' : 'objdump/GDB fallback',
   'Lua plugin host': have_lua ? 'enabled (' + lua_provider_name + ', optional Tier-2 plugin)' : 'disabled',
+  'Plugin Playground': have_plugin_playground,
   'Qt6::Svg export': have_qt6_svg,
   'Qt6::Sql docsets': have_qt6_sql,
   'Qt6::Test suites': qt6_test_dep.found(),
@@ -278,7 +290,7 @@ plugins_src_files = [
   'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp',
   'src/core/plugins/extras/MarksAndRegistersStore.cpp',
   'src/core/plugins/extras/PluginDiagnosticsStore.cpp',
-]
+] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.cpp'] : [])
 
 plugins_moc_headers = [
   'src/core/plugins/PluginHostBridge.hpp',
@@ -295,7 +307,7 @@ plugins_moc_headers = [
   'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp',
   'src/core/plugins/extras/MarksAndRegistersStore.hpp',
   'src/core/plugins/extras/PluginDiagnosticsStore.hpp',
-]
+] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.hpp'] : [])
 
 plugins_moc_files = qt6.compile_moc(
   headers : plugins_moc_headers,
@@ -362,7 +374,7 @@ ui_src_files = [
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
   'src/ui/dialogs/tutorial/TutorialDialog.cpp',
-]
+] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp'] : [])
 
 ui_moc_headers = [
   'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp',
@@ -394,11 +406,12 @@ ui_moc_headers = [
   'src/ui/widgets/explorer/SpackManager.hpp',
   'src/core/managers/ThemeManager.hpp',
   'src/ui/dialogs/tutorial/TutorialDialog.hpp',
-]
+] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.hpp'] : [])
 
 ui_moc_files = qt6.compile_moc(
   headers : ui_moc_headers,
   dependencies : qt6_app_deps,
+  extra_args : have_plugin_playground ? ['-DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1'] : [],
 )
 
 gridlock_ui_lib = static_library('gridlock_ui',
@@ -796,6 +809,21 @@ if have_lua
   )
   test('lua_plugin_tests', gridlock_lua_plugin_tests,
     depends : [gridlock_lua_plugin],
+    env : ['QT_QPA_PLATFORM=offscreen'],
+  )
+endif
+
+if have_plugin_playground
+  gridlock_plugin_playground_tests = executable('gridlock_plugin_playground_tests',
+    ['tests/ui/test_ui_plugin_playground.cpp'],
+    qt6.compile_moc(sources : 'tests/ui/test_ui_plugin_playground.cpp', dependencies : qt6_dep),
+    compiled_resources,
+    dependencies : [gridlock_ui_dep, qt6_test_dep],
+    build_by_default : false,
+  )
+  playground_test_deps = have_lua ? [gridlock_lua_plugin] : []
+  test('plugin_playground_tests', gridlock_plugin_playground_tests,
+    depends : playground_test_deps,
     env : ['QT_QPA_PLATFORM=offscreen'],
   )
 endif

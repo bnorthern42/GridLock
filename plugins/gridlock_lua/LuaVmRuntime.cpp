@@ -130,7 +130,7 @@ void LuaVmRuntime::instructionTimeoutHook(lua_State* L, lua_Debug* /*ar*/) {
              kLuaInstructionBudget);
 }
 
-bool LuaVmRuntime::runProtectedCall(int nargs, int nresults, const char* contextTag) {
+bool LuaVmRuntime::runProtectedCall(int nargs, int nresults, const char* contextTag, std::string* outError) {
   if (!m_L) return false;
   m_timedOut = false;
   lua_sethook(m_L, &LuaVmRuntime::instructionTimeoutHook, LUA_MASKCOUNT, kLuaInstructionBudget);
@@ -138,8 +138,9 @@ bool LuaVmRuntime::runProtectedCall(int nargs, int nresults, const char* context
   lua_sethook(m_L, nullptr, 0, 0);
   if (status != 0) {
     const char* err = lua_tostring(m_L, -1);
-    std::string msg = std::string("[gridlock_lua] ") + (contextTag ? contextTag : "pcall") + ": " +
-                      (err ? err : "unknown Lua error");
+    const std::string rawErr = err ? std::string(err) : std::string("unknown Lua error");
+    if (outError) *outError = rawErr;
+    std::string msg = std::string("[gridlock_lua] ") + (contextTag ? contextTag : "pcall") + ": " + rawErr;
     lua_pop(m_L, 1);
     log(GRIDLOCK_LOG_ERROR, msg);
     return false;
@@ -384,6 +385,28 @@ GridLockStatus GRIDLOCK_CALL LuaVmRuntime::cbReloadInitCommand(void* pluginCtx,
 bool LuaVmRuntime::initialize() {
   registerReloadCommand();
   return reloadInitScripts();
+}
+
+bool LuaVmRuntime::evalPlaygroundScript(const std::string& source,
+                                        const std::string& chunkName,
+                                        std::string* outError) {
+  cleanupTrackedUserResources();
+  destroyVmState();
+  createVmState();
+  if (!m_L) {
+    if (outError) *outError = "Failed to initialize isolated Lua VM state";
+    return false;
+  }
+  const std::string tag = chunkName.empty() ? "@playground.lua" : ("@" + chunkName);
+  if (luaL_loadbuffer(m_L, source.data(), source.size(), tag.c_str()) != 0) {
+    const char* err = lua_tostring(m_L, -1);
+    const std::string rawErr = err ? std::string(err) : std::string("Lua syntax error");
+    if (outError) *outError = rawErr;
+    log(GRIDLOCK_LOG_ERROR, "[gridlock_lua] " + rawErr);
+    lua_pop(m_L, 1);
+    return false;
+  }
+  return runProtectedCall(0, 0, chunkName.empty() ? "playground.lua" : chunkName.c_str(), outError);
 }
 
 bool LuaVmRuntime::reloadInitScripts() {

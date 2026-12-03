@@ -566,6 +566,25 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     const int effectiveIdx = (tabIndex >= 0 && tabIndex < tabWidget->count()) ? tabIndex : tabWidget->currentIndex();
     const bool hasValidTab = (effectiveIdx >= 0 && effectiveIdx < tabWidget->count());
 
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    if (hasValidTab) {
+        if (auto* pgView = qobject_cast<SourceCodeView*>(tabWidget->widget(effectiveIdx));
+            pgView && pgView->property("isPlaygroundTab").toBool()) {
+            QAction* reloadPgAct = menu->addAction(
+                tr("Reload Playground Plugin (Ctrl+Shift+R)"), this, [this, pgView]() {
+                    emit playgroundReloadRequested(pgView);
+                });
+            reloadPgAct->setObjectName(QStringLiteral("tabActionReloadPlaygroundPlugin"));
+            QAction* unloadPgAct = menu->addAction(
+                tr("Unload Playground Plugin"), this, [this, pgView]() {
+                    emit playgroundUnloadRequested(pgView);
+                });
+            unloadPgAct->setObjectName(QStringLiteral("tabActionUnloadPlaygroundPlugin"));
+            menu->addSeparator();
+        }
+    }
+#endif
+
     QAction* moveAct = menu->addAction(tr("Move to Other Split"), this, [this, tabWidget, effectiveIdx]() {
         moveTabToOtherSplit(tabWidget, effectiveIdx);
     });

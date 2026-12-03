@@ -207,6 +207,13 @@ public:
     /** @brief Returns true when hidden dotfiles and dot-directories are visible in the FILES tree. */
     bool showHiddenFiles() const noexcept { return m_showHiddenFiles; }
 
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    /** @brief Mounts the opt-in Plugin Playground widget as the 4th left-sidebar tab (`PLAYGROUND`). */
+    void attachPlaygroundTab(QWidget* playgroundWidget);
+    /** @brief Switches the left sidebar to the opt-in `PLAYGROUND` tab. */
+    void setPlaygroundMode(bool enabled);
+#endif
+
 signals:
     /**
      * @brief Emitted when a file is double-clicked in the tree view.
@@ -291,6 +298,10 @@ private:
     QPushButton* m_filesModeBtn = nullptr;
     QPushButton* m_symbolsModeBtn = nullptr;
     QPushButton* m_stringsModeBtn = nullptr;
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    QPushButton* m_playgroundModeBtn = nullptr;
+    QWidget* m_playgroundPage = nullptr;
+#endif
     QLineEdit* m_explorerFilterEdit = nullptr;
     QStackedWidget* m_stack = nullptr;
     QTableWidget* m_symbolsTable = nullptr;
