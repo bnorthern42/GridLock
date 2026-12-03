@@ -10,10 +10,14 @@
 
 #include "ConfigManager.hpp"
 #include "ConfigTomlState.hpp"
+#include "../utils/SafeFileLoader.hpp"
 
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <sstream>
+
+#include <QDebug>
 
 #include <QDir>
 #include <QFile>
@@ -70,10 +74,25 @@ void ConfigManager::loadConfig() {
     }
   }
 
+  utils::SafeFileLoadOptions cfgOpts;
+  cfgOpts.maxBytes = 4LL * 1024 * 1024;
+  cfgOpts.allowBinary = false;
+  cfgOpts.allowInvalidUtf8 = false;
+  const auto loaded = utils::SafeFileLoader::inspectAndRead(m_globalConfigPath, cfgOpts);
+  if (!loaded.isOk()) {
+    qWarning() << "[ConfigManager] Falling back to default config.toml:" << loaded.errorMessage;
+    m_tomlState->config = toml::table();
+    return;
+  }
+  if (loaded.rawBytes.trimmed().isEmpty()) {
+    m_tomlState->config = toml::table();
+    return;
+  }
   try {
-    m_tomlState->config = toml::parse_file(m_globalConfigPath.toStdString());
-  } catch (const toml::parse_error& err) {
-    std::cerr << "Parsing failed:\n" << err << "\n";
+    m_tomlState->config = toml::parse(std::string_view(loaded.rawBytes.constData(),
+                                                       static_cast<size_t>(loaded.rawBytes.size())));
+  } catch (const std::exception& err) {
+    qWarning() << "[ConfigManager] Corrupt config.toml; falling back to defaults:" << err.what();
     m_tomlState->config = toml::table();
   }
 }

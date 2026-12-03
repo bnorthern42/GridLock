@@ -9,6 +9,7 @@
 
 #include "MainWindow.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
+#include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <memory>
 
@@ -485,6 +486,10 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         settings.sync();
     }
     // Synchronously disconnect and reap active debug/MPI sessions and embedded terminal PTY before dock teardown.
+    if (interactive) {
+        gridlock::core::utils::BufferRecoveryJournal journal;
+        journal.markCleanShutdown();
+    }
     shutdownActiveSessionSync();
     if (m_terminalDock) m_terminalDock->shutdownTerminalSession();
     if (m_editorTabManager) QObject::disconnect(m_editorTabManager, nullptr, this, nullptr);

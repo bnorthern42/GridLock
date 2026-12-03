@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -241,7 +242,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 restoreGeometry(settings.value(QStringLiteral("MainWindow/Geometry_v9")).toByteArray());
             }
             if (hasSavedState) {
-                hasRestoredStateV9 = restoreState(settings.value(QStringLiteral("MainWindow/State_v9")).toByteArray());
+                const QByteArray rawState = settings.value(QStringLiteral("MainWindow/State_v9")).toByteArray();
+                hasRestoredStateV9 = gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(rawState) &&
+                                     restoreState(rawState);
                 restoredPerspective = settings.value(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source")).toString();
                 m_disassemblySplitPinned = settings.value(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), false).toBool();
                 const int savedDisOri = settings.value(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), 0).toInt();
@@ -254,7 +257,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             for (auto* splitter : findChildren<QSplitter*>()) {
                 if (!splitter->objectName().isEmpty()) {
                     const QByteArray st = settings.value(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName()).toByteArray();
-                    if (!st.isEmpty() && splitter->restoreState(st)) {
+                    if (gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(st) &&
+                        splitter->restoreState(st)) {
                         hasRestoredStateV9 = true;
                     }
                 }

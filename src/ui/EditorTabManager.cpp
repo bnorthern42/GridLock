@@ -185,8 +185,10 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
             }
         }
     };
-    connect(view, &SourceCodeView::modificationStateChanged, this, [this, view](bool) {
+    connect(view, &SourceCodeView::modificationStateChanged, this, [this, view](bool modified) {
         updateTabTitleForView(view);
+        if (modified) scheduleRecoverySnapshot(view);
+        else clearRecoverySnapshotForView(view);
     });
     connect(view, &SourceCodeView::toggleBreakpointRequested, this, &EditorTabManager::toggleBreakpointRequested);
     connect(view, &SourceCodeView::breakpointToggled, this,
@@ -486,7 +488,8 @@ void EditorTabManager::closePaneTabUnchecked(QTabWidget* tabWidget, int index) {
     if (!path.isEmpty() && m_openPreviewTabs.value(path) == w) {
         m_openPreviewTabs.remove(path);
     }
-    if (qobject_cast<SourceCodeView*>(w) && !path.isEmpty() && viewsForFile(path).isEmpty()) {
+    if (auto* sv = qobject_cast<SourceCodeView*>(w); sv && !path.isEmpty() && viewsForFile(path).isEmpty()) {
+        clearRecoverySnapshotForView(sv);
         gridlock::core::ClangdLspClient::instance().closeDocument(path);
     }
     w->deleteLater();
@@ -585,6 +588,7 @@ bool EditorTabManager::savePaneTab(QTabWidget* tabWidget, int index) {
         view->setProperty("allowLossyUtf8Save", true);
     }
     if (!view->saveToFile()) return false;
+    clearRecoverySnapshotForView(view);
     updateTabTitleForView(view);
     return true;
 }

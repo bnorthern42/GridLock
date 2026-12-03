@@ -10,11 +10,14 @@
 
 #include "ConfigManager.hpp"
 #include "ConfigTomlState.hpp"
+#include "../utils/SafeFileLoader.hpp"
 
+#include <exception>
 #include <fstream>
 #include <string>
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -34,10 +37,25 @@ QString normalizeRecentPath(const QString& raw) {
 
 bool loadTomlForUpdate(const QString& filePath, toml::table& outTbl) {
   if (!QFileInfo::exists(filePath)) return true;
-  try {
-    outTbl = toml::parse_file(filePath.toStdString());
+  utils::SafeFileLoadOptions opts;
+  opts.maxBytes = 4LL * 1024 * 1024;
+  opts.allowBinary = false;
+  opts.allowInvalidUtf8 = false;
+  const auto loaded = utils::SafeFileLoader::inspectAndRead(filePath, opts);
+  if (!loaded.isOk()) {
+    qWarning() << "[ConfigManager] Unreadable workspace TOML:" << filePath << loaded.errorMessage;
+    return false;
+  }
+  if (loaded.rawBytes.trimmed().isEmpty()) {
+    outTbl = toml::table();
     return true;
-  } catch (...) {
+  }
+  try {
+    outTbl = toml::parse(std::string_view(loaded.rawBytes.constData(),
+                                          static_cast<size_t>(loaded.rawBytes.size())));
+    return true;
+  } catch (const std::exception& err) {
+    qWarning() << "[ConfigManager] Corrupt workspace TOML:" << filePath << err.what();
     const QString bakPath = filePath + QStringLiteral(".bak");
     if (!QFileInfo::exists(bakPath)) {
       QFile::copy(filePath, bakPath);

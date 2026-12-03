@@ -12,12 +12,16 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QMenu>
+#include <QStandardPaths>
 #include <QStyle>
 #include <QTabBar>
+#include <QTimer>
 
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ThemeManager.hpp"
+#include "../core/utils/BufferRecoveryJournal.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
 #include "views/editor/EditorBreadcrumbBar.hpp"
 #include "views/editor/SourceCodeView.hpp"
@@ -621,6 +625,41 @@ void EditorTabManager::syncFilesFromDisk(const QStringList& filePaths) {
             updateTabTitleForView(sv);
         }
     }
+}
+
+void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
+    if (!view || !view->document() || !view->document()->isModified()) return;
+    if (QGuiApplication::platformName() == QStringLiteral("offscreen") &&
+        !QStandardPaths::isTestModeEnabled()) {
+        return;
+    }
+    const QString path = view->property("absolutePath").toString();
+    if (path.isEmpty()) return;
+    QPointer<SourceCodeView> guarded(view);
+    QTimer::singleShot(800, this, [guarded, path]() {
+        if (!guarded || !guarded->document() || !guarded->document()->isModified()) return;
+        core::utils::BufferRecoveryEntry entry;
+        entry.workspaceRoot = core::ConfigManager::instance().workspacePath();
+        entry.originalPath = path;
+        entry.utf8Content = guarded->toPlainText();
+        const QTextCursor cur = guarded->textCursor();
+        entry.cursorLine = cur.blockNumber() + 1;
+        entry.cursorColumn = cur.positionInBlock();
+        core::utils::BufferRecoveryJournal journal;
+        (void)journal.recordSnapshot(entry);
+    });
+}
+
+void EditorTabManager::clearRecoverySnapshotForView(const SourceCodeView* view) {
+    if (!view) return;
+    if (QGuiApplication::platformName() == QStringLiteral("offscreen") &&
+        !QStandardPaths::isTestModeEnabled()) {
+        return;
+    }
+    const QString path = view->property("absolutePath").toString();
+    if (path.isEmpty()) return;
+    core::utils::BufferRecoveryJournal journal;
+    (void)journal.clearSnapshot(core::ConfigManager::instance().workspacePath(), path);
 }
 
 }  // namespace gridlock::ui

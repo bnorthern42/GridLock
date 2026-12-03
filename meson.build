@@ -128,6 +128,7 @@ core_src_files = [
   'src/core/managers/DocsetManagerIndex.cpp',
   'src/core/utils/CliParser.cpp',
   'src/core/utils/SafeFileLoader.cpp',
+  'src/core/utils/BufferRecoveryJournal.cpp',
   'src/core/binary/CapstoneDecoder.cpp',
   'src/core/binary/ElfBinaryInspector.cpp',
   'src/core/binary/ElfBinaryParser.cpp',
@@ -720,6 +721,11 @@ gridlock_fs_resilience_tests = executable('gridlock_fs_resilience_tests', ['test
   qt6.compile_moc(sources : 'tests/core/test_filesystem_resilience.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('filesystem_resilience_tests', gridlock_fs_resilience_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_state_recovery_tests = executable('gridlock_state_recovery_tests', ['tests/core/test_state_recovery.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_state_recovery.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+test('state_recovery_tests', gridlock_state_recovery_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)

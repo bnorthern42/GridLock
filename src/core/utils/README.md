@@ -9,6 +9,8 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
   - Exposes `shouldEnableOffscreenPlatform()` prior to `QApplication` initialization (`tests/core/test_cliparser.cpp`).
 - `SafeFileLoader.hpp`, `SafeFileLoader.cpp`:
   - Non-blocking, TOCTOU-hardened POSIX file inspection (`lstat`/`stat`/`fstat` regular-file verification rejecting FIFOs, `/dev/zero`, sockets, and circular/broken symlinks before opening), configurable text-buffer ceiling (default `32 MiB`), NUL-byte binary detection, strict stateless UTF-8 decoding (`hasInvalidUtf8` / `hasBom`), and atomic `QSaveFile` checked writes refusing silent lossy `U+FFFD` overwrites (`tests/core/test_filesystem_resilience.cpp`).
+- `BufferRecoveryJournal.hpp`, `BufferRecoveryJournal.cpp`:
+  - Atomic `0600` per-buffer unsaved-edit crash-recovery journal under `AppLocalDataLocation/recovery/` keyed by SHA-256 of workspace + canonical path, clean/unclean session markers, plus defensive `State_v9` Qt layout blob validation and `compile_commands.json` parsing (`tests/core/test_state_recovery.cpp`).
 - `SearchEverywhereEngine.hpp`, `SearchEverywhereEngine.cpp`:
   - Defines `SearchScope`, `IndexedSymbol`, `TextSearchHit`, and `IndexedFile`.
   - Implements deterministic CamelCase, `snake_case`, and path-segment fuzzy scoring.

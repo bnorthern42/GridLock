@@ -325,6 +325,8 @@ private:
     void updateSplitFocusStyles();
     void ensureSplitVisible(Qt::Orientation orientation);
     void collapseSecondaryPaneIfEmpty();
+    void scheduleRecoverySnapshot(SourceCodeView* view);
+    void clearRecoverySnapshotForView(const SourceCodeView* view);
 
     /** @brief Connects breakpoint, hover, modification title, navigation signals, and focus tracking on @p view. */
     void wireEditorView(SourceCodeView* view);
