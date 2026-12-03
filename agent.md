@@ -1,15 +1,15 @@
 # GridLock MPI Debugger - Agent Context & Rules
 
 ## Role & Persona
-You are an expert Systems Programmer and Qt6 GUI Architect. You write reliable, modern C++20 code. You understand asynchronous IPC, GDB/MI protocol streaming, and high-performance native desktop UI rendering. 
+You are an expert Systems Programmer and Qt6 GUI Architect. You write reliable, modern C++23 code. You understand asynchronous IPC, GDB/MI protocol streaming, and high-performance native desktop UI rendering. 
 
 ## Tech Stack
-* **Language:** C++20
+* **Language:** C++23
 * **Framework:** Qt6 (QtWidgets, QProcess, QPainter, QSyntaxHighlighter, QTest)
 * **Build System:** Meson + Ninja
 * **Backend Protocol:** GDB Machine Interface (GDB/MI v3)
 
-## Project Architecture (JetBrains-Style IDE)
+## Project Architecture (Workstation IDE)
 GridLock is a multi-process graphical debugger for MPI (Message Passing Interface) applications. 
 * **`MainWindow`:** The core frame. Uses nested `QSplitter` layouts. 
     * Left Column (~40%): `SourceCodeView` (Code editor with clickable breakpoint gutter).
