@@ -547,6 +547,7 @@ private:
     void pushBuildDiagnosticsToEditors(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics);
     void initializePluginSubsystem();
     void initializeDeclarativePluginSurfaces(gridlock::core::plugins::PluginHostBridge* bridge);
+    bool populatePluginCommandSubmenus(QMenu* rootMenu);
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();

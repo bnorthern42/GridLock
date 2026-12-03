@@ -51,7 +51,10 @@ void EditorTabManager::materializeVirtualBufferTab(uint64_t bufferId,
         existing->applyPluginBufferText(text);
         existing->setReadOnly(readOnly);
         updateTabTitleForView(existing);
-        if (focusTab) setCurrentWidget(existing);
+        if (focusTab) {
+            setCurrentWidget(existing);
+            existing->setFocus();
+        }
         return;
     }
 
@@ -75,7 +78,8 @@ void EditorTabManager::materializeVirtualBufferTab(uint64_t bufferId,
     }
     if (focusTab) {
         setFocusedPaneInternal(SplitPane::Primary, false);
-        m_primaryTabWidget->setCurrentIndex(idx);
+        setCurrentWidget(view);
+        view->setFocus();
     }
 }
 

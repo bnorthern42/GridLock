@@ -53,6 +53,7 @@ GridLockStatus CommandRegistry::registerCommand(uint32_t ownerPluginId,
                     ? QString::fromUtf8(desc->title_utf8).trimmed()
                     : cmdId;
   entry.description = desc->description_utf8 ? QString::fromUtf8(desc->description_utf8).trimmed() : QString();
+  entry.hiddenFromMenu = cmdId.startsWith(QStringLiteral("lua.keymap_fn_"));
   entry.callback = desc->callback;
   entry.pluginCtx = desc->plugin_ctx;
 
@@ -123,6 +124,28 @@ bool CommandRegistry::hasCommand(const QString& commandId) const {
     if (c.commandId == commandId) return true;
   }
   return false;
+}
+
+void CommandRegistry::updatePluginIdentity(uint32_t numericPluginId,
+                                           const QString& pluginIdStr,
+                                           const QString& pluginDisplayName) {
+  if (numericPluginId == 0u) return;
+  bool changed = false;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (auto& c : m_commands) {
+      if (c.ownerPluginId != numericPluginId) continue;
+      if (!pluginIdStr.isEmpty() && c.pluginIdStr != pluginIdStr) {
+        c.pluginIdStr = pluginIdStr;
+        changed = true;
+      }
+      if (!pluginDisplayName.isEmpty() && c.pluginDisplayName != pluginDisplayName) {
+        c.pluginDisplayName = pluginDisplayName;
+        changed = true;
+      }
+    }
+  }
+  if (changed) emit commandsChanged();
 }
 
 }  // namespace gridlock::core::plugins

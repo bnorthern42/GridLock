@@ -25,12 +25,16 @@ namespace gridlock::core::plugins {
 struct RegisteredPluginCommand {
   uint32_t ownerPluginId = 0u;
   QString pluginIdStr;
+  QString pluginDisplayName;
   QString commandId;
   QString title;
   QString description;
+  bool hiddenFromMenu = false;
   gridlock_command_fn_t callback = nullptr;
   void* pluginCtx = nullptr;
 };
+
+using PluginCommandEntry = RegisteredPluginCommand;
 
 /**
  * @class CommandRegistry
@@ -51,6 +55,12 @@ class CommandRegistry : public QObject, public IPluginSubsystem {
                                  const gridlock_command_desc_t* desc);
   GridLockStatus unregisterCommand(uint32_t ownerPluginId, const QString& commandId);
   GridLockStatus invokeCommand(const QString& commandId, const QString& args = QString());
+  GridLockStatus executeCommand(const QString& commandId, const QString& args = QString()) {
+    return invokeCommand(commandId, args);
+  }
+  void updatePluginIdentity(uint32_t numericPluginId,
+                            const QString& pluginIdStr,
+                            const QString& pluginDisplayName);
 
   QVector<RegisteredPluginCommand> commands() const;
   bool hasCommand(const QString& commandId) const;

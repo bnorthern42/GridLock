@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <memory>
 
+#include <QAction>
 #include <QColor>
 #include <QDockWidget>
 #include <QFrame>
@@ -16,6 +17,8 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMap>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QStatusBar>
@@ -29,6 +32,7 @@
 
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -547,6 +551,55 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
             [triggerReloadOnView]() { triggerReloadOnView(nullptr); });
   }
 #endif
+}
+
+bool MainWindow::populatePluginCommandSubmenus(QMenu* rootMenu) {
+  if (!rootMenu || !m_pluginManager || !m_pluginManager->hostBridge()) return false;
+  auto* bridge = m_pluginManager->hostBridge();
+  const auto v2Commands = bridge->commandRegistry()->commands();
+  if (v2Commands.isEmpty()) return false;
+
+  QMap<QString, QString> displayNamesById;
+  for (const auto& info : m_pluginManager->plugins()) {
+    if (!info.id.isEmpty() && !info.name.isEmpty()) displayNamesById.insert(info.id, info.name);
+  }
+
+  QMap<QString, QVector<gridlock::core::plugins::RegisteredPluginCommand>> grouped;
+  QMap<QString, QString> groupTitles;
+  for (const auto& v2c : v2Commands) {
+    if (v2c.hiddenFromMenu) continue;
+    const QString groupKey = !v2c.pluginIdStr.trimmed().isEmpty()
+                                 ? v2c.pluginIdStr.trimmed()
+                                 : (v2c.ownerPluginId != 0u
+                                        ? QStringLiteral("plugin_%1").arg(v2c.ownerPluginId)
+                                        : QStringLiteral("plugins"));
+    grouped[groupKey].append(v2c);
+    if (!groupTitles.contains(groupKey)) {
+      QString label = v2c.pluginDisplayName.trimmed();
+      if (label.isEmpty()) label = displayNamesById.value(groupKey).trimmed();
+      if (label.isEmpty()) label = groupKey;
+      groupTitles.insert(groupKey, label);
+    }
+  }
+  if (grouped.isEmpty()) return false;
+
+  for (auto it = grouped.cbegin(); it != grouped.cend(); ++it) {
+    QMenu* pluginSub = rootMenu->addMenu(groupTitles.value(it.key(), it.key()));
+    pluginSub->setObjectName(QStringLiteral("pluginCmdGroup_") + it.key());
+    for (const auto& v2c : it.value()) {
+      QAction* act = pluginSub->addAction(v2c.title);
+      act->setObjectName(QStringLiteral("pluginCmd_") + v2c.commandId);
+      if (!v2c.description.isEmpty()) act->setToolTip(v2c.description);
+      const QPointer<MainWindow> self(this);
+      connect(act, &QAction::triggered, this, [self, cmdId = v2c.commandId]() {
+        if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_pluginManager) return;
+        auto* hb = self->m_pluginManager->hostBridge();
+        if (!hb || !hb->commandRegistry()) return;
+        (void)hb->commandRegistry()->executeCommand(cmdId);
+      });
+    }
+  }
+  return true;
 }
 
 }  // namespace gridlock::ui

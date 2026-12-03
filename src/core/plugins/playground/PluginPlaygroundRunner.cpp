@@ -255,6 +255,8 @@ bool PluginPlaygroundRunner::reloadLuaScript(const QString& sourceCode, const QS
 
   m_luaActive = true;
   m_activeLabel = QStringLiteral("Lua: %1").arg(QString::fromUtf8(chunkUtf8));
+  bridge->commandRegistry()->updatePluginIdentity(
+      kLuaPlaygroundNumericId, QStringLiteral("org.gridlock.playground.lua"), m_activeLabel);
   emit diagnosticsProduced({});
   emit logMessage(QStringLiteral("[Playground] Reloaded %1 cleanly.").arg(m_activeLabel), false);
   emit activePluginChanged(true, m_activeLabel);
@@ -368,6 +370,8 @@ bool PluginPlaygroundRunner::reloadC99Plugin(const QString& sourceCode, const QS
   m_activeLabel = QStringLiteral("C99: %1")
                       .arg(m_c99Desc.plugin_name_utf8 ? QString::fromUtf8(m_c99Desc.plugin_name_utf8)
                                                       : QFileInfo(fileOrUri).fileName());
+  bridge->commandRegistry()->updatePluginIdentity(
+      kC99PlaygroundNumericId, QStringLiteral("org.gridlock.playground.c99"), m_activeLabel);
   emit diagnosticsProduced(diags);
   emit logMessage(QStringLiteral("[Playground] Compiled & loaded %1 cleanly.").arg(m_activeLabel), false);
   emit activePluginChanged(true, m_activeLabel);

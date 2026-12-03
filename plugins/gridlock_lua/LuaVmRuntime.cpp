@@ -272,6 +272,11 @@ void LuaVmRuntime::createVmState() {
   m_L = luaL_newstate();
   if (!m_L) return;
   luaL_openlibs(m_L);
+#ifdef LUAJIT_VERSION
+  // LuaJIT native traces bypass LUA_MASKCOUNT hooks; keep the fast assembly interpreter
+  // active so the instruction-count watchdog deterministically aborts runaway loops.
+  luaJIT_setmode(m_L, 0, LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF);
+#endif
 
   lua_pushlightuserdata(m_L, this);
   lua_setfield(m_L, LUA_REGISTRYINDEX, kRuntimeRegistryKey);

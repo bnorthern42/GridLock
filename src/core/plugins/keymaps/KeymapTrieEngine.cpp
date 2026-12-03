@@ -433,6 +433,38 @@ KeyMatchResult KeymapTrieEngine::advanceChord(int32_t activeMode,
   return KeyMatchResult{KeyMatchDisposition::Matched, matchedLeaf.commandId, matchedLeaf.args};
 }
 
+bool KeymapTrieEngine::wouldInterceptKeyEvent(int32_t activeMode,
+                                              uint64_t bufferId,
+                                              const QKeyEvent* event) const {
+  KeyChord chord;
+  if (!keyChordFromQtEvent(event, &chord)) return false;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  std::vector<KeyChord> probe = m_pendingPrefix;
+  probe.push_back(chord);
+
+  const int32_t clampedMode =
+      (activeMode >= 0 && activeMode < GRIDLOCK_KEYMAP_MODE_COUNT)
+          ? activeMode
+          : m_editorMode;
+
+  const TrieNode* modeNode = (clampedMode != GRIDLOCK_KEYMAP_MODE_GLOBAL)
+                                 ? walkSequence(m_modeTries[static_cast<size_t>(clampedMode)], probe)
+                                 : nullptr;
+  const TrieNode* globalNode = walkSequence(m_modeTries[GRIDLOCK_KEYMAP_MODE_GLOBAL], probe);
+
+  if (modeNode != nullptr &&
+      (resolveBindingAt(*modeNode, bufferId) != nullptr ||
+       subtreeHasApplicableBinding(*modeNode, bufferId))) {
+    return true;
+  }
+  if (globalNode != nullptr &&
+      (resolveBindingAt(*globalNode, bufferId) != nullptr ||
+       subtreeHasApplicableBinding(*globalNode, bufferId))) {
+    return true;
+  }
+  return false;
+}
+
 KeyMatchResult KeymapTrieEngine::feedKeyEvent(int32_t activeMode,
                                               uint64_t bufferId,
                                               const QKeyEvent* event) {

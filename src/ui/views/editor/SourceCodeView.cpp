@@ -549,10 +549,14 @@ void SourceCodeView::setEditorMode(int32_t mode) {
 void SourceCodeView::applyPluginBufferText(const QString& fullText) {
     m_suppressPluginBufferSync = true;
     const bool prevReadOnly = isReadOnly();
-    setPlainText(fullText);
-    setReadOnly(prevReadOnly);
-    if (document()) document()->setModified(false);
+    {
+        QSignalBlocker blocker(this);
+        setPlainText(fullText);
+        setReadOnly(prevReadOnly);
+        if (document()) document()->setModified(false);
+    }
     m_suppressPluginBufferSync = false;
+    updateLineNumberAreaWidth(0);
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
     if (viewport()) viewport()->update();

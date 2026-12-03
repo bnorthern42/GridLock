@@ -346,6 +346,68 @@ class TestLuaPluginHost : public QObject {
     QVERIFY2(sawRank1 && sawRank2, "MPI Rank Telemetry table must reflect RankStopped and FinalizeDetected rows");
     mgr.unloadAll();
   }
+
+  void testLuaVirtualBufferDefaultFocusAndCommandOwnership() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QByteArray initLua =
+        "local b = gl.buf.open_buffer('gridlock://lua-live-test', 'Lua Live Test')\n"
+        "gl.buf.set_lines(b, 0, -1, { 'row 1', 'row 2' })\n"
+        "gl.keymap.set('global', '<Space>', function()\n"
+        "  gl.api.log('info', 'lua_space_pressed')\n"
+        "end, { buffer = b })\n"
+        "gl.keymap.register_command('lua.menu_trigger', 'Lua: Run Menu Test', function()\n"
+        "  gl.api.log('info', 'lua_menu_triggered')\n"
+        "end, 'Menu trigger test')\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    bool sawFocusTrue = false;
+    QString syncedText;
+    QStringList logs;
+    QObject::connect(mgr.hostBridge()->bufferStore(),
+                     &gridlock::core::plugins::BufferExtensionStore::virtualBufferOpened,
+                     &coord, [&](uint64_t, const QString& uri, const QString&, bool, bool focusTab) {
+                       if (uri == QLatin1String("gridlock://lua-live-test")) sawFocusTrue = focusTab;
+                     });
+    QObject::connect(mgr.hostBridge()->bufferStore(),
+                     &gridlock::core::plugins::BufferExtensionStore::bufferLinesChanged,
+                     &coord, [&](uint64_t, const QString& fullText) { syncedText = fullText; });
+    QObject::connect(mgr.hostBridge(), &gridlock::core::plugins::PluginHostBridge::pluginLogReceived,
+                     &coord, [&](const QString&, int, const QString& msg) { logs.append(msg); });
+
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+    QVERIFY2(sawFocusTrue, "gl.buf.open_buffer must default to focusing/activating the virtual buffer tab");
+    QCOMPARE(syncedText, QStringLiteral("row 1\nrow 2"));
+
+    // Verify commands registered during gridlock_plugin_init carry the canonical plugin ID ("org.gridlock.lua").
+    bool foundCanonicalOwner = false;
+    for (const auto& c : mgr.hostBridge()->commandRegistry()->commands()) {
+      if (c.commandId == QLatin1String("lua.menu_trigger")) {
+        foundCanonicalOwner = (c.pluginIdStr == QLatin1String("org.gridlock.lua"));
+      }
+    }
+    QVERIFY2(foundCanonicalOwner, "Lua commands must record canonical pluginId 'org.gridlock.lua'");
+
+    // Invoke Lua command via CommandRegistry and buffer-local <Space> keymap.
+    QCOMPARE(mgr.hostBridge()->commandRegistry()->invokeCommand(QStringLiteral("lua.menu_trigger")), GRIDLOCK_OK);
+    QVERIFY(logs.contains(QStringLiteral("lua_menu_triggered")));
+    const uint64_t bid = mgr.hostBridge()->bufferStore()->findBuffer(QStringLiteral("gridlock://lua-live-test"));
+    QVERIFY(bid != GRIDLOCK_INVALID_BUF_ID);
+    QCOMPARE(mgr.hostBridge()->keymapEngine()->feedKeyNotation(
+                 GRIDLOCK_KEYMAP_MODE_INSERT, bid, QStringLiteral("<Space>")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::Matched);
+    QVERIFY(logs.contains(QStringLiteral("lua_space_pressed")));
+    mgr.unloadAll();
+  }
 };
 
 QTEST_GUILESS_MAIN(TestLuaPluginHost)

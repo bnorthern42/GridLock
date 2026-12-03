@@ -249,11 +249,12 @@ int l_buf_open_buffer(lua_State* L) {
   if (!rt || !rt->host()->buf || !rt->host()->buf->open_virtual) return 0;
   const char* uri = luaL_checkstring(L, 1);
   const char* title = luaL_optstring(L, 2, uri);
-  uint32_t flags = GRIDLOCK_BUF_FLAG_NONE;
+  uint32_t flags = GRIDLOCK_BUF_FLAG_FOCUS_TAB;
   if (lua_istable(L, 3)) {
+    flags = GRIDLOCK_BUF_FLAG_NONE;
     if (optFieldBool(L, 3, "readonly", false)) flags |= GRIDLOCK_BUF_FLAG_READONLY;
     if (optFieldBool(L, 3, "scratch", false)) flags |= GRIDLOCK_BUF_FLAG_SCRATCH;
-    if (optFieldBool(L, 3, "focus", false)) flags |= GRIDLOCK_BUF_FLAG_FOCUS_TAB;
+    if (optFieldBool(L, 3, "focus", true)) flags |= GRIDLOCK_BUF_FLAG_FOCUS_TAB;
   } else if (lua_isnumber(L, 3)) {
     flags = static_cast<uint32_t>(lua_tointeger(L, 3));
   }

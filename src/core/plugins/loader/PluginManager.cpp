@@ -578,6 +578,7 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
     return false;
   }
   m_bridge.notifyPluginLoaded(numericId, pluginId);
+  m_bridge.commandRegistry()->updatePluginIdentity(numericId, pluginId, pluginName);
   info.enabled = true;
   const LoadedPluginInfo committed = upsertInfo(info);
   const QString loadDiag = formatLoadDiagnostic(committed);

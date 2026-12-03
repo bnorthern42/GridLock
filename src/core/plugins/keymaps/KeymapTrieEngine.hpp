@@ -82,6 +82,7 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
   void setEditorMode(int32_t mode, uint64_t activeBufId = 0u, const QString& activeUri = QString());
   void resetPendingState();
 
+  bool wouldInterceptKeyEvent(int32_t activeMode, uint64_t bufferId, const QKeyEvent* event) const;
   KeyMatchResult feedKeyEvent(int32_t activeMode, uint64_t bufferId, const QKeyEvent* event);
   KeyMatchResult feedKeyNotation(int32_t activeMode, uint64_t bufferId, const QString& singleKeyNotation);
 

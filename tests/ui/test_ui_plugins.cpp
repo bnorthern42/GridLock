@@ -531,3 +531,194 @@ void TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf() {
   exerciseModalPrefs([&]() { manageAct->trigger(); }, true);
   exerciseModalPrefs([&]() { mw.openPreferences(); }, false);
 }
+
+void TestMainWindowUI::testVirtualBufferFocusKeymapConsumptionAndGroupedMenus() {
+  auto& mw = gridlock::tests::acquireSharedMainWindow();
+  auto* tabMgr = mw.editorTabManager();
+  QVERIFY(tabMgr != nullptr && mw.pluginManager() != nullptr);
+  auto* bridge = mw.pluginManager()->hostBridge();
+  QVERIFY(bridge != nullptr);
+
+  QTemporaryDir sandbox;
+  QVERIFY(sandbox.isValid());
+  const QString otherFile = sandbox.filePath(QStringLiteral("other.cpp"));
+  {
+    QFile f(otherFile);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write("int other = 1;\n");
+  }
+  gridlock::ui::SourceCodeView* otherView = tabMgr->openFile(otherFile);
+  QVERIFY(otherView != nullptr);
+  QCOMPARE(tabMgr->currentSourceCodeView(), otherView);
+
+  gridlock::core::plugins::PluginBindingContext ctx;
+  ctx.bridge = bridge;
+  ctx.numericPluginId = 777u;
+  ctx.pluginId = QStringLiteral("org.test.gridgame");
+  ctx.workspaceTrusted = true;
+  const gridlock_host_api_t api = bridge->makeHostApi(&ctx);
+  ctx.boundApi = &api;
+
+  auto cleanup = qScopeGuard([&]() {
+    bridge->notifyPluginUnloading(ctx.numericPluginId, ctx.pluginId);
+    mw.rebuildToolsPluginsMenu();
+  });
+
+  // 1. Virtual buffer open_virtual activates/focuses the tab and set_lines immediately updates SourceCodeView.
+  gridlock_buf_id_t vbufId = GRIDLOCK_INVALID_BUF_ID;
+  QCOMPARE(api.buf->open_virtual(api.host_ctx, "gridlock://test-view", "Test View",
+                                 GRIDLOCK_BUF_FLAG_READONLY | GRIDLOCK_BUF_FLAG_SCRATCH, &vbufId),
+           GRIDLOCK_OK);
+  QVERIFY(vbufId != GRIDLOCK_INVALID_BUF_ID);
+  QApplication::processEvents();
+
+  gridlock::ui::SourceCodeView* vbufView = tabMgr->viewForBufferId(vbufId);
+  QVERIFY2(vbufView != nullptr, "Virtual buffer gridlock://test-view must open in EditorTabManager");
+  QCOMPARE(tabMgr->currentSourceCodeView(), vbufView);
+
+  // Switch away and reopen existing virtual buffer -> must re-activate the existing tab!
+  tabMgr->setCurrentWidget(otherView);
+  QCOMPARE(tabMgr->currentSourceCodeView(), otherView);
+  gridlock_buf_id_t reopenedId = GRIDLOCK_INVALID_BUF_ID;
+  QCOMPARE(api.buf->open_virtual(api.host_ctx, "gridlock://test-view", "Test View",
+                                 GRIDLOCK_BUF_FLAG_READONLY | GRIDLOCK_BUF_FLAG_SCRATCH, &reopenedId),
+           GRIDLOCK_OK);
+  QCOMPARE(reopenedId, vbufId);
+  QCOMPARE(tabMgr->currentSourceCodeView(), vbufView);
+
+  // Live set_lines updates visible SourceCodeView immediately without spurious textChanged bounce.
+  QSignalSpy textChangedSpy(vbufView, &QPlainTextEdit::textChanged);
+  const char* initialLines[2] = {"row 1", "row 2"};
+  QCOMPARE(api.buf->set_lines(api.host_ctx, vbufId, 0, -1, initialLines, 2u), GRIDLOCK_OK);
+  QCOMPARE(vbufView->toPlainText(), QStringLiteral("row 1\nrow 2"));
+  QCOMPARE(textChangedSpy.count(), 0);
+
+  // 2. Keymap consumption: ShortcutOverride + keyPressEvent consume <Space> and modal 'h' without leak or tab close.
+  struct KeyTestState {
+    int spaceCount = 0;
+    int leftCount = 0;
+    int menuCmdCount = 0;
+    QString lastMenuCmd;
+  } kstate;
+
+  auto spaceCb = [](void* pctx, const char*, const char*) noexcept -> GridLockStatus {
+    static_cast<KeyTestState*>(pctx)->spaceCount++;
+    return GRIDLOCK_OK;
+  };
+  auto leftCb = [](void* pctx, const char*, const char*) noexcept -> GridLockStatus {
+    static_cast<KeyTestState*>(pctx)->leftCount++;
+    return GRIDLOCK_OK;
+  };
+  auto menuCb = [](void* pctx, const char* id, const char*) noexcept -> GridLockStatus {
+    auto* st = static_cast<KeyTestState*>(pctx);
+    st->menuCmdCount++;
+    st->lastMenuCmd = QString::fromUtf8(id ? id : "");
+    return GRIDLOCK_OK;
+  };
+
+  gridlock_command_desc_t cSpace{};
+  cSpace.struct_size = sizeof(cSpace);
+  cSpace.command_id_utf8 = "lua.keymap_fn_1";
+  cSpace.title_utf8 = "<Space>";
+  cSpace.callback = spaceCb;
+  cSpace.plugin_ctx = &kstate;
+  QCOMPARE(api.keymap->register_command(api.host_ctx, &cSpace), GRIDLOCK_OK);
+
+  gridlock_command_desc_t cLeft{};
+  cLeft.struct_size = sizeof(cLeft);
+  cLeft.command_id_utf8 = "lua.keymap_fn_2";
+  cLeft.title_utf8 = "h";
+  cLeft.callback = leftCb;
+  cLeft.plugin_ctx = &kstate;
+  QCOMPARE(api.keymap->register_command(api.host_ctx, &cLeft), GRIDLOCK_OK);
+
+  gridlock_keymap_desc_t kmSpace{};
+  kmSpace.struct_size = sizeof(kmSpace);
+  kmSpace.mode = GRIDLOCK_KEYMAP_MODE_GLOBAL;
+  kmSpace.lhs_utf8 = "<Space>";
+  kmSpace.command_id_utf8 = "lua.keymap_fn_1";
+  kmSpace.buffer_id = vbufId;
+  QCOMPARE(api.keymap->set_keymap(api.host_ctx, &kmSpace), GRIDLOCK_OK);
+
+  gridlock_keymap_desc_t kmLeft{};
+  kmLeft.struct_size = sizeof(kmLeft);
+  kmLeft.mode = GRIDLOCK_KEYMAP_MODE_NORMAL;
+  kmLeft.lhs_utf8 = "h";
+  kmLeft.command_id_utf8 = "lua.keymap_fn_2";
+  kmLeft.buffer_id = vbufId;
+  QCOMPARE(api.keymap->set_keymap(api.host_ctx, &kmLeft), GRIDLOCK_OK);
+
+  QKeyEvent spaceOverride(QEvent::ShortcutOverride, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  spaceOverride.ignore();
+  QCoreApplication::sendEvent(vbufView, &spaceOverride);
+  QVERIFY2(spaceOverride.isAccepted(),
+           "SourceCodeView::event(ShortcutOverride) must accept buffer-local <Space> keymap");
+
+  QTest::keyClick(vbufView, Qt::Key_Space);
+  QCOMPARE(kstate.spaceCount, 1);
+  QCOMPARE(tabMgr->viewForBufferId(vbufId), vbufView);
+  QCOMPARE(tabMgr->currentSourceCodeView(), vbufView);
+  QCOMPARE(vbufView->toPlainText(), QStringLiteral("row 1\nrow 2"));
+
+  vbufView->setEditorMode(GRIDLOCK_KEYMAP_MODE_NORMAL);
+  QKeyEvent hOverride(QEvent::ShortcutOverride, Qt::Key_H, Qt::NoModifier, QStringLiteral("h"));
+  hOverride.ignore();
+  QCoreApplication::sendEvent(vbufView, &hOverride);
+  QVERIFY2(hOverride.isAccepted(),
+           "SourceCodeView::event(ShortcutOverride) must accept modal normal-mode 'h' keymap");
+  QTest::keyClick(vbufView, Qt::Key_H);
+  QCOMPARE(kstate.leftCount, 1);
+  QCOMPARE(tabMgr->viewForBufferId(vbufId), vbufView);
+  QCOMPARE(vbufView->toPlainText(), QStringLiteral("row 1\nrow 2"));
+  vbufView->setEditorMode(GRIDLOCK_KEYMAP_MODE_INSERT);
+
+  // 3. Per-plugin submenu grouping in Tools -> Plugins: 12 commands -> 1 submenu, helper commands filtered,
+  //    and triggering a submenu action executes the registered callback end-to-end.
+  QVector<QByteArray> ids, titles;
+  ids.reserve(12);
+  titles.reserve(12);
+  for (int i = 0; i < 12; ++i) {
+    ids.append(QStringLiteral("gridgame.cmd_%1").arg(i).toUtf8());
+    titles.append(QStringLiteral("Grid Action %1").arg(i).toUtf8());
+    gridlock_command_desc_t cd{};
+    cd.struct_size = sizeof(cd);
+    cd.command_id_utf8 = ids.last().constData();
+    cd.title_utf8 = titles.last().constData();
+    cd.callback = menuCb;
+    cd.plugin_ctx = &kstate;
+    QCOMPARE(api.keymap->register_command(api.host_ctx, &cd), GRIDLOCK_OK);
+  }
+
+  mw.rebuildToolsPluginsMenu();
+  auto* toolsPluginsMenu = mw.findChild<QMenu*>(QStringLiteral("menuToolsPlugins"));
+  QVERIFY(toolsPluginsMenu != nullptr);
+
+  int pluginSubmenus = 0;
+  int flatPluginActions = 0;
+  QMenu* gridGameSubmenu = nullptr;
+  for (QAction* act : toolsPluginsMenu->actions()) {
+    if (!act || act->isSeparator() || act->objectName() == QLatin1String("actionManagePlugins")) continue;
+    if (act->menu() != nullptr) {
+      ++pluginSubmenus;
+      if (act->menu()->objectName().contains(QStringLiteral("org.test.gridgame")) ||
+          act->text().contains(QStringLiteral("org.test.gridgame"))) {
+        gridGameSubmenu = act->menu();
+      }
+    } else if (act->objectName().startsWith(QStringLiteral("pluginCmd_"))) {
+      ++flatPluginActions;
+    }
+  }
+  QCOMPARE(flatPluginActions, 0);
+  QCOMPARE(pluginSubmenus, 1);
+  QVERIFY2(gridGameSubmenu != nullptr, "Tools -> Plugins must create one submenu per owning plugin");
+  QCOMPARE(gridGameSubmenu->actions().size(), 12);
+  QVERIFY2(mw.findChild<QAction*>(QStringLiteral("pluginCmd_lua.keymap_fn_1")) == nullptr,
+           "Synthetic keybind helper lua.keymap_fn_* must not clutter Tools -> Plugins");
+
+  auto* cmd5Act = mw.findChild<QAction*>(QStringLiteral("pluginCmd_gridgame.cmd_5"));
+  QVERIFY(cmd5Act != nullptr);
+  cmd5Act->trigger();
+  QApplication::processEvents();
+  QCOMPARE(kstate.menuCmdCount, 1);
+  QCOMPARE(kstate.lastMenuCmd, QStringLiteral("gridgame.cmd_5"));
+}

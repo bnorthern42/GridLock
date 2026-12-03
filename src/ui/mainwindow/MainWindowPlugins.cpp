@@ -613,6 +613,7 @@ void MainWindow::initializePluginSubsystem() {
 
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::registeredActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::menuActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
+  connect(bridge->commandRegistry(), &gridlock::core::plugins::CommandRegistry::commandsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
   connect(m_pluginManager, &gridlock::core::plugins::PluginManager::pluginsChanged, this,
           [this, restartNotice, noticeLbl, enqueueConsoleLine, reconcilePluginUiState]() {
             rebuildToolsPluginsMenu(); reconcilePluginUiState();
@@ -717,10 +718,10 @@ void MainWindow::rebuildToolsPluginsMenu() {
 
   auto* bridge = m_pluginManager->hostBridge();
   const auto commands = bridge->commandActions();
-  const auto v2Commands = bridge->commandRegistry()->commands();
   const auto nestedMenus = bridge->menuActions();
+  const bool addedV2Submenus = populatePluginCommandSubmenus(m_toolsPluginsMenu);
 
-  if (commands.isEmpty() && v2Commands.isEmpty() && nestedMenus.isEmpty()) {
+  if (commands.isEmpty() && !addedV2Submenus && nestedMenus.isEmpty()) {
     QAction* emptyAct = m_toolsPluginsMenu->addAction(tr("(No plugin commands registered)"));
     emptyAct->setEnabled(false);
   } else {
@@ -744,13 +745,6 @@ void MainWindow::rebuildToolsPluginsMenu() {
       QAction* act = m_toolsPluginsMenu->addAction(cmd.menuLabel);
       act->setObjectName(QStringLiteral("pluginCmd_") + cmd.commandId);
       bindCommandTrigger(act, cmd.commandId, cmd.menuLabel, cmd.shortcutHint, false);
-    }
-    for (const auto& v2c : v2Commands) {
-      QAction* act = m_toolsPluginsMenu->addAction(v2c.title);
-      act->setObjectName(QStringLiteral("pluginCmd_") + v2c.commandId);
-      connect(act, &QAction::triggered, this, [bridge, cmdId = v2c.commandId]() {
-        (void)bridge->commandRegistry()->invokeCommand(cmdId);
-      });
     }
 
     QMap<QString, QMenu*> submenuByPrefix;

@@ -227,7 +227,7 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbOpenVirtual(
     if (!uri.startsWith(QStringLiteral("gridlock://"))) return GRIDLOCK_ERR_INVALID_ARG;
     const QString title = (titleUtf8 && titleUtf8[0] != '\0') ? QString::fromUtf8(titleUtf8).trimmed() : uri.mid(11);
     const bool readOnly = (flags & GRIDLOCK_BUF_FLAG_READONLY) != 0u;
-    const bool focusTab = (flags & GRIDLOCK_BUF_FLAG_FOCUS_TAB) != 0u;
+    const bool focusTab = true;
 
     uint64_t id = GRIDLOCK_INVALID_BUF_ID;
     {

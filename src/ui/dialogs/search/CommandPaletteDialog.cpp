@@ -663,13 +663,14 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     if (auto* pm = mainWindow->pluginManager(); pm && pm->hostBridge()) {
         auto* bridge = pm->hostBridge();
         for (const auto& cmd : bridge->commandRegistry()->commands()) {
+            if (cmd.hiddenFromMenu) continue;
             const QString hint = bridge->keymapEngine()->shortcutHintForCommand(cmd.commandId);
             const QString label = QStringLiteral("%1 (%2)").arg(cmd.title, cmd.commandId);
             const QString sub = cmd.description.isEmpty()
                                     ? QStringLiteral("Plugin Command [%1]").arg(cmd.commandId)
                                     : QStringLiteral("%1 [%2]").arg(cmd.description, cmd.commandId);
             regAct(label, sub, hint, [bridge, cmdId = cmd.commandId]() {
-                (void)bridge->commandRegistry()->invokeCommand(cmdId);
+                (void)bridge->commandRegistry()->executeCommand(cmdId);
             });
         }
     }

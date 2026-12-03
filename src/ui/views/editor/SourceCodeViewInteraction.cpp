@@ -649,6 +649,25 @@ bool SourceCodeView::renameSymbolAtCursor(const QString& newName) {
     setPlainText(updated); document()->setModified(true); return true;
 }
 
+bool SourceCodeView::event(QEvent* event) {
+    if (event && event->type() == QEvent::ShortcutOverride && m_pluginBridge != nullptr) {
+        auto* ke = static_cast<QKeyEvent*>(event);
+        if (m_pluginBridge->keymapEngine()->wouldInterceptKeyEvent(m_editorMode, m_bufferId, ke)) {
+            event->accept();
+            return true;
+        }
+        if (m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL) {
+            const Qt::KeyboardModifiers nm =
+                ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+            if (nm == Qt::NoModifier && !ke->text().isEmpty() && ke->text().at(0).isPrint()) {
+                event->accept();
+                return true;
+            }
+        }
+    }
+    return QPlainTextEdit::event(event);
+}
+
 void SourceCodeView::keyPressEvent(QKeyEvent* event) {
     if (!event) return;
     if (event->key() == Qt::Key_F12 && !(event->modifiers() & Qt::ShiftModifier)) { triggerGoToDefinition(); event->accept(); return; }
