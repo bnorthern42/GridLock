@@ -661,12 +661,17 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
         QCOMPARE(rackView->rankPcAddress(0), 0x400507ULL);
         QVERIFY2(varsTree->model()->rowCount() >= 1 && varsTree->model()->index(0, 0).data().toString() == QStringLiteral("i"), "Rank 0 stopped locals must display 'i'");
 
-        QSet<int> probedSiblings;
+        auto* disasmBanner = mw.disassemblyView() ? mw.disassemblyView()->functionBannerLabel() : nullptr;
+        QVERIFY(disasmBanner && disasmBanner->text().contains(QStringLiteral("400507"), Qt::CaseInsensitive));
+        QSet<int> probedSiblings; QMap<int, QStringList> rankCmds;
         connect(&syncCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, [&](int rk, const QString& cmd) {
             if (cmd.contains(QStringLiteral("202-stack-list-frames 0 47"))) probedSiblings.insert(rk);
+            rankCmds[rk].append(cmd);
         });
         for (int r = 0; r < 8; ++r) syncCoord.processGdbOutput(r, QStringLiteral("*running,thread-id=\"all\"\n"));
         QApplication::processEvents();
+        QVERIFY2(!disasmBanner->text().contains(QStringLiteral("400507"), Qt::CaseInsensitive),
+                 qPrintable(QStringLiteral("DisassemblyView banner kept stale 0x400507 on *running: %1").arg(disasmBanner->text())));
         QVERIFY2(varsTree->model()->rowCount() == 0 ||
                      (varsTree->model()->index(0, 0).data().toString() != QStringLiteral("i") &&
                       varsTree->model()->index(0, 0).data().toString().contains(QStringLiteral("running"), Qt::CaseInsensitive)),
@@ -695,8 +700,18 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
         for (int r = 0; r < 8; ++r) {
             if (r == 1) continue;
             QCOMPARE(syncCoord.getRankState(r).currentState, QStringLiteral("finalizing"));
-            QCOMPARE(rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>().currentState, QStringLiteral("finalizing"));
+            const auto rst = rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>();
+            QCOMPARE(rst.currentState, QStringLiteral("finalizing"));
+            QVERIFY2(!rst.registers.value(16).contains(QStringLiteral("400507")), qPrintable(rst.registers.value(16)));
         }
+        mw.setFocusedRank(0); QApplication::processEvents();
+        QVERIFY2(disasmBanner->text().contains(QStringLiteral("400680"), Qt::CaseInsensitive) && !disasmBanner->text().contains(QStringLiteral("400507"), Qt::CaseInsensitive), qPrintable(disasmBanner->text()));
+        { QTemporaryDir bpWs; QVERIFY(bpWs.isValid()); auto& cfg = gridlock::core::ConfigManager::instance(); const QString prevWs = cfg.workspacePath();
+          cfg.setWorkspace(bpWs.path()); cfg.saveBreakpoints({{QStringLiteral("/tmp/inspection_demo.cpp"), QSet<int>{23}}});
+          cfg.saveBreakpointConfigs({{QStringLiteral("/tmp/inspection_demo.cpp"), 23, 1, QStringLiteral("rank == 1"), 0, QString(), true}});
+          rankCmds.clear(); syncCoord.flushCachedBreakpoints(0); syncCoord.flushCachedBreakpoints(1); cfg.setWorkspace(prevWs);
+          QVERIFY2(!rankCmds.value(0).join(QLatin1Char('\n')).contains(QStringLiteral("-break-insert")), qPrintable(rankCmds.value(0).join(QLatin1Char(';'))));
+          QVERIFY2(rankCmds.value(1).join(QLatin1Char('\n')).contains(QStringLiteral("-c \"rank == 1\"")), qPrintable(rankCmds.value(1).join(QLatin1Char(';')))); }
         rackView->setStateFilter(QStringLiteral("stopped"));
         QCOMPARE(rackView->visibleRankCount(), 1);
         syncCoord.processGdbOutput(2, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\",frame={addr=\"0x000000000040065a\",func=\"main\",line=\"23\"},thread-id=\"1\"\n"));

@@ -123,6 +123,9 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
     connect(sv, &SourceCodeView::runToCursorRequested, this, [this](const QString& f, int ln) { runToCursorWorkflow(f, ln); });
     connect(sv, &SourceCodeView::jumpToLineRequested, this, [this](const QString& f, int ln) { jumpToLocationWorkflow(f, ln); });
     connect(sv, &SourceCodeView::breakpointEnabledToggled, this, [this](const QString& f, int ln, bool en) {
+        const QString absPath = QFileInfo(f).absoluteFilePath();
+        m_breakpointRankMeta[absPath][ln].enabled = en;
+        persistBreakpointMetadataToConfig();
         if (m_coordinator) m_coordinator->setBreakpointEnabled(f, ln, en);
     });
     connect(sv, &SourceCodeView::temporaryBreakpointInserted, this, [this](const QString& f, int ln, const QString& c, int rf) {
@@ -133,6 +136,11 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
         if (m_coordinator) m_coordinator->setBreakpointCommands(f, ln, cmds);
     });
     connect(sv, &SourceCodeView::breakpointOptionsChanged, this, [this](const QString& f, int ln, int ign, const QString& logMsg) {
+        const QString absPath = QFileInfo(f).absoluteFilePath();
+        auto& meta = m_breakpointRankMeta[absPath][ln];
+        meta.ignoreCount = qMax(0, ign);
+        meta.logMessage = logMsg;
+        persistBreakpointMetadataToConfig();
         if (m_coordinator) m_coordinator->configureBreakpointOptions(f, ln, ign, logMsg);
     });
     if (!sv->property("gridlockSourceSyncBound").toBool()) {
@@ -367,7 +375,13 @@ void MainWindow::startTargetWorkflow() {
             const QString absKey = QFileInfo(it.key()).absoluteFilePath();
             if (syncedFiles.contains(absKey) || !QFileInfo::exists(it.key())) continue;
             const auto metaMap = m_breakpointRankMeta.value(absKey);
-            for (int bpLine : *it) { const auto bm = metaMap.value(bpLine); ++activeUserBpCount; m_coordinator->setBreakpoint(it.key(), bpLine, bm.condition, bm.rankFilter); }
+            for (int bpLine : *it) {
+                const auto bm = metaMap.value(bpLine);
+                if (bm.enabled) ++activeUserBpCount;
+                m_coordinator->setBreakpoint(it.key(), bpLine, bm.condition, bm.rankFilter);
+                m_coordinator->configureBreakpointOptions(it.key(), bpLine, bm.ignoreCount, bm.logMessage);
+                if (!bm.enabled) m_coordinator->setBreakpointEnabled(it.key(), bpLine, false);
+            }
         }
         if (m_stopAtMainOnLaunch && (!m_sessionRestoredEmptyBps || m_stopAtMainExplicit) && (activeUserBpCount == 0 || m_stopAtMainExplicit)) {
             QString mainFile = QFileInfo(srcPath).isFile()
@@ -665,6 +679,57 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
         return true;
     }
     return false;
+}
+
+void MainWindow::persistBreakpointMetadataToConfig(const QString& targetBinary) const {
+    QList<gridlock::core::BreakpointConfig> configs;
+    QSet<QString> seenKeys;
+    for (auto fit = m_persistentBreakpoints.constBegin(); fit != m_persistentBreakpoints.constEnd(); ++fit) {
+        const QFileInfo fi(fit.key());
+        const QString absPath = fi.absoluteFilePath();
+        const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+        const auto metaMap = m_breakpointRankMeta.contains(absPath) ? m_breakpointRankMeta.value(absPath)
+                                                                    : m_breakpointRankMeta.value(canonPath);
+        for (int line : *fit) {
+            const QString dedupKey = QStringLiteral("%1:%2").arg(canonPath).arg(line);
+            if (seenKeys.contains(dedupKey)) continue;
+            seenKeys.insert(dedupKey);
+            const auto m = metaMap.value(line);
+            configs.append({absPath, line, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled});
+        }
+    }
+    gridlock::core::ConfigManager::instance().saveBreakpointConfigs(configs, targetBinary);
+}
+
+void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
+    m_persistentBreakpoints.clear();
+    m_breakpointRankMeta.clear();
+    QSettings prefs(QStringLiteral("gridlock"), QStringLiteral("preferences"));
+    if (prefs.value(QStringLiteral("behavior/restore_breakpoints"), QStringLiteral("Always"))
+            .toString()
+            .compare(QStringLiteral("Never"), Qt::CaseInsensitive) == 0) {
+        return;
+    }
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    m_persistentBreakpoints = cfg.breakpoints(targetBinary);
+    for (const auto& bc : cfg.breakpointConfigs(targetBinary)) {
+        if (bc.file.isEmpty() || bc.line <= 0) continue;
+        const QFileInfo fi(bc.file);
+        const QString absPath = fi.absoluteFilePath();
+        const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+        m_persistentBreakpoints[absPath].insert(bc.line);
+        const BreakpointRankMeta meta{bc.rankFilter, bc.condition, bc.ignoreCount, bc.logMessage, bc.enabled};
+        m_breakpointRankMeta[absPath][bc.line] = meta;
+        if (canonPath != absPath) m_breakpointRankMeta[canonPath][bc.line] = meta;
+    }
+    if (m_editorTabManager) {
+        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+            if (!sv || sv->currentFile().isEmpty()) continue;
+            const QString absPath = QFileInfo(sv->currentFile()).absoluteFilePath();
+            if (m_persistentBreakpoints.contains(absPath)) sv->setBreakpoints(m_persistentBreakpoints.value(absPath));
+            syncTabBreakpointMetadata(sv);
+        }
+    }
 }
 
 }  // namespace gridlock::ui

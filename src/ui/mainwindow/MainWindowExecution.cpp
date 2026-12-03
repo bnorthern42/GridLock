@@ -502,6 +502,17 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             gridlock::core::DeadlockAnalyzer::isFinalizeFrame(effectiveState.currentFunction)) {
             effectiveState.currentFunction = QStringLiteral("MPI_Finalize");
         }
+        uint64_t finAnchor = effectiveState.userAnchorAddress;
+        if (finAnchor == 0ULL && effectiveState.userAnchorLine > 0) {
+            if (m_elfInspector && m_elfInspector->isValid() && !effectiveState.userAnchorFile.isEmpty()) {
+                finAnchor = m_elfInspector->sourceLocationToAddress(effectiveState.userAnchorFile, effectiveState.userAnchorLine);
+            }
+            if (finAnchor == 0ULL) finAnchor = sourceLineToAddress(effectiveState.userAnchorLine);
+            effectiveState.userAnchorAddress = finAnchor;
+        }
+        effectiveState.registers[16] = (finAnchor != 0ULL)
+                                           ? QStringLiteral("0x%1").arg(finAnchor, 8, 16, QChar('0'))
+                                           : QStringLiteral("MPI_Finalize");
     }
     const bool isNewStop = (effectiveState.currentState == QLatin1String("stopped")) &&
                            (!hadPrev || prev.currentState != QLatin1String("stopped") || prev.currentFile != effectiveState.currentFile ||
@@ -528,8 +539,11 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         }
     }
     if (m_serverRackView) m_serverRackView->updateRankState(rankId, effectiveState);
-    const QString pcAddr = effectiveState.registers.value(16, m_currentSeekOrPc);
-    bool pcOk = false; const uint64_t pcVal = parseHexToken(pcAddr, &pcOk);
+    const QString pcAddr = effectiveState.isRunning()
+                               ? QStringLiteral("RUNNING...")
+                               : effectiveState.registers.value(16, effectiveState.isFinalizing() ? QStringLiteral("MPI_Finalize") : m_currentSeekOrPc);
+    bool pcOk = false;
+    const uint64_t pcVal = effectiveState.isRunning() ? 0ULL : parseHexToken(pcAddr, &pcOk);
     if (m_gdbConsoleWidget && m_coordinator && m_coordinator->processCount() > 0) m_gdbConsoleWidget->ensureRankCount(m_coordinator->processCount());
     if (m_mpiDiagnosticsWidget) {
         const QString diagStatus = effectiveState.isFinalizing()
@@ -555,10 +569,18 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             locStr, m_coordinator ? std::max(1, m_coordinator->processCount()) : 1);
     }
     if (rankId == m_focusedRank) {
-        if (m_disassemblyView && !state.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !pcOk || pcVal == 0ULL || m_disassemblyView->lineForAddress(pcVal) < 0))
-            m_disassemblyView->updateDisassembly(state.disassemblyText);
-        if (m_disassemblyView && pcOk && pcVal != 0ULL) { m_disassemblyView->setCurrentAddress(pcVal); m_disassemblyView->setActiveSteppingRank(rankId, pcVal); }
-        updateStatusTelemetry(pcAddr, state.currentState.isEmpty() ? m_currentTargetState : state.currentState.toUpper());
+        if (m_disassemblyView && !effectiveState.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !pcOk || pcVal == 0ULL || m_disassemblyView->lineForAddress(pcVal) < 0))
+            m_disassemblyView->updateDisassembly(effectiveState.disassemblyText);
+        if (m_disassemblyView) {
+            if (effectiveState.isRunning()) {
+                m_disassemblyView->setCurrentAddress(0ULL);
+                m_disassemblyView->setActiveSteppingRank(rankId, 0ULL);
+            } else if (pcOk && pcVal != 0ULL) {
+                m_disassemblyView->setCurrentAddress(pcVal);
+                m_disassemblyView->setActiveSteppingRank(rankId, pcVal);
+            }
+        }
+        updateStatusTelemetry(pcAddr, effectiveState.currentState.isEmpty() ? m_currentTargetState : effectiveState.currentState.toUpper());
         refreshStatusBarMemoryTelemetry();
         if (state.currentState == QLatin1String("stopped")) {
             if (gridlock::mi::isMissingSourceFile(state.currentFile)) {
@@ -637,16 +659,27 @@ void MainWindow::setFocusedRank(int rank) {
     }
     if (m_latestStates.count(target)) {
         const auto& state = m_latestStates[target];
-        const QString pcAddr = state.registers.value(16, m_currentSeekOrPc);
+        const bool previewRunningWithPc = m_previewFixtureOnly && state.isRunning() && state.registers.contains(16);
+        const QString pcAddr = (state.isRunning() && !previewRunningWithPc)
+                                   ? QStringLiteral("RUNNING...")
+                                   : state.registers.value(16, state.isFinalizing() ? QStringLiteral("MPI_Finalize") : m_currentSeekOrPc);
         bool pcOk = false;
-        const uint64_t pcVal = parseHexToken(pcAddr, &pcOk);
+        const uint64_t pcVal = (state.isRunning() && !previewRunningWithPc) ? 0ULL : parseHexToken(pcAddr, &pcOk);
         const uint64_t focusPc = (state.isFinalizing() && state.userAnchorAddress != 0ULL) ? state.userAnchorAddress : pcVal;
         const bool focusPcOk = (state.isFinalizing() && state.userAnchorAddress != 0ULL) ? true : pcOk;
         updateStatusTelemetry(pcAddr, state.currentState.isEmpty() ? m_currentTargetState : state.currentState.toUpper());
         refreshStatusBarMemoryTelemetry();
         if (m_disassemblyView && !state.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !focusPcOk || focusPc == 0ULL || m_disassemblyView->lineForAddress(focusPc) < 0))
             m_disassemblyView->updateDisassembly(state.disassemblyText);
-        if (m_disassemblyView && focusPcOk && focusPc != 0ULL) { m_disassemblyView->setCurrentAddress(focusPc); m_disassemblyView->setActiveSteppingRank(target, focusPc); }
+        if (m_disassemblyView) {
+            if (state.isRunning() && !previewRunningWithPc) {
+                m_disassemblyView->setCurrentAddress(0ULL);
+                m_disassemblyView->setActiveSteppingRank(target, 0ULL);
+            } else if (focusPcOk && focusPc != 0ULL) {
+                m_disassemblyView->setCurrentAddress(focusPc);
+                m_disassemblyView->setActiveSteppingRank(target, focusPc);
+            }
+        }
         if (state.isFinalizing()) {
             const QString anchorFile = !state.userAnchorFile.isEmpty() ? state.userAnchorFile : state.currentFile;
             const int anchorLine = (state.userAnchorLine > 0) ? state.userAnchorLine : state.currentLine;
@@ -688,13 +721,19 @@ void MainWindow::onRankBreakpointChanged(const QString& file, int line, bool isS
     const QFileInfo fi(file);
     const QString absPath = fi.absoluteFilePath(), canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
     if (isSet) {
-        const BreakpointRankMeta meta{rankFilter < 0 ? -1 : rankFilter, condition.trimmed()};
+        auto meta = m_breakpointRankMeta[absPath].value(line);
+        meta.rankFilter = rankFilter < 0 ? -1 : rankFilter;
+        meta.condition = condition.trimmed();
         m_breakpointRankMeta[absPath][line] = meta;
         if (canonPath != absPath) m_breakpointRankMeta[canonPath][line] = meta;
+        m_persistentBreakpoints[absPath].insert(line);
     } else {
         m_breakpointRankMeta[absPath].remove(line);
         if (canonPath != absPath) m_breakpointRankMeta[canonPath].remove(line);
+        m_persistentBreakpoints[absPath].remove(line);
     }
+    gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
+    persistBreakpointMetadataToConfig();
     if (m_coordinator) {
         m_coordinator->setProperty("gl_pending_bp_rank_key", QString("%1:%2").arg(absPath).arg(line));
         m_coordinator->setProperty("gl_pending_bp_rank_val", rankFilter < 0 ? -1 : rankFilter);
@@ -710,11 +749,11 @@ void MainWindow::syncTabBreakpointMetadata(SourceCodeView* view) const {
     if (stored.isEmpty()) return;
     QMap<int, SourceCodeView::BreakpointVisualInfo> meta;
     for (int line : view->breakpoints()) {
-        const auto s = stored.value(line, BreakpointRankMeta{-1, view->breakpointCondition(line)});
-        meta[line] = SourceCodeView::BreakpointVisualInfo{s.rankFilter, s.condition, 0, QString()};
+        const auto s = stored.value(line, BreakpointRankMeta{-1, view->breakpointCondition(line), 0, QString(), true});
+        meta[line] = SourceCodeView::BreakpointVisualInfo{s.rankFilter, s.condition, s.ignoreCount, s.logMessage, s.enabled};
     }
     for (auto it = stored.constBegin(); it != stored.constEnd(); ++it)
-        meta[it.key()] = SourceCodeView::BreakpointVisualInfo{it.value().rankFilter, it.value().condition, 0, QString()};
+        meta[it.key()] = SourceCodeView::BreakpointVisualInfo{it.value().rankFilter, it.value().condition, it.value().ignoreCount, it.value().logMessage, it.value().enabled};
     view->syncBreakpointMetadata(meta);
 }
 

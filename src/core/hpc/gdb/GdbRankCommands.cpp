@@ -339,11 +339,19 @@ void GdbRankCoordinator::continueAll() {
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
-    if (m_processes[i] && m_processes[i]->state.currentState != "running" && m_processes[i]->state.currentState != "exited") {
-      m_processes[i]->state.currentState = "running";
-      m_processes[i]->state.executionTimer.start();
-      writeCmd(static_cast<int>(i), "-exec-continue\n");
-    }
+    auto& rp = m_processes[i];
+    if (!rp || rp->state.isExited() || rp->state.isRunning()) continue;
+    if (rp->resumedInFinalize && rp->state.isFinalizing()) continue;
+    rp->probingSiblingFinalize = false;
+    rp->resumedInFinalize = false;
+    rp->state.currentState = "running";
+    rp->state.registers.remove(16);
+    rp->state.currentFunction.clear();
+    rp->state.currentFile.clear();
+    rp->state.currentLine = 0;
+    rp->state.userAnchorAddress = 0ULL;
+    rp->state.executionTimer.start();
+    writeCmd(static_cast<int>(i), "-exec-continue\n");
   }
 }
 
@@ -352,9 +360,17 @@ void GdbRankCoordinator::continueExecution(int threadId) {
   const int targetRank = (threadId > 0) ? (threadId - 1) : (scoped.isValid() ? scoped.toInt() : -1);
   if (targetRank < 0 || m_processes.empty()) { continueAll(); return; }
   if (targetRank < static_cast<int>(m_processes.size()) && m_processes[targetRank]) {
-    if (auto& st = m_processes[targetRank]->state; st.currentState != "running" && st.currentState != "exited") {
-      st.currentState = "running";
-      st.executionTimer.start();
+    auto& rp = m_processes[targetRank];
+    if (!rp->state.isRunning() && !rp->state.isExited() && !(rp->resumedInFinalize && rp->state.isFinalizing())) {
+      rp->probingSiblingFinalize = false;
+      rp->resumedInFinalize = false;
+      rp->state.currentState = "running";
+      rp->state.registers.remove(16);
+      rp->state.currentFunction.clear();
+      rp->state.currentFile.clear();
+      rp->state.currentLine = 0;
+      rp->state.userAnchorAddress = 0ULL;
+      rp->state.executionTimer.start();
       writeCmd(targetRank, "-exec-continue\n");
     }
   }

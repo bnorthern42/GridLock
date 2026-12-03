@@ -298,6 +298,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
     QString lastHoverVarName; QPoint lastHoverPos; QString lastEvalExpression; QStringList pendingAfterStopCmds;
     QStringList deferredVarDeletes;
     bool autoContinueAfterPending = false, pendingAttach = false, isAttached = false, isRemoteAttach = false, crashed = false;
+    bool probingSiblingFinalize = false, resumedInFinalize = false;
     int pendingInterruptSignals = 0, remoteAttachRetries = 0;
     QString remoteTargetSelectCmd, pendingLogpointMessage; QMap<QString, QString> pendingLogpointArgs;
   };

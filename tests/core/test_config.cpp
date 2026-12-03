@@ -53,6 +53,14 @@ void TestConfig::testSerialization() {
     QVERIFY(content.contains("/app/src/utils.cpp"));
     QVERIFY(content.contains("/app/src/solver.cpp"));
 
+    // Verify full BreakpointConfig metadata (condition, rankFilter, ignoreCount, enabled) persists in .gridlock/workspace.toml.
+    const QList<gridlock::core::BreakpointConfig> bpConfigs = {
+        {QStringLiteral("/app/src/inspection_demo.cpp"), 23, 1, QStringLiteral("rank == 1"), 2, QString(), true},
+        {QStringLiteral("/app/src/inspection_demo.cpp"), 16, -1, QString(), 0, QStringLiteral("hit {i}"), false}};
+    manager.saveBreakpointConfigs(bpConfigs);
+    { QFile wf(".gridlock/workspace.toml"); QVERIFY(wf.open(QIODevice::ReadOnly | QIODevice::Text));
+      const QString wc = QString::fromUtf8(wf.readAll()); QVERIFY2(wc.contains(QStringLiteral("rank == 1")), "workspace.toml must persist breakpoint condition"); }
+
     // Verify programArgs are strictly scoped per target binary and workspace (never leaking globally via QSettings).
     const QString appA = tempDir.filePath(QStringLiteral("app_a"));
     const QString appB = tempDir.filePath(QStringLiteral("app_b"));
@@ -72,8 +80,13 @@ void TestConfig::testSerialization() {
     QVERIFY2(manager.programArgs(otherWs.filePath(QStringLiteral("other_bin"))).isEmpty(),
              "Unconfigured target in another workspace must default to empty programArgs");
 
-    // Switching back to original workspace preserves app_a's args from .gridlock/settings.toml while keeping app_b empty.
+    // Switching back to original workspace preserves app_a's args and full breakpoint metadata while keeping otherWs isolated.
+    QVERIFY2(manager.breakpointConfigs().isEmpty(), "Fresh workspace must not leak prior workspace breakpointConfigs");
     manager.setWorkspace(tempDir.path());
+    const auto loadedBpCfgs = manager.breakpointConfigs();
+    QCOMPARE(loadedBpCfgs.size(), 2);
+    QVERIFY(loadedBpCfgs[0].line == 23 && loadedBpCfgs[0].rankFilter == 1 && loadedBpCfgs[0].condition == QStringLiteral("rank == 1") && loadedBpCfgs[0].ignoreCount == 2 && loadedBpCfgs[0].enabled);
+    QVERIFY(loadedBpCfgs[1].line == 16 && loadedBpCfgs[1].rankFilter == -1 && !loadedBpCfgs[1].enabled);
     QCOMPARE(manager.programArgs(appA), QStringLiteral("--mesh coarse.msh --steps 10"));
     QVERIFY(manager.programArgs(appB).isEmpty());
 

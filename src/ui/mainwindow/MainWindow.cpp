@@ -211,7 +211,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (QFileInfo::exists(initialSource)) loadSourceFile(initialSource);
     bindSourceViewGraphSignals(this, sourceCodeView());
 
-    m_persistentBreakpoints = gridlock::core::ConfigManager::instance().breakpoints();
+    loadBreakpointMetadataFromConfig();
     if (m_editorTabManager) connect(m_editorTabManager, &EditorTabManager::rankBreakpointChanged, this, &MainWindow::onRankBreakpointChanged);
 
     auto& cfg = gridlock::core::ConfigManager::instance();

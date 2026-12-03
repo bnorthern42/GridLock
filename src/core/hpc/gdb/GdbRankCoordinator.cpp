@@ -392,11 +392,46 @@ void GdbRankCoordinator::writeCmd(int rankId, const QString& cmd) {
 }
 
 void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
-  const auto bps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
+  if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
   auto& rp = m_processes[rankId];
   int count = 0;
-  for (auto it = bps.constBegin(); it != bps.constEnd(); ++it)
-    for (int line : *it) { writeCmd(rankId, detail::buildBreakInsertCmd(it.key(), line, QString())); count++; }
+  if (!m_breakpointsCleared) {
+    QMap<QString, core::BreakpointConfig> metaByKey;
+    for (const auto& bc : core::ConfigManager::instance().breakpointConfigs(m_currentBinaryPath)) {
+      metaByKey.insert(QStringLiteral("%1:%2").arg(QFileInfo(bc.file).absoluteFilePath()).arg(bc.line), bc);
+    }
+    for (const auto& pb : m_pendingBreakpoints) {
+      core::BreakpointConfig bc;
+      bc.file = QFileInfo(pb.file).absoluteFilePath();
+      bc.line = pb.line;
+      bc.rankFilter = pb.rankFilter;
+      bc.condition = pb.condition;
+      bc.ignoreCount = pb.ignoreCount;
+      bc.logMessage = pb.logMessage;
+      bc.enabled = pb.enabled;
+      metaByKey.insert(QStringLiteral("%1:%2").arg(bc.file).arg(bc.line), bc);
+    }
+    auto bps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
+    for (auto mit = metaByKey.constBegin(); mit != metaByKey.constEnd(); ++mit) {
+      bps[mit.value().file].insert(mit.value().line);
+    }
+    for (auto it = bps.constBegin(); it != bps.constEnd(); ++it) {
+      const QString absFile = QFileInfo(it.key()).absoluteFilePath();
+      for (int line : *it) {
+        const auto cfg = metaByKey.value(QStringLiteral("%1:%2").arg(absFile).arg(line));
+        if (cfg.rankFilter >= 0 && cfg.rankFilter != rankId) continue;
+        const QString locFull = QStringLiteral("%1:%2").arg(absFile).arg(line);
+        const QString locBase = QStringLiteral("%1:%2").arg(QFileInfo(absFile).fileName()).arg(line);
+        bool alreadyInserted = false;
+        for (const QString& ex : rp->state.breakpoints) {
+          if (ex == locFull || ex == locBase) { alreadyInserted = true; break; }
+        }
+        if (alreadyInserted) continue;
+        writeCmd(rankId, detail::buildBreakInsertCmd(absFile, line, cfg.condition, cfg.ignoreCount, false, !cfg.enabled));
+        count++;
+      }
+    }
+  }
   if (count == 0) {
     writeCmd(rankId, "-exec-continue\n");
     rp->state.currentState = "running";

@@ -472,7 +472,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (m_projectExplorerWidget && (m_projectExplorerWidget->rootPath() != resolvedDir || m_projectExplorerWidget->isSymbolsMode() || m_projectExplorerWidget->isStringsMode()))
         m_projectExplorerWidget->setRootPath(resolvedDir);
     auto& cfg = gridlock::core::ConfigManager::instance();
-    cfg.setWorkspace(resolvedDir); cfg.setLastOpenDir(resolvedDir); m_persistentBreakpoints = cfg.breakpoints();
+    cfg.setWorkspace(resolvedDir); cfg.setLastOpenDir(resolvedDir); loadBreakpointMetadataFromConfig();
     if (m_pluginManager != nullptr) { m_pluginManager->discoverAndLoad(); rebuildToolsPluginsMenu(); }
     const auto loadedPs = cfg.loadProjectSettings();
     for (const auto& w : loadedPs.watchExpressions) if (m_differentialGrid) m_differentialGrid->addVariableColumn(QString::fromStdString(w));

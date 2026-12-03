@@ -140,6 +140,7 @@ struct BreakpointConfig {
   QString condition;  ///< Optional boolean C/C++ condition expression.
   int ignoreCount = 0; ///< Number of hits to ignore before stopping (0 = stop immediately).
   QString logMessage; ///< Non-empty formatted trace message for non-suspending Logpoints.
+  bool enabled = true; ///< Whether the breakpoint is active (true) or disabled (false).
 };
 
 /**

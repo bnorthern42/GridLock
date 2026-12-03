@@ -456,6 +456,16 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       }
     } else if (line.startsWith("*running")) {
       m_rankLanguage.remove(rankId);
+      if (rp->probingSiblingFinalize) {
+        rp->probingSiblingFinalize = false;
+        if (rp->state.isFinalizing()) {
+          rp->resumedInFinalize = true;
+          rp->state.executionTimer.start();
+          if ((rp = currentRp()) != nullptr) emit rankStateChanged(rankId, rp->state);
+          continue;
+        }
+      }
+      rp->resumedInFinalize = false;
       m_rankFrames.remove(rankId);
       rp->state.currentState = "running";
       rp->state.registers.remove(16);

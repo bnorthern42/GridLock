@@ -438,6 +438,8 @@ public slots:
     void onRankBreakpointChanged(const QString& file, int line, bool isSet, int rankFilter,
                                  const QString& condition);
     void syncTabBreakpointMetadata(SourceCodeView* view) const;
+    void persistBreakpointMetadataToConfig(const QString& targetBinary = QString()) const;
+    void loadBreakpointMetadataFromConfig(const QString& targetBinary = QString());
     /** @brief Binds debugger execution, breakpoint-options, and line-sync signals on @p sv idempotently. */
     void bindSourceCodeViewSignals(SourceCodeView* sv);
     void openFile();

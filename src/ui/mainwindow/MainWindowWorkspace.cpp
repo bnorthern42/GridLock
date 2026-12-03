@@ -128,10 +128,23 @@ void MainWindow::setupDocks() {
   });
   connect(m_editorTabManager, &EditorTabManager::breakpointToggled, this,
           [this](const QString& file, int line, bool isSet, const QString& condition) {
-            const QString absoluteFilePath = QFileInfo(file).absoluteFilePath();
-            if (!isSet) m_persistentBreakpoints[absoluteFilePath].remove(line);
-            else m_persistentBreakpoints[absoluteFilePath].insert(line);
+            const QFileInfo fi(file);
+            const QString absoluteFilePath = fi.absoluteFilePath();
+            const QString canonPath = fi.canonicalFilePath().isEmpty() ? absoluteFilePath : fi.canonicalFilePath();
+            if (!isSet) {
+              m_persistentBreakpoints[absoluteFilePath].remove(line);
+              m_breakpointRankMeta[absoluteFilePath].remove(line);
+              if (canonPath != absoluteFilePath) m_breakpointRankMeta[canonPath].remove(line);
+            } else {
+              m_persistentBreakpoints[absoluteFilePath].insert(line);
+              auto& meta = m_breakpointRankMeta[absoluteFilePath][line];
+              if (!condition.trimmed().isEmpty() || !m_breakpointRankMeta[absoluteFilePath].contains(line)) {
+                meta.condition = condition.trimmed();
+              }
+              if (canonPath != absoluteFilePath) m_breakpointRankMeta[canonPath][line] = meta;
+            }
             gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
+            persistBreakpointMetadataToConfig();
             if (m_disassemblyView) {
               const uint64_t bpAddr = sourceLineToAddress(line);
               if (bpAddr != 0ULL && m_disassemblyView->isBookmarked(bpAddr) != isSet) m_disassemblyView->toggleBookmark(bpAddr);

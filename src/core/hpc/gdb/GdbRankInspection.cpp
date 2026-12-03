@@ -14,6 +14,7 @@
 #include "../analysis/DeadlockAnalyzer.hpp"
 #include "../system/HpcIpcCleaner.hpp"
 
+#include <signal.h>
 #include <unistd.h>
 #include <algorithm>
 
@@ -289,6 +290,13 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
         rp->state.userAnchorAddress = anchor->address;
         rp->state.userAnchorFile = anchor->file;
         rp->state.userAnchorLine = anchor->line;
+        if (anchor->address != 0ULL) {
+          rp->state.registers[16] = QStringLiteral("0x%1").arg(anchor->address, 8, 16, QChar('0'));
+        } else {
+          rp->state.registers[16] = QStringLiteral("MPI_Finalize");
+        }
+      } else {
+        rp->state.registers[16] = QStringLiteral("MPI_Finalize");
       }
       emit rankStateChanged(rankId, rp->state);
       if (!isRankValidForGen(rankId, sessionGen)) return true;
@@ -702,9 +710,20 @@ void GdbRankCoordinator::probeRunningSiblingRanks(int stoppedRankId) {
   if (m_shuttingDown || m_processes.size() <= 1) return;
   for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
     if (i == stoppedRankId || !isRankActiveForCoordination(i)) continue;
-    const auto& rp = m_processes[i];
-    if (rp->state.isRunning()) {
+    auto& rp = m_processes[i];
+    if (!rp->state.isRunning()) continue;
+    if (isMockRank(i)) {
       writeCmd(i, QStringLiteral("202-stack-list-frames 0 47\n"));
+      continue;
+    }
+    if (rp->pendingInterruptSignals > 0 || rp->probingSiblingFinalize) continue;
+    rp->probingSiblingFinalize = true;
+    ++rp->pendingInterruptSignals;
+    rp->pendingAfterStopCmds.append(QStringLiteral("202-stack-list-frames 0 47\n"));
+    if (rp->inferiorPid > 0 && !rp->isRemoteAttach) {
+      ::kill(rp->inferiorPid, SIGINT);
+    } else {
+      writeCmd(i, QStringLiteral("-exec-interrupt\n"));
     }
   }
 }

@@ -104,6 +104,9 @@ struct DockHomeSlot {
 struct BreakpointRankMeta {
     int rankFilter = -1;
     QString condition;
+    int ignoreCount = 0;
+    QString logMessage;
+    bool enabled = true;
 };
 
 // Cross-translation-unit internal helpers shared across MainWindow*.cpp files.

@@ -408,9 +408,20 @@ int DisassemblyView::instructionByteLength(uint64_t address) const {
 
 void DisassemblyView::setActiveSteppingRank(int rank, uint64_t pc) {
   m_selectedRank = rank;
-  const QString role = (rank == 0) ? QStringLiteral("COORDINATOR") : QStringLiteral("WORKER");
-  const QString pcHex = QStringLiteral("0x%1").arg(pc, 0, 16);
   const QString sym = m_activeSymbol.isEmpty() ? QStringLiteral("sym.main") : m_activeSymbol;
+  if (rank < 0) {
+    if (m_functionBannerLabel) m_functionBannerLabel->setText(sym);
+    return;
+  }
+  const QString role = (rank == 0) ? QStringLiteral("COORDINATOR") : QStringLiteral("WORKER");
+  if (pc == 0ULL) {
+    if (m_functionBannerLabel) {
+      m_functionBannerLabel->setText(
+          QStringLiteral("[RUNNING: RANK %1] | RANK %1 [%2] | RUNNING...").arg(rank).arg(role));
+    }
+    return;
+  }
+  const QString pcHex = QStringLiteral("0x%1").arg(pc, 0, 16);
   const QString banner = QStringLiteral("[STEPPING: RANK %1] | RANK %1 [%2] | %3 @ %4").arg(rank).arg(role, sym, pcHex);
   if (m_functionBannerLabel) m_functionBannerLabel->setText(banner);
 }

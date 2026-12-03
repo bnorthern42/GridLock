@@ -148,25 +148,115 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
   allBpsTable.insert_or_assign(targetExecutable.toStdString(), targetBpsTable);
   tbl.insert_or_assign("breakpoints", allBpsTable);
 
+  // Prune removed (file, line) entries from workspace breakpoint_configs so deleted breakpoints never linger.
+  if (auto* existingCfgTbl = tbl["breakpoint_configs"].as_table()) {
+    const std::string tKey = targetExecutable.toStdString();
+    if (auto* arrNode = existingCfgTbl->get(tKey); arrNode && arrNode->is_array()) {
+      toml::array kept;
+      for (const auto& elem : *arrNode->as_array()) {
+        if (const auto* row = elem.as_table()) {
+          const QString f = QFileInfo(QString::fromStdString(row->get("file") && row->get("file")->is_string()
+                                                                 ? std::string(row->get("file")->as_string()->get())
+                                                                 : std::string()))
+                                .absoluteFilePath();
+          const int ln = (row->get("line") && row->get("line")->is_integer()) ? static_cast<int>(row->get("line")->as_integer()->get()) : 0;
+          if (breakpoints.value(f).contains(ln)) kept.push_back(*row);
+        }
+      }
+      toml::table updatedCfgTbl = *existingCfgTbl;
+      updatedCfgTbl.insert_or_assign(tKey, kept);
+      tbl.insert_or_assign("breakpoint_configs", updatedCfgTbl);
+    }
+  }
+
   (void)writeTomlAtomically(workspaceFile, tbl);
 }
 
-/** @brief Loads extended breakpoint metadata (condition, ignoreCount, logMessage) from QSettings. */
+/** @brief Loads extended breakpoint metadata (condition, rankFilter, ignoreCount, logMessage, enabled) from `.gridlock/workspace.toml` (or INI when no workspace is set). */
 QList<BreakpointConfig> ConfigManager::breakpointConfigs(const QString& targetExecutable) const {
+  if (!m_workspacePath.isEmpty()) {
+    QString targetKey = targetExecutable;
+    if (targetKey.isEmpty()) targetKey = QString::fromStdString(loadProjectSettings().targetBinary);
+    const QString workspaceFile = QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    toml::table tbl;
+    try {
+      tbl = toml::parse_file(workspaceFile.toStdString());
+    } catch (...) {
+      return {};
+    }
+    QList<BreakpointConfig> out;
+    if (const auto* cfgTbl = tbl["breakpoint_configs"].as_table()) {
+      const toml::node* arrNode = cfgTbl->get(targetKey.toStdString());
+      if (!arrNode && !targetKey.isEmpty()) arrNode = cfgTbl->get("");
+      if (arrNode && arrNode->is_array()) {
+        for (const auto& elem : *arrNode->as_array()) {
+          const auto* row = elem.as_table();
+          if (!row) continue;
+          QString path = (row->get("file") && row->get("file")->is_string())
+                             ? QString::fromStdString(std::string(row->get("file")->as_string()->get()))
+                             : QString();
+          if (path.isEmpty()) continue;
+          if (QFileInfo(path).isRelative()) path = QDir(m_workspacePath).filePath(path);
+          BreakpointConfig bc;
+          bc.file = QFileInfo(path).absoluteFilePath();
+          bc.line = (row->get("line") && row->get("line")->is_integer()) ? static_cast<int>(row->get("line")->as_integer()->get()) : 0;
+          bc.rankFilter = (row->get("rank") && row->get("rank")->is_integer()) ? static_cast<int>(row->get("rank")->as_integer()->get()) : -1;
+          bc.condition = (row->get("cond") && row->get("cond")->is_string()) ? QString::fromStdString(std::string(row->get("cond")->as_string()->get())) : QString();
+          bc.ignoreCount = (row->get("ignore") && row->get("ignore")->is_integer()) ? std::max(0, static_cast<int>(row->get("ignore")->as_integer()->get())) : 0;
+          bc.logMessage = (row->get("log") && row->get("log")->is_string()) ? QString::fromStdString(std::string(row->get("log")->as_string()->get())) : QString();
+          bc.enabled = (row->get("enabled") && row->get("enabled")->is_boolean()) ? row->get("enabled")->as_boolean()->get() : true;
+          if (bc.line > 0) out.append(std::move(bc));
+        }
+      }
+    }
+    return out;
+  }
+
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   const int n = s.beginReadArray(QStringLiteral("bp_meta/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable));
   QList<BreakpointConfig> out;
   for (int i = 0; i < n; ++i) {
     s.setArrayIndex(i);
     out.append({s.value("file").toString(), s.value("line").toInt(), s.value("rank", -1).toInt(),
-                s.value("cond").toString(), s.value("ignore", 0).toInt(), s.value("log").toString()});
+                s.value("cond").toString(), s.value("ignore", 0).toInt(), s.value("log").toString(),
+                s.value("enabled", true).toBool()});
   }
   s.endArray();
   return out;
 }
 
-/** @brief Persists extended breakpoint metadata (condition, ignoreCount, logMessage) to INI settings. */
+/** @brief Persists extended breakpoint metadata (condition, rankFilter, ignoreCount, logMessage, enabled) to `.gridlock/workspace.toml` (or INI when no workspace is set). */
 void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs, const QString& targetExecutable) {
+  if (!m_workspacePath.isEmpty()) {
+    QString targetKey = targetExecutable;
+    if (targetKey.isEmpty()) targetKey = QString::fromStdString(loadProjectSettings().targetBinary);
+    QDir dir(m_workspacePath);
+    QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
+    const QString workspaceFile = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
+    toml::table tbl;
+    if (!loadTomlForUpdate(workspaceFile, tbl)) return;
+
+    toml::table allCfgTbl;
+    if (const auto* existing = tbl["breakpoint_configs"].as_table()) allCfgTbl = *existing;
+    toml::array cfgArr;
+    for (const auto& c : configs) {
+      if (c.file.trimmed().isEmpty() || c.line <= 0) continue;
+      toml::table row;
+      row.insert("file", QFileInfo(c.file).absoluteFilePath().toStdString());
+      row.insert("line", c.line);
+      row.insert("rank", c.rankFilter);
+      row.insert("cond", c.condition.toStdString());
+      row.insert("ignore", qMax(0, c.ignoreCount));
+      row.insert("log", c.logMessage.toStdString());
+      row.insert("enabled", c.enabled);
+      cfgArr.push_back(std::move(row));
+    }
+    allCfgTbl.insert_or_assign(targetKey.toStdString(), std::move(cfgArr));
+    tbl.insert_or_assign("breakpoint_configs", std::move(allCfgTbl));
+    (void)writeTomlAtomically(workspaceFile, tbl);
+    return;
+  }
+
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.beginWriteArray(QStringLiteral("bp_meta/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable));
   for (int i = 0; i < configs.size(); ++i) {
@@ -177,6 +267,7 @@ void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs
     s.setValue("cond", configs[i].condition);
     s.setValue("ignore", qMax(0, configs[i].ignoreCount));
     s.setValue("log", configs[i].logMessage);
+    s.setValue("enabled", configs[i].enabled);
   }
   s.endArray();
 }
