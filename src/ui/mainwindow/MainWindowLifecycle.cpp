@@ -302,7 +302,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                                  self->m_disassemblyView->lineForAddress(pc) < 0)) {
                                 const QString disasm = self->m_elfInspector->disassembleRange(pc, 512, func);
                                 if (!disasm.isEmpty() && self->m_disassemblyView->toPlainText() != disasm) {
-                                    self->m_disassemblyView->setPlainText(disasm);
+                                    self->m_disassemblyView->updateDisassembly(disasm, self->m_elfInspector->lastDecodedInstructions());
                                 }
                             }
                             self->m_disassemblyView->setCurrentAddress(pc);
@@ -372,7 +372,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                         (self->m_disassemblyView->toPlainText().isEmpty() || self->m_disassemblyView->lineForAddress(pcVal) < 0)) {
                         const QString disasm = self->m_elfInspector->disassembleRange(pcVal, 512);
                         if (!disasm.isEmpty() && self->m_disassemblyView->toPlainText() != disasm) {
-                            self->m_disassemblyView->setPlainText(disasm);
+                            self->m_disassemblyView->updateDisassembly(disasm, self->m_elfInspector->lastDecodedInstructions());
                         }
                     }
                     self->m_disassemblyView->setCurrentAddress(pcVal); self->m_disassemblyView->setActiveSteppingRank(rankId, pcVal);

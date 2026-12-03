@@ -6,6 +6,7 @@
 #pragma once
 
 #include "DisassemblyView.hpp"
+#include "../../../core/binary/CapstoneDecoder.hpp"
 
 #include <QMap>
 #include <QString>
@@ -52,5 +53,11 @@ QString formatCfgBlockDisplayLine(const QString& rawLine);
 /** @brief Parses raw disassembly text into basic blocks, branch flow arcs, xrefs, and reconstructed signature. */
 DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
                                               const QString& currentActiveSymbol = QString());
+
+/** @brief Builds CFG basic blocks, branch arcs, and xrefs directly from structured DecodedInstruction metadata. */
+DisassemblyCfgBuildResult buildDisassemblyCfg(
+    const QVector<gridlock::core::DecodedInstruction>& decodedInstructions,
+    const QString& currentActiveSymbol = QString(),
+    const QStringList& formattedLines = {});
 
 }  // namespace gridlock::ui

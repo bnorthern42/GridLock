@@ -187,103 +187,22 @@ QString formatCfgBlockDisplayLine(const QString& rawLine) {
   return addrStr + symPrefix + body;
 }
 
-DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
-                                              const QString& currentActiveSymbol) {
-  DisassemblyCfgBuildResult out;
-  out.activeSymbol = currentActiveSymbol;
+namespace {
 
-  struct ParsedInst {
-    int lineIndex = -1;
-    uint64_t address = 0;
-    QString rawLine, mnemonic;
-    uint64_t targetAddr = 0;
-    bool isUnconditionalBranch = false, isConditionalBranch = false, isRet = false;
-  };
-  QVector<ParsedInst> instructions;
-  const QStringList lines = asmCode.split('\n');
-  static const QRegularExpression targetHexRegex(QStringLiteral("(0x[0-9a-fA-F]+)"));
-  static const QRegularExpression ripRegex(QStringLiteral("\\[rip\\s*([+-])\\s*(0x[0-9a-fA-F]+)\\]"));
-  static const QSet<QString> condBranches = {
-      QStringLiteral("je"),  QStringLiteral("jz"),  QStringLiteral("jne"), QStringLiteral("jnz"),
-      QStringLiteral("jg"),  QStringLiteral("jge"), QStringLiteral("jl"),  QStringLiteral("jle"),
-      QStringLiteral("ja"),  QStringLiteral("jae"), QStringLiteral("jb"),  QStringLiteral("jbe"),
-      QStringLiteral("js"),  QStringLiteral("jns"), QStringLiteral("jo"),  QStringLiteral("jno")};
+struct ParsedCfgInst {
+  int lineIndex = -1;
+  uint64_t address = 0;
+  QString rawLine;
+  QString mnemonic;
+  uint64_t targetAddr = 0;
+  bool isUnconditionalBranch = false;
+  bool isConditionalBranch = false;
+  bool isRet = false;
+};
 
-  struct PendingRipXref {
-    int instIdx;
-    uint64_t addr;
-    bool isAdd;
-    uint64_t offset;
-    QString mnem;
-    QString rawLine;
-  };
-  QVector<PendingRipXref> pendingRipXrefs;
-
-  for (int i = 0; i < lines.size(); ++i) {
-    const QString& line = lines[i];
-    uint64_t addr = 0;
-    QString symName, mnem, operands;
-    if (!splitDisassemblyLineText(line, &addr, &symName, &mnem, &operands)) continue;
-    if (!symName.isEmpty() && instructions.isEmpty()) {
-      out.activeSymbol = QStringLiteral("sym.") + symName;
-    }
-
-    ParsedInst inst{i, addr, line.trimmed(), mnem, 0, false, false, false};
-    if (mnem == QStringLiteral("jmp") || mnem == QStringLiteral("jmpq")) {
-      inst.isUnconditionalBranch = true;
-    } else if (condBranches.contains(mnem)) {
-      inst.isConditionalBranch = true;
-    } else if (mnem == QStringLiteral("ret") || mnem == QStringLiteral("retq")) {
-      inst.isRet = true;
-    }
-    if (inst.isUnconditionalBranch || inst.isConditionalBranch) {
-      const auto tMatch = targetHexRegex.match(operands);
-      if (tMatch.hasMatch()) {
-        bool tok = false;
-        const uint64_t target = tMatch.captured(1).toULongLong(&tok, 16);
-        if (tok) inst.targetAddr = target;
-      }
-    }
-    out.addrToLine.insert(addr, i);
-    out.lineToAddr.insert(i, addr);
-    instructions.append(inst);
-
-    if (mnem == QStringLiteral("call") || mnem == QStringLiteral("callq")) {
-      const auto tMatch = targetHexRegex.match(operands);
-      const uint64_t toAddr = tMatch.hasMatch() ? tMatch.captured(1).toULongLong(nullptr, 16) : 0ULL;
-      const int angOpen = operands.indexOf(QLatin1Char('<'));
-      const int angClose = (angOpen >= 0) ? findClosingDisasmSymbolAngle(operands, angOpen) : -1;
-      const QString calleeSym =
-          (angClose > angOpen) ? operands.mid(angOpen + 1, angClose - angOpen - 1) : QString();
-      out.xrefs.append(XrefRecord{addr, toAddr, QStringLiteral("CALL"), mnem, inst.rawLine, calleeSym});
-    } else if (inst.isUnconditionalBranch || inst.isConditionalBranch) {
-      out.xrefs.append(XrefRecord{addr,
-                                  inst.targetAddr,
-                                  inst.isUnconditionalBranch ? QStringLiteral("JMP") : QStringLiteral("CJMP"),
-                                  mnem,
-                                  inst.rawLine,
-                                  QString()});
-    } else if (const auto ripMatch = ripRegex.match(operands); ripMatch.hasMatch()) {
-      const uint64_t offset = ripMatch.captured(2).toULongLong(nullptr, 16);
-      pendingRipXrefs.append(PendingRipXref{static_cast<int>(instructions.size()) - 1,
-                                            addr,
-                                            ripMatch.captured(1) == QStringLiteral("+"),
-                                            offset,
-                                            mnem,
-                                            inst.rawLine});
-    }
-  }
-
-  for (const auto& p : pendingRipXrefs) {
-    const uint64_t ripBase =
-        (p.instIdx >= 0 && p.instIdx + 1 < instructions.size()) ? instructions[p.instIdx + 1].address : (p.addr + 7);
-    const uint64_t eff = p.isAdd ? (ripBase + p.offset) : (ripBase - p.offset);
-    out.xrefs.append(XrefRecord{p.addr, eff, QStringLiteral("DATA"), p.mnem, p.rawLine, QString()});
-  }
-
-  if (instructions.isEmpty()) {
-    return out;
-  }
+void finalizeCfgFromParsedInstructions(const QVector<ParsedCfgInst>& instructions,
+                                       DisassemblyCfgBuildResult& out) {
+  if (instructions.isEmpty()) return;
 
   out.hasInstructions = true;
   out.entryAddress = instructions.first().address;
@@ -295,7 +214,7 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
   blockLeaders.insert(instructions.first().address);
 
   for (int idx = 0; idx < instructions.size(); ++idx) {
-    const ParsedInst& inst = instructions[idx];
+    const ParsedCfgInst& inst = instructions[idx];
     if (inst.isConditionalBranch || inst.isUnconditionalBranch) {
       if (inst.targetAddr != 0 && out.addrToLine.contains(inst.targetAddr)) {
         out.branchArcs.append(BranchArc{inst.lineIndex,
@@ -315,7 +234,7 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
   bool hasCurrent = false;
 
   for (int idx = 0; idx < instructions.size(); ++idx) {
-    const ParsedInst& inst = instructions[idx];
+    const ParsedCfgInst& inst = instructions[idx];
     if (blockLeaders.contains(inst.address)) {
       if (hasCurrent) out.basicBlocks.append(currentBlock);
       currentBlock = DisasmBasicBlock{};
@@ -369,6 +288,184 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
   out.functionSignature = (hasArgcArgv || out.activeSymbol == QStringLiteral("sym.main"))
                               ? QStringLiteral("int %1(int argc, char **argv)").arg(out.activeSymbol)
                               : QStringLiteral("int %1(void)").arg(out.activeSymbol);
+}
+
+}  // namespace
+
+DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
+                                              const QString& currentActiveSymbol) {
+  DisassemblyCfgBuildResult out;
+  out.activeSymbol = currentActiveSymbol;
+
+  QVector<ParsedCfgInst> instructions;
+  const QStringList lines = asmCode.split('\n');
+  static const QRegularExpression targetHexRegex(QStringLiteral("(0x[0-9a-fA-F]+)"));
+  static const QRegularExpression ripRegex(QStringLiteral("\\[rip\\s*([+-])\\s*(0x[0-9a-fA-F]+)\\]"));
+  static const QSet<QString> condBranches = {
+      QStringLiteral("je"),  QStringLiteral("jz"),  QStringLiteral("jne"), QStringLiteral("jnz"),
+      QStringLiteral("jg"),  QStringLiteral("jge"), QStringLiteral("jl"),  QStringLiteral("jle"),
+      QStringLiteral("ja"),  QStringLiteral("jae"), QStringLiteral("jb"),  QStringLiteral("jbe"),
+      QStringLiteral("js"),  QStringLiteral("jns"), QStringLiteral("jo"),  QStringLiteral("jno")};
+
+  struct PendingRipXref {
+    int instIdx;
+    uint64_t addr;
+    bool isAdd;
+    uint64_t offset;
+    QString mnem;
+    QString rawLine;
+  };
+  QVector<PendingRipXref> pendingRipXrefs;
+
+  for (int i = 0; i < lines.size(); ++i) {
+    const QString& line = lines[i];
+    uint64_t addr = 0;
+    QString symName, mnem, operands;
+    if (!splitDisassemblyLineText(line, &addr, &symName, &mnem, &operands)) continue;
+    if (!symName.isEmpty() && instructions.isEmpty()) {
+      out.activeSymbol = QStringLiteral("sym.") + symName;
+    }
+
+    ParsedCfgInst inst{i, addr, line.trimmed(), mnem, 0, false, false, false};
+    if (mnem == QStringLiteral("jmp") || mnem == QStringLiteral("jmpq")) {
+      inst.isUnconditionalBranch = true;
+    } else if (condBranches.contains(mnem)) {
+      inst.isConditionalBranch = true;
+    } else if (mnem == QStringLiteral("ret") || mnem == QStringLiteral("retq")) {
+      inst.isRet = true;
+    }
+    if (inst.isUnconditionalBranch || inst.isConditionalBranch) {
+      const auto tMatch = targetHexRegex.match(operands);
+      if (tMatch.hasMatch()) {
+        bool tok = false;
+        const uint64_t target = tMatch.captured(1).toULongLong(&tok, 16);
+        if (tok) inst.targetAddr = target;
+      }
+    }
+    out.addrToLine.insert(addr, i);
+    out.lineToAddr.insert(i, addr);
+    instructions.append(inst);
+
+    if (mnem == QStringLiteral("call") || mnem == QStringLiteral("callq")) {
+      const auto tMatch = targetHexRegex.match(operands);
+      const uint64_t toAddr = tMatch.hasMatch() ? tMatch.captured(1).toULongLong(nullptr, 16) : 0ULL;
+      const int angOpen = operands.indexOf(QLatin1Char('<'));
+      const int angClose = (angOpen >= 0) ? findClosingDisasmSymbolAngle(operands, angOpen) : -1;
+      const QString calleeSym =
+          (angClose > angOpen) ? operands.mid(angOpen + 1, angClose - angOpen - 1) : QString();
+      out.xrefs.append(XrefRecord{addr, toAddr, QStringLiteral("CALL"), mnem, inst.rawLine, calleeSym});
+    } else if (inst.isUnconditionalBranch || inst.isConditionalBranch) {
+      out.xrefs.append(XrefRecord{addr,
+                                  inst.targetAddr,
+                                  inst.isUnconditionalBranch ? QStringLiteral("JMP") : QStringLiteral("CJMP"),
+                                  mnem,
+                                  inst.rawLine,
+                                  QString()});
+    } else if (const auto ripMatch = ripRegex.match(operands); ripMatch.hasMatch()) {
+      const uint64_t offset = ripMatch.captured(2).toULongLong(nullptr, 16);
+      pendingRipXrefs.append(PendingRipXref{static_cast<int>(instructions.size()) - 1,
+                                            addr,
+                                            ripMatch.captured(1) == QStringLiteral("+"),
+                                            offset,
+                                            mnem,
+                                            inst.rawLine});
+    }
+  }
+
+  for (const auto& p : pendingRipXrefs) {
+    const uint64_t ripBase =
+        (p.instIdx >= 0 && p.instIdx + 1 < instructions.size()) ? instructions[p.instIdx + 1].address : (p.addr + 7);
+    const uint64_t eff = p.isAdd ? (ripBase + p.offset) : (ripBase - p.offset);
+    out.xrefs.append(XrefRecord{p.addr, eff, QStringLiteral("DATA"), p.mnem, p.rawLine, QString()});
+  }
+
+  finalizeCfgFromParsedInstructions(instructions, out);
+  return out;
+}
+
+DisassemblyCfgBuildResult buildDisassemblyCfg(
+    const QVector<gridlock::core::DecodedInstruction>& decodedInstructions,
+    const QString& currentActiveSymbol,
+    const QStringList& formattedLines) {
+  DisassemblyCfgBuildResult out;
+  out.activeSymbol = currentActiveSymbol;
+  if (decodedInstructions.isEmpty()) return out;
+
+  static const QRegularExpression ripRegex(QStringLiteral("\\[rip\\s*([+-])\\s*(0x[0-9a-fA-F]+)\\]"));
+  QHash<uint64_t, QPair<int, QString>> lineByAddr;
+  if (!formattedLines.isEmpty()) {
+    lineByAddr.reserve(formattedLines.size());
+    for (int i = 0; i < formattedLines.size(); ++i) {
+      uint64_t addr = 0;
+      QString sym;
+      if (splitDisassemblyLineText(formattedLines[i], &addr, &sym, nullptr, nullptr)) {
+        lineByAddr.insert(addr, {i, formattedLines[i].trimmed()});
+        if (out.activeSymbol.isEmpty() && !sym.isEmpty()) out.activeSymbol = QStringLiteral("sym.") + sym;
+      }
+    }
+  }
+
+  QVector<ParsedCfgInst> instructions;
+  instructions.reserve(decodedInstructions.size());
+  const uint64_t baseAddr = decodedInstructions.first().address;
+  const QString symTag = out.activeSymbol.startsWith(QStringLiteral("sym."))
+                             ? out.activeSymbol.mid(4)
+                             : (out.activeSymbol.isEmpty() ? QStringLiteral("entry") : out.activeSymbol);
+
+  for (int i = 0; i < decodedInstructions.size(); ++i) {
+    const auto& d = decodedInstructions[i];
+    int lineIdx = i;
+    QString rawLine;
+    if (lineByAddr.contains(d.address)) {
+      const auto pair = lineByAddr.value(d.address);
+      lineIdx = pair.first;
+      rawLine = pair.second;
+    } else {
+      const QString body = d.operands.isEmpty() ? d.mnemonic : (d.mnemonic + QLatin1Char(' ') + d.operands);
+      rawLine = QStringLiteral("0x%1 <%2+%3>: %4")
+                    .arg(d.address, 8, 16, QChar('0'))
+                    .arg(symTag)
+                    .arg(d.address >= baseAddr ? (d.address - baseAddr) : 0ULL)
+                    .arg(body);
+    }
+
+    ParsedCfgInst inst{
+        lineIdx,
+        d.address,
+        rawLine,
+        d.mnemonic,
+        d.branchTarget,
+        d.isJump && !d.isConditionalJump,
+        d.isJump && d.isConditionalJump,
+        d.isReturn};
+    out.addrToLine.insert(d.address, lineIdx);
+    out.lineToAddr.insert(lineIdx, d.address);
+    instructions.append(inst);
+
+    if (d.isCall) {
+      QString calleeSym;
+      const int angOpen = rawLine.lastIndexOf(QLatin1Char('<'));
+      const int angClose = (angOpen >= 0) ? findClosingDisasmSymbolAngle(rawLine, angOpen) : -1;
+      if (angClose > angOpen && angOpen > rawLine.indexOf(QLatin1Char(':'))) {
+        calleeSym = rawLine.mid(angOpen + 1, angClose - angOpen - 1);
+      }
+      out.xrefs.append(XrefRecord{d.address, d.branchTarget, QStringLiteral("CALL"), d.mnemonic, rawLine, calleeSym});
+    } else if (d.isJump) {
+      out.xrefs.append(XrefRecord{d.address,
+                                  d.branchTarget,
+                                  d.isConditionalJump ? QStringLiteral("CJMP") : QStringLiteral("JMP"),
+                                  d.mnemonic,
+                                  rawLine,
+                                  QString()});
+    } else if (const auto ripMatch = ripRegex.match(d.operands); ripMatch.hasMatch()) {
+      const uint64_t offset = ripMatch.captured(2).toULongLong(nullptr, 16);
+      const uint64_t nextIp = d.address + static_cast<uint64_t>(std::max<qsizetype>(1, d.bytes.size()));
+      const uint64_t eff = (ripMatch.captured(1) == QStringLiteral("+")) ? (nextIp + offset) : (nextIp - offset);
+      out.xrefs.append(XrefRecord{d.address, eff, QStringLiteral("DATA"), d.mnemonic, rawLine, QString()});
+    }
+  }
+
+  finalizeCfgFromParsedInstructions(instructions, out);
   return out;
 }
 

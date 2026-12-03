@@ -119,7 +119,22 @@ QString DisassemblyView::formatCfgDisplayLine(const QString &rawLine) {
  * @param asmCode Raw linear assembly code text.
  */
 void DisassemblyView::parseDisassembly(const QString &asmCode) {
-  DisassemblyCfgBuildResult parsed = buildDisassemblyCfg(asmCode, m_activeSymbol);
+  DisassemblyCfgBuildResult parsed;
+  bool useStructured = false;
+  if (!m_decodedInstructions.isEmpty()) {
+    const QStringList lines = asmCode.split(QLatin1Char('\n'));
+    uint64_t firstAddr = 0ULL;
+    for (const QString& l : lines) {
+      if (splitDisassemblyLineText(l, &firstAddr, nullptr, nullptr, nullptr)) break;
+    }
+    if (firstAddr != 0ULL && m_decodedByAddr.contains(firstAddr)) {
+      parsed = buildDisassemblyCfg(m_decodedInstructions, m_activeSymbol, lines);
+      useStructured = parsed.hasInstructions;
+    }
+  }
+  if (!useStructured) {
+    parsed = buildDisassemblyCfg(asmCode, m_activeSymbol);
+  }
   m_branchArcs = std::move(parsed.branchArcs);
   m_basicBlocks = std::move(parsed.basicBlocks);
   m_addrToLine = std::move(parsed.addrToLine);

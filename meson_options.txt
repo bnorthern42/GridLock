@@ -4,3 +4,5 @@ option('svg', type: 'feature', value: 'auto',
        description: 'Enable optional Qt6::Svg export support')
 option('sql', type: 'feature', value: 'auto',
        description: 'Enable optional Qt6::Sql support for offline Dash docset indexing')
+option('capstone', type: 'feature', value: 'auto',
+       description: 'Enable optional Capstone multi-architecture disassembly decoder')

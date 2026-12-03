@@ -1,0 +1,11 @@
+# Meson CMake fallback wrap for Capstone 5.0.6 (mirrored in external/capstone.wrap
+# because GridLock sets subproject_dir : 'external' in meson.build).
+[wrap-file]
+directory = capstone-5.0.6
+source_url = https://github.com/capstone-engine/capstone/archive/refs/tags/5.0.6.tar.gz
+source_filename = capstone-5.0.6.tar.gz
+source_hash = 240ebc834c51aae41ca9215d3190cc372fd132b9c5c8aa2d5f19ca0c325e28f9
+method = cmake
+
+[provide]
+dependency_names = capstone

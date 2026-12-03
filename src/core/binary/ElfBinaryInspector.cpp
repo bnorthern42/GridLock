@@ -19,6 +19,25 @@
 namespace gridlock {
 namespace core {
 
+void ElfBinaryInspector::setUseCapstone(bool enabled) {
+    if (m_useCapstone != enabled) {
+        m_useCapstone = enabled;
+        m_cachedDisasmText.clear();
+        m_cachedDecodedInstructions.clear();
+        m_cachedDisasmStart = 0;
+        m_cachedDisasmSize = 0;
+    }
+}
+
+QVector<DecodedInstruction> ElfBinaryInspector::decodeRange(uint64_t startAddr, uint64_t size) const {
+    if (!m_valid || size == 0 || !m_useCapstone || !CapstoneDecoder::isAvailable()) return {};
+    const DisasmArchitecture arch = CapstoneDecoder::architectureFromElfMachine(m_elfMachine);
+    if (arch == DisasmArchitecture::Unknown) return {};
+    const QByteArray rawBytes = readVirtualMemory(startAddr, size);
+    if (rawBytes.isEmpty()) return {};
+    return CapstoneDecoder::decodeBytes(arch, rawBytes, startAddr);
+}
+
 /**
  * @brief Sets an optional C/C++ source filename basename filter for DWARF line table extraction.
  * @param sourceFileName Basename or path of primary source file (e.g., "deadlock_ring.cpp").
@@ -112,7 +131,101 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
         return m_cachedDisasmText;
     }
 
-    // Step 1: Invoke cached objdump binary with C++ demangling (-C) and DWARF line numbers (-l).
+    // Step 1: Prefer Capstone structured decoding when enabled and architecture is supported.
+    const DisasmArchitecture csArch = CapstoneDecoder::architectureFromElfMachine(m_elfMachine);
+    if (m_useCapstone && CapstoneDecoder::isAvailable() && csArch != DisasmArchitecture::Unknown) {
+        const QByteArray rawBytes = readVirtualMemory(effectiveStart, effectiveSize);
+        if (!rawBytes.isEmpty()) {
+            const QVector<DecodedInstruction> decoded = CapstoneDecoder::decodeBytes(csArch, rawBytes, effectiveStart);
+            if (!decoded.isEmpty()) {
+                ensureDwarfLineTableLoaded();
+                QHash<uint64_t, QString> symByAddr;
+                symByAddr.reserve(m_symbols.size());
+                for (const auto& s : m_symbols) {
+                    if (s.address != 0 && !s.name.isEmpty() && !symByAddr.contains(s.address)) {
+                        symByAddr.insert(s.address, s.name);
+                    }
+                }
+                const QString currentSym = effectiveSymName.isEmpty() ? QStringLiteral("entry") : effectiveSymName;
+                QMap<int, uint64_t> parsedLineToAddr;
+                QMap<uint64_t, int> parsedAddrToLine;
+                QString formatted;
+                formatted.reserve(decoded.size() * 64);
+
+                for (const DecodedInstruction& d : decoded) {
+                    QString body = d.mnemonic;
+                    if (!d.operands.isEmpty()) {
+                        QString ops = d.operands;
+                        if ((d.isCall || d.isJump) && d.branchTarget != 0) {
+                            const QString hexTarget = QStringLiteral("0x%1").arg(d.branchTarget, 8, 16, QChar('0'));
+                            const QString targetSym = symByAddr.value(d.branchTarget);
+                            if (csArch == DisasmArchitecture::X86_64) {
+                                ops = targetSym.isEmpty() ? hexTarget : QStringLiteral("%1 <%2>").arg(hexTarget, targetSym);
+                            } else if (!targetSym.isEmpty()) {
+                                ops += QStringLiteral(" <%1>").arg(targetSym);
+                            }
+                        }
+                        body = d.mnemonic.leftJustified(6, QLatin1Char(' ')) + QLatin1Char(' ') + ops;
+                    }
+
+                    int mappedLine = -1;
+                    if (m_dwarfAddrToLoc.contains(d.address)) {
+                        const DwarfSourceLocation& loc = m_dwarfAddrToLoc.value(d.address);
+                        const QString base = QFileInfo(loc.filePath).fileName();
+                        if (loc.line > 0 && (m_sourceFileFilter.isEmpty() ||
+                                             base.compare(m_sourceFileFilter, Qt::CaseInsensitive) == 0)) {
+                            mappedLine = loc.line;
+                        }
+                    } else if (!m_dwarfAddrToLoc.isEmpty()) {
+                        auto it = m_dwarfAddrToLoc.upperBound(d.address);
+                        if (it != m_dwarfAddrToLoc.begin()) {
+                            --it;
+                            if (d.address >= it.key() && (d.address - it.key()) <= 32ULL) {
+                                const DwarfSourceLocation& loc = it.value();
+                                const QString base = QFileInfo(loc.filePath).fileName();
+                                if (loc.line > 0 && (m_sourceFileFilter.isEmpty() ||
+                                                     base.compare(m_sourceFileFilter, Qt::CaseInsensitive) == 0)) {
+                                    mappedLine = loc.line;
+                                }
+                            }
+                        }
+                    }
+
+                    const uint64_t offset = (d.address >= effectiveStart) ? (d.address - effectiveStart) : 0;
+                    if (mappedLine > 0) {
+                        if (!parsedLineToAddr.contains(mappedLine)) parsedLineToAddr.insert(mappedLine, d.address);
+                        parsedAddrToLine.insert(d.address, mappedLine);
+                        formatted += QStringLiteral("0x%1 <%2+%3>: %4 ; line %5\n")
+                                         .arg(d.address, 8, 16, QChar('0'))
+                                         .arg(currentSym)
+                                         .arg(offset)
+                                         .arg(body)
+                                         .arg(mappedLine);
+                    } else {
+                        formatted += QStringLiteral("0x%1 <%2+%3>: %4\n")
+                                         .arg(d.address, 8, 16, QChar('0'))
+                                         .arg(currentSym)
+                                         .arg(offset)
+                                         .arg(body);
+                    }
+                }
+                const QString cleanFormatted = formatted.trimmed();
+                if (!cleanFormatted.isEmpty()) {
+                    m_dwarfLineToAddr = parsedLineToAddr;
+                    m_dwarfAddrToLine = parsedAddrToLine;
+                    m_cachedDisasmStart = effectiveStart;
+                    m_cachedDisasmSize = effectiveSize;
+                    m_cachedPatchGen = m_patchedByteCount;
+                    m_cachedDisasmText = cleanFormatted;
+                    m_cachedDecodedInstructions = decoded;
+                    return cleanFormatted;
+                }
+            }
+        }
+    }
+
+    // Step 2: Fallback to cached objdump binary with C++ demangling (-C) and DWARF line numbers (-l).
+    m_cachedDecodedInstructions.clear();
     static const QString kObjdumpBin = QStandardPaths::findExecutable(QStringLiteral("objdump"));
     uint64_t stopAddr = 0;
     const bool validRange = !__builtin_add_overflow(effectiveStart, effectiveSize, &stopAddr);

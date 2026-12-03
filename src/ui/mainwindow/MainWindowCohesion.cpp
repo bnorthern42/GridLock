@@ -302,7 +302,7 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     if (m_memView && !m_debugSessionActive) m_memView->clear();
     if (mainAddr != 0ULL && !sourceFilter.isEmpty()) {
         const QString disasm = m_elfInspector->disassembleSymbol(mainSymName, sourceFilter, &m_dwarfLineToAddress, &m_dwarfAddressToLine);
-        if (m_disassemblyView && !disasm.isEmpty()) m_disassemblyView->setPlainText(disasm);
+        if (m_disassemblyView && !disasm.isEmpty()) m_disassemblyView->updateDisassembly(disasm, m_elfInspector->lastDecodedInstructions());
         const bool keepLinear = m_disassemblyView && !m_disassemblyView->isGraphMode() &&
                                 !m_disassemblyView->isDecompilerMode() && !m_disassemblyView->isSplitGraphDecompilerMode() &&
                                 !m_forceDecompilerFallback && m_workspacePerspective != WorkspacePerspective::Binary;

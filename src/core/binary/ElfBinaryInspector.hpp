@@ -19,6 +19,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "CapstoneDecoder.hpp"
+
 namespace gridlock {
 namespace core {
 
@@ -121,6 +123,21 @@ public:
 
     /** @brief Returns virtual address of the program entry point (e_entry). */
     uint64_t entryPoint() const { return m_entryPoint; }
+
+    /** @brief Returns ELF e_machine architecture code (e.g., EM_X86_64, EM_AARCH64). */
+    uint16_t elfMachine() const noexcept { return m_elfMachine; }
+
+    /** @brief Enables or bypasses optional Capstone disassembly (falls back to objdump when false). */
+    void setUseCapstone(bool enabled);
+
+    /** @brief Returns true if Capstone decoding is enabled for this inspector instance. */
+    bool useCapstone() const noexcept { return m_useCapstone; }
+
+    /** @brief Decodes raw instructions in virtual address range using Capstone when available. */
+    QVector<DecodedInstruction> decodeRange(uint64_t startAddr, uint64_t size) const;
+
+    /** @brief Returns structured Capstone instructions from the most recent disassembleRange() call. */
+    const QVector<DecodedInstruction>& lastDecodedInstructions() const noexcept { return m_cachedDecodedInstructions; }
 
     /** @brief Returns disk path of the inspected binary. */
     QString filePath() const { return m_filePath; }
@@ -270,6 +287,8 @@ private:
     QString m_filePath;               ///< Filesystem path to inspected binary.
     QByteArray m_fileData;            ///< Raw binary file contents in memory.
     bool m_valid = false;             ///< True if file is valid ELF64.
+    uint16_t m_elfMachine = EM_NONE;  ///< ELF e_machine architecture identifier.
+    bool m_useCapstone = (GRIDLOCK_HAS_CAPSTONE != 0); ///< When true, prefer Capstone over objdump.
     uint64_t m_entryPoint = 0;        ///< Program entry point virtual address.
     QList<ElfSectionInfo> m_sections; ///< List of parsed section headers.
     QList<ElfSymbolInfo> m_symbols;   ///< List of parsed symbols.
@@ -285,6 +304,7 @@ private:
     mutable uint64_t m_cachedDisasmSize = 0;       ///< Byte size of cached disassembly region.
     mutable int m_cachedPatchGen = -1;             ///< Patch generation counter of cached disassembly.
     mutable QString m_cachedDisasmText;            ///< Cached formatted disassembly listing.
+    mutable QVector<DecodedInstruction> m_cachedDecodedInstructions; ///< Cached Capstone decoded instructions.
 };
 
 namespace utils {

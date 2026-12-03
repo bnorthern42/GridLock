@@ -41,8 +41,40 @@ if not qterm_opt.disabled()
   endif
 endif
 add_project_arguments(have_qtermwidget6 ? '-DHAVE_QTERMWIDGET6=1' : '-DHAVE_QTERMWIDGET6=0', language: 'cpp')
+capstone_opt = get_option('capstone')
+capstone_deps = []
+have_capstone = false
+if not capstone_opt.disabled()
+  capstone_dep = dependency('capstone', required: false)
+  if not capstone_dep.found()
+    cmake_mod = import('cmake')
+    cs_opts = cmake_mod.subproject_options()
+    cs_opts.add_cmake_defines({
+      'BUILD_SHARED_LIBS': 'OFF',
+      'BUILD_STATIC_LIBS': 'ON',
+      'CAPSTONE_BUILD_TESTS': 'OFF',
+      'CAPSTONE_BUILD_CSTOOL': 'OFF',
+      'CAPSTONE_BUILD_CSTEST': 'OFF',
+      'CAPSTONE_INSTALL': 'OFF',
+      'CAPSTONE_ARCHITECTURE_DEFAULT': 'OFF',
+      'CAPSTONE_X86_SUPPORT': 'ON',
+      'CAPSTONE_ARM64_SUPPORT': 'ON',
+    })
+    cs_opts.set_override_option('warning_level', '0')
+    cs_subproj = cmake_mod.subproject('capstone', options: cs_opts, required: capstone_opt)
+    if cs_subproj.found()
+      capstone_dep = cs_subproj.dependency('capstone_static')
+    endif
+  endif
+  if capstone_dep.found()
+    capstone_deps = [capstone_dep]
+    have_capstone = true
+  endif
+endif
+add_project_arguments(have_capstone ? '-DGRIDLOCK_HAS_CAPSTONE=1' : '-DGRIDLOCK_HAS_CAPSTONE=0', language: 'cpp')
 summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
+  'Disassembly backend': have_capstone ? 'Capstone (x86_64/AArch64) + objdump fallback' : 'objdump fallback',
   'Qt6::Svg export': have_qt6_svg,
   'Qt6::Sql docsets': have_qt6_sql,
   'Qt6::Test suites': qt6_test_dep.found(),
@@ -83,6 +115,7 @@ core_src_files = [
   'src/core/managers/DocsetManager.cpp',
   'src/core/managers/DocsetManagerIndex.cpp',
   'src/core/utils/CliParser.cpp',
+  'src/core/binary/CapstoneDecoder.cpp',
   'src/core/binary/ElfBinaryInspector.cpp',
   'src/core/binary/ElfBinaryParser.cpp',
   'src/core/utils/SearchEverywhereEngine.cpp',
@@ -111,13 +144,13 @@ gridlock_core_lib = static_library('gridlock_core',
   core_src_files,
   core_moc_files,
   include_directories : inc,
-  dependencies : qt6_app_deps + [tomlplusplus_dep],
+  dependencies : qt6_app_deps + [tomlplusplus_dep] + capstone_deps,
 )
 
 gridlock_core_dep = declare_dependency(
   link_with : gridlock_core_lib,
   include_directories : inc,
-  dependencies : qt6_app_deps + [tomlplusplus_dep],
+  dependencies : qt6_app_deps + [tomlplusplus_dep] + capstone_deps,
 )
 
 # 2. HPC library: GDB/MI, LLDB-DAP, Slurm, /proc scanner, memory readers, deadlock, commands, variable model
@@ -646,6 +679,14 @@ test('plugin_manager_tests', gridlock_plugin_manager_tests,
   depends : [test_dummy_plugin, test_bad_abi_plugin],
   env: ['QT_QPA_PLATFORM=offscreen'],
 )
+
+gridlock_capstone_decoder_tests = executable('gridlock_capstone_decoder_tests',
+  ['tests/core/test_capstone_decoder.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_capstone_decoder.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('capstone_decoder_tests', gridlock_capstone_decoder_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)

@@ -285,7 +285,9 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
             if (m_elfInspector && m_elfInspector->isValid() &&
                 (m_disassemblyView->toPlainText().isEmpty() || m_disassemblyView->lineForAddress(parsedAddr) < 0)) {
                 const QString disasm = m_elfInspector->disassembleRange(parsedAddr, disasmVisible ? 512 : 128);
-                if (!disasm.isEmpty() && m_disassemblyView->toPlainText() != disasm) m_disassemblyView->setPlainText(disasm);
+                if (!disasm.isEmpty() && m_disassemblyView->toPlainText() != disasm) {
+                    m_disassemblyView->updateDisassembly(disasm, m_elfInspector->lastDecodedInstructions());
+                }
             }
             const bool hasSourceMapping =
                 ((parsedAddr >= 0x00401120ULL && parsedAddr <= 0x004011ffULL) ||

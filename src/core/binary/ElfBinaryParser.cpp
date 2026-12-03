@@ -74,6 +74,7 @@ bool ElfBinaryInspector::loadFile(const QString& filePath) {
 bool ElfBinaryInspector::loadFromData(const QByteArray& data, const QString& sourcePath) {
     // Step 1: Reset all internal state before beginning parsing pass
     m_valid = false;
+    m_elfMachine = EM_NONE;
     m_entryPoint = 0;
     m_sections.clear();
     m_symbols.clear();
@@ -88,6 +89,7 @@ bool ElfBinaryInspector::loadFromData(const QByteArray& data, const QString& sou
     m_cachedDisasmSize = 0;
     m_cachedPatchGen = -1;
     m_cachedDisasmText.clear();
+    m_cachedDecodedInstructions.clear();
     m_fileData = data;
     m_filePath = sourcePath;
 
@@ -113,8 +115,9 @@ bool ElfBinaryInspector::loadFromData(const QByteArray& data, const QString& sou
         return false;
     }
 
-    // Record entry point virtual memory address
+    // Record entry point virtual memory address and ELF machine architecture
     m_entryPoint = ehdr->e_entry;
+    m_elfMachine = ehdr->e_machine;
 
     // Step 5: Validate section header table presence and entry size consistency
     const uint64_t fileSize = static_cast<uint64_t>(m_fileData.size());

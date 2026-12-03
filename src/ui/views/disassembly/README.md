@@ -4,8 +4,8 @@ ELF64 disassembly listing, 2D control-flow graph (`Space`), and pseudo-C decompi
 
 ## Contents
 
-- `DisassemblyView.hpp`, `DisassemblyView.cpp`: `AsmSyntaxHighlighter`, `BranchFlowGutter`, `DisassemblyTextEdit`, and toolbar construction.
-- `DisassemblyViewActions.cpp`: Address/PC tracking, context menus, byte patching, comments, bookmarks, symbol renames, and theme updates.
-- `DisassemblyCfgBuilder.hpp`, `DisassemblyCfgBuilder.cpp`: Stateless disassembly line normalization and basic-block/branch-arc/xref CFG partitioning (`buildDisassemblyCfg`).
+- `DisassemblyView.hpp`, `DisassemblyView.cpp`: `AsmSyntaxHighlighter`, `BranchFlowGutter`, `DisassemblyTextEdit`, toolbar construction, and Capstone register read/write hover tooltip / status metadata helpers (`instructionRegisterSummary`, `instructionTooltipText`).
+- `DisassemblyViewActions.cpp`: Address/PC tracking, hover tooltip event handling, context menus, byte patching, comments, bookmarks, symbol renames, and theme updates.
+- `DisassemblyCfgBuilder.hpp`, `DisassemblyCfgBuilder.cpp`: Stateless disassembly line normalization and basic-block/branch-arc/xref CFG partitioning (`buildDisassemblyCfg` for both structured `DecodedInstruction` streams and text listings).
 - `DisassemblyAnalysis.cpp`: 2D `QGraphicsScene` CFG rendering, Manhattan edge routing, and minimap geometry (checked by `tests/ui/test_ui_cohesion.cpp`).
 - `DisassemblyDecompiler.cpp`, `DisassemblyDecompilerPasses.cpp`: Instruction lifter, expression simplifier, and control-flow structuring passes.

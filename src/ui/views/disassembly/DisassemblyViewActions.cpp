@@ -13,10 +13,12 @@
 #include <utility>
 
 #include <QChildEvent>
+#include <QHelpEvent>
 #include <QPalette>
 #include <QSettings>
 #include <QSplitter>
 #include <QTextBlock>
+#include <QToolTip>
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -201,6 +203,7 @@ bool DisassemblyView::seekToAddress(uint64_t address) {
   const int mappedDecompLine = addressToDecompilerLine(address);
   if (mappedDecompLine > 0) m_currentDecompilerLine = mappedDecompLine;
   if (m_headerBadge) m_headerBadge->setText(QStringLiteral("%1 @ 0x%2").arg(m_activeSymbol).arg(m_currentAddress, 6, 16, QChar('0')));
+  updateSelectedInstructionMetadata(m_currentAddress);
   highlightActiveInstruction(); highlightActiveDecompilerLine(); scheduleCfgRebuild();
   if (m_linearEdit) m_linearEdit->updateGutter();
   return m_addrToLine.contains(address) || m_addrToLine.contains(resolvedAddress) || !m_basicBlocks.isEmpty();
@@ -211,6 +214,7 @@ void DisassemblyView::clear() {
   m_currentAddress = 0ULL; m_currentDecompilerLine = -1;
   m_activeSymbol.clear(); m_functionSignature.clear(); m_baseDisassembly.clear(); m_decompiledPseudocode.clear();
   m_branchArcs.clear(); m_basicBlocks.clear(); m_addrToLine.clear(); m_lineToAddr.clear(); m_xrefs.clear();
+  m_decodedInstructions.clear(); m_decodedByAddr.clear();
   m_decompilerLineToAddr.clear(); m_addrToDecompilerLine.clear(); m_rankAddresses.clear(); m_deadlockCycleRanks.clear();
   if (m_linearEdit) { m_linearEdit->clear(); m_linearEdit->setExtraSelections({}); m_linearEdit->updateGutter(); }
   if (m_decompilerEdit) { m_decompilerEdit->clear(); m_decompilerEdit->setExtraSelections({}); }
@@ -218,6 +222,12 @@ void DisassemblyView::clear() {
   if (m_signatureLabel) { m_signatureLabel->setText(QString()); m_signatureLabel->setToolTip(QString()); }
   if (m_statsBadge) m_statsBadge->setText(QStringLiteral("BB:0 E:0"));
   rebuildCfgScene();
+}
+
+void DisassemblyView::updateDisassembly(const QString& asmCode,
+                                        const QVector<gridlock::core::DecodedInstruction>& decodedInstructions) {
+  setDecodedInstructions(decodedInstructions);
+  updateDisassembly(asmCode);
 }
 
 /** @brief Updates linear assembly code, normalizes live GDB branch syntax, and rebuilds CFG views. */
@@ -231,6 +241,14 @@ void DisassemblyView::updateDisassembly(const QString& asmCode) {
   const QString effectiveCode = applyUserCommentsToListing(applyPatchesToListing(m_baseDisassembly));
   if (m_linearEdit && m_linearEdit->toPlainText() != effectiveCode) m_linearEdit->setPlainText(effectiveCode);
   parseDisassembly(effectiveCode);
+  if (!m_decodedInstructions.isEmpty()) {
+    bool anyMatch = false;
+    for (const auto& insn : std::as_const(m_decodedInstructions)) {
+      if (m_addrToLine.contains(insn.address)) { anyMatch = true; break; }
+    }
+    if (!anyMatch) { m_decodedInstructions.clear(); m_decodedByAddr.clear(); }
+  }
+  updateSelectedInstructionMetadata(m_currentAddress);
   if (m_sourceEditorActive && !gridlock::core::ConfigManager::instance().showDecompilerWithSource() && (m_splitGraphDecompiler || m_decompilerMode))
     setDecompilerPaneVisible(false, false);
   highlightActiveInstruction(); highlightActiveDecompilerLine(); rebuildCfgScene();
@@ -262,6 +280,18 @@ void DisassemblyView::highlightActiveInstruction() {
 }
 
 bool DisassemblyView::eventFilter(QObject* watched, QEvent* event) {
+  if (m_linearEdit && watched == m_linearEdit->viewport() && event->type() == QEvent::ToolTip) {
+    const auto* he = static_cast<QHelpEvent*>(event);
+    const int lineIdx = m_linearEdit->cursorForPosition(he->pos()).blockNumber();
+    const uint64_t hoveredAddr = m_lineToAddr.value(lineIdx, 0ULL);
+    const QString tip = (hoveredAddr != 0ULL) ? instructionTooltipText(hoveredAddr) : QString();
+    if (!tip.isEmpty()) {
+      QToolTip::showText(he->globalPos(), tip, m_linearEdit->viewport());
+    } else {
+      QToolTip::hideText();
+    }
+    return true;
+  }
   if (m_cfgView && watched == m_cfgView->viewport() &&
       (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
     repositionMinimapOverlay();

@@ -460,7 +460,9 @@ void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, con
     if (m_elfInspector && m_elfInspector->isValid() &&
         (m_disassemblyView->toPlainText().isEmpty() || m_disassemblyView->lineForAddress(pcVal) < 0)) {
         const QString disasm = m_elfInspector->disassembleRange(pcVal, 256);
-        if (!disasm.isEmpty() && m_disassemblyView->toPlainText() != disasm) m_disassemblyView->updateDisassembly(disasm);
+        if (!disasm.isEmpty() && m_disassemblyView->toPlainText() != disasm) {
+            m_disassemblyView->updateDisassembly(disasm, m_elfInspector->lastDecodedInstructions());
+        }
     }
     m_disassemblyView->setCurrentAddress(pcVal);
     m_disassemblyView->setActiveSteppingRank(rankId, pcVal);

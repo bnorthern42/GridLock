@@ -12,6 +12,7 @@
 #include <QComboBox>
 #include <QGraphicsScene>
 #include <QGraphicsView>
+#include <QHash>
 #include <QLabel>
 #include <QList>
 #include <QMap>
@@ -30,6 +31,8 @@
 #include <QVector>
 #include <QWidget>
 #include <cstdint>
+
+#include "../../../core/binary/CapstoneDecoder.hpp"
 
 namespace gridlock::ui {
 
@@ -295,6 +298,12 @@ public:
     int contextMenuPopupCount() const { return m_contextMenuPopupCount; }
     /// Returns the 64-bit target instruction address of the most recently invoked context menu.
     uint64_t lastContextMenuAddress() const { return m_lastContextMenuAddress; }
+    /// Attaches structured Capstone decoded instruction metadata for exact CFG and register tooltips.
+    void setDecodedInstructions(const QVector<gridlock::core::DecodedInstruction>& instructions);
+    /// Formats a compact register read/write summary (e.g. "R: rbp, rsp | W: rsp") for @p address.
+    QString instructionRegisterSummary(uint64_t address) const;
+    /// Formats a multi-line hover tooltip with instruction bytes, target, and register read/write sets.
+    QString instructionTooltipText(uint64_t address) const;
 
 signals:
     /// Emitted when an instruction address is selected by click or seek.
@@ -325,6 +334,9 @@ signals:
 public slots:
     /// Loads and analyzes new assembly code listing.
     void updateDisassembly(const QString& asmCode);
+    /// Loads assembly text paired with structured Capstone decoded instructions.
+    void updateDisassembly(const QString& asmCode,
+                           const QVector<gridlock::core::DecodedInstruction>& decodedInstructions);
     /// Compatibility alias for updateDisassembly.
     void setDisassembly(const QString& asmCode) { updateDisassembly(asmCode); }
     /// Reloads appearance styling and fonts from configuration and ThemeManager.
@@ -371,6 +383,7 @@ private:
     static QString formatCfgDisplayLine(const QString& rawLine);
     QString applyUserCommentsToListing(const QString& rawCode) const;
     QString applyPatchesToListing(const QString& rawCode) const;
+    void updateSelectedInstructionMetadata(uint64_t address);
     static QString defaultStartupDisassembly();
 
     QLabel* m_modeBadge = nullptr;
@@ -437,6 +450,8 @@ private:
     uint64_t m_lastContextMenuAddress = 0;
     XrefInspectorDialog* m_xrefDialog = nullptr;
     QVector<XrefRecord> m_xrefs;
+    QVector<gridlock::core::DecodedInstruction> m_decodedInstructions;
+    QHash<uint64_t, gridlock::core::DecodedInstruction> m_decodedByAddr;
     QTimer* m_cfgRebuildTimer = nullptr;
     bool m_cfgRebuildPending = false;
     uint64_t m_lastCfgBuiltAddress = 0ULL;

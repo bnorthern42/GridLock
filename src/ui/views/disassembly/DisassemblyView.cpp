@@ -29,6 +29,7 @@
 #include <QSplitter>
 #include <QTextBlock>
 #include <QTimer>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -222,6 +223,13 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   QFont f("JetBrains Mono"); f.setStyleHint(QFont::Monospace); f.setPointSize(10); m_linearEdit->setFont(f);
   m_highlighter = new AsmSyntaxHighlighter(m_linearEdit->document());
   m_linearEdit->setContextMenuPolicy(Qt::CustomContextMenu);
+  if (m_linearEdit->viewport()) {
+    m_linearEdit->viewport()->setMouseTracking(true);
+    m_linearEdit->viewport()->installEventFilter(this);
+  }
+  connect(m_linearEdit, &QPlainTextEdit::cursorPositionChanged, this, [this]() {
+    updateSelectedInstructionMetadata(selectedInstructionAddress());
+  });
   connect(m_linearEdit, &QPlainTextEdit::customContextMenuRequested, this, [this](const QPoint& pos) {
     const int lineIdx = m_linearEdit->cursorForPosition(pos).blockNumber();
     execAddressContextMenu(m_lineToAddr.value(lineIdx, m_currentAddress),
@@ -529,6 +537,54 @@ void DisassemblyView::alignCfgViewportToActiveBlock(bool forceLeftAnchor) {
   m_aligningCfgViewport = true;
   m_cfgView->centerOn(targetCenterX, targetCenterY);
   m_aligningCfgViewport = false;
+}
+
+void DisassemblyView::setDecodedInstructions(const QVector<gridlock::core::DecodedInstruction>& instructions) {
+  m_decodedInstructions = instructions;
+  m_decodedByAddr.clear();
+  m_decodedByAddr.reserve(instructions.size());
+  for (const auto& insn : instructions) m_decodedByAddr.insert(insn.address, insn);
+}
+
+QString DisassemblyView::instructionRegisterSummary(uint64_t address) const {
+  const auto it = m_decodedByAddr.constFind(address);
+  if (it == m_decodedByAddr.cend()) return {};
+  QStringList parts;
+  if (!it->regsRead.isEmpty()) parts.append(QStringLiteral("R: %1").arg(it->regsRead.join(QStringLiteral(", "))));
+  if (!it->regsWritten.isEmpty()) parts.append(QStringLiteral("W: %1").arg(it->regsWritten.join(QStringLiteral(", "))));
+  return parts.join(QStringLiteral(" | "));
+}
+
+QString DisassemblyView::instructionTooltipText(uint64_t address) const {
+  const auto it = m_decodedByAddr.constFind(address);
+  if (it == m_decodedByAddr.cend()) return {};
+  const auto& insn = *it;
+  QStringList lines;
+  const QString body = insn.operands.isEmpty() ? insn.mnemonic : (insn.mnemonic + QLatin1Char(' ') + insn.operands);
+  lines.append(QStringLiteral("0x%1  %2  (%3 B)")
+                   .arg(insn.address, 8, 16, QChar('0'))
+                   .arg(body)
+                   .arg(insn.bytes.size()));
+  if (!insn.regsRead.isEmpty()) lines.append(tr("Reads: %1").arg(insn.regsRead.join(QStringLiteral(", "))));
+  if (!insn.regsWritten.isEmpty()) lines.append(tr("Writes: %1").arg(insn.regsWritten.join(QStringLiteral(", "))));
+  if (insn.branchTarget != 0ULL) {
+    lines.append(tr("Target: 0x%1").arg(insn.branchTarget, 8, 16, QChar('0')));
+  }
+  return lines.join(QLatin1Char('\n'));
+}
+
+void DisassemblyView::updateSelectedInstructionMetadata(uint64_t address) {
+  const QString regSummary = instructionRegisterSummary(address);
+  const QString baseHeaderTip = m_activeSymbol.isEmpty()
+                                    ? QString()
+                                    : tr("%1 @ 0x%2").arg(m_activeSymbol).arg(address, 6, 16, QChar('0'));
+  if (m_headerBadge) {
+    m_headerBadge->setToolTip(regSummary.isEmpty() ? baseHeaderTip
+                                                   : (baseHeaderTip + QStringLiteral("\n") + regSummary));
+  }
+  if (m_statsBadge) {
+    m_statsBadge->setToolTip(regSummary);
+  }
 }
 
 }  // namespace gridlock::ui
