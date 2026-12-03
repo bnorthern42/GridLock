@@ -372,9 +372,12 @@ void MainWindow::startTargetWorkflow() {
         if (m_editorTabManager) { for (SourceCodeView* sv : m_editorTabManager->openViews()) syncOpenView(sv); }
         else syncOpenView(sourceCodeView());
         for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
-            const QString absKey = QFileInfo(it.key()).absoluteFilePath();
-            if (syncedFiles.contains(absKey) || !QFileInfo::exists(it.key())) continue;
-            const auto metaMap = m_breakpointRankMeta.value(absKey);
+            const QFileInfo fi(it.key());
+            const QString absKey = fi.absoluteFilePath();
+            const QString canonKey = fi.canonicalFilePath().isEmpty() ? absKey : fi.canonicalFilePath();
+            if (syncedFiles.contains(absKey) || syncedFiles.contains(canonKey) || !QFileInfo::exists(it.key())) continue;
+            const auto metaMap = m_breakpointRankMeta.contains(absKey) ? m_breakpointRankMeta.value(absKey)
+                                                                       : m_breakpointRankMeta.value(canonKey);
             for (int bpLine : *it) {
                 const auto bm = metaMap.value(bpLine);
                 if (bm.enabled) ++activeUserBpCount;
@@ -727,8 +730,11 @@ void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
     if (m_editorTabManager) {
         for (SourceCodeView* sv : m_editorTabManager->openViews()) {
             if (!sv || sv->currentFile().isEmpty()) continue;
-            const QString absPath = QFileInfo(sv->currentFile()).absoluteFilePath();
+            const QFileInfo sfi(sv->currentFile());
+            const QString absPath = sfi.absoluteFilePath();
+            const QString canonPath = sfi.canonicalFilePath().isEmpty() ? absPath : sfi.canonicalFilePath();
             if (m_persistentBreakpoints.contains(absPath)) sv->setBreakpoints(m_persistentBreakpoints.value(absPath));
+            else if (m_persistentBreakpoints.contains(canonPath)) sv->setBreakpoints(m_persistentBreakpoints.value(canonPath));
             syncTabBreakpointMetadata(sv);
         }
     }

@@ -137,8 +137,9 @@ void MainWindow::setupDocks() {
               if (canonPath != absoluteFilePath) m_breakpointRankMeta[canonPath].remove(line);
             } else {
               m_persistentBreakpoints[absoluteFilePath].insert(line);
+              const bool existed = m_breakpointRankMeta.value(absoluteFilePath).contains(line);
               auto& meta = m_breakpointRankMeta[absoluteFilePath][line];
-              if (!condition.trimmed().isEmpty() || !m_breakpointRankMeta[absoluteFilePath].contains(line)) {
+              if (!condition.trimmed().isEmpty() || !existed) {
                 meta.condition = condition.trimmed();
               }
               if (canonPath != absoluteFilePath) m_breakpointRankMeta[canonPath][line] = meta;

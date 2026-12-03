@@ -452,17 +452,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
         if (!self || self->m_isShuttingDown || self->m_isClosing) return;
 
         if (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0) {
-            self->m_persistentBreakpoints = gridlock::core::ConfigManager::instance().breakpoints();
-            if (self->m_editorTabManager) {
-                for (SourceCodeView* view : self->m_editorTabManager->viewsForFile(absoluteFilePath)) {
-                    if (view) view->setBreakpoints(self->m_persistentBreakpoints[absoluteFilePath]);
-                }
-            }
-            if (self->m_coordinator) {
-                for (int line : self->m_persistentBreakpoints[absoluteFilePath]) {
-                    self->m_coordinator->setBreakpoint(absoluteFilePath, line, QString(), -1);
-                }
-            }
+            self->loadBreakpointMetadataFromConfig();
             const int ranks = (baseName == QLatin1String("deadlock_demo")) ? 2 : 3;
             self->startDebuggingSession(outBin, ranks);
         } else if (self->networkLog()) {

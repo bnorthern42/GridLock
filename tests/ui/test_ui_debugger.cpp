@@ -707,18 +707,17 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
         mw.setFocusedRank(0); QApplication::processEvents();
         QVERIFY2(disasmBanner->text().contains(QStringLiteral("400680"), Qt::CaseInsensitive) && !disasmBanner->text().contains(QStringLiteral("400507"), Qt::CaseInsensitive), qPrintable(disasmBanner->text()));
         { QTemporaryDir bpWs; QVERIFY(bpWs.isValid()); auto& cfg = gridlock::core::ConfigManager::instance(); const QString prevWs = cfg.workspacePath();
-          cfg.setWorkspace(bpWs.path()); cfg.saveBreakpoints({{QStringLiteral("/tmp/inspection_demo.cpp"), QSet<int>{23}}});
-          cfg.saveBreakpointConfigs({{QStringLiteral("/tmp/inspection_demo.cpp"), 23, 1, QStringLiteral("rank == 1"), 0, QString(), true}});
+          const QString demoPath = bpWs.filePath(QStringLiteral("inspection_demo.cpp")); { QFile df(demoPath); QVERIFY(df.open(QIODevice::WriteOnly)); df.write(QByteArray(30, '\n')); }
+          cfg.setWorkspace(bpWs.path()); cfg.saveBreakpoints({{demoPath, QSet<int>{23}}}); cfg.saveBreakpointConfigs({{demoPath, 23, 1, QStringLiteral("rank == 1"), 0, QString(), true}});
+          gridlock::ui::EditorTabManager freshTabs; auto* restoredView = freshTabs.openFile(demoPath);
+          QVERIFY2(restoredView && restoredView->hasBreakpoint(23), "Reopened editor gutter must restore breakpoint on line 23");
+          QCOMPARE(restoredView->breakpointCondition(23), QStringLiteral("rank == 1")); QCOMPARE(restoredView->breakpointRankFilterForLine(23), 1);
           rankCmds.clear(); syncCoord.flushCachedBreakpoints(0); syncCoord.flushCachedBreakpoints(1); cfg.setWorkspace(prevWs);
           QVERIFY2(!rankCmds.value(0).join(QLatin1Char('\n')).contains(QStringLiteral("-break-insert")), qPrintable(rankCmds.value(0).join(QLatin1Char(';'))));
           QVERIFY2(rankCmds.value(1).join(QLatin1Char('\n')).contains(QStringLiteral("-c \"rank == 1\"")), qPrintable(rankCmds.value(1).join(QLatin1Char(';')))); }
-        rackView->setStateFilter(QStringLiteral("stopped"));
-        QCOMPARE(rackView->visibleRankCount(), 1);
+        rackView->setStateFilter(QStringLiteral("stopped")); QCOMPARE(rackView->visibleRankCount(), 1);
         syncCoord.processGdbOutput(2, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"1\",frame={addr=\"0x000000000040065a\",func=\"main\",line=\"23\"},thread-id=\"1\"\n"));
-        QApplication::processEvents();
-        QCOMPARE(rackView->visibleRankCount(), 2);
-        rackView->setStateFilter(QStringLiteral("all"));
-        mw.setCoordinator(nullptr);
+        QApplication::processEvents(); QCOMPARE(rackView->visibleRankCount(), 2); rackView->setStateFilter(QStringLiteral("all")); mw.setCoordinator(nullptr);
     }
 
     if (qEnvironmentVariableIntValue("GL_VERIFY_LIVE_QEMU_REMOTE") == 1) {

@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QStyle>
 #include <QTabBar>
@@ -259,8 +260,7 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
         view->setBreakpoints(openMatches.first()->breakpoints());
         view->syncBreakpointMetadata(openMatches.first()->breakpointVisualInfoMap());
     } else {
-        const auto breakpoints = core::ConfigManager::instance().breakpoints();
-        view->setBreakpoints(breakpoints.contains(absolutePath) ? breakpoints[absolutePath] : QSet<int>());
+        applyPersistedBreakpoints(view, absolutePath);
     }
     wireEditorView(view);
 
@@ -272,6 +272,44 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
     setFocusedPaneInternal(SplitPane::Secondary, true);
     view->setFocus();
     return view;
+}
+
+void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QString& absolutePath) const {
+    if (!view || absolutePath.isEmpty()) return;
+    QSettings prefs(QStringLiteral("gridlock"), QStringLiteral("preferences"));
+    if (prefs.value(QStringLiteral("behavior/restore_breakpoints"), QStringLiteral("Always"))
+            .toString()
+            .compare(QStringLiteral("Never"), Qt::CaseInsensitive) == 0) {
+        view->setBreakpoints({});
+        return;
+    }
+    const QFileInfo targetFi(absolutePath);
+    const QString targetAbs = targetFi.absoluteFilePath();
+    const QString targetCanon = targetFi.canonicalFilePath().isEmpty() ? targetAbs : targetFi.canonicalFilePath();
+    auto matchesTarget = [&](const QString& candidate) {
+        const QFileInfo cfi(candidate);
+        const QString cAbs = cfi.absoluteFilePath();
+        const QString cCanon = cfi.canonicalFilePath().isEmpty() ? cAbs : cfi.canonicalFilePath();
+        return cAbs == targetAbs || cCanon == targetCanon;
+    };
+
+    auto& cfg = core::ConfigManager::instance();
+    QMap<int, SourceCodeView::BreakpointVisualInfo> meta;
+    const auto bps = cfg.breakpoints();
+    for (auto it = bps.constBegin(); it != bps.constEnd(); ++it) {
+        if (!matchesTarget(it.key())) continue;
+        for (int ln : *it) {
+            if (ln > 0) meta.insert(ln, SourceCodeView::BreakpointVisualInfo{-1, QString(), 0, QString(), true});
+        }
+    }
+    for (const auto& bc : cfg.breakpointConfigs()) {
+        if (bc.line <= 0 || !matchesTarget(bc.file)) continue;
+        meta.insert(bc.line, SourceCodeView::BreakpointVisualInfo{
+                                 bc.rankFilter < 0 ? -1 : bc.rankFilter, bc.condition.trimmed(),
+                                 std::max(0, bc.ignoreCount), bc.logMessage.trimmed(), bc.enabled});
+    }
+    if (!meta.isEmpty()) view->syncBreakpointMetadata(meta);
+    else view->setBreakpoints({});
 }
 
 void EditorTabManager::splitEditor(Qt::Orientation orientation) {

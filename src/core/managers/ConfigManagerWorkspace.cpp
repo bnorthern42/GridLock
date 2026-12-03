@@ -84,7 +84,22 @@ bool writeTomlAtomically(const QString& filePath, const toml::table& tbl) {
  */
 QMap<QString, QSet<int>> ConfigManager::breakpoints(QString targetExecutable) const {
   QMap<QString, QSet<int>> breakpoints;
-  if (m_workspacePath.isEmpty()) return breakpoints;
+  if (m_workspacePath.isEmpty()) {
+    QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+    const QString groupKey = QStringLiteral("bp_lines/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable);
+    const int n = s.beginReadArray(groupKey);
+    for (int i = 0; i < n; ++i) {
+      s.setArrayIndex(i);
+      const QString file = s.value("file").toString();
+      const int line = s.value("line").toInt();
+      if (!file.isEmpty() && line > 0) breakpoints[QFileInfo(file).absoluteFilePath()].insert(line);
+    }
+    s.endArray();
+    for (const auto& bc : breakpointConfigs(targetExecutable)) {
+      if (!bc.file.isEmpty() && bc.line > 0) breakpoints[QFileInfo(bc.file).absoluteFilePath()].insert(bc.line);
+    }
+    return breakpoints;
+  }
 
   if (targetExecutable.isEmpty()) {
     targetExecutable = QString::fromStdString(loadProjectSettings().targetBinary);
@@ -99,7 +114,11 @@ QMap<QString, QSet<int>> ConfigManager::breakpoints(QString targetExecutable) co
   }
 
   if (auto* bps = tbl["breakpoints"].as_table()) {
-    if (auto* targetBps = bps->get(targetExecutable.toStdString())) {
+    auto* targetBps = bps->get(targetExecutable.toStdString());
+    if ((!targetBps || (targetBps->as_table() && targetBps->as_table()->empty())) && !targetExecutable.isEmpty()) {
+      targetBps = bps->get("");
+    }
+    if (targetBps) {
       if (auto* targetTbl = targetBps->as_table()) {
         for (auto& [file, lines] : *targetTbl) {
           if (auto* linesArr = lines.as_array()) {
@@ -109,18 +128,38 @@ QMap<QString, QSet<int>> ConfigManager::breakpoints(QString targetExecutable) co
             for (auto& elem : *linesArr) {
               if (auto* val = elem.as_integer()) lineSet.insert(val->get());
             }
-            breakpoints[QFileInfo(path).absoluteFilePath()] = lineSet;
+            if (!lineSet.isEmpty()) breakpoints[QFileInfo(path).absoluteFilePath()] = lineSet;
           }
         }
       }
     }
+  }
+  for (const auto& bc : breakpointConfigs(targetExecutable)) {
+    if (!bc.file.isEmpty() && bc.line > 0) breakpoints[QFileInfo(bc.file).absoluteFilePath()].insert(bc.line);
   }
   return breakpoints;
 }
 
 /** @brief Saves source breakpoints for @p targetExecutable to `.gridlock/workspace.toml`. */
 void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints, QString targetExecutable) {
-  if (m_workspacePath.isEmpty()) return;
+  if (m_workspacePath.isEmpty()) {
+    QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+    const QString groupKey = QStringLiteral("bp_lines/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable);
+    s.remove(groupKey);
+    s.beginWriteArray(groupKey);
+    int idx = 0;
+    for (auto it = breakpoints.constBegin(); it != breakpoints.constEnd(); ++it) {
+      const QString absPath = QFileInfo(it.key()).absoluteFilePath();
+      for (int line : *it) {
+        if (line <= 0) continue;
+        s.setArrayIndex(idx++);
+        s.setValue("file", absPath);
+        s.setValue("line", line);
+      }
+    }
+    s.endArray();
+    return;
+  }
 
   if (targetExecutable.isEmpty()) {
     targetExecutable = QString::fromStdString(loadProjectSettings().targetBinary);
@@ -138,11 +177,16 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
 
   // Store canonical absolute source paths to prevent GDB `No source file named...` errors.
   toml::table targetBpsTable;
+  QMap<QString, QSet<int>> normalizedBps;
   for (auto it = breakpoints.constBegin(); it != breakpoints.constEnd(); ++it) {
     toml::array linesArr;
     for (int line : *it) linesArr.push_back(line);
-    const QString absPath = QFileInfo(it.key()).absoluteFilePath();
+    const QFileInfo fi(it.key());
+    const QString absPath = fi.absoluteFilePath();
+    const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
     targetBpsTable.insert(absPath.toStdString(), linesArr);
+    normalizedBps[absPath].unite(*it);
+    if (canonPath != absPath) normalizedBps[canonPath].unite(*it);
   }
 
   allBpsTable.insert_or_assign(targetExecutable.toStdString(), targetBpsTable);
@@ -155,12 +199,13 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
       toml::array kept;
       for (const auto& elem : *arrNode->as_array()) {
         if (const auto* row = elem.as_table()) {
-          const QString f = QFileInfo(QString::fromStdString(row->get("file") && row->get("file")->is_string()
-                                                                 ? std::string(row->get("file")->as_string()->get())
-                                                                 : std::string()))
-                                .absoluteFilePath();
+          const QFileInfo fi(QString::fromStdString(row->get("file") && row->get("file")->is_string()
+                                                        ? std::string(row->get("file")->as_string()->get())
+                                                        : std::string()));
+          const QString f = fi.absoluteFilePath();
+          const QString cf = fi.canonicalFilePath().isEmpty() ? f : fi.canonicalFilePath();
           const int ln = (row->get("line") && row->get("line")->is_integer()) ? static_cast<int>(row->get("line")->as_integer()->get()) : 0;
-          if (breakpoints.value(f).contains(ln)) kept.push_back(*row);
+          if (normalizedBps.value(f).contains(ln) || normalizedBps.value(cf).contains(ln)) kept.push_back(*row);
         }
       }
       toml::table updatedCfgTbl = *existingCfgTbl;
@@ -187,7 +232,9 @@ QList<BreakpointConfig> ConfigManager::breakpointConfigs(const QString& targetEx
     QList<BreakpointConfig> out;
     if (const auto* cfgTbl = tbl["breakpoint_configs"].as_table()) {
       const toml::node* arrNode = cfgTbl->get(targetKey.toStdString());
-      if (!arrNode && !targetKey.isEmpty()) arrNode = cfgTbl->get("");
+      if ((!arrNode || (arrNode->is_array() && arrNode->as_array()->empty())) && !targetKey.isEmpty()) {
+        arrNode = cfgTbl->get("");
+      }
       if (arrNode && arrNode->is_array()) {
         for (const auto& elem : *arrNode->as_array()) {
           const auto* row = elem.as_table();
@@ -258,7 +305,9 @@ void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs
   }
 
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  s.beginWriteArray(QStringLiteral("bp_meta/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable));
+  const QString groupKey = QStringLiteral("bp_meta/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable);
+  s.remove(groupKey);
+  s.beginWriteArray(groupKey);
   for (int i = 0; i < configs.size(); ++i) {
     s.setArrayIndex(i);
     s.setValue("file", configs[i].file);

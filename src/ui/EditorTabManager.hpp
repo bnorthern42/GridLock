@@ -327,6 +327,7 @@ private:
     void collapseSecondaryPaneIfEmpty();
     void scheduleRecoverySnapshot(SourceCodeView* view);
     void clearRecoverySnapshotForView(const SourceCodeView* view);
+    void applyPersistedBreakpoints(SourceCodeView* view, const QString& absolutePath) const;
 
     /** @brief Connects breakpoint, hover, modification title, navigation signals, and focus tracking on @p view. */
     void wireEditorView(SourceCodeView* view);

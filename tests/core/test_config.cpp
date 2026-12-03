@@ -87,6 +87,17 @@ void TestConfig::testSerialization() {
     QCOMPARE(loadedBpCfgs.size(), 2);
     QVERIFY(loadedBpCfgs[0].line == 23 && loadedBpCfgs[0].rankFilter == 1 && loadedBpCfgs[0].condition == QStringLiteral("rank == 1") && loadedBpCfgs[0].ignoreCount == 2 && loadedBpCfgs[0].enabled);
     QVERIFY(loadedBpCfgs[1].line == 16 && loadedBpCfgs[1].rankFilter == -1 && !loadedBpCfgs[1].enabled);
+    // Target binary switch / empty target entry must still fall back to persisted conditional breakpoints, and single-file mode (empty workspace) must persist breakpoints+conditions too.
+    manager.saveBreakpointConfigs({}, appB);
+    const auto fallbackBpCfgs = manager.breakpointConfigs(appB);
+    QVERIFY2(fallbackBpCfgs.size() == 2 && fallbackBpCfgs[0].condition == QStringLiteral("rank == 1"), "Empty target slot must fall back to default workspace conditional breakpoints");
+    manager.setWorkspace(QString());
+    manager.saveBreakpoints({{QStringLiteral("/app/src/inspection_demo.cpp"), QSet<int>{23}}});
+    manager.saveBreakpointConfigs({{QStringLiteral("/app/src/inspection_demo.cpp"), 23, -1, QStringLiteral("rank == 1"), 0, QString(), true}});
+    QVERIFY2(manager.breakpoints().value(QStringLiteral("/app/src/inspection_demo.cpp")).contains(23), "Single-file mode must persist breakpoints");
+    const auto noWsCfgs = manager.breakpointConfigs();
+    QVERIFY2(noWsCfgs.size() == 1 && noWsCfgs[0].line == 23 && noWsCfgs[0].condition == QStringLiteral("rank == 1") && noWsCfgs[0].enabled, "Single-file mode must persist conditional breakpoint metadata");
+    manager.setWorkspace(tempDir.path());
     QCOMPARE(manager.programArgs(appA), QStringLiteral("--mesh coarse.msh --steps 10"));
     QVERIFY(manager.programArgs(appB).isEmpty());
 
