@@ -127,6 +127,7 @@ core_src_files = [
   'src/core/managers/DocsetManager.cpp',
   'src/core/managers/DocsetManagerIndex.cpp',
   'src/core/utils/CliParser.cpp',
+  'src/core/utils/SafeFileLoader.cpp',
   'src/core/binary/CapstoneDecoder.cpp',
   'src/core/binary/ElfBinaryInspector.cpp',
   'src/core/binary/ElfBinaryParser.cpp',
@@ -695,37 +696,30 @@ test('plugin_manager_tests', gridlock_plugin_manager_tests,
   env: ['QT_QPA_PLATFORM=offscreen'],
 )
 
-gridlock_capstone_decoder_tests = executable('gridlock_capstone_decoder_tests',
-  ['tests/core/test_capstone_decoder.cpp'],
+gridlock_capstone_decoder_tests = executable('gridlock_capstone_decoder_tests', ['tests/core/test_capstone_decoder.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_capstone_decoder.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_ui_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('capstone_decoder_tests', gridlock_capstone_decoder_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_libdw_dwarf_tests = executable('gridlock_libdw_dwarf_tests',
-  ['tests/hpc/test_libdw_dwarf.cpp'],
+gridlock_libdw_dwarf_tests = executable('gridlock_libdw_dwarf_tests', ['tests/hpc/test_libdw_dwarf.cpp'],
   qt6.compile_moc(sources : 'tests/hpc/test_libdw_dwarf.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
 test('libdw_dwarf_tests', gridlock_libdw_dwarf_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_finalize_wait_tests = executable('gridlock_finalize_wait_tests',
-  ['tests/hpc/test_finalize_wait_detection.cpp'],
+gridlock_finalize_wait_tests = executable('gridlock_finalize_wait_tests', ['tests/hpc/test_finalize_wait_detection.cpp'],
   qt6.compile_moc(sources : 'tests/hpc/test_finalize_wait_detection.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
 test('finalize_wait_detection_tests', gridlock_finalize_wait_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_gdb_crash_tests = executable('gridlock_gdb_crash_tests',
-  ['tests/hpc/test_gdb_crash_resilience.cpp'],
+gridlock_gdb_crash_tests = executable('gridlock_gdb_crash_tests', ['tests/hpc/test_gdb_crash_resilience.cpp'],
   qt6.compile_moc(sources : 'tests/hpc/test_gdb_crash_resilience.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
 test('gdb_crash_resilience_tests', gridlock_gdb_crash_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_fs_resilience_tests = executable('gridlock_fs_resilience_tests', ['tests/core/test_filesystem_resilience.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_filesystem_resilience.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+test('filesystem_resilience_tests', gridlock_fs_resilience_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)

@@ -7,6 +7,8 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
 - `CliParser.hpp`, `CliParser.cpp`:
   - Defines `CliOptions` and `CliParser`, wrapping `QCommandLineParser` for `--test-mode`, `--tutorial-mode`, `--verbose`, `--headless`, and `--snapshot <file>`.
   - Exposes `shouldEnableOffscreenPlatform()` prior to `QApplication` initialization (`tests/core/test_cliparser.cpp`).
+- `SafeFileLoader.hpp`, `SafeFileLoader.cpp`:
+  - Non-blocking, TOCTOU-hardened POSIX file inspection (`lstat`/`stat`/`fstat` regular-file verification rejecting FIFOs, `/dev/zero`, sockets, and circular/broken symlinks before opening), configurable text-buffer ceiling (default `32 MiB`), NUL-byte binary detection, strict stateless UTF-8 decoding (`hasInvalidUtf8` / `hasBom`), and atomic `QSaveFile` checked writes refusing silent lossy `U+FFFD` overwrites (`tests/core/test_filesystem_resilience.cpp`).
 - `SearchEverywhereEngine.hpp`, `SearchEverywhereEngine.cpp`:
   - Defines `SearchScope`, `IndexedSymbol`, `TextSearchHit`, and `IndexedFile`.
   - Implements deterministic CamelCase, `snake_case`, and path-segment fuzzy scoring.

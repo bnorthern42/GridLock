@@ -18,6 +18,7 @@
 
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ThemeManager.hpp"
+#include "../core/utils/SafeFileLoader.hpp"
 #include "views/editor/EditorBreadcrumbBar.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
@@ -212,16 +213,27 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
 
     QString targetCode;
     bool targetModified = false;
+    bool targetInvalidUtf8 = false;
+    bool targetUtf8Bom = false;
     const QList<SourceCodeView*> openMatches = viewsForFile(absolutePath);
     if (!openMatches.isEmpty() && openMatches.first()) {
         targetCode = openMatches.first()->toPlainText();
         targetModified = openMatches.first()->document() && openMatches.first()->document()->isModified();
+        targetInvalidUtf8 = openMatches.first()->property("hasInvalidUtf8").toBool();
+        targetUtf8Bom = openMatches.first()->property("hasUtf8Bom").toBool();
     } else {
-        QFile file(resolvedPath);
-        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return nullptr;
-        targetCode = QString::fromUtf8(file.readAll());
-        targetCode.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-        file.close();
+        core::utils::SafeFileLoadOptions loadOpts;
+        loadOpts.normalizeCrLf = true;
+        loadOpts.allowBinary = false;
+        loadOpts.allowInvalidUtf8 = true;
+        const auto loaded = core::utils::SafeFileLoader::inspectAndRead(resolvedPath, loadOpts);
+        if (!loaded.isOk()) {
+            emit fileLoadWarning(absolutePath, loaded.errorMessage);
+            return nullptr;
+        }
+        targetCode = loaded.text;
+        targetInvalidUtf8 = loaded.hasInvalidUtf8;
+        targetUtf8Bom = loaded.hasBom;
     }
 
     const qint64 largeLimit = SourceCodeView::isPlainDataFile(absolutePath) ? kLargeCsvPreviewThresholdBytes
@@ -232,6 +244,8 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
     const QString baseTitle = resolvedInfo.fileName().isEmpty() ? QStringLiteral("split") : resolvedInfo.fileName();
     view->setProperty("absolutePath", absolutePath);
     view->setProperty("tabBaseTitle", baseTitle);
+    view->setProperty("hasInvalidUtf8", targetInvalidUtf8);
+    view->setProperty("hasUtf8Bom", targetUtf8Bom);
     if (fastLargeOrData) view->setLargeFileMode(true);
     view->setCurrentFile(absolutePath);
     view->setSourceCode(targetCode);
@@ -298,11 +312,13 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
                 targetModified = openCompanions.first()->document() && openCompanions.first()->document()->isModified();
                 break;
             }
-            QFile cf(cand);
-            if (cf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            core::utils::SafeFileLoadOptions compOpts;
+            compOpts.normalizeCrLf = true;
+            compOpts.allowBinary = false;
+            const auto loaded = core::utils::SafeFileLoader::inspectAndRead(cand, compOpts);
+            if (loaded.isOk()) {
                 targetPath = candCanonical;
-                targetCode = QString::fromUtf8(cf.readAll());
-                targetCode.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                targetCode = loaded.text;
                 targetModified = false;
                 break;
             }

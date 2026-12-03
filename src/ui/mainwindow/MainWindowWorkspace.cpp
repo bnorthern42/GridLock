@@ -306,6 +306,10 @@ void MainWindow::setupDocks() {
       syncDisassemblySplitLayout();
     }
   });
+  connect(m_editorTabManager, &EditorTabManager::fileLoadWarning, this, [this](const QString& path, const QString& msg) {
+    const QString label = path.isEmpty() ? msg : QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), msg);
+    if (statusBar()) statusBar()->showMessage(label, 6000);
+  });
 
   // Disassembly & CFG Graph View: Dual-mode linear assembly and basic-block graph renderer.
   m_disassemblyView = new DisassemblyView(masterHorizontalSplitter);

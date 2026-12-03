@@ -300,6 +300,9 @@ signals:
     /// Emitted whenever editor split activity or orientation changes.
     void splitStateChanged(bool active, Qt::Orientation orientation);
 
+    /// Emitted when SafeFileLoader blocks a special/binary/oversized file or detects invalid UTF-8.
+    void fileLoadWarning(const QString& filePath, const QString& message);
+
 protected:
     /** @brief Tracks focus transitions between primary and secondary split editors. */
     bool eventFilter(QObject* watched, QEvent* event) override;

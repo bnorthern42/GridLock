@@ -22,6 +22,7 @@
 
 #include "../core/lsp/ClangdLspClient.hpp"
 #include "../core/managers/ConfigManager.hpp"
+#include "../core/utils/SafeFileLoader.hpp"
 #include "views/editor/CsvTablePreviewWidget.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
@@ -257,6 +258,12 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
         m_openPreviewTabs.remove(absolutePath);
     }
 
+    const auto precheck = core::utils::SafeFileLoader::inspectRegularFile(resolvedPath, 0);
+    if (!precheck.isOk()) {
+        emit fileLoadWarning(absolutePath, precheck.errorMessage);
+        return nullptr;
+    }
+
     const QString ext = resolvedInfo.suffix().toLower();
     if ((ext == QStringLiteral("csv") || ext == QStringLiteral("tsv")) && resolvedInfo.exists() &&
         resolvedInfo.size() >= kLargeCsvPreviewThresholdBytes) {
@@ -280,21 +287,37 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
 
     QString code;
     bool seedModified = false;
+    bool hasInvalidUtf8 = false;
+    bool hasUtf8Bom = false;
     const QList<SourceCodeView*> existingViews = viewsForFile(absolutePath);
     if (!existingViews.isEmpty() && existingViews.first()) {
         code = existingViews.first()->toPlainText();
         seedModified = existingViews.first()->document() && existingViews.first()->document()->isModified();
+        hasInvalidUtf8 = existingViews.first()->property("hasInvalidUtf8").toBool();
+        hasUtf8Bom = existingViews.first()->property("hasUtf8Bom").toBool();
     } else {
-        QFile file(resolvedPath);
-        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return nullptr;
-        code = QString::fromUtf8(file.readAll());
-        code.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-        file.close();
+        core::utils::SafeFileLoadOptions loadOpts;
+        loadOpts.normalizeCrLf = true;
+        loadOpts.allowBinary = false;
+        loadOpts.allowInvalidUtf8 = true;
+        const auto loaded = core::utils::SafeFileLoader::inspectAndRead(resolvedPath, loadOpts);
+        if (!loaded.isOk()) {
+            emit fileLoadWarning(absolutePath, loaded.errorMessage);
+            return nullptr;
+        }
+        code = loaded.text;
+        hasInvalidUtf8 = loaded.hasInvalidUtf8;
+        hasUtf8Bom = loaded.hasBom;
+        if (hasInvalidUtf8) {
+            emit fileLoadWarning(absolutePath, QStringLiteral("Invalid UTF-8 detected; lossy save requires confirmation."));
+        }
     }
 
     auto* view = new SourceCodeView(m_primaryTabWidget);
     view->setProperty("absolutePath", absolutePath);
     view->setProperty("tabBaseTitle", resolvedInfo.fileName());
+    view->setProperty("hasInvalidUtf8", hasInvalidUtf8);
+    view->setProperty("hasUtf8Bom", hasUtf8Bom);
     if (fastLargeOrData) view->setLargeFileMode(true);
     view->setCurrentFile(absolutePath);
     view->setSourceCode(code);
@@ -330,17 +353,24 @@ SourceCodeView* EditorTabManager::openRawTextPreview(const QString& filePath, qi
             return existingView;
         }
     }
-    QFile file(absolutePath);
-    if (!file.open(QIODevice::ReadOnly)) return nullptr;
-    const qint64 totalSize = file.size();
-    QByteArray raw = file.read(qMax<qint64>(1024, maxBytes));
-    file.close();
-    const bool truncated = totalSize > raw.size();
-    if (truncated) { if (const qsizetype nl = raw.lastIndexOf('\n'); nl > 0) raw.truncate(nl + 1); }
-    QString text = QString::fromUtf8(raw);
-    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    core::utils::SafeFileLoadOptions previewOpts;
+    previewOpts.maxBytes = qMax<qint64>(1024, maxBytes);
+    previewOpts.allowTruncatedPreview = true;
+    previewOpts.allowBinary = false;
+    previewOpts.allowInvalidUtf8 = true;
+    previewOpts.normalizeCrLf = true;
+    const auto loaded = core::utils::SafeFileLoader::inspectAndRead(absolutePath, previewOpts);
+    if (!loaded.isOk()) {
+        emit fileLoadWarning(absolutePath, loaded.errorMessage);
+        return nullptr;
+    }
+    const qint64 totalSize = loaded.fileSizeBytes;
+    const bool truncated = loaded.truncated;
+    QString text = loaded.text;
     if (truncated) {
-        text.append(QStringLiteral("\n--- [Truncated at %1 KB of %2 KB for responsive viewing] ---\n").arg(raw.size() / 1024).arg(totalSize / 1024));
+        if (const qsizetype nl = text.lastIndexOf(QLatin1Char('\n')); nl > 0) text.truncate(nl + 1);
+        text.append(QStringLiteral("\n--- [Truncated at %1 KB of %2 KB for responsive viewing] ---\n")
+                        .arg(loaded.rawBytes.size() / 1024).arg(totalSize / 1024));
     }
     const QString baseTitle = truncated ? (fi.fileName() + QStringLiteral(" (Raw)")) : fi.fileName();
     auto* view = new SourceCodeView(m_primaryTabWidget);
@@ -539,7 +569,22 @@ bool EditorTabManager::isTabModified(int index) const {
 bool EditorTabManager::savePaneTab(QTabWidget* tabWidget, int index) {
     if (!tabWidget || index < 0 || index >= tabWidget->count()) return false;
     auto* view = qobject_cast<SourceCodeView*>(tabWidget->widget(index));
-    if (!view || !view->saveToFile()) return false;
+    if (!view) return false;
+    if (view->property("hasInvalidUtf8").toBool() && !view->property("allowLossyUtf8Save").toBool()) {
+        const QString path = view->property("absolutePath").toString();
+        if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+            emit fileLoadWarning(path, QStringLiteral("Refused silent lossy UTF-8 save."));
+            return false;
+        }
+        const auto choice = QMessageBox::warning(
+            this, QStringLiteral("Lossy UTF-8 Save Warning"),
+            QStringLiteral("\"%1\" originally contained invalid UTF-8 bytes. Saving as UTF-8 will replace them with U+FFFD. Continue?")
+                .arg(QFileInfo(path).fileName()),
+            QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (choice != QMessageBox::Save) return false;
+        view->setProperty("allowLossyUtf8Save", true);
+    }
+    if (!view->saveToFile()) return false;
     updateTabTitleForView(view);
     return true;
 }

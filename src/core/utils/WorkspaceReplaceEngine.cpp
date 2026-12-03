@@ -9,10 +9,10 @@
 
 #include <QDir>
 #include <QDirIterator>
-#include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
-#include <QSaveFile>
+
+#include "SafeFileLoader.hpp"
 
 namespace gridlock::core::utils {
 namespace {
@@ -244,13 +244,14 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
     if (res.totalMatchCount >= request.maxTotalMatches) break;
 
     const QString absPath = rootDir.filePath(relPath);
-    QFile file(absPath);
-    if (!file.open(QIODevice::ReadOnly)) continue;
-    if (file.size() > request.maxFileSizeBytes) continue;
-    const QByteArray raw = file.readAll();
-    if (raw.contains('\0')) continue;
+    SafeFileLoadOptions loadOpts;
+    loadOpts.maxBytes = request.maxFileSizeBytes;
+    loadOpts.allowBinary = false;
+    loadOpts.allowInvalidUtf8 = false;
+    const auto loaded = SafeFileLoader::inspectAndRead(absPath, loadOpts);
+    if (!loaded.isOk() || loaded.hasInvalidUtf8) continue;
 
-    const QString text = QString::fromUtf8(raw);
+    const QString& text = loaded.text;
     QVector<int> lineStarts;
     QVector<WorkspaceReplaceMatch> fileMatches;
     auto mit = re.globalMatch(text);
@@ -313,13 +314,14 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::apply(const WorkspaceReplaceReque
       return a.startOffset < b.startOffset;
     });
 
-    QFile inFile(fileEntry.absPath);
-    if (!inFile.open(QIODevice::ReadOnly)) continue;
-    const QByteArray raw = inFile.readAll();
-    inFile.close();
-    if (raw.contains('\0')) continue;
+    SafeFileLoadOptions loadOpts;
+    loadOpts.maxBytes = request.maxFileSizeBytes;
+    loadOpts.allowBinary = false;
+    loadOpts.allowInvalidUtf8 = false;
+    const auto loaded = SafeFileLoader::inspectAndRead(fileEntry.absPath, loadOpts);
+    if (!loaded.isOk() || loaded.hasInvalidUtf8) continue;
 
-    const QString text = QString::fromUtf8(raw);
+    const QString& text = loaded.text;
     QString updated;
     updated.reserve(text.size());
 
@@ -344,16 +346,12 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::apply(const WorkspaceReplaceReque
     if (fileReplaced == 0) continue;
     updated.append(QStringView(text).sliced(cursor));
 
-    QSaveFile saveFile(fileEntry.absPath);
-    if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    SafeFileWriteOptions writeOpts;
+    writeOpts.preserveUtf8Bom = loaded.hasBom;
+    const auto writeRes = SafeFileLoader::writeTextAtomicChecked(fileEntry.absPath, updated, writeOpts);
+    if (!writeRes.isOk()) {
       out.valid = false;
-      out.errorString = saveFile.errorString();
-      return out;
-    }
-    const QByteArray outBytes = updated.toUtf8();
-    if (saveFile.write(outBytes) != outBytes.size() || !saveFile.commit()) {
-      out.valid = false;
-      out.errorString = saveFile.errorString();
+      out.errorString = writeRes.errorMessage;
       return out;
     }
 

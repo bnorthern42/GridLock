@@ -8,6 +8,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "../../../core/utils/SafeFileLoader.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 #include <algorithm>
 
@@ -510,10 +511,13 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
 bool SourceCodeView::saveToFile(const QString& filePath) {
     const QString target = filePath.isEmpty() ? m_currentFilePath : filePath;
     if (target.isEmpty()) return false;
-    QSaveFile file(target);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
-    const QByteArray payload = toPlainText().toUtf8();
-    if (file.write(payload) != payload.size() || !file.commit()) return false;
+    core::utils::SafeFileWriteOptions opts;
+    opts.sourceHadInvalidUtf8 = property("hasInvalidUtf8").toBool();
+    opts.allowLossyUtf8Overwrite = property("allowLossyUtf8Save").toBool();
+    opts.preserveUtf8Bom = property("hasUtf8Bom").toBool();
+    const auto res = core::utils::SafeFileLoader::writeTextAtomicChecked(target, toPlainText(), opts);
+    if (!res.isOk()) return false;
+    setProperty("hasInvalidUtf8", false);
     document()->setModified(false);
     refreshGitDiffGutter();
     return true;
