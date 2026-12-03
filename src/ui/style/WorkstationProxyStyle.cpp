@@ -9,8 +9,11 @@
 
 #include <algorithm>
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
@@ -235,6 +238,9 @@ int WorkstationProxyStyle::styleHint(StyleHint hint,
   if (hint == SH_UnderlineShortcut) {
     return (QApplication::keyboardModifiers() & Qt::AltModifier) ? 1 : 0;
   }
+  if (hint == SH_ComboBox_Popup) {
+    return 0;
+  }
   return QProxyStyle::styleHint(hint, option, widget, returnData);
 }
 
@@ -299,6 +305,73 @@ QSize WorkstationProxyStyle::sizeFromContents(ContentsType type,
     }
   }
   return result;
+}
+
+namespace {
+
+void syncComboBoxPopupMetrics(QComboBox *combo) {
+  if (!combo) return;
+  QAbstractItemView *popupView = combo->view();
+  if (!popupView) return;
+  popupView->setTextElideMode(Qt::ElideNone);
+  popupView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
+  const QFontMetrics fm(popupView->font());
+  int maxContentW = combo->width();
+  const int iconPad = combo->iconSize().isValid() ? (combo->iconSize().width() + 8) : 20;
+  for (int i = 0; i < combo->count(); ++i) {
+    const int extraIcon = combo->itemIcon(i).isNull() ? 0 : iconPad;
+    const int itemW = fm.horizontalAdvance(combo->itemText(i)) + extraIcon + 36;
+    maxContentW = std::max(maxContentW, itemW);
+  }
+  popupView->setMinimumWidth(maxContentW);
+  if (QWidget *container = popupView->parentWidget()) {
+    if (container != combo && container->isWindow()) {
+      container->setMinimumWidth(maxContentW + 2);
+    }
+  }
+}
+
+}  // namespace
+
+void WorkstationProxyStyle::polish(QWidget *widget) {
+  QProxyStyle::polish(widget);
+  if (auto *combo = qobject_cast<QComboBox *>(widget)) {
+    if (!combo->property("gl_combo_popup_wired").toBool()) {
+      combo->setProperty("gl_combo_popup_wired", true);
+      combo->installEventFilter(this);
+      if (QAbstractItemView *v = combo->view()) {
+        v->installEventFilter(this);
+        if (QWidget *win = v->parentWidget(); win && win != combo) {
+          win->installEventFilter(this);
+        }
+      }
+    }
+    syncComboBoxPopupMetrics(combo);
+  }
+}
+
+bool WorkstationProxyStyle::eventFilter(QObject *watched, QEvent *event) {
+  if (event && (event->type() == QEvent::Show || event->type() == QEvent::Polish ||
+                event->type() == QEvent::Resize)) {
+    if (auto *combo = qobject_cast<QComboBox *>(watched)) {
+      syncComboBoxPopupMetrics(combo);
+    } else if (auto *view = qobject_cast<QAbstractItemView *>(watched)) {
+      QWidget *p = view->parentWidget();
+      while (p) {
+        if (auto *ownerCombo = qobject_cast<QComboBox *>(p)) {
+          syncComboBoxPopupMetrics(ownerCombo);
+          break;
+        }
+        p = p->parentWidget();
+      }
+    } else if (auto *w = qobject_cast<QWidget *>(watched); w && w->isWindow()) {
+      if (auto *ownerCombo = qobject_cast<QComboBox *>(w->parentWidget())) {
+        syncComboBoxPopupMetrics(ownerCombo);
+      }
+    }
+  }
+  return QProxyStyle::eventFilter(watched, event);
 }
 
 }  // namespace gridlock::ui

@@ -49,6 +49,11 @@ class WorkstationProxyStyle : public QProxyStyle {
                          const QStyleOption *option,
                          const QSize &size,
                          const QWidget *widget = nullptr) const override;
+
+  void polish(QWidget *widget) override;
+
+ protected:
+  bool eventFilter(QObject *watched, QEvent *event) override;
 };
 
 }  // namespace gridlock::ui

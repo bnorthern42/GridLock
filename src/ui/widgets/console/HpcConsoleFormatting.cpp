@@ -290,17 +290,25 @@ int HpcConsoleWidget::visiblePackageCount() const {
 /** @brief Applies modern dark/light themed QSS to package filter combo boxes and mode buttons. */
 void HpcConsoleWidget::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QColor surfCol(pal.isDark ? pal.surfaceHex : pal.canvasHex);
+    const QColor accCol(pal.accentHex);
+    const qreal softAlpha = pal.isDark ? 0.22 : 0.14;
+    const QString softSelHex = QColor::fromRgbF(
+                                   surfCol.redF() * (1.0 - softAlpha) + accCol.redF() * softAlpha,
+                                   surfCol.greenF() * (1.0 - softAlpha) + accCol.greenF() * softAlpha,
+                                   surfCol.blueF() * (1.0 - softAlpha) + accCol.blueF() * softAlpha)
+                                   .name();
     const QString comboQss = QStringLiteral(
-        "QComboBox#packageStatusFilterCombo, QComboBox#packageBackendCombo { background: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 1px 22px 1px 8px; font-size: 8.5pt; font-weight: 600; min-height: 20px; max-height: 22px; }"
+        "QComboBox#packageStatusFilterCombo, QComboBox#packageBackendCombo { background: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 1px 22px 1px 8px; text-align: left; font-size: 8.5pt; font-weight: 600; min-height: 20px; max-height: 22px; }"
         "QComboBox#packageStatusFilterCombo:hover, QComboBox#packageBackendCombo:hover, QComboBox#packageStatusFilterCombo:focus, QComboBox#packageBackendCombo:focus { background: %4; border: 1px solid %5; color: %2; }"
         "QComboBox#packageStatusFilterCombo::drop-down, QComboBox#packageBackendCombo::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border-left: 1px solid %3; border-top-right-radius: 4px; border-bottom-right-radius: 4px; background: %6; }"
         "QComboBox#packageStatusFilterCombo::drop-down:hover, QComboBox#packageBackendCombo::drop-down:hover { background: %4; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView, QComboBox#packageBackendCombo QAbstractItemView { background-color: %1; border: 1px solid %3; border-radius: 6px; padding: 4px; selection-background-color: %7; selection-color: %8; color: %2; font-size: 8.5pt; outline: none; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item, QComboBox#packageBackendCombo QAbstractItemView::item { min-height: 24px; padding: 2px 8px; border-radius: 2px; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:hover, QComboBox#packageBackendCombo QAbstractItemView::item:hover { background-color: %4; color: %5; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:selected, QComboBox#packageBackendCombo QAbstractItemView::item:selected { background-color: %7; color: %8; }")
+        "QComboBox#packageStatusFilterCombo QAbstractItemView, QComboBox#packageBackendCombo QAbstractItemView { background-color: %6; border: 1px solid %3; border-radius: 6px; padding: 4px; padding-left: 4px; selection-background-color: %7; selection-color: %2; color: %2; font-size: 8.5pt; outline: none; }"
+        "QComboBox#packageStatusFilterCombo QAbstractItemView::item, QComboBox#packageBackendCombo QAbstractItemView::item { text-align: left; min-height: 24px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %2; }"
+        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:hover, QComboBox#packageBackendCombo QAbstractItemView::item:hover { background-color: %4; color: %2; border-left: 2px solid transparent; }"
+        "QComboBox#packageStatusFilterCombo QAbstractItemView::item:selected, QComboBox#packageBackendCombo QAbstractItemView::item:selected { background-color: %7; color: %2; border: none; border-left: 2px solid %5; border-radius: 4px; font-weight: 600; }")
                                  .arg(pal.inputHex, pal.textHex, pal.borderHex, pal.hoverHex, pal.accentHex,
-                                      pal.headerHex, pal.selectionBgHex, pal.selectionTextHex);
+                                      pal.isDark ? pal.headerHex : pal.canvasHex, softSelHex);
     if (m_statusFilterCombo) m_statusFilterCombo->setStyleSheet(comboQss);
     if (m_backendCombo) m_backendCombo->setStyleSheet(comboQss);
 

@@ -382,13 +382,21 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     const QString tabFg = (sw.size() >= 5) ? sw[4] : (isDark ? QStringLiteral("#d7dae0") : QStringLiteral("#1f2328"));
     const ThemeManager::ThemePalette menuPal = ThemeManager::paletteForTheme(themeId);
     const QString menuBg = isDark ? menuPal.headerHex : menuPal.canvasHex;
+    const QColor surfCol(isDark ? menuPal.surfaceHex : menuPal.canvasHex);
+    const QColor accCol(menuPal.accentHex);
+    const qreal softAlpha = isDark ? 0.22 : 0.14;
+    const QString comboSoftHex = QColor::fromRgbF(
+                                     surfCol.redF() * (1.0 - softAlpha) + accCol.redF() * softAlpha,
+                                     surfCol.greenF() * (1.0 - softAlpha) + accCol.greenF() * softAlpha,
+                                     surfCol.blueF() * (1.0 - softAlpha) + accCol.blueF() * softAlpha)
+                                     .name();
     overlay += QStringLiteral(
                    "\nQWidget, QMainWindow, QDialog, QWizard, QDockWidget, QDockWidget::title, "
                    "QMenuBar, QMenuBar::item, QMenu, QMenu::item, "
                    "QToolBar, QToolButton, QPushButton, QStatusBar, QToolTip, "
                    "QTabBar, QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom, "
                    "QTreeView, QTableView, QTableWidget, QHeaderView::section, "
-                   "QLabel, QCheckBox, QRadioButton, QLineEdit, QComboBox, QSpinBox { font-family: %1; font-size: %2pt; }\n"
+                   "QLabel, QCheckBox, QRadioButton, QLineEdit, QComboBox, QComboBox QAbstractItemView, QSpinBox { font-family: %1; font-size: %2pt; }\n"
                    "QMenuBar { background-color: %9; color: %6; border: none; border-bottom: 1px solid %5; spacing: 2px; padding: 2px 4px; text-decoration: none; }\n"
                    "QMenuBar::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; padding: 4px 8px; margin: 0px; text-decoration: none; }\n"
                    "QMenuBar::item:selected, QMenuBar::item:pressed { background-color: %10; color: %6; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
@@ -397,6 +405,14 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QMenu::item:selected { background-color: %12; color: %13; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
                    "QMenu::item:disabled { color: %14; background-color: transparent; border: none; border-bottom: none; text-decoration: none; }\n"
                    "QMenu::separator { height: 1px; background-color: %5; margin: 4px 8px; }\n"
+                   "QComboBox { padding: 0px 22px 0px 8px; text-align: left; }\n"
+                   "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }\n"
+                   "QComboBox::down-arrow { margin-right: 4px; }\n"
+                   "QComboBox QAbstractItemView { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; selection-background-color: %15; selection-color: %6; }\n"
+                   "QComboBox::item, QComboBox QAbstractItemView::item { text-align: left; min-height: 24px; height: 24px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %6; background-color: transparent; }\n"
+                   "QComboBox::item:hover, QComboBox QAbstractItemView::item:hover { background-color: %10; color: %6; border: none; border-left: 2px solid transparent; border-radius: 4px; }\n"
+                   "QComboBox::item:selected, QComboBox::item:selected:focus, QComboBox QAbstractItemView::item:selected, QComboBox QAbstractItemView::item:selected:active, QComboBox QAbstractItemView::item:selected:!active, QComboBox QAbstractItemView::item:selected:focus { background-color: %15; selection-background-color: %15; color: %6; selection-color: %6; border: none; border-left: 2px solid %12; border-radius: 4px; font-weight: 600; }\n"
+                   "QComboBox::item:disabled, QComboBox QAbstractItemView::item:disabled { color: %14; background-color: transparent; border: none; }\n"
                    "QPushButton, QToolButton, QTabBar::tab { text-transform: none; }\n"
                    "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: %7px; max-height: %8px; text-transform: none; }\n"
                    "QTabBar QToolButton { background-color: %4; color: %6; border: 1px solid %5; width: 16px; padding: 0px; }\n"
@@ -409,7 +425,8 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    .arg(tabMinH)
                    .arg(tabMaxH)
                    .arg(menuPal.headerHex)
-                   .arg(menuPal.hoverHex, menuBg, menuPal.accentHex, menuPal.accentTextHex, menuPal.disabledTextHex);
+                   .arg(menuPal.hoverHex, menuBg, menuPal.accentHex, menuPal.accentTextHex, menuPal.disabledTextHex)
+                   .arg(comboSoftHex);
 
     QString sanitizedBase = baseQss;
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {
@@ -447,7 +464,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
         QStringLiteral("QGroupBox::indicator\\s*\\{[^}]*\\}"));
     sanitizedBase.remove(kStripGroupIndicatorSizeRe);
     static const QRegularExpression kStripSvgIndicatorBlocksRe(
-        QStringLiteral("(?:QMenu|QCheckBox|QRadioButton|QGroupBox|QTableView|QListView)::indicator[^{]*\\{[^}]*\\}"));
+        QStringLiteral("(?:QMenu|QCheckBox|QRadioButton|QGroupBox|QTableView|QListView|QComboBox)::indicator[^{]*\\{[^}]*\\}"));
     sanitizedBase.remove(kStripSvgIndicatorBlocksRe);
     return sanitizedBase + overlay;
 }

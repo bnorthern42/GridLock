@@ -433,6 +433,65 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QApplication::processEvents();
         QVERIFY2(!pmRawArea->toPlainText().isEmpty(), "Pressing Return in package search input must execute the package query");
     }
+    // Global QComboBox popup left-alignment, non-blocky accent-border selection, and unclipped popup width across dark & light themes.
+    {
+        const QString savedTheme = tm.activeThemeId();
+        auto* profCombo = mw.findChild<QComboBox*>(QStringLiteral("buildProfileCombo"));
+        QWidget* evalWidget = nullptr;
+        for (int ti = 0; ti < bottomTabs->count(); ++ti) {
+            if (bottomTabs->tabText(ti).contains(QStringLiteral("Evaluator"), Qt::CaseInsensitive)) { evalWidget = bottomTabs->widget(ti); break; }
+        }
+        auto* evalTargetCombo = evalWidget ? evalWidget->findChild<QComboBox*>() : nullptr;
+        QVERIFY(profCombo && evalTargetCombo);
+        QCOMPARE(qApp->style()->styleHint(QStyle::SH_ComboBox_Popup, nullptr, profCombo), 0);
+        const QString capDir = qEnvironmentVariable("GRIDLOCK_VERIFY_COMBO_POPUP_DIR");
+        for (const QString& themeId : {QStringLiteral("daylight_light"), QStringLiteral("gridlock_slate")}) {
+            tm.applyTheme(themeId, false); mw.propagateThemeToAllWidgets(); QApplication::processEvents();
+            const QString qss = qApp->styleSheet();
+            QVERIFY2(qss.contains(QStringLiteral("QComboBox QAbstractItemView::item")) &&
+                         qss.contains(QStringLiteral("text-align: left")) &&
+                         qss.contains(QStringLiteral("QComboBox QAbstractItemView::item:selected")) &&
+                         qss.contains(QStringLiteral("border-left: 2px solid")),
+                     qPrintable(QStringLiteral("Theme '%1' missing left-aligned QComboBox popup rules").arg(themeId)));
+            mw.selectBottomToolGroup(QStringLiteral("Debug"));
+            if (auto* buildDock = mw.findChild<QWidget*>(QStringLiteral("BuildDiagnosticsDock"))) bottomTabs->setCurrentWidget(buildDock);
+            QApplication::processEvents();
+            profCombo->showPopup(); QApplication::processEvents();
+            QVERIFY(profCombo->view() && profCombo->view()->textElideMode() == Qt::ElideNone);
+            const int neededProfW = profCombo->view()->fontMetrics().horizontalAdvance(QStringLiteral("RelWithDebInfo")) + 24;
+            QVERIFY2(profCombo->view()->minimumWidth() >= neededProfW,
+                     qPrintable(QStringLiteral("profCombo popup minW=%1 < needed=%2").arg(profCombo->view()->minimumWidth()).arg(neededProfW)));
+            if (!capDir.isEmpty()) {
+                QDir().mkpath(capDir);
+                profCombo->view()->setCurrentIndex(profCombo->model()->index(profCombo->findText(QStringLiteral("RelWithDebInfo")), 0));
+                QApplication::processEvents();
+                QPixmap shot = mw.grab();
+                if (QWidget* pop = profCombo->view()->window()) {
+                    QPainter p(&shot);
+                    p.drawPixmap(profCombo->mapTo(&mw, QPoint(0, profCombo->height() + 2)), pop->grab());
+                }
+                shot.save(QDir(capDir).filePath(QStringLiteral("combo_profile_%1.png").arg(themeId)), "PNG");
+            }
+            profCombo->hidePopup(); QApplication::processEvents();
+            bottomTabs->setCurrentWidget(evalWidget); QApplication::processEvents();
+            evalTargetCombo->showPopup(); QApplication::processEvents();
+            const int neededEvalW = evalTargetCombo->view()->fontMetrics().horizontalAdvance(QStringLiteral("All Ranks")) + 24;
+            QVERIFY2(evalTargetCombo->view()->minimumWidth() >= neededEvalW,
+                     qPrintable(QStringLiteral("evalTargetCombo popup minW=%1 < needed=%2").arg(evalTargetCombo->view()->minimumWidth()).arg(neededEvalW)));
+            if (!capDir.isEmpty()) {
+                evalTargetCombo->view()->setCurrentIndex(evalTargetCombo->model()->index(0, 0));
+                QApplication::processEvents();
+                QPixmap shot = mw.grab();
+                if (QWidget* pop = evalTargetCombo->view()->window()) {
+                    QPainter p(&shot);
+                    p.drawPixmap(evalTargetCombo->mapTo(&mw, QPoint(0, evalTargetCombo->height() + 2)), pop->grab());
+                }
+                shot.save(QDir(capDir).filePath(QStringLiteral("combo_allranks_%1.png").arg(themeId)), "PNG");
+            }
+            evalTargetCombo->hidePopup(); QApplication::processEvents();
+        }
+        if (tm.activeThemeId() != savedTheme) { tm.applyTheme(savedTheme, false); mw.propagateThemeToAllWidgets(); }
+    }
     // Progressive disclosure & <=1180px toolbar audit across Source, Debug, Binary, and MPI (ranks=8) at 1280x800.
     auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar")); auto* navTb = mw.findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
     auto* rackDock = mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock")); auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"));
