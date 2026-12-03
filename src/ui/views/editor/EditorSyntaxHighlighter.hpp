@@ -15,6 +15,8 @@
 #include <QTextCharFormat>
 #include <QVector>
 
+#include "EditorSyntaxRules.hpp"
+
 namespace gridlock::ui {
 
 /**
@@ -29,6 +31,9 @@ public:
     enum class LanguageMode {
         PlainText,
         Cpp,
+        Fortran,
+        Nix,
+        Json,
         Toml,
         Yaml,
         Markdown,
@@ -73,6 +78,9 @@ public:
     /** @brief Rebuilds dark/light-contrast token formats from the active ThemeManager palette and rehighlights. */
     void reloadPalette();
 
+    /** @brief Alias for reloadPalette() invoked during live theme switches. */
+    void reloadStyle() { reloadPalette(); }
+
 protected:
     /** @brief Highlights a single paragraph/block using the active LanguageMode and block state. */
     void highlightBlock(const QString& text) override;
@@ -95,6 +103,8 @@ private:
     LanguageMode m_languageMode = LanguageMode::Cpp;
     QString m_filePath;
     QChar m_csvDelimiter = QLatin1Char(',');
+    bool m_isFixedFormFortran = false;
+    bool m_isJsonc = false;
     bool m_rainbowBracketsEnabled = true;
     bool m_dataDocHighlightingEnabled = true;
 
@@ -103,6 +113,9 @@ private:
     QVector<HighlightingRule> m_tomlRules;
     QVector<HighlightingRule> m_yamlRules;
     QVector<HighlightingRule> m_markdownRules;
+    QVector<SyntaxHighlightRule> m_fortranRules;
+    QVector<SyntaxHighlightRule> m_nixRules;
+    SyntaxTokenPalette m_themeTokenPalette;
 
     // Shared and language-specific semantic formats updated cleanly on theme changes.
     QTextCharFormat m_commentFormat;

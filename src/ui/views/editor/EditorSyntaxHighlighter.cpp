@@ -9,6 +9,7 @@
 #include "EditorSyntaxHighlighter.hpp"
 
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -44,6 +45,10 @@ EditorSyntaxHighlighter::EditorSyntaxHighlighter(QTextDocument* parent)
     m_commentStartRe = QRegularExpression(QStringLiteral("/\\*"));
     m_commentEndRe = QRegularExpression(QStringLiteral("\\*/"));
     rebuildFormatsForTheme(isDarkPaletteActive());
+    connect(&gridlock::core::managers::ThemeManager::instance(),
+            &gridlock::core::managers::ThemeManager::themeModeChanged,
+            this,
+            [this](bool) { reloadPalette(); });
 }
 
 /**
@@ -62,6 +67,17 @@ EditorSyntaxHighlighter::LanguageMode EditorSyntaxHighlighter::detectLanguageFor
         ext == QStringLiteral("hh") || ext == QStringLiteral("hpp") || ext == QStringLiteral("hxx") ||
         ext == QStringLiteral("ipp") || ext == QStringLiteral("cu") || ext == QStringLiteral("cuh")) {
         return LanguageMode::Cpp;
+    }
+    if (ext == QStringLiteral("f") || ext == QStringLiteral("for") || ext == QStringLiteral("f77") ||
+        ext == QStringLiteral("f90") || ext == QStringLiteral("f95") || ext == QStringLiteral("f03") ||
+        ext == QStringLiteral("f08") || ext == QStringLiteral("fpp")) {
+        return LanguageMode::Fortran;
+    }
+    if (ext == QStringLiteral("nix")) {
+        return LanguageMode::Nix;
+    }
+    if (ext == QStringLiteral("json") || ext == QStringLiteral("jsonc")) {
+        return LanguageMode::Json;
     }
     // Check auxiliary configuration, documentation, and delimited dataset extensions when enabled.
     if (dataDocEnabled) {
@@ -83,10 +99,16 @@ void EditorSyntaxHighlighter::setFilePath(const QString& filePath) {
     const QChar newDelim = filePath.endsWith(QStringLiteral(".tsv"), Qt::CaseInsensitive)
                                ? QLatin1Char('\t')
                                : QLatin1Char(',');
+    const QString ext = QFileInfo(filePath).suffix().toLower();
+    const bool fixedForm = (ext == QStringLiteral("f") || ext == QStringLiteral("for") || ext == QStringLiteral("f77"));
+    const bool jsonc = (ext == QStringLiteral("jsonc"));
     const LanguageMode nextMode = detectLanguageForFile(filePath, m_dataDocHighlightingEnabled);
-    if (nextMode != m_languageMode || newDelim != m_csvDelimiter) {
+    if (nextMode != m_languageMode || newDelim != m_csvDelimiter ||
+        fixedForm != m_isFixedFormFortran || jsonc != m_isJsonc) {
         m_languageMode = nextMode;
         m_csvDelimiter = newDelim;
+        m_isFixedFormFortran = fixedForm;
+        m_isJsonc = jsonc;
         rehighlight();
     }
 }
@@ -144,22 +166,28 @@ void EditorSyntaxHighlighter::rebuildFormatsForTheme(bool isDark) {
     m_tomlRules.clear();
     m_yamlRules.clear();
     m_markdownRules.clear();
+    m_fortranRules.clear();
+    m_nixRules.clear();
     m_rainbowFormats.clear();
     m_csvColumnFormats.clear();
 
-    // Shared semantic palette adapted for dark and light workstation themes.
-    // Dark tones favor muted pastels on #16181d; light tones deepen saturation for >=4.5:1 contrast.
-    const QColor cType    = isDark ? QColor(86, 156, 214)  : QColor(0, 92, 197);
-    const QColor cKeyword = isDark ? QColor(224, 108, 175) : QColor(175, 30, 100);
-    const QColor cPreproc = isDark ? QColor(229, 149, 75)  : QColor(176, 70, 0);
-    const QColor cMpi     = isDark ? QColor(186, 138, 232) : QColor(111, 66, 193);
-    const QColor cString  = isDark ? QColor(115, 201, 128) : QColor(34, 134, 58);
-    const QColor cNumber  = isDark ? QColor(209, 154, 102) : QColor(152, 104, 1);
-    const QColor cComment = isDark ? QColor(125, 132, 145) : QColor(106, 115, 125);
-    const QColor cKey     = isDark ? QColor(86, 182, 194)  : QColor(1, 132, 188);
-    const QColor cHeader  = isDark ? QColor(97, 175, 239)  : QColor(5, 80, 174);
-    const QColor cAnchor  = isDark ? QColor(235, 175, 85)  : QColor(168, 85, 0);
-    const QColor cCode    = isDark ? QColor(229, 192, 123) : QColor(149, 56, 0);
+    m_themeTokenPalette = buildSyntaxTokenPaletteFromTheme();
+    m_fortranRules = buildFortranSyntaxRules(m_themeTokenPalette);
+    m_nixRules = buildNixSyntaxRules(m_themeTokenPalette);
+
+    // Derive all language token colors (C/C++, TOML, YAML, Markdown, CSV, Fortran, Nix, JSON)
+    // directly from ThemeManager::activePalette() with WCAG-AA contrast enforcement.
+    const QColor cType    = m_themeTokenPalette.type.foreground().color();
+    const QColor cKeyword = m_themeTokenPalette.keyword.foreground().color();
+    const QColor cPreproc = m_themeTokenPalette.directive.foreground().color();
+    const QColor cMpi     = m_themeTokenPalette.intrinsic.foreground().color();
+    const QColor cString  = m_themeTokenPalette.string.foreground().color();
+    const QColor cNumber  = m_themeTokenPalette.number.foreground().color();
+    const QColor cComment = m_themeTokenPalette.comment.foreground().color();
+    const QColor cKey     = m_themeTokenPalette.key.foreground().color();
+    const QColor cHeader  = m_themeTokenPalette.key.foreground().color();
+    const QColor cAnchor  = m_themeTokenPalette.op.foreground().color();
+    const QColor cCode    = m_themeTokenPalette.number.foreground().color();
 
     // Pre-build reusable stateful formats referenced directly by multi-line scanners.
     m_commentFormat = makeFormat(cComment, QFont::Normal, true);
@@ -250,6 +278,20 @@ void EditorSyntaxHighlighter::highlightBlock(const QString& text) {
     switch (m_languageMode) {
         case LanguageMode::PlainText: break;
         case LanguageMode::Cpp:      highlightCppBlock(text, prevRaw); break;
+        case LanguageMode::Fortran:
+            highlightFortranSyntaxBlock(text, m_isFixedFormFortran, m_fortranRules, m_themeTokenPalette,
+                                        [this](int s, int c, const QTextCharFormat& f) { setFormat(s, c, f); });
+            break;
+        case LanguageMode::Nix:
+            setCurrentBlockState(highlightNixSyntaxBlock(
+                text, prevRaw & 0x3, m_nixRules, m_themeTokenPalette,
+                [this](int s, int c, const QTextCharFormat& f) { setFormat(s, c, f); }));
+            break;
+        case LanguageMode::Json:
+            setCurrentBlockState(highlightJsonSyntaxBlock(
+                text, prevRaw & 0x3, m_isJsonc, m_themeTokenPalette,
+                [this](int s, int c, const QTextCharFormat& f) { setFormat(s, c, f); }));
+            break;
         case LanguageMode::Toml:     highlightTomlBlock(text, prevRaw); break;
         case LanguageMode::Yaml:     highlightYamlBlock(text); break;
         case LanguageMode::Markdown: highlightMarkdownBlock(text, prevRaw); break;

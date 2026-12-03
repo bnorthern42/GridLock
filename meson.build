@@ -274,7 +274,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp',
   'src/ui/views/mpi/ServerRackView.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
-  'src/ui/views/editor/EditorSyntaxHighlighter.cpp', 'src/ui/views/editor/CsvTablePreviewWidget.cpp',
+  'src/ui/views/editor/EditorSyntaxHighlighter.cpp', 'src/ui/views/editor/EditorSyntaxRules.cpp', 'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
   'src/ui/dialogs/graph/PointerGraphDialog.cpp', 'src/ui/dialogs/graph/PointerGraphEvaluator.cpp', 'src/ui/dialogs/graph/PointerGraphLayout.cpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.cpp',
@@ -623,12 +623,9 @@ gridlock_mi_parser_tests = executable('gridlock_mi_parser_tests',
 )
 test('mi_parser_tests', gridlock_mi_parser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_cliparser_tests = executable('gridlock_cliparser_tests',
-  ['tests/core/test_cliparser.cpp'],
+gridlock_cliparser_tests = executable('gridlock_cliparser_tests', ['tests/core/test_cliparser.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_cliparser.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('cliparser_tests', gridlock_cliparser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_tests', ['tests/core/test_project_scaffolder.cpp'],
@@ -641,12 +638,9 @@ gridlock_code_folding_tests = executable('gridlock_code_folding_tests', ['tests/
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('code_folding_tests', gridlock_code_folding_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_workspace_replace_tests = executable('gridlock_workspace_replace_tests',
-  ['tests/core/test_workspace_replace.cpp'],
+gridlock_workspace_replace_tests = executable('gridlock_workspace_replace_tests', ['tests/core/test_workspace_replace.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_workspace_replace.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep],
-  build_by_default : false,
-)
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('workspace_replace_tests', gridlock_workspace_replace_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['tests/core/test_launch_config.cpp'],
@@ -725,6 +719,11 @@ gridlock_adv_parser_tests = executable('gridlock_adv_parser_tests', ['tests/hpc/
   qt6.compile_moc(sources : 'tests/hpc/test_adversarial_parsers.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
 test('adversarial_parser_tests', gridlock_adv_parser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_syntax_tests = executable('gridlock_syntax_tests', ['tests/ui/test_syntax_highlighting.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_syntax_highlighting.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('syntax_highlighting_tests', gridlock_syntax_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 endif
 
 mpicc_prog = find_program('mpicc', required: false)
