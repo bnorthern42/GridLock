@@ -620,11 +620,22 @@ void MainWindow::setFocusedRank(int rank) {
         const QString pcAddr = state.registers.value(16, m_currentSeekOrPc);
         bool pcOk = false;
         const uint64_t pcVal = parseHexToken(pcAddr, &pcOk);
+        const uint64_t focusPc = (state.isFinalizing() && state.userAnchorAddress != 0ULL) ? state.userAnchorAddress : pcVal;
+        const bool focusPcOk = (state.isFinalizing() && state.userAnchorAddress != 0ULL) ? true : pcOk;
         updateStatusTelemetry(pcAddr, state.currentState.isEmpty() ? m_currentTargetState : state.currentState.toUpper());
         refreshStatusBarMemoryTelemetry();
-        if (m_disassemblyView && !state.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !pcOk || pcVal == 0ULL || m_disassemblyView->lineForAddress(pcVal) < 0))
+        if (m_disassemblyView && !state.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !focusPcOk || focusPc == 0ULL || m_disassemblyView->lineForAddress(focusPc) < 0))
             m_disassemblyView->updateDisassembly(state.disassemblyText);
-        if (m_disassemblyView && pcOk && pcVal != 0ULL) { m_disassemblyView->setCurrentAddress(pcVal); m_disassemblyView->setActiveSteppingRank(target, pcVal); }
+        if (m_disassemblyView && focusPcOk && focusPc != 0ULL) { m_disassemblyView->setCurrentAddress(focusPc); m_disassemblyView->setActiveSteppingRank(target, focusPc); }
+        if (state.isFinalizing()) {
+            const QString anchorFile = !state.userAnchorFile.isEmpty() ? state.userAnchorFile : state.currentFile;
+            const int anchorLine = (state.userAnchorLine > 0) ? state.userAnchorLine : state.currentLine;
+            if (!gridlock::mi::isMissingSourceFile(anchorFile) && anchorLine > 0) {
+                SourceCodeView* view = (QFileInfo::exists(anchorFile) && m_editorTabManager)
+                                           ? m_editorTabManager->openFile(anchorFile) : getSourceCodeView();
+                if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(anchorLine); view->highlightExecutionLine(anchorLine); }
+            }
+        }
         if (state.currentState == QLatin1String("stopped")) {
             if (state.disassemblyText.isEmpty())
                 if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) gdbCoord->requestDisassemblyFallback(target);

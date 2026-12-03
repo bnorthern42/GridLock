@@ -373,6 +373,9 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         writeCmd(rankId, "-exec-continue\n");
         if ((rp = currentRp()) != nullptr) rp->state.currentState = QStringLiteral("running");
       } else {
+        if (line.contains("breakpoint-hit") && m_processes.size() > 1) {
+          probeRunningSiblingRanks(rankId);
+        }
         writeCmd(rankId, QString("200-data-disassemble -s %1 -e \"%1 + 64\" -- 0\n").arg(stopAddress));
         const bool isNonX86Arch = !frameArch.isEmpty() && !frameArch.contains(QLatin1String("x86"), Qt::CaseInsensitive) &&
                                   !frameArch.contains(QLatin1String("i386"), Qt::CaseInsensitive);

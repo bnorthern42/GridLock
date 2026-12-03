@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -65,11 +67,23 @@ class DeadlockAnalyzer : public QObject {
   /** @brief Returns true when @p rawSymbol is an MPI finalization routine (`MPI_Finalize`, `PMPI_Finalize`, `ompi_mpi_finalize`, `MPIR_Finalize`). */
   static bool isFinalizeFrame(const QString& rawSymbol);
 
-  /** @brief Returns true when any of the innermost frames in @p frames is parked inside an MPI finalization routine. */
+  /** @brief Returns true when any frame in @p frames is parked inside an MPI finalization routine. */
   static bool hasFinalizeFrame(const QVector<StackFrameEntry>& frames);
+
+  /** @brief Returns true when @p frame belongs to a system/MPI runtime library rather than user code. */
+  static bool isSystemRuntimeFrame(const StackFrameEntry& frame);
+
+  /** @brief Unwinds a finalizing backtrace to the nearest user-code caller frame (`MPI_Finalize()` call site). */
+  static std::optional<StackFrameEntry> findFinalizeUserAnchorFrame(const QVector<StackFrameEntry>& frames);
 
   /** @brief Returns true when @p rankId is currently tracked as waiting inside `MPI_Finalize()`. */
   bool isRankFinalizing(int rankId) const { return m_finalizingRanks.contains(rankId); }
+
+  /** @brief Returns the cached user-space `MPI_Finalize()` caller frame for @p rankId, if available. */
+  std::optional<StackFrameEntry> finalizingAnchorFrame(int rankId) const {
+    if (!m_finalizingAnchorFrames.contains(rankId)) return std::nullopt;
+    return m_finalizingAnchorFrames.value(rankId);
+  }
 
   /** @brief Rotates @p ranks so the lowest rank ID is first, producing a canonical cycle ordering. */
   static QVector<int> canonicalizeCycle(const QVector<int>& ranks);
@@ -124,6 +138,7 @@ class DeadlockAnalyzer : public QObject {
   gridlock::GdbRankCoordinator* m_coordinator = nullptr; ///< Non-owning pointer when backed by `GdbRankCoordinator`.
   QMap<int, DeadlockInfo> m_activeBlockedRanks;          ///< Currently paused ranks stalled inside blocking MPI calls.
   QMap<int, DeadlockInfo> m_finalizingRanks;             ///< Currently paused/waiting ranks parked inside MPI_Finalize.
+  QHash<int, StackFrameEntry> m_finalizingAnchorFrames;  ///< Outermost user-space caller frame for finalizing ranks.
   QHash<int, QString> m_lastEmittedRankState;            ///< Per-rank deduplication key preventing quadratic re-broadcasts.
   QHash<int, QString> m_lastEmittedFinalizingState;      ///< Per-rank deduplication key for rankFinalizingDetected emissions.
   QSet<QString> m_emittedCycleSignatures;                ///< Canonical cycle signatures emitted in the current stall pass.

@@ -105,11 +105,14 @@ public:
      */
     bool selectRank(int rankId);
 
-    /**
-     * @brief Retrieves the currently selected rank ID.
-     * @return Selected rank index.
-     */
+    /** @brief Retrieves the currently selected rank ID. */
     int selectedRank() const { return m_selectedRank; }
+
+    /** @brief Returns the current execution state token (e.g. `"running"`, `"finalizing"`) for @p rankId. */
+    QString rankStateForRank(int rankId) const {
+        const auto it = m_states.find(rankId);
+        return (it != m_states.end()) ? it->second.currentState : QString();
+    }
 
     /**
      * @brief Retrieves the program counter (PC) for a specific rank.

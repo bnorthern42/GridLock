@@ -279,6 +279,22 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     rs.setExecutionState(RankExecutionState::Finalizing);
                     rs.currentFunction = primitive.isEmpty() ? QStringLiteral("MPI_Finalize") : primitive;
                     if (!file.isEmpty() && line > 0) { rs.currentFile = file; rs.currentLine = line; }
+                    if (self->m_deadlockAnalyzer) {
+                        if (const auto anchor = self->m_deadlockAnalyzer->finalizingAnchorFrame(rankId); anchor.has_value()) {
+                            rs.userAnchorFile = anchor->file;
+                            rs.userAnchorLine = anchor->line;
+                            rs.userAnchorFunction = anchor->function;
+                            rs.userAnchorAddress = anchor->address;
+                        }
+                    }
+                    if (rs.userAnchorFile.isEmpty() && !file.isEmpty() && line > 0) {
+                        rs.userAnchorFile = file;
+                        rs.userAnchorLine = line;
+                    }
+                    if (rs.userAnchorAddress == 0ULL && self->m_elfInspector && self->m_elfInspector->isValid() &&
+                        !rs.userAnchorFile.isEmpty() && rs.userAnchorLine > 0) {
+                        rs.userAnchorAddress = self->m_elfInspector->sourceLocationToAddress(rs.userAnchorFile, rs.userAnchorLine);
+                    }
                     self->m_latestStates[rankId] = rs;
                     if (self->m_serverRackView) self->m_serverRackView->updateRankState(rankId, rs);
                 });

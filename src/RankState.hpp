@@ -155,6 +155,12 @@ struct RankState {
     /// Demangled name of the currently executing function or subroutine.
     QString currentFunction;
 
+    /// Nearest user-space caller frame (e.g. MPI_Finalize() in main) for FINALIZING ranks.
+    uint64_t userAnchorAddress = 0;
+    QString userAnchorFile;
+    int userAnchorLine = 0;
+    QString userAnchorFunction;
+
     /// Disassembly string representation around the active program counter.
     QString disassemblyText;
 

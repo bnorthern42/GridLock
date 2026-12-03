@@ -157,6 +157,65 @@ private slots:
         QVERIFY(analyzer.lastDiagnosticAlert().contains(QStringLiteral("MPI_Finalize")));
         QVERIFY(analyzer.lastDiagnosticAlert().contains(QStringLiteral("Bcast")));
     }
+
+    void testDeepStackFinalizeUnwindingAndSiblingProbe() {
+        // Case-insensitive & Fortran finalize symbol variants.
+        QVERIFY(DeadlockAnalyzer::isFinalizeFrame(QStringLiteral("mpi_finalize_")));
+        QVERIFY(DeadlockAnalyzer::isFinalizeFrame(QStringLiteral("PMPI_FINALIZE_")));
+        QVERIFY(DeadlockAnalyzer::isFinalizeFrame(QStringLiteral("MPI_Finalized")));
+
+        auto makeFrame = [](int level, const QString& fn, const QString& file, int line, quint64 addr) {
+            StackFrameEntry f;
+            f.level = level;
+            f.function = fn;
+            f.file = file;
+            f.line = line;
+            f.address = addr;
+            return f;
+        };
+
+        // 8-rank session: Rank 1 stopped at inspection_demo.cpp:24; Ranks 0, 2..7 deep in libc/libmpi finalize.
+        DeadlockAnalyzer analyzer(static_cast<::IBackendCoordinator*>(nullptr));
+        analyzer.updateRankBacktrace(1, {
+            makeFrame(0, QStringLiteral("main"), QStringLiteral("/ws/inspection_demo.cpp"), 24, 0x00401290ULL),
+        });
+
+        QVector<StackFrameEntry> deepFinalizeStack = {
+            makeFrame(0, QStringLiteral("__poll"), QStringLiteral("/lib64/libc.so.6"), 0, 0x7ffff7b01234ULL),
+            makeFrame(1, QStringLiteral("opal_progress"), QStringLiteral("/usr/lib64/openmpi/lib/libopen-pal.so"), 112, 0x7ffff7904500ULL),
+            makeFrame(2, QStringLiteral("ompi_mpi_finalize"), QStringLiteral("/usr/lib64/openmpi/lib/libmpi.so"), 240, 0x7ffff7c08800ULL),
+            makeFrame(3, QStringLiteral("PMPI_Finalize"), QStringLiteral("/usr/lib64/openmpi/lib/libmpi.so"), 65, 0x7ffff7c08900ULL),
+            makeFrame(4, QStringLiteral("main"), QStringLiteral("/ws/inspection_demo.cpp"), 25, 0x004012a8ULL),
+        };
+
+        for (int r = 0; r < 8; ++r) {
+            if (r == 1) continue;
+            analyzer.updateRankBacktrace(r, deepFinalizeStack);
+            QVERIFY2(analyzer.isRankFinalizing(r), qPrintable(QStringLiteral("Rank %1 must be Finalizing").arg(r)));
+            const auto anchor = analyzer.finalizingAnchorFrame(r);
+            QVERIFY(anchor.has_value());
+            QCOMPARE(anchor->function, QStringLiteral("main"));
+            QCOMPARE(anchor->file, QStringLiteral("/ws/inspection_demo.cpp"));
+            QCOMPARE(anchor->line, 25);
+            QCOMPARE(anchor->address, static_cast<quint64>(0x004012a8ULL));
+        }
+        QVERIFY(!analyzer.isRankFinalizing(1));
+
+        // Verify GdbRankCoordinator::probeRunningSiblingRanks sends non-blocking stack probe to running peers.
+        gridlock::GdbRankCoordinator coord;
+        coord.initializeMockSession(4);
+        coord.processGdbOutput(1, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401290\",func=\"main\",fullname=\"/ws/inspection_demo.cpp\",line=\"24\",args=[]}\n"));
+        QSet<int> probedRanks;
+        QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb,
+                         [&](int rankId, const QString& cmd) {
+                             if (cmd.contains(QStringLiteral("-stack-list-frames"))) probedRanks.insert(rankId);
+                         });
+        coord.probeRunningSiblingRanks(1);
+        QVERIFY(probedRanks.contains(0));
+        QVERIFY(!probedRanks.contains(1));
+        QVERIFY(probedRanks.contains(2));
+        QVERIFY(probedRanks.contains(3));
+    }
 };
 
 QTEST_MAIN(TestFinalizeWaitDetection)

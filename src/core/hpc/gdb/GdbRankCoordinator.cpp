@@ -341,7 +341,11 @@ void GdbRankCoordinator::writeCmd(int rankId, const QString& cmd) {
     return;
   }
   static const QRegularExpression kInspectMiRe(QStringLiteral("^\\d*-(?:stack|thread|var|data)-"));
-  if (rp->state.currentState != QLatin1String("stopped") && kInspectMiRe.match(trimmedCmd).hasMatch()) return;
+  const bool isSiblingFinalizeProbe = (trimmedCmd == QLatin1String("202-stack-list-frames 0 47"));
+  if (rp->state.currentState != QLatin1String("stopped") && !isSiblingFinalizeProbe &&
+      kInspectMiRe.match(trimmedCmd).hasMatch()) {
+    return;
+  }
   if (rp->fifoInFd >= 0) {
     const QByteArray bytes = cmd.toUtf8();
     const char* ptr = bytes.constData();

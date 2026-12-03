@@ -23,6 +23,7 @@
 #include "RankState.hpp"
 #include "core/binary/ElfBinaryInspector.hpp"
 #include "core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
@@ -362,4 +363,63 @@ void TestMainWindowUI::testMpiFinalizeBadgeAndDiagnosticsTable() {
   QCOMPARE(tbl->item(2, 1)->text(), QStringLiteral("PAUSED"));
   QCOMPARE(badge->text(), QStringLiteral("STATUS: NO CYCLE"));
   QCOMPARE(dList->count(), 0);
+
+  // 3. MainWindow integration: Rank 1 stops at line 24 while Rank 0 is deep inside libc/libmpi MPI_Finalize.
+  //    Selecting Rank 0 must update ServerRackView from RUN to FINALIZING and anchor source + disassembly
+  //    on the user's MPI_Finalize() call site (line 25 / 0x4012a8) instead of 0x7ffff7b01234.
+  QTemporaryDir demoDir;
+  QVERIFY(demoDir.isValid());
+  const QString demoSrc = demoDir.filePath(QStringLiteral("inspection_demo.cpp"));
+  {
+    QFile f(demoSrc);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    QString lines;
+    for (int ln = 1; ln <= 23; ++ln) lines += QStringLiteral("// line %1\n").arg(ln);
+    lines += QStringLiteral("printf(\"rank 1 before finalize\\n\");\n");
+    lines += QStringLiteral("MPI_Finalize();\n");
+    f.write(lines.toUtf8());
+    f.close();
+  }
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+  mw.show();
+  QApplication::processEvents();
+  auto* coord = dynamic_cast<gridlock::GdbRankCoordinator*>(mw.coordinator());
+  QVERIFY(coord != nullptr);
+  coord->initializeMockSession(8);
+  for (int r = 0; r < 8; ++r) {
+    gridlock::RankState running;
+    running.rankId = r;
+    running.setExecutionState(gridlock::RankExecutionState::Running);
+    running.registers.insert(16, QStringLiteral("0x7ffff7b01234"));
+    emit coord->rankStateChanged(r, running);
+  }
+  if (mw.disassemblyView()) {
+    mw.disassemblyView()->updateDisassembly(QStringLiteral(
+        "0x00401290: call printf\n"
+        "0x004012a8: call MPI_Finalize@plt\n"));
+  }
+  auto makeAddrFrame = [](int lvl, const QString& fn, const QString& file, int line, quint64 addr) {
+    StackFrameEntry f;
+    f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+    return f;
+  };
+  emit coord->stackTraceUpdated(0, {
+      makeAddrFrame(0, QStringLiteral("__poll"), QStringLiteral("/lib64/libc.so.6"), 0, 0x7ffff7b01234ULL),
+      makeAddrFrame(1, QStringLiteral("opal_progress"), QStringLiteral("/usr/lib64/openmpi/lib/libopen-pal.so"), 112, 0x7ffff7904500ULL),
+      makeAddrFrame(2, QStringLiteral("ompi_mpi_finalize"), QStringLiteral("/usr/lib64/openmpi/lib/libmpi.so"), 240, 0x7ffff7c08800ULL),
+      makeAddrFrame(3, QStringLiteral("PMPI_Finalize"), QStringLiteral("/usr/lib64/openmpi/lib/libmpi.so"), 65, 0x7ffff7c08900ULL),
+      makeAddrFrame(4, QStringLiteral("main"), demoSrc, 25, 0x004012a8ULL),
+  });
+  QApplication::processEvents();
+  QVERIFY(mw.serverRackView() != nullptr);
+  QCOMPARE(mw.serverRackView()->rankStateForRank(0), QStringLiteral("finalizing"));
+
+  mw.setFocusedRank(0);
+  QApplication::processEvents();
+  QVERIFY(mw.sourceCodeView() != nullptr);
+  QCOMPARE(mw.sourceCodeView()->executionLine(), 25);
+  if (mw.disassemblyView()) {
+    QCOMPARE(mw.disassemblyView()->currentAddress(), static_cast<uint64_t>(0x004012a8ULL));
+  }
+  mw.hide();
 }

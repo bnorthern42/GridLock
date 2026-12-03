@@ -669,4 +669,15 @@ void GdbRankCoordinator::pollFifoWorkerHealth() {
   if (!anyFifoActive && m_workerWatchdog) m_workerWatchdog->stop();
 }
 
+void GdbRankCoordinator::probeRunningSiblingRanks(int stoppedRankId) {
+  if (m_shuttingDown || m_processes.size() <= 1) return;
+  for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
+    if (i == stoppedRankId || !isRankActiveForCoordination(i)) continue;
+    const auto& rp = m_processes[i];
+    if (rp->state.isRunning()) {
+      writeCmd(i, QStringLiteral("202-stack-list-frames 0 47\n"));
+    }
+  }
+}
+
 }  // namespace gridlock

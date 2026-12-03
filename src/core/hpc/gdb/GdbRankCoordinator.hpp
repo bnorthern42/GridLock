@@ -142,6 +142,8 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void evaluateExpression(int rankId, const QString& expression) override;
   int processCount() const override { return static_cast<int>(m_processes.size()); }
   void requestStackAndThreads(int rank) override;
+  /** @brief Sends a non-blocking stack-frame probe to still-running sibling ranks when @p stoppedRankId pauses. */
+  void probeRunningSiblingRanks(int stoppedRankId);
   void selectStackFrame(int rank, int threadId, int frameLevel) override;
   void requestVariableChildren(int rank, const QString& parentExpression) override;
   void requestFrameLocals(int rankId) override {

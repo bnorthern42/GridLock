@@ -129,13 +129,20 @@ DeadlockAnalyzer::DeadlockAnalyzer(::IBackendCoordinator* coordinator,
 bool DeadlockAnalyzer::isFinalizeFrame(const QString& rawSymbol) {
   const QString sym = rawSymbol.trimmed();
   static const QStringList kFinalizeSyms = {
-      QStringLiteral("MPI_Finalize"),
-      QStringLiteral("PMPI_Finalize"),
+      QStringLiteral("mpi_finalize"),
+      QStringLiteral("mpi_finalize_"),
+      QStringLiteral("mpi_finalize__"),
+      QStringLiteral("pmpi_finalize"),
+      QStringLiteral("pmpi_finalize_"),
+      QStringLiteral("pmpi_finalize__"),
       QStringLiteral("ompi_mpi_finalize"),
-      QStringLiteral("MPIR_Finalize"),
+      QStringLiteral("mpir_finalize"),
+      QStringLiteral("mpi_finalized"),
+      QStringLiteral("pmpi_finalized"),
   };
+  const QString lower = sym.toLower();
   for (const QString& fn : kFinalizeSyms) {
-    if (sym == fn || sym.startsWith(fn + QLatin1Char('(')) || sym.startsWith(fn + QLatin1Char('@'))) {
+    if (lower == fn || lower.startsWith(fn + QLatin1Char('(')) || lower.startsWith(fn + QLatin1Char('@'))) {
       return true;
     }
   }
@@ -143,11 +150,56 @@ bool DeadlockAnalyzer::isFinalizeFrame(const QString& rawSymbol) {
 }
 
 bool DeadlockAnalyzer::hasFinalizeFrame(const QVector<StackFrameEntry>& frames) {
-  const int limit = std::min<int>(16, frames.size());
-  for (int i = 0; i < limit; ++i) {
-    if (isFinalizeFrame(frames.at(i).function)) return true;
+  for (const auto& frame : frames) {
+    if (isFinalizeFrame(frame.function)) return true;
   }
   return false;
+}
+
+bool DeadlockAnalyzer::isSystemRuntimeFrame(const StackFrameEntry& frame) {
+  const QString fn = frame.function.trimmed().toLower();
+  if (fn.startsWith(QLatin1String("mpi_")) || fn.startsWith(QLatin1String("pmpi_")) ||
+      fn.startsWith(QLatin1String("ompi_")) || fn.startsWith(QLatin1String("mpir_")) ||
+      fn.startsWith(QLatin1String("opal_")) || fn.startsWith(QLatin1String("ucp_")) ||
+      fn.startsWith(QLatin1String("fi_")) || fn == QLatin1String("poll") ||
+      fn == QLatin1String("__poll") || fn == QLatin1String("epoll_wait") ||
+      fn == QLatin1String("sched_yield") || fn == QLatin1String("??")) {
+    return true;
+  }
+  const QString f = frame.file.trimmed();
+  if (f.isEmpty() || frame.line <= 0) return true;
+  if (f.startsWith(QLatin1String("/lib/")) || f.startsWith(QLatin1String("/lib64/")) ||
+      f.startsWith(QLatin1String("/usr/lib")) || f.startsWith(QLatin1String("/usr/include")) ||
+      f.contains(QLatin1String("libmpi")) || f.contains(QLatin1String("libc.so")) ||
+      f.contains(QLatin1String("libopen-pal")) || f.contains(QLatin1String("libucp")) ||
+      f.contains(QLatin1String("libfabric"))) {
+    return true;
+  }
+  return false;
+}
+
+std::optional<StackFrameEntry> DeadlockAnalyzer::findFinalizeUserAnchorFrame(
+    const QVector<StackFrameEntry>& frames) {
+  int finalizeIdx = -1;
+  for (int i = 0; i < frames.size(); ++i) {
+    if (isFinalizeFrame(frames.at(i).function)) {
+      finalizeIdx = i;
+      break;
+    }
+  }
+  const int startIdx = (finalizeIdx >= 0) ? (finalizeIdx + 1) : 0;
+  for (int i = startIdx; i < frames.size(); ++i) {
+    if (!isSystemRuntimeFrame(frames.at(i))) {
+      return frames.at(i);
+    }
+  }
+  // Fallback: any frame with a non-empty file and line > 0 below finalizeIdx.
+  for (int i = startIdx; i < frames.size(); ++i) {
+    if (!frames.at(i).file.isEmpty() && frames.at(i).line > 0) {
+      return frames.at(i);
+    }
+  }
+  return std::nullopt;
 }
 
 QVector<int> DeadlockAnalyzer::canonicalizeCycle(const QVector<int>& ranks) {
@@ -254,6 +306,7 @@ void DeadlockAnalyzer::onRankStateChanged(int rankId,
       // Remove resolved rank from active stall and finalizing maps and emit rankCleared.
       m_activeBlockedRanks.remove(rankId);
       m_finalizingRanks.remove(rankId);
+      m_finalizingAnchorFrames.remove(rankId);
       m_lastEmittedRankState.remove(rankId);
       m_lastEmittedFinalizingState.remove(rankId);
       m_emittedCycleSignatures.clear();
@@ -285,11 +338,10 @@ void DeadlockAnalyzer::updateRankBacktrace(int rankId,
   QString callerFile = frames.front().file;
   int callerLine = frames.front().line;
 
-  // Pass 0: Detect MPI_Finalize wait-state frames before generic blocking primitives so internal
-  // runtime barriers inside ompi_mpi_finalize / PMPI_Finalize are never misreported as user deadlocks.
+  // Pass 0: Detect MPI_Finalize wait-state frames across the full backtrace before generic blocking
+  // primitives so deep libc/libopen-pal/libmpi finalize stacks never misreport as user deadlocks.
   int finalizeIdx = -1;
-  const int finalizeDepth = std::min<int>(16, frames.size());
-  for (int i = 0; i < finalizeDepth; ++i) {
+  for (int i = 0; i < frames.size(); ++i) {
     if (isFinalizeFrame(frames.at(i).function)) {
       finalizeIdx = i;
       break;
@@ -311,16 +363,13 @@ void DeadlockAnalyzer::updateRankBacktrace(int rankId,
     }
   }
   if (finalizeIdx >= 0 || finalizingBySource) {
-    for (int i = std::max(0, finalizeIdx); i < frames.size(); ++i) {
-      const QString& fn = frames.at(i).function;
-      if (!frames.at(i).file.isEmpty() && frames.at(i).line > 0) {
-        callerFile = frames.at(i).file;
-        callerLine = frames.at(i).line;
-        if (!fn.startsWith(QLatin1String("MPI_")) && !fn.startsWith(QLatin1String("PMPI_")) &&
-            !fn.startsWith(QLatin1String("ompi_")) && !fn.startsWith(QLatin1String("MPIR_"))) {
-          break;
-        }
-      }
+    const auto anchor = findFinalizeUserAnchorFrame(frames);
+    if (anchor.has_value()) {
+      callerFile = anchor->file;
+      callerLine = anchor->line;
+      m_finalizingAnchorFrames.insert(rankId, *anchor);
+    } else {
+      m_finalizingAnchorFrames.remove(rankId);
     }
     const bool wasBlocked = (m_activeBlockedRanks.remove(rankId) > 0);
     DeadlockInfo finInfo;
