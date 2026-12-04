@@ -71,10 +71,12 @@ jobs:
       - name: Build Qt-Advanced-Stylesheets submodule
         run: |
           if [ -f external/Qt-Advanced-Stylesheets/CMakeLists.txt ]; then
-            CC="ccache gcc" CXX="ccache g++" cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -GNinja \
+            cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -GNinja \
               -DQT_VERSION_MAJOR=6 \
               -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_INSTALL_PREFIX=/usr \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
               -DACSS_BUILD_EXAMPLES=OFF
             ninja -C external/Qt-Advanced-Stylesheets/build
             sudo ninja -C external/Qt-Advanced-Stylesheets/build install
@@ -83,7 +85,7 @@ jobs:
 
       - name: Configure and compile GridLock
         run: |
-          CC="ccache gcc" CXX="ccache g++" meson setup builddir \
+          meson setup builddir \
             --prefix=/usr \
             --buildtype=release \
             -Dlua=auto \
