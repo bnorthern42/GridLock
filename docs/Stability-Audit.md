@@ -1,8 +1,8 @@
-# GridLock Stability & Modernization Audit (v0.11.0)
+# GridLock Stability & Modernization Audit (v0.13.0)
 
-**Scope:** Active architecture, C++23/Qt6 modernization, and release quality-gate checklist for GridLock **`v0.11.0`** on `master`.
+**Scope:** Active architecture, C++23/Qt6 modernization, plugin v2.0 hardening, and release quality-gate checklist for GridLock **`v0.13.0`**.
 **Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (v0.11.0 Kickoff + `qt-ui-design` Audit):** **20 Completed (`[x]`) | 4 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), and Section 4 (`4` Critical + `6` Warning + `3` Opportunity = `13` completed, `0` Warning + `1` Opportunity = `1` open; plus `5/6` passing on the Section 4.4 Desktop Accessibility & UX Gate Checklist). All C/C++ source and header files under `src/`, `include/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines).
+**Reconciliation Status (`v0.13.0`):** **26 Completed (`[x]`) | 4 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), Section 4 (`13` completed, `1` open), and Section 5 (`v0.12.0`–`v0.13.0` Hardening & Delivery: `6` completed, `0` open). All C/C++ source and header files under `src/`, `include/`, `plugins/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines), with **`40/40`** headless Meson test suites and `tests/scripts/` Python tests passing.
 
 ---
 
@@ -12,9 +12,10 @@
 | :--- | :--- | :---: | :---: | :---: |
 | **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
 | **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
-| **3. v0.11.0 Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `6` Warning + `3` Opportunity (completed), and `1` Opportunity UI/UX & accessibility finding | 13 | 1 | Critical |
-| **Total** | **v0.11.0 Actionable Audit Plan** | **20** | **4** | |
+| **3. Scheduled Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
+| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `6` Warning + `3` Opportunity (completed), and `1` Opportunity UI/UX finding | 13 | 1 | Critical |
+| **5. `v0.12.0`–`v0.13.0` Hardening & Delivery** | `DEBUG` Source+Assembly split, floating popup chrome/geometry, async GDB/MI extraction, canvas input & `40/40` headless tests | 6 | 0 | High |
+| **Total** | **v0.13.0 Actionable Audit Plan** | **26** | **4** | |
 
 ---
 
@@ -152,3 +153,25 @@
 - [ ] **Colour:** Critical light-theme inline ghost, `MpiDiagnosticsWidget` contrast/clipping, and all inline widget QSS `#hex` literals across `src/ui/` are resolved via `ThemeManager::paletteForTheme()`; custom `QPainter` canvas and syntax-highlighter `QColor` literals remain to be reviewed in Section 3.
 - [x] **Localisation:** `ArrayPlotDialog` Row 3 clipping is resolved, text-labeled button fixed widths are replaced with `setMinimumWidth()` + `sizeHint()`, and user-visible `QStringLiteral` UI labels across `src/ui/` are wrapped in `tr()` / `QObject::tr()`.
 - [x] **AI features:** N/A (GridLock has no in-app generative AI UI).
+
+---
+
+## 5. `v0.12.0`–`v0.13.0` Hardening & Delivery Verification (`6` Completed | `0` Open)
+
+- [x] **`DEBUG` perspective automatic Source + Assembly split & PC synchronization:**
+  - **Target Paths:** `src/ui/mainwindow/MainWindowPerspectives.cpp`, `src/ui/views/disassembly/DisassemblyView.cpp`.
+  - **Resolution:** Switching to `DEBUG (Alt+2)` opens side-by-side Source and Disassembly panels synchronized to the focused rank's current PC without manual dock rearrangement.
+- [x] **Floating `"popup"` plugin dialog window chrome, draggable header bar & close button geometry:**
+  - **Target Paths:** `src/ui/mainwindow/MainWindowPluginSurfaces.cpp`, `tests/ui/test_ui_plugin_playground.cpp`.
+  - **Resolution:** Styled every floating `Qt::Tool` plugin popup with a theme-aware draggable `#floatingPanelHeaderBar` (`10, 4, 10, 4` margins, `8 px` spacing), expanding `#floatingPanelTitleLabel`, and fixed `24x24` `#floatingPanelCloseButton` with zero right-edge glyph clipping across Wayland and X11.
+- [x] **GDB/MI async token stripping & structured register/memory payload extraction:**
+  - **Target Paths:** `src/core/plugins/debugger/DebuggerExtensionRegistry.cpp`, `plugins/gridlock_lua/LuaBindingsDbgUi.cpp`, `tests/core/test_lua_plugin_host.cpp`.
+  - **Resolution:** Stripped leading numeric MI tokens (`<token>^done,...`) before delivering `send_mi_async` callbacks, added unescaped `res.value`, `res.begin`, `res.contents`, and `res.memory` table extraction for `-data-evaluate-expression` and `-data-read-memory-bytes`, and exposed `gl.dbg.read_register` and `gl.dbg.read_memory`.
+- [x] **2D Canvas click/keyboard dispatch & `gl.api.defer_fn` timer lifecycle:**
+  - **Target Paths:** `src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp`, `plugins/gridlock_lua/LuaBindingsCanvas.cpp`, `plugins/gridlock_lua/LuaBindingsCore.cpp`.
+  - **Resolution:** Dispatched stationary left-clicks (`< 4 px`) as Lua `{ x, y, row, col, button, panel_id }` tables, added `Qt::StrongFocus` + `canvas_set_key_handler` / `gl.ui.canvas_on_key` with auto-focus on floating popup open, and wired `gl.api.defer_fn` / `gl.core.defer_fn` with watchdog protection and automatic owner-scoped cancellation on plugin/playground unload.
+- [x] **x86/x86-64 & ARMv8/AArch64 assembly syntax highlighting & `.deb` / MkDocs release pipelines:**
+  - **Target Paths:** `src/ui/views/editor/AsmSyntaxRules.{hpp,cpp}`, `scripts/build_deb.sh`, `scripts/prepare_mkdocs_from_wiki.py`, `tests/scripts/`.
+  - **Resolution:** Added theme-aware Intel/AT&T x86 and ARMv8/AArch64 assembly highlighting (`syntax_highlighting_tests`), Debian `.deb` packaging with `dpkg-shlibdeps` + `.sha256` verification, and zero-warning strict MkDocs Pages publishing.
+- [x] **`40/40` Headless Meson test coverage + Python `tests/scripts/` suite:**
+  - **Resolution:** Expanded the automated headless verification suite from `24` to **`40/40` Meson test suites** (`QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`) plus `python3 -m unittest discover -s tests/scripts -v` with zero compiler warnings and zero failures.
