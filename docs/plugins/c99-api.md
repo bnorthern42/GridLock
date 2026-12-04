@@ -4,7 +4,7 @@ Every GridLock native plugin targets the pure-C99 ABI defined in `include/gridlo
 
 ---
 
-## 1. Root Vtable (`gridlock_host_api_t`) & Descriptor (`gridlock_plugin_descriptor_t`)
+## 1. Root Vtable (`gridlock_host_api_t`) & Version/Size Handshake
 
 ```c
 #define GRIDLOCK_PLUGIN_ABI_MAJOR 2u
@@ -29,28 +29,51 @@ typedef struct gridlock_host_api_s {
 } gridlock_host_api_t;
 ```
 
-Your shared library exports:
+### Mandatory Entry-Point & Struct Size Handshake
+
+Your shared library exports `gridlock_plugin_init` using `GRIDLOCK_PLUGIN_EXPORT` and `GRIDLOCK_CALL`:
 
 ```c
 GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
     const gridlock_host_api_t* host,
-    gridlock_plugin_descriptor_t* out_desc);
+    gridlock_plugin_descriptor_t* out_desc) {
+  /* 1. Validate root host pointer, major/minor API version, and struct size */
+  if (!host || !out_desc) return GRIDLOCK_ERR_INVALID_ARG;
+  if (GRIDLOCK_API_VERSION_MAJOR(host->api_version) != GRIDLOCK_PLUGIN_ABI_MAJOR ||
+      host->struct_size < (uint32_t)sizeof(gridlock_host_api_t)) {
+    return GRIDLOCK_ERR_ABI_MISMATCH;
+  }
+  /* 2. Validate any required sub-table before dereferencing its function pointers */
+  if (!host->core || host->core->struct_size < (uint32_t)sizeof(gridlock_core_api_t)) {
+    return GRIDLOCK_ERR_ABI_MISMATCH;
+  }
+  /* 3. Stamp out_desc header (caller-zeroed by host; verify if non-zero) */
+  if (out_desc->struct_size != 0u &&
+      out_desc->struct_size < (uint32_t)sizeof(gridlock_plugin_descriptor_t)) {
+    return GRIDLOCK_ERR_ABI_MISMATCH;
+  }
+  out_desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;
+  out_desc->struct_size = (uint32_t)sizeof(*out_desc);
+  out_desc->reserved_flags = 0u;
+  /* ... populate metadata strings (must remain valid until shutdown returns) ... */
+  return GRIDLOCK_OK;
+}
 ```
 
-Populate `out_desc->api_version = GRIDLOCK_PLUGIN_API_VERSION`, `out_desc->struct_size = sizeof(*out_desc)`, metadata (`plugin_id_utf8`, `plugin_name_utf8`, `plugin_version_utf8`, `description_utf8`), optional `plugin_ctx`, and lifecycle callbacks (`shutdown`, `on_session_start`, `on_rank_stopped`, `on_session_end`, `on_theme_changed`).
+Every descriptor passed *into* a sub-table (`gridlock_command_desc_t`, `gridlock_keymap_desc_t`, `gridlock_autocmd_desc_t`, `gridlock_panel_desc_t`, `gridlock_draw_cmd_t`, `gridlock_type_visualizer_desc_t`, `gridlock_rank_badge_desc_t`, etc.) begins with `uint32_t struct_size;` — always zero-initialize the struct (`= {0}`) and set `.struct_size = (uint32_t)sizeof(desc)` so minor v2.x additions remain forward- and backward-compatible.
 
 ---
 
 ## 2. Sub-Table Function Reference
 
-All calls pass `host->host_ctx` as the first argument and return `GridLockStatus` (`GRIDLOCK_OK = 0`, `GRIDLOCK_ERR_INVALID_ARG`, `GRIDLOCK_ERR_NOT_FOUND`, `GRIDLOCK_ERR_NOT_STOPPED`, `GRIDLOCK_ERR_TIMEOUT`, `GRIDLOCK_ERR_EVAL_FAILED`, `GRIDLOCK_ERR_CANCELLED`, `GRIDLOCK_ERR_UNSUPPORTED`).
+All calls pass `host->host_ctx` as the first argument and return `GridLockStatus` (`GRIDLOCK_OK = 0`, `GRIDLOCK_ERR_INVALID_ARG = -1`, `GRIDLOCK_ERR_ABI_MISMATCH = -2`, `GRIDLOCK_ERR_BUFFER_TOO_SMALL = -3`, `GRIDLOCK_ERR_NOT_STOPPED = -4`, `GRIDLOCK_ERR_INVALID_RANK = -5`, `GRIDLOCK_ERR_EVAL_FAILED = -6`, `GRIDLOCK_ERR_MEMORY_READ_FAILED = -7`, `GRIDLOCK_ERR_UNSUPPORTED = -8`, `GRIDLOCK_ERR_TIMEOUT = -9`, `GRIDLOCK_ERR_CANCELLED = -10`, `GRIDLOCK_ERR_NOT_FOUND = -11`).
 
 ### `host->core` (`include/gridlock/plugin_core_api.h`)
-- `alloc_bytes(host_ctx, num_bytes)` / `free_bytes(host_ctx, ptr)` - Tracked heap allocation reclaimed automatically on unload.
-- `log_message(host_ctx, level, message_utf8)` - ANSI/OSC-sanitized workstation log.
-- `get_config_dir(host_ctx, out_utf8, cap, out_len)` / `get_data_dir(...)` / `get_workspace_root(...)` - UTF-8 path queries.
-- `is_workspace_trusted(host_ctx, out_trusted)` - SHA-256 workspace trust check.
-- `defer_fn(host_ctx, delay_ms, fn, user_data)` - GUI-thread timer callback cancelled automatically on plugin unload.
+- `alloc_bytes(host_ctx, num_bytes)` / `free_bytes(host_ctx, ptr)` — Tracked host heap allocation; `gridlock --verify-plugin` fails if `outstandingAllocBytes() != 0` after `shutdown()`.
+- `log_message(host_ctx, level, message_utf8)` — ANSI/OSC-sanitized workstation log (`GRIDLOCK_LOG_TRACE`..`GRIDLOCK_LOG_ERROR`).
+- `get_config_dir(host_ctx, out_utf8, cap, out_len)` / `get_data_dir(...)` / `get_workspace_root(...)` — Two-pass UTF-8 path queries (`--config-dir` aware).
+- `is_workspace_trusted(host_ctx, out_trusted)` — Queries SHA-256 workspace trust state.
+- `defer_fn(host_ctx, delay_ms, fn, user_data)` — Schedules a one-shot callback on the Qt GUI thread; cancelled automatically on plugin unload.
 
 ### `host->buf` (`include/gridlock/plugin_buf_api.h`)
 - `open_virtual(host_ctx, uri_utf8, title_utf8, readonly, out_buf_id)` / `close_buffer(host_ctx, buf_id)` / `find_buffer(...)` / `get_active_buffer(...)`
@@ -69,7 +92,7 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 
 ### `host->dbg` (`include/gridlock/plugin_dbg_api.h`)
 - `active_rank(host_ctx, out_rank)` / `rank_count(host_ctx, out_ranks)` / `rank_state(host_ctx, rank, out_utf8, cap, out_len)`
-- `send_mi_async(host_ctx, rank, mi_cmd_utf8, reply_cb, user_data)` - Tokenized async GDB/MI command; delivers token-stripped `^done,...` / `^error,...` payload on the GUI thread.
+- `send_mi_async(host_ctx, rank, mi_cmd_utf8, reply_cb, user_data)` — Tokenized async GDB/MI command; delivers token-stripped `^done,...` / `^error,...` payload on the GUI thread.
 - `register_type_visualizer(host_ctx, desc)` / `unregister_type_visualizer(host_ctx, id_utf8)`
 - `set_rank_badge(host_ctx, desc)` / `clear_rank_badge(host_ctx, rank)`
 - `eval_expr(...)`, `read_memory(...)`, `write_memory(...)`, `set_breakpoint(...)`, `remove_breakpoint(...)`, `query_type_info(...)`, `resolve_contiguous_range(...)`, `register_variable_action(...)`.
@@ -77,7 +100,7 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 ### `host->ui` (`include/gridlock/plugin_ui_api.h`)
 - `create_panel(host_ctx, desc, out_panel_id)` / `close_panel(host_ctx, panel_id)` / `update_panel_rows(...)`
   - Kinds: `GRIDLOCK_PANEL_TABLE`, `TREE`, `TEXT`, `CUSTOM_BUFFER`, `CANVAS`.
-  - Dock areas: `GRIDLOCK_PANEL_DOCK_BOTTOM`, `RIGHT`, `POPUP` (non-modal `Qt::Tool` dialog with draggable header & close button).
+  - Dock areas: `GRIDLOCK_PANEL_DOCK_BOTTOM`, `RIGHT`, `POPUP` (non-modal `Qt::Tool` floating dialog with draggable header & close button).
 - `open_popup(host_ctx, desc, out_popup_id)` / `close_popup(host_ctx, popup_id)`
 - `set_status_segment(host_ctx, desc)` / `remove_status_segment(host_ctx, segment_id_utf8)`
 - `prompt_input(...)` / `show_toast(...)` / `navigate_to_location(...)` / `get_theme_info(...)` / `emit_structured_event(...)`
@@ -89,11 +112,34 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 
 ---
 
-## 3. Memory, Threading & Loader Rules
+## 3. Thread-Safety, UI-Thread Dispatch & Symbol Hiding (`plugin.map`)
 
-- **Memory Ownership:** String pointers passed into host functions are copied by GridLock before returning. Use `host->core->alloc_bytes` / `free_bytes` for plugin state if you want automatic leak reclamation on unload.
-- **UI Threading:** All `host->ui`, `host->buf`, and `host->keymap` callbacks execute on the Qt GUI thread. `defer_fn` and `send_mi_async` marshal replies onto the GUI thread automatically.
-- **`dlopen` / `RTLD_GLOBAL`:** `PluginManager` loads plugins with `QLibrary::ExportExternalSymbolsHint` (`RTLD_GLOBAL` on Linux) so nested native modules (such as LuaRocks C `.so` modules) resolve symbols cleanly. Use a linker version script (`plugin.map`) to export only `gridlock_plugin_init` for safe hot-reloading.
+### Thread-Safety & Dispatch Guarantees
+
+| Category | Calling Thread Rules | Callback Delivery Thread |
+| :--- | :--- | :--- |
+| **`host->core` (`alloc_bytes`, `free_bytes`, `log_message`)** | Thread-safe from any thread (`std::atomic` / queued signal). | `defer_fn` always fires on the **Qt GUI thread**. |
+| **`host->ui`, `host->buf`, `host->keymap`, `host->autocmd`, `host->marks_regs`, `host->diag`** | Safe from the GUI thread or worker threads (host marshals UI mutations via `QMetaObject::invokeMethod`). | All command, keymap, autocmd, prompt, canvas click, and canvas key callbacks fire on the **Qt GUI thread**. |
+| **`host->dbg` (`send_mi_async`, `eval_expr`, `read_memory`, `write_memory`)** | Safe from GUI or worker threads; never call blocking `eval_expr` / `read_memory` from inside `shutdown()`. | `send_mi_async` replies marshal onto the **Qt GUI thread**; cancelled safely if the plugin unloads before GDB replies. |
+| **Shutdown Lockout** | Once `shutdown` begins, `PluginBindingContext::shuttingDown` is set (`memory_order_release`). | Late UI/registration/debugger calls return `GRIDLOCK_ERR_UNSUPPORTED` or `GRIDLOCK_ERR_NOT_STOPPED`. Release all `alloc_bytes` pointers before `shutdown` returns. |
+
+### Symbol-Hiding Linker Version Script (`plugin.map`)
+
+`PluginManager` loads shared libraries with `QLibrary::ExportExternalSymbolsHint` (`RTLD_GLOBAL` on Linux) so Tier-2 hosts such as `libgridlock_lua.so` can load C-backed LuaRocks modules. To avoid symbol collisions and prevent glibc `STB_GNU_UNIQUE` symbols from pinning your `.so` across live hot-reloads, compile with `-fvisibility=hidden` and pass a linker version script (`-Wl,--version-script=plugin.map`):
+
+```ld
+GRIDLOCK_ABI_2_0 {
+  global:
+    gridlock_plugin_init;
+    gridlock_plugin_shutdown;
+  local:
+    *;
+};
+```
+
+> [!TIP]
+> Verify your compiled binary's symbol hygiene and leak-free lifecycle at any time with:
+> `QT_QPA_PLATFORM=offscreen gridlock --verify-plugin ./libhello_c99.so`
 
 ---
 
@@ -122,11 +168,14 @@ static GridLockStatus GRIDLOCK_CALL on_hello_cmd(void* ctx, const char* cmd_id, 
 GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
     const gridlock_host_api_t* host,
     gridlock_plugin_descriptor_t* out_desc) {
-  if (!host || !out_desc || host->api_version != GRIDLOCK_PLUGIN_API_VERSION) {
-    return GRIDLOCK_ERR_INVALID_ARG;
+  if (!host || !out_desc ||
+      GRIDLOCK_API_VERSION_MAJOR(host->api_version) != GRIDLOCK_PLUGIN_ABI_MAJOR ||
+      host->struct_size < (uint32_t)sizeof(gridlock_host_api_t)) {
+    return GRIDLOCK_ERR_ABI_MISMATCH;
   }
   out_desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;
   out_desc->struct_size = (uint32_t)sizeof(*out_desc);
+  out_desc->reserved_flags = 0u;
   out_desc->plugin_id_utf8 = "org.example.hello_c99";
   out_desc->plugin_name_utf8 = "Hello C99";
   out_desc->plugin_version_utf8 = "1.0.0";
@@ -147,9 +196,10 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
 }
 ```
 
-Compile and verify:
+Compile with `plugin.map` and verify headlessly:
 
 ```bash
-gcc -std=c99 -shared -fPIC -O2 -Iinclude hello_c99.c -o libhello_c99.so
-./builddir/gridlock --verify-plugin ./libhello_c99.so
+gcc -std=c99 -shared -fPIC -O2 -fvisibility=hidden \
+    -Wl,--version-script=plugin.map -Iinclude hello_c99.c -o libhello_c99.so
+QT_QPA_PLATFORM=offscreen ./builddir/gridlock --verify-plugin ./libhello_c99.so
 ```
