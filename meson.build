@@ -157,6 +157,33 @@ inc = include_directories('src', 'include')
 # the gridlock binary and all test suites)
 # ---------------------------------------------------------------------------
 
+# 0. Headless Qt-free C++23 Editor Core (`src/core/editor/`)
+editor_core_src_files = [
+  'src/core/editor/PieceTable.cpp',
+  'src/core/editor/SelectionSet.cpp',
+  'src/core/editor/AnchorStore.cpp',
+  'src/core/editor/EditHistory.cpp',
+  'src/core/editor/BufferEngine.cpp',
+]
+
+gridlock_editor_core_lib = static_library('gridlock_editor_core',
+  editor_core_src_files,
+  include_directories : inc,
+)
+
+gridlock_editor_core_dep = declare_dependency(
+  link_with : gridlock_editor_core_lib,
+  include_directories : inc,
+)
+
+test_editor_core = executable('test_editor_core',
+  ['tests/core/test_editor_core.cpp'],
+  include_directories : inc,
+  dependencies : [gridlock_editor_core_dep],
+  build_by_default : false,
+)
+test('test_editor_core', test_editor_core)
+
 # 1. Core library: configuration, sessions, shortcuts, docsets, themes, CLI, ELF, LSP
 core_src_files = [
   'src/core/Version.cpp',
@@ -204,13 +231,13 @@ gridlock_core_lib = static_library('gridlock_core',
   core_src_files,
   core_moc_files,
   include_directories : inc,
-  dependencies : qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
+  dependencies : [gridlock_editor_core_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
 )
 
 gridlock_core_dep = declare_dependency(
   link_with : gridlock_core_lib,
   include_directories : inc,
-  dependencies : qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
+  dependencies : [gridlock_editor_core_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
 )
 
 # 2. HPC library: GDB/MI, LLDB-DAP, Slurm, /proc scanner, memory readers, deadlock, commands, variable model

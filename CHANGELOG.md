@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Headless C++23 Text Buffer Engine (`src/core/editor/`, `gridlock_editor_core_lib`)**: Added a zero-Qt C++23 text engine foundation (`PieceTable`, `SelectionSet`, `EditHistory`, `AnchorStore`, and `BufferEngine`) with persistent balanced-tree $O(\log N)$ byte/line indexing, CRLF handling across piece boundaries, lock-free immutable `PieceTable::Snapshot` views for background threads, sorted/merged multi-cursor selections with sticky visual columns and `add_next_occurrence()` (`Ctrl+D`), atomic multi-cursor undo/redo with contiguous single-character typing coalescing and compound groups, persistent `Gravity::Left` / `Gravity::Right` byte anchors, auto-indenting newline insertion, and incremental `BufferEditDelta` change callbacks (`test_editor_core`).
+
 ## [0.13.0] - 2026-12-03
 
 ### Added
