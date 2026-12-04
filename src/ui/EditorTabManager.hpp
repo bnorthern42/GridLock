@@ -25,6 +25,10 @@
 class QMenu;
 class QVBoxLayout;
 
+namespace gridlock::core::plugins {
+class PluginHostBridge;
+}  // namespace gridlock::core::plugins
+
 namespace gridlock::ui {
 
 class EditorBreadcrumbBar;
@@ -137,6 +141,7 @@ public:
 
     /** @brief Returns whether any open tab in either pane has unsaved modifications. */
     bool hasModifiedTabs() const;
+    bool hasModifiedDiskTabs() const;
 
     /** @brief Prompts Save/Discard/Cancel for every modified primary and secondary tab before closing. */
     bool confirmCloseAllModifiedTabs();
@@ -247,6 +252,21 @@ public:
     /** @brief Installs plugin context-menu hooks across all open and newly created SourceCodeView tabs. */
     void setPluginMenuHooks(EditorPluginMenuHook editorHook, BreakpointPluginMenuHook breakpointHook);
 
+    /** @brief Binds the v2.0 `PluginHostBridge` to open virtual buffers (`gridlock://...`), sync extmarks, and fire buffer autocmds. */
+    void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
+    gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge; }
+
+    /** @brief Finds the primary or secondary `SourceCodeView` bound to `BufferExtensionStore` @p bufferId. */
+    SourceCodeView* viewForBufferId(uint64_t bufferId) const;
+
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    /** @brief Opens or activates an editable syntax-highlighted Lua/C99 Playground buffer tab. */
+    SourceCodeView* openPlaygroundBuffer(const QString& uri, const QString& title, const QString& initialContent);
+    bool savePlaygroundBuffer(SourceCodeView* view,
+                              bool forcePrompt = false,
+                              const QString& explicitPath = QString());
+#endif
+
     // QTabWidget-compatible forwarding API for callers managing primary tabs.
     int count() const { return m_primaryTabWidget ? m_primaryTabWidget->count() : 0; }
     QWidget* widget(int index) { return m_primaryTabWidget ? m_primaryTabWidget->widget(index) : nullptr; }
@@ -303,6 +323,15 @@ signals:
     /// Emitted when SafeFileLoader blocks a special/binary/oversized file or detects invalid UTF-8.
     void fileLoadWarning(const QString& filePath, const QString& message);
 
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    /// Emitted when the user triggers "Reload Playground Plugin" from a playground tab context menu.
+    void playgroundReloadRequested(SourceCodeView* view);
+    /// Emitted when the user triggers "Unload Playground Plugin" from a playground tab context menu.
+    void playgroundUnloadRequested(SourceCodeView* view);
+    /// Emitted when the user triggers "Save Playground As..." from a playground tab context menu.
+    void playgroundSaveAsRequested(SourceCodeView* view);
+#endif
+
 protected:
     /** @brief Tracks focus transitions between primary and secondary split editors. */
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -316,6 +345,7 @@ private slots:
 
 private:
     static QString resolveCanonicalOrAbsolutePath(const QString& filePath);
+    static bool isVirtualOrPlaygroundTab(const QWidget* w);
     static QString tabBaseTitleForWidget(const QWidget* w);
     int findTabIndexForPath(const QTabWidget* tabWidget, const QString& canonicalPath) const;
     void syncPrimaryOpenFilesMap();
@@ -341,11 +371,20 @@ private:
     /** @brief Prompts Save/Discard/Cancel via custom test handler or modal QMessageBox::warning. */
     QMessageBox::StandardButton promptUnsavedDecision(const QString& filePath) const;
 
+    void materializeVirtualBufferTab(uint64_t bufferId,
+                                     const QString& uri,
+                                     const QString& title,
+                                     bool readOnly,
+                                     bool focusTab);
+    void onSourceViewCreatedForPlugins(SourceCodeView* view);
+
     QMap<QString, SourceCodeView*> m_openFiles;
     QMap<QString, QPointer<QWidget>> m_openPreviewTabs;
     UnsavedPromptHandler m_unsavedPromptHandler;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
+    gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
+    QVector<QMetaObject::Connection> m_pluginBridgeConns;
     QSplitter* m_splitter = nullptr;
     EditorBreadcrumbBar* m_breadcrumbBar = nullptr;
     QTabWidget* m_primaryTabWidget = nullptr;

@@ -16,6 +16,8 @@
 #include "../../core/hpc/memory/MemoryDiffer.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/SessionManager.hpp"
+#include "../../core/plugins/PluginHostBridge.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/project/ProjectScaffolder.hpp"
 #include "../dialogs/project/ProjectWizard.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
@@ -598,10 +600,14 @@ void MainWindow::setupDocks() {
       sv->setFocus();
     }
   });
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this, [this](bool ok, int, const gridlock::core::BuildCommandSpec& spec) {
+  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this, [this](bool ok, int exitCode, const gridlock::core::BuildCommandSpec& spec) {
     updateBuildTabTitle();
     updateStatusTelemetry(m_currentSeekOrPc, ok ? QStringLiteral("BUILD SUCCEEDED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem))
                                                 : QStringLiteral("BUILD FAILED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem)));
+    if (m_pluginManager && m_pluginManager->hostBridge()) {
+      m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchBuildFinished(
+          spec.resolvedBuildDir.isEmpty() ? spec.workingDirectory : spec.resolvedBuildDir, exitCode);
+    }
   });
 
   m_findInFilesDock = new FindInFilesDockWidget(m_bottomTabs);

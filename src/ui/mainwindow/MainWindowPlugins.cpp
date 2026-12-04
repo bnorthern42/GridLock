@@ -41,7 +41,7 @@
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
-#include "../../core/plugins/PluginManager.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../docks/CallStackDockWidget.hpp"
@@ -210,6 +210,7 @@ void MainWindow::initializePluginSubsystem() {
     m_callStackDockWidget->setFocusedRank(m_focusedRank);
   }
   if (m_serverRackView != nullptr) m_serverRackView->setPluginHostBridge(bridge);
+  if (m_editorTabManager != nullptr) m_editorTabManager->setPluginHostBridge(bridge);
 
   if (!m_pluginReportDock) {
     m_pluginReportDock = new PluginReportDockWidget(this);
@@ -359,42 +360,29 @@ void MainWindow::initializePluginSubsystem() {
           [this](const QString&, int severity, int buttons, const QString& title,
                  const QString& body, int32_t* outResult, bool* outHandled) {
             if (m_isShuttingDown || m_isClosing || !outResult || !outHandled) return;
-            setProperty("gl_last_plugin_msgbox_title", title);
-            setProperty("gl_last_plugin_msgbox_body", body);
+            setProperty("gl_last_plugin_msgbox_title", title); setProperty("gl_last_plugin_msgbox_body", body);
             if (property("gl_plugin_msgbox_auto_result").isValid()) {
-              *outResult = property("gl_plugin_msgbox_auto_result").toInt();
-              *outHandled = true;
-              return;
+              *outResult = property("gl_plugin_msgbox_auto_result").toInt(); *outHandled = true; return;
             }
-            QMessageBox box(this);
-            box.setWindowTitle(title); box.setText(body);
-            box.setIcon(severity == GRIDLOCK_DIALOG_ERROR ? QMessageBox::Critical
-                        : severity == GRIDLOCK_DIALOG_WARNING ? QMessageBox::Warning
-                        : severity == GRIDLOCK_DIALOG_QUESTION ? QMessageBox::Question : QMessageBox::Information);
-            box.setStandardButtons(buttons == GRIDLOCK_BUTTONS_YES_NO ? (QMessageBox::Yes | QMessageBox::No)
-                                   : (buttons == GRIDLOCK_BUTTONS_OK_CANCEL ? (QMessageBox::Ok | QMessageBox::Cancel) : QMessageBox::Ok));
+            QMessageBox box(this); box.setWindowTitle(title); box.setText(body);
+            box.setIcon(severity == GRIDLOCK_DIALOG_ERROR ? QMessageBox::Critical : severity == GRIDLOCK_DIALOG_WARNING ? QMessageBox::Warning : severity == GRIDLOCK_DIALOG_QUESTION ? QMessageBox::Question : QMessageBox::Information);
+            box.setStandardButtons(buttons == GRIDLOCK_BUTTONS_YES_NO ? (QMessageBox::Yes | QMessageBox::No) : (buttons == GRIDLOCK_BUTTONS_OK_CANCEL ? (QMessageBox::Ok | QMessageBox::Cancel) : QMessageBox::Ok));
             const int clicked = box.exec();
-            *outResult = (clicked == QMessageBox::Ok) ? GRIDLOCK_RESULT_OK
-                         : (clicked == QMessageBox::Yes) ? GRIDLOCK_RESULT_YES
-                         : (clicked == QMessageBox::No) ? GRIDLOCK_RESULT_NO : GRIDLOCK_RESULT_CANCEL;
+            *outResult = (clicked == QMessageBox::Ok) ? GRIDLOCK_RESULT_OK : (clicked == QMessageBox::Yes) ? GRIDLOCK_RESULT_YES : (clicked == QMessageBox::No) ? GRIDLOCK_RESULT_NO : GRIDLOCK_RESULT_CANCEL;
             *outHandled = true;
           });
-
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::promptInputRequested, this,
           [this](const QString&, const QString& title, const QString& label,
                  const QString& defaultValue, QString* outValue, bool* outAccepted, bool* outHandled) {
             if (m_isShuttingDown || m_isClosing || !outValue || !outAccepted || !outHandled) return;
-            setProperty("gl_last_plugin_prompt_title", title);
-            setProperty("gl_last_plugin_prompt_label", label);
+            setProperty("gl_last_plugin_prompt_title", title); setProperty("gl_last_plugin_prompt_label", label);
             if (property("gl_plugin_prompt_auto_accept").isValid()) {
               *outAccepted = property("gl_plugin_prompt_auto_accept").toBool();
               if (*outAccepted) *outValue = property("gl_plugin_prompt_auto_value").toString();
-              *outHandled = true;
-              return;
+              *outHandled = true; return;
             }
-            QInputDialog dlg(this);
-            dlg.setInputMode(QInputDialog::TextInput); dlg.setWindowTitle(title);
-            dlg.setLabelText(label); dlg.setTextValue(defaultValue);
+            QInputDialog dlg(this); dlg.setInputMode(QInputDialog::TextInput);
+            dlg.setWindowTitle(title); dlg.setLabelText(label); dlg.setTextValue(defaultValue);
             *outAccepted = (dlg.exec() == QDialog::Accepted);
             if (*outAccepted) *outValue = dlg.textValue();
             *outHandled = true;
@@ -625,6 +613,7 @@ void MainWindow::initializePluginSubsystem() {
 
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::registeredActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::menuActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
+  connect(bridge->commandRegistry(), &gridlock::core::plugins::CommandRegistry::commandsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
   connect(m_pluginManager, &gridlock::core::plugins::PluginManager::pluginsChanged, this,
           [this, restartNotice, noticeLbl, enqueueConsoleLine, reconcilePluginUiState]() {
             rebuildToolsPluginsMenu(); reconcilePluginUiState();
@@ -664,6 +653,7 @@ void MainWindow::initializePluginSubsystem() {
     connect(m_stopAction, &QAction::triggered, this, [this]() { if (m_pluginSessionActive) notifySessionEnd(); });
   }
 
+  initializeDeclarativePluginSurfaces(bridge);
   bindPluginCoordinatorSignals(m_coordinator);
   m_pluginManager->discoverAndLoad();
   reconcilePluginUiState();
@@ -696,10 +686,11 @@ void MainWindow::bindPluginCoordinatorSignals(IBackendCoordinator* coord) {
 }
 
 void MainWindow::notifySessionStart(int numRanks, const QString& targetPath) {
-  Q_UNUSED(targetPath);
   if (m_pluginManager == nullptr) return;
   m_pluginSessionActive = true;
   m_pluginManager->notifySessionStarted(static_cast<int32_t>(numRanks));
+  m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchDebugSessionStart(
+      targetPath, static_cast<int32_t>(numRanks));
 }
 
 void MainWindow::notifyRankStopped(int rank, const QString& file, int line, const QString& reason) {
@@ -728,21 +719,21 @@ void MainWindow::rebuildToolsPluginsMenu() {
   auto* bridge = m_pluginManager->hostBridge();
   const auto commands = bridge->commandActions();
   const auto nestedMenus = bridge->menuActions();
+  const bool addedV2Submenus = populatePluginCommandSubmenus(m_toolsPluginsMenu);
 
-  if (commands.isEmpty() && nestedMenus.isEmpty()) {
+  if (commands.isEmpty() && !addedV2Submenus && nestedMenus.isEmpty()) {
     QAction* emptyAct = m_toolsPluginsMenu->addAction(tr("(No plugin commands registered)"));
     emptyAct->setEnabled(false);
-    connect(emptyAct, &QAction::triggered, this, []() {});
   } else {
     auto bindCommandTrigger = [this](QAction* act, const QString& id, const QString& label,
                                      const QString& hint, bool isMenuPath) {
       applyPluginShortcutChecked(act, hint);
       connect(act, &QAction::triggered, this, [this, id, label, hint, isMenuPath]() {
-        if (m_pluginManager == nullptr) return;
+        if (!m_pluginManager) return;
         const QByteArray idUtf8 = id.toUtf8(), lblUtf8 = label.toUtf8(), hintUtf8 = hint.toUtf8();
         GridLockCommandSpec spec{static_cast<uint32_t>(sizeof(GridLockCommandSpec)),
                                  GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
-                                 m_focusedRank, (m_coordinator != nullptr) ? m_coordinator->processCount() : 0,
+                                 m_focusedRank, m_coordinator ? m_coordinator->processCount() : 0,
                                  idUtf8.constData(), lblUtf8.constData(),
                                  hintUtf8.isEmpty() ? nullptr : hintUtf8.constData(), nullptr};
         auto* hb = m_pluginManager->hostBridge();

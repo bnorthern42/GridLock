@@ -12,7 +12,10 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/SessionManager.hpp"
+#include "../../src/core/plugins/PluginHostBridge.hpp"
+#include "../../src/core/plugins/loader/PluginManager.hpp"
 #include "../../src/core/utils/CliParser.hpp"
 #include "../../src/core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../../src/core/Version.hpp"
@@ -383,6 +386,71 @@ private slots:
         probe.setEnabled(true);
         QVERIFY(probe.isInGitRepo());
         QVERIFY(probe.currentStatusBadgeText().startsWith(QStringLiteral("GIT: ")));
+    }
+
+    void testIsolatedConfigDirFlagAndEnvPrecedence() {
+        using gridlock::core::ConfigManager;
+        using gridlock::core::utils::CliParser;
+
+        QTemporaryDir cliDir;
+        QTemporaryDir envDir;
+        QVERIFY(cliDir.isValid() && envDir.isValid());
+
+        const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+        const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+        const bool hadTestEnv = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+        const QByteArray prevTestEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+
+        auto restore = qScopeGuard([&]() {
+            ConfigManager::setConfigDirectoryOverride(QString());
+            if (hadCfgEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevCfgEnv);
+            else qunsetenv("GRIDLOCK_CONFIG_DIR");
+            if (hadTestEnv) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestEnv);
+            else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+            ConfigManager::instance().loadConfig();
+        });
+
+        // 1. CLI parsing for `--config-dir <path>` and empty rejection.
+        CliParser parser;
+        QVERIFY(parser.parse({QStringLiteral("gridlock"), QStringLiteral("--config-dir"), cliDir.path()}));
+        QCOMPARE(parser.configDir(), cliDir.path());
+        QCOMPARE(parser.options().configDir, cliDir.path());
+        QVERIFY(!parser.parse({QStringLiteral("gridlock"), QStringLiteral("--config-dir"), QStringLiteral("   ")}));
+        QVERIFY(!parser.errorMessage().isEmpty());
+
+        // 2. GRIDLOCK_CONFIG_DIR redirects ConfigManager, PluginManager, and CoreApiSubSystem.
+        qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        ConfigManager::setConfigDirectoryOverride(QString());
+        qputenv("GRIDLOCK_CONFIG_DIR", envDir.path().toUtf8());
+        QCOMPARE(ConfigManager::configDirectory(), QDir::cleanPath(envDir.path()));
+        QVERIFY(ConfigManager::hasConfigDirectoryOverride());
+
+        // 3. Explicit CLI `--config-dir` override takes precedence over GRIDLOCK_CONFIG_DIR.
+        ConfigManager::setConfigDirectoryOverride(cliDir.path());
+        QCOMPARE(ConfigManager::configDirectory(), QDir::cleanPath(cliDir.path()));
+        ConfigManager::instance().loadConfig();
+        QCOMPARE(ConfigManager::instance().configFilePath(),
+                 QDir(cliDir.path()).filePath(QStringLiteral("config.toml")));
+        QVERIFY(QFileInfo::exists(QDir(cliDir.path()).filePath(QStringLiteral("config.toml"))));
+
+        gridlock::core::plugins::PluginManager pm;
+        const QStringList searchDirs = pm.searchDirectories();
+        QVERIFY(!searchDirs.isEmpty());
+        QCOMPARE(searchDirs.first(), QDir::cleanPath(cliDir.path() + QStringLiteral("/plugins")));
+
+        gridlock::core::plugins::PluginHostBridge bridge;
+        gridlock::core::plugins::PluginBindingContext ctx;
+        ctx.bridge = &bridge;
+        ctx.numericPluginId = 1u;
+        ctx.pluginId = QStringLiteral("org.test.cfg");
+        const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+        char buf[512]{};
+        size_t len = 0u;
+        QCOMPARE(api.core->get_config_dir(api.host_ctx, buf, sizeof(buf), &len), GRIDLOCK_OK);
+        QCOMPARE(QString::fromUtf8(buf, static_cast<int>(len)), QDir::cleanPath(cliDir.path()));
+        QCOMPARE(api.core->get_data_dir(api.host_ctx, buf, sizeof(buf), &len), GRIDLOCK_OK);
+        QCOMPARE(QString::fromUtf8(buf, static_cast<int>(len)),
+                 QDir::cleanPath(cliDir.path() + QStringLiteral("/data")));
     }
 };
 

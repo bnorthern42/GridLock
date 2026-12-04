@@ -7,6 +7,7 @@
  */
 
 #include "EditorSyntaxHighlighter.hpp"
+#include "AsmSyntaxRules.hpp"
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -78,6 +79,12 @@ EditorSyntaxHighlighter::LanguageMode EditorSyntaxHighlighter::detectLanguageFor
     }
     if (ext == QStringLiteral("json") || ext == QStringLiteral("jsonc")) {
         return LanguageMode::Json;
+    }
+    if (ext == QStringLiteral("lua")) {
+        return LanguageMode::Lua;
+    }
+    if (ext == QStringLiteral("s") || ext == QStringLiteral("asm") || ext == QStringLiteral("inc")) {
+        return LanguageMode::Asm;
     }
     // Check auxiliary configuration, documentation, and delimited dataset extensions when enabled.
     if (dataDocEnabled) {
@@ -168,12 +175,16 @@ void EditorSyntaxHighlighter::rebuildFormatsForTheme(bool isDark) {
     m_markdownRules.clear();
     m_fortranRules.clear();
     m_nixRules.clear();
+    m_luaRules.clear();
+    m_asmRules.clear();
     m_rainbowFormats.clear();
     m_csvColumnFormats.clear();
 
     m_themeTokenPalette = buildSyntaxTokenPaletteFromTheme();
     m_fortranRules = buildFortranSyntaxRules(m_themeTokenPalette);
     m_nixRules = buildNixSyntaxRules(m_themeTokenPalette);
+    m_luaRules = buildLuaSyntaxRules(m_themeTokenPalette);
+    m_asmRules = buildAsmSyntaxRules(m_themeTokenPalette);
 
     // Derive all language token colors (C/C++, TOML, YAML, Markdown, CSV, Fortran, Nix, JSON)
     // directly from ThemeManager::activePalette() with WCAG-AA contrast enforcement.
@@ -290,6 +301,16 @@ void EditorSyntaxHighlighter::highlightBlock(const QString& text) {
         case LanguageMode::Json:
             setCurrentBlockState(highlightJsonSyntaxBlock(
                 text, prevRaw & 0x3, m_isJsonc, m_themeTokenPalette,
+                [this](int s, int c, const QTextCharFormat& f) { setFormat(s, c, f); }));
+            break;
+        case LanguageMode::Lua:
+            setCurrentBlockState(highlightLuaSyntaxBlock(
+                text, prevRaw & 0x3, m_luaRules, m_themeTokenPalette,
+                [this](int s, int c, const QTextCharFormat& f) { setFormat(s, c, f); }));
+            break;
+        case LanguageMode::Asm:
+            setCurrentBlockState(highlightAsmSyntaxBlock(
+                text, prevRaw & 0x3, m_asmRules, m_themeTokenPalette,
                 [this](int s, int c, const QTextCharFormat& f) { setFormat(s, c, f); }));
             break;
         case LanguageMode::Toml:     highlightTomlBlock(text, prevRaw); break;

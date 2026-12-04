@@ -1,5 +1,5 @@
 /**
- * @file PluginManifest.hpp
+ * @file PluginManifestParser.hpp
  * @brief Declarative `plugins.toml` manifest parser, multi-forge URL validator, and `plugins-lock.toml` manager.
  *
  * Parses `[[plugins]]` declarations from `~/.config/gridlock/plugins.toml` and
@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "PluginInstaller.hpp"
+#include "../PluginInstaller.hpp"
 #include "PluginManager.hpp"
 
 #include <QString>
@@ -130,5 +130,7 @@ class PluginManifest {
                                       QString* outCanonBinaryPath = nullptr,
                                       QString* outBinarySha256 = nullptr);
 };
+
+using PluginManifestParser = PluginManifest;
 
 }  // namespace gridlock::core::plugins

@@ -83,6 +83,14 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   modeLayout->addWidget(m_filesModeBtn, 1);
   modeLayout->addWidget(m_symbolsModeBtn, 1);
   modeLayout->addWidget(m_stringsModeBtn, 1);
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+  m_playgroundModeBtn = new QPushButton(QStringLiteral("PLAYGROUND"), modeBar);
+  m_playgroundModeBtn->setObjectName(QStringLiteral("explorerPlaygroundModeBtn"));
+  m_playgroundModeBtn->setCheckable(true);
+  m_playgroundModeBtn->setChecked(false);
+  modeLayout->addWidget(m_playgroundModeBtn, 1);
+  connect(m_playgroundModeBtn, &QPushButton::clicked, this, [this]() { setPlaygroundMode(true); });
+#endif
   mainLayout->addWidget(modeBar);
 
   auto* explorerFilterBar = new QWidget(content);

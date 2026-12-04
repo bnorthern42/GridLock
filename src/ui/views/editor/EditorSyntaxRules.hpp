@@ -74,4 +74,14 @@ int highlightJsonSyntaxBlock(const QString& text,
                              const SyntaxTokenPalette& pal,
                              const SyntaxFormatFn& setFormat);
 
+/** @brief Compiles Lua 5.1/5.4 lexical rules (keywords, builtins, numbers, strings, `--` comments). */
+QVector<SyntaxHighlightRule> buildLuaSyntaxRules(const SyntaxTokenPalette& pal);
+
+/** @brief Highlights a Lua block with multi-line `--[[ ... ]]` block comment support. */
+int highlightLuaSyntaxBlock(const QString& text,
+                            int prevSubState,
+                            const QVector<SyntaxHighlightRule>& rules,
+                            const SyntaxTokenPalette& pal,
+                            const SyntaxFormatFn& setFormat);
+
 }  // namespace gridlock::ui

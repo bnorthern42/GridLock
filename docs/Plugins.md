@@ -1,9 +1,36 @@
-# Using Plugins in GridLock
+# Using Plugins in GridLock (`v0.13.0`)
 
-Plugins extend GridLock with custom inspection tools, solver-specific visualizations, custom menus, status-bar indicators, source annotations, and structured report tabs without modifying the core application. You can install plugins directly from Git repositories inside **Preferences -> Plugins**, declare a reproducible plugin list in `plugins.toml`, scaffold a new plugin with [`scripts/init_plugin.lua`](../scripts/init_plugin.lua), or drop pre-built plugin files into your global or project plugin folder.
+Plugins extend GridLock with custom inspection tools, 2D scientific canvases, solver-specific type visualizers, custom menus, modal/chorded keymaps, status-bar segments, inline extmarks, and diagnostics without modifying the core application. GridLock supports both **native compiled plugins** (C99 / C++23 `.so` / `.dylib` / `.dll` built against ABI v2.0) and **Lua / LuaJIT scripts** (`init.lua` via the optional `libgridlock_lua.so` host).
 
 > [!TIP]
-> Building your own solver or mesh extension? Run `lua scripts/init_plugin.lua` to generate a ready-to-build C++23 or C99 plugin project in seconds, see [Plugin Authoring, UI Surfaces & Build Recipes](Plugin-Authoring-and-UI-Surfaces.md), or read [Why a Versioned C ABI Instead of Lua?](Plugin-Architecture-and-Lifecycle.md#why-a-versioned-c-abi-instead-of-lua) for the architectural rationale behind GridLock's native `gridlock_plugin_init_v1` contract.
+> Building your own solver visualizer, 2D canvas HUD, or workflow extension? See the complete [Plugin API v2.0 Hub](plugins/README.md) ([C99 ABI](plugins/c99-api.md) | [C++23 Guide](plugins/cpp23-api.md) | [Lua / LuaJIT `gl.*` API](plugins/lua-api.md)), or try live prototyping in the opt-in **Plugin Playground** (`-Dplugin_playground=true`).
+
+---
+
+## 0. Quick Setup: Native Plugins, `init.lua` & Isolated Testing (`--config-dir`)
+
+### Installing `.so` Plugins & `init.lua` Scripts
+
+| Artifact | User-Global Path (Default) | Workspace-Scoped Path |
+| :--- | :--- | :--- |
+| **Native `.so` / `.dylib` / `.dll` Plugins** | `~/.config/gridlock/plugins/` | `<workspace>/.gridlock/plugins/` *(SHA-256 trust-gated)* |
+| **Lua / LuaJIT Host (`libgridlock_lua.so`)** | `~/.config/gridlock/plugins/libgridlock_lua.so` | *(install globally once)* |
+| **Lua Startup Script (`init.lua`)** | `~/.config/gridlock/init.lua` | `<workspace>/.gridlock/init.lua` *(sandboxed unless trusted)* |
+| **Local Lua Modules** | `~/.config/gridlock/lua/*.lua` | - |
+
+### Safe Sandbox Testing with `--config-dir`
+
+Before modifying your primary `~/.config/gridlock/` profile, test new native plugins or `init.lua` scripts in a throwaway directory:
+
+```bash
+mkdir -p /tmp/gl-test/plugins
+cp builddir/plugins/gridlock_lua/libgridlock_lua.so /tmp/gl-test/plugins/
+cp plugins/examples/mpi_workflow_lua/init.lua /tmp/gl-test/init.lua
+
+gridlock --config-dir /tmp/gl-test
+```
+
+`--config-dir` takes highest precedence (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock`) and isolates `config.toml`, `plugins/`, and `init.lua` completely.
 
 ---
 
@@ -184,11 +211,11 @@ gridlock --verify-plugin /path/to/libmy_plugin.so
 ```
 
 > [!NOTE]
-> `gridlock --verify-plugin <path.so>` runs headlessly inside a temporary sandbox without opening a window or touching `~/.config/gridlock/`. It validates dynamic symbol hygiene (`gridlock_plugin_init_v1` visibility and `STB_GNU_UNIQUE` checks), ABI v1.0 descriptor headers, menu/regex registrations, dry-run session lifecycle hooks, and zero leaked `alloc_bytes` allocations (`exit 0` on `[PASS]`, `exit 1` on `[FAIL]`).
+> `gridlock --verify-plugin <path.so>` runs headlessly inside a temporary sandbox without opening a window or touching `~/.config/gridlock/`. It validates dynamic symbol hygiene (`gridlock_plugin_init` visibility and `STB_GNU_UNIQUE` checks), ABI v2.0 (`0x00020000u`) descriptor headers, command/visualizer registrations, dry-run session lifecycle hooks, and zero leaked `alloc_bytes` allocations (`exit 0` on `[PASS]`, `exit 1` on `[FAIL]`).
 
 ### Scaffolding or Manually Placing Plugins
 
-To scaffold a new out-of-tree plugin repository with build files, `plugin.map` symbol hiding, and starter UI hooks, run `lua scripts/init_plugin.lua` (see [Plugin Authoring, UI Surfaces & Build Recipes](Plugin-Authoring-and-UI-Surfaces.md#0-quick-start-scaffolding-a-new-plugin-scriptsinit_pluginlua)).
+To scaffold a new out-of-tree plugin repository with build files and `plugin.map` symbol hiding, run `lua scripts/init_plugin.lua` or follow the [C99 ABI v2.0 Reference](plugins/c99-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).
 
 To install a pre-compiled plugin manually (`.so` on Linux, `.dylib` on macOS, `.dll` on Windows):
 

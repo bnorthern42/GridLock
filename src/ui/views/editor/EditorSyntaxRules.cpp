@@ -426,4 +426,58 @@ int highlightJsonSyntaxBlock(const QString& text,
     return state;
 }
 
+QVector<SyntaxHighlightRule> buildLuaSyntaxRules(const SyntaxTokenPalette& pal) {
+    QVector<SyntaxHighlightRule> rules;
+    rules.append({QRegularExpression(QStringLiteral(
+        "\\b(?:and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)\\b")),
+                  pal.keyword});
+    rules.append({QRegularExpression(QStringLiteral(
+        "\\b(?:gl|require|pcall|xpcall|pairs|ipairs|tostring|tonumber|type|select|unpack|error|assert|string|table|math|os|io|package)\\b")),
+                  pal.intrinsic});
+    rules.append({QRegularExpression(QStringLiteral("\\b(?:0[xX][0-9A-Fa-f]+|\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)\\b")),
+                  pal.number});
+    rules.append({QRegularExpression(QStringLiteral("\"(?:\\\\.|[^\"\\\\])*\"")), pal.string});
+    rules.append({QRegularExpression(QStringLiteral("'(?:\\\\.|[^'\\\\])*'")), pal.string});
+    rules.append({QRegularExpression(QStringLiteral("--(?!\\[\\[)[^\\n]*")), pal.comment});
+    return rules;
+}
+
+int highlightLuaSyntaxBlock(const QString& text,
+                            int prevSubState,
+                            const QVector<SyntaxHighlightRule>& rules,
+                            const SyntaxTokenPalette& pal,
+                            const SyntaxFormatFn& setFormat) {
+    for (const auto& r : rules) {
+        auto it = r.pattern.globalMatch(text);
+        while (it.hasNext()) {
+            const auto m = it.next();
+            setFormat(m.capturedStart(), m.capturedLength(), r.format);
+        }
+    }
+    int state = (prevSubState == 1) ? 1 : 0;
+    int pos = 0;
+    if (state == 1) {
+        const int closeIdx = text.indexOf(QStringLiteral("]]"), 0);
+        if (closeIdx < 0) {
+            setFormat(0, text.length(), pal.comment);
+            return 1;
+        }
+        setFormat(0, closeIdx + 2, pal.comment);
+        pos = closeIdx + 2;
+        state = 0;
+    }
+    while (pos < text.length()) {
+        const int openIdx = text.indexOf(QStringLiteral("--[["), pos);
+        if (openIdx < 0) break;
+        const int closeIdx = text.indexOf(QStringLiteral("]]"), openIdx + 4);
+        if (closeIdx < 0) {
+            setFormat(openIdx, text.length() - openIdx, pal.comment);
+            return 1;
+        }
+        setFormat(openIdx, closeIdx - openIdx + 2, pal.comment);
+        pos = closeIdx + 2;
+    }
+    return state;
+}
+
 }  // namespace gridlock::ui

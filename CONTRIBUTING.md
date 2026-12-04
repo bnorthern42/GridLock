@@ -1,19 +1,18 @@
 # Contributing to GridLock
 
-Thank you for your interest in contributing to GridLock (`v0.12.0`). GridLock is an open-source C++23 and Qt6 graphical debugger frontend for GDB (`GDB/MI3`) and LLDB (`DAP`) built for multi-rank MPI debugging and ELF64 binary inspection.
+Thank you for your interest in contributing to GridLock (`v0.13.0`). GridLock is an open-source C++23 and Qt6 graphical debugger frontend for GDB (`GDB/MI3`) and LLDB (`DAP`) built for multi-rank MPI debugging, ELF64 binary inspection, and modular C99 / C++23 / Lua plugin extensibility.
 
 ---
 
-## 1. Getting Started & Documentation Wiki
+## 1. Getting Started & Documentation
 
-Before making changes, review the architecture and extension guides on the [GridLock GitHub Wiki](https://github.com/bnorthern42/GridLock/wiki):
+Before making changes, review the architecture and extension guides on the [GridLock Documentation Site](https://bnorthern42.github.io/GridLock/) or in `docs/`:
 
-* [**Installation and Building**](https://github.com/bnorthern42/GridLock/wiki/Installation-and-Building): Distro packages (Arch, Ubuntu/Debian, Fedora), `Qt-Advanced-Stylesheets` submodule setup, and Meson/Ninja targets.
-* [**Developer Architecture and Testing**](https://github.com/bnorthern42/GridLock/wiki/Developer-Architecture-and-Testing): Modular layout, CLI flags, coordinator architecture, and all 24 Meson test suites.
-* [**Using Plugins in GridLock**](https://github.com/bnorthern42/GridLock/wiki/Plugins): End-user multi-forge plugin installation, `plugins.toml` / `plugins-lock.toml` sync, and workspace `SHA-256` trust.
-* [**Plugin Architecture, Lifecycle & Security (Vol. 1)**](https://github.com/bnorthern42/GridLock/wiki/Plugin-Architecture-and-Lifecycle): Host ownership, pre-`dlopen` verification, `PluginVerifier`, `hotReloadPlugins`, and resource quotas.
-* [**C99 Plugin ABI & C++23 Wrappers (Vol. 2)**](https://github.com/bnorthern42/GridLock/wiki/Plugin-C99-ABI-Reference): Frozen 64-bit struct layouts, status/UI enums, all 28 `GridLockHostApi` callbacks, and `plugin_cpp_helpers.hpp`.
-* [**Plugin Authoring, UI Surfaces & Build Recipes (Vol. 3)**](https://github.com/bnorthern42/GridLock/wiki/Plugin-Authoring-and-UI-Surfaces): `scripts/init_plugin.lua` scaffolding, zero-call DWARF inspection, 5 context-menu surfaces, and `--verify-plugin` CI gating.
+* [**Installation and Building**](docs/Installation-and-Building.md): Distro packages (Arch, Ubuntu/Debian, Fedora), LuaJIT/`libdw`, `Qt-Advanced-Stylesheets` submodule setup, `.deb` packaging, and Meson/Ninja options.
+* [**Developer Architecture and Testing**](docs/Developer-Architecture-and-Testing.md): Modular layout, CLI flags (`--config-dir`, `--verify-plugin`), coordinator architecture, and all 40 Meson test suites + Python script tests.
+* [**Using Plugins in GridLock**](docs/Plugins.md): End-user `.so` / `init.lua` installation, `--config-dir` sandboxing, `plugins.toml` / `plugins-lock.toml` sync, and workspace `SHA-256` trust.
+* [**Plugin Architecture, Lifecycle & Security**](docs/Plugin-Architecture-and-Lifecycle.md): `PluginHostBridge`, `IPluginSubsystem` ownership, `RTLD_GLOBAL`, `PluginVerifier`, and workspace sandboxing.
+* [**Plugin API v2.0 Documentation Hub**](docs/plugins/README.md): Canonical references for [C99 ABI v2.0](docs/plugins/c99-api.md), [C++23 Plugin Guide](docs/plugins/cpp23-api.md), and [Lua / LuaJIT `gl.*` API](docs/plugins/lua-api.md).
 
 ---
 
@@ -31,23 +30,26 @@ cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/bu
       -GNinja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
 ninja -C external/Qt-Advanced-Stylesheets/build
 
-meson setup builddir
+meson setup builddir -Dlua=auto -Dplugin_playground=true
 ninja -C builddir
 ```
 
 ### Run Automated Test Suites & Plugin Verification
 
-All 24 Meson test suites run headlessly under `QT_QPA_PLATFORM=offscreen` and isolate configuration into temporary directories automatically:
+All 40 Meson test suites run headlessly under `QT_QPA_PLATFORM=offscreen` and isolate configuration into temporary directories automatically. Python packaging and documentation preprocessor tests live under `tests/scripts/`:
 
 ```bash
-# Run all 24 Meson test suites headlessly:
+# Run all 40 Meson test suites headlessly:
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+
+# Run the Python scripts test suite (packaging & Wiki->MkDocs preprocessor):
+python3 -m unittest discover -s tests/scripts -v
 
 # Run the headless workstation UI test suite directly:
 QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests
 
 # Verify a compiled native C99/C++23 plugin binary in an isolated sandbox:
-./builddir/gridlock --verify-plugin /path/to/libmy_plugin.so
+QT_QPA_PLATFORM=offscreen ./builddir/gridlock --verify-plugin /path/to/libmy_plugin.so
 ```
 
 ---
@@ -63,32 +65,35 @@ Maintainers do not have local access to every HPC cluster configuration (such as
 
 This allows maintainers to replay the exact wire sequence deterministically inside `GdbMiParser` and launcher unit tests.
 
-### 3.2 Mandatory Regression Test Coverage
-Every bug fix or parser/launcher change **must** add or update a deterministic unit test or headless UI test (`QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`) that fails before the patch and passes after it. Pull requests for bug fixes without regression tests will not be merged.
+### 3.2 Red-Green TDD & Mandatory Regression Test Coverage
+Follow **Red-Green TDD** for every bug fix, parser change, or new capability:
+1. **Red:** Write a focused, deterministic unit test (`tests/core/`, `tests/hpc/`, `tests/dap/`, `tests/scripts/`) or substantive headless UI workflow test (`tests/ui/`) that fails before the fix.
+2. **Green:** Implement the minimal, cohesive change until all 40 Meson suites and `tests/scripts/` pass with zero warnings.
+3. **UI Testing Scope:** Test substantive features, multi-component workflows, and crash/data-loss/security regressions; avoid brittle micro-UI tests for static labels or minor cosmetic tweaks.
 
 ### 3.3 Small, Auditable Diffs & Architectural Boundaries
 * Keep each pull request focused on a single concern; avoid sprawling multi-subsystem rewrites or speculative refactors.
-* Preserve subsystem boundaries: keep GDB/MI parsing inside `src/core/hpc/gdb/GdbMiParser.*`, JSON-RPC framing inside `src/core/utils/JsonRpcFramer.hpp`, and MPI/Slurm command/environment builders inside their dedicated core classes (`GdbRankCoordinator`, `LocalSlurmBackend`) rather than scattering regexes or shell logic across UI widgets.
+* Preserve subsystem boundaries: keep GDB/MI parsing inside `src/core/hpc/gdb/GdbMiParser.*`, JSON-RPC framing inside `src/core/utils/JsonRpcFramer.hpp`, plugin subsystem state inside `src/core/plugins/<subsystem>/`, and MPI/Slurm command builders inside their dedicated core classes (`GdbRankCoordinator`, `LocalSlurmBackend`).
 * Verify root cause before proposing a fix; do not submit blind or unverified patches.
 
 ### 3.4 Code Hygiene & Strict File-Length Ceiling (`< 800` Lines)
 * **Google C++ Style Guide**: Core and UI code uses **C++23** (`-Wall -Wextra -Wpedantic`), `#pragma once`, strict `const` correctness, `override` on virtual overrides, in-class scalar initialization, and Qt parent-child or `std::unique_ptr` ownership.
 * **Strict `< 800`-Line Ceiling (`agent.md`)**: Every C++ source (`.cpp`) and header (`.hpp`) file must stay strictly under `800` lines (targeting `< 500` lines per cohesive module). Before adding code to a file approaching `800` lines, extract cohesive helpers into a dedicated translation unit or header.
-* **Zero Compiler Warnings**: All targets (`gridlock` and every test suite) must build cleanly under `-Wall -Wextra -Wpedantic`.
-* **Documentation Prose Rules**: Write clear, direct technical prose without em-dashes, en-dashes, or marketing filler. Update the corresponding per-directory `README.md` whenever adding, moving, or splitting files.
+* **Zero Compiler Warnings**: All targets (`gridlock`, `libgridlock_lua.so`, and every test suite) must build cleanly under `-Wall -Wextra -Wpedantic`.
+* **Documentation Prose Rules**: Write clear, direct technical prose without em-dashes, en-dashes, or marketing filler in `CHANGELOG.md`. Update the corresponding `docs/` guide and per-directory `README.md` whenever adding, moving, or splitting files.
 
-### 3.5 Frozen Plugin C ABI Stability (`include/gridlock/plugin_api.h`)
-* Native plugin ABI headers (`include/gridlock/plugin_api.h`) use strict **C99** with zero C++ standard library or Qt dependencies.
-* Every callback uses `GRIDLOCK_CALL`, fixed-width integers (`int32_t`, `uint32_t`, `uint64_t`), and 16-byte `(struct_size, abi_major, abi_minor, reserved_flags)` version headers at offset `0`.
-* **Never reorder, remove, or change the signature of existing function pointers** in `GridLockHostApi` or `GridLockPluginDescriptor`. Lock every struct `sizeof` and `offsetof` with `static_assert` in `tests/core/test_plugin_abi.cpp`.
-* Extensions for experimental languages (such as Odin, Zig, or Rust) or domain-specific visualizers should target the versioned C ABI (`gridlock_plugin_init_v1`) wherever possible rather than adding heavy language-specific dependencies to core.
+### 3.5 Frozen Plugin C99 ABI v2.0 Stability (`include/gridlock/plugin_*.h`)
+* Native plugin ABI headers (`include/gridlock/plugin_api.h` and its 7 sub-table headers) use strict **C99** with zero C++ standard library, Qt6, or `liblua` dependencies.
+* Every callback uses `GRIDLOCK_CALL`, fixed-width integers (`int32_t`, `uint32_t`, `uint64_t`), and `struct_size` / `api_version` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`) handshake headers.
+* **Never reorder, remove, or change the signature of existing function pointers** in `gridlock_host_api_t`, `gridlock_plugin_descriptor_t`, or any sub-table (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`). Lock struct layouts with `static_assert` in `tests/core/test_plugin_abi.cpp`.
+* Extensions for external languages (such as Lua/LuaJIT, Rust, Zig, or Odin) or domain-specific visualizers must target `gridlock_plugin_init` (ABI v2.0) rather than adding heavy language runtimes to core `gridlock`.
 
 ---
 
 ## 4. Pull Request Workflow
 
 1. **Branch off `master`** with a descriptive branch name (for example, `feat/...` or `fix/...`) and keep commits focused and atomic.
-2. **Verify locally before opening a PR**: Run `ninja -C builddir`, `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`, and `QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests`, confirming zero warnings and zero test failures.
+2. **Verify locally before opening a PR**: Run `ninja -C builddir`, `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`, and `python3 -m unittest discover -s tests/scripts -v`, confirming zero warnings and zero test failures.
 3. **Complete the PR template**: Fill out `.github/pull_request_template.md`, including root cause, sanitized GDB/MI trace or reproducer (for debugger/cluster changes), regression tests, and `.png` screenshots (`bash scripts/capture_ui.sh`) for UI changes.
 4. **Bug reports**: Open an issue using `.github/ISSUE_TEMPLATE/bug_report.yml` with your GridLock version, cluster/OS environment, `gdb --version`, MPI launcher details, and an attached **Sanitized GDB/MI Trace**.
 

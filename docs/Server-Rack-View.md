@@ -94,3 +94,6 @@ Each `116 x 34 px` card displays:
 | Diverged | **`DIV`** | `#f44747` (Crimson) | Rank diverged onto a different collective or control-flow path. |
 | Exited | **`EXIT`** | `#64748b` (Slate) | Rank has finished (`MPI_Finalize` or process exit). |
 | Idle | **`IDLE`** | `#7f8c8d` (Gray) | Configured rank slot before launch. |
+
+> [!TIP]
+> **Extending with Custom Plugins:** Overlay custom per-rank status badges (`gl.dbg.set_rank_badge`) directly onto `ServerRackView` cards from Lua or C++23 plugins. See the [Lua `gl.*` API Reference](plugins/lua-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).

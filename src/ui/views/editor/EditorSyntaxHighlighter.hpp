@@ -34,6 +34,8 @@ public:
         Fortran,
         Nix,
         Json,
+        Lua,
+        Asm,
         Toml,
         Yaml,
         Markdown,
@@ -115,6 +117,8 @@ private:
     QVector<HighlightingRule> m_markdownRules;
     QVector<SyntaxHighlightRule> m_fortranRules;
     QVector<SyntaxHighlightRule> m_nixRules;
+    QVector<SyntaxHighlightRule> m_luaRules;
+    QVector<SyntaxHighlightRule> m_asmRules;
     SyntaxTokenPalette m_themeTokenPalette;
 
     // Shared and language-specific semantic formats updated cleanly on theme changes.

@@ -1,6 +1,6 @@
 # User Manual: UI and Debugging Reference
 
-This manual documents every workspace perspective, menu action, customizable toolbar control, dock widget, execution control, breakpoint lifecycle feature, signal/catchpoint manager, copy-on-write checkpoint tool, and keyboard shortcut in GridLock (`v0.12.0`). For a compact lookup table, see [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference.md).
+This manual documents every workspace perspective, menu action, customizable toolbar control, dock widget, execution control, breakpoint lifecycle feature, signal/catchpoint manager, copy-on-write checkpoint tool, Plugin Playground, and keyboard shortcut in GridLock (`v0.13.0`). For a compact lookup table, see [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference.md).
 
 ![GridLock Debug Perspective Overview](screenshots/workspace_overview.png)
 
@@ -10,8 +10,8 @@ This manual documents every workspace perspective, menu action, customizable too
 
 Switch perspectives non-destructively from the right side of the main toolbar (`SOURCE | DEBUG | BINARY | MPI`) or via keyboard shortcuts without force-redocking floating panels:
 
-* **`SOURCE` (`Alt+1`)**: Focused source editing layout maximizing `EditorTabManager` / `SourceCodeView` alongside `Project / Symbols`.
-* **`DEBUG` (`Alt+2`)**: Parallel source debugging layout pairing `SourceCodeView` with `Variables`, `CALL STACK`, `SERVER RACK`, `WATCH`, `REGISTERS`, and the active bottom console dock.
+* **`SOURCE` (`Alt+1`)**: Focused source editing layout maximizing `EditorTabManager` / `SourceCodeView` alongside `Project / Symbols` (collapses the disassembly split unless pinned via `Ctrl+Alt+D`).
+* **`DEBUG` (`Alt+2`)**: Side-by-side **Source + Assembly (`DisassemblyView`) split** synchronized to the focused rank's current PC (keeping `#decompilerPageContainer` collapsed unless `showDecompilerWithSource()` is enabled), paired with `Variables`, `CALL STACK`, `SERVER RACK`, `WATCH`, `REGISTERS`, and the active bottom console dock.
 * **`BINARY` (`Alt+3`)**: Binary reverse-engineering layout exposing `AddressNavToolbar` and `DisassemblyView` in 50/50 **`SPLIT (CFG+DECOMP)`** mode (2D basic-block Control Flow Graph paired with the pseudo-C/C++ decompiler).
 * **`MPI` (`Alt+4`)**: Activates the `MPI` group on the bottom tool rail, switches `BottomConsoleTabs` to **`MPI Diagnostics`**, and expands the bottom dock for cluster stall inspection.
 
@@ -20,6 +20,10 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 ### Multi-Scope Search Everywhere (`CommandPaletteDialog`)
 
 ![Search Everywhere showing tabbed scopes, 2-line rows, S/M/L/XL size toggle, and 35-line numbered context preview](screenshots/v088_search_everywhere.png)
+
+| Search Everywhere (Dark Theme) | Scope Filter Chips (`All / Files / Symbols / Text / Actions / Ranks`) |
+| :---: | :---: |
+| ![Search Everywhere Dark Theme](screenshots/search_everywhere_dark.png) | ![Search Everywhere Scope Filters](screenshots/search_everywhere_filters.png) |
 
 * **`Double Shift`** (or the toolbar magnifying-glass button): Opens **Search Everywhere** in **`All`** scope across workspace files, `clangd`/ELF symbols, live source line grep matches, menu/shortcut actions, themes, and MPI ranks.
 * **`Ctrl+P`** (`File -> Quick Open`): Opens Search Everywhere pre-filtered to **`Files`**.
@@ -86,7 +90,7 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 | `Tools -> Array & Field Plotter...` | `Ctrl+Alt+G` | Opens floating `ArrayPlotDialog` for multi-rank 1D overlays, `Complex64/128`, 2D heatmaps, and virtualized 2D/3D tensor tables. |
 | `Tools -> Programmer's Calculator...` | `Ctrl+Alt+C` | Opens floating `ProgrammerCalculatorDialog` (`HEX`/`DEC`/`OCT`/`BIN`/IEEE-754/64-bit grid). |
 | `Tools -> Struct Layout & Cache-Line Inspector...` | - | Opens the DWARF byte-map, padding hole, 64-byte cache-line, and greedy packing inspector (see [Struct Layout and Cache-Line Inspector](Struct-Layout-and-Cache-Line-Inspector)). |
-| `Tools -> Run Tests` / `Help -> About GridLock` | - | Triggers `--test-mode` automation runner or displays `v0.12.0` version metadata. |
+| `Tools -> Run Tests` / `Help -> About GridLock` | - | Triggers `--test-mode` automation runner or displays `v0.13.0` version metadata. |
 
 ---
 
@@ -125,17 +129,20 @@ Switch between three modes at the top of the left dock, rendered with proportion
 * **`FILES`**: Workspace file tree with `"Open Folder"` and Collapse-All buttons. Double-click a file to open it; press **`F2`** to rename; right-click for **`New Source File (.cpp)...`**, **`New Header File (.hpp)...`** (generates `#pragma once` stub), **`New Folder...`**, **`Rename...`**, and **`Delete...`** (with optional automatic source registration in `meson.build` or `CMakeLists.txt`).
 * **`SYMBOLS`**: Sortable 3-column table (`SYMBOL`, `ADDRESS`, `SIZE`) of up to 800 `STT_FUNC` and `STT_OBJECT` symbols extracted by `ElfBinaryInspector`. Double-click any row to seek to that symbol.
 * **`STRINGS`**: Sortable 3-column table (`ADDRESS`, `SECTION`, `STRING`) of up to 500 printable ASCII strings (`>= 4` chars) from `.rodata`, `.dynstr`, and `.interp`.
+* **`PLAYGROUND`** *(opt-in via `-Dplugin_playground=true`)*: Live Lua (`gl.*`) and C99 (`v2.0` ABI) plugin prototyping tab with **`Blank Scratchpad (Lua)`**, **`Blank Plugin (C99)`**, and starter templates, **`Run / Reload`** (`Ctrl+Shift+R`), **`Unload`**, **`Save File...`** (`Ctrl+S`), **`Clear`** / **`Clear on Reload`** execution log controls, and floating `Qt::Tool` `GRIDLOCK_PANEL_CANVAS` overlays featuring a draggable header bar and `×` close button (`#floatingPanelCloseButton`).
 
 ### `SourceCodeView` & `EditorTabManager`
 
 * **Exact Soft-Tab Indentation, Inline Find & `CodeMinimap`**: `Tab` and `Shift+Tab` indent or unindent by exact `tabWidth` spaces (default `4`, with pixel-exact `setTabStopDistance()`), `Ctrl+F` opens the inline editor find bar, and `CodeMinimap` can be toggled in `Preferences -> Editing` or via a rebindable shortcut in `Keybindings`.
 * **Scope Breadcrumbs, Virtualized CSV Viewer & Git Diff Gutter**: Displays `File > Class/Struct > Function` above the editor, marks `Added` (green), `Modified` (blue), and `Deleted` (red triangle) lines against `HEAD`, and opens multi-megabyte CSV/data files in a fast virtualized viewer without highlighting stalls.
-* **Multi-Language & Rainbow Bracket Highlighting (`EditorSyntaxHighlighter`)**: Highlights C/C++/CUDA (including bold purple `MPI_*` calls), `TOML`, `YAML`, `Markdown`, and `CSV`/`TSV` (6-color alternating column rotation), with 5-level cyclic rainbow brackets (`()`, `{}`, `[]`) and red underlines on unmatched closing brackets.
+* **Multi-Language & Rainbow Bracket Highlighting (`EditorSyntaxHighlighter`)**: Highlights C/C++/CUDA (including bold purple `MPI_*` calls), **x86/x86-64 & ARMv8/AArch64 Assembly** (`.s`, `.S`, `.asm`, `.inc`), **Fortran** (fixed & free form), **Lua**, **Nix**, **JSON/JSONC**, `TOML`, `YAML`, `Markdown`, and `CSV`/`TSV` (6-color alternating column rotation), with 5-level cyclic rainbow brackets (`()`, `{}`, `[]`) and red underlines on unmatched closing brackets.
 * **`clangd` LSP Integration (`ClangdLspClient`)**:
   * Automatically locates `compile_commands.json` across `.`, `builddir/`, `build/`, `build_meson/`, and `build_cmake/`.
   * Draws wavy error (`#f7768e`) and warning (`#e0af68`) underlines from `textDocument/publishDiagnostics`.
   * Triggers `LspCompletionPopup` on `.`, `->`, `::`, or **`Ctrl+Space`**.
   * Shows type/Doxygen hover cards (`HoverWidget`) after a `400 ms` hover, jumps to definitions on **`F12`**, and supports `findReferences` and AST-safe `renameSymbol`.
+
+![clangd LSP Autocomplete Popup inside SourceCodeView](screenshots/lsp_autocomplete_popup.png)
 * **Inline Variable Ghost Values, Graph Handoff & Quick Watch Pinning**: When paused, appends muted italic `// var = val` annotations (toggle in `Preferences -> Editing`). Right-click any struct/pointer identifier to visualize it in **`PointerGraphDialog`**, or **`Ctrl+LeftClick`** / **`DoubleClick`** to pin it to `WATCH` (`DifferentialGrid`).
 
 ---

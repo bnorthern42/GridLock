@@ -438,13 +438,31 @@ void BuildDiagnosticsDockWidget::updateRunningUiState(bool running) {
   if (m_cancelBtn) m_cancelBtn->setEnabled(running);
 }
 
+QVector<core::CompilerDiagnostic> BuildDiagnosticsDockWidget::diagnostics() const {
+  QVector<core::CompilerDiagnostic> combined = m_allDiagnostics;
+  combined.append(m_pluginDiagnostics);
+  return combined;
+}
+
+void BuildDiagnosticsDockWidget::setPluginDiagnostics(const QVector<core::CompilerDiagnostic>& diagnostics) {
+  m_pluginDiagnostics = diagnostics;
+  updateSummaryCounts();
+  applyFilter();
+  applyDynamicSplitterProportions();
+  emit diagnosticsUpdated(this->diagnostics());
+}
+
 void BuildDiagnosticsDockWidget::updateSummaryCounts() {
   int errs = 0;
   int warns = 0;
-  for (const auto& d : m_allDiagnostics) {
-    if (d.severity == core::DiagnosticSeverity::Error) ++errs;
-    else if (d.severity == core::DiagnosticSeverity::Warning) ++warns;
-  }
+  auto countVec = [&](const QVector<core::CompilerDiagnostic>& vec) {
+    for (const auto& d : vec) {
+      if (d.severity == core::DiagnosticSeverity::Error) ++errs;
+      else if (d.severity == core::DiagnosticSeverity::Warning) ++warns;
+    }
+  };
+  countVec(m_allDiagnostics);
+  countVec(m_pluginDiagnostics);
   m_errorCount = errs;
   m_warningCount = warns;
   if (m_errFilterBtn) m_errFilterBtn->setText(tr("Errors (%1)").arg(errs));
@@ -455,7 +473,8 @@ void BuildDiagnosticsDockWidget::applyFilter() {
   if (!m_table) return;
   const QString needle = m_textFilterEdit ? m_textFilterEdit->text().trimmed() : QString();
   m_table->setRowCount(0);
-  for (const auto& d : m_allDiagnostics) {
+  const auto combined = diagnostics();
+  for (const auto& d : combined) {
     if (m_severityFilter == SeverityFilter::ErrorsOnly && d.severity != core::DiagnosticSeverity::Error) continue;
     if (m_severityFilter == SeverityFilter::WarningsOnly && d.severity != core::DiagnosticSeverity::Warning) continue;
     if (!needle.isEmpty() && !d.filePath.contains(needle, Qt::CaseInsensitive) &&

@@ -1,0 +1,14 @@
+# Debugger & MPI Inspection Subsystem (`src/core/plugins/debugger/`)
+
+## 1. Purpose & C99 Sub-Table Mapping
+Implements `gridlock_dbg_api_t` (`host->dbg`, defined in `include/gridlock/plugin_dbg_api.h`): rank telemetry (`active_rank`, `rank_count`, `rank_state`), GUI-marshaled asynchronous GDB/MI dispatch (`send_mi_async`), custom regex variable type visualizers (`register_type_visualizer`, `unregister_type_visualizer`), and custom per-rank badge overrides (`set_rank_badge`, `clear_rank_badge`).
+
+## 2. Key Classes, Virtual Overrides & Containers
+- `DebuggerExtensionRegistry` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Stores `std::unordered_map<int32_t, RankBadgeOverride>` and `std::unordered_map<uint64_t, PendingMiRequest>` guarded by `std::mutex`, emitting `rankBadgesChanged()`.
+- `TypeVisualizerBridge` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Stores priority-sorted `std::vector<RegisteredTypeVisualizer>` entries with compiled `QRegularExpression` matchers, emitting `visualizersChanged()`.
+
+## 3. Thread-Affinity & Lifecycle Guarantees
+All C99 trampolines are thread-safe and exception-guarded (`noexcept`). `send_mi_async` marshals MI command execution and reply callbacks onto the Qt GUI thread via `QMetaObject::invokeMethod(..., Qt::QueuedConnection)` with bounded timeouts. `onPluginUnloading()` cancels pending MI requests and automatically purges every rank badge and type visualizer owned by the unloading plugin.
+
+## 4. Integration Boundary
+Owned by `PluginHostBridge` (`api.dbg`) and wired into `VariablesDockWidget` / `VariableTreeModel` (custom summary and expandable child rows), `ServerRackView` (theme-aware rank badge overrides), and `MainWindowDebugger` / `MainWindowLifecycle` / `PluginManager` (`DebugLaunchPre`, `DebugSessionStart`, `RankStopped`, `BreakpointHit`, and `FinalizeDetected` autocmds).

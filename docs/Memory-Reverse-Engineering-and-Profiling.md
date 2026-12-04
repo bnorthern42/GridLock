@@ -161,3 +161,6 @@ Switch to the **`BINARY`** perspective (`Alt+3`), or inspect assembly alongside 
   * The search bar (`Filter registers by name or hex/dec value...`) matches register names, hex strings (`401125`), and converted unsigned decimal values. Double-clicking any register seeks `DisassemblyView` and `MemView` to its pointer value; right-clicking sends its value to **`Programmer's Calculator`**.
 * **Bottom Status Bar Telemetry (`ElfBinaryInspector`)**:
   * Displays `ARCH`, focused `MPI RANK`, active `PC/SEEK`, session `STATUS`, per-rank `STACK` (active frame delta `stackTop - $rsp` plus mapped `[stack]` RSS) and `HEAP` (`[heap]` RSS from `/proc/<pid>/smaps`), plus host `RAM` (`/proc/meminfo`) and delta `CPU %` (`/proc/stat`), configurable as `GB`, `%`, or `Both` in `Preferences -> Behavior`.
+
+> [!TIP]
+> **Extending with Custom Plugins:** Stream live register and memory snapshots (`gl.dbg.read_register`, `gl.dbg.read_memory`) into interactive floating 2D canvases and heatmaps (`gl.ui.create_canvas`, `gl.ui.canvas_heatmap`). See the [Lua `gl.*` API Reference](plugins/lua-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).

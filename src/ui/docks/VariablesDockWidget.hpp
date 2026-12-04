@@ -81,8 +81,8 @@ public:
     /** @brief Opens the non-modal monospace Full-Value Inspection popover dialog for @p title and @p fullText. */
     QDialog* inspectFullValue(const QString& title, const QString& fullText);
 
-    /** @brief Attaches the native plugin host bridge to populate dynamic variable context actions. */
-    void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) { m_pluginBridge = bridge; }
+    /** @brief Attaches the native plugin host bridge to populate dynamic variable context actions and custom type visualizers. */
+    void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
 
     /** @brief Builds a context menu for @p proxyIdx including matching **Plugin Actions** entries. */
     QMenu* createContextMenuForIndex(const QModelIndex& proxyIdx, QWidget* menuParent = nullptr);
@@ -167,6 +167,7 @@ private:
 
     QPointer<::IBackendCoordinator> m_coordinator;    ///< Attached backend coordinator.
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge{nullptr}; ///< Optional plugin host bridge.
+    QMetaObject::Connection m_visualizerConn;         ///< Live refresh hook for plugin type visualizers.
     VariableTreeModel* m_model{nullptr};              ///< Source hierarchical variable model.
     QSortFilterProxyModel* m_proxyModel{nullptr};     ///< Recursive case-insensitive filter & sort proxy.
 

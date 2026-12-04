@@ -1,9 +1,9 @@
 /**
- * @file PluginManifest.cpp
+ * @file PluginManifestParser.cpp
  * @brief Multi-forge Git URL normalization, `plugins.toml` parsing, and user-global `plugins-lock.toml` persistence.
  */
 
-#include "PluginManifest.hpp"
+#include "PluginManifestParser.hpp"
 
 #include <sstream>
 #include <string>
@@ -19,7 +19,7 @@
 #include <QSaveFile>
 #include <toml++/toml.h>
 
-#include "../managers/ConfigManager.hpp"
+#include "../../managers/ConfigManager.hpp"
 
 namespace gridlock::core::plugins {
 
@@ -183,7 +183,11 @@ bool PluginManifest::normalizeGitUrl(const QString& rawInput, GitForgeHost defau
       }
     }
     QString slug = segs.last();
-    if (slug.endsWith(QStringLiteral(".git"))) slug.chop(4);
+    if (slug.endsWith(QStringLiteral(".git"))) {
+      slug.chop(4);
+    } else if (slug.endsWith(QStringLiteral(".lua"), Qt::CaseInsensitive)) {
+      slug.chop(4);
+    }
     if (slug.isEmpty()) {
       if (errorOut) *errorOut = QStringLiteral("Invalid repository basename in file:// URL.");
       return false;
@@ -201,14 +205,26 @@ bool PluginManifest::normalizeGitUrl(const QString& rawInput, GitForgeHost defau
       if (errorOut) *errorOut = QStringLiteral("Invalid host in HTTPS Git repository URL.");
       return false;
     }
+    const QString pathPart = rest.mid(slash + 1);
+    const bool isRawLua = pathPart.endsWith(QStringLiteral(".lua"), Qt::CaseInsensitive);
     int minS = 1, maxS = 10;
-    boundsForHost(cleanAuthority, &minS, &maxS);
+    if (isRawLua) {
+      minS = 1;
+      maxS = 12;
+    } else {
+      boundsForHost(cleanAuthority, &minS, &maxS);
+    }
     QString cleanPath, slug;
-    if (!validateRepoSegments(rest.mid(slash + 1), minS, maxS, &cleanPath, &slug)) {
+    if (!validateRepoSegments(pathPart, minS, maxS, &cleanPath, &slug)) {
       if (errorOut) *errorOut = QStringLiteral("Invalid or unsafe repository path in HTTPS Git URL.");
       return false;
     }
-    if (normalizedOut) *normalizedOut = QStringLiteral("https://%1/%2.git").arg(cleanAuthority, cleanPath);
+    if (isRawLua) {
+      if (slug.endsWith(QStringLiteral(".lua"), Qt::CaseInsensitive)) slug.chop(4);
+      if (normalizedOut) *normalizedOut = QStringLiteral("https://%1/%2").arg(cleanAuthority, cleanPath);
+    } else {
+      if (normalizedOut) *normalizedOut = QStringLiteral("https://%1/%2.git").arg(cleanAuthority, cleanPath);
+    }
     if (repoSlugOut) *repoSlugOut = slug;
     return true;
   }
@@ -290,9 +306,10 @@ QString PluginManifest::formatManifestRepoSpec(const QString& rawInput, GitForge
 bool PluginManifest::validateBuildMode(const QString& rawBuild, QString* normalizedOut, QString* errorOut) {
   const QString mode = rawBuild.trimmed().isEmpty() ? QStringLiteral("auto") : rawBuild.trimmed().toLower();
   if (mode != QLatin1String("auto") && mode != QLatin1String("meson") && mode != QLatin1String("cmake") &&
-      mode != QLatin1String("make") && mode != QLatin1String("single")) {
+      mode != QLatin1String("make") && mode != QLatin1String("single") && mode != QLatin1String("lua")) {
     if (errorOut) {
-      *errorOut = QStringLiteral("Unsupported plugin build mode '%1' (expected auto, meson, cmake, make, or single).")
+      *errorOut = QStringLiteral(
+                      "Unsupported plugin build mode '%1' (expected auto, meson, cmake, make, single, or lua).")
                       .arg(rawBuild);
     }
     return false;

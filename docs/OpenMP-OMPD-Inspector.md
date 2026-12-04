@@ -53,3 +53,6 @@ When debugging hybrid MPI + OpenMP scientific applications, raw OS thread IDs (`
 | **Barrier States Classified** | `ACTIVE`, `IMP BARRIER` (implicit team barrier), `BARRIER` (explicit `#pragma omp barrier`), `REDUCTION`, `TASKWAIT` |
 | **Collapsed Runtime Symbols** | `GOMP_*`, `gomp_*`, `__kmp_*`, `__kmpc_*`, `kmp_*`, `ompc_*`, `__omp_*`, `omp_in_barrier`, `omp_fulfill_event`, `do_wait` |
 | **Hands-On Walkthrough** | See [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP) |
+
+> [!TIP]
+> **Extending with Custom Plugins:** Build custom thread/task summary panels (`gl.ui.create_panel`) or automated stop hooks (`gl.autocmd.create("RankStopped", ...)`) using the [Lua `gl.*` API Reference](plugins/lua-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).

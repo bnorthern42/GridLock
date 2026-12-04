@@ -1,5 +1,5 @@
 project('GridLock', 'cpp', 'c',
-  version : '0.12.0',
+  version : '0.13.0',
   meson_version : '>= 1.3.0',
   default_options : ['warning_level=3', 'cpp_std=c++23'],
   subproject_dir : 'external')
@@ -83,10 +83,47 @@ if not libdw_opt.disabled()
   endif
 endif
 add_project_arguments(have_libdw ? '-DGRIDLOCK_HAS_LIBDW=1' : '-DGRIDLOCK_HAS_LIBDW=0', language: 'cpp')
+lua_opt = get_option('lua')
+lua_dep = dependency('', required: false)
+have_lua = false
+lua_provider_name = 'disabled'
+if not lua_opt.disabled()
+  lua_dep = dependency('luajit', required: false)
+  if lua_dep.found()
+    lua_provider_name = 'LuaJIT'
+  else
+    foreach cand : ['lua-5.4', 'lua5.4', 'lua']
+      if not lua_dep.found()
+        lua_dep = dependency(cand, required: false)
+        if lua_dep.found()
+          lua_provider_name = cand
+        endif
+      endif
+    endforeach
+  endif
+  if lua_dep.found()
+    have_lua = true
+  elif lua_opt.enabled()
+    error('Lua scripting bridge requested (-Dlua=enabled), but neither luajit nor lua-5.4/lua was found via pkg-config')
+  endif
+endif
+have_plugin_playground = get_option('plugin_playground')
+if have_plugin_playground
+  playground_proj_args = [
+    '-DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1',
+    '-DGRIDLOCK_PLAYGROUND_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
+  ]
+  if have_lua
+    playground_proj_args += ['-DGRIDLOCK_PLAYGROUND_LUA_SO="' + meson.current_build_dir() + '/plugins/gridlock_lua/libgridlock_lua.so"']
+  endif
+  add_project_arguments(playground_proj_args, language: 'cpp')
+endif
 summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
   'Disassembly backend': have_capstone ? 'Capstone (x86_64/AArch64) + objdump fallback' : 'objdump fallback',
   'DWARF backend': have_libdw ? 'elfutils libdw (DWARF 4/5) + objdump/GDB fallback' : 'objdump/GDB fallback',
+  'Lua plugin host': have_lua ? 'enabled (' + lua_provider_name + ', optional Tier-2 plugin)' : 'disabled',
+  'Plugin Playground': have_plugin_playground,
   'Qt6::Svg export': have_qt6_svg,
   'Qt6::Sql docsets': have_qt6_sql,
   'Qt6::Test suites': qt6_test_dep.found(),
@@ -106,6 +143,11 @@ conf_data.set('GRIDLOCK_VERSION', meson.project_version())
 configure_file(input : 'src/core/VersionConfig.hpp.in',
                output : 'VersionConfig.hpp',
                configuration : conf_data)
+
+if have_lua
+  subdir('plugins/gridlock_lua')
+endif
+subdir('plugins/examples')
 
 # Include directories
 inc = include_directories('src', 'include')
@@ -229,21 +271,44 @@ gridlock_hpc_dep = declare_dependency(
   dependencies : [gridlock_core_dep],
 )
 
-# 3. Plugins library: C99 ABI host bridge, SHA-256 trust manager, lockfile manifest, installer, verifier
+# 3. Plugins library: C99 ABI v2.0 host bridge, subsystems, SHA-256 trust loader, installer, verifier
 plugins_src_files = [
   'src/core/plugins/PluginHostBridge.cpp',
-  'src/core/plugins/PluginHostBridgeUi.cpp',
   'src/core/plugins/PluginInstaller.cpp',
-  'src/core/plugins/PluginManifest.cpp',
-  'src/core/plugins/PluginManager.cpp',
+  'src/core/plugins/PluginInstallerLua.cpp',
   'src/core/plugins/PluginVerifier.cpp',
-]
+  'src/core/plugins/loader/PluginManifestParser.cpp',
+  'src/core/plugins/loader/PluginManager.cpp',
+  'src/core/plugins/core_api/CoreApiSubSystem.cpp',
+  'src/core/plugins/buffers/VirtualBufferModel.cpp',
+  'src/core/plugins/buffers/BufferExtensionStore.cpp',
+  'src/core/plugins/keymaps/CommandRegistry.cpp',
+  'src/core/plugins/keymaps/KeymapTrieEngine.cpp',
+  'src/core/plugins/autocmds/AutocmdDispatcher.cpp',
+  'src/core/plugins/debugger/TypeVisualizerBridge.cpp',
+  'src/core/plugins/debugger/DebuggerExtensionRegistry.cpp',
+  'src/core/plugins/ui_surfaces/PluginPanelModel.cpp',
+  'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp',
+  'src/core/plugins/extras/MarksAndRegistersStore.cpp',
+  'src/core/plugins/extras/PluginDiagnosticsStore.cpp',
+] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.cpp'] : [])
 
 plugins_moc_headers = [
   'src/core/plugins/PluginHostBridge.hpp',
   'src/core/plugins/PluginInstaller.hpp',
-  'src/core/plugins/PluginManager.hpp',
-]
+  'src/core/plugins/loader/PluginManager.hpp',
+  'src/core/plugins/core_api/CoreApiSubSystem.hpp',
+  'src/core/plugins/buffers/BufferExtensionStore.hpp',
+  'src/core/plugins/keymaps/CommandRegistry.hpp',
+  'src/core/plugins/keymaps/KeymapTrieEngine.hpp',
+  'src/core/plugins/autocmds/AutocmdDispatcher.hpp',
+  'src/core/plugins/debugger/TypeVisualizerBridge.hpp',
+  'src/core/plugins/debugger/DebuggerExtensionRegistry.hpp',
+  'src/core/plugins/ui_surfaces/PluginPanelModel.hpp',
+  'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp',
+  'src/core/plugins/extras/MarksAndRegistersStore.hpp',
+  'src/core/plugins/extras/PluginDiagnosticsStore.hpp',
+] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.hpp'] : [])
 
 plugins_moc_files = qt6.compile_moc(
   headers : plugins_moc_headers,
@@ -272,9 +337,9 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowDocCapture.cpp',
   'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
-  'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp',
+  'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
-  'src/ui/views/editor/EditorSyntaxHighlighter.cpp', 'src/ui/views/editor/EditorSyntaxRules.cpp', 'src/ui/views/editor/CsvTablePreviewWidget.cpp',
+  'src/ui/views/editor/EditorSyntaxHighlighter.cpp', 'src/ui/views/editor/EditorSyntaxRules.cpp', 'src/ui/views/editor/AsmSyntaxRules.cpp', 'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
   'src/ui/dialogs/graph/PointerGraphDialog.cpp', 'src/ui/dialogs/graph/PointerGraphEvaluator.cpp', 'src/ui/dialogs/graph/PointerGraphLayout.cpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.cpp',
@@ -287,7 +352,7 @@ ui_src_files = [
   'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
   'src/ui/dialogs/search/CommandPaletteDialog.cpp', 'src/ui/dialogs/search/CommandPaletteMatcher.cpp', 'src/ui/dialogs/search/CommandPaletteRender.cpp',
-  'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerSplits.cpp',
+  'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
   'src/ui/widgets/explorer/ProjectExplorerWidget.cpp', 'src/ui/widgets/explorer/ProjectExplorerActions.cpp',
   'src/ui/widgets/explorer/FileIconProvider.cpp', 'src/ui/widgets/ExpressionEvaluatorWidget.cpp',
   'src/ui/widgets/explorer/InlineFindBar.cpp', 'src/ui/widgets/console/HpcConsoleWidget.cpp', 'src/ui/widgets/console/HpcConsoleFormatting.cpp', 'src/ui/widgets/explorer/SpackManager.cpp',
@@ -309,8 +374,9 @@ ui_src_files = [
   'src/ui/dialogs/preferences/ToolbarSettingsPage.cpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
+  'src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp',
   'src/ui/dialogs/tutorial/TutorialDialog.cpp',
-]
+] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp'] : [])
 
 ui_moc_headers = [
   'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp',
@@ -341,12 +407,14 @@ ui_moc_headers = [
   'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
   'src/ui/widgets/explorer/SpackManager.hpp',
   'src/core/managers/ThemeManager.hpp',
+  'src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp',
   'src/ui/dialogs/tutorial/TutorialDialog.hpp',
-]
+] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.hpp'] : [])
 
 ui_moc_files = qt6.compile_moc(
   headers : ui_moc_headers,
   dependencies : qt6_app_deps,
+  extra_args : have_plugin_playground ? ['-DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1'] : [],
 )
 
 gridlock_ui_lib = static_library('gridlock_ui',
@@ -385,7 +453,13 @@ compiled_resources = qt6.compile_resources(
 
 install_headers(
   'include/gridlock/plugin_api.h',
-  'include/gridlock/plugin_cpp_helpers.hpp',
+  'include/gridlock/plugin_core_api.h',
+  'include/gridlock/plugin_buf_api.h',
+  'include/gridlock/plugin_keymap_api.h',
+  'include/gridlock/plugin_autocmd_api.h',
+  'include/gridlock/plugin_dbg_api.h',
+  'include/gridlock/plugin_ui_api.h',
+  'include/gridlock/plugin_editor_extras_api.h',
   subdir : 'gridlock',
 )
 
@@ -419,9 +493,8 @@ processed_plugin_abi_test_files = qt6.compile_moc(
 )
 
 gridlock_tests = executable('gridlock_tests',
-  ['tests/hpc/test_coordinator.cpp', 'tests/hpc/test_gdb_hardening.cpp', 'tests/core/test_plugin_abi.cpp'],
+  ['tests/hpc/test_coordinator.cpp', 'tests/hpc/test_gdb_hardening.cpp'],
   qt6.compile_moc(headers : ['tests/hpc/test_coordinator.hpp'], dependencies : qt6_dep),
-  processed_plugin_abi_test_files,
   dependencies : [gridlock_hpc_dep, qt6_test_dep],
   build_by_default : false,
 )
@@ -468,12 +541,13 @@ gridlock_ui_tests = executable('gridlock_ui_tests',
     '-DGRIDLOCK_TEST_BAD_ABI_PLUGIN_SO="' + test_bad_abi_plugin.full_path() + '"',
     '-DGRIDLOCK_TEST_DUMMY_PLUGIN_SRC="' + meson.current_source_dir() + '/tests/core/test_dummy_plugin.c"',
     '-DGRIDLOCK_TEST_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
+    '-DGRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO="' + example_sparse_matrix_viz.full_path() + '"',
   ],
   dependencies : [gridlock_ui_dep, qt6_test_dep],
   build_by_default : false,
 )
 test('ui_tests', gridlock_ui_tests,
-  depends : [test_dummy_plugin, test_bad_abi_plugin],
+  depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz],
   env: ['QT_QPA_PLATFORM=offscreen'],
   timeout: 240,
 )
@@ -625,7 +699,7 @@ test('mi_parser_tests', gridlock_mi_parser_tests, env: ['QT_QPA_PLATFORM=offscre
 
 gridlock_cliparser_tests = executable('gridlock_cliparser_tests', ['tests/core/test_cliparser.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_cliparser.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+  dependencies : [gridlock_plugins_dep, qt6_test_dep], build_by_default : false)
 test('cliparser_tests', gridlock_cliparser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_tests', ['tests/core/test_project_scaffolder.cpp'],
@@ -658,7 +732,7 @@ gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   processed_plugin_abi_test_files,
   include_directories : inc,
   cpp_args : ['-DGRIDLOCK_PLUGIN_ABI_STANDALONE_MAIN'],
-  dependencies : [qt6_dep],
+  dependencies : [gridlock_plugins_dep, qt6_test_dep],
   build_by_default : false,
 )
 test('plugin_abi_tests', gridlock_plugin_abi_tests, env: ['QT_QPA_PLATFORM=offscreen'])
@@ -671,12 +745,12 @@ gridlock_plugin_manager_tests = executable('gridlock_plugin_manager_tests',
     '-DGRIDLOCK_TEST_BAD_ABI_PLUGIN_SO="' + test_bad_abi_plugin.full_path() + '"',
     '-DGRIDLOCK_TEST_DUMMY_PLUGIN_SRC="' + meson.current_source_dir() + '/tests/core/test_dummy_plugin.c"',
     '-DGRIDLOCK_TEST_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
-  ],
+  ] + (have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : []),
   dependencies : [gridlock_plugins_dep, qt6_test_dep],
   build_by_default : false,
 )
 test('plugin_manager_tests', gridlock_plugin_manager_tests,
-  depends : [test_dummy_plugin, test_bad_abi_plugin],
+  depends : [test_dummy_plugin, test_bad_abi_plugin] + (have_lua ? [gridlock_lua_plugin] : []),
   env: ['QT_QPA_PLATFORM=offscreen'],
 )
 
@@ -724,6 +798,38 @@ gridlock_syntax_tests = executable('gridlock_syntax_tests', ['tests/ui/test_synt
   qt6.compile_moc(sources : 'tests/ui/test_syntax_highlighting.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('syntax_highlighting_tests', gridlock_syntax_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+if have_lua
+  gridlock_lua_plugin_tests = executable('gridlock_lua_plugin_tests',
+    ['tests/core/test_lua_plugin_host.cpp'],
+    qt6.compile_moc(sources : 'tests/core/test_lua_plugin_host.cpp', dependencies : qt6_dep),
+    cpp_args : [
+      '-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"',
+      '-DGRIDLOCK_MPI_WORKFLOW_LUA_SRC="' + meson.current_source_dir() + '/plugins/examples/mpi_workflow_lua/init.lua"',
+    ],
+    dependencies : [gridlock_plugins_dep, qt6_test_dep],
+    build_by_default : false,
+  )
+  test('lua_plugin_tests', gridlock_lua_plugin_tests,
+    depends : [gridlock_lua_plugin],
+    env : ['QT_QPA_PLATFORM=offscreen'],
+  )
+endif
+
+if have_plugin_playground
+  gridlock_plugin_playground_tests = executable('gridlock_plugin_playground_tests',
+    ['tests/ui/test_ui_plugin_playground.cpp'],
+    qt6.compile_moc(sources : 'tests/ui/test_ui_plugin_playground.cpp', dependencies : qt6_dep),
+    compiled_resources,
+    dependencies : [gridlock_ui_dep, qt6_test_dep],
+    build_by_default : false,
+  )
+  playground_test_deps = have_lua ? [gridlock_lua_plugin] : []
+  test('plugin_playground_tests', gridlock_plugin_playground_tests,
+    depends : playground_test_deps,
+    env : ['QT_QPA_PLATFORM=offscreen'],
+  )
+endif
 endif
 
 mpicc_prog = find_program('mpicc', required: false)

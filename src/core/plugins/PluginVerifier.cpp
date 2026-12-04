@@ -1,13 +1,13 @@
 /**
  * @file PluginVerifier.cpp
- * @brief Implementation of sandboxed C99 plugin symbol, ABI, registration, lifecycle, and leak verification.
+ * @brief Sandboxed C99 ABI v2.0 plugin symbol, descriptor, lifecycle, and leak verification.
  */
 
 #include "PluginVerifier.hpp"
 
 #include "PluginHostBridge.hpp"
-#include "PluginManager.hpp"
 #include "gridlock/plugin_api.h"
+#include "loader/PluginManager.hpp"
 
 #ifdef __linux__
 #include <elf.h>
@@ -16,7 +16,6 @@
 #include <sys/stat.h>
 #endif
 
-#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <mutex>
@@ -35,13 +34,13 @@ namespace gridlock::core::plugins {
 namespace {
 
 bool isIgnorableDynamicFuncSymbol(const QByteArray& sym) {
-  return sym.isEmpty() || sym == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL_V1) ||
+  return sym.isEmpty() || sym == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL) ||
          sym == QByteArrayLiteral("_init") || sym == QByteArrayLiteral("_fini") ||
          sym == QByteArrayLiteral("__cxa_finalize") || sym == QByteArrayLiteral("_dl_relocate_static_pie");
 }
 
-void inspectSymbolHygiene(const QString& canonicalPath, bool* outSawInitExport, QStringList* outExtraTextSyms,
-                          QStringList* outWarnings) {
+void inspectSymbolHygiene(const QString& canonicalPath, bool* outSawInitExport,
+                          QStringList* outExtraTextSyms, QStringList* outWarnings) {
   *outSawInitExport = false;
   outExtraTextSyms->clear();
 
@@ -89,8 +88,9 @@ void inspectSymbolHygiene(const QString& canonicalPath, bool* outSawInitExport, 
       const unsigned char vis = ELF64_ST_VISIBILITY(sym.st_other);
       if (vis != STV_DEFAULT || (bind != STB_GLOBAL && bind != STB_WEAK)) continue;
       const size_t maxName = strCap - sym.st_name;
-      const QByteArray name(strTab + sym.st_name, static_cast<qsizetype>(::strnlen(strTab + sym.st_name, maxName)));
-      if (name == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL_V1)) {
+      const QByteArray name(strTab + sym.st_name,
+                            static_cast<qsizetype>(::strnlen(strTab + sym.st_name, maxName)));
+      if (name == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL)) {
         *outSawInitExport = true;
       } else if (type == STT_FUNC && !isIgnorableDynamicFuncSymbol(name)) {
         const QString s = QString::fromUtf8(name);
@@ -107,8 +107,8 @@ void inspectSymbolHygiene(const QString& canonicalPath, bool* outSawInitExport, 
       if (cols.size() < 3) continue;
       const QByteArray code = cols.at(1), sym = cols.at(2);
       const QByteArray normSym = sym.startsWith('_') ? sym.mid(1) : sym;
-      if (sym == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL_V1) ||
-          normSym == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL_V1)) {
+      if (sym == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL) ||
+          normSym == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL)) {
         *outSawInitExport = true;
       } else if ((code == QByteArrayLiteral("T") || code == QByteArrayLiteral("W")) &&
                  !isIgnorableDynamicFuncSymbol(sym)) {
@@ -128,7 +128,8 @@ void inspectSymbolHygiene(const QString& canonicalPath, bool* outSawInitExport, 
   }
 }
 
-bool decodeRequiredDescriptorField(const char* raw, const char* fieldName, QString* outVal, QStringList* outErrors) {
+bool decodeRequiredDescriptorField(const char* raw, const char* fieldName,
+                                   QString* outVal, QStringList* outErrors) {
   if (raw == nullptr || raw[0] == '\0') {
     outErrors->append(QStringLiteral("Descriptor %1 must be non-null and non-empty.").arg(QLatin1String(fieldName)));
     return false;
@@ -155,17 +156,17 @@ bool decodeRequiredDescriptorField(const char* raw, const char* fieldName, QStri
 
 struct VerifierHarnessContext {
   PluginBindingContext binding;
-  GridLockHostApi baseApi{};
+  gridlock_host_api_t baseApi{};
+  gridlock_core_api_t wrappedCore{};
   std::mutex allocMutex;
   QHash<void*, size_t> liveBlocks;
   size_t outstandingBytes = 0u;
-  bool inInitStage = false;
-  QStringList initRegistrationErrors;
+  QStringList runtimeErrors;
 
   static void* GRIDLOCK_CALL cbAlloc(void* rawCtx, size_t numBytes) noexcept {
     auto* self = static_cast<VerifierHarnessContext*>(rawCtx);
-    if (!self || !self->baseApi.alloc_bytes) return nullptr;
-    void* ptr = self->baseApi.alloc_bytes(&self->binding, numBytes);
+    if (!self || !self->baseApi.core || !self->baseApi.core->alloc_bytes) return nullptr;
+    void* ptr = self->baseApi.core->alloc_bytes(&self->binding, numBytes);
     if (ptr != nullptr) {
       std::lock_guard<std::mutex> lock(self->allocMutex);
       self->liveBlocks.insert(ptr, numBytes);
@@ -181,66 +182,16 @@ struct VerifierHarnessContext {
       std::lock_guard<std::mutex> lock(self->allocMutex);
       auto it = self->liveBlocks.find(ptr);
       if (it == self->liveBlocks.end()) {
-        self->initRegistrationErrors.append(
+        self->runtimeErrors.append(
             QStringLiteral("Invalid or double free_bytes() call detected during verification."));
         return;
       }
       self->outstandingBytes -= it.value();
       self->liveBlocks.erase(it);
     }
-    if (self->baseApi.free_bytes) self->baseApi.free_bytes(&self->binding, ptr);
-  }
-
-  static GridLockStatus GRIDLOCK_CALL cbRegVar(
-      void* rawCtx, const char* id, const char* lbl, const char* rx,
-      GridLockVariableActionCallback cb, void* pctx) noexcept {
-    auto* s = static_cast<VerifierHarnessContext*>(rawCtx);
-    const GridLockStatus st = s->baseApi.register_variable_action(&s->binding, id, lbl, rx, cb, pctx);
-    if (st != GRIDLOCK_OK && s->inInitStage) {
-      s->initRegistrationErrors.append(
-          QStringLiteral("register_variable_action('%1') failed validation (status %2; check ID and PCRE2 regex).")
-              .arg(QString::fromUtf8(id ? id : ""), QString::number(st)));
+    if (self->baseApi.core && self->baseApi.core->free_bytes) {
+      self->baseApi.core->free_bytes(&self->binding, ptr);
     }
-    return st;
-  }
-
-  static GridLockStatus GRIDLOCK_CALL cbRegCmd(
-      void* rawCtx, const char* id, const char* lbl, const char* hint,
-      GridLockCommandActionCallback cb, void* pctx) noexcept {
-    auto* s = static_cast<VerifierHarnessContext*>(rawCtx);
-    const GridLockStatus st = s->baseApi.register_command_action(&s->binding, id, lbl, hint, cb, pctx);
-    if (st != GRIDLOCK_OK && s->inInitStage) {
-      s->initRegistrationErrors.append(
-          QStringLiteral("register_command_action('%1') failed validation (status %2).")
-              .arg(QString::fromUtf8(id ? id : ""), QString::number(st)));
-    }
-    return st;
-  }
-
-  static GridLockStatus GRIDLOCK_CALL cbRegMenu(
-      void* rawCtx, const char* id, const char* path, const char* hint,
-      GridLockCommandActionCallback cb, void* pctx) noexcept {
-    auto* s = static_cast<VerifierHarnessContext*>(rawCtx);
-    const GridLockStatus st = s->baseApi.register_menu_action(&s->binding, id, path, hint, cb, pctx);
-    if (st != GRIDLOCK_OK && s->inInitStage) {
-      s->initRegistrationErrors.append(
-          QStringLiteral("register_menu_action('%1', '%2') failed validation (status %3; check '/' path depth <= 4).")
-              .arg(QString::fromUtf8(id ? id : ""), QString::fromUtf8(path ? path : ""), QString::number(st)));
-    }
-    return st;
-  }
-
-  static GridLockStatus GRIDLOCK_CALL cbRegCtx(
-      void* rawCtx, GridLockContextSurface surf, const char* id, const char* lbl,
-      const char* rx, GridLockContextActionFn cb, void* pctx) noexcept {
-    auto* s = static_cast<VerifierHarnessContext*>(rawCtx);
-    const GridLockStatus st = s->baseApi.register_context_action(&s->binding, surf, id, lbl, rx, cb, pctx);
-    if (st != GRIDLOCK_OK && s->inInitStage) {
-      s->initRegistrationErrors.append(
-          QStringLiteral("register_context_action('%1') failed validation (status %2; check surface and PCRE2 regex).")
-              .arg(QString::fromUtf8(id ? id : ""), QString::number(st)));
-    }
-    return st;
   }
 };
 
@@ -291,7 +242,6 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   QStringList extraTextSyms;
   inspectSymbolHygiene(rep.libraryPath, &sawInitInSymtab, &extraTextSyms, &rep.warnings);
 
-  // Isolated coordinator + PluginManager + PluginHostBridge sandbox (zero user config or live session contact).
   gridlock::GdbRankCoordinator sandboxCoord;
   sandboxCoord.initializeMockSession(2);
   PluginManager sandboxMgr(&sandboxCoord);
@@ -304,62 +254,60 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
     return finish();
   }
 
-  const QFunctionPointer rawInit = lib.resolve(GRIDLOCK_PLUGIN_INIT_SYMBOL_V1);
+  const QFunctionPointer rawInit = lib.resolve(GRIDLOCK_PLUGIN_INIT_SYMBOL);
   if (rawInit == nullptr) {
     rep.errors.append(QStringLiteral("Missing required entry point '%1': %2")
-                          .arg(QLatin1String(GRIDLOCK_PLUGIN_INIT_SYMBOL_V1), lib.errorString()));
+                          .arg(QLatin1String(GRIDLOCK_PLUGIN_INIT_SYMBOL), lib.errorString()));
     lib.unload();
     return finish();
   }
 
   VerifierHarnessContext harness;
-  harness.binding.bridge = bridge;
-  harness.binding.pluginId = fi.completeBaseName();
-  harness.baseApi = bridge->makeHostApi(&harness.binding);
-  GridLockHostApi wrappedApi = harness.baseApi;
-  wrappedApi.alloc_bytes = &VerifierHarnessContext::cbAlloc;
-  wrappedApi.free_bytes = &VerifierHarnessContext::cbFree;
-  wrappedApi.register_variable_action = &VerifierHarnessContext::cbRegVar;
-  wrappedApi.register_command_action = &VerifierHarnessContext::cbRegCmd;
-  wrappedApi.register_menu_action = &VerifierHarnessContext::cbRegMenu;
-  wrappedApi.register_context_action = &VerifierHarnessContext::cbRegCtx;
-  // Route wrapped callbacks via `harness`, while non-wrapped callbacks continue using `&harness.binding` (first member!).
   static_assert(offsetof(VerifierHarnessContext, binding) == 0u);
+  harness.binding.bridge = bridge;
+  harness.binding.numericPluginId = 1u;
+  harness.binding.pluginId = fi.completeBaseName();
+  harness.binding.workspaceTrusted = true;
+  harness.baseApi = bridge->makeHostApi(&harness.binding);
+  harness.wrappedCore = *harness.baseApi.core;
+  harness.wrappedCore.alloc_bytes = &VerifierHarnessContext::cbAlloc;
+  harness.wrappedCore.free_bytes = &VerifierHarnessContext::cbFree;
+
+  gridlock_host_api_t wrappedApi = harness.baseApi;
   wrappedApi.host_ctx = &harness;
+  wrappedApi.core = &harness.wrappedCore;
   harness.binding.boundApi = &wrappedApi;
 
-  GridLockPluginDescriptor desc{};
-  desc.struct_size = static_cast<uint32_t>(sizeof(GridLockPluginDescriptor));
-  desc.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
-  desc.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
+  gridlock_plugin_descriptor_t desc{};
+  desc.api_version = GRIDLOCK_PLUGIN_API_VERSION;
+  desc.struct_size = static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t));
 
-  bridge->beginInitStaging();
-  harness.inInitStage = true;
-  const GridLockStatus initSt = reinterpret_cast<GridLockPluginInitV1Fn>(rawInit)(&wrappedApi, &desc);
-  harness.inInitStage = false;
+  const GridLockStatus initSt = reinterpret_cast<gridlock_plugin_init_fn_t>(rawInit)(&wrappedApi, &desc);
+  rep.abiMajor = GRIDLOCK_API_VERSION_MAJOR(desc.api_version);
+  rep.abiMinor = GRIDLOCK_API_VERSION_MINOR(desc.api_version);
+  rep.errors.append(harness.runtimeErrors);
+  harness.runtimeErrors.clear();
 
-  rep.abiMajor = desc.abi_major;
-  rep.abiMinor = desc.abi_minor;
-  rep.errors.append(harness.initRegistrationErrors);
-  harness.initRegistrationErrors.clear();
-
-  const bool abiMajorOk = (desc.abi_major == GRIDLOCK_PLUGIN_ABI_MAJOR);
-  const bool structSizeOk = (desc.struct_size >= offsetof(GridLockPluginDescriptor, reserved));
+  const bool abiMajorOk = (rep.abiMajor == GRIDLOCK_PLUGIN_ABI_MAJOR);
+  const bool structSizeOk =
+      (desc.struct_size >= static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t)) &&
+       desc.struct_size <= PluginManager::kMaxSupportedPluginDescriptorSize);
   if (initSt != GRIDLOCK_OK) {
-    rep.errors.append(QStringLiteral("gridlock_plugin_init_v1 failed with status %1.").arg(initSt));
+    rep.errors.append(QStringLiteral("gridlock_plugin_init failed with status %1.").arg(initSt));
   }
   if (!abiMajorOk) {
     rep.errors.append(QStringLiteral("ABI major mismatch: plugin reported v%1.%2, host requires v%3.x.")
-                          .arg(desc.abi_major)
-                          .arg(desc.abi_minor)
+                          .arg(rep.abiMajor)
+                          .arg(rep.abiMinor)
                           .arg(GRIDLOCK_PLUGIN_ABI_MAJOR));
   }
   if (!structSizeOk) {
-    rep.errors.append(QStringLiteral("Invalid GridLockPluginDescriptor struct_size (%1 bytes).").arg(desc.struct_size));
+    rep.errors.append(QStringLiteral("Invalid gridlock_plugin_descriptor_t struct_size (%1 bytes).")
+                          .arg(desc.struct_size));
   }
   if (abiMajorOk && structSizeOk) {
     if (desc.reserved_flags != 0u) {
-      rep.errors.append(QStringLiteral("GridLockPluginDescriptor reserved_flags must be 0 in ABI v1.0."));
+      rep.errors.append(QStringLiteral("gridlock_plugin_descriptor_t reserved_flags must be 0 in ABI v2.0."));
     }
     decodeRequiredDescriptorField(desc.plugin_id_utf8, "plugin_id_utf8", &rep.pluginId, &rep.errors);
     decodeRequiredDescriptorField(desc.plugin_name_utf8, "plugin_name_utf8", &rep.pluginName, &rep.errors);
@@ -369,7 +317,9 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   auto releaseLeakedBlocks = [&]() {
     std::lock_guard<std::mutex> lock(harness.allocMutex);
     for (auto it = harness.liveBlocks.begin(); it != harness.liveBlocks.end(); ++it) {
-      if (harness.baseApi.free_bytes) harness.baseApi.free_bytes(&harness.binding, it.key());
+      if (harness.baseApi.core && harness.baseApi.core->free_bytes) {
+        harness.baseApi.core->free_bytes(&harness.binding, it.key());
+      }
     }
     harness.liveBlocks.clear();
   };
@@ -379,22 +329,17 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
     if (initSt == GRIDLOCK_OK && abiMajorOk && structSizeOk && desc.shutdown != nullptr) {
       desc.shutdown(desc.plugin_ctx, &wrappedApi);
     }
-    bridge->discardStagedActions();
     rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
     rep.outstandingBytes = harness.outstandingBytes;
     releaseLeakedBlocks();
+    bridge->notifyPluginUnloading(1u, harness.binding.pluginId);
     lib.unload();
     return finish();
   }
 
   harness.binding.pluginId = rep.pluginId;
-  if (!bridge->commitStagedActions(rep.pluginId, &wrappedApi)) {
-    rep.errors.append(QStringLiteral("Duplicate action or command ID registered during gridlock_plugin_init_v1."));
-  }
-  rep.registeredActionCount = static_cast<int>(bridge->variableActions().size() + bridge->commandActions().size() +
-                                               bridge->menuActions().size() + bridge->contextActions().size());
+  rep.registeredActionCount = static_cast<int>(bridge->commandRegistry()->commands().size());
 
-  // Dry-run lifecycle: on_session_start(2) -> on_session_end() -> shutdown().
   if (desc.on_session_start != nullptr) {
     const GridLockStatus startSt = desc.on_session_start(desc.plugin_ctx, &wrappedApi, 2);
     if (startSt != GRIDLOCK_OK) {
@@ -410,9 +355,8 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
 
   harness.binding.shuttingDown.store(true, std::memory_order_release);
   if (desc.shutdown != nullptr) desc.shutdown(desc.plugin_ctx, &wrappedApi);
-  rep.errors.append(harness.initRegistrationErrors);
+  rep.errors.append(harness.runtimeErrors);
 
-  bridge->unregisterPluginResources(rep.pluginId);
   rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
   rep.outstandingBytes = harness.outstandingBytes;
   if (rep.outstandingBytes > 0u || rep.outstandingAllocCount > 0) {
@@ -422,6 +366,7 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
             .arg(rep.outstandingBytes));
     releaseLeakedBlocks();
   }
+  bridge->notifyPluginUnloading(1u, rep.pluginId);
   lib.unload();
   return finish();
 }

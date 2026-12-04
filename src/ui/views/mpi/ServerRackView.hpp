@@ -154,8 +154,14 @@ public:
     /** @brief Returns the accent color rendered for rank execution @p state. */
     static QColor badgeColorForState(const QString& state);
 
-    /** @brief Attaches the native plugin host bridge for `GRIDLOCK_SURFACE_RANK_LIST` context actions. */
-    void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) { m_pluginBridge = bridge; }
+    /** @brief Returns the effective badge pill text for @p rankId (plugin override or execution state). */
+    QString effectiveBadgeTextForRank(int rankId) const;
+
+    /** @brief Returns the effective badge accent color for @p rankId (theme-aware plugin override or execution state). */
+    QColor effectiveBadgeColorForRank(int rankId) const;
+
+    /** @brief Attaches the native plugin host bridge for `GRIDLOCK_SURFACE_RANK_LIST` actions and custom rank badges. */
+    void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
 
     /** @brief Builds a caller-owned context menu for @p rankId including matching **Plugin Actions**. */
     QMenu* createContextMenuForRank(int rankId, QWidget* menuParent = nullptr);
@@ -219,8 +225,9 @@ private:
     /// Single-shot timer coalescing rapid ranksUpdated emissions during high-rank stops.
     QTimer* m_ranksUpdatedTimer = nullptr;
 
-    /// Optional plugin host bridge providing `GRIDLOCK_SURFACE_RANK_LIST` actions.
+    /// Optional plugin host bridge providing `GRIDLOCK_SURFACE_RANK_LIST` actions and rank badges.
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
+    QMetaObject::Connection m_rankBadgesConn;
 };
 
 }  // namespace gridlock::ui

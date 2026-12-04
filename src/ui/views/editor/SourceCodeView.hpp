@@ -18,6 +18,7 @@
 #include <QStringList>
 #include <QVector>
 #include <atomic>
+#include <cstdint>
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/utils/SourceCodeFoldEngine.hpp"
 #include "../../../core/utils/WorkspaceSecurityGuard.hpp"
@@ -26,6 +27,12 @@
 
 class QMenu;
 class QTimer;
+
+namespace gridlock::core::plugins {
+class PluginHostBridge;
+struct ExtmarkRecord;
+struct PluginDiagnosticRecord;
+}  // namespace gridlock::core::plugins
 
 namespace gridlock::ui {
 
@@ -574,6 +581,27 @@ public:
     /** @brief Returns plugin annotations attached to 1-based @p lineOneBased. */
     QVector<PluginLineAnnotation> pluginAnnotationsForLine(int lineOneBased) const;
 
+    /** @brief Binds the v2.0 `PluginHostBridge` for extmarks, keymap chords, and buffer autocmds. */
+    void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
+    gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge; }
+
+    /** @brief Associates this editor view with a `BufferExtensionStore` buffer ID (`0` if unbound). */
+    void setBufferId(uint64_t bufId) noexcept { m_bufferId = bufId; }
+    uint64_t bufferId() const noexcept { return m_bufferId; }
+
+    /** @brief Returns or updates the active v2.0 modal keymap mode (`GRIDLOCK_KEYMAP_MODE_*`). */
+    int32_t editorMode() const noexcept { return m_editorMode; }
+    void setEditorMode(int32_t mode);
+
+    /** @brief Replaces buffer text from `BufferExtensionStore` without echoing back to the store. */
+    void applyPluginBufferText(const QString& fullText);
+
+    /** @brief Queries v2.0 extmarks attached to `[startLineOneBased, endLineOneBased]` on this buffer. */
+    QVector<gridlock::core::plugins::ExtmarkRecord> extmarksInLineRange(int startLineOneBased,
+                                                                        int endLineOneBased) const;
+    /** @brief Queries custom v2.0 plugin diagnostics published on 1-based @p lineOneBased of this buffer. */
+    QVector<gridlock::core::plugins::PluginDiagnosticRecord> pluginDiagnosticsForLine(int lineOneBased) const;
+
 signals:
     /** @brief Emitted to request running the target application. */
     void runTargetRequested();
@@ -648,6 +676,7 @@ protected:
     void leaveEvent(QEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    bool event(QEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void changeEvent(QEvent *event) override;
 
@@ -667,9 +696,11 @@ private slots:
     void handleHoverTimeout();
     void highlightCurrentLine();
     void syncLspDocument();
+    void onPluginEditorModeChanged(int32_t newMode);
 
 private:
     void ensureCompletionPopup();
+    void syncCursorAndSelectionToPluginStore();
 
     /** @brief Resolves the 1-based source line at gutter pixel coordinate @p y (`-1` if none). */
     int gutterLineAtY(int y, int* outTop = nullptr, int* outBottom = nullptr) const;
@@ -718,6 +749,12 @@ private:
     int m_dragTargetLine = -1;
     int m_tabWidth = 4;
     QPoint m_pcDragPressPos;
+    gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
+    uint64_t m_bufferId = 0u;
+    int32_t m_editorMode = 2;
+    uint32_t m_lastPluginCursorLine = 0u;
+    uint32_t m_lastPluginCursorCol = 0u;
+    bool m_suppressPluginBufferSync = false;
 };
 
 }  // namespace gridlock::ui

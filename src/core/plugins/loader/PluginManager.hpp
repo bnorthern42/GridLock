@@ -1,16 +1,17 @@
 /**
  * @file PluginManager.hpp
- * @brief Native shared-library discovery, ABI v1.0 validator, and plugin lifecycle manager.
+ * @brief Native shared-library discovery, ABI v2.0 validator, and plugin lifecycle manager.
  *
  * Scans user (`~/.config/gridlock/plugins/`) and workspace (`<workspace>/.gridlock/plugins/`)
  * directories for shared libraries (`.so`, `.dylib`, `.dll`), validates SHA-256 workspace
- * trust prior to `QLibrary::load()`, enforces the frozen C99 ABI v1.x contract, serializes
- * re-entrant `on_rank_stopped` events via a FIFO queue, and guards `dlclose` teardown.
+ * trust prior to `QLibrary::load()`, enforces the pure-C99 ABI v2.0 contract (`0x00020000u`),
+ * serializes re-entrant `on_rank_stopped` events via a FIFO queue, and purges all
+ * `IPluginSubsystem` registrations on unload/reload.
  */
 
 #pragma once
 
-#include "PluginHostBridge.hpp"
+#include "../PluginHostBridge.hpp"
 #include "gridlock/plugin_api.h"
 
 #include <cstdint>
@@ -206,15 +207,19 @@ class PluginManager : public QObject {
   /** @brief Emitted whenever the discovered/enabled/trusted plugin list changes. */
   void pluginsChanged();
 
+  /** @brief Emitted at the start of teardown before `PluginHostBridge` and plugins are destroyed. */
+  void aboutToDestroy();
+
  private:
   struct ActivePluginHandle {
+    uint32_t numericId = 0u;
     QString id;
     QString libraryPath;
     QString sha256Hex;
     PluginScope scope = PluginScope::UserGlobal;
-    GridLockPluginDescriptor descriptor{};
+    gridlock_plugin_descriptor_t descriptor{};
     std::unique_ptr<PluginBindingContext> bindingCtx;
-    std::unique_ptr<GridLockHostApi> hostApi;
+    std::unique_ptr<gridlock_host_api_t> hostApi;
     std::unique_ptr<QLibrary> library;
   };
 
@@ -268,6 +273,7 @@ class PluginManager : public QObject {
   QHash<QString, LoadedPluginInfo> m_pathMetadataCache;
   QHash<QString, LoadedPluginInfo> m_dirtyMetadataCache;
   QSet<QString> m_pinnedGnuUniquePaths;
+  uint32_t m_nextNumericPluginId = 1u;
   int m_callbackDepth = 0;
   bool m_dispatchingStop = false;
   bool m_sessionActive = false;

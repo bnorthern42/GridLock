@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 
 #include <algorithm>
@@ -208,7 +209,8 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   const bool showDis =
       m_disassemblySplitPinned ||
       (perspective == WorkspacePerspective::Binary) ||
-      ((perspective == WorkspacePerspective::Mpi || perspective == WorkspacePerspective::Debug) &&
+      (perspective == WorkspacePerspective::Debug) ||
+      (perspective == WorkspacePerspective::Mpi &&
        core::ConfigManager::instance().showDecompilerWithSource()) ||
       forceCodeMode;
   if (navTb) navTb->setVisible(showDis);
@@ -251,7 +253,13 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         syncDisassemblySplitLayout();
       } else {
         if (m_editorTabManager) m_editorTabManager->setVisible(true);
-        if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
+        if (m_disassemblyView) {
+          m_disassemblyView->setVisible(showDis);
+          if (!core::ConfigManager::instance().showDecompilerWithSource()) {
+            m_disassemblyView->setSplitGraphDecompilerMode(false);
+            m_disassemblyView->setGraphMode(false);
+          }
+        }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes(showDis ? QList<int>{440, 520} : QList<int>{940, 0}); }
       }
       if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
@@ -277,6 +285,32 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility((perspective == WorkspacePerspective::Binary && !m_disassemblySplitPinned) || wasBin);
   syncDockHeaderVisibility();
+
+  if (showDis && m_disassemblyView && !m_disassemblyView->isHidden()) {
+    if (const auto it = m_latestStates.find(m_focusedRank); it != m_latestStates.end()) {
+      const RankState& focusedState = it->second;
+      if (!focusedState.isRunning()) {
+        const QString pcToken = focusedState.registers.value(16).section(QLatin1Char(' '), 0, 0).trimmed();
+        bool pcOk = false;
+        const uint64_t pcVal =
+            pcToken.mid(pcToken.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&pcOk, 16);
+        if (pcOk && pcVal != 0ULL) {
+          if (m_disassemblyView->toPlainText().trimmed().isEmpty() || m_disassemblyView->lineForAddress(pcVal) < 0) {
+            if (m_elfInspector && m_elfInspector->isValid()) {
+              const QString disasm = m_elfInspector->disassembleRange(pcVal, 512, focusedState.currentFunction);
+              if (!disasm.isEmpty() && m_disassemblyView->toPlainText() != disasm) {
+                m_disassemblyView->updateDisassembly(disasm, m_elfInspector->lastDecodedInstructions());
+              }
+            } else if (!focusedState.disassemblyText.isEmpty()) {
+              m_disassemblyView->updateDisassembly(focusedState.disassemblyText);
+            }
+          }
+          m_disassemblyView->setCurrentAddress(pcVal);
+          m_disassemblyView->setActiveSteppingRank(m_focusedRank, pcVal);
+        }
+      }
+    }
+  }
 }
 
 /** @brief Toggles the bottom console dock between standard height (260px) and maximized height (65%). */

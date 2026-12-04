@@ -41,6 +41,7 @@ struct CliOptions {
     QString remoteEndpoint;   ///< Validated `host:port` when `--remote <host:port>` is set.
     QString coreFilePath;     ///< Validated readable core dump path when `--core <file>` is set.
     QString sessionName;      ///< Validated named snapshot identifier when `--session <name>` is set.
+    QString configDir;        ///< Isolated configuration directory path when `--config-dir <path>` is set.
     QString errorMessage;     ///< Validation error detail populated when `parse()` fails.
 };
 
@@ -107,6 +108,9 @@ public:
     /** @brief Returns the sanitized session snapshot name from `--session <name>`, or empty if unset. */
     QString sessionName() const { return m_options.sessionName; }
 
+    /** @brief Returns the isolated configuration directory path from `--config-dir <path>`, or empty if unset. */
+    QString configDir() const { return m_options.configDir; }
+
     /** @brief Returns the last validation error message from `parse()`. */
     QString errorMessage() const { return m_options.errorMessage; }
 
@@ -153,6 +157,7 @@ private:
     QCommandLineOption m_remoteOption;
     QCommandLineOption m_coreOption;
     QCommandLineOption m_sessionOption;
+    QCommandLineOption m_configDirOption;
     CliOptions m_options;
 };
 

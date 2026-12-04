@@ -487,8 +487,8 @@ void TestMainWindowUI::testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup()
         gridlock::core::plugins::PluginBindingContext ctx;
         ctx.bridge = &bridge;
         ctx.pluginId = QStringLiteral("test.reclaim.dtor");
-        const GridLockHostApi api = bridge.makeHostApi(&ctx);
-        void* block = api.alloc_bytes(api.host_ctx, 64u);
+        const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+        void* block = api.core->alloc_bytes(api.host_ctx, 64u);
         QVERIFY(block != nullptr);
         QCOMPARE(bridge.liveAllocationCount(), 1);
         // Intentionally leave `block` allocated so ~PluginHostBridge() reclaims it cleanly.

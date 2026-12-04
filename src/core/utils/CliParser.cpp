@@ -65,6 +65,7 @@ CliParser::CliParser()
     , m_remoteOption("remote", "Connect to a remote gdbserver or QEMU stub at <host:port>.", "host:port")
     , m_coreOption("core", "Load a readable core dump file for post-mortem inspection.", "file")
     , m_sessionOption("session", "Load a named session snapshot from .gridlock/sessions/<name>.toml.", "name")
+    , m_configDirOption("config-dir", "Use an isolated configuration directory instead of ~/.config/gridlock.", "path")
 {
     // Configure the CLI help banner with the current semantic version string.
     m_parser.setApplicationDescription(
@@ -91,6 +92,7 @@ CliParser::CliParser()
     m_parser.addOption(m_remoteOption);
     m_parser.addOption(m_coreOption);
     m_parser.addOption(m_sessionOption);
+    m_parser.addOption(m_configDirOption);
 }
 
 bool CliParser::isValidRemoteEndpoint(const QString& endpoint) {
@@ -174,6 +176,14 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs, b
             return false;
         }
         m_options.sessionName = name;
+    }
+    if (m_parser.isSet(m_configDirOption)) {
+        const QString rawCfg = m_parser.value(m_configDirOption).trimmed();
+        if (rawCfg.isEmpty()) {
+            m_options.errorMessage = QStringLiteral("Invalid --config-dir path (must not be empty).");
+            return false;
+        }
+        m_options.configDir = QFileInfo(rawCfg).absoluteFilePath();
     }
     return true;
 }

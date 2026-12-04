@@ -1,27 +1,28 @@
 # Installation and Building
 
-GridLock (`v0.12.0`) runs on x86_64 Linux systems under both native Wayland compositors (Niri, Sway, Hyprland, KDE Plasma, GNOME) and X11/XWayland servers. You can run a standalone AppImage from GitHub Releases or compile from source with Meson and Ninja.
+GridLock (`v0.13.0`) runs on x86_64 Linux systems under both native Wayland compositors (Niri, Sway, Hyprland, KDE Plasma, GNOME) and X11/XWayland servers. You can install a `.deb` package, run a standalone AppImage from GitHub Releases, or compile from source with Meson and Ninja.
 
 ---
 
-## 1. Standalone AppImage (`x86_64` Linux)
+## 1. Standalone AppImage & Debian `.deb` Packages (`x86_64` Linux)
 
-Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releases) ships two self-contained AppImage editions:
+Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releases) ships self-contained AppImage editions and a Debian/Ubuntu `.deb` package:
 
-* **`GridLock-0.12.0-x86_64.AppImage` (Lite Edition)**: Bundles the `gridlock` binary, Qt6 Wayland (`libqwayland*.so`, `wayland-decoration-client`, `wayland-graphics-integration-client`, `wayland-shell-integration`) and XCB (`libqxcb.so`, `xcbglintegrations`, `libxcb-cursor.so.0`) platform plugins, `libqtadvancedcss`, `qtermwidget6` color schemes and keyboard layouts, and SQLite3 docset drivers without tutorial binaries.
-* **`GridLock-0.12.0-Tutorials-x86_64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus all 14 C, C++, and Fortran MPI/OpenMP tutorial source files and pre-compiled debug binaries under `usr/share/gridlock/tutorial/`.
+* **`GridLock-0.13.0-x86_64.AppImage` (Lite Edition)**: Bundles the `gridlock` binary, Qt6 Wayland (`libqwayland*.so`, `wayland-decoration-client`, `wayland-graphics-integration-client`, `wayland-shell-integration`) and XCB (`libqxcb.so`, `xcbglintegrations`, `libxcb-cursor.so.0`) platform plugins, `libqtadvancedcss`, `qtermwidget6` color schemes and keyboard layouts, and SQLite3 docset drivers without tutorial binaries.
+* **`GridLock-0.13.0-Tutorials-x86_64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus all 14 C, C++, and Fortran MPI/OpenMP tutorial source files and pre-compiled debug binaries under `usr/share/gridlock/tutorial/`.
+* **`gridlock_0.13.0_amd64.deb` (Ubuntu 24.04 / Debian)**: Installable via `sudo apt install ./gridlock_0.13.0_amd64.deb` (built via `scripts/build_deb.sh`).
 
 ### Running the AppImage
 
 ```bash
-chmod +x GridLock-0.12.0-Tutorials-x86_64.AppImage
-./GridLock-0.12.0-Tutorials-x86_64.AppImage
+chmod +x GridLock-0.13.0-Tutorials-x86_64.AppImage
+./GridLock-0.13.0-Tutorials-x86_64.AppImage
 ```
 
 * **Wayland and X11 Selection**: `AppRun` configures `QT_PLUGIN_PATH="$APPDIR/usr/plugins"` and `usr/bin/qt.conf`. When both `WAYLAND_DISPLAY` and `DISPLAY` are active and `QT_QPA_PLATFORM` is unset, `AppRun` exports `QT_QPA_PLATFORM="wayland;xcb"` so Qt6 connects over Wayland first and falls back to X11/XCB if needed.
 * **Running Without `libfuse2`**: On containers or minimal hosts without FUSE, extract and run on the fly:
   ```bash
-  ./GridLock-0.12.0-x86_64.AppImage --appimage-extract-and-run
+  ./GridLock-0.13.0-x86_64.AppImage --appimage-extract-and-run
   # or export APPIMAGE_EXTRACT_AND_RUN=1
   ```
 * **External Host Tools Used at Runtime**: The AppImage bundles the GUI and Qt6 runtime. Host debugging, compilation, and LSP features invoke tools from your system `PATH` when present: `gdb` (or `gdb-multiarch`, `lldb-dap`, `cuda-gdb`, `rocgdb`), `mpirun` / `mpiexec`, `mpicxx` / `mpicc` / `g++`, `objdump` (`binutils`), `clangd`, and `man`.
@@ -41,7 +42,7 @@ GridLock requires a C++23 compiler (`GCC 13+`, `Clang 17+`, or Intel oneAPI `icp
 sudo pacman -S --needed \
   base-devel gcc clang meson ninja cmake pkgconf git \
   qt6-base qt6-declarative qt6-svg qt6-tools qt6-wayland \
-  qtermwidget tomlplusplus sqlite \
+  qtermwidget tomlplusplus sqlite luajit \
   openmpi gdb lldb binutils elfutils man-db zeal patchelf xcb-util-cursor
 ```
 
@@ -53,8 +54,8 @@ sudo apt install -y \
   build-essential g++ clang clangd cmake meson ninja-build pkg-config git \
   qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-tools-dev-tools \
   qt6-declarative-dev qt6-wayland qt6-wayland-dev \
-  libqt6sql6-sqlite libqt6svg6-dev libqtermwidget6-dev libsqlite3-dev \
-  openmpi-bin libopenmpi-dev gdb gdb-multiarch lldb llvm binutils elfutils \
+  libqt6sql6-sqlite libqt6svg6-dev libqtermwidget6-dev libsqlite3-dev libluajit-5.1-dev \
+  openmpi-bin libopenmpi-dev gdb gdb-multiarch lldb llvm binutils elfutils libdw-dev \
   libxcb-cursor0 libxcb-cursor-dev patchelf man-db
 ```
 
@@ -67,7 +68,7 @@ sudo apt install -y \
 sudo dnf install -y \
   gcc-c++ clang clang-tools-extra cmake meson ninja-build pkgconf-pkg-config git \
   qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qttools-devel qt6-qtwayland-devel \
-  qtermwidget-qt6-devel tomlplusplus-devel sqlite-devel \
+  qtermwidget-qt6-devel tomlplusplus-devel sqlite-devel luajit-devel elfutils-devel \
   openmpi openmpi-devel gdb lldb binutils elfutils man-db zeal patchelf xcb-util-cursor
 ```
 
@@ -205,6 +206,24 @@ Launch GridLock directly from the build directory:
   bash scripts/build_appimage.sh --appdir-only
   ```
 * **Build Ext4 Toolpak Image (`scripts/build_toolpak.sh`)**: Creates a 512 MB ext4 loop image `GridLock.toolpak` populated via `DESTDIR` install from `builddir/`.
+* **Build Debian `.deb` Package (`scripts/build_deb.sh`)**: Stages `meson install` into a `DEBIAN/` control tree, resolves shared-library dependencies via `dpkg-shlibdeps`, builds `dist/gridlock_<version>_<arch>.deb`, and emits a `.sha256` checksum:
+  ```bash
+  meson setup builddir --prefix=/usr --buildtype=release -Dlua=auto -Dplugin_playground=false
+  ninja -C builddir
+  ./scripts/build_deb.sh --build-dir builddir --out-dir dist
+  ```
+
+### Meson Build Options (`meson_options.txt`)
+
+| Option | Type / Default | Purpose |
+| :--- | :--- | :--- |
+| `-Dqtermwidget` | `feature` (`auto`) | External `qtermwidget6` embedded terminal (falls back to built-in Qt6 terminal when unavailable). |
+| `-Dsvg` | `feature` (`auto`) | Optional `Qt6::Svg` vector export support. |
+| `-Dsql` | `feature` (`auto`) | Optional `Qt6::Sql` support for offline Dash/Zeal docset indexing. |
+| `-Dcapstone` | `feature` (`auto`) | Optional Capstone multi-architecture disassembly decoder (`x86_64`, `aarch64`). |
+| `-Dlibdw` | `feature` (`auto`) | Optional `elfutils` `libdw` in-process DWARF 4/5 reader. |
+| `-Dlua` | `feature` (`auto`) | Optional Tier-2 LuaJIT / Lua 5.4 scripting host plugin (`plugins/gridlock_lua/libgridlock_lua.so`; zero `liblua` linkage in core `gridlock`). |
+| `-Dplugin_playground` | `boolean` (`false`) | Opt-in live **Plugin Playground** sidebar tab (`PLAYGROUND`) for zero-install Lua & C99 plugin prototyping. |
 
 ---
 
@@ -241,7 +260,8 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough) for line-by-line instructions
 
 | Option | Description |
 | :--- | :--- |
-| `-v`, `--version` | Prints `gridlock 0.12.0` to `stdout` and exits `0` before initializing Qt/GUI plugins. |
+| `-v`, `--version` | Prints `gridlock 0.13.0` to `stdout` and exits `0` before initializing Qt/GUI plugins. |
+| `--config-dir <path>` | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without reading or modifying `~/.config/gridlock`. |
 | `-h`, `--help` | Prints command-line usage options and exits `0`. |
 | `--help-all` | Prints GridLock options plus standard Qt6 command-line flags. |
 | `[target] [-- <args...>]` | Loads `[target]` (ELF binary, `.cpp`/`.c` source, or workspace directory) and scopes `<args...>` to that target. |
@@ -258,6 +278,7 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough) for line-by-line instructions
 | `WAYLAND_DISPLAY` / `DISPLAY` | Inspected at startup to select Wayland vs. X11/XCB, or fall back to `offscreen` in headless containers. |
 | `QT_QPA_PLATFORM` | Overrides the Qt platform plugin (`wayland`, `xcb`, `wayland;xcb`, `offscreen`). |
 | `GRIDLOCK_LIVE_WAYLAND` | When non-empty, keeps native Wayland active even when `--headless` or `--snapshot` is passed. |
+| `GRIDLOCK_CONFIG_DIR` | Redirects `ConfigManager`, `plugins/`, and `gridlock_lua` (`init.lua`, `lua/`) to an isolated config directory (overridden by `--config-dir`). |
 | `GRIDLOCK_TEST_CONFIG_DIR` | Redirects `ConfigManager`'s global `config.toml` directory (used by isolated unit tests). |
 | `GRIDLOCK_MEMTRACK_SO` | Path to the compiled heap-caller interposition shared library (`/tmp/gridlock_memtrack_v2_<uid>.so`) injected via `LD_PRELOAD` into GDB-launched ranks when `Track Heap Callers (LD_PRELOAD)` is enabled in `MemoryProfilerWidget`. |
 | `SHELL` | Default login shell executed inside `TerminalDockWidget` (falls back to `/bin/bash`). |

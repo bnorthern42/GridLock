@@ -1,0 +1,14 @@
+# Editor Marks, Registers & Diagnostics Subsystem (`src/core/plugins/extras/`)
+
+## 1. Purpose & C99 Sub-Table Mapping
+Implements `gridlock_marks_regs_api_t` and `gridlock_diag_api_t` (`include/gridlock/plugin_editor_extras_api.h`), providing Vim/Emacs-style cross-file marks (`a`-`z`, `A`-`Z`, `0`-`9`), named registers (`a`-`z`, `A`-`Z`, `0`-`9`, `"`, `+`, `*`, `_`, `/`, `-`), and namespaced custom plugin diagnostics (`set_diagnostics`, `clear_diagnostics`).
+
+## 2. Key Classes, Virtual Overrides & Containers
+- `MarksAndRegistersStore`: Inherits from `QObject` and `IPluginSubsystem` (`onPluginUnloading`, `clearAll`), storing `PluginMarkRecord` and `RegisterEntry` records keyed by character with automatic buffer URI lookup via `BufferExtensionStore`.
+- `PluginDiagnosticsStore`: Inherits from `QObject` and `IPluginSubsystem` (`onPluginUnloading`, `clearAll`), storing sanitized `PluginDiagnosticRecord` vectors in a `std::map<BucketKey, DiagnosticBucket>` keyed by `(bufferId, nsId)`.
+
+## 3. Thread-Affinity & Lifecycle Guarantees
+Both stores guard internal containers with `std::mutex`, validate C99 `struct_size` fields and UTF-8 lengths defensively, and purge all plugin-owned marks, registers, and diagnostic namespaces automatically during `onPluginUnloading()` so disabling or unloading a plugin leaves zero dangling markers or diagnostics.
+
+## 4. Integration Boundary
+Wired into `PluginHostBridge` (`gridlock_host_api_t::marks_regs` and `gridlock_host_api_t::diag`), `SourceCodeView` (theme-aware `WaveUnderline` squiggles, hover tooltips, and gutter severity dots via `ThemeManager::activePalette()`), `EditorTabManagerPlugins` (live editor repaints on `diagnosticsChanged`), and `BuildDiagnosticsDockWidget` via `MainWindowPluginSurfaces` (non-LSP static-analysis rows synchronized on `allDiagnosticsChanged`).

@@ -53,3 +53,7 @@ Extended visual tour of GridLock's workstation tools, preferences, remote debugg
 | Programmer's Calculator (`Ctrl+Alt+C`) | Daylight Paper Light Theme |
 | :---: | :---: |
 | ![Programmer Calculator showing hex, decimal, octal, binary, IEEE-754 floats, and 64-bit interactive grid](screenshots/v087_programmer_calculator.png) | ![GridLock workstation rendered in the Daylight Paper light theme](screenshots/theme_daylight_light.png) |
+
+| Search Everywhere (Light Theme) | Package Manager List View |
+| :---: | :---: |
+| ![Search Everywhere rendered in Light Theme](screenshots/search_everywhere_light.png) | ![Package Manager displaying installed and available packages in List View](screenshots/package_manager_list_view.png) |

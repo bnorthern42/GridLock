@@ -37,7 +37,8 @@ class BuildDiagnosticsDockWidget : public QWidget {
   bool isBuildRunning() const;
   int errorCount() const { return m_errorCount; }
   int warningCount() const { return m_warningCount; }
-  QVector<core::CompilerDiagnostic> diagnostics() const { return m_allDiagnostics; }
+  QVector<core::CompilerDiagnostic> diagnostics() const;
+  void setPluginDiagnostics(const QVector<core::CompilerDiagnostic>& diagnostics);
   QString rawLogText() const;
   QSplitter* contentSplitter() const { return m_contentSplitter; }
   bool isUserAdjustedSplitter() const { return m_userAdjustedSplitter; }
@@ -110,6 +111,7 @@ class BuildDiagnosticsDockWidget : public QWidget {
   core::BuildCommandSpec m_activeSpec;
   core::CompilerDiagnosticParser m_parser;
   QVector<core::CompilerDiagnostic> m_allDiagnostics;
+  QVector<core::CompilerDiagnostic> m_pluginDiagnostics;
   SeverityFilter m_severityFilter = SeverityFilter::All;
   int m_errorCount = 0;
   int m_warningCount = 0;

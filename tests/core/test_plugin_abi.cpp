@@ -1,786 +1,667 @@
 /**
  * @file test_plugin_abi.cpp
- * @brief Compile-time C99 plugin ABI v1.0 layout gate and C++23 helper unit tests.
- *
- * Freezes exact `sizeof(...)` and `offsetof(...)` invariants for every field in
- * `GridLockHostApi`, `GridLockPluginDescriptor`, `GridLockStopInfo`,
- * `GridLockVariableContext`, `GridLockCommandSpec`, `GridLockSurfaceContext`, and
- * `GridLockThemeInfo`, and exercises the header-only C++23 wrappers in
- * `gridlock/plugin_cpp_helpers.hpp`.
+ * @brief Substantive ABI v2.0 layout, vtable handshake, and Milestone 1 subsystem contract tests.
  */
-
-#include "gridlock/plugin_api.h"
-#include "gridlock/plugin_cpp_helpers.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <limits>
-#include <string>
 #include <type_traits>
-#include <vector>
 
-#include <QObject>
-#include <QtTest>
+#include <QtTest/QtTest>
 
-// ============================================================================
-// 1. Compile-Time ABI Version, Enum Constants, and Standard-Layout Gates
-// ============================================================================
-
-static_assert(GRIDLOCK_PLUGIN_ABI_MAJOR == 1u, "Frozen ABI major version must be 1");
-static_assert(GRIDLOCK_PLUGIN_ABI_MINOR == 0u, "Frozen ABI minor version must be 0");
-static_assert(sizeof(GridLockStatus) == 4u, "GridLockStatus must be fixed 32-bit signed");
-static_assert(sizeof(GridLockLogLevel) == 4u, "GridLockLogLevel must be fixed 32-bit signed");
-static_assert(sizeof(GridLockDialogSeverity) == 4u, "GridLockDialogSeverity must be 32-bit signed");
-static_assert(sizeof(GridLockDialogButtons) == 4u, "GridLockDialogButtons must be 32-bit signed");
-static_assert(sizeof(GridLockDialogResult) == 4u, "GridLockDialogResult must be 32-bit signed");
-static_assert(sizeof(GridLockContextSurface) == 4u, "GridLockContextSurface must be 32-bit signed");
-static_assert(sizeof(GridLockReportFormat) == 4u, "GridLockReportFormat must be 32-bit signed");
-
-static_assert(GRIDLOCK_OK == 0);
-static_assert(GRIDLOCK_ERR_INVALID_ARG == -1);
-static_assert(GRIDLOCK_ERR_ABI_MISMATCH == -2);
-static_assert(GRIDLOCK_ERR_BUFFER_TOO_SMALL == -3);
-static_assert(GRIDLOCK_ERR_NOT_STOPPED == -4);
-static_assert(GRIDLOCK_ERR_INVALID_RANK == -5);
-static_assert(GRIDLOCK_ERR_EVAL_FAILED == -6);
-static_assert(GRIDLOCK_ERR_MEMORY_READ_FAILED == -7);
-static_assert(GRIDLOCK_ERR_UNSUPPORTED == -8);
-static_assert(GRIDLOCK_ERR_TIMEOUT == -9);
-static_assert(GRIDLOCK_ERR_CANCELLED == -10);
-
-static_assert(GRIDLOCK_DIALOG_INFO == 0);
-static_assert(GRIDLOCK_DIALOG_WARNING == 1);
-static_assert(GRIDLOCK_DIALOG_ERROR == 2);
-static_assert(GRIDLOCK_DIALOG_QUESTION == 3);
-static_assert(GRIDLOCK_BUTTONS_OK == 1);
-static_assert(GRIDLOCK_BUTTONS_OK_CANCEL == 2);
-static_assert(GRIDLOCK_BUTTONS_YES_NO == 3);
-static_assert(GRIDLOCK_RESULT_OK == 1);
-static_assert(GRIDLOCK_RESULT_CANCEL == 2);
-static_assert(GRIDLOCK_RESULT_YES == 3);
-static_assert(GRIDLOCK_RESULT_NO == 4);
-
-static_assert(GRIDLOCK_SURFACE_VARIABLES == 1);
-static_assert(GRIDLOCK_SURFACE_CODE_EDITOR == 2);
-static_assert(GRIDLOCK_SURFACE_CALL_STACK == 3);
-static_assert(GRIDLOCK_SURFACE_BREAKPOINTS == 4);
-static_assert(GRIDLOCK_SURFACE_RANK_LIST == 5);
-
-static_assert(GRIDLOCK_REPORT_MARKDOWN == 1);
-static_assert(GRIDLOCK_REPORT_KEY_VALUE_TABLE == 2);
-static_assert(GRIDLOCK_REPORT_JSON_TREE == 3);
-
-static_assert(std::is_standard_layout_v<GridLockStopInfo>);
-static_assert(std::is_trivially_copyable_v<GridLockStopInfo>);
-static_assert(std::is_standard_layout_v<GridLockVariableContext>);
-static_assert(std::is_trivially_copyable_v<GridLockVariableContext>);
-static_assert(std::is_standard_layout_v<GridLockCommandSpec>);
-static_assert(std::is_trivially_copyable_v<GridLockCommandSpec>);
-static_assert(std::is_standard_layout_v<GridLockSurfaceContext>);
-static_assert(std::is_trivially_copyable_v<GridLockSurfaceContext>);
-static_assert(std::is_standard_layout_v<GridLockThemeInfo>);
-static_assert(std::is_trivially_copyable_v<GridLockThemeInfo>);
-static_assert(std::is_standard_layout_v<GridLockTypeInfo>);
-static_assert(std::is_trivially_copyable_v<GridLockTypeInfo>);
-static_assert(std::is_standard_layout_v<GridLockContiguousRange>);
-static_assert(std::is_trivially_copyable_v<GridLockContiguousRange>);
-static_assert(std::is_standard_layout_v<GridLockHostApi>);
-static_assert(std::is_trivially_copyable_v<GridLockHostApi>);
-static_assert(std::is_standard_layout_v<GridLockPluginDescriptor>);
-static_assert(std::is_trivially_copyable_v<GridLockPluginDescriptor>);
-
-static_assert(sizeof(void*) == 8u && sizeof(size_t) == 8u,
-              "64-bit ABI layout gate expects 8-byte pointers and size_t");
-
-// ============================================================================
-// 2. Exact Field Offset & Struct Size Gates (64-bit LP64 / LLP64)
-// ============================================================================
-
-// GridLockStopInfo (64 bytes, zero implicit padding)
-static_assert(offsetof(GridLockStopInfo, struct_size) == 0u);
-static_assert(offsetof(GridLockStopInfo, abi_major) == 4u);
-static_assert(offsetof(GridLockStopInfo, abi_minor) == 8u);
-static_assert(offsetof(GridLockStopInfo, reserved_flags) == 12u);
-static_assert(offsetof(GridLockStopInfo, rank) == 16u);
-static_assert(offsetof(GridLockStopInfo, thread_id) == 20u);
-static_assert(offsetof(GridLockStopInfo, line) == 24u);
-static_assert(offsetof(GridLockStopInfo, frame_level) == 28u);
-static_assert(offsetof(GridLockStopInfo, pc_address) == 32u);
-static_assert(offsetof(GridLockStopInfo, reason_utf8) == 40u);
-static_assert(offsetof(GridLockStopInfo, file_utf8) == 48u);
-static_assert(offsetof(GridLockStopInfo, function_utf8) == 56u);
-static_assert(sizeof(GridLockStopInfo) == 64u);
-
-// GridLockVariableContext (80 bytes, zero implicit padding)
-static_assert(offsetof(GridLockVariableContext, struct_size) == 0u);
-static_assert(offsetof(GridLockVariableContext, abi_major) == 4u);
-static_assert(offsetof(GridLockVariableContext, abi_minor) == 8u);
-static_assert(offsetof(GridLockVariableContext, reserved_flags) == 12u);
-static_assert(offsetof(GridLockVariableContext, rank) == 16u);
-static_assert(offsetof(GridLockVariableContext, frame_level) == 20u);
-static_assert(offsetof(GridLockVariableContext, address) == 24u);
-static_assert(offsetof(GridLockVariableContext, byte_size) == 32u);
-static_assert(offsetof(GridLockVariableContext, action_id_utf8) == 40u);
-static_assert(offsetof(GridLockVariableContext, name_utf8) == 48u);
-static_assert(offsetof(GridLockVariableContext, expression_utf8) == 56u);
-static_assert(offsetof(GridLockVariableContext, type_utf8) == 64u);
-static_assert(offsetof(GridLockVariableContext, value_utf8) == 72u);
-static_assert(sizeof(GridLockVariableContext) == 80u);
-
-// GridLockCommandSpec (56 bytes, zero implicit padding)
-static_assert(offsetof(GridLockCommandSpec, struct_size) == 0u);
-static_assert(offsetof(GridLockCommandSpec, abi_major) == 4u);
-static_assert(offsetof(GridLockCommandSpec, abi_minor) == 8u);
-static_assert(offsetof(GridLockCommandSpec, reserved_flags) == 12u);
-static_assert(offsetof(GridLockCommandSpec, active_rank) == 16u);
-static_assert(offsetof(GridLockCommandSpec, rank_count) == 20u);
-static_assert(offsetof(GridLockCommandSpec, command_id_utf8) == 24u);
-static_assert(offsetof(GridLockCommandSpec, menu_label_utf8) == 32u);
-static_assert(offsetof(GridLockCommandSpec, shortcut_hint_utf8) == 40u);
-static_assert(offsetof(GridLockCommandSpec, args_utf8) == 48u);
-static_assert(sizeof(GridLockCommandSpec) == 56u);
-
-// GridLockSurfaceContext (80 bytes, zero implicit padding)
-static_assert(offsetof(GridLockSurfaceContext, struct_size) == 0u);
-static_assert(offsetof(GridLockSurfaceContext, abi_major) == 4u);
-static_assert(offsetof(GridLockSurfaceContext, abi_minor) == 8u);
-static_assert(offsetof(GridLockSurfaceContext, reserved_flags) == 12u);
-static_assert(offsetof(GridLockSurfaceContext, surface) == 16u);
-static_assert(offsetof(GridLockSurfaceContext, rank) == 20u);
-static_assert(offsetof(GridLockSurfaceContext, frame_level) == 24u);
-static_assert(offsetof(GridLockSurfaceContext, line) == 28u);
-static_assert(offsetof(GridLockSurfaceContext, column) == 32u);
-static_assert(offsetof(GridLockSurfaceContext, bp_id) == 36u);
-static_assert(offsetof(GridLockSurfaceContext, address) == 40u);
-static_assert(offsetof(GridLockSurfaceContext, symbol_utf8) == 48u);
-static_assert(offsetof(GridLockSurfaceContext, type_utf8) == 56u);
-static_assert(offsetof(GridLockSurfaceContext, file_utf8) == 64u);
-static_assert(offsetof(GridLockSurfaceContext, selected_text_utf8) == 72u);
-static_assert(sizeof(GridLockSurfaceContext) == 80u);
-
-// GridLockThemeInfo (212 bytes, zero implicit padding)
-static_assert(offsetof(GridLockThemeInfo, struct_size) == 0u);
-static_assert(offsetof(GridLockThemeInfo, abi_major) == 4u);
-static_assert(offsetof(GridLockThemeInfo, abi_minor) == 8u);
-static_assert(offsetof(GridLockThemeInfo, reserved_flags) == 12u);
-static_assert(offsetof(GridLockThemeInfo, is_dark) == 16u);
-static_assert(offsetof(GridLockThemeInfo, theme_id_utf8) == 20u);
-static_assert(offsetof(GridLockThemeInfo, bg_primary_hex) == 84u);
-static_assert(offsetof(GridLockThemeInfo, bg_secondary_hex) == 100u);
-static_assert(offsetof(GridLockThemeInfo, fg_primary_hex) == 116u);
-static_assert(offsetof(GridLockThemeInfo, fg_muted_hex) == 132u);
-static_assert(offsetof(GridLockThemeInfo, accent_hex) == 148u);
-static_assert(offsetof(GridLockThemeInfo, selection_hex) == 164u);
-static_assert(offsetof(GridLockThemeInfo, warning_hex) == 180u);
-static_assert(offsetof(GridLockThemeInfo, error_hex) == 196u);
-static_assert(sizeof(GridLockThemeInfo) == 212u);
-
-// GridLockTypeInfo (288 bytes, zero implicit padding)
-static_assert(offsetof(GridLockTypeInfo, struct_size) == 0u);
-static_assert(offsetof(GridLockTypeInfo, abi_major) == 4u);
-static_assert(offsetof(GridLockTypeInfo, abi_minor) == 8u);
-static_assert(offsetof(GridLockTypeInfo, reserved_flags) == 12u);
-static_assert(offsetof(GridLockTypeInfo, byte_size) == 16u);
-static_assert(offsetof(GridLockTypeInfo, is_pointer) == 24u);
-static_assert(offsetof(GridLockTypeInfo, is_contiguous_container) == 28u);
-static_assert(offsetof(GridLockTypeInfo, type_name_utf8) == 32u);
-static_assert(sizeof(GridLockTypeInfo) == 288u);
-
-// GridLockContiguousRange (424 bytes, zero implicit padding)
-static_assert(offsetof(GridLockContiguousRange, struct_size) == 0u);
-static_assert(offsetof(GridLockContiguousRange, abi_major) == 4u);
-static_assert(offsetof(GridLockContiguousRange, abi_minor) == 8u);
-static_assert(offsetof(GridLockContiguousRange, reserved_flags) == 12u);
-static_assert(offsetof(GridLockContiguousRange, data_address) == 16u);
-static_assert(offsetof(GridLockContiguousRange, element_count) == 24u);
-static_assert(offsetof(GridLockContiguousRange, element_size) == 32u);
-static_assert(offsetof(GridLockContiguousRange, element_type_utf8) == 40u);
-static_assert(offsetof(GridLockContiguousRange, container_type_utf8) == 168u);
-static_assert(sizeof(GridLockContiguousRange) == 424u);
-
-// GridLockHostApi (312 bytes, including void* reserved[8] tail padding)
-static_assert(offsetof(GridLockHostApi, struct_size) == 0u);
-static_assert(offsetof(GridLockHostApi, abi_major) == 4u);
-static_assert(offsetof(GridLockHostApi, abi_minor) == 8u);
-static_assert(offsetof(GridLockHostApi, reserved_flags) == 12u);
-static_assert(offsetof(GridLockHostApi, host_ctx) == 16u);
-static_assert(offsetof(GridLockHostApi, alloc_bytes) == 24u);
-static_assert(offsetof(GridLockHostApi, free_bytes) == 32u);
-static_assert(offsetof(GridLockHostApi, log_message) == 40u);
-static_assert(offsetof(GridLockHostApi, get_rank_count) == 48u);
-static_assert(offsetof(GridLockHostApi, get_active_rank) == 56u);
-static_assert(offsetof(GridLockHostApi, eval_expr) == 64u);
-static_assert(offsetof(GridLockHostApi, read_memory) == 72u);
-static_assert(offsetof(GridLockHostApi, write_memory) == 80u);
-static_assert(offsetof(GridLockHostApi, set_breakpoint) == 88u);
-static_assert(offsetof(GridLockHostApi, remove_breakpoint) == 96u);
-static_assert(offsetof(GridLockHostApi, register_variable_action) == 104u);
-static_assert(offsetof(GridLockHostApi, register_command_action) == 112u);
-static_assert(offsetof(GridLockHostApi, emit_structured_event) == 120u);
-static_assert(offsetof(GridLockHostApi, show_message_box) == 128u);
-static_assert(offsetof(GridLockHostApi, prompt_input) == 136u);
-static_assert(offsetof(GridLockHostApi, show_toast) == 144u);
-static_assert(offsetof(GridLockHostApi, register_menu_action) == 152u);
-static_assert(offsetof(GridLockHostApi, set_status_item) == 160u);
-static_assert(offsetof(GridLockHostApi, remove_status_item) == 168u);
-static_assert(offsetof(GridLockHostApi, register_context_action) == 176u);
-static_assert(offsetof(GridLockHostApi, navigate_to_location) == 184u);
-static_assert(offsetof(GridLockHostApi, set_editor_annotation) == 192u);
-static_assert(offsetof(GridLockHostApi, clear_editor_annotations) == 200u);
-static_assert(offsetof(GridLockHostApi, get_theme_info) == 208u);
-static_assert(offsetof(GridLockHostApi, publish_report_view) == 216u);
-static_assert(offsetof(GridLockHostApi, close_report_view) == 224u);
-static_assert(offsetof(GridLockHostApi, query_type_info) == 232u);
-static_assert(offsetof(GridLockHostApi, resolve_contiguous_range) == 240u);
-static_assert(offsetof(GridLockHostApi, reserved) == 248u);
-static_assert(sizeof(std::declval<GridLockHostApi>().reserved) == 64u);
-static_assert(sizeof(GridLockHostApi) == 312u);
-
-// GridLockPluginDescriptor (160 bytes, including void* reserved[8] tail padding)
-static_assert(offsetof(GridLockPluginDescriptor, struct_size) == 0u);
-static_assert(offsetof(GridLockPluginDescriptor, abi_major) == 4u);
-static_assert(offsetof(GridLockPluginDescriptor, abi_minor) == 8u);
-static_assert(offsetof(GridLockPluginDescriptor, reserved_flags) == 12u);
-static_assert(offsetof(GridLockPluginDescriptor, plugin_id_utf8) == 16u);
-static_assert(offsetof(GridLockPluginDescriptor, plugin_name_utf8) == 24u);
-static_assert(offsetof(GridLockPluginDescriptor, plugin_version_utf8) == 32u);
-static_assert(offsetof(GridLockPluginDescriptor, description_utf8) == 40u);
-static_assert(offsetof(GridLockPluginDescriptor, plugin_ctx) == 48u);
-static_assert(offsetof(GridLockPluginDescriptor, on_session_start) == 56u);
-static_assert(offsetof(GridLockPluginDescriptor, on_rank_stopped) == 64u);
-static_assert(offsetof(GridLockPluginDescriptor, on_session_end) == 72u);
-static_assert(offsetof(GridLockPluginDescriptor, shutdown) == 80u);
-static_assert(offsetof(GridLockPluginDescriptor, on_theme_changed) == 88u);
-static_assert(offsetof(GridLockPluginDescriptor, reserved) == 96u);
-static_assert(sizeof(std::declval<GridLockPluginDescriptor>().reserved) == 64u);
-static_assert(sizeof(GridLockPluginDescriptor) == 160u);
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/plugins/PluginHostBridge.hpp"
+#include "core/plugins/autocmds/AutocmdDispatcher.hpp"
+#include "core/plugins/buffers/BufferExtensionStore.hpp"
+#include "core/plugins/core_api/CoreApiSubSystem.hpp"
+#include "core/plugins/debugger/DebuggerExtensionRegistry.hpp"
+#include "core/plugins/debugger/TypeVisualizerBridge.hpp"
+#include "core/plugins/extras/MarksAndRegistersStore.hpp"
+#include "core/plugins/extras/PluginDiagnosticsStore.hpp"
+#include "core/plugins/keymaps/CommandRegistry.hpp"
+#include "core/plugins/keymaps/KeymapTrieEngine.hpp"
+#include "core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp"
+#include "core/plugins/ui_surfaces/PluginPanelModel.hpp"
+#include "gridlock/plugin_api.h"
 
 namespace {
 
-/** @brief Fake host backing store exercising every callback slot in `GridLockHostApi`. */
-struct MockHostState {
-  int32_t rankCount = 4, activeRank = 2, liveAllocs = 0, evalCallCount = 0, promptCallCount = 0;
-  int32_t nextBreakpointId = 10, nextDialogResult = GRIDLOCK_RESULT_YES, lastNavLine = -1, lastNavCol = -1;
-  bool promptCancelled = false;
-  size_t simulatedShortReadLimit = 0, simulatedOversizedEvalLen = 0, simulatedOversizedPromptLen = 0;
-  std::string evalPayload = "42", promptPayload = "solver_field";
-  std::string lastChannel, lastJsonPayload, lastLog, lastToastTitle, lastMenuPath;
-  std::string lastStatusItemId, lastStatusText, lastAnnotationId, lastClearedPrefix;
-  std::string lastReportPanelId, lastReportContent;
-  GridLockReportFormat lastReportFormat = GRIDLOCK_REPORT_MARKDOWN;
-  std::vector<std::byte> targetMemory;
-  GridLockVariableActionCallback varCb = nullptr;
-  GridLockCommandActionCallback cmdCb = nullptr;
-  GridLockStatusItemCallback statusCb = nullptr;
-  GridLockContextActionFn surfaceCb = nullptr;
-  void *varPluginCtx = nullptr, *cmdPluginCtx = nullptr, *statusPluginCtx = nullptr, *surfacePluginCtx = nullptr;
-  GridLockContextSurface registeredSurface = GRIDLOCK_SURFACE_VARIABLES;
-};
+static_assert(GRIDLOCK_PLUGIN_ABI_MAJOR == 2u);
+static_assert(GRIDLOCK_PLUGIN_ABI_MINOR == 0u);
+static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u);
 
-void* GRIDLOCK_CALL mockAllocBytes(void* hostCtx, size_t numBytes) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (state == nullptr || numBytes == 0u) return nullptr;
-  void* mem = std::malloc(numBytes);
-  if (mem != nullptr) ++state->liveAllocs;
-  return mem;
-}
+static_assert(std::is_standard_layout_v<gridlock_host_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_plugin_descriptor_t>);
+static_assert(std::is_standard_layout_v<gridlock_core_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_buf_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_keymap_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_autocmd_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_dbg_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_ui_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_marks_regs_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_diag_api_t>);
 
-void GRIDLOCK_CALL mockFreeBytes(void* hostCtx, void* ptr) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (state != nullptr && ptr != nullptr) {
-    --state->liveAllocs;
-    std::free(ptr);
-  }
-}
-
-GridLockStatus GRIDLOCK_CALL mockLogMessage(void* hostCtx, GridLockLogLevel level, const char* msg) {
-  if (hostCtx == nullptr || msg == nullptr || level < GRIDLOCK_LOG_TRACE) return GRIDLOCK_ERR_INVALID_ARG;
-  static_cast<MockHostState*>(hostCtx)->lastLog = msg;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockGetRankCount(void* hostCtx, int32_t* outRanks) {
-  if (hostCtx == nullptr || outRanks == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-  *outRanks = static_cast<MockHostState*>(hostCtx)->rankCount;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockGetActiveRank(void* hostCtx, int32_t* outRank) {
-  if (hostCtx == nullptr || outRank == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-  *outRank = static_cast<MockHostState*>(hostCtx)->activeRank;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockEvalExpr(
-    void* hostCtx, int32_t rank, const char* expr, char* outBuf, size_t cap, size_t* outLen) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (state == nullptr || expr == nullptr || outLen == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-  ++state->evalCallCount;
-  if (rank < 0 || rank >= state->rankCount) return GRIDLOCK_ERR_INVALID_RANK;
-  if (std::strcmp(expr, "bad_expr") == 0) return GRIDLOCK_ERR_EVAL_FAILED;
-  if (state->simulatedOversizedEvalLen > 0u) {
-    *outLen = state->simulatedOversizedEvalLen;
-    return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-  }
-  *outLen = state->evalPayload.size();
-  if (outBuf == nullptr || cap <= state->evalPayload.size()) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-  std::memcpy(outBuf, state->evalPayload.data(), state->evalPayload.size());
-  outBuf[state->evalPayload.size()] = '\0';
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockReadMemory(
-    void* hostCtx, int32_t rank, uint64_t addr, void* outBytes, size_t numBytes, size_t* outRead) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (state == nullptr || outBytes == nullptr || outRead == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-  if (rank < 0 || rank >= state->rankCount) return GRIDLOCK_ERR_INVALID_RANK;
-  if (addr + numBytes > state->targetMemory.size()) return GRIDLOCK_ERR_MEMORY_READ_FAILED;
-  const size_t toCopy = (state->simulatedShortReadLimit > 0u && state->simulatedShortReadLimit < numBytes)
-                            ? state->simulatedShortReadLimit
-                            : numBytes;
-  std::memcpy(outBytes, state->targetMemory.data() + addr, toCopy);
-  *outRead = toCopy;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockWriteMemory(
-    void* hostCtx, int32_t rank, uint64_t addr, const void* inBytes, size_t numBytes, size_t* outWritten) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (state == nullptr || inBytes == nullptr || outWritten == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-  if (rank < 0 || rank >= state->rankCount || addr + numBytes > state->targetMemory.size()) {
-    return GRIDLOCK_ERR_MEMORY_READ_FAILED;
-  }
-  std::memcpy(state->targetMemory.data() + addr, inBytes, numBytes);
-  *outWritten = numBytes;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockSetBreakpoint(
-    void* hostCtx, const char* file, int32_t line, const char*, int32_t* outBpId) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (state == nullptr || file == nullptr || line <= 0 || outBpId == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-  *outBpId = state->nextBreakpointId++;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockRemoveBreakpoint(void* hostCtx, int32_t bpId) {
-  return (hostCtx != nullptr && bpId > 0) ? GRIDLOCK_OK : GRIDLOCK_ERR_INVALID_ARG;
-}
-
-GridLockStatus GRIDLOCK_CALL mockRegisterVarAction(
-    void* hostCtx, const char* actionId, const char* label, const char* regex,
-    GridLockVariableActionCallback cb, void* pluginCtx) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !actionId || !label || !regex || !cb) return GRIDLOCK_ERR_INVALID_ARG;
-  state->varCb = cb; state->varPluginCtx = pluginCtx;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockRegisterCmdAction(
-    void* hostCtx, const char* cmdId, const char* label, const char*,
-    GridLockCommandActionCallback cb, void* pluginCtx) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !cmdId || !label || !cb) return GRIDLOCK_ERR_INVALID_ARG;
-  state->cmdCb = cb; state->cmdPluginCtx = pluginCtx;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockEmitEvent(void* hostCtx, const char* channel, const char* jsonPayload) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !channel || !jsonPayload) return GRIDLOCK_ERR_INVALID_ARG;
-  state->lastChannel = channel; state->lastJsonPayload = jsonPayload;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockShowMessageBox(
-    void* hostCtx, GridLockDialogSeverity, GridLockDialogButtons,
-    const char* title, const char* body, int32_t* outResult) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !title || !body || !outResult) return GRIDLOCK_ERR_INVALID_ARG;
-  *outResult = state->nextDialogResult;
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockPromptInput(
-    void* hostCtx, const char* title, const char* label, const char*,
-    char* outBuf, size_t cap, size_t* outLen) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !title || !label || !outLen) return GRIDLOCK_ERR_INVALID_ARG;
-  ++state->promptCallCount;
-  if (state->promptCancelled) return GRIDLOCK_ERR_CANCELLED;
-  if (state->simulatedOversizedPromptLen > 0u) {
-    *outLen = state->simulatedOversizedPromptLen;
-    return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-  }
-  *outLen = state->promptPayload.size();
-  if (outBuf == nullptr || cap <= state->promptPayload.size()) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-  std::memcpy(outBuf, state->promptPayload.data(), state->promptPayload.size());
-  outBuf[state->promptPayload.size()] = '\0';
-  return GRIDLOCK_OK;
-}
-
-GridLockStatus GRIDLOCK_CALL mockShowToast(void* hostCtx, GridLockDialogSeverity, const char* title, const char* body, int32_t) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !title || !body) return GRIDLOCK_ERR_INVALID_ARG;
-  state->lastToastTitle = title; return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockRegisterMenuAction(void* hostCtx, const char* actionId, const char* menuPath, const char*, GridLockCommandActionCallback cb, void* pluginCtx) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !actionId || !menuPath || !cb) return GRIDLOCK_ERR_INVALID_ARG;
-  state->lastMenuPath = menuPath; state->cmdCb = cb; state->cmdPluginCtx = pluginCtx; return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockSetStatusItem(void* hostCtx, const char* itemId, const char* text, const char*, const char*, GridLockStatusItemCallback cb, void* pluginCtx) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !itemId || !text) return GRIDLOCK_ERR_INVALID_ARG;
-  state->lastStatusItemId = itemId; state->lastStatusText = text; state->statusCb = cb; state->statusPluginCtx = pluginCtx; return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockRemoveStatusItem(void* hostCtx, const char* itemId) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !itemId) return GRIDLOCK_ERR_INVALID_ARG;
-  if (state->lastStatusItemId == itemId) state->lastStatusItemId.clear();
-  return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockRegisterContextAction(void* hostCtx, GridLockContextSurface surface, const char* actionId, const char* label, const char*, GridLockContextActionFn cb, void* pluginCtx) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !actionId || !label || !cb || surface < GRIDLOCK_SURFACE_VARIABLES) return GRIDLOCK_ERR_INVALID_ARG;
-  state->registeredSurface = surface; state->surfaceCb = cb; state->surfacePluginCtx = pluginCtx; return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockNavigateToLocation(void* hostCtx, const char* file, int32_t line, int32_t col) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !file || line <= 0) return GRIDLOCK_ERR_INVALID_ARG;
-  state->lastNavLine = line; state->lastNavCol = col; return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockSetEditorAnnotation(void* hostCtx, const char* annId, const char* file, int32_t line, const char* badge, const char*, const char*) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !annId || !file || !badge || line <= 0) return GRIDLOCK_ERR_INVALID_ARG;
-  state->lastAnnotationId = annId; return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockClearEditorAnnotations(void* hostCtx, const char* prefix) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state) return GRIDLOCK_ERR_INVALID_ARG;
-  state->lastClearedPrefix = prefix ? prefix : ""; return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockGetThemeInfo(void* hostCtx, GridLockThemeInfo* outTheme) {
-  if (!hostCtx || !outTheme || outTheme->struct_size < sizeof(GridLockThemeInfo)) return GRIDLOCK_ERR_INVALID_ARG;
-  outTheme->is_dark = 1;
-  std::snprintf(outTheme->theme_id_utf8, sizeof(outTheme->theme_id_utf8), "%s", "midnight_slate");
-  std::snprintf(outTheme->bg_primary_hex, sizeof(outTheme->bg_primary_hex), "%s", "#14171f");
-  std::snprintf(outTheme->bg_secondary_hex, sizeof(outTheme->bg_secondary_hex), "%s", "#1b1f2a");
-  std::snprintf(outTheme->fg_primary_hex, sizeof(outTheme->fg_primary_hex), "%s", "#e5e9f0");
-  std::snprintf(outTheme->fg_muted_hex, sizeof(outTheme->fg_muted_hex), "%s", "#8c96a8");
-  std::snprintf(outTheme->accent_hex, sizeof(outTheme->accent_hex), "%s", "#38bdf8");
-  std::snprintf(outTheme->selection_hex, sizeof(outTheme->selection_hex), "%s", "#2b3a55");
-  std::snprintf(outTheme->warning_hex, sizeof(outTheme->warning_hex), "%s", "#f59e0b");
-  std::snprintf(outTheme->error_hex, sizeof(outTheme->error_hex), "%s", "#ef4444");
-  return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockPublishReportView(void* hostCtx, const char* panelId, const char* title, GridLockReportFormat format, const char* content) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !panelId || !title || !content) return GRIDLOCK_ERR_INVALID_ARG;
-  state->lastReportPanelId = panelId; state->lastReportFormat = format; state->lastReportContent = content; return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockCloseReportView(void* hostCtx, const char* panelId) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !panelId) return GRIDLOCK_ERR_INVALID_ARG;
-  if (state->lastReportPanelId == panelId) state->lastReportPanelId.clear();
-  return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockQueryTypeInfo(void* hostCtx, int32_t rank, const char* expr, GridLockTypeInfo* outInfo) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !expr || !outInfo || outInfo->struct_size < sizeof(GridLockTypeInfo)) return GRIDLOCK_ERR_INVALID_ARG;
-  if (rank < 0 || rank >= state->rankCount) return GRIDLOCK_ERR_INVALID_RANK;
-  outInfo->byte_size = 24u; outInfo->is_pointer = 0; outInfo->is_contiguous_container = 1;
-  std::snprintf(outInfo->type_name_utf8, sizeof(outInfo->type_name_utf8), "%s", "std::vector<double>");
-  return GRIDLOCK_OK;
-}
-GridLockStatus GRIDLOCK_CALL mockResolveContiguousRange(void* hostCtx, int32_t rank, const char* expr, GridLockContiguousRange* outRange) {
-  auto* state = static_cast<MockHostState*>(hostCtx);
-  if (!state || !expr || !outRange || outRange->struct_size < sizeof(GridLockContiguousRange)) return GRIDLOCK_ERR_INVALID_ARG;
-  if (rank < 0 || rank >= state->rankCount) return GRIDLOCK_ERR_INVALID_RANK;
-  outRange->data_address = 0x7ffd1000ULL; outRange->element_count = 64u; outRange->element_size = 8u;
-  std::snprintf(outRange->element_type_utf8, sizeof(outRange->element_type_utf8), "%s", "double");
-  std::snprintf(outRange->container_type_utf8, sizeof(outRange->container_type_utf8), "%s", "std::vector<double>");
-  return GRIDLOCK_OK;
-}
-
-GridLockHostApi makeMockHostApi(MockHostState* state) {
-  GridLockHostApi api{};
-  api.struct_size = static_cast<uint32_t>(sizeof(GridLockHostApi));
-  api.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR; api.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
-  api.host_ctx = state;
-  api.alloc_bytes = &mockAllocBytes; api.free_bytes = &mockFreeBytes; api.log_message = &mockLogMessage;
-  api.get_rank_count = &mockGetRankCount; api.get_active_rank = &mockGetActiveRank;
-  api.eval_expr = &mockEvalExpr; api.read_memory = &mockReadMemory; api.write_memory = &mockWriteMemory;
-  api.set_breakpoint = &mockSetBreakpoint; api.remove_breakpoint = &mockRemoveBreakpoint;
-  api.register_variable_action = &mockRegisterVarAction; api.register_command_action = &mockRegisterCmdAction;
-  api.emit_structured_event = &mockEmitEvent; api.show_message_box = &mockShowMessageBox;
-  api.prompt_input = &mockPromptInput; api.show_toast = &mockShowToast;
-  api.register_menu_action = &mockRegisterMenuAction; api.set_status_item = &mockSetStatusItem;
-  api.remove_status_item = &mockRemoveStatusItem; api.register_context_action = &mockRegisterContextAction;
-  api.navigate_to_location = &mockNavigateToLocation; api.set_editor_annotation = &mockSetEditorAnnotation;
-  api.clear_editor_annotations = &mockClearEditorAnnotations; api.get_theme_info = &mockGetThemeInfo;
-  api.publish_report_view = &mockPublishReportView; api.close_report_view = &mockCloseReportView;
-  api.query_type_info = &mockQueryTypeInfo; api.resolve_contiguous_range = &mockResolveContiguousRange;
-  return api;
-}
-
-struct SamplePodHeader {
-  uint64_t dataPtr;
-  uint32_t extentX;
-  uint32_t extentY;
-};
-
-struct ExtendedHostApiMinorV1 {
-  GridLockHostApi v1;
-  void* extraMinorCallbacks[4];
-};
-
-template <typename T>
-concept CanReadPod = requires(const GridLockHostApi* h) {
-  gridlock::plugin::readPod<T>(h, 0, 0u);
-};
-
-static_assert(noexcept(gridlock::plugin::evalExpr(nullptr, 0, "x")));
-static_assert(noexcept(gridlock::plugin::promptInput(nullptr, "t", "l", "d")));
-static_assert(noexcept(gridlock::plugin::getThemeInfo(nullptr)));
-static_assert(noexcept(gridlock::plugin::queryTypeInfo(nullptr, 0, "x")));
-static_assert(noexcept(gridlock::plugin::resolveContiguousRange(nullptr, 0, "x")));
-static_assert(CanReadPod<SamplePodHeader>);
-static_assert(CanReadPod<uint32_t>);
-static_assert(!CanReadPod<bool>);
-static_assert(!CanReadPod<void*>);
-static_assert(!CanReadPod<const double*>);
-static_assert(!CanReadPod<uint32_t SamplePodHeader::*>);
+static_assert(offsetof(gridlock_host_api_t, api_version) == 0u);
+static_assert(offsetof(gridlock_host_api_t, struct_size) == 4u);
+static_assert(offsetof(gridlock_plugin_descriptor_t, api_version) == 0u);
+static_assert(offsetof(gridlock_plugin_descriptor_t, struct_size) == 4u);
 
 }  // namespace
 
-/**
- * @class TestPluginAbi
- * @brief QtTest suite verifying runtime ABI contract and C++23 wrapper helpers.
- */
 class TestPluginAbi : public QObject {
   Q_OBJECT
 
  private slots:
-  void testAbiValidationAndDescriptorInit() {
-    MockHostState state;
-    GridLockHostApi host = makeMockHostApi(&state);
-    QCOMPARE(gridlock::plugin::validateHostAbi(nullptr), GRIDLOCK_ERR_INVALID_ARG);
-    QCOMPARE(gridlock::plugin::validateHostAbi(&host), GRIDLOCK_OK);
+  void testV2HostVtableAndMilestone1NullSubtables() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 1u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.abi");
 
-    host.abi_major = 2u;
-    QCOMPARE(gridlock::plugin::validateHostAbi(&host), GRIDLOCK_ERR_ABI_MISMATCH);
-    host.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
-    host.struct_size = static_cast<uint32_t>(offsetof(GridLockHostApi, reserved) - 1u);
-    QCOMPARE(gridlock::plugin::validateHostAbi(&host), GRIDLOCK_ERR_ABI_MISMATCH);
-    host.struct_size = static_cast<uint32_t>(offsetof(GridLockHostApi, reserved));
-    QCOMPARE(gridlock::plugin::validateHostAbi(&host), GRIDLOCK_OK);
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    QCOMPARE(api.api_version, static_cast<uint32_t>(GRIDLOCK_PLUGIN_API_VERSION));
+    QCOMPARE(api.struct_size, static_cast<uint32_t>(sizeof(gridlock_host_api_t)));
+    QCOMPARE(api.host_ctx, static_cast<void*>(&ctx));
 
-    ExtendedHostApiMinorV1 hostMinorV1{};
-    hostMinorV1.v1 = makeMockHostApi(&state);
-    hostMinorV1.v1.abi_minor = 1u;
-    hostMinorV1.v1.struct_size = static_cast<uint32_t>(sizeof(ExtendedHostApiMinorV1));
-    QCOMPARE(gridlock::plugin::validateHostAbi(&hostMinorV1.v1), GRIDLOCK_OK);
-
-    GridLockPluginDescriptor desc{};
-    QCOMPARE(gridlock::plugin::initPluginDescriptorHeader(&desc), GRIDLOCK_OK);
-    QCOMPARE(desc.struct_size, static_cast<uint32_t>(sizeof(GridLockPluginDescriptor)));
-    QCOMPARE(desc.abi_major, GRIDLOCK_PLUGIN_ABI_MAJOR);
-    QCOMPARE(desc.abi_minor, GRIDLOCK_PLUGIN_ABI_MINOR);
+    // All v2.0 C99 Host Vtable sub-tables are now populated with valid struct_size headers.
+    QVERIFY(api.core != nullptr);
+    QCOMPARE(api.core->struct_size, static_cast<uint32_t>(sizeof(gridlock_core_api_t)));
+    QVERIFY(api.buf != nullptr);
+    QCOMPARE(api.buf->struct_size, static_cast<uint32_t>(sizeof(gridlock_buf_api_t)));
+    QVERIFY(api.keymap != nullptr);
+    QCOMPARE(api.keymap->struct_size, static_cast<uint32_t>(sizeof(gridlock_keymap_api_t)));
+    QVERIFY(api.autocmd != nullptr);
+    QCOMPARE(api.autocmd->struct_size, static_cast<uint32_t>(sizeof(gridlock_autocmd_api_t)));
+    QVERIFY(api.dbg != nullptr);
+    QCOMPARE(api.dbg->struct_size, static_cast<uint32_t>(sizeof(gridlock_dbg_api_t)));
+    QVERIFY(api.ui != nullptr);
+    QCOMPARE(api.ui->struct_size, static_cast<uint32_t>(sizeof(gridlock_ui_api_t)));
+    QVERIFY(api.marks_regs != nullptr);
+    QCOMPARE(api.marks_regs->struct_size, static_cast<uint32_t>(sizeof(gridlock_marks_regs_api_t)));
+    QVERIFY(api.diag != nullptr);
+    QCOMPARE(api.diag->struct_size, static_cast<uint32_t>(sizeof(gridlock_diag_api_t)));
   }
 
-  void testEvalExprStackRetryAndErrors() {
-    MockHostState state;
-    const GridLockHostApi host = makeMockHostApi(&state);
+  void testMarksRegistersAndNamespacedDiagnostics() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 31u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.extras");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
 
-    const auto fastRes = gridlock::plugin::evalExpr(&host, 1, "local_rank");
-    QVERIFY(fastRes.has_value());
-    QCOMPARE(*fastRes, std::string("42"));
+    // 1. Named register 'a' set/get + buffer-too-small probe + missing register + blackhole '_'.
+    const char* payload = "MPI_Allreduce(send, recv, n, MPI_DOUBLE, MPI_SUM, comm);";
+    QCOMPARE(api.marks_regs->set_register(api.host_ctx, 'a', payload), GRIDLOCK_OK);
+    char smallBuf[8]{};
+    size_t reqLen = 0u;
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, 'a', smallBuf, sizeof(smallBuf), &reqLen),
+             GRIDLOCK_ERR_BUFFER_TOO_SMALL);
+    QCOMPARE(reqLen, std::strlen(payload));
+    char regBuf[128]{};
+    size_t regLen = 0u;
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, 'a', regBuf, sizeof(regBuf), &regLen), GRIDLOCK_OK);
+    QCOMPARE(QString::fromUtf8(regBuf), QString::fromUtf8(payload));
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, 'z', regBuf, sizeof(regBuf), &regLen),
+             GRIDLOCK_ERR_NOT_FOUND);
+    QCOMPARE(api.marks_regs->set_register(api.host_ctx, '_', "discarded"), GRIDLOCK_OK);
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, '_', regBuf, sizeof(regBuf), &regLen), GRIDLOCK_OK);
+    QCOMPARE(regLen, static_cast<size_t>(0u));
 
-    state.evalPayload = std::string(1024u, 'x');
-    const auto largeRes = gridlock::plugin::evalExpr(&host, 0, "big_tensor_summary");
-    QVERIFY(largeRes.has_value());
-    QCOMPARE(largeRes->size(), std::size_t{1024u});
-    QCOMPARE(*largeRes, state.evalPayload);
+    // 2. Cross-file mark 'M' bound to an open buffer at line 12, col 4.
+    const uint64_t fileBufId =
+        bridge.bufferStore()->registerOrUpdateFileBuffer(QStringLiteral("/tmp/mpi_solver.cpp"),
+                                                         QStringLiteral("line1\nline2\n"));
+    QCOMPARE(api.marks_regs->set_mark(api.host_ctx, 'M', fileBufId, 12u, 4u), GRIDLOCK_OK);
+    gridlock_mark_info_t minfo{};
+    minfo.struct_size = sizeof(minfo);
+    QCOMPARE(api.marks_regs->get_mark(api.host_ctx, 'M', &minfo), GRIDLOCK_OK);
+    QCOMPARE(minfo.mark_char, 'M');
+    QCOMPARE(minfo.buffer_id, fileBufId);
+    QCOMPARE(minfo.line, 12u);
+    QCOMPARE(minfo.col, 4u);
+    QCOMPARE(QString::fromUtf8(minfo.file_or_uri_utf8), QStringLiteral("/tmp/mpi_solver.cpp"));
 
-    state.evalCallCount = 0;
-    state.simulatedOversizedEvalLen = std::numeric_limits<size_t>::max();
-    const auto maxOverflowRes = gridlock::plugin::evalExpr(&host, 0, "huge_expr");
-    QVERIFY(!maxOverflowRes.has_value());
-    QCOMPARE(maxOverflowRes.error(), GRIDLOCK_ERR_BUFFER_TOO_SMALL);
-    QCOMPARE(state.evalCallCount, 1);
+    // 3. Namespaced plugin diagnostics (ns1 vs ns2) + clear_diagnostics + unload purge.
+    uint32_t ns1 = 0u, ns2 = 0u;
+    QCOMPARE(api.buf->create_namespace(api.host_ctx, "mpi.lint", &ns1), GRIDLOCK_OK);
+    QCOMPARE(api.buf->create_namespace(api.host_ctx, "omp.lint", &ns2), GRIDLOCK_OK);
 
-    state.evalCallCount = 0;
-    state.simulatedOversizedEvalLen = gridlock::plugin::kMaxEvalExprBytes;
-    const auto capBoundaryRes = gridlock::plugin::evalExpr(&host, 0, "huge_expr");
-    QVERIFY(!capBoundaryRes.has_value());
-    QCOMPARE(capBoundaryRes.error(), GRIDLOCK_ERR_BUFFER_TOO_SMALL);
-    QCOMPARE(state.evalCallCount, 1);
-    state.simulatedOversizedEvalLen = 0u;
+    gridlock_diagnostic_item_t d1{};
+    d1.struct_size = sizeof(d1);
+    d1.line = 8u;
+    d1.col = 2u;
+    d1.end_col = 20u;
+    d1.severity = GRIDLOCK_DIAG_WARNING;
+    d1.code_utf8 = "MPI001";
+    d1.message_utf8 = "Unmatched MPI_Isend without MPI_Wait";
+    QCOMPARE(api.diag->set_diagnostics(api.host_ctx, fileBufId, ns1, &d1, 1u), GRIDLOCK_OK);
 
-    const auto badRank = gridlock::plugin::evalExpr(&host, 99, "x");
-    QVERIFY(!badRank.has_value());
-    QCOMPARE(badRank.error(), GRIDLOCK_ERR_INVALID_RANK);
+    gridlock_diagnostic_item_t d2{};
+    d2.struct_size = sizeof(d2);
+    d2.line = 10u;
+    d2.col = 0u;
+    d2.end_col = 12u;
+    d2.severity = GRIDLOCK_DIAG_ERROR;
+    d2.code_utf8 = "OMP002";
+    d2.message_utf8 = "Race on shared loop variable";
+    QCOMPARE(api.diag->set_diagnostics(api.host_ctx, fileBufId, ns2, &d2, 1u), GRIDLOCK_OK);
 
-    const auto badExpr = gridlock::plugin::evalExpr(&host, 0, "bad_expr");
-    QVERIFY(!badExpr.has_value());
-    QCOMPARE(badExpr.error(), GRIDLOCK_ERR_EVAL_FAILED);
+    QCOMPARE(bridge.diagnosticsStore()->diagnosticsForBuffer(fileBufId).size(), 2);
+    QCOMPARE(api.diag->clear_diagnostics(api.host_ctx, fileBufId, ns1), GRIDLOCK_OK);
+    const auto rem = bridge.diagnosticsStore()->diagnosticsForBuffer(fileBufId);
+    QCOMPARE(rem.size(), 1);
+    QCOMPARE(rem.first().code, QStringLiteral("OMP002"));
+
+    // Unloading plugin purges remaining plugin-owned marks, registers, and diagnostics.
+    bridge.notifyPluginUnloading(ctx.numericPluginId, ctx.pluginId);
+    QVERIFY(bridge.diagnosticsStore()->diagnosticsForBuffer(fileBufId).isEmpty());
+    QCOMPARE(api.marks_regs->get_mark(api.host_ctx, 'M', &minfo), GRIDLOCK_ERR_NOT_FOUND);
+    QCOMPARE(api.marks_regs->get_register(api.host_ctx, 'a', regBuf, sizeof(regBuf), &regLen),
+             GRIDLOCK_ERR_NOT_FOUND);
   }
 
-  void testReadPodRaiiAndHostCallbacks() {
-    MockHostState state;
-    state.targetMemory.resize(64u, std::byte{0});
-    const GridLockHostApi host = makeMockHostApi(&state);
+  void testDeclarativeUiPanelsPopupsStatusSegmentsAndPromptInput() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 21u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.ui");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
 
-    const SamplePodHeader expected{0x7ffd00102000ULL, 128u, 64u};
+    // 1. Table panel with 2 structured rows backed by QAbstractItemModel (PluginPanelModel).
+    const char* cols[3] = {"Rank", "Collective", "Status"};
+    gridlock_panel_desc_t pdesc{};
+    pdesc.struct_size = sizeof(pdesc);
+    pdesc.panel_key_utf8 = "mpi.collective_audit";
+    pdesc.title_utf8 = "MPI Collective Audit";
+    pdesc.kind = GRIDLOCK_PANEL_TABLE;
+    pdesc.dock_area = GRIDLOCK_PANEL_DOCK_BOTTOM;
+    pdesc.column_headers_utf8 = cols;
+    pdesc.column_count = 3u;
+    gridlock_panel_id_t panelId = GRIDLOCK_INVALID_PANEL_ID;
+    QCOMPARE(api.ui->create_panel(api.host_ctx, &pdesc, &panelId), GRIDLOCK_OK);
+    QVERIFY(panelId != GRIDLOCK_INVALID_PANEL_ID);
+
+    const char* r0[3] = {"0", "MPI_Allreduce", "OK"};
+    const char* r1[3] = {"1", "MPI_Allreduce", "STALLED"};
+    gridlock_panel_row_t rows[2]{};
+    rows[0].struct_size = sizeof(gridlock_panel_row_t);
+    rows[0].row_id_utf8 = "r0";
+    rows[0].cells_utf8 = r0;
+    rows[0].cell_count = 3u;
+    rows[0].color_token_utf8 = "success";
+    rows[1].struct_size = sizeof(gridlock_panel_row_t);
+    rows[1].row_id_utf8 = "r1";
+    rows[1].cells_utf8 = r1;
+    rows[1].cell_count = 3u;
+    rows[1].color_token_utf8 = "warning";
+    QCOMPARE(api.ui->update_panel_rows(api.host_ctx, panelId, rows, 2u), GRIDLOCK_OK);
+
+    auto* model = bridge.uiRegistry()->panelModel(panelId);
+    QVERIFY(model != nullptr);
+    QCOMPARE(model->rowCount(), 2);
+    QCOMPARE(model->columnCount(), 3);
+    QCOMPARE(model->headerData(1, Qt::Horizontal, Qt::DisplayRole).toString(), QStringLiteral("Collective"));
+    QCOMPARE(model->data(model->index(1, 2), Qt::DisplayRole).toString(), QStringLiteral("STALLED"));
+
+    // 2. Tree panel with parent -> child hierarchy.
+    gridlock_panel_desc_t tdesc{};
+    tdesc.struct_size = sizeof(tdesc);
+    tdesc.panel_key_utf8 = "mpi.comm_tree";
+    tdesc.title_utf8 = "Communicators";
+    tdesc.kind = GRIDLOCK_PANEL_TREE;
+    tdesc.dock_area = GRIDLOCK_PANEL_DOCK_RIGHT;
+    const char* tcols[2] = {"Comm", "Ranks"};
+    tdesc.column_headers_utf8 = tcols;
+    tdesc.column_count = 2u;
+    gridlock_panel_id_t treeId = GRIDLOCK_INVALID_PANEL_ID;
+    QCOMPARE(api.ui->create_panel(api.host_ctx, &tdesc, &treeId), GRIDLOCK_OK);
+    const char* pCells[2] = {"MPI_COMM_WORLD", "4"};
+    const char* cCells[2] = {"SubComm_0", "2"};
+    gridlock_panel_row_t trows[2]{};
+    trows[0].struct_size = sizeof(gridlock_panel_row_t);
+    trows[0].row_id_utf8 = "world";
+    trows[0].cells_utf8 = pCells;
+    trows[0].cell_count = 2u;
+    trows[1].struct_size = sizeof(gridlock_panel_row_t);
+    trows[1].row_id_utf8 = "sub0";
+    trows[1].parent_row_id_utf8 = "world";
+    trows[1].cells_utf8 = cCells;
+    trows[1].cell_count = 2u;
+    QCOMPARE(api.ui->update_panel_rows(api.host_ctx, treeId, trows, 2u), GRIDLOCK_OK);
+    auto* treeModel = bridge.uiRegistry()->panelModel(treeId);
+    QVERIFY(treeModel != nullptr);
+    QCOMPARE(treeModel->rowCount(), 1);
+    const QModelIndex rootIdx = treeModel->index(0, 0);
+    QCOMPARE(treeModel->rowCount(rootIdx), 1);
+    QCOMPARE(treeModel->data(treeModel->index(0, 0, rootIdx), Qt::DisplayRole).toString(), QStringLiteral("SubComm_0"));
+
+    // 3. Status segment, floating popup, and non-blocking prompt_input callback.
+    gridlock_status_segment_desc_t seg{};
+    seg.struct_size = sizeof(seg);
+    seg.segment_id_utf8 = "mpi.audit";
+    seg.text_utf8 = "2 collectives";
+    seg.color_token_utf8 = "warning";
+    QCOMPARE(api.ui->set_status_segment(api.host_ctx, &seg), GRIDLOCK_OK);
+    const auto segOpt = bridge.uiRegistry()->statusSegment(QStringLiteral("mpi.audit"));
+    QVERIFY(segOpt.has_value());
+    QCOMPARE(segOpt->text, QStringLiteral("2 collectives"));
+
+    gridlock_popup_desc_t pop{};
+    pop.struct_size = sizeof(pop);
+    pop.title_utf8 = "Popup";
+    pop.body_utf8 = "Details";
+    pop.anchor_buffer_id = 1u;
+    pop.anchor_line = 2u;
+    pop.width_px = 220u;
+    pop.height_px = 80u;
+    pop.border = true;
+    gridlock_popup_id_t popId = GRIDLOCK_INVALID_POPUP_ID;
+    QCOMPARE(api.ui->open_popup(api.host_ctx, &pop, &popId), GRIDLOCK_OK);
+    QVERIFY(bridge.uiRegistry()->popupSpec(popId).has_value());
+
+    struct PromptCapture {
+      bool called = false;
+      bool accepted = false;
+      QString val;
+    } pcap;
+    uint64_t capturedPromptId = 0u;
+    QObject::connect(bridge.uiRegistry(), &gridlock::core::plugins::DeclarativeUiRegistry::promptRequested,
+                     &bridge, [&](uint64_t pid, const QString&, const QString&, const QString&, const QString&) {
+                       capturedPromptId = pid;
+                     });
+    gridlock_prompt_desc_t pr{};
+    pr.struct_size = sizeof(pr);
+    pr.title_utf8 = "Filter";
+    pr.label_utf8 = "Rank expression:";
+    pr.default_value_utf8 = "rank == 1";
+    QCOMPARE(api.ui->prompt_input(
+                 api.host_ctx, &pr,
+                 +[](void* ud, bool acc, const char* v) {
+                   auto* c = static_cast<PromptCapture*>(ud);
+                   c->called = true;
+                   c->accepted = acc;
+                   c->val = QString::fromUtf8(v ? v : "");
+                 },
+                 &pcap),
+             GRIDLOCK_OK);
+    QVERIFY(capturedPromptId != 0u);
+    bridge.uiRegistry()->completePrompt(capturedPromptId, true, QStringLiteral("rank == 2"));
+    QVERIFY(pcap.called && pcap.accepted);
+    QCOMPARE(pcap.val, QStringLiteral("rank == 2"));
+
+    // 4. Plugin unload sweeps all panels, popups, and status segments cleanly.
+    bridge.notifyPluginUnloading(21u, ctx.pluginId);
+    QVERIFY(bridge.uiRegistry()->panelModel(panelId) == nullptr);
+    QVERIFY(bridge.uiRegistry()->panelModel(treeId) == nullptr);
+    QVERIFY(!bridge.uiRegistry()->popupSpec(popId).has_value());
+    QVERIFY(!bridge.uiRegistry()->statusSegment(QStringLiteral("mpi.audit")).has_value());
+  }
+
+  void testDebuggerSubsystemVisualizersBadgesMiAsyncAndAutocmds() {
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(4, false);
+    coord.processGdbOutput(2, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",fullname=\"solver.cpp\",line=\"12\"}\n"));
+    gridlock::core::plugins::PluginHostBridge bridge(&coord);
+    bridge.setActiveRank(2);
+
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 14u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.dbg");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    int32_t activeRk = -1, rkCount = -1;
+    QCOMPARE(api.dbg->active_rank(api.host_ctx, &activeRk), GRIDLOCK_OK);
+    QCOMPARE(activeRk, 2);
+    QCOMPARE(api.dbg->rank_count(api.host_ctx, &rkCount), GRIDLOCK_OK);
+    QCOMPARE(rkCount, 4);
+
+    char stBuf[64] = {};
+    size_t stLen = 0u;
+    QCOMPARE(api.dbg->rank_state(api.host_ctx, 2, stBuf, sizeof(stBuf), &stLen), GRIDLOCK_OK);
+    QCOMPARE(QString::fromUtf8(stBuf), QStringLiteral("stopped"));
+
+    // Register type visualizer for mfem::SparseMatrix -> summary "nnz=42, rows=6" + 2 children.
+    gridlock_type_visualizer_desc_t vis{};
+    vis.struct_size = sizeof(vis);
+    vis.visualizer_id_utf8 = "mfem.sparse";
+    vis.type_regex_utf8 = "mfem::SparseMatrix";
+    vis.priority = 10;
+    vis.format_fn = +[](void*, const gridlock_host_api_t*, const gridlock_visualizer_input_t*,
+                        gridlock_visualizer_output_t* out) -> GridLockStatus {
+      out->set_summary(out->writer_ctx, "nnz=42, rows=6");
+      out->add_child(out->writer_ctx, "nnz", "42", "int");
+      out->add_child(out->writer_ctx, "rows", "6", "int");
+      return GRIDLOCK_OK;
+    };
+    QCOMPARE(api.dbg->register_type_visualizer(api.host_ctx, &vis), GRIDLOCK_OK);
+    const auto formatted = bridge.typeVisualizerBridge()->evaluate(
+        0, QStringLiteral("A"), QStringLiteral("A"), QStringLiteral("mfem::SparseMatrix"), QStringLiteral("{...}"));
+    QVERIFY(formatted.matched);
+    QCOMPARE(formatted.summary, QStringLiteral("nnz=42, rows=6"));
+    QCOMPARE(formatted.children.size(), 2);
+    QCOMPARE(formatted.children.at(0).name, QStringLiteral("nnz"));
+    QCOMPARE(formatted.children.at(0).value, QStringLiteral("42"));
+    QCOMPARE(formatted.children.at(1).name, QStringLiteral("rows"));
+    QCOMPARE(formatted.children.at(1).value, QStringLiteral("6"));
+
+    // Rank 2 custom badge override ("SKEW", warning severity).
+    gridlock_rank_badge_desc_t badge{};
+    badge.struct_size = sizeof(badge);
+    badge.rank = 2;
+    badge.badge_text_utf8 = "SKEW";
+    badge.tooltip_utf8 = "Rank 2 imbalance";
+    badge.severity = GRIDLOCK_BADGE_WARNING;
+    QCOMPARE(api.dbg->set_rank_badge(api.host_ctx, &badge), GRIDLOCK_OK);
+    const auto optBadge = bridge.debuggerRegistry()->rankBadgeForRank(2);
+    QVERIFY(optBadge.has_value());
+    QCOMPARE(optBadge->badgeText, QStringLiteral("SKEW"));
+    QCOMPARE(optBadge->severity, static_cast<GridLockBadgeSeverity>(GRIDLOCK_BADGE_WARNING));
+
+    // Async MI command marshaled onto GUI thread via QMetaObject::invokeMethod.
+    struct MiCapture {
+      bool invoked = false;
+      int32_t rank = -1;
+      GridLockStatus status = GRIDLOCK_ERR_TIMEOUT;
+      QString payload;
+    } miCap;
+    QCOMPARE(api.dbg->send_mi_async(
+                 api.host_ctx, 2, "-data-evaluate-expression rank",
+                 +[](void* ud, int32_t rk, GridLockStatus st, const char* pl) {
+                   auto* c = static_cast<MiCapture*>(ud);
+                   c->invoked = true;
+                   c->rank = rk;
+                   c->status = st;
+                   c->payload = QString::fromUtf8(pl ? pl : "");
+                 },
+                 &miCap),
+             GRIDLOCK_OK);
+    QString sentCmd;
+    QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord,
+                     [&](int, const QString& cmd) { sentCmd = cmd; });
+    QCoreApplication::processEvents();
+    QVERIFY2(!sentCmd.isEmpty(), "send_mi_async must dispatch tokenized MI command via GUI thread");
+    const QString tokPrefix = sentCmd.section(QLatin1Char('-'), 0, 0);
+    emit coord.gdbOutputReceived(2, tokPrefix + QStringLiteral("^done,value=\"2\""));
+    QTRY_VERIFY_WITH_TIMEOUT(miCap.invoked, 1000);
+    QCOMPARE(miCap.rank, 2);
+    QCOMPARE(miCap.status, GRIDLOCK_OK);
+    QVERIFY(miCap.payload.contains(QStringLiteral("value=\"2\"")));
+
+    // Debugger autocmds: vetoable DebugLaunchPre + DebugSessionStart + RankStopped + BreakpointHit + FinalizeDetected.
+    struct DbgEvents {
+      int32_t stoppedRank = -1;
+      int32_t bpHitRank = -1;
+      int32_t finalizeRank = -1;
+      int32_t sessionRanks = 0;
+    } evState;
+    uint64_t hid = 0u;
+    gridlock_autocmd_desc_t launchPre{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE, 10,
+                                      "*veto_launch*", "dbg", false,
+                                      +[](void*, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                        if (e->veto) *e->veto = true;
+                                        return GRIDLOCK_OK;
+                                      }, nullptr};
+    gridlock_autocmd_desc_t sessStart{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_DEBUG_SESSION_START, 10,
+                                      "*", "dbg", false,
+                                      +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                        static_cast<DbgEvents*>(p)->sessionRanks = e->rank_count;
+                                        return GRIDLOCK_OK;
+                                      }, &evState};
+    gridlock_autocmd_desc_t rkStop{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_RANK_STOPPED, 10,
+                                   "*", "dbg", false,
+                                   +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                     static_cast<DbgEvents*>(p)->stoppedRank = e->rank_id;
+                                     return GRIDLOCK_OK;
+                                   }, &evState};
+    gridlock_autocmd_desc_t bpHit{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_BREAKPOINT_HIT, 10,
+                                  "*", "dbg", false,
+                                  +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                    static_cast<DbgEvents*>(p)->bpHitRank = e->rank_id;
+                                    return GRIDLOCK_OK;
+                                  }, &evState};
+    gridlock_autocmd_desc_t finDet{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_FINALIZE_DETECTED, 10,
+                                   "*", "dbg", false,
+                                   +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+                                     static_cast<DbgEvents*>(p)->finalizeRank = e->rank_id;
+                                     return GRIDLOCK_OK;
+                                   }, &evState};
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &launchPre, &hid), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &sessStart, &hid), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &rkStop, &hid), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &bpHit, &hid), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &finDet, &hid), GRIDLOCK_OK);
+
+    QVERIFY(bridge.autocmdDispatcher()->dispatchDebugLaunchPre(QStringLiteral("/tmp/veto_launch_bin"), 4));
+    QVERIFY(!bridge.autocmdDispatcher()->dispatchDebugLaunchPre(QStringLiteral("/tmp/normal_bin"), 4));
+    bridge.autocmdDispatcher()->dispatchDebugSessionStart(QStringLiteral("/tmp/normal_bin"), 4);
+    bridge.autocmdDispatcher()->dispatchRankStopped(2, QStringLiteral("solver.cpp"), 42u, QStringLiteral("breakpoint-hit"));
+    bridge.autocmdDispatcher()->dispatchFinalizeDetected(3, QStringLiteral("solver.cpp"), 88u, QStringLiteral("MPI_Finalize"));
+    QCOMPARE(evState.sessionRanks, 4);
+    QCOMPARE(evState.stoppedRank, 2);
+    QCOMPARE(evState.bpHitRank, 2);
+    QCOMPARE(evState.finalizeRank, 3);
+
+    // Unloading plugin 14 purges type visualizers, rank badges, and autocmds cleanly.
+    bridge.notifyPluginUnloading(14u, ctx.pluginId);
+    QVERIFY(!bridge.typeVisualizerBridge()->evaluate(
+                0, QStringLiteral("A"), QStringLiteral("A"), QStringLiteral("mfem::SparseMatrix"), QStringLiteral("{...}")).matched);
+    QVERIFY(!bridge.debuggerRegistry()->rankBadgeForRank(2).has_value());
+    QVERIFY(!bridge.autocmdDispatcher()->dispatchDebugLaunchPre(QStringLiteral("/tmp/veto_launch_bin"), 4));
+  }
+
+  void testVirtualBufferSliceExtmarksAndNamespaceClear() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 7u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.buf");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+
+    gridlock_buf_id_t bufId = GRIDLOCK_INVALID_BUF_ID;
+    QCOMPARE(api.buf->open_virtual(api.host_ctx, "gridlock://mpi-status", "MPI Status",
+                                   GRIDLOCK_BUF_FLAG_READONLY | GRIDLOCK_BUF_FLAG_SCRATCH, &bufId),
+             GRIDLOCK_OK);
+    QVERIFY(bufId != GRIDLOCK_INVALID_BUF_ID);
+
+    const char* rows[3] = {"header", "rank 0: ok", "rank 1: stalled"};
+    QCOMPARE(api.buf->set_lines(api.host_ctx, bufId, 0, -1, rows, 3u), GRIDLOCK_OK);
+
+    uint32_t lineCount = 0u;
+    QCOMPARE(api.buf->get_line_count(api.host_ctx, bufId, &lineCount), GRIDLOCK_OK);
+    QCOMPARE(lineCount, 3u);
+
+    char tiny[4] = {};
+    size_t needed = 0u;
+    QCOMPARE(api.buf->get_lines(api.host_ctx, bufId, 1, 3, tiny, sizeof(tiny), &needed),
+             GRIDLOCK_ERR_BUFFER_TOO_SMALL);
+    QVERIFY(needed > sizeof(tiny));
+
+    QByteArray sliceBuf(static_cast<qsizetype>(needed + 1u), '\0');
     size_t written = 0u;
-    QCOMPARE(host.write_memory(host.host_ctx, 2, 8u, &expected, sizeof(expected), &written), GRIDLOCK_OK);
-    QCOMPARE(written, sizeof(expected));
+    QCOMPARE(api.buf->get_lines(api.host_ctx, bufId, 1, 3, sliceBuf.data(),
+                                static_cast<size_t>(sliceBuf.size()), &written),
+             GRIDLOCK_OK);
+    QCOMPARE(QString::fromUtf8(sliceBuf.constData()), QStringLiteral("rank 0: ok\nrank 1: stalled"));
 
-    const auto podRes = gridlock::plugin::readPod<SamplePodHeader>(&host, 2, 8u);
-    QVERIFY(podRes.has_value());
-    QCOMPARE(podRes->dataPtr, expected.dataPtr);
-    QCOMPARE(podRes->extentX, expected.extentX);
-    QCOMPARE(podRes->extentY, expected.extentY);
+    QCOMPARE(api.buf->set_cursor(api.host_ctx, bufId, 3u, 8u), GRIDLOCK_OK);
+    uint32_t curLine = 0u, curCol = 0u;
+    QCOMPARE(api.buf->get_cursor(api.host_ctx, bufId, &curLine, &curCol), GRIDLOCK_OK);
+    QCOMPARE(curLine, 3u);
+    QCOMPARE(curCol, 8u);
 
-    state.simulatedShortReadLimit = 4u;
-    const auto shortPod = gridlock::plugin::readPod<SamplePodHeader>(&host, 2, 8u);
-    QVERIFY(!shortPod.has_value());
-    QCOMPARE(shortPod.error(), GRIDLOCK_ERR_MEMORY_READ_FAILED);
-    state.simulatedShortReadLimit = 0u;
+    QCOMPARE(api.buf->set_selection(api.host_ctx, bufId, 2u, 0u, 2u, 6u), GRIDLOCK_OK);
+    uint32_t sl = 0u, sc = 0u, el = 0u, ec = 0u;
+    char selText[32] = {};
+    size_t selLen = 0u;
+    QCOMPARE(api.buf->get_selection(api.host_ctx, bufId, &sl, &sc, &el, &ec, selText, sizeof(selText), &selLen),
+             GRIDLOCK_OK);
+    QCOMPARE(QString::fromUtf8(selText), QStringLiteral("rank 0"));
 
-    {
-      auto bufRes = gridlock::plugin::allocHostBytes(&host, 128u);
-      QVERIFY(bufRes.has_value());
-      QCOMPARE(state.liveAllocs, 1);
-    }
-    QCOMPARE(state.liveAllocs, 0);
+    uint32_t nsId = 0u, extId = 0u;
+    QCOMPARE(api.buf->create_namespace(api.host_ctx, "mpi.signs", &nsId), GRIDLOCK_OK);
+    gridlock_extmark_desc_t ext{};
+    ext.struct_size = sizeof(ext);
+    ext.line = 3u;
+    ext.sign_text_utf8 = ">>";
+    ext.sign_hl_token_utf8 = "error";
+    ext.virt_text_utf8 = "DEADLOCK";
+    ext.virt_text_hl_token_utf8 = "error";
+    ext.line_hl_token_utf8 = "error";
+    QCOMPARE(api.buf->set_extmark(api.host_ctx, bufId, nsId, &ext, &extId), GRIDLOCK_OK);
+    QCOMPARE(bridge.bufferStore()->extmarksInRange(bufId, 1u, 3u).size(), 1);
 
-    int32_t ranks = 0, active = -1, bpId = -1;
-    QCOMPARE(host.get_rank_count(host.host_ctx, &ranks), GRIDLOCK_OK);
-    QCOMPARE(host.get_active_rank(host.host_ctx, &active), GRIDLOCK_OK);
-    QCOMPARE(ranks, 4);
-    QCOMPARE(active, 2);
-    QCOMPARE(host.set_breakpoint(host.host_ctx, "solver.cpp", 42, "iter > 5", &bpId), GRIDLOCK_OK);
-    QCOMPARE(bpId, 10);
-    QCOMPARE(host.remove_breakpoint(host.host_ctx, bpId), GRIDLOCK_OK);
-    QCOMPARE(host.emit_structured_event(host.host_ctx, "mesh.snapshot", "{\"nx\":128}"), GRIDLOCK_OK);
-    QCOMPARE(state.lastChannel, std::string("mesh.snapshot"));
-    QCOMPARE(state.lastJsonPayload, std::string("{\"nx\":128}"));
+    QCOMPARE(api.buf->clear_namespace(api.host_ctx, bufId, nsId), GRIDLOCK_OK);
+    QVERIFY(bridge.bufferStore()->extmarksInRange(bufId, 1u, 3u).isEmpty());
   }
 
-  void testExpandedDialogsMenusSurfacesThemeAndReports() {
-    MockHostState state;
-    const GridLockHostApi host = makeMockHostApi(&state);
+  void testKeymapTrieChordsModesAndVetoableAutocmdPriority() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 9u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.km_ac");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
 
-    // 1. Dialogs, promptInput (stack, dynamic retry, cancel, SIZE_MAX overflow), and toasts.
-    int32_t dlgRes = 0;
-    QCOMPARE(host.show_message_box(host.host_ctx, GRIDLOCK_DIALOG_QUESTION, GRIDLOCK_BUTTONS_YES_NO,
-                                   "Export Mesh", "Write VTK snapshot?", &dlgRes),
-             GRIDLOCK_OK);
-    QCOMPARE(dlgRes, GRIDLOCK_RESULT_YES);
-
-    const auto fastPrompt = gridlock::plugin::promptInput(&host, "Mesh Probe", "Field Expression:", "u_vel");
-    QVERIFY(fastPrompt.has_value());
-    QCOMPARE(*fastPrompt, std::string("solver_field"));
-
-    state.promptPayload = std::string(600u, 'q');
-    const auto longPrompt = gridlock::plugin::promptInput(&host, "Mesh Probe", "Long Expression:");
-    QVERIFY(longPrompt.has_value());
-    QCOMPARE(longPrompt->size(), std::size_t{600u});
-
-    state.promptCancelled = true;
-    const auto cancelledPrompt = gridlock::plugin::promptInput(&host, "Mesh Probe", "Cancel Test");
-    QVERIFY(!cancelledPrompt.has_value());
-    QCOMPARE(cancelledPrompt.error(), GRIDLOCK_ERR_CANCELLED);
-    state.promptCancelled = false;
-
-    state.promptCallCount = 0;
-    state.simulatedOversizedPromptLen = std::numeric_limits<size_t>::max();
-    const auto overflowPrompt = gridlock::plugin::promptInput(&host, "Mesh Probe", "Overflow Test");
-    QVERIFY(!overflowPrompt.has_value());
-    QCOMPARE(overflowPrompt.error(), GRIDLOCK_ERR_BUFFER_TOO_SMALL);
-    QCOMPARE(state.promptCallCount, 1);
-    state.simulatedOversizedPromptLen = 0u;
-
-    QCOMPARE(host.show_toast(host.host_ctx, GRIDLOCK_DIALOG_INFO, "Mesh Exported", "Saved step 4", 3000),
-             GRIDLOCK_OK);
-    QCOMPARE(state.lastToastTitle, std::string("Mesh Exported"));
-
-    // 2. Nested menus, clickable status-bar items, multi-surface context menus, editor navigation & annotations.
-    auto dummyCmd = +[](void*, const GridLockHostApi*, const GridLockCommandSpec*) -> GridLockStatus {
+    QStringList firedArgs;
+    auto cmdCb = +[](void* pctx, const char*, const char* args) -> GridLockStatus {
+      static_cast<QStringList*>(pctx)->append(QString::fromUtf8(args ? args : ""));
       return GRIDLOCK_OK;
     };
-    QCOMPARE(host.register_menu_action(host.host_ctx, "mesh.export", "Mesh Tools/Refinement/Export VTK",
-                                       "Ctrl+Shift+M", dummyCmd, nullptr),
-             GRIDLOCK_OK);
-    QCOMPARE(state.lastMenuPath, std::string("Mesh Tools/Refinement/Export VTK"));
+    gridlock_command_desc_t cmd{};
+    cmd.struct_size = sizeof(cmd);
+    cmd.command_id_utf8 = "mpi.inspect_ring";
+    cmd.title_utf8 = "MPI: Inspect Ring";
+    cmd.callback = cmdCb;
+    cmd.plugin_ctx = &firedArgs;
+    QCOMPARE(api.keymap->register_command(api.host_ctx, &cmd), GRIDLOCK_OK);
 
-    auto dummyStatusCb = +[](void*, const GridLockHostApi*, const char*) -> GridLockStatus {
-      return GRIDLOCK_OK;
+    gridlock_keymap_desc_t emacsKm{sizeof(gridlock_keymap_desc_t), GRIDLOCK_KEYMAP_MODE_GLOBAL,
+                                   "C-c m r", "mpi.inspect_ring", "from_emacs", "Emacs", 0u, true, false};
+    gridlock_keymap_desc_t vimKm{sizeof(gridlock_keymap_desc_t), GRIDLOCK_KEYMAP_MODE_NORMAL,
+                                 "<leader>mr", "mpi.inspect_ring", "from_vim", "Vim", 0u, true, false};
+    QCOMPARE(api.keymap->set_keymap(api.host_ctx, &emacsKm), GRIDLOCK_OK);
+    QCOMPARE(api.keymap->set_keymap(api.host_ctx, &vimKm), GRIDLOCK_OK);
+
+    // Partial prefix must wait (PendingPrefix) without firing prematurely.
+    auto* trie = bridge.keymapEngine();
+    QCOMPARE(trie->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("C-c")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::PendingPrefix);
+    QCOMPARE(trie->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("m")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::PendingPrefix);
+    QVERIFY(firedArgs.isEmpty());
+    const auto m1 = trie->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("r"));
+    QCOMPARE(m1.disposition, gridlock::core::plugins::KeyMatchDisposition::Matched);
+    QCOMPARE(firedArgs, QStringList{QStringLiteral("from_emacs")});
+
+    // <leader>mr must NOT match in Insert mode, and MUST match in Normal mode.
+    QCOMPARE(trie->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_INSERT, 0u, QStringLiteral("<Space>")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::NoMatch);
+    QCOMPARE(trie->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_NORMAL, 0u, QStringLiteral("<Space>")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::PendingPrefix);
+    QCOMPARE(trie->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_NORMAL, 0u, QStringLiteral("m")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::PendingPrefix);
+    QCOMPARE(trie->feedKeyNotation(GRIDLOCK_KEYMAP_MODE_NORMAL, 0u, QStringLiteral("r")).disposition,
+             gridlock::core::plugins::KeyMatchDisposition::Matched);
+    QCOMPARE(firedArgs, (QStringList{QStringLiteral("from_emacs"), QStringLiteral("from_vim")}));
+
+    // Ordered & vetoable BufWritePre hooks (priority 10 runs before 50 and sets *veto = true).
+    struct OrderState {
+      QVector<int> priorities;
+      bool p50SawVeto = false;
+    } ord;
+    gridlock_autocmd_desc_t h50{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, 50, "*.cpp", "g", false,
+                                +[](void* p, const gridlock_autocmd_event_t* ev) -> GridLockStatus {
+                                  auto* o = static_cast<OrderState*>(p);
+                                  o->priorities.append(50);
+                                  o->p50SawVeto = (ev->veto != nullptr && *ev->veto);
+                                  return GRIDLOCK_OK;
+                                }, &ord};
+    gridlock_autocmd_desc_t h10{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, 10, "*.cpp", "g", false,
+                                +[](void* p, const gridlock_autocmd_event_t* ev) -> GridLockStatus {
+                                  static_cast<OrderState*>(p)->priorities.append(10);
+                                  if (ev->veto) *ev->veto = true;
+                                  return GRIDLOCK_OK;
+                                }, &ord};
+    uint64_t id1 = 0u, id2 = 0u;
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &h50, &id1), GRIDLOCK_OK);
+    QCOMPARE(api.autocmd->subscribe(api.host_ctx, &h10, &id2), GRIDLOCK_OK);
+
+    const bool vetoed = bridge.autocmdDispatcher()->dispatchBufferEvent(
+        GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, 1u, QStringLiteral("/ws/solver.cpp"), 1u, 0u, true);
+    QVERIFY(vetoed);
+    QCOMPARE(ord.priorities, (QVector<int>{10, 50}));
+    QVERIFY(ord.p50SawVeto);
+
+    // Subsystem unload sweep purges all state owned by plugin 9.
+    bridge.notifyPluginUnloading(9u, ctx.pluginId);
+    QVERIFY(bridge.commandRegistry()->commands().isEmpty());
+    QVERIFY(!bridge.autocmdDispatcher()->dispatchBufferEvent(
+        GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, 1u, QStringLiteral("/ws/solver.cpp"), 1u, 0u, true));
+  }
+
+  void testCanvasPanelVectorHeatmapRgbaAndClick() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 14u;
+    ctx.pluginId = QStringLiteral("org.test.canvas_abi");
+    ctx.workspaceTrusted = true;
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    QVERIFY(api.ui != nullptr);
+    QVERIFY2(api.ui->canvas_submit_commands != nullptr, "canvas_submit_commands must be populated");
+    QVERIFY2(api.ui->canvas_blit_scalar_grid != nullptr, "canvas_blit_scalar_grid must be populated");
+    QVERIFY2(api.ui->canvas_blit_rgba != nullptr, "canvas_blit_rgba must be populated");
+    QVERIFY2(api.ui->canvas_set_click_handler != nullptr, "canvas_set_click_handler must be populated");
+
+    gridlock_panel_desc_t desc{};
+    desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+    desc.panel_key_utf8 = "abi.canvas";
+    desc.title_utf8 = "ABI Canvas";
+    desc.kind = GRIDLOCK_PANEL_CANVAS;
+    desc.dock_area = GRIDLOCK_PANEL_DOCK_POPUP;
+    gridlock_panel_id_t pid = GRIDLOCK_INVALID_PANEL_ID;
+    QCOMPARE(api.ui->create_panel(api.host_ctx, &desc, &pid), GRIDLOCK_OK);
+    QVERIFY(pid != GRIDLOCK_INVALID_PANEL_ID);
+
+    gridlock_point_f_t pts[4]{{0.f, 0.f}, {1.f, 2.f}, {2.f, 1.f}, {3.f, 3.f}};
+    gridlock_draw_cmd_t cmds[2]{};
+    cmds[0].struct_size = static_cast<uint32_t>(sizeof(gridlock_draw_cmd_t));
+    cmds[0].op = GRIDLOCK_DRAW_CLEAR;
+    cmds[0].rgba_fill = 0x101216FFu;
+    cmds[1].struct_size = static_cast<uint32_t>(sizeof(gridlock_draw_cmd_t));
+    cmds[1].op = GRIDLOCK_DRAW_POLYLINE;
+    cmds[1].rgba_stroke = 0x38BDF8FFu;
+    cmds[1].stroke_width = 2.0f;
+    cmds[1].points = pts;
+    cmds[1].point_count = 4u;
+    QCOMPARE(api.ui->canvas_submit_commands(api.host_ctx, pid, cmds, 2u), GRIDLOCK_OK);
+
+    const float grid[4] = {0.0f, 0.33f, 0.66f, 1.0f};
+    QCOMPARE(api.ui->canvas_blit_scalar_grid(api.host_ctx, pid, grid, 2u, 2u, 0.0f, 1.0f, GRIDLOCK_CMAP_VIRIDIS),
+             GRIDLOCK_OK);
+
+    const uint8_t rgba[16] = {
+        255, 0, 0, 255,   0, 255, 0, 255,
+        0, 0, 255, 255,   255, 255, 0, 255};
+    QCOMPARE(api.ui->canvas_blit_rgba(api.host_ctx, pid, rgba, 2u, 2u), GRIDLOCK_OK);
+
+    int clicks = 0;
+    auto cb = +[](void* ud, gridlock_panel_id_t, float, float, int32_t, int32_t, int32_t) noexcept {
+      ++(*static_cast<int*>(ud));
     };
-    QCOMPARE(host.set_status_item(host.host_ctx, "mesh.status", "AMR: L3", "Refinement Level 3",
-                                  "accent", dummyStatusCb, nullptr),
-             GRIDLOCK_OK);
-    QCOMPARE(state.lastStatusText, std::string("AMR: L3"));
-    QCOMPARE(host.remove_status_item(host.host_ctx, "mesh.status"), GRIDLOCK_OK);
-    QVERIFY(state.lastStatusItemId.empty());
+    QCOMPARE(api.ui->canvas_set_click_handler(api.host_ctx, pid, cb, &clicks), GRIDLOCK_OK);
 
-    auto dummySurfaceCb = +[](void*, const GridLockHostApi*, const GridLockSurfaceContext* ctx) -> GridLockStatus {
-      return (ctx != nullptr && ctx->surface == GRIDLOCK_SURFACE_CALL_STACK) ? GRIDLOCK_OK
-                                                                             : GRIDLOCK_ERR_INVALID_ARG;
-    };
-    QCOMPARE(host.register_context_action(host.host_ctx, GRIDLOCK_SURFACE_CALL_STACK, "mesh.frame_inspect",
-                                          "Inspect Frame Domain", "solve.*", dummySurfaceCb, nullptr),
-             GRIDLOCK_OK);
-    GridLockSurfaceContext surfCtx{static_cast<uint32_t>(sizeof(GridLockSurfaceContext)),
-                                   GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
-                                   GRIDLOCK_SURFACE_CALL_STACK, 1, 2, 95, 4, -1, 0x401280ULL,
-                                   "solveStep", nullptr, nullptr, nullptr};
-    QCOMPARE(state.surfaceCb(nullptr, &host, &surfCtx), GRIDLOCK_OK);
-
-    QCOMPARE(host.navigate_to_location(host.host_ctx, "src/solver.cpp", 128, 12), GRIDLOCK_OK);
-    QCOMPARE(state.lastNavLine, 128);
-    QCOMPARE(state.lastNavCol, 12);
-    QCOMPARE(host.set_editor_annotation(host.host_ctx, "mesh.ann.1", "src/solver.cpp", 128,
-                                        "L2 Norm: 1.4e-6", "Converged", "warning"),
-             GRIDLOCK_OK);
-    QCOMPARE(state.lastAnnotationId, std::string("mesh.ann.1"));
-    QCOMPARE(host.clear_editor_annotations(host.host_ctx, "mesh.ann."), GRIDLOCK_OK);
-    QCOMPARE(state.lastClearedPrefix, std::string("mesh.ann."));
-
-    // 3. Theme token query & declarative report views.
-    const auto themeRes = gridlock::plugin::getThemeInfo(&host);
-    QVERIFY(themeRes.has_value());
-    QCOMPARE(themeRes->is_dark, 1);
-    QCOMPARE(std::string(themeRes->theme_id_utf8), std::string("midnight_slate"));
-    QCOMPARE(std::string(themeRes->accent_hex), std::string("#38bdf8"));
-
-    QCOMPARE(host.publish_report_view(host.host_ctx, "mesh.report", "AMR Residual Summary",
-                                      GRIDLOCK_REPORT_KEY_VALUE_TABLE, "{\"cells\":4096}"),
-             GRIDLOCK_OK);
-    QCOMPARE(state.lastReportFormat, GRIDLOCK_REPORT_KEY_VALUE_TABLE);
-    QCOMPARE(host.close_report_view(host.host_ctx, "mesh.report"), GRIDLOCK_OK);
-    QVERIFY(state.lastReportPanelId.empty());
-
-    const auto typeInfo = gridlock::plugin::queryTypeInfo(&host, 0, "domain");
-    QVERIFY(typeInfo.has_value());
-    QCOMPARE(typeInfo->byte_size, uint64_t{24u});
-    QCOMPARE(typeInfo->is_pointer, 0);
-    QCOMPARE(typeInfo->is_contiguous_container, 1);
-    QCOMPARE(std::string(typeInfo->type_name_utf8), std::string("std::vector<double>"));
-
-    const auto rangeRes = gridlock::plugin::resolveContiguousRange(&host, 0, "domain");
-    QVERIFY(rangeRes.has_value());
-    QCOMPARE(rangeRes->data_address, uint64_t{0x7ffd1000ULL});
-    QCOMPARE(rangeRes->element_count, uint64_t{64u});
-    QCOMPARE(rangeRes->element_size, uint64_t{8u});
-    QCOMPARE(std::string(rangeRes->element_type_utf8), std::string("double"));
-    QCOMPARE(std::string(rangeRes->container_type_utf8), std::string("std::vector<double>"));
-    QCOMPARE(gridlock::plugin::resolveContiguousRange(&host, 99, "domain").error(), GRIDLOCK_ERR_INVALID_RANK);
+    bridge.notifyPluginUnloading(14u, ctx.pluginId);
+    QVERIFY(!bridge.uiRegistry()->panelInfo(pid).has_value());
   }
 };
 

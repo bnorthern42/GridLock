@@ -20,6 +20,7 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 
 namespace gridlock::ui {
@@ -426,7 +427,14 @@ void SourceCodeView::paintEvent(QPaintEvent* event) {
     }
     const bool drawGhostVars = !m_inlineVarValues.isEmpty() && gridlock::core::ConfigManager::instance().inlineVariableValuesEnabled();
     const bool drawFoldEllipsis = !m_foldedStartLines.isEmpty();
-    if (!drawGhostVars && m_pluginAnnotations.isEmpty() && !drawFoldEllipsis) return;
+    QVector<core::plugins::ExtmarkRecord> visExtmarks;
+    if (m_pluginBridge && m_bufferId != 0u) {
+        const QTextBlock fb = firstVisibleBlock();
+        const int startLn = fb.isValid() ? (fb.blockNumber() + 1) : 1;
+        visExtmarks = m_pluginBridge->bufferStore()->extmarksInRange(
+            m_bufferId, static_cast<uint32_t>(startLn), static_cast<uint32_t>(std::max(startLn, blockCount())));
+    }
+    if (!drawGhostVars && m_pluginAnnotations.isEmpty() && !drawFoldEllipsis && visExtmarks.isEmpty()) return;
     QPainter painter(viewport()); painter.setRenderHint(QPainter::Antialiasing, true);
     const auto themePal = gridlock::core::ThemeManager::activePalette();
     QFont ghostFont = font(); ghostFont.setItalic(true);
@@ -478,6 +486,25 @@ void SourceCodeView::paintEvent(QPaintEvent* event) {
                     curX += QFontMetrics(ghostFont).horizontalAdvance(elided) + 12;
                 }
             }
+            for (const auto& ext : visExtmarks) {
+                if (static_cast<int>(ext.line) != lineOneBased || ext.virtText.isEmpty() || curX >= viewport()->width() - 24) continue;
+                const QString tok = ext.virtTextHlToken.trimmed().toLower();
+                const QColor vc = (tok == QStringLiteral("error")) ? QColor(themePal.errorHex)
+                                  : (tok == QStringLiteral("warning") || tok == QStringLiteral("warn")) ? QColor(themePal.warningHex)
+                                  : (tok == QStringLiteral("success") || tok == QStringLiteral("ok")) ? QColor(themePal.successHex)
+                                  : (tok == QStringLiteral("info")) ? QColor(themePal.infoHex)
+                                  : (tok == QStringLiteral("muted") || tok == QStringLiteral("comment")) ? QColor(themePal.mutedTextHex)
+                                  : (!ext.virtTextHlToken.isEmpty() && QColor::isValidColorName(ext.virtTextHlToken))
+                                        ? QColor(ext.virtTextHlToken)
+                                        : QColor(themePal.accentHex);
+                painter.setFont(ghostFont);
+                QColor dc = vc; dc.setAlpha(215);
+                painter.setPen(dc); painter.setBrush(Qt::NoBrush);
+                const QString elided = QFontMetrics(ghostFont).elidedText(ext.virtText, Qt::ElideRight, viewport()->width() - curX - 6);
+                painter.drawText(QRect(curX, qRound(geom.top()), viewport()->width() - curX - 6, qRound(geom.height())),
+                                 Qt::AlignLeft | Qt::AlignVCenter, elided);
+                curX += QFontMetrics(ghostFont).horizontalAdvance(elided) + 12;
+            }
         }
         block = block.next();
     }
@@ -513,6 +540,15 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
 bool SourceCodeView::saveToFile(const QString& filePath) {
     const QString target = filePath.isEmpty() ? m_currentFilePath : filePath;
     if (target.isEmpty()) return false;
+    const QTextCursor cur = textCursor();
+    const auto curLine = static_cast<uint32_t>(cur.blockNumber() + 1);
+    const auto curCol = static_cast<uint32_t>(cur.positionInBlock());
+    if (m_pluginBridge != nullptr) {
+        if (m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(
+                GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, m_bufferId, target, curLine, curCol, true)) {
+            return false;
+        }
+    }
     core::utils::SafeFileWriteOptions opts;
     opts.sourceHadInvalidUtf8 = property("hasInvalidUtf8").toBool();
     opts.allowLossyUtf8Overwrite = property("allowLossyUtf8Save").toBool();
@@ -522,6 +558,10 @@ bool SourceCodeView::saveToFile(const QString& filePath) {
     setProperty("hasInvalidUtf8", false);
     document()->setModified(false);
     refreshGitDiffGutter();
+    if (m_pluginBridge != nullptr) {
+        (void)m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(
+            GRIDLOCK_AUTOCMD_BUF_WRITE_POST, m_bufferId, target, curLine, curCol, false);
+    }
     return true;
 }
 
@@ -609,6 +649,25 @@ bool SourceCodeView::renameSymbolAtCursor(const QString& newName) {
     setPlainText(updated); document()->setModified(true); return true;
 }
 
+bool SourceCodeView::event(QEvent* event) {
+    if (event && event->type() == QEvent::ShortcutOverride && m_pluginBridge != nullptr) {
+        auto* ke = static_cast<QKeyEvent*>(event);
+        if (m_pluginBridge->keymapEngine()->wouldInterceptKeyEvent(m_editorMode, m_bufferId, ke)) {
+            event->accept();
+            return true;
+        }
+        if (m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL) {
+            const Qt::KeyboardModifiers nm =
+                ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+            if (nm == Qt::NoModifier && !ke->text().isEmpty() && ke->text().at(0).isPrint()) {
+                event->accept();
+                return true;
+            }
+        }
+    }
+    return QPlainTextEdit::event(event);
+}
+
 void SourceCodeView::keyPressEvent(QKeyEvent* event) {
     if (!event) return;
     if (event->key() == Qt::Key_F12 && !(event->modifiers() & Qt::ShiftModifier)) { triggerGoToDefinition(); event->accept(); return; }
@@ -617,6 +676,26 @@ void SourceCodeView::keyPressEvent(QKeyEvent* event) {
         if (event->key() == Qt::Key_Up) { m_completionPopup->selectPrevious(); event->accept(); return; }
         if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Tab) && m_completionPopup->selectCurrent()) { event->accept(); return; }
         if (event->key() == Qt::Key_Escape) { m_completionPopup->hide(); event->accept(); return; }
+    }
+    if (m_pluginBridge != nullptr) {
+        const auto kmRes = m_pluginBridge->keymapEngine()->feedKeyEvent(m_editorMode, m_bufferId, event);
+        if (kmRes.disposition == core::plugins::KeyMatchDisposition::PendingPrefix ||
+            kmRes.disposition == core::plugins::KeyMatchDisposition::Matched) {
+            event->accept();
+            return;
+        }
+        if (m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL) {
+            const Qt::KeyboardModifiers nm = event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+            if (nm == Qt::NoModifier && event->text() == QStringLiteral("i")) {
+                setEditorMode(GRIDLOCK_KEYMAP_MODE_INSERT);
+                event->accept();
+                return;
+            }
+            if (nm == Qt::NoModifier && !event->text().isEmpty() && event->text().at(0).isPrint()) {
+                event->accept();
+                return;
+            }
+        }
     }
     if ((event->modifiers() & Qt::ControlModifier) && (event->modifiers() & Qt::ShiftModifier)) {
         if (event->key() == Qt::Key_BracketLeft || event->key() == Qt::Key_BraceLeft) {

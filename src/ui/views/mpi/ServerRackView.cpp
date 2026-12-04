@@ -98,9 +98,11 @@ public:
         painter->setBrush(Qt::NoBrush);
         painter->drawPath(path);
 
-        // Map execution state to LED status and pill badge color
-        const QColor ledColor = ServerRackView::badgeColorForState(status);
-        const QString badgeText = ServerRackView::badgeTextForState(status);
+        // Map execution state or plugin rank-badge override to LED status and pill badge color
+        const QColor ledColor = m_view ? m_view->effectiveBadgeColorForRank(rankId)
+                                       : ServerRackView::badgeColorForState(status);
+        const QString badgeText = m_view ? m_view->effectiveBadgeTextForRank(rankId)
+                                         : ServerRackView::badgeTextForState(status);
 
         // Compute dynamic pill width so longer states like FINALIZING never clip.
         QFont badgeFont = gridlock::core::ThemeManager::uiFont();
@@ -431,6 +433,46 @@ QColor ServerRackView::badgeColorForState(const QString& state) {
         return QColor(QStringLiteral("#f44747"));
     if (s == QStringLiteral("exited")) return QColor(QStringLiteral("#64748b"));
     return QColor(QStringLiteral("#7f8c8d"));
+}
+
+void ServerRackView::setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) {
+    if (m_rankBadgesConn) QObject::disconnect(m_rankBadgesConn);
+    m_pluginBridge = bridge;
+    if (m_pluginBridge && m_pluginBridge->debuggerRegistry()) {
+        m_rankBadgesConn = connect(
+            m_pluginBridge->debuggerRegistry(),
+            &gridlock::core::plugins::DebuggerExtensionRegistry::rankBadgesChanged,
+            this, [this]() {
+                if (viewport()) viewport()->update();
+                update();
+            });
+    }
+    if (viewport()) viewport()->update();
+    update();
+}
+
+QString ServerRackView::effectiveBadgeTextForRank(int rankId) const {
+    if (m_pluginBridge && m_pluginBridge->debuggerRegistry()) {
+        if (const auto ov = m_pluginBridge->debuggerRegistry()->rankBadgeForRank(rankId); ov.has_value()) {
+            return ov->badgeText;
+        }
+    }
+    return badgeTextForState(rankStateForRank(rankId));
+}
+
+QColor ServerRackView::effectiveBadgeColorForRank(int rankId) const {
+    if (m_pluginBridge && m_pluginBridge->debuggerRegistry()) {
+        if (const auto ov = m_pluginBridge->debuggerRegistry()->rankBadgeForRank(rankId); ov.has_value()) {
+            const auto pal = gridlock::core::ThemeManager::activePalette();
+            switch (ov->severity) {
+                case GRIDLOCK_BADGE_ERROR: return QColor(pal.errorHex);
+                case GRIDLOCK_BADGE_WARNING: return QColor(pal.warningHex);
+                case GRIDLOCK_BADGE_SUCCESS: return QColor(pal.successHex);
+                default: return QColor(pal.infoHex);
+            }
+        }
+    }
+    return badgeColorForState(rankStateForRank(rankId));
 }
 
 bool ServerRackView::stateMatchesFilter(const QString& state, const QString& filter) {

@@ -1,6 +1,6 @@
 # Quickstart and Workflows
 
-This guide covers the four main debugging workflows in GridLock (`v0.12.0`):
+This guide covers the five main workflows in GridLock (`v0.13.0`): local MPI debugging (with side-by-side Source + Assembly in `DEBUG` perspective), attaching to live `/proc` jobs, cross-architecture remote debugging (`gdbserver` / `qemu-user`), importing `#SBATCH` scripts, and live Lua/C99 plugin prototyping in the Plugin Playground.
 1. Launching a local multi-rank MPI program or standalone ELF64 binary.
 2. Attaching to a running Linux process or live `mpirun` / SLURM MPI job (`Ctrl+Alt+P`).
 3. Connecting to `qemu-user -g` cross-architecture stubs and `gdbserver` instances (`target remote` / `extended-remote`).
@@ -175,3 +175,19 @@ Open **`Edit -> Preferences`** (`Ctrl+,`) to configure MPI hostfiles, environmen
 
 > [!NOTE]
 > **Slurm Auto-Discovery vs. `remote.toml`**: Standard Slurm submissions via **`File -> Submit Slurm Job...`** launch directly through `sbatch` / `srun` and automatically discover compute-node rank endpoints via `squeue` and `scontrol` without needing `remote.toml`. Only if site-specific compute-node firewalls, SSH tunnel restrictions, or custom `srun` / `pmix` policies block direct attachment do you need to launch `gdbserver --multi` inside an allocation and attach manually through **`Attach -> Remote Target`** with a [`remote.toml`](../examples/remote.toml) preset (e.g., over `ssh -L 1234:compute01:1234 login.cluster.edu`).
+
+---
+
+## 5. Live Plugin & 2D Canvas Prototyping (`--config-dir` & `PLAYGROUND`)
+
+Prototype Lua (`gl.*`) and C99 (`v2.0` ABI) extensions without modifying your personal `~/.config/gridlock`:
+
+1. Configure and build GridLock with `-Dlua=auto -Dplugin_playground=true`:
+   ```bash
+   meson setup builddir -Dlua=auto -Dplugin_playground=true
+   ninja -C builddir
+   ./builddir/gridlock --config-dir /tmp/gl-sandbox
+   ```
+2. Open the **`PLAYGROUND`** tab in the left sidebar (`FILES | SYMBOLS | STRINGS | PLAYGROUND`) and pick a starter template or **`Blank Scratchpad (Lua)`** / **`Blank Plugin (C99)`**.
+3. Press **`Ctrl+Shift+R`** (or click **`Run / Reload`**) to execute immediately, open floating `Qt::Tool` 2D canvas popups (`gl.ui.create_canvas`), and inspect live GDB/MI data (`gl.dbg.read_register`, `gl.dbg.read_memory`).
+4. Press **`Ctrl+S`** (or **`Save File...`**) to export your script to disk, or click **`Unload`** to tear down all playground panels, timers, and keymaps cleanly. See the [Plugin API Hub](plugins/README.md) for full C99, C++23, and Lua references.

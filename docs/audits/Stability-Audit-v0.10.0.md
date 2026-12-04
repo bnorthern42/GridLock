@@ -136,7 +136,7 @@ Live line-count inventory across `src/`, `include/`, and `tests/` (`agent.md` ce
 ### 3.4 C ABI Plugin Surface (`include/gridlock/plugin_api.h` & `src/core/plugins/`)
 
 - [x] **Guard all host-to-plugin ABI calls with `try/catch` boundaries** (Completed in `0a878d3`):
-  - Wrapped `gridlock_plugin_init_v1`, `on_session_start`, `on_rank_stopped`, `on_session_end`, `on_theme_changed`, and `shutdown` invocations in `src/core/plugins/PluginManager.cpp` with `try { ... } catch (const std::exception& e) ... catch (...)` boundaries so exceptions from third-party C++ plugins never propagate across `extern "C"` frames.
+  - Wrapped the plugin init entry point, `on_session_start`, `on_rank_stopped`, `on_session_end`, `on_theme_changed`, and `shutdown` invocations in `src/core/plugins/PluginManager.cpp` with `try { ... } catch (const std::exception& e) ... catch (...)` boundaries so exceptions from third-party C++ plugins never propagate across `extern "C"` frames.
 - [x] **Tighten `GridLockPluginDescriptor` validation** (Completed in `0a878d3`):
   - `src/core/plugins/PluginManager.cpp` enforces `sizeof(GridLockPluginDescriptor) <= desc.struct_size <= kMaxSupportedPluginDescriptorSize` (`+256` bytes) and `desc.reserved_flags == 0`, rejecting malformed descriptors cleanly and unloading the shared library.
 - [x] **Guarantee per-plugin `alloc_bytes` reclamation on failed init and unload** (Completed in `0a878d3`):

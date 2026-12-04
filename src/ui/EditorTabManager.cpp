@@ -630,7 +630,7 @@ int EditorTabManager::saveAllModifiedTabs() {
     for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
         if (!tabs) continue;
         for (int i = 0; i < tabs->count(); ++i) {
-            if (isPaneTabModified(tabs, i) && savePaneTab(tabs, i)) {
+            if (isPaneTabModified(tabs, i) && !isVirtualOrPlaygroundTab(tabs->widget(i)) && savePaneTab(tabs, i)) {
                 ++savedCount;
             }
         }

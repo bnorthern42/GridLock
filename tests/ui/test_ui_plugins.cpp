@@ -1,61 +1,54 @@
 /**
  * @file test_ui_plugins.cpp
- * @brief UI integration tests for Preferences -> Plugins, nested menus, status items, 5 context surfaces, annotations, themes, and report dock.
+ * @brief Live UI integration tests for GridLock v2.0 C99 plugins: virtual buffers (`gridlock://...`),
+ *        extmarks, Emacs/Vim chorded keymap tries, CommandPaletteDialog commands, vetoable `BufWritePre`
+ *        autocmds, Preferences -> Plugins lifecycle, and ABI/exception firewall isolation.
  */
 
 #include "test_ui.hpp"
 
-#include <memory>
-
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
-#include <QCheckBox>
-#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
-#include <QMetaObject>
-#include <QPlainTextEdit>
-#include <QPoint>
 #include <QPointer>
 #include <QProcess>
 #include <QPushButton>
-#include <QScrollBar>
 #include <QSignalSpy>
-#include <QStatusBar>
 #include <QTabWidget>
+#include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
-#include <QTextBlock>
-#include <QTextBrowser>
-#include <QTextCursor>
 #include <QTimer>
 #include <QToolButton>
-#include <QTreeView>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
+#include "../../src/core/plugins/PluginHostBridge.hpp"
 #include "../../src/core/plugins/PluginInstaller.hpp"
-#include "../../src/core/plugins/PluginManager.hpp"
-#include "../../src/core/plugins/PluginManifest.hpp"
+#include "../../src/core/plugins/loader/PluginManager.hpp"
+#include "../../src/core/plugins/loader/PluginManifestParser.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
-#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/dialogs/preferences/PluginSettingsPage.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
-#include "../../src/ui/docks/CallStackDockWidget.hpp"
-#include "../../src/ui/docks/PluginReportDockWidget.hpp"
+#include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "../../src/ui/docks/BuildDiagnosticsDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
-#include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
+#include "../../src/ui/views/mpi/ServerRackView.hpp"
 
 void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QTemporaryDir plugCfgDir;
@@ -92,11 +85,10 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   const QString wsPlugDir = plugWsDir.path() + QStringLiteral("/.gridlock/plugins");
   QVERIFY(QDir().mkpath(globalPlugDir) && QDir().mkpath(wsPlugDir));
   QVERIFY(QFile::copy(QStringLiteral(GRIDLOCK_TEST_DUMMY_PLUGIN_SO),
-                      QDir(globalPlugDir).filePath(QStringLiteral("01_dummy.so"))));
+                      QDir(globalPlugDir).filePath(QStringLiteral("01_dummy_v2.so"))));
   QVERIFY(QFile::copy(QStringLiteral(GRIDLOCK_TEST_BAD_ABI_PLUGIN_SO),
-                      QDir(globalPlugDir).filePath(QStringLiteral("02_bad_abi.so"))));
+                      QDir(globalPlugDir).filePath(QStringLiteral("02_bad_v1.so"))));
 
-  // Create a distinct untrusted workspace binary by appending 1 trailing zero byte so its SHA-256 differs.
   const QString wsUntrustedPath = QDir(wsPlugDir).filePath(QStringLiteral("03_ws_probe.so"));
   QVERIFY(QFile::copy(QStringLiteral(GRIDLOCK_TEST_DUMMY_PLUGIN_SO), wsUntrustedPath));
   {
@@ -106,553 +98,344 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   }
 
   QVERIFY(mw.pluginManager() != nullptr);
+  auto* bridge = mw.pluginManager()->hostBridge();
+  QStringList pluginLogs;
+  QObject::connect(bridge, &gridlock::core::plugins::PluginHostBridge::pluginLogReceived, &mw,
+                   [&](const QString&, int, const QString& msg) { pluginLogs.append(msg); });
+
   QCOMPARE(mw.pluginManager()->discoverAndLoad(), 1);
+  QApplication::processEvents();
   mw.rebuildToolsPluginsMenu();
-  auto* toolsPlugMenu = mw.findChild<QMenu*>(QStringLiteral("menuToolsPlugins"));
-  QVERIFY(toolsPlugMenu != nullptr && mw.findChild<QAction*>(QStringLiteral("pluginCmd_dummy.ping_ranks")) != nullptr);
 
-  // Verify nested "/"-delimited submenus under Tools -> Plugins ("Mesh Tools/Refinement/Export VTK").
-  auto* meshSubMenu = mw.findChild<QMenu*>(QStringLiteral("pluginSubMenu_Mesh Tools"));
-  auto* refineSubMenu = mw.findChild<QMenu*>(QStringLiteral("pluginSubMenu_Mesh Tools/Refinement"));
-  auto* exportMenuAct = mw.findChild<QAction*>(QStringLiteral("pluginMenuAct_dummy.export_vtk"));
-  QVERIFY(meshSubMenu != nullptr && refineSubMenu != nullptr && exportMenuAct != nullptr);
-  QCOMPARE(exportMenuAct->text(), QStringLiteral("Export VTK"));
+  // 1. Virtual buffer `gridlock://mpi-status` materialized in EditorTabManager with extmarks rendered.
+  auto* tabMgr = mw.editorTabManager();
+  QVERIFY(tabMgr != nullptr);
+  const uint64_t vbufId = bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://mpi-status"));
+  QVERIFY(vbufId != GRIDLOCK_INVALID_BUF_ID);
+  gridlock::ui::SourceCodeView* vbufView = tabMgr->viewForBufferId(vbufId);
+  QVERIFY2(vbufView != nullptr, "Virtual buffer gridlock://mpi-status must open in EditorTabManager");
+  QVERIFY(vbufView->isReadOnly());
+  QVERIFY(vbufView->toPlainText().contains(QStringLiteral("Rank 0 -> Rank 1: 0 pending Isend")));
+  const auto exts = vbufView->extmarksInLineRange(1, 3);
+  QCOMPARE(exts.size(), 1);
+  QCOMPARE(exts.first().signText, QStringLiteral("R0"));
+  QCOMPARE(exts.first().virtText, QStringLiteral("[0.12 ms latency]"));
+  QVERIFY(!vbufView->grab().isNull());
 
-  // 1. Open Preferences -> Plugins and verify 7-column table, untrusted workspace button, and Cancel staging.
-  gridlock::ui::PreferencesDialog pd(&mw);
-  pd.show();
-  QApplication::processEvents();
-  QTreeWidgetItem* plugNode = nullptr;
-  for (int i = 0; i < pd.categoryTree()->topLevelItemCount(); ++i) {
-    if (pd.categoryTree()->topLevelItem(i)->text(0) == QStringLiteral("Plugins")) {
-      plugNode = pd.categoryTree()->topLevelItem(i);
+  // 2. CommandPaletteDialog surfaces registered v2.0 command `mpi.inspect_ring` with keymap shortcut hint.
+  {
+    gridlock::ui::CommandPaletteDialog palette(&mw);
+    palette.populateFromMainWindow(&mw);
+    auto* searchEdit = palette.findChild<QLineEdit*>();
+    auto* resultsList = palette.findChild<QListWidget*>();
+    QVERIFY(searchEdit != nullptr && resultsList != nullptr);
+    searchEdit->setText(QStringLiteral("mpi.inspect_ring"));
+    QApplication::processEvents();
+    bool foundCmd = false;
+    for (int i = 0; i < resultsList->count(); ++i) {
+      if (resultsList->item(i)->text().contains(QStringLiteral("mpi.inspect_ring"))) {
+        foundCmd = true;
+        break;
+      }
     }
+    QVERIFY2(foundCmd, "CommandPaletteDialog must surface registered v2.0 plugin command mpi.inspect_ring");
   }
-  QVERIFY(plugNode != nullptr && pd.pluginPage() != nullptr);
-  pd.categoryTree()->setCurrentItem(plugNode);
-  QApplication::processEvents();
+  QVERIFY(mw.findChild<QAction*>(QStringLiteral("pluginCmd_mpi.inspect_ring")) != nullptr);
 
-  auto* page = pd.pluginPage();
-  QVERIFY(page->tabWidget() != nullptr && page->tabWidget()->count() == 2);
-  QCOMPARE(page->tabWidget()->tabText(0), QStringLiteral("Installed"));
-  QCOMPARE(page->tabWidget()->tabText(1), QStringLiteral("Install from Git"));
-
-  QTableWidget* tbl = page->pluginTable();
-  QVERIFY(tbl != nullptr && tbl->rowCount() == 3 && tbl->columnCount() == 8);
-  QVERIFY(page->updateAllButton() != nullptr && !page->updateAllButton()->isEnabled());
-  QCOMPARE(page->updateAllButton()->text(), QStringLiteral("Update All"));
-  QCOMPARE(tbl->item(0, 3)->text(), QStringLiteral("1.0.0"));
-  QVERIFY(tbl->item(0, 2)->toolTip().contains(QStringLiteral("SHA-256:")));
-  auto* localUpdBtn = pd.findChild<QPushButton*>(QStringLiteral("pluginUpdateBtn_org.gridlock.test_dummy"));
-  QVERIFY(localUpdBtn != nullptr && !localUpdBtn->isEnabled());
-  QCOMPARE(localUpdBtn->toolTip(), QStringLiteral("Local binary (no Git source)"));
-  QVERIFY(tbl->item(0, 4)->text().contains(QStringLiteral("v1.0")));
-  QCOMPARE(tbl->item(0, 5)->text(), QStringLiteral("Loaded"));
-  QVERIFY(tbl->item(1, 5)->text().startsWith(QStringLiteral("ABI Rejected:")));
-  QVERIFY(tbl->item(2, 5)->text().contains(QStringLiteral("Untrusted")));
-  auto* trustBtn = pd.findChild<QPushButton*>(QStringLiteral("pluginTrustBtn_03_ws_probe"));
-  QVERIFY(trustBtn != nullptr && trustBtn->text().startsWith(QStringLiteral("Trust & Approve")));
-
-  auto* globalChk = pd.findChild<QCheckBox*>(QStringLiteral("pluginGlobalCheck_org.gridlock.test_dummy"));
-  auto* wsChk = pd.findChild<QCheckBox*>(QStringLiteral("pluginWorkspaceCheck_org.gridlock.test_dummy"));
-  QVERIFY(globalChk != nullptr && wsChk != nullptr && globalChk->isChecked() && wsChk->isChecked());
-  globalChk->setChecked(false);
-  wsChk->setChecked(false);
-  trustBtn->click();
-  QApplication::processEvents();
-  QVERIFY(cfg.isPluginGloballyEnabled(QStringLiteral("org.gridlock.test_dummy")));
-  QVERIFY(cfg.isPluginWorkspaceEnabled(QStringLiteral("org.gridlock.test_dummy")));
-  QVERIFY(tbl->item(0, 5)->text().contains(QStringLiteral("Staged")));
-  pd.reject();
-  QVERIFY(cfg.isPluginGloballyEnabled(QStringLiteral("org.gridlock.test_dummy")));
-  QVERIFY(cfg.isPluginWorkspaceEnabled(QStringLiteral("org.gridlock.test_dummy")));
-
-  // 2. Reopen Preferences -> Plugins, stage Workspace disable, click Apply, and verify Restart banners + GitHub tab.
-  gridlock::ui::PreferencesDialog pd2(&mw);
-  pd2.show();
-  for (int i = 0; i < pd2.categoryTree()->topLevelItemCount(); ++i) {
-    if (pd2.categoryTree()->topLevelItem(i)->text(0) == QStringLiteral("Plugins")) {
-      pd2.categoryTree()->setCurrentItem(pd2.categoryTree()->topLevelItem(i));
-    }
+  // 3. Live SourceCodeView keyPressEvent: Emacs `C-c m r` in Insert mode & Vim `<leader>mr` in Normal mode,
+  //    plus vetoable `BufWritePre` cancelling `saveToFile()` on `*veto_me*`!
+  const QString vetoPath = plugWsDir.filePath(QStringLiteral("veto_me.cpp"));
+  const QString allowPath = plugWsDir.filePath(QStringLiteral("allowed.cpp"));
+  {
+    QFile vf(vetoPath);
+    QVERIFY(vf.open(QIODevice::WriteOnly | QIODevice::Text));
+    vf.write("int original = 1;\n");
   }
-  QApplication::processEvents();
-  auto* wsChk2 = pd2.findChild<QCheckBox*>(QStringLiteral("pluginWorkspaceCheck_org.gridlock.test_dummy"));
-  QVERIFY(wsChk2 != nullptr && wsChk2->isChecked());
-  wsChk2->setChecked(false);
-  QVERIFY(QMetaObject::invokeMethod(&pd2, "apply"));
-  QApplication::processEvents();
-  QVERIFY(!cfg.isPluginWorkspaceEnabled(QStringLiteral("org.gridlock.test_dummy")));
-  QVERIFY(cfg.isPluginGloballyEnabled(QStringLiteral("org.gridlock.test_dummy")));
-  QVERIFY(!pd2.pluginPage()->restartBanner()->isHidden());
-  auto* mwBanner = mw.findChild<QWidget*>(QStringLiteral("mainWindowPluginRestartBanner"));
-  QVERIFY(mwBanner != nullptr && !mwBanner->isHidden() && pd2.pluginPage()->restartNowButton() != nullptr);
+  {
+    QFile af(allowPath);
+    QVERIFY(af.open(QIODevice::WriteOnly | QIODevice::Text));
+    af.write("int ok = 1;\n");
+  }
 
-  pd2.pluginPage()->tabWidget()->setCurrentIndex(1);
-  QApplication::processEvents();
-  auto* hostCombo = pd2.findChild<QComboBox*>(QStringLiteral("pluginGitHostCombo"));
-  auto* repoEdit = pd2.findChild<QLineEdit*>(QStringLiteral("pluginGitRepoEdit"));
-  auto* refEdit = pd2.findChild<QLineEdit*>(QStringLiteral("pluginGithubRefEdit"));
-  auto* manifestHint = pd2.findChild<QLabel*>(QStringLiteral("pluginManifestSyncHintLabel"));
-  QVERIFY(pd2.findChild<QWidget*>(QStringLiteral("pluginInstallTab")) != nullptr);
-  QVERIFY(hostCombo != nullptr && hostCombo->count() == 4 && repoEdit != nullptr && refEdit != nullptr);
-  QVERIFY(pd2.pluginPage()->gitRepoEdit() == repoEdit && pd2.pluginPage()->githubRefEdit() == refEdit &&
-          pd2.pluginPage()->installScopeCombo() != nullptr && pd2.pluginPage()->cloneAndBuildButton() != nullptr &&
-          pd2.pluginPage()->syncManifestButton() != nullptr && pd2.pluginPage()->openManifestButton() != nullptr &&
-          pd2.pluginPage()->compilerLogView() != nullptr);
-  QCOMPARE(pd2.pluginPage()->cloneAndBuildButton()->text(), QStringLiteral("Install"));
-  QVERIFY(refEdit->minimumWidth() >= 150 && refEdit->width() >= 150);
-  QVERIFY(manifestHint != nullptr && manifestHint->wordWrap() &&
-          manifestHint->sizePolicy().verticalPolicy() == QSizePolicy::Preferred &&
-          manifestHint->height() >= manifestHint->heightForWidth(manifestHint->width()));
-  QVERIFY(repoEdit->placeholderText().contains(QStringLiteral("owner/repo")));
-  hostCombo->setCurrentIndex(1);
-  QApplication::processEvents();
-  QVERIFY(repoEdit->placeholderText().contains(QStringLiteral("gitlab.com")));
-  hostCombo->setCurrentIndex(2);
-  QApplication::processEvents();
-  QVERIFY(repoEdit->placeholderText().contains(QStringLiteral("codeberg.org")));
-  hostCombo->setCurrentIndex(3);
-  QApplication::processEvents();
-  QVERIFY(repoEdit->placeholderText().contains(QStringLiteral("gitea.example.org")));
-  hostCombo->setCurrentIndex(0);
-  repoEdit->setText(QStringLiteral("-oProxyCommand=evil"));
-  pd2.pluginPage()->cloneAndBuildButton()->click();
-  QApplication::processEvents();
-  QVERIFY(pd2.pluginPage()->buildSummaryBadge()->text().contains(QStringLiteral("Build Failed")));
-  QVERIFY(pd2.pluginPage()->compilerLogView()->toPlainText().contains(QStringLiteral("must not begin with '-'")));
+  gridlock::ui::SourceCodeView* vetoView = tabMgr->openFile(vetoPath);
+  QVERIFY(vetoView != nullptr);
+  QCOMPARE(vetoView->editorMode(), static_cast<int32_t>(GRIDLOCK_KEYMAP_MODE_INSERT));
+  const QString beforeKeys = vetoView->toPlainText();
 
-  pd2.pluginPage()->tabWidget()->setCurrentIndex(0);
-  wsChk2 = pd2.findChild<QCheckBox*>(QStringLiteral("pluginWorkspaceCheck_org.gridlock.test_dummy"));
-  QVERIFY(wsChk2 != nullptr);
-  wsChk2->setChecked(true);
-  qputenv("GRIDLOCK_DRY_RUN_SELF_RESTART", "1");
-  qApp->setProperty("gridlock_restart_triggered", false);
-  pd2.pluginPage()->restartNowButton()->click();
-  qunsetenv("GRIDLOCK_DRY_RUN_SELF_RESTART");
-  QVERIFY(qApp->property("gridlock_restart_triggered").toBool());
-  QVERIFY(cfg.isPluginWorkspaceEnabled(QStringLiteral("org.gridlock.test_dummy")));
-  QFile::remove(wsUntrustedPath);
-  QCOMPARE(mw.pluginManager()->discoverAndLoad(), 1);
+  // Send Emacs multi-key chord C-c m r: partial prefix must NOT insert 'm' or 'r' into buffer!
+  QTest::keyClick(vetoView, Qt::Key_C, Qt::ControlModifier);
+  QTest::keyClick(vetoView, Qt::Key_M);
+  QCOMPARE(vetoView->toPlainText(), beforeKeys);
+  QTest::keyClick(vetoView, Qt::Key_R);
+  QCOMPARE(vetoView->toPlainText(), beforeKeys);
+  QVERIFY(pluginLogs.contains(QStringLiteral("cmd:mpi.inspect_ring:calls=1:args=emacs")));
+
+  // Switch to Normal mode -> ModeChanged autocmd fires -> send Vim `<leader>mr` (`<Space> m r`) -> press `i` for Insert.
+  vetoView->setEditorMode(GRIDLOCK_KEYMAP_MODE_NORMAL);
+  QVERIFY(pluginLogs.contains(QStringLiteral("autocmd:mode_changed:2->1")));
+  QTest::keyClick(vetoView, Qt::Key_Space);
+  QTest::keyClick(vetoView, Qt::Key_M);
+  QTest::keyClick(vetoView, Qt::Key_R);
+  QCOMPARE(vetoView->toPlainText(), beforeKeys);
+  QVERIFY(pluginLogs.contains(QStringLiteral("cmd:mpi.inspect_ring:calls=2:args=vim")));
+  QTest::keyClick(vetoView, Qt::Key_I);
+  QCOMPARE(vetoView->editorMode(), static_cast<int32_t>(GRIDLOCK_KEYMAP_MODE_INSERT));
+
+  // Modify veto_me.cpp and attempt saveToFile() -> priority-10 BufWritePre vetoes save before disk write!
+  vetoView->setPlainText(QStringLiteral("int mutated = 99;\n"));
+  QVERIFY2(!vetoView->saveToFile(), "BufWritePre *veto = true must cancel SourceCodeView::saveToFile()");
+  QVERIFY(pluginLogs.contains(QStringLiteral("autocmd:prio50:veto=1")));
+  {
+    QFile checkDisk(vetoPath);
+    QVERIFY(checkDisk.open(QIODevice::ReadOnly | QIODevice::Text));
+    QCOMPARE(QString::fromUtf8(checkDisk.readAll()), QStringLiteral("int original = 1;\n"));
+  }
+
+  // Non-vetoed file saves cleanly to disk.
+  gridlock::ui::SourceCodeView* allowView = tabMgr->openFile(allowPath);
+  QVERIFY(allowView != nullptr);
+  allowView->setPlainText(QStringLiteral("int ok = 42;\n"));
+  QVERIFY(allowView->saveToFile());
+
+  // 4. Custom Type Visualizer (VariablesDockWidget), Rank 2 Custom Badge (ServerRackView),
+  //    and Vetoable DebugLaunchPre / RankStopped Autocmds from compiled C99 .so plugin.
+  auto* varsDock = mw.findChild<gridlock::VariablesDockWidget*>();
+  QVERIFY(varsDock != nullptr && varsDock->variableModel() != nullptr);
+  varsDock->setFocusedRank(0, 4);
+  QJsonArray locals;
+  locals.append(QJsonObject{
+      {QStringLiteral("name"), QStringLiteral("A")},
+      {QStringLiteral("type"), QStringLiteral("mfem::SparseMatrix")},
+      {QStringLiteral("value"), QStringLiteral("{raw_ptr = 0x1000}")},
+  });
+  QVERIFY(varsDock->applyLocalsForRank(0, locals));
+  auto* varModel = varsDock->variableModel();
+  QCOMPARE(varModel->rowCount(), 1);
+  const QModelIndex matNameIdx = varModel->index(0, 0);
+  const QModelIndex matValIdx = varModel->index(0, 1);
+  QCOMPARE(varModel->data(matValIdx, Qt::DisplayRole).toString(), QStringLiteral("nnz=42, rows=6"));
+  QCOMPARE(varModel->rowCount(matNameIdx), 2);
+  QCOMPARE(varModel->data(varModel->index(0, 0, matNameIdx), Qt::DisplayRole).toString(), QStringLiteral("nnz"));
+  QCOMPARE(varModel->data(varModel->index(0, 1, matNameIdx), Qt::DisplayRole).toString(), QStringLiteral("42"));
+  QCOMPARE(varModel->data(varModel->index(1, 0, matNameIdx), Qt::DisplayRole).toString(), QStringLiteral("rows"));
+  QCOMPARE(varModel->data(varModel->index(1, 1, matNameIdx), Qt::DisplayRole).toString(), QStringLiteral("6"));
+
+  auto* rack = mw.serverRackView();
+  QVERIFY(rack != nullptr);
+  rack->resetRanks(4);
+  QCOMPARE(rack->effectiveBadgeTextForRank(2), QStringLiteral("SKEW"));
+  QCOMPARE(rack->effectiveBadgeColorForRank(2), QColor(gridlock::core::ThemeManager::activePalette().warningHex));
+  QVERIFY(!rack->grab().isNull());
+
+  // Vetoable DebugLaunchPre cancels launch for "*veto_launch*", and RankStopped delivers rank on GUI thread.
+  QVERIFY(mw.checkPluginDebugLaunchVeto(QStringLiteral("/tmp/veto_launch_solver"), 4));
+  QVERIFY(pluginLogs.contains(QStringLiteral("autocmd:debug_launch_pre:veto=1")));
+  QVERIFY(!mw.checkPluginDebugLaunchVeto(QStringLiteral("/tmp/clean_solver"), 4));
+  mw.notifyRankStopped(2, QStringLiteral("solver.cpp"), 55, QStringLiteral("breakpoint-hit"));
   QApplication::processEvents();
+  QVERIFY(pluginLogs.contains(QStringLiteral("autocmd:rank_stopped:rank=2:reason=breakpoint-hit")));
 
-  // 3. Verify Status-Bar badge mounting, clicking, message-box + two-pass promptInput, and toast + PluginReportDockWidget.
-  QSignalSpy evSpy(&mw, &gridlock::ui::MainWindow::pluginStructuredEventEmitted);
-  auto* statusBtn = mw.findChild<QToolButton*>(QStringLiteral("pluginStatusItem_dummy.mesh_status"));
-  QVERIFY(statusBtn != nullptr && !statusBtn->isHidden());
-  QCOMPARE(statusBtn->text(), QStringLiteral("Mesh: Ready"));
-
-  mw.setProperty("gl_plugin_msgbox_auto_result", static_cast<int>(GRIDLOCK_RESULT_YES));
-  mw.setProperty("gl_plugin_prompt_auto_accept", true);
-  mw.setProperty("gl_plugin_prompt_auto_value", QStringLiteral("ui_mesh_probe_tag_99"));
-  statusBtn->click();
-  QApplication::processEvents();
-  QCOMPARE(statusBtn->text(), QStringLiteral("Mesh: Active"));
-  QVERIFY(!evSpy.isEmpty() && evSpy.last().at(0).toString() == QStringLiteral("dummy.status_click") &&
-          evSpy.last().at(1).toString().contains(QStringLiteral("ui_mesh_probe_tag_99")));
-  mw.setProperty("gl_plugin_msgbox_auto_result", QVariant());
-  mw.setProperty("gl_plugin_prompt_auto_accept", QVariant());
-  mw.setProperty("gl_plugin_prompt_auto_value", QVariant());
-
-  exportMenuAct = mw.findChild<QAction*>(QStringLiteral("pluginMenuAct_dummy.export_vtk"));
-  QVERIFY(exportMenuAct != nullptr);
-  exportMenuAct->trigger();
-  QApplication::processEvents();
-
-  auto* reportDock = mw.pluginReportDockWidget();
-  QVERIFY(reportDock != nullptr && !reportDock->isHidden() && reportDock->panelCount() == 3);
-  auto* mdBrowser = qobject_cast<QTextBrowser*>(reportDock->panelWidget(QStringLiteral("dummy.report.md")));
-  auto* kvTable = qobject_cast<QTableWidget*>(reportDock->panelWidget(QStringLiteral("dummy.report.kv")));
-  auto* jsonTree = qobject_cast<QTreeWidget*>(reportDock->panelWidget(QStringLiteral("dummy.report.json")));
-  QVERIFY(mdBrowser != nullptr && mdBrowser->toPlainText().contains(QStringLiteral("All ranks converged")));
-  QVERIFY(kvTable != nullptr && kvTable->rowCount() == 2);
-  QVERIFY(jsonTree != nullptr && jsonTree->topLevelItemCount() == 2);
-  auto* toastBanner = mw.findChild<QWidget*>(QStringLiteral("pluginToastBanner"));
-  QVERIFY(toastBanner != nullptr && !toastBanner->isHidden());
-
-  // 4. Verify all 5 multi-surface context menus, editor line annotations, call-stack navigation, and theme propagation.
-  const QString demoSrc = QFileInfo::exists(QStringLiteral("tutorial/inspection_demo.cpp"))
-                              ? QFileInfo(QStringLiteral("tutorial/inspection_demo.cpp")).canonicalFilePath()
-                              : QFileInfo(QStringLiteral("../tutorial/inspection_demo.cpp")).canonicalFilePath();
-  QVERIFY(!demoSrc.isEmpty());
-  mw.loadSourceFile(demoSrc);
-  QApplication::processEvents();
-
-  auto* srcView = mw.sourceCodeView();
-  QVERIFY(srcView != nullptr);
-  const QPoint edMenuPos(srcView->lineNumberAreaWidth() + 24, 12);
-  std::unique_ptr<QMenu> edMenu(srcView->createEditorContextMenuAt(edMenuPos));
-  QVERIFY(edMenu != nullptr && edMenu->findChild<QMenu*>(QStringLiteral("codeEditorPluginActionsMenu")) != nullptr);
-  auto* edCtxAct = edMenu->findChild<QAction*>(QStringLiteral("pluginCtxAct_dummy.ctx.editor"));
-  QVERIFY(edCtxAct != nullptr);
-  edCtxAct->trigger();
-  QApplication::processEvents();
-  QVERIFY(!srcView->pluginAnnotations().isEmpty());
-  QCOMPARE(srcView->pluginAnnotations().first().badgeText, QStringLiteral("HOTSPOT"));
-
-  std::unique_ptr<QMenu> bpMenu(srcView->createBreakpointContextMenuAtLine(5, srcView));
-  QVERIFY(bpMenu != nullptr && bpMenu->findChild<QMenu*>(QStringLiteral("breakpointPluginActionsMenu")) != nullptr);
-  auto* bpCtxAct = bpMenu->findChild<QAction*>(QStringLiteral("pluginCtxAct_dummy.ctx.bp"));
-  QVERIFY(bpCtxAct != nullptr);
-  bpCtxAct->trigger();
-  QApplication::processEvents();
-  QVERIFY(!evSpy.isEmpty() && evSpy.last().at(0).toString() == QStringLiteral("dummy.ctx") &&
-          evSpy.last().at(1).toString().contains(QStringLiteral("\"surface\":4")));
-
-  auto* csDock = mw.callStackDockWidget();
-  QVERIFY(csDock != nullptr);
-  StackFrameEntry frameEntry;
-  frameEntry.level = 0;
-  frameEntry.function = QStringLiteral("main");
-  frameEntry.file = demoSrc;
-  frameEntry.line = 12;
-  frameEntry.address = 0x401120ULL;
-  csDock->setStackFrames({frameEntry}, 0);
-  std::unique_ptr<QMenu> csMenu(csDock->createContextMenuForRow(0, csDock));
-  QVERIFY(csMenu != nullptr && csMenu->findChild<QMenu*>(QStringLiteral("callStackPluginActionsMenu")) != nullptr);
-  auto* csCtxAct = csMenu->findChild<QAction*>(QStringLiteral("pluginCtxAct_dummy.ctx.stack"));
-  QVERIFY(csCtxAct != nullptr);
-  csCtxAct->trigger();
-  QApplication::processEvents();
-  QCOMPARE(srcView->getCurrentLineNumber(), 12);
-
-  auto* rackView = mw.serverRackView();
-  QVERIFY(rackView != nullptr && rackView->rankNodeCount() >= 1);
-  std::unique_ptr<QMenu> rackMenu(rackView->createContextMenuForRank(0, rackView));
-  QVERIFY(rackMenu != nullptr && rackMenu->findChild<QMenu*>(QStringLiteral("rankListPluginActionsMenu")) != nullptr);
-  auto* rackCtxAct = rackMenu->findChild<QAction*>(QStringLiteral("pluginCtxAct_dummy.ctx.rank"));
-  QVERIFY(rackCtxAct != nullptr);
-  rackCtxAct->trigger();
-  QApplication::processEvents();
-  QVERIFY(!evSpy.isEmpty() && evSpy.last().at(0).toString() == QStringLiteral("dummy.ctx") &&
-          evSpy.last().at(1).toString().contains(QStringLiteral("\"surface\":5")));
-
-  // Verify live ThemeManager switch broadcasts on_theme_changed to active C99 plugins.
-  auto& tm = gridlock::core::ThemeManager::instance();
-  const QString prevTheme = tm.activeThemeId();
-  tm.applyTheme(QStringLiteral("daylight_light"), false);
-  QApplication::processEvents();
-  bool sawThemeBroadcast = false;
-  for (int i = 0; i < evSpy.count(); ++i) {
-    if (evSpy.at(i).at(0).toString() == QStringLiteral("dummy.theme_changed") &&
-        evSpy.at(i).at(1).toString().contains(QStringLiteral("daylight_light"))) {
-      sawThemeBroadcast = true;
+  // 5. Declarative UI Surfaces (Milestone 2B): table panel in #BottomConsoleTabs,
+  //    status-bar segment ("mpi.audit" -> "2 collectives"), and anchored floating popup.
+  auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+  QVERIFY(bottomTabs != nullptr);
+  auto* auditTable = mw.findChild<QTableView*>(QStringLiteral("pluginPanelWidget_mpi.collective_audit"));
+  QVERIFY2(auditTable != nullptr, "Declarative table panel 'MPI Collective Audit' must mount in BottomConsoleTabs");
+  QVERIFY(auditTable->model() != nullptr);
+  QCOMPARE(auditTable->model()->rowCount(), 2);
+  QCOMPARE(auditTable->model()->columnCount(), 3);
+  QCOMPARE(auditTable->model()->data(auditTable->model()->index(0, 1)).toString(), QStringLiteral("MPI_Allreduce"));
+  QCOMPARE(auditTable->model()->data(auditTable->model()->index(1, 2)).toString(), QStringLiteral("STALLED"));
+  bool foundAuditTab = false;
+  for (int i = 0; i < bottomTabs->count(); ++i) {
+    if (bottomTabs->tabText(i) == QStringLiteral("MPI Collective Audit")) {
+      foundAuditTab = true;
       break;
     }
   }
-  QVERIFY(sawThemeBroadcast);
-  tm.applyTheme(prevTheme.isEmpty() ? QStringLiteral("gridlock_slate") : prevTheme, false);
+  QVERIFY(foundAuditTab);
+
+  auto* statusSegBtn = mw.findChild<QToolButton*>(QStringLiteral("pluginStatusSegment_mpi.audit"));
+  QVERIFY2(statusSegBtn != nullptr, "Declarative status-bar segment 'mpi.audit' must mount in statusBar()");
+  QCOMPARE(statusSegBtn->text(), QStringLiteral("2 collectives"));
+
+  QVERIFY(!bridge->uiRegistry()->popupIds().isEmpty());
+  const uint64_t popId = bridge->uiRegistry()->popupIds().first();
+  auto* popupFrame = mw.findChild<QFrame*>(QStringLiteral("pluginFloatingPopup_%1").arg(popId));
+  QVERIFY2(popupFrame != nullptr && popupFrame->isVisible(), "Anchored floating popup must render over buffer");
+  auto* popupBody = popupFrame->findChild<QLabel*>(QStringLiteral("pluginPopupBody_%1").arg(popId));
+  QVERIFY(popupBody != nullptr && popupBody->text().contains(QStringLiteral("0.12 ms RTT across ring")));
+  QVERIFY(!popupFrame->grab().isNull());
+
+  // 5b. Retained-mode 2D Canvas panel (`mpi.field_canvas`): renders non-empty, dispatches C99 click handler
+  //     with resolved 4x4 grid cell coordinates, and supports `GRIDLOCK_PANEL_DOCK_POPUP` floating tool overlay.
+  auto* canvasWidget = mw.findChild<QWidget*>(QStringLiteral("pluginPanelWidget_mpi.field_canvas"));
+  QVERIFY2(canvasWidget != nullptr, "GRIDLOCK_PANEL_CANVAS 'mpi.field_canvas' must mount in BottomConsoleTabs");
+  bottomTabs->setCurrentWidget(canvasWidget);
+  canvasWidget->resize(240, 200);
+  QApplication::processEvents();
+  const QPixmap canvasSnap = canvasWidget->grab();
+  QVERIFY(!canvasSnap.isNull() && canvasSnap.width() >= 200 && canvasSnap.height() >= 160);
+  QTest::mouseClick(canvasWidget, Qt::LeftButton, Qt::NoModifier, canvasWidget->rect().center());
+  QApplication::processEvents();
+  bool sawCanvasClick = false;
+  for (const QString& l : pluginLogs) {
+    if (l.startsWith(QStringLiteral("canvas:click:row=")) && l.contains(QStringLiteral(":btn=1")) &&
+        !l.contains(QStringLiteral("row=-1")) && !l.contains(QStringLiteral("col=-1"))) {
+      sawCanvasClick = true;
+      break;
+    }
+  }
+  QVERIFY2(sawCanvasClick, "Clicking PluginCanvasWidget must invoke C99 click handler with resolved (row, col)");
+
+  // Popup/floating canvas overlay opens in a Qt::Tool dialog rather than docking into BottomConsoleTabs.
+  {
+    gridlock::core::plugins::PluginBindingContext pctx;
+    pctx.bridge = bridge; pctx.numericPluginId = 909u; pctx.pluginId = QStringLiteral("org.test.popup_canvas");
+    const gridlock_host_api_t papi = bridge->makeHostApi(&pctx);
+    pctx.boundApi = &papi;
+    gridlock_panel_desc_t pdesc{};
+    pdesc.struct_size = static_cast<uint32_t>(sizeof(pdesc));
+    pdesc.panel_key_utf8 = "stack.memory.inspector";
+    pdesc.title_utf8 = "Stack Memory Inspector";
+    pdesc.kind = GRIDLOCK_PANEL_CANVAS;
+    pdesc.dock_area = GRIDLOCK_PANEL_DOCK_POPUP;
+    gridlock_panel_id_t fpid = GRIDLOCK_INVALID_PANEL_ID;
+    QCOMPARE(papi.ui->create_panel(papi.host_ctx, &pdesc, &fpid), GRIDLOCK_OK);
+    QApplication::processEvents();
+    auto* floatDlg = mw.findChild<QWidget*>(QStringLiteral("pluginFloatingPanel_stack.memory.inspector"));
+    QVERIFY2(floatDlg != nullptr && (floatDlg->windowFlags() & Qt::Tool),
+             "GRIDLOCK_PANEL_DOCK_POPUP must wrap PluginCanvasWidget in a floating Qt::Tool overlay");
+    auto* floatCanvas = floatDlg->findChild<QWidget*>(QStringLiteral("pluginPanelWidget_stack.memory.inspector"));
+    QVERIFY(floatCanvas != nullptr && bottomTabs->indexOf(floatCanvas) < 0);
+    bridge->notifyPluginUnloading(pctx.numericPluginId, pctx.pluginId);
+    QApplication::processEvents();
+    QVERIFY(mw.findChild<QWidget*>(QStringLiteral("pluginFloatingPanel_stack.memory.inspector")) == nullptr);
+  }
+
+  // 6. Marks, Registers & Custom Plugin Diagnostics (Milestone 2C):
+  //    Register 'a' populated by C99 .so; opening 14-line lint_target.cpp triggers mark 'M' at line 12
+  //    and diagnostic warning on line 8 painted in SourceCodeView + surfaced in BuildDiagnosticsDockWidget.
+  QVERIFY(pluginLogs.contains(QStringLiteral("extras:reg_a=MPI_Allreduce(send, recv, n, MPI_DOUBLE, MPI_SUM, comm);")));
+  const QString lintPath = plugWsDir.filePath(QStringLiteral("lint_target.cpp"));
+  {
+    QFile lf(lintPath);
+    QVERIFY(lf.open(QIODevice::WriteOnly | QIODevice::Text));
+    for (int i = 1; i <= 14; ++i) {
+      lf.write(QStringLiteral("int mpi_step_%1 = %1; // line %1\n").arg(i).toUtf8());
+    }
+  }
+  gridlock::ui::SourceCodeView* lintView = tabMgr->openFile(lintPath);
+  QVERIFY(lintView != nullptr);
   QApplication::processEvents();
 
-  // 5. Bind stopped GdbRankCoordinator and verify VariablesDockWidget Plugin Actions (both variable + surface actions).
-  gridlock::GdbRankCoordinator coord;
-  coord.initializeMockSession(2);
-  mw.setCoordinator(&coord);
-  coord.processGdbOutput(
-      0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401120\",func=\"solve\",fullname=\"/tmp/sim.c\",line=\"12\",args=[]}\n"));
-  const auto evalConn = QObject::connect(
-      &coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord, [&](int r, const QString& cmd) {
-        if (cmd.contains(QStringLiteral("-data-evaluate-expression"))) {
-          const QString tok = cmd.section(QLatin1Char('-'), 0, 0);
-          coord.processGdbOutput(r, QStringLiteral("%1^done,value=\"petsc_vec_norm_3.14159\"\n").arg(tok));
-        }
-      });
-  auto* varDock = mw.variablesDockWidget();
-  QVERIFY(varDock != nullptr);
-  varDock->setFocusedRank(0, 2);
-  varDock->applyLocalsForRank(
-      0, QJsonArray{QJsonObject{{"name", "solution_vec"}, {"value", "0x5000"}, {"type", "PetscVec"}}});
-  QSignalSpy evaluatorTabSpy(&coord, &::IBackendCoordinator::expressionEvaluated);
-  QSignalSpy silentPluginEvalSpy(&coord, &gridlock::GdbRankCoordinator::pluginExpressionReady);
-  auto* varTree = varDock->findChild<QTreeView*>();
-  QVERIFY(varTree && varTree->model()->rowCount() >= 1);
-  std::unique_ptr<QMenu> ctxMenu(varDock->createContextMenuForIndex(varTree->model()->index(0, 0), varDock));
-  QVERIFY(ctxMenu != nullptr);
-  auto* plugSub = ctxMenu->findChild<QMenu*>(QStringLiteral("variablePluginActionsMenu"));
-  auto* varPlugAct = ctxMenu->findChild<QAction*>(QStringLiteral("pluginVarAct_dummy.inspect_field"));
-  auto* varSurfAct = ctxMenu->findChild<QAction*>(QStringLiteral("pluginCtxAct_dummy.ctx.vars"));
-  QVERIFY(plugSub != nullptr && varPlugAct != nullptr && varSurfAct != nullptr);
-  varPlugAct->trigger();
-  QApplication::processEvents();
-  QVERIFY(!evSpy.isEmpty() && evSpy.last().at(0).toString() == QStringLiteral("dummy.var_eval") &&
-          evSpy.last().at(1).toString() == QStringLiteral("petsc_vec_norm_3.14159"));
-  QVERIFY(silentPluginEvalSpy.count() >= 1);
-  QCOMPARE(evaluatorTabSpy.count(), 0);
+  QVERIFY(pluginLogs.contains(QStringLiteral("extras:mark_M:line=12:col=4")));
+  const auto markOpt = bridge->marksRegsStore()->mark('M');
+  QVERIFY(markOpt.has_value());
+  QCOMPARE(markOpt->bufferId, lintView->bufferId());
+  QCOMPARE(markOpt->line, 12u);
+  QCOMPARE(markOpt->col, 4u);
+  const auto regAOpt = bridge->marksRegsStore()->registerValue('a');
+  QVERIFY(regAOpt.has_value());
+  QCOMPARE(*regAOpt, QStringLiteral("MPI_Allreduce(send, recv, n, MPI_DOUBLE, MPI_SUM, comm);"));
 
-  // Verify right-clicking domain.swap(other) in SourceCodeView strips .swap(...) -> "domain" and populates DWARF type_utf8.
-  varDock->applyLocalsForRank(
-      0, QJsonArray{QJsonObject{{"name", "domain"}, {"value", "{...}"}, {"type", "std::vector<double>"}}});
-  struct CapturedSurfaceCtx { QString symbol; QString type; } capturedEd;
-  const GridLockHostApi* rawBridgeApi = mw.pluginManager()->hostBridge()->hostApi();
-  QCOMPARE(rawBridgeApi->register_context_action(
-               rawBridgeApi->host_ctx, GRIDLOCK_SURFACE_CODE_EDITOR, "test.vec_type_probe",
-               "Inspect STL Vector", "^std::vector<.*>$",
-               [](void* pctx, const GridLockHostApi*, const GridLockSurfaceContext* sctx) noexcept -> GridLockStatus {
-                 auto* out = static_cast<CapturedSurfaceCtx*>(pctx);
-                 out->symbol = sctx->symbol_utf8 ? QString::fromUtf8(sctx->symbol_utf8) : QString();
-                 out->type = sctx->type_utf8 ? QString::fromUtf8(sctx->type_utf8) : QString();
-                 return GRIDLOCK_OK;
-               },
-               &capturedEd),
-           GRIDLOCK_OK);
-  const QString origDemoCode = srcView->toPlainText();
-  srcView->setPlainText(QStringLiteral("int main() {\n          domain.swap(other);\n  return 0;\n}\n"));
-  QApplication::processEvents();
-  const QTextBlock swapBlk = srcView->document()->findBlockByNumber(1);
-  QVERIFY(swapBlk.isValid());
-  QTextCursor swapCur(swapBlk);
-  swapCur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, swapBlk.text().indexOf(QStringLiteral("swap")) + 2);
-  const QPoint swapClickPos(std::max(srcView->lineNumberAreaWidth() + 4, srcView->cursorRect(swapCur).center().x()),
-                            srcView->cursorRect(swapCur).center().y());
-  QVERIFY(srcView->cursorForPosition(swapClickPos).positionInBlock() >= swapBlk.text().indexOf(QStringLiteral("domain")));
-  std::unique_ptr<QMenu> swapMenu(srcView->createEditorContextMenuAt(swapClickPos));
-  QVERIFY(swapMenu != nullptr);
-  auto* vecProbeAct = swapMenu->findChild<QAction*>(QStringLiteral("pluginCtxAct_test.vec_type_probe"));
-  QVERIFY(vecProbeAct != nullptr);
-  vecProbeAct->trigger();
-  QApplication::processEvents();
-  QCOMPARE(capturedEd.symbol, QStringLiteral("domain"));
-  QCOMPARE(capturedEd.type, QStringLiteral("std::vector<double>"));
-  srcView->setPlainText(origDemoCode);
-  srcView->document()->setModified(false);
+  const auto line8Diags = lintView->pluginDiagnosticsForLine(8);
+  QCOMPARE(line8Diags.size(), 1);
+  QCOMPARE(line8Diags.first().code, QStringLiteral("MPI001"));
+  QCOMPARE(line8Diags.first().message, QStringLiteral("Unmatched MPI_Isend without MPI_Wait"));
+  bool foundWaveOnLine8 = false;
+  for (const auto& sel : lintView->extraSelections()) {
+    if (sel.format.underlineStyle() == QTextCharFormat::WaveUnderline &&
+        sel.cursor.blockNumber() == 7 &&
+        sel.format.toolTip().contains(QStringLiteral("Unmatched MPI_Isend"))) {
+      foundWaveOnLine8 = true;
+      break;
+    }
+  }
+  QVERIFY2(foundWaveOnLine8, "SourceCodeView must render WaveUnderline selection for plugin diagnostic on line 8");
+  QVERIFY(!lintView->grab().isNull());
 
-  // 6. Unload all plugins and verify status items, editor annotations, and report dock panels are purged.
-  QObject::disconnect(evalConn);
-  mw.setCoordinator(nullptr);
+  auto* buildDock = mw.findChild<gridlock::ui::BuildDiagnosticsDockWidget*>();
+  QVERIFY(buildDock != nullptr);
+  bool foundInBuildDock = false;
+  for (const auto& d : buildDock->diagnostics()) {
+    if (d.line == 8 && d.message.contains(QStringLiteral("Unmatched MPI_Isend"))) {
+      foundInBuildDock = true;
+      break;
+    }
+  }
+  QVERIFY2(foundInBuildDock, "BuildDiagnosticsDockWidget must surface custom plugin diagnostic");
+
+  // 7. Preferences -> Plugins page reflects v2.0 plugin, rejected v1.0 plugin, and untrusted workspace binary;
+  //    disabling the v2.0 plugin purges virtual buffers, commands, keymaps, autocmds, visualizers, rank badges,
+  //    declarative panels, status segments, floating popups, marks, registers, and plugin diagnostics cleanly.
+  {
+    gridlock::ui::PreferencesDialog pd(&mw);
+    auto* page = pd.findChild<gridlock::ui::PluginSettingsPage*>();
+    QVERIFY(page != nullptr && page->pluginTable() != nullptr);
+    QCOMPARE(page->pluginTable()->rowCount(), 3);
+  }
+  QVERIFY(mw.pluginManager()->setPluginEnabled(QStringLiteral("org.gridlock.test.dummy_v2"), false));
+  QApplication::processEvents();
+  QCOMPARE(bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://mpi-status")), GRIDLOCK_INVALID_BUF_ID);
+  QVERIFY(tabMgr->viewForBufferId(vbufId) == nullptr);
+  QVERIFY(bridge->commandRegistry()->commands().isEmpty());
+  QVERIFY(vetoView->saveToFile());
+  QCOMPARE(varModel->data(varModel->index(0, 1), Qt::DisplayRole).toString(), QStringLiteral("{raw_ptr = 0x1000}"));
+  QCOMPARE(varModel->rowCount(varModel->index(0, 0)), 0);
+  QCOMPARE(rack->effectiveBadgeTextForRank(2), QStringLiteral("IDLE"));
+  QVERIFY(mw.findChild<QTableView*>(QStringLiteral("pluginPanelWidget_mpi.collective_audit")) == nullptr);
+  QVERIFY(mw.findChild<QWidget*>(QStringLiteral("pluginPanelWidget_mpi.field_canvas")) == nullptr);
+  QVERIFY(mw.findChild<QToolButton*>(QStringLiteral("pluginStatusSegment_mpi.audit")) == nullptr);
+  QVERIFY(mw.findChild<QFrame*>(QStringLiteral("pluginFloatingPopup_%1").arg(popId)) == nullptr);
+  QVERIFY(!bridge->marksRegsStore()->mark('M').has_value());
+  QVERIFY(!bridge->marksRegsStore()->registerValue('a').has_value());
+  QVERIFY(lintView->pluginDiagnosticsForLine(8).isEmpty());
+  bool residualPluginDiag = false;
+  for (const auto& d : buildDock->diagnostics()) {
+    if (d.message.contains(QStringLiteral("Unmatched MPI_Isend"))) {
+      residualPluginDiag = true;
+      break;
+    }
+  }
+  QVERIFY(!residualPluginDiag);
+
+  // 8. Reference C99 `sparse_matrix_viz` plugin: custom SparseMatrix visualizer & `viz.matrix_summary` virtual buffer.
+#ifdef GRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO
+  QVERIFY2(mw.pluginManager()->loadPluginFromPath(QStringLiteral(GRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO)),
+           "Reference C99 sparse_matrix_viz plugin must load cleanly");
+  QApplication::processEvents();
+  QJsonArray sparseLocals;
+  sparseLocals.append(QJsonObject{
+      {QStringLiteral("name"), QStringLiteral("K")},
+      {QStringLiteral("type"), QStringLiteral("mfem::SparseMatrix")},
+      {QStringLiteral("value"), QStringLiteral("{rows = 100, cols = 100, nnz = 480}")},
+  });
+  QVERIFY(varsDock->applyLocalsForRank(0, sparseLocals));
+  QCOMPARE(varModel->rowCount(), 1);
+  const QModelIndex kNameIdx = varModel->index(0, 0);
+  const QModelIndex kValIdx = varModel->index(0, 1);
+  QCOMPARE(varModel->data(kValIdx, Qt::DisplayRole).toString(), QStringLiteral("100 x 100, nnz=480"));
+  QCOMPARE(varModel->rowCount(kNameIdx), 4);
+  QCOMPARE(varModel->data(varModel->index(0, 0, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("rows"));
+  QCOMPARE(varModel->data(varModel->index(0, 1, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("100"));
+  QCOMPARE(varModel->data(varModel->index(1, 0, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("cols"));
+  QCOMPARE(varModel->data(varModel->index(2, 0, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("nnz"));
+  QCOMPARE(varModel->data(varModel->index(2, 1, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("480"));
+  QCOMPARE(varModel->data(varModel->index(3, 0, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("density"));
+  QCOMPARE(varModel->data(varModel->index(3, 1, kNameIdx), Qt::DisplayRole).toString(), QStringLiteral("4.80%"));
+
+  QCOMPARE(bridge->commandRegistry()->invokeCommand(QStringLiteral("viz.matrix_summary")), GRIDLOCK_OK);
+  QApplication::processEvents();
+  const uint64_t matBufId = bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://matrix-summary"));
+  QVERIFY2(matBufId != GRIDLOCK_INVALID_BUF_ID, "viz.matrix_summary must open gridlock://matrix-summary");
+  gridlock::ui::SourceCodeView* matView = tabMgr->viewForBufferId(matBufId);
+  QVERIFY(matView != nullptr && matView->toPlainText().contains(QStringLiteral("100 x 100")));
+
   mw.pluginManager()->unloadAll();
   QApplication::processEvents();
-  QVERIFY(srcView->pluginAnnotations().isEmpty());
-  QCOMPARE(reportDock->panelCount(), 0);
-  QVERIFY(mw.findChild<QToolButton*>(QStringLiteral("pluginStatusItem_dummy.mesh_status")) == nullptr);
-
-  // 7. Verify Version (Commit) cells, provenance tooltips, per-row Update, and toolbar Update All against a local bare Git repo.
-  QFile::remove(QDir(globalPlugDir).filePath(QStringLiteral("01_dummy.so")));
-  QTemporaryDir gitDir;
-  QVERIFY(gitDir.isValid());
-  const QString bareRepo = QDir(gitDir.path()).filePath(QStringLiteral("ui-plugin.git"));
-  const QString workRepo = QDir(gitDir.path()).filePath(QStringLiteral("work"));
-  const QString dstSrc = QDir(workRepo).filePath(QStringLiteral("plugin_src.c"));
-  QVERIFY(QDir().mkpath(bareRepo) && QDir().mkpath(workRepo));
-  auto runGitUi = [](const QString& wd, const QStringList& args) {
-    QProcess p;
-    p.setWorkingDirectory(wd);
-    p.start(QStringLiteral("git"), args);
-    return p.waitForFinished(10000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
-  };
-  QVERIFY(QFile::copy(QStringLiteral(GRIDLOCK_TEST_DUMMY_PLUGIN_SRC), dstSrc));
-  { QProcess sh;
-    sh.start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"),
-        QStringLiteral("git -C \"$1\" init -q --bare -b main && git -C \"$2\" init -q -b main && "
-                       "git -C \"$2\" config user.email ui@gridlock.local && git -C \"$2\" config user.name 'GridLock UI' && "
-                       "git -C \"$2\" add plugin_src.c && git -C \"$2\" commit -q -m 'ui v1' && "
-                       "git -C \"$2\" remote add origin \"$1\" && git -C \"$2\" push -q origin main"),
-        QStringLiteral("sh"), bareRepo, workRepo});
-    QVERIFY(sh.waitForFinished(10000) && sh.exitStatus() == QProcess::NormalExit && sh.exitCode() == 0); }
-  const QString sha1 = gridlock::core::plugins::PluginManifest::queryLocalHeadSha(workRepo);
-  QCOMPARE(sha1.size(), 40);
-
-  struct ScopedUiGitEnv {
-    ScopedUiGitEnv(const QString& barePath) {
-      qputenv("GRIDLOCK_INCLUDE_DIR", QByteArrayLiteral(GRIDLOCK_TEST_INCLUDE_DIR));
-      qputenv("GIT_CONFIG_COUNT", "2");
-      qputenv("GIT_CONFIG_KEY_0", QStringLiteral("url.file://%1.insteadOf").arg(barePath).toUtf8());
-      qputenv("GIT_CONFIG_VALUE_0", "https://github.com/gridlock-test/ui-plugin.git");
-      qputenv("GIT_CONFIG_KEY_1", "protocol.file.allow");
-      qputenv("GIT_CONFIG_VALUE_1", "always");
-    }
-    ~ScopedUiGitEnv() {
-      for (const char* k : {"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
-                            "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GRIDLOCK_INCLUDE_DIR"}) {
-        qunsetenv(k);
-      }
-    }
-  } gitEnv(bareRepo);
-
-  {
-    gridlock::core::plugins::PluginInstaller seedInstaller;
-    QSignalSpy seedSpy(&seedInstaller, &gridlock::core::plugins::PluginInstaller::installFinished);
-    QVERIFY(seedInstaller.startInstallFromGitHub(
-        QStringLiteral("gridlock-test/ui-plugin"), QStringLiteral("main"),
-        gridlock::core::plugins::PluginScope::UserGlobal));
-    QTRY_COMPARE_WITH_TIMEOUT(seedSpy.count(), 1, 15000);
-    const auto seedRes = seedSpy.takeFirst().at(0).value<gridlock::core::plugins::PluginBuildResult>();
-    QVERIFY2(seedRes.success, qPrintable(seedRes.fullCompilerLog));
-  }
-  mw.pluginManager()->setProperty("gl_restart_required", false);
-  QCOMPARE(mw.pluginManager()->discoverAndLoad(), 1);
-  QApplication::processEvents();
-
-  gridlock::ui::PreferencesDialog pd3(&mw);
-  pd3.show();
-  for (int i = 0; i < pd3.categoryTree()->topLevelItemCount(); ++i) {
-    if (pd3.categoryTree()->topLevelItem(i)->text(0) == QStringLiteral("Plugins")) {
-      pd3.categoryTree()->setCurrentItem(pd3.categoryTree()->topLevelItem(i));
-    }
-  }
-  QApplication::processEvents();
-
-  auto* page3 = pd3.pluginPage();
-  QTableWidget* tbl3 = page3->pluginTable();
-  QVERIFY(page3->updateAllButton() != nullptr && page3->updateAllButton()->isEnabled());
-  QVERIFY(page3->restartBanner()->isHidden());
-
-  int gitRow = -1;
-  for (int r = 0; r < tbl3->rowCount(); ++r) {
-    if (tbl3->item(r, 2) && tbl3->item(r, 2)->data(Qt::UserRole).toString() == QStringLiteral("org.gridlock.test_dummy")) {
-      gitRow = r;
-    }
-  }
-  QVERIFY(gitRow >= 0);
-  QCOMPARE(tbl3->item(gitRow, 3)->text(), QStringLiteral("1.0.0 (%1)").arg(sha1.left(7)));
-  const QString tip1 = tbl3->item(gitRow, 3)->toolTip();
-  QVERIFY(tip1.contains(sha1) && tip1.contains(QStringLiteral("https://github.com/gridlock-test/ui-plugin.git")) &&
-          tip1.contains(QStringLiteral("main")));
-
-  auto* rowUpdBtn = pd3.findChild<QPushButton*>(QStringLiteral("pluginUpdateBtn_org.gridlock.test_dummy"));
-  auto* badUpdBtn = pd3.findChild<QPushButton*>(QStringLiteral("pluginUpdateBtn_02_bad_abi"));
-  QVERIFY(rowUpdBtn != nullptr && rowUpdBtn->isEnabled());
-  QVERIFY(badUpdBtn != nullptr && !badUpdBtn->isEnabled());
-  QCOMPARE(badUpdBtn->toolTip(), QStringLiteral("Local binary (no Git source)"));
-
-  // Verify wider PreferencesDialog fits all 8 columns without horizontal scrolling or button text clipping.
-  QVERIFY(pd3.width() >= 1040);
-  QStringList colWidths;
-  for (int c = 0; c < tbl3->columnCount(); ++c) colWidths << QString::number(tbl3->columnWidth(c));
-  QVERIFY2(tbl3->horizontalScrollBar()->maximum() == 0,
-           qPrintable(QStringLiteral("pd3=%1 vp=%2 max=%3 cols=[%4]")
-                          .arg(pd3.width()).arg(tbl3->viewport()->width())
-                          .arg(tbl3->horizontalScrollBar()->maximum()).arg(colWidths.join(QLatin1Char(',')))));
-  const QRect updCellRect = tbl3->visualRect(tbl3->model()->index(gitRow, 7));
-  QVERIFY(tbl3->viewport()->rect().contains(updCellRect));
-  QVERIFY(tbl3->columnWidth(2) >= 160);
-  QVERIFY(rowUpdBtn->minimumWidth() >= 78 && rowUpdBtn->width() >= 78);
-  QVERIFY(rowUpdBtn->width() >= rowUpdBtn->fontMetrics().horizontalAdvance(QStringLiteral("UPDATE")) + 12);
-  QVERIFY(page3->updateAllButton()->width() >=
-          page3->updateAllButton()->fontMetrics().horizontalAdvance(QStringLiteral("UPDATE ALL")) + 16);
-
-  const QString lockPath = gridlock::core::plugins::PluginManifest::userLockFilePath();
-  QVector<gridlock::core::plugins::PluginLockEntry> locksBefore;
-  QVERIFY(gridlock::core::plugins::PluginManifest::loadLockFile(lockPath, &locksBefore) && !locksBefore.isEmpty());
-  const QString binShaBefore = locksBefore.first().binarySha256;
-
-  // Push commit #2 modifying constant in C source, then click single-row Update button (#pluginUpdateBtn_<id>).
-  auto bumpSourceConstant = [&](int oldVal, int newVal, const QString& msg) {
-    QFile sf(dstSrc);
-    if (!sf.open(QIODevice::ReadOnly)) return false;
-    QByteArray srcBytes = sf.readAll();
-    sf.close();
-    srcBytes.replace(QByteArrayLiteral("= ") + QByteArray::number(oldVal) + QByteArrayLiteral(";"),
-                     QByteArrayLiteral("= ") + QByteArray::number(newVal) + QByteArrayLiteral(";"));
-    if (!sf.open(QIODevice::WriteOnly | QIODevice::Truncate) || sf.write(srcBytes) != srcBytes.size()) return false;
-    sf.close();
-    return runGitUi(workRepo, {QStringLiteral("commit"), QStringLiteral("-am"), msg}) &&
-           runGitUi(workRepo, {QStringLiteral("push"), QStringLiteral("origin"), QStringLiteral("main")});
-  };
-  QVERIFY(bumpSourceConstant(42, 77, QStringLiteral("ui v2")));
-  const QString sha2 = gridlock::core::plugins::PluginManifest::queryLocalHeadSha(workRepo);
-  QVERIFY(sha2 != sha1);
-
-  QSignalSpy uiUpdSpy(page3->pluginInstaller(), &gridlock::core::plugins::PluginInstaller::installFinished);
-  rowUpdBtn->click();
-  QTRY_COMPARE_WITH_TIMEOUT(uiUpdSpy.count(), 1, 15000);
-  QVERIFY(uiUpdSpy.takeFirst().at(0).value<gridlock::core::plugins::PluginBuildResult>().success);
-  QApplication::processEvents();
-
-  QCOMPARE(tbl3->item(gitRow, 3)->text(), QStringLiteral("1.0.0 (%1)").arg(sha2.left(7)));
-  QVERIFY(!page3->restartBanner()->isHidden());
-  QVERIFY(!page3->compilerLogView()->toPlainText().isEmpty());
-  QVector<gridlock::core::plugins::PluginLockEntry> locksAfterRow;
-  QVERIFY(gridlock::core::plugins::PluginManifest::loadLockFile(lockPath, &locksAfterRow) && !locksAfterRow.isEmpty());
-  QVERIFY(locksAfterRow.first().binarySha256 != binShaBefore);
-  QCOMPARE(locksAfterRow.first().commitSha, sha2);
-
-  // Reload to clear restart banner, push commit #3, and verify toolbar Update All (#pluginUpdateAllBtn).
-  page3->reloadPlugins();
-  QApplication::processEvents();
-  QVERIFY(page3->restartBanner()->isHidden());
-  QVERIFY(bumpSourceConstant(77, 123, QStringLiteral("ui v3")));
-  const QString sha3 = gridlock::core::plugins::PluginManifest::queryLocalHeadSha(workRepo);
-  QVERIFY(sha3 != sha2);
-
-  page3->updateAllButton()->click();
-  QTRY_COMPARE_WITH_TIMEOUT(uiUpdSpy.count(), 1, 15000);
-  QVERIFY(uiUpdSpy.takeFirst().at(0).value<gridlock::core::plugins::PluginBuildResult>().success);
-  QApplication::processEvents();
-
-  QCOMPARE(tbl3->item(gitRow, 3)->text(), QStringLiteral("1.0.0 (%1)").arg(sha3.left(7)));
-  QVERIFY(!page3->restartBanner()->isHidden());
-  QVERIFY(page3->hotReloadButton() != nullptr && !page3->hotReloadButton()->isHidden());
-  QCOMPARE(page3->hotReloadButton()->objectName(), QStringLiteral("pluginHotReloadBtn"));
-  QCOMPARE(page3->hotReloadButton()->text(), QStringLiteral("Hot-Reload Now"));
-  QVERIFY(mwBanner != nullptr && !mwBanner->isHidden());
-  auto* mwHotReloadBtn = mwBanner->findChild<QPushButton*>(QStringLiteral("pluginHotReloadBtn"));
-  QVERIFY(mwHotReloadBtn != nullptr && !mwHotReloadBtn->isHidden());
-  QVector<gridlock::core::plugins::PluginLockEntry> locksAfterAll;
-  QVERIFY(gridlock::core::plugins::PluginManifest::loadLockFile(lockPath, &locksAfterAll) && !locksAfterAll.isEmpty());
-  QVERIFY(locksAfterAll.first().binarySha256 != locksAfterRow.first().binarySha256);
-  QCOMPARE(locksAfterAll.first().commitSha, sha3);
-
-  // 8. Verify live "Hot-Reload Now" (#pluginHotReloadBtn) reloads updated .so in-place, replays on_session_start(4),
-  //    hides both restart banners, and keeps the active 4-rank paused MPI debug session intact.
-  gridlock::GdbRankCoordinator hotCoord;
-  hotCoord.initializeMockSession(4);
-  mw.setCoordinator(&hotCoord);
-  hotCoord.processGdbOutput(
-      0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401120\",func=\"solve\",fullname=\"/tmp/sim.c\",line=\"12\",args=[]}\n"));
-  QSignalSpy logSpy(mw.pluginManager()->hostBridge(), &gridlock::core::plugins::PluginHostBridge::pluginLogReceived);
-  page3->hotReloadButton()->click();
-  QApplication::processEvents();
-
-  QVERIFY(page3->restartBanner()->isHidden());
-  QVERIFY(mwBanner->isHidden());
-  QCOMPARE(tbl3->item(gitRow, 5)->text(), QStringLiteral("Loaded"));
-  QCOMPARE(hotCoord.processCount(), 4);
-  QCOMPARE(hotCoord.getRankState(0).currentState, QStringLiteral("stopped"));
-  bool sawSessionReplayLog = false;
-  for (int i = 0; i < logSpy.count(); ++i) {
-    if (logSpy.at(i).at(2).toString() == QStringLiteral("dummy session started")) sawSessionReplayLog = true;
-  }
-  QVERIFY(sawSessionReplayLog);
-  for (const auto& p : mw.pluginManager()->plugins()) QVERIFY(!p.requiresRestart);
-
-#ifdef __linux__
-  // Verify STB_GNU_UNIQUE ('u') plugin shows inline warning advising full restart and -Wl,--version-script.
-  const QString uniqCppPath = QDir(gitDir.path()).filePath(QStringLiteral("gnu_unique_plug.cpp"));
-  const QString uniqSoPath = QDir(globalPlugDir).filePath(QStringLiteral("99_gnu_unique.so"));
-  {
-    QFile uf(uniqCppPath);
-    QVERIFY(uf.open(QIODevice::WriteOnly));
-    uf.write(
-        "#include \"gridlock/plugin_api.h\"\n"
-        "inline int& uniqueCounter() { static int c = 1; return c; }\n"
-        "extern \"C\" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL "
-        "gridlock_plugin_init_v1(const GridLockHostApi*, GridLockPluginDescriptor* d) {\n"
-        "  (void)uniqueCounter();\n"
-        "  d->struct_size = sizeof(GridLockPluginDescriptor); d->abi_major = 1u; d->abi_minor = 0u;\n"
-        "  d->plugin_id_utf8 = \"org.gridlock.gnu_unique_test\"; d->plugin_name_utf8 = \"GNU Unique Test\";\n"
-        "  d->plugin_version_utf8 = \"0.1.0\"; return GRIDLOCK_OK;\n"
-        "}\n");
-  }
-  {
-    QProcess gpp;
-    gpp.start(QStringLiteral("g++"), {QStringLiteral("-std=c++23"), QStringLiteral("-O0"), QStringLiteral("-shared"), QStringLiteral("-fPIC"),
-                                      QStringLiteral("-I") + QStringLiteral(GRIDLOCK_TEST_INCLUDE_DIR),
-                                      uniqCppPath, QStringLiteral("-o"), uniqSoPath});
-    QVERIFY(gpp.waitForFinished(10000) && gpp.exitCode() == 0);
-  }
-  QVERIFY(gridlock::core::plugins::PluginManager::hasGnuUniqueSymbols(uniqSoPath));
-  page3->hotReloadButton()->click();
-  QApplication::processEvents();
-  QVERIFY(!page3->restartBanner()->isHidden());
-  QVERIFY(!mwBanner->isHidden());
-  auto* bannerLbl = pd3.findChild<QLabel*>(QStringLiteral("pluginRestartBannerLabel"));
-  QVERIFY(bannerLbl != nullptr && bannerLbl->text().contains(QStringLiteral("STB_GNU_UNIQUE")) &&
-          bannerLbl->text().contains(QStringLiteral("--version-script")));
-  QFile::remove(uniqSoPath);
+  QCOMPARE(bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://matrix-summary")), GRIDLOCK_INVALID_BUF_ID);
 #endif
-
-  mw.setCoordinator(nullptr);
-  pd3.reject();
-  mw.pluginManager()->unloadAll();
 }
 
 void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
@@ -678,8 +461,9 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
   const QString bigSo = compilePlug(QStringLiteral("oversized_desc"),
       "#include \"gridlock/plugin_api.h\"\n"
       "extern \"C\" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL "
-      "gridlock_plugin_init_v1(const GridLockHostApi*, GridLockPluginDescriptor* d) {\n"
-      "  d->struct_size = sizeof(GridLockPluginDescriptor) + 512u; d->abi_major = 1u; d->abi_minor = 0u;\n"
+      "gridlock_plugin_init(const gridlock_host_api_t*, gridlock_plugin_descriptor_t* d) {\n"
+      "  d->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+      "  d->struct_size = sizeof(gridlock_plugin_descriptor_t) + 512u;\n"
       "  d->plugin_id_utf8 = \"org.test.big\"; d->plugin_name_utf8 = \"Big\"; return GRIDLOCK_OK;\n}\n");
   QVERIFY(!bigSo.isEmpty());
   QVERIFY(!pm.loadPluginFromPath(bigSo));
@@ -689,8 +473,9 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
   const QString flagsSo = compilePlug(QStringLiteral("bad_flags"),
       "#include \"gridlock/plugin_api.h\"\n"
       "extern \"C\" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL "
-      "gridlock_plugin_init_v1(const GridLockHostApi*, GridLockPluginDescriptor* d) {\n"
-      "  d->struct_size = sizeof(GridLockPluginDescriptor); d->abi_major = 1u; d->abi_minor = 0u;\n"
+      "gridlock_plugin_init(const gridlock_host_api_t*, gridlock_plugin_descriptor_t* d) {\n"
+      "  d->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+      "  d->struct_size = sizeof(gridlock_plugin_descriptor_t);\n"
       "  d->reserved_flags = 1u; d->plugin_id_utf8 = \"org.test.flags\"; d->plugin_name_utf8 = \"Flags\"; return GRIDLOCK_OK;\n}\n");
   QVERIFY(!flagsSo.isEmpty());
   QVERIFY(!pm.loadPluginFromPath(flagsSo));
@@ -700,8 +485,8 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
   const QString throwInitSo = compilePlug(QStringLiteral("throw_init"),
       "#include \"gridlock/plugin_api.h\"\n#include <stdexcept>\n"
       "extern \"C\" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL "
-      "gridlock_plugin_init_v1(const GridLockHostApi* h, GridLockPluginDescriptor*) {\n"
-      "  (void)h->alloc_bytes(h->host_ctx, 128u);\n"
+      "gridlock_plugin_init(const gridlock_host_api_t* h, gridlock_plugin_descriptor_t*) {\n"
+      "  (void)h->core->alloc_bytes(h->host_ctx, 128u);\n"
       "  throw std::runtime_error(\"boom_in_init\");\n}\n");
   QVERIFY(!throwInitSo.isEmpty());
   QVERIFY(!pm.loadPluginFromPath(throwInitSo));
@@ -711,15 +496,15 @@ void TestMainWindowUI::testPluginAbiFirewallReclaimAndMiTraceExport() {
   // 4. Throwing lifecycle callbacks + leaked alloc_bytes reclaimed automatically on unloadAll().
   const QString throwCbSo = compilePlug(QStringLiteral("throw_callbacks"),
       "#include \"gridlock/plugin_api.h\"\n#include <stdexcept>\n"
-      "static GridLockStatus GRIDLOCK_CALL onStart(void*, const GridLockHostApi*, int32_t) { throw std::runtime_error(\"start_boom\"); }\n"
-      "static GridLockStatus GRIDLOCK_CALL onStop(void*, const GridLockHostApi*, const GridLockStopInfo*) { throw std::runtime_error(\"stop_boom\"); }\n"
-      "static GridLockStatus GRIDLOCK_CALL onEnd(void*, const GridLockHostApi*) { throw std::runtime_error(\"end_boom\"); }\n"
-      "static void GRIDLOCK_CALL onShutdown(void*, const GridLockHostApi*) { throw std::runtime_error(\"shut_boom\"); }\n"
+      "static GridLockStatus GRIDLOCK_CALL onStart(void*, const gridlock_host_api_t*, int32_t) { throw std::runtime_error(\"start_boom\"); }\n"
+      "static GridLockStatus GRIDLOCK_CALL onStop(void*, const gridlock_host_api_t*, const GridLockStopInfo*) { throw std::runtime_error(\"stop_boom\"); }\n"
+      "static GridLockStatus GRIDLOCK_CALL onEnd(void*, const gridlock_host_api_t*) { throw std::runtime_error(\"end_boom\"); }\n"
+      "static void GRIDLOCK_CALL onShutdown(void*, const gridlock_host_api_t*) { throw std::runtime_error(\"shut_boom\"); }\n"
       "extern \"C\" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL "
-      "gridlock_plugin_init_v1(const GridLockHostApi* h, GridLockPluginDescriptor* d) {\n"
-      "  (void)h->alloc_bytes(h->host_ctx, 64u);\n"
-      "  d->struct_size = sizeof(GridLockPluginDescriptor); d->abi_major = 1u; d->abi_minor = 0u;\n"
-      "  d->plugin_id_utf8 = \"org.test.throw_cb\"; d->plugin_name_utf8 = \"ThrowCb\"; d->plugin_version_utf8 = \"1.0.0\";\n"
+      "gridlock_plugin_init(const gridlock_host_api_t* h, gridlock_plugin_descriptor_t* d) {\n"
+      "  (void)h->core->alloc_bytes(h->host_ctx, 64u);\n"
+      "  d->api_version = GRIDLOCK_PLUGIN_API_VERSION; d->struct_size = sizeof(gridlock_plugin_descriptor_t);\n"
+      "  d->plugin_id_utf8 = \"org.test.throw_cb\"; d->plugin_name_utf8 = \"ThrowCb\"; d->plugin_version_utf8 = \"2.0.0\";\n"
       "  d->on_session_start = &onStart; d->on_rank_stopped = &onStop; d->on_session_end = &onEnd; d->shutdown = &onShutdown;\n"
       "  return GRIDLOCK_OK;\n}\n");
   QVERIFY(!throwCbSo.isEmpty());
@@ -792,4 +577,222 @@ void TestMainWindowUI::testManagePluginsDialogCleanCloseNoUaf() {
 
   exerciseModalPrefs([&]() { manageAct->trigger(); }, true);
   exerciseModalPrefs([&]() { mw.openPreferences(); }, false);
+}
+
+void TestMainWindowUI::testVirtualBufferFocusKeymapConsumptionAndGroupedMenus() {
+  auto& mw = gridlock::tests::acquireSharedMainWindow();
+  auto* tabMgr = mw.editorTabManager();
+  QVERIFY(tabMgr != nullptr && mw.pluginManager() != nullptr);
+  auto* bridge = mw.pluginManager()->hostBridge();
+  QVERIFY(bridge != nullptr);
+
+  QTemporaryDir sandbox;
+  QVERIFY(sandbox.isValid());
+  const QString otherFile = sandbox.filePath(QStringLiteral("other.cpp"));
+  {
+    QFile f(otherFile);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write("int other = 1;\n");
+  }
+  gridlock::ui::SourceCodeView* otherView = tabMgr->openFile(otherFile);
+  QVERIFY(otherView != nullptr);
+  QCOMPARE(tabMgr->currentSourceCodeView(), otherView);
+
+  gridlock::core::plugins::PluginBindingContext ctx;
+  ctx.bridge = bridge;
+  ctx.numericPluginId = 777u;
+  ctx.pluginId = QStringLiteral("org.test.gridgame");
+  ctx.workspaceTrusted = true;
+  const gridlock_host_api_t api = bridge->makeHostApi(&ctx);
+  ctx.boundApi = &api;
+
+  auto cleanup = qScopeGuard([&]() {
+    bridge->notifyPluginUnloading(ctx.numericPluginId, ctx.pluginId);
+    mw.rebuildToolsPluginsMenu();
+  });
+
+  // 1. Virtual buffer open_virtual activates/focuses the tab and set_lines immediately updates SourceCodeView.
+  gridlock_buf_id_t vbufId = GRIDLOCK_INVALID_BUF_ID;
+  QCOMPARE(api.buf->open_virtual(api.host_ctx, "gridlock://test-view", "Test View",
+                                 GRIDLOCK_BUF_FLAG_READONLY | GRIDLOCK_BUF_FLAG_SCRATCH, &vbufId),
+           GRIDLOCK_OK);
+  QVERIFY(vbufId != GRIDLOCK_INVALID_BUF_ID);
+  QApplication::processEvents();
+
+  gridlock::ui::SourceCodeView* vbufView = tabMgr->viewForBufferId(vbufId);
+  QVERIFY2(vbufView != nullptr, "Virtual buffer gridlock://test-view must open in EditorTabManager");
+  QCOMPARE(tabMgr->currentSourceCodeView(), vbufView);
+
+  // Switch away and reopen existing virtual buffer -> must re-activate the existing tab!
+  tabMgr->setCurrentWidget(otherView);
+  QCOMPARE(tabMgr->currentSourceCodeView(), otherView);
+  gridlock_buf_id_t reopenedId = GRIDLOCK_INVALID_BUF_ID;
+  QCOMPARE(api.buf->open_virtual(api.host_ctx, "gridlock://test-view", "Test View",
+                                 GRIDLOCK_BUF_FLAG_READONLY | GRIDLOCK_BUF_FLAG_SCRATCH, &reopenedId),
+           GRIDLOCK_OK);
+  QCOMPARE(reopenedId, vbufId);
+  QCOMPARE(tabMgr->currentSourceCodeView(), vbufView);
+
+  // Live set_lines updates visible SourceCodeView immediately without spurious textChanged bounce.
+  QSignalSpy textChangedSpy(vbufView, &QPlainTextEdit::textChanged);
+  const char* initialLines[2] = {"row 1", "row 2"};
+  QCOMPARE(api.buf->set_lines(api.host_ctx, vbufId, 0, -1, initialLines, 2u), GRIDLOCK_OK);
+  QCOMPARE(vbufView->toPlainText(), QStringLiteral("row 1\nrow 2"));
+  QCOMPARE(textChangedSpy.count(), 0);
+
+  // 2. Keymap consumption: ShortcutOverride + keyPressEvent consume <Space> and modal 'h' without leak or tab close.
+  struct KeyTestState {
+    int spaceCount = 0;
+    int leftCount = 0;
+    int menuCmdCount = 0;
+    QString lastMenuCmd;
+  } kstate;
+
+  auto spaceCb = [](void* pctx, const char*, const char*) noexcept -> GridLockStatus {
+    static_cast<KeyTestState*>(pctx)->spaceCount++;
+    return GRIDLOCK_OK;
+  };
+  auto leftCb = [](void* pctx, const char*, const char*) noexcept -> GridLockStatus {
+    static_cast<KeyTestState*>(pctx)->leftCount++;
+    return GRIDLOCK_OK;
+  };
+  auto menuCb = [](void* pctx, const char* id, const char*) noexcept -> GridLockStatus {
+    auto* st = static_cast<KeyTestState*>(pctx);
+    st->menuCmdCount++;
+    st->lastMenuCmd = QString::fromUtf8(id ? id : "");
+    return GRIDLOCK_OK;
+  };
+
+  gridlock_command_desc_t cSpace{};
+  cSpace.struct_size = sizeof(cSpace);
+  cSpace.command_id_utf8 = "lua.keymap_fn_1";
+  cSpace.title_utf8 = "<Space>";
+  cSpace.callback = spaceCb;
+  cSpace.plugin_ctx = &kstate;
+  QCOMPARE(api.keymap->register_command(api.host_ctx, &cSpace), GRIDLOCK_OK);
+
+  gridlock_command_desc_t cLeft{};
+  cLeft.struct_size = sizeof(cLeft);
+  cLeft.command_id_utf8 = "lua.keymap_fn_2";
+  cLeft.title_utf8 = "h";
+  cLeft.callback = leftCb;
+  cLeft.plugin_ctx = &kstate;
+  QCOMPARE(api.keymap->register_command(api.host_ctx, &cLeft), GRIDLOCK_OK);
+
+  gridlock_keymap_desc_t kmSpace{};
+  kmSpace.struct_size = sizeof(kmSpace);
+  kmSpace.mode = GRIDLOCK_KEYMAP_MODE_GLOBAL;
+  kmSpace.lhs_utf8 = "<Space>";
+  kmSpace.command_id_utf8 = "lua.keymap_fn_1";
+  kmSpace.buffer_id = vbufId;
+  QCOMPARE(api.keymap->set_keymap(api.host_ctx, &kmSpace), GRIDLOCK_OK);
+
+  gridlock_keymap_desc_t kmLeft{};
+  kmLeft.struct_size = sizeof(kmLeft);
+  kmLeft.mode = GRIDLOCK_KEYMAP_MODE_NORMAL;
+  kmLeft.lhs_utf8 = "h";
+  kmLeft.command_id_utf8 = "lua.keymap_fn_2";
+  kmLeft.buffer_id = vbufId;
+  QCOMPARE(api.keymap->set_keymap(api.host_ctx, &kmLeft), GRIDLOCK_OK);
+
+  QKeyEvent spaceOverride(QEvent::ShortcutOverride, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  spaceOverride.ignore();
+  QCoreApplication::sendEvent(vbufView, &spaceOverride);
+  QVERIFY2(spaceOverride.isAccepted(),
+           "SourceCodeView::event(ShortcutOverride) must accept buffer-local <Space> keymap");
+
+  QTest::keyClick(vbufView, Qt::Key_Space);
+  QCOMPARE(kstate.spaceCount, 1);
+  QCOMPARE(tabMgr->viewForBufferId(vbufId), vbufView);
+  QCOMPARE(tabMgr->currentSourceCodeView(), vbufView);
+  QCOMPARE(vbufView->toPlainText(), QStringLiteral("row 1\nrow 2"));
+
+  vbufView->setEditorMode(GRIDLOCK_KEYMAP_MODE_NORMAL);
+  QKeyEvent hOverride(QEvent::ShortcutOverride, Qt::Key_H, Qt::NoModifier, QStringLiteral("h"));
+  hOverride.ignore();
+  QCoreApplication::sendEvent(vbufView, &hOverride);
+  QVERIFY2(hOverride.isAccepted(),
+           "SourceCodeView::event(ShortcutOverride) must accept modal normal-mode 'h' keymap");
+  QTest::keyClick(vbufView, Qt::Key_H);
+  QCOMPARE(kstate.leftCount, 1);
+  QCOMPARE(tabMgr->viewForBufferId(vbufId), vbufView);
+  QCOMPARE(vbufView->toPlainText(), QStringLiteral("row 1\nrow 2"));
+  vbufView->setEditorMode(GRIDLOCK_KEYMAP_MODE_INSERT);
+
+  // 3. Per-plugin submenu grouping in Tools -> Plugins: 12 commands -> 1 submenu, helper commands filtered,
+  //    and triggering a submenu action executes the registered callback end-to-end.
+  QVector<QByteArray> ids, titles;
+  ids.reserve(12);
+  titles.reserve(12);
+  for (int i = 0; i < 12; ++i) {
+    ids.append(QStringLiteral("gridgame.cmd_%1").arg(i).toUtf8());
+    titles.append(QStringLiteral("Grid Action %1").arg(i).toUtf8());
+    gridlock_command_desc_t cd{};
+    cd.struct_size = sizeof(cd);
+    cd.command_id_utf8 = ids.last().constData();
+    cd.title_utf8 = titles.last().constData();
+    cd.callback = menuCb;
+    cd.plugin_ctx = &kstate;
+    QCOMPARE(api.keymap->register_command(api.host_ctx, &cd), GRIDLOCK_OK);
+  }
+
+  mw.rebuildToolsPluginsMenu();
+  auto* toolsPluginsMenu = mw.findChild<QMenu*>(QStringLiteral("menuToolsPlugins"));
+  QVERIFY(toolsPluginsMenu != nullptr);
+
+  int pluginSubmenus = 0;
+  int flatPluginActions = 0;
+  QMenu* gridGameSubmenu = nullptr;
+  for (QAction* act : toolsPluginsMenu->actions()) {
+    if (!act || act->isSeparator() || act->objectName() == QLatin1String("actionManagePlugins")) continue;
+    if (act->menu() != nullptr) {
+      ++pluginSubmenus;
+      if (act->menu()->objectName().contains(QStringLiteral("org.test.gridgame")) ||
+          act->text().contains(QStringLiteral("org.test.gridgame"))) {
+        gridGameSubmenu = act->menu();
+      }
+    } else if (act->objectName().startsWith(QStringLiteral("pluginCmd_"))) {
+      ++flatPluginActions;
+    }
+  }
+  QCOMPARE(flatPluginActions, 0);
+  QCOMPARE(pluginSubmenus, 1);
+  QVERIFY2(gridGameSubmenu != nullptr, "Tools -> Plugins must create one submenu per owning plugin");
+  QCOMPARE(gridGameSubmenu->actions().size(), 12);
+  QVERIFY2(mw.findChild<QAction*>(QStringLiteral("pluginCmd_lua.keymap_fn_1")) == nullptr,
+           "Synthetic keybind helper lua.keymap_fn_* must not clutter Tools -> Plugins");
+
+  auto* cmd5Act = mw.findChild<QAction*>(QStringLiteral("pluginCmd_gridgame.cmd_5"));
+  QVERIFY(cmd5Act != nullptr);
+  cmd5Act->trigger();
+  QApplication::processEvents();
+  QCOMPARE(kstate.menuCmdCount, 1);
+  QCOMPARE(kstate.lastMenuCmd, QStringLiteral("gridgame.cmd_5"));
+
+  // Floating "popup" panel must be a top-level Qt::Tool window with title bar & close button chrome.
+  gridlock_panel_desc_t pdesc{};
+  pdesc.struct_size = sizeof(pdesc);
+  pdesc.panel_key_utf8 = "floating_tool_chrome_test";
+  pdesc.title_utf8 = "Floating Tool Chrome";
+  pdesc.kind = GRIDLOCK_PANEL_CANVAS;
+  pdesc.dock_area = GRIDLOCK_PANEL_DOCK_POPUP;
+  uint64_t floatPanelId = 0u;
+  QCOMPARE(api.ui->create_panel(api.host_ctx, &pdesc, &floatPanelId), GRIDLOCK_OK);
+  QApplication::processEvents();
+  auto* floatDlg = mw.findChild<QDialog*>(QStringLiteral("pluginFloatingPanel_floating_tool_chrome_test"));
+  QVERIFY2(floatDlg != nullptr, "Floating popup panel must create a QDialog host");
+  const Qt::WindowFlags fl = floatDlg->windowFlags();
+  QVERIFY2((fl & Qt::WindowType_Mask) == Qt::Tool, "Floating panel must use Qt::Tool window type");
+  QVERIFY2(fl.testFlag(Qt::WindowTitleHint), "Floating panel must have Qt::WindowTitleHint");
+  QVERIFY2(fl.testFlag(Qt::WindowCloseButtonHint), "Floating panel must have Qt::WindowCloseButtonHint");
+  QVERIFY2(!fl.testFlag(Qt::FramelessWindowHint), "Floating panel must not set Qt::FramelessWindowHint");
+  QVERIFY2((fl & Qt::WindowType_Mask) != Qt::Popup, "Floating panel must not use Qt::Popup");
+  auto* hdrTitle = floatDlg->findChild<QLabel*>(QStringLiteral("floatingPanelTitleLabel"));
+  auto* closeBtn = floatDlg->findChild<QToolButton*>(QStringLiteral("floatingPanelCloseButton"));
+  QVERIFY2(hdrTitle && hdrTitle->text() == QLatin1String("Floating Tool Chrome"), "Floating panel must show title header");
+  QVERIFY2(closeBtn != nullptr, "Floating panel must expose #floatingPanelCloseButton");
+  closeBtn->click();
+  QApplication::processEvents();
+  QVERIFY2(!mw.pluginManager()->hostBridge()->uiRegistry()->panelIds().contains(floatPanelId),
+           "Clicking #floatingPanelCloseButton must destroy the floating panel");
 }

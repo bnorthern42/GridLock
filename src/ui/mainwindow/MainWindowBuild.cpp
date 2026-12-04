@@ -18,7 +18,7 @@
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
-#include "../../core/plugins/PluginManager.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
@@ -211,8 +211,12 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
 
 /** @brief Returns the resolved source file path for the currently active target. */
 QString MainWindow::activeTargetSourcePath() const {
-    if (!m_currentFile.trimmed().isEmpty()) {
-        const QString resolvedCur = resolveWorkspacePath(m_currentFile), sib = findSiblingSourceFile(resolvedCur);
+    const QString trimmedCur = m_currentFile.trimmed();
+    const bool isVirtualOrScript = trimmedCur.startsWith(QStringLiteral("playground://")) ||
+                                   trimmedCur.startsWith(QStringLiteral("gridlock://")) ||
+                                   trimmedCur.endsWith(QStringLiteral(".lua"), Qt::CaseInsensitive);
+    if (!trimmedCur.isEmpty() && !isVirtualOrScript) {
+        const QString resolvedCur = resolveWorkspacePath(trimmedCur), sib = findSiblingSourceFile(resolvedCur);
         return !sib.isEmpty() ? sib : resolvedCur;
     }
     if (m_targetSelector) {
@@ -239,9 +243,9 @@ QString MainWindow::activeTargetBinaryPath() const {
 
 /** @brief Saves all modified primary and split editor tabs to disk prior to compilation. */
 bool MainWindow::flushModifiedEditorsBeforeBuild() {
-    if (!m_editorTabManager || !m_editorTabManager->hasModifiedTabs()) return true;
+    if (!m_editorTabManager || !m_editorTabManager->hasModifiedDiskTabs()) return true;
     (void)m_editorTabManager->saveAllModifiedTabs();
-    if (!m_editorTabManager->hasModifiedTabs()) return true;
+    if (!m_editorTabManager->hasModifiedDiskTabs()) return true;
     const QString msg = QStringLiteral("[Build Aborted] Failed to save modified editor buffer(s) before compilation (untitled or read-only).");
     appendProgramOutput(-1, msg, true); flushProgramOutputBatch();
     if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);

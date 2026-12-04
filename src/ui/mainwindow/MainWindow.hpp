@@ -34,6 +34,7 @@ struct ProjectScaffoldResult;
 }  // namespace gridlock::core
 
 namespace gridlock::core::plugins {
+class PluginHostBridge;
 class PluginManager;
 }  // namespace gridlock::core::plugins
 
@@ -144,6 +145,8 @@ public:
                                    const QString& coreFilePath, const QString& sessionName);
     /** @brief Starts the target debugging workflow, spawning configured MPI ranks and pausing at entry. */
     void startTargetWorkflow();
+    /** @brief Evaluates vetoable `DebugLaunchPre` plugin autocmds before launching @p targetBinaryPath; returns true if vetoed. */
+    bool checkPluginDebugLaunchVeto(const QString& targetBinaryPath, int rankCount);
     /** @brief Executes the active target or launch configuration directly via QProcess without GDB/DAP (`Ctrl+F5`). */
     bool runTargetWithoutDebuggerWorkflow();
     /** @brief Terminates any running non-debugger execution process cleanly. */
@@ -543,6 +546,8 @@ private:
     void syncProgramOutputForLaunch(int rankCount);
     void pushBuildDiagnosticsToEditors(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics);
     void initializePluginSubsystem();
+    void initializeDeclarativePluginSurfaces(gridlock::core::plugins::PluginHostBridge* bridge);
+    bool populatePluginCommandSubmenus(QMenu* rootMenu);
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();

@@ -20,7 +20,7 @@
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/ShortcutManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
-#include "../../src/core/plugins/PluginManager.hpp"
+#include "../../src/core/plugins/loader/PluginManager.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
