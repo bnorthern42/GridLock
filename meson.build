@@ -355,14 +355,23 @@ gridlock_plugins_dep = declare_dependency(
   dependencies : [gridlock_hpc_dep],
 )
 
-# 3b. Editor UI library: TextLayoutCache, EditorViewport & EditorController (`src/ui/editor/`)
+# 3b. Editor UI library: TextLayoutCache, EditorViewport, EditorController & EditorGutter (`src/ui/editor/`)
 editor_ui_moc_files = qt6.compile_moc(
-  headers : ['src/ui/editor/EditorViewport.hpp', 'src/ui/editor/EditorController.hpp'],
+  headers : [
+    'src/ui/editor/EditorViewport.hpp',
+    'src/ui/editor/EditorController.hpp',
+    'src/ui/editor/EditorGutter.hpp',
+  ],
   dependencies : qt6_app_deps,
 )
 
 gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
-  ['src/ui/editor/TextLayoutCache.cpp', 'src/ui/editor/EditorViewport.cpp', 'src/ui/editor/EditorController.cpp'],
+  [
+    'src/ui/editor/TextLayoutCache.cpp',
+    'src/ui/editor/EditorViewport.cpp',
+    'src/ui/editor/EditorController.cpp',
+    'src/ui/editor/EditorGutter.cpp',
+  ],
   editor_ui_moc_files,
   include_directories : inc,
   dependencies : [gridlock_editor_core_dep] + qt6_app_deps,
@@ -893,6 +902,15 @@ test_editor_controller = executable('test_editor_controller',
   build_by_default : false,
 )
 test('test_editor_controller', test_editor_controller, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_editor_gutter = executable('test_editor_gutter',
+  ['tests/ui/test_editor_gutter.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_editor_gutter.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_editor_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_editor_gutter', test_editor_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
 
 endif
 
