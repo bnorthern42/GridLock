@@ -9,15 +9,15 @@ See also:
 
 ---
 
-## Why a Versioned C ABI Instead of Lua?
+## Zero-Core-Linkage C99 ABI v2.0 & Optional Lua / LuaJIT Host
 
-GridLock exposes `gridlock_plugin_init_v1` and `GridLockHostApi` as a frozen, versioned C99 ABI (`include/gridlock/plugin_api.h`) rather than embedding a Lua runtime inside the core debugger executable. This architectural choice is driven by five HPC and systems-engineering constraints:
+GridLock exposes `gridlock_plugin_init` and `gridlock_host_api_t` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`) as a modular, pure-C99 ABI (`include/gridlock/plugin_api.h`) with **first-class support for C99, C++23, and optional Lua / LuaJIT** plugins:
 
-1. **Direct Native Scientific & HPC Library Access**: Domain plugins routinely link against C, C++, and Fortran scientific libraries such as HDF5, VTK, Eigen, PETSc/MFEM mesh readers, or custom binary/DWARF decoders. A native C ABI lets plugins link those libraries directly with zero FFI marshaling overhead and zero C++ template or ABI name-mangling friction across compiler versions.
-2. **Language Agnosticism**: Any systems or scientific language capable of exporting an `extern "C"` entry point (C, C++, Fortran, Odin, Zig, Go, and others) can build first-class GridLock plugins without fighting an embedded VM binding layer.
-3. **Zero Core Runtime Bloat on HPC Clusters**: Locked-down RHEL, Rocky, and SLES supercomputer environments, Spack software trees, and portable AppImages often ship incompatible Lua versions (Lua 5.1, 5.3, 5.4, or LuaJIT) or omit Lua development headers entirely. Keeping GridLock core free of an embedded scripting VM avoids extra runtime and ABI dependencies on clusters.
-4. **Deterministic Multi-Rank Memory & Hot-Reload Safety**: Inspecting large contiguous arrays and rank memory across dozens or hundreds of MPI ranks benefits from predictable native memory access without VM garbage-collection pauses. Pairing explicit `plugin.map` symbol version scripts (`global: gridlock_plugin_init_v1; local: *;`) with host-owned allocation tracking (`alloc_bytes` / `free_bytes`) enables deterministic `dlclose` / `dlopen` hot-reloading mid-session without restarting the debug job.
-5. **Layering Lua or Other Scripting Hosts on Top**: Choosing a C ABI does not prevent scripting. Because `GridLockHostApi` is a self-contained C contract, a lightweight scripting runtime (such as PUC-Rio Lua or LuaJIT packaged as an optional `libgridlock_lua_host.so` plugin installed via `plugins.toml`) can layer cleanly on top as an external C-ABI plugin without bloating GridLock's core binary.
+1. **Direct Native Scientific & HPC Library Access (C99 & C++23):** Native plugins link directly against C, C++, and Fortran scientific libraries (HDF5, VTK, Eigen, PETSc/MFEM) with zero FFI marshaling overhead and zero Qt header coupling.
+2. **Optional Lua / LuaJIT Scripting Host (`plugins/gridlock_lua/`):** Built as a Tier-2 C++23 plugin (`-Dlua=auto|enabled|disabled`) strictly against the `v2.0` C99 ABI, embedding LuaJIT (`5.1`) or PUC Lua (`5.4`) and exposing idiomatic `gl.*` bindings (`gl.api`/`gl.core`, `gl.buf`, `gl.keymap`, `gl.autocmd`, `gl.dbg`/`gl.mpi`, `gl.ui`, `gl.marks`, `gl.regs`, `gl.diag`) with zero `liblua` linkage in core `gridlock`.
+3. **Deterministic Resource Reclamation & Hot-Reload:** Every loaded plugin receives a dedicated `PluginBindingContext` and `gridlock_host_api_t` instance so unloading or hot-reloading automatically purges panels, popups, timers, keymaps, autocmds, diagnostics, and tracked allocations.
+
+See the complete language references under [`docs/plugins/`](plugins/README.md): [C99 ABI v2.0 Reference](plugins/c99-api.md), [C++23 Plugin Guide](plugins/cpp23-api.md), and [Lua / LuaJIT `gl.*` API Reference](plugins/lua-api.md).
 
 ---
 

@@ -152,14 +152,14 @@ Browse the full [Screenshot Gallery](docs/Gallery.md) for checkpoints, signals, 
 
 ## Native Plugin Ecosystem
 
-GridLock exposes a versioned **C99 plugin ABI (`v1.0`, `gridlock_plugin_init_v1`)** with **28 host callbacks** and an optional header-only **C++23 wrapper library** (`include/gridlock/plugin_cpp_helpers.hpp`):
+GridLock exposes a modular, zero-core-linkage **C99 plugin ABI v2.0 (`0x00020000u`, `gridlock_plugin_init`)** across `include/gridlock/plugin_*.h` with first-class **C99**, **C++23**, and optional **Lua / LuaJIT (`plugins/gridlock_lua/`, `-Dlua=auto`)** support:
 
-* **Zero-Call DWARF Introspection:** Query types and resolve contiguous buffers (`T[N]`, `std::array`, `std::vector`, `std::span`, `std::valarray`, Fortran arrays) without inferior function calls.
-* **Live Hot-Reload While Paused:** Rebuild and reload `.so` plugins in place without closing an MPI session, guarded by C ABI exception firewalls, descriptor checks, and automatic leak reclamation.
-* **Multi-Forge Package Manager:** Install and update plugins from GitHub, GitLab, Codeberg, Gitea, or custom Git URLs with `plugins.toml` / `plugins-lock.toml` manifests and SHA-256 workspace trust.
+* **Modular v2.0 Subsystems:** Composable sub-tables for `core`, `buf` (virtual buffers & extmarks), `keymap` (modal/chorded keymaps & commands), `autocmd` (ordered/vetoable hooks), `dbg` (MI async, type visualizers, rank badges, DWARF inspection), `ui` (tables, trees, 2D retained-mode canvases, heatmaps, floating `Qt::Tool` popups), `marks_regs`, and `diag`.
+* **Optional Lua / LuaJIT Scripting & Live Plugin Playground:** Write `init.lua` scripts using idiomatic `gl.*` APIs with offline LuaRocks support and instruction-count watchdog protection, or iterate live with `-Dplugin_playground=true` and `--config-dir <path>` isolation.
+* **Multi-Forge Package Manager & Live Hot-Reload:** Install and update plugins from GitHub, GitLab, Codeberg, Gitea, or custom Git URLs with `plugins.toml` / `plugins-lock.toml` manifests, SHA-256 workspace trust, and deterministic resource reclamation on unload.
 * **Scaffolding & Headless CI Verification:** Scaffold out-of-tree plugins via `lua scripts/init_plugin.lua` and verify binaries via `./builddir/gridlock --verify-plugin <path.so>`.
 
-Read the [Plugins User Guide](docs/Plugins.md), [Why a Versioned C ABI Instead of Lua?](docs/Plugin-Architecture-and-Lifecycle.md#why-a-versioned-c-abi-instead-of-lua), [C99 ABI Reference](docs/Plugin-C99-ABI-Reference.md), and [Plugin Authoring Guide](docs/Plugin-Authoring-and-UI-Surfaces.md).
+Read the [Plugins User Guide](docs/Plugins.md), [Plugin API Documentation Hub](docs/plugins/README.md) ([C99](docs/plugins/c99-api.md), [C++23](docs/plugins/cpp23-api.md), [Lua / LuaJIT](docs/plugins/lua-api.md)), and [Plugin Architecture & Lifecycle](docs/Plugin-Architecture-and-Lifecycle.md).
 
 ---
 
@@ -191,6 +191,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Engineering Roadmap](docs/ROADMAP.md)
 
 ### Extending & Contributing (Architecture & Plugins)
+* [Plugin API Documentation Hub (C99, C++23 & Lua)](docs/plugins/README.md)
 * [Using Plugins in GridLock](docs/Plugins.md)
 * [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
 * [Plugin Architecture and Lifecycle](docs/Plugin-Architecture-and-Lifecycle.md)
