@@ -1,0 +1,110 @@
+/**
+ * @file EditorViewport.hpp
+ * @brief Pixel-scrolled `QAbstractScrollArea` viewport rendering `BufferEngine` via `TextLayoutCache`.
+ */
+
+#pragma once
+
+#include "TextLayoutCache.hpp"
+#include "core/editor/BufferEngine.hpp"
+
+#include <QAbstractScrollArea>
+#include <QColor>
+#include <QFont>
+#include <QPoint>
+#include <QRect>
+#include <QTimer>
+
+#include <cstddef>
+
+namespace gridlock::ui::editor {
+
+/**
+ * @struct EditorViewportPalette
+ * @brief Theme-ready color tokens used by `EditorViewport` when painting backgrounds, selections, and carets.
+ */
+struct EditorViewportPalette {
+  QColor background{0x14, 0x17, 0x1F};
+  QColor foreground{0xDC, 0xE2, 0xF0};
+  QColor current_line_bg{0x1E, 0x24, 0x32};
+  QColor selection_bg{0x2B, 0x4C, 0x7E, 0xB8};
+  QColor primary_caret{0x61, 0xAF, 0xEF};
+  QColor secondary_caret{0x98, 0xC3, 0x79};
+};
+
+/**
+ * @class EditorViewport
+ * @brief Sub-line pixel-scrolling editor canvas rendering visible lines, multi-selections, and carets.
+ */
+class EditorViewport : public QAbstractScrollArea {
+  Q_OBJECT
+
+ public:
+  explicit EditorViewport(core::editor::BufferEngine* buffer = nullptr, QWidget* parent = nullptr);
+  ~EditorViewport() override;
+
+  /** @brief Attaches `buffer`, registers a change listener, and updates pixel scrollbars. */
+  void set_buffer(core::editor::BufferEngine* buffer);
+  [[nodiscard]] core::editor::BufferEngine* buffer() const noexcept { return m_buffer; }
+
+  /** @brief Updates the editor font across the widget and `TextLayoutCache`. */
+  void set_editor_font(const QFont& font);
+
+  /** @brief Updates rendering colors and schedules a viewport repaint. */
+  void set_palette_colors(const EditorViewportPalette& palette);
+  [[nodiscard]] const EditorViewportPalette& palette_colors() const noexcept { return m_palette; }
+
+  /** @brief Configures caret blink interval in ms (`<= 0` disables blinking) and reduced-motion mode. */
+  void set_caret_blink_interval(int interval_ms);
+  void set_reduced_motion(bool reduced);
+  [[nodiscard]] bool reduced_motion() const noexcept { return m_reducedMotion; }
+  [[nodiscard]] bool is_caret_blink_active() const noexcept { return m_blinkTimer.isActive(); }
+
+  /** @brief Maps a viewport-local pixel position `pos` to a clamped document UTF-8 byte offset. */
+  [[nodiscard]] size_t point_to_byte(QPoint pos) const;
+
+  /** @brief Computes the viewport-local caret rectangle for `byte_offset`. */
+  [[nodiscard]] QRect byte_to_cursor_rect(size_t byte_offset) const;
+
+  /** @brief Scrolls pixel scrollbars minimally so the primary caret is fully visible in `viewport()`. */
+  void ensure_primary_caret_visible();
+
+  /** @brief Returns the 0-based index of the first visible line at the current vertical pixel scroll. */
+  [[nodiscard]] size_t first_visible_line() const noexcept;
+
+  /** @brief Returns the 0-based index of the last visible line at the current vertical pixel scroll. */
+  [[nodiscard]] size_t last_visible_line() const noexcept;
+
+  /** @brief Exposes the underlying `TextLayoutCache` for syntax/diagnostic format attachment and tests. */
+  [[nodiscard]] TextLayoutCache& layout_cache() noexcept { return m_layoutCache; }
+  [[nodiscard]] const TextLayoutCache& layout_cache() const noexcept { return m_layoutCache; }
+
+ protected:
+  void paintEvent(QPaintEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
+  void wheelEvent(QWheelEvent* event) override;
+  void focusInEvent(QFocusEvent* event) override;
+  void focusOutEvent(QFocusEvent* event) override;
+
+ private:
+  void handle_buffer_change(const core::editor::BufferChangeEvent& event);
+  void update_scrollbars();
+  void refresh_blink_state();
+  void repaint_carets();
+
+  core::editor::BufferEngine* m_buffer = nullptr;
+  core::editor::BufferEngine::ChangeListenerId m_listenerId = 0;
+  mutable TextLayoutCache m_layoutCache;
+  EditorViewportPalette m_palette;
+  QTimer m_blinkTimer;
+  int m_blinkIntervalMs = 530;
+  bool m_reducedMotion = false;
+  bool m_caretVisible = true;
+  qreal m_leftPaddingPx = 6.0;
+  qreal m_rightPaddingPx = 24.0;
+  qreal m_topPaddingPx = 4.0;
+  qreal m_bottomPaddingPx = 12.0;
+  mutable qreal m_maxKnownWidthPx = 0.0;
+};
+
+}  // namespace gridlock::ui::editor

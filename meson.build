@@ -355,6 +355,25 @@ gridlock_plugins_dep = declare_dependency(
   dependencies : [gridlock_hpc_dep],
 )
 
+# 3b. Editor UI library: TextLayoutCache & QAbstractScrollArea EditorViewport (`src/ui/editor/`)
+editor_ui_moc_files = qt6.compile_moc(
+  headers : ['src/ui/editor/EditorViewport.hpp'],
+  dependencies : qt6_app_deps,
+)
+
+gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
+  ['src/ui/editor/TextLayoutCache.cpp', 'src/ui/editor/EditorViewport.cpp'],
+  editor_ui_moc_files,
+  include_directories : inc,
+  dependencies : [gridlock_editor_core_dep] + qt6_app_deps,
+)
+
+gridlock_editor_ui_dep = declare_dependency(
+  link_with : gridlock_editor_ui_lib,
+  include_directories : inc,
+  dependencies : [gridlock_editor_core_dep] + qt6_app_deps,
+)
+
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget
 ui_src_files = [
   'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp',
@@ -448,13 +467,13 @@ gridlock_ui_lib = static_library('gridlock_ui',
   ui_src_files,
   ui_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
+  dependencies : [gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
 )
 
 gridlock_ui_dep = declare_dependency(
   link_with : gridlock_ui_lib,
   include_directories : inc,
-  dependencies : [gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
+  dependencies : [gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
 )
 
 # Application entry point & resources
@@ -857,6 +876,15 @@ if have_plugin_playground
     env : ['QT_QPA_PLATFORM=offscreen'],
   )
 endif
+test_editor_viewport = executable('test_editor_viewport',
+  ['tests/ui/test_editor_viewport.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_editor_viewport.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_editor_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_editor_viewport', test_editor_viewport, env : ['QT_QPA_PLATFORM=offscreen'])
+
 endif
 
 mpicc_prog = find_program('mpicc', required: false)
