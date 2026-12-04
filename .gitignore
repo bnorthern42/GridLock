@@ -61,5 +61,7 @@ build_err.txt
 patch_mocks.py
 .gridlock/
 graphify-out/
+build_docs/
+site/
 external/capstone-5.0.6/
 external/packagecache/capstone-*.tar.gz

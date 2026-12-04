@@ -1,0 +1,61 @@
+name: Publish Wiki to GitHub Pages
+
+on:
+  gollum:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * *'
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    name: Build MkDocs Material & Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Clone GitHub Wiki repository
+        run: |
+          rm -rf wiki_src
+          git clone "https://github.com/${{ github.repository }}.wiki.git" wiki_src
+
+      - name: Stage MkDocs sources from Wiki and repo docs
+        run: |
+          python3 scripts/prepare_mkdocs_from_wiki.py \
+            --wiki-dir wiki_src \
+            --repo-docs-dir docs \
+            --out-dir build_docs
+
+      - name: Install MkDocs Material
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install mkdocs-material
+
+      - name: Build static documentation site
+        run: |
+          mkdocs build --strict
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
