@@ -55,4 +55,4 @@ When debugging hybrid MPI + OpenMP scientific applications, raw OS thread IDs (`
 | **Hands-On Walkthrough** | See [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP) |
 
 > [!TIP]
-> **Extending with Custom Plugins:** Build custom thread/task summary panels (`gl.ui.create_panel`) or automated stop hooks (`gl.autocmd.create("RankStopped", ...)`) using the [Lua `gl.*` API Reference](plugins/lua-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).
+> **Extending with Custom Plugins:** Build custom thread/task summary panels (`gl.ui.create_panel`) or automated stop hooks (`gl.autocmd.create("RankStopped", ...)`) using the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).

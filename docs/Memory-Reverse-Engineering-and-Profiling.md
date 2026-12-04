@@ -163,4 +163,4 @@ Switch to the **`BINARY`** perspective (`Alt+3`), or inspect assembly alongside 
   * Displays `ARCH`, focused `MPI RANK`, active `PC/SEEK`, session `STATUS`, per-rank `STACK` (active frame delta `stackTop - $rsp` plus mapped `[stack]` RSS) and `HEAP` (`[heap]` RSS from `/proc/<pid>/smaps`), plus host `RAM` (`/proc/meminfo`) and delta `CPU %` (`/proc/stat`), configurable as `GB`, `%`, or `Both` in `Preferences -> Behavior`.
 
 > [!TIP]
-> **Extending with Custom Plugins:** Stream live register and memory snapshots (`gl.dbg.read_register`, `gl.dbg.read_memory`) into interactive floating 2D canvases and heatmaps (`gl.ui.create_canvas`, `gl.ui.canvas_heatmap`). See the [Lua `gl.*` API Reference](plugins/lua-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).
+> **Extending with Custom Plugins:** Stream live register and memory snapshots (`gl.dbg.read_register`, `gl.dbg.read_memory`) into interactive floating 2D canvases and heatmaps (`gl.ui.create_canvas`, `gl.ui.canvas_heatmap`). See the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).

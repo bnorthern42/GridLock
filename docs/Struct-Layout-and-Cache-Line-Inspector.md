@@ -55,4 +55,4 @@ Compiler alignment rules can silently bloat C and C++ data structures with hidde
 For related low-level workflows (hex diffing across MPI ranks, virtual memory treemaps, Pointer Graph, and 2D Control Flow Graphs), see [Memory, Reverse Engineering, and Profiling](Memory-Reverse-Engineering-and-Profiling).
 
 > [!TIP]
-> **Extending with Custom Plugins:** Register custom regex type visualizers (`gl.dbg.register_type_visualizer`) for domain structs, sparse matrices, and custom allocators directly in `VariablesDockWidget`. See the [Lua `gl.*` API Reference](plugins/lua-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).
+> **Extending with Custom Plugins:** Register custom regex type visualizers (`gl.dbg.register_type_visualizer`) for domain structs, sparse matrices, and custom allocators directly in `VariablesDockWidget`. See the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).

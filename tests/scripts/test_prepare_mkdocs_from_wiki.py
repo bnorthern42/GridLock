@@ -249,6 +249,28 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             audit = (out / "Stability-Audit.md").read_text(encoding="utf-8")
             self.assertIn("[Roadmap](Roadmap.md)", audit)
 
+    def test_nested_plugins_links_fallback_to_flat_volumes_when_absent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            wiki = root / "wiki"
+            repo_docs = root / "repo_docs"
+            out = root / "build_docs"
+            wiki.mkdir()
+            repo_docs.mkdir()
+            (wiki / "Home.md").write_text("# Home\n", encoding="utf-8")
+            (repo_docs / "Plugin-API-Hub.md").write_text("# Hub\n", encoding="utf-8")
+            (repo_docs / "Plugin-Lua-API.md").write_text("# Lua\n", encoding="utf-8")
+            (wiki / "Guide.md").write_text(
+                "- [Hub](plugins/README.md)\n- [Lua](plugins/lua-api.md#canvas)\n",
+                encoding="utf-8",
+            )
+
+            res = self._run_cli(wiki, out, repo_docs_dir=repo_docs)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            guide = (out / "Guide.md").read_text(encoding="utf-8")
+            self.assertIn("[Hub](Plugin-API-Hub.md)", guide)
+            self.assertIn("[Lua](Plugin-Lua-API.md#canvas)", guide)
+
 
 if __name__ == "__main__":
     unittest.main()

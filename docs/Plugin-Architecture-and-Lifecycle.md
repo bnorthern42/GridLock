@@ -3,7 +3,7 @@
 This guide documents the host-side architecture of GridLock's modular **C99 Plugin ABI v2.0** (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`) implemented under `src/core/plugins/` and `src/ui/`, including `PluginHostBridge` subsystem orchestration, `RTLD_GLOBAL` symbol visibility for C-backed LuaRocks, pre-`dlopen` workspace SHA-256 trust gating, `--config-dir` isolation, sandboxed `PluginVerifier` conformance checks, and the shell-free `PluginInstaller` pipeline.
 
 See also:
-* [Plugin API v2.0 Documentation Hub](plugins/README.md) ([C99 ABI](plugins/c99-api.md) | [C++23 Guide](plugins/cpp23-api.md) | [Lua / LuaJIT `gl.*` API](plugins/lua-api.md))
+* [Plugin API v2.0 Documentation Hub](Plugin-API-Hub.md) ([C99 ABI](Plugin-C99-ABI.md) | [C++23 Guide](Plugin-CPP23-API.md) | [Lua / LuaJIT `gl.*` API](Plugin-Lua-API.md))
 * [Using Plugins in GridLock](Plugins.md) (End-User Guide)
 
 ---

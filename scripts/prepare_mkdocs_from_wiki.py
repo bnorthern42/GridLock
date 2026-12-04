@@ -123,10 +123,23 @@ def _normalize_md_target(
                 return f"{rel_idx}{anchor}{title_suffix}"
             return f"{GITHUB_BLOB_BASE}/{repo_rel}{anchor}{title_suffix}"
 
-    # 3. Map Home / Home.md -> index.md.
+    # 3. Map Home / Home.md -> index.md, and nested plugins/* -> top-level Plugin-* when absent.
     if path_part.lower() in {"home", "home.md"} and current_file is not None and out_dir is not None:
         rel_idx = os.path.relpath(out_dir.resolve() / "index.md", current_file.parent.resolve()).replace(os.sep, "/")
         return f"{rel_idx}{anchor}{title_suffix}"
+
+    plugin_aliases = {
+        "plugins/readme.md": "Plugin-API-Hub.md",
+        "plugins/c99-api.md": "Plugin-C99-ABI.md",
+        "plugins/cpp23-api.md": "Plugin-CPP23-API.md",
+        "plugins/lua-api.md": "Plugin-Lua-API.md",
+    }
+    if current_file is not None and out_dir is not None and path_part.lower() in plugin_aliases:
+        if not (current_file.parent / path_part).is_file():
+            alias_target = out_dir.resolve() / plugin_aliases[path_part.lower()]
+            if alias_target.is_file():
+                rel_alias = os.path.relpath(alias_target, current_file.parent.resolve()).replace(os.sep, "/")
+                return f"{rel_alias}{anchor}{title_suffix}"
 
     # 4. Resolve internal links (exact or case-insensitive, with or without .md) against out_dir.
     if current_file is not None and out_dir is not None and not path_part.endswith("/"):

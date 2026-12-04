@@ -190,4 +190,4 @@ Prototype Lua (`gl.*`) and C99 (`v2.0` ABI) extensions without modifying your pe
    ```
 2. Open the **`PLAYGROUND`** tab in the left sidebar (`FILES | SYMBOLS | STRINGS | PLAYGROUND`) and pick a starter template or **`Blank Scratchpad (Lua)`** / **`Blank Plugin (C99)`**.
 3. Press **`Ctrl+Shift+R`** (or click **`Run / Reload`**) to execute immediately, open floating `Qt::Tool` 2D canvas popups (`gl.ui.create_canvas`), and inspect live GDB/MI data (`gl.dbg.read_register`, `gl.dbg.read_memory`).
-4. Press **`Ctrl+S`** (or **`Save File...`**) to export your script to disk, or click **`Unload`** to tear down all playground panels, timers, and keymaps cleanly. See the [Plugin API Hub](plugins/README.md) for full C99, C++23, and Lua references.
+4. Press **`Ctrl+S`** (or **`Save File...`**) to export your script to disk, or click **`Unload`** to tear down all playground panels, timers, and keymaps cleanly. See the [Plugin API Hub](Plugin-API-Hub.md) for full C99, C++23, and Lua references.
