@@ -127,6 +127,88 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             self.assertIn("Plugin Hub: plugins/README.md", nav_yml)
             self.assertNotIn("_Footer", nav_yml)
 
+    def test_index_strips_docs_prefix_and_rewrites_root_repo_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            wiki = root / "wiki"
+            repo_docs = root / "repo_docs"
+            out = root / "build_docs"
+            wiki.mkdir()
+            (repo_docs / "plugins").mkdir(parents=True)
+            (repo_docs / "plugins" / "README.md").write_text("# Plugins\n", encoding="utf-8")
+            (wiki / "Quickstart-and-Workflows.md").write_text("# Quickstart\n", encoding="utf-8")
+            (wiki / "Home.md").write_text(
+                "# GridLock\n\n"
+                "- [Quickstart](docs/Quickstart-and-Workflows.md)\n"
+                "- [Plugins](docs/plugins/README.md)\n"
+                "- [License](LICENSE)\n"
+                "- [Contributing](CONTRIBUTING.md)\n"
+                "- [Changelog](CHANGELOG.md)\n"
+                "- [Security](SECURITY.md)\n"
+                "- [Accessibility](ACCESSIBILITY.md)\n"
+                "- [Flake](flake.nix)\n"
+                "- [Example](examples/mpi/main.cpp)\n"
+                "- [Workflow](.github/workflows/release.yml)\n"
+                "`[Literal](docs/Quickstart-and-Workflows.md)`\n",
+                encoding="utf-8",
+            )
+
+            res = self._run_cli(wiki, out, repo_docs_dir=repo_docs)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            idx = (out / "index.md").read_text(encoding="utf-8")
+            self.assertIn("[Quickstart](Quickstart-and-Workflows.md)", idx)
+            self.assertIn("[Plugins](plugins/README.md)", idx)
+            self.assertIn("[License](https://github.com/bnorthern42/GridLock/blob/master/LICENSE)", idx)
+            self.assertIn("[Contributing](https://github.com/bnorthern42/GridLock/blob/master/CONTRIBUTING.md)", idx)
+            self.assertIn("[Changelog](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md)", idx)
+            self.assertIn("[Security](https://github.com/bnorthern42/GridLock/blob/master/SECURITY.md)", idx)
+            self.assertIn("[Accessibility](https://github.com/bnorthern42/GridLock/blob/master/ACCESSIBILITY.md)", idx)
+            self.assertIn("[Flake](https://github.com/bnorthern42/GridLock/blob/master/flake.nix)", idx)
+            self.assertIn("[Example](https://github.com/bnorthern42/GridLock/blob/master/examples/mpi/main.cpp)", idx)
+            self.assertIn("[Workflow](https://github.com/bnorthern42/GridLock/blob/master/.github/workflows/release.yml)", idx)
+            self.assertIn("`[Literal](docs/Quickstart-and-Workflows.md)`", idx)
+
+    def test_extensionless_internal_and_parent_relative_links_normalized(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            wiki = root / "wiki"
+            out = root / "build_docs"
+            wiki.mkdir()
+            (wiki / "Home.md").write_text("# Home\n", encoding="utf-8")
+            (wiki / "Server-Rack-View.md").write_text("# Server Rack\n", encoding="utf-8")
+            (wiki / "Configuration-and-Customization.md").write_text("# Config\n", encoding="utf-8")
+            (wiki / "Guide.md").write_text(
+                "# Guide\n\n"
+                "- [Config](Configuration-and-Customization)\n"
+                "- [Rack](Server-Rack-View#dynamic-execution)\n"
+                "- [ABI](../include/gridlock/plugin_api.h)\n"
+                "- [Init](../scripts/init_plugin.lua)\n"
+                "- [`../scripts/init_plugin.lua`](../scripts/init_plugin.lua)\n"
+                "- [Tutorial](../tutorial/stencil_omp.f90)\n"
+                "- [Tests](../tests/ui/README.md)\n"
+                "- [RootReadme](../README.md#building-from-source)\n"
+                "```\n"
+                "[Inside](Configuration-and-Customization) [Parent](../scripts/init_plugin.lua)\n"
+                "```\n",
+                encoding="utf-8",
+            )
+
+            res = self._run_cli(wiki, out)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            guide = (out / "Guide.md").read_text(encoding="utf-8")
+            self.assertIn("[Config](Configuration-and-Customization.md)", guide)
+            self.assertIn("[Rack](Server-Rack-View.md#dynamic-execution)", guide)
+            self.assertIn("[ABI](https://github.com/bnorthern42/GridLock/blob/master/include/gridlock/plugin_api.h)", guide)
+            self.assertIn("[Init](https://github.com/bnorthern42/GridLock/blob/master/scripts/init_plugin.lua)", guide)
+            self.assertIn(
+                "[`../scripts/init_plugin.lua`](https://github.com/bnorthern42/GridLock/blob/master/scripts/init_plugin.lua)",
+                guide,
+            )
+            self.assertIn("[Tutorial](https://github.com/bnorthern42/GridLock/blob/master/tutorial/stencil_omp.f90)", guide)
+            self.assertIn("[Tests](https://github.com/bnorthern42/GridLock/blob/master/tests/ui/README.md)", guide)
+            self.assertIn("[RootReadme](index.md#building-from-source)", guide)
+            self.assertIn("[Inside](Configuration-and-Customization) [Parent](../scripts/init_plugin.lua)", guide)
+
 
 if __name__ == "__main__":
     unittest.main()

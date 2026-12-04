@@ -4,13 +4,20 @@
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import re
 import shutil
 import sys
 
+GITHUB_BLOB_BASE = "https://github.com/bnorthern42/GridLock/blob/master"
 WIKI_LINK_RE = re.compile(r"\[\[([^\[\]]+)\]\]")
-INLINE_CODE_RE = re.compile(r"(`+)(.+?)\1")
+MD_LINK_RE = re.compile(r"(!?\[(?:`[^`]*`|[^\[\]])*\])\(([^)\s]+(?:\s+\"[^\"]*\")?)\)")
+TOKEN_RE = re.compile(
+    r"(?P<mdlink>!?\[(?:`[^`]*`|[^\[\]])*\]\([^)\s]+(?:\s+\"[^\"]*\")?\))"
+    r"|(?P<inline>`+[^`]+`+)"
+    r"|(?P<wiki>\[\[[^\[\]]+\]\])"
+)
 WIKI_IMG_URL_RE = re.compile(
     r"https://github\.com/bnorthern42/GridLock/wiki/images/([^\s\)\"']+)",
     re.IGNORECASE,
@@ -20,6 +27,28 @@ SIDEBAR_MD_LINK_RE = re.compile(r"^[-*]\s+\[([^\]]+)\]\(([^)]+)\)")
 SIDEBAR_WIKI_LINK_RE = re.compile(r"^[-*]\s+\[\[([^\[\]]+)\]\]")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 EXCLUDED_WIKI_FILES = {"_Sidebar.md", "_Footer.md", "_Header.md"}
+ROOT_REPO_FILES = {
+    "LICENSE",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "ACCESSIBILITY.md",
+    "flake.nix",
+    "meson.build",
+    "meson_options.txt",
+    "README.md",
+}
+ROOT_REPO_PREFIXES = (
+    "examples/",
+    ".github/",
+    "scripts/",
+    "include/",
+    "src/",
+    "plugins/",
+    "tests/",
+    "tutorial/",
+    "packaging/",
+)
 
 
 def _slug_to_md_target(raw_target: str) -> str:
@@ -37,39 +66,138 @@ def _slug_to_md_target(raw_target: str) -> str:
     return f"{slug}.md{anchor}"
 
 
-def _replace_wiki_links_in_text(segment: str, has_screenshots_dir: bool) -> str:
-    def _link_repl(match: re.Match[str]) -> str:
-        inner = match.group(1).strip()
-        if "|" in inner:
-            label, target = inner.split("|", 1)
-            label = label.strip()
-            target = target.strip()
-        else:
-            label = inner
-            target = inner
-        return f"[{label}]({_slug_to_md_target(target)})"
+def _normalize_md_target(
+    raw_target: str,
+    current_file: pathlib.Path | None,
+    out_dir: pathlib.Path | None,
+) -> str:
+    target = raw_target.strip()
+    title_suffix = ""
+    if " \"" in target and target.endswith("\""):
+        idx = target.index(" \"")
+        title_suffix = target[idx:]
+        target = target[:idx].strip()
 
-    out = WIKI_LINK_RE.sub(_link_repl, segment)
-    out = DOCS_SCREENSHOT_RE.sub(r"screenshots/\1", out)
+    if (
+        not target
+        or target.startswith("#")
+        or target.startswith(("http://", "https://", "mailto:", "tel:", "data:"))
+    ):
+        return raw_target
+
+    path_part = target
+    anchor = ""
+    if "#" in target:
+        path_part, raw_anchor = target.split("#", 1)
+        anchor = f"#{raw_anchor}"
+
+    if path_part.startswith("./"):
+        path_part = path_part[2:]
+
+    # 1. Strip leading docs/ prefix when target lives in out_dir.
+    if path_part.startswith("docs/"):
+        stripped = path_part[len("docs/") :]
+        if out_dir is None or (out_dir / stripped).exists() or (out_dir / f"{stripped}.md").exists():
+            path_part = stripped
+
+    # 2. Check parent-relative links escaping out_dir.
+    if current_file is not None and out_dir is not None and path_part.startswith("../"):
+        out_root = out_dir.resolve()
+        resolved = (current_file.parent / path_part).resolve()
+        try:
+            rel_inside = resolved.relative_to(out_root)
+            if resolved.is_file():
+                norm_rel = os.path.relpath(resolved, current_file.parent).replace(os.sep, "/")
+                return f"{norm_rel}{anchor}{title_suffix}"
+            if (out_root / f"{rel_inside.as_posix()}.md").is_file():
+                norm_rel = os.path.relpath(
+                    out_root / f"{rel_inside.as_posix()}.md", current_file.parent
+                ).replace(os.sep, "/")
+                return f"{norm_rel}{anchor}{title_suffix}"
+        except ValueError:
+            repo_rel = path_part
+            while repo_rel.startswith("../"):
+                repo_rel = repo_rel[3:]
+            if repo_rel.lower() == "readme.md":
+                rel_idx = os.path.relpath(out_root / "index.md", current_file.parent).replace(os.sep, "/")
+                return f"{rel_idx}{anchor}{title_suffix}"
+            return f"{GITHUB_BLOB_BASE}/{repo_rel}{anchor}{title_suffix}"
+
+    # 3. Map Home / Home.md -> index.md.
+    if path_part.lower() in {"home", "home.md"} and current_file is not None and out_dir is not None:
+        rel_idx = os.path.relpath(out_dir.resolve() / "index.md", current_file.parent.resolve()).replace(os.sep, "/")
+        return f"{rel_idx}{anchor}{title_suffix}"
+
+    # 4. Append .md to extensionless internal links when <target>.md exists in out_dir.
+    if current_file is not None and out_dir is not None and not path_part.endswith("/"):
+        cand_file = current_file.parent / path_part
+        if not cand_file.is_file():
+            cand_md = current_file.parent / f"{path_part}.md"
+            if cand_md.is_file():
+                return f"{path_part}.md{anchor}{title_suffix}"
+
+    # 5. Rewrite root repository file/directory links to GitHub blob URLs if absent from out_dir.
+    is_root_repo = path_part in ROOT_REPO_FILES or path_part.startswith(ROOT_REPO_PREFIXES)
+    if is_root_repo:
+        exists_in_out = current_file is not None and (current_file.parent / path_part).exists()
+        if not exists_in_out:
+            if path_part.lower() == "readme.md" and current_file is not None and out_dir is not None:
+                rel_idx = os.path.relpath(out_dir.resolve() / "index.md", current_file.parent.resolve()).replace(
+                    os.sep, "/"
+                )
+                return f"{rel_idx}{anchor}{title_suffix}"
+            return f"{GITHUB_BLOB_BASE}/{path_part}{anchor}{title_suffix}"
+
+    return f"{path_part}{anchor}{title_suffix}"
+
+
+def _transform_line_outside_inline_code(
+    line: str,
+    has_screenshots_dir: bool,
+    current_file: pathlib.Path | None,
+    out_dir: pathlib.Path | None,
+) -> str:
     img_prefix = "screenshots/" if has_screenshots_dir else "images/"
-    out = WIKI_IMG_URL_RE.sub(lambda m: f"{img_prefix}{m.group(1)}", out)
-    return out
 
+    def _rewrite_plain(seg: str) -> str:
+        seg = DOCS_SCREENSHOT_RE.sub(r"screenshots/\1", seg)
+        seg = WIKI_IMG_URL_RE.sub(lambda m: f"{img_prefix}{m.group(1)}", seg)
+        return seg
 
-def _transform_line_outside_inline_code(line: str, has_screenshots_dir: bool) -> str:
     parts: list[str] = []
     last = 0
-    for m in INLINE_CODE_RE.finditer(line):
+    for m in TOKEN_RE.finditer(line):
         if m.start() > last:
-            parts.append(_replace_wiki_links_in_text(line[last : m.start()], has_screenshots_dir))
-        parts.append(m.group(0))
+            parts.append(_rewrite_plain(line[last : m.start()]))
+        if m.group("inline") is not None:
+            parts.append(m.group("inline"))
+        elif m.group("wiki") is not None:
+            inner = m.group("wiki")[2:-2].strip()
+            if "|" in inner:
+                label, target = (p.strip() for p in inner.split("|", 1))
+            else:
+                label = target = inner
+            parts.append(f"[{label}]({_slug_to_md_target(target)})")
+        elif m.group("mdlink") is not None:
+            lm = MD_LINK_RE.fullmatch(m.group("mdlink"))
+            if lm:
+                prefix = lm.group(1)
+                raw_tgt = _rewrite_plain(lm.group(2))
+                parts.append(f"{prefix}({_normalize_md_target(raw_tgt, current_file, out_dir)})")
+            else:
+                parts.append(m.group("mdlink"))
         last = m.end()
     if last < len(line):
-        parts.append(_replace_wiki_links_in_text(line[last:], has_screenshots_dir))
+        parts.append(_rewrite_plain(line[last:]))
     return "".join(parts)
 
 
-def transform_markdown(text: str, has_screenshots_dir: bool = True) -> str:
+def transform_markdown(
+    text: str,
+    has_screenshots_dir: bool = True,
+    current_file: pathlib.Path | None = None,
+    out_dir: pathlib.Path | None = None,
+) -> str:
     out_lines: list[str] = []
     in_fence = False
     fence_char = ""
@@ -92,7 +220,9 @@ def transform_markdown(text: str, has_screenshots_dir: bool = True) -> str:
         if in_fence:
             out_lines.append(line)
         else:
-            out_lines.append(_transform_line_outside_inline_code(line, has_screenshots_dir))
+            out_lines.append(
+                _transform_line_outside_inline_code(line, has_screenshots_dir, current_file, out_dir)
+            )
     return "".join(out_lines)
 
 
@@ -189,11 +319,10 @@ def stage_docs(
         nav_out.parent.mkdir(parents=True, exist_ok=True)
         nav_out.write_text(nav_yaml, encoding="utf-8")
 
+    # Pass 1: copy all non-special files into out_dir (promoting Home.md -> index.md).
     for item in sorted(wiki_dir.rglob("*")):
         rel = item.relative_to(wiki_dir)
-        if ".git" in rel.parts:
-            continue
-        if item.is_dir():
+        if ".git" in rel.parts or item.is_dir():
             continue
         if len(rel.parts) == 1 and rel.name in EXCLUDED_WIKI_FILES:
             continue
@@ -201,12 +330,18 @@ def stage_docs(
         dest_rel = pathlib.Path("index.md") if (len(rel.parts) == 1 and rel.name == "Home.md") else rel
         dest = out_dir / dest_rel
         dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item, dest)
 
-        if item.suffix.lower() == ".md":
-            raw = item.read_text(encoding="utf-8")
-            dest.write_text(transform_markdown(raw, has_screenshots_dir=has_screenshots), encoding="utf-8")
-        else:
-            shutil.copy2(item, dest)
+    # Pass 2: normalize links in every staged Markdown file using full out_dir knowledge.
+    for md_file in sorted(out_dir.rglob("*.md")):
+        raw = md_file.read_text(encoding="utf-8")
+        transformed = transform_markdown(
+            raw,
+            has_screenshots_dir=has_screenshots or (out_dir / "screenshots").is_dir(),
+            current_file=md_file,
+            out_dir=out_dir,
+        )
+        md_file.write_text(transformed, encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
