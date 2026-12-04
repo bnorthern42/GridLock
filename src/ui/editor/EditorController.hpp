@@ -1,0 +1,73 @@
+/**
+ * @file EditorController.hpp
+ * @brief Event-filter input controller routing keyboard, IME, mouse, wheel, and multi-cursor
+ *        clipboard interactions onto `EditorViewport` and `BufferEngine`.
+ */
+
+#pragma once
+
+#include "EditorViewport.hpp"
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QPoint>
+#include <QPointer>
+
+#include <cstddef>
+
+class QInputMethodEvent;
+class QKeyEvent;
+class QMouseEvent;
+class QWheelEvent;
+
+namespace gridlock::ui::editor {
+
+/**
+ * @class EditorController
+ * @brief Translates Qt keyboard, IME, mouse, wheel, and clipboard events into `BufferEngine` commands.
+ */
+class EditorController : public QObject {
+  Q_OBJECT
+
+ public:
+  explicit EditorController(EditorViewport* viewport = nullptr, QObject* parent = nullptr);
+  ~EditorController() override = default;
+
+  /** @brief Attaches the controller's event filter to `viewport` and `viewport->viewport()`. */
+  void set_viewport(EditorViewport* viewport);
+  [[nodiscard]] EditorViewport* viewport() const noexcept { return m_viewport.data(); }
+
+  /** @brief Copies active selections (or current lines for carets) joined by `\n` to the clipboard. */
+  void copy_to_clipboard();
+
+  /** @brief Copies active selections (or current lines) and deletes them in one undoable batch. */
+  void cut_to_clipboard();
+
+  /** @brief Pastes clipboard text, distributing 1-to-1 per cursor when line count matches cursor count. */
+  void paste_from_clipboard();
+
+ protected:
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
+ private:
+  [[nodiscard]] core::editor::BufferEngine* engine() const noexcept;
+  bool handle_key_press(QKeyEvent* event);
+  bool handle_input_method(QInputMethodEvent* event);
+  bool handle_mouse_press(QMouseEvent* event, QPoint vp_pos);
+  bool handle_mouse_double_click(QMouseEvent* event, QPoint vp_pos);
+  bool handle_mouse_move(QMouseEvent* event, QPoint vp_pos);
+  bool handle_mouse_release(QMouseEvent* event);
+  bool handle_wheel(QWheelEvent* event);
+
+  bool apply_surround_pair(char open_ch, char close_ch);
+  void indent_selections(bool dedent);
+  void select_word_at(size_t byte_offset);
+  void select_line_at(size_t byte_offset);
+
+  QPointer<EditorViewport> m_viewport;
+  bool m_dragging = false;
+  QElapsedTimer m_doubleClickTimer;
+  QPoint m_lastDoubleClickPos;
+};
+
+}  // namespace gridlock::ui::editor
