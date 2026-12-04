@@ -15,8 +15,10 @@
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "MainWindowInternal.hpp"
 
+#include <QDockWidget>
 #include <QMainWindow>
 #include <QMap>
+#include <QMenu>
 #include <QPoint>
 #include <QPointer>
 #include <QProcess>
@@ -24,6 +26,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <QWidget>
 #include <functional>
 #include <memory>
 #include <unordered_map>

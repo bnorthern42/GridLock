@@ -61,10 +61,17 @@ jobs:
             gdb \
             openmpi-bin
 
+      - name: Configure ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: deb-${{ runner.os }}-${{ github.ref_name }}
+          restore-keys: |
+            deb-${{ runner.os }}-
+
       - name: Build Qt-Advanced-Stylesheets submodule
         run: |
           if [ -f external/Qt-Advanced-Stylesheets/CMakeLists.txt ]; then
-            cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -GNinja \
+            CC="ccache gcc" CXX="ccache g++" cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -GNinja \
               -DQT_VERSION_MAJOR=6 \
               -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_INSTALL_PREFIX=/usr \
@@ -76,12 +83,12 @@ jobs:
 
       - name: Configure and compile GridLock
         run: |
-          meson setup builddir \
+          CC="ccache gcc" CXX="ccache g++" meson setup builddir \
             --prefix=/usr \
             --buildtype=release \
             -Dlua=auto \
             -Dplugin_playground=false
-          ninja -C builddir
+          meson compile -C builddir gridlock gridlock_lua
 
       - name: Build Debian .deb package
         run: |
