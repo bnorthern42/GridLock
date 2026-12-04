@@ -23,6 +23,8 @@
 #include "../../src/core/plugins/PluginHostBridge.hpp"
 #include "../../src/core/plugins/loader/PluginManager.hpp"
 #include "../../src/core/plugins/playground/PluginPlaygroundRunner.hpp"
+#include "../../src/core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp"
+#include "../../src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/docks/BuildDiagnosticsDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
@@ -424,6 +426,84 @@ class TestPluginPlaygroundUi : public QObject {
     QVERIFY(sidebar->openTemplateByIndex(0));
     QApplication::processEvents();
     QCOMPARE(tabMgr->currentSourceCodeView()->toPlainText(), originalScratchText);
+  }
+
+  void testFloatingCanvasClickKeyInputAndNormalKeymapPriority() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+    qputenv("GRIDLOCK_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(isoCfgDir.path());
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      if (hadCfgEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevCfgEnv);
+      else qunsetenv("GRIDLOCK_CONFIG_DIR");
+    });
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+    auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+    auto* tabMgr = mw.editorTabManager();
+    QVERIFY(explorer != nullptr && tabMgr != nullptr);
+    auto* sidebar = explorer->findChild<gridlock::ui::PluginPlaygroundSidebarWidget*>();
+    QVERIFY(sidebar != nullptr);
+    QVERIFY(sidebar->openTemplateByIndex(0));
+    QApplication::processEvents();
+
+    auto* pgView = tabMgr->currentSourceCodeView();
+    QVERIFY(pgView != nullptr);
+#ifdef GRIDLOCK_PLAYGROUND_LUA_SO
+    pgView->setPlainText(QStringLiteral(
+        "local cid = gl.ui.create_canvas('Game Canvas', 'popup')\n"
+        "gl.ui.canvas_draw(cid, { { type = 'rect', x = 0, y = 0, w = 200, h = 200, color = 0x222222FF, filled = true } })\n"
+        "gl.ui.canvas_on_click(cid, function(ev)\n"
+        "  gl.ui.set_status_segment('pg_cv_click', string.format('%d', ev.button))\n"
+        "end)\n"
+        "gl.ui.canvas_on_key(cid, function(ev)\n"
+        "  gl.ui.set_status_segment('pg_cv_key', ev.key)\n"
+        "end)\n"
+        "gl.keymap.register_command('pg.test_h', 'Test H', function()\n"
+        "  gl.ui.set_status_segment('pg_km_h', 'HIT')\n"
+        "end)\n"
+        "gl.keymap.set('normal', 'h', 'pg.test_h')\n"));
+    auto* reloadBtn = sidebar->findChild<QPushButton*>(QStringLiteral("playgroundReloadBtn"));
+    auto* unloadBtn = sidebar->findChild<QPushButton*>(QStringLiteral("playgroundUnloadBtn"));
+    QVERIFY(reloadBtn && unloadBtn);
+    reloadBtn->click();
+    QApplication::processEvents();
+
+    auto* floatDlg = mw.findChild<QDialog*>(QStringLiteral("pluginFloatingPanel_lua.canvas.game_canvas"));
+    QVERIFY(floatDlg != nullptr && floatDlg->isVisible());
+    auto* canvas = floatDlg->findChild<gridlock::core::plugins::PluginCanvasWidget*>();
+    QVERIFY(canvas != nullptr);
+    QCOMPARE(canvas->focusPolicy(), Qt::StrongFocus);
+
+    const QPoint center = canvas->rect().center();
+    QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+    QApplication::processEvents();
+    auto* uiReg = mw.pluginManager()->hostBridge()->uiRegistry();
+    QVERIFY2(uiReg->statusSegment(QStringLiteral("pg_cv_click")).has_value() &&
+                 uiReg->statusSegment(QStringLiteral("pg_cv_click"))->text == QLatin1String("1"),
+             "Stationary left-click on PluginCanvasWidget must fire canvas_on_click");
+
+    QTest::keyClick(canvas, Qt::Key_Left);
+    QApplication::processEvents();
+    QVERIFY2(uiReg->statusSegment(QStringLiteral("pg_cv_key")).has_value() &&
+                 uiReg->statusSegment(QStringLiteral("pg_cv_key"))->text == QLatin1String("Left"),
+             "Key press on focused PluginCanvasWidget must fire canvas_on_key");
+
+    pgView->setEditorMode(GRIDLOCK_KEYMAP_MODE_NORMAL);
+    QTest::keyClick(pgView, Qt::Key_H);
+    QApplication::processEvents();
+    QVERIFY2(uiReg->statusSegment(QStringLiteral("pg_km_h")).has_value() &&
+                 uiReg->statusSegment(QStringLiteral("pg_km_h"))->text == QLatin1String("HIT"),
+             "gl.keymap.set('normal', 'h', ...) must execute registered command in Normal mode");
+
+    unloadBtn->click();
+    QApplication::processEvents();
+#endif
   }
 };
 

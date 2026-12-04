@@ -101,6 +101,7 @@ DeclarativeUiRegistry::DeclarativeUiRegistry(QObject* parent) : QObject(parent) 
   m_vtable.canvas_blit_scalar_grid = &DeclarativeUiRegistry::cbCanvasBlitScalarGrid;
   m_vtable.canvas_blit_rgba = &DeclarativeUiRegistry::cbCanvasBlitRgba;
   m_vtable.canvas_set_click_handler = &DeclarativeUiRegistry::cbCanvasSetClickHandler;
+  m_vtable.canvas_set_key_handler = &DeclarativeUiRegistry::cbCanvasSetKeyHandler;
 }
 
 void DeclarativeUiRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -643,10 +644,22 @@ void DeclarativeUiRegistry::invokeCanvasClick(uint64_t panelId,
     cb = it->second.canvasClickCb;
     userData = it->second.canvasClickUserData;
   }
-  try {
-    cb(userData, panelId, worldX, worldY, gridRow, gridCol, button);
-  } catch (...) {
-  }
+  try { cb(userData, panelId, worldX, worldY, gridRow, gridCol, button); } catch (...) {}
+}
+
+bool DeclarativeUiRegistry::hasCanvasKeyHandler(uint64_t panelId) const {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  const auto it = m_panels.find(panelId);
+  return it != m_panels.end() && it->second.canvasKeyCb != nullptr;
+}
+
+void DeclarativeUiRegistry::invokeCanvasKey(uint64_t panelId, const QString& keyName, int32_t qtKey, uint32_t mods) {
+  gridlock_canvas_key_cb cb = nullptr; void* ud = nullptr;
+  { std::lock_guard<std::mutex> lock(m_mutex); auto it = m_panels.find(panelId);
+    if (it == m_panels.end() || !it->second.canvasKeyCb) return;
+    cb = it->second.canvasKeyCb; ud = it->second.canvasKeyUserData; }
+  const QByteArray k = keyName.toUtf8();
+  try { cb(ud, panelId, k.constData(), qtKey, mods); } catch (...) {}
 }
 
 GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCanvasSubmitCommands(
@@ -662,23 +675,15 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCanvasSubmitCommands(
       const gridlock_draw_cmd_t& src = cmds[i];
       if (src.struct_size < sizeof(gridlock_draw_cmd_t)) return GRIDLOCK_ERR_INVALID_ARG;
       RetainedDrawCmd dst;
-      dst.op = src.op;
-      dst.x = src.x;
-      dst.y = src.y;
-      dst.w = src.w;
-      dst.h = src.h;
-      dst.radius = src.radius;
+      dst.op = src.op; dst.x = src.x; dst.y = src.y; dst.w = src.w; dst.h = src.h; dst.radius = src.radius;
       dst.strokeWidth = src.stroke_width > 0.0f ? src.stroke_width : 1.5f;
-      dst.rgbaStroke = src.rgba_stroke;
-      dst.rgbaFill = src.rgba_fill;
+      dst.rgbaStroke = src.rgba_stroke; dst.rgbaFill = src.rgba_fill;
       dst.fontPt = src.font_pt > 0.0f ? src.font_pt : 9.0f;
       if (src.text_utf8 != nullptr) dst.text = QString::fromUtf8(src.text_utf8);
       if (src.points != nullptr && src.point_count > 0u) {
         const uint32_t nPts = std::min<uint32_t>(src.point_count, 65536u);
         dst.points.reserve(static_cast<qsizetype>(nPts));
-        for (uint32_t j = 0u; j < nPts; ++j) {
-          dst.points.append(QPointF(src.points[j].x, src.points[j].y));
-        }
+        for (uint32_t j = 0u; j < nPts; ++j) dst.points.append(QPointF(src.points[j].x, src.points[j].y));
       }
       retained.append(std::move(dst));
     }
@@ -692,9 +697,7 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCanvasSubmitCommands(
     }
     emit self->canvasUpdated(panelId);
     return GRIDLOCK_OK;
-  } catch (...) {
-    return GRIDLOCK_ERR_UNSUPPORTED;
-  }
+  } catch (...) { return GRIDLOCK_ERR_UNSUPPORTED; }
 }
 
 GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCanvasBlitScalarGrid(
@@ -769,17 +772,28 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCanvasSetClickHandler(
     void* hostCtx, gridlock_panel_id_t panelId, gridlock_canvas_click_cb cb, void* userData) noexcept {
   try {
     DeclarativeUiRegistry* self = uiRegFromHostCtx(hostCtx);
-    if (self == nullptr || panelId == GRIDLOCK_INVALID_PANEL_ID) return GRIDLOCK_ERR_INVALID_ARG;
+    if (!self || panelId == GRIDLOCK_INVALID_PANEL_ID) return GRIDLOCK_ERR_INVALID_ARG;
     std::lock_guard<std::mutex> lock(self->m_mutex);
     auto it = self->m_panels.find(panelId);
     if (it == self->m_panels.end()) return GRIDLOCK_ERR_NOT_FOUND;
     if (it->second.info.kind != GRIDLOCK_PANEL_CANVAS) return GRIDLOCK_ERR_INVALID_ARG;
-    it->second.canvasClickCb = cb;
-    it->second.canvasClickUserData = cb ? userData : nullptr;
+    it->second.canvasClickCb = cb; it->second.canvasClickUserData = cb ? userData : nullptr;
     return GRIDLOCK_OK;
-  } catch (...) {
-    return GRIDLOCK_ERR_UNSUPPORTED;
-  }
+  } catch (...) { return GRIDLOCK_ERR_UNSUPPORTED; }
+}
+
+GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCanvasSetKeyHandler(
+    void* hostCtx, gridlock_panel_id_t panelId, gridlock_canvas_key_cb cb, void* userData) noexcept {
+  try {
+    DeclarativeUiRegistry* self = uiRegFromHostCtx(hostCtx);
+    if (!self || panelId == GRIDLOCK_INVALID_PANEL_ID) return GRIDLOCK_ERR_INVALID_ARG;
+    std::lock_guard<std::mutex> lock(self->m_mutex);
+    auto it = self->m_panels.find(panelId);
+    if (it == self->m_panels.end()) return GRIDLOCK_ERR_NOT_FOUND;
+    if (it->second.info.kind != GRIDLOCK_PANEL_CANVAS) return GRIDLOCK_ERR_INVALID_ARG;
+    it->second.canvasKeyCb = cb; it->second.canvasKeyUserData = cb ? userData : nullptr;
+    return GRIDLOCK_OK;
+  } catch (...) { return GRIDLOCK_ERR_UNSUPPORTED; }
 }
 
 }  // namespace gridlock::core::plugins

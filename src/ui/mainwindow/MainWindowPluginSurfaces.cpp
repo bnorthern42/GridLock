@@ -285,6 +285,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       });
       dlg->show();
       dlg->raise();
+      panelWidget->setFocus();
       state->floatingPanelDialogs.insert(panelId, dlg);
     } else if (info.dockArea == GRIDLOCK_PANEL_DOCK_RIGHT) {
       QTabWidget* rightTabs = ensureRightPanelDock();

@@ -154,13 +154,48 @@ void GRIDLOCK_CALL trampolineCanvasClickFn(void* userData,
   LuaVmRuntime* rt = slot->runtime;
   lua_State* L = rt->state();
   lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
+  lua_createtable(L, 0, 6);
   lua_pushnumber(L, static_cast<lua_Number>(worldX));
+  lua_setfield(L, -2, "x");
   lua_pushnumber(L, static_cast<lua_Number>(worldY));
+  lua_setfield(L, -2, "y");
   lua_pushinteger(L, gridRow);
+  lua_setfield(L, -2, "row");
   lua_pushinteger(L, gridCol);
+  lua_setfield(L, -2, "col");
   lua_pushinteger(L, button);
+  lua_setfield(L, -2, "button");
   lua_pushinteger(L, static_cast<lua_Integer>(panelId));
-  (void)rt->runProtectedCall(6, 0, "gl.ui.canvas_on_click");
+  lua_setfield(L, -2, "panel_id");
+  (void)rt->runProtectedCall(1, 0, "gl.ui.canvas_on_click");
+}
+
+void GRIDLOCK_CALL trampolineCanvasKeyFn(void* userData,
+                                         gridlock_panel_id_t panelId,
+                                         const char* keyUtf8,
+                                         int32_t qtKey,
+                                         uint32_t modifiers) noexcept {
+  auto* slot = static_cast<LuaCallbackSlot*>(userData);
+  if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) return;
+  LuaVmRuntime* rt = slot->runtime;
+  lua_State* L = rt->state();
+  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
+  lua_createtable(L, 0, 7);
+  lua_pushstring(L, keyUtf8 ? keyUtf8 : "");
+  lua_setfield(L, -2, "key");
+  lua_pushinteger(L, qtKey);
+  lua_setfield(L, -2, "code");
+  lua_pushinteger(L, static_cast<lua_Integer>(modifiers));
+  lua_setfield(L, -2, "modifiers");
+  lua_pushboolean(L, (modifiers & 1u) != 0u ? 1 : 0);
+  lua_setfield(L, -2, "shift");
+  lua_pushboolean(L, (modifiers & 2u) != 0u ? 1 : 0);
+  lua_setfield(L, -2, "ctrl");
+  lua_pushboolean(L, (modifiers & 4u) != 0u ? 1 : 0);
+  lua_setfield(L, -2, "alt");
+  lua_pushinteger(L, static_cast<lua_Integer>(panelId));
+  lua_setfield(L, -2, "panel_id");
+  (void)rt->runProtectedCall(1, 0, "gl.ui.canvas_on_key");
 }
 
 int l_ui_create_canvas(lua_State* L) {
@@ -408,6 +443,24 @@ int l_ui_canvas_on_click(lua_State* L) {
   return 1;
 }
 
+int l_ui_canvas_on_key(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->canvas_set_key_handler) return 0;
+  const auto pid = static_cast<gridlock_panel_id_t>(luaL_checkinteger(L, 1));
+  if (lua_isnil(L, 2)) {
+    const GridLockStatus st = rt->host()->ui->canvas_set_key_handler(rt->host()->host_ctx, pid, nullptr, nullptr);
+    lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+    return 1;
+  }
+  luaL_checktype(L, 2, LUA_TFUNCTION);
+  LuaCallbackSlot* slot = rt->retainCallback(2);
+  const GridLockStatus st = rt->host()->ui->canvas_set_key_handler(
+      rt->host()->host_ctx, pid, &trampolineCanvasKeyFn, slot);
+  if (st != GRIDLOCK_OK) rt->releaseCallbackSlot(slot);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
 }  // namespace
 
 void registerLuaCanvasBindings(lua_State* L, int uiTableIdx) {
@@ -417,6 +470,7 @@ void registerLuaCanvasBindings(lua_State* L, int uiTableIdx) {
       {"canvas_heatmap", &l_ui_canvas_heatmap},
       {"canvas_blit", &l_ui_canvas_blit},
       {"canvas_on_click", &l_ui_canvas_on_click},
+      {"canvas_on_key", &l_ui_canvas_on_key},
       {nullptr, nullptr},
   };
   lua_pushvalue(L, uiTableIdx);

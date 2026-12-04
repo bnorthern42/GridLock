@@ -435,8 +435,8 @@ class TestLuaPluginHost : public QObject {
         "}, { vmin = 0.0, vmax = 1.0, colormap = 'plasma' }))\n"
         "local px = string.char(255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,0,255)\n"
         "assert(gl.ui.canvas_blit(pid, px, 2, 2))\n"
-        "assert(gl.ui.canvas_on_click(pid, function(wx, wy, row, col, btn)\n"
-        "  gl.api.log('info', string.format('lua_canvas_click:%d:%d:%d', row, col, btn))\n"
+        "assert(gl.ui.canvas_on_click(pid, function(ev)\n"
+        "  gl.api.log('info', string.format('lua_canvas_click:%d:%d:%d', ev.row, ev.col, ev.button))\n"
         "end))\n"
         "gl.api.log('info', 'lua_canvas_ready:' .. tostring(pid))\n";
     QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
@@ -731,6 +731,45 @@ class TestLuaPluginHost : public QObject {
     mgr.hostBridge()->notifyPluginUnloading(pgCtx.numericPluginId, pgCtx.pluginId);
     QTest::qWait(50);
     QVERIFY(!uiReg->statusSegment(QStringLiteral("pg_defer_stale")).has_value());
+  }
+
+  void testCanvasClickTableAndCanvasOnKeyDispatch() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    const QByteArray initLua =
+        "local pid = gl.ui.create_canvas('Interactive Canvas', 'popup')\n"
+        "assert(type(gl.ui.canvas_on_key) == 'function', 'gl.ui.canvas_on_key must exist')\n"
+        "assert(gl.ui.canvas_on_click(pid, function(ev)\n"
+        "  assert(type(ev) == 'table', 'canvas_on_click must pass table')\n"
+        "  gl.ui.set_status_segment('cv_click', string.format('%.1f,%.1f,%d', ev.x, ev.y, ev.button))\n"
+        "end))\n"
+        "assert(gl.ui.canvas_on_key(pid, function(ev)\n"
+        "  assert(type(ev) == 'table', 'canvas_on_key must pass table')\n"
+        "  gl.ui.set_status_segment('cv_key', string.format('%s:%d:%s', ev.key, ev.code, tostring(ev.shift)))\n"
+        "end))\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), initLua));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+    auto* uiReg = mgr.hostBridge()->uiRegistry();
+    QVERIFY(!uiReg->panelIds().isEmpty());
+    const uint64_t pid = uiReg->panelIds().first();
+    uiReg->invokeCanvasClick(pid, 42.5f, 19.0f, 1, 2, 1);
+    const auto clickSeg = uiReg->statusSegment(QStringLiteral("cv_click"));
+    QVERIFY2(clickSeg.has_value() && clickSeg->text == QLatin1String("42.5,19.0,1"),
+             "canvas_on_click must receive table {x, y, button}");
+    uiReg->invokeCanvasKey(pid, QStringLiteral("Left"), Qt::Key_Left, 1u);
+    const auto keySeg = uiReg->statusSegment(QStringLiteral("cv_key"));
+    QVERIFY2(keySeg.has_value() && keySeg->text == QStringLiteral("Left:%1:true").arg(Qt::Key_Left),
+             "canvas_on_key must receive table {key, code, shift}");
+    mgr.unloadAll();
   }
 };
 

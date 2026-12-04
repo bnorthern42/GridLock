@@ -194,6 +194,13 @@ typedef void (GRIDLOCK_CALL *gridlock_prompt_reply_fn_t)(
     bool accepted,
     const char* value_utf8);
 
+typedef void (GRIDLOCK_CALL *gridlock_canvas_key_cb)(
+    void* user_data,
+    gridlock_panel_id_t panel_id,
+    const char* key_utf8,
+    int32_t qt_key,
+    uint32_t modifiers);
+
 typedef struct gridlock_panel_desc_s {
   uint32_t struct_size;
   const char* panel_key_utf8;
@@ -306,6 +313,10 @@ typedef struct gridlock_ui_api_s {
                                                            gridlock_panel_id_t panel_id,
                                                            gridlock_canvas_click_cb cb,
                                                            void* user_data);
+  GridLockStatus (GRIDLOCK_CALL *canvas_set_key_handler)(void* host_ctx,
+                                                         gridlock_panel_id_t panel_id,
+                                                         gridlock_canvas_key_cb cb,
+                                                         void* user_data);
 } gridlock_ui_api_t;
 
 #ifdef __cplusplus

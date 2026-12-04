@@ -58,6 +58,7 @@ class PluginCanvasWidget : public QWidget {
   void mouseMoveEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
   void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void keyPressEvent(QKeyEvent* event) override;
   void leaveEvent(QEvent* event) override;
 
  private:
@@ -74,6 +75,8 @@ class PluginCanvasWidget : public QWidget {
   QPointF m_panPx{0.0, 0.0};
   bool m_panning = false;
   QPoint m_lastPanPos;
+  bool m_leftPressed = false;
+  QPointF m_leftPressPos;
   bool m_hoverActive = false;
   QPointF m_hoverScreenPos;
 };

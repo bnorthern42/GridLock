@@ -135,6 +135,8 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
                          int32_t gridRow,
                          int32_t gridCol,
                          int32_t button);
+  bool hasCanvasKeyHandler(uint64_t panelId) const;
+  void invokeCanvasKey(uint64_t panelId, const QString& keyName, int32_t qtKey, uint32_t modifiers);
 
  signals:
   void panelCreated(uint64_t panelId);
@@ -159,6 +161,8 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
     CanvasSurfaceSnapshot canvas;
     gridlock_canvas_click_cb canvasClickCb = nullptr;
     void* canvasClickUserData = nullptr;
+    gridlock_canvas_key_cb canvasKeyCb = nullptr;
+    void* canvasKeyUserData = nullptr;
   };
 
   struct PendingPrompt {
@@ -222,6 +226,10 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
                                                               gridlock_panel_id_t panelId,
                                                               gridlock_canvas_click_cb cb,
                                                               void* userData) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbCanvasSetKeyHandler(void* hostCtx,
+                                                            gridlock_panel_id_t panelId,
+                                                            gridlock_canvas_key_cb cb,
+                                                            void* userData) noexcept;
 
   gridlock_ui_api_t m_vtable{};
   mutable std::mutex m_mutex;

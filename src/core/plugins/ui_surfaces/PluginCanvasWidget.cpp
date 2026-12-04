@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -49,7 +51,7 @@ PluginCanvasWidget::PluginCanvasWidget(uint64_t panelId,
     : QWidget(parent), m_panelId(panelId), m_registry(registry) {
   setMouseTracking(true);
   setMinimumSize(180, 120);
-  setFocusPolicy(Qt::ClickFocus);
+  setFocusPolicy(Qt::StrongFocus);
   syncFromRegistry();
   if (m_registry) {
     connect(m_registry, &DeclarativeUiRegistry::canvasUpdated, this, [this](uint64_t updatedId) {
@@ -349,16 +351,10 @@ void PluginCanvasWidget::mousePressEvent(QMouseEvent* event) {
     event->accept();
     return;
   }
-  if (event->button() == Qt::LeftButton && m_registry) {
-    const QRectF plot = plotRect();
-    const QRectF world = computeWorldBounds();
-    const QPointF wp = screenToWorld(event->position(), plot, world);
-    int32_t row = -1, col = -1;
-    (void)mapWorldToGridCell(wp, &row, &col, nullptr);
-    m_registry->invokeCanvasClick(m_panelId,
-                                  static_cast<float>(wp.x()),
-                                  static_cast<float>(wp.y()),
-                                  row, col, 1);
+  if (event->button() == Qt::LeftButton) {
+    setFocus(Qt::MouseFocusReason);
+    m_leftPressed = true;
+    m_leftPressPos = event->position();
     event->accept();
     return;
   }
@@ -386,7 +382,54 @@ void PluginCanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
     event->accept();
     return;
   }
+  if (m_leftPressed && event->button() == Qt::LeftButton) {
+    m_leftPressed = false;
+    const QPointF delta = event->position() - m_leftPressPos;
+    if (m_registry && (delta.x() * delta.x() + delta.y() * delta.y()) < 16.0) {
+      const QRectF plot = plotRect();
+      const QRectF world = computeWorldBounds();
+      const QPointF wp = screenToWorld(event->position(), plot, world);
+      int32_t row = -1, col = -1;
+      (void)mapWorldToGridCell(wp, &row, &col, nullptr);
+      m_registry->invokeCanvasClick(
+          m_panelId, static_cast<float>(wp.x()), static_cast<float>(wp.y()), row, col, 1);
+    }
+    event->accept();
+    return;
+  }
   QWidget::mouseReleaseEvent(event);
+}
+
+void PluginCanvasWidget::keyPressEvent(QKeyEvent* event) {
+  if (!event || !m_registry || !m_registry->hasCanvasKeyHandler(m_panelId)) {
+    QWidget::keyPressEvent(event);
+    return;
+  }
+  QString keyName;
+  switch (event->key()) {
+    case Qt::Key_Left: keyName = QStringLiteral("Left"); break;
+    case Qt::Key_Right: keyName = QStringLiteral("Right"); break;
+    case Qt::Key_Up: keyName = QStringLiteral("Up"); break;
+    case Qt::Key_Down: keyName = QStringLiteral("Down"); break;
+    case Qt::Key_Space: keyName = QStringLiteral("Space"); break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter: keyName = QStringLiteral("Enter"); break;
+    case Qt::Key_Escape: keyName = QStringLiteral("Escape"); break;
+    case Qt::Key_Tab: keyName = QStringLiteral("Tab"); break;
+    case Qt::Key_Backspace: keyName = QStringLiteral("Backspace"); break;
+    default:
+      keyName = (!event->text().isEmpty() && event->text().at(0).isPrint())
+                    ? event->text()
+                    : QKeySequence(event->key()).toString();
+      break;
+  }
+  uint32_t mods = 0u;
+  if (event->modifiers() & Qt::ShiftModifier) mods |= 1u;
+  if (event->modifiers() & Qt::ControlModifier) mods |= 2u;
+  if (event->modifiers() & Qt::AltModifier) mods |= 4u;
+  if (event->modifiers() & Qt::MetaModifier) mods |= 8u;
+  m_registry->invokeCanvasKey(m_panelId, keyName, event->key(), mods);
+  event->accept();
 }
 
 void PluginCanvasWidget::mouseDoubleClickEvent(QMouseEvent* event) {
