@@ -27,29 +27,17 @@ if [[ -d "${DOCS_DIR}/screenshots" ]]; then
 fi
 
 # Map source Markdown paths (relative to docs/) to flat GitHub Wiki page names.
-declare -A PAGE_MAP=(
-    ["Installation-and-Building.md"]="Installation-and-Building"
-    ["Quickstart-and-Workflows.md"]="Quickstart-and-Workflows"
-    ["User-Manual-UI-and-Debugging.md"]="User-Manual-UI-and-Debugging"
-    ["Keyboard-Shortcuts-and-Reference.md"]="Keyboard-Shortcuts-and-Reference"
-    ["MPI-Diagnostics-and-HPC-Analysis.md"]="MPI-Diagnostics-and-HPC-Analysis"
-    ["Server-Rack-View.md"]="Server-Rack-View"
-    ["Struct-Layout-and-Cache-Line-Inspector.md"]="Struct-Layout-and-Cache-Line-Inspector"
-    ["OpenMP-OMPD-Inspector.md"]="OpenMP-OMPD-Inspector"
-    ["Reference-Manual-and-Package-Search.md"]="Reference-Manual-and-Package-Search"
-    ["Memory-Reverse-Engineering-and-Profiling.md"]="Memory-Reverse-Engineering-and-Profiling"
-    ["Tutorials-Walkthrough.md"]="Tutorials-Walkthrough"
-    ["Tutorial-Fortran-OpenMP.md"]="Tutorial-Fortran-OpenMP"
-    ["Gallery.md"]="Gallery"
-    ["GDB-Reference.md"]="GDB-Reference"
-    ["Configuration-and-Customization.md"]="Configuration-and-Customization"
-    ["Plugins.md"]="Plugins"
-    ["Plugin-Architecture-and-Lifecycle.md"]="Plugin-Architecture-and-Lifecycle"
-    ["Plugin-C99-ABI-Reference.md"]="Plugin-C99-ABI-Reference"
-    ["Plugin-Authoring-and-UI-Surfaces.md"]="Plugin-Authoring-and-UI-Surfaces"
-    ["Developer-Architecture-and-Testing.md"]="Developer-Architecture-and-Testing"
-    ["ROADMAP.md"]="Roadmap"
-)
+# Include every top-level docs/*.md file dynamically (mapping ROADMAP.md -> Roadmap).
+declare -A PAGE_MAP=()
+for md_path in "${DOCS_DIR}"/*.md; do
+    [[ -f "${md_path}" ]] || continue
+    base_name="$(basename "${md_path}")"
+    if [[ "${base_name}" == "ROADMAP.md" ]]; then
+        PAGE_MAP["${base_name}"]="Roadmap"
+    else
+        PAGE_MAP["${base_name}"]="${base_name%.md}"
+    fi
+done
 
 rewrite_markdown_links() {
     local src_rel="$1"
@@ -71,6 +59,40 @@ rewrite_markdown_links() {
         sed -i -E "s|\((docs/)?${key}(#[^)]*)?\)|(${wiki_page}\2)|g" "${dst_file}"
         sed -i -E "s|\((\.\./)*(\./)?([A-Za-z0-9_/-]+/)?${base_name}(#[^)]*)?\)|(${wiki_page}\4)|g" "${dst_file}"
     done
+
+    # Rewrite nested docs/plugins/* links to flat Wiki pages.
+    sed -i -E 's|\((docs/)?plugins/README\.md(#[^)]*)?\)|(Plugin-API-Hub\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/c99-api\.md(#[^)]*)?\)|(Plugin-C99-ABI\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/cpp23-api\.md(#[^)]*)?\)|(Plugin-CPP23-API\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/lua-api\.md(#[^)]*)?\)|(Plugin-Lua-API\2)|g' "${dst_file}"
+
+    # Strip .md from any remaining internal relative Markdown links outside fenced code blocks.
+    python3 - "${dst_file}" << 'PYEOF'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+link_re = re.compile(r'\]\(([^)\s]+)\)')
+out = []
+in_fence = False
+for line in p.read_text(encoding="utf-8").splitlines(keepends=True):
+    if line.lstrip().startswith(("```", "~~~")):
+        in_fence = not in_fence
+        out.append(line)
+        continue
+    if in_fence:
+        out.append(line)
+        continue
+    def _repl(m):
+        tgt = m.group(1)
+        if tgt.startswith(("http://", "https://", "mailto:", "#", "../")):
+            return m.group(0)
+        if ".md" in tgt:
+            base, _, anc = tgt.partition("#")
+            if base.endswith(".md") and "/" not in base:
+                return f"]({base[:-3]}{('#' + anc) if anc else ''})"
+        return m.group(0)
+    out.append(link_re.sub(_repl, line))
+p.write_text("".join(out), encoding="utf-8")
+PYEOF
 
     # Rewrite links to root ROADMAP.md to the Wiki Roadmap page.
     sed -i -E 's|\((\.\./)*ROADMAP\.md(#[^)]*)?\)|(Roadmap\2)|g' "${dst_file}"
@@ -123,11 +145,13 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 
 ## Extending & Contributing (Architecture & Plugins)
 
-- [Using Plugins in GridLock](Plugins): Discovering, installing, updating, verifying (`--verify-plugin`), and hot-reloading native plugins from GitHub, GitLab, Codeberg, Gitea, or custom Git URLs.
-- [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, modular C++23 layout, CLI reference, Graphify AST graph, and all 24 Meson test suites.
-- [Plugin Architecture, Lifecycle & Security (Vol. 1)](Plugin-Architecture-and-Lifecycle): Host ownership, pre-`dlopen` `SHA-256` verification, live `hotReloadPlugins`, silent MI channels, and resource quotas.
-- [C99 Plugin ABI & C++23 Wrapper Specification (Vol. 2)](Plugin-C99-ABI-Reference): Frozen 64-bit struct layouts, status/UI enums, all 28 `GridLockHostApi` callbacks, and `include/gridlock/plugin_cpp_helpers.hpp`.
-- [Plugin Authoring, UI Surfaces & Build Recipes (Vol. 3)](Plugin-Authoring-and-UI-Surfaces): Scaffolding with `scripts/init_plugin.lua`, zero-call DWARF container reads, 5 context-menu surfaces, and CI verification.
+- [Using Plugins in GridLock](Plugins): Installing `.so` plugins and `init.lua` scripts, `--config-dir` sandboxing, `plugins.toml` sync, and workspace `SHA-256` trust.
+- [Plugin API v2.0 Hub](Plugin-API-Hub): Quick-decision matrix (Lua/LuaJIT vs. C99 vs. C++23), lifecycle diagram, `--verify-plugin` CI gate, and live Plugin Playground.
+- [C99 ABI v2.0 Reference](Plugin-C99-ABI): Zero-core-linkage C99 vtable (`0x00020000u`), 8 modular sub-tables, `plugin.map` symbol hiding, and thread-safety guarantees.
+- [C++23 Plugin Guide](Plugin-CPP23-API): `extern "C"` / `noexcept` exception firewalls, `std::expected` / RAII helpers, `domain_mesh_probe` walkthrough, and Meson/CMake recipes.
+- [Lua / LuaJIT `gl.*` API](Plugin-Lua-API): `init.lua` & offline LuaRocks, watchdog/sandbox model, async GDB/MI inspection, and retained-mode 2D canvases & heatmaps.
+- [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` ownership, `RTLD_GLOBAL`, `PluginVerifier`, and `PluginInstaller`.
+- [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, modular C++23 layout, CLI reference, Graphify AST graph, and all 40 Meson test suites.
 EOF
 
 cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
@@ -159,10 +183,12 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 
 **Extending & Architecture**
 - [Using Plugins](Plugins)
+- [Plugin API v2.0 Hub](Plugin-API-Hub)
+- [C99 ABI v2.0 Reference](Plugin-C99-ABI)
+- [C++23 Plugin Guide](Plugin-CPP23-API)
+- [Lua / LuaJIT gl.* API](Plugin-Lua-API)
+- [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle)
 - [Developer Architecture](Developer-Architecture-and-Testing)
-- [Vol. 1: Plugin Lifecycle](Plugin-Architecture-and-Lifecycle)
-- [Vol. 2: C99 ABI Spec](Plugin-C99-ABI-Reference)
-- [Vol. 3: Authoring Plugins](Plugin-Authoring-and-UI-Surfaces)
 EOF
 
 cat > "${WIKI_DIR}/_Footer.md" << EOF
