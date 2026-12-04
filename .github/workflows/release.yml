@@ -72,6 +72,7 @@ jobs:
             libwayland-cursor0 \
             libwayland-egl1 \
             libxkbcommon0 \
+            libxkbcommon-dev \
             libxkbcommon-x11-0 \
             libxcb-icccm4 \
             libxcb-image0 \

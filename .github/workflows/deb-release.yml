@@ -47,8 +47,11 @@ jobs:
             pkg-config \
             qt6-base-dev \
             qt6-base-dev-tools \
+            qt6-declarative-dev \
             libqt6svg6-dev \
             libqt6sql6-sqlite \
+            libxkbcommon-dev \
+            libgl1-mesa-dev \
             libluajit-5.1-dev \
             libelf-dev \
             libdw-dev \
@@ -64,7 +67,8 @@ jobs:
             cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -GNinja \
               -DQT_VERSION_MAJOR=6 \
               -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_INSTALL_PREFIX=/usr
+              -DCMAKE_INSTALL_PREFIX=/usr \
+              -DACSS_BUILD_EXAMPLES=OFF
             ninja -C external/Qt-Advanced-Stylesheets/build
             sudo ninja -C external/Qt-Advanced-Stylesheets/build install
             sudo ldconfig
