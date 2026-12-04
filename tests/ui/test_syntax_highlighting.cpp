@@ -237,6 +237,102 @@ private slots:
 
         if (!prevTheme.isEmpty()) tm.applyTheme(prevTheme);
     }
+
+    void testAssemblyExtensionDetectionAndX86Armv8Highlighting() {
+        for (const QString& path : {QStringLiteral("kernel.s"), QStringLiteral("boot.S"),
+                                    QStringLiteral("simd.asm"), QStringLiteral("macros.inc")}) {
+            QVERIFY2(EditorSyntaxHighlighter::detectLanguageForFile(path) !=
+                         EditorSyntaxHighlighter::LanguageMode::PlainText,
+                     qPrintable(QStringLiteral("%1 must not fall back to PlainText").arg(path)));
+        }
+
+        // 1. x86 / x86-64 (Intel & AT&T) + directives, labels, comments, multi-line /* ... */.
+        QTextDocument x86Doc;
+        x86Doc.setPlainText(QStringLiteral(
+            "#include <asm/unistd.h>\n"
+            ".section .text\n"
+            ".globl main\n"
+            "main:\n"
+            "  movq $0x10, %rax ; AT&T comment\n"
+            "  vmovapd zmm31, [rbp + r15*8 + 0xdeadbeef] // Intel AVX-512\n"
+            "  cmovne eax, 0ffh # hash comment\n"
+            "  /* multi-line start\n"
+            "     still inside comment: mov rax, rbx\n"
+            "  */\n"
+            ".Lloop:\n"
+            "  syscall\n"
+            "  ret\n"
+            "1:\n"
+            "  dq 0x1234\n"));
+        EditorSyntaxHighlighter x86Hl(&x86Doc);
+        x86Hl.setFilePath(QStringLiteral("kernel.S"));
+
+        const QColor ppColor = colorAtToken(x86Doc, 0, QStringLiteral("#include"));
+        const QColor dirColor = colorAtToken(x86Doc, 1, QStringLiteral(".section"));
+        const QColor lblColor = colorAtToken(x86Doc, 3, QStringLiteral("main:"));
+        const QColor mnemColor = colorAtToken(x86Doc, 4, QStringLiteral("movq"));
+        const QColor immAttColor = colorAtToken(x86Doc, 4, QStringLiteral("$0x10"));
+        const QColor regAttColor = colorAtToken(x86Doc, 4, QStringLiteral("%rax"));
+        const QColor cmtSemiColor = colorAtToken(x86Doc, 4, QStringLiteral("; AT&T"));
+        const QColor avxMnemColor = colorAtToken(x86Doc, 5, QStringLiteral("vmovapd"));
+        const QColor zmmColor = colorAtToken(x86Doc, 5, QStringLiteral("zmm31"));
+        const QColor r15Color = colorAtToken(x86Doc, 5, QStringLiteral("r15"));
+        const QColor hexColor = colorAtToken(x86Doc, 5, QStringLiteral("0xdeadbeef"));
+        const QColor cmtSlashColor = colorAtToken(x86Doc, 5, QStringLiteral("// Intel"));
+        const QColor hexHColor = colorAtToken(x86Doc, 6, QStringLiteral("0ffh"));
+        const QColor cmtHashColor = colorAtToken(x86Doc, 6, QStringLiteral("# hash"));
+        const QColor blkCmtInside = colorAtToken(x86Doc, 8, QStringLiteral("mov"));
+        const QColor localLblColor = colorAtToken(x86Doc, 10, QStringLiteral(".Lloop:"));
+        const QColor afterBlkMnem = colorAtToken(x86Doc, 11, QStringLiteral("syscall"));
+        const QColor numLblColor = colorAtToken(x86Doc, 13, QStringLiteral("1:"));
+        const QColor nasmDirColor = colorAtToken(x86Doc, 14, QStringLiteral("dq"));
+
+        QVERIFY(ppColor.isValid() && dirColor.isValid() && lblColor.isValid());
+        QVERIFY(mnemColor.isValid() && avxMnemColor == mnemColor && afterBlkMnem == mnemColor);
+        QVERIFY(regAttColor.isValid() && zmmColor == regAttColor && r15Color == regAttColor);
+        QVERIFY(immAttColor.isValid() && hexColor == immAttColor && hexHColor == immAttColor);
+        QVERIFY(cmtSemiColor.isValid() && cmtSlashColor == cmtSemiColor && cmtHashColor == cmtSemiColor);
+        QVERIFY(ppColor != cmtHashColor);
+        QCOMPARE(blkCmtInside, cmtSemiColor);
+        QVERIFY(afterBlkMnem != cmtSemiColor);
+        QCOMPARE(localLblColor, lblColor);
+        QCOMPARE(numLblColor, lblColor);
+        QCOMPARE(nasmDirColor, dirColor);
+
+        // 2. ARMv8 / AArch64 mnemonics, registers, and #-prefixed immediates.
+        QTextDocument armDoc;
+        armDoc.setPlainText(QStringLiteral(
+            ".p2align 4\n"
+            "  adrp x0, main\n"
+            "  movz x30, #0x10\n"
+            "  stp fp, lr, [sp, #-16]!\n"
+            "  b.eq .Ldone\n"
+            "  mrs x1, tpidr_el0\n"
+            "  fadd v31.4s, v0.4s, v1.4s\n"
+            "  cbnz wzr, .Ldone\n"));
+        EditorSyntaxHighlighter armHl(&armDoc);
+        armHl.setFilePath(QStringLiteral("aarch64.s"));
+
+        const QColor armDir = colorAtToken(armDoc, 0, QStringLiteral(".p2align"));
+        const QColor armAdrp = colorAtToken(armDoc, 1, QStringLiteral("adrp"));
+        const QColor armX0 = colorAtToken(armDoc, 1, QStringLiteral("x0"));
+        const QColor armMovz = colorAtToken(armDoc, 2, QStringLiteral("movz"));
+        const QColor armImmHex = colorAtToken(armDoc, 2, QStringLiteral("#0x10"));
+        const QColor armStp = colorAtToken(armDoc, 3, QStringLiteral("stp"));
+        const QColor armFp = colorAtToken(armDoc, 3, QStringLiteral("fp"));
+        const QColor armImmNeg = colorAtToken(armDoc, 3, QStringLiteral("#-16"));
+        const QColor armBeq = colorAtToken(armDoc, 4, QStringLiteral("b.eq"));
+        const QColor armTpidr = colorAtToken(armDoc, 5, QStringLiteral("tpidr_el0"));
+        const QColor armFadd = colorAtToken(armDoc, 6, QStringLiteral("fadd"));
+        const QColor armV31 = colorAtToken(armDoc, 6, QStringLiteral("v31"));
+        const QColor armWzr = colorAtToken(armDoc, 7, QStringLiteral("wzr"));
+
+        QVERIFY(armDir.isValid() && armAdrp.isValid() && armMovz == armAdrp && armStp == armAdrp &&
+                armBeq == armAdrp && armFadd == armAdrp);
+        QVERIFY(armX0.isValid() && armFp == armX0 && armTpidr == armX0 && armV31 == armX0 && armWzr == armX0);
+        QVERIFY(armImmHex.isValid() && armImmNeg == armImmHex);
+        QVERIFY(armImmHex != cmtHashColor);
+    }
 };
 
 QTEST_MAIN(TestSyntaxHighlighting)
