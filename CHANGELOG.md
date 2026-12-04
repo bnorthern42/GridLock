@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-03
+
 ### Added
 - **Modular Pure-C99 Plugin ABI v2.0 & Editor Extension Subsystems (`include/gridlock/`, `src/core/plugins/`)**: Introduced the modular pure-C99 `gridlock_host_api_t` v2.0 host vtable (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`) across `plugin_api.h`, `plugin_core_api.h`, `plugin_buf_api.h`, `plugin_keymap_api.h`, `plugin_autocmd_api.h`, and forward-declared Milestone 2 headers (`plugin_dbg_api.h`, `plugin_ui_api.h`, `plugin_editor_extras_api.h`), backed by polymorphic `IPluginSubsystem` lifecycle management (`onPluginLoaded`, `onPluginUnloading`, `clearAll`) in `PluginHostBridge`:
   - **`core_api/` (`CoreApiSubSystem`)**: Per-plugin tracked heap allocation (`alloc_bytes`/`free_bytes`) with automatic leak reclamation, ANSI/OSC-sanitized structured logging, workstation config/data/workspace path queries, workspace trust queries, and cancellable GUI-thread `defer_fn` timers.
@@ -691,7 +693,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vulkan CI Crash:** Completely purged lingering `QVulkanInstance` boilerplate from `src/main.cpp` that was causing `SIGABRT` compilation failures in environments lacking Vulkan headers.
 - **Test Suite Linker Errors:** Fixed a Meson dependency issue where `gridlock_lsp_tests` failed to link against the newly implemented `ConfigManager.cpp`.
 
-[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/bnorthern42/GridLock/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/bnorthern42/GridLock/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/bnorthern42/GridLock/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/bnorthern42/GridLock/compare/v0.9.1...v0.10.0
