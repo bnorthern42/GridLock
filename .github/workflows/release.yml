@@ -135,14 +135,14 @@ jobs:
         run: |
           ninja -C builddir gridlock
           bash scripts/build_appimage.sh
-          for app in GridLock-*-x86_64.AppImage GridLock-*-Tutorials-x86_64.AppImage; do
+          for app in GridLock-*-x86_64.AppImage; do
             if [ -f "$app" ]; then
               QT_QPA_PLATFORM=offscreen ./"$app" --appimage-extract-and-run --version
               xvfb-run -a env QT_QPA_PLATFORM=xcb ./"$app" --appimage-extract-and-run --help >/dev/null
               sha256sum "$app" > "${app}.sha256"
             fi
           done
-          ls -lah GridLock-*-x86_64.AppImage* GridLock-*-Tutorials-x86_64.AppImage*
+          ls -lah GridLock-*-x86_64.AppImage GridLock-*-x86_64.AppImage.sha256
 
       - name: Upload AppImage Build Artifacts
         uses: actions/upload-artifact@v7
@@ -151,8 +151,14 @@ jobs:
           path: |
             GridLock-*-x86_64.AppImage
             GridLock-*-x86_64.AppImage.sha256
-            GridLock-*-Tutorials-x86_64.AppImage
-            GridLock-*-Tutorials-x86_64.AppImage.sha256
+
+      - name: Verify unique AppImage release assets
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release'
+        run: |
+          ls -la GridLock-*-x86_64.AppImage GridLock-*-x86_64.AppImage.sha256
+          COUNT=$(ls -1 GridLock-*-x86_64.AppImage GridLock-*-x86_64.AppImage.sha256 | sort -u | wc -l)
+          echo "Unique AppImage release assets: ${COUNT}"
+          test "${COUNT}" -eq 4
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -161,7 +167,6 @@ jobs:
           files: |
             GridLock-*-x86_64.AppImage
             GridLock-*-x86_64.AppImage.sha256
-            GridLock-*-Tutorials-x86_64.AppImage
-            GridLock-*-Tutorials-x86_64.AppImage.sha256
+          overwrite_files: true
           generate_release_notes: true
           draft: false

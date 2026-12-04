@@ -126,3 +126,4 @@ jobs:
           files: |
             dist/*.deb
             dist/*.deb.sha256
+          overwrite_files: true
