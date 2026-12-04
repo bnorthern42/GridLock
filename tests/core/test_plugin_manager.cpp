@@ -187,6 +187,127 @@ class TestPluginManager : public QObject {
     QVERIFY(!gridlock::core::plugins::PluginVerifier::verifyBinary(leakSo, &leakRep));
     QCOMPARE(leakRep.outstandingBytes, size_t{64u});
   }
+
+  void testInstallAndLoadLuaOnlyRemotePlugins() {
+    auto runGit = [](const QString& workDir, const QStringList& args) -> bool {
+      QProcess p;
+      p.setWorkingDirectory(workDir);
+      p.start(QStringLiteral("git"), args);
+      return p.waitForFinished(15000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+    };
+    auto writeFile = [](const QString& path, const QByteArray& data) -> bool {
+      QDir().mkpath(QFileInfo(path).absolutePath());
+      QFile f(path);
+      return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(data) == data.size();
+    };
+    auto runInstaller = [](gridlock::core::plugins::PluginInstaller& inst,
+                           const QString& url,
+                           const QString& targetDir) -> gridlock::core::plugins::PluginBuildResult {
+      QSignalSpy spy(&inst, &gridlock::core::plugins::PluginInstaller::installFinished);
+      const bool started = inst.startInstallFromGit(
+          url, QString(), gridlock::core::plugins::PluginScope::UserGlobal,
+          gridlock::core::plugins::GitForgeHost::CustomUrl, targetDir, false);
+      if (started && spy.isEmpty()) (void)spy.wait(20000);
+      if (spy.isEmpty()) return {};
+      return spy.takeFirst().at(0).value<gridlock::core::plugins::PluginBuildResult>();
+    };
+
+    QTemporaryDir cfgDir;
+    QTemporaryDir repoRoot;
+    QVERIFY(cfgDir.isValid() && repoRoot.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString pluginsDir = QDir(cfgDir.path()).filePath(QStringLiteral("plugins"));
+    QVERIFY(QDir().mkpath(pluginsDir));
+
+    // 1. Mock local Git repo containing ONLY init.lua + lua/helper.lua (zero C/C++ sources).
+    const QString luaRepoDir = QDir(repoRoot.path()).filePath(QStringLiteral("lua_remote_demo"));
+    QVERIFY(QDir().mkpath(luaRepoDir));
+    QVERIFY(writeFile(QDir(luaRepoDir).filePath(QStringLiteral("lua/demo_helper.lua")),
+                      QByteArrayLiteral("return { greeting = 'hello-from-remote-lua' }\n")));
+    QVERIFY(writeFile(QDir(luaRepoDir).filePath(QStringLiteral("init.lua")),
+                      QByteArrayLiteral(
+                          "local helper = require('demo_helper')\n"
+                          "gl.keymap.register_command('lua.remote.ping', 'Remote Ping', function()\n"
+                          "  gl.api.log('info', helper.greeting)\n"
+                          "end)\n")));
+    QVERIFY(runGit(luaRepoDir, {QStringLiteral("init")}));
+    QVERIFY(runGit(luaRepoDir, {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@test.local")}));
+    QVERIFY(runGit(luaRepoDir, {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Test")}));
+    QVERIFY(runGit(luaRepoDir, {QStringLiteral("add"), QStringLiteral(".")}));
+    QVERIFY(runGit(luaRepoDir, {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("init lua plugin")}));
+
+    // 1a. Install Lua-only Git repo while gridlock_lua is ABSENT: must succeed without invoking any C/C++ compiler
+    //     and emit an actionable warning mentioning gridlock_lua.
+    gridlock::core::plugins::PluginInstaller installer;
+    const auto luaRes = runInstaller(installer, QStringLiteral("file://") + luaRepoDir, pluginsDir);
+    QVERIFY2(luaRes.success, qPrintable(luaRes.fullCompilerLog));
+    QVERIFY(!luaRes.fullCompilerLog.contains(QStringLiteral("gcc"), Qt::CaseInsensitive));
+    QVERIFY(!luaRes.fullCompilerLog.contains(QStringLiteral("g++"), Qt::CaseInsensitive));
+    QVERIFY(!luaRes.fullCompilerLog.contains(QStringLiteral("Compiling C"), Qt::CaseInsensitive));
+    QVERIFY(QFileInfo::exists(QDir(pluginsDir).filePath(QStringLiteral("lua_remote_demo/init.lua"))));
+    QVERIFY(QFileInfo::exists(QDir(pluginsDir).filePath(QStringLiteral("lua_remote_demo/lua/demo_helper.lua"))));
+    const QString joinedWarn = luaRes.warnings.join(QLatin1Char('\n'));
+    QVERIFY2(joinedWarn.contains(QStringLiteral("gridlock_lua"), Qt::CaseInsensitive),
+             qPrintable(QStringLiteral("Expected actionable warning about missing gridlock_lua; got: ") + joinedWarn));
+
+    // 2. Standalone raw .lua file URL (file:///.../raw_probe.lua) installs cleanly without git or C compiler.
+    const QString rawLuaSrc = QDir(repoRoot.path()).filePath(QStringLiteral("raw_probe.lua"));
+    QVERIFY(writeFile(rawLuaSrc, QByteArrayLiteral(
+        "gl.keymap.register_command('lua.raw.ping', 'Raw Ping', function()\n"
+        "  gl.api.log('info', 'hello-from-raw-lua')\n"
+        "end)\n")));
+    const auto rawRes = runInstaller(installer, QStringLiteral("file://") + rawLuaSrc, pluginsDir);
+    QVERIFY2(rawRes.success, qPrintable(rawRes.fullCompilerLog));
+    QVERIFY(!rawRes.fullCompilerLog.contains(QStringLiteral("gcc"), Qt::CaseInsensitive));
+    QVERIFY(QFileInfo::exists(QDir(pluginsDir).filePath(QStringLiteral("raw_probe/init.lua"))));
+
+    // 3. Hybrid repo (C99 source + Lua helper) still compiles its native .so normally.
+    const QString hybridRepoDir = QDir(repoRoot.path()).filePath(QStringLiteral("hybrid_demo"));
+    QVERIFY(QDir().mkpath(hybridRepoDir));
+    QVERIFY(writeFile(QDir(hybridRepoDir).filePath(QStringLiteral("lua/extra.lua")),
+                      QByteArrayLiteral("return { ok = true }\n")));
+    QVERIFY(writeFile(QDir(hybridRepoDir).filePath(QStringLiteral("hybrid_plugin.c")),
+                      QByteArrayLiteral(
+                          "#include \"gridlock/plugin_api.h\"\n"
+                          "GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(\n"
+                          "    const gridlock_host_api_t* h, gridlock_plugin_descriptor_t* d) {\n"
+                          "  (void)h;\n"
+                          "  d->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+                          "  d->struct_size = sizeof(gridlock_plugin_descriptor_t);\n"
+                          "  d->plugin_id_utf8 = \"org.gridlock.test.hybrid_demo\";\n"
+                          "  d->plugin_name_utf8 = \"Hybrid Demo\";\n"
+                          "  d->plugin_version_utf8 = \"2.0.0\";\n"
+                          "  d->description_utf8 = \"Hybrid C99 + Lua test plugin\";\n"
+                          "  return GRIDLOCK_OK;\n"
+                          "}\n")));
+    QVERIFY(runGit(hybridRepoDir, {QStringLiteral("init")}));
+    QVERIFY(runGit(hybridRepoDir, {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@test.local")}));
+    QVERIFY(runGit(hybridRepoDir, {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Test")}));
+    QVERIFY(runGit(hybridRepoDir, {QStringLiteral("add"), QStringLiteral(".")}));
+    QVERIFY(runGit(hybridRepoDir, {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("init hybrid plugin")}));
+    qputenv("GRIDLOCK_INCLUDE_DIR", QByteArrayLiteral(GRIDLOCK_TEST_INCLUDE_DIR));
+    const auto hybridRes = runInstaller(installer, QStringLiteral("file://") + hybridRepoDir, pluginsDir);
+    QVERIFY2(hybridRes.success, qPrintable(hybridRes.fullCompilerLog));
+    QVERIFY(hybridRes.installedPath.endsWith(QStringLiteral(".so")));
+
+#ifdef GRIDLOCK_LUA_PLUGIN_SO
+    // 4. With libgridlock_lua.so present, PluginManager discovers and executes both installed Lua plugins!
+    QVERIFY(QFile::copy(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO),
+                        QDir(pluginsDir).filePath(QStringLiteral("libgridlock_lua.so"))));
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QStringList logs;
+    connect(mgr.hostBridge(), &gridlock::core::plugins::PluginHostBridge::pluginLogReceived,
+            this, [&](const QString&, int, const QString& msg) { logs.append(msg); });
+    QVERIFY(mgr.discoverAndLoad() >= 1);
+    QCOMPARE(mgr.hostBridge()->commandRegistry()->invokeCommand(QStringLiteral("lua.remote.ping"), QString()),
+             GRIDLOCK_OK);
+    QCOMPARE(mgr.hostBridge()->commandRegistry()->invokeCommand(QStringLiteral("lua.raw.ping"), QString()),
+             GRIDLOCK_OK);
+    QVERIFY(logs.contains(QStringLiteral("hello-from-remote-lua")));
+    QVERIFY(logs.contains(QStringLiteral("hello-from-raw-lua")));
+#endif
+  }
 };
 
 QTEST_MAIN(TestPluginManager)

@@ -420,21 +420,60 @@ bool LuaVmRuntime::reloadInitScripts() {
   createVmState();
   if (!m_L) return false;
 
+  auto prependPluginLuaPath = [this](const std::string& pluginDir) {
+    if (!m_L || pluginDir.empty()) return;
+    const std::string prefix =
+        pluginDir + "/lua/?.lua;" + pluginDir + "/lua/?/init.lua;" + pluginDir + "/?.lua;";
+    lua_getglobal(m_L, "package");
+    if (lua_istable(m_L, -1)) {
+      lua_getfield(m_L, -1, "path");
+      const char* oldPath = lua_tostring(m_L, -1);
+      const std::string merged = prefix + (oldPath ? oldPath : "");
+      lua_pop(m_L, 1);
+      lua_pushlstring(m_L, merged.data(), merged.size());
+      lua_setfield(m_L, -2, "path");
+    }
+    lua_pop(m_L, 1);
+  };
+
+  auto loadInstalledLuaPluginsInDir = [&](const std::string& pluginsDir, bool sandboxed) -> bool {
+    bool ok = true;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(pluginsDir, ec)) return true;
+    std::vector<std::filesystem::path> pluginDirs;
+    for (const auto& entry : std::filesystem::directory_iterator(pluginsDir, ec)) {
+      if (ec) break;
+      if (entry.is_symlink(ec) || !entry.is_directory(ec)) continue;
+      const auto initFile = entry.path() / "init.lua";
+      if (std::filesystem::is_regular_file(initFile, ec)) {
+        pluginDirs.push_back(entry.path());
+      }
+    }
+    std::sort(pluginDirs.begin(), pluginDirs.end());
+    for (const auto& dir : pluginDirs) {
+      prependPluginLuaPath(dir.string());
+      if (!loadAndRunFile((dir / "init.lua").string(), sandboxed)) ok = false;
+    }
+    return ok;
+  };
+
   bool allOk = true;
   const std::string cfgDir = queryHostDir(m_host->core->get_config_dir);
   if (!cfgDir.empty()) {
     const std::string userInit = cfgDir + "/init.lua";
     if (!loadAndRunFile(userInit, false)) allOk = false;
+    if (!loadInstalledLuaPluginsInDir(cfgDir + "/plugins", false)) allOk = false;
   }
 
   const std::string wsRoot = queryHostDir(m_host->core->get_workspace_root);
   if (!wsRoot.empty()) {
+    const bool trusted = isWorkspaceTrusted();
     const std::string wsInit = wsRoot + "/.gridlock/init.lua";
     std::error_code ec;
     if (std::filesystem::is_regular_file(wsInit, ec)) {
-      const bool trusted = isWorkspaceTrusted();
       if (!loadAndRunFile(wsInit, !trusted)) allOk = false;
     }
+    if (!loadInstalledLuaPluginsInDir(wsRoot + "/.gridlock/plugins", !trusted)) allOk = false;
   }
   return allOk;
 }

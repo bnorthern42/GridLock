@@ -275,6 +275,7 @@ gridlock_hpc_dep = declare_dependency(
 plugins_src_files = [
   'src/core/plugins/PluginHostBridge.cpp',
   'src/core/plugins/PluginInstaller.cpp',
+  'src/core/plugins/PluginInstallerLua.cpp',
   'src/core/plugins/PluginVerifier.cpp',
   'src/core/plugins/loader/PluginManifestParser.cpp',
   'src/core/plugins/loader/PluginManager.cpp',
@@ -744,12 +745,12 @@ gridlock_plugin_manager_tests = executable('gridlock_plugin_manager_tests',
     '-DGRIDLOCK_TEST_BAD_ABI_PLUGIN_SO="' + test_bad_abi_plugin.full_path() + '"',
     '-DGRIDLOCK_TEST_DUMMY_PLUGIN_SRC="' + meson.current_source_dir() + '/tests/core/test_dummy_plugin.c"',
     '-DGRIDLOCK_TEST_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
-  ],
+  ] + (have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : []),
   dependencies : [gridlock_plugins_dep, qt6_test_dep],
   build_by_default : false,
 )
 test('plugin_manager_tests', gridlock_plugin_manager_tests,
-  depends : [test_dummy_plugin, test_bad_abi_plugin],
+  depends : [test_dummy_plugin, test_bad_abi_plugin] + (have_lua ? [gridlock_lua_plugin] : []),
   env: ['QT_QPA_PLATFORM=offscreen'],
 )
 

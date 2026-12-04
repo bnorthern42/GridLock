@@ -220,6 +220,7 @@ class PluginInstaller : public QObject {
   void handleProcessOutput(const QByteArray& rawBytes);
   void classifyDiagnosticLine(const QString& line);
   void finalizeInstalledArtifacts();
+  void finalizeLuaPluginInstall(const QString& sourcePath, bool isSingleFile);
   void handleTaskFailure(const QString& headlineError);
   void cleanupStaging();
   QString resolveTargetInstallDir() const;
@@ -245,6 +246,8 @@ class PluginInstaller : public QObject {
   int m_installedCount = 0;
   bool m_running = false;
   bool m_awaitingClone = false;
+  bool m_awaitingRawLuaDownload = false;
+  QString m_stagedRawLuaFile;
   bool m_cancelled = false;
   bool m_isBatchSync = false;
   bool m_anySyncError = false;

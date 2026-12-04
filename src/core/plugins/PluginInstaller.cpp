@@ -5,6 +5,7 @@
 
 #include "PluginInstaller.hpp"
 
+#include "PluginInstallerLua.hpp"
 #include "loader/PluginManifestParser.hpp"
 #include "PluginVerifier.hpp"
 
@@ -24,16 +25,6 @@
 namespace gridlock::core::plugins {
 
 namespace {
-
-bool containsControlOrSpace(const QString& s) {
-  for (const QChar c : s) {
-    if (c.isSpace() || c == QChar('\0') || c.category() == QChar::Other_Control ||
-        c.category() == QChar::Other_Format) {
-      return true;
-    }
-  }
-  return false;
-}
 
 bool isHexCommitShaRef(const QString& s) {
   static const QRegularExpression kShaRe(QStringLiteral("^[0-9a-fA-F]{7,40}$"));
@@ -89,82 +80,6 @@ PluginInstaller::PluginInstaller(QObject* parent) : QObject(parent) {
 
 PluginInstaller::~PluginInstaller() { cancelInstall(); }
 
-bool PluginInstaller::normalizeAndValidateUrl(const QString& input, GitForgeHost defaultForge,
-                                              QString* normalizedOut, QString* repoSlugOut, QString* errorOut) {
-  return PluginManifest::normalizeGitUrl(input, defaultForge, normalizedOut, repoSlugOut, errorOut);
-}
-
-bool PluginInstaller::normalizeAndValidateUrl(const QString& input, QString* normalizedOut,
-                                              QString* repoSlugOut, QString* errorOut) {
-  return PluginManifest::normalizeGitUrl(input, GitForgeHost::GitHub, normalizedOut, repoSlugOut, errorOut);
-}
-
-bool PluginInstaller::validateGitHubUrl(const QString& rawUrl, QString* normalizedOut,
-                                        QString* repoSlugOut, QString* errorOut) {
-  return PluginManifest::normalizeGitUrl(rawUrl, GitForgeHost::GitHub, normalizedOut, repoSlugOut, errorOut);
-}
-
-bool PluginInstaller::validateGitRef(const QString& rawRef, QString* errorOut) {
-  if (rawRef.isEmpty()) return true;
-  if (rawRef.size() > 128) {
-    if (errorOut) *errorOut = QStringLiteral("Branch, tag, or commit SHA exceeds 128 characters.");
-    return false;
-  }
-  if (rawRef.startsWith(QLatin1Char('-')) || rawRef.startsWith(QLatin1Char('/')) ||
-      rawRef.endsWith(QLatin1Char('/')) || rawRef.endsWith(QStringLiteral(".lock")) ||
-      rawRef.contains(QStringLiteral("..")) || rawRef.contains(QStringLiteral("@{")) ||
-      containsControlOrSpace(rawRef)) {
-    if (errorOut) *errorOut = QStringLiteral("Invalid or unsafe git branch, tag, or commit reference.");
-    return false;
-  }
-  static const QRegularExpression kSafeRefRe(QStringLiteral("^[A-Za-z0-9._/-]+$"));
-  if (!kSafeRefRe.match(rawRef).hasMatch()) {
-    if (errorOut) *errorOut = QStringLiteral("Git reference may only contain [A-Za-z0-9._/-].");
-    return false;
-  }
-  return true;
-}
-
-QString PluginInstaller::resolveGridLockIncludeDir() {
-  QStringList candidates;
-  if (qEnvironmentVariableIsSet("GRIDLOCK_INCLUDE_DIR")) {
-    candidates.append(qEnvironmentVariable("GRIDLOCK_INCLUDE_DIR").trimmed());
-  }
-  const QString appDir = QCoreApplication::applicationDirPath();
-  if (!appDir.isEmpty()) {
-    candidates.append(QDir(appDir).filePath(QStringLiteral("../include")));
-    candidates.append(QDir(appDir).filePath(QStringLiteral("include")));
-  }
-  if (const QString envApp = qEnvironmentVariable("APPDIR"); !envApp.isEmpty()) {
-    candidates.append(QDir(envApp).filePath(QStringLiteral("usr/include")));
-  }
-  candidates.append(QDir::current().filePath(QStringLiteral("include")));
-  candidates.append(QDir::current().filePath(QStringLiteral("../include")));
-  candidates.append(QStringLiteral("/usr/local/include"));
-  candidates.append(QStringLiteral("/usr/include"));
-
-  for (const QString& raw : candidates) {
-    if (raw.isEmpty()) continue;
-    const QFileInfo hdr(QDir(raw).filePath(QStringLiteral("gridlock/plugin_api.h")));
-    if (hdr.exists() && hdr.isFile()) {
-      const QFileInfo dirInfo(raw);
-      return !dirInfo.canonicalFilePath().isEmpty() ? dirInfo.canonicalFilePath() : dirInfo.absoluteFilePath();
-    }
-  }
-  return QDir::current().filePath(QStringLiteral("include"));
-}
-
-QString PluginInstaller::resolveScopeInstallDir(PluginScope scope, const QString& manifestPathHint) {
-  if (scope == PluginScope::Workspace) {
-    const QString ws = ConfigManager::instance().workspacePath().trimmed();
-    if (!ws.isEmpty()) return QDir(ws).filePath(QStringLiteral(".gridlock/plugins"));
-    if (!manifestPathHint.trimmed().isEmpty()) {
-      return QDir(QFileInfo(manifestPathHint).absolutePath()).filePath(QStringLiteral("plugins"));
-    }
-  }
-  return QDir(ConfigManager::configDirectory()).filePath(QStringLiteral("plugins"));
-}
-
 QString PluginInstaller::resolveTargetInstallDir() const {
   return !m_targetDirOverride.trimmed().isEmpty() ? m_targetDirOverride.trimmed() : resolveScopeInstallDir(m_scope);
 }
@@ -176,7 +91,8 @@ void PluginInstaller::resetRunState(bool batchSync) {
   m_currentTask = SyncTask{};
   m_clonedRepoDir.clear(); m_lastInstalledPath.clear(); m_lastCommitSha.clear();
   m_installedCount = 0;
-  m_cancelled = false; m_awaitingClone = false;
+  m_cancelled = false; m_awaitingClone = false; m_awaitingRawLuaDownload = false;
+  m_stagedRawLuaFile.clear();
   m_isBatchSync = batchSync; m_anySyncError = false; m_anyBinaryChanged = false;
 }
 
@@ -345,6 +261,24 @@ void PluginInstaller::launchNextSyncTask() {
     return;
   }
 
+  if (isRawLuaFileUrl(m_currentTask.normalizedUrl)) {
+    if (m_currentTask.normalizedUrl.startsWith(QStringLiteral("file:///"))) {
+      finalizeLuaPluginInstall(m_currentTask.normalizedUrl.mid(7), true);
+      return;
+    }
+    m_stagedRawLuaFile = QDir(m_stagingDir->path()).filePath(m_repoSlug + QStringLiteral(".lua"));
+    m_awaitingRawLuaDownload = true;
+    m_pendingSteps.enqueue(BuildStep{
+        QStringLiteral("curl"),
+        {QStringLiteral("-fsSL"), QStringLiteral("--proto"), QStringLiteral("=https"),
+         QStringLiteral("--max-filesize"), QStringLiteral("2097152"),
+         QStringLiteral("-o"), m_stagedRawLuaFile, m_currentTask.normalizedUrl},
+        m_stagingDir->path(),
+        QStringLiteral("Downloading Lua plugin %1...").arg(m_currentTask.normalizedUrl)});
+    launchNextStep();
+    return;
+  }
+
   m_clonedRepoDir = QDir(m_stagingDir->path()).filePath(QStringLiteral("repo"));
   m_activeSourceRoot = m_clonedRepoDir;
   m_awaitingClone = true;
@@ -397,6 +331,12 @@ bool PluginInstaller::startBuildFromSourceDirectory(const QString& sourceDir, Pl
 
   m_activeSourceRoot = srcInfo.absoluteFilePath();
   m_repoSlug = srcInfo.fileName().isEmpty() ? QStringLiteral("custom_plugin") : srcInfo.fileName();
+  QString luaRoot;
+  if (isLuaOnlyPluginDirectory(m_activeSourceRoot, &luaRoot)) {
+    m_running = true;
+    finalizeLuaPluginInstall(luaRoot, false);
+    return true;
+  }
   QString detectErr;
   if (!enqueueDetectedBuildSteps(m_activeSourceRoot, m_repoSlug, m_buildMode, &detectErr)) {
     handleTaskFailure(detectErr);
@@ -506,8 +446,19 @@ bool PluginInstaller::enqueueDetectedBuildSteps(const QString& rootDir, const QS
 void PluginInstaller::launchNextStep() {
   if (m_cancelled) return;
   if (m_pendingSteps.isEmpty()) {
+    if (m_awaitingRawLuaDownload) {
+      m_awaitingRawLuaDownload = false;
+      finalizeLuaPluginInstall(m_stagedRawLuaFile, true);
+      return;
+    }
     if (m_awaitingClone) {
       m_awaitingClone = false;
+      QString luaRoot;
+      if (m_buildMode == QLatin1String("lua") ||
+          (m_buildMode == QLatin1String("auto") && isLuaOnlyPluginDirectory(m_activeSourceRoot, &luaRoot))) {
+        finalizeLuaPluginInstall(luaRoot.isEmpty() ? m_activeSourceRoot : luaRoot, false);
+        return;
+      }
       QString detectErr;
       if (!enqueueDetectedBuildSteps(m_activeSourceRoot, m_repoSlug, m_buildMode, &detectErr)) {
         handleTaskFailure(detectErr);
