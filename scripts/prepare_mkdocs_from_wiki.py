@@ -128,13 +128,25 @@ def _normalize_md_target(
         rel_idx = os.path.relpath(out_dir.resolve() / "index.md", current_file.parent.resolve()).replace(os.sep, "/")
         return f"{rel_idx}{anchor}{title_suffix}"
 
-    # 4. Append .md to extensionless internal links when <target>.md exists in out_dir.
+    # 4. Resolve internal links (exact or case-insensitive, with or without .md) against out_dir.
     if current_file is not None and out_dir is not None and not path_part.endswith("/"):
         cand_file = current_file.parent / path_part
         if not cand_file.is_file():
             cand_md = current_file.parent / f"{path_part}.md"
             if cand_md.is_file():
                 return f"{path_part}.md{anchor}{title_suffix}"
+            # Case-insensitive fallback within target parent directory (e.g. ROADMAP.md -> Roadmap.md).
+            target_dir = (current_file.parent / pathlib.Path(path_part).parent).resolve()
+            if target_dir.is_dir():
+                want_exact = pathlib.Path(path_part).name.lower()
+                want_md = f"{want_exact}.md" if not want_exact.endswith(".md") else want_exact
+                for entry in sorted(target_dir.iterdir()):
+                    if not entry.is_file():
+                        continue
+                    elower = entry.name.lower()
+                    if elower == want_exact or elower == want_md:
+                        rel_match = os.path.relpath(entry, current_file.parent.resolve()).replace(os.sep, "/")
+                        return f"{rel_match}{anchor}{title_suffix}"
 
     # 5. Rewrite root repository file/directory links to GitHub blob URLs if absent from out_dir.
     is_root_repo = path_part in ROOT_REPO_FILES or path_part.startswith(ROOT_REPO_PREFIXES)
@@ -331,6 +343,23 @@ def stage_docs(
         dest = out_dir / dest_rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(item, dest)
+
+    # Pass 1b: stage any top-level repo docs/*.md (and audits/) missing from the Wiki
+    # using case-insensitive deduplication (e.g., do not duplicate ROADMAP.md alongside Roadmap.md).
+    if repo_docs_dir is not None and repo_docs_dir.is_dir():
+        existing_top_lower = {p.name.lower() for p in out_dir.iterdir() if p.is_file()}
+        skip_lower = {"readme.md", "home.md", "_sidebar.md", "_footer.md"}
+        for md in sorted(repo_docs_dir.glob("*.md")):
+            if not md.is_file():
+                continue
+            low = md.name.lower()
+            if low in existing_top_lower or low in skip_lower:
+                continue
+            shutil.copy2(md, out_dir / md.name)
+            existing_top_lower.add(low)
+        src_audits = repo_docs_dir / "audits"
+        if src_audits.is_dir() and not (out_dir / "audits").exists():
+            shutil.copytree(src_audits, out_dir / "audits")
 
     # Pass 2: normalize links in every staged Markdown file using full out_dir knowledge.
     for md_file in sorted(out_dir.rglob("*.md")):

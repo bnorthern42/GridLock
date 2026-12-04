@@ -209,6 +209,46 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             self.assertIn("[RootReadme](index.md#building-from-source)", guide)
             self.assertIn("[Inside](Configuration-and-Customization) [Parent](../scripts/init_plugin.lua)", guide)
 
+    def test_repo_docs_fallback_and_case_insensitive_dedup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            wiki = root / "wiki"
+            repo_docs = root / "repo_docs"
+            out = root / "build_docs"
+            wiki.mkdir()
+            repo_docs.mkdir()
+
+            (wiki / "Home.md").write_text("# Home\n", encoding="utf-8")
+            (wiki / "Roadmap.md").write_text(
+                "# Wiki Roadmap\n\n"
+                "- [Audit](Stability-Audit.md)\n"
+                "- [Build and Find](Build-and-Find-in-Files)\n"
+                "- [Self](ROADMAP.md)\n",
+                encoding="utf-8",
+            )
+            (repo_docs / "ROADMAP.md").write_text("# Repo Roadmap (should not duplicate)\n", encoding="utf-8")
+            (repo_docs / "Stability-Audit.md").write_text(
+                "# Stability Audit\n\nSee [Roadmap](ROADMAP).\n", encoding="utf-8"
+            )
+            (repo_docs / "Build-and-Find-in-Files.md").write_text("# Build and Find\n", encoding="utf-8")
+
+            res = self._run_cli(wiki, out, repo_docs_dir=repo_docs)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+            # Missing repo docs are staged into out_dir, without duplicating Roadmap.md / ROADMAP.md.
+            self.assertTrue((out / "Stability-Audit.md").is_file())
+            self.assertTrue((out / "Build-and-Find-in-Files.md").is_file())
+            self.assertTrue((out / "Roadmap.md").is_file())
+            self.assertFalse((out / "ROADMAP.md").exists())
+
+            roadmap = (out / "Roadmap.md").read_text(encoding="utf-8")
+            self.assertIn("[Audit](Stability-Audit.md)", roadmap)
+            self.assertIn("[Build and Find](Build-and-Find-in-Files.md)", roadmap)
+            self.assertIn("[Self](Roadmap.md)", roadmap)
+
+            audit = (out / "Stability-Audit.md").read_text(encoding="utf-8")
+            self.assertIn("[Roadmap](Roadmap.md)", audit)
+
 
 if __name__ == "__main__":
     unittest.main()

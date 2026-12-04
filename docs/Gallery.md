@@ -1,6 +1,6 @@
 # GridLock Screenshot Gallery
 
-Extended visual tour of GridLock's workstation tools, preferences, remote debugging dialogs, and themes. See the [README](../README.md#screenshot-gallery) for the primary parallel debugging and analysis highlights.
+Extended visual tour of GridLock's workstation tools, preferences, remote debugging dialogs, and themes. See the [README](https://github.com/bnorthern42/GridLock#screenshot-gallery) for the primary parallel debugging and analysis highlights.
 
 ---
 
