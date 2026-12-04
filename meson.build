@@ -83,6 +83,17 @@ if not libdw_opt.disabled()
   endif
 endif
 add_project_arguments(have_libdw ? '-DGRIDLOCK_HAS_LIBDW=1' : '-DGRIDLOCK_HAS_LIBDW=0', language: 'cpp')
+treesitter_opt = get_option('treesitter')
+treesitter_deps = []
+have_treesitter = false
+if not treesitter_opt.disabled()
+  treesitter_dep = dependency('tree-sitter', required : treesitter_opt)
+  if treesitter_dep.found()
+    treesitter_deps = [treesitter_dep]
+    have_treesitter = true
+  endif
+endif
+add_project_arguments(have_treesitter ? '-DGRIDLOCK_HAS_TREESITTER=1' : '-DGRIDLOCK_HAS_TREESITTER=0', language: 'cpp')
 lua_opt = get_option('lua')
 lua_dep = dependency('', required: false)
 have_lua = false
@@ -122,6 +133,7 @@ summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
   'Disassembly backend': have_capstone ? 'Capstone (x86_64/AArch64) + objdump fallback' : 'objdump fallback',
   'DWARF backend': have_libdw ? 'elfutils libdw (DWARF 4/5) + objdump/GDB fallback' : 'objdump/GDB fallback',
+  'Syntax engine': have_treesitter ? 'tree-sitter + lexical fallback' : 'built-in lexical fallback',
   'Lua plugin host': have_lua ? 'enabled (' + lua_provider_name + ', optional Tier-2 plugin)' : 'disabled',
   'Plugin Playground': have_plugin_playground,
   'Qt6::Svg export': have_qt6_svg,
@@ -383,6 +395,25 @@ gridlock_editor_ui_dep = declare_dependency(
   dependencies : [gridlock_editor_core_dep] + qt6_app_deps,
 )
 
+# 3c. Editor Services library: asynchronous TreeSitterService + lexical fallback (`src/services/editor/`)
+editor_services_moc_files = qt6.compile_moc(
+  headers : ['src/services/editor/TreeSitterService.hpp'],
+  dependencies : qt6_app_deps,
+)
+
+gridlock_editor_services_lib = static_library('gridlock_editor_services',
+  ['src/services/editor/TreeSitterService.cpp'],
+  editor_services_moc_files,
+  include_directories : inc,
+  dependencies : [gridlock_editor_ui_dep] + treesitter_deps,
+)
+
+gridlock_editor_services_dep = declare_dependency(
+  link_with : gridlock_editor_services_lib,
+  include_directories : inc,
+  dependencies : [gridlock_editor_ui_dep] + treesitter_deps,
+)
+
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget
 ui_src_files = [
   'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp',
@@ -476,13 +507,13 @@ gridlock_ui_lib = static_library('gridlock_ui',
   ui_src_files,
   ui_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
+  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
 )
 
 gridlock_ui_dep = declare_dependency(
   link_with : gridlock_ui_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
+  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
 )
 
 # Application entry point & resources
@@ -911,6 +942,15 @@ test_editor_gutter = executable('test_editor_gutter',
   build_by_default : false,
 )
 test('test_editor_gutter', test_editor_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_treesitter_service = executable('test_treesitter_service',
+  ['tests/services/test_treesitter_service.cpp'],
+  qt6.compile_moc(sources : 'tests/services/test_treesitter_service.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_editor_services_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_treesitter_service', test_treesitter_service, env : ['QT_QPA_PLATFORM=offscreen'])
 
 endif
 

@@ -12,3 +12,5 @@ option('lua', type: 'feature', value: 'auto',
        description: 'Optional LuaJIT / Lua 5.4 scripting bridge plugin')
 option('plugin_playground', type: 'boolean', value: false,
        description: 'Include live Plugin Playground tab for on-the-fly Lua/C99 plugin testing')
+option('treesitter', type : 'feature', value : 'auto',
+       description : 'Enable incremental Tree-sitter syntax highlighting')
