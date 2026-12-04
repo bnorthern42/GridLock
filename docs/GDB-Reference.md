@@ -114,3 +114,6 @@ GridLock's **Timeline** reverse stepping and **Copy-on-Write Checkpoints** (`Ctr
 * **Jacob Sorber: Practical C/C++ Debugging with GDB:** [Watch on YouTube](https://www.youtube.com/results?search_query=Jacob+Sorber+GDB) - Short, focused videos on breakpoints, watchpoints, core dumps, and debugging segfaults.
 * **Low Level Learning: GDB & Binary/Reverse Debugging Walkthroughs:** [Watch on YouTube](https://www.youtube.com/results?search_query=Low+Level+Learning+GDB) - Hands-on demonstrations of assembly-level inspection, registers, stack layouts, and binary analysis.
 * **OpenMPI / HPC Multi-Rank GDB Debugging Walkthroughs:** [Watch on YouTube](https://www.youtube.com/results?search_query=MPI+debugging+with+GDB) - Practical walkthroughs for attaching GDB to multi-rank MPI processes and diagnosing parallel hangs.
+
+> [!TIP]
+> **Extending with Custom Plugins:** Automate asynchronous GDB/MI queries (`gl.dbg.send_mi_async`, `gl.dbg.read_register`, `gl.dbg.read_memory`) and custom visualizations without writing GDB Python scripts. See the [Lua `gl.*` API Reference](plugins/lua-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).

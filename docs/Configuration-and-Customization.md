@@ -120,6 +120,24 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 | :---: | :---: |
 | ![Adwaita Light Theme](screenshots/theme_adwaita_light.png) | Clean GNOME HIG neutral light palette with `>= 4.5:1` WCAG AA contrast across inline values, Variables, and MPI Diagnostics. |
 
+| UI Controls & Form Styling (Dark) | UI Controls & Form Styling (Light) |
+| :---: | :---: |
+| ![UI Controls Dark Palette](screenshots/ui_controls_dark.png) | ![UI Controls Light Palette](screenshots/ui_controls_light.png) |
+
+### Configuration Directory Precedence, Lua & Workspace Trust
+
+GridLock resolves its active configuration directory (`config.toml`, `plugins/`, `init.lua`, `lua/`) in strict precedence order:
+
+| Priority | Source | Typical Use |
+| :---: | :--- | :--- |
+| `1` | `--config-dir <path>` CLI flag | Disposable sandboxes, side-by-side plugin testing |
+| `2` | `GRIDLOCK_CONFIG_DIR` environment variable | Shell sessions and CI jobs |
+| `3` | `GRIDLOCK_TEST_CONFIG_DIR` environment variable | Automated headless test isolation |
+| `4` | `~/.config/gridlock` (default) | Standard workstation configuration |
+
+* **Lua Configuration (`init.lua` & Offline LuaRocks):** When `plugins/gridlock_lua/libgridlock_lua.so` is loaded (`-Dlua=auto`), GridLock evaluates `<config-dir>/init.lua` and prepends `<config-dir>/lua/?.lua` plus local offline LuaRocks trees (`~/.local/share/gridlock/luarocks/` or `<config-dir>/data/luarocks/`).
+* **Workspace Trust (`trusted_workspaces`):** Workspace-local plugins (`<workspace>/.gridlock/plugins/`) require SHA-256 approval, and untrusted `<workspace>/.gridlock/init.lua` scripts execute in a restricted sandbox stripping `os.execute`, `os.remove`, `os.rename`, `io.popen`, and `package.loadlib`.
+
 ### Configuration Files & Build Auto-Detection
 
 Global preferences are stored in `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, while per-workspace settings live in `<workspace>/.gridlock/settings.toml` and `<workspace>/.gridlock/workspace.toml`:

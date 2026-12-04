@@ -1,6 +1,6 @@
 # Keyboard Shortcuts and Quick Reference
 
-Compact lookup reference for GridLock (`v0.12.0`) execution controls, Search Everywhere scopes, floating diagnostic windows, breakpoint lifecycle actions, editor/terminal shortcuts, GDB console readline bindings, and disassembly/CFG navigation.
+Compact lookup reference for GridLock (`v0.13.0`) execution controls, Search Everywhere scopes, floating diagnostic windows, breakpoint lifecycle actions, editor/terminal shortcuts, Plugin Playground & modal keymaps, GDB console readline bindings, and disassembly/CFG navigation.
 
 > [!TIP]
 > Every global and editor binding listed below can be re-recorded interactively in **Edit -> Preferences -> Keybindings** (`KeySequenceRecorderWidget`), and toolbar button order/spacing can be customized in **Preferences -> Appearance -> Toolbar**.
@@ -109,6 +109,9 @@ Compact lookup reference for GridLock (`v0.12.0`) execution controls, Search Eve
 | Shortcut / Gesture | Action | Mode |
 | :--- | :--- | :--- |
 | `Space` | Toggle between Linear Assembly and 2D Control Flow Graph (`CfgGraphView`) | `DisassemblyView` |
+| `Ctrl+Alt+D` | Toggle pinned side-by-side Source + Assembly (`DisassemblyView`) split across all perspectives | Global (`View` menu) |
+| `Ctrl+Shift+R` | Run / Reload active Lua or C99 tab in the **Plugin Playground** (`-Dplugin_playground=true`) | `PLAYGROUND` / Editor |
+| `<leader>...` / `C-c ...` | Modal & chorded plugin keymaps registered via `gl.keymap.set(mode, lhs, rhs)` (e.g. `<leader>mr`, `C-c m r`) | Plugin `KeymapTrieEngine` |
 | `Space` + Left-Drag / Middle-Drag | Pan the 2D CFG canvas | 2D CFG |
 | `Left` / `Right` / `Home` | Pan CFG horizontally (`±48px`) / Snap viewport back to active basic block | 2D CFG |
 | `X` | Open `XrefInspectorDialog` (`XREFS TO` and `XREFS FROM`) for selected address | `DisassemblyView` |
@@ -130,4 +133,5 @@ Compact lookup reference for GridLock (`v0.12.0`) execution controls, Search Eve
 | `--remote <host:port>` | Non-empty host + port `1..65535` (supports `[::1]:port`) | Queues a remote `gdbserver` / QEMU target on startup. |
 | `--core <file>` | Readable regular file | Loads a core dump file for post-mortem inspection. |
 | `--session <name>` | `[A-Za-z0-9][A-Za-z0-9._-]*` (no `/` or `..`) | Restores `.gridlock/sessions/<name>.toml` on startup. |
+| `--config-dir <path>` | Writable directory path | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without touching `~/.config/gridlock`. |
 | `--args <arg1 ...>` / `-- <arg1 ...>` | Trailing inferior arguments | Forwards all trailing tokens verbatim to the target executable without colliding with GridLock flags. |

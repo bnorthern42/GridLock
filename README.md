@@ -2,7 +2,8 @@
 
 *An open-source graphical debugger for parallel and high-performance computing.*
 
-[![release v0.12.0](https://img.shields.io/badge/release-v0.12.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.13.0](https://img.shields.io/badge/release-v0.13.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
 [![build passing](https://img.shields.io/badge/build-passing-2ea44f?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/bnorthern42/GridLock/actions/workflows/release.yml)
@@ -13,9 +14,9 @@
 
 Beyond standard stepping and breakpoints, GridLock detects MPI collective mismatches and circular wait-for deadlocks, diffs process memory across ranks with `process_vm_readv`, profiles heap allocations via `LD_PRELOAD`, and visualizes multi-rank scientific arrays, pointer graphs, and ELF64 control flow graphs.
 
-[Download](#getting-started) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
+[Download](#getting-started) · [Docs Site](https://bnorthern42.github.io/GridLock/) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
-> **Beta Status (`0.12.x`):** GridLock is in active beta on the road to an eventual `v1.0` stable release. Core workflows are usable today, but rough edges and cluster-specific quirks may still occur across different GDB, MPI, and Slurm environments. Feedback, bug reports, and exported sanitized GDB/MI traces are very welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
+> **Beta Status (`0.13.x`):** GridLock is in active beta on the road to an eventual `v1.0` stable release. Core workflows are usable today, but rough edges and cluster-specific quirks may still occur across different GDB, MPI, and Slurm environments. Feedback, bug reports, and exported sanitized GDB/MI traces are very welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -43,7 +44,7 @@ GridLock delivers a unified, open-source workstation built around rank-aware ins
 | **Scientific Visualization** | Multi-rank 1D overlays, 2D/3D row-major (C/C++) and column-major (Fortran) heatmaps and tensor tables with `Complex64`/`Complex128` decoding and `gnuplot` export (`Ctrl+Alt+G`), plus topological pointer graphs with live mutation diffs. |
 | **Binary Analysis** | Source-synced ELF64 disassembly, interactive 2D control flow graphs (`Space`), pseudo-C decompiler, cross-references, register editing, and validated binary patching (`Alt+P`). |
 | **Source Editing** | `clangd` LSP diagnostics, go-to-definition (`F12`), cross-file rename, inline variable values, Search Everywhere (`Double Shift` / `Ctrl+P`), fuzzy project/symbol search, Git diff gutter, offline Zeal `.docset`/`man` lookup (`F1`), and 19 dark/light themes. |
-| **Extensibility** | Frozen C99 plugin ABI (`gridlock_plugin_init_v1`) with C++23 wrappers, zero-call DWARF container introspection, live hot-reload while paused, multi-forge Git installer, and `--verify-plugin` validation. |
+| **Extensibility** | Modular pure-C99 plugin ABI v2.0 (`0x00020000u`, `gridlock_plugin_init`) with C++23 support, optional Lua/LuaJIT scripting host (`init.lua`, `gl.*`), live Plugin Playground (`-Dplugin_playground=true`), retained-mode 2D canvases, `--config-dir` isolation, live hot-reload, and `--verify-plugin` validation. |
 | **HPC Integration** | Opt-in experimental Slurm batch submit/attach (`sbatch` / `srun` with automatic compute-node endpoint discovery and `scancel` cleanup), `#SBATCH` auto-detection, Spack/system package search, and one-click sanitized GDB/MI trace export. |
 
 > [!NOTE]
@@ -54,18 +55,25 @@ GridLock delivers a unified, open-source workstation built around rank-aware ins
 
 ## Getting Started
 
-Download a standalone Linux `x86_64` AppImage (Wayland & X11) from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases):
+Download a standalone Linux `x86_64` AppImage or Debian `.deb` package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases):
 
-* **`GridLock-0.12.0-x86_64.AppImage`** (Lite Edition)
-* **`GridLock-0.12.0-Tutorials-x86_64.AppImage`** (Includes C++ and Fortran MPI tutorials and pre-built debug binaries)
+* **`GridLock-0.13.0-x86_64.AppImage`** (Lite Edition)
+* **`GridLock-0.13.0-Tutorials-x86_64.AppImage`** (Includes C++ and Fortran MPI tutorials and pre-built debug binaries)
+* **`gridlock_0.13.0_amd64.deb`** (Ubuntu 24.04 / Debian package)
 
 ```bash
-chmod +x GridLock-0.12.0-Tutorials-x86_64.AppImage
-./GridLock-0.12.0-Tutorials-x86_64.AppImage
+chmod +x GridLock-0.13.0-Tutorials-x86_64.AppImage
+./GridLock-0.13.0-Tutorials-x86_64.AppImage
 
-# Or open a target binary with program arguments directly:
-./GridLock-0.12.0-x86_64.AppImage ./build/my_mpi_solver -- --steps 100
+# Open a target binary with program arguments directly:
+./GridLock-0.13.0-x86_64.AppImage ./build/my_mpi_solver -- --steps 100
+
+# Test plugins or init.lua in a disposable sandbox without touching ~/.config/gridlock:
+./builddir/gridlock --config-dir /tmp/gl-sandbox
 ```
+
+> [!TIP]
+> **Live Lua / C99 Plugin Playground:** Build with `meson setup builddir -Dlua=auto -Dplugin_playground=true` to enable the **`PLAYGROUND`** sidebar tab (`Ctrl+Shift+R` reload, `Ctrl+S` save, blank Lua/C99 scratchpads) for zero-install plugin prototyping.
 
 > [!IMPORTANT]
 > Compile debug targets with `-g -O0` so DWARF symbols, locals, stepping, and container introspection work without inlining. See [Quickstart and Workflows](docs/Quickstart-and-Workflows.md) for a guided walkthrough.
@@ -222,7 +230,7 @@ meson setup builddir
 ninja -C builddir
 ./builddir/gridlock
 
-# Run all 24 headless test suites:
+# Run all 40 headless test suites:
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 
 # Optional user-initiated ASan/UBSan + TSan multi-rank stress-soak harness (local dev only):
@@ -237,7 +245,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro pa
 
 ## Roadmap
 
-During the `0.12.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
+During the `0.13.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 

@@ -96,3 +96,6 @@ When a rank stops inside an internal MPI library frame without DWARF symbols (`?
 * **GNU GDB / CUDA-GDB / ROCm GDB (`GDB/MI3`):** Launches a single MPMD `mpirun` / `mpiexec` job wired to private `0600` POSIX named pipes per rank, configuring `pagination off`, `confirm off`, `breakpoint pending on`, and pass-through dispositions for MPI transport signals (`SIGPIPE`, `SIGUSR1`, `SIGUSR2`, `SIG32..34`). Enable **`Trap FPE (NaN/Overflow)`** in **Edit -> Preferences -> Debugger** to broadcast `catch signal SIGFPE` across all ranks on launch.
 * **LLVM LLDB (`lldb-dap`):** Select **`LLVM LLDB-DAP (lldb-dap)`** in **Edit -> Preferences -> Debugger** to drive multi-rank debugging over the Debug Adapter Protocol.
 * **Package Manager & Environment Verification:** Use the **`Package Manager`** tab on the Docs rail (`Alt+7`) to verify installed MPI/Spack packages (see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search)).
+
+> [!TIP]
+> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), multi-rank telemetry tables (`gl.ui.create_panel`), and `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](plugins/lua-api.md) and [C++23 Plugin Guide](plugins/cpp23-api.md).
