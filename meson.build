@@ -431,7 +431,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
-  'src/ui/views/editor/EditorSyntaxHighlighter.cpp', 'src/ui/views/editor/EditorSyntaxRules.cpp', 'src/ui/views/editor/AsmSyntaxRules.cpp', 'src/ui/views/editor/CsvTablePreviewWidget.cpp',
+  'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
   'src/ui/dialogs/graph/PointerGraphDialog.cpp', 'src/ui/dialogs/graph/PointerGraphEvaluator.cpp', 'src/ui/dialogs/graph/PointerGraphLayout.cpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.cpp',
@@ -472,7 +472,7 @@ ui_src_files = [
 
 ui_moc_headers = [
   'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp',
-  'src/ui/views/editor/SourceCodeView.hpp', 'src/ui/views/editor/EditorSyntaxHighlighter.hpp',
+  'src/ui/views/editor/SourceCodeView.hpp',
   'src/ui/views/editor/CsvTablePreviewWidget.hpp', 'src/ui/views/editor/EditorBreadcrumbBar.hpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
   'src/ui/dialogs/graph/PointerGraphDialog.hpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.hpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp',

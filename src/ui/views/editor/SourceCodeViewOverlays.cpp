@@ -594,18 +594,8 @@ void SourceCodeView::updateSyntaxServiceLanguage() {
         m_treeSitter->set_language(services::editor::EditorLanguage::PlainText);
         return;
     }
-    using EL = services::editor::EditorLanguage;
-    EL resolved = services::editor::TreeSitterService::detect_from_filename(m_currentFilePath.toStdString());
-    if (resolved == EL::PlainText) {
-        switch (m_languageMode) {
-            case LanguageMode::Cpp: resolved = EL::Cpp; break;
-            case LanguageMode::Fortran: resolved = EL::Fortran; break;
-            case LanguageMode::Lua: resolved = EL::Lua; break;
-            case LanguageMode::Asm: resolved = EL::Assembly; break;
-            default: break;
-        }
-    }
-    m_treeSitter->set_language(resolved);
+    const auto detected = services::editor::TreeSitterService::detect_from_filename(m_currentFilePath.toStdString());
+    m_treeSitter->set_language(detected != services::editor::EditorLanguage::PlainText ? detected : m_languageMode);
 }
 
 void SourceCodeView::setCurrentFile(const QString& filePath) {
@@ -615,7 +605,7 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
     const qint64 limit = plainData ? (256 * 1024) : kLargeFileThresholdBytes;
     if (fi.exists() && fi.size() >= limit) setLargeFileMode(true);
     if (!m_currentFilePath.isEmpty()) {
-        m_languageMode = EditorSyntaxHighlighter::detectLanguageForFile(m_currentFilePath, m_dataDocHighlightingEnabled);
+        m_languageMode = services::editor::TreeSitterService::detect_from_filename(m_currentFilePath.toStdString());
     }
     updateSyntaxServiceLanguage();
     if (m_largeFileMode) return;

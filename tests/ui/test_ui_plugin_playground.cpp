@@ -28,7 +28,7 @@
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/docks/BuildDiagnosticsDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
-#include "../../src/ui/views/editor/EditorSyntaxHighlighter.hpp"
+#include "../../src/services/editor/TreeSitterService.hpp"
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../../src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.hpp"
@@ -81,8 +81,9 @@ class TestPluginPlaygroundUi : public QObject {
     QVERIFY(activeView != nullptr);
     QVERIFY(activeView->currentFile().endsWith(QStringLiteral(".lua")));
     QVERIFY(activeView->property("isPlaygroundTab").toBool());
-    QCOMPARE(gridlock::ui::EditorSyntaxHighlighter::detectLanguageForFile(activeView->currentFile()),
-             gridlock::ui::EditorSyntaxHighlighter::LanguageMode::Lua);
+    QCOMPARE(gridlock::services::editor::TreeSitterService::detect_from_filename(
+                 activeView->currentFile().toStdString()),
+             gridlock::services::editor::EditorLanguage::Lua);
 
     QMenu tabMenu;
     tabMgr->populateTabBarContextMenu(&tabMenu, tabMgr->primaryTabWidget(), tabMgr->currentIndex());

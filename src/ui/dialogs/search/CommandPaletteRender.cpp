@@ -19,7 +19,6 @@
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
-#include "../../views/editor/EditorSyntaxHighlighter.hpp"
 
 namespace gridlock::ui {
 namespace {
@@ -308,7 +307,6 @@ void CommandPaletteDialog::reloadStyle() {
                       .arg(filterCheckedBg, pal.errorHex, pal.errorBgHex));
 
     updateScopeTabHeights();
-    if (m_previewHighlighter) m_previewHighlighter->reloadPalette();
     if (m_resultsList && m_resultsList->viewport()) m_resultsList->viewport()->update();
     m_reloadingStyle = false;
 }
@@ -463,7 +461,6 @@ void CommandPaletteDialog::updatePreviewForRow(int row) {
                   item.filePath, item.lineNumber, 15, &startLn, &hiBlock)
             : QString();
     if (!snippet.isEmpty()) {
-        if (m_previewHighlighter) m_previewHighlighter->setFilePath(item.filePath);
         m_previewHeaderLabel->setText(
             QStringLiteral("%1:%2  (lines %3..%4)")
                 .arg(QFileInfo(item.filePath).fileName())
@@ -484,9 +481,6 @@ void CommandPaletteDialog::updatePreviewForRow(int row) {
             m_previewEdit->centerCursor();
         }
         return;
-    }
-    if (m_previewHighlighter) {
-        m_previewHighlighter->setLanguageMode(EditorSyntaxHighlighter::LanguageMode::PlainText);
     }
     m_previewHeaderLabel->setText(item.title);
     m_previewEdit->setExtraSelections({});

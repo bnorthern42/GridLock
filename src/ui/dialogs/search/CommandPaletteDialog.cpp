@@ -35,7 +35,6 @@
 #include "../../../core/plugins/loader/PluginManager.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
-#include "../../views/editor/EditorSyntaxHighlighter.hpp"
 #include "../../views/mpi/ServerRackView.hpp"
 #include "../../views/editor/SourceCodeView.hpp"
 #include "../../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -209,7 +208,6 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     // Non-interactive read-only preview pane; keyboard focus stays on search input and results list.
     m_previewEdit->setReadOnly(true); m_previewEdit->setLineWrapMode(QPlainTextEdit::NoWrap); m_previewEdit->setFocusPolicy(Qt::NoFocus);
     QFont mono(gridlock::core::ConfigManager::instance().terminalSettings().fontFamily, 9); mono.setStyleHint(QFont::Monospace); m_previewEdit->setFont(mono);
-    m_previewHighlighter = new EditorSyntaxHighlighter(m_previewEdit->document());
     prevLayout->addWidget(m_previewHeaderLabel); prevLayout->addWidget(m_previewEdit, 1);
 
     m_contentSplitter->addWidget(resultsPane); m_contentSplitter->addWidget(m_previewPane);

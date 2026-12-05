@@ -35,7 +35,6 @@
 #include "../../editor/EditorController.hpp"
 #include "../../editor/EditorGutter.hpp"
 #include "../../editor/EditorViewport.hpp"
-#include "EditorSyntaxHighlighter.hpp"
 #include "SourceCodeTypes.hpp"
 
 class QContextMenuEvent;
@@ -236,7 +235,7 @@ public:
     QString currentScopeBreadcrumb() const;
     Q_INVOKABLE void reloadStyle();
 
-    using LanguageMode = EditorSyntaxHighlighter::LanguageMode;
+    using LanguageMode = services::editor::EditorLanguage;
     void setLanguageMode(LanguageMode mode);
     LanguageMode languageMode() const { return m_languageMode; }
     void setRainbowBracketsEnabled(bool enabled) { m_rainbowBracketsEnabled = enabled; }
