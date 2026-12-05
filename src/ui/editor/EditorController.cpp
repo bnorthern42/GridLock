@@ -76,9 +76,7 @@ void extend_primary_selection(core::editor::BufferEngine* eng, size_t byte_pos) 
 
 }  // namespace
 
-EditorController::EditorController(EditorViewport* viewport, QObject* parent) : QObject(parent) {
-  set_viewport(viewport);
-}
+EditorController::EditorController(EditorViewport* viewport, QObject* parent) : QObject(parent) { set_viewport(viewport); }
 
 void EditorController::set_viewport(EditorViewport* viewport) {
   if (m_viewport != nullptr) {
@@ -97,8 +95,12 @@ void EditorController::set_viewport(EditorViewport* viewport) {
   }
 }
 
-core::editor::BufferEngine* EditorController::engine() const noexcept {
-  return (m_viewport != nullptr) ? m_viewport->buffer() : nullptr;
+core::editor::BufferEngine* EditorController::engine() const noexcept { return (m_viewport != nullptr) ? m_viewport->buffer() : nullptr; }
+
+bool EditorController::dispatch_key_press(QKeyEvent* event) {
+  if (event == nullptr || !handle_key_press(event)) return false;
+  emit interactionApplied();
+  return true;
 }
 
 bool EditorController::eventFilter(QObject* watched, QEvent* event) {
@@ -110,19 +112,19 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
     const QPoint p = static_cast<QMouseEvent*>(ev)->position().toPoint();
     return (watched == inner_vp || inner_vp == nullptr) ? p : inner_vp->mapFrom(m_viewport, p);
   };
+  bool consumed = false;
   switch (event->type()) {
-    case QEvent::KeyPress: return handle_key_press(static_cast<QKeyEvent*>(event));
-    case QEvent::InputMethod: return handle_input_method(static_cast<QInputMethodEvent*>(event));
-    case QEvent::MouseButtonPress:
-      return handle_mouse_press(static_cast<QMouseEvent*>(event), vp_pt(event));
-    case QEvent::MouseButtonDblClick:
-      return handle_mouse_double_click(static_cast<QMouseEvent*>(event), vp_pt(event));
-    case QEvent::MouseMove:
-      return handle_mouse_move(static_cast<QMouseEvent*>(event), vp_pt(event));
-    case QEvent::MouseButtonRelease: return handle_mouse_release(static_cast<QMouseEvent*>(event));
-    case QEvent::Wheel: return handle_wheel(static_cast<QWheelEvent*>(event));
+    case QEvent::KeyPress: consumed = handle_key_press(static_cast<QKeyEvent*>(event)); break;
+    case QEvent::InputMethod: consumed = handle_input_method(static_cast<QInputMethodEvent*>(event)); break;
+    case QEvent::MouseButtonPress: consumed = handle_mouse_press(static_cast<QMouseEvent*>(event), vp_pt(event)); break;
+    case QEvent::MouseButtonDblClick: consumed = handle_mouse_double_click(static_cast<QMouseEvent*>(event), vp_pt(event)); break;
+    case QEvent::MouseMove: consumed = handle_mouse_move(static_cast<QMouseEvent*>(event), vp_pt(event)); break;
+    case QEvent::MouseButtonRelease: consumed = handle_mouse_release(static_cast<QMouseEvent*>(event)); break;
+    case QEvent::Wheel: consumed = handle_wheel(static_cast<QWheelEvent*>(event)); break;
     default: return QObject::eventFilter(watched, event);
   }
+  if (consumed) emit interactionApplied();
+  return consumed ? true : QObject::eventFilter(watched, event);
 }
 
 bool EditorController::handle_key_press(QKeyEvent* event) {
@@ -138,11 +140,11 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
   bool handled = true;
   if (ctrl && !alt) {
     switch (key) {
-      case Qt::Key_Z: (void)(shift ? eng->redo() : eng->undo()); break;
-      case Qt::Key_Y: if (!shift) (void)eng->redo(); else handled = false; break;
+      case Qt::Key_Z: if (!m_readOnly) (void)(shift ? eng->redo() : eng->undo()); break;
+      case Qt::Key_Y: if (!shift && !m_readOnly) (void)eng->redo(); else handled = false; break;
       case Qt::Key_C: if (!shift) copy_to_clipboard(); else handled = false; break;
-      case Qt::Key_X: if (!shift) cut_to_clipboard(); else handled = false; break;
-      case Qt::Key_V: if (!shift) paste_from_clipboard(); else handled = false; break;
+      case Qt::Key_X: if (!shift && !m_readOnly) cut_to_clipboard(); else handled = false; break;
+      case Qt::Key_V: if (!shift && !m_readOnly) paste_from_clipboard(); else handled = false; break;
       case Qt::Key_A: if (!shift) eng->select_all(); else handled = false; break;
       case Qt::Key_D: if (!shift) (void)eng->add_next_occurrence(); else handled = false; break;
       case Qt::Key_Left: eng->move_word_left(shift); break;
@@ -171,11 +173,11 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
   handled = true;
   switch (key) {
     case Qt::Key_Return:
-    case Qt::Key_Enter: eng->newline_with_autoindent(); break;
-    case Qt::Key_Backspace: eng->backspace(); break;
-    case Qt::Key_Delete: eng->delete_forward(); break;
-    case Qt::Key_Tab: indent_selections(shift); break;
-    case Qt::Key_Backtab: indent_selections(true); break;
+    case Qt::Key_Enter: if (!m_readOnly) eng->newline_with_autoindent(); break;
+    case Qt::Key_Backspace: if (!m_readOnly) eng->backspace(); break;
+    case Qt::Key_Delete: if (!m_readOnly) eng->delete_forward(); break;
+    case Qt::Key_Tab: if (!m_readOnly) indent_selections(shift); break;
+    case Qt::Key_Backtab: if (!m_readOnly) indent_selections(true); break;
     case Qt::Key_Escape: eng->clear_secondary_cursors(); break;
     case Qt::Key_Left: eng->move_left(shift); break;
     case Qt::Key_Right: eng->move_right(shift); break;
@@ -188,7 +190,7 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
     default: handled = false; break;
   }
 
-  if (!handled && !ctrl && !alt) {
+  if (!handled && !m_readOnly && !ctrl && !alt) {
     const QString text = event->text();
     if (!text.isEmpty() && text.at(0).unicode() >= 0x20u && text.at(0).unicode() != 0x7Fu) {
       const std::string utf8 = text.toStdString();
@@ -211,7 +213,7 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
 
 bool EditorController::handle_input_method(QInputMethodEvent* event) {
   auto* eng = engine();
-  if (eng == nullptr) return false;
+  if (eng == nullptr || m_readOnly) return false;
   const QString commit = event->commitString();
   if (!commit.isEmpty()) {
     eng->insert_text(commit.toStdString());

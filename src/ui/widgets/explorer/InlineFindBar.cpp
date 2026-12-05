@@ -1,10 +1,6 @@
 /**
  * @file InlineFindBar.cpp
  * @brief Implementation of the compact floating inline text search and replace bar.
- *
- * Anchors inside the top-right corner of a QPlainTextEdit without overlapping
- * its vertical scrollbar, evaluates literal, whole-word, and regex matches,
- * renders highlight selections, and supports single-undo-block Replace All.
  */
 
 #include "InlineFindBar.hpp"
@@ -24,6 +20,7 @@
 
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/utils/WorkspaceReplaceEngine.hpp"
+#include "../../views/editor/SourceCodeView.hpp"
 
 namespace gridlock::ui {
 namespace {
@@ -59,6 +56,15 @@ QRegularExpression buildInlineRegex(const QString& query,
 
 InlineFindBar::InlineFindBar(QPlainTextEdit* editor, bool externalSelectionSync)
     : QWidget(editor), m_editor(editor), m_externalSelectionSync(externalSelectionSync) {
+    initUi();
+}
+
+InlineFindBar::InlineFindBar(SourceCodeView* sourceView, bool externalSelectionSync)
+    : QWidget(sourceView), m_sourceView(sourceView), m_externalSelectionSync(externalSelectionSync) {
+    initUi();
+}
+
+void InlineFindBar::initUi() {
     setObjectName(QStringLiteral("InlineFindBar"));
     setAttribute(Qt::WA_StyledBackground, true);
     setAutoFillBackground(true);
@@ -181,7 +187,13 @@ InlineFindBar::InlineFindBar(QPlainTextEdit* editor, bool externalSelectionSync)
     connect(m_replaceAllBtn, &QPushButton::clicked, this, &InlineFindBar::replaceAll);
     connect(m_closeBtn, &QPushButton::clicked, this, &InlineFindBar::closeBar);
 
-    if (m_editor) {
+    if (m_sourceView) {
+        m_sourceView->installEventFilter(this);
+        if (m_sourceView->editorViewport()) m_sourceView->editorViewport()->installEventFilter(this);
+        connect(m_sourceView, &SourceCodeView::textChanged, this, [this]() {
+            if (isVisible()) recomputeMatches(false);
+        });
+    } else if (m_editor) {
         m_editor->installEventFilter(this);
         if (m_editor->document()) {
             connect(m_editor->document(), &QTextDocument::contentsChanged, this, [this]() {
@@ -193,13 +205,45 @@ InlineFindBar::InlineFindBar(QPlainTextEdit* editor, bool externalSelectionSync)
     hide();
 }
 
+QWidget* InlineFindBar::hostWidget() const {
+    return m_sourceView ? static_cast<QWidget*>(m_sourceView) : static_cast<QWidget*>(m_editor);
+}
+
+QTextDocument* InlineFindBar::hostDocument() const {
+    if (m_sourceView) return m_sourceView->document();
+    return m_editor ? m_editor->document() : nullptr;
+}
+
+QString InlineFindBar::hostPlainText() const {
+    if (m_sourceView) return m_sourceView->toPlainText();
+    return m_editor ? m_editor->toPlainText() : QString();
+}
+
+QTextCursor InlineFindBar::hostTextCursor() const {
+    if (m_sourceView) return m_sourceView->textCursor();
+    return m_editor ? m_editor->textCursor() : QTextCursor();
+}
+
+void InlineFindBar::setHostTextCursor(const QTextCursor& cur) {
+    if (m_sourceView) m_sourceView->setTextCursor(cur);
+    else if (m_editor) m_editor->setTextCursor(cur);
+}
+
+void InlineFindBar::ensureHostCursorVisible() {
+    if (m_sourceView) m_sourceView->ensureCursorVisible();
+    else if (m_editor) m_editor->ensureCursorVisible();
+}
+
+bool InlineFindBar::hostIsReadOnly() const {
+    if (m_sourceView) return m_sourceView->isReadOnly();
+    return m_editor ? m_editor->isReadOnly() : true;
+}
+
 void InlineFindBar::openAndFocus() {
-    if (!m_editor) return;
-    const QString selected = m_editor->textCursor().selectedText();
+    if (!hostWidget()) return;
+    const QString selected = hostTextCursor().selectedText();
     if (!selected.isEmpty() && !selected.contains(QChar(0x2029)) && !selected.contains(QLatin1Char('\n'))) {
-        if (m_findEdit->text() != selected) {
-            m_findEdit->setText(selected);
-        }
+        if (m_findEdit->text() != selected) m_findEdit->setText(selected);
     }
     updatePositionAndStyle();
     show();
@@ -220,39 +264,25 @@ void InlineFindBar::setReplaceVisible(bool visible) {
         m_toggleReplaceBtn->setChecked(visible);
         m_toggleReplaceBtn->blockSignals(false);
     }
-    if (m_toggleReplaceBtn) {
-        m_toggleReplaceBtn->setText(visible ? QStringLiteral("v") : QStringLiteral(">"));
-    }
-    if (m_replaceRow) {
-        m_replaceRow->setVisible(visible);
-    }
-    if (isVisible()) {
-        updatePositionAndStyle();
-    }
+    if (m_toggleReplaceBtn) m_toggleReplaceBtn->setText(visible ? QStringLiteral("v") : QStringLiteral(">"));
+    if (m_replaceRow) m_replaceRow->setVisible(visible);
+    if (isVisible()) updatePositionAndStyle();
 }
 
-bool InlineFindBar::isReplaceVisible() const {
-    return m_replaceRow && !m_replaceRow->isHidden();
-}
+bool InlineFindBar::isReplaceVisible() const { return m_replaceRow && !m_replaceRow->isHidden(); }
 
 void InlineFindBar::closeBar() {
     if (!isVisible() && m_matches.isEmpty()) return;
     hide();
     m_matches.clear();
     m_activeMatchIndex = -1;
-    if (m_editor) {
-        if (!m_externalSelectionSync) {
-            m_editor->setExtraSelections({});
-        }
-        m_editor->setFocus(Qt::OtherFocusReason);
-    }
+    if (m_editor && !m_externalSelectionSync) m_editor->setExtraSelections({});
+    if (QWidget* hw = hostWidget()) hw->setFocus(Qt::OtherFocusReason);
     emit matchesUpdated();
 }
 
 bool InlineFindBar::findNext() {
-    if (m_matches.isEmpty()) {
-        recomputeMatches(true);
-    }
+    if (m_matches.isEmpty()) recomputeMatches(true);
     if (m_matches.isEmpty()) return false;
     m_activeMatchIndex = (m_activeMatchIndex + 1) % static_cast<int>(m_matches.size());
     focusActiveMatch(true);
@@ -260,9 +290,7 @@ bool InlineFindBar::findNext() {
 }
 
 bool InlineFindBar::findPrevious() {
-    if (m_matches.isEmpty()) {
-        recomputeMatches(true);
-    }
+    if (m_matches.isEmpty()) recomputeMatches(true);
     if (m_matches.isEmpty()) return false;
     const int n = static_cast<int>(m_matches.size());
     m_activeMatchIndex = (m_activeMatchIndex - 1 + n) % n;
@@ -270,40 +298,18 @@ bool InlineFindBar::findPrevious() {
     return true;
 }
 
-void InlineFindBar::setSearchText(const QString& text) {
-    m_findEdit->setText(text);
-}
-
-QString InlineFindBar::searchText() const {
-    return m_findEdit ? m_findEdit->text() : QString();
-}
-
-bool InlineFindBar::isCaseSensitive() const {
-    return m_caseCheck && m_caseCheck->isChecked();
-}
-
-void InlineFindBar::setCaseSensitive(bool enabled) {
-    if (m_caseCheck) m_caseCheck->setChecked(enabled);
-}
-
-bool InlineFindBar::isWholeWord() const {
-    return m_wholeWordBtn && m_wholeWordBtn->isChecked();
-}
-
-void InlineFindBar::setWholeWord(bool enabled) {
-    if (m_wholeWordBtn) m_wholeWordBtn->setChecked(enabled);
-}
-
-bool InlineFindBar::isRegex() const {
-    return m_regexBtn && m_regexBtn->isChecked();
-}
-
-void InlineFindBar::setRegex(bool enabled) {
-    if (m_regexBtn) m_regexBtn->setChecked(enabled);
-}
+void InlineFindBar::setSearchText(const QString& text) { m_findEdit->setText(text); }
+QString InlineFindBar::searchText() const { return m_findEdit ? m_findEdit->text() : QString(); }
+bool InlineFindBar::isCaseSensitive() const { return m_caseCheck && m_caseCheck->isChecked(); }
+void InlineFindBar::setCaseSensitive(bool enabled) { if (m_caseCheck) m_caseCheck->setChecked(enabled); }
+bool InlineFindBar::isWholeWord() const { return m_wholeWordBtn && m_wholeWordBtn->isChecked(); }
+void InlineFindBar::setWholeWord(bool enabled) { if (m_wholeWordBtn) m_wholeWordBtn->setChecked(enabled); }
+bool InlineFindBar::isRegex() const { return m_regexBtn && m_regexBtn->isChecked(); }
+void InlineFindBar::setRegex(bool enabled) { if (m_regexBtn) m_regexBtn->setChecked(enabled); }
 
 bool InlineFindBar::replaceCurrent() {
-    if (!m_editor || !m_editor->document() || m_editor->isReadOnly() || m_invalidRegex) return false;
+    QTextDocument* doc = hostDocument();
+    if (!doc || hostIsReadOnly() || m_invalidRegex) return false;
     if (m_matches.isEmpty() || m_activeMatchIndex < 0 || m_activeMatchIndex >= m_matches.size()) {
         recomputeMatches(true);
     }
@@ -312,29 +318,38 @@ bool InlineFindBar::replaceCurrent() {
     const auto range = m_matches[m_activeMatchIndex];
     const QString replRaw = m_replaceEdit ? m_replaceEdit->text() : QString();
     QString replacement = replRaw;
+    const QString docText = hostPlainText();
     if (isRegex()) {
         const QRegularExpression re = buildInlineRegex(searchText(), isCaseSensitive(), isWholeWord(), true);
-        const QString docText = m_editor->toPlainText();
         const QRegularExpressionMatch liveMatch = re.match(docText, range.first);
         if (liveMatch.hasMatch() && liveMatch.capturedStart() == range.first) {
             replacement = core::utils::WorkspaceReplaceEngine::expandReplacement(replRaw, liveMatch, true);
         }
     }
 
-    QTextCursor cur(m_editor->document());
-    cur.beginEditBlock();
-    cur.setPosition(range.first);
-    cur.setPosition(range.second, QTextCursor::KeepAnchor);
-    cur.insertText(replacement);
-    cur.endEditBlock();
-    m_editor->setTextCursor(cur);
+    if (m_sourceView) {
+        const size_t startByte = docText.left(range.first).toUtf8().size();
+        const size_t lenBytes = docText.mid(range.first, range.second - range.first).toUtf8().size();
+        const std::string repUtf8 = replacement.toStdString();
+        m_sourceView->bufferEngine().replace_range(startByte, lenBytes, repUtf8);
+        m_sourceView->bufferEngine().set_cursor(startByte + repUtf8.size());
+    } else {
+        QTextCursor cur(doc);
+        cur.beginEditBlock();
+        cur.setPosition(range.first);
+        cur.setPosition(range.second, QTextCursor::KeepAnchor);
+        cur.insertText(replacement);
+        cur.endEditBlock();
+        setHostTextCursor(cur);
+    }
     recomputeMatches(true);
     return true;
 }
 
 int InlineFindBar::replaceAll() {
-    if (!m_editor || !m_editor->document() || m_editor->isReadOnly() || m_invalidRegex) return 0;
-    if (isRegex() && m_editor->document()->characterCount() > 512 * 1024) {
+    QTextDocument* doc = hostDocument();
+    if (!doc || hostIsReadOnly() || m_invalidRegex) return 0;
+    if (isRegex() && doc->characterCount() > 512 * 1024) {
         if (m_matchLabel) m_matchLabel->setToolTip(tr("Regex Replace All skipped in large-file mode"));
         return 0;
     }
@@ -346,9 +361,32 @@ int InlineFindBar::replaceAll() {
     const QRegularExpression re = useRegex
                                       ? buildInlineRegex(searchText(), isCaseSensitive(), isWholeWord(), true)
                                       : QRegularExpression();
-    const QString docText = useRegex ? m_editor->toPlainText() : QString();
+    const QString docText = hostPlainText();
 
-    QTextCursor cur(m_editor->document());
+    if (m_sourceView) {
+        auto& eng = m_sourceView->bufferEngine();
+        eng.begin_undo_group();
+        int count = 0;
+        for (int i = m_matches.size() - 1; i >= 0; --i) {
+            const auto& range = m_matches[i];
+            QString replacement = replRaw;
+            if (useRegex && re.isValid()) {
+                const QRegularExpressionMatch liveMatch = re.match(docText, range.first);
+                if (liveMatch.hasMatch() && liveMatch.capturedStart() == range.first) {
+                    replacement = core::utils::WorkspaceReplaceEngine::expandReplacement(replRaw, liveMatch, true);
+                }
+            }
+            const size_t startByte = docText.left(range.first).toUtf8().size();
+            const size_t lenBytes = docText.mid(range.first, range.second - range.first).toUtf8().size();
+            eng.replace_range(startByte, lenBytes, replacement.toStdString());
+            ++count;
+        }
+        eng.end_undo_group();
+        recomputeMatches(false);
+        return count;
+    }
+
+    QTextCursor cur(doc);
     cur.beginEditBlock();
     int count = 0;
     for (int i = m_matches.size() - 1; i >= 0; --i) {
@@ -372,10 +410,10 @@ int InlineFindBar::replaceAll() {
 
 QList<QTextEdit::ExtraSelection> InlineFindBar::matchSelections() const {
     QList<QTextEdit::ExtraSelection> out;
-    if (!isVisible() || !m_editor || !m_editor->document() || m_matches.isEmpty()) {
-        return out;
-    }
-    const bool isDark = m_editor->palette().color(QPalette::Base).lightness() < 128;
+    QTextDocument* doc = hostDocument();
+    QWidget* hw = hostWidget();
+    if (!isVisible() || !hw || !doc || m_matches.isEmpty()) return out;
+    const bool isDark = hw->palette().color(QPalette::Base).lightness() < 128;
     const QColor passiveBg = isDark ? QColor(224, 175, 104, 70) : QColor(245, 158, 11, 75);
     const QColor activeBg = isDark ? QColor(224, 175, 104, 175) : QColor(245, 158, 11, 170);
 
@@ -383,7 +421,7 @@ QList<QTextEdit::ExtraSelection> InlineFindBar::matchSelections() const {
     for (int i = 0; i < m_matches.size(); ++i) {
         QTextEdit::ExtraSelection sel;
         sel.format.setBackground(i == m_activeMatchIndex ? activeBg : passiveBg);
-        QTextCursor cur(m_editor->document());
+        QTextCursor cur(doc);
         cur.setPosition(m_matches[i].first);
         cur.setPosition(m_matches[i].second, QTextCursor::KeepAnchor);
         sel.cursor = cur;
@@ -393,8 +431,9 @@ QList<QTextEdit::ExtraSelection> InlineFindBar::matchSelections() const {
 }
 
 void InlineFindBar::updatePositionAndStyle() {
-    if (!m_editor) return;
-    const bool isDark = m_editor->palette().color(QPalette::Base).lightness() < 128;
+    QWidget* hw = hostWidget();
+    if (!hw) return;
+    const bool isDark = hw->palette().color(QPalette::Base).lightness() < 128;
     const auto activePal = gridlock::core::ThemeManager::activePalette();
     const auto pal = (activePal.isDark == isDark)
                          ? activePal
@@ -405,9 +444,9 @@ void InlineFindBar::updatePositionAndStyle() {
     setFont(uiF);
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
     const qreal uiPt = std::max(8.5, uiF.pointSizeF() - 1.0);
-
     const QString accentHoverHex =
         pal.isDark ? QColor(pal.accentHex).lighter(112).name() : QColor(pal.accentHex).darker(112).name();
+
     setStyleSheet(QStringLiteral(
         "QWidget#InlineFindBar { background-color: %1; border: 1px solid %4; border-radius: 4px; font-family: %8; }"
         "QWidget#InlineFindBar QLineEdit { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: %9pt; font-family: %8; }"
@@ -425,20 +464,22 @@ void InlineFindBar::updatePositionAndStyle() {
                       .arg(uiPt, 0, 'f', 1)
                       .arg(accentHoverHex));
 
-    const int sbW = (m_editor->verticalScrollBar() && m_editor->verticalScrollBar()->isVisible())
-                        ? m_editor->verticalScrollBar()->width()
-                        : 14;
-    const int leftInset = m_editor->viewport() ? m_editor->viewport()->geometry().left() : 0;
-    const int availW = std::max(220, m_editor->width() - leftInset - sbW - 12);
+    QScrollBar* vsb = m_sourceView ? m_sourceView->verticalScrollBar() : (m_editor ? m_editor->verticalScrollBar() : nullptr);
+    QWidget* vp = m_sourceView ? m_sourceView->viewport() : (m_editor ? m_editor->viewport() : nullptr);
+    const int sbW = (vsb && vsb->isVisible()) ? vsb->width() : 14;
+    const int leftInset = vp ? vp->geometry().left() : 0;
+    const int availW = std::max(220, hw->width() - leftInset - sbW - 12);
     const int barW = std::clamp(sizeHint().width(), 240, std::min(510, availW));
     const int barH = std::max(32, sizeHint().height());
-    const int x = std::max(leftInset + 4, m_editor->width() - sbW - barW - 8);
-    const int y = m_editor->contentsRect().top() + 6;
+    const int x = std::max(leftInset + 4, hw->width() - sbW - barW - 8);
+    const int y = hw->contentsRect().top() + 6;
     setGeometry(x, y, barW, barH);
 }
 
 bool InlineFindBar::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == m_editor && event) {
+    const bool isHost = (watched == m_editor) || (watched == m_sourceView) ||
+                        (m_sourceView && watched == m_sourceView->editorViewport());
+    if (isHost && event) {
         if (event->type() == QEvent::Resize || event->type() == QEvent::Show) {
             if (isVisible()) updatePositionAndStyle();
         } else if (event->type() == QEvent::KeyPress) {
@@ -460,22 +501,15 @@ bool InlineFindBar::eventFilter(QObject* watched, QEvent* event) {
     } else if ((watched == m_findEdit || watched == m_replaceEdit) && event && event->type() == QEvent::KeyPress) {
         auto* ke = static_cast<QKeyEvent*>(event);
         const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
-        if (ke->key() == Qt::Key_Escape) {
-            closeBar();
-            return true;
-        }
+        if (ke->key() == Qt::Key_Escape) { closeBar(); return true; }
         if (mods == Qt::ControlModifier && ke->key() == Qt::Key_H) {
             setReplaceVisible(!isReplaceVisible());
             return true;
         }
         if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) {
-            if (watched == m_replaceEdit) {
-                replaceCurrent();
-            } else if (ke->modifiers() & Qt::ShiftModifier) {
-                findPrevious();
-            } else {
-                findNext();
-            }
+            if (watched == m_replaceEdit) replaceCurrent();
+            else if (ke->modifiers() & Qt::ShiftModifier) findPrevious();
+            else findNext();
             return true;
         }
     }
@@ -486,7 +520,8 @@ void InlineFindBar::recomputeMatches(bool preserveNearestToCursor) {
     m_matches.clear();
     m_activeMatchIndex = -1;
     m_invalidRegex = false;
-    if (!m_editor || !m_editor->document()) {
+    QTextDocument* doc = hostDocument();
+    if (!doc) {
         updateMatchLabel();
         return;
     }
@@ -494,7 +529,7 @@ void InlineFindBar::recomputeMatches(bool preserveNearestToCursor) {
     const QString query = searchText();
     if (query.isEmpty()) {
         updateMatchLabel();
-        if (!m_externalSelectionSync && isVisible()) m_editor->setExtraSelections({});
+        if (m_editor && !m_externalSelectionSync && isVisible()) m_editor->setExtraSelections({});
         emit matchesUpdated();
         return;
     }
@@ -505,11 +540,11 @@ void InlineFindBar::recomputeMatches(bool preserveNearestToCursor) {
         if (!valid || !re.isValid()) {
             m_invalidRegex = true;
             updateMatchLabel();
-            if (!m_externalSelectionSync && isVisible()) m_editor->setExtraSelections({});
+            if (m_editor && !m_externalSelectionSync && isVisible()) m_editor->setExtraSelections({});
             emit matchesUpdated();
             return;
         }
-        const QString docText = m_editor->toPlainText();
+        const QString docText = hostPlainText();
         auto it = re.globalMatch(docText);
         while (it.hasNext()) {
             const QRegularExpressionMatch m = it.next();
@@ -520,10 +555,9 @@ void InlineFindBar::recomputeMatches(bool preserveNearestToCursor) {
     } else {
         QTextDocument::FindFlags flags;
         if (isCaseSensitive()) flags |= QTextDocument::FindCaseSensitively;
-
-        QTextCursor scan(m_editor->document());
+        QTextCursor scan(doc);
         while (true) {
-            scan = m_editor->document()->find(query, scan, flags);
+            scan = doc->find(query, scan, flags);
             if (scan.isNull()) break;
             m_matches.append({scan.selectionStart(), scan.selectionEnd()});
             if (scan.selectionEnd() == scan.selectionStart()) break;
@@ -531,7 +565,7 @@ void InlineFindBar::recomputeMatches(bool preserveNearestToCursor) {
     }
 
     if (!m_matches.isEmpty()) {
-        const int anchorPos = m_editor->textCursor().selectionStart();
+        const int anchorPos = hostTextCursor().selectionStart();
         m_activeMatchIndex = 0;
         if (preserveNearestToCursor) {
             for (int i = 0; i < m_matches.size(); ++i) {
@@ -542,18 +576,18 @@ void InlineFindBar::recomputeMatches(bool preserveNearestToCursor) {
             }
         }
     }
-
     focusActiveMatch(preserveNearestToCursor && isVisible());
 }
 
 void InlineFindBar::focusActiveMatch(bool moveEditorCursor) {
     updateMatchLabel();
-    if (moveEditorCursor && m_editor && m_activeMatchIndex >= 0 && m_activeMatchIndex < m_matches.size()) {
-        QTextCursor cur(m_editor->document());
+    QTextDocument* doc = hostDocument();
+    if (moveEditorCursor && doc && m_activeMatchIndex >= 0 && m_activeMatchIndex < m_matches.size()) {
+        QTextCursor cur(doc);
         cur.setPosition(m_matches[m_activeMatchIndex].first);
         cur.setPosition(m_matches[m_activeMatchIndex].second, QTextCursor::KeepAnchor);
-        m_editor->setTextCursor(cur);
-        m_editor->ensureCursorVisible();
+        setHostTextCursor(cur);
+        ensureHostCursorVisible();
     }
     if (m_editor && !m_externalSelectionSync) {
         m_editor->setExtraSelections(isVisible() ? matchSelections() : QList<QTextEdit::ExtraSelection>{});
@@ -563,15 +597,10 @@ void InlineFindBar::focusActiveMatch(bool moveEditorCursor) {
 
 void InlineFindBar::updateMatchLabel() {
     if (!m_matchLabel) return;
-    if (m_invalidRegex) {
-        m_matchLabel->setText(tr("err"));
-    } else if (searchText().isEmpty()) {
-        m_matchLabel->setText(QString());
-    } else if (m_matches.isEmpty() || m_activeMatchIndex < 0) {
-        m_matchLabel->setText(QStringLiteral("0/0"));
-    } else {
-        m_matchLabel->setText(QStringLiteral("%1/%2").arg(m_activeMatchIndex + 1).arg(m_matches.size()));
-    }
+    if (m_invalidRegex) m_matchLabel->setText(tr("err"));
+    else if (searchText().isEmpty()) m_matchLabel->setText(QString());
+    else if (m_matches.isEmpty() || m_activeMatchIndex < 0) m_matchLabel->setText(QStringLiteral("0/0"));
+    else m_matchLabel->setText(QStringLiteral("%1/%2").arg(m_activeMatchIndex + 1).arg(m_matches.size()));
 }
 
 }  // namespace gridlock::ui

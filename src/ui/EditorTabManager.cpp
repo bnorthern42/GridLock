@@ -213,7 +213,7 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     connect(view, &SourceCodeView::hideHoverTooltip, this, &EditorTabManager::hideHoverTooltip);
     connect(view, &SourceCodeView::pinVariableRequested, this, &EditorTabManager::pinVariableRequested);
     connect(view, &SourceCodeView::definitionJumpRequested, this, &EditorTabManager::navigateToLocation);
-    connect(view, &QPlainTextEdit::cursorPositionChanged, this, [this]() { refreshBreadcrumbBar(); });
+    connect(view, &SourceCodeView::cursorPositionChanged, this, [this]() { refreshBreadcrumbBar(); });
     emit sourceViewCreated(view);
 }
 

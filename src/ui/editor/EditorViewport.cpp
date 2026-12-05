@@ -297,6 +297,7 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
                        (i == primary_idx) ? m_palette.primary_caret : m_palette.secondary_caret);
     }
   }
+  if (m_overlayPainter) m_overlayPainter(painter, event->rect());
 }
 
 void EditorViewport::resizeEvent(QResizeEvent* event) {

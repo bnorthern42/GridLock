@@ -367,7 +367,7 @@ int EditorGutter::compute_gutter_width() const {
 }
 
 void EditorGutter::sync_geometry_and_margins() {
-  m_cachedWidth = compute_gutter_width();
+  m_cachedWidth = sizeHint().width();
   updateGeometry();
   if (m_viewport != nullptr) {
     m_viewport->set_left_gutter_margin(m_cachedWidth);

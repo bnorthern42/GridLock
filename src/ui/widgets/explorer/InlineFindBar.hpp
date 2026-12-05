@@ -24,25 +24,18 @@
 
 namespace gridlock::ui {
 
+class SourceCodeView;
+
 /**
  * @class InlineFindBar
- * @brief Floating top-right search bar bound to a `QPlainTextEdit` instance.
- *
- * Computes all document occurrences of the search query, exposes `ExtraSelection`
- * highlight ranges so composite editors (`SourceCodeView`) can merge them with
- * active-line and diagnostic highlights, or applies them directly on standalone
- * `QPlainTextEdit` consoles (`GdbConsoleWidget`).
+ * @brief Floating top-right search bar bound to a `SourceCodeView` or `QPlainTextEdit` instance.
  */
 class InlineFindBar : public QWidget {
     Q_OBJECT
 
 public:
-    /**
-     * @brief Constructs an inline find bar parented to @p editor.
-     * @param editor Host `QPlainTextEdit` searched and highlighted by this bar.
-     * @param externalSelectionSync When true, emits `matchesUpdated()` instead of calling `editor->setExtraSelections()` directly.
-     */
     explicit InlineFindBar(QPlainTextEdit* editor, bool externalSelectionSync = false);
+    explicit InlineFindBar(SourceCodeView* sourceView, bool externalSelectionSync = true);
 
     /** @brief Destructor. */
     ~InlineFindBar() override = default;
@@ -163,7 +156,17 @@ private:
     /** @brief Updates the `"k/N"` match count badge label. */
     void updateMatchLabel();
 
+    void initUi();
+    QWidget* hostWidget() const;
+    QTextDocument* hostDocument() const;
+    QString hostPlainText() const;
+    QTextCursor hostTextCursor() const;
+    void setHostTextCursor(const QTextCursor& cur);
+    void ensureHostCursorVisible();
+    bool hostIsReadOnly() const;
+
     QPlainTextEdit* m_editor = nullptr;
+    SourceCodeView* m_sourceView = nullptr;
     QToolButton* m_toggleReplaceBtn = nullptr;
     QLineEdit* m_findEdit = nullptr;
     QLabel* m_matchLabel = nullptr;

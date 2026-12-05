@@ -14,6 +14,8 @@
 #include <QStringView>
 #include <QWidget>
 
+#include "../../editor/EditorGutter.hpp"
+
 class QContextMenuEvent;
 class QEvent;
 class QMenu;
@@ -103,9 +105,10 @@ using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int,
 
 /**
  * @class LineNumberArea
- * @brief Gutter widget displaying line numbers, hover previews, and breakpoint markers adjacent to the editor.
+ * @brief Gutter widget subclassing `editor::EditorGutter` for line numbers, hover previews,
+ *        breakpoints, fold chevrons, Git diff bars, and MPI rank badges.
  */
-class LineNumberArea : public QWidget {
+class LineNumberArea : public editor::EditorGutter {
     Q_OBJECT
 public:
     explicit LineNumberArea(SourceCodeView* editor);

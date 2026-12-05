@@ -37,6 +37,10 @@ class EditorController : public QObject {
   void set_viewport(EditorViewport* viewport);
   [[nodiscard]] EditorViewport* viewport() const noexcept { return m_viewport.data(); }
 
+  /** @brief Enables or disables read-only mode (suppressing mutating key/IME/clipboard edits). */
+  void set_read_only(bool read_only) noexcept { m_readOnly = read_only; }
+  [[nodiscard]] bool is_read_only() const noexcept { return m_readOnly; }
+
   /** @brief Copies active selections (or current lines for carets) joined by `\n` to the clipboard. */
   void copy_to_clipboard();
 
@@ -45,6 +49,13 @@ class EditorController : public QObject {
 
   /** @brief Pastes clipboard text, distributing 1-to-1 per cursor when line count matches cursor count. */
   void paste_from_clipboard();
+
+  /** @brief Directly processes `event` when the parent container receives a `keyPressEvent`. */
+  bool dispatch_key_press(QKeyEvent* event);
+
+ signals:
+  /** @brief Emitted after an input event updates `BufferEngine` selections, text, or scroll state. */
+  void interactionApplied();
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -66,6 +77,7 @@ class EditorController : public QObject {
 
   QPointer<EditorViewport> m_viewport;
   bool m_dragging = false;
+  bool m_readOnly = false;
   QElapsedTimer m_doubleClickTimer;
   QPoint m_lastDoubleClickPos;
 };

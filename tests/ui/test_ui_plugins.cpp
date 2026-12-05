@@ -634,7 +634,7 @@ void TestMainWindowUI::testVirtualBufferFocusKeymapConsumptionAndGroupedMenus() 
   QCOMPARE(tabMgr->currentSourceCodeView(), vbufView);
 
   // Live set_lines updates visible SourceCodeView immediately without spurious textChanged bounce.
-  QSignalSpy textChangedSpy(vbufView, &QPlainTextEdit::textChanged);
+  QSignalSpy textChangedSpy(vbufView, &gridlock::ui::SourceCodeView::textChanged);
   const char* initialLines[2] = {"row 1", "row 2"};
   QCOMPARE(api.buf->set_lines(api.host_ctx, vbufId, 0, -1, initialLines, 2u), GRIDLOCK_OK);
   QCOMPARE(vbufView->toPlainText(), QStringLiteral("row 1\nrow 2"));

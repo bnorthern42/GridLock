@@ -16,6 +16,7 @@
 #include <QTimer>
 
 #include <cstddef>
+#include <functional>
 
 namespace gridlock::ui::editor {
 
@@ -82,8 +83,13 @@ class EditorViewport : public QAbstractScrollArea {
   /** @brief Reserves `width_px` on the left side of the scroll area for an attached `EditorGutter`. */
   void set_left_gutter_margin(int width_px) { setViewportMargins(width_px > 0 ? width_px : 0, 0, 0, 0); }
 
-  /** @brief Returns top document padding in pixels so attached gutters align line baselines. */
+  /** @brief Returns top and left document padding in pixels so attached gutters/overlays align. */
   [[nodiscard]] qreal top_padding_px() const noexcept { return m_topPaddingPx; }
+  [[nodiscard]] qreal left_padding_px() const noexcept { return m_leftPaddingPx; }
+
+  using OverlayPainter = std::function<void(QPainter&, const QRect&)>;
+  /** @brief Installs an optional post-pass painter invoked at the end of `paintEvent`. */
+  void set_overlay_painter(OverlayPainter painter) { m_overlayPainter = std::move(painter); }
 
  protected:
   void paintEvent(QPaintEvent* event) override;
@@ -111,6 +117,7 @@ class EditorViewport : public QAbstractScrollArea {
   qreal m_topPaddingPx = 4.0;
   qreal m_bottomPaddingPx = 12.0;
   mutable qreal m_maxKnownWidthPx = 0.0;
+  OverlayPainter m_overlayPainter;
 };
 
 }  // namespace gridlock::ui::editor
