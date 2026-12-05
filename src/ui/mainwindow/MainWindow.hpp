@@ -47,6 +47,7 @@ class WorkspaceGitBranchProbe;
 
 namespace gridlock::ui {
 
+class BreakpointsDockWidget;
 class BuildDiagnosticsDockWidget;
 class FindInFilesDockWidget;
 class PluginReportDockWidget;
@@ -106,6 +107,8 @@ public:
     const gridlock::VariablesDockWidget* variablesDockWidget() const noexcept { return m_variablesDockWidget; }
     CallStackDockWidget* callStackDockWidget() noexcept { return m_callStackDockWidget; }
     const CallStackDockWidget* callStackDockWidget() const noexcept { return m_callStackDockWidget; }
+    BreakpointsDockWidget* breakpointsDockWidget() noexcept { return m_breakpointsDockWidget; }
+    const BreakpointsDockWidget* breakpointsDockWidget() const noexcept { return m_breakpointsDockWidget; }
     MpiDiagnosticsWidget* mpiDiagnosticsWidget() noexcept { return m_mpiDiagnosticsWidget; }
     const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept { return m_mpiDiagnosticsWidget; }
     OpenMpInspectorWidget* openMpInspectorWidget() noexcept { return m_openMpInspectorWidget; }
@@ -527,6 +530,8 @@ private:
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);
     void setupDocks();
     void setupCallStackDock();
+    void setupBreakpointsDock();
+    void refreshBreakpointsDock();
     void ensureTwoZoneRightDocks(bool forceSplit = false);
     void ensureDockTabBarContextMenus();
     void setupStatusBar();
@@ -567,7 +572,8 @@ private:
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; RegisterView* m_registerView = nullptr;
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;
-    CallStackDockWidget* m_callStackDockWidget = nullptr; MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
+    CallStackDockWidget* m_callStackDockWidget = nullptr; BreakpointsDockWidget* m_breakpointsDockWidget = nullptr;
+    MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
     QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;
     QLineEdit* m_programLaunchCommandEdit = nullptr; QPlainTextEdit* m_programOutputView = nullptr;

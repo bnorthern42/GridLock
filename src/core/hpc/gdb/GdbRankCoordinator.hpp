@@ -112,6 +112,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void setBreakpointEnabled(const QString& filePath, int line, bool enabled) override;
   void insertTemporaryBreakpoint(const QString& filePath, int line, const QString& condition = QString(), int targetRank = -1) override;
   void insertRegexBreakpoint(const QString& regexPattern) override;
+  void setSymbolicBreakpoint(const QString& symbol, const QString& condition = QString(), int rankFilter = -1, bool pending = true) override;
+  void removeSymbolicBreakpoint(const QString& symbol) override;
+  void setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) override;
   void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) override;
   QVector<BreakpointSpec> regexCreatedBreakpoints() const { return m_regexCreatedBreakpoints; }
   void clearBreakpoints() override;
@@ -290,7 +293,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   struct PendingBreakpoint {
     QString file; int line = 0; QString condition; int rankFilter = -1; int ignoreCount = 0;
     QString logMessage; bool enabled = true; bool temporary = false; QStringList commands;
-    QSet<int> remainingRanks;
+    QSet<int> remainingRanks; QString symbol; bool pending = true;
   };
   struct RankProcess {
     int id = 0; std::unique_ptr<QProcess> process; int fifoInFd = -1, fifoOutFd = -1;

@@ -44,6 +44,7 @@
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
+#include "../docks/BreakpointsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
@@ -182,6 +183,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
   auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+  auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
   auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
   if (m_disassemblyView) m_disassemblyView->setMinimumWidth(120);
 
@@ -190,7 +192,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   ensureTwoZoneRightDocks(false);
 
   const bool hideIdleRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive);
-  for (QDockWidget* d : {varsDock, regsDock, watchDock, cstackDock}) {
+  for (QDockWidget* d : {varsDock, regsDock, watchDock, cstackDock, bpDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
   }
   if (!hideIdleRight && varsDock && !isDockFloating(varsDock)) {
@@ -589,6 +591,7 @@ void MainWindow::propagateThemeToAllWidgets() {
   }
   if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();
   if (m_callStackDockWidget) m_callStackDockWidget->reloadStyle();
+  if (m_breakpointsDockWidget) m_breakpointsDockWidget->reloadStyle();
   if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->reloadStyle();
   if (m_findInFilesDock) m_findInFilesDock->reloadStyle();
   if (m_memView) m_memView->reloadStyle();

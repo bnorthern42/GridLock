@@ -6,15 +6,19 @@
 
 #include "DebuggerExtensionRegistry.hpp"
 
+#include "../../hpc/gdb/GdbMiParser.hpp"
 #include "../../hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../managers/BreakpointManager.hpp"
 #include "../PluginHostBridge.hpp"
 #include "../core_api/CoreApiSubSystem.hpp"
 
 #include <memory>
 
 #include <QByteArray>
+#include <QEventLoop>
 #include <QMetaObject>
 #include <QPointer>
+#include <QThread>
 #include <QTimer>
 
 namespace gridlock::core::plugins {
@@ -42,6 +46,9 @@ DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visua
   m_vtable.unregister_type_visualizer = &DebuggerExtensionRegistry::cbUnregisterTypeVisualizer;
   m_vtable.set_rank_badge = &DebuggerExtensionRegistry::cbSetRankBadge;
   m_vtable.clear_rank_badge = &DebuggerExtensionRegistry::cbClearRankBadge;
+  m_vtable.eval_expr = &DebuggerExtensionRegistry::cbEvalExpr;
+  m_vtable.set_breakpoint = &DebuggerExtensionRegistry::cbSetBreakpoint;
+  m_vtable.remove_breakpoint = &DebuggerExtensionRegistry::cbRemoveBreakpoint;
 }
 
 void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -315,6 +322,184 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbClearRankBadge(void* h
     DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
     if (self == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
     return self->clearRankBadge(ctx->numericPluginId, rank);
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbEvalExpr(
+    void* hostCtx, int32_t rank, const char* exprUtf8,
+    char* outUtf8, size_t cap, size_t* outLen) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || exprUtf8 == nullptr || rank < 0 ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const QString expr = QString::fromUtf8(exprUtf8).trimmed();
+    if (expr.isEmpty() || expr.contains(QChar('\0')) ||
+        expr.contains(QLatin1Char('\n')) || expr.contains(QLatin1Char('\r'))) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+
+    QString escaped = expr;
+    escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    const QString miExprCmd = QStringLiteral("-data-evaluate-expression \"%1\"").arg(escaped);
+    const int timeoutMs = ctx->bridge->requestTimeoutMs();
+
+    GridLockStatus evalStatus = GRIDLOCK_ERR_TIMEOUT;
+    QString evalOutput;
+
+    auto runOnGui = [&]() {
+      if (self->m_evalDepth >= 4) {
+        evalStatus = GRIDLOCK_ERR_TIMEOUT;
+        return;
+      }
+      QPointer<DebuggerExtensionRegistry> selfGuard(self);
+      QPointer<gridlock::GdbRankCoordinator> coordGuard(ctx->bridge->coordinator());
+      if (!coordGuard || rank >= coordGuard->processCount() ||
+          coordGuard->getRankState(rank).currentState != QLatin1String("stopped")) {
+        evalStatus = GRIDLOCK_ERR_NOT_STOPPED;
+        return;
+      }
+      ++self->m_evalDepth;
+      const int tok = coordGuard->allocatePluginMiToken();
+      const QString tokPrefix = QString::number(tok);
+      QEventLoop loop;
+      QTimer timer;
+      timer.setSingleShot(true);
+      QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
+        evalStatus = GRIDLOCK_ERR_TIMEOUT;
+        loop.quit();
+      });
+      const auto destroyConn = QObject::connect(coordGuard.data(), &QObject::destroyed, &loop, [&]() {
+        evalStatus = GRIDLOCK_ERR_NOT_STOPPED;
+        loop.quit();
+      });
+      const auto conn = QObject::connect(
+          coordGuard.data(), &gridlock::GdbRankCoordinator::gdbOutputReceived, &loop,
+          [&](int outRank, const QString& line) {
+            if (outRank != rank) return;
+            const QString trimmed = line.trimmed();
+            if (!trimmed.startsWith(tokPrefix + QLatin1Char('^'))) return;
+            const QString payload = trimmed.mid(tokPrefix.size());
+            if (payload.startsWith(QLatin1String("^error"))) {
+              evalStatus = GRIDLOCK_ERR_EVAL_FAILED;
+              static const QRegularExpression msgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
+              const auto m = msgRe.match(payload);
+              evalOutput = m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : payload;
+            } else {
+              evalStatus = GRIDLOCK_OK;
+              static const QRegularExpression valRe(QStringLiteral("value=\"((?:\\\\.|[^\"])*)\""));
+              const auto m = valRe.match(payload);
+              evalOutput = m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : payload;
+            }
+            loop.quit();
+          });
+      timer.start(timeoutMs);
+      coordGuard->sendCommand(rank, tokPrefix + miExprCmd);
+      loop.exec(QEventLoop::ExcludeUserInputEvents);
+      QObject::disconnect(conn);
+      QObject::disconnect(destroyConn);
+      if (selfGuard && selfGuard->m_evalDepth > 0) --selfGuard->m_evalDepth;
+    };
+
+    if (QThread::currentThread() == self->thread()) {
+      runOnGui();
+    } else {
+      QMetaObject::invokeMethod(self, runOnGui, Qt::BlockingQueuedConnection);
+    }
+
+    if (!evalOutput.isEmpty()) {
+      const GridLockStatus writeSt = CoreApiSubSystem::writeUtf8Output(evalOutput.toUtf8(), outUtf8, cap, outLen);
+      return (evalStatus == GRIDLOCK_OK) ? writeSt : evalStatus;
+    }
+    if (outLen != nullptr) *outLen = 0u;
+    return evalStatus;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSetBreakpoint(
+    void* hostCtx, const char* fileUtf8, int32_t line,
+    const char* conditionUtf8, int32_t* outBpId) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || fileUtf8 == nullptr ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const QString target = QString::fromUtf8(fileUtf8).trimmed();
+    if (target.isEmpty()) return GRIDLOCK_ERR_INVALID_ARG;
+    const QString cond = conditionUtf8 ? QString::fromUtf8(conditionUtf8).trimmed() : QString();
+
+    int32_t assignedId = 0;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      assignedId = self->m_nextPluginBpId++;
+      PluginBreakpointRecord rec;
+      rec.ownerPluginId = ctx->numericPluginId;
+      if (line > 0) {
+        rec.file = target;
+        rec.line = line;
+      } else {
+        rec.symbol = target;
+      }
+      self->m_pluginBreakpoints.emplace(assignedId, std::move(rec));
+    }
+    if (outBpId != nullptr) *outBpId = assignedId;
+
+    QPointer<DebuggerExtensionRegistry> selfGuard(self);
+    QPointer<PluginHostBridge> bridgeGuard(ctx->bridge);
+    auto apply = [selfGuard, bridgeGuard, target, line, cond]() {
+      if (!selfGuard || !bridgeGuard) return;
+      auto* coord = bridgeGuard->coordinator();
+      if (line > 0) {
+        if (coord != nullptr) coord->setBreakpoint(target, line, cond, -1);
+      } else {
+        gridlock::core::BreakpointManager::instance().addSymbolicBreakpoint(target, -1, cond, true);
+        if (coord != nullptr) coord->setSymbolicBreakpoint(target, cond, -1, true);
+      }
+    };
+    if (QThread::currentThread() == self->thread()) apply();
+    else QMetaObject::invokeMethod(self, apply, Qt::QueuedConnection);
+
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRemoveBreakpoint(void* hostCtx, int32_t bpId) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || bpId <= 0) return GRIDLOCK_ERR_INVALID_ARG;
+    PluginBreakpointRecord rec;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      auto it = self->m_pluginBreakpoints.find(bpId);
+      if (it == self->m_pluginBreakpoints.end()) return GRIDLOCK_ERR_NOT_FOUND;
+      rec = std::move(it->second);
+      self->m_pluginBreakpoints.erase(it);
+    }
+    QPointer<PluginHostBridge> bridgeGuard(ctx->bridge);
+    auto removeFn = [bridgeGuard, rec]() {
+      if (!bridgeGuard) return;
+      auto* coord = bridgeGuard->coordinator();
+      if (!rec.symbol.isEmpty()) {
+        gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(rec.symbol);
+        if (coord != nullptr) coord->removeSymbolicBreakpoint(rec.symbol);
+      } else if (coord != nullptr && !rec.file.isEmpty() && rec.line > 0) {
+        coord->broadcastBreakpoint(rec.file, rec.line, false);
+      }
+    };
+    if (QThread::currentThread() == self->thread()) removeFn();
+    else QMetaObject::invokeMethod(self, removeFn, Qt::QueuedConnection);
+    return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }

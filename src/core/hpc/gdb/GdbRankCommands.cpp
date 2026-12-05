@@ -5,6 +5,8 @@
 
 #include "GdbRankCoordinator.hpp"
 #include "GdbMiParser.hpp"
+#include "../../managers/BreakpointManager.hpp"
+#include "../../managers/ConfigManager.hpp"
 
 #include <signal.h>
 
@@ -78,7 +80,7 @@ void GdbRankCoordinator::setBreakpoint(const QString& file, int line, const QStr
     }
   }
   m_pendingBreakpoints.push_back({file, line, condition.trimmed(), rankFilter, extra.ignoreCount, extra.logMessage,
-                                  extra.enabled, extra.temporary, extra.commands, tempRanks});
+                                  extra.enabled, extra.temporary, extra.commands, tempRanks, QString(), true});
   const QString locFull = QString("%1:%2").arg(file).arg(line);
   const QString locBase = QString("%1:%2").arg(QFileInfo(file).fileName()).arg(line);
   const QString cmd = detail::buildBreakInsertCmd(file, line, condition, extra.ignoreCount, extra.temporary, !extra.enabled);
@@ -157,7 +159,7 @@ void GdbRankCoordinator::insertTemporaryBreakpoint(const QString& filePath, int 
   QSet<int> remainingRanks;
   for (size_t i = 0; i < m_processes.size(); ++i)
     if (m_processes[i] && (targetRank < 0 || targetRank == static_cast<int>(i))) remainingRanks.insert(static_cast<int>(i));
-  m_pendingBreakpoints.push_back({cleanFile, line, cleanCond, targetRank, 0, QString(), true, true, {}, remainingRanks});
+  m_pendingBreakpoints.push_back({cleanFile, line, cleanCond, targetRank, 0, QString(), true, true, {}, remainingRanks, QString(), true});
   const QString cmd = detail::buildBreakInsertCmd(cleanFile, line, cleanCond, 0, true, false);
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {

@@ -258,6 +258,8 @@ class IBackendCoordinator : public QObject {
     bool temporary = false;///< True for one-shot temporary (`tbreak`) breakpoints.
     QStringList commands;  ///< Multi-line GDB command list executed on hit (`commands ... end`).
     QString regexPattern;  ///< Regex pattern when created via `rbreak`.
+    QString symbol;        ///< C++ symbol/signature for symbolic pending breakpoints.
+    bool pending = true;   ///< True when `-f` pending resolution is enabled.
     int gdbId = -1;        ///< Debugger-assigned breakpoint number (`> 0` once installed).
   };
 
@@ -292,6 +294,22 @@ class IBackendCoordinator : public QObject {
 
   /** @brief Installs function-symbol regex breakpoints via GDB `rbreak <regexPattern>`. */
   virtual void insertRegexBreakpoint(const QString& regexPattern) { Q_UNUSED(regexPattern); }
+
+  /** @brief Registers a symbolic/pending function breakpoint (`-break-insert -f '<symbol>'`) across ranks. */
+  virtual void setSymbolicBreakpoint(const QString& symbol,
+                                     const QString& condition = QString(),
+                                     int rankFilter = -1,
+                                     bool pending = true) {
+    Q_UNUSED(symbol); Q_UNUSED(condition); Q_UNUSED(rankFilter); Q_UNUSED(pending);
+  }
+
+  /** @brief Removes a symbolic function breakpoint across ranks. */
+  virtual void removeSymbolicBreakpoint(const QString& symbol) { Q_UNUSED(symbol); }
+
+  /** @brief Enables or disables a symbolic function breakpoint across ranks. */
+  virtual void setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) {
+    Q_UNUSED(symbol); Q_UNUSED(enabled);
+  }
 
   /** @brief Attaches or clears automated GDB hit commands (`-break-commands <id> ...`) for `filePath:line`. */
   virtual void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) {

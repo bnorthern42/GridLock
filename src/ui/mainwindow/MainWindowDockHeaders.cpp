@@ -4,6 +4,10 @@
  */
 
 #include "MainWindow.hpp"
+#include "../docks/BreakpointsDockWidget.hpp"
+#include "../views/editor/SourceCodeView.hpp"
+#include "../EditorTabManager.hpp"
+#include "../../core/managers/BreakpointManager.hpp"
 
 #include <algorithm>
 
@@ -316,6 +320,88 @@ void MainWindow::ensureDockTabBarContextMenus() {
       menu.exec(tb->mapToGlobal(pos));
     });
   }
+}
+
+void MainWindow::setupBreakpointsDock() {
+  if (m_breakpointsDockWidget) return;
+  m_breakpointsDockWidget = new BreakpointsDockWidget(this);
+  auto* bpDock = new QDockWidget(QStringLiteral("Breakpoints"), this);
+  bpDock->setObjectName(QStringLiteral("BreakpointsDock"));
+  bpDock->setWidget(m_breakpointsDockWidget);
+  bpDock->installEventFilter(this);
+  setupDockTitleBar(bpDock, QStringLiteral("BREAKPOINTS"));
+  m_dockHomeSlots[bpDock] = {nullptr, -1, Qt::RightDockWidgetArea};
+
+  if (auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
+    addDockWidget(Qt::RightDockWidgetArea, bpDock);
+    tabifyDockWidget(cstackDock, bpDock);
+    cstackDock->raise();
+  } else {
+    addDockWidget(Qt::RightDockWidgetArea, bpDock);
+  }
+
+  auto& bpMgr = gridlock::core::BreakpointManager::instance();
+  connect(&bpMgr, &gridlock::core::BreakpointManager::breakpointsChanged, this, &MainWindow::refreshBreakpointsDock);
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointAddRequested, this, [this](const QString& sym) {
+    auto& mgr = gridlock::core::BreakpointManager::instance();
+    if (mgr.addSymbolicBreakpoint(sym)) {
+      mgr.saveToConfig(activeTargetBinaryPath());
+      if (m_coordinator) m_coordinator->setSymbolicBreakpoint(sym, QString(), -1, true);
+    }
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointRemoveRequested, this, [this](const QString& sym) {
+    auto& mgr = gridlock::core::BreakpointManager::instance();
+    if (mgr.removeSymbolicBreakpoint(sym)) {
+      mgr.saveToConfig(activeTargetBinaryPath());
+      if (m_coordinator) m_coordinator->removeSymbolicBreakpoint(sym);
+    }
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointToggled, this, [this](const QString& sym, bool en) {
+    auto& mgr = gridlock::core::BreakpointManager::instance();
+    if (mgr.setSymbolicBreakpointEnabled(sym, en)) {
+      mgr.saveToConfig(activeTargetBinaryPath());
+      if (m_coordinator) m_coordinator->setSymbolicBreakpointEnabled(sym, en);
+    }
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointNavigateRequested, this, [this](const QString& file, int line) {
+    if (m_editorTabManager) m_editorTabManager->navigateToLocation(file, line, 0);
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointToggled, this, [this](const QString& file, int line, bool en) {
+    if (m_editorTabManager) {
+      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
+        if (sv) sv->setBreakpointEnabled(line, en);
+      }
+    }
+    if (m_coordinator) m_coordinator->setBreakpointEnabled(file, line, en);
+    refreshBreakpointsDock();
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointRemoveRequested, this, [this](const QString& file, int line) {
+    if (m_editorTabManager) {
+      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
+        if (sv && sv->hasBreakpoint(line)) sv->toggleBreakpoint(line);
+      }
+    }
+    m_persistentBreakpoints[file].remove(line);
+    if (m_persistentBreakpoints[file].isEmpty()) m_persistentBreakpoints.remove(file);
+    persistBreakpointMetadataToConfig(activeTargetBinaryPath());
+    refreshBreakpointsDock();
+  });
+
+  refreshBreakpointsDock();
+}
+
+void MainWindow::refreshBreakpointsDock() {
+  if (!m_breakpointsDockWidget) return;
+  m_breakpointsDockWidget->setSymbolicBreakpoints(gridlock::core::BreakpointManager::instance().symbolicBreakpoints());
+  QList<gridlock::core::BreakpointConfig> lineConfigs;
+  for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
+    const auto metaMap = m_breakpointRankMeta.value(it.key());
+    for (int ln : *it) {
+      const auto m = metaMap.value(ln);
+      lineConfigs.append({it.key(), ln, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true});
+    }
+  }
+  m_breakpointsDockWidget->setLineBreakpoints(lineConfigs);
 }
 
 }  // namespace gridlock::ui

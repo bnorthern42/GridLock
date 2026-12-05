@@ -134,13 +134,15 @@ struct ProjectSettings {
  * @brief Per-breakpoint predicate, hit ignore count, and non-suspending Logpoint message.
  */
 struct BreakpointConfig {
-  QString file;       ///< Source file path.
-  int line = 0;       ///< One-based source line number.
+  QString file;       ///< Source file path (empty for symbolic function breakpoints).
+  int line = 0;       ///< One-based source line number (0 for symbolic function breakpoints).
   int rankFilter = -1; ///< Target zero-based MPI rank, or -1 for all ranks.
   QString condition;  ///< Optional boolean C/C++ condition expression.
   int ignoreCount = 0; ///< Number of hits to ignore before stopping (0 = stop immediately).
   QString logMessage; ///< Non-empty formatted trace message for non-suspending Logpoints.
   bool enabled = true; ///< Whether the breakpoint is active (true) or disabled (false).
+  QString symbol;     ///< Optional C/C++ function symbol/signature for pending breakpoints.
+  bool pending = true; ///< Whether pending shared-library resolution (-f) is enabled.
 };
 
 /**

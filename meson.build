@@ -262,6 +262,7 @@ hpc_src_files = [
   'src/core/hpc/gdb/GdbMiParser.cpp',
   'src/core/hpc/gdb/GdbRankInspection.cpp',
   'src/core/hpc/gdb/GdbRankCommands.cpp',
+  'src/core/hpc/gdb/GdbRankSymbolicBreakpoints.cpp',
   'src/core/hpc/gdb/MiSanitizer.cpp',
   'src/core/hpc/dap/DapCoordinator.cpp',
   'src/core/hpc/dap/DapCoordinatorRequests.cpp',
@@ -277,6 +278,7 @@ hpc_src_files = [
   'src/core/hpc/system/TelemetryObfuscator.cpp',
   'src/core/hpc/system/LocalSlurmBackend.cpp',
   'src/core/commands/DebugCommands.cpp',
+  'src/core/managers/BreakpointManager.cpp',
   'src/core/models/VariableTreeModel.cpp',
 ]
 
@@ -289,6 +291,7 @@ hpc_moc_headers = [
   'src/core/hpc/analysis/DeadlockAnalyzer.hpp',
   'src/core/hpc/analysis/MockHpcBackend.hpp',
   'src/core/hpc/system/LocalSlurmBackend.hpp',
+  'src/core/managers/BreakpointManager.hpp',
   'src/core/models/VariableTreeModel.hpp',
 ]
 
@@ -447,7 +450,7 @@ ui_src_files = [
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/mpi/DifferentialGrid.cpp',
   'src/ui/widgets/mpi/MpiNetworkLogWidget.cpp', 'src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp',
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp',
@@ -482,7 +485,7 @@ ui_moc_headers = [
   'src/ui/widgets/ExpressionEvaluatorWidget.hpp', 'src/ui/widgets/explorer/InlineFindBar.hpp',
   'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
@@ -901,6 +904,18 @@ if have_lua
     env : ['QT_QPA_PLATFORM=offscreen'],
   )
 endif
+
+gridlock_symbolic_breakpoints_tests = executable('gridlock_symbolic_breakpoints_tests',
+  ['tests/core/test_symbolic_breakpoints.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_symbolic_breakpoints.cpp', dependencies : qt6_dep),
+  cpp_args : have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : [],
+  dependencies : [gridlock_plugins_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('symbolic_breakpoints_tests', gridlock_symbolic_breakpoints_tests,
+  depends : have_lua ? [gridlock_lua_plugin] : [],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
 
 if have_plugin_playground
   gridlock_plugin_playground_tests = executable('gridlock_plugin_playground_tests',

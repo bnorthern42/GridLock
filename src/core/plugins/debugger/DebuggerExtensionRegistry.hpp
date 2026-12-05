@@ -56,6 +56,13 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
   void rankBadgesChanged();
 
  private:
+  struct PluginBreakpointRecord {
+    uint32_t ownerPluginId = 0u;
+    QString file;
+    int32_t line = 0;
+    QString symbol;
+  };
+
   struct PendingMiRequest {
     uint32_t ownerPluginId = 0u;
     int32_t rank = 0;
@@ -84,6 +91,18 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbSetRankBadge(void* hostCtx,
                                                      const gridlock_rank_badge_desc_t* desc) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbClearRankBadge(void* hostCtx, int32_t rank) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbEvalExpr(void* hostCtx,
+                                                 int32_t rank,
+                                                 const char* exprUtf8,
+                                                 char* outUtf8,
+                                                 size_t cap,
+                                                 size_t* outLen) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSetBreakpoint(void* hostCtx,
+                                                      const char* fileUtf8,
+                                                      int32_t line,
+                                                      const char* conditionUtf8,
+                                                      int32_t* outBpId) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbRemoveBreakpoint(void* hostCtx, int32_t bpId) noexcept;
 
   gridlock_dbg_api_t m_vtable{};
   TypeVisualizerBridge* m_visualizerBridge = nullptr;
@@ -91,6 +110,9 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
   std::unordered_map<int32_t, RankBadgeOverride> m_rankBadges;
   uint64_t m_nextMiReqId = 1u;
   std::unordered_map<uint64_t, PendingMiRequest> m_pendingMi;
+  int32_t m_nextPluginBpId = 1;
+  int m_evalDepth = 0;
+  std::unordered_map<int32_t, PluginBreakpointRecord> m_pluginBreakpoints;
 };
 
 }  // namespace gridlock::core::plugins

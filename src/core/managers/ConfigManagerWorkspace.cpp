@@ -242,17 +242,22 @@ QList<BreakpointConfig> ConfigManager::breakpointConfigs(const QString& targetEx
           QString path = (row->get("file") && row->get("file")->is_string())
                              ? QString::fromStdString(std::string(row->get("file")->as_string()->get()))
                              : QString();
-          if (path.isEmpty()) continue;
-          if (QFileInfo(path).isRelative()) path = QDir(m_workspacePath).filePath(path);
+          QString symbol = (row->get("symbol") && row->get("symbol")->is_string())
+                               ? QString::fromStdString(std::string(row->get("symbol")->as_string()->get())).trimmed()
+                               : QString();
+          if (path.isEmpty() && symbol.isEmpty()) continue;
+          if (!path.isEmpty() && QFileInfo(path).isRelative()) path = QDir(m_workspacePath).filePath(path);
           BreakpointConfig bc;
-          bc.file = QFileInfo(path).absoluteFilePath();
+          bc.file = path.isEmpty() ? QString() : QFileInfo(path).absoluteFilePath();
           bc.line = (row->get("line") && row->get("line")->is_integer()) ? static_cast<int>(row->get("line")->as_integer()->get()) : 0;
           bc.rankFilter = (row->get("rank") && row->get("rank")->is_integer()) ? static_cast<int>(row->get("rank")->as_integer()->get()) : -1;
           bc.condition = (row->get("cond") && row->get("cond")->is_string()) ? QString::fromStdString(std::string(row->get("cond")->as_string()->get())) : QString();
           bc.ignoreCount = (row->get("ignore") && row->get("ignore")->is_integer()) ? std::max(0, static_cast<int>(row->get("ignore")->as_integer()->get())) : 0;
           bc.logMessage = (row->get("log") && row->get("log")->is_string()) ? QString::fromStdString(std::string(row->get("log")->as_string()->get())) : QString();
           bc.enabled = (row->get("enabled") && row->get("enabled")->is_boolean()) ? row->get("enabled")->as_boolean()->get() : true;
-          if (bc.line > 0) out.append(std::move(bc));
+          bc.symbol = symbol;
+          bc.pending = (row->get("pending") && row->get("pending")->is_boolean()) ? row->get("pending")->as_boolean()->get() : true;
+          if ((!bc.file.isEmpty() && bc.line > 0) || !bc.symbol.isEmpty()) out.append(std::move(bc));
         }
       }
     }
@@ -266,13 +271,14 @@ QList<BreakpointConfig> ConfigManager::breakpointConfigs(const QString& targetEx
     s.setArrayIndex(i);
     out.append({s.value("file").toString(), s.value("line").toInt(), s.value("rank", -1).toInt(),
                 s.value("cond").toString(), s.value("ignore", 0).toInt(), s.value("log").toString(),
-                s.value("enabled", true).toBool()});
+                s.value("enabled", true).toBool(), s.value("symbol").toString(),
+                s.value("pending", true).toBool()});
   }
   s.endArray();
   return out;
 }
 
-/** @brief Persists extended breakpoint metadata (condition, rankFilter, ignoreCount, logMessage, enabled) to `.gridlock/workspace.toml` (or INI when no workspace is set). */
+/** @brief Persists extended breakpoint metadata (condition, rankFilter, ignoreCount, logMessage, enabled, symbol, pending) to `.gridlock/workspace.toml` (or INI when no workspace is set). */
 void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs, const QString& targetExecutable) {
   if (!m_workspacePath.isEmpty()) {
     QString targetKey = targetExecutable;
@@ -287,15 +293,21 @@ void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs
     if (const auto* existing = tbl["breakpoint_configs"].as_table()) allCfgTbl = *existing;
     toml::array cfgArr;
     for (const auto& c : configs) {
-      if (c.file.trimmed().isEmpty() || c.line <= 0) continue;
+      const bool hasFileLine = (!c.file.trimmed().isEmpty() && c.line > 0);
+      const QString cleanSym = c.symbol.trimmed();
+      if (!hasFileLine && cleanSym.isEmpty()) continue;
       toml::table row;
-      row.insert("file", QFileInfo(c.file).absoluteFilePath().toStdString());
-      row.insert("line", c.line);
+      row.insert("file", hasFileLine ? QFileInfo(c.file).absoluteFilePath().toStdString() : std::string());
+      row.insert("line", hasFileLine ? c.line : 0);
       row.insert("rank", c.rankFilter);
       row.insert("cond", c.condition.toStdString());
       row.insert("ignore", qMax(0, c.ignoreCount));
       row.insert("log", c.logMessage.toStdString());
       row.insert("enabled", c.enabled);
+      if (!cleanSym.isEmpty()) {
+        row.insert("symbol", cleanSym.toStdString());
+        row.insert("pending", c.pending);
+      }
       cfgArr.push_back(std::move(row));
     }
     allCfgTbl.insert_or_assign(targetKey.toStdString(), std::move(cfgArr));
@@ -317,6 +329,8 @@ void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs
     s.setValue("ignore", qMax(0, configs[i].ignoreCount));
     s.setValue("log", configs[i].logMessage);
     s.setValue("enabled", configs[i].enabled);
+    s.setValue("symbol", configs[i].symbol.trimmed());
+    s.setValue("pending", configs[i].pending);
   }
   s.endArray();
 }

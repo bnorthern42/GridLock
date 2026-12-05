@@ -129,6 +129,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setupMenu();
     setupDocks();
     setupCallStackDock();
+    setupBreakpointsDock();
     setupStatusBar();
 
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,

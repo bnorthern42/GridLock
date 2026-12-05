@@ -680,6 +680,7 @@ void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx
   };
   lua_newtable(L);
   glLuaSetFuncs(L, kDbgFuncs, 0);
+  registerLuaDbgHelpers(L, lua_gettop(L));
   lua_pushvalue(L, -1);
   lua_setfield(L, glTableIdx, "mpi");
   lua_setfield(L, glTableIdx, "dbg");
