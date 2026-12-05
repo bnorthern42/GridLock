@@ -152,43 +152,50 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
 
     m_pluginBridgeConns.append(connect(
         store, &core::plugins::BufferExtensionStore::bufferLinesChanged,
-        this, [this](uint64_t bufferId, const QString& fullText) {
+        this, [this, store](uint64_t bufferId, const QString& fullText) {
+            const bool bound = store->isBoundToEngine(bufferId);
             for (SourceCodeView* sv : openViews()) {
-                if (sv && sv->bufferId() == bufferId) sv->applyPluginBufferText(fullText);
+                if (!sv || sv->bufferId() != bufferId) continue;
+                if (!bound) sv->applyPluginBufferText(fullText);
+                else if (sv->viewport()) sv->viewport()->update();
             }
         }));
 
     m_pluginBridgeConns.append(connect(
         store, &core::plugins::BufferExtensionStore::bufferCursorRequested,
-        this, [this](uint64_t bufferId, uint32_t lineOneBased, uint32_t colZeroBased) {
+        this, [this, store](uint64_t bufferId, uint32_t lineOneBased, uint32_t colZeroBased) {
+            const bool bound = store->isBoundToEngine(bufferId);
             for (SourceCodeView* sv : openViews()) {
-                if (!sv || sv->bufferId() != bufferId || !sv->document()) continue;
-                const int blkIdx = std::clamp(static_cast<int>(lineOneBased) - 1, 0,
-                                              std::max(0, sv->document()->blockCount() - 1));
-                const QTextBlock blk = sv->document()->findBlockByNumber(blkIdx);
-                if (!blk.isValid()) continue;
-                QTextCursor cur(blk);
-                const int maxCol = std::max(0, blk.length() - 1);
-                cur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor,
-                                 std::clamp(static_cast<int>(colZeroBased), 0, maxCol));
-                sv->setTextCursor(cur);
+                if (!sv || sv->bufferId() != bufferId) continue;
+                if (!bound) {
+                    const size_t ln = std::min(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0),
+                                               sv->bufferEngine().line_count() - 1);
+                    const auto lr = sv->bufferEngine().line_range(ln);
+                    sv->bufferEngine().set_cursor(lr.start_byte + std::min<size_t>(colZeroBased, lr.content_length()));
+                }
+                sv->ensureCursorVisible();
+                if (sv->viewport()) sv->viewport()->update();
             }
         }));
 
     m_pluginBridgeConns.append(connect(
         store, &core::plugins::BufferExtensionStore::bufferSelectionRequested,
-        this, [this](uint64_t bufferId, uint32_t sl, uint32_t sc, uint32_t el, uint32_t ec) {
+        this, [this, store](uint64_t bufferId, uint32_t sl, uint32_t sc, uint32_t el, uint32_t ec) {
+            const bool bound = store->isBoundToEngine(bufferId);
             for (SourceCodeView* sv : openViews()) {
-                if (!sv || sv->bufferId() != bufferId || !sv->document()) continue;
-                const int maxBlk = std::max(0, sv->document()->blockCount() - 1);
-                const QTextBlock sb = sv->document()->findBlockByNumber(std::clamp(static_cast<int>(sl) - 1, 0, maxBlk));
-                const QTextBlock eb = sv->document()->findBlockByNumber(std::clamp(static_cast<int>(el) - 1, 0, maxBlk));
-                if (!sb.isValid() || !eb.isValid()) continue;
-                QTextCursor cur(sb);
-                cur.setPosition(sb.position() + std::clamp(static_cast<int>(sc), 0, std::max(0, sb.length() - 1)));
-                cur.setPosition(eb.position() + std::clamp(static_cast<int>(ec), 0, std::max(0, eb.length() - 1)),
-                                QTextCursor::KeepAnchor);
-                sv->setTextCursor(cur);
+                if (!sv || sv->bufferId() != bufferId) continue;
+                if (!bound) {
+                    auto& eng = sv->bufferEngine();
+                    const size_t maxLn = (eng.line_count() > 0) ? (eng.line_count() - 1) : 0;
+                    const size_t sLn = std::min(static_cast<size_t>(sl > 0 ? sl - 1 : 0), maxLn);
+                    const size_t eLn = std::min(static_cast<size_t>(el > 0 ? el - 1 : 0), maxLn);
+                    const auto sLr = eng.line_range(sLn);
+                    const auto eLr = eng.line_range(eLn);
+                    eng.set_selection({sLr.start_byte + std::min<size_t>(sc, sLr.content_length()),
+                                       eLr.start_byte + std::min<size_t>(ec, eLr.content_length())});
+                }
+                sv->ensureCursorVisible();
+                if (sv->viewport()) sv->viewport()->update();
             }
         }));
 

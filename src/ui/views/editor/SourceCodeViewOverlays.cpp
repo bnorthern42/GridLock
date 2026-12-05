@@ -354,12 +354,38 @@ QVector<SourceCodeView::PluginLineAnnotation> SourceCodeView::pluginAnnotationsF
     return out;
 }
 
+void SourceCodeView::bindEngineToPluginStore() {
+    if (m_pluginBridge && m_bufferId != 0u) {
+        m_pluginBridge->bufferStore()->bindBufferEngine(m_bufferId, &m_engine);
+    }
+}
+
+void SourceCodeView::unbindEngineFromPluginStore() {
+    if (m_pluginBridge && m_bufferId != 0u) {
+        m_pluginBridge->bufferStore()->unbindBufferEngine(m_bufferId, &m_engine);
+    }
+}
+
+void SourceCodeView::setBufferId(uint64_t bufId) {
+    if (m_bufferId == bufId) return;
+    unbindEngineFromPluginStore();
+    m_bufferId = bufId;
+    bindEngineToPluginStore();
+}
+
 void SourceCodeView::setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) {
+    if (m_pluginBridge != bridge) {
+        unbindEngineFromPluginStore();
+        QObject::disconnect(m_pluginBridgeDestroyedConn);
+    }
     m_pluginBridge = bridge;
     if (m_pluginBridge) {
         m_editorMode = m_pluginBridge->keymapEngine()->editorMode();
+        m_pluginBridgeDestroyedConn =
+            connect(m_pluginBridge, &QObject::destroyed, this, [this]() { m_pluginBridge = nullptr; });
         connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::editorModeChanged,
                 this, &SourceCodeView::onPluginEditorModeChanged, Qt::UniqueConnection);
+        bindEngineToPluginStore();
     }
 }
 
@@ -398,7 +424,10 @@ QVector<gridlock::core::plugins::PluginDiagnosticRecord> SourceCodeView::pluginD
 }
 
 void SourceCodeView::syncCursorAndSelectionToPluginStore() {
-    if (!m_pluginBridge || m_bufferId == 0u || m_suppressPluginBufferSync) return;
+    if (!m_pluginBridge || m_bufferId == 0u || m_suppressPluginBufferSync ||
+        m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
+        return;
+    }
     const QTextCursor cur = textCursor();
     const auto curLine = static_cast<uint32_t>(cur.blockNumber() + 1);
     const auto curCol = static_cast<uint32_t>(cur.positionInBlock());

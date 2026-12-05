@@ -20,7 +20,7 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
       m_debuggerRegistry(&m_typeVisualizerBridge, this),
       m_uiRegistry(this),
       m_marksRegsStore(&m_bufferStore, this),
-      m_diagnosticsStore(this),
+      m_diagnosticsStore(&m_bufferStore, this),
       m_coordinator(coordinator) {
   qRegisterMetaType<gridlock::core::plugins::PluginStatusItem>("gridlock::core::plugins::PluginStatusItem");
   qRegisterMetaType<gridlock::core::plugins::PluginEditorAnnotation>("gridlock::core::plugins::PluginEditorAnnotation");
@@ -51,6 +51,11 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
           this, &PluginHostBridge::registeredActionsChanged);
   connect(&m_keymapEngine, &KeymapTrieEngine::keymapsChanged,
           this, &PluginHostBridge::registeredActionsChanged);
+  connect(&m_bufferStore, &BufferExtensionStore::bufferEngineRebound,
+          this, [this](uint64_t bufId) {
+            m_marksRegsStore.rebindBufferAnchors(bufId);
+            m_diagnosticsStore.rebindBufferAnchors(bufId);
+          });
 }
 
 PluginHostBridge::~PluginHostBridge() {

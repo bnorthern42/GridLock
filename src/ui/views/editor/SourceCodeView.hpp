@@ -14,6 +14,7 @@
 #include <QPlainTextEdit>
 #include <QPoint>
 #include <QPointF>
+#include <QPointer>
 #include <QRect>
 #include <QRectF>
 #include <QSet>
@@ -288,7 +289,7 @@ public:
 
     void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
     gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge; }
-    void setBufferId(uint64_t bufId) noexcept { m_bufferId = bufId; }
+    void setBufferId(uint64_t bufId);
     uint64_t bufferId() const noexcept { return m_bufferId; }
     int32_t editorMode() const noexcept { return m_editorMode; }
     void setEditorMode(int32_t mode);
@@ -384,6 +385,8 @@ private:
 
     void ensureCompletionPopup();
     void syncCursorAndSelectionToPluginStore();
+    void bindEngineToPluginStore();
+    void unbindEngineFromPluginStore();
     int gutterLineAtY(int y, int* outTop = nullptr, int* outBottom = nullptr) const;
     void applyFoldVisibility();
     bool isInFoldLane(int gutterX) const;
@@ -454,6 +457,7 @@ private:
     int m_tabWidth = 4;
     QPoint m_pcDragPressPos;
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
+    QMetaObject::Connection m_pluginBridgeDestroyedConn;
     uint64_t m_bufferId = 0u;
     int32_t m_editorMode = 2;
     uint32_t m_lastPluginCursorLine = 0u;

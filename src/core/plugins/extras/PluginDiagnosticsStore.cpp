@@ -1,12 +1,13 @@
 /**
  * @file PluginDiagnosticsStore.cpp
- * @brief Thread-safe implementation of `gridlock_diag_api_t` (`set_diagnostics`, `clear_diagnostics`)
- *        with automatic per-plugin unload purging.
+ * @brief Thread-safe `gridlock_diag_api_t` implementation backed by `AnchorStore` so plugin
+ *        diagnostic spans track edits, insertions, deletions, and undo/redo automatically.
  */
 
 #include "PluginDiagnosticsStore.hpp"
 
 #include "../PluginHostBridge.hpp"
+#include "../buffers/BufferExtensionStore.hpp"
 
 #include <algorithm>
 #include <set>
@@ -14,7 +15,6 @@
 namespace gridlock::core::plugins {
 
 namespace {
-
 constexpr size_t kMaxDiagnosticsPerPublish = 4096u;
 constexpr qsizetype kMaxDiagTextLen = 1024;
 
@@ -33,13 +33,60 @@ PluginDiagnosticsStore* resolveDiagStore(void* hostCtx, uint32_t* outOwnerId = n
   if (outOwnerId) *outOwnerId = ctx->numericPluginId;
   return ctx->bridge->diagnosticsStore();
 }
-
 }  // namespace
 
-PluginDiagnosticsStore::PluginDiagnosticsStore(QObject* parent) : QObject(parent) {
+PluginDiagnosticsStore::PluginDiagnosticsStore(BufferExtensionStore* bufferStore, QObject* parent)
+    : QObject(parent), m_bufferStore(bufferStore) {
   m_vtable.struct_size = static_cast<uint32_t>(sizeof(gridlock_diag_api_t));
   m_vtable.set_diagnostics = &PluginDiagnosticsStore::cbSetDiagnostics;
   m_vtable.clear_diagnostics = &PluginDiagnosticsStore::cbClearDiagnostics;
+}
+
+void PluginDiagnosticsStore::releaseBucketAnchors(const DiagnosticBucket& bucket) {
+  if (!m_bufferStore) return;
+  for (const auto& rec : bucket.items) {
+    if (rec.startAnchorId != core::editor::kInvalidAnchorId) {
+      m_bufferStore->removeBufferAnchor(rec.bufferId, rec.startAnchorId);
+    }
+    if (rec.endAnchorId != core::editor::kInvalidAnchorId) {
+      m_bufferStore->removeBufferAnchor(rec.bufferId, rec.endAnchorId);
+    }
+  }
+}
+
+PluginDiagnosticRecord PluginDiagnosticsStore::resolveRecord(const PluginDiagnosticRecord& rec) const {
+  PluginDiagnosticRecord resolved = rec;
+  if (!m_bufferStore) return resolved;
+  if (rec.startAnchorId != core::editor::kInvalidAnchorId) {
+    if (const auto sPos = m_bufferStore->resolveBufferAnchor(rec.bufferId, rec.startAnchorId);
+        sPos.has_value()) {
+      resolved.line = sPos->first;
+      resolved.col = sPos->second;
+    }
+  }
+  if (rec.endAnchorId != core::editor::kInvalidAnchorId) {
+    if (const auto ePos = m_bufferStore->resolveBufferAnchor(rec.bufferId, rec.endAnchorId);
+        ePos.has_value()) {
+      resolved.endCol = (ePos->first == resolved.line) ? ePos->second : resolved.col;
+    }
+  }
+  return resolved;
+}
+
+void PluginDiagnosticsStore::rebindBufferAnchors(uint64_t bufId) {
+  if (!m_bufferStore || bufId == GRIDLOCK_INVALID_BUF_ID) return;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  for (auto it = m_buckets.lower_bound(BucketKey{bufId, 0u});
+       it != m_buckets.end() && it->first.bufferId == bufId; ++it) {
+    for (auto& rec : it->second.items) {
+      rec.startAnchorId =
+          m_bufferStore->createBufferAnchor(bufId, rec.line, rec.col, core::editor::Gravity::Right);
+      rec.endAnchorId = (rec.endCol > rec.col)
+                            ? m_bufferStore->createBufferAnchor(bufId, rec.line, rec.endCol,
+                                                                core::editor::Gravity::Left)
+                            : core::editor::kInvalidAnchorId;
+    }
+  }
 }
 
 void PluginDiagnosticsStore::onPluginUnloading(uint32_t numericPluginId, const QString&) {
@@ -48,6 +95,7 @@ void PluginDiagnosticsStore::onPluginUnloading(uint32_t numericPluginId, const Q
     std::lock_guard<std::mutex> lock(m_mutex);
     for (auto it = m_buckets.begin(); it != m_buckets.end();) {
       if (it->second.ownerPluginId == numericPluginId) {
+        releaseBucketAnchors(it->second);
         affectedBuffers.insert(it->first.bufferId);
         it = m_buckets.erase(it);
       } else {
@@ -65,7 +113,10 @@ void PluginDiagnosticsStore::clearAll() {
   std::set<uint64_t> affectedBuffers;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
-    for (const auto& [key, _] : m_buckets) affectedBuffers.insert(key.bufferId);
+    for (const auto& [key, bucket] : m_buckets) {
+      releaseBucketAnchors(bucket);
+      affectedBuffers.insert(key.bufferId);
+    }
     m_buckets.clear();
   }
   if (!affectedBuffers.empty()) {
@@ -80,7 +131,7 @@ QVector<PluginDiagnosticRecord> PluginDiagnosticsStore::diagnosticsForBuffer(uin
   QVector<PluginDiagnosticRecord> out;
   for (auto it = m_buckets.lower_bound(BucketKey{bufferId, 0u});
        it != m_buckets.end() && it->first.bufferId == bufferId; ++it) {
-    out.append(it->second.items);
+    for (const auto& rec : it->second.items) out.append(resolveRecord(rec));
   }
   return out;
 }
@@ -92,8 +143,9 @@ QVector<PluginDiagnosticRecord> PluginDiagnosticsStore::diagnosticsForBufferLine
   QVector<PluginDiagnosticRecord> out;
   for (auto it = m_buckets.lower_bound(BucketKey{bufferId, 0u});
        it != m_buckets.end() && it->first.bufferId == bufferId; ++it) {
-    for (const auto& rec : it->second.items) {
-      if (rec.line == lineOneBased) out.append(rec);
+    for (const auto& raw : it->second.items) {
+      PluginDiagnosticRecord rec = resolveRecord(raw);
+      if (rec.line == lineOneBased) out.append(std::move(rec));
     }
   }
   return out;
@@ -103,7 +155,7 @@ QVector<PluginDiagnosticRecord> PluginDiagnosticsStore::allDiagnostics() const {
   std::lock_guard<std::mutex> lock(m_mutex);
   QVector<PluginDiagnosticRecord> out;
   for (const auto& [_, bucket] : m_buckets) {
-    out.append(bucket.items);
+    for (const auto& rec : bucket.items) out.append(resolveRecord(rec));
   }
   return out;
 }
@@ -139,17 +191,25 @@ GridLockStatus GRIDLOCK_CALL PluginDiagnosticsStore::cbSetDiagnostics(
       rec.severity = std::clamp<int32_t>(raw.severity, GRIDLOCK_DIAG_HINT, GRIDLOCK_DIAG_ERROR);
       rec.code = sanitizeDiagText(raw.code_utf8);
       rec.message = sanitizeDiagText(raw.message_utf8);
+      if (self->m_bufferStore) {
+        rec.startAnchorId = self->m_bufferStore->createBufferAnchor(
+            bufId, rec.line, rec.col, core::editor::Gravity::Right);
+        if (rec.endCol > rec.col) {
+          rec.endAnchorId = self->m_bufferStore->createBufferAnchor(
+              bufId, rec.line, rec.endCol, core::editor::Gravity::Left);
+        }
+      }
       parsed.append(std::move(rec));
     }
 
     {
       std::lock_guard<std::mutex> lock(self->m_mutex);
       const BucketKey key{bufId, nsId};
-      if (parsed.isEmpty()) {
-        self->m_buckets.erase(key);
-      } else {
-        self->m_buckets[key] = DiagnosticBucket{ownerId, std::move(parsed)};
+      if (const auto prev = self->m_buckets.find(key); prev != self->m_buckets.end()) {
+        self->releaseBucketAnchors(prev->second);
       }
+      if (parsed.isEmpty()) self->m_buckets.erase(key);
+      else self->m_buckets[key] = DiagnosticBucket{ownerId, std::move(parsed)};
     }
     emit self->diagnosticsChanged(bufId);
     emit self->allDiagnosticsChanged();
@@ -176,6 +236,7 @@ GridLockStatus GRIDLOCK_CALL PluginDiagnosticsStore::cbClearDiagnostics(
         const bool nsMatch = (nsId == 0u || it->first.nsId == nsId);
         const bool ownerMatch = (ownerId == 0u || it->second.ownerPluginId == ownerId);
         if (bufMatch && nsMatch && ownerMatch) {
+          self->releaseBucketAnchors(it->second);
           affectedBuffers.insert(it->first.bufferId);
           it = self->m_buckets.erase(it);
         } else {

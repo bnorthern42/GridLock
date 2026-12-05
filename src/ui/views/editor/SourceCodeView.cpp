@@ -143,6 +143,7 @@ SourceCodeView::SourceCodeView(QWidget* parent) : QWidget(parent) {
 }
 
 SourceCodeView::~SourceCodeView() {
+    unbindEngineFromPluginStore();
     if (m_treeSitter) m_treeSitter->detach();
     if (m_lineNumberArea) m_lineNumberArea->attach_to(nullptr, nullptr);
     if (m_editorController) m_editorController->set_viewport(nullptr);
@@ -254,9 +255,14 @@ void SourceCodeView::setLineWrapMode(QPlainTextEdit::LineWrapMode mode) { m_line
 void SourceCodeView::setExtraSelections(const QList<QTextEdit::ExtraSelection>& selections) { m_extraSelections = selections; if (viewport()) viewport()->update(); }
 
 void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
-    for (auto& bp : m_anchoredBreakpoints) bp.requestedLineOneBased = resolvedBreakpointLine(bp);
+    for (auto& bp : m_anchoredBreakpoints) {
+        bp.requestedLineOneBased = resolvedBreakpointLine(bp);
+        if (bp.anchorId != core::editor::kInvalidAnchorId) {
+            (void)m_engine.remove_anchor(bp.anchorId);
+            bp.anchorId = core::editor::kInvalidAnchorId;
+        }
+    }
     m_updatingFromLoad = true;
-    m_engine.anchors().clear();
     m_engine.load_text(text.toStdString());
     rebindBreakpointsAfterLoad();
     if (m_lineNumberArea && !m_cachedRankLocations.empty()) m_lineNumberArea->set_rank_locations(m_cachedRankLocations);
@@ -279,7 +285,8 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
     syncSubwidgetGeometry();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
     if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
-    if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
+    if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync &&
+        !m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, text);
     }
     emit textChanged();
@@ -289,6 +296,8 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
 
 void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) {
     if (m_updatingFromLoad) return;
+    const bool fromPlugin = m_pluginBridge && m_bufferId != 0u &&
+                            m_pluginBridge->bufferStore()->isApplyingPluginEdit(m_bufferId);
     const size_t curDepth = m_engine.history().undo_depth();
     if (!m_engine.history().can_redo() && m_lastObservedUndoDepth < m_cleanUndoDepth) {
         m_cleanUndoDepth = std::numeric_limits<size_t>::max();
@@ -308,10 +317,11 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
     syncSubwidgetGeometry();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
     if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
-    if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
+    if (!fromPlugin && m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync &&
+        !m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, fullText);
     }
-    emit textChanged();
+    if (!fromPlugin) emit textChanged();
     checkCursorAndSelectionSignals();
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();

@@ -1,6 +1,6 @@
 /**
  * @file BufferExtensionStore.hpp
- * @brief Implements `gridlock_buf_api_t` virtual/file buffers, cursor/selection sync, and extmarks.
+ * @brief Implements `gridlock_buf_api_t` directly over `BufferEngine` and `AnchorStore`.
  */
 
 #pragma once
@@ -9,9 +9,12 @@
 #include "VirtualBufferModel.hpp"
 #include "gridlock/plugin_buf_api.h"
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
+#include <utility>
 
 #include <QHash>
 #include <QObject>
@@ -22,7 +25,8 @@ namespace gridlock::core::plugins {
 
 /**
  * @class BufferExtensionStore
- * @brief Owns `std::unordered_map<uint64_t, VirtualBufferModel>` and bridges `EditorTabManager` / `SourceCodeView`.
+ * @brief Owns `VirtualBufferModel` entries bound to live `SourceCodeView` `BufferEngine`s or
+ *        headless `BufferEngine`s, exposing `gridlock_buf_api_t` and shared `AnchorStore` helpers.
  */
 class BufferExtensionStore : public QObject, public IPluginSubsystem {
   Q_OBJECT
@@ -37,6 +41,14 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   void clearAll() override;
 
   uint64_t registerOrUpdateFileBuffer(const QString& canonicalOrAbsPath, const QString& text);
+  void bindBufferEngine(uint64_t bufId, core::editor::BufferEngine* engine);
+  void unbindBufferEngine(uint64_t bufId, core::editor::BufferEngine* engine);
+  [[nodiscard]] bool isBoundToEngine(uint64_t bufId) const;
+  [[nodiscard]] bool isApplyingPluginEdit(uint64_t bufId) const noexcept {
+    return bufId != GRIDLOCK_INVALID_BUF_ID &&
+           m_applyingPluginBufId.load(std::memory_order_acquire) == bufId;
+  }
+
   void syncHostBufferText(uint64_t bufId, const QString& text);
   void syncHostCursorAndSelection(uint64_t bufId,
                                   uint32_t cursorLine,
@@ -52,6 +64,7 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
 
   uint64_t findBuffer(const QString& pathOrUri) const;
   uint32_t lineCount(uint64_t bufId) const;
+  uint64_t bufferRevision(uint64_t bufId) const;
   QString fullText(uint64_t bufId) const;
   bool isVirtualBuffer(uint64_t bufId) const;
   bool isReadOnlyBuffer(uint64_t bufId) const;
@@ -61,6 +74,21 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   QVector<ExtmarkRecord> extmarksInRange(uint64_t bufId,
                                          uint32_t startLineOneBased,
                                          uint32_t endLineOneBased) const;
+  bool updateExtmarkGravity(uint64_t bufId,
+                            uint32_t nsId,
+                            uint32_t extmarkId,
+                            core::editor::Gravity gravity);
+
+  // --- Shared AnchorStore helpers for MarksAndRegistersStore & PluginDiagnosticsStore ---
+  core::editor::AnchorId createBufferAnchor(
+      uint64_t bufId,
+      uint32_t lineOneBased,
+      uint32_t colZeroBased,
+      core::editor::Gravity gravity = core::editor::Gravity::Right);
+  std::optional<std::pair<uint32_t, uint32_t>> resolveBufferAnchor(
+      uint64_t bufId,
+      core::editor::AnchorId anchorId) const;
+  void removeBufferAnchor(uint64_t bufId, core::editor::AnchorId anchorId);
 
  signals:
   void virtualBufferOpened(uint64_t bufferId,
@@ -77,6 +105,7 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
                                 uint32_t endLine,
                                 uint32_t endCol);
   void bufferExtmarksChanged(uint64_t bufferId);
+  void bufferEngineRebound(uint64_t bufferId);
 
  private:
   static GridLockStatus GRIDLOCK_CALL cbOpenVirtual(void* hostCtx,
@@ -148,7 +177,8 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   static QString normalizeUriOrPath(const QString& raw);
 
   gridlock_buf_api_t m_vtable{};
-  mutable std::mutex m_mutex;
+  mutable std::recursive_mutex m_mutex;
+  std::atomic<uint64_t> m_applyingPluginBufId{GRIDLOCK_INVALID_BUF_ID};
   uint64_t m_nextBufferId = 1u;
   uint32_t m_nextNamespaceId = 1u;
   uint32_t m_nextExtmarkId = 1u;

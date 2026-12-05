@@ -1,7 +1,7 @@
 /**
  * @file MarksAndRegistersStore.cpp
- * @brief Thread-safe implementation of `gridlock_marks_regs_api_t` (`set_mark`, `get_mark`,
- *        `del_mark`, `get_register`, `set_register`) with per-plugin unload reclamation.
+ * @brief Thread-safe implementation of `gridlock_marks_regs_api_t` with `AnchorStore`-tracked
+ *        marks, gravity updates, and per-plugin unload reclamation.
  */
 
 #include "MarksAndRegistersStore.hpp"
@@ -17,14 +17,12 @@
 namespace gridlock::core::plugins {
 
 namespace {
-
 MarksAndRegistersStore* resolveMarksStore(void* hostCtx, uint32_t* outOwnerId = nullptr) noexcept {
   auto* ctx = static_cast<PluginBindingContext*>(hostCtx);
   if (!ctx || !ctx->bridge) return nullptr;
   if (outOwnerId) *outOwnerId = ctx->numericPluginId;
   return ctx->bridge->marksRegsStore();
 }
-
 }  // namespace
 
 MarksAndRegistersStore::MarksAndRegistersStore(BufferExtensionStore* bufferStore, QObject* parent)
@@ -53,6 +51,9 @@ void MarksAndRegistersStore::onPluginUnloading(uint32_t numericPluginId, const Q
     std::lock_guard<std::mutex> lock(m_mutex);
     for (auto it = m_marks.begin(); it != m_marks.end();) {
       if (it->second.ownerPluginId == numericPluginId) {
+        if (m_bufferStore && it->second.anchorId != core::editor::kInvalidAnchorId) {
+          m_bufferStore->removeBufferAnchor(it->second.bufferId, it->second.anchorId);
+        }
         removedMarks.push_back(it->first);
         it = m_marks.erase(it);
       } else {
@@ -77,7 +78,12 @@ void MarksAndRegistersStore::clearAll() {
   std::vector<char> removedRegs;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
-    for (const auto& [ch, _] : m_marks) removedMarks.push_back(ch);
+    for (const auto& [ch, rec] : m_marks) {
+      if (m_bufferStore && rec.anchorId != core::editor::kInvalidAnchorId) {
+        m_bufferStore->removeBufferAnchor(rec.bufferId, rec.anchorId);
+      }
+      removedMarks.push_back(ch);
+    }
     for (const auto& [ch, _] : m_registers) removedRegs.push_back(ch);
     m_marks.clear();
     m_registers.clear();
@@ -90,7 +96,14 @@ std::optional<PluginMarkRecord> MarksAndRegistersStore::mark(char markChar) cons
   std::lock_guard<std::mutex> lock(m_mutex);
   const auto it = m_marks.find(markChar);
   if (it == m_marks.end()) return std::nullopt;
-  return it->second;
+  PluginMarkRecord rec = it->second;
+  if (m_bufferStore && rec.anchorId != core::editor::kInvalidAnchorId) {
+    if (const auto pos = m_bufferStore->resolveBufferAnchor(rec.bufferId, rec.anchorId); pos.has_value()) {
+      rec.line = pos->first;
+      rec.col = pos->second;
+    }
+  }
+  return rec;
 }
 
 std::optional<QString> MarksAndRegistersStore::registerValue(char regChar) const {
@@ -99,6 +112,33 @@ std::optional<QString> MarksAndRegistersStore::registerValue(char regChar) const
   const auto it = m_registers.find(regChar);
   if (it == m_registers.end()) return std::nullopt;
   return it->second.content;
+}
+
+bool MarksAndRegistersStore::setMarkGravity(char markChar, core::editor::Gravity gravity) {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  auto it = m_marks.find(markChar);
+  if (it == m_marks.end()) return false;
+  auto& rec = it->second;
+  if (m_bufferStore && rec.anchorId != core::editor::kInvalidAnchorId) {
+    if (const auto pos = m_bufferStore->resolveBufferAnchor(rec.bufferId, rec.anchorId); pos.has_value()) {
+      rec.line = pos->first;
+      rec.col = pos->second;
+    }
+    m_bufferStore->removeBufferAnchor(rec.bufferId, rec.anchorId);
+  }
+  rec.gravity = gravity;
+  rec.anchorId = m_bufferStore ? m_bufferStore->createBufferAnchor(rec.bufferId, rec.line, rec.col, gravity)
+                               : core::editor::kInvalidAnchorId;
+  return true;
+}
+
+void MarksAndRegistersStore::rebindBufferAnchors(uint64_t bufId) {
+  if (!m_bufferStore || bufId == GRIDLOCK_INVALID_BUF_ID) return;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  for (auto& [_, rec] : m_marks) {
+    if (rec.bufferId != bufId) continue;
+    rec.anchorId = m_bufferStore->createBufferAnchor(bufId, rec.line, rec.col, rec.gravity);
+  }
 }
 
 GridLockStatus GRIDLOCK_CALL MarksAndRegistersStore::cbSetMark(void* hostCtx,
@@ -114,8 +154,10 @@ GridLockStatus GRIDLOCK_CALL MarksAndRegistersStore::cbSetMark(void* hostCtx,
     }
 
     QString uri;
+    core::editor::AnchorId anchorId = core::editor::kInvalidAnchorId;
     if (self->m_bufferStore) {
       uri = self->m_bufferStore->uriForBuffer(bufId);
+      anchorId = self->m_bufferStore->createBufferAnchor(bufId, line, col, core::editor::Gravity::Right);
     }
 
     PluginMarkRecord rec;
@@ -124,10 +166,17 @@ GridLockStatus GRIDLOCK_CALL MarksAndRegistersStore::cbSetMark(void* hostCtx,
     rec.bufferId = bufId;
     rec.line = line;
     rec.col = col;
+    rec.anchorId = anchorId;
+    rec.gravity = core::editor::Gravity::Right;
     rec.fileOrUri = uri;
 
     {
       std::lock_guard<std::mutex> lock(self->m_mutex);
+      if (const auto prev = self->m_marks.find(markChar); prev != self->m_marks.end()) {
+        if (self->m_bufferStore && prev->second.anchorId != core::editor::kInvalidAnchorId) {
+          self->m_bufferStore->removeBufferAnchor(prev->second.bufferId, prev->second.anchorId);
+        }
+      }
       self->m_marks[markChar] = std::move(rec);
     }
     emit self->markUpdated(markChar);
@@ -147,13 +196,9 @@ GridLockStatus GRIDLOCK_CALL MarksAndRegistersStore::cbGetMark(void* hostCtx,
       return GRIDLOCK_ERR_ABI_MISMATCH;
     }
 
-    PluginMarkRecord rec;
-    {
-      std::lock_guard<std::mutex> lock(self->m_mutex);
-      const auto it = self->m_marks.find(markChar);
-      if (it == self->m_marks.end()) return GRIDLOCK_ERR_NOT_FOUND;
-      rec = it->second;
-    }
+    const auto recOpt = self->mark(markChar);
+    if (!recOpt.has_value()) return GRIDLOCK_ERR_NOT_FOUND;
+    const PluginMarkRecord& rec = *recOpt;
 
     std::memset(outMark, 0, sizeof(gridlock_mark_info_t));
     outMark->struct_size = static_cast<uint32_t>(sizeof(gridlock_mark_info_t));
@@ -178,7 +223,13 @@ GridLockStatus GRIDLOCK_CALL MarksAndRegistersStore::cbDelMark(void* hostCtx, ch
     bool erased = false;
     {
       std::lock_guard<std::mutex> lock(self->m_mutex);
-      erased = (self->m_marks.erase(markChar) > 0u);
+      if (const auto it = self->m_marks.find(markChar); it != self->m_marks.end()) {
+        if (self->m_bufferStore && it->second.anchorId != core::editor::kInvalidAnchorId) {
+          self->m_bufferStore->removeBufferAnchor(it->second.bufferId, it->second.anchorId);
+        }
+        self->m_marks.erase(it);
+        erased = true;
+      }
     }
     if (!erased) return GRIDLOCK_ERR_NOT_FOUND;
     emit self->markRemoved(markChar);
@@ -213,9 +264,7 @@ GridLockStatus GRIDLOCK_CALL MarksAndRegistersStore::cbGetRegister(void* hostCtx
 
     const size_t fullLen = static_cast<size_t>(bytes.size());
     if (outLen) *outLen = fullLen;
-    if (!outUtf8 || cap == 0u) {
-      return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-    }
+    if (!outUtf8 || cap == 0u) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
     const size_t copyLen = std::min(fullLen, cap - 1u);
     if (copyLen > 0u) std::memcpy(outUtf8, bytes.constData(), copyLen);
     outUtf8[copyLen] = '\0';
