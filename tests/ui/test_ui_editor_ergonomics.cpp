@@ -58,24 +58,19 @@ void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation()
     cppEd.resize(640, 320);
     cppEd.show();
     cppEd.setPlainText(QStringLiteral("void f() {"));
-    QTextCursor cur = cppEd.textCursor();
-    cur.movePosition(QTextCursor::End);
-    cppEd.setTextCursor(cur);
+    cppEd.setCursorByteOffset(cppEd.bufferEngine().byte_length());
     QTest::keyClick(&cppEd, Qt::Key_Return);
     QApplication::processEvents();
     QCOMPARE(cppEd.toPlainText(), QStringLiteral("void f() {\n    "));
 
     // Split {|} into {\n    |\n} with matching outer indentation.
     cppEd.setPlainText(QStringLiteral("    if (ok) {}"));
-    cur = cppEd.textCursor();
-    cur.movePosition(QTextCursor::End);
-    cur.movePosition(QTextCursor::Left);
-    cppEd.setTextCursor(cur);
+    cppEd.setCursorByteOffset(cppEd.bufferEngine().byte_length() - 1);
     QTest::keyClick(&cppEd, Qt::Key_Return);
     QApplication::processEvents();
     QCOMPARE(cppEd.toPlainText(), QStringLiteral("    if (ok) {\n        \n    }"));
-    QCOMPARE(cppEd.textCursor().blockNumber(), 1);
-    QCOMPARE(cppEd.textCursor().positionInBlock(), 8);
+    QCOMPARE(cppEd.cursorLineZeroBased(), 1);
+    QCOMPARE(cppEd.cursorColumnZeroBased(), 8);
   }
   {
     gridlock::ui::SourceCodeView fortEd;
@@ -83,17 +78,13 @@ void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation()
     fortEd.resize(640, 320);
     fortEd.show();
     fortEd.setPlainText(QStringLiteral("subroutine solve(n)"));
-    QTextCursor cur = fortEd.textCursor();
-    cur.movePosition(QTextCursor::End);
-    fortEd.setTextCursor(cur);
+    fortEd.setCursorByteOffset(fortEd.bufferEngine().byte_length());
     QTest::keyClick(&fortEd, Qt::Key_Return);
     QApplication::processEvents();
     QCOMPARE(fortEd.toPlainText(), QStringLiteral("subroutine solve(n)\n    "));
 
     fortEd.setPlainText(QStringLiteral("    if (x > 0) then"));
-    cur = fortEd.textCursor();
-    cur.movePosition(QTextCursor::End);
-    fortEd.setTextCursor(cur);
+    fortEd.setCursorByteOffset(fortEd.bufferEngine().byte_length());
     QTest::keyClick(&fortEd, Qt::Key_Return);
     QApplication::processEvents();
     QCOMPARE(fortEd.toPlainText(), QStringLiteral("    if (x > 0) then\n        "));
@@ -118,31 +109,26 @@ void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation()
       ed.setPlainText(QString());
       typeChar(pair.first);
       QCOMPARE(ed.toPlainText(), QString(pair.first) + QString(pair.second));
-      QCOMPARE(ed.textCursor().position(), 1);
+      QCOMPARE(static_cast<int>(ed.cursorByteOffset()), 1);
 
       // Typing closing delimiter skips over without duplicating.
       typeChar(pair.second);
       QCOMPARE(ed.toPlainText(), QString(pair.first) + QString(pair.second));
-      QCOMPARE(ed.textCursor().position(), 2);
+      QCOMPARE(static_cast<int>(ed.cursorByteOffset()), 2);
 
       // Move back inside and press Backspace -> deletes both empty delimiters.
-      QTextCursor c = ed.textCursor();
-      c.setPosition(1);
-      ed.setTextCursor(c);
+      ed.setCursorByteOffset(1);
       QTest::keyClick(&ed, Qt::Key_Backspace);
       QVERIFY(ed.toPlainText().isEmpty());
     }
 
-    // Matching bracket ExtraSelection highlight & unmatched bracket flag.
+    // Matching bracket overlay highlight & unmatched bracket flag.
     ed.setPlainText(QStringLiteral("int g() { return (1 + 2); }\nint bad = (3;"));
-    QTextCursor c = ed.textCursor();
-    c.setPosition(8);  // Adjacent to '{'
-    ed.setTextCursor(c);
+    ed.setCursorByteOffset(8);  // Adjacent to '{'
     QApplication::processEvents();
-    QVERIFY(ed.extraSelections().size() >= 3);  // active line + '{' + '}'
+    QVERIFY(ed.overlaySpans().size() >= 3);  // active line + '{' + '}'
 
-    c.setPosition(ed.toPlainText().indexOf(QStringLiteral("(3;")));
-    ed.setTextCursor(c);
+    ed.setCursorByteOffset(static_cast<size_t>(ed.toPlainText().indexOf(QStringLiteral("(3;"))));
     QApplication::processEvents();
     QVERIFY(ed.hasUnmatchedBracketAtCursor());
   }

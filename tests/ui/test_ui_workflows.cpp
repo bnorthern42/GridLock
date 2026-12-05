@@ -284,12 +284,12 @@ void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
     auto* srcView = tabMgr->openFile(cppPath);
     QVERIFY(hdrView != nullptr && srcView != nullptr);
     hdrView->appendPlainText(QStringLiteral("// unsaved header edit"));
-    QVERIFY(hdrView->document()->isModified());
+    QVERIFY(hdrView->isModified());
     tabMgr->setCurrentWidget(srcView);
     tabMgr->splitEditor(Qt::Horizontal);
     QVERIFY(tabMgr->isSplitActive() && tabMgr->secondaryEditorView() != nullptr);
     QVERIFY(tabMgr->secondaryEditorView()->toPlainText().contains(QStringLiteral("// unsaved header edit")));
-    QVERIFY(tabMgr->secondaryEditorView()->document()->isModified());
+    QVERIFY(tabMgr->secondaryEditorView()->isModified());
 
     // 2. Cancelling unsaved prompt aborts split re-orientation and preserves secondary buffer edits.
     int promptCount = 0;
@@ -312,7 +312,7 @@ void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
 
     // 3. Cancelling unsaved prompt aborts switchWorkspaceDirectory() without losing buffer or workspace.
     srcView->appendPlainText(QStringLiteral("// dirty workspace edit"));
-    QVERIFY(srcView->document()->isModified());
+    QVERIFY(srcView->isModified());
     promptCount = 0;
     tabMgr->setUnsavedPromptHandler([&](const QString&) { ++promptCount; return QMessageBox::Cancel; });
     QVERIFY(!mw.switchWorkspaceDirectory(wsB.path()));
@@ -337,7 +337,7 @@ void TestMainWindowUI::testUnsavedBufferGuardsAcrossWorkspaceSplitAndRestart() {
     qunsetenv("GRIDLOCK_DRY_RUN_SELF_RESTART");
 
     tabMgr->setUnsavedPromptHandler({});
-    for (auto* v : tabMgr->openViews()) if (v && v->document()) v->document()->setModified(false);
+    for (auto* v : tabMgr->openViews()) if (v) v->setModified(false);
 
     // 5. Bottom status bar #cutterStatusGitBranch visibility across Git vs non-Git workspaces and live HEAD switches.
     mw.show();

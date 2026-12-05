@@ -65,108 +65,156 @@ void drawWaveLine(QPainter& p, qreal x0, qreal x1, qreal yBase, const QColor& co
 }  // namespace
 
 void SourceCodeView::highlightCurrentLine() {
-    QList<QTextEdit::ExtraSelection> selections;
+    QVector<SourceOverlaySpan> spans;
     const bool isDark = isOverlayDarkTheme();
-    auto addFullSel = [&](const QTextCursor& c, const QColor& bg) {
-        QTextEdit::ExtraSelection s;
-        s.format.setBackground(bg);
-        s.format.setProperty(QTextFormat::FullWidthSelection, true);
-        s.cursor = c; s.cursor.clearSelection();
-        selections.append(s);
+    const int totalLines = blockCount();
+    auto addFullLine = [&](int lineOneBased, const QColor& bg) {
+        if (lineOneBased <= 0 || lineOneBased > totalLines) return;
+        SourceOverlaySpan s;
+        s.lineOneBased = lineOneBased;
+        s.fullWidth = true;
+        s.background = bg;
+        spans.append(s);
     };
-    addFullSel(textCursor(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104));
+
+    addFullLine(getCurrentLineNumber(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104));
     for (const auto& bp : m_anchoredBreakpoints) {
         const int bpLine = resolvedBreakpointLine(bp);
         if (bpLine <= 0 || bpLine == m_executionLine) continue;
-        if (QTextBlock b = m_compatDoc->findBlockByNumber(bpLine - 1); b.isValid()) {
-            QColor tint = colorForRankBreakpoint(bp.info.rankFilter);
-            tint.setAlpha(bp.info.enabled ? 28 : 10);
-            addFullSel(QTextCursor(b), tint);
-        }
+        QColor tint = colorForRankBreakpoint(bp.info.rankFilter);
+        tint.setAlpha(bp.info.enabled ? 28 : 10);
+        addFullLine(bpLine, tint);
     }
     if (m_executionLine > 0) {
-        if (QTextBlock eb = m_compatDoc->findBlockByNumber(m_executionLine - 1); eb.isValid()) {
-            addFullSel(QTextCursor(eb), isDark ? QColor("#20342c") : QColor(46, 160, 67, 45));
-        }
+        addFullLine(m_executionLine, isDark ? QColor("#20342c") : QColor(46, 160, 67, 45));
     }
     for (const auto& ann : m_pluginAnnotations) {
         if (ann.line <= 0) continue;
-        if (QTextBlock ab = m_compatDoc->findBlockByNumber(ann.line - 1); ab.isValid()) {
-            const QString tok = ann.colorToken.trimmed().toLower();
-            QColor c = (tok == QStringLiteral("error")) ? QColor("#ef4444")
-                       : (tok == QStringLiteral("warning")) ? QColor("#f59e0b")
-                       : (QColor::isValidColorName(ann.colorToken) ? QColor(ann.colorToken) : QColor("#38bdf8"));
-            c.setAlpha(isDark ? 24 : 32);
-            addFullSel(QTextCursor(ab), c);
-        }
+        const QString tok = ann.colorToken.trimmed().toLower();
+        QColor c = (tok == QStringLiteral("error")) ? QColor("#ef4444")
+                   : (tok == QStringLiteral("warning")) ? QColor("#f59e0b")
+                   : (QColor::isValidColorName(ann.colorToken) ? QColor(ann.colorToken) : QColor("#38bdf8"));
+        c.setAlpha(isDark ? 24 : 32);
+        addFullLine(ann.line, c);
     }
     if (m_pluginBridge && m_bufferId != 0u) {
         const auto pal = core::ThemeManager::activePalette();
-        for (const auto& ext : m_pluginBridge->bufferStore()->extmarksInRange(m_bufferId, 1u, static_cast<uint32_t>(std::max(1, blockCount())))) {
+        for (const auto& ext : m_pluginBridge->bufferStore()->extmarksInRange(m_bufferId, 1u, static_cast<uint32_t>(std::max(1, totalLines)))) {
             if (ext.lineHlToken.isEmpty() || ext.line == 0u) continue;
-            if (QTextBlock eb = m_compatDoc->findBlockByNumber(static_cast<int>(ext.line) - 1); eb.isValid()) {
-                QColor hl = resolveExtmarkColor(ext.lineHlToken, pal);
-                hl.setAlpha(pal.isDark ? 32 : 38);
-                addFullSel(QTextCursor(eb), hl);
-            }
+            QColor hl = resolveExtmarkColor(ext.lineHlToken, pal);
+            hl.setAlpha(pal.isDark ? 32 : 38);
+            addFullLine(static_cast<int>(ext.line), hl);
         }
         for (const auto& pd : m_pluginBridge->diagnosticsStore()->diagnosticsForBuffer(m_bufferId)) {
-            QTextBlock pBlock = m_compatDoc->findBlockByNumber(std::max(0, static_cast<int>(pd.line) - 1));
-            if (!pBlock.isValid()) continue;
+            const int ln1 = static_cast<int>(pd.line);
+            if (ln1 <= 0 || ln1 > totalLines) continue;
             const QColor pCol = (pd.severity == GRIDLOCK_DIAG_ERROR) ? QColor(pal.errorHex)
                                 : (pd.severity == GRIDLOCK_DIAG_WARNING) ? QColor(pal.warningHex)
                                 : (pd.severity == GRIDLOCK_DIAG_INFO) ? QColor(pal.infoHex) : QColor(pal.mutedTextHex);
-            QTextEdit::ExtraSelection pSel;
-            pSel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
-            pSel.format.setUnderlineColor(pCol);
-            pSel.format.setToolTip(pd.code.isEmpty() ? pd.message : QStringLiteral("[%1] %2").arg(pd.code, pd.message));
-            pSel.cursor = QTextCursor(pBlock);
-            const int maxC = std::max(0, pBlock.length() - 1);
+            const int maxC = static_cast<int>(lineText(ln1).size());
             const int sCol = std::clamp(static_cast<int>(pd.col), 0, maxC);
             const int eCol = (pd.endCol > pd.col) ? std::min(static_cast<int>(pd.endCol), maxC) : maxC;
-            pSel.cursor.setPosition(pBlock.position() + sCol);
-            pSel.cursor.setPosition(pBlock.position() + std::max(sCol, eCol), QTextCursor::KeepAnchor);
-            selections.append(pSel);
+            SourceOverlaySpan s;
+            s.lineOneBased = ln1;
+            s.startCol = sCol;
+            s.endCol = std::max(sCol, eCol);
+            s.waveUnderline = true;
+            s.underlineColor = pCol;
+            s.toolTip = pd.code.isEmpty() ? pd.message : QStringLiteral("[%1] %2").arg(pd.code, pd.message);
+            spans.append(s);
         }
     }
     for (const auto& diag : m_diagnostics) {
-        QTextBlock dBlock = m_compatDoc->findBlockByNumber(std::max(0, diag.line - 1));
-        if (!dBlock.isValid()) continue;
-        QTextEdit::ExtraSelection dSel;
-        dSel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
-        dSel.format.setUnderlineColor(diag.severity == 1 ? QColor("#f7768e") : QColor("#e0af68"));
-        dSel.format.setToolTip(diag.message);
-        dSel.cursor = QTextCursor(dBlock);
-        const int maxC = std::max(0, dBlock.length() - 1);
+        if (diag.line <= 0 || diag.line > totalLines) continue;
+        const int maxC = static_cast<int>(lineText(diag.line).size());
         const int sCol = std::clamp(diag.column, 0, maxC);
         const int eCol = (diag.endColumn > sCol) ? std::min(diag.endColumn, maxC) : maxC;
-        dSel.cursor.setPosition(dBlock.position() + sCol);
-        dSel.cursor.setPosition(dBlock.position() + eCol, QTextCursor::KeepAnchor);
-        selections.append(dSel);
+        SourceOverlaySpan s;
+        s.lineOneBased = diag.line;
+        s.startCol = sCol;
+        s.endCol = eCol;
+        s.waveUnderline = true;
+        s.underlineColor = (diag.severity == 1) ? QColor("#f7768e") : QColor("#e0af68");
+        s.toolTip = diag.message;
+        spans.append(s);
     }
     for (const auto& bidi : m_bidiMatches) {
-        QTextBlock bBlock = m_compatDoc->findBlockByNumber(std::max(0, bidi.line - 1));
-        if (!bBlock.isValid()) continue;
-        QTextEdit::ExtraSelection bSel;
-        bSel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
-        bSel.format.setUnderlineColor(QColor("#f59e0b"));
-        bSel.format.setBackground(QColor(245, 158, 11, isDark ? 55 : 70));
-        bSel.format.setToolTip(QStringLiteral("Trojan Source warning (CVE-2021-42574): %1 %2").arg(bidi.codePointHex, bidi.description));
-        bSel.cursor = QTextCursor(bBlock);
-        const int col = std::clamp(bidi.column, 0, std::max(0, bBlock.length() - 1));
-        bSel.cursor.setPosition(bBlock.position() + col);
-        bSel.cursor.setPosition(std::min(bBlock.position() + col + 1, bBlock.position() + std::max(0, bBlock.length() - 1)), QTextCursor::KeepAnchor);
-        selections.append(bSel);
+        if (bidi.line <= 0 || bidi.line > totalLines) continue;
+        const int maxC = static_cast<int>(lineText(bidi.line).size());
+        const int col = std::clamp(bidi.column, 0, maxC);
+        SourceOverlaySpan s;
+        s.lineOneBased = bidi.line;
+        s.startCol = col;
+        s.endCol = std::min(col + 1, maxC);
+        s.waveUnderline = true;
+        s.underlineColor = QColor("#f59e0b");
+        s.background = QColor(245, 158, 11, isDark ? 55 : 70);
+        s.toolTip = QStringLiteral("Trojan Source warning (CVE-2021-42574): %1 %2").arg(bidi.codePointHex, bidi.description);
+        spans.append(s);
     }
-    if (m_findBar && m_findBar->isVisible()) selections.append(m_findBar->matchSelections());
+    if (m_findBar && m_findBar->isVisible()) {
+        const auto& matches = m_findBar->matchRanges();
+        if (!matches.isEmpty()) {
+            const QString fullText = toPlainText();
+            const int activeIdx = m_findBar->activeMatchIndex();
+            int curLine = 1;
+            int lineStart = 0;
+            int scanPos = 0;
+            for (int i = 0; i < matches.size(); ++i) {
+                const int mStart = matches[i].first;
+                const int mEnd = matches[i].second;
+                if (mStart < 0 || mEnd <= mStart || mStart >= fullText.size()) continue;
+                while (scanPos < mStart && scanPos < fullText.size()) {
+                    if (fullText[scanPos] == QLatin1Char('\n')) {
+                        ++curLine;
+                        lineStart = scanPos + 1;
+                    }
+                    ++scanPos;
+                }
+                SourceOverlaySpan s;
+                s.lineOneBased = curLine;
+                s.startCol = mStart - lineStart;
+                const int nlPos = fullText.indexOf(QLatin1Char('\n'), mStart);
+                const int lineEnd = (nlPos >= 0) ? nlPos : static_cast<int>(fullText.size());
+                s.endCol = std::min(mEnd, lineEnd) - lineStart;
+                s.background = (i == activeIdx) ? QColor(245, 158, 11, isDark ? 120 : 140)
+                                                : QColor(56, 189, 248, isDark ? 70 : 90);
+                spans.append(s);
+            }
+        }
+    }
     if (!m_largeFileMode) {
         const auto pal = core::ThemeManager::activePalette();
         const bool isFortran = (core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath) == core::utils::FoldLanguage::Fortran);
-        selections.append(SourceCodeEditingHelpers::bracketSelections(m_compatDoc, textCursor().position(), isFortran, pal, &m_hasUnmatchedBracket));
+        const auto br = SourceCodeEditingHelpers::findMatchingBracket(m_engine, cursorByteOffset(), isFortran);
+        m_hasUnmatchedBracket = br.hasUnmatched();
+        auto addBracketSpan = [&](int bytePos, const QColor& bg) {
+            if (bytePos < 0 || static_cast<size_t>(bytePos) >= m_engine.byte_length()) return;
+            const auto pt = m_engine.offset_to_point(static_cast<size_t>(bytePos));
+            const std::string sub = (pt.column == 0) ? std::string() : m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
+            const int col16 = static_cast<int>(QString::fromUtf8(sub.data(), static_cast<qsizetype>(sub.size())).size());
+            SourceOverlaySpan s;
+            s.lineOneBased = static_cast<int>(pt.line) + 1;
+            s.startCol = col16;
+            s.endCol = col16 + 1;
+            s.background = bg;
+            spans.append(s);
+        };
+        if (br.hasMatch()) {
+            QColor bg(pal.accentHex);
+            bg.setAlpha(pal.isDark ? 85 : 95);
+            addBracketSpan(br.openPos, bg);
+            addBracketSpan(br.closePos, bg);
+        } else if (br.hasUnmatched()) {
+            QColor bg(pal.errorHex);
+            bg.setAlpha(pal.isDark ? 110 : 120);
+            addBracketSpan(br.unmatchedPos, bg);
+        }
     } else {
         m_hasUnmatchedBracket = false;
     }
-    setExtraSelections(selections);
+    m_overlaySpans = std::move(spans);
+    if (viewport()) viewport()->update();
 }
 
 void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics) {
@@ -194,9 +242,8 @@ void SourceCodeView::clearInlineVariableValues() { if (!m_inlineVarValues.isEmpt
 
 QString SourceCodeView::inlineGhostTextForLine(int oneBasedLine) const {
     if (m_inlineVarValues.isEmpty() || !gridlock::core::ConfigManager::instance().inlineVariableValuesEnabled()) return QString();
-    const QTextBlock block = m_compatDoc->findBlockByNumber(oneBasedLine - 1);
-    if (!block.isValid()) return QString();
-    QString line = block.text();
+    QString line = lineText(oneBasedLine);
+    if (line.isEmpty()) return QString();
     static const QRegularExpression kStrRe(QStringLiteral("\"([^\"\\\\]|\\\\.)*\""));
     line.replace(kStrRe, QStringLiteral(" "));
     if (const int cmt = line.indexOf(QStringLiteral("//")); cmt >= 0) line = line.left(cmt);
@@ -243,22 +290,25 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
         }
     }
 
-    for (int idx = 1; idx < m_extraSelections.size(); ++idx) {
-        const auto& sel = m_extraSelections[idx];
-        if (sel.cursor.isNull() || sel.format.property(QTextFormat::FullWidthSelection).toBool()) continue;
-        const auto sPt = m_engine.offset_to_point(docPosToUtf8Byte(sel.cursor.selectionStart()));
-        const auto ePt = m_engine.offset_to_point(docPosToUtf8Byte(sel.cursor.selectionEnd()));
-        if (sPt.line != ePt.line || sPt.line < firstLn || sPt.line > lastLn) continue;
-        const qreal x0 = leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(sPt.line, sPt.column) - scrollX;
-        const qreal x1 = leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ePt.line, ePt.column) - scrollX;
-        const qreal y = lineTop(sPt.line);
-        if (sel.format.hasProperty(QTextFormat::BackgroundBrush)) {
-            QColor bg = sel.format.background().color();
+    for (const auto& span : m_overlaySpans) {
+        if (span.fullWidth || span.lineOneBased <= 0) continue;
+        const size_t ln = static_cast<size_t>(span.lineOneBased - 1);
+        if (ln < firstLn || ln > lastLn || ln >= m_engine.line_count()) continue;
+        const QString qline = lineText(span.lineOneBased);
+        const int s16 = std::clamp(span.startCol, 0, static_cast<int>(qline.size()));
+        const int e16 = std::clamp(span.endCol, s16, static_cast<int>(qline.size()));
+        const size_t sByte = (s16 == 0) ? 0u : static_cast<size_t>(qline.left(s16).toUtf8().size());
+        const size_t eByte = (e16 == 0) ? 0u : static_cast<size_t>(qline.left(e16).toUtf8().size());
+        const qreal x0 = leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, sByte) - scrollX;
+        const qreal x1 = leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, eByte) - scrollX;
+        const qreal y = lineTop(ln);
+        if (span.background.isValid()) {
+            QColor bg = span.background;
             bg.setAlpha(std::min(bg.alpha(), 85));
             painter.fillRect(QRectF(x0, y, std::max<qreal>(4.0, x1 - x0), lh), bg);
         }
-        if (sel.format.underlineStyle() == QTextCharFormat::WaveUnderline) {
-            drawWaveLine(painter, x0, x1, y + lh - 2.0, sel.format.underlineColor());
+        if (span.waveUnderline && span.underlineColor.isValid()) {
+            drawWaveLine(painter, x0, x1, y + lh - 2.0, span.underlineColor);
         }
     }
 
@@ -428,20 +478,18 @@ void SourceCodeView::syncCursorAndSelectionToPluginStore() {
         m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         return;
     }
-    const QTextCursor cur = textCursor();
-    const auto curLine = static_cast<uint32_t>(cur.blockNumber() + 1);
-    const auto curCol = static_cast<uint32_t>(cur.positionInBlock());
+    const auto primary = m_engine.selections().primary();
+    const auto curLine = static_cast<uint32_t>(getCurrentLineNumber());
+    const auto curCol = static_cast<uint32_t>(cursorColumnZeroBased());
     uint32_t sl = curLine, sc = curCol, el = curLine, ec = curCol;
-    const bool hasSel = cur.hasSelection();
+    const bool hasSel = !primary.is_caret();
     if (hasSel) {
-        const QTextBlock sb = m_compatDoc->findBlock(cur.selectionStart());
-        const QTextBlock eb = m_compatDoc->findBlock(cur.selectionEnd());
-        if (sb.isValid() && eb.isValid()) {
-            sl = static_cast<uint32_t>(sb.blockNumber() + 1);
-            sc = static_cast<uint32_t>(cur.selectionStart() - sb.position());
-            el = static_cast<uint32_t>(eb.blockNumber() + 1);
-            ec = static_cast<uint32_t>(cur.selectionEnd() - eb.position());
-        }
+        const auto sPt = m_engine.offset_to_point(primary.start_byte());
+        const auto ePt = m_engine.offset_to_point(primary.end_byte());
+        sl = static_cast<uint32_t>(sPt.line + 1);
+        sc = static_cast<uint32_t>(sPt.column);
+        el = static_cast<uint32_t>(ePt.line + 1);
+        ec = static_cast<uint32_t>(ePt.column);
     }
     m_pluginBridge->bufferStore()->syncHostCursorAndSelection(m_bufferId, curLine, curCol, hasSel, sl, sc, el, ec);
 }
@@ -527,7 +575,7 @@ void SourceCodeView::refreshGitDiffGutter() {
     const QString filePath = m_currentFilePath;
     if (m_largeFileMode || filePath.isEmpty()) { setGitLineStates({}); return; }
     const QString bufferText = toPlainText();
-    const bool dirty = m_compatDoc && m_compatDoc->isModified();
+    const bool dirty = isModified();
     QPointer<SourceCodeView> self(this);
     QThreadPool::globalInstance()->start([self, seq, filePath, bufferText, dirty]() {
         const QString diff = computeUnifiedGitDiffForBuffer(filePath, bufferText, dirty);

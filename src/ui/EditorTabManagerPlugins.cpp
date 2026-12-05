@@ -249,7 +249,7 @@ SourceCodeView* EditorTabManager::openPlaygroundBuffer(const QString& uri,
     view->setCurrentFile(uri);
     view->setPlainText(initialContent);
     view->setReadOnly(false);
-    if (view->document()) view->document()->setModified(false);
+    view->setModified(false);
     view->setActiveFocusRank(m_activeFocusRank);
     wireEditorView(view);
 
@@ -267,7 +267,7 @@ SourceCodeView* EditorTabManager::openPlaygroundBuffer(const QString& uri,
 bool EditorTabManager::savePlaygroundBuffer(SourceCodeView* view,
                                             bool forcePrompt,
                                             const QString& explicitPath) {
-    if (!view || !view->document()) return false;
+    if (!view) return false;
     QString targetPath = explicitPath.trimmed();
     if (targetPath.isEmpty() && !forcePrompt) {
         const QString bound = view->property("playgroundDiskPath").toString().trimmed();
@@ -299,7 +299,7 @@ bool EditorTabManager::savePlaygroundBuffer(SourceCodeView* view,
     }
     view->setProperty("playgroundDiskPath", targetPath);
     view->setProperty("tabBaseTitle", QFileInfo(targetPath).fileName());
-    view->document()->setModified(false);
+    view->setModified(false);
     updateTabTitleForView(view);
     return true;
 }

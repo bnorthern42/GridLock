@@ -8,22 +8,17 @@
 
 #include <QColor>
 #include <QHash>
-#include <QList>
 #include <QMap>
 #include <QMargins>
+#include <QPair>
 #include <QPlainTextEdit>
 #include <QPoint>
 #include <QPointF>
-#include <QPointer>
 #include <QRect>
 #include <QRectF>
 #include <QSet>
 #include <QString>
 #include <QStringList>
-#include <QTextBlock>
-#include <QTextCursor>
-#include <QTextDocument>
-#include <QTextEdit>
 #include <QTextOption>
 #include <QVector>
 #include <QWidget>
@@ -88,7 +83,6 @@ public:
     [[nodiscard]] services::editor::TreeSitterService* treeSitterService() const noexcept { return m_treeSitter; }
 
     // --- Document, Cursor, Viewport & Standard Editing Surface ---
-    [[nodiscard]] QTextDocument* document() const noexcept { return m_compatDoc; }
     [[nodiscard]] QString toPlainText() const;
     [[nodiscard]] QString getPlainText() const { return toPlainText(); }
     void setPlainText(const QString& text);
@@ -98,6 +92,11 @@ public:
     [[nodiscard]] bool isReadOnly() const noexcept { return m_readOnly; }
     void setReadOnly(bool ro);
 
+    [[nodiscard]] bool isModified() const noexcept { return m_isModified; }
+    void setModified(bool modified);
+    [[nodiscard]] bool isUndoAvailable() const noexcept { return m_engine.can_undo(); }
+    [[nodiscard]] bool isRedoAvailable() const noexcept { return m_engine.can_redo(); }
+
     void undo();
     void redo();
     void cut();
@@ -106,11 +105,20 @@ public:
     void selectAll();
 
     [[nodiscard]] int blockCount() const noexcept;
-    [[nodiscard]] QTextCursor textCursor() const;
-    void setTextCursor(const QTextCursor& cursor);
-    [[nodiscard]] QTextCursor cursorForPosition(const QPoint& pos) const;
+    [[nodiscard]] int lineCount() const noexcept { return blockCount(); }
+    [[nodiscard]] QString lineText(int lineOneBased) const;
+    [[nodiscard]] bool isLineVisible(int lineOneBased) const;
+    [[nodiscard]] int cursorLineZeroBased() const;
+    [[nodiscard]] int cursorColumnZeroBased() const;
+    [[nodiscard]] size_t cursorByteOffset() const noexcept;
+    void setCursorByteOffset(size_t byteOffset);
+    void setCursorPosition(int lineOneBased, int colZeroBased = 0);
+    void setSelectionRange(int startLineOneBased, int startColZeroBased,
+                           int endLineOneBased, int endColZeroBased);
+    [[nodiscard]] QString selectedText() const;
     [[nodiscard]] QRect cursorRect() const;
-    [[nodiscard]] QRect cursorRect(const QTextCursor& cursor) const;
+    [[nodiscard]] QRect lineCursorRect(int lineOneBased) const;
+    [[nodiscard]] int lineTopY(int lineOneBased) const;
     void ensureCursorVisible();
     void centerCursor();
 
@@ -125,8 +133,7 @@ public:
     [[nodiscard]] QTextOption::WrapMode wordWrapMode() const noexcept { return m_wordWrapMode; }
     void setWordWrapMode(QTextOption::WrapMode mode) noexcept { m_wordWrapMode = mode; }
 
-    [[nodiscard]] QList<QTextEdit::ExtraSelection> extraSelections() const { return m_extraSelections; }
-    void setExtraSelections(const QList<QTextEdit::ExtraSelection>& selections);
+    [[nodiscard]] const QVector<SourceOverlaySpan>& overlaySpans() const noexcept { return m_overlaySpans; }
     QMenu* createStandardContextMenu();
 
     // --- Inline Search & Replace ---
@@ -332,9 +339,6 @@ signals:
 
 protected:
     QPointF contentOffset() const;
-    QRectF blockBoundingGeometry(const QTextBlock& block) const;
-    QRectF blockBoundingRect(const QTextBlock& block) const;
-    QTextBlock firstVisibleBlock() const;
 
     bool eventFilter(QObject* watched, QEvent* event) override;
     void resizeEvent(QResizeEvent* e) override;
@@ -371,10 +375,9 @@ private:
     bool eraseAnchoredBreakpoint(int lineOneBased);
     void rebindBreakpointsAfterLoad();
 
-    size_t docPosToUtf8Byte(int docPos) const;
-    int utf8ByteToDocPos(size_t byteOffset) const;
     void loadFullBufferText(const QString& text, bool markClean);
     void handleEngineChange(const core::editor::BufferChangeEvent& ev);
+    void updateModifiedFlag(bool modified);
     void checkCursorAndSelectionSignals();
     void syncSubwidgetGeometry();
     void updateSyntaxServiceLanguage();
@@ -382,6 +385,9 @@ private:
     bool interceptKeyBeforeController(QKeyEvent* event);
     void triggerPostKeyCompletion(const QString& typedText);
     void paintViewportOverlays(QPainter& painter, const QRect& clipRect);
+    [[nodiscard]] QString wordUnderViewPos(const QPoint& viewPos,
+                                           int* outLineOneBased = nullptr,
+                                           int* outColUtf16 = nullptr) const;
 
     void ensureCompletionPopup();
     void syncCursorAndSelectionToPluginStore();
@@ -397,22 +403,21 @@ private:
     editor::EditorController* m_editorController = nullptr;
     LineNumberArea* m_lineNumberArea = nullptr;
     services::editor::TreeSitterService* m_treeSitter = nullptr;
-    QTextDocument* m_compatDoc = nullptr;
 
     std::vector<AnchoredBreakpoint> m_anchoredBreakpoints;
     mutable QMap<int, BreakpointVisualInfo> m_cachedBreakpointMap;
     std::vector<editor::RankLocation> m_cachedRankLocations;
-    QList<QTextEdit::ExtraSelection> m_extraSelections;
+    QVector<SourceOverlaySpan> m_overlaySpans;
+    QVector<QPair<int, int>> m_hiddenFoldSpans;
     QPlainTextEdit::LineWrapMode m_lineWrapMode = QPlainTextEdit::NoWrap;
     QTextOption::WrapMode m_wordWrapMode = QTextOption::NoWrap;
     LanguageMode m_languageMode = LanguageMode::Cpp;
     bool m_rainbowBracketsEnabled = true;
     bool m_dataDocHighlightingEnabled = true;
     bool m_readOnly = false;
+    bool m_isModified = false;
     bool m_largeFileMode = false;
     bool m_updatingFromLoad = false;
-    bool m_syncingCompatDoc = false;
-    bool m_syncingFromCompatDoc = false;
     bool m_forwardingPointerEvent = false;
     QKeyEvent* m_bubblingViewportKey = nullptr;
     size_t m_cleanUndoDepth = 0;

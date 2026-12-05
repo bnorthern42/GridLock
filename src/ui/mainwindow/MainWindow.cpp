@@ -445,7 +445,7 @@ void MainWindow::setupMenu() {
                 return;
             }
 #endif
-            if (v->document() && v->document()->isModified()) v->saveToFile();
+            if (v->isModified()) v->saveToFile();
         }
     });
 

@@ -6,12 +6,7 @@
 
 #pragma once
 
-#include <QList>
-#include <QTextDocument>
-#include <QTextEdit>
-
 #include "../../../core/editor/BufferEngine.hpp"
-#include "../../../core/managers/ThemeManager.hpp"
 
 class QKeyEvent;
 
@@ -19,7 +14,7 @@ namespace gridlock::ui {
 
 /**
  * @struct BracketMatchResult
- * @brief Result of scanning for a matching delimiter adjacent to the editor cursor.
+ * @brief Byte-offset result of scanning for a matching delimiter adjacent to the editor caret.
  */
 struct BracketMatchResult {
   int openPos = -1;
@@ -49,16 +44,10 @@ class SourceCodeEditingHelpers {
   /** @brief Deletes both characters when pressing Backspace between an empty auto-paired delimiter. */
   static bool handlePairedBackspace(core::editor::BufferEngine& engine);
 
-  /** @brief Finds a matching (or unmatched) delimiter adjacent to @p cursorPos while skipping comments/strings. */
-  static BracketMatchResult findMatchingBracket(const QTextDocument* doc, int cursorPos, bool isFortran);
-
-  /** @brief Builds `ExtraSelection` highlights for matching or unmatched brackets near @p cursorPos. */
-  static QList<QTextEdit::ExtraSelection> bracketSelections(
-      const QTextDocument* doc,
-      int cursorPos,
-      bool isFortran,
-      const core::managers::ThemeManager::ThemePalette& palette,
-      bool* hasUnmatchedOut = nullptr);
+  /** @brief Finds a matching (or unmatched) delimiter adjacent to @p byteOffset while skipping comments/strings. */
+  static BracketMatchResult findMatchingBracket(const core::editor::BufferEngine& engine,
+                                                size_t byteOffset,
+                                                bool isFortran);
 };
 
 }  // namespace gridlock::ui

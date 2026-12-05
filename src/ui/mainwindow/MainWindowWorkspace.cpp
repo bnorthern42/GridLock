@@ -592,10 +592,7 @@ void MainWindow::setupDocks() {
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {
     loadSourceFile(path);
     if (auto* sv = sourceCodeView()) {
-      QTextCursor cur(sv->document()->findBlockByNumber(std::max(0, line - 1)));
-      cur.movePosition(QTextCursor::StartOfLine);
-      cur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, std::max(0, col));
-      sv->setTextCursor(cur);
+      sv->setCursorPosition(std::max(1, line), std::max(0, col));
       sv->centerCursor();
       sv->setFocus();
     }

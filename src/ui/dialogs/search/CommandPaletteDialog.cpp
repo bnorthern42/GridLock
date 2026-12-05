@@ -48,7 +48,7 @@ void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBas
     if (split && mw->editorTabManager()) {
         auto* etm = mw->editorTabManager();
         if (SourceCodeView* sec = etm->openFileInSplit(absPath, Qt::Horizontal)) {
-            sec->setTextCursor(QTextCursor(sec->document()->findBlockByNumber(qMax(0, lineOneBased - 1))));
+            sec->setCursorPosition(std::max(1, lineOneBased), 0);
             sec->centerCursor();
             sec->setFocus();
             return;
@@ -58,7 +58,7 @@ void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBas
         if (auto* sv = mw->editorTabManager()->navigateToLocation(absPath, lineOneBased, 0)) { sv->setFocus(); return; }
     mw->loadSourceFile(absPath);
     if (SourceCodeView* view = mw->sourceCodeView()) {
-        if (lineOneBased > 1) { view->setTextCursor(QTextCursor(view->document()->findBlockByNumber(lineOneBased - 1))); view->centerCursor(); }
+        if (lineOneBased > 1) { view->setCursorPosition(lineOneBased, 0); view->centerCursor(); }
         view->setFocus();
     }
 }

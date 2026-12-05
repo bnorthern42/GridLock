@@ -194,15 +194,18 @@ bool SourceCodeEditingHelpers::handlePairedBackspace(core::editor::BufferEngine&
   return true;
 }
 
-BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(const QTextDocument* doc,
-                                                                 int cursorPos,
-                                                                 bool isFortran) {
+BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(
+    const core::editor::BufferEngine& engine,
+    size_t byteOffset,
+    bool isFortran) {
   BracketMatchResult res;
-  if (!doc || doc->characterCount() <= 1) return res;
-  const int totalChars = doc->characterCount();
+  if (engine.empty()) return res;
+  const std::string text = engine.text();
+  const int n = static_cast<int>(text.size());
+  const int cursorPos = std::clamp(static_cast<int>(byteOffset), 0, n);
   auto bracketAt = [&](int p) -> char {
-    if (p < 0 || p >= totalChars - 1) return '\0';
-    const ushort u = doc->characterAt(p).unicode();
+    if (p < 0 || p >= n) return '\0';
+    const unsigned char u = static_cast<unsigned char>(text[static_cast<size_t>(p)]);
     if (u >= 0x80u) return '\0';
     const char c = static_cast<char>(u);
     return (isOpeningDelimiter(c) || isClosingDelimiter(c)) ? c : '\0';
@@ -216,26 +219,23 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(const QTextDocu
 
   const char targetChar = matchingDelimiterChar(anchorChar);
   const bool forward = isOpeningDelimiter(anchorChar);
-  const QString text = doc->toPlainText();
-  if (anchorPos >= text.size()) return res;
 
   auto isCommentOrStringAt = [&](int idx) -> bool {
-    int lineStart = text.lastIndexOf(QLatin1Char('\n'), idx);
-    lineStart = (lineStart < 0) ? 0 : lineStart + 1;
+    int lineStart = idx;
+    while (lineStart > 0 && text[static_cast<size_t>(lineStart - 1)] != '\n') --lineStart;
     bool inSingle = false, inDouble = false;
-    for (int i = lineStart; i <= idx && i < text.size(); ++i) {
-      const QChar c = text.at(i);
-      const QChar prev = (i > lineStart) ? text.at(i - 1) : QChar();
-      if (c == QLatin1Char('"') && !inSingle && prev != QLatin1Char('\\')) {
+    for (int i = lineStart; i <= idx && i < n; ++i) {
+      const char c = text[static_cast<size_t>(i)];
+      const char prev = (i > lineStart) ? text[static_cast<size_t>(i - 1)] : '\0';
+      if (c == '"' && !inSingle && prev != '\\') {
         if (i == idx) return true;
         inDouble = !inDouble;
-      } else if (c == QLatin1Char('\'') && !inDouble && prev != QLatin1Char('\\')) {
+      } else if (c == '\'' && !inDouble && prev != '\\') {
         if (i == idx) return true;
         inSingle = !inSingle;
       } else if (!inSingle && !inDouble) {
-        if (isFortran && c == QLatin1Char('!')) return true;
-        if (!isFortran && c == QLatin1Char('/') && i + 1 < text.size() &&
-            text.at(i + 1) == QLatin1Char('/')) {
+        if (isFortran && c == '!') return true;
+        if (!isFortran && c == '/' && i + 1 < n && text[static_cast<size_t>(i + 1)] == '/') {
           return true;
         }
       }
@@ -246,10 +246,8 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(const QTextDocu
 
   int depth = 1;
   if (forward) {
-    for (int i = anchorPos + 1; i < text.size(); ++i) {
-      const ushort u = text.at(i).unicode();
-      if (u >= 0x80u) continue;
-      const char c = static_cast<char>(u);
+    for (int i = anchorPos + 1; i < n; ++i) {
+      const char c = text[static_cast<size_t>(i)];
       if ((c != anchorChar && c != targetChar) || isCommentOrStringAt(i)) continue;
       depth += (c == anchorChar) ? 1 : -1;
       if (depth == 0) {
@@ -260,9 +258,7 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(const QTextDocu
     }
   } else {
     for (int i = anchorPos - 1; i >= 0; --i) {
-      const ushort u = text.at(i).unicode();
-      if (u >= 0x80u) continue;
-      const char c = static_cast<char>(u);
+      const char c = text[static_cast<size_t>(i)];
       if ((c != anchorChar && c != targetChar) || isCommentOrStringAt(i)) continue;
       depth += (c == anchorChar) ? 1 : -1;
       if (depth == 0) {
@@ -274,41 +270,6 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(const QTextDocu
   }
   res.unmatchedPos = anchorPos;
   return res;
-}
-
-QList<QTextEdit::ExtraSelection> SourceCodeEditingHelpers::bracketSelections(
-    const QTextDocument* doc,
-    int cursorPos,
-    bool isFortran,
-    const core::managers::ThemeManager::ThemePalette& palette,
-    bool* hasUnmatchedOut) {
-  QList<QTextEdit::ExtraSelection> out;
-  const BracketMatchResult m = findMatchingBracket(doc, cursorPos, isFortran);
-  if (hasUnmatchedOut) *hasUnmatchedOut = m.hasUnmatched();
-  if (!doc) return out;
-
-  auto makeSel = [&](int pos, const QColor& bg, const QColor& fg) {
-    QTextEdit::ExtraSelection sel;
-    QTextCursor c(const_cast<QTextDocument*>(doc));
-    c.setPosition(pos);
-    c.setPosition(pos + 1, QTextCursor::KeepAnchor);
-    sel.cursor = c;
-    sel.format.setBackground(bg);
-    sel.format.setForeground(fg);
-    sel.format.setFontWeight(QFont::Bold);
-    return sel;
-  };
-  if (m.hasMatch()) {
-    QColor bg(palette.accentHex);
-    bg.setAlpha(palette.isDark ? 70 : 55);
-    out.append(makeSel(m.openPos, bg, QColor(palette.accentHex)));
-    out.append(makeSel(m.closePos, bg, QColor(palette.accentHex)));
-  } else if (m.hasUnmatched()) {
-    QColor bg(palette.errorBgHex.isEmpty() ? palette.errorHex : palette.errorBgHex);
-    bg.setAlpha(palette.isDark ? 120 : 85);
-    out.append(makeSel(m.unmatchedPos, bg, QColor(palette.errorHex)));
-  }
-  return out;
 }
 
 }  // namespace gridlock::ui

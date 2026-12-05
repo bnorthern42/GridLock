@@ -160,14 +160,10 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
   // Activating a diagnostic row jumps the editor cursor to the diagnostic's line.
   const int targetLine = diagTable->item(0, 2)->text().toInt();
   QVERIFY(targetLine > 0);
-  {
-    QTextCursor top(sv->document());
-    top.movePosition(QTextCursor::Start);
-    sv->setTextCursor(top);
-  }
+  sv->setCursorPosition(1, 0);
   emit diagTable->cellActivated(0, 0);
   QApplication::processEvents();
-  QCOMPARE(sv->textCursor().blockNumber() + 1, targetLine);
+  QCOMPARE(sv->getCurrentLineNumber(), targetLine);
 
   // 3. Pre-launch Run without Debugger on broken code must route through Build tab and stay on Build on failure.
   if (auto* po = mw.findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) {

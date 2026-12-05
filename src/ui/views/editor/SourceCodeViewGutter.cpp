@@ -22,8 +22,6 @@
 #include <QProcess>
 #include <QScrollBar>
 #include <QTemporaryFile>
-#include <QTextBlock>
-#include <QTextCursor>
 
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
@@ -96,24 +94,6 @@ QPointF SourceCodeView::contentOffset() const {
     const qreal sy = verticalScrollBar() ? static_cast<qreal>(verticalScrollBar()->value()) : 0.0;
     const qreal topPad = m_editorViewport ? m_editorViewport->top_padding_px() : 4.0;
     return QPointF(-sx, topPad - sy);
-}
-
-QRectF SourceCodeView::blockBoundingGeometry(const QTextBlock& block) const {
-    const qreal lh = m_editorViewport ? m_editorViewport->layout_cache().line_height() : 16.0;
-    const qreal vw = viewport() ? static_cast<qreal>(viewport()->width()) : 100.0;
-    const int idx = std::max(0, block.blockNumber());
-    return QRectF(0.0, static_cast<qreal>(idx) * lh, vw, (!block.isValid() || block.isVisible()) ? lh : 0.0);
-}
-
-QRectF SourceCodeView::blockBoundingRect(const QTextBlock& block) const {
-    const qreal lh = m_editorViewport ? m_editorViewport->layout_cache().line_height() : 16.0;
-    const qreal vw = viewport() ? static_cast<qreal>(viewport()->width()) : 100.0;
-    return QRectF(0.0, 0.0, vw, (!block.isValid() || block.isVisible()) ? lh : 0.0);
-}
-
-QTextBlock SourceCodeView::firstVisibleBlock() const {
-    if (!m_compatDoc || !m_editorViewport) return QTextBlock();
-    return m_compatDoc->findBlockByNumber(static_cast<int>(m_editorViewport->first_visible_line()));
 }
 
 int SourceCodeView::lineNumberAreaWidth() const {
@@ -441,10 +421,7 @@ int SourceCodeView::gutterLineAtY(int y, int* outTop, int* outBottom) const {
     const size_t firstLn = m_editorViewport->first_visible_line();
     const size_t lastLn = m_editorViewport->last_visible_line();
     for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
-        if (m_compatDoc) {
-            const QTextBlock blk = m_compatDoc->findBlockByNumber(static_cast<int>(ln));
-            if (blk.isValid() && !blk.isVisible()) continue;
-        }
+        if (!isLineVisible(static_cast<int>(ln) + 1)) continue;
         const int top = static_cast<int>(std::round(topPad + static_cast<qreal>(ln) * lh)) - scrollY;
         const int bottom = top + std::max(1, static_cast<int>(std::round(lh)));
         if (y >= top && y <= bottom) {
@@ -505,10 +482,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     const int rankLaneW = ranksByLine.empty() ? 0 : 36;
 
     for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
-        if (m_compatDoc) {
-            const QTextBlock blk = m_compatDoc->findBlockByNumber(static_cast<int>(ln));
-            if (blk.isValid() && !blk.isVisible()) continue;
-        }
+        if (!isLineVisible(static_cast<int>(ln) + 1)) continue;
         const int top = static_cast<int>(std::round(topPad + static_cast<qreal>(ln) * lh)) - scrollY;
         const int rowH = std::max(14, static_cast<int>(std::round(lh)));
         if (top > event->rect().bottom() || top + rowH < event->rect().top()) continue;
@@ -664,7 +638,6 @@ void SourceCodeView::refreshFoldRegions() {
 }
 
 void SourceCodeView::applyFoldVisibility() {
-    if (!m_compatDoc) return;
     QVector<QPair<int, int>> hiddenSpans;
     hiddenSpans.reserve(m_foldedStartLines.size());
     for (int startLn : m_foldedStartLines) {
@@ -673,21 +646,9 @@ void SourceCodeView::applyFoldVisibility() {
     }
     std::sort(hiddenSpans.begin(), hiddenSpans.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 
-    int spanIdx = 0, activeMaxEnd = -1;
-    bool changed = false;
-    for (QTextBlock blk = m_compatDoc->begin(); blk.isValid(); blk = blk.next()) {
-        const int lineNum = blk.blockNumber() + 1;
-        while (spanIdx < hiddenSpans.size() && hiddenSpans.at(spanIdx).first <= lineNum) {
-            activeMaxEnd = std::max(activeMaxEnd, hiddenSpans.at(spanIdx).second);
-            ++spanIdx;
-        }
-        const bool shouldBeVisible = (lineNum > activeMaxEnd);
-        if (blk.isVisible() != shouldBeVisible) { blk.setVisible(shouldBeVisible); changed = true; }
-    }
-    if (changed) {
-        m_compatDoc->markContentsDirty(0, std::max(1, m_compatDoc->characterCount()));
-        syncSubwidgetGeometry();
-    }
+    const bool changed = (m_hiddenFoldSpans != hiddenSpans);
+    m_hiddenFoldSpans = std::move(hiddenSpans);
+    if (changed) syncSubwidgetGeometry();
     if (m_lineNumberArea) m_lineNumberArea->update();
     if (viewport()) viewport()->update();
 }

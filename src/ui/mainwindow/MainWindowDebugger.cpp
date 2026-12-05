@@ -212,7 +212,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
             if (ln <= 0 || ln == sv->executionLine()) {
                 bool ok = false;
                 ln = QInputDialog::getInt(this, tr("Set Next Statement / Jump"), tr("Target source line (1-based):"),
-                                          qMax(1, ln), 1, qMax(1, sv->document()->blockCount()), 1, &ok);
+                                          qMax(1, ln), 1, qMax(1, sv->blockCount()), 1, &ok);
                 if (!ok) return;
             }
             jumpToLocationWorkflow(sv->currentFile(), ln);

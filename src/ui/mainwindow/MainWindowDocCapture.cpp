@@ -265,8 +265,7 @@ bool captureTutorialAndToolShots(MainWindow* mw, const QDir& dir) {
       if (auto* sv = tabMgr->openFile(ompSrc)) {
         sv->toggleBreakpoint(51);
         sv->highlightExecutionLine(51);
-        QTextCursor cur(sv->document()->findBlockByNumber(50));
-        sv->setTextCursor(cur);
+        sv->setCursorPosition(51, 0);
         sv->centerCursor();
       }
     }
@@ -332,8 +331,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
         {QStringLiteral("rank"), QStringLiteral("0")}, {QStringLiteral("size"), QStringLiteral("8")},
         {QStringLiteral("next_rank"), QStringLiteral("1")}, {QStringLiteral("prev_rank"), QStringLiteral("7")},
         {QStringLiteral("tag"), QStringLiteral("100")}});
-    QTextCursor cur(sv->document()->findBlockByNumber(bpLine - 1));
-    sv->setTextCursor(cur);
+    sv->setCursorPosition(bpLine, 0);
     sv->centerCursor();
   }
   auto saveGrab = [&](const QString& fn) -> bool {
@@ -370,9 +368,8 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     popDlg.adjustSize();
     QPoint anchorPos(290, 260);
     if (auto* sv = sourceCodeView()) {
-      QTextCursor bpCur(sv->document()->findBlockByNumber(bpLine - 1));
-      sv->setTextCursor(bpCur); sv->centerCursor(); QApplication::processEvents();
-      anchorPos = sv->mapTo(this, QPoint(36, sv->cursorRect(bpCur).bottom() + 4));
+      sv->setCursorPosition(bpLine, 0); sv->centerCursor(); QApplication::processEvents();
+      anchorPos = sv->mapTo(this, QPoint(36, sv->lineCursorRect(bpLine).bottom() + 4));
     }
     QPixmap basePix = grab();
     QPainter painter(&basePix); painter.drawPixmap(anchorPos, popDlg.grab()); painter.end();

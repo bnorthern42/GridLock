@@ -8,6 +8,7 @@
 #include <functional>
 #include <optional>
 
+#include <QColor>
 #include <QSize>
 #include <QString>
 #include <QStringList>
@@ -98,6 +99,20 @@ struct SourcePluginLineAnnotation {
     QString badgeText;
     QString detailText;
     QString colorToken;
+};
+
+/**
+ * @brief Native viewport highlight/underline span rendered over `EditorViewport` (zero `QTextDocument`).
+ */
+struct SourceOverlaySpan {
+    int lineOneBased = 1;
+    int startCol = 0;        ///< 0-based UTF-8 byte column within `lineOneBased`.
+    int endCol = 0;          ///< 0-based exclusive UTF-8 byte column within `lineOneBased`.
+    bool fullWidth = false;
+    bool waveUnderline = false;
+    QColor background;
+    QColor underlineColor;
+    QString toolTip;
 };
 
 using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;

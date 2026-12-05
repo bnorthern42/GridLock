@@ -192,14 +192,9 @@ void TestMainWindowUI::testSplitTabBarsTabContextActionsAndProjectExplorerSplits
 
     // Make betaPrimary dirty, position cursor at (line 2, col 4), and set a breakpoint at line 3.
     betaPrimary->appendPlainText(QStringLiteral("// unsaved beta migration edit"));
-    QVERIFY(betaPrimary->document()->isModified() && betaPrimary->document()->isUndoAvailable());
-    {
-        const QTextBlock blk = betaPrimary->document()->findBlockByNumber(1);
-        QTextCursor cur(blk);
-        cur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 4);
-        betaPrimary->setTextCursor(cur);
-    }
-    const int expectedCursorPos = betaPrimary->textCursor().position();
+    QVERIFY(betaPrimary->isModified() && betaPrimary->isUndoAvailable());
+    betaPrimary->setCursorPosition(2, 4);
+    const size_t expectedCursorPos = betaPrimary->cursorByteOffset();
     betaPrimary->toggleBreakpoint(3);
     QVERIFY(betaPrimary->hasBreakpoint(3));
 
@@ -221,8 +216,8 @@ void TestMainWindowUI::testSplitTabBarsTabContextActionsAndProjectExplorerSplits
     // Exact same SourceCodeView* instance moved without disk reload; edits, cursor, undo, and breakpoint intact.
     QCOMPARE(tabMgr->secondaryEditorView(), betaPrimary);
     QVERIFY(betaPrimary->toPlainText().contains(QStringLiteral("// unsaved beta migration edit")));
-    QVERIFY(betaPrimary->document()->isModified() && betaPrimary->document()->isUndoAvailable());
-    QCOMPARE(betaPrimary->textCursor().position(), expectedCursorPos);
+    QVERIFY(betaPrimary->isModified() && betaPrimary->isUndoAvailable());
+    QCOMPARE(betaPrimary->cursorByteOffset(), expectedCursorPos);
     QVERIFY(betaPrimary->hasBreakpoint(3));
     QVERIFY(secondaryTabs->tabText(0).startsWith(QStringLiteral("● ")));
 
@@ -280,7 +275,7 @@ void TestMainWindowUI::testSplitTabBarsTabContextActionsAndProjectExplorerSplits
     QVERIFY(closedSplitTab && !tabMgr->isSplitActive() && !secondaryTabs->isVisible());
 
     // Reset alphaView clean for ProjectExplorer split tests.
-    alphaView->document()->setModified(false);
+    alphaView->setModified(false);
     tabMgr->clearAllTabs();
     QApplication::processEvents();
 
@@ -770,7 +765,7 @@ void TestMainWindowUI::testSecurityPersistenceSqlNewOnlyAndFramerBounds() {
         sv.resize(120, 200);
         sv.setSourceCode(QString(100, QLatin1Char('x')) + QStringLiteral("\nint y = 2;\n"));
         sv.highlightCurrentLine(2);
-        QCOMPARE(sv.textCursor().blockNumber(), 1);
+        QCOMPARE(sv.cursorLineZeroBased(), 1);
     }
     {
         auto& mw = gridlock::tests::acquireSharedMainWindow();

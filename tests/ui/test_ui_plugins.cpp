@@ -344,10 +344,10 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QCOMPARE(line8Diags.first().code, QStringLiteral("MPI001"));
   QCOMPARE(line8Diags.first().message, QStringLiteral("Unmatched MPI_Isend without MPI_Wait"));
   bool foundWaveOnLine8 = false;
-  for (const auto& sel : lintView->extraSelections()) {
-    if (sel.format.underlineStyle() == QTextCharFormat::WaveUnderline &&
-        sel.cursor.blockNumber() == 7 &&
-        sel.format.toolTip().contains(QStringLiteral("Unmatched MPI_Isend"))) {
+  for (const auto& span : lintView->overlaySpans()) {
+    if (span.waveUnderline &&
+        span.lineOneBased == 8 &&
+        span.toolTip.contains(QStringLiteral("Unmatched MPI_Isend"))) {
       foundWaveOnLine8 = true;
       break;
     }

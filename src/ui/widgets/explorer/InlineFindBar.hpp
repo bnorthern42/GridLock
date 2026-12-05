@@ -108,6 +108,10 @@ public:
 
     /** @brief Returns the 0-based active match index, or -1 when no match is active. */
     int currentMatchIndex() const { return m_activeMatchIndex; }
+    int activeMatchIndex() const noexcept { return m_activeMatchIndex; }
+
+    /** @brief Returns the sorted UTF-16 `{start, end}` match ranges in the host document. */
+    const QVector<QPair<int, int>>& matchRanges() const noexcept { return m_matches; }
 
     /** @brief Returns the search input `QLineEdit` (`#inlineFindEdit`). */
     QLineEdit* findEdit() const { return m_findEdit; }

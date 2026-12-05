@@ -7,6 +7,7 @@
 #include "SourceCodeView.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 #include <QtWidgets>
@@ -35,12 +36,20 @@ QStringList activeAppSwatchColors() {
     return core::ThemeManager::themeSwatchColors(
         isAppDarkThemeActive() ? QStringLiteral("gridlock_slate") : QStringLiteral("daylight_light"));
 }
+
+size_t lineColToByteOffset(const core::editor::BufferEngine& engine, int lineOneBased, int colZeroBased) {
+    if (engine.line_count() == 0) return 0;
+    const size_t ln = std::min(static_cast<size_t>(std::max(0, lineOneBased - 1)), engine.line_count() - 1);
+    const auto lr = engine.line_range(ln);
+    if (colZeroBased <= 0) return lr.start_byte;
+    const std::string utf8 = engine.line_text(ln);
+    const QString qline = QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size()));
+    const int clamped = std::clamp(colZeroBased, 0, static_cast<int>(qline.size()));
+    return lr.start_byte + static_cast<size_t>(qline.left(clamped).toUtf8().size());
+}
 }  // namespace
 
 SourceCodeView::SourceCodeView(QWidget* parent) : QWidget(parent) {
-    m_compatDoc = new QTextDocument(this);
-    m_compatDoc->setDocumentLayout(new QPlainTextDocumentLayout(m_compatDoc));
-
     m_editorViewport = new editor::EditorViewport(&m_engine, this);
     m_editorController = new editor::EditorController(m_editorViewport, this);
     m_lineNumberArea = new LineNumberArea(this);
@@ -74,8 +83,8 @@ SourceCodeView::SourceCodeView(QWidget* parent) : QWidget(parent) {
     connect(m_foldRefreshTimer, &QTimer::timeout, this, &SourceCodeView::refreshFoldRegions);
     m_completionTimer = new QTimer(this); m_completionTimer->setSingleShot(true);
     connect(m_completionTimer, &QTimer::timeout, this, [this]() {
-        const QTextCursor cur = textCursor();
-        triggerCompletionPopupAtCursor(cur.block().text().left(cur.positionInBlock()), cur.blockNumber() + 1);
+        const int ln1 = getCurrentLineNumber();
+        triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
     });
 
     connect(m_editorController, &editor::EditorController::interactionApplied, this, [this]() {
@@ -89,29 +98,13 @@ SourceCodeView::SourceCodeView(QWidget* parent) : QWidget(parent) {
     connect(m_editorViewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
         if (m_lineNumberArea) m_lineNumberArea->update();
     });
-    connect(m_compatDoc, &QTextDocument::contentsChanged, this, [this]() {
-        if (m_syncingCompatDoc || m_updatingFromLoad) return;
-        const std::string docUtf8 = m_compatDoc->toPlainText().toStdString();
-        if (docUtf8 != m_engine.text()) {
-            m_syncingFromCompatDoc = true;
-            m_engine.replace_range(0, m_engine.byte_length(), docUtf8);
-            m_syncingFromCompatDoc = false;
-        }
-    });
-    connect(m_compatDoc, &QTextDocument::modificationChanged, this, [this](bool modified) {
-        if (!m_syncingCompatDoc && !m_updatingFromLoad) {
-            m_cleanUndoDepth = modified ? std::numeric_limits<size_t>::max() : m_engine.history().undo_depth();
-        }
-        emit modificationStateChanged(modified);
-    });
     connect(this, &SourceCodeView::selectionChanged, this, &SourceCodeView::syncCursorAndSelectionToPluginStore);
     connect(this, &SourceCodeView::cursorPositionChanged, this, [this]() {
         syncCursorAndSelectionToPluginStore();
         highlightCurrentLine();
         if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
-            const QTextCursor cur = textCursor();
-            const auto ln = static_cast<uint32_t>(cur.blockNumber() + 1);
-            const auto col = static_cast<uint32_t>(cur.positionInBlock());
+            const auto ln = static_cast<uint32_t>(getCurrentLineNumber());
+            const auto col = static_cast<uint32_t>(cursorColumnZeroBased());
             if (ln != m_lastPluginCursorLine || col != m_lastPluginCursorCol) {
                 m_lastPluginCursorLine = ln;
                 m_lastPluginCursorCol = col;
@@ -176,6 +169,17 @@ void SourceCodeView::setReadOnly(bool ro) {
     if (m_editorController) m_editorController->set_read_only(ro);
 }
 
+void SourceCodeView::setModified(bool modified) {
+    m_cleanUndoDepth = modified ? std::numeric_limits<size_t>::max() : m_engine.history().undo_depth();
+    updateModifiedFlag(modified);
+}
+
+void SourceCodeView::updateModifiedFlag(bool modified) {
+    if (m_isModified == modified) return;
+    m_isModified = modified;
+    emit modificationStateChanged(modified);
+}
+
 void SourceCodeView::undo() { if (!m_readOnly && m_engine.undo()) checkCursorAndSelectionSignals(); }
 void SourceCodeView::redo() { if (!m_readOnly && m_engine.redo()) checkCursorAndSelectionSignals(); }
 void SourceCodeView::cut() { if (!m_readOnly && m_editorController) { m_editorController->cut_to_clipboard(); checkCursorAndSelectionSignals(); } }
@@ -184,47 +188,60 @@ void SourceCodeView::paste() { if (!m_readOnly && m_editorController) { m_editor
 void SourceCodeView::selectAll() { m_engine.select_all(); checkCursorAndSelectionSignals(); m_editorViewport->viewport()->update(); }
 int SourceCodeView::blockCount() const noexcept { return static_cast<int>(std::max<size_t>(1, m_engine.line_count())); }
 
-size_t SourceCodeView::docPosToUtf8Byte(int docPos) const {
-    if (!m_compatDoc || m_engine.empty()) return 0;
-    const int clamped = std::clamp(docPos, 0, std::max(0, m_compatDoc->characterCount() - 1));
-    const QTextBlock blk = m_compatDoc->findBlock(clamped);
-    if (!blk.isValid()) return 0;
-    const size_t ln = std::min(static_cast<size_t>(std::max(0, blk.blockNumber())), m_engine.line_count() - 1);
-    const size_t lineStart = m_engine.line_range(ln).start_byte;
-    const int col16 = std::clamp(clamped - blk.position(), 0, static_cast<int>(blk.text().size()));
-    return (col16 == 0) ? lineStart : (lineStart + static_cast<size_t>(blk.text().left(col16).toUtf8().size()));
+QString SourceCodeView::lineText(int lineOneBased) const {
+    if (lineOneBased <= 0 || m_engine.line_count() == 0) return {};
+    const size_t ln = static_cast<size_t>(lineOneBased - 1);
+    if (ln >= m_engine.line_count()) return {};
+    const std::string utf8 = m_engine.line_text(ln);
+    return QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size()));
 }
 
-int SourceCodeView::utf8ByteToDocPos(size_t byteOffset) const {
-    if (!m_compatDoc) return 0;
-    const auto pt = m_engine.offset_to_point(byteOffset);
-    const QTextBlock blk = m_compatDoc->findBlockByNumber(static_cast<int>(pt.line));
-    if (!blk.isValid()) return 0;
-    if (pt.column == 0) return blk.position();
+bool SourceCodeView::isLineVisible(int lineOneBased) const {
+    for (const auto& span : m_hiddenFoldSpans) {
+        if (lineOneBased >= span.first && lineOneBased <= span.second) return false;
+    }
+    return true;
+}
+
+int SourceCodeView::cursorLineZeroBased() const {
+    return static_cast<int>(m_engine.offset_to_point(m_engine.selections().primary().active_byte).line);
+}
+
+int SourceCodeView::cursorColumnZeroBased() const {
+    const auto pt = m_engine.offset_to_point(m_engine.selections().primary().active_byte);
+    if (pt.column == 0 || m_engine.line_count() == 0) return 0;
     const std::string sub = m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
-    return blk.position() + static_cast<int>(QString::fromUtf8(sub.data(), static_cast<qsizetype>(sub.size())).size());
+    return static_cast<int>(QString::fromUtf8(sub.data(), static_cast<qsizetype>(sub.size())).size());
 }
 
-QTextCursor SourceCodeView::textCursor() const {
-    QTextCursor cur(m_compatDoc);
-    const auto primary = m_engine.selections().primary();
-    cur.setPosition(utf8ByteToDocPos(primary.anchor_byte), QTextCursor::MoveAnchor);
-    if (primary.active_byte != primary.anchor_byte) cur.setPosition(utf8ByteToDocPos(primary.active_byte), QTextCursor::KeepAnchor);
-    return cur;
+size_t SourceCodeView::cursorByteOffset() const noexcept {
+    return m_engine.selections().primary().active_byte;
 }
 
-void SourceCodeView::setTextCursor(const QTextCursor& cursor) {
-    if (cursor.isNull()) return;
-    m_engine.set_selection({docPosToUtf8Byte(cursor.anchor()), docPosToUtf8Byte(cursor.position())});
-    m_editorViewport->viewport()->update();
+void SourceCodeView::setCursorByteOffset(size_t byteOffset) {
+    m_engine.set_cursor(std::min(byteOffset, m_engine.byte_length()));
+    if (viewport()) viewport()->update();
     checkCursorAndSelectionSignals();
 }
 
-QTextCursor SourceCodeView::cursorForPosition(const QPoint& pos) const {
-    QWidget* vp = viewport();
-    QTextCursor cur(m_compatDoc);
-    cur.setPosition(utf8ByteToDocPos(m_editorViewport->point_to_byte(vp ? vp->mapFrom(this, pos) : pos)));
-    return cur;
+void SourceCodeView::setCursorPosition(int lineOneBased, int colZeroBased) {
+    setCursorByteOffset(lineColToByteOffset(m_engine, lineOneBased, colZeroBased));
+}
+
+void SourceCodeView::setSelectionRange(int startLineOneBased, int startColZeroBased,
+                                       int endLineOneBased, int endColZeroBased) {
+    const size_t anchor = lineColToByteOffset(m_engine, startLineOneBased, startColZeroBased);
+    const size_t active = lineColToByteOffset(m_engine, endLineOneBased, endColZeroBased);
+    m_engine.set_selection({anchor, active});
+    if (viewport()) viewport()->update();
+    checkCursorAndSelectionSignals();
+}
+
+QString SourceCodeView::selectedText() const {
+    const auto primary = m_engine.selections().primary();
+    if (primary.is_caret()) return {};
+    const std::string utf8 = m_engine.slice(primary.start_byte(), primary.end_byte() - primary.start_byte());
+    return QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size()));
 }
 
 QRect SourceCodeView::cursorRect() const {
@@ -232,9 +249,18 @@ QRect SourceCodeView::cursorRect() const {
     return viewport() ? QRect(viewport()->mapTo(this, vpRect.topLeft()), vpRect.size()) : vpRect;
 }
 
-QRect SourceCodeView::cursorRect(const QTextCursor& cursor) const {
-    const QRect vpRect = m_editorViewport->byte_to_cursor_rect(docPosToUtf8Byte(cursor.position()));
+QRect SourceCodeView::lineCursorRect(int lineOneBased) const {
+    const size_t byteOff = lineColToByteOffset(m_engine, lineOneBased, 0);
+    const QRect vpRect = m_editorViewport->byte_to_cursor_rect(byteOff);
     return viewport() ? QRect(viewport()->mapTo(this, vpRect.topLeft()), vpRect.size()) : vpRect;
+}
+
+int SourceCodeView::lineTopY(int lineOneBased) const {
+    if (!m_editorViewport) return 0;
+    const qreal lh = m_editorViewport->layout_cache().line_height();
+    const qreal topPad = m_editorViewport->top_padding_px();
+    const int scrollY = verticalScrollBar() ? verticalScrollBar()->value() : 0;
+    return static_cast<int>(std::round(topPad + static_cast<qreal>(std::max(0, lineOneBased - 1)) * lh)) - scrollY;
 }
 
 void SourceCodeView::ensureCursorVisible() { m_editorViewport->ensure_primary_caret_visible(); }
@@ -252,7 +278,6 @@ QScrollBar* SourceCodeView::verticalScrollBar() const noexcept { return m_editor
 QScrollBar* SourceCodeView::horizontalScrollBar() const noexcept { return m_editorViewport ? m_editorViewport->horizontalScrollBar() : nullptr; }
 QMargins SourceCodeView::viewportMargins() const noexcept { return QMargins(lineNumberAreaWidth(), 0, 0, 0); }
 void SourceCodeView::setLineWrapMode(QPlainTextEdit::LineWrapMode mode) { m_lineWrapMode = m_largeFileMode ? QPlainTextEdit::NoWrap : mode; }
-void SourceCodeView::setExtraSelections(const QList<QTextEdit::ExtraSelection>& selections) { m_extraSelections = selections; if (viewport()) viewport()->update(); }
 
 void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
     for (auto& bp : m_anchoredBreakpoints) {
@@ -267,19 +292,14 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
     rebindBreakpointsAfterLoad();
     if (m_lineNumberArea && !m_cachedRankLocations.empty()) m_lineNumberArea->set_rank_locations(m_cachedRankLocations);
 
-    m_syncingCompatDoc = true;
     if (markClean) {
-        m_compatDoc->setPlainText(text);
-        m_compatDoc->setModified(false);
         m_cleanUndoDepth = m_engine.history().undo_depth();
+        updateModifiedFlag(false);
     } else {
-        QTextCursor c(m_compatDoc);
-        c.beginEditBlock(); c.select(QTextCursor::Document); c.insertText(text); c.endEditBlock();
-        m_compatDoc->setModified(true);
         m_cleanUndoDepth = std::numeric_limits<size_t>::max();
+        updateModifiedFlag(true);
     }
     m_lastObservedUndoDepth = m_engine.history().undo_depth();
-    m_syncingCompatDoc = false;
     m_updatingFromLoad = false;
 
     syncSubwidgetGeometry();
@@ -303,23 +323,15 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
         m_cleanUndoDepth = std::numeric_limits<size_t>::max();
     }
     m_lastObservedUndoDepth = curDepth;
-    const QString fullText = toPlainText();
-
-    if (!m_syncingFromCompatDoc && m_compatDoc) {
-        m_syncingCompatDoc = true;
-        QTextCursor c(m_compatDoc);
-        c.beginEditBlock(); c.select(QTextCursor::Document); c.insertText(fullText); c.endEditBlock();
-        if (!m_foldedStartLines.isEmpty()) applyFoldVisibility();
-        m_compatDoc->setModified(curDepth != m_cleanUndoDepth);
-        m_syncingCompatDoc = false;
-    }
+    if (!m_foldedStartLines.isEmpty()) applyFoldVisibility();
+    updateModifiedFlag(curDepth != m_cleanUndoDepth);
 
     syncSubwidgetGeometry();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
     if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
     if (!fromPlugin && m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync &&
         !m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
-        m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, fullText);
+        m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, toPlainText());
     }
     if (!fromPlugin) emit textChanged();
     checkCursorAndSelectionSignals();

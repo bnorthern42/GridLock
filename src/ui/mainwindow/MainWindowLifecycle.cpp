@@ -698,7 +698,7 @@ void MainWindow::resetForTestReuse(int width, int height) {
     if (m_editorTabManager) {
         m_editorTabManager->setUnsavedPromptHandler(nullptr);
         for (auto* sv : m_editorTabManager->openViews()) {
-            if (sv && sv->document()) sv->document()->setModified(false);
+            if (sv) sv->setModified(false);
         }
         if (m_editorTabManager->isSplitActive()) m_editorTabManager->closeSplit();
         m_editorTabManager->clearAllTabs();

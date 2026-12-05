@@ -65,8 +65,7 @@ void TestMainWindowUI::testClangdLspBreakpointExpressionCompletion() {
     { QFile hf(hdrFile); QVERIFY(hf.open(QIODevice::WriteOnly)); hf.write("#pragma once\nstruct Vec2 {\n  double x;\n  double y;\n  double lengthSq() const { return x * x + y * y; }\n};\n"); QFile cf(cppFile); QVERIFY(cf.open(QIODevice::WriteOnly)); cf.write("#include \"math_ops.hpp\"\nint main() {\n  Vec2 v{3.0, 4.0};\n  int bad = \"not_an_int\";\n  return static_cast<int>(v.lengthSq()) + bad;\n}\n"); }
     auto& mw = gridlock::tests::acquireSharedMainWindow(); mw.loadSourceFile(cppFile); auto* tabMgr = mw.findChild<gridlock::ui::EditorTabManager*>(); QVERIFY(tabMgr && tabMgr->currentSourceCodeView());
     auto* callerView = tabMgr->currentSourceCodeView(); QTRY_VERIFY_WITH_TIMEOUT(!callerView->diagnostics().isEmpty(), 4000);
-    QTextCursor navCur(callerView->document()->findBlockByNumber(4)); navCur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 29);
-    callerView->setTextCursor(navCur); QKeyEvent f12Press(QEvent::KeyPress, Qt::Key_F12, Qt::NoModifier); QApplication::sendEvent(callerView, &f12Press);
+    callerView->setCursorPosition(5, 29); QKeyEvent f12Press(QEvent::KeyPress, Qt::Key_F12, Qt::NoModifier); QApplication::sendEvent(callerView, &f12Press);
     QVERIFY(QFileInfo(tabMgr->currentSourceCodeView()->currentFile()).fileName() == QStringLiteral("math_ops.hpp") && tabMgr->currentSourceCodeView()->getCurrentLineNumber() == 5);
 }
 void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
@@ -309,11 +308,11 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     const QStringList pgDa = matchesFor(pgDlg->expressionCompleter(), QStringLiteral("da")), apDa = matchesFor(apDlg->expressionCompleter(), QStringLiteral("da"));
     QVERIFY(pgDa.contains(QStringLiteral("data")) && pgDa.contains(QStringLiteral("data[0]")) && apDa.contains(QStringLiteral("data")) && apDa.contains(QStringLiteral("data[0]")) && matchesFor(pgDlg->expressionCompleter(), QStringLiteral("Dee")).contains(QStringLiteral("DeeplyNested")));
     int structLine = -1, dataLine = -1;
-    for (QTextBlock b = sv->document()->begin(); b.isValid(); b = b.next()) { if (structLine < 0 && b.text().contains(QStringLiteral("struct DeeplyNested"))) structLine = b.blockNumber() + 1; if (dataLine < 0 && b.text().contains(QStringLiteral("data[i].id"))) dataLine = b.blockNumber() + 1; }
+    for (int ln = 1; ln <= sv->blockCount(); ++ln) { const QString txt = sv->lineText(ln); if (structLine < 0 && txt.contains(QStringLiteral("struct DeeplyNested"))) structLine = ln; if (dataLine < 0 && txt.contains(QStringLiteral("data[i].id"))) dataLine = ln; }
     QVERIFY(structLine > 0 && dataLine > 0); QSignalSpy structSpy(sv, &gridlock::ui::SourceCodeView::graphStructTypeRequested); QSignalSpy exprSpy(sv, &gridlock::ui::SourceCodeView::graphExpressionRequested);
     QVERIFY(sv->triggerContextActionAtLine(structLine, QStringLiteral("Graph 'DeeplyNested' Struct Instances")) && structSpy.count() == 1 && structSpy.first().at(0).toString() == QStringLiteral("DeeplyNested") && pgDlg->pinnedRootExpressions().contains(QStringLiteral("data[0]")));
-    QTextBlock db = sv->document()->findBlockByNumber(dataLine - 1); const int dPos = db.text().indexOf(QStringLiteral("data[i]")); QVERIFY(dPos >= 0);
-    QTextCursor selCur(db); selCur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, dPos); selCur.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, 7); sv->setTextCursor(selCur);
+    const int dPos = sv->lineText(dataLine).indexOf(QStringLiteral("data[i]")); QVERIFY(dPos >= 0);
+    sv->setSelectionRange(dataLine, dPos, dataLine, dPos + 7);
     QVERIFY(sv->triggerContextActionAtLine(dataLine, QStringLiteral("Graph 'data[i]' in Pointer Graph")) && exprSpy.count() == 1 && exprSpy.first().at(0).toString() == QStringLiteral("data[i]"));
     auto checkMenus = [&](auto& self, QMenu* m) -> void { if (!m) return; emit m->aboutToShow(); for (QAction* a : m->actions()) { if (!a || a->isSeparator()) continue; QVERIFY2(!a->text().contains(QLatin1Char('_')), qPrintable(a->text())); if (a->menu()) self(self, a->menu()); } };
     for (QAction* top : mw.menuBar()->actions()) if (top && top->menu()) checkMenus(checkMenus, top->menu());

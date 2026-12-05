@@ -37,8 +37,7 @@ void TestMainWindowUI::testCodeFoldingWorkflowAndAutoUnfold() {
   QApplication::processEvents();
 
   auto isLineVisible = [&](int lineOneBased) {
-    const QTextBlock b = view.document()->findBlockByNumber(lineOneBased - 1);
-    return b.isValid() && b.isVisible();
+    return view.isLineVisible(lineOneBased);
   };
 
   QVERIFY(view.isFoldableLine(1));
@@ -103,8 +102,7 @@ void TestMainWindowUI::testCodeFoldingWorkflowAndAutoUnfold() {
     }
   }
   QVERIFY(gutter != nullptr);
-  const QTextBlock b9 = view.document()->findBlockByNumber(8);
-  const int y9 = view.cursorRect(QTextCursor(b9)).center().y();
+  const int y9 = view.lineCursorRect(9).center().y();
   const int foldX = view.lineNumberAreaWidth() - (view.gutterFoldLaneWidth() / 2) - 2;
   QVERIFY(!view.hasBreakpoint(9));
   QVERIFY(!view.isLineFolded(9));

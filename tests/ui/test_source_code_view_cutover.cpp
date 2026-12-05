@@ -42,16 +42,18 @@ class SourceCodeViewCutoverTests : public QObject {
     view.resize(720, 420);
     view.show();
 
-    // Verify QPlainTextEdit is retired from SourceCodeView!
+    // Verify QPlainTextEdit and QTextDocument mirror are retired from SourceCodeView!
     QVERIFY2(qobject_cast<QPlainTextEdit*>(&view) == nullptr,
              "SourceCodeView must no longer inherit QPlainTextEdit");
+    QVERIFY2(view.findChildren<QTextDocument*>().isEmpty(),
+             "SourceCodeView must not own a QTextDocument mirror");
     QVERIFY(view.findChild<EditorViewport*>() != nullptr);
 
     QFile rf(cppPath);
     QVERIFY(rf.open(QIODevice::ReadOnly | QIODevice::Text));
     view.setCurrentFile(cppPath);
     view.setSourceCode(QString::fromUtf8(rf.readAll()));
-    QVERIFY(!view.document()->isModified());
+    QVERIFY(!view.isModified());
 
     QSignalSpy modSpy(&view, &SourceCodeView::modificationStateChanged);
 
@@ -64,7 +66,7 @@ class SourceCodeViewCutoverTests : public QObject {
     QTest::keyClick(&view, Qt::Key_D, Qt::ControlModifier);
     QTest::keyClicks(&view, QStringLiteral("rank_id"));
 
-    QVERIFY(view.document()->isModified());
+    QVERIFY(view.isModified());
     QVERIFY(modSpy.count() >= 1);
     QVERIFY(view.getPlainText().contains(QStringLiteral("int rank_id = 1;")));
     QVERIFY(view.getPlainText().contains(QStringLiteral("int next_val = rank_id + 2;")));

@@ -286,7 +286,7 @@ class TestPluginPlaygroundUi : public QObject {
         "  { op = 'text', x0 = 25, y0 = 50, text = 'RSP', rgba = 0xF8F8F2FF },\n"
         "})\n"));
     // Mark playground tab modified as if user typed in it!
-    pgView->document()->setModified(true);
+    pgView->setModified(true);
 
     auto* reloadBtn = sidebar->findChild<QPushButton*>(QStringLiteral("playgroundReloadBtn"));
     auto* unloadBtn = sidebar->findChild<QPushButton*>(QStringLiteral("playgroundUnloadBtn"));
@@ -394,10 +394,10 @@ class TestPluginPlaygroundUi : public QObject {
     // 3. Save to explicit disk path, clear dirty flag, and update via Ctrl+S (actionSaveSourceFile).
     const QString savedLuaPath = saveDir.filePath(QStringLiteral("my_scratch.lua"));
     luaScratch->setPlainText(QStringLiteral("gl.api.log('info', 'saved_v1')\n"));
-    luaScratch->document()->setModified(true);
-    QVERIFY(luaScratch->document()->isModified());
+    luaScratch->setModified(true);
+    QVERIFY(luaScratch->isModified());
     QVERIFY(tabMgr->savePlaygroundBuffer(luaScratch, false, savedLuaPath));
-    QVERIFY(!luaScratch->document()->isModified());
+    QVERIFY(!luaScratch->isModified());
     {
       QFile f(savedLuaPath);
       QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
@@ -408,11 +408,11 @@ class TestPluginPlaygroundUi : public QObject {
     auto* saveAct = mw.findChild<QAction*>(QStringLiteral("actionSaveSourceFile"));
     QVERIFY(saveAct != nullptr);
     luaScratch->setPlainText(QStringLiteral("gl.api.log('info', 'saved_v2')\n"));
-    luaScratch->document()->setModified(true);
-    QVERIFY(luaScratch->document()->isModified());
+    luaScratch->setModified(true);
+    QVERIFY(luaScratch->isModified());
     saveAct->trigger();
     QApplication::processEvents();
-    QVERIFY(!luaScratch->document()->isModified());
+    QVERIFY(!luaScratch->isModified());
     {
       QFile f(savedLuaPath);
       QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));

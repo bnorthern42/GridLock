@@ -158,7 +158,7 @@ void EditorTabManager::syncPrimaryOpenFilesMap() {
 
 void EditorTabManager::updateTabTitleForView(SourceCodeView* view) {
     if (!view) return;
-    const bool modified = view->document() && view->document()->isModified();
+    const bool modified = view->isModified();
     const QString base = tabBaseTitleForWidget(view);
     const QString label = modified ? (QStringLiteral("● ") + base) : base;
     for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
@@ -294,7 +294,7 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
     const QList<SourceCodeView*> existingViews = viewsForFile(absolutePath);
     if (!existingViews.isEmpty() && existingViews.first()) {
         code = existingViews.first()->toPlainText();
-        seedModified = existingViews.first()->document() && existingViews.first()->document()->isModified();
+        seedModified = existingViews.first()->isModified();
         hasInvalidUtf8 = existingViews.first()->property("hasInvalidUtf8").toBool();
         hasUtf8Bom = existingViews.first()->property("hasUtf8Bom").toBool();
     } else {
@@ -324,7 +324,7 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
     view->setCurrentFile(absolutePath);
     view->setSourceCode(code);
     view->setActiveFocusRank(m_activeFocusRank);
-    if (view->document()) view->document()->setModified(seedModified);
+    view->setModified(seedModified);
     if (!existingViews.isEmpty() && existingViews.first()) {
         view->setBreakpoints(existingViews.first()->breakpoints());
         view->syncBreakpointMetadata(existingViews.first()->breakpointVisualInfoMap());
@@ -548,8 +548,8 @@ void EditorTabManager::clearAllTabs() {
         closePaneTabUnchecked(m_primaryTabWidget, 0);
     }
     while (m_secondaryTabWidget && m_secondaryTabWidget->count() > 0) {
-        if (auto* sv = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(0)); sv && sv->document()) {
-            sv->document()->setModified(false);
+        if (auto* sv = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(0))) {
+            sv->setModified(false);
         }
         closePaneTabUnchecked(m_secondaryTabWidget, 0);
     }
@@ -561,7 +561,7 @@ void EditorTabManager::clearAllTabs() {
 bool EditorTabManager::isPaneTabModified(const QTabWidget* tabWidget, int index) const {
     if (!tabWidget || index < 0 || index >= tabWidget->count()) return false;
     auto* view = qobject_cast<SourceCodeView*>(tabWidget->widget(index));
-    return view && view->document() && view->document()->isModified();
+    return view && view->isModified();
 }
 
 bool EditorTabManager::isTabModified(int index) const {
@@ -665,17 +665,12 @@ SourceCodeView* EditorTabManager::navigateToLocation(const QString& filePath, in
     SourceCodeView* view = (m_splitActive && m_focusedPane == SplitPane::Secondary)
                                ? openFileInSplit(filePath, m_splitOrientation)
                                : openFile(filePath);
-    if (!view || !view->document()) return nullptr;
+    if (!view) return nullptr;
 
-    const QTextBlock block = view->document()->findBlockByNumber(std::max(0, oneBasedLine - 1));
-    if (block.isValid()) {
-        QTextCursor cursor(block);
-        const int clampedCol = std::clamp(zeroBasedColumn, 0, static_cast<int>(block.text().size()));
-        cursor.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, clampedCol);
-        view->setTextCursor(cursor);
-        view->ensureCursorVisible();
-        view->highlightCurrentLine(std::max(1, oneBasedLine));
-    }
+    const int targetLine = std::clamp(oneBasedLine, 1, std::max(1, view->blockCount()));
+    view->setCursorPosition(targetLine, std::max(0, zeroBasedColumn));
+    view->ensureCursorVisible();
+    view->highlightCurrentLine(targetLine);
     view->setFocus();
     emit definitionJumpRequested(view->currentFile(), std::max(1, oneBasedLine), std::max(0, zeroBasedColumn));
     return view;
