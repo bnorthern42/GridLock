@@ -24,6 +24,7 @@
 #include "../core/managers/ThemeManager.hpp"
 #include "../core/utils/BufferRecoveryJournal.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
+#include "../core/utils/SourcePathMapper.hpp"
 #include "views/editor/EditorBreadcrumbBar.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
@@ -199,9 +200,10 @@ void EditorTabManager::collapseSecondaryPaneIfEmpty() {
 
 SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::Orientation orientation) {
     if (!m_splitter || !m_secondaryTabWidget || filePath.trimmed().isEmpty()) return nullptr;
-    QString resolvedPath = filePath;
-    if (!QFileInfo::exists(resolvedPath) && QFileInfo::exists(QStringLiteral("../") + filePath)) {
-        resolvedPath = QStringLiteral("../") + filePath;
+    QString resolvedPath = core::utils::SourcePathMapper::remapPath(
+        filePath, core::ConfigManager::instance().sourceSubstitutions());
+    if (!QFileInfo::exists(resolvedPath) && QFileInfo::exists(QStringLiteral("../") + resolvedPath)) {
+        resolvedPath = QStringLiteral("../") + resolvedPath;
     }
     const QFileInfo resolvedInfo(resolvedPath);
     const QString absolutePath = resolveCanonicalOrAbsolutePath(resolvedPath);

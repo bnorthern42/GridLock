@@ -23,6 +23,7 @@
 #include "../core/lsp/ClangdLspClient.hpp"
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
+#include "../core/utils/SourcePathMapper.hpp"
 #include "views/editor/CsvTablePreviewWidget.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
@@ -232,9 +233,10 @@ bool EditorTabManager::eventFilter(QObject* watched, QEvent* event) {
 }
 
 SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
-    QString resolvedPath = filePath;
-    if (!QFileInfo::exists(resolvedPath) && QFileInfo::exists(QStringLiteral("../") + filePath)) {
-        resolvedPath = QStringLiteral("../") + filePath;
+    QString resolvedPath = core::utils::SourcePathMapper::remapPath(
+        filePath, core::ConfigManager::instance().sourceSubstitutions());
+    if (!QFileInfo::exists(resolvedPath) && QFileInfo::exists(QStringLiteral("../") + resolvedPath)) {
+        resolvedPath = QStringLiteral("../") + resolvedPath;
     }
     const QFileInfo resolvedInfo(resolvedPath);
     const QString absolutePath = resolveCanonicalOrAbsolutePath(resolvedPath);

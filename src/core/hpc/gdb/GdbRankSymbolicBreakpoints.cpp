@@ -6,6 +6,7 @@
 #include "GdbRankCoordinator.hpp"
 #include "../../managers/BreakpointManager.hpp"
 #include "../../managers/ConfigManager.hpp"
+#include "../../utils/SourcePathMapper.hpp"
 
 #include <algorithm>
 
@@ -179,6 +180,18 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
   } else {
     rp->state.pendingBreakpoints = count;
     rp->state.currentState = "sync_flushing";
+  }
+}
+
+void GdbRankCoordinator::syncSourceSubstitutionsToAllRanks() {
+  const QStringList cmds = core::utils::SourcePathMapper::buildGdbSubstitutePathCommands(
+      core::ConfigManager::instance().sourceSubstitutions());
+  if (cmds.isEmpty()) return;
+  for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
+    if (!m_processes[static_cast<size_t>(i)]) continue;
+    for (const QString& cmd : cmds) {
+      queueOrWriteCmd(i, cmd);
+    }
   }
 }
 

@@ -9,12 +9,16 @@
 
 #include "ConfigManager.hpp"
 #include "ConfigTomlState.hpp"
+#include "../utils/SourcePathMapper.hpp"
 
 #include <memory>
+#include <sstream>
 #include <string>
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -88,6 +92,7 @@ DebuggerSettings ConfigManager::debuggerSettings() const {
   if (ds.defaultRanks < 1) {
     ds.defaultRanks = 1;
   }
+  ds.sourceSubstitutions = sourceSubstitutions();
   return ds;
 }
 
@@ -102,6 +107,105 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
   s.setValue("debugger/load_user_gdbinit", ds.loadUserGdbInit);
   s.setValue("debugger/mpi_launcher_family",
              ds.mpiLauncherFamily.trimmed().isEmpty() ? QStringLiteral("auto") : ds.mpiLauncherFamily.trimmed().toLower());
+  s.sync();
+  saveSourceSubstitutions(ds.sourceSubstitutions);
+}
+
+std::vector<std::pair<QString, QString>> ConfigManager::sourceSubstitutions() const {
+  std::vector<std::pair<QString, QString>> out;
+  if (!m_workspacePath.isEmpty()) {
+    const QString workspaceFile = QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    if (QFileInfo::exists(workspaceFile)) {
+      try {
+        const toml::table tbl = toml::parse_file(workspaceFile.toStdString());
+        if (const auto* dbgTbl = tbl["debugger"].as_table()) {
+          if (const auto* mapTbl = dbgTbl->get("source_map") ? dbgTbl->get("source_map")->as_table() : nullptr) {
+            for (const auto& [k, v] : *mapTbl) {
+              if (!v.is_string()) continue;
+              const QString from = utils::SourcePathMapper::normalizePrefix(QString::fromStdString(std::string(k.str())));
+              const QString to = utils::SourcePathMapper::normalizePrefix(QString::fromStdString(std::string(v.as_string()->get())));
+              if (!from.isEmpty() && !to.isEmpty()) {
+                out.emplace_back(from, to);
+              }
+            }
+            return out;
+          }
+        }
+      } catch (...) {
+      }
+    }
+  }
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  const int n = s.beginReadArray(QStringLiteral("debugger/source_map"));
+  for (int i = 0; i < n; ++i) {
+    s.setArrayIndex(i);
+    const QString from = utils::SourcePathMapper::normalizePrefix(s.value(QStringLiteral("from")).toString());
+    const QString to = utils::SourcePathMapper::normalizePrefix(s.value(QStringLiteral("to")).toString());
+    if (!from.isEmpty() && !to.isEmpty()) {
+      out.emplace_back(from, to);
+    }
+  }
+  s.endArray();
+  return out;
+}
+
+void ConfigManager::saveSourceSubstitutions(const std::vector<std::pair<QString, QString>>& rules) {
+  std::vector<std::pair<QString, QString>> cleaned;
+  cleaned.reserve(rules.size());
+  for (const auto& [rawFrom, rawTo] : rules) {
+    const QString from = utils::SourcePathMapper::normalizePrefix(rawFrom);
+    const QString to = utils::SourcePathMapper::normalizePrefix(rawTo);
+    if (!from.isEmpty() && !to.isEmpty()) {
+      cleaned.emplace_back(from, to);
+    }
+  }
+
+  if (!m_workspacePath.isEmpty()) {
+    QDir dir(m_workspacePath);
+    QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
+    const QString workspaceFile = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
+
+    toml::table tbl;
+    if (QFileInfo::exists(workspaceFile)) {
+      try {
+        tbl = toml::parse_file(workspaceFile.toStdString());
+      } catch (...) {
+        tbl = toml::table();
+      }
+    }
+
+    toml::table dbgTbl;
+    if (const auto* existingDbg = tbl["debugger"].as_table()) {
+      dbgTbl = *existingDbg;
+    }
+    toml::table mapTbl;
+    for (const auto& [from, to] : cleaned) {
+      mapTbl.insert_or_assign(from.toStdString(), to.toStdString());
+    }
+    dbgTbl.insert_or_assign("source_map", std::move(mapTbl));
+    tbl.insert_or_assign("debugger", std::move(dbgTbl));
+
+    std::ostringstream oss;
+    oss << tbl << "\n";
+    const QByteArray payload = QByteArray::fromStdString(oss.str());
+    QSaveFile sf(workspaceFile);
+    if (sf.open(QIODevice::WriteOnly | QIODevice::Text) &&
+        sf.write(payload) == payload.size()) {
+      (void)sf.commit();
+    }
+    return;
+  }
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.remove(QStringLiteral("debugger/source_map"));
+  s.beginWriteArray(QStringLiteral("debugger/source_map"));
+  for (int i = 0; i < static_cast<int>(cleaned.size()); ++i) {
+    s.setArrayIndex(i);
+    s.setValue(QStringLiteral("from"), cleaned[static_cast<size_t>(i)].first);
+    s.setValue(QStringLiteral("to"), cleaned[static_cast<size_t>(i)].second);
+  }
+  s.endArray();
   s.sync();
 }
 

@@ -5,6 +5,7 @@
 
 #include "GdbRankCoordinator.hpp"
 #include "../../managers/BreakpointManager.hpp"
+#include "../../utils/SourcePathMapper.hpp"
 #include "MpiLauncherCommandBuilder.hpp"
 #include "../system/HpcIpcCleaner.hpp"
 
@@ -561,6 +562,10 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     if (!workDir.isEmpty() && QFileInfo(workDir).isDir()) {
       QString escWd = workDir; escWd.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
       writeCmd(id, QStringLiteral("-environment-cd \"%1\"\n").arg(escWd));
+    }
+    for (const QString& subCmd : core::utils::SourcePathMapper::buildGdbSubstitutePathCommands(
+             core::ConfigManager::instance().sourceSubstitutions())) {
+      writeCmd(id, subCmd);
     }
     if (!execArgs.isEmpty() && !execArgs.contains(QLatin1Char('\n')) &&
         !execArgs.contains(QLatin1Char('\r')) && !execArgs.contains(QChar('\0'))) {

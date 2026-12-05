@@ -316,7 +316,8 @@ void PreferencesDialog::apply() {
     gridlock::core::DebuggerSettings ds{m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
                                         m_debuggerPage->mpiArgs(), m_debuggerPage->defaultRanks(),
                                         m_debuggerPage->trapFpe(), m_debuggerPage->loadUserGdbInit(),
-                                        m_debuggerPage->mpiLauncherFamily()};
+                                        m_debuggerPage->mpiLauncherFamily(),
+                                        m_debuggerPage->sourceSubstitutions()};
     cfg.saveDebuggerSettings(ds);
     auto ps = cfg.loadProjectSettings();
     ps.customGdbPath = m_debuggerPage->gdbPath().toStdString();

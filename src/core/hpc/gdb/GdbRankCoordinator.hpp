@@ -134,6 +134,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void terminateAllSessions();
   void requestDisassemblyFallback(int rankId);
   void flushCachedBreakpoints(int rankId);
+  void syncSourceSubstitutionsToAllRanks();
   void writeCmd(int rankId, const QString& cmd);
   void processGdbOutput(int rankId, const QString& output);
   void initializeMockSession(int rankCount, bool simulateInitialSync = false);

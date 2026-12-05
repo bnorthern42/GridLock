@@ -10,7 +10,10 @@
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QString>
+#include <QTableWidget>
 #include <QWidget>
+#include <utility>
+#include <vector>
 
 namespace gridlock::ui {
 
@@ -33,6 +36,7 @@ public:
     int defaultRanks() const;
     bool trapFpe() const;
     bool loadUserGdbInit() const;
+    std::vector<std::pair<QString, QString>> sourceSubstitutions() const;
 
     void loadFromSettings();
 
@@ -46,6 +50,7 @@ private:
     QSpinBox* m_rankBox = nullptr;
     QCheckBox* m_trapFpeCheck = nullptr;
     QCheckBox* m_loadUserGdbInitCheck = nullptr;
+    QTableWidget* m_sourceMapTable = nullptr;
 };
 
 }  // namespace gridlock::ui

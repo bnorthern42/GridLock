@@ -43,6 +43,7 @@ struct DebuggerSettings {
   bool trapFpe = false;                     ///< Whether to trap floating-point exceptions in GDB.
   bool loadUserGdbInit = false;             ///< Opt-in flag to omit `--nx` and load user `~/.gdbinit` / Python pretty-printers.
   QString mpiLauncherFamily = "auto";       ///< MPI launcher dialect (`auto`, `openmpi`, `mpich`, `custom`).
+  std::vector<std::pair<QString, QString>> sourceSubstitutions;  ///< DWARF build-prefix -> local directory remapping rules.
 };
 
 /**
@@ -218,6 +219,10 @@ class ConfigManager {
   QString mpiArgs() const;
   /** @brief Convenience accessor returning whether user `~/.gdbinit` / Python pretty-printer loading is opted in (default: false). */
   bool loadUserGdbInit() const { return debuggerSettings().loadUserGdbInit; }
+  /** @brief Reads `[debugger.source_map]` DWARF source-path remapping rules from `.gridlock/workspace.toml` (or QSettings fallback). */
+  std::vector<std::pair<QString, QString>> sourceSubstitutions() const;
+  /** @brief Persists `[debugger.source_map]` DWARF source-path remapping rules to `.gridlock/workspace.toml` (or QSettings fallback). */
+  void saveSourceSubstitutions(const std::vector<std::pair<QString, QString>>& rules);
   /** @brief Returns whether active rank focus automatically switches to the next stopped rank when the focused rank is running/finalizing/exited (default: true). */
   bool autoFocusStoppedRank() const;
   /** @brief Persists `[debugger] auto_focus_stopped_rank` into `config.toml`. */

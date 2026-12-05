@@ -217,6 +217,7 @@ core_src_files = [
   'src/core/hpc/dwarf/LibdwDwarfReader.cpp',
   'src/core/utils/SearchEverywhereEngine.cpp',
   'src/core/utils/SourceCodeFoldEngine.cpp',
+  'src/core/utils/SourcePathMapper.cpp',
   'src/core/utils/WorkspaceGitBranchProbe.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
@@ -925,6 +926,14 @@ gridlock_sysv_abi_tests = executable('gridlock_sysv_abi_tests',
   build_by_default : false,
 )
 test('sysv_abi_tests', gridlock_sysv_abi_tests, env : ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_source_path_mapper_tests = executable('gridlock_source_path_mapper_tests',
+  ['tests/core/test_source_path_mapper.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_source_path_mapper.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('source_path_mapper_tests', gridlock_source_path_mapper_tests, env : ['QT_QPA_PLATFORM=offscreen'])
 
 if have_plugin_playground
   gridlock_plugin_playground_tests = executable('gridlock_plugin_playground_tests',

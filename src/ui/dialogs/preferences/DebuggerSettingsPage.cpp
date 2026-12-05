@@ -7,8 +7,14 @@
 #include "PreferencesFormHelpers.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 
+#include <QAbstractItemView>
 #include <QComboBox>
+#include <QFileDialog>
 #include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QPushButton>
+#include <QVBoxLayout>
 
 namespace gridlock::ui {
 
@@ -130,6 +136,71 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
         tr("When unchecked, Disassembly displays pure assembly in CODE and MPI perspectives."));
     form->addRow(QString(), showDecompCheck);
 
+    // DWARF source-path remapping table (From Prefix -> Local Directory).
+    auto* mapContainer = new QWidget(this);
+    auto* mapLayout = new QVBoxLayout(mapContainer);
+    mapLayout->setContentsMargins(0, 0, 0, 0);
+    mapLayout->setSpacing(6);
+
+    m_sourceMapTable = new QTableWidget(0, 2, mapContainer);
+    m_sourceMapTable->setObjectName(QStringLiteral("sourcePathMapTable"));
+    m_sourceMapTable->setHorizontalHeaderLabels({tr("From Prefix (DWARF)"), tr("Local Directory")});
+    m_sourceMapTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_sourceMapTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_sourceMapTable->verticalHeader()->setVisible(false);
+    m_sourceMapTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_sourceMapTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_sourceMapTable->setMinimumHeight(110);
+    m_sourceMapTable->setMaximumHeight(160);
+    m_sourceMapTable->setToolTip(
+        tr("Translate build-time DWARF paths (e.g. /tmp/spack-stage/mfem-4.9) to local source trees.\n"
+           "Applied in the editor and synced to all MPI ranks via GDB set substitute-path."));
+    mapLayout->addWidget(m_sourceMapTable);
+
+    auto* mapBtnRow = new QHBoxLayout();
+    mapBtnRow->setContentsMargins(0, 0, 0, 0);
+    mapBtnRow->setSpacing(6);
+    auto* addBtn = new QPushButton(tr("Add"), mapContainer);
+    addBtn->setObjectName(QStringLiteral("addSourceMapBtn"));
+    auto* removeBtn = new QPushButton(tr("Remove"), mapContainer);
+    removeBtn->setObjectName(QStringLiteral("removeSourceMapBtn"));
+    auto* browseBtn = new QPushButton(tr("Browse..."), mapContainer);
+    browseBtn->setObjectName(QStringLiteral("browseSourceMapBtn"));
+    mapBtnRow->addWidget(addBtn);
+    mapBtnRow->addWidget(removeBtn);
+    mapBtnRow->addWidget(browseBtn);
+    mapBtnRow->addStretch();
+    mapLayout->addLayout(mapBtnRow);
+    form->addRow(tr("Source Path Mappings:"), mapContainer);
+
+    connect(addBtn, &QPushButton::clicked, this, [this]() {
+        const int row = m_sourceMapTable->rowCount();
+        m_sourceMapTable->insertRow(row);
+        m_sourceMapTable->setItem(row, 0, new QTableWidgetItem());
+        m_sourceMapTable->setItem(row, 1, new QTableWidgetItem());
+        m_sourceMapTable->setCurrentCell(row, 0);
+        m_sourceMapTable->editItem(m_sourceMapTable->item(row, 0));
+    });
+    connect(removeBtn, &QPushButton::clicked, this, [this]() {
+        const int row = m_sourceMapTable->currentRow();
+        if (row >= 0) m_sourceMapTable->removeRow(row);
+    });
+    connect(browseBtn, &QPushButton::clicked, this, [this]() {
+        int row = m_sourceMapTable->currentRow();
+        if (row < 0) {
+            row = m_sourceMapTable->rowCount();
+            m_sourceMapTable->insertRow(row);
+            m_sourceMapTable->setItem(row, 0, new QTableWidgetItem());
+            m_sourceMapTable->setItem(row, 1, new QTableWidgetItem());
+        }
+        const QString initial = m_sourceMapTable->item(row, 1) ? m_sourceMapTable->item(row, 1)->text().trimmed() : QString();
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("Select Local Source Directory"), initial);
+        if (!dir.isEmpty()) {
+            if (!m_sourceMapTable->item(row, 1)) m_sourceMapTable->setItem(row, 1, new QTableWidgetItem());
+            m_sourceMapTable->item(row, 1)->setText(dir);
+        }
+    });
+
     addFormNote(this, form,
                 tr("GDB must support the MI2 protocol "
                    "(<code>--interpreter=mi2</code>).<br>Changes take effect on "
@@ -149,6 +220,19 @@ QString DebuggerSettingsPage::mpiArgs() const { return m_mpiArgsEdit->text(); }
 int DebuggerSettingsPage::defaultRanks() const { return m_rankBox->value(); }
 bool DebuggerSettingsPage::trapFpe() const { return m_trapFpeCheck->isChecked(); }
 bool DebuggerSettingsPage::loadUserGdbInit() const { return m_loadUserGdbInitCheck && m_loadUserGdbInitCheck->isChecked(); }
+
+std::vector<std::pair<QString, QString>> DebuggerSettingsPage::sourceSubstitutions() const {
+    std::vector<std::pair<QString, QString>> rules;
+    if (!m_sourceMapTable) return rules;
+    for (int row = 0; row < m_sourceMapTable->rowCount(); ++row) {
+        const QString from = m_sourceMapTable->item(row, 0) ? m_sourceMapTable->item(row, 0)->text().trimmed() : QString();
+        const QString to = m_sourceMapTable->item(row, 1) ? m_sourceMapTable->item(row, 1)->text().trimmed() : QString();
+        if (!from.isEmpty() && !to.isEmpty()) {
+            rules.emplace_back(from, to);
+        }
+    }
+    return rules;
+}
 
 /**
  * @brief Restores debugger settings from global ConfigManager singleton.
@@ -186,6 +270,15 @@ void DebuggerSettingsPage::loadFromSettings() {
     m_rankBox->setValue(ds.defaultRanks);
     m_trapFpeCheck->setChecked(ds.trapFpe);
     if (m_loadUserGdbInitCheck) m_loadUserGdbInitCheck->setChecked(ds.loadUserGdbInit);
+    if (m_sourceMapTable) {
+        m_sourceMapTable->setRowCount(0);
+        for (const auto& [from, to] : ds.sourceSubstitutions) {
+            const int row = m_sourceMapTable->rowCount();
+            m_sourceMapTable->insertRow(row);
+            m_sourceMapTable->setItem(row, 0, new QTableWidgetItem(from));
+            m_sourceMapTable->setItem(row, 1, new QTableWidgetItem(to));
+        }
+    }
 }
 
 }  // namespace gridlock::ui
