@@ -201,7 +201,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     }
   };
   for (QAction* a : {m_targetSelectorAct, m_launchConfigSelectorAct, m_launchOptionsAct, m_rankCountAct,
-                     m_buildSplitAct, m_stepOverTbAct, m_stepIntoTbAct, m_stepOutTbAct, m_executionScopeAction,
+                     m_buildSplitAct, m_stepOverTbAct, m_stepIntoTbAct, m_stepOutTbAct, m_asmStepBadgeAct, m_executionScopeAction,
                      m_pauseTbAct, m_pauseAllTbAct, m_stopTbAct, m_recordHistoryAct, m_stepBackTbAct,
                      m_revContinueTbAct, m_navBackTbAct, m_navForwardTbAct, m_searchEverywhereAct, m_seekBarTbAct}) {
     hideWa(a);
@@ -239,7 +239,10 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   });
   regSingle(QStringLiteral("step_over"), [&](QToolBar*) { showAndAddWa(m_stepOverTbAct); });
   regSingle(QStringLiteral("step_into"), [&](QToolBar*) { showAndAddWa(m_stepIntoTbAct); });
-  regSingle(QStringLiteral("step_out"), [&](QToolBar*) { showAndAddWa(m_stepOutTbAct); });
+  regSingle(QStringLiteral("step_out"), [&](QToolBar* tb) {
+    showAndAddWa(m_stepOutTbAct);
+    if (m_asmStepBadgeAct) tb->addAction(m_asmStepBadgeAct);
+  });
   regSingle(QStringLiteral("pause"), [&](QToolBar* tb) {
     showAndAddWa(m_pauseTbAct);
     if (m_pauseAllTbAct) tb->addAction(m_pauseAllTbAct);

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "../../RankState.hpp"
+#include "../../core/hpc/DebugStepModeController.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
@@ -187,6 +188,10 @@ public:
     bool reverseContinueWorkflow();
     /** @brief Steps over a single machine instruction on the active MPI rank (`nexti`). */
     bool nextInstructionWorkflow();
+    /** @brief Returns true when Auto-Assembly Step Mode is active due to a sourceless frame. */
+    bool isAssemblyStepMode() const noexcept { return m_stepModeController.isAssemblyStepMode(); }
+    /** @brief Updates the subtle `[ASM STEP]` toolbar badge and step tooltips for the current step mode. */
+    void syncAssemblyStepModeBadge();
     /** @brief Executes until `filePath:lineOneBased` (or active cursor/instruction) is reached (`Ctrl+F10`). */
     bool runToCursorWorkflow(const QString& filePath = QString(), int lineOneBased = -1);
     /** @brief Executes until machine instruction @p address is reached (`-exec-until *0x...`). */
@@ -620,6 +625,8 @@ private:
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
     QPointer<QProcess> m_nonDebugRunProcess;
     QAction* m_buildSplitAct = nullptr; QAction* m_stepOverTbAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_stepOutTbAct = nullptr;
+    QLabel* m_asmStepBadge = nullptr; QAction* m_asmStepBadgeAct = nullptr;
+    gridlock::core::DebugStepModeController m_stepModeController;
     QAction* m_pauseTbAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_stopTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
     QAction* m_stepBackTbAct = nullptr; QAction* m_revContinueTbAct = nullptr;
     QAction* m_navBackTbAct = nullptr; QAction* m_navForwardTbAct = nullptr;

@@ -387,8 +387,10 @@ static void testMultiRankScopePauseAllAndRackFilter() {
     QVERIFY(inDbg);
     gridlock::GdbRankCoordinator coord1; coord1.initializeMockSession(1); mw.setCoordinator(&coord1); QApplication::processEvents();
     QVERIFY2(!sc->isVisible(), "Scope pill must stay hidden when active ranks == 1");
+    QTemporaryDir mockSrcDir; QVERIFY(mockSrcDir.isValid()); const QString mockSolverPath = mockSrcDir.filePath(QStringLiteral("solver.cpp"));
+    { QFile sf(mockSolverPath); QVERIFY(sf.open(QIODevice::WriteOnly)); sf.write("int solve() { return 0; }\n"); }
     gridlock::GdbRankCoordinator coord; coord.initializeMockSession(3);
-    auto stopAll3 = [&]() { for (int r = 0; r < 3; ++r) coord.processGdbOutput(r, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401120\",func=\"solve\",fullname=\"/tmp/solver.cpp\",line=\"4\",args=[]}\n")); };
+    auto stopAll3 = [&]() { for (int r = 0; r < 3; ++r) coord.processGdbOutput(r, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401120\",func=\"solve\",fullname=\"%1\",line=\"4\",args=[]}\n").arg(mockSolverPath)); };
     stopAll3(); mw.setCoordinator(&coord); mw.onRankSelected(1); QApplication::processEvents();
     QVERIFY2(sc->isVisible() && mw.findChild<QToolButton*>(QStringLiteral("toolbarPauseAllRanksBtn"))->isVisible(), "Scope pill and Pause All button must be visible when active ranks > 1");
     QMap<int, QStringList> sent; QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& c) { sent[r].append(c.trimmed()); });

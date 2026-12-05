@@ -413,6 +413,12 @@ void MainWindow::setupToolbar() {
 
   m_stepOutAction = makeDbgAct(tr("Step Out"), QStringLiteral("debug.step_out"), tr("Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11), &MainWindow::stepOutWorkflow, false);
   m_stepOutTbAct = wrapIconToolBtn(m_stepOutAction, QStringLiteral("toolbarStepOutBtn"), QStringLiteral("actionToolbarStepOut"));
+  m_asmStepBadge = new QLabel(tr("[ASM STEP]"), toolbar);
+  m_asmStepBadge->setObjectName(QStringLiteral("toolbarAsmStepBadge"));
+  m_asmStepBadge->setStyleSheet(QStringLiteral("QLabel#toolbarAsmStepBadge { font-family: monospace; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 3px; border: 1px solid palette(mid); color: palette(highlight); }"));
+  m_asmStepBadge->setToolTip(tr("Auto-Assembly Step Mode: sourceless frame detected. F11 routes to stepi (-exec-step-instruction) and F10 routes to nexti (-exec-next-instruction)."));
+  m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
+  m_asmStepBadgeAct->setVisible(false);
   m_pauseAction = makeDbgAct(tr("Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow, false);
   m_pauseTbAct = wrapIconToolBtn(m_pauseAction, QStringLiteral("toolbarPauseBtn"), QStringLiteral("actionToolbarPauseRank"));
 
@@ -537,11 +543,34 @@ void MainWindow::updateDebugToolbarState() {
     if (auto* rcBtn = findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"))) { rcBtn->setVisible(recOn); rcBtn->setEnabled(recOn); rcBtn->setToolTip(tr("Reverse Continue - run backward to previous breakpoint (-exec-continue --reverse)")); }
   }
   refreshToolbarIcons();
+  if (!active) m_stepModeController.reset();
+  syncAssemblyStepModeBadge();
   syncMainToolbarButtonMetrics(findChild<QToolBar*>(QStringLiteral("MainToolbar")));
   if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(m_elfInspector.get(), active);
 }
 
 /** @brief Checks whether the toolbar Run Target button is currently latched in Running state. */
 bool MainWindow::isRunButtonLatched() const { return m_debugSessionActive && m_runAction && m_runAction->property("gl_latched").toBool(); }
+
+void MainWindow::syncAssemblyStepModeBadge() {
+  const bool asmOn = m_debugSessionActive && m_stepModeController.isAssemblyStepMode();
+  if (m_asmStepBadgeAct) m_asmStepBadgeAct->setVisible(asmOn);
+  if (m_asmStepBadge) m_asmStepBadge->setVisible(asmOn);
+  if (asmOn) {
+    if (m_stepIntoAction) {
+      m_stepIntoAction->setToolTip(tr("Step Instruction [ASM STEP] (F11) - sourceless frame (-exec-step-instruction)"));
+    }
+    if (m_stepOverAction) {
+      m_stepOverAction->setToolTip(tr("Next Instruction [ASM STEP] (F10) - sourceless frame (-exec-next-instruction)"));
+    }
+  } else if (m_debugSessionActive) {
+    if (m_stepIntoAction) {
+      m_stepIntoAction->setToolTip(tr("Step Into (F11) - step into called function (click arrow for stepi / nexti)"));
+    }
+    if (m_stepOverAction) {
+      m_stepOverAction->setToolTip(tr("Step Over (F10) - execute current source line without entering callees"));
+    }
+  }
+}
 
 }  // namespace gridlock::ui

@@ -272,6 +272,7 @@ hpc_src_files = [
   'src/core/hpc/analysis/ParallelStackTrie.cpp',
   'src/core/hpc/analysis/ProcSmapsCollector.cpp',
   'src/core/hpc/analysis/SysVAmd64AbiDecoder.cpp',
+  'src/core/hpc/DebugStepModeController.cpp',
   'src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp',
   'src/core/hpc/openmp/OmpdInspector.cpp',
   'src/core/hpc/system/ProcessScanner.cpp',
@@ -934,6 +935,14 @@ gridlock_source_path_mapper_tests = executable('gridlock_source_path_mapper_test
   build_by_default : false,
 )
 test('source_path_mapper_tests', gridlock_source_path_mapper_tests, env : ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_debug_step_mode_tests = executable('gridlock_debug_step_mode_tests',
+  ['tests/core/test_debug_step_mode_controller.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_debug_step_mode_controller.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('debug_step_mode_tests', gridlock_debug_step_mode_tests, env : ['QT_QPA_PLATFORM=offscreen'])
 
 if have_plugin_playground
   gridlock_plugin_playground_tests = executable('gridlock_plugin_playground_tests',
