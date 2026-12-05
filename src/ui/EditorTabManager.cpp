@@ -16,8 +16,6 @@
 #include <QGuiApplication>
 #include <QSet>
 #include <QTabBar>
-#include <QTextBlock>
-#include <QTextCursor>
 #include <QVBoxLayout>
 
 #include "../core/lsp/ClangdLspClient.hpp"

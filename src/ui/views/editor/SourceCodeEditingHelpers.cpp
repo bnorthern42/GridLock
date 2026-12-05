@@ -12,7 +12,6 @@
 #include <QColor>
 #include <QKeyEvent>
 #include <QRegularExpression>
-#include <QTextCursor>
 
 namespace gridlock::ui {
 namespace {

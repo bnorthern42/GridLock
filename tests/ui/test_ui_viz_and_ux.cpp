@@ -600,9 +600,9 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     QVERIFY(csvTabs.openFile(bigCsv) == nullptr); QApplication::processEvents(); const qint64 csvMs = csvTimer.elapsed(); QVERIFY2(csvMs < 1000, qPrintable(QStringLiteral("Opening 5 MB CSV took %1 ms").arg(csvMs)));
     auto* csvPreview = qobject_cast<gridlock::ui::CsvTablePreviewWidget*>(csvTabs.currentWidget()); QVERIFY(csvPreview && csvPreview->rowCount() == 100000 && csvPreview->columnCount() == 5);
     auto* csvModel = csvPreview->model(); QVERIFY(csvModel->headerData(0, Qt::Horizontal).toString() == QStringLiteral("rank") && csvModel->headerData(4, Qt::Horizontal).toString() == QStringLiteral("tag") && csvModel->data(csvModel->index(0, 0)).toString() == QStringLiteral("0") && csvModel->data(csvModel->index(0, 4)).toString() == QStringLiteral("halo,cell_partition_0") && csvModel->data(csvModel->index(99999, 0)).toString() == QStringLiteral("99999"));
-    csvPreview->rawTextButton()->click(); QApplication::processEvents(); auto* rawView = qobject_cast<gridlock::ui::SourceCodeView*>(csvTabs.currentWidget()); QVERIFY(rawView && rawView->isLargeFileMode() && rawView->lineWrapMode() == QPlainTextEdit::NoWrap && rawView->toPlainText().contains(QStringLiteral("Truncated at")));
+    csvPreview->rawTextButton()->click(); QApplication::processEvents(); auto* rawView = qobject_cast<gridlock::ui::SourceCodeView*>(csvTabs.currentWidget()); QVERIFY(rawView && rawView->isLargeFileMode() && rawView->lineWrapMode() == gridlock::ui::SourceCodeView::NoWrap && rawView->toPlainText().contains(QStringLiteral("Truncated at")));
     const QString bigLog = tmpDir.filePath(QStringLiteral("solver_600kb.log")); { QFile lf(bigLog); QVERIFY(lf.open(QIODevice::WriteOnly)); lf.write(QByteArray(600 * 1024, 'A')); }
-    auto* logView = csvTabs.openFile(bigLog); QVERIFY(logView && logView->isLargeFileMode() && logView->lineWrapMode() == QPlainTextEdit::NoWrap); csvTabs.close();
+    auto* logView = csvTabs.openFile(bigLog); QVERIFY(logView && logView->isLargeFileMode() && logView->lineWrapMode() == gridlock::ui::SourceCodeView::NoWrap); csvTabs.close();
 }
 void TestMainWindowUI::testFortranFrameDetectionAndColumnMajorPlotter() {
     using gridlock::SourceLanguage;

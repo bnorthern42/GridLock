@@ -11,7 +11,6 @@
 #include <QMap>
 #include <QMargins>
 #include <QPair>
-#include <QPlainTextEdit>
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
@@ -128,8 +127,10 @@ public:
     [[nodiscard]] QMargins viewportMargins() const noexcept;
     [[nodiscard]] QMargins getViewportMargins() const noexcept { return viewportMargins(); }
 
-    [[nodiscard]] QPlainTextEdit::LineWrapMode lineWrapMode() const noexcept { return m_lineWrapMode; }
-    void setLineWrapMode(QPlainTextEdit::LineWrapMode mode);
+    enum LineWrapMode { NoWrap = 0, WidgetWidth = 1 };
+
+    [[nodiscard]] LineWrapMode lineWrapMode() const noexcept { return m_lineWrapMode; }
+    void setLineWrapMode(LineWrapMode mode);
     [[nodiscard]] QTextOption::WrapMode wordWrapMode() const noexcept { return m_wordWrapMode; }
     void setWordWrapMode(QTextOption::WrapMode mode) noexcept { m_wordWrapMode = mode; }
 
@@ -409,7 +410,7 @@ private:
     std::vector<editor::RankLocation> m_cachedRankLocations;
     QVector<SourceOverlaySpan> m_overlaySpans;
     QVector<QPair<int, int>> m_hiddenFoldSpans;
-    QPlainTextEdit::LineWrapMode m_lineWrapMode = QPlainTextEdit::NoWrap;
+    LineWrapMode m_lineWrapMode = NoWrap;
     QTextOption::WrapMode m_wordWrapMode = QTextOption::NoWrap;
     LanguageMode m_languageMode = LanguageMode::Cpp;
     bool m_rainbowBracketsEnabled = true;

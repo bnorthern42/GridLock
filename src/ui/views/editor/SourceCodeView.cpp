@@ -277,7 +277,7 @@ QWidget* SourceCodeView::viewport() const noexcept { return m_editorViewport ? m
 QScrollBar* SourceCodeView::verticalScrollBar() const noexcept { return m_editorViewport ? m_editorViewport->verticalScrollBar() : nullptr; }
 QScrollBar* SourceCodeView::horizontalScrollBar() const noexcept { return m_editorViewport ? m_editorViewport->horizontalScrollBar() : nullptr; }
 QMargins SourceCodeView::viewportMargins() const noexcept { return QMargins(lineNumberAreaWidth(), 0, 0, 0); }
-void SourceCodeView::setLineWrapMode(QPlainTextEdit::LineWrapMode mode) { m_lineWrapMode = m_largeFileMode ? QPlainTextEdit::NoWrap : mode; }
+void SourceCodeView::setLineWrapMode(LineWrapMode mode) { m_lineWrapMode = m_largeFileMode ? NoWrap : mode; }
 
 void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
     for (auto& bp : m_anchoredBreakpoints) {
@@ -377,7 +377,7 @@ bool SourceCodeView::isPlainDataFile(const QString& filePath) {
 }
 void SourceCodeView::setLargeFileMode(bool enabled) {
     m_largeFileMode = enabled;
-    if (enabled) setLineWrapMode(QPlainTextEdit::NoWrap);
+    if (enabled) setLineWrapMode(NoWrap);
     updateSyntaxServiceLanguage();
 }
 void SourceCodeView::syncLspDocument() {
@@ -394,7 +394,7 @@ void SourceCodeView::reloadStyle() {
     const int codeFontSize = std::clamp(s.value("appearance/code_font_size", 11).toInt(), 6, 72);
     const QString codeFontFamily = s.value("appearance/code_font_family", QStringLiteral("JetBrains Mono")).toString();
     m_tabWidth = std::clamp(s.value("editing/tab_width", 4).toInt(), 1, 16);
-    setLineWrapMode((!m_largeFileMode && s.value("editing/word_wrap", false).toBool()) ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    setLineWrapMode((!m_largeFileMode && s.value("editing/word_wrap", false).toBool()) ? WidgetWidth : NoWrap);
 
     QFont codeFont = font();
     if (!codeFontFamily.trimmed().isEmpty()) codeFont.setFamily(codeFontFamily.trimmed());

@@ -9,8 +9,10 @@
 
 #include <QFile>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTextDocument>
 #include <QtTest/QtTest>
 
 #include <type_traits>
@@ -134,6 +136,61 @@ class SourceCodeViewCutoverTests : public QObject {
     const QPixmap shot = view.grab();
     QVERIFY(!shot.isNull());
     QCOMPARE(shot.size(), view.size());
+  }
+
+  void testLargeBuffer50kLinesMultiCursorUndoRedoAndNoShadowDoc() {
+    constexpr int kLines = 55000;
+    QString bigBuf;
+    bigBuf.reserve(kLines * 34);
+    for (int i = 1; i <= kLines; ++i) {
+      if (i == 25000 || i == 25001) {
+        bigBuf += QStringLiteral("double target_sym = %1.0;\n").arg(i);
+      } else {
+        bigBuf += QStringLiteral("int row_%1 = %1;\n").arg(i);
+      }
+    }
+
+    SourceCodeView view;
+    view.resize(760, 440);
+    view.setCurrentFile(QStringLiteral("/tmp/large_55k.cpp"));
+    view.setSourceCode(bigBuf);
+    view.show();
+
+    // Native LineWrapMode enum (zero QPlainTextEdit dependency) and zero QTextDocument mirror.
+    view.setLineWrapMode(SourceCodeView::NoWrap);
+    QCOMPARE(view.lineWrapMode(), SourceCodeView::NoWrap);
+    QVERIFY2(view.findChildren<QTextDocument*>().isEmpty(),
+             "SourceCodeView must hold zero QTextDocument shadow mirrors");
+    QVERIFY(view.lineCount() >= kLines);
+
+    // Jump to line 25000, multi-cursor select both "target_sym" occurrences via Ctrl+D,
+    // replace with "edited_sym", then verify Undo/Redo.
+    view.goToLine(25000);
+    QCOMPARE(view.getCurrentLineNumber(), 25000);
+    QTest::keyClick(&view, Qt::Key_Right, Qt::ControlModifier);  // after "double"
+    QTest::keyClick(&view, Qt::Key_Right);                       // on "target_sym"
+    QTest::keyClick(&view, Qt::Key_D, Qt::ControlModifier);
+    QTest::keyClick(&view, Qt::Key_D, Qt::ControlModifier);
+    QTest::keyClicks(&view, QStringLiteral("edited_sym"));
+
+    QVERIFY(view.isModified());
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(24999)),
+             QStringLiteral("double edited_sym = 25000.0;"));
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(25000)),
+             QStringLiteral("double edited_sym = 25001.0;"));
+    QVERIFY(view.findChildren<QTextDocument*>().isEmpty());
+
+    QTest::keyClick(&view, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(24999)),
+             QStringLiteral("double target_sym = 25000.0;"));
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(25000)),
+             QStringLiteral("double target_sym = 25001.0;"));
+
+    QTest::keyClick(&view, Qt::Key_Y, Qt::ControlModifier);
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(24999)),
+             QStringLiteral("double edited_sym = 25000.0;"));
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(25000)),
+             QStringLiteral("double edited_sym = 25001.0;"));
   }
 };
 
