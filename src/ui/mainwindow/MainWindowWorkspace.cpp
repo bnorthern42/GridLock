@@ -183,6 +183,29 @@ void MainWindow::setupDocks() {
   m_registerView->setObjectName("RegisterViewWidget");
   connect(m_registerView, &RegisterView::addressActivated, this,
           [this](uint64_t addr) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'))); });
+  connect(m_registerView, &RegisterView::openMemoryAtAddressRequested, this, [this](uint64_t addr) {
+    const QString hex = QStringLiteral("0x%1").arg(addr, 0, 16);
+    seekToAddressOrExpression(hex);
+    if (m_memView) {
+      activateBottomTab(m_memView);
+      m_memView->setFocus();
+    }
+  });
+  connect(m_registerView, &RegisterView::castRegisterAsTypeRequested, this,
+          [this](const QString&, const QString&, const QString& castExpr) {
+            if (castExpr.isEmpty()) return;
+            if (m_expressionEvaluatorWidget) {
+              m_expressionEvaluatorWidget->setExpression(castExpr);
+              activateBottomTab(m_expressionEvaluatorWidget);
+            }
+            if (m_differentialGrid) {
+              m_differentialGrid->addVariableColumn(castExpr);
+              emit m_differentialGrid->watchVariableAdded(castExpr);
+            }
+            if (m_coordinator) {
+              m_coordinator->evaluateExpression(m_focusedRank, castExpr);
+            }
+          });
   auto* registersDock = new QDockWidget("Registers", this);
   registersDock->setObjectName("RegisterViewDock");
   registersDock->setWidget(m_registerView);

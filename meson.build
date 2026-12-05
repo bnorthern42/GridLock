@@ -270,6 +270,7 @@ hpc_src_files = [
   'src/core/hpc/analysis/MockHpcBackend.cpp',
   'src/core/hpc/analysis/ParallelStackTrie.cpp',
   'src/core/hpc/analysis/ProcSmapsCollector.cpp',
+  'src/core/hpc/analysis/SysVAmd64AbiDecoder.cpp',
   'src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp',
   'src/core/hpc/openmp/OmpdInspector.cpp',
   'src/core/hpc/system/ProcessScanner.cpp',
@@ -916,6 +917,14 @@ test('symbolic_breakpoints_tests', gridlock_symbolic_breakpoints_tests,
   depends : have_lua ? [gridlock_lua_plugin] : [],
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
+
+gridlock_sysv_abi_tests = executable('gridlock_sysv_abi_tests',
+  ['tests/core/test_sysv_abi_decoder.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_sysv_abi_decoder.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('sysv_abi_tests', gridlock_sysv_abi_tests, env : ['QT_QPA_PLATFORM=offscreen'])
 
 if have_plugin_playground
   gridlock_plugin_playground_tests = executable('gridlock_plugin_playground_tests',

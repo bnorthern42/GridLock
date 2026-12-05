@@ -14,6 +14,7 @@
 #include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QMenu>
@@ -21,6 +22,7 @@
 #include <QPushButton>
 #include <QTextOption>
 #include <QVBoxLayout>
+#include "../../../core/hpc/analysis/SysVAmd64AbiDecoder.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -46,7 +48,9 @@ QString RegisterView::x86RegisterNameForIndex(int idx) {
         {16, QStringLiteral("rip")},   {17, QStringLiteral("eflags")},
         {18, QStringLiteral("cs")},    {19, QStringLiteral("ss")},
         {20, QStringLiteral("ds")},    {21, QStringLiteral("es")},
-        {22, QStringLiteral("fs")},    {23, QStringLiteral("gs")}
+        {22, QStringLiteral("fs")},    {23, QStringLiteral("gs")},
+        {40, QStringLiteral("xmm0")},  {41, QStringLiteral("xmm1")},
+        {42, QStringLiteral("xmm2")},  {43, QStringLiteral("xmm3")}
     };
     return kRegNames.value(idx, QStringLiteral("r%1").arg(idx));
 }
@@ -92,6 +96,71 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_searchEdit->setFixedHeight(24);
     layout->addWidget(m_searchEdit);
 
+    // System V AMD64 ABI Entry Arguments section (auto-highlighted on stripped/sourceless frames).
+    m_abiSection = new QWidget(this);
+    m_abiSection->setObjectName(QStringLiteral("abiArgsSection"));
+    auto* abiLay = new QVBoxLayout(m_abiSection);
+    abiLay->setContentsMargins(2, 2, 2, 2);
+    abiLay->setSpacing(2);
+    auto* abiHdrRow = new QHBoxLayout();
+    abiHdrRow->setContentsMargins(2, 0, 2, 0);
+    abiHdrRow->setSpacing(4);
+    m_abiHeaderLabel = new QLabel(tr("ABI Entry Arguments (SysV AMD64)"), m_abiSection);
+    m_abiHeaderLabel->setObjectName(QStringLiteral("abiArgsHeaderLabel"));
+    abiHdrRow->addWidget(m_abiHeaderLabel, 1);
+    m_castTypeBtn = new QPushButton(tr("Cast Address as Type..."), m_abiSection);
+    m_castTypeBtn->setObjectName(QStringLiteral("castRegisterTypeBtn"));
+    m_castTypeBtn->setFixedHeight(20);
+    connect(m_castTypeBtn, &QPushButton::clicked, this, [this]() {
+        const QString reg = selectedGprRegisterName();
+        promptCastRegisterAsType(reg.isEmpty() ? QStringLiteral("rdi") : reg);
+    });
+    abiHdrRow->addWidget(m_castTypeBtn);
+    abiLay->addLayout(abiHdrRow);
+
+    m_abiTable = new QTableWidget(m_abiSection);
+    m_abiTable->setObjectName(QStringLiteral("abiArgsTable"));
+    m_abiTable->setFrameShape(QFrame::NoFrame);
+    m_abiTable->setAlternatingRowColors(true);
+    m_abiTable->setColumnCount(2);
+    m_abiTable->setHorizontalHeaderLabels({tr("SLOT / REG"), tr("DECODED VALUE")});
+    m_abiTable->horizontalHeader()->setStretchLastSection(true);
+    m_abiTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_abiTable->verticalHeader()->setVisible(false);
+    m_abiTable->verticalHeader()->setDefaultSectionSize(18);
+    m_abiTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_abiTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_abiTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_abiTable->setMaximumHeight(148);
+    m_abiTable->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_abiTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        if (QTableWidgetItem* it = m_abiTable->item(row, 0)) {
+            const QString reg = it->data(Qt::UserRole).toString();
+            uint64_t addr = 0ULL;
+            if (parseRegisterAddress(reg, &addr)) emit openMemoryAtAddressRequested(addr);
+        }
+    });
+    connect(m_abiTable, &QTableWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        const QModelIndex idx = m_abiTable->indexAt(pos);
+        if (!idx.isValid()) return;
+        QTableWidgetItem* it = m_abiTable->item(idx.row(), 0);
+        if (!it) return;
+        const QString reg = it->data(Qt::UserRole).toString();
+        const bool isFloat = it->data(Qt::UserRole + 1).toBool();
+        if (isFloat) return;
+        QMenu menu(this);
+        QAction* castAct = menu.addAction(tr("Cast Address as Type..."));
+        QAction* memAct = menu.addAction(tr("Open in Memory View"));
+        uint64_t addr = 0ULL;
+        const bool hasAddr = parseRegisterAddress(reg, &addr);
+        memAct->setEnabled(hasAddr);
+        QAction* chosen = menu.exec(m_abiTable->viewport()->mapToGlobal(pos));
+        if (chosen == castAct) promptCastRegisterAsType(reg);
+        else if (chosen == memAct && hasAddr) emit openMemoryAtAddressRequested(addr);
+    });
+    abiLay->addWidget(m_abiTable);
+    layout->addWidget(m_abiSection);
+
     // Create borderless monospace table widget with alternating rows, sorting, and Interactive columns.
     m_table = new QTableWidget(this);
     m_table->setObjectName("cutterRegisterTable");
@@ -117,6 +186,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     QFont monoFont("JetBrains Mono", 9);
     monoFont.setStyleHint(QFont::Monospace);
     m_table->setFont(monoFont);
+    if (m_abiTable) m_abiTable->setFont(monoFont);
 
     // Synchronize search bar and table palette with active ThemeManager colors.
     auto syncTheme = [this]() {
@@ -169,6 +239,12 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
         QAction* editAct = menu.addAction(tr("Edit Register Value..."));
         QAction* inspectAct = menu.addAction(tr("Inspect Full Value..."));
         menu.addSeparator();
+        QAction* castAct = menu.addAction(tr("Cast Address as Type..."));
+        QAction* memAct = menu.addAction(tr("Open in Memory View"));
+        uint64_t parsedAddr = 0ULL;
+        const bool hasAddr = parseRegisterAddress(regName, &parsedAddr);
+        memAct->setEnabled(hasAddr);
+        menu.addSeparator();
         QAction* calcAct = menu.addAction(tr("Open Register in Programmer's Calculator"));
         QAction* seekAct = menu.addAction(tr("Seek to Register Address"));
         QAction* chosen = menu.exec(m_table->viewport()->mapToGlobal(pos));
@@ -176,6 +252,10 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
             m_table->editItem(m_table->item(row, 1));
         } else if (chosen == inspectAct) {
             inspectFullValue(QStringLiteral("$%1 (Rank %2)").arg(regName).arg(m_focusedRank), fullVal);
+        } else if (chosen == castAct) {
+            promptCastRegisterAsType(regName);
+        } else if (chosen == memAct && hasAddr) {
+            emit openMemoryAtAddressRequested(parsedAddr);
         } else if (chosen == calcAct) {
             emit sendToCalculatorRequested(regVal);
             if (QWidget* win = window()) {
@@ -424,6 +504,7 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
     m_table->setSortingEnabled(wasSorting);
     m_updatingTable = false;
     filterRegisters(m_searchEdit ? m_searchEdit->text() : QString());
+    refreshAbiArgumentsTable();
 }
 
 /**
@@ -462,6 +543,7 @@ void RegisterView::filterRegisters(const QString& filterText) {
  * @param state RankState struct containing integer-keyed register map.
  */
 void RegisterView::updateRegisters(const gridlock::RankState& state) {
+    setFrameHasSourceInfo(!core::hpc::SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame(state.currentFile, state.currentLine));
     if (state.registers.isEmpty()) {
         return;
     }
@@ -532,6 +614,99 @@ void RegisterView::clearRegisters() {
     m_modifiedRegisters.clear();
     if (m_table) {
         m_table->setRowCount(0);
+    }
+    if (m_abiTable) {
+        m_abiTable->setRowCount(0);
+    }
+    setFrameHasSourceInfo(true);
+}
+
+void RegisterView::setFrameHasSourceInfo(bool hasSource) {
+    m_abiHighlighted = !hasSource;
+    updateAbiSectionHighlightStyle();
+}
+
+void RegisterView::updateAbiSectionHighlightStyle() {
+    if (!m_abiHeaderLabel || !m_abiSection) return;
+    const auto pal = core::managers::ThemeManager::instance().paletteForTheme(
+        core::managers::ThemeManager::instance().activeThemeId());
+    if (m_abiHighlighted) {
+        m_abiHeaderLabel->setText(tr("ABI Entry Arguments (SysV AMD64 — Stripped Frame)"));
+        m_abiHeaderLabel->setStyleSheet(QStringLiteral("font-weight: 700; color: %1; font-size: 8.5pt;").arg(pal.warningHex));
+        m_abiSection->setStyleSheet(QStringLiteral("QWidget#abiArgsSection { border: 1px solid %1; border-radius: 3px; }").arg(pal.warningHex));
+    } else {
+        m_abiHeaderLabel->setText(tr("ABI Entry Arguments (SysV AMD64)"));
+        m_abiHeaderLabel->setStyleSheet(QStringLiteral("font-weight: 600; color: %1; font-size: 8.5pt;").arg(pal.mutedTextHex));
+        m_abiSection->setStyleSheet(QStringLiteral("QWidget#abiArgsSection { border-bottom: 1px solid %1; }").arg(pal.borderHex));
+    }
+}
+
+void RegisterView::refreshAbiArgumentsTable() {
+    if (!m_abiTable) return;
+    const auto abiSlots = core::hpc::SysVAmd64AbiDecoder::decodeArguments(m_currentRegisters);
+    m_abiTable->setRowCount(abiSlots.size());
+    const auto pal = core::managers::ThemeManager::instance().paletteForTheme(
+        core::managers::ThemeManager::instance().activeThemeId());
+    for (int i = 0; i < abiSlots.size(); ++i) {
+        const auto& s = abiSlots[i];
+        auto* slotItem = new QTableWidgetItem(QStringLiteral("%1 ($%2)").arg(s.roleLabel, s.regName));
+        slotItem->setData(Qt::UserRole, s.regName);
+        slotItem->setData(Qt::UserRole + 1, s.isFloat);
+        auto* valItem = new QTableWidgetItem(s.decodedSummary);
+        if (s.looksLikePointer) {
+            valItem->setForeground(QColor(pal.accentHex));
+            valItem->setToolTip(tr("Double-click or right-click to Cast Address as Type or Open in Memory View"));
+        }
+        m_abiTable->setItem(i, 0, slotItem);
+        m_abiTable->setItem(i, 1, valItem);
+    }
+}
+
+QString RegisterView::selectedGprRegisterName() const {
+    if (m_abiTable && m_abiTable->currentRow() >= 0) {
+        if (QTableWidgetItem* it = m_abiTable->item(m_abiTable->currentRow(), 0)) {
+            if (!it->data(Qt::UserRole + 1).toBool()) return it->data(Qt::UserRole).toString();
+        }
+    }
+    if (m_table && m_table->currentRow() >= 0) {
+        if (QTableWidgetItem* it = m_table->item(m_table->currentRow(), 0)) {
+            return it->text().trimmed().toLower();
+        }
+    }
+    return QString();
+}
+
+bool RegisterView::parseRegisterAddress(const QString& regName, uint64_t* outAddr) const {
+    if (!outAddr) return false;
+    const QString key = regName.trimmed().toLower();
+    if (!m_currentRegisters.contains(key)) return false;
+    QString valStr = m_currentRegisters.value(key).trimmed().section(QLatin1Char(' '), 0, 0).trimmed();
+    if (valStr.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) valStr = valStr.mid(2);
+    bool ok = false;
+    const uint64_t addr = valStr.toULongLong(&ok, 16);
+    if (!ok) return false;
+    *outAddr = addr;
+    return true;
+}
+
+bool RegisterView::castRegisterAsType(const QString& regName, const QString& typeName) {
+    const QString expr = core::hpc::SysVAmd64AbiDecoder::formatCastExpression(typeName, regName);
+    if (expr.isEmpty()) return false;
+    m_lastCastType = typeName.trimmed();
+    emit castRegisterAsTypeRequested(regName.trimmed().toLower(), m_lastCastType, expr);
+    return true;
+}
+
+void RegisterView::promptCastRegisterAsType(const QString& regName) {
+    const QString cleanReg = regName.trimmed().toLower();
+    if (cleanReg.isEmpty()) return;
+    bool ok = false;
+    const QString typeName = QInputDialog::getText(
+        this, tr("Cast Register Address as Type"),
+        tr("C++ type for $%1 (e.g. mfem::Vector, mfem::GMRESSolver, double[16]):").arg(cleanReg),
+        QLineEdit::Normal, m_lastCastType, &ok).trimmed();
+    if (ok && !typeName.isEmpty()) {
+        (void)castRegisterAsType(cleanReg, typeName);
     }
 }
 

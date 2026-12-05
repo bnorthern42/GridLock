@@ -10,9 +10,11 @@
  */
 
 #include <QJsonArray>
+#include <QLabel>
 #include <QLineEdit>
 #include <QHash>
 #include <QMap>
+#include <QPushButton>
 #include <QSet>
 #include <QString>
 #include <QTableWidget>
@@ -80,6 +82,24 @@ public:
     /** @brief Returns the most recent full-value text shown in the `Inspect Full Value...` popover. */
     QString lastInspectedFullValue() const { return m_lastInspectedFullValue; }
 
+    /** @brief Marks whether the active frame has DWARF source info; auto-highlights the ABI section when false. */
+    void setFrameHasSourceInfo(bool hasSource);
+
+    /** @brief Returns true when the ABI Entry Arguments section is highlighted for a stripped/sourceless frame. */
+    bool isAbiSectionHighlighted() const noexcept { return m_abiHighlighted; }
+
+    /** @brief Returns the ABI Entry Arguments table (`#abiArgsTable`). */
+    QTableWidget* abiArgumentsTable() const noexcept { return m_abiTable; }
+
+    /** @brief Returns the one-click "Cast Address as Type..." button (`#castRegisterTypeBtn`). */
+    QPushButton* castTypeButton() const noexcept { return m_castTypeBtn; }
+
+    /** @brief Formats `*(<typeName>*)$<regName>` and emits `castRegisterAsTypeRequested`. */
+    bool castRegisterAsType(const QString& regName, const QString& typeName);
+
+    /** @brief Prompts for a C++ type and casts @p regName via `castRegisterAsType`. */
+    void promptCastRegisterAsType(const QString& regName);
+
 signals:
     /** @brief Emitted when a register value is edited in-place or via `Edit Register Value...`. */
     void registerEditRequested(int rankId, const QString& regName, const QString& newValue);
@@ -89,6 +109,12 @@ signals:
      * @param address 64-bit target address.
      */
     void addressActivated(uint64_t address);
+
+    /** @brief Emitted when the user invokes "Cast Address as Type..." on a register. */
+    void castRegisterAsTypeRequested(const QString& regName, const QString& typeName, const QString& castExpr);
+
+    /** @brief Emitted when the user invokes "Open in Memory View" on a register address. */
+    void openMemoryAtAddressRequested(uint64_t address);
 
     /**
      * @brief Emitted when the user chooses "Open Register in Programmer's Calculator".
@@ -151,9 +177,21 @@ private:
      * @return Conventional register name.
      */
     static QString x86RegisterNameForIndex(int idx);
+    void refreshAbiArgumentsTable();
+    void updateAbiSectionHighlightStyle();
+    QString selectedGprRegisterName() const;
+    bool parseRegisterAddress(const QString& regName, uint64_t* outAddr) const;
 
     /// Live filter input for matching register names and hex/decimal values.
     QLineEdit* m_searchEdit = nullptr;
+
+    /// System V AMD64 ABI entry-arguments section (auto-highlighted on stripped frames).
+    QWidget* m_abiSection = nullptr;
+    QLabel* m_abiHeaderLabel = nullptr;
+    QPushButton* m_castTypeBtn = nullptr;
+    QTableWidget* m_abiTable = nullptr;
+    bool m_abiHighlighted = false;
+    QString m_lastCastType = QStringLiteral("mfem::Vector");
 
     /// Monospace tabular register display widget.
     QTableWidget* m_table = nullptr;
