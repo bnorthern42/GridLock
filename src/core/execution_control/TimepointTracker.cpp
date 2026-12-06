@@ -1,0 +1,201 @@
+/**
+ * @file TimepointTracker.cpp
+ * @brief Per-rank `Start -> End` timing tracker, cross-rank skew calculation, and
+ *        `AnchorStore` inline timing lens rendering.
+ */
+
+#include "TimepointTracker.hpp"
+
+#include <QFileInfo>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace gridlock::core::execution {
+
+namespace {
+
+constexpr int kMaxWarningsPerTimepoint = 64;
+
+QString startLabelForSpec(const EventPointSpec& s) {
+  if (!s.file.trimmed().isEmpty() && s.line > 0) {
+    return QStringLiteral("%1:%2").arg(QFileInfo(s.file).fileName()).arg(s.line);
+  }
+  return s.symbol.trimmed();
+}
+
+QString endLabelForSpec(const EventPointSpec& s) {
+  if (!s.endTarget.trimmed().isEmpty()) return s.endTarget.trimmed();
+  if (!s.endFile.trimmed().isEmpty() && s.endLine > 0) {
+    return QStringLiteral("%1:%2").arg(QFileInfo(s.endFile).fileName()).arg(s.endLine);
+  }
+  return s.endSymbol.trimmed();
+}
+
+}  // namespace
+
+TimepointTracker::TimepointTracker(QObject* parent) : QObject(parent) {}
+
+TimepointTracker& TimepointTracker::instance() {
+  static TimepointTracker s_inst;
+  return s_inst;
+}
+
+void TimepointTracker::recordStartHit(uint64_t eventPointId, int rank, TimePoint ts) {
+  auto& st = m_states[eventPointId];
+  auto& slot = st.ranks[rank];
+  if (slot.hasActiveStart) {
+    slot.unmatchedStartCount++;
+    if (st.warnings.size() < kMaxWarningsPerTimepoint) {
+      st.warnings.append(QStringLiteral("Rank %1 re-entered Start before End (unmatched start #%2)")
+                             .arg(rank)
+                             .arg(slot.unmatchedStartCount));
+    }
+  }
+  slot.hasActiveStart = true;
+  slot.activeStart = ts;
+  emit statsUpdated(eventPointId);
+}
+
+std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
+                                                     int rank,
+                                                     TimePoint ts) {
+  auto& st = m_states[eventPointId];
+  auto& slot = st.ranks[rank];
+  if (!slot.hasActiveStart) {
+    if (st.warnings.size() < kMaxWarningsPerTimepoint) {
+      st.warnings.append(QStringLiteral("Rank %1 hit End without an active Start").arg(rank));
+    }
+    emit statsUpdated(eventPointId);
+    return std::nullopt;
+  }
+
+  const double elapsedMs =
+      std::max(0.0, std::chrono::duration<double, std::milli>(ts - slot.activeStart).count());
+  slot.hasActiveStart = false;
+  slot.lastMs = elapsedMs;
+  if (slot.sampleCount == 0) {
+    slot.minMs = elapsedMs;
+    slot.maxMs = elapsedMs;
+  } else {
+    slot.minMs = std::min(slot.minMs, elapsedMs);
+    slot.maxMs = std::max(slot.maxMs, elapsedMs);
+  }
+  slot.totalMs += elapsedMs;
+  slot.sampleCount++;
+  emit statsUpdated(eventPointId);
+  return elapsedMs;
+}
+
+TimepointSummary TimepointTracker::summary(uint64_t eventPointId,
+                                           const EventPointRegistry* registry) const {
+  TimepointSummary out;
+  out.eventPointId = eventPointId;
+  if (registry) {
+    if (const auto spec = registry->eventPoint(eventPointId); spec.has_value()) {
+      out.displayCode = spec->displayCode;
+      out.startTarget = startLabelForSpec(*spec);
+      out.endTarget = endLabelForSpec(*spec);
+    }
+  }
+
+  const auto it = m_states.find(eventPointId);
+  if (it == m_states.end()) return out;
+
+  out.warnings = it->second.warnings;
+  double globalMin = std::numeric_limits<double>::infinity();
+  double globalMax = 0.0;
+  double globalSum = 0.0;
+  uint64_t totalSamples = 0;
+
+  for (auto rit = it->second.ranks.constBegin(); rit != it->second.ranks.constEnd(); ++rit) {
+    const auto& slot = rit.value();
+    RankTimingStats row;
+    row.rank = rit.key();
+    row.lastMs = slot.lastMs;
+    row.minMs = slot.minMs;
+    row.maxMs = slot.maxMs;
+    row.avgMs = (slot.sampleCount > 0) ? (slot.totalMs / static_cast<double>(slot.sampleCount)) : 0.0;
+    row.sampleCount = slot.sampleCount;
+    row.unmatchedStartCount = slot.unmatchedStartCount;
+    row.hasActiveStart = slot.hasActiveStart;
+    out.perRank.append(row);
+
+    if (slot.sampleCount > 0) {
+      globalMin = std::min(globalMin, slot.minMs);
+      globalMax = std::max(globalMax, slot.maxMs);
+      globalSum += slot.totalMs;
+      totalSamples += slot.sampleCount;
+    }
+  }
+
+  out.totalSamples = totalSamples;
+  if (totalSamples > 0) {
+    out.minMs = std::isfinite(globalMin) ? globalMin : 0.0;
+    out.maxMs = globalMax;
+    out.avgMs = globalSum / static_cast<double>(totalSamples);
+    out.skewPct = (out.avgMs > 0.0) ? ((out.maxMs - out.minMs) / out.avgMs * 100.0) : 0.0;
+  }
+  return out;
+}
+
+void TimepointTracker::resetStats(uint64_t eventPointId) {
+  m_states.erase(eventPointId);
+  emit statsUpdated(eventPointId);
+}
+
+void TimepointTracker::resetAll() {
+  const auto keys = [&]() {
+    QVector<uint64_t> ids;
+    ids.reserve(static_cast<qsizetype>(m_states.size()));
+    for (const auto& kv : m_states) ids.append(kv.first);
+    return ids;
+  }();
+  m_states.clear();
+  for (uint64_t id : keys) emit statsUpdated(id);
+}
+
+QString TimepointTracker::formatInlineLensSummary(const TimepointSummary& summary) {
+  if (summary.totalSamples == 0) {
+    return QStringLiteral("// time: waiting for samples");
+  }
+  const RankTimingStats* fastest = nullptr;
+  const RankTimingStats* slowest = nullptr;
+  for (const auto& r : summary.perRank) {
+    if (r.sampleCount == 0) continue;
+    if (!fastest || r.avgMs < fastest->avgMs) fastest = &r;
+    if (!slowest || r.avgMs > slowest->avgMs) slowest = &r;
+  }
+  QString text = QStringLiteral("// time: avg %1 ms").arg(summary.avgMs, 0, 'f', 1);
+  if (fastest && slowest) {
+    if (fastest->rank == slowest->rank) {
+      text += QStringLiteral(" | r%1: %2 ms").arg(fastest->rank).arg(fastest->avgMs, 0, 'f', 1);
+    } else {
+      text += QStringLiteral(" | r%1: %2 ms .. r%3: %4 ms")
+                  .arg(fastest->rank)
+                  .arg(fastest->avgMs, 0, 'f', 1)
+                  .arg(slowest->rank)
+                  .arg(slowest->avgMs, 0, 'f', 1);
+    }
+  }
+  if (summary.skewPct >= 15.0) {
+    text += QStringLiteral(" (skew %1%)").arg(summary.skewPct, 0, 'f', 0);
+  }
+  return text;
+}
+
+core::editor::AnchorId TimepointTracker::applyInlineLens(core::editor::BufferEngine& buffer,
+                                                         size_t zeroBasedEndLine,
+                                                         const TimepointSummary& summary) {
+  const QString lensText = formatInlineLensSummary(summary);
+  const std::string hl = (summary.skewPct >= 25.0) ? "#e5c07b" : "#56b6c2";
+  return buffer.set_virtual_text(zeroBasedEndLine, lensText.toStdString(), hl,
+                                 kTimepointLensAnchorTag);
+}
+
+void TimepointTracker::clearInlineLenses(core::editor::BufferEngine& buffer) {
+  buffer.clear_virtual_text(kTimepointLensAnchorTag);
+}
+
+}  // namespace gridlock::core::execution

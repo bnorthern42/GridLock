@@ -35,6 +35,8 @@ QString humanTypeLabel(EventPointType type) {
       return QStringLiteral("Tracepoint");
     case EventPointType::MpiEvent:
       return QStringLiteral("MPI event");
+    case EventPointType::Timepoint:
+      return QStringLiteral("Timepoint");
   }
   return QStringLiteral("Event point");
 }
@@ -101,6 +103,7 @@ void EventPointEditorDialog::buildUi() {
   m_eventTypeCombo->addItem(tr("Catchpoint"), static_cast<int>(EventPointType::Catchpoint));
   m_eventTypeCombo->addItem(tr("Tracepoint / Logpoint"), static_cast<int>(EventPointType::Tracepoint));
   m_eventTypeCombo->addItem(tr("MPI Event"), static_cast<int>(EventPointType::MpiEvent));
+  m_eventTypeCombo->addItem(tr("Timepoint"), static_cast<int>(EventPointType::Timepoint));
   connect(m_eventTypeCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
     if (m_updatingUi) return;
     setEventType(static_cast<EventPointType>(idx));
@@ -328,6 +331,33 @@ void EventPointEditorDialog::buildTargetStackPages() {
     v->addLayout(row);
     m_targetStack->addWidget(p);
   }
+  // 6. Timepoint (Start -> End paired per-rank timing)
+  {
+    auto* p = new QWidget(m_targetStack);
+    auto* v = new QVBoxLayout(p);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(4);
+    v->addWidget(new QLabel(tr("Start location"), p));
+    m_timepointStartEdit = new QLineEdit(p);
+    m_timepointStartEdit->setObjectName(QStringLiteral("timepointStartEdit"));
+    m_timepointStartEdit->setPlaceholderText(QStringLiteral("solver.cpp:112 or compute_step"));
+    connect(m_timepointStartEdit, &QLineEdit::textChanged, this,
+            [this](const QString&) { updateLivePreview(); });
+    v->addWidget(m_timepointStartEdit);
+
+    v->addWidget(new QLabel(tr("End location"), p));
+    m_timepointEndEdit = new QLineEdit(p);
+    m_timepointEndEdit->setObjectName(QStringLiteral("timepointEndEdit"));
+    m_timepointEndEdit->setPlaceholderText(QStringLiteral("solver.cpp:189 or compute_step_end"));
+    connect(m_timepointEndEdit, &QLineEdit::textChanged, this,
+            [this](const QString&) { updateLivePreview(); });
+    v->addWidget(m_timepointEndEdit);
+
+    m_timepointInlineLensCheck = new QCheckBox(tr("Show inline timing lens at End target"), p);
+    m_timepointInlineLensCheck->setChecked(true);
+    v->addWidget(m_timepointInlineLensCheck);
+    m_targetStack->addWidget(p);
+  }
 }
 
 void EventPointEditorDialog::buildActionsSection(QVBoxLayout* rootLayout) {
@@ -376,10 +406,12 @@ void EventPointEditorDialog::setEventType(EventPointType type) {
   if (m_targetStack && idx >= 0 && idx < m_targetStack->count()) {
     m_targetStack->setCurrentIndex(idx);
   }
-  // Tracepoint / Logpoint defaults to non-stopping LogMessage (`Suspend` unchecked!)
+  // Tracepoint / Logpoint and Timepoint default to non-stopping (`Suspend` unchecked!)
   if (type == EventPointType::Tracepoint) {
     setActionChecked(EventActionKind::Suspend, false);
     setActionChecked(EventActionKind::LogMessage, true);
+  } else if (type == EventPointType::Timepoint) {
+    setActionChecked(EventActionKind::Suspend, false);
   } else if (!isActionChecked(EventActionKind::Suspend)) {
     setActionChecked(EventActionKind::Suspend, true);
   }

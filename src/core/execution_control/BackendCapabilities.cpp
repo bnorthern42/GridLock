@@ -54,6 +54,7 @@ CapabilityValidation BackendCapabilities::validateEventType(EventPointType type,
   const BackendCapabilityFlags caps = query(ctx.backend, ctx);
   switch (type) {
     case EventPointType::SourceBreakpoint:
+    case EventPointType::Timepoint:
       return {caps.sourceBreakpoints, {}, {}};
     case EventPointType::SymbolicBreakpoint:
       return {caps.symbolicPendingBreakpoints, {}, {}};

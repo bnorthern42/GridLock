@@ -71,6 +71,11 @@ namespace {
   o[QStringLiteral("catch_filter")] = s.catchFilter;
   o[QStringLiteral("mpi_kind")] = static_cast<int>(s.mpiKind);
   o[QStringLiteral("mpi_filter")] = s.mpiSymbolFilter;
+  o[QStringLiteral("end_target")] = s.endTarget;
+  o[QStringLiteral("end_file")] = s.endFile;
+  o[QStringLiteral("end_line")] = s.endLine;
+  o[QStringLiteral("end_symbol")] = s.endSymbol;
+  o[QStringLiteral("show_inline_lens")] = s.showInlineLens;
   o[QStringLiteral("enabled")] = s.enabled;
   o[QStringLiteral("condition")] = s.condition;
   o[QStringLiteral("scope_kind")] = static_cast<int>(s.scope.kind);
@@ -109,6 +114,11 @@ namespace {
   s.catchFilter = o.value(QStringLiteral("catch_filter")).toString();
   s.mpiKind = static_cast<MpiEventKind>(o.value(QStringLiteral("mpi_kind")).toInt(0));
   s.mpiSymbolFilter = o.value(QStringLiteral("mpi_filter")).toString();
+  s.endTarget = o.value(QStringLiteral("end_target")).toString();
+  s.endFile = o.value(QStringLiteral("end_file")).toString();
+  s.endLine = o.value(QStringLiteral("end_line")).toInt(0);
+  s.endSymbol = o.value(QStringLiteral("end_symbol")).toString();
+  s.showInlineLens = o.value(QStringLiteral("show_inline_lens")).toBool(true);
   s.enabled = o.value(QStringLiteral("enabled")).toBool(true);
   s.condition = o.value(QStringLiteral("condition")).toString();
   s.scope.kind = static_cast<TriggerScopeKind>(o.value(QStringLiteral("scope_kind")).toInt(0));
@@ -191,6 +201,11 @@ QString EventPointRegistry::exportToToml(const QString& presetName) const {
     t.insert("catch_filter", s.catchFilter.toStdString());
     t.insert("mpi_kind", static_cast<int64_t>(s.mpiKind));
     t.insert("mpi_filter", s.mpiSymbolFilter.toStdString());
+    t.insert("end_target", s.endTarget.toStdString());
+    t.insert("end_file", s.endFile.toStdString());
+    t.insert("end_line", int64_t{s.endLine});
+    t.insert("end_symbol", s.endSymbol.toStdString());
+    t.insert("show_inline_lens", s.showInlineLens);
     t.insert("enabled", s.enabled);
     t.insert("condition", s.condition.toStdString());
     t.insert("scope_kind", static_cast<int64_t>(s.scope.kind));
@@ -265,6 +280,11 @@ bool EventPointRegistry::importFromToml(const QString& tomlText,
         s.catchFilter = QString::fromStdString((*t)["catch_filter"].value_or(std::string{}));
         s.mpiKind = static_cast<MpiEventKind>((*t)["mpi_kind"].value_or(int64_t{0}));
         s.mpiSymbolFilter = QString::fromStdString((*t)["mpi_filter"].value_or(std::string{}));
+        s.endTarget = QString::fromStdString((*t)["end_target"].value_or(std::string{}));
+        s.endFile = QString::fromStdString((*t)["end_file"].value_or(std::string{}));
+        s.endLine = static_cast<int>((*t)["end_line"].value_or(int64_t{0}));
+        s.endSymbol = QString::fromStdString((*t)["end_symbol"].value_or(std::string{}));
+        s.showInlineLens = (*t)["show_inline_lens"].value_or(true);
         s.enabled = (*t)["enabled"].value_or(true);
         s.condition = QString::fromStdString((*t)["condition"].value_or(std::string{}));
         s.scope.kind = static_cast<TriggerScopeKind>((*t)["scope_kind"].value_or(int64_t{0}));

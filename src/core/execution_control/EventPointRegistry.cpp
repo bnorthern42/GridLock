@@ -72,6 +72,20 @@ QString EventPointSpec::effectiveTargetLabel() const {
       return catchFilter.trimmed().isEmpty() ? QStringLiteral("catchpoint") : catchFilter.trimmed();
     case EventPointType::MpiEvent:
       return mpiSymbolFilter.trimmed().isEmpty() ? QStringLiteral("MPI") : mpiSymbolFilter.trimmed();
+    case EventPointType::Timepoint: {
+      QString startLbl = (!file.trimmed().isEmpty() && line > 0)
+                             ? QStringLiteral("%1:%2").arg(QFileInfo(file).fileName()).arg(line)
+                             : symbol.trimmed();
+      QString endLbl = !endTarget.trimmed().isEmpty()
+                           ? endTarget.trimmed()
+                           : ((!endFile.trimmed().isEmpty() && endLine > 0)
+                                  ? QStringLiteral("%1:%2").arg(QFileInfo(endFile).fileName()).arg(endLine)
+                                  : endSymbol.trimmed());
+      if (!startLbl.isEmpty() && !endLbl.isEmpty()) {
+        return QStringLiteral("%1 -> %2").arg(startLbl, endLbl);
+      }
+      return !startLbl.isEmpty() ? startLbl : endLbl;
+    }
   }
   return {};
 }
@@ -84,6 +98,7 @@ QString eventPointTypeToString(EventPointType type) {
     case EventPointType::Catchpoint: return QStringLiteral("catchpoint");
     case EventPointType::Tracepoint: return QStringLiteral("tracepoint");
     case EventPointType::MpiEvent: return QStringLiteral("mpi_event");
+    case EventPointType::Timepoint: return QStringLiteral("timepoint");
   }
   return QStringLiteral("source_breakpoint");
 }
@@ -105,6 +120,9 @@ EventPointType eventPointTypeFromString(const QString& str, bool* ok) {
   if (s == QStringLiteral("mpi_event") || s == QStringLiteral("mpi")) {
     return EventPointType::MpiEvent;
   }
+  if (s == QStringLiteral("timepoint") || s == QStringLiteral("timer")) {
+    return EventPointType::Timepoint;
+  }
   if (ok) *ok = false;
   return EventPointType::SourceBreakpoint;
 }
@@ -117,7 +135,7 @@ EventPointRegistry& EventPointRegistry::instance() {
 }
 
 QString EventPointRegistry::allocateDisplayCode(EventPointType type) {
-  const auto idx = std::min<size_t>(5, static_cast<size_t>(type));
+  const auto idx = std::min<size_t>(6, static_cast<size_t>(type));
   const uint32_t seq = m_nextSeqByType[idx]++;
   const char* prefix = "BP";
   switch (type) {
@@ -127,6 +145,7 @@ QString EventPointRegistry::allocateDisplayCode(EventPointType type) {
     case EventPointType::Catchpoint: prefix = "CP"; break;
     case EventPointType::Tracepoint: prefix = "TP"; break;
     case EventPointType::MpiEvent: prefix = "MPI"; break;
+    case EventPointType::Timepoint: prefix = "TM"; break;
   }
   return QStringLiteral("%1-%2").arg(QLatin1String(prefix)).arg(seq, 3, 10, QLatin1Char('0'));
 }

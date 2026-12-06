@@ -11,6 +11,7 @@
 #include "../../core/execution_control/BackendCapabilities.hpp"
 #include "../../core/execution_control/CheckpointManager.hpp"
 #include "../../core/execution_control/EventPointRegistry.hpp"
+#include "../../core/execution_control/TimepointTracker.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../widgets/debugger/ActionPipelineEditorWidget.hpp"
 
@@ -48,6 +49,7 @@ class ExecutionControlDock : public QDockWidget {
     Watchpoints,
     Catchpoints,
     Tracepoints,
+    Timepoints,
     MpiEvents,
     Dependencies,
     SignalDisposition,
@@ -92,6 +94,9 @@ class ExecutionControlDock : public QDockWidget {
   /** @brief Binds the per-rank `CheckpointManager` displayed on the Checkpoints page. */
   void setCheckpointManager(core::execution::CheckpointManager* manager);
 
+  /** @brief Binds the `TimepointTracker` displayed in the Timing Metrics tab (defaults to singleton). */
+  void setTimepointTracker(core::execution::TimepointTracker* tracker);
+
   /** @brief Rebuilds badges, table rows, detail tabs, and footer counts from `EventPointRegistry`. */
   void refreshFromRegistry();
 
@@ -110,6 +115,12 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QComboBox* schedulerLockingCombo() const { ensureUiBuilt(); return m_schedulerLockCombo; }
   [[nodiscard]] QTableWidget* checkpointsTable() const { ensureUiBuilt(); return m_checkpointsTable; }
   [[nodiscard]] QTableWidget* hitHistoryTable() const { ensureUiBuilt(); return m_hitHistoryTable; }
+  [[nodiscard]] QTableWidget* timingMetricsTable() const { ensureUiBuilt(); return m_timingMetricsTable; }
+  [[nodiscard]] QLabel* timingSummaryLabel() const { ensureUiBuilt(); return m_timingSummaryLabel; }
+  [[nodiscard]] QPushButton* resetTimingStatsButton() const {
+    ensureUiBuilt();
+    return m_resetTimingStatsBtn;
+  }
   [[nodiscard]] QString checkpointSafetyBadgeText() const;
   [[nodiscard]] QString checkpointScopeTitleText() const;
   [[nodiscard]] QString activePageHeading() const;
@@ -150,6 +161,7 @@ class ExecutionControlDock : public QDockWidget {
   void updateBadgeCounts();
   void rebuildEventPointsTable();
   void populateDetailCard(const core::execution::EventPointSpec* spec);
+  void refreshTimingMetricsTab(uint64_t eventPointId);
   void rebuildActionPills(const QVector<core::execution::EventAction>& actions);
   void commitDetailEditsToRegistry();
   void refreshSecondaryPages();
@@ -163,6 +175,8 @@ class ExecutionControlDock : public QDockWidget {
   core::execution::EventPointRegistry* m_registry = nullptr;
   core::execution::HitHistoryStore* m_historyStore = nullptr;
   core::execution::CheckpointManager* m_checkpointManager = nullptr;
+  core::execution::TimepointTracker* m_timepointTracker = nullptr;
+  QMetaObject::Connection m_timepointConn;
   QPointer<IBackendCoordinator> m_coordinator;
   SidebarCategory m_activeCategory = SidebarCategory::Breakpoints;
   uint64_t m_selectedEventPointId = 0;
@@ -215,6 +229,12 @@ class ExecutionControlDock : public QDockWidget {
   // Tab 4: Dependencies
   QComboBox* m_dependsOnCombo = nullptr;
   QLabel* m_dependentsSummaryLabel = nullptr;
+
+  // Tab 5: Timing Metrics (for EventPointType::Timepoint)
+  QWidget* m_timingMetricsTab = nullptr;
+  QLabel* m_timingSummaryLabel = nullptr;
+  QTableWidget* m_timingMetricsTable = nullptr;
+  QPushButton* m_resetTimingStatsBtn = nullptr;
 
   // Secondary page dynamic tables/labels
   QTableWidget* m_signalTable = nullptr;

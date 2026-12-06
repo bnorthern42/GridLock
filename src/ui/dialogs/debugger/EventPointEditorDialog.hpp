@@ -96,6 +96,11 @@ class EventPointEditorDialog : public QDialog {
   [[nodiscard]] QLineEdit* traceLogFormatEdit() const noexcept { return m_traceFormatEdit; }
   [[nodiscard]] QComboBox* mpiSymbolCombo() const noexcept { return m_mpiSymbolCombo; }
   [[nodiscard]] QComboBox* mpiKindCombo() const noexcept { return m_mpiKindCombo; }
+  [[nodiscard]] QLineEdit* timepointStartEdit() const noexcept { return m_timepointStartEdit; }
+  [[nodiscard]] QLineEdit* timepointEndEdit() const noexcept { return m_timepointEndEdit; }
+  [[nodiscard]] QCheckBox* timepointInlineLensCheck() const noexcept {
+    return m_timepointInlineLensCheck;
+  }
   [[nodiscard]] QLineEdit* conditionEdit() const noexcept { return m_conditionEdit; }
   [[nodiscard]] QRadioButton* allRanksRadio() const noexcept { return m_allRanksRadio; }
   [[nodiscard]] QRadioButton* selectedRanksRadio() const noexcept { return m_selectedRanksRadio; }
@@ -152,6 +157,9 @@ class EventPointEditorDialog : public QDialog {
   QLineEdit* m_traceFormatEdit = nullptr;
   QComboBox* m_mpiSymbolCombo = nullptr;
   QComboBox* m_mpiKindCombo = nullptr;
+  QLineEdit* m_timepointStartEdit = nullptr;
+  QLineEdit* m_timepointEndEdit = nullptr;
+  QCheckBox* m_timepointInlineLensCheck = nullptr;
 
   // Condition & Trigger scope
   QLineEdit* m_conditionEdit = nullptr;

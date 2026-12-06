@@ -1,0 +1,125 @@
+/**
+ * @file TimepointTracker.hpp
+ * @brief Per-rank `Start -> End` monotonic timing tracker (`TimepointTracker`), cross-rank
+ *        latency/skew statistics, and `AnchorStore` inline timing lens formatter.
+ */
+
+#pragma once
+
+#include "../editor/BufferEngine.hpp"
+#include "EventPointRegistry.hpp"
+
+#include <QMap>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <chrono>
+#include <cstdint>
+#include <optional>
+#include <unordered_map>
+
+namespace gridlock::core::execution {
+
+/** @brief Per-rank rolling latency statistics for one `EventPointType::Timepoint`. */
+struct RankTimingStats {
+  int rank = 0;
+  double lastMs = 0.0;
+  double minMs = 0.0;
+  double maxMs = 0.0;
+  double avgMs = 0.0;
+  uint64_t sampleCount = 0;
+  uint64_t unmatchedStartCount = 0;
+  bool hasActiveStart = false;
+};
+
+/** @brief Aggregated cross-rank latency & skew summary for one `EventPointType::Timepoint`. */
+struct TimepointSummary {
+  uint64_t eventPointId = 0;
+  QString displayCode;
+  QString startTarget;
+  QString endTarget;
+  uint64_t totalSamples = 0;
+  double minMs = 0.0;
+  double maxMs = 0.0;
+  double avgMs = 0.0;
+  double skewPct = 0.0;
+  QVector<RankTimingStats> perRank;
+  QStringList warnings;
+};
+
+/**
+ * @class TimepointTracker
+ * @brief Tracks per-rank `steady_clock` timestamps between paired `Start` and `End` probes,
+ *        aggregates min/avg/max/skew across MPI ranks, detects unmatched/re-entered starts,
+ *        and formats/applies `AnchorStore` inline timing lenses.
+ */
+class TimepointTracker : public QObject {
+  Q_OBJECT
+
+ public:
+  using Clock = std::chrono::steady_clock;
+  using TimePoint = Clock::time_point;
+
+  static constexpr uint64_t kTimepointLensAnchorTag = 0x54494D4550545331ULL;
+
+  explicit TimepointTracker(QObject* parent = nullptr);
+  ~TimepointTracker() override = default;
+
+  [[nodiscard]] static TimepointTracker& instance();
+
+  /** @brief Records a `Start` probe hit for `rank`. Warns if `rank` already had an open start. */
+  void recordStartHit(uint64_t eventPointId, int rank, TimePoint ts = Clock::now());
+
+  /**
+   * @brief Records an `End` probe hit for `rank`, returning elapsed milliseconds if a matching
+   *        `Start` timestamp was active (or `std::nullopt` with a recorded warning otherwise).
+   */
+  std::optional<double> recordEndHit(uint64_t eventPointId, int rank, TimePoint ts = Clock::now());
+
+  /** @brief Computes aggregated min/avg/max/skew and per-rank rows for `eventPointId`. */
+  [[nodiscard]] TimepointSummary summary(uint64_t eventPointId,
+                                         const EventPointRegistry* registry = nullptr) const;
+
+  /** @brief Clears accumulated timing samples and warnings for `eventPointId`. */
+  void resetStats(uint64_t eventPointId);
+
+  /** @brief Clears all tracked timepoint state across every event point. */
+  void resetAll();
+
+  /** @brief Formats a compact end-of-line virtual text lens (`// time: avg ... | r0: ... .. r5: ...`). */
+  [[nodiscard]] static QString formatInlineLensSummary(const TimepointSummary& summary);
+
+  /** @brief Attaches an `AnchorStore` extmark virtual-text timing lens at `zeroBasedEndLine`. */
+  static core::editor::AnchorId applyInlineLens(core::editor::BufferEngine& buffer,
+                                                size_t zeroBasedEndLine,
+                                                const TimepointSummary& summary);
+
+  /** @brief Removes all timepoint virtual-text lenses from `buffer`. */
+  static void clearInlineLenses(core::editor::BufferEngine& buffer);
+
+ signals:
+  void statsUpdated(uint64_t eventPointId);
+
+ private:
+  struct RankSlot {
+    bool hasActiveStart = false;
+    TimePoint activeStart{};
+    double lastMs = 0.0;
+    double minMs = 0.0;
+    double maxMs = 0.0;
+    double totalMs = 0.0;
+    uint64_t sampleCount = 0;
+    uint64_t unmatchedStartCount = 0;
+  };
+
+  struct TimepointState {
+    QMap<int, RankSlot> ranks;
+    QStringList warnings;
+  };
+
+  std::unordered_map<uint64_t, TimepointState> m_states;
+};
+
+}  // namespace gridlock::core::execution

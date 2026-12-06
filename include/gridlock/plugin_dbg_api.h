@@ -202,6 +202,32 @@ typedef struct gridlock_event_point_create_desc_s {
   int32_t capture_stack;
 } gridlock_event_point_create_desc_t;
 
+typedef struct gridlock_timepoint_rank_stat_t {
+  int32_t rank;
+  uint64_t sample_count;
+  double last_ms;
+  double min_ms;
+  double avg_ms;
+  double max_ms;
+} gridlock_timepoint_rank_stat_t;
+
+#define GRIDLOCK_MAX_TIMEPOINT_RANK_STATS 64
+
+typedef struct gridlock_timepoint_record_t {
+  uint32_t struct_size;
+  uint64_t id;
+  char display_code_utf8[32];
+  char start_target_utf8[192];
+  char end_target_utf8[192];
+  uint64_t total_samples;
+  double min_ms;
+  double avg_ms;
+  double max_ms;
+  double skew_pct;
+  uint32_t rank_stat_count;
+  gridlock_timepoint_rank_stat_t per_rank[GRIDLOCK_MAX_TIMEPOINT_RANK_STATS];
+} gridlock_timepoint_record_t;
+
 typedef struct gridlock_dbg_api_s {
   uint32_t struct_size;
   GridLockStatus (GRIDLOCK_CALL *active_rank)(void* host_ctx, int32_t* out_rank);
@@ -277,6 +303,10 @@ typedef struct gridlock_dbg_api_s {
   GridLockStatus (GRIDLOCK_CALL *add_event_point)(void* host_ctx,
                                                   const gridlock_event_point_create_desc_t* desc,
                                                   uint64_t* out_id);
+  GridLockStatus (GRIDLOCK_CALL *query_timepoints)(void* host_ctx,
+                                                   gridlock_timepoint_record_t* out_records,
+                                                   size_t max_records,
+                                                   size_t* out_count);
 } gridlock_dbg_api_t;
 
 #ifdef __cplusplus

@@ -50,6 +50,14 @@ EventPointSpec makeSampleSpec(EventPointType type, const QString& target, const 
       s.mpiKind = MpiEventKind::CollectiveMismatch;
       s.mpiSymbolFilter = target;
       break;
+    case EventPointType::Timepoint:
+      s.file = QStringLiteral("solver.cpp");
+      s.line = 112;
+      s.endFile = QStringLiteral("solver.cpp");
+      s.endLine = 189;
+      s.endTarget = QStringLiteral("solver.cpp:189");
+      s.actions.clear();
+      break;
   }
   return s;
 }

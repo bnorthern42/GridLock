@@ -238,8 +238,68 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   depLayout->addStretch(1);
   m_detailTabs->addTab(depTab, tr("Dependencies"));
 
+  // --- Tab 5: Timing Metrics (per-rank latency & skew breakdown for Timepoints) ---
+  m_timingMetricsTab = new QWidget(m_detailTabs);
+  auto* tmLayout = new QVBoxLayout(m_timingMetricsTab);
+  tmLayout->setContentsMargins(6, 8, 6, 6);
+  tmLayout->setSpacing(6);
+  auto* tmHdr = new QHBoxLayout();
+  m_timingSummaryLabel = new QLabel(tr("No timing samples recorded yet."), m_timingMetricsTab);
+  m_resetTimingStatsBtn = new QPushButton(tr("Reset Stats"), m_timingMetricsTab);
+  m_resetTimingStatsBtn->setObjectName(QStringLiteral("resetTimingStatsBtn"));
+  connect(m_resetTimingStatsBtn, &QPushButton::clicked, this, [this]() {
+    if (m_timepointTracker && m_selectedEventPointId != 0) {
+      m_timepointTracker->resetStats(m_selectedEventPointId);
+    }
+  });
+  tmHdr->addWidget(m_timingSummaryLabel, 1);
+  tmHdr->addWidget(m_resetTimingStatsBtn);
+  tmLayout->addLayout(tmHdr);
+
+  m_timingMetricsTable = new QTableWidget(0, 6, m_timingMetricsTab);
+  m_timingMetricsTable->setObjectName(QStringLiteral("timepointMetricsTable"));
+  m_timingMetricsTable->setHorizontalHeaderLabels(
+      {tr("Rank"), tr("Last (ms)"), tr("Min (ms)"), tr("Avg (ms)"), tr("Max (ms)"), tr("Samples")});
+  m_timingMetricsTable->verticalHeader()->setVisible(false);
+  m_timingMetricsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  m_timingMetricsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+  m_timingMetricsTable->horizontalHeader()->setStretchLastSection(true);
+  tmLayout->addWidget(m_timingMetricsTable, 1);
+  m_detailTabs->addTab(m_timingMetricsTab, tr("Timing Metrics"));
+
   cardLayout->addWidget(m_detailTabs);
   parentLayout->addWidget(m_detailCard);
+}
+
+void ExecutionControlDock::refreshTimingMetricsTab(uint64_t eventPointId) {
+  if (!m_timingMetricsTable || !m_timingSummaryLabel) return;
+  if (!m_timepointTracker || eventPointId == 0) {
+    m_timingSummaryLabel->setText(tr("No timing samples recorded yet."));
+    m_timingMetricsTable->setRowCount(0);
+    return;
+  }
+  const auto sum = m_timepointTracker->summary(eventPointId, m_registry);
+  if (sum.totalSamples == 0) {
+    m_timingSummaryLabel->setText(tr("No timing samples recorded yet."));
+  } else {
+    m_timingSummaryLabel->setText(
+        tr("Samples: %1 · Avg: %2 ms · Min: %3 ms · Max: %4 ms · Skew: %5%")
+            .arg(sum.totalSamples)
+            .arg(sum.avgMs, 0, 'f', 2)
+            .arg(sum.minMs, 0, 'f', 2)
+            .arg(sum.maxMs, 0, 'f', 2)
+            .arg(sum.skewPct, 0, 'f', 1));
+  }
+  m_timingMetricsTable->setRowCount(sum.perRank.size());
+  for (int row = 0; row < sum.perRank.size(); ++row) {
+    const auto& r = sum.perRank[row];
+    m_timingMetricsTable->setItem(row, 0, new QTableWidgetItem(QString::number(r.rank)));
+    m_timingMetricsTable->setItem(row, 1, new QTableWidgetItem(QString::number(r.lastMs, 'f', 2)));
+    m_timingMetricsTable->setItem(row, 2, new QTableWidgetItem(QString::number(r.minMs, 'f', 2)));
+    m_timingMetricsTable->setItem(row, 3, new QTableWidgetItem(QString::number(r.avgMs, 'f', 2)));
+    m_timingMetricsTable->setItem(row, 4, new QTableWidgetItem(QString::number(r.maxMs, 'f', 2)));
+    m_timingMetricsTable->setItem(row, 5, new QTableWidgetItem(QString::number(r.sampleCount)));
+  }
 }
 
 void ExecutionControlDock::rebuildActionPills(const QVector<EventAction>& actions) {
@@ -346,6 +406,16 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
               ? tr("Downstream dependents: none")
               : tr("Downstream dependents: %1").arg(downstreamCodes.join(QStringLiteral(", "))));
     }
+  }
+
+  if (m_detailTabs && m_timingMetricsTab) {
+    const int tmIdx = m_detailTabs->indexOf(m_timingMetricsTab);
+    if (tmIdx >= 0) {
+      m_detailTabs->setTabVisible(tmIdx, spec->type == EventPointType::Timepoint);
+    }
+  }
+  if (spec->type == EventPointType::Timepoint) {
+    refreshTimingMetricsTab(spec->id);
   }
 
   rebuildActionPills(spec->actions);

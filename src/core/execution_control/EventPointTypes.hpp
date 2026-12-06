@@ -26,6 +26,7 @@ enum class EventPointType : uint8_t {
   Catchpoint = 3,
   Tracepoint = 4,
   MpiEvent = 5,
+  Timepoint = 6,
 };
 
 /** @brief Runtime catchpoint sub-category (`throw`, `catch`, `syscall`, `fork`, `exec`, `dlopen`). */
@@ -251,6 +252,13 @@ struct EventPointSpec {
   // MPI event fields
   MpiEventKind mpiKind = MpiEventKind::CollectiveCall;
   QString mpiSymbolFilter;
+
+  // Timepoint fields (paired Start -> End per-rank timing)
+  QString endTarget;
+  QString endFile;
+  int endLine = 0;
+  QString endSymbol;
+  bool showInlineLens = true;
 
   // Triggering, chaining & action pipeline
   bool enabled = true;

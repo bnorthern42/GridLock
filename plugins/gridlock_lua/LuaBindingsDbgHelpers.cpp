@@ -494,6 +494,74 @@ int l_dbg_add_event_point(lua_State* L) {
   return 1;
 }
 
+int l_dbg_timepoints(lua_State* L) {
+  auto* rt = LuaVmRuntime::fromLua(L);
+  if (rt == nullptr || rt->host() == nullptr || rt->host()->dbg == nullptr ||
+      rt->host()->dbg->struct_size <
+          offsetof(gridlock_dbg_api_t, query_timepoints) + sizeof(void*) ||
+      rt->host()->dbg->query_timepoints == nullptr) {
+    lua_newtable(L);
+    return 1;
+  }
+  size_t count = 0;
+  if (rt->host()->dbg->query_timepoints(rt->host()->host_ctx, nullptr, 0, &count) != GRIDLOCK_OK ||
+      count == 0u) {
+    lua_newtable(L);
+    return 1;
+  }
+  std::vector<gridlock_timepoint_record_t> recs(count);
+  if (rt->host()->dbg->query_timepoints(rt->host()->host_ctx, recs.data(), recs.size(), &count) !=
+      GRIDLOCK_OK) {
+    lua_newtable(L);
+    return 1;
+  }
+  lua_createtable(L, static_cast<int>(count), 0);
+  for (size_t i = 0; i < count; ++i) {
+    const auto& r = recs[i];
+    lua_createtable(L, 0, 10);
+    lua_pushinteger(L, static_cast<lua_Integer>(r.id));
+    lua_setfield(L, -2, "id");
+    lua_pushstring(L, r.display_code_utf8);
+    lua_setfield(L, -2, "code");
+    lua_pushstring(L, r.start_target_utf8);
+    lua_setfield(L, -2, "start_target");
+    lua_pushstring(L, r.end_target_utf8);
+    lua_setfield(L, -2, "end_target");
+    lua_pushinteger(L, static_cast<lua_Integer>(r.total_samples));
+    lua_setfield(L, -2, "samples");
+    lua_pushnumber(L, r.min_ms);
+    lua_setfield(L, -2, "min_ms");
+    lua_pushnumber(L, r.avg_ms);
+    lua_setfield(L, -2, "avg_ms");
+    lua_pushnumber(L, r.max_ms);
+    lua_setfield(L, -2, "max_ms");
+    lua_pushnumber(L, r.skew_pct);
+    lua_setfield(L, -2, "skew_pct");
+
+    lua_createtable(L, static_cast<int>(r.rank_stat_count), 0);
+    for (uint32_t j = 0; j < r.rank_stat_count; ++j) {
+      const auto& rs = r.per_rank[j];
+      lua_createtable(L, 0, 6);
+      lua_pushinteger(L, rs.rank);
+      lua_setfield(L, -2, "rank");
+      lua_pushnumber(L, rs.last_ms);
+      lua_setfield(L, -2, "last_ms");
+      lua_pushnumber(L, rs.min_ms);
+      lua_setfield(L, -2, "min_ms");
+      lua_pushnumber(L, rs.avg_ms);
+      lua_setfield(L, -2, "avg_ms");
+      lua_pushnumber(L, rs.max_ms);
+      lua_setfield(L, -2, "max_ms");
+      lua_pushinteger(L, static_cast<lua_Integer>(rs.sample_count));
+      lua_setfield(L, -2, "samples");
+      lua_rawseti(L, -2, static_cast<int>(j + 1));
+    }
+    lua_setfield(L, -2, "per_rank");
+    lua_rawseti(L, -2, static_cast<int>(i + 1));
+  }
+  return 1;
+}
+
 }  // namespace
 
 void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx) {
@@ -502,6 +570,7 @@ void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx) {
       {"add_breakpoint", &l_dbg_add_breakpoint},
       {"event_points", &l_dbg_event_points},
       {"add_event_point", &l_dbg_add_event_point},
+      {"timepoints", &l_dbg_timepoints},
       {"collectives", &l_dbg_collectives},
       {"queues", &l_dbg_queues},
       {nullptr, nullptr},

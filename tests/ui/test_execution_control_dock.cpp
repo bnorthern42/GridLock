@@ -60,6 +60,11 @@ EventPointSpec makeSpec(EventPointType type, const QString& target) {
       s.mpiKind = MpiEventKind::CollectiveMismatch;
       s.mpiSymbolFilter = target;
       break;
+    case EventPointType::Timepoint:
+      s.symbol = target;
+      s.endTarget = target;
+      s.actions.clear();
+      break;
   }
   return s;
 }
@@ -264,7 +269,7 @@ class TestExecutionControlDock : public QObject {
 
     QTabWidget* tabs = dock.detailTabs();
     QVERIFY(tabs != nullptr);
-    QCOMPARE(tabs->count(), 5);
+    QCOMPARE(tabs->count(), 6);
     QCOMPARE(tabs->tabText(0), QStringLiteral("General"));
     QCOMPARE(tabs->tabText(1), QStringLiteral("Conditions"));
     QCOMPARE(tabs->tabText(2), QStringLiteral("Scope"));

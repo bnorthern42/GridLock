@@ -37,6 +37,8 @@ QString glyphForEventType(EventPointType type) {
       return QStringLiteral("◫");
     case EventPointType::MpiEvent:
       return QStringLiteral("☍");
+    case EventPointType::Timepoint:
+      return QStringLiteral("⏱");
   }
   return QStringLiteral("●");
 }
@@ -54,6 +56,8 @@ QColor colorForEventType(EventPointType type, const core::managers::ThemeManager
       return QColor(pal.successHex.isEmpty() ? QStringLiteral("#10b981") : pal.successHex);
     case EventPointType::MpiEvent:
       return QColor(pal.infoHex.isEmpty() ? QStringLiteral("#3b82f6") : pal.infoHex);
+    case EventPointType::Timepoint:
+      return QColor(QStringLiteral("#06b6d4"));
   }
   return QColor(pal.accentHex);
 }
@@ -71,6 +75,8 @@ ExecutionControlDock::SidebarCategory categoryForEventType(EventPointType type) 
       return ExecutionControlDock::SidebarCategory::Tracepoints;
     case EventPointType::MpiEvent:
       return ExecutionControlDock::SidebarCategory::MpiEvents;
+    case EventPointType::Timepoint:
+      return ExecutionControlDock::SidebarCategory::Timepoints;
   }
   return ExecutionControlDock::SidebarCategory::Breakpoints;
 }
@@ -83,6 +89,8 @@ EventPointType preferredEventTypeForCategory(ExecutionControlDock::SidebarCatego
       return EventPointType::Catchpoint;
     case ExecutionControlDock::SidebarCategory::Tracepoints:
       return EventPointType::Tracepoint;
+    case ExecutionControlDock::SidebarCategory::Timepoints:
+      return EventPointType::Timepoint;
     case ExecutionControlDock::SidebarCategory::MpiEvents:
       return EventPointType::MpiEvent;
     default:
@@ -109,6 +117,7 @@ ExecutionControlDock::ExecutionControlDock(
       if (m_uiBuilt) refreshFromRegistry();
     });
   }
+  setTimepointTracker(&core::execution::TimepointTracker::instance());
   connect(&core::managers::ThemeManager::instance(),
           &core::managers::ThemeManager::themeModeChanged, this, [this](bool) {
             if (m_uiBuilt) reloadStyle();
@@ -227,6 +236,7 @@ QWidget* ExecutionControlDock::buildSidebar(QWidget* parent) {
   addNavItem(SidebarCategory::Watchpoints, QStringLiteral("◉"), true);
   addNavItem(SidebarCategory::Catchpoints, QStringLiteral("⚡"), true);
   addNavItem(SidebarCategory::Tracepoints, QStringLiteral("◫"), true);
+  addNavItem(SidebarCategory::Timepoints, QStringLiteral("⏱"), true);
   addNavItem(SidebarCategory::MpiEvents, QStringLiteral("☍"), true);
   addNavItem(SidebarCategory::Dependencies, QStringLiteral("⑂"), true);
 
@@ -334,6 +344,7 @@ bool ExecutionControlDock::isEventPointsCategory(SidebarCategory category) noexc
     case SidebarCategory::Watchpoints:
     case SidebarCategory::Catchpoints:
     case SidebarCategory::Tracepoints:
+    case SidebarCategory::Timepoints:
     case SidebarCategory::MpiEvents:
     case SidebarCategory::Dependencies:
       return true;
@@ -352,6 +363,8 @@ QString ExecutionControlDock::categoryTitle(SidebarCategory category) {
       return QStringLiteral("Catchpoints");
     case SidebarCategory::Tracepoints:
       return QStringLiteral("Tracepoints");
+    case SidebarCategory::Timepoints:
+      return QStringLiteral("Timepoints");
     case SidebarCategory::MpiEvents:
       return QStringLiteral("MPI Events");
     case SidebarCategory::Dependencies:
@@ -507,9 +520,23 @@ void ExecutionControlDock::refreshFromRegistry() {
   updateFooterLabels();
 }
 
+void ExecutionControlDock::setTimepointTracker(core::execution::TimepointTracker* tracker) {
+  if (m_timepointConn) QObject::disconnect(m_timepointConn);
+  m_timepointTracker = tracker ? tracker : &core::execution::TimepointTracker::instance();
+  m_timepointConn = connect(m_timepointTracker, &core::execution::TimepointTracker::statsUpdated,
+                            this, [this](uint64_t epId) {
+                              if (m_uiBuilt && epId == m_selectedEventPointId) {
+                                refreshTimingMetricsTab(epId);
+                              }
+                            });
+  if (m_uiBuilt && m_selectedEventPointId != 0) {
+    refreshTimingMetricsTab(m_selectedEventPointId);
+  }
+}
+
 void ExecutionControlDock::updateBadgeCounts() {
   m_badgeCounts.clear();
-  int bp = 0, wp = 0, cp = 0, tp = 0, mpi = 0, dep = 0;
+  int bp = 0, wp = 0, cp = 0, tp = 0, tm = 0, mpi = 0, dep = 0;
   if (m_registry) {
     for (const auto& ep : m_registry->allEventPoints()) {
       switch (ep.type) {
@@ -529,6 +556,9 @@ void ExecutionControlDock::updateBadgeCounts() {
         case EventPointType::MpiEvent:
           ++mpi;
           break;
+        case EventPointType::Timepoint:
+          ++tm;
+          break;
       }
       if (ep.dependsOnId > 0) ++dep;
     }
@@ -537,6 +567,7 @@ void ExecutionControlDock::updateBadgeCounts() {
   m_badgeCounts[static_cast<int>(SidebarCategory::Watchpoints)] = wp;
   m_badgeCounts[static_cast<int>(SidebarCategory::Catchpoints)] = cp;
   m_badgeCounts[static_cast<int>(SidebarCategory::Tracepoints)] = tp;
+  m_badgeCounts[static_cast<int>(SidebarCategory::Timepoints)] = tm;
   m_badgeCounts[static_cast<int>(SidebarCategory::MpiEvents)] = mpi;
   m_badgeCounts[static_cast<int>(SidebarCategory::Dependencies)] = dep;
 
@@ -558,6 +589,8 @@ bool ExecutionControlDock::matchesActiveCategory(const EventPointSpec& spec) con
       return spec.type == EventPointType::Catchpoint;
     case SidebarCategory::Tracepoints:
       return spec.type == EventPointType::Tracepoint;
+    case SidebarCategory::Timepoints:
+      return spec.type == EventPointType::Timepoint;
     case SidebarCategory::MpiEvents:
       return spec.type == EventPointType::MpiEvent;
     case SidebarCategory::Dependencies:

@@ -320,6 +320,7 @@ hpc_src_files = [
   'src/core/execution_control/TriggerEvaluator.cpp',
   'src/core/execution_control/ActionPipeline.cpp',
   'src/core/execution_control/CheckpointManager.cpp',
+  'src/core/execution_control/TimepointTracker.cpp',
   'src/core/models/VariableTreeModel.cpp',
 ]
 
@@ -338,6 +339,7 @@ hpc_moc_headers = [
   'src/core/execution_control/EventPointRegistry.hpp',
   'src/core/execution_control/ActionPipeline.hpp',
   'src/core/execution_control/CheckpointManager.hpp',
+  'src/core/execution_control/TimepointTracker.hpp',
   'src/core/models/VariableTreeModel.hpp',
 ]
 
@@ -378,6 +380,7 @@ plugins_src_files = [
   'src/core/plugins/autocmds/AutocmdDispatcher.cpp',
   'src/core/plugins/debugger/TypeVisualizerBridge.cpp',
   'src/core/plugins/debugger/DebuggerExtensionRegistry.cpp',
+  'src/core/plugins/debugger/DebuggerExtensionExecution.cpp',
   'src/core/plugins/ui_surfaces/PluginPanelModel.cpp',
   'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp',
   'src/core/plugins/extras/MarksAndRegistersStore.cpp',
@@ -1205,6 +1208,17 @@ test_event_point_actions_ui = executable('test_event_point_actions_ui',
   build_by_default : false,
 )
 test('test_event_point_actions_ui', test_event_point_actions_ui, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_timepoints = executable('test_timepoints',
+  ['tests/ui/test_timepoints.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_timepoints.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_timepoints', test_timepoints, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_execution_control_integration = executable('test_execution_control_integration',
   ['tests/ui/test_execution_control_integration.cpp'],

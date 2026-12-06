@@ -99,7 +99,7 @@ class EventPointRegistry : public QObject {
   [[nodiscard]] QString allocateDisplayCode(EventPointType type);
 
   uint64_t m_nextId = 1;
-  uint32_t m_nextSeqByType[6]{1, 1, 1, 1, 1, 1};
+  uint32_t m_nextSeqByType[7]{1, 1, 1, 1, 1, 1, 1};
   QVector<EventPointSpec> m_items;
 };
 

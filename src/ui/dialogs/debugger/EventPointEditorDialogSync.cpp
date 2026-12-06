@@ -76,6 +76,9 @@ void EventPointEditorDialog::setTargetInputText(const QString& text) {
     case EventPointType::MpiEvent:
       if (m_mpiSymbolCombo) m_mpiSymbolCombo->setEditText(text);
       break;
+    case EventPointType::Timepoint:
+      if (m_timepointStartEdit) m_timepointStartEdit->setText(text);
+      break;
   }
   updateLivePreview();
 }
@@ -152,6 +155,15 @@ EventPointSpec EventPointEditorDialog::buildSpec() const {
       if (m_mpiKindCombo) {
         s.mpiKind = static_cast<MpiEventKind>(m_mpiKindCombo->currentIndex());
       }
+      break;
+    case EventPointType::Timepoint:
+      parseFileLineSpec(m_timepointStartEdit ? m_timepointStartEdit->text() : QString(), &s.file,
+                        &s.line, &s.symbol);
+      if (m_timepointEndEdit) {
+        s.endTarget = m_timepointEndEdit->text().trimmed();
+        parseFileLineSpec(s.endTarget, &s.endFile, &s.endLine, &s.endSymbol);
+      }
+      s.showInlineLens = !m_timepointInlineLensCheck || m_timepointInlineLensCheck->isChecked();
       break;
   }
 
@@ -232,6 +244,28 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
         }
       }
       break;
+    case EventPointType::Timepoint: {
+      // Install paired Start and End probes across all matching MPI ranks.
+      if (!spec.file.isEmpty() && spec.line > 0) {
+        for (int rf : rankTargets) {
+          coordinator->setBreakpoint(spec.file, spec.line, spec.condition, rf);
+        }
+      } else if (!spec.symbol.isEmpty()) {
+        for (int rf : rankTargets) {
+          coordinator->setSymbolicBreakpoint(spec.symbol, spec.condition, rf, spec.pending);
+        }
+      }
+      if (!spec.endFile.isEmpty() && spec.endLine > 0) {
+        for (int rf : rankTargets) {
+          coordinator->setBreakpoint(spec.endFile, spec.endLine, spec.condition, rf);
+        }
+      } else if (!spec.endSymbol.isEmpty()) {
+        for (int rf : rankTargets) {
+          coordinator->setSymbolicBreakpoint(spec.endSymbol, spec.condition, rf, spec.pending);
+        }
+      }
+      break;
+    }
   }
 }
 
