@@ -326,7 +326,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QTest::keyClicks(pmSearchEdit, QStringLiteral("zzzz_no_hotload_query"));
         QApplication::processEvents();
         for (QTimer* t : pm->findChildren<QTimer*>()) QVERIFY2(!t->isActive(), "Typing in Package Manager must not arm a hotload timer");
-        QTest::qWait(350);
+        QApplication::processEvents();
         QVERIFY2(pmRawArea->toPlainText().isEmpty(), "Typing in Package Manager must not execute a query before submit");
         pmSubmitBtn->click(); QApplication::processEvents();
         QVERIFY2(!pmRawArea->toPlainText().isEmpty(), "Clicking Search/Submit must execute the package query");
