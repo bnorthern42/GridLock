@@ -133,6 +133,16 @@ class SelectionSet {
   void select_all(const PieceTable& table);
 
   /**
+   * @brief Builds a rectangular column/box selection spanning `[start_line..end_line]` and
+   *        UTF-8 codepoint columns `[start_col..end_col]`, clamping cleanly on shorter lines.
+   */
+  void setBoxSelection(const PieceTable& table,
+                       size_t start_line,
+                       size_t start_col,
+                       size_t end_line,
+                       size_t end_col);
+
+  /**
    * @brief Implements `Ctrl+D`: expands a caret to the word under cursor, or selects the next occurrence of `primary()`.
    * @return True if a word was selected or a new occurrence was added; false if none remained.
    */

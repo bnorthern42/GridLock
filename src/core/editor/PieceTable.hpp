@@ -133,11 +133,20 @@ class PieceTable {
    */
   void insert(size_t byte_offset, std::string_view utf8);
 
+  /** @brief Single non-overlapping replacement descriptor for `apply_batch()`. */
+  struct BatchEdit {
+    size_t start_byte = 0;
+    size_t delete_len = 0;
+    std::string_view insert_utf8;
+  };
+
   /**
-   * @brief Erases `byte_len` bytes starting at `byte_offset` (clamped onto valid UTF-8 boundaries).
-   * @param byte_offset Inclusive start byte offset.
-   * @param byte_len Number of bytes to erase.
+   * @brief Applies many sorted, non-overlapping replacements in a single O(P + K) pass
+   *        followed by an O(M) balanced AVL rebuild (avoids per-edit tree split/join churn).
    */
+  void apply_batch(const std::vector<BatchEdit>& sorted_asc_edits);
+
+  /** @brief Erases `byte_len` bytes starting at `byte_offset` (clamped onto valid UTF-8 boundaries). */
   void erase(size_t byte_offset, size_t byte_len);
 
   /** @brief Returns total UTF-8 byte length of the buffer. */

@@ -90,6 +90,7 @@ class BufferEngine {
   void move_line_start(bool extend = false);
   void move_line_end(bool extend = false);
   void select_all();
+  void set_box_selection(size_t start_line, size_t start_col, size_t end_line, size_t end_col);
   bool add_next_occurrence();
   bool expand_ast_selection();
   bool shrink_ast_selection();

@@ -1049,6 +1049,15 @@ test_shared_buffer_split_views = executable('test_shared_buffer_split_views',
 )
 test('test_shared_buffer_split_views', test_shared_buffer_split_views, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_box_selection_and_batch_edits = executable('test_box_selection_and_batch_edits',
+  ['tests/core/test_box_selection_and_batch_edits.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_box_selection_and_batch_edits.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_editor_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_box_selection_and_batch_edits', test_box_selection_and_batch_edits, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_source_code_view_cutover = executable('test_source_code_view_cutover',
   ['tests/ui/test_source_code_view_cutover.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_source_code_view_cutover.cpp', dependencies : qt6_dep),

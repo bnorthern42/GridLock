@@ -573,6 +573,76 @@ bool PieceTable::is_mapped_original() const noexcept {
   return m_original != nullptr && m_original->mapped_backing;
 }
 
+namespace {
+
+void collect_pieces_inorder(const NodePtr& n, std::vector<Piece>& out) {
+  if (!n) return;
+  collect_pieces_inorder(n->left, out);
+  out.push_back(n->piece);
+  collect_pieces_inorder(n->right, out);
+}
+
+[[nodiscard]] NodePtr build_balanced_tree(const std::vector<Piece>& pieces, size_t lo, size_t hi) {
+  if (lo >= hi) return nullptr;
+  const size_t mid = lo + (hi - lo) / 2;
+  NodePtr left = build_balanced_tree(pieces, lo, mid);
+  NodePtr right = build_balanced_tree(pieces, mid + 1, hi);
+  return make_node(pieces[mid], std::move(left), std::move(right));
+}
+
+}  // namespace
+
+void PieceTable::apply_batch(const std::vector<BatchEdit>& sorted_asc_edits) {
+  if (sorted_asc_edits.empty()) return;
+
+  std::vector<Piece> old_pieces;
+  old_pieces.reserve(m_pieceCount);
+  collect_pieces_inorder(m_root, old_pieces);
+
+  size_t total_ins = 0;
+  for (const auto& e : sorted_asc_edits) total_ins += e.insert_utf8.size();
+  auto add_chunk = std::make_shared<BufferChunk>();
+  add_chunk->data.reserve(total_ins);
+
+  std::vector<Piece> result;
+  result.reserve(old_pieces.size() + sorted_asc_edits.size() * 2 + 1);
+  size_t p_idx = 0, p_doc_start = 0, p_consumed = 0;
+
+  auto advance_old_until = [&](size_t target, bool emit) {
+    while (p_idx < old_pieces.size()) {
+      const Piece& cur = old_pieces[p_idx];
+      const size_t pos = p_doc_start + p_consumed, end = p_doc_start + cur.length;
+      if (pos >= target) break;
+      const size_t take = std::min(target - pos, end - pos);
+      if (emit && take > 0) {
+        const size_t s = cur.start + p_consumed;
+        const size_t nl = (p_consumed == 0 && take == cur.length)
+                              ? cur.newlines : cur.chunk->count_newlines(s, take);
+        result.push_back(Piece{cur.chunk, s, take, nl});
+      }
+      p_consumed += take;
+      if (p_consumed >= cur.length) { p_doc_start = end; p_consumed = 0; ++p_idx; }
+    }
+  };
+
+  for (const auto& e : sorted_asc_edits) {
+    advance_old_until(e.start_byte, true);
+    if (e.delete_len > 0) advance_old_until(e.start_byte + e.delete_len, false);
+    if (!e.insert_utf8.empty()) {
+      size_t ins_nl = 0;
+      const size_t off = add_chunk->append(e.insert_utf8, &ins_nl);
+      result.push_back(Piece{add_chunk, off, e.insert_utf8.size(), ins_nl});
+    }
+  }
+  advance_old_until(m_totalBytes, true);
+
+  m_activeAddChunk.reset();
+  m_root = build_balanced_tree(result, 0, result.size());
+  m_totalBytes = node_bytes(m_root);
+  m_totalNewlines = node_newlines(m_root);
+  m_pieceCount = node_pieces(m_root);
+}
+
 void PieceTable::insert(size_t byte_offset, std::string_view utf8) {
   if (utf8.empty()) return;
   const size_t target = clamp_to_char_boundary_left(std::min(byte_offset, m_totalBytes));

@@ -177,6 +177,14 @@ void BufferEngine::select_all() {
   m_selections.select_all(m_table);
 }
 
+void BufferEngine::set_box_selection(size_t start_line,
+                                     size_t start_col,
+                                     size_t end_line,
+                                     size_t end_col) {
+  m_history.seal_coalescing();
+  m_selections.setBoxSelection(m_table, start_line, start_col, end_line, end_col);
+}
+
 bool BufferEngine::add_next_occurrence() {
   m_history.seal_coalescing();
   return m_selections.add_next_occurrence(m_table);
@@ -375,35 +383,91 @@ void BufferEngine::apply_replacements(std::vector<PendingReplacement> replacemen
   tx.selections_before = m_selections;
   const size_t orig_primary = m_selections.primary_index();
 
-  std::vector<BufferEditDelta> deltas;
-  deltas.reserve(normalized.size());
+  const size_t count = normalized.size();
+  std::vector<size_t> post_offsets(count, 0);
   std::vector<SelectionRange> new_carets;
-  new_carets.reserve(normalized.size());
-
+  new_carets.reserve(count);
   std::ptrdiff_t cumulative_delta = 0;
-  for (const auto& rep : normalized) {
-    const auto post_offset =
-        static_cast<size_t>(static_cast<std::ptrdiff_t>(rep.start_byte) + cumulative_delta);
+  for (size_t i = 0; i < count; ++i) {
+    const auto& rep = normalized[i];
     const size_t del_len = rep.end_byte - rep.start_byte;
-
-    if (del_len > 0 || !rep.replacement.empty()) {
-      SingleEdit se;
-      se.pre_offset = rep.start_byte;
-      se.post_offset = post_offset;
-      se.deleted_text = (del_len > 0) ? m_table.slice(post_offset, del_len) : std::string{};
-      se.inserted_text = rep.replacement;
-      m_anchors.apply_edit(post_offset, del_len, rep.replacement.size(), &se.saved_anchors);
-      deltas.push_back(apply_table_replacement(m_table, post_offset, del_len, rep.replacement));
-      tx.edits.push_back(std::move(se));
-    }
-
-    new_carets.push_back(SelectionRange::caret(post_offset + rep.caret_offset_within_replacement));
+    const auto post_off =
+        static_cast<size_t>(static_cast<std::ptrdiff_t>(rep.start_byte) + cumulative_delta);
+    post_offsets[i] = post_off;
+    new_carets.push_back(SelectionRange::caret(post_off + rep.caret_offset_within_replacement));
     cumulative_delta +=
         static_cast<std::ptrdiff_t>(rep.replacement.size()) - static_cast<std::ptrdiff_t>(del_len);
   }
 
-  if (tx.edits.empty()) {
-    return;
+  const bool has_listeners = !m_listeners.empty();
+  std::vector<BufferEditDelta> deltas;
+  if (has_listeners) deltas.reserve(count);
+  tx.edits.resize(count);
+  size_t active_edits = 0;
+
+  if (count >= 32) {
+    // Heavy multi-cursor batch: record edits & shift anchors in reverse byte-offset order,
+    // then rebuild PieceTable in a single O(P + K) balanced pass.
+    std::vector<PieceTable::BatchEdit> batch;
+    batch.reserve(count);
+    for (size_t rev = count; rev > 0; --rev) {
+      const size_t i = rev - 1;
+      const auto& rep = normalized[i];
+      const size_t del_len = rep.end_byte - rep.start_byte;
+      if (del_len == 0 && rep.replacement.empty()) continue;
+
+      SingleEdit& se = tx.edits[i];
+      se.pre_offset = rep.start_byte;
+      se.post_offset = post_offsets[i];
+      se.deleted_text = (del_len > 0) ? m_table.slice(rep.start_byte, del_len) : std::string{};
+      se.inserted_text = rep.replacement;
+      m_anchors.apply_edit(rep.start_byte, del_len, rep.replacement.size(), &se.saved_anchors);
+      ++active_edits;
+    }
+    if (active_edits == 0) return;
+
+    const size_t old_total = m_table.byte_length();
+    const TextPoint old_end_pt = has_listeners ? m_table.offset_to_point(old_total) : TextPoint{};
+    for (size_t i = 0; i < count; ++i) {
+      const auto& rep = normalized[i];
+      const size_t del_len = rep.end_byte - rep.start_byte;
+      if (del_len == 0 && rep.replacement.empty()) continue;
+      batch.push_back(PieceTable::BatchEdit{rep.start_byte, del_len, rep.replacement});
+    }
+    m_table.apply_batch(batch);
+    if (has_listeners) {
+      deltas.push_back(BufferEditDelta{
+          0, old_total, m_table.byte_length(), {0, 0}, old_end_pt,
+          m_table.offset_to_point(m_table.byte_length()),
+      });
+    }
+  } else {
+    // Apply multi-cursor replacements in reverse byte-offset order so earlier offsets never shift.
+    for (size_t rev = count; rev > 0; --rev) {
+      const size_t i = rev - 1;
+      const auto& rep = normalized[i];
+      const size_t del_len = rep.end_byte - rep.start_byte;
+      if (del_len == 0 && rep.replacement.empty()) continue;
+
+      SingleEdit& se = tx.edits[i];
+      se.pre_offset = rep.start_byte;
+      se.post_offset = post_offsets[i];
+      se.deleted_text = (del_len > 0) ? m_table.slice(rep.start_byte, del_len) : std::string{};
+      se.inserted_text = rep.replacement;
+      m_anchors.apply_edit(rep.start_byte, del_len, rep.replacement.size(), &se.saved_anchors);
+
+      if (has_listeners) {
+        deltas.push_back(apply_table_replacement(m_table, rep.start_byte, del_len, rep.replacement));
+      } else {
+        if (del_len > 0) m_table.erase(rep.start_byte, del_len);
+        if (!rep.replacement.empty()) m_table.insert(rep.start_byte, rep.replacement);
+      }
+      ++active_edits;
+    }
+    if (active_edits == 0) return;
+    if (has_listeners) {
+      std::reverse(deltas.begin(), deltas.end());
+    }
   }
 
   if (update_selections_to_carets) {

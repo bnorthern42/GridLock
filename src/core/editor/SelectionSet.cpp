@@ -266,6 +266,47 @@ void SelectionSet::select_all(const PieceTable& table) {
   set_single(SelectionRange{0, table.byte_length(), std::nullopt});
 }
 
+void SelectionSet::setBoxSelection(const PieceTable& table,
+                                   size_t start_line,
+                                   size_t start_col,
+                                   size_t end_line,
+                                   size_t end_col) {
+  if (table.line_count() == 0) {
+    set_single(SelectionRange::caret(0));
+    return;
+  }
+  const size_t max_line = table.line_count() - 1;
+  const size_t lo_line = std::min(std::min(start_line, end_line), max_line);
+  const size_t hi_line = std::min(std::max(start_line, end_line), max_line);
+  const bool upward = (end_line < start_line);
+
+  auto col_to_byte = [&](size_t line, size_t target_col) -> size_t {
+    const LineRange lr = table.line_range(line);
+    if (target_col == 0 || lr.content_length() == 0) return lr.start_byte;
+    const std::string content = table.slice(lr.start_byte, lr.content_length());
+    size_t byte_pos = 0;
+    size_t col = 0;
+    while (byte_pos < content.size() && col < target_col) {
+      size_t next_pos = byte_pos;
+      (void)utf8::decode_next(content, byte_pos, &next_pos);
+      if (next_pos <= byte_pos) break;
+      byte_pos = next_pos;
+      ++col;
+    }
+    return lr.start_byte + byte_pos;
+  };
+
+  std::vector<SelectionRange> box;
+  box.reserve(hi_line - lo_line + 1);
+  for (size_t ln = lo_line; ln <= hi_line; ++ln) {
+    const size_t anchor_b = col_to_byte(ln, start_col);
+    const size_t active_b = col_to_byte(ln, end_col);
+    box.push_back(SelectionRange{anchor_b, active_b, end_col});
+  }
+  const size_t prim = upward ? 0 : (box.size() - 1);
+  set_ranges(std::move(box), prim);
+}
+
 bool SelectionSet::add_next_occurrence(const PieceTable& table) {
   const SelectionRange prim = primary();
   const size_t total_len = table.byte_length();

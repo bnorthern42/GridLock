@@ -83,6 +83,9 @@ class EditorController : public QObject {
 
   QPointer<EditorViewport> m_viewport;
   bool m_dragging = false;
+  bool m_boxSelecting = false;
+  size_t m_boxAnchorLine = 0;
+  size_t m_boxAnchorCol = 0;
   bool m_readOnly = false;
   QElapsedTimer m_doubleClickTimer;
   QPoint m_lastDoubleClickPos;
