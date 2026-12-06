@@ -74,7 +74,7 @@ void BufferExtensionStore::onPluginUnloading(uint32_t numericPluginId, const QSt
         it = m_buffers.erase(it);
       } else {
         const size_t before = it->second.extmarks.size();
-        it->second.purgePluginExtmarks(numericPluginId);
+        purgeEntryPluginExtmarks(it->second, numericPluginId);
         if (it->second.extmarks.size() != before) extmarkTouched.append(it->first);
         ++it;
       }
@@ -100,18 +100,18 @@ uint64_t BufferExtensionStore::registerOrUpdateFileBuffer(const QString& canonic
   if (m_uriToId.contains(key)) {
     const uint64_t existingId = m_uriToId.value(key);
     if (auto it = m_buffers.find(existingId); it != m_buffers.end() && !it->second.isBound()) {
-      it->second.setFullText(text);
+      setEntryFullTextUtf8(it->second, text.toStdString());
     }
     return existingId;
   }
   const uint64_t id = m_nextBufferId++;
-  VirtualBufferModel model;
-  model.bufferId = id;
-  model.uri = key;
-  model.title = QFileInfo(key).fileName();
-  model.isVirtual = key.contains(QStringLiteral("://"));
-  model.setFullText(text);
-  m_buffers.emplace(id, std::move(model));
+  BufferEntry entry;
+  entry.bufferId = id;
+  entry.uri = key;
+  entry.title = QFileInfo(key).fileName();
+  entry.isVirtual = key.contains(QStringLiteral("://"));
+  setEntryFullTextUtf8(entry, text.toStdString());
+  m_buffers.emplace(id, std::move(entry));
   m_uriToId.insert(key, id);
   if (m_activeBufferId == GRIDLOCK_INVALID_BUF_ID) m_activeBufferId = id;
   return id;
@@ -123,7 +123,7 @@ void BufferExtensionStore::bindBufferEngine(uint64_t bufId, core::editor::Buffer
   {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (auto it = m_buffers.find(bufId); it != m_buffers.end() && it->second.boundEngine != engine) {
-      it->second.bindEngine(engine);
+      bindEntryEngine(it->second, engine);
       rebound = true;
     }
   }
@@ -136,7 +136,7 @@ void BufferExtensionStore::unbindBufferEngine(uint64_t bufId, core::editor::Buff
   {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (auto it = m_buffers.find(bufId); it != m_buffers.end() && it->second.boundEngine == engine) {
-      it->second.unbindEngine(engine);
+      unbindEntryEngine(it->second, engine);
       rebound = true;
     }
   }
@@ -152,7 +152,7 @@ bool BufferExtensionStore::isBoundToEngine(uint64_t bufId) const {
 void BufferExtensionStore::syncHostBufferText(uint64_t bufId, const QString& text) {
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   if (auto it = m_buffers.find(bufId); it != m_buffers.end() && !it->second.isBound()) {
-    it->second.setFullText(text);
+    setEntryFullTextUtf8(it->second, text.toStdString());
   }
 }
 
@@ -166,15 +166,21 @@ void BufferExtensionStore::syncHostCursorAndSelection(uint64_t bufId,
                                                       uint32_t selEndCol) {
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   if (auto it = m_buffers.find(bufId); it != m_buffers.end() && !it->second.isBound()) {
-    if (hasSel) it->second.setSelection(selStartLine, selStartCol, selEndLine, selEndCol);
-    else it->second.setCursor(cursorLine, cursorCol);
+    auto& eng = it->second.engine();
+    if (hasSel) {
+      const size_t sOff = lineColToByteOffset(eng, selStartLine, selStartCol);
+      const size_t eOff = lineColToByteOffset(eng, std::max(selStartLine, selEndLine), selEndCol);
+      eng.set_selection({sOff, std::max(sOff, eOff)});
+    } else {
+      eng.set_cursor(lineColToByteOffset(eng, cursorLine, cursorCol));
+    }
   }
 }
 
 void BufferExtensionStore::notifyHostTabClosed(uint64_t bufId) {
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   if (auto it = m_buffers.find(bufId); it != m_buffers.end()) {
-    if (it->second.isBound()) it->second.unbindEngine(it->second.boundEngine);
+    if (it->second.isBound()) unbindEntryEngine(it->second, it->second.boundEngine);
     if (!it->second.isVirtual) {
       m_uriToId.remove(it->second.uri);
       if (m_activeBufferId == bufId) m_activeBufferId = GRIDLOCK_INVALID_BUF_ID;
@@ -202,19 +208,32 @@ uint64_t BufferExtensionStore::findBuffer(const QString& pathOrUri) const {
 uint32_t BufferExtensionStore::lineCount(uint64_t bufId) const {
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   const auto it = m_buffers.find(bufId);
-  return (it != m_buffers.end()) ? it->second.lineCount() : 0u;
+  return (it != m_buffers.end())
+             ? static_cast<uint32_t>(std::max<size_t>(1, it->second.engine().line_count()))
+             : 0u;
 }
 
 uint64_t BufferExtensionStore::bufferRevision(uint64_t bufId) const {
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   const auto it = m_buffers.find(bufId);
-  return (it != m_buffers.end()) ? it->second.revision() : 0u;
+  return (it != m_buffers.end()) ? it->second.engine().revision() : 0u;
 }
 
 QString BufferExtensionStore::fullText(uint64_t bufId) const {
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   const auto it = m_buffers.find(bufId);
-  return (it != m_buffers.end()) ? it->second.fullText() : QString();
+  if (it == m_buffers.end()) return QString();
+  const std::string utf8 = it->second.engine().text();
+  return QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size()));
+}
+
+std::string BufferExtensionStore::linesSliceUtf8(uint64_t bufId,
+                                                 int32_t startZeroBased,
+                                                 int32_t endZeroBased) const {
+  std::lock_guard<std::recursive_mutex> lock(m_mutex);
+  const auto it = m_buffers.find(bufId);
+  if (it == m_buffers.end()) return {};
+  return sliceEntryLinesUtf8(it->second.engine(), startZeroBased, endZeroBased);
 }
 
 bool BufferExtensionStore::isVirtualBuffer(uint64_t bufId) const {
@@ -257,7 +276,7 @@ QVector<ExtmarkRecord> BufferExtensionStore::extmarksInRange(uint64_t bufId,
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   const auto it = m_buffers.find(bufId);
   if (it == m_buffers.end()) return {};
-  return it->second.queryRange(startLineOneBased, endLineOneBased);
+  return queryEntryExtmarks(it->second, startLineOneBased, endLineOneBased);
 }
 
 bool BufferExtensionStore::updateExtmarkGravity(uint64_t bufId,
@@ -268,7 +287,7 @@ bool BufferExtensionStore::updateExtmarkGravity(uint64_t bufId,
   {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (auto it = m_buffers.find(bufId); it != m_buffers.end()) {
-      ok = it->second.updateExtmarkGravity(nsId, extmarkId, gravity);
+      ok = updateEntryExtmarkGravity(it->second, nsId, extmarkId, gravity);
     }
   }
   if (ok) emit bufferExtmarksChanged(bufId);
@@ -336,14 +355,14 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbOpenVirtual(
         existing.flags = flags;
       } else {
         id = self->m_nextBufferId++;
-        VirtualBufferModel model;
-        model.bufferId = id;
-        model.ownerPluginId = ctx->numericPluginId;
-        model.uri = uri;
-        model.title = title;
-        model.flags = flags;
-        model.isVirtual = true;
-        self->m_buffers.emplace(id, std::move(model));
+        BufferEntry entry;
+        entry.bufferId = id;
+        entry.ownerPluginId = ctx->numericPluginId;
+        entry.uri = uri;
+        entry.title = title;
+        entry.flags = flags;
+        entry.isVirtual = true;
+        self->m_buffers.emplace(id, std::move(entry));
         self->m_uriToId.insert(uri, id);
       }
       if (focusTab || self->m_activeBufferId == GRIDLOCK_INVALID_BUF_ID) self->m_activeBufferId = id;
@@ -410,7 +429,7 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbGetLineCount(
     std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
     const auto it = self->m_buffers.find(bufId);
     if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
-    *outCount = it->second.lineCount();
+    *outCount = static_cast<uint32_t>(std::max<size_t>(1, it->second.engine().line_count()));
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
@@ -423,14 +442,16 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbGetLines(
   try {
     BufferExtensionStore* self = bufStoreFromHostCtx(hostCtx);
     if (self == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-    QByteArray utf8;
+    std::string utf8;
     {
       std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
       const auto it = self->m_buffers.find(bufId);
       if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
-      utf8 = it->second.linesSlice(startLine, endLine).toUtf8();
+      utf8 = sliceEntryLinesUtf8(it->second.engine(), startLine, endLine);
     }
-    return CoreApiSubSystem::writeUtf8Output(utf8, outUtf8, cap, outLen);
+    return CoreApiSubSystem::writeUtf8Output(
+        QByteArray::fromRawData(utf8.data(), static_cast<qsizetype>(utf8.size())),
+        outUtf8, cap, outLen);
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }
@@ -443,11 +464,6 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetLines(
     PluginBindingContext* ctx = nullptr;
     BufferExtensionStore* self = bufStoreFromHostCtx(hostCtx, &ctx);
     if (self == nullptr || (lineCount > 0u && linesUtf8 == nullptr)) return GRIDLOCK_ERR_INVALID_ARG;
-    QStringList replacement;
-    replacement.reserve(static_cast<qsizetype>(lineCount));
-    for (size_t i = 0u; i < lineCount; ++i) {
-      replacement.append(linesUtf8[i] ? QString::fromUtf8(linesUtf8[i]) : QString());
-    }
     QString updatedText;
     {
       std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
@@ -458,9 +474,10 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetLines(
         return GRIDLOCK_ERR_READ_ONLY;
       }
       self->m_applyingPluginBufId.store(bufId, std::memory_order_release);
-      it->second.replaceLinesSlice(startLine, endLine, replacement);
+      replaceEntryLinesUtf8(it->second.engine(), startLine, endLine, linesUtf8, lineCount);
       self->m_applyingPluginBufId.store(GRIDLOCK_INVALID_BUF_ID, std::memory_order_release);
-      updatedText = it->second.fullText();
+      const std::string utf8 = it->second.engine().text();
+      updatedText = QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size()));
     }
     emit self->bufferLinesChanged(bufId, updatedText);
     return GRIDLOCK_OK;
@@ -477,7 +494,10 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbGetCursor(
     std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
     const auto it = self->m_buffers.find(bufId);
     if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
-    it->second.getCursor(*outLine, *outCol);
+    const auto& eng = it->second.engine();
+    const auto pt = eng.offset_to_point(eng.selections().primary().active_byte);
+    *outLine = static_cast<uint32_t>(pt.line + 1);
+    *outCol = static_cast<uint32_t>(pt.column);
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
@@ -494,8 +514,11 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetCursor(
       std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
       auto it = self->m_buffers.find(bufId);
       if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
-      it->second.setCursor(line, col);
-      it->second.getCursor(clampedLine, clampedCol);
+      auto& eng = it->second.engine();
+      eng.set_cursor(lineColToByteOffset(eng, line, col));
+      const auto pt = eng.offset_to_point(eng.selections().primary().active_byte);
+      clampedLine = static_cast<uint32_t>(pt.line + 1);
+      clampedCol = static_cast<uint32_t>(pt.column);
     }
     emit self->bufferCursorRequested(bufId, clampedLine, clampedCol);
     return GRIDLOCK_OK;
@@ -510,21 +533,21 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbGetSelection(
   try {
     BufferExtensionStore* self = bufStoreFromHostCtx(hostCtx);
     if (self == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-    QByteArray selUtf8;
+    std::string selUtf8;
     {
       std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
       const auto it = self->m_buffers.find(bufId);
       if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
       uint32_t sl = 1u, sc = 0u, el = 1u, ec = 0u;
-      QString selTxt;
-      it->second.getSelection(sl, sc, el, ec, &selTxt);
+      getEntrySelectionUtf8(it->second.engine(), sl, sc, el, ec, &selUtf8);
       if (outStartLine) *outStartLine = sl;
       if (outStartCol) *outStartCol = sc;
       if (outEndLine) *outEndLine = el;
       if (outEndCol) *outEndCol = ec;
-      selUtf8 = selTxt.toUtf8();
     }
-    return CoreApiSubSystem::writeUtf8Output(selUtf8, outUtf8, cap, outLen);
+    return CoreApiSubSystem::writeUtf8Output(
+        QByteArray::fromRawData(selUtf8.data(), static_cast<qsizetype>(selUtf8.size())),
+        outUtf8, cap, outLen);
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }
@@ -541,8 +564,11 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetSelection(
       std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
       auto it = self->m_buffers.find(bufId);
       if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
-      it->second.setSelection(startLine, startCol, endLine, endCol);
-      it->second.getSelection(sl, sc, el, ec);
+      auto& eng = it->second.engine();
+      const size_t sOff = lineColToByteOffset(eng, startLine, startCol);
+      const size_t eOff = lineColToByteOffset(eng, std::max(startLine, endLine), endCol);
+      eng.set_selection({sOff, std::max(sOff, eOff)});
+      getEntrySelectionUtf8(eng, sl, sc, el, ec);
     }
     emit self->bufferSelectionRequested(bufId, sl, sc, el, ec);
     return GRIDLOCK_OK;
@@ -597,7 +623,7 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetExtmark(
       if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
       rec.extmarkId = (desc->id != 0u) ? desc->id : self->m_nextExtmarkId++;
       if (outExtmarkId != nullptr) *outExtmarkId = rec.extmarkId;
-      it->second.upsertExtmark(std::move(rec));
+      upsertEntryExtmark(it->second, std::move(rec));
     }
     emit self->bufferExtmarksChanged(bufId);
     return GRIDLOCK_OK;
@@ -616,7 +642,7 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbDelExtmark(
       std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
       auto it = self->m_buffers.find(bufId);
       if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
-      removed = it->second.removeExtmark(nsId, extmarkId);
+      removed = removeEntryExtmark(it->second, nsId, extmarkId);
     }
     if (removed) emit self->bufferExtmarksChanged(bufId);
     return removed ? GRIDLOCK_OK : GRIDLOCK_ERR_NOT_FOUND;
@@ -634,14 +660,14 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbClearNamespace(
     {
       std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
       if (bufId == GRIDLOCK_INVALID_BUF_ID) {
-        for (auto& [id, model] : self->m_buffers) {
-          model.clearNamespace(nsId);
+        for (auto& [id, entry] : self->m_buffers) {
+          clearEntryNamespace(entry, nsId);
           touched.append(id);
         }
       } else {
         auto it = self->m_buffers.find(bufId);
         if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
-        it->second.clearNamespace(nsId);
+        clearEntryNamespace(it->second, nsId);
         touched.append(bufId);
       }
     }

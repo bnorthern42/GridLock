@@ -10,8 +10,6 @@
 
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QTextBlock>
-#include <QTextCursor>
 
 #include "../core/plugins/PluginHostBridge.hpp"
 #include "../core/utils/SafeFileLoader.hpp"

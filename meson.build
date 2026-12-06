@@ -325,7 +325,7 @@ plugins_src_files = [
   'src/core/plugins/loader/PluginManifestParser.cpp',
   'src/core/plugins/loader/PluginManager.cpp',
   'src/core/plugins/core_api/CoreApiSubSystem.cpp',
-  'src/core/plugins/buffers/VirtualBufferModel.cpp',
+  'src/core/plugins/buffers/BufferExtensionStoreOps.cpp',
   'src/core/plugins/buffers/BufferExtensionStore.cpp',
   'src/core/plugins/keymaps/CommandRegistry.cpp',
   'src/core/plugins/keymaps/KeymapTrieEngine.cpp',

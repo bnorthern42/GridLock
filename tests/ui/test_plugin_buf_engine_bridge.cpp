@@ -173,6 +173,88 @@ class PluginBufEngineBridgeTests : public QObject {
     QCOMPARE(markInfo.line, 9u);
     QCOMPARE(bridge.diagnosticsStore()->diagnosticsForBufferLine(bufId, 10u).size(), 1);
   }
+
+  void testMultiByteUtf8BufAndMarksExactByteOffsets() {
+    PluginHostBridge bridge;
+    SourceCodeView view;
+    view.resize(680, 380);
+    view.setCurrentFile(QStringLiteral("/tmp/utf8_physics.cpp"));
+    // Each Greek symbol (φ, μ, Ω) is 2 UTF-8 bytes (vs 1 UTF-16 code unit).
+    const std::string initialUtf8 =
+        "// φ = flux, μ = viscosity, Ω = domain\n"
+        "double val = 1.0; // φ_0\n"
+        "return val;\n";
+    view.setSourceCode(QString::fromUtf8(initialUtf8.data(), static_cast<qsizetype>(initialUtf8.size())));
+    view.show();
+
+    const uint64_t bufId =
+        bridge.bufferStore()->registerOrUpdateFileBuffer(view.currentFile(), view.toPlainText());
+    view.setBufferId(bufId);
+    view.setPluginHostBridge(&bridge);
+
+    const gridlock_host_api_t* api = bridge.hostApi();
+    QVERIFY(api != nullptr && api->buf != nullptr && api->marks_regs != nullptr);
+
+    // 1. Direct UTF-8 line slice without QString UTF-16 round-trip.
+    const std::string directSlice = bridge.bufferStore()->linesSliceUtf8(bufId, 0, 2);
+    QCOMPARE(directSlice,
+             std::string("// φ = flux, μ = viscosity, Ω = domain\ndouble val = 1.0; // φ_0"));
+
+    // 2. gl.buf.get_lines returns exact UTF-8 bytes.
+    char lineBuf[256]{};
+    size_t outLen = 0u;
+    QCOMPARE(api->buf->get_lines(api->host_ctx, bufId, 0, 1, lineBuf, sizeof(lineBuf), &outLen),
+             GRIDLOCK_OK);
+    QCOMPARE(std::string(lineBuf, outLen), std::string("// φ = flux, μ = viscosity, Ω = domain"));
+
+    // 3. Place extmark and named mark AFTER the 2-byte UTF-8 'φ' on line 1 (0-based line 0):
+    //    "// φ = " is 9 UTF-8 bytes ("// " = 3, "φ" = 2, " = " = 4), so "flux" starts at byte col 9.
+    uint32_t nsId = 0u;
+    QCOMPARE(api->buf->create_namespace(api->host_ctx, "utf8_marks", &nsId), GRIDLOCK_OK);
+    gridlock_extmark_desc_t desc{};
+    desc.struct_size = static_cast<uint32_t>(sizeof(gridlock_extmark_desc_t));
+    desc.line = 1u;
+    desc.col = 9u;  // UTF-8 byte column of 'f' in "flux"
+    desc.virt_text_utf8 = "φ-mark";
+    uint32_t extId = 0u;
+    QCOMPARE(api->buf->set_extmark(api->host_ctx, bufId, nsId, &desc, &extId), GRIDLOCK_OK);
+    QCOMPARE(api->marks_regs->set_mark(api->host_ctx, 'u', bufId, 2u, 21u), GRIDLOCK_OK);  // byte col of 'φ' in "// φ_0"
+
+    // 4. Select "φ" on line 1 using exact UTF-8 byte columns [3, 5) and verify get_selection.
+    QCOMPARE(api->buf->set_selection(api->host_ctx, bufId, 1u, 3u, 1u, 5u), GRIDLOCK_OK);
+    char selBuf[64]{};
+    uint32_t sl = 0u, sc = 0u, el = 0u, ec = 0u;
+    QCOMPARE(api->buf->get_selection(api->host_ctx, bufId, &sl, &sc, &el, &ec,
+                                     selBuf, sizeof(selBuf), &outLen),
+             GRIDLOCK_OK);
+    QCOMPARE(sl, 1u);
+    QCOMPARE(sc, 3u);
+    QCOMPARE(el, 1u);
+    QCOMPARE(ec, 5u);
+    QCOMPARE(std::string(selBuf, outLen), std::string("φ"));
+
+    // 5. Insert multi-byte UTF-8 prefix "/* Δ */ " (9 UTF-8 bytes: "/* " = 3, "Δ" = 2, " */ " = 4)
+    //    at byte 0 of line 0 -> extmark at col 9 must shift to exact UTF-8 byte col 18!
+    view.bufferEngine().set_cursor(0);
+    view.bufferEngine().insert_text("/* Δ */ ");
+    const auto extAfter = bridge.bufferStore()->extmarksInRange(bufId, 1u, 1u);
+    QCOMPARE(extAfter.size(), 1);
+    QCOMPARE(extAfter.first().line, 1u);
+    QCOMPARE(extAfter.first().col, 18u);
+
+    // 6. Insert a new UTF-8 line above line 2 via gl.buf.set_lines([1,1)) -> named mark 'u' shifts to line 3, col 21.
+    const char* repl[1] = {"// μ_new"};
+    QCOMPARE(api->buf->set_lines(api->host_ctx, bufId, 1, 1, repl, 1u), GRIDLOCK_OK);
+    gridlock_mark_info_t markInfo{};
+    markInfo.struct_size = static_cast<uint32_t>(sizeof(gridlock_mark_info_t));
+    QCOMPARE(api->marks_regs->get_mark(api->host_ctx, 'u', &markInfo), GRIDLOCK_OK);
+    QCOMPARE(markInfo.line, 3u);
+    QCOMPARE(markInfo.col, 21u);
+
+    // 7. Delete extmark and verify removal.
+    QCOMPARE(api->buf->del_extmark(api->host_ctx, bufId, nsId, extId), GRIDLOCK_OK);
+    QVERIFY(bridge.bufferStore()->extmarksInRange(bufId, 1u, 1u).isEmpty());
+  }
 };
 
 }  // namespace
