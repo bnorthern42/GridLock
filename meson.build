@@ -1228,7 +1228,8 @@ if mpicxx_prog.found()
 endif
 
 mpif90_prog = find_program('mpif90', required: false)
-if mpif90_prog.found()
+gfortran_prog = find_program('gfortran', required: false)
+if mpif90_prog.found() and gfortran_prog.found()
   custom_target('stencil_omp_bin',
     input: 'tutorial/stencil_omp.f90',
     output: 'stencil_omp',

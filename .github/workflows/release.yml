@@ -73,6 +73,7 @@ jobs:
             libtomlplusplus-dev \
             openmpi-bin \
             libopenmpi-dev \
+            gfortran \
             gdb \
             lldb \
             llvm \

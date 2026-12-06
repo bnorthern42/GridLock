@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Auto-Assembly Step Mode:** Added automatic Disassembly CFG focus and instruction-level stepping (`-exec-step-instruction` / `-exec-next-instruction`) when stepping into sourceless frames, restoring the user's prior view mode upon returning to source code.
 - **SysV AMD64 ABI Argument & Register Inspector:** Added entry-argument decoding (`$rdi`–`$r9`, `$xmm0`–`$xmm3`) on sourceless frames with a one-click **"Cast Address as Type..."** action into the Watch/Evaluator and Memory View.
 - **First-Class Lua Debugger Helpers & Doc Coverage Gate:** Added synchronous `gl.dbg.eval(expr [, rank])`, `gl.dbg.add_breakpoint(target [, opts])`, and an automated runtime introspection test verifying all `gl.*` bindings against `docs/Lua-API.md`.
+- **Equivalent CMake & Bazel Local Build Systems (`CMakeLists.txt`, `MODULE.bazel`, `BUILD.bazel`, `.bazelrc`):** Added root CMake (`CTest` + `Ninja`) and Bzlmod Bazel build definitions mirroring `meson.build` targets and offscreen test suites for explicit local development and IDE integration, alongside updated build documentation in `docs/Installation-and-Building.md` (with Meson remaining the canonical CI/release build system).
 
 ### Changed
 - **Unified `AnchorStore` Marker Tracking:** Consolidated breakpoints, per-rank program counters (`PC`), compiler/LSP diagnostics, Git diff hunks, and Lua plugin extmarks onto `AnchorStore` with $O(\log K)$ line tracking and automatic Undo/Redo restoration.
