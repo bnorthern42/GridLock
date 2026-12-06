@@ -8,7 +8,7 @@ GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and Meson (`>= 
 
 ```text
 GridLock/
-├── meson.build                     # Build definition: gridlock, optional gridlock_lua, tutorials, and 59 test suites
+├── meson.build                     # Build definition: gridlock, optional gridlock_lua, tutorials, and 60 test suites
 ├── meson_options.txt               # Build options (-Dtreesitter, -Dlua, -Dplugin_playground, -Dcapstone, -Dlibdw, etc.)
 ├── agent.md                        # Architectural invariants, Graphify workflow, and < 800-line style rules
 ├── include/gridlock/               # Pure-C99 Plugin ABI v2.0 headers (plugin_api.h + 7 modular sub-table headers)
@@ -22,7 +22,7 @@ GridLock/
 ├── resources/                      # Qt .qrc bundles (icons, Nerd Font glyphs, base stylesheets)
 ├── scripts/                        # init_plugin.lua, build_deb.sh, prepare_mkdocs_from_wiki.py, build_appimage.sh, capture_ui.sh
 ├── tutorial/                       # 14 bundled C, C++, and Fortran MPI/OpenMP tutorial targets
-├── tests/                          # 59 QtTest suites (editor/, ui/, dap/, hpc/, core/) + Python unittest suite (scripts/)
+├── tests/                          # 60 QtTest suites (editor/, ui/, dap/, hpc/, core/) + Python unittest suite (scripts/)
 └── src/
     ├── main.cpp                    # CLI fast-path (--verify-plugin, --snapshot, --config-dir), Wayland/QPA setup
     ├── RankState.hpp               # Per-rank execution, frame, watch, and register telemetry model
@@ -153,7 +153,7 @@ GridLock's source and disassembly editor stack uses zero `QPlainTextEdit`, `QTex
 GridLock exposes a zero-core-linkage pure-C99 binary interface (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`) across 8 modular sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`) with first-class authoring support for **C99**, **C++23**, and the optional **Lua / LuaJIT** scripting host (`plugins/gridlock_lua/`):
 * [Plugins (User Guide)](Plugins): Installing `.so` plugins and `init.lua` scripts, `--config-dir` sandboxing, multi-forge Git installation, `plugins.toml` + `plugins-lock.toml` sync, live **Hot-Reload Now**, workspace `SHA-256` trust approval, and `gridlock --verify-plugin <path>`.
 * [Plugin Architecture, Lifecycle & Security](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` architecture diagrams, direct `BufferEngine` + `AnchorStore` binding, `RTLD_GLOBAL` symbol visibility, pre-`dlopen` trust gating, `PluginVerifier`, and shell-free `PluginInstaller` internals.
-* [Plugin API v2.0 Documentation Hub](Plugin-API-Hub): Complete header-verified references for [C99 ABI v2.0](Plugin-C99-ABI), [C++23 Plugin Guide](Plugin-CPP23-API), and [Lua / LuaJIT `gl.*` API](Plugin-Lua-API).
+* [Plugin API v2.0 Documentation Hub](Plugin-API-Hub): Complete header-verified references for [C99 ABI v2.0](Plugin-C99-ABI), [C++23 Plugin Guide](Plugin-CPP23-API), and [Lua / LuaJIT `gl.*` API](Lua-API).
 
 ```bash
 lua scripts/init_plugin.lua --yes --name "My Mesh Probe" --lang c++23 --build meson --dir /tmp/my_mesh_probe
@@ -164,9 +164,9 @@ ninja -C /tmp/my_mesh_probe/build
 
 ---
 
-## 3. Running the 59 Meson Test Suites, Python Script Tests & Wiki Verification
+## 3. Running the 60 Meson Test Suites, Python Script Tests & Wiki Verification
 
-Delete stale `.gcda` coverage counters (if coverage was previously enabled) and run all **59** Meson suites headlessly (`ConfigManager` automatically isolates test state into a temporary directory when `GRIDLOCK_TEST_CONFIG_DIR` is unset), followed by the Python `unittest` suite and Wiki sync check:
+Delete stale `.gcda` coverage counters (if coverage was previously enabled) and run all **60** Meson suites headlessly (`ConfigManager` automatically isolates test state into a temporary directory when `GRIDLOCK_TEST_CONFIG_DIR` is unset), followed by the Python `unittest` suite and Wiki sync check:
 
 ```bash
 find builddir -name "*.gcda" -delete
@@ -179,7 +179,7 @@ python3 -m unittest discover -s tests/scripts -v
 bash scripts/sync_wiki.sh /tmp/gridlock-wiki-preview && rm -rf /tmp/gridlock-wiki-preview
 ```
 
-Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (**59 suites total** when built with `-Dtreesitter=auto -Dlua=auto -Dplugin_playground=true`):
+Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (**60 suites total** when built with `-Dtreesitter=auto -Dlua=auto -Dplugin_playground=true`):
 
 | # | Suite Name(s) | Scope Tested |
 | :--- | :--- | :--- |
@@ -194,7 +194,7 @@ Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (**
 | 38–46 | `advanced_features_tests`, `memory_export_tests`, `mi_parser_tests`, `cliparser_tests`, `project_scaffolder_tests`, `code_folding_tests`, `workspace_replace_tests`, `launch_config_tests`, `build_profiles_tests` | `ElfBinaryInspector`, `MemoryProfiler`, `MemoryExporter`, GDB/MI3 parser, `CliParser`, `ProjectScaffolder`, `CodeFoldingEngine`, `WorkspaceReplaceEngine`, launch configs, and build profiles |
 | 47–50 | `plugin_abi_tests`, `plugin_manager_tests`, `capstone_decoder_tests`, `libdw_dwarf_tests` | Modular ABI v2.0 (`0x00020000u`) layout gates, `PluginManager` / `PluginVerifier` / `PluginInstaller`, Capstone disassembly, and `libdw` DWARF5 struct layout / cache-line decoding |
 | 51–57 | `finalize_wait_detection_tests`, `gdb_crash_resilience_tests`, `filesystem_resilience_tests`, `state_recovery_tests`, `workspace_security_tests`, `adversarial_parser_tests`, `syntax_highlighting_tests` | MPI finalize/wait analysis, GDB crash resilience, `SafeFileLoader`, `BufferRecoveryJournal`, Trojan Source / ANSI guards, adversarial MI/DAP fuzzing, and C++/Fortran/Lua/Assembly highlighting |
-| 58–59 | `lua_plugin_tests`, `plugin_playground_tests` | Optional `libgridlock_lua.so` host (`gl.*` bindings, `eval`, `add_breakpoint`, `defer_fn`, `send_mi_async`, 2D canvas, watchdog, sandbox) and opt-in `PLAYGROUND` sidebar |
+| 58–60 | `lua_plugin_tests`, `test_lua_api_doc_coverage`, `plugin_playground_tests` | Optional `libgridlock_lua.so` host (`gl.*` bindings, `eval`, `add_breakpoint`, `defer_fn`, `send_mi_async`, 2D canvas, watchdog, sandbox), runtime `gl.*` introspection vs. `docs/Lua-API.md` coverage check, and opt-in `PLAYGROUND` sidebar |
 
 ### Developer Scripts (`scripts/README.md`), GPU Opt-In Suites & Coverage
 

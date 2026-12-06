@@ -151,9 +151,9 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Plugin API v2.0 Hub](Plugin-API-Hub): Quick-decision matrix (Lua/LuaJIT vs. C99 vs. C++23), lifecycle diagram, `--verify-plugin` CI gate, and live Plugin Playground.
 - [C99 ABI v2.0 Reference](Plugin-C99-ABI): Zero-core-linkage C99 vtable (`0x00020000u`), 8 modular sub-tables, `plugin.map` symbol hiding, and thread-safety guarantees.
 - [C++23 Plugin Guide](Plugin-CPP23-API): `extern "C"` / `noexcept` exception firewalls, `std::expected` / RAII helpers, `domain_mesh_probe` walkthrough, and Meson/CMake recipes.
-- [Lua / LuaJIT `gl.*` API](Plugin-Lua-API): `init.lua` & offline LuaRocks, watchdog/sandbox model, `gl.dbg.eval` & `gl.dbg.add_breakpoint` tracepoints, async GDB/MI inspection, and retained-mode 2D canvases & heatmaps.
+- [Lua / LuaJIT `gl.*` API](Lua-API): `init.lua` & offline LuaRocks, watchdog/sandbox model, `gl.dbg.eval` & `gl.dbg.add_breakpoint` tracepoints, async GDB/MI inspection, and retained-mode 2D canvases & heatmaps.
 - [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` ownership, direct `BufferEngine` + `AnchorStore` binding, `RTLD_GLOBAL`, `PluginVerifier`, and `PluginInstaller`.
-- [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, native `PieceTable` + Tree-sitter editor layout, CLI reference, Graphify AST graph, and all 59 Meson test suites.
+- [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, native `PieceTable` + Tree-sitter editor layout, CLI reference, Graphify AST graph, and all 60 Meson test suites.
 EOF
 
 cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
@@ -190,7 +190,7 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [Plugin API v2.0 Hub](Plugin-API-Hub)
 - [C99 ABI v2.0 Reference](Plugin-C99-ABI)
 - [C++23 Plugin Guide](Plugin-CPP23-API)
-- [Lua / LuaJIT gl.* API](Plugin-Lua-API)
+- [Lua / LuaJIT gl.* API](Lua-API)
 - [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle)
 - [Developer Architecture](Developer-Architecture-and-Testing)
 EOF

@@ -167,7 +167,7 @@ GridLock exposes a modular, zero-core-linkage **C99 plugin ABI v2.0 (`0x00020000
 * **Multi-Forge Package Manager & Live Hot-Reload:** Install and update plugins from GitHub, GitLab, Codeberg, Gitea, or custom Git URLs with `plugins.toml` / `plugins-lock.toml` manifests, SHA-256 workspace trust, and deterministic resource reclamation on unload.
 * **Scaffolding & Headless CI Verification:** Scaffold out-of-tree plugins via `lua scripts/init_plugin.lua` and verify binaries via `./builddir/gridlock --verify-plugin <path.so>`.
 
-Read the [Plugins User Guide](docs/Plugins.md), [Plugin API Documentation Hub](docs/Plugin-API-Hub.md) ([C99](docs/Plugin-C99-ABI.md), [C++23](docs/Plugin-CPP23-API.md), [Lua / LuaJIT](docs/Plugin-Lua-API.md)), and [Plugin Architecture & Lifecycle](docs/Plugin-Architecture-and-Lifecycle.md).
+Read the [Plugins User Guide](docs/Plugins.md), [Plugin API Documentation Hub](docs/Plugin-API-Hub.md) ([C99](docs/Plugin-C99-ABI.md), [C++23](docs/Plugin-CPP23-API.md), [Lua / LuaJIT](docs/Lua-API.md)), and [Plugin Architecture & Lifecycle](docs/Plugin-Architecture-and-Lifecycle.md).
 
 ---
 
@@ -201,6 +201,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ### Extending & Contributing (Architecture & Plugins)
 * [Plugin API Documentation Hub (C99, C++23 & Lua)](docs/Plugin-API-Hub.md)
+* [Lua / LuaJIT `gl.*` API Reference](docs/Lua-API.md)
 * [Using Plugins in GridLock](docs/Plugins.md)
 * [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
 * [Plugin Architecture and Lifecycle](docs/Plugin-Architecture-and-Lifecycle.md)
@@ -231,7 +232,7 @@ meson setup builddir
 ninja -C builddir
 ./builddir/gridlock
 
-# Run all 59 headless test suites:
+# Run all 60 headless test suites:
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 
 # Optional user-initiated ASan/UBSan + TSan multi-rank stress-soak harness (local dev only):

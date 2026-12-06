@@ -4,7 +4,7 @@ GridLock provides a modular, zero-core-linkage **C99 Plugin ABI v2.0** (`GRIDLOC
 
 - **[C99 ABI v2.0 Reference](Plugin-C99-ABI)** - Complete `gridlock_host_api_t` vtable specification, sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`), `plugin.map` symbol hiding, version/size handshakes, threading guarantees, and a buildable C99 example.
 - **[C++23 Plugin & Host Extension Guide](Plugin-CPP23-API)** - `extern "C"` linkage, `noexcept` exception firewalls, `std::expected` / `std::span` / RAII wrappers, `domain_mesh_probe` walkthrough, and Meson/CMake build recipes.
-- **[Lua 5.1 / LuaJIT `gl.*` API Reference](Plugin-Lua-API)** - Optional `plugins/gridlock_lua/` scripting host (`-Dlua=auto|enabled|disabled`), `init.lua` & offline LuaRocks loading, watchdog/sandbox model, complete `gl.*` parameter tables (`gl.dbg.eval`, `gl.dbg.add_breakpoint` tracepoints, `AnchorStore` extmarks), and live GDB stack/memory + 2D heatmap examples.
+- **[Lua 5.1 / LuaJIT `gl.*` API Reference](Lua-API)** - Optional `plugins/gridlock_lua/` scripting host (`-Dlua=auto|enabled|disabled`), `init.lua` & offline LuaRocks loading, watchdog/sandbox model, complete `gl.*` parameter tables (`gl.dbg.eval`, `gl.dbg.add_breakpoint` tracepoints, `AnchorStore` extmarks), and live GDB stack/memory + 2D heatmap examples.
 
 ---
 

@@ -908,6 +908,24 @@ if have_lua
     depends : [gridlock_lua_plugin],
     env : ['QT_QPA_PLATFORM=offscreen'],
   )
+
+  test_lua_api_doc_coverage_exe = executable('test_lua_api_doc_coverage',
+    ['tests/core/test_lua_api_doc_coverage.cpp'],
+    qt6.compile_moc(sources : 'tests/core/test_lua_api_doc_coverage.cpp', dependencies : qt6_dep),
+    cpp_args : [
+      '-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"',
+      '-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"',
+    ],
+    dependencies : [gridlock_plugins_dep, qt6_test_dep],
+    build_by_default : false,
+  )
+  test('test_lua_api_doc_coverage', test_lua_api_doc_coverage_exe,
+    depends : [gridlock_lua_plugin],
+    env : [
+      'QT_QPA_PLATFORM=offscreen',
+      'GRIDLOCK_SOURCE_DIR=' + meson.current_source_dir(),
+    ],
+  )
 endif
 
 gridlock_symbolic_breakpoints_tests = executable('gridlock_symbolic_breakpoints_tests',
