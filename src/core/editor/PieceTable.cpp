@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -17,30 +18,64 @@
 
 namespace gridlock::core::editor {
 
+namespace {
+
+/** @brief SIMD/`memchr`-accelerated newline offset indexer for large buffers. */
+size_t index_newlines_memchr(const char* ptr,
+                             size_t len,
+                             size_t base_offset,
+                             std::vector<size_t>& out) {
+  if (ptr == nullptr || len == 0) return 0;
+  const size_t est = len / 48;
+  if (out.capacity() < out.size() + est) {
+    out.reserve(out.size() + est);
+  }
+  const char* cur = ptr;
+  const char* const end = ptr + len;
+  size_t count = 0;
+  while (cur < end) {
+    const void* hit = std::memchr(cur, '\n', static_cast<size_t>(end - cur));
+    if (hit == nullptr) break;
+    const auto* nl = static_cast<const char*>(hit);
+    out.push_back(base_offset + static_cast<size_t>(nl - ptr));
+    ++count;
+    cur = nl + 1;
+  }
+  return count;
+}
+
+}  // namespace
+
 struct PieceTable::BufferChunk {
   std::string data;
+  const char* mapped_data = nullptr;
+  size_t mapped_size = 0;
+  std::shared_ptr<const void> mapped_owner;
+  bool mapped_backing = false;
   std::vector<size_t> newline_offsets;
 
   BufferChunk() = default;
 
   explicit BufferChunk(std::string_view initial) : data(initial) {
-    for (size_t i = 0; i < data.size(); ++i) {
-      if (data[i] == '\n') {
-        newline_offsets.push_back(i);
-      }
-    }
+    index_newlines_memchr(data.data(), data.size(), 0, newline_offsets);
+  }
+
+  explicit BufferChunk(PieceTable::MappedBuffer mapped)
+      : mapped_data(mapped.data),
+        mapped_size(mapped.size),
+        mapped_owner(std::move(mapped.owner)),
+        mapped_backing(mapped.is_memory_mapped) {
+    index_newlines_memchr(mapped_data, mapped_size, 0, newline_offsets);
+  }
+
+  [[nodiscard]] const char* bytes() const noexcept {
+    return (mapped_data != nullptr) ? mapped_data : data.data();
   }
 
   size_t append(std::string_view utf8, size_t* added_newlines) {
     const size_t start = data.size();
     data.append(utf8);
-    size_t nl = 0;
-    for (size_t i = start; i < data.size(); ++i) {
-      if (data[i] == '\n') {
-        newline_offsets.push_back(i);
-        ++nl;
-      }
-    }
+    const size_t nl = index_newlines_memchr(utf8.data(), utf8.size(), start, newline_offsets);
     if (added_newlines != nullptr) {
       *added_newlines = nl;
     }
@@ -220,7 +255,7 @@ using NodePtr = std::shared_ptr<const PieceTable::Node>;
     if (offset < left_bytes) {
       cur = cur->left.get();
     } else if (offset < left_bytes + cur->piece.length) {
-      return cur->piece.chunk->data[cur->piece.start + (offset - left_bytes)];
+      return cur->piece.chunk->bytes()[cur->piece.start + (offset - left_bytes)];
     } else {
       offset -= (left_bytes + cur->piece.length);
       cur = cur->right.get();
@@ -240,7 +275,7 @@ void collect_slice(const NodePtr& n, size_t start, size_t end, std::string& out)
   const size_t ov_start = std::max(start, piece_start);
   const size_t ov_end = std::min(end, piece_end);
   if (ov_start < ov_end) {
-    out.append(n->piece.chunk->data, n->piece.start + (ov_start - piece_start), ov_end - ov_start);
+    out.append(n->piece.chunk->bytes() + n->piece.start + (ov_start - piece_start), ov_end - ov_start);
   }
   if (end > piece_end) {
     collect_slice(n->right, start > piece_end ? (start - piece_end) : 0, end - piece_end, out);
@@ -511,6 +546,31 @@ void PieceTable::reset(std::string_view initial_utf8) {
   m_totalBytes = m_root->subtree_bytes;
   m_totalNewlines = m_root->subtree_newlines;
   m_pieceCount = m_root->subtree_pieces;
+}
+
+void PieceTable::reset_mapped(MappedBuffer mapped) {
+  m_activeAddChunk.reset();
+  if (mapped.data == nullptr || mapped.size == 0) {
+    m_original.reset();
+    m_root.reset();
+    m_totalBytes = 0;
+    m_totalNewlines = 0;
+    m_pieceCount = 0;
+    return;
+  }
+  const size_t total = mapped.size;
+  auto orig = std::make_shared<BufferChunk>(std::move(mapped));
+  const size_t nl = orig->newline_offsets.size();
+  m_original = orig;
+  Piece p{orig, 0, total, nl};
+  m_root = make_node(std::move(p), nullptr, nullptr);
+  m_totalBytes = m_root->subtree_bytes;
+  m_totalNewlines = m_root->subtree_newlines;
+  m_pieceCount = m_root->subtree_pieces;
+}
+
+bool PieceTable::is_mapped_original() const noexcept {
+  return m_original != nullptr && m_original->mapped_backing;
 }
 
 void PieceTable::insert(size_t byte_offset, std::string_view utf8) {

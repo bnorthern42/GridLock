@@ -24,6 +24,7 @@
 #include <optional>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace gridlock::services::editor {
@@ -153,6 +154,18 @@ class TreeSitterService : public QObject {
   void set_syntax_palette(const SyntaxPalette& palette);
   [[nodiscard]] const SyntaxPalette& syntax_palette() const noexcept { return m_palette; }
 
+  /** @brief Default byte threshold (2 MB) above which viewport-windowed lexical highlighting is used. */
+  static constexpr size_t kDefaultLargeFileThresholdBytes = 2 * 1024 * 1024;
+
+  /** @brief Configures the large-file byte threshold for viewport-windowed highlighting. */
+  void set_large_file_threshold(size_t bytes);
+  [[nodiscard]] size_t large_file_threshold() const noexcept { return m_largeFileThreshold; }
+
+  /** @brief Returns true when the attached buffer exceeds `large_file_threshold()`. */
+  [[nodiscard]] bool is_large_file_mode() const noexcept {
+    return m_largeFileMode.load(std::memory_order_acquire);
+  }
+
   /** @brief Pauses/resumes worker dequeuing so tests can deterministically batch rapid revisions. */
   void set_worker_paused(bool paused);
 
@@ -174,6 +187,9 @@ class TreeSitterService : public QObject {
     EditorLanguage language = EditorLanguage::PlainText;
     core::editor::PieceTable::Snapshot snapshot;
     std::vector<core::editor::BufferEditDelta> deltas;
+    bool windowed = false;
+    size_t first_line = 0;
+    size_t last_line = 0;
   };
 
   void enqueue_snapshot(std::span<const core::editor::BufferEditDelta> deltas);
@@ -183,8 +199,11 @@ class TreeSitterService : public QObject {
   core::editor::BufferEngine* m_buffer = nullptr;
   core::editor::BufferEngine::ChangeListenerId m_listenerId = 0;
   QPointer<ui::editor::EditorViewport> m_viewport;
+  QMetaObject::Connection m_scrollConn;
   EditorLanguage m_language = EditorLanguage::PlainText;
   SyntaxPalette m_palette;
+  size_t m_largeFileThreshold = kDefaultLargeFileThresholdBytes;
+  std::atomic<bool> m_largeFileMode{false};
 
   std::mutex m_mutex;
   std::condition_variable_any m_cv;
@@ -194,6 +213,7 @@ class TreeSitterService : public QObject {
   std::atomic<uint64_t> m_lastAppliedRevision{UINT64_MAX};
   std::atomic<size_t> m_completedParseCount{0};
   std::vector<std::vector<HighlightSpan>> m_appliedLineSpans;
+  std::unordered_map<size_t, std::vector<HighlightSpan>> m_sparseLineSpans;
   std::jthread m_worker;
 };
 

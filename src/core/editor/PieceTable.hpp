@@ -31,6 +31,18 @@ class PieceTable {
   struct Node;
 
   /**
+   * @struct MappedBuffer
+   * @brief Zero-copy read-only view of an external backing buffer (e.g. `QFile::map` or `QByteArray`)
+   *        kept alive for the lifetime of the original `BufferChunk` via `owner`.
+   */
+  struct MappedBuffer {
+    const char* data = nullptr;
+    size_t size = 0;
+    std::shared_ptr<const void> owner;
+    bool is_memory_mapped = false;
+  };
+
+  /**
    * @class Snapshot
    * @brief Lightweight, immutable, thread-safe read-only view of a `PieceTable` at a point in time.
    */
@@ -107,6 +119,12 @@ class PieceTable {
 
   /** @brief Replaces the entire table contents with a fresh immutable `original` buffer. */
   void reset(std::string_view initial_utf8);
+
+  /** @brief Replaces the entire table contents with a zero-copy external `MappedBuffer` (e.g. `QFile::map`). */
+  void reset_mapped(MappedBuffer mapped);
+
+  /** @brief Returns true when the immutable `original` buffer is backed by a zero-copy memory mapping. */
+  [[nodiscard]] bool is_mapped_original() const noexcept;
 
   /**
    * @brief Inserts `utf8` at `byte_offset` (clamped onto a valid UTF-8 codepoint boundary).

@@ -42,6 +42,9 @@ class BufferEngine {
   /** @brief Replaces document contents, resets cursors/history, clamps anchors, and increments `revision()`. */
   void load_text(std::string_view utf8);
 
+  /** @brief Replaces document contents with a zero-copy `MappedBuffer` (e.g. `QFile::map`). */
+  void reset_mapped(PieceTable::MappedBuffer mapped);
+
   // --- Read-only document & coordinate queries ---
 
   [[nodiscard]] const PieceTable& piece_table() const noexcept { return m_table; }

@@ -355,7 +355,9 @@ void EditorViewport::set_max_sticky_lines(size_t max_lines) {
 }
 
 void EditorViewport::refresh_sticky_headers() {
-  if (!m_stickyScrollEnabled || m_buffer == nullptr || m_buffer->line_count() == 0) {
+  constexpr size_t kStickyMaxBytes = 2 * 1024 * 1024;
+  if (!m_stickyScrollEnabled || m_buffer == nullptr || m_buffer->line_count() == 0 ||
+      m_buffer->byte_length() >= kStickyMaxBytes) {
     m_activeStickyHeaders.clear();
     return;
   }

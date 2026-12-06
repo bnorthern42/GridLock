@@ -82,6 +82,23 @@ void BufferEngine::load_text(std::string_view utf8) {
   notify_listeners(std::span<const BufferEditDelta>(&full_delta, 1));
 }
 
+void BufferEngine::reset_mapped(PieceTable::MappedBuffer mapped) {
+  const size_t old_len = m_table.byte_length();
+  const TextPoint old_end_pt = m_table.offset_to_point(old_len);
+
+  m_table.reset_mapped(std::move(mapped));
+  m_selections.set_single(SelectionRange::caret(0));
+  m_history.clear();
+  m_anchors.clamp_all(m_table.byte_length());
+  ++m_revision;
+
+  const BufferEditDelta full_delta{
+      0,       old_len,    m_table.byte_length(),
+      {0, 0},  old_end_pt, m_table.offset_to_point(m_table.byte_length()),
+  };
+  notify_listeners(std::span<const BufferEditDelta>(&full_delta, 1));
+}
+
 void BufferEngine::set_cursor(size_t byte_offset) {
   m_history.seal_coalescing();
   const size_t clamped =

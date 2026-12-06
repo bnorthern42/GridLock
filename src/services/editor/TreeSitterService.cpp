@@ -12,6 +12,7 @@
 #include <QFont>
 #include <QList>
 #include <QMetaObject>
+#include <QScrollBar>
 #include <QTextCharFormat>
 #include <QTextLayout>
 
@@ -292,6 +293,14 @@ void TreeSitterService::attach(core::editor::BufferEngine* buffer,
   m_buffer = buffer;
   m_viewport = viewport;
   m_appliedLineSpans.clear();
+  m_sparseLineSpans.clear();
+  if (m_viewport != nullptr && m_viewport->verticalScrollBar() != nullptr) {
+    m_scrollConn = connect(m_viewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
+      if (m_buffer != nullptr && m_largeFileMode.load(std::memory_order_acquire)) {
+        enqueue_snapshot({});
+      }
+    });
+  }
   if (m_buffer != nullptr) {
     m_listenerId = m_buffer->add_change_listener(
         [this](const core::editor::BufferChangeEvent& ev) { enqueue_snapshot(ev.deltas); });
@@ -300,6 +309,10 @@ void TreeSitterService::attach(core::editor::BufferEngine* buffer,
 }
 
 void TreeSitterService::detach() {
+  if (m_scrollConn) {
+    QObject::disconnect(m_scrollConn);
+    m_scrollConn = {};
+  }
   if (m_buffer != nullptr && m_listenerId != 0) {
     (void)m_buffer->remove_change_listener(m_listenerId);
     m_listenerId = 0;
@@ -307,6 +320,13 @@ void TreeSitterService::detach() {
   { std::scoped_lock lock(m_mutex); m_pendingJob.reset(); }
   m_buffer = nullptr;
   m_viewport = nullptr;
+  m_largeFileMode.store(false, std::memory_order_release);
+}
+
+void TreeSitterService::set_large_file_threshold(size_t bytes) {
+  if (m_largeFileThreshold == bytes) return;
+  m_largeFileThreshold = bytes;
+  if (m_buffer != nullptr) enqueue_snapshot({});
 }
 
 void TreeSitterService::set_language(EditorLanguage language) {
@@ -329,6 +349,10 @@ void TreeSitterService::set_worker_paused(bool paused) {
 }
 
 std::vector<HighlightSpan> TreeSitterService::spans_for_line(size_t line) const {
+  if (m_largeFileMode.load(std::memory_order_acquire)) {
+    const auto it = m_sparseLineSpans.find(line);
+    return (it != m_sparseLineSpans.end()) ? it->second : std::vector<HighlightSpan>{};
+  }
   return (line < m_appliedLineSpans.size()) ? m_appliedLineSpans[line] : std::vector<HighlightSpan>{};
 }
 
@@ -336,6 +360,23 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
   if (m_buffer == nullptr) return;
   const uint64_t rev = m_buffer->revision();
   core::editor::PieceTable::Snapshot snap = m_buffer->snapshot();
+  const size_t line_cnt = snap.line_count();
+  const bool large = (snap.byte_length() >= m_largeFileThreshold);
+  m_largeFileMode.store(large, std::memory_order_release);
+
+  size_t winFirst = 0;
+  size_t winLast = (line_cnt > 0) ? (line_cnt - 1) : 0;
+  if (large && line_cnt > 0) {
+    size_t visFirst = 0;
+    size_t visLast = std::min(line_cnt - 1, size_t{200});
+    if (m_viewport != nullptr) {
+      visFirst = m_viewport->first_visible_line();
+      visLast = std::max(visFirst + 120, m_viewport->last_visible_line());
+    }
+    winFirst = (visFirst > 64) ? (visFirst - 64) : 0;
+    winLast = std::min(line_cnt - 1, visLast + 64);
+  }
+
   m_latestRequestedRevision.store(rev, std::memory_order_release);
   {
     std::scoped_lock lock(m_mutex);
@@ -343,7 +384,14 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
     m_pendingJob->revision = rev;
     m_pendingJob->language = m_language;
     m_pendingJob->snapshot = std::move(snap);
-    m_pendingJob->deltas.insert(m_pendingJob->deltas.end(), deltas.begin(), deltas.end());
+    m_pendingJob->windowed = large;
+    m_pendingJob->first_line = winFirst;
+    m_pendingJob->last_line = winLast;
+    if (!large) {
+      m_pendingJob->deltas.insert(m_pendingJob->deltas.end(), deltas.begin(), deltas.end());
+    } else {
+      m_pendingJob->deltas.clear();
+    }
   }
   m_cv.notify_one();
 }
@@ -384,11 +432,14 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
 #endif
 
     const size_t line_cnt = job->snapshot.line_count();
-    HighlightBatch batch{job->revision, 0, line_cnt > 0 ? (line_cnt - 1) : 0, {}};
-    batch.line_spans.resize(line_cnt);
+    const size_t first_ln = (line_cnt > 0) ? std::min(job->first_line, line_cnt - 1) : 0;
+    const size_t last_ln = (line_cnt > 0) ? std::min(job->last_line, line_cnt - 1) : 0;
+    const size_t span_cnt = (line_cnt > 0 && last_ln >= first_ln) ? (last_ln - first_ln + 1) : 0;
+    HighlightBatch batch{job->revision, first_ln, last_ln, {}};
+    batch.line_spans.resize(span_cnt);
     bool in_block = false;
-    for (size_t ln = 0; ln < line_cnt; ++ln) {
-      lex_line(job->snapshot.line_text(ln), job->language, in_block, batch.line_spans[ln]);
+    for (size_t i = 0; i < span_cnt; ++i) {
+      lex_line(job->snapshot.line_text(first_ln + i), job->language, in_block, batch.line_spans[i]);
     }
 
     m_completedParseCount.fetch_add(1, std::memory_order_relaxed);
@@ -415,12 +466,23 @@ void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
       m_palette.string_lit, m_palette.number,       m_palette.comment,
       m_palette.preprocessor, m_palette.reg,        m_palette.op,
   };
-  if (m_appliedLineSpans.size() < batch.first_line + batch.line_spans.size()) {
-    m_appliedLineSpans.resize(batch.first_line + batch.line_spans.size());
+  const bool large = m_largeFileMode.load(std::memory_order_acquire);
+  if (large) {
+    m_appliedLineSpans.clear();
+    if (m_sparseLineSpans.size() > 4096) m_sparseLineSpans.clear();
+  } else {
+    m_sparseLineSpans.clear();
+    if (m_appliedLineSpans.size() < batch.first_line + batch.line_spans.size()) {
+      m_appliedLineSpans.resize(batch.first_line + batch.line_spans.size());
+    }
   }
   for (size_t i = 0; i < batch.line_spans.size(); ++i) {
     const size_t ln = batch.first_line + i;
-    m_appliedLineSpans[ln] = batch.line_spans[i];
+    if (large) {
+      m_sparseLineSpans[ln] = batch.line_spans[i];
+    } else {
+      m_appliedLineSpans[ln] = batch.line_spans[i];
+    }
     if (m_viewport != nullptr && ln < m_buffer->line_count()) {
       const std::string line_utf8 = m_buffer->line_text(ln);
       QList<QTextLayout::FormatRange> formats;
