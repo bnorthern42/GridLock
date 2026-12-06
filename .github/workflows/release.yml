@@ -65,7 +65,7 @@ jobs:
             qt6-wayland-dev \
             libqt6sql6-sqlite \
             libqt6svg6-dev \
-            libqtermwidget6-dev \
+            libqtermwidget-dev \
             libsqlite3-dev \
             libluajit-5.1-dev \
             libelf-dev \
