@@ -107,11 +107,15 @@ void EventPointEditorDialog::buildUi() {
   });
   root->addWidget(m_eventTypeCombo);
 
-  // Dynamic type-specific target fields
+  // Dynamic type-specific target fields (compact height tracking active page only)
   m_targetStack = new QStackedWidget(this);
   m_targetStack->setObjectName(QStringLiteral("eventTargetFieldsStack"));
+  m_targetStack->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
   buildTargetStackPages();
+  connect(m_targetStack, &QStackedWidget::currentChanged, this,
+          [this](int) { updateTargetStackGeometry(); });
   root->addWidget(m_targetStack);
+  updateTargetStackGeometry();
 
   // Condition (optional)
   root->addWidget(new QLabel(tr("Condition (optional)"), this));
@@ -288,7 +292,7 @@ void EventPointEditorDialog::buildTargetStackPages() {
     m_traceFormatEdit->setPlaceholderText(QStringLiteral("rank={rank} iter={iter} norm={norm}"));
     connect(m_traceLocEdit, &QLineEdit::textChanged, this, [this](const QString&) { updateLivePreview(); });
     connect(m_traceFormatEdit, &QLineEdit::textChanged, this, [this](const QString& txt) {
-      if (m_actionLogEdit && m_actionLogEdit->text() != txt) m_actionLogEdit->setText(txt);
+      if (m_actionEditor) m_actionEditor->setLogMessageText(txt);
       updateLivePreview();
     });
     v->addWidget(m_traceLocEdit);
@@ -331,84 +335,36 @@ void EventPointEditorDialog::buildActionsSection(QVBoxLayout* rootLayout) {
   secTitle->setObjectName(QStringLiteral("actionsSectionTitle"));
   rootLayout->addWidget(secTitle);
 
-  auto* grid = new QGridLayout();
-  grid->setContentsMargins(0, 0, 0, 0);
-  grid->setHorizontalSpacing(18);
-  grid->setVerticalSpacing(4);
-
-  const QList<QPair<EventActionKind, QString>> defs = {
-      {EventActionKind::Suspend, tr("Suspend execution")},
-      {EventActionKind::LogMessage, tr("Log message")},
-      {EventActionKind::CaptureStack, tr("Capture stack")},
-      {EventActionKind::CreateCheckpoint, tr("Create checkpoint")},
-      {EventActionKind::CaptureMemory, tr("Capture memory")},
-      {EventActionKind::ExecuteLua, tr("Execute Lua script")},
-      {EventActionKind::RunDebuggerCommands, tr("Run debugger commands")},
-      {EventActionKind::EnableEventPoint, tr("Enable event point")},
-      {EventActionKind::DisableEventPoint, tr("Disable event point")},
-      {EventActionKind::NotifyUser, tr("Notify user")},
-  };
-
-  for (int i = 0; i < defs.size(); ++i) {
-    auto* cb = new QCheckBox(defs[i].second, this);
-    cb->setChecked(defs[i].first == EventActionKind::Suspend);
-    m_actionChecks.insert(static_cast<int>(defs[i].first), cb);
-    connect(cb, &QCheckBox::toggled, this, [this](bool) {
-      updateActionParamVisibility();
-      updateLivePreview();
-    });
-    grid->addWidget(cb, i / 2, i % 2);
-  }
-  rootLayout->addLayout(grid);
-
-  auto makeParamRow = [&](const QString& label, QWidget* field) -> QWidget* {
-    auto* host = new QWidget(this);
-    auto* h = new QHBoxLayout(host);
-    h->setContentsMargins(0, 0, 0, 0);
-    h->setSpacing(6);
-    h->addWidget(new QLabel(label, host));
-    h->addWidget(field, 1);
-    host->setVisible(false);
-    rootLayout->addWidget(host);
-    return host;
-  };
-
-  m_actionLogEdit = new QLineEdit(this);
-  m_actionLogEdit->setPlaceholderText(QStringLiteral("rank={rank} residual={residual}"));
-  connect(m_actionLogEdit, &QLineEdit::textChanged, this, [this](const QString& txt) {
-    if (m_traceFormatEdit && m_traceFormatEdit->text() != txt) m_traceFormatEdit->setText(txt);
+  m_actionEditor = new ActionPipelineEditorWidget(m_registry, this);
+  connect(m_actionEditor, &ActionPipelineEditorWidget::actionsChanged, this, [this]() {
+    updateActionParamVisibility();
+    updateLivePreview();
   });
-  m_logParamRow = makeParamRow(tr("Log message:"), m_actionLogEdit);
+  connect(m_actionEditor, &ActionPipelineEditorWidget::logMessageEdited, this,
+          [this](const QString& txt) {
+            if (m_traceFormatEdit && m_traceFormatEdit->text() != txt) {
+              m_traceFormatEdit->setText(txt);
+            }
+          });
+  connect(m_actionEditor, &ActionPipelineEditorWidget::layoutHeightChanged, this,
+          [this]() { adjustSize(); });
+  rootLayout->addWidget(m_actionEditor);
+}
 
-  auto* memBox = new QWidget(this);
-  auto* memH = new QHBoxLayout(memBox);
-  memH->setContentsMargins(0, 0, 0, 0);
-  m_actionMemExprEdit = new QLineEdit(memBox);
-  m_actionMemExprEdit->setPlaceholderText(QStringLiteral("buf_ptr"));
-  m_actionMemBytesSpin = new QSpinBox(memBox);
-  m_actionMemBytesSpin->setRange(8, 65536);
-  m_actionMemBytesSpin->setValue(256);
-  memH->addWidget(m_actionMemExprEdit, 1);
-  memH->addWidget(m_actionMemBytesSpin);
-  m_memParamRow = makeParamRow(tr("Capture memory:"), memBox);
-
-  m_actionLuaEdit = new QLineEdit(this);
-  m_actionLuaEdit->setPlaceholderText(QStringLiteral("gl.api.log('event hit')"));
-  m_luaParamRow = makeParamRow(tr("Lua script:"), m_actionLuaEdit);
-
-  m_actionGdbCmdEdit = new QLineEdit(this);
-  m_actionGdbCmdEdit->setPlaceholderText(QStringLiteral("bt 4; info locals"));
-  m_gdbCmdParamRow = makeParamRow(tr("Debugger commands:"), m_actionGdbCmdEdit);
-
-  m_enableTargetCombo = new QComboBox(this);
-  m_enableTargetRow = makeParamRow(tr("Enable target:"), m_enableTargetCombo);
-
-  m_disableTargetCombo = new QComboBox(this);
-  m_disableTargetRow = makeParamRow(tr("Disable target:"), m_disableTargetCombo);
-
-  m_actionNotifyEdit = new QLineEdit(this);
-  m_actionNotifyEdit->setPlaceholderText(QStringLiteral("Threshold reached on rank"));
-  m_notifyParamRow = makeParamRow(tr("Notification:"), m_actionNotifyEdit);
+void EventPointEditorDialog::updateTargetStackGeometry() {
+  if (!m_targetStack) return;
+  const int curIdx = m_targetStack->currentIndex();
+  for (int i = 0; i < m_targetStack->count(); ++i) {
+    if (QWidget* page = m_targetStack->widget(i)) {
+      const bool active = (i == curIdx);
+      page->setSizePolicy(QSizePolicy::Preferred,
+                          active ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+      if (active) page->adjustSize();
+    }
+  }
+  m_targetStack->updateGeometry();
+  if (layout()) layout()->activate();
+  adjustSize();
 }
 
 void EventPointEditorDialog::setEventType(EventPointType type) {
@@ -428,6 +384,7 @@ void EventPointEditorDialog::setEventType(EventPointType type) {
     setActionChecked(EventActionKind::Suspend, true);
   }
   m_updatingUi = false;
+  updateTargetStackGeometry();
   applyCapabilityConstraints();
   updateActionParamVisibility();
   updateLivePreview();
@@ -446,19 +403,9 @@ void EventPointEditorDialog::setRuntimeContext(const SessionRuntimeContext& ctx)
 
 void EventPointEditorDialog::applyCapabilityConstraints() {
   const auto caps = BackendCapabilities::query(m_runtimeCtx.backend, m_runtimeCtx);
-  auto gateAction = [&](EventActionKind kind, bool allowed) {
-    if (QCheckBox* cb = actionCheckBox(kind)) {
-      EventAction probe;
-      probe.kind = kind;
-      const auto val = BackendCapabilities::validateAction(probe, m_runtimeCtx);
-      cb->setEnabled(allowed && val.supported);
-      cb->setToolTip(val.supported ? QString() : val.reason);
-      if (!cb->isEnabled() && cb->isChecked()) cb->setChecked(false);
-    }
-  };
-  gateAction(EventActionKind::CreateCheckpoint, caps.cowProcessCheckpoints);
-  gateAction(EventActionKind::ExecuteLua, caps.luaActionExecution);
-  gateAction(EventActionKind::RunDebuggerCommands, caps.debuggerCommandLists);
+  if (m_actionEditor) {
+    m_actionEditor->applyCapabilities(m_runtimeCtx);
+  }
 
   if (m_catchKindCombo) {
     if (auto* model = qobject_cast<QStandardItemModel*>(m_catchKindCombo->model())) {
@@ -489,22 +436,11 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
 }
 
 void EventPointEditorDialog::updateActionParamVisibility() {
-  if (m_logParamRow) {
-    m_logParamRow->setVisible(isActionChecked(EventActionKind::LogMessage) &&
-                              eventType() != EventPointType::Tracepoint);
+  if (!m_actionEditor) return;
+  if (QWidget* logRow = m_actionEditor->paramRow(EventActionKind::LogMessage)) {
+    logRow->setVisible(isActionChecked(EventActionKind::LogMessage) &&
+                       eventType() != EventPointType::Tracepoint);
   }
-  if (m_memParamRow) m_memParamRow->setVisible(isActionChecked(EventActionKind::CaptureMemory));
-  if (m_luaParamRow) m_luaParamRow->setVisible(isActionChecked(EventActionKind::ExecuteLua));
-  if (m_gdbCmdParamRow) {
-    m_gdbCmdParamRow->setVisible(isActionChecked(EventActionKind::RunDebuggerCommands));
-  }
-  if (m_enableTargetRow) {
-    m_enableTargetRow->setVisible(isActionChecked(EventActionKind::EnableEventPoint));
-  }
-  if (m_disableTargetRow) {
-    m_disableTargetRow->setVisible(isActionChecked(EventActionKind::DisableEventPoint));
-  }
-  if (m_notifyParamRow) m_notifyParamRow->setVisible(isActionChecked(EventActionKind::NotifyUser));
 }
 
 void EventPointEditorDialog::updateLivePreview() {
@@ -526,7 +462,7 @@ void EventPointEditorDialog::updateLivePreview() {
 }
 
 QCheckBox* EventPointEditorDialog::actionCheckBox(EventActionKind kind) const {
-  return m_actionChecks.value(static_cast<int>(kind), nullptr);
+  return m_actionEditor ? m_actionEditor->actionCheckBox(kind) : nullptr;
 }
 
 void EventPointEditorDialog::setActionChecked(EventActionKind kind, bool checked) {

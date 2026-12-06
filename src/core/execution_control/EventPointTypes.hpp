@@ -139,6 +139,12 @@ enum class EventActionKind : uint8_t {
   NotifyUser = 9,
 };
 
+/** @brief Execution mode for `EventActionKind::ExecuteLua`. */
+enum class LuaExecutionMode : uint8_t {
+  ScriptFile = 0,
+  InlineSnippet = 1,
+};
+
 struct EventAction {
   EventActionKind kind = EventActionKind::Suspend;
   QString payload;
@@ -146,6 +152,8 @@ struct EventAction {
   uint64_t targetEventPointId = 0;
   uint64_t captureByteCount = 256;
   SuspendScope suspendScope = SuspendScope::AllRanks;
+  LuaExecutionMode luaMode = LuaExecutionMode::ScriptFile;
+  QString luaScriptPath;
 
   [[nodiscard]] static EventAction suspend(SuspendScope scope = SuspendScope::AllRanks) {
     EventAction a;
@@ -180,7 +188,15 @@ struct EventAction {
   [[nodiscard]] static EventAction executeLua(QString script) {
     EventAction a;
     a.kind = EventActionKind::ExecuteLua;
+    a.luaMode = LuaExecutionMode::InlineSnippet;
     a.payload = std::move(script);
+    return a;
+  }
+  [[nodiscard]] static EventAction executeLuaFile(QString scriptPath) {
+    EventAction a;
+    a.kind = EventActionKind::ExecuteLua;
+    a.luaMode = LuaExecutionMode::ScriptFile;
+    a.luaScriptPath = std::move(scriptPath);
     return a;
   }
   [[nodiscard]] static EventAction runDebuggerCommands(QStringList cmds) {

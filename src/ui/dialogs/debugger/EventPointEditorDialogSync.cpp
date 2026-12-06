@@ -51,15 +51,8 @@ QVector<int> expandRankTargets(const TriggerScope& scope) {
 }  // namespace
 
 void EventPointEditorDialog::repopulateTargetEventPointCombos() {
-  for (QComboBox* combo : {m_enableTargetCombo, m_disableTargetCombo}) {
-    if (!combo) continue;
-    combo->clear();
-    combo->addItem(tr("(Select event point)"), QVariant::fromValue<qulonglong>(0));
-    if (!m_registry) continue;
-    for (const auto& ep : m_registry->allEventPoints()) {
-      combo->addItem(QStringLiteral("%1 — %2").arg(ep.displayCode, ep.effectiveTargetLabel()),
-                     QVariant::fromValue<qulonglong>(ep.id));
-    }
+  if (m_actionEditor) {
+    m_actionEditor->setRegistry(m_registry, 0);
   }
 }
 
@@ -162,47 +155,15 @@ EventPointSpec EventPointEditorDialog::buildSpec() const {
       break;
   }
 
-  if (isActionChecked(EventActionKind::LogMessage)) {
-    const QString tpl = (s.type == EventPointType::Tracepoint && m_traceFormatEdit)
-                            ? m_traceFormatEdit->text().trimmed()
-                            : (m_actionLogEdit ? m_actionLogEdit->text().trimmed() : QString());
-    s.actions.append(EventAction::logMessage(tpl));
-  }
-  if (isActionChecked(EventActionKind::CaptureStack)) s.actions.append(EventAction::captureStack());
-  if (isActionChecked(EventActionKind::CreateCheckpoint)) {
-    s.actions.append(EventAction::createCheckpoint());
-  }
-  if (isActionChecked(EventActionKind::CaptureMemory)) {
-    s.actions.append(EventAction::captureMemory(
-        m_actionMemExprEdit ? m_actionMemExprEdit->text().trimmed() : QString(),
-        m_actionMemBytesSpin ? static_cast<uint64_t>(m_actionMemBytesSpin->value()) : 256u));
-  }
-  if (isActionChecked(EventActionKind::ExecuteLua)) {
-    s.actions.append(
-        EventAction::executeLua(m_actionLuaEdit ? m_actionLuaEdit->text().trimmed() : QString()));
-  }
-  if (isActionChecked(EventActionKind::RunDebuggerCommands)) {
-    QStringList cmds;
-    const QString raw = m_actionGdbCmdEdit ? m_actionGdbCmdEdit->text() : QString();
-    for (const QString& part : raw.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-      if (!part.trimmed().isEmpty()) cmds.append(part.trimmed());
+  if (m_actionEditor) {
+    s.actions = m_actionEditor->buildActions(s.suspendScope, true);
+    if (s.type == EventPointType::Tracepoint && m_traceFormatEdit) {
+      for (auto& act : s.actions) {
+        if (act.kind == EventActionKind::LogMessage) {
+          act.payload = m_traceFormatEdit->text().trimmed();
+        }
+      }
     }
-    s.actions.append(EventAction::runDebuggerCommands(std::move(cmds)));
-  }
-  if (isActionChecked(EventActionKind::EnableEventPoint) && m_enableTargetCombo) {
-    s.actions.append(
-        EventAction::enableEventPoint(m_enableTargetCombo->currentData().toULongLong()));
-  }
-  if (isActionChecked(EventActionKind::DisableEventPoint) && m_disableTargetCombo) {
-    s.actions.append(
-        EventAction::disableEventPoint(m_disableTargetCombo->currentData().toULongLong()));
-  }
-  if (isActionChecked(EventActionKind::NotifyUser)) {
-    s.actions.append(EventAction::notifyUser(
-        m_actionNotifyEdit ? m_actionNotifyEdit->text().trimmed() : QString()));
-  }
-  if (isActionChecked(EventActionKind::Suspend)) {
-    s.actions.append(EventAction::suspend(s.suspendScope));
   }
 
   s.target = s.effectiveTargetLabel();

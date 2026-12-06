@@ -28,6 +28,10 @@ namespace {
   o[QStringLiteral("target_id")] = static_cast<qint64>(a.targetEventPointId);
   o[QStringLiteral("capture_bytes")] = static_cast<qint64>(a.captureByteCount);
   o[QStringLiteral("suspend_scope")] = static_cast<int>(a.suspendScope);
+  if (a.kind == EventActionKind::ExecuteLua) {
+    o[QStringLiteral("lua_mode")] = static_cast<int>(a.luaMode);
+    o[QStringLiteral("lua_script_path")] = a.luaScriptPath;
+  }
   return o;
 }
 
@@ -41,6 +45,12 @@ namespace {
   a.targetEventPointId = static_cast<uint64_t>(o.value(QStringLiteral("target_id")).toInteger(0));
   a.captureByteCount = static_cast<uint64_t>(o.value(QStringLiteral("capture_bytes")).toInteger(256));
   a.suspendScope = static_cast<SuspendScope>(o.value(QStringLiteral("suspend_scope")).toInt(0));
+  if (o.contains(QStringLiteral("lua_mode"))) {
+    a.luaMode = static_cast<LuaExecutionMode>(o.value(QStringLiteral("lua_mode")).toInt(0));
+  } else if (a.kind == EventActionKind::ExecuteLua && !a.payload.isEmpty()) {
+    a.luaMode = LuaExecutionMode::InlineSnippet;
+  }
+  a.luaScriptPath = o.value(QStringLiteral("lua_script_path")).toString();
   return a;
 }
 
@@ -207,6 +217,10 @@ QString EventPointRegistry::exportToToml(const QString& presetName) const {
       at.insert("target_id", static_cast<int64_t>(a.targetEventPointId));
       at.insert("capture_bytes", static_cast<int64_t>(a.captureByteCount));
       at.insert("suspend_scope", static_cast<int64_t>(a.suspendScope));
+      if (a.kind == EventActionKind::ExecuteLua) {
+        at.insert("lua_mode", static_cast<int64_t>(a.luaMode));
+        at.insert("lua_script_path", a.luaScriptPath.toStdString());
+      }
       acts.push_back(std::move(at));
     }
     t.insert("actions", std::move(acts));
@@ -282,6 +296,13 @@ bool EventPointRegistry::importFromToml(const QString& tomlText,
             a.targetEventPointId = static_cast<uint64_t>((*at)["target_id"].value_or(int64_t{0}));
             a.captureByteCount = static_cast<uint64_t>((*at)["capture_bytes"].value_or(int64_t{256}));
             a.suspendScope = static_cast<SuspendScope>((*at)["suspend_scope"].value_or(int64_t{0}));
+            if (auto lm = (*at)["lua_mode"].value<int64_t>()) {
+              a.luaMode = static_cast<LuaExecutionMode>(*lm);
+            } else if (a.kind == EventActionKind::ExecuteLua && !a.payload.isEmpty()) {
+              a.luaMode = LuaExecutionMode::InlineSnippet;
+            }
+            a.luaScriptPath =
+                QString::fromStdString((*at)["lua_script_path"].value_or(std::string{}));
             s.actions.append(std::move(a));
           }
         }

@@ -12,6 +12,7 @@
 #include "../../core/execution_control/CheckpointManager.hpp"
 #include "../../core/execution_control/EventPointRegistry.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../widgets/debugger/ActionPipelineEditorWidget.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -100,6 +101,10 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QPushButton* newEventPointButton() const { ensureUiBuilt(); return m_newEventPointBtn; }
   [[nodiscard]] QTableWidget* eventPointsTable() const { ensureUiBuilt(); return m_table; }
   [[nodiscard]] QTabWidget* detailTabs() const { ensureUiBuilt(); return m_detailTabs; }
+  [[nodiscard]] ActionPipelineEditorWidget* actionPipelineEditor() const {
+    ensureUiBuilt();
+    return m_actionPipelineEditor;
+  }
   [[nodiscard]] QStackedWidget* contentStack() const { ensureUiBuilt(); return m_contentStack; }
   [[nodiscard]] QTableWidget* signalDispositionTable() const { ensureUiBuilt(); return m_signalTable; }
   [[nodiscard]] QComboBox* schedulerLockingCombo() const { ensureUiBuilt(); return m_schedulerLockCombo; }
@@ -204,9 +209,8 @@ class ExecutionControlDock : public QDockWidget {
   QComboBox* m_scopeKindCombo = nullptr;
   QLineEdit* m_scopeSpecEdit = nullptr;
 
-  // Tab 3: Actions
-  QHash<int, QCheckBox*> m_actionChecks;
-  QLineEdit* m_actionLogTemplateEdit = nullptr;
+  // Tab 3: Actions (shared ActionPipelineEditorWidget)
+  ActionPipelineEditorWidget* m_actionPipelineEditor = nullptr;
 
   // Tab 4: Dependencies
   QComboBox* m_dependsOnCombo = nullptr;

@@ -118,6 +118,7 @@ if not lua_opt.disabled()
     error('Lua scripting bridge requested (-Dlua=enabled), but neither luajit nor lua-5.4/lua was found via pkg-config')
   endif
 endif
+add_project_arguments(have_lua ? '-DGRIDLOCK_HAS_LUA=1' : '-DGRIDLOCK_HAS_LUA=0', language: 'cpp')
 have_plugin_playground = get_option('plugin_playground')
 if have_plugin_playground
   playground_proj_args = [
@@ -345,18 +346,20 @@ hpc_moc_files = qt6.compile_moc(
   dependencies : qt6_app_deps,
 )
 
+hpc_deps = have_lua ? [gridlock_core_dep, lua_dep] : [gridlock_core_dep]
+
 gridlock_hpc_lib = static_library('gridlock_hpc',
   hpc_src_files,
   hpc_moc_files,
   include_directories : inc,
   cpp_args : pmpi_build_cpp_args,
-  dependencies : [gridlock_core_dep],
+  dependencies : hpc_deps,
 )
 
 gridlock_hpc_dep = declare_dependency(
   link_with : gridlock_hpc_lib,
   include_directories : inc,
-  dependencies : [gridlock_core_dep],
+  dependencies : hpc_deps,
 )
 
 # 3. Plugins library: C99 ABI v2.0 host bridge, subsystems, SHA-256 trust loader, installer, verifier
@@ -488,6 +491,7 @@ ui_src_files = [
   'src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp', 'src/ui/dialogs/debugger/LspCompletionPopup.cpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.cpp',
   'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
+  'src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp',
   'src/ui/dialogs/debugger/XrefInspectorDialog.cpp',
   'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
@@ -530,6 +534,7 @@ ui_moc_headers = [
   'src/ui/dialogs/graph/PointerGraphDialog.hpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.hpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp',
   'src/ui/dialogs/memory/StructLayoutDialog.hpp',
   'src/ui/dialogs/debugger/AttachProcessDialog.hpp', 'src/ui/dialogs/debugger/CheckpointDialog.hpp', 'src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp', 'src/ui/dialogs/debugger/EventPointEditorDialog.hpp',
+  'src/ui/widgets/debugger/ActionPipelineEditorWidget.hpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.hpp', 'src/ui/dialogs/debugger/XrefInspectorDialog.hpp',
   'src/ui/dialogs/project/AboutDialog.hpp', 'src/ui/dialogs/project/UiShowcaseDialog.hpp',
   'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
@@ -1189,6 +1194,17 @@ test_event_point_dialog = executable('test_event_point_dialog',
   build_by_default : false,
 )
 test('test_event_point_dialog', test_event_point_dialog, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_event_point_actions_ui = executable('test_event_point_actions_ui',
+  ['tests/ui/test_event_point_actions_ui.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_event_point_actions_ui.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_event_point_actions_ui', test_event_point_actions_ui, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_execution_control_integration = executable('test_execution_control_integration',
   ['tests/ui/test_execution_control_integration.cpp'],

@@ -54,6 +54,7 @@ struct ActionExecutionHooks {
   std::function<bool(int rank, const QString& note)> createCheckpoint;
   std::function<QByteArray(int rank, const QString& exprOrAddr, uint64_t byteCount)> captureMemory;
   std::function<bool(int rank, const QString& luaCode)> executeLua;
+  std::function<bool(int rank, const QString& luaScriptPath)> executeLuaFile;
   std::function<void(int rank, const QStringList& commands)> runDebuggerCommands;
   std::function<void(const QString& message)> notifyUser;
 };

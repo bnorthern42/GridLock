@@ -15,6 +15,7 @@
 #include <QDateTime>
 #include <QGridLayout>
 #include <QHeaderView>
+#include <QScrollArea>
 #include <QSettings>
 #include <QVBoxLayout>
 
@@ -207,32 +208,21 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   scopeLayout->addWidget(m_scopeSpecEdit, 1, 1);
   m_detailTabs->addTab(scopeTab, tr("Scope"));
 
-  // --- Tab 3: Actions ---
-  auto* actTab = new QWidget(m_detailTabs);
-  auto* actGrid = new QGridLayout(actTab);
-  actGrid->setContentsMargins(6, 8, 6, 6);
-  const QList<QPair<EventActionKind, QString>> actionDefs = {
-      {EventActionKind::Suspend, tr("Suspend execution")},
-      {EventActionKind::LogMessage, tr("Log message")},
-      {EventActionKind::CaptureStack, tr("Capture stack")},
-      {EventActionKind::CreateCheckpoint, tr("Create checkpoint")},
-      {EventActionKind::CaptureMemory, tr("Capture memory")},
-      {EventActionKind::ExecuteLua, tr("Execute Lua script")},
-      {EventActionKind::RunDebuggerCommands, tr("Run debugger commands")},
-      {EventActionKind::NotifyUser, tr("Notify user")},
-  };
-  for (int i = 0; i < actionDefs.size(); ++i) {
-    auto* cb = new QCheckBox(actionDefs[i].second, actTab);
-    m_actionChecks.insert(static_cast<int>(actionDefs[i].first), cb);
-    connect(cb, &QCheckBox::toggled, this, [this](bool) { commitDetailEditsToRegistry(); });
-    actGrid->addWidget(cb, i / 2, i % 2);
-  }
-  m_actionLogTemplateEdit = new QLineEdit(actTab);
-  m_actionLogTemplateEdit->setPlaceholderText(tr("Log template, e.g. rank={rank} norm={norm}"));
-  connect(m_actionLogTemplateEdit, &QLineEdit::editingFinished, this,
+  // --- Tab 3: Actions (shared ActionPipelineEditorWidget inside compact scroll container) ---
+  auto* actScroll = new QScrollArea(m_detailTabs);
+  actScroll->setWidgetResizable(true);
+  actScroll->setFrameShape(QFrame::NoFrame);
+  auto* actTab = new QWidget(actScroll);
+  auto* actLayout = new QVBoxLayout(actTab);
+  actLayout->setContentsMargins(6, 8, 6, 6);
+  actLayout->setSpacing(6);
+  m_actionPipelineEditor = new ActionPipelineEditorWidget(m_registry, actTab);
+  connect(m_actionPipelineEditor, &ActionPipelineEditorWidget::actionsChanged, this,
           [this]() { commitDetailEditsToRegistry(); });
-  actGrid->addWidget(m_actionLogTemplateEdit, 4, 0, 1, 2);
-  m_detailTabs->addTab(actTab, tr("Actions"));
+  actLayout->addWidget(m_actionPipelineEditor);
+  actLayout->addStretch(1);
+  actScroll->setWidget(actTab);
+  m_detailTabs->addTab(actScroll, tr("Actions"));
 
   // --- Tab 4: Dependencies ---
   auto* depTab = new QWidget(m_detailTabs);
@@ -328,16 +318,10 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
                                  : spec->scope.toDisplayString());
   }
 
-  QString logTpl;
-  QSet<int> presentActions;
-  for (const auto& a : spec->actions) {
-    presentActions.insert(static_cast<int>(a.kind));
-    if (a.kind == EventActionKind::LogMessage) logTpl = a.payload;
+  if (m_actionPipelineEditor) {
+    m_actionPipelineEditor->setRegistry(m_registry, spec->id);
+    m_actionPipelineEditor->setActions(spec->actions);
   }
-  for (auto it = m_actionChecks.begin(); it != m_actionChecks.end(); ++it) {
-    if (it.value()) it.value()->setChecked(presentActions.contains(it.key()));
-  }
-  if (m_actionLogTemplateEdit) m_actionLogTemplateEdit->setText(logTpl);
 
   if (m_dependsOnCombo && m_registry) {
     m_dependsOnCombo->clear();
@@ -412,44 +396,16 @@ void ExecutionControlDock::commitDetailEditsToRegistry() {
     updated.dependsOnId = m_dependsOnCombo->currentData().toULongLong();
   }
 
-  QVector<EventAction> rebuiltActions;
-  for (const auto& existing : current->actions) {
-    if (existing.kind == EventActionKind::EnableEventPoint ||
-        existing.kind == EventActionKind::DisableEventPoint) {
-      rebuiltActions.append(existing);
-    }
-  }
-  auto isChecked = [&](EventActionKind k) {
-    auto* cb = m_actionChecks.value(static_cast<int>(k), nullptr);
-    return cb && cb->isChecked();
-  };
-  if (isChecked(EventActionKind::LogMessage)) {
-    rebuiltActions.append(EventAction::logMessage(
-        m_actionLogTemplateEdit ? m_actionLogTemplateEdit->text().trimmed() : QString()));
-  }
-  if (isChecked(EventActionKind::CaptureStack)) rebuiltActions.append(EventAction::captureStack());
-  if (isChecked(EventActionKind::CreateCheckpoint)) {
-    rebuiltActions.append(EventAction::createCheckpoint());
-  }
-  if (isChecked(EventActionKind::CaptureMemory)) {
-    rebuiltActions.append(EventAction::captureMemory({}, 64));
-  }
-  if (isChecked(EventActionKind::ExecuteLua)) rebuiltActions.append(EventAction::executeLua({}));
-  if (isChecked(EventActionKind::RunDebuggerCommands)) {
-    rebuiltActions.append(EventAction::runDebuggerCommands({}));
-  }
-  if (isChecked(EventActionKind::NotifyUser)) rebuiltActions.append(EventAction::notifyUser({}));
-  if (isChecked(EventActionKind::Suspend) &&
-      (!m_suspendScopeCombo || m_suspendScopeCombo->currentIndex() != 3)) {
+  if (m_actionPipelineEditor) {
     SuspendScope sc = SuspendScope::AllRanks;
     if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 1) {
       sc = SuspendScope::TriggeringRank;
     } else if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 2) {
       sc = SuspendScope::CommunicatorRanks;
     }
-    rebuiltActions.append(EventAction::suspend(sc));
+    const bool allowSuspend = (!m_suspendScopeCombo || m_suspendScopeCombo->currentIndex() != 3);
+    updated.actions = m_actionPipelineEditor->buildActions(sc, allowSuspend);
   }
-  updated.actions = std::move(rebuiltActions);
 
   (void)m_registry->updateEventPoint(updated);
 }

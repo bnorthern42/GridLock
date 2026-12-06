@@ -9,9 +9,62 @@
 #include "../managers/BreakpointManager.hpp"
 
 #include <QDateTime>
+#include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
 
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+extern "C" {
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+}
+#endif
+
 namespace gridlock::core::execution {
+
+namespace {
+
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+bool executeLuaRuntime(bool isFile,
+                       const QString& sourceOrPath,
+                       int rank,
+                       uint64_t eventPointId,
+                       const QString& target,
+                       uint64_t hitNumber,
+                       QString* outError) {
+  lua_State* L = luaL_newstate();
+  if (!L) {
+    if (outError) *outError = QStringLiteral("Failed to allocate Lua state.");
+    return false;
+  }
+  luaL_openlibs(L);
+  lua_pushinteger(L, static_cast<lua_Integer>(rank));
+  lua_setglobal(L, "rank");
+  lua_pushinteger(L, static_cast<lua_Integer>(eventPointId));
+  lua_setglobal(L, "event_point_id");
+  const QByteArray targetUtf8 = target.toUtf8();
+  lua_pushlstring(L, targetUtf8.constData(), static_cast<size_t>(targetUtf8.size()));
+  lua_setglobal(L, "target");
+  lua_pushinteger(L, static_cast<lua_Integer>(hitNumber));
+  lua_setglobal(L, "hit_number");
+
+  const QByteArray srcUtf8 = sourceOrPath.toUtf8();
+  const int rc = isFile ? luaL_dofile(L, srcUtf8.constData()) : luaL_dostring(L, srcUtf8.constData());
+  if (rc != 0) {
+    const char* err = lua_tostring(L, -1);
+    if (outError) {
+      *outError = err ? QString::fromUtf8(err) : QStringLiteral("Lua execution failed.");
+    }
+    lua_close(L);
+    return false;
+  }
+  lua_close(L);
+  return true;
+}
+#endif
+
+}  // namespace
 
 uint64_t HitHistoryStore::append(HitHistoryRecord record) {
   record.sequence = m_nextSequence++;
@@ -160,12 +213,61 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
         res.executedActions.append(act.kind);
         break;
 
-      case EventActionKind::ExecuteLua:
-        if (m_hooks.executeLua) {
-          (void)m_hooks.executeLua(triggerCtx.rank, act.payload);
+      case EventActionKind::ExecuteLua: {
+        if (act.luaMode == LuaExecutionMode::ScriptFile) {
+          const QString path = act.luaScriptPath.trimmed();
+          if (path.isEmpty()) {
+            rec.warnings.append(QStringLiteral("ExecuteLua skipped: script path is empty."));
+          } else if (m_hooks.executeLuaFile) {
+            if (!m_hooks.executeLuaFile(triggerCtx.rank, path)) {
+              rec.warnings.append(QStringLiteral("Lua script hook returned false: %1").arg(path));
+            }
+          } else if (m_hooks.executeLua) {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+              rec.warnings.append(
+                  QStringLiteral("Unable to open Lua script '%1': %2").arg(path, f.errorString()));
+            } else {
+              const QString scriptText = QString::fromUtf8(f.readAll());
+              if (!m_hooks.executeLua(triggerCtx.rank, scriptText)) {
+                rec.warnings.append(
+                    QStringLiteral("Lua script execution returned false: %1").arg(path));
+              }
+            }
+          } else {
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+            QString luaErr;
+            if (!executeLuaRuntime(true, path, triggerCtx.rank, spec.id, rec.target, res.hitNumber,
+                                   &luaErr)) {
+              rec.warnings.append(QStringLiteral("Lua file error (%1): %2").arg(path, luaErr));
+            }
+#else
+            rec.warnings.append(
+                QStringLiteral("Lua runtime is not compiled in; cannot run %1").arg(path));
+#endif
+          }
+        } else {
+          const QString code = act.payload;
+          if (m_hooks.executeLua) {
+            if (!m_hooks.executeLua(triggerCtx.rank, code)) {
+              rec.warnings.append(QStringLiteral("Inline Lua hook returned false."));
+            }
+          } else if (!code.trimmed().isEmpty()) {
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+            QString luaErr;
+            if (!executeLuaRuntime(false, code, triggerCtx.rank, spec.id, rec.target, res.hitNumber,
+                                   &luaErr)) {
+              rec.warnings.append(QStringLiteral("Inline Lua error: %1").arg(luaErr));
+            }
+#else
+            rec.warnings.append(
+                QStringLiteral("Lua runtime is not compiled in; cannot run inline snippet."));
+#endif
+          }
         }
         res.executedActions.append(act.kind);
         break;
+      }
 
       case EventActionKind::RunDebuggerCommands:
         if (m_hooks.runDebuggerCommands) {

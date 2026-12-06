@@ -10,6 +10,7 @@
 #include "../../../core/execution_control/BackendCapabilities.hpp"
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/hpc/IBackendCoordinator.hpp"
+#include "../../widgets/debugger/ActionPipelineEditorWidget.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -101,6 +102,9 @@ class EventPointEditorDialog : public QDialog {
   [[nodiscard]] QRadioButton* currentThreadRadio() const noexcept { return m_currentThreadRadio; }
   [[nodiscard]] QLineEdit* selectedRanksEdit() const noexcept { return m_selectedRanksEdit; }
   [[nodiscard]] QCheckBox* actionCheckBox(core::execution::EventActionKind kind) const;
+  [[nodiscard]] ActionPipelineEditorWidget* actionPipelineEditor() const noexcept {
+    return m_actionEditor;
+  }
   [[nodiscard]] QPushButton* copyExampleConfigButton() const noexcept { return m_copyConfigBtn; }
   [[nodiscard]] QPushButton* createButton() const noexcept { return m_createBtn; }
   [[nodiscard]] QString previewHeadlineText() const;
@@ -118,6 +122,7 @@ class EventPointEditorDialog : public QDialog {
   void buildUi();
   void buildTargetStackPages();
   void buildActionsSection(QVBoxLayout* rootLayout);
+  void updateTargetStackGeometry();
   void applyCapabilityConstraints();
   void updateActionParamVisibility();
   void updateLivePreview();
@@ -155,23 +160,8 @@ class EventPointEditorDialog : public QDialog {
   QRadioButton* m_currentThreadRadio = nullptr;
   QLineEdit* m_selectedRanksEdit = nullptr;
 
-  // 10 on-hit action checkboxes + inline parameter inputs
-  QHash<int, QCheckBox*> m_actionChecks;
-  QWidget* m_logParamRow = nullptr;
-  QLineEdit* m_actionLogEdit = nullptr;
-  QWidget* m_memParamRow = nullptr;
-  QLineEdit* m_actionMemExprEdit = nullptr;
-  QSpinBox* m_actionMemBytesSpin = nullptr;
-  QWidget* m_luaParamRow = nullptr;
-  QLineEdit* m_actionLuaEdit = nullptr;
-  QWidget* m_gdbCmdParamRow = nullptr;
-  QLineEdit* m_actionGdbCmdEdit = nullptr;
-  QWidget* m_enableTargetRow = nullptr;
-  QComboBox* m_enableTargetCombo = nullptr;
-  QWidget* m_disableTargetRow = nullptr;
-  QComboBox* m_disableTargetCombo = nullptr;
-  QWidget* m_notifyParamRow = nullptr;
-  QLineEdit* m_actionNotifyEdit = nullptr;
+  // Shared 10-action checklist + dynamic parameter editor
+  ActionPipelineEditorWidget* m_actionEditor = nullptr;
 
   // Live preview & footer buttons
   QFrame* m_previewCard = nullptr;
