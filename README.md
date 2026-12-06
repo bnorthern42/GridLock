@@ -191,7 +191,7 @@ QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 bash scripts/stress_soak.sh --mode asan --duration 30 --ranks 16 --seed 42
 ```
 
-See [Installation and Building](docs/Installation-and-Building.md) for distro package lists, minimal HPC flags (`-Dqtermwidget=disabled -Dsvg=disabled`), and AppImage builds.
+See [Installation and Building](docs/Installation-and-Building.md) for distro package lists, minimal HPC flags (`-Dqtermwidget=disabled -Dsvg=disabled`), AppImage builds, and optional local **CMake** (`CMakeLists.txt`) / **Bazel** (`MODULE.bazel`, `BUILD.bazel`) development workflows (Meson remains the canonical build and release system).
 
 </details>
 

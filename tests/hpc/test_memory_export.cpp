@@ -50,7 +50,7 @@ void TestMemoryExport::testExportToBinary() {
 void TestMemoryExport::testExportToCsvTypes() {
     auto exportAndRead = [](const std::vector<uint8_t>& buf, size_t r, size_t c, DataType dt) {
         QTemporaryFile f;
-        Q_ASSERT(f.open());
+        if (!f.open()) return QStringList{};
         const std::string p = f.fileName().toStdString();
         f.close();
         QStringList lines;

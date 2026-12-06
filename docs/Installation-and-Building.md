@@ -226,6 +226,51 @@ Launch GridLock directly from the build directory:
 | `-Dlua` | `feature` (`auto`) | Optional Tier-2 LuaJIT / Lua 5.4 scripting host plugin (`plugins/gridlock_lua/libgridlock_lua.so`; zero `liblua` linkage in core `gridlock`). |
 | `-Dplugin_playground` | `boolean` (`false`) | Opt-in live **Plugin Playground** sidebar tab (`PLAYGROUND`) for zero-install Lua & C99 plugin prototyping. |
 
+### 4. Building & Testing with CMake (Local / IDE Workflow)
+
+> [!NOTE]
+> **Meson (`meson.build`) remains the canonical build, packaging, and CI/release system.** The root `CMakeLists.txt` mirrors `meson.build` (all layered static libraries, `libgridlock_pmpi.so`, optional `libgridlock_lua.so`, `gridlock`, and all offscreen CTest suites) for explicit local development, IDE integration (CLion, VS Code CMake Tools, Qt Creator), and targeted test runs.
+
+```bash
+# Configure and build with Ninja
+cmake -B build-cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build-cmake
+
+# Run all offscreen CTest suites in parallel
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure -j"$(nproc)"
+
+# Run a single targeted test suite (e.g. headless Qt-free editor core)
+ctest --test-dir build-cmake -R test_editor_core --output-on-failure
+```
+
+Optional CMake cache toggles mirror `meson_options.txt`: `-DGRIDLOCK_BUILD_TESTS=ON|OFF`, `-DGRIDLOCK_ENABLE_LUA=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_QTERMWIDGET=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_CAPSTONE=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_ELFUTILS=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_TREESITTER=AUTO|ON|OFF`, and `-DGRIDLOCK_PLUGIN_PLAYGROUND=ON|OFF`.
+
+### 5. Building & Testing with Bazel (Local / Targeted Workflow)
+
+> [!NOTE]
+> **Meson (`meson.build`) remains the canonical build and release system.** Root `MODULE.bazel`, `BUILD.bazel`, and `.bazelrc` provide an equivalent Bzlmod target graph for explicit local builds and fast targeted `bazel test` iterations.
+
+```bash
+# Run the Qt-free C++23 editor core tests directly
+bazel test //:test_editor_core
+
+# Build the main executable (supply system Qt6/ACSS include & lib flags if not in default compiler search paths)
+bazel build //:gridlock \
+  --copt=-I/usr/include/qt6 \
+  --copt=-I/usr/include/qt6/QtCore \
+  --copt=-I/usr/include/qt6/QtGui \
+  --copt=-I/usr/include/qt6/QtWidgets \
+  --copt=-I/usr/include/qt6/QtNetwork \
+  --copt=-I/usr/include/qt6/QtConcurrent \
+  --copt=-I/usr/include/qt6/QtSvg \
+  --copt=-I/usr/include/qt6/QtSql \
+  --copt=-Iexternal/Qt-Advanced-Stylesheets/src \
+  --linkopt=-Lexternal/Qt-Advanced-Stylesheets/build/lib
+
+# Run all configured Bazel test targets
+bazel test //...
+```
+
 ---
 
 ## 6. Building the Included MPI Tutorial Targets

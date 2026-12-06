@@ -1,0 +1,5 @@
+build --cxxopt=-std=c++23
+build --conlyopt=-std=c11
+build --action_env=PKG_CONFIG_PATH
+test --test_env=QT_QPA_PLATFORM=offscreen
+test --test_output=errors
