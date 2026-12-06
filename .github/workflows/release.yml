@@ -23,6 +23,9 @@ jobs:
     name: Build, Test & Package GridLock (.deb + AppImage)
     runs-on: ubuntu-24.04
 
+    container:
+      image: debian:trixie
+
     env:
       DEBIAN_FRONTEND: noninteractive
       APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -37,16 +40,10 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
 
     steps:
-      - name: Checkout repository and submodules
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
-
       - name: Install build, test, and packaging dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          apt-get update
+          apt-get install -y --no-install-recommends \
             build-essential \
             g++ \
             ccache \
@@ -68,6 +65,7 @@ jobs:
             qt6-wayland-dev \
             libqt6sql6-sqlite \
             libqt6svg6-dev \
+            libqtermwidget6-dev \
             libsqlite3-dev \
             libluajit-5.1-dev \
             libelf-dev \
@@ -108,36 +106,24 @@ jobs:
             curl \
             imagemagick \
             appstream
-          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
-          sudo update-ca-certificates
-          sudo ldconfig
+          apt-get install -y libfuse2t64 || apt-get install -y libfuse2 || true
+          update-ca-certificates
+          ldconfig
+
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
 
       - name: Restore ccache
         uses: actions/cache@v4
         with:
           path: /tmp/ccache
-          key: ccache-${{ runner.os }}-${{ runner.arch }}-release-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-trixie-release-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
           restore-keys: |
-            ccache-${{ runner.os }}-${{ runner.arch }}-release-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
-            ccache-${{ runner.os }}-${{ runner.arch }}-release-
-
-      - name: Install or build qtermwidget6
-        run: |
-          mkdir -p "${CCACHE_DIR}"
-          sudo apt-get install -y libqtermwidget6-dev || true
-          if ! pkg-config --exists qtermwidget6; then
-            git clone --depth 1 --branch 2.0.0 https://github.com/lxqt/lxqt-build-tools.git /tmp/lxqt-build-tools
-            cmake -S /tmp/lxqt-build-tools -B /tmp/lxqt-build-tools/build -GNinja -DCMAKE_INSTALL_PREFIX=/usr
-            sudo ninja -C /tmp/lxqt-build-tools/build install
-            git clone --depth 1 --branch 2.0.1 https://github.com/lxqt/qtermwidget.git /tmp/qtermwidget
-            cmake -S /tmp/qtermwidget -B /tmp/qtermwidget/build -GNinja \
-              -DCMAKE_INSTALL_PREFIX=/usr \
-              -DCMAKE_INSTALL_LIBDIR=lib \
-              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            sudo ninja -C /tmp/qtermwidget/build install
-            sudo ldconfig
-          fi
+            ccache-${{ runner.os }}-${{ runner.arch }}-trixie-release-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
+            ccache-${{ runner.os }}-${{ runner.arch }}-trixie-release-
 
       - name: Build and install Qt-Advanced-Stylesheets
         run: |
@@ -152,8 +138,8 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DACSS_BUILD_EXAMPLES=OFF
           ninja -C external/Qt-Advanced-Stylesheets/build
-          sudo ninja -C external/Qt-Advanced-Stylesheets/build install
-          sudo ldconfig
+          ninja -C external/Qt-Advanced-Stylesheets/build install
+          ldconfig
 
       - name: Configure and compile GridLock
         run: |
@@ -171,7 +157,7 @@ jobs:
 
       - name: Run headless test suite
         run: |
-          QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+          QT_QPA_PLATFORM=offscreen OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 meson test -C builddir --print-errorlogs
 
       - name: Build and verify Debian .deb package
         run: |
@@ -187,9 +173,9 @@ jobs:
           dpkg-deb --contents "${DEB_FILE}"
           dpkg-deb --contents "${DEB_FILE}" | grep -q "libgridlock_pmpi.so"
           lintian --no-tag-display-limit "${DEB_FILE}" || true
-          sudo apt-get install -y "./${DEB_FILE}"
+          apt-get install -y "./${DEB_FILE}"
           gridlock --version
-          sudo apt-get remove -y gridlock
+          apt-get remove -y gridlock
 
       - name: Build and smoke-test AppImage
         run: |
