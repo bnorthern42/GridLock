@@ -35,7 +35,7 @@ All build triggers in GridLock—toolbar **`Build`** (`Ctrl+B`), the toolbar **B
 
 * **Keyboard Shortcuts:** Press **`Ctrl+Shift+F`** to focus the Find query input, or **`Ctrl+Shift+H`** to focus the Replace input.
 * **Menu:** Choose **`Edit -> Find in Files...`** or **`Edit -> Replace in Files...`**.
-* **1-Click Search Everywhere Handoff:** Inside **Search Everywhere** (`Double Shift` / `Ctrl+P` / `Ctrl+K`), switch to `Text` mode and click **`Open in Find in Files (Ctrl+Shift+H)`** (or press **`Alt+Enter`**) to transfer your query and `Aa` / `W` / `.*` flags straight into the bottom `Find in Files` tab.
+* **1-Click Search Everywhere Handoff:** Inside **Search Everywhere** (`Double Shift` / `Ctrl+P` / `Ctrl+Shift+P`), switch to `Text` mode and click **`Open in Find in Files (Ctrl+Shift+H)`** (or press **`Alt+Enter`**) to transfer your query and `Aa` / `W` / `.*` flags straight into the bottom `Find in Files` tab.
 
 ### Search & Safe Atomic Replacement
 

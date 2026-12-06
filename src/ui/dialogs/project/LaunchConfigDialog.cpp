@@ -133,6 +133,14 @@ LaunchConfigDialog::LaunchConfigDialog(const QString& workspacePath, QWidget* pa
   mpiRow->addWidget(m_mpiArgsEdit, 1);
   form->addRow(tr("MPI Ranks (-np):"), mpiRow);
 
+  m_pmpiSidecarCheck = new QCheckBox(
+      tr("Preload MPI Message Queue & Request Inspector (libgridlock_pmpi.so)"), rightPane);
+  m_pmpiSidecarCheck->setObjectName(QStringLiteral("launchConfigPmpiSidecarCheck"));
+  m_pmpiSidecarCheck->setToolTip(
+      tr("Sets LD_PRELOAD=libgridlock_pmpi.so on launched MPI ranks to capture Posted Receives, "
+         "Active Sends, and open/overwritten/orphaned MPI_Request handles in POSIX shared memory."));
+  form->addRow(tr("MPI Queue Sidecar:"), m_pmpiSidecarCheck);
+
   m_buildProfileCombo = new QComboBox(rightPane);
   m_buildProfileCombo->setObjectName(QStringLiteral("launchConfigBuildProfileCombo"));
   m_buildProfileCombo->addItems(
@@ -218,6 +226,7 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   m_workDirEdit->setText(cfg.workingDirectory);
   m_ranksSpin->setValue(std::max(1, cfg.mpiRanks));
   m_mpiArgsEdit->setText(cfg.mpiArgs);
+  if (m_pmpiSidecarCheck) m_pmpiSidecarCheck->setChecked(cfg.enablePmpiQueueSidecar);
   const int pIdx = m_buildProfileCombo->findText(cfg.buildProfile, Qt::MatchFixedString);
   m_buildProfileCombo->setCurrentIndex(pIdx >= 0 ? pIdx : 0);
   m_envEditor->setEnvironmentMap(cfg.environmentMap);
@@ -234,6 +243,7 @@ void LaunchConfigDialog::commitFormToSelected() {
   cfg.workingDirectory = m_workDirEdit->text().trimmed();
   cfg.mpiRanks = m_ranksSpin->value();
   cfg.mpiArgs = m_mpiArgsEdit->text().trimmed();
+  cfg.enablePmpiQueueSidecar = m_pmpiSidecarCheck ? m_pmpiSidecarCheck->isChecked() : false;
   cfg.buildProfile = m_buildProfileCombo->currentText();
   cfg.environmentMap = m_envEditor->environmentMap();
 }

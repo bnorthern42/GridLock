@@ -43,6 +43,7 @@ struct DebuggerSettings {
   bool trapFpe = false;                     ///< Whether to trap floating-point exceptions in GDB.
   bool loadUserGdbInit = false;             ///< Opt-in flag to omit `--nx` and load user `~/.gdbinit` / Python pretty-printers.
   QString mpiLauncherFamily = "auto";       ///< MPI launcher dialect (`auto`, `openmpi`, `mpich`, `custom`).
+  std::vector<std::pair<QString, QString>> sourceSubstitutions;  ///< DWARF build-prefix -> local directory remapping rules.
 };
 
 /**
@@ -124,6 +125,7 @@ struct ProjectSettings {
   std::string customGdbPath = "gdb";         ///< Workspace-specific GDB executable override.
   int mpiRanks = 0;                          ///< Workspace-scoped MPI rank count override (0 = debugger default).
   QString mpiArgs;                           ///< Workspace-scoped mpirun extra flags override.
+  bool enablePmpiQueueSidecar = false;       ///< Preload libgridlock_pmpi.so for MPI queue & request inspection.
   QString buildProfile = QStringLiteral("Debug"); ///< Active build profile (`Debug`, `Release`, `RelWithDebInfo`, `Sanitizers`).
   QString buildDirectory;                    ///< Optional custom build directory override (relative to workspace or absolute).
   std::vector<std::string> watchExpressions; ///< Persisted watch expressions evaluated on stops.
@@ -134,13 +136,18 @@ struct ProjectSettings {
  * @brief Per-breakpoint predicate, hit ignore count, and non-suspending Logpoint message.
  */
 struct BreakpointConfig {
-  QString file;       ///< Source file path.
-  int line = 0;       ///< One-based source line number.
+  QString file;       ///< Source file path (empty for symbolic function breakpoints).
+  int line = 0;       ///< One-based source line number (0 for symbolic function breakpoints).
   int rankFilter = -1; ///< Target zero-based MPI rank, or -1 for all ranks.
   QString condition;  ///< Optional boolean C/C++ condition expression.
   int ignoreCount = 0; ///< Number of hits to ignore before stopping (0 = stop immediately).
   QString logMessage; ///< Non-empty formatted trace message for non-suspending Logpoints.
   bool enabled = true; ///< Whether the breakpoint is active (true) or disabled (false).
+  QString symbol;     ///< Optional C/C++ function symbol/signature for pending breakpoints.
+  bool pending = true; ///< Whether pending shared-library resolution (-f) is enabled.
+  bool isLogpoint = false;   ///< True for non-stopping tracepoints / logpoints (`[log]`).
+  QString logTemplate;       ///< Template supporting `{expr}` interpolation (mirrors `logMessage`).
+  bool autoContinue = false; ///< When true, immediately issues `-exec-continue` after logging/callback.
 };
 
 /**
@@ -216,6 +223,10 @@ class ConfigManager {
   QString mpiArgs() const;
   /** @brief Convenience accessor returning whether user `~/.gdbinit` / Python pretty-printer loading is opted in (default: false). */
   bool loadUserGdbInit() const { return debuggerSettings().loadUserGdbInit; }
+  /** @brief Reads `[debugger.source_map]` DWARF source-path remapping rules from `.gridlock/workspace.toml` (or QSettings fallback). */
+  std::vector<std::pair<QString, QString>> sourceSubstitutions() const;
+  /** @brief Persists `[debugger.source_map]` DWARF source-path remapping rules to `.gridlock/workspace.toml` (or QSettings fallback). */
+  void saveSourceSubstitutions(const std::vector<std::pair<QString, QString>>& rules);
   /** @brief Returns whether active rank focus automatically switches to the next stopped rank when the focused rank is running/finalizing/exited (default: true). */
   bool autoFocusStoppedRank() const;
   /** @brief Persists `[debugger] auto_focus_stopped_rank` into `config.toml`. */
@@ -378,6 +389,11 @@ class ConfigManager {
   bool inlineVariableValuesEnabled() const;
   /** @brief Sets and persists whether inline variable ghost values are shown and broadcasts live update. */
   void setInlineVariableValuesEnabled(bool enabled);
+
+  /** @brief Returns whether Vim modal editing (`editor.vim_mode`) is enabled (default: false). */
+  bool vimModeEnabled() const;
+  /** @brief Sets and persists `editor.vim_mode` and broadcasts live update across open editors. */
+  void setVimModeEnabled(bool enabled);
 
   /** @brief Returns the active Memory Map treemap color scheme (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`). */
   QString memoryMapColorScheme() const;

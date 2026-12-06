@@ -238,17 +238,17 @@ bool MainWindow::stepOverWorkflow() {
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
         const int target = executionTargetRank();
         updateStatusTelemetry(m_currentSeekOrPc, target < 0 ? QStringLiteral("STEPPING ALL") : QStringLiteral("STEPPING"));
-        m_coordinator->stepOver(target < 0 ? -1 : (target + 1));
+        if (m_stepModeController.isAssemblyStepMode()) m_coordinator->nextInstruction(target); else m_coordinator->stepOver(target < 0 ? -1 : (target + 1));
         return true;
     }
     const QSet<int> targets = activeExecutionSubGroupRanks();
     if (targets.isEmpty()) return false;
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING GROUP (%1)").arg(targets.size()));
-    for (int r : targets) m_coordinator->stepOver(r + 1);
+    for (int r : targets) { if (m_stepModeController.isAssemblyStepMode()) m_coordinator->nextInstruction(r); else m_coordinator->stepOver(r + 1); }
     return true;
 }
 
-/** @brief Dispatches a scoped source-level step-into (`-exec-step` / DAP `stepIn`). */
+/** @brief Dispatches a scoped source-level step-into (`-exec-step` / DAP `stepIn`), or `stepi` in Auto-Assembly Step Mode. */
 bool MainWindow::stepIntoWorkflow() {
     if (m_previewFixtureOnly) return stepInstructionWorkflow();
     if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
@@ -257,13 +257,13 @@ bool MainWindow::stepIntoWorkflow() {
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
         const int target = executionTargetRank();
         updateStatusTelemetry(m_currentSeekOrPc, target < 0 ? QStringLiteral("STEPPING ALL") : QStringLiteral("STEPPING"));
-        m_coordinator->stepInto(target < 0 ? -1 : (target + 1));
+        if (m_stepModeController.isAssemblyStepMode()) m_coordinator->stepInstruction(target < 0 ? -1 : (target + 1)); else m_coordinator->stepInto(target < 0 ? -1 : (target + 1));
         return true;
     }
     const QSet<int> targets = activeExecutionSubGroupRanks();
     if (targets.isEmpty()) return false;
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING GROUP (%1)").arg(targets.size()));
-    for (int r : targets) m_coordinator->stepInto(r + 1);
+    for (int r : targets) { if (m_stepModeController.isAssemblyStepMode()) m_coordinator->stepInstruction(r + 1); else m_coordinator->stepInto(r + 1); }
     return true;
 }
 
@@ -466,7 +466,7 @@ void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, con
     }
     m_disassemblyView->setCurrentAddress(pcVal);
     m_disassemblyView->setActiveSteppingRank(rankId, pcVal);
-    m_disassemblyView->raise();
+    m_disassemblyView->raise(); m_disassemblyView->setFocus();
     if (m_editorTabManager) m_editorTabManager->clearAllExecutionLines();
     else if (SourceCodeView* sv = getSourceCodeView()) sv->highlightExecutionLine(-1);
     const QString pcHex = QStringLiteral("0x%1").arg(pcVal, 0, 16);
@@ -583,20 +583,23 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         updateStatusTelemetry(pcAddr, effectiveState.currentState.isEmpty() ? m_currentTargetState : effectiveState.currentState.toUpper());
         refreshStatusBarMemoryTelemetry();
         if (state.currentState == QLatin1String("stopped")) {
-            if (gridlock::mi::isMissingSourceFile(state.currentFile)) {
-                if (pcOk && pcVal != 0ULL) focusDisassemblyFallbackForStop(rankId, pcVal, state.currentFunction);
-            } else if (state.currentLine > 0) {
+            const bool asmStep = m_stepModeController.updateForStoppedFrame(
+                state.currentFile, state.currentLine, gridlock::core::ConfigManager::instance().sourceSubstitutions());
+            syncAssemblyStepModeBadge();
+            handleStoppedFrameViewMode(asmStep, rankId, pcOk ? pcVal : 0ULL, state.currentFunction);
+            if (!asmStep && state.currentLine > 0) {
+                const QString resolvedFile = m_stepModeController.resolvedSourcePath();
                 if (isNewStop && !m_suppressExecutionTabSwitch) {
-                    SourceCodeView* view = (QFileInfo::exists(state.currentFile) && m_editorTabManager)
-                                               ? m_editorTabManager->openFile(state.currentFile) : getSourceCodeView();
-                    if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); }
+                    SourceCodeView* view = (QFileInfo::exists(resolvedFile) && m_editorTabManager)
+                                               ? m_editorTabManager->openFile(resolvedFile) : getSourceCodeView();
+                    if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); refreshInlineRankLenses(); }
                     if (m_editorTabManager) {
-                        for (SourceCodeView* sv : m_editorTabManager->viewsForFile(state.currentFile)) {
+                        for (SourceCodeView* sv : m_editorTabManager->viewsForFile(resolvedFile)) {
                             if (sv && sv != view) { syncTabBreakpointMetadata(sv); sv->setExecutionLineOnly(state.currentLine); }
                         }
                     }
                 } else if (m_editorTabManager) {
-                    for (SourceCodeView* sv : m_editorTabManager->viewsForFile(state.currentFile)) {
+                    for (SourceCodeView* sv : m_editorTabManager->viewsForFile(resolvedFile)) {
                         if (sv) sv->setExecutionLineOnly(state.currentLine);
                     }
                 }
@@ -611,7 +614,7 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         for (int r = 0; r < procCount; ++r)
             if (!m_latestStates.contains(r) || m_latestStates[r].currentState != QLatin1String("exited")) { allExited = false; break; }
         if (allExited) {
-            m_debugSessionActive = false; m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
+            m_debugSessionActive = false; m_stepModeController.reset(); syncAssemblyStepModeBadge(); m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
             clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);
             if (m_editorTabManager) { m_editorTabManager->clearInlineVariableValues(); m_editorTabManager->clearAllExecutionLines(); }
             else if (SourceCodeView* sv = getSourceCodeView()) sv->highlightExecutionLine(-1);

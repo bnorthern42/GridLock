@@ -42,14 +42,19 @@
 #include "../dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/preferences/HpcSettingsPages.hpp"
+#include "../docks/BreakpointsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../../core/managers/BreakpointManager.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../views/memory/RegisterView.hpp"
+#include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include <QMessageBox>
+#include <QPushButton>
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 
@@ -212,13 +217,16 @@ void MainWindow::rebuildDynamicSourceLineMap() {
             if (ln <= 0 || ln == sv->executionLine()) {
                 bool ok = false;
                 ln = QInputDialog::getInt(this, tr("Set Next Statement / Jump"), tr("Target source line (1-based):"),
-                                          qMax(1, ln), 1, qMax(1, sv->document()->blockCount()), 1, &ok);
+                                          qMax(1, ln), 1, qMax(1, sv->blockCount()), 1, &ok);
                 if (!ok) return;
             }
             jumpToLocationWorkflow(sv->currentFile(), ln);
         });
         addDbgAct(QStringLiteral("Force Early Return..."), QStringLiteral("actionForceEarlyReturn"), QKeySequence(), [this]() { forceEarlyReturnWorkflow(QString(), true); });
         addDbgAct(QStringLiteral("Break on Function Regex (rbreak)..."), QStringLiteral("actionRegexBreakpoint"), QKeySequence(), [this]() { insertRegexBreakpointWorkflow(QString(), true); });
+        addDbgAct(QStringLiteral("Add Function Breakpoint..."), QStringLiteral("actionAddFunctionBreakpoint"), QKeySequence(), [this]() {
+            if (m_breakpointsDockWidget) m_breakpointsDockWidget->promptAddFunctionBreakpoint();
+        });
         debugMenu->addSeparator();
         addDbgAct(QStringLiteral("Process Checkpoints..."), QStringLiteral("actionProcessCheckpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K), [this]() { openProcessCheckpoints(); });
         addDbgAct(tr("Signals && Catchpoints..."), QStringLiteral("actionSignalsAndCatchpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this]() { openSignalsAndCatchpoints(); });
@@ -401,6 +409,10 @@ void MainWindow::startTargetWorkflow() {
                 if (!bm.enabled) m_coordinator->setBreakpointEnabled(it.key(), bpLine, false);
             }
         }
+        gridlock::core::BreakpointManager::instance().syncToCoordinator(m_coordinator);
+        for (const auto& symBp : gridlock::core::BreakpointManager::instance().symbolicBreakpoints()) {
+            if (symBp.enabled) ++activeUserBpCount;
+        }
         if (m_stopAtMainOnLaunch && (!m_sessionRestoredEmptyBps || m_stopAtMainExplicit) && (activeUserBpCount == 0 || m_stopAtMainExplicit)) {
             QString mainFile = QFileInfo(srcPath).isFile()
                                    ? QFileInfo(srcPath).absoluteFilePath()
@@ -517,6 +529,17 @@ bool MainWindow::continueExecutionWorkflow() {
         if (!m_debugSessionActive || !m_coordinator) return false;
         m_singleRankStepInFlight = false;
         m_focusedRank = activeSteppingRank();
+        QString guardMsg;
+        if (!isAllRanksExecutionScope() && m_collectiveAnalyzer &&
+            m_collectiveAnalyzer->shouldGuardSingleRankContinue(m_focusedRank, false, &guardMsg)) {
+            QMessageBox box(QMessageBox::Warning, tr("MPI Collective Resume Guard"), guardMsg, QMessageBox::NoButton, this);
+            auto* contAllBtn = box.addButton(tr("Continue All Ranks in Communicator"), QMessageBox::AcceptRole);
+            box.addButton(tr("Continue Rank %1 Only").arg(m_focusedRank), QMessageBox::DestructiveRole);
+            auto* cancelBtn = box.addButton(QMessageBox::Cancel);
+            box.exec();
+            if (box.clickedButton() == cancelBtn) return false;
+            if (box.clickedButton() == contAllBtn) setExecutionScopeAllRanks(true);
+        }
         if (m_editorTabManager) m_editorTabManager->clearAllExecutionLines();
         else if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
         const auto kind = activeExecutionSubGroupKind();
@@ -715,8 +738,12 @@ void MainWindow::persistBreakpointMetadataToConfig(const QString& targetBinary) 
             if (seenKeys.contains(dedupKey)) continue;
             seenKeys.insert(dedupKey);
             const auto m = metaMap.value(line);
-            configs.append({absPath, line, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled});
+            const bool isLog = !m.logMessage.trimmed().isEmpty();
+            configs.append({absPath, line, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true, isLog, m.logMessage, isLog});
         }
+    }
+    for (const auto& symBp : gridlock::core::BreakpointManager::instance().symbolicBreakpoints()) {
+        if (!symBp.symbol.trimmed().isEmpty()) configs.append(symBp);
     }
     gridlock::core::ConfigManager::instance().saveBreakpointConfigs(configs, targetBinary);
 }
@@ -724,10 +751,12 @@ void MainWindow::persistBreakpointMetadataToConfig(const QString& targetBinary) 
 void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
     m_persistentBreakpoints.clear();
     m_breakpointRankMeta.clear();
+    gridlock::core::BreakpointManager::instance().loadFromConfig(targetBinary);
     QSettings prefs(QStringLiteral("gridlock"), QStringLiteral("preferences"));
     if (prefs.value(QStringLiteral("behavior/restore_breakpoints"), QStringLiteral("Always"))
             .toString()
             .compare(QStringLiteral("Never"), Qt::CaseInsensitive) == 0) {
+        refreshBreakpointsDock();
         return;
     }
     auto& cfg = gridlock::core::ConfigManager::instance();
@@ -753,6 +782,7 @@ void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
             syncTabBreakpointMetadata(sv);
         }
     }
+    refreshBreakpointsDock();
 }
 
 }  // namespace gridlock::ui

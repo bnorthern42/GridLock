@@ -1,0 +1,236 @@
+/**
+ * @file test_source_code_view_cutover.cpp
+ * @brief Offscreen Qt6 cutover tests verifying `SourceCodeView` runs on `BufferEngine`,
+ *        `EditorViewport`, `EditorController`, `EditorGutter`, and `TreeSitterService`
+ *        with zero `QPlainTextEdit` inheritance (Milestone 3B-1).
+ */
+
+#include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/explorer/InlineFindBar.hpp"
+
+#include <QFile>
+#include <QPixmap>
+#include <QPlainTextEdit>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTextDocument>
+#include <QtTest/QtTest>
+
+#include <type_traits>
+
+namespace {
+
+using gridlock::ui::SourceCodeView;
+using gridlock::ui::editor::EditorViewport;
+using gridlock::ui::editor::RankLocation;
+
+class SourceCodeViewCutoverTests : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testFileLoadMultiCursorCtrlDDirtyStateAndUndoRedo() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString cppPath = tmpDir.filePath(QStringLiteral("kernel.cpp"));
+    {
+      QFile f(cppPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write(
+          "#include <cstddef>\n"
+          "int step_val = 1;\n"
+          "int next_val = step_val + 2;\n");
+    }
+
+    SourceCodeView view;
+    view.resize(720, 420);
+    view.show();
+
+    // Verify QPlainTextEdit and QTextDocument mirror are retired from SourceCodeView!
+    QVERIFY2(qobject_cast<QPlainTextEdit*>(&view) == nullptr,
+             "SourceCodeView must no longer inherit QPlainTextEdit");
+    QVERIFY2(view.findChildren<QTextDocument*>().isEmpty(),
+             "SourceCodeView must not own a QTextDocument mirror");
+    QVERIFY(view.findChild<EditorViewport*>() != nullptr);
+
+    QFile rf(cppPath);
+    QVERIFY(rf.open(QIODevice::ReadOnly | QIODevice::Text));
+    view.setCurrentFile(cppPath);
+    view.setSourceCode(QString::fromUtf8(rf.readAll()));
+    QVERIFY(!view.isModified());
+
+    QSignalSpy modSpy(&view, &SourceCodeView::modificationStateChanged);
+
+    // Place cursor on first "step_val" (line 2), press Ctrl+D twice to select both occurrences,
+    // and type "rank_id" simultaneously across both carets!
+    view.goToLine(2);
+    QTest::keyClick(&view, Qt::Key_Right, Qt::ControlModifier);  // after "int"
+    QTest::keyClick(&view, Qt::Key_Right);                       // on "step_val"
+    QTest::keyClick(&view, Qt::Key_D, Qt::ControlModifier);
+    QTest::keyClick(&view, Qt::Key_D, Qt::ControlModifier);
+    QTest::keyClicks(&view, QStringLiteral("rank_id"));
+
+    QVERIFY(view.isModified());
+    QVERIFY(modSpy.count() >= 1);
+    QVERIFY(view.getPlainText().contains(QStringLiteral("int rank_id = 1;")));
+    QVERIFY(view.getPlainText().contains(QStringLiteral("int next_val = rank_id + 2;")));
+
+    // Undo restores "step_val" at both locations; Redo re-applies "rank_id"!
+    QTest::keyClick(&view, Qt::Key_Z, Qt::ControlModifier);
+    QVERIFY(view.getPlainText().contains(QStringLiteral("int step_val = 1;")));
+    QVERIFY(view.getPlainText().contains(QStringLiteral("int next_val = step_val + 2;")));
+
+    QTest::keyClick(&view, Qt::Key_Y, Qt::ControlModifier);
+    QVERIFY(view.getPlainText().contains(QStringLiteral("int rank_id = 1;")));
+    QVERIFY(view.getPlainText().contains(QStringLiteral("int next_val = rank_id + 2;")));
+  }
+
+  void testLargeBuffer50kLinesMultiCursorUndoRedoAndNoShadowDoc() {
+    constexpr int kLines = 55000;
+    QString bigBuf;
+    bigBuf.reserve(kLines * 34);
+    for (int i = 1; i <= kLines; ++i) {
+      if (i == 25000 || i == 25001) {
+        bigBuf += QStringLiteral("double target_sym = %1.0;\n").arg(i);
+      } else {
+        bigBuf += QStringLiteral("int row_%1 = %1;\n").arg(i);
+      }
+    }
+
+    SourceCodeView view;
+    view.resize(760, 440);
+    view.setCurrentFile(QStringLiteral("/tmp/large_55k.cpp"));
+    view.setSourceCode(bigBuf);
+    view.show();
+
+    // Native LineWrapMode enum (zero QPlainTextEdit dependency) and zero QTextDocument mirror.
+    view.setLineWrapMode(SourceCodeView::NoWrap);
+    QCOMPARE(view.lineWrapMode(), SourceCodeView::NoWrap);
+    QVERIFY2(view.findChildren<QTextDocument*>().isEmpty(),
+             "SourceCodeView must hold zero QTextDocument shadow mirrors");
+    QVERIFY(view.lineCount() >= kLines);
+
+    // Jump to line 25000, multi-cursor select both "target_sym" occurrences via Ctrl+D,
+    // replace with "edited_sym", then verify Undo/Redo.
+    view.goToLine(25000);
+    QCOMPARE(view.getCurrentLineNumber(), 25000);
+    QTest::keyClick(&view, Qt::Key_Right, Qt::ControlModifier);  // after "double"
+    QTest::keyClick(&view, Qt::Key_Right);                       // on "target_sym"
+    QTest::keyClick(&view, Qt::Key_D, Qt::ControlModifier);
+    QTest::keyClick(&view, Qt::Key_D, Qt::ControlModifier);
+    QTest::keyClicks(&view, QStringLiteral("edited_sym"));
+
+    QVERIFY(view.isModified());
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(24999)),
+             QStringLiteral("double edited_sym = 25000.0;"));
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(25000)),
+             QStringLiteral("double edited_sym = 25001.0;"));
+    QVERIFY(view.findChildren<QTextDocument*>().isEmpty());
+
+    QTest::keyClick(&view, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(24999)),
+             QStringLiteral("double target_sym = 25000.0;"));
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(25000)),
+             QStringLiteral("double target_sym = 25001.0;"));
+
+    QTest::keyClick(&view, Qt::Key_Y, Qt::ControlModifier);
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(24999)),
+             QStringLiteral("double edited_sym = 25000.0;"));
+    QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(25000)),
+             QStringLiteral("double edited_sym = 25001.0;"));
+  }
+
+  void testUnifiedAnchorStoreShiftsDiagnosticsGitDiffBreakpointsAndRankPcOnEditAndUndo() {
+    QString code;
+    for (int i = 1; i <= 12; ++i) {
+      code += QStringLiteral("int v%1 = %1;\n").arg(i);
+    }
+    SourceCodeView view;
+    view.resize(720, 420);
+    view.setCurrentFile(QStringLiteral("/tmp/unified_anchors.cpp"));
+    view.setSourceCode(code);
+    view.show();
+
+    view.toggleBreakpoint(5);
+    view.set_rank_locations({RankLocation{0, 5, true}});  // 0-based line 5 -> 1-based line 6
+    gridlock::core::utils::LspDiagnostic diag;
+    diag.line = 7;
+    diag.column = 4;
+    diag.endColumn = 6;
+    diag.severity = 1;
+    diag.message = QStringLiteral("unused v7");
+    view.setDiagnostics({diag});
+    view.setGitLineStates({{8, SourceCodeView::GitLineState::Modified}});
+
+    // Insert 2 lines at line 2 -> all 4 SourceCodeView marker kinds shift by +2!
+    const size_t pos = view.bufferEngine().line_range(1).start_byte;
+    view.bufferEngine().set_cursor(pos);
+    view.bufferEngine().insert_text("// a\n// b\n");
+
+    QVERIFY(view.hasBreakpoint(7));
+    QCOMPARE(view.rank_locations().front().line, size_t{7});
+    QCOMPARE(view.diagnostics().front().line, 9);
+    QCOMPARE(view.gitLineState(10), SourceCodeView::GitLineState::Modified);
+    QCOMPARE(view.gitLineState(8), SourceCodeView::GitLineState::Unchanged);
+
+    // Undo restores all 4 marker kinds to their exact original lines!
+    QVERIFY(view.bufferEngine().undo());
+    QVERIFY(view.hasBreakpoint(5));
+    QCOMPARE(view.rank_locations().front().line, size_t{5});
+    QCOMPARE(view.diagnostics().front().line, 7);
+    QCOMPARE(view.gitLineState(8), SourceCodeView::GitLineState::Modified);
+  }
+
+  void testInlineFindBarPieceTableFindAllSelectAllAndAtomicReplaceAll() {
+    SourceCodeView view;
+    view.resize(760, 440);
+    view.setCurrentFile(QStringLiteral("/tmp/find_pt.cpp"));
+    // Include 2-byte UTF-8 'φ' so byte offsets differ from UTF-16 code units.
+    const std::string src =
+        "// φ flux_0\n"
+        "double flux_1 = flux_2 + 1.0;\n";
+    view.setSourceCode(QString::fromUtf8(src.data(), static_cast<qsizetype>(src.size())));
+    view.show();
+
+    // 1. Literal findAll returns exact UTF-8 byte spans on PieceTable.
+    const auto litMatches = gridlock::ui::InlineFindBar::findAll(
+        view.bufferEngine().piece_table(), QStringLiteral("flux_"), true, false, false);
+    QCOMPARE(litMatches.size(), size_t{3});
+    // "// φ " is 3 + 2 + 1 = 6 UTF-8 bytes -> "flux_" starts at byte 6.
+    QCOMPARE(litMatches[0].first, size_t{6});
+    QCOMPARE(litMatches[0].second, size_t{11});
+
+    // 2. Regex findAll returns exact UTF-8 byte spans for flux_\d+.
+    const auto reMatches = gridlock::ui::InlineFindBar::findAll(
+        view.bufferEngine().piece_table(), QStringLiteral("flux_\\d+"), true, false, true);
+    QCOMPARE(reMatches.size(), size_t{3});
+    QCOMPARE(view.bufferEngine().slice(reMatches[0].first, reMatches[0].second - reMatches[0].first),
+             std::string("flux_0"));
+    QCOMPARE(view.bufferEngine().slice(reMatches[1].first, reMatches[1].second - reMatches[1].first),
+             std::string("flux_1"));
+    QCOMPARE(view.bufferEngine().slice(reMatches[2].first, reMatches[2].second - reMatches[2].first),
+             std::string("flux_2"));
+
+    // 3. selectAllMatches populates SelectionSet with all 3 match ranges in one step.
+    auto* fb = view.findBar();
+    QVERIFY(fb != nullptr);
+    fb->openReplaceAndFocus();
+    fb->setRegex(true);
+    fb->setSearchText(QStringLiteral("flux_\\d+"));
+    QCOMPARE(fb->selectAllMatches(), 3);
+    QCOMPARE(view.bufferEngine().selections().size(), size_t{3});
+    QCOMPARE(view.bufferEngine().selections().ranges()[0].start_byte(), reMatches[0].first);
+    QCOMPARE(view.bufferEngine().selections().ranges()[2].end_byte(), reMatches[2].second);
+
+    // 4. replaceAll executes as a single atomic EditHistory transaction: 1 Undo reverts all 3!
+    fb->replaceEdit()->setText(QStringLiteral("phi"));
+    QCOMPARE(fb->replaceAll(), 3);
+    QCOMPARE(view.bufferEngine().text(), std::string("// φ phi\ndouble phi = phi + 1.0;\n"));
+    QVERIFY(view.bufferEngine().undo());
+    QCOMPARE(view.bufferEngine().text(), src);
+  }
+};
+
+}  // namespace
+
+QTEST_MAIN(SourceCodeViewCutoverTests)
+#include "test_source_code_view_cutover.moc"

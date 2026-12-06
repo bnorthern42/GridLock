@@ -289,6 +289,7 @@ void PreferencesDialog::apply() {
     s.setValue("editing/show_edge_column", m_editingPage->showEdgeColumn()); s.setValue("editing/edge_column", m_editingPage->edgeColumn());
     s.setValue("editing/rainbow_brackets", m_editingPage->rainbowBrackets()); s.setValue("editing/data_doc_highlighting", m_editingPage->dataDocHighlighting());
     s.setValue("editor/inline_variable_values", m_editingPage->inlineVariableValues());
+    s.setValue(QStringLiteral("editor.sticky_scroll"), m_editingPage->stickyScroll());
     s.setValue("behavior/restore_breakpoints", m_behaviorPage->restoreBreakpoints());
     cfg.setConfirmQuitEnabled(m_behaviorPage->confirmQuit());
     s.setValue("behavior/focus_on_stop", m_behaviorPage->focusOnStop());
@@ -297,6 +298,7 @@ void PreferencesDialog::apply() {
     cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
     cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
     cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
+    cfg.setVimModeEnabled(m_editingPage->vimMode());
     if (m_searchPopupSizeCombo) cfg.setSearchPopupSize(m_searchPopupSizeCombo->currentData().toString());
     if (m_menuBarWindowControlsCheck) cfg.setShowMenuBarWindowControls(m_menuBarWindowControlsCheck->isChecked());
     if (auto* c = m_behaviorPage->findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"))) cfg.setTelemetryDisplayFormat(c->currentData().toString());
@@ -316,7 +318,8 @@ void PreferencesDialog::apply() {
     gridlock::core::DebuggerSettings ds{m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
                                         m_debuggerPage->mpiArgs(), m_debuggerPage->defaultRanks(),
                                         m_debuggerPage->trapFpe(), m_debuggerPage->loadUserGdbInit(),
-                                        m_debuggerPage->mpiLauncherFamily()};
+                                        m_debuggerPage->mpiLauncherFamily(),
+                                        m_debuggerPage->sourceSubstitutions()};
     cfg.saveDebuggerSettings(ds);
     auto ps = cfg.loadProjectSettings();
     ps.customGdbPath = m_debuggerPage->gdbPath().toStdString();

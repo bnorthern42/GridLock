@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QLineEdit>
@@ -61,6 +62,7 @@ class LaunchConfigDialog : public QDialog {
   QPushButton* m_workDirBrowseBtn = nullptr;
   QSpinBox* m_ranksSpin = nullptr;
   QLineEdit* m_mpiArgsEdit = nullptr;
+  QCheckBox* m_pmpiSidecarCheck = nullptr;
   QComboBox* m_buildProfileCombo = nullptr;
   EnvVarsEditorWidget* m_envEditor = nullptr;
 };

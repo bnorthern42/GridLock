@@ -9,12 +9,16 @@
 
 #include "ConfigManager.hpp"
 #include "ConfigTomlState.hpp"
+#include "../utils/SourcePathMapper.hpp"
 
 #include <memory>
+#include <sstream>
 #include <string>
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -23,8 +27,9 @@ namespace gridlock::core {
 
 /** @brief Initializes the singleton with the current working directory and loads `config.toml`. */
 ConfigManager::ConfigManager() : m_tomlState(std::make_unique<ConfigTomlState>()) {
+  const QString appName = QCoreApplication::applicationName();
   if (!hasConfigDirectoryOverride() &&
-      QCoreApplication::applicationName().endsWith(QStringLiteral("_tests"))) {
+      (appName.endsWith(QStringLiteral("_tests")) || appName.startsWith(QStringLiteral("test_")))) {
     static QTemporaryDir s_testCfgDir;
     if (s_testCfgDir.isValid()) {
       qputenv("GRIDLOCK_TEST_CONFIG_DIR", s_testCfgDir.path().toUtf8());
@@ -88,6 +93,7 @@ DebuggerSettings ConfigManager::debuggerSettings() const {
   if (ds.defaultRanks < 1) {
     ds.defaultRanks = 1;
   }
+  ds.sourceSubstitutions = sourceSubstitutions();
   return ds;
 }
 
@@ -102,6 +108,105 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
   s.setValue("debugger/load_user_gdbinit", ds.loadUserGdbInit);
   s.setValue("debugger/mpi_launcher_family",
              ds.mpiLauncherFamily.trimmed().isEmpty() ? QStringLiteral("auto") : ds.mpiLauncherFamily.trimmed().toLower());
+  s.sync();
+  saveSourceSubstitutions(ds.sourceSubstitutions);
+}
+
+std::vector<std::pair<QString, QString>> ConfigManager::sourceSubstitutions() const {
+  std::vector<std::pair<QString, QString>> out;
+  if (!m_workspacePath.isEmpty()) {
+    const QString workspaceFile = QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    if (QFileInfo::exists(workspaceFile)) {
+      try {
+        const toml::table tbl = toml::parse_file(workspaceFile.toStdString());
+        if (const auto* dbgTbl = tbl["debugger"].as_table()) {
+          if (const auto* mapTbl = dbgTbl->get("source_map") ? dbgTbl->get("source_map")->as_table() : nullptr) {
+            for (const auto& [k, v] : *mapTbl) {
+              if (!v.is_string()) continue;
+              const QString from = utils::SourcePathMapper::normalizePrefix(QString::fromStdString(std::string(k.str())));
+              const QString to = utils::SourcePathMapper::normalizePrefix(QString::fromStdString(std::string(v.as_string()->get())));
+              if (!from.isEmpty() && !to.isEmpty()) {
+                out.emplace_back(from, to);
+              }
+            }
+            return out;
+          }
+        }
+      } catch (...) {
+      }
+    }
+  }
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  const int n = s.beginReadArray(QStringLiteral("debugger/source_map"));
+  for (int i = 0; i < n; ++i) {
+    s.setArrayIndex(i);
+    const QString from = utils::SourcePathMapper::normalizePrefix(s.value(QStringLiteral("from")).toString());
+    const QString to = utils::SourcePathMapper::normalizePrefix(s.value(QStringLiteral("to")).toString());
+    if (!from.isEmpty() && !to.isEmpty()) {
+      out.emplace_back(from, to);
+    }
+  }
+  s.endArray();
+  return out;
+}
+
+void ConfigManager::saveSourceSubstitutions(const std::vector<std::pair<QString, QString>>& rules) {
+  std::vector<std::pair<QString, QString>> cleaned;
+  cleaned.reserve(rules.size());
+  for (const auto& [rawFrom, rawTo] : rules) {
+    const QString from = utils::SourcePathMapper::normalizePrefix(rawFrom);
+    const QString to = utils::SourcePathMapper::normalizePrefix(rawTo);
+    if (!from.isEmpty() && !to.isEmpty()) {
+      cleaned.emplace_back(from, to);
+    }
+  }
+
+  if (!m_workspacePath.isEmpty()) {
+    QDir dir(m_workspacePath);
+    QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
+    const QString workspaceFile = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
+
+    toml::table tbl;
+    if (QFileInfo::exists(workspaceFile)) {
+      try {
+        tbl = toml::parse_file(workspaceFile.toStdString());
+      } catch (...) {
+        tbl = toml::table();
+      }
+    }
+
+    toml::table dbgTbl;
+    if (const auto* existingDbg = tbl["debugger"].as_table()) {
+      dbgTbl = *existingDbg;
+    }
+    toml::table mapTbl;
+    for (const auto& [from, to] : cleaned) {
+      mapTbl.insert_or_assign(from.toStdString(), to.toStdString());
+    }
+    dbgTbl.insert_or_assign("source_map", std::move(mapTbl));
+    tbl.insert_or_assign("debugger", std::move(dbgTbl));
+
+    std::ostringstream oss;
+    oss << tbl << "\n";
+    const QByteArray payload = QByteArray::fromStdString(oss.str());
+    QSaveFile sf(workspaceFile);
+    if (sf.open(QIODevice::WriteOnly | QIODevice::Text) &&
+        sf.write(payload) == payload.size()) {
+      (void)sf.commit();
+    }
+    return;
+  }
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.remove(QStringLiteral("debugger/source_map"));
+  s.beginWriteArray(QStringLiteral("debugger/source_map"));
+  for (int i = 0; i < static_cast<int>(cleaned.size()); ++i) {
+    s.setArrayIndex(i);
+    s.setValue(QStringLiteral("from"), cleaned[static_cast<size_t>(i)].first);
+    s.setValue(QStringLiteral("to"), cleaned[static_cast<size_t>(i)].second);
+  }
+  s.endArray();
   s.sync();
 }
 
@@ -322,6 +427,49 @@ bool ConfigManager::inlineVariableValuesEnabled() const {
   if (s.contains(QStringLiteral("editor/inline_variable_values"))) return s.value(QStringLiteral("editor/inline_variable_values"), true).toBool();
   if (auto* ed = m_tomlState->config["editor"].as_table()) if (auto v = ed->get("inline_variable_values"); v && v->is_boolean()) return v->as_boolean()->get();
   return true;
+}
+
+bool ConfigManager::vimModeEnabled() const {
+  if (!m_workspacePath.isEmpty()) {
+    for (const QString& rel : {QStringLiteral(".gridlock.toml"), QStringLiteral(".gridlock/settings.toml")}) {
+      const QString p = QDir(m_workspacePath).filePath(rel);
+      if (!QFileInfo::exists(p)) continue;
+      try {
+        const toml::table wtbl = toml::parse_file(p.toStdString());
+        if (const auto* ed = wtbl["editor"].as_table()) {
+          if (const auto* v = ed->get("vim_mode"); v && v->is_boolean()) {
+            return v->as_boolean()->get();
+          }
+        }
+      } catch (...) {
+      }
+    }
+  }
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor.vim_mode"))) return s.value(QStringLiteral("editor.vim_mode"), false).toBool();
+  if (s.contains(QStringLiteral("editor/vim_mode"))) return s.value(QStringLiteral("editor/vim_mode"), false).toBool();
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("vim_mode"); v && v->is_boolean()) return v->as_boolean()->get();
+  }
+  return false;
+}
+
+void ConfigManager::setVimModeEnabled(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("vim_mode", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor.vim_mode"), enabled);
+  s.setValue(QStringLiteral("editor/vim_mode"), enabled);
+  s.sync();
+
+  if (auto* app = QCoreApplication::instance()) {
+    app->setProperty("gridlock_vim_mode", enabled);
+    app->setProperty("gridlock_vim_mode_rev", app->property("gridlock_vim_mode_rev").toInt() + 1);
+  }
 }
 
 /** @brief Sets and persists whether inline variable ghost values are shown and broadcasts live update. */

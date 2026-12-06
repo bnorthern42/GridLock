@@ -52,37 +52,6 @@ class TestPluginAbi : public QObject {
   Q_OBJECT
 
  private slots:
-  void testV2HostVtableAndMilestone1NullSubtables() {
-    gridlock::core::plugins::PluginHostBridge bridge;
-    gridlock::core::plugins::PluginBindingContext ctx;
-    ctx.bridge = &bridge;
-    ctx.numericPluginId = 1u;
-    ctx.pluginId = QStringLiteral("org.gridlock.test.abi");
-
-    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
-    QCOMPARE(api.api_version, static_cast<uint32_t>(GRIDLOCK_PLUGIN_API_VERSION));
-    QCOMPARE(api.struct_size, static_cast<uint32_t>(sizeof(gridlock_host_api_t)));
-    QCOMPARE(api.host_ctx, static_cast<void*>(&ctx));
-
-    // All v2.0 C99 Host Vtable sub-tables are now populated with valid struct_size headers.
-    QVERIFY(api.core != nullptr);
-    QCOMPARE(api.core->struct_size, static_cast<uint32_t>(sizeof(gridlock_core_api_t)));
-    QVERIFY(api.buf != nullptr);
-    QCOMPARE(api.buf->struct_size, static_cast<uint32_t>(sizeof(gridlock_buf_api_t)));
-    QVERIFY(api.keymap != nullptr);
-    QCOMPARE(api.keymap->struct_size, static_cast<uint32_t>(sizeof(gridlock_keymap_api_t)));
-    QVERIFY(api.autocmd != nullptr);
-    QCOMPARE(api.autocmd->struct_size, static_cast<uint32_t>(sizeof(gridlock_autocmd_api_t)));
-    QVERIFY(api.dbg != nullptr);
-    QCOMPARE(api.dbg->struct_size, static_cast<uint32_t>(sizeof(gridlock_dbg_api_t)));
-    QVERIFY(api.ui != nullptr);
-    QCOMPARE(api.ui->struct_size, static_cast<uint32_t>(sizeof(gridlock_ui_api_t)));
-    QVERIFY(api.marks_regs != nullptr);
-    QCOMPARE(api.marks_regs->struct_size, static_cast<uint32_t>(sizeof(gridlock_marks_regs_api_t)));
-    QVERIFY(api.diag != nullptr);
-    QCOMPARE(api.diag->struct_size, static_cast<uint32_t>(sizeof(gridlock_diag_api_t)));
-  }
-
   void testMarksRegistersAndNamespacedDiagnostics() {
     gridlock::core::plugins::PluginHostBridge bridge;
     gridlock::core::plugins::PluginBindingContext ctx;

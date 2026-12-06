@@ -115,7 +115,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 static const QRegularExpression kChainRe(QStringLiteral("\\b([A-Za-z_][A-Za-z0-9_]*(?:(?:\\.|->)[A-Za-z_][A-Za-z0-9_]*)+)\\b"));
                 int sent = 0;
                 for (int ln = std::max(1, sv->executionLine() - 15); ln <= sv->executionLine() + 15 && sent < 12; ++ln) {
-                    for (auto it = kChainRe.globalMatch(sv->document()->findBlockByNumber(ln - 1).text()); it.hasNext() && sent < 12;) {
+                    for (auto it = kChainRe.globalMatch(sv->lineText(ln)); it.hasNext() && sent < 12;) {
                         const QString ex = it.next().captured(1);
                         const QString root = ex.section(QRegularExpression(QStringLiteral("\\.|->")), 0, 0);
                         if (!q.contains(ex) && roots.contains(root)) {
@@ -513,6 +513,8 @@ void bindSourceViewGraphSignals(MainWindow* mw, SourceCodeView* sv) {
     QObject::connect(sv, &SourceCodeView::graphExpressionRequested, mw, [mw](const QString& expr) { mw->openPointerGraphVisualizer(expr); });
     QObject::connect(sv, &SourceCodeView::graphStructTypeRequested, mw, [mw](const QString& tp) { graphStructTypeFromSource(mw, tp); });
     QObject::connect(sv, &SourceCodeView::sendToCalculatorRequested, mw, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+    QObject::connect(sv, &SourceCodeView::vimStateChanged, mw, &MainWindow::updateVimStatusIndicator, Qt::UniqueConnection);
+    mw->updateVimStatusIndicator();
 }
 
 /** @brief Opens the modeless Pointer & Struct Graph Visualizer and optionally graphs @p exprPath. */

@@ -13,7 +13,7 @@ Compile C, C++, and Fortran targets with DWARF debug symbols so source lines, lo
 | `-g3 -O0` | Full DWARF symbols plus preprocessor macro expansion (`#define`) with no optimization reordering (recommended for interactive debugging). |
 | `-Og -g` | Debug-friendly optimization level for performance-sensitive HPC kernels that are too slow at `-O0`. |
 | `-fno-omit-frame-pointer` | Preserves the frame pointer (`RBP`) for reliable stack unwinding across optimized frames and signal handlers. |
-| `-fcheck=bounds,do,mem` | GFortran runtime array-bounds and loop checks alongside `-g -O0` (see [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP.md)). |
+| `-fcheck=bounds,do,mem` | GFortran runtime array-bounds and loop checks alongside `-g -O0` (see [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP)). |
 
 ### Starting GDB (CLI vs. GridLock)
 
@@ -116,4 +116,4 @@ GridLock's **Timeline** reverse stepping and **Copy-on-Write Checkpoints** (`Ctr
 * **OpenMPI / HPC Multi-Rank GDB Debugging Walkthroughs:** [Watch on YouTube](https://www.youtube.com/results?search_query=MPI+debugging+with+GDB) - Practical walkthroughs for attaching GDB to multi-rank MPI processes and diagnosing parallel hangs.
 
 > [!TIP]
-> **Extending with Custom Plugins:** Automate asynchronous GDB/MI queries (`gl.dbg.send_mi_async`, `gl.dbg.read_register`, `gl.dbg.read_memory`) and custom visualizations without writing GDB Python scripts. See the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).
+> **Extending with Custom Plugins:** Automate asynchronous GDB/MI queries (`gl.dbg.send_mi_async`, `gl.dbg.read_register`, `gl.dbg.read_memory`) and custom visualizations without writing GDB Python scripts. See the [Lua `gl.*` API Reference](Plugin-Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).

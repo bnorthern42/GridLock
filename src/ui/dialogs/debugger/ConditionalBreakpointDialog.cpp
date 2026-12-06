@@ -345,6 +345,17 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     bottomRow->addWidget(m_doneBtn);
     rootLayout->addLayout(bottomRow);
 
+    m_openExecCenterBtn = new QPushButton(tr("Execution Control Center..."), this);
+    m_openExecCenterBtn->setObjectName(QStringLiteral("openExecutionControlCenterBtn"));
+    m_openExecCenterBtn->setMinimumHeight(ctrlMinH);
+    m_openExecCenterBtn->setCursor(Qt::PointingHandCursor);
+    rootLayout->addWidget(m_openExecCenterBtn);
+    connect(m_openExecCenterBtn, &QPushButton::clicked, this, [this]() {
+        m_openExecutionControlRequested = true;
+        emit openExecutionControlRequested();
+        accept();
+    });
+
     reloadStyle();
     connect(&core::managers::ThemeManager::instance(), &core::managers::ThemeManager::themeModeChanged,
             this, [this](bool) { reloadStyle(); });
@@ -625,7 +636,10 @@ void ConditionalBreakpointDialog::reloadStyle() {
         "QPushButton#removeBreakpointBtn:hover { background: %10; border-color: %9; }\n"
         "QPushButton#doneBreakpointBtn { background: %5; color: %11; border: 1px solid %5; "
         "font-weight: 600; padding: 2px 14px; }\n"
-        "QPushButton#doneBreakpointBtn:hover { background: %12; }\n")
+        "QPushButton#doneBreakpointBtn:hover { background: %12; }\n"
+        "QPushButton#openExecutionControlCenterBtn { background: %3; color: %5; border: 1px solid %4; "
+        "font-weight: 600; padding: 2px 10px; }\n"
+        "QPushButton#openExecutionControlCenterBtn:hover { background: %8; border-color: %5; }\n")
         .arg(pal.textHex, titleHex, inputBg, pal.borderHex, pal.accentHex,
              selBg, pal.headerHex, btnHover, dangerHex, dangerHover, doneFg, doneHover));
 

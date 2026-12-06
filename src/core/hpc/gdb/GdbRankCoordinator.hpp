@@ -112,6 +112,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void setBreakpointEnabled(const QString& filePath, int line, bool enabled) override;
   void insertTemporaryBreakpoint(const QString& filePath, int line, const QString& condition = QString(), int targetRank = -1) override;
   void insertRegexBreakpoint(const QString& regexPattern) override;
+  void setSymbolicBreakpoint(const QString& symbol, const QString& condition = QString(), int rankFilter = -1, bool pending = true) override;
+  void removeSymbolicBreakpoint(const QString& symbol) override;
+  void setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) override;
   void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) override;
   QVector<BreakpointSpec> regexCreatedBreakpoints() const { return m_regexCreatedBreakpoints; }
   void clearBreakpoints() override;
@@ -125,12 +128,14 @@ class GdbRankCoordinator : public IBackendCoordinator {
 
   QString currentBinaryPath() const override { return m_currentBinaryPath; }
   QString lastLaunchCommandSummary() const override { return m_lastLaunchCommandSummary; }
+  QString activePmpiShmPrefix() const { return m_pmpiShmPrefix; }
   void insertBreakpoint(const QString& location);
   void broadcastBreakpoint(const QString& file, int line, bool isSet, const QString& condition = QString());
   void broadcastCommand(const QString& cmd);
   void terminateAllSessions();
   void requestDisassemblyFallback(int rankId);
   void flushCachedBreakpoints(int rankId);
+  void syncSourceSubstitutionsToAllRanks();
   void writeCmd(int rankId, const QString& cmd);
   void processGdbOutput(int rankId, const QString& output);
   void initializeMockSession(int rankCount, bool simulateInitialSync = false);
@@ -290,7 +295,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   struct PendingBreakpoint {
     QString file; int line = 0; QString condition; int rankFilter = -1; int ignoreCount = 0;
     QString logMessage; bool enabled = true; bool temporary = false; QStringList commands;
-    QSet<int> remainingRanks;
+    QSet<int> remainingRanks; QString symbol; bool pending = true;
   };
   struct RankProcess {
     int id = 0; std::unique_ptr<QProcess> process; int fifoInFd = -1, fifoOutFd = -1;
@@ -505,7 +510,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   std::vector<std::unique_ptr<RankProcess>> m_processes;
   std::vector<PendingBreakpoint> m_pendingBreakpoints;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;
-  QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary;
+  QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary, m_pmpiShmPrefix;
   QHash<int, QHash<QString, QString>> m_varNameMap, m_varNameRevMap;
   QHash<int, qint64> m_rankPids;
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;

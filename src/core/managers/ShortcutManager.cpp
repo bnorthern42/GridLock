@@ -162,10 +162,6 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        QStringLiteral("Bottom Console: Reference Manual"), QKeySequence(Qt::ALT | Qt::Key_7),
                        [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectBottomToolGroup) m_hostHooks.selectBottomToolGroup(QStringLiteral("Docs")); });
 
-  registerChordBinding(QStringLiteral("view.perspective_mpi"), QStringLiteral("View"),
-                       QStringLiteral("MPI Perspective"), QKeySequence(Qt::ALT | Qt::Key_8),
-                       [this]() { if (m_hostHooks.hostObject && m_hostHooks.selectPerspective) m_hostHooks.selectPerspective(QStringLiteral("MPI")); });
-
   registerChordBinding(QStringLiteral("view.toggle_maximize_console"), QStringLiteral("View"),
                        QStringLiteral("Maximize / Restore Bottom Console"), QKeySequence(Qt::CTRL | Qt::Key_M),
                        [this, invokeHook]() { invokeHook(m_hostHooks.toggleMaximizeBottomConsole); });

@@ -45,83 +45,39 @@ void TestMemoryExport::testExportToBinary() {
 }
 
 /**
- * @brief Tests exporting a 2x3 matrix of 32-bit signed integers into CSV format.
+ * @brief Tests exporting Int32, Float, and Double matrices into CSV format.
  */
-void TestMemoryExport::testExportToCsvInt32() {
-    QTemporaryFile tempFile;
-    QVERIFY(tempFile.open());
-    QString path = tempFile.fileName();
-    tempFile.close();
+void TestMemoryExport::testExportToCsvTypes() {
+    auto exportAndRead = [](const std::vector<uint8_t>& buf, size_t r, size_t c, DataType dt) {
+        QTemporaryFile f;
+        Q_ASSERT(f.open());
+        const std::string p = f.fileName().toStdString();
+        f.close();
+        QStringList lines;
+        if (MemoryExporter::exportToCsv(p, buf, r, c, dt)) {
+            std::ifstream in(p);
+            for (std::string ln; std::getline(in, ln);) lines.append(QString::fromStdString(ln));
+        }
+        return lines;
+    };
 
-    // Prepare 6 integers (2 rows, 3 cols).
-    std::vector<int32_t> data = {1, 2, 3, 4, -5, 6};
-    std::vector<uint8_t> buffer(data.size() * sizeof(int32_t));
-    std::memcpy(buffer.data(), data.data(), buffer.size());
+    const std::vector<int32_t> i32 = {1, 2, 3, 4, -5, 6};
+    std::vector<uint8_t> b1(i32.size() * sizeof(int32_t));
+    std::memcpy(b1.data(), i32.data(), b1.size());
+    const QStringList l1 = exportAndRead(b1, 2, 3, DataType::Int32);
+    QCOMPARE(l1, QStringList({QStringLiteral("1,2,3"), QStringLiteral("4,-5,6")}));
 
-    // Export with 2 rows and 3 columns.
-    QVERIFY(MemoryExporter::exportToCsv(path.toStdString(), buffer, 2, 3, DataType::Int32));
+    const std::vector<float> f32 = {1.5f, 2.25f, -3.125f, 4.0f};
+    std::vector<uint8_t> b2(f32.size() * sizeof(float));
+    std::memcpy(b2.data(), f32.data(), b2.size());
+    const QStringList l2 = exportAndRead(b2, 2, 2, DataType::Float);
+    QCOMPARE(l2, QStringList({QStringLiteral("1.5,2.25"), QStringLiteral("-3.125,4")}));
 
-    // Verify row contents in output CSV.
-    std::ifstream in(path.toStdString());
-    std::string line1, line2;
-    std::getline(in, line1);
-    std::getline(in, line2);
-
-    QCOMPARE(QString::fromStdString(line1), QString("1,2,3"));
-    QCOMPARE(QString::fromStdString(line2), QString("4,-5,6"));
-}
-
-/**
- * @brief Tests exporting a 2x2 matrix of single-precision floating point values into CSV.
- */
-void TestMemoryExport::testExportToCsvFloat() {
-    QTemporaryFile tempFile;
-    QVERIFY(tempFile.open());
-    QString path = tempFile.fileName();
-    tempFile.close();
-
-    // Prepare 4 floats (2 rows, 2 cols).
-    std::vector<float> data = {1.5f, 2.25f, -3.125f, 4.0f};
-    std::vector<uint8_t> buffer(data.size() * sizeof(float));
-    std::memcpy(buffer.data(), data.data(), buffer.size());
-
-    // Export with 2 rows and 2 columns.
-    QVERIFY(MemoryExporter::exportToCsv(path.toStdString(), buffer, 2, 2, DataType::Float));
-
-    // Verify CSV output text representation.
-    std::ifstream in(path.toStdString());
-    std::string line1, line2;
-    std::getline(in, line1);
-    std::getline(in, line2);
-
-    QCOMPARE(QString::fromStdString(line1), QString("1.5,2.25"));
-    QCOMPARE(QString::fromStdString(line2), QString("-3.125,4"));
-}
-
-/**
- * @brief Tests exporting double-precision floating point values with high precision.
- */
-void TestMemoryExport::testExportToCsvDouble() {
-    QTemporaryFile tempFile;
-    QVERIFY(tempFile.open());
-    QString path = tempFile.fileName();
-    tempFile.close();
-
-    // Prepare 2 doubles (1 row, 2 cols).
-    std::vector<double> data = {1.123456789, 2.987654321};
-    std::vector<uint8_t> buffer(data.size() * sizeof(double));
-    std::memcpy(buffer.data(), data.data(), buffer.size());
-
-    // Export with 1 row and 2 columns.
-    QVERIFY(MemoryExporter::exportToCsv(path.toStdString(), buffer, 1, 2, DataType::Double));
-
-    // Verify precision formatting in first line.
-    std::ifstream in(path.toStdString());
-    std::string line1;
-    std::getline(in, line1);
-
-    // std::setprecision(9) formatting check.
-    QVERIFY(QString::fromStdString(line1).startsWith("1.12345679"));
+    const std::vector<double> f64 = {1.123456789, 2.987654321};
+    std::vector<uint8_t> b3(f64.size() * sizeof(double));
+    std::memcpy(b3.data(), f64.data(), b3.size());
+    const QStringList l3 = exportAndRead(b3, 1, 2, DataType::Double);
+    QVERIFY(!l3.isEmpty() && l3.first().startsWith(QStringLiteral("1.12345679")));
 }
 
 /**

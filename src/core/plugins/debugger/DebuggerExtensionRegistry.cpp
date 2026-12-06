@@ -6,15 +6,21 @@
 
 #include "DebuggerExtensionRegistry.hpp"
 
+#include "../../hpc/gdb/GdbMiParser.hpp"
 #include "../../hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../execution_control/EventPointRegistry.hpp"
+#include "../../managers/BreakpointManager.hpp"
 #include "../PluginHostBridge.hpp"
 #include "../core_api/CoreApiSubSystem.hpp"
 
+#include <cstring>
 #include <memory>
 
 #include <QByteArray>
+#include <QEventLoop>
 #include <QMetaObject>
 #include <QPointer>
+#include <QThread>
 #include <QTimer>
 
 namespace gridlock::core::plugins {
@@ -42,6 +48,14 @@ DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visua
   m_vtable.unregister_type_visualizer = &DebuggerExtensionRegistry::cbUnregisterTypeVisualizer;
   m_vtable.set_rank_badge = &DebuggerExtensionRegistry::cbSetRankBadge;
   m_vtable.clear_rank_badge = &DebuggerExtensionRegistry::cbClearRankBadge;
+  m_vtable.eval_expr = &DebuggerExtensionRegistry::cbEvalExpr;
+  m_vtable.set_breakpoint = &DebuggerExtensionRegistry::cbSetBreakpoint;
+  m_vtable.remove_breakpoint = &DebuggerExtensionRegistry::cbRemoveBreakpoint;
+  m_vtable.query_mpi_collectives = &DebuggerExtensionRegistry::cbQueryMpiCollectives;
+  m_vtable.query_mpi_queues = &DebuggerExtensionRegistry::cbQueryMpiQueues;
+  m_vtable.query_event_points = &DebuggerExtensionRegistry::cbQueryEventPoints;
+  m_vtable.add_event_point = &DebuggerExtensionRegistry::cbAddEventPoint;
+  m_vtable.query_timepoints = &DebuggerExtensionRegistry::cbQueryTimepoints;
 }
 
 void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -315,6 +329,371 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbClearRankBadge(void* h
     DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
     if (self == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
     return self->clearRankBadge(ctx->numericPluginId, rank);
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbEvalExpr(
+    void* hostCtx, int32_t rank, const char* exprUtf8,
+    char* outUtf8, size_t cap, size_t* outLen) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || exprUtf8 == nullptr || rank < 0 ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const QString expr = QString::fromUtf8(exprUtf8).trimmed();
+    if (expr.isEmpty() || expr.contains(QChar('\0')) ||
+        expr.contains(QLatin1Char('\n')) || expr.contains(QLatin1Char('\r'))) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+
+    QString escaped = expr;
+    escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    const QString miExprCmd = QStringLiteral("-data-evaluate-expression \"%1\"").arg(escaped);
+    const int timeoutMs = ctx->bridge->requestTimeoutMs();
+
+    GridLockStatus evalStatus = GRIDLOCK_ERR_TIMEOUT;
+    QString evalOutput;
+
+    auto runOnGui = [&]() {
+      if (self->m_evalDepth >= 4) {
+        evalStatus = GRIDLOCK_ERR_TIMEOUT;
+        return;
+      }
+      QPointer<DebuggerExtensionRegistry> selfGuard(self);
+      QPointer<gridlock::GdbRankCoordinator> coordGuard(ctx->bridge->coordinator());
+      if (!coordGuard || rank >= coordGuard->processCount() ||
+          coordGuard->getRankState(rank).currentState != QLatin1String("stopped")) {
+        evalStatus = GRIDLOCK_ERR_NOT_STOPPED;
+        return;
+      }
+      ++self->m_evalDepth;
+      const int tok = coordGuard->allocatePluginMiToken();
+      const QString tokPrefix = QString::number(tok);
+      QEventLoop loop;
+      QTimer timer;
+      timer.setSingleShot(true);
+      QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
+        evalStatus = GRIDLOCK_ERR_TIMEOUT;
+        loop.quit();
+      });
+      const auto destroyConn = QObject::connect(coordGuard.data(), &QObject::destroyed, &loop, [&]() {
+        evalStatus = GRIDLOCK_ERR_NOT_STOPPED;
+        loop.quit();
+      });
+      const auto conn = QObject::connect(
+          coordGuard.data(), &gridlock::GdbRankCoordinator::gdbOutputReceived, &loop,
+          [&](int outRank, const QString& line) {
+            if (outRank != rank) return;
+            const QString trimmed = line.trimmed();
+            if (!trimmed.startsWith(tokPrefix + QLatin1Char('^'))) return;
+            const QString payload = trimmed.mid(tokPrefix.size());
+            if (payload.startsWith(QLatin1String("^error"))) {
+              evalStatus = GRIDLOCK_ERR_EVAL_FAILED;
+              static const QRegularExpression msgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
+              const auto m = msgRe.match(payload);
+              evalOutput = m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : payload;
+            } else {
+              evalStatus = GRIDLOCK_OK;
+              static const QRegularExpression valRe(QStringLiteral("value=\"((?:\\\\.|[^\"])*)\""));
+              const auto m = valRe.match(payload);
+              evalOutput = m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : payload;
+            }
+            loop.quit();
+          });
+      timer.start(timeoutMs);
+      coordGuard->sendCommand(rank, tokPrefix + miExprCmd);
+      loop.exec(QEventLoop::ExcludeUserInputEvents);
+      QObject::disconnect(conn);
+      QObject::disconnect(destroyConn);
+      if (selfGuard && selfGuard->m_evalDepth > 0) --selfGuard->m_evalDepth;
+    };
+
+    if (QThread::currentThread() == self->thread()) {
+      runOnGui();
+    } else {
+      QMetaObject::invokeMethod(self, runOnGui, Qt::BlockingQueuedConnection);
+    }
+
+    if (!evalOutput.isEmpty()) {
+      const GridLockStatus writeSt = CoreApiSubSystem::writeUtf8Output(evalOutput.toUtf8(), outUtf8, cap, outLen);
+      return (evalStatus == GRIDLOCK_OK) ? writeSt : evalStatus;
+    }
+    if (outLen != nullptr) *outLen = 0u;
+    return evalStatus;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSetBreakpoint(
+    void* hostCtx, const char* fileUtf8, int32_t line,
+    const char* conditionUtf8, int32_t* outBpId) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || fileUtf8 == nullptr ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const QString target = QString::fromUtf8(fileUtf8).trimmed();
+    if (target.isEmpty()) return GRIDLOCK_ERR_INVALID_ARG;
+    const QString cond = conditionUtf8 ? QString::fromUtf8(conditionUtf8).trimmed() : QString();
+
+    int32_t assignedId = 0;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      assignedId = self->m_nextPluginBpId++;
+      PluginBreakpointRecord rec;
+      rec.ownerPluginId = ctx->numericPluginId;
+      if (line > 0) {
+        rec.file = target;
+        rec.line = line;
+      } else {
+        rec.symbol = target;
+      }
+      self->m_pluginBreakpoints.emplace(assignedId, std::move(rec));
+    }
+    if (outBpId != nullptr) *outBpId = assignedId;
+
+    QPointer<DebuggerExtensionRegistry> selfGuard(self);
+    QPointer<PluginHostBridge> bridgeGuard(ctx->bridge);
+    auto apply = [selfGuard, bridgeGuard, target, line, cond]() {
+      if (!selfGuard || !bridgeGuard) return;
+      auto* coord = bridgeGuard->coordinator();
+      if (line > 0) {
+        auto& reg = execution::EventPointRegistry::instance();
+        execution::EventPointFilter f;
+        f.type = execution::EventPointType::SourceBreakpoint;
+        bool updatedExisting = false;
+        for (const auto& ep : reg.query(f)) {
+          if (ep.file == target && ep.line == line) {
+            auto updated = ep;
+            updated.condition = cond;
+            updated.enabled = true;
+            (void)reg.updateEventPoint(updated);
+            updatedExisting = true;
+            break;
+          }
+        }
+        if (!updatedExisting) {
+          execution::EventPointSpec spec;
+          spec.type = execution::EventPointType::SourceBreakpoint;
+          spec.file = target;
+          spec.line = line;
+          spec.condition = cond;
+          spec.actions = {execution::EventAction::suspend()};
+          (void)reg.addEventPoint(std::move(spec));
+        }
+        if (coord != nullptr) coord->setBreakpoint(target, line, cond, -1);
+      } else {
+        gridlock::core::BreakpointManager::instance().addSymbolicBreakpoint(target, -1, cond, true);
+        if (coord != nullptr) coord->setSymbolicBreakpoint(target, cond, -1, true);
+      }
+    };
+    if (QThread::currentThread() == self->thread()) apply();
+    else QMetaObject::invokeMethod(self, apply, Qt::QueuedConnection);
+
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRemoveBreakpoint(void* hostCtx, int32_t bpId) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || bpId <= 0) return GRIDLOCK_ERR_INVALID_ARG;
+    PluginBreakpointRecord rec;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      auto it = self->m_pluginBreakpoints.find(bpId);
+      if (it == self->m_pluginBreakpoints.end()) return GRIDLOCK_ERR_NOT_FOUND;
+      rec = std::move(it->second);
+      self->m_pluginBreakpoints.erase(it);
+    }
+    QPointer<PluginHostBridge> bridgeGuard(ctx->bridge);
+    auto removeFn = [bridgeGuard, rec]() {
+      if (!bridgeGuard) return;
+      auto* coord = bridgeGuard->coordinator();
+      if (!rec.symbol.isEmpty()) {
+        gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(rec.symbol);
+        if (coord != nullptr) coord->removeSymbolicBreakpoint(rec.symbol);
+      } else if (!rec.file.isEmpty() && rec.line > 0) {
+        auto& reg = execution::EventPointRegistry::instance();
+        execution::EventPointFilter f;
+        f.type = execution::EventPointType::SourceBreakpoint;
+        for (const auto& ep : reg.query(f)) {
+          if (ep.file == rec.file && ep.line == rec.line) {
+            (void)reg.removeEventPoint(ep.id);
+          }
+        }
+        if (coord != nullptr) coord->broadcastBreakpoint(rec.file, rec.line, false);
+      }
+    };
+    if (QThread::currentThread() == self->thread()) removeFn();
+    else QMetaObject::invokeMethod(self, removeFn, Qt::QueuedConnection);
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryMpiCollectives(
+    void* hostCtx,
+    gridlock_mpi_collective_info_t* outEntries,
+    size_t maxEntries,
+    size_t* outCount) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || ctx == nullptr || ctx->bridge == nullptr || outCount == nullptr) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const auto* analyzer = ctx->bridge->collectiveAnalyzer();
+    if (analyzer == nullptr) {
+      *outCount = 0u;
+      return GRIDLOCK_OK;
+    }
+    const QVector<gridlock::core::RankCollectiveState> states = analyzer->rankStates();
+    *outCount = static_cast<size_t>(states.size());
+    if (outEntries == nullptr) return GRIDLOCK_OK;
+    if (maxEntries < static_cast<size_t>(states.size())) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
+
+    auto copyUtf8 = [](char* dst, size_t cap, const QString& src) {
+      if (cap == 0u) return;
+      const QByteArray u8 = src.toUtf8();
+      const size_t n = std::min<size_t>(cap - 1u, static_cast<size_t>(u8.size()));
+      if (n > 0u) std::memcpy(dst, u8.constData(), n);
+      dst[n] = '\0';
+    };
+
+    for (int i = 0; i < states.size(); ++i) {
+      const auto& s = states.at(i);
+      auto& dst = outEntries[i];
+      dst = gridlock_mpi_collective_info_t{};
+      dst.struct_size = static_cast<uint32_t>(sizeof(gridlock_mpi_collective_info_t));
+      dst.rank = s.rank;
+      dst.in_mpi_wait = s.inMpiWait ? 1 : 0;
+      dst.caller_line = s.callerLine;
+      dst.mismatch = s.mismatch ? 1 : 0;
+      copyUtf8(dst.collective_utf8, sizeof(dst.collective_utf8), s.collective);
+      copyUtf8(dst.caller_file_utf8, sizeof(dst.caller_file_utf8), s.callerFile);
+      copyUtf8(dst.caller_func_utf8, sizeof(dst.caller_func_utf8), s.callerFunc);
+    }
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryMpiQueues(
+    void* hostCtx,
+    int32_t rankFilter,
+    gridlock_mpi_queue_record_t* outRecords,
+    size_t maxRecords,
+    size_t* outCount) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || ctx == nullptr || ctx->bridge == nullptr || outCount == nullptr) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const auto* analyzer = ctx->bridge->queueAnalyzer();
+    if (analyzer == nullptr) {
+      *outCount = 0u;
+      return GRIDLOCK_OK;
+    }
+    const gridlock::core::MpiQueueSnapshot snap = analyzer->snapshot(rankFilter);
+    const size_t total = static_cast<size_t>(snap.postedReceives.size()) +
+                         static_cast<size_t>(snap.unexpectedMessages.size()) +
+                         static_cast<size_t>(snap.activeSends.size()) +
+                         static_cast<size_t>(snap.openRequests.size()) +
+                         static_cast<size_t>(snap.diagnostics.size());
+    *outCount = total;
+    if (outRecords == nullptr) return GRIDLOCK_OK;
+    if (maxRecords < total) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
+
+    auto copyUtf8 = [](char* dst, size_t cap, const QString& src) {
+      if (cap == 0u) return;
+      const QByteArray u8 = src.toUtf8();
+      const size_t n = std::min<size_t>(cap - 1u, static_cast<size_t>(u8.size()));
+      if (n > 0u) std::memcpy(dst, u8.constData(), n);
+      dst[n] = '\0';
+    };
+
+    size_t idx = 0u;
+    auto pushQueue = [&](const QVector<gridlock::core::MpiQueueEntry>& vec, GridLockMpiQueueKind kind) {
+      for (const auto& e : vec) {
+        auto& r = outRecords[idx++];
+        r = gridlock_mpi_queue_record_t{};
+        r.struct_size = static_cast<uint32_t>(sizeof(gridlock_mpi_queue_record_t));
+        r.kind = static_cast<int32_t>(kind);
+        r.rank = e.rank;
+        r.peer = e.peer;
+        r.tag = e.tag;
+        r.expected_tag = -1;
+        r.callsite_line = e.callsiteLine;
+        r.has_issue = e.hasIssue ? 1u : 0u;
+        r.bytes = e.bytes;
+        r.request_ptr = e.requestPtr;
+        r.callsite_pc = e.callsitePc;
+        copyUtf8(r.direction_utf8, sizeof(r.direction_utf8), e.directionLabel());
+        copyUtf8(r.primitive_utf8, sizeof(r.primitive_utf8), e.primitive);
+        copyUtf8(r.comm_utf8, sizeof(r.comm_utf8), e.comm);
+        copyUtf8(r.status_utf8, sizeof(r.status_utf8), e.status);
+        copyUtf8(r.callsite_file_utf8, sizeof(r.callsite_file_utf8), e.callsiteFile);
+      }
+    };
+    pushQueue(snap.postedReceives, GRIDLOCK_MPI_QUEUE_POSTED_RECV);
+    pushQueue(snap.unexpectedMessages, GRIDLOCK_MPI_QUEUE_UNEXPECTED);
+    pushQueue(snap.activeSends, GRIDLOCK_MPI_QUEUE_ACTIVE_SEND);
+
+    for (const auto& req : snap.openRequests) {
+      auto& r = outRecords[idx++];
+      r = gridlock_mpi_queue_record_t{};
+      r.struct_size = static_cast<uint32_t>(sizeof(gridlock_mpi_queue_record_t));
+      r.kind = static_cast<int32_t>(GRIDLOCK_MPI_QUEUE_OPEN_REQ);
+      r.rank = req.rank;
+      r.peer = req.peer;
+      r.tag = req.tag;
+      r.expected_tag = -1;
+      r.callsite_line = req.callsiteLine;
+      r.has_issue = (req.overwritten || req.orphaned) ? 1u : 0u;
+      r.overwritten = req.overwritten ? 1u : 0u;
+      r.orphaned = req.orphaned ? 1u : 0u;
+      r.bytes = req.bytes;
+      r.request_ptr = req.requestPtr;
+      r.callsite_pc = req.callsitePc;
+      copyUtf8(r.direction_utf8, sizeof(r.direction_utf8), req.direction);
+      copyUtf8(r.primitive_utf8, sizeof(r.primitive_utf8), req.primitive);
+      copyUtf8(r.comm_utf8, sizeof(r.comm_utf8), req.comm);
+      copyUtf8(r.status_utf8, sizeof(r.status_utf8), req.status);
+      copyUtf8(r.callsite_file_utf8, sizeof(r.callsite_file_utf8), req.callsiteFile);
+    }
+
+    for (const auto& d : snap.diagnostics) {
+      auto& r = outRecords[idx++];
+      r = gridlock_mpi_queue_record_t{};
+      r.struct_size = static_cast<uint32_t>(sizeof(gridlock_mpi_queue_record_t));
+      r.kind = static_cast<int32_t>(GRIDLOCK_MPI_QUEUE_DIAGNOSTIC);
+      r.rank = d.rank;
+      r.peer = d.peer;
+      r.tag = d.actualTag;
+      r.expected_tag = d.expectedTag;
+      r.callsite_line = d.callsiteLine;
+      r.has_issue = 1u;
+      r.request_ptr = d.requestPtr;
+      r.callsite_pc = d.callsitePc;
+      copyUtf8(r.status_utf8, sizeof(r.status_utf8), d.status);
+      copyUtf8(r.callsite_file_utf8, sizeof(r.callsite_file_utf8), d.callsiteFile);
+      copyUtf8(r.summary_utf8, sizeof(r.summary_utf8), d.summary);
+    }
+    return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }

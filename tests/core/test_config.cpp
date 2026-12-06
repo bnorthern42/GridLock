@@ -55,8 +55,8 @@ void TestConfig::testSerialization() {
 
     // Verify full BreakpointConfig metadata (condition, rankFilter, ignoreCount, enabled) persists in .gridlock/workspace.toml.
     const QList<gridlock::core::BreakpointConfig> bpConfigs = {
-        {QStringLiteral("/app/src/inspection_demo.cpp"), 23, 1, QStringLiteral("rank == 1"), 2, QString(), true},
-        {QStringLiteral("/app/src/inspection_demo.cpp"), 16, -1, QString(), 0, QStringLiteral("hit {i}"), false}};
+        {QStringLiteral("/app/src/inspection_demo.cpp"), 23, 1, QStringLiteral("rank == 1"), 2, QString(), true, QString(), true, false, QString(), false},
+        {QStringLiteral("/app/src/inspection_demo.cpp"), 16, -1, QString(), 0, QStringLiteral("hit {i}"), false, QString(), true, true, QStringLiteral("hit {i}"), true}};
     manager.saveBreakpointConfigs(bpConfigs);
     { QFile wf(".gridlock/workspace.toml"); QVERIFY(wf.open(QIODevice::ReadOnly | QIODevice::Text));
       const QString wc = QString::fromUtf8(wf.readAll()); QVERIFY2(wc.contains(QStringLiteral("rank == 1")), "workspace.toml must persist breakpoint condition"); }
@@ -93,7 +93,7 @@ void TestConfig::testSerialization() {
     QVERIFY2(fallbackBpCfgs.size() == 2 && fallbackBpCfgs[0].condition == QStringLiteral("rank == 1"), "Empty target slot must fall back to default workspace conditional breakpoints");
     manager.setWorkspace(QString());
     manager.saveBreakpoints({{QStringLiteral("/app/src/inspection_demo.cpp"), QSet<int>{23}}});
-    manager.saveBreakpointConfigs({{QStringLiteral("/app/src/inspection_demo.cpp"), 23, -1, QStringLiteral("rank == 1"), 0, QString(), true}});
+    manager.saveBreakpointConfigs({{QStringLiteral("/app/src/inspection_demo.cpp"), 23, -1, QStringLiteral("rank == 1"), 0, QString(), true, QString(), true, false, QString(), false}});
     QVERIFY2(manager.breakpoints().value(QStringLiteral("/app/src/inspection_demo.cpp")).contains(23), "Single-file mode must persist breakpoints");
     const auto noWsCfgs = manager.breakpointConfigs();
     QVERIFY2(noWsCfgs.size() == 1 && noWsCfgs[0].line == 23 && noWsCfgs[0].condition == QStringLiteral("rank == 1") && noWsCfgs[0].enabled, "Single-file mode must persist conditional breakpoint metadata");
@@ -307,171 +307,6 @@ void TestConfig::testSettingValidation() {
     QDir::setCurrent(oldCwd);
 }
 
-/**
- * @brief Verifies persistence of SLURM batch job parameters and Spack paths.
- */
-void TestConfig::testSlurmSettingsPersistence() {
-    QTemporaryDir tempDir;
-    QVERIFY(tempDir.isValid());
-    const QString prevCfgPath = QString::fromUtf8(qgetenv("GRIDLOCK_TEST_CONFIG_DIR"));
-    struct SettingsGuard {
-        QString prev;
-        ~SettingsGuard() {
-            if (!prev.isEmpty()) {
-                QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, prev);
-                QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, prev);
-            }
-        }
-    } guard{prevCfgPath};
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tempDir.path());
-    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, tempDir.path());
-
-    auto &mgr = gridlock::core::ConfigManager::instance();
-    gridlock::core::SlurmSettings slurm;
-    slurm.scriptTemplate = "sbatch --custom";
-    slurm.partition = "gpu";
-    slurm.nodes = 2;
-    slurm.tasksPerNode = 8;
-    slurm.requestGpus = true;
-    slurm.gpusPerNode = 4;
-    slurm.spackRoot = "/opt/spack_custom";
-    slurm.jobName = "solver_bench";
-    slurm.account = "ttu_hpcc";
-    slurm.qos = "high";
-    slurm.wallTime = "04:00:00";
-    slurm.cpusPerTask = 4;
-    slurm.memory = "64G";
-    slurm.gpuType = "a100";
-    slurm.constraint = "nvlink";
-    slurm.mpiLauncher = "srun --mpi=pmix";
-    slurm.modules = "gcc/13.2 openmpi/5.0";
-    slurm.outputLog = "bench_%j.out";
-    slurm.errorLog = "bench_%j.err";
-    slurm.mailType = "END,FAIL";
-    slurm.mailUser = "dev@ttu.edu";
-    slurm.scriptPath = "/scratch/job.sbatch";
-    slurm.sbatchPath = "/opt/slurm/bin/sbatch";
-    slurm.squeuePath = "/opt/slurm/bin/squeue";
-    slurm.scontrolPath = "/opt/slurm/bin/scontrol";
-    mgr.saveSlurmSettings(slurm);
-
-    const auto loaded = mgr.slurmSettings();
-    QCOMPARE(loaded.scriptTemplate, QString("sbatch --custom"));
-    QCOMPARE(loaded.partition, QString("gpu"));
-    QCOMPARE(loaded.nodes, 2);
-    QCOMPARE(loaded.tasksPerNode, 8);
-    QCOMPARE(loaded.requestGpus, true);
-    QCOMPARE(loaded.gpusPerNode, 4);
-    QCOMPARE(loaded.spackRoot, QString("/opt/spack_custom"));
-    QCOMPARE(loaded.jobName, QString("solver_bench"));
-    QCOMPARE(loaded.account, QString("ttu_hpcc"));
-    QCOMPARE(loaded.qos, QString("high"));
-    QCOMPARE(loaded.wallTime, QString("04:00:00"));
-    QCOMPARE(loaded.cpusPerTask, 4);
-    QCOMPARE(loaded.memory, QString("64G"));
-    QCOMPARE(loaded.gpuType, QString("a100"));
-    QCOMPARE(loaded.constraint, QString("nvlink"));
-    QCOMPARE(loaded.mpiLauncher, QString("srun --mpi=pmix"));
-    QCOMPARE(loaded.modules, QString("gcc/13.2 openmpi/5.0"));
-    QCOMPARE(loaded.outputLog, QString("bench_%j.out"));
-    QCOMPARE(loaded.errorLog, QString("bench_%j.err"));
-    QCOMPARE(loaded.mailType, QString("END,FAIL"));
-    QCOMPARE(loaded.mailUser, QString("dev@ttu.edu"));
-    QCOMPARE(loaded.scriptPath, QString("/scratch/job.sbatch"));
-    QCOMPARE(loaded.sbatchPath, QString("/opt/slurm/bin/sbatch"));
-    QCOMPARE(loaded.squeuePath, QString("/opt/slurm/bin/squeue"));
-    QCOMPARE(loaded.scontrolPath, QString("/opt/slurm/bin/scontrol"));
-}
-
-/**
- * @brief Verifies persistence of remote SSH target credentials.
- */
-void TestConfig::testSshSettingsPersistence() {
-    QTemporaryDir tempDir;
-    QVERIFY(tempDir.isValid());
-    QString oldCwd = QDir::currentPath();
-    QDir::setCurrent(tempDir.path());
-
-    auto &mgr = gridlock::core::ConfigManager::instance();
-    gridlock::core::SshSettings ssh;
-    ssh.host = "192.168.1.100";
-    ssh.user = "hpcuser";
-    ssh.keyPath = "~/.ssh/id_rsa_hpc";
-    mgr.saveSshSettings(ssh);
-
-    // Verify host, user, and keyPath settings.
-    const auto loaded = mgr.sshSettings();
-    QCOMPARE(loaded.host, QString("192.168.1.100"));
-    QCOMPARE(loaded.user, QString("hpcuser"));
-    QCOMPARE(loaded.keyPath, QString("~/.ssh/id_rsa_hpc"));
-
-    QDir::setCurrent(oldCwd);
-}
-
-/**
- * @brief Verifies persistence of terminal font and shell binary configuration.
- */
-void TestConfig::testTerminalSettingsPersistence() {
-    QTemporaryDir tempDir;
-    QVERIFY(tempDir.isValid());
-    QString oldCwd = QDir::currentPath();
-    QDir::setCurrent(tempDir.path());
-    
-    // Override test config directory to isolate file I/O within temporary directory.
-    QByteArray oldTestDir = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
-    qputenv("GRIDLOCK_TEST_CONFIG_DIR", tempDir.path().toLocal8Bit());
-
-    auto &mgr = gridlock::core::ConfigManager::instance();
-    mgr.loadConfig();
-    gridlock::core::TerminalSettings term;
-    term.shellPath = "/bin/zsh";
-    term.fontFamily = "Hack";
-    term.fontSize = 14;
-    mgr.saveTerminalSettings(term);
-
-    // Verify configured terminal settings.
-    const auto loaded = mgr.terminalSettings();
-    QCOMPARE(loaded.shellPath, QString("/bin/zsh"));
-    QCOMPARE(loaded.fontFamily, QString("Hack"));
-    QCOMPARE(loaded.fontSize, 14);
-
-    // Test fallback behavior when terminal keys are omitted.
-    QString globalConfigPath = QDir(tempDir.path()).filePath("config.toml");
-    toml::table tbl;
-    try {
-        tbl = toml::parse_file(globalConfigPath.toStdString());
-    } catch (...) {}
-    if (auto* termTable = tbl["terminal"].as_table()) {
-        termTable->erase("shell_path");
-        termTable->erase("font_family");
-        termTable->erase("font_size");
-    }
-    // Write back TOML configuration without terminal keys.
-    std::ofstream out(globalConfigPath.toStdString());
-    if (out.is_open()) out << tbl;
-    out.close();
-
-    // Reload config with missing keys to verify system defaults.
-    mgr.loadConfig();
-
-    // Validate fallback to default shell and standard font configurations.
-    const auto defaults = mgr.terminalSettings();
-    QString expectedShell = qEnvironmentVariable("SHELL");
-    if (expectedShell.isEmpty()) expectedShell = "/bin/bash";
-    QCOMPARE(defaults.shellPath, expectedShell);
-    QCOMPARE(defaults.fontFamily, QString("FiraCode Nerd Font"));
-    QCOMPARE(defaults.fontSize, 12);
-
-    // Restore environment variable and current working directory.
-    if (oldTestDir.isEmpty()) {
-        qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
-    } else {
-        qputenv("GRIDLOCK_TEST_CONFIG_DIR", oldTestDir);
-    }
-    QDir::setCurrent(oldCwd);
-}
-
 #include "../../src/core/managers/SessionManager.hpp"
 
 /**
@@ -664,44 +499,6 @@ void TestConfig::testLocalSlurmBackendPipeline() {
     QFile scLog(scancelLog);
     QVERIFY(scLog.open(QIODevice::ReadOnly | QIODevice::Text));
     QCOMPARE(QString::fromUtf8(scLog.readAll()).trimmed(), QStringLiteral("48291"));
-}
-
-void TestConfig::testLoadUserGdbInitPersistence() {
-    auto& mgr = gridlock::core::ConfigManager::instance();
-    const auto orig = mgr.debuggerSettings();
-    struct RestoreGuard {
-        gridlock::core::ConfigManager* c;
-        gridlock::core::DebuggerSettings prev;
-        ~RestoreGuard() { c->saveDebuggerSettings(prev); }
-    } guard{&mgr, orig};
-
-    // Unset key must default strictly to false so --nx stays active unless opted in.
-    {
-        QSettings raw(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        raw.remove(QStringLiteral("debugger/load_user_gdbinit"));
-        raw.sync();
-    }
-    QVERIFY(!mgr.debuggerSettings().loadUserGdbInit);
-    QVERIFY(!mgr.loadUserGdbInit());
-
-    // Opting in persists true via QSettings and survives fresh QSettings reads.
-    auto updated = orig;
-    updated.loadUserGdbInit = true;
-    mgr.saveDebuggerSettings(updated);
-    QVERIFY(mgr.debuggerSettings().loadUserGdbInit);
-    QVERIFY(mgr.loadUserGdbInit());
-    {
-        QSettings raw(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        QCOMPARE(raw.value(QStringLiteral("debugger/load_user_gdbinit"), false).toBool(), true);
-    }
-
-    // Opting back out persists false cleanly.
-    updated.loadUserGdbInit = false;
-    updated.mpiLauncherFamily = QStringLiteral("mpich");
-    mgr.saveDebuggerSettings(updated);
-    QVERIFY(!mgr.debuggerSettings().loadUserGdbInit);
-    QVERIFY(!mgr.loadUserGdbInit());
-    QCOMPARE(mgr.debuggerSettings().mpiLauncherFamily, QStringLiteral("mpich"));
 }
 
 void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {

@@ -1,0 +1,199 @@
+/**
+ * @file EditorViewport.hpp
+ * @brief Pixel-scrolled `QAbstractScrollArea` viewport rendering `BufferEngine` via `TextLayoutCache`.
+ */
+
+#pragma once
+
+#include "TextLayoutCache.hpp"
+#include "core/editor/BufferEngine.hpp"
+#include "core/editor/StickyScopeResolver.hpp"
+
+#include <QAbstractScrollArea>
+#include <QColor>
+#include <QFont>
+#include <QPoint>
+#include <QRect>
+#include <QTimer>
+
+#include <cstddef>
+#include <functional>
+
+namespace gridlock::ui::editor {
+
+/** @brief Caret visual shape painted by `EditorViewport` (`Bar` for Insert/standard, `Block` for Vim Normal/Visual). */
+enum class EditorCursorStyle : uint8_t {
+  Bar = 0,
+  Block = 1,
+};
+
+/**
+ * @struct EditorViewportPalette
+ * @brief Theme-ready color tokens used by `EditorViewport` when painting backgrounds, selections, and carets.
+ */
+struct EditorViewportPalette {
+  QColor background{0x14, 0x17, 0x1F};
+  QColor foreground{0xDC, 0xE2, 0xF0};
+  QColor current_line_bg{0x1E, 0x24, 0x32};
+  QColor selection_bg{0x2B, 0x4C, 0x7E, 0xB8};
+  QColor primary_caret{0x61, 0xAF, 0xEF};
+  QColor secondary_caret{0x98, 0xC3, 0x79};
+  QColor virtual_text_fg{0x7A, 0x84, 0x9C};
+};
+
+/**
+ * @class EditorViewport
+ * @brief Sub-line pixel-scrolling editor canvas rendering visible lines, multi-selections, and carets.
+ */
+class EditorViewport : public QAbstractScrollArea {
+  Q_OBJECT
+
+ public:
+  explicit EditorViewport(core::editor::BufferEngine* buffer = nullptr, QWidget* parent = nullptr);
+  ~EditorViewport() override;
+
+  /** @brief Attaches `buffer`, registers a change listener, and updates pixel scrollbars. */
+  void set_buffer(core::editor::BufferEngine* buffer);
+  [[nodiscard]] core::editor::BufferEngine* buffer() const noexcept { return m_buffer; }
+
+  /** @brief Updates the editor font across the widget and `TextLayoutCache`. */
+  void set_editor_font(const QFont& font);
+
+  /** @brief Updates rendering colors and schedules a viewport repaint. */
+  void set_palette_colors(const EditorViewportPalette& palette);
+  [[nodiscard]] const EditorViewportPalette& palette_colors() const noexcept { return m_palette; }
+
+  /** @brief Configures caret blink interval in ms (`<= 0` disables blinking) and reduced-motion mode. */
+  void set_caret_blink_interval(int interval_ms);
+  void set_reduced_motion(bool reduced);
+  [[nodiscard]] bool reduced_motion() const noexcept { return m_reducedMotion; }
+  [[nodiscard]] bool is_caret_blink_active() const noexcept { return m_blinkTimer.isActive(); }
+
+  /** @brief Selects thin vertical bar (`Insert`) vs character-cell block (`Normal`/`Visual*`) cursor rendering. */
+  void set_cursor_style(EditorCursorStyle style);
+  [[nodiscard]] EditorCursorStyle cursor_style() const noexcept { return m_cursorStyle; }
+
+  /** @brief Maps a viewport-local pixel position `pos` to a clamped document UTF-8 byte offset. */
+  [[nodiscard]] size_t point_to_byte(QPoint pos) const;
+
+  /** @brief Computes the viewport-local caret rectangle for `byte_offset`. */
+  [[nodiscard]] QRect byte_to_cursor_rect(size_t byte_offset) const;
+
+  /** @brief Scrolls pixel scrollbars minimally so the primary caret is fully visible in `viewport()`. */
+  void ensure_primary_caret_visible();
+
+  /** @brief Returns the 0-based index of the first visible line at the current vertical pixel scroll. */
+  [[nodiscard]] size_t first_visible_line() const noexcept;
+
+  /** @brief Returns the 0-based index of the last visible line at the current vertical pixel scroll. */
+  [[nodiscard]] size_t last_visible_line() const noexcept;
+
+  /** @brief Maps a 0-based real buffer line to its 0-based visual row (accounting for `virt_lines`). */
+  [[nodiscard]] size_t buffer_line_to_visual_row(size_t zero_based_line) const;
+
+  /** @brief Maps a 0-based visual row to its owning 0-based real buffer line (`*is_virtual_out` true for `virt_lines`). */
+  [[nodiscard]] size_t visual_row_to_buffer_line(size_t visual_row,
+                                                 bool* is_virtual_out = nullptr,
+                                                 size_t* virt_line_index_out = nullptr) const;
+
+  /** @brief Total visual rows (`line_count() + total_virtual_lines()`). */
+  [[nodiscard]] size_t total_visual_rows() const noexcept;
+
+  /** @brief Recomputes scrollbars and repaints after external anchor or `virt_lines` updates. */
+  void refresh_virtual_layout();
+
+  /** @brief Exposes the underlying `TextLayoutCache` for syntax/diagnostic format attachment and tests. */
+  [[nodiscard]] TextLayoutCache& layout_cache() noexcept { return m_layoutCache; }
+  [[nodiscard]] const TextLayoutCache& layout_cache() const noexcept { return m_layoutCache; }
+
+  /** @brief Reserves `width_px` on the left side of the scroll area for an attached `EditorGutter`. */
+  void set_left_gutter_margin(int width_px) { setViewportMargins(width_px > 0 ? width_px : 0, 0, 0, 0); }
+
+  /** @brief Returns top and left document padding in pixels so attached gutters/overlays align. */
+  [[nodiscard]] qreal top_padding_px() const noexcept { return m_topPaddingPx; }
+  [[nodiscard]] qreal left_padding_px() const noexcept { return m_leftPaddingPx; }
+
+  using OverlayPainter = std::function<void(QPainter&, const QRect&)>;
+  /** @brief Installs an optional post-pass painter invoked at the end of `paintEvent`. */
+  void set_overlay_painter(OverlayPainter painter) { m_overlayPainter = std::move(painter); }
+
+  /** @brief Enables or disables pinned sticky scope headers at the top of the viewport. */
+  void set_sticky_scroll_enabled(bool enabled);
+  [[nodiscard]] bool sticky_scroll_enabled() const noexcept { return m_stickyScrollEnabled; }
+
+  /** @brief Sets the maximum number of pinned sticky scope header rows (default 4). */
+  void set_max_sticky_lines(size_t max_lines);
+
+  /** @brief Returns the currently pinned sticky scope headers resolved for the latest paint. */
+  [[nodiscard]] const std::vector<core::editor::StickyScopeHeader>& active_sticky_headers() const noexcept {
+    return m_activeStickyHeaders;
+  }
+
+  /** @brief Returns the pixel height currently occupied by pinned sticky scope headers (`0` if none). */
+  [[nodiscard]] int sticky_header_height_px() const noexcept;
+
+  /** @brief Handles a left-click in viewport coordinates, jumping to the clicked sticky scope line if hit. */
+  bool handle_sticky_header_click(QPoint vp_pos);
+
+  /** @brief Enables per-pane independent `SelectionSet` tracking when sharing one `BufferEngine` across split views. */
+  void set_independent_selections(bool enabled);
+  [[nodiscard]] bool has_independent_selections() const noexcept { return m_independentSelections; }
+
+  /** @brief Returns the active `SelectionSet` for this viewport (per-pane when independent, else `m_buffer->selections()`). */
+  [[nodiscard]] const core::editor::SelectionSet& active_selections() const noexcept;
+  [[nodiscard]] core::editor::SelectionSet& local_selections() noexcept { return m_localSelections; }
+
+  /** @brief Loads this pane's `local_selections()` into `m_buffer` prior to executing an edit. */
+  void push_local_selections_to_engine();
+
+  /** @brief Captures `m_buffer->selections()` back into this pane's `local_selections()` after an edit. */
+  void pull_local_selections_from_engine();
+
+  /** @brief Guards a local edit so `handle_buffer_change` does not double-shift this pane's own cursors. */
+  void set_suppress_delta_shift(bool suppress) noexcept { m_suppressDeltaShift = suppress; }
+
+ signals:
+  /** @brief Emitted when a user clicks a pinned sticky scope header to jump to `zero_based_line`. */
+  void stickyHeaderClicked(size_t zero_based_line);
+
+ protected:
+  void paintEvent(QPaintEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void scrollContentsBy(int dx, int dy) override;
+  void resizeEvent(QResizeEvent* event) override;
+  void wheelEvent(QWheelEvent* event) override;
+  void focusInEvent(QFocusEvent* event) override;
+  void focusOutEvent(QFocusEvent* event) override;
+
+ private:
+  void handle_buffer_change(const core::editor::BufferChangeEvent& event);
+  void update_scrollbars();
+  void refresh_blink_state();
+  void repaint_carets();
+  void refresh_sticky_headers();
+  void paint_sticky_headers(QPainter& painter);
+
+  core::editor::BufferEngine* m_buffer = nullptr;
+  core::editor::BufferEngine::ChangeListenerId m_listenerId = 0;
+  mutable TextLayoutCache m_layoutCache;
+  EditorViewportPalette m_palette;
+  QTimer m_blinkTimer;
+  int m_blinkIntervalMs = 530;
+  bool m_reducedMotion = false;
+  bool m_caretVisible = true;
+  EditorCursorStyle m_cursorStyle = EditorCursorStyle::Bar;
+  bool m_stickyScrollEnabled = true;
+  bool m_independentSelections = false;
+  bool m_suppressDeltaShift = false;
+  core::editor::SelectionSet m_localSelections;
+  size_t m_maxStickyLines = core::editor::StickyScopeResolver::kDefaultMaxStickyLines;
+  std::vector<core::editor::StickyScopeHeader> m_activeStickyHeaders;
+  qreal m_leftPaddingPx = 6.0;
+  qreal m_rightPaddingPx = 24.0;
+  qreal m_topPaddingPx = 4.0;
+  qreal m_bottomPaddingPx = 12.0;
+  mutable qreal m_maxKnownWidthPx = 0.0;
+  OverlayPainter m_overlayPainter;
+};
+
+}  // namespace gridlock::ui::editor

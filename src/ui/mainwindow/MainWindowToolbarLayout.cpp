@@ -8,6 +8,9 @@
  */
 
 #include "MainWindow.hpp"
+#include "../views/editor/SourceCodeView.hpp"
+#include <QActionGroup>
+#include <QSettings>
 
 #include <functional>
 
@@ -201,7 +204,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     }
   };
   for (QAction* a : {m_targetSelectorAct, m_launchConfigSelectorAct, m_launchOptionsAct, m_rankCountAct,
-                     m_buildSplitAct, m_stepOverTbAct, m_stepIntoTbAct, m_stepOutTbAct, m_executionScopeAction,
+                     m_buildSplitAct, m_stepOverTbAct, m_stepIntoTbAct, m_stepOutTbAct, m_asmStepBadgeAct, m_executionScopeAction,
                      m_pauseTbAct, m_pauseAllTbAct, m_stopTbAct, m_recordHistoryAct, m_stepBackTbAct,
                      m_revContinueTbAct, m_navBackTbAct, m_navForwardTbAct, m_searchEverywhereAct, m_seekBarTbAct}) {
     hideWa(a);
@@ -239,7 +242,10 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   });
   regSingle(QStringLiteral("step_over"), [&](QToolBar*) { showAndAddWa(m_stepOverTbAct); });
   regSingle(QStringLiteral("step_into"), [&](QToolBar*) { showAndAddWa(m_stepIntoTbAct); });
-  regSingle(QStringLiteral("step_out"), [&](QToolBar*) { showAndAddWa(m_stepOutTbAct); });
+  regSingle(QStringLiteral("step_out"), [&](QToolBar* tb) {
+    showAndAddWa(m_stepOutTbAct);
+    if (m_asmStepBadgeAct) tb->addAction(m_asmStepBadgeAct);
+  });
   regSingle(QStringLiteral("pause"), [&](QToolBar* tb) {
     showAndAddWa(m_pauseTbAct);
     if (m_pauseAllTbAct) tb->addAction(m_pauseAllTbAct);
@@ -434,12 +440,15 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       }
     });
     viewMenu->addSeparator();
-    viewMenu->addAction(tr("Split Editor Right"), this, [this]() {
+    auto* splitRightAct = viewMenu->addAction(tr("Split Editor Right"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal);
     });
-    viewMenu->addAction(tr("Split Editor Down"), this, [this]() {
+    splitRightAct->setObjectName(QStringLiteral("actionSplitEditorRight"));
+    splitRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
+    auto* splitDownAct = viewMenu->addAction(tr("Split Editor Down"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Vertical);
     });
+    splitDownAct->setObjectName(QStringLiteral("actionSplitEditorDown"));
     viewMenu->addAction(tr("Close Split"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->closeSplit();
     });
@@ -448,6 +457,60 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     m_toggleDisassemblySplitAction->setCheckable(true);
     m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
     m_toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
+
+    viewMenu->addSeparator();
+    auto* vmGroup = new QActionGroup(viewMenu);
+    vmGroup->setExclusive(true);
+    auto addVmAct = [&](const QString& text, const QString& obj, EditorViewMode mode, const QKeySequence& ks = {}) {
+      QAction* a = viewMenu->addAction(text);
+      a->setObjectName(obj);
+      a->setCheckable(true);
+      a->setChecked(m_editorViewMode == mode);
+      if (!ks.isEmpty()) a->setShortcut(ks);
+      vmGroup->addAction(a);
+      connect(a, &QAction::triggered, this, [this, mode]() { setEditorViewMode(mode); });
+    };
+    addVmAct(tr("View Mode: Source Only"), QStringLiteral("actionViewModeSource"), EditorViewMode::SourceOnly);
+    addVmAct(tr("View Mode: Split Source + Assembly"), QStringLiteral("actionViewModeSplit"), EditorViewMode::SplitSourceAsm);
+    addVmAct(tr("View Mode: Assembly / CFG Only"), QStringLiteral("actionViewModeAsmCfg"),
+             EditorViewMode::AsmCfgOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_3));
+    addVmAct(tr("View Mode: Decompiler Only"), QStringLiteral("actionViewModeDecompiler"),
+             EditorViewMode::DecompilerOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_4));
+    addVmAct(tr("View Mode: Binary (CFG + Decompiler)"), QStringLiteral("actionViewModeBinary"), EditorViewMode::BinaryHex);
+
+    viewMenu->addSeparator();
+    QAction* goToSymAct = viewMenu->addAction(tr("Go to Symbol in Editor..."), this, [this]() { openCommandPalette(QStringLiteral("@")); });
+    goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
+    goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+
+    QAction* execCenterAct = viewMenu->addAction(
+        tr("Execution Control Center"), this, [this]() { openExecutionControlCenter(); });
+    execCenterAct->setObjectName(QStringLiteral("actionExecutionControlCenter"));
+    execCenterAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
+
+    QAction* lensAct = viewMenu->addAction(tr("Inline Rank Value Lenses"));
+    lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
+    lensAct->setCheckable(true);
+    lensAct->setChecked(m_inlineRankLensService.isEnabled());
+    connect(lensAct, &QAction::toggled, this, [this](bool on) {
+      m_inlineRankLensService.setEnabled(on);
+      refreshInlineRankLenses();
+    });
+
+    QAction* stickyAct = viewMenu->addAction(tr("Sticky Scope Headers"));
+    stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
+    stickyAct->setCheckable(true);
+    stickyAct->setChecked(
+        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+            .value(QStringLiteral("editor.sticky_scroll"), true)
+            .toBool());
+    connect(stickyAct, &QAction::toggled, this, [this](bool on) {
+      QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+          .setValue(QStringLiteral("editor.sticky_scroll"), on);
+      if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+        sv->editorViewport()->set_sticky_scroll_enabled(on);
+      }
+    });
     viewMenu->addSeparator();
     auto* redockAct = viewMenu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
@@ -469,6 +532,56 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
   settings.remove(QStringLiteral("MainWindow/State_v8"));
   settings.remove(QStringLiteral("MainWindow/Splitter_v8_MasterHorizontalSplitter"));
   settings.remove(QStringLiteral("MainWindow/Splitter_v8_MainVerticalSplitter"));
+}
+
+void MainWindow::syncVimModeAcrossWorkspace() {
+  const bool enabled = gridlock::core::ConfigManager::instance().vimModeEnabled();
+  if (m_editorTabManager) {
+    for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+      if (sv) sv->setVimModeEnabled(enabled);
+    }
+  }
+  updateVimStatusIndicator();
+}
+
+void MainWindow::updateVimStatusIndicator() {
+  if (!m_statusVimModeLabel || !m_statusVimPendingLabel) return;
+  SourceCodeView* sv = getSourceCodeView();
+  const bool enabled = (sv != nullptr) ? sv->isVimModeEnabled()
+                                       : gridlock::core::ConfigManager::instance().vimModeEnabled();
+  if (!enabled) {
+    m_statusVimModeLabel->setVisible(false);
+    m_statusVimPendingLabel->setVisible(false);
+    return;
+  }
+
+  QString modeText = QStringLiteral("-- NORMAL --");
+  QString pendingText;
+  core::editor::VimMode mode = core::editor::VimMode::Normal;
+  if (sv && sv->editorController()) {
+    mode = sv->editorController()->vim_mode();
+    modeText = sv->editorController()->vim_handler().mode_indicator_text();
+    pendingText = sv->editorController()->vim_handler().pending_keys_text();
+  }
+
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QString fg = (mode == core::editor::VimMode::Insert)   ? pal.successHex
+                     : (mode == core::editor::VimMode::Normal) ? pal.accentHex
+                                                               : pal.warningHex;
+  const QString bg = (mode == core::editor::VimMode::Insert)   ? pal.successBgHex
+                     : (mode == core::editor::VimMode::Normal) ? pal.headerHex
+                                                               : pal.warningBgHex;
+  m_statusVimModeLabel->setText(modeText);
+  m_statusVimModeLabel->setStyleSheet(
+      QStringLiteral("color: %1; background: %2; border: 1px solid %1; border-radius: 3px; "
+                     "padding: 1px 8px; font-weight: 700; margin-right: 4px;")
+          .arg(fg, bg));
+  m_statusVimModeLabel->setVisible(true);
+
+  m_statusVimPendingLabel->setText(pendingText);
+  m_statusVimPendingLabel->setStyleSheet(
+      QStringLiteral("color: %1; font-weight: 700; padding: 1px 6px;").arg(pal.textHex));
+  m_statusVimPendingLabel->setVisible(!pendingText.isEmpty());
 }
 
 }  // namespace gridlock::ui

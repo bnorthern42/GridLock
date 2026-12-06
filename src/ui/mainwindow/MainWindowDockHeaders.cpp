@@ -4,6 +4,13 @@
  */
 
 #include "MainWindow.hpp"
+#include "../dialogs/debugger/EventPointEditorDialog.hpp"
+#include "../docks/BreakpointsDockWidget.hpp"
+#include "../docks/ExecutionControlDock.hpp"
+#include "../views/editor/SourceCodeView.hpp"
+#include "../EditorTabManager.hpp"
+#include "../../core/managers/BreakpointManager.hpp"
+#include "../../core/managers/ConfigManager.hpp"
 
 #include <algorithm>
 
@@ -315,6 +322,158 @@ void MainWindow::ensureDockTabBarContextMenus() {
       });
       menu.exec(tb->mapToGlobal(pos));
     });
+  }
+}
+
+void MainWindow::setupBreakpointsDock() {
+  if (m_breakpointsDockWidget) return;
+  m_breakpointsDockWidget = new BreakpointsDockWidget(this);
+  auto* bpDock = new QDockWidget(QStringLiteral("Breakpoints"), this);
+  bpDock->setObjectName(QStringLiteral("BreakpointsDock"));
+  bpDock->setWidget(m_breakpointsDockWidget);
+  bpDock->installEventFilter(this);
+  setupDockTitleBar(bpDock, QStringLiteral("BREAKPOINTS"));
+  m_dockHomeSlots[bpDock] = {nullptr, -1, Qt::RightDockWidgetArea};
+
+  if (auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
+    addDockWidget(Qt::RightDockWidgetArea, bpDock);
+    tabifyDockWidget(cstackDock, bpDock);
+    cstackDock->raise();
+  } else {
+    addDockWidget(Qt::RightDockWidgetArea, bpDock);
+  }
+
+  auto& bpMgr = gridlock::core::BreakpointManager::instance();
+  connect(&bpMgr, &gridlock::core::BreakpointManager::breakpointsChanged, this, &MainWindow::refreshBreakpointsDock);
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointAddRequested, this, [this](const QString& sym) {
+    auto& mgr = gridlock::core::BreakpointManager::instance();
+    if (mgr.addSymbolicBreakpoint(sym)) {
+      mgr.saveToConfig(activeTargetBinaryPath());
+      if (m_coordinator) m_coordinator->setSymbolicBreakpoint(sym, QString(), -1, true);
+    }
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointRemoveRequested, this, [this](const QString& sym) {
+    auto& mgr = gridlock::core::BreakpointManager::instance();
+    if (mgr.removeSymbolicBreakpoint(sym)) {
+      mgr.saveToConfig(activeTargetBinaryPath());
+      if (m_coordinator) m_coordinator->removeSymbolicBreakpoint(sym);
+    }
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointToggled, this, [this](const QString& sym, bool en) {
+    auto& mgr = gridlock::core::BreakpointManager::instance();
+    if (mgr.setSymbolicBreakpointEnabled(sym, en)) {
+      mgr.saveToConfig(activeTargetBinaryPath());
+      if (m_coordinator) m_coordinator->setSymbolicBreakpointEnabled(sym, en);
+    }
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointNavigateRequested, this, [this](const QString& file, int line) {
+    if (m_editorTabManager) m_editorTabManager->navigateToLocation(file, line, 0);
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointToggled, this, [this](const QString& file, int line, bool en) {
+    if (m_editorTabManager) {
+      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
+        if (sv) sv->setBreakpointEnabled(line, en);
+      }
+    }
+    if (m_coordinator) m_coordinator->setBreakpointEnabled(file, line, en);
+    refreshBreakpointsDock();
+  });
+  connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointRemoveRequested, this, [this](const QString& file, int line) {
+    if (m_editorTabManager) {
+      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
+        if (sv && sv->hasBreakpoint(line)) sv->toggleBreakpoint(line);
+      }
+    }
+    m_persistentBreakpoints[file].remove(line);
+    if (m_persistentBreakpoints[file].isEmpty()) m_persistentBreakpoints.remove(file);
+    persistBreakpointMetadataToConfig(activeTargetBinaryPath());
+    refreshBreakpointsDock();
+  });
+
+  refreshBreakpointsDock();
+  setupExecutionControlDock();
+}
+
+void MainWindow::refreshBreakpointsDock() {
+  if (!m_breakpointsDockWidget) return;
+  m_breakpointsDockWidget->setSymbolicBreakpoints(gridlock::core::BreakpointManager::instance().symbolicBreakpoints());
+  QList<gridlock::core::BreakpointConfig> lineConfigs;
+  for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
+    const auto metaMap = m_breakpointRankMeta.value(it.key());
+    for (int ln : *it) {
+      const auto m = metaMap.value(ln);
+      const bool isLp = !m.logMessage.isEmpty();
+      lineConfigs.append({it.key(), ln, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true, isLp, m.logMessage, isLp});
+    }
+  }
+  m_breakpointsDockWidget->setLineBreakpoints(lineConfigs);
+}
+
+void MainWindow::setupExecutionControlDock() {
+  if (m_executionControlDock) return;
+  m_executionControlDock = new ExecutionControlDock(
+      &gridlock::core::execution::EventPointRegistry::instance(), nullptr, this);
+  m_executionControlDock->installEventFilter(this);
+  setupDockTitleBar(m_executionControlDock, QStringLiteral("EXECUTION CONTROL CENTER"));
+  m_dockHomeSlots[m_executionControlDock] = {nullptr, -1, Qt::RightDockWidgetArea};
+
+  addDockWidget(Qt::RightDockWidgetArea, m_executionControlDock);
+  if (auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"))) {
+    tabifyDockWidget(bpDock, m_executionControlDock);
+  } else if (auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
+    tabifyDockWidget(cstackDock, m_executionControlDock);
+  }
+  m_executionControlDock->hide();
+
+  connect(m_executionControlDock, &ExecutionControlDock::navigateToSourceRequested, this,
+          [this](const QString& file, int line) {
+            if (m_editorTabManager) m_editorTabManager->navigateToLocation(file, line, 0);
+          });
+  connect(m_executionControlDock, &ExecutionControlDock::openSignalsDialogRequested,
+          this, &MainWindow::openSignalsAndCatchpoints);
+  connect(m_executionControlDock, &ExecutionControlDock::openCheckpointsDialogRequested,
+          this, &MainWindow::openProcessCheckpoints);
+  connect(m_executionControlDock, &ExecutionControlDock::executionScopePolicyChanged, this,
+          [this](bool allRanks) { setExecutionScopeAllRanks(allRanks); });
+  connect(m_executionControlDock, &ExecutionControlDock::newEventPointRequested, this,
+          [this](gridlock::core::execution::EventPointType preferred) {
+            openCreateEventPointDialog(static_cast<int>(preferred));
+          });
+}
+
+void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOneBased) {
+  setupExecutionControlDock();
+  if (!m_executionControlDock) return;
+  const QString eng = gridlock::core::ConfigManager::instance().debuggerEngine().toLower();
+  const auto backend = eng.contains(QStringLiteral("lldb"))
+                           ? gridlock::core::execution::DebuggerBackendKind::LldbDap
+                           : gridlock::core::execution::DebuggerBackendKind::GdbMi3;
+  m_executionControlDock->setCoordinator(m_coordinator);
+  m_executionControlDock->setCheckpointManager(&gridlock::core::execution::CheckpointManager::instance());
+  m_executionControlDock->setBackendAndRankSummary(
+      backend, static_cast<int>(m_latestStates.size()));
+  m_executionControlDock->refreshFromRegistry();
+  m_executionControlDock->show();
+  m_executionControlDock->raise();
+  if (!filePath.trimmed().isEmpty() && lineOneBased > 0) {
+    (void)m_executionControlDock->focusSourceLocation(filePath, lineOneBased);
+  }
+}
+
+void MainWindow::openCreateEventPointDialog(int initialEventType) {
+  EventPointEditorDialog dlg(&gridlock::core::execution::EventPointRegistry::instance(),
+                             m_coordinator, this);
+  gridlock::core::execution::SessionRuntimeContext ctx;
+  const QString eng = gridlock::core::ConfigManager::instance().debuggerEngine().toLower();
+  ctx.backend = eng.contains(QStringLiteral("lldb"))
+                    ? gridlock::core::execution::DebuggerBackendKind::LldbDap
+                    : gridlock::core::execution::DebuggerBackendKind::GdbMi3;
+  ctx.hasAttachedRankPid = m_coordinator != nullptr && !m_latestStates.empty();
+  ctx.activeRankCount = static_cast<int>(m_latestStates.size());
+  dlg.setRuntimeContext(ctx);
+  dlg.setEventType(static_cast<gridlock::core::execution::EventPointType>(initialEventType));
+  if (dlg.exec() == QDialog::Accepted && m_executionControlDock && dlg.createdEventPointId() > 0) {
+    (void)m_executionControlDock->focusEventPoint(dlg.createdEventPointId());
   }
 }
 

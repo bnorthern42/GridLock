@@ -20,8 +20,9 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
       m_debuggerRegistry(&m_typeVisualizerBridge, this),
       m_uiRegistry(this),
       m_marksRegsStore(&m_bufferStore, this),
-      m_diagnosticsStore(this),
-      m_coordinator(coordinator) {
+      m_diagnosticsStore(&m_bufferStore, this),
+      m_coordinator(coordinator),
+      m_ownedCollectiveAnalyzer(coordinator, this) {
   qRegisterMetaType<gridlock::core::plugins::PluginStatusItem>("gridlock::core::plugins::PluginStatusItem");
   qRegisterMetaType<gridlock::core::plugins::PluginEditorAnnotation>("gridlock::core::plugins::PluginEditorAnnotation");
   qRegisterMetaType<gridlock::core::plugins::PluginReportPanel>("gridlock::core::plugins::PluginReportPanel");
@@ -51,6 +52,11 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
           this, &PluginHostBridge::registeredActionsChanged);
   connect(&m_keymapEngine, &KeymapTrieEngine::keymapsChanged,
           this, &PluginHostBridge::registeredActionsChanged);
+  connect(&m_bufferStore, &BufferExtensionStore::bufferEngineRebound,
+          this, [this](uint64_t bufId) {
+            m_marksRegsStore.rebindBufferAnchors(bufId);
+            m_diagnosticsStore.rebindBufferAnchors(bufId);
+          });
 }
 
 PluginHostBridge::~PluginHostBridge() {
@@ -95,13 +101,35 @@ void PluginHostBridge::clearAllSubsystems() {
 }
 
 void PluginHostBridge::setCoordinator(gridlock::GdbRankCoordinator* coordinator) {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  m_coordinator = coordinator;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_coordinator = coordinator;
+  }
+  m_ownedCollectiveAnalyzer.setCoordinator(coordinator);
+  m_ownedQueueAnalyzer.setCoordinator(coordinator);
 }
 
 gridlock::GdbRankCoordinator* PluginHostBridge::coordinator() const {
   std::lock_guard<std::mutex> lock(m_mutex);
   return m_coordinator.data();
+}
+
+void PluginHostBridge::setCollectiveAnalyzer(gridlock::core::MpiCollectiveAnalyzer* analyzer) {
+  m_externalCollectiveAnalyzer = analyzer;
+}
+
+const gridlock::core::MpiCollectiveAnalyzer* PluginHostBridge::collectiveAnalyzer() const noexcept {
+  return m_externalCollectiveAnalyzer ? m_externalCollectiveAnalyzer.data()
+                                      : &m_ownedCollectiveAnalyzer;
+}
+
+void PluginHostBridge::setQueueAnalyzer(gridlock::core::MpiQueueAnalyzer* analyzer) {
+  m_externalQueueAnalyzer = analyzer;
+}
+
+const gridlock::core::MpiQueueAnalyzer* PluginHostBridge::queueAnalyzer() const noexcept {
+  return m_externalQueueAnalyzer ? m_externalQueueAnalyzer.data()
+                                 : &m_ownedQueueAnalyzer;
 }
 
 void PluginHostBridge::unregisterPluginResources(const QString& pluginId) {

@@ -21,11 +21,15 @@
 #include <QTabWidget>
 #include <QToolBar>
 
+#include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/LaunchConfigManager.hpp"
+#include "../../core/plugins/PluginHostBridge.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
 #include "../dialogs/project/LaunchConfigDialog.hpp"
@@ -35,6 +39,7 @@
 #include "../views/mpi/ServerRackView.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../widgets/mpi/MpiMessageQueueWidget.hpp"
 
 #include <QSplitter>
 
@@ -227,6 +232,14 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
     const auto envMap = gridlock::core::LaunchConfigManager::parseEnvironmentLines(
         QString::fromStdString(ps.environmentVariables));
     for (auto it = envMap.constBegin(); it != envMap.constEnd(); ++it) env.insert(it.key(), it.value());
+    if (ps.enablePmpiQueueSidecar) {
+        const QString pmpiSo = gridlock::core::MpiQueueAnalyzer::resolvePmpiLibraryPath();
+        if (!pmpiSo.isEmpty()) {
+            const QString prevPreload = env.value(QStringLiteral("LD_PRELOAD")).trimmed();
+            env.insert(QStringLiteral("LD_PRELOAD"),
+                       prevPreload.isEmpty() ? pmpiSo : (prevPreload + QLatin1Char(':') + pmpiSo));
+        }
+    }
     proc->setProcessEnvironment(env);
     proc->setProcessChannelMode(QProcess::MergedChannels);
 
@@ -361,6 +374,48 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
     updateDebugToolbarState(); syncRankCountChrome(rankCount); syncExecutionScopeUi();
     updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("REMOTE (%1)").arg(explicitTargets.first().endpoint));
     refreshStatusBarMemoryTelemetry(); return true;
+}
+
+void MainWindow::teardownMpiQueueRoutes() {
+    if (m_pluginManager && m_pluginManager->hostBridge()) {
+        m_pluginManager->hostBridge()->setQueueAnalyzer(nullptr);
+    }
+    if (m_queueAnalyzer) {
+        delete m_queueAnalyzer;
+        m_queueAnalyzer = nullptr;
+    }
+}
+
+void MainWindow::bindMpiQueueRoutes() {
+    if (!m_coordinator) return;
+    m_queueAnalyzer = new gridlock::core::MpiQueueAnalyzer(m_coordinator, this);
+    m_queueAnalyzer->setElfInspector(m_elfInspector.get());
+    if (m_pluginManager && m_pluginManager->hostBridge()) {
+        m_pluginManager->hostBridge()->setQueueAnalyzer(m_queueAnalyzer);
+    }
+    const QPointer<MainWindow> self(this);
+    connect(m_queueAnalyzer, &gridlock::core::MpiQueueAnalyzer::queuesUpdated, this, [self]() {
+        if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_queueAnalyzer) return;
+        if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->messageQueueWidget()) {
+            self->m_mpiDiagnosticsWidget->messageQueueWidget()->updateSnapshot(self->m_queueAnalyzer->snapshot());
+        }
+    });
+    if (m_mpiDiagnosticsWidget && m_mpiDiagnosticsWidget->messageQueueWidget()) {
+        auto* qw = m_mpiDiagnosticsWidget->messageQueueWidget();
+        QObject::disconnect(qw, &MpiMessageQueueWidget::jumpToCallsiteRequested, this, nullptr);
+        connect(qw, &MpiMessageQueueWidget::jumpToCallsiteRequested, this,
+                [self](int rank, const QString& file, int line) {
+                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    self->setFocusedRank(rank);
+                    if (!file.isEmpty() && line > 0) (void)self->openFileAtLine(file, line);
+                });
+    }
+    if (m_deadlockAnalyzer) {
+        connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
+                [self](int rankId, const QString&, const QString&, int) {
+                    if (self && self->m_queueAnalyzer) self->m_queueAnalyzer->markRankFinalizing(rankId);
+                });
+    }
 }
 
 }  // namespace gridlock::ui

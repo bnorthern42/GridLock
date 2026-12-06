@@ -127,6 +127,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
           cfg.workingDirectory = QString::fromStdString((*entry)["workingDirectory"].value_or(""));
           cfg.mpiRanks = std::max(1, (*entry)["mpiRanks"].value_or(1));
           cfg.mpiArgs = QString::fromStdString((*entry)["mpiArgs"].value_or(""));
+          cfg.enablePmpiQueueSidecar = (*entry)["enablePmpiQueueSidecar"].value_or(false);
           cfg.buildProfile = QString::fromStdString((*entry)["buildProfile"].value_or("Debug"));
           if (cfg.buildProfile.trimmed().isEmpty()) cfg.buildProfile = QStringLiteral("Debug");
           if (const auto* envTbl = (*entry)["env"].as_table()) {
@@ -162,6 +163,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
     defCfg.environmentMap = parseEnvironmentLines(QString::fromStdString(ps.environmentVariables));
     defCfg.mpiRanks = std::max(1, ps.mpiRanks);
     defCfg.mpiArgs = ps.mpiArgs;
+    defCfg.enablePmpiQueueSidecar = ps.enablePmpiQueueSidecar;
     defCfg.buildProfile = QStringLiteral("Debug");
     out.append(std::move(defCfg));
   }
@@ -199,6 +201,7 @@ bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
     entry.insert("workingDirectory", cfg.workingDirectory.trimmed().toStdString());
     entry.insert("mpiRanks", cfg.mpiRanks);
     entry.insert("mpiArgs", cfg.mpiArgs.trimmed().toStdString());
+    entry.insert("enablePmpiQueueSidecar", cfg.enablePmpiQueueSidecar);
     entry.insert("buildProfile", cfg.buildProfile.trimmed().toStdString());
 
     toml::table envTbl;
@@ -289,6 +292,7 @@ void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspace
   ps.environmentVariables = cfg.serializedEnvironment().toStdString();
   ps.mpiRanks = std::max(1, cfg.mpiRanks);
   ps.mpiArgs = cfg.mpiArgs.trimmed();
+  ps.enablePmpiQueueSidecar = cfg.enablePmpiQueueSidecar;
   cm.saveProjectSettings(ps);
   if (!cfg.targetBinary.trimmed().isEmpty()) {
     cm.setProgramArgs(cfg.targetBinary, ps.targetArguments);

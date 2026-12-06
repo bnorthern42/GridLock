@@ -222,6 +222,7 @@ Launch GridLock directly from the build directory:
 | `-Dsql` | `feature` (`auto`) | Optional `Qt6::Sql` support for offline Dash/Zeal docset indexing. |
 | `-Dcapstone` | `feature` (`auto`) | Optional Capstone multi-architecture disassembly decoder (`x86_64`, `aarch64`). |
 | `-Dlibdw` | `feature` (`auto`) | Optional `elfutils` `libdw` in-process DWARF 4/5 reader. |
+| `-Dtreesitter` | `feature` (`auto`) | Incremental Tree-sitter AST parsing, syntax highlighting, `Ctrl+Shift+O` symbol outline, `Alt+Up`/`Alt+Down` AST selection, and sticky scope headers. |
 | `-Dlua` | `feature` (`auto`) | Optional Tier-2 LuaJIT / Lua 5.4 scripting host plugin (`plugins/gridlock_lua/libgridlock_lua.so`; zero `liblua` linkage in core `gridlock`). |
 | `-Dplugin_playground` | `boolean` (`false`) | Opt-in live **Plugin Playground** sidebar tab (`PLAYGROUND`) for zero-install Lua & C99 plugin prototyping. |
 
@@ -264,8 +265,14 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough) for line-by-line instructions
 | `--config-dir <path>` | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without reading or modifying `~/.config/gridlock`. |
 | `-h`, `--help` | Prints command-line usage options and exits `0`. |
 | `--help-all` | Prints GridLock options plus standard Qt6 command-line flags. |
-| `[target] [-- <args...>]` | Loads `[target]` (ELF binary, `.cpp`/`.c` source, or workspace directory) and scopes `<args...>` to that target. |
-| `--tutorial-mode` | Opens the modal `Interactive Tutorials` launcher (`TutorialDialog`) before mapping `MainWindow`. |
+| `[target] [-- <args...>]` *(or `--args <args...>`)* | Loads `[target]` (ELF binary, `.cpp`/`.c`/`.f90` source, or workspace directory) and scopes `<args...>` to that target. |
+| `--ranks <N>` / `-np <N>` | Sets the initial MPI rank count (`1..256`) at startup. |
+| `--attach <pid>` | Attaches directly to a running local process `<pid>` at startup. |
+| `--remote <host:port>` | Connects directly to a `gdbserver` or `qemu-user -g` remote stub at startup. |
+| `--core <file>` | Loads a core dump `<file>` for post-mortem inspection alongside `[target]`. |
+| `--session <name>` | Restores `.gridlock/sessions/<name>.toml` on startup. |
+| `--export-mi-trace <file>` | Captures and exports a sanitized GDB/MI3 session transcript to `<file>`. |
+| `--verify-plugin <path>` | Runs headless `PluginVerifier::verifyBinary(<path>)` in an isolated sandbox and exits `0` on `[PASS]` or `1` on `[FAIL]`. |
 | `--test-mode [file]` | Runs `GridLockAutomationRunner`. If `[file]` is supplied, compiles it with `mpicc`/`mpic++ -g -O0` to `/tmp/<name>_test_demo` and starts a 2-rank session. |
 | `--verbose` | Enables `[DEBUG]` and `[INFO]` diagnostic messages on `stderr`. |
 | `--headless` | Runs under `QT_QPA_PLATFORM=offscreen` without showing the splash screen or raising a desktop window. |

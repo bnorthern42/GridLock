@@ -211,7 +211,7 @@ void MainWindow::openFindInFilesDock(bool focusReplace) {
     activateBottomTab(m_findInFilesDock);
     QString seed;
     if (auto* sv = sourceCodeView()) {
-        const QString sel = sv->textCursor().selectedText();
+        const QString sel = sv->selectedText();
         if (!sel.isEmpty() && !sel.contains(QChar(0x2029)) && !sel.contains(QLatin1Char('\n'))) seed = sel;
     }
     m_findInFilesDock->focusInputs(focusReplace, seed);

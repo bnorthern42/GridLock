@@ -1,6 +1,6 @@
 # Keyboard Shortcuts and Quick Reference
 
-Compact lookup reference for GridLock (`v0.13.0`) execution controls, Search Everywhere scopes, floating diagnostic windows, breakpoint lifecycle actions, editor/terminal shortcuts, Plugin Playground & modal keymaps, GDB console readline bindings, and disassembly/CFG navigation.
+Compact lookup reference for GridLock execution controls, Search Everywhere scopes, central view modes, native editor multi-cursor/AST shortcuts, floating diagnostic windows, breakpoint/tracepoint actions, Plugin Playground & modal keymaps, GDB console readline bindings, and disassembly/CFG navigation.
 
 > [!TIP]
 > Every global and editor binding listed below can be re-recorded interactively in **Edit -> Preferences -> Keybindings** (`KeySequenceRecorderWidget`), and toolbar button order/spacing can be customized in **Preferences -> Appearance -> Toolbar**.
@@ -33,12 +33,17 @@ Compact lookup reference for GridLock (`v0.13.0`) execution controls, Search Eve
 | :--- | :--- | :--- |
 | `Double Shift` | Open **Search Everywhere** (`All` scope with 35-line context preview) | Global (`MainWindow`) |
 | `Ctrl+P` | Open **Search Everywhere** pre-focused on **`Files`** | Global (`File` menu) |
+| `Ctrl+Shift+O` | Open **Go to Symbol in File** (`Symbols` `@` scope powered by `TreeSitterService` `AstOutline`) | Global (`Edit` menu / Editor) |
 | `Ctrl+Shift+P` | Open **Search Everywhere** pre-focused on **`Actions`** (`>` prefix) | Global (`View` menu) |
 | `Tab` / `Shift+Tab` *(in Search Everywhere)* | Cycle across `All | Files | Symbols | Text | Actions | Ranks` scope tabs | `CommandPaletteDialog` |
 | `Enter` / `Ctrl+Enter` *(in Search Everywhere)* | Open selected file/symbol in active editor / split editor pane | `CommandPaletteDialog` |
 | `>` / `@` / `/` / `#` *(in Search Everywhere)* | Prefix shortcuts for Actions (`>`), Symbols (`@`), Live Text Grep (`/`), and MPI Ranks (`#`) | `CommandPaletteDialog` |
 | **`S` / `M` / `L` / `XL` Pill** *(in Search Everywhere)* | Cycle popup size preset (`Small`, `Medium`, `Large`, `X-Large`) | `CommandPaletteDialog` |
-| `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` | Switch workspace perspective: **`SOURCE`** / **`DEBUG`** / **`BINARY`** / **`MPI`** | Global (`MainWindow`) |
+| `Alt+1` / `Alt+2` / `Alt+3` | Switch workspace perspective: **`SOURCE`** / **`DEBUG`** / **`BINARY`** | Global (`MainWindow`) |
+| `Alt+4` / `Alt+5` / `Alt+6` / `Alt+7` | Focus Bottom Console group: **`Debug Tools`** / **`MPI Telemetry`** / **`Terminal`** / **`Reference Manual & Packages`** | Global (`MainWindow`) |
+| `Ctrl+Alt+D` | Toggle side-by-side Source + Disassembly **`SPLIT`** view mode | Global (`View` menu) |
+| `Ctrl+Shift+Alt+3` / `Ctrl+Shift+Alt+4` | Switch `DisassemblyView` sub-mode: **`CFG / ASM Only`** / **`Decompiler Only`** | Global (`View` menu) |
+| `Ctrl+\` | **Split Editor Right** (shared `std::shared_ptr<BufferEngine>`, independent scroll & cursors) | Global (`View` menu) |
 | `Ctrl+M` | Maximize or restore bottom console dock height | Global (`MainWindow`) |
 | `Ctrl+Shift+R` | Redock all floating dock panels back to home slots | Global (`View` menu) |
 | `Ctrl+W, H` / `Ctrl+W, L` | Focus central source editor / Focus `Project / Symbols` dock | Global 2-key chords |
@@ -60,6 +65,7 @@ Compact lookup reference for GridLock (`v0.13.0`) execution controls, Search Eve
 | `Ctrl+Alt+P` | **Attach to Process / Remote Target** (`AttachProcessDialog`) | `File -> Attach to Process...` | `/proc` MPI job grouping (`OMPI`/`PMI`/`SLURM`), `ptrace_scope` banner, `gdbserver`/`qemu-user` port ranges |
 | `Ctrl+Alt+C` | **Programmer's Calculator** (`ProgrammerCalculatorDialog`) | `Tools -> Programmer's Calculator...` | Synchronized `HEX`/`DEC`/`OCT`/`BIN`, IEEE-754 `float`/`double`, `8/16/32/64-bit` width, `BSWAP`, 64-bit bit-toggle grid, radix keypad |
 | `Ctrl+Alt+G` | **Array & Field Plotter** (`ArrayPlotDialog`) | `Tools -> Array & Field Plotter...` | Multi-rank 1D overlays, `start:end:stride` slicing, `Log10` scale, `Complex64/128`, 2D heatmaps, virtualized 2D/3D C/Fortran tensor tables, CSV/PNG/`gnuplot` |
+| `Ctrl+Shift+B` | **Execution Control Center** (`ExecutionControlDock`) | `View -> Execution Control Center` | Unified Event Points table, `+ New Event Point` (`EventPointEditorDialog`), live filter, 5-tab property editor, Signal Disposition, Checkpoints, Hit History, and Presets |
 | `Ctrl+Alt+S` | **Signals & Catchpoints** (`SignalCatchpointDialog`) | `Debug -> Signals & Catchpoints...` | Per-signal `Stop`/`Print`/`Pass` matrix (`handle <SIG>`), C++ `throw`/`rethrow`/`catch` regex, Linux syscalls (`mmap`, `openat`, `clone3`, `ioctl`), `dlopen`/`dlclose` |
 | `Ctrl+Alt+K` | **Process Checkpoints** (`CheckpointDialog`) | `Debug -> Process Checkpoints...` | Copy-on-write GDB `checkpoint`/`restart`/`delete checkpoint` with `/proc/[pid]/fd` & `/proc/[pid]/maps` IPC/RDMA/GPU safety scan (`Ctrl+Shift+K` inside dialog creates snapshot) |
 | Menu / Right-Click | **Pointer & Struct Graph Visualizer** (`PointerGraphDialog`) | `Tools -> Pointer & Struct Graph Visualizer...` | Sugiyama DAG layout, pinned roots, `"old -> new"` mutation diffs, `Shift+Click` card width toggle, full-value hover tooltips, double-click `Deref`, corner minimap, `2x` PNG/SVG export |
@@ -73,7 +79,13 @@ Compact lookup reference for GridLock (`v0.13.0`) execution controls, Search Eve
 | :--- | :--- | :--- |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save current file / Save all modified tabs (`●` indicator) | `EditorTabManager` |
 | `Tab` / `Shift+Tab` | Indent / unindent selection or line by exact `tabWidth` spaces (default `4`) | `SourceCodeView` |
-| `Ctrl+F` / `Ctrl+L` / `Ctrl+/` | Inline Find bar / Go to line / Toggle `// ` line comment | `SourceCodeView` |
+| `Ctrl+F` / `Ctrl+L` / `Ctrl+/` | Atomic `PieceTable` inline Find/Replace bar / Go to line / Toggle `// ` line comment | `SourceCodeView` |
+| `Alt+Up` / `Alt+Down` | **Expand / Shrink Selection** along enclosing Tree-sitter AST nodes | `EditorController` / `Edit` menu |
+| `Ctrl+D` / `Alt+Click` | **Add Next Occurrence** / Add arbitrary secondary cursor (`SelectionSet`) | `EditorController` / `Edit` menu |
+| `Shift+Alt+Drag` / `Ctrl+Shift+Alt+Up/Down` | **Column / Rectangular Box Selection** across aligned UTF-8 columns (`O(P+K)` batch edits) | `EditorController` |
+| `i`/`I`/`a`/`A`/`o`/`O`, `v`/`V`/`Ctrl+V`, `Esc`/`Ctrl+[` *(when `editor.vim_mode = true`)* | **Vim Modal Editing (`VimInputHandler`)** — `Normal`, `Insert`, `Visual`, `VisualLine`, and `VisualBlock` modes with block cursor, bottom-right status pill (`-- NORMAL --`, pending keys), counted UTF-8 motions (`[count]h/j/k/l`, `w/W/b/B/e/E`, `0/^/$`, `gg/[count]G`, `{/}`, `%`, `f/F/t/T/;/,`), `*`/`#`, and `/` / `?` / `n` / `N` search (`F5`/`F10`/`F11`/`Shift+F11` pass through) | `Preferences -> Editing` / `.gridlock.toml` |
+| `["reg][count1][op][count2][motion / textobj]` *(when `editor.vim_mode = true`)* | **Vim Composable Operators, Registers & AST Text Objects** — Atomic `EditHistory` transactions (`d`, `c`, `y`, `>`, `<`, `gU`, `gu`, `g~`, doubled linewise `dd`/`cc`/`yy`/`>>`/`<<`, plus `x`, `X`, `s`, `S`, `D`, `C`, `Y`, `J`, `r<ch>`, `~`, `u`, `Ctrl+R`), characterwise/linewise `p`/`P` across `""`, `"0`, `"a`–`"z`/`"A`–`"Z`, `"+`/`"*` clipboard, balanced `iw/aw`, `iW/aW`, `i"/a"`, `i'/a'`, `` i`/`a` ``, `i(/a(`, `i[/a[`, `i{/a{`, `i</a<`, and `TreeSitterService` AST text objects `if/af` (function), `ic/ac` (class/struct), and `il/al` (loop) | [Vim Modal Editing](Vim-Modal-Editing) |
+| `.`, `q<reg>...q`, `@<reg>` / `@@`, `Ctrl+V` `I`/`A`/`c`/`d`, `:` *(when `editor.vim_mode = true`)* | **Vim Dot-Repeat, Macros, Visual Block & `:ex` Bar** — `[count].` repeat, `q`/`@`/`@@` macros (`recording @a` status indicator), `Ctrl+V` rectangular multi-cursor `I`/`A`/`c`/`d`/`y`, and inline `:` Ex bar (`:w`, `:q`, `:q!`, `:wq`, `:<line>`, `:[%]s/pat/rep/g`, `:noh`, `:set vim`/`novim`, `Up`/`Down` history) | `VimInputHandler` / `VimExCommandBar` |
 | `Ctrl+Space` / `F12` | Trigger `clangd` completion popup / Go to Definition | `SourceCodeView` |
 | `Ctrl+MouseWheel` | Zoom editor font size (`6pt .. 72pt`) | `SourceCodeView` |
 | Rebindable (`Keybindings`) | Toggle `CodeMinimap` visibility in `SourceCodeView` | `Preferences -> Editing / Keybindings` |
@@ -86,8 +98,11 @@ Compact lookup reference for GridLock (`v0.13.0`) execution controls, Search Eve
 | Uncheck **`Enabled`** (popover) | Non-destructively disable breakpoint (`-break-disable`) as hollow gutter ring | Preserves condition, ignore count, rank filter, and commands |
 | **`Remove Breakpoint (F9)`** | Permanently delete breakpoint | `ConditionalBreakpointDialog` |
 | **`Temporary (one-shot tbreak)`** | Insert one-shot breakpoint (`-break-insert -t`), dashed ring + `T` badge | Auto-clears on hit (`=breakpoint-deleted`) |
+| **`Logpoint:`** (popover / `Add Logpoint...`) | Install zero-recompile non-stopping tracepoint/logpoint (hollow diamond badge) | Evaluates `{expr}` across ranks & auto-continues (`-exec-continue`) |
+| `Debug -> Add Function Breakpoint...` | Install symbolic or `<PENDING>` shared-library function breakpoint (`-break-insert -f <symbol>`) | Also via `Breakpoints` dock **`Add Function Breakpoint`** |
 | `Debug -> Break on Function Regex (rbreak)...` | Match functions by regex via `rbreak <pattern>` | Also via Search Everywhere `> rbreak` |
 | **`GDB Commands on Hit`** (popover) | Attach multi-line `commands ... end` script via `-break-commands <id>` | Cleared when left empty |
+| **`Execution Control Center...`** (popover) | Open and raise `ExecutionControlDock` (`Ctrl+Shift+B`) pre-focused on the selected breakpoint | Commits staged quick popover edits first |
 
 ---
 
@@ -134,4 +149,6 @@ Compact lookup reference for GridLock (`v0.13.0`) execution controls, Search Eve
 | `--core <file>` | Readable regular file | Loads a core dump file for post-mortem inspection. |
 | `--session <name>` | `[A-Za-z0-9][A-Za-z0-9._-]*` (no `/` or `..`) | Restores `.gridlock/sessions/<name>.toml` on startup. |
 | `--config-dir <path>` | Writable directory path | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without touching `~/.config/gridlock`. |
+| `--export-mi-trace <file>` | Writable file path | Exports a sanitized GDB/MI3 session transcript to `<file>`. |
+| `--verify-plugin <path>` | Compiled `.so` plugin path | Runs headless `PluginVerifier` symbol, ABI v2.0, and lifecycle checks (`0` on `[PASS]`). |
 | `--args <arg1 ...>` / `-- <arg1 ...>` | Trailing inferior arguments | Forwards all trailing tokens verbatim to the target executable without colliding with GridLock flags. |

@@ -412,14 +412,37 @@ bool MainWindow::triggerEditMenuAction(const QString& actionName) {
 
     SourceCodeView* srcView = sourceCodeView();
     QPlainTextEdit* plainEdit = qobject_cast<QPlainTextEdit*>(QApplication::focusWidget());
-    if (!plainEdit) plainEdit = srcView;
 
-    if (act.contains(QStringLiteral("Undo"), Qt::CaseInsensitive)) { if (!plainEdit) return false; plainEdit->undo(); return true; }
-    if (act.contains(QStringLiteral("Redo"), Qt::CaseInsensitive)) { if (!plainEdit) return false; plainEdit->redo(); return true; }
-    if (act.contains(QStringLiteral("Cut"), Qt::CaseInsensitive)) { if (!plainEdit) return false; plainEdit->cut(); return true; }
-    if (act.contains(QStringLiteral("Copy"), Qt::CaseInsensitive)) { if (!plainEdit) return false; plainEdit->copy(); return true; }
-    if (act.contains(QStringLiteral("Paste"), Qt::CaseInsensitive)) { if (!plainEdit) return false; plainEdit->paste(); return true; }
-    if (act.contains(QStringLiteral("Select All"), Qt::CaseInsensitive)) { if (!plainEdit) return false; plainEdit->selectAll(); return true; }
+    if (act.contains(QStringLiteral("Undo"), Qt::CaseInsensitive)) {
+        if (plainEdit) { plainEdit->undo(); return true; }
+        if (srcView) { srcView->undo(); return true; }
+        return false;
+    }
+    if (act.contains(QStringLiteral("Redo"), Qt::CaseInsensitive)) {
+        if (plainEdit) { plainEdit->redo(); return true; }
+        if (srcView) { srcView->redo(); return true; }
+        return false;
+    }
+    if (act.contains(QStringLiteral("Cut"), Qt::CaseInsensitive)) {
+        if (plainEdit) { plainEdit->cut(); return true; }
+        if (srcView) { srcView->cut(); return true; }
+        return false;
+    }
+    if (act.contains(QStringLiteral("Copy"), Qt::CaseInsensitive)) {
+        if (plainEdit) { plainEdit->copy(); return true; }
+        if (srcView) { srcView->copy(); return true; }
+        return false;
+    }
+    if (act.contains(QStringLiteral("Paste"), Qt::CaseInsensitive)) {
+        if (plainEdit) { plainEdit->paste(); return true; }
+        if (srcView) { srcView->paste(); return true; }
+        return false;
+    }
+    if (act.contains(QStringLiteral("Select All"), Qt::CaseInsensitive)) {
+        if (plainEdit) { plainEdit->selectAll(); return true; }
+        if (srcView) { srcView->selectAll(); return true; }
+        return false;
+    }
     if (act.contains(QStringLiteral("Comment"), Qt::CaseInsensitive)) { if (!srcView) return false; srcView->toggleLineComment(); return true; }
     if (act.contains(QStringLiteral("Go to Line"), Qt::CaseInsensitive)) { if (!srcView) return false; srcView->selectSourceLine(1); return true; }
     if (act.contains(QStringLiteral("Go to Address"), Qt::CaseInsensitive) && m_seekBar) {

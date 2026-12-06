@@ -10,7 +10,9 @@
 #pragma once
 
 #include "../../RankState.hpp"
+#include "../../core/hpc/DebugStepModeController.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../../services/editor/InlineRankLensService.hpp"
 #include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "MainWindowInternal.hpp"
@@ -34,6 +36,8 @@
 namespace gridlock::core {
 struct CompilerDiagnostic;
 struct ProjectScaffoldResult;
+class MpiCollectiveAnalyzer;
+class MpiQueueAnalyzer;
 }  // namespace gridlock::core
 
 namespace gridlock::core::plugins {
@@ -47,7 +51,10 @@ class WorkspaceGitBranchProbe;
 
 namespace gridlock::ui {
 
+class BreakpointsDockWidget;
 class BuildDiagnosticsDockWidget;
+class CollectiveAlignmentWidget;
+class ExecutionControlDock;
 class FindInFilesDockWidget;
 class PluginReportDockWidget;
 
@@ -106,6 +113,10 @@ public:
     const gridlock::VariablesDockWidget* variablesDockWidget() const noexcept { return m_variablesDockWidget; }
     CallStackDockWidget* callStackDockWidget() noexcept { return m_callStackDockWidget; }
     const CallStackDockWidget* callStackDockWidget() const noexcept { return m_callStackDockWidget; }
+    BreakpointsDockWidget* breakpointsDockWidget() noexcept { return m_breakpointsDockWidget; }
+    const BreakpointsDockWidget* breakpointsDockWidget() const noexcept { return m_breakpointsDockWidget; }
+    ExecutionControlDock* executionControlDock() noexcept { return m_executionControlDock; }
+    const ExecutionControlDock* executionControlDock() const noexcept { return m_executionControlDock; }
     MpiDiagnosticsWidget* mpiDiagnosticsWidget() noexcept { return m_mpiDiagnosticsWidget; }
     const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept { return m_mpiDiagnosticsWidget; }
     OpenMpInspectorWidget* openMpInspectorWidget() noexcept { return m_openMpInspectorWidget; }
@@ -184,6 +195,12 @@ public:
     bool reverseContinueWorkflow();
     /** @brief Steps over a single machine instruction on the active MPI rank (`nexti`). */
     bool nextInstructionWorkflow();
+    /** @brief Returns true when Auto-Assembly Step Mode is active due to a sourceless frame. */
+    bool isAssemblyStepMode() const noexcept { return m_stepModeController.isAssemblyStepMode(); }
+    /** @brief Updates the subtle `[ASM STEP]` toolbar badge and step tooltips for the current step mode. */
+    void syncAssemblyStepModeBadge();
+    /** @brief Refreshes AnchorStore inline multi-rank value lenses on the active stopped source line. */
+    void refreshInlineRankLenses();
     /** @brief Executes until `filePath:lineOneBased` (or active cursor/instruction) is reached (`Ctrl+F10`). */
     bool runToCursorWorkflow(const QString& filePath = QString(), int lineOneBased = -1);
     /** @brief Executes until machine instruction @p address is reached (`-exec-until *0x...`). */
@@ -259,12 +276,28 @@ public:
 
     // Perspectives, Execution Scope & Theme Propagation
     /** @brief Strongly typed workstation layout perspectives. */
-    enum class WorkspacePerspective { Source, Debug, Binary, Mpi };
+    enum class WorkspacePerspective { Source, Debug, Binary };
+
+    /** @brief Deterministic central editor / disassembly view-mode state machine. */
+    enum class EditorViewMode : uint8_t {
+        SourceOnly = 0,
+        SplitSourceAsm = 1,
+        AsmCfgOnly = 2,
+        DecompilerOnly = 3,
+        BinaryHex = 4,
+    };
+
+    /** @brief Transitions the central editor/disassembly workspace deterministically to @p mode. */
+    void setEditorViewMode(EditorViewMode mode);
+    [[nodiscard]] EditorViewMode editorViewMode() const noexcept { return m_editorViewMode; }
+    [[nodiscard]] std::optional<EditorViewMode> preAutoAsmViewMode() const noexcept { return m_preAutoAsmViewMode; }
+    /** @brief Records the current MasterHorizontalSplitter ratio when both Source and Assembly are visible. */
+    void recordCurrentSplitRatio();
 
     /** @brief Parses a perspective token (including legacy "Code"/"Reverse" aliases). */
     static std::optional<WorkspacePerspective> workspacePerspectiveFromString(QStringView perspective) noexcept;
 
-    /** @brief Serializes a WorkspacePerspective to its canonical name ("Source", "Debug", "Binary", "MPI"). */
+    /** @brief Serializes a WorkspacePerspective to its canonical name ("Source", "Debug", "Binary"). */
     static QString workspacePerspectiveToString(WorkspacePerspective perspective);
 
     /** @brief Switches the workstation layout to a strongly typed WorkspacePerspective. */
@@ -483,6 +516,8 @@ public slots:
     void openProgrammerCalculator();
     /** @brief Opens or raises the floating Programmer's Calculator pre-populated with @p text. */
     void openProgrammerCalculatorWithText(const QString& text);
+    /** @brief Refreshes the bottom-right Vim mode pill and pending count/operator indicator. */
+    void updateVimStatusIndicator();
     /** @brief Opens or raises the DWARF Struct Layout & Cache-Line Inspector dialog. */
     void openStructLayoutInspector(const QString& initialStruct = QString());
     /** @brief Opens or raises the hidden UI Control Showcase inspection dialog. */
@@ -493,6 +528,10 @@ public slots:
     void openSignalsAndCatchpoints();
     /** @brief Opens or raises the Copy-on-Write Process Checkpoints dialog (Ctrl+Alt+K). */
     void openProcessCheckpoints();
+    /** @brief Opens or raises the Execution Control Center dock (`Ctrl+Shift+B`), optionally focusing `(file, line)`. */
+    void openExecutionControlCenter(const QString& filePath = QString(), int lineOneBased = -1);
+    /** @brief Opens the universal Create Event Point dialog (`EventPointEditorDialog`). */
+    void openCreateEventPointDialog(int initialEventType = 0);
     /** @brief Forwards debug session start metadata to all enabled native plugins. */
     void notifySessionStart(int numRanks, const QString& targetPath = QString());
     /** @brief Forwards MPI rank stop metadata to all enabled native plugins. */
@@ -511,6 +550,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -527,6 +567,9 @@ private:
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);
     void setupDocks();
     void setupCallStackDock();
+    void setupBreakpointsDock();
+    void refreshBreakpointsDock();
+    void setupExecutionControlDock();
     void ensureTwoZoneRightDocks(bool forceSplit = false);
     void ensureDockTabBarContextMenus();
     void setupStatusBar();
@@ -541,6 +584,7 @@ private:
     void refreshStatusBarMemoryTelemetry();
     void updateGitBranchStatusBadge(const QString& branchDisplay, bool inGitRepo);
     void syncVcsStatusConfig();
+    void syncVimModeAcrossWorkspace();
     void updateNavigationButtons();
     void hideHoverTooltipPopup();
     QWidget* createProgramOutputTab();
@@ -552,6 +596,8 @@ private:
     void initializeDeclarativePluginSurfaces(gridlock::core::plugins::PluginHostBridge* bridge);
     bool populatePluginCommandSubmenus(QMenu* rootMenu);
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
+    void bindMpiQueueRoutes();
+    void teardownMpiQueueRoutes();
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();
     static QString resolveWorkspacePath(const QString& rawPath);
@@ -567,7 +613,9 @@ private:
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; RegisterView* m_registerView = nullptr;
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;
-    CallStackDockWidget* m_callStackDockWidget = nullptr; MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
+    CallStackDockWidget* m_callStackDockWidget = nullptr; BreakpointsDockWidget* m_breakpointsDockWidget = nullptr;
+    ExecutionControlDock* m_executionControlDock = nullptr;
+    MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
     QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;
     QLineEdit* m_programLaunchCommandEdit = nullptr; QPlainTextEdit* m_programOutputView = nullptr;
@@ -597,6 +645,7 @@ private:
     QString m_customRankSubsetSpec;
     QPushButton* m_navBackBtn = nullptr; QPushButton* m_navForwardBtn = nullptr;
     QLineEdit* m_seekBar = nullptr; QWidget* m_addressNavBar = nullptr; QLabel* m_statusTelemetryLabel = nullptr;
+    QLabel* m_statusVimPendingLabel = nullptr; QLabel* m_statusVimModeLabel = nullptr;
     QLabel* m_statusGitBranchLabel = nullptr;
     gridlock::core::utils::WorkspaceGitBranchProbe* m_gitBranchProbe = nullptr;
     QString m_currentSeekOrPc = QStringLiteral("0x00000000"), m_currentTargetState = QStringLiteral("IDLE"), m_preferredMonitorHint;
@@ -609,11 +658,21 @@ private:
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
     quint64 m_memInspectRequestSeq = 0;
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
+    EditorViewMode m_editorViewMode = EditorViewMode::SourceOnly;
+    bool m_initialShowLayoutEnforced = false;
+    std::optional<EditorViewMode> m_preAutoAsmViewMode;
+    double m_savedSplitSourceRatio = 0.50;
+    void applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup);
+    void syncViewModeControls();
+    void handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName);
     QPushButton* m_perspSourceBtn = nullptr; QPushButton* m_perspDebugBtn = nullptr;
-    QPushButton* m_perspBinaryBtn = nullptr; QPushButton* m_perspMpiBtn = nullptr;
+    QPushButton* m_perspBinaryBtn = nullptr;
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
     QPointer<QProcess> m_nonDebugRunProcess;
     QAction* m_buildSplitAct = nullptr; QAction* m_stepOverTbAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_stepOutTbAct = nullptr;
+    QLabel* m_asmStepBadge = nullptr; QAction* m_asmStepBadgeAct = nullptr;
+    gridlock::core::DebugStepModeController m_stepModeController;
+    gridlock::services::editor::InlineRankLensService m_inlineRankLensService;
     QAction* m_pauseTbAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_stopTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
     QAction* m_stepBackTbAct = nullptr; QAction* m_revContinueTbAct = nullptr;
     QAction* m_navBackTbAct = nullptr; QAction* m_navForwardTbAct = nullptr;
@@ -630,6 +689,9 @@ private:
     PlainJaneTooltip* m_plainJaneTooltip = nullptr;
     gridlock::core::HpcBackend* m_hpcBackend = nullptr;
     gridlock::core::DeadlockAnalyzer* m_deadlockAnalyzer = nullptr;
+    gridlock::core::MpiCollectiveAnalyzer* m_collectiveAnalyzer = nullptr;
+    gridlock::core::MpiQueueAnalyzer* m_queueAnalyzer = nullptr;
+    CollectiveAlignmentWidget* m_rackCollectiveWidget = nullptr;
     SpackManager* m_spackManager = nullptr;
     int m_focusedRank = 0;
     std::unordered_map<int, RankState> m_latestStates;

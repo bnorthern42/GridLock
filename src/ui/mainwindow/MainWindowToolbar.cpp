@@ -10,9 +10,12 @@
  */
 
 #include "MainWindow.hpp"
+#include "../EditorTabManager.hpp"
+#include "../views/editor/SourceCodeView.hpp"
 
 #include <algorithm>
 
+#include <QActionGroup>
 #include <QAbstractItemView>
 #include <QAction>
 #include <QCheckBox>
@@ -413,6 +416,12 @@ void MainWindow::setupToolbar() {
 
   m_stepOutAction = makeDbgAct(tr("Step Out"), QStringLiteral("debug.step_out"), tr("Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11), &MainWindow::stepOutWorkflow, false);
   m_stepOutTbAct = wrapIconToolBtn(m_stepOutAction, QStringLiteral("toolbarStepOutBtn"), QStringLiteral("actionToolbarStepOut"));
+  m_asmStepBadge = new QLabel(tr("[ASM STEP]"), toolbar);
+  m_asmStepBadge->setObjectName(QStringLiteral("toolbarAsmStepBadge"));
+  m_asmStepBadge->setStyleSheet(QStringLiteral("QLabel#toolbarAsmStepBadge { font-family: monospace; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 3px; border: 1px solid palette(mid); color: palette(highlight); }"));
+  m_asmStepBadge->setToolTip(tr("Auto-Assembly Step Mode: sourceless frame detected. F11 routes to stepi (-exec-step-instruction) and F10 routes to nexti (-exec-next-instruction)."));
+  m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
+  m_asmStepBadgeAct->setVisible(false);
   m_pauseAction = makeDbgAct(tr("Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow, false);
   m_pauseTbAct = wrapIconToolBtn(m_pauseAction, QStringLiteral("toolbarPauseBtn"), QStringLiteral("actionToolbarPauseRank"));
 
@@ -469,14 +478,16 @@ void MainWindow::setupToolbar() {
   auto makePerspBtn = [&](const QString& label, const QString& obj, const QString& persp, const QString& tip, bool chk) {
     auto* b = new QPushButton(label, toolbar);
     b->setObjectName(obj); b->setCheckable(true); b->setChecked(chk); b->setToolTip(tip);
-    connect(b, &QPushButton::clicked, this, [this, persp]() { setWorkspacePerspective(persp); });
+    connect(b, &QPushButton::clicked, this, [this, persp]() {
+      if (persp == QLatin1String("Source")) setEditorViewMode(EditorViewMode::SourceOnly);
+      else setWorkspacePerspective(persp);
+    });
     auto* wa = new QWidgetAction(this); wa->setDefaultWidget(b); m_perspActs.append(wa);
     return b;
   };
   m_perspSourceBtn = makePerspBtn(QStringLiteral("SOURCE"), QStringLiteral("perspectiveSourceBtn"), QStringLiteral("Source"), tr("Source Perspective (Alt+1) - full-width editor without debug clutter"), true);
   m_perspDebugBtn = makePerspBtn(QStringLiteral("DEBUG"), QStringLiteral("perspectiveDebugBtn"), QStringLiteral("Debug"), tr("Debug Perspective (Alt+2) - source + assembly split, Variables & Call Stack"), false);
   m_perspBinaryBtn = makePerspBtn(QStringLiteral("BINARY"), QStringLiteral("perspectiveBinaryBtn"), QStringLiteral("Binary"), tr("Binary Perspective (Alt+3) - CFG disassembly & Decompiler"), false);
-  m_perspMpiBtn = makePerspBtn(QStringLiteral("MPI"), QStringLiteral("perspectiveMpiBtn"), QStringLiteral("MPI"), tr("MPI Perspective (Alt+8) - topology & collective diagnostics"), false);
 
   auto& cfg = gridlock::core::ConfigManager::instance();
   cfg.registerToolbarLayoutListener(this, [this](const QStringList& layout) { rebuildToolbarFromLayout(layout); });
@@ -537,11 +548,62 @@ void MainWindow::updateDebugToolbarState() {
     if (auto* rcBtn = findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"))) { rcBtn->setVisible(recOn); rcBtn->setEnabled(recOn); rcBtn->setToolTip(tr("Reverse Continue - run backward to previous breakpoint (-exec-continue --reverse)")); }
   }
   refreshToolbarIcons();
+  if (!active) m_stepModeController.reset();
+  syncAssemblyStepModeBadge();
   syncMainToolbarButtonMetrics(findChild<QToolBar*>(QStringLiteral("MainToolbar")));
   if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(m_elfInspector.get(), active);
 }
 
+void MainWindow::refreshInlineRankLenses() {
+  SourceCodeView* sv = getSourceCodeView();
+  if (!sv) return;
+  if (!m_debugSessionActive || !m_inlineRankLensService.isEnabled()) {
+    gridlock::services::editor::InlineRankLensService::clearLenses(sv->bufferEngine());
+    if (sv->viewport()) sv->viewport()->update();
+    return;
+  }
+  const auto it = m_latestStates.find(m_focusedRank);
+  if (it == m_latestStates.end() || it->second.currentLine <= 0) return;
+  const size_t zeroLine = static_cast<size_t>(it->second.currentLine - 1);
+  if (zeroLine >= sv->bufferEngine().line_count()) return;
+
+  const auto vars = gridlock::services::editor::InlineRankLensService::extractLocalIdentifiers(
+      sv->bufferEngine().line_text(zeroLine));
+  std::vector<gridlock::services::editor::RankVarSample> samples;
+  for (const auto& [rankId, st] : m_latestStates) {
+    for (const std::string& varName : vars) {
+      const QString qName = QString::fromStdString(varName);
+      if (st.variableWatches.contains(qName)) {
+        samples.push_back({rankId, varName, st.variableWatches.value(qName).toStdString()});
+      }
+    }
+  }
+  m_inlineRankLensService.applyLensesForStop(sv->bufferEngine(), zeroLine, samples);
+  if (sv->viewport()) sv->viewport()->update();
+}
+
 /** @brief Checks whether the toolbar Run Target button is currently latched in Running state. */
 bool MainWindow::isRunButtonLatched() const { return m_debugSessionActive && m_runAction && m_runAction->property("gl_latched").toBool(); }
+
+void MainWindow::syncAssemblyStepModeBadge() {
+  const bool asmOn = m_debugSessionActive && m_stepModeController.isAssemblyStepMode();
+  if (m_asmStepBadgeAct) m_asmStepBadgeAct->setVisible(asmOn);
+  if (m_asmStepBadge) m_asmStepBadge->setVisible(asmOn);
+  if (asmOn) {
+    if (m_stepIntoAction) {
+      m_stepIntoAction->setToolTip(tr("Step Instruction [ASM STEP] (F11) - sourceless frame (-exec-step-instruction)"));
+    }
+    if (m_stepOverAction) {
+      m_stepOverAction->setToolTip(tr("Next Instruction [ASM STEP] (F10) - sourceless frame (-exec-next-instruction)"));
+    }
+  } else if (m_debugSessionActive) {
+    if (m_stepIntoAction) {
+      m_stepIntoAction->setToolTip(tr("Step Into (F11) - step into called function (click arrow for stepi / nexti)"));
+    }
+    if (m_stepOverAction) {
+      m_stepOverAction->setToolTip(tr("Step Over (F10) - execute current source line without entering callees"));
+    }
+  }
+}
 
 }  // namespace gridlock::ui

@@ -8,11 +8,14 @@
 #include <functional>
 #include <optional>
 
+#include <QColor>
 #include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
 #include <QWidget>
+
+#include "../../editor/EditorGutter.hpp"
 
 class QContextMenuEvent;
 class QEvent;
@@ -98,14 +101,29 @@ struct SourcePluginLineAnnotation {
     QString colorToken;
 };
 
+/**
+ * @brief Native viewport highlight/underline span rendered over `EditorViewport` (zero `QTextDocument`).
+ */
+struct SourceOverlaySpan {
+    int lineOneBased = 1;
+    int startCol = 0;        ///< 0-based UTF-8 byte column within `lineOneBased`.
+    int endCol = 0;          ///< 0-based exclusive UTF-8 byte column within `lineOneBased`.
+    bool fullWidth = false;
+    bool waveUnderline = false;
+    QColor background;
+    QColor underlineColor;
+    QString toolTip;
+};
+
 using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;
 using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int, int)>;
 
 /**
  * @class LineNumberArea
- * @brief Gutter widget displaying line numbers, hover previews, and breakpoint markers adjacent to the editor.
+ * @brief Gutter widget subclassing `editor::EditorGutter` for line numbers, hover previews,
+ *        breakpoints, fold chevrons, Git diff bars, and MPI rank badges.
  */
-class LineNumberArea : public QWidget {
+class LineNumberArea : public editor::EditorGutter {
     Q_OBJECT
 public:
     explicit LineNumberArea(SourceCodeView* editor);

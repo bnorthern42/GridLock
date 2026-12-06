@@ -76,15 +76,16 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 - `defer_fn(host_ctx, delay_ms, fn, user_data)` - Schedules a one-shot callback on the Qt GUI thread; cancelled automatically on plugin unload.
 
 ### `host->buf` (`include/gridlock/plugin_buf_api.h`)
-- `open_virtual(host_ctx, uri_utf8, title_utf8, readonly, out_buf_id)` / `close_buffer(host_ctx, buf_id)` / `find_buffer(...)` / `get_active_buffer(...)`
-- `get_line_count(host_ctx, buf_id, out_count)` / `get_lines(...)` / `set_lines(...)`
+- `open_virtual(host_ctx, uri_utf8, title_utf8, flags, out_buf_id)` / `close_buffer(host_ctx, buf_id)` / `find_buffer(...)` / `get_active_buffer(...)`
+- `get_line_count(host_ctx, buf_id, out_count)` / `get_lines(...)` / `set_lines(...)` *(backed directly by `BufferEngine` `PieceTable`)*
 - `get_cursor(...)` / `set_cursor(...)` / `get_selection(...)` / `set_selection(...)`
-- `create_namespace(host_ctx, name_utf8, out_ns_id)` / `set_extmark(...)` / `del_extmark(...)` / `clear_namespace(...)`
+- `create_namespace(host_ctx, name_utf8, out_ns_id)` / `set_extmark(...)` / `del_extmark(...)` / `clear_namespace(...)` / `set_extmark_virt_lines(host_ctx, buf_id, ns_id, extmark_id, lines, line_count)` / `get_extmark_virt_lines(...)` *(backed directly by `AnchorStore`, using pure-C99 `gridlock_virt_chunk_t` and `gridlock_virt_line_t` for multi-line virtual code blocks rendered below an anchor line without mutating `PieceTable`)*
 
 ### `host->keymap` (`include/gridlock/plugin_keymap_api.h`)
 - `register_command(host_ctx, desc)` / `unregister_command(host_ctx, command_id_utf8)` / `invoke_command(host_ctx, command_id_utf8, args_utf8)`
 - `set_keymap(host_ctx, desc)` / `del_keymap(host_ctx, mode, buffer_id, lhs_utf8)` / `set_leader_key(host_ctx, leader_utf8)`
 - `get_editor_mode(host_ctx, out_mode)` / `set_editor_mode(host_ctx, mode)` (`GRIDLOCK_KEYMAP_MODE_GLOBAL=0`, `NORMAL=1`, `INSERT=2`, `VISUAL=3`, `DEBUG=4`).
+- `get_vim_mode(host_ctx, out_enabled)` / `set_vim_mode(host_ctx, enabled)` - Queries or updates `editor.vim_mode` (`gl.editor.vim_mode`) on the GUI thread.
 
 ### `host->autocmd` (`include/gridlock/plugin_autocmd_api.h`)
 - `subscribe(host_ctx, desc, out_handle)` / `unsubscribe(host_ctx, handle)` / `clear_group(host_ctx, group_utf8)`
@@ -95,7 +96,7 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 - `send_mi_async(host_ctx, rank, mi_cmd_utf8, reply_cb, user_data)` - Tokenized async GDB/MI command; delivers token-stripped `^done,...` / `^error,...` payload on the GUI thread.
 - `register_type_visualizer(host_ctx, desc)` / `unregister_type_visualizer(host_ctx, id_utf8)`
 - `set_rank_badge(host_ctx, desc)` / `clear_rank_badge(host_ctx, rank)`
-- `eval_expr(...)`, `read_memory(...)`, `write_memory(...)`, `set_breakpoint(...)`, `remove_breakpoint(...)`, `query_type_info(...)`, `resolve_contiguous_range(...)`, `register_variable_action(...)`.
+- `eval_expr(...)`, `read_memory(...)`, `write_memory(...)`, `set_breakpoint(...)`, `remove_breakpoint(...)`, `query_type_info(...)`, `resolve_contiguous_range(...)`, `register_variable_action(...)`, `query_mpi_collectives(...)`, `query_mpi_queues(...)`.
 
 ### `host->ui` (`include/gridlock/plugin_ui_api.h`)
 - `create_panel(host_ctx, desc, out_panel_id)` / `close_panel(host_ctx, panel_id)` / `update_panel_rows(...)`

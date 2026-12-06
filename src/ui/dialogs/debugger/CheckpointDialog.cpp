@@ -63,13 +63,22 @@ CheckpointSafetyReport inspectProcessCheckpointSafety(qint64 pid, const QString&
   CheckpointSafetyReport report;
   report.pid = pid;
   if (pid <= 0) {
-    report.level = SafetyLevel::Safe;
-    report.badgeText = QStringLiteral("SAFE");
-    report.summary = QStringLiteral("No live rank PID attached; safety scan runs automatically once a rank pauses.");
+    report.level = SafetyLevel::NotEvaluated;
+    report.badgeText = QStringLiteral("Not Evaluated");
+    report.summary = QStringLiteral(
+        "No live rank PID attached; Per-Rank Process Checkpoint safety scan has not been evaluated yet.");
     return report;
   }
 
   const QString pidDir = QDir(procRoot).filePath(QString::number(pid));
+  if (!QDir(pidDir).exists()) {
+    report.level = SafetyLevel::NotEvaluated;
+    report.badgeText = QStringLiteral("Not Evaluated");
+    report.summary = QStringLiteral(
+        "Process directory %1 is unavailable; Per-Rank Process Checkpoint safety scan could not be evaluated.")
+                         .arg(pidDir);
+    return report;
+  }
   const QString fdDirPath = QDir(pidDir).filePath(QStringLiteral("fd"));
   const QString fdInfoDirPath = QDir(pidDir).filePath(QStringLiteral("fdinfo"));
   const QString mapsPath = QDir(pidDir).filePath(QStringLiteral("maps"));
@@ -346,12 +355,16 @@ void CheckpointDialog::applySafetyReportToBanner(const CheckpointSafetyReport& r
 
   const auto pal = core::ThemeManager::activePalette();
   QString borderCol = pal.successHex;
-  if (report.level == SafetyLevel::Warning) {
+  if (report.level == SafetyLevel::NotEvaluated) {
+    borderCol = pal.mutedTextHex;
+  } else if (report.level == SafetyLevel::Warning) {
     borderCol = pal.warningHex;
   } else if (report.level == SafetyLevel::BlockedOrUnsafe) {
     borderCol = pal.errorHex;
   }
-  const QString badgeBg = QColor(borderCol).darker(pal.isDark ? 135 : 105).name();
+  const QString badgeBg = (report.level == SafetyLevel::NotEvaluated)
+                              ? pal.surfaceHex
+                              : QColor(borderCol).darker(pal.isDark ? 135 : 105).name();
   m_safetyBadgeLabel->setStyleSheet(QStringLiteral(
       "background-color: %1; color: %2; font-weight: 700; padding: 3px 8px; border-radius: 4px;")
           .arg(badgeBg, pal.contrastTextFor(badgeBg)));
@@ -359,7 +372,9 @@ void CheckpointDialog::applySafetyReportToBanner(const CheckpointSafetyReport& r
     m_safetyBanner->setStyleSheet(QStringLiteral(
         "QWidget#checkpointSafetyBanner { border: 1px solid %1; border-radius: 6px; }").arg(borderCol));
   }
-  if (report.details.isEmpty()) {
+  if (report.level == SafetyLevel::NotEvaluated) {
+    m_diagText->setPlainText(report.summary);
+  } else if (report.details.isEmpty()) {
     m_diagText->setPlainText(QStringLiteral("No hazardous /proc/%1/fd or /proc/%1/maps entries detected.").arg(report.pid));
   } else {
     m_diagText->setPlainText(report.details.join(QLatin1Char('\n')));

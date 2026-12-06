@@ -1,0 +1,181 @@
+/**
+ * @file test_editor_viewport.cpp
+ * @brief Offscreen Qt6 unit tests for `TextLayoutCache` and `EditorViewport` (Milestone 2A).
+ */
+
+#include "core/editor/BufferEngine.hpp"
+#include "ui/editor/EditorViewport.hpp"
+#include "ui/editor/TextLayoutCache.hpp"
+
+#include <QFontDatabase>
+#include <QPixmap>
+#include <QScrollBar>
+#include <QTextCharFormat>
+#include <QtTest/QtTest>
+
+#include <string>
+
+namespace {
+
+using gridlock::core::editor::BufferChangeEvent;
+using gridlock::core::editor::BufferEngine;
+using gridlock::core::editor::SelectionRange;
+using gridlock::core::editor::TextPoint;
+using gridlock::ui::editor::EditorViewport;
+using gridlock::ui::editor::TextLayoutCache;
+
+class EditorViewportTests : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testLayoutCacheSelectiveInvalidationAndFormats() {
+    BufferEngine engine("line_zero\nline_one\nline_two\nline_three");
+    TextLayoutCache cache(&engine);
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPointSize(11);
+    cache.set_font(font);
+
+    const auto listener_id = engine.add_change_listener(
+        [&](const BufferChangeEvent& ev) { cache.invalidate_for_change(ev); });
+
+    const auto l0_before = cache.layout_for_line(0);
+    const auto l1_before = cache.layout_for_line(1);
+    const auto l2_before = cache.layout_for_line(2);
+    const auto l3_before = cache.layout_for_line(3);
+    QVERIFY(l0_before != nullptr);
+    QVERIFY(l1_before != nullptr);
+    QVERIFY(l2_before != nullptr);
+    QVERIFY(l3_before != nullptr);
+    QCOMPARE(cache.cached_line_count(), size_t{4});
+
+    // Single-line edit on line 1: only line 1 is invalidated; lines 0, 2, 3 keep identical layouts!
+    engine.set_cursor_point(TextPoint{1, 8});
+    engine.insert_text("_edited");
+    QVERIFY(cache.is_line_cached(0));
+    QVERIFY(!cache.is_line_cached(1));
+    QVERIFY(cache.is_line_cached(2));
+    QVERIFY(cache.is_line_cached(3));
+    QCOMPARE(cache.layout_for_line(0).get(), l0_before.get());
+    QCOMPARE(cache.layout_for_line(2).get(), l2_before.get());
+    QCOMPARE(cache.layout_for_line(3).get(), l3_before.get());
+
+    const auto l1_rebuilt = cache.layout_for_line(1);
+    QVERIFY(l1_rebuilt != nullptr);
+    QCOMPARE(l1_rebuilt->text(), QStringLiteral("line_one_edited"));
+
+    // Multi-line edit on line 1 (inserting 2 newlines): line 0 stays at 0, lines 2..3 shift to 4..5
+    // without reallocating their existing QTextLayout instances!
+    engine.set_cursor_point(TextPoint{1, 4});
+    engine.insert_text("\nmid_a\nmid_b");
+    QCOMPARE(engine.line_count(), size_t{6});
+    QVERIFY(cache.is_line_cached(0));
+    QVERIFY(!cache.is_line_cached(1));
+    QVERIFY(!cache.is_line_cached(2));
+    QVERIFY(!cache.is_line_cached(3));
+    QVERIFY(cache.is_line_cached(4));
+    QVERIFY(cache.is_line_cached(5));
+    QCOMPARE(cache.layout_for_line(0).get(), l0_before.get());
+    QCOMPARE(cache.layout_for_line(4).get(), l2_before.get());
+    QCOMPARE(cache.layout_for_line(5).get(), l3_before.get());
+
+    // Attaching syntax/diagnostic FormatRange spans to line 0 does not reallocate line 4 or 5.
+    QTextCharFormat kw_fmt;
+    kw_fmt.setForeground(QColor(0xE0, 0x6C, 0x75));
+    QList<QTextLayout::FormatRange> spans;
+    spans.push_back(QTextLayout::FormatRange{0, 4, kw_fmt});
+    cache.set_line_formats(0, spans);
+    QCOMPARE(cache.line_formats(0).size(), 1);
+    QCOMPARE(cache.layout_for_line(4).get(), l2_before.get());
+    QCOMPARE(cache.layout_for_line(5).get(), l3_before.get());
+
+    QVERIFY(engine.remove_change_listener(listener_id));
+  }
+
+  void testLayoutCacheTabsAndUtf8BytePixelRoundTrip() {
+    // Mix ASCII, '\t', 2-byte 'é', 3-byte '€', and 4-byte surrogate-pair '🚀'.
+    BufferEngine engine("a\té€🚀z\nplain_second_line");
+    TextLayoutCache cache(&engine);
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPointSize(12);
+    cache.set_font(font);
+    cache.set_tab_width(4);
+
+    // Valid UTF-8 codepoint boundary offsets on line 0 ("a\té€🚀z", 12 bytes):
+    // 0:'a', 1:'\t', 2:"é"(2B), 4:"€"(3B), 7:"🚀"(4B), 11:'z', 12:EOL
+    const size_t boundaries[] = {0, 1, 2, 4, 7, 11, 12};
+    qreal prev_x = -1.0;
+    for (size_t byte_col : boundaries) {
+      const qreal x = cache.utf8_byte_to_x(0, byte_col);
+      QVERIFY2(x > prev_x, "Horizontal x coordinate must strictly increase across codepoints/tabs");
+      prev_x = x;
+      const size_t roundtrip = cache.x_to_utf8_byte(0, x + 0.25);
+      QCOMPARE(roundtrip, byte_col);
+    }
+
+    // Tab at index 1 must advance strictly more than one single space advance.
+    const qreal tab_span = cache.utf8_byte_to_x(0, 2) - cache.utf8_byte_to_x(0, 1);
+    QVERIFY(tab_span > cache.space_advance() * 1.5);
+  }
+
+  void testViewport10kLinePixelScrollGrabAndHitTest() {
+    std::string big_doc;
+    big_doc.reserve(10000 * 28);
+    for (int i = 0; i < 10000; ++i) {
+      big_doc += "int rank_val_";
+      big_doc += std::to_string(i);
+      big_doc += " = 42;\n";
+    }
+    BufferEngine engine(big_doc);
+    EditorViewport viewport(&engine);
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPointSize(11);
+    viewport.set_editor_font(font);
+    viewport.resize(640, 360);
+    viewport.show();
+    QVERIFY(!viewport.is_caret_blink_active());  // Disabled cleanly under offscreen platform
+
+    const int max_vscroll = viewport.verticalScrollBar()->maximum();
+    const qreal line_h = viewport.layout_cache().line_height();
+    QVERIFY(line_h >= 8.0);
+    // Pixel-granular scroll range: ~10,001 * line_h - viewport_h (strictly >> 10,000 integer steps!)
+    QVERIFY2(max_vscroll > 50000, "Vertical scrollbar must use pixel units, not integer line steps");
+
+    // Set multi-cursor selection + secondary caret and verify offscreen grab() renders cleanly
+    // while shaping only visible lines (not all 10,000 lines!).
+    const size_t line2_start = engine.line_range(2).start_byte;
+    const size_t line4_end = engine.line_range(4).content_end_byte;
+    engine.set_selections({SelectionRange{line2_start + 4, line4_end}, SelectionRange::caret(0)}, 0);
+
+    const QPixmap frame = viewport.grab();
+    QVERIFY(!frame.isNull());
+    QCOMPARE(frame.size(), viewport.size());
+    QVERIFY2(viewport.layout_cache().cached_line_count() < 150,
+             "Viewport paintEvent must only shape visible lines, not all 10,000 lines");
+
+    // Sub-line pixel scroll (7 pixels) shifts cursor rect smoothly by exact 7 pixels!
+    const QRect rect_at_0 = viewport.byte_to_cursor_rect(line2_start + 6);
+    viewport.verticalScrollBar()->setValue(7);
+    const QRect rect_at_7 = viewport.byte_to_cursor_rect(line2_start + 6);
+    QCOMPARE(rect_at_0.top() - rect_at_7.top(), 7);
+
+    // point_to_byte hit-testing round-trips accurately on visible text!
+    const size_t target_byte = engine.point_to_offset(TextPoint{5, 10});
+    const QRect target_rect = viewport.byte_to_cursor_rect(target_byte);
+    const size_t hit_byte =
+        viewport.point_to_byte(QPoint(target_rect.left() + 1, target_rect.center().y()));
+    QCOMPARE(hit_byte, target_byte);
+
+    // ensure_primary_caret_visible scrolls down to line 8,500 on demand.
+    engine.set_cursor_point(TextPoint{8500, 4});
+    viewport.ensure_primary_caret_visible();
+    QVERIFY(viewport.first_visible_line() <= 8500);
+    QVERIFY(viewport.last_visible_line() >= 8500);
+    const QPixmap scrolled_frame = viewport.grab();
+    QVERIFY(!scrolled_frame.isNull());
+  }
+};
+
+}  // namespace
+
+QTEST_MAIN(EditorViewportTests)
+#include "test_editor_viewport.moc"

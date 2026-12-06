@@ -127,7 +127,9 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 
 ## Debugging Workflows (How-To Guides)
 
-- [User Manual: UI and Debugging](User-Manual-UI-and-Debugging): Perspectives (`Alt+1..4`), Search Everywhere, execution controls, breakpoints, signals/catchpoints (`Ctrl+Alt+S`), checkpoints (`Ctrl+Alt+K`), and GDB console ergonomics.
+- [User Manual: UI and Debugging](User-Manual-UI-and-Debugging): Perspectives (`Alt+1..3`, `Alt+8`), native `PieceTable` + Tree-sitter editor, Search Everywhere, execution controls, symbolic/logpoint breakpoints, signals/catchpoints (`Ctrl+Alt+S`), and checkpoints (`Ctrl+Alt+K`).
+- [View Modes and Central Workspace Layout](View-Modes-and-Layout): Reference matrix for `SOURCE`, `SPLIT`, `CFG / ASM`, `DECOMPILER`, and `BINARY` modes, splitter ratio persistence, and automatic sourceless frame transitions.
+- [Build Diagnostics and Find in Files](Build-and-Find-in-Files): Unified bottom `Build` diagnostics splitter (`Ctrl+B`) and atomic workspace `Find in Files` (`Ctrl+Shift+F` / `Ctrl+Shift+H`).
 - [Server Rack View](Server-Rack-View): Triaging stalled multi-rank runs, filtering large rank counts, navigating active rank cards, and per-rank context actions.
 - [MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis): Diagnosing MPI deadlocks and collective mismatches, isolating stragglers with the STAT-style Merged Parallel Stack Tree, comparing divergent values across ranks, and managing OpenMP threads.
 - [OpenMP Logical Region, Task & Barrier Inspector (OMPD)](OpenMP-OMPD-Inspector): Inspecting logical `Parallel Region -> Team -> OMP Thread` hierarchies via `libompd.so` (or GDB/LLDB fallback), tracing `omp task` creation backtraces, and collapsing runtime frames (`Hide OMP`).
@@ -138,6 +140,7 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 ## Customization & Reference
 
 - [Configuration and Customization](Configuration-and-Customization): Switching across 19 curated dark and light themes, customizing the main toolbar, rebinding shortcuts, and managing `config.toml` / `.gridlock/settings.toml`.
+- [Vim Modal Editing](Vim-Modal-Editing): Opt-in `editor.vim_mode` (`gl.editor.vim_mode`), counted UTF-8 motions, composable operators, registers, AST-aware text objects (`if/af`, `ic/ac`, `il/al`), `.` dot-repeat, `q`/`@` macros, `Ctrl+V` Visual Block, and `:` Ex commands.
 - [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference): Scannable lookup tables for stepping, Search Everywhere, floating tools, breakpoints, GDB console, and CFG navigation.
 - [GDB Reference & Cheat Sheet](GDB-Reference): Concise GDB command reference mapped to GridLock's UI and console workflows alongside official GNU GDB documentation.
 - [Screenshot Gallery](Gallery): Visual tour of GridLock's Debug/Binary/MPI perspectives, themes, 2D CFG + Decompiler, Array Plotter, Pointer Graph, and Memory Profiler.
@@ -149,9 +152,9 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Plugin API v2.0 Hub](Plugin-API-Hub): Quick-decision matrix (Lua/LuaJIT vs. C99 vs. C++23), lifecycle diagram, `--verify-plugin` CI gate, and live Plugin Playground.
 - [C99 ABI v2.0 Reference](Plugin-C99-ABI): Zero-core-linkage C99 vtable (`0x00020000u`), 8 modular sub-tables, `plugin.map` symbol hiding, and thread-safety guarantees.
 - [C++23 Plugin Guide](Plugin-CPP23-API): `extern "C"` / `noexcept` exception firewalls, `std::expected` / RAII helpers, `domain_mesh_probe` walkthrough, and Meson/CMake recipes.
-- [Lua / LuaJIT `gl.*` API](Plugin-Lua-API): `init.lua` & offline LuaRocks, watchdog/sandbox model, async GDB/MI inspection, and retained-mode 2D canvases & heatmaps.
-- [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` ownership, `RTLD_GLOBAL`, `PluginVerifier`, and `PluginInstaller`.
-- [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, modular C++23 layout, CLI reference, Graphify AST graph, and all 40 Meson test suites.
+- [Lua / LuaJIT `gl.*` API](Lua-API): `init.lua` & offline LuaRocks, watchdog/sandbox model, `gl.dbg.eval` & `gl.dbg.add_breakpoint` tracepoints, async GDB/MI inspection, and retained-mode 2D canvases & heatmaps.
+- [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` ownership, direct `BufferEngine` + `AnchorStore` binding, `RTLD_GLOBAL`, `PluginVerifier`, and `PluginInstaller`.
+- [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, native `PieceTable` + Tree-sitter editor layout, CLI reference, Graphify AST graph, and all 63 Meson test suites.
 EOF
 
 cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
@@ -167,6 +170,8 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 
 **Debugging Workflows**
 - [UI & Debugging Manual](User-Manual-UI-and-Debugging)
+- [View Modes & Layout](View-Modes-and-Layout)
+- [Build & Find in Files](Build-and-Find-in-Files)
 - [Server Rack View](Server-Rack-View)
 - [MPI Diagnostics & HPC](MPI-Diagnostics-and-HPC-Analysis)
 - [OpenMP OMPD Inspector](OpenMP-OMPD-Inspector)
@@ -176,6 +181,7 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 
 **Customization & Reference**
 - [Configuration & Themes](Configuration-and-Customization)
+- [Vim Modal Editing](Vim-Modal-Editing)
 - [Keyboard Shortcuts](Keyboard-Shortcuts-and-Reference)
 - [GDB Reference & Cheat Sheet](GDB-Reference)
 - [Screenshot Gallery](Gallery)
@@ -186,7 +192,7 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [Plugin API v2.0 Hub](Plugin-API-Hub)
 - [C99 ABI v2.0 Reference](Plugin-C99-ABI)
 - [C++23 Plugin Guide](Plugin-CPP23-API)
-- [Lua / LuaJIT gl.* API](Plugin-Lua-API)
+- [Lua / LuaJIT gl.* API](Lua-API)
 - [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle)
 - [Developer Architecture](Developer-Architecture-and-Testing)
 EOF

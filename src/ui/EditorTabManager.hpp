@@ -299,6 +299,9 @@ signals:
     /// Emitted with explicit rank filter metadata whenever a tab breakpoint changes.
     void rankBreakpointChanged(const QString& file, int line, bool isSet, int rankFilter, const QString& condition);
 
+    /// Emitted when a gutter popup or menu requests opening Execution Control Center for `(file, line)`.
+    void openExecutionControlRequested(const QString& file, int line);
+
     /// Emitted when the user hovers over an identifier token in either editor pane.
     void hoverVariableRequested(const QString& varName, const QPoint& globalPos);
 
@@ -377,6 +380,7 @@ private:
                                      bool readOnly,
                                      bool focusTab);
     void onSourceViewCreatedForPlugins(SourceCodeView* view);
+    void closeViewTab(SourceCodeView* view, bool forceDiscard);
 
     QMap<QString, SourceCodeView*> m_openFiles;
     QMap<QString, QPointer<QWidget>> m_openPreviewTabs;

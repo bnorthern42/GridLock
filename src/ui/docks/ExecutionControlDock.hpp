@@ -1,0 +1,257 @@
+/**
+ * @file ExecutionControlDock.hpp
+ * @brief Unified Execution Control Center dock widget (`ExecutionControlDock`) providing
+ *        categorized event-point management, live filtering, 5-tab property editing,
+ *        runtime policy views, execution state history, and preset configuration.
+ */
+
+#pragma once
+
+#include "../../core/execution_control/ActionPipeline.hpp"
+#include "../../core/execution_control/BackendCapabilities.hpp"
+#include "../../core/execution_control/CheckpointManager.hpp"
+#include "../../core/execution_control/EventPointRegistry.hpp"
+#include "../../core/execution_control/TimepointTracker.hpp"
+#include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../widgets/debugger/ActionPipelineEditorWidget.hpp"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDockWidget>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QHash>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMap>
+#include <QPointer>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QWidget>
+
+namespace gridlock::ui {
+
+/**
+ * @class ExecutionControlDock
+ * @brief Dockable Execution Control Center unifying Breakpoints, Watchpoints, Catchpoints,
+ *        Tracepoints, MPI Events, Dependencies, Signal Disposition, Execution Scope,
+ *        Checkpoints, Snapshots, Hit History, Groups & Presets, and Defaults.
+ */
+class ExecutionControlDock : public QDockWidget {
+  Q_OBJECT
+
+ public:
+  enum class SidebarCategory {
+    Breakpoints = 0,
+    Watchpoints,
+    Catchpoints,
+    Tracepoints,
+    Timepoints,
+    MpiEvents,
+    Dependencies,
+    SignalDisposition,
+    ExecutionScope,
+    Checkpoints,
+    Snapshots,
+    HitHistory,
+    GroupsAndPresets,
+    Defaults,
+  };
+
+  explicit ExecutionControlDock(
+      core::execution::EventPointRegistry* registry = nullptr,
+      core::execution::HitHistoryStore* historyStore = nullptr,
+      QWidget* parent = nullptr);
+  ~ExecutionControlDock() override = default;
+
+  /** @brief Selects a left-sidebar navigation item and updates the main pane. */
+  void selectCategory(SidebarCategory category);
+  [[nodiscard]] SidebarCategory activeCategory() const noexcept { return m_activeCategory; }
+  [[nodiscard]] static QString categoryTitle(SidebarCategory category);
+
+  /** @brief Returns the live numeric badge count displayed next to an `EVENT POINTS` sidebar item. */
+  [[nodiscard]] int categoryBadgeCount(SidebarCategory category) const;
+
+  /** @brief Sets the live search filter (`Filter by location, type, rank...`) and refreshes rows. */
+  void setFilterText(const QString& text);
+  [[nodiscard]] QString filterText() const;
+
+  /** @brief Focuses a specific event point ID, switching to its matching category and selecting its row. */
+  bool focusEventPoint(uint64_t eventPointId);
+
+  /** @brief Focuses the event point matching `(filePath, lineOneBased)` if registered. */
+  bool focusSourceLocation(const QString& filePath, int lineOneBased);
+
+  /** @brief Updates the footer backend badge (`GDB/MI3` / `LLDB`) and active MPI rank count. */
+  void setBackendAndRankSummary(core::execution::DebuggerBackendKind backend, int activeRanks);
+
+  /** @brief Binds the live backend coordinator for Signal Disposition, Execution Scope, and Checkpoints pages. */
+  void setCoordinator(IBackendCoordinator* coordinator);
+
+  /** @brief Binds the per-rank `CheckpointManager` displayed on the Checkpoints page. */
+  void setCheckpointManager(core::execution::CheckpointManager* manager);
+
+  /** @brief Binds the `TimepointTracker` displayed in the Timing Metrics tab (defaults to singleton). */
+  void setTimepointTracker(core::execution::TimepointTracker* tracker);
+
+  /** @brief Rebuilds badges, table rows, detail tabs, and footer counts from `EventPointRegistry`. */
+  void refreshFromRegistry();
+
+  // --- Introspection Accessors (Used by UI Tests & MainWindow Cohesion) ---
+  [[nodiscard]] uint64_t selectedEventPointId() const noexcept { return m_selectedEventPointId; }
+  [[nodiscard]] QLineEdit* filterEdit() const { ensureUiBuilt(); return m_filterEdit; }
+  [[nodiscard]] QPushButton* newEventPointButton() const { ensureUiBuilt(); return m_newEventPointBtn; }
+  [[nodiscard]] QTableWidget* eventPointsTable() const { ensureUiBuilt(); return m_table; }
+  [[nodiscard]] QTabWidget* detailTabs() const { ensureUiBuilt(); return m_detailTabs; }
+  [[nodiscard]] ActionPipelineEditorWidget* actionPipelineEditor() const {
+    ensureUiBuilt();
+    return m_actionPipelineEditor;
+  }
+  [[nodiscard]] QStackedWidget* contentStack() const { ensureUiBuilt(); return m_contentStack; }
+  [[nodiscard]] QTableWidget* signalDispositionTable() const { ensureUiBuilt(); return m_signalTable; }
+  [[nodiscard]] QComboBox* schedulerLockingCombo() const { ensureUiBuilt(); return m_schedulerLockCombo; }
+  [[nodiscard]] QTableWidget* checkpointsTable() const { ensureUiBuilt(); return m_checkpointsTable; }
+  [[nodiscard]] QTableWidget* hitHistoryTable() const { ensureUiBuilt(); return m_hitHistoryTable; }
+  [[nodiscard]] QTableWidget* timingMetricsTable() const { ensureUiBuilt(); return m_timingMetricsTable; }
+  [[nodiscard]] QLabel* timingSummaryLabel() const { ensureUiBuilt(); return m_timingSummaryLabel; }
+  [[nodiscard]] QPushButton* resetTimingStatsButton() const {
+    ensureUiBuilt();
+    return m_resetTimingStatsBtn;
+  }
+  [[nodiscard]] QString checkpointSafetyBadgeText() const;
+  [[nodiscard]] QString checkpointScopeTitleText() const;
+  [[nodiscard]] QString activePageHeading() const;
+  [[nodiscard]] QString detailTargetText() const;
+  [[nodiscard]] QString detailDisplayCode() const;
+  [[nodiscard]] QString detailConditionText() const;
+  [[nodiscard]] QStringList configuredActionLabels() const;
+  [[nodiscard]] QString footerBackendText() const;
+  [[nodiscard]] QString footerSummaryText() const;
+
+ public slots:
+  void reloadStyle();
+
+ protected:
+  void showEvent(QShowEvent* event) override;
+
+ signals:
+  void newEventPointRequested(gridlock::core::execution::EventPointType preferredType);
+  void navigateToSourceRequested(const QString& filePath, int lineOneBased);
+  void openSignalsDialogRequested();
+  void openCheckpointsDialogRequested();
+  void executionScopePolicyChanged(bool allRanks);
+  void schedulerLockingModeChanged(const QString& mode);
+
+ private:
+  struct NavRowWidgets {
+    QPushButton* button = nullptr;
+    QLabel* badge = nullptr;
+  };
+
+  void ensureUiBuilt() const;
+  void buildUi();
+  QWidget* buildSidebar(QWidget* parent);
+  QWidget* buildEventPointsPage(QWidget* parent);
+  void buildDetailCard(QVBoxLayout* parentLayout);
+  void buildSecondaryPages();
+
+  void updateBadgeCounts();
+  void rebuildEventPointsTable();
+  void populateDetailCard(const core::execution::EventPointSpec* spec);
+  void refreshTimingMetricsTab(uint64_t eventPointId);
+  void rebuildActionPills(const QVector<core::execution::EventAction>& actions);
+  void commitDetailEditsToRegistry();
+  void refreshSecondaryPages();
+  void updateFooterLabels();
+
+  [[nodiscard]] bool matchesActiveCategory(const core::execution::EventPointSpec& spec) const;
+  [[nodiscard]] bool matchesSearchQuery(const core::execution::EventPointSpec& spec,
+                                        const QString& query) const;
+  [[nodiscard]] static bool isEventPointsCategory(SidebarCategory category) noexcept;
+
+  core::execution::EventPointRegistry* m_registry = nullptr;
+  core::execution::HitHistoryStore* m_historyStore = nullptr;
+  core::execution::CheckpointManager* m_checkpointManager = nullptr;
+  core::execution::TimepointTracker* m_timepointTracker = nullptr;
+  QMetaObject::Connection m_timepointConn;
+  QPointer<IBackendCoordinator> m_coordinator;
+  SidebarCategory m_activeCategory = SidebarCategory::Breakpoints;
+  uint64_t m_selectedEventPointId = 0;
+  core::execution::DebuggerBackendKind m_backendKind = core::execution::DebuggerBackendKind::GdbMi3;
+  int m_activeRankCount = 0;
+  bool m_uiBuilt = false;
+  bool m_updatingTable = false;
+  bool m_updatingDetailUi = false;
+
+  QHash<int, NavRowWidgets> m_navRows;
+  QMap<int, int> m_badgeCounts;
+  QStackedWidget* m_contentStack = nullptr;
+  QHash<int, QWidget*> m_secondaryPages;
+
+  // Event Points main page widgets
+  QWidget* m_eventPointsPage = nullptr;
+  QLabel* m_pageTitleLabel = nullptr;
+  QPushButton* m_newEventPointBtn = nullptr;
+  QLineEdit* m_filterEdit = nullptr;
+  QTableWidget* m_table = nullptr;
+
+  // Bottom context-sensitive properties card
+  QFrame* m_detailCard = nullptr;
+  QLabel* m_detailTypeGlyph = nullptr;
+  QLabel* m_detailTargetLabel = nullptr;
+  QCheckBox* m_detailEnabledCheck = nullptr;
+  QLabel* m_detailCodeLabel = nullptr;
+  QTabWidget* m_detailTabs = nullptr;
+
+  // Tab 0: General
+  QLineEdit* m_generalConditionEdit = nullptr;
+  QComboBox* m_hitPolicyCombo = nullptr;
+  QComboBox* m_suspendScopeCombo = nullptr;
+  QWidget* m_actionPillsHost = nullptr;
+  QHBoxLayout* m_actionPillsLayout = nullptr;
+  QStringList m_currentActionPills;
+
+  // Tab 1: Conditions
+  QLineEdit* m_conditionsTabEdit = nullptr;
+  QSpinBox* m_hitThresholdSpin = nullptr;
+  QLineEdit* m_groupNameEdit = nullptr;
+
+  // Tab 2: Scope
+  QComboBox* m_scopeKindCombo = nullptr;
+  QLineEdit* m_scopeSpecEdit = nullptr;
+
+  // Tab 3: Actions (shared ActionPipelineEditorWidget)
+  ActionPipelineEditorWidget* m_actionPipelineEditor = nullptr;
+
+  // Tab 4: Dependencies
+  QComboBox* m_dependsOnCombo = nullptr;
+  QLabel* m_dependentsSummaryLabel = nullptr;
+
+  // Tab 5: Timing Metrics (for EventPointType::Timepoint)
+  QWidget* m_timingMetricsTab = nullptr;
+  QLabel* m_timingSummaryLabel = nullptr;
+  QTableWidget* m_timingMetricsTable = nullptr;
+  QPushButton* m_resetTimingStatsBtn = nullptr;
+
+  // Secondary page dynamic tables/labels
+  QTableWidget* m_signalTable = nullptr;
+  QComboBox* m_schedulerLockCombo = nullptr;
+  QLabel* m_checkpointScopeLabel = nullptr;
+  QLabel* m_checkpointSafetyBadge = nullptr;
+  QLabel* m_checkpointSafetySummary = nullptr;
+  QSpinBox* m_checkpointRetentionSpin = nullptr;
+  QTableWidget* m_checkpointsTable = nullptr;
+  QTableWidget* m_hitHistoryTable = nullptr;
+  QTableWidget* m_snapshotsTable = nullptr;
+  QLabel* m_groupsSummaryLabel = nullptr;
+
+  // Footer
+  QFrame* m_footerFrame = nullptr;
+  QLabel* m_backendLabel = nullptr;
+  QLabel* m_summaryStatsLabel = nullptr;
+};
+
+}  // namespace gridlock::ui

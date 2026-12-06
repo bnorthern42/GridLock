@@ -11,7 +11,7 @@ When debugging hybrid MPI + OpenMP scientific applications, raw OS thread IDs (`
 **Why use it:** Map OS threads cleanly onto logical OpenMP team workers and spot which thread is stuck at an implicit barrier, explicit barrier, reduction, or taskwait.
 
 1. Launch or attach to a hybrid OpenMP target compiled with debug symbols (`-g -O0 -fopenmp` for GCC/GFortran or `-g -O0 -qopenmp` for Intel `ifx`/`icpx`) and pause execution inside a parallel region (`F6` or a breakpoint).
-2. Click the **MPI** icon on the bottom tool rail (`Alt+4`) -> **MPI Diagnostics**, then click **`OPENMP INSPECTOR`** in the header bar (or open Search Everywhere with `Ctrl+Shift+P` and choose **`OpenMP Logical Region & Barrier Inspector`**).
+2. Click the **MPI** icon on the bottom tool rail (`Alt+5`) -> **MPI Diagnostics**, then click **`OPENMP INSPECTOR`** in the header bar (or open Search Everywhere with `Ctrl+Shift+P` and choose **`OpenMP Logical Region & Barrier Inspector`**).
 3. Check the status indicator next to the title:
    * **`OMPD: libompd`** indicates the OpenMP 5.0 OMPD debug shared library (`libompd.so`) loaded dynamically.
    * **`OMPD: GDB Fallback`** indicates GridLock reconstructed the OpenMP hierarchy cleanly from debugger thread and symbol metadata because `libompd.so` is not installed on the host.
@@ -55,4 +55,4 @@ When debugging hybrid MPI + OpenMP scientific applications, raw OS thread IDs (`
 | **Hands-On Walkthrough** | See [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP) |
 
 > [!TIP]
-> **Extending with Custom Plugins:** Build custom thread/task summary panels (`gl.ui.create_panel`) or automated stop hooks (`gl.autocmd.create("RankStopped", ...)`) using the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).
+> **Extending with Custom Plugins:** Build custom thread/task summary panels (`gl.ui.create_panel`) or automated stop hooks (`gl.autocmd.create("RankStopped", ...)`) using the [Lua `gl.*` API Reference](Plugin-Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).

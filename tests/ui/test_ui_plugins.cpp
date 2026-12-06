@@ -344,10 +344,10 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   QCOMPARE(line8Diags.first().code, QStringLiteral("MPI001"));
   QCOMPARE(line8Diags.first().message, QStringLiteral("Unmatched MPI_Isend without MPI_Wait"));
   bool foundWaveOnLine8 = false;
-  for (const auto& sel : lintView->extraSelections()) {
-    if (sel.format.underlineStyle() == QTextCharFormat::WaveUnderline &&
-        sel.cursor.blockNumber() == 7 &&
-        sel.format.toolTip().contains(QStringLiteral("Unmatched MPI_Isend"))) {
+  for (const auto& span : lintView->overlaySpans()) {
+    if (span.waveUnderline &&
+        span.lineOneBased == 8 &&
+        span.toolTip.contains(QStringLiteral("Unmatched MPI_Isend"))) {
       foundWaveOnLine8 = true;
       break;
     }
@@ -634,7 +634,7 @@ void TestMainWindowUI::testVirtualBufferFocusKeymapConsumptionAndGroupedMenus() 
   QCOMPARE(tabMgr->currentSourceCodeView(), vbufView);
 
   // Live set_lines updates visible SourceCodeView immediately without spurious textChanged bounce.
-  QSignalSpy textChangedSpy(vbufView, &QPlainTextEdit::textChanged);
+  QSignalSpy textChangedSpy(vbufView, &gridlock::ui::SourceCodeView::textChanged);
   const char* initialLines[2] = {"row 1", "row 2"};
   QCOMPARE(api.buf->set_lines(api.host_ctx, vbufId, 0, -1, initialLines, 2u), GRIDLOCK_OK);
   QCOMPARE(vbufView->toPlainText(), QStringLiteral("row 1\nrow 2"));

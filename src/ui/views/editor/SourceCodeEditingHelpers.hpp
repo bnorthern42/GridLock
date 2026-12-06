@@ -1,17 +1,12 @@
 /**
  * @file SourceCodeEditingHelpers.hpp
  * @brief Smart Return auto-indentation, delimiter auto-close/skip-over, paired backspace,
- *        and balanced bracket matching helpers for SourceCodeView.
+ *        and balanced bracket matching helpers operating on `BufferEngine`.
  */
 
 #pragma once
 
-#include <QList>
-#include <QPlainTextEdit>
-#include <QTextDocument>
-#include <QTextEdit>
-
-#include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/editor/BufferEngine.hpp"
 
 class QKeyEvent;
 
@@ -19,7 +14,7 @@ namespace gridlock::ui {
 
 /**
  * @struct BracketMatchResult
- * @brief Result of scanning for a matching delimiter adjacent to the editor cursor.
+ * @brief Byte-offset result of scanning for a matching delimiter adjacent to the editor caret.
  */
 struct BracketMatchResult {
   int openPos = -1;
@@ -32,29 +27,27 @@ struct BracketMatchResult {
 
 /**
  * @class SourceCodeEditingHelpers
- * @brief Stateless editing ergonomics helpers for C/C++ and Fortran source buffers.
+ * @brief Stateless editing ergonomics helpers for C/C++ and Fortran `BufferEngine` documents.
  */
 class SourceCodeEditingHelpers {
  public:
   /** @brief Inserts a newline with C/C++ brace or Fortran block auto-indentation and `{|}` expansion. */
-  static bool handleSmartReturn(QPlainTextEdit* editor, bool isFortran, int indentWidth = 4);
+  static bool handleSmartReturn(core::editor::BufferEngine& engine,
+                                bool isFortran,
+                                int indentWidth = 4);
 
-  /** @brief Handles auto-closing `()`, `[]`, `{}`, `""`, `''` and closing-delimiter skip-over. */
-  static bool handleAutoCloseKey(QPlainTextEdit* editor, const QKeyEvent* event, bool isFortran);
+  /** @brief Handles single-caret auto-closing `()`, `[]`, `{}`, `""`, `''` and closing skip-over. */
+  static bool handleAutoCloseKey(core::editor::BufferEngine& engine,
+                                 const QKeyEvent* event,
+                                 bool isFortran);
 
   /** @brief Deletes both characters when pressing Backspace between an empty auto-paired delimiter. */
-  static bool handlePairedBackspace(QPlainTextEdit* editor);
+  static bool handlePairedBackspace(core::editor::BufferEngine& engine);
 
-  /** @brief Finds a matching (or unmatched) delimiter adjacent to @p cursorPos while skipping comments/strings. */
-  static BracketMatchResult findMatchingBracket(const QTextDocument* doc, int cursorPos, bool isFortran);
-
-  /** @brief Builds `ExtraSelection` highlights for matching or unmatched brackets near @p cursorPos. */
-  static QList<QTextEdit::ExtraSelection> bracketSelections(
-      const QTextDocument* doc,
-      int cursorPos,
-      bool isFortran,
-      const core::managers::ThemeManager::ThemePalette& palette,
-      bool* hasUnmatchedOut = nullptr);
+  /** @brief Finds a matching (or unmatched) delimiter adjacent to @p byteOffset while skipping comments/strings. */
+  static BracketMatchResult findMatchingBracket(const core::editor::BufferEngine& engine,
+                                                size_t byteOffset,
+                                                bool isFortran);
 };
 
 }  // namespace gridlock::ui

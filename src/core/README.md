@@ -10,6 +10,8 @@ Non-GUI backend subsystems for debugger protocol coordination, native plugin loa
   - Native ELF64 parser, symbol/string extractor, byte patcher, and `objdump` disassembler (`ElfBinaryInspector.{hpp,cpp}`, `ElfBinaryParser.cpp`).
 - `commands/`:
   - Command-pattern execution actions (`StepCommand`, `ContinueCommand`, `PauseCommand`) decoupling toolbar and shortcut triggers from backend coordinators.
+- `editor/`:
+  - Zero-Qt C++23 headless text buffer engine (`PieceTable`, `SelectionSet`, `EditHistory`, `AnchorStore`, `BufferEngine`) with $O(\log N)$ line/byte indexing, lock-free immutable `Snapshot` views, multi-cursor editing, coalesced undo/redo, and persistent Left/Right gravity byte anchors (see `src/core/editor/README.md`).
 - `hpc/`:
   - Multi-rank debugger coordinators (`IBackendCoordinator`, `GdbRankCoordinator`, `DapCoordinator`), Linux `process_vm_readv` memory readers/differs, MPI deadlock analysis, and `/proc` process scanning.
 - `lsp/`:

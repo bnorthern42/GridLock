@@ -343,17 +343,11 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     bool anchoredToEditor = false;
     if (spec.anchorBufferId != 0u && m_editorTabManager) {
       if (SourceCodeView* view = m_editorTabManager->viewForBufferId(spec.anchorBufferId)) {
-        if (view->document() && view->viewport()) {
-          const int zeroLine = std::max(0, static_cast<int>(spec.anchorLine) - 1);
-          const QTextBlock blk = view->document()->findBlockByNumber(zeroLine);
-          if (blk.isValid()) {
-            QTextCursor cur(blk);
-            const int col = std::min(static_cast<int>(spec.anchorCol), std::max(0, blk.length() - 1));
-            cur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, col);
-            const QRect cr = view->cursorRect(cur);
-            anchor = view->viewport()->mapTo(this, cr.bottomLeft() + QPoint(8, 6));
-            anchoredToEditor = true;
-          }
+        const int line1 = static_cast<int>(spec.anchorLine);
+        if (view->viewport() && line1 >= 1 && line1 <= view->blockCount()) {
+          const QRect cr = view->lineCursorRect(line1);
+          anchor = view->mapTo(this, cr.bottomLeft() + QPoint(8, 6));
+          anchoredToEditor = true;
         }
       }
     }

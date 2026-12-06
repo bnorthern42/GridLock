@@ -347,11 +347,8 @@ void TestLspCoordinator::testClangdDiagnosticsAndCompletion() {
     gridlock::ui::SourceCodeView editor;
     editor.setPlainText(largeCode);
     editor.setCurrentFile(electrodeCppPath);
-    QTextCursor cur = editor.textCursor();
-    cur.movePosition(QTextCursor::End);
-    cur.movePosition(QTextCursor::PreviousBlock);
-    cur.movePosition(QTextCursor::EndOfBlock);
-    editor.setTextCursor(cur);
+    const int targetLine = std::max(1, editor.blockCount() - 1);
+    editor.setCursorPosition(targetLine, static_cast<int>(editor.lineText(targetLine).size()));
 
     QElapsedTimer guiTimer;
     guiTimer.start();

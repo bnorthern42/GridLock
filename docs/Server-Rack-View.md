@@ -96,4 +96,4 @@ Each `116 x 34 px` card displays:
 | Idle | **`IDLE`** | `#7f8c8d` (Gray) | Configured rank slot before launch. |
 
 > [!TIP]
-> **Extending with Custom Plugins:** Overlay custom per-rank status badges (`gl.dbg.set_rank_badge`) directly onto `ServerRackView` cards from Lua or C++23 plugins. See the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).
+> **Extending with Custom Plugins:** Overlay custom per-rank status badges (`gl.dbg.set_rank_badge`) directly onto `ServerRackView` cards from Lua or C++23 plugins. See the [Lua `gl.*` API Reference](Plugin-Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).

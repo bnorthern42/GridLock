@@ -1,0 +1,335 @@
+/**
+ * @file test_view_modes.cpp
+ * @brief Offscreen Qt6 state-machine tests for `MainWindow::EditorViewMode` (`SourceOnly`,
+ *        `SplitSourceAsm`, `AsmCfgOnly`, `DecompilerOnly`, `BinaryHex`), splitter ratio
+ *        persistence, `Auto-Assembly Step Mode` pre-mode restoration, and mutually exclusive
+ *        toolbar/menu/disassembly toggle synchronization.
+ */
+
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/managers/ConfigManager.hpp"
+#include "ui/EditorTabManager.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
+#include "ui/views/disassembly/DisassemblyView.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
+
+#include <QAction>
+#include <QApplication>
+#include <QFile>
+#include <QPushButton>
+#include <QSettings>
+#include <QSplitter>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+using EditorViewMode = gridlock::ui::MainWindow::EditorViewMode;
+
+class TestViewModes : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testAllViewModesSplitterRatioPersistenceAndMutualExclusion() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().setShowDecompilerWithSource(false);
+
+    const QString srcPath = wsDir.filePath(QStringLiteral("solver.cpp"));
+    {
+      QFile f(srcPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("int main() {\n  int x = 1;\n  return x;\n}\n");
+    }
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1440, 900);
+    mw.show();
+    QApplication::processEvents();
+
+    auto* tabMgr = mw.editorTabManager();
+    auto* disasm = mw.disassemblyView();
+    auto* masterSplitter = mw.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+    auto* decompContainer = disasm ? disasm->findChild<QWidget*>(QStringLiteral("decompilerPageContainer")) : nullptr;
+    auto* srcBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn"));
+    auto* dbgBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn"));
+    auto* binBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveBinaryBtn"));
+    auto* dvSplitBtn = disasm ? disasm->findChild<QPushButton*>(QStringLiteral("cutterSplitViewBtn")) : nullptr;
+    auto* dvCfgBtn = disasm ? disasm->findChild<QPushButton*>(QStringLiteral("cutterCfgToggleBtn")) : nullptr;
+    auto* dvDecompBtn = disasm ? disasm->findChild<QPushButton*>(QStringLiteral("cutterDecompilerBtn")) : nullptr;
+    QVERIFY(tabMgr && disasm && masterSplitter && decompContainer && srcBtn && dbgBtn && binBtn);
+    QVERIFY(dvSplitBtn && dvCfgBtn && dvDecompBtn);
+
+    QVERIFY(tabMgr->openFile(srcPath) != nullptr);
+    disasm->updateDisassembly(
+        QStringLiteral("0x00401120 <main+0>: push %rbp\n0x00401121 <main+1>: mov %rsp,%rbp\n0x00401124 <main+4>: ret\n"));
+
+    auto countCheckedPersp = [&]() {
+      return (srcBtn->isChecked() ? 1 : 0) + (dbgBtn->isChecked() ? 1 : 0) + (binBtn->isChecked() ? 1 : 0);
+    };
+    auto countCheckedDisasmBtns = [&]() {
+      return (dvSplitBtn->isChecked() ? 1 : 0) + (dvCfgBtn->isChecked() ? 1 : 0) + (dvDecompBtn->isChecked() ? 1 : 0);
+    };
+
+    // 1. Even if Disassembly Split was pinned via Ctrl+Alt+D, clicking SOURCE collapses DisassemblyView 100%!
+    mw.setDisassemblySplitVisible(true);
+    QApplication::processEvents();
+    QVERIFY(disasm->isVisible());
+
+    srcBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::SourceOnly);
+    QVERIFY(!mw.isDisassemblySplitPinned());
+    QVERIFY(tabMgr->isVisible());
+    QVERIFY(!disasm->isVisible());
+    QCOMPARE(masterSplitter->sizes().value(1), 0);
+    QCOMPARE(tabMgr->width(), masterSplitter->width());
+    QCOMPARE(countCheckedPersp(), 1);
+    QVERIFY(srcBtn->isChecked());
+
+    // 2. Switching to SPLIT (SplitSourceAsm) shows both panes and persists custom splitter ratios across toggles.
+    mw.setEditorViewMode(EditorViewMode::SplitSourceAsm);
+    QApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::SplitSourceAsm);
+    QVERIFY(tabMgr->isVisible() && disasm->isVisible());
+    QVERIFY(tabMgr->width() > 200 && disasm->width() > 200);
+    QCOMPARE(countCheckedPersp(), 1);
+    QVERIFY(dbgBtn->isChecked());
+
+    // Simulate user dragging MasterHorizontalSplitter to ~70% Source / 30% Assembly.
+    const int totalW = std::max(800, masterSplitter->width());
+    const int customLeft = (totalW * 70) / 100;
+    const int customRight = totalW - customLeft;
+    masterSplitter->setSizes({customLeft, customRight});
+    mw.recordCurrentSplitRatio();
+    QApplication::processEvents();
+
+    // Toggle to SourceOnly -> back to SplitSourceAsm: ratio (~70/30) must be preserved!
+    mw.setEditorViewMode(EditorViewMode::SourceOnly);
+    QApplication::processEvents();
+    QVERIFY(!disasm->isVisible());
+
+    mw.setEditorViewMode(EditorViewMode::SplitSourceAsm);
+    QApplication::processEvents();
+    QVERIFY(tabMgr->isVisible() && disasm->isVisible());
+    const double restoredRatio =
+        static_cast<double>(tabMgr->width()) / static_cast<double>(std::max(1, tabMgr->width() + disasm->width()));
+    QVERIFY2(restoredRatio > 0.60 && restoredRatio < 0.80,
+             qPrintable(QStringLiteral("Expected ~0.70 split ratio, got %1").arg(restoredRatio)));
+
+    // 3. AsmCfgOnly -> standalone CFG/Asm pane, decompiler collapsed, editor hidden, mutually exclusive toggles.
+    mw.setEditorViewMode(EditorViewMode::AsmCfgOnly);
+    QApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::AsmCfgOnly);
+    QVERIFY(!tabMgr->isVisible());
+    QVERIFY(disasm->isVisible());
+    QVERIFY(!decompContainer->isVisible());
+    QCOMPARE(countCheckedDisasmBtns(), 1);
+    QVERIFY(dvCfgBtn->isChecked());
+
+    // 4. DecompilerOnly -> standalone pseudo-C decompiler, no orphaned empty splitters.
+    mw.setEditorViewMode(EditorViewMode::DecompilerOnly);
+    QApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::DecompilerOnly);
+    QVERIFY(!tabMgr->isVisible());
+    QVERIFY(disasm->isVisible());
+    QVERIFY(decompContainer->isVisible());
+    QCOMPARE(countCheckedDisasmBtns(), 1);
+    QVERIFY(dvDecompBtn->isChecked());
+
+    // 5. BinaryHex -> side-by-side CFG + Decompiler split.
+    mw.setEditorViewMode(EditorViewMode::BinaryHex);
+    QApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::BinaryHex);
+    QVERIFY(!tabMgr->isVisible());
+    QVERIFY(disasm->isVisible());
+    QVERIFY(decompContainer->isVisible());
+    QCOMPARE(countCheckedDisasmBtns(), 1);
+    QVERIFY(dvSplitBtn->isChecked());
+    QVERIFY(binBtn->isChecked());
+
+    // 6. Menu checkmarks in View menu stay mutually exclusive with EditorViewMode.
+    auto* actSrc = mw.findChild<QAction*>(QStringLiteral("actionViewModeSource"));
+    auto* actSplit = mw.findChild<QAction*>(QStringLiteral("actionViewModeSplit"));
+    auto* actAsm = mw.findChild<QAction*>(QStringLiteral("actionViewModeAsmCfg"));
+    auto* actDecomp = mw.findChild<QAction*>(QStringLiteral("actionViewModeDecompiler"));
+    auto* actBin = mw.findChild<QAction*>(QStringLiteral("actionViewModeBinary"));
+    QVERIFY(actSrc && actSplit && actAsm && actDecomp && actBin);
+    QVERIFY(actBin->isChecked() && !actSrc->isChecked());
+    actSrc->trigger();
+    QApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::SourceOnly);
+    QVERIFY(actSrc->isChecked() && !actBin->isChecked());
+    QVERIFY(tabMgr->isVisible() && !disasm->isVisible());
+  }
+
+  void testAutoAssemblyStepModeSavesAndRestoresPriorViewMode() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    const QString srcPath = wsDir.filePath(QStringLiteral("main.cpp"));
+    {
+      QFile f(srcPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("int main() {\n  int a = 1;\n  int b = 2;\n  return a + b;\n}\n");
+    }
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    auto* coord = dynamic_cast<gridlock::GdbRankCoordinator*>(mw.coordinator());
+    QVERIFY(coord != nullptr);
+    coord->initializeMockSession(1);
+    QVERIFY(mw.editorTabManager()->openFile(srcPath) != nullptr);
+
+    // Case A: Start in SourceOnly -> step into sourceless frame -> switches to AsmCfgOnly ->
+    // step back to source frame -> restores SourceOnly (assembly pane collapses!).
+    mw.setEditorViewMode(EditorViewMode::SourceOnly);
+    QApplication::processEvents();
+    QVERIFY(mw.editorTabManager()->isVisible() && !mw.disassemblyView()->isVisible());
+
+    gridlock::RankState sourcelessStop;
+    sourcelessStop.rankId = 0;
+    sourcelessStop.setExecutionState(gridlock::RankExecutionState::Stopped);
+    sourcelessStop.currentFile.clear();
+    sourcelessStop.currentLine = 0;
+    sourcelessStop.currentFunction = QStringLiteral("__GI___libc_write");
+    sourcelessStop.registers.insert(16, QStringLiteral("0x00401180"));
+    sourcelessStop.disassemblyText = QStringLiteral("0x00401180 <__GI___libc_write+0>: syscall\n");
+    emit coord->rankStateChanged(0, sourcelessStop);
+    QApplication::processEvents();
+
+    QVERIFY(mw.isAssemblyStepMode());
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::AsmCfgOnly);
+    QVERIFY(mw.disassemblyView()->isVisible());
+
+    gridlock::RankState sourceStop;
+    sourceStop.rankId = 0;
+    sourceStop.setExecutionState(gridlock::RankExecutionState::Stopped);
+    sourceStop.currentFile = srcPath;
+    sourceStop.currentLine = 3;
+    sourceStop.currentFunction = QStringLiteral("main");
+    sourceStop.registers.insert(16, QStringLiteral("0x00401124"));
+    emit coord->rankStateChanged(0, sourceStop);
+    QApplication::processEvents();
+
+    QVERIFY(!mw.isAssemblyStepMode());
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::SourceOnly);
+    QVERIFY(mw.editorTabManager()->isVisible());
+    QVERIFY(!mw.disassemblyView()->isVisible());
+
+    // Case B: Start in SplitSourceAsm -> sourceless frame -> back to source -> restores SplitSourceAsm!
+    mw.setEditorViewMode(EditorViewMode::SplitSourceAsm);
+    QApplication::processEvents();
+    QVERIFY(mw.editorTabManager()->isVisible() && mw.disassemblyView()->isVisible());
+
+    emit coord->rankStateChanged(0, sourcelessStop);
+    QApplication::processEvents();
+    QVERIFY(mw.isAssemblyStepMode());
+
+    emit coord->rankStateChanged(0, sourceStop);
+    QApplication::processEvents();
+    QVERIFY(!mw.isAssemblyStepMode());
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::SplitSourceAsm);
+    QVERIFY(mw.editorTabManager()->isVisible() && mw.disassemblyView()->isVisible());
+  }
+
+  void testThreeNonOverlappingPerspectivesAndMpiDockAccess() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    auto* srcBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn"));
+    auto* dbgBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn"));
+    auto* binBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveBinaryBtn"));
+    auto* mpiBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveMpiBtn"));
+
+    QVERIFY(srcBtn != nullptr);
+    QVERIFY(dbgBtn != nullptr);
+    QVERIFY(binBtn != nullptr);
+    QVERIFY2(mpiBtn == nullptr, "Redundant #perspectiveMpiBtn must be removed from top perspective bar");
+
+    srcBtn->click();
+    QApplication::processEvents();
+    QVERIFY(srcBtn->isChecked() && !dbgBtn->isChecked() && !binBtn->isChecked());
+
+    dbgBtn->click();
+    QApplication::processEvents();
+    QVERIFY(!srcBtn->isChecked() && dbgBtn->isChecked() && !binBtn->isChecked());
+
+    binBtn->click();
+    QApplication::processEvents();
+    QVERIFY(!srcBtn->isChecked() && !dbgBtn->isChecked() && binBtn->isChecked());
+
+    // MPI docks remain directly accessible via dock tabs & View menu!
+    QVERIFY(mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock")) != nullptr);
+    QVERIFY(mw.mpiDiagnosticsWidget() != nullptr);
+  }
+
+  void testFreshStartupInSourceModeSuppressesRestoredDisassemblyBleedThrough() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().setShowDecompilerWithSource(false);
+
+    // Phase 1: Capture a persisted MainWindow state + MasterHorizontalSplitter where
+    // DisassemblyView previously had non-zero width (~50/50 split), while Perspective_v9 = Source.
+    {
+      gridlock::ui::MainWindow seedMw;
+      seedMw.resize(1440, 900);
+      seedMw.show();
+      QApplication::processEvents();
+      seedMw.setEditorViewMode(EditorViewMode::SplitSourceAsm);
+      QApplication::processEvents();
+
+      auto* seedSplitter =
+          seedMw.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+      QVERIFY(seedSplitter != nullptr);
+      seedSplitter->setSizes({720, 720});
+      QApplication::processEvents();
+
+      QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(),
+                         QSettings::IniFormat);
+      settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), seedMw.saveGeometry());
+      settings.setValue(QStringLiteral("MainWindow/State_v9"), seedMw.saveState());
+      settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source"));
+      settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), false);
+      settings.setValue(QStringLiteral("MainWindow/Splitter_v9_MasterHorizontalSplitter"),
+                        seedSplitter->saveState());
+      settings.sync();
+    }
+
+    // Phase 2: Fresh MainWindow startup defaulting to SOURCE must NOT bleed DisassemblyView!
+    gridlock::ui::MainWindow freshMw;
+    freshMw.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&freshMw));
+    QApplication::processEvents();
+
+    auto* tabMgr = freshMw.editorTabManager();
+    auto* disasm = freshMw.disassemblyView();
+    auto* masterSplitter =
+        freshMw.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+    auto* srcBtn = freshMw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn"));
+    QVERIFY(tabMgr && disasm && masterSplitter && srcBtn);
+
+    QCOMPARE(freshMw.editorViewMode(), EditorViewMode::SourceOnly);
+    QVERIFY(srcBtn->isChecked());
+    QVERIFY(tabMgr->isVisible());
+    QVERIFY2(!disasm->isVisible(),
+             "DisassemblyView must remain hidden on fresh startup in SOURCE (SourceOnly) mode");
+    QCOMPARE(masterSplitter->sizes().value(1), 0);
+    QCOMPARE(tabMgr->width(), masterSplitter->width());
+  }
+};
+
+QTEST_MAIN(TestViewModes)
+#include "test_view_modes.moc"

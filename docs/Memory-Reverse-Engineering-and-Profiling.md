@@ -127,7 +127,7 @@ Open **`Tools -> Programmer's Calculator...`** (`Ctrl+Alt+C`), launch `> Program
 
 ## 6. Disassembly, 2D Control Flow Graph, Decompiler, and Validated Patching
 
-Switch to the **`BINARY`** perspective (`Alt+3`), or inspect assembly alongside C/C++ code when needed.
+Switch to the **`BINARY`** perspective (`Alt+3`), press **`Ctrl+Alt+D`** to toggle the side-by-side Source + Disassembly split, or use **`Ctrl+Shift+Alt+3`** (`CFG / ASM Only`) and **`Ctrl+Shift+Alt+4`** (`Decompiler Only`). For the complete central workspace state matrix, see [View Modes and Central Workspace Layout](View-Modes-and-Layout).
 
 ![Binary Perspective showing 2D Control Flow Graph with rank badges paired with the Decompiler](screenshots/cfg_decompiler_split.png)
 
@@ -153,14 +153,16 @@ Switch to the **`BINARY`** perspective (`Alt+3`), or inspect assembly alongside 
 
 ---
 
-## 7. CPU Registers (`RegisterView`) and Status Bar Telemetry
+## 7. CPU Registers (`RegisterView`), SysV AMD64 ABI Decoding, and Status Bar Telemetry
 
 * **`Registers` Dock (`RegisterView`)**:
   * Pins `rip`, `rsp`, and `rbp` at the top, color-coding instruction pointers, stack pointers, and `eflags`.
   * Supports live in-place register modification (`-gdb-set $reg=...`), **`Inspect Full Value...`**, and bold red step-delta highlighting.
-  * The search bar (`Filter registers by name or hex/dec value...`) matches register names, hex strings (`401125`), and converted unsigned decimal values. Double-clicking any register seeks `DisassemblyView` and `MemView` to its pointer value; right-clicking sends its value to **`Programmer's Calculator`**.
+  * **System V AMD64 ABI Argument & Return Decoding (`SysVAmd64AbiDecoder`)**: When stopped at a `call` instruction or function prologue on x86-64 Linux, `RegisterView` annotates integer/pointer arguments (**`rdi` = `arg#1`**, **`rsi` = `arg#2`**, **`rdx` = `arg#3`**, **`rcx` = `arg#4`**, **`r8` = `arg#5`**, **`r9` = `arg#6`**), return value (**`rax` = `ret`**), and floating-point arguments (**`xmm0..xmm7` = `fp_arg#1..8`**), pairing them with DWARF parameter names and types when debug info is available.
+  * **One-Click `Cast Address as Type...`**: Click **`Cast Address as Type...`** in the ABI header or right-click any pointer-valued register and enter a C/C++ type (e.g. `Particle` or `mfem::Vector`) to apply `(Type*)0x...` directly in **`Memory View`** and pin the typed pointer in **`Variables`**.
+  * The search bar (`Filter registers by name or hex/dec value...`) matches register names, hex strings (`401125`), and converted unsigned decimal values. Double-clicking any register seeks `DisassemblyView` and `MemView` to its pointer value; right-clicking also sends its value to **`Programmer's Calculator`**.
 * **Bottom Status Bar Telemetry (`ElfBinaryInspector`)**:
   * Displays `ARCH`, focused `MPI RANK`, active `PC/SEEK`, session `STATUS`, per-rank `STACK` (active frame delta `stackTop - $rsp` plus mapped `[stack]` RSS) and `HEAP` (`[heap]` RSS from `/proc/<pid>/smaps`), plus host `RAM` (`/proc/meminfo`) and delta `CPU %` (`/proc/stat`), configurable as `GB`, `%`, or `Both` in `Preferences -> Behavior`.
 
 > [!TIP]
-> **Extending with Custom Plugins:** Stream live register and memory snapshots (`gl.dbg.read_register`, `gl.dbg.read_memory`) into interactive floating 2D canvases and heatmaps (`gl.ui.create_canvas`, `gl.ui.canvas_heatmap`). See the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).
+> **Extending with Custom Plugins:** Stream live register and memory snapshots (`gl.dbg.read_register`, `gl.dbg.read_memory`) into interactive floating 2D canvases and heatmaps (`gl.ui.create_canvas`, `gl.ui.canvas_heatmap`). See the [Lua `gl.*` API Reference](Plugin-Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).

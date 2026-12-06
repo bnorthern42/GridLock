@@ -196,9 +196,7 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
       resizeDocks({varsDock, cstackDock}, {550, 450}, Qt::Vertical);
       resizeDocks({varsDock}, {310}, Qt::Horizontal);
       if (varsVis) varsDock->raise();
-      if (m_workspacePerspective == WorkspacePerspective::Mpi && rackDock && !isDockFloating(rackDock) && rackVis) {
-        rackDock->raise();
-      } else if (cstackVis) {
+      if (cstackVis) {
         cstackDock->raise();
       }
     }
@@ -427,24 +425,23 @@ bool MainWindow::handleDockHeaderEvent(QObject* watched, QEvent* event) {
   return false;
 }
 
-/**
- * @brief Constructs status bar telemetry layout and labels.
- */
+/** @brief Constructs status bar telemetry, Vim mode indicator, and Git branch labels. */
 void MainWindow::setupStatusBar() {
   QStatusBar *bar = statusBar();
   bar->setObjectName(QStringLiteral("cutterStatusBar"));
   bar->setSizeGripEnabled(false); bar->setContentsMargins(6, 0, 6, 0);
   if (m_currentSeekOrPc == QStringLiteral("0x00000000") || m_currentSeekOrPc.isEmpty()) m_currentSeekOrPc = QStringLiteral("—");
-  m_statusTelemetryLabel = new QLabel(bar);
-  m_statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
-  m_statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
-  bar->addPermanentWidget(m_statusTelemetryLabel, 1);
+  m_statusTelemetryLabel = new QLabel(bar); m_statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
+  m_statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft); bar->addPermanentWidget(m_statusTelemetryLabel, 1);
 
-  m_statusGitBranchLabel = new QLabel(bar);
-  m_statusGitBranchLabel->setObjectName(QStringLiteral("cutterStatusGitBranch"));
+  m_statusVimPendingLabel = new QLabel(bar); m_statusVimPendingLabel->setObjectName(QStringLiteral("statusVimPendingKeys"));
+  m_statusVimPendingLabel->setVisible(false); bar->addPermanentWidget(m_statusVimPendingLabel, 0);
+  m_statusVimModeLabel = new QLabel(bar); m_statusVimModeLabel->setObjectName(QStringLiteral("statusVimModePill"));
+  m_statusVimModeLabel->setVisible(false); bar->addPermanentWidget(m_statusVimModeLabel, 0);
+
+  m_statusGitBranchLabel = new QLabel(bar); m_statusGitBranchLabel->setObjectName(QStringLiteral("cutterStatusGitBranch"));
   m_statusGitBranchLabel->setAlignment(Qt::AlignVCenter | Qt::AlignRight);
-  m_statusGitBranchLabel->setVisible(false);
-  bar->addPermanentWidget(m_statusGitBranchLabel, 0);
+  m_statusGitBranchLabel->setVisible(false); bar->addPermanentWidget(m_statusGitBranchLabel, 0);
 
   m_gitBranchProbe = new gridlock::core::utils::WorkspaceGitBranchProbe(this);
   connect(m_gitBranchProbe, &gridlock::core::utils::WorkspaceGitBranchProbe::branchChanged,
@@ -453,6 +450,7 @@ void MainWindow::setupStatusBar() {
   m_gitBranchProbe->setWorkspaceRoot(m_activeWorkspaceDir.isEmpty() ? QDir::currentPath() : m_activeWorkspaceDir);
 
   updateStatusTelemetry(m_currentSeekOrPc, m_currentTargetState);
+  updateVimStatusIndicator();
 }
 
 /**

@@ -49,6 +49,8 @@
 #include "MainWindowInternal.hpp"
 #include "../../core/commands/DebugCommands.hpp"
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbMiParser.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
@@ -176,6 +178,9 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         return;
     }
     if (m_deadlockAnalyzer) { delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr; }
+    if (m_collectiveAnalyzer) { delete m_collectiveAnalyzer; m_collectiveAnalyzer = nullptr; }
+    teardownMpiQueueRoutes();
+    if (m_pluginManager && m_pluginManager->hostBridge()) m_pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
     if (m_coordinator) {
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_variablesDockWidget), static_cast<QObject*>(m_callStackDockWidget),
                                static_cast<QObject*>(m_disassemblyView), static_cast<QObject*>(m_memView), static_cast<QObject*>(m_registerView),
@@ -265,6 +270,30 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         bindCallStackCoordinatorRoutes();
         bindConsoleAndWatchpointRoutes();
         m_deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_coordinator, this);
+        m_collectiveAnalyzer = new gridlock::core::MpiCollectiveAnalyzer(m_coordinator, this);
+        bindMpiQueueRoutes();
+        if (m_pluginManager && m_pluginManager->hostBridge()) {
+            m_pluginManager->hostBridge()->setCollectiveAnalyzer(m_collectiveAnalyzer);
+        }
+        connect(m_collectiveAnalyzer, &gridlock::core::MpiCollectiveAnalyzer::collectiveAlignmentUpdated,
+                this, [self]() {
+                    if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_collectiveAnalyzer) return;
+                    const auto states = self->m_collectiveAnalyzer->rankStates();
+                    if (self->m_serverRackView) {
+                        for (const auto& cs : states) {
+                            self->m_serverRackView->setRankCollectiveState(cs.rank, cs);
+                        }
+                    }
+                    const auto groups = self->m_collectiveAnalyzer->alignmentGroups();
+                    const bool mismatch = self->m_collectiveAnalyzer->hasCollectiveMismatch();
+                    if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+                        self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateGroups(groups, mismatch);
+                    }
+                    if (self->m_rackCollectiveWidget) {
+                        self->m_rackCollectiveWidget->updateGroups(groups, mismatch);
+                        self->m_rackCollectiveWidget->setVisible(!groups.isEmpty());
+                    }
+                });
         if (m_mpiDiagnosticsWidget) {
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected);
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared);
@@ -528,6 +557,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (dp->propertyName() == QByteArrayLiteral("gridlock_debugger_engine")) syncCoordinatorWithConfig();
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_disasm_prefs_rev")) syncDisassemblyDecompilerVisibility(true);
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_editor_highlight_rev") && m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
+        else if (dp->propertyName() == QByteArrayLiteral("gridlock_vim_mode_rev")) syncVimModeAcrossWorkspace();
     }
     if (event->type() == QEvent::Show || event->type() == QEvent::Polish) {
         if (auto* sv = qobject_cast<SourceCodeView*>(watched)) bindSourceViewGraphSignals(this, sv);
@@ -610,6 +640,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         };
         if (matchesAct(QStringLiteral("actionPauseAllRanks"), QKeySequence(Qt::Key_F6))) { pauseAllRanksWorkflow(); return true; }
         if (matchesAct(QStringLiteral("actionCommandPalette"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P))) { openCommandPalette(QStringLiteral(">")); return true; }
+        if (matchesAct(QStringLiteral("actionGoToSymbol"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O))) { openCommandPalette(QStringLiteral("@")); return true; }
+        if (matchesAct(QStringLiteral("actionExecutionControlCenter"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B))) { openExecutionControlCenter(); return true; }
+        if (matchesAct(QStringLiteral("actionSplitEditorRight"), QKeySequence(Qt::CTRL | Qt::Key_Backslash))) { if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal); return true; }
         if (matchesAct(QStringLiteral("actionAttachProcess"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P))) { attachToProcessWorkflow(); return true; }
         if (matchesAct(QStringLiteral("actionProgrammerCalculator"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C))) { openProgrammerCalculator(); return true; }
         if (matchesAct(QStringLiteral("actionSignalsAndCatchpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S))) { openSignalsAndCatchpoints(); return true; }
@@ -698,7 +731,7 @@ void MainWindow::resetForTestReuse(int width, int height) {
     if (m_editorTabManager) {
         m_editorTabManager->setUnsavedPromptHandler(nullptr);
         for (auto* sv : m_editorTabManager->openViews()) {
-            if (sv && sv->document()) sv->document()->setModified(false);
+            if (sv) sv->setModified(false);
         }
         if (m_editorTabManager->isSplitActive()) m_editorTabManager->closeSplit();
         m_editorTabManager->clearAllTabs();
@@ -745,6 +778,16 @@ void MainWindow::resetForTestReuse(int width, int height) {
     refreshStatusBarMemoryTelemetry();
     updateDebugToolbarState();
     resize(width, height);
+}
+
+void MainWindow::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+    if (!m_initialShowLayoutEnforced) {
+        m_initialShowLayoutEnforced = true;
+        if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
+            setEditorViewMode(EditorViewMode::SourceOnly);
+        }
+    }
 }
 
 }  // namespace gridlock::ui

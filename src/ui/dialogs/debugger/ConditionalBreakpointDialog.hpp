@@ -139,6 +139,10 @@ public:
      */
     bool isRemoveRequested() const { return m_removeRequested; }
 
+    /** @brief Returns true when the user clicked "Execution Control Center..." in the popover. */
+    bool isOpenExecutionControlRequested() const noexcept { return m_openExecutionControlRequested; }
+    QPushButton* executionControlCenterButton() const noexcept { return m_openExecCenterBtn; }
+
     /**
      * @brief Returns the active suspension scope ("All", "Rank", or "None").
      * @return Suspension scope identifier string.
@@ -209,6 +213,8 @@ public:
 signals:
     /** @brief Emitted on dialog acceptance when the Enabled checkbox changed non-destructively. */
     void breakpointEnabledToggled(const QString& filePath, int lineOneBased, bool enabled);
+    /** @brief Emitted when the user clicks "Execution Control Center..." inside the popover. */
+    void openExecutionControlRequested();
 
 protected:
     /**
@@ -255,6 +261,7 @@ private:
     QVector<core::ClangdLspClient::LspCompletionItem> m_localCompletionItems; ///< Fast structural fallback items.
     QComboBox* m_presetCombo = nullptr;      ///< Dropdown selector offering common MPI rank/loop presets.
     QPushButton* m_removeBtn = nullptr;      ///< Left-aligned button removing the breakpoint (F9).
+    QPushButton* m_openExecCenterBtn = nullptr; ///< Launcher button opening Execution Control Center.
     QPushButton* m_cancelBtn = nullptr;      ///< Secondary button canceling popover changes cleanly.
     QPushButton* m_doneBtn = nullptr;        ///< Primary right-aligned confirmation button ("Done").
     QString m_sourceFilePath;                ///< Active file path for virtual-buffer LSP completion.
@@ -262,6 +269,7 @@ private:
     int m_targetLine = -1;                   ///< 1-based line number associated with this popover.
     int m_caretCenterX = 22;                 ///< Horizontal center offset (px) of top callout triangle.
     bool m_removeRequested = false;          ///< Latched true when Remove Breakpoint (F9) is clicked.
+    bool m_openExecutionControlRequested = false; ///< Latched true when Execution Control Center... is clicked.
     bool m_initialEnabled = true;            ///< Initial enabled state captured before user edits.
     bool m_saveDefaultScopeOnAccept = false; ///< True when "Make Default" was clicked and awaits accept().
     QString m_pendingDefaultSuspendScope;    ///< Staged suspend scope persisted to QSettings on accept().

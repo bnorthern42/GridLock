@@ -24,6 +24,7 @@
 #include "../core/managers/ThemeManager.hpp"
 #include "../core/utils/BufferRecoveryJournal.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
+#include "../core/utils/SourcePathMapper.hpp"
 #include "views/editor/EditorBreadcrumbBar.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
@@ -199,9 +200,10 @@ void EditorTabManager::collapseSecondaryPaneIfEmpty() {
 
 SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::Orientation orientation) {
     if (!m_splitter || !m_secondaryTabWidget || filePath.trimmed().isEmpty()) return nullptr;
-    QString resolvedPath = filePath;
-    if (!QFileInfo::exists(resolvedPath) && QFileInfo::exists(QStringLiteral("../") + filePath)) {
-        resolvedPath = QStringLiteral("../") + filePath;
+    QString resolvedPath = core::utils::SourcePathMapper::remapPath(
+        filePath, core::ConfigManager::instance().sourceSubstitutions());
+    if (!QFileInfo::exists(resolvedPath) && QFileInfo::exists(QStringLiteral("../") + resolvedPath)) {
+        resolvedPath = QStringLiteral("../") + resolvedPath;
     }
     const QFileInfo resolvedInfo(resolvedPath);
     const QString absolutePath = resolveCanonicalOrAbsolutePath(resolvedPath);
@@ -223,7 +225,7 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
     const QList<SourceCodeView*> openMatches = viewsForFile(absolutePath);
     if (!openMatches.isEmpty() && openMatches.first()) {
         targetCode = openMatches.first()->toPlainText();
-        targetModified = openMatches.first()->document() && openMatches.first()->document()->isModified();
+        targetModified = openMatches.first()->isModified();
         targetInvalidUtf8 = openMatches.first()->property("hasInvalidUtf8").toBool();
         targetUtf8Bom = openMatches.first()->property("hasUtf8Bom").toBool();
     } else {
@@ -245,7 +247,16 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
                                                                             : SourceCodeView::kLargeFileThresholdBytes;
     const bool fastLargeOrData = resolvedInfo.exists() && resolvedInfo.size() >= largeLimit;
 
-    auto* view = new SourceCodeView(m_secondaryTabWidget);
+    const bool shareExistingEngine = (!openMatches.isEmpty() && openMatches.first() != nullptr);
+    SourceCodeView* view = nullptr;
+    if (shareExistingEngine) {
+        if (auto* primaryVp = openMatches.first()->editorViewport()) {
+            primaryVp->set_independent_selections(true);
+        }
+        view = new SourceCodeView(openMatches.first()->sharedBufferEngine(), m_secondaryTabWidget);
+    } else {
+        view = new SourceCodeView(m_secondaryTabWidget);
+    }
     const QString baseTitle = resolvedInfo.fileName().isEmpty() ? QStringLiteral("split") : resolvedInfo.fileName();
     view->setProperty("absolutePath", absolutePath);
     view->setProperty("tabBaseTitle", baseTitle);
@@ -253,9 +264,11 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
     view->setProperty("hasUtf8Bom", targetUtf8Bom);
     if (fastLargeOrData) view->setLargeFileMode(true);
     view->setCurrentFile(absolutePath);
-    view->setSourceCode(targetCode);
+    if (!shareExistingEngine) {
+        view->setSourceCode(targetCode);
+    }
     view->setActiveFocusRank(m_activeFocusRank);
-    if (view->document()) view->document()->setModified(targetModified);
+    view->setModified(targetModified);
     if (!openMatches.isEmpty() && openMatches.first()) {
         view->setBreakpoints(openMatches.first()->breakpoints());
         view->syncBreakpointMetadata(openMatches.first()->breakpointVisualInfoMap());
@@ -334,7 +347,7 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
     const QFileInfo fi(activePath);
     QString targetPath = activePath;
     QString targetCode = primaryView->toPlainText();
-    bool targetModified = primaryView->document() && primaryView->document()->isModified();
+    bool targetModified = primaryView->isModified();
 
     if (fi.exists()) {
         const QString ext = fi.suffix().toLower();
@@ -351,7 +364,7 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
             if (!openCompanions.isEmpty() && openCompanions.first()) {
                 targetPath = candCanonical;
                 targetCode = openCompanions.first()->toPlainText();
-                targetModified = openCompanions.first()->document() && openCompanions.first()->document()->isModified();
+                targetModified = openCompanions.first()->isModified();
                 break;
             }
             core::utils::SafeFileLoadOptions compOpts;
@@ -370,7 +383,7 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
     const int existingSecIdx = findTabIndexForPath(m_secondaryTabWidget, targetPath);
     if (m_splitActive && existingSecIdx >= 0) {
         auto* existingSecView = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(existingSecIdx));
-        if (existingSecView && existingSecView->document() && existingSecView->document()->isModified()) {
+        if (existingSecView && existingSecView->isModified()) {
             const auto choice = promptUnsavedDecision(targetPath);
             if (choice == QMessageBox::Save) {
                 if (!existingSecView->saveToFile()) return;
@@ -385,7 +398,7 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
                 return;
             }
             existingSecView->setSourceCode(targetCode);
-            existingSecView->document()->setModified(targetModified);
+            existingSecView->setModified(targetModified);
             updateTabTitleForView(existingSecView);
         }
         ensureSplitVisible(orientation);
@@ -402,9 +415,10 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
 
     auto* fallbackView = new SourceCodeView(m_secondaryTabWidget);
     fallbackView->setProperty("tabBaseTitle", QStringLiteral("split"));
+    fallbackView->setLanguageMode(primaryView->languageMode());
     fallbackView->setSourceCode(targetCode);
     fallbackView->setActiveFocusRank(m_activeFocusRank);
-    if (fallbackView->document()) fallbackView->document()->setModified(targetModified);
+    fallbackView->setModified(targetModified);
     wireEditorView(fallbackView);
     const int idx = m_secondaryTabWidget->addTab(
         fallbackView, targetModified ? QStringLiteral("● split") : QStringLiteral("split"));
@@ -428,7 +442,7 @@ void EditorTabManager::closeSplit() {
             } else if (choice != QMessageBox::Discard) {
                 return;
             }
-            if (view && view->document()) view->document()->setModified(false);
+            if (view) view->setModified(false);
         }
     }
     while (m_secondaryTabWidget->count() > 0) {
@@ -511,10 +525,11 @@ SourceCodeView* EditorTabManager::openTabCopyInSplit(QTabWidget* sourceTabs,
     auto* copyView = new SourceCodeView(m_secondaryTabWidget);
     const QString baseTitle = tabBaseTitleForWidget(srcView);
     copyView->setProperty("tabBaseTitle", baseTitle);
+    copyView->setLanguageMode(srcView->languageMode());
     copyView->setSourceCode(srcView->toPlainText());
     copyView->setActiveFocusRank(m_activeFocusRank);
-    const bool modified = srcView->document() && srcView->document()->isModified();
-    if (copyView->document()) copyView->document()->setModified(modified);
+    const bool modified = srcView->isModified();
+    copyView->setModified(modified);
     copyView->setBreakpoints(srcView->breakpoints());
     copyView->syncBreakpointMetadata(srcView->breakpointVisualInfoMap());
     wireEditorView(copyView);
@@ -621,8 +636,10 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     closeOthersAct->setEnabled(hasValidTab && tabWidget->count() > 1);
 
     menu->addSeparator();
-    menu->addAction(tr("Split Editor Right"), this, [this]() { splitEditor(Qt::Horizontal); });
-    menu->addAction(tr("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
+    QAction* splitRightAct = menu->addAction(tr("Split Editor Right (Ctrl+\\)"), this, [this]() { splitEditor(Qt::Horizontal); });
+    splitRightAct->setObjectName(QStringLiteral("tabActionSplitEditorRight"));
+    QAction* splitDownAct = menu->addAction(tr("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
+    splitDownAct->setObjectName(QStringLiteral("tabActionSplitEditorDown"));
     QAction* closeSplitAct = menu->addAction(tr("Close Split"), this, &EditorTabManager::closeSplit);
     closeSplitAct->setEnabled(m_splitActive);
     menu->addSeparator();
@@ -659,38 +676,27 @@ void EditorTabManager::syncFilesFromDisk(const QStringList& filePaths) {
         file.close();
 
         for (SourceCodeView* sv : views) {
-            if (!sv || !sv->document()) continue;
+            if (!sv) continue;
             if (sv->toPlainText() == updatedText) {
-                sv->document()->setModified(false);
+                sv->setModified(false);
                 updateTabTitleForView(sv);
                 continue;
             }
-            const QTextCursor prevCur = sv->textCursor();
-            const int prevBlock = prevCur.blockNumber();
-            const int prevCol = prevCur.positionInBlock();
+            const int prevLine = sv->getCurrentLineNumber();
+            const int prevCol = sv->cursorColumnZeroBased();
 
-            QTextCursor editCur(sv->document());
-            editCur.beginEditBlock();
-            editCur.select(QTextCursor::Document);
-            editCur.insertText(updatedText);
-            editCur.endEditBlock();
-            sv->document()->setModified(false);
+            sv->bufferEngine().replace_range(0, sv->bufferEngine().byte_length(), updatedText.toStdString());
+            sv->setModified(false);
 
-            const int clampedBlock = std::clamp(prevBlock, 0, std::max(0, sv->document()->blockCount() - 1));
-            QTextBlock blk = sv->document()->findBlockByNumber(clampedBlock);
-            if (blk.isValid()) {
-                QTextCursor restored(blk);
-                restored.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor,
-                                      std::clamp(prevCol, 0, blk.length() - 1));
-                sv->setTextCursor(restored);
-            }
+            const int clampedLine = std::clamp(prevLine, 1, std::max(1, sv->blockCount()));
+            sv->setCursorPosition(clampedLine, std::max(0, prevCol));
             updateTabTitleForView(sv);
         }
     }
 }
 
 void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
-    if (!view || !view->document() || !view->document()->isModified()) return;
+    if (!view || !view->isModified()) return;
     if (QGuiApplication::platformName() == QStringLiteral("offscreen") &&
         !QStandardPaths::isTestModeEnabled()) {
         return;
@@ -699,14 +705,13 @@ void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
     if (path.isEmpty()) return;
     QPointer<SourceCodeView> guarded(view);
     QTimer::singleShot(800, this, [guarded, path]() {
-        if (!guarded || !guarded->document() || !guarded->document()->isModified()) return;
+        if (!guarded || !guarded->isModified()) return;
         core::utils::BufferRecoveryEntry entry;
         entry.workspaceRoot = core::ConfigManager::instance().workspacePath();
         entry.originalPath = path;
         entry.utf8Content = guarded->toPlainText();
-        const QTextCursor cur = guarded->textCursor();
-        entry.cursorLine = cur.blockNumber() + 1;
-        entry.cursorColumn = cur.positionInBlock();
+        entry.cursorLine = guarded->getCurrentLineNumber();
+        entry.cursorColumn = guarded->cursorColumnZeroBased();
         core::utils::BufferRecoveryJournal journal;
         (void)journal.recordSnapshot(entry);
     });

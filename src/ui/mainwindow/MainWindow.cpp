@@ -129,6 +129,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setupMenu();
     setupDocks();
     setupCallStackDock();
+    setupBreakpointsDock();
     setupStatusBar();
 
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,
@@ -242,25 +243,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 restoreGeometry(settings.value(QStringLiteral("MainWindow/Geometry_v9")).toByteArray());
             }
             if (hasSavedState) {
+                restoredPerspective = settings.value(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source")).toString();
                 const QByteArray rawState = settings.value(QStringLiteral("MainWindow/State_v9")).toByteArray();
                 hasRestoredStateV9 = gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(rawState) &&
                                      restoreState(rawState);
-                restoredPerspective = settings.value(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source")).toString();
                 m_disassemblySplitPinned = settings.value(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), false).toBool();
                 const int savedDisOri = settings.value(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), 0).toInt();
                 if (savedDisOri == 1) m_disassemblySplitOrientationOverride = Qt::Horizontal;
                 else if (savedDisOri == 2) m_disassemblySplitOrientationOverride = Qt::Vertical;
-                if (hasRestoredStateV9) {
-                    ensureTwoZoneRightDocks(false);
-                }
+                if (hasRestoredStateV9) ensureTwoZoneRightDocks(false);
             }
             for (auto* splitter : findChildren<QSplitter*>()) {
-                if (!splitter->objectName().isEmpty()) {
-                    const QByteArray st = settings.value(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName()).toByteArray();
-                    if (gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(st) &&
-                        splitter->restoreState(st)) {
-                        hasRestoredStateV9 = true;
-                    }
+                if (splitter->objectName().isEmpty()) continue;
+                const QByteArray st = settings.value(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName()).toByteArray();
+                if (gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(st) && splitter->restoreState(st)) {
+                    hasRestoredStateV9 = true;
                 }
             }
         }
@@ -303,17 +300,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         m_workspacePerspective =
             workspacePerspectiveFromString(restoredPerspective).value_or(WorkspacePerspective::Source);
         const bool isBin = (m_workspacePerspective == WorkspacePerspective::Binary);
-        if (m_disassemblySplitPinned) {
-            syncDisassemblySplitLayout();
-        } else if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
-            const QList<int> sz = masterSplitter->sizes();
-            if (m_editorTabManager) m_editorTabManager->setVisible(!isBin || sz.value(0) > 0);
-            if (m_disassemblyView) m_disassemblyView->setVisible(isBin || sz.value(1) > 0);
+        if (m_disassemblySplitPinned) syncDisassemblySplitLayout();
+        else if (m_workspacePerspective == WorkspacePerspective::Source) setEditorViewMode(EditorViewMode::SourceOnly);
+        else if (isBin) setEditorViewMode(EditorViewMode::BinaryHex);
+        else if (auto* sp = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
+            const bool showDis = (sp->sizes().value(1) > 0);
+            m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
+            if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
         }
         if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
         if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
         if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
-        if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Mpi);
         syncRankCountChrome();
         syncDisassemblyDecompilerVisibility(isBin);
         syncDockHeaderVisibility();
@@ -445,7 +442,7 @@ void MainWindow::setupMenu() {
                 return;
             }
 #endif
-            if (v->document() && v->document()->isModified()) v->saveToFile();
+            if (v->isModified()) v->saveToFile();
         }
     });
 

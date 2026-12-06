@@ -52,14 +52,7 @@ void TestMainWindowUI::testGutterBreakpointPropagation() {
     view.resize(800, 600);
     QApplication::processEvents();
 
-    // Helper subclass to access internal line bounding box.
-    struct ViewSpy : public gridlock::ui::SourceCodeView {
-        int getY(int line) {
-            QTextBlock b = document()->findBlockByLineNumber(line - 1);
-            return qRound(blockBoundingGeometry(b).translated(contentOffset()).top()) + 2;
-        }
-    };
-    int yPos = static_cast<ViewSpy*>(&view)->getY(5);
+    int yPos = view.lineTopY(5) + 2;
     int signalFired = 0, signaledLine = -1;
     QObject::connect(&view, &gridlock::ui::SourceCodeView::breakpointToggled, [&](const QString&, int line, bool, const QString&) {
         signalFired++; signaledLine = line;

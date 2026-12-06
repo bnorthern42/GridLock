@@ -46,21 +46,22 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 ### Preferences Categories (`Edit -> Preferences` / `Ctrl+,`)
 
 1. **`Appearance` & `Appearance -> Toolbar`**: 19 built-in dark and light themes, memory map color scheme, file tree density, colorful file icons, UI/code fonts, Search Everywhere popup size, and dual-pane toolbar layout editor.
-2. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), `Show Code Minimap`, `Enable Rainbow Brackets`, `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`), and `Show Inline Variable Values in Editor when Paused`.
+2. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), `Show Code Minimap`, `Enable Rainbow Brackets`, `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`), `Show Inline Variable Values in Editor when Paused`, and `Pin Sticky Scope Headers at Top of Editor` (`editor.sticky_scroll`, enabled by default; also toggleable alongside `Inline Rank Value Lenses` in the **`View`** menu).
 3. **`Behavior`**: `Restore Breakpoints` (`Always`, `Ask`, `Never`), `Confirm Quit`, `Focus on Stop`, and `Status Bar Resource Format` (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
 4. **`Keybindings`**: Filterable shortcut table with click-to-record input, conflict detection, `Clear Shortcut`, and `Reset Defaults`.
 5. **`Debugger`**:
    * `Debugger Engine`: `GNU GDB (gdb)`, `LLVM LLDB-DAP (lldb-dap)`, `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
    * `Default Disassembly View`: `Control Flow Graph (Map)`, `Linear Assembly List`, or `Split CFG + Decompiler`.
    * Tool paths (`Clangd Path`, `DAP Adapter Path`, `GDB Path`) with `Browse...` pickers.
+   * `Source Path Mappings` (`SourcePathMapper`): Ordered `<Build Prefix> -> <Local Prefix>` table applied when opening DWARF source files in the editor and synced across every MPI rank via GDB/MI `-gdb-set substitute-path "<from>" "<to>"`.
    * `MPI Launcher Family` (`Auto`, `OpenMPI`, `MPICH / Intel MPI`, `Custom`), `MPI Executable` (default `mpiexec`), `MPI Args` (default `--oversubscribe`), and `Default Rank Count` (`1..256`, default `2`).
    * `Load user .gdbinit / Python pretty-printers` (opt-in; disabled by default so `--nx` is enforced).
    * `Trap FPE (NaN/Overflow)` (installs `catch signal SIGFPE` across GDB ranks on launch; use only when diagnosing floating-point exceptions) and `Show Pseudo-C Decompiler when Source Editor is visible`.
 6. **`HPC / Cluster`**: `MPI Hosts File` (`--hostfile`), `MPI Env Vars` (multi-line `KEY=VALUE`), and `Strict Node Affinity` (`--map-by node`).
 7. **`HPC Integration`**: `Remote SSH Connection` (`SSH Host`, `SSH User`, `SSH Key Path`), `SLURM Batch Configuration` (`Load & Auto-Detect .sbatch Script...`, `Sync Fields -> Script Preview`, 16 `#SBATCH` fields, editable `Script Template`), and `Spack Install Path` (default `/opt/spack`).
 8. **`Terminal`**: `Shell Path` (defaults to `$SHELL` or `/bin/bash`), `Font Family` (default `FiraCode Nerd Font`), and `Font Size` (`6..72 pt`, default `12 pt`).
-9. **`Docsets`**: Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, and **Auto-Detect Needs**. For full offline docset and live `man` page usage, see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search.md).
-10. **`Plugins`**: Manages installed native `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins.md).
+9. **`Docsets`**: Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, and **Auto-Detect Needs**. For full offline docset and live `man` page usage, see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search).
+10. **`Plugins`**: Manages installed native `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
 
 ### Built-In Dark and Light Themes (`19` Curated Palettes)
 
@@ -140,7 +141,7 @@ GridLock resolves its active configuration directory (`config.toml`, `plugins/`,
 
 ### Configuration Files & Build Auto-Detection
 
-Global preferences are stored in `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, while per-workspace settings live in `<workspace>/.gridlock/settings.toml` and `<workspace>/.gridlock/workspace.toml`:
+Global preferences are stored in `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, while per-workspace settings live in `<workspace>/.gridlock.toml`, `<workspace>/.gridlock/settings.toml`, and `<workspace>/.gridlock/workspace.toml`:
 
 ```toml
 [global]
@@ -148,6 +149,10 @@ clangd_path = "clangd"
 dap_adapter_path = "lldb-dap"
 gdb_path = "gdb"
 mpi_launch_args = "--oversubscribe"
+
+[editor]
+inline_variable_values = true
+vim_mode = false
 
 [debugger]
 default_ranks = 2
@@ -169,6 +174,7 @@ show_minimap = true
 
 [editor]
 inline_variable_values = true
+sticky_scroll = true
 
 [terminal]
 shell_path = "/bin/bash"

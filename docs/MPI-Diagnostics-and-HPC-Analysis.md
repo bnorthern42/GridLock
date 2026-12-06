@@ -11,7 +11,7 @@ Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks 
 **What you will do:** Halt a hung MPI job, identify why ranks are stalled, and jump straight to the offending caller line.
 
 1. When your multi-rank job stops making progress, press **`F6`** (or click **`Pause`** on the main toolbar) to halt all ranks simultaneously.
-2. Switch to the **`MPI`** perspective (`Alt+4`) or click the **MPI** icon on the bottom tool rail (`Alt+5`) to open **`MPI Diagnostics`**.
+2. Click the **MPI** icon on the bottom tool rail (`Alt+5`) or open **`MPI Diagnostics`** / **`Server Rack`** from the dock tabs or `View` menu.
 3. Check the status pill in the header bar:
    * **`STATUS: NO CYCLE`** (teal): Fewer than two ranks are stalled in incompatible blocking MPI calls.
    * **`STATUS: COLL DIVERGENCE`** (crimson): Paused ranks are blocked in different collectives (for example, Rank 0 in `MPI_Bcast` while Rank 1 is in `MPI_Barrier`), or a collective is mixed with a point-to-point wait.
@@ -20,6 +20,8 @@ Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks 
 5. **Double-click** any stalled row (or alert entry at the bottom) to focus that rank and jump both the **Source Editor** and **Disassembly** view directly to your caller line (skipping internal `MPI_*` / `PMPI_*` library frames automatically).
 
 ![Bottom Tool Rail in MPI Diagnostics Mode](screenshots/tool_rail_mpi_diagnostics.png)
+
+![MPI Collective Alignment Matrix](screenshots/mpi_collective_queue_inspector.png)
 
 ### How Deadlock Detection Works
 
@@ -53,6 +55,37 @@ To narrow stepping and **Continue** / **Pause** actions strictly to those diverg
 
 ---
 
+## Unwind Progress Spins (`[MPI WAIT]`), Inspect the Collective Alignment Matrix, and Guard Single-Rank Resumes
+
+When an MPI solver pauses inside OpenMPI PAL, UCX, or Libfabric polling loops (`opal_progress`, `mca_btl_*_progress`, `ucp_worker_progress`, `libmpi*`, `libopen-pal*`, `libucp*`, `libfabric*`), raw frame `0` points inside shared transport libraries rather than your numerical code:
+
+1. **`[MPI WAIT] (<MPI_Symbol>)` Unwinding (`MpiCollectiveAnalyzer`):**
+   * On every `*stopped` event and stack refresh, GridLock classifies transport/progress frames automatically, tags the rank card in **Server Rack** with **`[MPI WAIT] (MPI_Allreduce)`** (amber when aligned, crimson when mismatched), and displays the first non-runtime solver caller `file:line` directly on the rank card.
+2. **Collective Alignment Matrix (`COLLECTIVE ALIGNMENT` & Server Rack Dock):**
+   * Click **`COLLECTIVE ALIGNMENT`** in the **MPI Diagnostics** header bar (or view the compact alignment matrix beneath the **Server Rack** cards) to see active stopped ranks grouped by **`(Caller Location, MPI Collective, Rank Set, Status)`**.
+   * Whenever ranks split across different collectives (`MPI_Allreduce` vs. `MPI_Bcast`) or some ranks wait in a collective while peer ranks remain paused at a non-collective user line, divergent groups highlight in **amber/crimson** (`MISMATCH: SPLIT COLLECTIVES` / `MISMATCH: PEER AT USER LINE`). Double-click any group row to jump straight to its representative rank and solver `file:line`.
+3. **Single-Rank Collective Resume Guard:**
+   * If you trigger **Continue** (`F5`) in single-rank scope (`Rank k`) while the focused rank is parked inside `[MPI WAIT]` on an `MPI_*` collective, GridLock warns of a communicator stall before resuming and offers a one-click **"Continue All Ranks in Communicator"** action.
+4. **Lua Inspection (`gl.mpi.collectives()`):**
+   * Query per-rank `{ rank, in_mpi_wait, collective, caller_file, caller_line, caller_func, mismatch }` tables from Lua plugins and scripts (see [Lua `gl.*` API Reference](Lua-API)).
+
+---
+
+## Inspect Point-to-Point Message Queues & `MPI_Request` Leaks
+
+Non-blocking halo and ghost-DOF exchanges (`MPI_Isend`, `MPI_Irecv`, `MPI_Wait`, `MPI_Waitall`, `MPI_Test`) frequently stall or leak due to off-by-one message tags, mismatched neighbor ranks, or `MPI_Request` variables overwritten in a loop before completion:
+
+1. **Enable the `libgridlock_pmpi.so` Queue Sidecar (Optional `LD_PRELOAD` Toggle):**
+   * Open **Run -> Edit Configurations...** (`LaunchConfigDialog`) and check **`Preload MPI Message Queue & Request Inspector (libgridlock_pmpi.so)`** (or rely on automatic `MPIR_Recvq_posted_head_ptr` / `MPIR_Recvq_unexpected_head_ptr` GDB symbol probing when MPI debug symbols are installed).
+   * When enabled, `libgridlock_pmpi.so` intercepts `MPI_Isend`, `MPI_Irecv`, `MPI_Send`, `MPI_Recv`, `MPI_Wait`, `MPI_Waitall`, `MPI_Test`, and `MPI_Finalize` into an isolated `0600` POSIX shared-memory table (`/dev/shm/gridlock_pmpi_*`, automatically unlinked on session teardown) with PIE-safe DWARF caller `file:line` addresses.
+2. **Inspect Queues & Open `MPI_Request` Handles (`MESSAGE QUEUES`):**
+   * Click **`MESSAGE QUEUES`** in the **MPI Diagnostics** header bar to view **Posted Receives**, **Unexpected Messages**, **Active Sends**, and **Open `MPI_Request` Handles** (`RANK`, `PEER`, `DIRECTION`, `TAG`, `BYTES`, `REQUEST`, `CALLSITE`, `STATUS`), with one-click filter pills (`ALL`, `POSTED RECVS`, `UNEXPECTED`, `ACTIVE SENDS`, `OPEN REQUESTS`).
+   * **Mismatch & Leak Highlighting:** Tag mismatches (`TAG MISMATCH`), off-by-one partner ranks (`OFF-BY-ONE PEER` / `PEER MISMATCH`), overwritten `MPI_Request` slots (`OVERWRITTEN LEAK`), and unwaited handles remaining live on pause or `MPI_Finalize` (`ORPHANED AT FINALIZE`) highlight in crimson/amber. Click any row or diagnostic banner to focus that rank and jump `EditorViewport` directly to the originating `Isend`/`Irecv` callsite.
+3. **Lua Inspection (`gl.mpi.queues([rank])`):**
+   * Query `{ posted_recvs, unexpected, active_sends, open_requests, diagnostics }` across all ranks or a single rank from Lua scripts (see [Lua `gl.*` API Reference](Lua-API)).
+
+---
+
 ## Compare Variable Values Across Ranks
 
 When an algorithm diverges on one rank (such as a ghost-cell boundary drift), compare a variable across all ranks side by side:
@@ -60,7 +93,7 @@ When an algorithm diverges on one rank (such as a ghost-cell boundary drift), co
 1. Open the **`Differential Grid`** tab while paused.
 2. Add the variable or expression you want to track across ranks.
 3. Scan for highlighted outlier cells: GridLock computes the cross-rank consensus value and flags any rank whose value differs from the majority so corrupted ranks stand out immediately.
-4. Click a divergent rank in the **Server Rack** panel (see [Server Rack View](Server-Rack-View.md)) to inspect its call stack, registers, and memory.
+4. Click a divergent rank in the **Server Rack** panel (see [Server Rack View](Server-Rack-View)) to inspect its call stack, registers, and memory.
 
 ---
 
@@ -70,7 +103,7 @@ When launching hybrid MPI + OpenMP binaries:
 
 1. Unless `OMP_NUM_THREADS` is already set in your environment or **Edit -> Preferences -> HPC / Cluster -> MPI Env Vars**, GridLock automatically sets `OMP_NUM_THREADS = max(1, cores / rankCount)` and `OMP_WAIT_POLICY=PASSIVE` so oversubscribed jobs do not spin-lock your CPU.
 2. While paused inside an OpenMP parallel region, use the **`Thread:`** dropdown at the top of the **Call Stack** panel to switch between worker threads on the focused rank.
-3. For a full hands-on Fortran 90/2008 + OpenMP + MPI walkthrough (including `set scheduler-locking on/off`), see the [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP.md).
+3. For a full hands-on Fortran 90/2008 + OpenMP + MPI walkthrough (including `set scheduler-locking on/off`), see the [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP).
 
 ---
 
@@ -98,4 +131,4 @@ When a rank stops inside an internal MPI library frame without DWARF symbols (`?
 * **Package Manager & Environment Verification:** Use the **`Package Manager`** tab on the Docs rail (`Alt+7`) to verify installed MPI/Spack packages (see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search)).
 
 > [!TIP]
-> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), multi-rank telemetry tables (`gl.ui.create_panel`), and `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).
+> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), inspect collective alignment via `gl.mpi.collectives()` and point-to-point queues via `gl.mpi.queues()`, build multi-rank telemetry tables (`gl.ui.create_panel`), and subscribe to `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).

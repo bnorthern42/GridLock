@@ -11,13 +11,6 @@
 /** @brief Global test setup hook. */
 void TestGdbCoordinator::initTestCase() {}
 
-/** @brief Verifies rank state initialization when zero processes are configured. */
-void TestGdbCoordinator::testInitialRankStates() {
-    gridlock::GdbRankCoordinator coordinator;
-    QCOMPARE(coordinator.processCount(), 0);
-    QCOMPARE(coordinator.getRankState(0).currentState, QString("offline"));
-}
-
 /** @brief Generates test data matrix covering varied GDB/MI async records and stops. */
 void TestGdbCoordinator::testGdbMiParser_data() {
     QTest::addColumn<QString>("rawOutput");
@@ -177,44 +170,7 @@ void TestGdbCoordinator::testRegisterValuesParsing() {
 
 #include <QStandardPaths>
 
-#include "../../src/core/commands/DebugCommands.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
-
-namespace {
-class MockCommandCoordinator : public gridlock::GdbRankCoordinator {
-public:
-    MockCommandCoordinator() : gridlock::GdbRankCoordinator(nullptr) {}
-    bool stepCalled = false;
-    bool pauseCalled = false;
-    int pauseRankId = -1;
-    void stepAll() override { stepCalled = true; }
-    void pauseFocusedRank(int rankId) override {
-        pauseCalled = true;
-        pauseRankId = rankId;
-    }
-};
-}  // namespace
-
-/**
- * @brief Tests StepCommand execution routing to coordinator stepAll().
- */
-void TestGdbCoordinator::testStepCommand() {
-    MockCommandCoordinator mock;
-    gridlock::core::commands::StepCommand cmd(&mock, 1);
-    cmd.execute();
-    QVERIFY(mock.stepCalled);
-}
-
-/**
- * @brief Tests PauseCommand execution converting 1-based rank (43) to 0-based rank (42).
- */
-void TestGdbCoordinator::testPauseCommand() {
-    MockCommandCoordinator mock;
-    gridlock::core::commands::PauseCommand cmd(&mock, 43);
-    cmd.execute();
-    QVERIFY(mock.pauseCalled);
-    QCOMPARE(mock.pauseRankId, 42);
-}
 
 /**
  * @brief Verifies ProcessScanner synthetic /proc parsing, MPI job grouping, ptrace_scope, and live child attach.

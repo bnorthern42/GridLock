@@ -25,6 +25,8 @@ struct DeadlockInfo;
 }
 
 namespace gridlock::ui {
+class CollectiveAlignmentWidget;
+class MpiMessageQueueWidget;
 class MpiNetworkLogWidget;
 class OpenMpInspectorWidget;
 
@@ -37,7 +39,13 @@ class MpiDiagnosticsWidget : public QWidget {
 
 public:
     /** @brief Sub-views housed inside MpiDiagnosticsWidget. */
-    enum class DiagnosticsSubView { DeadlockAnalyzer = 0, NetworkLog = 1, OpenMpInspector = 2 };
+    enum class DiagnosticsSubView {
+        DeadlockAnalyzer = 0,
+        NetworkLog = 1,
+        OpenMpInspector = 2,
+        CollectiveAlignment = 3,
+        MessageQueues = 4,
+    };
 
     /** @brief Strongly typed rank wait-state badges rendered in MpiDiagnosticsWidget. */
     enum class RankTelemetryState {
@@ -129,6 +137,12 @@ public slots:
     /** @brief Returns the embedded OpenMP Logical Region, Task, and Barrier Inspector widget. */
     OpenMpInspectorWidget* openMpInspectorWidget() const { return m_openMpInspectorWidget; }
 
+    /** @brief Returns the embedded MPI Collective Alignment Matrix widget. */
+    CollectiveAlignmentWidget* collectiveAlignmentWidget() const { return m_collectiveAlignmentWidget; }
+
+    /** @brief Returns the embedded Point-to-Point Message Queue & MPI_Request Inspector widget. */
+    MpiMessageQueueWidget* messageQueueWidget() const { return m_messageQueueWidget; }
+
     /** @brief Activates the embedded OpenMP Inspector sub-page. */
     void showOpenMpInspector();
 
@@ -207,6 +221,12 @@ private:
     /// Inline header button activating the OpenMP Logical Region, Task, and Barrier Inspector.
     QPushButton* m_openMpModeBtn = nullptr;
 
+    /// Inline header button activating the Collective Alignment Matrix.
+    QPushButton* m_collectiveModeBtn = nullptr;
+
+    /// Inline header button activating the Point-to-Point Message Queue & MPI_Request Inspector.
+    QPushButton* m_messageQueuesModeBtn = nullptr;
+
     /// Status badge label in the 26px control strip.
     QLabel* m_statusBadge = nullptr;
 
@@ -224,6 +244,12 @@ private:
 
     /// Integrated OpenMP logical region, task, and barrier inspector widget.
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
+
+    /// Integrated MPI Collective Alignment Matrix widget.
+    CollectiveAlignmentWidget* m_collectiveAlignmentWidget = nullptr;
+
+    /// Integrated Point-to-Point Message Queue & MPI_Request Inspector widget.
+    MpiMessageQueueWidget* m_messageQueueWidget = nullptr;
 
     /// Formats elapsed session time as MM:SS.mmm for live network log events.
     QString formatSessionTimestamp() const;

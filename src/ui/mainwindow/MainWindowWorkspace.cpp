@@ -37,6 +37,7 @@
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -158,6 +159,8 @@ void MainWindow::setupDocks() {
               dapCoord->toggleBreakpoint(absoluteFilePath, line);
             }
           });
+  connect(m_editorTabManager, &EditorTabManager::openExecutionControlRequested, this,
+          [this](const QString& f, int ln) { openExecutionControlCenter(f, ln); });
   connect(m_editorTabManager, &EditorTabManager::hoverVariableRequested, this,
           [this](const QString& varName, const QPoint& globalPos) {
             if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
@@ -183,6 +186,29 @@ void MainWindow::setupDocks() {
   m_registerView->setObjectName("RegisterViewWidget");
   connect(m_registerView, &RegisterView::addressActivated, this,
           [this](uint64_t addr) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'))); });
+  connect(m_registerView, &RegisterView::openMemoryAtAddressRequested, this, [this](uint64_t addr) {
+    const QString hex = QStringLiteral("0x%1").arg(addr, 0, 16);
+    seekToAddressOrExpression(hex);
+    if (m_memView) {
+      activateBottomTab(m_memView);
+      m_memView->setFocus();
+    }
+  });
+  connect(m_registerView, &RegisterView::castRegisterAsTypeRequested, this,
+          [this](const QString&, const QString&, const QString& castExpr) {
+            if (castExpr.isEmpty()) return;
+            if (m_expressionEvaluatorWidget) {
+              m_expressionEvaluatorWidget->setExpression(castExpr);
+              activateBottomTab(m_expressionEvaluatorWidget);
+            }
+            if (m_differentialGrid) {
+              m_differentialGrid->addVariableColumn(castExpr);
+              emit m_differentialGrid->watchVariableAdded(castExpr);
+            }
+            if (m_coordinator) {
+              m_coordinator->evaluateExpression(m_focusedRank, castExpr);
+            }
+          });
   auto* registersDock = new QDockWidget("Registers", this);
   registersDock->setObjectName("RegisterViewDock");
   registersDock->setWidget(m_registerView);
@@ -278,6 +304,16 @@ void MainWindow::setupDocks() {
   rackFilterLay->addStretch(1);
   rackLayout->addWidget(rackFilterBar);
   rackLayout->addWidget(m_serverRackView, 1);
+  m_rackCollectiveWidget = new CollectiveAlignmentWidget(rackContainer);
+  m_rackCollectiveWidget->setObjectName(QStringLiteral("serverRackCollectiveMatrix"));
+  m_rackCollectiveWidget->setMaximumHeight(110);
+  m_rackCollectiveWidget->setVisible(false);
+  connect(m_rackCollectiveWidget, &CollectiveAlignmentWidget::jumpToCallerRequested,
+          this, [this](int repRank, const QString& file, int line) {
+            setFocusedRank(repRank);
+            if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
+          });
+  rackLayout->addWidget(m_rackCollectiveWidget);
   connect(m_serverRackView, &ServerRackView::ranksUpdated, this, [this](const QMap<int, uint64_t>& rankPcMap) {
     if (m_disassemblyView) m_disassemblyView->setRankAddresses(rankPcMap);
   });
@@ -435,6 +471,9 @@ void MainWindow::setupDocks() {
 
   masterHorizontalSplitter->addWidget(m_editorTabManager);
   masterHorizontalSplitter->addWidget(m_disassemblyView);
+  connect(masterHorizontalSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+    recordCurrentSplitRatio();
+  });
 
   // Synchronize DisassemblyView decompiler suppression whenever Source Editor is shown or hidden.
   class SourceEditorVisibilitySync final : public QObject {
@@ -548,6 +587,13 @@ void MainWindow::setupDocks() {
 
   m_mpiDiagnosticsWidget = new MpiDiagnosticsWidget(m_bottomTabs);
   connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::jumpToFrameRequested, this, &MainWindow::onRankSelected);
+  if (auto* ca = m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+    connect(ca, &CollectiveAlignmentWidget::jumpToCallerRequested,
+            this, [this](int repRank, const QString& file, int line) {
+              setFocusedRank(repRank);
+              if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
+            });
+  }
 
   m_openMpInspectorWidget = m_mpiDiagnosticsWidget->openMpInspectorWidget();
   connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::focusThreadRequested, this,
@@ -592,10 +638,7 @@ void MainWindow::setupDocks() {
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {
     loadSourceFile(path);
     if (auto* sv = sourceCodeView()) {
-      QTextCursor cur(sv->document()->findBlockByNumber(std::max(0, line - 1)));
-      cur.movePosition(QTextCursor::StartOfLine);
-      cur.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, std::max(0, col));
-      sv->setTextCursor(cur);
+      sv->setCursorPosition(std::max(1, line), std::max(0, col));
       sv->centerCursor();
       sv->setFocus();
     }

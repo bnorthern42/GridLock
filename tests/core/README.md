@@ -16,6 +16,8 @@ Standalone unit and integration tests for CLI parsing, TOML/`QSettings` configur
   - Verifies `DeadlockAnalyzer` blocking MPI call patterns, `SIGFPE` trap configuration, conditional breakpoint emission, and variable delta highlighting.
 - `test_project_scaffolder.cpp` (`project_scaffolder_tests`):
   - Verifies `ProjectScaffolder` templates (`MpiCpp`, `MpiC`, `MpiOpenMpCpp`, `MpiFortran`, `ImportExisting`, `ExistingBinarySlurm`), build manifests (`CMake`, `Meson`, `Make`, `SingleFile`), hermetic `detectHostToolchain()`, overwrite/traversal guards, and recursive `.gridlock/` TOML persistence.
+- `test_editor_core.cpp` (`test_editor_core`):
+  - Zero-Qt C++23 unit suite verifying `PieceTable` splits/CRLF/UTF-8 boundaries/100k-line synthetic edits/concurrent `Snapshot` reads, `SelectionSet` multi-cursor normalization/sticky visual columns/`add_next_occurrence()`, `EditHistory` atomic multi-cursor undo/redo/typing coalescing/groups, `AnchorStore` Left/Right gravity, and `BufferEngine` auto-indent and delta callbacks.
 
 ## Expected Behavior & Invariants
 

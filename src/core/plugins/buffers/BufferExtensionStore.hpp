@@ -1,17 +1,23 @@
 /**
  * @file BufferExtensionStore.hpp
- * @brief Implements `gridlock_buf_api_t` virtual/file buffers, cursor/selection sync, and extmarks.
+ * @brief Implements `gridlock_buf_api_t` directly over `BufferEngine` (`PieceTable`) and `AnchorStore`.
  */
 
 #pragma once
 
 #include "../IPluginSubsystem.hpp"
-#include "VirtualBufferModel.hpp"
+#include "core/editor/BufferEngine.hpp"
 #include "gridlock/plugin_buf_api.h"
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include <QHash>
 #include <QObject>
@@ -21,8 +27,31 @@
 namespace gridlock::core::plugins {
 
 /**
+ * @struct ExtmarkRecord
+ * @brief Host-owned extmark tracked natively by `AnchorStore` in UTF-8 byte offsets.
+ */
+struct ExtmarkRecord {
+  uint32_t extmarkId = 0u;
+  uint32_t namespaceId = 0u;
+  uint32_t ownerPluginId = 0u;
+  uint32_t line = 1u;
+  uint32_t col = 0u;
+  core::editor::AnchorId anchorId = core::editor::kInvalidAnchorId;
+  core::editor::Gravity gravity = core::editor::Gravity::Right;
+  QString signText;
+  QString signHlToken;
+  QString virtText;
+  QString virtTextHlToken;
+  int32_t virtTextPos = GRIDLOCK_VIRT_TEXT_EOL;
+  QString lineHlToken;
+  std::vector<core::editor::VirtualLine> virtLines;
+};
+
+/**
  * @class BufferExtensionStore
- * @brief Owns `std::unordered_map<uint64_t, VirtualBufferModel>` and bridges `EditorTabManager` / `SourceCodeView`.
+ * @brief Binds `gl.buf` and `gl.marks` directly to live `SourceCodeView` `BufferEngine`s (or
+ *        headless `BufferEngine`s for virtual scratch buffers) using native UTF-8 byte offsets
+ *        and `AnchorStore` tracking.
  */
 class BufferExtensionStore : public QObject, public IPluginSubsystem {
   Q_OBJECT
@@ -37,6 +66,14 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   void clearAll() override;
 
   uint64_t registerOrUpdateFileBuffer(const QString& canonicalOrAbsPath, const QString& text);
+  void bindBufferEngine(uint64_t bufId, core::editor::BufferEngine* engine);
+  void unbindBufferEngine(uint64_t bufId, core::editor::BufferEngine* engine);
+  [[nodiscard]] bool isBoundToEngine(uint64_t bufId) const;
+  [[nodiscard]] bool isApplyingPluginEdit(uint64_t bufId) const noexcept {
+    return bufId != GRIDLOCK_INVALID_BUF_ID &&
+           m_applyingPluginBufId.load(std::memory_order_acquire) == bufId;
+  }
+
   void syncHostBufferText(uint64_t bufId, const QString& text);
   void syncHostCursorAndSelection(uint64_t bufId,
                                   uint32_t cursorLine,
@@ -52,7 +89,12 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
 
   uint64_t findBuffer(const QString& pathOrUri) const;
   uint32_t lineCount(uint64_t bufId) const;
+  uint64_t bufferRevision(uint64_t bufId) const;
   QString fullText(uint64_t bufId) const;
+  /** @brief Returns `[startZeroBased, endZeroBased)` lines directly as UTF-8 bytes from `PieceTable`. */
+  [[nodiscard]] std::string linesSliceUtf8(uint64_t bufId,
+                                           int32_t startZeroBased,
+                                           int32_t endZeroBased) const;
   bool isVirtualBuffer(uint64_t bufId) const;
   bool isReadOnlyBuffer(uint64_t bufId) const;
   QString uriForBuffer(uint64_t bufId) const;
@@ -61,6 +103,21 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   QVector<ExtmarkRecord> extmarksInRange(uint64_t bufId,
                                          uint32_t startLineOneBased,
                                          uint32_t endLineOneBased) const;
+  bool updateExtmarkGravity(uint64_t bufId,
+                            uint32_t nsId,
+                            uint32_t extmarkId,
+                            core::editor::Gravity gravity);
+
+  // --- Shared AnchorStore helpers for MarksAndRegistersStore & PluginDiagnosticsStore ---
+  core::editor::AnchorId createBufferAnchor(
+      uint64_t bufId,
+      uint32_t lineOneBased,
+      uint32_t colZeroBased,
+      core::editor::Gravity gravity = core::editor::Gravity::Right);
+  std::optional<std::pair<uint32_t, uint32_t>> resolveBufferAnchor(
+      uint64_t bufId,
+      core::editor::AnchorId anchorId) const;
+  void removeBufferAnchor(uint64_t bufId, core::editor::AnchorId anchorId);
 
  signals:
   void virtualBufferOpened(uint64_t bufferId,
@@ -77,8 +134,72 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
                                 uint32_t endLine,
                                 uint32_t endCol);
   void bufferExtmarksChanged(uint64_t bufferId);
+  void bufferEngineRebound(uint64_t bufferId);
 
  private:
+  struct BufferEntry {
+    BufferEntry();
+    BufferEntry(BufferEntry&&) noexcept = default;
+    BufferEntry& operator=(BufferEntry&&) noexcept = default;
+    BufferEntry(const BufferEntry&) = delete;
+    BufferEntry& operator=(const BufferEntry&) = delete;
+
+    uint64_t bufferId = GRIDLOCK_INVALID_BUF_ID;
+    uint32_t ownerPluginId = 0u;
+    QString uri;
+    QString title;
+    uint32_t flags = GRIDLOCK_BUF_FLAG_NONE;
+    bool isVirtual = false;
+
+    std::unique_ptr<core::editor::BufferEngine> ownedEngine;
+    core::editor::BufferEngine* boundEngine = nullptr;
+    std::vector<ExtmarkRecord> extmarks;
+
+    [[nodiscard]] core::editor::BufferEngine& engine() noexcept {
+      return (boundEngine != nullptr) ? *boundEngine : *ownedEngine;
+    }
+    [[nodiscard]] const core::editor::BufferEngine& engine() const noexcept {
+      return (boundEngine != nullptr) ? *boundEngine : *ownedEngine;
+    }
+    [[nodiscard]] bool isBound() const noexcept { return boundEngine != nullptr; }
+    [[nodiscard]] bool isReadOnly() const noexcept { return (flags & GRIDLOCK_BUF_FLAG_READONLY) != 0u; }
+  };
+
+  // Native UTF-8 BufferEngine / PieceTable / AnchorStore helpers (BufferExtensionStoreOps.cpp).
+  static size_t lineColToByteOffset(const core::editor::BufferEngine& eng,
+                                    uint32_t lineOneBased,
+                                    uint32_t colZeroBased);
+  static void bindEntryEngine(BufferEntry& entry, core::editor::BufferEngine* liveEngine);
+  static void unbindEntryEngine(BufferEntry& entry, core::editor::BufferEngine* liveEngine);
+  static void setEntryFullTextUtf8(BufferEntry& entry, const std::string& utf8);
+  static std::string sliceEntryLinesUtf8(const core::editor::BufferEngine& eng,
+                                         int32_t startZeroBased,
+                                         int32_t endZeroBased);
+  static void replaceEntryLinesUtf8(core::editor::BufferEngine& eng,
+                                    int32_t startZeroBased,
+                                    int32_t endZeroBased,
+                                    const char* const* linesUtf8,
+                                    size_t lineCount);
+  static void getEntrySelectionUtf8(const core::editor::BufferEngine& eng,
+                                    uint32_t& outStartLine,
+                                    uint32_t& outStartCol,
+                                    uint32_t& outEndLine,
+                                    uint32_t& outEndCol,
+                                    std::string* outUtf8 = nullptr);
+  static void resolveExtmarkPosition(const core::editor::BufferEngine& eng, ExtmarkRecord& rec);
+  static void reanchorEntryExtmarks(BufferEntry& entry);
+  static void upsertEntryExtmark(BufferEntry& entry, ExtmarkRecord rec);
+  static bool removeEntryExtmark(BufferEntry& entry, uint32_t nsId, uint32_t extmarkId);
+  static bool updateEntryExtmarkGravity(BufferEntry& entry,
+                                        uint32_t nsId,
+                                        uint32_t extmarkId,
+                                        core::editor::Gravity gravity);
+  static void clearEntryNamespace(BufferEntry& entry, uint32_t nsId);
+  static void purgeEntryPluginExtmarks(BufferEntry& entry, uint32_t pluginId);
+  static QVector<ExtmarkRecord> queryEntryExtmarks(const BufferEntry& entry,
+                                                   uint32_t startLineOneBased,
+                                                   uint32_t endLineOneBased);
+
   static GridLockStatus GRIDLOCK_CALL cbOpenVirtual(void* hostCtx,
                                                     const char* uriUtf8,
                                                     const char* titleUtf8,
@@ -144,16 +265,30 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbClearNamespace(void* hostCtx,
                                                        gridlock_buf_id_t bufId,
                                                        uint32_t nsId) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSetExtmarkVirtLines(void* hostCtx,
+                                                            gridlock_buf_id_t bufId,
+                                                            uint32_t nsId,
+                                                            uint32_t extmarkId,
+                                                            const gridlock_virt_line_t* lines,
+                                                            size_t lineCount) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbGetExtmarkVirtLines(void* hostCtx,
+                                                            gridlock_buf_id_t bufId,
+                                                            uint32_t nsId,
+                                                            uint32_t extmarkId,
+                                                            char* outJsonUtf8,
+                                                            size_t cap,
+                                                            size_t* outLen) noexcept;
 
   static QString normalizeUriOrPath(const QString& raw);
 
   gridlock_buf_api_t m_vtable{};
-  mutable std::mutex m_mutex;
+  mutable std::recursive_mutex m_mutex;
+  std::atomic<uint64_t> m_applyingPluginBufId{GRIDLOCK_INVALID_BUF_ID};
   uint64_t m_nextBufferId = 1u;
   uint32_t m_nextNamespaceId = 1u;
   uint32_t m_nextExtmarkId = 1u;
   uint64_t m_activeBufferId = GRIDLOCK_INVALID_BUF_ID;
-  std::unordered_map<uint64_t, VirtualBufferModel> m_buffers;
+  std::unordered_map<uint64_t, BufferEntry> m_buffers;
   QHash<QString, uint64_t> m_uriToId;
   QHash<QString, uint32_t> m_namespacesByName;
 };

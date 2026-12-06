@@ -1,64 +1,52 @@
 /**
  * @file SourceCodeEditingHelpers.cpp
- * @brief Implementation of smart auto-indent, delimiter auto-closing, and balanced bracket highlighting.
+ * @brief Implementation of smart auto-indent, delimiter auto-closing, and balanced bracket highlighting
+ *        backed by `core::editor::BufferEngine`.
  */
 
 #include "SourceCodeEditingHelpers.hpp"
 
 #include <algorithm>
+#include <string>
 
 #include <QColor>
 #include <QKeyEvent>
 #include <QRegularExpression>
-#include <QTextBlock>
-#include <QTextCursor>
 
 namespace gridlock::ui {
 namespace {
 
-bool isOpeningDelimiter(QChar ch) noexcept {
-  return ch == QLatin1Char('(') || ch == QLatin1Char('[') || ch == QLatin1Char('{');
-}
+bool isOpeningDelimiter(char ch) noexcept { return ch == '(' || ch == '[' || ch == '{'; }
+bool isClosingDelimiter(char ch) noexcept { return ch == ')' || ch == ']' || ch == '}'; }
 
-bool isClosingDelimiter(QChar ch) noexcept {
-  return ch == QLatin1Char(')') || ch == QLatin1Char(']') || ch == QLatin1Char('}');
-}
-
-QChar matchingDelimiterFor(QChar ch) noexcept {
-  switch (ch.unicode()) {
-    case '(': return QLatin1Char(')');
-    case '[': return QLatin1Char(']');
-    case '{': return QLatin1Char('}');
-    case ')': return QLatin1Char('(');
-    case ']': return QLatin1Char('[');
-    case '}': return QLatin1Char('{');
-    case '"': return QLatin1Char('"');
-    case '\'': return QLatin1Char('\'');
-    default: return QChar();
+char matchingDelimiterChar(char ch) noexcept {
+  switch (ch) {
+    case '(': return ')';
+    case '[': return ']';
+    case '{': return '}';
+    case ')': return '(';
+    case ']': return '[';
+    case '}': return '{';
+    case '"': return '"';
+    case '\'': return '\'';
+    default: return '\0';
   }
 }
 
-bool isAutoPaired(QChar prev, QChar next) noexcept {
-  return (prev == QLatin1Char('(') && next == QLatin1Char(')')) ||
-         (prev == QLatin1Char('[') && next == QLatin1Char(']')) ||
-         (prev == QLatin1Char('{') && next == QLatin1Char('}')) ||
-         (prev == QLatin1Char('"') && next == QLatin1Char('"')) ||
-         (prev == QLatin1Char('\'') && next == QLatin1Char('\''));
+bool isAutoPaired(char prev, char next) noexcept {
+  return (prev == '(' && next == ')') || (prev == '[' && next == ']') ||
+         (prev == '{' && next == '}') || (prev == '"' && next == '"') ||
+         (prev == '\'' && next == '\'');
 }
 
 bool isInsideFortranComment(const QString& lineText, int col) {
-  bool inSingle = false;
-  bool inDouble = false;
+  bool inSingle = false, inDouble = false;
   const int limit = std::min(col, static_cast<int>(lineText.size()));
   for (int i = 0; i < limit; ++i) {
     const QChar c = lineText.at(i);
-    if (c == QLatin1Char('\'') && !inDouble) {
-      inSingle = !inSingle;
-    } else if (c == QLatin1Char('"') && !inSingle) {
-      inDouble = !inDouble;
-    } else if (c == QLatin1Char('!') && !inSingle && !inDouble) {
-      return true;
-    }
+    if (c == QLatin1Char('\'') && !inDouble) inSingle = !inSingle;
+    else if (c == QLatin1Char('"') && !inSingle) inDouble = !inDouble;
+    else if (c == QLatin1Char('!') && !inSingle && !inDouble) return true;
   }
   return false;
 }
@@ -66,8 +54,7 @@ bool isInsideFortranComment(const QString& lineText, int col) {
 bool shouldIndentFortranLine(const QString& rawLeft) {
   QString stripped;
   stripped.reserve(rawLeft.size());
-  bool inSingle = false;
-  bool inDouble = false;
+  bool inSingle = false, inDouble = false;
   for (QChar c : rawLeft) {
     if (c == QLatin1Char('\'') && !inDouble) inSingle = !inSingle;
     else if (c == QLatin1Char('"') && !inSingle) inDouble = !inDouble;
@@ -76,7 +63,6 @@ bool shouldIndentFortranLine(const QString& rawLeft) {
   }
   const QString low = stripped.trimmed().toLower();
   if (low.isEmpty()) return false;
-
   static const QRegularExpression blockStartRe(QStringLiteral(
       "^(?:(?:recursive|pure|elemental|impure)\\s+)*(?:program|subroutine|function)\\b"
       "|^module\\s+(?!procedure\\b)\\w+"
@@ -91,185 +77,178 @@ bool shouldIndentFortranLine(const QString& rawLeft) {
 
 }  // namespace
 
-bool SourceCodeEditingHelpers::handleSmartReturn(QPlainTextEdit* editor, bool isFortran, int indentWidth) {
-  if (!editor || !editor->document() || editor->isReadOnly()) return false;
-
-  QTextCursor cur = editor->textCursor();
-  const int safeIndent = std::clamp(indentWidth, 1, 16);
-  const QString unitIndent(safeIndent, QLatin1Char(' '));
-
-  cur.beginEditBlock();
-  if (cur.hasSelection()) {
-    cur.removeSelectedText();
-  }
-
-  const QTextBlock block = cur.block();
-  const QString lineText = block.text();
-  const int col = std::clamp(cur.positionInBlock(), 0, static_cast<int>(lineText.size()));
-
-  int wsLen = 0;
-  while (wsLen < lineText.size() && (lineText.at(wsLen) == QLatin1Char(' ') || lineText.at(wsLen) == QLatin1Char('\t'))) {
-    ++wsLen;
-  }
-  const QString baseIndent = lineText.left(wsLen);
-  const QString leftTrimmed = lineText.left(col).trimmed();
-  const QString rightTrimmed = lineText.mid(col).trimmed();
-
-  if (!isFortran && leftTrimmed.endsWith(QLatin1Char('{')) && rightTrimmed.startsWith(QLatin1Char('}'))) {
-    const QString inner = baseIndent + unitIndent;
-    cur.insertText(QLatin1Char('\n') + inner + QLatin1Char('\n') + baseIndent);
-    cur.movePosition(QTextCursor::Up);
-    cur.movePosition(QTextCursor::EndOfLine);
-    cur.endEditBlock();
-    editor->setTextCursor(cur);
-    editor->ensureCursorVisible();
+bool SourceCodeEditingHelpers::handleSmartReturn(core::editor::BufferEngine& engine,
+                                                 bool isFortran,
+                                                 int indentWidth) {
+  if (engine.selections().is_multi_cursor()) {
+    engine.newline_with_autoindent();
     return true;
   }
 
-  const bool increase = isFortran
-                            ? shouldIndentFortranLine(lineText.left(col))
-                            : (leftTrimmed.endsWith(QLatin1Char('{')) || leftTrimmed.endsWith(QLatin1Char(':')));
-  cur.insertText(QLatin1Char('\n') + baseIndent + (increase ? unitIndent : QString()));
-  cur.endEditBlock();
-  editor->setTextCursor(cur);
-  editor->ensureCursorVisible();
+  const auto prim = engine.selections().primary();
+  const int safeIndent = std::clamp(indentWidth, 1, 16);
+  const std::string unitIndent(static_cast<size_t>(safeIndent), ' ');
+
+  const auto startPt = engine.offset_to_point(prim.start_byte());
+  const auto lr = engine.line_range(startPt.line);
+  const std::string lineUtf8 = engine.line_text(startPt.line);
+  const size_t colByte = std::min(prim.start_byte() - lr.start_byte, lineUtf8.size());
+  const size_t endColByte =
+      (engine.offset_to_point(prim.end_byte()).line == startPt.line)
+          ? std::min(prim.end_byte() - lr.start_byte, lineUtf8.size())
+          : lineUtf8.size();
+
+  size_t wsLen = 0;
+  while (wsLen < lineUtf8.size() && (lineUtf8[wsLen] == ' ' || lineUtf8[wsLen] == '\t')) ++wsLen;
+  const std::string baseIndent = lineUtf8.substr(0, wsLen);
+  const QString leftQ = QString::fromUtf8(lineUtf8.data(), static_cast<qsizetype>(colByte));
+  const QString leftTrim = leftQ.trimmed();
+  const QString rightTrim =
+      QString::fromUtf8(lineUtf8.data() + endColByte,
+                        static_cast<qsizetype>(lineUtf8.size() - endColByte))
+          .trimmed();
+
+  engine.begin_undo_group();
+  if (!isFortran && leftTrim.endsWith(QLatin1Char('{')) && rightTrim.startsWith(QLatin1Char('}'))) {
+    const std::string inner = baseIndent + unitIndent;
+    const std::string rep = "\n" + inner + "\n" + baseIndent;
+    engine.replace_range(prim.start_byte(), prim.byte_length(), rep);
+    engine.set_cursor(prim.start_byte() + 1 + inner.size());
+    engine.end_undo_group();
+    return true;
+  }
+
+  const bool increase =
+      isFortran ? shouldIndentFortranLine(leftQ)
+                : (leftTrim.endsWith(QLatin1Char('{')) || leftTrim.endsWith(QLatin1Char(':')));
+  const std::string rep = "\n" + baseIndent + (increase ? unitIndent : std::string{});
+  engine.replace_range(prim.start_byte(), prim.byte_length(), rep);
+  engine.set_cursor(prim.start_byte() + rep.size());
+  engine.end_undo_group();
   return true;
 }
 
-bool SourceCodeEditingHelpers::handleAutoCloseKey(QPlainTextEdit* editor, const QKeyEvent* event, bool isFortran) {
-  if (!editor || !event || !editor->document() || editor->isReadOnly()) return false;
+bool SourceCodeEditingHelpers::handleAutoCloseKey(core::editor::BufferEngine& engine,
+                                                  const QKeyEvent* event,
+                                                  bool isFortran) {
+  if (!event || engine.selections().is_multi_cursor()) return false;
   const Qt::KeyboardModifiers badMods =
       event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
   if (badMods != Qt::NoModifier) return false;
   const QString txt = event->text();
-  if (txt.size() != 1) return false;
+  if (txt.size() != 1 || txt.at(0).unicode() >= 0x80u) return false;
 
-  const QChar ch = txt.at(0);
-  QTextCursor cur = editor->textCursor();
-  if (cur.hasSelection()) return false;
+  const auto prim = engine.selections().primary();
+  if (!prim.is_caret()) return false;
 
-  const QTextDocument* doc = editor->document();
-  const int pos = cur.position();
-  const QChar nextChar = (pos >= 0 && pos < doc->characterCount() - 1) ? doc->characterAt(pos) : QChar();
-  const QChar prevChar = (pos > 0) ? doc->characterAt(pos - 1) : QChar();
+  const char ch = static_cast<char>(txt.at(0).unicode());
+  const size_t pos = prim.active_byte;
+  const size_t total = engine.byte_length();
+  const char nextChar = (pos < total) ? engine.piece_table().byte_at(pos) : '\0';
+  const char prevChar = (pos > 0) ? engine.piece_table().byte_at(pos - 1) : '\0';
 
-  // Skip over an immediately following closing delimiter or matching quote.
-  if ((isClosingDelimiter(ch) || ch == QLatin1Char('"') || ch == QLatin1Char('\'')) && nextChar == ch) {
-    if (prevChar == QLatin1Char('\\')) return false;
-    cur.movePosition(QTextCursor::Right);
-    editor->setTextCursor(cur);
+  if ((isClosingDelimiter(ch) || ch == '"' || ch == '\'') && nextChar == ch) {
+    if (prevChar == '\\') return false;
+    engine.set_cursor(pos + 1);
     return true;
   }
 
-  const bool isOpen = isOpeningDelimiter(ch) || ch == QLatin1Char('"') || ch == QLatin1Char('\'');
-  if (!isOpen) return false;
-
-  if (ch == QLatin1Char('\'')) {
-    if (isFortran && isInsideFortranComment(cur.block().text(), cur.positionInBlock())) {
-      return false;
-    }
-    if (!isFortran && (prevChar.isLetterOrNumber() || prevChar == QLatin1Char('_'))) {
+  if (!(isOpeningDelimiter(ch) || ch == '"' || ch == '\'')) return false;
+  if (ch == '\'') {
+    const auto pt = engine.offset_to_point(pos);
+    const QString lineQ = QString::fromStdString(engine.line_text(pt.line));
+    if (isFortran && isInsideFortranComment(lineQ, static_cast<int>(pt.column))) return false;
+    if (!isFortran && (QChar::fromLatin1(prevChar).isLetterOrNumber() || prevChar == '_')) {
       return false;
     }
   }
-  if ((ch == QLatin1Char('"') || ch == QLatin1Char('\'')) && prevChar == QLatin1Char('\\')) {
-    return false;
-  }
+  if ((ch == '"' || ch == '\'') && prevChar == '\\') return false;
 
-  const QChar closing = matchingDelimiterFor(ch);
-  if (closing.isNull()) return false;
+  const char closing = matchingDelimiterChar(ch);
+  if (closing == '\0') return false;
 
-  cur.beginEditBlock();
-  cur.insertText(QString(ch) + QString(closing));
-  cur.movePosition(QTextCursor::Left);
-  cur.endEditBlock();
-  editor->setTextCursor(cur);
+  const char pairStr[3] = {ch, closing, '\0'};
+  engine.begin_undo_group();
+  engine.insert_text(std::string_view(pairStr, 2));
+  engine.set_cursor(pos + 1);
+  engine.end_undo_group();
   return true;
 }
 
-bool SourceCodeEditingHelpers::handlePairedBackspace(QPlainTextEdit* editor) {
-  if (!editor || !editor->document() || editor->isReadOnly()) return false;
-  QTextCursor cur = editor->textCursor();
-  if (cur.hasSelection()) return false;
+bool SourceCodeEditingHelpers::handlePairedBackspace(core::editor::BufferEngine& engine) {
+  if (engine.selections().is_multi_cursor()) return false;
+  const auto prim = engine.selections().primary();
+  if (!prim.is_caret()) return false;
 
-  const QTextDocument* doc = editor->document();
-  const int pos = cur.position();
-  if (pos <= 0 || pos >= doc->characterCount() - 1) return false;
-
-  const QChar prev = doc->characterAt(pos - 1);
-  const QChar next = doc->characterAt(pos);
+  const size_t pos = prim.active_byte;
+  if (pos == 0 || pos >= engine.byte_length()) return false;
+  const char prev = engine.piece_table().byte_at(pos - 1);
+  const char next = engine.piece_table().byte_at(pos);
   if (!isAutoPaired(prev, next)) return false;
 
-  cur.beginEditBlock();
-  cur.deletePreviousChar();
-  cur.deleteChar();
-  cur.endEditBlock();
-  editor->setTextCursor(cur);
+  engine.begin_undo_group();
+  engine.replace_range(pos - 1, 2, "");
+  engine.set_cursor(pos - 1);
+  engine.end_undo_group();
   return true;
 }
 
-BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(const QTextDocument* doc, int cursorPos, bool isFortran) {
+BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(
+    const core::editor::BufferEngine& engine,
+    size_t byteOffset,
+    bool isFortran) {
   BracketMatchResult res;
-  if (!doc) return res;
-  const int totalChars = doc->characterCount();
-  if (totalChars <= 1) return res;
-
-  auto bracketAt = [&](int p) -> QChar {
-    if (p < 0 || p >= totalChars - 1) return QChar();
-    const QChar c = doc->characterAt(p);
-    return (isOpeningDelimiter(c) || isClosingDelimiter(c)) ? c : QChar();
+  if (engine.empty()) return res;
+  const std::string text = engine.text();
+  const int n = static_cast<int>(text.size());
+  const int cursorPos = std::clamp(static_cast<int>(byteOffset), 0, n);
+  auto bracketAt = [&](int p) -> char {
+    if (p < 0 || p >= n) return '\0';
+    const unsigned char u = static_cast<unsigned char>(text[static_cast<size_t>(p)]);
+    if (u >= 0x80u) return '\0';
+    const char c = static_cast<char>(u);
+    return (isOpeningDelimiter(c) || isClosingDelimiter(c)) ? c : '\0';
   };
 
   int anchorPos = -1;
-  QChar anchorChar = bracketAt(cursorPos);
-  if (!anchorChar.isNull()) {
-    anchorPos = cursorPos;
-  } else {
-    anchorChar = bracketAt(cursorPos - 1);
-    if (!anchorChar.isNull()) anchorPos = cursorPos - 1;
-  }
+  char anchorChar = bracketAt(cursorPos);
+  if (anchorChar != '\0') anchorPos = cursorPos;
+  else if ((anchorChar = bracketAt(cursorPos - 1)) != '\0') anchorPos = cursorPos - 1;
   if (anchorPos < 0) return res;
 
-  const QChar targetChar = matchingDelimiterFor(anchorChar);
+  const char targetChar = matchingDelimiterChar(anchorChar);
   const bool forward = isOpeningDelimiter(anchorChar);
-  const QString text = doc->toPlainText();
-  if (anchorPos >= text.size()) return res;
 
   auto isCommentOrStringAt = [&](int idx) -> bool {
-    // Simple local line scan for string literals and line comments.
-    int lineStart = text.lastIndexOf(QLatin1Char('\n'), idx);
-    lineStart = (lineStart < 0) ? 0 : lineStart + 1;
-    bool inSingle = false;
-    bool inDouble = false;
-    for (int i = lineStart; i <= idx && i < text.size(); ++i) {
-      const QChar c = text.at(i);
-      const QChar prev = (i > lineStart) ? text.at(i - 1) : QChar();
-      if (c == QLatin1Char('"') && !inSingle && prev != QLatin1Char('\\')) {
+    int lineStart = idx;
+    while (lineStart > 0 && text[static_cast<size_t>(lineStart - 1)] != '\n') --lineStart;
+    bool inSingle = false, inDouble = false;
+    for (int i = lineStart; i <= idx && i < n; ++i) {
+      const char c = text[static_cast<size_t>(i)];
+      const char prev = (i > lineStart) ? text[static_cast<size_t>(i - 1)] : '\0';
+      if (c == '"' && !inSingle && prev != '\\') {
         if (i == idx) return true;
         inDouble = !inDouble;
-      } else if (c == QLatin1Char('\'') && !inDouble && prev != QLatin1Char('\\')) {
+      } else if (c == '\'' && !inDouble && prev != '\\') {
         if (i == idx) return true;
         inSingle = !inSingle;
       } else if (!inSingle && !inDouble) {
-        if (isFortran && c == QLatin1Char('!')) return true;
-        if (!isFortran && c == QLatin1Char('/') && i + 1 < text.size() && text.at(i + 1) == QLatin1Char('/')) {
+        if (isFortran && c == '!') return true;
+        if (!isFortran && c == '/' && i + 1 < n && text[static_cast<size_t>(i + 1)] == '/') {
           return true;
         }
       }
     }
     return inSingle || inDouble;
   };
-
   if (isCommentOrStringAt(anchorPos)) return res;
 
   int depth = 1;
   if (forward) {
-    for (int i = anchorPos + 1; i < text.size(); ++i) {
-      const QChar c = text.at(i);
-      if (c != anchorChar && c != targetChar) continue;
-      if (isCommentOrStringAt(i)) continue;
-      if (c == anchorChar) ++depth;
-      else if (c == targetChar) --depth;
+    for (int i = anchorPos + 1; i < n; ++i) {
+      const char c = text[static_cast<size_t>(i)];
+      if ((c != anchorChar && c != targetChar) || isCommentOrStringAt(i)) continue;
+      depth += (c == anchorChar) ? 1 : -1;
       if (depth == 0) {
         res.openPos = anchorPos;
         res.closePos = i;
@@ -278,11 +257,9 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(const QTextDocu
     }
   } else {
     for (int i = anchorPos - 1; i >= 0; --i) {
-      const QChar c = text.at(i);
-      if (c != anchorChar && c != targetChar) continue;
-      if (isCommentOrStringAt(i)) continue;
-      if (c == anchorChar) ++depth;
-      else if (c == targetChar) --depth;
+      const char c = text[static_cast<size_t>(i)];
+      if ((c != anchorChar && c != targetChar) || isCommentOrStringAt(i)) continue;
+      depth += (c == anchorChar) ? 1 : -1;
       if (depth == 0) {
         res.openPos = i;
         res.closePos = anchorPos;
@@ -290,47 +267,8 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(const QTextDocu
       }
     }
   }
-
   res.unmatchedPos = anchorPos;
   return res;
-}
-
-QList<QTextEdit::ExtraSelection> SourceCodeEditingHelpers::bracketSelections(
-    const QTextDocument* doc,
-    int cursorPos,
-    bool isFortran,
-    const core::managers::ThemeManager::ThemePalette& palette,
-    bool* hasUnmatchedOut) {
-  QList<QTextEdit::ExtraSelection> out;
-  const BracketMatchResult m = findMatchingBracket(doc, cursorPos, isFortran);
-  if (hasUnmatchedOut) *hasUnmatchedOut = m.hasUnmatched();
-  if (!doc) return out;
-
-  auto makeSel = [&](int pos, const QColor& bg, const QColor& fg) {
-    QTextEdit::ExtraSelection sel;
-    QTextCursor c(const_cast<QTextDocument*>(doc));
-    c.setPosition(pos);
-    c.setPosition(pos + 1, QTextCursor::KeepAnchor);
-    sel.cursor = c;
-    sel.format.setBackground(bg);
-    sel.format.setForeground(fg);
-    sel.format.setFontWeight(QFont::Bold);
-    return sel;
-  };
-
-  if (m.hasMatch()) {
-    QColor bg(palette.accentHex);
-    bg.setAlpha(palette.isDark ? 70 : 55);
-    const QColor fg(palette.accentHex);
-    out.append(makeSel(m.openPos, bg, fg));
-    out.append(makeSel(m.closePos, bg, fg));
-  } else if (m.hasUnmatched()) {
-    QColor bg(palette.errorBgHex.isEmpty() ? palette.errorHex : palette.errorBgHex);
-    bg.setAlpha(palette.isDark ? 120 : 85);
-    const QColor fg(palette.errorHex);
-    out.append(makeSel(m.unmatchedPos, bg, fg));
-  }
-  return out;
 }
 
 }  // namespace gridlock::ui

@@ -1,0 +1,129 @@
+/**
+ * @file EditorGutter.hpp
+ * @brief `QPainter`-rendered editor gutter synchronized with `EditorViewport`, `BufferEngine`,
+ *        and `AnchorStore` for 1-based line numbers, breakpoints, and MPI rank execution badges.
+ */
+
+#pragma once
+
+#include "EditorViewport.hpp"
+#include "core/editor/AnchorStore.hpp"
+#include "core/editor/BufferEngine.hpp"
+
+#include <QColor>
+#include <QFont>
+#include <QPointer>
+#include <QSize>
+#include <QWidget>
+
+#include <cstddef>
+#include <vector>
+
+namespace gridlock::ui::editor {
+
+/**
+ * @struct RankLocation
+ * @brief Describes an MPI rank paused at a 0-based source `line` for gutter badge rendering.
+ */
+struct RankLocation {
+  int rank_id = 0;            ///< MPI rank index (`0 .. N-1`).
+  size_t line = 0;            ///< 0-based source line index.
+  bool is_active_rank = false;  ///< True when this rank is currently focused in the debugger UI.
+
+  constexpr bool operator==(const RankLocation&) const noexcept = default;
+};
+
+/**
+ * @struct EditorGutterPalette
+ * @brief Theme-ready color tokens used by `EditorGutter`.
+ */
+struct EditorGutterPalette {
+  QColor background{0x11, 0x14, 0x1B};
+  QColor active_line_bg{0x1E, 0x24, 0x32};
+  QColor border{0x26, 0x2C, 0x3A};
+  QColor line_number_fg{0x5C, 0x63, 0x70};
+  QColor active_line_fg{0xDC, 0xE2, 0xF0};
+  QColor breakpoint_fill{0xE0, 0x52, 0x52};
+  QColor active_rank_bg{0xE5, 0xC0, 0x7B};
+  QColor active_rank_fg{0x14, 0x17, 0x1F};
+  QColor inactive_rank_bg{0x2C, 0x42, 0x5E};
+  QColor inactive_rank_fg{0xD6, 0xE2, 0xF0};
+};
+
+/**
+ * @class EditorGutter
+ * @brief Left margin widget rendering line numbers, `AnchorStore`-tracked breakpoints, and rank pills.
+ */
+class EditorGutter : public QWidget {
+  Q_OBJECT
+
+ public:
+  explicit EditorGutter(QWidget* parent = nullptr);
+  EditorGutter(EditorViewport* viewport,
+               core::editor::BufferEngine* buffer,
+               QWidget* parent = nullptr);
+  ~EditorGutter() override;
+
+  /** @brief Binds the gutter to `viewport` and `buffer`, setting left viewport margins and listeners. */
+  void attach_to(EditorViewport* viewport, core::editor::BufferEngine* buffer);
+
+  /** @brief Updates gutter colors and schedules a repaint. */
+  void set_palette_colors(const EditorGutterPalette& palette);
+  [[nodiscard]] const EditorGutterPalette& palette_colors() const noexcept { return m_palette; }
+
+  // --- Breakpoints (AnchorStore-backed) ---
+
+  /** @brief Toggles a breakpoint at 0-based `line` and emits `breakpointToggled(line, enabled)`. */
+  bool toggle_breakpoint(size_t line);
+  [[nodiscard]] bool has_breakpoint(size_t line) const;
+  [[nodiscard]] std::vector<size_t> breakpoint_lines() const;
+  void clear_breakpoints();
+  void set_logpoint_lines(std::vector<size_t> lines);
+  [[nodiscard]] std::vector<size_t> logpoint_lines() const;
+
+  // --- Multi-rank MPI execution badges (AnchorStore-backed) ---
+
+  void set_rank_locations(std::vector<RankLocation> ranks);
+  void clear_rank_locations();
+  [[nodiscard]] std::vector<RankLocation> rank_locations() const;
+
+  /** @brief Returns the center point in gutter-local coordinates for clicking the breakpoint lane on `line`. */
+  [[nodiscard]] QPoint breakpoint_click_point(size_t line) const;
+
+  [[nodiscard]] QSize sizeHint() const override;
+
+ signals:
+  void breakpointToggled(size_t line, bool enabled);
+
+ protected:
+  bool eventFilter(QObject* watched, QEvent* event) override;
+  void paintEvent(QPaintEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
+
+ private:
+  struct TrackedRank {
+    int rank_id = 0;
+    bool is_active_rank = false;
+    core::editor::AnchorId anchor_id = core::editor::kInvalidAnchorId;
+  };
+
+  void detach_buffer_listener();
+  void handle_buffer_change(const core::editor::BufferChangeEvent& event);
+  [[nodiscard]] int compute_gutter_width() const;
+  void sync_geometry_and_margins();
+  [[nodiscard]] qreal line_height_px() const;
+  [[nodiscard]] qreal top_padding_px() const;
+  [[nodiscard]] int scroll_y_px() const;
+
+  QPointer<EditorViewport> m_viewport;
+  core::editor::BufferEngine* m_buffer = nullptr;
+  core::editor::BufferEngine::ChangeListenerId m_listenerId = 0;
+  EditorGutterPalette m_palette;
+  std::vector<core::editor::AnchorId> m_breakpointAnchors;
+  std::vector<core::editor::AnchorId> m_logpointAnchors;
+  std::vector<TrackedRank> m_rankEntries;
+  int m_cachedWidth = 44;
+};
+
+}  // namespace gridlock::ui::editor

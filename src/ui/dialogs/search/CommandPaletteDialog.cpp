@@ -33,9 +33,9 @@
 #include "../../../core/binary/ElfBinaryInspector.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../../core/plugins/loader/PluginManager.hpp"
+#include "../../../services/editor/TreeSitterService.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
-#include "../../views/editor/EditorSyntaxHighlighter.hpp"
 #include "../../views/mpi/ServerRackView.hpp"
 #include "../../views/editor/SourceCodeView.hpp"
 #include "../../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -48,7 +48,7 @@ void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBas
     if (split && mw->editorTabManager()) {
         auto* etm = mw->editorTabManager();
         if (SourceCodeView* sec = etm->openFileInSplit(absPath, Qt::Horizontal)) {
-            sec->setTextCursor(QTextCursor(sec->document()->findBlockByNumber(qMax(0, lineOneBased - 1))));
+            sec->setCursorPosition(std::max(1, lineOneBased), 0);
             sec->centerCursor();
             sec->setFocus();
             return;
@@ -58,7 +58,7 @@ void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBas
         if (auto* sv = mw->editorTabManager()->navigateToLocation(absPath, lineOneBased, 0)) { sv->setFocus(); return; }
     mw->loadSourceFile(absPath);
     if (SourceCodeView* view = mw->sourceCodeView()) {
-        if (lineOneBased > 1) { view->setTextCursor(QTextCursor(view->document()->findBlockByNumber(lineOneBased - 1))); view->centerCursor(); }
+        if (lineOneBased > 1) { view->setCursorPosition(lineOneBased, 0); view->centerCursor(); }
         view->setFocus();
     }
 }
@@ -209,7 +209,6 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     // Non-interactive read-only preview pane; keyboard focus stays on search input and results list.
     m_previewEdit->setReadOnly(true); m_previewEdit->setLineWrapMode(QPlainTextEdit::NoWrap); m_previewEdit->setFocusPolicy(Qt::NoFocus);
     QFont mono(gridlock::core::ConfigManager::instance().terminalSettings().fontFamily, 9); mono.setStyleHint(QFont::Monospace); m_previewEdit->setFont(mono);
-    m_previewHighlighter = new EditorSyntaxHighlighter(m_previewEdit->document());
     prevLayout->addWidget(m_previewHeaderLabel); prevLayout->addWidget(m_previewEdit, 1);
 
     m_contentSplitter->addWidget(resultsPane); m_contentSplitter->addWidget(m_previewPane);
@@ -644,7 +643,6 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("View: Switch to Source Perspective"), QStringLiteral("Full-width source editor workspace"), QStringLiteral("Alt+1"), [mainWindow]() { mainWindow->setWorkspacePerspective(QStringLiteral("Source")); }},
                           ActSpec{QStringLiteral("View: Switch to Debug Perspective"), QStringLiteral("Source editor + Variables + Call Stack"), QStringLiteral("Alt+2"), [mainWindow]() { mainWindow->setWorkspacePerspective(QStringLiteral("Debug")); }},
                           ActSpec{QStringLiteral("View: Switch to Binary Perspective"), QStringLiteral("CFG disassembly, decompiler, registers, memory"), QStringLiteral("Alt+3"), [mainWindow]() { mainWindow->setWorkspacePerspective(QStringLiteral("Binary")); }},
-                          ActSpec{QStringLiteral("View: Switch to MPI Cluster Perspective"), QStringLiteral("MPI deadlock diagnostics, watch grid, server rack"), QStringLiteral("Alt+8"), [mainWindow]() { mainWindow->setWorkspacePerspective(QStringLiteral("MPI")); }},
                           ActSpec{QStringLiteral("View: Toggle Disassembly Split"), QStringLiteral("Show or hide side-by-side Source and Disassembly split"), QStringLiteral("Ctrl+Alt+D"), [mainWindow]() { mainWindow->toggleDisassemblySplit(); }},
                           ActSpec{QStringLiteral("Edit: Revert All Binary Patches"), QStringLiteral("Restore all patched disassembly instructions to original machine code"), QString(), [mainWindow]() { mainWindow->revertAllBinaryPatches(); }},
                           ActSpec{QStringLiteral("Edit: Find in Files..."), QStringLiteral("Search across workspace files with include/exclude globs"), QStringLiteral("Ctrl+Shift+F"), [mainWindow]() { mainWindow->openFindInFilesDock(false); }},
@@ -652,6 +650,8 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Programmer's Calculator"), QStringLiteral("Hex / Dec / Oct / Bin calculator & 64-bit grid"), QStringLiteral("Ctrl+Alt+C"), [mainWindow]() { mainWindow->openProgrammerCalculator(); }},
                           ActSpec{QStringLiteral("Struct Layout & Cache-Line Inspector..."), QStringLiteral("Inspect DWARF struct offsets, padding holes, and 64-byte cache lines"), QString(), [mainWindow]() { mainWindow->openStructLayoutInspector(); }},
                           ActSpec{QStringLiteral("OpenMP Logical Region & Barrier Inspector"), QStringLiteral("Inspect OpenMP teams, thread IDs, barrier waits, and omp task backtraces"), QString(), [mainWindow]() { mainWindow->openOpenMpInspector(); }},
+                          ActSpec{QStringLiteral("Debug: Create Event Point..."), QStringLiteral("Open universal Create Event Point dialog for breakpoints, watchpoints, catchpoints, tracepoints, and MPI events"), QString(), [mainWindow]() { mainWindow->openCreateEventPointDialog(); }},
+                          ActSpec{QStringLiteral("View: Execution Control Center"), QStringLiteral("Open Unified Execution Control Center dock"), QStringLiteral("Ctrl+Shift+B"), [mainWindow]() { mainWindow->openExecutionControlCenter(); }},
                           ActSpec{QStringLiteral("Signals & Catchpoints..."), QStringLiteral("Configure POSIX signals and C++/syscall catchpoints"), QStringLiteral("Ctrl+Alt+S"), [mainWindow]() { mainWindow->openSignalsAndCatchpoints(); }},
                           ActSpec{QStringLiteral("Process Checkpoints..."), QStringLiteral("Create/restore copy-on-write fork checkpoints"), QStringLiteral("Ctrl+Alt+K"), [mainWindow]() { mainWindow->openProcessCheckpoints(); }},
                           ActSpec{QStringLiteral("Editor: Fold Block"), QStringLiteral("Collapse enclosing C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+["), [mainWindow]() { if (auto* sv = mainWindow->sourceCodeView()) sv->foldBlockAtLine(sv->getCurrentLineNumber()); }},
@@ -711,8 +711,29 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     }
     SourceCodeView* sv = mainWindow->sourceCodeView();
     const QString activeFile = (sv && !sv->currentFile().isEmpty()) ? sv->currentFile() : mainWindow->activeTargetSourcePath();
+    QSet<QString> seenAstSymbols;
+    if (sv != nullptr) {
+        const auto astSyms = gridlock::services::editor::TreeSitterService::extractSymbols(
+            sv->bufferEngine().piece_table());
+        const QString fileLabel = activeFile.isEmpty() ? QStringLiteral("<buffer>") : QFileInfo(activeFile).fileName();
+        for (const auto& sym : astSyms) {
+            const int ln = static_cast<int>(sym.line) + 1;
+            const QString symName = QString::fromStdString(sym.name);
+            QString kindTag = QStringLiteral("Function");
+            if (sym.kind == gridlock::services::editor::AstSymbolKind::Namespace) kindTag = QStringLiteral("Namespace");
+            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Class) kindTag = QStringLiteral("Class");
+            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Struct) kindTag = QStringLiteral("Struct");
+            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Method) kindTag = QStringLiteral("Method");
+            seenAstSymbols.insert(QStringLiteral("%1:%2").arg(symName).arg(ln));
+            catalog.append(PaletteItem{Category::Symbol, symName, QStringLiteral("%1:%2").arg(fileLabel).arg(ln), kindTag,
+                                       [sv, ln]() { if (sv) { sv->goToLine(ln); sv->setFocus(); } },
+                                       activeFile, ln, false,
+                                       [mainWindow, activeFile, ln]() { if (!activeFile.isEmpty()) openFileInMainWindow(mainWindow, activeFile, ln, true); }});
+        }
+    }
     for (const auto& sym : m_engine.collectSymbols(m_activeWorkspaceRoot, activeFile, sv ? sv->toPlainText() : QString())) {
         const QString abs = sym.absPath; const int ln = sym.lineNumber;
+        if (abs == activeFile && seenAstSymbols.contains(QStringLiteral("%1:%2").arg(sym.name).arg(ln))) continue;
         catalog.append(PaletteItem{Category::Symbol, sym.name, QStringLiteral("%1:%2").arg(sym.relPath).arg(ln), sym.kind,
                                    [mainWindow, abs, ln]() { openFileInMainWindow(mainWindow, abs, ln, false); }, abs, ln, false, [mainWindow, abs, ln]() { openFileInMainWindow(mainWindow, abs, ln, true); }});
     }

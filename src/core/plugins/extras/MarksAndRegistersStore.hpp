@@ -7,6 +7,7 @@
 #pragma once
 
 #include "../IPluginSubsystem.hpp"
+#include "core/editor/EditorTypes.hpp"
 #include "gridlock/plugin_api.h"
 
 #include <cstddef>
@@ -28,12 +29,14 @@ struct PluginMarkRecord {
   uint64_t bufferId = GRIDLOCK_INVALID_BUF_ID;
   uint32_t line = 1u;
   uint32_t col = 0u;
+  core::editor::AnchorId anchorId = core::editor::kInvalidAnchorId;
+  core::editor::Gravity gravity = core::editor::Gravity::Right;
   QString fileOrUri;
 };
 
 /**
  * @class MarksAndRegistersStore
- * @brief Thread-safe storage for named Vim/Emacs-style marks and yank/clipboard registers.
+ * @brief Thread-safe storage for `AnchorStore`-backed buffer marks and named registers.
  */
 class MarksAndRegistersStore : public QObject, public IPluginSubsystem {
   Q_OBJECT
@@ -49,6 +52,8 @@ class MarksAndRegistersStore : public QObject, public IPluginSubsystem {
 
   std::optional<PluginMarkRecord> mark(char markChar) const;
   std::optional<QString> registerValue(char regChar) const;
+  bool setMarkGravity(char markChar, core::editor::Gravity gravity);
+  void rebindBufferAnchors(uint64_t bufId);
 
  signals:
   void markUpdated(char markChar);

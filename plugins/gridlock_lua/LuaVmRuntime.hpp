@@ -167,7 +167,16 @@ class LuaVmRuntime {
 };
 
 void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
+void registerLuaMarksBindings(lua_State* L, int glTableIdx);
+bool applyLuaVirtLinesOpt(lua_State* L,
+                          LuaVmRuntime* rt,
+                          gridlock_buf_id_t bid,
+                          uint32_t nsId,
+                          uint32_t extmarkId,
+                          int optsIdx);
+void registerLuaEditorBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
+void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx);
 void registerLuaCanvasBindings(lua_State* L, int uiTableIdx);
 
 }  // namespace gridlock::lua_host

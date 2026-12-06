@@ -29,6 +29,7 @@ struct LaunchConfiguration {
   QMap<QString, QString> environmentMap;
   int mpiRanks = 1;
   QString mpiArgs;
+  bool enablePmpiQueueSidecar = false;
   QString buildProfile = QStringLiteral("Debug");
 
   /** @brief Serializes `environmentMap` into newline-separated `KEY=VALUE` lines. */

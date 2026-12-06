@@ -37,7 +37,6 @@
 
 namespace gridlock::ui {
 
-class EditorSyntaxHighlighter;
 class MainWindow;
 
 /**
@@ -194,7 +193,6 @@ private:
     QWidget* m_previewPane = nullptr;
     QLabel* m_previewHeaderLabel = nullptr;
     QPlainTextEdit* m_previewEdit = nullptr;
-    EditorSyntaxHighlighter* m_previewHighlighter = nullptr;
 
     gridlock::core::utils::SearchEverywhereEngine m_engine;
     MainWindow* m_boundMainWindow = nullptr;
