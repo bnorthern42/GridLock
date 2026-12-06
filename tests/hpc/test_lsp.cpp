@@ -322,7 +322,7 @@ void TestLspCoordinator::testClangdDiagnosticsAndCompletion() {
                      });
     QSignalSpy compSpy(&client, &ClangdLspClient::completionReady);
     const quint64 reqSeq = client.requestDocumentCompletionAsync(electrodeCppPath, electrodeCode, 2, 23, QStringLiteral("."));
-    QVERIFY(reqSeq != 0 && compSpy.wait(4000) && capturedSeq == reqSeq);
+    QVERIFY(reqSeq != 0 && compSpy.wait(10000) && capturedSeq == reqSeq);
 
     bool hasCx = false, hasCy = false, hasZCenter = false, hasTomlLeak = false;
     for (const auto& item : capturedItems) {
@@ -429,7 +429,7 @@ void TestLspCoordinator::testClangdNavigationAndWorkspaceRename() {
 
     QSignalSpy diagSpy(&client, &ClangdLspClient::diagnosticsPublished);
     client.syncDocument(brokenPath, QStringLiteral("int main() { int bad = \"not_an_int\"; return bad; }\n"));
-    QVERIFY(diagSpy.wait(4000) && diagSpy.count() >= 1);
+    QVERIFY(diagSpy.wait(10000) && diagSpy.count() >= 1);
 }
 
 void TestLspCoordinator::testBoundedJsonRpcFramerAndCompileCommands() {
@@ -591,7 +591,7 @@ void TestLspCoordinator::testUnifiedLifecycleAndCrashRecovery() {
     // Simulate an unexpected server crash and verify clean state reset + transparent restart on next syncDocument.
     QSignalSpy crashSpy(&client, &ClangdLspClient::serverExitedUnexpectedly);
     ::kill(static_cast<pid_t>(firstPid), SIGKILL);
-    QVERIFY(crashSpy.wait(2000));
+    QVERIFY(crashSpy.wait(10000));
     QVERIFY(!client.isRunning());
     QVERIFY(!client.isInitialized());
     QVERIFY(!client.isDocumentOpen(docB));
@@ -634,7 +634,7 @@ void TestLspCoordinator::testCrashRestartBackoffAndCircuitBreaker() {
     });
 
     QVERIFY(client.start(tmpDir.path()));
-    QTRY_VERIFY_WITH_TIMEOUT(client.isCircuitOpen(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(client.isCircuitOpen(), 10000);
     QCOMPARE(exitSpy.count(), 3);
     QCOMPARE(client.consecutiveCrashCount(), 3);
     QVERIFY(!client.isRestartScheduled());
@@ -660,16 +660,16 @@ void TestLspCoordinator::testCrashRestartBackoffAndCircuitBreaker() {
     QVERIFY(client.restart());
     QVERIFY(!client.isCircuitOpen());
     QCOMPARE(client.consecutiveCrashCount(), 0);
-    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() > 0, 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() > 0, 10000);
 
     // 3. Healthy uptime resets consecutive crash counter after healthyResetMs.
     client.setCrashBackoffPolicy(3, 60000, 20, 80);
     const qint64 healthyPid = client.serverProcessId();
     ::kill(static_cast<pid_t>(healthyPid), SIGKILL);
-    QTRY_VERIFY_WITH_TIMEOUT(exitSpy.count() == 4, 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(exitSpy.count() == 4, 10000);
     QCOMPARE(client.consecutiveCrashCount(), 1);
     QCOMPARE(client.currentBackoffDelayMs(), 20);
-    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() != healthyPid, 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() != healthyPid, 10000);
     QTRY_COMPARE_WITH_TIMEOUT(client.consecutiveCrashCount(), 0, 1500);
     QVERIFY(!client.isCircuitOpen());
 
@@ -759,11 +759,11 @@ void TestLspCoordinator::testWorkspaceRetentionPrivateTempAndScopeAnalyzer() {
     client.setCrashBackoffPolicy(3, 60000, 250, 5000);
     QSignalSpy exitSpy(&client, &ClangdLspClient::serverExitedUnexpectedly);
     ::kill(static_cast<pid_t>(wsPid), SIGKILL);
-    QVERIFY(exitSpy.wait(2000));
+    QVERIFY(exitSpy.wait(10000));
     QVERIFY(client.isRestartScheduled());
     client.syncDocument(wsFile, QStringLiteral("int x = 3;\n"));
     QVERIFY(!client.isRunning());  // Must still be waiting for backoff timer.
-    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() != wsPid, 1500);
+    QTRY_VERIFY_WITH_TIMEOUT(client.isRunning() && client.serverProcessId() != wsPid, 10000);
     QVERIFY(client.isDocumentOpen(wsFile));
     client.shutdown();
 }

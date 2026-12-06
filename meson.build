@@ -660,7 +660,7 @@ gridlock_lsp_tests = executable('gridlock_lsp_tests',
   dependencies : [gridlock_ui_dep, qt6_test_dep],
   build_by_default : false,
 )
-test('lsp_tests', gridlock_lsp_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+test('lsp_tests', gridlock_lsp_tests, env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
 
 test_dummy_plugin = shared_module('test_dummy_plugin',
   'tests/core/test_dummy_plugin.c',
@@ -715,6 +715,8 @@ test('ui_tests_part1', gridlock_ui_tests,
   ],
   depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz],
   env: ['QT_QPA_PLATFORM=offscreen'],
+  workdir: meson.current_source_dir(),
+  is_parallel: false,
   timeout: 120,
 )
 test('ui_tests_part2', gridlock_ui_tests,
@@ -732,6 +734,8 @@ test('ui_tests_part2', gridlock_ui_tests,
   ],
   depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz],
   env: ['QT_QPA_PLATFORM=offscreen'],
+  workdir: meson.current_source_dir(),
+  is_parallel: false,
   timeout: 120,
 )
 test('ui_tests_part3', gridlock_ui_tests,
@@ -749,6 +753,8 @@ test('ui_tests_part3', gridlock_ui_tests,
   ],
   depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz],
   env: ['QT_QPA_PLATFORM=offscreen'],
+  workdir: meson.current_source_dir(),
+  is_parallel: false,
   timeout: 120,
 )
 test('ui_tests_part4', gridlock_ui_tests,
@@ -775,6 +781,8 @@ test('ui_tests_part4', gridlock_ui_tests,
   ],
   depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz],
   env: ['QT_QPA_PLATFORM=offscreen'],
+  workdir: meson.current_source_dir(),
+  is_parallel: false,
   timeout: 120,
 )
 

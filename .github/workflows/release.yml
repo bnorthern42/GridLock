@@ -158,7 +158,7 @@ jobs:
 
       - name: Run headless test suite
         run: |
-          QT_QPA_PLATFORM=offscreen OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 meson test -C builddir --print-errorlogs
+          QT_QPA_PLATFORM=offscreen OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 meson test -C builddir --num-processes=4 --print-errorlogs
 
       - name: Build and verify Debian .deb package
         run: |

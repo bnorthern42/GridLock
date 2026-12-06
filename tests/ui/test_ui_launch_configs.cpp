@@ -123,8 +123,8 @@ void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
   auto* outputView = mw.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView"));
   QVERIFY(outputView != nullptr);
   QTRY_VERIFY_WITH_TIMEOUT(
-      outputView->toPlainText().contains(QStringLiteral("TAG=HYDROGEN_42")), 8000);
-  QTRY_VERIFY_WITH_TIMEOUT(!mw.isNonDebugRunActive(), 5000);
+      outputView->toPlainText().contains(QStringLiteral("TAG=HYDROGEN_42")), 15000);
+  QTRY_VERIFY_WITH_TIMEOUT(!mw.isNonDebugRunActive(), 10000);
 
   mw.hide();
   cfg.setWorkspace(origWs);

@@ -689,6 +689,24 @@ cc_binary(
 # Headless unit & integration test suites
 # ---------------------------------------------------------------------------
 qt_moc_group(
+    name = "lsp_tests_moc",
+    headers = ["tests/hpc/test_lsp.hpp"],
+)
+
+cc_test(
+    name = "lsp_tests",
+    srcs = [
+        "tests/hpc/test_lsp.cpp",
+        "tests/hpc/test_lsp.hpp",
+        ":lsp_tests_moc",
+    ],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui"],
+)
+
+qt_moc_group(
     name = "coordinator_tests_moc",
     headers = ["tests/hpc/test_coordinator.hpp"],
 )
