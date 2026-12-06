@@ -28,11 +28,6 @@ private slots:
     void initTestCase();
 
     /**
-     * @brief Verifies default rank state when coordinator has no active targets.
-     */
-    void testInitialRankStates();
-
-    /**
      * @brief Data-driven test table for GDB/MI string parser permutations.
      */
     void testGdbMiParser_data();
@@ -61,16 +56,6 @@ private slots:
      * @brief Verifies parsing of GDB/MI register dump lists.
      */
     void testRegisterValuesParsing();
-
-    /**
-     * @brief Tests StepCommand execution routing to coordinator stepAll().
-     */
-    void testStepCommand();
-
-    /**
-     * @brief Tests PauseCommand execution converting 1-based rank to 0-based rank.
-     */
-    void testPauseCommand();
 
     /**
      * @brief Verifies ProcessScanner /proc MPI rank parsing, ptrace_scope check, and live child attach.

@@ -29,72 +29,27 @@ class TestCliParser : public QObject {
 
 private slots:
     /**
-     * @brief Verifies default flag values when no extra CLI options are supplied.
+     * @brief Verifies defaults, core operational flags (`--tutorial-mode`, `--test-mode`,
+     *        `--verbose`), positional file paths, and combined flag parsing.
      */
-    void testEmptyArgs() {
-        gridlock::core::utils::CliParser parser;
-        QStringList args = {"app_name"};
-        // Assert parse succeeds on basic executable name.
-        QVERIFY(parser.parse(args));
-
-        // Verify that all special operational modes default to false/empty.
-        QVERIFY(!parser.isTutorialMode());
-        QVERIFY(!parser.isTestMode());
-        QVERIFY(!parser.isVerbose());
-        QVERIFY(parser.getTestFilePath().isEmpty());
-    }
-
-    /**
-     * @brief Verifies that `--tutorial-mode` enables interactive tutorial workflow.
-     */
-    void testTutorialMode() {
-        gridlock::core::utils::CliParser parser;
-        QStringList args = {"app_name", "--tutorial-mode"};
-        QVERIFY(parser.parse(args));
-        QVERIFY(parser.isTutorialMode());
-    }
-
-    /**
-     * @brief Verifies that `--test-mode` activates automated test execution routing.
-     */
-    void testTestMode() {
-        gridlock::core::utils::CliParser parser;
-        QStringList args = {"app_name", "--test-mode"};
-        QVERIFY(parser.parse(args));
-        QVERIFY(parser.isTestMode());
-    }
-
-    /**
-     * @brief Verifies that `--verbose` enables diagnostic debug console logging.
-     */
-    void testVerboseMode() {
-        gridlock::core::utils::CliParser parser;
-        QStringList args = {"app_name", "--verbose"};
-        QVERIFY(parser.parse(args));
-        QVERIFY(parser.isVerbose());
-    }
-
-    /**
-     * @brief Verifies that positional file arguments are correctly extracted as target path.
-     */
-    void testPositionalArgument() {
-        gridlock::core::utils::CliParser parser;
-        QStringList args = {"app_name", "some_file.cpp"};
-        QVERIFY(parser.parse(args));
-        QCOMPARE(parser.getTestFilePath(), QString("some_file.cpp"));
-    }
-
-    /**
-     * @brief Verifies concurrent combinations of multiple flags and positional arguments.
-     */
-    void testMultipleOptions() {
-        gridlock::core::utils::CliParser parser;
-        QStringList args = {"app_name", "--verbose", "--test-mode", "another_file.txt"};
-        QVERIFY(parser.parse(args));
-        QVERIFY(parser.isVerbose());
-        QVERIFY(parser.isTestMode());
-        QVERIFY(!parser.isTutorialMode());
-        QCOMPARE(parser.getTestFilePath(), QString("another_file.txt"));
+    void testCoreFlagsAndPositionalArgs() {
+        {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY(parser.parse({"app_name"}));
+            QVERIFY(!parser.isTutorialMode() && !parser.isTestMode() && !parser.isVerbose());
+            QVERIFY(parser.getTestFilePath().isEmpty());
+        }
+        {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY(parser.parse({"app_name", "--tutorial-mode"}));
+            QVERIFY(parser.isTutorialMode());
+        }
+        {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY(parser.parse({"app_name", "--verbose", "--test-mode", "another_file.txt"}));
+            QVERIFY(parser.isVerbose() && parser.isTestMode() && !parser.isTutorialMode());
+            QCOMPARE(parser.getTestFilePath(), QString("another_file.txt"));
+        }
     }
 
     /**

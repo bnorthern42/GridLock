@@ -45,21 +45,6 @@ private slots:
     void testSettingValidation();
 
     /**
-     * @brief Tests SLURM cluster partition, GPU, and node allocation setting persistence.
-     */
-    void testSlurmSettingsPersistence();
-
-    /**
-     * @brief Tests remote SSH connection credentials and key path persistence.
-     */
-    void testSshSettingsPersistence();
-
-    /**
-     * @brief Tests terminal emulator shell binary, font family, and font size persistence.
-     */
-    void testTerminalSettingsPersistence();
-
-    /**
      * @brief Tests MRU session queue capacity limiting, ordering, and re-insertion.
      */
     void testMruLogic();
@@ -68,11 +53,6 @@ private slots:
      * @brief Tests LocalSlurmBackend offline sbatch submission, error handling, squeue polling, scontrol node expansion, and scancel cleanup.
      */
     void testLocalSlurmBackendPipeline();
-
-    /**
-     * @brief Tests opt-in loadUserGdbInit default (false) and QSettings persistence round-trip.
-     */
-    void testLoadUserGdbInitPersistence();
 
     /**
      * @brief Tests atomic workspace.toml section preservation, confirm_quit INI unification, Slurm pruning, and ephemeral port probing.

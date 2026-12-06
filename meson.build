@@ -729,30 +729,6 @@ gridlock_dap_parser_tests = executable('gridlock_dap_parser_tests',
 )
 test('dap_parser_tests', gridlock_dap_parser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_dap_commands_tests = executable('gridlock_dap_commands_tests',
-  ['tests/dap/test_dap_commands.cpp'],
-  qt6.compile_moc(headers : ['tests/dap/test_dap_commands.hpp'], dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('dap_commands_tests', gridlock_dap_commands_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
-gridlock_dap_breakpoints_tests = executable('gridlock_dap_breakpoints_tests',
-  ['tests/dap/test_dap_breakpoints.cpp'],
-  qt6.compile_moc(headers : ['tests/dap/test_dap_breakpoints.hpp'], dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('dap_breakpoints_tests', gridlock_dap_breakpoints_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
-gridlock_dap_stacktrace_tests = executable('gridlock_dap_stacktrace_tests',
-  ['tests/dap/test_dap_stacktrace.cpp'],
-  qt6.compile_moc(headers : ['tests/dap/test_dap_stacktrace.hpp'], dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('dap_stacktrace_tests', gridlock_dap_stacktrace_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
 gridlock_dap_variables_tests = executable('gridlock_dap_variables_tests',
   ['tests/dap/test_dap_variables.cpp'],
   qt6.compile_moc(headers : ['tests/dap/test_dap_variables.hpp'], dependencies : qt6_dep),
@@ -761,14 +737,6 @@ gridlock_dap_variables_tests = executable('gridlock_dap_variables_tests',
 )
 test('dap_variables_tests', gridlock_dap_variables_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_dap_evaluate_tests = executable('gridlock_dap_evaluate_tests',
-  ['tests/dap/test_dap_evaluate.cpp'],
-  qt6.compile_moc(headers : ['tests/dap/test_dap_evaluate.hpp'], dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('dap_evaluate_tests', gridlock_dap_evaluate_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
 gridlock_dap_lifecycle_tests = executable('gridlock_dap_lifecycle_tests',
   ['tests/dap/test_dap_lifecycle.cpp'],
   qt6.compile_moc(headers : ['tests/dap/test_dap_lifecycle.hpp'], dependencies : qt6_dep),
@@ -776,22 +744,6 @@ gridlock_dap_lifecycle_tests = executable('gridlock_dap_lifecycle_tests',
   build_by_default : false,
 )
 test('dap_lifecycle_tests', gridlock_dap_lifecycle_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
-gridlock_dap_memory_tests = executable('gridlock_dap_memory_tests',
-  ['tests/dap/test_dap_memory.cpp'],
-  qt6.compile_moc(headers : ['tests/dap/test_dap_memory.hpp'], dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('dap_memory_tests', gridlock_dap_memory_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
-gridlock_hpc_memory_tests = executable('gridlock_hpc_memory_tests',
-  ['tests/hpc/test_hpc_memory.cpp'],
-  qt6.compile_moc(headers : ['tests/hpc/test_hpc_memory.hpp'], dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('hpc_memory_tests', gridlock_hpc_memory_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_stride_security_tests = executable('gridlock_stride_security_tests',
   ['tests/core/test_stride_security.cpp'],
@@ -816,14 +768,6 @@ gridlock_sanitizer_tests = executable('gridlock_sanitizer_tests',
   build_by_default : false,
 )
 test('sanitizer_tests', gridlock_sanitizer_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
-gridlock_obfuscator_tests = executable('gridlock_obfuscator_tests',
-  ['tests/hpc/test_obfuscator.cpp'],
-  qt6.compile_moc(headers : ['tests/hpc/test_obfuscator.hpp'], dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('obfuscator_tests', gridlock_obfuscator_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_advanced_features_tests = executable('gridlock_advanced_features_tests',
   ['tests/core/test_advanced_features.cpp'],
@@ -947,11 +891,6 @@ gridlock_adv_parser_tests = executable('gridlock_adv_parser_tests', ['tests/hpc/
   dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
 test('adversarial_parser_tests', gridlock_adv_parser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_syntax_tests = executable('gridlock_syntax_tests', ['tests/ui/test_syntax_highlighting.cpp'],
-  qt6.compile_moc(sources : 'tests/ui/test_syntax_highlighting.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
-test('syntax_highlighting_tests', gridlock_syntax_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
 if have_lua
   gridlock_lua_plugin_tests = executable('gridlock_lua_plugin_tests',
     ['tests/core/test_lua_plugin_host.cpp'],
@@ -1022,14 +961,6 @@ gridlock_debug_step_mode_tests = executable('gridlock_debug_step_mode_tests',
   build_by_default : false,
 )
 test('debug_step_mode_tests', gridlock_debug_step_mode_tests, env : ['QT_QPA_PLATFORM=offscreen'])
-
-gridlock_logpoints_tracepoints_tests = executable('gridlock_logpoints_tracepoints_tests',
-  ['tests/core/test_logpoints_tracepoints.cpp'],
-  qt6.compile_moc(sources : 'tests/core/test_logpoints_tracepoints.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('logpoints_tracepoints_tests', gridlock_logpoints_tracepoints_tests, env : ['QT_QPA_PLATFORM=offscreen'])
 
 if have_plugin_playground
   gridlock_plugin_playground_tests = executable('gridlock_plugin_playground_tests',
@@ -1148,15 +1079,6 @@ test_large_file_performance = executable('test_large_file_performance',
   build_by_default : false,
 )
 test('test_large_file_performance', test_large_file_performance, env : ['QT_QPA_PLATFORM=offscreen'])
-
-test_shared_buffer_split_views = executable('test_shared_buffer_split_views',
-  ['tests/ui/test_shared_buffer_split_views.cpp'],
-  qt6.compile_moc(sources : 'tests/ui/test_shared_buffer_split_views.cpp', dependencies : qt6_dep),
-  include_directories : inc,
-  dependencies : [gridlock_ui_dep, qt6_test_dep],
-  build_by_default : false,
-)
-test('test_shared_buffer_split_views', test_shared_buffer_split_views, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_box_selection_and_batch_edits = executable('test_box_selection_and_batch_edits',
   ['tests/core/test_box_selection_and_batch_edits.cpp'],

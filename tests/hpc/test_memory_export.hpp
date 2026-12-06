@@ -25,19 +25,9 @@ private slots:
     void testExportToBinary();
 
     /**
-     * @brief Verifies 2D matrix export of 32-bit signed integer memory buffers.
+     * @brief Verifies 2D matrix CSV export across Int32, Float, and Double scalar types.
      */
-    void testExportToCsvInt32();
-
-    /**
-     * @brief Verifies 2D matrix export of single-precision IEEE 754 float buffers.
-     */
-    void testExportToCsvFloat();
-
-    /**
-     * @brief Verifies precision formatting during CSV export of double buffers.
-     */
-    void testExportToCsvDouble();
+    void testExportToCsvTypes();
 
     /**
      * @brief Verifies bounds checking when buffer size is smaller than matrix dimensions.
