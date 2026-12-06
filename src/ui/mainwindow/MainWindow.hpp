@@ -272,6 +272,22 @@ public:
     /** @brief Strongly typed workstation layout perspectives. */
     enum class WorkspacePerspective { Source, Debug, Binary, Mpi };
 
+    /** @brief Deterministic central editor / disassembly view-mode state machine. */
+    enum class EditorViewMode : uint8_t {
+        SourceOnly = 0,
+        SplitSourceAsm = 1,
+        AsmCfgOnly = 2,
+        DecompilerOnly = 3,
+        BinaryHex = 4,
+    };
+
+    /** @brief Transitions the central editor/disassembly workspace deterministically to @p mode. */
+    void setEditorViewMode(EditorViewMode mode);
+    [[nodiscard]] EditorViewMode editorViewMode() const noexcept { return m_editorViewMode; }
+    [[nodiscard]] std::optional<EditorViewMode> preAutoAsmViewMode() const noexcept { return m_preAutoAsmViewMode; }
+    /** @brief Records the current MasterHorizontalSplitter ratio when both Source and Assembly are visible. */
+    void recordCurrentSplitRatio();
+
     /** @brief Parses a perspective token (including legacy "Code"/"Reverse" aliases). */
     static std::optional<WorkspacePerspective> workspacePerspectiveFromString(QStringView perspective) noexcept;
 
@@ -623,6 +639,12 @@ private:
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
     quint64 m_memInspectRequestSeq = 0;
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
+    EditorViewMode m_editorViewMode = EditorViewMode::SourceOnly;
+    std::optional<EditorViewMode> m_preAutoAsmViewMode;
+    double m_savedSplitSourceRatio = 0.50;
+    void applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup);
+    void syncViewModeControls();
+    void handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName);
     QPushButton* m_perspSourceBtn = nullptr; QPushButton* m_perspDebugBtn = nullptr;
     QPushButton* m_perspBinaryBtn = nullptr; QPushButton* m_perspMpiBtn = nullptr;
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;

@@ -586,9 +586,8 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             const bool asmStep = m_stepModeController.updateForStoppedFrame(
                 state.currentFile, state.currentLine, gridlock::core::ConfigManager::instance().sourceSubstitutions());
             syncAssemblyStepModeBadge();
-            if (asmStep) {
-                if (pcOk && pcVal != 0ULL) focusDisassemblyFallbackForStop(rankId, pcVal, state.currentFunction);
-            } else if (state.currentLine > 0) {
+            handleStoppedFrameViewMode(asmStep, rankId, pcOk ? pcVal : 0ULL, state.currentFunction);
+            if (!asmStep && state.currentLine > 0) {
                 const QString resolvedFile = m_stepModeController.resolvedSourcePath();
                 if (isNewStop && !m_suppressExecutionTabSwitch) {
                     SourceCodeView* view = (QFileInfo::exists(resolvedFile) && m_editorTabManager)

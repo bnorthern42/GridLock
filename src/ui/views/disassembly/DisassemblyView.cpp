@@ -167,7 +167,7 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   m_revertPatchesBtn->setEnabled(false);
   m_revertPatchesBtn->hide();
   m_splitToggleBtn = makeHdrBtn(QStringLiteral("SPLIT (CFG+DECOMP)"), QStringLiteral("cutterSplitViewBtn"), QStringLiteral("Side-by-side CFG + Decompiler"), true);
-  m_modeToggleBtn = makeHdrBtn(tr("CFG (Space)"), QStringLiteral("cutterCfgToggleBtn"), tr("Toggle Linear / CFG Graph (Space)"), false);
+  m_modeToggleBtn = makeHdrBtn(tr("CFG (Space)"), QStringLiteral("cutterCfgToggleBtn"), tr("Toggle Linear / CFG Graph (Space)"), true);
   m_decompilerToggleBtn = makeHdrBtn(tr("DECOMPILER"), QStringLiteral("cutterDecompilerBtn"), tr("Standalone Decompiler View"), true);
   m_closeBtn = makeHdrBtn(QStringLiteral("\u00D7"), QStringLiteral("cutterDisasmCloseBtn"), tr("Close Disassembly Split (Ctrl+Alt+D)"), false);
   m_closeBtn->setFixedSize(24, 24);

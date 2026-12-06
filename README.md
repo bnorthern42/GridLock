@@ -183,6 +183,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ### Debugging Workflows (How-To Guides)
 * [User Manual: UI and Debugging](docs/User-Manual-UI-and-Debugging.md)
+* [View Modes and Central Workspace Layout](docs/View-Modes-and-Layout.md)
 * [Build Diagnostics and Find in Files](docs/Build-and-Find-in-Files.md)
 * [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)

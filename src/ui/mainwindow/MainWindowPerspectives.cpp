@@ -174,8 +174,134 @@ void MainWindow::setWorkspacePerspective(const QString& perspective) {
   setWorkspacePerspective(kind, forceCodeMode);
 }
 
+void MainWindow::recordCurrentSplitRatio() {
+  if (m_editorViewMode != EditorViewMode::SplitSourceAsm && !m_disassemblySplitPinned) return;
+  auto* sp = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+  if (!sp || !m_editorTabManager || !m_disassemblyView) return;
+  if (m_editorTabManager->isHidden() || m_disassemblyView->isHidden()) return;
+  const QList<int> sz = sp->sizes();
+  if (sz.size() == 2 && sz[0] > 40 && sz[1] > 40) {
+    m_savedSplitSourceRatio =
+        std::clamp(static_cast<double>(sz[0]) / static_cast<double>(sz[0] + sz[1]), 0.15, 0.85);
+  }
+}
+
+void MainWindow::syncViewModeControls() {
+  auto setBtn = [](QPushButton* b, bool on) {
+    if (!b) return;
+    const bool prev = b->blockSignals(true);
+    b->setChecked(on);
+    b->blockSignals(prev);
+  };
+  setBtn(m_perspSourceBtn, m_workspacePerspective == WorkspacePerspective::Source);
+  setBtn(m_perspDebugBtn, m_workspacePerspective == WorkspacePerspective::Debug);
+  setBtn(m_perspBinaryBtn, m_workspacePerspective == WorkspacePerspective::Binary);
+  setBtn(m_perspMpiBtn, m_workspacePerspective == WorkspacePerspective::Mpi);
+
+  auto setAct = [this](const QString& obj, bool on) {
+    if (auto* a = findChild<QAction*>(obj)) {
+      const bool prev = a->blockSignals(true);
+      a->setChecked(on);
+      a->blockSignals(prev);
+    }
+  };
+  setAct(QStringLiteral("actionViewModeSource"), m_editorViewMode == EditorViewMode::SourceOnly);
+  setAct(QStringLiteral("actionViewModeSplit"), m_editorViewMode == EditorViewMode::SplitSourceAsm);
+  setAct(QStringLiteral("actionViewModeAsmCfg"), m_editorViewMode == EditorViewMode::AsmCfgOnly);
+  setAct(QStringLiteral("actionViewModeDecompiler"), m_editorViewMode == EditorViewMode::DecompilerOnly);
+  setAct(QStringLiteral("actionViewModeBinary"), m_editorViewMode == EditorViewMode::BinaryHex);
+}
+
+void MainWindow::setEditorViewMode(EditorViewMode mode) {
+  m_preAutoAsmViewMode.reset();
+  applyEditorViewModeInternal(mode, false);
+}
+
+void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup) {
+  if (!preserveAutoAsmBackup) m_preAutoAsmViewMode.reset();
+  recordCurrentSplitRatio();
+
+  auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+  auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
+  auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+  m_editorViewMode = mode;
+
+  if (mode == EditorViewMode::SourceOnly) {
+    m_disassemblySplitPinned = false;
+    m_disassemblySplitOrientationOverride.reset();
+    if (m_toggleDisassemblySplitAction) {
+      const bool prev = m_toggleDisassemblySplitAction->blockSignals(true);
+      m_toggleDisassemblySplitAction->setChecked(false);
+      m_toggleDisassemblySplitAction->blockSignals(prev);
+    }
+    setWorkspacePerspective(WorkspacePerspective::Source);
+    if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
+    if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->hide(); }
+    if (masterSplitter) {
+      masterSplitter->setOrientation(Qt::Horizontal);
+      masterSplitter->setSizes({std::max(masterSplitter->width(), 800), 0});
+    }
+    syncViewModeControls();
+    return;
+  }
+
+  if (mode == EditorViewMode::SplitSourceAsm) {
+    m_disassemblySplitPinned = false;
+    setWorkspacePerspective(WorkspacePerspective::Debug);
+    syncViewModeControls();
+    return;
+  }
+
+  // Binary-only modes: AsmCfgOnly, DecompilerOnly, BinaryHex
+  m_disassemblySplitPinned = false;
+  m_workspacePerspective = WorkspacePerspective::Binary;
+  ensureTwoZoneRightDocks(false);
+  if (navTb) navTb->setVisible(true);
+  for (const QString& actId : {QStringLiteral("actionToolbarNavBack"), QStringLiteral("actionToolbarNavForward"),
+                               QStringLiteral("actionToolbarSeekBar")}) {
+    if (auto* a = findChild<QAction*>(actId)) {
+      const bool onToolbar = mainTb && mainTb->actions().contains(a);
+      a->setVisible(onToolbar);
+      if (auto* wa = qobject_cast<QWidgetAction*>(a); wa && wa->defaultWidget()) wa->defaultWidget()->setVisible(onToolbar);
+    }
+  }
+  if (m_editorTabManager) m_editorTabManager->hide();
+  if (m_disassemblyView) {
+    m_disassemblyView->setMinimumWidth(120);
+    m_disassemblyView->setVisible(true);
+    if (mode == EditorViewMode::AsmCfgOnly) m_disassemblyView->setGraphMode(true);
+    else if (mode == EditorViewMode::DecompilerOnly) m_disassemblyView->setDecompilerMode(true);
+    else m_disassemblyView->setSplitGraphDecompilerMode(true);
+  }
+  if (masterSplitter) {
+    masterSplitter->setOrientation(Qt::Horizontal);
+    masterSplitter->setSizes({0, std::max(masterSplitter->width(), 640)});
+  }
+  syncRankCountChrome();
+  syncDisassemblyDecompilerVisibility(false);
+  syncDockHeaderVisibility();
+  syncViewModeControls();
+}
+
+void MainWindow::handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName) {
+  if (asmStep) {
+    if (!m_preAutoAsmViewMode.has_value()) {
+      m_preAutoAsmViewMode = m_editorViewMode;
+    }
+    if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
+      applyEditorViewModeInternal(EditorViewMode::AsmCfgOnly, true);
+    }
+    if (pcVal != 0ULL) focusDisassemblyFallbackForStop(rankId, pcVal, funcName);
+  } else if (m_preAutoAsmViewMode.has_value()) {
+    const EditorViewMode saved = *m_preAutoAsmViewMode;
+    m_preAutoAsmViewMode.reset();
+    applyEditorViewModeInternal(saved, false);
+  }
+}
+
 /** @brief Switches workstation between Source, Debug, Binary, and MPI without force-redocking floating panels. */
 void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool forceCodeMode) {
+  recordCurrentSplitRatio();
   auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
   auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
   auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
@@ -231,19 +357,23 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   switch (perspective) {
     case WorkspacePerspective::Binary:
       if (m_disassemblySplitPinned) {
+        m_editorViewMode = EditorViewMode::SplitSourceAsm;
         syncDisassemblySplitLayout();
       } else {
+        m_editorViewMode = EditorViewMode::BinaryHex;
         if (m_editorTabManager) m_editorTabManager->setVisible(false);
-        if (m_disassemblyView) { m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
+        if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(120); m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({0, (std::max)(width() - 360, 640)}); }
       }
       break;
     case WorkspacePerspective::Mpi:
       if (m_disassemblySplitPinned) {
+        m_editorViewMode = EditorViewMode::SplitSourceAsm;
         syncDisassemblySplitLayout();
       } else {
-        if (m_editorTabManager) m_editorTabManager->setVisible(true);
-        if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
+        m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
+        if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
+        if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(showDis ? 120 : 0); m_disassemblyView->setVisible(showDis); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes(showDis ? QList<int>{420, 500} : QList<int>{920, 0}); }
       }
       selectBottomToolGroup(QStringLiteral("MPI"));
@@ -252,38 +382,46 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       break;
     case WorkspacePerspective::Debug:
       if (m_disassemblySplitPinned) {
+        m_editorViewMode = EditorViewMode::SplitSourceAsm;
         syncDisassemblySplitLayout();
       } else {
-        if (m_editorTabManager) m_editorTabManager->setVisible(true);
+        m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
+        if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
         if (m_disassemblyView) {
+          m_disassemblyView->setMinimumWidth(showDis ? 120 : 0);
           m_disassemblyView->setVisible(showDis);
           if (!core::ConfigManager::instance().showDecompilerWithSource()) {
             m_disassemblyView->setSplitGraphDecompilerMode(false);
             m_disassemblyView->setGraphMode(false);
           }
         }
-        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes(showDis ? QList<int>{440, 520} : QList<int>{940, 0}); }
+        if (masterSplitter) {
+          masterSplitter->setOrientation(Qt::Horizontal);
+          const int total = std::max(masterSplitter->width(), std::max(800, width() - 340));
+          const int leftW = std::max(140, static_cast<int>(std::round(total * m_savedSplitSourceRatio)));
+          const int rightW = std::max(140, total - leftW);
+          masterSplitter->setSizes(showDis ? QList<int>{leftW, rightW} : QList<int>{total, 0});
+        }
       }
       if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
       m_bottomConsoleMaximized = false;
       break;
     case WorkspacePerspective::Source:
       if (m_disassemblySplitPinned) {
+        m_editorViewMode = EditorViewMode::SplitSourceAsm;
         syncDisassemblySplitLayout();
       } else {
-        if (m_editorTabManager) m_editorTabManager->setVisible(true);
-        if (m_disassemblyView) m_disassemblyView->setVisible(false);
-        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({1020, 0}); }
+        m_editorViewMode = EditorViewMode::SourceOnly;
+        if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
+        if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->setVisible(false); }
+        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({std::max(masterSplitter->width(), 1020), 0}); }
       }
       if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
       m_bottomConsoleMaximized = false;
       break;
   }
 
-  if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
-  if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
-  if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
-  if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Mpi);
+  syncViewModeControls();
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility((perspective == WorkspacePerspective::Binary && !m_disassemblySplitPinned) || wasBin);
   syncDockHeaderVisibility();

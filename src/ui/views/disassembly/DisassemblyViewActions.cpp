@@ -146,8 +146,15 @@ void DisassemblyView::syncModeBadge() {
 /** @brief Synchronizes UI toggles, splitter ratios, and visible pages for the active view mode. */
 void DisassemblyView::updateViewModeLayout() {
   syncModeBadge();
-  if (m_decompilerToggleBtn) m_decompilerToggleBtn->setChecked(m_decompilerMode && !m_splitGraphDecompiler);
-  if (m_splitToggleBtn) m_splitToggleBtn->setChecked(m_splitGraphDecompiler);
+  auto setBtnCheckedBlocked = [](QPushButton* btn, bool checked) {
+    if (!btn) return;
+    const bool prev = btn->blockSignals(true);
+    btn->setChecked(checked);
+    btn->blockSignals(prev);
+  };
+  setBtnCheckedBlocked(m_splitToggleBtn, m_splitGraphDecompiler);
+  setBtnCheckedBlocked(m_decompilerToggleBtn, m_decompilerMode && !m_splitGraphDecompiler);
+  setBtnCheckedBlocked(m_modeToggleBtn, !m_splitGraphDecompiler && !m_decompilerMode && m_graphMode);
   if (m_modeToggleBtn) {
     m_modeToggleBtn->setText(m_graphMode ? QStringLiteral("Linear (Space)") : QStringLiteral("CFG (Space)"));
     m_modeToggleBtn->setMinimumWidth(std::max(m_modeToggleBtn->sizeHint().width(), m_modeToggleBtn->fontMetrics().horizontalAdvance(m_modeToggleBtn->text()) + 14));

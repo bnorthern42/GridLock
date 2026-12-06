@@ -458,6 +458,9 @@ void MainWindow::setupDocks() {
 
   masterHorizontalSplitter->addWidget(m_editorTabManager);
   masterHorizontalSplitter->addWidget(m_disassemblyView);
+  connect(masterHorizontalSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+    recordCurrentSplitRatio();
+  });
 
   // Synchronize DisassemblyView decompiler suppression whenever Source Editor is shown or hidden.
   class SourceEditorVisibilitySync final : public QObject {

@@ -463,7 +463,9 @@ void MainWindow::syncDisassemblyDecompilerVisibility(bool applyDefaultMode) {
     m_disassemblyView->setSourceEditorActive(sourceVisible);
     if (!sourceVisible) {
         m_disassemblyView->setVisible(true);
-        if (!m_disassemblyView->isDecompilerVisible()) m_disassemblyView->setSplitGraphDecompilerMode(true);
+        if (m_editorViewMode == EditorViewMode::BinaryHex && !m_disassemblyView->isDecompilerVisible()) {
+            m_disassemblyView->setSplitGraphDecompilerMode(true);
+        }
         return;
     }
     const auto& cfg = gridlock::core::ConfigManager::instance();

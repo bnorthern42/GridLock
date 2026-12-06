@@ -128,6 +128,7 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 ## Debugging Workflows (How-To Guides)
 
 - [User Manual: UI and Debugging](User-Manual-UI-and-Debugging): Perspectives (`Alt+1..4`), Search Everywhere, execution controls, breakpoints, signals/catchpoints (`Ctrl+Alt+S`), checkpoints (`Ctrl+Alt+K`), and GDB console ergonomics.
+- [View Modes and Central Workspace Layout](View-Modes-and-Layout): Reference matrix for `SOURCE`, `SPLIT`, `CFG / ASM`, `DECOMPILER`, and `BINARY` modes, splitter ratio persistence, and automatic sourceless frame transitions.
 - [Server Rack View](Server-Rack-View): Triaging stalled multi-rank runs, filtering large rank counts, navigating active rank cards, and per-rank context actions.
 - [MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis): Diagnosing MPI deadlocks and collective mismatches, isolating stragglers with the STAT-style Merged Parallel Stack Tree, comparing divergent values across ranks, and managing OpenMP threads.
 - [OpenMP Logical Region, Task & Barrier Inspector (OMPD)](OpenMP-OMPD-Inspector): Inspecting logical `Parallel Region -> Team -> OMP Thread` hierarchies via `libompd.so` (or GDB/LLDB fallback), tracing `omp task` creation backtraces, and collapsing runtime frames (`Hide OMP`).
@@ -167,6 +168,7 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 
 **Debugging Workflows**
 - [UI & Debugging Manual](User-Manual-UI-and-Debugging)
+- [View Modes & Layout](View-Modes-and-Layout)
 - [Server Rack View](Server-Rack-View)
 - [MPI Diagnostics & HPC](MPI-Diagnostics-and-HPC-Analysis)
 - [OpenMP OMPD Inspector](OpenMP-OMPD-Inspector)

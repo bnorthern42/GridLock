@@ -15,6 +15,7 @@
 
 #include <algorithm>
 
+#include <QActionGroup>
 #include <QAbstractItemView>
 #include <QAction>
 #include <QCheckBox>
@@ -421,49 +422,6 @@ void MainWindow::setupToolbar() {
   m_asmStepBadge->setToolTip(tr("Auto-Assembly Step Mode: sourceless frame detected. F11 routes to stepi (-exec-step-instruction) and F10 routes to nexti (-exec-next-instruction)."));
   m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
   m_asmStepBadgeAct->setVisible(false);
-  if (m_viewMenu) {
-    QAction* goToSymAct = m_viewMenu->addAction(tr("Go to Symbol in Editor..."));
-    goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
-    goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
-    connect(goToSymAct, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral("@")); });
-
-    QAction* splitRightAct = m_viewMenu->addAction(tr("Split Editor Right"));
-    splitRightAct->setObjectName(QStringLiteral("actionSplitEditorRight"));
-    splitRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
-    connect(splitRightAct, &QAction::triggered, this, [this]() {
-      if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal);
-    });
-
-    QAction* splitDownAct = m_viewMenu->addAction(tr("Split Editor Down"));
-    splitDownAct->setObjectName(QStringLiteral("actionSplitEditorDown"));
-    connect(splitDownAct, &QAction::triggered, this, [this]() {
-      if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Vertical);
-    });
-
-    QAction* lensAct = m_viewMenu->addAction(tr("Inline Rank Value Lenses"));
-    lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
-    lensAct->setCheckable(true);
-    lensAct->setChecked(m_inlineRankLensService.isEnabled());
-    connect(lensAct, &QAction::toggled, this, [this](bool on) {
-      m_inlineRankLensService.setEnabled(on);
-      refreshInlineRankLenses();
-    });
-
-    QAction* stickyAct = m_viewMenu->addAction(tr("Sticky Scope Headers"));
-    stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
-    stickyAct->setCheckable(true);
-    stickyAct->setChecked(
-        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
-            .value(QStringLiteral("editor.sticky_scroll"), true)
-            .toBool());
-    connect(stickyAct, &QAction::toggled, this, [this](bool on) {
-      QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
-          .setValue(QStringLiteral("editor.sticky_scroll"), on);
-      if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
-        sv->editorViewport()->set_sticky_scroll_enabled(on);
-      }
-    });
-  }
   m_pauseAction = makeDbgAct(tr("Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow, false);
   m_pauseTbAct = wrapIconToolBtn(m_pauseAction, QStringLiteral("toolbarPauseBtn"), QStringLiteral("actionToolbarPauseRank"));
 
@@ -520,7 +478,10 @@ void MainWindow::setupToolbar() {
   auto makePerspBtn = [&](const QString& label, const QString& obj, const QString& persp, const QString& tip, bool chk) {
     auto* b = new QPushButton(label, toolbar);
     b->setObjectName(obj); b->setCheckable(true); b->setChecked(chk); b->setToolTip(tip);
-    connect(b, &QPushButton::clicked, this, [this, persp]() { setWorkspacePerspective(persp); });
+    connect(b, &QPushButton::clicked, this, [this, persp]() {
+      if (persp == QLatin1String("Source")) setEditorViewMode(EditorViewMode::SourceOnly);
+      else setWorkspacePerspective(persp);
+    });
     auto* wa = new QWidgetAction(this); wa->setDefaultWidget(b); m_perspActs.append(wa);
     return b;
   };

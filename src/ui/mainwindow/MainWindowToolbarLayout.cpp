@@ -8,6 +8,9 @@
  */
 
 #include "MainWindow.hpp"
+#include "../views/editor/SourceCodeView.hpp"
+#include <QActionGroup>
+#include <QSettings>
 
 #include <functional>
 
@@ -437,12 +440,15 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       }
     });
     viewMenu->addSeparator();
-    viewMenu->addAction(tr("Split Editor Right"), this, [this]() {
+    auto* splitRightAct = viewMenu->addAction(tr("Split Editor Right"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal);
     });
-    viewMenu->addAction(tr("Split Editor Down"), this, [this]() {
+    splitRightAct->setObjectName(QStringLiteral("actionSplitEditorRight"));
+    splitRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
+    auto* splitDownAct = viewMenu->addAction(tr("Split Editor Down"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Vertical);
     });
+    splitDownAct->setObjectName(QStringLiteral("actionSplitEditorDown"));
     viewMenu->addAction(tr("Close Split"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->closeSplit();
     });
@@ -451,6 +457,55 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     m_toggleDisassemblySplitAction->setCheckable(true);
     m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
     m_toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
+
+    viewMenu->addSeparator();
+    auto* vmGroup = new QActionGroup(viewMenu);
+    vmGroup->setExclusive(true);
+    auto addVmAct = [&](const QString& text, const QString& obj, EditorViewMode mode, const QKeySequence& ks = {}) {
+      QAction* a = viewMenu->addAction(text);
+      a->setObjectName(obj);
+      a->setCheckable(true);
+      a->setChecked(m_editorViewMode == mode);
+      if (!ks.isEmpty()) a->setShortcut(ks);
+      vmGroup->addAction(a);
+      connect(a, &QAction::triggered, this, [this, mode]() { setEditorViewMode(mode); });
+    };
+    addVmAct(tr("View Mode: Source Only"), QStringLiteral("actionViewModeSource"), EditorViewMode::SourceOnly);
+    addVmAct(tr("View Mode: Split Source + Assembly"), QStringLiteral("actionViewModeSplit"), EditorViewMode::SplitSourceAsm);
+    addVmAct(tr("View Mode: Assembly / CFG Only"), QStringLiteral("actionViewModeAsmCfg"),
+             EditorViewMode::AsmCfgOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_3));
+    addVmAct(tr("View Mode: Decompiler Only"), QStringLiteral("actionViewModeDecompiler"),
+             EditorViewMode::DecompilerOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_4));
+    addVmAct(tr("View Mode: Binary (CFG + Decompiler)"), QStringLiteral("actionViewModeBinary"), EditorViewMode::BinaryHex);
+
+    viewMenu->addSeparator();
+    QAction* goToSymAct = viewMenu->addAction(tr("Go to Symbol in Editor..."), this, [this]() { openCommandPalette(QStringLiteral("@")); });
+    goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
+    goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+
+    QAction* lensAct = viewMenu->addAction(tr("Inline Rank Value Lenses"));
+    lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
+    lensAct->setCheckable(true);
+    lensAct->setChecked(m_inlineRankLensService.isEnabled());
+    connect(lensAct, &QAction::toggled, this, [this](bool on) {
+      m_inlineRankLensService.setEnabled(on);
+      refreshInlineRankLenses();
+    });
+
+    QAction* stickyAct = viewMenu->addAction(tr("Sticky Scope Headers"));
+    stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
+    stickyAct->setCheckable(true);
+    stickyAct->setChecked(
+        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+            .value(QStringLiteral("editor.sticky_scroll"), true)
+            .toBool());
+    connect(stickyAct, &QAction::toggled, this, [this](bool on) {
+      QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+          .setValue(QStringLiteral("editor.sticky_scroll"), on);
+      if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+        sv->editorViewport()->set_sticky_scroll_enabled(on);
+      }
+    });
     viewMenu->addSeparator();
     auto* redockAct = viewMenu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
