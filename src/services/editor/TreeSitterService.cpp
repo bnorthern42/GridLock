@@ -340,6 +340,10 @@ void TreeSitterService::set_syntax_palette(const SyntaxPalette& palette) {
   if (m_buffer != nullptr) enqueue_snapshot({});
 }
 
+void TreeSitterService::rehighlight() {
+  if (m_buffer != nullptr) enqueue_snapshot({});
+}
+
 void TreeSitterService::set_worker_paused(bool paused) {
   {
     std::scoped_lock lock(m_mutex);
@@ -377,11 +381,13 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
     winLast = std::min(line_cnt - 1, visLast + 64);
   }
 
+  const uint64_t req_seq = m_latestRequestSeq.fetch_add(1, std::memory_order_acq_rel) + 1;
   m_latestRequestedRevision.store(rev, std::memory_order_release);
   {
     std::scoped_lock lock(m_mutex);
     if (!m_pendingJob.has_value()) m_pendingJob.emplace();
     m_pendingJob->revision = rev;
+    m_pendingJob->request_seq = req_seq;
     m_pendingJob->language = m_language;
     m_pendingJob->snapshot = std::move(snap);
     m_pendingJob->windowed = large;
@@ -435,7 +441,7 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
     const size_t first_ln = (line_cnt > 0) ? std::min(job->first_line, line_cnt - 1) : 0;
     const size_t last_ln = (line_cnt > 0) ? std::min(job->last_line, line_cnt - 1) : 0;
     const size_t span_cnt = (line_cnt > 0 && last_ln >= first_ln) ? (last_ln - first_ln + 1) : 0;
-    HighlightBatch batch{job->revision, first_ln, last_ln, {}};
+    HighlightBatch batch{job->revision, job->request_seq, job->language, first_ln, last_ln, {}};
     batch.line_spans.resize(span_cnt);
     bool in_block = false;
     for (size_t i = 0; i < span_cnt; ++i) {
@@ -443,7 +449,10 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
     }
 
     m_completedParseCount.fetch_add(1, std::memory_order_relaxed);
-    if (job->revision < m_latestRequestedRevision.load(std::memory_order_acquire)) continue;
+    if (job->request_seq < m_latestRequestSeq.load(std::memory_order_acquire) ||
+        job->revision < m_latestRequestedRevision.load(std::memory_order_acquire)) {
+      continue;
+    }
 
     QPointer<TreeSitterService> self(this);
     QMetaObject::invokeMethod(
@@ -460,7 +469,11 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
 }
 
 void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
-  if (m_buffer == nullptr || batch.revision != m_buffer->revision()) return;
+  if (m_buffer == nullptr || batch.revision != m_buffer->revision() ||
+      batch.language != m_language ||
+      batch.request_seq < m_latestRequestSeq.load(std::memory_order_acquire)) {
+    return;
+  }
   const std::array<QColor, 9> colors = {
       m_palette.keyword,    m_palette.type,         m_palette.function,
       m_palette.string_lit, m_palette.number,       m_palette.comment,

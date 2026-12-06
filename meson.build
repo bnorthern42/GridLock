@@ -1095,6 +1095,16 @@ test_treesitter_service = executable('test_treesitter_service',
 )
 test('test_treesitter_service', test_treesitter_service, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_split_syntax_highlighting = executable('test_split_syntax_highlighting',
+  ['tests/ui/test_split_syntax_highlighting.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_split_syntax_highlighting.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_split_syntax_highlighting', test_split_syntax_highlighting, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_inline_rank_lens = executable('test_inline_rank_lens',
   ['tests/services/test_inline_rank_lens.cpp'],
   qt6.compile_moc(sources : 'tests/services/test_inline_rank_lens.cpp', dependencies : qt6_dep),

@@ -72,6 +72,8 @@ struct HighlightSpan {
 /** @brief Computed highlight batch for a snapshot `revision` across `[first_line, last_line]`. */
 struct HighlightBatch {
   uint64_t revision = 0;
+  uint64_t request_seq = 0;
+  EditorLanguage language = EditorLanguage::PlainText;
   size_t first_line = 0;
   size_t last_line = 0;
   std::vector<std::vector<HighlightSpan>> line_spans;
@@ -154,6 +156,9 @@ class TreeSitterService : public QObject {
   void set_syntax_palette(const SyntaxPalette& palette);
   [[nodiscard]] const SyntaxPalette& syntax_palette() const noexcept { return m_palette; }
 
+  /** @brief Schedules an asynchronous re-highlight of the attached buffer even if language is unchanged. */
+  void rehighlight();
+
   /** @brief Default byte threshold (2 MB) above which viewport-windowed lexical highlighting is used. */
   static constexpr size_t kDefaultLargeFileThresholdBytes = 2 * 1024 * 1024;
 
@@ -184,6 +189,7 @@ class TreeSitterService : public QObject {
  private:
   struct ParseJob {
     uint64_t revision = 0;
+    uint64_t request_seq = 0;
     EditorLanguage language = EditorLanguage::PlainText;
     core::editor::PieceTable::Snapshot snapshot;
     std::vector<core::editor::BufferEditDelta> deltas;
@@ -209,6 +215,7 @@ class TreeSitterService : public QObject {
   std::condition_variable_any m_cv;
   std::optional<ParseJob> m_pendingJob;
   bool m_workerPaused = false;
+  std::atomic<uint64_t> m_latestRequestSeq{0};
   std::atomic<uint64_t> m_latestRequestedRevision{0};
   std::atomic<uint64_t> m_lastAppliedRevision{UINT64_MAX};
   std::atomic<size_t> m_completedParseCount{0};

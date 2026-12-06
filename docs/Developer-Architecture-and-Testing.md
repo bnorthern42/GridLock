@@ -8,7 +8,7 @@ GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and Meson (`>= 
 
 ```text
 GridLock/
-├── meson.build                     # Build definition: gridlock, optional gridlock_lua & gridlock_pmpi, tutorials, and 69 test suites
+├── meson.build                     # Build definition: gridlock, optional gridlock_lua & gridlock_pmpi, tutorials, and 70 test suites
 ├── meson_options.txt               # Build options (-Dtreesitter, -Dlua, -Dplugin_playground, -Dcapstone, -Dlibdw, etc.)
 ├── agent.md                        # Architectural invariants, Graphify workflow, and < 800-line style rules
 ├── include/gridlock/               # Pure-C99 Plugin ABI v2.0 headers (plugin_api.h + 7 modular sub-table headers)
@@ -22,7 +22,7 @@ GridLock/
 ├── resources/                      # Qt .qrc bundles (icons, Nerd Font glyphs, base stylesheets)
 ├── scripts/                        # init_plugin.lua, build_deb.sh, prepare_mkdocs_from_wiki.py, build_appimage.sh, capture_ui.sh
 ├── tutorial/                       # 14 bundled C, C++, and Fortran MPI/OpenMP tutorial targets
-├── tests/                          # 69 QtTest suites (editor/, ui/, dap/, hpc/, core/) + Python unittest suite (scripts/)
+├── tests/                          # 70 QtTest suites (editor/, ui/, dap/, hpc/, core/) + Python unittest suite (scripts/)
 └── src/
     ├── main.cpp                    # CLI fast-path (--verify-plugin, --snapshot, --config-dir), Wayland/QPA setup
     ├── RankState.hpp               # Per-rank execution, frame, watch, and register telemetry model
@@ -165,9 +165,9 @@ ninja -C /tmp/my_mesh_probe/build
 
 ---
 
-## 3. Running the 69 Meson Test Suites, Python Script Tests & Wiki Verification
+## 3. Running the 70 Meson Test Suites, Python Script Tests & Wiki Verification
 
-Delete stale `.gcda` coverage counters (if coverage was previously enabled) and run all **69** Meson suites headlessly (`ConfigManager` automatically isolates test state into a temporary directory when `GRIDLOCK_TEST_CONFIG_DIR` is unset), followed by the Python `unittest` suite and Wiki sync check:
+Delete stale `.gcda` coverage counters (if coverage was previously enabled) and run all **70** Meson suites headlessly (`ConfigManager` automatically isolates test state into a temporary directory when `GRIDLOCK_TEST_CONFIG_DIR` is unset), followed by the Python `unittest` suite and Wiki sync check:
 
 ```bash
 find builddir -name "*.gcda" -delete
@@ -180,22 +180,22 @@ python3 -m unittest discover -s tests/scripts -v
 bash scripts/sync_wiki.sh /tmp/gridlock-wiki-preview && rm -rf /tmp/gridlock-wiki-preview
 ```
 
-Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (**69 suites total** when built with `-Dtreesitter=auto -Dlua=auto -Dplugin_playground=true`):
+Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (**70 suites total** when built with `-Dtreesitter=auto -Dlua=auto -Dplugin_playground=true`):
 
 | # | Suite Name(s) | Scope Tested |
 | :--- | :--- | :--- |
 | 1 | `test_editor_core` | `PieceTable` (UTF-8 byte offsets, AVL invariants, `apply_batch`), `SelectionSet`, `EditHistory`, `AnchorStore` (5 categories + gravity), and `BufferEngine` |
 | 2–7 | `test_editor_viewport`, `test_editor_controller`, `test_editor_gutter`, `test_vim_motions`, `test_vim_operators_textobjects`, `test_vim_repeat_macros_ex` | `EditorViewport`, `EditorController`, `EditorGutter`, `VimMotionEngine`, `VimOperatorExecutor`, `VimRegisterBank`, `VimTextObjectResolver`, and `VimExCommandBar` (modes, counted motions, operators, registers, AST text objects, `.` dot-repeat, `q`/`@`/`@@` macros, `Ctrl+V` Visual Block, `:ex` commands, and `gl.editor.vim_mode`) |
-| 8–12 | `test_treesitter_service`, `test_ast_outline_and_selection`, `test_sticky_scope_headers`, `test_inline_rank_lens`, `test_large_file_performance` | Incremental `TreeSitterService` parsing, `Ctrl+Shift+O` `AstOutline` + `Alt+Up`/`Alt+Down` AST selection, `StickyScopeResolver` pinned headers, `InlineRankLensService`, and `64+ MiB` / `1.07M`-line zero-copy `mmap` open & paint (`< 250 ms`) |
-| 13–17 | `test_source_code_view_cutover`, `test_plugin_buf_engine_bridge`, `test_shared_buffer_split_views`, `test_box_selection_and_batch_edits`, `test_view_modes` | Zero-`QPlainTextEdit` `SourceCodeView` facade + atomic `InlineFindBar`, direct `gl.buf`/`gl.marks` -> `BufferEngine` bridge, shared-`BufferEngine` split panes (`Ctrl+\`), UTF-8 box selection + `2,100`-cursor batch edits, and `SOURCE / SPLIT / CFG / DECOMPILER / BINARY` view-mode transitions |
-| 18–26 | `test_execution_control_core`, `test_execution_control_dock`, `test_event_point_dialog`, `test_execution_control_integration`, `symbolic_breakpoints_tests`, `logpoints_tracepoints_tests`, `source_path_mapper_tests`, `debug_step_mode_tests`, `sysv_abi_tests` | Unified `EventPointRegistry`, `TriggerEvaluator`, `ActionPipeline`, `CheckpointManager` (event-triggered rolling per-rank CoW retention), `HitHistoryStore`, `BackendCapabilities`, `ExecutionControlDock` (`Ctrl+Shift+B`), `EventPointEditorDialog`, `Not Evaluated` pre-attach checkpoint safety, symbolic/pending breakpoints, non-stopping logpoints/tracepoints, `SourcePathMapper`, `[ASM STEP]`, and `SysVAmd64AbiDecoder` |
-| 27–31 | `coordinator_tests`, `lsp_tests`, `ui_tests`, `config_tests`, `docset_tests` | `GdbRankCoordinator` + `DeadlockAnalyzer`, `ClangdLspClient`, end-to-end offscreen workstation UI (`< 35s`), `ConfigManager` / `SessionManager`, and `DocsetManager` SQLite3/`man` lookup |
-| 32–39 | `dap_*_tests` (8 suites) | DAP framing, commands, breakpoints/watchpoints, stacktrace, variables, evaluate, lifecycle/SLURM, and memory decoding |
-| 40–44 | `hpc_memory_tests`, `stride_security_tests`, `dap_native_bridge_tests`, `sanitizer_tests`, `obfuscator_tests` | `NativeMemoryReader` (`process_vm_readv`), `MemoryDiffer`, `MemoryBoundsValidator`, hybrid DAP fast path, `MiSanitizer`, and `TelemetryObfuscator` |
-| 45–53 | `advanced_features_tests`, `memory_export_tests`, `mi_parser_tests`, `cliparser_tests`, `project_scaffolder_tests`, `code_folding_tests`, `workspace_replace_tests`, `launch_config_tests`, `build_profiles_tests` | `ElfBinaryInspector`, `MemoryProfiler`, `MemoryExporter`, GDB/MI3 parser, `CliParser`, `ProjectScaffolder`, `CodeFoldingEngine`, `WorkspaceReplaceEngine`, launch configs, and build profiles |
-| 54–57 | `plugin_abi_tests`, `plugin_manager_tests`, `capstone_decoder_tests`, `libdw_dwarf_tests` | Modular ABI v2.0 (`0x00020000u`) layout gates, `PluginManager` / `PluginVerifier` / `PluginInstaller`, Capstone disassembly, and `libdw` DWARF5 struct layout / cache-line decoding |
-| 58–66 | `finalize_wait_detection_tests`, `mpi_collective_analyzer_tests`, `mpi_queue_analyzer_tests`, `gdb_crash_resilience_tests`, `filesystem_resilience_tests`, `state_recovery_tests`, `workspace_security_tests`, `adversarial_parser_tests`, `syntax_highlighting_tests` | MPI finalize/wait, `[MPI WAIT]` collective progress-spin analysis, point-to-point message queue & `MPI_Request` leak/mismatch inspector (`libgridlock_pmpi.so` SHM + `MPIR`), GDB crash resilience, `SafeFileLoader`, `BufferRecoveryJournal`, Trojan Source / ANSI guards, adversarial MI/DAP fuzzing, and C++/Fortran/Lua/Assembly highlighting |
-| 67–69 | `lua_plugin_tests`, `test_lua_api_doc_coverage`, `plugin_playground_tests` | Optional `libgridlock_lua.so` host (`gl.*` bindings, `gl.editor.vim_mode`, `gl.dbg.event_points`, `gl.dbg.add_event_point`, `eval`, `add_breakpoint`, `collectives`, `queues`, `defer_fn`, `send_mi_async`, 2D canvas, watchdog, sandbox), runtime `gl.*` introspection vs. `docs/Lua-API.md` coverage check, and opt-in `PLAYGROUND` sidebar |
+| 8–13 | `test_treesitter_service`, `test_split_syntax_highlighting`, `test_ast_outline_and_selection`, `test_sticky_scope_headers`, `test_inline_rank_lens`, `test_large_file_performance` | Incremental `TreeSitterService` parsing, per-buffer syntax highlight isolation across split panes/unsupported files/font & tab-width updates, `Ctrl+Shift+O` `AstOutline` + `Alt+Up`/`Alt+Down` AST selection, `StickyScopeResolver` pinned headers, `InlineRankLensService`, and `64+ MiB` / `1.07M`-line zero-copy `mmap` open & paint (`< 250 ms`) |
+| 14–18 | `test_source_code_view_cutover`, `test_plugin_buf_engine_bridge`, `test_shared_buffer_split_views`, `test_box_selection_and_batch_edits`, `test_view_modes` | Zero-`QPlainTextEdit` `SourceCodeView` facade + atomic `InlineFindBar`, direct `gl.buf`/`gl.marks` -> `BufferEngine` bridge, shared-`BufferEngine` split panes (`Ctrl+\`), UTF-8 box selection + `2,100`-cursor batch edits, and `SOURCE / SPLIT / CFG / DECOMPILER / BINARY` view-mode transitions |
+| 19–27 | `test_execution_control_core`, `test_execution_control_dock`, `test_event_point_dialog`, `test_execution_control_integration`, `symbolic_breakpoints_tests`, `logpoints_tracepoints_tests`, `source_path_mapper_tests`, `debug_step_mode_tests`, `sysv_abi_tests` | Unified `EventPointRegistry`, `TriggerEvaluator`, `ActionPipeline`, `CheckpointManager` (event-triggered rolling per-rank CoW retention), `HitHistoryStore`, `BackendCapabilities`, `ExecutionControlDock` (`Ctrl+Shift+B`), `EventPointEditorDialog`, `Not Evaluated` pre-attach checkpoint safety, symbolic/pending breakpoints, non-stopping logpoints/tracepoints, `SourcePathMapper`, `[ASM STEP]`, and `SysVAmd64AbiDecoder` |
+| 28–32 | `coordinator_tests`, `lsp_tests`, `ui_tests`, `config_tests`, `docset_tests` | `GdbRankCoordinator` + `DeadlockAnalyzer`, `ClangdLspClient`, end-to-end offscreen workstation UI (`< 35s`), `ConfigManager` / `SessionManager`, and `DocsetManager` SQLite3/`man` lookup |
+| 33–40 | `dap_*_tests` (8 suites) | DAP framing, commands, breakpoints/watchpoints, stacktrace, variables, evaluate, lifecycle/SLURM, and memory decoding |
+| 41–45 | `hpc_memory_tests`, `stride_security_tests`, `dap_native_bridge_tests`, `sanitizer_tests`, `obfuscator_tests` | `NativeMemoryReader` (`process_vm_readv`), `MemoryDiffer`, `MemoryBoundsValidator`, hybrid DAP fast path, `MiSanitizer`, and `TelemetryObfuscator` |
+| 46–54 | `advanced_features_tests`, `memory_export_tests`, `mi_parser_tests`, `cliparser_tests`, `project_scaffolder_tests`, `code_folding_tests`, `workspace_replace_tests`, `launch_config_tests`, `build_profiles_tests` | `ElfBinaryInspector`, `MemoryProfiler`, `MemoryExporter`, GDB/MI3 parser, `CliParser`, `ProjectScaffolder`, `CodeFoldingEngine`, `WorkspaceReplaceEngine`, launch configs, and build profiles |
+| 55–58 | `plugin_abi_tests`, `plugin_manager_tests`, `capstone_decoder_tests`, `libdw_dwarf_tests` | Modular ABI v2.0 (`0x00020000u`) layout gates, `PluginManager` / `PluginVerifier` / `PluginInstaller`, Capstone disassembly, and `libdw` DWARF5 struct layout / cache-line decoding |
+| 59–67 | `finalize_wait_detection_tests`, `mpi_collective_analyzer_tests`, `mpi_queue_analyzer_tests`, `gdb_crash_resilience_tests`, `filesystem_resilience_tests`, `state_recovery_tests`, `workspace_security_tests`, `adversarial_parser_tests`, `syntax_highlighting_tests` | MPI finalize/wait, `[MPI WAIT]` collective progress-spin analysis, point-to-point message queue & `MPI_Request` leak/mismatch inspector (`libgridlock_pmpi.so` SHM + `MPIR`), GDB crash resilience, `SafeFileLoader`, `BufferRecoveryJournal`, Trojan Source / ANSI guards, adversarial MI/DAP fuzzing, and C++/Fortran/Lua/Assembly highlighting |
+| 68–70 | `lua_plugin_tests`, `test_lua_api_doc_coverage`, `plugin_playground_tests` | Optional `libgridlock_lua.so` host (`gl.*` bindings, `gl.editor.vim_mode`, `gl.dbg.event_points`, `gl.dbg.add_event_point`, `eval`, `add_breakpoint`, `collectives`, `queues`, `defer_fn`, `send_mi_async`, 2D canvas, watchdog, sandbox), runtime `gl.*` introspection vs. `docs/Lua-API.md` coverage check, and opt-in `PLAYGROUND` sidebar |
 
 ### Developer Scripts (`scripts/README.md`), GPU Opt-In Suites & Coverage
 

@@ -51,6 +51,9 @@ class TextLayoutCache {
   /** @brief Evicts all cached line layouts and format spans. */
   void clear();
 
+  /** @brief Invalidates shaped `QTextLayout` geometry while preserving cached syntax format spans. */
+  void invalidate_layouts_preserving_formats();
+
   /**
    * @brief Invalidates `[first_line, first_line + old_line_count)` and shifts subsequent lines
    *        by `new_line_count - old_line_count` without reallocating unchanged `QTextLayout`s.

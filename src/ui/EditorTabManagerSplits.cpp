@@ -415,6 +415,7 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
 
     auto* fallbackView = new SourceCodeView(m_secondaryTabWidget);
     fallbackView->setProperty("tabBaseTitle", QStringLiteral("split"));
+    fallbackView->setLanguageMode(primaryView->languageMode());
     fallbackView->setSourceCode(targetCode);
     fallbackView->setActiveFocusRank(m_activeFocusRank);
     fallbackView->setModified(targetModified);
@@ -524,6 +525,7 @@ SourceCodeView* EditorTabManager::openTabCopyInSplit(QTabWidget* sourceTabs,
     auto* copyView = new SourceCodeView(m_secondaryTabWidget);
     const QString baseTitle = tabBaseTitleForWidget(srcView);
     copyView->setProperty("tabBaseTitle", baseTitle);
+    copyView->setLanguageMode(srcView->languageMode());
     copyView->setSourceCode(srcView->toPlainText());
     copyView->setActiveFocusRank(m_activeFocusRank);
     const bool modified = srcView->isModified();

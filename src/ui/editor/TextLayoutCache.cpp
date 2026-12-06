@@ -84,7 +84,7 @@ TextLayoutCache::TextLayoutCache(const core::editor::BufferEngine* buffer) : m_b
 
 void TextLayoutCache::set_buffer(const core::editor::BufferEngine* buffer) {
   if (m_buffer == buffer) {
-    clear();
+    invalidate_layouts_preserving_formats();
     return;
   }
   m_buffer = buffer;
@@ -100,7 +100,7 @@ void TextLayoutCache::set_font(const QFont& font) {
   }
   m_font = font;
   refresh_metrics();
-  clear();
+  invalidate_layouts_preserving_formats();
 }
 
 void TextLayoutCache::set_tab_width(size_t tab_width) {
@@ -109,11 +109,19 @@ void TextLayoutCache::set_tab_width(size_t tab_width) {
     return;
   }
   m_tabWidth = normalized;
-  clear();
+  invalidate_layouts_preserving_formats();
 }
 
 void TextLayoutCache::clear() {
   m_entries.clear();
+  m_maxCachedWidth = 0.0;
+}
+
+void TextLayoutCache::invalidate_layouts_preserving_formats() {
+  for (auto& [idx, entry] : m_entries) {
+    (void)idx;
+    entry.layout.reset();
+  }
   m_maxCachedWidth = 0.0;
 }
 

@@ -682,7 +682,11 @@ void SourceCodeView::changeEvent(QEvent* event) {
 
 void SourceCodeView::setLanguageMode(LanguageMode mode) { m_languageMode = mode; updateSyntaxServiceLanguage(); }
 void SourceCodeView::setDataDocHighlightingEnabled(bool enabled) { m_dataDocHighlightingEnabled = enabled; updateSyntaxServiceLanguage(); }
-void SourceCodeView::rehighlightDocument() { updateSyntaxServiceLanguage(); if (viewport()) viewport()->update(); }
+void SourceCodeView::rehighlightDocument() {
+    updateSyntaxServiceLanguage();
+    if (m_treeSitter) m_treeSitter->rehighlight();
+    if (viewport()) viewport()->update();
+}
 int SourceCodeView::getCurrentLineNumber() const { return static_cast<int>(m_engine.offset_to_point(m_engine.selections().primary().active_byte).line) + 1; }
 
 void SourceCodeView::toggleLineComment() {
