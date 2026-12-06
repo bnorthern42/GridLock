@@ -1,12 +1,10 @@
 /**
  * @file VimInputHandler.cpp
- * @brief Stateful Vim modal input processor (`Normal`, `Insert`, `Visual`, `VisualLine`, `VisualBlock`).
+ * @brief Stateful Vim modal lifecycle, count/register state, Visual selection sync, and operator/motion application.
  */
 
 #include "VimInputHandler.hpp"
 #include "EditorViewport.hpp"
-
-#include <QKeyEvent>
 
 #include <algorithm>
 
@@ -18,27 +16,19 @@ using core::editor::LineRange;
 using core::editor::PieceTable;
 using core::editor::SelectionRange;
 using core::editor::TextPoint;
-using core::editor::VimCharFindKind;
+using core::editor::VimByteSpan;
 using core::editor::VimMode;
 using core::editor::VimMotionEngine;
 using core::editor::VimMotionSpan;
 
-[[nodiscard]] bool is_function_key(int key) noexcept {
-  return key >= Qt::Key_F1 && key <= Qt::Key_F35;
-}
-
-[[nodiscard]] bool is_escape_shortcut(const QKeyEvent* ev) noexcept {
-  if (ev->key() == Qt::Key_Escape) return true;
-  const Qt::KeyboardModifiers mods = ev->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-  return mods == Qt::ControlModifier && ev->key() == Qt::Key_BracketLeft;
-}
-
-[[nodiscard]] uint32_t first_codepoint_of(const QString& text) noexcept {
-  if (text.isEmpty()) return 0;
-  if (text.size() >= 2 && text[0].isHighSurrogate() && text[1].isLowSurrogate()) {
-    return QChar::surrogateToUcs4(text[0], text[1]);
+[[nodiscard]] size_t parse_digits_or_one(const std::string& s) noexcept {
+  if (s.empty()) return 1u;
+  size_t val = 0;
+  for (char c : s) {
+    if (c < '0' || c > '9') break;
+    val = std::min<size_t>(1000000u, val * 10u + static_cast<size_t>(c - '0'));
   }
-  return text[0].unicode();
+  return val > 0 ? val : 1u;
 }
 
 [[nodiscard]] std::pair<size_t, size_t> byte_to_line_cp_col(const core::editor::BufferEngine& eng,
@@ -58,30 +48,66 @@ using core::editor::VimMotionSpan;
   return {pt.line, col};
 }
 
-[[nodiscard]] std::string extract_leading_indent(const PieceTable& table, size_t line) {
-  const std::string txt = table.line_text(line);
-  size_t len = 0;
-  while (len < txt.size() && (txt[len] == ' ' || txt[len] == '\t')) ++len;
-  return txt.substr(0, len);
+[[nodiscard]] const char* op_to_status_str(VimOperatorKind op) noexcept {
+  switch (op) {
+    case VimOperatorKind::None: return "";
+    case VimOperatorKind::Delete: return "d";
+    case VimOperatorKind::Change: return "c";
+    case VimOperatorKind::Yank: return "y";
+    case VimOperatorKind::Indent: return ">";
+    case VimOperatorKind::Dedent: return "<";
+    case VimOperatorKind::Uppercase: return "gU";
+    case VimOperatorKind::Lowercase: return "gu";
+    case VimOperatorKind::ToggleCase: return "g~";
+  }
+  return "";
+}
+
+void refresh_vp(EditorViewport* viewport) {
+  if (!viewport) return;
+  viewport->ensure_primary_caret_visible();
+  if (viewport->viewport()) viewport->viewport()->update();
 }
 
 }  // namespace
 
+void VimInputHandler::close_insert_undo_group(core::editor::BufferEngine* engine) noexcept {
+  if (!m_insertUndoGroupOpen) return;
+  m_insertUndoGroupOpen = false;
+  if (engine) {
+    engine->end_undo_group();
+    engine->seal_undo_coalescing();
+  }
+}
+
+void VimInputHandler::begin_change_insert_mode(core::editor::BufferEngine* /*engine*/,
+                                               EditorViewport* viewport) {
+  m_insertUndoGroupOpen = true;
+  clear_pending();
+  m_mode = VimMode::Insert;
+  sync_viewport_cursor_style(viewport);
+  refresh_vp(viewport);
+}
+
 void VimInputHandler::set_enabled(bool enabled, core::editor::BufferEngine* engine,
                                   EditorViewport* viewport) {
+  close_insert_undo_group(engine);
+  clear_pending();
   if (m_enabled == enabled) {
+    if (enabled && engine && m_mode == VimMode::Normal) {
+      engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(
+          engine->piece_table(), engine->selections().primary().active_byte));
+    }
     if (viewport) sync_viewport_cursor_style(viewport);
     return;
   }
   m_enabled = enabled;
-  clear_pending();
   m_preferredVisualCol.reset();
   if (enabled) {
     m_mode = VimMode::Normal;
     if (engine) {
-      const size_t clamped = VimMotionEngine::clamp_normal_cursor_on_line(
-          engine->piece_table(), engine->selections().primary().active_byte);
-      engine->set_cursor(clamped);
+      engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(
+          engine->piece_table(), engine->selections().primary().active_byte));
     }
   } else {
     m_mode = VimMode::Insert;
@@ -91,13 +117,15 @@ void VimInputHandler::set_enabled(bool enabled, core::editor::BufferEngine* engi
 
 void VimInputHandler::set_mode(VimMode mode, core::editor::BufferEngine* engine,
                                EditorViewport* viewport) {
+  if (m_mode == VimMode::Insert && mode != VimMode::Insert) {
+    close_insert_undo_group(engine);
+  }
   clear_pending();
   const VimMode prev = m_mode;
   m_mode = mode;
   if (engine && mode == VimMode::Normal) {
     const size_t active = engine->selections().primary().active_byte;
-    const size_t clamped = VimMotionEngine::clamp_normal_cursor_on_line(engine->piece_table(), active);
-    engine->set_cursor(clamped);
+    engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(engine->piece_table(), active));
     m_preferredVisualCol.reset();
   } else if (engine && (mode == VimMode::Visual || mode == VimMode::VisualLine || mode == VimMode::VisualBlock)) {
     const size_t cur = VimMotionEngine::clamp_normal_cursor_on_line(
@@ -128,14 +156,27 @@ QString VimInputHandler::mode_indicator_text() const {
 
 QString VimInputHandler::pending_keys_text() const {
   if (!m_enabled) return {};
-  QString out = QString::fromStdString(m_countDigits);
+  QString out;
+  if (m_pendingRegister != '\0') {
+    out += QLatin1Char('"');
+    out += QLatin1Char(m_pendingRegister);
+  } else if (m_pendingPrefix == PendingPrefix::RegisterQuote) {
+    out += QLatin1Char('"');
+  }
+  out += QString::fromStdString(m_countDigits);
+  out += QLatin1String(op_to_status_str(m_pendingOp));
+  out += QString::fromStdString(m_opCountDigits);
   switch (m_pendingPrefix) {
-    case PendingPrefix::None: break;
+    case PendingPrefix::None:
+    case PendingPrefix::RegisterQuote: break;
     case PendingPrefix::G: out += QLatin1Char('g'); break;
     case PendingPrefix::FindForward: out += QLatin1Char('f'); break;
     case PendingPrefix::FindBackward: out += QLatin1Char('F'); break;
     case PendingPrefix::TillForward: out += QLatin1Char('t'); break;
     case PendingPrefix::TillBackward: out += QLatin1Char('T'); break;
+    case PendingPrefix::ReplaceChar: out += QLatin1Char('r'); break;
+    case PendingPrefix::TextObjInner: out += QLatin1Char('i'); break;
+    case PendingPrefix::TextObjAround: out += QLatin1Char('a'); break;
   }
   return out;
 }
@@ -147,21 +188,19 @@ void VimInputHandler::set_active_search_pattern(std::string pattern, bool forwar
 }
 
 std::optional<size_t> VimInputHandler::explicit_count() const {
-  if (m_countDigits.empty()) return std::nullopt;
-  size_t val = 0;
-  for (char c : m_countDigits) {
-    if (c < '0' || c > '9') break;
-    val = std::min<size_t>(1000000u, val * 10u + static_cast<size_t>(c - '0'));
-  }
-  return val > 0 ? std::optional<size_t>(val) : std::nullopt;
+  if (m_countDigits.empty() && m_opCountDigits.empty()) return std::nullopt;
+  return std::min<size_t>(1000000u, parse_digits_or_one(m_countDigits) * parse_digits_or_one(m_opCountDigits));
 }
 
 size_t VimInputHandler::effective_count() const {
-  return explicit_count().value_or(1u);
+  return std::min<size_t>(1000000u, parse_digits_or_one(m_countDigits) * parse_digits_or_one(m_opCountDigits));
 }
 
 void VimInputHandler::clear_pending() noexcept {
   m_countDigits.clear();
+  m_opCountDigits.clear();
+  m_pendingRegister = '\0';
+  m_pendingOp = VimOperatorKind::None;
   m_pendingPrefix = PendingPrefix::None;
 }
 
@@ -203,18 +242,113 @@ void VimInputHandler::sync_visual_selection(core::editor::BufferEngine* engine) 
   }
 }
 
+bool VimInputHandler::apply_span_to_pending_or_visual(const VimByteSpan& span,
+                                                      core::editor::BufferEngine* engine,
+                                                      EditorViewport* viewport,
+                                                      bool read_only) {
+  if (!span.valid || !engine) {
+    clear_pending();
+    return false;
+  }
+  if (m_pendingOp != VimOperatorKind::None) {
+    const VimOperatorKind op = m_pendingOp;
+    const char reg = m_pendingRegister;
+    clear_pending();
+    if (read_only && op != VimOperatorKind::Yank) return false;
+    bool enter_insert = false;
+    (void)VimOperatorExecutor::apply_operator(
+        op, span, reg, *engine, VimRegisterBank::instance(), &enter_insert);
+    if (enter_insert) {
+      begin_change_insert_mode(engine, viewport);
+    } else {
+      refresh_vp(viewport);
+    }
+    return true;
+  }
+  if (m_mode == VimMode::Visual || m_mode == VimMode::VisualLine) {
+    clear_pending();
+    if (span.linewise) m_mode = VimMode::VisualLine;
+    m_visualAnchorByte = span.start_byte;
+    const PieceTable& pt = engine->piece_table();
+    m_visualActiveByte = (span.end_byte > span.start_byte)
+                             ? pt.prev_codepoint_offset(span.end_byte)
+                             : span.start_byte;
+    sync_visual_selection(engine);
+    refresh_vp(viewport);
+    return true;
+  }
+  clear_pending();
+  return false;
+}
+
+bool VimInputHandler::execute_visual_operator(VimOperatorKind op,
+                                              core::editor::BufferEngine* engine,
+                                              EditorViewport* viewport,
+                                              bool read_only) {
+  if (!engine || (read_only && op != VimOperatorKind::Yank)) {
+    clear_pending();
+    return false;
+  }
+  const SelectionRange primary = engine->selections().primary();
+  const VimByteSpan span{primary.start_byte(), primary.end_byte(),
+                         m_mode == VimMode::VisualLine, true};
+  const char reg = m_pendingRegister;
+  clear_pending();
+  bool enter_insert = false;
+  (void)VimOperatorExecutor::apply_operator(
+      op, span, reg, *engine, VimRegisterBank::instance(), &enter_insert);
+  if (enter_insert) {
+    begin_change_insert_mode(engine, viewport);
+  } else {
+    set_mode(VimMode::Normal, engine, viewport);
+    refresh_vp(viewport);
+  }
+  return true;
+}
+
+void VimInputHandler::start_or_double_operator(VimOperatorKind op,
+                                               size_t cur_byte,
+                                               core::editor::BufferEngine* engine,
+                                               EditorViewport* viewport,
+                                               bool read_only) {
+  if (read_only && op != VimOperatorKind::Yank) {
+    clear_pending();
+    return;
+  }
+  if (m_mode == VimMode::Visual || m_mode == VimMode::VisualLine || m_mode == VimMode::VisualBlock) {
+    (void)execute_visual_operator(op, engine, viewport, read_only);
+    return;
+  }
+  if (m_pendingOp == op) {
+    const VimByteSpan span = VimOperatorExecutor::linewise_count_span(
+        engine->piece_table(), cur_byte, effective_count());
+    (void)apply_span_to_pending_or_visual(span, engine, viewport, read_only);
+    return;
+  }
+  if (m_pendingOp != VimOperatorKind::None) {
+    clear_pending();
+    return;
+  }
+  m_pendingOp = op;
+}
+
 void VimInputHandler::apply_motion(const VimMotionSpan& span,
+                                   size_t origin_byte,
                                    core::editor::BufferEngine* engine,
                                    EditorViewport* viewport,
                                    bool preserve_visual_col) {
   m_lastMotionSpan = span;
+  if (m_pendingOp != VimOperatorKind::None && engine) {
+    const VimByteSpan byte_span =
+        VimOperatorExecutor::motion_to_byte_span(engine->piece_table(), origin_byte, span);
+    (void)apply_span_to_pending_or_visual(byte_span, engine, viewport, false);
+    return;
+  }
   clear_pending();
   if (!span.valid || !engine) return;
 
   const size_t target = VimMotionEngine::clamp_normal_cursor_on_line(engine->piece_table(), span.target_byte);
-  if (!preserve_visual_col) {
-    m_preferredVisualCol.reset();
-  }
+  if (!preserve_visual_col) m_preferredVisualCol.reset();
 
   if (m_mode == VimMode::Normal) {
     engine->set_selection(SelectionRange::caret(target, m_preferredVisualCol));
@@ -222,411 +356,7 @@ void VimInputHandler::apply_motion(const VimMotionSpan& span,
     m_visualActiveByte = target;
     sync_visual_selection(engine);
   }
-
-  if (viewport) {
-    viewport->ensure_primary_caret_visible();
-    if (viewport->viewport()) viewport->viewport()->update();
-  }
-}
-
-bool VimInputHandler::handle_key_press(QKeyEvent* event,
-                                       core::editor::BufferEngine* engine,
-                                       EditorViewport* viewport,
-                                       bool read_only,
-                                       bool* out_delegate_insert) {
-  if (out_delegate_insert) *out_delegate_insert = false;
-  if (!m_enabled || !event || !engine) return false;
-
-  // Debugger & IDE function-key shortcuts (F5, F10, F11, Shift+F11, F12, etc.) ALWAYS pass through!
-  if (is_function_key(event->key())) return false;
-
-  if (is_escape_shortcut(event)) {
-    set_mode(VimMode::Normal, engine, viewport);
-    event->accept();
-    if (viewport && viewport->viewport()) viewport->viewport()->update();
-    return true;
-  }
-
-  if (m_mode == VimMode::Insert) {
-    if (out_delegate_insert) *out_delegate_insert = true;
-    return false;
-  }
-
-  const Qt::KeyboardModifiers mods = event->modifiers();
-  const bool ctrl = mods.testFlag(Qt::ControlModifier);
-  const bool alt = mods.testFlag(Qt::AltModifier);
-  const bool meta = mods.testFlag(Qt::MetaModifier);
-  if (alt || meta) return false;
-
-  // Handle Ctrl shortcuts in Normal/Visual modes (`Ctrl+V` VisualBlock, `Ctrl+R` redo).
-  if (ctrl) {
-    if (event->key() == Qt::Key_V && !mods.testFlag(Qt::ShiftModifier)) {
-      if (m_mode == VimMode::VisualBlock) set_mode(VimMode::Normal, engine, viewport);
-      else set_mode(VimMode::VisualBlock, engine, viewport);
-      event->accept();
-      return true;
-    }
-    if (event->key() == Qt::Key_R && !mods.testFlag(Qt::ShiftModifier) && !read_only && m_mode == VimMode::Normal) {
-      clear_pending();
-      (void)engine->redo();
-      engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(
-          engine->piece_table(), engine->selections().primary().active_byte));
-      event->accept();
-      if (viewport) { viewport->ensure_primary_caret_visible(); viewport->viewport()->update(); }
-      return true;
-    }
-    return false;
-  }
-
-  const size_t cur_byte = (m_mode == VimMode::Normal)
-                              ? VimMotionEngine::clamp_normal_cursor_on_line(
-                                    engine->piece_table(), engine->selections().primary().active_byte)
-                              : m_visualActiveByte;
-  const PieceTable& pt = engine->piece_table();
-
-  // Handle pending two-key prefix (`g`, `f`, `F`, `t`, `T`).
-  if (m_pendingPrefix != PendingPrefix::None) {
-    const PendingPrefix pref = m_pendingPrefix;
-    const QString txt = event->text();
-    const uint32_t cp = first_codepoint_of(txt);
-    if (pref == PendingPrefix::G) {
-      if (txt == QStringLiteral("g")) {
-        apply_motion(VimMotionEngine::motion_gg(pt, explicit_count()), engine, viewport);
-        event->accept();
-        return true;
-      }
-      clear_pending();
-      event->accept();
-      return true;
-    }
-    if (cp >= 0x20u && cp != 0x7Fu) {
-      const VimCharFindKind kind =
-          (pref == PendingPrefix::FindForward)    ? VimCharFindKind::FindForward
-          : (pref == PendingPrefix::FindBackward) ? VimCharFindKind::FindBackward
-          : (pref == PendingPrefix::TillForward)  ? VimCharFindKind::TillForward
-                                                  : VimCharFindKind::TillBackward;
-      m_lastCharFind = {kind, cp, true};
-      apply_motion(VimMotionEngine::motion_find_char(pt, cur_byte, kind, cp, effective_count(), false),
-                   engine, viewport);
-      event->accept();
-      return true;
-    }
-    return false;
-  }
-
-  // Arrow keys & Home/End in Normal/Visual modes.
-  switch (event->key()) {
-    case Qt::Key_Left:
-      apply_motion(VimMotionEngine::motion_h(pt, cur_byte, effective_count()), engine, viewport);
-      event->accept();
-      return true;
-    case Qt::Key_Right:
-      apply_motion(VimMotionEngine::motion_l(pt, cur_byte, effective_count()), engine, viewport);
-      event->accept();
-      return true;
-    case Qt::Key_Down: {
-      if (!m_preferredVisualCol.has_value()) {
-        const TextPoint tpt = pt.offset_to_point(cur_byte);
-        m_preferredVisualCol = pt.visual_column(tpt.line, tpt.column);
-      }
-      apply_motion(VimMotionEngine::motion_j(pt, cur_byte, effective_count(), m_preferredVisualCol),
-                   engine, viewport, true);
-      event->accept();
-      return true;
-    }
-    case Qt::Key_Up: {
-      if (!m_preferredVisualCol.has_value()) {
-        const TextPoint tpt = pt.offset_to_point(cur_byte);
-        m_preferredVisualCol = pt.visual_column(tpt.line, tpt.column);
-      }
-      apply_motion(VimMotionEngine::motion_k(pt, cur_byte, effective_count(), m_preferredVisualCol),
-                   engine, viewport, true);
-      event->accept();
-      return true;
-    }
-    case Qt::Key_Home:
-      apply_motion(VimMotionEngine::motion_line_zero(pt, cur_byte), engine, viewport);
-      event->accept();
-      return true;
-    case Qt::Key_End:
-      apply_motion(VimMotionEngine::motion_line_end(pt, cur_byte, effective_count()), engine, viewport);
-      event->accept();
-      return true;
-    default:
-      break;
-  }
-
-  const QString txt = event->text();
-  if (txt.isEmpty() || txt.at(0).unicode() < 0x20u || txt.at(0).unicode() == 0x7Fu) {
-    return false;
-  }
-  const char ch = (txt.size() == 1 && txt.at(0).unicode() < 0x80u)
-                      ? static_cast<char>(txt.at(0).unicode())
-                      : '\0';
-
-  // Count accumulation (`1`..`9`, or `0` when count already started).
-  if ((ch >= '1' && ch <= '9') || (ch == '0' && !m_countDigits.empty())) {
-    if (m_countDigits.size() < 7) m_countDigits.push_back(ch);
-    event->accept();
-    return true;
-  }
-
-  switch (ch) {
-    // Mode transitions
-    case 'i':
-      if (!read_only && m_mode == VimMode::Normal) {
-        engine->set_cursor(cur_byte);
-        set_mode(VimMode::Insert, engine, viewport);
-      }
-      clear_pending();
-      event->accept();
-      return true;
-    case 'I':
-      if (!read_only && m_mode == VimMode::Normal) {
-        const size_t dst = VimMotionEngine::first_non_blank_on_line(pt, pt.offset_to_point(cur_byte).line);
-        engine->set_cursor(dst);
-        set_mode(VimMode::Insert, engine, viewport);
-      }
-      clear_pending();
-      event->accept();
-      return true;
-    case 'a':
-      if (!read_only && m_mode == VimMode::Normal) {
-        const LineRange lr = pt.line_range(pt.offset_to_point(cur_byte).line);
-        const size_t dst = (cur_byte < lr.content_end_byte)
-                               ? std::min(lr.content_end_byte, pt.next_codepoint_offset(cur_byte))
-                               : lr.content_end_byte;
-        engine->set_cursor(dst);
-        set_mode(VimMode::Insert, engine, viewport);
-      }
-      clear_pending();
-      event->accept();
-      return true;
-    case 'A':
-      if (!read_only && m_mode == VimMode::Normal) {
-        const LineRange lr = pt.line_range(pt.offset_to_point(cur_byte).line);
-        engine->set_cursor(lr.content_end_byte);
-        set_mode(VimMode::Insert, engine, viewport);
-      }
-      clear_pending();
-      event->accept();
-      return true;
-    case 'o':
-      if (!read_only && m_mode == VimMode::Normal) {
-        const size_t ln = pt.offset_to_point(cur_byte).line;
-        const std::string indent = extract_leading_indent(pt, ln);
-        const LineRange lr = pt.line_range(ln);
-        engine->set_cursor(lr.content_end_byte);
-        engine->insert_text("\n" + indent);
-        set_mode(VimMode::Insert, engine, viewport);
-        if (viewport) { viewport->ensure_primary_caret_visible(); viewport->viewport()->update(); }
-      }
-      clear_pending();
-      event->accept();
-      return true;
-    case 'O':
-      if (!read_only && m_mode == VimMode::Normal) {
-        const size_t ln = pt.offset_to_point(cur_byte).line;
-        const std::string indent = extract_leading_indent(pt, ln);
-        const LineRange lr = pt.line_range(ln);
-        engine->set_cursor(lr.start_byte);
-        engine->insert_text(indent + "\n");
-        engine->set_cursor(lr.start_byte + indent.size());
-        set_mode(VimMode::Insert, engine, viewport);
-        if (viewport) { viewport->ensure_primary_caret_visible(); viewport->viewport()->update(); }
-      }
-      clear_pending();
-      event->accept();
-      return true;
-    case 'v':
-      set_mode(m_mode == VimMode::Visual ? VimMode::Normal : VimMode::Visual, engine, viewport);
-      event->accept();
-      return true;
-    case 'V':
-      set_mode(m_mode == VimMode::VisualLine ? VimMode::Normal : VimMode::VisualLine, engine, viewport);
-      event->accept();
-      return true;
-
-    // Undo (`u`) in Normal mode
-    case 'u':
-      if (!read_only && m_mode == VimMode::Normal) {
-        clear_pending();
-        (void)engine->undo();
-        engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(
-            engine->piece_table(), engine->selections().primary().active_byte));
-        if (viewport) { viewport->ensure_primary_caret_visible(); viewport->viewport()->update(); }
-      }
-      event->accept();
-      return true;
-
-    // Core & counted motions
-    case 'h':
-      apply_motion(VimMotionEngine::motion_h(pt, cur_byte, effective_count()), engine, viewport);
-      event->accept();
-      return true;
-    case 'l':
-      apply_motion(VimMotionEngine::motion_l(pt, cur_byte, effective_count()), engine, viewport);
-      event->accept();
-      return true;
-    case 'j': {
-      if (!m_preferredVisualCol.has_value()) {
-        const TextPoint tpt = pt.offset_to_point(cur_byte);
-        m_preferredVisualCol = pt.visual_column(tpt.line, tpt.column);
-      }
-      apply_motion(VimMotionEngine::motion_j(pt, cur_byte, effective_count(), m_preferredVisualCol),
-                   engine, viewport, true);
-      event->accept();
-      return true;
-    }
-    case 'k': {
-      if (!m_preferredVisualCol.has_value()) {
-        const TextPoint tpt = pt.offset_to_point(cur_byte);
-        m_preferredVisualCol = pt.visual_column(tpt.line, tpt.column);
-      }
-      apply_motion(VimMotionEngine::motion_k(pt, cur_byte, effective_count(), m_preferredVisualCol),
-                   engine, viewport, true);
-      event->accept();
-      return true;
-    }
-    case 'w':
-      apply_motion(VimMotionEngine::motion_w(pt, cur_byte, effective_count(), false), engine, viewport);
-      event->accept();
-      return true;
-    case 'W':
-      apply_motion(VimMotionEngine::motion_w(pt, cur_byte, effective_count(), true), engine, viewport);
-      event->accept();
-      return true;
-    case 'b':
-      apply_motion(VimMotionEngine::motion_b(pt, cur_byte, effective_count(), false), engine, viewport);
-      event->accept();
-      return true;
-    case 'B':
-      apply_motion(VimMotionEngine::motion_b(pt, cur_byte, effective_count(), true), engine, viewport);
-      event->accept();
-      return true;
-    case 'e':
-      apply_motion(VimMotionEngine::motion_e(pt, cur_byte, effective_count(), false), engine, viewport);
-      event->accept();
-      return true;
-    case 'E':
-      apply_motion(VimMotionEngine::motion_e(pt, cur_byte, effective_count(), true), engine, viewport);
-      event->accept();
-      return true;
-    case '0':
-      apply_motion(VimMotionEngine::motion_line_zero(pt, cur_byte), engine, viewport);
-      event->accept();
-      return true;
-    case '^':
-      apply_motion(VimMotionEngine::motion_first_non_blank(pt, cur_byte), engine, viewport);
-      event->accept();
-      return true;
-    case '$':
-      apply_motion(VimMotionEngine::motion_line_end(pt, cur_byte, effective_count()), engine, viewport);
-      event->accept();
-      return true;
-    case 'g':
-      m_pendingPrefix = PendingPrefix::G;
-      event->accept();
-      return true;
-    case 'G':
-      apply_motion(VimMotionEngine::motion_G(pt, explicit_count()), engine, viewport);
-      event->accept();
-      return true;
-    case '{':
-      apply_motion(VimMotionEngine::motion_paragraph_prev(pt, cur_byte, effective_count()), engine, viewport);
-      event->accept();
-      return true;
-    case '}':
-      apply_motion(VimMotionEngine::motion_paragraph_next(pt, cur_byte, effective_count()), engine, viewport);
-      event->accept();
-      return true;
-    case '%':
-      apply_motion(VimMotionEngine::motion_match_bracket(pt, cur_byte), engine, viewport);
-      event->accept();
-      return true;
-
-    // Intra-line character find & repeats
-    case 'f': m_pendingPrefix = PendingPrefix::FindForward; event->accept(); return true;
-    case 'F': m_pendingPrefix = PendingPrefix::FindBackward; event->accept(); return true;
-    case 't': m_pendingPrefix = PendingPrefix::TillForward; event->accept(); return true;
-    case 'T': m_pendingPrefix = PendingPrefix::TillBackward; event->accept(); return true;
-    case ';':
-      if (m_lastCharFind.valid) {
-        apply_motion(VimMotionEngine::motion_find_char(
-                         pt, cur_byte, m_lastCharFind.kind, m_lastCharFind.codepoint,
-                         effective_count(), true),
-                     engine, viewport);
-      } else {
-        clear_pending();
-      }
-      event->accept();
-      return true;
-    case ',':
-      if (m_lastCharFind.valid) {
-        const VimCharFindKind rev = VimMotionEngine::reverse_char_find_kind(m_lastCharFind.kind);
-        apply_motion(VimMotionEngine::motion_find_char(
-                         pt, cur_byte, rev, m_lastCharFind.codepoint, effective_count(), true),
-                     engine, viewport);
-      } else {
-        clear_pending();
-      }
-      event->accept();
-      return true;
-
-    // Word-under-cursor `*` / `#` and `/` / `?` / `n` / `N` search motions
-    case '*':
-    case '#': {
-      const std::string word = VimMotionEngine::word_under_or_after_cursor(pt, cur_byte);
-      const bool fwd = (ch == '*');
-      if (!word.empty()) {
-        m_searchPattern = word;
-        m_searchForward = fwd;
-        m_searchWholeWord = true;
-        apply_motion(VimMotionEngine::motion_search(pt, cur_byte, word, fwd, true, effective_count()),
-                     engine, viewport);
-      } else {
-        clear_pending();
-      }
-      event->accept();
-      return true;
-    }
-    case '/':
-    case '?': {
-      const bool fwd = (ch == '/');
-      m_searchForward = fwd;
-      m_searchWholeWord = false;
-      clear_pending();
-      if (m_onSearchOpen) m_onSearchOpen(fwd);
-      event->accept();
-      return true;
-    }
-    case 'n':
-    case 'N': {
-      const bool same_dir = (ch == 'n');
-      const bool step_fwd = same_dir ? m_searchForward : !m_searchForward;
-      const size_t cnt = effective_count();
-      clear_pending();
-      if (m_onSearchStep && m_searchPattern.empty()) {
-        for (size_t i = 0; i < cnt; ++i) {
-          if (!m_onSearchStep(step_fwd)) break;
-        }
-        const size_t landed = VimMotionEngine::clamp_normal_cursor_on_line(
-            engine->piece_table(), engine->selections().primary().start_byte());
-        if (m_mode == VimMode::Normal) engine->set_cursor(landed);
-      } else if (!m_searchPattern.empty()) {
-        apply_motion(VimMotionEngine::motion_search(pt, cur_byte, m_searchPattern,
-                                                    step_fwd, m_searchWholeWord, cnt),
-                     engine, viewport);
-      }
-      event->accept();
-      return true;
-    }
-    default:
-      // In Normal/Visual mode, absorb unmapped printable keys without inserting literal characters!
-      clear_pending();
-      event->accept();
-      return true;
-  }
+  refresh_vp(viewport);
 }
 
 }  // namespace gridlock::ui::editor

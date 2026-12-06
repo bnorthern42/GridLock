@@ -482,18 +482,66 @@ std::vector<AstByteRange> ast_ancestors_at_byte_offset(const PieceTable& table,
     }
   }
 
-  // 4. Enclosing compound blocks `{ ... }` and matching symbol declarations
+  // 4. Enclosing compound blocks `{ ... }`, loops (`for`/`while`/`do`), and symbol declarations
   for (const auto& b : enclosingBraces) {
     candidates.push_back(AstByteRange{b.open, b.close + 1, "compound_statement"});
+
+    // Check if this `{ ... }` is the body of a `for (...)`, `while (...)`, or `do { ... } while (...);` loop.
+    size_t hdrEnd = b.open;
+    while (hdrEnd > 0 &&
+           (std::isspace(static_cast<unsigned char>(text[hdrEnd - 1])) != 0 || mask[hdrEnd - 1] != 0)) {
+      --hdrEnd;
+    }
+    if (hdrEnd > 0 && text[hdrEnd - 1] == ')') {
+      for (const auto& p : pairs) {
+        if (p.kind == '(' && p.close == hdrEnd - 1) {
+          size_t kwEnd = p.open;
+          while (kwEnd > 0 &&
+                 (std::isspace(static_cast<unsigned char>(text[kwEnd - 1])) != 0 || mask[kwEnd - 1] != 0)) {
+            --kwEnd;
+          }
+          size_t kwStart = kwEnd;
+          while (kwStart > 0 && is_ident_char(static_cast<unsigned char>(text[kwStart - 1]))) {
+            --kwStart;
+          }
+          const std::string_view kw(text.data() + kwStart, kwEnd - kwStart);
+          if (kw == "for" || kw == "while") {
+            candidates.push_back(AstByteRange{
+                kwStart, b.close + 1,
+                kw == "for" ? "for_statement" : "while_statement"});
+          }
+          break;
+        }
+      }
+    } else if (hdrEnd > 0 && is_ident_char(static_cast<unsigned char>(text[hdrEnd - 1]))) {
+      size_t kwStart = hdrEnd;
+      while (kwStart > 0 && is_ident_char(static_cast<unsigned char>(text[kwStart - 1]))) {
+        --kwStart;
+      }
+      if (std::string_view(text.data() + kwStart, hdrEnd - kwStart) == "do") {
+        size_t doEnd = b.close + 1;
+        size_t scan = doEnd;
+        while (scan < n && (mask[scan] != 0 || text[scan] != ';')) ++scan;
+        if (scan < n && text[scan] == ';') doEnd = scan + 1;
+        candidates.push_back(AstByteRange{kwStart, doEnd, "do_statement"});
+      }
+    }
+
     for (const auto& sym : symbols) {
       if (sym.end_byte == b.close + 1 && sym.start_byte <= b.open) {
         std::string kind = "function_definition";
+        size_t symEnd = sym.end_byte;
         if (sym.kind == AstSymbolKind::Class || sym.kind == AstSymbolKind::Struct) {
           kind = "class_specifier";
+          size_t semi = symEnd;
+          while (semi < n && (text[semi] == ' ' || text[semi] == '\t')) ++semi;
+          if (semi < n && mask[semi] == 0 && text[semi] == ';') {
+            symEnd = semi + 1;
+          }
         } else if (sym.kind == AstSymbolKind::Namespace) {
           kind = "namespace_definition";
         }
-        candidates.push_back(AstByteRange{sym.start_byte, sym.end_byte, std::move(kind)});
+        candidates.push_back(AstByteRange{sym.start_byte, symEnd, std::move(kind)});
       }
     }
   }

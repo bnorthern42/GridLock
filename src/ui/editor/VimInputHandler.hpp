@@ -1,13 +1,15 @@
 /**
  * @file VimInputHandler.hpp
- * @brief Stateful Vim modal input processor (`Normal`, `Insert`, `Visual`, `VisualLine`, `VisualBlock`)
- *        driving `BufferEngine` and `EditorViewport`.
+ * @brief Stateful Vim modal input processor (`Normal`, `Insert`, `Visual`, `VisualLine`, `VisualBlock`),
+ *        composable `[count1][operator][count2][motion | text-object]` grammar, registers, and AST text objects.
  */
 
 #pragma once
 
+#include "VimOperatorExecutor.hpp"
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/VimMotionEngine.hpp"
+#include "core/editor/VimTextObjectResolver.hpp"
 
 #include <QString>
 
@@ -25,12 +27,13 @@ class EditorViewport;
 
 /**
  * @class VimInputHandler
- * @brief Handles Vim modal transitions, count accumulation, motions, search triggers, and visual spans.
+ * @brief Handles Vim modal transitions, composable operators, registers, text objects, and counted motions.
  */
 class VimInputHandler {
  public:
   using SearchOpenCallback = std::function<void(bool forward)>;
   using SearchStepCallback = std::function<bool(bool forward)>;
+  using AstAncestorFn = core::editor::VimTextObjectResolver::AstAncestorFn;
 
   VimInputHandler() = default;
 
@@ -43,7 +46,7 @@ class VimInputHandler {
   /** @brief Returns status bar mode indicator pill text (e.g. `"-- NORMAL --"`, `"-- INSERT --"`). */
   [[nodiscard]] QString mode_indicator_text() const;
 
-  /** @brief Returns pending count/prefix key sequence for the status bar (e.g. `"5"`, `"3g"`, `"f"`). */
+  /** @brief Returns pending register/count/operator/prefix key sequence for the status bar (e.g. `"2d3"`, `"\"a"`). */
   [[nodiscard]] QString pending_keys_text() const;
 
   /** @brief Returns the last executed `VimMotionSpan` (for testing and operator composition). */
@@ -54,6 +57,9 @@ class VimInputHandler {
     m_onSearchOpen = std::move(on_open);
     m_onSearchStep = std::move(on_step);
   }
+
+  /** @brief Installs `TreeSitterService::ancestorsAtByteOffset` provider for `if/af`, `ic/ac`, `il/al`. */
+  void set_ast_ancestor_provider(AstAncestorFn fn) { m_astAncestorFn = std::move(fn); }
 
   /** @brief Sets the active search query (used when `/` or `?` commits or `*`/`#` executes). */
   void set_active_search_pattern(std::string pattern, bool forward, bool whole_word);
@@ -77,22 +83,46 @@ class VimInputHandler {
     FindBackward = 3,
     TillForward = 4,
     TillBackward = 5,
+    RegisterQuote = 6,
+    ReplaceChar = 7,
+    TextObjInner = 8,
+    TextObjAround = 9,
   };
 
   [[nodiscard]] std::optional<size_t> explicit_count() const;
   [[nodiscard]] size_t effective_count() const;
   void clear_pending() noexcept;
+  void close_insert_undo_group(core::editor::BufferEngine* engine) noexcept;
+  void begin_change_insert_mode(core::editor::BufferEngine* engine, EditorViewport* viewport);
   void apply_motion(const core::editor::VimMotionSpan& span,
+                    size_t origin_byte,
                     core::editor::BufferEngine* engine,
                     EditorViewport* viewport,
                     bool preserve_visual_col = false);
+  bool apply_span_to_pending_or_visual(const core::editor::VimByteSpan& span,
+                                       core::editor::BufferEngine* engine,
+                                       EditorViewport* viewport,
+                                       bool read_only);
+  bool execute_visual_operator(VimOperatorKind op,
+                               core::editor::BufferEngine* engine,
+                               EditorViewport* viewport,
+                               bool read_only);
+  void start_or_double_operator(VimOperatorKind op,
+                                size_t cur_byte,
+                                core::editor::BufferEngine* engine,
+                                EditorViewport* viewport,
+                                bool read_only);
   void sync_visual_selection(core::editor::BufferEngine* engine);
   void sync_viewport_cursor_style(EditorViewport* viewport) const;
 
   bool m_enabled = false;
   core::editor::VimMode m_mode = core::editor::VimMode::Normal;
   std::string m_countDigits;
+  std::string m_opCountDigits;
+  char m_pendingRegister = '\0';
+  VimOperatorKind m_pendingOp = VimOperatorKind::None;
   PendingPrefix m_pendingPrefix = PendingPrefix::None;
+  bool m_insertUndoGroupOpen = false;
   core::editor::VimLastCharFind m_lastCharFind{};
   core::editor::VimMotionSpan m_lastMotionSpan{};
 
@@ -108,6 +138,7 @@ class VimInputHandler {
 
   SearchOpenCallback m_onSearchOpen;
   SearchStepCallback m_onSearchStep;
+  AstAncestorFn m_astAncestorFn;
 };
 
 }  // namespace gridlock::ui::editor

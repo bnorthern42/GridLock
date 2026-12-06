@@ -88,6 +88,11 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     m_findBar = new InlineFindBar(this, true);
     connect(m_findBar, &InlineFindBar::matchesUpdated, this, qOverload<>(&SourceCodeView::highlightCurrentLine));
     if (m_editorController) {
+        m_editorController->vim_handler().set_ast_ancestor_provider(
+            [this](const core::editor::PieceTable& pt, size_t byteOff) {
+                return m_treeSitter ? m_treeSitter->ancestorsAtByteOffset(pt, byteOff)
+                                    : core::editor::ast_ancestors_at_byte_offset(pt, byteOff);
+            });
         m_editorController->vim_handler().set_search_callbacks(
             [this](bool forward) {
                 if (!m_findBar) return;
