@@ -134,6 +134,17 @@ typedef struct gridlock_rank_badge_desc_s {
   GridLockBadgeSeverity severity;
 } gridlock_rank_badge_desc_t;
 
+typedef struct gridlock_mpi_collective_info_s {
+  uint32_t struct_size;
+  int32_t rank;
+  int32_t in_mpi_wait;
+  int32_t caller_line;
+  int32_t mismatch;
+  char collective_utf8[64];
+  char caller_file_utf8[256];
+  char caller_func_utf8[128];
+} gridlock_mpi_collective_info_t;
+
 typedef struct gridlock_dbg_api_s {
   uint32_t struct_size;
   GridLockStatus (GRIDLOCK_CALL *active_rank)(void* host_ctx, int32_t* out_rank);
@@ -193,6 +204,10 @@ typedef struct gridlock_dbg_api_s {
                                                            const char* type_regex,
                                                            GridLockVariableActionCallback cb,
                                                            void* plugin_ctx);
+  GridLockStatus (GRIDLOCK_CALL *query_mpi_collectives)(void* host_ctx,
+                                                        gridlock_mpi_collective_info_t* out_entries,
+                                                        size_t max_entries,
+                                                        size_t* out_count);
 } gridlock_dbg_api_t;
 
 #ifdef __cplusplus

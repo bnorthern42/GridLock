@@ -36,6 +36,7 @@
 namespace gridlock::core {
 struct CompilerDiagnostic;
 struct ProjectScaffoldResult;
+class MpiCollectiveAnalyzer;
 }  // namespace gridlock::core
 
 namespace gridlock::core::plugins {
@@ -51,6 +52,7 @@ namespace gridlock::ui {
 
 class BreakpointsDockWidget;
 class BuildDiagnosticsDockWidget;
+class CollectiveAlignmentWidget;
 class FindInFilesDockWidget;
 class PluginReportDockWidget;
 
@@ -669,6 +671,8 @@ private:
     PlainJaneTooltip* m_plainJaneTooltip = nullptr;
     gridlock::core::HpcBackend* m_hpcBackend = nullptr;
     gridlock::core::DeadlockAnalyzer* m_deadlockAnalyzer = nullptr;
+    gridlock::core::MpiCollectiveAnalyzer* m_collectiveAnalyzer = nullptr;
+    CollectiveAlignmentWidget* m_rackCollectiveWidget = nullptr;
     SpackManager* m_spackManager = nullptr;
     int m_focusedRank = 0;
     std::unordered_map<int, RankState> m_latestStates;

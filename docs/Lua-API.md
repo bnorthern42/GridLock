@@ -87,6 +87,7 @@ Callback event table `ev` fields: `{ event, buffer_id, file, line, col, old_mode
 | `gl.dbg.register_type_visualizer` | `gl.mpi.register_type_visualizer` | `(opts)` (`{ id = string, type_regex = string, priority = int, format = function(v) }`) | Registers custom formatter in `VariablesDockWidget`. `v = { rank, name, expression, type, value, address }`; `format(v)` returns summary string or `{ summary = "...", children = { { name, value, type }, ... } }`. Returns boolean. |
 | `gl.dbg.set_rank_badge` | `gl.mpi.set_rank_badge` | `(rank, text, [severity, tooltip])` (`severity`: `"info" \| "success" \| "warning" \| "error"`) | Overlays custom per-rank status pill on `ServerRackView`. Returns boolean. |
 | `gl.dbg.clear_rank_badge` | `gl.mpi.clear_rank_badge` | `(rank)` (`rank`: integer) | Clears custom plugin badge from `rank` on `ServerRackView`. Returns boolean. |
+| `gl.dbg.collectives` | `gl.mpi.collectives` | `()` | Returns a 1-indexed array of per-rank collective alignment tables `{ rank = int, in_mpi_wait = bool, collective = string, caller_file = string, caller_line = int, caller_func = string, mismatch = bool }` computed by `MpiCollectiveAnalyzer`. |
 
 ---
 

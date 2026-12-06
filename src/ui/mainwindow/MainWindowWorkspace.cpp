@@ -37,6 +37,7 @@
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -301,6 +302,16 @@ void MainWindow::setupDocks() {
   rackFilterLay->addStretch(1);
   rackLayout->addWidget(rackFilterBar);
   rackLayout->addWidget(m_serverRackView, 1);
+  m_rackCollectiveWidget = new CollectiveAlignmentWidget(rackContainer);
+  m_rackCollectiveWidget->setObjectName(QStringLiteral("serverRackCollectiveMatrix"));
+  m_rackCollectiveWidget->setMaximumHeight(110);
+  m_rackCollectiveWidget->setVisible(false);
+  connect(m_rackCollectiveWidget, &CollectiveAlignmentWidget::jumpToCallerRequested,
+          this, [this](int repRank, const QString& file, int line) {
+            setFocusedRank(repRank);
+            if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
+          });
+  rackLayout->addWidget(m_rackCollectiveWidget);
   connect(m_serverRackView, &ServerRackView::ranksUpdated, this, [this](const QMap<int, uint64_t>& rankPcMap) {
     if (m_disassemblyView) m_disassemblyView->setRankAddresses(rankPcMap);
   });
@@ -574,6 +585,13 @@ void MainWindow::setupDocks() {
 
   m_mpiDiagnosticsWidget = new MpiDiagnosticsWidget(m_bottomTabs);
   connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::jumpToFrameRequested, this, &MainWindow::onRankSelected);
+  if (auto* ca = m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+    connect(ca, &CollectiveAlignmentWidget::jumpToCallerRequested,
+            this, [this](int repRank, const QString& file, int line) {
+              setFocusedRank(repRank);
+              if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
+            });
+  }
 
   m_openMpInspectorWidget = m_mpiDiagnosticsWidget->openMpInspectorWidget();
   connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::focusThreadRequested, this,

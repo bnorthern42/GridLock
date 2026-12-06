@@ -12,6 +12,7 @@
 #include "../PluginHostBridge.hpp"
 #include "../core_api/CoreApiSubSystem.hpp"
 
+#include <cstring>
 #include <memory>
 
 #include <QByteArray>
@@ -49,6 +50,7 @@ DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visua
   m_vtable.eval_expr = &DebuggerExtensionRegistry::cbEvalExpr;
   m_vtable.set_breakpoint = &DebuggerExtensionRegistry::cbSetBreakpoint;
   m_vtable.remove_breakpoint = &DebuggerExtensionRegistry::cbRemoveBreakpoint;
+  m_vtable.query_mpi_collectives = &DebuggerExtensionRegistry::cbQueryMpiCollectives;
 }
 
 void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -499,6 +501,54 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRemoveBreakpoint(void*
     };
     if (QThread::currentThread() == self->thread()) removeFn();
     else QMetaObject::invokeMethod(self, removeFn, Qt::QueuedConnection);
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryMpiCollectives(
+    void* hostCtx,
+    gridlock_mpi_collective_info_t* outEntries,
+    size_t maxEntries,
+    size_t* outCount) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || ctx == nullptr || ctx->bridge == nullptr || outCount == nullptr) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const auto* analyzer = ctx->bridge->collectiveAnalyzer();
+    if (analyzer == nullptr) {
+      *outCount = 0u;
+      return GRIDLOCK_OK;
+    }
+    const QVector<gridlock::core::RankCollectiveState> states = analyzer->rankStates();
+    *outCount = static_cast<size_t>(states.size());
+    if (outEntries == nullptr) return GRIDLOCK_OK;
+    if (maxEntries < static_cast<size_t>(states.size())) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
+
+    auto copyUtf8 = [](char* dst, size_t cap, const QString& src) {
+      if (cap == 0u) return;
+      const QByteArray u8 = src.toUtf8();
+      const size_t n = std::min<size_t>(cap - 1u, static_cast<size_t>(u8.size()));
+      if (n > 0u) std::memcpy(dst, u8.constData(), n);
+      dst[n] = '\0';
+    };
+
+    for (int i = 0; i < states.size(); ++i) {
+      const auto& s = states.at(i);
+      auto& dst = outEntries[i];
+      dst = gridlock_mpi_collective_info_t{};
+      dst.struct_size = static_cast<uint32_t>(sizeof(gridlock_mpi_collective_info_t));
+      dst.rank = s.rank;
+      dst.in_mpi_wait = s.inMpiWait ? 1 : 0;
+      dst.caller_line = s.callerLine;
+      dst.mismatch = s.mismatch ? 1 : 0;
+      copyUtf8(dst.collective_utf8, sizeof(dst.collective_utf8), s.collective);
+      copyUtf8(dst.caller_file_utf8, sizeof(dst.caller_file_utf8), s.callerFile);
+      copyUtf8(dst.caller_func_utf8, sizeof(dst.caller_func_utf8), s.callerFunc);
+    }
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

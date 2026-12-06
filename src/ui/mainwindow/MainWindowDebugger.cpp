@@ -50,8 +50,11 @@
 #include "../widgets/console/HpcConsoleWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../views/memory/RegisterView.hpp"
+#include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include <QMessageBox>
+#include <QPushButton>
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 
@@ -526,6 +529,17 @@ bool MainWindow::continueExecutionWorkflow() {
         if (!m_debugSessionActive || !m_coordinator) return false;
         m_singleRankStepInFlight = false;
         m_focusedRank = activeSteppingRank();
+        QString guardMsg;
+        if (!isAllRanksExecutionScope() && m_collectiveAnalyzer &&
+            m_collectiveAnalyzer->shouldGuardSingleRankContinue(m_focusedRank, false, &guardMsg)) {
+            QMessageBox box(QMessageBox::Warning, tr("MPI Collective Resume Guard"), guardMsg, QMessageBox::NoButton, this);
+            auto* contAllBtn = box.addButton(tr("Continue All Ranks in Communicator"), QMessageBox::AcceptRole);
+            box.addButton(tr("Continue Rank %1 Only").arg(m_focusedRank), QMessageBox::DestructiveRole);
+            auto* cancelBtn = box.addButton(QMessageBox::Cancel);
+            box.exec();
+            if (box.clickedButton() == cancelBtn) return false;
+            if (box.clickedButton() == contAllBtn) setExecutionScopeAllRanks(true);
+        }
         if (m_editorTabManager) m_editorTabManager->clearAllExecutionLines();
         else if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
         const auto kind = activeExecutionSubGroupKind();
@@ -724,7 +738,8 @@ void MainWindow::persistBreakpointMetadataToConfig(const QString& targetBinary) 
             if (seenKeys.contains(dedupKey)) continue;
             seenKeys.insert(dedupKey);
             const auto m = metaMap.value(line);
-            configs.append({absPath, line, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true});
+            const bool isLog = !m.logMessage.trimmed().isEmpty();
+            configs.append({absPath, line, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true, isLog, m.logMessage, isLog});
         }
     }
     for (const auto& symBp : gridlock::core::BreakpointManager::instance().symbolicBreakpoints()) {

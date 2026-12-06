@@ -1,15 +1,12 @@
 /**
  * @file MpiDiagnosticsWidget.cpp
  * @brief MPI cluster diagnostic container widget implementation.
- *
- * Implements MpiDiagnosticsWidget, organizing deadlock alerts and the network packet
- * log into a tabbed layout, and dispatching jump-to-frame navigation requests when
- * deadlocked ranks are selected.
  */
 
 #include "MpiDiagnosticsWidget.hpp"
 #include "../../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "CollectiveAlignmentWidget.hpp"
 #include "MpiNetworkLogWidget.hpp"
 #include "../OpenMpInspectorWidget.hpp"
 #include <QAbstractItemView>
@@ -28,20 +25,9 @@
 
 namespace gridlock::ui {
 
-/**
- * @brief Constructs a new MpiDiagnosticsWidget.
- *
- * Initializes the single 26px #21252b status header bar with inline Deadlock Analyzer
- * and Network Log mode toggle pills, cycle status badge, and rank filter input, hides
- * the inner QTabBar to eliminate double-stacked horizontal tab bars, and embeds the
- * structured 6-column rank wait-state QTableWidget and network log pages.
- *
- * @param parent Optional parent widget.
- */
 MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     : QWidget(parent)
 {
-    // Configure zero-margin vertical layout with zero inter-widget spacing.
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -78,11 +64,19 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     m_openMpModeBtn->setFixedHeight(20);
     headerLayout->addWidget(m_openMpModeBtn);
 
+    m_collectiveModeBtn = new QPushButton(tr("COLLECTIVE ALIGNMENT"), headerBar);
+    m_collectiveModeBtn->setObjectName(QStringLiteral("mpiModeCollectiveBtn"));
+    m_collectiveModeBtn->setCheckable(true);
+    m_collectiveModeBtn->setChecked(false);
+    m_collectiveModeBtn->setFixedHeight(20);
+    headerLayout->addWidget(m_collectiveModeBtn);
+
     auto* modeGroup = new QButtonGroup(this);
     modeGroup->setExclusive(true);
     modeGroup->addButton(m_analyzerModeBtn, 0);
     modeGroup->addButton(m_networkLogModeBtn, 1);
     modeGroup->addButton(m_openMpModeBtn, 2);
+    modeGroup->addButton(m_collectiveModeBtn, 3);
 
     // Status pill badge indicating whether a circular wait-for cycle is currently active.
     m_statusBadge = new QLabel(tr("STATUS: NO CYCLE"), headerBar);
@@ -152,22 +146,21 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     analyzerLayout->addWidget(m_rankWaitTable, 1);
     analyzerLayout->addWidget(m_deadlockList);
 
-    // Second sub-page: MPI point-to-point and collective network packet log.
     m_networkLogWidget = new MpiNetworkLogWidget("Network Log", this);
-    // Third sub-page: OpenMP logical region, team, task, and barrier inspector.
     m_openMpInspectorWidget = new OpenMpInspectorWidget(this);
     m_openMpInspectorWidget->setObjectName(QStringLiteral("OpenMpInspectorWidget"));
+    m_collectiveAlignmentWidget = new CollectiveAlignmentWidget(this);
 
     m_tabWidget->addTab(analyzerPage, "Deadlock Analyzer");
     m_tabWidget->addTab(m_networkLogWidget, "Network Log");
     m_tabWidget->addTab(m_openMpInspectorWidget, QStringLiteral("OpenMP Inspector"));
+    m_tabWidget->addTab(m_collectiveAlignmentWidget, QStringLiteral("Collective Alignment"));
     if (m_tabWidget->tabBar()) {
         m_tabWidget->tabBar()->hide();
     }
     layout->addWidget(headerBar);
     layout->addWidget(m_tabWidget, 1);
 
-    // Wire inline header mode toggle buttons and synchronize button checked state with active page.
     connect(m_analyzerModeBtn, &QPushButton::clicked, this, [this]() {
         setActiveSubView(DiagnosticsSubView::DeadlockAnalyzer);
     });
@@ -177,11 +170,15 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     connect(m_openMpModeBtn, &QPushButton::clicked, this, [this]() {
         setActiveSubView(DiagnosticsSubView::OpenMpInspector);
     });
+    connect(m_collectiveModeBtn, &QPushButton::clicked, this, [this]() {
+        setActiveSubView(DiagnosticsSubView::CollectiveAlignment);
+    });
     connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int idx) {
         const auto view = static_cast<DiagnosticsSubView>(idx);
         if (m_analyzerModeBtn) m_analyzerModeBtn->setChecked(view == DiagnosticsSubView::DeadlockAnalyzer);
         if (m_networkLogModeBtn) m_networkLogModeBtn->setChecked(view == DiagnosticsSubView::NetworkLog);
         if (m_openMpModeBtn) m_openMpModeBtn->setChecked(view == DiagnosticsSubView::OpenMpInspector);
+        if (m_collectiveModeBtn) m_collectiveModeBtn->setChecked(view == DiagnosticsSubView::CollectiveAlignment);
     });
 
     // Connect item activation and table double-click to frame seek dispatcher.
@@ -248,6 +245,10 @@ void MpiDiagnosticsWidget::setActiveSubView(DiagnosticsSubView view) {
             if (m_openMpInspectorWidget) m_tabWidget->setCurrentWidget(m_openMpInspectorWidget);
             else m_tabWidget->setCurrentIndex(2);
             break;
+        case DiagnosticsSubView::CollectiveAlignment:
+            if (m_collectiveAlignmentWidget) m_tabWidget->setCurrentWidget(m_collectiveAlignmentWidget);
+            else m_tabWidget->setCurrentIndex(3);
+            break;
     }
 }
 
@@ -256,6 +257,7 @@ MpiDiagnosticsWidget::DiagnosticsSubView MpiDiagnosticsWidget::activeSubView() c
     switch (m_tabWidget->currentIndex()) {
         case 1: return DiagnosticsSubView::NetworkLog;
         case 2: return DiagnosticsSubView::OpenMpInspector;
+        case 3: return DiagnosticsSubView::CollectiveAlignment;
         default: return DiagnosticsSubView::DeadlockAnalyzer;
     }
 }

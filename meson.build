@@ -270,6 +270,7 @@ hpc_src_files = [
   'src/core/hpc/dap/DapCoordinator.cpp',
   'src/core/hpc/dap/DapCoordinatorRequests.cpp',
   'src/core/hpc/analysis/DeadlockAnalyzer.cpp',
+  'src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp',
   'src/core/hpc/analysis/MockHpcBackend.cpp',
   'src/core/hpc/analysis/ParallelStackTrie.cpp',
   'src/core/hpc/analysis/ProcSmapsCollector.cpp',
@@ -294,6 +295,7 @@ hpc_moc_headers = [
   'src/core/hpc/dap/DapCoordinator.hpp',
   'src/core/hpc/system/TelemetryObfuscator.hpp',
   'src/core/hpc/analysis/DeadlockAnalyzer.hpp',
+  'src/core/hpc/analysis/MpiCollectiveAnalyzer.hpp',
   'src/core/hpc/analysis/MockHpcBackend.hpp',
   'src/core/hpc/system/LocalSlurmBackend.hpp',
   'src/core/managers/BreakpointManager.hpp',
@@ -454,6 +456,7 @@ ui_src_files = [
   'src/ui/views/disassembly/DisassemblyDecompiler.cpp', 'src/ui/views/disassembly/DisassemblyDecompilerPasses.cpp',
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/mpi/DifferentialGrid.cpp',
   'src/ui/widgets/mpi/MpiNetworkLogWidget.cpp', 'src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp',
+  'src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp',
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
@@ -492,7 +495,7 @@ ui_moc_headers = [
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
-  'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
+  'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
   'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
@@ -1106,6 +1109,21 @@ test_plugin_buf_engine_bridge = executable('test_plugin_buf_engine_bridge',
   build_by_default : false,
 )
 test('test_plugin_buf_engine_bridge', test_plugin_buf_engine_bridge, env : ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_mpi_collective_analyzer_tests = executable('gridlock_mpi_collective_analyzer_tests',
+  ['tests/core/test_mpi_collective_analyzer.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_mpi_collective_analyzer.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  cpp_args : have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : [],
+  dependencies : [gridlock_ui_dep, gridlock_plugins_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('mpi_collective_analyzer_tests', gridlock_mpi_collective_analyzer_tests,
+  depends : have_lua ? [gridlock_lua_plugin] : [],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
 
 endif
 

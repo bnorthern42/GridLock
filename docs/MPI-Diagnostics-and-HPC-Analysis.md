@@ -53,6 +53,22 @@ To narrow stepping and **Continue** / **Pause** actions strictly to those diverg
 
 ---
 
+## Unwind Progress Spins (`[MPI WAIT]`), Inspect the Collective Alignment Matrix, and Guard Single-Rank Resumes
+
+When an MPI solver pauses inside OpenMPI PAL, UCX, or Libfabric polling loops (`opal_progress`, `mca_btl_*_progress`, `ucp_worker_progress`, `libmpi*`, `libopen-pal*`, `libucp*`, `libfabric*`), raw frame `0` points inside shared transport libraries rather than your numerical code:
+
+1. **`[MPI WAIT] (<MPI_Symbol>)` Unwinding (`MpiCollectiveAnalyzer`):**
+   * On every `*stopped` event and stack refresh, GridLock classifies transport/progress frames automatically, tags the rank card in **Server Rack** with **`[MPI WAIT] (MPI_Allreduce)`** (amber when aligned, crimson when mismatched), and displays the first non-runtime solver caller `file:line` directly on the rank card.
+2. **Collective Alignment Matrix (`COLLECTIVE ALIGNMENT` & Server Rack Dock):**
+   * Click **`COLLECTIVE ALIGNMENT`** in the **MPI Diagnostics** header bar (or view the compact alignment matrix beneath the **Server Rack** cards) to see active stopped ranks grouped by **`(Caller Location, MPI Collective, Rank Set, Status)`**.
+   * Whenever ranks split across different collectives (`MPI_Allreduce` vs. `MPI_Bcast`) or some ranks wait in a collective while peer ranks remain paused at a non-collective user line, divergent groups highlight in **amber/crimson** (`MISMATCH: SPLIT COLLECTIVES` / `MISMATCH: PEER AT USER LINE`). Double-click any group row to jump straight to its representative rank and solver `file:line`.
+3. **Single-Rank Collective Resume Guard:**
+   * If you trigger **Continue** (`F5`) in single-rank scope (`Rank k`) while the focused rank is parked inside `[MPI WAIT]` on an `MPI_*` collective, GridLock warns of a communicator stall before resuming and offers a one-click **"Continue All Ranks in Communicator"** action.
+4. **Lua Inspection (`gl.mpi.collectives()`):**
+   * Query per-rank `{ rank, in_mpi_wait, collective, caller_file, caller_line, caller_func, mismatch }` tables from Lua plugins and scripts (see [Lua `gl.*` API Reference](Lua-API)).
+
+---
+
 ## Compare Variable Values Across Ranks
 
 When an algorithm diverges on one rank (such as a ghost-cell boundary drift), compare a variable across all ranks side by side:
@@ -98,4 +114,4 @@ When a rank stops inside an internal MPI library frame without DWARF symbols (`?
 * **Package Manager & Environment Verification:** Use the **`Package Manager`** tab on the Docs rail (`Alt+7`) to verify installed MPI/Spack packages (see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search)).
 
 > [!TIP]
-> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), multi-rank telemetry tables (`gl.ui.create_panel`), and `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Plugin-Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).
+> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), inspect collective alignment via `gl.mpi.collectives()`, build multi-rank telemetry tables (`gl.ui.create_panel`), and subscribe to `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).

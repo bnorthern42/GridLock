@@ -13,6 +13,7 @@
 #include <memory>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QFileInfo>
 #include <QMenu>
 #include <QPalette>
 #include <QPainter>
@@ -63,6 +64,14 @@ public:
                          state.registers.value(16).trimmed().isEmpty())
                             ? QStringLiteral("—")
                             : state.registers.value(16);
+        if (!isIdleOrExited && m_view) {
+            if (const auto cs = m_view->rankCollectiveState(rankId);
+                cs.has_value() && cs->inMpiWait && !cs->callerFile.isEmpty() && cs->callerLine > 0) {
+                pcStr = QStringLiteral("%1:%2")
+                            .arg(QFileInfo(cs->callerFile).fileName())
+                            .arg(cs->callerLine);
+            }
+        }
 
         // Determine background and outline colors based on selection, hover, and deadlock state
         const auto& tm = gridlock::core::ThemeManager::instance();
@@ -457,6 +466,13 @@ QString ServerRackView::effectiveBadgeTextForRank(int rankId) const {
             return ov->badgeText;
         }
     }
+    const QString st = rankStateForRank(rankId).trimmed().toLower();
+    if (st != QStringLiteral("idle") && st != QStringLiteral("exited") && st != QStringLiteral("running")) {
+        const auto it = m_collectiveStates.constFind(rankId);
+        if (it != m_collectiveStates.constEnd() && it.value().inMpiWait && !it.value().statusBadge.isEmpty()) {
+            return it.value().statusBadge;
+        }
+    }
     return badgeTextForState(rankStateForRank(rankId));
 }
 
@@ -472,7 +488,47 @@ QColor ServerRackView::effectiveBadgeColorForRank(int rankId) const {
             }
         }
     }
+    const QString st = rankStateForRank(rankId).trimmed().toLower();
+    if (st != QStringLiteral("idle") && st != QStringLiteral("exited") && st != QStringLiteral("running")) {
+        const auto it = m_collectiveStates.constFind(rankId);
+        if (it != m_collectiveStates.constEnd() && it.value().inMpiWait) {
+            const auto pal = gridlock::core::ThemeManager::activePalette();
+            return QColor(it.value().mismatch ? pal.errorHex : pal.warningHex);
+        }
+    }
     return badgeColorForState(rankStateForRank(rankId));
+}
+
+void ServerRackView::setRankCollectiveState(int rankId, const gridlock::core::RankCollectiveState& info) {
+    if (rankId < 0) return;
+    m_collectiveStates.insert(rankId, info);
+    if (rankId < count()) {
+        if (QListWidgetItem* it = item(rankId)) {
+            if (info.inMpiWait) {
+                const QString loc = (!info.callerFile.isEmpty() && info.callerLine > 0)
+                                        ? QStringLiteral("%1:%2").arg(info.callerFile).arg(info.callerLine)
+                                        : info.callerFunc;
+                it->setToolTip(tr("Rank %1: %2\nCaller: %3 (%4)")
+                                   .arg(rankId)
+                                   .arg(info.statusBadge, info.callerFunc, loc));
+            } else {
+                it->setToolTip(QString());
+            }
+        }
+    }
+    if (viewport()) viewport()->update();
+}
+
+void ServerRackView::clearRankCollectiveStates() {
+    if (m_collectiveStates.isEmpty()) return;
+    m_collectiveStates.clear();
+    if (viewport()) viewport()->update();
+}
+
+std::optional<gridlock::core::RankCollectiveState> ServerRackView::rankCollectiveState(int rankId) const {
+    const auto it = m_collectiveStates.constFind(rankId);
+    if (it == m_collectiveStates.constEnd()) return std::nullopt;
+    return it.value();
 }
 
 bool ServerRackView::stateMatchesFilter(const QString& state, const QString& filter) {

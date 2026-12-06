@@ -16,8 +16,10 @@
 #include <QSet>
 #include <QString>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include "../../../RankState.hpp"
+#include "../../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 
 class QContextMenuEvent;
 class QMenu;
@@ -160,6 +162,15 @@ public:
     /** @brief Returns the effective badge accent color for @p rankId (theme-aware plugin override or execution state). */
     QColor effectiveBadgeColorForRank(int rankId) const;
 
+    /** @brief Updates unwound `[MPI WAIT]` collective state for @p rankId and repaints the rack card. */
+    void setRankCollectiveState(int rankId, const gridlock::core::RankCollectiveState& info);
+
+    /** @brief Clears all cached unwound `[MPI WAIT]` collective states. */
+    void clearRankCollectiveStates();
+
+    /** @brief Returns the cached unwound collective state for @p rankId if present. */
+    std::optional<gridlock::core::RankCollectiveState> rankCollectiveState(int rankId) const;
+
     /** @brief Attaches the native plugin host bridge for `GRIDLOCK_SURFACE_RANK_LIST` actions and custom rank badges. */
     void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
 
@@ -228,6 +239,7 @@ private:
     /// Optional plugin host bridge providing `GRIDLOCK_SURFACE_RANK_LIST` actions and rank badges.
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
     QMetaObject::Connection m_rankBadgesConn;
+    QHash<int, gridlock::core::RankCollectiveState> m_collectiveStates;
 };
 
 }  // namespace gridlock::ui

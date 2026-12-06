@@ -49,6 +49,8 @@
 #include "MainWindowInternal.hpp"
 #include "../../core/commands/DebugCommands.hpp"
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbMiParser.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
@@ -176,6 +178,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         return;
     }
     if (m_deadlockAnalyzer) { delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr; }
+    if (m_collectiveAnalyzer) { delete m_collectiveAnalyzer; m_collectiveAnalyzer = nullptr; }
+    if (m_pluginManager && m_pluginManager->hostBridge()) m_pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
     if (m_coordinator) {
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_variablesDockWidget), static_cast<QObject*>(m_callStackDockWidget),
                                static_cast<QObject*>(m_disassemblyView), static_cast<QObject*>(m_memView), static_cast<QObject*>(m_registerView),
@@ -265,6 +269,29 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         bindCallStackCoordinatorRoutes();
         bindConsoleAndWatchpointRoutes();
         m_deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_coordinator, this);
+        m_collectiveAnalyzer = new gridlock::core::MpiCollectiveAnalyzer(m_coordinator, this);
+        if (m_pluginManager && m_pluginManager->hostBridge()) {
+            m_pluginManager->hostBridge()->setCollectiveAnalyzer(m_collectiveAnalyzer);
+        }
+        connect(m_collectiveAnalyzer, &gridlock::core::MpiCollectiveAnalyzer::collectiveAlignmentUpdated,
+                this, [self]() {
+                    if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_collectiveAnalyzer) return;
+                    const auto states = self->m_collectiveAnalyzer->rankStates();
+                    if (self->m_serverRackView) {
+                        for (const auto& cs : states) {
+                            self->m_serverRackView->setRankCollectiveState(cs.rank, cs);
+                        }
+                    }
+                    const auto groups = self->m_collectiveAnalyzer->alignmentGroups();
+                    const bool mismatch = self->m_collectiveAnalyzer->hasCollectiveMismatch();
+                    if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+                        self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateGroups(groups, mismatch);
+                    }
+                    if (self->m_rackCollectiveWidget) {
+                        self->m_rackCollectiveWidget->updateGroups(groups, mismatch);
+                        self->m_rackCollectiveWidget->setVisible(!groups.isEmpty());
+                    }
+                });
         if (m_mpiDiagnosticsWidget) {
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected);
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared);

@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <deque>
 #include <string>
+#include <vector>
 
 namespace gridlock::lua_host {
 namespace {
@@ -239,12 +240,55 @@ int l_dbg_add_breakpoint(lua_State* L) {
   return 1;
 }
 
+int l_dbg_collectives(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  lua_newtable(L);
+  if (!rt || !rt->host()->dbg ||
+      rt->host()->dbg->struct_size < static_cast<uint32_t>(sizeof(gridlock_dbg_api_t)) ||
+      !rt->host()->dbg->query_mpi_collectives) {
+    return 1;
+  }
+  size_t count = 0u;
+  if (rt->host()->dbg->query_mpi_collectives(rt->host()->host_ctx, nullptr, 0u, &count) != GRIDLOCK_OK ||
+      count == 0u) {
+    return 1;
+  }
+  std::vector<gridlock_mpi_collective_info_t> entries(std::min<size_t>(count, 4096u));
+  size_t actual = 0u;
+  if (rt->host()->dbg->query_mpi_collectives(
+          rt->host()->host_ctx, entries.data(), entries.size(), &actual) != GRIDLOCK_OK) {
+    return 1;
+  }
+  const size_t n = std::min(actual, entries.size());
+  for (size_t i = 0u; i < n; ++i) {
+    const auto& e = entries[i];
+    lua_createtable(L, 0, 7);
+    lua_pushinteger(L, e.rank);
+    lua_setfield(L, -2, "rank");
+    lua_pushboolean(L, e.in_mpi_wait != 0 ? 1 : 0);
+    lua_setfield(L, -2, "in_mpi_wait");
+    lua_pushstring(L, e.collective_utf8);
+    lua_setfield(L, -2, "collective");
+    lua_pushstring(L, e.caller_file_utf8);
+    lua_setfield(L, -2, "caller_file");
+    lua_pushinteger(L, e.caller_line);
+    lua_setfield(L, -2, "caller_line");
+    lua_pushstring(L, e.caller_func_utf8);
+    lua_setfield(L, -2, "caller_func");
+    lua_pushboolean(L, e.mismatch != 0 ? 1 : 0);
+    lua_setfield(L, -2, "mismatch");
+    lua_rawseti(L, -2, static_cast<int>(i + 1u));
+  }
+  return 1;
+}
+
 }  // namespace
 
 void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx) {
   static constexpr luaL_Reg kFuncs[] = {
       {"eval", &l_dbg_eval},
       {"add_breakpoint", &l_dbg_add_breakpoint},
+      {"collectives", &l_dbg_collectives},
       {nullptr, nullptr},
   };
   lua_pushvalue(L, dbgTableIdx);

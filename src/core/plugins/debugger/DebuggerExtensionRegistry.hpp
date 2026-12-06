@@ -103,6 +103,10 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
                                                       const char* conditionUtf8,
                                                       int32_t* outBpId) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbRemoveBreakpoint(void* hostCtx, int32_t bpId) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbQueryMpiCollectives(void* hostCtx,
+                                                            gridlock_mpi_collective_info_t* outEntries,
+                                                            size_t maxEntries,
+                                                            size_t* outCount) noexcept;
 
   gridlock_dbg_api_t m_vtable{};
   TypeVisualizerBridge* m_visualizerBridge = nullptr;
