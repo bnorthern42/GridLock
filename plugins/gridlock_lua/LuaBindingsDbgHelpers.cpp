@@ -399,12 +399,109 @@ int l_dbg_queues(lua_State* L) {
   return 1;
 }
 
+int l_dbg_event_points(lua_State* L) {
+  auto* rt = LuaVmRuntime::fromLua(L);
+  if (rt == nullptr || rt->host() == nullptr || rt->host()->dbg == nullptr ||
+      rt->host()->dbg->struct_size < offsetof(gridlock_dbg_api_t, query_event_points) + sizeof(void*) ||
+      rt->host()->dbg->query_event_points == nullptr) {
+    lua_newtable(L);
+    return 1;
+  }
+  size_t count = 0;
+  if (rt->host()->dbg->query_event_points(rt->host()->host_ctx, nullptr, 0, &count) != GRIDLOCK_OK ||
+      count == 0u) {
+    lua_newtable(L);
+    return 1;
+  }
+  std::vector<gridlock_event_point_record_t> recs(count);
+  if (rt->host()->dbg->query_event_points(rt->host()->host_ctx, recs.data(), recs.size(), &count) !=
+      GRIDLOCK_OK) {
+    lua_newtable(L);
+    return 1;
+  }
+  lua_createtable(L, static_cast<int>(count), 0);
+  for (size_t i = 0; i < count; ++i) {
+    const auto& r = recs[i];
+    lua_createtable(L, 0, 8);
+    lua_pushinteger(L, static_cast<lua_Integer>(r.id));
+    lua_setfield(L, -2, "id");
+    lua_pushstring(L, r.display_code_utf8);
+    lua_setfield(L, -2, "code");
+    lua_pushstring(L, r.type_utf8);
+    lua_setfield(L, -2, "type");
+    lua_pushstring(L, r.target_utf8);
+    lua_setfield(L, -2, "target");
+    lua_pushstring(L, r.scope_utf8);
+    lua_setfield(L, -2, "scope");
+    lua_pushstring(L, r.condition_utf8);
+    lua_setfield(L, -2, "condition");
+    lua_pushboolean(L, r.enabled != 0 ? 1 : 0);
+    lua_setfield(L, -2, "enabled");
+    lua_pushinteger(L, static_cast<lua_Integer>(r.hit_count));
+    lua_setfield(L, -2, "hits");
+    lua_rawseti(L, -2, static_cast<int>(i + 1));
+  }
+  return 1;
+}
+
+int l_dbg_add_event_point(lua_State* L) {
+  auto* rt = LuaVmRuntime::fromLua(L);
+  if (rt == nullptr || rt->host() == nullptr || rt->host()->dbg == nullptr ||
+      rt->host()->dbg->struct_size < offsetof(gridlock_dbg_api_t, add_event_point) + sizeof(void*) ||
+      rt->host()->dbg->add_event_point == nullptr) {
+    return luaL_error(L, "gl.dbg.add_event_point unavailable");
+  }
+  luaL_checktype(L, 1, LUA_TTABLE);
+  auto optFieldStr = [&](const char* key) -> std::string {
+    lua_getfield(L, 1, key);
+    std::string out;
+    if (lua_isstring(L, -1)) out = lua_tostring(L, -1);
+    lua_pop(L, 1);
+    return out;
+  };
+  auto optFieldBool = [&](const char* key, bool fallback) -> bool {
+    lua_getfield(L, 1, key);
+    const bool res = lua_isnil(L, -1) ? fallback : (lua_toboolean(L, -1) != 0);
+    lua_pop(L, 1);
+    return res;
+  };
+  const std::string typeStr = optFieldStr("type");
+  const std::string targetStr = optFieldStr("target");
+  if (targetStr.empty()) {
+    return luaL_error(L, "gl.dbg.add_event_point requires spec.target");
+  }
+  const std::string condStr = optFieldStr("condition");
+  const std::string scopeStr = optFieldStr("scope");
+  const std::string logStr = optFieldStr("log");
+  const bool defaultSuspend = (typeStr != "tracepoint" && logStr.empty());
+
+  gridlock_event_point_create_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.type_utf8 = typeStr.empty() ? nullptr : typeStr.c_str();
+  desc.target_utf8 = targetStr.c_str();
+  desc.condition_utf8 = condStr.empty() ? nullptr : condStr.c_str();
+  desc.scope_utf8 = scopeStr.empty() ? nullptr : scopeStr.c_str();
+  desc.log_template_utf8 = logStr.empty() ? nullptr : logStr.c_str();
+  desc.suspend = optFieldBool("suspend", defaultSuspend) ? 1 : 0;
+  desc.create_checkpoint = optFieldBool("checkpoint", false) ? 1 : 0;
+  desc.capture_stack = optFieldBool("capture_stack", false) ? 1 : 0;
+
+  uint64_t createdId = 0;
+  const GridLockStatus st =
+      rt->host()->dbg->add_event_point(rt->host()->host_ctx, &desc, &createdId);
+  if (st != GRIDLOCK_OK) return luaL_error(L, "gl.dbg.add_event_point failed");
+  lua_pushinteger(L, static_cast<lua_Integer>(createdId));
+  return 1;
+}
+
 }  // namespace
 
 void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx) {
   static constexpr luaL_Reg kFuncs[] = {
       {"eval", &l_dbg_eval},
       {"add_breakpoint", &l_dbg_add_breakpoint},
+      {"event_points", &l_dbg_event_points},
+      {"add_event_point", &l_dbg_add_event_point},
       {"collectives", &l_dbg_collectives},
       {"queues", &l_dbg_queues},
       {nullptr, nullptr},

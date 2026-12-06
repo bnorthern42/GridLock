@@ -8,6 +8,7 @@
 #pragma once
 
 #include "BackendCapabilities.hpp"
+#include "CheckpointManager.hpp"
 #include "EventPointRegistry.hpp"
 #include "TriggerEvaluator.hpp"
 
@@ -84,6 +85,8 @@ class ActionPipeline : public QObject {
   ~ActionPipeline() override = default;
 
   void setCoordinator(IBackendCoordinator* coordinator) noexcept { m_coordinator = coordinator; }
+  void setCheckpointManager(CheckpointManager* mgr) noexcept { m_checkpointManager = mgr; }
+  [[nodiscard]] CheckpointManager* checkpointManager() const noexcept { return m_checkpointManager; }
   void setHooks(ActionExecutionHooks hooks) { m_hooks = std::move(hooks); }
 
   [[nodiscard]] HitHistoryStore& history() noexcept { return m_history; }
@@ -107,6 +110,7 @@ class ActionPipeline : public QObject {
  private:
   EventPointRegistry* m_registry = nullptr;
   IBackendCoordinator* m_coordinator = nullptr;
+  CheckpointManager* m_checkpointManager = nullptr;
   ActionExecutionHooks m_hooks;
   HitHistoryStore m_history;
 };

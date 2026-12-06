@@ -9,7 +9,9 @@
 
 #include "../../core/execution_control/ActionPipeline.hpp"
 #include "../../core/execution_control/BackendCapabilities.hpp"
+#include "../../core/execution_control/CheckpointManager.hpp"
 #include "../../core/execution_control/EventPointRegistry.hpp"
+#include "../../core/hpc/IBackendCoordinator.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -20,6 +22,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
+#include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -82,6 +85,12 @@ class ExecutionControlDock : public QDockWidget {
   /** @brief Updates the footer backend badge (`GDB/MI3` / `LLDB`) and active MPI rank count. */
   void setBackendAndRankSummary(core::execution::DebuggerBackendKind backend, int activeRanks);
 
+  /** @brief Binds the live backend coordinator for Signal Disposition, Execution Scope, and Checkpoints pages. */
+  void setCoordinator(IBackendCoordinator* coordinator);
+
+  /** @brief Binds the per-rank `CheckpointManager` displayed on the Checkpoints page. */
+  void setCheckpointManager(core::execution::CheckpointManager* manager);
+
   /** @brief Rebuilds badges, table rows, detail tabs, and footer counts from `EventPointRegistry`. */
   void refreshFromRegistry();
 
@@ -92,6 +101,12 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QTableWidget* eventPointsTable() const { ensureUiBuilt(); return m_table; }
   [[nodiscard]] QTabWidget* detailTabs() const { ensureUiBuilt(); return m_detailTabs; }
   [[nodiscard]] QStackedWidget* contentStack() const { ensureUiBuilt(); return m_contentStack; }
+  [[nodiscard]] QTableWidget* signalDispositionTable() const { ensureUiBuilt(); return m_signalTable; }
+  [[nodiscard]] QComboBox* schedulerLockingCombo() const { ensureUiBuilt(); return m_schedulerLockCombo; }
+  [[nodiscard]] QTableWidget* checkpointsTable() const { ensureUiBuilt(); return m_checkpointsTable; }
+  [[nodiscard]] QTableWidget* hitHistoryTable() const { ensureUiBuilt(); return m_hitHistoryTable; }
+  [[nodiscard]] QString checkpointSafetyBadgeText() const;
+  [[nodiscard]] QString checkpointScopeTitleText() const;
   [[nodiscard]] QString activePageHeading() const;
   [[nodiscard]] QString detailTargetText() const;
   [[nodiscard]] QString detailDisplayCode() const;
@@ -112,6 +127,7 @@ class ExecutionControlDock : public QDockWidget {
   void openSignalsDialogRequested();
   void openCheckpointsDialogRequested();
   void executionScopePolicyChanged(bool allRanks);
+  void schedulerLockingModeChanged(const QString& mode);
 
  private:
   struct NavRowWidgets {
@@ -141,6 +157,8 @@ class ExecutionControlDock : public QDockWidget {
 
   core::execution::EventPointRegistry* m_registry = nullptr;
   core::execution::HitHistoryStore* m_historyStore = nullptr;
+  core::execution::CheckpointManager* m_checkpointManager = nullptr;
+  QPointer<IBackendCoordinator> m_coordinator;
   SidebarCategory m_activeCategory = SidebarCategory::Breakpoints;
   uint64_t m_selectedEventPointId = 0;
   core::execution::DebuggerBackendKind m_backendKind = core::execution::DebuggerBackendKind::GdbMi3;
@@ -195,6 +213,13 @@ class ExecutionControlDock : public QDockWidget {
   QLabel* m_dependentsSummaryLabel = nullptr;
 
   // Secondary page dynamic tables/labels
+  QTableWidget* m_signalTable = nullptr;
+  QComboBox* m_schedulerLockCombo = nullptr;
+  QLabel* m_checkpointScopeLabel = nullptr;
+  QLabel* m_checkpointSafetyBadge = nullptr;
+  QLabel* m_checkpointSafetySummary = nullptr;
+  QSpinBox* m_checkpointRetentionSpin = nullptr;
+  QTableWidget* m_checkpointsTable = nullptr;
   QTableWidget* m_hitHistoryTable = nullptr;
   QTableWidget* m_snapshotsTable = nullptr;
   QLabel* m_groupsSummaryLabel = nullptr;

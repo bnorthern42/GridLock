@@ -29,6 +29,7 @@ namespace gridlock::ui {
  * @brief Risk classification for Linux `fork()`-based GDB checkpoints on a target PID.
  */
 enum class SafetyLevel {
+  NotEvaluated,     ///< No live rank PID attached yet; pre-fork safety scan has not been evaluated.
   Safe,             ///< No external IPC sockets, shared-memory IPC, RDMA verbs, or GPU VMAs detected.
   Warning,          ///< Active sockets, pipes, eventfd, `/dev/shm`, `SYSV`, or writable files (safe locally if barriers are not crossed).
   BlockedOrUnsafe   ///< Active RDMA (`/dev/infiniband`, `uverbs`, `mlx5`) or GPU (`/dev/nvidia`, `/dev/kfd`, `/dev/dri`) device mappings.

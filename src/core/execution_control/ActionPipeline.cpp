@@ -143,7 +143,11 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
       case EventActionKind::CreateCheckpoint:
         if (m_hooks.createCheckpoint) {
           (void)m_hooks.createCheckpoint(triggerCtx.rank, act.payload);
-        } else if (m_coordinator) {
+        }
+        if (m_checkpointManager) {
+          (void)m_checkpointManager->createEventTriggeredCheckpoint(
+              spec.id, spec.displayCode, triggerCtx.rank, rec.target, act.payload);
+        } else if (!m_hooks.createCheckpoint && m_coordinator) {
           m_coordinator->createCheckpoint(triggerCtx.rank, act.payload);
         }
         res.executedActions.append(act.kind);

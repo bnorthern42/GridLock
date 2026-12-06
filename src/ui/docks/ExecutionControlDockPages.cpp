@@ -8,6 +8,8 @@
 #include "ExecutionControlDock.hpp"
 
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
+#include "../dialogs/debugger/CheckpointDialog.hpp"
 
 #include <QAbstractItemView>
 #include <QDateTime>
@@ -469,46 +471,116 @@ void ExecutionControlDock::buildSecondaryPages() {
     return v;
   };
 
-  // 1. Signal Disposition
+  // 1. Signal Disposition (interactive Stop / Print / Pass matrix bound to coordinator)
   if (auto* v = makePage(SidebarCategory::SignalDisposition,
                          tr("Configure POSIX signal stop, print, and pass-to-program policies across MPI ranks."))) {
-    auto* sigTable = new QTableWidget(6, 4, v->parentWidget());
-    sigTable->setHorizontalHeaderLabels({tr("Signal"), tr("Stop"), tr("Print"), tr("Pass")});
-    sigTable->verticalHeader()->setVisible(false);
-    sigTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     const QStringList sigs = {QStringLiteral("SIGINT"),  QStringLiteral("SIGSEGV"),
                               QStringLiteral("SIGFPE"),  QStringLiteral("SIGABRT"),
-                              QStringLiteral("SIGPIPE"), QStringLiteral("SIGUSR1")};
+                              QStringLiteral("SIGPIPE"), QStringLiteral("SIGBUS"),
+                              QStringLiteral("SIGTERM"), QStringLiteral("SIGUSR1"),
+                              QStringLiteral("SIGUSR2")};
+    m_signalTable = new QTableWidget(sigs.size(), 4, v->parentWidget());
+    m_signalTable->setObjectName(QStringLiteral("execSignalDispositionTable"));
+    m_signalTable->setHorizontalHeaderLabels({tr("Signal"), tr("Stop"), tr("Print"), tr("Pass")});
+    m_signalTable->verticalHeader()->setVisible(false);
+    m_signalTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     for (int r = 0; r < sigs.size(); ++r) {
-      sigTable->setItem(r, 0, new QTableWidgetItem(sigs[r]));
-      sigTable->setItem(r, 1, new QTableWidgetItem(r < 4 ? QStringLiteral("Yes") : QStringLiteral("No")));
-      sigTable->setItem(r, 2, new QTableWidgetItem(QStringLiteral("Yes")));
-      sigTable->setItem(r, 3, new QTableWidgetItem(r == 0 ? QStringLiteral("No") : QStringLiteral("Yes")));
+      m_signalTable->setItem(r, 0, new QTableWidgetItem(sigs[r]));
+      const bool defStop = (r < 4 || r == 5 || r == 6);
+      const bool defPass = (r != 0);
+      auto* stopCb = new QCheckBox(m_signalTable);
+      auto* printCb = new QCheckBox(m_signalTable);
+      auto* passCb = new QCheckBox(m_signalTable);
+      stopCb->setChecked(defStop);
+      printCb->setChecked(true);
+      passCb->setChecked(defPass);
+      const QString sigName = sigs[r];
+      auto dispatchSig = [this, sigName, stopCb, printCb, passCb]() {
+        if (m_coordinator) {
+          m_coordinator->setSignalDisposition(sigName, stopCb->isChecked(), printCb->isChecked(),
+                                              passCb->isChecked());
+        }
+      };
+      connect(stopCb, &QCheckBox::toggled, this, [dispatchSig](bool) { dispatchSig(); });
+      connect(printCb, &QCheckBox::toggled, this, [dispatchSig](bool) { dispatchSig(); });
+      connect(passCb, &QCheckBox::toggled, this, [dispatchSig](bool) { dispatchSig(); });
+      m_signalTable->setCellWidget(r, 1, stopCb);
+      m_signalTable->setCellWidget(r, 2, printCb);
+      m_signalTable->setCellWidget(r, 3, passCb);
     }
-    v->addWidget(sigTable, 1);
+    v->addWidget(m_signalTable, 1);
     auto* btn = new QPushButton(tr("Open Signals & Catchpoints Matrix..."), v->parentWidget());
     connect(btn, &QPushButton::clicked, this, &ExecutionControlDock::openSignalsDialogRequested);
     v->addWidget(btn);
   }
 
-  // 2. Execution Scope
+  // 2. Execution Scope & Scheduler Locking
   if (auto* v = makePage(SidebarCategory::ExecutionScope,
-                         tr("Control default MPI rank stepping and collective-wait resume protection."))) {
+                         tr("Control default MPI rank stepping, GDB scheduler-locking, and collective-wait resume protection."))) {
+    v->addWidget(new QLabel(tr("Default MPI stepping scope:"), v->parentWidget()));
     auto* scopeCombo = new QComboBox(v->parentWidget());
     scopeCombo->addItems({tr("All MPI ranks (lockstep)"), tr("Focused rank only")});
     connect(scopeCombo, &QComboBox::currentIndexChanged, this,
             [this](int idx) { emit executionScopePolicyChanged(idx == 0); });
     v->addWidget(scopeCombo);
+
+    v->addWidget(new QLabel(tr("Scheduler locking (set scheduler-locking):"), v->parentWidget()));
+    m_schedulerLockCombo = new QComboBox(v->parentWidget());
+    m_schedulerLockCombo->setObjectName(QStringLiteral("execSchedulerLockCombo"));
+    m_schedulerLockCombo->addItem(tr("off — Other threads run freely"), QStringLiteral("off"));
+    m_schedulerLockCombo->addItem(tr("step — Lock other threads while stepping"), QStringLiteral("step"));
+    m_schedulerLockCombo->addItem(tr("on — Lock all other threads during continue/step"), QStringLiteral("on"));
+    connect(m_schedulerLockCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+      if (!m_schedulerLockCombo) return;
+      const QString mode = m_schedulerLockCombo->currentData().toString();
+      emit schedulerLockingModeChanged(mode);
+    });
+    v->addWidget(m_schedulerLockCombo);
     v->addStretch(1);
   }
 
-  // 3. Checkpoints
+  // 3. Per-Rank Process Checkpoints (honest `Not Evaluated` safety state + rolling retention)
   if (auto* v = makePage(SidebarCategory::Checkpoints,
-                         tr("Copy-on-Write (`fork`) rank process checkpoints on Linux GDB/MI3 targets."))) {
-    auto* btn = new QPushButton(tr("Open Process Checkpoints..."), v->parentWidget());
+                         tr("Copy-on-Write (`fork`) per-rank process checkpoints on Linux GDB/MI3 targets."))) {
+    m_checkpointScopeLabel = new QLabel(
+        tr("Per-Rank Process Checkpoints (local fork CoW — distinct from coordinated distributed MPI snapshots)"),
+        v->parentWidget());
+    m_checkpointScopeLabel->setWordWrap(true);
+    v->addWidget(m_checkpointScopeLabel);
+
+    auto* safetyRow = new QHBoxLayout();
+    m_checkpointSafetyBadge = new QLabel(QStringLiteral("Not Evaluated"), v->parentWidget());
+    m_checkpointSafetyBadge->setObjectName(QStringLiteral("execCheckpointSafetyBadge"));
+    m_checkpointSafetySummary = new QLabel(
+        tr("No live rank PID attached; safety scan has not been evaluated yet."), v->parentWidget());
+    m_checkpointSafetySummary->setWordWrap(true);
+    safetyRow->addWidget(m_checkpointSafetyBadge);
+    safetyRow->addWidget(m_checkpointSafetySummary, 1);
+    v->addLayout(safetyRow);
+
+    auto* retRow = new QHBoxLayout();
+    retRow->addWidget(new QLabel(tr("Rolling retention cap (max checkpoints per rank):"), v->parentWidget()));
+    m_checkpointRetentionSpin = new QSpinBox(v->parentWidget());
+    m_checkpointRetentionSpin->setRange(1, 256);
+    m_checkpointRetentionSpin->setValue(16);
+    connect(m_checkpointRetentionSpin, &QSpinBox::valueChanged, this, [this](int val) {
+      if (m_checkpointManager) m_checkpointManager->setMaxRetainedPerRank(val);
+    });
+    retRow->addWidget(m_checkpointRetentionSpin);
+    retRow->addStretch(1);
+    v->addLayout(retRow);
+
+    m_checkpointsTable = new QTableWidget(0, 5, v->parentWidget());
+    m_checkpointsTable->setObjectName(QStringLiteral("execCheckpointsTable"));
+    m_checkpointsTable->setHorizontalHeaderLabels(
+        {tr("ID"), tr("Event"), tr("Rank"), tr("Callsite"), tr("Timestamp")});
+    m_checkpointsTable->verticalHeader()->setVisible(false);
+    m_checkpointsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    v->addWidget(m_checkpointsTable, 1);
+
+    auto* btn = new QPushButton(tr("Open Process Checkpoints Dialog..."), v->parentWidget());
     connect(btn, &QPushButton::clicked, this, &ExecutionControlDock::openCheckpointsDialogRequested);
     v->addWidget(btn);
-    v->addStretch(1);
   }
 
   // 4. Snapshots
@@ -551,6 +623,48 @@ void ExecutionControlDock::buildSecondaryPages() {
 }
 
 void ExecutionControlDock::refreshSecondaryPages() {
+  if (m_checkpointSafetyBadge && m_checkpointSafetySummary) {
+    const qint64 pid = m_coordinator ? m_coordinator->pidForRank(0) : 0;
+    const auto rep = inspectProcessCheckpointSafety(pid);
+    m_checkpointSafetyBadge->setText(rep.badgeText);
+    m_checkpointSafetySummary->setText(rep.summary);
+    const auto pal = core::managers::ThemeManager::activePalette();
+    QString bg = pal.surfaceHex;
+    QString fg = pal.mutedTextHex;
+    if (rep.level == SafetyLevel::Safe) {
+      bg = pal.successBgHex;
+      fg = pal.successHex;
+    } else if (rep.level == SafetyLevel::Warning) {
+      bg = pal.warningBgHex;
+      fg = pal.warningHex;
+    } else if (rep.level == SafetyLevel::BlockedOrUnsafe) {
+      bg = pal.errorBgHex;
+      fg = pal.errorHex;
+    }
+    m_checkpointSafetyBadge->setStyleSheet(
+        QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: 4px; "
+                       "padding: 2px 8px; font-weight: 700;")
+            .arg(bg, fg, pal.borderHex));
+  }
+  if (m_checkpointsTable && m_checkpointManager) {
+    const auto ckpts = m_checkpointManager->records();
+    m_checkpointsTable->setRowCount(ckpts.size());
+    for (int i = 0; i < ckpts.size(); ++i) {
+      m_checkpointsTable->setItem(i, 0, new QTableWidgetItem(QString::number(ckpts[i].checkpointId)));
+      m_checkpointsTable->setItem(i, 1, new QTableWidgetItem(ckpts[i].eventPointCode));
+      m_checkpointsTable->setItem(i, 2, new QTableWidgetItem(QString::number(ckpts[i].rank)));
+      m_checkpointsTable->setItem(i, 3, new QTableWidgetItem(ckpts[i].callsite));
+      m_checkpointsTable->setItem(
+          i, 4,
+          new QTableWidgetItem(
+              QDateTime::fromMSecsSinceEpoch(ckpts[i].timestampMs).toString(QStringLiteral("HH:mm:ss"))));
+    }
+    if (m_checkpointRetentionSpin) {
+      m_checkpointRetentionSpin->blockSignals(true);
+      m_checkpointRetentionSpin->setValue(m_checkpointManager->maxRetainedPerRank());
+      m_checkpointRetentionSpin->blockSignals(false);
+    }
+  }
   if (m_groupsSummaryLabel && m_registry) {
     QSet<QString> groups;
     for (const auto& ep : m_registry->allEventPoints()) {

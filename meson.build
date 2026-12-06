@@ -318,6 +318,7 @@ hpc_src_files = [
   'src/core/execution_control/EventPointSerializer.cpp',
   'src/core/execution_control/TriggerEvaluator.cpp',
   'src/core/execution_control/ActionPipeline.cpp',
+  'src/core/execution_control/CheckpointManager.cpp',
   'src/core/models/VariableTreeModel.cpp',
 ]
 
@@ -335,6 +336,7 @@ hpc_moc_headers = [
   'src/core/managers/BreakpointManager.hpp',
   'src/core/execution_control/EventPointRegistry.hpp',
   'src/core/execution_control/ActionPipeline.hpp',
+  'src/core/execution_control/CheckpointManager.hpp',
   'src/core/models/VariableTreeModel.hpp',
 ]
 
@@ -1177,6 +1179,17 @@ test_event_point_dialog = executable('test_event_point_dialog',
   build_by_default : false,
 )
 test('test_event_point_dialog', test_event_point_dialog, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_execution_control_integration = executable('test_execution_control_integration',
+  ['tests/ui/test_execution_control_integration.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_execution_control_integration.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_execution_control_integration', test_execution_control_integration, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_source_code_view_cutover = executable('test_source_code_view_cutover',
   ['tests/ui/test_source_code_view_cutover.cpp'],

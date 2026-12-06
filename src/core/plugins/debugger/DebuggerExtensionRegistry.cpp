@@ -53,6 +53,8 @@ DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visua
   m_vtable.remove_breakpoint = &DebuggerExtensionRegistry::cbRemoveBreakpoint;
   m_vtable.query_mpi_collectives = &DebuggerExtensionRegistry::cbQueryMpiCollectives;
   m_vtable.query_mpi_queues = &DebuggerExtensionRegistry::cbQueryMpiQueues;
+  m_vtable.query_event_points = &DebuggerExtensionRegistry::cbQueryEventPoints;
+  m_vtable.add_event_point = &DebuggerExtensionRegistry::cbAddEventPoint;
 }
 
 void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -690,6 +692,104 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryMpiQueues(
       copyUtf8(r.callsite_file_utf8, sizeof(r.callsite_file_utf8), d.callsiteFile);
       copyUtf8(r.summary_utf8, sizeof(r.summary_utf8), d.summary);
     }
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryEventPoints(
+    void* hostCtx,
+    gridlock_event_point_record_t* outRecords,
+    size_t maxRecords,
+    size_t* outCount) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    if (dbgRegFromHostCtx(hostCtx, &ctx) == nullptr || outCount == nullptr) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const auto all = execution::EventPointRegistry::instance().allEventPoints();
+    *outCount = static_cast<size_t>(all.size());
+    if (outRecords == nullptr || maxRecords == 0u) return GRIDLOCK_OK;
+    if (maxRecords < static_cast<size_t>(all.size())) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
+    auto copyUtf8 = [](char* dst, size_t cap, const QString& s) {
+      if (cap == 0u) return;
+      const QByteArray b = s.toUtf8();
+      const size_t n = std::min(cap - 1u, static_cast<size_t>(b.size()));
+      if (n > 0u) std::memcpy(dst, b.constData(), n);
+      dst[n] = '\0';
+    };
+    for (qsizetype i = 0; i < all.size(); ++i) {
+      auto& r = outRecords[i];
+      r = gridlock_event_point_record_t{};
+      r.struct_size = static_cast<uint32_t>(sizeof(gridlock_event_point_record_t));
+      r.id = all[i].id;
+      r.type = static_cast<int32_t>(all[i].type);
+      r.enabled = all[i].enabled ? 1 : 0;
+      r.hit_count = all[i].hitCount;
+      r.line = all[i].line;
+      copyUtf8(r.display_code_utf8, sizeof(r.display_code_utf8), all[i].displayCode);
+      copyUtf8(r.type_utf8, sizeof(r.type_utf8), execution::eventPointTypeToString(all[i].type));
+      copyUtf8(r.target_utf8, sizeof(r.target_utf8), all[i].effectiveTargetLabel());
+      copyUtf8(r.scope_utf8, sizeof(r.scope_utf8), all[i].scope.toDisplayString());
+      copyUtf8(r.condition_utf8, sizeof(r.condition_utf8), all[i].condition);
+    }
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbAddEventPoint(
+    void* hostCtx,
+    const gridlock_event_point_create_desc_t* desc,
+    uint64_t* outId) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    if (dbgRegFromHostCtx(hostCtx, &ctx) == nullptr || desc == nullptr ||
+        desc->struct_size < sizeof(gridlock_event_point_create_desc_t) ||
+        desc->target_utf8 == nullptr || desc->target_utf8[0] == '\0') {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    execution::EventPointSpec spec;
+    const QString typeStr = desc->type_utf8 ? QString::fromUtf8(desc->type_utf8).trimmed() : QString();
+    bool okType = false;
+    spec.type = typeStr.isEmpty() ? execution::EventPointType::SourceBreakpoint
+                                  : execution::eventPointTypeFromString(typeStr, &okType);
+    const QString target = QString::fromUtf8(desc->target_utf8).trimmed();
+    if (spec.type == execution::EventPointType::SourceBreakpoint ||
+        spec.type == execution::EventPointType::Tracepoint) {
+      const qsizetype colon = target.lastIndexOf(QLatin1Char(':'));
+      bool okLn = false;
+      const int ln = (colon > 0) ? target.mid(colon + 1).toInt(&okLn) : 0;
+      if (okLn && ln > 0) {
+        spec.file = target.left(colon).trimmed();
+        spec.line = ln;
+      } else {
+        spec.symbol = target;
+      }
+    } else if (spec.type == execution::EventPointType::SymbolicBreakpoint) {
+      spec.symbol = target;
+    } else if (spec.type == execution::EventPointType::Watchpoint) {
+      spec.watchExpression = target;
+    } else if (spec.type == execution::EventPointType::Catchpoint) {
+      spec.catchFilter = target;
+    } else if (spec.type == execution::EventPointType::MpiEvent) {
+      spec.mpiSymbolFilter = target;
+    }
+    spec.condition = desc->condition_utf8 ? QString::fromUtf8(desc->condition_utf8).trimmed() : QString();
+    if (desc->scope_utf8 && desc->scope_utf8[0] != '\0') {
+      spec.scope = execution::TriggerScope::parseSpec(QString::fromUtf8(desc->scope_utf8));
+    }
+    if (desc->log_template_utf8 && desc->log_template_utf8[0] != '\0') {
+      spec.actions.append(execution::EventAction::logMessage(QString::fromUtf8(desc->log_template_utf8)));
+    }
+    if (desc->capture_stack != 0) spec.actions.append(execution::EventAction::captureStack());
+    if (desc->create_checkpoint != 0) spec.actions.append(execution::EventAction::createCheckpoint());
+    if (desc->suspend != 0) spec.actions.append(execution::EventAction::suspend());
+    spec.target = spec.effectiveTargetLabel();
+    const uint64_t assigned = execution::EventPointRegistry::instance().addEventPoint(std::move(spec));
+    if (outId != nullptr) *outId = assigned;
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

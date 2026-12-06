@@ -112,6 +112,13 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
                                                        gridlock_mpi_queue_record_t* outRecords,
                                                        size_t maxRecords,
                                                        size_t* outCount) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbQueryEventPoints(void* hostCtx,
+                                                         gridlock_event_point_record_t* outRecords,
+                                                         size_t maxRecords,
+                                                         size_t* outCount) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbAddEventPoint(void* hostCtx,
+                                                      const gridlock_event_point_create_desc_t* desc,
+                                                      uint64_t* outId) noexcept;
 
   gridlock_dbg_api_t m_vtable{};
   TypeVisualizerBridge* m_visualizerBridge = nullptr;

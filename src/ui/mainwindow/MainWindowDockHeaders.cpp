@@ -448,6 +448,8 @@ void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOne
   const auto backend = eng.contains(QStringLiteral("lldb"))
                            ? gridlock::core::execution::DebuggerBackendKind::LldbDap
                            : gridlock::core::execution::DebuggerBackendKind::GdbMi3;
+  m_executionControlDock->setCoordinator(m_coordinator);
+  m_executionControlDock->setCheckpointManager(&gridlock::core::execution::CheckpointManager::instance());
   m_executionControlDock->setBackendAndRankSummary(
       backend, static_cast<int>(m_latestStates.size()));
   m_executionControlDock->refreshFromRegistry();

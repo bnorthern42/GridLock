@@ -457,6 +457,48 @@ void ExecutionControlDock::setBackendAndRankSummary(DebuggerBackendKind backend,
   if (m_uiBuilt) updateFooterLabels();
 }
 
+void ExecutionControlDock::setCoordinator(IBackendCoordinator* coordinator) {
+  if (m_coordinator == coordinator) {
+    if (m_uiBuilt) refreshSecondaryPages();
+    return;
+  }
+  if (m_coordinator) disconnect(m_coordinator, nullptr, this, nullptr);
+  m_coordinator = coordinator;
+  if (m_coordinator) {
+    connect(m_coordinator, &IBackendCoordinator::signalDispositionsReady, this,
+            [this](int, const QVector<SignalDisposition>&) {
+              if (m_uiBuilt) refreshSecondaryPages();
+            });
+  }
+  if (m_uiBuilt) refreshSecondaryPages();
+}
+
+void ExecutionControlDock::setCheckpointManager(core::execution::CheckpointManager* manager) {
+  if (m_checkpointManager == manager) {
+    if (m_uiBuilt) refreshSecondaryPages();
+    return;
+  }
+  if (m_checkpointManager) disconnect(m_checkpointManager, nullptr, this, nullptr);
+  m_checkpointManager = manager;
+  if (m_checkpointManager) {
+    connect(m_checkpointManager, &core::execution::CheckpointManager::checkpointsChanged, this,
+            [this]() {
+              if (m_uiBuilt) refreshSecondaryPages();
+            });
+  }
+  if (m_uiBuilt) refreshSecondaryPages();
+}
+
+QString ExecutionControlDock::checkpointSafetyBadgeText() const {
+  ensureUiBuilt();
+  return m_checkpointSafetyBadge ? m_checkpointSafetyBadge->text() : QString();
+}
+
+QString ExecutionControlDock::checkpointScopeTitleText() const {
+  ensureUiBuilt();
+  return m_checkpointScopeLabel ? m_checkpointScopeLabel->text() : QString();
+}
+
 void ExecutionControlDock::refreshFromRegistry() {
   ensureUiBuilt();
   updateBadgeCounts();
