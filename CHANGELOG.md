@@ -7,8 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-08
+
 ### Added
-- **Headless C++23 Text Buffer Engine (`src/core/editor/`, `gridlock_editor_core_lib`)**: Added a zero-Qt C++23 text engine foundation (`PieceTable`, `SelectionSet`, `EditHistory`, `AnchorStore`, and `BufferEngine`) with persistent balanced-tree $O(\log N)$ byte/line indexing, CRLF handling across piece boundaries, lock-free immutable `PieceTable::Snapshot` views for background threads, sorted/merged multi-cursor selections with sticky visual columns and `add_next_occurrence()` (`Ctrl+D`), atomic multi-cursor undo/redo with contiguous single-character typing coalescing and compound groups, persistent `Gravity::Left` / `Gravity::Right` byte anchors, auto-indenting newline insertion, and incremental `BufferEditDelta` change callbacks (`test_editor_core`).
+- **Custom Editor Engine (`PieceTable` & `EditorViewport`):** Replaced the legacy Qt text layout layer with an abstract, UTF-8 byte-addressed editor stack (`PieceTable`, `SelectionSet`, `EditHistory`, `AnchorStore`, `BufferEngine`, `EditorViewport`, `EditorController`, and `EditorGutter`).
+- **True Split Editor Views:** Added side-by-side (`Ctrl+\`) and vertical editor splits where multiple `EditorViewport` panes share a single `BufferEngine` and `EditHistory` while maintaining independent scroll offsets and `SelectionSet` cursors.
+- **Column Box Selection & Batch Multi-Cursor Editing:** Added UTF-8 rectangular column selection (`Shift+Alt+Drag` and `Ctrl+Shift+Alt+Up/Down`) and atomic single-transaction multi-cursor edits.
+- **AST Symbol Outline, Incremental Selection & Sticky Scopes:** Added `TreeSitterService`-powered `Go to Symbol` (`Ctrl+Shift+O` / Command Palette `@`), `Expand/Shrink Selection` (`Alt+Up` / `Alt+Down`), and pinned enclosing scope headers (`editor.sticky_scroll`).
+- **Inline MPI Rank Value Lenses:** Added end-of-line virtual text rendering via `AnchorStore` extmarks to display live per-rank variable values inline while stepping across MPI ranks.
+- **Cross-Rank Divergence Highlights:** Added automatic detection and gutter/viewport highlighting when MPI ranks diverge in control flow (`file:line` / `$rip`) or numerical state (`NaN`, `Inf`, or outlier spread).
+- **Symbolic Function Breakpoints & Non-Stopping Logpoints:** Added persistent pending function breakpoints (`-break-insert -f`) in the Breakpoints pane and zero-recompile tracepoints/logpoints (`auto_continue` with `{expr}` interpolation) synced across all MPI ranks.
+- **Project Source-Path Remapping (`substitute-path`):** Added a project source-path mapping table (`From Prefix` -> `Local Directory`) in debug configuration, replaying `-gdb-set substitute-path` across all ranks on launch.
+- **Auto-Assembly Step Mode:** Added automatic Disassembly CFG focus and instruction-level stepping (`-exec-step-instruction` / `-exec-next-instruction`) when stepping into sourceless frames, restoring the user's prior view mode upon returning to source code.
+- **SysV AMD64 ABI Argument & Register Inspector:** Added entry-argument decoding (`$rdi`–`$r9`, `$xmm0`–`$xmm3`) on sourceless frames with a one-click **"Cast Address as Type..."** action into the Watch/Evaluator and Memory View.
+- **First-Class Lua Debugger Helpers & Doc Coverage Gate:** Added synchronous `gl.dbg.eval(expr [, rank])`, `gl.dbg.add_breakpoint(target [, opts])`, virtual-text options (`virt_text`, `virt_text_hl`) on `gl.marks.set`, and an automated runtime introspection test verifying all `gl.*` bindings against `docs/Lua-API.md`.
+
+### Changed
+- **Unified `AnchorStore` Marker Tracking:** Consolidated breakpoints, per-rank program counters (`PC`), compiler/LSP diagnostics, Git diff hunks, and Lua plugin extmarks onto `AnchorStore` with $O(\log K)$ line tracking and automatic Undo/Redo restoration.
+- **Native `PieceTable` Search & Replace:** Rewrote `InlineFindBar` and `SourceCodeEditingHelpers` to scan UTF-8 byte slices directly, populating `SelectionSet` in one pass on **Select All Matches** and grouping **Replace All** into a single undoable transaction.
+- **Direct `gl.buf` & `gl.marks` Bindings:** Bound Lua buffer and extmark APIs directly to `BufferEngine` and `AnchorStore` in native UTF-8 byte offsets and 0-based line indices.
+- **Documentation Audit & View-Mode Matrix:** Audited and rewrote `docs/` (including `docs/View-Modes-and-Layout.md` and `docs/Lua-API.md`) to match the `v0.14.0` architecture and keybindings.
+
+### Performance
+- **Zero-Copy Large-File & Disassembly Viewing:** Backed immutable `PieceTable` source buffers with `QFile::map` memory mapping and added viewport-windowed lexical highlighting for large disassembly dumps, solver logs, and ASCII matrix files.
+
+### Fixed
+- **Source / Assembly View-Mode Synchronization:** Consolidated `SOURCE`, `SPLIT`, `CFG / ASM`, `DECOMPILER`, and `BINARY` transitions into a deterministic state machine so selecting `SOURCE` cleanly collapses assembly/decompiler panes.
+
+### Removed
+- **Retired Legacy Qt Text & Highlighter Layers:** Removed the hidden `QTextDocument` sync mirror in `SourceCodeView`, `EditorSyntaxHighlighter`, legacy regex tokenizers, and `VirtualBufferModel` UTF-16/UTF-8 offset-translation glue.
 
 ## [0.13.0] - 2026-12-03
 
@@ -697,7 +724,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vulkan CI Crash:** Completely purged lingering `QVulkanInstance` boilerplate from `src/main.cpp` that was causing `SIGABRT` compilation failures in environments lacking Vulkan headers.
 - **Test Suite Linker Errors:** Fixed a Meson dependency issue where `gridlock_lsp_tests` failed to link against the newly implemented `ConfigManager.cpp`.
 
-[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/bnorthern42/GridLock/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/bnorthern42/GridLock/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/bnorthern42/GridLock/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/bnorthern42/GridLock/compare/v0.10.0...v0.11.0
