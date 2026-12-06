@@ -65,3 +65,6 @@ build_docs/
 site/
 external/capstone-5.0.6/
 external/packagecache/capstone-*.tar.gz
+
+# Local developer scripts
+scripts/bump_version.sh
