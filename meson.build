@@ -186,6 +186,7 @@ if have_pmpi_sidecar
     c_args : ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
     build_by_default : true,
     install : true,
+    install_dir : get_option('libdir') / 'gridlock',
   )
   pmpi_build_cpp_args = ['-DGRIDLOCK_PMPI_BUILD_SO="' + gridlock_pmpi_sidecar.full_path() + '"']
 endif

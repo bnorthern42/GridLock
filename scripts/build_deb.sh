@@ -73,6 +73,12 @@ if [[ -n "$MOCK_DESTDIR" ]]; then
   cp -a "${MOCK_DESTDIR}/." "${STAGE_DIR}/"
 else
   DESTDIR="${STAGE_DIR}" meson install -C "${BUILD_DIR}" --no-rebuild
+  if ! find "${STAGE_DIR}" -name "libgridlock_pmpi.so" -print -quit | grep -q .; then
+    PMPI_SO="$(find "${BUILD_DIR}" -maxdepth 4 -name "libgridlock_pmpi.so" -print -quit 2>/dev/null || true)"
+    if [[ -n "$PMPI_SO" ]]; then
+      install -Dm755 "${PMPI_SO}" "${STAGE_DIR}/usr/lib/gridlock/libgridlock_pmpi.so"
+    fi
+  fi
 fi
 
 DEBIAN_DIR="${STAGE_DIR}/DEBIAN"

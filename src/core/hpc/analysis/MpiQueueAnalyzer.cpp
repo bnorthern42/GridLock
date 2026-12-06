@@ -194,7 +194,9 @@ QString MpiQueueAnalyzer::resolvePmpiLibraryPath() {
   if (!appDir.isEmpty()) {
     for (const QString& rel : {QStringLiteral("libgridlock_pmpi.so"),
                                QStringLiteral("../lib/gridlock/libgridlock_pmpi.so"),
-                               QStringLiteral("../lib64/gridlock/libgridlock_pmpi.so")}) {
+                               QStringLiteral("../lib64/gridlock/libgridlock_pmpi.so"),
+                               QStringLiteral("../lib/x86_64-linux-gnu/gridlock/libgridlock_pmpi.so"),
+                               QStringLiteral("../lib/aarch64-linux-gnu/gridlock/libgridlock_pmpi.so")}) {
       const QString full = QDir(appDir).filePath(rel);
       if (QFileInfo::exists(full)) return QFileInfo(full).canonicalFilePath();
     }

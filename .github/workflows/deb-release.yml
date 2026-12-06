@@ -59,7 +59,8 @@ jobs:
             dpkg-dev \
             lintian \
             gdb \
-            openmpi-bin
+            openmpi-bin \
+            libopenmpi-dev
 
       - name: Configure ccache
         uses: hendrikmuhs/ccache-action@v1.2
@@ -90,7 +91,7 @@ jobs:
             --buildtype=release \
             -Dlua=auto \
             -Dplugin_playground=false
-          meson compile -C builddir gridlock gridlock_lua
+          meson compile -C builddir gridlock gridlock_lua gridlock_pmpi
 
       - name: Build Debian .deb package
         run: |
