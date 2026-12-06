@@ -339,8 +339,91 @@ AnchorId BufferEngine::set_virtual_text(size_t zero_based_line,
                                        Gravity::Right, tag);
 }
 
+AnchorId BufferEngine::set_virtual_lines(size_t zero_based_line,
+                                         std::vector<VirtualLine> virt_lines,
+                                         uint64_t tag) {
+  if (m_table.line_count() == 0) return kInvalidAnchorId;
+  const size_t clamped_line = std::min(zero_based_line, m_table.line_count() - 1);
+  const size_t start_byte = m_table.line_range(clamped_line).start_byte;
+  return m_anchors.insert_virtual_lines(start_byte, std::move(virt_lines), Gravity::Right, tag);
+}
+
 void BufferEngine::clear_virtual_text(uint64_t tag) {
   m_anchors.clear_by_tag(AnchorCategory::Extmark, tag);
+}
+
+size_t BufferEngine::buffer_line_to_visual_row(size_t zero_based_line) const {
+  if (!m_anchors.has_virtual_lines()) {
+    return zero_based_line;
+  }
+  size_t extra = 0;
+  for (const auto& rec : m_anchors.with_virtual_lines()) {
+    const size_t anchor_line = m_table.offset_to_point(rec.byte_offset).line;
+    if (anchor_line < zero_based_line) {
+      extra += rec.virt_lines.size();
+    } else {
+      break;
+    }
+  }
+  return zero_based_line + extra;
+}
+
+size_t BufferEngine::visual_row_to_buffer_line(size_t visual_row,
+                                               bool* is_virtual_out,
+                                               size_t* virt_line_index_out) const {
+  if (is_virtual_out != nullptr) *is_virtual_out = false;
+  if (virt_line_index_out != nullptr) *virt_line_index_out = 0;
+
+  const size_t total_lines = m_table.line_count();
+  if (total_lines == 0) {
+    return 0;
+  }
+  if (!m_anchors.has_virtual_lines()) {
+    return std::min(visual_row, total_lines - 1);
+  }
+
+  // Group virtual line counts by resolved buffer line (sorted ascending).
+  std::vector<std::pair<size_t, size_t>> line_vcounts;
+  for (const auto& rec : m_anchors.with_virtual_lines()) {
+    const size_t ln = m_table.offset_to_point(rec.byte_offset).line;
+    if (!line_vcounts.empty() && line_vcounts.back().first == ln) {
+      line_vcounts.back().second += rec.virt_lines.size();
+    } else {
+      line_vcounts.emplace_back(ln, rec.virt_lines.size());
+    }
+  }
+
+  size_t cumulative_virt = 0;
+  for (const auto& [ln, vcount] : line_vcounts) {
+    const size_t real_row = ln + cumulative_virt;
+    if (visual_row <= real_row) {
+      return std::min(visual_row - cumulative_virt, total_lines - 1);
+    }
+    if (visual_row <= real_row + vcount) {
+      if (is_virtual_out != nullptr) *is_virtual_out = true;
+      if (virt_line_index_out != nullptr) *virt_line_index_out = visual_row - real_row - 1;
+      return std::min(ln, total_lines - 1);
+    }
+    cumulative_virt += vcount;
+  }
+
+  return std::min(visual_row - cumulative_virt, total_lines - 1);
+}
+
+std::vector<VirtualLine> BufferEngine::virtual_lines_on_line(size_t zero_based_line) const {
+  std::vector<VirtualLine> out;
+  if (!m_anchors.has_virtual_lines()) {
+    return out;
+  }
+  for (const auto& rec : m_anchors.with_virtual_lines()) {
+    const size_t ln = m_table.offset_to_point(rec.byte_offset).line;
+    if (ln == zero_based_line) {
+      out.insert(out.end(), rec.virt_lines.begin(), rec.virt_lines.end());
+    } else if (ln > zero_based_line) {
+      break;
+    }
+  }
+  return out;
 }
 
 BufferEngine::ChangeListenerId BufferEngine::add_change_listener(ChangeCallback callback) {

@@ -44,6 +44,7 @@ struct ExtmarkRecord {
   QString virtTextHlToken;
   int32_t virtTextPos = GRIDLOCK_VIRT_TEXT_EOL;
   QString lineHlToken;
+  std::vector<core::editor::VirtualLine> virtLines;
 };
 
 /**
@@ -264,6 +265,19 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbClearNamespace(void* hostCtx,
                                                        gridlock_buf_id_t bufId,
                                                        uint32_t nsId) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSetExtmarkVirtLines(void* hostCtx,
+                                                            gridlock_buf_id_t bufId,
+                                                            uint32_t nsId,
+                                                            uint32_t extmarkId,
+                                                            const gridlock_virt_line_t* lines,
+                                                            size_t lineCount) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbGetExtmarkVirtLines(void* hostCtx,
+                                                            gridlock_buf_id_t bufId,
+                                                            uint32_t nsId,
+                                                            uint32_t extmarkId,
+                                                            char* outJsonUtf8,
+                                                            size_t cap,
+                                                            size_t* outLen) noexcept;
 
   static QString normalizeUriOrPath(const QString& raw);
 

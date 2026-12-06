@@ -35,6 +35,19 @@ enum class AnchorCategory : uint8_t {
 };
 
 /**
+ * @struct VirtualTextChunk
+ * @brief Single styled text segment within a virtual line (`{ text, hl_group }`).
+ */
+struct VirtualTextChunk {
+  std::string text;      ///< UTF-8 text segment rendered verbatim.
+  std::string hl_group;  ///< Optional highlight group or color token (e.g., "Comment", "Keyword", "#6c7086").
+
+  bool operator==(const VirtualTextChunk&) const noexcept = default;
+};
+
+using VirtualLine = std::vector<VirtualTextChunk>;
+
+/**
  * @struct AnchorRecord
  * @brief Snapshot of an active anchor's identifier, current byte offset, gravity, and category.
  */
@@ -46,6 +59,7 @@ struct AnchorRecord {
   uint64_t tag = 0;                              ///< Category-specific payload (rank ID, git state, extmark ID, etc.).
   std::string virt_text;                         ///< Optional end-of-line virtual text (does not modify PieceTable).
   std::string virt_text_hl;                      ///< Optional highlight color/token for `virt_text`.
+  std::vector<VirtualLine> virt_lines;           ///< Optional multi-line virtual text block rendered below this line.
 
   bool operator==(const AnchorRecord&) const noexcept = default;
 };
@@ -85,6 +99,18 @@ class AnchorStore {
                                              Gravity gravity = Gravity::Right,
                                              uint64_t tag = 0);
 
+  /** @brief Registers an `AnchorCategory::Extmark` multi-line virtual block without mutating `PieceTable`. */
+  [[nodiscard]] AnchorId insert_virtual_lines(size_t byte_offset,
+                                              std::vector<VirtualLine> virt_lines,
+                                              Gravity gravity = Gravity::Right,
+                                              uint64_t tag = 0);
+
+  /** @brief Updates inline `virt_text` and highlight token on an existing anchor. */
+  bool set_anchor_virtual_text(AnchorId id, std::string virt_text, std::string virt_text_hl = {});
+
+  /** @brief Updates multi-line `virt_lines` on an existing anchor and maintains total virtual line count. */
+  bool set_anchor_virtual_lines(AnchorId id, std::vector<VirtualLine> virt_lines);
+
   /** @brief Removes `id` from the store; returns true if `id` existed. */
   bool remove_anchor(AnchorId id);
 
@@ -103,6 +129,12 @@ class AnchorStore {
   /** @brief Returns true if no anchors are tracked. */
   [[nodiscard]] bool empty() const noexcept { return m_anchors.empty(); }
 
+  /** @brief Returns the total number of virtual lines across all active anchors. */
+  [[nodiscard]] size_t total_virtual_lines() const noexcept { return m_totalVirtualLines; }
+
+  /** @brief O(1) fast-path check for whether any anchor carries multi-line `virt_lines`. */
+  [[nodiscard]] bool has_virtual_lines() const noexcept { return m_totalVirtualLines > 0; }
+
   /** @brief Queries the current byte offset of `id`, or `std::nullopt` if `id` is not present. */
   [[nodiscard]] std::optional<size_t> resolve(AnchorId id) const noexcept;
 
@@ -114,6 +146,9 @@ class AnchorStore {
 
   /** @brief Returns all active anchors in `category` sorted by `(byte_offset, id)`. */
   [[nodiscard]] std::vector<AnchorRecord> by_category(AnchorCategory category) const;
+
+  /** @brief Returns all active anchors with non-empty `virt_lines` sorted by `(byte_offset, id)`. */
+  [[nodiscard]] std::vector<AnchorRecord> with_virtual_lines() const;
 
   /**
    * @brief Updates all tracked anchors for an atomic replacement of `[offset, offset + deleted_len)`
@@ -132,6 +167,7 @@ class AnchorStore {
 
  private:
   AnchorId m_nextId = 1;
+  size_t m_totalVirtualLines = 0;
   std::unordered_map<AnchorId, AnchorRecord> m_anchors;
 };
 

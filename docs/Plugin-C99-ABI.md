@@ -79,7 +79,7 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 - `open_virtual(host_ctx, uri_utf8, title_utf8, flags, out_buf_id)` / `close_buffer(host_ctx, buf_id)` / `find_buffer(...)` / `get_active_buffer(...)`
 - `get_line_count(host_ctx, buf_id, out_count)` / `get_lines(...)` / `set_lines(...)` *(backed directly by `BufferEngine` `PieceTable`)*
 - `get_cursor(...)` / `set_cursor(...)` / `get_selection(...)` / `set_selection(...)`
-- `create_namespace(host_ctx, name_utf8, out_ns_id)` / `set_extmark(...)` / `del_extmark(...)` / `clear_namespace(...)` *(backed directly by `AnchorStore`)*
+- `create_namespace(host_ctx, name_utf8, out_ns_id)` / `set_extmark(...)` / `del_extmark(...)` / `clear_namespace(...)` / `set_extmark_virt_lines(host_ctx, buf_id, ns_id, extmark_id, lines, line_count)` / `get_extmark_virt_lines(...)` *(backed directly by `AnchorStore`, using pure-C99 `gridlock_virt_chunk_t` and `gridlock_virt_line_t` for multi-line virtual code blocks rendered below an anchor line without mutating `PieceTable`)*
 
 ### `host->keymap` (`include/gridlock/plugin_keymap_api.h`)
 - `register_command(host_ctx, desc)` / `unregister_command(host_ctx, command_id_utf8)` / `invoke_command(host_ctx, command_id_utf8, args_utf8)`

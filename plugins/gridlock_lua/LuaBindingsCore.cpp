@@ -424,6 +424,7 @@ int l_buf_set_extmark(lua_State* L) {
     lua_pushnil(L);
     return 1;
   }
+  (void)applyLuaVirtLinesOpt(L, rt, bid, nsId, outId, 3);
   lua_pushinteger(L, static_cast<lua_Integer>(outId));
   return 1;
 }
@@ -574,71 +575,7 @@ int l_autocmd_delete(lua_State* L) {
   return 1;
 }
 
-// --- gl.marks, gl.regs, gl.diag ---
-
-int l_marks_set(lua_State* L) {
-  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
-  if (!rt || !rt->host()->marks_regs || !rt->host()->marks_regs->set_mark) return 0;
-  const char* m = luaL_checkstring(L, 1);
-  const auto bid = static_cast<gridlock_buf_id_t>(luaL_checkinteger(L, 2));
-  const auto line = static_cast<uint32_t>(std::max<lua_Integer>(1, luaL_checkinteger(L, 3)));
-  const auto col = static_cast<uint32_t>(std::max<lua_Integer>(0, luaL_optinteger(L, 4, 0)));
-  const bool ok =
-      (rt->host()->marks_regs->set_mark(rt->host()->host_ctx, m[0], bid, line, col) == GRIDLOCK_OK);
-  if (ok && lua_istable(L, 5) && rt->host()->buf && rt->host()->buf->create_namespace &&
-      rt->host()->buf->set_extmark) {
-    std::string virtText, virtHl;
-    const char* vt = optFieldString(L, 5, "virt_text", virtText);
-    const char* vh = optFieldString(L, 5, "virt_text_hl", virtHl);
-    if (vt && vt[0] != '\0') {
-      uint32_t nsId = 0u;
-      if (rt->host()->buf->create_namespace(rt->host()->host_ctx, "gl.marks", &nsId) == GRIDLOCK_OK &&
-          nsId != 0u) {
-        gridlock_extmark_desc_t desc{};
-        desc.struct_size = static_cast<uint32_t>(sizeof(desc));
-        desc.line = line;
-        desc.col = col;
-        desc.virt_text_utf8 = vt;
-        desc.virt_text_hl_token_utf8 = vh;
-        desc.virt_text_pos = GRIDLOCK_VIRT_TEXT_EOL;
-        uint32_t outId = 0u;
-        (void)rt->host()->buf->set_extmark(rt->host()->host_ctx, bid, nsId, &desc, &outId);
-      }
-    }
-  }
-  lua_pushboolean(L, ok ? 1 : 0);
-  return 1;
-}
-
-int l_marks_get(lua_State* L) {
-  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
-  if (!rt || !rt->host()->marks_regs || !rt->host()->marks_regs->get_mark) return 0;
-  const char* m = luaL_checkstring(L, 1);
-  gridlock_mark_info_t info{};
-  info.struct_size = static_cast<uint32_t>(sizeof(info));
-  if (rt->host()->marks_regs->get_mark(rt->host()->host_ctx, m[0], &info) != GRIDLOCK_OK) {
-    lua_pushnil(L);
-    return 1;
-  }
-  lua_newtable(L);
-  lua_pushinteger(L, static_cast<lua_Integer>(info.buffer_id));
-  lua_setfield(L, -2, "buffer_id");
-  lua_pushinteger(L, static_cast<lua_Integer>(info.line));
-  lua_setfield(L, -2, "line");
-  lua_pushinteger(L, static_cast<lua_Integer>(info.col));
-  lua_setfield(L, -2, "col");
-  lua_pushstring(L, info.file_or_uri_utf8);
-  lua_setfield(L, -2, "file");
-  return 1;
-}
-
-int l_marks_del(lua_State* L) {
-  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
-  if (!rt || !rt->host()->marks_regs || !rt->host()->marks_regs->del_mark) return 0;
-  const char* m = luaL_checkstring(L, 1);
-  lua_pushboolean(L, rt->host()->marks_regs->del_mark(rt->host()->host_ctx, m[0]) == GRIDLOCK_OK ? 1 : 0);
-  return 1;
-}
+// --- gl.regs, gl.diag ---
 
 int l_regs_get(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
@@ -765,15 +702,7 @@ void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx)
   glLuaSetFuncs(L, kAutocmdFuncs, 0);
   lua_setfield(L, glTableIdx, "autocmd");
 
-  static constexpr luaL_Reg kMarksFuncs[] = {
-      {"set", &l_marks_set},
-      {"get", &l_marks_get},
-      {"del", &l_marks_del},
-      {nullptr, nullptr},
-  };
-  lua_newtable(L);
-  glLuaSetFuncs(L, kMarksFuncs, 0);
-  lua_setfield(L, glTableIdx, "marks");
+  registerLuaMarksBindings(L, glTableIdx);
 
   static constexpr luaL_Reg kRegsFuncs[] = {
       {"get", &l_regs_get},

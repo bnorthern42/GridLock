@@ -42,6 +42,16 @@ typedef struct gridlock_extmark_desc_s {
   const char* line_hl_token_utf8;
 } gridlock_extmark_desc_t;
 
+typedef struct gridlock_virt_chunk_s {
+  const char* text_utf8;
+  const char* hl_group_utf8;
+} gridlock_virt_chunk_t;
+
+typedef struct gridlock_virt_line_s {
+  const gridlock_virt_chunk_t* chunks;
+  size_t chunk_count;
+} gridlock_virt_line_t;
+
 typedef struct gridlock_buf_api_s {
   uint32_t struct_size;
   GridLockStatus (GRIDLOCK_CALL *open_virtual)(void* host_ctx,
@@ -110,6 +120,19 @@ typedef struct gridlock_buf_api_s {
   GridLockStatus (GRIDLOCK_CALL *clear_namespace)(void* host_ctx,
                                                   gridlock_buf_id_t buf_id,
                                                   uint32_t ns_id);
+  GridLockStatus (GRIDLOCK_CALL *set_extmark_virt_lines)(void* host_ctx,
+                                                         gridlock_buf_id_t buf_id,
+                                                         uint32_t ns_id,
+                                                         uint32_t extmark_id,
+                                                         const gridlock_virt_line_t* lines,
+                                                         size_t line_count);
+  GridLockStatus (GRIDLOCK_CALL *get_extmark_virt_lines)(void* host_ctx,
+                                                         gridlock_buf_id_t buf_id,
+                                                         uint32_t ns_id,
+                                                         uint32_t extmark_id,
+                                                         char* out_json_utf8,
+                                                         size_t cap,
+                                                         size_t* out_len);
 } gridlock_buf_api_t;
 
 #ifdef __cplusplus

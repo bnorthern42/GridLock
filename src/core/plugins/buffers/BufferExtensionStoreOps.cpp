@@ -168,6 +168,13 @@ void BufferExtensionStore::reanchorEntryExtmarks(BufferEntry& entry) {
       rec.anchorId = eng.create_anchor(
           lineColToByteOffset(eng, rec.line, rec.col), rec.gravity,
           core::editor::AnchorCategory::Extmark, rec.extmarkId);
+      if (!rec.virtText.isEmpty()) {
+        (void)eng.anchors().set_anchor_virtual_text(
+            rec.anchorId, rec.virtText.toStdString(), rec.virtTextHlToken.toStdString());
+      }
+      if (!rec.virtLines.empty()) {
+        (void)eng.anchors().set_anchor_virtual_lines(rec.anchorId, rec.virtLines);
+      }
     } else {
       rec.anchorId = core::editor::kInvalidAnchorId;
     }
@@ -182,6 +189,13 @@ void BufferExtensionStore::upsertEntryExtmark(BufferEntry& entry, ExtmarkRecord 
     rec.anchorId = eng.create_anchor(
         lineColToByteOffset(eng, rec.line, rec.col), rec.gravity,
         core::editor::AnchorCategory::Extmark, rec.extmarkId);
+    if (!rec.virtText.isEmpty()) {
+      (void)eng.anchors().set_anchor_virtual_text(
+          rec.anchorId, rec.virtText.toStdString(), rec.virtTextHlToken.toStdString());
+    }
+    if (!rec.virtLines.empty()) {
+      (void)eng.anchors().set_anchor_virtual_lines(rec.anchorId, rec.virtLines);
+    }
   } else {
     rec.anchorId = core::editor::kInvalidAnchorId;
   }
@@ -216,6 +230,13 @@ bool BufferExtensionStore::updateEntryExtmarkGravity(BufferEntry& entry,
       rec.anchorId = eng.create_anchor(
           lineColToByteOffset(eng, rec.line, rec.col), gravity,
           core::editor::AnchorCategory::Extmark, rec.extmarkId);
+      if (!rec.virtText.isEmpty()) {
+        (void)eng.anchors().set_anchor_virtual_text(
+            rec.anchorId, rec.virtText.toStdString(), rec.virtTextHlToken.toStdString());
+      }
+      if (!rec.virtLines.empty()) {
+        (void)eng.anchors().set_anchor_virtual_lines(rec.anchorId, rec.virtLines);
+      }
       return true;
     }
   }

@@ -88,6 +88,20 @@ class EditorViewport : public QAbstractScrollArea {
   /** @brief Returns the 0-based index of the last visible line at the current vertical pixel scroll. */
   [[nodiscard]] size_t last_visible_line() const noexcept;
 
+  /** @brief Maps a 0-based real buffer line to its 0-based visual row (accounting for `virt_lines`). */
+  [[nodiscard]] size_t buffer_line_to_visual_row(size_t zero_based_line) const;
+
+  /** @brief Maps a 0-based visual row to its owning 0-based real buffer line (`*is_virtual_out` true for `virt_lines`). */
+  [[nodiscard]] size_t visual_row_to_buffer_line(size_t visual_row,
+                                                 bool* is_virtual_out = nullptr,
+                                                 size_t* virt_line_index_out = nullptr) const;
+
+  /** @brief Total visual rows (`line_count() + total_virtual_lines()`). */
+  [[nodiscard]] size_t total_visual_rows() const noexcept;
+
+  /** @brief Recomputes scrollbars and repaints after external anchor or `virt_lines` updates. */
+  void refresh_virtual_layout();
+
   /** @brief Exposes the underlying `TextLayoutCache` for syntax/diagnostic format attachment and tests. */
   [[nodiscard]] TextLayoutCache& layout_cache() noexcept { return m_layoutCache; }
   [[nodiscard]] const TextLayoutCache& layout_cache() const noexcept { return m_layoutCache; }

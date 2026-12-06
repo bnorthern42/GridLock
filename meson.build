@@ -985,6 +985,23 @@ test_editor_viewport = executable('test_editor_viewport',
 )
 test('test_editor_viewport', test_editor_viewport, env : ['QT_QPA_PLATFORM=offscreen'])
 
+virt_lines_cpp_args = have_lua ? [
+  '-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"',
+] : []
+virt_lines_deps = have_lua ? [gridlock_lua_plugin] : []
+test_anchor_virt_lines = executable('test_anchor_virt_lines',
+  ['tests/ui/test_anchor_virt_lines.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_anchor_virt_lines.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_editor_ui_dep, gridlock_plugins_dep, qt6_test_dep],
+  cpp_args : virt_lines_cpp_args,
+  build_by_default : false,
+)
+test('test_anchor_virt_lines', test_anchor_virt_lines,
+  depends : virt_lines_deps,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
 test_editor_controller = executable('test_editor_controller',
   ['tests/ui/test_editor_controller.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_editor_controller.cpp', dependencies : qt6_dep),

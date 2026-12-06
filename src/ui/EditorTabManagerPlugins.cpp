@@ -216,6 +216,9 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
             for (SourceCodeView* sv : openViews()) {
                 if (!sv || sv->bufferId() != bufferId) continue;
                 sv->reloadStyle();
+                if (sv->editorViewport()) {
+                    sv->editorViewport()->refresh_virtual_layout();
+                }
             }
         }));
 

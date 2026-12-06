@@ -239,7 +239,10 @@ std::vector<RankLocation> EditorGutter::rank_locations() const {
 }
 
 QPoint EditorGutter::breakpoint_click_point(size_t line) const {
-  const qreal y = top_padding_px() + (static_cast<qreal>(line) + 0.5) * line_height_px() -
+  const size_t vis_row = (m_viewport != nullptr)
+                             ? m_viewport->buffer_line_to_visual_row(line)
+                             : ((m_buffer != nullptr) ? m_buffer->buffer_line_to_visual_row(line) : line);
+  const qreal y = top_padding_px() + (static_cast<qreal>(vis_row) + 0.5) * line_height_px() -
                   static_cast<qreal>(scroll_y_px());
   return QPoint(kBreakpointLaneWidthPx / 2, static_cast<int>(std::round(y)));
 }
@@ -274,10 +277,12 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
         std::max<qreal>(0.0, static_cast<qreal>(event->rect().top() + scroll_y) - top_pad);
     const qreal paint_bot =
         std::max<qreal>(0.0, static_cast<qreal>(event->rect().bottom() + scroll_y) - top_pad);
+    const size_t first_vis_row = static_cast<size_t>(std::floor(paint_top / line_h));
+    const size_t last_vis_row = static_cast<size_t>(std::floor(paint_bot / line_h));
     const size_t first_line =
-        std::min(static_cast<size_t>(std::floor(paint_top / line_h)), total_lines - 1);
+        std::min(m_buffer->visual_row_to_buffer_line(first_vis_row), total_lines - 1);
     const size_t last_line =
-        std::min(static_cast<size_t>(std::floor(paint_bot / line_h)), total_lines - 1);
+        std::min(m_buffer->visual_row_to_buffer_line(last_vis_row), total_lines - 1);
 
     const std::vector<size_t> bp_lines = breakpoint_lines();
     std::vector<size_t> active_lines;
@@ -311,7 +316,8 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     pill_font.setBold(true);
 
     for (size_t ln = first_line; ln <= last_line; ++ln) {
-      const qreal y = top_pad + static_cast<qreal>(ln) * line_h - static_cast<qreal>(scroll_y);
+      const size_t vis_row = m_buffer->buffer_line_to_visual_row(ln);
+      const qreal y = top_pad + static_cast<qreal>(vis_row) * line_h - static_cast<qreal>(scroll_y);
       const bool is_active = std::binary_search(active_lines.begin(), active_lines.end(), ln);
       if (is_active) {
         painter.fillRect(QRectF(0.0, y, static_cast<qreal>(width() - 1), line_h),
@@ -379,8 +385,10 @@ void EditorGutter::mousePressEvent(QMouseEvent* event) {
       event->position().x() <= static_cast<qreal>(kBreakpointLaneWidthPx + 2)) {
     const qreal doc_y =
         std::max<qreal>(0.0, event->position().y() + static_cast<qreal>(scroll_y_px()) - top_padding_px());
-    const size_t line = static_cast<size_t>(std::floor(doc_y / line_height_px()));
-    if (line < m_buffer->line_count()) {
+    const size_t vis_row = static_cast<size_t>(std::floor(doc_y / line_height_px()));
+    bool is_virtual = false;
+    const size_t line = m_buffer->visual_row_to_buffer_line(vis_row, &is_virtual);
+    if (!is_virtual && line < m_buffer->line_count()) {
       (void)toggle_breakpoint(line);
       event->accept();
       return;

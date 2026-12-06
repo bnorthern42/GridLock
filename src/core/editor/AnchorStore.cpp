@@ -18,7 +18,7 @@ AnchorId AnchorStore::insert_anchor(size_t byte_offset,
                                     AnchorCategory category,
                                     uint64_t tag) {
   const AnchorId id = m_nextId++;
-  m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity, category, tag, {}, {}});
+  m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity, category, tag, {}, {}, {}});
   return id;
 }
 
@@ -29,15 +29,58 @@ AnchorId AnchorStore::insert_virtual_text(size_t byte_offset,
                                           uint64_t tag) {
   const AnchorId id = m_nextId++;
   m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity, AnchorCategory::Extmark, tag,
-                                     std::move(virt_text), std::move(virt_text_hl)});
+                                     std::move(virt_text), std::move(virt_text_hl), {}});
   return id;
 }
 
-bool AnchorStore::remove_anchor(AnchorId id) { return m_anchors.erase(id) > 0; }
+AnchorId AnchorStore::insert_virtual_lines(size_t byte_offset,
+                                           std::vector<VirtualLine> virt_lines,
+                                           Gravity gravity,
+                                           uint64_t tag) {
+  const AnchorId id = m_nextId++;
+  m_totalVirtualLines += virt_lines.size();
+  m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity, AnchorCategory::Extmark, tag,
+                                     {}, {}, std::move(virt_lines)});
+  return id;
+}
+
+bool AnchorStore::set_anchor_virtual_text(AnchorId id,
+                                          std::string virt_text,
+                                          std::string virt_text_hl) {
+  const auto it = m_anchors.find(id);
+  if (it == m_anchors.end()) {
+    return false;
+  }
+  it->second.virt_text = std::move(virt_text);
+  it->second.virt_text_hl = std::move(virt_text_hl);
+  return true;
+}
+
+bool AnchorStore::set_anchor_virtual_lines(AnchorId id, std::vector<VirtualLine> virt_lines) {
+  const auto it = m_anchors.find(id);
+  if (it == m_anchors.end()) {
+    return false;
+  }
+  m_totalVirtualLines -= it->second.virt_lines.size();
+  m_totalVirtualLines += virt_lines.size();
+  it->second.virt_lines = std::move(virt_lines);
+  return true;
+}
+
+bool AnchorStore::remove_anchor(AnchorId id) {
+  const auto it = m_anchors.find(id);
+  if (it == m_anchors.end()) {
+    return false;
+  }
+  m_totalVirtualLines -= it->second.virt_lines.size();
+  m_anchors.erase(it);
+  return true;
+}
 
 void AnchorStore::clear_category(AnchorCategory category) {
   for (auto it = m_anchors.begin(); it != m_anchors.end();) {
     if (it->second.category == category) {
+      m_totalVirtualLines -= it->second.virt_lines.size();
       it = m_anchors.erase(it);
     } else {
       ++it;
@@ -52,6 +95,7 @@ void AnchorStore::clear_by_tag(AnchorCategory category, uint64_t tag) {
   }
   for (auto it = m_anchors.begin(); it != m_anchors.end();) {
     if (it->second.category == category && it->second.tag == tag) {
+      m_totalVirtualLines -= it->second.virt_lines.size();
       it = m_anchors.erase(it);
     } else {
       ++it;
@@ -59,7 +103,10 @@ void AnchorStore::clear_by_tag(AnchorCategory category, uint64_t tag) {
   }
 }
 
-void AnchorStore::clear() { m_anchors.clear(); }
+void AnchorStore::clear() {
+  m_anchors.clear();
+  m_totalVirtualLines = 0;
+}
 
 std::optional<size_t> AnchorStore::resolve(AnchorId id) const noexcept {
   const auto it = m_anchors.find(id);
@@ -98,6 +145,26 @@ std::vector<AnchorRecord> AnchorStore::by_category(AnchorCategory category) cons
   for (const auto& [id, rec] : m_anchors) {
     (void)id;
     if (rec.category == category) {
+      out.push_back(rec);
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const AnchorRecord& a, const AnchorRecord& b) {
+    if (a.byte_offset != b.byte_offset) {
+      return a.byte_offset < b.byte_offset;
+    }
+    return a.id < b.id;
+  });
+  return out;
+}
+
+std::vector<AnchorRecord> AnchorStore::with_virtual_lines() const {
+  std::vector<AnchorRecord> out;
+  if (m_totalVirtualLines == 0) {
+    return out;
+  }
+  for (const auto& [id, rec] : m_anchors) {
+    (void)id;
+    if (!rec.virt_lines.empty()) {
       out.push_back(rec);
     }
   }

@@ -133,11 +133,25 @@ class BufferEngine {
                                           std::string virt_text,
                                           std::string virt_text_hl = {},
                                           uint64_t tag = 0);
+  [[nodiscard]] AnchorId set_virtual_lines(size_t zero_based_line,
+                                           std::vector<VirtualLine> virt_lines,
+                                           uint64_t tag = 0);
   void clear_virtual_text(uint64_t tag = 0);
   [[nodiscard]] std::optional<size_t> anchor_offset(AnchorId id) const noexcept {
     return m_anchors.resolve(id);
   }
   bool remove_anchor(AnchorId id) { return m_anchors.remove_anchor(id); }
+
+  // --- Visual row projection (accounts for multi-line `virt_lines` without mutating PieceTable) ---
+
+  [[nodiscard]] size_t total_visual_rows() const noexcept {
+    return m_table.line_count() + m_anchors.total_virtual_lines();
+  }
+  [[nodiscard]] size_t buffer_line_to_visual_row(size_t zero_based_line) const;
+  [[nodiscard]] size_t visual_row_to_buffer_line(size_t visual_row,
+                                                 bool* is_virtual_out = nullptr,
+                                                 size_t* virt_line_index_out = nullptr) const;
+  [[nodiscard]] std::vector<VirtualLine> virtual_lines_on_line(size_t zero_based_line) const;
 
   // --- Change-delta listeners ---
 

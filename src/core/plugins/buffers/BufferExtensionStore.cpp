@@ -12,6 +12,9 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 namespace gridlock::core::plugins {
 
@@ -50,6 +53,8 @@ BufferExtensionStore::BufferExtensionStore(QObject* parent) : QObject(parent) {
   m_vtable.set_extmark = &BufferExtensionStore::cbSetExtmark;
   m_vtable.del_extmark = &BufferExtensionStore::cbDelExtmark;
   m_vtable.clear_namespace = &BufferExtensionStore::cbClearNamespace;
+  m_vtable.set_extmark_virt_lines = &BufferExtensionStore::cbSetExtmarkVirtLines;
+  m_vtable.get_extmark_virt_lines = &BufferExtensionStore::cbGetExtmarkVirtLines;
 }
 
 QString BufferExtensionStore::normalizeUriOrPath(const QString& raw) {
@@ -673,6 +678,96 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbClearNamespace(
     }
     for (uint64_t id : touched) emit self->bufferExtmarksChanged(id);
     return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetExtmarkVirtLines(
+    void* hostCtx, gridlock_buf_id_t bufId, uint32_t nsId, uint32_t extmarkId,
+    const gridlock_virt_line_t* lines, size_t lineCount) noexcept {
+  try {
+    BufferExtensionStore* self = bufStoreFromHostCtx(hostCtx);
+    if (self == nullptr || nsId == 0u || extmarkId == 0u || (lineCount > 0 && lines == nullptr)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    std::vector<core::editor::VirtualLine> converted;
+    converted.reserve(lineCount);
+    for (size_t i = 0; i < lineCount; ++i) {
+      core::editor::VirtualLine vl;
+      if (lines[i].chunk_count > 0 && lines[i].chunks == nullptr) {
+        return GRIDLOCK_ERR_INVALID_ARG;
+      }
+      vl.reserve(lines[i].chunk_count);
+      for (size_t c = 0; c < lines[i].chunk_count; ++c) {
+        const auto& ch = lines[i].chunks[c];
+        vl.push_back(core::editor::VirtualTextChunk{
+            ch.text_utf8 ? std::string(ch.text_utf8) : std::string{},
+            ch.hl_group_utf8 ? std::string(ch.hl_group_utf8) : std::string{},
+        });
+      }
+      converted.push_back(std::move(vl));
+    }
+
+    bool updated = false;
+    {
+      std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
+      auto it = self->m_buffers.find(bufId);
+      if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
+      auto& entry = it->second;
+      auto& eng = entry.engine();
+      for (auto& rec : entry.extmarks) {
+        if (rec.namespaceId == nsId && rec.extmarkId == extmarkId) {
+          rec.virtLines = converted;
+          if (rec.anchorId != core::editor::kInvalidAnchorId) {
+            (void)eng.anchors().set_anchor_virtual_lines(rec.anchorId, std::move(converted));
+          }
+          updated = true;
+          break;
+        }
+      }
+    }
+    if (!updated) return GRIDLOCK_ERR_NOT_FOUND;
+    emit self->bufferExtmarksChanged(bufId);
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbGetExtmarkVirtLines(
+    void* hostCtx, gridlock_buf_id_t bufId, uint32_t nsId, uint32_t extmarkId,
+    char* outJsonUtf8, size_t cap, size_t* outLen) noexcept {
+  try {
+    BufferExtensionStore* self = bufStoreFromHostCtx(hostCtx);
+    if (self == nullptr || nsId == 0u || extmarkId == 0u) return GRIDLOCK_ERR_INVALID_ARG;
+
+    QJsonArray linesArr;
+    bool found = false;
+    {
+      std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
+      const auto it = self->m_buffers.find(bufId);
+      if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
+      for (const auto& rec : it->second.extmarks) {
+        if (rec.namespaceId == nsId && rec.extmarkId == extmarkId) {
+          for (const auto& vl : rec.virtLines) {
+            QJsonArray chunksArr;
+            for (const auto& ch : vl) {
+              QJsonObject obj;
+              obj.insert(QStringLiteral("text"), QString::fromStdString(ch.text));
+              obj.insert(QStringLiteral("hl"), QString::fromStdString(ch.hl_group));
+              chunksArr.append(obj);
+            }
+            linesArr.append(chunksArr);
+          }
+          found = true;
+          break;
+        }
+      }
+    }
+    if (!found) return GRIDLOCK_ERR_NOT_FOUND;
+    const QByteArray json = QJsonDocument(linesArr).toJson(QJsonDocument::Compact);
+    return CoreApiSubSystem::writeUtf8Output(json, outJsonUtf8, cap, outLen);
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }

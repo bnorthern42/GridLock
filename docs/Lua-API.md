@@ -49,7 +49,7 @@ All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorSt
 | `gl.buf.get_cursor` | `(buf_id)` | Returns `line_1, col_0` (**1-based** line, **0-based** UTF-8 byte column). |
 | `gl.buf.set_cursor` | `(buf_id, line_1, [col_0])` | Moves cursor to **1-based** `line_1` and **0-based** `col_0` (default `0`). Returns boolean. |
 | `gl.buf.create_namespace` | `(name)` | Creates or retrieves extmark namespace ID `ns_id` (or `nil`). |
-| `gl.buf.set_extmark` | `(buf_id, ns_id, desc)` where `desc = { id, line, col, sign_text, sign_hl, virt_text, virt_text_hl, line_hl, virt_text_pos = "eol" \| "overlay" }` (`line` is **1-based**) | Adds or updates an `AnchorStore` extmark and returns integer `extmark_id` (or `nil`). |
+| `gl.buf.set_extmark` | `(buf_id, ns_id, desc)` where `desc = { id, line, col, sign_text, sign_hl, virt_text, virt_text_hl, virt_lines, line_hl, virt_text_pos = "eol" \| "overlay" }` (`line` is **1-based**; `virt_lines` is an array of virtual lines of `{ { text, hl_group }, ... }` chunks rendered below `line` without mutating `PieceTable`) | Adds or updates an `AnchorStore` extmark (and optional multi-line `virt_lines` block) and returns integer `extmark_id` (or `nil`). |
 | `gl.buf.clear_namespace` | `(buf_id, ns_id)` | Clears all extmarks in `ns_id` on `buf_id`. Returns boolean. |
 
 ---
@@ -128,9 +128,10 @@ Callback event table `ev` fields: `{ event, buffer_id, file, line, col, old_mode
 
 | Symbol | Signature / Parameters | Return / Behavior |
 | :--- | :--- | :--- |
-| `gl.marks.set` | `(mark, buf_id, line_1, [col_0], [opts])` (`mark`: single-char string; `line_1`: **1-based**; `opts = { virt_text = "// ...", virt_text_hl = "comment" }`) | Sets named buffer mark and optionally attaches EOL virtual text via `AnchorStore`. Returns boolean. |
-| `gl.marks.get` | `(mark)` | Returns `{ buffer_id, line, col, file }` for `mark` (or `nil` if unset). |
-| `gl.marks.del` | `(mark)` | Deletes named buffer mark `mark`. Returns boolean. |
+| `gl.marks.set` | `(mark, buf_id, line_1, [col_0], [opts])` **or** `(buf_id, line_1, [col_0], opts)` (`opts = { id, virt_text, virt_text_hl, virt_lines = { { { text, hl_group }, ... }, ... } }`) | Sets a named buffer mark or `gl.marks` extmark with optional EOL `virt_text` and multi-line `virt_lines` ghost-code blocks rendered below `line_1` without mutating `PieceTable` or shifting real gutter line numbers. Returns boolean (named mark) or integer `extmark_id` (buffer extmark). |
+| `gl.marks.get` | `(mark)` **or** `(buf_id, extmark_id)` | Returns `{ buffer_id, line, col, file }` for a named mark, or `{ id, virt_lines }` for an extmark (or `nil` if unset). |
+| `gl.marks.del` | `(mark)` **or** `(buf_id, extmark_id)` | Deletes a named buffer mark or a `gl.marks` extmark (and its `virt_lines`). Returns boolean. |
+| `gl.marks.clear` | `([buf_id])` | Clears all `gl.marks` extmarks and `virt_lines` in `buf_id` (or across all open buffers when `buf_id` is omitted or `0`). Returns boolean. |
 | `gl.regs.get` | `(reg)` (`reg`: single-char register name) | Returns string contents of named plugin register `reg` (or `nil` if unset). |
 | `gl.regs.set` | `(reg, value)` (`reg`: single-char register name; `value`: string) | Stores `value` in named plugin register `reg`. Returns boolean. |
 | `gl.diag.set` | `(buf_id, ns_id, items)` (`items = { { line, col, end_col, severity = "error" \| "warning" \| "info" \| "hint", code, message }, ... }`) | Publishes namespaced editor diagnostics on `buf_id` (`line` is **1-based**). Returns boolean. |
