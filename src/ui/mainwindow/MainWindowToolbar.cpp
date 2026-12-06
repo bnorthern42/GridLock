@@ -421,6 +421,11 @@ void MainWindow::setupToolbar() {
   m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
   m_asmStepBadgeAct->setVisible(false);
   if (m_viewMenu) {
+    QAction* goToSymAct = m_viewMenu->addAction(tr("Go to Symbol in Editor..."));
+    goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
+    goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+    connect(goToSymAct, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral("@")); });
+
     QAction* lensAct = m_viewMenu->addAction(tr("Inline Rank Value Lenses"));
     lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
     lensAct->setCheckable(true);

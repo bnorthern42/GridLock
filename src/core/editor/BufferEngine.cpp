@@ -165,6 +165,16 @@ bool BufferEngine::add_next_occurrence() {
   return m_selections.add_next_occurrence(m_table);
 }
 
+bool BufferEngine::expand_ast_selection() {
+  m_history.seal_coalescing();
+  return m_selections.expand_ast_selection(m_table);
+}
+
+bool BufferEngine::shrink_ast_selection() {
+  m_history.seal_coalescing();
+  return m_selections.shrink_ast_selection();
+}
+
 void BufferEngine::insert_text(std::string_view utf8) {
   if (utf8.empty()) return;
   const bool is_coalescable_char =

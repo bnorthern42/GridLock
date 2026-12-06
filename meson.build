@@ -176,6 +176,7 @@ editor_core_src_files = [
   'src/core/editor/AnchorStore.cpp',
   'src/core/editor/EditHistory.cpp',
   'src/core/editor/BufferEngine.cpp',
+  'src/core/editor/AstOutline.cpp',
 ]
 
 gridlock_editor_core_lib = static_library('gridlock_editor_core',
@@ -1010,6 +1011,15 @@ test_inline_rank_lens = executable('test_inline_rank_lens',
   build_by_default : false,
 )
 test('test_inline_rank_lens', test_inline_rank_lens, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_ast_outline_and_selection = executable('test_ast_outline_and_selection',
+  ['tests/services/test_ast_outline_and_selection.cpp'],
+  qt6.compile_moc(sources : 'tests/services/test_ast_outline_and_selection.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_editor_services_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_ast_outline_and_selection', test_ast_outline_and_selection, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_source_code_view_cutover = executable('test_source_code_view_cutover',
   ['tests/ui/test_source_code_view_cutover.cpp'],

@@ -88,6 +88,8 @@ class BufferEngine {
   void move_line_end(bool extend = false);
   void select_all();
   bool add_next_occurrence();
+  bool expand_ast_selection();
+  bool shrink_ast_selection();
 
   // --- Simultaneous multi-cursor editing & undo/redo ---
 

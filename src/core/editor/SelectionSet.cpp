@@ -4,6 +4,7 @@
  */
 
 #include "SelectionSet.hpp"
+#include "AstOutline.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -64,6 +65,7 @@ SelectionSet::SelectionSet(SelectionRange single) : m_ranges{single}, m_primaryI
 void SelectionSet::set_single(SelectionRange range) {
   m_ranges.assign(1, range);
   m_primaryIndex = 0;
+  m_astHistory.clear();
 }
 
 void SelectionSet::set_ranges(std::vector<SelectionRange> ranges, size_t primary_idx) {
@@ -73,6 +75,7 @@ void SelectionSet::set_ranges(std::vector<SelectionRange> ranges, size_t primary
   }
   m_primaryIndex = std::min(primary_idx, ranges.size() - 1);
   m_ranges = std::move(ranges);
+  m_astHistory.clear();
   normalize();
 }
 
@@ -332,6 +335,41 @@ bool SelectionSet::add_next_occurrence(const PieceTable& table) {
     return false;
   }
   add_selection(SelectionRange{*found, *found + needle.size(), std::nullopt});
+  return true;
+}
+
+bool SelectionSet::expand_ast_selection(const PieceTable& table) {
+  if (table.byte_length() == 0 || m_ranges.empty()) return false;
+
+  std::vector<SelectionRange> expanded = m_ranges;
+  bool anyChanged = false;
+  for (auto& r : expanded) {
+    const size_t probe = r.is_caret() ? r.active_byte : r.start_byte();
+    const auto chain = ast_ancestors_at_byte_offset(table, probe);
+    for (const auto& cand : chain) {
+      if (cand.start_byte <= r.start_byte() && cand.end_byte >= r.end_byte() &&
+          (cand.end_byte - cand.start_byte) > r.byte_length()) {
+        r = SelectionRange{cand.start_byte, cand.end_byte, std::nullopt};
+        anyChanged = true;
+        break;
+      }
+    }
+  }
+  if (!anyChanged) return false;
+
+  m_astHistory.push_back(AstSnapshot{m_ranges, m_primaryIndex});
+  m_ranges = std::move(expanded);
+  normalize();
+  return true;
+}
+
+bool SelectionSet::shrink_ast_selection() {
+  if (m_astHistory.empty()) return false;
+  AstSnapshot snap = std::move(m_astHistory.back());
+  m_astHistory.pop_back();
+  m_ranges = std::move(snap.ranges);
+  m_primaryIndex = std::min(snap.primary_index, m_ranges.empty() ? 0 : m_ranges.size() - 1);
+  normalize();
   return true;
 }
 

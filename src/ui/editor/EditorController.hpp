@@ -53,6 +53,12 @@ class EditorController : public QObject {
   /** @brief Directly processes `event` when the parent container receives a `keyPressEvent`. */
   bool dispatch_key_press(QKeyEvent* event);
 
+  /** @brief Expands all active selections to the next enclosing AST byte range (`Alt+Up`). */
+  bool expandSelection();
+
+  /** @brief Shrinks all active selections back to their previous AST range snapshot (`Alt+Down`). */
+  bool shrinkSelection();
+
  signals:
   /** @brief Emitted after an input event updates `BufferEngine` selections, text, or scroll state. */
   void interactionApplied();

@@ -138,13 +138,35 @@ class SelectionSet {
    */
   bool add_next_occurrence(const PieceTable& table);
 
-  bool operator==(const SelectionSet&) const noexcept = default;
+  /**
+   * @brief Expands every cursor/selection to its next strictly enclosing AST byte range (`Alt+Up`),
+   *        pushing the previous selection snapshot onto the AST shrink stack.
+   */
+  bool expand_ast_selection(const PieceTable& table);
+
+  /**
+   * @brief Pops the most recent AST selection snapshot (`Alt+Down`), restoring the exact prior ranges.
+   */
+  bool shrink_ast_selection();
+
+  /** @brief Clears the incremental AST selection history stack. */
+  void clear_ast_history() noexcept { m_astHistory.clear(); }
+
+  bool operator==(const SelectionSet& other) const noexcept {
+    return m_ranges == other.m_ranges && m_primaryIndex == other.m_primaryIndex;
+  }
 
  private:
+  struct AstSnapshot {
+    std::vector<SelectionRange> ranges;
+    size_t primary_index = 0;
+  };
+
   void normalize();
 
   std::vector<SelectionRange> m_ranges;
   size_t m_primaryIndex = 0;
+  std::vector<AstSnapshot> m_astHistory;
 };
 
 }  // namespace gridlock::core::editor

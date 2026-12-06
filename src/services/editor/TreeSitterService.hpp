@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "core/editor/AstOutline.hpp"
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/PieceTable.hpp"
 #include "ui/editor/EditorViewport.hpp"
@@ -25,6 +26,10 @@
 #include <vector>
 
 namespace gridlock::services::editor {
+
+using core::editor::AstByteRange;
+using core::editor::AstSymbol;
+using core::editor::AstSymbolKind;
 
 /** @brief Supported source languages for incremental syntax highlighting. */
 enum class EditorLanguage : uint8_t {
@@ -93,6 +98,35 @@ class TreeSitterService : public QObject {
 
   /** @brief Infers `EditorLanguage` from file path extension (`.cpp`, `.f90`, `.lua`, `.s`, etc.). */
   [[nodiscard]] static EditorLanguage detect_from_filename(std::string_view path) noexcept;
+
+  /** @brief Extracts document symbols (functions, methods, classes, structs, namespaces) with 0-based lines & UTF-8 byte spans. */
+  [[nodiscard]] static std::vector<AstSymbol> extractSymbols(
+      const core::editor::PieceTable& table,
+      EditorLanguage language = EditorLanguage::Cpp) {
+    (void)language;
+    return core::editor::extract_ast_symbols(table);
+  }
+
+  /** @brief Returns strictly monotonically expanding enclosing AST byte ranges for `byte_offset`. */
+  [[nodiscard]] static std::vector<AstByteRange> ancestorsAtByteOffset(
+      const core::editor::PieceTable& table,
+      size_t byte_offset,
+      EditorLanguage language = EditorLanguage::Cpp) {
+    (void)language;
+    return core::editor::ast_ancestors_at_byte_offset(table, byte_offset);
+  }
+
+  /** @brief Convenience overload extracting symbols from the currently attached `BufferEngine`. */
+  [[nodiscard]] std::vector<AstSymbol> extractSymbols() const {
+    return m_buffer ? extractSymbols(m_buffer->piece_table(), m_language)
+                    : std::vector<AstSymbol>{};
+  }
+
+  /** @brief Convenience overload returning enclosing AST byte ranges in the currently attached `BufferEngine`. */
+  [[nodiscard]] std::vector<AstByteRange> ancestorsAtByteOffset(size_t byte_offset) const {
+    return m_buffer ? ancestorsAtByteOffset(m_buffer->piece_table(), byte_offset, m_language)
+                    : std::vector<AstByteRange>{};
+  }
 
   /** @brief Attaches the service to `buffer` and `viewport` and schedules an initial highlight pass. */
   void attach(core::editor::BufferEngine* buffer, ui::editor::EditorViewport* viewport);

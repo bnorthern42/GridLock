@@ -103,6 +103,26 @@ bool EditorController::dispatch_key_press(QKeyEvent* event) {
   return true;
 }
 
+bool EditorController::expandSelection() {
+  auto* eng = engine();
+  if (eng == nullptr || m_viewport.isNull()) return false;
+  if (!eng->expand_ast_selection()) return false;
+  m_viewport->ensure_primary_caret_visible();
+  m_viewport->viewport()->update();
+  emit interactionApplied();
+  return true;
+}
+
+bool EditorController::shrinkSelection() {
+  auto* eng = engine();
+  if (eng == nullptr || m_viewport.isNull()) return false;
+  if (!eng->shrink_ast_selection()) return false;
+  m_viewport->ensure_primary_caret_visible();
+  m_viewport->viewport()->update();
+  emit interactionApplied();
+  return true;
+}
+
 bool EditorController::eventFilter(QObject* watched, QEvent* event) {
   if (m_viewport == nullptr || event == nullptr) return QObject::eventFilter(watched, event);
   QWidget* inner_vp = m_viewport->viewport();
@@ -164,6 +184,17 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
       m_viewport->ensure_primary_caret_visible();
       m_viewport->viewport()->update();
       return true;
+    }
+  }
+
+  if (alt && !ctrl && !shift) {
+    if (key == Qt::Key_Up) {
+      event->accept();
+      return expandSelection();
+    }
+    if (key == Qt::Key_Down) {
+      event->accept();
+      return shrinkSelection();
     }
   }
 

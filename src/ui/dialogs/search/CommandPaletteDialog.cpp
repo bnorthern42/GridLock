@@ -33,6 +33,7 @@
 #include "../../../core/binary/ElfBinaryInspector.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../../core/plugins/loader/PluginManager.hpp"
+#include "../../../services/editor/TreeSitterService.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../views/mpi/ServerRackView.hpp"
@@ -709,8 +710,29 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     }
     SourceCodeView* sv = mainWindow->sourceCodeView();
     const QString activeFile = (sv && !sv->currentFile().isEmpty()) ? sv->currentFile() : mainWindow->activeTargetSourcePath();
+    QSet<QString> seenAstSymbols;
+    if (sv != nullptr) {
+        const auto astSyms = gridlock::services::editor::TreeSitterService::extractSymbols(
+            sv->bufferEngine().piece_table());
+        const QString fileLabel = activeFile.isEmpty() ? QStringLiteral("<buffer>") : QFileInfo(activeFile).fileName();
+        for (const auto& sym : astSyms) {
+            const int ln = static_cast<int>(sym.line) + 1;
+            const QString symName = QString::fromStdString(sym.name);
+            QString kindTag = QStringLiteral("Function");
+            if (sym.kind == gridlock::services::editor::AstSymbolKind::Namespace) kindTag = QStringLiteral("Namespace");
+            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Class) kindTag = QStringLiteral("Class");
+            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Struct) kindTag = QStringLiteral("Struct");
+            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Method) kindTag = QStringLiteral("Method");
+            seenAstSymbols.insert(QStringLiteral("%1:%2").arg(symName).arg(ln));
+            catalog.append(PaletteItem{Category::Symbol, symName, QStringLiteral("%1:%2").arg(fileLabel).arg(ln), kindTag,
+                                       [sv, ln]() { if (sv) { sv->goToLine(ln); sv->setFocus(); } },
+                                       activeFile, ln, false,
+                                       [mainWindow, activeFile, ln]() { if (!activeFile.isEmpty()) openFileInMainWindow(mainWindow, activeFile, ln, true); }});
+        }
+    }
     for (const auto& sym : m_engine.collectSymbols(m_activeWorkspaceRoot, activeFile, sv ? sv->toPlainText() : QString())) {
         const QString abs = sym.absPath; const int ln = sym.lineNumber;
+        if (abs == activeFile && seenAstSymbols.contains(QStringLiteral("%1:%2").arg(sym.name).arg(ln))) continue;
         catalog.append(PaletteItem{Category::Symbol, sym.name, QStringLiteral("%1:%2").arg(sym.relPath).arg(ln), sym.kind,
                                    [mainWindow, abs, ln]() { openFileInMainWindow(mainWindow, abs, ln, false); }, abs, ln, false, [mainWindow, abs, ln]() { openFileInMainWindow(mainWindow, abs, ln, true); }});
     }
