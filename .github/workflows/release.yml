@@ -130,9 +130,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/ccache
-          key: ccache-${{ runner.os }}-${{ runner.arch }}-trixie-release-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-trixie-release-${{ hashFiles('meson.build', 'meson_options.txt', 'plugins/gridlock_lua/meson.build', 'plugins/examples/meson.build') }}-${{ github.sha }}
           restore-keys: |
-            ccache-${{ runner.os }}-${{ runner.arch }}-trixie-release-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
+            ccache-${{ runner.os }}-${{ runner.arch }}-trixie-release-${{ hashFiles('meson.build', 'meson_options.txt', 'plugins/gridlock_lua/meson.build', 'plugins/examples/meson.build') }}-
             ccache-${{ runner.os }}-${{ runner.arch }}-trixie-release-
 
       - name: Build and install Qt-Advanced-Stylesheets
@@ -164,6 +164,7 @@ jobs:
           ccache -z
           meson compile -C builddir
           ccache -s
+          chmod -R a+rX /tmp/ccache || true
 
       - name: Run headless core/ABI unit test suite
         if: ${{ !inputs.skip_tests }}
