@@ -75,7 +75,6 @@ GridLock/
 | `--headless` | Offscreen (`offscreen` QPA) | Runs GridLock without requiring an X11 or Wayland display server. |
 | `--snapshot <file.png>` | Offscreen (`offscreen` QPA) | Renders the workspace window headlessly and exports a PNG screenshot to `<file.png>`. |
 | `--verify-plugin <path>` | Headless Sandbox (`QCoreApplication`) | Runs `PluginVerifier::verifyBinary(<path>)` in an isolated sandbox (symbol hygiene, ABI v2.0 `0x00020000u` headers, command/visualizer validation, dry-run lifecycle, and leak check), exiting `0` on `[PASS]` or `1` on `[FAIL]`. |
-| `--tutorial-mode` | Interactive | Opens the interactive `TutorialDialog` launcher at startup. |
 | `--test-mode` | Automated Runner | Executes `GridLockAutomationRunner` against the supplied positional target. |
 | `--verbose` | Any | Enables verbose diagnostic logging on stderr and console streams. |
 

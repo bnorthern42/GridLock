@@ -273,7 +273,6 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough) for line-by-line instructions
 | `--session <name>` | Restores `.gridlock/sessions/<name>.toml` on startup. |
 | `--export-mi-trace <file>` | Captures and exports a sanitized GDB/MI3 session transcript to `<file>`. |
 | `--verify-plugin <path>` | Runs headless `PluginVerifier::verifyBinary(<path>)` in an isolated sandbox and exits `0` on `[PASS]` or `1` on `[FAIL]`. |
-| `--tutorial-mode` | Opens the modal `Interactive Tutorials` launcher (`TutorialDialog`) before mapping `MainWindow`. |
 | `--test-mode [file]` | Runs `GridLockAutomationRunner`. If `[file]` is supplied, compiles it with `mpicc`/`mpic++ -g -O0` to `/tmp/<name>_test_demo` and starts a 2-rank session. |
 | `--verbose` | Enables `[DEBUG]` and `[INFO]` diagnostic messages on `stderr`. |
 | `--headless` | Runs under `QT_QPA_PLATFORM=offscreen` without showing the splash screen or raising a desktop window. |

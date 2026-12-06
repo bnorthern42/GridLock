@@ -499,7 +499,7 @@ void performCoordinatorSyscallAndSignalProbe(int rank) {
 
 ## Complete 14-Tutorial Catalog (`tutorial/`)
 
-All 14 bundled tutorial sources under `tutorial/` are pre-registered in the toolbar **`TARGET:`** dropdown (and available in `./builddir/gridlock --tutorial-mode`). Clicking **`⚙ Build`** (`Ctrl+B`) or **`▶ Run Target`** compiles any selected tutorial automatically with `-g -O0` (and `-fopenmp` for OpenMP targets).
+All 14 bundled tutorial sources under `tutorial/` are pre-registered in the toolbar **`TARGET:`** dropdown. Clicking **`⚙ Build`** (`Ctrl+B`) or **`▶ Run Target`** compiles any selected tutorial automatically with `-g -O0` (and `-fopenmp` for OpenMP targets).
 
 | Toolbar Target | Source File | Manual Compile Command | Recommended `-np` & Focus |
 | :--- | :--- | :--- | :--- |

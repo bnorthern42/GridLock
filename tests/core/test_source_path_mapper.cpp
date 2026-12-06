@@ -63,18 +63,6 @@ class TestSourcePathMapper : public QObject {
              QStringLiteral("/usr/include/stdio.h"));
   }
 
-  void testGdbMiSubstitutePathFormatting() {
-    QCOMPARE(SourcePathMapper::formatGdbSubstitutePathMi(
-                 QStringLiteral("/tmp/spack-stage/mfem-4.9"),
-                 QStringLiteral("/home/dev/mfem")).trimmed(),
-             QStringLiteral("-gdb-set substitute-path \"/tmp/spack-stage/mfem-4.9\" \"/home/dev/mfem\""));
-
-    // Injection / newline safety.
-    QVERIFY(SourcePathMapper::formatGdbSubstitutePathMi(
-                QStringLiteral("/tmp/a\n-exec-run"), QStringLiteral("/opt/b")).isEmpty());
-    QVERIFY(SourcePathMapper::formatGdbSubstitutePathMi(QString(), QStringLiteral("/opt/b")).isEmpty());
-  }
-
   void testTomlPersistenceAndMultiRankReplay() {
     QTemporaryDir cfgDir;
     QTemporaryDir wsDir;

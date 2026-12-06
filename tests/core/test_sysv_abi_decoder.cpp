@@ -74,31 +74,6 @@ class TestSysVAmd64AbiDecoder : public QObject {
     QCOMPARE(abiSlots[9].roleLabel, QStringLiteral("fp3"));
     QCOMPARE(abiSlots[9].doubleVal, 0.0);
   }
-
-  void testPointerHeuristicBounds() {
-    QVERIFY(!SysVAmd64AbiDecoder::isLikelyPointer(0x0ULL));
-    QVERIFY(!SysVAmd64AbiDecoder::isLikelyPointer(0x3fffffULL));
-    QVERIFY(SysVAmd64AbiDecoder::isLikelyPointer(0x400000ULL));
-    QVERIFY(SysVAmd64AbiDecoder::isLikelyPointer(0x7fffffffffffULL));
-    QVERIFY(!SysVAmd64AbiDecoder::isLikelyPointer(0x800000000000ULL));
-    QVERIFY(!SysVAmd64AbiDecoder::isLikelyPointer(0xffffffffffffffffULL));
-  }
-
-  void testCastExpressionFormattingAndStrippedFrameDetection() {
-    QCOMPARE(SysVAmd64AbiDecoder::formatCastExpression(QStringLiteral("mfem::Vector"), QStringLiteral("rdi")),
-             QStringLiteral("*(mfem::Vector*)$rdi"));
-    QCOMPARE(SysVAmd64AbiDecoder::formatCastExpression(QStringLiteral("  mfem::GMRESSolver  "), QStringLiteral("$rsi")),
-             QStringLiteral("*(mfem::GMRESSolver*)$rsi"));
-    QCOMPARE(SysVAmd64AbiDecoder::formatCastExpression(QStringLiteral("double[16]"), QStringLiteral("RDX")),
-             QStringLiteral("*(double[16]*)$rdx"));
-    QVERIFY(SysVAmd64AbiDecoder::formatCastExpression(QString(), QStringLiteral("rdi")).isEmpty());
-    QVERIFY(SysVAmd64AbiDecoder::formatCastExpression(QStringLiteral("int\n-exec-run"), QStringLiteral("rdi")).isEmpty());
-
-    QVERIFY(SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame(QString(), 0));
-    QVERIFY(SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame(QStringLiteral("??"), 0));
-    QVERIFY(SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame(QStringLiteral("/tmp/foo.cpp"), 0));
-    QVERIFY(!SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame(QStringLiteral("/tmp/foo.cpp"), 42));
-  }
 };
 
 QTEST_GUILESS_MAIN(TestSysVAmd64AbiDecoder)

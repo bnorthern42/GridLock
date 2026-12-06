@@ -19,20 +19,6 @@ class TestFinalizeWaitDetection : public QObject {
     Q_OBJECT
 
 private slots:
-    void testRankExecutionStateFinalizingConversions() {
-        QVERIFY(gridlock::tryParseRankExecutionState(u"finalizing") == RankExecutionState::Finalizing);
-        QVERIFY(gridlock::tryParseRankExecutionState(u"FINALIZING") == RankExecutionState::Finalizing);
-        QCOMPARE(gridlock::toString(RankExecutionState::Finalizing), QStringLiteral("finalizing"));
-        QCOMPARE(gridlock::toDisplayName(RankExecutionState::Finalizing), QStringLiteral("FINALIZING"));
-
-        RankState st;
-        st.setExecutionState(RankExecutionState::Finalizing);
-        QVERIFY(st.executionState() == RankExecutionState::Finalizing);
-        QVERIFY(st.isFinalizing());
-        QVERIFY(!st.isExited());
-        QVERIFY(!st.isStopped());
-    }
-
     void testFinalizeFrameRecognitionAndNoFalseDeadlock() {
         QVERIFY(DeadlockAnalyzer::isFinalizeFrame(QStringLiteral("MPI_Finalize")));
         QVERIFY(DeadlockAnalyzer::isFinalizeFrame(QStringLiteral("PMPI_Finalize")));

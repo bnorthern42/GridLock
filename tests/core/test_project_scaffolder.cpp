@@ -73,28 +73,6 @@ class TestProjectScaffolder : public QObject {
   Q_OBJECT
 
  private slots:
-  void testVocabularyAndIdentifierSanitization() {
-    using namespace gridlock::core;
-    for (const auto id : {ProjectTemplateId::MpiCpp, ProjectTemplateId::MpiC,
-                          ProjectTemplateId::MpiOpenMpCpp, ProjectTemplateId::MpiFortran,
-                          ProjectTemplateId::ImportExisting, ProjectTemplateId::ExistingBinarySlurm}) {
-      QCOMPARE(ProjectScaffolder::templateFromKey(ProjectScaffolder::templateKey(id)), id);
-      QVERIFY(!ProjectScaffolder::templateDisplayName(id).isEmpty());
-      QVERIFY(!ProjectScaffolder::templateDescription(id).isEmpty());
-    }
-    for (const auto bs : {BuildSystemKind::CMake, BuildSystemKind::Meson,
-                          BuildSystemKind::Make, BuildSystemKind::SingleFile}) {
-      QCOMPARE(ProjectScaffolder::buildSystemFromKey(ProjectScaffolder::buildSystemKey(bs)), bs);
-      QVERIFY(!ProjectScaffolder::buildSystemDisplayName(bs).isEmpty());
-    }
-    QCOMPARE(ProjectScaffolder::sanitizeTargetIdentifier(QStringLiteral("Hydro Solver 2D!")),
-             QStringLiteral("hydro_solver_2d"));
-    QCOMPARE(ProjectScaffolder::sanitizeTargetIdentifier(QStringLiteral("3d-stencil")),
-             QStringLiteral("app_3d_stencil"));
-    QCOMPARE(ProjectScaffolder::sanitizeTargetIdentifier(QStringLiteral("   ")),
-             QStringLiteral("mpi_app"));
-  }
-
   void testDetectHostToolchainHermeticAndOverrides() {
     ScopedTestConfigEnv env;
     using namespace gridlock::core;

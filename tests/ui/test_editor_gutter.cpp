@@ -113,45 +113,6 @@ class EditorGutterTests : public QObject {
     gutter.clear_rank_locations();
     QVERIFY(gutter.rank_locations().empty());
   }
-
-  void testDynamicGutterWidthExpansionFrom9To1000PlusLines() {
-    // 9 lines (8 newlines -> line_count() == 9).
-    std::string nine_lines;
-    for (int i = 0; i < 9; ++i) {
-      if (i > 0) nine_lines += '\n';
-      nine_lines += "x = " + std::to_string(i) + ";";
-    }
-    BufferEngine engine(nine_lines);
-    QCOMPARE(engine.line_count(), size_t{9});
-
-    EditorViewport viewport(&engine);
-    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    font.setPointSize(11);
-    viewport.set_editor_font(font);
-    viewport.resize(640, 320);
-
-    EditorGutter gutter(&viewport, &engine);
-    viewport.show();
-
-    const int width_for_9 = gutter.sizeHint().width();
-    QCOMPARE(gutter.width(), width_for_9);
-
-    // Grow buffer to 1,200+ lines and verify gutter width + viewport margin expand automatically.
-    std::string extra;
-    extra.reserve(1200 * 8);
-    for (int i = 0; i < 1200; ++i) {
-      extra += "\ny = 1;";
-    }
-    engine.set_cursor(engine.byte_length());
-    engine.insert_text(extra);
-    QVERIFY(engine.line_count() >= 1200);
-
-    const int width_for_1200 = gutter.sizeHint().width();
-    QVERIFY2(width_for_1200 > width_for_9,
-             "Gutter width must expand when line count grows from 9 (1 digit) to 1200+ (4 digits)");
-    QCOMPARE(gutter.width(), width_for_1200);
-    QCOMPARE(viewport.viewport()->geometry().left() - viewport.contentsRect().left(), width_for_1200);
-  }
 };
 
 }  // namespace

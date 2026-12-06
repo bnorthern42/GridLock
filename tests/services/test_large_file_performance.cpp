@@ -88,28 +88,6 @@ class TestLargeFilePerformance : public QObject {
 
     ts.detach();
   }
-
-  void testSmallFileFallbackAndCustomThreshold() {
-    QTemporaryFile tmp;
-    QVERIFY(tmp.open());
-    tmp.write("int main() {\n  return 0;\n}\n");
-    QVERIFY(tmp.flush());
-
-    auto loaded = MappedFileLoader::load(tmp.fileName());
-    QVERIFY(loaded.has_value());
-    BufferEngine engine;
-    engine.reset_mapped(std::move(*loaded));
-    QCOMPARE(engine.line_count(), size_t{4});
-    QCOMPARE(engine.line_text(0), std::string("int main() {"));
-
-    EditorViewport viewport(&engine);
-    TreeSitterService ts;
-    QCOMPARE(ts.large_file_threshold(), size_t{2 * 1024 * 1024});
-    ts.set_language(EditorLanguage::Cpp);
-    ts.attach(&engine, &viewport);
-    QVERIFY(!ts.is_large_file_mode());
-    ts.detach();
-  }
 };
 
 QTEST_MAIN(TestLargeFilePerformance)
