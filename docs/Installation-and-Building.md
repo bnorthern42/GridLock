@@ -205,7 +205,6 @@ Launch GridLock directly from the build directory:
   # Populate AppDir/ and run the ldd / plugin verification gate without mksquashfs:
   bash scripts/build_appimage.sh --appdir-only
   ```
-* **Build Ext4 Toolpak Image (`scripts/build_toolpak.sh`)**: Creates a 512 MB ext4 loop image `GridLock.toolpak` populated via `DESTDIR` install from `builddir/`.
 * **Build Debian `.deb` Package (`scripts/build_deb.sh`)**: Stages `meson install` into a `DEBIAN/` control tree, resolves shared-library dependencies via `dpkg-shlibdeps`, builds `dist/gridlock_<version>_<arch>.deb`, and emits a `.sha256` checksum:
   ```bash
   meson setup builddir --prefix=/usr --buildtype=release -Dlua=auto -Dplugin_playground=false
@@ -245,16 +244,13 @@ ctest --test-dir build-cmake -R test_editor_core --output-on-failure
 
 Optional CMake cache toggles mirror `meson_options.txt`: `-DGRIDLOCK_BUILD_TESTS=ON|OFF`, `-DGRIDLOCK_ENABLE_LUA=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_QTERMWIDGET=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_CAPSTONE=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_ELFUTILS=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_TREESITTER=AUTO|ON|OFF`, and `-DGRIDLOCK_PLUGIN_PLAYGROUND=ON|OFF`.
 
-### 5. Building & Testing with Bazel (Local / Targeted Workflow)
+### 5. Building & Testing with Bazel
 
 > [!NOTE]
-> **Meson (`meson.build`) remains the canonical build and release system.** Root `MODULE.bazel`, `BUILD.bazel`, and `.bazelrc` provide an equivalent Bzlmod target graph for explicit local builds and fast targeted `bazel test` iterations.
+> **Meson (`meson.build`) remains the canonical build and release system.** Root `MODULE.bazel`, `BUILD.bazel`, and `.bazelrc` provide a complete Bzlmod target graph for building the main `gridlock` application, shared plugins, and libraries alongside running the test suite.
 
 ```bash
-# Run the Qt-free C++23 editor core tests directly
-bazel test //:test_editor_core
-
-# Build the main executable (supply system Qt6/ACSS include & lib flags if not in default compiler search paths)
+# Build the main gridlock executable (supply system Qt6/ACSS include & lib flags if not in default compiler search paths)
 bazel build //:gridlock \
   --copt=-I/usr/include/qt6 \
   --copt=-I/usr/include/qt6/QtCore \
@@ -267,8 +263,12 @@ bazel build //:gridlock \
   --copt=-Iexternal/Qt-Advanced-Stylesheets/src \
   --linkopt=-Lexternal/Qt-Advanced-Stylesheets/build/lib
 
-# Run all configured Bazel test targets
+# Build all libraries, plugins, executables, and test targets
+bazel build //...
+
+# Run all configured Bazel test targets (or a single suite such as //:test_editor_core)
 bazel test //...
+bazel test //:test_editor_core
 ```
 
 ---
