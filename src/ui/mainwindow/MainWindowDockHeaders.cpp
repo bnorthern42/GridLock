@@ -5,9 +5,11 @@
 
 #include "MainWindow.hpp"
 #include "../docks/BreakpointsDockWidget.hpp"
+#include "../docks/ExecutionControlDock.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../EditorTabManager.hpp"
 #include "../../core/managers/BreakpointManager.hpp"
+#include "../../core/managers/ConfigManager.hpp"
 
 #include <algorithm>
 
@@ -388,6 +390,7 @@ void MainWindow::setupBreakpointsDock() {
   });
 
   refreshBreakpointsDock();
+  setupExecutionControlDock();
 }
 
 void MainWindow::refreshBreakpointsDock() {
@@ -403,6 +406,51 @@ void MainWindow::refreshBreakpointsDock() {
     }
   }
   m_breakpointsDockWidget->setLineBreakpoints(lineConfigs);
+}
+
+void MainWindow::setupExecutionControlDock() {
+  if (m_executionControlDock) return;
+  m_executionControlDock = new ExecutionControlDock(
+      &gridlock::core::execution::EventPointRegistry::instance(), nullptr, this);
+  m_executionControlDock->installEventFilter(this);
+  setupDockTitleBar(m_executionControlDock, QStringLiteral("EXECUTION CONTROL CENTER"));
+  m_dockHomeSlots[m_executionControlDock] = {nullptr, -1, Qt::RightDockWidgetArea};
+
+  addDockWidget(Qt::RightDockWidgetArea, m_executionControlDock);
+  if (auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"))) {
+    tabifyDockWidget(bpDock, m_executionControlDock);
+  } else if (auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
+    tabifyDockWidget(cstackDock, m_executionControlDock);
+  }
+  m_executionControlDock->hide();
+
+  connect(m_executionControlDock, &ExecutionControlDock::navigateToSourceRequested, this,
+          [this](const QString& file, int line) {
+            if (m_editorTabManager) m_editorTabManager->navigateToLocation(file, line, 0);
+          });
+  connect(m_executionControlDock, &ExecutionControlDock::openSignalsDialogRequested,
+          this, &MainWindow::openSignalsAndCatchpoints);
+  connect(m_executionControlDock, &ExecutionControlDock::openCheckpointsDialogRequested,
+          this, &MainWindow::openProcessCheckpoints);
+  connect(m_executionControlDock, &ExecutionControlDock::executionScopePolicyChanged, this,
+          [this](bool allRanks) { setExecutionScopeAllRanks(allRanks); });
+}
+
+void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOneBased) {
+  setupExecutionControlDock();
+  if (!m_executionControlDock) return;
+  const QString eng = gridlock::core::ConfigManager::instance().debuggerEngine().toLower();
+  const auto backend = eng.contains(QStringLiteral("lldb"))
+                           ? gridlock::core::execution::DebuggerBackendKind::LldbDap
+                           : gridlock::core::execution::DebuggerBackendKind::GdbMi3;
+  m_executionControlDock->setBackendAndRankSummary(
+      backend, static_cast<int>(m_latestStates.size()));
+  m_executionControlDock->refreshFromRegistry();
+  m_executionControlDock->show();
+  m_executionControlDock->raise();
+  if (!filePath.trimmed().isEmpty() && lineOneBased > 0) {
+    (void)m_executionControlDock->focusSourceLocation(filePath, lineOneBased);
+  }
 }
 
 }  // namespace gridlock::ui

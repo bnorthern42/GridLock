@@ -213,25 +213,6 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     return menu;
 }
 
-QMenu* SourceCodeView::createBreakpointContextMenuAtLine(int lineOneBased, QWidget* menuParent) {
-    auto* gMenu = new QMenu(menuParent ? menuParent : this);
-    if (lineOneBased <= 0) return gMenu;
-    if (hasBreakpoint(lineOneBased)) {
-        const bool en = isBreakpointEnabledForLine(lineOneBased);
-        gMenu->addAction(en ? QStringLiteral("Disable Breakpoint") : QStringLiteral("Enable Breakpoint"),
-                         this, [this, lineOneBased, en]() { setBreakpointEnabled(lineOneBased, !en); });
-    }
-    gMenu->addAction(tr("Insert Temporary Breakpoint (tbreak)"),
-                     this, [this, lineOneBased]() { setTemporaryBreakpoint(lineOneBased, -1); });
-    if (hasBreakpoint(lineOneBased)) {
-        gMenu->addAction(tr("Remove Breakpoint"), this, [this, lineOneBased]() { toggleBreakpoint(lineOneBased); });
-    }
-    if (m_breakpointPluginMenuHook) {
-        m_breakpointPluginMenuHook(gMenu, m_currentFilePath, lineOneBased, hasBreakpoint(lineOneBased) ? lineOneBased : -1);
-    }
-    return gMenu;
-}
-
 bool SourceCodeView::triggerContextActionAtLine(int lineOneBased, const QString& actionSubstring) {
     if (lineOneBased <= 0 || lineOneBased > blockCount()) return false;
     if (m_engine.selections().primary().is_caret()) setCursorPosition(lineOneBased, 0);
@@ -258,44 +239,6 @@ void SourceCodeView::contextMenuEvent(QContextMenuEvent* event) {
     }
     if (QMenu* menu = createEditorContextMenuAt(editorPos)) { menu->exec(event->globalPos()); delete menu; }
     else event->accept();
-}
-
-void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet, bool accepted,
-                                                   bool enabledChecked, const QString& condition,
-                                                   const QString& suspendScope) {
-    handleBreakpointPopoverResult(lineOneBased, wasPreviouslySet, accepted, enabledChecked, condition, suspendScope, !enabledChecked);
-}
-
-void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet, bool accepted,
-                                                   bool enabledChecked, const QString& condition,
-                                                   const QString& suspendScope, bool removeRequested) {
-    if (lineOneBased <= 0) return;
-    if ((!accepted && !wasPreviouslySet) || (accepted && removeRequested)) {
-        if (hasBreakpoint(lineOneBased)) {
-            const int prevRank = breakpointRankFilterForLine(lineOneBased);
-            (void)eraseAnchoredBreakpoint(lineOneBased);
-            highlightCurrentLine();
-            if (m_lineNumberArea) m_lineNumberArea->update();
-            emit rankBreakpointChanged(m_currentFilePath, lineOneBased, false, prevRank, QString());
-            emit breakpointToggled(m_currentFilePath, lineOneBased, false, QString());
-        }
-        return;
-    }
-    if (!accepted) return;
-    const QString cleanScope = suspendScope.trimmed();
-    int resolvedRank = breakpointRankFilterForLine(lineOneBased);
-    if (cleanScope.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0) resolvedRank = -1;
-    else if (cleanScope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) resolvedRank = std::max(0, m_activeFocusRank);
-    else if (cleanScope.startsWith(QStringLiteral("Rank "), Qt::CaseInsensitive)) {
-        bool ok = false;
-        const int parsed = cleanScope.mid(5).trimmed().toInt(&ok);
-        resolvedRank = ok ? std::max(0, parsed) : std::max(0, m_activeFocusRank);
-    }
-    setRankBreakpoint(lineOneBased, resolvedRank, condition.trimmed());
-    if (cleanScope.compare(QStringLiteral("None"), Qt::CaseInsensitive) == 0) {
-        if (AnchoredBreakpoint* bp = findBreakpointMutable(lineOneBased)) bp->suspendScope = QStringLiteral("None");
-    }
-    setBreakpointEnabled(lineOneBased, enabledChecked);
 }
 
 void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
@@ -331,6 +274,7 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
             setBreakpointOptions(lineNum, dlg.getCondition(), dlg.ignoreCount(), dlg.logMessage());
             if (dlg.isTemporary() && !curMeta.temporary) setTemporaryBreakpoint(lineNum, breakpointRankFilterForLine(lineNum), dlg.getCondition());
             setBreakpointCommands(lineNum, dlg.commands());
+            if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineNum);
         }
     } else if (m_executionLine > 0 && lineNum == m_executionLine) {
         m_pcDragCandidate = true; m_draggingExecutionPc = false; m_pcDragPressPos = event->pos(); m_dragTargetLine = m_executionLine;

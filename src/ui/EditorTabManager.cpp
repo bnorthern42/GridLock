@@ -208,6 +208,7 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
             [syncSiblingBreakpoints](const QString& f, int, const QString&, int) { syncSiblingBreakpoints(f); });
     connect(view, &SourceCodeView::breakpointCommandsChanged, this,
             [syncSiblingBreakpoints](const QString& f, int, const QStringList&) { syncSiblingBreakpoints(f); });
+    connect(view, &SourceCodeView::openExecutionControlRequested, this, &EditorTabManager::openExecutionControlRequested);
     connect(view, &SourceCodeView::hoverVariableRequested, this, &EditorTabManager::hoverVariableRequested);
     connect(view, &SourceCodeView::hideHoverTooltip, this, &EditorTabManager::hideHoverTooltip);
     connect(view, &SourceCodeView::pinVariableRequested, this, &EditorTabManager::pinVariableRequested);

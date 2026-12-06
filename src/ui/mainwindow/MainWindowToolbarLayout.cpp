@@ -483,6 +483,11 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
     goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
 
+    QAction* execCenterAct = viewMenu->addAction(
+        tr("Execution Control Center"), this, [this]() { openExecutionControlCenter(); });
+    execCenterAct->setObjectName(QStringLiteral("actionExecutionControlCenter"));
+    execCenterAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
+
     QAction* lensAct = viewMenu->addAction(tr("Inline Rank Value Lenses"));
     lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
     lensAct->setCheckable(true);

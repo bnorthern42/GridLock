@@ -54,6 +54,7 @@ namespace gridlock::ui {
 class BreakpointsDockWidget;
 class BuildDiagnosticsDockWidget;
 class CollectiveAlignmentWidget;
+class ExecutionControlDock;
 class FindInFilesDockWidget;
 class PluginReportDockWidget;
 
@@ -114,6 +115,8 @@ public:
     const CallStackDockWidget* callStackDockWidget() const noexcept { return m_callStackDockWidget; }
     BreakpointsDockWidget* breakpointsDockWidget() noexcept { return m_breakpointsDockWidget; }
     const BreakpointsDockWidget* breakpointsDockWidget() const noexcept { return m_breakpointsDockWidget; }
+    ExecutionControlDock* executionControlDock() noexcept { return m_executionControlDock; }
+    const ExecutionControlDock* executionControlDock() const noexcept { return m_executionControlDock; }
     MpiDiagnosticsWidget* mpiDiagnosticsWidget() noexcept { return m_mpiDiagnosticsWidget; }
     const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept { return m_mpiDiagnosticsWidget; }
     OpenMpInspectorWidget* openMpInspectorWidget() noexcept { return m_openMpInspectorWidget; }
@@ -525,6 +528,8 @@ public slots:
     void openSignalsAndCatchpoints();
     /** @brief Opens or raises the Copy-on-Write Process Checkpoints dialog (Ctrl+Alt+K). */
     void openProcessCheckpoints();
+    /** @brief Opens or raises the Execution Control Center dock (`Ctrl+Shift+B`), optionally focusing `(file, line)`. */
+    void openExecutionControlCenter(const QString& filePath = QString(), int lineOneBased = -1);
     /** @brief Forwards debug session start metadata to all enabled native plugins. */
     void notifySessionStart(int numRanks, const QString& targetPath = QString());
     /** @brief Forwards MPI rank stop metadata to all enabled native plugins. */
@@ -561,6 +566,7 @@ private:
     void setupCallStackDock();
     void setupBreakpointsDock();
     void refreshBreakpointsDock();
+    void setupExecutionControlDock();
     void ensureTwoZoneRightDocks(bool forceSplit = false);
     void ensureDockTabBarContextMenus();
     void setupStatusBar();
@@ -605,6 +611,7 @@ private:
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;
     CallStackDockWidget* m_callStackDockWidget = nullptr; BreakpointsDockWidget* m_breakpointsDockWidget = nullptr;
+    ExecutionControlDock* m_executionControlDock = nullptr;
     MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
     QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;

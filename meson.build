@@ -500,7 +500,7 @@ ui_src_files = [
   'src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp',
   'src/ui/widgets/mpi/MpiMessageQueueWidget.cpp',
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp',
@@ -537,7 +537,7 @@ ui_moc_headers = [
   'src/ui/widgets/ExpressionEvaluatorWidget.hpp', 'src/ui/widgets/explorer/InlineFindBar.hpp',
   'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
@@ -1154,6 +1154,17 @@ test_view_modes = executable('test_view_modes',
   build_by_default : false,
 )
 test('test_view_modes', test_view_modes, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_execution_control_dock = executable('test_execution_control_dock',
+  ['tests/ui/test_execution_control_dock.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_execution_control_dock.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_execution_control_dock', test_execution_control_dock, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_source_code_view_cutover = executable('test_source_code_view_cutover',
   ['tests/ui/test_source_code_view_cutover.cpp'],

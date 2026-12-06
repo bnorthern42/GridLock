@@ -65,6 +65,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Ctrl+Alt+P` | **Attach to Process / Remote Target** (`AttachProcessDialog`) | `File -> Attach to Process...` | `/proc` MPI job grouping (`OMPI`/`PMI`/`SLURM`), `ptrace_scope` banner, `gdbserver`/`qemu-user` port ranges |
 | `Ctrl+Alt+C` | **Programmer's Calculator** (`ProgrammerCalculatorDialog`) | `Tools -> Programmer's Calculator...` | Synchronized `HEX`/`DEC`/`OCT`/`BIN`, IEEE-754 `float`/`double`, `8/16/32/64-bit` width, `BSWAP`, 64-bit bit-toggle grid, radix keypad |
 | `Ctrl+Alt+G` | **Array & Field Plotter** (`ArrayPlotDialog`) | `Tools -> Array & Field Plotter...` | Multi-rank 1D overlays, `start:end:stride` slicing, `Log10` scale, `Complex64/128`, 2D heatmaps, virtualized 2D/3D C/Fortran tensor tables, CSV/PNG/`gnuplot` |
+| `Ctrl+Shift+B` | **Execution Control Center** (`ExecutionControlDock`) | `View -> Execution Control Center` | Unified Event Points table, live filter, 5-tab property editor (`General`, `Conditions`, `Scope`, `Actions`, `Dependencies`), Signal Disposition, Checkpoints, Hit History, and Presets |
 | `Ctrl+Alt+S` | **Signals & Catchpoints** (`SignalCatchpointDialog`) | `Debug -> Signals & Catchpoints...` | Per-signal `Stop`/`Print`/`Pass` matrix (`handle <SIG>`), C++ `throw`/`rethrow`/`catch` regex, Linux syscalls (`mmap`, `openat`, `clone3`, `ioctl`), `dlopen`/`dlclose` |
 | `Ctrl+Alt+K` | **Process Checkpoints** (`CheckpointDialog`) | `Debug -> Process Checkpoints...` | Copy-on-write GDB `checkpoint`/`restart`/`delete checkpoint` with `/proc/[pid]/fd` & `/proc/[pid]/maps` IPC/RDMA/GPU safety scan (`Ctrl+Shift+K` inside dialog creates snapshot) |
 | Menu / Right-Click | **Pointer & Struct Graph Visualizer** (`PointerGraphDialog`) | `Tools -> Pointer & Struct Graph Visualizer...` | Sugiyama DAG layout, pinned roots, `"old -> new"` mutation diffs, `Shift+Click` card width toggle, full-value hover tooltips, double-click `Deref`, corner minimap, `2x` PNG/SVG export |
@@ -101,6 +102,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Debug -> Add Function Breakpoint...` | Install symbolic or `<PENDING>` shared-library function breakpoint (`-break-insert -f <symbol>`) | Also via `Breakpoints` dock **`Add Function Breakpoint`** |
 | `Debug -> Break on Function Regex (rbreak)...` | Match functions by regex via `rbreak <pattern>` | Also via Search Everywhere `> rbreak` |
 | **`GDB Commands on Hit`** (popover) | Attach multi-line `commands ... end` script via `-break-commands <id>` | Cleared when left empty |
+| **`Execution Control Center...`** (popover) | Open and raise `ExecutionControlDock` (`Ctrl+Shift+B`) pre-focused on the selected breakpoint | Commits staged quick popover edits first |
 
 ---
 

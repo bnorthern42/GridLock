@@ -289,6 +289,7 @@ public:
     QMenu* createEditorContextMenuAt(const QPoint& editorPos);
     QMenu* createBreakpointContextMenuAtLine(int lineOneBased, QWidget* menuParent = nullptr);
     bool triggerContextActionAtLine(int lineOneBased, const QString& actionSubstring);
+    void openExecutionControlForLine(int lineOneBased);
 
     // --- Plugin Hooks, Annotations & Host Bridge ---
     using PluginLineAnnotation = SourcePluginLineAnnotation;
@@ -333,6 +334,7 @@ signals:
                                const QString& condition = QString());
     void breakpointOptionsChanged(const QString& file, int line, int ignoreCount, const QString& logMessage);
     void breakpointEnabledToggled(const QString& file, int line, bool enabled);
+    void openExecutionControlRequested(const QString& file, int line);
     void temporaryBreakpointInserted(const QString& file, int line, const QString& condition, int rankFilter);
     void breakpointCommandsChanged(const QString& file, int line, const QStringList& commands);
     void hoverVariableRequested(const QString& varName, const QPoint& globalPos);

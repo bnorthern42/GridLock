@@ -159,6 +159,8 @@ void MainWindow::setupDocks() {
               dapCoord->toggleBreakpoint(absoluteFilePath, line);
             }
           });
+  connect(m_editorTabManager, &EditorTabManager::openExecutionControlRequested, this,
+          [this](const QString& f, int ln) { openExecutionControlCenter(f, ln); });
   connect(m_editorTabManager, &EditorTabManager::hoverVariableRequested, this,
           [this](const QString& varName, const QPoint& globalPos) {
             if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
