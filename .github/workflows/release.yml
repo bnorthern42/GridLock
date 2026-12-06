@@ -1,13 +1,15 @@
-name: Build, Test, and Release AppImage
+name: Build, Test, and Release GridLock
 
 on:
   push:
     tags:
-      - 'v*.*.*'
       - 'v*'
-  release:
-    types: [published]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional override version (e.g. 0.14.0)'
+        required: false
+        default: ''
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -18,11 +20,8 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build, Test & Package GridLock AppImage
+    name: Build, Test & Package GridLock (.deb + AppImage)
     runs-on: ubuntu-24.04
-
-    container:
-      image: debian:trixie
 
     env:
       DEBIAN_FRONTEND: noninteractive
@@ -38,10 +37,16 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
 
     steps:
-      - name: Install system dependencies
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install build, test, and packaging dependencies
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
             build-essential \
             g++ \
             ccache \
@@ -64,6 +69,10 @@ jobs:
             libqt6sql6-sqlite \
             libqt6svg6-dev \
             libsqlite3-dev \
+            libluajit-5.1-dev \
+            libelf-dev \
+            libdw-dev \
+            libtomlplusplus-dev \
             openmpi-bin \
             libopenmpi-dev \
             gdb \
@@ -72,6 +81,8 @@ jobs:
             binutils \
             elfutils \
             file \
+            dpkg-dev \
+            lintian \
             xvfb \
             xauth \
             libgl1-mesa-dev \
@@ -97,39 +108,38 @@ jobs:
             curl \
             imagemagick \
             appstream
-          apt-get install -y libfuse2t64 || apt-get install -y libfuse2 || true
-          update-ca-certificates
-          ldconfig
-
-      - name: Install or Build qtermwidget6 (Debian trixie / Ubuntu fallback)
-        run: |
-          apt-get install -y libqtermwidget6-dev || true
-          if ! pkg-config --exists qtermwidget6; then
-            git clone --depth 1 --branch 2.0.0 https://github.com/lxqt/lxqt-build-tools.git /tmp/lxqt-build-tools
-            cmake -S /tmp/lxqt-build-tools -B /tmp/lxqt-build-tools/build -GNinja -DCMAKE_INSTALL_PREFIX=/usr
-            ninja -C /tmp/lxqt-build-tools/build install
-            git clone --depth 1 --branch 2.0.1 https://github.com/lxqt/qtermwidget.git /tmp/qtermwidget
-            cmake -S /tmp/qtermwidget -B /tmp/qtermwidget/build -GNinja -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib
-            ninja -C /tmp/qtermwidget/build install
-            ldconfig
-          fi
-
-      - name: Checkout repository and submodules
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          fetch-depth: 0
+          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
+          sudo update-ca-certificates
+          sudo ldconfig
 
       - name: Restore ccache
         uses: actions/cache@v4
         with:
           path: /tmp/ccache
-          key: ccache-${{ runner.os }}-${{ runner.arch }}-appimage-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-release-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
           restore-keys: |
-            ccache-${{ runner.os }}-${{ runner.arch }}-appimage-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
-            ccache-${{ runner.os }}-${{ runner.arch }}-appimage-
+            ccache-${{ runner.os }}-${{ runner.arch }}-release-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
+            ccache-${{ runner.os }}-${{ runner.arch }}-release-
 
-      - name: Compile Qt-Advanced-Stylesheets
+      - name: Install or build qtermwidget6
+        run: |
+          mkdir -p "${CCACHE_DIR}"
+          sudo apt-get install -y libqtermwidget6-dev || true
+          if ! pkg-config --exists qtermwidget6; then
+            git clone --depth 1 --branch 2.0.0 https://github.com/lxqt/lxqt-build-tools.git /tmp/lxqt-build-tools
+            cmake -S /tmp/lxqt-build-tools -B /tmp/lxqt-build-tools/build -GNinja -DCMAKE_INSTALL_PREFIX=/usr
+            sudo ninja -C /tmp/lxqt-build-tools/build install
+            git clone --depth 1 --branch 2.0.1 https://github.com/lxqt/qtermwidget.git /tmp/qtermwidget
+            cmake -S /tmp/qtermwidget -B /tmp/qtermwidget/build -GNinja \
+              -DCMAKE_INSTALL_PREFIX=/usr \
+              -DCMAKE_INSTALL_LIBDIR=lib \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            sudo ninja -C /tmp/qtermwidget/build install
+            sudo ldconfig
+          fi
+
+      - name: Build and install Qt-Advanced-Stylesheets
         run: |
           mkdir -p "${CCACHE_DIR}"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -139,29 +149,50 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DACSS_BUILD_EXAMPLES=OFF
           ninja -C external/Qt-Advanced-Stylesheets/build
-          ninja -C external/Qt-Advanced-Stylesheets/build install
-          ldconfig
+          sudo ninja -C external/Qt-Advanced-Stylesheets/build install
+          sudo ldconfig
 
-      - name: Configure and Run Full Test Harness (Headless)
+      - name: Configure and compile GridLock
         run: |
           mkdir -p "${CCACHE_DIR}"
           meson setup builddir \
             --prefix=/usr \
             --buildtype=release \
+            -Dlua=auto \
             -Db_coverage=false \
             -Dc_link_args=-fuse-ld=mold \
             -Dcpp_link_args=-fuse-ld=mold
           ccache -z
-          ninja -C builddir gridlock
-          bash scripts/build_appimage.sh --appdir-only
-          QT_QPA_PLATFORM=offscreen OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 meson test -C builddir --print-errorlogs $(meson test -C builddir --list | grep -v ui_tests)
+          meson compile -C builddir
           ccache -s
 
-      - name: Build GridLock AppImage
+      - name: Run headless test suite
         run: |
-          ninja -C builddir gridlock
+          QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+
+      - name: Build and verify Debian .deb package
+        run: |
+          VER_ARGS=()
+          if [ -n "${{ inputs.version }}" ]; then
+            VER_ARGS=(--version "${{ inputs.version }}")
+          elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER_ARGS=(--version "${GITHUB_REF_NAME}")
+          fi
+          ./scripts/build_deb.sh --build-dir builddir --out-dir dist "${VER_ARGS[@]}"
+          DEB_FILE="$(ls dist/gridlock_*.deb | head -n 1)"
+          dpkg-deb --info "${DEB_FILE}"
+          dpkg-deb --contents "${DEB_FILE}"
+          dpkg-deb --contents "${DEB_FILE}" | grep -q "libgridlock_pmpi.so"
+          lintian --no-tag-display-limit "${DEB_FILE}" || true
+          sudo apt-get install -y "./${DEB_FILE}"
+          gridlock --version
+          sudo apt-get remove -y gridlock
+
+      - name: Build and smoke-test AppImage
+        run: |
           bash scripts/build_appimage.sh
           for app in GridLock-*-x86_64.AppImage; do
             if [ -f "$app" ]; then
@@ -170,29 +201,25 @@ jobs:
               sha256sum "$app" > "${app}.sha256"
             fi
           done
-          ls -lah GridLock-*-x86_64.AppImage GridLock-*-x86_64.AppImage.sha256
+          ls -lah dist/*.deb dist/*.deb.sha256 GridLock-*-x86_64.AppImage GridLock-*-x86_64.AppImage.sha256
 
-      - name: Upload AppImage Build Artifacts
-        uses: actions/upload-artifact@v7
+      - name: Upload release build artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: GridLock-AppImages
+          name: gridlock-release-artifacts
           path: |
+            dist/*.deb
+            dist/*.deb.sha256
             GridLock-*-x86_64.AppImage
             GridLock-*-x86_64.AppImage.sha256
 
-      - name: Verify unique AppImage release assets
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release'
-        run: |
-          ls -la GridLock-*-x86_64.AppImage GridLock-*-x86_64.AppImage.sha256
-          COUNT=$(ls -1 GridLock-*-x86_64.AppImage GridLock-*-x86_64.AppImage.sha256 | sort -u | wc -l)
-          echo "Unique AppImage release assets: ${COUNT}"
-          test "${COUNT}" -eq 4
-
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release'
         with:
           files: |
+            dist/*.deb
+            dist/*.deb.sha256
             GridLock-*-x86_64.AppImage
             GridLock-*-x86_64.AppImage.sha256
           overwrite_files: true
