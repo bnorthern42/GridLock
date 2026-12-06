@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../dialogs/debugger/EventPointEditorDialog.hpp"
 #include "../docks/BreakpointsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -434,6 +435,10 @@ void MainWindow::setupExecutionControlDock() {
           this, &MainWindow::openProcessCheckpoints);
   connect(m_executionControlDock, &ExecutionControlDock::executionScopePolicyChanged, this,
           [this](bool allRanks) { setExecutionScopeAllRanks(allRanks); });
+  connect(m_executionControlDock, &ExecutionControlDock::newEventPointRequested, this,
+          [this](gridlock::core::execution::EventPointType preferred) {
+            openCreateEventPointDialog(static_cast<int>(preferred));
+          });
 }
 
 void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOneBased) {
@@ -450,6 +455,23 @@ void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOne
   m_executionControlDock->raise();
   if (!filePath.trimmed().isEmpty() && lineOneBased > 0) {
     (void)m_executionControlDock->focusSourceLocation(filePath, lineOneBased);
+  }
+}
+
+void MainWindow::openCreateEventPointDialog(int initialEventType) {
+  EventPointEditorDialog dlg(&gridlock::core::execution::EventPointRegistry::instance(),
+                             m_coordinator, this);
+  gridlock::core::execution::SessionRuntimeContext ctx;
+  const QString eng = gridlock::core::ConfigManager::instance().debuggerEngine().toLower();
+  ctx.backend = eng.contains(QStringLiteral("lldb"))
+                    ? gridlock::core::execution::DebuggerBackendKind::LldbDap
+                    : gridlock::core::execution::DebuggerBackendKind::GdbMi3;
+  ctx.hasAttachedRankPid = m_coordinator != nullptr && !m_latestStates.empty();
+  ctx.activeRankCount = static_cast<int>(m_latestStates.size());
+  dlg.setRuntimeContext(ctx);
+  dlg.setEventType(static_cast<gridlock::core::execution::EventPointType>(initialEventType));
+  if (dlg.exec() == QDialog::Accepted && m_executionControlDock && dlg.createdEventPointId() > 0) {
+    (void)m_executionControlDock->focusEventPoint(dlg.createdEventPointId());
   }
 }
 

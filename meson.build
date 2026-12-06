@@ -485,6 +485,7 @@ ui_src_files = [
   'src/ui/dialogs/debugger/AttachProcessDialog.cpp', 'src/ui/dialogs/debugger/CheckpointDialog.cpp',
   'src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp', 'src/ui/dialogs/debugger/LspCompletionPopup.cpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.cpp',
+  'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
   'src/ui/dialogs/debugger/XrefInspectorDialog.cpp',
   'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
@@ -526,7 +527,7 @@ ui_moc_headers = [
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
   'src/ui/dialogs/graph/PointerGraphDialog.hpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.hpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp',
   'src/ui/dialogs/memory/StructLayoutDialog.hpp',
-  'src/ui/dialogs/debugger/AttachProcessDialog.hpp', 'src/ui/dialogs/debugger/CheckpointDialog.hpp', 'src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp',
+  'src/ui/dialogs/debugger/AttachProcessDialog.hpp', 'src/ui/dialogs/debugger/CheckpointDialog.hpp', 'src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp', 'src/ui/dialogs/debugger/EventPointEditorDialog.hpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.hpp', 'src/ui/dialogs/debugger/XrefInspectorDialog.hpp',
   'src/ui/dialogs/project/AboutDialog.hpp', 'src/ui/dialogs/project/UiShowcaseDialog.hpp',
   'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
@@ -1165,6 +1166,17 @@ test_execution_control_dock = executable('test_execution_control_dock',
   build_by_default : false,
 )
 test('test_execution_control_dock', test_execution_control_dock, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_event_point_dialog = executable('test_event_point_dialog',
+  ['tests/ui/test_event_point_dialog.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_event_point_dialog.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_event_point_dialog', test_event_point_dialog, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_source_code_view_cutover = executable('test_source_code_view_cutover',
   ['tests/ui/test_source_code_view_cutover.cpp'],

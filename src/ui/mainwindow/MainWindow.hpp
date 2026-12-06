@@ -530,6 +530,8 @@ public slots:
     void openProcessCheckpoints();
     /** @brief Opens or raises the Execution Control Center dock (`Ctrl+Shift+B`), optionally focusing `(file, line)`. */
     void openExecutionControlCenter(const QString& filePath = QString(), int lineOneBased = -1);
+    /** @brief Opens the universal Create Event Point dialog (`EventPointEditorDialog`). */
+    void openCreateEventPointDialog(int initialEventType = 0);
     /** @brief Forwards debug session start metadata to all enabled native plugins. */
     void notifySessionStart(int numRanks, const QString& targetPath = QString());
     /** @brief Forwards MPI rank stop metadata to all enabled native plugins. */
