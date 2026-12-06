@@ -1,21 +1,22 @@
 # User Manual: UI and Debugging Reference
 
-This manual documents every workspace perspective, menu action, customizable toolbar control, dock widget, execution control, breakpoint lifecycle feature, signal/catchpoint manager, copy-on-write checkpoint tool, Plugin Playground, and keyboard shortcut in GridLock (`v0.13.0`). For a compact lookup table, see [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference.md).
+This manual documents every workspace perspective, central view mode, menu action, customizable toolbar control, native editor capability, execution control, breakpoint/tracepoint feature, signal/catchpoint manager, copy-on-write checkpoint tool, and inspection dock in GridLock. For a compact lookup table, see [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) and [View Modes and Central Workspace Layout](View-Modes-and-Layout).
 
 ![GridLock Debug Perspective Overview](screenshots/workspace_overview.png)
 
 ---
 
-## 1. Workspace Perspectives (`Alt+1` .. `Alt+4`) and Search Everywhere (`Double Shift` / `Ctrl+P` / `Ctrl+Shift+P`)
+## 1. Workspace Perspectives (`Alt+1..3`, `Alt+8`), Bottom Console Rail (`Alt+4..7`), and Search Everywhere
 
 Switch perspectives non-destructively from the right side of the main toolbar (`SOURCE | DEBUG | BINARY | MPI`) or via keyboard shortcuts without force-redocking floating panels:
 
-* **`SOURCE` (`Alt+1`)**: Focused source editing layout maximizing `EditorTabManager` / `SourceCodeView` alongside `Project / Symbols` (collapses the disassembly split unless pinned via `Ctrl+Alt+D`).
+* **`SOURCE` (`Alt+1`)**: Full-width source editing layout maximizing `EditorTabManager` / `SourceCodeView` (`100%` width, collapsing `DisassemblyView` completely unless toggled via `Ctrl+Alt+D`).
 * **`DEBUG` (`Alt+2`)**: Side-by-side **Source + Assembly (`DisassemblyView`) split** synchronized to the focused rank's current PC (keeping `#decompilerPageContainer` collapsed unless `showDecompilerWithSource()` is enabled), paired with `Variables`, `CALL STACK`, `SERVER RACK`, `WATCH`, `REGISTERS`, and the active bottom console dock.
-* **`BINARY` (`Alt+3`)**: Binary reverse-engineering layout exposing `AddressNavToolbar` and `DisassemblyView` in 50/50 **`SPLIT (CFG+DECOMP)`** mode (2D basic-block Control Flow Graph paired with the pseudo-C/C++ decompiler).
-* **`MPI` (`Alt+4`)**: Activates the `MPI` group on the bottom tool rail, switches `BottomConsoleTabs` to **`MPI Diagnostics`**, and expands the bottom dock for cluster stall inspection.
+* **`BINARY` (`Alt+3`)**: Full-width binary reverse-engineering layout hiding `EditorTabManager` and exposing `AddressNavToolbar` + `DisassemblyView` in 50/50 **`SPLIT (CFG+DECOMP)`** mode (2D basic-block Control Flow Graph paired with the pseudo-C/C++ decompiler). Inside `DisassemblyView`, switch sub-modes anytime via **`SPLIT`** (`Ctrl+Alt+D`), **`CFG / ASM`** (`Ctrl+Shift+Alt+3`), or **`DECOMPILER`** (`Ctrl+Shift+Alt+4`).
+* **`MPI` (`Alt+8`)**: Cluster triage perspective keeping `EditorTabManager` visible alongside `SERVER RACK` while expanding the bottom console dock directly onto **`MPI Diagnostics`**.
+* **Bottom Console Group Shortcuts (`Alt+4` .. `Alt+7`, `Ctrl+M`)**: Jump straight to a bottom rail group without changing your central workspace perspective: **`Alt+4`** (`Debug` tools: Build, Program Output, Find in Files, GDB Console, Memory View, Evaluator), **`Alt+5`** (`MPI` telemetry: Deadlock Analyzer, Network Log, OpenMP Inspector), **`Alt+6`** (`Terminal`), **`Alt+7`** (`Docs`: Reference Manual & Package Manager), and **`Ctrl+M`** to maximize/restore bottom console height.
 
-Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of the bottom console dock.
+For the complete state-sync matrix, splitter ratio persistence, and automatic sourceless frame transitions, see [View Modes and Central Workspace Layout](View-Modes-and-Layout).
 
 ### Multi-Scope Search Everywhere (`CommandPaletteDialog`)
 
@@ -25,14 +26,12 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 | :---: | :---: |
 | ![Search Everywhere Dark Theme](screenshots/search_everywhere_dark.png) | ![Search Everywhere Scope Filters](screenshots/search_everywhere_filters.png) |
 
-* **`Double Shift`** (or the toolbar magnifying-glass button): Opens **Search Everywhere** in **`All`** scope across workspace files, `clangd`/ELF symbols, live source line grep matches, menu/shortcut actions, themes, and MPI ranks.
+* **`Double Shift`** (or the toolbar magnifying-glass button): Opens **Search Everywhere** in **`All`** scope across workspace files, AST/`clangd`/ELF symbols, live source line grep matches, menu/shortcut actions, themes, and MPI ranks.
 * **`Ctrl+P`** (`File -> Quick Open`): Opens Search Everywhere pre-filtered to **`Files`**.
+* **`Ctrl+Shift+O`**: Opens Search Everywhere pre-filtered to **`Symbols` (`@`)**, populated instantaneously from `TreeSitterService` (`AstOutline`) for the active buffer (`namespace`, `class`, `struct`, `enum`, `function`, `method`) with zero `clangd` indexing wait.
 * **`Ctrl+Shift+P`** (`View -> Command Palette...`): Opens Search Everywhere pre-filtered to **`Actions`** (`>`).
-* **Dedicated Top Header & `S / M / L / XL` Popup Scale**: Switch scopes by clicking **`All | Files | Symbols | Text | Actions | Ranks`** or pressing `Tab` / `Shift+Tab` (or typing `>`, `@`, `/`, `#`). Click the **`S` / `M` / `L` / `XL`** header pill (or configure `Preferences -> Appearance -> Search Everywhere Popup Size`) to cycle between `Small` (`760x440`), `Medium` (`840x500`), `Large` (`940x560`, default), and `X-Large` (`1080x640`).
-* **2-Line Workspace-Relative Rows & 35-Line Context Preview**: Result rows display full titles above clean workspace-relative sub-labels (`tutorial/deadlock_ring.cpp:34`), paired with a syntax-highlighted **35-line numbered context preview** (capped at `250` lines / `32 KB` for mega-files). Press `Enter` to open in the active editor, `Ctrl+Enter` to open in a split pane, or `Esc` (or click **`ESC`**) to dismiss.
-
-> [!TIP]
-> Press `Double Shift` from anywhere in GridLock to search files, ELF/`clangd` symbols, workspace text, menu actions, themes, and MPI ranks together, and press `Tab` inside the overlay to jump directly to a specific tab.
+* **Dedicated Top Header & `S / M / L / XL` Popup Scale**: Switch scopes by clicking **`All | Files | Symbols | Text | Actions | Ranks`** or pressing `Tab` / `Shift+Tab` (or typing `>`, `@`, `/`, `#`). Click **`S` / `M` / `L` / `XL`** (or configure `Preferences -> Appearance -> Search Everywhere Popup Size`) to cycle between `Small` (`760x440`), `Medium` (`840x500`), `Large` (`940x560`, default), and `X-Large` (`1080x640`).
+* **2-Line Workspace-Relative Rows & 35-Line Context Preview**: Press `Enter` to open in the active editor, `Ctrl+Enter` to open in a split pane, or `Esc` to dismiss.
 
 ---
 
@@ -42,190 +41,151 @@ Press **`Ctrl+M`** at any time to toggle maximizing and restoring the height of 
 
 | Menu Action | Shortcut | Behavior |
 | :--- | :--- | :--- |
-| `New Project...` | `Ctrl+Shift+N` | Opens the split-pane `ProjectWizard` to scaffold or import an HPC/MPI workspace, configure build system, launcher family, rank count presets (`2`, `4`, `8`, `16`, `32`), and MPI topology flags, and open the generated workspace ready for `F5`. |
+| `New Project...` | `Ctrl+Shift+N` | Opens the split-pane `ProjectWizard` to scaffold or import an HPC/MPI workspace (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `Import Existing`, `Existing Binary / Slurm`). |
 | `Open Workspace...` | - | Switches active workspace root (`switchWorkspaceDirectory`), re-roots `ProjectExplorerWidget`, scans for ELF binaries and sources, and updates the embedded terminal CWD. |
-| `Open Source File` | - | Opens a `.cpp`, `.hpp`, `.h`, or `.c` file in `EditorTabManager`. |
-| `Quick Open...` | `Ctrl+P` | Opens `CommandPaletteDialog` in `Files` / unified fuzzy search mode. |
-| `Save Source File` | `Ctrl+S` | Saves the active modified buffer in `SourceCodeView`. |
-| `Save All` | `Ctrl+Shift+S` | Saves all dirty tabs (`●` indicator) in `EditorTabManager`. |
-| `Switch Header/Source` | `F10` *(idle)* | Toggles between matching `.cpp`/`.c` and `.hpp`/`.h`/`.hxx`/`.hh` files in the same directory. |
+| `Open Source File` | - | Opens a source or data file in `EditorTabManager` (using zero-copy `QFile::map` automatically for multi-megabyte files). |
+| `Quick Open...` | `Ctrl+P` | Opens `CommandPaletteDialog` in `Files` mode. |
+| `Save Source File` / `Save All` | `Ctrl+S` / `Ctrl+Shift+S` | Saves the active modified buffer (`SafeFileLoader` atomic write) or all dirty tabs (`●` indicator). |
+| `Switch Header/Source` | `F10` *(idle)* | Toggles between matching `.cpp`/`.c` and `.hpp`/`.h`/`.hxx`/`.hh` files in the same directory when no debug session is active. |
 | `Save Session` / `Save Session As...` / `Load Session...` | - | Saves or restores watched variables, active breakpoints, and focused rank via `.gridlock/workspace.toml`. |
-| `Session Snapshots` | - | Saves and switches rich named profiles in `.gridlock/sessions/<name>.toml` (breakpoint conditions, ignore counts, rank filters, logpoints, pinned Pointer Graph roots, target env vars, working dir, binary, and rank count). |
-| `Recent Sessions` | - | Lists up to 10 recent workspace/session paths (`~/.config/gridlock/debugger.conf`) plus `Clear Recent Sessions`. |
+| `Session Snapshots` / `Recent Sessions` | - | Saves/switches rich named profiles in `.gridlock/sessions/<name>.toml` and lists up to 10 recent workspace/session paths. |
 | `Project Settings` | - | Opens `ProjectSettingsDialog` (`Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)`, `MPI Args`, and Programmer's Calculator defaults). |
 | `Attach to Process...` | `Ctrl+Alt+P` | Opens the two-tab `AttachProcessDialog` (`Local Processes (/proc)` and `Remote Target (gdbserver / QEMU)`). |
-| `Submit SLURM Job` | - | Substitutes `{FILE}` in the configured SLURM template and dispatches a preview submission to `MockHpcBackend`. |
+| `Submit SLURM Job` | - | Opt-in (`Preferences -> HPC / Cluster`) batch submission and compute-node attachment workflow. |
 | `Exit` | - | Cleanly stops/reaps any active debug session and closes GridLock (prompts on unsaved editor tabs). |
 
 ### `Edit` and `View` Menus
 
 | Menu Action | Shortcut | Behavior |
 | :--- | :--- | :--- |
-| `Edit -> Undo` / `Redo` / `Cut` / `Copy` / `Paste` / `Select All` | `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+X` / `Ctrl+C` / `Ctrl+V` / `Ctrl+A` | Standard edit operations on the focused text editor. |
-| `Edit -> Find in View...` / `Go to Line...` / `Toggle Comment` | `Ctrl+F` / `Ctrl+L` / `Ctrl+/` | Inline editor/console find bar, line jump, and `// ` line comment toggle. |
+| `Edit -> Undo` / `Redo` / `Cut` / `Copy` / `Paste` / `Select All` | `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+X` / `Ctrl+C` / `Ctrl+V` / `Ctrl+A` | Standard edit operations backed by `BufferEngine` (`PieceTable` + `EditHistory`). |
+| `Edit -> Find in View...` / `Go to Line...` / `Toggle Comment` | `Ctrl+F` / `Ctrl+L` / `Ctrl+/` | Atomic `PieceTable` inline find/replace bar (`Select All Matches`, single-Undo `Replace All`), line jump, and `// ` comment toggle. |
+| `Edit -> Go to Symbol in File...` | `Ctrl+Shift+O` | Instant Tree-sitter AST symbol outline (`@`) for the active buffer. |
+| `Edit -> Expand / Shrink Selection` | `Alt+Up` / `Alt+Down` | Expands or shrinks the cursor selection along enclosing Tree-sitter AST nodes (`Identifier -> Call/BinaryExpr -> Statement -> CompoundBlock -> Function -> Class/Namespace`). |
+| `Edit -> Add Next Occurrence` | `Ctrl+D` | Adds a secondary cursor selecting the next matching identifier/selection; type or edit across all cursors in one undoable batch. |
 | `Edit -> Go to Definition` | `F12` *(in editor)* | Resolves the symbol under the cursor via `ClangdLspClient` (`textDocument/definition`). |
-| `Edit -> Preferences` | `Ctrl+,` | Opens the hierarchical `PreferencesDialog` (`Appearance -> Toolbar`, `Editing`, `Behavior`, `Keybindings`, `Debugger`, `HPC / Cluster`, `HPC Integration`, `Terminal`, `Docsets`). |
+| `Edit -> Preferences` | `Ctrl+,` | Opens `PreferencesDialog` (`Appearance -> Toolbar`, `Editing`, `Behavior`, `Keybindings`, `Debugger`, `Plugins`, `HPC / Cluster`, `Terminal`, `Docsets`). |
 | `View -> Command Palette...` | `Ctrl+Shift+P` | Opens `CommandPaletteDialog` in `Actions` mode (`>`). |
-| `View -> Toolbars` (`Main Toolbar`, `Address Space Navigation`, `Reset Toolbars`) | - | Toggles or resets top toolbars. |
-| `View -> Split Editor Right` / `Split Editor Down` / `Close Split` | - | Splits `EditorTabManager` via a real `QSplitter` horizontally or vertically and closes secondary panes. |
+| `View -> View Mode: Source Only` / `Toggle Disassembly Split` / `Assembly / CFG Only` / `Decompiler Only` | `Alt+1` / `Ctrl+Alt+D` / `Ctrl+Shift+Alt+3` / `Ctrl+Shift+Alt+4` | Deterministically switches central editor/disassembly/decompiler layout modes and keeps toolbar toggles synchronized. |
+| `View -> Split Editor Right` / `Split Editor Down` / `Close Split` | `Ctrl+\` / - / - | Opens a true shared-`BufferEngine` split editor pane (independent scroll & cursors; shared `PieceTable`, `EditHistory`, and `AnchorStore` breakpoints/extmarks) or closes secondary panes. |
+| `View -> Pin Sticky Scope Headers` | - | Toggles pinned enclosing `namespace` / `class` / `struct` / `function` / loop headers at the top of `EditorViewport` (`editor.sticky_scroll`). |
+| `View -> Inline Rank Value Lenses` | - | Toggles end-of-line per-rank variable value annotations (`// r0: iter=14 | r1..3: iter=15`) rendered via `AnchorStore` virtual text when paused. |
 | `View -> Redock All Floating Panels` | `Ctrl+Shift+R` | Docks all floating `QDockWidget` panels back into their home slots. |
-| `View -> Project / Symbols`, `Variables`, `Registers`, `WATCH`, `Server Rack` | - | Checkable visibility toggles for each dock panel. |
 
 ### `Debug`, `Tools`, and `Help` Menus
 
 | Menu Action | Shortcut | Behavior |
 | :--- | :--- | :--- |
-| `Debug -> Run Target` | `Alt+R` | Non-checkable command launching or compiling-and-launching the selected target. |
-| `Debug -> Pause All Ranks` | `F6` | Halts all running MPI ranks simultaneously (`haltAll`). |
-| `Debug -> Step Over` / `Step Into` / `Step Out` | `F10` / `F11` / `Shift+F11` | Source-level stepping across the active execution scope (`All Ranks` or `Rank k`). |
+| `Debug -> Run Target` / `Continue` / `Pause All Ranks` | `Alt+R` / `F5` / `F6` | Launches/compiles target, resumes execution, or halts all running MPI ranks (`haltAll`). |
+| `Debug -> Step Over` / `Step Into` / `Step Out` | `F10` / `F11` / `Shift+F11` | Steps source lines (or automatically steps machine instructions when `[ASM STEP]` is active on a sourceless library frame). |
 | `Debug -> Step Over Instruction (nexti)` | `Ctrl+Shift+F10` | Steps over a single machine instruction (`-exec-next-instruction`), treating `call` instructions atomically. |
 | `Debug -> Run to Cursor` | `Ctrl+F10` | Runs the focused rank until the active editor line (`-exec-until "<file>:<line>"`) or focused disassembly address (`-exec-until *0x<addr>`). |
-| `Debug -> Set Next Statement / Jump...` | - | Relocates execution PC (`-exec-jump`) to the active or prompted source line after running lexical scope safety checks. |
-| `Debug -> Force Early Return...` | - | Forces immediate return from the active stack frame (`-exec-return [expr]`) with an optional return expression. |
+| `Debug -> Add Function Breakpoint...` | - | Installs a symbolic or pending shared-library function breakpoint (`-break-insert -f <symbol>`, e.g. `MPI_Allreduce`, `Hypre_BoomerAMGSetup`, `__cxa_throw`). |
 | `Debug -> Break on Function Regex (rbreak)...` | - | Installs GDB regex function breakpoints (`rbreak <pattern>`) across matching symbols. |
-| `Debug -> Process Checkpoints...` | `Ctrl+Alt+K` | Opens floating `CheckpointDialog` for copy-on-write GDB `checkpoint`/`restart` snapshots with `/proc` safety checks. |
-| `Debug -> Signals & Catchpoints...` | `Ctrl+Alt+S` | Opens `SignalCatchpointDialog` for per-signal `handle <SIG>` dispositions and C++/syscall/`dlopen` catchpoints. |
-| `Tools -> Build Target` / `Clean Target` / `Rebuild Target` / `Reconfigure Build Directory` | `Ctrl+B` / - / - / - | Auto-detects `Meson`, `CMake`, `Make`, or standalone `mpicxx`/`mpicc` and streams output + diagnostics into the unified **`Build`** bottom tab (also accessible from the toolbar **`Build`** dropdown; see [Build Diagnostics and Find in Files](Build-and-Find-in-Files)). |
-| `Tools -> Pointer & Struct Graph Visualizer...` | - | Opens floating `PointerGraphDialog` with Sugiyama DAG layout, pinned roots, `Shift+Click` node width toggle, and `2x` PNG/SVG export. |
-| `Tools -> Array & Field Plotter...` | `Ctrl+Alt+G` | Opens floating `ArrayPlotDialog` for multi-rank 1D overlays, `Complex64/128`, 2D heatmaps, and virtualized 2D/3D tensor tables. |
-| `Tools -> Programmer's Calculator...` | `Ctrl+Alt+C` | Opens floating `ProgrammerCalculatorDialog` (`HEX`/`DEC`/`OCT`/`BIN`/IEEE-754/64-bit grid). |
-| `Tools -> Struct Layout & Cache-Line Inspector...` | - | Opens the DWARF byte-map, padding hole, 64-byte cache-line, and greedy packing inspector (see [Struct Layout and Cache-Line Inspector](Struct-Layout-and-Cache-Line-Inspector)). |
-| `Tools -> Run Tests` / `Help -> About GridLock` | - | Triggers `--test-mode` automation runner or displays `v0.13.0` version metadata. |
+| `Debug -> Set Next Statement / Jump...` / `Force Early Return...` | - | Relocates execution PC (`-exec-jump`, with lexical scope hazard check) or returns early from the active stack frame (`-exec-return [expr]`). |
+| `Debug -> Process Checkpoints...` / `Signals & Catchpoints...` | `Ctrl+Alt+K` / `Ctrl+Alt+S` | Opens `CheckpointDialog` (CoW `checkpoint`/`restart` with `/proc` safety scanner) or `SignalCatchpointDialog` (`handle <SIG>` matrix + C++/syscall/`dlopen` catchpoints). |
+| `Tools -> Build Target` / `Clean Target` / `Rebuild Target` | `Ctrl+B` / - / - | Auto-detects `Meson`, `CMake`, `Make`, or `mpicxx`/`mpicc`/`mpifort` and streams diagnostics into the unified **`Build`** bottom tab (see [Build Diagnostics and Find in Files](Build-and-Find-in-Files)). |
+| `Tools -> Array & Field Plotter...` / `Pointer & Struct Graph Visualizer...` | `Ctrl+Alt+G` / - | Opens floating `ArrayPlotDialog` or `PointerGraphDialog`. |
+| `Tools -> Programmer's Calculator...` / `Struct Layout & Cache-Line Inspector...` | `Ctrl+Alt+C` / - | Opens floating `ProgrammerCalculatorDialog` or the DWARF byte-map & 64-byte cache-line analyzer (see [Struct Layout and Cache-Line Inspector](Struct-Layout-and-Cache-Line-Inspector)). |
 
 ---
 
-## 3. Customizable Main Toolbar, Non-Linear Execution Control, and Address Ribbon
+## 3. Customizable Main Toolbar, Automatic `[ASM STEP]` Mode, and Non-Linear Execution
 
-### Row 1: `Main Toolbar` (`< 1,040 px` Default, Fully Customizable in `Preferences -> Appearance -> Toolbar`)
+### Row 1: `Main Toolbar` (`< 1,040 px` Default, Customizable in `Preferences -> Appearance -> Toolbar`)
 
-1. **Target Selector (`#toolbarTargetSelector`)**: Lists bundled MPI showcase programs or workspace ELF/source targets plus `Open ELF / Binary...`.
-2. **`Config` (`Launch Options` Popover)**: Inline popover configuring per-target/per-workspace `--args`, working directory, and `Stop at main()`.
-3. **MPI Rank Count (`np:` / `#toolbarRankSpin`)**: MPI world size (`1..256`, default `8`). Collapses multi-rank chrome automatically when `np == 1`.
-4. **`⚙ Build ▾`**: Split button compiling the active target (`Build`, `Rebuild`, `Clean`).
-5. **`▶ Run`**, **`▶ Cont`** (`F5`), **`Over`** (`F10`), **`Into ▾`** (`F11` + `Step Instruction`), **`Out`** (`Shift+F11`), **`⏸ Pause`** (`F6`), **`■ Stop`**, **`● REC`**: Labeled session execution and time-travel controls.
-6. **Flexible Spring, Search Everywhere (`🔍`), and `SOURCE | DEBUG | BINARY | MPI`**: Right-aligned search trigger and non-destructive perspective switcher (customize item order, `24px` spacers, flex springs, and separators in `Edit -> Preferences -> Appearance -> Toolbar`).
+1. **Target Selector (`#toolbarTargetSelector`) & `Config` Popover**: Selects bundled or workspace ELF/source targets and configures `--args`, working directory, and `Stop at main()`.
+2. **MPI Rank Count (`np:` / `#toolbarRankSpin`) & Execution Scope**: Configures world size (`1..256`, collapsing multi-rank chrome when `np == 1`) and dynamic rank sub-groups (`All Ranks`, `Rank k`, `Root`, `Workers`, `Stopped`, `Diverged`, `Custom Subset...`).
+3. **`⚙ Build ▾` & Execution Controls**: `▶ Run` (`Alt+R`), `▶ Cont` (`F5`), `Over` (`F10`), `Into ▾` (`F11` + `Step Instruction`), `Out` (`Shift+F11`), `⏸ Pause` (`F6`), `■ Stop`, `● REC`, and the contextual **`[ASM STEP]`** indicator pill.
+4. **Search Everywhere (`🔍`) & `SOURCE | DEBUG | BINARY | MPI`**: Right-aligned fuzzy search trigger and perspective buttons.
+
+### Automatic Sourceless Frame Stepping (`[ASM STEP]`)
+
+When an MPI rank pauses inside an external library without local DWARF line info (such as `libmpi.so`, `libc.so.6`, `libhypre.so`, or `libblas.so`) or an unmapped build directory:
+* GridLock automatically illuminates the **`[ASM STEP]`** toolbar badge, reveals the `DisassemblyView` split synced to `$pc`, and routes **`F11` (`Step Into`)** to `-exec-step-instruction` and **`F10` (`Step Over`)** to `-exec-next-instruction` so stepping never silently fails or jumps unpredictably.
+* As soon as execution returns to a stack frame with valid local source debug info (or you select a caller frame with source in **`CALL STACK`**), `[ASM STEP]` clears and your previous central view mode (`SOURCE` vs `SPLIT`) is restored automatically.
+* If DWARF paths point to a remote or container build root (e.g. `/scratch/spack-stage/...`), add a prefix rule under **`Edit -> Preferences -> Debugger -> Source Path Mappings`**; GridLock remaps paths in the editor and broadcasts `-gdb-set substitute-path "<from>" "<to>"` across all MPI ranks.
 
 ### Non-Linear Execution Controls
 
-* **Instruction Step-Over (`nexti`, `Ctrl+Shift+F10`)**: Available in the `Debug` menu, Search Everywhere, and `DisassemblyView` toolbar (`nexti` alongside `stepi`). Issues `-exec-next-instruction` on GDB (`next` with instruction granularity on DAP).
-* **Run to Cursor (`Ctrl+F10`)**: Executes until the active cursor line in `SourceCodeView` (`-exec-until "<file>:<line>"`) or the selected instruction address in `DisassemblyView` (`-exec-until *0x<addr>`). Also available via right-click in both views.
-* **Draggable Gutter PC Arrow & Set Next Statement / Jump (`-exec-jump`)**: Drag the active execution `▶` arrow vertically inside `SourceCodeView`'s gutter to another line (or use `Debug -> Set Next Statement / Jump...` or right-click **`Set Next Statement / Jump Here`**). Before executing `-exec-jump`, `MainWindow::checkJumpLexicalScopeHazard` checks whether the jump crosses function boundaries, enters/exits lexical `{}` scopes, or skips local variable declarations and asks for confirmation if a hazard is detected.
-* **Force Early Return (`-exec-return`)**: Choose `Debug -> Force Early Return...` or right-click any row in **`CALL STACK`** to force an immediate return from the active frame, optionally supplying a C/C++ return expression (leave empty for `void` functions).
+* **Instruction Step-Over (`nexti`, `Ctrl+Shift+F10`)** & **Run to Cursor (`Ctrl+F10`)**: Step over `call` instructions at assembly granularity or run directly to the cursor line/address.
+* **Draggable Gutter PC Arrow & Set Next Statement / Jump (`-exec-jump`)**: Drag the active `▶` arrow in the gutter or invoke `Debug -> Set Next Statement / Jump...` (guarded by `checkJumpLexicalScopeHazard`).
+* **Force Early Return (`-exec-return`)**: Right-click any frame in **`CALL STACK`** or invoke `Debug -> Force Early Return...`.
 
 > [!CAUTION]
-> Non-linear execution controls (`Set Next Statement / Jump` and `Force Early Return`) mutate the target rank's instruction pointer or unwind its stack frame without invoking skipped C++ constructors/destructors or MPI collective barriers. Confirm the lexical scope warning before jumping across variable initializations.
-
-### Row 2: `Address Space Navigation` Ribbon (`22px`, Contextual to `BINARY` / Disassembly)
-
-Displays proportional clickable segments for the loaded ELF64 binary: **`.plt`**, **`.text`** (annotated with `sym.main`), **`.rodata`**, **`.data`** (or **`.bss`**), plus a live **`stack 0x<rsp>`** segment while a debugging session is active. Clicking any segment seeks both `DisassemblyView` and `MemView` to that section's base virtual address.
+> `Set Next Statement / Jump` and `Force Early Return` mutate the focused rank's instruction pointer or unwind its stack frame without running skipped C++ destructors or MPI collectives.
 
 ---
 
-## 4. Source Editor, `clangd` LSP, and Project Explorer
+## 4. Native Editor Engine (`BufferEngine`), Tree-Sitter AST Navigation, and Project Explorer
 
 ### `Project / Symbols` Dock (`ProjectExplorerWidget`)
 
-Switch between three modes at the top of the left dock, rendered with proportional UI typography and distinct multi-language vector file/folder icons:
-* **`FILES`**: Workspace file tree with `"Open Folder"` and Collapse-All buttons. Double-click a file to open it; press **`F2`** to rename; right-click for **`New Source File (.cpp)...`**, **`New Header File (.hpp)...`** (generates `#pragma once` stub), **`New Folder...`**, **`Rename...`**, and **`Delete...`** (with optional automatic source registration in `meson.build` or `CMakeLists.txt`).
-* **`SYMBOLS`**: Sortable 3-column table (`SYMBOL`, `ADDRESS`, `SIZE`) of up to 800 `STT_FUNC` and `STT_OBJECT` symbols extracted by `ElfBinaryInspector`. Double-click any row to seek to that symbol.
-* **`STRINGS`**: Sortable 3-column table (`ADDRESS`, `SECTION`, `STRING`) of up to 500 printable ASCII strings (`>= 4` chars) from `.rodata`, `.dynstr`, and `.interp`.
-* **`PLAYGROUND`** *(opt-in via `-Dplugin_playground=true`)*: Live Lua (`gl.*`) and C99 (`v2.0` ABI) plugin prototyping tab with **`Blank Scratchpad (Lua)`**, **`Blank Plugin (C99)`**, and starter templates, **`Run / Reload`** (`Ctrl+Shift+R`), **`Unload`**, **`Save File...`** (`Ctrl+S`), **`Clear`** / **`Clear on Reload`** execution log controls, and floating `Qt::Tool` `GRIDLOCK_PANEL_CANVAS` overlays featuring a draggable header bar and `×` close button (`#floatingPanelCloseButton`).
+* **`FILES`**: Workspace file tree with `F2` rename and right-click file/header/folder scaffolding (with optional `meson.build` / `CMakeLists.txt` target registration).
+* **`SYMBOLS`** & **`STRINGS`**: Sortable tables of ELF64 `STT_FUNC`/`STT_OBJECT` symbols and printable `.rodata`/`.dynstr` strings.
+* **`PLAYGROUND`** *(opt-in via `-Dplugin_playground=true`)*: Live Lua (`gl.*`) and C99 (`v2.0` ABI) scratchpad with `Run / Reload` (`Ctrl+Shift+R`), `Unload`, `Save File...` (`Ctrl+S`), execution logs, and floating `Qt::Tool` 2D canvases.
 
-### `SourceCodeView` & `EditorTabManager`
+### `SourceCodeView`, `EditorViewport`, and `TreeSitterService`
 
-* **Exact Soft-Tab Indentation, Inline Find & `CodeMinimap`**: `Tab` and `Shift+Tab` indent or unindent by exact `tabWidth` spaces (default `4`, with pixel-exact `setTabStopDistance()`), `Ctrl+F` opens the inline editor find bar, and `CodeMinimap` can be toggled in `Preferences -> Editing` or via a rebindable shortcut in `Keybindings`.
-* **Scope Breadcrumbs, Virtualized CSV Viewer & Git Diff Gutter**: Displays `File > Class/Struct > Function` above the editor, marks `Added` (green), `Modified` (blue), and `Deleted` (red triangle) lines against `HEAD`, and opens multi-megabyte CSV/data files in a fast virtualized viewer without highlighting stalls.
-* **Multi-Language & Rainbow Bracket Highlighting (`EditorSyntaxHighlighter`)**: Highlights C/C++/CUDA (including bold purple `MPI_*` calls), **x86/x86-64 & ARMv8/AArch64 Assembly** (`.s`, `.S`, `.asm`, `.inc`), **Fortran** (fixed & free form), **Lua**, **Nix**, **JSON/JSONC**, `TOML`, `YAML`, `Markdown`, and `CSV`/`TSV` (6-color alternating column rotation), with 5-level cyclic rainbow brackets (`()`, `{}`, `[]`) and red underlines on unmatched closing brackets.
-* **`clangd` LSP Integration (`ClangdLspClient`)**:
-  * Automatically locates `compile_commands.json` across `.`, `builddir/`, `build/`, `build_meson/`, and `build_cmake/`.
-  * Draws wavy error (`#f7768e`) and warning (`#e0af68`) underlines from `textDocument/publishDiagnostics`.
-  * Triggers `LspCompletionPopup` on `.`, `->`, `::`, or **`Ctrl+Space`**.
-  * Shows type/Doxygen hover cards (`HoverWidget`) after a `400 ms` hover, jumps to definitions on **`F12`**, and supports `findReferences` and AST-safe `renameSymbol`.
+* **Zero-Stall `PieceTable` & `64+ MiB` Large-File Mode**: Backed by an AVL UTF-8 byte-offset `PieceTable` and zero-copy `QFile::map` (`MappedFileLoader`) with `std::memchr` newline indexing. Files `> 2 MiB` (`objdump` disassembly dumps, solver convergence logs, ASCII mesh dumps) open and scroll at 60 FPS with viewport-windowed syntax highlighting and automatic `clangd` indexing suppression.
+* **True Shared-`BufferEngine` Split Views (`Ctrl+\`)**: `View -> Split Editor Right` (`Ctrl+\`) or `Split Editor Down` binds multiple `EditorViewport` panes to the same `std::shared_ptr<BufferEngine>`. Edits, single-step Undo/Redo (`EditHistory`), breakpoints, diagnostics, and virtual-text lenses synchronize instantaneously across splits while each pane preserves its own scroll offset and `SelectionSet` cursors.
+* **Multi-Cursor (`Ctrl+D`) & UTF-8 Column / Box Selection**:
+  * Press **`Ctrl+D`** to select the word under the cursor and add subsequent occurrences, or **`Alt+Click`** to place arbitrary cursors.
+  * Hold **`Shift+Alt+Drag`** with the mouse or press **`Ctrl+Shift+Alt+Up`** / **`Ctrl+Shift+Alt+Down`** to create a rectangular column selection across aligned array initializers, `#define` tables, or MPI rank logs (clamping cleanly at short lines and UTF-8 codepoint boundaries). Typing, pasting, or backspacing across thousands of cursors executes in a single `O(P + K)` `PieceTable::apply_batch` transaction (`1` Undo step).
+* **Tree-Sitter Highlighting, `Ctrl+Shift+O` Outline, `Alt+Up`/`Alt+Down` AST Selection & Sticky Scope Headers**:
+  * Incremental `TreeSitterService` (`-Dtreesitter=auto`) highlights C/C++/CUDA, x86/x86-64 & ARMv8/AArch64 Assembly, Fortran, Lua, Python, CMake, Meson, TOML, JSON, and Markdown.
+  * Press **`Ctrl+Shift+O`** to jump to any namespace, struct/class, or function via `AstOutline`, or **`Alt+Up`** / **`Alt+Down`** to expand/shrink selection along enclosing AST nodes.
+  * **Sticky Scope Headers** (`editor.sticky_scroll`, enabled by default in `Preferences -> Editing` and `View -> Pin Sticky Scope Headers`) pin up to `4` enclosing namespace/class/function/loop lines at the top of `EditorViewport`; click any pinned header line to jump to its opening declaration.
+* **Inline MPI Rank Value Lenses & `clangd` LSP**:
+  * When paused, `InlineRankLensService` (`View -> Inline Rank Value Lenses`) renders compact per-rank variable summaries (`// r0: norm=3.2e-9 | r1..3: norm=3.4e-9`) as end-of-line `AnchorStore` virtual text, collapsing identical rank values into range notation.
+  * `ClangdLspClient` provides wavy diagnostic underlines, `Ctrl+Space` autocomplete (`LspCompletionPopup`), `400 ms` Doxygen/type hover cards, **`F12`** Go to Definition, `findReferences`, and cross-file `renameSymbol`.
 
 ![clangd LSP Autocomplete Popup inside SourceCodeView](screenshots/lsp_autocomplete_popup.png)
-* **Inline Variable Ghost Values, Graph Handoff & Quick Watch Pinning**: When paused, appends muted italic `// var = val` annotations (toggle in `Preferences -> Editing`). Right-click any struct/pointer identifier to visualize it in **`PointerGraphDialog`**, or **`Ctrl+LeftClick`** / **`DoubleClick`** to pin it to `WATCH` (`DifferentialGrid`).
 
 ---
 
-## 5. Breakpoint Lifecycle, Signals/Catchpoints, Checkpoints, and Watchpoints
+## 5. Breakpoints, Symbolic Pending Probes, Zero-Recompile Tracepoints, Signals, and Checkpoints
 
-### Gutter Interactions & `ConditionalBreakpointDialog`
+### Gutter Interactions, `BreakpointsDockWidget` & `ConditionalBreakpointDialog`
 
 ![Cursor-Anchored Conditional Breakpoint Popover at line 34 of deadlock_ring.cpp](screenshots/breakpoint_popover.png)
 
-* **Left-Click Gutter**: Toggles an unconditional All-Ranks breakpoint (`●` crimson circle with white ring).
-* **`Shift+Right-Click` Gutter**: Opens a quick gutter context menu (`Disable Breakpoint` / `Enable Breakpoint`, `Insert Temporary Breakpoint (tbreak)`, `Run to Cursor`, `Set Next Statement / Jump Here`).
-* **Right-Click Gutter**: Opens the cursor-anchored **`ConditionalBreakpointDialog`** popover:
-  * **Non-Destructive `Enabled` Toggle (`-break-enable` / `-break-disable`)**: Unchecking **`Enabled`** keeps the breakpoint along with its condition, ignore count, rank filter, and command list, rendering a **hollow red/amber ring marker** (`[DISABLED]` in hover tooltip) instead of deleting it. Use **`Remove Breakpoint (F9)`** to permanently delete a breakpoint.
-  * **Temporary One-Shot Breakpoints (`Temporary (one-shot tbreak)`)**: Inserts `-break-insert -t`, renders a **dashed cyan ring with a `T` glyph**, and automatically removes the gutter marker when triggered (`=breakpoint-deleted`).
-  * **`Suspend: All | Rank / Thread`**: Choose **`All`** (`rankFilter = -1`) or **`Rank / Thread`** (focused rank only, rendered with a per-rank badge). Click **`Make Default`** to persist your preferred scope.
-  * **`Condition:` & `Ignore:`**: Enter any C/C++ boolean expression with live `clangd` virtual-buffer autocomplete (or **`Presets ▾`**), and optional ignore counts (`0..10,000,000`) via `-break-insert -i N` / `-break-after`.
-  * **`Logpoint:`**: Logs `[LOGPOINT Rank r] ...` with `{identifier}` substitution into **`Program Output`** and immediately resumes (`-exec-continue`), rendered as an amber diamond with a cyan border.
-  * **`GDB Commands on Hit (commands ... end):`**: Multi-line script box dispatched via `-break-commands <id> "cmd1" "cmd2"` (clearing the editor sends `-break-commands <id>` to remove attached commands).
-* **Regex Symbol Breakpoints (`rbreak`)**: Choose **`Debug -> Break on Function Regex (rbreak)...`** (or Command Palette `> rbreak`), enter a regex such as `MPI_.*|Solver::step.*`, and GridLock issues `-interpreter-exec console "rbreak <pattern>"` and tracks newly created `=breakpoint-created` records.
+* **Line, Conditional, Rank-Scoped & Temporary Breakpoints**: Left-click the editor gutter (or press `F9`) to toggle a breakpoint; right-click to open **`ConditionalBreakpointDialog`** for non-destructive **`Enabled`** toggles (`-break-enable`/`-break-disable`), **`Temporary (one-shot tbreak)`** (`-break-insert -t`), **`Suspend: All | Rank / Thread`**, **`Condition:`**, **`Ignore:`**, and **`GDB Commands on Hit`**.
+* **Symbolic & Pending Shared-Library Breakpoints (`-break-insert -f`)**: Click **`Add Function Breakpoint`** in the **`Breakpoints`** dock (or choose **`Debug -> Add Function Breakpoint...`**) and enter any C/C++/Fortran/MPI symbol (e.g. `MPI_Allreduce`, `Hypre_BoomerAMGSetup`, `__cxa_throw`, `PetscError`). Symbols in not-yet-loaded `dlopen` libraries display a **`<PENDING>`** badge and resolve automatically to `0x...` + `file:line` when mapped.
+* **Zero-Recompile Tracepoints / Non-Stopping Logpoints**: Enable **`Logpoint:`** in `ConditionalBreakpointDialog`, right-click inside `BreakpointsDockWidget` -> **`Add Logpoint...`**, or call `gl.dbg.add_breakpoint(target, { log_expr = "...", on_hit = ..., auto_continue = true })` from Lua. Logpoints render as a **hollow diamond** in `EditorGutter`, interpolate `{expr}` across every hitting MPI rank into **`Program Output`** (`[LOGPOINT Rank r] ...`) or Lua callbacks/2D canvases, and automatically issue `-exec-continue` without flashing stopped UI state.
 
-### Signal Disposition Matrix and Catchpoints (`SignalCatchpointDialog`, `Ctrl+Alt+S`)
+### Signal Disposition Matrix (`Ctrl+Alt+S`), CoW Checkpoints (`Ctrl+Alt+K`) & Watchpoints
 
-Open **`Debug -> Signals & Catchpoints...`** (`Ctrl+Alt+S`) to manage runtime signal handling and event catchpoints across all active ranks:
-
-![Signals and Catchpoints dialog showing Signal Disposition Matrix and Catchpoints tabs](screenshots/v087_signals_and_catchpoints.png)
-
-* **Tab 1 (`Signal Disposition Matrix`)**: Filterable table of standard POSIX and HPC fabric signals (`SIGFPE`, `SIGPIPE`, `SIGUSR1`, `SIGUSR2`, `SIGBUS`, `SIGSEGV`, `SIGABRT`, `SIGALRM`, `SIGINT`, `SIGTERM`, `SIGCHLD`, `SIGURG`, `SIGILL`, `SIGTRAP`) with live `Stop`, `Print`, and `Pass` checkboxes issuing `handle <SIG> <stop|nostop> <print|noprint> <pass|nopass>`, plus 1-click **`HPC Quiet Defaults`** and **`Trap Faults`** presets.
-* **Tab 2 (`Catchpoints`)**:
-  * **C++ Exceptions**: Install `throw` (`-catch-throw`), `rethrow` (`-catch-rethrow`), or `catch` (`-catch-catch`) catchpoints with optional exception-type regex filtering (`-r <regex>`).
-  * **Linux Syscalls**: Quick-toggle preset chips (`mmap`, `openat`, `clone3`, `ioctl`, `munmap`, `brk`, `futex`, `socket`) plus custom comma-separated syscall names (`catch syscall ...`).
-  * **Shared Libraries**: Install `dlopen` (`-catch-load`) or `dlclose` (`-catch-unload`) catchpoints with optional library regex filtering.
-
-### Copy-on-Write Process Checkpoints (`CheckpointDialog`, `Ctrl+Alt+K`)
-
-Open **`Debug -> Process Checkpoints...`** (`Ctrl+Alt+K`) to save and restore lightweight Linux copy-on-write process snapshots on a paused rank:
-
-![Copy-on-Write Process Checkpoints dialog with /proc safety banner](screenshots/v087_cow_checkpoints.png)
-
-* **Pre-Checkpoint `/proc/[pid]/fd` & `/proc/[pid]/maps` Safety Scanner**: Before creating a fork snapshot, `inspectProcessCheckpointSafety()` inspects open file descriptors and memory mappings for the focused rank's PID and displays a color-coded status banner plus expandable `/proc` diagnostics:
-  * **`SAFE`** (`#15803d` badge, `#22c55e` border): No external sockets, pipes, shared-memory IPC, RDMA verbs, or GPU device mappings detected.
-  * **`WARNING: Active Sockets / Pipes / SHM`** (`#b45309` badge, `#f59e0b` border): Active `socket:[...]`, `pipe:[...]`, `eventfd`, `/dev/shm/`, `SYSV`, or writable file handles (typical for OpenMPI/MPICH ranks; safe for local single-rank forks if collective barriers are not crossed).
-  * **`UNSAFE: RDMA / GPU Device Mapping Detected`** (`#b91c1c` badge, `#ef4444` border): Active `/dev/infiniband/*`, `uverbs`, `mlx5`, `/dev/nvidia*`, `/dev/kfd`, or `/dev/dri/` device handles/VMAs where `fork()` can trigger `EFAULT` or driver faults.
-* **Create, Restore, and Delete**: Enter an optional note and click **`Create CoW Checkpoint (Ctrl+Shift+K)`** (prompts confirmation on `WARNING`/`UNSAFE`), then click **`Restore`** (`restart <id>`) to jump backward in execution and refresh frames/variables/registers, or **`Delete`** (`delete checkpoint <id>`) to reclaim a snapshot.
-
-> [!WARNING]
-> Avoid restoring a single-rank CoW checkpoint backward past a completed `MPI_Barrier`, `MPI_Allreduce`, or `MPI_Sendrecv` call unless sibling ranks were also restored symmetrically; otherwise peer ranks remain ahead of the rolled-back rank in the communicator state.
-
-### Hardware Data Watchpoints (`Variables` Dock)
-
-Right-click any scalar variable, struct member, or array element in the **`Variables`** dock and choose **`Watch Memory Write`**, **`Watch Memory Read`**, or **`Watch Memory Read/Write`** (`-break-watch [-r|-a] <expr>` / DAP `dataBreakpoints`).
+* **Signals & Catchpoints (`Ctrl+Alt+S`)**: Configure `Stop`/`Print`/`Pass` per POSIX/HPC signal (`HPC Quiet Defaults` / `Trap Faults`) and install C++ `throw`/`rethrow`/`catch`, Linux syscall (`mmap`, `openat`, `futex`, `clone3`, ...), and `dlopen`/`dlclose` catchpoints.
+* **Copy-on-Write Process Checkpoints (`Ctrl+Alt+K`)**: Fork and restore snapshots (`checkpoint` / `restart <id>`) guarded by the `/proc/[pid]/fd` and `/proc/[pid]/maps` RDMA/GPU/socket safety scanner.
+* **Hardware Data Watchpoints**: Right-click any variable in **`Variables`** -> **`Watch Memory Write`**, **`Watch Memory Read`**, or **`Watch Memory Read/Write`**.
 
 ---
 
-## 6. Right-Side Inspection Docks, Bottom Tool Rail, and GDB Console Readline
+## 6. Right-Side Inspection Docks, SysV ABI Register Decoding, Bottom Rail, and GDB Console
 
 ### Right-Side Docks
 
-* **`Variables` (`VariablesDockWidget`)**: Sortable 3-column tree (`Name`, `Value`, `Type`) with a `Scope:` rank selector and recursive filter box. Supports live in-place scalar editing (`-gdb-set var ...`), un-elided hover tooltips, **`Inspect Full Value...`** copyable popover, lazy struct/`std::vector` expansion, coral (`#f38ba8`) mutation highlighting, 256-byte `Memory View` pointer reads, and right-click handoff to `WATCH`, `PointerGraphDialog`, `ArrayPlotDialog`, `ProgrammerCalculatorDialog`, or hardware watchpoints.
-* **`Registers` (`RegisterView`)**: Sortable 2-column table (`REG`, `VALUE / ROLE`) pinning `rip`, `rsp`, and `rbp` at the top, supporting live in-place register editing (`-gdb-set $reg=...`) and **`Inspect Full Value...`**, highlighting changed registers in bold red, and jumping to pointer targets on double-click.
-* **`WATCH` (`DifferentialGrid`)**: Cross-rank expression matrix (`Rank 0 .. Rank N-1` rows by watched expression columns) highlighting minority-consensus outliers in light red (`rgb(255, 200, 200)`), with functional watch removal and double-click **`Inspect Full Value...`**.
-* **`CALL STACK`**: Displays an OS/OpenMP **`Thread:`** selector (`-thread-info` / DAP `threads`), **`Single` / `Merged Tree`** toggle (STAT-style prefix-trie view across ranks), **`Hide OMP`** runtime-frame collapsing, **`Symbol`** grouping toggle, and up to 64 backtrace frames. Right-click any row for **`Force Early Return...`**.
-* **`Server Rack`**: Wrapping grid of rank cards showing `RANK N`, state pill (`RUN`, `BRK`, `DLOCK`, `DIV`, `EXIT`, `IDLE`), state/sub-group filter, and current PC (`0x...`). See [Server Rack View](Server-Rack-View).
+* **`Variables` (`VariablesDockWidget`)**: Sortable `Name | Value | Type` tree with `Scope:` rank selector, live `-gdb-set var` scalar editing, lazy struct/`std::vector` expansion, coral (`#f38ba8`) mutation highlights, plugin type visualizers (`gl.dbg.register_type_visualizer`), and right-click handoff to `WATCH`, `PointerGraphDialog`, `ArrayPlotDialog`, or `MemView`.
+* **`Registers` (`RegisterView`) & SysV AMD64 ABI Argument Decoding**:
+  * Pins `rip`, `rsp`, and `rbp` at the top, highlights mutated registers in bold red, and supports in-place `-gdb-set $reg=...` editing.
+  * When stopped on a `call` instruction or function prologue on x86-64 Linux, `SysVAmd64AbiDecoder` displays decoded System V AMD64 calling-convention roles directly alongside registers (**`rdi` = `arg#1`**, **`rsi` = `arg#2`**, **`rdx` = `arg#3`**, **`rcx` = `arg#4`**, **`r8` = `arg#5`**, **`r9` = `arg#6`**, **`rax` = `ret`**, **`xmm0..xmm7` = `fp_arg#1..8`**), matched against DWARF parameter names/types when available.
+  * Right-click any pointer-valued register (or click **`Cast Address as Type...`** in the ABI header) and enter a type such as `Particle` or `mfem::Vector` to open `(Type*)0x...` directly in **`Memory View`** and pin the typed expression in **`Variables`**.
+* **`WATCH` (`DifferentialGrid`)**: Cross-rank expression matrix (`Rank 0 .. Rank N-1`) highlighting minority-consensus outliers in light red.
+* **`CALL STACK`**: OS/OpenMP **`Thread:`** selector, **`Single` / `Merged Tree`** STAT-style prefix trie, **`Hide OMP`** runtime frame collapsing, and right-click **`Force Early Return...`**.
+* **`Breakpoints` (`BreakpointsDockWidget`)** & **`Server Rack`**: Unified line/symbolic/logpoint table and compact `RANK 0 .. N-1` blade grid (see [Server Rack View](Server-Rack-View)).
 
-### Bottom Tool-Window Icon Rail
+### Bottom Tool-Window Icon Rail & GDB Console Readline
 
-![Bottom Tool Rail in Debug Mode showing GDB Console, Memory View, Evaluator, and Program Output](screenshots/tool_rail_debug_tabs.png)
-
-| Rail Button | Hosted Bottom Tabs |
-| :--- | :--- |
-| **`Debug`** | **`Build`** (side-by-side diagnostics table + monospace raw output splitter, profile selector, and highlighted checked filter toggles), **`Program Output`** (launch command `COPY`, rank filter, stdout/stderr & `[LOGPOINT]` stream), **`Find in Files`** (`Ctrl+Shift+F` / `Ctrl+Shift+H`, globs, atomic `QSaveFile` replace, and 1-click Search Everywhere handoff), **`GDB Console`** (`All Ranks` / `Rank N`, stream filter, `Raw MI` toggle, readline history/completion), **`Memory View`** (`HEX DUMP` with typed `(StructType*)0x...` overlays, cursor-offset calculator handoff, and `LIBRARY MEMORY MAP`), and **`Evaluator`** (`All Ranks` broadcast and autocomplete). |
-| **`MPI`** | **`MPI Diagnostics`** (`DEADLOCK ANALYZER`, `NETWORK LOG`, and `OPENMP INSPECTOR` with `libompd` region/team/task/barrier trees). |
-| **`Terminal`** | **`Terminal`** (`QTermWidget` `xterm-256color` truecolor Linux PTY with `Ctrl+Shift+C`/`V`, smart `Ctrl+C`/`V`, compact context menu, and clean prompt redraw on `Clear Terminal` without Zsh `Ctrl+L` expansion). |
-| **`Docs`** | **`Reference Manual`** (`DOCSETS` SQLite3 Zeal viewer + `MAN PAGES` `man -Thtml` viewer, lazy-indexed on first activation or `F1`) and **`Package Manager`** (lazy-loaded on first activation). |
-
-### GDB Console Readline Ergonomics (`GdbConsoleWidget`)
-
-* **Persistent Command History (`Up` / `Down`)**: Deduplicated command history persists across sessions in `~/.config/gridlock/gdb_history`. Pressing `Up` / `Down` walks history while preserving any unsent draft line when returning to the bottom.
-* **Incremental Reverse Search (`Ctrl+R`)**: Opens an inline `(reverse-i-search)` bar filtering command history live as you type; press `Ctrl+R` repeatedly to cycle older matches, `Tab`/`Right`/`Enter` to accept, or `Esc`/`Ctrl+G` to cancel and restore your original input.
-* **Live `complete` Tab Completion (`Tab`)**: Queries GDB's `complete <prefix>` via `GdbRankCoordinator` (with local fallback across common commands when offline) and opens an interactive completion popup (`Up`/`Down` to select, `Enter` to insert, `Esc` to close).
+| Rail Button | Shortcut | Hosted Bottom Tabs |
+| :--- | :---: | :--- |
+| **`Debug`** | `Alt+4` | **`Build`**, **`Program Output`**, **`Find in Files`** (`Ctrl+Shift+F` / `Ctrl+Shift+H`), **`GDB Console`** (`Up`/`Down` persistent `~/.config/gridlock/gdb_history`, `Ctrl+R` reverse-i-search, live `Tab` completion), **`Memory View`** (`HEX DUMP` with `(StructType*)0x...` overlays & `LIBRARY MEMORY MAP`), and **`Evaluator`**. |
+| **`MPI`** | `Alt+5` | **`MPI Diagnostics`** (`DEADLOCK ANALYZER`, `NETWORK LOG`, and `OPENMP INSPECTOR`). |
+| **`Terminal`** | `Alt+6` | **`Terminal`** (`QTermWidget` `xterm-256color` PTY or Qt6 fallback console). |
+| **`Docs`** | `Alt+7` | **`Reference Manual`** (`F1`, Zeal `.docset` + `man -Thtml`) and **`Package Manager`** (`spack`, `dnf`, `pacman`, `apt`, `zypper`, `rpm`). |
 
 ---
 
 ## 7. Quick Shortcut Summary
 
-See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference.md) for the complete categorized tables covering execution (`F5`, `F6`, `F10`, `F11`, `Shift+F11`, `Ctrl+F10`, `Ctrl+Shift+F10`), Search Everywhere (`Double Shift`, `Ctrl+P`, `Ctrl+Shift+P`), floating tools (`Ctrl+Alt+P/C/G/S/K`), perspectives (`Alt+1..4`), editor/LSP (`Tab`/`Shift+Tab`, `Ctrl+F`, `Ctrl+Space`, `F12`, `F9`), GDB console readline (`Up`/`Down`, `Ctrl+R`, `Tab`), and disassembly/CFG (`Space`, `X`, `Alt+P`, `Home`).
+See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) for the complete categorized tables covering execution (`F5`, `F6`, `F10`, `F11`, `Shift+F11`, `Ctrl+F10`, `Ctrl+Shift+F10`), Search Everywhere & AST outline (`Double Shift`, `Ctrl+P`, `Ctrl+Shift+O`, `Ctrl+Shift+P`), native editor selection & splits (`Ctrl+D`, `Shift+Alt+Drag`, `Ctrl+Shift+Alt+Up/Down`, `Alt+Up/Down`, `Ctrl+\`), view modes & perspectives (`Alt+1..3`, `Alt+8`, `Alt+4..7`, `Ctrl+Alt+D`, `Ctrl+Shift+Alt+3/4`), and floating tools (`Ctrl+Alt+P/C/G/S/K`).

@@ -38,13 +38,13 @@ GridLock delivers a unified, open-source workstation built around rank-aware ins
 | :--- | :--- |
 | **Parallel Debugging** | Coordinate 1 to 256 MPI ranks via `mpirun`/`mpiexec`, switch across dynamic rank sub-groups (`All Ranks`, `Root`, `Workers`, `Stopped`, `Diverged`, custom subsets), isolate stragglers in the STAT-style Merged Parallel Stack Tree, and inspect OpenMP regions, barriers, and task backtraces via `libompd`. |
 | **MPI Diagnostics** | Automatic wait-for deadlock and collective mismatch detection across 16 `MPI_*` routines, per-rank state cards (`RUN`, `BRK`, `DEADLOCK`, `EXITED`), and cross-rank variable outlier highlighting. |
-| **Execution Control** | Source/instruction stepping (`F10`, `F11`, `Shift+F11`, `stepi`, `nexti`), Run to Cursor, reverse execution, Copy-on-Write fork checkpoints (`Ctrl+Alt+K`), conditional/rank-scoped breakpoints, logpoints, hardware watchpoints, signal handling, and C++/syscall/library catchpoints. |
+| **Execution Control** | Source/instruction stepping (`F10`, `F11`, `Shift+F11`, `stepi`, `nexti`), automatic `[ASM STEP]` instruction-level stepping on sourceless library frames, Run to Cursor, reverse execution, Copy-on-Write fork checkpoints (`Ctrl+Alt+K`), symbolic/pending function breakpoints (`-break-insert -f`), conditional/rank-scoped breakpoints, zero-recompile non-stopping tracepoints/logpoints, source-path remapping (`set substitute-path`), hardware watchpoints, signal handling, and C++/syscall/library catchpoints. |
 | **Remote Debugging** | Attach to running `/proc` OpenMPI, MPICH, PMIx, and Slurm jobs (`Ctrl+Alt+P`), or use `Attach -> Remote Target` with [`remote.toml`](examples/remote.toml) presets for QEMU, `gdbserver --multi`, and SSH-tunneled targets. |
 | **Memory Analysis** | Fast `process_vm_readv` hex/ASCII inspection, `(StructType*)0x...` typed overlays, DWARF struct layout & 64-byte cache-line padding inspector, cross-rank byte diffing, CSV/`.bin` export, `/proc/<pid>/smaps` + `LD_PRELOAD` heap-caller treemap profiling, and a 64-bit programmer's calculator (`Ctrl+Alt+C`). |
 | **Scientific Visualization** | Multi-rank 1D overlays, 2D/3D row-major (C/C++) and column-major (Fortran) heatmaps and tensor tables with `Complex64`/`Complex128` decoding and `gnuplot` export (`Ctrl+Alt+G`), plus topological pointer graphs with live mutation diffs. |
-| **Binary Analysis** | Source-synced ELF64 disassembly, interactive 2D control flow graphs (`Space`), pseudo-C decompiler, cross-references, register editing, and validated binary patching (`Alt+P`). |
-| **Source Editing** | `clangd` LSP diagnostics, go-to-definition (`F12`), cross-file rename, inline variable values, Search Everywhere (`Double Shift` / `Ctrl+P`), fuzzy project/symbol search, Git diff gutter, offline Zeal `.docset`/`man` lookup (`F1`), and 19 dark/light themes. |
-| **Extensibility** | Modular pure-C99 plugin ABI v2.0 (`0x00020000u`, `gridlock_plugin_init`) with C++23 support, optional Lua/LuaJIT scripting host (`init.lua`, `gl.*`), live Plugin Playground (`-Dplugin_playground=true`), retained-mode 2D canvases, `--config-dir` isolation, live hot-reload, and `--verify-plugin` validation. |
+| **Binary Analysis** | Source-synced ELF64 disassembly, interactive 2D control flow graphs (`Space`), pseudo-C decompiler, synchronized `SOURCE / SPLIT / CFG / DECOMPILER / BINARY` view modes, SysV AMD64 ABI call-site/entry argument decoding (`rdi..r9`, `rax`, `xmm0..xmm7`) with one-click `Cast Address as Type...`, cross-references, register editing, and validated binary patching (`Alt+P`). |
+| **Source Editing** | Native UTF-8 byte-offset `PieceTable` + zero-copy `mmap` large-file engine (`1,000,000+` lines), Tree-sitter incremental AST syntax highlighting, `Ctrl+Shift+O` AST symbol outline, `Alt+Up`/`Alt+Down` AST selection expansion, sticky scope headers, true shared-buffer split views (`Ctrl+\`), multi-cursor (`Ctrl+D`) & UTF-8 column/box selection (`Shift+Alt+Drag`, `Ctrl+Shift+Alt+Up/Down`), inline per-rank value lenses, `clangd` LSP diagnostics/go-to-definition (`F12`)/rename, Search Everywhere (`Double Shift` / `Ctrl+P`), Git diff gutter, offline Zeal `.docset`/`man` lookup (`F1`), and 19 dark/light themes. |
+| **Extensibility** | Modular pure-C99 plugin ABI v2.0 (`0x00020000u`, `gridlock_plugin_init`) with C++23 support, optional Lua/LuaJIT scripting host (`init.lua`, `gl.*` including `gl.dbg.eval`, `gl.dbg.add_breakpoint` tracepoints, and EOL virtual-text extmarks), live Plugin Playground (`-Dplugin_playground=true`), retained-mode 2D canvases, `--config-dir` isolation, live hot-reload, and `--verify-plugin` validation. |
 | **HPC Integration** | Opt-in experimental Slurm batch submit/attach (`sbatch` / `srun` with automatic compute-node endpoint discovery and `scancel` cleanup), `#SBATCH` auto-detection, Spack/system package search, and one-click sanitized GDB/MI trace export. |
 
 > [!NOTE]
@@ -231,7 +231,7 @@ meson setup builddir
 ninja -C builddir
 ./builddir/gridlock
 
-# Run all 40 headless test suites:
+# Run all 59 headless test suites:
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 
 # Optional user-initiated ASan/UBSan + TSan multi-rank stress-soak harness (local dev only):

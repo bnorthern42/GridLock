@@ -1,9 +1,9 @@
-# Using Plugins in GridLock (`v0.13.0`)
+# Using Plugins in GridLock
 
 Plugins extend GridLock with custom inspection tools, 2D scientific canvases, solver-specific type visualizers, custom menus, modal/chorded keymaps, status-bar segments, inline extmarks, and diagnostics without modifying the core application. GridLock supports both **native compiled plugins** (C99 / C++23 `.so` / `.dylib` / `.dll` built against ABI v2.0) and **Lua / LuaJIT scripts** (`init.lua` via the optional `libgridlock_lua.so` host).
 
 > [!TIP]
-> Building your own solver visualizer, 2D canvas HUD, or workflow extension? See the complete [Plugin API v2.0 Hub](Plugin-API-Hub.md) ([C99 ABI](Plugin-C99-ABI.md) | [C++23 Guide](Plugin-CPP23-API.md) | [Lua / LuaJIT `gl.*` API](Plugin-Lua-API.md)), or try live prototyping in the opt-in **Plugin Playground** (`-Dplugin_playground=true`).
+> Building your own solver visualizer, 2D canvas HUD, or workflow extension? See the complete [Plugin API v2.0 Hub](Plugin-API-Hub) ([C99 ABI](Plugin-C99-ABI) | [C++23 Guide](Plugin-CPP23-API) | [Lua / LuaJIT `gl.*` API](Plugin-Lua-API)), or try live prototyping in the opt-in **Plugin Playground** (`-Dplugin_playground=true`).
 
 ---
 
@@ -215,7 +215,7 @@ gridlock --verify-plugin /path/to/libmy_plugin.so
 
 ### Scaffolding or Manually Placing Plugins
 
-To scaffold a new out-of-tree plugin repository with build files and `plugin.map` symbol hiding, run `lua scripts/init_plugin.lua` or follow the [C99 ABI v2.0 Reference](Plugin-C99-ABI.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).
+To scaffold a new out-of-tree plugin repository with build files and `plugin.map` symbol hiding, run `lua scripts/init_plugin.lua` or follow the [C99 ABI v2.0 Reference](Plugin-C99-ABI) and [C++23 Plugin Guide](Plugin-CPP23-API).
 
 To install a pre-compiled plugin manually (`.so` on Linux, `.dylib` on macOS, `.dll` on Windows):
 

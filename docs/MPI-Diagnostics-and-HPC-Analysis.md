@@ -11,7 +11,7 @@ Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks 
 **What you will do:** Halt a hung MPI job, identify why ranks are stalled, and jump straight to the offending caller line.
 
 1. When your multi-rank job stops making progress, press **`F6`** (or click **`Pause`** on the main toolbar) to halt all ranks simultaneously.
-2. Switch to the **`MPI`** perspective (`Alt+4`) or click the **MPI** icon on the bottom tool rail (`Alt+5`) to open **`MPI Diagnostics`**.
+2. Switch to the **`MPI`** perspective (`Alt+8`) or click the **MPI** icon on the bottom tool rail (`Alt+5`) to open **`MPI Diagnostics`**.
 3. Check the status pill in the header bar:
    * **`STATUS: NO CYCLE`** (teal): Fewer than two ranks are stalled in incompatible blocking MPI calls.
    * **`STATUS: COLL DIVERGENCE`** (crimson): Paused ranks are blocked in different collectives (for example, Rank 0 in `MPI_Bcast` while Rank 1 is in `MPI_Barrier`), or a collective is mixed with a point-to-point wait.
@@ -60,7 +60,7 @@ When an algorithm diverges on one rank (such as a ghost-cell boundary drift), co
 1. Open the **`Differential Grid`** tab while paused.
 2. Add the variable or expression you want to track across ranks.
 3. Scan for highlighted outlier cells: GridLock computes the cross-rank consensus value and flags any rank whose value differs from the majority so corrupted ranks stand out immediately.
-4. Click a divergent rank in the **Server Rack** panel (see [Server Rack View](Server-Rack-View.md)) to inspect its call stack, registers, and memory.
+4. Click a divergent rank in the **Server Rack** panel (see [Server Rack View](Server-Rack-View)) to inspect its call stack, registers, and memory.
 
 ---
 
@@ -70,7 +70,7 @@ When launching hybrid MPI + OpenMP binaries:
 
 1. Unless `OMP_NUM_THREADS` is already set in your environment or **Edit -> Preferences -> HPC / Cluster -> MPI Env Vars**, GridLock automatically sets `OMP_NUM_THREADS = max(1, cores / rankCount)` and `OMP_WAIT_POLICY=PASSIVE` so oversubscribed jobs do not spin-lock your CPU.
 2. While paused inside an OpenMP parallel region, use the **`Thread:`** dropdown at the top of the **Call Stack** panel to switch between worker threads on the focused rank.
-3. For a full hands-on Fortran 90/2008 + OpenMP + MPI walkthrough (including `set scheduler-locking on/off`), see the [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP.md).
+3. For a full hands-on Fortran 90/2008 + OpenMP + MPI walkthrough (including `set scheduler-locking on/off`), see the [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP).
 
 ---
 
@@ -98,4 +98,4 @@ When a rank stops inside an internal MPI library frame without DWARF symbols (`?
 * **Package Manager & Environment Verification:** Use the **`Package Manager`** tab on the Docs rail (`Alt+7`) to verify installed MPI/Spack packages (see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search)).
 
 > [!TIP]
-> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), multi-rank telemetry tables (`gl.ui.create_panel`), and `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Plugin-Lua-API.md) and [C++23 Plugin Guide](Plugin-CPP23-API.md).
+> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), multi-rank telemetry tables (`gl.ui.create_panel`), and `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Plugin-Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).

@@ -3,8 +3,8 @@
 This guide documents the host-side architecture of GridLock's modular **C99 Plugin ABI v2.0** (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`) implemented under `src/core/plugins/` and `src/ui/`, including `PluginHostBridge` subsystem orchestration, `RTLD_GLOBAL` symbol visibility for C-backed LuaRocks, pre-`dlopen` workspace SHA-256 trust gating, `--config-dir` isolation, sandboxed `PluginVerifier` conformance checks, and the shell-free `PluginInstaller` pipeline.
 
 See also:
-* [Plugin API v2.0 Documentation Hub](Plugin-API-Hub.md) ([C99 ABI](Plugin-C99-ABI.md) | [C++23 Guide](Plugin-CPP23-API.md) | [Lua / LuaJIT `gl.*` API](Plugin-Lua-API.md))
-* [Using Plugins in GridLock](Plugins.md) (End-User Guide)
+* [Plugin API v2.0 Documentation Hub](Plugin-API-Hub) ([C99 ABI](Plugin-C99-ABI) | [C++23 Guide](Plugin-CPP23-API) | [Lua / LuaJIT `gl.*` API](Plugin-Lua-API))
+* [Using Plugins in GridLock](Plugins) (End-User Guide)
 
 ---
 
@@ -33,7 +33,7 @@ flowchart TD
     LDR["loader/ (PluginManager, PluginManifestParser, SHA-256 Gate, RTLD_GLOBAL)"]
     PHB["PluginHostBridge (gridlock_host_api_t v2.0 + PluginBindingContext)"]
     CORE["core_api/ (CoreApiSubSystem: alloc, logs, paths, trust, defer_fn)"]
-    BUF["buffers/ (BufferExtensionStore, VirtualBufferModel, extmarks)"]
+    BUF["buffers/ (BufferExtensionStore -> BufferEngine + AnchorStore extmarks)"]
     KM["keymaps/ (KeymapTrieEngine, CommandRegistry, modal/chord trie)"]
     AC["autocmds/ (AutocmdDispatcher: priority, glob, vetoable hooks)"]
     DBG["debugger/ (DebuggerExtensionRegistry, TypeVisualizerBridge, async MI)"]
@@ -81,7 +81,7 @@ flowchart TD
 | `loader/` | `PluginManager`, `PluginManifestParser` | Discovery across `<config-dir>/plugins/` and `<workspace>/.gridlock/plugins/`, POSIX permission & symlink checks, pre-`dlopen` SHA-256 trust gate, `QLibrary::ExportExternalSymbolsHint` (`RTLD_GLOBAL`), `STB_GNU_UNIQUE` detection, and deterministic `numericPluginId` sweep on unload/hot-reload. |
 | `PluginHostBridge.{hpp,cpp}` | `PluginHostBridge`, `IPluginSubsystem` | Root `gridlock_host_api_t` v2.0 factory, `PluginBindingContext` isolation, `onPluginLoaded` / `onPluginUnloading` / `clearAll` lifecycle dispatch, and `noexcept` C ABI exception firewalls. |
 | `core_api/` | `CoreApiSubSystem` | `host->core`: tracked heap (`alloc_bytes`/`free_bytes`), ANSI/OSC-sanitized logging, `--config-dir`-aware config/data/workspace paths, trust queries, and cancellable GUI-thread `defer_fn` timers. |
-| `buffers/` | `BufferExtensionStore`, `VirtualBufferModel` | `host->buf`: virtual scratch/read-only buffers (`gridlock://...`), 0-based line slices, cursor/selection sync, and namespaced `O(log L + K)` extmarks (gutter signs, line highlights, inline EOL virtual text). |
+| `buffers/` | `BufferExtensionStore` | `host->buf`: binds directly to `BufferEngine` (`PieceTable` + `AnchorStore`) for both file-backed and virtual (`gridlock://...`) buffers, 0-based line slices, cursor/selection sync, and namespaced `O(log N + K)` `AnchorStore` extmarks (gutter signs, line highlights, inline EOL virtual text). |
 | `keymaps/` | `KeymapTrieEngine`, `CommandRegistry` | `host->keymap`: Command Palette & `Tools -> Plugins` command registry plus modal (`Global`, `Normal`, `Insert`, `Visual`, `Debug`) and chorded (`<leader>mr`, `C-c m r`) prefix trie. |
 | `autocmds/` | `AutocmdDispatcher` | `host->autocmd`: priority-sorted, glob-filtered, and vetoable lifecycle hooks (`BufReadPost`, `BufWritePre`, `BufWritePost`, `CursorMoved`, `ModeChanged`, `BuildFinished`, `ThemeChanged`, `DebugLaunchPre`, `DebugSessionStart`, `RankStopped`, `BreakpointHit`, `FinalizeDetected`). |
 | `debugger/` | `DebuggerExtensionRegistry`, `TypeVisualizerBridge` | `host->dbg`: rank telemetry, token-stripped `send_mi_async`, regex type visualizers in `VariablesDockWidget`, per-rank badges in `ServerRackView`, zero-call DWARF type/contiguous-range queries, and silent memory reads. |

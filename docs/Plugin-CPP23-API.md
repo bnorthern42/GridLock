@@ -7,7 +7,7 @@ C++23 plugins compile directly against the pure-C99 headers in `include/gridlock
 ## 1. ABI & Exception Firewall Rules
 
 1. **Never unwind C++ exceptions across C ABI frames:** Every callback passed to GridLock (`gridlock_plugin_init`, `shutdown`, command callbacks, autocmds, type visualizers, variable actions, canvas click/key handlers) **must** catch all exceptions (`try { ... } catch (...) { return GRIDLOCK_ERR_UNSUPPORTED; }`) and be marked `noexcept`.
-2. **Keep `gridlock_plugin_init` in `extern "C"`:** `include/gridlock/plugin_api.h` wraps declarations in `extern "C" { ... }` under `__cplusplus`. Export `gridlock_plugin_init` with `GRIDLOCK_PLUGIN_EXPORT` and hide internal symbols via `-fvisibility=hidden -fvisibility-inlines-hidden` plus a `plugin.map` linker version script (see [C99 ABI v2.0 Reference](Plugin-C99-ABI.md#symbol-hiding-linker-version-script-pluginmap)).
+2. **Keep `gridlock_plugin_init` in `extern "C"`:** `include/gridlock/plugin_api.h` wraps declarations in `extern "C" { ... }` under `__cplusplus`. Export `gridlock_plugin_init` with `GRIDLOCK_PLUGIN_EXPORT` and hide internal symbols via `-fvisibility=hidden -fvisibility-inlines-hidden` plus a `plugin.map` linker version script (see [C99 ABI v2.0 Reference](Plugin-C99-ABI#symbol-hiding-linker-version-script-pluginmap)).
 3. **Deterministic RAII State Ownership:** Store plugin state in a `struct` owned via `std::unique_ptr` (released into `out_desc->plugin_ctx` on success and deleted inside `shutdown`) or allocate tracked host buffers via `host->core->alloc_bytes` wrapped in a custom RAII deleter that runs before `shutdown()` returns.
 
 ---
@@ -222,7 +222,7 @@ extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_i
 
 ## 5. Build Recipes (Meson, CMake & Make with `plugin.map`)
 
-Include `plugin.map` (see [C99 ABI v2.0 Reference](Plugin-C99-ABI.md#symbol-hiding-linker-version-script-pluginmap)) so C++ inline/template statics never emit `STB_GNU_UNIQUE` symbols that prevent live hot-reloading.
+Include `plugin.map` (see [C99 ABI v2.0 Reference](Plugin-C99-ABI#symbol-hiding-linker-version-script-pluginmap)) so C++ inline/template statics never emit `STB_GNU_UNIQUE` symbols that prevent live hot-reloading.
 
 ### Meson (`meson.build` + `meson_options.txt`)
 

@@ -135,7 +135,7 @@ In `tutorial/deadlock_ring.cpp`, every rank tries to pass a 64 KB `std::vector<i
 2. Click **`▶ Run Target`**. Notice the program never prints `"Received payload=..."` and never exits: all 4 ranks stay stuck.
 3. Click **`⏸ Pause Rank`** on the top toolbar to interrupt the hung processes and inspect where they are blocked.
 4. Open the Deadlock Analyzer:
-   * Click the **`MPI`** button on the far-right of the top toolbar (or press **`Alt+3`**, or click the second icon on the bottom-left vertical tool rail via **`Alt+5`** and select the **`MPI Diagnostics`** tab).
+   * Click the **`MPI`** button on the far-right of the top toolbar (or press **`Alt+8`**, or click the second icon on the bottom-left vertical tool rail via **`Alt+5`** and select the **`MPI Diagnostics`** tab).
    * Make sure **`DEADLOCK ANALYZER`** is selected in the panel header.
 
 ![Deadlock Analyzer wait-for cycle on deadlock_ring.cpp](screenshots/tutorial_deadlock_analyzer.png)
@@ -187,11 +187,11 @@ MPI collective routines (`MPI_Bcast`, `MPI_Barrier`, `MPI_Reduce`, `MPI_Allreduc
    * Click **`CALL STACK`** in the top-right dock.
    * Click **`RANK 0`** in **`SERVER RACK`**: the backtrace shows `MPI_Bcast` called from `collective_mismatch.cpp:50`.
    * Click **`RANK 1`** in **`SERVER RACK`**: the backtrace shows `MPI_Barrier` called from `collective_mismatch.cpp:60`.
-4. Open **`MPI Diagnostics`** (`Alt+3`):
+4. Open **`MPI Diagnostics`** (`Alt+5` or `Alt+8`):
    * In **`DEADLOCK ANALYZER`**, the status badge reads **`STATUS: COLL DIVERGENCE`** (`Collective Divergence: Rank 0 in MPI_Bcast vs Rank 1 in MPI_Barrier`).
    * Click **`NETWORK LOG`** in the `MPI Diagnostics` header bar and set the filter dropdown to **`Collectives`** to review the mismatched collective entries across even and odd ranks.
 5. Visualize the branch split on the Control Flow Graph:
-   * Click **`REVERSE`** on the top toolbar (`Alt+2`). Even rank badges (`[R0]`, `[R2]`) sit on the basic block calling `MPI_Bcast`, while odd rank badges (`[R1]`, `[R3]`) sit on the sibling block calling `MPI_Barrier`.
+   * Click **`BINARY`** on the top toolbar (`Alt+3`). Even rank badges (`[R0]`, `[R2]`) sit on the basic block calling `MPI_Bcast`, while odd rank badges (`[R1]`, `[R3]`) sit on the sibling block calling `MPI_Barrier`.
 6. **How to Fix the Bug**: Move `MPI_Bcast(&cfg.broadcast_seed, 1, MPI_INT, 0, MPI_COMM_WORLD);` above `if (rank % 2 == 0)` so all ranks execute the broadcast unconditionally before doing rank-specific work on `local_work`.
 
 ---
@@ -236,7 +236,7 @@ Not all MPI bugs hang; silent numerical corruption is often harder to catch. `tu
 ```
 
 ### Click-by-Click Walkthrough
-1. Select **`ghost_cell_drift (MPI)`** in **`TARGET:`** and set **`RANKS (-np):`** to **`4`** (press `Alt+1` first if you are still in the `REVERSE` view).
+1. Select **`ghost_cell_drift (MPI)`** in **`TARGET:`** and set **`RANKS (-np):`** to **`4`** (press `Alt+1` or `Alt+2` first if you are still in the `BINARY` view).
 2. Skip the healthy iterations (`step = 0, 1, 2`) automatically using a conditional breakpoint:
    * **Right-click** the gutter next to **line `69`** (`stencil_center = domain[domain.size() / 2];`).
    * In **`Condition:`**, type `step == 3` (or leave `Condition:` empty and set **`Ignore:`** to `3` hits) and click **`Done`**.
@@ -352,7 +352,7 @@ Point-to-point `MPI_Recv` matches incoming messages on three envelope fields: **
    * Click **`RANK 0`** in **`SERVER RACK`** (paused at line 53): in **`VARIABLES`**, `send_tag` is **`100`** and `pkt.payload_tag` is **`100`**.
    * Click **`RANK 1`** in **`SERVER RACK`** (paused at line 61): in **`VARIABLES`**, `expected_tag` is **`200`**.
 4. Click **`⏭ Continue`** (`F5`) so the ranks enter the MPI calls, then click **`⏸ Pause Rank`** after a moment:
-   * Open **`MPI Diagnostics`** (`Alt+3`): `Rank 1` remains stuck inside `MPI_Recv` at line 61 while `Ranks 0, 2, 3` have moved on to `MPI_Finalize` (line 73).
+   * Open **`MPI Diagnostics`** (`Alt+5` or `Alt+8`): `Rank 1` remains stuck inside `MPI_Recv` at line 61 while `Ranks 0, 2, 3` have moved on to `MPI_Finalize` (line 73).
    * Click **`NETWORK LOG`** in the `MPI Diagnostics` header bar and set the traffic dropdown to **`Point-to-Point`** to compare the `TAG / COMM` column between Rank 0's send (`tag=100`) and Rank 1's unmatched receive (`tag=200`).
 5. **How to Fix the Bug**: Change line `56` from `const int expected_tag = 200;` to `const int expected_tag = 100;` (or `MPI_ANY_TAG` if Rank 1 accepts any tag and checks `status.MPI_TAG` afterward), save (`Ctrl+S`), and rebuild (`Ctrl+B`).
 

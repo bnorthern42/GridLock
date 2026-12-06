@@ -76,10 +76,10 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 - `defer_fn(host_ctx, delay_ms, fn, user_data)` - Schedules a one-shot callback on the Qt GUI thread; cancelled automatically on plugin unload.
 
 ### `host->buf` (`include/gridlock/plugin_buf_api.h`)
-- `open_virtual(host_ctx, uri_utf8, title_utf8, readonly, out_buf_id)` / `close_buffer(host_ctx, buf_id)` / `find_buffer(...)` / `get_active_buffer(...)`
-- `get_line_count(host_ctx, buf_id, out_count)` / `get_lines(...)` / `set_lines(...)`
+- `open_virtual(host_ctx, uri_utf8, title_utf8, flags, out_buf_id)` / `close_buffer(host_ctx, buf_id)` / `find_buffer(...)` / `get_active_buffer(...)`
+- `get_line_count(host_ctx, buf_id, out_count)` / `get_lines(...)` / `set_lines(...)` *(backed directly by `BufferEngine` `PieceTable`)*
 - `get_cursor(...)` / `set_cursor(...)` / `get_selection(...)` / `set_selection(...)`
-- `create_namespace(host_ctx, name_utf8, out_ns_id)` / `set_extmark(...)` / `del_extmark(...)` / `clear_namespace(...)`
+- `create_namespace(host_ctx, name_utf8, out_ns_id)` / `set_extmark(...)` / `del_extmark(...)` / `clear_namespace(...)` *(backed directly by `AnchorStore`)*
 
 ### `host->keymap` (`include/gridlock/plugin_keymap_api.h`)
 - `register_command(host_ctx, desc)` / `unregister_command(host_ctx, command_id_utf8)` / `invoke_command(host_ctx, command_id_utf8, args_utf8)`

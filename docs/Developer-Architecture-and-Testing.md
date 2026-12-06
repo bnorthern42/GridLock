@@ -1,6 +1,6 @@
 # Developer Architecture and Testing
 
-GridLock (`v0.13.0`) is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and Meson (`>= 1.3.0`), with modular translation units split under 500 lines (hard repository ceiling `< 800` lines) and per-subdirectory architectural `README.md` guides across `src/`, `tests/`, and `scripts/`.
+GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and Meson (`>= 1.3.0`), with modular translation units kept under 500 lines (hard repository ceiling `< 800` lines) and per-subdirectory architectural `README.md` guides across `src/`, `tests/`, and `scripts/`.
 
 ---
 
@@ -8,8 +8,8 @@ GridLock (`v0.13.0`) is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and
 
 ```text
 GridLock/
-├── meson.build                     # Build definition: gridlock, optional gridlock_lua, tutorials, and 40 test suites
-├── meson_options.txt               # Build options (-Dlua, -Dplugin_playground, -Dcapstone, -Dlibdw, etc.)
+├── meson.build                     # Build definition: gridlock, optional gridlock_lua, tutorials, and 59 test suites
+├── meson_options.txt               # Build options (-Dtreesitter, -Dlua, -Dplugin_playground, -Dcapstone, -Dlibdw, etc.)
 ├── agent.md                        # Architectural invariants, Graphify workflow, and < 800-line style rules
 ├── include/gridlock/               # Pure-C99 Plugin ABI v2.0 headers (plugin_api.h + 7 modular sub-table headers)
 ├── plugins/
@@ -22,44 +22,55 @@ GridLock/
 ├── resources/                      # Qt .qrc bundles (icons, Nerd Font glyphs, base stylesheets)
 ├── scripts/                        # init_plugin.lua, build_deb.sh, prepare_mkdocs_from_wiki.py, build_appimage.sh, capture_ui.sh
 ├── tutorial/                       # 14 bundled C, C++, and Fortran MPI/OpenMP tutorial targets
-├── tests/                          # 40 QtTest suites (ui/, dap/, hpc/, core/) + Python unittest suite (scripts/)
+├── tests/                          # 59 QtTest suites (editor/, ui/, dap/, hpc/, core/) + Python unittest suite (scripts/)
 └── src/
     ├── main.cpp                    # CLI fast-path (--verify-plugin, --snapshot, --config-dir), Wayland/QPA setup
     ├── RankState.hpp               # Per-rank execution, frame, watch, and register telemetry model
     ├── automation/                 # GridLockAutomationRunner (--test-mode) and TestGenerator
     ├── core/
     │   ├── commands/               # IDebugCommand implementations (Launch, Continue, Step, Pause, etc.)
-    │   ├── hpc/                    # Organized into gdb/, dap/, lsp/, memory/, analysis/, system/
+    │   ├── debugger/               # DebugStepModeController (automatic [ASM STEP] on sourceless frames)
+    │   ├── editor/                 # PieceTable, MappedFileLoader (mmap), SelectionSet, EditHistory, AnchorStore, BufferEngine
+    │   ├── hpc/                    # Organized into gdb/, dap/, lsp/, memory/, analysis/ (SysVAmd64AbiDecoder), system/
     │   ├── managers/               # ConfigManager*, Session, Shortcut, Theme, Docset*, Spack (< 500 lines)
     │   ├── models/                 # VariableNode and lazy-expanding VariableTreeModel
     │   ├── plugins/                # PluginHostBridge + IPluginSubsystem modules:
     │   │   ├── loader/             #   PluginManager, PluginManifestParser, SHA-256 trust gate, RTLD_GLOBAL
     │   │   ├── core_api/           #   CoreApiSubSystem (alloc, logs, paths, trust, defer_fn)
-    │   │   ├── buffers/            #   BufferExtensionStore, VirtualBufferModel, extmarks
+    │   │   ├── buffers/            #   BufferExtensionStore bound directly to BufferEngine + AnchorStore extmarks
     │   │   ├── keymaps/            #   KeymapTrieEngine, CommandRegistry (modal & chorded keymaps)
     │   │   ├── autocmds/           #   AutocmdDispatcher (priority, glob, vetoable hooks)
-    │   │   ├── debugger/           #   DebuggerExtensionRegistry, TypeVisualizerBridge, async MI
+    │   │   ├── debugger/           #   DebuggerExtensionRegistry, TypeVisualizerBridge, eval_expr, set_breakpoint, async MI
     │   │   ├── ui_surfaces/        #   DeclarativeUiRegistry, PluginPanelModel, PluginCanvasWidget
     │   │   ├── extras/             #   MarksAndRegistersStore, PluginDiagnosticsStore
     │   │   └── playground/         #   PluginPlaygroundRunner (-Dplugin_playground=true isolated runner)
-    │   └── utils/                  # CliParser, SearchEverywhereEngine, ElfBinaryInspector*, ClangdLspClient
+    │   └── utils/                  # CliParser, SourcePathMapper, SearchEverywhereEngine, ElfBinaryInspector*, ClangdLspClient
+    ├── services/
+    │   └── editor/                 # TreeSitterService, AstOutline, StickyScopeResolver, InlineRankLensService
     └── ui/
-        ├── mainwindow/             # Cohesive < 500-line units (Toolbar, Perspectives, Execution, Plugins, PluginSurfaces)
-        ├── EditorTabManager.*      # Multi-tab, split editor, and virtual/playground buffer coordinator
+        ├── mainwindow/             # Cohesive < 500-line units (Toolbar, ToolbarLayout, Perspectives, Execution, Plugins)
+        ├── editor/                 # EditorViewport, EditorController, EditorGutter, TextLayoutCache (QTextLayout)
+        ├── EditorTabManager.*      # Multi-tab, shared-BufferEngine split panes, and virtual/playground buffer coordinator
         ├── widgets/console/GdbConsoleWidget.* # 60 FPS coalesced GDB/MI console with readline history, Ctrl+R, Tab complete
         ├── dialogs/                # Organized into plotter/, graph/, calculator/, debugger/, project/, search/, preferences/, tutorial/
-        ├── docks/                  # VariablesDockWidget, CallStackDockWidget, TerminalDockWidget, PluginReportDockWidget
+        ├── docks/                  # Variables, CallStack, BreakpointsDockWidget, TerminalDockWidget, PluginReportDockWidget
         ├── shaders/                # Precompiled SPIR-V GLSL 450 heatmap shaders
-        ├── views/                  # editor/ (SourceCodeView*, AsmSyntaxRules), disassembly/, memory/, mpi/
+        ├── views/                  # editor/ (SourceCodeView* facade, InlineFindBar), disassembly/, memory/, mpi/
         └── widgets/                # mpi/, console/, explorer/, playground/ (PluginPlaygroundSidebarWidget)
 ```
 
-### Command-Line Flag Reference (`src/core/utils/CliParser.hpp`)
+### Command-Line Flag Reference (`src/core/utils/CliParser.cpp`)
 
 | Flag / Argument | Mode | Description |
 | :--- | :---: | :--- |
-| `[target] [-- <args...>]` | Interactive / Headless | Opens an ELF binary, source file, or workspace directory and records `<args...>` as inferior program arguments. |
+| `[target] [-- <args...>]` *(or `--args <args...>`)* | Interactive / Headless | Opens an ELF binary, source file, or workspace directory and records `<args...>` as inferior program arguments. |
+| `--ranks <N>` / `-np <N>` | Interactive / Headless | Pre-populates the MPI rank count (`1..256`) at startup. |
+| `--attach <pid>` | Interactive | Attaches directly to a running local process `<pid>` at startup. |
+| `--remote <host:port>` | Interactive | Connects directly to a `gdbserver` or `qemu-user -g` remote stub at startup. |
+| `--core <file>` | Interactive | Loads a post-mortem core dump `<file>` alongside `[target]`. |
+| `--session <name>` | Interactive | Loads the named session snapshot `.gridlock/sessions/<name>.toml` on launch. |
 | `--config-dir <path>` | Interactive / Headless | Overrides the configuration root (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock`), isolating `config.toml`, `plugins/`, and `init.lua`. |
+| `--export-mi-trace <file>` | Interactive / Headless | Captures and writes a sanitized GDB/MI3 session transcript to `<file>` for reproducible bug reports. |
 | `--headless` | Offscreen (`offscreen` QPA) | Runs GridLock without requiring an X11 or Wayland display server. |
 | `--snapshot <file.png>` | Offscreen (`offscreen` QPA) | Renders the workspace window headlessly and exports a PNG screenshot to `<file.png>`. |
 | `--verify-plugin <path>` | Headless Sandbox (`QCoreApplication`) | Runs `PluginVerifier::verifyBinary(<path>)` in an isolated sandbox (symbol hygiene, ABI v2.0 `0x00020000u` headers, command/visualizer validation, dry-run lifecycle, and leak check), exiting `0` on `[PASS]` or `1` on `[FAIL]`. |
@@ -75,9 +86,12 @@ GridLock/
 
 ```mermaid
 flowchart TD
-    Entry(["main.cpp / CliParser"]) --> MW["MainWindow (Perspectives & Docks)"]
+    Entry(["main.cpp / CliParser"]) --> MW["MainWindow (Perspectives, View Modes & Docks)"]
     MW --> Editor["EditorTabManager & SourceCodeView"]
-    MW --> Docks["ServerRackView, Variables, CallStack, MemView, Disassembly"]
+    Editor --> BufEngine["BufferEngine (PieceTable + SelectionSet + AnchorStore)"]
+    BufEngine --> TS["TreeSitterService, AstOutline & StickyScopeResolver"]
+    Editor --> Viewport["EditorViewport, EditorController & EditorGutter"]
+    MW --> Docks["ServerRackView, Variables, CallStack, Breakpoints, MemView, Disassembly"]
     MW --> Dialogs["ArrayPlotDialog, PointerGraphDialog, CommandPalette, Preferences"]
     MW --> Coord["IBackendCoordinator"]
     MW --> LSP["ClangdLspClient"]
@@ -90,129 +104,69 @@ flowchart TD
     MW --> Managers[("ConfigManager, ThemeManager, SessionManager, DocsetManager")]
 ```
 
+### Native Editor Engine (`src/core/editor/`, `src/services/editor/`, `src/ui/editor/`)
+
+GridLock's source and disassembly editor stack uses zero `QPlainTextEdit`, `QTextDocument`, or `QSyntaxHighlighter` instances:
+
+1. **`PieceTable` + `MappedFileLoader` (`src/core/editor/`)**:
+   * Immutable original buffer (backed by zero-copy `QFile::map` via `MappedFileLoader` for files `>= 2 MiB`) paired with an append-only UTF-8 add buffer and a persistent balanced AVL tree storing subtree byte lengths and `\n` counts (`O(log N)` line/byte-offset queries).
+   * Single-pass `std::memchr` initial newline indexing and `O(P + K)` balanced `PieceTable::apply_batch` reconstruction for multi-thousand-cursor transactions (`64+ MiB` / `1,000,000+` line buffers open, index, and render in `~50 ms`).
+2. **`SelectionSet`, `EditHistory` & Unified `AnchorStore` (`src/core/editor/`)**:
+   * `SelectionSet` maintains sorted, non-overlapping UTF-8 `[anchor, head]` byte selections with `Ctrl+D` next-occurrence expansion, UTF-8 column/box selection (`setBoxSelection`), and an AST byte-range stack for `Alt+Up` / `Alt+Down` structural selection.
+   * `AnchorStore` tracks byte-anchored ranges across 5 categories—`Breakpoint`, `RankPC`, `Diagnostic`, `GitDiff`, and `Extmark` (EOL virtual text)—shifting anchors deterministically across edits and undo/redo (`Left` vs `Right` gravity).
+   * `BufferEngine` wraps `PieceTable`, `EditHistory`, and `AnchorStore` inside `std::shared_ptr<BufferEngine>` so split editor panes (`Ctrl+\`) share one underlying buffer, undo stack, and breakpoint/extmark set while keeping independent `EditorViewport` scroll offsets and `SelectionSet` cursors.
+3. **`TreeSitterService`, `AstOutline`, `StickyScopeResolver` & `InlineRankLensService` (`src/services/editor/`)**:
+   * `TreeSitterService` (`-Dtreesitter=auto`) parses `PieceTable` chunks incrementally via `TSInput`, driving theme-aware syntax spans, instant document symbol extraction (`AstOutline` for `Ctrl+Shift+O` / `@`), `ancestorsAtByteOffset` structural selection, `StickyScopeResolver` pinned scope headers (`editor.sticky_scroll`), and automatic `2 MB` viewport-windowed highlighting on huge files.
+   * `InlineRankLensService` samples referenced identifiers on active/visible source lines across stopped MPI ranks and attaches compact `// r0: iter=14 | r1..3: iter=15` EOL virtual text via `AnchorStore` extmarks.
+4. **`EditorViewport`, `EditorController`, `EditorGutter` & `TextLayoutCache` (`src/ui/editor/`)**:
+   * Direct `QAbstractScrollArea` viewport painting visible lines only via LRU-cached `QTextLayout` (`TextLayoutCache`), rendering sticky scope headers, multi-rank PC badges (`[R0, R2..R7]`), hollow-diamond logpoints, wavy diagnostic underlines, box/multi-cursor carets, and EOL virtual-text lenses.
+
 ### Polymorphic Debugger Coordinators (`src/core/hpc/gdb/`, `src/core/hpc/dap/`)
-
-```mermaid
-classDiagram
-    class IBackendCoordinator {
-        <<interface>>
-        +launchParallelMpi(binary, ranks, args)
-        +continueRank(rankId)
-        +stepOverRank(rankId)
-        +pauseAll()
-        +stopAll()
-        +requestStackFrames(rankId)
-        +evaluateExpression(rankId, expr)
-        +rankStateUpdated(rankId, state)
-        +stackFramesReceived(rankId, frames)
-    }
-    class GdbRankCoordinator {
-        -m_ranks: QHash~int, RankContext~
-        -m_fifoDir: QString
-        +attachToProcesses(entries)
-        +attachToRemoteTargets(targets)
-        +sendMiCommand(rankId, cmd)
-    }
-    class DapCoordinator {
-        -m_process: QProcess
-        -m_nextSeq: int
-        +sendRequest(command, args)
-        +readMemory(rankId, addr, count)
-    }
-    class RankState {
-        +int rankId
-        +QString currentState
-        +QString currentFunction
-        +QString currentFile
-        +int currentLine
-        +QMap~int, QString~ registers
-    }
-    IBackendCoordinator <|.. GdbRankCoordinator
-    IBackendCoordinator <|.. DapCoordinator
-    IBackendCoordinator ..> RankState : emits
-```
-
-### Multi-Rank MPI Launch, Stop & Inspection Sequence
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant MainWindow
-    participant GdbRankCoordinator
-    participant MpiProcess as "mpirun + gdb --interpreter=mi3"
-    participant Inspectors as "ServerRackView / Source / Variables"
-
-    User->>MainWindow: Click Run Target (-np N)
-    MainWindow->>GdbRankCoordinator: launchParallelMpi(binary, N, args)
-    GdbRankCoordinator->>MpiProcess: Spawn MPMD job wired to r0..rN-1 FIFOs
-    MpiProcess-->>GdbRankCoordinator: *stopped (breakpoint-hit, frame, thread-id)
-    GdbRankCoordinator-->>MainWindow: rankStateUpdated(rankId, RankState)
-    MainWindow->>Inspectors: Update ServerRackView, SourceCodeView, DisassemblyView
-    MainWindow->>GdbRankCoordinator: requestStackFrames(focusedRank) & -var-list-children
-    GdbRankCoordinator-->>Inspectors: Populate CallStackDockWidget & VariablesDockWidget
-```
 
 `IBackendCoordinator` defines a backend-agnostic Qt signal/slot contract implemented by two coordinators:
 
 1. **`GdbRankCoordinator` (`GdbRankCoordinator.cpp`, `GdbRankCommands.cpp`, `GdbRankInspection.cpp`, `GdbMiParser.cpp`)**:
-   * **Local MPMD Launch**: Allocates `/tmp/gridlock_mi_<pid>_<seq>/r<i>.{in,out}` named pipes (`mkfifo`, `0600`, `O_RDWR | O_NONBLOCK`) and launches one `mpirun` job with `:`-separated `-np 1` GDB/MI3 clauses.
-   * **Local Attach (`attachToProcesses`)**: Spawns one `gdb --interpreter=mi3` instance per selected `ProcessEntry` sorted by `mpiRank`, sends `-target-attach <pid>`, syncs cached breakpoints, and detaches cleanly via `-target-detach` on session stop.
-   * **Remote Stubs (`attachToRemoteTargets`)**: Spawns `gdb` or `gdb-multiarch`, loads local DWARF info via `-file-exec-and-symbols`, and connects via `-target-select remote <endpoint>` or `-target-select extended-remote <endpoint>`.
-   * **Execution Control, Silent Plugin Channels, Signals & Checkpoints**: Supports `nexti` (`-exec-next-instruction`), `Run to Cursor` (`-exec-until`), `Jump` (`-exec-jump`), `Force Early Return` (`-exec-return`), `haltAll` (`F6`), in-place `-gdb-set` variable/register writes, non-destructive `-break-enable`/`-break-disable`, temporary `-break-insert -t`, `rbreak`, `-break-commands`, `handle <SIG>` / `info handle` (token `210`), `complete` tab completion (token `211`), copy-on-write `checkpoint` / `info checkpoints` / `restart` / `delete checkpoint` (tokens `212` and `213`), dedicated silent plugin token sets (`m_pendingPluginEvals` and `m_pendingPluginMemReads`), client-side `{ident}` logpoints, hardware watchpoints (`-break-watch [-r|-a]`), and Process Record (`record full`).
+   * **Local MPMD Launch**: Allocates `/tmp/gridlock_mi_<pid>_<seq>/r<i>.{in,out}` named pipes (`mkfifo`, `0600`, `O_RDWR | O_NONBLOCK`), applies `SourcePathMapper` `-gdb-set substitute-path` rules across all ranks, and launches one `mpirun` job with `:`-separated `-np 1` GDB/MI3 clauses.
+   * **Local & Remote Attach (`attachToProcesses`, `attachToRemoteTargets`)**: Attaches per-rank `gdb --interpreter=mi3` instances via `-target-attach <pid>` or `-target-select [extended-]remote <endpoint>` with `-file-exec-and-symbols`.
+   * **Symbolic Breakpoints, Zero-Recompile Tracepoints & Auto-Assembly Stepping**:
+     * Symbolic and pending shared-library breakpoints (`-break-insert -f <symbol>`, resolving `<PENDING>` -> `0x...` on `=breakpoint-modified` after `dlopen`).
+     * Non-stopping tracepoints/logpoints (`BreakpointManager` + `gl.dbg.add_breakpoint`) evaluating `{expr}` / `log_expr` across ranks, invoking Lua/plugin `on_hit` callbacks, and resuming automatically (`-exec-continue`) without UI stop flicker.
+     * `DebugStepModeController` detects sourceless stop frames (missing file/line or unmapped build path), lights the `[ASM STEP]` toolbar badge, opens the disassembly split (`m_preAutoAsmViewMode`), routes `F11`/`F10` to `-exec-step-instruction` / `-exec-next-instruction`, and restores the user's source layout when stepping back into a frame with debug symbols.
+     * `SysVAmd64AbiDecoder` annotates `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, `rax`, and `xmm0..xmm7` in `RegisterView` at `call` sites and function prologues, paired with one-click `Cast Address as Type...` (`(Type*)0x...`) handoff to `MemView` and `Variables`.
 2. **`DapCoordinator` (`DapCoordinator.cpp`, `DapCoordinatorRequests.cpp`)**:
    * Speaks JSON-RPC 2.0 (`Content-Length` framing) to `lldb-dap` (or `lldb-vscode`), mapping 0-based `rankId` to 1-based DAP `threadId`, supporting `launch`, `attach`, `setBreakpoints` (`condition`, `hitCondition`, `logMessage`), `dataBreakpointInfo` / `setDataBreakpoints`, `stackTrace`, `scopes`, `variables`, `evaluate`, `readMemory` (with `NativeMemoryReader` fast path for reads `> 1024` doubles), and `stepBack` / `reverseContinue`.
 
 > [!WARNING]
-> **Coordinator & Translation-Unit Invariants (`agent.md`)**: Disassembly and register queries must never run until a `*stopped` record (with valid thread/frame context) has been parsed, and every `.hpp`/`.cpp` file under `src/` and `tests/` must remain under `1,000` lines (targeting `< 500` lines per module).
+> **Coordinator & Translation-Unit Invariants (`agent.md`)**: Disassembly and register queries must never run until a `*stopped` record (with valid thread/frame context) has been parsed, and every `.hpp`/`.cpp` file under `src/`, `include/`, `plugins/`, and `tests/` must remain strictly under `800` lines (targeting `< 500` lines per module).
 
-### Floating Diagnostic & Navigation Dialogs (`src/ui/dialogs/`)
-
-* **`CommandPaletteDialog` + `SearchEverywhereEngine` (`search/`)**: Multi-scope Search Everywhere (`Double Shift`, `Ctrl+P`, `Ctrl+Shift+P`) with 6 tabbed scopes, CamelCase/acronym fuzzy scoring, 2-line workspace-relative rows, 35-line numbered context preview (`250`-line / `32 KB` mega-file cap), and `Small`/`Medium`/`Large`/`X-Large` size presets.
-* **`PointerGraphDialog` (`graph/`)**: Topological Sugiyama DAG canvas preserving manual drag positions, with multi-root pinning, `"old -> new"` mutation badges, `Shift+Click` per-node width expansion, full-value hover tooltips, double-click pointer expansion, corner minimap, `/x` `/d` `/b` format overrides, and `2x` PNG / SVG export.
-* **`ArrayPlotDialog` (`plotter/`)**: Multi-rank 1D curve overlays, `start:end:stride` slicing, `Log10` scaling, `Complex64`/`Complex128` decoding, 2D colormapped heatmaps, validated `splot`/`pm3d` `gnuplot` export, and virtualized 2D/3D C/Fortran tensor tables.
-* **`PreferencesDialog` (`preferences/`)**: Modular per-page preferences (`>= 1040 px` minimum width clamped to available screen geometry) coordinated via a hierarchical `QTreeWidget` (`Appearance -> Toolbar` layout customizer, `Keybindings` `KeySequenceRecorderWidget`, `Plugins` `PluginSettingsPage`, `SlurmBatchParser`, etc.).
-* **`ProgrammerCalculatorDialog` (`calculator/`), `SignalCatchpointDialog` & `CheckpointDialog` (`debugger/`)**: Synchronized multi-base/IEEE-754 calculator, POSIX/HPC signal matrix + catchpoints, and `/proc`-guarded copy-on-write fork checkpoints.
-
-### Startup Performance, QSS Disk Cache & Lazy-Loading Architecture
+### Startup Performance, QSS Disk Cache & Knowledge Graph
 
 * **Asynchronous Binary Launch & QSS Disk Cache (`ThemeManager`, `MainWindowExecution`)**: Compiled theme stylesheets from `Qt-Advanced-Stylesheets` are hashed and cached under `AppConfigLocation/acss`, and binary launch avoids synchronous disassembly/symbol stalls on the UI thread.
-* **Deferred Bottom-Tab Initialization**: Hidden bottom-rail tabs (**`Package Manager`**, **`Terminal`**, and **`Reference Manual`**) initialize lazily on first activation or explicit lookup (`F1`), while all builds route directly into the unified **`Build`** tab (`BuildDiagnosticsDockWidget`) and `SourceCodeView` routes multi-megabyte data files through a virtualized large-CSV viewer.
-* **AST Knowledge Graph (`graphify-out/`)**: Developers and coding agents query `graphify` (`graphify query ...`) alongside local `README.md` guides to trace cross-module dependencies before modifying translation units.
+* **Deferred Bottom-Tab Initialization**: Hidden bottom-rail tabs (**`Package Manager`**, **`Terminal`**, and **`Reference Manual`**) initialize lazily on first activation or explicit lookup (`F1`), while all builds route into the unified **`Build`** tab (`BuildDiagnosticsDockWidget`).
+* **AST Knowledge Graph (`graphify-out/`)**: Developers and coding agents query `graphify` (`graphify query ...`, `graphify path ...`, `graphify explain ...`) alongside local `README.md` guides to trace cross-module dependencies before modifying translation units.
 
 > [!NOTE]
-> `graphify-out/` is a local AST knowledge-graph cache ignored in `.gitignore`. Refresh it locally after adding, moving, or splitting files via `graphify extract . --code-only && graphify cluster-only . --no-viz`.
-
-### Split `MainWindow` Architecture (`src/ui/MainWindow*.cpp`)
-
-To keep every translation unit under 500 lines while maintaining fast incremental builds, `MainWindow` is partitioned into focused modules:
-* `MainWindow.cpp` & `MainWindowLifecycle.cpp`: Construction, menu bar, preferences application, clean session/PTY reaping on exit, and preview fixtures.
-* `MainWindowToolbar.cpp` & `MainWindowPerspectives.cpp`: `< 1,040 px` customizable `#MainToolbar` (`rebuildToolbarFromLayout`), `Launch Options` (`Config`) popover, `SOURCE | DEBUG | BINARY | MPI` perspectives, rank-count progressive disclosure, and `captureDocumentationScreenshots`.
-* `MainWindowWorkspace.cpp` & `MainWindowDocks.cpp`: Central editor/disassembly splitters, right-side docks, bottom tool rail, lazy tab activation, floating dock redocking, and theme propagation.
-* `MainWindowDebugger.cpp` & `MainWindowExecution.cpp`: `Debug` actions, non-linear execution (`nexti`, `Ctrl+F10`, PC jump, early return, `rbreak`), master `setFocusedRank()` sync hub, coordinator signal wiring, `/proc` and remote attach, and `+x`/build preflight checks.
-* `MainWindowNavigation.cpp`, `MainWindowBinaryNav.cpp` & `MainWindowCohesion.cpp`: Session I/O, workspace PNG snapshots (`--snapshot`), `AddressSpaceNavBar` history, DWARF line/address sync, `F1` documentation lookup, and UI cohesion.
-* `MainWindowPlugins.cpp`: Owns `PluginManager`, synchronizes `GdbRankCoordinator` lifecycle callbacks (`on_session_start`, `on_rank_stopped`, `on_session_end`), manages `#mainWindowPluginRestartBanner` (**Hot-Reload Now** / **Restart GridLock Now**), routes `PluginReportDockWidget` tabs and `emit_structured_event` payloads, and populates **Tools -> Plugins**.
+> `graphify-out/` is a local AST knowledge-graph cache ignored in `.gitignore`. Refresh it locally after adding, moving, or splitting source files via `graphify update . --force`.
 
 ### Modular C99 Plugin ABI v2.0 (`include/gridlock/plugin_api.h`)
 
-GridLock exposes a zero-core-linkage pure-C99 binary interface (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`) across modular sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`) with first-class authoring support for **C99**, **C++23**, and the optional **Lua / LuaJIT** scripting host (`plugins/gridlock_lua/`). Documentation is organized into the canonical `docs/plugins/` hub plus host architecture guides:
-* [Plugins (User Guide)](Plugins.md): Installing `.so` plugins and `init.lua` scripts, `--config-dir` sandboxing, multi-forge Git installation, `plugins.toml` + `plugins-lock.toml` sync, live **Hot-Reload Now**, workspace `SHA-256` trust approval, and `gridlock --verify-plugin <path>`.
-* [Plugin Architecture, Lifecycle & Security](Plugin-Architecture-and-Lifecycle.md): `PluginHostBridge` + `IPluginSubsystem` architecture diagrams, `RTLD_GLOBAL` symbol visibility, pre-`dlopen` trust gating, `PluginVerifier`, and shell-free `PluginInstaller` internals.
-* [Plugin API v2.0 Documentation Hub](Plugin-API-Hub.md): Complete header-verified references for [C99 ABI v2.0](Plugin-C99-ABI.md), [C++23 Plugin Guide](Plugin-CPP23-API.md), and [Lua / LuaJIT `gl.*` API](Plugin-Lua-API.md).
+GridLock exposes a zero-core-linkage pure-C99 binary interface (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`) across 8 modular sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`) with first-class authoring support for **C99**, **C++23**, and the optional **Lua / LuaJIT** scripting host (`plugins/gridlock_lua/`):
+* [Plugins (User Guide)](Plugins): Installing `.so` plugins and `init.lua` scripts, `--config-dir` sandboxing, multi-forge Git installation, `plugins.toml` + `plugins-lock.toml` sync, live **Hot-Reload Now**, workspace `SHA-256` trust approval, and `gridlock --verify-plugin <path>`.
+* [Plugin Architecture, Lifecycle & Security](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` architecture diagrams, direct `BufferEngine` + `AnchorStore` binding, `RTLD_GLOBAL` symbol visibility, pre-`dlopen` trust gating, `PluginVerifier`, and shell-free `PluginInstaller` internals.
+* [Plugin API v2.0 Documentation Hub](Plugin-API-Hub): Complete header-verified references for [C99 ABI v2.0](Plugin-C99-ABI), [C++23 Plugin Guide](Plugin-CPP23-API), and [Lua / LuaJIT `gl.*` API](Plugin-Lua-API).
 
-* **Scaffolding, Compiling & Verifying Out-of-Tree Plugins**:
-  Generate a complete C++23 or C99 plugin project (with `plugin.map` symbol hiding for live hot-reload) via [`scripts/init_plugin.lua`](../scripts/init_plugin.lua), compile, and run the sandboxed verifier:
-  ```bash
-  lua scripts/init_plugin.lua --yes --name "My Mesh Probe" --lang c++23 --build meson --dir /tmp/my_mesh_probe
-  meson setup /tmp/my_mesh_probe/build /tmp/my_mesh_probe -Dgridlock_include_dir="$PWD/include"
-  ninja -C /tmp/my_mesh_probe/build
-  ./builddir/gridlock --verify-plugin /tmp/my_mesh_probe/build/libgridlock_my_mesh_probe.so
-  ```
+```bash
+lua scripts/init_plugin.lua --yes --name "My Mesh Probe" --lang c++23 --build meson --dir /tmp/my_mesh_probe
+meson setup /tmp/my_mesh_probe/build /tmp/my_mesh_probe -Dgridlock_include_dir="$PWD/include"
+ninja -C /tmp/my_mesh_probe/build
+./builddir/gridlock --verify-plugin /tmp/my_mesh_probe/build/libgridlock_my_mesh_probe.so
+```
 
 ---
 
-## 3. Running the 40 Meson Test Suites, Python Script Tests & Strict MkDocs Validation
+## 3. Running the 59 Meson Test Suites, Python Script Tests & Wiki Verification
 
-Delete stale `.gcda` coverage counters (if coverage was previously enabled) and run all 40 Meson suites headlessly (unit test binaries automatically isolate `ConfigManager` into a temporary directory when `GRIDLOCK_TEST_CONFIG_DIR` is unset), followed by the Python `unittest` suite and strict MkDocs documentation check:
+Delete stale `.gcda` coverage counters (if coverage was previously enabled) and run all **59** Meson suites headlessly (`ConfigManager` automatically isolates test state into a temporary directory when `GRIDLOCK_TEST_CONFIG_DIR` is unset), followed by the Python `unittest` suite and Wiki sync check:
 
 ```bash
 find builddir -name "*.gcda" -delete
@@ -221,36 +175,30 @@ QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 # Python packaging & Wiki->MkDocs preprocessor test suite:
 python3 -m unittest discover -s tests/scripts -v
 
-# Strict MkDocs build verification (0 warnings):
-TMPW=$(mktemp -d) && cp -a docs/. "$TMPW/" && cp README.md "$TMPW/Home.md" \
-  && python3 scripts/prepare_mkdocs_from_wiki.py --wiki-dir "$TMPW" --repo-docs-dir docs --out-dir build_docs \
-  && mkdocs build --strict && rm -rf "$TMPW" build_docs site
+# Dry-run GitHub Wiki synchronization:
+bash scripts/sync_wiki.sh /tmp/gridlock-wiki-preview && rm -rf /tmp/gridlock-wiki-preview
 ```
 
-Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (40 suites total when built with `-Dlua=auto -Dplugin_playground=true`):
+Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (**59 suites total** when built with `-Dtreesitter=auto -Dlua=auto -Dplugin_playground=true`):
 
-| # | Suite Name | Scope Tested |
+| # | Suite Name(s) | Scope Tested |
 | :--- | :--- | :--- |
-| 1 | `coordinator_tests` | `GdbRankCoordinator` (including CPU-side mock `rocgdb` MI3 parsing and opt-in live GPU test), `ProcessScanner`, `DeadlockAnalyzer` |
-| 2 | `lsp_tests` | `ClangdLspClient` completion, diagnostics, hover, definition, references, rename |
-| 3 | `ui_tests` | End-to-end offscreen UI tests across `MainWindow`, perspectives, Search Everywhere, Array Plotter, Pointer Graph, Preferences, Breakpoints, CoW Checkpoints, and Plugin Surfaces |
-| 4 | `config_tests` | `ConfigManager` (`--config-dir` / `GRIDLOCK_CONFIG_DIR`, `programArgs`, toolbar layouts, plugin trust) and `SessionManager` |
-| 5 | `docset_tests` | `DocsetManager` SQLite3 Zeal `.docset` indexing and `man` lookup |
-| 6–13 | `dap_*_tests` (8 suites) | DAP framing, commands, breakpoints/watchpoints, stacktrace, variables, evaluate, lifecycle/SLURM, and memory decoding |
-| 14–16 | `hpc_memory_tests`, `stride_security_tests`, `dap_native_bridge_tests` | `NativeMemoryReader` (`process_vm_readv`), `MemoryDiffer`, `MemoryBoundsValidator` guards, and hybrid DAP fast path |
-| 17–18 | `sanitizer_tests`, `obfuscator_tests` | `MiSanitizer` injection guards and `TelemetryObfuscator` MTU padding / chaff timing |
-| 19–22 | `advanced_features_tests`, `memory_export_tests`, `mi_parser_tests`, `cliparser_tests` | `ElfBinaryInspector`, `MemoryProfiler`, `MemoryExporter`, GDB/MI3 parser, and `CliParser` (`--config-dir`, `--verify-plugin`) |
-| 23–27 | `project_scaffolder_tests`, `code_folding_tests`, `workspace_replace_tests`, `launch_config_tests`, `build_profiles_tests` | `ProjectScaffolder`, `CodeFoldingEngine`, `WorkspaceReplaceEngine`, launch config, and build profile escaping |
-| 28–29 | `plugin_abi_tests`, `plugin_manager_tests` | Modular ABI v2.0 (`0x00020000u`) `sizeof`/`offsetof` layout gates, `PluginManager`, SHA-256 trust, `PluginInstaller`, `PluginVerifier`, and `IPluginSubsystem` lifecycle |
-| 30–31 | `capstone_decoder_tests`, `libdw_dwarf_tests` | Capstone native x86-64/AArch64 disassembly and `libdw` DWARF5 struct layout / cache-line decoding |
-| 32–37 | `finalize_wait_detection_tests`, `gdb_crash_resilience_tests`, `filesystem_resilience_tests`, `state_recovery_tests`, `workspace_security_tests`, `adversarial_parser_tests` | MPI finalize/wait analysis, GDB crash recovery, `SafeFileLoader`, `BufferRecoveryJournal`, Trojan Source / ANSI guards, and adversarial MI/DAP fuzzing |
-| 38 | `syntax_highlighting_tests` | Theme-aware C/C++, Fortran, Lua, and x86/x86-64 + ARMv8/AArch64 assembly syntax highlighting (`AsmSyntaxRules`) |
-| 39 | `lua_plugin_tests` | Optional `libgridlock_lua.so` host: `gl.*` bindings, `defer_fn`, `send_mi_async`, `canvas_on_click`/`canvas_on_key`, watchdog, and untrusted workspace sandbox |
-| 40 | `plugin_playground_tests` | Opt-in `PLAYGROUND` sidebar, C99/Lua template loading, isolated reload/unload, log auto-clear, `Ctrl+S` export, and floating popup close-button geometry |
+| 1 | `test_editor_core` | `PieceTable` (UTF-8 byte offsets, AVL invariants, `apply_batch`), `SelectionSet`, `EditHistory`, `AnchorStore` (5 categories + gravity), and `BufferEngine` |
+| 2–4 | `test_editor_viewport`, `test_editor_controller`, `test_editor_gutter` | `EditorViewport` (`QTextLayout` painting, scroll, EOL virtual text), `EditorController` (editing, multi-cursor, chords), and `EditorGutter` (breakpoints, `[R0..Rn]` PCs, git diff, folds) |
+| 5–9 | `test_treesitter_service`, `test_ast_outline_and_selection`, `test_sticky_scope_headers`, `test_inline_rank_lens`, `test_large_file_performance` | Incremental `TreeSitterService` parsing, `Ctrl+Shift+O` `AstOutline` + `Alt+Up`/`Alt+Down` AST selection, `StickyScopeResolver` pinned headers, `InlineRankLensService`, and `64+ MiB` / `1.07M`-line zero-copy `mmap` open & paint (`< 250 ms`) |
+| 10–14 | `test_source_code_view_cutover`, `test_plugin_buf_engine_bridge`, `test_shared_buffer_split_views`, `test_box_selection_and_batch_edits`, `test_view_modes` | Zero-`QPlainTextEdit` `SourceCodeView` facade + atomic `InlineFindBar`, direct `gl.buf`/`gl.marks` -> `BufferEngine` bridge, shared-`BufferEngine` split panes (`Ctrl+\`), UTF-8 box selection + `2,100`-cursor batch edits, and `SOURCE / SPLIT / CFG / DECOMPILER / BINARY` view-mode transitions |
+| 15–19 | `symbolic_breakpoints_tests`, `logpoints_tracepoints_tests`, `source_path_mapper_tests`, `debug_step_mode_tests`, `sysv_abi_tests` | Symbolic/pending `-break-insert -f` breakpoints, non-stopping MPI logpoints/tracepoints (`gl.dbg.add_breakpoint` + `gl.dbg.eval`), `SourcePathMapper` (`-gdb-set substitute-path`), automatic `[ASM STEP]` sourceless frame stepping, and `SysVAmd64AbiDecoder` register/cast decoding |
+| 20–24 | `coordinator_tests`, `lsp_tests`, `ui_tests`, `config_tests`, `docset_tests` | `GdbRankCoordinator` + `DeadlockAnalyzer`, `ClangdLspClient`, end-to-end offscreen workstation UI (`< 35s`), `ConfigManager` / `SessionManager`, and `DocsetManager` SQLite3/`man` lookup |
+| 25–32 | `dap_*_tests` (8 suites) | DAP framing, commands, breakpoints/watchpoints, stacktrace, variables, evaluate, lifecycle/SLURM, and memory decoding |
+| 33–37 | `hpc_memory_tests`, `stride_security_tests`, `dap_native_bridge_tests`, `sanitizer_tests`, `obfuscator_tests` | `NativeMemoryReader` (`process_vm_readv`), `MemoryDiffer`, `MemoryBoundsValidator`, hybrid DAP fast path, `MiSanitizer`, and `TelemetryObfuscator` |
+| 38–46 | `advanced_features_tests`, `memory_export_tests`, `mi_parser_tests`, `cliparser_tests`, `project_scaffolder_tests`, `code_folding_tests`, `workspace_replace_tests`, `launch_config_tests`, `build_profiles_tests` | `ElfBinaryInspector`, `MemoryProfiler`, `MemoryExporter`, GDB/MI3 parser, `CliParser`, `ProjectScaffolder`, `CodeFoldingEngine`, `WorkspaceReplaceEngine`, launch configs, and build profiles |
+| 47–50 | `plugin_abi_tests`, `plugin_manager_tests`, `capstone_decoder_tests`, `libdw_dwarf_tests` | Modular ABI v2.0 (`0x00020000u`) layout gates, `PluginManager` / `PluginVerifier` / `PluginInstaller`, Capstone disassembly, and `libdw` DWARF5 struct layout / cache-line decoding |
+| 51–57 | `finalize_wait_detection_tests`, `gdb_crash_resilience_tests`, `filesystem_resilience_tests`, `state_recovery_tests`, `workspace_security_tests`, `adversarial_parser_tests`, `syntax_highlighting_tests` | MPI finalize/wait analysis, GDB crash resilience, `SafeFileLoader`, `BufferRecoveryJournal`, Trojan Source / ANSI guards, adversarial MI/DAP fuzzing, and C++/Fortran/Lua/Assembly highlighting |
+| 58–59 | `lua_plugin_tests`, `plugin_playground_tests` | Optional `libgridlock_lua.so` host (`gl.*` bindings, `eval`, `add_breakpoint`, `defer_fn`, `send_mi_async`, 2D canvas, watchdog, sandbox) and opt-in `PLAYGROUND` sidebar |
 
-### Developer Scripts (`scripts/README.md`), GPU Opt-In Suites, Coverage & Wiki Sync
+### Developer Scripts (`scripts/README.md`), GPU Opt-In Suites & Coverage
 
-For complete usage of every script under `scripts/` (including `init_plugin.lua`, `build_appimage.sh`, `capture_ui.sh`, `run_coverage.sh`, `sync_wiki.sh`, and `e2e_cli_suite.mjs`), see [`scripts/README.md`](../scripts/README.md):
+For complete usage of every script under `scripts/`, see [`scripts/README.md`](../scripts/README.md):
 
 * **Run a Single `QtTest` Slot in `gridlock_ui_tests`**:
   ```bash
@@ -273,10 +221,6 @@ For complete usage of every script under `scripts/` (including `init_plugin.lua`
 * **Regenerate Documentation Screenshots (`scripts/capture_ui.sh`)**:
   ```bash
   bash scripts/capture_ui.sh --docs
-  ```
-* **Dry-Run GitHub Wiki Synchronization (`scripts/sync_wiki.sh`)**:
-  ```bash
-  bash scripts/sync_wiki.sh /tmp/gridlock-wiki-preview
   ```
 
 > [!IMPORTANT]
