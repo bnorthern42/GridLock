@@ -7,6 +7,7 @@
 
 #include "TextLayoutCache.hpp"
 #include "core/editor/BufferEngine.hpp"
+#include "core/editor/StickyScopeResolver.hpp"
 
 #include <QAbstractScrollArea>
 #include <QColor>
@@ -92,8 +93,32 @@ class EditorViewport : public QAbstractScrollArea {
   /** @brief Installs an optional post-pass painter invoked at the end of `paintEvent`. */
   void set_overlay_painter(OverlayPainter painter) { m_overlayPainter = std::move(painter); }
 
+  /** @brief Enables or disables pinned sticky scope headers at the top of the viewport. */
+  void set_sticky_scroll_enabled(bool enabled);
+  [[nodiscard]] bool sticky_scroll_enabled() const noexcept { return m_stickyScrollEnabled; }
+
+  /** @brief Sets the maximum number of pinned sticky scope header rows (default 4). */
+  void set_max_sticky_lines(size_t max_lines);
+
+  /** @brief Returns the currently pinned sticky scope headers resolved for the latest paint. */
+  [[nodiscard]] const std::vector<core::editor::StickyScopeHeader>& active_sticky_headers() const noexcept {
+    return m_activeStickyHeaders;
+  }
+
+  /** @brief Returns the pixel height currently occupied by pinned sticky scope headers (`0` if none). */
+  [[nodiscard]] int sticky_header_height_px() const noexcept;
+
+  /** @brief Handles a left-click in viewport coordinates, jumping to the clicked sticky scope line if hit. */
+  bool handle_sticky_header_click(QPoint vp_pos);
+
+ signals:
+  /** @brief Emitted when a user clicks a pinned sticky scope header to jump to `zero_based_line`. */
+  void stickyHeaderClicked(size_t zero_based_line);
+
  protected:
   void paintEvent(QPaintEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void scrollContentsBy(int dx, int dy) override;
   void resizeEvent(QResizeEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
   void focusInEvent(QFocusEvent* event) override;
@@ -104,6 +129,8 @@ class EditorViewport : public QAbstractScrollArea {
   void update_scrollbars();
   void refresh_blink_state();
   void repaint_carets();
+  void refresh_sticky_headers();
+  void paint_sticky_headers(QPainter& painter);
 
   core::editor::BufferEngine* m_buffer = nullptr;
   core::editor::BufferEngine::ChangeListenerId m_listenerId = 0;
@@ -113,6 +140,9 @@ class EditorViewport : public QAbstractScrollArea {
   int m_blinkIntervalMs = 530;
   bool m_reducedMotion = false;
   bool m_caretVisible = true;
+  bool m_stickyScrollEnabled = true;
+  size_t m_maxStickyLines = core::editor::StickyScopeResolver::kDefaultMaxStickyLines;
+  std::vector<core::editor::StickyScopeHeader> m_activeStickyHeaders;
   qreal m_leftPaddingPx = 6.0;
   qreal m_rightPaddingPx = 24.0;
   qreal m_topPaddingPx = 4.0;

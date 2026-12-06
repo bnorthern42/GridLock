@@ -177,6 +177,7 @@ editor_core_src_files = [
   'src/core/editor/EditHistory.cpp',
   'src/core/editor/BufferEngine.cpp',
   'src/core/editor/AstOutline.cpp',
+  'src/core/editor/StickyScopeResolver.cpp',
 ]
 
 gridlock_editor_core_lib = static_library('gridlock_editor_core',
@@ -1020,6 +1021,15 @@ test_ast_outline_and_selection = executable('test_ast_outline_and_selection',
   build_by_default : false,
 )
 test('test_ast_outline_and_selection', test_ast_outline_and_selection, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_sticky_scope_headers = executable('test_sticky_scope_headers',
+  ['tests/services/test_sticky_scope_headers.cpp'],
+  qt6.compile_moc(sources : 'tests/services/test_sticky_scope_headers.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_editor_services_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_sticky_scope_headers', test_sticky_scope_headers, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_source_code_view_cutover = executable('test_source_code_view_cutover',
   ['tests/ui/test_source_code_view_cutover.cpp'],

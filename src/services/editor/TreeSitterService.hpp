@@ -9,6 +9,7 @@
 #include "core/editor/AstOutline.hpp"
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/PieceTable.hpp"
+#include "core/editor/StickyScopeResolver.hpp"
 #include "ui/editor/EditorViewport.hpp"
 
 #include <QColor>
@@ -30,6 +31,10 @@ namespace gridlock::services::editor {
 using core::editor::AstByteRange;
 using core::editor::AstSymbol;
 using core::editor::AstSymbolKind;
+using core::editor::StickyScopeHeader;
+using core::editor::StickyScopeKind;
+using core::editor::StickyScopeRange;
+using core::editor::StickyScopeResolver;
 
 /** @brief Supported source languages for incremental syntax highlighting. */
 enum class EditorLanguage : uint8_t {
@@ -114,6 +119,14 @@ class TreeSitterService : public QObject {
       EditorLanguage language = EditorLanguage::Cpp) {
     (void)language;
     return core::editor::ast_ancestors_at_byte_offset(table, byte_offset);
+  }
+
+  /** @brief Extracts enclosing scope ranges (`namespace`, `class`, `struct`, `function`, `for`, `while`). */
+  [[nodiscard]] static std::vector<StickyScopeRange> extractScopes(
+      const core::editor::PieceTable& table,
+      EditorLanguage language = EditorLanguage::Cpp) {
+    (void)language;
+    return core::editor::StickyScopeResolver::extract_scopes(table);
   }
 
   /** @brief Convenience overload extracting symbols from the currently attached `BufferEngine`. */

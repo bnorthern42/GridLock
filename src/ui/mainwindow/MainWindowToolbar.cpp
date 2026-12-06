@@ -434,6 +434,21 @@ void MainWindow::setupToolbar() {
       m_inlineRankLensService.setEnabled(on);
       refreshInlineRankLenses();
     });
+
+    QAction* stickyAct = m_viewMenu->addAction(tr("Sticky Scope Headers"));
+    stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
+    stickyAct->setCheckable(true);
+    stickyAct->setChecked(
+        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+            .value(QStringLiteral("editor.sticky_scroll"), true)
+            .toBool());
+    connect(stickyAct, &QAction::toggled, this, [this](bool on) {
+      QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+          .setValue(QStringLiteral("editor.sticky_scroll"), on);
+      if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+        sv->editorViewport()->set_sticky_scroll_enabled(on);
+      }
+    });
   }
   m_pauseAction = makeDbgAct(tr("Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow, false);
   m_pauseTbAct = wrapIconToolBtn(m_pauseAction, QStringLiteral("toolbarPauseBtn"), QStringLiteral("actionToolbarPauseRank"));

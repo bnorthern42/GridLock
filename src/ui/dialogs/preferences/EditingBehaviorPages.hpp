@@ -33,6 +33,7 @@ public:
     bool rainbowBrackets() const;
     bool dataDocHighlighting() const;
     bool inlineVariableValues() const;
+    bool stickyScroll() const;
 
     void loadFromSettings();
 
@@ -46,6 +47,7 @@ private:
     QCheckBox* m_rainbowBracketsCheck = nullptr;
     QCheckBox* m_dataDocHighlightingCheck = nullptr;
     QCheckBox* m_inlineVarValuesCheck = nullptr;
+    QCheckBox* m_stickyScrollCheck = nullptr;
 };
 
 /**

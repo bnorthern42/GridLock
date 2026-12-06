@@ -258,6 +258,11 @@ bool EditorController::handle_input_method(QInputMethodEvent* event) {
 bool EditorController::handle_mouse_press(QMouseEvent* event, QPoint vp_pos) {
   auto* eng = engine();
   if (eng == nullptr || event->button() != Qt::LeftButton) return false;
+  if (m_viewport->handle_sticky_header_click(vp_pos)) {
+    m_dragging = false;
+    event->accept();
+    return true;
+  }
 
   m_viewport->setFocus(Qt::MouseFocusReason);
   const size_t byte_pos = m_viewport->point_to_byte(vp_pos);

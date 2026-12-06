@@ -7,6 +7,8 @@
 
 #include <QFocusEvent>
 #include <QGuiApplication>
+#include <QLinearGradient>
+#include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QResizeEvent>
@@ -336,6 +338,111 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     }
   }
   if (m_overlayPainter) m_overlayPainter(painter, event->rect());
+  paint_sticky_headers(painter);
+}
+
+void EditorViewport::set_sticky_scroll_enabled(bool enabled) {
+  if (m_stickyScrollEnabled == enabled) return;
+  m_stickyScrollEnabled = enabled;
+  refresh_sticky_headers();
+  viewport()->update();
+}
+
+void EditorViewport::set_max_sticky_lines(size_t max_lines) {
+  m_maxStickyLines = max_lines;
+  refresh_sticky_headers();
+  viewport()->update();
+}
+
+void EditorViewport::refresh_sticky_headers() {
+  if (!m_stickyScrollEnabled || m_buffer == nullptr || m_buffer->line_count() == 0) {
+    m_activeStickyHeaders.clear();
+    return;
+  }
+  m_activeStickyHeaders = core::editor::StickyScopeResolver::resolve(
+      m_buffer->piece_table(), first_visible_line(), m_maxStickyLines);
+}
+
+void EditorViewport::scrollContentsBy(int dx, int dy) {
+  QAbstractScrollArea::scrollContentsBy(dx, dy);
+  refresh_sticky_headers();
+}
+
+int EditorViewport::sticky_header_height_px() const noexcept {
+  if (!m_stickyScrollEnabled || m_activeStickyHeaders.empty()) return 0;
+  return static_cast<int>(
+      std::ceil(static_cast<qreal>(m_activeStickyHeaders.size()) * m_layoutCache.line_height()));
+}
+
+bool EditorViewport::handle_sticky_header_click(QPoint vp_pos) {
+  if (!m_stickyScrollEnabled || m_buffer == nullptr || m_activeStickyHeaders.empty()) {
+    return false;
+  }
+  const int sticky_h = sticky_header_height_px();
+  if (vp_pos.y() < 0 || vp_pos.y() >= sticky_h) {
+    return false;
+  }
+  const qreal line_h = std::max<qreal>(1.0, m_layoutCache.line_height());
+  const size_t row = std::min(static_cast<size_t>(std::floor(vp_pos.y() / line_h)),
+                              m_activeStickyHeaders.size() - 1);
+  const size_t target_line = m_activeStickyHeaders[row].line;
+  if (target_line >= m_buffer->line_count()) return false;
+
+  const int target_y =
+      static_cast<int>(std::floor(m_topPaddingPx + static_cast<qreal>(target_line) * line_h));
+  verticalScrollBar()->setValue(target_y);
+  m_buffer->set_cursor(m_buffer->line_range(target_line).start_byte);
+  emit stickyHeaderClicked(target_line);
+  viewport()->update();
+  return true;
+}
+
+void EditorViewport::paint_sticky_headers(QPainter& painter) {
+  refresh_sticky_headers();
+  if (m_activeStickyHeaders.empty()) {
+    return;
+  }
+
+  const qreal line_h = m_layoutCache.line_height();
+  const qreal band_h = static_cast<qreal>(m_activeStickyHeaders.size()) * line_h;
+  const qreal vp_w = static_cast<qreal>(viewport()->width());
+  const int scroll_x = horizontalScrollBar()->value();
+
+  painter.save();
+  painter.setClipRect(QRectF(0.0, 0.0, vp_w, band_h + 5.0));
+
+  const QColor sticky_bg = (m_palette.background.lightness() < 128)
+                               ? m_palette.background.lighter(115)
+                               : m_palette.background.darker(104);
+  painter.fillRect(QRectF(0.0, 0.0, vp_w, band_h), sticky_bg);
+
+  painter.setPen(m_palette.foreground);
+  for (size_t i = 0; i < m_activeStickyHeaders.size(); ++i) {
+    auto layout = m_layoutCache.layout_for_line(m_activeStickyHeaders[i].line);
+    if (!layout) continue;
+    layout->draw(&painter, QPointF(m_leftPaddingPx - static_cast<qreal>(scroll_x),
+                                   static_cast<qreal>(i) * line_h));
+  }
+
+  // Subtle bottom divider and soft drop shadow beneath pinned scope headers.
+  QColor divider = m_palette.foreground;
+  divider.setAlpha(45);
+  painter.fillRect(QRectF(0.0, band_h - 1.0, vp_w, 1.0), divider);
+
+  QLinearGradient shadow(0.0, band_h, 0.0, band_h + 4.0);
+  shadow.setColorAt(0.0, QColor(0, 0, 0, 72));
+  shadow.setColorAt(1.0, QColor(0, 0, 0, 0));
+  painter.fillRect(QRectF(0.0, band_h, vp_w, 4.0), shadow);
+  painter.restore();
+}
+
+void EditorViewport::mousePressEvent(QMouseEvent* event) {
+  if (event != nullptr && event->button() == Qt::LeftButton &&
+      handle_sticky_header_click(event->position().toPoint())) {
+    event->accept();
+    return;
+  }
+  QAbstractScrollArea::mousePressEvent(event);
 }
 
 void EditorViewport::resizeEvent(QResizeEvent* event) {

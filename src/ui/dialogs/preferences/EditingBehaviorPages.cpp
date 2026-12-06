@@ -94,6 +94,14 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Render live local variable values as muted italic ghost text after lines while paused."));
     form->addRow(QString(), m_inlineVarValuesCheck);
 
+    // Sticky Scope Headers pinned at the top of EditorViewport while scrolling.
+    m_stickyScrollCheck = new QCheckBox(
+        tr("Pin Sticky Scope Headers at Top of Editor (editor.sticky_scroll)"), this);
+    m_stickyScrollCheck->setObjectName(QStringLiteral("stickyScrollCheck"));
+    m_stickyScrollCheck->setToolTip(
+        tr("Pin enclosing namespace, class/struct, function, and loop headers while scrolling."));
+    form->addRow(QString(), m_stickyScrollCheck);
+
     loadFromSettings();
 }
 
@@ -106,6 +114,7 @@ int EditingSettingsPage::edgeColumn() const { return m_edgeColumnBox->value(); }
 bool EditingSettingsPage::rainbowBrackets() const { return m_rainbowBracketsCheck->isChecked(); }
 bool EditingSettingsPage::dataDocHighlighting() const { return m_dataDocHighlightingCheck->isChecked(); }
 bool EditingSettingsPage::inlineVariableValues() const { return m_inlineVarValuesCheck->isChecked(); }
+bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
 
 /**
  * @brief Restores editing preferences from user settings storage.
@@ -125,6 +134,7 @@ void EditingSettingsPage::loadFromSettings() {
     m_rainbowBracketsCheck->setChecked(cfg.rainbowBracketsEnabled());
     m_dataDocHighlightingCheck->setChecked(cfg.dataDocHighlightingEnabled());
     m_inlineVarValuesCheck->setChecked(cfg.inlineVariableValuesEnabled());
+    m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
 }
 
 // ============================================================================

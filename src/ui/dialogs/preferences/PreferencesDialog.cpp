@@ -289,6 +289,7 @@ void PreferencesDialog::apply() {
     s.setValue("editing/show_edge_column", m_editingPage->showEdgeColumn()); s.setValue("editing/edge_column", m_editingPage->edgeColumn());
     s.setValue("editing/rainbow_brackets", m_editingPage->rainbowBrackets()); s.setValue("editing/data_doc_highlighting", m_editingPage->dataDocHighlighting());
     s.setValue("editor/inline_variable_values", m_editingPage->inlineVariableValues());
+    s.setValue(QStringLiteral("editor.sticky_scroll"), m_editingPage->stickyScroll());
     s.setValue("behavior/restore_breakpoints", m_behaviorPage->restoreBreakpoints());
     cfg.setConfirmQuitEnabled(m_behaviorPage->confirmQuit());
     s.setValue("behavior/focus_on_stop", m_behaviorPage->focusOnStop());

@@ -66,6 +66,10 @@ SourceCodeView::SourceCodeView(QWidget* parent) : QWidget(parent) {
     m_editorViewport->viewport()->installEventFilter(this);
     m_editorViewport->set_overlay_painter(
         [this](QPainter& p, const QRect& r) { paintViewportOverlays(p, r); });
+    m_editorViewport->set_sticky_scroll_enabled(
+        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+            .value(QStringLiteral("editor.sticky_scroll"), true)
+            .toBool());
 
     m_engineListenerId = m_engine.add_change_listener(
         [this](const core::editor::BufferChangeEvent& ev) { handleEngineChange(ev); });
