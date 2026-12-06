@@ -31,6 +31,10 @@ jobs:
     container:
       image: debian:trixie
 
+    defaults:
+      run:
+        shell: bash
+
     env:
       DEBIAN_FRONTEND: noninteractive
       APPIMAGE_EXTRACT_AND_RUN: "1"
