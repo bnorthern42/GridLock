@@ -93,6 +93,8 @@ Callback event table `ev` fields: `{ event, buffer_id, file, line, col, old_mode
 | `gl.dbg.collectives` | `gl.mpi.collectives` | `()` | Returns a 1-indexed array of per-rank collective alignment tables `{ rank = int, in_mpi_wait = bool, collective = string, caller_file = string, caller_line = int, caller_func = string, mismatch = bool }` computed by `MpiCollectiveAnalyzer`. |
 | `gl.dbg.queues` | `gl.mpi.queues` | `([rank])` (`rank`: optional 0-based integer rank filter; omit or `nil` for all ranks) | Returns `{ posted_recvs = {...}, unexpected = {...}, active_sends = {...}, open_requests = {...}, diagnostics = {...} }` from `MpiQueueAnalyzer` (`libgridlock_pmpi.so` POSIX SHM sidecar + `MPIR` queue tables), flagging tag/partner mismatches and overwritten or orphaned `MPI_Request` handles. |
 
+> **Event-Point Hit Actions:** You can trigger external `.lua` script files (**Script File** + `Browse...`) or **Inline Code** snippets directly on breakpoint, watchpoint, catchpoint, tracepoint, or MPI event hits via the **Create Event Point** dialog or the **Execution Control Center** (`Ctrl+Shift+B`) **Actions** tab (see [User Manual: UI and Debugging](User-Manual-UI-and-Debugging)).
+
 ---
 
 ## 6. `gl.ui` (Declarative Panels & 2D Retained-Mode Canvas), `gl.marks`, `gl.regs`, `gl.diag`

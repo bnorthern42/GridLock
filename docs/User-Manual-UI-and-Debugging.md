@@ -157,6 +157,27 @@ When an MPI rank pauses inside an external library without local DWARF line info
 ![Unified Execution Control Center](screenshots/execution_control_center.png)
 
 ![Universal Create Event Point Dialog](screenshots/create_event_point_dialog.png)
+
+### Action Pipelines & Event-Point Hit Actions
+
+Every event point in the **Execution Control Center** executes an ordered **Action Pipeline** whenever its trigger condition, rank scope, and hit-count policy match. You can configure actions and all of their parameters both during creation in the **Create Event Point** dialog and live at any time inside the dock's bottom **Actions** tab:
+
+| Action | Parameters | Behavior on Hit |
+| :--- | :--- | :--- |
+| **Suspend execution** | *(none)* | Pauses target ranks/threads (omitting this keeps the event point non-stopping). |
+| **Log message** | Log format template | Evaluates `{expr}` placeholders across hit ranks and appends output to the debug log. |
+| **Capture stack** | *(none)* | Records unwound per-rank call stacks in **Hit History**. |
+| **Create checkpoint** | Rolling retention limit | Captures a per-rank Copy-on-Write process checkpoint (requires an active PID safety evaluation). |
+| **Capture memory** | Address expression & byte count | Snapshots a memory range on the hit rank(s) into **Snapshots**. |
+| **Execute Lua script** | **Script File** (`.lua` path + `Browse...`) or **Inline Code** | Runs an external `.lua` file or inline snippet inside GridLock's LuaJIT runtime with access to `gl.dbg`, `gl.mpi`, and `gl.ui` (see [Lua API](Lua-API)). |
+| **Run debugger commands** | GDB/MI or LLDB commands | Dispatches raw debugger commands on the hit rank(s). |
+| **Enable / Disable event point** | Target Event Point ID | Chains dependent event points dynamically as execution progresses. |
+| **Notify user** | Notification message | Raises an inline status notification when the event point triggers. |
+
+#### Running External `.lua` Scripts on Event-Point Hits
+
+When **Execute Lua script** is checked in either the **Create Event Point** dialog or the Execution Control Center's **Actions** tab, select **Script File** and choose a `.lua` file via **`Browse...`** (for example, a custom matrix or solver visualizer) or switch to **Inline Code** for short expressions. Combining **Execute Lua script** with **Suspend execution** unchecked turns any source line or library symbol into a zero-recompile visual probe that samples rank state and continues automatically.
+
 * **Symbolic & Pending Shared-Library Breakpoints (`-break-insert -f`)**: Click **`Add Function Breakpoint`** in the **`Breakpoints`** dock (or choose **`Debug -> Add Function Breakpoint...`**) and enter any C/C++/Fortran/MPI symbol (e.g. `MPI_Allreduce`, `Hypre_BoomerAMGSetup`, `__cxa_throw`, `PetscError`). Symbols in not-yet-loaded `dlopen` libraries display a **`<PENDING>`** badge and resolve automatically to `0x...` + `file:line` when mapped.
 * **Zero-Recompile Tracepoints / Non-Stopping Logpoints**: Enable **`Logpoint:`** in `ConditionalBreakpointDialog`, right-click inside `BreakpointsDockWidget` -> **`Add Logpoint...`**, or call `gl.dbg.add_breakpoint(target, { log_expr = "...", on_hit = ..., auto_continue = true })` from Lua. Logpoints render as a **hollow diamond** in `EditorGutter`, interpolate `{expr}` across every hitting MPI rank into **`Program Output`** (`[LOGPOINT Rank r] ...`) or Lua callbacks/2D canvases, and automatically issue `-exec-continue` without flashing stopped UI state.
 
