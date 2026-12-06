@@ -6,13 +6,13 @@ The following table indicates which versions of GridLock currently receive secur
 
 | Version | Supported | Notes |
 | :--- | :---: | :--- |
-| `0.13.x` (`>= 0.13.0`) | ✅ | Current `0.x` release line (`0.13.0`, best-effort pre-`1.0.0` security fixes) |
-| `< 0.13.0` | ❌ | Unsupported |
+| `0.14.x` (`>= 0.14.0`) | ✅ | Current `0.x` release line (`0.14.0`, best-effort pre-`1.0.0` security fixes) |
+| `< 0.14.0` | ❌ | Unsupported |
 
 > [!NOTE]
-> GridLock is pre-`1.0.0` software. Security fixes target the latest `0.13.x` release line on `master` rather than backporting to older `0.12.x` or earlier snapshots.
+> GridLock is pre-`1.0.0` software. Security fixes target the latest `0.14.x` release line on `master` rather than backporting to older `0.13.x` or earlier snapshots.
 
-## Plugin & Lua Sandbox Security Model (`v0.13.0`)
+## Plugin & Lua Sandbox Security Model (`v0.14.0`)
 
 GridLock's modular **C99 Plugin ABI v2.0** (`0x00020000u`) and optional Tier-2 **Lua / LuaJIT** host (`plugins/gridlock_lua/libgridlock_lua.so`) enforce defense-in-depth boundaries so opening an untrusted project directory never executes arbitrary native or scripted code:
 
@@ -30,7 +30,7 @@ GridLock's modular **C99 Plugin ABI v2.0** (`0x00020000u`) and optional Tier-2 *
 GridLock is an HPC-focused graphical debugger frontend for GDB (`GDB/MI`) and LLDB (`DAP`). As such, it interfaces with low-level kernel APIs, external debug servers, dynamically loaded native plugins, Lua scripts, and remote batch-scheduling systems. We consider the following attack surfaces within our threat model and actively defend against them:
 
 * **Shell Escaping, Output Sanitization & Filesystem Safety (`v0.12.0`+):** `WorkspaceSecurityGuard` enforces POSIX single-quote shell escaping (`shellQuotePosix`) across build profiles, Trojan Source (`CVE-2021-42574`) Unicode bidi override/isolate detection in `SourceCodeView`, and ANSI/OSC/DCS/BEL escape sequence sanitization in build, plugin log, and program output panes. `SafeFileLoader` validates regular files via non-blocking POSIX `lstat`/`stat`/`fstat` (rejecting FIFOs, sockets, `/dev/zero`, and `ELOOP` symlink loops), caps text buffers at `32 MiB`, detects NUL-byte binaries, and preserves original files on write failures via atomic `QSaveFile` commits; `BufferRecoveryJournal` writes crash-recovery snapshots atomically with `0600` permissions.
-* **Native C99 Plugin ABI & Shell-Free Installer (`v0.13.0`):** `PluginInstaller` executes `git` and build tools strictly via shell-free `QProcess` argument vectors (`GIT_TERMINAL_PROMPT=0`), gates installation on sandboxed `PluginVerifier::verifyBinary()`, and `PluginHostBridge` enforces PCRE2 backtracking limits, `noexcept` C ABI exception firewalls, and strict buffer/quota caps across all v2.0 sub-tables.
+* **Native C99 Plugin ABI & Shell-Free Installer (`v0.14.0`):** `PluginInstaller` executes `git` and build tools strictly via shell-free `QProcess` argument vectors (`GIT_TERMINAL_PROMPT=0`), gates installation on sandboxed `PluginVerifier::verifyBinary()`, and `PluginHostBridge` enforces PCRE2 backtracking limits, `noexcept` C ABI exception firewalls, and strict buffer/quota caps across all v2.0 sub-tables.
 * **GDB/MI & DAP Telemetry Parsing (`v0.12.0`+ Hardened):** We defend against stack exhaustion, buffer overflows, regex backtracking DoS, and format string attacks from poisoned `gdbserver` / DAP outputs via strict nesting depth limits (`MiSanitizer` and `kMaxMiNestingDepth = 64` in `GdbMiParser`), `JsonRpcFramer` resynchronization on malformed `Content-Length` headers, PCRE2 match/depth/timeout guards in `WorkspaceReplaceEngine`, and bounded per-rank `RankOutputRingBuffer` backpressure under 256-rank message floods.
 * **Network Side-Channel Leaks:** We actively prevent the inference of HPC payload structures (for example, sparse matrix non-zero density) via network packet timing and size analysis through `TelemetryObfuscator`.
 * **Local `ptrace` & `process_vm_readv` Memory Boundaries:** We enforce strict bounds checking (`MemoryBoundsValidator`: null-page guard, natural alignment, 64-bit overflow prevention, and 64 MiB read / 16 MiB write caps) during `process_vm_readv` native kernel memory extraction and honor OS `kernel.yama.ptrace_scope` restrictions.

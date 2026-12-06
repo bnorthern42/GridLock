@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.14.0] - 2026-12-08
+## [0.14.0] - 2026-12-06
 
 ### Added
 - **Custom Editor Engine (`PieceTable` & `EditorViewport`):** Introduced a native UTF-8 byte-addressed editor stack (`PieceTable`, `SelectionSet`, `EditHistory`, `AnchorStore`, `BufferEngine`, `EditorViewport`, `EditorController`, and `EditorGutter`).
