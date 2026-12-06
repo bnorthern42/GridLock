@@ -21,6 +21,8 @@ Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks 
 
 ![Bottom Tool Rail in MPI Diagnostics Mode](screenshots/tool_rail_mpi_diagnostics.png)
 
+![MPI Collective Alignment Matrix](screenshots/mpi_collective_queue_inspector.png)
+
 ### How Deadlock Detection Works
 
 ```mermaid

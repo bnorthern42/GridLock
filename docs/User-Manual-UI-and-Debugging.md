@@ -11,6 +11,8 @@ This manual documents every workspace perspective, central view mode, menu actio
 Switch perspectives non-destructively from the right side of the main toolbar (`SOURCE | DEBUG | BINARY`) or via keyboard shortcuts without force-redocking floating panels:
 
 * **`SOURCE` (`Alt+1`)**: Full-width source editing layout maximizing `EditorTabManager` / `SourceCodeView` (`100%` width, collapsing `DisassemblyView` completely unless toggled via `Ctrl+Alt+D`).
+
+![GridLock Source Perspective with Split PieceTable Editor](screenshots/source_editor_workspace.png)
 * **`DEBUG` (`Alt+2`)**: Side-by-side **Source + Assembly (`DisassemblyView`) split** synchronized to the focused rank's current PC (keeping `#decompilerPageContainer` collapsed unless `showDecompilerWithSource()` is enabled), paired with `Variables`, `CALL STACK`, `SERVER RACK`, `WATCH`, `REGISTERS`, and the active bottom console dock.
 * **`BINARY` (`Alt+3`)**: Full-width binary reverse-engineering layout hiding `EditorTabManager` and exposing `AddressNavToolbar` + `DisassemblyView` in 50/50 **`SPLIT (CFG+DECOMP)`** mode (2D basic-block Control Flow Graph paired with the pseudo-C/C++ decompiler). Inside `DisassemblyView`, switch sub-modes anytime via **`SPLIT`** (`Ctrl+Alt+D`), **`CFG / ASM`** (`Ctrl+Shift+Alt+3`), or **`DECOMPILER`** (`Ctrl+Shift+Alt+4`).
 * **MPI Docks (`Alt+5` & Dock Tabs)**: **Server Rack**, **Collective Alignment**, **Message Queues**, and **MPI Diagnostics** stay directly accessible from the right/bottom dock tabs (`Alt+5` for bottom **MPI Diagnostics**) and the `View` menu across all three perspectives.

@@ -32,6 +32,7 @@
 #include <QTreeWidget>
 
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -40,6 +41,7 @@
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
 #include "../dialogs/debugger/CheckpointDialog.hpp"
 #include "../dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "../dialogs/debugger/EventPointEditorDialog.hpp"
 #include "../dialogs/debugger/SignalCatchpointDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/memory/StructLayoutDialog.hpp"
@@ -48,6 +50,7 @@
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/ExecutionControlDock.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -58,6 +61,7 @@
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 
@@ -71,8 +75,8 @@ bool captureTutorialAndToolShots(MainWindow* mw, const QDir& dir) {
     return mw->grab().save(dir.filePath(fn), "PNG", 88);
   };
 
-  // Tutorial shots: Launch Toolbar, Deadlock Analyzer, Differential Grid, Registers.
-  mw->setWorkspacePerspective(QStringLiteral("MPI"));
+  // Toolbar & MPI Diagnostics shots (Debug perspective shows SOURCE | DEBUG | BINARY + Server Rack + MPI tools).
+  mw->setWorkspacePerspective(QStringLiteral("Debug"));
   if (!saveGrab(QStringLiteral("tutorial_launch_toolbar.png"))) return false;
 
   mw->selectBottomToolGroup(QStringLiteral("MPI"));
@@ -358,9 +362,58 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     propagateThemeToAllWidgets();
   }
   if (!saveGrab(QStringLiteral("workspace_overview.png"))) return false;
+
+  // SOURCE mode: split PieceTable editor with Tree-sitter highlighting & sticky scope headers.
+  setWorkspacePerspective(QStringLiteral("Source"));
+  if (m_editorTabManager) {
+    m_editorTabManager->splitEditor(Qt::Horizontal);
+    QApplication::processEvents();
+    if (!saveGrab(QStringLiteral("source_editor_workspace.png"))) return false;
+    m_editorTabManager->closeSplit();
+  }
+
   setWorkspacePerspective(QStringLiteral("Binary"));
   if (!saveGrab(QStringLiteral("cfg_decompiler_split.png"))) return false;
   setWorkspacePerspective(QStringLiteral("Debug"));
+
+  // Execution Control Center + Universal Create Event Point Dialog.
+  if (auto* ecc = executionControlDock()) {
+    auto& reg = core::execution::EventPointRegistry::instance();
+    if (reg.allEventPoints().isEmpty()) {
+      core::execution::EventPointSpec bp;
+      bp.type = core::execution::EventPointType::SourceBreakpoint;
+      bp.file = QStringLiteral("tutorial/deadlock_ring.cpp");
+      bp.line = 34;
+      bp.condition = QStringLiteral("rank == 0 && iter > 10");
+      bp.hitCount = 12;
+      bp.actions = {core::execution::EventAction::logMessage(QStringLiteral("Rank {rank} send")),
+                    core::execution::EventAction::suspend()};
+      (void)reg.addEventPoint(bp);
+      core::execution::EventPointSpec tp;
+      tp.type = core::execution::EventPointType::Timepoint;
+      tp.file = QStringLiteral("tutorial/deadlock_ring.cpp");
+      tp.line = 28;
+      tp.endFile = QStringLiteral("tutorial/deadlock_ring.cpp");
+      tp.endLine = 42;
+      tp.actions = {core::execution::EventAction::logMessage(QStringLiteral("Ring latency"))};
+      (void)reg.addEventPoint(tp);
+    }
+    ecc->refreshFromRegistry();
+    ecc->show();
+    ecc->raise();
+    if (!saveGrab(QStringLiteral("execution_control_center.png"))) return false;
+
+    EventPointEditorDialog epDlg(&reg, nullptr, this);
+    epDlg.setTargetInputText(QStringLiteral("tutorial/deadlock_ring.cpp:34"));
+    epDlg.setConditionText(QStringLiteral("rank == 0 && iter > 10"));
+    epDlg.adjustSize();
+    epDlg.show();
+    QApplication::processEvents();
+    if (!epDlg.grab().save(dir.filePath(QStringLiteral("create_event_point_dialog.png")), "PNG", 88)) {
+      return false;
+    }
+    epDlg.close();
+  }
 
   {
     ConditionalBreakpointDialog popDlg(QStringLiteral("rank == 0"), this);
@@ -457,6 +510,28 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     }
   }
   if (!saveGrab(QStringLiteral("tool_rail_mpi_diagnostics.png")) || !saveGrab(QStringLiteral("mpi_diagnostics_docsets.png"))) return false;
+
+  if (m_bottomTabs && m_mpiDiagnosticsWidget) {
+    if (auto* alignW = m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+      gridlock::core::CollectiveAlignmentGroup g0;
+      g0.callerLocation = QStringLiteral("collective_mismatch.cpp:28");
+      g0.callerFile = QStringLiteral("tutorial/collective_mismatch.cpp");
+      g0.callerLine = 28;
+      g0.collective = QStringLiteral("MPI_Bcast");
+      g0.ranks = {0, 1, 2};
+      g0.status = QStringLiteral("MISMATCH");
+      gridlock::core::CollectiveAlignmentGroup g1;
+      g1.callerLocation = QStringLiteral("collective_mismatch.cpp:35");
+      g1.callerFile = QStringLiteral("tutorial/collective_mismatch.cpp");
+      g1.callerLine = 35;
+      g1.collective = QStringLiteral("MPI_Reduce");
+      g1.ranks = {3};
+      g1.status = QStringLiteral("MISMATCH");
+      alignW->updateGroups({g0, g1}, true);
+    }
+    m_mpiDiagnosticsWidget->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
+    if (!saveGrab(QStringLiteral("mpi_collective_queue_inspector.png"))) return false;
+  }
 
   if (auto* pkgWidget = static_cast<HpcConsoleWidget*>(m_spackManager)) {
     selectBottomToolGroup(QStringLiteral("Docs"));
