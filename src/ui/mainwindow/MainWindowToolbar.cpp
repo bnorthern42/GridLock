@@ -488,7 +488,6 @@ void MainWindow::setupToolbar() {
   m_perspSourceBtn = makePerspBtn(QStringLiteral("SOURCE"), QStringLiteral("perspectiveSourceBtn"), QStringLiteral("Source"), tr("Source Perspective (Alt+1) - full-width editor without debug clutter"), true);
   m_perspDebugBtn = makePerspBtn(QStringLiteral("DEBUG"), QStringLiteral("perspectiveDebugBtn"), QStringLiteral("Debug"), tr("Debug Perspective (Alt+2) - source + assembly split, Variables & Call Stack"), false);
   m_perspBinaryBtn = makePerspBtn(QStringLiteral("BINARY"), QStringLiteral("perspectiveBinaryBtn"), QStringLiteral("Binary"), tr("Binary Perspective (Alt+3) - CFG disassembly & Decompiler"), false);
-  m_perspMpiBtn = makePerspBtn(QStringLiteral("MPI"), QStringLiteral("perspectiveMpiBtn"), QStringLiteral("MPI"), tr("MPI Perspective (Alt+8) - topology & collective diagnostics"), false);
 
   auto& cfg = gridlock::core::ConfigManager::instance();
   cfg.registerToolbarLayoutListener(this, [this](const QStringList& layout) { rebuildToolbarFromLayout(layout); });

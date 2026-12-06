@@ -6,14 +6,14 @@ This manual documents every workspace perspective, central view mode, menu actio
 
 ---
 
-## 1. Workspace Perspectives (`Alt+1..3`, `Alt+8`), Bottom Console Rail (`Alt+4..7`), and Search Everywhere
+## 1. Workspace Perspectives (`Alt+1..3`), Bottom Console Rail (`Alt+4..7`), and Search Everywhere
 
-Switch perspectives non-destructively from the right side of the main toolbar (`SOURCE | DEBUG | BINARY | MPI`) or via keyboard shortcuts without force-redocking floating panels:
+Switch perspectives non-destructively from the right side of the main toolbar (`SOURCE | DEBUG | BINARY`) or via keyboard shortcuts without force-redocking floating panels:
 
 * **`SOURCE` (`Alt+1`)**: Full-width source editing layout maximizing `EditorTabManager` / `SourceCodeView` (`100%` width, collapsing `DisassemblyView` completely unless toggled via `Ctrl+Alt+D`).
 * **`DEBUG` (`Alt+2`)**: Side-by-side **Source + Assembly (`DisassemblyView`) split** synchronized to the focused rank's current PC (keeping `#decompilerPageContainer` collapsed unless `showDecompilerWithSource()` is enabled), paired with `Variables`, `CALL STACK`, `SERVER RACK`, `WATCH`, `REGISTERS`, and the active bottom console dock.
 * **`BINARY` (`Alt+3`)**: Full-width binary reverse-engineering layout hiding `EditorTabManager` and exposing `AddressNavToolbar` + `DisassemblyView` in 50/50 **`SPLIT (CFG+DECOMP)`** mode (2D basic-block Control Flow Graph paired with the pseudo-C/C++ decompiler). Inside `DisassemblyView`, switch sub-modes anytime via **`SPLIT`** (`Ctrl+Alt+D`), **`CFG / ASM`** (`Ctrl+Shift+Alt+3`), or **`DECOMPILER`** (`Ctrl+Shift+Alt+4`).
-* **`MPI` (`Alt+8`)**: Cluster triage perspective keeping `EditorTabManager` visible alongside `SERVER RACK` while expanding the bottom console dock directly onto **`MPI Diagnostics`**.
+* **MPI Docks (`Alt+5` & Dock Tabs)**: **Server Rack**, **Collective Alignment**, **Message Queues**, and **MPI Diagnostics** stay directly accessible from the right/bottom dock tabs (`Alt+5` for bottom **MPI Diagnostics**) and the `View` menu across all three perspectives.
 * **Bottom Console Group Shortcuts (`Alt+4` .. `Alt+7`, `Ctrl+M`)**: Jump straight to a bottom rail group without changing your central workspace perspective: **`Alt+4`** (`Debug` tools: Build, Program Output, Find in Files, GDB Console, Memory View, Evaluator), **`Alt+5`** (`MPI` telemetry: Deadlock Analyzer, Network Log, OpenMP Inspector), **`Alt+6`** (`Terminal`), **`Alt+7`** (`Docs`: Reference Manual & Package Manager), and **`Ctrl+M`** to maximize/restore bottom console height.
 
 For the complete state-sync matrix, splitter ratio persistence, and automatic sourceless frame transitions, see [View Modes and Central Workspace Layout](View-Modes-and-Layout).
@@ -195,4 +195,4 @@ When an MPI rank pauses inside an external library without local DWARF line info
 
 ## 7. Quick Shortcut Summary
 
-See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) for the complete categorized tables covering execution (`F5`, `F6`, `F10`, `F11`, `Shift+F11`, `Ctrl+F10`, `Ctrl+Shift+F10`), Search Everywhere & AST outline (`Double Shift`, `Ctrl+P`, `Ctrl+Shift+O`, `Ctrl+Shift+P`), native editor selection & splits (`Ctrl+D`, `Shift+Alt+Drag`, `Ctrl+Shift+Alt+Up/Down`, `Alt+Up/Down`, `Ctrl+\`), view modes & perspectives (`Alt+1..3`, `Alt+8`, `Alt+4..7`, `Ctrl+Alt+D`, `Ctrl+Shift+Alt+3/4`), and floating tools (`Ctrl+Alt+P/C/G/S/K`).
+See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) for the complete categorized tables covering execution (`F5`, `F6`, `F10`, `F11`, `Shift+F11`, `Ctrl+F10`, `Ctrl+Shift+F10`), Search Everywhere & AST outline (`Double Shift`, `Ctrl+P`, `Ctrl+Shift+O`, `Ctrl+Shift+P`), native editor selection & splits (`Ctrl+D`, `Shift+Alt+Drag`, `Ctrl+Shift+Alt+Up/Down`, `Alt+Up/Down`, `Ctrl+\`), view modes & perspectives (`Alt+1..3`, `Alt+4..7`, `Ctrl+Alt+D`, `Ctrl+Shift+Alt+3/4`), and floating tools (`Ctrl+Alt+P/C/G/S/K`).

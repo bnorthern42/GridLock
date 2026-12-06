@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Unified `AnchorStore` Marker Tracking:** Consolidated breakpoints, per-rank program counters (`PC`), compiler/LSP diagnostics, Git diff hunks, and Lua plugin extmarks onto `AnchorStore` with $O(\log K)$ line tracking and automatic Undo/Redo restoration.
 - **Native `PieceTable` Search & Replace:** Rewrote `InlineFindBar` and `SourceCodeEditingHelpers` to scan UTF-8 byte slices directly, populating `SelectionSet` in one pass on **Select All Matches** and grouping **Replace All** into a single undoable transaction.
 - **Direct `gl.buf` & `gl.marks` Bindings:** Bound Lua buffer and extmark APIs directly to `BufferEngine` and `AnchorStore` in native UTF-8 byte offsets and 0-based line indices.
-- **Documentation Audit & View-Mode Matrix:** Audited and rewrote `docs/` (including `docs/View-Modes-and-Layout.md` and `docs/Lua-API.md`) to match the `v0.14.0` architecture and keybindings.
+- **Documentation Audit & View-Mode Matrix:** Audited and rewrote `docs/` (including `docs/View-Modes-and-Layout.md` and `docs/Lua-API.md`) and repositioned `README.md` around GridLock's identity as a native, zero-license parallel-first IDE for C/C++, Fortran, and scientific computing.
 
 ### Performance
 - **Zero-Copy Large-File & Disassembly Viewing:** Backed immutable `PieceTable` source buffers with `QFile::map` memory mapping and added viewport-windowed lexical highlighting for large disassembly dumps, solver logs, and ASCII matrix files.
@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Source / Assembly View-Mode Synchronization:** Consolidated `SOURCE`, `SPLIT`, `CFG / ASM`, `DECOMPILER`, and `BINARY` transitions into a deterministic state machine so selecting `SOURCE` cleanly collapses assembly/decompiler panes.
 
 ### Removed
+- **Redundant Top-Level `MPI` Perspective Tab:** Removed `#perspectiveMpiBtn` (`WorkspacePerspective::Mpi` / `Alt+8`) so the top perspective bar offers three non-overlapping modes (`SOURCE`, `DEBUG`, `BINARY`) while keeping **Server Rack**, **Collective Alignment**, **Message Queues**, and **MPI Diagnostics** (`Alt+5`) directly accessible from dock tabs and the `View` menu.
 - **Retired Legacy Qt Text & Highlighter Layers:** Removed the hidden `QTextDocument` sync mirror in `SourceCodeView`, `EditorSyntaxHighlighter`, legacy regex tokenizers, and `VirtualBufferModel` UTF-16/UTF-8 offset-translation glue.
 
 ## [0.13.0] - 2026-12-03

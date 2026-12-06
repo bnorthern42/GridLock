@@ -39,7 +39,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Enter` / `Ctrl+Enter` *(in Search Everywhere)* | Open selected file/symbol in active editor / split editor pane | `CommandPaletteDialog` |
 | `>` / `@` / `/` / `#` *(in Search Everywhere)* | Prefix shortcuts for Actions (`>`), Symbols (`@`), Live Text Grep (`/`), and MPI Ranks (`#`) | `CommandPaletteDialog` |
 | **`S` / `M` / `L` / `XL` Pill** *(in Search Everywhere)* | Cycle popup size preset (`Small`, `Medium`, `Large`, `X-Large`) | `CommandPaletteDialog` |
-| `Alt+1` / `Alt+2` / `Alt+3` / `Alt+8` | Switch workspace perspective: **`SOURCE`** / **`DEBUG`** / **`BINARY`** / **`MPI`** | Global (`MainWindow`) |
+| `Alt+1` / `Alt+2` / `Alt+3` | Switch workspace perspective: **`SOURCE`** / **`DEBUG`** / **`BINARY`** | Global (`MainWindow`) |
 | `Alt+4` / `Alt+5` / `Alt+6` / `Alt+7` | Focus Bottom Console group: **`Debug Tools`** / **`MPI Telemetry`** / **`Terminal`** / **`Reference Manual & Packages`** | Global (`MainWindow`) |
 | `Ctrl+Alt+D` | Toggle side-by-side Source + Disassembly **`SPLIT`** view mode | Global (`View` menu) |
 | `Ctrl+Shift+Alt+3` / `Ctrl+Shift+Alt+4` | Switch `DisassemblyView` sub-mode: **`CFG / ASM Only`** / **`Decompiler Only`** | Global (`View` menu) |

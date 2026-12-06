@@ -11,7 +11,7 @@ Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks 
 **What you will do:** Halt a hung MPI job, identify why ranks are stalled, and jump straight to the offending caller line.
 
 1. When your multi-rank job stops making progress, press **`F6`** (or click **`Pause`** on the main toolbar) to halt all ranks simultaneously.
-2. Switch to the **`MPI`** perspective (`Alt+8`) or click the **MPI** icon on the bottom tool rail (`Alt+5`) to open **`MPI Diagnostics`**.
+2. Click the **MPI** icon on the bottom tool rail (`Alt+5`) or open **`MPI Diagnostics`** / **`Server Rack`** from the dock tabs or `View` menu.
 3. Check the status pill in the header bar:
    * **`STATUS: NO CYCLE`** (teal): Fewer than two ranks are stalled in incompatible blocking MPI calls.
    * **`STATUS: COLL DIVERGENCE`** (crimson): Paused ranks are blocked in different collectives (for example, Rank 0 in `MPI_Bcast` while Rank 1 is in `MPI_Barrier`), or a collective is mixed with a point-to-point wait.

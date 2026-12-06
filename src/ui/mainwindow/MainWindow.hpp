@@ -276,7 +276,7 @@ public:
 
     // Perspectives, Execution Scope & Theme Propagation
     /** @brief Strongly typed workstation layout perspectives. */
-    enum class WorkspacePerspective { Source, Debug, Binary, Mpi };
+    enum class WorkspacePerspective { Source, Debug, Binary };
 
     /** @brief Deterministic central editor / disassembly view-mode state machine. */
     enum class EditorViewMode : uint8_t {
@@ -297,7 +297,7 @@ public:
     /** @brief Parses a perspective token (including legacy "Code"/"Reverse" aliases). */
     static std::optional<WorkspacePerspective> workspacePerspectiveFromString(QStringView perspective) noexcept;
 
-    /** @brief Serializes a WorkspacePerspective to its canonical name ("Source", "Debug", "Binary", "MPI"). */
+    /** @brief Serializes a WorkspacePerspective to its canonical name ("Source", "Debug", "Binary"). */
     static QString workspacePerspectiveToString(WorkspacePerspective perspective);
 
     /** @brief Switches the workstation layout to a strongly typed WorkspacePerspective. */
@@ -664,7 +664,7 @@ private:
     void syncViewModeControls();
     void handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName);
     QPushButton* m_perspSourceBtn = nullptr; QPushButton* m_perspDebugBtn = nullptr;
-    QPushButton* m_perspBinaryBtn = nullptr; QPushButton* m_perspMpiBtn = nullptr;
+    QPushButton* m_perspBinaryBtn = nullptr;
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
     QPointer<QProcess> m_nonDebugRunProcess;
     QAction* m_buildSplitAct = nullptr; QAction* m_stepOverTbAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_stepOutTbAct = nullptr;

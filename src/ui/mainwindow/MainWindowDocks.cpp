@@ -196,9 +196,7 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
       resizeDocks({varsDock, cstackDock}, {550, 450}, Qt::Vertical);
       resizeDocks({varsDock}, {310}, Qt::Horizontal);
       if (varsVis) varsDock->raise();
-      if (m_workspacePerspective == WorkspacePerspective::Mpi && rackDock && !isDockFloating(rackDock) && rackVis) {
-        rackDock->raise();
-      } else if (cstackVis) {
+      if (cstackVis) {
         cstackDock->raise();
       }
     }

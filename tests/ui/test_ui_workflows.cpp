@@ -223,7 +223,7 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"));
     auto* diffGrid = mw.differentialGrid();
     QVERIFY(srcView && disasm && navTb && varsDock && cstackDock && regDock && rackDock && rankSpin && diffGrid);
-    QVERIFY(mw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveBinaryBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveMpiBtn")));
+    QVERIFY(mw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveBinaryBtn")) && !mw.findChild<QPushButton*>(QStringLiteral("perspectiveMpiBtn")));
 
     // 1. Verify idle Source perspective gives SourceCodeView >= 60% of 1280px width and hides disassembly/nav/debug docks.
     QCOMPARE(mw.workspacePerspective(), QStringLiteral("Source"));

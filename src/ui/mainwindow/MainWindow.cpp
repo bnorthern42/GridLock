@@ -314,7 +314,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
         if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
         if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
-        if (m_perspMpiBtn) m_perspMpiBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Mpi);
         syncRankCountChrome();
         syncDisassemblyDecompilerVisibility(isBin);
         syncDockHeaderVisibility();

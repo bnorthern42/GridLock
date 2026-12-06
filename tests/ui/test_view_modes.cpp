@@ -236,6 +236,43 @@ class TestViewModes : public QObject {
     QCOMPARE(mw.editorViewMode(), EditorViewMode::SplitSourceAsm);
     QVERIFY(mw.editorTabManager()->isVisible() && mw.disassemblyView()->isVisible());
   }
+
+  void testThreeNonOverlappingPerspectivesAndMpiDockAccess() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    auto* srcBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn"));
+    auto* dbgBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn"));
+    auto* binBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveBinaryBtn"));
+    auto* mpiBtn = mw.findChild<QPushButton*>(QStringLiteral("perspectiveMpiBtn"));
+
+    QVERIFY(srcBtn != nullptr);
+    QVERIFY(dbgBtn != nullptr);
+    QVERIFY(binBtn != nullptr);
+    QVERIFY2(mpiBtn == nullptr, "Redundant #perspectiveMpiBtn must be removed from top perspective bar");
+
+    srcBtn->click();
+    QApplication::processEvents();
+    QVERIFY(srcBtn->isChecked() && !dbgBtn->isChecked() && !binBtn->isChecked());
+
+    dbgBtn->click();
+    QApplication::processEvents();
+    QVERIFY(!srcBtn->isChecked() && dbgBtn->isChecked() && !binBtn->isChecked());
+
+    binBtn->click();
+    QApplication::processEvents();
+    QVERIFY(!srcBtn->isChecked() && !dbgBtn->isChecked() && binBtn->isChecked());
+
+    // MPI docks remain directly accessible via dock tabs & View menu!
+    QVERIFY(mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock")) != nullptr);
+    QVERIFY(mw.mpiDiagnosticsWidget() != nullptr);
+  }
 };
 
 QTEST_MAIN(TestViewModes)

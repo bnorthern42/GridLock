@@ -152,7 +152,7 @@ std::optional<MainWindow::WorkspacePerspective> MainWindow::workspacePerspective
       perspective.compare(u"Reverse", Qt::CaseInsensitive) == 0) {
     return WorkspacePerspective::Binary;
   }
-  if (perspective.compare(u"MPI", Qt::CaseInsensitive) == 0) return WorkspacePerspective::Mpi;
+  if (perspective.compare(u"MPI", Qt::CaseInsensitive) == 0) return WorkspacePerspective::Debug;
   return std::nullopt;
 }
 
@@ -161,7 +161,6 @@ QString MainWindow::workspacePerspectiveToString(WorkspacePerspective perspectiv
     case WorkspacePerspective::Source: return QStringLiteral("Source");
     case WorkspacePerspective::Debug:  return QStringLiteral("Debug");
     case WorkspacePerspective::Binary: return QStringLiteral("Binary");
-    case WorkspacePerspective::Mpi:    return QStringLiteral("MPI");
   }
   return QStringLiteral("Source");
 }
@@ -196,7 +195,6 @@ void MainWindow::syncViewModeControls() {
   setBtn(m_perspSourceBtn, m_workspacePerspective == WorkspacePerspective::Source);
   setBtn(m_perspDebugBtn, m_workspacePerspective == WorkspacePerspective::Debug);
   setBtn(m_perspBinaryBtn, m_workspacePerspective == WorkspacePerspective::Binary);
-  setBtn(m_perspMpiBtn, m_workspacePerspective == WorkspacePerspective::Mpi);
 
   auto setAct = [this](const QString& obj, bool on) {
     if (auto* a = findChild<QAction*>(obj)) {
@@ -310,7 +308,6 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
   auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
-  auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
   if (m_disassemblyView) m_disassemblyView->setMinimumWidth(120);
 
   const bool wasBin = (m_workspacePerspective == WorkspacePerspective::Binary);
@@ -326,11 +323,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
     resizeDocks({varsDock}, {310}, Qt::Horizontal);
     if (cstackDock && !isDockFloating(cstackDock)) {
       resizeDocks({varsDock, cstackDock}, {550, 450}, Qt::Vertical);
-      if (m_workspacePerspective == WorkspacePerspective::Mpi && rackDock && !isDockFloating(rackDock)) {
-        rackDock->raise();
-      } else {
-        cstackDock->raise();
-      }
+      cstackDock->raise();
     }
   }
 
@@ -338,8 +331,6 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       m_disassemblySplitPinned ||
       (perspective == WorkspacePerspective::Binary) ||
       (perspective == WorkspacePerspective::Debug) ||
-      (perspective == WorkspacePerspective::Mpi &&
-       core::ConfigManager::instance().showDecompilerWithSource()) ||
       forceCodeMode;
   if (navTb) navTb->setVisible(showDis);
   auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
@@ -365,20 +356,6 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(120); m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({0, (std::max)(width() - 360, 640)}); }
       }
-      break;
-    case WorkspacePerspective::Mpi:
-      if (m_disassemblySplitPinned) {
-        m_editorViewMode = EditorViewMode::SplitSourceAsm;
-        syncDisassemblySplitLayout();
-      } else {
-        m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
-        if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
-        if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(showDis ? 120 : 0); m_disassemblyView->setVisible(showDis); }
-        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes(showDis ? QList<int>{420, 500} : QList<int>{920, 0}); }
-      }
-      selectBottomToolGroup(QStringLiteral("MPI"));
-      if (m_bottomTabs && m_mpiDiagnosticsWidget) m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
-      if (mainVertSplitter) mainVertSplitter->setSizes({430, 410});
       break;
     case WorkspacePerspective::Debug:
       if (m_disassemblySplitPinned) {
@@ -531,8 +508,7 @@ void MainWindow::syncRankCountChrome(int rankCount) {
                            ? std::max(liveCoordRanks, trackedRanks)
                            : (m_rankCountSpin ? m_rankCountSpin->value() : 1));
   const bool multi = (ranks > 1);
-  const bool isMpiPersp = (m_workspacePerspective == WorkspacePerspective::Mpi);
-  const bool showMpiChrome = multi || isMpiPersp || m_remoteAttachSession;
+  const bool showMpiChrome = multi || m_remoteAttachSession;
   const bool hideRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive && !m_remoteAttachSession);
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
@@ -541,9 +517,9 @@ void MainWindow::syncRankCountChrome(int rankCount) {
     const bool wasRackHidden = rackDock->isHidden();
     const bool showRack = !hideRight && showMpiChrome;
     rackDock->setVisible(showRack);
-    if (showRack && (isMpiPersp || wasRackHidden)) {
+    if (showRack && wasRackHidden) {
       rackDock->raise();
-    } else if (!hideRight && cstackDock && !isDockFloating(cstackDock) && !isMpiPersp) {
+    } else if (!hideRight && cstackDock && !isDockFloating(cstackDock)) {
       cstackDock->raise();
     }
   }
@@ -557,7 +533,7 @@ void MainWindow::syncRankCountChrome(int rankCount) {
   }
   if (m_programOutputRankFilter) m_programOutputRankFilter->setVisible(showMpiChrome);
   const bool active = m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0);
-  const bool showTbMulti = (active && multi) || isMpiPersp;
+  const bool showTbMulti = (active && multi) || (multi && m_workspacePerspective == WorkspacePerspective::Debug);
   if (m_executionScopeAction) m_executionScopeAction->setVisible(showTbMulti);
   if (auto* paTbAct = findChild<QAction*>(QStringLiteral("actionToolbarPauseAllRanks"))) paTbAct->setVisible(showTbMulti);
   if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->setAvailableRankCount(ranks);
@@ -606,7 +582,7 @@ void MainWindow::propagateThemeToAllWidgets() {
         "QToolBar#MainToolbar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 5px; margin: 0px; height: %17px; min-height: %17px; max-height: %17px; font-family: %9; font-size: %13pt; font-weight: 500; }"
         "QToolBar#MainToolbar QSpinBox, #toolbarRankSpin { background-color: %4; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 16px 0px 5px; margin: 0px; height: %17px; min-height: %17px; max-height: %17px; font-family: %9; font-size: %13pt; font-weight: 500; }"
         "QToolBar#MainToolbar QSpinBox::up-button, QToolBar#MainToolbar QSpinBox::down-button { width: 13px; margin-right: 1px; }"
-        "QToolBar#MainToolbar QToolButton, QToolBar#MainToolbar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 4px; padding: 2px 7px; margin: 0px; min-width: 0px; height: %17px; min-height: %17px; max-height: %17px; font-family: %9; font-size: %13pt; font-weight: 600; text-transform: none; }"
+        "QToolBar#MainToolbar QToolButton, QToolBar#MainToolbar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 4px; padding: 2px 6px; margin: 0px; min-width: 0px; height: %17px; min-height: %17px; max-height: %17px; font-family: %9; font-size: %13pt; font-weight: 600; text-transform: none; }"
         "QToolBar#MainToolbar QToolButton[popupMode=\"1\"], QToolBar#MainToolbar QToolButton[popupMode=\"2\"] { padding: 2px 22px 2px 7px; }"
         "QToolBar#MainToolbar QToolButton::menu-button { width: 16px; border-left: 1px solid %2; subcontrol-origin: padding; subcontrol-position: top right; }"
         "QToolBar#MainToolbar QToolButton::menu-arrow { width: 10px; height: 10px; }"
@@ -615,15 +591,15 @@ void MainWindow::propagateThemeToAllWidgets() {
         "QToolBar#MainToolbar QToolButton#toolbarPauseBtn, QToolBar#MainToolbar QToolButton#toolbarPauseAllRanksBtn, "
         "QToolBar#MainToolbar QToolButton#toolbarStopBtn, QToolBar#MainToolbar QPushButton#toolbarRecordHistoryBtn { padding: 2px 4px; }"
         "QToolBar#MainToolbar QPushButton#toolbarSearchEverywhereBtn { min-width: 0px; min-height: %17px; padding: 2px 6px; }"
-        "QToolBar#MainToolbar QPushButton#navBackButton, QToolBar#MainToolbar QPushButton#navForwardButton { padding: 2px 6px; font-weight: 700; }"
+        "QToolBar#MainToolbar QPushButton#navBackButton, QToolBar#MainToolbar QPushButton#navForwardButton { padding: 2px 4px; font-weight: 700; }"
         "QToolBar#MainToolbar QPushButton#perspectiveSourceBtn, QToolBar#MainToolbar QPushButton#perspectiveDebugBtn, "
-        "QToolBar#MainToolbar QPushButton#perspectiveBinaryBtn, QToolBar#MainToolbar QPushButton#perspectiveMpiBtn { "
+        "QToolBar#MainToolbar QPushButton#perspectiveBinaryBtn { "
         "background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 2px 4px; margin: 0px; min-width: 0px; "
         "font-family: %9; font-size: %14pt; font-weight: 700; min-height: %17px; max-height: %17px; text-transform: none; }"
         "QToolBar#MainToolbar QPushButton#perspectiveSourceBtn:hover, QToolBar#MainToolbar QPushButton#perspectiveDebugBtn:hover, "
-        "QToolBar#MainToolbar QPushButton#perspectiveBinaryBtn:hover, QToolBar#MainToolbar QPushButton#perspectiveMpiBtn:hover { background-color: %2; color: %3; border: 1px solid %5; }"
+        "QToolBar#MainToolbar QPushButton#perspectiveBinaryBtn:hover { background-color: %2; color: %3; border: 1px solid %5; }"
         "QToolBar#MainToolbar QPushButton#perspectiveSourceBtn:checked, QToolBar#MainToolbar QPushButton#perspectiveDebugBtn:checked, "
-        "QToolBar#MainToolbar QPushButton#perspectiveBinaryBtn:checked, QToolBar#MainToolbar QPushButton#perspectiveMpiBtn:checked { background-color: %5; color: %10; border: 1px solid %5; }"
+        "QToolBar#MainToolbar QPushButton#perspectiveBinaryBtn:checked { background-color: %5; color: %10; border: 1px solid %5; }"
         "QToolBar#MainToolbar QToolButton:hover:enabled, QToolBar#MainToolbar QPushButton:hover:enabled { background-color: %2; border: 1px solid %5; color: %3; }"
         "QToolBar#MainToolbar QToolButton:pressed:enabled, QToolBar#MainToolbar QPushButton:pressed:enabled { background-color: %4; border: 1px solid %5; }"
         "QToolBar#MainToolbar QToolButton:checked, QToolBar#MainToolbar QPushButton:checked { background-color: %6; color: %8; border: 1px solid %5; font-weight: 600; }"
@@ -676,7 +652,7 @@ void MainWindow::propagateThemeToAllWidgets() {
   }
   if (m_seekBar) m_seekBar->setStyleSheet(QStringLiteral("QLineEdit#cutterSeekBar { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 0px 3px; margin: 0px; min-width: 40px; max-width: 48px; min-height: 22px; max-height: 24px; font-size: %5pt; } QLineEdit#cutterSeekBar:focus { border: 1px solid %4; }").arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, uiPtStr));
 
-  for (QPushButton* btn : {m_perspSourceBtn, m_perspDebugBtn, m_perspBinaryBtn, m_perspMpiBtn}) {
+  for (QPushButton* btn : {m_perspSourceBtn, m_perspDebugBtn, m_perspBinaryBtn}) {
     if (btn && !btn->styleSheet().isEmpty()) btn->setStyleSheet(QString());
   }
   if (m_bottomToolRail) {
