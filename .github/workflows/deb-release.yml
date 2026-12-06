@@ -28,7 +28,7 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
       QT_QPA_PLATFORM: offscreen
-      CCACHE_DIR: ${{ runner.temp }}/ccache
+      CCACHE_DIR: /tmp/ccache
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "1"
       CCACHE_COMPRESSLEVEL: "6"
@@ -73,7 +73,7 @@ jobs:
       - name: Restore ccache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ccache
+          path: /tmp/ccache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-deb-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
           restore-keys: |
             ccache-${{ runner.os }}-${{ runner.arch }}-deb-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
