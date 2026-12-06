@@ -397,6 +397,63 @@ void testBufferEngineWordMotionBackspaceDeleteAndDeltas(TestContext& ctx) {
   EXPECT_EQ(ctx, eng.text(), std::string("mpi_send(buf, count);end"));
 }
 
+void testUnifiedFiveCategoryAnchorsShiftAndUndo(TestContext& ctx) {
+  std::string src;
+  for (int i = 0; i < 12; ++i) {
+    src += "int line_" + std::to_string(i) + " = " + std::to_string(i) + ";\n";
+  }
+  BufferEngine eng(src);
+
+  const AnchorId bpId = eng.create_anchor(eng.line_range(4).start_byte, Gravity::Right, AnchorCategory::Breakpoint, 1);
+  const AnchorId pcId = eng.create_anchor(eng.line_range(5).start_byte, Gravity::Right, AnchorCategory::RankPC, 0);
+  const AnchorId dgId = eng.create_anchor(eng.line_range(6).start_byte, Gravity::Right, AnchorCategory::Diagnostic, 7);
+  const AnchorId gdId = eng.create_anchor(eng.line_range(7).start_byte, Gravity::Right, AnchorCategory::GitDiff, 2);
+  const AnchorId exId = eng.create_anchor(eng.line_range(8).start_byte, Gravity::Right, AnchorCategory::Extmark, 99);
+
+  EXPECT_EQ(ctx, eng.anchors().by_category(AnchorCategory::Breakpoint).size(), size_t{1});
+  EXPECT_EQ(ctx, eng.anchors().by_category(AnchorCategory::RankPC).size(), size_t{1});
+  EXPECT_EQ(ctx, eng.anchors().by_category(AnchorCategory::Diagnostic).size(), size_t{1});
+  EXPECT_EQ(ctx, eng.anchors().by_category(AnchorCategory::GitDiff).size(), size_t{1});
+  EXPECT_EQ(ctx, eng.anchors().by_category(AnchorCategory::Extmark).size(), size_t{1});
+
+  auto lineOf = [&](AnchorId id) -> size_t {
+    return eng.offset_to_point(eng.anchor_offset(id).value()).line;
+  };
+
+  // Insert 3 lines above line 4 -> all 5 categories shift by +3 synchronously.
+  eng.set_cursor(eng.line_range(1).start_byte);
+  eng.insert_text("// ins A\n// ins B\n// ins C\n");
+  EXPECT_EQ(ctx, lineOf(bpId), size_t{7});
+  EXPECT_EQ(ctx, lineOf(pcId), size_t{8});
+  EXPECT_EQ(ctx, lineOf(dgId), size_t{9});
+  EXPECT_EQ(ctx, lineOf(gdId), size_t{10});
+  EXPECT_EQ(ctx, lineOf(exId), size_t{11});
+
+  // Delete 1 line above -> all 5 categories shift by -1 synchronously.
+  const size_t delStart = eng.line_range(0).start_byte;
+  const size_t delEnd = eng.line_range(1).start_byte;
+  eng.replace_range(delStart, delEnd - delStart, "");
+  EXPECT_EQ(ctx, lineOf(bpId), size_t{6});
+  EXPECT_EQ(ctx, lineOf(pcId), size_t{7});
+  EXPECT_EQ(ctx, lineOf(dgId), size_t{8});
+  EXPECT_EQ(ctx, lineOf(gdId), size_t{9});
+  EXPECT_EQ(ctx, lineOf(exId), size_t{10});
+
+  // Undo delete + undo insert -> every marker restores to its exact original 0-based line!
+  EXPECT_TRUE(ctx, eng.undo());
+  EXPECT_TRUE(ctx, eng.undo());
+  EXPECT_EQ(ctx, lineOf(bpId), size_t{4});
+  EXPECT_EQ(ctx, lineOf(pcId), size_t{5});
+  EXPECT_EQ(ctx, lineOf(dgId), size_t{6});
+  EXPECT_EQ(ctx, lineOf(gdId), size_t{7});
+  EXPECT_EQ(ctx, lineOf(exId), size_t{8});
+
+  // clear_category removes only the targeted category.
+  eng.anchors().clear_category(AnchorCategory::GitDiff);
+  EXPECT_EQ(ctx, eng.anchors().by_category(AnchorCategory::GitDiff).size(), size_t{0});
+  EXPECT_EQ(ctx, eng.anchors().by_category(AnchorCategory::Breakpoint).size(), size_t{1});
+}
+
 }  // namespace
 
 int main() {
@@ -413,6 +470,7 @@ int main() {
       {"testEditHistoryMultiCursorUndoRedoAndCoalescing", &testEditHistoryMultiCursorUndoRedoAndCoalescing},
       {"testAnchorStoreGravityAcrossInsertDeleteUndoRedo", &testAnchorStoreGravityAcrossInsertDeleteUndoRedo},
       {"testBufferEngineWordMotionBackspaceDeleteAndDeltas", &testBufferEngineWordMotionBackspaceDeleteAndDeltas},
+      {"testUnifiedFiveCategoryAnchorsShiftAndUndo", &testUnifiedFiveCategoryAnchorsShiftAndUndo},
   };
 
   for (const auto& tc : cases) {

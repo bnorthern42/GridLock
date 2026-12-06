@@ -284,10 +284,13 @@ bool BufferEngine::redo() {
   return true;
 }
 
-AnchorId BufferEngine::create_anchor(size_t byte_offset, Gravity gravity) {
+AnchorId BufferEngine::create_anchor(size_t byte_offset,
+                                     Gravity gravity,
+                                     AnchorCategory category,
+                                     uint64_t tag) {
   const size_t clamped =
       m_table.clamp_to_char_boundary_left(std::min(byte_offset, m_table.byte_length()));
-  return m_anchors.insert_anchor(clamped, gravity);
+  return m_anchors.insert_anchor(clamped, gravity, category, tag);
 }
 
 BufferEngine::ChangeListenerId BufferEngine::add_change_listener(ChangeCallback callback) {

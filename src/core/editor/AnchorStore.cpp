@@ -13,13 +13,26 @@
 
 namespace gridlock::core::editor {
 
-AnchorId AnchorStore::insert_anchor(size_t byte_offset, Gravity gravity) {
+AnchorId AnchorStore::insert_anchor(size_t byte_offset,
+                                    Gravity gravity,
+                                    AnchorCategory category,
+                                    uint64_t tag) {
   const AnchorId id = m_nextId++;
-  m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity});
+  m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity, category, tag});
   return id;
 }
 
 bool AnchorStore::remove_anchor(AnchorId id) { return m_anchors.erase(id) > 0; }
+
+void AnchorStore::clear_category(AnchorCategory category) {
+  for (auto it = m_anchors.begin(); it != m_anchors.end();) {
+    if (it->second.category == category) {
+      it = m_anchors.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
 
 void AnchorStore::clear() { m_anchors.clear(); }
 
@@ -45,6 +58,23 @@ std::vector<AnchorRecord> AnchorStore::all_sorted() const {
   for (const auto& [id, rec] : m_anchors) {
     (void)id;
     out.push_back(rec);
+  }
+  std::sort(out.begin(), out.end(), [](const AnchorRecord& a, const AnchorRecord& b) {
+    if (a.byte_offset != b.byte_offset) {
+      return a.byte_offset < b.byte_offset;
+    }
+    return a.id < b.id;
+  });
+  return out;
+}
+
+std::vector<AnchorRecord> AnchorStore::by_category(AnchorCategory category) const {
+  std::vector<AnchorRecord> out;
+  for (const auto& [id, rec] : m_anchors) {
+    (void)id;
+    if (rec.category == category) {
+      out.push_back(rec);
+    }
   }
   std::sort(out.begin(), out.end(), [](const AnchorRecord& a, const AnchorRecord& b) {
     if (a.byte_offset != b.byte_offset) {

@@ -192,6 +192,47 @@ class SourceCodeViewCutoverTests : public QObject {
     QCOMPARE(QString::fromStdString(view.bufferEngine().line_text(25000)),
              QStringLiteral("double edited_sym = 25001.0;"));
   }
+
+  void testUnifiedAnchorStoreShiftsDiagnosticsGitDiffBreakpointsAndRankPcOnEditAndUndo() {
+    QString code;
+    for (int i = 1; i <= 12; ++i) {
+      code += QStringLiteral("int v%1 = %1;\n").arg(i);
+    }
+    SourceCodeView view;
+    view.resize(720, 420);
+    view.setCurrentFile(QStringLiteral("/tmp/unified_anchors.cpp"));
+    view.setSourceCode(code);
+    view.show();
+
+    view.toggleBreakpoint(5);
+    view.set_rank_locations({RankLocation{0, 5, true}});  // 0-based line 5 -> 1-based line 6
+    gridlock::core::utils::LspDiagnostic diag;
+    diag.line = 7;
+    diag.column = 4;
+    diag.endColumn = 6;
+    diag.severity = 1;
+    diag.message = QStringLiteral("unused v7");
+    view.setDiagnostics({diag});
+    view.setGitLineStates({{8, SourceCodeView::GitLineState::Modified}});
+
+    // Insert 2 lines at line 2 -> all 4 SourceCodeView marker kinds shift by +2!
+    const size_t pos = view.bufferEngine().line_range(1).start_byte;
+    view.bufferEngine().set_cursor(pos);
+    view.bufferEngine().insert_text("// a\n// b\n");
+
+    QVERIFY(view.hasBreakpoint(7));
+    QCOMPARE(view.rank_locations().front().line, size_t{7});
+    QCOMPARE(view.diagnostics().front().line, 9);
+    QCOMPARE(view.gitLineState(10), SourceCodeView::GitLineState::Modified);
+    QCOMPARE(view.gitLineState(8), SourceCodeView::GitLineState::Unchanged);
+
+    // Undo restores all 4 marker kinds to their exact original lines!
+    QVERIFY(view.bufferEngine().undo());
+    QVERIFY(view.hasBreakpoint(5));
+    QCOMPARE(view.rank_locations().front().line, size_t{5});
+    QCOMPARE(view.diagnostics().front().line, 7);
+    QCOMPARE(view.gitLineState(8), SourceCodeView::GitLineState::Modified);
+  }
 };
 
 }  // namespace

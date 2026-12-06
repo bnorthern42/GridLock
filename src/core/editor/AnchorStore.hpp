@@ -21,13 +21,28 @@
 namespace gridlock::core::editor {
 
 /**
+ * @enum AnchorCategory
+ * @brief Typed annotation category for unified `AnchorStore` tracking.
+ */
+enum class AnchorCategory : uint8_t {
+  Generic = 0,
+  Breakpoint = 1,
+  RankPC = 2,
+  Diagnostic = 3,
+  GitDiff = 4,
+  Extmark = 5,
+};
+
+/**
  * @struct AnchorRecord
- * @brief Snapshot of an active anchor's identifier, current byte offset, and insertion gravity.
+ * @brief Snapshot of an active anchor's identifier, current byte offset, gravity, and category.
  */
 struct AnchorRecord {
-  AnchorId id = kInvalidAnchorId;       ///< Unique anchor handle.
-  size_t byte_offset = 0;               ///< Current UTF-8 byte offset in the buffer.
-  Gravity gravity = Gravity::Left;      ///< Behavior when text is inserted at `byte_offset`.
+  AnchorId id = kInvalidAnchorId;                ///< Unique anchor handle.
+  size_t byte_offset = 0;                        ///< Current UTF-8 byte offset in the buffer.
+  Gravity gravity = Gravity::Left;               ///< Behavior when text is inserted at `byte_offset`.
+  AnchorCategory category = AnchorCategory::Generic;  ///< Typed annotation category.
+  uint64_t tag = 0;                              ///< Category-specific payload (rank ID, git state, extmark ID, etc.).
 
   constexpr bool operator==(const AnchorRecord&) const noexcept = default;
 };
@@ -52,13 +67,19 @@ class AnchorStore {
   AnchorStore() = default;
 
   /**
-   * @brief Registers a new anchor at `byte_offset` with `gravity`.
+   * @brief Registers a new anchor at `byte_offset` with `gravity`, `category`, and optional `tag`.
    * @return Newly allocated non-zero `AnchorId`.
    */
-  [[nodiscard]] AnchorId insert_anchor(size_t byte_offset, Gravity gravity = Gravity::Left);
+  [[nodiscard]] AnchorId insert_anchor(size_t byte_offset,
+                                       Gravity gravity = Gravity::Left,
+                                       AnchorCategory category = AnchorCategory::Generic,
+                                       uint64_t tag = 0);
 
   /** @brief Removes `id` from the store; returns true if `id` existed. */
   bool remove_anchor(AnchorId id);
+
+  /** @brief Removes all anchors matching `category`. */
+  void clear_category(AnchorCategory category);
 
   /** @brief Removes all anchors from the store. */
   void clear();
@@ -77,6 +98,9 @@ class AnchorStore {
 
   /** @brief Returns all active anchors sorted by `(byte_offset, id)`. */
   [[nodiscard]] std::vector<AnchorRecord> all_sorted() const;
+
+  /** @brief Returns all active anchors in `category` sorted by `(byte_offset, id)`. */
+  [[nodiscard]] std::vector<AnchorRecord> by_category(AnchorCategory category) const;
 
   /**
    * @brief Updates all tracked anchors for an atomic replacement of `[offset, offset + deleted_len)`

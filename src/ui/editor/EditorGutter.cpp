@@ -121,7 +121,8 @@ bool EditorGutter::toggle_breakpoint(size_t line) {
   }
 
   const size_t line_start = m_buffer->line_range(line).start_byte;
-  const auto id = m_buffer->create_anchor(line_start, core::editor::Gravity::Right);
+  const auto id = m_buffer->create_anchor(
+      line_start, core::editor::Gravity::Right, core::editor::AnchorCategory::Breakpoint);
   m_breakpointAnchors.push_back(id);
   emit breakpointToggled(line, true);
   update();
@@ -177,7 +178,9 @@ void EditorGutter::set_rank_locations(std::vector<RankLocation> ranks) {
     for (const auto& r : ranks) {
       const size_t clamped_line = std::min(r.line, m_buffer->line_count() - 1);
       const size_t start_byte = m_buffer->line_range(clamped_line).start_byte;
-      const auto id = m_buffer->create_anchor(start_byte, core::editor::Gravity::Right);
+      const auto id = m_buffer->create_anchor(
+          start_byte, core::editor::Gravity::Right, core::editor::AnchorCategory::RankPC,
+          static_cast<uint64_t>(r.rank_id));
       m_rankEntries.push_back(TrackedRank{r.rank_id, r.is_active_rank, id});
     }
   }

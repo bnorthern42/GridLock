@@ -263,15 +263,13 @@ public:
 
     void setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics);
     void setBuildDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics);
-    QVector<core::utils::LspDiagnostic> diagnostics() const { return m_diagnostics; }
+    QVector<core::utils::LspDiagnostic> diagnostics() const;
     bool triggerGoToDefinition();
 
     using GitLineState = SourceGitLineState;
     static QHash<int, GitLineState> parseUnifiedGitDiff(const QString& unifiedDiff);
     void setGitLineStates(const QHash<int, GitLineState>& states);
-    GitLineState gitLineState(int oneBasedLine) const {
-        return m_gitLineStates.value(oneBasedLine, GitLineState::Unchanged);
-    }
+    GitLineState gitLineState(int oneBasedLine) const;
     Q_INVOKABLE void refreshGitDiffGutter();
     static QString computeUnifiedGitDiffForBuffer(
         const QString& filePath, const QString& bufferText, bool isModified);
@@ -429,7 +427,7 @@ private:
 
     LspCompletionPopup* m_completionPopup = nullptr;
     InlineFindBar* m_findBar = nullptr;
-    QHash<int, GitLineState> m_gitLineStates;
+    QVector<core::editor::AnchorId> m_diagnosticAnchors;
     QVector<core::utils::LspDiagnostic> m_diagnostics;
     QVector<core::utils::LspDiagnostic> m_lspDiagnostics;
     QVector<core::utils::LspDiagnostic> m_buildDiagnostics;

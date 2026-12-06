@@ -124,7 +124,7 @@ void SourceCodeView::highlightCurrentLine() {
             spans.append(s);
         }
     }
-    for (const auto& diag : m_diagnostics) {
+    for (const auto& diag : diagnostics()) {
         if (diag.line <= 0 || diag.line > totalLines) continue;
         const int maxC = static_cast<int>(lineText(diag.line).size());
         const int sCol = std::clamp(diag.column, 0, maxC);
@@ -227,8 +227,35 @@ void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& d
         }
         if (!dup) m_diagnostics.append(bd);
     }
+    m_engine.anchors().clear_category(core::editor::AnchorCategory::Diagnostic);
+    m_diagnosticAnchors.clear();
+    m_diagnosticAnchors.reserve(m_diagnostics.size());
+    const size_t totalLines = m_engine.line_count();
+    for (int i = 0; i < m_diagnostics.size(); ++i) {
+        const auto& d = m_diagnostics[i];
+        if (d.line > 0 && static_cast<size_t>(d.line - 1) < totalLines) {
+            const auto lr = m_engine.line_range(static_cast<size_t>(d.line - 1));
+            const size_t col = std::min<size_t>(static_cast<size_t>(std::max(0, d.column)), lr.content_length());
+            m_diagnosticAnchors.append(m_engine.create_anchor(
+                lr.start_byte + col, core::editor::Gravity::Right,
+                core::editor::AnchorCategory::Diagnostic, static_cast<uint64_t>(i)));
+        } else {
+            m_diagnosticAnchors.append(core::editor::kInvalidAnchorId);
+        }
+    }
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
+QVector<core::utils::LspDiagnostic> SourceCodeView::diagnostics() const {
+    QVector<core::utils::LspDiagnostic> resolved = m_diagnostics;
+    for (int i = 0; i < resolved.size() && i < m_diagnosticAnchors.size(); ++i) {
+        if (const auto off = m_engine.anchor_offset(m_diagnosticAnchors[i]); off.has_value()) {
+            const auto pt = m_engine.offset_to_point(*off);
+            resolved[i].line = static_cast<int>(pt.line) + 1;
+        }
+    }
+    return resolved;
 }
 
 void SourceCodeView::setBuildDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics) {
@@ -565,8 +592,29 @@ QHash<int, SourceCodeView::GitLineState> SourceCodeView::parseUnifiedGitDiff(con
 }
 
 void SourceCodeView::setGitLineStates(const QHash<int, GitLineState>& states) {
-    m_gitLineStates = states;
+    m_engine.anchors().clear_category(core::editor::AnchorCategory::GitDiff);
+    const size_t totalLines = m_engine.line_count();
+    for (auto it = states.constBegin(); it != states.constEnd(); ++it) {
+        if (it.value() == GitLineState::Unchanged) continue;
+        if (it.key() > 0 && static_cast<size_t>(it.key() - 1) < totalLines) {
+            const size_t startByte = m_engine.line_range(static_cast<size_t>(it.key() - 1)).start_byte;
+            (void)m_engine.create_anchor(startByte, core::editor::Gravity::Right,
+                                         core::editor::AnchorCategory::GitDiff,
+                                         static_cast<uint64_t>(it.value()));
+        }
+    }
     if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
+SourceCodeView::GitLineState SourceCodeView::gitLineState(int oneBasedLine) const {
+    if (oneBasedLine <= 0) return GitLineState::Unchanged;
+    const size_t targetZeroLine = static_cast<size_t>(oneBasedLine - 1);
+    for (const auto& rec : m_engine.anchors().by_category(core::editor::AnchorCategory::GitDiff)) {
+        if (m_engine.offset_to_point(rec.byte_offset).line == targetZeroLine) {
+            return static_cast<GitLineState>(rec.tag);
+        }
+    }
+    return GitLineState::Unchanged;
 }
 
 void SourceCodeView::refreshGitDiffGutter() {

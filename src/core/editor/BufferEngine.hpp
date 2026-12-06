@@ -119,7 +119,10 @@ class BufferEngine {
 
   [[nodiscard]] AnchorStore& anchors() noexcept { return m_anchors; }
   [[nodiscard]] const AnchorStore& anchors() const noexcept { return m_anchors; }
-  [[nodiscard]] AnchorId create_anchor(size_t byte_offset, Gravity gravity = Gravity::Left);
+  [[nodiscard]] AnchorId create_anchor(size_t byte_offset,
+                                       Gravity gravity = Gravity::Left,
+                                       AnchorCategory category = AnchorCategory::Generic,
+                                       uint64_t tag = 0);
   [[nodiscard]] std::optional<size_t> anchor_offset(AnchorId id) const noexcept {
     return m_anchors.resolve(id);
   }

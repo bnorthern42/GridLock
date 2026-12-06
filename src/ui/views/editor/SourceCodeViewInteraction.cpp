@@ -640,7 +640,7 @@ void SourceCodeView::handleHoverTimeout() {
     int hoveredLine = 1;
     int hoveredCol = 0;
     (void)wordUnderViewPos(m_lastMousePos, &hoveredLine, &hoveredCol);
-    for (const auto& diag : m_diagnostics) {
+    for (const auto& diag : diagnostics()) {
         if (diag.line == hoveredLine && !diag.message.isEmpty()) { QToolTip::showText(m_lastGlobalMousePos, diag.message, this); break; }
     }
     for (const auto& ann : m_pluginAnnotations) {

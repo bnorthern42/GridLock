@@ -149,7 +149,9 @@ void SourceCodeView::upsertAnchoredBreakpoint(int lineOneBased, const Breakpoint
     bp.suspendScope = suspendScope;
     const size_t zeroLine = static_cast<size_t>(lineOneBased - 1);
     if (!m_engine.empty() && zeroLine < m_engine.line_count()) {
-        bp.anchorId = m_engine.create_anchor(m_engine.line_range(zeroLine).start_byte, core::editor::Gravity::Right);
+        bp.anchorId = m_engine.create_anchor(
+            m_engine.line_range(zeroLine).start_byte, core::editor::Gravity::Right,
+            core::editor::AnchorCategory::Breakpoint);
     }
     m_anchoredBreakpoints.push_back(std::move(bp));
 }
@@ -173,7 +175,9 @@ void SourceCodeView::rebindBreakpointsAfterLoad() {
         bp.anchorId = core::editor::kInvalidAnchorId;
         const size_t zeroLine = static_cast<size_t>(std::max(0, bp.requestedLineOneBased - 1));
         if (!m_engine.empty() && zeroLine < m_engine.line_count()) {
-            bp.anchorId = m_engine.create_anchor(m_engine.line_range(zeroLine).start_byte, core::editor::Gravity::Right);
+            bp.anchorId = m_engine.create_anchor(
+            m_engine.line_range(zeroLine).start_byte, core::editor::Gravity::Right,
+            core::editor::AnchorCategory::Breakpoint);
         }
     }
 }

@@ -165,7 +165,9 @@ void BufferExtensionStore::reanchorEntryExtmarks(BufferEntry& entry) {
   auto& eng = entry.engine();
   for (auto& rec : entry.extmarks) {
     if (rec.line > 0u && static_cast<size_t>(rec.line - 1u) < eng.line_count()) {
-      rec.anchorId = eng.create_anchor(lineColToByteOffset(eng, rec.line, rec.col), rec.gravity);
+      rec.anchorId = eng.create_anchor(
+          lineColToByteOffset(eng, rec.line, rec.col), rec.gravity,
+          core::editor::AnchorCategory::Extmark, rec.extmarkId);
     } else {
       rec.anchorId = core::editor::kInvalidAnchorId;
     }
@@ -177,7 +179,9 @@ void BufferExtensionStore::upsertEntryExtmark(BufferEntry& entry, ExtmarkRecord 
   auto& eng = entry.engine();
   rec.line = std::max(1u, rec.line);
   if (static_cast<size_t>(rec.line - 1u) < eng.line_count()) {
-    rec.anchorId = eng.create_anchor(lineColToByteOffset(eng, rec.line, rec.col), rec.gravity);
+    rec.anchorId = eng.create_anchor(
+        lineColToByteOffset(eng, rec.line, rec.col), rec.gravity,
+        core::editor::AnchorCategory::Extmark, rec.extmarkId);
   } else {
     rec.anchorId = core::editor::kInvalidAnchorId;
   }
@@ -209,7 +213,9 @@ bool BufferExtensionStore::updateEntryExtmarkGravity(BufferEntry& entry,
       resolveExtmarkPosition(eng, rec);
       if (rec.anchorId != core::editor::kInvalidAnchorId) (void)eng.remove_anchor(rec.anchorId);
       rec.gravity = gravity;
-      rec.anchorId = eng.create_anchor(lineColToByteOffset(eng, rec.line, rec.col), gravity);
+      rec.anchorId = eng.create_anchor(
+          lineColToByteOffset(eng, rec.line, rec.col), gravity,
+          core::editor::AnchorCategory::Extmark, rec.extmarkId);
       return true;
     }
   }
