@@ -153,32 +153,24 @@ void SourceCodeView::highlightCurrentLine() {
         spans.append(s);
     }
     if (m_findBar && m_findBar->isVisible()) {
-        const auto& matches = m_findBar->matchRanges();
-        if (!matches.isEmpty()) {
-            const QString fullText = toPlainText();
+        const auto& matches = m_findBar->matchByteRanges();
+        if (!matches.empty()) {
             const int activeIdx = m_findBar->activeMatchIndex();
-            int curLine = 1;
-            int lineStart = 0;
-            int scanPos = 0;
-            for (int i = 0; i < matches.size(); ++i) {
-                const int mStart = matches[i].first;
-                const int mEnd = matches[i].second;
-                if (mStart < 0 || mEnd <= mStart || mStart >= fullText.size()) continue;
-                while (scanPos < mStart && scanPos < fullText.size()) {
-                    if (fullText[scanPos] == QLatin1Char('\n')) {
-                        ++curLine;
-                        lineStart = scanPos + 1;
-                    }
-                    ++scanPos;
-                }
+            const size_t docBytes = m_engine.byte_length();
+            for (size_t i = 0; i < matches.size(); ++i) {
+                const auto [mStart, mEnd] = matches[i];
+                if (mEnd <= mStart || mStart >= docBytes) continue;
+                const auto sPt = m_engine.offset_to_point(mStart);
+                const auto lr = m_engine.line_range(sPt.line);
+                const size_t clampedEnd = std::min(mEnd, lr.content_end_byte);
+                const std::string prefix = m_engine.slice(lr.start_byte, mStart - lr.start_byte);
+                const std::string spanStr = m_engine.slice(mStart, clampedEnd > mStart ? (clampedEnd - mStart) : 0);
                 SourceOverlaySpan s;
-                s.lineOneBased = curLine;
-                s.startCol = mStart - lineStart;
-                const int nlPos = fullText.indexOf(QLatin1Char('\n'), mStart);
-                const int lineEnd = (nlPos >= 0) ? nlPos : static_cast<int>(fullText.size());
-                s.endCol = std::min(mEnd, lineEnd) - lineStart;
-                s.background = (i == activeIdx) ? QColor(245, 158, 11, isDark ? 120 : 140)
-                                                : QColor(56, 189, 248, isDark ? 70 : 90);
+                s.lineOneBased = static_cast<int>(sPt.line) + 1;
+                s.startCol = static_cast<int>(QString::fromUtf8(prefix.data(), static_cast<qsizetype>(prefix.size())).size());
+                s.endCol = s.startCol + static_cast<int>(QString::fromUtf8(spanStr.data(), static_cast<qsizetype>(spanStr.size())).size());
+                s.background = (static_cast<int>(i) == activeIdx) ? QColor(245, 158, 11, isDark ? 120 : 140)
+                                                                  : QColor(56, 189, 248, isDark ? 70 : 90);
                 spans.append(s);
             }
         }

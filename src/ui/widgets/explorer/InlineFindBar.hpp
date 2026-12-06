@@ -21,6 +21,13 @@
 #include <QToolButton>
 #include <QVector>
 #include <QWidget>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+namespace gridlock::core::editor {
+class PieceTable;
+}  // namespace gridlock::core::editor
 
 namespace gridlock::ui {
 
@@ -103,15 +110,35 @@ public:
     /** @brief Replaces all matches in the host document inside a single undoable edit block. */
     int replaceAll();
 
+    /** @brief Populates `SelectionSet` on `SourceCodeView` with every match range in one atomic step. */
+    int selectAllMatches();
+
+    /**
+     * @brief Scans a `PieceTable` directly and returns sorted UTF-8 `{start_byte, end_byte}` match spans
+     *        for literal, whole-word, or regex queries.
+     */
+    [[nodiscard]] static std::vector<std::pair<size_t, size_t>> findAll(
+        const core::editor::PieceTable& table,
+        const QString& query,
+        bool caseSensitive,
+        bool wholeWord,
+        bool useRegex,
+        bool* validOut = nullptr);
+
     /** @brief Returns the total number of matches in the host document for the current query. */
-    int matchCount() const { return static_cast<int>(m_matches.size()); }
+    int matchCount() const {
+        return m_sourceView ? static_cast<int>(m_byteMatches.size()) : static_cast<int>(m_matches.size());
+    }
 
     /** @brief Returns the 0-based active match index, or -1 when no match is active. */
     int currentMatchIndex() const { return m_activeMatchIndex; }
     int activeMatchIndex() const noexcept { return m_activeMatchIndex; }
 
-    /** @brief Returns the sorted UTF-16 `{start, end}` match ranges in the host document. */
+    /** @brief Returns the sorted UTF-16 `{start, end}` match ranges (legacy `QPlainTextEdit` host). */
     const QVector<QPair<int, int>>& matchRanges() const noexcept { return m_matches; }
+
+    /** @brief Returns the sorted native UTF-8 `{start_byte, end_byte}` match ranges (`SourceCodeView` host). */
+    const std::vector<std::pair<size_t, size_t>>& matchByteRanges() const noexcept { return m_byteMatches; }
 
     /** @brief Returns the search input `QLineEdit` (`#inlineFindEdit`). */
     QLineEdit* findEdit() const { return m_findEdit; }
@@ -184,7 +211,9 @@ private:
     QLineEdit* m_replaceEdit = nullptr;
     QPushButton* m_replaceOneBtn = nullptr;
     QPushButton* m_replaceAllBtn = nullptr;
+    QPushButton* m_selectAllBtn = nullptr;
     QVector<QPair<int, int>> m_matches;
+    std::vector<std::pair<size_t, size_t>> m_byteMatches;
     int m_activeMatchIndex = -1;
     bool m_externalSelectionSync = false;
     bool m_invalidRegex = false;

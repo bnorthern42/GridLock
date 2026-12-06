@@ -6,6 +6,7 @@
  */
 
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/explorer/InlineFindBar.hpp"
 
 #include <QFile>
 #include <QPixmap>
@@ -232,6 +233,55 @@ class SourceCodeViewCutoverTests : public QObject {
     QCOMPARE(view.rank_locations().front().line, size_t{5});
     QCOMPARE(view.diagnostics().front().line, 7);
     QCOMPARE(view.gitLineState(8), SourceCodeView::GitLineState::Modified);
+  }
+
+  void testInlineFindBarPieceTableFindAllSelectAllAndAtomicReplaceAll() {
+    SourceCodeView view;
+    view.resize(760, 440);
+    view.setCurrentFile(QStringLiteral("/tmp/find_pt.cpp"));
+    // Include 2-byte UTF-8 'φ' so byte offsets differ from UTF-16 code units.
+    const std::string src =
+        "// φ flux_0\n"
+        "double flux_1 = flux_2 + 1.0;\n";
+    view.setSourceCode(QString::fromUtf8(src.data(), static_cast<qsizetype>(src.size())));
+    view.show();
+
+    // 1. Literal findAll returns exact UTF-8 byte spans on PieceTable.
+    const auto litMatches = gridlock::ui::InlineFindBar::findAll(
+        view.bufferEngine().piece_table(), QStringLiteral("flux_"), true, false, false);
+    QCOMPARE(litMatches.size(), size_t{3});
+    // "// φ " is 3 + 2 + 1 = 6 UTF-8 bytes -> "flux_" starts at byte 6.
+    QCOMPARE(litMatches[0].first, size_t{6});
+    QCOMPARE(litMatches[0].second, size_t{11});
+
+    // 2. Regex findAll returns exact UTF-8 byte spans for flux_\d+.
+    const auto reMatches = gridlock::ui::InlineFindBar::findAll(
+        view.bufferEngine().piece_table(), QStringLiteral("flux_\\d+"), true, false, true);
+    QCOMPARE(reMatches.size(), size_t{3});
+    QCOMPARE(view.bufferEngine().slice(reMatches[0].first, reMatches[0].second - reMatches[0].first),
+             std::string("flux_0"));
+    QCOMPARE(view.bufferEngine().slice(reMatches[1].first, reMatches[1].second - reMatches[1].first),
+             std::string("flux_1"));
+    QCOMPARE(view.bufferEngine().slice(reMatches[2].first, reMatches[2].second - reMatches[2].first),
+             std::string("flux_2"));
+
+    // 3. selectAllMatches populates SelectionSet with all 3 match ranges in one step.
+    auto* fb = view.findBar();
+    QVERIFY(fb != nullptr);
+    fb->openReplaceAndFocus();
+    fb->setRegex(true);
+    fb->setSearchText(QStringLiteral("flux_\\d+"));
+    QCOMPARE(fb->selectAllMatches(), 3);
+    QCOMPARE(view.bufferEngine().selections().size(), size_t{3});
+    QCOMPARE(view.bufferEngine().selections().ranges()[0].start_byte(), reMatches[0].first);
+    QCOMPARE(view.bufferEngine().selections().ranges()[2].end_byte(), reMatches[2].second);
+
+    // 4. replaceAll executes as a single atomic EditHistory transaction: 1 Undo reverts all 3!
+    fb->replaceEdit()->setText(QStringLiteral("phi"));
+    QCOMPARE(fb->replaceAll(), 3);
+    QCOMPARE(view.bufferEngine().text(), std::string("// φ phi\ndouble phi = phi + 1.0;\n"));
+    QVERIFY(view.bufferEngine().undo());
+    QCOMPARE(view.bufferEngine().text(), src);
   }
 };
 
