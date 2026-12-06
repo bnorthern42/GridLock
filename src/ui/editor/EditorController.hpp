@@ -7,6 +7,7 @@
 #pragma once
 
 #include "EditorViewport.hpp"
+#include "VimInputHandler.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -59,9 +60,18 @@ class EditorController : public QObject {
   /** @brief Shrinks all active selections back to their previous AST range snapshot (`Alt+Down`). */
   bool shrinkSelection();
 
+  /** @brief Enables or disables Vim modal editing (`editor.vim_mode`) on this controller. */
+  void set_vim_mode_enabled(bool enabled);
+  [[nodiscard]] bool is_vim_mode_enabled() const noexcept { return m_vimHandler.is_enabled(); }
+  [[nodiscard]] core::editor::VimMode vim_mode() const noexcept { return m_vimHandler.mode(); }
+  [[nodiscard]] VimInputHandler& vim_handler() noexcept { return m_vimHandler; }
+  [[nodiscard]] const VimInputHandler& vim_handler() const noexcept { return m_vimHandler; }
+
  signals:
   /** @brief Emitted after an input event updates `BufferEngine` selections, text, or scroll state. */
   void interactionApplied();
+  /** @brief Emitted when Vim mode or pending count/operator key prefix changes. */
+  void vimStateChanged();
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -87,6 +97,7 @@ class EditorController : public QObject {
   size_t m_boxAnchorLine = 0;
   size_t m_boxAnchorCol = 0;
   bool m_readOnly = false;
+  VimInputHandler m_vimHandler;
   QElapsedTimer m_doubleClickTimer;
   QPoint m_lastDoubleClickPos;
 };

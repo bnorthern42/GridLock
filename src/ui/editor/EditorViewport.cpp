@@ -98,6 +98,12 @@ void EditorViewport::set_reduced_motion(bool reduced) {
   viewport()->update();
 }
 
+void EditorViewport::set_cursor_style(EditorCursorStyle style) {
+  if (m_cursorStyle == style) return;
+  m_cursorStyle = style;
+  if (viewport()) viewport()->update();
+}
+
 size_t EditorViewport::point_to_byte(QPoint pos) const {
   if (m_buffer == nullptr || m_buffer->line_count() == 0) {
     return 0;
@@ -123,12 +129,28 @@ QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
   }
 
   const core::editor::TextPoint pt = m_buffer->offset_to_point(byte_offset);
-  const qreal x_doc = m_leftPaddingPx + m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
+  const qreal x_col = m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
+  const qreal x_doc = m_leftPaddingPx + x_col;
   const qreal y_doc = m_topPaddingPx + static_cast<qreal>(pt.line) * line_h;
+
+  int caret_w = 2;
+  if (m_cursorStyle == EditorCursorStyle::Block) {
+    const core::editor::LineRange lr = m_buffer->line_range(pt.line);
+    const qreal space_w = std::max<qreal>(6.0, m_layoutCache.space_advance());
+    if (byte_offset < lr.content_end_byte) {
+      const size_t next_b = std::min(lr.content_end_byte,
+                                     m_buffer->piece_table().next_codepoint_offset(byte_offset));
+      const qreal x_nxt = m_layoutCache.utf8_byte_to_x(pt.line, next_b - lr.start_byte);
+      caret_w = std::max(static_cast<int>(std::round(space_w)),
+                         static_cast<int>(std::round(x_nxt - x_col)));
+    } else {
+      caret_w = static_cast<int>(std::round(space_w));
+    }
+  }
 
   const int x_vp = static_cast<int>(std::round(x_doc)) - horizontalScrollBar()->value();
   const int y_vp = static_cast<int>(std::round(y_doc)) - verticalScrollBar()->value();
-  return QRect(x_vp, y_vp, 2, caret_h);
+  return QRect(x_vp, y_vp, caret_w, caret_h);
 }
 
 void EditorViewport::ensure_primary_caret_visible() {
@@ -324,18 +346,32 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     }
   }
 
-  // 4. Crisp primary and secondary carets.
-  if (m_caretVisible) {
+  // 4. Crisp primary and secondary carets (vertical Bar in Insert/standard, solid/hollow Block in Vim Normal/Visual).
+  if (m_cursorStyle == EditorCursorStyle::Block || m_caretVisible) {
     const auto ranges = active_sels.ranges();
     const size_t primary_idx = active_sels.primary_index();
+    const bool vp_focused = hasFocus() || (viewport() && viewport()->hasFocus());
     for (size_t i = 0; i < ranges.size(); ++i) {
       const size_t ln = m_buffer->offset_to_point(ranges[i].active_byte).line;
       if (ln < first_line || ln > last_line) {
         continue;
       }
       const QRect caret_rect = byte_to_cursor_rect(ranges[i].active_byte);
-      painter.fillRect(caret_rect,
-                       (i == primary_idx) ? m_palette.primary_caret : m_palette.secondary_caret);
+      const QColor base_col = (i == primary_idx) ? m_palette.primary_caret : m_palette.secondary_caret;
+      if (m_cursorStyle == EditorCursorStyle::Block) {
+        if (vp_focused) {
+          QColor fill = base_col;
+          fill.setAlpha(135);
+          painter.fillRect(caret_rect, fill);
+        }
+        painter.save();
+        painter.setPen(QPen(base_col, 1));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(caret_rect.adjusted(0, 0, -1, -1));
+        painter.restore();
+      } else {
+        painter.fillRect(caret_rect, base_col);
+      }
     }
   }
   if (m_overlayPainter) m_overlayPainter(painter, event->rect());

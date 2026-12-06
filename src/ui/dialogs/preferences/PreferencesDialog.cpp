@@ -298,6 +298,7 @@ void PreferencesDialog::apply() {
     cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
     cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
     cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
+    cfg.setVimModeEnabled(m_editingPage->vimMode());
     if (m_searchPopupSizeCombo) cfg.setSearchPopupSize(m_searchPopupSizeCombo->currentData().toString());
     if (m_menuBarWindowControlsCheck) cfg.setShowMenuBarWindowControls(m_menuBarWindowControlsCheck->isChecked());
     if (auto* c = m_behaviorPage->findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"))) cfg.setTelemetryDisplayFormat(c->currentData().toString());

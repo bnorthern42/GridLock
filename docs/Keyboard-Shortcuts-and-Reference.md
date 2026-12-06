@@ -82,6 +82,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Alt+Up` / `Alt+Down` | **Expand / Shrink Selection** along enclosing Tree-sitter AST nodes | `EditorController` / `Edit` menu |
 | `Ctrl+D` / `Alt+Click` | **Add Next Occurrence** / Add arbitrary secondary cursor (`SelectionSet`) | `EditorController` / `Edit` menu |
 | `Shift+Alt+Drag` / `Ctrl+Shift+Alt+Up/Down` | **Column / Rectangular Box Selection** across aligned UTF-8 columns (`O(P+K)` batch edits) | `EditorController` |
+| `i`/`I`/`a`/`A`/`o`/`O`, `v`/`V`/`Ctrl+V`, `Esc`/`Ctrl+[` *(when `editor.vim_mode = true`)* | **Vim Modal Editing (`VimInputHandler`)** — `Normal`, `Insert`, `Visual`, `VisualLine`, and `VisualBlock` modes with block cursor, bottom-right status pill (`-- NORMAL --`, etc.), counted UTF-8 motions (`[count]h/j/k/l`, `w/W/b/B/e/E`, `0/^/$`, `gg/[count]G`, `{/}`, `%`, `f/F/t/T/;/,`), `*`/`#`, and `/` / `?` / `n` / `N` search (`F5`/`F10`/`F11`/`Shift+F11` pass through) | `Preferences -> Editing` / `.gridlock.toml` |
 | `Ctrl+Space` / `F12` | Trigger `clangd` completion popup / Go to Definition | `SourceCodeView` |
 | `Ctrl+MouseWheel` | Zoom editor font size (`6pt .. 72pt`) | `SourceCodeView` |
 | Rebindable (`Keybindings`) | Toggle `CodeMinimap` visibility in `SourceCodeView` | `Preferences -> Editing / Keybindings` |

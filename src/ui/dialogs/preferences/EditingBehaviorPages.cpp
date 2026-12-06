@@ -102,6 +102,14 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Pin enclosing namespace, class/struct, function, and loop headers while scrolling."));
     form->addRow(QString(), m_stickyScrollCheck);
 
+    // Opt-in Vim modal editing engine (`editor.vim_mode`).
+    m_vimModeCheck = new QCheckBox(
+        tr("Enable Vim modal editing (editor.vim_mode)"), this);
+    m_vimModeCheck->setObjectName(QStringLiteral("vimModeCheck"));
+    m_vimModeCheck->setToolTip(
+        tr("Enable Normal, Insert, and Visual modes, counted Vim motions, and block cursor rendering."));
+    form->addRow(QString(), m_vimModeCheck);
+
     loadFromSettings();
 }
 
@@ -115,6 +123,7 @@ bool EditingSettingsPage::rainbowBrackets() const { return m_rainbowBracketsChec
 bool EditingSettingsPage::dataDocHighlighting() const { return m_dataDocHighlightingCheck->isChecked(); }
 bool EditingSettingsPage::inlineVariableValues() const { return m_inlineVarValuesCheck->isChecked(); }
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
+bool EditingSettingsPage::vimMode() const { return m_vimModeCheck && m_vimModeCheck->isChecked(); }
 
 /**
  * @brief Restores editing preferences from user settings storage.
@@ -135,6 +144,7 @@ void EditingSettingsPage::loadFromSettings() {
     m_dataDocHighlightingCheck->setChecked(cfg.dataDocHighlightingEnabled());
     m_inlineVarValuesCheck->setChecked(cfg.inlineVariableValuesEnabled());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
+    if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());
 }
 
 // ============================================================================

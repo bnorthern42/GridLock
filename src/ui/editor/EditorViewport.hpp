@@ -21,6 +21,12 @@
 
 namespace gridlock::ui::editor {
 
+/** @brief Caret visual shape painted by `EditorViewport` (`Bar` for Insert/standard, `Block` for Vim Normal/Visual). */
+enum class EditorCursorStyle : uint8_t {
+  Bar = 0,
+  Block = 1,
+};
+
 /**
  * @struct EditorViewportPalette
  * @brief Theme-ready color tokens used by `EditorViewport` when painting backgrounds, selections, and carets.
@@ -62,6 +68,10 @@ class EditorViewport : public QAbstractScrollArea {
   void set_reduced_motion(bool reduced);
   [[nodiscard]] bool reduced_motion() const noexcept { return m_reducedMotion; }
   [[nodiscard]] bool is_caret_blink_active() const noexcept { return m_blinkTimer.isActive(); }
+
+  /** @brief Selects thin vertical bar (`Insert`) vs character-cell block (`Normal`/`Visual*`) cursor rendering. */
+  void set_cursor_style(EditorCursorStyle style);
+  [[nodiscard]] EditorCursorStyle cursor_style() const noexcept { return m_cursorStyle; }
 
   /** @brief Maps a viewport-local pixel position `pos` to a clamped document UTF-8 byte offset. */
   [[nodiscard]] size_t point_to_byte(QPoint pos) const;
@@ -157,6 +167,7 @@ class EditorViewport : public QAbstractScrollArea {
   int m_blinkIntervalMs = 530;
   bool m_reducedMotion = false;
   bool m_caretVisible = true;
+  EditorCursorStyle m_cursorStyle = EditorCursorStyle::Bar;
   bool m_stickyScrollEnabled = true;
   bool m_independentSelections = false;
   bool m_suppressDeltaShift = false;

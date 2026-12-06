@@ -87,6 +87,29 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
 
     m_findBar = new InlineFindBar(this, true);
     connect(m_findBar, &InlineFindBar::matchesUpdated, this, qOverload<>(&SourceCodeView::highlightCurrentLine));
+    if (m_editorController) {
+        m_editorController->vim_handler().set_search_callbacks(
+            [this](bool forward) {
+                if (!m_findBar) return;
+                m_editorController->vim_handler().set_active_search_pattern({}, forward, false);
+                m_findBar->openAndFocus();
+            },
+            [this](bool forward) -> bool {
+                if (!m_findBar || m_findBar->searchText().isEmpty()) return false;
+                return forward ? m_findBar->findNext() : m_findBar->findPrevious();
+            });
+        connect(m_editorController, &editor::EditorController::vimStateChanged, this, [this]() {
+            if (m_editorController && m_editorController->is_vim_mode_enabled()) {
+                const auto vm = m_editorController->vim_mode();
+                const int32_t kmMode = (vm == core::editor::VimMode::Insert)   ? GRIDLOCK_KEYMAP_MODE_INSERT
+                                       : (vm == core::editor::VimMode::Normal) ? GRIDLOCK_KEYMAP_MODE_NORMAL
+                                                                               : GRIDLOCK_KEYMAP_MODE_VISUAL;
+                setEditorMode(kmMode);
+            }
+            emit vimStateChanged();
+        });
+        setVimModeEnabled(core::ConfigManager::instance().vimModeEnabled());
+    }
 
     m_hoverTimer = new QTimer(this); m_hoverTimer->setSingleShot(true);
     connect(m_hoverTimer, &QTimer::timeout, this, &SourceCodeView::handleHoverTimeout);
@@ -193,6 +216,18 @@ void SourceCodeView::insertPlainText(const QString& text) {
 void SourceCodeView::setReadOnly(bool ro) {
     m_readOnly = ro;
     if (m_editorController) m_editorController->set_read_only(ro);
+}
+
+void SourceCodeView::setVimModeEnabled(bool enabled) {
+    if (!m_editorController) return;
+    m_editorController->set_vim_mode_enabled(enabled);
+    if (!enabled) setEditorMode(GRIDLOCK_KEYMAP_MODE_INSERT);
+    else setEditorMode(GRIDLOCK_KEYMAP_MODE_NORMAL);
+    emit vimStateChanged();
+}
+
+bool SourceCodeView::isVimModeEnabled() const noexcept {
+    return m_editorController != nullptr && m_editorController->is_vim_mode_enabled();
 }
 
 void SourceCodeView::setModified(bool modified) {

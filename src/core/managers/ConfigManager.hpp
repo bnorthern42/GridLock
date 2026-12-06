@@ -390,6 +390,11 @@ class ConfigManager {
   /** @brief Sets and persists whether inline variable ghost values are shown and broadcasts live update. */
   void setInlineVariableValuesEnabled(bool enabled);
 
+  /** @brief Returns whether Vim modal editing (`editor.vim_mode`) is enabled (default: false). */
+  bool vimModeEnabled() const;
+  /** @brief Sets and persists `editor.vim_mode` and broadcasts live update across open editors. */
+  void setVimModeEnabled(bool enabled);
+
   /** @brief Returns the active Memory Map treemap color scheme (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`). */
   QString memoryMapColorScheme() const;
   /** @brief Sets and persists the Memory Map treemap color scheme and broadcasts live update. */

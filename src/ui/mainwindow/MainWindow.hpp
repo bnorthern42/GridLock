@@ -513,6 +513,8 @@ public slots:
     void openProgrammerCalculator();
     /** @brief Opens or raises the floating Programmer's Calculator pre-populated with @p text. */
     void openProgrammerCalculatorWithText(const QString& text);
+    /** @brief Refreshes the bottom-right Vim mode pill and pending count/operator indicator. */
+    void updateVimStatusIndicator();
     /** @brief Opens or raises the DWARF Struct Layout & Cache-Line Inspector dialog. */
     void openStructLayoutInspector(const QString& initialStruct = QString());
     /** @brief Opens or raises the hidden UI Control Showcase inspection dialog. */
@@ -573,6 +575,7 @@ private:
     void refreshStatusBarMemoryTelemetry();
     void updateGitBranchStatusBadge(const QString& branchDisplay, bool inGitRepo);
     void syncVcsStatusConfig();
+    void syncVimModeAcrossWorkspace();
     void updateNavigationButtons();
     void hideHoverTooltipPopup();
     QWidget* createProgramOutputTab();
@@ -632,6 +635,7 @@ private:
     QString m_customRankSubsetSpec;
     QPushButton* m_navBackBtn = nullptr; QPushButton* m_navForwardBtn = nullptr;
     QLineEdit* m_seekBar = nullptr; QWidget* m_addressNavBar = nullptr; QLabel* m_statusTelemetryLabel = nullptr;
+    QLabel* m_statusVimPendingLabel = nullptr; QLabel* m_statusVimModeLabel = nullptr;
     QLabel* m_statusGitBranchLabel = nullptr;
     gridlock::core::utils::WorkspaceGitBranchProbe* m_gitBranchProbe = nullptr;
     QString m_currentSeekOrPc = QStringLiteral("0x00000000"), m_currentTargetState = QStringLiteral("IDLE"), m_preferredMonitorHint;

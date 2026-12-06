@@ -232,7 +232,7 @@ meson setup builddir
 ninja -C builddir
 ./builddir/gridlock
 
-# Run all 62 headless test suites:
+# Run all 63 headless test suites:
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 
 # Optional user-initiated ASan/UBSan + TSan multi-rank stress-soak harness (local dev only):

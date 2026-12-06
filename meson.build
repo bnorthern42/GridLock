@@ -203,6 +203,7 @@ editor_core_src_files = [
   'src/core/editor/BufferEngine.cpp',
   'src/core/editor/AstOutline.cpp',
   'src/core/editor/StickyScopeResolver.cpp',
+  'src/core/editor/VimMotionEngine.cpp',
 ]
 
 gridlock_editor_core_lib = static_library('gridlock_editor_core',
@@ -421,6 +422,7 @@ gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
     'src/ui/editor/EditorViewport.cpp',
     'src/ui/editor/EditorController.cpp',
     'src/ui/editor/EditorGutter.cpp',
+    'src/ui/editor/VimInputHandler.cpp',
   ],
   editor_ui_moc_files,
   include_directories : inc,
@@ -1035,6 +1037,17 @@ test_editor_controller = executable('test_editor_controller',
   build_by_default : false,
 )
 test('test_editor_controller', test_editor_controller, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_vim_motions = executable('test_vim_motions',
+  ['tests/ui/test_vim_motions.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_vim_motions.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_vim_motions', test_vim_motions, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_editor_gutter = executable('test_editor_gutter',
   ['tests/ui/test_editor_gutter.cpp'],

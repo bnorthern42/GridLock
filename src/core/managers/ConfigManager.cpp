@@ -428,6 +428,49 @@ bool ConfigManager::inlineVariableValuesEnabled() const {
   return true;
 }
 
+bool ConfigManager::vimModeEnabled() const {
+  if (!m_workspacePath.isEmpty()) {
+    for (const QString& rel : {QStringLiteral(".gridlock.toml"), QStringLiteral(".gridlock/settings.toml")}) {
+      const QString p = QDir(m_workspacePath).filePath(rel);
+      if (!QFileInfo::exists(p)) continue;
+      try {
+        const toml::table wtbl = toml::parse_file(p.toStdString());
+        if (const auto* ed = wtbl["editor"].as_table()) {
+          if (const auto* v = ed->get("vim_mode"); v && v->is_boolean()) {
+            return v->as_boolean()->get();
+          }
+        }
+      } catch (...) {
+      }
+    }
+  }
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor.vim_mode"))) return s.value(QStringLiteral("editor.vim_mode"), false).toBool();
+  if (s.contains(QStringLiteral("editor/vim_mode"))) return s.value(QStringLiteral("editor/vim_mode"), false).toBool();
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("vim_mode"); v && v->is_boolean()) return v->as_boolean()->get();
+  }
+  return false;
+}
+
+void ConfigManager::setVimModeEnabled(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("vim_mode", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor.vim_mode"), enabled);
+  s.setValue(QStringLiteral("editor/vim_mode"), enabled);
+  s.sync();
+
+  if (auto* app = QCoreApplication::instance()) {
+    app->setProperty("gridlock_vim_mode", enabled);
+    app->setProperty("gridlock_vim_mode_rev", app->property("gridlock_vim_mode_rev").toInt() + 1);
+  }
+}
+
 /** @brief Sets and persists whether inline variable ghost values are shown and broadcasts live update. */
 void ConfigManager::setInlineVariableValuesEnabled(bool enabled) {
   toml::table edTbl; if (auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;

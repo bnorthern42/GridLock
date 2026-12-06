@@ -303,6 +303,8 @@ public:
     uint64_t bufferId() const noexcept { return m_bufferId; }
     int32_t editorMode() const noexcept { return m_editorMode; }
     void setEditorMode(int32_t mode);
+    void setVimModeEnabled(bool enabled);
+    [[nodiscard]] bool isVimModeEnabled() const noexcept;
     void applyPluginBufferText(const QString& fullText);
     QVector<gridlock::core::plugins::ExtmarkRecord> extmarksInLineRange(int startLineOneBased,
                                                                         int endLineOneBased) const;
@@ -339,6 +341,7 @@ signals:
     void graphStructTypeRequested(const QString& typeName);
     void runToCursorRequested(const QString& filePath, int lineOneBased);
     void jumpToLineRequested(const QString& filePath, int lineOneBased);
+    void vimStateChanged();
 
 protected:
     QPointF contentOffset() const;

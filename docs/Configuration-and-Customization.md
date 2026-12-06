@@ -141,7 +141,7 @@ GridLock resolves its active configuration directory (`config.toml`, `plugins/`,
 
 ### Configuration Files & Build Auto-Detection
 
-Global preferences are stored in `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, while per-workspace settings live in `<workspace>/.gridlock/settings.toml` and `<workspace>/.gridlock/workspace.toml`:
+Global preferences are stored in `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, while per-workspace settings live in `<workspace>/.gridlock.toml`, `<workspace>/.gridlock/settings.toml`, and `<workspace>/.gridlock/workspace.toml`:
 
 ```toml
 [global]
@@ -149,6 +149,10 @@ clangd_path = "clangd"
 dap_adapter_path = "lldb-dap"
 gdb_path = "gdb"
 mpi_launch_args = "--oversubscribe"
+
+[editor]
+inline_variable_values = true
+vim_mode = false
 
 [debugger]
 default_ranks = 2

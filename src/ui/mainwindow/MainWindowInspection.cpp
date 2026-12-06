@@ -513,6 +513,8 @@ void bindSourceViewGraphSignals(MainWindow* mw, SourceCodeView* sv) {
     QObject::connect(sv, &SourceCodeView::graphExpressionRequested, mw, [mw](const QString& expr) { mw->openPointerGraphVisualizer(expr); });
     QObject::connect(sv, &SourceCodeView::graphStructTypeRequested, mw, [mw](const QString& tp) { graphStructTypeFromSource(mw, tp); });
     QObject::connect(sv, &SourceCodeView::sendToCalculatorRequested, mw, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+    QObject::connect(sv, &SourceCodeView::vimStateChanged, mw, &MainWindow::updateVimStatusIndicator, Qt::UniqueConnection);
+    mw->updateVimStatusIndicator();
 }
 
 /** @brief Opens the modeless Pointer & Struct Graph Visualizer and optionally graphs @p exprPath. */

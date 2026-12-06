@@ -557,6 +557,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (dp->propertyName() == QByteArrayLiteral("gridlock_debugger_engine")) syncCoordinatorWithConfig();
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_disasm_prefs_rev")) syncDisassemblyDecompilerVisibility(true);
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_editor_highlight_rev") && m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
+        else if (dp->propertyName() == QByteArrayLiteral("gridlock_vim_mode_rev")) syncVimModeAcrossWorkspace();
     }
     if (event->type() == QEvent::Show || event->type() == QEvent::Polish) {
         if (auto* sv = qobject_cast<SourceCodeView*>(watched)) bindSourceViewGraphSignals(this, sv);

@@ -123,6 +123,11 @@ bool EditorController::shrinkSelection() {
   return true;
 }
 
+void EditorController::set_vim_mode_enabled(bool enabled) {
+  m_vimHandler.set_enabled(enabled, engine(), m_viewport.data());
+  emit vimStateChanged();
+}
+
 bool EditorController::eventFilter(QObject* watched, QEvent* event) {
   if (m_viewport == nullptr || event == nullptr) return QObject::eventFilter(watched, event);
   QWidget* inner_vp = m_viewport->viewport();
@@ -166,6 +171,20 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
 bool EditorController::handle_key_press(QKeyEvent* event) {
   auto* eng = engine();
   if (eng == nullptr) return false;
+
+  if (m_vimHandler.is_enabled()) {
+    const auto prev_mode = m_vimHandler.mode();
+    const QString prev_pending = m_vimHandler.pending_keys_text();
+    bool delegate_insert = false;
+    const bool vim_handled =
+        m_vimHandler.handle_key_press(event, eng, m_viewport.data(), m_readOnly, &delegate_insert);
+    if (m_vimHandler.mode() != prev_mode || m_vimHandler.pending_keys_text() != prev_pending) {
+      emit vimStateChanged();
+    }
+    if (!delegate_insert) {
+      return vim_handled;
+    }
+  }
 
   const Qt::KeyboardModifiers mods = event->modifiers();
   const bool ctrl = mods.testFlag(Qt::ControlModifier);

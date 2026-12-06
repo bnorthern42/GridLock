@@ -529,4 +529,54 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
   settings.remove(QStringLiteral("MainWindow/Splitter_v8_MainVerticalSplitter"));
 }
 
+void MainWindow::syncVimModeAcrossWorkspace() {
+  const bool enabled = gridlock::core::ConfigManager::instance().vimModeEnabled();
+  if (m_editorTabManager) {
+    for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+      if (sv) sv->setVimModeEnabled(enabled);
+    }
+  }
+  updateVimStatusIndicator();
+}
+
+void MainWindow::updateVimStatusIndicator() {
+  if (!m_statusVimModeLabel || !m_statusVimPendingLabel) return;
+  SourceCodeView* sv = getSourceCodeView();
+  const bool enabled = (sv != nullptr) ? sv->isVimModeEnabled()
+                                       : gridlock::core::ConfigManager::instance().vimModeEnabled();
+  if (!enabled) {
+    m_statusVimModeLabel->setVisible(false);
+    m_statusVimPendingLabel->setVisible(false);
+    return;
+  }
+
+  QString modeText = QStringLiteral("-- NORMAL --");
+  QString pendingText;
+  core::editor::VimMode mode = core::editor::VimMode::Normal;
+  if (sv && sv->editorController()) {
+    mode = sv->editorController()->vim_mode();
+    modeText = sv->editorController()->vim_handler().mode_indicator_text();
+    pendingText = sv->editorController()->vim_handler().pending_keys_text();
+  }
+
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QString fg = (mode == core::editor::VimMode::Insert)   ? pal.successHex
+                     : (mode == core::editor::VimMode::Normal) ? pal.accentHex
+                                                               : pal.warningHex;
+  const QString bg = (mode == core::editor::VimMode::Insert)   ? pal.successBgHex
+                     : (mode == core::editor::VimMode::Normal) ? pal.headerHex
+                                                               : pal.warningBgHex;
+  m_statusVimModeLabel->setText(modeText);
+  m_statusVimModeLabel->setStyleSheet(
+      QStringLiteral("color: %1; background: %2; border: 1px solid %1; border-radius: 3px; "
+                     "padding: 1px 8px; font-weight: 700; margin-right: 4px;")
+          .arg(fg, bg));
+  m_statusVimModeLabel->setVisible(true);
+
+  m_statusVimPendingLabel->setText(pendingText);
+  m_statusVimPendingLabel->setStyleSheet(
+      QStringLiteral("color: %1; font-weight: 700; padding: 1px 6px;").arg(pal.textHex));
+  m_statusVimPendingLabel->setVisible(!pendingText.isEmpty());
+}
+
 }  // namespace gridlock::ui

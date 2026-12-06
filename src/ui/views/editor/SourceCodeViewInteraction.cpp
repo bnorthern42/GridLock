@@ -402,17 +402,25 @@ void SourceCodeView::setSourceCode(const QString& code, int activeLine) {
 }
 
 bool SourceCodeView::handleShortcutOverrideKey(QKeyEvent* ke) {
-    if (!ke || !m_pluginBridge) return false;
-    if (m_pluginBridge->keymapEngine()->wouldInterceptKeyEvent(m_editorMode, m_bufferId, ke)) {
-        ke->accept();
-        return true;
+    if (!ke) return false;
+    if (m_pluginBridge && m_pluginBridge->keymapEngine()->wouldInterceptKeyEvent(m_editorMode, m_bufferId, ke)) {
+        ke->accept(); return true;
     }
-    if (m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL) {
-        const Qt::KeyboardModifiers nm = ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-        if (nm == Qt::NoModifier && !ke->text().isEmpty() && ke->text().at(0).isPrint()) {
-            ke->accept();
-            return true;
+    if (ke->key() >= Qt::Key_F1 && ke->key() <= Qt::Key_F35) return false;
+    const Qt::KeyboardModifiers nm = ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (m_editorController && m_editorController->is_vim_mode_enabled()) {
+        if (ke->key() == Qt::Key_Escape || (nm == Qt::ControlModifier && ke->key() == Qt::Key_BracketLeft)) {
+            ke->accept(); return true;
         }
+        if (m_editorController->vim_mode() != core::editor::VimMode::Insert &&
+            ((nm == Qt::NoModifier && !ke->text().isEmpty() && ke->text().at(0).isPrint()) ||
+             (nm == Qt::ControlModifier && (ke->key() == Qt::Key_V || ke->key() == Qt::Key_R)))) {
+            ke->accept(); return true;
+        }
+        return false;
+    }
+    if (m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL && nm == Qt::NoModifier && !ke->text().isEmpty() && ke->text().at(0).isPrint()) {
+        ke->accept(); return true;
     }
     return false;
 }
@@ -434,7 +442,7 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
             kmRes.disposition == core::plugins::KeyMatchDisposition::Matched) {
             event->accept(); return true;
         }
-        if (m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL) {
+        if ((!m_editorController || !m_editorController->is_vim_mode_enabled()) && m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL) {
             const Qt::KeyboardModifiers nm = event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
             if (nm == Qt::NoModifier && event->text() == QStringLiteral("i")) {
                 setEditorMode(GRIDLOCK_KEYMAP_MODE_INSERT); event->accept(); return true;
@@ -456,7 +464,9 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
         event->accept(); return true;
     }
-    if (!m_readOnly && !m_engine.selections().is_multi_cursor()) {
+    const bool inVimNonInsert = m_editorController && m_editorController->is_vim_mode_enabled() &&
+                                m_editorController->vim_mode() != core::editor::VimMode::Insert;
+    if (!m_readOnly && !inVimNonInsert && !m_engine.selections().is_multi_cursor()) {
         const bool isFortran = (core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath) == core::utils::FoldLanguage::Fortran);
         const Qt::KeyboardModifiers navMods = event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
         if (navMods == Qt::NoModifier && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
