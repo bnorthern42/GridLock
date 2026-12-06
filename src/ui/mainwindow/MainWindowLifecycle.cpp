@@ -780,4 +780,14 @@ void MainWindow::resetForTestReuse(int width, int height) {
     resize(width, height);
 }
 
+void MainWindow::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+    if (!m_initialShowLayoutEnforced) {
+        m_initialShowLayoutEnforced = true;
+        if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
+            setEditorViewMode(EditorViewMode::SourceOnly);
+        }
+    }
+}
+
 }  // namespace gridlock::ui

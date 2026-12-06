@@ -17,6 +17,7 @@
 #include <QApplication>
 #include <QFile>
 #include <QPushButton>
+#include <QSettings>
 #include <QSplitter>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -272,6 +273,61 @@ class TestViewModes : public QObject {
     // MPI docks remain directly accessible via dock tabs & View menu!
     QVERIFY(mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock")) != nullptr);
     QVERIFY(mw.mpiDiagnosticsWidget() != nullptr);
+  }
+
+  void testFreshStartupInSourceModeSuppressesRestoredDisassemblyBleedThrough() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().setShowDecompilerWithSource(false);
+
+    // Phase 1: Capture a persisted MainWindow state + MasterHorizontalSplitter where
+    // DisassemblyView previously had non-zero width (~50/50 split), while Perspective_v9 = Source.
+    {
+      gridlock::ui::MainWindow seedMw;
+      seedMw.resize(1440, 900);
+      seedMw.show();
+      QApplication::processEvents();
+      seedMw.setEditorViewMode(EditorViewMode::SplitSourceAsm);
+      QApplication::processEvents();
+
+      auto* seedSplitter =
+          seedMw.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+      QVERIFY(seedSplitter != nullptr);
+      seedSplitter->setSizes({720, 720});
+      QApplication::processEvents();
+
+      QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(),
+                         QSettings::IniFormat);
+      settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), seedMw.saveGeometry());
+      settings.setValue(QStringLiteral("MainWindow/State_v9"), seedMw.saveState());
+      settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source"));
+      settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), false);
+      settings.setValue(QStringLiteral("MainWindow/Splitter_v9_MasterHorizontalSplitter"),
+                        seedSplitter->saveState());
+      settings.sync();
+    }
+
+    // Phase 2: Fresh MainWindow startup defaulting to SOURCE must NOT bleed DisassemblyView!
+    gridlock::ui::MainWindow freshMw;
+    freshMw.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&freshMw));
+    QApplication::processEvents();
+
+    auto* tabMgr = freshMw.editorTabManager();
+    auto* disasm = freshMw.disassemblyView();
+    auto* masterSplitter =
+        freshMw.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+    auto* srcBtn = freshMw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn"));
+    QVERIFY(tabMgr && disasm && masterSplitter && srcBtn);
+
+    QCOMPARE(freshMw.editorViewMode(), EditorViewMode::SourceOnly);
+    QVERIFY(srcBtn->isChecked());
+    QVERIFY(tabMgr->isVisible());
+    QVERIFY2(!disasm->isVisible(),
+             "DisassemblyView must remain hidden on fresh startup in SOURCE (SourceOnly) mode");
+    QCOMPARE(masterSplitter->sizes().value(1), 0);
+    QCOMPARE(tabMgr->width(), masterSplitter->width());
   }
 };
 

@@ -550,6 +550,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -658,6 +659,7 @@ private:
     quint64 m_memInspectRequestSeq = 0;
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
     EditorViewMode m_editorViewMode = EditorViewMode::SourceOnly;
+    bool m_initialShowLayoutEnforced = false;
     std::optional<EditorViewMode> m_preAutoAsmViewMode;
     double m_savedSplitSourceRatio = 0.50;
     void applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup);
