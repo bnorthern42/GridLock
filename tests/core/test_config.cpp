@@ -55,8 +55,8 @@ void TestConfig::testSerialization() {
 
     // Verify full BreakpointConfig metadata (condition, rankFilter, ignoreCount, enabled) persists in .gridlock/workspace.toml.
     const QList<gridlock::core::BreakpointConfig> bpConfigs = {
-        {QStringLiteral("/app/src/inspection_demo.cpp"), 23, 1, QStringLiteral("rank == 1"), 2, QString(), true, QString(), true},
-        {QStringLiteral("/app/src/inspection_demo.cpp"), 16, -1, QString(), 0, QStringLiteral("hit {i}"), false, QString(), true}};
+        {QStringLiteral("/app/src/inspection_demo.cpp"), 23, 1, QStringLiteral("rank == 1"), 2, QString(), true, QString(), true, false, QString(), false},
+        {QStringLiteral("/app/src/inspection_demo.cpp"), 16, -1, QString(), 0, QStringLiteral("hit {i}"), false, QString(), true, true, QStringLiteral("hit {i}"), true}};
     manager.saveBreakpointConfigs(bpConfigs);
     { QFile wf(".gridlock/workspace.toml"); QVERIFY(wf.open(QIODevice::ReadOnly | QIODevice::Text));
       const QString wc = QString::fromUtf8(wf.readAll()); QVERIFY2(wc.contains(QStringLiteral("rank == 1")), "workspace.toml must persist breakpoint condition"); }
@@ -93,7 +93,7 @@ void TestConfig::testSerialization() {
     QVERIFY2(fallbackBpCfgs.size() == 2 && fallbackBpCfgs[0].condition == QStringLiteral("rank == 1"), "Empty target slot must fall back to default workspace conditional breakpoints");
     manager.setWorkspace(QString());
     manager.saveBreakpoints({{QStringLiteral("/app/src/inspection_demo.cpp"), QSet<int>{23}}});
-    manager.saveBreakpointConfigs({{QStringLiteral("/app/src/inspection_demo.cpp"), 23, -1, QStringLiteral("rank == 1"), 0, QString(), true, QString(), true}});
+    manager.saveBreakpointConfigs({{QStringLiteral("/app/src/inspection_demo.cpp"), 23, -1, QStringLiteral("rank == 1"), 0, QString(), true, QString(), true, false, QString(), false}});
     QVERIFY2(manager.breakpoints().value(QStringLiteral("/app/src/inspection_demo.cpp")).contains(23), "Single-file mode must persist breakpoints");
     const auto noWsCfgs = manager.breakpointConfigs();
     QVERIFY2(noWsCfgs.size() == 1 && noWsCfgs[0].line == 23 && noWsCfgs[0].condition == QStringLiteral("rank == 1") && noWsCfgs[0].enabled, "Single-file mode must persist conditional breakpoint metadata");

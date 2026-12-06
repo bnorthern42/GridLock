@@ -7,6 +7,8 @@
 
 #include "../hpc/IBackendCoordinator.hpp"
 
+#include <QDateTime>
+#include <QFileInfo>
 #include <algorithm>
 
 namespace gridlock::core {
@@ -137,24 +139,122 @@ void BreakpointManager::clearSymbolicBreakpoints() {
   emit breakpointsChanged();
 }
 
+bool BreakpointManager::addLogpoint(const QString& targetOrFile,
+                                    int line,
+                                    const QString& logTemplate,
+                                    int rankFilter,
+                                    const QString& condition,
+                                    bool autoContinue) {
+  const QString cleanTarget = targetOrFile.trimmed();
+  const QString cleanTpl = logTemplate.trimmed();
+  if (cleanTarget.isEmpty() || cleanTpl.isEmpty()) return false;
+  const bool isFileLine = (line > 0);
+  const QString absFile = isFileLine ? QFileInfo(cleanTarget).absoluteFilePath() : QString();
+  const QString sym = isFileLine ? QString() : cleanTarget;
+
+  for (auto& existing : m_logpoints) {
+    if ((isFileLine && existing.file == absFile && existing.line == line) ||
+        (!isFileLine && existing.symbol == sym)) {
+      existing.logTemplate = cleanTpl;
+      existing.logMessage = cleanTpl;
+      existing.rankFilter = rankFilter;
+      existing.condition = condition.trimmed();
+      existing.isLogpoint = true;
+      existing.autoContinue = autoContinue;
+      existing.enabled = true;
+      emit breakpointsChanged();
+      return true;
+    }
+  }
+  BreakpointConfig bc;
+  bc.file = absFile;
+  bc.line = isFileLine ? line : 0;
+  bc.symbol = sym;
+  bc.pending = !isFileLine;
+  bc.rankFilter = rankFilter;
+  bc.condition = condition.trimmed();
+  bc.logMessage = cleanTpl;
+  bc.logTemplate = cleanTpl;
+  bc.isLogpoint = true;
+  bc.autoContinue = autoContinue;
+  bc.enabled = true;
+  m_logpoints.append(std::move(bc));
+  emit breakpointsChanged();
+  return true;
+}
+
+bool BreakpointManager::removeLogpoint(const QString& targetOrFile, int line) {
+  const QString cleanTarget = targetOrFile.trimmed();
+  const bool isFileLine = (line > 0);
+  const QString absFile = isFileLine ? QFileInfo(cleanTarget).absoluteFilePath() : QString();
+  const auto before = m_logpoints.size();
+  m_logpoints.erase(
+      std::remove_if(m_logpoints.begin(), m_logpoints.end(), [&](const BreakpointConfig& bc) {
+        return isFileLine ? (bc.file == absFile && bc.line == line) : (bc.symbol == cleanTarget);
+      }),
+      m_logpoints.end());
+  if (m_logpoints.size() == before) return false;
+  emit breakpointsChanged();
+  return true;
+}
+
+void BreakpointManager::clearLogpoints() {
+  if (m_logpoints.isEmpty()) return;
+  m_logpoints.clear();
+  emit breakpointsChanged();
+}
+
+QString BreakpointManager::formatDisplayLabel(const BreakpointConfig& bc) {
+  const QString loc = !bc.symbol.trimmed().isEmpty()
+                          ? bc.symbol.trimmed()
+                          : QStringLiteral("%1:%2").arg(QFileInfo(bc.file).fileName()).arg(bc.line);
+  if (bc.isLogpoint || !bc.logTemplate.isEmpty() || !bc.logMessage.isEmpty()) {
+    const QString tpl = !bc.logTemplate.isEmpty() ? bc.logTemplate : bc.logMessage;
+    return QStringLiteral("[log] %1 -> \"%2\"").arg(loc, tpl);
+  }
+  return loc;
+}
+
+void BreakpointManager::recordTraceTelemetry(int rank, const QString& target, const QString& message) {
+  TraceTelemetryRecord rec;
+  rec.timestampMs = QDateTime::currentMSecsSinceEpoch();
+  rec.rank = rank;
+  rec.target = target;
+  rec.message = message;
+  if (m_traceTelemetry.size() >= 4096) m_traceTelemetry.removeFirst();
+  m_traceTelemetry.append(rec);
+  emit traceTelemetryRecorded(rec);
+}
+
+void BreakpointManager::clearTraceTelemetry() {
+  m_traceTelemetry.clear();
+}
+
 void BreakpointManager::saveToConfig(const QString& targetExecutable) const {
   auto& cfg = ConfigManager::instance();
   QList<BreakpointConfig> merged;
   for (const auto& existing : cfg.breakpointConfigs(targetExecutable)) {
-    if (existing.symbol.trimmed().isEmpty() && !existing.file.trimmed().isEmpty() && existing.line > 0) {
+    if (!existing.isLogpoint && existing.logMessage.isEmpty() &&
+        existing.symbol.trimmed().isEmpty() && !existing.file.trimmed().isEmpty() && existing.line > 0) {
       merged.append(existing);
     }
   }
   for (const auto& symBp : m_symbolicBreakpoints) {
     if (!symBp.symbol.trimmed().isEmpty()) merged.append(symBp);
   }
+  for (const auto& lp : m_logpoints) {
+    merged.append(lp);
+  }
   cfg.saveBreakpointConfigs(merged, targetExecutable);
 }
 
 void BreakpointManager::loadFromConfig(const QString& targetExecutable) {
   m_symbolicBreakpoints.clear();
+  m_logpoints.clear();
   for (const auto& bc : ConfigManager::instance().breakpointConfigs(targetExecutable)) {
-    if (!bc.symbol.trimmed().isEmpty()) {
+    if (bc.isLogpoint || !bc.logMessage.isEmpty()) {
+      m_logpoints.append(bc);
+    } else if (!bc.symbol.trimmed().isEmpty()) {
       m_symbolicBreakpoints.append(bc);
     }
   }
@@ -168,6 +268,15 @@ void BreakpointManager::syncToCoordinator(IBackendCoordinator* coordinator) cons
     coordinator->setSymbolicBreakpoint(bc.symbol, bc.condition, bc.rankFilter, bc.pending);
     if (!bc.enabled) {
       coordinator->setSymbolicBreakpointEnabled(bc.symbol, false);
+    }
+  }
+  for (const auto& lp : m_logpoints) {
+    const QString tpl = !lp.logTemplate.isEmpty() ? lp.logTemplate : lp.logMessage;
+    if (!lp.file.isEmpty() && lp.line > 0) {
+      coordinator->setBreakpoint(lp.file, lp.line, lp.condition, lp.rankFilter);
+      coordinator->configureBreakpointOptions(lp.file, lp.line, lp.ignoreCount, tpl);
+    } else if (!lp.symbol.trimmed().isEmpty()) {
+      coordinator->setSymbolicBreakpoint(lp.symbol, lp.condition, lp.rankFilter, lp.pending);
     }
   }
 }

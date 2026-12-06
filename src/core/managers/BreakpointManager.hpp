@@ -11,10 +11,22 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QVector>
 
 class IBackendCoordinator;
 
 namespace gridlock::core {
+
+/**
+ * @struct TraceTelemetryRecord
+ * @brief Timestamped per-rank tracepoint/logpoint sample recorded without halting MPI ranks.
+ */
+struct TraceTelemetryRecord {
+  qint64 timestampMs = 0;
+  int rank = 0;
+  QString target;
+  QString message;
+};
 
 /**
  * @class BreakpointManager
@@ -56,20 +68,52 @@ class BreakpointManager : public QObject {
   /** @brief Returns all currently registered symbolic breakpoints. */
   [[nodiscard]] const QList<BreakpointConfig>& symbolicBreakpoints() const noexcept { return m_symbolicBreakpoints; }
 
-  /** @brief Persists symbolic breakpoints alongside existing file:line configs for @p targetExecutable. */
+  /** @brief Adds or updates a non-stopping logpoint/tracepoint on a file:line or symbol. */
+  bool addLogpoint(const QString& targetOrFile,
+                   int line,
+                   const QString& logTemplate,
+                   int rankFilter = -1,
+                   const QString& condition = QString(),
+                   bool autoContinue = true);
+
+  /** @brief Removes a logpoint matching `targetOrFile` and `line`. */
+  bool removeLogpoint(const QString& targetOrFile, int line);
+
+  /** @brief Clears all in-memory logpoints. */
+  void clearLogpoints();
+
+  /** @brief Returns all currently registered logpoints. */
+  [[nodiscard]] const QList<BreakpointConfig>& logpoints() const noexcept { return m_logpoints; }
+
+  /** @brief Formats a human-readable display label (`[log]` prefix for logpoints). */
+  [[nodiscard]] static QString formatDisplayLabel(const BreakpointConfig& bc);
+
+  /** @brief Appends a timestamped rank telemetry record from a tracepoint/logpoint hit. */
+  void recordTraceTelemetry(int rank, const QString& target, const QString& message);
+
+  /** @brief Returns recorded tracepoint/logpoint telemetry entries. */
+  [[nodiscard]] const QVector<TraceTelemetryRecord>& traceTelemetry() const noexcept { return m_traceTelemetry; }
+
+  /** @brief Clears recorded tracepoint/logpoint telemetry. */
+  void clearTraceTelemetry();
+
+  /** @brief Persists symbolic breakpoints and logpoints alongside existing file:line configs for @p targetExecutable. */
   void saveToConfig(const QString& targetExecutable = QString()) const;
 
-  /** @brief Loads symbolic breakpoints from `ConfigManager` for @p targetExecutable. */
+  /** @brief Loads symbolic breakpoints and logpoints from `ConfigManager` for @p targetExecutable. */
   void loadFromConfig(const QString& targetExecutable = QString());
 
-  /** @brief Replays all symbolic breakpoints onto @p coordinator across all configured MPI ranks. */
+  /** @brief Replays all symbolic breakpoints and logpoints onto @p coordinator across all configured MPI ranks. */
   void syncToCoordinator(IBackendCoordinator* coordinator) const;
 
  signals:
   void breakpointsChanged();
+  void traceTelemetryRecorded(const gridlock::core::TraceTelemetryRecord& rec);
 
  private:
   QList<BreakpointConfig> m_symbolicBreakpoints;
+  QList<BreakpointConfig> m_logpoints;
+  QVector<TraceTelemetryRecord> m_traceTelemetry;
 };
 
 }  // namespace gridlock::core

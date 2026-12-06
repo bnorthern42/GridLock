@@ -165,6 +165,39 @@ void EditorGutter::clear_breakpoints() {
   update();
 }
 
+void EditorGutter::set_logpoint_lines(std::vector<size_t> lines) {
+  if (m_buffer != nullptr) {
+    for (const auto id : m_logpointAnchors) {
+      (void)m_buffer->remove_anchor(id);
+    }
+  }
+  m_logpointAnchors.clear();
+  if (m_buffer != nullptr && m_buffer->line_count() > 0) {
+    m_logpointAnchors.reserve(lines.size());
+    for (const size_t ln : lines) {
+      if (ln >= m_buffer->line_count()) continue;
+      const size_t start_byte = m_buffer->line_range(ln).start_byte;
+      m_logpointAnchors.push_back(m_buffer->create_anchor(
+          start_byte, core::editor::Gravity::Right, core::editor::AnchorCategory::Breakpoint, 1));
+    }
+  }
+  update();
+}
+
+std::vector<size_t> EditorGutter::logpoint_lines() const {
+  std::vector<size_t> out;
+  if (m_buffer == nullptr) return out;
+  out.reserve(m_logpointAnchors.size());
+  for (const auto id : m_logpointAnchors) {
+    if (const auto off = m_buffer->anchor_offset(id); off.has_value()) {
+      out.push_back(m_buffer->offset_to_point(*off).line);
+    }
+  }
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
 void EditorGutter::set_rank_locations(std::vector<RankLocation> ranks) {
   if (m_buffer != nullptr) {
     for (const auto& entry : m_rankEntries) {
@@ -285,7 +318,22 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
                          m_palette.active_line_bg);
       }
 
-      if (std::binary_search(bp_lines.begin(), bp_lines.end(), ln)) {
+      const auto lp_lines = logpoint_lines();
+      if (std::binary_search(lp_lines.begin(), lp_lines.end(), ln)) {
+        // Distinct hollow diamond badge for non-stopping logpoints/tracepoints.
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const qreal r = std::clamp<qreal>((line_h - 6.0) * 0.5, 3.5, 5.5);
+        const qreal cx = kBreakpointLaneWidthPx * 0.5;
+        const qreal cy = y + line_h * 0.5;
+        QPolygonF diamond;
+        diamond << QPointF(cx, cy - r) << QPointF(cx + r, cy)
+                << QPointF(cx, cy + r) << QPointF(cx - r, cy);
+        painter.setPen(QPen(m_palette.breakpoint_fill, 1.6));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPolygon(diamond);
+        painter.restore();
+      } else if (std::binary_search(bp_lines.begin(), bp_lines.end(), ln)) {
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing, true);
         painter.setPen(Qt::NoPen);

@@ -37,9 +37,12 @@ lua_Integer optDbgFieldInt(lua_State* L, int tableIdx, const char* key, lua_Inte
 
 struct LuaBpHitContext {
   LuaCallbackSlot* slot = nullptr;
+  LuaVmRuntime* runtime = nullptr;
   int32_t rankFilter = -1;
   std::string fileFilter;
   int32_t lineFilter = 0;
+  std::string logExpr;
+  bool autoContinue = false;
 };
 
 std::string basenameOfPath(const std::string& p) {
@@ -55,10 +58,9 @@ std::deque<LuaBpHitContext>& bpHitContextPool() {
 GridLockStatus GRIDLOCK_CALL trampolineBpHitAutocmdFn(void* pluginCtx,
                                                       const gridlock_autocmd_event_t* ev) noexcept {
   auto* ctx = static_cast<LuaBpHitContext*>(pluginCtx);
-  if (!ctx || !ctx->slot || !ctx->slot->runtime || !ctx->slot->runtime->state() ||
-      !ev || ctx->slot->luaFuncRef == LUA_NOREF) {
-    return GRIDLOCK_OK;
-  }
+  if (!ctx || !ev) return GRIDLOCK_OK;
+  LuaVmRuntime* rt = (ctx->slot && ctx->slot->runtime) ? ctx->slot->runtime : ctx->runtime;
+  if (!rt || !rt->state()) return GRIDLOCK_OK;
   if (ctx->rankFilter >= 0 && ev->rank_id != ctx->rankFilter) return GRIDLOCK_OK;
   if (ctx->lineFilter > 0) {
     if (static_cast<int32_t>(ev->line) != ctx->lineFilter) return GRIDLOCK_OK;
@@ -67,18 +69,42 @@ GridLockStatus GRIDLOCK_CALL trampolineBpHitAutocmdFn(void* pluginCtx,
     }
   }
 
-  LuaVmRuntime* rt = ctx->slot->runtime;
-  lua_State* L = rt->state();
-  lua_rawgeti(L, LUA_REGISTRYINDEX, ctx->slot->luaFuncRef);
-  lua_pushinteger(L, ev->rank_id);
-  lua_newtable(L);
-  lua_pushstring(L, ev->file_or_uri_utf8 ? ev->file_or_uri_utf8 : "");
-  lua_setfield(L, -2, "file");
-  lua_pushinteger(L, static_cast<lua_Integer>(ev->line));
-  lua_setfield(L, -2, "line");
-  lua_pushstring(L, ev->reason_utf8 ? ev->reason_utf8 : "");
-  lua_setfield(L, -2, "reason");
-  (void)rt->runProtectedCall(2, 0, "gl.dbg.add_breakpoint.on_hit");
+  std::string evaluatedLog;
+  if (!ctx->logExpr.empty() && rt->host()->dbg && rt->host()->dbg->eval_expr) {
+    char evalBuf[4096]{};
+    size_t evalLen = 0u;
+    if (rt->host()->dbg->eval_expr(rt->host()->host_ctx, ev->rank_id, ctx->logExpr.c_str(),
+                                   evalBuf, sizeof(evalBuf), &evalLen) == GRIDLOCK_OK) {
+      evaluatedLog.assign(evalBuf, std::min(evalLen, sizeof(evalBuf) - 1));
+    }
+    if (rt->host()->core && rt->host()->core->log_message) {
+      const std::string lineMsg = "[LOGPOINT Rank " + std::to_string(ev->rank_id) + "] " +
+                                  ctx->logExpr + "=" + evaluatedLog;
+      rt->host()->core->log_message(rt->host()->host_ctx, GRIDLOCK_LOG_INFO, lineMsg.c_str());
+    }
+  }
+
+  if (ctx->slot && ctx->slot->luaFuncRef != LUA_NOREF) {
+    lua_State* L = rt->state();
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ctx->slot->luaFuncRef);
+    lua_pushinteger(L, ev->rank_id);
+    lua_newtable(L);
+    lua_pushstring(L, ev->file_or_uri_utf8 ? ev->file_or_uri_utf8 : "");
+    lua_setfield(L, -2, "file");
+    lua_pushinteger(L, static_cast<lua_Integer>(ev->line));
+    lua_setfield(L, -2, "line");
+    lua_pushstring(L, ev->reason_utf8 ? ev->reason_utf8 : "");
+    lua_setfield(L, -2, "reason");
+    if (!evaluatedLog.empty()) {
+      lua_pushlstring(L, evaluatedLog.data(), evaluatedLog.size());
+      lua_setfield(L, -2, "log_value");
+    }
+    (void)rt->runProtectedCall(2, 0, "gl.dbg.add_breakpoint.on_hit");
+  }
+
+  if (ctx->autoContinue && rt->host()->dbg && rt->host()->dbg->send_mi_async) {
+    (void)rt->host()->dbg->send_mi_async(rt->host()->host_ctx, ev->rank_id, "-exec-continue", nullptr, nullptr);
+  }
   return GRIDLOCK_OK;
 }
 
@@ -165,12 +191,18 @@ int l_dbg_add_breakpoint(lua_State* L) {
   }
 
   std::string condition;
+  std::string logExpr;
   int32_t rankFilter = -1;
+  bool autoContinue = false;
   LuaCallbackSlot* onHitSlot = nullptr;
   if (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) {
     luaL_checktype(L, 2, LUA_TTABLE);
     (void)optDbgFieldString(L, 2, "condition", condition);
+    (void)optDbgFieldString(L, 2, "log_expr", logExpr);
     rankFilter = static_cast<int32_t>(optDbgFieldInt(L, 2, "rank", -1));
+    lua_getfield(L, 2, "auto_continue");
+    autoContinue = lua_isboolean(L, -1) ? (lua_toboolean(L, -1) != 0) : !logExpr.empty();
+    lua_pop(L, 1);
     lua_getfield(L, 2, "on_hit");
     if (lua_isfunction(L, -1)) {
       onHitSlot = rt->retainCallback(-1);
@@ -191,9 +223,10 @@ int l_dbg_add_breakpoint(lua_State* L) {
     return 1;
   }
 
-  if (onHitSlot && rt->host()->autocmd && rt->host()->autocmd->subscribe) {
+  if ((onHitSlot || !logExpr.empty() || autoContinue) &&
+      rt->host()->autocmd && rt->host()->autocmd->subscribe) {
     auto& pool = bpHitContextPool();
-    pool.push_back(LuaBpHitContext{onHitSlot, rankFilter, fileOrSym, line});
+    pool.push_back(LuaBpHitContext{onHitSlot, rt, rankFilter, fileOrSym, line, logExpr, autoContinue});
     gridlock_autocmd_desc_t hdesc{};
     hdesc.struct_size = static_cast<uint32_t>(sizeof(hdesc));
     hdesc.event_kind = GRIDLOCK_AUTOCMD_BREAKPOINT_HIT;

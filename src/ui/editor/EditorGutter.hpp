@@ -78,6 +78,8 @@ class EditorGutter : public QWidget {
   [[nodiscard]] bool has_breakpoint(size_t line) const;
   [[nodiscard]] std::vector<size_t> breakpoint_lines() const;
   void clear_breakpoints();
+  void set_logpoint_lines(std::vector<size_t> lines);
+  [[nodiscard]] std::vector<size_t> logpoint_lines() const;
 
   // --- Multi-rank MPI execution badges (AnchorStore-backed) ---
 
@@ -119,6 +121,7 @@ class EditorGutter : public QWidget {
   core::editor::BufferEngine::ChangeListenerId m_listenerId = 0;
   EditorGutterPalette m_palette;
   std::vector<core::editor::AnchorId> m_breakpointAnchors;
+  std::vector<core::editor::AnchorId> m_logpointAnchors;
   std::vector<TrackedRank> m_rankEntries;
   int m_cachedWidth = 44;
 };

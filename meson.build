@@ -944,6 +944,14 @@ gridlock_debug_step_mode_tests = executable('gridlock_debug_step_mode_tests',
 )
 test('debug_step_mode_tests', gridlock_debug_step_mode_tests, env : ['QT_QPA_PLATFORM=offscreen'])
 
+gridlock_logpoints_tracepoints_tests = executable('gridlock_logpoints_tracepoints_tests',
+  ['tests/core/test_logpoints_tracepoints.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_logpoints_tracepoints.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('logpoints_tracepoints_tests', gridlock_logpoints_tracepoints_tests, env : ['QT_QPA_PLATFORM=offscreen'])
+
 if have_plugin_playground
   gridlock_plugin_playground_tests = executable('gridlock_plugin_playground_tests',
     ['tests/ui/test_ui_plugin_playground.cpp'],

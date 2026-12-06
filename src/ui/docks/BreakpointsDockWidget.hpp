@@ -36,9 +36,11 @@ class BreakpointsDockWidget : public QWidget {
  public slots:
   void reloadStyle();
   void promptAddFunctionBreakpoint();
+  void promptAddLogpoint();
 
  signals:
   void symbolicBreakpointAddRequested(const QString& symbol);
+  void logpointAddRequested(const QString& targetOrFile, int line, const QString& logTemplate);
   void symbolicBreakpointRemoveRequested(const QString& symbol);
   void symbolicBreakpointToggled(const QString& symbol, bool enabled);
   void lineBreakpointNavigateRequested(const QString& file, int line);

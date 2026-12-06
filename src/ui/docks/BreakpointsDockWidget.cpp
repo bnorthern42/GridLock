@@ -105,6 +105,33 @@ void BreakpointsDockWidget::promptAddFunctionBreakpoint() {
   }
 }
 
+void BreakpointsDockWidget::promptAddLogpoint() {
+  bool okTarget = false;
+  const QString target = QInputDialog::getText(
+      this, tr("Add Logpoint"),
+      tr("Target file:line or C++ symbol (e.g. solver.cpp:42 or mfem::GMRESSolver::Mult):"),
+      QLineEdit::Normal, QString(), &okTarget).trimmed();
+  if (!okTarget || target.isEmpty()) return;
+  bool okExpr = false;
+  const QString tpl = QInputDialog::getText(
+      this, tr("Add Logpoint"),
+      tr("Log template with {expr} placeholders (e.g. iter={iter}, norm={norm}):"),
+      QLineEdit::Normal, QString(), &okExpr).trimmed();
+  if (!okExpr || tpl.isEmpty()) return;
+  int line = 0;
+  QString fileOrSym = target;
+  const int colon = target.lastIndexOf(QLatin1Char(':'));
+  if (colon > 0 && colon + 1 < target.size() && target.at(colon - 1) != QLatin1Char(':')) {
+    bool isNum = false;
+    const int parsed = target.mid(colon + 1).toInt(&isNum);
+    if (isNum && parsed > 0) {
+      fileOrSym = target.left(colon);
+      line = parsed;
+    }
+  }
+  emit logpointAddRequested(fileOrSym, line, tpl);
+}
+
 void BreakpointsDockWidget::rebuildTree() {
   if (!m_tree) return;
   m_rebuilding = true;
@@ -127,7 +154,13 @@ void BreakpointsDockWidget::rebuildTree() {
     auto* item = new QTreeWidgetItem(m_tree);
     item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
     item->setCheckState(0, bc.enabled ? Qt::Checked : Qt::Unchecked);
-    item->setText(0, QStringLiteral("%1:%2").arg(QFileInfo(bc.file).fileName()).arg(bc.line));
+    const QString label = (bc.isLogpoint || !bc.logMessage.isEmpty())
+                              ? QStringLiteral("[log] %1:%2 -> \"%3\"")
+                                    .arg(QFileInfo(bc.file).fileName())
+                                    .arg(bc.line)
+                                    .arg(!bc.logTemplate.isEmpty() ? bc.logTemplate : bc.logMessage)
+                              : QStringLiteral("%1:%2").arg(QFileInfo(bc.file).fileName()).arg(bc.line);
+    item->setText(0, label);
     item->setToolTip(0, QStringLiteral("%1:%2").arg(bc.file).arg(bc.line));
     item->setText(1, bc.rankFilter < 0 ? tr("All") : tr("Rank %1").arg(bc.rankFilter));
     item->setData(0, kRoleIsSymbolic, false);
@@ -142,6 +175,7 @@ void BreakpointsDockWidget::showContextMenu(const QPoint& pos) {
   QTreeWidgetItem* item = m_tree->itemAt(pos);
   QMenu menu(this);
   menu.addAction(tr("Add Function Breakpoint..."), this, &BreakpointsDockWidget::promptAddFunctionBreakpoint);
+  menu.addAction(tr("Add Logpoint..."), this, &BreakpointsDockWidget::promptAddLogpoint);
   if (item) {
     menu.addSeparator();
     const bool isSym = item->data(0, kRoleIsSymbolic).toBool();

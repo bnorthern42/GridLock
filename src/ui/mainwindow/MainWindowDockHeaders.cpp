@@ -398,7 +398,8 @@ void MainWindow::refreshBreakpointsDock() {
     const auto metaMap = m_breakpointRankMeta.value(it.key());
     for (int ln : *it) {
       const auto m = metaMap.value(ln);
-      lineConfigs.append({it.key(), ln, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true});
+      const bool isLp = !m.logMessage.isEmpty();
+      lineConfigs.append({it.key(), ln, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true, isLp, m.logMessage, isLp});
     }
   }
   m_breakpointsDockWidget->setLineBreakpoints(lineConfigs);

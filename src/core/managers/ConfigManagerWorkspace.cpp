@@ -257,6 +257,13 @@ QList<BreakpointConfig> ConfigManager::breakpointConfigs(const QString& targetEx
           bc.enabled = (row->get("enabled") && row->get("enabled")->is_boolean()) ? row->get("enabled")->as_boolean()->get() : true;
           bc.symbol = symbol;
           bc.pending = (row->get("pending") && row->get("pending")->is_boolean()) ? row->get("pending")->as_boolean()->get() : true;
+          bc.logTemplate = bc.logMessage;
+          bc.isLogpoint = (row->get("is_logpoint") && row->get("is_logpoint")->is_boolean())
+                              ? row->get("is_logpoint")->as_boolean()->get()
+                              : !bc.logMessage.isEmpty();
+          bc.autoContinue = (row->get("auto_continue") && row->get("auto_continue")->is_boolean())
+                                ? row->get("auto_continue")->as_boolean()->get()
+                                : bc.isLogpoint;
           if ((!bc.file.isEmpty() && bc.line > 0) || !bc.symbol.isEmpty()) out.append(std::move(bc));
         }
       }
@@ -269,10 +276,13 @@ QList<BreakpointConfig> ConfigManager::breakpointConfigs(const QString& targetEx
   QList<BreakpointConfig> out;
   for (int i = 0; i < n; ++i) {
     s.setArrayIndex(i);
+    const QString logMsg = s.value("log").toString();
+    const bool isLp = s.value("is_logpoint", !logMsg.isEmpty()).toBool();
+    const bool autoCont = s.value("auto_continue", isLp).toBool();
     out.append({s.value("file").toString(), s.value("line").toInt(), s.value("rank", -1).toInt(),
-                s.value("cond").toString(), s.value("ignore", 0).toInt(), s.value("log").toString(),
+                s.value("cond").toString(), s.value("ignore", 0).toInt(), logMsg,
                 s.value("enabled", true).toBool(), s.value("symbol").toString(),
-                s.value("pending", true).toBool()});
+                s.value("pending", true).toBool(), isLp, logMsg, autoCont});
   }
   s.endArray();
   return out;
@@ -302,8 +312,13 @@ void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs
       row.insert("rank", c.rankFilter);
       row.insert("cond", c.condition.toStdString());
       row.insert("ignore", qMax(0, c.ignoreCount));
-      row.insert("log", c.logMessage.toStdString());
+      const QString effectiveLog = !c.logTemplate.isEmpty() ? c.logTemplate : c.logMessage;
+      row.insert("log", effectiveLog.toStdString());
       row.insert("enabled", c.enabled);
+      if (c.isLogpoint || !effectiveLog.isEmpty()) {
+        row.insert("is_logpoint", true);
+        row.insert("auto_continue", c.autoContinue);
+      }
       if (!cleanSym.isEmpty()) {
         row.insert("symbol", cleanSym.toStdString());
         row.insert("pending", c.pending);

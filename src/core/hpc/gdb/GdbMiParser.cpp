@@ -5,6 +5,7 @@
 
 #include "GdbMiParser.hpp"
 #include "GdbRankCoordinator.hpp"
+#include "../../managers/BreakpointManager.hpp"
 #include "../../managers/ConfigManager.hpp"
 
 #include <QFileInfo>
@@ -358,6 +359,8 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
             } else {
               QString msg = bp.logMessage;
               for (auto vIt = vals.constBegin(); vIt != vals.constEnd(); ++vIt) msg.replace(QStringLiteral("{%1}").arg(vIt.key()), vIt.value());
+              core::BreakpointManager::instance().recordTraceTelemetry(
+                  rankId, QStringLiteral("%1:%2").arg(QFileInfo(bp.file).fileName()).arg(bp.line), msg);
               emit programOutputReceived(rankId, QStringLiteral("[LOGPOINT Rank %1] %2\n").arg(rankId).arg(msg), false);
               if ((rp = currentRp()) != nullptr) {
                 writeCmd(rankId, "-exec-continue\n");

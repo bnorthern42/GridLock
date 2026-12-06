@@ -144,6 +144,9 @@ struct BreakpointConfig {
   bool enabled = true; ///< Whether the breakpoint is active (true) or disabled (false).
   QString symbol;     ///< Optional C/C++ function symbol/signature for pending breakpoints.
   bool pending = true; ///< Whether pending shared-library resolution (-f) is enabled.
+  bool isLogpoint = false;   ///< True for non-stopping tracepoints / logpoints (`[log]`).
+  QString logTemplate;       ///< Template supporting `{expr}` interpolation (mirrors `logMessage`).
+  bool autoContinue = false; ///< When true, immediately issues `-exec-continue` after logging/callback.
 };
 
 /**
