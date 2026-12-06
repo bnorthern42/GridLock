@@ -256,6 +256,20 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   }
 
   // 3. Visible lines rendered strictly within [first_line .. last_line] via TextLayoutCache.
+  std::unordered_map<size_t, std::vector<const core::editor::AnchorRecord*>> virt_by_line;
+  const auto extmarks = m_buffer->anchors().by_category(core::editor::AnchorCategory::Extmark);
+  for (const auto& rec : extmarks) {
+    if (rec.virt_text.empty()) continue;
+    const size_t ln = m_buffer->offset_to_point(rec.byte_offset).line;
+    if (ln >= first_line && ln <= last_line) {
+      virt_by_line[ln].push_back(&rec);
+    }
+  }
+  QFont virt_font = font();
+  virt_font.setItalic(true);
+  const QFontMetricsF virt_fm(virt_font);
+  const qreal virt_gap = m_layoutCache.space_advance() * 2.0;
+
   painter.setPen(m_palette.foreground);
   bool width_grew = false;
   for (size_t ln = first_line; ln <= last_line; ++ln) {
@@ -263,14 +277,38 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     if (!layout) {
       continue;
     }
+    qreal line_w = 0.0;
     if (layout->lineCount() > 0) {
-      const qreal w = layout->lineAt(0).naturalTextWidth();
-      if (w > m_maxKnownWidthPx) {
-        m_maxKnownWidthPx = w;
+      line_w = layout->lineAt(0).naturalTextWidth();
+      if (line_w > m_maxKnownWidthPx) {
+        m_maxKnownWidthPx = line_w;
         width_grew = true;
       }
     }
-    layout->draw(&painter, QPointF(m_leftPaddingPx - static_cast<qreal>(scroll_x), line_y_vp(ln)));
+    const qreal y_top = line_y_vp(ln);
+    layout->draw(&painter, QPointF(m_leftPaddingPx - static_cast<qreal>(scroll_x), y_top));
+
+    if (const auto vit = virt_by_line.find(ln); vit != virt_by_line.end()) {
+      painter.save();
+      painter.setFont(virt_font);
+      qreal draw_x = m_leftPaddingPx + line_w + virt_gap - static_cast<qreal>(scroll_x);
+      const qreal baseline_y = y_top + virt_fm.ascent();
+      for (const auto* rec : vit->second) {
+        QColor fg = m_palette.virtual_text_fg;
+        if (!rec->virt_text_hl.empty()) {
+          const QColor parsed(QString::fromUtf8(rec->virt_text_hl.data(),
+                                                static_cast<qsizetype>(rec->virt_text_hl.size())));
+          if (parsed.isValid()) fg = parsed;
+        }
+        fg.setAlpha(std::min(fg.alpha(), 195));
+        painter.setPen(fg);
+        const QString vtxt = QString::fromUtf8(rec->virt_text.data(),
+                                               static_cast<qsizetype>(rec->virt_text.size()));
+        painter.drawText(QPointF(draw_x, baseline_y), vtxt);
+        draw_x += virt_fm.horizontalAdvance(vtxt) + virt_gap;
+      }
+      painter.restore();
+    }
   }
 
   if (width_grew) {

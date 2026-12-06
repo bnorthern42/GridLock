@@ -12,6 +12,7 @@
 #include "../../RankState.hpp"
 #include "../../core/hpc/DebugStepModeController.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../../services/editor/InlineRankLensService.hpp"
 #include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "MainWindowInternal.hpp"
@@ -192,6 +193,8 @@ public:
     bool isAssemblyStepMode() const noexcept { return m_stepModeController.isAssemblyStepMode(); }
     /** @brief Updates the subtle `[ASM STEP]` toolbar badge and step tooltips for the current step mode. */
     void syncAssemblyStepModeBadge();
+    /** @brief Refreshes AnchorStore inline multi-rank value lenses on the active stopped source line. */
+    void refreshInlineRankLenses();
     /** @brief Executes until `filePath:lineOneBased` (or active cursor/instruction) is reached (`Ctrl+F10`). */
     bool runToCursorWorkflow(const QString& filePath = QString(), int lineOneBased = -1);
     /** @brief Executes until machine instruction @p address is reached (`-exec-until *0x...`). */
@@ -627,6 +630,7 @@ private:
     QAction* m_buildSplitAct = nullptr; QAction* m_stepOverTbAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_stepOutTbAct = nullptr;
     QLabel* m_asmStepBadge = nullptr; QAction* m_asmStepBadgeAct = nullptr;
     gridlock::core::DebugStepModeController m_stepModeController;
+    gridlock::services::editor::InlineRankLensService m_inlineRankLensService;
     QAction* m_pauseTbAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_stopTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
     QAction* m_stepBackTbAct = nullptr; QAction* m_revContinueTbAct = nullptr;
     QAction* m_navBackTbAct = nullptr; QAction* m_navForwardTbAct = nullptr;

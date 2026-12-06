@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -43,8 +44,10 @@ struct AnchorRecord {
   Gravity gravity = Gravity::Left;               ///< Behavior when text is inserted at `byte_offset`.
   AnchorCategory category = AnchorCategory::Generic;  ///< Typed annotation category.
   uint64_t tag = 0;                              ///< Category-specific payload (rank ID, git state, extmark ID, etc.).
+  std::string virt_text;                         ///< Optional end-of-line virtual text (does not modify PieceTable).
+  std::string virt_text_hl;                      ///< Optional highlight color/token for `virt_text`.
 
-  constexpr bool operator==(const AnchorRecord&) const noexcept = default;
+  bool operator==(const AnchorRecord&) const noexcept = default;
 };
 
 /**
@@ -75,11 +78,21 @@ class AnchorStore {
                                        AnchorCategory category = AnchorCategory::Generic,
                                        uint64_t tag = 0);
 
+  /** @brief Registers an `AnchorCategory::Extmark` virtual-text anchor without mutating `PieceTable`. */
+  [[nodiscard]] AnchorId insert_virtual_text(size_t byte_offset,
+                                             std::string virt_text,
+                                             std::string virt_text_hl = {},
+                                             Gravity gravity = Gravity::Right,
+                                             uint64_t tag = 0);
+
   /** @brief Removes `id` from the store; returns true if `id` existed. */
   bool remove_anchor(AnchorId id);
 
   /** @brief Removes all anchors matching `category`. */
   void clear_category(AnchorCategory category);
+
+  /** @brief Removes all anchors matching `category` and `tag` (`tag == 0` clears entire category). */
+  void clear_by_tag(AnchorCategory category, uint64_t tag);
 
   /** @brief Removes all anchors from the store. */
   void clear();

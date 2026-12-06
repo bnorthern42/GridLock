@@ -408,7 +408,7 @@ editor_services_moc_files = qt6.compile_moc(
 )
 
 gridlock_editor_services_lib = static_library('gridlock_editor_services',
-  ['src/services/editor/TreeSitterService.cpp'],
+  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/InlineRankLensService.cpp'],
   editor_services_moc_files,
   include_directories : inc,
   dependencies : [gridlock_editor_ui_dep] + treesitter_deps,
@@ -993,6 +993,15 @@ test_treesitter_service = executable('test_treesitter_service',
   build_by_default : false,
 )
 test('test_treesitter_service', test_treesitter_service, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_inline_rank_lens = executable('test_inline_rank_lens',
+  ['tests/services/test_inline_rank_lens.cpp'],
+  qt6.compile_moc(sources : 'tests/services/test_inline_rank_lens.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_editor_services_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_inline_rank_lens', test_inline_rank_lens, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_source_code_view_cutover = executable('test_source_code_view_cutover',
   ['tests/ui/test_source_code_view_cutover.cpp'],

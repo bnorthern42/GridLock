@@ -593,7 +593,7 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
                 if (isNewStop && !m_suppressExecutionTabSwitch) {
                     SourceCodeView* view = (QFileInfo::exists(resolvedFile) && m_editorTabManager)
                                                ? m_editorTabManager->openFile(resolvedFile) : getSourceCodeView();
-                    if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); }
+                    if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); refreshInlineRankLenses(); }
                     if (m_editorTabManager) {
                         for (SourceCodeView* sv : m_editorTabManager->viewsForFile(resolvedFile)) {
                             if (sv && sv != view) { syncTabBreakpointMetadata(sv); sv->setExecutionLineOnly(state.currentLine); }

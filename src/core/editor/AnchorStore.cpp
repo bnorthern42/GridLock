@@ -18,7 +18,18 @@ AnchorId AnchorStore::insert_anchor(size_t byte_offset,
                                     AnchorCategory category,
                                     uint64_t tag) {
   const AnchorId id = m_nextId++;
-  m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity, category, tag});
+  m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity, category, tag, {}, {}});
+  return id;
+}
+
+AnchorId AnchorStore::insert_virtual_text(size_t byte_offset,
+                                          std::string virt_text,
+                                          std::string virt_text_hl,
+                                          Gravity gravity,
+                                          uint64_t tag) {
+  const AnchorId id = m_nextId++;
+  m_anchors.emplace(id, AnchorRecord{id, byte_offset, gravity, AnchorCategory::Extmark, tag,
+                                     std::move(virt_text), std::move(virt_text_hl)});
   return id;
 }
 
@@ -27,6 +38,20 @@ bool AnchorStore::remove_anchor(AnchorId id) { return m_anchors.erase(id) > 0; }
 void AnchorStore::clear_category(AnchorCategory category) {
   for (auto it = m_anchors.begin(); it != m_anchors.end();) {
     if (it->second.category == category) {
+      it = m_anchors.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void AnchorStore::clear_by_tag(AnchorCategory category, uint64_t tag) {
+  if (tag == 0) {
+    clear_category(category);
+    return;
+  }
+  for (auto it = m_anchors.begin(); it != m_anchors.end();) {
+    if (it->second.category == category && it->second.tag == tag) {
       it = m_anchors.erase(it);
     } else {
       ++it;

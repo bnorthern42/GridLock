@@ -123,6 +123,11 @@ class BufferEngine {
                                        Gravity gravity = Gravity::Left,
                                        AnchorCategory category = AnchorCategory::Generic,
                                        uint64_t tag = 0);
+  [[nodiscard]] AnchorId set_virtual_text(size_t zero_based_line,
+                                          std::string virt_text,
+                                          std::string virt_text_hl = {},
+                                          uint64_t tag = 0);
+  void clear_virtual_text(uint64_t tag = 0);
   [[nodiscard]] std::optional<size_t> anchor_offset(AnchorId id) const noexcept {
     return m_anchors.resolve(id);
   }

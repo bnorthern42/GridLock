@@ -583,7 +583,30 @@ int l_marks_set(lua_State* L) {
   const auto bid = static_cast<gridlock_buf_id_t>(luaL_checkinteger(L, 2));
   const auto line = static_cast<uint32_t>(std::max<lua_Integer>(1, luaL_checkinteger(L, 3)));
   const auto col = static_cast<uint32_t>(std::max<lua_Integer>(0, luaL_optinteger(L, 4, 0)));
-  lua_pushboolean(L, rt->host()->marks_regs->set_mark(rt->host()->host_ctx, m[0], bid, line, col) == GRIDLOCK_OK ? 1 : 0);
+  const bool ok =
+      (rt->host()->marks_regs->set_mark(rt->host()->host_ctx, m[0], bid, line, col) == GRIDLOCK_OK);
+  if (ok && lua_istable(L, 5) && rt->host()->buf && rt->host()->buf->create_namespace &&
+      rt->host()->buf->set_extmark) {
+    std::string virtText, virtHl;
+    const char* vt = optFieldString(L, 5, "virt_text", virtText);
+    const char* vh = optFieldString(L, 5, "virt_text_hl", virtHl);
+    if (vt && vt[0] != '\0') {
+      uint32_t nsId = 0u;
+      if (rt->host()->buf->create_namespace(rt->host()->host_ctx, "gl.marks", &nsId) == GRIDLOCK_OK &&
+          nsId != 0u) {
+        gridlock_extmark_desc_t desc{};
+        desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+        desc.line = line;
+        desc.col = col;
+        desc.virt_text_utf8 = vt;
+        desc.virt_text_hl_token_utf8 = vh;
+        desc.virt_text_pos = GRIDLOCK_VIRT_TEXT_EOL;
+        uint32_t outId = 0u;
+        (void)rt->host()->buf->set_extmark(rt->host()->host_ctx, bid, nsId, &desc, &outId);
+      }
+    }
+  }
+  lua_pushboolean(L, ok ? 1 : 0);
   return 1;
 }
 

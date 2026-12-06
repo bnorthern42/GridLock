@@ -10,6 +10,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../views/editor/SourceCodeView.hpp"
 
 #include <algorithm>
 
@@ -419,6 +420,16 @@ void MainWindow::setupToolbar() {
   m_asmStepBadge->setToolTip(tr("Auto-Assembly Step Mode: sourceless frame detected. F11 routes to stepi (-exec-step-instruction) and F10 routes to nexti (-exec-next-instruction)."));
   m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
   m_asmStepBadgeAct->setVisible(false);
+  if (m_viewMenu) {
+    QAction* lensAct = m_viewMenu->addAction(tr("Inline Rank Value Lenses"));
+    lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
+    lensAct->setCheckable(true);
+    lensAct->setChecked(m_inlineRankLensService.isEnabled());
+    connect(lensAct, &QAction::toggled, this, [this](bool on) {
+      m_inlineRankLensService.setEnabled(on);
+      refreshInlineRankLenses();
+    });
+  }
   m_pauseAction = makeDbgAct(tr("Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow, false);
   m_pauseTbAct = wrapIconToolBtn(m_pauseAction, QStringLiteral("toolbarPauseBtn"), QStringLiteral("actionToolbarPauseRank"));
 
@@ -547,6 +558,34 @@ void MainWindow::updateDebugToolbarState() {
   syncAssemblyStepModeBadge();
   syncMainToolbarButtonMetrics(findChild<QToolBar*>(QStringLiteral("MainToolbar")));
   if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(m_elfInspector.get(), active);
+}
+
+void MainWindow::refreshInlineRankLenses() {
+  SourceCodeView* sv = getSourceCodeView();
+  if (!sv) return;
+  if (!m_debugSessionActive || !m_inlineRankLensService.isEnabled()) {
+    gridlock::services::editor::InlineRankLensService::clearLenses(sv->bufferEngine());
+    if (sv->viewport()) sv->viewport()->update();
+    return;
+  }
+  const auto it = m_latestStates.find(m_focusedRank);
+  if (it == m_latestStates.end() || it->second.currentLine <= 0) return;
+  const size_t zeroLine = static_cast<size_t>(it->second.currentLine - 1);
+  if (zeroLine >= sv->bufferEngine().line_count()) return;
+
+  const auto vars = gridlock::services::editor::InlineRankLensService::extractLocalIdentifiers(
+      sv->bufferEngine().line_text(zeroLine));
+  std::vector<gridlock::services::editor::RankVarSample> samples;
+  for (const auto& [rankId, st] : m_latestStates) {
+    for (const std::string& varName : vars) {
+      const QString qName = QString::fromStdString(varName);
+      if (st.variableWatches.contains(qName)) {
+        samples.push_back({rankId, varName, st.variableWatches.value(qName).toStdString()});
+      }
+    }
+  }
+  m_inlineRankLensService.applyLensesForStop(sv->bufferEngine(), zeroLine, samples);
+  if (sv->viewport()) sv->viewport()->update();
 }
 
 /** @brief Checks whether the toolbar Run Target button is currently latched in Running state. */

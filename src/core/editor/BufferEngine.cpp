@@ -293,6 +293,21 @@ AnchorId BufferEngine::create_anchor(size_t byte_offset,
   return m_anchors.insert_anchor(clamped, gravity, category, tag);
 }
 
+AnchorId BufferEngine::set_virtual_text(size_t zero_based_line,
+                                        std::string virt_text,
+                                        std::string virt_text_hl,
+                                        uint64_t tag) {
+  if (m_table.line_count() == 0) return kInvalidAnchorId;
+  const size_t clamped_line = std::min(zero_based_line, m_table.line_count() - 1);
+  const size_t start_byte = m_table.line_range(clamped_line).start_byte;
+  return m_anchors.insert_virtual_text(start_byte, std::move(virt_text), std::move(virt_text_hl),
+                                       Gravity::Right, tag);
+}
+
+void BufferEngine::clear_virtual_text(uint64_t tag) {
+  m_anchors.clear_by_tag(AnchorCategory::Extmark, tag);
+}
+
 BufferEngine::ChangeListenerId BufferEngine::add_change_listener(ChangeCallback callback) {
   const ChangeListenerId id = m_nextListenerId++;
   m_listeners.emplace_back(id, std::move(callback));
