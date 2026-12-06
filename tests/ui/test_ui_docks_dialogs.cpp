@@ -289,7 +289,6 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     QCOMPARE(tbl->item(1, 1)->text(), QStringLiteral("GOMP_parallel"));
 
     // 3. Appearance -> Reduced Motion checkbox persists to ConfigManager::reducedMotion().
-    gridlock::tests::releaseSharedMainWindow();
     gridlock::ui::PreferencesDialog prefsDlg;
     prefsDlg.show();
     QApplication::processEvents();

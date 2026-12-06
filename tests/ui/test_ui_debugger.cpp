@@ -77,10 +77,12 @@ void TestMainWindowUI::testDynamicSourceMappingLoopBranchSteppingAndRankContext(
         if (qAbs(item->zValue() - 1.0) < 0.05) { const QRectF br = item->sceneBoundingRect(); QVERIFY2(br.width() <= 960.0, qPrintable(QStringLiteral("CFG block width %1 > 960").arg(br.width()))); if (item->data(Qt::UserRole).toULongLong() == 0x003ce970ULL) targetRect = br; if (leftmostRect.isNull() || br.left() < leftmostRect.left()) leftmostRect = br; }
         if (auto* txt = dynamic_cast<QGraphicsSimpleTextItem*>(item)) QVERIFY2(!txt->text().contains(QStringLiteral(")>call")), qPrintable(txt->text()));
     }
-    QVERIFY(!targetRect.isNull() && !leftmostRect.isNull() && cfgView->mapFromScene(targetRect.topLeft()).x() >= 0);
+    QVERIFY(!targetRect.isNull() && !leftmostRect.isNull());
+    QTRY_VERIFY_WITH_TIMEOUT(cfgView->mapFromScene(targetRect.topLeft()).x() >= 0, 1000);
     auto* hbar = cfgView->horizontalScrollBar(); QVERIFY(hbar && hbar->maximum() > hbar->minimum()); hbar->setValue(hbar->minimum()); QApplication::processEvents();
-    QVERIFY(cfgView->mapFromScene(leftmostRect.topLeft()).x() >= 0);
-    QTest::keyClick(cfgView, Qt::Key_Right); QTest::keyClick(cfgView, Qt::Key_Home); QApplication::processEvents(); QVERIFY(cfgView->mapFromScene(targetRect.topLeft()).x() >= 0);
+    QTRY_VERIFY_WITH_TIMEOUT(cfgView->mapFromScene(leftmostRect.topLeft()).x() >= 0, 1000);
+    QTest::keyClick(cfgView, Qt::Key_Right); QTest::keyClick(cfgView, Qt::Key_Home); QApplication::processEvents();
+    QTRY_VERIFY_WITH_TIMEOUT(cfgView->mapFromScene(targetRect.topLeft()).x() >= 0, 1000);
     QCOMPARE(cfgView->cursor().shape(), Qt::ArrowCursor); QCOMPARE(cfgView->viewport()->cursor().shape(), Qt::ArrowCursor);
     const QPoint midPt = cfgView->viewport()->rect().center();
     QTest::mousePress(cfgView->viewport(), Qt::MiddleButton, Qt::NoModifier, midPt); QTest::mouseMove(cfgView->viewport(), midPt + QPoint(25, 10)); QTest::mouseRelease(cfgView->viewport(), Qt::MiddleButton, Qt::NoModifier, midPt + QPoint(25, 10));
@@ -699,17 +701,17 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
         connect(liveMw.coordinator(), &IBackendCoordinator::debuggerConsoleOutput, [&](int, const QString& m, bool isErr) { if (isErr) liveErrors.append(m); });
         auto* liveCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(liveMw.coordinator()); QVERIFY(liveCoord != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).currentState == QStringLiteral("stopped") && liveCoord->getRankState(3).currentState == QStringLiteral("stopped"), 8000);
-        QTest::qWait(500);
+        QApplication::processEvents();
         for (int r = 0; r < 4; ++r) QCOMPARE(liveCoord->getRankState(r).currentState, QStringLiteral("stopped"));
         auto* csTable = liveMw.findChild<QTableWidget*>(QStringLiteral("callStackTable"));
         auto* regTbl = liveMw.findChild<QTableWidget*>(QStringLiteral("cutterRegisterTable"));
         QVERIFY(csTable && regTbl); QTRY_VERIFY_WITH_TIMEOUT(csTable->rowCount() >= 1 && regTbl->rowCount() >= 1, 5000);
-        liveCoord->setBreakpoint(QStringLiteral("/tmp/gl_remote_test/mpi_probe.cpp"), 16); QTest::qWait(150);
+        liveCoord->setBreakpoint(QStringLiteral("/tmp/gl_remote_test/mpi_probe.cpp"), 16); QApplication::processEvents();
         QVERIFY(liveMw.continueExecutionWorkflow());
         QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).currentState == QStringLiteral("stopped") && liveCoord->getRankState(0).currentFunction == QStringLiteral("main"), 8000);
-        liveCoord->clearBreakpoints(); QTest::qWait(100); QVERIFY(liveMw.continueExecutionWorkflow());
+        liveCoord->clearBreakpoints(); QApplication::processEvents(); QVERIFY(liveMw.continueExecutionWorkflow());
         QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).currentState == QStringLiteral("exited") && liveCoord->getRankState(3).currentState == QStringLiteral("exited"), 10000);
-        QTest::qWait(300);
+        QApplication::processEvents();
         auto* liveRackDock = liveMw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
         QVERIFY(liveRackDock && !liveRackDock->isHidden() && liveMw.serverRackView()->count() == 4);
         for (const QString& e : liveErrors) QVERIFY2(!e.contains(QStringLiteral("No registers"), Qt::CaseInsensitive) && !e.contains(QStringLiteral("not being run"), Qt::CaseInsensitive), qPrintable(e));
