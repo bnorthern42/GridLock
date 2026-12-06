@@ -164,6 +164,31 @@ subdir('plugins/examples')
 # Include directories
 inc = include_directories('src', 'include')
 
+# Optional lightweight PMPI shared-memory queue/request sidecar (`libgridlock_pmpi.so`)
+c_compiler = meson.get_compiler('c')
+mpi_c_dep = dependency('mpi', language: 'c', required: false)
+if not mpi_c_dep.found()
+  mpi_c_dep = dependency('ompi-c', required: false)
+endif
+if not mpi_c_dep.found()
+  mpi_c_dep = dependency('mpich', required: false)
+endif
+have_pmpi_sidecar = mpi_c_dep.found()
+pmpi_build_cpp_args = []
+if have_pmpi_sidecar
+  c_dl_dep = c_compiler.find_library('dl', required: false)
+  c_rt_dep = c_compiler.find_library('rt', required: false)
+  gridlock_pmpi_sidecar = shared_library('gridlock_pmpi',
+    ['src/core/hpc/pmpi/gridlock_pmpi.c'],
+    include_directories : inc,
+    dependencies : [mpi_c_dep, c_dl_dep, c_rt_dep],
+    c_args : ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    build_by_default : true,
+    install : true,
+  )
+  pmpi_build_cpp_args = ['-DGRIDLOCK_PMPI_BUILD_SO="' + gridlock_pmpi_sidecar.full_path() + '"']
+endif
+
 # ---------------------------------------------------------------------------
 # Layered internal static libraries (compiled and MOC'd once, shared across
 # the gridlock binary and all test suites)
@@ -271,6 +296,7 @@ hpc_src_files = [
   'src/core/hpc/dap/DapCoordinatorRequests.cpp',
   'src/core/hpc/analysis/DeadlockAnalyzer.cpp',
   'src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp',
+  'src/core/hpc/analysis/MpiQueueAnalyzer.cpp',
   'src/core/hpc/analysis/MockHpcBackend.cpp',
   'src/core/hpc/analysis/ParallelStackTrie.cpp',
   'src/core/hpc/analysis/ProcSmapsCollector.cpp',
@@ -296,6 +322,7 @@ hpc_moc_headers = [
   'src/core/hpc/system/TelemetryObfuscator.hpp',
   'src/core/hpc/analysis/DeadlockAnalyzer.hpp',
   'src/core/hpc/analysis/MpiCollectiveAnalyzer.hpp',
+  'src/core/hpc/analysis/MpiQueueAnalyzer.hpp',
   'src/core/hpc/analysis/MockHpcBackend.hpp',
   'src/core/hpc/system/LocalSlurmBackend.hpp',
   'src/core/managers/BreakpointManager.hpp',
@@ -311,6 +338,7 @@ gridlock_hpc_lib = static_library('gridlock_hpc',
   hpc_src_files,
   hpc_moc_files,
   include_directories : inc,
+  cpp_args : pmpi_build_cpp_args,
   dependencies : [gridlock_core_dep],
 )
 
@@ -457,6 +485,7 @@ ui_src_files = [
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/mpi/DifferentialGrid.cpp',
   'src/ui/widgets/mpi/MpiNetworkLogWidget.cpp', 'src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp',
   'src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp',
+  'src/ui/widgets/mpi/MpiMessageQueueWidget.cpp',
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
@@ -495,7 +524,7 @@ ui_moc_headers = [
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
-  'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
+  'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
   'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
@@ -1122,6 +1151,21 @@ gridlock_mpi_collective_analyzer_tests = executable('gridlock_mpi_collective_ana
 )
 test('mpi_collective_analyzer_tests', gridlock_mpi_collective_analyzer_tests,
   depends : have_lua ? [gridlock_lua_plugin] : [],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+gridlock_mpi_queue_analyzer_tests = executable('gridlock_mpi_queue_analyzer_tests',
+  ['tests/core/test_mpi_queue_analyzer.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_mpi_queue_analyzer.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  cpp_args : (have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : []) + pmpi_build_cpp_args,
+  dependencies : [gridlock_ui_dep, gridlock_plugins_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('mpi_queue_analyzer_tests', gridlock_mpi_queue_analyzer_tests,
+  depends : (have_lua ? [gridlock_lua_plugin] : []) + (have_pmpi_sidecar ? [gridlock_pmpi_sidecar] : []),
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

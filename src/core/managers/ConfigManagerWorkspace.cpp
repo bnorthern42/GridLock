@@ -432,6 +432,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
     ps.workingDirectory = s.value("project/workingDirectory", "").toString().toStdString();
     ps.mpiRanks = qMax(1, s.value("project/mpiRanks", ds.defaultRanks).toInt());
     ps.mpiArgs = s.value("project/mpiArgs", ds.mpiArgs).toString();
+    ps.enablePmpiQueueSidecar = s.value("project/enablePmpiQueueSidecar", false).toBool();
     return ps;
   }
   const QString settingsFile = QDir(m_workspacePath).filePath(".gridlock/settings.toml");
@@ -459,6 +460,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
     ps.customGdbPath = (*proj)["customGdbPath"].value_or("gdb");
     ps.mpiRanks = qMax(1, (*proj)["mpiRanks"].value_or(ds.defaultRanks));
     if (proj->contains("mpiArgs")) ps.mpiArgs = QString::fromStdString((*proj)["mpiArgs"].value_or(""));
+    ps.enablePmpiQueueSidecar = (*proj)["enablePmpiQueueSidecar"].value_or(false);
     if (proj->contains("build_profile")) ps.buildProfile = QString::fromStdString((*proj)["build_profile"].value_or("Debug"));
     if (proj->contains("build_directory")) ps.buildDirectory = QString::fromStdString((*proj)["build_directory"].value_or(""));
   }
@@ -490,6 +492,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   s.setValue("project/workingDirectory", QString::fromStdString(ps.workingDirectory));
   s.setValue("project/mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : defaultRanks());
   s.setValue("project/mpiArgs", ps.mpiArgs);
+  s.setValue("project/enablePmpiQueueSidecar", ps.enablePmpiQueueSidecar);
   if (m_workspacePath.isEmpty()) { s.sync(); return; }
   QDir dir(m_workspacePath);
   QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
@@ -513,6 +516,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   projTbl.insert_or_assign("target_args", targetArgsTbl);
   projTbl.insert_or_assign("environmentVariables", ps.environmentVariables.empty() ? "" : ps.environmentVariables);
   projTbl.insert_or_assign("workingDirectory", ps.workingDirectory.empty() ? "" : ps.workingDirectory);
+  projTbl.insert_or_assign("enablePmpiQueueSidecar", ps.enablePmpiQueueSidecar);
   projTbl.insert_or_assign("customGdbPath", ps.customGdbPath.empty() ? "gdb" : ps.customGdbPath);
   projTbl.insert_or_assign("mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : defaultRanks());
   projTbl.insert_or_assign("mpiArgs", ps.mpiArgs.toStdString());

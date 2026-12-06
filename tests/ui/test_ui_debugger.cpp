@@ -710,7 +710,7 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
         QVERIFY2(disasmBanner->text().contains(QStringLiteral("400680"), Qt::CaseInsensitive) && !disasmBanner->text().contains(QStringLiteral("400507"), Qt::CaseInsensitive), qPrintable(disasmBanner->text()));
         { QTemporaryDir bpWs; QVERIFY(bpWs.isValid()); auto& cfg = gridlock::core::ConfigManager::instance(); const QString prevWs = cfg.workspacePath();
           const QString demoPath = bpWs.filePath(QStringLiteral("inspection_demo.cpp")); { QFile df(demoPath); QVERIFY(df.open(QIODevice::WriteOnly)); df.write(QByteArray(30, '\n')); }
-          cfg.setWorkspace(bpWs.path()); cfg.saveBreakpoints({{demoPath, QSet<int>{23}}}); cfg.saveBreakpointConfigs({{demoPath, 23, 1, QStringLiteral("rank == 1"), 0, QString(), true, QString(), true}});
+          cfg.setWorkspace(bpWs.path()); cfg.saveBreakpoints({{demoPath, QSet<int>{23}}}); cfg.saveBreakpointConfigs({{demoPath, 23, 1, QStringLiteral("rank == 1"), 0, QString(), true, QString(), true, false, QString(), false}});
           gridlock::ui::EditorTabManager freshTabs; auto* restoredView = freshTabs.openFile(demoPath);
           QVERIFY2(restoredView && restoredView->hasBreakpoint(23), "Reopened editor gutter must restore breakpoint on line 23");
           QCOMPARE(restoredView->breakpointCondition(23), QStringLiteral("rank == 1")); QCOMPARE(restoredView->breakpointRankFilterForLine(23), 1);

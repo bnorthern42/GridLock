@@ -179,6 +179,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     }
     if (m_deadlockAnalyzer) { delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr; }
     if (m_collectiveAnalyzer) { delete m_collectiveAnalyzer; m_collectiveAnalyzer = nullptr; }
+    teardownMpiQueueRoutes();
     if (m_pluginManager && m_pluginManager->hostBridge()) m_pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
     if (m_coordinator) {
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_variablesDockWidget), static_cast<QObject*>(m_callStackDockWidget),
@@ -270,6 +271,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         bindConsoleAndWatchpointRoutes();
         m_deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_coordinator, this);
         m_collectiveAnalyzer = new gridlock::core::MpiCollectiveAnalyzer(m_coordinator, this);
+        bindMpiQueueRoutes();
         if (m_pluginManager && m_pluginManager->hostBridge()) {
             m_pluginManager->hostBridge()->setCollectiveAnalyzer(m_collectiveAnalyzer);
         }

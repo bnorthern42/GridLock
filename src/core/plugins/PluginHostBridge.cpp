@@ -106,6 +106,7 @@ void PluginHostBridge::setCoordinator(gridlock::GdbRankCoordinator* coordinator)
     m_coordinator = coordinator;
   }
   m_ownedCollectiveAnalyzer.setCoordinator(coordinator);
+  m_ownedQueueAnalyzer.setCoordinator(coordinator);
 }
 
 gridlock::GdbRankCoordinator* PluginHostBridge::coordinator() const {
@@ -120,6 +121,15 @@ void PluginHostBridge::setCollectiveAnalyzer(gridlock::core::MpiCollectiveAnalyz
 const gridlock::core::MpiCollectiveAnalyzer* PluginHostBridge::collectiveAnalyzer() const noexcept {
   return m_externalCollectiveAnalyzer ? m_externalCollectiveAnalyzer.data()
                                       : &m_ownedCollectiveAnalyzer;
+}
+
+void PluginHostBridge::setQueueAnalyzer(gridlock::core::MpiQueueAnalyzer* analyzer) {
+  m_externalQueueAnalyzer = analyzer;
+}
+
+const gridlock::core::MpiQueueAnalyzer* PluginHostBridge::queueAnalyzer() const noexcept {
+  return m_externalQueueAnalyzer ? m_externalQueueAnalyzer.data()
+                                 : &m_ownedQueueAnalyzer;
 }
 
 void PluginHostBridge::unregisterPluginResources(const QString& pluginId) {

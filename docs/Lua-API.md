@@ -88,6 +88,7 @@ Callback event table `ev` fields: `{ event, buffer_id, file, line, col, old_mode
 | `gl.dbg.set_rank_badge` | `gl.mpi.set_rank_badge` | `(rank, text, [severity, tooltip])` (`severity`: `"info" \| "success" \| "warning" \| "error"`) | Overlays custom per-rank status pill on `ServerRackView`. Returns boolean. |
 | `gl.dbg.clear_rank_badge` | `gl.mpi.clear_rank_badge` | `(rank)` (`rank`: integer) | Clears custom plugin badge from `rank` on `ServerRackView`. Returns boolean. |
 | `gl.dbg.collectives` | `gl.mpi.collectives` | `()` | Returns a 1-indexed array of per-rank collective alignment tables `{ rank = int, in_mpi_wait = bool, collective = string, caller_file = string, caller_line = int, caller_func = string, mismatch = bool }` computed by `MpiCollectiveAnalyzer`. |
+| `gl.dbg.queues` | `gl.mpi.queues` | `([rank])` (`rank`: optional 0-based integer rank filter; omit or `nil` for all ranks) | Returns `{ posted_recvs = {...}, unexpected = {...}, active_sends = {...}, open_requests = {...}, diagnostics = {...} }` from `MpiQueueAnalyzer` (`libgridlock_pmpi.so` POSIX SHM sidecar + `MPIR` queue tables), flagging tag/partner mismatches and overwritten or orphaned `MPI_Request` handles. |
 
 ---
 

@@ -69,6 +69,21 @@ When an MPI solver pauses inside OpenMPI PAL, UCX, or Libfabric polling loops (`
 
 ---
 
+## Inspect Point-to-Point Message Queues & `MPI_Request` Leaks
+
+Non-blocking halo and ghost-DOF exchanges (`MPI_Isend`, `MPI_Irecv`, `MPI_Wait`, `MPI_Waitall`, `MPI_Test`) frequently stall or leak due to off-by-one message tags, mismatched neighbor ranks, or `MPI_Request` variables overwritten in a loop before completion:
+
+1. **Enable the `libgridlock_pmpi.so` Queue Sidecar (Optional `LD_PRELOAD` Toggle):**
+   * Open **Run -> Edit Configurations...** (`LaunchConfigDialog`) and check **`Preload MPI Message Queue & Request Inspector (libgridlock_pmpi.so)`** (or rely on automatic `MPIR_Recvq_posted_head_ptr` / `MPIR_Recvq_unexpected_head_ptr` GDB symbol probing when MPI debug symbols are installed).
+   * When enabled, `libgridlock_pmpi.so` intercepts `MPI_Isend`, `MPI_Irecv`, `MPI_Send`, `MPI_Recv`, `MPI_Wait`, `MPI_Waitall`, `MPI_Test`, and `MPI_Finalize` into an isolated `0600` POSIX shared-memory table (`/dev/shm/gridlock_pmpi_*`, automatically unlinked on session teardown) with PIE-safe DWARF caller `file:line` addresses.
+2. **Inspect Queues & Open `MPI_Request` Handles (`MESSAGE QUEUES`):**
+   * Click **`MESSAGE QUEUES`** in the **MPI Diagnostics** header bar to view **Posted Receives**, **Unexpected Messages**, **Active Sends**, and **Open `MPI_Request` Handles** (`RANK`, `PEER`, `DIRECTION`, `TAG`, `BYTES`, `REQUEST`, `CALLSITE`, `STATUS`), with one-click filter pills (`ALL`, `POSTED RECVS`, `UNEXPECTED`, `ACTIVE SENDS`, `OPEN REQUESTS`).
+   * **Mismatch & Leak Highlighting:** Tag mismatches (`TAG MISMATCH`), off-by-one partner ranks (`OFF-BY-ONE PEER` / `PEER MISMATCH`), overwritten `MPI_Request` slots (`OVERWRITTEN LEAK`), and unwaited handles remaining live on pause or `MPI_Finalize` (`ORPHANED AT FINALIZE`) highlight in crimson/amber. Click any row or diagnostic banner to focus that rank and jump `EditorViewport` directly to the originating `Isend`/`Irecv` callsite.
+3. **Lua Inspection (`gl.mpi.queues([rank])`):**
+   * Query `{ posted_recvs, unexpected, active_sends, open_requests, diagnostics }` across all ranks or a single rank from Lua scripts (see [Lua `gl.*` API Reference](Lua-API)).
+
+---
+
 ## Compare Variable Values Across Ranks
 
 When an algorithm diverges on one rank (such as a ghost-cell boundary drift), compare a variable across all ranks side by side:
@@ -114,4 +129,4 @@ When a rank stops inside an internal MPI library frame without DWARF symbols (`?
 * **Package Manager & Environment Verification:** Use the **`Package Manager`** tab on the Docs rail (`Alt+7`) to verify installed MPI/Spack packages (see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search)).
 
 > [!TIP]
-> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), inspect collective alignment via `gl.mpi.collectives()`, build multi-rank telemetry tables (`gl.ui.create_panel`), and subscribe to `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).
+> **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), inspect collective alignment via `gl.mpi.collectives()` and point-to-point queues via `gl.mpi.queues()`, build multi-rank telemetry tables (`gl.ui.create_panel`), and subscribe to `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).

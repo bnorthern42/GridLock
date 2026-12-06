@@ -128,6 +128,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
 
   QString currentBinaryPath() const override { return m_currentBinaryPath; }
   QString lastLaunchCommandSummary() const override { return m_lastLaunchCommandSummary; }
+  QString activePmpiShmPrefix() const { return m_pmpiShmPrefix; }
   void insertBreakpoint(const QString& location);
   void broadcastBreakpoint(const QString& file, int line, bool isSet, const QString& condition = QString());
   void broadcastCommand(const QString& cmd);
@@ -509,7 +510,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   std::vector<std::unique_ptr<RankProcess>> m_processes;
   std::vector<PendingBreakpoint> m_pendingBreakpoints;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;
-  QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary;
+  QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary, m_pmpiShmPrefix;
   QHash<int, QHash<QString, QString>> m_varNameMap, m_varNameRevMap;
   QHash<int, qint64> m_rankPids;
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;

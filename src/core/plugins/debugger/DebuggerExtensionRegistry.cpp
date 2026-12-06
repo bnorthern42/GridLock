@@ -51,6 +51,7 @@ DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visua
   m_vtable.set_breakpoint = &DebuggerExtensionRegistry::cbSetBreakpoint;
   m_vtable.remove_breakpoint = &DebuggerExtensionRegistry::cbRemoveBreakpoint;
   m_vtable.query_mpi_collectives = &DebuggerExtensionRegistry::cbQueryMpiCollectives;
+  m_vtable.query_mpi_queues = &DebuggerExtensionRegistry::cbQueryMpiQueues;
 }
 
 void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -548,6 +549,114 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryMpiCollectives(
       copyUtf8(dst.collective_utf8, sizeof(dst.collective_utf8), s.collective);
       copyUtf8(dst.caller_file_utf8, sizeof(dst.caller_file_utf8), s.callerFile);
       copyUtf8(dst.caller_func_utf8, sizeof(dst.caller_func_utf8), s.callerFunc);
+    }
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryMpiQueues(
+    void* hostCtx,
+    int32_t rankFilter,
+    gridlock_mpi_queue_record_t* outRecords,
+    size_t maxRecords,
+    size_t* outCount) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || ctx == nullptr || ctx->bridge == nullptr || outCount == nullptr) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const auto* analyzer = ctx->bridge->queueAnalyzer();
+    if (analyzer == nullptr) {
+      *outCount = 0u;
+      return GRIDLOCK_OK;
+    }
+    const gridlock::core::MpiQueueSnapshot snap = analyzer->snapshot(rankFilter);
+    const size_t total = static_cast<size_t>(snap.postedReceives.size()) +
+                         static_cast<size_t>(snap.unexpectedMessages.size()) +
+                         static_cast<size_t>(snap.activeSends.size()) +
+                         static_cast<size_t>(snap.openRequests.size()) +
+                         static_cast<size_t>(snap.diagnostics.size());
+    *outCount = total;
+    if (outRecords == nullptr) return GRIDLOCK_OK;
+    if (maxRecords < total) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
+
+    auto copyUtf8 = [](char* dst, size_t cap, const QString& src) {
+      if (cap == 0u) return;
+      const QByteArray u8 = src.toUtf8();
+      const size_t n = std::min<size_t>(cap - 1u, static_cast<size_t>(u8.size()));
+      if (n > 0u) std::memcpy(dst, u8.constData(), n);
+      dst[n] = '\0';
+    };
+
+    size_t idx = 0u;
+    auto pushQueue = [&](const QVector<gridlock::core::MpiQueueEntry>& vec, GridLockMpiQueueKind kind) {
+      for (const auto& e : vec) {
+        auto& r = outRecords[idx++];
+        r = gridlock_mpi_queue_record_t{};
+        r.struct_size = static_cast<uint32_t>(sizeof(gridlock_mpi_queue_record_t));
+        r.kind = static_cast<int32_t>(kind);
+        r.rank = e.rank;
+        r.peer = e.peer;
+        r.tag = e.tag;
+        r.expected_tag = -1;
+        r.callsite_line = e.callsiteLine;
+        r.has_issue = e.hasIssue ? 1u : 0u;
+        r.bytes = e.bytes;
+        r.request_ptr = e.requestPtr;
+        r.callsite_pc = e.callsitePc;
+        copyUtf8(r.direction_utf8, sizeof(r.direction_utf8), e.directionLabel());
+        copyUtf8(r.primitive_utf8, sizeof(r.primitive_utf8), e.primitive);
+        copyUtf8(r.comm_utf8, sizeof(r.comm_utf8), e.comm);
+        copyUtf8(r.status_utf8, sizeof(r.status_utf8), e.status);
+        copyUtf8(r.callsite_file_utf8, sizeof(r.callsite_file_utf8), e.callsiteFile);
+      }
+    };
+    pushQueue(snap.postedReceives, GRIDLOCK_MPI_QUEUE_POSTED_RECV);
+    pushQueue(snap.unexpectedMessages, GRIDLOCK_MPI_QUEUE_UNEXPECTED);
+    pushQueue(snap.activeSends, GRIDLOCK_MPI_QUEUE_ACTIVE_SEND);
+
+    for (const auto& req : snap.openRequests) {
+      auto& r = outRecords[idx++];
+      r = gridlock_mpi_queue_record_t{};
+      r.struct_size = static_cast<uint32_t>(sizeof(gridlock_mpi_queue_record_t));
+      r.kind = static_cast<int32_t>(GRIDLOCK_MPI_QUEUE_OPEN_REQ);
+      r.rank = req.rank;
+      r.peer = req.peer;
+      r.tag = req.tag;
+      r.expected_tag = -1;
+      r.callsite_line = req.callsiteLine;
+      r.has_issue = (req.overwritten || req.orphaned) ? 1u : 0u;
+      r.overwritten = req.overwritten ? 1u : 0u;
+      r.orphaned = req.orphaned ? 1u : 0u;
+      r.bytes = req.bytes;
+      r.request_ptr = req.requestPtr;
+      r.callsite_pc = req.callsitePc;
+      copyUtf8(r.direction_utf8, sizeof(r.direction_utf8), req.direction);
+      copyUtf8(r.primitive_utf8, sizeof(r.primitive_utf8), req.primitive);
+      copyUtf8(r.comm_utf8, sizeof(r.comm_utf8), req.comm);
+      copyUtf8(r.status_utf8, sizeof(r.status_utf8), req.status);
+      copyUtf8(r.callsite_file_utf8, sizeof(r.callsite_file_utf8), req.callsiteFile);
+    }
+
+    for (const auto& d : snap.diagnostics) {
+      auto& r = outRecords[idx++];
+      r = gridlock_mpi_queue_record_t{};
+      r.struct_size = static_cast<uint32_t>(sizeof(gridlock_mpi_queue_record_t));
+      r.kind = static_cast<int32_t>(GRIDLOCK_MPI_QUEUE_DIAGNOSTIC);
+      r.rank = d.rank;
+      r.peer = d.peer;
+      r.tag = d.actualTag;
+      r.expected_tag = d.expectedTag;
+      r.callsite_line = d.callsiteLine;
+      r.has_issue = 1u;
+      r.request_ptr = d.requestPtr;
+      r.callsite_pc = d.callsitePc;
+      copyUtf8(r.status_utf8, sizeof(r.status_utf8), d.status);
+      copyUtf8(r.callsite_file_utf8, sizeof(r.callsite_file_utf8), d.callsiteFile);
+      copyUtf8(r.summary_utf8, sizeof(r.summary_utf8), d.summary);
     }
     return GRIDLOCK_OK;
   } catch (...) {

@@ -244,7 +244,7 @@ int l_dbg_collectives(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   lua_newtable(L);
   if (!rt || !rt->host()->dbg ||
-      rt->host()->dbg->struct_size < static_cast<uint32_t>(sizeof(gridlock_dbg_api_t)) ||
+      rt->host()->dbg->struct_size < offsetof(gridlock_dbg_api_t, query_mpi_collectives) + sizeof(void*) ||
       !rt->host()->dbg->query_mpi_collectives) {
     return 1;
   }
@@ -282,6 +282,123 @@ int l_dbg_collectives(lua_State* L) {
   return 1;
 }
 
+int l_dbg_queues(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  const int32_t rankFilter = lua_isnoneornil(L, 1) ? -1 : static_cast<int32_t>(luaL_checkinteger(L, 1));
+
+  lua_createtable(L, 0, 5);
+  lua_newtable(L);
+  lua_setfield(L, -2, "posted_recvs");
+  lua_newtable(L);
+  lua_setfield(L, -2, "unexpected");
+  lua_newtable(L);
+  lua_setfield(L, -2, "active_sends");
+  lua_newtable(L);
+  lua_setfield(L, -2, "open_requests");
+  lua_newtable(L);
+  lua_setfield(L, -2, "diagnostics");
+
+  if (!rt || !rt->host()->dbg ||
+      rt->host()->dbg->struct_size < offsetof(gridlock_dbg_api_t, query_mpi_queues) + sizeof(void*) ||
+      !rt->host()->dbg->query_mpi_queues) {
+    return 1;
+  }
+
+  size_t count = 0u;
+  if (rt->host()->dbg->query_mpi_queues(rt->host()->host_ctx, rankFilter, nullptr, 0u, &count) != GRIDLOCK_OK ||
+      count == 0u) {
+    return 1;
+  }
+  std::vector<gridlock_mpi_queue_record_t> recs(std::min<size_t>(count, 8192u));
+  size_t actual = 0u;
+  if (rt->host()->dbg->query_mpi_queues(
+          rt->host()->host_ctx, rankFilter, recs.data(), recs.size(), &actual) != GRIDLOCK_OK) {
+    return 1;
+  }
+
+  int nPosted = 0;
+  int nUnexp = 0;
+  int nSends = 0;
+  int nReqs = 0;
+  int nDiag = 0;
+  const size_t n = std::min(actual, recs.size());
+  for (size_t i = 0u; i < n; ++i) {
+    const auto& r = recs[i];
+    if (r.kind == GRIDLOCK_MPI_QUEUE_DIAGNOSTIC) {
+      lua_getfield(L, -1, "diagnostics");
+      lua_createtable(L, 0, 9);
+      lua_pushinteger(L, r.rank);
+      lua_setfield(L, -2, "rank");
+      lua_pushinteger(L, r.peer);
+      lua_setfield(L, -2, "peer");
+      lua_pushinteger(L, r.tag);
+      lua_setfield(L, -2, "tag");
+      lua_pushinteger(L, r.expected_tag);
+      lua_setfield(L, -2, "expected_tag");
+      lua_pushinteger(L, static_cast<lua_Integer>(r.request_ptr));
+      lua_setfield(L, -2, "request_ptr");
+      lua_pushstring(L, r.status_utf8);
+      lua_setfield(L, -2, "status");
+      lua_pushstring(L, r.summary_utf8);
+      lua_setfield(L, -2, "summary");
+      lua_pushstring(L, r.callsite_file_utf8);
+      lua_setfield(L, -2, "callsite_file");
+      lua_pushinteger(L, r.callsite_line);
+      lua_setfield(L, -2, "callsite_line");
+      lua_rawseti(L, -2, ++nDiag);
+      lua_pop(L, 1);
+      continue;
+    }
+
+    const char* bucketName = "posted_recvs";
+    int* counter = &nPosted;
+    if (r.kind == GRIDLOCK_MPI_QUEUE_UNEXPECTED) {
+      bucketName = "unexpected";
+      counter = &nUnexp;
+    } else if (r.kind == GRIDLOCK_MPI_QUEUE_ACTIVE_SEND) {
+      bucketName = "active_sends";
+      counter = &nSends;
+    } else if (r.kind == GRIDLOCK_MPI_QUEUE_OPEN_REQ) {
+      bucketName = "open_requests";
+      counter = &nReqs;
+    }
+
+    lua_getfield(L, -1, bucketName);
+    lua_createtable(L, 0, 14);
+    lua_pushinteger(L, r.rank);
+    lua_setfield(L, -2, "rank");
+    lua_pushinteger(L, r.peer);
+    lua_setfield(L, -2, "peer");
+    lua_pushstring(L, r.direction_utf8);
+    lua_setfield(L, -2, "direction");
+    lua_pushinteger(L, r.tag);
+    lua_setfield(L, -2, "tag");
+    lua_pushinteger(L, static_cast<lua_Integer>(r.bytes));
+    lua_setfield(L, -2, "bytes");
+    lua_pushstring(L, r.comm_utf8);
+    lua_setfield(L, -2, "comm");
+    lua_pushinteger(L, static_cast<lua_Integer>(r.request_ptr));
+    lua_setfield(L, -2, "request_ptr");
+    lua_pushstring(L, r.primitive_utf8);
+    lua_setfield(L, -2, "primitive");
+    lua_pushstring(L, r.callsite_file_utf8);
+    lua_setfield(L, -2, "callsite_file");
+    lua_pushinteger(L, r.callsite_line);
+    lua_setfield(L, -2, "callsite_line");
+    lua_pushstring(L, r.status_utf8);
+    lua_setfield(L, -2, "status");
+    lua_pushboolean(L, r.has_issue != 0 ? 1 : 0);
+    lua_setfield(L, -2, "mismatch");
+    lua_pushboolean(L, r.overwritten != 0 ? 1 : 0);
+    lua_setfield(L, -2, "overwritten");
+    lua_pushboolean(L, r.orphaned != 0 ? 1 : 0);
+    lua_setfield(L, -2, "orphaned");
+    lua_rawseti(L, -2, ++(*counter));
+    lua_pop(L, 1);
+  }
+  return 1;
+}
+
 }  // namespace
 
 void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx) {
@@ -289,6 +406,7 @@ void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx) {
       {"eval", &l_dbg_eval},
       {"add_breakpoint", &l_dbg_add_breakpoint},
       {"collectives", &l_dbg_collectives},
+      {"queues", &l_dbg_queues},
       {nullptr, nullptr},
   };
   lua_pushvalue(L, dbgTableIdx);

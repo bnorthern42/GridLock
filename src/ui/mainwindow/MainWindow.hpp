@@ -37,6 +37,7 @@ namespace gridlock::core {
 struct CompilerDiagnostic;
 struct ProjectScaffoldResult;
 class MpiCollectiveAnalyzer;
+class MpiQueueAnalyzer;
 }  // namespace gridlock::core
 
 namespace gridlock::core::plugins {
@@ -583,6 +584,8 @@ private:
     void initializeDeclarativePluginSurfaces(gridlock::core::plugins::PluginHostBridge* bridge);
     bool populatePluginCommandSubmenus(QMenu* rootMenu);
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
+    void bindMpiQueueRoutes();
+    void teardownMpiQueueRoutes();
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();
     static QString resolveWorkspacePath(const QString& rawPath);
@@ -672,6 +675,7 @@ private:
     gridlock::core::HpcBackend* m_hpcBackend = nullptr;
     gridlock::core::DeadlockAnalyzer* m_deadlockAnalyzer = nullptr;
     gridlock::core::MpiCollectiveAnalyzer* m_collectiveAnalyzer = nullptr;
+    gridlock::core::MpiQueueAnalyzer* m_queueAnalyzer = nullptr;
     CollectiveAlignmentWidget* m_rackCollectiveWidget = nullptr;
     SpackManager* m_spackManager = nullptr;
     int m_focusedRank = 0;

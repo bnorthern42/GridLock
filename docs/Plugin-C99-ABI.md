@@ -95,7 +95,7 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 - `send_mi_async(host_ctx, rank, mi_cmd_utf8, reply_cb, user_data)` - Tokenized async GDB/MI command; delivers token-stripped `^done,...` / `^error,...` payload on the GUI thread.
 - `register_type_visualizer(host_ctx, desc)` / `unregister_type_visualizer(host_ctx, id_utf8)`
 - `set_rank_badge(host_ctx, desc)` / `clear_rank_badge(host_ctx, rank)`
-- `eval_expr(...)`, `read_memory(...)`, `write_memory(...)`, `set_breakpoint(...)`, `remove_breakpoint(...)`, `query_type_info(...)`, `resolve_contiguous_range(...)`, `register_variable_action(...)`, `query_mpi_collectives(...)`.
+- `eval_expr(...)`, `read_memory(...)`, `write_memory(...)`, `set_breakpoint(...)`, `remove_breakpoint(...)`, `query_type_info(...)`, `resolve_contiguous_range(...)`, `register_variable_action(...)`, `query_mpi_collectives(...)`, `query_mpi_queues(...)`.
 
 ### `host->ui` (`include/gridlock/plugin_ui_api.h`)
 - `create_panel(host_ctx, desc, out_panel_id)` / `close_panel(host_ctx, panel_id)` / `update_panel_rows(...)`

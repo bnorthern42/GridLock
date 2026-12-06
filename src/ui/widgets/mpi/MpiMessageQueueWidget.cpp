@@ -1,0 +1,361 @@
+/**
+ * @file MpiMessageQueueWidget.cpp
+ * @brief Implementation of the Point-to-Point Message Queue & MPI_Request Inspector widget.
+ */
+
+#include "MpiMessageQueueWidget.hpp"
+
+#include "../../../core/managers/ThemeManager.hpp"
+
+#include <QAbstractItemView>
+#include <QButtonGroup>
+#include <QColor>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QSplitter>
+#include <QVBoxLayout>
+
+namespace gridlock::ui {
+
+namespace {
+
+void configureEightColumnTable(QTableWidget* table, const QString& objectName) {
+  table->setObjectName(objectName);
+  table->setFrameShape(QFrame::NoFrame);
+  table->setAlternatingRowColors(true);
+  table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  table->setSelectionBehavior(QAbstractItemView::SelectRows);
+  table->setSelectionMode(QAbstractItemView::SingleSelection);
+  table->verticalHeader()->setVisible(false);
+  table->verticalHeader()->setDefaultSectionSize(22);
+  table->setHorizontalHeaderLabels({
+      QStringLiteral("RANK"),
+      QStringLiteral("PEER"),
+      QStringLiteral("DIRECTION"),
+      QStringLiteral("TAG"),
+      QStringLiteral("BYTES"),
+      QStringLiteral("REQUEST"),
+      QStringLiteral("CALLSITE"),
+      QStringLiteral("STATUS"),
+  });
+  table->horizontalHeader()->setStretchLastSection(true);
+  table->horizontalHeader()->setSectionsMovable(false);
+  table->setColumnWidth(0, 72);
+  table->setColumnWidth(1, 72);
+  table->setColumnWidth(2, 108);
+  table->setColumnWidth(3, 68);
+  table->setColumnWidth(4, 84);
+  table->setColumnWidth(5, 128);
+  table->setColumnWidth(6, 170);
+}
+
+QString formatPeerText(int peer) {
+  return peer < 0 ? QStringLiteral("ANY") : QStringLiteral("Rank %1").arg(peer);
+}
+
+QString formatTagText(int tag) {
+  return tag < 0 ? QStringLiteral("ANY") : QString::number(tag);
+}
+
+QString formatPtrText(uint64_t ptr) {
+  return ptr == 0ULL ? QStringLiteral("—") : QStringLiteral("0x%1").arg(ptr, 0, 16);
+}
+
+bool rowMatchesTextFilter(const QStringList& cells, const QString& filter) {
+  const QString q = filter.trimmed();
+  if (q.isEmpty()) return true;
+  for (const QString& c : cells) {
+    if (c.contains(q, Qt::CaseInsensitive)) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) {
+  setObjectName(QStringLiteral("MpiMessageQueueWidget"));
+  auto* rootLayout = new QVBoxLayout(this);
+  rootLayout->setContentsMargins(0, 0, 0, 0);
+  rootLayout->setSpacing(0);
+
+  m_summaryStrip = new QWidget(this);
+  m_summaryStrip->setObjectName(QStringLiteral("mpiQueueSummaryStrip"));
+  m_summaryStrip->setFixedHeight(24);
+  auto* stripLayout = new QHBoxLayout(m_summaryStrip);
+  stripLayout->setContentsMargins(6, 2, 6, 2);
+  stripLayout->setSpacing(4);
+
+  auto makeFilterBtn = [&](const QString& label, const QString& objName, QueueSectionFilter f, bool checked) {
+    auto* btn = new QPushButton(label, m_summaryStrip);
+    btn->setObjectName(objName);
+    btn->setCheckable(true);
+    btn->setChecked(checked);
+    btn->setFixedHeight(19);
+    stripLayout->addWidget(btn);
+    connect(btn, &QPushButton::clicked, this, [this, f]() { setSectionFilter(f); });
+    return btn;
+  };
+
+  m_allBtn = makeFilterBtn(tr("ALL"), QStringLiteral("mpiQueueFilterAllBtn"), QueueSectionFilter::All, true);
+  m_postedBtn = makeFilterBtn(tr("POSTED RECVS"), QStringLiteral("mpiQueueFilterPostedBtn"), QueueSectionFilter::PostedReceives, false);
+  m_unexpectedBtn = makeFilterBtn(tr("UNEXPECTED"), QStringLiteral("mpiQueueFilterUnexpectedBtn"), QueueSectionFilter::UnexpectedMessages, false);
+  m_sendsBtn = makeFilterBtn(tr("ACTIVE SENDS"), QStringLiteral("mpiQueueFilterSendsBtn"), QueueSectionFilter::ActiveSends, false);
+  m_requestsBtn = makeFilterBtn(tr("OPEN REQUESTS"), QStringLiteral("mpiQueueFilterRequestsBtn"), QueueSectionFilter::OpenRequests, false);
+
+  auto* group = new QButtonGroup(this);
+  group->setExclusive(true);
+  group->addButton(m_allBtn, 0);
+  group->addButton(m_postedBtn, 1);
+  group->addButton(m_unexpectedBtn, 2);
+  group->addButton(m_sendsBtn, 3);
+  group->addButton(m_requestsBtn, 4);
+
+  stripLayout->addStretch(1);
+  m_summaryBadge = new QLabel(tr("QUEUES: IDLE"), m_summaryStrip);
+  m_summaryBadge->setObjectName(QStringLiteral("mpiQueueSummaryBadge"));
+  stripLayout->addWidget(m_summaryBadge);
+  rootLayout->addWidget(m_summaryStrip);
+
+  auto* splitter = new QSplitter(Qt::Vertical, this);
+  splitter->setChildrenCollapsible(false);
+
+  m_queueTable = new QTableWidget(0, 8, splitter);
+  configureEightColumnTable(m_queueTable, QStringLiteral("mpiMessageQueueTable"));
+
+  m_requestTable = new QTableWidget(0, 8, splitter);
+  configureEightColumnTable(m_requestTable, QStringLiteral("mpiOpenRequestTable"));
+
+  m_diagnosticsList = new QListWidget(splitter);
+  m_diagnosticsList->setObjectName(QStringLiteral("mpiQueueDiagnosticsList"));
+  m_diagnosticsList->setFrameShape(QFrame::NoFrame);
+  m_diagnosticsList->setMaximumHeight(68);
+  m_diagnosticsList->setVisible(false);
+
+  splitter->addWidget(m_queueTable);
+  splitter->addWidget(m_requestTable);
+  splitter->addWidget(m_diagnosticsList);
+  splitter->setStretchFactor(0, 55);
+  splitter->setStretchFactor(1, 35);
+  splitter->setStretchFactor(2, 10);
+  rootLayout->addWidget(splitter, 1);
+
+  auto bindTableJump = [this](QTableWidget* tbl) {
+    auto emitJump = [this, tbl](int row, int) {
+      if (const QTableWidgetItem* it = tbl->item(row, 0)) {
+        const int rank = it->data(Qt::UserRole).toInt();
+        const QString file = it->data(Qt::UserRole + 1).toString();
+        const int line = it->data(Qt::UserRole + 2).toInt();
+        emit jumpToCallsiteRequested(rank, file, line);
+      }
+    };
+    connect(tbl, &QTableWidget::cellClicked, this, emitJump);
+    connect(tbl, &QTableWidget::cellDoubleClicked, this, emitJump);
+  };
+  bindTableJump(m_queueTable);
+  bindTableJump(m_requestTable);
+
+  auto emitDiagJump = [this](QListWidgetItem* item) {
+    if (!item) return;
+    emit jumpToCallsiteRequested(item->data(Qt::UserRole).toInt(),
+                                 item->data(Qt::UserRole + 1).toString(),
+                                 item->data(Qt::UserRole + 2).toInt());
+  };
+  connect(m_diagnosticsList, &QListWidget::itemClicked, this, emitDiagJump);
+  connect(m_diagnosticsList, &QListWidget::itemDoubleClicked, this, emitDiagJump);
+
+  reloadStyle();
+}
+
+void MpiMessageQueueWidget::updateSnapshot(const gridlock::core::MpiQueueSnapshot& snapshot) {
+  m_snapshot = snapshot;
+  rebuildTables();
+}
+
+void MpiMessageQueueWidget::clear() {
+  m_snapshot = {};
+  rebuildTables();
+}
+
+void MpiMessageQueueWidget::setSectionFilter(QueueSectionFilter filter) {
+  m_sectionFilter = filter;
+  if (m_allBtn) m_allBtn->setChecked(filter == QueueSectionFilter::All);
+  if (m_postedBtn) m_postedBtn->setChecked(filter == QueueSectionFilter::PostedReceives);
+  if (m_unexpectedBtn) m_unexpectedBtn->setChecked(filter == QueueSectionFilter::UnexpectedMessages);
+  if (m_sendsBtn) m_sendsBtn->setChecked(filter == QueueSectionFilter::ActiveSends);
+  if (m_requestsBtn) m_requestsBtn->setChecked(filter == QueueSectionFilter::OpenRequests);
+  rebuildTables();
+}
+
+void MpiMessageQueueWidget::applyTextFilter(const QString& filterText) {
+  m_textFilter = filterText;
+  rebuildTables();
+}
+
+void MpiMessageQueueWidget::rebuildTables() {
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QColor issueFg(pal.errorHex);
+  const QColor issueBg(pal.errorBgHex);
+  const QColor warnFg(pal.warningHex);
+  const QColor normalFg(pal.textHex);
+  QFont boldFont = gridlock::core::ThemeManager::uiFont();
+  boldFont.setBold(true);
+
+  m_queueTable->setRowCount(0);
+  m_requestTable->setRowCount(0);
+  m_diagnosticsList->clear();
+
+  const bool showQueues = (m_sectionFilter != QueueSectionFilter::OpenRequests);
+  const bool showRequests = (m_sectionFilter == QueueSectionFilter::All ||
+                             m_sectionFilter == QueueSectionFilter::OpenRequests);
+  m_queueTable->setVisible(showQueues);
+  m_requestTable->setVisible(showRequests);
+
+  auto appendQueueRow = [&](const gridlock::core::MpiQueueEntry& e, const QString& dirLabel) {
+    const QStringList cells = {
+        QStringLiteral("Rank %1").arg(e.rank),
+        formatPeerText(e.peer),
+        dirLabel,
+        formatTagText(e.tag),
+        QStringLiteral("%1 B").arg(e.bytes),
+        formatPtrText(e.requestPtr),
+        e.formattedCallsite(),
+        e.status,
+    };
+    if (!rowMatchesTextFilter(cells, m_textFilter)) return;
+    const int row = m_queueTable->rowCount();
+    m_queueTable->insertRow(row);
+    for (int col = 0; col < cells.size(); ++col) {
+      auto* item = new QTableWidgetItem(cells[col]);
+      if (col == 0) {
+        item->setData(Qt::UserRole, e.rank);
+        item->setData(Qt::UserRole + 1, e.callsiteFile);
+        item->setData(Qt::UserRole + 2, e.callsiteLine);
+      }
+      if (e.hasIssue) {
+        item->setForeground(issueFg);
+        item->setBackground(issueBg);
+        if (col == 2 || col == 7) item->setFont(boldFont);
+      } else {
+        item->setForeground(normalFg);
+      }
+      item->setToolTip(QStringLiteral("%1 (%2) @ %3")
+                           .arg(e.primitive, e.comm, e.callsiteFile.isEmpty() ? e.formattedCallsite() : e.callsiteFile));
+      m_queueTable->setItem(row, col, item);
+    }
+  };
+
+  if (m_sectionFilter == QueueSectionFilter::All || m_sectionFilter == QueueSectionFilter::PostedReceives) {
+    for (const auto& e : m_snapshot.postedReceives) appendQueueRow(e, QStringLiteral("POSTED RECV"));
+  }
+  if (m_sectionFilter == QueueSectionFilter::All || m_sectionFilter == QueueSectionFilter::UnexpectedMessages) {
+    for (const auto& e : m_snapshot.unexpectedMessages) appendQueueRow(e, QStringLiteral("UNEXPECTED"));
+  }
+  if (m_sectionFilter == QueueSectionFilter::All || m_sectionFilter == QueueSectionFilter::ActiveSends) {
+    for (const auto& e : m_snapshot.activeSends) appendQueueRow(e, QStringLiteral("ACTIVE SEND"));
+  }
+
+  if (showRequests) {
+    for (const auto& r : m_snapshot.openRequests) {
+      const QStringList cells = {
+          QStringLiteral("Rank %1").arg(r.rank),
+          formatPeerText(r.peer),
+          QStringLiteral("%1 (%2)").arg(r.direction, r.primitive),
+          formatTagText(r.tag),
+          QStringLiteral("%1 B").arg(r.bytes),
+          formatPtrText(r.requestPtr),
+          r.formattedCallsite(),
+          r.status,
+      };
+      if (!rowMatchesTextFilter(cells, m_textFilter)) continue;
+      const int row = m_requestTable->rowCount();
+      m_requestTable->insertRow(row);
+      const bool severe = r.overwritten || r.orphanedAtFinalize;
+      for (int col = 0; col < cells.size(); ++col) {
+        auto* item = new QTableWidgetItem(cells[col]);
+        if (col == 0) {
+          item->setData(Qt::UserRole, r.rank);
+          item->setData(Qt::UserRole + 1, r.callsiteFile);
+          item->setData(Qt::UserRole + 2, r.callsiteLine);
+        }
+        if (severe) {
+          item->setForeground(issueFg);
+          item->setBackground(issueBg);
+          if (col == 5 || col == 7) item->setFont(boldFont);
+        } else if (r.orphaned) {
+          item->setForeground(warnFg);
+          if (col == 7) item->setFont(boldFont);
+        } else {
+          item->setForeground(normalFg);
+        }
+        item->setToolTip(QStringLiteral("MPI_Request %1 (%2) @ %3")
+                             .arg(formatPtrText(r.requestPtr), r.comm,
+                                  r.callsiteFile.isEmpty() ? r.formattedCallsite() : r.callsiteFile));
+        m_requestTable->setItem(row, col, item);
+      }
+    }
+  }
+
+  for (const auto& d : m_snapshot.diagnostics) {
+    auto* item = new QListWidgetItem(QStringLiteral("[!] %1").arg(d.summary));
+    item->setData(Qt::UserRole, d.rank);
+    item->setData(Qt::UserRole + 1, d.callsiteFile);
+    item->setData(Qt::UserRole + 2, d.callsiteLine);
+    item->setForeground(issueFg);
+    m_diagnosticsList->addItem(item);
+  }
+  m_diagnosticsList->setVisible(m_diagnosticsList->count() > 0);
+
+  if (m_summaryBadge) {
+    const int nDiag = m_snapshot.diagnostics.size();
+    m_summaryBadge->setText(
+        nDiag > 0
+            ? tr("ISSUES: %1 | POSTED: %2 | UNEXP: %3 | SENDS: %4 | REQS: %5")
+                  .arg(nDiag)
+                  .arg(m_snapshot.postedReceives.size())
+                  .arg(m_snapshot.unexpectedMessages.size())
+                  .arg(m_snapshot.activeSends.size())
+                  .arg(m_snapshot.openRequests.size())
+            : tr("POSTED: %1 | UNEXP: %2 | SENDS: %3 | REQS: %4")
+                  .arg(m_snapshot.postedReceives.size())
+                  .arg(m_snapshot.unexpectedMessages.size())
+                  .arg(m_snapshot.activeSends.size())
+                  .arg(m_snapshot.openRequests.size()));
+    const QString fg = nDiag > 0 ? pal.errorHex : pal.successHex;
+    const QString bg = nDiag > 0 ? pal.errorBgHex : pal.successBgHex;
+    m_summaryBadge->setStyleSheet(
+        QStringLiteral("color: %1; background: %2; border: 1px solid %1; border-radius: 2px; padding: 1px 6px; font-weight: bold;")
+            .arg(fg, bg));
+  }
+}
+
+void MpiMessageQueueWidget::reloadStyle() {
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+  const QColor altBg = pal.isDark ? QColor(pal.canvasHex).lighter(112) : QColor(pal.headerHex);
+
+  if (m_summaryStrip) {
+    m_summaryStrip->setStyleSheet(QStringLiteral(
+        "#mpiQueueSummaryStrip { background-color: %1; border-bottom: 1px solid %2; font-family: %5; }"
+        "#mpiQueueSummaryStrip QPushButton { background-color: %3; color: %4; border: 1px solid %2; border-radius: 2px; padding: 0px 6px; font-size: %6pt; font-weight: 600; }"
+        "#mpiQueueSummaryStrip QPushButton:checked { color: %7; border-color: %7; }")
+                                      .arg(pal.headerHex, pal.borderHex, pal.canvasHex, pal.textHex, uiStack, uiPtStr, pal.accentHex));
+  }
+
+  const QString tblCss = QStringLiteral(
+      "QTableWidget { background-color: %1; alternate-background-color: %2; color: %3; gridline-color: %4; border: none; font-family: %5; font-size: %6pt; }"
+      "QTableWidget::item { padding: 1px 4px; }"
+      "QTableWidget QHeaderView::section { background-color: %7; color: %3; border: 1px solid %4; padding: 2px 6px; font-weight: 600; }")
+                             .arg(pal.canvasHex, altBg.name(), pal.textHex, pal.borderHex, uiStack, uiPtStr, pal.headerHex);
+  if (m_queueTable) m_queueTable->setStyleSheet(tblCss);
+  if (m_requestTable) m_requestTable->setStyleSheet(tblCss);
+  if (m_diagnosticsList) {
+    m_diagnosticsList->setStyleSheet(
+        QStringLiteral("QListWidget#mpiQueueDiagnosticsList { background-color: %1; color: %2; border-top: 1px solid %3; font-family: %4; font-size: %5pt; padding: 2px 6px; }")
+            .arg(pal.canvasHex, pal.errorHex, pal.borderHex, uiStack, uiPtStr));
+  }
+  rebuildTables();
+}
+
+}  // namespace gridlock::ui

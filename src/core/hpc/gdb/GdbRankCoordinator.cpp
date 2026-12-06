@@ -6,6 +6,7 @@
 #include "GdbRankCoordinator.hpp"
 #include "../../managers/BreakpointManager.hpp"
 #include "../../utils/SourcePathMapper.hpp"
+#include "../analysis/MpiQueueAnalyzer.hpp"
 #include "MpiLauncherCommandBuilder.hpp"
 #include "../system/HpcIpcCleaner.hpp"
 
@@ -428,6 +429,10 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
     rp->inferiorPid = 0;
   }
   const bool hadActiveSession = !m_processes.empty() || !m_rankFrames.isEmpty() || !m_rankThreads.isEmpty();
+  if (!m_pmpiShmPrefix.isEmpty()) {
+    core::MpiQueueAnalyzer::cleanupSharedMemorySession(m_pmpiShmPrefix);
+    m_pmpiShmPrefix.clear();
+  }
   ++m_sessionGeneration;
   m_processes.clear(); m_rankPids.clear(); m_varNameMap.clear(); m_varNameRevMap.clear();
   m_rankFrames.clear(); m_rankThreads.clear(); m_activeThreadIds.clear(); m_pendingFrameSelect.clear();
@@ -546,7 +551,16 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   const QString mpiDisp = mpiBin.isEmpty() ? QString() : (QFileInfo(mpiBin).fileName() + (customMpiArgs.trimmed().isEmpty() ? QString() : QStringLiteral(" ") + customMpiArgs.trimmed()) + QStringLiteral(" -np %1 ").arg(rankCount));
   m_lastLaunchCommandSummary = QStringLiteral("[CWD: %1] %2%3%4%5").arg(workDir, ompDisp, mpiDisp, executable, execArgs.isEmpty() ? QString() : QStringLiteral(" ") + execArgs);
 
-  const auto bootstrapRankGdb = [this, execArgs, workDir](int id) {
+  const QString pmpiSo = (projCfg.enablePmpiQueueSidecar || qEnvironmentVariableIntValue("GRIDLOCK_ENABLE_PMPI_SIDECAR") > 0)
+                             ? core::MpiQueueAnalyzer::resolvePmpiLibraryPath()
+                             : QString();
+  if (!pmpiSo.isEmpty()) {
+    core::MpiQueueAnalyzer::sweepStaleSharedMemorySegments();
+    static std::atomic<uint32_t> s_pmpiSeq{1u};
+    m_pmpiShmPrefix = QStringLiteral("/gridlock_pmpi_%1_%2_%3").arg(::getuid()).arg(QCoreApplication::applicationPid()).arg(s_pmpiSeq.fetch_add(1u));
+  }
+
+  const auto bootstrapRankGdb = [this, execArgs, workDir, pmpiSo](int id) {
     writeCmd(id, "-gdb-set pagination off\n"); writeCmd(id, "-gdb-set confirm off\n");
     writeCmd(id, "-gdb-set non-stop off\n"); writeCmd(id, "-gdb-set breakpoint pending on\n");
     for (const char* sig : {"SIGPIPE", "SIGUSR1", "SIGUSR2", "SIG32", "SIG33", "SIG34"})
@@ -557,8 +571,18 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
                             it.value().print ? QStringLiteral("print") : QStringLiteral("noprint"),
                             it.value().pass ? QStringLiteral("pass") : QStringLiteral("nopass")));
     writeCmd(id, "-gdb-set max-value-size unlimited\n");
+    QStringList preloads;
     if (const QString memTrackSo = qEnvironmentVariable("GRIDLOCK_MEMTRACK_SO"); !memTrackSo.isEmpty() && QFileInfo::exists(memTrackSo))
-      writeCmd(id, QStringLiteral("-gdb-set environment LD_PRELOAD %1\n").arg(memTrackSo));
+      preloads << memTrackSo;
+    if (!pmpiSo.isEmpty()) {
+      preloads << pmpiSo;
+      writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_SHM_PREFIX %1\n").arg(m_pmpiShmPrefix));
+      writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_RANK %1\n").arg(id));
+      writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_HOST_PID %1\n").arg(QCoreApplication::applicationPid()));
+      writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_HOST_MANAGED 1\n"));
+    }
+    if (!preloads.isEmpty())
+      writeCmd(id, QStringLiteral("-gdb-set environment LD_PRELOAD %1\n").arg(preloads.join(QLatin1Char(':'))));
     if (!workDir.isEmpty() && QFileInfo(workDir).isDir()) {
       QString escWd = workDir; escWd.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
       writeCmd(id, QStringLiteral("-environment-cd \"%1\"\n").arg(escWd));

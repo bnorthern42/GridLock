@@ -6,6 +6,7 @@
 #pragma once
 
 #include "../hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "IPluginSubsystem.hpp"
 #include "PluginUiModels.hpp"
 #include "autocmds/AutocmdDispatcher.hpp"
@@ -101,6 +102,9 @@ class PluginHostBridge : public QObject {
   void setCollectiveAnalyzer(gridlock::core::MpiCollectiveAnalyzer* analyzer);
   const gridlock::core::MpiCollectiveAnalyzer* collectiveAnalyzer() const noexcept;
 
+  void setQueueAnalyzer(gridlock::core::MpiQueueAnalyzer* analyzer);
+  const gridlock::core::MpiQueueAnalyzer* queueAnalyzer() const noexcept;
+
   void setCallbackScopeHook(std::function<void(bool)> hook) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_callbackScopeHook = std::move(hook);
@@ -189,6 +193,8 @@ class PluginHostBridge : public QObject {
   QPointer<gridlock::GdbRankCoordinator> m_coordinator;
   gridlock::core::MpiCollectiveAnalyzer m_ownedCollectiveAnalyzer;
   QPointer<gridlock::core::MpiCollectiveAnalyzer> m_externalCollectiveAnalyzer;
+  gridlock::core::MpiQueueAnalyzer m_ownedQueueAnalyzer;
+  QPointer<gridlock::core::MpiQueueAnalyzer> m_externalQueueAnalyzer;
   std::function<void(bool)> m_callbackScopeHook;
   int32_t m_activeRank = 0;
   int m_timeoutMs = 2500;

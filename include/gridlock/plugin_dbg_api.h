@@ -145,6 +145,37 @@ typedef struct gridlock_mpi_collective_info_s {
   char caller_func_utf8[128];
 } gridlock_mpi_collective_info_t;
 
+typedef enum GridLockMpiQueueKind {
+  GRIDLOCK_MPI_QUEUE_POSTED_RECV = 0,
+  GRIDLOCK_MPI_QUEUE_UNEXPECTED  = 1,
+  GRIDLOCK_MPI_QUEUE_ACTIVE_SEND = 2,
+  GRIDLOCK_MPI_QUEUE_OPEN_REQ    = 3,
+  GRIDLOCK_MPI_QUEUE_DIAGNOSTIC  = 4
+} GridLockMpiQueueKind;
+
+typedef struct gridlock_mpi_queue_record_s {
+  uint32_t struct_size;
+  int32_t kind;          /* GridLockMpiQueueKind */
+  int32_t rank;
+  int32_t peer;
+  int32_t tag;
+  int32_t expected_tag;
+  int32_t callsite_line;
+  uint8_t has_issue;
+  uint8_t overwritten;
+  uint8_t orphaned;
+  uint8_t reserved0;
+  uint64_t bytes;
+  uint64_t request_ptr;
+  uint64_t callsite_pc;
+  char direction_utf8[16];
+  char primitive_utf8[32];
+  char comm_utf8[48];
+  char status_utf8[64];
+  char callsite_file_utf8[256];
+  char summary_utf8[256];
+} gridlock_mpi_queue_record_t;
+
 typedef struct gridlock_dbg_api_s {
   uint32_t struct_size;
   GridLockStatus (GRIDLOCK_CALL *active_rank)(void* host_ctx, int32_t* out_rank);
@@ -208,6 +239,11 @@ typedef struct gridlock_dbg_api_s {
                                                         gridlock_mpi_collective_info_t* out_entries,
                                                         size_t max_entries,
                                                         size_t* out_count);
+  GridLockStatus (GRIDLOCK_CALL *query_mpi_queues)(void* host_ctx,
+                                                   int32_t rank_filter,
+                                                   gridlock_mpi_queue_record_t* out_records,
+                                                   size_t max_records,
+                                                   size_t* out_count);
 } gridlock_dbg_api_t;
 
 #ifdef __cplusplus

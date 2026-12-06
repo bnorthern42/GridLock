@@ -26,6 +26,7 @@ struct DeadlockInfo;
 
 namespace gridlock::ui {
 class CollectiveAlignmentWidget;
+class MpiMessageQueueWidget;
 class MpiNetworkLogWidget;
 class OpenMpInspectorWidget;
 
@@ -43,6 +44,7 @@ public:
         NetworkLog = 1,
         OpenMpInspector = 2,
         CollectiveAlignment = 3,
+        MessageQueues = 4,
     };
 
     /** @brief Strongly typed rank wait-state badges rendered in MpiDiagnosticsWidget. */
@@ -138,6 +140,9 @@ public slots:
     /** @brief Returns the embedded MPI Collective Alignment Matrix widget. */
     CollectiveAlignmentWidget* collectiveAlignmentWidget() const { return m_collectiveAlignmentWidget; }
 
+    /** @brief Returns the embedded Point-to-Point Message Queue & MPI_Request Inspector widget. */
+    MpiMessageQueueWidget* messageQueueWidget() const { return m_messageQueueWidget; }
+
     /** @brief Activates the embedded OpenMP Inspector sub-page. */
     void showOpenMpInspector();
 
@@ -219,6 +224,9 @@ private:
     /// Inline header button activating the Collective Alignment Matrix.
     QPushButton* m_collectiveModeBtn = nullptr;
 
+    /// Inline header button activating the Point-to-Point Message Queue & MPI_Request Inspector.
+    QPushButton* m_messageQueuesModeBtn = nullptr;
+
     /// Status badge label in the 26px control strip.
     QLabel* m_statusBadge = nullptr;
 
@@ -239,6 +247,9 @@ private:
 
     /// Integrated MPI Collective Alignment Matrix widget.
     CollectiveAlignmentWidget* m_collectiveAlignmentWidget = nullptr;
+
+    /// Integrated Point-to-Point Message Queue & MPI_Request Inspector widget.
+    MpiMessageQueueWidget* m_messageQueueWidget = nullptr;
 
     /// Formats elapsed session time as MM:SS.mmm for live network log events.
     QString formatSessionTimestamp() const;
