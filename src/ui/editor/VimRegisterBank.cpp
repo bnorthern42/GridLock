@@ -1,6 +1,6 @@
 /**
  * @file VimRegisterBank.cpp
- * @brief Session-wide Vim yank/delete register storage (`""`, `"0`, `"a`–`"z`, `"A`–`"Z`, `"+`, `"*`).
+ * @brief Session-wide Vim yank/delete register and macro storage (`""`, `"0`, `"a`–`"z`, `"A`–`"Z`, `"+`, `"*`).
  */
 
 #include "VimRegisterBank.hpp"
@@ -22,22 +22,19 @@ void VimRegisterBank::clear() {
   m_unnamed = {};
   m_yankZero = {};
   m_named.clear();
+  m_macros.clear();
   m_lastClipboardLinewise = false;
   m_lastClipboardShadow.clear();
 }
 
 void VimRegisterBank::store(char explicit_reg, std::string_view text, bool linewise, bool is_yank) {
-  if (explicit_reg == '_') {
-    return;  // Black-hole register discards without touching `""` or `"0`.
-  }
+  if (explicit_reg == '_') return;
 
   const VimRegisterValue val{std::string(text), linewise};
 
   if (explicit_reg == '\0' || explicit_reg == '"') {
     m_unnamed = val;
-    if (is_yank) {
-      m_yankZero = val;
-    }
+    if (is_yank) m_yankZero = val;
     return;
   }
 
@@ -80,15 +77,9 @@ void VimRegisterBank::store(char explicit_reg, std::string_view text, bool linew
 }
 
 VimRegisterValue VimRegisterBank::load(char reg_name) const {
-  if (reg_name == '\0' || reg_name == '"') {
-    return m_unnamed;
-  }
-  if (reg_name == '_') {
-    return {};
-  }
-  if (reg_name == '0') {
-    return m_yankZero;
-  }
+  if (reg_name == '\0' || reg_name == '"') return m_unnamed;
+  if (reg_name == '_') return {};
+  if (reg_name == '0') return m_yankZero;
   if ((reg_name >= 'a' && reg_name <= 'z') || (reg_name >= 'A' && reg_name <= 'Z')) {
     const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(reg_name)));
     const auto it = m_named.find(lower);
@@ -112,6 +103,28 @@ VimRegisterValue VimRegisterBank::load(char reg_name) const {
     return {m_lastClipboardShadow, m_lastClipboardLinewise};
   }
   return {};
+}
+
+void VimRegisterBank::store_macro(char reg_name, const std::vector<VimRecordedKey>& keys) {
+  if (reg_name == '\0' || reg_name == '_') return;
+  const bool append = (reg_name >= 'A' && reg_name <= 'Z');
+  const char norm = static_cast<char>(std::tolower(static_cast<unsigned char>(reg_name)));
+  auto& vec = m_macros[norm];
+  if (!append) vec.clear();
+  vec.insert(vec.end(), keys.begin(), keys.end());
+
+  std::string repr;
+  for (const auto& k : vec) {
+    repr.append(k.text.empty() ? "<Key>" : k.text);
+  }
+  m_named[norm] = VimRegisterValue{std::move(repr), false};
+}
+
+std::vector<VimRecordedKey> VimRegisterBank::load_macro(char reg_name) const {
+  if (reg_name == '\0' || reg_name == '_') return {};
+  const char norm = static_cast<char>(std::tolower(static_cast<unsigned char>(reg_name)));
+  const auto it = m_macros.find(norm);
+  return (it != m_macros.end()) ? it->second : std::vector<VimRecordedKey>{};
 }
 
 }  // namespace gridlock::ui::editor

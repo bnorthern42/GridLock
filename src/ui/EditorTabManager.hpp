@@ -377,6 +377,7 @@ private:
                                      bool readOnly,
                                      bool focusTab);
     void onSourceViewCreatedForPlugins(SourceCodeView* view);
+    void closeViewTab(SourceCodeView* view, bool forceDiscard);
 
     QMap<QString, SourceCodeView*> m_openFiles;
     QMap<QString, QPointer<QWidget>> m_openPreviewTabs;

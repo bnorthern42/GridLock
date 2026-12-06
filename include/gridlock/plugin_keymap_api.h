@@ -69,6 +69,10 @@ typedef struct gridlock_keymap_api_s {
                                                   int32_t* out_mode);
   GridLockStatus (GRIDLOCK_CALL *set_editor_mode)(void* host_ctx,
                                                   int32_t mode);
+  GridLockStatus (GRIDLOCK_CALL *get_vim_mode)(void* host_ctx,
+                                               bool* out_enabled);
+  GridLockStatus (GRIDLOCK_CALL *set_vim_mode)(void* host_ctx,
+                                               bool enabled);
 } gridlock_keymap_api_t;
 
 #ifdef __cplusplus

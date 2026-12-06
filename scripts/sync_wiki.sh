@@ -140,6 +140,7 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 ## Customization & Reference
 
 - [Configuration and Customization](Configuration-and-Customization): Switching across 19 curated dark and light themes, customizing the main toolbar, rebinding shortcuts, and managing `config.toml` / `.gridlock/settings.toml`.
+- [Vim Modal Editing](Vim-Modal-Editing): Opt-in `editor.vim_mode` (`gl.editor.vim_mode`), counted UTF-8 motions, composable operators, registers, AST-aware text objects (`if/af`, `ic/ac`, `il/al`), `.` dot-repeat, `q`/`@` macros, `Ctrl+V` Visual Block, and `:` Ex commands.
 - [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference): Scannable lookup tables for stepping, Search Everywhere, floating tools, breakpoints, GDB console, and CFG navigation.
 - [GDB Reference & Cheat Sheet](GDB-Reference): Concise GDB command reference mapped to GridLock's UI and console workflows alongside official GNU GDB documentation.
 - [Screenshot Gallery](Gallery): Visual tour of GridLock's Debug/Binary/MPI perspectives, themes, 2D CFG + Decompiler, Array Plotter, Pointer Graph, and Memory Profiler.
@@ -153,7 +154,7 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [C++23 Plugin Guide](Plugin-CPP23-API): `extern "C"` / `noexcept` exception firewalls, `std::expected` / RAII helpers, `domain_mesh_probe` walkthrough, and Meson/CMake recipes.
 - [Lua / LuaJIT `gl.*` API](Lua-API): `init.lua` & offline LuaRocks, watchdog/sandbox model, `gl.dbg.eval` & `gl.dbg.add_breakpoint` tracepoints, async GDB/MI inspection, and retained-mode 2D canvases & heatmaps.
 - [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` ownership, direct `BufferEngine` + `AnchorStore` binding, `RTLD_GLOBAL`, `PluginVerifier`, and `PluginInstaller`.
-- [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, native `PieceTable` + Tree-sitter editor layout, CLI reference, Graphify AST graph, and all 64 Meson test suites.
+- [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, native `PieceTable` + Tree-sitter editor layout, CLI reference, Graphify AST graph, and all 65 Meson test suites.
 EOF
 
 cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
@@ -180,6 +181,7 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 
 **Customization & Reference**
 - [Configuration & Themes](Configuration-and-Customization)
+- [Vim Modal Editing](Vim-Modal-Editing)
 - [Keyboard Shortcuts](Keyboard-Shortcuts-and-Reference)
 - [GDB Reference & Cheat Sheet](GDB-Reference)
 - [Screenshot Gallery](Gallery)

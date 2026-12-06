@@ -94,6 +94,7 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
  signals:
   void keymapsChanged();
   void editorModeChanged(int32_t newMode);
+  void vimModeChanged(bool enabled);
 
  private:
   struct KeymapLeafBinding {
@@ -136,6 +137,8 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbSetLeaderKey(void* hostCtx, const char* leaderUtf8) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbGetEditorMode(void* hostCtx, int32_t* outMode) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbSetEditorMode(void* hostCtx, int32_t mode) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbGetVimMode(void* hostCtx, bool* outEnabled) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSetVimMode(void* hostCtx, bool enabled) noexcept;
 
   gridlock_keymap_api_t m_vtable{};
   CommandRegistry* m_registry = nullptr;

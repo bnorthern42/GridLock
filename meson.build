@@ -508,6 +508,8 @@ ui_src_files = [
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
   'src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp',
   'src/ui/dialogs/tutorial/TutorialDialog.cpp',
+  'src/ui/widgets/editor/VimExCommandBar.cpp',
+  'src/ui/views/editor/SourceCodeViewExCommands.cpp',
 ] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp'] : [])
 
 ui_moc_headers = [
@@ -541,6 +543,7 @@ ui_moc_headers = [
   'src/core/managers/ThemeManager.hpp',
   'src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp',
   'src/ui/dialogs/tutorial/TutorialDialog.hpp',
+  'src/ui/widgets/editor/VimExCommandBar.hpp',
 ] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.hpp'] : [])
 
 ui_moc_files = qt6.compile_moc(
@@ -1194,6 +1197,21 @@ gridlock_mpi_queue_analyzer_tests = executable('gridlock_mpi_queue_analyzer_test
 )
 test('mpi_queue_analyzer_tests', gridlock_mpi_queue_analyzer_tests,
   depends : (have_lua ? [gridlock_lua_plugin] : []) + (have_pmpi_sidecar ? [gridlock_pmpi_sidecar] : []),
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_vim_repeat_macros_ex = executable('test_vim_repeat_macros_ex',
+  ['tests/ui/test_vim_repeat_macros_ex.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_vim_repeat_macros_ex.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  cpp_args : have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : [],
+  dependencies : [gridlock_ui_dep, gridlock_plugins_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_vim_repeat_macros_ex', test_vim_repeat_macros_ex,
+  depends : have_lua ? [gridlock_lua_plugin] : [],
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

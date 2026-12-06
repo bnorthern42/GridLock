@@ -5,8 +5,12 @@
 
 #include "KeymapTrieEngine.hpp"
 
+#include "../../managers/ConfigManager.hpp"
 #include "../PluginHostBridge.hpp"
 #include "../autocmds/AutocmdDispatcher.hpp"
+
+#include <QMetaObject>
+#include <QThread>
 
 namespace gridlock::core::plugins {
 
@@ -91,6 +95,8 @@ KeymapTrieEngine::KeymapTrieEngine(CommandRegistry* registry,
   m_vtable.set_leader_key = &KeymapTrieEngine::cbSetLeaderKey;
   m_vtable.get_editor_mode = &KeymapTrieEngine::cbGetEditorMode;
   m_vtable.set_editor_mode = &KeymapTrieEngine::cbSetEditorMode;
+  m_vtable.get_vim_mode = &KeymapTrieEngine::cbGetVimMode;
+  m_vtable.set_vim_mode = &KeymapTrieEngine::cbSetVimMode;
 }
 
 QVector<KeyChord> KeymapTrieEngine::parseKeySequence(const QString& lhs,
@@ -624,6 +630,38 @@ GridLockStatus GRIDLOCK_CALL KeymapTrieEngine::cbSetEditorMode(
     const uint64_t activeBuf = ctx->bridge->bufferStore()->activeBufferId();
     const QString activeUri = ctx->bridge->bufferStore()->uriForBuffer(activeBuf);
     self->setEditorMode(mode, activeBuf, activeUri);
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL KeymapTrieEngine::cbGetVimMode(
+    void* hostCtx, bool* outEnabled) noexcept {
+  try {
+    KeymapTrieEngine* self = keymapFromHostCtx(hostCtx);
+    if (self == nullptr || outEnabled == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    *outEnabled = ConfigManager::instance().vimModeEnabled();
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL KeymapTrieEngine::cbSetVimMode(
+    void* hostCtx, bool enabled) noexcept {
+  try {
+    KeymapTrieEngine* self = keymapFromHostCtx(hostCtx);
+    if (self == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    auto apply = [self, enabled]() {
+      ConfigManager::instance().setVimModeEnabled(enabled);
+      emit self->vimModeChanged(enabled);
+    };
+    if (QThread::currentThread() == self->thread()) {
+      apply();
+    } else {
+      QMetaObject::invokeMethod(self, apply, Qt::QueuedConnection);
+    }
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

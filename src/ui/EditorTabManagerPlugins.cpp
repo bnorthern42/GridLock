@@ -26,6 +26,19 @@ bool EditorTabManager::isVirtualOrPlaygroundTab(const QWidget* w) {
            p.startsWith(QStringLiteral("gridlock://"));
 }
 
+void EditorTabManager::closeViewTab(SourceCodeView* view, bool forceDiscard) {
+    if (!view) return;
+    if (forceDiscard) view->setModified(false);
+    for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
+        if (!tabs) continue;
+        const int idx = tabs->indexOf(view);
+        if (idx >= 0) {
+            closePaneTabUnchecked(tabs, idx);
+            return;
+        }
+    }
+}
+
 bool EditorTabManager::hasModifiedDiskTabs() const {
     for (const QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
         if (!tabs) continue;

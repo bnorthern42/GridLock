@@ -1,7 +1,7 @@
 /**
  * @file VimInputHandler.hpp
  * @brief Stateful Vim modal input processor (`Normal`, `Insert`, `Visual`, `VisualLine`, `VisualBlock`),
- *        composable `[count1][operator][count2][motion | text-object]` grammar, registers, and AST text objects.
+ *        composable operators, registers, AST text objects, `.` dot-repeat, `q`/`@` macros, and `:` Ex trigger.
  */
 
 #pragma once
@@ -12,12 +12,14 @@
 #include "core/editor/VimTextObjectResolver.hpp"
 
 #include <QString>
+#include <Qt>
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 class QKeyEvent;
 
@@ -27,12 +29,15 @@ class EditorViewport;
 
 /**
  * @class VimInputHandler
- * @brief Handles Vim modal transitions, composable operators, registers, text objects, and counted motions.
+ * @brief Handles Vim modal transitions, composable operators, registers, text objects,
+ *        `.` dot-repeat, `q`/`@` macro recording/playback, Visual Block edits, and `:` Ex triggers.
  */
 class VimInputHandler {
  public:
   using SearchOpenCallback = std::function<void(bool forward)>;
   using SearchStepCallback = std::function<bool(bool forward)>;
+  using ExOpenCallback = std::function<void(const QString& initialPrefix)>;
+  using KeyReplayCallback = std::function<void(int key, Qt::KeyboardModifiers mods, const QString& text)>;
   using AstAncestorFn = core::editor::VimTextObjectResolver::AstAncestorFn;
 
   VimInputHandler() = default;
@@ -43,32 +48,28 @@ class VimInputHandler {
   [[nodiscard]] core::editor::VimMode mode() const noexcept { return m_mode; }
   void set_mode(core::editor::VimMode mode, core::editor::BufferEngine* engine, EditorViewport* viewport);
 
-  /** @brief Returns status bar mode indicator pill text (e.g. `"-- NORMAL --"`, `"-- INSERT --"`). */
+  /** @brief Returns status bar mode indicator pill text (including `" recording @a"` when active). */
   [[nodiscard]] QString mode_indicator_text() const;
 
-  /** @brief Returns pending register/count/operator/prefix key sequence for the status bar (e.g. `"2d3"`, `"\"a"`). */
+  /** @brief Returns pending register/count/operator/prefix key sequence for the status bar. */
   [[nodiscard]] QString pending_keys_text() const;
+
+  /** @brief Returns active macro register being recorded (`'\0'` when not recording). */
+  [[nodiscard]] char recording_macro_register() const noexcept { return m_recordingMacroReg; }
 
   /** @brief Returns the last executed `VimMotionSpan` (for testing and operator composition). */
   [[nodiscard]] core::editor::VimMotionSpan last_motion_span() const noexcept { return m_lastMotionSpan; }
 
-  /** @brief Installs optional `InlineFindBar` hooks for `/`, `?`, `n`, and `N`. */
   void set_search_callbacks(SearchOpenCallback on_open, SearchStepCallback on_step) {
     m_onSearchOpen = std::move(on_open);
     m_onSearchStep = std::move(on_step);
   }
-
-  /** @brief Installs `TreeSitterService::ancestorsAtByteOffset` provider for `if/af`, `ic/ac`, `il/al`. */
+  void set_ex_open_callback(ExOpenCallback on_ex_open) { m_onExOpen = std::move(on_ex_open); }
+  void set_key_replay_callback(KeyReplayCallback replay_fn) { m_keyReplayFn = std::move(replay_fn); }
   void set_ast_ancestor_provider(AstAncestorFn fn) { m_astAncestorFn = std::move(fn); }
 
-  /** @brief Sets the active search query (used when `/` or `?` commits or `*`/`#` executes). */
   void set_active_search_pattern(std::string pattern, bool forward, bool whole_word);
 
-  /**
-   * @brief Processes `event` when Vim mode is enabled.
-   * @param out_delegate_insert Set to true when `Insert` mode wants standard `EditorController` key handling.
-   * @return True if `VimInputHandler` consumed the key event; false if unhandled (e.g. `F5`/`F10`/`F11` or Insert typing).
-   */
   bool handle_key_press(QKeyEvent* event,
                         core::editor::BufferEngine* engine,
                         EditorViewport* viewport,
@@ -87,13 +88,29 @@ class VimInputHandler {
     ReplaceChar = 7,
     TextObjInner = 8,
     TextObjAround = 9,
+    MacroRecordReg = 10,
+    MacroPlayReg = 11,
   };
 
   [[nodiscard]] std::optional<size_t> explicit_count() const;
   [[nodiscard]] size_t effective_count() const;
   void clear_pending() noexcept;
+  void reset_dot_stroke() noexcept;
+  void commit_dot_stroke() noexcept;
+  void execute_dot_repeat(std::optional<size_t> override_count,
+                          core::editor::BufferEngine* engine,
+                          EditorViewport* viewport);
+  void execute_macro_playback(char reg_ch,
+                              size_t count,
+                              core::editor::BufferEngine* engine,
+                              EditorViewport* viewport);
   void close_insert_undo_group(core::editor::BufferEngine* engine) noexcept;
   void begin_change_insert_mode(core::editor::BufferEngine* engine, EditorViewport* viewport);
+  bool handle_pending_prefix(QKeyEvent* event,
+                             size_t cur_byte,
+                             core::editor::BufferEngine* engine,
+                             EditorViewport* viewport,
+                             bool read_only);
   void apply_motion(const core::editor::VimMotionSpan& span,
                     size_t origin_byte,
                     core::editor::BufferEngine* engine,
@@ -126,6 +143,22 @@ class VimInputHandler {
   core::editor::VimLastCharFind m_lastCharFind{};
   core::editor::VimMotionSpan m_lastMotionSpan{};
 
+  // Dot-repeat (`.`) recorder
+  std::vector<VimRecordedKey> m_strokeCoreKeys;
+  char m_strokeRegister = '\0';
+  size_t m_strokeEffectiveCount = 1;
+  bool m_strokeMutated = false;
+  std::vector<VimRecordedKey> m_lastDotCoreKeys;
+  char m_lastDotRegister = '\0';
+  size_t m_lastDotCount = 1;
+  bool m_replayingDot = false;
+
+  // Macro (`q` / `@`) recorder & playback
+  char m_recordingMacroReg = '\0';
+  char m_lastPlayedMacroReg = '\0';
+  std::vector<VimRecordedKey> m_macroBuffer;
+  uint32_t m_macroReplayDepth = 0;
+
   size_t m_visualAnchorByte = 0;
   size_t m_visualActiveByte = 0;
   size_t m_visualBlockAnchorLine = 0;
@@ -138,6 +171,8 @@ class VimInputHandler {
 
   SearchOpenCallback m_onSearchOpen;
   SearchStepCallback m_onSearchStep;
+  ExOpenCallback m_onExOpen;
+  KeyReplayCallback m_keyReplayFn;
   AstAncestorFn m_astAncestorFn;
 };
 

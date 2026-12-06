@@ -59,6 +59,7 @@ namespace gridlock::ui {
 
 class InlineFindBar;
 class LspCompletionPopup;
+class VimExCommandBar;
 
 /**
  * @class SourceCodeView
@@ -141,11 +142,15 @@ public:
     [[nodiscard]] const QVector<SourceOverlaySpan>& overlaySpans() const noexcept { return m_overlaySpans; }
     QMenu* createStandardContextMenu();
 
-    // --- Inline Search & Replace ---
+    // --- Inline Search & Replace & Vim Ex Command Bar ---
     void openFindBar();
     void openReplaceBar();
     void closeFindBar();
     InlineFindBar* findBar() const { return m_findBar; }
+    void openExCommandBar(const QString& initialText = QString());
+    void closeExCommandBar();
+    bool executeExCommand(const QString& rawCmd);
+    VimExCommandBar* exCommandBar() const noexcept { return m_exCommandBar; }
 
     // --- File, Mode & Execution State ---
     void setSourceCode(const QString& code, int activeLine = -1);
@@ -342,6 +347,7 @@ signals:
     void runToCursorRequested(const QString& filePath, int lineOneBased);
     void jumpToLineRequested(const QString& filePath, int lineOneBased);
     void vimStateChanged();
+    void closeViewRequested(bool forceDiscard);
 
 protected:
     QPointF contentOffset() const;
@@ -436,6 +442,7 @@ private:
 
     LspCompletionPopup* m_completionPopup = nullptr;
     InlineFindBar* m_findBar = nullptr;
+    VimExCommandBar* m_exCommandBar = nullptr;
     QVector<core::editor::AnchorId> m_diagnosticAnchors;
     QVector<core::utils::LspDiagnostic> m_diagnostics;
     QVector<core::utils::LspDiagnostic> m_lspDiagnostics;

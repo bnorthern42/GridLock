@@ -17,6 +17,7 @@
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "../../widgets/editor/VimExCommandBar.hpp"
 #include "../../widgets/explorer/InlineFindBar.hpp"
 
 namespace gridlock::ui {
@@ -87,7 +88,13 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
 
     m_findBar = new InlineFindBar(this, true);
     connect(m_findBar, &InlineFindBar::matchesUpdated, this, qOverload<>(&SourceCodeView::highlightCurrentLine));
+    m_exCommandBar = new VimExCommandBar(this);
+    connect(m_exCommandBar, &VimExCommandBar::commandSubmitted, this, [this](const QString& cmd) {
+        (void)executeExCommand(cmd);
+    });
     if (m_editorController) {
+        m_editorController->vim_handler().set_ex_open_callback(
+            [this](const QString& prefix) { openExCommandBar(prefix); });
         m_editorController->vim_handler().set_ast_ancestor_provider(
             [this](const core::editor::PieceTable& pt, size_t byteOff) {
                 return m_treeSitter ? m_treeSitter->ancestorsAtByteOffset(pt, byteOff)
@@ -446,6 +453,10 @@ void SourceCodeView::syncSubwidgetGeometry() {
     if (m_findBar && m_findBar->isVisible()) {
         m_findBar->updatePositionAndStyle();
         m_findBar->raise();
+    }
+    if (m_exCommandBar && m_exCommandBar->isVisible()) {
+        m_exCommandBar->updatePositionAndStyle();
+        m_exCommandBar->raise();
     }
 }
 

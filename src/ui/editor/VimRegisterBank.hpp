@@ -1,6 +1,6 @@
 /**
  * @file VimRegisterBank.hpp
- * @brief Session-wide Vim yank/delete register storage (`""`, `"0`, `"a`–`"z`, `"A`–`"Z`, `"+`, `"*`).
+ * @brief Session-wide Vim yank/delete register and macro storage (`""`, `"0`, `"a`–`"z`, `"A`–`"Z`, `"+`, `"*`).
  */
 
 #pragma once
@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace gridlock::ui::editor {
 
@@ -17,10 +18,17 @@ struct VimRegisterValue {
   bool linewise = false;
 };
 
+/** @brief Recorded keystroke event for Vim `.` dot-repeat and `q`/`@` macros. */
+struct VimRecordedKey {
+  int key = 0;
+  int modifiers = 0;
+  std::string text;
+};
+
 /**
  * @class VimRegisterBank
  * @brief Manages unnamed (`""`), yank (`"0`), named (`"a`–`"z` / `"A`–`"Z` append),
- *        black-hole (`"_`), and system clipboard (`"+` / `"*`) registers.
+ *        black-hole (`"_`), system clipboard (`"+` / `"*`), and `q`/`@` macro registers.
  */
 class VimRegisterBank {
  public:
@@ -28,22 +36,23 @@ class VimRegisterBank {
 
   void clear();
 
-  /**
-   * @brief Records yanked or deleted text according to Vim register rules.
-   * @param explicit_reg `'\0'` or `'"'` when no `"<reg>` prefix was typed; otherwise `'0'`, `'a'..'z'`, `'A'..'Z'`, `'+'`, `'*'`, `'_'`.
-   * @param text UTF-8 slice captured from the buffer.
-   * @param linewise True for linewise operations (`dd`, `yy`, `Y`, `cc`, `V`), false for characterwise.
-   * @param is_yank True for `y` / `yy` / `Y` (populates `"0` when unnamed), false for deletes/changes.
-   */
+  /** @brief Records yanked or deleted text according to Vim register rules. */
   void store(char explicit_reg, std::string_view text, bool linewise, bool is_yank);
 
   /** @brief Reads the value of `reg_name` (`'\0'` or `'"'` reads unnamed `""`). */
   [[nodiscard]] VimRegisterValue load(char reg_name = '\0') const;
 
+  /** @brief Stores (or appends for uppercase `'A'..'Z'`) recorded macro keystrokes into `reg_name`. */
+  void store_macro(char reg_name, const std::vector<VimRecordedKey>& keys);
+
+  /** @brief Retrieves recorded macro keystrokes for `reg_name`. */
+  [[nodiscard]] std::vector<VimRecordedKey> load_macro(char reg_name) const;
+
  private:
   VimRegisterValue m_unnamed{};
   VimRegisterValue m_yankZero{};
   std::unordered_map<char, VimRegisterValue> m_named;
+  std::unordered_map<char, std::vector<VimRecordedKey>> m_macros;
   bool m_lastClipboardLinewise = false;
   std::string m_lastClipboardShadow;
 };

@@ -264,6 +264,7 @@ void LuaVmRuntime::registerGlobalGlTable() {
   lua_newtable(m_L);
   const int glIdx = lua_gettop(m_L);
   registerLuaCoreBindings(m_L, this, glIdx);
+  registerLuaEditorBindings(m_L, this, glIdx);
   registerLuaDbgUiBindings(m_L, this, glIdx);
   lua_setglobal(m_L, "gl");
 }

@@ -63,6 +63,7 @@ All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorSt
 | `gl.keymap.del` | `(mode, lhs, [buffer_id])` | Removes a keymap binding. Returns boolean. |
 | `gl.autocmd.create` | `(event, fn_or_opts)` (`function(ev)` or `{ pattern = "*", group = "...", priority = 0, once = false, callback = function(ev) }`) | Subscribes to `event` and returns integer `handle` (or `nil`). |
 | `gl.autocmd.delete` | `(handle)` | Unsubscribes `handle`. Returns boolean. |
+| `gl.editor.vim_mode` | `([enabled])` (omit `enabled` to query; pass boolean `true` or `false` to update `editor.vim_mode` and synchronize open source editors) | Queries or toggles [Vim Modal Editing](Vim-Modal-Editing). Returns current boolean state. |
 
 Supported autocmd events: `"BufReadPost"`, `"BufWritePre"` *(vetoable: return `true` or set `ev.veto = true` to cancel)*, `"BufWritePost"`, `"CursorMoved"`, `"ModeChanged"`, `"BuildFinished"`, `"ThemeChanged"`, `"DebugLaunchPre"` *(vetoable: return `true` or set `ev.veto = true`)*, `"DebugSessionStart"`, `"RankStopped"`, `"BreakpointHit"`, `"FinalizeDetected"`.
 

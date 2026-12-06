@@ -85,6 +85,7 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 - `register_command(host_ctx, desc)` / `unregister_command(host_ctx, command_id_utf8)` / `invoke_command(host_ctx, command_id_utf8, args_utf8)`
 - `set_keymap(host_ctx, desc)` / `del_keymap(host_ctx, mode, buffer_id, lhs_utf8)` / `set_leader_key(host_ctx, leader_utf8)`
 - `get_editor_mode(host_ctx, out_mode)` / `set_editor_mode(host_ctx, mode)` (`GRIDLOCK_KEYMAP_MODE_GLOBAL=0`, `NORMAL=1`, `INSERT=2`, `VISUAL=3`, `DEBUG=4`).
+- `get_vim_mode(host_ctx, out_enabled)` / `set_vim_mode(host_ctx, enabled)` - Queries or updates `editor.vim_mode` (`gl.editor.vim_mode`) on the GUI thread.
 
 ### `host->autocmd` (`include/gridlock/plugin_autocmd_api.h`)
 - `subscribe(host_ctx, desc, out_handle)` / `unsubscribe(host_ctx, handle)` / `clear_group(host_ctx, group_utf8)`

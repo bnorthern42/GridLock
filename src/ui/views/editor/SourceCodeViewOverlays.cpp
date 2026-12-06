@@ -454,6 +454,8 @@ void SourceCodeView::setPluginHostBridge(gridlock::core::plugins::PluginHostBrid
             connect(m_pluginBridge, &QObject::destroyed, this, [this]() { m_pluginBridge = nullptr; });
         connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::editorModeChanged,
                 this, &SourceCodeView::onPluginEditorModeChanged, Qt::UniqueConnection);
+        connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::vimModeChanged,
+                this, &SourceCodeView::setVimModeEnabled, Qt::UniqueConnection);
         bindEngineToPluginStore();
     }
 }

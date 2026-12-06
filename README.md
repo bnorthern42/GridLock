@@ -194,6 +194,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ### Customization & Reference
 * [Configuration and Customization](docs/Configuration-and-Customization.md)
+* [Vim Modal Editing](docs/Vim-Modal-Editing.md)
 * [Keyboard Shortcuts and Quick Reference](docs/Keyboard-Shortcuts-and-Reference.md)
 * [GDB Reference & Cheat Sheet](docs/GDB-Reference.md)
 * [Screenshot Gallery](docs/Gallery.md)
@@ -232,7 +233,7 @@ meson setup builddir
 ninja -C builddir
 ./builddir/gridlock
 
-# Run all 64 headless test suites:
+# Run all 65 headless test suites:
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 
 # Optional user-initiated ASan/UBSan + TSan multi-rank stress-soak harness (local dev only):

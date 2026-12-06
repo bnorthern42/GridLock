@@ -76,7 +76,13 @@ void extend_primary_selection(core::editor::BufferEngine* eng, size_t byte_pos) 
 
 }  // namespace
 
-EditorController::EditorController(EditorViewport* viewport, QObject* parent) : QObject(parent) { set_viewport(viewport); }
+EditorController::EditorController(EditorViewport* viewport, QObject* parent) : QObject(parent) {
+  m_vimHandler.set_key_replay_callback([this](int key, Qt::KeyboardModifiers mods, const QString& text) {
+    QKeyEvent synth(QEvent::KeyPress, key, mods, text);
+    (void)handle_key_press(&synth);
+  });
+  set_viewport(viewport);
+}
 
 void EditorController::set_viewport(EditorViewport* viewport) {
   if (m_viewport != nullptr) {
