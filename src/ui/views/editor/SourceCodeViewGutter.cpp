@@ -23,12 +23,60 @@
 #include <QScrollBar>
 #include <QTemporaryFile>
 
+#include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 
 namespace gridlock::ui {
 
 namespace {
+void syncGutterBpToRegistry(const QString& filePath, int lineOneBased,
+                            const SourceCodeView::BreakpointVisualInfo& info) {
+    if (filePath.trimmed().isEmpty() || lineOneBased <= 0) return;
+    const QString absFile = QFileInfo(filePath).absoluteFilePath();
+    auto& reg = core::execution::EventPointRegistry::instance();
+    const bool isLog = !info.logMessage.trimmed().isEmpty();
+    core::execution::EventPointSpec spec;
+    spec.type = isLog ? core::execution::EventPointType::Tracepoint
+                      : core::execution::EventPointType::SourceBreakpoint;
+    spec.file = absFile;
+    spec.line = lineOneBased;
+    spec.enabled = info.enabled;
+    spec.condition = info.condition.trimmed();
+    spec.scope = core::execution::TriggerScope::fromLegacyRankFilter(info.rankFilter);
+    if (info.temporary) spec.hitPolicy = core::execution::HitPolicy::once();
+    else if (info.ignoreCount > 0) spec.hitPolicy = core::execution::HitPolicy::afterNth(static_cast<uint32_t>(info.ignoreCount));
+    if (isLog) spec.actions.append(core::execution::EventAction::logMessage(info.logMessage.trimmed()));
+    if (!info.commands.isEmpty()) spec.actions.append(core::execution::EventAction::runDebuggerCommands(info.commands));
+    if (!isLog) spec.actions.append(core::execution::EventAction::suspend());
+    spec.target = spec.effectiveTargetLabel();
+    for (const auto& ep : reg.allEventPoints()) {
+        if ((ep.type == core::execution::EventPointType::SourceBreakpoint ||
+             ep.type == core::execution::EventPointType::Tracepoint) &&
+            ep.file == absFile && ep.line == lineOneBased) {
+            spec.id = ep.id;
+            spec.displayCode = ep.displayCode;
+            spec.hitCount = ep.hitCount;
+            (void)reg.updateEventPoint(spec);
+            return;
+        }
+    }
+    (void)reg.addEventPoint(std::move(spec));
+}
+
+void removeGutterBpFromRegistry(const QString& filePath, int lineOneBased) {
+    if (filePath.trimmed().isEmpty() || lineOneBased <= 0) return;
+    const QString absFile = QFileInfo(filePath).absoluteFilePath();
+    auto& reg = core::execution::EventPointRegistry::instance();
+    for (const auto& ep : reg.allEventPoints()) {
+        if ((ep.type == core::execution::EventPointType::SourceBreakpoint ||
+             ep.type == core::execution::EventPointType::Tracepoint) &&
+            ep.file == absFile && ep.line == lineOneBased) {
+            (void)reg.removeEventPoint(ep.id);
+        }
+    }
+}
+
 bool isGutterDarkTheme() {
     return (qApp && qApp->property("gridlock_dark_mode").isValid())
                ? qApp->property("gridlock_dark_mode").toBool()
@@ -137,6 +185,7 @@ const SourceCodeView::AnchoredBreakpoint* SourceCodeView::findBreakpointConst(in
 
 void SourceCodeView::upsertAnchoredBreakpoint(int lineOneBased, const BreakpointVisualInfo& info, const QString& suspendScope) {
     if (lineOneBased <= 0) return;
+    syncGutterBpToRegistry(m_currentFilePath, lineOneBased, info);
     if (AnchoredBreakpoint* existing = findBreakpointMutable(lineOneBased)) {
         existing->requestedLineOneBased = lineOneBased;
         existing->info = info;
@@ -167,6 +216,7 @@ bool SourceCodeView::eraseAnchoredBreakpoint(int lineOneBased) {
             ++it;
         }
     }
+    if (erased) removeGutterBpFromRegistry(m_currentFilePath, lineOneBased);
     return erased;
 }
 
@@ -316,6 +366,7 @@ void SourceCodeView::setBreakpointEnabled(int lineOneBased, bool enabled) {
     AnchoredBreakpoint* bp = findBreakpointMutable(lineOneBased);
     if (!bp) return;
     bp->info.enabled = enabled;
+    syncGutterBpToRegistry(m_currentFilePath, lineOneBased, bp->info);
     highlightCurrentLine();
     if (m_lineNumberArea) {
         if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased));
@@ -345,6 +396,7 @@ void SourceCodeView::setBreakpointCommands(int lineOneBased, const QStringList& 
     QStringList cleaned;
     for (const QString& ln : commands) if (const QString t = ln.trimmed(); !t.isEmpty()) cleaned.append(t);
     bp->info.commands = cleaned;
+    syncGutterBpToRegistry(m_currentFilePath, lineOneBased, bp->info);
     if (m_lineNumberArea) {
         if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased));
         m_lineNumberArea->update();

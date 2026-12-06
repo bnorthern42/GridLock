@@ -8,6 +8,7 @@
 
 #include "../../hpc/gdb/GdbMiParser.hpp"
 #include "../../hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../execution_control/EventPointRegistry.hpp"
 #include "../../managers/BreakpointManager.hpp"
 #include "../PluginHostBridge.hpp"
 #include "../core_api/CoreApiSubSystem.hpp"
@@ -461,6 +462,29 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSetBreakpoint(
       if (!selfGuard || !bridgeGuard) return;
       auto* coord = bridgeGuard->coordinator();
       if (line > 0) {
+        auto& reg = execution::EventPointRegistry::instance();
+        execution::EventPointFilter f;
+        f.type = execution::EventPointType::SourceBreakpoint;
+        bool updatedExisting = false;
+        for (const auto& ep : reg.query(f)) {
+          if (ep.file == target && ep.line == line) {
+            auto updated = ep;
+            updated.condition = cond;
+            updated.enabled = true;
+            (void)reg.updateEventPoint(updated);
+            updatedExisting = true;
+            break;
+          }
+        }
+        if (!updatedExisting) {
+          execution::EventPointSpec spec;
+          spec.type = execution::EventPointType::SourceBreakpoint;
+          spec.file = target;
+          spec.line = line;
+          spec.condition = cond;
+          spec.actions = {execution::EventAction::suspend()};
+          (void)reg.addEventPoint(std::move(spec));
+        }
         if (coord != nullptr) coord->setBreakpoint(target, line, cond, -1);
       } else {
         gridlock::core::BreakpointManager::instance().addSymbolicBreakpoint(target, -1, cond, true);
@@ -496,8 +520,16 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRemoveBreakpoint(void*
       if (!rec.symbol.isEmpty()) {
         gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(rec.symbol);
         if (coord != nullptr) coord->removeSymbolicBreakpoint(rec.symbol);
-      } else if (coord != nullptr && !rec.file.isEmpty() && rec.line > 0) {
-        coord->broadcastBreakpoint(rec.file, rec.line, false);
+      } else if (!rec.file.isEmpty() && rec.line > 0) {
+        auto& reg = execution::EventPointRegistry::instance();
+        execution::EventPointFilter f;
+        f.type = execution::EventPointType::SourceBreakpoint;
+        for (const auto& ep : reg.query(f)) {
+          if (ep.file == rec.file && ep.line == rec.line) {
+            (void)reg.removeEventPoint(ep.id);
+          }
+        }
+        if (coord != nullptr) coord->broadcastBreakpoint(rec.file, rec.line, false);
       }
     };
     if (QThread::currentThread() == self->thread()) removeFn();

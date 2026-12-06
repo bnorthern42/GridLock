@@ -1,0 +1,393 @@
+/**
+ * @file test_execution_control_core.cpp
+ * @brief Unit tests for `EventPointRegistry`, `TriggerEvaluator`, `ActionPipeline`,
+ *        `HitHistoryStore`, `BackendCapabilities`, and `BreakpointManager` delegation.
+ */
+
+#include <QObject>
+#include <QStringList>
+#include <QtTest/QtTest>
+
+#include "core/execution_control/ActionPipeline.hpp"
+#include "core/execution_control/BackendCapabilities.hpp"
+#include "core/execution_control/EventPointRegistry.hpp"
+#include "core/execution_control/TriggerEvaluator.hpp"
+#include "core/managers/BreakpointManager.hpp"
+
+namespace {
+
+using namespace gridlock::core::execution;
+
+EventPointSpec makeSampleSpec(EventPointType type, const QString& target, const QString& group = {}) {
+  EventPointSpec s;
+  s.type = type;
+  s.target = target;
+  s.groupName = group;
+  s.actions = {EventAction::suspend()};
+  switch (type) {
+    case EventPointType::SourceBreakpoint:
+      s.file = QStringLiteral("solver.cpp");
+      s.line = 248;
+      break;
+    case EventPointType::SymbolicBreakpoint:
+      s.symbol = target;
+      s.pending = true;
+      break;
+    case EventPointType::Watchpoint:
+      s.watchExpression = target;
+      s.watchAccess = IBackendCoordinator::WatchpointAccessMode::ReadWrite;
+      break;
+    case EventPointType::Catchpoint:
+      s.catchKind = CatchpointEventKind::Syscall;
+      s.catchFilter = target;
+      break;
+    case EventPointType::Tracepoint:
+      s.file = QStringLiteral("halo.cpp");
+      s.line = 42;
+      s.actions = {EventAction::logMessage(QStringLiteral("iter={iter} residual={res}"))};
+      break;
+    case EventPointType::MpiEvent:
+      s.mpiKind = MpiEventKind::CollectiveMismatch;
+      s.mpiSymbolFilter = target;
+      break;
+  }
+  return s;
+}
+
+}  // namespace
+
+class TestExecutionControlCore : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testRegistryCrudFilteringDependencyChainingAndPresets() {
+    EventPointRegistry reg;
+
+    // Insert all 6 event point types across different scopes, groups, and enabled states.
+    auto bpSrc = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("solver.cpp:248"), QStringLiteral("convergence"));
+    bpSrc.scope = TriggerScope::rankRange(0, 7);
+    bpSrc.condition = QStringLiteral("iter > 100");
+    bpSrc.hitPolicy = HitPolicy::everyNth(10);
+    const uint64_t idSrc = reg.addEventPoint(bpSrc);
+    QVERIFY(idSrc > 0);
+
+    auto bpSym = makeSampleSpec(EventPointType::SymbolicBreakpoint, QStringLiteral("MPI_Allreduce"), QStringLiteral("mpi"));
+    const uint64_t idSym = reg.addEventPoint(bpSym);
+
+    auto wp = makeSampleSpec(EventPointType::Watchpoint, QStringLiteral("residual_norm"), QStringLiteral("convergence"));
+    wp.scope = TriggerScope::rankList({0, 4});
+    wp.enabled = false;
+    wp.dependsOnId = idSrc;  // Downstream watchpoint chained to `idSrc`!
+    const uint64_t idWp = reg.addEventPoint(wp);
+
+    auto cp = makeSampleSpec(EventPointType::Catchpoint, QStringLiteral("futex"), QStringLiteral("kernel"));
+    const uint64_t idCp = reg.addEventPoint(cp);
+
+    auto tp = makeSampleSpec(EventPointType::Tracepoint, QStringLiteral("halo.cpp:42"), QStringLiteral("halo"));
+    const uint64_t idTp = reg.addEventPoint(tp);
+
+    auto mpiEv = makeSampleSpec(EventPointType::MpiEvent, QStringLiteral("MPI_Barrier"), QStringLiteral("mpi"));
+    const uint64_t idMpi = reg.addEventPoint(mpiEv);
+
+    QCOMPARE(reg.size(), size_t(6));
+    QVERIFY(reg.eventPoint(idSrc).has_value());
+    QVERIFY(reg.eventPoint(idSrc)->displayCode.startsWith(QStringLiteral("BP-")));
+    QVERIFY(reg.eventPoint(idWp)->displayCode.startsWith(QStringLiteral("WP-")));
+    QVERIFY(!tp.hasSuspendAction());
+
+    // Filtering by type, target substring, rank scope, enabled state, group, and dependency.
+    EventPointFilter byType;
+    byType.type = EventPointType::Watchpoint;
+    QCOMPARE(reg.query(byType).size(), 1);
+    QCOMPARE(reg.query(byType).front().id, idWp);
+
+    EventPointFilter byTarget;
+    byTarget.targetSubstring = QStringLiteral("MPI_");
+    QCOMPARE(reg.query(byTarget).size(), 2);
+
+    EventPointFilter byRank5;
+    byRank5.matchingRank = 5;
+    byRank5.enabledOnly = true;
+    const auto rank5Active = reg.query(byRank5);
+    // Rank 5 matches: idSrc (0-7), idSym (All), idCp (All), idTp (All), idMpi (All); idWp is disabled & {0,4}.
+    QCOMPARE(rank5Active.size(), 5);
+
+    EventPointFilter depOnly;
+    depOnly.dependentOnly = true;
+    QCOMPARE(reg.query(depOnly).size(), 1);
+    QCOMPARE(reg.query(depOnly).front().id, idWp);
+
+    // Hit-count increments & `depends_on_id` activation chaining!
+    QCOMPARE(reg.incrementHitCount(idSrc), uint64_t(1));
+    QCOMPARE(reg.incrementHitCount(idSrc), uint64_t(2));
+    QCOMPARE(reg.eventPoint(idSrc)->hitCount, uint64_t(2));
+
+    QVERIFY(!reg.eventPoint(idWp)->enabled);
+    const QVector<uint64_t> activated = reg.activateDependentsOf(idSrc);
+    QCOMPARE(activated, QVector<uint64_t>{idWp});
+    QVERIFY(reg.eventPoint(idWp)->enabled);
+
+    // Update & delete
+    auto updatedCp = *reg.eventPoint(idCp);
+    updatedCp.catchKind = CatchpointEventKind::Fork;
+    updatedCp.catchFilter.clear();
+    updatedCp.target = QStringLiteral("fork");
+    QVERIFY(reg.updateEventPoint(updatedCp));
+    QCOMPARE(reg.eventPoint(idCp)->catchKind, CatchpointEventKind::Fork);
+
+    // TOML & JSON preset round-trip across all 6 event point types!
+    const QString tomlPreset = reg.exportToToml(QStringLiteral("SolverPreset"));
+    QVERIFY(!tomlPreset.isEmpty());
+    EventPointRegistry fromToml;
+    QString err;
+    QVERIFY2(fromToml.importFromToml(tomlPreset, true, &err), qPrintable(err));
+    QCOMPARE(fromToml.size(), size_t(6));
+    QCOMPARE(fromToml.eventPoint(idWp)->dependsOnId, idSrc);
+    QCOMPARE(fromToml.eventPoint(idWp)->watchAccess, IBackendCoordinator::WatchpointAccessMode::ReadWrite);
+    QCOMPARE(fromToml.eventPoint(idSrc)->hitPolicy.kind, HitPolicyKind::EveryNthHit);
+    QCOMPARE(fromToml.eventPoint(idSrc)->hitPolicy.threshold, uint32_t(10));
+
+    const QByteArray jsonPreset = reg.exportToJson(QStringLiteral("SolverJsonPreset"));
+    QVERIFY(!jsonPreset.isEmpty());
+    EventPointRegistry fromJson;
+    QVERIFY2(fromJson.importFromJson(jsonPreset, true, &err), qPrintable(err));
+    QCOMPARE(fromJson.size(), size_t(6));
+    QCOMPARE(fromJson.eventPoint(idMpi)->mpiKind, MpiEventKind::CollectiveMismatch);
+    QCOMPARE(fromJson.eventPoint(idTp)->actions.size(), 1);
+    QCOMPARE(fromJson.eventPoint(idTp)->actions.front().kind, EventActionKind::LogMessage);
+
+    QVERIFY(reg.removeEventPoint(idSym));
+    QVERIFY(reg.removeEventPoint(idMpi));
+    QCOMPARE(reg.size(), size_t(4));
+  }
+
+  void testTriggerEvaluatorScopesHitPoliciesAndConditions() {
+    // 1. Rank scopes: AllRanks, RankRange `0-7`, RankList `{1, 3, 9}`, CurrentThread `(2, 4)`
+    QVERIFY(TriggerEvaluator::matchesScope(TriggerScope::allRanks(), 42, 1));
+
+    const auto range07 = TriggerScope::parseSpec(QStringLiteral("0-7"));
+    QCOMPARE(range07.kind, TriggerScopeKind::RankRange);
+    QVERIFY(TriggerEvaluator::matchesScope(range07, 0));
+    QVERIFY(TriggerEvaluator::matchesScope(range07, 7));
+    QVERIFY(!TriggerEvaluator::matchesScope(range07, 8));
+
+    const auto listSpec = TriggerScope::parseSpec(QStringLiteral("1, 3, 9"));
+    QCOMPARE(listSpec.kind, TriggerScopeKind::RankList);
+    QVERIFY(TriggerEvaluator::matchesScope(listSpec, 3));
+    QVERIFY(!TriggerEvaluator::matchesScope(listSpec, 2));
+
+    const auto threadSpec = TriggerScope::currentThread(2, 4);
+    QVERIFY(TriggerEvaluator::matchesScope(threadSpec, 2, 4));
+    QVERIFY(!TriggerEvaluator::matchesScope(threadSpec, 2, 1));
+    QVERIFY(!TriggerEvaluator::matchesScope(threadSpec, 0, 4));
+
+    // 2. Hit policies: Always, EveryNthHit(3), AfterNthHit(2), Once
+    QVERIFY(TriggerEvaluator::matchesHitPolicy(HitPolicy::always(), 1));
+    QVERIFY(!TriggerEvaluator::matchesHitPolicy(HitPolicy::everyNth(3), 1));
+    QVERIFY(!TriggerEvaluator::matchesHitPolicy(HitPolicy::everyNth(3), 2));
+    QVERIFY(TriggerEvaluator::matchesHitPolicy(HitPolicy::everyNth(3), 3));
+    QVERIFY(TriggerEvaluator::matchesHitPolicy(HitPolicy::everyNth(3), 6));
+
+    QVERIFY(!TriggerEvaluator::matchesHitPolicy(HitPolicy::afterNth(2), 1));
+    QVERIFY(!TriggerEvaluator::matchesHitPolicy(HitPolicy::afterNth(2), 2));
+    QVERIFY(TriggerEvaluator::matchesHitPolicy(HitPolicy::afterNth(2), 3));
+
+    bool disableOnce = false;
+    QVERIFY(TriggerEvaluator::matchesHitPolicy(HitPolicy::once(), 1, &disableOnce));
+    QVERIFY(disableOnce);
+    QVERIFY(!TriggerEvaluator::matchesHitPolicy(HitPolicy::once(), 2, &disableOnce));
+
+    // 3. Full TriggerEvaluator::evaluate with condition callback
+    EventPointSpec spec = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("main.cpp:18"));
+    spec.scope = TriggerScope::rankRange(0, 3);
+    spec.condition = QStringLiteral("step > 5");
+    spec.hitPolicy = HitPolicy::everyNth(2);
+
+    TriggerContext failCondCtx{1, 1, [](const QString&, int) { return false; }};
+    const auto d0 = TriggerEvaluator::evaluate(spec, failCondCtx);
+    QVERIFY(d0.scopeMatched);
+    QVERIFY(!d0.conditionMatched);
+    QVERIFY(!d0.countIncremented);
+    QVERIFY(!d0.shouldFire);
+
+    TriggerContext passCondCtx{1, 1, [](const QString&, int) { return true; }};
+    const auto d1 = TriggerEvaluator::evaluate(spec, passCondCtx);
+    QVERIFY(d1.countIncremented);
+    QCOMPARE(d1.newHitCount, uint64_t(1));
+    QVERIFY(!d1.shouldFire);  // Hit 1 of EveryNth(2)
+
+    spec.hitCount = d1.newHitCount;
+    const auto d2 = TriggerEvaluator::evaluate(spec, passCondCtx);
+    QCOMPARE(d2.newHitCount, uint64_t(2));
+    QVERIFY(d2.shouldFire);  // Hit 2 of EveryNth(2) fires!
+  }
+
+  void testActionPipelineOrderedExecutionAndNonStoppingTracepoints() {
+    EventPointRegistry reg;
+    ActionPipeline pipeline(&reg);
+
+    QStringList executionOrder;
+    QString lastLogged;
+    QStringList lastDebuggerCmds;
+    QString lastNotification;
+
+    ActionExecutionHooks hooks;
+    hooks.evaluateExpression = [](int rank, const QString& expr) {
+      if (expr == QStringLiteral("rank")) return QString::number(rank);
+      if (expr == QStringLiteral("norm")) return QStringLiteral("1.25e-4");
+      return QStringLiteral("?");
+    };
+    hooks.logMessage = [&](int, const QString&, const QString& msg) {
+      executionOrder.append(QStringLiteral("LogMessage"));
+      lastLogged = msg;
+    };
+    hooks.captureStack = [&](int, int) {
+      executionOrder.append(QStringLiteral("CaptureStack"));
+      return QStringList{QStringLiteral("#0 solve() at solver.cpp:248"), QStringLiteral("#1 main() at main.cpp:18")};
+    };
+    hooks.createCheckpoint = [&](int, const QString&) {
+      executionOrder.append(QStringLiteral("CreateCheckpoint"));
+      return true;
+    };
+    hooks.captureMemory = [&](int, const QString&, uint64_t bytes) {
+      executionOrder.append(QStringLiteral("CaptureMemory"));
+      return QByteArray(static_cast<qsizetype>(bytes), '\x42');
+    };
+    hooks.executeLua = [&](int, const QString&) {
+      executionOrder.append(QStringLiteral("ExecuteLua"));
+      return true;
+    };
+    hooks.runDebuggerCommands = [&](int, const QStringList& cmds) {
+      executionOrder.append(QStringLiteral("RunDebuggerCommands"));
+      lastDebuggerCmds = cmds;
+    };
+    hooks.notifyUser = [&](const QString& msg) {
+      executionOrder.append(QStringLiteral("NotifyUser"));
+      lastNotification = msg;
+    };
+    pipeline.setHooks(hooks);
+
+    // Downstream event point (initially disabled) + secondary event point to disable.
+    auto downstream = makeSampleSpec(EventPointType::Watchpoint, QStringLiteral("divergence_flag"));
+    downstream.enabled = false;
+    const uint64_t idDownstream = reg.addEventPoint(downstream);
+
+    auto toDisable = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("init.cpp:10"));
+    toDisable.enabled = true;
+    const uint64_t idToDisable = reg.addEventPoint(toDisable);
+
+    // 1. Non-stopping multi-action tracepoint (NO `Suspend` action!):
+    EventPointSpec nonStopTp = makeSampleSpec(EventPointType::Tracepoint, QStringLiteral("solver.cpp:248"));
+    nonStopTp.actions = {
+        EventAction::logMessage(QStringLiteral("r={rank} norm={norm}")),
+        EventAction::captureStack(),
+        EventAction::captureMemory(QStringLiteral("u_vec"), 64),
+        EventAction::executeLua(QStringLiteral("gl.api.log('hit')")),
+        EventAction::runDebuggerCommands({QStringLiteral("info locals")}),
+        EventAction::enableEventPoint(idDownstream),
+        EventAction::disableEventPoint(idToDisable),
+        EventAction::notifyUser(QStringLiteral("Residual threshold reached")),
+    };
+    const uint64_t idTp = reg.addEventPoint(nonStopTp);
+
+    SessionRuntimeContext gdbLiveCtx;
+    gdbLiveCtx.backend = DebuggerBackendKind::GdbMi3;
+    gdbLiveCtx.hasAttachedRankPid = true;
+    gdbLiveCtx.hasLuaHost = true;
+
+    const auto res1 = pipeline.processHit(idTp, TriggerContext{3, 1, {}}, gdbLiveCtx);
+    QVERIFY(res1.fired);
+    QVERIFY2(!res1.shouldSuspend, "Omitting Suspend must keep execution non-stopping!");
+    QCOMPARE(lastLogged, QStringLiteral("r=3 norm=1.25e-4"));
+    QCOMPARE(lastDebuggerCmds, QStringList{QStringLiteral("info locals")});
+    QCOMPARE(lastNotification, QStringLiteral("Residual threshold reached"));
+    QCOMPARE(executionOrder,
+             (QStringList{QStringLiteral("LogMessage"), QStringLiteral("CaptureStack"),
+                          QStringLiteral("CaptureMemory"), QStringLiteral("ExecuteLua"),
+                          QStringLiteral("RunDebuggerCommands"), QStringLiteral("NotifyUser")}));
+    QVERIFY(reg.eventPoint(idDownstream)->enabled);
+    QVERIFY(!reg.eventPoint(idToDisable)->enabled);
+    QCOMPARE(pipeline.history().records().size(), 1);
+    QCOMPARE(pipeline.history().records().front().capturedFrames.size(), 2);
+    QCOMPARE(pipeline.history().records().front().capturedMemory.size(), 64);
+
+    // 2. Stopping breakpoint with `CreateCheckpoint` + `Suspend(CommunicatorRanks)`:
+    executionOrder.clear();
+    EventPointSpec stopBp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("main.cpp:88"));
+    stopBp.actions = {
+        EventAction::createCheckpoint(QStringLiteral("pre-allreduce")),
+        EventAction::suspend(SuspendScope::CommunicatorRanks),
+    };
+    const uint64_t idStop = reg.addEventPoint(stopBp);
+    const auto res2 = pipeline.processHit(idStop, TriggerContext{0, 1, {}}, gdbLiveCtx);
+    QVERIFY(res2.fired);
+    QVERIFY(res2.shouldSuspend);
+    QCOMPARE(res2.suspendScope, SuspendScope::CommunicatorRanks);
+    QCOMPARE(executionOrder, QStringList{QStringLiteral("CreateCheckpoint")});
+  }
+
+  void testBackendCapabilitiesAndBreakpointManagerBridge() {
+    // 1. GDB/MI3 with attached PID supports CoW checkpoints, syscall/fork/exec catchpoints.
+    SessionRuntimeContext gdbAttached{DebuggerBackendKind::GdbMi3, true, false, true, 8};
+    const auto gdbCaps = BackendCapabilities::query(DebuggerBackendKind::GdbMi3, gdbAttached);
+    QVERIFY(gdbCaps.cowProcessCheckpoints);
+    QVERIFY(gdbCaps.syscallCatchpoints);
+    QVERIFY(gdbCaps.forkExecCatchpoints);
+
+    // 2. GDB/MI3 WITHOUT attached rank PID (or remote target) & LLDB reject `CreateCheckpoint` cleanly!
+    SessionRuntimeContext gdbDetached{DebuggerBackendKind::GdbMi3, false, false, true, 0};
+    const auto detachedCheck = BackendCapabilities::validateAction(
+        EventAction::createCheckpoint(QStringLiteral("snap")), gdbDetached);
+    QVERIFY(!detachedCheck.supported);
+    QVERIFY(!detachedCheck.reason.isEmpty());
+
+    SessionRuntimeContext lldbAttached{DebuggerBackendKind::LldbDap, true, false, true, 4};
+    const auto lldbCaps = BackendCapabilities::query(DebuggerBackendKind::LldbDap, lldbAttached);
+    QVERIFY(!lldbCaps.cowProcessCheckpoints);
+    QVERIFY(!lldbCaps.syscallCatchpoints);
+
+    EventPointSpec cpSyscall = makeSampleSpec(EventPointType::Catchpoint, QStringLiteral("openat"));
+    cpSyscall.catchKind = CatchpointEventKind::Syscall;
+    cpSyscall.actions = {EventAction::createCheckpoint(), EventAction::suspend()};
+    const auto lldbValidation = BackendCapabilities::validateEventPoint(cpSyscall, lldbAttached);
+    QVERIFY(!lldbValidation.supported);
+    QVERIFY(!lldbValidation.unsupportedActions.isEmpty());
+
+    // ActionPipeline skips unsupported `CreateCheckpoint` without crashing while still honoring `Suspend`!
+    EventPointRegistry reg;
+    ActionPipeline pipeline(&reg);
+    EventPointSpec bpWithCkpt = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("main.cpp:25"));
+    bpWithCkpt.actions = {EventAction::createCheckpoint(), EventAction::suspend()};
+    const uint64_t idBp = reg.addEventPoint(bpWithCkpt);
+    const auto res = pipeline.processHit(idBp, TriggerContext{0, 1, {}}, gdbDetached);
+    QVERIFY(res.fired);
+    QVERIFY(res.shouldSuspend);
+    QCOMPARE(res.skippedUnsupportedActions, QVector<EventActionKind>{EventActionKind::CreateCheckpoint});
+    QVERIFY(!res.historyRecord.warnings.isEmpty());
+
+    // 3. Verify `BreakpointManager` seamlessly delegates into `EventPointRegistry::instance()`!
+    EventPointRegistry::instance().clear();
+    auto& bpMgr = gridlock::core::BreakpointManager::instance();
+    bpMgr.clearSymbolicBreakpoints();
+    bpMgr.clearLogpoints();
+
+    QVERIFY(bpMgr.addSymbolicBreakpoint(QStringLiteral("MPI_Send"), 0, QStringLiteral("count > 1024"), true));
+    QVERIFY(bpMgr.addLogpoint(QStringLiteral("stencil.cpp"), 77, QStringLiteral("dt={dt}"), -1, {}, true));
+
+    EventPointFilter symFilter;
+    symFilter.type = EventPointType::SymbolicBreakpoint;
+    symFilter.targetSubstring = QStringLiteral("MPI_Send");
+    QCOMPARE(EventPointRegistry::instance().query(symFilter).size(), 1);
+
+    EventPointFilter tpFilter;
+    tpFilter.type = EventPointType::Tracepoint;
+    QCOMPARE(EventPointRegistry::instance().query(tpFilter).size(), 1);
+
+    QVERIFY(bpMgr.removeSymbolicBreakpoint(QStringLiteral("MPI_Send")));
+    QCOMPARE(EventPointRegistry::instance().query(symFilter).size(), 0);
+    bpMgr.clearLogpoints();
+  }
+};
+
+QTEST_MAIN(TestExecutionControlCore)
+#include "test_execution_control_core.moc"

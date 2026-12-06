@@ -5,6 +5,7 @@
 
 #include "BreakpointManager.hpp"
 
+#include "../execution_control/EventPointRegistry.hpp"
 #include "../hpc/IBackendCoordinator.hpp"
 
 #include <QDateTime>
@@ -14,6 +15,78 @@
 namespace gridlock::core {
 
 namespace {
+
+void syncSymbolicToEventRegistry(const QString& sym, int rankFilter, const QString& cond,
+                                 bool pending, bool enabled) {
+  auto& reg = execution::EventPointRegistry::instance();
+  execution::EventPointFilter f;
+  f.type = execution::EventPointType::SymbolicBreakpoint;
+  for (const auto& existing : reg.query(f)) {
+    if (existing.symbol == sym) {
+      auto updated = existing;
+      updated.scope = execution::TriggerScope::fromLegacyRankFilter(rankFilter);
+      updated.condition = cond;
+      updated.pending = pending;
+      updated.enabled = enabled;
+      (void)reg.updateEventPoint(updated);
+      return;
+    }
+  }
+  execution::EventPointSpec spec;
+  spec.type = execution::EventPointType::SymbolicBreakpoint;
+  spec.target = sym;
+  spec.symbol = sym;
+  spec.pending = pending;
+  spec.enabled = enabled;
+  spec.condition = cond;
+  spec.scope = execution::TriggerScope::fromLegacyRankFilter(rankFilter);
+  spec.actions = {execution::EventAction::suspend()};
+  (void)reg.addEventPoint(std::move(spec));
+}
+
+void removeSymbolicFromEventRegistry(const QString& sym) {
+  auto& reg = execution::EventPointRegistry::instance();
+  execution::EventPointFilter f;
+  f.type = execution::EventPointType::SymbolicBreakpoint;
+  for (const auto& existing : reg.query(f)) {
+    if (existing.symbol == sym) (void)reg.removeEventPoint(existing.id);
+  }
+}
+
+void syncLogpointToEventRegistry(const BreakpointConfig& bc) {
+  auto& reg = execution::EventPointRegistry::instance();
+  execution::EventPointFilter f;
+  f.type = execution::EventPointType::Tracepoint;
+  const QString tpl = !bc.logTemplate.isEmpty() ? bc.logTemplate : bc.logMessage;
+  for (const auto& existing : reg.query(f)) {
+    const bool same = (!bc.file.isEmpty() && bc.line > 0)
+                          ? (existing.file == bc.file && existing.line == bc.line)
+                          : (existing.symbol == bc.symbol);
+    if (same) {
+      auto updated = existing;
+      updated.condition = bc.condition;
+      updated.enabled = bc.enabled;
+      updated.scope = execution::TriggerScope::fromLegacyRankFilter(bc.rankFilter);
+      updated.actions = {execution::EventAction::logMessage(tpl)};
+      if (!bc.autoContinue) updated.actions.append(execution::EventAction::suspend());
+      (void)reg.updateEventPoint(updated);
+      return;
+    }
+  }
+  execution::EventPointSpec spec;
+  spec.type = execution::EventPointType::Tracepoint;
+  spec.file = bc.file;
+  spec.line = bc.line;
+  spec.symbol = bc.symbol;
+  spec.pending = bc.pending;
+  spec.enabled = bc.enabled;
+  spec.condition = bc.condition;
+  spec.scope = execution::TriggerScope::fromLegacyRankFilter(bc.rankFilter);
+  spec.actions = {execution::EventAction::logMessage(tpl)};
+  if (!bc.autoContinue) spec.actions.append(execution::EventAction::suspend());
+  spec.target = spec.effectiveTargetLabel();
+  (void)reg.addEventPoint(std::move(spec));
+}
 
 QString escapeSingleQuotedGdbSymbol(const QString& symbol) {
   QString out;
@@ -90,6 +163,7 @@ bool BreakpointManager::addSymbolicBreakpoint(const QString& symbol,
       existing.condition = cleanCond;
       existing.pending = pending;
       existing.enabled = true;
+      syncSymbolicToEventRegistry(cleanSym, rankFilter, cleanCond, pending, true);
       emit breakpointsChanged();
       return true;
     }
@@ -103,6 +177,7 @@ bool BreakpointManager::addSymbolicBreakpoint(const QString& symbol,
   cfg.symbol = cleanSym;
   cfg.pending = pending;
   m_symbolicBreakpoints.append(std::move(cfg));
+  syncSymbolicToEventRegistry(cleanSym, rankFilter, cleanCond, pending, true);
   emit breakpointsChanged();
   return true;
 }
@@ -116,6 +191,7 @@ bool BreakpointManager::removeSymbolicBreakpoint(const QString& symbol) {
                      [&](const BreakpointConfig& bc) { return bc.symbol == cleanSym; }),
       m_symbolicBreakpoints.end());
   if (m_symbolicBreakpoints.size() == before) return false;
+  removeSymbolicFromEventRegistry(cleanSym);
   emit breakpointsChanged();
   return true;
 }
@@ -126,6 +202,7 @@ bool BreakpointManager::setSymbolicBreakpointEnabled(const QString& symbol, bool
     if (bc.symbol == cleanSym) {
       if (bc.enabled == enabled) return true;
       bc.enabled = enabled;
+      syncSymbolicToEventRegistry(cleanSym, bc.rankFilter, bc.condition, bc.pending, enabled);
       emit breakpointsChanged();
       return true;
     }
@@ -135,6 +212,7 @@ bool BreakpointManager::setSymbolicBreakpointEnabled(const QString& symbol, bool
 
 void BreakpointManager::clearSymbolicBreakpoints() {
   if (m_symbolicBreakpoints.isEmpty()) return;
+  for (const auto& bc : m_symbolicBreakpoints) removeSymbolicFromEventRegistry(bc.symbol);
   m_symbolicBreakpoints.clear();
   emit breakpointsChanged();
 }
@@ -162,6 +240,7 @@ bool BreakpointManager::addLogpoint(const QString& targetOrFile,
       existing.isLogpoint = true;
       existing.autoContinue = autoContinue;
       existing.enabled = true;
+      syncLogpointToEventRegistry(existing);
       emit breakpointsChanged();
       return true;
     }
@@ -178,6 +257,7 @@ bool BreakpointManager::addLogpoint(const QString& targetOrFile,
   bc.isLogpoint = true;
   bc.autoContinue = autoContinue;
   bc.enabled = true;
+  syncLogpointToEventRegistry(bc);
   m_logpoints.append(std::move(bc));
   emit breakpointsChanged();
   return true;
@@ -194,12 +274,23 @@ bool BreakpointManager::removeLogpoint(const QString& targetOrFile, int line) {
       }),
       m_logpoints.end());
   if (m_logpoints.size() == before) return false;
+  auto& reg = execution::EventPointRegistry::instance();
+  execution::EventPointFilter f;
+  f.type = execution::EventPointType::Tracepoint;
+  for (const auto& ep : reg.query(f)) {
+    const bool match = isFileLine ? (ep.file == absFile && ep.line == line) : (ep.symbol == cleanTarget);
+    if (match) (void)reg.removeEventPoint(ep.id);
+  }
   emit breakpointsChanged();
   return true;
 }
 
 void BreakpointManager::clearLogpoints() {
   if (m_logpoints.isEmpty()) return;
+  auto& reg = execution::EventPointRegistry::instance();
+  execution::EventPointFilter f;
+  f.type = execution::EventPointType::Tracepoint;
+  for (const auto& ep : reg.query(f)) (void)reg.removeEventPoint(ep.id);
   m_logpoints.clear();
   emit breakpointsChanged();
 }
@@ -254,8 +345,10 @@ void BreakpointManager::loadFromConfig(const QString& targetExecutable) {
   for (const auto& bc : ConfigManager::instance().breakpointConfigs(targetExecutable)) {
     if (bc.isLogpoint || !bc.logMessage.isEmpty()) {
       m_logpoints.append(bc);
+      syncLogpointToEventRegistry(bc);
     } else if (!bc.symbol.trimmed().isEmpty()) {
       m_symbolicBreakpoints.append(bc);
+      syncSymbolicToEventRegistry(bc.symbol, bc.rankFilter, bc.condition, bc.pending, bc.enabled);
     }
   }
   emit breakpointsChanged();

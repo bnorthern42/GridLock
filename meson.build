@@ -313,6 +313,11 @@ hpc_src_files = [
   'src/core/hpc/system/LocalSlurmBackend.cpp',
   'src/core/commands/DebugCommands.cpp',
   'src/core/managers/BreakpointManager.cpp',
+  'src/core/execution_control/BackendCapabilities.cpp',
+  'src/core/execution_control/EventPointRegistry.cpp',
+  'src/core/execution_control/EventPointSerializer.cpp',
+  'src/core/execution_control/TriggerEvaluator.cpp',
+  'src/core/execution_control/ActionPipeline.cpp',
   'src/core/models/VariableTreeModel.cpp',
 ]
 
@@ -328,6 +333,8 @@ hpc_moc_headers = [
   'src/core/hpc/analysis/MockHpcBackend.hpp',
   'src/core/hpc/system/LocalSlurmBackend.hpp',
   'src/core/managers/BreakpointManager.hpp',
+  'src/core/execution_control/EventPointRegistry.hpp',
+  'src/core/execution_control/ActionPipeline.hpp',
   'src/core/models/VariableTreeModel.hpp',
 ]
 
@@ -1212,6 +1219,17 @@ test_vim_repeat_macros_ex = executable('test_vim_repeat_macros_ex',
 )
 test('test_vim_repeat_macros_ex', test_vim_repeat_macros_ex,
   depends : have_lua ? [gridlock_lua_plugin] : [],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_execution_control_core = executable('test_execution_control_core',
+  ['tests/core/test_execution_control_core.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_execution_control_core.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_execution_control_core', test_execution_control_core,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
