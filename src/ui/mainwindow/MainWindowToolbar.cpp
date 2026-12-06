@@ -10,6 +10,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../EditorTabManager.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 
 #include <algorithm>
@@ -425,6 +426,19 @@ void MainWindow::setupToolbar() {
     goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
     goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
     connect(goToSymAct, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral("@")); });
+
+    QAction* splitRightAct = m_viewMenu->addAction(tr("Split Editor Right"));
+    splitRightAct->setObjectName(QStringLiteral("actionSplitEditorRight"));
+    splitRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
+    connect(splitRightAct, &QAction::triggered, this, [this]() {
+      if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal);
+    });
+
+    QAction* splitDownAct = m_viewMenu->addAction(tr("Split Editor Down"));
+    splitDownAct->setObjectName(QStringLiteral("actionSplitEditorDown"));
+    connect(splitDownAct, &QAction::triggered, this, [this]() {
+      if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Vertical);
+    });
 
     QAction* lensAct = m_viewMenu->addAction(tr("Inline Rank Value Lenses"));
     lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));

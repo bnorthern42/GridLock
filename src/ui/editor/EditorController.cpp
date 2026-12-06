@@ -132,6 +132,16 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
     const QPoint p = static_cast<QMouseEvent*>(ev)->position().toPoint();
     return (watched == inner_vp || inner_vp == nullptr) ? p : inner_vp->mapFrom(m_viewport, p);
   };
+  const bool indep = m_viewport->has_independent_selections();
+  const bool mutates = (event->type() == QEvent::KeyPress ||
+                        event->type() == QEvent::InputMethod ||
+                        event->type() == QEvent::MouseButtonPress ||
+                        event->type() == QEvent::MouseButtonDblClick ||
+                        event->type() == QEvent::MouseMove);
+  if (indep && mutates) {
+    m_viewport->push_local_selections_to_engine();
+    m_viewport->set_suppress_delta_shift(true);
+  }
   bool consumed = false;
   switch (event->type()) {
     case QEvent::KeyPress: consumed = handle_key_press(static_cast<QKeyEvent*>(event)); break;
@@ -141,7 +151,13 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
     case QEvent::MouseMove: consumed = handle_mouse_move(static_cast<QMouseEvent*>(event), vp_pt(event)); break;
     case QEvent::MouseButtonRelease: consumed = handle_mouse_release(static_cast<QMouseEvent*>(event)); break;
     case QEvent::Wheel: consumed = handle_wheel(static_cast<QWheelEvent*>(event)); break;
-    default: return QObject::eventFilter(watched, event);
+    default:
+      if (indep && mutates) m_viewport->set_suppress_delta_shift(false);
+      return QObject::eventFilter(watched, event);
+  }
+  if (indep && mutates) {
+    m_viewport->set_suppress_delta_shift(false);
+    if (consumed) m_viewport->pull_local_selections_from_engine();
   }
   if (consumed) emit interactionApplied();
   return consumed ? true : QObject::eventFilter(watched, event);

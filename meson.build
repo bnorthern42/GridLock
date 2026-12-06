@@ -1040,6 +1040,15 @@ test_large_file_performance = executable('test_large_file_performance',
 )
 test('test_large_file_performance', test_large_file_performance, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_shared_buffer_split_views = executable('test_shared_buffer_split_views',
+  ['tests/ui/test_shared_buffer_split_views.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_shared_buffer_split_views.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_shared_buffer_split_views', test_shared_buffer_split_views, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_source_code_view_cutover = executable('test_source_code_view_cutover',
   ['tests/ui/test_source_code_view_cutover.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_source_code_view_cutover.cpp', dependencies : qt6_dep),

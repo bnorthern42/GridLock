@@ -247,7 +247,16 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
                                                                             : SourceCodeView::kLargeFileThresholdBytes;
     const bool fastLargeOrData = resolvedInfo.exists() && resolvedInfo.size() >= largeLimit;
 
-    auto* view = new SourceCodeView(m_secondaryTabWidget);
+    const bool shareExistingEngine = (!openMatches.isEmpty() && openMatches.first() != nullptr);
+    SourceCodeView* view = nullptr;
+    if (shareExistingEngine) {
+        if (auto* primaryVp = openMatches.first()->editorViewport()) {
+            primaryVp->set_independent_selections(true);
+        }
+        view = new SourceCodeView(openMatches.first()->sharedBufferEngine(), m_secondaryTabWidget);
+    } else {
+        view = new SourceCodeView(m_secondaryTabWidget);
+    }
     const QString baseTitle = resolvedInfo.fileName().isEmpty() ? QStringLiteral("split") : resolvedInfo.fileName();
     view->setProperty("absolutePath", absolutePath);
     view->setProperty("tabBaseTitle", baseTitle);
@@ -255,7 +264,9 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
     view->setProperty("hasUtf8Bom", targetUtf8Bom);
     if (fastLargeOrData) view->setLargeFileMode(true);
     view->setCurrentFile(absolutePath);
-    view->setSourceCode(targetCode);
+    if (!shareExistingEngine) {
+        view->setSourceCode(targetCode);
+    }
     view->setActiveFocusRank(m_activeFocusRank);
     view->setModified(targetModified);
     if (!openMatches.isEmpty() && openMatches.first()) {
@@ -623,8 +634,10 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     closeOthersAct->setEnabled(hasValidTab && tabWidget->count() > 1);
 
     menu->addSeparator();
-    menu->addAction(tr("Split Editor Right"), this, [this]() { splitEditor(Qt::Horizontal); });
-    menu->addAction(tr("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
+    QAction* splitRightAct = menu->addAction(tr("Split Editor Right (Ctrl+\\)"), this, [this]() { splitEditor(Qt::Horizontal); });
+    splitRightAct->setObjectName(QStringLiteral("tabActionSplitEditorRight"));
+    QAction* splitDownAct = menu->addAction(tr("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
+    splitDownAct->setObjectName(QStringLiteral("tabActionSplitEditorDown"));
     QAction* closeSplitAct = menu->addAction(tr("Close Split"), this, &EditorTabManager::closeSplit);
     closeSplitAct->setEnabled(m_splitActive);
     menu->addSeparator();

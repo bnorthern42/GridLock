@@ -49,8 +49,19 @@ size_t lineColToByteOffset(const core::editor::BufferEngine& engine, int lineOne
 }
 }  // namespace
 
-SourceCodeView::SourceCodeView(QWidget* parent) : QWidget(parent) {
+SourceCodeView::SourceCodeView(QWidget* parent)
+    : SourceCodeView(std::make_shared<core::editor::BufferEngine>(), parent) {}
+
+SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> sharedEngine,
+                               QWidget* parent)
+    : QWidget(parent),
+      m_sharedEngine(sharedEngine ? std::move(sharedEngine)
+                                  : std::make_shared<core::editor::BufferEngine>()),
+      m_engine(*m_sharedEngine) {
     m_editorViewport = new editor::EditorViewport(&m_engine, this);
+    if (m_sharedEngine.use_count() > 1) {
+        m_editorViewport->set_independent_selections(true);
+    }
     m_editorController = new editor::EditorController(m_editorViewport, this);
     m_lineNumberArea = new LineNumberArea(this);
     m_lineNumberArea->attach_to(m_editorViewport, &m_engine);
@@ -166,7 +177,18 @@ void SourceCodeView::appendPlainText(const QString& text) {
     m_engine.replace_range(m_engine.byte_length(), 0, prefix + text.toStdString());
 }
 
-void SourceCodeView::insertPlainText(const QString& text) { m_engine.insert_text(text.toStdString()); }
+void SourceCodeView::insertPlainText(const QString& text) {
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->push_local_selections_to_engine();
+        m_editorViewport->set_suppress_delta_shift(true);
+        m_engine.insert_text(text.toStdString());
+        m_editorViewport->set_suppress_delta_shift(false);
+        m_editorViewport->pull_local_selections_from_engine();
+        m_editorViewport->viewport()->update();
+        return;
+    }
+    m_engine.insert_text(text.toStdString());
+}
 
 void SourceCodeView::setReadOnly(bool ro) {
     m_readOnly = ro;
@@ -208,22 +230,31 @@ bool SourceCodeView::isLineVisible(int lineOneBased) const {
 }
 
 int SourceCodeView::cursorLineZeroBased() const {
-    return static_cast<int>(m_engine.offset_to_point(m_engine.selections().primary().active_byte).line);
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    return static_cast<int>(m_engine.offset_to_point(sels.primary().active_byte).line);
 }
 
 int SourceCodeView::cursorColumnZeroBased() const {
-    const auto pt = m_engine.offset_to_point(m_engine.selections().primary().active_byte);
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const auto pt = m_engine.offset_to_point(sels.primary().active_byte);
     if (pt.column == 0 || m_engine.line_count() == 0) return 0;
     const std::string sub = m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
     return static_cast<int>(QString::fromUtf8(sub.data(), static_cast<qsizetype>(sub.size())).size());
 }
 
 size_t SourceCodeView::cursorByteOffset() const noexcept {
-    return m_engine.selections().primary().active_byte;
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    return sels.primary().active_byte;
 }
 
 void SourceCodeView::setCursorByteOffset(size_t byteOffset) {
-    m_engine.set_cursor(std::min(byteOffset, m_engine.byte_length()));
+    const size_t clamped = m_engine.piece_table().clamp_to_char_boundary_left(
+        std::min(byteOffset, m_engine.byte_length()));
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->local_selections().set_single(core::editor::SelectionRange::caret(clamped));
+    } else {
+        m_engine.set_cursor(clamped);
+    }
     if (viewport()) viewport()->update();
     checkCursorAndSelectionSignals();
 }
@@ -236,20 +267,26 @@ void SourceCodeView::setSelectionRange(int startLineOneBased, int startColZeroBa
                                        int endLineOneBased, int endColZeroBased) {
     const size_t anchor = lineColToByteOffset(m_engine, startLineOneBased, startColZeroBased);
     const size_t active = lineColToByteOffset(m_engine, endLineOneBased, endColZeroBased);
-    m_engine.set_selection({anchor, active});
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->local_selections().set_single({anchor, active});
+    } else {
+        m_engine.set_selection({anchor, active});
+    }
     if (viewport()) viewport()->update();
     checkCursorAndSelectionSignals();
 }
 
 QString SourceCodeView::selectedText() const {
-    const auto primary = m_engine.selections().primary();
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const auto primary = sels.primary();
     if (primary.is_caret()) return {};
     const std::string utf8 = m_engine.slice(primary.start_byte(), primary.end_byte() - primary.start_byte());
     return QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size()));
 }
 
 QRect SourceCodeView::cursorRect() const {
-    const QRect vpRect = m_editorViewport->byte_to_cursor_rect(m_engine.selections().primary().active_byte);
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const QRect vpRect = m_editorViewport->byte_to_cursor_rect(sels.primary().active_byte);
     return viewport() ? QRect(viewport()->mapTo(this, vpRect.topLeft()), vpRect.size()) : vpRect;
 }
 

@@ -111,6 +111,23 @@ class EditorViewport : public QAbstractScrollArea {
   /** @brief Handles a left-click in viewport coordinates, jumping to the clicked sticky scope line if hit. */
   bool handle_sticky_header_click(QPoint vp_pos);
 
+  /** @brief Enables per-pane independent `SelectionSet` tracking when sharing one `BufferEngine` across split views. */
+  void set_independent_selections(bool enabled);
+  [[nodiscard]] bool has_independent_selections() const noexcept { return m_independentSelections; }
+
+  /** @brief Returns the active `SelectionSet` for this viewport (per-pane when independent, else `m_buffer->selections()`). */
+  [[nodiscard]] const core::editor::SelectionSet& active_selections() const noexcept;
+  [[nodiscard]] core::editor::SelectionSet& local_selections() noexcept { return m_localSelections; }
+
+  /** @brief Loads this pane's `local_selections()` into `m_buffer` prior to executing an edit. */
+  void push_local_selections_to_engine();
+
+  /** @brief Captures `m_buffer->selections()` back into this pane's `local_selections()` after an edit. */
+  void pull_local_selections_from_engine();
+
+  /** @brief Guards a local edit so `handle_buffer_change` does not double-shift this pane's own cursors. */
+  void set_suppress_delta_shift(bool suppress) noexcept { m_suppressDeltaShift = suppress; }
+
  signals:
   /** @brief Emitted when a user clicks a pinned sticky scope header to jump to `zero_based_line`. */
   void stickyHeaderClicked(size_t zero_based_line);
@@ -141,6 +158,9 @@ class EditorViewport : public QAbstractScrollArea {
   bool m_reducedMotion = false;
   bool m_caretVisible = true;
   bool m_stickyScrollEnabled = true;
+  bool m_independentSelections = false;
+  bool m_suppressDeltaShift = false;
+  core::editor::SelectionSet m_localSelections;
   size_t m_maxStickyLines = core::editor::StickyScopeResolver::kDefaultMaxStickyLines;
   std::vector<core::editor::StickyScopeHeader> m_activeStickyHeaders;
   qreal m_leftPaddingPx = 6.0;

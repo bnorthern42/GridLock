@@ -70,11 +70,16 @@ class SourceCodeView : public QWidget {
 
 public:
     explicit SourceCodeView(QWidget* parent = nullptr);
+    explicit SourceCodeView(std::shared_ptr<core::editor::BufferEngine> sharedEngine,
+                            QWidget* parent = nullptr);
     ~SourceCodeView() override;
 
     // --- v0.14 Editor Engine Subsystems ---
     [[nodiscard]] core::editor::BufferEngine& bufferEngine() noexcept { return m_engine; }
     [[nodiscard]] const core::editor::BufferEngine& bufferEngine() const noexcept { return m_engine; }
+    [[nodiscard]] std::shared_ptr<core::editor::BufferEngine> sharedBufferEngine() const noexcept {
+        return m_sharedEngine;
+    }
     [[nodiscard]] editor::EditorViewport* editorViewport() const noexcept { return m_editorViewport; }
     [[nodiscard]] editor::EditorController* editorController() const noexcept { return m_editorController; }
     [[nodiscard]] LineNumberArea* editorGutter() const noexcept { return m_lineNumberArea; }
@@ -395,7 +400,8 @@ private:
     void applyFoldVisibility();
     bool isInFoldLane(int gutterX) const;
 
-    core::editor::BufferEngine m_engine;
+    std::shared_ptr<core::editor::BufferEngine> m_sharedEngine;
+    core::editor::BufferEngine& m_engine;
     core::editor::BufferEngine::ChangeListenerId m_engineListenerId = 0;
     editor::EditorViewport* m_editorViewport = nullptr;
     editor::EditorController* m_editorController = nullptr;

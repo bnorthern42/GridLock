@@ -137,7 +137,7 @@ void EditorViewport::ensure_primary_caret_visible() {
   }
   update_scrollbars();
 
-  const size_t caret_byte = m_buffer->selections().primary().active_byte;
+  const size_t caret_byte = active_selections().primary().active_byte;
   const core::editor::TextPoint pt = m_buffer->offset_to_point(caret_byte);
   const qreal line_h = m_layoutCache.line_height();
   const qreal caret_top = m_topPaddingPx + static_cast<qreal>(pt.line) * line_h;
@@ -216,9 +216,10 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   };
 
   // 1. Current-line highlight band(s) for active carets (deduplicated per line).
+  const auto& active_sels = active_selections();
   std::vector<size_t> active_lines;
-  active_lines.reserve(m_buffer->selections().size());
-  for (const auto& sel : m_buffer->selections().ranges()) {
+  active_lines.reserve(active_sels.size());
+  for (const auto& sel : active_sels.ranges()) {
     const size_t ln = m_buffer->offset_to_point(sel.active_byte).line;
     if (ln >= first_line && ln <= last_line) {
       active_lines.push_back(ln);
@@ -232,7 +233,7 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   }
 
   // 2. Multi-selection highlight rectangles across single-line and multi-line selections.
-  for (const auto& sel : m_buffer->selections().ranges()) {
+  for (const auto& sel : active_sels.ranges()) {
     if (sel.is_caret()) {
       continue;
     }
@@ -325,8 +326,8 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
 
   // 4. Crisp primary and secondary carets.
   if (m_caretVisible) {
-    const auto ranges = m_buffer->selections().ranges();
-    const size_t primary_idx = m_buffer->selections().primary_index();
+    const auto ranges = active_sels.ranges();
+    const size_t primary_idx = active_sels.primary_index();
     for (size_t i = 0; i < ranges.size(); ++i) {
       const size_t ln = m_buffer->offset_to_point(ranges[i].active_byte).line;
       if (ln < first_line || ln > last_line) {
@@ -487,7 +488,58 @@ void EditorViewport::focusOutEvent(QFocusEvent* event) {
   repaint_carets();
 }
 
+void EditorViewport::set_independent_selections(bool enabled) {
+  if (m_independentSelections == enabled) return;
+  m_independentSelections = enabled;
+  if (enabled && m_buffer != nullptr) {
+    m_localSelections = m_buffer->selections();
+  }
+  viewport()->update();
+}
+
+const core::editor::SelectionSet& EditorViewport::active_selections() const noexcept {
+  if (m_independentSelections || m_buffer == nullptr) {
+    return m_localSelections;
+  }
+  return m_buffer->selections();
+}
+
+void EditorViewport::push_local_selections_to_engine() {
+  if (!m_independentSelections || m_buffer == nullptr) return;
+  const auto rs = m_localSelections.ranges();
+  m_buffer->set_selections(std::vector<core::editor::SelectionRange>(rs.begin(), rs.end()),
+                           m_localSelections.primary_index());
+}
+
+void EditorViewport::pull_local_selections_from_engine() {
+  if (!m_independentSelections || m_buffer == nullptr) return;
+  m_localSelections = m_buffer->selections();
+}
+
 void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent& event) {
+  if (m_independentSelections && !m_suppressDeltaShift && m_buffer != nullptr &&
+      !event.deltas.empty()) {
+    auto shift_off = [&](size_t off) -> size_t {
+      for (const auto& d : event.deltas) {
+        if (off >= d.old_end_byte) {
+          off = off - d.old_end_byte + d.new_end_byte;
+        } else if (off > d.start_byte) {
+          off = d.new_end_byte;
+        }
+      }
+      return std::min(off, m_buffer->byte_length());
+    };
+    const auto rs = m_localSelections.ranges();
+    std::vector<core::editor::SelectionRange> shifted;
+    shifted.reserve(rs.size());
+    for (const auto& r : rs) {
+      shifted.push_back(core::editor::SelectionRange{
+          shift_off(r.anchor_byte), shift_off(r.active_byte), r.preferred_visual_col});
+    }
+    m_localSelections.set_ranges(std::move(shifted), m_localSelections.primary_index());
+    m_localSelections.clamp_to_buffer(m_buffer->piece_table());
+  }
+
   m_layoutCache.set_tab_width(m_buffer != nullptr ? m_buffer->tab_width() : 4);
   m_layoutCache.invalidate_for_change(event);
   m_maxKnownWidthPx = std::max(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
@@ -573,7 +625,7 @@ void EditorViewport::repaint_carets() {
   if (m_buffer == nullptr) {
     return;
   }
-  for (const auto& sel : m_buffer->selections().ranges()) {
+  for (const auto& sel : active_selections().ranges()) {
     viewport()->update(byte_to_cursor_rect(sel.active_byte).adjusted(-2, -1, 2, 1));
   }
 }
