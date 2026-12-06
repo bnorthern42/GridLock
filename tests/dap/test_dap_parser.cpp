@@ -136,4 +136,7 @@ void TestDapParser::testBoundedFramingAndTraceGating() {
     qInstallMessageHandler(prevHandler);
 }
 
-QTEST_GUILESS_MAIN(TestDapParser)
+int run_dap_parser(int argc, char** argv) {
+  TestDapParser tc;
+  return QTest::qExec(&tc, argc, argv);
+}

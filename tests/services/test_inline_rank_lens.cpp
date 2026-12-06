@@ -114,5 +114,8 @@ class TestInlineRankLens : public QObject {
   }
 };
 
-QTEST_MAIN(TestInlineRankLens)
+int run_inline_rank_lens(int argc, char** argv) {
+  TestInlineRankLens tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_inline_rank_lens.moc"

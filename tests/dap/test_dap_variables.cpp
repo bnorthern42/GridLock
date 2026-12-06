@@ -252,4 +252,7 @@ void TestDapVariables::testStepVariableRefresh() {
     QVERIFY(elapsed < 50); // MUST be under 50ms
 }
 
-QTEST_GUILESS_MAIN(TestDapVariables)
+int run_dap_variables(int argc, char** argv) {
+  TestDapVariables tc;
+  return QTest::qExec(&tc, argc, argv);
+}

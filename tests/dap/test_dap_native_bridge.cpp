@@ -137,4 +137,7 @@ void TestDapNativeBridge::testRoutingLogic() {
 #endif
 }
 
-QTEST_GUILESS_MAIN(TestDapNativeBridge)
+int run_dap_native_bridge(int argc, char** argv) {
+  TestDapNativeBridge tc;
+  return QTest::qExec(&tc, argc, argv);
+}

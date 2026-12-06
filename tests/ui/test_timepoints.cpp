@@ -185,5 +185,8 @@ class TimepointsTests : public QObject {
 
 }  // namespace
 
-QTEST_MAIN(TimepointsTests)
+int run_timepoints(int argc, char** argv) {
+  TimepointsTests tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_timepoints.moc"

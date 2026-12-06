@@ -76,5 +76,8 @@ class TestSysVAmd64AbiDecoder : public QObject {
   }
 };
 
-QTEST_GUILESS_MAIN(TestSysVAmd64AbiDecoder)
+int run_sysv_abi_decoder(int argc, char** argv) {
+  TestSysVAmd64AbiDecoder tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_sysv_abi_decoder.moc"

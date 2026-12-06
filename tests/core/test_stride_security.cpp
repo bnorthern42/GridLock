@@ -252,4 +252,7 @@ void TestStrideSecurity::testZeroBytes() {
     QVERIFY(warning.empty());
 }
 
-QTEST_GUILESS_MAIN(TestStrideSecurity)
+int run_stride_security(int argc, char** argv) {
+  TestStrideSecurity tc;
+  return QTest::qExec(&tc, argc, argv);
+}

@@ -118,5 +118,8 @@ class TestStickyScopeHeaders : public QObject {
   }
 };
 
-QTEST_MAIN(TestStickyScopeHeaders)
+int run_sticky_scope_headers(int argc, char** argv) {
+  TestStickyScopeHeaders tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_sticky_scope_headers.moc"

@@ -312,5 +312,8 @@ class TestVimRepeatMacrosEx : public QObject {
   }
 };
 
-QTEST_MAIN(TestVimRepeatMacrosEx)
+int run_vim_repeat_macros_ex(int argc, char** argv) {
+  TestVimRepeatMacrosEx tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_vim_repeat_macros_ex.moc"

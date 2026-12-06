@@ -229,5 +229,8 @@ class EventPointActionsUiTests : public QObject {
 
 }  // namespace
 
-QTEST_MAIN(EventPointActionsUiTests)
+int run_event_point_actions_ui(int argc, char** argv) {
+  EventPointActionsUiTests tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_event_point_actions_ui.moc"

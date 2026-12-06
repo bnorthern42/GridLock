@@ -195,5 +195,8 @@ class EditorControllerTests : public QObject {
 
 }  // namespace
 
-QTEST_MAIN(EditorControllerTests)
+int run_editor_controller(int argc, char** argv) {
+  EditorControllerTests tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_editor_controller.moc"

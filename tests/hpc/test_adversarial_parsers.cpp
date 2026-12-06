@@ -212,5 +212,8 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestAdversarialParsers)
+int run_adversarial_parsers(int argc, char** argv) {
+  TestAdversarialParsers tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_adversarial_parsers.moc"

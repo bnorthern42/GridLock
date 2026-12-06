@@ -127,5 +127,8 @@ class TestAstOutlineAndSelection : public QObject {
   }
 };
 
-QTEST_MAIN(TestAstOutlineAndSelection)
+int run_ast_outline_and_selection(int argc, char** argv) {
+  TestAstOutlineAndSelection tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_ast_outline_and_selection.moc"

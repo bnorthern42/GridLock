@@ -98,4 +98,7 @@ void TestSanitizer::testControlCharacterEscaping() {
     QVERIFY(backtickResult.dropped);
 }
 
-QTEST_MAIN(TestSanitizer)
+int run_sanitizer(int argc, char** argv) {
+  TestSanitizer tc;
+  return QTest::qExec(&tc, argc, argv);
+}

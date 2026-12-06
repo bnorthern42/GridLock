@@ -117,5 +117,8 @@ class EditorGutterTests : public QObject {
 
 }  // namespace
 
-QTEST_MAIN(EditorGutterTests)
+int run_editor_gutter(int argc, char** argv) {
+  EditorGutterTests tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_editor_gutter.moc"

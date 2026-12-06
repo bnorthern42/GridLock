@@ -213,5 +213,8 @@ class TestExecutionControlDock : public QObject {
   }
 };
 
-QTEST_MAIN(TestExecutionControlDock)
+int run_execution_control_dock(int argc, char** argv) {
+  TestExecutionControlDock tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_execution_control_dock.moc"

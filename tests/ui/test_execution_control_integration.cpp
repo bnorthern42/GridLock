@@ -180,5 +180,8 @@ class TestExecutionControlIntegration : public QObject {
   }
 };
 
-QTEST_MAIN(TestExecutionControlIntegration)
+int run_execution_control_integration(int argc, char** argv) {
+  TestExecutionControlIntegration tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_execution_control_integration.moc"

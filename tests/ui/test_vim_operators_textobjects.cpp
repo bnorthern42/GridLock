@@ -337,5 +337,8 @@ class TestVimOperatorsTextObjects : public QObject {
   }
 };
 
-QTEST_MAIN(TestVimOperatorsTextObjects)
+int run_vim_operators_textobjects(int argc, char** argv) {
+  TestVimOperatorsTextObjects tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_vim_operators_textobjects.moc"

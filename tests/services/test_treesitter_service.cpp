@@ -114,5 +114,8 @@ class TreeSitterServiceTests : public QObject {
 
 }  // namespace
 
-QTEST_MAIN(TreeSitterServiceTests)
+int run_treesitter_service(int argc, char** argv) {
+  TreeSitterServiceTests tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_treesitter_service.moc"

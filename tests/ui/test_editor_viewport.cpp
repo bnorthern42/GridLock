@@ -177,5 +177,8 @@ class EditorViewportTests : public QObject {
 
 }  // namespace
 
-QTEST_MAIN(EditorViewportTests)
+int run_editor_viewport(int argc, char** argv) {
+  EditorViewportTests tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_editor_viewport.moc"

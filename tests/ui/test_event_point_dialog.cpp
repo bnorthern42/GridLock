@@ -213,5 +213,8 @@ class TestEventPointDialog : public QObject {
   }
 };
 
-QTEST_MAIN(TestEventPointDialog)
+int run_event_point_dialog(int argc, char** argv) {
+  TestEventPointDialog tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_event_point_dialog.moc"

@@ -204,5 +204,8 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestFinalizeWaitDetection)
+int run_finalize_wait_detection(int argc, char** argv) {
+  TestFinalizeWaitDetection tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_finalize_wait_detection.moc"

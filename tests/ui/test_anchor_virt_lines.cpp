@@ -282,5 +282,8 @@ class TestAnchorVirtLines : public QObject {
   }
 };
 
-QTEST_MAIN(TestAnchorVirtLines)
+int run_anchor_virt_lines(int argc, char** argv) {
+  TestAnchorVirtLines tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_anchor_virt_lines.moc"

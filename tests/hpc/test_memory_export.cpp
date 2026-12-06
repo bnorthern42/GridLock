@@ -96,4 +96,7 @@ void TestMemoryExport::testExportBoundsCheck() {
     QVERIFY(!MemoryExporter::exportToCsv(path.toStdString(), buffer, 1, 1, DataType::Double));
 }
 
-QTEST_MAIN(TestMemoryExport)
+int run_memory_export(int argc, char** argv) {
+  TestMemoryExport tc;
+  return QTest::qExec(&tc, argc, argv);
+}

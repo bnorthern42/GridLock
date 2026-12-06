@@ -111,5 +111,8 @@ class TestSourcePathMapper : public QObject {
   }
 };
 
-QTEST_GUILESS_MAIN(TestSourcePathMapper)
+int run_source_path_mapper(int argc, char** argv) {
+  TestSourcePathMapper tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_source_path_mapper.moc"

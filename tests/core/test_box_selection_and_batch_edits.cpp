@@ -109,5 +109,8 @@ class TestBoxSelectionAndBatchEdits : public QObject {
   }
 };
 
-QTEST_MAIN(TestBoxSelectionAndBatchEdits)
+int run_box_selection_and_batch_edits(int argc, char** argv) {
+  TestBoxSelectionAndBatchEdits tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_box_selection_and_batch_edits.moc"

@@ -90,5 +90,8 @@ class TestLargeFilePerformance : public QObject {
   }
 };
 
-QTEST_MAIN(TestLargeFilePerformance)
+int run_large_file_performance(int argc, char** argv) {
+  TestLargeFilePerformance tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_large_file_performance.moc"

@@ -318,5 +318,8 @@ class TestVimMotions : public QObject {
   }
 };
 
-QTEST_MAIN(TestVimMotions)
+int run_vim_motions(int argc, char** argv) {
+  TestVimMotions tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_vim_motions.moc"

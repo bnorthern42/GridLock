@@ -425,4 +425,7 @@ void TestDapLifecycle::testFailedResponsesStateTransitionsAndFrameInvalidation()
     QVERIFY(errSpy.count() >= 4);
 }
 
-QTEST_GUILESS_MAIN(TestDapLifecycle)
+int run_dap_lifecycle(int argc, char** argv) {
+  TestDapLifecycle tc;
+  return QTest::qExec(&tc, argc, argv);
+}

@@ -80,5 +80,8 @@ class TestDebugStepModeController : public QObject {
   }
 };
 
-QTEST_GUILESS_MAIN(TestDebugStepModeController)
+int run_debug_step_mode_controller(int argc, char** argv) {
+  TestDebugStepModeController tc;
+  return QTest::qExec(&tc, argc, argv);
+}
 #include "test_debug_step_mode_controller.moc"

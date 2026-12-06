@@ -30,7 +30,7 @@ jobs:
       QT_QPA_PLATFORM: "offscreen"
       OMPI_ALLOW_RUN_AS_ROOT: "1"
       OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
-      CCACHE_DIR: ${{ github.home }}/.ccache
+      CCACHE_DIR: ${{ runner.temp }}/ccache
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "1"
       CCACHE_COMPRESSLEVEL: "6"
@@ -123,7 +123,7 @@ jobs:
       - name: Restore ccache
         uses: actions/cache@v4
         with:
-          path: ~/.ccache
+          path: ${{ runner.temp }}/ccache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-appimage-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
           restore-keys: |
             ccache-${{ runner.os }}-${{ runner.arch }}-appimage-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
@@ -131,6 +131,7 @@ jobs:
 
       - name: Compile Qt-Advanced-Stylesheets
         run: |
+          mkdir -p "${CCACHE_DIR}"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git submodule update --init --recursive || true
           cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -GNinja \
@@ -145,6 +146,7 @@ jobs:
 
       - name: Configure and Run Full Test Harness (Headless)
         run: |
+          mkdir -p "${CCACHE_DIR}"
           meson setup builddir \
             --prefix=/usr \
             --buildtype=release \
