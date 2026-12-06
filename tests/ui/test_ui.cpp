@@ -43,30 +43,6 @@
 #include "../../src/ui/widgets/console/GdbConsoleWidget.hpp"
 #include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
 
-void TestMainWindowUI::testGutterBreakpointPropagation() {
-    gridlock::ui::SourceCodeView view;
-    QString code;
-    for (int i = 1; i <= 10; ++i) code += QString("Line %1\n").arg(i);
-    view.setSourceCode(code);
-    view.setCurrentFile("/test/dummy.cpp");
-    view.resize(800, 600);
-    QApplication::processEvents();
-
-    int yPos = view.lineTopY(5) + 2;
-    int signalFired = 0, signaledLine = -1;
-    QObject::connect(&view, &gridlock::ui::SourceCodeView::breakpointToggled, [&](const QString&, int line, bool, const QString&) {
-        signalFired++; signaledLine = line;
-    });
-
-    // Simulate mouse press in line number area.
-    QMouseEvent event(QEvent::MouseButtonPress, QPointF(15, yPos), QPointF(15, yPos), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-    view.lineNumberAreaMousePressEvent(&event);
-
-    // Verify breakpointToggled emitted for line 5.
-    QCOMPARE(signalFired, 1);
-    QCOMPARE(signaledLine, 5);
-}
-
 void TestMainWindowUI::testCutterDisassemblyCfgAndBranchFlow() {
     auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
 

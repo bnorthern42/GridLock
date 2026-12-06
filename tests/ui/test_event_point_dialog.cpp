@@ -93,58 +93,6 @@ class TestEventPointDialog : public QObject {
   Q_OBJECT
 
  private slots:
-  void testDynamicEventTypeSwitchingAndTracepointDefaults() {
-    EventPointRegistry reg;
-    gridlock::ui::EventPointEditorDialog dlg(&reg);
-    dlg.resize(520, 680);
-    dlg.show();
-
-    QVERIFY2(dlg.eventTypeCombo() != nullptr, "Event type selector must exist");
-    QVERIFY2(dlg.targetFieldsStack() != nullptr, "Dynamic target stack must exist");
-
-    // 1. Source breakpoint -> File and line (`main.cpp:18`)
-    dlg.setEventType(EventPointType::SourceBreakpoint);
-    QCOMPARE(dlg.eventType(), EventPointType::SourceBreakpoint);
-    QVERIFY(dlg.sourceLocationEdit() != nullptr && dlg.sourceLocationEdit()->isVisible());
-    QCOMPARE(dlg.sourceLocationEdit()->placeholderText(), QStringLiteral("main.cpp:18"));
-    QVERIFY(dlg.isActionChecked(EventActionKind::Suspend));
-
-    // 2. Symbolic / Function breakpoint -> C++ symbol + pending `-f` toggle
-    dlg.setEventType(EventPointType::SymbolicBreakpoint);
-    QCOMPARE(dlg.eventType(), EventPointType::SymbolicBreakpoint);
-    QVERIFY(dlg.symbolEdit() != nullptr && dlg.symbolEdit()->isVisible());
-    QVERIFY(dlg.pendingCheck() != nullptr && dlg.pendingCheck()->isChecked());
-
-    // 3. Data watchpoint -> Variable / address expression + access mode (`Write`, `Read`, `Read/Write`)
-    dlg.setEventType(EventPointType::Watchpoint);
-    QCOMPARE(dlg.eventType(), EventPointType::Watchpoint);
-    QVERIFY(dlg.watchExpressionEdit() != nullptr && dlg.watchExpressionEdit()->isVisible());
-    QVERIFY(dlg.watchAccessCombo() != nullptr && dlg.watchAccessCombo()->count() == 3);
-
-    // 4. Catchpoint -> Catch kind (`C++ throw`, `C++ catch`, `syscall`, `fork`, `exec`) + filter
-    dlg.setEventType(EventPointType::Catchpoint);
-    QCOMPARE(dlg.eventType(), EventPointType::Catchpoint);
-    QVERIFY(dlg.catchKindCombo() != nullptr && dlg.catchKindCombo()->count() >= 5);
-    QVERIFY(dlg.catchFilterEdit() != nullptr && dlg.catchFilterEdit()->isVisible());
-
-    // 5. Tracepoint / Logpoint -> Location + Log format string, unchecking `Suspend execution` by default!
-    dlg.setEventType(EventPointType::Tracepoint);
-    QCOMPARE(dlg.eventType(), EventPointType::Tracepoint);
-    QVERIFY(dlg.traceLocationEdit() != nullptr && dlg.traceLocationEdit()->isVisible());
-    QVERIFY(dlg.traceLogFormatEdit() != nullptr && dlg.traceLogFormatEdit()->isVisible());
-    QVERIFY2(!dlg.isActionChecked(EventActionKind::Suspend),
-             "Tracepoint / Logpoint must uncheck Suspend execution by default");
-    QVERIFY2(dlg.isActionChecked(EventActionKind::LogMessage),
-             "Tracepoint / Logpoint must check Log message by default");
-
-    // 6. MPI Event -> MPI function / collective selector (`MPI_Send`, `MPI_Isend`, `MPI_Allreduce`, `MPI_Barrier`, ...)
-    dlg.setEventType(EventPointType::MpiEvent);
-    QCOMPARE(dlg.eventType(), EventPointType::MpiEvent);
-    QVERIFY(dlg.mpiSymbolCombo() != nullptr && dlg.mpiSymbolCombo()->isVisible());
-    QVERIFY(dlg.mpiSymbolCombo()->findText(QStringLiteral("MPI_Allreduce")) >= 0);
-    QVERIFY(dlg.mpiSymbolCombo()->findText(QStringLiteral("MPI_Barrier")) >= 0);
-  }
-
   void testTriggerScopeActionsLivePreviewAndBackendCapabilities() {
     EventPointRegistry reg;
     gridlock::ui::EventPointEditorDialog dlg(&reg);

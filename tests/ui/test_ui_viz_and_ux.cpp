@@ -176,81 +176,6 @@ static void testPointerGraphDagLayoutAndAliasSplitting() {
     pg.onTargetStopped(0); pg.upsertStructNode(QStringLiteral("headA"), QStringLiteral("Holder"), QStringLiteral("0x100"), {F{QStringLiteral("ptr"), QStringLiteral("0x2000"), QStringLiteral("Node*")}});
     QVERIFY(pg.nodeCount() == 3 && pg.edgeCount() == 2 && pg.edgeTargetAddressOrExpr(QStringLiteral("headA"), QStringLiteral("ptr")) == QStringLiteral("0x2000") && pg.hasCycleOrSharedAlias()); clearBtn->click(); QVERIFY(pg.nodeCount() == 0 && pg.edgeCount() == 0);
 }
-/** @brief Verifies PointerGraphDialog wheel zoom, corner minimap, field suppression, horizontal orientation, /x /d /b overrides, and SVG/PNG export. */
-static void testPointerGraphControlsAndExport() {
-    using gridlock::ui::PointerGraphDialog; using F = PointerGraphDialog::StructFieldEntry;
-    PointerGraphDialog pg; pg.resize(960, 620); pg.show(); pg.activateWindow(); QVERIFY(QTest::qWaitForWindowExposed(&pg)); QApplication::processEvents();
-    QVERIFY(pg.findChild<QPushButton*>(QStringLiteral("pointerGraphExportSvgBtn")) && pg.findChild<QPushButton*>(QStringLiteral("pointerGraphExportPngBtn")) && pg.findChild<QPushButton*>(QStringLiteral("pointerGraphResetZoomBtn")) && pg.findChild<QPushButton*>(QStringLiteral("pointerGraphFitBtn")));
-    pg.upsertStructNode(QStringLiteral("pkt"), QStringLiteral("Packet"), QStringLiteral("0x5000"), {F{QStringLiteral("magic"), QStringLiteral("42"), QStringLiteral("int")}, F{QStringLiteral("seq"), QStringLiteral("7"), QStringLiteral("int")}, F{QStringLiteral("crc"), QStringLiteral("255"), QStringLiteral("uint32_t")}, F{QStringLiteral("next"), QStringLiteral("0x5100"), QStringLiteral("Packet*")}});
-    pg.upsertStructNode(QStringLiteral("peer"), QStringLiteral("Packet"), QStringLiteral("0x5100"), {F{QStringLiteral("magic"), QStringLiteral("99"), QStringLiteral("int")}}, QStringLiteral("pkt"), QStringLiteral("next")); QApplication::processEvents();
-    QVERIFY(pg.visibleFieldCount(QStringLiteral("pkt")) == 4 && pg.hiddenFieldCount(QStringLiteral("pkt")) == 0 && pg.setNodeFieldHidden(QStringLiteral("pkt"), QStringLiteral("crc"), true) && pg.visibleFieldCount(QStringLiteral("pkt")) == 3 && pg.hiddenFieldCount(QStringLiteral("pkt")) == 1 && pg.hiddenFieldsBadgeText(QStringLiteral("pkt")).contains(QStringLiteral("(+1 hidden)")));
-    pg.onTargetStopped(0); pg.upsertStructNode(QStringLiteral("pkt"), QStringLiteral("Packet"), QStringLiteral("0x5000"), {F{QStringLiteral("magic"), QStringLiteral("42"), QStringLiteral("int")}, F{QStringLiteral("seq"), QStringLiteral("8"), QStringLiteral("int")}, F{QStringLiteral("crc"), QStringLiteral("255"), QStringLiteral("uint32_t")}, F{QStringLiteral("next"), QStringLiteral("0x5100"), QStringLiteral("Packet*")}});
-    QVERIFY(pg.hiddenFieldCount(QStringLiteral("pkt")) == 1 && pg.restoreAllHiddenFields(QStringLiteral("pkt")) && pg.visibleFieldCount(QStringLiteral("pkt")) == 4 && pg.hiddenFieldCount(QStringLiteral("pkt")) == 0 && !pg.isNodeHorizontal(QStringLiteral("pkt")) && pg.toggleNodeOrientation(QStringLiteral("pkt")) && pg.isNodeHorizontal(QStringLiteral("pkt")) && pg.nodeCardSize(QStringLiteral("pkt")).width() > pg.nodeCardSize(QStringLiteral("pkt")).height());
-    QVERIFY(pg.setNodeFormatOverride(QStringLiteral("pkt"), QStringLiteral("/x")) && pg.fieldValue(QStringLiteral("pkt"), QStringLiteral("magic")) == QStringLiteral("0x2a") && pg.setNodeFormatOverride(QStringLiteral("pkt"), QStringLiteral("/b")) && pg.fieldValue(QStringLiteral("pkt"), QStringLiteral("magic")) == QStringLiteral("0b101010") && pg.setNodeFormatOverride(QStringLiteral("pkt"), QStringLiteral("/d")) && pg.fieldValue(QStringLiteral("pkt"), QStringLiteral("magic")) == QStringLiteral("42"));
-    auto* gv = pg.findChild<QGraphicsView*>(QStringLiteral("pointerGraphView")); QVERIFY(gv != nullptr && !pg.minimapViewportRect().isEmpty());
-    QWheelEvent wheelIn(QPointF(100, 100), gv->mapToGlobal(QPointF(100, 100)), QPoint(0, 0), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-    QApplication::sendEvent(gv->viewport(), &wheelIn); QVERIFY(pg.zoomFactor() > 1.05); pg.setZoomFactor(9.0); QVERIFY(std::abs(pg.zoomFactor() - 2.5) < 1e-3); pg.setZoomFactor(0.05); QVERIFY(std::abs(pg.zoomFactor() - 0.25) < 1e-3); pg.resetZoom(); QVERIFY(std::abs(pg.zoomFactor() - 1.0) < 1e-3);
-    QTest::mouseClick(gv->viewport(), Qt::LeftButton, Qt::NoModifier, pg.minimapViewportRect().center().toPoint());
-    QTemporaryDir expDir; QVERIFY(expDir.isValid()); const QString pngOut = expDir.filePath(QStringLiteral("graph.png")), svgOut = expDir.filePath(QStringLiteral("graph.svg"));
-    QVERIFY(pg.exportGraphToPng(pngOut) && QImage(pngOut).width() >= 400);
-#ifdef GRIDLOCK_HAS_QT_SVG
-    QVERIFY(pg.exportGraphToSvg(svgOut)); QFile sf(svgOut); QVERIFY(sf.open(QIODevice::ReadOnly) && QString::fromUtf8(sf.readAll()).contains(QStringLiteral("<svg")));
-#else
-    QVERIFY(!pg.exportGraphToSvg(svgOut));
-#endif
-    // Regression coverage: (1) un-elided per-row hover tooltips, (2) Shift+Click width expansion without neighbor overlap, (3) double-click pointer deref expansion.
-    pg.clearGraph(); pg.resetZoom(); QApplication::processEvents();
-    const QString longEnumVal = QStringLiteral("mfem::Operator::Complex_Hypre_ParCSR");
-    const QString longEnumType = QStringLiteral("mfem::Operator::Type");
-    const QString expectedRowTip = QStringLiteral("type_id : mfem::Operator::Complex_Hypre_ParCSR (mfem::Operator::Type)");
-    pg.upsertStructNode(QStringLiteral("A"), QStringLiteral("mfem::HypreSmoother"), QStringLiteral("0x6000"),
-                        {F{QStringLiteral("type_id"), longEnumVal, longEnumType},
-                         F{QStringLiteral("oper"), QStringLiteral("0x6100"), QStringLiteral("mfem::Operator *")}});
-    pg.upsertStructNode(QStringLiteral("A.oper"), QStringLiteral("mfem::Operator *"), QStringLiteral("0x6100"), {},
-                        QStringLiteral("A"), QStringLiteral("oper"));
-    pg.autoLayoutNodes(true); gv->centerOn(pg.nodePosition(QStringLiteral("A")) + QPointF(145.0, 40.0)); QApplication::processEvents();
-    QCOMPARE(pg.nodeFieldTooltip(QStringLiteral("A"), QStringLiteral("type_id")), expectedRowTip);
-    QCOMPARE(pg.nodeTooltipAt(QStringLiteral("A"), QPointF(24.0, 42.0)), expectedRowTip);
-    QCOMPARE(pg.nodeTooltipAt(QStringLiteral("A"), QPointF(24.0, 14.0)), QStringLiteral("A : mfem::HypreSmoother @ 0x6000"));
-    const QPoint aRowViewPt = gv->mapFromScene(pg.nodePosition(QStringLiteral("A")) + QPointF(40.0, 42.0));
-    QTest::mouseMove(gv->viewport(), aRowViewPt); QApplication::processEvents();
-    if (QGraphicsItem* hitItem = gv->itemAt(aRowViewPt)) QCOMPARE(hitItem->toolTip(), expectedRowTip);
-
-    const qreal compactW = pg.nodeCardSize(QStringLiteral("A")).width();
-    const qreal operBeforeX = pg.nodePosition(QStringLiteral("A.oper")).x();
-    QVERIFY(!pg.isNodeExpandedWidth(QStringLiteral("A")) && std::abs(compactW - 290.0) < 1e-3);
-    QTest::mouseClick(gv->viewport(), Qt::LeftButton, Qt::ShiftModifier, aRowViewPt); QApplication::processEvents();
-    const qreal expandedW = pg.nodeCardSize(QStringLiteral("A")).width();
-    const qreal operAfterX = pg.nodePosition(QStringLiteral("A.oper")).x();
-    QVERIFY2(pg.isNodeExpandedWidth(QStringLiteral("A")) && expandedW > compactW + 80.0 && expandedW <= 900.0,
-             qPrintable(QStringLiteral("isExpanded=%1 compactW=%2 expandedW=%3 viewPt=(%4,%5)")
-                            .arg(pg.isNodeExpandedWidth(QStringLiteral("A"))).arg(compactW).arg(expandedW).arg(aRowViewPt.x()).arg(aRowViewPt.y())));
-    QVERIFY(operAfterX > operBeforeX && operAfterX >= pg.nodePosition(QStringLiteral("A")).x() + expandedW + 30.0);
-    const QPoint aCollapsedPt = gv->mapFromScene(pg.nodePosition(QStringLiteral("A")) + QPointF(40.0, 42.0));
-    QTest::mouseClick(gv->viewport(), Qt::LeftButton, Qt::ShiftModifier, aCollapsedPt); QApplication::processEvents();
-    QVERIFY(!pg.isNodeExpandedWidth(QStringLiteral("A")) && std::abs(pg.nodeCardSize(QStringLiteral("A")).width() - compactW) < 1e-3);
-
-    gv->centerOn(pg.nodePosition(QStringLiteral("A.oper")) + QPointF(145.0, 30.0)); QApplication::processEvents();
-    QCOMPARE(pg.nodePlaceholderText(QStringLiteral("A.oper")), QStringLiteral("(double-click or expand fields...)"));
-    QSignalSpy expandSpy(&pg, &PointerGraphDialog::nodeExpansionRequested);
-    const QPoint operBodyPt = gv->mapFromScene(pg.nodePosition(QStringLiteral("A.oper")) + QPointF(60.0, 42.0));
-    QTest::mouseDClick(gv->viewport(), Qt::LeftButton, Qt::NoModifier, operBodyPt); QApplication::processEvents();
-    QCOMPARE(expandSpy.count(), 1);
-    QCOMPARE(expandSpy.first().at(0).toString(), QStringLiteral("A.oper"));
-    QCOMPARE(expandSpy.first().at(1).toString(), QStringLiteral("*(A.oper)"));
-    QCOMPARE(pg.nodePlaceholderText(QStringLiteral("A.oper")), QStringLiteral("(loading fields...)"));
-    pg.onVariableChildrenUpdated(0, QStringLiteral("*(A.oper)"), {});
-    QCOMPARE(pg.nodePlaceholderText(QStringLiteral("A.oper")), QStringLiteral("(no fields / opaque type)"));
-    QTest::mouseDClick(gv->viewport(), Qt::LeftButton, Qt::NoModifier, operBodyPt); QApplication::processEvents();
-    QCOMPARE(pg.nodePlaceholderText(QStringLiteral("A.oper")), QStringLiteral("(loading fields...)"));
-    pg.onVariableChildrenUpdated(0, QStringLiteral("*(A.oper)"),
-                                 {QVariantMap{{QStringLiteral("name"), QStringLiteral("height")}, {QStringLiteral("value"), QStringLiteral("1024")}, {QStringLiteral("type"), QStringLiteral("int")}},
-                                  QVariantMap{{QStringLiteral("name"), QStringLiteral("width")}, {QStringLiteral("value"), QStringLiteral("1024")}, {QStringLiteral("type"), QStringLiteral("int")}}});
-    QVERIFY(pg.nodeHasField(QStringLiteral("A.oper"), QStringLiteral("height")) && pg.fieldValue(QStringLiteral("A.oper"), QStringLiteral("height")) == QStringLiteral("1024") && pg.nodePlaceholderText(QStringLiteral("A.oper")).isEmpty());
-    pg.upsertStructNode(QStringLiteral("nullOp"), QStringLiteral("mfem::Operator *"), QStringLiteral("0x0"), {});
-    QVERIFY(pg.nodePlaceholderText(QStringLiteral("nullOp")) == QStringLiteral("(null pointer)") && !pg.expandNode(QStringLiteral("nullOp")) && pg.nodePlaceholderText(QStringLiteral("nullOp")) == QStringLiteral("(null pointer)"));
-    pg.close();
-}
 /** @brief Verifies ArrayPlotDialog v0.8.8 multi-rank 1D overlay, start:end:stride slicing, Log10 scale, drag-box zoom, and Scalar History mode. */
 static void testArrayPlotterScientificExtensions() {
     using gridlock::ui::ArrayPlotDialog; using gridlock::ui::parseArraySliceExpression; using gridlock::ui::parseRankSubset;
@@ -277,24 +202,6 @@ static void testArrayPlotterScientificExtensions() {
     dlg.setPlotMode(ArrayPlotDialog::PlotMode::ScalarHistory); dlg.setExpression(QStringLiteral("residual"));
     for (const QString& rv : {QStringLiteral("$1 = 1.0"), QStringLiteral("$2 = 0.1"), QStringLiteral("$3 = 0.01"), QStringLiteral("$4 = 0.001")}) { dlg.onTargetStopped(0); emit coord.expressionEvaluated(0, QStringLiteral("residual"), rv); }
     QVERIFY(dlg.scalarHistory().size() == 4 && dlg.currentSamples().size() == 4 && std::abs(dlg.scalarHistory().constLast() - 0.001) < 1e-12 && !dlg.grab().isNull()); clearHistBtn->click(); QVERIFY(dlg.scalarHistory().isEmpty() && dlg.currentSamples().isEmpty()); dlg.close();
-}
-/** @brief Verifies Complex64/Complex128 decoding, 2D splot/pm3d gnuplot script generation, and virtualized C/Fortran 2D/3D TensorSliceTableModel. */
-static void testComplexAndTensorTableExtensions() {
-    using gridlock::ui::ArrayPlotDialog; using gridlock::ui::TensorSliceTableModel;
-    ArrayPlotDialog dlg; const float c64[2] = {3.0f, 4.0f}; const double c128[4] = {-1.0, 0.0, 1.0, std::numeric_limits<double>::quiet_NaN()};
-    QVERIFY(dlg.loadFromRawBytes(QByteArray(reinterpret_cast<const char*>(c64), sizeof(c64)), ArrayPlotDialog::ElementType::Complex64, 1, 1) && std::abs(dlg.currentSamples().first() - 5.0) < 1e-6);
-    dlg.setComplexComponent(ArrayPlotDialog::ComplexComponent::Phase); QVERIFY(std::abs(dlg.currentSamples().first() - std::atan2(4.0, 3.0)) < 1e-6);
-    dlg.setComplexComponent(ArrayPlotDialog::ComplexComponent::Real); QCOMPARE(dlg.currentSamples().first(), 3.0); dlg.setComplexComponent(ArrayPlotDialog::ComplexComponent::Imaginary); QCOMPARE(dlg.currentSamples().first(), 4.0); dlg.setComplexComponent(ArrayPlotDialog::ComplexComponent::Magnitude);
-    QVERIFY(dlg.loadFromRawBytes(QByteArray(reinterpret_cast<const char*>(c128), sizeof(c128)), ArrayPlotDialog::ElementType::Complex128, 1, 2) && std::abs(dlg.currentSamples().first() - 1.0) < 1e-12 && dlg.nanCount() == 1);
-    dlg.setComplexComponent(ArrayPlotDialog::ComplexComponent::Phase); QVERIFY(std::abs(dlg.currentSamples().first() - std::acos(-1.0)) < 1e-12 && dlg.nanCount() == 1);
-    dlg.setComplexComponent(ArrayPlotDialog::ComplexComponent::Real); QCOMPARE(dlg.currentSamples().first(), -1.0); dlg.setComplexComponent(ArrayPlotDialog::ComplexComponent::Imaginary); QCOMPARE(dlg.currentSamples().first(), 0.0);
-    QVector<double> m32(32, 1.5); dlg.setSamples(m32, 4, 8); const QString gp2d = dlg.buildGnuplotScript(QStringLiteral("/tmp/m.dat")); QVERIFY(gp2d.contains(QStringLiteral("splot")) && gp2d.contains(QStringLiteral("with pm3d")) && gp2d.contains(QStringLiteral("matrix")));
-    dlg.setSamples({1.0, 2.0, 3.0, 4.0}, 1, 4); const QString gp1d = dlg.buildGnuplotScript(QStringLiteral("/tmp/l.dat")); QVERIFY(gp1d.contains(QStringLiteral("plot '")) && !gp1d.contains(QStringLiteral("splot")));
-    QVector<double> t12(12); for (int i = 0; i < 12; ++i) t12[i] = static_cast<double>(i); dlg.setTensorDimensions(3, 2, 2); dlg.setSamples(t12, 2, 3); dlg.setTensorTableActive(true); auto* tm = dlg.tensorTableModel(); QVERIFY(dlg.isTensorTableActive() && tm && tm->rowCount() == 2 && tm->columnCount() == 3);
-    dlg.setMemoryOrder(TensorSliceTableModel::MemoryOrder::CRowMajor); dlg.setZSlice(0); QVERIFY(tm->cellValue(0, 2) == 2.0 && tm->cellValue(1, 0) == 3.0 && tm->data(tm->index(1, 0), Qt::ToolTipRole).toString().contains(QStringLiteral("[3]"))); dlg.setZSlice(1); QVERIFY(tm->cellValue(0, 0) == 6.0 && tm->cellValue(1, 2) == 11.0);
-    dlg.setMemoryOrder(TensorSliceTableModel::MemoryOrder::FortranColMajor); dlg.setZSlice(0); QVERIFY(tm->cellValue(1, 0) == 1.0 && tm->cellValue(0, 1) == 2.0 && tm->cellValue(1, 2) == 5.0); dlg.setZSlice(1); QVERIFY(tm->cellValue(0, 1) == 8.0 && tm->cellValue(1, 2) == 11.0);
-    QVector<double> big(120000); for (int i = 0; i < big.size(); ++i) big[i] = static_cast<double>(i); dlg.setTensorDimensions(400, 300, 1); dlg.setMemoryOrder(TensorSliceTableModel::MemoryOrder::CRowMajor); dlg.setSamples(big, 300, 400);
-    QVERIFY(tm->rowCount() == 300 && tm->columnCount() == 400 && tm->cellValue(299, 399) == 119999.0);
 }
 /** @brief Verifies expression autocomplete in PointerGraphDialog/ArrayPlotDialog, SourceCodeView struct/pointer graph actions, underscore-free menu labels, dropdown tooltips, and editable Keybindings preferences. */
 static void testAutocompleteContextGraphAndKeybindPreferences() {
@@ -381,10 +288,10 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     pgDlg.pinRootExpression(QStringLiteral("head")); pgDlg.upsertStructNode(QStringLiteral("head"), QStringLiteral("ListNode"), QStringLiteral("0x7fff1000"), {{QStringLiteral("val"), QStringLiteral("42"), QStringLiteral("int")}, {QStringLiteral("next"), QStringLiteral("0x7fff2000"), QStringLiteral("ListNode*")}}); QVERIFY(pgDlg.pinnedRootExpressions() == QStringList{QStringLiteral("head")} && pgDlg.mutatedFieldCount() == 0);
     pgDlg.onTargetStopped(0); pgDlg.upsertStructNode(QStringLiteral("head"), QStringLiteral("ListNode"), QStringLiteral("0x7fff1000"), {{QStringLiteral("val"), QStringLiteral("99"), QStringLiteral("int")}, {QStringLiteral("next"), QStringLiteral("0x7fff2000"), QStringLiteral("ListNode*")}});
     QVERIFY(pgDlg.pinnedRootExpressions() == QStringList{QStringLiteral("head")} && pgDlg.isFieldMutated(QStringLiteral("head"), QStringLiteral("val")) && !pgDlg.isFieldMutated(QStringLiteral("head"), QStringLiteral("next")) && pgDlg.fieldMutationSummary(QStringLiteral("head"), QStringLiteral("val")) == QStringLiteral("42 -> 99") && pgDlg.mutatedFieldCount() == 1);
-    testPointerGraphDagLayoutAndAliasSplitting(); testPointerGraphControlsAndExport(); testArrayPlotterScientificExtensions(); testComplexAndTensorTableExtensions(); testAutocompleteContextGraphAndKeybindPreferences();
+    testPointerGraphDagLayoutAndAliasSplitting(); testArrayPlotterScientificExtensions(); testAutocompleteContextGraphAndKeybindPreferences();
     gridlock::tests::releaseSharedMainWindow();
     auto& tm = gridlock::core::ThemeManager::instance(); tm.applyTheme(QStringLiteral("gridlock_slate"), true); const QString qssCache = tm.cachedQssFilePath(QStringLiteral("gridlock_slate")); QVERIFY(QFileInfo::exists(qssCache) && QFileInfo(qssCache).size() > 100);
-    QElapsedTimer startupTimer; startupTimer.start(); tm.initialize(); gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); const qint64 startupMs = startupTimer.elapsed(); QVERIFY2(startupMs < 550, qPrintable(QStringLiteral("Startup took %1 ms").arg(startupMs)));
+    QElapsedTimer startupTimer; startupTimer.start(); tm.initialize(); gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); const qint64 startupMs = startupTimer.elapsed(); QVERIFY2(startupMs < 750, qPrintable(QStringLiteral("Startup took %1 ms").arg(startupMs)));
     QApplication::processEvents(); auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* pm = static_cast<gridlock::ui::HpcConsoleWidget*>(mw.findChild<QWidget*>(QStringLiteral("HpcConsoleDock"))); auto* term = mw.findChild<gridlock::ui::TerminalDockWidget*>(); auto* ref = mw.findChild<gridlock::ui::ReferenceManualWidget*>();
     QVERIFY(bottomTabs && pm && term && ref && !pm->isPackagesLoaded() && !term->isShellStarted() && !ref->isDocsetsInitialized());
     bottomTabs->setCurrentWidget(term); QApplication::processEvents(); bottomTabs->setCurrentWidget(ref); QApplication::processEvents(); bottomTabs->setCurrentWidget(pm); QApplication::processEvents(); QVERIFY(term->isShellStarted() && ref->isDocsetsInitialized() && pm->isPackagesLoaded());

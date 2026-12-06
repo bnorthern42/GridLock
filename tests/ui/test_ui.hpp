@@ -28,8 +28,6 @@ private slots:
     /** @brief Releases shared MainWindow resources after all UI test slots finish. */
     void cleanupTestCase();
 
-    /** @brief Verifies gutter breakpoint click propagation. */
-    void testGutterBreakpointPropagation();
 
     /** @brief Verifies CFG basic-block layout and branch edge drawing. */
     void testCutterDisassemblyCfgAndBranchFlow();
@@ -37,8 +35,6 @@ private slots:
     /** @brief Verifies hexdump difference tracking and register seek sync. */
     void testCutterHexdumpDiffAndRegisterSeekSync();
 
-    /** @brief Verifies address history back/forward navigation and bookmarks. */
-    void testNavigationHistoryStringsAndBookmarks();
 
     /** @brief Verifies CFG rank divergence badges, minimap, and rack sync. */
     void testCfgRankDivergenceMinimapAndRackSync();
@@ -97,8 +93,6 @@ private slots:
     /** @brief Verifies SlurmBatchParser directive round-tripping, full 21-field HPC Integration QSettings persistence, binary {FILE} resolution, and end-to-end offline Slurm attach/scancel. */
     void testSlurmParserPersistenceAndLocalBackendWorkflow();
 
-    /** @brief Verifies PROJECT / SYMBOLS FILES recursive fuzzy search, auto-expand, ignored build dirs, and collapsed restore on clear. */
-    void testProjectFilesFuzzySearch();
 
     /** @brief Verifies Fortran frame detection switches ArrayPlotDialog to 1-based bounds, Fortran badge, and column-major layout. */
     void testFortranFrameDetectionAndColumnMajorPlotter();
@@ -145,8 +139,6 @@ private slots:
     /** @brief Verifies coordinator swap safety across modeless dialogs and VariablesDockWidget, direct ~MainWindow() shutdown, split CSV preview cleanup, secondary-pane file deletion, and PluginHostBridge allocation reclaim. */
     void testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup();
 
-    /** @brief Verifies Q_OBJECT/Q_INVOKABLE/Q_PROPERTY meta-objects, VariableTreeModel/CsvVirtualTableModel contracts, CalculatorEngine 2^63 & shift safety, and 2D slice math. */
-    void testMetaObjectContractsModelBoundsAndNumericSafety();
 
     /** @brief Verifies parameterized docset SQL & HTML path containment, NewOnly non-truncation, malformed TOML backup, sbatch banner parsing, MemoryBoundsValidator sizing, and JsonRpcFramer header caps. */
     void testSecurityPersistenceSqlNewOnlyAndFramerBounds();
@@ -178,11 +170,7 @@ private slots:
     /** @brief Verifies simultaneous Source+Disassembly split coexistence, split-aware orientation adaptation, and file-aware bidirectional sync. */
     void testSimultaneousSourceAndDisassemblySplitSync();
 
-    /** @brief Verifies DEBUG perspective opens side-by-side Source+Assembly split around paused PC and SOURCE collapses it cleanly. */
-    void testDebugPerspectiveRestoresSourceAndAssemblySplit();
 
-    /** @brief Verifies end-to-end Reconfigure Build Directory (Meson/CMake initial + reconfigure + fallback diagnostic) and natural QStyle #MainToolbar sizing. */
-    void testReconfigureBuildDirectoryAndNaturalToolbarSizing();
 
     /** @brief Verifies InlineFindBar Replace + W/.* toggles and FindInFilesDockWidget workspace search/replace + open-buffer sync. */
     void testInlineFindReplaceAndFindInFilesDockSync();

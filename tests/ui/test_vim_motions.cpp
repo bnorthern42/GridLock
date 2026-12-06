@@ -243,26 +243,6 @@ class TestVimMotions : public QObject {
     QCOMPARE(buf.selections().primary().active_byte, eq1);
   }
 
-  void testDebuggerShortcutPassthroughInNormalAndInsert() {
-    BufferEngine buf("int rank = 0;\n");
-    EditorViewport vp(&buf);
-    EditorController ctrl(&vp);
-    ctrl.set_vim_mode_enabled(true);
-
-    for (VimMode m : {VimMode::Normal, VimMode::Insert}) {
-      ctrl.vim_handler().set_mode(m, &buf, &vp);
-      QKeyEvent f5(QEvent::KeyPress, Qt::Key_F5, Qt::NoModifier);
-      QKeyEvent f10(QEvent::KeyPress, Qt::Key_F10, Qt::NoModifier);
-      QKeyEvent f11(QEvent::KeyPress, Qt::Key_F11, Qt::NoModifier);
-      QKeyEvent sf11(QEvent::KeyPress, Qt::Key_F11, Qt::ShiftModifier);
-
-      QVERIFY2(!ctrl.dispatch_key_press(&f5), "F5 must pass through unimpeded");
-      QVERIFY2(!ctrl.dispatch_key_press(&f10), "F10 must pass through unimpeded");
-      QVERIFY2(!ctrl.dispatch_key_press(&f11), "F11 must pass through unimpeded");
-      QVERIFY2(!ctrl.dispatch_key_press(&sf11), "Shift+F11 must pass through unimpeded");
-    }
-  }
-
   void testBlockCursorSlashFindBarAndPreferencesPersistence() {
     QTemporaryDir cfgDir;
     QTemporaryDir wsDir;

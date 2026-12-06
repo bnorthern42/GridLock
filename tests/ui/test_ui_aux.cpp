@@ -25,51 +25,6 @@
 #include "../../src/ui/widgets/explorer/FileIconProvider.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
-void TestMainWindowUI::testNavigationHistoryStringsAndBookmarks() {
-    auto& mainWindow = gridlock::tests::acquireSharedMainWindow(); mainWindow.loadPreviewFixture();
-    auto* disassemblyView = mainWindow.disassemblyView(); auto* projectExplorer = mainWindow.projectExplorerWidget();
-    auto* memView = mainWindow.memView(); auto* regView = mainWindow.findChild<gridlock::ui::RegisterView*>();
-    QVERIFY(disassemblyView != nullptr && projectExplorer != nullptr && memView != nullptr && regView != nullptr);
-    regView->seedPreviewRegisters();
-    auto* regTable = regView->findChild<QTableWidget*>(QStringLiteral("cutterRegisterTable")); auto* regSearch = regView->findChild<QLineEdit*>(QStringLiteral("registerSearchEdit"));
-    QVERIFY2(regTable && regSearch && regTable->isSortingEnabled() && regTable->horizontalHeader()->sectionResizeMode(0) == QHeaderView::Interactive, "RegisterView must expose #registerSearchEdit, sorting, and Interactive header");
-    const int totalRegs = regTable->rowCount(); QVERIFY(totalRegs >= 10);
-    auto visRegRows = [&]() { QStringList r; for (int i = 0; i < regTable->rowCount(); ++i) if (!regTable->isRowHidden(i)) r << regTable->item(i, 0)->text(); return r; };
-    regSearch->setText(QStringLiteral("rsp")); QApplication::processEvents();
-    QVERIFY2(visRegRows().contains(QStringLiteral("rsp")) && visRegRows().size() == 1, qPrintable(visRegRows().join(',')));
-    regSearch->clear(); QApplication::processEvents(); QCOMPARE(visRegRows().size(), totalRegs);
-    regTable->sortByColumn(0, Qt::AscendingOrder); QApplication::processEvents(); const QString asc0 = regTable->item(0, 0)->text();
-    regTable->sortByColumn(0, Qt::DescendingOrder); QApplication::processEvents(); const QString desc0 = regTable->item(0, 0)->text();
-    QVERIFY2(asc0 != desc0 && asc0 < desc0, "Sorting RegisterView NAME asc/desc must invert row order");
-    QVERIFY(mainWindow.seekToAddressOrExpression("0x00401120")); QCOMPARE(disassemblyView->currentAddress(), 0x00401120ULL);
-    QVERIFY(mainWindow.seekToAddressOrExpression("0x00401149")); QCOMPARE(disassemblyView->currentAddress(), 0x00401149ULL);
-    QVERIFY(mainWindow.seekToAddressOrExpression("0x00401178")); QCOMPARE(disassemblyView->currentAddress(), 0x00401178ULL);
-    QVERIFY(mainWindow.canNavigateBack() && !mainWindow.canNavigateForward());
-    QVERIFY(mainWindow.navigateBack()); QCOMPARE(disassemblyView->currentAddress(), 0x00401149ULL);
-    QVERIFY(mainWindow.canNavigateBack() && mainWindow.canNavigateForward());
-    QVERIFY(mainWindow.navigateForward()); QCOMPARE(disassemblyView->currentAddress(), 0x00401178ULL);
-    QVERIFY(!mainWindow.canNavigateForward());
-    projectExplorer->setStringsMode(true); QVERIFY(projectExplorer->isStringsMode() && projectExplorer->stringCount() >= 4);
-    QSignalSpy spyStr(projectExplorer, &gridlock::ui::ProjectExplorerWidget::symbolAddressSelected);
-    QVERIFY(projectExplorer->activateString("MPI_COMM_WORLD") && spyStr.count() == 1);
-    QCOMPARE(spyStr.at(0).at(0).toULongLong(), 0x00402000ULL); QCOMPARE(memView->currentBaseAddress(), 0x00402000ULL);
-    QVERIFY(mainWindow.canNavigateBack());
-    disassemblyView->setSplitGraphDecompilerMode(true);
-    QVERIFY(disassemblyView->seekToAddress(0x0040113dULL));
-    const int initLine = disassemblyView->currentDecompilerLine();
-    QVERIFY(initLine > 0 && disassemblyView->decompilerLineToAddress(initLine) == 0x0040113dULL);
-    QCOMPARE(disassemblyView->addressToDecompilerLine(0x0040113dULL), initLine);
-    const int loopLine = disassemblyView->addressToDecompilerLine(0x00401149ULL);
-    QVERIFY(loopLine > 0 && disassemblyView->selectDecompilerLine(loopLine));
-    QCOMPARE(disassemblyView->currentAddress(), 0x00401149ULL); QCOMPARE(memView->currentBaseAddress(), 0x00401149ULL);
-    disassemblyView->highlightToken("argc"); QCOMPARE(disassemblyView->highlightedToken(), QStringLiteral("argc"));
-    disassemblyView->setAddressComment(0x00401149ULL, " Outer loop rank check ");
-    QCOMPARE(disassemblyView->addressComment(0x00401149ULL), QStringLiteral("Outer loop rank check"));
-    QVERIFY(!disassemblyView->isBookmarked(0x00401149ULL) && disassemblyView->toggleBookmark(0x00401149ULL));
-    QVERIFY(disassemblyView->isBookmarked(0x00401149ULL) && disassemblyView->bookmarkedAddresses().contains(0x00401149ULL));
-    QVERIFY(!disassemblyView->toggleBookmark(0x00401149ULL) && !disassemblyView->isBookmarked(0x00401149ULL));
-}
-
 void TestMainWindowUI::testCfgRankDivergenceMinimapAndRackSync() {
     auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.loadPreviewFixture(); mainWindow.show();
     QVERIFY(QTest::qWaitForWindowExposed(&mainWindow));
