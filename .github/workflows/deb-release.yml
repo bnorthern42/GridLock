@@ -28,6 +28,12 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
       QT_QPA_PLATFORM: offscreen
+      CCACHE_DIR: ${{ github.home }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: "1"
+      CCACHE_COMPRESSLEVEL: "6"
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      CCACHE_BASEDIR: ${{ github.workspace }}
 
     steps:
       - name: Checkout repository and submodules
@@ -41,6 +47,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             g++ \
+            ccache \
+            mold \
             cmake \
             meson \
             ninja-build \
@@ -62,12 +70,14 @@ jobs:
             openmpi-bin \
             libopenmpi-dev
 
-      - name: Configure ccache
-        uses: hendrikmuhs/ccache-action@v1.2
+      - name: Restore ccache
+        uses: actions/cache@v4
         with:
-          key: deb-${{ runner.os }}-${{ github.ref_name }}
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-deb-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
           restore-keys: |
-            deb-${{ runner.os }}-
+            ccache-${{ runner.os }}-${{ runner.arch }}-deb-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
+            ccache-${{ runner.os }}-${{ runner.arch }}-deb-
 
       - name: Build Qt-Advanced-Stylesheets submodule
         run: |
@@ -90,8 +100,12 @@ jobs:
             --prefix=/usr \
             --buildtype=release \
             -Dlua=auto \
-            -Dplugin_playground=false
+            -Dplugin_playground=false \
+            -Dc_link_args=-fuse-ld=mold \
+            -Dcpp_link_args=-fuse-ld=mold
+          ccache -z
           meson compile -C builddir gridlock gridlock_lua gridlock_pmpi
+          ccache -s
 
       - name: Build Debian .deb package
         run: |

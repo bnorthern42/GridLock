@@ -30,6 +30,12 @@ jobs:
       QT_QPA_PLATFORM: "offscreen"
       OMPI_ALLOW_RUN_AS_ROOT: "1"
       OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
+      CCACHE_DIR: ${{ github.home }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: "1"
+      CCACHE_COMPRESSLEVEL: "6"
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      CCACHE_BASEDIR: ${{ github.workspace }}
 
     steps:
       - name: Install system dependencies
@@ -38,6 +44,8 @@ jobs:
           apt-get install -y --no-install-recommends \
             build-essential \
             g++ \
+            ccache \
+            mold \
             clang \
             clangd \
             cmake \
@@ -112,6 +120,15 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-appimage-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ runner.arch }}-appimage-${{ hashFiles('meson.build', 'meson_options.txt', '**/meson.build') }}-
+            ccache-${{ runner.os }}-${{ runner.arch }}-appimage-
+
       - name: Compile Qt-Advanced-Stylesheets
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -119,17 +136,26 @@ jobs:
           cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -GNinja \
             -DQT_VERSION_MAJOR=6 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           ninja -C external/Qt-Advanced-Stylesheets/build
           ninja -C external/Qt-Advanced-Stylesheets/build install
           ldconfig
 
       - name: Configure and Run Full Test Harness (Headless)
         run: |
-          meson setup builddir --prefix=/usr --buildtype=release -Db_coverage=false
+          meson setup builddir \
+            --prefix=/usr \
+            --buildtype=release \
+            -Db_coverage=false \
+            -Dc_link_args=-fuse-ld=mold \
+            -Dcpp_link_args=-fuse-ld=mold
+          ccache -z
           ninja -C builddir gridlock
           bash scripts/build_appimage.sh --appdir-only
           QT_QPA_PLATFORM=offscreen OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 meson test -C builddir --print-errorlogs $(meson test -C builddir --list | grep -v ui_tests)
+          ccache -s
 
       - name: Build GridLock AppImage
         run: |
