@@ -207,6 +207,17 @@ public:
     /** @brief Returns true when hidden dotfiles and dot-directories are visible in the FILES tree. */
     bool showHiddenFiles() const noexcept { return m_showHiddenFiles; }
 
+    /**
+     * @brief Shows or hides the binary-inspection tabs (`SYMBOLS` and `STRINGS`) in the mode bar.
+     *
+     * When hidden (e.g. in `SOURCE` perspective), falls back to `FILES` if `SYMBOLS` or `STRINGS`
+     * was active, keeping `FILES` (and optional `PLAYGROUND`) accessible.
+     */
+    void setBinaryTabsVisible(bool visible);
+
+    /** @brief Returns true when `SYMBOLS` and `STRINGS` tabs are visible in the left pane mode bar. */
+    bool areBinaryTabsVisible() const noexcept { return m_binaryTabsVisible; }
+
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
     /** @brief Mounts the opt-in Plugin Playground widget as the 4th left-sidebar tab (`PLAYGROUND`). */
     void attachPlaygroundTab(QWidget* playgroundWidget);
@@ -293,6 +304,7 @@ private:
     QVector<QPair<QString, QString>> m_indexedFiles;
     bool m_fileIndexDirty = true;
     bool m_showHiddenFiles = false;
+    bool m_binaryTabsVisible = true;
     QPushButton* m_openFolderBtn = nullptr;
     QPushButton* m_collapseAllBtn = nullptr;
     QPushButton* m_filesModeBtn = nullptr;

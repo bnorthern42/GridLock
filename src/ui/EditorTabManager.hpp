@@ -302,6 +302,16 @@ signals:
     /// Emitted when a gutter popup or menu requests opening Execution Control Center for `(file, line)`.
     void openExecutionControlRequested(const QString& file, int line);
 
+    /// Emitted when a gutter Ctrl+Click updates timepoint pairing state (status bar hint).
+    void timepointStatusMessage(const QString& message);
+
+    /// Emitted when a gutter Ctrl+Click completes a paired `T0 -> T1` timepoint in EventPointRegistry.
+    void timepointPairCreated(uint64_t eventPointId, const QString& startFile, int startLine,
+                              const QString& endFile, int endLine);
+
+    /// Emitted when clicking an existing emerald timepoint bubble clears a paired timepoint.
+    void timepointRemoved(uint64_t eventPointId, const QString& file, int startLine, int endLine);
+
     /// Emitted when the user hovers over an identifier token in either editor pane.
     void hoverVariableRequested(const QString& varName, const QPoint& globalPos);
 

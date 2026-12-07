@@ -9,12 +9,14 @@
 #include "../docks/ExecutionControlDock.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../EditorTabManager.hpp"
+#include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/managers/BreakpointManager.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 
 #include <algorithm>
 
 #include <QDockWidget>
+#include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
 #include <QHash>
@@ -22,6 +24,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QScopedValueRollback>
+#include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
 #include <QToolButton>
@@ -418,11 +421,8 @@ void MainWindow::setupExecutionControlDock() {
   m_dockHomeSlots[m_executionControlDock] = {nullptr, -1, Qt::RightDockWidgetArea};
 
   addDockWidget(Qt::RightDockWidgetArea, m_executionControlDock);
-  if (auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"))) {
-    tabifyDockWidget(bpDock, m_executionControlDock);
-  } else if (auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
-    tabifyDockWidget(cstackDock, m_executionControlDock);
-  }
+  m_executionControlDock->setFloating(true);
+  m_executionControlDock->resize(880, 620);
   m_executionControlDock->hide();
 
   connect(m_executionControlDock, &ExecutionControlDock::navigateToSourceRequested, this,
@@ -439,6 +439,33 @@ void MainWindow::setupExecutionControlDock() {
           [this](gridlock::core::execution::EventPointType preferred) {
             openCreateEventPointDialog(static_cast<int>(preferred));
           });
+
+  if (m_editorTabManager) {
+    connect(m_editorTabManager, &EditorTabManager::timepointStatusMessage, this,
+            [this](const QString& msg) {
+              if (statusBar()) statusBar()->showMessage(msg, 4500);
+            });
+    connect(m_editorTabManager, &EditorTabManager::timepointPairCreated, this,
+            [this](uint64_t, const QString& startFile, int startLine, const QString& endFile, int endLine) {
+              if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+                const QString sf = QFileInfo(startFile).absoluteFilePath();
+                const QString ef = QFileInfo(endFile).absoluteFilePath();
+                if (startLine > 0) gdbCoord->broadcastBreakpoint(sf, startLine, true, QString());
+                if (endLine > 0) gdbCoord->broadcastBreakpoint(ef, endLine, true, QString());
+              }
+              if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+            });
+    connect(m_editorTabManager, &EditorTabManager::timepointRemoved, this,
+            [this](uint64_t, const QString& file, int startLine, int endLine) {
+              if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+                const QString af = QFileInfo(file).absoluteFilePath();
+                const auto kept = m_persistentBreakpoints.value(af);
+                if (startLine > 0 && !kept.contains(startLine)) gdbCoord->broadcastBreakpoint(af, startLine, false);
+                if (endLine > 0 && !kept.contains(endLine)) gdbCoord->broadcastBreakpoint(af, endLine, false);
+              }
+              if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+            });
+  }
 }
 
 void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOneBased) {
@@ -453,8 +480,20 @@ void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOne
   m_executionControlDock->setBackendAndRankSummary(
       backend, static_cast<int>(m_latestStates.size()));
   m_executionControlDock->refreshFromRegistry();
+  if (m_executionControlDock->isFloating() &&
+      !m_executionControlDock->property("gl_exec_positioned").toBool()) {
+    const int popW = (isVisible() && width() > 0) ? std::min(900, std::max(640, width() - 120)) : 880;
+    const int popH = (isVisible() && height() > 0) ? std::min(640, std::max(460, height() - 120)) : 620;
+    m_executionControlDock->resize(popW, popH);
+    if (isVisible() && width() > 0 && height() > 0) {
+      const QPoint center = frameGeometry().center();
+      m_executionControlDock->move(center.x() - popW / 2, center.y() - popH / 2);
+    }
+    m_executionControlDock->setProperty("gl_exec_positioned", true);
+  }
   m_executionControlDock->show();
   m_executionControlDock->raise();
+  m_executionControlDock->activateWindow();
   if (!filePath.trimmed().isEmpty() && lineOneBased > 0) {
     (void)m_executionControlDock->focusSourceLocation(filePath, lineOneBased);
   }

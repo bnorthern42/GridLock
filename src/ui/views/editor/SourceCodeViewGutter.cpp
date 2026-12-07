@@ -463,6 +463,9 @@ GutterMarkerState SourceCodeView::gutterMarkerKindForLine(int lineOneBased) cons
         return breakpointCondition(lineOneBased).isEmpty() ? GutterMarkerState::Breakpoint : GutterMarkerState::ConditionalBreakpoint;
     }
     if (isExec) return GutterMarkerState::ExecutionPc;
+    const QString tpRole = timepointRoleBadgeForLine(lineOneBased);
+    if (tpRole == QStringLiteral("T0")) return GutterMarkerState::TimepointStart;
+    if (tpRole == QStringLiteral("T1")) return GutterMarkerState::TimepointEnd;
     if (lineOneBased > 0 && lineOneBased == m_hoveredGutterLine) return GutterMarkerState::HoverPreview;
     return GutterMarkerState::None;
 }
@@ -612,6 +615,18 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                     painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor("#4ec9b0"));
                     break;
                 }
+                case GutterMarkerState::TimepointStart:
+                case GutterMarkerState::TimepointEnd: {
+                    const bool isPending = isPendingTimepointStartLine(lineOneBased);
+                    const QString badge = (markerKind == GutterMarkerState::TimepointStart) ? QStringLiteral("T0") : QStringLiteral("T1");
+                    painter.setPen(QPen(QColor(isDark ? "#34D399" : "#059669"), 1.5, isPending ? Qt::DashLine : Qt::SolidLine));
+                    painter.setBrush(QColor("#10B981"));
+                    painter.drawEllipse(QPointF(cx, cy), 5.8, 5.8);
+                    QFont tpFont = baseGutterFont; tpFont.setBold(true); tpFont.setPixelSize(7); painter.setFont(tpFont);
+                    painter.setPen(QColor("#ffffff"));
+                    painter.drawText(QRectF(cx - 5.8, cy - 5.8, 11.6, 11.6), Qt::AlignCenter, badge);
+                    break;
+                }
                 case GutterMarkerState::None:
                     if (const auto sit = signByLine.constFind(lineOneBased); sit != signByLine.constEnd()) {
                         QFont sFont = baseGutterFont; sFont.setBold(true); sFont.setPointSize(std::max(7, baseGutterFont.pointSize() - 2));
@@ -639,7 +654,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         }
 
         QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
-        painter.setPen((lineOneBased == m_executionLine) ? QColor("#4ec9b0") : isHovered ? QColor("#61afef") : hasBreakpoint(lineOneBased) ? bpColor : QColor("#6b7280"));
+        painter.setPen((lineOneBased == m_executionLine) ? QColor("#4ec9b0") : hasTimepointAtLine(lineOneBased) ? QColor("#10B981") : isHovered ? QColor("#61afef") : hasBreakpoint(lineOneBased) ? bpColor : QColor("#6b7280"));
         const int foldLaneW = gutterFoldLaneWidth();
         const int numLeft = iconLaneW + rankLaneW + 2, numWidth = std::max(12, gutterW - numLeft - foldLaneW - 6);
         painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));

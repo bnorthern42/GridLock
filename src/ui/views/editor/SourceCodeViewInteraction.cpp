@@ -252,6 +252,16 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         m_lineNumberArea->update();
         return;
     }
+    if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier)) {
+        handleTimepointGutterCtrlClick(lineNum);
+        m_lineNumberArea->update();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && !hasBreakpoint(lineNum) && hasTimepointAtLine(lineNum)) {
+        handleTimepointGutterCtrlClick(lineNum);
+        m_lineNumberArea->update();
+        return;
+    }
     if (event->button() == Qt::RightButton && (event->modifiers() & Qt::ShiftModifier)) {
         std::unique_ptr<QMenu> gMenu(createBreakpointContextMenuAtLine(lineNum, this));
         gMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));

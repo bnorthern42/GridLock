@@ -290,6 +290,14 @@ public:
     QMenu* createBreakpointContextMenuAtLine(int lineOneBased, QWidget* menuParent = nullptr);
     bool triggerContextActionAtLine(int lineOneBased, const QString& actionSubstring);
     void openExecutionControlForLine(int lineOneBased);
+    void handleTimepointGutterCtrlClick(int lineOneBased);
+    bool hasTimepointAtLine(int lineOneBased) const;
+    bool isPendingTimepointStartLine(int lineOneBased) const noexcept {
+        return m_pendingTimepointStartLine == lineOneBased && lineOneBased > 0;
+    }
+    int pendingTimepointStartLine() const noexcept { return m_pendingTimepointStartLine; }
+    QString timepointRoleBadgeForLine(int lineOneBased) const;
+    static QColor timepointBubbleColor() noexcept { return QColor(QStringLiteral("#10B981")); }
 
     // --- Plugin Hooks, Annotations & Host Bridge ---
     using PluginLineAnnotation = SourcePluginLineAnnotation;
@@ -335,6 +343,10 @@ signals:
     void breakpointOptionsChanged(const QString& file, int line, int ignoreCount, const QString& logMessage);
     void breakpointEnabledToggled(const QString& file, int line, bool enabled);
     void openExecutionControlRequested(const QString& file, int line);
+    void timepointStatusMessage(const QString& message);
+    void timepointPairCreated(uint64_t eventPointId, const QString& startFile, int startLine,
+                              const QString& endFile, int endLine);
+    void timepointRemoved(uint64_t eventPointId, const QString& file, int startLine, int endLine);
     void temporaryBreakpointInserted(const QString& file, int line, const QString& condition, int rankFilter);
     void breakpointCommandsChanged(const QString& file, int line, const QStringList& commands);
     void hoverVariableRequested(const QString& varName, const QPoint& globalPos);
@@ -470,6 +482,7 @@ private:
     QPoint m_lastGlobalMousePos;
     int m_executionLine = -1;
     int m_hoveredGutterLine = -1;
+    int m_pendingTimepointStartLine = -1;
     int m_activeFocusRank = 0;
     bool m_pcDragCandidate = false;
     bool m_draggingExecutionPc = false;

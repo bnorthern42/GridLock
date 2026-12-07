@@ -99,6 +99,16 @@ void ProjectExplorerWidget::setPlaygroundMode(bool enabled) {
 
 bool ProjectExplorerWidget::isStringsMode() const { return m_stack && m_stack->currentIndex() == 2; }
 
+void ProjectExplorerWidget::setBinaryTabsVisible(bool visible) {
+  m_binaryTabsVisible = visible;
+  if (!visible && (isSymbolsMode() || isStringsMode())) {
+    setSymbolsMode(false);
+  }
+  if (m_symbolsModeBtn) m_symbolsModeBtn->setVisible(visible);
+  if (m_stringsModeBtn) m_stringsModeBtn->setVisible(visible);
+  setWindowTitle(visible ? tr("Project / Symbols") : tr("Project / Files"));
+}
+
 int ProjectExplorerWidget::stringCount() const {
   return m_stringsTable ? m_stringsTable->rowCount() : static_cast<int>(m_strings.size());
 }

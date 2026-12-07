@@ -314,6 +314,17 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   m_workspacePerspective = perspective;
   ensureTwoZoneRightDocks(false);
 
+  if (m_projectExplorerWidget) {
+    const bool showBinaryTabs = (perspective != WorkspacePerspective::Source);
+    m_projectExplorerWidget->setBinaryTabsVisible(showBinaryTabs);
+    if (QWidget* hdr = m_projectExplorerWidget->titleBarWidget()) {
+      if (auto* titleLbl = hdr->findChild<QLabel*>()) {
+        titleLbl->setText(showBinaryTabs ? QStringLiteral("PROJECT / SYMBOLS")
+                                         : QStringLiteral("PROJECT / FILES"));
+      }
+    }
+  }
+
   const bool hideIdleRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive);
   for (QDockWidget* d : {varsDock, regsDock, watchDock, cstackDock, bpDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);

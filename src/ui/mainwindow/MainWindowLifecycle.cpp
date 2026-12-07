@@ -717,6 +717,7 @@ void MainWindow::resetForTestReuse(int width, int height) {
     }
     if (m_bottomConsoleMaximized) toggleMaximizeBottomConsole();
     redockAllFloatingPanels();
+    if (auto* ecc = findChild<QDockWidget*>(QStringLiteral("ExecutionControlDock"))) { ecc->setFloating(true); ecc->resize(880, 620); ecc->setProperty("gl_exec_positioned", false); ecc->hide(); }
     if (m_disassemblySplitPinned) toggleDisassemblySplit();
     m_disassemblySplitOrientationOverride.reset();
 

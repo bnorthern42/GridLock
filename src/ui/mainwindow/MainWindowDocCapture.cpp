@@ -398,10 +398,21 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       tp.actions = {core::execution::EventAction::logMessage(QStringLiteral("Ring latency"))};
       (void)reg.addEventPoint(tp);
     }
-    ecc->refreshFromRegistry();
-    ecc->show();
-    ecc->raise();
-    if (!saveGrab(QStringLiteral("execution_control_center.png"))) return false;
+    openExecutionControlCenter();
+    ecc->resize(920, 640);
+    QApplication::processEvents();
+    if (ecc->isFloating()) {
+      QPixmap basePix = grab();
+      const QPixmap popPix = ecc->grab();
+      QPainter painter(&basePix);
+      const QPoint pos((basePix.width() - popPix.width()) / 2, (basePix.height() - popPix.height()) / 2);
+      painter.drawPixmap(pos, popPix);
+      painter.end();
+      if (!basePix.save(dir.filePath(QStringLiteral("execution_control_center.png")), "PNG", 88)) return false;
+    } else if (!saveGrab(QStringLiteral("execution_control_center.png"))) {
+      return false;
+    }
+    ecc->hide();
 
     EventPointEditorDialog epDlg(&reg, nullptr, this);
     epDlg.setTargetInputText(QStringLiteral("tutorial/deadlock_ring.cpp:34"));

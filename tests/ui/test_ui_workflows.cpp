@@ -225,10 +225,19 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     QVERIFY(srcView && disasm && navTb && varsDock && cstackDock && regDock && rackDock && rankSpin && diffGrid);
     QVERIFY(mw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveBinaryBtn")) && !mw.findChild<QPushButton*>(QStringLiteral("perspectiveMpiBtn")));
 
-    // 1. Verify idle Source perspective gives SourceCodeView >= 60% of 1280px width and hides disassembly/nav/debug docks.
+    // 1. Verify idle Source perspective gives SourceCodeView >= 60% of 1280px width, hides disassembly/nav/debug docks,
+    //    and hides SYMBOLS/STRINGS binary tabs on the left PROJECT pane.
     QCOMPARE(mw.workspacePerspective(), QStringLiteral("Source"));
     QVERIFY2(srcView->width() >= static_cast<int>(mw.width() * 0.60), qPrintable(QStringLiteral("SourceCodeView width %1 < 60%% of %2").arg(srcView->width()).arg(mw.width())));
     QVERIFY(!disasm->isVisible() && !navTb->isVisible() && !varsDock->isVisible() && !rackDock->isVisible());
+    auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+    QVERIFY(explorer != nullptr);
+    auto* symsBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerSymbolsModeBtn"));
+    auto* strsBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerStringsModeBtn"));
+    QVERIFY(symsBtn && strsBtn && symsBtn->isHidden() && strsBtn->isHidden());
+    if (QWidget* hdr = explorer->titleBarWidget(); auto* lbl = hdr ? hdr->findChild<QLabel*>() : nullptr) {
+      QCOMPARE(lbl->text(), QStringLiteral("PROJECT / FILES"));
+    }
 
     // 2. Verify DifferentialGrid starts with 0 synthetic watch columns + placeholder, and idle-only controls are disabled.
     QVERIFY(diffGrid->getWatchExpressions().empty() && !diffGrid->emptyPlaceholderText().isEmpty());
@@ -248,10 +257,21 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     rankSpin->setValue(4); QApplication::processEvents();
     QVERIFY(rackDock->isVisible() && !varRankCombo->isHidden() && !evalRankCombo->isHidden());
 
-    // 4. Verify switching perspectives does NOT force-redock floating docks and Binary mode avoids 720px overflow.
+    // 4. Verify switching perspectives does NOT force-redock floating docks, restores SYMBOLS/STRINGS in DEBUG/BINARY,
+    //    falls back to FILES in SOURCE, and Binary mode avoids 720px overflow.
+    QVERIFY(!symsBtn->isHidden() && !strsBtn->isHidden());
+    explorer->setSymbolsMode(true);
+    QVERIFY(explorer->isSymbolsMode());
     mw.toggleDockFloating(regDock); QVERIFY(mw.isDockFloating(regDock));
     mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents();
+    QVERIFY(!symsBtn->isHidden() && !strsBtn->isHidden());
+    explorer->setStringsMode(true);
+    QVERIFY(explorer->isStringsMode());
     QVERIFY(mw.isDockFloating(regDock) && disasm->isVisible() && disasm->minimumWidth() < 720 && mw.width() <= 1280);
+    mw.setWorkspacePerspective(QStringLiteral("Source")); QApplication::processEvents();
+    QVERIFY2(!explorer->isSymbolsMode() && !explorer->isStringsMode() && symsBtn->isHidden() && strsBtn->isHidden(),
+             "Returning to SOURCE perspective must fall back to FILES and hide SYMBOLS/STRINGS");
+    mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
     mw.redockAllFloatingPanels();
 
     // 5. Verify Preferences -> Plugins staging, trust approval, GitHub tab, and VariablesDockWidget Plugin Actions.

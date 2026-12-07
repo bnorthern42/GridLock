@@ -59,6 +59,8 @@ enum class GutterMarkerState {
     DisabledBreakpoint,
     TemporaryBreakpoint,
     BreakpointAndExecutionPc,
+    TimepointStart,
+    TimepointEnd,
 };
 
 /** @brief Serializes a GutterMarkerState to its stable diagnostic string token. */
@@ -72,6 +74,8 @@ inline QString toString(GutterMarkerState state) {
         case GutterMarkerState::DisabledBreakpoint:       return QStringLiteral("DisabledBreakpoint");
         case GutterMarkerState::TemporaryBreakpoint:      return QStringLiteral("TemporaryBreakpoint");
         case GutterMarkerState::BreakpointAndExecutionPc: return QStringLiteral("BreakpointAndExecutionPc");
+        case GutterMarkerState::TimepointStart:           return QStringLiteral("TimepointStart");
+        case GutterMarkerState::TimepointEnd:             return QStringLiteral("TimepointEnd");
     }
     return QStringLiteral("None");
 }
@@ -86,6 +90,8 @@ inline std::optional<GutterMarkerState> gutterMarkerStateFromString(QStringView 
     if (text == u"DisabledBreakpoint") return GutterMarkerState::DisabledBreakpoint;
     if (text == u"TemporaryBreakpoint") return GutterMarkerState::TemporaryBreakpoint;
     if (text == u"BreakpointAndExecutionPc") return GutterMarkerState::BreakpointAndExecutionPc;
+    if (text == u"TimepointStart") return GutterMarkerState::TimepointStart;
+    if (text == u"TimepointEnd") return GutterMarkerState::TimepointEnd;
     return std::nullopt;
 }
 

@@ -116,6 +116,8 @@ class TestExecutionControlDock : public QObject {
 
     auto* dock = mw.executionControlDock();
     QVERIFY2(dock != nullptr, "MainWindow must instantiate ExecutionControlDock");
+    QVERIFY2(dock->isFloating() && dock->isHidden(),
+             "ExecutionControlDock must default to floating popup mode and start hidden on clean startup");
     auto* act = mw.findChild<QAction*>(QStringLiteral("actionExecutionControlCenter"));
     QVERIFY2(act != nullptr, "View menu must register actionExecutionControlCenter (Ctrl+Shift+B)");
     QCOMPARE(act->shortcut(), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
@@ -124,6 +126,38 @@ class TestExecutionControlDock : public QObject {
     auto* sv = mw.editorTabManager()->currentSourceCodeView();
     QVERIFY(sv != nullptr);
     sv->toggleBreakpoint(3);
+
+    // 2b. Verify Ctrl+LeftClick in breakpoint gutter arms T0 (emerald green) and completes T0 -> T1 pair.
+    auto* gutter = sv->findChild<gridlock::ui::LineNumberArea*>();
+    QVERIFY(gutter != nullptr);
+    QCOMPARE(gridlock::ui::SourceCodeView::timepointBubbleColor(), QColor(QStringLiteral("#10B981")));
+    QSignalSpy tpStatusSpy(sv, &gridlock::ui::SourceCodeView::timepointStatusMessage);
+    const QPoint ptLine1(8, sv->lineCursorRect(1).center().y());
+    const QPoint ptLine4(8, sv->lineCursorRect(4).center().y());
+    QTest::mouseClick(gutter, Qt::LeftButton, Qt::ControlModifier, ptLine1);
+    QApplication::processEvents();
+    QVERIFY(sv->isPendingTimepointStartLine(1));
+    QVERIFY(sv->gutterMarkerKindForLine(1) == gridlock::ui::GutterMarkerState::TimepointStart);
+    QVERIFY(tpStatusSpy.count() >= 1 && tpStatusSpy.last().first().toString().contains(QStringLiteral("T0")));
+
+    QTest::mouseClick(gutter, Qt::LeftButton, Qt::ControlModifier, ptLine4);
+    QApplication::processEvents();
+    QCOMPARE(sv->pendingTimepointStartLine(), -1);
+    QVERIFY(sv->gutterMarkerKindForLine(1) == gridlock::ui::GutterMarkerState::TimepointStart);
+    QVERIFY(sv->gutterMarkerKindForLine(4) == gridlock::ui::GutterMarkerState::TimepointEnd);
+    EventPointFilter tpFilter;
+    tpFilter.type = EventPointType::Timepoint;
+    const auto tps = EventPointRegistry::instance().query(tpFilter);
+    QVERIFY(!tps.isEmpty());
+    QCOMPARE(tps.last().line, 1);
+    QCOMPARE(tps.last().endLine, 4);
+    QVERIFY(!tps.last().hasSuspendAction());
+
+    // Clicking an existing emerald timepoint bubble clears both endpoints cleanly.
+    QTest::mouseClick(gutter, Qt::LeftButton, Qt::NoModifier, ptLine1);
+    QApplication::processEvents();
+    QVERIFY(!sv->hasTimepointAtLine(1) && !sv->hasTimepointAtLine(4));
+    QVERIFY(EventPointRegistry::instance().query(tpFilter).isEmpty());
 
     sv->openExecutionControlForLine(3);
     QApplication::processEvents();
