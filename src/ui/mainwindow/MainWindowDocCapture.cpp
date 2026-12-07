@@ -8,6 +8,7 @@
 
 #include "MainWindow.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -31,6 +32,8 @@
 #include <QToolButton>
 #include <QTreeWidget>
 
+#include "../../core/execution_control/ActionPipeline.hpp"
+#include "../../core/execution_control/TimepointTracker.hpp"
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
@@ -378,34 +381,74 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
 
   // Execution Control Center + Universal Create Event Point Dialog.
   if (auto* ecc = executionControlDock()) {
-    auto& reg = core::execution::EventPointRegistry::instance();
-    if (reg.allEventPoints().isEmpty()) {
-      core::execution::EventPointSpec bp;
-      bp.type = core::execution::EventPointType::SourceBreakpoint;
-      bp.file = QStringLiteral("tutorial/deadlock_ring.cpp");
-      bp.line = 34;
-      bp.condition = QStringLiteral("rank == 0 && iter > 10");
-      bp.hitCount = 12;
-      bp.actions = {core::execution::EventAction::logMessage(QStringLiteral("Rank {rank} send")),
-                    core::execution::EventAction::suspend()};
-      (void)reg.addEventPoint(bp);
-      core::execution::EventPointSpec tp;
-      tp.type = core::execution::EventPointType::Timepoint;
-      tp.file = QStringLiteral("tutorial/deadlock_ring.cpp");
-      tp.line = 28;
-      tp.endFile = QStringLiteral("tutorial/deadlock_ring.cpp");
-      tp.endLine = 42;
-      tp.actions = {core::execution::EventAction::logMessage(QStringLiteral("Ring latency"))};
-      (void)reg.addEventPoint(tp);
+    const QString inspSrc = resolveWorkspacePath(QStringLiteral("tutorial/inspection_demo.cpp"));
+    if (m_editorTabManager && !inspSrc.isEmpty()) {
+      m_editorTabManager->openFile(inspSrc);
+      if (auto* sv = sourceCodeView()) {
+        sv->setCursorPosition(15, 0);
+        sv->centerCursor();
+      }
     }
+
+    auto& reg = core::execution::EventPointRegistry::instance();
+    auto& hist = core::execution::HitHistoryStore::instance();
+    auto& tracker = core::execution::TimepointTracker::instance();
+    reg.clear();
+    hist.clear();
+    tracker.resetAll();
+    tracker.setRegistry(&reg);
+    tracker.setHitHistoryStore(&hist);
+
+    core::execution::EventPointSpec bp;
+    bp.type = core::execution::EventPointType::SourceBreakpoint;
+    bp.file = deadlockSrc.isEmpty() ? QStringLiteral("tutorial/deadlock_ring.cpp") : deadlockSrc;
+    bp.line = 34;
+    bp.condition = QStringLiteral("rank == 0 && iter > 10");
+    bp.hitCount = 12;
+    bp.actions = {core::execution::EventAction::logMessage(QStringLiteral("Rank {rank} send")),
+                  core::execution::EventAction::suspend()};
+    (void)reg.addEventPoint(bp);
+
+    core::execution::EventPointSpec tp;
+    tp.type = core::execution::EventPointType::Timepoint;
+    tp.file = inspSrc.isEmpty() ? QStringLiteral("tutorial/inspection_demo.cpp") : inspSrc;
+    tp.line = 15;
+    tp.endFile = tp.file;
+    tp.endLine = 22;
+    tp.enabled = true;
+    tp.showInlineLens = true;
+    tp.groupName = QStringLiteral("Timepoints");
+    const uint64_t tpId = reg.addEventPoint(tp);
+
+    const auto baseT0 = core::execution::TimepointTracker::Clock::now();
+    const std::pair<int, int> samplesUs[] = {
+        {0, 42}, {1, 48}, {2, 55}, {0, 44}, {1, 50}, {2, 57},
+    };
+    for (int i = 0; i < 6; ++i) {
+      const auto tStart = baseT0 + std::chrono::milliseconds(i * 5);
+      tracker.recordStartHit(tpId, samplesUs[i].first, tStart);
+      (void)tracker.recordEndHit(tpId, samplesUs[i].first,
+                                 tStart + std::chrono::microseconds(samplesUs[i].second));
+    }
+
+    if (auto* sv = sourceCodeView()) {
+      sv->update();
+      if (auto* gutter = sv->editorGutter()) gutter->update();
+    }
+
     openExecutionControlCenter();
-    ecc->resize(920, 640);
+    ecc->setBackendAndRankSummary(core::execution::DebuggerBackendKind::GdbMi3, 4);
+    (void)ecc->openTimingMetricsForEventPoint(tpId);
+    ecc->resize(960, 760);
+    if (auto* tbl = ecc->eventPointsTable()) tbl->setMinimumHeight(74);
     QApplication::processEvents();
     if (ecc->isFloating()) {
       QPixmap basePix = grab();
       const QPixmap popPix = ecc->grab();
       QPainter painter(&basePix);
-      const QPoint pos((basePix.width() - popPix.width()) / 2, (basePix.height() - popPix.height()) / 2);
+      const QPoint pos(std::max(360, basePix.width() - popPix.width() - 28),
+                       std::max(48, (basePix.height() - popPix.height()) / 2));
+      painter.fillRect(QRect(pos + QPoint(6, 8), popPix.size()), QColor(0, 0, 0, 90));
       painter.drawPixmap(pos, popPix);
       painter.end();
       if (!basePix.save(dir.filePath(QStringLiteral("execution_control_center.png")), "PNG", 88)) return false;
@@ -413,6 +456,9 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       return false;
     }
     ecc->hide();
+    if (m_editorTabManager && !deadlockSrc.isEmpty()) {
+      m_editorTabManager->openFile(deadlockSrc);
+    }
 
     EventPointEditorDialog epDlg(&reg, nullptr, this);
     epDlg.setTargetInputText(QStringLiteral("tutorial/deadlock_ring.cpp:34"));
