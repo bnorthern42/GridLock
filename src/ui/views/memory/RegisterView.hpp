@@ -9,18 +9,23 @@
  * and providing interactive navigation when double-clicking or activating addresses.
  */
 
+#include <QComboBox>
+#include <QHash>
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
-#include <QHash>
 #include <QMap>
+#include <QMenu>
 #include <QPushButton>
 #include <QSet>
 #include <QString>
+#include <QTabWidget>
 #include <QTableWidget>
+#include <QTreeWidget>
 #include <QWidget>
 #include <cstdint>
 #include "../../../RankState.hpp"
+#include "../../../core/hpc/analysis/RegisterCatalog.hpp"
 
 namespace gridlock::ui {
 
@@ -100,6 +105,25 @@ public:
     /** @brief Prompts for a C++ type and casts @p regName via `castRegisterAsType`. */
     void promptCastRegisterAsType(const QString& regName);
 
+    // --- Dynamic Multi-Arch, SIMD Vector Lanes, AVX-512 Masks & Decoded Bitfields ---
+    [[nodiscard]] QTreeWidget* registerTree() const noexcept { return m_tree; }
+    [[nodiscard]] QComboBox* laneFormatCombo() const noexcept { return m_laneFormatCombo; }
+    [[nodiscard]] QComboBox* opmaskCombo() const noexcept { return m_opmaskCombo; }
+    [[nodiscard]] QLabel* archBadgeLabel() const noexcept { return m_archBadgeLabel; }
+    [[nodiscard]] core::hpc::CpuArch detectedArchitecture() const noexcept { return m_detectedArch; }
+    [[nodiscard]] core::hpc::SimdLaneFormat simdLaneFormat() const noexcept { return m_laneFormat; }
+    void setSimdLaneFormat(core::hpc::SimdLaneFormat format);
+    void setActiveOpmaskRegister(const QString& maskRegName);
+    [[nodiscard]] QString activeOpmaskRegister() const { return m_activeOpmaskReg; }
+    bool toggleOpmaskBit(const QString& maskRegName, int bitIndex);
+    void updateFromMiPayloads(const QString& namesMiPayload,
+                              const QString& valuesMiPayload,
+                              const QString& changedMiPayload = QString());
+    [[nodiscard]] QMenu* createRegisterContextMenu(const QString& regName,
+                                                   uint64_t effectiveAddr,
+                                                   bool hasAddr,
+                                                   QWidget* menuParent = nullptr);
+
 signals:
     /** @brief Emitted when a register value is edited in-place or via `Edit Register Value...`. */
     void registerEditRequested(int rankId, const QString& regName, const QString& newValue);
@@ -115,6 +139,12 @@ signals:
 
     /** @brief Emitted when the user invokes "Open in Memory View" on a register address. */
     void openMemoryAtAddressRequested(uint64_t address);
+
+    /** @brief Emitted when the user chooses a typed `x/FMT` memory jump (`x/16gx`, `x/16fx`, `x/8gf`, `x/16i`, etc.). */
+    void openTypedMemoryAtAddressRequested(uint64_t address, const QString& xFormat);
+
+    /** @brief Emitted when the user triggers a one-click hardware address watchpoint (`write`/`read`/`readwrite`). */
+    void setAddressWatchpointRequested(int rankId, uint64_t address, const QString& accessMode);
 
     /**
      * @brief Emitted when the user chooses "Open Register in Programmer's Calculator".
@@ -177,6 +207,9 @@ private:
      * @return Conventional register name.
      */
     static QString x86RegisterNameForIndex(int idx);
+    void buildSimdTreeToolbarAndTabs(QWidget* layoutHost);
+    void rebuildRegisterTree(const QList<QPair<QString, QString>>& orderedRegs);
+    void filterRegisterTree(const QString& filterText);
     void refreshAbiArgumentsTable();
     void updateAbiSectionHighlightStyle();
     QString selectedGprRegisterName() const;
@@ -184,6 +217,11 @@ private:
 
     /// Live filter input for matching register names and hex/decimal values.
     QLineEdit* m_searchEdit = nullptr;
+    QLabel* m_archBadgeLabel = nullptr;
+    QComboBox* m_laneFormatCombo = nullptr;
+    QComboBox* m_opmaskCombo = nullptr;
+    QTabWidget* m_viewTabs = nullptr;
+    QTreeWidget* m_tree = nullptr;
 
     /// System V AMD64 ABI entry-arguments section (auto-highlighted on stripped frames).
     QWidget* m_abiSection = nullptr;
@@ -201,6 +239,12 @@ private:
 
     /// Current register state.
     QHash<QString, QString> m_currentRegisters;
+    QList<QPair<QString, QString>> m_lastOrderedRegs;
+    QHash<QString, QVector<QString>> m_previousLaneValues;
+    QHash<QString, uint64_t> m_opmaskValues;
+    QString m_activeOpmaskReg;
+    core::hpc::CpuArch m_detectedArch = core::hpc::CpuArch::Unknown;
+    core::hpc::SimdLaneFormat m_laneFormat = core::hpc::SimdLaneFormat::Float32;
 
     /// Set of register names whose values changed in the most recent update.
     QSet<QString> m_modifiedRegisters;

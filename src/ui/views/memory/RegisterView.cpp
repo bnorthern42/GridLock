@@ -266,7 +266,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    layout->addWidget(m_table, 1);
+    buildSimdTreeToolbarAndTabs(this);
     clearRegisters();
 
     connect(&gridlock::core::managers::ThemeManager::instance(),
@@ -503,6 +503,8 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
 
     m_table->setSortingEnabled(wasSorting);
     m_updatingTable = false;
+    m_lastOrderedRegs = orderedRegs;
+    rebuildRegisterTree(orderedRegs);
     filterRegisters(m_searchEdit ? m_searchEdit->text() : QString());
     refreshAbiArgumentsTable();
 }
@@ -536,6 +538,7 @@ void RegisterView::filterRegisters(const QString& filterText) {
         }
         m_table->setRowHidden(r, !match);
     }
+    filterRegisterTree(filterText);
 }
 
 /**
@@ -608,10 +611,24 @@ void RegisterView::updateRegisters(const QMap<QString, QString>& registers) {
 }
 
 void RegisterView::clearRegisters() {
-    // Reset all cached register snapshots and clear table rows for idle state.
+    // Reset all cached register snapshots and clear table/tree rows for idle state.
     m_previousRegisters.clear();
     m_currentRegisters.clear();
+    m_lastOrderedRegs.clear();
+    m_previousLaneValues.clear();
+    m_opmaskValues.clear();
+    m_activeOpmaskReg.clear();
     m_modifiedRegisters.clear();
+    m_detectedArch = core::hpc::CpuArch::Unknown;
+    if (m_tree) m_tree->clear();
+    if (m_archBadgeLabel) m_archBadgeLabel->setText(QStringLiteral("ARCH: —"));
+    if (m_opmaskCombo) {
+        m_opmaskCombo->blockSignals(true);
+        m_opmaskCombo->clear();
+        m_opmaskCombo->addItem(tr("Mask: Off"), QString());
+        m_opmaskCombo->setVisible(false);
+        m_opmaskCombo->blockSignals(false);
+    }
     if (m_table) {
         m_table->setRowCount(0);
     }

@@ -2,7 +2,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 
 package(default_visibility = ["//visibility:public"])
 
-GRIDLOCK_VERSION = "0.14.0"
+GRIDLOCK_VERSION = "0.14.1"
 
 HOST_COPTS = [
     "-DGRIDLOCK_BUILDING_HOST",
@@ -238,6 +238,8 @@ cc_library(
         "src/core/hpc/analysis/DeadlockAnalyzer.cpp",
         "src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp",
         "src/core/hpc/analysis/MpiQueueAnalyzer.cpp",
+        "src/core/hpc/analysis/RegisterCatalog.cpp",
+        "src/core/hpc/mpir/MpirMessageQueueAdapter.cpp",
         "src/core/hpc/analysis/MockHpcBackend.cpp",
         "src/core/hpc/analysis/ParallelStackTrie.cpp",
         "src/core/hpc/analysis/ProcSmapsCollector.cpp",
@@ -569,6 +571,7 @@ cc_library(
         "src/ui/views/memory/MemoryProfilerWidget.cpp",
         "src/ui/views/memory/MemoryProfilerChart.cpp",
         "src/ui/views/memory/RegisterView.cpp",
+        "src/ui/views/memory/RegisterViewSimdTree.cpp",
         "src/ui/dialogs/preferences/PreferencesDialog.cpp",
         "src/ui/dialogs/preferences/PreferencesDialogChrome.cpp",
         "src/ui/dialogs/preferences/AppearanceSettingsPage.cpp",

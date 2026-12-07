@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-07
+
+### Added
+- **Dynamic Multi-Architecture Register Discovery & SIMD Vector Lanes (`RegisterCatalog`, `RegisterViewSimdTree`):** Replaced static x86-only register discovery with dynamic GDB/MI `-data-list-register-names`, `-data-list-register-values`, and `-data-list-changed-registers` inspection across **x86-64**, **AArch64**, and **RISC-V**. Added collapsible register categories (`General Purpose`, `Pointer & Frame`, `Status & Control`, `FPU`, `SIMD / Vector`, `Mask Registers`), expandable `XMM`/`YMM`/`ZMM`/`V`/`Q` vector trees with live `f32`/`f64`/`i32`/`i64`/`hex` lane switching and per-lane step diff highlighting, interactive **AVX-512 opmask toggles (`k0`–`k7`)**, decoded status bitfields (`RFLAGS`/`EFLAGS`, `MXCSR`, AArch64 `NZCV`/`FPCR`, RISC-V `fcsr`), typed **`x/FMT` Memory View** jumps (`x/16gx`, `x/16wx`, `x/16fx`, `x/8gf`, `x/32bx`, `x/16i`), and one-click hardware address watchpoint shortcuts (`-break-watch` write/read/read-write).
+- **Standard `MPIR` / `mqs_` MPI Message Queue Adapter & 2D Communication Matrix (`mpi_interface.h`, `MpirMessageQueueAdapter`):** Added a portable `MPIR` / `mqs_*` host adapter loading OpenMPI (`libompi_dbg_msgq.so`) or MPICH (`libtvmpich.so`) via `dlopen` with GDB/MI `-data-read-memory-bytes` memory bridging and a mockable `IMpiQueueProvider` interface. Enhanced **MPI Message Queues** with dedicated **Posted Receives**, **Pending Sends**, **Unexpected Messages** (with `Buffer Addr` click-to-open in Memory View), and an interactive **2D Rank-by-Rank Communication Matrix ($N \times N$)** with click-to-filter `(src, dst)` rank-pair isolation.
+- **Dedicated Documentation Guides:** Added [docs/Registers-and-SIMD-Inspection.md](docs/Registers-and-SIMD-Inspection.md) and [docs/MPI-Message-Queue-Inspector.md](docs/MPI-Message-Queue-Inspector.md) and linked them across `README.md` and `scripts/sync_wiki.sh`.
+
 ## [0.14.0] - 2026-12-06
 
 ### Added

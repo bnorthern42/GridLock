@@ -7,7 +7,12 @@
 #include "../dialogs/debugger/EventPointEditorDialog.hpp"
 #include "../docks/BreakpointsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
+#include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include "../views/memory/MemView.hpp"
+#include "../views/memory/RegisterView.hpp"
+#include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../widgets/mpi/MpiMessageQueueWidget.hpp"
 #include "../EditorTabManager.hpp"
 #include "../../core/execution_control/ActionPipeline.hpp"
 #include "../../core/execution_control/TimepointTracker.hpp"
@@ -470,6 +475,57 @@ void MainWindow::setupExecutionControlDock() {
               if (auto* gutter = v->editorGutter()) gutter->update();
             }
           });
+
+  if (m_registerView) {
+    connect(m_registerView, &RegisterView::openTypedMemoryAtAddressRequested, this,
+            [this](uint64_t addr, const QString& xFmt) {
+              if (xFmt == QLatin1String("x/16i")) {
+                if (m_disassemblyView) m_disassemblyView->seekToAddress(addr);
+                return;
+              }
+              if (m_memView) {
+                (void)m_memView->applyExamineFormat(addr, xFmt);
+                activateBottomTab(m_memView);
+              }
+            });
+    connect(m_registerView, &RegisterView::setAddressWatchpointRequested, this,
+            [this](int rankId, uint64_t addr, const QString& accessMode) {
+              const QString expr = QStringLiteral("*(uint64_t*)0x%1").arg(addr, 0, 16);
+              auto mode = IBackendCoordinator::WatchpointAccessMode::Write;
+              if (accessMode == QLatin1String("read")) {
+                mode = IBackendCoordinator::WatchpointAccessMode::Read;
+              } else if (accessMode == QLatin1String("readwrite")) {
+                mode = IBackendCoordinator::WatchpointAccessMode::ReadWrite;
+              }
+              gridlock::core::execution::EventPointSpec wp;
+              wp.type = gridlock::core::execution::EventPointType::Watchpoint;
+              wp.watchExpression = expr;
+              wp.watchAccess = mode;
+              wp.scope = gridlock::core::execution::TriggerScope::rankList({std::max(0, rankId)});
+              wp.actions = {gridlock::core::execution::EventAction::suspend()};
+              (void)gridlock::core::execution::EventPointRegistry::instance().addEventPoint(wp);
+              if (m_coordinator) {
+                m_coordinator->setDataWatchpoint(expr, mode, std::max(0, rankId));
+              }
+              if (statusBar()) {
+                statusBar()->showMessage(
+                    tr("Hardware watchpoint (%1) set on %2 (Rank %3)")
+                        .arg(accessMode, expr)
+                        .arg(std::max(0, rankId)),
+                    4500);
+              }
+            });
+  }
+  if (m_mpiDiagnosticsWidget && m_mpiDiagnosticsWidget->messageQueueWidget()) {
+    connect(m_mpiDiagnosticsWidget->messageQueueWidget(),
+            &MpiMessageQueueWidget::openMemoryAtAddressRequested, this,
+            [this](int rankId, uint64_t addr) {
+              if (!m_memView || addr == 0ULL) return;
+              m_memView->setFocusedRank(std::max(0, rankId));
+              (void)m_memView->seekToAddress(addr);
+              activateBottomTab(m_memView);
+            });
+  }
 
   if (m_editorTabManager) {
     connect(m_editorTabManager, &EditorTabManager::openTimepointHitLogRequested, this,

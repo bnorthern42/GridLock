@@ -89,7 +89,7 @@ void TestMainWindowUI::testEndToEndStepDebuggingWorkflowAndToolbarState() {
     QCOMPARE(serverRack->rankPcAddress(serverRack->selectedRank()), 0x00401125ULL);
     QVERIFY2(sourceView->executionLine() > 0, "SourceCodeView::executionLine() must remain active across steps");
 
-    auto* regTable = regView->findChild<QTableWidget*>(); QVERIFY(regTable != nullptr);
+    auto* regTable = regView->findChild<QTableWidget*>(QStringLiteral("cutterRegisterTable")); QVERIFY(regTable != nullptr);
     bool foundRipMatch = false;
     for (int r = 0; r < regTable->rowCount(); ++r) {
         if (regTable->item(r, 0) && regTable->item(r, 0)->text().compare(QStringLiteral("rip"), Qt::CaseInsensitive) == 0 &&

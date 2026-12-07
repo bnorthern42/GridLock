@@ -380,10 +380,12 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
           scheduleSiblingFinalizeProbe(rankId);
         }
         writeCmd(rankId, QString("200-data-disassemble -s %1 -e \"%1 + 64\" -- 0\n").arg(stopAddress));
-        const bool isNonX86Arch = !frameArch.isEmpty() && !frameArch.contains(QLatin1String("x86"), Qt::CaseInsensitive) &&
-                                  !frameArch.contains(QLatin1String("i386"), Qt::CaseInsensitive);
-        if (isNonX86Arch && !m_archRegisterNames.contains(frameArch)) writeCmd(rankId, QStringLiteral("214-data-list-register-names\n"));
-        writeCmd(rankId, "-data-list-register-values r\n");
+        const QString regArchKey = frameArch.isEmpty() ? QStringLiteral("default") : frameArch;
+        if (!m_archRegisterNames.contains(regArchKey)) {
+          writeCmd(rankId, QStringLiteral("214-data-list-register-names\n"));
+        }
+        writeCmd(rankId, QStringLiteral("-data-list-register-values r\n"));
+        writeCmd(rankId, QStringLiteral("216-data-list-changed-registers\n"));
         writeCmd(rankId, "201-stack-list-variables --simple-values\n");
         if ((rp = currentRp()) == nullptr) return;
         if (const SourceLanguage fileLang = detectSourceLanguageFromFile(rp->state.currentFile);
@@ -445,16 +447,18 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         if (const auto fm = fullRe.match(line); fm.hasMatch()) rp->state.currentFile = fm.captured(1);
         if (const auto lm = lnRe.match(line); lm.hasMatch()) rp->state.currentLine = lm.captured(1).toInt();
         if (const auto fnm = fnRe.match(line); fnm.hasMatch()) rp->state.currentFunction = fnm.captured(1);
-        if (!nextArch.isEmpty() && !nextArch.contains(QLatin1String("x86"), Qt::CaseInsensitive) &&
-            !nextArch.contains(QLatin1String("i386"), Qt::CaseInsensitive) && !m_archRegisterNames.contains(nextArch))
+        const QString regArchKey = nextArch.isEmpty() ? QStringLiteral("default") : nextArch;
+        if (!m_archRegisterNames.contains(regArchKey)) {
           writeCmd(rankId, QStringLiteral("214-data-list-register-names\n"));
+        }
         writeCmd(rankId, QStringLiteral("201-stack-list-variables --simple-values\n"));
         writeCmd(rankId, QStringLiteral("-data-list-register-values r\n"));
         if ((rp = currentRp()) != nullptr) emit rankStateChanged(rankId, rp->state);
       } else if (archChanged && rp->state.currentState == "stopped") {
-        if (!nextArch.contains(QLatin1String("x86"), Qt::CaseInsensitive) &&
-            !nextArch.contains(QLatin1String("i386"), Qt::CaseInsensitive) && !m_archRegisterNames.contains(nextArch))
+        const QString regArchKey = nextArch.isEmpty() ? QStringLiteral("default") : nextArch;
+        if (!m_archRegisterNames.contains(regArchKey)) {
           writeCmd(rankId, QStringLiteral("214-data-list-register-names\n"));
+        }
         writeCmd(rankId, QStringLiteral("-data-list-register-values r\n"));
       }
     } else if (line.startsWith("*running")) {
@@ -558,7 +562,8 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       const int lb = line.indexOf(QLatin1Char('[')), rb = line.lastIndexOf(QLatin1Char(']'));
       if (lb >= 0 && rb > lb) {
         static const QRegularExpression quotedNameRe(QStringLiteral("\"((?:\\\\.|[^\"])*)\""));
-        const QString archKey = m_rankArch.value(rankId, QStringLiteral("gpu"));
+        const QString rawArch = m_rankArch.value(rankId);
+        const QString archKey = rawArch.isEmpty() ? QStringLiteral("default") : rawArch;
         QHash<int, QString>& nameTable = m_archRegisterNames[archKey];
         int regIdx = 0;
         for (auto it = quotedNameRe.globalMatch(line.mid(lb + 1, rb - lb - 1)); it.hasNext(); ++regIdx) {
@@ -566,21 +571,30 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
           if (!rn.isEmpty()) nameTable.insert(regIdx, rn);
         }
       }
+    } else if ((lineTok == 216 && restAfterCaret.startsWith(QLatin1String("done,changed-registers=["))) ||
+               line.startsWith("^done,changed-registers=[")) {
+      // Consumed cleanly so -data-list-changed-registers never produces unknown-record noise.
     } else if (line.startsWith("^done,register-values=[")) {
       static const QRegularExpression regRe("number=\"(\\d+)\".*?value=\"((?:\\\\.|[^\"])*)\"");
       QJsonArray jsonRegs;
       bool updated = false;
-      const QString archKey = m_rankArch.value(rankId);
-      const bool useArchTable = (!archKey.isEmpty() && m_archRegisterNames.contains(archKey));
-      const bool useFallbackGpuTable = (!useArchTable && m_archRegisterNames.contains(QStringLiteral("gpu")));
+      const QString rawArch = m_rankArch.value(rankId);
+      const QString archKey = rawArch.isEmpty() ? QStringLiteral("default") : rawArch;
+      const bool useArchTable = m_archRegisterNames.contains(archKey);
+      const bool useDefaultTable = (!useArchTable && m_archRegisterNames.contains(QStringLiteral("default")));
+      const bool useFallbackGpuTable = (!useArchTable && !useDefaultTable && m_archRegisterNames.contains(QStringLiteral("gpu")));
       for (auto it = regRe.globalMatch(line); it.hasNext();) {
         const auto m = it.next();
         const int regNum = m.captured(1).toInt();
         const QString regVal = mi::unescapeMiString(m.captured(2));
         rp->state.registers[regNum] = regVal;
-        QString name = useArchTable ? m_archRegisterNames[archKey].value(regNum)
-                                    : ((useFallbackGpuTable && regNum >= 18) ? m_archRegisterNames[QStringLiteral("gpu")].value(regNum)
-                                                                             : x86RegName(regNum));
+        QString name = useArchTable
+                           ? m_archRegisterNames[archKey].value(regNum)
+                           : (useDefaultTable
+                                  ? m_archRegisterNames[QStringLiteral("default")].value(regNum)
+                                  : ((useFallbackGpuTable && regNum >= 18)
+                                         ? m_archRegisterNames[QStringLiteral("gpu")].value(regNum)
+                                         : x86RegName(regNum)));
         if (name == QLatin1String("pc")) rp->state.registers[16] = regVal;
         if (!name.isEmpty()) jsonRegs.append(QJsonObject{{"name", name}, {"value", regVal}});
         updated = true;

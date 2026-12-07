@@ -1,13 +1,13 @@
 # GridLock Engineering Roadmap
 
-GridLock is currently on **`v0.14.0`** (custom `PieceTable` editor engine, Execution Control Center, and parallel MPI/OpenMP debugger). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
+GridLock is currently on **`v0.14.1`** (custom `PieceTable` editor engine, Execution Control Center, and parallel MPI/OpenMP debugger). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
 
 > [!IMPORTANT]
 > **Scope Boundary:** GridLock focuses on local workstation MPI debugging, remote `gdbserver` / `qemu-user` target attachment (`remote.toml`), and opt-in Slurm batch submission (`sbatch` / `squeue` / `scontrol` with per-rank `gdbserver --multi` auto-attach, experimental on production clusters).
 
 ---
 
-## Completed in `v0.14.0`
+## Completed in `v0.14.1`
 
 - [x] **Native `PieceTable` + Tree-Sitter Editor Engine & Multi-View Workspace (`v0.14`):**
   - Replaced `QPlainTextEdit` / `QTextDocument` / `QSyntaxHighlighter` with a persistent AVL UTF-8 byte-offset `PieceTable` (`MappedFileLoader` zero-copy `QFile::map` + `std::memchr` newline indexing for instant `64+ MiB` / `1,000,000+` line files), `SelectionSet` (multi-cursor, `Ctrl+D`, UTF-8 column/box selection via `Shift+Alt+Drag` & `Ctrl+Shift+Alt+Up/Down`, and single-pass `O(P+K)` batch edits), `EditHistory`, and unified 5-category `AnchorStore` (`Breakpoint`, `RankPC`, `Diagnostic`, `GitDiff`, `Extmark` EOL virtual text).
@@ -23,10 +23,10 @@ GridLock is currently on **`v0.14.0`** (custom `PieceTable` editor engine, Execu
 
 ---
 
-## Post-`v0.14.0` Milestones (Planned & Exploratory)
+## Post-`v0.14.1` Milestones (Planned & Exploratory)
 
 > [!NOTE]
-> **Not Promised for Any Specific Version:** The items below outline post-`v0.14.0` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
+> **Not Promised for Any Specific Version:** The items below outline post-`v0.14.1` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
 
 ### Debugger Backends, Remote Clusters & Accelerators
 

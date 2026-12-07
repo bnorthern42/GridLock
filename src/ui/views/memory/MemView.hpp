@@ -94,6 +94,10 @@ public:
 
     /// Seeks memory dump viewport to 64-bit target address.
     bool seekToAddress(uint64_t address);
+    /// Configures typed GDB `x/FMT` view (`x/16gx`, `x/16wx`, `x/16fx`, `x/8gf`, `x/32bx`) and seeks to @p address.
+    bool applyExamineFormat(uint64_t address, const QString& xFormat);
+    /// Returns the most recently applied `x/FMT` specifier (empty if default raw hex).
+    [[nodiscard]] QString activeExamineFormat() const { return m_activeExamineFormat; }
     /// Returns active 64-bit base memory address.
     uint64_t currentBaseAddress() const { return m_currentBaseAddress; }
     /// Returns number of modified bytes detected in the current view.
@@ -183,6 +187,7 @@ private:
     bool m_hasDiffBaseline = false;
     bool m_isPoppedOut = false;
     QString m_lastStyledThemeId;
+    QString m_activeExamineFormat;
     RankAddressResolver m_addressResolver{};
     RankBytesFetcher m_bytesFetcher{};
     RankPidGetter m_pidGetter{};

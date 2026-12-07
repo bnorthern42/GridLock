@@ -1,0 +1,375 @@
+/**
+ * @file test_register_simd_and_mpir.cpp
+ * @brief Unit and offscreen Qt6 UI tests for:
+ *        1. Dynamic multi-architecture register discovery (`x86-64`, `AArch64`, `RISC-V`),
+ *        2. SIMD vector lane decoding (`f32`/`f64`/`i32`/`i64`/`hex`), per-lane step diffing,
+ *           AVX-512 opmask (`k0`-`k7`) toggling, decoded `RFLAGS`/`MXCSR`/`NZCV`/`FPCR`/`fcsr`
+ *           status bitfields, typed `x/FMT` memory jumps, and hardware watchpoint shortcuts,
+ *        3. `MpirMessageQueueAdapter` (`mqs_*` C callback bridge + mock `IMpiQueueProvider`),
+ *           Posted Receives, Pending Sends, Unexpected Messages, and 2D Comm Matrix filtering.
+ */
+
+#include "core/hpc/analysis/RegisterCatalog.hpp"
+#include "core/hpc/mpir/MpirMessageQueueAdapter.hpp"
+#include "ui/views/memory/MemView.hpp"
+#include "ui/views/memory/RegisterView.hpp"
+#include "ui/widgets/mpi/MpiMessageQueueWidget.hpp"
+
+#include <QAction>
+#include <QApplication>
+#include <QMenu>
+#include <QSignalSpy>
+#include <QTreeWidget>
+#include <QtTest/QtTest>
+
+#include <cmath>
+#include <cstring>
+#include <memory>
+
+namespace {
+
+using namespace gridlock::core;
+using namespace gridlock::core::hpc;
+using namespace gridlock::core::mpir;
+
+// Mock C `mqs_*` entrypoints exercising the real `mqs_image_callbacks` + `mqs_process_callbacks`.
+struct MockMqsState {
+  const mqs_image_callbacks* imgCb = nullptr;
+  const mqs_process_callbacks* procCb = nullptr;
+  int currentOpClass = 0;
+  int opCursor = 0;
+  uint64_t resolvedSymAddr = 0;
+  uint64_t fetchedWord = 0;
+};
+
+MockMqsState g_mockMqs;
+
+int mockMqsVersion() { return MQS_INTERFACE_COMPATIBILITY; }
+int mockMqsSetupBasic(const mqs_basic_callbacks*) { return MQS_OK; }
+int mockMqsSetupImage(mqs_image* img, const mqs_image_callbacks* cb) {
+  g_mockMqs.imgCb = cb;
+  mqs_taddr_t symAddr = 0;
+  char symName[] = "MPIR_proctable";
+  if (cb && cb->mqs_find_symbol_fp && cb->mqs_find_symbol_fp(img, symName, &symAddr) == 1) {
+    g_mockMqs.resolvedSymAddr = symAddr;
+  }
+  return MQS_OK;
+}
+int mockMqsImageHasQueues(mqs_image*, char**) { return MQS_OK; }
+int mockMqsSetupProcess(mqs_process* proc, const mqs_process_callbacks* cb) {
+  g_mockMqs.procCb = cb;
+  if (cb && cb->mqs_fetch_data_fp && g_mockMqs.resolvedSymAddr != 0) {
+    uint64_t raw = 0;
+    if (cb->mqs_fetch_data_fp(proc, g_mockMqs.resolvedSymAddr, sizeof(raw), &raw) == 1) {
+      uint64_t hostWord = 0;
+      cb->mqs_target_to_host_fp(proc, &raw, &hostWord, sizeof(raw));
+      g_mockMqs.fetchedWord = hostWord;
+    }
+  }
+  return MQS_OK;
+}
+int mockMqsSetupOpIter(mqs_process*, int opClass) {
+  g_mockMqs.currentOpClass = opClass;
+  g_mockMqs.opCursor = 0;
+  return MQS_OK;
+}
+int mockMqsNextOp(mqs_process* proc, mqs_pending_operation* op) {
+  const int rank = (g_mockMqs.procCb && g_mockMqs.procCb->mqs_get_global_rank_fp)
+                       ? g_mockMqs.procCb->mqs_get_global_rank_fp(proc)
+                       : 0;
+  if (g_mockMqs.opCursor > 0) return MQS_NO_MORE_OPS;
+  g_mockMqs.opCursor++;
+  std::memset(op, 0, sizeof(*op));
+  if (g_mockMqs.currentOpClass == mqs_pending_receives && rank == 1) {
+    op->status = mqs_st_pending;
+    op->desired_global_rank = 0;
+    op->desired_tag = 42;
+    op->desired_length = 1024;
+    op->buffer = 0x7fff10000040ULL;
+    return MQS_OK;
+  }
+  if (g_mockMqs.currentOpClass == mqs_pending_sends && rank == 0) {
+    op->status = mqs_st_pending;
+    op->desired_global_rank = 1;
+    op->desired_tag = 42;
+    op->desired_length = 1024;
+    op->buffer = 0x7fff20000080ULL;
+    return MQS_OK;
+  }
+  if (g_mockMqs.currentOpClass == mqs_unexpected_messages && rank == 2) {
+    op->status = mqs_st_pending;
+    op->desired_global_rank = 0;
+    op->desired_tag = 99;
+    op->desired_length = 512;
+    op->buffer = 0x7fff300000c0ULL;
+    std::strncpy(op->extra_text[0], "Tag 99 unmatched on Rank 2", sizeof(op->extra_text[0]) - 1);
+    return MQS_OK;
+  }
+  return MQS_NO_MORE_OPS;
+}
+
+class MockQueueProvider final : public IMpiQueueProvider {
+ public:
+  QString providerName() const override { return QStringLiteral("MockProvider"); }
+  MpiQueueSnapshot collectQueues(const QVector<int>&) override { return snap; }
+  MpiQueueSnapshot snap;
+};
+
+QString hexFromFloats(const QVector<float>& vals) {
+  QByteArray le;
+  le.reserve(vals.size() * 4);
+  for (float v : vals) {
+    char buf[4];
+    std::memcpy(buf, &v, 4);
+    le.append(buf, 4);
+  }
+  std::reverse(le.begin(), le.end());
+  return QStringLiteral("0x") + QString::fromLatin1(le.toHex());
+}
+
+}  // namespace
+
+class TestRegisterSimdAndMpir : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testDynamicMultiArchDiscoveryAndGrouping() {
+    // 1. x86-64 with AVX-512 (zmm0, k1, rflags, mxcsr, st0)
+    const QString x86NamesMi = QStringLiteral(
+        "^done,register-names=[\"rax\",\"rip\",\"rsp\",\"rflags\",\"st0\",\"xmm0\",\"zmm0\",\"k1\",\"mxcsr\"]");
+    const auto x86Names = RegisterCatalog::parseMiRegisterNames(x86NamesMi);
+    QCOMPARE(x86Names.size(), 9);
+    QCOMPARE(RegisterCatalog::detectArchitecture(x86Names), CpuArch::X86_64);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("rax"), CpuArch::X86_64),
+             RegisterGroup::GeneralPurpose);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("rip"), CpuArch::X86_64),
+             RegisterGroup::PointerAndFrame);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("rflags"), CpuArch::X86_64),
+             RegisterGroup::StatusAndControl);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("st0"), CpuArch::X86_64),
+             RegisterGroup::Fpu);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("zmm0"), CpuArch::X86_64),
+             RegisterGroup::SimdVector);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("k1"), CpuArch::X86_64),
+             RegisterGroup::MaskRegisters);
+
+    // 2. AArch64 (x0, sp, pc, cpsr, v0, fpcr)
+    const QString armNamesMi =
+        QStringLiteral("^done,register-names=[\"x0\",\"x29\",\"sp\",\"pc\",\"cpsr\",\"v0\",\"fpcr\"]");
+    const auto armNames = RegisterCatalog::parseMiRegisterNames(armNamesMi);
+    QCOMPARE(RegisterCatalog::detectArchitecture(armNames), CpuArch::AArch64);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("v0"), CpuArch::AArch64),
+             RegisterGroup::SimdVector);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("fpcr"), CpuArch::AArch64),
+             RegisterGroup::StatusAndControl);
+
+    // 3. RISC-V (ra, sp, a0, pc, f0, v0, fcsr)
+    const QString rvNamesMi =
+        QStringLiteral("^done,register-names=[\"ra\",\"sp\",\"a0\",\"pc\",\"f0\",\"v0\",\"fcsr\"]");
+    const auto rvNames = RegisterCatalog::parseMiRegisterNames(rvNamesMi);
+    QCOMPARE(RegisterCatalog::detectArchitecture(rvNames), CpuArch::RiscV64);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("f0"), CpuArch::RiscV64),
+             RegisterGroup::Fpu);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("v0"), CpuArch::RiscV64),
+             RegisterGroup::SimdVector);
+    QCOMPARE(RegisterCatalog::classifyRegisterGroup(QStringLiteral("fcsr"), CpuArch::RiscV64),
+             RegisterGroup::StatusAndControl);
+  }
+
+  void testSimdLanesStepDiffOpmasksAndStatusBitfields() {
+    // 1. Decode 4x f32 lanes and test all 5 lane formats (`f32`, `f64`, `i32`, `i64`, `hex`).
+    const QString xmmHex1 = hexFromFloats({1.5f, -2.25f, 4.0f, 8.5f});
+    const QByteArray bytes1 = RegisterCatalog::parseRegisterBytes(xmmHex1, 16);
+    const auto f32Lanes1 = RegisterCatalog::decodeSimdLanes(bytes1, SimdLaneFormat::Float32);
+    QCOMPARE(f32Lanes1.size(), 4);
+    QCOMPARE(f32Lanes1[0].formatted, QStringLiteral("1.5"));
+    QCOMPARE(f32Lanes1[1].formatted, QStringLiteral("-2.25"));
+    QCOMPARE(f32Lanes1[3].formatted, QStringLiteral("8.5"));
+
+    QCOMPARE(RegisterCatalog::decodeSimdLanes(bytes1, SimdLaneFormat::Float64).size(), 2);
+    QCOMPARE(RegisterCatalog::decodeSimdLanes(bytes1, SimdLaneFormat::Int32).size(), 4);
+    QCOMPARE(RegisterCatalog::decodeSimdLanes(bytes1, SimdLaneFormat::Int64).size(), 2);
+    const auto hexLanes = RegisterCatalog::decodeSimdLanes(bytes1, SimdLaneFormat::Hex);
+    QCOMPARE(hexLanes.size(), 2);
+    QVERIFY(hexLanes[0].formatted.startsWith(QStringLiteral("0x")));
+
+    // 2. Per-lane step diff + AVX-512 opmask active/masked detection.
+    QVector<QString> prevStrs;
+    for (const auto& lv : f32Lanes1) prevStrs.append(lv.formatted);
+    const QString xmmHex2 = hexFromFloats({1.5f, 99.0f, 4.0f, 8.5f});
+    const QByteArray bytes2 = RegisterCatalog::parseRegisterBytes(xmmHex2, 16);
+    const auto f32Lanes2 =
+        RegisterCatalog::decodeSimdLanes(bytes2, SimdLaneFormat::Float32, prevStrs, uint64_t{0b0101});
+    QVERIFY(!f32Lanes2[0].changed && f32Lanes2[0].maskedActive);
+    QVERIFY(f32Lanes2[1].changed && !f32Lanes2[1].maskedActive);
+    QVERIFY(!f32Lanes2[2].changed && f32Lanes2[2].maskedActive);
+    QVERIFY(!f32Lanes2[3].changed && !f32Lanes2[3].maskedActive);
+
+    // 3. Decoded RFLAGS, MXCSR, AArch64 NZCV/FPCR, and RISC-V fcsr bitfields.
+    // RFLAGS: CF (bit 0) + ZF (bit 6) + IF (bit 9) + OF (bit 11)
+    const uint64_t rflagsVal = (1ULL << 0) | (1ULL << 6) | (1ULL << 9) | (1ULL << 11);
+    const auto rf = RegisterCatalog::decodeRflags(rflagsVal);
+    QCOMPARE(rf.size(), 9);
+    QVERIFY(rf[0].name == QStringLiteral("CF") && rf[0].active);
+    QVERIFY(rf[3].name == QStringLiteral("ZF") && rf[3].active);
+    QVERIFY(rf[8].name == QStringLiteral("OF") && rf[8].active);
+    QVERIFY(rf[1].name == QStringLiteral("PF") && !rf[1].active);
+
+    // MXCSR: ZE (bit 2) + DAZ (bit 6) + RC=2 (RU, bits 14:13) + FTZ (bit 15)
+    const uint64_t mxcsrVal = (1ULL << 2) | (1ULL << 6) | (2ULL << 13) | (1ULL << 15);
+    const auto mx = RegisterCatalog::decodeMxcsr(mxcsrVal);
+    QCOMPARE(mx.size(), 15);
+    QVERIFY(mx[2].name == QStringLiteral("ZE") && mx[2].active);
+    QVERIFY(mx[6].name == QStringLiteral("DAZ") && mx[6].active);
+    QVERIFY(mx[13].name == QStringLiteral("RC") && mx[13].valueText.contains(QStringLiteral("RU")));
+    QVERIFY(mx[14].name == QStringLiteral("FTZ") && mx[14].active);
+
+    QCOMPARE(RegisterCatalog::decodeAArch64Nzcv(1ULL << 30).size(), 4);
+    QCOMPARE(RegisterCatalog::decodeAArch64Fpcr(1ULL << 24).size(), 4);
+    QCOMPARE(RegisterCatalog::decodeRiscVFcsr((1ULL << 3) | (1ULL << 5)).size(), 6);
+
+    // 4. RegisterView UI integration: dynamic MI update, AVX-512 opmask bit toggle, typed x/FMT + watchpoint menu.
+    gridlock::ui::RegisterView rv;
+    rv.resize(480, 640);
+    const QString namesMi = QStringLiteral(
+        "^done,register-names=[\"rax\",\"rip\",\"rflags\",\"mxcsr\",\"zmm0\",\"k1\"]");
+    const QString valsMi = QStringLiteral(
+        "^done,register-values=["
+        "{number=\"0\",value=\"0x00007fff00001000\"},"
+        "{number=\"1\",value=\"0x0000000000401200\"},"
+        "{number=\"2\",value=\"0x0000000000000246\"},"
+        "{number=\"3\",value=\"0x0000000000001f80\"},"
+        "{number=\"4\",value=\"%1\"},"
+        "{number=\"5\",value=\"0x0005\"}]")
+                               .arg(xmmHex1);
+    rv.updateFromMiPayloads(namesMi, valsMi, QStringLiteral("^done,changed-registers=[\"0\",\"4\"]"));
+    QCOMPARE(rv.detectedArchitecture(), CpuArch::X86_64);
+    QVERIFY(rv.registerTree() != nullptr && rv.registerTree()->topLevelItemCount() >= 4);
+    QVERIFY(rv.opmaskCombo() != nullptr && rv.opmaskCombo()->count() >= 2);
+
+    // Toggle k1 bit 1 -> 0x0005 ^ 0x0002 = 0x0007 and emits registerEditRequested.
+    QSignalSpy editSpy(&rv, &gridlock::ui::RegisterView::registerEditRequested);
+    QVERIFY(rv.toggleOpmaskBit(QStringLiteral("k1"), 1));
+    QCOMPARE(editSpy.count(), 1);
+    QCOMPARE(editSpy.last().at(1).toString(), QStringLiteral("k1"));
+    QCOMPARE(editSpy.last().at(2).toString(), QStringLiteral("0x7"));
+
+    // Context menu exposes typed x/FMT memory view and hardware watchpoint shortcuts.
+    QSignalSpy typedMemSpy(&rv, &gridlock::ui::RegisterView::openTypedMemoryAtAddressRequested);
+    QSignalSpy wpSpy(&rv, &gridlock::ui::RegisterView::setAddressWatchpointRequested);
+    std::unique_ptr<QMenu> menu(
+        rv.createRegisterContextMenu(QStringLiteral("rax"), 0x00007fff00001000ULL, true));
+    QVERIFY(menu != nullptr);
+    QAction* float32MemAct = nullptr;
+    QAction* readWriteWpAct = nullptr;
+    for (QAction* a : menu->actions()) {
+      if (QMenu* sub = a->menu()) {
+        for (QAction* sa : sub->actions()) {
+          if (sa->text().contains(QStringLiteral("x/16fx"))) float32MemAct = sa;
+          if (sa->text().contains(QStringLiteral("-break-watch -a"))) readWriteWpAct = sa;
+        }
+      }
+    }
+    QVERIFY(float32MemAct != nullptr && readWriteWpAct != nullptr);
+    float32MemAct->trigger();
+    readWriteWpAct->trigger();
+    QCOMPARE(typedMemSpy.count(), 1);
+    QCOMPARE(typedMemSpy.last().at(1).toString(), QStringLiteral("x/16fx"));
+    QCOMPARE(wpSpy.count(), 1);
+    QCOMPARE(wpSpy.last().at(2).toString(), QStringLiteral("readwrite"));
+
+    gridlock::ui::MemView mv;
+    QVERIFY(mv.applyExamineFormat(0x00007fff00001000ULL, QStringLiteral("x/16fx")));
+    QCOMPARE(mv.activeExamineFormat(), QStringLiteral("x/16fx"));
+  }
+
+  void testMpirAdapterCallbackBridgeAndCommMatrixWidget() {
+    g_mockMqs = {};
+    MpirMessageQueueAdapter adapter;
+
+    // Bridge target memory reads and MPIR symbol lookups.
+    const uint64_t kSentinelAddr = 0x555555600000ULL;
+    const uint64_t kSentinelWord = 0xCAFEBABE12345678ULL;
+    adapter.setDebuggerCallbacks(
+        [&](int, uint64_t addr, size_t len) -> QByteArray {
+          if (addr == kSentinelAddr && len == sizeof(kSentinelWord)) {
+            return QByteArray(reinterpret_cast<const char*>(&kSentinelWord), sizeof(kSentinelWord));
+          }
+          return {};
+        },
+        [&](const QString& sym) -> std::optional<uint64_t> {
+          if (sym == QLatin1String("MPIR_proctable")) return kSentinelAddr;
+          return std::nullopt;
+        });
+
+    mqs_basic_entrypoints ep{};
+    ep.version_compatibility = &mockMqsVersion;
+    ep.setup_basic_callbacks = &mockMqsSetupBasic;
+    ep.setup_image = &mockMqsSetupImage;
+    ep.image_has_queues = &mockMqsImageHasQueues;
+    ep.setup_process = &mockMqsSetupProcess;
+    ep.setup_operation_iterator = &mockMqsSetupOpIter;
+    ep.next_operation = &mockMqsNextOp;
+
+    const MpiQueueSnapshot snap = adapter.collectFromEntrypoints(ep, {0, 1, 2});
+    QCOMPARE(g_mockMqs.resolvedSymAddr, kSentinelAddr);
+    QCOMPARE(g_mockMqs.fetchedWord, kSentinelWord);
+    QCOMPARE(snap.postedReceives.size(), 1);
+    QCOMPARE(snap.activeSends.size(), 1);
+    QCOMPARE(snap.unexpectedMessages.size(), 1);
+    QCOMPARE(snap.postedReceives[0].bufferAddr, 0x7fff10000040ULL);
+    QCOMPARE(snap.unexpectedMessages[0].ageOrMatchHint,
+             QStringLiteral("Tag 99 unmatched on Rank 2"));
+
+    // Verify mock IMpiQueueProvider hook as well.
+    auto mockProv = std::make_shared<MockQueueProvider>();
+    mockProv->snap = snap;
+    adapter.setMockProvider(mockProv);
+    QCOMPARE(adapter.collectSnapshot({0, 1, 2}).unexpectedMessages.size(), 1);
+
+    // Verify 2D Comm Matrix cell aggregation:
+    // (0 -> 1) has 1 send + 1 posted recv (matched = 1, unmatched = 0)
+    // (0 -> 2) has 1 unexpected (unmatched = 1)
+    const CommMatrix mat = MpirMessageQueueAdapter::computeCommMatrix(snap);
+    QCOMPARE(mat.rankCount, 3);
+    const auto c01 = mat.cellAt(0, 1);
+    QCOMPARE(c01.pendingSendCount, 1);
+    QCOMPARE(c01.postedRecvCount, 1);
+    QCOMPARE(c01.matchedCount, 1);
+    QCOMPARE(c01.unmatchedCount, 0);
+    const auto c02 = mat.cellAt(0, 2);
+    QCOMPARE(c02.unexpectedCount, 1);
+    QVERIFY(c02.hasUnmatchedTraffic());
+
+    // Verify MpiMessageQueueWidget MPIR tabs, 2D matrix click-to-filter, and Buffer Addr memory jump.
+    gridlock::ui::MpiMessageQueueWidget w;
+    w.updateSnapshot(snap);
+    QCOMPARE(w.postedReceivesTable()->rowCount(), 1);
+    QCOMPARE(w.pendingSendsTable()->rowCount(), 1);
+    QCOMPARE(w.unexpectedMessagesTable()->rowCount(), 1);
+    QCOMPARE(w.commMatrixTable()->rowCount(), 3);
+    QCOMPARE(w.commMatrixTable()->columnCount(), 3);
+
+    // Clicking Buffer Addr column (col 4) emits openMemoryAtAddressRequested(rank, bufferAddr).
+    QSignalSpy memSpy(&w, &gridlock::ui::MpiMessageQueueWidget::openMemoryAtAddressRequested);
+    emit w.postedReceivesTable()->cellClicked(0, 4);
+    QCOMPARE(memSpy.count(), 1);
+    QCOMPARE(memSpy.last().at(0).toInt(), 1);
+    QCOMPARE(memSpy.last().at(1).toULongLong(), 0x7fff10000040ULL);
+
+    // Clicking matrix cell (0, 2) filters tables to Sender 0 -> Receiver 2 (leaving only unexpected msg).
+    emit w.commMatrixTable()->cellClicked(0, 2);
+    QCOMPARE(w.filterSenderRank(), 0);
+    QCOMPARE(w.filterReceiverRank(), 2);
+    QCOMPARE(w.postedReceivesTable()->rowCount(), 0);
+    QCOMPARE(w.pendingSendsTable()->rowCount(), 0);
+    QCOMPARE(w.unexpectedMessagesTable()->rowCount(), 1);
+
+    w.clearRankPairFilter();
+    QCOMPARE(w.postedReceivesTable()->rowCount(), 1);
+    QCOMPARE(w.pendingSendsTable()->rowCount(), 1);
+  }
+};
+
+QTEST_MAIN(TestRegisterSimdAndMpir)
+#include "test_register_simd_and_mpir.moc"

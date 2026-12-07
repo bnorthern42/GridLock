@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(GridLock
-  VERSION 0.14.0
+  VERSION 0.14.1
   LANGUAGES C CXX
 )
 
@@ -425,6 +425,8 @@ add_library(gridlock_hpc STATIC
   src/core/hpc/analysis/DeadlockAnalyzer.cpp
   src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp
   src/core/hpc/analysis/MpiQueueAnalyzer.cpp
+  src/core/hpc/analysis/RegisterCatalog.cpp
+  src/core/hpc/mpir/MpirMessageQueueAdapter.cpp
   src/core/hpc/analysis/MockHpcBackend.cpp
   src/core/hpc/analysis/ParallelStackTrie.cpp
   src/core/hpc/analysis/ProcSmapsCollector.cpp
@@ -655,6 +657,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/memory/MemoryProfilerWidget.cpp
   src/ui/views/memory/MemoryProfilerChart.cpp
   src/ui/views/memory/RegisterView.cpp
+  src/ui/views/memory/RegisterViewSimdTree.cpp
   src/ui/dialogs/preferences/PreferencesDialog.cpp
   src/ui/dialogs/preferences/PreferencesDialogChrome.cpp
   src/ui/dialogs/preferences/AppearanceSettingsPage.cpp
@@ -1194,6 +1197,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_execution_control_core test_execution_control_core)
+
+  add_executable(test_register_simd_and_mpir tests/core/test_register_simd_and_mpir.cpp)
+  target_link_libraries(test_register_simd_and_mpir PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(test_register_simd_and_mpir test_register_simd_and_mpir)
 endif()
 
 message(STATUS "GridLock ${PROJECT_VERSION} (CMake) summary:")

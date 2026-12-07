@@ -1,5 +1,5 @@
 project('GridLock', 'cpp', 'c',
-  version : '0.14.0',
+  version : '0.14.1',
   meson_version : '>= 1.3.0',
   default_options : ['warning_level=3', 'cpp_std=c++23'],
   subproject_dir : 'external')
@@ -301,6 +301,8 @@ hpc_src_files = [
   'src/core/hpc/analysis/DeadlockAnalyzer.cpp',
   'src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp',
   'src/core/hpc/analysis/MpiQueueAnalyzer.cpp',
+  'src/core/hpc/analysis/RegisterCatalog.cpp',
+  'src/core/hpc/mpir/MpirMessageQueueAdapter.cpp',
   'src/core/hpc/analysis/MockHpcBackend.cpp',
   'src/core/hpc/analysis/ParallelStackTrie.cpp',
   'src/core/hpc/analysis/ProcSmapsCollector.cpp',
@@ -515,7 +517,7 @@ ui_src_files = [
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp',
-  'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp',
+  'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
   'src/ui/dialogs/preferences/PreferencesDialog.cpp', 'src/ui/dialogs/preferences/PreferencesDialogChrome.cpp',
   'src/ui/dialogs/preferences/AppearanceSettingsPage.cpp', 'src/ui/dialogs/preferences/EditingBehaviorPages.cpp',
   'src/ui/dialogs/preferences/ShortcutItemDelegate.cpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp',
@@ -1199,6 +1201,18 @@ gridlock_mpi_queue_analyzer_tests = executable('gridlock_mpi_queue_analyzer_test
 )
 test('mpi_queue_analyzer_tests', gridlock_mpi_queue_analyzer_tests,
   depends : (have_lua ? [gridlock_lua_plugin] : []) + (have_pmpi_sidecar ? [gridlock_pmpi_sidecar] : []),
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_register_simd_and_mpir = executable('test_register_simd_and_mpir',
+  ['tests/core/test_register_simd_and_mpir.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_register_simd_and_mpir.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_register_simd_and_mpir', test_register_simd_and_mpir,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

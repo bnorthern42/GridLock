@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional override version (e.g. 0.14.0)'
+        description: 'Optional override version (e.g. 0.14.1)'
         required: false
         default: ''
       skip_tests:

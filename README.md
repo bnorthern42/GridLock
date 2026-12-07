@@ -2,7 +2,7 @@
 
 *A native, zero-license IDE for C/C++, Fortran, and scientific computing — built from the ground up with parallel and distributed programming as a first-class citizen.*
 
-[![release v0.14.0](https://img.shields.io/badge/release-v0.14.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.14.1](https://img.shields.io/badge/release-v0.14.1-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
@@ -147,7 +147,9 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Build Diagnostics and Find in Files](docs/Build-and-Find-in-Files.md)
 * [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)
+* [MPI Message Queue (`MPIR` / `mqs_`) Inspector](docs/MPI-Message-Queue-Inspector.md)
 * [OpenMP Logical Region, Task, and Barrier Inspector (OMPD)](docs/OpenMP-OMPD-Inspector.md)
+* [Registers and SIMD Vector Inspection](docs/Registers-and-SIMD-Inspection.md)
 * [Memory, Reverse Engineering, and Profiling](docs/Memory-Reverse-Engineering-and-Profiling.md)
 * [Struct Layout, Cache-Line Inspector, and Typed Memory Overlays](docs/Struct-Layout-and-Cache-Line-Inspector.md)
 * [Reference Manual and Package Manager Search](docs/Reference-Manual-and-Package-Search.md)

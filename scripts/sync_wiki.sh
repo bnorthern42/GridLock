@@ -14,7 +14,7 @@ fi
 REPO_SLUG="${REPO_SLUG:-bnorthern42/GridLock}"
 
 VERSION="$(grep -m1 -E "^[[:space:]]*version[[:space:]]*:" "${ROOT_DIR}/meson.build" | sed -E "s/.*'([^']+)'.*/\1/")"
-VERSION="${VERSION:-0.14.0}"
+VERSION="${VERSION:-0.14.1}"
 
 mkdir -p "${WIKI_DIR}/screenshots"
 
@@ -132,7 +132,9 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Build Diagnostics and Find in Files](Build-and-Find-in-Files): Unified bottom `Build` diagnostics splitter (`Ctrl+B`) and atomic workspace `Find in Files` (`Ctrl+Shift+F` / `Ctrl+Shift+H`).
 - [Server Rack View](Server-Rack-View): Triaging stalled multi-rank runs, filtering large rank counts, navigating active rank cards, and per-rank context actions.
 - [MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis): Diagnosing MPI deadlocks and collective mismatches, isolating stragglers with the STAT-style Merged Parallel Stack Tree, comparing divergent values across ranks, and managing OpenMP threads.
+- [MPI Message Queue (`MPIR` / `mqs_`) Inspector](MPI-Message-Queue-Inspector): Inspecting Posted Receives, Pending Sends, Unexpected Messages, and the interactive 2D Rank-by-Rank Communication Matrix via OpenMPI/MPICH `mqs_` DLLs or PMPI.
 - [OpenMP Logical Region, Task & Barrier Inspector (OMPD)](OpenMP-OMPD-Inspector): Inspecting logical `Parallel Region -> Team -> OMP Thread` hierarchies via `libompd.so` (or GDB/LLDB fallback), tracing `omp task` creation backtraces, and collapsing runtime frames (`Hide OMP`).
+- [Registers and SIMD Vector Inspection](Registers-and-SIMD-Inspection): Dynamic multi-architecture register discovery (`x86-64`, `AArch64`, `RISC-V`), expandable SIMD vector lanes (`f32`/`f64`/`i32`/`i64`/`hex`), per-lane step diffing, AVX-512 `k0`–`k7` opmask toggles, decoded `RFLAGS`/`MXCSR`/`NZCV`/`FPCR`/`fcsr` bitfields, typed `x/FMT` memory jumps, and hardware watchpoints.
 - [Memory, Reverse Engineering, and Profiling](Memory-Reverse-Engineering-and-Profiling): Memory diffing and export, heap/smaps profiling, Programmer's Calculator (`Ctrl+Alt+C`), Array & Field Plotter (`Ctrl+Alt+G`), Pointer Graph, 2D CFG + Decompiler, and Registers.
 - [Struct Layout, Cache-Line Inspector & Typed Memory Overlays](Struct-Layout-and-Cache-Line-Inspector): Inspecting DWARF byte offsets, padding holes, 64-byte cache-line straddles, greedy struct packing, and `(StructType*)0x...` overlays in Memory View.
 - [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search): Offline Zeal/Dash `.docset` lookup, built-in MPI/x86-64/GDB cards, live `man` pages, and multi-backend HPC package search (`spack`, `dnf`, `pacman`, `apt`, `zypper`, `eb`).
@@ -144,7 +146,7 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference): Scannable lookup tables for stepping, Search Everywhere, floating tools, breakpoints, GDB console, and CFG navigation.
 - [GDB Reference & Cheat Sheet](GDB-Reference): Concise GDB command reference mapped to GridLock's UI and console workflows alongside official GNU GDB documentation.
 - [Screenshot Gallery](Gallery): Visual tour of GridLock's Debug/Binary/MPI perspectives, themes, 2D CFG + Decompiler, Array Plotter, Pointer Graph, and Memory Profiler.
-- [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones (`v0.14.0`).
+- [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones (`v0.14.1`).
 
 ## Extending & Contributing (Architecture & Plugins)
 
@@ -174,7 +176,9 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [Build & Find in Files](Build-and-Find-in-Files)
 - [Server Rack View](Server-Rack-View)
 - [MPI Diagnostics & HPC](MPI-Diagnostics-and-HPC-Analysis)
+- [MPI Message Queue (MPIR)](MPI-Message-Queue-Inspector)
 - [OpenMP OMPD Inspector](OpenMP-OMPD-Inspector)
+- [Registers & SIMD Lanes](Registers-and-SIMD-Inspection)
 - [Memory, RE & Profiling](Memory-Reverse-Engineering-and-Profiling)
 - [Struct Layout & Cache Lines](Struct-Layout-and-Cache-Line-Inspector)
 - [Reference Manual & Packages](Reference-Manual-and-Package-Search)

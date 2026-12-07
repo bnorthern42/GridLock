@@ -128,7 +128,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     hexLayout->addWidget(new QLabel("Type:", hexBar));
     m_typeBox = new QComboBox(hexBar);
-    m_typeBox->addItems({"Int32", "Float", "Double"});
+    m_typeBox->addItems({"Int32", "Float", "Double", "Hex64", "Bytes"});
     m_typeBox->setMinimumWidth(74); m_typeBox->setFixedHeight(22);
     hexLayout->addWidget(m_typeBox);
 
@@ -244,6 +244,43 @@ void MemView::setLiveMemoryCallbacks(RankAddressResolver resolver, RankBytesFetc
 }
 
 bool MemView::isMemoryMapMode() const { return m_viewStack && m_viewStack->currentIndex() == 1; }
+
+bool MemView::applyExamineFormat(uint64_t address, const QString& xFormat) {
+    const QString fmt = xFormat.trimmed().toLower();
+    m_activeExamineFormat = fmt;
+    if (m_hexModeBtn) m_hexModeBtn->setChecked(true);
+    if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
+    setHexControlsVisible(true);
+    if (m_viewStack) m_viewStack->setCurrentIndex(0);
+
+    int byteLen = 128;
+    QString typeLabel = QStringLiteral("Hex64");
+    if (fmt == QLatin1String("x/16gx")) {
+        byteLen = 128;
+        typeLabel = QStringLiteral("Hex64");
+    } else if (fmt == QLatin1String("x/16wx")) {
+        byteLen = 64;
+        typeLabel = QStringLiteral("Int32");
+    } else if (fmt == QLatin1String("x/16fx")) {
+        byteLen = 64;
+        typeLabel = QStringLiteral("Float");
+    } else if (fmt == QLatin1String("x/8gf")) {
+        byteLen = 64;
+        typeLabel = QStringLiteral("Double");
+    } else if (fmt == QLatin1String("x/32bx")) {
+        byteLen = 32;
+        typeLabel = QStringLiteral("Bytes");
+    }
+    if (m_lengthBox) m_lengthBox->setValue(byteLen);
+    if (m_typeBox) {
+        const int idx = m_typeBox->findText(typeLabel, Qt::MatchFixedString);
+        if (idx >= 0) m_typeBox->setCurrentIndex(idx);
+    }
+    if (m_sourceBadge) {
+        m_sourceBadge->setText(QStringLiteral("%1 @ 0x%2").arg(fmt.isEmpty() ? QStringLiteral("x/16gx") : fmt).arg(address, 0, 16));
+    }
+    return seekToAddress(address);
+}
 int MemView::focusedRank() const { return m_baselineRankBox ? m_baselineRankBox->value() : m_focusedRank; }
 bool MemView::isRankPinned() const { return m_pinRankBtn && m_pinRankBtn->isChecked(); }
 void MemView::setRankPinned(bool pinned) { if (m_pinRankBtn) m_pinRankBtn->setChecked(pinned); }

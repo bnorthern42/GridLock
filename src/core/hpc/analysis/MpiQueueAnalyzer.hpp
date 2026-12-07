@@ -50,6 +50,7 @@ struct MpiQueueEntry {
   int tag = 0;           ///< Message tag (`MPI_ANY_TAG` < 0).
   uint64_t bytes = 0;    ///< Message payload byte count.
   QString comm = QStringLiteral("MPI_COMM_WORLD");
+  uint64_t bufferAddr = 0;
   uint64_t requestPtr = 0;
   uint64_t callsitePc = 0;
   QString callsiteFile;
@@ -57,6 +58,7 @@ struct MpiQueueEntry {
   QString callsiteFunc;
   QString primitive;
   QString status = QStringLiteral("PENDING");
+  QString ageOrMatchHint;
   bool hasIssue = false;
 
   QString directionLabel() const;
