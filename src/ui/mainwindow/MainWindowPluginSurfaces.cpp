@@ -29,6 +29,7 @@
 #include <QTableView>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -149,6 +150,18 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         if (QDialog* dlg = state->floatingPanelDialogs.value(panelId, nullptr).data()) {
           dlg->show();
           dlg->raise();
+          QPointer<QDialog> safeDlg = dlg;
+          QPointer<QWidget> safeCanvas = canvas;
+          QTimer::singleShot(0, dlg, [safeDlg, safeCanvas]() {
+            if (!safeDlg || !safeDlg->isVisible()) return;
+            safeDlg->raise();
+            safeDlg->activateWindow();
+            if (safeCanvas) {
+              safeCanvas->setFocus(Qt::OtherFocusReason);
+            } else {
+              safeDlg->setFocus(Qt::OtherFocusReason);
+            }
+          });
         }
       }
       return;
@@ -241,7 +254,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       dlg->setObjectName(QStringLiteral("pluginFloatingPanel_") + info.panelKey);
       dlg->setWindowTitle(tabTitle);
       dlg->setModal(false);
-      dlg->resize(560, 400);
+      dlg->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
       const auto pal = gridlock::core::ThemeManager::activePalette();
       dlg->setStyleSheet(QStringLiteral("QDialog { background-color: %1; color: %2; border: 1px solid %3; }")
                              .arg(pal.surfaceHex, pal.textHex, pal.borderHex));
@@ -279,13 +292,38 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       dlgLayout->addWidget(hdrBar, 0);
 
       panelWidget->setParent(dlg);
+      panelWidget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
       dlgLayout->addWidget(panelWidget, 1);
+      dlgLayout->activate();
+      constexpr int kDefaultContentW = 560;
+      constexpr int kDefaultContentH = 400;
+      const int chromeH = std::max(32, hdrBar->sizeHint().height());
+      int targetW = kDefaultContentW;
+      int targetH = kDefaultContentH + chromeH;
+      if (isVisible() && width() > 0 && height() > 0) {
+        targetW = std::min(targetW, std::max(panelWidget->minimumWidth(), width()));
+        targetH = std::min(targetH, std::max(panelWidget->minimumHeight() + chromeH, height()));
+      }
+      dlg->resize(targetW, targetH);
       connect(dlg, &QDialog::finished, this, [uiReg, panelId](int) {
         if (uiReg) uiReg->destroyPanel(panelId);
       });
       dlg->show();
       dlg->raise();
-      panelWidget->setFocus();
+      dlg->activateWindow();
+      panelWidget->setFocus(Qt::OtherFocusReason);
+      QPointer<QDialog> safeDlg = dlg;
+      QPointer<QWidget> safePanel = panelWidget;
+      QTimer::singleShot(0, dlg, [safeDlg, safePanel]() {
+        if (!safeDlg || !safeDlg->isVisible()) return;
+        safeDlg->raise();
+        safeDlg->activateWindow();
+        if (safePanel) {
+          safePanel->setFocus(Qt::OtherFocusReason);
+        } else {
+          safeDlg->setFocus(Qt::OtherFocusReason);
+        }
+      });
       state->floatingPanelDialogs.insert(panelId, dlg);
     } else if (info.dockArea == GRIDLOCK_PANEL_DOCK_RIGHT) {
       QTabWidget* rightTabs = ensureRightPanelDock();
@@ -335,8 +373,13 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   };
 
   auto positionPopupFrame = [this](QFrame* frame, const gridlock::core::plugins::DeclarativePopupSpec& spec) {
-    const int w = std::clamp<int>(static_cast<int>(spec.widthPx), 160, 720);
-    const int h = std::clamp<int>(static_cast<int>(spec.heightPx), 56, 480);
+    int w = std::clamp<int>(static_cast<int>(spec.widthPx), 160, 720);
+    int h = std::clamp<int>(static_cast<int>(spec.heightPx), 56, 480);
+    if (isVisible() && width() > 0 && height() > 0) {
+      w = std::min(w, std::max(160, width() - 16));
+      h = std::min(h, std::max(56, height() - 16));
+    }
+    frame->setMinimumSize(w, h);
     frame->resize(w, h);
 
     QPoint anchor(24, 48);
@@ -351,14 +394,18 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         }
       }
     }
-    if (!anchoredToEditor && centralWidget()) {
+    if (!anchoredToEditor && centralWidget() && centralWidget()->width() > 0 && centralWidget()->height() > 0) {
       const QRect cg = centralWidget()->geometry();
       anchor = QPoint(std::max(cg.left() + 12, cg.right() - w - 16), cg.top() + 16);
     }
 
-    const int maxX = std::max(0, width() - w - 8);
-    const int maxY = std::max(0, height() - h - 8);
-    frame->move(std::clamp(anchor.x(), 4, maxX), std::clamp(anchor.y(), 4, maxY));
+    if (width() > 0 && height() > 0) {
+      const int maxX = std::max(0, width() - w - 8);
+      const int maxY = std::max(0, height() - h - 8);
+      frame->move(std::clamp(anchor.x(), 4, maxX), std::clamp(anchor.y(), 4, maxY));
+    } else {
+      frame->move(std::max(4, anchor.x()), std::max(4, anchor.y()));
+    }
   };
 
   auto mountOrUpdatePopup = [this, uiReg, state, positionPopupFrame](uint64_t popupId) {

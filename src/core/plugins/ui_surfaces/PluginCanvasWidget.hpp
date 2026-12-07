@@ -52,6 +52,7 @@ class PluginCanvasWidget : public QWidget {
                                   gridlock_colormap_t cmap);
 
  protected:
+  bool event(QEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;

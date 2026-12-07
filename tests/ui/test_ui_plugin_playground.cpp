@@ -318,6 +318,8 @@ class TestPluginPlaygroundUi : public QObject {
 
     auto* floatDlg = mw.findChild<QDialog*>(QStringLiteral("pluginFloatingPanel_lua.canvas.game_canvas"));
     QVERIFY(floatDlg != nullptr && floatDlg->isVisible());
+    QVERIFY2(floatDlg->width() < mw.width() && floatDlg->height() < mw.height(),
+             "Floating canvas popup must preserve explicit dimensions instead of expanding to full MainWindow size");
     auto* canvas = floatDlg->findChild<gridlock::core::plugins::PluginCanvasWidget*>();
     QVERIFY(canvas != nullptr);
     QCOMPARE(canvas->focusPolicy(), Qt::StrongFocus);
@@ -335,6 +337,23 @@ class TestPluginPlaygroundUi : public QObject {
     QVERIFY2(uiReg->statusSegment(QStringLiteral("pg_cv_key")).has_value() &&
                  uiReg->statusSegment(QStringLiteral("pg_cv_key"))->text == QLatin1String("Left"),
              "Key press on focused PluginCanvasWidget must fire canvas_on_key");
+
+    // Verify ShortcutOverride intercepts Qt::Key_Escape when on_key is bound (even with a dialog underneath)
+    // and delivers "Escape" to the Lua canvas_on_key callback.
+    QDialog underDlg(&mw);
+    underDlg.show();
+    underDlg.setFocus();
+    QApplication::processEvents();
+    QKeyEvent escOverride(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(canvas, &escOverride);
+    QVERIFY2(escOverride.isAccepted(),
+             "PluginCanvasWidget must accept QEvent::ShortcutOverride for Qt::Key_Escape when on_key is bound");
+    QTest::keyClick(canvas, Qt::Key_Escape);
+    QApplication::processEvents();
+    QVERIFY2(uiReg->statusSegment(QStringLiteral("pg_cv_key")).has_value() &&
+                 uiReg->statusSegment(QStringLiteral("pg_cv_key"))->text == QLatin1String("Escape"),
+             "Escape key press on PluginCanvasWidget must reach Lua canvas_on_key handler");
+    underDlg.close();
 
     pgView->setEditorMode(GRIDLOCK_KEYMAP_MODE_NORMAL);
     QTest::keyClick(pgView, Qt::Key_H);

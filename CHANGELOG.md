@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Redundant Top-Level `MPI` Perspective Tab:** Removed `#perspectiveMpiBtn` (`WorkspacePerspective::Mpi` / `Alt+8`) so the top perspective bar offers three non-overlapping modes (`SOURCE`, `DEBUG`, `BINARY`) while keeping **Server Rack**, **Collective Alignment**, **Message Queues**, and **MPI Diagnostics** (`Alt+5`) directly accessible from dock tabs and the `View` menu.
 - **Retired Legacy Qt Text & Highlighter Layers:** Removed the hidden `QTextDocument` sync mirror in `SourceCodeView`, `EditorSyntaxHighlighter`, legacy regex tokenizers, and `VirtualBufferModel` UTF-16/UTF-8 offset-translation glue.
 
+### Fixed
+- **Lua UI Popup Focus, `Escape` Routing & Startup Sizing:** Intercepted `QEvent::ShortcutOverride` for `Qt::Key_Escape` and bound keys on `PluginCanvasWidget`, added deferred `QTimer::singleShot(0, ...)` focus handoff after plugin reloads, and enforced explicit post-layout popup dimensions on initial startup load.
+
 ## [0.13.0] - 2026-12-03
 
 ### Added

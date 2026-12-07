@@ -400,6 +400,34 @@ void PluginCanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
   QWidget::mouseReleaseEvent(event);
 }
 
+bool PluginCanvasWidget::event(QEvent* event) {
+  if (event && event->type() == QEvent::ShortcutOverride && m_registry &&
+      m_registry->hasCanvasKeyHandler(m_panelId)) {
+    const auto* ke = static_cast<const QKeyEvent*>(event);
+    switch (ke->key()) {
+      case Qt::Key_Escape:
+      case Qt::Key_Left:
+      case Qt::Key_Right:
+      case Qt::Key_Up:
+      case Qt::Key_Down:
+      case Qt::Key_Space:
+      case Qt::Key_Return:
+      case Qt::Key_Enter:
+      case Qt::Key_Tab:
+      case Qt::Key_Backspace:
+        event->accept();
+        return true;
+      default:
+        if (!ke->text().isEmpty() && ke->text().at(0).isPrint()) {
+          event->accept();
+          return true;
+        }
+        break;
+    }
+  }
+  return QWidget::event(event);
+}
+
 void PluginCanvasWidget::keyPressEvent(QKeyEvent* event) {
   if (!event || !m_registry || !m_registry->hasCanvasKeyHandler(m_panelId)) {
     QWidget::keyPressEvent(event);
