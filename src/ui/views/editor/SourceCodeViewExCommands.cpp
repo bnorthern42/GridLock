@@ -300,6 +300,159 @@ bool timepointFileMatches(const QString& specFile, const QString& viewFile) {
 }
 }  // namespace
 
+QVector<GutterEventMarker> SourceCodeView::gutterEventMarkersForLine(int lineOneBased) const {
+  QVector<GutterEventMarker> out;
+  if (lineOneBased <= 0) return out;
+  const auto& reg = core::execution::EventPointRegistry::instance();
+  bool hasRegistryBpOrTraceAtLine = false;
+
+  for (const auto& ep : reg.allEventPoints()) {
+    if (ep.type == core::execution::EventPointType::Timepoint) {
+      if (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
+        GutterEventMarker m;
+        m.eventPointId = ep.id;
+        m.displayCode = ep.displayCode;
+        m.type = ep.type;
+        m.scope = ep.effectiveStartScope();
+        m.enabled = ep.enabled;
+        m.badgeText = QStringLiteral("T0");
+        m.tooltipLine = QStringLiteral("%1 (T0) %2").arg(ep.displayCode, ep.effectiveTargetLabel());
+        out.append(std::move(m));
+      }
+      const QString endF = ep.endFile.trimmed().isEmpty() ? ep.file : ep.endFile;
+      if (ep.endLine == lineOneBased && timepointFileMatches(endF, m_currentFilePath)) {
+        GutterEventMarker m;
+        m.eventPointId = ep.id;
+        m.displayCode = ep.displayCode;
+        m.type = ep.type;
+        m.scope = ep.effectiveEndScope();
+        m.enabled = ep.enabled;
+        m.badgeText = QStringLiteral("T1");
+        m.tooltipLine = QStringLiteral("%1 (T1) %2").arg(ep.displayCode, ep.effectiveTargetLabel());
+        out.append(std::move(m));
+      }
+      continue;
+    }
+    if (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
+      GutterEventMarker m;
+      m.eventPointId = ep.id;
+      m.displayCode = ep.displayCode;
+      m.type = ep.type;
+      m.scope = ep.scope;
+      m.enabled = ep.enabled;
+      m.conditionalDot = !ep.condition.trimmed().isEmpty();
+      if (ep.type == core::execution::EventPointType::SourceBreakpoint ||
+          ep.type == core::execution::EventPointType::Tracepoint) {
+        hasRegistryBpOrTraceAtLine = true;
+        if (isTemporaryBreakpointForLine(lineOneBased)) {
+          m.dashedBorder = true;
+          m.badgeText = QStringLiteral("T");
+        }
+      }
+      m.tooltipLine = QStringLiteral("%1 [%2] %3%4")
+                          .arg(ep.displayCode, ep.scope.toDisplayString(), ep.effectiveTargetLabel(),
+                               ep.condition.trimmed().isEmpty()
+                                   ? QString()
+                                   : QStringLiteral(" if (%1)").arg(ep.condition.trimmed()));
+      out.append(std::move(m));
+    }
+  }
+
+  if (const auto& pending = core::execution::TimepointTracker::instance().pendingStart();
+      pending.has_value() && pending->line == lineOneBased &&
+      timepointFileMatches(pending->file, m_currentFilePath)) {
+    GutterEventMarker m;
+    m.displayCode = QStringLiteral("TM-pending");
+    m.type = core::execution::EventPointType::Timepoint;
+    m.scope = pending->rankScope;
+    m.enabled = true;
+    m.dashedBorder = true;
+    m.badgeText = QStringLiteral("T0");
+    m.tooltipLine = QStringLiteral("Armed T0 (%1) — Ctrl+Click another line to set T1")
+                        .arg(core::execution::EventPointSpec::formatScopePrefix(pending->rankScope));
+    out.append(std::move(m));
+  }
+
+  if (!hasRegistryBpOrTraceAtLine && hasBreakpoint(lineOneBased)) {
+    GutterEventMarker m;
+    const auto info = breakpointInfoForLine(lineOneBased);
+    m.type = isLogpointForLine(lineOneBased) ? core::execution::EventPointType::Tracepoint
+                                             : core::execution::EventPointType::SourceBreakpoint;
+    m.scope = core::execution::TriggerScope::fromLegacyRankFilter(info.rankFilter);
+    m.enabled = info.enabled;
+    m.dashedBorder = info.temporary;
+    m.conditionalDot = !info.condition.trimmed().isEmpty();
+    if (info.temporary) m.badgeText = QStringLiteral("T");
+    m.tooltipLine = breakpointTooltipForLine(lineOneBased);
+    out.append(std::move(m));
+  }
+  return out;
+}
+
+int SourceCodeView::maxGutterMarkersOnAnyLine() const {
+  QHash<int, int> countsByLine;
+  QSet<int> linesWithRegistryBp;
+  const auto& reg = core::execution::EventPointRegistry::instance();
+  for (const auto& ep : reg.allEventPoints()) {
+    if (ep.type == core::execution::EventPointType::Timepoint) {
+      if (ep.line > 0 && timepointFileMatches(ep.file, m_currentFilePath)) {
+        countsByLine[ep.line] += 1;
+      }
+      const QString endF = ep.endFile.trimmed().isEmpty() ? ep.file : ep.endFile;
+      if (ep.endLine > 0 && timepointFileMatches(endF, m_currentFilePath)) {
+        countsByLine[ep.endLine] += 1;
+      }
+      continue;
+    }
+    if (ep.line > 0 && timepointFileMatches(ep.file, m_currentFilePath)) {
+      countsByLine[ep.line] += 1;
+      if (ep.type == core::execution::EventPointType::SourceBreakpoint ||
+          ep.type == core::execution::EventPointType::Tracepoint) {
+        linesWithRegistryBp.insert(ep.line);
+      }
+    }
+  }
+  if (const auto& pending = core::execution::TimepointTracker::instance().pendingStart();
+      pending.has_value() && pending->line > 0 &&
+      timepointFileMatches(pending->file, m_currentFilePath)) {
+    countsByLine[pending->line] += 1;
+  }
+  for (const auto& bp : m_anchoredBreakpoints) {
+    const int ln = resolvedBreakpointLine(bp);
+    if (ln > 0 && !linesWithRegistryBp.contains(ln)) {
+      countsByLine[ln] += 1;
+    }
+  }
+  int peak = 1;
+  for (auto it = countsByLine.constBegin(); it != countsByLine.constEnd(); ++it) {
+    peak = std::max(peak, it.value());
+  }
+  return peak;
+}
+
+QString SourceCodeView::gutterTooltipForLine(int lineOneBased) const {
+  return buildGutterMultiMarkerTooltip(lineOneBased, gutterEventMarkersForLine(lineOneBased));
+}
+
+bool SourceCodeView::isPendingTimepointStartLine(int lineOneBased) const {
+  if (lineOneBased <= 0) return false;
+  const auto& pending = core::execution::TimepointTracker::instance().pendingStart();
+  return pending.has_value() && pending->line == lineOneBased &&
+         timepointFileMatches(pending->file, m_currentFilePath);
+}
+
+int SourceCodeView::pendingTimepointStartLine() const {
+  const auto& pending = core::execution::TimepointTracker::instance().pendingStart();
+  if (pending.has_value() && timepointFileMatches(pending->file, m_currentFilePath)) {
+    return pending->line;
+  }
+  return -1;
+}
+
+bool SourceCodeView::hasAnyPendingTimepointStart() const {
+  return core::execution::TimepointTracker::instance().pendingStart().has_value();
+}
+
 uint64_t SourceCodeView::timepointIdAtLine(int lineOneBased) const {
   if (lineOneBased <= 0) return 0;
   const auto& reg = core::execution::EventPointRegistry::instance();
@@ -318,7 +471,7 @@ uint64_t SourceCodeView::timepointIdAtLine(int lineOneBased) const {
 
 QString SourceCodeView::timepointRoleBadgeForLine(int lineOneBased) const {
   if (lineOneBased <= 0) return QString();
-  if (m_pendingTimepointStartLine == lineOneBased) return QStringLiteral("T0");
+  if (isPendingTimepointStartLine(lineOneBased)) return QStringLiteral("T0");
   const auto& reg = core::execution::EventPointRegistry::instance();
   for (const auto& ep : reg.allEventPoints()) {
     if (ep.type != core::execution::EventPointType::Timepoint) continue;
@@ -343,44 +496,57 @@ void SourceCodeView::setTimepointStartAtLine(int lineOneBased) {
       m_currentFilePath.trimmed().isEmpty() ? QStringLiteral("<buffer>") : m_currentFilePath.trimmed();
   const QString shortFile =
       (effFile == QStringLiteral("<buffer>")) ? effFile : QFileInfo(effFile).fileName();
-  m_pendingTimepointStartLine = lineOneBased;
+  const auto rankScope = activeTimepointRankScope();
+  core::execution::TimepointTracker::instance().setPendingStart(
+      core::execution::PendingTimepointStart{effFile, lineOneBased, rankScope});
+  syncSubwidgetGeometry();
   if (m_lineNumberArea) m_lineNumberArea->update();
   emit timepointStatusMessage(
-      QStringLiteral("Timepoint T0 set at %1:%2 \u2014 Ctrl+Click or Ctrl+Right-Click another line to set T1")
-          .arg(shortFile)
+      QStringLiteral("Timepoint T0 set at %1 \u2022 %2:%3 \u2014 Ctrl+Click or Ctrl+Right-Click another line to set T1")
+          .arg(core::execution::EventPointSpec::formatScopePrefix(rankScope), shortFile)
           .arg(lineOneBased));
 }
 
 bool SourceCodeView::setTimepointEndAtLine(int lineOneBased) {
-  if (lineOneBased <= 0 || m_pendingTimepointStartLine <= 0 ||
-      m_pendingTimepointStartLine == lineOneBased) {
-    return false;
-  }
-  auto& reg = core::execution::EventPointRegistry::instance();
+  if (lineOneBased <= 0) return false;
+  auto& tracker = core::execution::TimepointTracker::instance();
+  const auto pending = tracker.pendingStart();
+  if (!pending.has_value() || !pending->isValid()) return false;
+
   const QString effFile =
       m_currentFilePath.trimmed().isEmpty() ? QStringLiteral("<buffer>") : m_currentFilePath.trimmed();
-  const QString shortFile =
+  const auto endScope = activeTimepointRankScope();
+  const bool sameEndpoint =
+      timepointFileMatches(pending->file, effFile) && pending->line == lineOneBased &&
+      pending->rankScope.toDisplayString() == endScope.toDisplayString();
+  if (sameEndpoint) return false;
+
+  tracker.clearPendingStart();
+  const QString shortEnd =
       (effFile == QStringLiteral("<buffer>")) ? effFile : QFileInfo(effFile).fileName();
-  const int startLine = m_pendingTimepointStartLine;
-  m_pendingTimepointStartLine = -1;
+
   core::execution::EventPointSpec spec;
   spec.type = core::execution::EventPointType::Timepoint;
-  spec.file = effFile;
-  spec.line = startLine;
+  spec.file = pending->file;
+  spec.line = pending->line;
+  spec.startScope = pending->rankScope;
   spec.endFile = effFile;
   spec.endLine = lineOneBased;
+  spec.endScope = endScope;
+  spec.scope = (pending->rankScope.toDisplayString() == endScope.toDisplayString())
+                   ? pending->rankScope
+                   : core::execution::TriggerScope::allRanks();
   spec.enabled = true;
   spec.showInlineLens = true;
   spec.groupName = QStringLiteral("Timepoints");
-  spec.endTarget = QStringLiteral("%1:%2").arg(shortFile).arg(lineOneBased);
+  spec.endTarget = QStringLiteral("%1:%2").arg(shortEnd).arg(lineOneBased);
+  auto& reg = core::execution::EventPointRegistry::instance();
   const uint64_t id = reg.addEventPoint(spec);
+  syncSubwidgetGeometry();
   if (m_lineNumberArea) m_lineNumberArea->update();
-  emit timepointPairCreated(id, effFile, startLine, effFile, lineOneBased);
+  emit timepointPairCreated(id, pending->file, pending->line, effFile, lineOneBased);
   emit timepointStatusMessage(
-      QStringLiteral("Timepoint pair T0 -> T1 set at %1:%2 -> :%3")
-          .arg(shortFile)
-          .arg(startLine)
-          .arg(lineOneBased));
+      QStringLiteral("Timepoint pair T0 -> T1 set at %1").arg(spec.effectiveTargetLabel()));
   return id != 0;
 }
 
@@ -392,8 +558,8 @@ bool SourceCodeView::clearTimepointOrLogpointAtLine(int lineOneBased) {
   const QString shortFile =
       (effFile == QStringLiteral("<buffer>")) ? effFile : QFileInfo(effFile).fileName();
 
-  if (m_pendingTimepointStartLine == lineOneBased) {
-    m_pendingTimepointStartLine = -1;
+  if (isPendingTimepointStartLine(lineOneBased)) {
+    core::execution::TimepointTracker::instance().clearPendingStart();
     changed = true;
     emit timepointStatusMessage(
         QStringLiteral("Timepoint T0 cleared at %1:%2").arg(shortFile).arg(lineOneBased));
@@ -404,23 +570,23 @@ bool SourceCodeView::clearTimepointOrLogpointAtLine(int lineOneBased) {
       const QString removedFile = ep->file;
       const int startLn = ep->line;
       const int endLn = ep->endLine;
+      const QString label = ep->effectiveTargetLabel();
       (void)reg.removeEventPoint(tpId);
       core::execution::TimepointTracker::instance().resetStats(tpId);
       core::execution::TimepointTracker::clearInlineLenses(m_engine);
       changed = true;
       emit timepointRemoved(tpId, removedFile, startLn, endLn);
-      emit timepointStatusMessage(
-          QStringLiteral("Timepoint pair removed (%1:%2 -> :%3)")
-              .arg(shortFile)
-              .arg(startLn)
-              .arg(endLn));
+      emit timepointStatusMessage(QStringLiteral("Timepoint pair removed (%1)").arg(label));
     }
   }
   if (isLogpointForLine(lineOneBased)) {
     toggleBreakpoint(lineOneBased);
     changed = true;
   }
-  if (changed && m_lineNumberArea) m_lineNumberArea->update();
+  if (changed) {
+    syncSubwidgetGeometry();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+  }
   return changed;
 }
 
@@ -471,11 +637,11 @@ void SourceCodeView::openLogpointEditorAtLine(int lineOneBased) {
 
 void SourceCodeView::handleTimepointGutterCtrlClick(int lineOneBased) {
   if (lineOneBased <= 0) return;
-  if (m_pendingTimepointStartLine == lineOneBased || timepointIdAtLine(lineOneBased) != 0) {
+  if (isPendingTimepointStartLine(lineOneBased) || timepointIdAtLine(lineOneBased) != 0) {
     (void)clearTimepointOrLogpointAtLine(lineOneBased);
     return;
   }
-  if (m_pendingTimepointStartLine <= 0) {
+  if (!hasAnyPendingTimepointStart()) {
     setTimepointStartAtLine(lineOneBased);
     return;
   }
@@ -490,10 +656,14 @@ QMenu* SourceCodeView::createTimepointLogpointContextMenuAtLine(int lineOneBased
   menu->addAction(tr("Set Timepoint Start (T0) Here"), this,
                   [this, lineOneBased]() { setTimepointStartAtLine(lineOneBased); });
 
+  const auto& pending = core::execution::TimepointTracker::instance().pendingStart();
+  const bool canSetEnd =
+      pending.has_value() && pending->isValid() &&
+      !(timepointFileMatches(pending->file, m_currentFilePath) && pending->line == lineOneBased &&
+        pending->rankScope.toDisplayString() == activeTimepointRankScope().toDisplayString());
   QAction* setEndAct = menu->addAction(tr("Set Timepoint End (T1) Here"), this,
                                        [this, lineOneBased]() { (void)setTimepointEndAtLine(lineOneBased); });
-  setEndAct->setEnabled(m_pendingTimepointStartLine > 0 &&
-                        m_pendingTimepointStartLine != lineOneBased);
+  setEndAct->setEnabled(canSetEnd);
 
   menu->addAction(tr("Add / Edit Logpoint Message Here..."), this,
                   [this, lineOneBased]() { openLogpointEditorAtLine(lineOneBased); });

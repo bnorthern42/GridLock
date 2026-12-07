@@ -110,6 +110,36 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Enable Normal, Insert, and Visual modes, counted Vim motions, and block cursor rendering."));
     form->addRow(QString(), m_vimModeCheck);
 
+    // Dynamic multi-point editor gutter width bounds (min / max px).
+    m_gutterMinWidthBox = new QSpinBox(this);
+    m_gutterMinWidthBox->setObjectName(QStringLiteral("gutterMinWidthSpin"));
+    m_gutterMinWidthBox->setRange(20, 64);
+    m_gutterMinWidthBox->setValue(28);
+    m_gutterMinWidthBox->setSuffix(QStringLiteral(" px"));
+    m_gutterMinWidthBox->setToolTip(
+        tr("Base minimum width for the editor event-point marker gutter (20-64 px)."));
+    form->addRow(tr("Min Gutter Width:"), m_gutterMinWidthBox);
+
+    m_gutterMaxWidthBox = new QSpinBox(this);
+    m_gutterMaxWidthBox->setObjectName(QStringLiteral("gutterMaxWidthSpin"));
+    m_gutterMaxWidthBox->setRange(28, 160);
+    m_gutterMaxWidthBox->setValue(72);
+    m_gutterMaxWidthBox->setSuffix(QStringLiteral(" px"));
+    m_gutterMaxWidthBox->setToolTip(
+        tr("Maximum auto-expansion cap when stacking multiple event points on a line (collapses excess to +N)."));
+    form->addRow(tr("Max Gutter Width:"), m_gutterMaxWidthBox);
+
+    connect(m_gutterMinWidthBox, &QSpinBox::valueChanged, this, [this](int minVal) {
+        if (m_gutterMaxWidthBox && m_gutterMaxWidthBox->value() < minVal) {
+            m_gutterMaxWidthBox->setValue(minVal);
+        }
+    });
+    connect(m_gutterMaxWidthBox, &QSpinBox::valueChanged, this, [this](int maxVal) {
+        if (m_gutterMinWidthBox && maxVal < m_gutterMinWidthBox->value()) {
+            m_gutterMinWidthBox->setValue(maxVal);
+        }
+    });
+
     loadFromSettings();
 }
 
@@ -124,6 +154,13 @@ bool EditingSettingsPage::dataDocHighlighting() const { return m_dataDocHighligh
 bool EditingSettingsPage::inlineVariableValues() const { return m_inlineVarValuesCheck->isChecked(); }
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
 bool EditingSettingsPage::vimMode() const { return m_vimModeCheck && m_vimModeCheck->isChecked(); }
+int EditingSettingsPage::gutterMinWidthPx() const {
+    return m_gutterMinWidthBox ? m_gutterMinWidthBox->value() : 28;
+}
+int EditingSettingsPage::gutterMaxWidthPx() const {
+    const int minW = gutterMinWidthPx();
+    return m_gutterMaxWidthBox ? std::max(minW, m_gutterMaxWidthBox->value()) : std::max(minW, 72);
+}
 
 /**
  * @brief Restores editing preferences from user settings storage.
@@ -145,6 +182,16 @@ void EditingSettingsPage::loadFromSettings() {
     m_inlineVarValuesCheck->setChecked(cfg.inlineVariableValuesEnabled());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
     if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());
+    if (m_gutterMinWidthBox && m_gutterMaxWidthBox) {
+        const int minW = cfg.gutterMinWidthPx();
+        const int maxW = cfg.gutterMaxWidthPx();
+        m_gutterMinWidthBox->blockSignals(true);
+        m_gutterMaxWidthBox->blockSignals(true);
+        m_gutterMinWidthBox->setValue(minW);
+        m_gutterMaxWidthBox->setValue(maxW);
+        m_gutterMinWidthBox->blockSignals(false);
+        m_gutterMaxWidthBox->blockSignals(false);
+    }
 }
 
 // ============================================================================

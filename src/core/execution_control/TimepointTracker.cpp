@@ -58,6 +58,16 @@ void TimepointTracker::recordStartHit(uint64_t eventPointId, int rank, TimePoint
   }
   slot.hasActiveStart = true;
   slot.activeStart = ts;
+
+  EventPointRegistry* reg = m_registry ? m_registry : &EventPointRegistry::instance();
+  const auto optSpec = reg ? reg->eventPoint(eventPointId) : std::nullopt;
+  if (optSpec && optSpec->isCrossRankTimepoint()) {
+    if (st.pendingCrossRankStarts.size() >= kMaxHitLogPerTimepoint) {
+      st.pendingCrossRankStarts.removeFirst();
+    }
+    st.pendingCrossRankStarts.append(PendingCrossRankStart{rank, ++st.nextCrossSeq, ts});
+  }
+
   emit statsUpdated(eventPointId);
 }
 
@@ -66,7 +76,23 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
                                                      TimePoint ts) {
   auto& st = m_states[eventPointId];
   auto& slot = st.ranks[rank];
-  if (!slot.hasActiveStart) {
+
+  EventPointRegistry* reg = m_registry ? m_registry : &EventPointRegistry::instance();
+  const auto optSpec = reg ? reg->eventPoint(eventPointId) : std::nullopt;
+  const bool isCrossRank = optSpec && optSpec->isCrossRankTimepoint();
+
+  int matchedStartRank = rank;
+  TimePoint matchedStartTs{};
+  if (isCrossRank && !st.pendingCrossRankStarts.isEmpty()) {
+    const PendingCrossRankStart pending = st.pendingCrossRankStarts.takeFirst();
+    matchedStartRank = pending.startRank;
+    matchedStartTs = pending.ts;
+    auto& startSlot = st.ranks[matchedStartRank];
+    startSlot.hasActiveStart = false;
+  } else if (slot.hasActiveStart) {
+    matchedStartTs = slot.activeStart;
+    slot.hasActiveStart = false;
+  } else {
     if (st.warnings.size() < kMaxWarningsPerTimepoint) {
       st.warnings.append(QStringLiteral("Rank %1 hit End without an active Start").arg(rank));
     }
@@ -75,8 +101,7 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
   }
 
   const double elapsedMs =
-      std::max(0.0, std::chrono::duration<double, std::milli>(ts - slot.activeStart).count());
-  slot.hasActiveStart = false;
+      std::max(0.0, std::chrono::duration<double, std::milli>(ts - matchedStartTs).count());
   slot.lastMs = elapsedMs;
   if (slot.sampleCount == 0) {
     slot.minMs = elapsedMs;
@@ -88,8 +113,6 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
   slot.totalMs += elapsedMs;
   slot.sampleCount++;
 
-  EventPointRegistry* reg = m_registry ? m_registry : &EventPointRegistry::instance();
-  const auto optSpec = reg ? reg->eventPoint(eventPointId) : std::nullopt;
   const QString displayCode =
       (optSpec && !optSpec->displayCode.trimmed().isEmpty())
           ? optSpec->displayCode
@@ -101,12 +124,25 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
   TimepointHitEntry entry;
   entry.timestampMs = QDateTime::currentMSecsSinceEpoch();
   entry.rank = rank;
+  entry.startRank = matchedStartRank;
+  entry.endRank = rank;
   entry.displayCode = displayCode;
   entry.targetRange = targetRange;
   entry.elapsedMs = elapsedMs;
-  entry.formattedLine = QStringLiteral("[%1] %2 | dt=%3 | rank=%4")
-                            .arg(displayCode, targetRange, durText)
-                            .arg(rank);
+  if (isCrossRank && optSpec) {
+    const QString sLoc = startLabelForSpec(*optSpec);
+    const QString eLoc = endLabelForSpec(*optSpec);
+    entry.formattedLine = QStringLiteral("[%1] Rank %2 (%3) -> Rank %4 (%5) | \u0394t = %6")
+                              .arg(displayCode)
+                              .arg(matchedStartRank)
+                              .arg(sLoc)
+                              .arg(rank)
+                              .arg(eLoc, durText);
+  } else {
+    entry.formattedLine = QStringLiteral("[%1] %2 | dt=%3 | rank=%4")
+                              .arg(displayCode, targetRange, durText)
+                              .arg(rank);
+  }
 
   if (st.hitLog.size() >= kMaxHitLogPerTimepoint && !st.hitLog.isEmpty()) {
     st.hitLog.removeFirst();
@@ -220,7 +256,23 @@ void TimepointTracker::resetAll() {
     return ids;
   }();
   m_states.clear();
+  clearPendingStart();
   for (uint64_t id : keys) emit statsUpdated(id);
+}
+
+void TimepointTracker::setPendingStart(const PendingTimepointStart& pending) {
+  if (!pending.isValid()) {
+    clearPendingStart();
+    return;
+  }
+  m_pendingStart = pending;
+  emit pendingStartChanged();
+}
+
+void TimepointTracker::clearPendingStart() {
+  if (!m_pendingStart.has_value()) return;
+  m_pendingStart.reset();
+  emit pendingStartChanged();
 }
 
 QString TimepointTracker::formatInlineLensSummary(const TimepointSummary& summary) {

@@ -24,10 +24,21 @@ namespace gridlock::core::execution {
 
 class HitHistoryStore;
 
+/** @brief Cross-file/cross-rank pending `T0` start arming state shared across editor tabs. */
+struct PendingTimepointStart {
+  QString file;
+  int line = 0;
+  TriggerScope rankScope;
+
+  [[nodiscard]] bool isValid() const noexcept { return !file.isEmpty() && line > 0; }
+};
+
 /** @brief Individual chronological interval hit entry recorded on `T0 -> T1` completion. */
 struct TimepointHitEntry {
   qint64 timestampMs = 0;
   int rank = 0;
+  int startRank = 0;
+  int endRank = 0;
   QString displayCode;
   QString targetRange;
   double elapsedMs = 0.0;
@@ -114,6 +125,17 @@ class TimepointTracker : public QObject {
   /** @brief Clears all tracked timepoint state across every event point. */
   void resetAll();
 
+  /** @brief Arms a shared pending `T0` anchor across open editor tabs (for cross-file/cross-rank pairing). */
+  void setPendingStart(const PendingTimepointStart& pending);
+
+  /** @brief Clears any armed pending `T0` anchor. */
+  void clearPendingStart();
+
+  /** @brief Returns the currently armed pending `T0` anchor, if any. */
+  [[nodiscard]] const std::optional<PendingTimepointStart>& pendingStart() const noexcept {
+    return m_pendingStart;
+  }
+
   /** @brief Formats a compact end-of-line virtual text lens (`// time: avg ... | r0: ... .. r5: ...`). */
   [[nodiscard]] static QString formatInlineLensSummary(const TimepointSummary& summary);
 
@@ -129,8 +151,15 @@ class TimepointTracker : public QObject {
   void statsUpdated(uint64_t eventPointId);
   void intervalRecorded(uint64_t eventPointId,
                         const gridlock::core::execution::TimepointHitEntry& entry);
+  void pendingStartChanged();
 
  private:
+  struct PendingCrossRankStart {
+    int startRank = 0;
+    uint64_t sequence = 0;
+    TimePoint ts{};
+  };
+
   struct RankSlot {
     bool hasActiveStart = false;
     TimePoint activeStart{};
@@ -144,12 +173,15 @@ class TimepointTracker : public QObject {
 
   struct TimepointState {
     QMap<int, RankSlot> ranks;
+    QVector<PendingCrossRankStart> pendingCrossRankStarts;
+    uint64_t nextCrossSeq = 0;
     QStringList warnings;
     QVector<TimepointHitEntry> hitLog;
   };
 
   EventPointRegistry* m_registry = nullptr;
   HitHistoryStore* m_historyStore = nullptr;
+  std::optional<PendingTimepointStart> m_pendingStart;
   std::unordered_map<uint64_t, TimepointState> m_states;
 };
 

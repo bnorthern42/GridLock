@@ -484,7 +484,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
-  'src/ui/views/mpi/ServerRackView.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/ServerRackView.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',

@@ -8,6 +8,7 @@
 #include "ExecutionControlDock.hpp"
 
 #include "../../core/managers/ThemeManager.hpp"
+#include "../views/editor/EventPointVisuals.hpp"
 
 #include <QAbstractItemView>
 #include <QBrush>
@@ -23,44 +24,6 @@ namespace {
 using core::execution::DebuggerBackendKind;
 using core::execution::EventPointSpec;
 using core::execution::EventPointType;
-
-QString glyphForEventType(EventPointType type) {
-  switch (type) {
-    case EventPointType::SourceBreakpoint:
-    case EventPointType::SymbolicBreakpoint:
-      return QStringLiteral("●");
-    case EventPointType::Watchpoint:
-      return QStringLiteral("◉");
-    case EventPointType::Catchpoint:
-      return QStringLiteral("⚡");
-    case EventPointType::Tracepoint:
-      return QStringLiteral("◫");
-    case EventPointType::MpiEvent:
-      return QStringLiteral("☍");
-    case EventPointType::Timepoint:
-      return QStringLiteral("⏱");
-  }
-  return QStringLiteral("●");
-}
-
-QColor colorForEventType(EventPointType type, const core::managers::ThemeManager::ThemePalette& pal) {
-  switch (type) {
-    case EventPointType::SourceBreakpoint:
-    case EventPointType::SymbolicBreakpoint:
-      return QColor(pal.errorHex.isEmpty() ? QStringLiteral("#ef4444") : pal.errorHex);
-    case EventPointType::Watchpoint:
-      return QColor(pal.warningHex.isEmpty() ? QStringLiteral("#f59e0b") : pal.warningHex);
-    case EventPointType::Catchpoint:
-      return QColor(QStringLiteral("#a855f7"));
-    case EventPointType::Tracepoint:
-      return QColor(pal.successHex.isEmpty() ? QStringLiteral("#10b981") : pal.successHex);
-    case EventPointType::MpiEvent:
-      return QColor(pal.infoHex.isEmpty() ? QStringLiteral("#3b82f6") : pal.infoHex);
-    case EventPointType::Timepoint:
-      return QColor(QStringLiteral("#06b6d4"));
-  }
-  return QColor(pal.accentHex);
-}
 
 ExecutionControlDock::SidebarCategory categoryForEventType(EventPointType type) {
   switch (type) {
@@ -657,10 +620,16 @@ void ExecutionControlDock::rebuildEventPointsTable() {
   int rowToSelect = -1;
   for (int i = 0; i < rows.size(); ++i) {
     const auto& ep = rows[i];
-    auto* typeItem = new QTableWidgetItem(glyphForEventType(ep.type));
+    const auto shape = shapeForEventPointType(ep.type);
+    const auto scopeForColor =
+        (ep.type == EventPointType::Timepoint) ? ep.effectiveStartScope() : ep.scope;
+    const auto colStyle = colorStyleForScope(scopeForColor);
+    const QString badge = (ep.type == EventPointType::Timepoint) ? QStringLiteral("T0") : QString();
+    auto* typeItem = new QTableWidgetItem(unicodeGlyphForShape(shape));
+    typeItem->setIcon(buildEventPointIcon(shape, colStyle, ep.enabled, badge, 16));
     typeItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(ep.id));
     typeItem->setTextAlignment(Qt::AlignCenter);
-    typeItem->setForeground(QBrush(colorForEventType(ep.type, pal)));
+    typeItem->setForeground(QBrush(colStyle.fill));
     typeItem->setToolTip(
         QStringLiteral("%1 (%2)").arg(core::execution::eventPointTypeToString(ep.type), ep.displayCode));
 
@@ -668,7 +637,12 @@ void ExecutionControlDock::rebuildEventPointsTable() {
     targetItem->setToolTip(ep.effectiveTargetTooltip());
     if (!ep.enabled) targetItem->setForeground(QBrush(QColor(pal.mutedTextHex)));
 
-    auto* scopeItem = new QTableWidgetItem(ep.scope.toDisplayString());
+    const QString scopeDisplay =
+        ep.isCrossRankTimepoint()
+            ? QStringLiteral("%1->%2").arg(ep.effectiveStartScope().toDisplayString(),
+                                            ep.effectiveEndScope().toDisplayString())
+            : scopeForColor.toDisplayString();
+    auto* scopeItem = new QTableWidgetItem(scopeDisplay);
     scopeItem->setForeground(QBrush(QColor(pal.mutedTextHex)));
 
     auto* hitsItem = new QTableWidgetItem(QString::number(ep.hitCount));

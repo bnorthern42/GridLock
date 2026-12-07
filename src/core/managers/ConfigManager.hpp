@@ -395,6 +395,13 @@ class ConfigManager {
   /** @brief Sets and persists `editor.vim_mode` and broadcasts live update across open editors. */
   void setVimModeEnabled(bool enabled);
 
+  /** @brief Returns the configured minimum source-editor marker gutter width in pixels (default: 28, clamped 20..64). */
+  int gutterMinWidthPx() const;
+  /** @brief Returns the configured maximum auto-expanding source-editor marker gutter width in pixels (default: 72, clamped min..160). */
+  int gutterMaxWidthPx() const;
+  /** @brief Persists clamped `[editor] gutter_min_width_px` and `gutter_max_width_px` to `config.toml` and `QSettings`. */
+  void setGutterWidthBoundsPx(int minWidthPx, int maxWidthPx);
+
   /** @brief Returns the active Memory Map treemap color scheme (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`). */
   QString memoryMapColorScheme() const;
   /** @brief Sets and persists the Memory Map treemap color scheme and broadcasts live update. */

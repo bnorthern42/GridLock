@@ -472,6 +472,50 @@ void ConfigManager::setVimModeEnabled(bool enabled) {
   }
 }
 
+int ConfigManager::gutterMinWidthPx() const {
+  int raw = 28;
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editing/gutter_min_width_px"))) {
+    raw = s.value(QStringLiteral("editing/gutter_min_width_px"), 28).toInt();
+  } else if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("gutter_min_width_px"); v && v->is_integer()) {
+      raw = static_cast<int>(v->as_integer()->get());
+    }
+  }
+  return std::clamp(raw, 20, 64);
+}
+
+int ConfigManager::gutterMaxWidthPx() const {
+  const int minW = gutterMinWidthPx();
+  int raw = 72;
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editing/gutter_max_width_px"))) {
+    raw = s.value(QStringLiteral("editing/gutter_max_width_px"), 72).toInt();
+  } else if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("gutter_max_width_px"); v && v->is_integer()) {
+      raw = static_cast<int>(v->as_integer()->get());
+    }
+  }
+  return std::clamp(raw, minW, 160);
+}
+
+void ConfigManager::setGutterWidthBoundsPx(int minWidthPx, int maxWidthPx) {
+  const int clampedMin = std::clamp(minWidthPx, 20, 64);
+  const int clampedMax = std::clamp(maxWidthPx, clampedMin, 160);
+
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("gutter_min_width_px", int64_t{clampedMin});
+  edTbl.insert_or_assign("gutter_max_width_px", int64_t{clampedMax});
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editing/gutter_min_width_px"), clampedMin);
+  s.setValue(QStringLiteral("editing/gutter_max_width_px"), clampedMax);
+  s.sync();
+}
+
 /** @brief Sets and persists whether inline variable ghost values are shown and broadcasts live update. */
 void ConfigManager::setInlineVariableValuesEnabled(bool enabled) {
   toml::table edTbl; if (auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;

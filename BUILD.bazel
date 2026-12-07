@@ -490,6 +490,7 @@ cc_library(
         "src/ui/mainwindow/MainWindowPluginSurfaces.cpp",
         "src/ui/views/mpi/ServerRackView.cpp",
         "src/ui/views/editor/SourceCodeView.cpp",
+        "src/ui/views/editor/EventPointVisuals.cpp",
         "src/ui/views/editor/SourceCodeViewGutter.cpp",
         "src/ui/views/editor/SourceCodeViewOverlays.cpp",
         "src/ui/views/editor/SourceCodeViewInteraction.cpp",

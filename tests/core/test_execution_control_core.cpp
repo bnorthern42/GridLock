@@ -11,8 +11,12 @@
 #include "core/execution_control/ActionPipeline.hpp"
 #include "core/execution_control/BackendCapabilities.hpp"
 #include "core/execution_control/EventPointRegistry.hpp"
+#include "core/execution_control/TimepointTracker.hpp"
 #include "core/execution_control/TriggerEvaluator.hpp"
 #include "core/managers/BreakpointManager.hpp"
+
+#include <chrono>
+#include <cmath>
 
 namespace {
 
@@ -394,6 +398,63 @@ class TestExecutionControlCore : public QObject {
     QVERIFY(bpMgr.removeSymbolicBreakpoint(QStringLiteral("MPI_Send")));
     QCOMPARE(EventPointRegistry::instance().query(symFilter).size(), 0);
     bpMgr.clearLogpoints();
+  }
+
+  void testCrossRankCrossFileTimepointModelAndTelemetry() {
+    EventPointRegistry reg;
+    HitHistoryStore hist;
+    EventPointSpec tp;
+    tp.type = EventPointType::Timepoint;
+    tp.file = QStringLiteral("/tmp/ws/main.cpp");
+    tp.line = 12;
+    tp.startScope = TriggerScope::rankList({1});
+    tp.endFile = QStringLiteral("/tmp/ws/bob.cpp");
+    tp.endLine = 2;
+    tp.endScope = TriggerScope::rankList({2});
+    const uint64_t id = reg.addEventPoint(tp);
+    QVERIFY(id != 0);
+
+    const auto stored = reg.eventPoint(id);
+    QVERIFY(stored.has_value());
+    QVERIFY(stored->isCrossRankTimepoint());
+    QCOMPARE(stored->effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 main.cpp:12 -> Rank 2 \u2022 bob.cpp:2"));
+
+    // Verify JSON & TOML serialization round-trips startScope and endScope.
+    EventPointRegistry jsonReg;
+    QVERIFY(jsonReg.importFromJson(reg.exportToJson(QStringLiteral("cross")), true));
+    const auto jTp = jsonReg.eventPoint(id);
+    QVERIFY(jTp.has_value() && jTp->isCrossRankTimepoint());
+    QCOMPARE(jTp->effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 main.cpp:12 -> Rank 2 \u2022 bob.cpp:2"));
+
+    EventPointRegistry tomlReg;
+    QVERIFY(tomlReg.importFromToml(reg.exportToToml(QStringLiteral("cross")), true));
+    const auto tTp = tomlReg.eventPoint(id);
+    QVERIFY(tTp.has_value() && tTp->isCrossRankTimepoint());
+    QCOMPARE(tTp->effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 main.cpp:12 -> Rank 2 \u2022 bob.cpp:2"));
+
+    // Rank 1 hits T0, Rank 2 hits T1 350 us later -> cross-rank Δt matches and logs cleanly.
+    TimepointTracker tracker;
+    tracker.setRegistry(&reg);
+    tracker.setHitHistoryStore(&hist);
+    const auto t0 = TimepointTracker::Clock::now();
+    tracker.recordStartHit(id, 1, t0);
+    const auto dtMs = tracker.recordEndHit(id, 2, t0 + std::chrono::microseconds(350));
+    QVERIFY(dtMs.has_value());
+    QVERIFY(std::abs(*dtMs - 0.35) < 0.01);
+
+    const auto log = tracker.hitLog(id);
+    QCOMPARE(log.size(), 1);
+    QCOMPARE(log[0].startRank, 1);
+    QCOMPARE(log[0].endRank, 2);
+    QVERIFY(log[0].formattedLine.contains(QStringLiteral("Rank 1 (main.cpp:12) -> Rank 2 (bob.cpp:2)")));
+    QVERIFY(log[0].formattedLine.contains(QStringLiteral("\u0394t = 350.0 \u00B5s")));
+
+    const auto recs = hist.recordsForEventPoint(id);
+    QCOMPARE(recs.size(), 1);
+    QVERIFY(recs[0].formattedLog.contains(QStringLiteral("Rank 1 (main.cpp:12) -> Rank 2 (bob.cpp:2)")));
   }
 };
 

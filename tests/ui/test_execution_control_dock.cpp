@@ -10,8 +10,10 @@
 #include "core/managers/ConfigManager.hpp"
 #include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/docks/ExecutionControlDock.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/views/editor/EventPointVisuals.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
 #include <QAction>
@@ -24,6 +26,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -331,14 +334,14 @@ class TestExecutionControlDock : public QObject {
     QVERIFY(sv->hasTimepointAtLine(22));
     QVERIFY(EventPointRegistry::instance().eventPoint(tpId).has_value());
 
-    // 3. ExecutionControlDock displays full "inspection_demo.cpp:15 -> :22" interval.
+    // 3. ExecutionControlDock displays full "All • inspection_demo.cpp:15 -> :22" interval.
     auto* dock = mw.executionControlDock();
     QVERIFY(dock != nullptr);
     dock->selectCategory(SidebarCategory::Timepoints);
     QVERIFY(dock->focusEventPoint(tpId));
     QCOMPARE(dock->eventPointsTable()->item(0, 1)->text(),
-             QStringLiteral("inspection_demo.cpp:15 -> :22"));
-    QCOMPARE(dock->detailTargetText(), QStringLiteral("inspection_demo.cpp:15 -> :22"));
+             QStringLiteral("All \u2022 inspection_demo.cpp:15 -> :22"));
+    QCOMPARE(dock->detailTargetText(), QStringLiteral("All \u2022 inspection_demo.cpp:15 -> :22"));
 
     // 4. Recording a T0 -> T1 interval hit populates Timing Metrics, Hit History, and Program Output.
     const auto t0 = TimepointTracker::Clock::now();
@@ -354,6 +357,151 @@ class TestExecutionControlDock : public QObject {
     QVERIFY(outputView != nullptr);
     QVERIFY2(outputView->toPlainText().contains(QStringLiteral("inspection_demo.cpp:15 -> :22")),
              qPrintable(outputView->toPlainText()));
+  }
+
+  void testDynamicGutterSizingPreferencesAndCrossRankFilePairing() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.setGutterWidthBoundsPx(28, 72);
+    EventPointRegistry::instance().clear();
+    HitHistoryStore::instance().clear();
+    TimepointTracker::instance().resetAll();
+
+    const QString mainPath = wsDir.filePath(QStringLiteral("main.cpp"));
+    const QString bobPath = wsDir.filePath(QStringLiteral("bob.cpp"));
+    for (const QString& p : {mainPath, bobPath}) {
+      QFile f(p);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      QByteArray body;
+      for (int i = 1; i <= 20; ++i) {
+        body += "int v" + QByteArray::number(i) + " = " + QByteArray::number(i) + ";\n";
+      }
+      f.write(body);
+    }
+
+    gridlock::ui::SourceCodeView mainView;
+    mainView.resize(640, 480);
+    mainView.setCurrentFile(mainPath);
+    {
+      QFile f(mainPath);
+      QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+      mainView.setPlainText(QString::fromUtf8(f.readAll()));
+    }
+    QCOMPARE(mainView.gutterIconLaneWidth(), 28);
+
+    // 1. Stacking 3 event points on line 10 grows gutter width; removing 2 shrinks it back.
+    EventPointSpec ep1;
+    ep1.type = EventPointType::SourceBreakpoint;
+    ep1.file = mainPath;
+    ep1.line = 10;
+    ep1.scope = TriggerScope::allRanks();
+    const uint64_t id1 = EventPointRegistry::instance().addEventPoint(ep1);
+
+    EventPointSpec ep2;
+    ep2.type = EventPointType::Catchpoint;
+    ep2.file = mainPath;
+    ep2.line = 10;
+    ep2.scope = TriggerScope::rankList({1});
+    const uint64_t id2 = EventPointRegistry::instance().addEventPoint(ep2);
+
+    EventPointSpec ep3;
+    ep3.type = EventPointType::Tracepoint;
+    ep3.file = mainPath;
+    ep3.line = 10;
+    ep3.scope = TriggerScope::rankList({2});
+    const uint64_t id3 = EventPointRegistry::instance().addEventPoint(ep3);
+    QApplication::processEvents();
+
+    QCOMPARE(mainView.maxGutterMarkersOnAnyLine(), 3);
+    const int grownWidth = mainView.gutterIconLaneWidth();
+    QVERIFY2(grownWidth > 28 && grownWidth <= 72, qPrintable(QString::number(grownWidth)));
+
+    // Verify overflow +N badge and multi-line tooltip when capped below required width.
+    cfg.setGutterWidthBoundsPx(28, 42);
+    mainView.reloadStyle();
+    QCOMPARE(mainView.gutterIconLaneWidth(), 42);
+    QPixmap scratchPm(60, 24);
+    scratchPm.fill(Qt::transparent);
+    QPainter p(&scratchPm);
+    const int overflow = gridlock::ui::paintGutterEventMarkerRow(
+        p, mainView.gutterEventMarkersForLine(10), 42, 12.0, mainView.font());
+    p.end();
+    QVERIFY2(overflow > 0, "Overflowing 3 markers into 42px lane must collapse into +N badge");
+    const QString multiTip = mainView.gutterTooltipForLine(10);
+    QVERIFY(multiTip.contains(QStringLiteral("3 event points")));
+
+    // Removing 2 of the 3 markers shrinks gutter width back to gutterMinWidthPx.
+    cfg.setGutterWidthBoundsPx(28, 72);
+    QVERIFY(EventPointRegistry::instance().removeEventPoint(id2));
+    QVERIFY(EventPointRegistry::instance().removeEventPoint(id3));
+    QApplication::processEvents();
+    QCOMPARE(mainView.maxGutterMarkersOnAnyLine(), 1);
+    QCOMPARE(mainView.gutterIconLaneWidth(), 28);
+    (void)EventPointRegistry::instance().removeEventPoint(id1);
+
+    // 2. PreferencesDialog persists custom min/max gutter widths cleanly.
+    {
+      gridlock::ui::PreferencesDialog prefs;
+      auto* minSpin = prefs.findChild<QSpinBox*>(QStringLiteral("gutterMinWidthSpin"));
+      auto* maxSpin = prefs.findChild<QSpinBox*>(QStringLiteral("gutterMaxWidthSpin"));
+      QVERIFY(minSpin != nullptr && maxSpin != nullptr);
+      minSpin->setValue(36);
+      maxSpin->setValue(96);
+      prefs.apply();
+      QCOMPARE(cfg.gutterMinWidthPx(), 36);
+      QCOMPARE(cfg.gutterMaxWidthPx(), 96);
+    }
+    cfg.setGutterWidthBoundsPx(28, 72);
+
+    // 3. Cross-rank, cross-file timepoint pairing across two SourceCodeView tabs:
+    //    Rank 1 • main.cpp:12 -> Rank 2 • bob.cpp:2
+    gridlock::ui::SourceCodeView bobView;
+    bobView.resize(640, 480);
+    bobView.setCurrentFile(bobPath);
+    {
+      QFile f(bobPath);
+      QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+      bobView.setPlainText(QString::fromUtf8(f.readAll()));
+    }
+
+    mainView.setActiveFocusRank(1);
+    mainView.handleTimepointGutterCtrlClick(12);
+    QVERIFY(mainView.isPendingTimepointStartLine(12));
+    QVERIFY(bobView.hasAnyPendingTimepointStart());
+
+    bobView.setActiveFocusRank(2);
+    bobView.handleTimepointGutterCtrlClick(2);
+    QVERIFY(!mainView.hasAnyPendingTimepointStart());
+
+    const uint64_t tpId = mainView.timepointIdAtLine(12);
+    QVERIFY(tpId != 0);
+    QCOMPARE(bobView.timepointIdAtLine(2), tpId);
+
+    const auto spec = EventPointRegistry::instance().eventPoint(tpId);
+    QVERIFY(spec.has_value());
+    QCOMPARE(spec->effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 main.cpp:12 -> Rank 2 \u2022 bob.cpp:2"));
+
+    // Verify T0 diamond is colored by Rank 1 and T1 diamond by Rank 2.
+    const auto t0Markers = mainView.gutterEventMarkersForLine(12);
+    const auto t1Markers = bobView.gutterEventMarkersForLine(2);
+    QCOMPARE(t0Markers.size(), 1);
+    QCOMPARE(t1Markers.size(), 1);
+    QCOMPARE(gridlock::ui::colorStyleForScope(t0Markers[0].scope).fill, gridlock::ui::rankColor(1));
+    QCOMPARE(gridlock::ui::colorStyleForScope(t1Markers[0].scope).fill, gridlock::ui::rankColor(2));
+
+    // Verify Rank 1 T0 -> Rank 2 T1 computes Δt in Timing Metrics and Hit History.
+    const auto tStart = TimepointTracker::Clock::now();
+    TimepointTracker::instance().recordStartHit(tpId, 1, tStart);
+    const auto dtMs =
+        TimepointTracker::instance().recordEndHit(tpId, 2, tStart + std::chrono::microseconds(215));
+    QVERIFY(dtMs.has_value());
+    const auto log = TimepointTracker::instance().hitLog(tpId);
+    QCOMPARE(log.size(), 1);
+    QVERIFY(log[0].formattedLine.contains(QStringLiteral("Rank 1 (main.cpp:12) -> Rank 2 (bob.cpp:2)")));
   }
 };
 

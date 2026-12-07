@@ -253,7 +253,9 @@ struct EventPointSpec {
   MpiEventKind mpiKind = MpiEventKind::CollectiveCall;
   QString mpiSymbolFilter;
 
-  // Timepoint fields (paired Start -> End per-rank timing)
+  // Timepoint fields (paired Start -> End per-rank or cross-rank/cross-file timing)
+  TriggerScope startScope;
+  TriggerScope endScope;
   QString endTarget;
   QString endFile;
   int endLine = 0;
@@ -276,6 +278,10 @@ struct EventPointSpec {
     }
     return false;
   }
+  [[nodiscard]] TriggerScope effectiveStartScope() const;
+  [[nodiscard]] TriggerScope effectiveEndScope() const;
+  [[nodiscard]] bool isCrossRankTimepoint() const;
+  [[nodiscard]] static QString formatScopePrefix(const TriggerScope& s);
   [[nodiscard]] QString effectiveTargetLabel() const;
   [[nodiscard]] QString effectiveTargetTooltip() const;
 };

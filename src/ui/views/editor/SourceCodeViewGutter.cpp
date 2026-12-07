@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -22,8 +23,10 @@
 #include <QProcess>
 #include <QScrollBar>
 #include <QTemporaryFile>
+#include <QToolTip>
 
 #include "../../../core/execution_control/EventPointRegistry.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 
@@ -113,6 +116,21 @@ QSize LineNumberArea::sizeHint() const {
     return QSize(sourceCodeView ? sourceCodeView->lineNumberAreaWidth() : 60, 100);
 }
 
+bool LineNumberArea::event(QEvent* event) {
+    if (event && event->type() == QEvent::ToolTip && sourceCodeView) {
+        auto* helpEvent = static_cast<QHelpEvent*>(event);
+        const QString tip = sourceCodeView->gutterTooltipAtY(helpEvent->pos().y());
+        if (!tip.isEmpty()) {
+            QToolTip::showText(helpEvent->globalPos(), tip, this);
+        } else {
+            QToolTip::hideText();
+            event->ignore();
+        }
+        return true;
+    }
+    return editor::EditorGutter::event(event);
+}
+
 void LineNumberArea::paintEvent(QPaintEvent* event) {
     if (sourceCodeView) sourceCodeView->lineNumberAreaPaintEvent(event);
 }
@@ -142,6 +160,12 @@ QPointF SourceCodeView::contentOffset() const {
     const qreal sy = verticalScrollBar() ? static_cast<qreal>(verticalScrollBar()->value()) : 0.0;
     const qreal topPad = m_editorViewport ? m_editorViewport->top_padding_px() : 4.0;
     return QPointF(-sx, topPad - sy);
+}
+
+int SourceCodeView::gutterIconLaneWidth() const {
+    const auto& cfg = core::ConfigManager::instance();
+    return computeDynamicGutterLaneWidth(maxGutterMarkersOnAnyLine(), cfg.gutterMinWidthPx(),
+                                         cfg.gutterMaxWidthPx());
 }
 
 int SourceCodeView::lineNumberAreaWidth() const {
@@ -203,6 +227,8 @@ void SourceCodeView::upsertAnchoredBreakpoint(int lineOneBased, const Breakpoint
             core::editor::AnchorCategory::Breakpoint);
     }
     m_anchoredBreakpoints.push_back(std::move(bp));
+    syncSubwidgetGeometry();
+    if (m_lineNumberArea) m_lineNumberArea->updateGeometry();
 }
 
 bool SourceCodeView::eraseAnchoredBreakpoint(int lineOneBased) {
@@ -216,7 +242,11 @@ bool SourceCodeView::eraseAnchoredBreakpoint(int lineOneBased) {
             ++it;
         }
     }
-    if (erased) removeGutterBpFromRegistry(m_currentFilePath, lineOneBased);
+    if (erased) {
+        removeGutterBpFromRegistry(m_currentFilePath, lineOneBased);
+        syncSubwidgetGeometry();
+        if (m_lineNumberArea) m_lineNumberArea->updateGeometry();
+    }
     return erased;
 }
 
@@ -233,13 +263,7 @@ void SourceCodeView::rebindBreakpointsAfterLoad() {
 }
 
 QColor SourceCodeView::colorForRankBreakpoint(int rankFilter) {
-    if (rankFilter < 0) return QColor(QStringLiteral("#ef4444"));
-    static const QColor kPalette[8] = {
-        QColor(QStringLiteral("#06b6d4")), QColor(QStringLiteral("#f59e0b")),
-        QColor(QStringLiteral("#10b981")), QColor(QStringLiteral("#a855f7")),
-        QColor(QStringLiteral("#ec4899")), QColor(QStringLiteral("#84cc16")),
-        QColor(QStringLiteral("#3b82f6")), QColor(QStringLiteral("#f97316"))};
-    return (rankFilter < 8) ? kPalette[rankFilter] : QColor::fromHsl((45 + rankFilter * 137) % 330 + 20, 215, 135);
+    return colorStyleForLegacyRank(rankFilter).fill;
 }
 
 const QMap<int, SourceCodeView::BreakpointVisualInfo>& SourceCodeView::breakpointVisualInfoMap() const {
@@ -304,7 +328,9 @@ bool SourceCodeView::breakpointHasWhiteOutlineForLine(int lineOneBased) const { 
 int SourceCodeView::breakpointRankFilterForLine(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp ? bp->info.rankFilter : -1; }
 QString SourceCodeView::breakpointCondition(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp ? bp->info.condition.trimmed() : QString(); }
 QString SourceCodeView::breakpointSuspendScope(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp ? bp->suspendScope : QStringLiteral("All"); }
-void SourceCodeView::setActiveFocusRank(int rankId) { m_activeFocusRank = std::max(0, rankId); }
+QString SourceCodeView::gutterTooltipAtY(int y) const {
+    return gutterTooltipForLine(gutterLineAtY(y));
+}
 
 void SourceCodeView::toggleBreakpoint(int lineNum) {
     if (lineNum <= 0) return;
@@ -563,71 +589,29 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
 
         const int bpRank = breakpointRankFilterForLine(lineOneBased);
         const QColor bpColor = colorForRankBreakpoint(bpRank);
+        const QVector<GutterEventMarker> lineMarkers = gutterEventMarkersForLine(lineOneBased);
         if (isDragTarget) {
             QPainterPath chev; chev.moveTo(cx - 3.6, cy - 4.5); chev.lineTo(cx + 4.6, cy); chev.lineTo(cx - 3.6, cy + 4.5); chev.lineTo(cx - 1.7, cy); chev.closeSubpath();
             painter.setPen(QPen(QColor("#fbbf24"), 1.1)); painter.setBrush(QColor(245, 158, 11, 185)); painter.drawPath(chev);
+        } else if (!lineMarkers.isEmpty()) {
+            (void)paintGutterEventMarkerRow(painter, lineMarkers, iconLaneW, cy, baseGutterFont);
+            if (lineOneBased == m_executionLine) {
+                painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor("#4ec9b0"));
+            }
         } else {
             switch (markerKind) {
-                case GutterMarkerState::DisabledBreakpoint:
-                    painter.setPen(QPen(breakpointCondition(lineOneBased).isEmpty() ? bpColor : QColor("#f59e0b"), 2.0));
-                    painter.setBrush(Qt::NoBrush); painter.drawEllipse(QPointF(cx, cy), 5.0, 5.0);
-                    break;
-                case GutterMarkerState::TemporaryBreakpoint: {
-                    painter.setPen(QPen(QColor("#38bdf8"), 1.6, Qt::DashLine)); painter.setBrush(QColor(56, 189, 248, 42)); painter.drawEllipse(QPointF(cx, cy), 5.6, 5.6);
-                    QFont tFont = baseGutterFont; tFont.setBold(true); tFont.setPixelSize(8); painter.setFont(tFont); painter.setPen(QColor("#38bdf8"));
-                    painter.drawText(QRectF(cx - 5.5, cy - 5.5, 11.0, 11.0), Qt::AlignCenter, QStringLiteral("T"));
-                    break;
-                }
                 case GutterMarkerState::HoverPreview:
-                    painter.setPen(QPen(QColor(255, 255, 255, 160), 1.0)); painter.setBrush(QColor(239, 68, 68, 102));
+                    painter.setPen(QPen(QColor(248, 250, 252, 160), 1.0));
+                    painter.setBrush(QColor(56, 189, 248, 96));
                     painter.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
                     break;
-                case GutterMarkerState::Breakpoint:
-                case GutterMarkerState::ConditionalBreakpoint: {
-                    const bool isCond = (markerKind == GutterMarkerState::ConditionalBreakpoint);
-                    if (isLogpointForLine(lineOneBased)) {
-                        const QPolygonF diamond({QPointF(cx, cy - 5.6), QPointF(cx + 5.6, cy), QPointF(cx, cy + 5.6), QPointF(cx - 5.6, cy)});
-                        painter.setPen(QPen(QColor("#22d3ee"), 1.3)); painter.setBrush(QColor("#f59e0b")); painter.drawPolygon(diamond);
-                    } else if (bpRank < 0) {
-                        painter.setPen(QPen(QColor("#ffffff"), 1.5)); painter.setBrush(bpColor); painter.drawEllipse(QPointF(cx, cy), 5.2, 5.2);
-                        if (isCond) { painter.setPen(Qt::NoPen); painter.setBrush(QColor("#fbbf24")); painter.drawEllipse(QPointF(cx, cy), 1.7, 1.7); }
-                    } else {
-                        painter.setPen(QPen(isDark ? QColor("#ffffff") : QColor("#1f2328"), 1.2)); painter.setBrush(bpColor); painter.drawEllipse(QPointF(cx, cy), 5.8, 5.8);
-                        const double luma = 0.2126 * bpColor.red() + 0.7152 * bpColor.green() + 0.0722 * bpColor.blue();
-                        QFont badgeFont = baseGutterFont; badgeFont.setBold(true); badgeFont.setPixelSize(bpRank >= 10 ? 7 : 8); painter.setFont(badgeFont);
-                        painter.setPen(luma > 150.0 ? QColor("#0f172a") : QColor("#ffffff"));
-                        painter.drawText(QRectF(cx - 5.5, cy - 5.5, 11.0, 11.0), Qt::AlignCenter, QString::number(bpRank));
-                        if (isCond) { painter.setPen(Qt::NoPen); painter.setBrush(QColor("#fbbf24")); painter.drawEllipse(QPointF(cx + 4.2, cy - 4.2), 1.6, 1.6); }
-                    }
-                    break;
-                }
                 case GutterMarkerState::ExecutionPc: {
                     QPainterPath chev; chev.moveTo(cx - 3.6, cy - 4.5); chev.lineTo(cx + 4.6, cy); chev.lineTo(cx - 3.6, cy + 4.5); chev.lineTo(cx - 1.7, cy); chev.closeSubpath();
                     painter.setPen(QPen(QColor("#98c379"), 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); painter.setBrush(QColor("#4ec9b0")); painter.drawPath(chev);
                     painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor("#4ec9b0"));
                     break;
                 }
-                case GutterMarkerState::BreakpointAndExecutionPc: {
-                    if (bpRank < 0) { painter.setPen(QPen(QColor("#ffffff"), 1.4)); painter.setBrush(Qt::NoBrush); painter.drawEllipse(QPointF(cx, cy), 6.1, 6.1); }
-                    painter.setPen(QPen(bpColor, 1.8)); painter.setBrush(QColor("#24181c")); painter.drawEllipse(QPointF(cx, cy), 5.1, 5.1);
-                    QPainterPath innerChev; innerChev.moveTo(cx - 2.2, cy - 3.0); innerChev.lineTo(cx + 3.2, cy); innerChev.lineTo(cx - 2.2, cy + 3.0); innerChev.lineTo(cx - 1.0, cy); innerChev.closeSubpath();
-                    painter.setPen(QPen(QColor("#98c379"), 0.8)); painter.setBrush(QColor("#4ec9b0")); painter.drawPath(innerChev);
-                    painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor("#4ec9b0"));
-                    break;
-                }
-                case GutterMarkerState::TimepointStart:
-                case GutterMarkerState::TimepointEnd: {
-                    const bool isPending = isPendingTimepointStartLine(lineOneBased);
-                    const QString badge = (markerKind == GutterMarkerState::TimepointStart) ? QStringLiteral("T0") : QStringLiteral("T1");
-                    painter.setPen(QPen(QColor(isDark ? "#34D399" : "#059669"), 1.5, isPending ? Qt::DashLine : Qt::SolidLine));
-                    painter.setBrush(QColor("#10B981"));
-                    painter.drawEllipse(QPointF(cx, cy), 5.8, 5.8);
-                    QFont tpFont = baseGutterFont; tpFont.setBold(true); tpFont.setPixelSize(7); painter.setFont(tpFont);
-                    painter.setPen(QColor("#ffffff"));
-                    painter.drawText(QRectF(cx - 5.8, cy - 5.8, 11.6, 11.6), Qt::AlignCenter, badge);
-                    break;
-                }
-                case GutterMarkerState::None:
+                default:
                     if (const auto sit = signByLine.constFind(lineOneBased); sit != signByLine.constEnd()) {
                         QFont sFont = baseGutterFont; sFont.setBold(true); sFont.setPointSize(std::max(7, baseGutterFont.pointSize() - 2));
                         painter.setFont(sFont); painter.setPen(resolveSignTokenColor(sit->signHlToken, gutterThemePal));

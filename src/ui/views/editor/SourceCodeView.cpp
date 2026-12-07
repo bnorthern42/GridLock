@@ -12,6 +12,8 @@
 
 #include <QtWidgets>
 
+#include "../../../core/execution_control/EventPointRegistry.hpp"
+#include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -136,6 +138,18 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         const int ln1 = getCurrentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
     });
+
+    auto refreshGutterGeometry = [this]() {
+        syncSubwidgetGeometry();
+        if (m_lineNumberArea) {
+            m_lineNumberArea->updateGeometry();
+            m_lineNumberArea->update();
+        }
+    };
+    connect(&core::execution::EventPointRegistry::instance(),
+            &core::execution::EventPointRegistry::registryChanged, this, refreshGutterGeometry);
+    connect(&core::execution::TimepointTracker::instance(),
+            &core::execution::TimepointTracker::pendingStartChanged, this, refreshGutterGeometry);
 
     connect(m_editorController, &editor::EditorController::interactionApplied, this, [this]() {
         checkCursorAndSelectionSignals();
@@ -530,8 +544,37 @@ void SourceCodeView::reloadStyle() {
     updateTabStopDistance();
     highlightCurrentLine();
     syncSubwidgetGeometry();
-    if (m_lineNumberArea) m_lineNumberArea->update();
+    if (m_lineNumberArea) {
+        m_lineNumberArea->updateGeometry();
+        m_lineNumberArea->update();
+    }
     if (viewport()) viewport()->update();
+}
+
+void SourceCodeView::setActiveFocusRank(int rankId) {
+    if (rankId < 0) {
+        m_hasActiveRankSelection = false;
+        m_activeFocusRank = 0;
+        return;
+    }
+    m_activeFocusRank = rankId;
+    if (rankId > 0) m_hasActiveRankSelection = true;
+}
+
+void SourceCodeView::setTimepointRankScope(const core::execution::TriggerScope& scope) {
+    m_timepointRankScope = scope;
+}
+
+void SourceCodeView::clearTimepointRankScope() {
+    m_timepointRankScope.reset();
+}
+
+core::execution::TriggerScope SourceCodeView::activeTimepointRankScope() const {
+    if (m_timepointRankScope.has_value()) return *m_timepointRankScope;
+    if (m_hasActiveRankSelection) {
+        return core::execution::TriggerScope::rankList({m_activeFocusRank});
+    }
+    return core::execution::TriggerScope::allRanks();
 }
 
 }  // namespace gridlock::ui

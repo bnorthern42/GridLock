@@ -125,6 +125,22 @@ class ExecutionControlDock : public QDockWidget {
     ensureUiBuilt();
     return m_timepointEndLineSpin;
   }
+  [[nodiscard]] QLineEdit* timepointStartScopeEdit() const {
+    ensureUiBuilt();
+    return m_timepointStartScopeEdit;
+  }
+  [[nodiscard]] QLineEdit* timepointEndScopeEdit() const {
+    ensureUiBuilt();
+    return m_timepointEndScopeEdit;
+  }
+  [[nodiscard]] QLineEdit* timepointStartFileEdit() const {
+    ensureUiBuilt();
+    return m_timepointStartFileEdit;
+  }
+  [[nodiscard]] QLineEdit* timepointEndFileEdit() const {
+    ensureUiBuilt();
+    return m_timepointEndFileEdit;
+  }
   [[nodiscard]] ActionPipelineEditorWidget* actionPipelineEditor() const {
     ensureUiBuilt();
     return m_actionPipelineEditor;
@@ -244,7 +260,11 @@ class ExecutionControlDock : public QDockWidget {
 
   // Tab 0: General
   QWidget* m_timepointIntervalRow = nullptr;
+  QLineEdit* m_timepointStartScopeEdit = nullptr;
+  QLineEdit* m_timepointStartFileEdit = nullptr;
   QSpinBox* m_timepointStartLineSpin = nullptr;
+  QLineEdit* m_timepointEndScopeEdit = nullptr;
+  QLineEdit* m_timepointEndFileEdit = nullptr;
   QSpinBox* m_timepointEndLineSpin = nullptr;
   QLineEdit* m_generalConditionEdit = nullptr;
   QComboBox* m_hitPolicyCombo = nullptr;

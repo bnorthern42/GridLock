@@ -10,6 +10,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../dialogs/debugger/CheckpointDialog.hpp"
+#include "../views/editor/EventPointVisuals.hpp"
 
 #include <QAbstractItemView>
 #include <QDateTime>
@@ -115,25 +116,61 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
 
   m_timepointIntervalRow = new QWidget(generalTab);
   m_timepointIntervalRow->setObjectName(QStringLiteral("detailTimepointIntervalRow"));
-  auto* tpIntLayout = new QHBoxLayout(m_timepointIntervalRow);
-  tpIntLayout->setContentsMargins(0, 0, 0, 0);
-  tpIntLayout->setSpacing(8);
-  tpIntLayout->addWidget(new QLabel(tr("Start (T0) line:"), m_timepointIntervalRow));
+  auto* tpGrid = new QGridLayout(m_timepointIntervalRow);
+  tpGrid->setContentsMargins(0, 0, 0, 0);
+  tpGrid->setHorizontalSpacing(6);
+  tpGrid->setVerticalSpacing(4);
+
+  tpGrid->addWidget(new QLabel(tr("T0 Rank:"), m_timepointIntervalRow), 0, 0);
+  m_timepointStartScopeEdit = new QLineEdit(m_timepointIntervalRow);
+  m_timepointStartScopeEdit->setObjectName(QStringLiteral("detailTimepointStartScopeEdit"));
+  m_timepointStartScopeEdit->setPlaceholderText(QStringLiteral("All or 1"));
+  m_timepointStartScopeEdit->setMaximumWidth(84);
+  connect(m_timepointStartScopeEdit, &QLineEdit::editingFinished, this,
+          [this]() { commitDetailEditsToRegistry(); });
+  tpGrid->addWidget(m_timepointStartScopeEdit, 0, 1);
+
+  tpGrid->addWidget(new QLabel(tr("File:"), m_timepointIntervalRow), 0, 2);
+  m_timepointStartFileEdit = new QLineEdit(m_timepointIntervalRow);
+  m_timepointStartFileEdit->setObjectName(QStringLiteral("detailTimepointStartFileEdit"));
+  connect(m_timepointStartFileEdit, &QLineEdit::editingFinished, this,
+          [this]() { commitDetailEditsToRegistry(); });
+  tpGrid->addWidget(m_timepointStartFileEdit, 0, 3);
+
+  tpGrid->addWidget(new QLabel(tr("Line:"), m_timepointIntervalRow), 0, 4);
   m_timepointStartLineSpin = new QSpinBox(m_timepointIntervalRow);
   m_timepointStartLineSpin->setObjectName(QStringLiteral("detailTimepointStartLineSpin"));
   m_timepointStartLineSpin->setRange(1, 1000000);
   connect(m_timepointStartLineSpin, &QSpinBox::valueChanged, this,
           [this](int) { commitDetailEditsToRegistry(); });
-  tpIntLayout->addWidget(m_timepointStartLineSpin);
-  tpIntLayout->addWidget(new QLabel(tr("End (T1) line:"), m_timepointIntervalRow));
+  tpGrid->addWidget(m_timepointStartLineSpin, 0, 5);
+
+  tpGrid->addWidget(new QLabel(tr("T1 Rank:"), m_timepointIntervalRow), 1, 0);
+  m_timepointEndScopeEdit = new QLineEdit(m_timepointIntervalRow);
+  m_timepointEndScopeEdit->setObjectName(QStringLiteral("detailTimepointEndScopeEdit"));
+  m_timepointEndScopeEdit->setPlaceholderText(QStringLiteral("All or 2"));
+  m_timepointEndScopeEdit->setMaximumWidth(84);
+  connect(m_timepointEndScopeEdit, &QLineEdit::editingFinished, this,
+          [this]() { commitDetailEditsToRegistry(); });
+  tpGrid->addWidget(m_timepointEndScopeEdit, 1, 1);
+
+  tpGrid->addWidget(new QLabel(tr("File:"), m_timepointIntervalRow), 1, 2);
+  m_timepointEndFileEdit = new QLineEdit(m_timepointIntervalRow);
+  m_timepointEndFileEdit->setObjectName(QStringLiteral("detailTimepointEndFileEdit"));
+  connect(m_timepointEndFileEdit, &QLineEdit::editingFinished, this,
+          [this]() { commitDetailEditsToRegistry(); });
+  tpGrid->addWidget(m_timepointEndFileEdit, 1, 3);
+
+  tpGrid->addWidget(new QLabel(tr("Line:"), m_timepointIntervalRow), 1, 4);
   m_timepointEndLineSpin = new QSpinBox(m_timepointIntervalRow);
   m_timepointEndLineSpin->setObjectName(QStringLiteral("detailTimepointEndLineSpin"));
   m_timepointEndLineSpin->setRange(0, 1000000);
   m_timepointEndLineSpin->setSpecialValueText(tr("Pending"));
   connect(m_timepointEndLineSpin, &QSpinBox::valueChanged, this,
           [this](int) { commitDetailEditsToRegistry(); });
-  tpIntLayout->addWidget(m_timepointEndLineSpin);
-  tpIntLayout->addStretch(1);
+  tpGrid->addWidget(m_timepointEndLineSpin, 1, 5);
+  tpGrid->setColumnStretch(3, 1);
+
   m_timepointIntervalRow->setVisible(false);
   genLayout->addWidget(m_timepointIntervalRow);
 
@@ -312,6 +349,14 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
   }
 
   if (m_detailCard) m_detailCard->setEnabled(true);
+  if (m_detailTypeGlyph) {
+    const auto shape = shapeForEventPointType(spec->type);
+    const auto colScope =
+        (spec->type == EventPointType::Timepoint) ? spec->effectiveStartScope() : spec->scope;
+    const QString badge = (spec->type == EventPointType::Timepoint) ? QStringLiteral("T0") : QString();
+    m_detailTypeGlyph->setPixmap(
+        buildEventPointPixmap(shape, colorStyleForScope(colScope), spec->enabled, badge, 16));
+  }
   if (m_detailTargetLabel) {
     m_detailTargetLabel->setText(spec->effectiveTargetLabel());
     m_detailTargetLabel->setToolTip(spec->effectiveTargetTooltip());
@@ -322,7 +367,17 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
     const bool isTp = (spec->type == EventPointType::Timepoint);
     m_timepointIntervalRow->setVisible(isTp);
     if (isTp) {
+      if (m_timepointStartScopeEdit) {
+        m_timepointStartScopeEdit->setText(spec->effectiveStartScope().toDisplayString());
+      }
+      if (m_timepointStartFileEdit) m_timepointStartFileEdit->setText(spec->file);
       if (m_timepointStartLineSpin) m_timepointStartLineSpin->setValue(std::max(1, spec->line));
+      if (m_timepointEndScopeEdit) {
+        m_timepointEndScopeEdit->setText(spec->effectiveEndScope().toDisplayString());
+      }
+      if (m_timepointEndFileEdit) {
+        m_timepointEndFileEdit->setText(spec->endFile.trimmed().isEmpty() ? spec->file : spec->endFile);
+      }
       if (m_timepointEndLineSpin) m_timepointEndLineSpin->setValue(std::max(0, spec->endLine));
     }
   }
@@ -414,7 +469,19 @@ void ExecutionControlDock::commitDetailEditsToRegistry() {
   EventPointSpec updated = *current;
   if (m_detailEnabledCheck) updated.enabled = m_detailEnabledCheck->isChecked();
   if (updated.type == EventPointType::Timepoint) {
+    if (m_timepointStartScopeEdit) {
+      updated.startScope = TriggerScope::parseSpec(m_timepointStartScopeEdit->text());
+    }
+    if (m_timepointStartFileEdit && !m_timepointStartFileEdit->text().trimmed().isEmpty()) {
+      updated.file = m_timepointStartFileEdit->text().trimmed();
+    }
     if (m_timepointStartLineSpin) updated.line = m_timepointStartLineSpin->value();
+    if (m_timepointEndScopeEdit) {
+      updated.endScope = TriggerScope::parseSpec(m_timepointEndScopeEdit->text());
+    }
+    if (m_timepointEndFileEdit && !m_timepointEndFileEdit->text().trimmed().isEmpty()) {
+      updated.endFile = m_timepointEndFileEdit->text().trimmed();
+    }
     if (m_timepointEndLineSpin) {
       updated.endLine = m_timepointEndLineSpin->value();
       const QString effEnd = updated.endFile.trimmed().isEmpty() ? updated.file : updated.endFile;

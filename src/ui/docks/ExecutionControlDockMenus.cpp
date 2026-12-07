@@ -130,8 +130,11 @@ void ExecutionControlDock::refreshTimingMetricsTab(uint64_t eventPointId) {
       const auto& e = entries[row];
       const QString tsText =
           QDateTime::fromMSecsSinceEpoch(e.timestampMs).toString(QStringLiteral("HH:mm:ss.zzz"));
+      const QString rankText = (e.startRank != e.endRank)
+                                   ? QStringLiteral("%1 -> %2").arg(e.startRank).arg(e.endRank)
+                                   : QString::number(e.rank);
       auto* tsItem = new QTableWidgetItem(tsText);
-      auto* rankItem = new QTableWidgetItem(QString::number(e.rank));
+      auto* rankItem = new QTableWidgetItem(rankText);
       auto* rangeItem = new QTableWidgetItem(e.targetRange);
       auto* dtItem = new QTableWidgetItem(TimepointTracker::formatElapsedDuration(e.elapsedMs));
       tsItem->setToolTip(e.formattedLine);

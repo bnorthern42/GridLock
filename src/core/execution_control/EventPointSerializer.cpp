@@ -75,6 +75,8 @@ namespace {
   o[QStringLiteral("end_file")] = s.endFile;
   o[QStringLiteral("end_line")] = s.endLine;
   o[QStringLiteral("end_symbol")] = s.endSymbol;
+  o[QStringLiteral("start_scope_spec")] = s.startScope.toDisplayString();
+  o[QStringLiteral("end_scope_spec")] = s.endScope.toDisplayString();
   o[QStringLiteral("show_inline_lens")] = s.showInlineLens;
   o[QStringLiteral("enabled")] = s.enabled;
   o[QStringLiteral("condition")] = s.condition;
@@ -118,6 +120,12 @@ namespace {
   s.endFile = o.value(QStringLiteral("end_file")).toString();
   s.endLine = o.value(QStringLiteral("end_line")).toInt(0);
   s.endSymbol = o.value(QStringLiteral("end_symbol")).toString();
+  if (o.contains(QStringLiteral("start_scope_spec"))) {
+    s.startScope = TriggerScope::parseSpec(o.value(QStringLiteral("start_scope_spec")).toString());
+  }
+  if (o.contains(QStringLiteral("end_scope_spec"))) {
+    s.endScope = TriggerScope::parseSpec(o.value(QStringLiteral("end_scope_spec")).toString());
+  }
   s.showInlineLens = o.value(QStringLiteral("show_inline_lens")).toBool(true);
   s.enabled = o.value(QStringLiteral("enabled")).toBool(true);
   s.condition = o.value(QStringLiteral("condition")).toString();
@@ -205,6 +213,8 @@ QString EventPointRegistry::exportToToml(const QString& presetName) const {
     t.insert("end_file", s.endFile.toStdString());
     t.insert("end_line", int64_t{s.endLine});
     t.insert("end_symbol", s.endSymbol.toStdString());
+    t.insert("start_scope_spec", s.startScope.toDisplayString().toStdString());
+    t.insert("end_scope_spec", s.endScope.toDisplayString().toStdString());
     t.insert("show_inline_lens", s.showInlineLens);
     t.insert("enabled", s.enabled);
     t.insert("condition", s.condition.toStdString());
@@ -284,6 +294,12 @@ bool EventPointRegistry::importFromToml(const QString& tomlText,
         s.endFile = QString::fromStdString((*t)["end_file"].value_or(std::string{}));
         s.endLine = static_cast<int>((*t)["end_line"].value_or(int64_t{0}));
         s.endSymbol = QString::fromStdString((*t)["end_symbol"].value_or(std::string{}));
+        if (auto ss = (*t)["start_scope_spec"].value<std::string>()) {
+          s.startScope = TriggerScope::parseSpec(QString::fromStdString(*ss));
+        }
+        if (auto es = (*t)["end_scope_spec"].value<std::string>()) {
+          s.endScope = TriggerScope::parseSpec(QString::fromStdString(*es));
+        }
         s.showInlineLens = (*t)["show_inline_lens"].value_or(true);
         s.enabled = (*t)["enabled"].value_or(true);
         s.condition = QString::fromStdString((*t)["condition"].value_or(std::string{}));

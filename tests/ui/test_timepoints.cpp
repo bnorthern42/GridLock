@@ -12,6 +12,7 @@
 #include "core/execution_control/TimepointTracker.hpp"
 #include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
 #include "ui/docks/ExecutionControlDock.hpp"
+#include "ui/views/editor/EventPointVisuals.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -50,8 +51,9 @@ class TimepointsTests : public QObject {
     const auto stored = reg.eventPoint(tpId);
     QVERIFY(stored.has_value());
     QVERIFY(stored->displayCode.startsWith(QStringLiteral("TM-")));
-    QCOMPARE(stored->effectiveTargetLabel(), QStringLiteral("solver.cpp:112 -> :189"));
-    QCOMPARE(stored->effectiveTargetTooltip(), QStringLiteral("solver.cpp:112 -> solver.cpp:189"));
+    QCOMPARE(stored->effectiveTargetLabel(), QStringLiteral("All \u2022 solver.cpp:112 -> :189"));
+    QCOMPARE(stored->effectiveTargetTooltip(),
+             QStringLiteral("All \u2022 solver.cpp:112 -> All \u2022 solver.cpp:189"));
     QVERIFY(!stored->hasSuspendAction());
 
     // Verify JSON & TOML serialization round-trip.
@@ -129,7 +131,7 @@ class TimepointsTests : public QObject {
     QCoreApplication::processEvents();
 
     QVERIFY(dlg.previewHeadlineText().contains(QStringLiteral("Timepoint")));
-    QVERIFY(dlg.previewHeadlineText().contains(QStringLiteral("solver.cpp:112 -> :189")));
+    QVERIFY(dlg.previewHeadlineText().contains(QStringLiteral("All \u2022 solver.cpp:112 -> :189")));
 
     dlg.accept();
     QVERIFY(dlg.createdEventPointId() != 0);
@@ -158,9 +160,11 @@ class TimepointsTests : public QObject {
     const uint64_t idSame = reg.addEventPoint(sameFile);
     const auto gotSame = reg.eventPoint(idSame);
     QVERIFY(gotSame.has_value());
-    QCOMPARE(gotSame->effectiveTargetLabel(), QStringLiteral("inspection_demo.cpp:15 -> :22"));
-    QCOMPARE(gotSame->effectiveTargetTooltip(),
-             QStringLiteral("/tmp/project/inspection_demo.cpp:15 -> /tmp/project/inspection_demo.cpp:22"));
+    QCOMPARE(gotSame->effectiveTargetLabel(),
+             QStringLiteral("All \u2022 inspection_demo.cpp:15 -> :22"));
+    QCOMPARE(
+        gotSame->effectiveTargetTooltip(),
+        QStringLiteral("All \u2022 /tmp/project/inspection_demo.cpp:15 -> All \u2022 /tmp/project/inspection_demo.cpp:22"));
 
     EventPointSpec crossFile;
     crossFile.type = EventPointType::Timepoint;
@@ -171,7 +175,22 @@ class TimepointsTests : public QObject {
     const uint64_t idCross = reg.addEventPoint(crossFile);
     const auto gotCross = reg.eventPoint(idCross);
     QVERIFY(gotCross.has_value());
-    QCOMPARE(gotCross->effectiveTargetLabel(), QStringLiteral("kernel_a.cpp:10 -> kernel_b.cpp:44"));
+    QCOMPARE(gotCross->effectiveTargetLabel(),
+             QStringLiteral("All \u2022 kernel_a.cpp:10 -> kernel_b.cpp:44"));
+
+    EventPointSpec crossRankFile;
+    crossRankFile.type = EventPointType::Timepoint;
+    crossRankFile.file = QStringLiteral("/tmp/project/main.cpp");
+    crossRankFile.line = 12;
+    crossRankFile.startScope = TriggerScope::rankList({1});
+    crossRankFile.endFile = QStringLiteral("/tmp/project/bob.cpp");
+    crossRankFile.endLine = 2;
+    crossRankFile.endScope = TriggerScope::rankList({2});
+    const uint64_t idCrossRank = reg.addEventPoint(crossRankFile);
+    const auto gotCrossRank = reg.eventPoint(idCrossRank);
+    QVERIFY(gotCrossRank.has_value());
+    QCOMPARE(gotCrossRank->effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 main.cpp:12 -> Rank 2 \u2022 bob.cpp:2"));
 
     EventPointSpec pendingEnd;
     pendingEnd.type = EventPointType::Timepoint;
@@ -181,7 +200,42 @@ class TimepointsTests : public QObject {
     const uint64_t idPending = reg.addEventPoint(pendingEnd);
     const auto gotPending = reg.eventPoint(idPending);
     QVERIFY(gotPending.has_value());
-    QCOMPARE(gotPending->effectiveTargetLabel(), QStringLiteral("kernel_a.cpp:7 -> (pending T1)"));
+    QCOMPARE(gotPending->effectiveTargetLabel(),
+             QStringLiteral("All \u2022 kernel_a.cpp:7 -> (pending T1)"));
+  }
+
+  void testEventPointVisualsShapesAndRankColors() {
+    using namespace gridlock::ui;
+    QCOMPARE(shapeForEventPointType(EventPointType::SourceBreakpoint), EventPointShape::Circle);
+    QCOMPARE(shapeForEventPointType(EventPointType::Timepoint), EventPointShape::Diamond);
+    QCOMPARE(shapeForEventPointType(EventPointType::Catchpoint), EventPointShape::Triangle);
+    QCOMPARE(shapeForEventPointType(EventPointType::Watchpoint), EventPointShape::RoundedSquare);
+    QCOMPARE(shapeForEventPointType(EventPointType::Tracepoint), EventPointShape::Hexagon);
+
+    const auto allStyle = colorStyleForScope(TriggerScope::allRanks());
+    QCOMPARE(allStyle.fill, QColor(QStringLiteral("#38BDF8")));
+    QCOMPARE(allStyle.border, QColor(QStringLiteral("#F8FAFC")));
+    QVERIFY(allStyle.isAllRanks && !allStyle.isSubsetAccent);
+
+    const auto r1Style = colorStyleForScope(TriggerScope::rankList({1}));
+    const auto r2Style = colorStyleForScope(TriggerScope::rankList({2}));
+    QCOMPARE(r1Style.fill, rankColor(1));
+    QCOMPARE(r2Style.fill, rankColor(2));
+    QVERIFY(r1Style.fill != r2Style.fill);
+    QVERIFY(!r1Style.isSubsetAccent);
+
+    const auto subsetStyle = colorStyleForScope(TriggerScope::rankRange(1, 4));
+    QVERIFY(subsetStyle.isSubsetAccent);
+    QCOMPARE(subsetStyle.fill, rankColor(1));
+
+    // Render every shape into a non-empty pixmap (both enabled and disabled hollow outlines).
+    for (EventPointShape sh : {EventPointShape::Circle, EventPointShape::Diamond,
+                               EventPointShape::Triangle, EventPointShape::RoundedSquare,
+                               EventPointShape::Hexagon}) {
+      const QPixmap pmEnabled = buildEventPointPixmap(sh, r1Style, true, QString(), 18);
+      const QPixmap pmDisabled = buildEventPointPixmap(sh, r2Style, false, QString(), 18);
+      QVERIFY(!pmEnabled.isNull() && !pmDisabled.isNull());
+    }
   }
 
   void testExecutionControlDockTimepointsCategoryAndMetricsTable() {
@@ -217,8 +271,10 @@ class TimepointsTests : public QObject {
     QCoreApplication::processEvents();
 
     // Target column and detail header display full T0 -> T1 interval.
-    QCOMPARE(dock.eventPointsTable()->item(0, 1)->text(), QStringLiteral("solver.cpp:112 -> :189"));
-    QCOMPARE(dock.detailTargetText(), QStringLiteral("solver.cpp:112 -> :189"));
+    QCOMPARE(dock.eventPointsTable()->item(0, 1)->text(),
+             QStringLiteral("All \u2022 solver.cpp:112 -> :189"));
+    QCOMPARE(dock.detailTargetText(), QStringLiteral("All \u2022 solver.cpp:112 -> :189"));
+    QCOMPARE(dock.eventPointsTable()->item(0, 0)->text(), QStringLiteral("\u25C6"));
     QVERIFY(dock.timepointStartLineSpin() != nullptr && dock.timepointEndLineSpin() != nullptr);
     QCOMPARE(dock.timepointStartLineSpin()->value(), 112);
     QCOMPARE(dock.timepointEndLineSpin()->value(), 189);
@@ -234,7 +290,8 @@ class TimepointsTests : public QObject {
     QVERIFY(dock.timingOutputBannerLabel()->text().contains(QStringLiteral("Hit History")));
     QVERIFY(dock.timingHitLogTable() != nullptr);
     QCOMPARE(dock.timingHitLogTable()->rowCount(), 2);
-    QCOMPARE(dock.timingHitLogTable()->item(0, 2)->text(), QStringLiteral("solver.cpp:112 -> :189"));
+    QCOMPARE(dock.timingHitLogTable()->item(0, 2)->text(),
+             QStringLiteral("All \u2022 solver.cpp:112 -> :189"));
 
     // Clicking "Open Full Hit History" jumps to Hit History filtered to this TM-* display code.
     QVERIFY(dock.openTimepointHitHistoryButton() != nullptr);
@@ -243,7 +300,8 @@ class TimepointsTests : public QObject {
     QCOMPARE(dock.activeCategory(), ExecutionControlDock::SidebarCategory::HitHistory);
     QVERIFY(dock.hitHistoryFilterEdit()->text().startsWith(QStringLiteral("TM-")));
     QCOMPARE(dock.hitHistoryTable()->rowCount(), 2);
-    QVERIFY(dock.hitHistoryTable()->item(0, 4)->text().contains(QStringLiteral("solver.cpp:112 -> :189")));
+    QVERIFY(dock.hitHistoryTable()->item(0, 4)->text().contains(
+        QStringLiteral("All \u2022 solver.cpp:112 -> :189")));
 
     // Event Points table context menu exposes all expected actions.
     dock.selectCategory(ExecutionControlDock::SidebarCategory::Timepoints);

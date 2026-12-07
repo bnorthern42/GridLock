@@ -32,12 +32,16 @@ QString TriggerScope::toDisplayString() const {
 }
 
 TriggerScope TriggerScope::parseSpec(const QString& spec) {
-  const QString s = spec.trimmed();
+  QString s = spec.trimmed();
   if (s.isEmpty() || s.compare(QStringLiteral("all"), Qt::CaseInsensitive) == 0 ||
       s.compare(QStringLiteral("all ranks"), Qt::CaseInsensitive) == 0) {
     return allRanks();
   }
-  static const QRegularExpression kThreadRe(QStringLiteral(R"(^r(\d+):t(\d+)$)"),
+  static const QRegularExpression kRankWordPrefix(QStringLiteral(R"(^ranks?\s+)"),
+                                                  QRegularExpression::CaseInsensitiveOption);
+  s.remove(kRankWordPrefix);
+  s = s.trimmed();
+  static const QRegularExpression kThreadRe(QStringLiteral(R"(^r?(\d+):t(\d+)$)"),
                                             QRegularExpression::CaseInsensitiveOption);
   if (const auto tm = kThreadRe.match(s); tm.hasMatch()) {
     return currentThread(tm.captured(1).toInt(), tm.captured(2).toInt());
@@ -55,10 +59,51 @@ TriggerScope TriggerScope::parseSpec(const QString& spec) {
   return parsed.isEmpty() ? allRanks() : rankList(std::move(parsed));
 }
 
+TriggerScope EventPointSpec::effectiveStartScope() const {
+  if (type == EventPointType::Timepoint && startScope.kind != TriggerScopeKind::AllRanks) {
+    return startScope;
+  }
+  return scope;
+}
+
+TriggerScope EventPointSpec::effectiveEndScope() const {
+  if (type == EventPointType::Timepoint && endScope.kind != TriggerScopeKind::AllRanks) {
+    return endScope;
+  }
+  return effectiveStartScope();
+}
+
+bool EventPointSpec::isCrossRankTimepoint() const {
+  if (type != EventPointType::Timepoint) return false;
+  return effectiveStartScope().toDisplayString() != effectiveEndScope().toDisplayString();
+}
+
+QString EventPointSpec::formatScopePrefix(const TriggerScope& s) {
+  switch (s.kind) {
+    case TriggerScopeKind::AllRanks:
+      return QStringLiteral("All");
+    case TriggerScopeKind::RankList:
+      if (s.ranks.isEmpty()) return QStringLiteral("All");
+      if (s.ranks.size() == 1) return QStringLiteral("Rank %1").arg(s.ranks.front());
+      return QStringLiteral("Ranks %1").arg(s.toDisplayString());
+    case TriggerScopeKind::RankRange:
+      if (s.rangeStart == s.rangeEnd) return QStringLiteral("Rank %1").arg(s.rangeStart);
+      return QStringLiteral("Ranks %1-%2").arg(s.rangeStart).arg(s.rangeEnd);
+    case TriggerScopeKind::CurrentThread:
+      return QStringLiteral("Rank %1:t%2").arg(s.targetRank).arg(s.targetThreadId);
+  }
+  return QStringLiteral("All");
+}
+
 QString EventPointSpec::effectiveTargetLabel() const {
   if (type == EventPointType::Timepoint) {
     const QString startPath = file.trimmed();
     const QString endPath = endFile.trimmed().isEmpty() ? startPath : endFile.trimmed();
+    const TriggerScope sScope = effectiveStartScope();
+    const TriggerScope eScope = effectiveEndScope();
+    const QString sPrefix = formatScopePrefix(sScope);
+    const QString ePrefix = formatScopePrefix(eScope);
+    const bool crossRank = (sScope.toDisplayString() != eScope.toDisplayString());
     auto baseFor = [](const QString& p) -> QString {
       if (p == QStringLiteral("<buffer>")) return p;
       const QString fn = QFileInfo(p).fileName();
@@ -71,24 +116,39 @@ QString EventPointSpec::effectiveTargetLabel() const {
           endFile.trimmed().isEmpty() || startPath == endPath ||
           (startPath != QStringLiteral("<buffer>") && endPath != QStringLiteral("<buffer>") &&
            QFileInfo(startPath).absoluteFilePath() == QFileInfo(endPath).absoluteFilePath());
-      if (sameFile) {
-        return QStringLiteral("%1:%2 -> :%3").arg(startBase).arg(line).arg(endLine);
+      if (crossRank) {
+        return QStringLiteral("%1 \u2022 %2:%3 -> %4 \u2022 %5:%6")
+            .arg(sPrefix, startBase)
+            .arg(line)
+            .arg(ePrefix, endBase)
+            .arg(endLine);
       }
-      return QStringLiteral("%1:%2 -> %3:%4").arg(startBase).arg(line).arg(endBase).arg(endLine);
+      if (sameFile) {
+        return QStringLiteral("%1 \u2022 %2:%3 -> :%4").arg(sPrefix, startBase).arg(line).arg(endLine);
+      }
+      return QStringLiteral("%1 \u2022 %2:%3 -> %4:%5")
+          .arg(sPrefix, startBase)
+          .arg(line)
+          .arg(endBase)
+          .arg(endLine);
     }
     QString startLbl;
     if (!startPath.isEmpty() && line > 0) {
-      startLbl = QStringLiteral("%1:%2").arg(baseFor(startPath)).arg(line);
+      startLbl = QStringLiteral("%1 \u2022 %2:%3").arg(sPrefix, baseFor(startPath)).arg(line);
     } else if (!symbol.trimmed().isEmpty()) {
-      startLbl = symbol.trimmed();
+      startLbl = QStringLiteral("%1 \u2022 %2").arg(sPrefix, symbol.trimmed());
     } else {
       startLbl = target.trimmed();
     }
     QString endLbl;
     if (!endPath.isEmpty() && endLine > 0) {
-      endLbl = QStringLiteral("%1:%2").arg(baseFor(endPath)).arg(endLine);
+      endLbl = crossRank
+                   ? QStringLiteral("%1 \u2022 %2:%3").arg(ePrefix, baseFor(endPath)).arg(endLine)
+                   : QStringLiteral("%1:%2").arg(baseFor(endPath)).arg(endLine);
     } else if (!endSymbol.trimmed().isEmpty()) {
-      endLbl = endSymbol.trimmed();
+      endLbl = crossRank
+                   ? QStringLiteral("%1 \u2022 %2").arg(ePrefix, endSymbol.trimmed())
+                   : endSymbol.trimmed();
     } else {
       endLbl = endTarget.trimmed();
     }
@@ -128,11 +188,17 @@ QString EventPointSpec::effectiveTargetTooltip() const {
   if (type == EventPointType::Timepoint) {
     const QString startPath = file.trimmed();
     const QString endPath = endFile.trimmed().isEmpty() ? startPath : endFile.trimmed();
+    const QString sPrefix = formatScopePrefix(effectiveStartScope());
+    const QString ePrefix = formatScopePrefix(effectiveEndScope());
     if (!startPath.isEmpty() && line > 0) {
       if (!endPath.isEmpty() && endLine > 0) {
-        return QStringLiteral("%1:%2 -> %3:%4").arg(startPath).arg(line).arg(endPath).arg(endLine);
+        return QStringLiteral("%1 \u2022 %2:%3 -> %4 \u2022 %5:%6")
+            .arg(sPrefix, startPath)
+            .arg(line)
+            .arg(ePrefix, endPath)
+            .arg(endLine);
       }
-      return QStringLiteral("%1:%2 -> (pending T1)").arg(startPath).arg(line);
+      return QStringLiteral("%1 \u2022 %2:%3 -> (pending T1)").arg(sPrefix, startPath).arg(line);
     }
   }
   if (!file.trimmed().isEmpty() && line > 0) {

@@ -35,6 +35,8 @@ public:
     bool inlineVariableValues() const;
     bool stickyScroll() const;
     bool vimMode() const;
+    int gutterMinWidthPx() const;
+    int gutterMaxWidthPx() const;
 
     void loadFromSettings();
 
@@ -50,6 +52,8 @@ private:
     QCheckBox* m_inlineVarValuesCheck = nullptr;
     QCheckBox* m_stickyScrollCheck = nullptr;
     QCheckBox* m_vimModeCheck = nullptr;
+    QSpinBox* m_gutterMinWidthBox = nullptr;
+    QSpinBox* m_gutterMaxWidthBox = nullptr;
 };
 
 /**

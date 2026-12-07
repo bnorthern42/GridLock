@@ -36,6 +36,7 @@
 #include "../../editor/EditorGutter.hpp"
 #include "../../editor/EditorViewport.hpp"
 #include "SourceCodeTypes.hpp"
+#include "EventPointVisuals.hpp"
 
 class QContextMenuEvent;
 class QEvent;
@@ -168,8 +169,12 @@ public:
     void selectSourceLine(int lineOneBased);
 
     // --- Gutter Geometry & Code Folding ---
-    int gutterIconLaneWidth() const { return 20; }
+    int gutterIconLaneWidth() const;
     int gutterFoldLaneWidth() const { return 14; }
+    [[nodiscard]] QVector<GutterEventMarker> gutterEventMarkersForLine(int lineOneBased) const;
+    [[nodiscard]] int maxGutterMarkersOnAnyLine() const;
+    [[nodiscard]] QString gutterTooltipForLine(int lineOneBased) const;
+    [[nodiscard]] QString gutterTooltipAtY(int y) const;
     void refreshFoldRegions();
     QVector<core::utils::FoldRegion> foldRegions() const { return m_foldRegions; }
     bool isFoldableLine(int lineOneBased) const;
@@ -216,6 +221,9 @@ public:
     QString breakpointTooltipForLine(int lineOneBased) const;
     void setActiveFocusRank(int rankId);
     int activeFocusRank() const { return m_activeFocusRank; }
+    void setTimepointRankScope(const core::execution::TriggerScope& scope);
+    void clearTimepointRankScope();
+    [[nodiscard]] core::execution::TriggerScope activeTimepointRankScope() const;
 
     void setExecutionLineOnly(int lineOneBased);
     void set_rank_locations(std::vector<editor::RankLocation> ranks);
@@ -300,10 +308,9 @@ public:
     void openLogpointEditorAtLine(int lineOneBased);
     uint64_t timepointIdAtLine(int lineOneBased) const;
     bool hasTimepointAtLine(int lineOneBased) const;
-    bool isPendingTimepointStartLine(int lineOneBased) const noexcept {
-        return m_pendingTimepointStartLine == lineOneBased && lineOneBased > 0;
-    }
-    int pendingTimepointStartLine() const noexcept { return m_pendingTimepointStartLine; }
+    bool isPendingTimepointStartLine(int lineOneBased) const;
+    int pendingTimepointStartLine() const;
+    bool hasAnyPendingTimepointStart() const;
     QString timepointRoleBadgeForLine(int lineOneBased) const;
     static QColor timepointBubbleColor() noexcept { return QColor(QStringLiteral("#10B981")); }
 
@@ -491,8 +498,9 @@ private:
     QPoint m_lastGlobalMousePos;
     int m_executionLine = -1;
     int m_hoveredGutterLine = -1;
-    int m_pendingTimepointStartLine = -1;
     int m_activeFocusRank = 0;
+    bool m_hasActiveRankSelection = false;
+    std::optional<core::execution::TriggerScope> m_timepointRankScope;
     bool m_pcDragCandidate = false;
     bool m_draggingExecutionPc = false;
     bool m_hasUnmatchedBracket = false;
