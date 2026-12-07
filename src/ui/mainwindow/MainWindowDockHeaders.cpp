@@ -9,6 +9,8 @@
 #include "../docks/ExecutionControlDock.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../EditorTabManager.hpp"
+#include "../../core/execution_control/ActionPipeline.hpp"
+#include "../../core/execution_control/TimepointTracker.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/managers/BreakpointManager.hpp"
 #include "../../core/managers/ConfigManager.hpp"
@@ -415,7 +417,8 @@ void MainWindow::refreshBreakpointsDock() {
 void MainWindow::setupExecutionControlDock() {
   if (m_executionControlDock) return;
   m_executionControlDock = new ExecutionControlDock(
-      &gridlock::core::execution::EventPointRegistry::instance(), nullptr, this);
+      &gridlock::core::execution::EventPointRegistry::instance(),
+      &gridlock::core::execution::HitHistoryStore::instance(), this);
   m_executionControlDock->installEventFilter(this);
   setupDockTitleBar(m_executionControlDock, QStringLiteral("EXECUTION CONTROL CENTER"));
   m_dockHomeSlots[m_executionControlDock] = {nullptr, -1, Qt::RightDockWidgetArea};
@@ -440,7 +443,45 @@ void MainWindow::setupExecutionControlDock() {
             openCreateEventPointDialog(static_cast<int>(preferred));
           });
 
+  connect(&gridlock::core::execution::TimepointTracker::instance(),
+          &gridlock::core::execution::TimepointTracker::intervalRecorded, this,
+          [this](uint64_t, const gridlock::core::execution::TimepointHitEntry& entry) {
+            appendProgramOutput(entry.rank, entry.formattedLine, false);
+            flushProgramOutputBatch();
+            if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+          });
+  connect(&gridlock::core::BreakpointManager::instance(),
+          &gridlock::core::BreakpointManager::traceTelemetryRecorded, this,
+          [this](const gridlock::core::TraceTelemetryRecord& rec) {
+            const QString line = QStringLiteral("[LOGPOINT] %1 | rank=%2 | %3")
+                                     .arg(rec.target)
+                                     .arg(rec.rank)
+                                     .arg(rec.message);
+            appendProgramOutput(rec.rank, line, false);
+            flushProgramOutputBatch();
+            if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+          });
+  connect(&gridlock::core::execution::EventPointRegistry::instance(),
+          &gridlock::core::execution::EventPointRegistry::registryChanged, this, [this]() {
+            if (!m_editorTabManager) return;
+            for (SourceCodeView* v : m_editorTabManager->openViews()) {
+              if (!v) continue;
+              v->update();
+              if (auto* gutter = v->editorGutter()) gutter->update();
+            }
+          });
+
   if (m_editorTabManager) {
+    connect(m_editorTabManager, &EditorTabManager::openTimepointHitLogRequested, this,
+            [this](uint64_t eventPointId) {
+              openExecutionControlCenter(QString(), -1);
+              if (!m_executionControlDock) return;
+              if (eventPointId != 0) {
+                (void)m_executionControlDock->openTimingMetricsForEventPoint(eventPointId);
+              } else {
+                m_executionControlDock->openHitHistoryFiltered();
+              }
+            });
     connect(m_editorTabManager, &EditorTabManager::timepointStatusMessage, this,
             [this](const QString& msg) {
               if (statusBar()) statusBar()->showMessage(msg, 4500);

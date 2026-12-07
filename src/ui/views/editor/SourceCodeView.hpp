@@ -288,9 +288,17 @@ public:
     static QString detectStructOrClassAtLine(const QString& lineText);
     QMenu* createEditorContextMenuAt(const QPoint& editorPos);
     QMenu* createBreakpointContextMenuAtLine(int lineOneBased, QWidget* menuParent = nullptr);
+    QMenu* createTimepointLogpointContextMenuAtLine(int lineOneBased, QWidget* menuParent = nullptr);
+    QMenu* createGutterTimepointOrLogpointMenuAtLine(int lineOneBased, QWidget* menuParent = nullptr);
     bool triggerContextActionAtLine(int lineOneBased, const QString& actionSubstring);
     void openExecutionControlForLine(int lineOneBased);
     void handleTimepointGutterCtrlClick(int lineOneBased);
+    void setTimepointStartAtLine(int lineOneBased);
+    bool setTimepointEndAtLine(int lineOneBased);
+    bool clearTimepointOrLogpointAtLine(int lineOneBased);
+    bool toggleTimepointOrLogpointEnabledAtLine(int lineOneBased);
+    void openLogpointEditorAtLine(int lineOneBased);
+    uint64_t timepointIdAtLine(int lineOneBased) const;
     bool hasTimepointAtLine(int lineOneBased) const;
     bool isPendingTimepointStartLine(int lineOneBased) const noexcept {
         return m_pendingTimepointStartLine == lineOneBased && lineOneBased > 0;
@@ -343,6 +351,7 @@ signals:
     void breakpointOptionsChanged(const QString& file, int line, int ignoreCount, const QString& logMessage);
     void breakpointEnabledToggled(const QString& file, int line, bool enabled);
     void openExecutionControlRequested(const QString& file, int line);
+    void openTimepointHitLogRequested(uint64_t eventPointId);
     void timepointStatusMessage(const QString& message);
     void timepointPairCreated(uint64_t eventPointId, const QString& startFile, int startLine,
                               const QString& endFile, int endLine);

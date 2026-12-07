@@ -33,6 +33,8 @@ class HitHistoryStore {
  public:
   explicit HitHistoryStore(size_t maxEntries = 4096) noexcept : m_maxEntries(maxEntries) {}
 
+  [[nodiscard]] static HitHistoryStore& instance();
+
   uint64_t append(HitHistoryRecord record);
   void clear() { m_records.clear(); }
 

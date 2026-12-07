@@ -209,6 +209,7 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     connect(view, &SourceCodeView::breakpointCommandsChanged, this,
             [syncSiblingBreakpoints](const QString& f, int, const QStringList&) { syncSiblingBreakpoints(f); });
     connect(view, &SourceCodeView::openExecutionControlRequested, this, &EditorTabManager::openExecutionControlRequested);
+    connect(view, &SourceCodeView::openTimepointHitLogRequested, this, &EditorTabManager::openTimepointHitLogRequested);
     connect(view, &SourceCodeView::timepointStatusMessage, this, &EditorTabManager::timepointStatusMessage);
     connect(view, &SourceCodeView::timepointPairCreated, this, &EditorTabManager::timepointPairCreated);
     connect(view, &SourceCodeView::timepointRemoved, this, &EditorTabManager::timepointRemoved);

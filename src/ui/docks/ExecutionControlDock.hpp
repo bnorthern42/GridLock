@@ -24,6 +24,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
+#include <QMenu>
 #include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
@@ -100,12 +101,30 @@ class ExecutionControlDock : public QDockWidget {
   /** @brief Rebuilds badges, table rows, detail tabs, and footer counts from `EventPointRegistry`. */
   void refreshFromRegistry();
 
+  /** @brief Focuses `eventPointId` and switches its detail card directly to the `Timing Metrics` tab. */
+  bool openTimingMetricsForEventPoint(uint64_t eventPointId);
+
+  /** @brief Switches to the `Hit History` page and optionally filters by `filterText` (e.g. `TM-001`). */
+  void openHitHistoryFiltered(const QString& filterText = QString());
+
+  /** @brief Builds the Event Points table right-click context menu for `eventPointId`. */
+  [[nodiscard]] QMenu* createEventPointContextMenu(uint64_t eventPointId,
+                                                   QWidget* menuParent = nullptr);
+
   // --- Introspection Accessors (Used by UI Tests & MainWindow Cohesion) ---
   [[nodiscard]] uint64_t selectedEventPointId() const noexcept { return m_selectedEventPointId; }
   [[nodiscard]] QLineEdit* filterEdit() const { ensureUiBuilt(); return m_filterEdit; }
   [[nodiscard]] QPushButton* newEventPointButton() const { ensureUiBuilt(); return m_newEventPointBtn; }
   [[nodiscard]] QTableWidget* eventPointsTable() const { ensureUiBuilt(); return m_table; }
   [[nodiscard]] QTabWidget* detailTabs() const { ensureUiBuilt(); return m_detailTabs; }
+  [[nodiscard]] QSpinBox* timepointStartLineSpin() const {
+    ensureUiBuilt();
+    return m_timepointStartLineSpin;
+  }
+  [[nodiscard]] QSpinBox* timepointEndLineSpin() const {
+    ensureUiBuilt();
+    return m_timepointEndLineSpin;
+  }
   [[nodiscard]] ActionPipelineEditorWidget* actionPipelineEditor() const {
     ensureUiBuilt();
     return m_actionPipelineEditor;
@@ -115,8 +134,21 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QComboBox* schedulerLockingCombo() const { ensureUiBuilt(); return m_schedulerLockCombo; }
   [[nodiscard]] QTableWidget* checkpointsTable() const { ensureUiBuilt(); return m_checkpointsTable; }
   [[nodiscard]] QTableWidget* hitHistoryTable() const { ensureUiBuilt(); return m_hitHistoryTable; }
+  [[nodiscard]] QLineEdit* hitHistoryFilterEdit() const {
+    ensureUiBuilt();
+    return m_hitHistoryFilterEdit;
+  }
   [[nodiscard]] QTableWidget* timingMetricsTable() const { ensureUiBuilt(); return m_timingMetricsTable; }
+  [[nodiscard]] QTableWidget* timingHitLogTable() const { ensureUiBuilt(); return m_timingHitLogTable; }
   [[nodiscard]] QLabel* timingSummaryLabel() const { ensureUiBuilt(); return m_timingSummaryLabel; }
+  [[nodiscard]] QLabel* timingOutputBannerLabel() const {
+    ensureUiBuilt();
+    return m_timingOutputBannerLabel;
+  }
+  [[nodiscard]] QPushButton* openTimepointHitHistoryButton() const {
+    ensureUiBuilt();
+    return m_openTimepointHitHistoryBtn;
+  }
   [[nodiscard]] QPushButton* resetTimingStatsButton() const {
     ensureUiBuilt();
     return m_resetTimingStatsBtn;
@@ -156,12 +188,15 @@ class ExecutionControlDock : public QDockWidget {
   QWidget* buildSidebar(QWidget* parent);
   QWidget* buildEventPointsPage(QWidget* parent);
   void buildDetailCard(QVBoxLayout* parentLayout);
+  void buildTimingMetricsTab();
   void buildSecondaryPages();
 
   void updateBadgeCounts();
   void rebuildEventPointsTable();
+  void showEventPointsTableContextMenu(const QPoint& pos);
   void populateDetailCard(const core::execution::EventPointSpec* spec);
   void refreshTimingMetricsTab(uint64_t eventPointId);
+  void refreshHitHistoryTable();
   void rebuildActionPills(const QVector<core::execution::EventAction>& actions);
   void commitDetailEditsToRegistry();
   void refreshSecondaryPages();
@@ -177,6 +212,7 @@ class ExecutionControlDock : public QDockWidget {
   core::execution::CheckpointManager* m_checkpointManager = nullptr;
   core::execution::TimepointTracker* m_timepointTracker = nullptr;
   QMetaObject::Connection m_timepointConn;
+  QMetaObject::Connection m_timepointIntervalConn;
   QPointer<IBackendCoordinator> m_coordinator;
   SidebarCategory m_activeCategory = SidebarCategory::Breakpoints;
   uint64_t m_selectedEventPointId = 0;
@@ -207,6 +243,9 @@ class ExecutionControlDock : public QDockWidget {
   QTabWidget* m_detailTabs = nullptr;
 
   // Tab 0: General
+  QWidget* m_timepointIntervalRow = nullptr;
+  QSpinBox* m_timepointStartLineSpin = nullptr;
+  QSpinBox* m_timepointEndLineSpin = nullptr;
   QLineEdit* m_generalConditionEdit = nullptr;
   QComboBox* m_hitPolicyCombo = nullptr;
   QComboBox* m_suspendScopeCombo = nullptr;
@@ -232,8 +271,11 @@ class ExecutionControlDock : public QDockWidget {
 
   // Tab 5: Timing Metrics (for EventPointType::Timepoint)
   QWidget* m_timingMetricsTab = nullptr;
+  QLabel* m_timingOutputBannerLabel = nullptr;
   QLabel* m_timingSummaryLabel = nullptr;
+  QPushButton* m_openTimepointHitHistoryBtn = nullptr;
   QTableWidget* m_timingMetricsTable = nullptr;
+  QTableWidget* m_timingHitLogTable = nullptr;
   QPushButton* m_resetTimingStatsBtn = nullptr;
 
   // Secondary page dynamic tables/labels
@@ -244,6 +286,7 @@ class ExecutionControlDock : public QDockWidget {
   QLabel* m_checkpointSafetySummary = nullptr;
   QSpinBox* m_checkpointRetentionSpin = nullptr;
   QTableWidget* m_checkpointsTable = nullptr;
+  QLineEdit* m_hitHistoryFilterEdit = nullptr;
   QTableWidget* m_hitHistoryTable = nullptr;
   QTableWidget* m_snapshotsTable = nullptr;
   QLabel* m_groupsSummaryLabel = nullptr;

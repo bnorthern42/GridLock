@@ -106,7 +106,7 @@ ExecutionControlDock::ExecutionControlDock(
     QWidget* parent)
     : QDockWidget(QStringLiteral("Execution Control Center"), parent),
       m_registry(registry ? registry : &core::execution::EventPointRegistry::instance()),
-      m_historyStore(historyStore) {
+      m_historyStore(historyStore ? historyStore : &core::execution::HitHistoryStore::instance()) {
   setObjectName(QStringLiteral("ExecutionControlDock"));
   setAllowedAreas(Qt::AllDockWidgetAreas);
   setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable |
@@ -307,6 +307,9 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
   m_table->setColumnWidth(0, 50);
   m_table->setColumnWidth(2, 82);
   m_table->setColumnWidth(3, 62);
+  m_table->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(m_table, &QWidget::customContextMenuRequested, this,
+          &ExecutionControlDock::showEventPointsTableContextMenu);
 
   connect(m_table, &QTableWidget::itemSelectionChanged, this, [this]() {
     if (m_updatingTable || !m_table) return;
@@ -522,13 +525,25 @@ void ExecutionControlDock::refreshFromRegistry() {
 
 void ExecutionControlDock::setTimepointTracker(core::execution::TimepointTracker* tracker) {
   if (m_timepointConn) QObject::disconnect(m_timepointConn);
+  if (m_timepointIntervalConn) QObject::disconnect(m_timepointIntervalConn);
   m_timepointTracker = tracker ? tracker : &core::execution::TimepointTracker::instance();
+  if (!m_timepointTracker->registry() && m_registry) m_timepointTracker->setRegistry(m_registry);
+  if (!m_timepointTracker->hitHistoryStore() && m_historyStore) {
+    m_timepointTracker->setHitHistoryStore(m_historyStore);
+  }
   m_timepointConn = connect(m_timepointTracker, &core::execution::TimepointTracker::statsUpdated,
                             this, [this](uint64_t epId) {
-                              if (m_uiBuilt && epId == m_selectedEventPointId) {
-                                refreshTimingMetricsTab(epId);
-                              }
+                              if (!m_uiBuilt) return;
+                              if (epId == m_selectedEventPointId) refreshTimingMetricsTab(epId);
+                              refreshHitHistoryTable();
                             });
+  m_timepointIntervalConn = connect(
+      m_timepointTracker, &core::execution::TimepointTracker::intervalRecorded, this,
+      [this](uint64_t epId, const core::execution::TimepointHitEntry&) {
+        if (!m_uiBuilt) return;
+        if (epId == m_selectedEventPointId) refreshTimingMetricsTab(epId);
+        refreshHitHistoryTable();
+      });
   if (m_uiBuilt && m_selectedEventPointId != 0) {
     refreshTimingMetricsTab(m_selectedEventPointId);
   }
@@ -650,6 +665,7 @@ void ExecutionControlDock::rebuildEventPointsTable() {
         QStringLiteral("%1 (%2)").arg(core::execution::eventPointTypeToString(ep.type), ep.displayCode));
 
     auto* targetItem = new QTableWidgetItem(ep.effectiveTargetLabel());
+    targetItem->setToolTip(ep.effectiveTargetTooltip());
     if (!ep.enabled) targetItem->setForeground(QBrush(QColor(pal.mutedTextHex)));
 
     auto* scopeItem = new QTableWidgetItem(ep.scope.toDisplayString());

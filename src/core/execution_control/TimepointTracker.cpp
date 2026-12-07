@@ -5,7 +5,9 @@
  */
 
 #include "TimepointTracker.hpp"
+#include "ActionPipeline.hpp"
 
+#include <QDateTime>
 #include <QFileInfo>
 
 #include <algorithm>
@@ -17,6 +19,7 @@ namespace gridlock::core::execution {
 namespace {
 
 constexpr int kMaxWarningsPerTimepoint = 64;
+constexpr int kMaxHitLogPerTimepoint = 512;
 
 QString startLabelForSpec(const EventPointSpec& s) {
   if (!s.file.trimmed().isEmpty() && s.line > 0) {
@@ -84,8 +87,72 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
   }
   slot.totalMs += elapsedMs;
   slot.sampleCount++;
+
+  EventPointRegistry* reg = m_registry ? m_registry : &EventPointRegistry::instance();
+  const auto optSpec = reg ? reg->eventPoint(eventPointId) : std::nullopt;
+  const QString displayCode =
+      (optSpec && !optSpec->displayCode.trimmed().isEmpty())
+          ? optSpec->displayCode
+          : QStringLiteral("TM-%1").arg(eventPointId, 3, 10, QLatin1Char('0'));
+  const QString targetRange =
+      optSpec ? optSpec->effectiveTargetLabel() : QStringLiteral("event #%1").arg(eventPointId);
+  const QString durText = formatElapsedDuration(elapsedMs);
+
+  TimepointHitEntry entry;
+  entry.timestampMs = QDateTime::currentMSecsSinceEpoch();
+  entry.rank = rank;
+  entry.displayCode = displayCode;
+  entry.targetRange = targetRange;
+  entry.elapsedMs = elapsedMs;
+  entry.formattedLine = QStringLiteral("[%1] %2 | dt=%3 | rank=%4")
+                            .arg(displayCode, targetRange, durText)
+                            .arg(rank);
+
+  if (st.hitLog.size() >= kMaxHitLogPerTimepoint && !st.hitLog.isEmpty()) {
+    st.hitLog.removeFirst();
+  }
+  st.hitLog.append(entry);
+
+  uint64_t hitNum = slot.sampleCount;
+  if (optSpec && reg) {
+    hitNum = reg->incrementHitCount(eventPointId);
+  }
+
+  HitHistoryStore* store = m_historyStore ? m_historyStore : &HitHistoryStore::instance();
+  if (store) {
+    HitHistoryRecord rec;
+    rec.eventPointId = eventPointId;
+    rec.displayCode = displayCode;
+    rec.type = EventPointType::Timepoint;
+    rec.target = targetRange;
+    rec.rank = rank;
+    rec.hitNumber = hitNum;
+    rec.timestampMs = entry.timestampMs;
+    rec.suspended = false;
+    rec.formattedLog = entry.formattedLine;
+    (void)store->append(std::move(rec));
+  }
+
+  emit intervalRecorded(eventPointId, entry);
   emit statsUpdated(eventPointId);
   return elapsedMs;
+}
+
+QVector<TimepointHitEntry> TimepointTracker::hitLog(uint64_t eventPointId) const {
+  const auto it = m_states.find(eventPointId);
+  if (it == m_states.end()) return {};
+  return it->second.hitLog;
+}
+
+QString TimepointTracker::formatElapsedDuration(double elapsedMs) {
+  const double ms = std::max(0.0, elapsedMs);
+  if (ms < 0.001) {
+    return QStringLiteral("%1 ns").arg(ms * 1e6, 0, 'f', 0);
+  }
+  if (ms < 1.0) {
+    return QStringLiteral("%1 \u00B5s").arg(ms * 1e3, 0, 'f', 1);
+  }
+  return QStringLiteral("%1 ms").arg(ms, 0, 'f', 2);
 }
 
 TimepointSummary TimepointTracker::summary(uint64_t eventPointId,

@@ -511,7 +511,7 @@ ui_src_files = [
   'src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp',
   'src/ui/widgets/mpi/MpiMessageQueueWidget.cpp',
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp',

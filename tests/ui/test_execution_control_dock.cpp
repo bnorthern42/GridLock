@@ -6,6 +6,7 @@
 
 #include "core/execution_control/ActionPipeline.hpp"
 #include "core/execution_control/EventPointRegistry.hpp"
+#include "core/execution_control/TimepointTracker.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
@@ -18,13 +19,18 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPainter>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+
+#include <chrono>
+#include <memory>
 
 namespace {
 
@@ -244,6 +250,110 @@ class TestExecutionControlDock : public QObject {
     QVERIFY(pills.contains(QStringLiteral("Log")));
     QVERIFY(pills.contains(QStringLiteral("Checkpoint")));
     QVERIFY(pills.contains(QStringLiteral("Suspend")));
+  }
+
+  void testTimepointGutterContextMenusAndOutputMirroring() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    EventPointRegistry::instance().clear();
+    HitHistoryStore::instance().clear();
+    TimepointTracker::instance().resetAll();
+
+    const QString srcPath = wsDir.filePath(QStringLiteral("inspection_demo.cpp"));
+    {
+      QFile f(srcPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      QByteArray body;
+      for (int i = 1; i <= 26; ++i) {
+        body += "int line_" + QByteArray::number(i) + " = " + QByteArray::number(i) + ";\n";
+      }
+      f.write(body);
+    }
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1440, 900);
+    mw.show();
+    QTest::qWait(20);
+
+    QVERIFY(mw.editorTabManager()->openFile(srcPath));
+    auto* sv = mw.editorTabManager()->currentSourceCodeView();
+    QVERIFY(sv != nullptr);
+
+    // 1. Ctrl+Right-Click menu arms T0 on line 15, then enables and triggers T1 on line 22.
+    {
+      std::unique_ptr<QMenu> menu15(sv->createTimepointLogpointContextMenuAtLine(15));
+      QVERIFY(menu15 != nullptr);
+      QAction* setStartAct = nullptr;
+      QAction* setEndAct = nullptr;
+      QAction* logAct = nullptr;
+      QAction* openLogAct = nullptr;
+      QAction* clearAct = nullptr;
+      for (QAction* a : menu15->actions()) {
+        if (!a || a->isSeparator()) continue;
+        if (a->text().contains(QStringLiteral("Set Timepoint Start"))) setStartAct = a;
+        if (a->text().contains(QStringLiteral("Set Timepoint End"))) setEndAct = a;
+        if (a->text().contains(QStringLiteral("Logpoint Message"))) logAct = a;
+        if (a->text().contains(QStringLiteral("Open Timing Metrics"))) openLogAct = a;
+        if (a->text().contains(QStringLiteral("Clear Timepoint"))) clearAct = a;
+      }
+      QVERIFY(setStartAct && setEndAct && logAct && openLogAct && clearAct);
+      QVERIFY(!setEndAct->isEnabled());
+      QVERIFY(!clearAct->isEnabled());
+      setStartAct->trigger();
+    }
+    QVERIFY(sv->isPendingTimepointStartLine(15));
+
+    {
+      std::unique_ptr<QMenu> menu22(sv->createTimepointLogpointContextMenuAtLine(22));
+      QAction* setEndAct = nullptr;
+      for (QAction* a : menu22->actions()) {
+        if (a && a->text().contains(QStringLiteral("Set Timepoint End"))) setEndAct = a;
+      }
+      QVERIFY(setEndAct != nullptr && setEndAct->isEnabled());
+      setEndAct->trigger();
+    }
+    QCOMPARE(sv->pendingTimepointStartLine(), -1);
+    QVERIFY(sv->hasTimepointAtLine(15));
+    QVERIFY(sv->hasTimepointAtLine(22));
+    const uint64_t tpId = sv->timepointIdAtLine(15);
+    QVERIFY(tpId != 0);
+    QCOMPARE(sv->timepointIdAtLine(22), tpId);
+
+    // 2. Normal right-click on an emerald timepoint bubble and dismissing preserves T0 -> T1 intact.
+    {
+      std::unique_ptr<QMenu> nonDestructive(sv->createGutterTimepointOrLogpointMenuAtLine(15));
+      QVERIFY(nonDestructive != nullptr && !nonDestructive->isEmpty());
+      // Dismiss without triggering any action.
+    }
+    QVERIFY(sv->hasTimepointAtLine(15));
+    QVERIFY(sv->hasTimepointAtLine(22));
+    QVERIFY(EventPointRegistry::instance().eventPoint(tpId).has_value());
+
+    // 3. ExecutionControlDock displays full "inspection_demo.cpp:15 -> :22" interval.
+    auto* dock = mw.executionControlDock();
+    QVERIFY(dock != nullptr);
+    dock->selectCategory(SidebarCategory::Timepoints);
+    QVERIFY(dock->focusEventPoint(tpId));
+    QCOMPARE(dock->eventPointsTable()->item(0, 1)->text(),
+             QStringLiteral("inspection_demo.cpp:15 -> :22"));
+    QCOMPARE(dock->detailTargetText(), QStringLiteral("inspection_demo.cpp:15 -> :22"));
+
+    // 4. Recording a T0 -> T1 interval hit populates Timing Metrics, Hit History, and Program Output.
+    const auto t0 = TimepointTracker::Clock::now();
+    TimepointTracker::instance().recordStartHit(tpId, 0, t0);
+    const auto elapsed =
+        TimepointTracker::instance().recordEndHit(tpId, 0, t0 + std::chrono::microseconds(450));
+    QVERIFY(elapsed.has_value());
+    QApplication::processEvents();
+
+    QCOMPARE(dock->timingHitLogTable()->rowCount(), 1);
+    QVERIFY(!HitHistoryStore::instance().recordsForEventPoint(tpId).isEmpty());
+    auto* outputView = mw.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView"));
+    QVERIFY(outputView != nullptr);
+    QVERIFY2(outputView->toPlainText().contains(QStringLiteral("inspection_demo.cpp:15 -> :22")),
+             qPrintable(outputView->toPlainText()));
   }
 };
 

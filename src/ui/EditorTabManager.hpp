@@ -302,6 +302,9 @@ signals:
     /// Emitted when a gutter popup or menu requests opening Execution Control Center for `(file, line)`.
     void openExecutionControlRequested(const QString& file, int line);
 
+    /// Emitted when a gutter menu requests opening Timing Metrics or Hit History for `eventPointId`.
+    void openTimepointHitLogRequested(uint64_t eventPointId);
+
     /// Emitted when a gutter Ctrl+Click updates timepoint pairing state (status bar hint).
     void timepointStatusMessage(const QString& message);
 

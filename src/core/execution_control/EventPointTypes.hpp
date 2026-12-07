@@ -277,6 +277,7 @@ struct EventPointSpec {
     return false;
   }
   [[nodiscard]] QString effectiveTargetLabel() const;
+  [[nodiscard]] QString effectiveTargetTooltip() const;
 };
 
 /** @brief Immutable audit/telemetry entry recorded whenever an event point fires. */

@@ -13,11 +13,14 @@
 #include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
 #include "ui/docks/ExecutionControlDock.hpp"
 
+#include <QAction>
 #include <QApplication>
+#include <QMenu>
 #include <QtTest/QtTest>
 
 #include <chrono>
 #include <cmath>
+#include <memory>
 
 namespace {
 
@@ -47,7 +50,8 @@ class TimepointsTests : public QObject {
     const auto stored = reg.eventPoint(tpId);
     QVERIFY(stored.has_value());
     QVERIFY(stored->displayCode.startsWith(QStringLiteral("TM-")));
-    QCOMPARE(stored->effectiveTargetLabel(), QStringLiteral("solver.cpp:112 -> solver.cpp:189"));
+    QCOMPARE(stored->effectiveTargetLabel(), QStringLiteral("solver.cpp:112 -> :189"));
+    QCOMPARE(stored->effectiveTargetTooltip(), QStringLiteral("solver.cpp:112 -> solver.cpp:189"));
     QVERIFY(!stored->hasSuspendAction());
 
     // Verify JSON & TOML serialization round-trip.
@@ -125,7 +129,7 @@ class TimepointsTests : public QObject {
     QCoreApplication::processEvents();
 
     QVERIFY(dlg.previewHeadlineText().contains(QStringLiteral("Timepoint")));
-    QVERIFY(dlg.previewHeadlineText().contains(QStringLiteral("solver.cpp:112 -> solver.cpp:189")));
+    QVERIFY(dlg.previewHeadlineText().contains(QStringLiteral("solver.cpp:112 -> :189")));
 
     dlg.accept();
     QVERIFY(dlg.createdEventPointId() != 0);
@@ -140,8 +144,49 @@ class TimepointsTests : public QObject {
     QVERIFY(!created->hasSuspendAction());
   }
 
+  void testTimepointIntervalFormattingCrossFileAndPending() {
+    EventPointRegistry reg;
+
+    EventPointSpec sameFile;
+    sameFile.type = EventPointType::Timepoint;
+    sameFile.file = QStringLiteral("/tmp/project/inspection_demo.cpp");
+    sameFile.line = 15;
+    sameFile.endFile = QStringLiteral("/tmp/project/inspection_demo.cpp");
+    sameFile.endLine = 22;
+    // Even if target was pre-populated with only T0, effectiveTargetLabel must render T0 -> T1.
+    sameFile.target = QStringLiteral("inspection_demo.cpp:15");
+    const uint64_t idSame = reg.addEventPoint(sameFile);
+    const auto gotSame = reg.eventPoint(idSame);
+    QVERIFY(gotSame.has_value());
+    QCOMPARE(gotSame->effectiveTargetLabel(), QStringLiteral("inspection_demo.cpp:15 -> :22"));
+    QCOMPARE(gotSame->effectiveTargetTooltip(),
+             QStringLiteral("/tmp/project/inspection_demo.cpp:15 -> /tmp/project/inspection_demo.cpp:22"));
+
+    EventPointSpec crossFile;
+    crossFile.type = EventPointType::Timepoint;
+    crossFile.file = QStringLiteral("/tmp/project/kernel_a.cpp");
+    crossFile.line = 10;
+    crossFile.endFile = QStringLiteral("/tmp/project/kernel_b.cpp");
+    crossFile.endLine = 44;
+    const uint64_t idCross = reg.addEventPoint(crossFile);
+    const auto gotCross = reg.eventPoint(idCross);
+    QVERIFY(gotCross.has_value());
+    QCOMPARE(gotCross->effectiveTargetLabel(), QStringLiteral("kernel_a.cpp:10 -> kernel_b.cpp:44"));
+
+    EventPointSpec pendingEnd;
+    pendingEnd.type = EventPointType::Timepoint;
+    pendingEnd.file = QStringLiteral("/tmp/project/kernel_a.cpp");
+    pendingEnd.line = 7;
+    pendingEnd.endLine = 0;
+    const uint64_t idPending = reg.addEventPoint(pendingEnd);
+    const auto gotPending = reg.eventPoint(idPending);
+    QVERIFY(gotPending.has_value());
+    QCOMPARE(gotPending->effectiveTargetLabel(), QStringLiteral("kernel_a.cpp:7 -> (pending T1)"));
+  }
+
   void testExecutionControlDockTimepointsCategoryAndMetricsTable() {
     EventPointRegistry reg;
+    HitHistoryStore hist;
     EventPointSpec spec;
     spec.type = EventPointType::Timepoint;
     spec.file = QStringLiteral("solver.cpp");
@@ -152,13 +197,15 @@ class TimepointsTests : public QObject {
     const uint64_t tpId = reg.addEventPoint(spec);
 
     TimepointTracker tracker;
+    tracker.setRegistry(&reg);
+    tracker.setHitHistoryStore(&hist);
     const auto t0 = TimepointTracker::Clock::now();
     tracker.recordStartHit(tpId, 0, t0);
     (void)tracker.recordEndHit(tpId, 0, t0 + std::chrono::milliseconds(12));
     tracker.recordStartHit(tpId, 1, t0);
     (void)tracker.recordEndHit(tpId, 1, t0 + std::chrono::milliseconds(20));
 
-    ExecutionControlDock dock(&reg);
+    ExecutionControlDock dock(&reg, &hist);
     dock.setTimepointTracker(&tracker);
     dock.resize(960, 720);
     dock.show();
@@ -169,17 +216,55 @@ class TimepointsTests : public QObject {
     QVERIFY(dock.focusEventPoint(tpId));
     QCoreApplication::processEvents();
 
+    // Target column and detail header display full T0 -> T1 interval.
+    QCOMPARE(dock.eventPointsTable()->item(0, 1)->text(), QStringLiteral("solver.cpp:112 -> :189"));
+    QCOMPARE(dock.detailTargetText(), QStringLiteral("solver.cpp:112 -> :189"));
+    QVERIFY(dock.timepointStartLineSpin() != nullptr && dock.timepointEndLineSpin() != nullptr);
+    QCOMPARE(dock.timepointStartLineSpin()->value(), 112);
+    QCOMPARE(dock.timepointEndLineSpin()->value(), 189);
+
     QVERIFY(dock.timingMetricsTable() != nullptr);
     QCOMPARE(dock.timingMetricsTable()->rowCount(), 2);
     QCOMPARE(dock.timingMetricsTable()->item(0, 0)->text(), QStringLiteral("0"));
     QCOMPARE(dock.timingMetricsTable()->item(1, 0)->text(), QStringLiteral("1"));
     QVERIFY(dock.timingSummaryLabel()->text().contains(QStringLiteral("Skew:")));
 
-    // Clicking Reset Stats clears accumulated metrics.
+    // Live Interval & Hit Log table and output-stream banner populate on T0 -> T1 hits.
+    QVERIFY(dock.timingOutputBannerLabel() != nullptr);
+    QVERIFY(dock.timingOutputBannerLabel()->text().contains(QStringLiteral("Hit History")));
+    QVERIFY(dock.timingHitLogTable() != nullptr);
+    QCOMPARE(dock.timingHitLogTable()->rowCount(), 2);
+    QCOMPARE(dock.timingHitLogTable()->item(0, 2)->text(), QStringLiteral("solver.cpp:112 -> :189"));
+
+    // Clicking "Open Full Hit History" jumps to Hit History filtered to this TM-* display code.
+    QVERIFY(dock.openTimepointHitHistoryButton() != nullptr);
+    dock.openTimepointHitHistoryButton()->click();
+    QCoreApplication::processEvents();
+    QCOMPARE(dock.activeCategory(), ExecutionControlDock::SidebarCategory::HitHistory);
+    QVERIFY(dock.hitHistoryFilterEdit()->text().startsWith(QStringLiteral("TM-")));
+    QCOMPARE(dock.hitHistoryTable()->rowCount(), 2);
+    QVERIFY(dock.hitHistoryTable()->item(0, 4)->text().contains(QStringLiteral("solver.cpp:112 -> :189")));
+
+    // Event Points table context menu exposes all expected actions.
+    dock.selectCategory(ExecutionControlDock::SidebarCategory::Timepoints);
+    std::unique_ptr<QMenu> ctxMenu(dock.createEventPointContextMenu(tpId));
+    QVERIFY(ctxMenu != nullptr);
+    QStringList actionTexts;
+    for (QAction* a : ctxMenu->actions()) {
+      if (a && !a->isSeparator()) actionTexts.append(a->text());
+    }
+    QVERIFY(actionTexts.contains(QStringLiteral("Edit Target / Interval...")));
+    QVERIFY(actionTexts.contains(QStringLiteral("Open Timing Metrics")));
+    QVERIFY(actionTexts.contains(QStringLiteral("Open Hit History")));
+    QVERIFY(actionTexts.contains(QStringLiteral("Delete Event Point")));
+
+    // Clicking Reset Stats clears accumulated metrics and live hit log.
+    QVERIFY(dock.openTimingMetricsForEventPoint(tpId));
     QVERIFY(dock.resetTimingStatsButton() != nullptr);
     dock.resetTimingStatsButton()->click();
     QCoreApplication::processEvents();
     QCOMPARE(dock.timingMetricsTable()->rowCount(), 0);
+    QCOMPARE(dock.timingHitLogTable()->rowCount(), 0);
   }
 };
 

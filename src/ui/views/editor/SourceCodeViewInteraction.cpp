@@ -262,9 +262,19 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         m_lineNumberArea->update();
         return;
     }
+    if (event->button() == Qt::RightButton && (event->modifiers() & Qt::ControlModifier)) {
+        std::unique_ptr<QMenu> tpMenu(createTimepointLogpointContextMenuAtLine(lineNum, this));
+        tpMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
+        return;
+    }
     if (event->button() == Qt::RightButton && (event->modifiers() & Qt::ShiftModifier)) {
         std::unique_ptr<QMenu> gMenu(createBreakpointContextMenuAtLine(lineNum, this));
         gMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
+        return;
+    }
+    if (event->button() == Qt::RightButton && (hasTimepointAtLine(lineNum) || isLogpointForLine(lineNum))) {
+        std::unique_ptr<QMenu> existingMenu(createGutterTimepointOrLogpointMenuAtLine(lineNum, this));
+        existingMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
         return;
     }
     if (event->button() == Qt::RightButton) {

@@ -56,6 +56,52 @@ TriggerScope TriggerScope::parseSpec(const QString& spec) {
 }
 
 QString EventPointSpec::effectiveTargetLabel() const {
+  if (type == EventPointType::Timepoint) {
+    const QString startPath = file.trimmed();
+    const QString endPath = endFile.trimmed().isEmpty() ? startPath : endFile.trimmed();
+    auto baseFor = [](const QString& p) -> QString {
+      if (p == QStringLiteral("<buffer>")) return p;
+      const QString fn = QFileInfo(p).fileName();
+      return fn.isEmpty() ? p : fn;
+    };
+    if (!startPath.isEmpty() && line > 0 && !endPath.isEmpty() && endLine > 0) {
+      const QString startBase = baseFor(startPath);
+      const QString endBase = baseFor(endPath);
+      const bool sameFile =
+          endFile.trimmed().isEmpty() || startPath == endPath ||
+          (startPath != QStringLiteral("<buffer>") && endPath != QStringLiteral("<buffer>") &&
+           QFileInfo(startPath).absoluteFilePath() == QFileInfo(endPath).absoluteFilePath());
+      if (sameFile) {
+        return QStringLiteral("%1:%2 -> :%3").arg(startBase).arg(line).arg(endLine);
+      }
+      return QStringLiteral("%1:%2 -> %3:%4").arg(startBase).arg(line).arg(endBase).arg(endLine);
+    }
+    QString startLbl;
+    if (!startPath.isEmpty() && line > 0) {
+      startLbl = QStringLiteral("%1:%2").arg(baseFor(startPath)).arg(line);
+    } else if (!symbol.trimmed().isEmpty()) {
+      startLbl = symbol.trimmed();
+    } else {
+      startLbl = target.trimmed();
+    }
+    QString endLbl;
+    if (!endPath.isEmpty() && endLine > 0) {
+      endLbl = QStringLiteral("%1:%2").arg(baseFor(endPath)).arg(endLine);
+    } else if (!endSymbol.trimmed().isEmpty()) {
+      endLbl = endSymbol.trimmed();
+    } else {
+      endLbl = endTarget.trimmed();
+    }
+    if (!startLbl.isEmpty() && !endLbl.isEmpty()) {
+      if (startLbl.contains(QStringLiteral("->"))) return startLbl;
+      return QStringLiteral("%1 -> %2").arg(startLbl, endLbl);
+    }
+    if (!startLbl.isEmpty()) {
+      if (startLbl.contains(QStringLiteral("->"))) return startLbl;
+      return QStringLiteral("%1 -> (pending T1)").arg(startLbl);
+    }
+    return endLbl;
+  }
   if (!target.trimmed().isEmpty()) return target.trimmed();
   switch (type) {
     case EventPointType::SourceBreakpoint:
@@ -72,22 +118,27 @@ QString EventPointSpec::effectiveTargetLabel() const {
       return catchFilter.trimmed().isEmpty() ? QStringLiteral("catchpoint") : catchFilter.trimmed();
     case EventPointType::MpiEvent:
       return mpiSymbolFilter.trimmed().isEmpty() ? QStringLiteral("MPI") : mpiSymbolFilter.trimmed();
-    case EventPointType::Timepoint: {
-      QString startLbl = (!file.trimmed().isEmpty() && line > 0)
-                             ? QStringLiteral("%1:%2").arg(QFileInfo(file).fileName()).arg(line)
-                             : symbol.trimmed();
-      QString endLbl = !endTarget.trimmed().isEmpty()
-                           ? endTarget.trimmed()
-                           : ((!endFile.trimmed().isEmpty() && endLine > 0)
-                                  ? QStringLiteral("%1:%2").arg(QFileInfo(endFile).fileName()).arg(endLine)
-                                  : endSymbol.trimmed());
-      if (!startLbl.isEmpty() && !endLbl.isEmpty()) {
-        return QStringLiteral("%1 -> %2").arg(startLbl, endLbl);
-      }
-      return !startLbl.isEmpty() ? startLbl : endLbl;
-    }
+    case EventPointType::Timepoint:
+      break;
   }
   return {};
+}
+
+QString EventPointSpec::effectiveTargetTooltip() const {
+  if (type == EventPointType::Timepoint) {
+    const QString startPath = file.trimmed();
+    const QString endPath = endFile.trimmed().isEmpty() ? startPath : endFile.trimmed();
+    if (!startPath.isEmpty() && line > 0) {
+      if (!endPath.isEmpty() && endLine > 0) {
+        return QStringLiteral("%1:%2 -> %3:%4").arg(startPath).arg(line).arg(endPath).arg(endLine);
+      }
+      return QStringLiteral("%1:%2 -> (pending T1)").arg(startPath).arg(line);
+    }
+  }
+  if (!file.trimmed().isEmpty() && line > 0) {
+    return QStringLiteral("%1:%2").arg(file.trimmed()).arg(line);
+  }
+  return effectiveTargetLabel();
 }
 
 QString eventPointTypeToString(EventPointType type) {
@@ -159,7 +210,7 @@ uint64_t EventPointRegistry::addEventPoint(EventPointSpec spec) {
   if (spec.displayCode.trimmed().isEmpty()) {
     spec.displayCode = allocateDisplayCode(spec.type);
   }
-  if (spec.target.trimmed().isEmpty()) {
+  if (spec.type == EventPointType::Timepoint || spec.target.trimmed().isEmpty()) {
     spec.target = spec.effectiveTargetLabel();
   }
   const uint64_t assigned = spec.id;
@@ -177,7 +228,7 @@ bool EventPointRegistry::updateEventPoint(const EventPointSpec& spec) {
       if (item.displayCode.trimmed().isEmpty()) {
         item.displayCode = allocateDisplayCode(item.type);
       }
-      if (item.target.trimmed().isEmpty()) {
+      if (item.type == EventPointType::Timepoint || item.target.trimmed().isEmpty()) {
         item.target = item.effectiveTargetLabel();
       }
       emit eventPointUpdated(spec.id);

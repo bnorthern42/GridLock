@@ -66,6 +66,11 @@ bool executeLuaRuntime(bool isFile,
 
 }  // namespace
 
+HitHistoryStore& HitHistoryStore::instance() {
+  static HitHistoryStore s_inst;
+  return s_inst;
+}
+
 uint64_t HitHistoryStore::append(HitHistoryRecord record) {
   record.sequence = m_nextSequence++;
   if (record.timestampMs <= 0) {

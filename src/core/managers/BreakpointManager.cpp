@@ -5,6 +5,7 @@
 
 #include "BreakpointManager.hpp"
 
+#include "../execution_control/ActionPipeline.hpp"
 #include "../execution_control/EventPointRegistry.hpp"
 #include "../hpc/IBackendCoordinator.hpp"
 
@@ -314,6 +315,26 @@ void BreakpointManager::recordTraceTelemetry(int rank, const QString& target, co
   rec.message = message;
   if (m_traceTelemetry.size() >= 4096) m_traceTelemetry.removeFirst();
   m_traceTelemetry.append(rec);
+
+  execution::HitHistoryRecord histRec;
+  histRec.type = execution::EventPointType::Tracepoint;
+  histRec.displayCode = QStringLiteral("TP");
+  histRec.target = target;
+  histRec.rank = rank;
+  histRec.timestampMs = rec.timestampMs;
+  histRec.suspended = false;
+  histRec.formattedLog = message;
+  auto& reg = execution::EventPointRegistry::instance();
+  for (const auto& ep : reg.allEventPoints()) {
+    if (ep.type == execution::EventPointType::Tracepoint && ep.effectiveTargetLabel() == target) {
+      histRec.eventPointId = ep.id;
+      histRec.displayCode = ep.displayCode;
+      histRec.hitNumber = reg.incrementHitCount(ep.id);
+      break;
+    }
+  }
+  (void)execution::HitHistoryStore::instance().append(std::move(histRec));
+
   emit traceTelemetryRecorded(rec);
 }
 

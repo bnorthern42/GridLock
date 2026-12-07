@@ -22,6 +22,18 @@
 
 namespace gridlock::core::execution {
 
+class HitHistoryStore;
+
+/** @brief Individual chronological interval hit entry recorded on `T0 -> T1` completion. */
+struct TimepointHitEntry {
+  qint64 timestampMs = 0;
+  int rank = 0;
+  QString displayCode;
+  QString targetRange;
+  double elapsedMs = 0.0;
+  QString formattedLine;
+};
+
 /** @brief Per-rank rolling latency statistics for one `EventPointType::Timepoint`. */
 struct RankTimingStats {
   int rank = 0;
@@ -69,6 +81,14 @@ class TimepointTracker : public QObject {
 
   [[nodiscard]] static TimepointTracker& instance();
 
+  /** @brief Optionally binds a registry for formatting hit logs (defaults to singleton). */
+  void setRegistry(EventPointRegistry* registry) noexcept { m_registry = registry; }
+  [[nodiscard]] EventPointRegistry* registry() const noexcept { return m_registry; }
+
+  /** @brief Optionally binds a `HitHistoryStore` for recording interval hits (defaults to singleton). */
+  void setHitHistoryStore(HitHistoryStore* store) noexcept { m_historyStore = store; }
+  [[nodiscard]] HitHistoryStore* hitHistoryStore() const noexcept { return m_historyStore; }
+
   /** @brief Records a `Start` probe hit for `rank`. Warns if `rank` already had an open start. */
   void recordStartHit(uint64_t eventPointId, int rank, TimePoint ts = Clock::now());
 
@@ -81,6 +101,12 @@ class TimepointTracker : public QObject {
   /** @brief Computes aggregated min/avg/max/skew and per-rank rows for `eventPointId`. */
   [[nodiscard]] TimepointSummary summary(uint64_t eventPointId,
                                          const EventPointRegistry* registry = nullptr) const;
+
+  /** @brief Returns chronological `T0 -> T1` interval hit log entries for `eventPointId`. */
+  [[nodiscard]] QVector<TimepointHitEntry> hitLog(uint64_t eventPointId) const;
+
+  /** @brief Formats elapsed duration in `ns`, `µs`, or `ms`. */
+  [[nodiscard]] static QString formatElapsedDuration(double elapsedMs);
 
   /** @brief Clears accumulated timing samples and warnings for `eventPointId`. */
   void resetStats(uint64_t eventPointId);
@@ -101,6 +127,8 @@ class TimepointTracker : public QObject {
 
  signals:
   void statsUpdated(uint64_t eventPointId);
+  void intervalRecorded(uint64_t eventPointId,
+                        const gridlock::core::execution::TimepointHitEntry& entry);
 
  private:
   struct RankSlot {
@@ -117,8 +145,11 @@ class TimepointTracker : public QObject {
   struct TimepointState {
     QMap<int, RankSlot> ranks;
     QStringList warnings;
+    QVector<TimepointHitEntry> hitLog;
   };
 
+  EventPointRegistry* m_registry = nullptr;
+  HitHistoryStore* m_historyStore = nullptr;
   std::unordered_map<uint64_t, TimepointState> m_states;
 };
 

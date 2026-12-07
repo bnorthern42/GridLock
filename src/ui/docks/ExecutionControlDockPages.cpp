@@ -13,6 +13,7 @@
 
 #include <QAbstractItemView>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QScrollArea>
@@ -111,6 +112,30 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   auto* genLayout = new QVBoxLayout(generalTab);
   genLayout->setContentsMargins(6, 8, 6, 6);
   genLayout->setSpacing(6);
+
+  m_timepointIntervalRow = new QWidget(generalTab);
+  m_timepointIntervalRow->setObjectName(QStringLiteral("detailTimepointIntervalRow"));
+  auto* tpIntLayout = new QHBoxLayout(m_timepointIntervalRow);
+  tpIntLayout->setContentsMargins(0, 0, 0, 0);
+  tpIntLayout->setSpacing(8);
+  tpIntLayout->addWidget(new QLabel(tr("Start (T0) line:"), m_timepointIntervalRow));
+  m_timepointStartLineSpin = new QSpinBox(m_timepointIntervalRow);
+  m_timepointStartLineSpin->setObjectName(QStringLiteral("detailTimepointStartLineSpin"));
+  m_timepointStartLineSpin->setRange(1, 1000000);
+  connect(m_timepointStartLineSpin, &QSpinBox::valueChanged, this,
+          [this](int) { commitDetailEditsToRegistry(); });
+  tpIntLayout->addWidget(m_timepointStartLineSpin);
+  tpIntLayout->addWidget(new QLabel(tr("End (T1) line:"), m_timepointIntervalRow));
+  m_timepointEndLineSpin = new QSpinBox(m_timepointIntervalRow);
+  m_timepointEndLineSpin->setObjectName(QStringLiteral("detailTimepointEndLineSpin"));
+  m_timepointEndLineSpin->setRange(0, 1000000);
+  m_timepointEndLineSpin->setSpecialValueText(tr("Pending"));
+  connect(m_timepointEndLineSpin, &QSpinBox::valueChanged, this,
+          [this](int) { commitDetailEditsToRegistry(); });
+  tpIntLayout->addWidget(m_timepointEndLineSpin);
+  tpIntLayout->addStretch(1);
+  m_timepointIntervalRow->setVisible(false);
+  genLayout->addWidget(m_timepointIntervalRow);
 
   genLayout->addWidget(new QLabel(tr("Condition"), generalTab));
   m_generalConditionEdit = new QLineEdit(generalTab);
@@ -238,68 +263,11 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   depLayout->addStretch(1);
   m_detailTabs->addTab(depTab, tr("Dependencies"));
 
-  // --- Tab 5: Timing Metrics (per-rank latency & skew breakdown for Timepoints) ---
-  m_timingMetricsTab = new QWidget(m_detailTabs);
-  auto* tmLayout = new QVBoxLayout(m_timingMetricsTab);
-  tmLayout->setContentsMargins(6, 8, 6, 6);
-  tmLayout->setSpacing(6);
-  auto* tmHdr = new QHBoxLayout();
-  m_timingSummaryLabel = new QLabel(tr("No timing samples recorded yet."), m_timingMetricsTab);
-  m_resetTimingStatsBtn = new QPushButton(tr("Reset Stats"), m_timingMetricsTab);
-  m_resetTimingStatsBtn->setObjectName(QStringLiteral("resetTimingStatsBtn"));
-  connect(m_resetTimingStatsBtn, &QPushButton::clicked, this, [this]() {
-    if (m_timepointTracker && m_selectedEventPointId != 0) {
-      m_timepointTracker->resetStats(m_selectedEventPointId);
-    }
-  });
-  tmHdr->addWidget(m_timingSummaryLabel, 1);
-  tmHdr->addWidget(m_resetTimingStatsBtn);
-  tmLayout->addLayout(tmHdr);
-
-  m_timingMetricsTable = new QTableWidget(0, 6, m_timingMetricsTab);
-  m_timingMetricsTable->setObjectName(QStringLiteral("timepointMetricsTable"));
-  m_timingMetricsTable->setHorizontalHeaderLabels(
-      {tr("Rank"), tr("Last (ms)"), tr("Min (ms)"), tr("Avg (ms)"), tr("Max (ms)"), tr("Samples")});
-  m_timingMetricsTable->verticalHeader()->setVisible(false);
-  m_timingMetricsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  m_timingMetricsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-  m_timingMetricsTable->horizontalHeader()->setStretchLastSection(true);
-  tmLayout->addWidget(m_timingMetricsTable, 1);
-  m_detailTabs->addTab(m_timingMetricsTab, tr("Timing Metrics"));
+  // --- Tab 5: Timing Metrics (per-rank latency, skew & live interval log for Timepoints) ---
+  buildTimingMetricsTab();
 
   cardLayout->addWidget(m_detailTabs);
   parentLayout->addWidget(m_detailCard);
-}
-
-void ExecutionControlDock::refreshTimingMetricsTab(uint64_t eventPointId) {
-  if (!m_timingMetricsTable || !m_timingSummaryLabel) return;
-  if (!m_timepointTracker || eventPointId == 0) {
-    m_timingSummaryLabel->setText(tr("No timing samples recorded yet."));
-    m_timingMetricsTable->setRowCount(0);
-    return;
-  }
-  const auto sum = m_timepointTracker->summary(eventPointId, m_registry);
-  if (sum.totalSamples == 0) {
-    m_timingSummaryLabel->setText(tr("No timing samples recorded yet."));
-  } else {
-    m_timingSummaryLabel->setText(
-        tr("Samples: %1 · Avg: %2 ms · Min: %3 ms · Max: %4 ms · Skew: %5%")
-            .arg(sum.totalSamples)
-            .arg(sum.avgMs, 0, 'f', 2)
-            .arg(sum.minMs, 0, 'f', 2)
-            .arg(sum.maxMs, 0, 'f', 2)
-            .arg(sum.skewPct, 0, 'f', 1));
-  }
-  m_timingMetricsTable->setRowCount(sum.perRank.size());
-  for (int row = 0; row < sum.perRank.size(); ++row) {
-    const auto& r = sum.perRank[row];
-    m_timingMetricsTable->setItem(row, 0, new QTableWidgetItem(QString::number(r.rank)));
-    m_timingMetricsTable->setItem(row, 1, new QTableWidgetItem(QString::number(r.lastMs, 'f', 2)));
-    m_timingMetricsTable->setItem(row, 2, new QTableWidgetItem(QString::number(r.minMs, 'f', 2)));
-    m_timingMetricsTable->setItem(row, 3, new QTableWidgetItem(QString::number(r.avgMs, 'f', 2)));
-    m_timingMetricsTable->setItem(row, 4, new QTableWidgetItem(QString::number(r.maxMs, 'f', 2)));
-    m_timingMetricsTable->setItem(row, 5, new QTableWidgetItem(QString::number(r.sampleCount)));
-  }
 }
 
 void ExecutionControlDock::rebuildActionPills(const QVector<EventAction>& actions) {
@@ -329,8 +297,12 @@ void ExecutionControlDock::rebuildActionPills(const QVector<EventAction>& action
 void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
   m_updatingDetailUi = true;
   if (!spec) {
-    if (m_detailTargetLabel) m_detailTargetLabel->setText(tr("No event point selected"));
+    if (m_detailTargetLabel) {
+      m_detailTargetLabel->setText(tr("No event point selected"));
+      m_detailTargetLabel->setToolTip(QString());
+    }
     if (m_detailCodeLabel) m_detailCodeLabel->setText(QStringLiteral("—"));
+    if (m_timepointIntervalRow) m_timepointIntervalRow->setVisible(false);
     if (m_generalConditionEdit) m_generalConditionEdit->clear();
     if (m_conditionsTabEdit) m_conditionsTabEdit->clear();
     rebuildActionPills({});
@@ -340,9 +312,20 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
   }
 
   if (m_detailCard) m_detailCard->setEnabled(true);
-  if (m_detailTargetLabel) m_detailTargetLabel->setText(spec->effectiveTargetLabel());
+  if (m_detailTargetLabel) {
+    m_detailTargetLabel->setText(spec->effectiveTargetLabel());
+    m_detailTargetLabel->setToolTip(spec->effectiveTargetTooltip());
+  }
   if (m_detailCodeLabel) m_detailCodeLabel->setText(spec->displayCode);
   if (m_detailEnabledCheck) m_detailEnabledCheck->setChecked(spec->enabled);
+  if (m_timepointIntervalRow) {
+    const bool isTp = (spec->type == EventPointType::Timepoint);
+    m_timepointIntervalRow->setVisible(isTp);
+    if (isTp) {
+      if (m_timepointStartLineSpin) m_timepointStartLineSpin->setValue(std::max(1, spec->line));
+      if (m_timepointEndLineSpin) m_timepointEndLineSpin->setValue(std::max(0, spec->endLine));
+    }
+  }
   if (m_generalConditionEdit) m_generalConditionEdit->setText(spec->condition);
   if (m_conditionsTabEdit) m_conditionsTabEdit->setText(spec->condition);
   if (m_groupNameEdit) m_groupNameEdit->setText(spec->groupName);
@@ -430,6 +413,22 @@ void ExecutionControlDock::commitDetailEditsToRegistry() {
 
   EventPointSpec updated = *current;
   if (m_detailEnabledCheck) updated.enabled = m_detailEnabledCheck->isChecked();
+  if (updated.type == EventPointType::Timepoint) {
+    if (m_timepointStartLineSpin) updated.line = m_timepointStartLineSpin->value();
+    if (m_timepointEndLineSpin) {
+      updated.endLine = m_timepointEndLineSpin->value();
+      const QString effEnd = updated.endFile.trimmed().isEmpty() ? updated.file : updated.endFile;
+      if (updated.endLine > 0 && !effEnd.trimmed().isEmpty()) {
+        const QString base = (effEnd == QStringLiteral("<buffer>"))
+                                 ? effEnd
+                                 : QFileInfo(effEnd).fileName();
+        updated.endTarget = QStringLiteral("%1:%2").arg(base).arg(updated.endLine);
+      } else if (updated.endLine <= 0) {
+        updated.endTarget.clear();
+      }
+    }
+    updated.target.clear();
+  }
   if (m_generalConditionEdit) updated.condition = m_generalConditionEdit->text().trimmed();
   if (m_groupNameEdit) updated.groupName = m_groupNameEdit->text().trimmed();
 
@@ -621,11 +620,25 @@ void ExecutionControlDock::buildSecondaryPages() {
 
   // 5. Hit History
   if (auto* v = makePage(SidebarCategory::HitHistory,
-                         tr("Chronological log of triggered event points, executed actions, and warnings."))) {
-    m_hitHistoryTable = new QTableWidget(0, 4, v->parentWidget());
-    m_hitHistoryTable->setHorizontalHeaderLabels({tr("Code"), tr("Target"), tr("Rank"), tr("Hit #")});
+                         tr("Chronological log of triggered event points, T0 -> T1 timing intervals, logpoint messages, and warnings."))) {
+    m_hitHistoryFilterEdit = new QLineEdit(v->parentWidget());
+    m_hitHistoryFilterEdit->setObjectName(QStringLiteral("hitHistoryFilterEdit"));
+    m_hitHistoryFilterEdit->setPlaceholderText(
+        tr("Filter by code (e.g. TM-001), target, rank, or output..."));
+    m_hitHistoryFilterEdit->setClearButtonEnabled(true);
+    connect(m_hitHistoryFilterEdit, &QLineEdit::textChanged, this,
+            [this](const QString&) { refreshHitHistoryTable(); });
+    v->addWidget(m_hitHistoryFilterEdit);
+
+    m_hitHistoryTable = new QTableWidget(0, 5, v->parentWidget());
+    m_hitHistoryTable->setObjectName(QStringLiteral("execHitHistoryTable"));
+    m_hitHistoryTable->setHorizontalHeaderLabels(
+        {tr("Code"), tr("Target"), tr("Rank"), tr("Hit #"), tr("Details / Output")});
     m_hitHistoryTable->verticalHeader()->setVisible(false);
-    m_hitHistoryTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_hitHistoryTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_hitHistoryTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_hitHistoryTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_hitHistoryTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
     v->addWidget(m_hitHistoryTable, 1);
   }
 
@@ -702,16 +715,8 @@ void ExecutionControlDock::refreshSecondaryPages() {
                          : tr("Active groups: %1").arg(sorted.join(QStringLiteral(", "))));
   }
   if (!m_historyStore) return;
+  refreshHitHistoryTable();
   const auto recs = m_historyStore->records();
-  if (m_hitHistoryTable) {
-    m_hitHistoryTable->setRowCount(recs.size());
-    for (int i = 0; i < recs.size(); ++i) {
-      m_hitHistoryTable->setItem(i, 0, new QTableWidgetItem(recs[i].displayCode));
-      m_hitHistoryTable->setItem(i, 1, new QTableWidgetItem(recs[i].target));
-      m_hitHistoryTable->setItem(i, 2, new QTableWidgetItem(QString::number(recs[i].rank)));
-      m_hitHistoryTable->setItem(i, 3, new QTableWidgetItem(QString::number(recs[i].hitNumber)));
-    }
-  }
   if (m_snapshotsTable) {
     m_snapshotsTable->setRowCount(recs.size());
     for (int i = 0; i < recs.size(); ++i) {

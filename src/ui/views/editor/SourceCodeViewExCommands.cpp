@@ -9,6 +9,7 @@
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../widgets/editor/VimExCommandBar.hpp"
 #include "../../widgets/explorer/InlineFindBar.hpp"
 
@@ -299,12 +300,28 @@ bool timepointFileMatches(const QString& specFile, const QString& viewFile) {
 }
 }  // namespace
 
+uint64_t SourceCodeView::timepointIdAtLine(int lineOneBased) const {
+  if (lineOneBased <= 0) return 0;
+  const auto& reg = core::execution::EventPointRegistry::instance();
+  for (const auto& ep : reg.allEventPoints()) {
+    if (ep.type != core::execution::EventPointType::Timepoint) continue;
+    if (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
+      return ep.id;
+    }
+    const QString endF = ep.endFile.trimmed().isEmpty() ? ep.file : ep.endFile;
+    if (ep.endLine == lineOneBased && timepointFileMatches(endF, m_currentFilePath)) {
+      return ep.id;
+    }
+  }
+  return 0;
+}
+
 QString SourceCodeView::timepointRoleBadgeForLine(int lineOneBased) const {
   if (lineOneBased <= 0) return QString();
   if (m_pendingTimepointStartLine == lineOneBased) return QStringLiteral("T0");
   const auto& reg = core::execution::EventPointRegistry::instance();
   for (const auto& ep : reg.allEventPoints()) {
-    if (ep.type != core::execution::EventPointType::Timepoint || !ep.enabled) continue;
+    if (ep.type != core::execution::EventPointType::Timepoint) continue;
     if (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
       return QStringLiteral("T0");
     }
@@ -320,56 +337,30 @@ bool SourceCodeView::hasTimepointAtLine(int lineOneBased) const {
   return !timepointRoleBadgeForLine(lineOneBased).isEmpty();
 }
 
-void SourceCodeView::handleTimepointGutterCtrlClick(int lineOneBased) {
+void SourceCodeView::setTimepointStartAtLine(int lineOneBased) {
   if (lineOneBased <= 0) return;
+  const QString effFile =
+      m_currentFilePath.trimmed().isEmpty() ? QStringLiteral("<buffer>") : m_currentFilePath.trimmed();
+  const QString shortFile =
+      (effFile == QStringLiteral("<buffer>")) ? effFile : QFileInfo(effFile).fileName();
+  m_pendingTimepointStartLine = lineOneBased;
+  if (m_lineNumberArea) m_lineNumberArea->update();
+  emit timepointStatusMessage(
+      QStringLiteral("Timepoint T0 set at %1:%2 \u2014 Ctrl+Click or Ctrl+Right-Click another line to set T1")
+          .arg(shortFile)
+          .arg(lineOneBased));
+}
+
+bool SourceCodeView::setTimepointEndAtLine(int lineOneBased) {
+  if (lineOneBased <= 0 || m_pendingTimepointStartLine <= 0 ||
+      m_pendingTimepointStartLine == lineOneBased) {
+    return false;
+  }
   auto& reg = core::execution::EventPointRegistry::instance();
   const QString effFile =
       m_currentFilePath.trimmed().isEmpty() ? QStringLiteral("<buffer>") : m_currentFilePath.trimmed();
   const QString shortFile =
       (effFile == QStringLiteral("<buffer>")) ? effFile : QFileInfo(effFile).fileName();
-
-  // Clicking/Ctrl+Clicking the currently armed T0 disarms it.
-  if (m_pendingTimepointStartLine == lineOneBased) {
-    m_pendingTimepointStartLine = -1;
-    if (m_lineNumberArea) m_lineNumberArea->update();
-    emit timepointStatusMessage(
-        QStringLiteral("Timepoint T0 cleared at %1:%2").arg(shortFile).arg(lineOneBased));
-    return;
-  }
-
-  // Clicking/Ctrl+Clicking either endpoint of an existing timepoint pair removes that pair cleanly.
-  for (const auto& ep : reg.allEventPoints()) {
-    if (ep.type != core::execution::EventPointType::Timepoint) continue;
-    const QString endF = ep.endFile.trimmed().isEmpty() ? ep.file : ep.endFile;
-    const bool hitStart = (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath));
-    const bool hitEnd = (ep.endLine == lineOneBased && timepointFileMatches(endF, m_currentFilePath));
-    if (hitStart || hitEnd) {
-      const uint64_t removedId = ep.id;
-      const QString removedFile = ep.file;
-      const int startLn = ep.line;
-      const int endLn = ep.endLine;
-      (void)reg.removeEventPoint(removedId);
-      core::execution::TimepointTracker::instance().resetStats(removedId);
-      core::execution::TimepointTracker::clearInlineLenses(m_engine);
-      if (m_lineNumberArea) m_lineNumberArea->update();
-      emit timepointRemoved(removedId, removedFile, startLn, endLn);
-      emit timepointStatusMessage(
-          QStringLiteral("Timepoint pair removed (%1:%2 -> %3)").arg(shortFile).arg(startLn).arg(endLn));
-      return;
-    }
-  }
-
-  // First Ctrl+Click arms T0; second Ctrl+Click on a different line completes T0 -> T1.
-  if (m_pendingTimepointStartLine <= 0) {
-    m_pendingTimepointStartLine = lineOneBased;
-    if (m_lineNumberArea) m_lineNumberArea->update();
-    emit timepointStatusMessage(
-        QStringLiteral("Timepoint T0 set at %1:%2 \u2014 Ctrl+Click another line to set T1")
-            .arg(shortFile)
-            .arg(lineOneBased));
-    return;
-  }
-
   const int startLine = m_pendingTimepointStartLine;
   m_pendingTimepointStartLine = -1;
   core::execution::EventPointSpec spec;
@@ -381,16 +372,176 @@ void SourceCodeView::handleTimepointGutterCtrlClick(int lineOneBased) {
   spec.enabled = true;
   spec.showInlineLens = true;
   spec.groupName = QStringLiteral("Timepoints");
-  spec.target = QStringLiteral("%1:%2").arg(shortFile).arg(startLine);
   spec.endTarget = QStringLiteral("%1:%2").arg(shortFile).arg(lineOneBased);
   const uint64_t id = reg.addEventPoint(spec);
   if (m_lineNumberArea) m_lineNumberArea->update();
   emit timepointPairCreated(id, effFile, startLine, effFile, lineOneBased);
   emit timepointStatusMessage(
-      QStringLiteral("Timepoint pair T0 -> T1 set at %1:%2 -> %3")
+      QStringLiteral("Timepoint pair T0 -> T1 set at %1:%2 -> :%3")
           .arg(shortFile)
           .arg(startLine)
           .arg(lineOneBased));
+  return id != 0;
+}
+
+bool SourceCodeView::clearTimepointOrLogpointAtLine(int lineOneBased) {
+  if (lineOneBased <= 0) return false;
+  bool changed = false;
+  const QString effFile =
+      m_currentFilePath.trimmed().isEmpty() ? QStringLiteral("<buffer>") : m_currentFilePath.trimmed();
+  const QString shortFile =
+      (effFile == QStringLiteral("<buffer>")) ? effFile : QFileInfo(effFile).fileName();
+
+  if (m_pendingTimepointStartLine == lineOneBased) {
+    m_pendingTimepointStartLine = -1;
+    changed = true;
+    emit timepointStatusMessage(
+        QStringLiteral("Timepoint T0 cleared at %1:%2").arg(shortFile).arg(lineOneBased));
+  }
+  if (const uint64_t tpId = timepointIdAtLine(lineOneBased); tpId != 0) {
+    auto& reg = core::execution::EventPointRegistry::instance();
+    if (const auto ep = reg.eventPoint(tpId)) {
+      const QString removedFile = ep->file;
+      const int startLn = ep->line;
+      const int endLn = ep->endLine;
+      (void)reg.removeEventPoint(tpId);
+      core::execution::TimepointTracker::instance().resetStats(tpId);
+      core::execution::TimepointTracker::clearInlineLenses(m_engine);
+      changed = true;
+      emit timepointRemoved(tpId, removedFile, startLn, endLn);
+      emit timepointStatusMessage(
+          QStringLiteral("Timepoint pair removed (%1:%2 -> :%3)")
+              .arg(shortFile)
+              .arg(startLn)
+              .arg(endLn));
+    }
+  }
+  if (isLogpointForLine(lineOneBased)) {
+    toggleBreakpoint(lineOneBased);
+    changed = true;
+  }
+  if (changed && m_lineNumberArea) m_lineNumberArea->update();
+  return changed;
+}
+
+bool SourceCodeView::toggleTimepointOrLogpointEnabledAtLine(int lineOneBased) {
+  if (lineOneBased <= 0) return false;
+  if (const uint64_t tpId = timepointIdAtLine(lineOneBased); tpId != 0) {
+    auto& reg = core::execution::EventPointRegistry::instance();
+    if (const auto ep = reg.eventPoint(tpId)) {
+      const bool ok = reg.setEventPointEnabled(tpId, !ep->enabled);
+      if (m_lineNumberArea) m_lineNumberArea->update();
+      return ok;
+    }
+  }
+  if (hasBreakpoint(lineOneBased)) {
+    setBreakpointEnabled(lineOneBased, !isBreakpointEnabledForLine(lineOneBased));
+    return true;
+  }
+  return false;
+}
+
+void SourceCodeView::openLogpointEditorAtLine(int lineOneBased) {
+  if (lineOneBased <= 0) return;
+  const bool wasPreviouslySet = hasBreakpoint(lineOneBased);
+  const BreakpointVisualInfo curMeta = breakpointInfoForLine(lineOneBased);
+  ConditionalBreakpointDialog dlg(breakpointCondition(lineOneBased), this);
+  dlg.setTargetLineContext(lineOneBased, lineText(lineOneBased).trimmed());
+  dlg.setSourceDocumentContext(m_currentFilePath, toPlainText(), lineOneBased);
+  dlg.setBreakpointEnabled(wasPreviouslySet ? curMeta.enabled : true);
+  dlg.setTemporary(curMeta.temporary);
+  dlg.setCommands(curMeta.commands);
+  dlg.setSuspendScope(wasPreviouslySet ? breakpointSuspendScope(lineOneBased) : QStringLiteral("None"));
+  dlg.setIgnoreCount(curMeta.ignoreCount);
+  dlg.setLogMessage(curMeta.logMessage.isEmpty() ? QStringLiteral("rank={rank} line=%1").arg(lineOneBased)
+                                                 : curMeta.logMessage);
+  if (dlg.exec() != QDialog::Accepted) return;
+  if (dlg.isRemoveRequested()) {
+    if (wasPreviouslySet) toggleBreakpoint(lineOneBased);
+    return;
+  }
+  if (!wasPreviouslySet) toggleBreakpoint(lineOneBased);
+  handleBreakpointPopoverResult(lineOneBased, true, true, dlg.isBreakpointEnabled(),
+                                dlg.getCondition(), dlg.suspendScope(), false);
+  setBreakpointOptions(lineOneBased, dlg.getCondition(), dlg.ignoreCount(), dlg.logMessage());
+  setBreakpointCommands(lineOneBased, dlg.commands());
+  if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineOneBased);
+  if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
+void SourceCodeView::handleTimepointGutterCtrlClick(int lineOneBased) {
+  if (lineOneBased <= 0) return;
+  if (m_pendingTimepointStartLine == lineOneBased || timepointIdAtLine(lineOneBased) != 0) {
+    (void)clearTimepointOrLogpointAtLine(lineOneBased);
+    return;
+  }
+  if (m_pendingTimepointStartLine <= 0) {
+    setTimepointStartAtLine(lineOneBased);
+    return;
+  }
+  (void)setTimepointEndAtLine(lineOneBased);
+}
+
+QMenu* SourceCodeView::createTimepointLogpointContextMenuAtLine(int lineOneBased,
+                                                                QWidget* menuParent) {
+  auto* menu = new QMenu(menuParent ? menuParent : this);
+  if (lineOneBased <= 0) return menu;
+
+  menu->addAction(tr("Set Timepoint Start (T0) Here"), this,
+                  [this, lineOneBased]() { setTimepointStartAtLine(lineOneBased); });
+
+  QAction* setEndAct = menu->addAction(tr("Set Timepoint End (T1) Here"), this,
+                                       [this, lineOneBased]() { (void)setTimepointEndAtLine(lineOneBased); });
+  setEndAct->setEnabled(m_pendingTimepointStartLine > 0 &&
+                        m_pendingTimepointStartLine != lineOneBased);
+
+  menu->addAction(tr("Add / Edit Logpoint Message Here..."), this,
+                  [this, lineOneBased]() { openLogpointEditorAtLine(lineOneBased); });
+
+  menu->addSeparator();
+  const uint64_t tpId = timepointIdAtLine(lineOneBased);
+  menu->addAction(tr("Open Timing Metrics & Hit Log"), this,
+                  [this, tpId]() { emit openTimepointHitLogRequested(tpId); });
+
+  QAction* clearAct = menu->addAction(tr("Clear Timepoint / Logpoint"), this,
+                                      [this, lineOneBased]() { (void)clearTimepointOrLogpointAtLine(lineOneBased); });
+  clearAct->setEnabled(hasTimepointAtLine(lineOneBased) || isLogpointForLine(lineOneBased));
+  return menu;
+}
+
+QMenu* SourceCodeView::createGutterTimepointOrLogpointMenuAtLine(int lineOneBased,
+                                                                 QWidget* menuParent) {
+  auto* menu = new QMenu(menuParent ? menuParent : this);
+  if (lineOneBased <= 0) return menu;
+
+  const uint64_t tpId = timepointIdAtLine(lineOneBased);
+  const bool isLog = isLogpointForLine(lineOneBased);
+  bool currentlyEnabled = true;
+  if (tpId != 0) {
+    if (const auto ep = core::execution::EventPointRegistry::instance().eventPoint(tpId)) {
+      currentlyEnabled = ep->enabled;
+    }
+  } else if (hasBreakpoint(lineOneBased)) {
+    currentlyEnabled = isBreakpointEnabledForLine(lineOneBased);
+  }
+
+  menu->addAction(tr("Edit in Execution Control Center..."), this,
+                  [this, lineOneBased]() { openExecutionControlForLine(lineOneBased); });
+  menu->addAction(tr("Open Timing / Hit Log"), this,
+                  [this, tpId]() { emit openTimepointHitLogRequested(tpId); });
+  if (isLog) {
+    menu->addAction(tr("Edit Logpoint Message..."), this,
+                    [this, lineOneBased]() { openLogpointEditorAtLine(lineOneBased); });
+  }
+  QAction* toggleAct = menu->addAction(
+      currentlyEnabled ? tr("Toggle Enabled (Disable)") : tr("Toggle Enabled (Enable)"), this,
+      [this, lineOneBased]() { (void)toggleTimepointOrLogpointEnabledAtLine(lineOneBased); });
+  toggleAct->setEnabled(tpId != 0 || hasBreakpoint(lineOneBased));
+
+  menu->addSeparator();
+  menu->addAction(tr("Remove Timepoint / Logpoint"), this,
+                  [this, lineOneBased]() { (void)clearTimepointOrLogpointAtLine(lineOneBased); });
+  return menu;
 }
 
 QMenu* SourceCodeView::createBreakpointContextMenuAtLine(int lineOneBased, QWidget* menuParent) {
