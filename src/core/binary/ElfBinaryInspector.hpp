@@ -196,7 +196,8 @@ public:
      * @return Formatted multiline disassembly text suitable for DisassemblyView.
      */
     QString disassembleRange(uint64_t startAddr, uint64_t size,
-                             const QString& symbolName = QString()) const;
+                             const QString& symbolName = QString(),
+                             const QString& sourceFilterOverride = QString()) const;
 
     /**
      * @brief Sets an optional C/C++ source filename basename filter for DWARF line table extraction.
@@ -316,6 +317,7 @@ private:
     mutable uint64_t m_cachedDisasmSize = 0;       ///< Byte size of cached disassembly region.
     mutable int m_cachedPatchGen = -1;             ///< Patch generation counter of cached disassembly.
     mutable QString m_cachedDisasmText;            ///< Cached formatted disassembly listing.
+    mutable QString m_cachedDisasmFilter;          ///< Source filename filter used for cached disassembly.
     mutable QVector<DecodedInstruction> m_cachedDecodedInstructions; ///< Cached Capstone decoded instructions.
     mutable std::unique_ptr<hpc::LibdwDwarfReader> m_inlineDwarfReader; ///< Cached libdw reader for inline chains.
 };

@@ -99,18 +99,21 @@ bool readMemberLocation(Dwarf_Die* memberDie, bool isUnion, size_t* outOffset) {
     Dwarf_Op* expr = nullptr;
     size_t exprLen = 0;
     if (dwarf_getlocation(&attr, &expr, &exprLen) == 0 && expr && exprLen > 0) {
-        for (size_t i = 0; i < exprLen; ++i) {
-            if (expr[i].atom == DW_OP_plus_uconst || expr[i].atom == DW_OP_constu ||
-                expr[i].atom == DW_OP_const1u || expr[i].atom == DW_OP_const2u ||
-                expr[i].atom == DW_OP_const4u || expr[i].atom == DW_OP_const8u) {
-                *outOffset = static_cast<size_t>(expr[i].number);
+        auto readConstOp = [](const Dwarf_Op& op, size_t* out) -> bool {
+            if (op.atom == DW_OP_plus_uconst || op.atom == DW_OP_constu ||
+                op.atom == DW_OP_const1u || op.atom == DW_OP_const2u ||
+                op.atom == DW_OP_const4u || op.atom == DW_OP_const8u) {
+                *out = static_cast<size_t>(op.number);
                 return true;
             }
-            if (expr[i].atom >= DW_OP_lit0 && expr[i].atom <= DW_OP_lit31) {
-                *outOffset = static_cast<size_t>(expr[i].atom - DW_OP_lit0);
+            if (op.atom >= DW_OP_lit0 && op.atom <= DW_OP_lit31) {
+                *out = static_cast<size_t>(op.atom - DW_OP_lit0);
                 return true;
             }
-        }
+            return false;
+        };
+        if (exprLen == 1) return readConstOp(expr[0], outOffset);
+        if (exprLen == 2 && expr[1].atom == DW_OP_plus) return readConstOp(expr[0], outOffset);
     }
     return false;
 }
@@ -292,6 +295,8 @@ void collectAggregateMembers(Dwarf_Die* aggDie,
                              int depth = 0) {
     if (!aggDie || depth > 12) return;
     const bool isUnion = (dwarf_tag(aggDie) == DW_TAG_union_type);
+    uint64_t aggByteSize = 0;
+    (void)readUnsignedAttr(aggDie, DW_AT_byte_size, &aggByteSize);
     Dwarf_Die child;
     if (dwarf_child(aggDie, &child) != 0) return;
 
@@ -352,28 +357,34 @@ void collectAggregateMembers(Dwarf_Die* aggDie,
         }
 
         if (hasBitSize) {
+            const size_t unitSize = std::max<size_t>(1, f.byteSize);
+            const uint64_t unitBits = static_cast<uint64_t>(unitSize) * 8ULL;
+            if (bitSize == 0 || bitSize > unitBits || bitSize > 64ULL) continue;
             f.isBitfield = true;
             f.bitWidth = static_cast<int>(bitSize);
-            const size_t unitSize = std::max<size_t>(1, f.byteSize);
             if (hasDataBitOff) {
-                const uint64_t totalBits = static_cast<uint64_t>(baseOffset) * 8ULL + dataBitOff;
-                const uint64_t unitBits = static_cast<uint64_t>(unitSize) * 8ULL;
+                uint64_t baseBits = 0, totalBits = 0;
+                if (__builtin_mul_overflow(static_cast<uint64_t>(baseOffset), 8ULL, &baseBits) ||
+                    __builtin_add_overflow(baseBits, dataBitOff, &totalBits)) continue;
                 const uint64_t unitByteOff = (totalBits / unitBits) * unitSize;
                 const uint64_t bitInUnit = totalBits - unitByteOff * 8ULL;
-                if (bitInUnit + bitSize <= unitBits) {
+                if (bitInUnit + bitSize <= unitBits && (aggByteSize == 0 || unitByteOff + unitSize <= baseOffset + aggByteSize)) {
                     f.byteOffset = static_cast<size_t>(unitByteOff);
                     f.bitOffset = static_cast<int>(bitInUnit);
                     f.byteSize = unitSize;
                 } else {
-                    f.byteOffset = static_cast<size_t>(totalBits / 8ULL);
-                    f.bitOffset = static_cast<int>(totalBits % 8ULL);
-                    f.byteSize = static_cast<size_t>((f.bitOffset + static_cast<int>(bitSize) + 7) / 8);
+                    const uint64_t byteOff = totalBits / 8ULL;
+                    const uint64_t bitOff = totalBits % 8ULL;
+                    const uint64_t neededBytes = (bitOff + bitSize + 7ULL) / 8ULL;
+                    if (aggByteSize > 0 && byteOff + neededBytes > baseOffset + aggByteSize) continue;
+                    f.byteOffset = static_cast<size_t>(byteOff);
+                    f.bitOffset = static_cast<int>(bitOff);
+                    f.byteSize = static_cast<size_t>(neededBytes);
                 }
             } else {
                 f.byteOffset = baseOffset + memberLoc;
                 if (hasLegacyBitOff) {
-                    const int lsbOff = static_cast<int>(unitSize * 8) - static_cast<int>(legacyBitOff) - static_cast<int>(bitSize);
-                    f.bitOffset = (std::max)(0, lsbOff);
+                    f.bitOffset = (legacyBitOff + bitSize <= unitBits) ? static_cast<int>(unitBits - legacyBitOff - bitSize) : 0;
                 }
             }
         } else {

@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :---: |
 | **Prior Baseline (`v0.10.0` - `v0.14.1`)** | Architecture partitioning, scoped enums, `const` accessors, UTC timestamps, WCAG 2.2 DPI polish | Completed | `26 / 26` |
 | **Wave 1 (`v0.15.0-stability-run`, Batches 1 - 14 + `v0.14.2` Hotfixes)** | P0 memory/thread safety, P1 correctness/security, P2 performance/caps, P3 deterministic lint sweeps (`1,535` -> `0` actionable) | Completed | `100%` (`14 / 14` batches + `2` hotfixes) |
-| **Wave 2 (Post-Remediation Deep Audit, `120` Deep + `6` Investigate)** | Second-order regressions, thread races, GDB/DAP lifetimes, MPIR ABI, Slurm/SSH security, plugin/UI/dialog polish | In Progress | `36 / 120` deep, `1 / 6` investigate (`2 / 7` batches) |
+| **Wave 2 (Post-Remediation Deep Audit, `120` Deep + `6` Investigate)** | Second-order regressions, thread races, GDB/DAP lifetimes, MPIR ABI, Slurm/SSH security, plugin/UI/dialog polish | In Progress | `52 / 120` deep, `2 / 6` investigate (`3 / 7` batches) |
 | **Release Gates (`v0.15.0`)** | Full headless suite, ASan/UBSan/TSan soak, `< 800`-line ceiling, DPI/contrast screenshots | Pending | `1 / 4` |
 
 ---
@@ -205,7 +205,7 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 ---
 
 <details open>
-<summary><strong>Wave 2: Post-Remediation Deep Audit Remediation (36 / 120 Deep + 1 / 6 Investigate Completed - 5 Batches Remaining)</strong></summary>
+<summary><strong>Wave 2: Post-Remediation Deep Audit Remediation (52 / 120 Deep + 2 / 6 Investigate Completed - 4 Batches Remaining)</strong></summary>
 
 ### Wave 2 - Batch 15: Critical Regressions, `std::clamp` Abort, Thread Races & Split-Pane Editor Core (`1cd7f85` - Completed)
 
@@ -301,7 +301,7 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 
 ---
 
-### Wave 2 - Batch 17 (Pending): MPIR ABI, Slurm/SSH Security, DWARF/ELF Bounds & `/tmp` Hardening (`12` Items)
+### Wave 2 - Batch 17: MPIR ABI, Slurm/SSH Security, DWARF/ELF Bounds & `/tmp` Hardening (Completed)
 
 - [x] **`D-041` - Inverted MPIR `mqs_find_symbol` / `mqs_fetch_data` return codes** (`src/core/hpc/mpir/MpirMessageQueueAdapter.cpp:56`)
   - **Problem:** Host callbacks returned `1` on success and `0` on failure/null `addr`, inverting the real MPIR ABI (`MQS_OK == 0`, non-zero == error, `addr == NULL` existence probe) used by OpenMPI/MPICH DLLs.
@@ -309,47 +309,47 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [x] **`D-042` - Permuted `mqs_op_class` enum values in `mpi_interface.h`** (`src/core/hpc/mpir/mpi_interface.h:36`)
   - **Problem:** Enum values (`sends=0, receives=1, unexpected=2`) did not match the standard MPIR ABI (`receives=0, unexpected=1, sends=2`), scrambling all three MPI queue tabs against real vendor DLLs.
   - **Solution:** Reordered `mqs_op_class` to `mqs_pending_receives = 0`, `mqs_unexpected_messages = 1`, `mqs_pending_sends = 2` and added unit test assertions.
-- [ ] **`D-055` - `DwarfStructLayoutAnalyzer::decodeFieldValue()` misdecodes `bool` bitfields & `bitOffset` bounds** (`src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp:328`)
-  - **Problem:** The `bool` branch runs before the `isBitfield` branch (reading the whole byte), and `bitOffset` is bounded by `64` instead of `field.byteSize * 8`.
-  - **Planned Fix:** Handle `isBitfield` before `bool` and validate `0 <= bitOffset < field.byteSize * 8`.
-- [ ] **`D-057` - `ElfBinaryInspector::disassembleSymbol() const` mutates non-`mutable` member via `const_cast`** (`src/core/binary/ElfBinaryInspector.cpp:100`)
-  - **Problem:** Casting away `const` to mutate `m_sourceFileFilter` is UB on `const` objects and violates `const` semantics.
-  - **Planned Fix:** Pass effective `sourceFilter` down into `disassembleRange()` without mutating `m_sourceFileFilter`, or make `disassembleSymbol()` non-`const`.
+- [x] **`D-055` - `DwarfStructLayoutAnalyzer::decodeFieldValue()` misdecodes `bool` bitfields & `bitOffset` bounds** (`src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp:328`)
+  - **Problem:** The `bool` branch ran before the `isBitfield` branch (reading the whole byte), and `bitOffset` was bounded by `64` instead of `field.byteSize * 8`.
+  - **Solution:** Evaluated `isBitfield` before `bool`, bounded `0 <= field.bitOffset < field.byteSize * 8`, and returned `"true"`/`"false"` for `bool` bitfields from the extracted bit slice.
+- [x] **`D-057` - `ElfBinaryInspector::disassembleSymbol() const` mutates non-`mutable` member via `const_cast`** (`src/core/binary/ElfBinaryInspector.cpp:93`)
+  - **Problem:** Casting away `const` to mutate `m_sourceFileFilter` caused UB on `const` objects and violated `const` semantics.
+  - **Solution:** Removed the `const_cast`, passed `sourceFilterOverride` directly into `disassembleRange()`, and keyed the disassembly cache on `m_cachedDisasmFilter`.
 - [x] **`D-060` - `noexcept` `SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame()` calls allocating `QString::trimmed()`** (`src/core/hpc/analysis/SysVAmd64AbiDecoder.cpp:160`)
   - **Problem:** Calling `QString::trimmed()` inside a `noexcept` function could throw `std::bad_alloc` and abort via `std::terminate()`.
   - **Solution:** Replaced `filePath.trimmed()` with zero-allocation `QStringView(filePath).trimmed()`.
-- [ ] **`D-069` - Unvalidated `SHT_NULL` section headers in `ElfBinaryParser` allow `uint64_t` wrap-around OOB reads/writes** (`src/core/binary/ElfBinaryParser.cpp:156`)
-  - **Problem:** `SHT_NULL` entries skip offset/size validation yet enter `m_sections`, allowing `UINT64_MAX` wrap-around in `extractStrings()`, `readVirtualMemory()`, and `writeVirtualMemory()`.
-  - **Planned Fix:** Skip `SHT_NULL` when populating `m_sections` and replace additive bounds checks with `__builtin_add_overflow`.
-- [ ] **`D-073` - Unsigned 64-bit integer overflows in ELF64 parsers in `PluginVerifier` & `PluginManager`** (`src/core/plugins/PluginVerifier.cpp:66`, `PluginManager.cpp:359`)
-  - **Problem:** Wrap-prone additions (`e_shoff + ...`, `sh_offset + sh_size`, `off + sizeof(Elf64_Sym)`) allow OOB heap reads or infinite loops on crafted ELF64 binaries.
-  - **Planned Fix:** Use overflow-free subtraction bounds checks in a shared ELF64 helper.
-- [ ] **`D-074` - Shell command injection in generated Slurm `.sbatch` scripts** (`src/core/hpc/system/SlurmScriptBuilder.cpp:170`)
-  - **Problem:** `stagingDir`, `targetArgs`, and `#SBATCH` header fields (`jobName`, `partition`, `mpiLauncher`) are interpolated without full shell escaping or newline rejection.
-  - **Planned Fix:** Escape `stagingDir` and tokenized `targetArgs` via `escapeShellArg()` and strip/reject newlines and metacharacters in `#SBATCH` directives.
+- [x] **`D-069` - Unvalidated `SHT_NULL` section headers in `ElfBinaryParser` allow `uint64_t` wrap-around OOB reads/writes** (`src/core/binary/ElfBinaryParser.cpp:203, 353, 422`)
+  - **Problem:** `SHT_NULL` entries skipped offset/size validation yet entered `m_sections`, allowing `UINT64_MAX` wrap-around in `extractStrings()`, `readVirtualMemory()`, and `writeVirtualMemory()`.
+  - **Solution:** Skipped `SHT_NULL` headers in `parseSections()` and replaced additive offset/size checks with overflow-safe `__builtin_add_overflow` and subtraction bounds across `extractStrings()`, `readVirtualMemory()`, and `writeVirtualMemory()`.
+- [x] **`D-073` - Unsigned 64-bit integer overflows in ELF64 parsers in `PluginVerifier` & `PluginManager`** (`src/core/plugins/PluginVerifier.cpp:65`, `PluginManager.cpp:359`)
+  - **Problem:** Wrap-prone additions (`e_shoff + ...`, `sh_offset + sh_size`, `off + sizeof(Elf64_Sym)`) allowed OOB heap reads or infinite loops on crafted ELF64 binaries.
+  - **Solution:** Replaced wrap-prone 64-bit additions with overflow-free subtraction bounds checks in both `PluginVerifier::inspectSymbolHygiene()` and `PluginManager::hasGnuUniqueSymbols()`.
+- [x] **`D-074` - Shell command injection in generated Slurm `.sbatch` scripts** (`src/core/hpc/system/SlurmScriptBuilder.cpp:133, 187`)
+  - **Problem:** `stagingDir`, `targetArgs`, and `#SBATCH` header fields (`jobName`, `partition`, `mpiLauncher`) were interpolated without full shell escaping or newline rejection.
+  - **Solution:** Shell-escaped `stagingDir` and tokenized `targetArgs` via `escapeShellArg()` and sanitized `#SBATCH` header fields to strip newlines and shell metacharacters.
 - [x] **`D-082` - SSH option injection (`targetLogin` without `--`), unsafe `m_sshTunnelProcess.reset()` & missing `handled` guard in `LocalSlurmBackend`** (`src/core/hpc/system/LocalSlurmBackend.cpp:394, 535, 655`)
   - **Problem:** Leading `-` in SSH/Slurm args allowed option injection (`-oProxyCommand=...`), timeout `reset()` destroyed a live `QProcess`, and `pollActiveJobState()`/`runScontrolShowHostnames()` lacked one-shot `handled` guards.
   - **Solution:** Added `LocalSlurmBackend::isSafeSshOrSlurmToken()` rejecting leading `-`/whitespace/control chars, inserted `--` before `targetLogin`, routed `waitForStarted` timeout cleanup through `stopSshTunnel()`, and added shared one-shot `handled` guards across `squeue` and `scontrol` signal pairs.
-- [ ] **`D-089` - Unverified world-writable `/tmp/gridlock_mem_<pid>.tsv` IPC & missing `addr2line` timeout kill** (`src/core/hpc/analysis/ProcSmapsCollector.cpp:229`, `GridlockMemtrackSource.hpp:105`)
-  - **Problem:** Preload memory tracker writes predictable `/tmp` files without `O_NOFOLLOW`/`O_EXCL`, reader skips symlink/UID checks and `--`, and timed-out `addr2line` is not killed/reaped.
-  - **Planned Fix:** Use a `0700` per-user runtime dir with `O_CREAT|O_EXCL|O_NOFOLLOW`, verify UID/symlink and hex offsets with `--`, and kill/reap `a2l` on timeout.
-- [ ] **`D-093` - Unbounded `DW_AT_bit_size` overflow & virtual-base DWARF misparse in `LibdwDwarfReader`** (`src/core/hpc/dwarf/LibdwDwarfReader.cpp:101, 354`)
-  - **Problem:** Malformed `DW_AT_bit_size > INT_MAX` wraps to huge `size_t`, packed bitfields can exceed struct size, and multi-op virtual-base `DW_OP_deref` expressions are misparsed as static offsets.
-  - **Planned Fix:** Bound `0 < bitSize <= unitBits` with overflow-safe math capped by aggregate size, and accept only constant-offset DWARF expressions.
-- [ ] **`D-099` - `ElfBinaryInspector::loadFromData()` fails to invalidate cached `m_inlineDwarfReader`** (`src/core/binary/ElfBinaryParser.cpp:74`)
-  - **Problem:** Loading binary B into an existing `ElfBinaryInspector` leaves `m_inlineDwarfReader` returning stale inline frames from binary A.
-  - **Planned Fix:** Call `m_inlineDwarfReader.reset()` at the top of `loadFromData()`.
+- [x] **`D-089` - Unverified world-writable `/tmp/gridlock_mem_<pid>.tsv` IPC & missing `addr2line` timeout kill** (`src/core/hpc/analysis/ProcSmapsCollector.cpp:236`, `GridlockMemtrackSource.hpp:103`)
+  - **Problem:** Preload memory tracker wrote predictable `/tmp` files without `O_NOFOLLOW`/`O_EXCL`, reader skipped symlink/UID checks and `--`, and timed-out `addr2line` was not killed/reaped.
+  - **Solution:** Moved memory TSV IPC to a private `0700` per-user runtime/cache directory with `O_CREAT|O_EXCL|O_NOFOLLOW` and `fstat` UID/regular-file verification, validated hex offsets with `--` before `addr2line`, and killed/reaped `a2l` on timeout.
+- [x] **`D-093` - Unbounded `DW_AT_bit_size` overflow & virtual-base DWARF misparse in `LibdwDwarfReader`** (`src/core/hpc/dwarf/LibdwDwarfReader.cpp:99, 359`)
+  - **Problem:** Malformed `DW_AT_bit_size > INT_MAX` wrapped to huge `size_t`, packed bitfields could exceed struct size, and multi-op virtual-base `DW_OP_deref` expressions were misparsed as static offsets.
+  - **Solution:** Bounded `0 < bitSize <= min(unitBits, 64)` with overflow-safe arithmetic capped by aggregate `DW_AT_byte_size`, and restricted `readMemberLocation()` to constant-offset DWARF expressions only.
+- [x] **`D-099` - `ElfBinaryInspector::loadFromData()` fails to invalidate cached `m_inlineDwarfReader`** (`src/core/binary/ElfBinaryParser.cpp:91`)
+  - **Problem:** Loading binary B into an existing `ElfBinaryInspector` left `m_inlineDwarfReader` returning stale inline frames from binary A.
+  - **Solution:** Called `m_inlineDwarfReader.reset()` and cleared `m_cachedDisasmFilter` at the start of `loadFromData()`.
 
 ---
 
 ### Wave 2 - Batch 18 (Pending): Plugin Host Security, Lifecycle, Lua `longjmp` & Installer Reliability (`12` Items)
 
-- [ ] **`D-007` - Use-after-free on `LoadedPluginInfo*` in `PluginManager::setPluginEnabled()`** (`src/core/plugins/loader/PluginManager.cpp:636`)
-  - **Problem:** `ScopedCallbackDepth` exit can synchronously run deferred `discoverAndLoad()`/`unloadAll()`, reallocating `m_pluginInfos` before `info->enabled = false`.
-  - **Planned Fix:** Re-lookup `findInfoById(m_pluginInfos, trimmed)` after `ScopedCallbackDepth` exits and check for `nullptr`.
-- [ ] **`D-008` - `luaL_error`/`luaL_check*`/`lua_call` invoked with live non-trivial C++ locals** (`plugins/gridlock_lua/LuaBindingsDbgUi.cpp:327`, `LuaVmRuntime.cpp:94`, `LuaBindingsCore.cpp:443`, `LuaBindingsDbgHelpers.cpp:170`)
-  - **Problem:** Under C Lua (`setjmp`/`longjmp`), raising a Lua error skips destructors of live `std::string`/`std::vector` locals (UB and leaks).
-  - **Planned Fix:** Validate arguments before constructing C++ locals (or scope C++ locals before returning `luaL_error(...)`), and use `lua_pcall` in `luaPrintBridge`.
+- [x] **`D-007` - Use-after-free on `LoadedPluginInfo*` in `PluginManager::setPluginEnabled()`** (`src/core/plugins/loader/PluginManager.cpp:639`)
+  - **Problem:** `ScopedCallbackDepth` exit could synchronously run deferred `discoverAndLoad()`/`unloadAll()`, reallocating `m_pluginInfos` before `info->enabled = false`.
+  - **Solution:** Re-looked up `findInfoById(m_pluginInfos, trimmed)` after `ScopedCallbackDepth` exited and checked for `nullptr` before writing `enabled = false`.
+- [x] **`D-008` - `luaL_error`/`luaL_check*`/`lua_call` invoked with live non-trivial C++ locals** (`plugins/gridlock_lua/LuaBindingsDbgUi.cpp:321`, `LuaVmRuntime.cpp:90`, `LuaBindingsCore.cpp:440`, `LuaBindingsDbgHelpers.cpp:169`)
+  - **Problem:** Under C Lua (`setjmp`/`longjmp`), raising a Lua error skipped destructors of live `std::string`/`std::vector` locals (UB and leaks).
+  - **Solution:** Validated Lua arguments before constructing C++ locals (or scoped C++ locals before returning `luaL_error(...)`), and switched `luaPrintBridge` to `lua_pcall`.
 - [ ] **`D-013` - Unguarded raw `PluginHostBridge*` & self-connected raw `BufferExtensionStore*` lambda** (`src/ui/EditorTabManagerPlugins.cpp:119`, `src/ui/views/mpi/ServerRackView.cpp:445`)
   - **Problem:** Neither class guards `m_pluginBridge` with `QPointer`/`destroyed`, and `EditorTabManagerPlugins.cpp:139` captures raw `store` in a `this -> this` connection.
   - **Planned Fix:** Store `QPointer<PluginHostBridge>`, connect `&QObject::destroyed`, and pass `bridge`/`store` as the Qt connection context object.
@@ -365,18 +365,18 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [ ] **`D-061` - Plugin cursor/selection requests ignore `EditorViewport::local_selections()` in split panes** (`src/ui/EditorTabManagerPlugins.cpp:176`)
   - **Problem:** `bufferCursorRequested` and `bufferSelectionRequested` never update `local_selections()`, making plugin cursor/selection APIs invisible in split views.
   - **Planned Fix:** Synchronize `sv->editorViewport()->local_selections()` and emit cursor/selection signals in both handlers.
-- [ ] **`D-072` - Untrusted-workspace Lua sandbox bypass via `.gridlock/plugins/*/init.lua`** (`src/core/plugins/core_api/CoreApiSubSystem.cpp:246`)
-  - **Problem:** When `.gridlock/init.lua` is absent, `cbIsWorkspaceTrusted()` defaults to `*outTrusted = true`, bypassing GridLock's SHA-256 trust gate for `.gridlock/plugins/*/init.lua`.
-  - **Planned Fix:** Default `*outTrusted = false` and verify every workspace Lua entry script against `ConfigManager::isWorkspacePluginTrusted()`.
-- [ ] **`D-078` - `PluginInstaller` returns `false` after a synchronous `file:///*.lua` install succeeds** (`src/core/plugins/PluginInstaller.cpp:138, 220, 249`)
-  - **Problem:** Synchronous Lua installs reset `m_running = false` on success before `startInstallFromGit()`/`syncFromManifests()`/`startUpdatePlugins()` returns `m_running`.
-  - **Planned Fix:** Return `m_running || !m_anySyncError` (or `true` once accepted).
+- [x] **`D-072` - Untrusted-workspace Lua sandbox bypass via `.gridlock/plugins/*/init.lua`** (`src/core/plugins/core_api/CoreApiSubSystem.cpp:237`)
+  - **Problem:** When `.gridlock/init.lua` was absent, `cbIsWorkspaceTrusted()` defaulted to `*outTrusted = true`, bypassing GridLock's SHA-256 trust gate for `.gridlock/plugins/*/init.lua`.
+  - **Solution:** Defaulted `*outTrusted = false` and required SHA-256 verification via `ConfigManager::isWorkspacePluginTrusted()` across `.gridlock/init.lua` and every `.gridlock/plugins/*/init.lua`.
+- [x] **`D-078` - `PluginInstaller` returns `false` after a synchronous `file:///*.lua` install succeeds** (`src/core/plugins/PluginInstaller.cpp:138, 220, 249`)
+  - **Problem:** Synchronous Lua installs reset `m_running = false` on success before `startInstallFromGit()`/`syncFromManifests()`/`startUpdatePlugins()` returned `m_running`.
+  - **Solution:** Returned `m_running || !m_anySyncError` from all three entrypoints so synchronous installs report `true` on success.
 - [ ] **`D-088` - Integer overflow to negative `QTimer::singleShot` interval in `CoreApiSubSystem::cbDeferFn()`** (`src/core/plugins/core_api/CoreApiSubSystem.cpp:308`)
   - **Problem:** Casting `uint32_t delayMs > INT_MAX` to `int` passes a negative delay to Qt, leaking `m_activeTimersByToken` and retained Lua callback slots.
   - **Planned Fix:** Clamp `delayMs` to `INT_MAX` or reject oversized delays with `GRIDLOCK_ERR_INVALID_ARG` before registering the token.
-- [ ] **`D-094` - Uncaught plugin C++ exceptions in `PluginVerifier::verifyBinary()`** (`src/core/plugins/PluginVerifier.cpp:192, 311`)
-  - **Problem:** Untrusted plugin entrypoints and allocating `noexcept` harness callbacks (`cbAlloc`/`cbFree`) run without `try/catch (...)`, risking IDE termination.
-  - **Planned Fix:** Wrap all entrypoint calls and harness callbacks in `try/catch (...)` with deterministic `lib.unload()`.
+- [x] **`D-094` - Uncaught plugin C++ exceptions in `PluginVerifier::verifyBinary()`** (`src/core/plugins/PluginVerifier.cpp:196, 322, 374`)
+  - **Problem:** Untrusted plugin entrypoints and allocating `noexcept` harness callbacks (`cbAlloc`/`cbFree`) ran without `try/catch (...)`, risking IDE termination.
+  - **Solution:** Wrapped `cbAlloc`, `cbFree`, `rawInit`, `on_session_start`, `on_session_end`, and `shutdown` in `try/catch (...)` with deterministic `lib.unload()` cleanup.
 - [ ] **`D-113` - `rebindBufferAnchors()` resets marks & plugin diagnostics to stale positions and leaks old anchors** (`src/core/plugins/extras/MarksAndRegistersStore.cpp:135`, `PluginDiagnosticsStore.cpp:76`)
   - **Problem:** `bufferEngineRebound` fires after `boundEngine` is already swapped, leaking anchors on the outgoing engine and recreating them at stale creation coordinates.
   - **Planned Fix:** Emit `bufferEngineAboutToRebind(bufId)` before swapping so both stores resolve live positions and remove outgoing anchors cleanly.
@@ -409,12 +409,12 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [ ] **`D-076` - `ConfigManager::saveSourceSubstitutions()` silently wipes `.gridlock/workspace.toml` on parse error** (`src/core/managers/ConfigManager.cpp:173`)
   - **Problem:** Catching a parse error resets `tbl` to empty and overwrites `workspace.toml` without backup, destroying breakpoints, watches, and event points.
   - **Planned Fix:** Route `saveSourceSubstitutions()` through `loadTomlForUpdate()` + `writeTomlAtomically()`.
-- [ ] **`D-077` - `main.cpp` discards `QProcess::waitForFinished()` return value when compiling `--test-mode` sources** (`src/main.cpp:383`)
-  - **Problem:** `FailedToStart` or a 15s timeout leaves `exitCode() == 0`, bypassing the error check and launching debugging against a missing/stale binary.
-  - **Planned Fix:** Check `!proc.waitForFinished(15000)`, kill/reap on timeout, and return `1`.
-- [ ] **`D-083` - `ClangdLspClient::analyzeSourceDiagnostics()` & `requestHoverInfo()` skip `clangd` while `QProcess::Starting`** (`src/core/lsp/ClangdLspNavigation.cpp:363, 416`)
-  - **Problem:** Cold-start calls check `state() == Running` immediately after async `start()`, silently falling back to regex/plain-line stubs.
-  - **Planned Fix:** Wait within the `QDeadlineTimer` budget when `Starting` and flush pending outbound frames before polling/reading.
+- [x] **`D-077` - `main.cpp` discards `QProcess::waitForFinished()` return value when compiling `--test-mode` sources** (`src/main.cpp:383`)
+  - **Problem:** `FailedToStart` or a 15s timeout left `exitCode() == 0`, bypassing the error check and launching debugging against a missing/stale binary.
+  - **Solution:** Checked `!proc.waitForFinished(15000)`, killed and reaped the timed-out compiler process, and returned `1`.
+- [x] **`D-083` - `ClangdLspClient::analyzeSourceDiagnostics()` & `requestHoverInfo()` skip `clangd` while `QProcess::Starting`** (`src/core/lsp/ClangdLspNavigation.cpp:361, 418`)
+  - **Problem:** Cold-start calls checked `state() == Running` immediately after async `start()`, silently falling back to regex/plain-line stubs.
+  - **Solution:** Waited within the `QDeadlineTimer` budget when `QProcess::Starting` and called `flushPendingOutbound()` before polling diagnostics or reading hover responses.
 - [ ] **`D-091` - `WorkspaceReplaceEngine::apply()` swallows read errors & overflows signed `int` in `expandReplacement()`/bounds** (`src/core/utils/WorkspaceReplaceEngine.cpp:198, 354, 363`)
   - **Problem:** Failed `inspectAndRead()` silently continues with `out.valid = true`, long `$9999999999` digit runs overflow `int`, and `startOffset + length` can overflow signed `int`.
   - **Planned Fix:** Fail `apply()` on read errors, cap group parsing at `lastCapturedIndex()`, and check `startOffset > text.size() - length`.
@@ -539,9 +539,9 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [ ] **`D-068` - `InlineFindBar::replaceCurrent()` strips line terminators in large-file (`>512 KB`) regex context** (`src/ui/widgets/explorer/InlineFindBarSearch.cpp:225`)
   - **Problem:** Using `content_end_byte` instead of `end_byte` breaks CRLF and `(?=\n)` capture expansion in large files.
   - **Planned Fix:** Use `eng.line_range(eLn).end_byte` for `ctxEnd`.
-- [ ] **`D-070` - `MemView::formatHexDumpHtml()` decodes shifted bytes when `m_typedOverlayBaseAddress < startAddress`** (`src/ui/views/memory/MemViewRender.cpp:208`)
-  - **Problem:** Falling back to `relBase = 0` reads shifted buffer bytes when the memory dump starts past the struct base address.
-  - **Planned Fix:** Compute the field offset directly from `fStart - startAddress` and display `"<out of range>"` when `fStart < startAddress`.
+- [x] **`D-070` - `MemView::formatHexDumpHtml()` decodes shifted bytes when `m_typedOverlayBaseAddress < startAddress`** (`src/ui/views/memory/MemViewRender.cpp:207`)
+  - **Problem:** Falling back to `relBase = 0` read shifted buffer bytes when the memory dump started past the struct base address.
+  - **Solution:** Computed the relative field offset directly from `fStart - startAddress` when `startAddress > m_typedOverlayBaseAddress` and displayed `<out of range>` when `fStart < startAddress`.
 - [ ] **`D-071` - Out-of-bounds `RankRange`/`RankList` silently expands to `{-1}` (all ranks)** (`src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp:41`)
   - **Problem:** An explicit rank range/list outside `[0, procCount - 1]` falls back to `{-1}`, installing breakpoints on every rank instead of none.
   - **Planned Fix:** Return an empty `QVector<int>{}` when an explicit rank filter matches zero active ranks.
@@ -592,9 +592,9 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 
 ### Wave 2 - Human-Verification Investigation Targets (`I-001` - `I-006`)
 
-- [ ] **`I-001` - Dual `changes` + `documentChanges` in `ClangdLspClient::renameSymbol()`** (`src/core/lsp/ClangdLspNavigation.cpp:650`)
-  - **Problem:** Appending edits from both keys would duplicate replacements if an LSP server emits both in one `WorkspaceEdit`.
-  - **Planned Fix:** Prefer `documentChanges` over `changes` per LSP 3.17 and add a dual-key unit test.
+- [x] **`I-001` - Dual `changes` + `documentChanges` in `ClangdLspClient::renameSymbol()`** (`src/core/lsp/ClangdLspNavigation.cpp:671`)
+  - **Problem:** Appending edits from both keys duplicated replacements when an LSP server emitted both in one `WorkspaceEdit`.
+  - **Solution:** Extracted `ClangdLspClient::applyWorkspaceEditJson()` preferring `documentChanges` over `changes` per LSP 3.17 and added a dual-key regression test.
 - [x] **`I-002` - Hash-randomized ordering in `MpiCollectiveAnalyzer::rankStates()` & `OmpdInspector`** (`src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp:460`, `OmpdInspector.cpp:490`)
   - **Problem:** Both iterated `QHash` without sorting despite documented rank-ID ordering.
   - **Solution:** Sorted `MpiCollectiveAnalyzer::rankStates()` by ascending `rank` and `OmpdInspector::buildFallbackSnapshot()` teams by ascending `teamId` before assigning `regionId`.

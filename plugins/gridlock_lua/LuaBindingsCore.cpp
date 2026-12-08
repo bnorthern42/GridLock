@@ -439,11 +439,13 @@ int l_keymap_set(lua_State* L) {
   if (!rt || !rt->host()->keymap || !rt->host()->keymap->set_keymap) return 0;
   const int32_t mode = parseKeymapMode(L, 1);
   const char* lhs = luaL_checkstring(L, 2);
+  const bool arg3IsFn = lua_isfunction(L, 3) != 0;
+  const char* arg3Cmd = arg3IsFn ? nullptr : luaL_checkstring(L, 3);
 
   std::string cmdId;
   bool createdSyntheticCmd = false;
   void* syntheticSlot = nullptr;
-  if (lua_isfunction(L, 3)) {
+  if (arg3IsFn) {
     if (!rt->host()->keymap->register_command) {
       lua_pushboolean(L, 0);
       return 1;
@@ -463,7 +465,7 @@ int l_keymap_set(lua_State* L) {
     }
     createdSyntheticCmd = true;
   } else {
-    cmdId = luaL_checkstring(L, 3);
+    cmdId = arg3Cmd ? arg3Cmd : "";
   }
 
   std::string argsStr, descStr;
@@ -510,22 +512,30 @@ int l_autocmd_create(lua_State* L) {
   if (!rt || !rt->host()->autocmd || !rt->host()->autocmd->subscribe) return 0;
   const int32_t evKind = parseAutocmdEvent(L, 1);
   if (evKind < 0) return luaL_error(L, "Unknown GridLock autocmd event name");
+  const bool arg2IsFn = lua_isfunction(L, 2) != 0;
+  if (!arg2IsFn) {
+    luaL_checktype(L, 2, LUA_TTABLE);
+    lua_getfield(L, 2, "callback");
+    if (!lua_isfunction(L, -1)) {
+      lua_pop(L, 1);
+      return luaL_error(L, "gl.autocmd.create requires a 'callback' function");
+    }
+    lua_pop(L, 1);
+  }
 
   std::string patStr = "*";
   std::string grpStr;
   int32_t priority = 0;
   bool once = false;
   void* slot = nullptr;
-  if (lua_isfunction(L, 2)) {
+  if (arg2IsFn) {
     slot = rt->retainCallback(2);
   } else {
-    luaL_checktype(L, 2, LUA_TTABLE);
     if (const char* p = optFieldString(L, 2, "pattern", patStr); !p) patStr = "*";
     (void)optFieldString(L, 2, "group", grpStr);
     priority = static_cast<int32_t>(optFieldInt(L, 2, "priority", 0));
     once = optFieldBool(L, 2, "once", false);
     lua_getfield(L, 2, "callback");
-    luaL_checktype(L, -1, LUA_TFUNCTION);
     slot = rt->retainCallback(-1);
     lua_pop(L, 1);
   }

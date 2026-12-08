@@ -380,7 +380,13 @@ int main(int argc, char* argv[]) {
         launchBin = QDir::tempPath() + QLatin1Char('/') + fi.baseName() + QStringLiteral("_test_demo");
         QProcess proc;
         proc.start(compiler, {fi.absoluteFilePath(), QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-o"), launchBin});
-        proc.waitForFinished(15000);
+        if (!proc.waitForFinished(15000)) {
+          proc.kill();
+          proc.waitForFinished(500);
+          fprintf(stderr, "gridlock: timed out compiling %s\n", testFile.toUtf8().constData());
+          window.close();
+          return 1;
+        }
         if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
           fprintf(stderr, "gridlock: failed to compile %s\n", testFile.toUtf8().constData());
           window.close();

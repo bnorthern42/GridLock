@@ -359,10 +359,14 @@ QVector<LspDiagnostic> ClangdLspClient::analyzeSourceDiagnostics(const QString& 
         if (!tempPath.isEmpty()) {
             m_latestDiagnostics.remove(tempPath);
             syncDocument(tempPath, sourceCode);
+            QDeadlineTimer deadline(timeout);
             QProcess* const proc = m_process;
+            if (m_process != nullptr && m_process == proc && m_process->state() == QProcess::Starting && !deadline.hasExpired()) {
+                m_process->waitForStarted(static_cast<int>((std::min<qint64>)(deadline.remainingTime(), 1000)));
+            }
             auto procAlive = [&]() { return m_process != nullptr && m_process == proc && m_process->state() == QProcess::Running; };
             if (procAlive()) {
-                QDeadlineTimer deadline(timeout);
+                flushPendingOutbound();
                 while (!deadline.hasExpired() && !m_latestDiagnostics.contains(tempPath) && procAlive()) {
                     m_process->waitForReadyRead(static_cast<int>((std::min<qint64>)(50, (std::max<qint64>)(10, deadline.remainingTime()))));
                     if (!procAlive()) break;
@@ -412,8 +416,13 @@ QString ClangdLspClient::requestHoverInfo(const QString& sourceCode, int oneBase
         const QString tempPath = materializeInlineBufferFile(QStringLiteral("gridlock_inline_hover.cpp"), sourceCode);
         if (!tempPath.isEmpty()) {
             syncDocument(tempPath, sourceCode);
+            QDeadlineTimer deadline(timeout);
+            if (m_process && m_process->state() == QProcess::Starting && !deadline.hasExpired()) {
+                m_process->waitForStarted(static_cast<int>((std::min<qint64>)(deadline.remainingTime(), 1000)));
+            }
             QString markdown;
-            if (m_process && m_process->state() == QProcess::Running) {
+            if (m_process && m_process->state() == QProcess::Running && !deadline.hasExpired()) {
+                flushPendingOutbound();
                 const int hoverId = m_nextRequestId++;
                 sendJsonRpc(QJsonObject{
                     {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -424,8 +433,9 @@ QString ClangdLspClient::requestHoverInfo(const QString& sourceCode, int oneBase
                         {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), oneBasedLine - 1}, {QStringLiteral("character"), zeroBasedColumn}}}
                     }}
                 });
+                const auto remaining = std::chrono::milliseconds((std::max<qint64>)(1, deadline.remainingTime()));
                 markdown = extractHoverMarkdown(
-                    readResponseForId(hoverId, timeout).value(QStringLiteral("result")).toObject());
+                    readResponseForId(hoverId, remaining).value(QStringLiteral("result")).toObject());
             }
             closeDocument(tempPath);
             if (!markdown.isEmpty()) {
@@ -628,56 +638,9 @@ QHash<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, c
         });
         const QJsonObject resp = readResponseForId(reqId, timeout);
         const QJsonObject editRoot = resp.value(QStringLiteral("result")).toObject();
-        QHash<QString, QVector<LspTextEditSpan>> fileEdits;
-
-        auto appendJsonEdits = [&](const QString& uri, const QJsonArray& arr) {
-            const QString targetPath = normalizeLocalPath(uri);
-            if (targetPath.isEmpty()) return;
-            auto& vec = fileEdits[targetPath];
-            for (const QJsonValue ev : arr) {
-                const QJsonObject eo = ev.toObject();
-                const QJsonObject r = eo.value(QStringLiteral("range")).toObject();
-                const QJsonObject s = r.value(QStringLiteral("start")).toObject();
-                const QJsonObject e = r.value(QStringLiteral("end")).toObject();
-                vec.append({s.value(QStringLiteral("line")).toInt(0),
-                            s.value(QStringLiteral("character")).toInt(0),
-                            e.value(QStringLiteral("line")).toInt(0),
-                            e.value(QStringLiteral("character")).toInt(0),
-                            eo.value(QStringLiteral("newText")).toString()});
-            }
-        };
-
-        const QJsonObject changesObj = editRoot.value(QStringLiteral("changes")).toObject();
-        for (auto it = changesObj.begin(); it != changesObj.end(); ++it) {
-            appendJsonEdits(it.key(), it.value().toArray());
-        }
-        const QJsonArray docChanges = editRoot.value(QStringLiteral("documentChanges")).toArray();
-        for (const QJsonValue dcv : docChanges) {
-            const QJsonObject dco = dcv.toObject();
-            const QString uri = dco.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("uri")).toString();
-            if (!uri.isEmpty()) {
-                appendJsonEdits(uri, dco.value(QStringLiteral("edits")).toArray());
-            }
-        }
-
-        // Apply bottom-up range edits to each affected workspace buffer or on-disk file.
-        for (auto it = fileEdits.constBegin(); it != fileEdits.constEnd(); ++it) {
-            QString baseText;
-            if (it.key() == normPath && !sourceText.isEmpty()) {
-                baseText = sourceText;
-            } else if (m_openDocumentTexts.contains(it.key())) {
-                baseText = m_openDocumentTexts.value(it.key());
-            } else {
-                QFile f(it.key());
-                if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                    baseText = QString::fromUtf8(f.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-                }
-            }
-            if (!baseText.isEmpty()) {
-                updatedFiles.insert(it.key(), applyTextEditsBottomUp(baseText, it.value()));
-            }
-        }
-        return updatedFiles;
+        QHash<QString, QString> inMemory = m_openDocumentTexts;
+        if (!normPath.isEmpty() && !sourceText.isEmpty()) inMemory.insert(normPath, sourceText);
+        return applyWorkspaceEditJson(editRoot, inMemory);
     }
 
     // Fallback to lexer-aware code-only token replacement strictly when `clangd` is absent on host.
@@ -703,6 +666,59 @@ QString ClangdLspClient::renameSymbolInSource(const QString& sourceCode, int one
     const auto edits = renameSymbol(tempPath, sourceCode, (std::max)(0, oneBasedLine - 1), zeroBasedCol, newName, timeout);
     if (!tempPath.isEmpty()) closeDocument(tempPath);
     return edits.value(tempPath, sourceCode);
+}
+
+QHash<QString, QString> ClangdLspClient::applyWorkspaceEditJson(
+    const QJsonObject& editRoot, const QHash<QString, QString>& inMemoryFiles) {
+    QHash<QString, QVector<LspTextEditSpan>> fileEdits;
+    auto appendJsonEdits = [&](const QString& uri, const QJsonArray& arr) {
+        const QString targetPath = normalizeLocalPath(uri);
+        if (targetPath.isEmpty()) return;
+        auto& vec = fileEdits[targetPath];
+        for (const QJsonValue ev : arr) {
+            const QJsonObject eo = ev.toObject();
+            const QJsonObject r = eo.value(QStringLiteral("range")).toObject();
+            const QJsonObject s = r.value(QStringLiteral("start")).toObject();
+            const QJsonObject e = r.value(QStringLiteral("end")).toObject();
+            vec.append({s.value(QStringLiteral("line")).toInt(0),
+                        s.value(QStringLiteral("character")).toInt(0),
+                        e.value(QStringLiteral("line")).toInt(0),
+                        e.value(QStringLiteral("character")).toInt(0),
+                        eo.value(QStringLiteral("newText")).toString()});
+        }
+    };
+
+    // Per LSP 3.17, prefer `documentChanges` over `changes` when both are provided.
+    const QJsonArray docChanges = editRoot.value(QStringLiteral("documentChanges")).toArray();
+    if (!docChanges.isEmpty()) {
+        for (const QJsonValue dcv : docChanges) {
+            const QJsonObject dco = dcv.toObject();
+            const QString uri = dco.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("uri")).toString();
+            if (!uri.isEmpty()) appendJsonEdits(uri, dco.value(QStringLiteral("edits")).toArray());
+        }
+    } else {
+        const QJsonObject changesObj = editRoot.value(QStringLiteral("changes")).toObject();
+        for (auto it = changesObj.begin(); it != changesObj.end(); ++it) {
+            appendJsonEdits(it.key(), it.value().toArray());
+        }
+    }
+
+    QHash<QString, QString> updatedFiles;
+    for (auto it = fileEdits.constBegin(); it != fileEdits.constEnd(); ++it) {
+        QString baseText;
+        if (inMemoryFiles.contains(it.key())) {
+            baseText = inMemoryFiles.value(it.key());
+        } else {
+            QFile f(it.key());
+            if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                baseText = QString::fromUtf8(f.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+            }
+        }
+        if (!baseText.isEmpty()) {
+            updatedFiles.insert(it.key(), applyTextEditsBottomUp(baseText, it.value()));
+        }
+    }
+    return updatedFiles;
 }
 
 }  // namespace gridlock::core

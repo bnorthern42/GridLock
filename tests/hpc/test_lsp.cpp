@@ -768,4 +768,28 @@ void TestLspCoordinator::testWorkspaceRetentionPrivateTempAndScopeAnalyzer() {
     client.shutdown();
 }
 
+void TestLspCoordinator::testRenamePrefersDocumentChangesOverChanges() {
+    const QString filePath = QStringLiteral("/tmp/gridlock_dual_rename_test.cpp");
+    const QString uri = QUrl::fromLocalFile(filePath).toString();
+    const QJsonObject range{
+        {QStringLiteral("start"), QJsonObject{{QStringLiteral("line"), 0}, {QStringLiteral("character"), 4}}},
+        {QStringLiteral("end"), QJsonObject{{QStringLiteral("line"), 0}, {QStringLiteral("character"), 7}}},
+    };
+    const QJsonObject editRoot{
+        {QStringLiteral("changes"),
+         QJsonObject{{uri, QJsonArray{QJsonObject{{QStringLiteral("range"), range},
+                                                  {QStringLiteral("newText"), QStringLiteral("bar_legacy")}}}}}},
+        {QStringLiteral("documentChanges"),
+         QJsonArray{QJsonObject{
+             {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), uri}, {QStringLiteral("version"), 1}}},
+             {QStringLiteral("edits"),
+              QJsonArray{QJsonObject{{QStringLiteral("range"), range},
+                                     {QStringLiteral("newText"), QStringLiteral("bar_doc")}}}},
+         }}},
+    };
+    const QHash<QString, QString> inMem{{filePath, QStringLiteral("int foo = 1;\n")}};
+    const QHash<QString, QString> updated = ClangdLspClient::applyWorkspaceEditJson(editRoot, inMem);
+    QCOMPARE(updated.value(filePath), QStringLiteral("int bar_doc = 1;\n"));
+}
+
 QTEST_MAIN(TestLspCoordinator)

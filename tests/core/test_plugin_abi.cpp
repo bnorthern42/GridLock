@@ -10,6 +10,7 @@
 #include <QtTest/QtTest>
 
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/plugins/autocmds/AutocmdDispatcher.hpp"
 #include "core/plugins/buffers/BufferExtensionStore.hpp"
@@ -631,6 +632,27 @@ class TestPluginAbi : public QObject {
 
     bridge.notifyPluginUnloading(14u, ctx.pluginId);
     QVERIFY(!bridge.uiRegistry()->panelInfo(pid).has_value());
+  }
+
+  void testWorkspaceTrustDefaultsFalseWhenNoInitLua() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.pluginId = QStringLiteral("trust.probe");
+    ctx.numericPluginId = 99u;
+    ctx.workspaceTrusted = true;
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    bool trusted = true;
+    QCOMPARE(api.core->is_workspace_trusted(api.host_ctx, &trusted), GRIDLOCK_OK);
+    QVERIFY(!trusted);
   }
 };
 

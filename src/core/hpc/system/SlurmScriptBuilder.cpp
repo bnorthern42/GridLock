@@ -8,6 +8,7 @@
 #include "../../managers/ConfigManager.hpp"
 
 #include <QDir>
+#include <QProcess>
 #include <QRegularExpression>
 #include <algorithm>
 
@@ -129,19 +130,35 @@ QString SlurmScriptBuilder::buildStagedBatchScript(const QString& rawScript,
                                                    const QString& targetArgs,
                                                    const QString& stagingDir,
                                                    int basePort) {
+  auto sanitizeSbatchToken = [](const QString& raw, const QString& fallback) -> QString {
+    QString out;
+    out.reserve(raw.size());
+    for (const QChar ch : raw.trimmed()) {
+      const char16_t u = ch.unicode();
+      if ((u >= u'a' && u <= u'z') || (u >= u'A' && u <= u'Z') || (u >= u'0' && u <= u'9') ||
+          u == u'_' || u == u'-' || u == u'.' || u == u'/' || u == u':') {
+        out.append(ch);
+      }
+    }
+    return (out.isEmpty() || out.startsWith(QLatin1Char('-'))) ? fallback : out;
+  };
   QString base = rawScript;
   if (base.trimmed().isEmpty()) {
     base = QStringLiteral("#!/bin/bash\n#SBATCH --job-name=%1\n#SBATCH --partition=%2\n#SBATCH --nodes=%3\n#SBATCH --ntasks-per-node=%4\n%5 \"{FILE}\"\n")
-               .arg(defaults.jobName.isEmpty() ? QStringLiteral("gridlock_debug") : defaults.jobName,
-                    defaults.partition.isEmpty() ? QStringLiteral("batch") : defaults.partition)
+               .arg(sanitizeSbatchToken(defaults.jobName, QStringLiteral("gridlock_debug")),
+                    sanitizeSbatchToken(defaults.partition, QStringLiteral("batch")))
                .arg((std::max)(1, defaults.nodes))
                .arg((std::max)(1, defaults.tasksPerNode))
-               .arg(defaults.mpiLauncher.trimmed().isEmpty() ? QStringLiteral("srun") : defaults.mpiLauncher.trimmed());
+               .arg(sanitizeSbatchToken(defaults.mpiLauncher, QStringLiteral("srun")));
   }
 
   QString wrappedCmd = escapeShellArg(wrapperPath);
   if (!targetBinary.trimmed().isEmpty()) wrappedCmd += QLatin1Char(' ') + escapeShellArg(targetBinary.trimmed());
-  if (!targetArgs.trimmed().isEmpty()) wrappedCmd += QLatin1Char(' ') + targetArgs.trimmed();
+  if (!targetArgs.trimmed().isEmpty()) {
+    for (const QString& argTok : QProcess::splitCommand(targetArgs.trimmed())) {
+      if (!argTok.isEmpty()) wrappedCmd += QLatin1Char(' ') + escapeShellArg(argTok);
+    }
+  }
 
   bool replacedPlaceholder = false;
   for (const QString& tok : {QStringLiteral("\"{FILE}\""), QStringLiteral("\"%%FILE%%\""),
@@ -167,12 +184,12 @@ QString SlurmScriptBuilder::buildStagedBatchScript(const QString& rawScript,
     }
   }
 
-  const QString nodelistMarkerFile = QDir(stagingDir).filePath(QStringLiteral("gridlock_nodelist_${SLURM_JOB_ID}.txt"));
+  const QString escapedStagingDir = escapeShellArg(QDir::cleanPath(stagingDir));
   const QString envPrelude = QStringLiteral(
       "export GRIDLOCK_GDBSERVER_BASE_PORT=%1\n"
-      "if [ -n \"${SLURM_JOB_ID:-}\" ] && [ -n \"${SLURM_NODELIST:-}\" ]; then printf '%s\\n' \"$SLURM_NODELIST\" > \"%2\"; fi")
+      "if [ -n \"${SLURM_JOB_ID:-}\" ] && [ -n \"${SLURM_NODELIST:-}\" ]; then printf '%s\\n' \"$SLURM_NODELIST\" > %2\"/gridlock_nodelist_${SLURM_JOB_ID}.txt\"; fi")
                                  .arg(basePort)
-                                 .arg(nodelistMarkerFile);
+                                 .arg(escapedStagingDir);
   lines.insert(lastHeaderIdx + 1, envPrelude);
 
   if (!replacedPlaceholder && !targetBinary.trimmed().isEmpty()) {

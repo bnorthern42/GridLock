@@ -205,11 +205,19 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
                                    .arg(pal.warningHex,
                                         entry.name.toHtmlEscaped());
                 } else {
-                    const size_t relBase = (m_typedOverlayBaseAddress >= startAddress)
-                                               ? static_cast<size_t>(m_typedOverlayBaseAddress - startAddress)
-                                               : 0;
-                    const QString valStr = gridlock::core::hpc::DwarfStructLayoutAnalyzer::decodeFieldValue(
-                        entry, currentData, relBase);
+                    QString valStr;
+                    if (fStart < startAddress) {
+                        valStr = QStringLiteral("<out of range>");
+                    } else if (m_typedOverlayBaseAddress >= startAddress) {
+                        const size_t relBase = static_cast<size_t>(m_typedOverlayBaseAddress - startAddress);
+                        valStr = gridlock::core::hpc::DwarfStructLayoutAnalyzer::decodeFieldValue(
+                            entry, currentData, relBase);
+                    } else {
+                        auto relEntry = entry;
+                        relEntry.byteOffset = static_cast<size_t>(fStart - startAddress);
+                        valStr = gridlock::core::hpc::DwarfStructLayoutAnalyzer::decodeFieldValue(
+                            relEntry, currentData, 0);
+                    }
                     rowTags << QStringLiteral("<span style=\"color: %1; font-weight: 600;\">%2</span>"
                                               "<span style=\"color: %3;\">(%4)</span>="
                                               "<span style=\"color: %5;\">%6</span>")

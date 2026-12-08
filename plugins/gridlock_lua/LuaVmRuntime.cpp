@@ -97,10 +97,13 @@ int luaPrintBridge(lua_State* L) {
     if (i > 1) out += '\t';
     lua_pushvalue(L, -1);
     lua_pushvalue(L, i);
-    lua_call(L, 1, 1);
-    size_t len = 0u;
-    const char* s = lua_tolstring(L, -1, &len);
-    if (s) out.append(s, len);
+    if (lua_pcall(L, 1, 1, 0) == 0) {
+      size_t len = 0u;
+      const char* s = lua_tolstring(L, -1, &len);
+      if (s) out.append(s, len);
+    } else {
+      out.append("<tostring error>");
+    }
     lua_pop(L, 1);
   }
   lua_pop(L, 1);

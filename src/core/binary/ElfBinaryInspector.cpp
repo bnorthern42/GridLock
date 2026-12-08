@@ -74,6 +74,7 @@ void ElfBinaryInspector::setSourceFileFilter(const QString& sourceFileName) {
     if (m_sourceFileFilter != cleaned) {
         m_sourceFileFilter = cleaned;
         m_cachedDisasmText.clear();
+        m_cachedDisasmFilter.clear();
         m_cachedDecodedInstructions.clear();
         m_dwarfLineToAddr.clear();
         m_dwarfAddrToLine.clear();
@@ -97,7 +98,6 @@ QString ElfBinaryInspector::disassembleSymbol(const QString& symbolName,
     if (!m_valid) return {};
     QString cleanSym = symbolName.trimmed();
     if (cleanSym.startsWith(QStringLiteral("sym."))) cleanSym = cleanSym.mid(4);
-    if (!sourceFilter.trimmed().isEmpty()) const_cast<ElfBinaryInspector*>(this)->setSourceFileFilter(sourceFilter);
 
     // Locate target symbol in parsed ELF symbol table.
     uint64_t symAddr = 0, symSize = 0;
@@ -110,7 +110,7 @@ QString ElfBinaryInspector::disassembleSymbol(const QString& symbolName,
     }
     if (symAddr == 0) return {};
 
-    const QString disasm = disassembleRange(symAddr, symSize, cleanSym);
+    const QString disasm = disassembleRange(symAddr, symSize, cleanSym, sourceFilter);
     if (outLineToAddr) *outLineToAddr = m_dwarfLineToAddr;
     if (outAddrToLine) *outAddrToLine = m_dwarfAddrToLine;
     return disasm;
@@ -127,11 +127,16 @@ QString ElfBinaryInspector::disassembleSymbol(const QString& symbolName,
  * @param startAddr Starting virtual memory address.
  * @param size Byte size of range to disassemble.
  * @param symbolName Enclosing symbol name or placeholder.
+ * @param sourceFilterOverride Optional per-call source filename filter overriding `m_sourceFileFilter`.
  * @return Formatted assembly text.
  */
 QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
-                                             const QString& symbolName) const {
+                                             const QString& symbolName,
+                                             const QString& sourceFilterOverride) const {
     if (!m_valid || size == 0) return {};
+    const QString effectiveFilter = sourceFilterOverride.trimmed().isEmpty()
+                                        ? m_sourceFileFilter
+                                        : QFileInfo(sourceFilterOverride.trimmed()).fileName();
 
     // Expand mid-function requests to enclosing ELF function symbol bounds (capped at 2048 bytes).
     constexpr uint64_t kMaxFunctionWindowBytes = 2048ULL;
@@ -153,9 +158,10 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
         }
     }
 
-    // Return cached function disassembly when bounds and patch generation are unchanged.
+    // Return cached function disassembly when bounds, filter, and patch generation are unchanged.
     if (effectiveStart == m_cachedDisasmStart && effectiveSize == m_cachedDisasmSize &&
-        m_patchedByteCount == m_cachedPatchGen && !m_cachedDisasmText.isEmpty()) {
+        m_patchedByteCount == m_cachedPatchGen && m_cachedDisasmFilter == effectiveFilter &&
+        !m_cachedDisasmText.isEmpty()) {
         return m_cachedDisasmText;
     }
 
@@ -200,8 +206,8 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                     if (const auto exactIt = m_dwarfAddrToLoc.find(d.address); exactIt != m_dwarfAddrToLoc.end()) {
                         const DwarfSourceLocation& loc = exactIt->second;
                         const QString base = QFileInfo(loc.filePath).fileName();
-                        if (loc.line > 0 && (m_sourceFileFilter.isEmpty() ||
-                                             base.compare(m_sourceFileFilter, Qt::CaseInsensitive) == 0)) {
+                        if (loc.line > 0 && (effectiveFilter.isEmpty() ||
+                                             base.compare(effectiveFilter, Qt::CaseInsensitive) == 0)) {
                             mappedLine = loc.line;
                         }
                     } else if (!m_dwarfAddrToLoc.empty()) {
@@ -211,8 +217,8 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                             if (d.address >= it->first && (d.address - it->first) <= 32ULL) {
                                 const DwarfSourceLocation& loc = it->second;
                                 const QString base = QFileInfo(loc.filePath).fileName();
-                                if (loc.line > 0 && (m_sourceFileFilter.isEmpty() ||
-                                                     base.compare(m_sourceFileFilter, Qt::CaseInsensitive) == 0)) {
+                                if (loc.line > 0 && (effectiveFilter.isEmpty() ||
+                                                     base.compare(effectiveFilter, Qt::CaseInsensitive) == 0)) {
                                     mappedLine = loc.line;
                                 }
                             }
@@ -245,6 +251,7 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                     m_cachedDisasmSize = effectiveSize;
                     m_cachedPatchGen = m_patchedByteCount;
                     m_cachedDisasmText = cleanFormatted;
+                    m_cachedDisasmFilter = effectiveFilter;
                     m_cachedDecodedInstructions = decoded;
                     return cleanFormatted;
                 }
@@ -310,8 +317,8 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                         currentAnyDwarfFile.clear();
                         currentAnyDwarfLine = -1;
                     }
-                    if (!m_sourceFileFilter.isEmpty()) {
-                        currentDwarfLine = (dwarfBase.compare(m_sourceFileFilter, Qt::CaseInsensitive) == 0)
+                    if (!effectiveFilter.isEmpty()) {
+                        currentDwarfLine = (dwarfBase.compare(effectiveFilter, Qt::CaseInsensitive) == 0)
                                                ? parsedLine
                                                : -1;
                     } else {
@@ -376,6 +383,7 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                 m_cachedDisasmSize = effectiveSize;
                 m_cachedPatchGen = m_patchedByteCount;
                 m_cachedDisasmText = cleanFormatted;
+                m_cachedDisasmFilter = effectiveFilter;
                 return cleanFormatted;
             }
         }

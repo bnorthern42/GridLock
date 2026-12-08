@@ -13,12 +13,14 @@ inline const char* preloadTrackerCSource() {
 // Lightweight >=4 KB malloc/calloc/realloc/free caller-attribution preload library.
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <unwind.h>
@@ -102,9 +104,24 @@ static void maybe_flush_locked(int force) {
   struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
   uint64_t now = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
   if (!force && g_ever_flushed && g_unsaved_delta < 65536ULL && (now - g_last_flush_ms) < 35ULL) return;
-  char tmp_p[128], out_p[128]; int pid = (int)getpid();
-  snprintf(tmp_p, sizeof(tmp_p), "/tmp/gridlock_mem_%d.tsv.tmp", pid); snprintf(out_p, sizeof(out_p), "/tmp/gridlock_mem_%d.tsv", pid);
-  FILE* fp = fopen(tmp_p, "w"); if (!fp) return;
+  char dir_p[256], tmp_p[320], out_p[320]; int pid = (int)getpid();
+  const char* env_dir = getenv("GRIDLOCK_MEMTRACK_DIR");
+  const char* xdg_rt = getenv("XDG_RUNTIME_DIR");
+  const char* home = getenv("HOME");
+  if (env_dir && env_dir[0] == '/') snprintf(dir_p, sizeof(dir_p), "%s", env_dir);
+  else if (xdg_rt && xdg_rt[0] == '/') snprintf(dir_p, sizeof(dir_p), "%s/gridlock_memtrack", xdg_rt);
+  else if (home && home[0] == '/') snprintf(dir_p, sizeof(dir_p), "%s/.cache/gridlock_memtrack", home);
+  else return;
+  (void)mkdir(dir_p, 0700);
+  struct stat dst;
+  if (lstat(dir_p, &dst) != 0 || !S_ISDIR(dst.st_mode) || S_ISLNK(dst.st_mode) || dst.st_uid != geteuid()) return;
+  snprintf(tmp_p, sizeof(tmp_p), "%s/gridlock_mem_%d.tsv.tmp", dir_p, pid);
+  snprintf(out_p, sizeof(out_p), "%s/gridlock_mem_%d.tsv", dir_p, pid);
+  (void)unlink(tmp_p);
+  int fd = open(tmp_p, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+  if (fd < 0) return;
+  FILE* fp = fdopen(fd, "w");
+  if (!fp) { close(fd); (void)unlink(tmp_p); return; }
   for (uint32_t i = 0; i < BUCKET_SLOTS; ++i)
     if (g_buckets[i].used && (g_buckets[i].live_bytes > 0 || g_buckets[i].peak_bytes >= 65536ULL))
       fprintf(fp, "%s\t%s\t%llu\t%llu\t%llu\n", g_buckets[i].module, g_buckets[i].symbol,

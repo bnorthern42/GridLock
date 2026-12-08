@@ -336,6 +336,10 @@ public:
                                          const QString& newName,
                                          std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
+    /** @brief Applies an LSP `WorkspaceEdit` JSON object (`documentChanges` preferred over `changes`) to @p inMemoryFiles or disk. */
+    static QHash<QString, QString> applyWorkspaceEditJson(const QJsonObject& editRoot,
+                                                          const QHash<QString, QString>& inMemoryFiles = {});
+
     /**
      * @brief Performs clangd AST `WorkspaceEdit` symbol renaming on a single source buffer (1-based line).
      * @param sourceCode Full C/C++ source buffer text.

@@ -167,10 +167,12 @@ int l_dbg_add_breakpoint(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt || !rt->host()->dbg || !rt->host()->dbg->set_breakpoint) return 0;
   const char* targetRaw = luaL_checkstring(L, 1);
-  const std::string targetStr(targetRaw ? targetRaw : "");
-  if (targetStr.empty()) {
+  if (!targetRaw || targetRaw[0] == '\0') {
     return luaL_error(L, "gl.dbg.add_breakpoint requires a non-empty target");
   }
+  const bool hasOptsTable = (lua_gettop(L) >= 2 && !lua_isnil(L, 2));
+  if (hasOptsTable) luaL_checktype(L, 2, LUA_TTABLE);
+  const std::string targetStr(targetRaw);
 
   std::string fileOrSym = targetStr;
   int32_t line = 0;
@@ -195,8 +197,7 @@ int l_dbg_add_breakpoint(lua_State* L) {
   int32_t rankFilter = -1;
   bool autoContinue = false;
   void* onHitSlot = nullptr;
-  if (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) {
-    luaL_checktype(L, 2, LUA_TTABLE);
+  if (hasOptsTable) {
     (void)optDbgFieldString(L, 2, "condition", condition);
     (void)optDbgFieldString(L, 2, "log_expr", logExpr);
     rankFilter = static_cast<int32_t>(optDbgFieldInt(L, 2, "rank", -1));
@@ -467,44 +468,49 @@ int l_dbg_add_event_point(lua_State* L) {
     return luaL_error(L, "gl.dbg.add_event_point unavailable");
   }
   luaL_checktype(L, 1, LUA_TTABLE);
-  auto optFieldStr = [&](const char* key) -> std::string {
-    lua_getfield(L, 1, key);
-    std::string out;
-    if (lua_isstring(L, -1)) out = lua_tostring(L, -1);
-    lua_pop(L, 1);
-    return out;
-  };
-  auto optFieldBool = [&](const char* key, bool fallback) -> bool {
-    lua_getfield(L, 1, key);
-    const bool res = lua_isnil(L, -1) ? fallback : (lua_toboolean(L, -1) != 0);
-    lua_pop(L, 1);
-    return res;
-  };
-  const std::string typeStr = optFieldStr("type");
-  const std::string targetStr = optFieldStr("target");
-  if (targetStr.empty()) {
-    return luaL_error(L, "gl.dbg.add_event_point requires spec.target");
-  }
-  const std::string condStr = optFieldStr("condition");
-  const std::string scopeStr = optFieldStr("scope");
-  const std::string logStr = optFieldStr("log");
-  const bool defaultSuspend = (typeStr != "tracepoint" && logStr.empty());
-
-  gridlock_event_point_create_desc_t desc = {};
-  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
-  desc.type_utf8 = typeStr.empty() ? nullptr : typeStr.c_str();
-  desc.target_utf8 = targetStr.c_str();
-  desc.condition_utf8 = condStr.empty() ? nullptr : condStr.c_str();
-  desc.scope_utf8 = scopeStr.empty() ? nullptr : scopeStr.c_str();
-  desc.log_template_utf8 = logStr.empty() ? nullptr : logStr.c_str();
-  desc.suspend = optFieldBool("suspend", defaultSuspend) ? 1 : 0;
-  desc.create_checkpoint = optFieldBool("checkpoint", false) ? 1 : 0;
-  desc.capture_stack = optFieldBool("capture_stack", false) ? 1 : 0;
-
   uint64_t createdId = 0;
-  const GridLockStatus st =
-      rt->host()->dbg->add_event_point(rt->host()->host_ctx, &desc, &createdId);
-  if (st != GRIDLOCK_OK) return luaL_error(L, "gl.dbg.add_event_point failed");
+  const char* errMsg = nullptr;
+  {
+    auto optFieldStr = [&](const char* key) -> std::string {
+      lua_getfield(L, 1, key);
+      std::string out;
+      if (lua_isstring(L, -1)) out = lua_tostring(L, -1);
+      lua_pop(L, 1);
+      return out;
+    };
+    auto optFieldBool = [&](const char* key, bool fallback) -> bool {
+      lua_getfield(L, 1, key);
+      const bool res = lua_isnil(L, -1) ? fallback : (lua_toboolean(L, -1) != 0);
+      lua_pop(L, 1);
+      return res;
+    };
+    const std::string typeStr = optFieldStr("type");
+    const std::string targetStr = optFieldStr("target");
+    if (targetStr.empty()) {
+      errMsg = "gl.dbg.add_event_point requires spec.target";
+    } else {
+      const std::string condStr = optFieldStr("condition");
+      const std::string scopeStr = optFieldStr("scope");
+      const std::string logStr = optFieldStr("log");
+      const bool defaultSuspend = (typeStr != "tracepoint" && logStr.empty());
+
+      gridlock_event_point_create_desc_t desc = {};
+      desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+      desc.type_utf8 = typeStr.empty() ? nullptr : typeStr.c_str();
+      desc.target_utf8 = targetStr.c_str();
+      desc.condition_utf8 = condStr.empty() ? nullptr : condStr.c_str();
+      desc.scope_utf8 = scopeStr.empty() ? nullptr : scopeStr.c_str();
+      desc.log_template_utf8 = logStr.empty() ? nullptr : logStr.c_str();
+      desc.suspend = optFieldBool("suspend", defaultSuspend) ? 1 : 0;
+      desc.create_checkpoint = optFieldBool("checkpoint", false) ? 1 : 0;
+      desc.capture_stack = optFieldBool("capture_stack", false) ? 1 : 0;
+
+      const GridLockStatus st =
+          rt->host()->dbg->add_event_point(rt->host()->host_ctx, &desc, &createdId);
+      if (st != GRIDLOCK_OK) errMsg = "gl.dbg.add_event_point failed";
+    }
+  }
+  if (errMsg) return luaL_error(L, "%s", errMsg);
   lua_pushinteger(L, static_cast<lua_Integer>(createdId));
   return 1;
 }

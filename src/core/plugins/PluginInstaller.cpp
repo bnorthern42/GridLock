@@ -135,7 +135,7 @@ bool PluginInstaller::startInstallFromGit(const QString& repoSpec, const QString
   m_syncQueue.enqueue(task);
   m_running = true;
   launchNextSyncTask();
-  return m_running;
+  return m_running || !m_anySyncError;
 }
 
 bool PluginInstaller::startInstallFromGitHub(const QString& repoUrl, const QString& gitRef,
@@ -217,7 +217,7 @@ bool PluginInstaller::syncFromManifests(const QString& userManifestPath,
 
   m_running = true;
   launchNextSyncTask();
-  return m_running;
+  return m_running || !m_anySyncError;
 }
 
 bool PluginInstaller::startUpdatePlugins(const QVector<PluginUpdateTarget>& targets) {
@@ -246,7 +246,7 @@ bool PluginInstaller::startUpdatePlugins(const QVector<PluginUpdateTarget>& targ
 
   m_running = true;
   launchNextSyncTask();
-  return m_running;
+  return m_running || !m_anySyncError;
 }
 
 void PluginInstaller::launchNextSyncTask() {

@@ -89,7 +89,9 @@ bool ElfBinaryInspector::loadFromData(const QByteArray& data, const QString& sou
     m_cachedDisasmSize = 0;
     m_cachedPatchGen = -1;
     m_cachedDisasmText.clear();
+    m_cachedDisasmFilter.clear();
     m_cachedDecodedInstructions.clear();
+    m_inlineDwarfReader.reset();
     m_fileData = data;
     m_filePath = sourcePath;
 
@@ -200,6 +202,9 @@ void ElfBinaryInspector::parseSections() {
     m_sections.reserve(ehdr->e_shnum);
     for (uint16_t i = 0; i < ehdr->e_shnum; ++i) {
         const auto& sh = shdrs[i];
+        if (sh.sh_type == SHT_NULL) {
+            continue;
+        }
         ElfSectionInfo info;
         // Resolve section name string using bounded length scan inside .shstrtab
         if (shstrtab && sh.sh_name < shstrtabSize) {
@@ -345,8 +350,10 @@ void ElfBinaryInspector::extractStrings() {
             continue;
         }
 
-        // Verify section boundaries reside within raw file buffer
-        if (sec.offset + sec.size > static_cast<uint64_t>(m_fileData.size())) {
+        // Verify section boundaries reside within raw file buffer without overflow
+        uint64_t secEnd = 0;
+        if (__builtin_add_overflow(sec.offset, sec.size, &secEnd) ||
+            secEnd > static_cast<uint64_t>(m_fileData.size())) {
             continue;
         }
 
@@ -412,8 +419,9 @@ QByteArray ElfBinaryInspector::readVirtualMemory(uint64_t vaddr, size_t length) 
         return {};
     }
     // Search for section header containing vaddr
+    const uint64_t fileSize = static_cast<uint64_t>(m_fileData.size());
     for (const auto& sec : m_sections) {
-        if (vaddr >= sec.address && vaddr < (sec.address + sec.size)) {
+        if (vaddr >= sec.address && (vaddr - sec.address) < sec.size) {
             const uint64_t delta = vaddr - sec.address;
             const uint64_t avail = sec.size - delta;
             const size_t toRead = std::min<size_t>(length, static_cast<size_t>(avail));
@@ -421,9 +429,13 @@ QByteArray ElfBinaryInspector::readVirtualMemory(uint64_t vaddr, size_t length) 
             if (sec.isNobits) {
                 return QByteArray(static_cast<int>(toRead), '\0');
             }
-            // Verify file offset range fits within disk buffer
-            if (sec.offset + delta + toRead <= static_cast<uint64_t>(m_fileData.size())) {
-                return m_fileData.mid(static_cast<qsizetype>(sec.offset + delta),
+            // Verify file offset range fits within disk buffer without overflow
+            uint64_t fileOff = 0;
+            uint64_t readEnd = 0;
+            if (!__builtin_add_overflow(sec.offset, delta, &fileOff) &&
+                !__builtin_add_overflow(fileOff, static_cast<uint64_t>(toRead), &readEnd) &&
+                readEnd <= fileSize) {
+                return m_fileData.mid(static_cast<qsizetype>(fileOff),
                                       static_cast<qsizetype>(toRead));
             }
         }
@@ -446,8 +458,9 @@ bool ElfBinaryInspector::writeVirtualMemory(uint64_t vaddr, const QByteArray& da
         return false;
     }
     // Search for section header containing vaddr
+    const uint64_t fileSize = static_cast<uint64_t>(m_fileData.size());
     for (const auto& sec : m_sections) {
-        if (vaddr >= sec.address && vaddr < (sec.address + sec.size)) {
+        if (vaddr >= sec.address && (vaddr - sec.address) < sec.size) {
             const uint64_t delta = vaddr - sec.address;
             const uint64_t avail = sec.size - delta;
             // Ensure payload fits within section boundaries
@@ -458,9 +471,13 @@ bool ElfBinaryInspector::writeVirtualMemory(uint64_t vaddr, const QByteArray& da
             if (sec.isNobits) {
                 return false;
             }
-            // Overwrite bytes within the memory buffer
-            if (sec.offset + delta + data.size() <= static_cast<uint64_t>(m_fileData.size())) {
-                memcpy(m_fileData.data() + sec.offset + delta, data.constData(), data.size());
+            // Overwrite bytes within the memory buffer using overflow-safe bounds
+            uint64_t fileOff = 0;
+            uint64_t writeEnd = 0;
+            if (!__builtin_add_overflow(sec.offset, delta, &fileOff) &&
+                !__builtin_add_overflow(fileOff, static_cast<uint64_t>(data.size()), &writeEnd) &&
+                writeEnd <= fileSize) {
+                memcpy(m_fileData.data() + fileOff, data.constData(), data.size());
                 m_patchedByteCount += data.size();
                 return true;
             }

@@ -322,21 +322,19 @@ int l_dbg_read_register(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt || !rt->host()->dbg || !rt->host()->dbg->send_mi_async) return 0;
   const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
-  const char* regRaw = luaL_checkstring(L, 2);
-  std::string regName(regRaw ? regRaw : "");
-  if (regName.empty()) return luaL_error(L, "read_register requires a non-empty register name");
-  if (regName[0] != '$') regName.insert(regName.begin(), '$');
-  if (regName.size() < 2 || regName.size() > 33) {
-    return luaL_error(L, "read_register: invalid register name length");
-  }
-  for (size_t i = 1; i < regName.size(); ++i) {
-    const unsigned char c = static_cast<unsigned char>(regName[i]);
-    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                    (c >= '0' && c <= '9') || c == '_' || c == '.';
-    if (!ok) {
+  size_t rawLen = 0u;
+  const char* regRaw = luaL_checklstring(L, 2, &rawLen);
+  if (!regRaw || rawLen == 0u) return luaL_error(L, "read_register requires a non-empty register name");
+  const size_t startIdx = (regRaw[0] == '$') ? 1u : 0u;
+  const size_t nameLen = rawLen - startIdx;
+  if (nameLen == 0u || nameLen > 32u) return luaL_error(L, "read_register: invalid register name length");
+  for (size_t i = startIdx; i < rawLen; ++i) {
+    const unsigned char c = static_cast<unsigned char>(regRaw[i]);
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.')) {
       return luaL_error(L, "read_register: invalid character in register name");
     }
   }
+  const std::string regName = (regRaw[0] == '$') ? std::string(regRaw, rawLen) : ("$" + std::string(regRaw, rawLen));
   const std::string cmd = "-data-evaluate-expression \"(unsigned long long)" + regName + "\"";
   void* slot = nullptr;
   gridlock_mi_reply_fn_t cb = nullptr;
@@ -354,46 +352,46 @@ int l_dbg_read_memory(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt || !rt->host()->dbg || !rt->host()->dbg->send_mi_async) return 0;
   const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
-  std::string addrStr;
+  const lua_Integer byteLenRaw = luaL_checkinteger(L, 3);
+  if (byteLenRaw <= 0) return luaL_error(L, "read_memory requires valid address and positive length");
+  char hexBuf[32]{};
+  const char* addrPtr = nullptr;
+  size_t addrLen = 0u;
   if (lua_type(L, 2) == LUA_TNUMBER) {
-    char hexBuf[32]{};
     const auto addrVal = static_cast<unsigned long long>(lua_tointeger(L, 2));
-    std::snprintf(hexBuf, sizeof(hexBuf), "0x%llx", addrVal);
-    addrStr = hexBuf;
+    const int n = std::snprintf(hexBuf, sizeof(hexBuf), "0x%llx", addrVal);
+    addrPtr = hexBuf;
+    addrLen = (n > 0) ? static_cast<size_t>(n) : 0u;
   } else {
-    const char* s = luaL_checkstring(L, 2);
-    addrStr = s ? s : "";
-    auto isValidAddrStr = [](const std::string& str) -> bool {
-      if (str.empty() || str.size() > 64) return false;
-      if (str.size() >= 3 && str[0] == '0' && (str[1] == 'x' || str[1] == 'X')) {
-        if (str.size() > 18) return false;
-        for (size_t i = 2; i < str.size(); ++i) {
-          const unsigned char c = static_cast<unsigned char>(str[i]);
+    addrPtr = luaL_checklstring(L, 2, &addrLen);
+    auto isValidAddrStr = [](const char* s, size_t len) -> bool {
+      if (!s || len == 0u || len > 64u) return false;
+      if (len >= 3u && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        if (len > 18u) return false;
+        for (size_t i = 2u; i < len; ++i) {
+          const unsigned char c = static_cast<unsigned char>(s[i]);
           if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
         }
         return true;
       }
-      if (str[0] == '$' && str.size() >= 2 && str.size() <= 33) {
-        for (size_t i = 1; i < str.size(); ++i) {
-          const unsigned char c = static_cast<unsigned char>(str[i]);
+      if (s[0] == '$' && len >= 2u && len <= 33u) {
+        for (size_t i = 1u; i < len; ++i) {
+          const unsigned char c = static_cast<unsigned char>(s[i]);
           if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
         }
         return true;
       }
-      for (size_t i = 0; i < str.size(); ++i) {
-        const unsigned char c = static_cast<unsigned char>(str[i]);
+      for (size_t i = 0u; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
         if (!(c >= '0' && c <= '9')) return false;
       }
-      return str.size() <= 20;
+      return len <= 20u;
     };
-    if (!isValidAddrStr(addrStr)) {
-      return luaL_error(L, "read_memory: invalid address expression");
-    }
+    if (!isValidAddrStr(addrPtr, addrLen)) return luaL_error(L, "read_memory: invalid address expression");
   }
-  const lua_Integer byteLenRaw = luaL_checkinteger(L, 3);
-  if (addrStr.empty() || byteLenRaw <= 0) return luaL_error(L, "read_memory requires valid address and positive length");
+  if (!addrPtr || addrLen == 0u) return luaL_error(L, "read_memory requires valid address and positive length");
   const long long clampedLen = std::min<long long>(static_cast<long long>(byteLenRaw), 1048576LL);
-  const std::string cmd = "-data-read-memory-bytes " + addrStr + " " + std::to_string(clampedLen);
+  const std::string cmd = "-data-read-memory-bytes " + std::string(addrPtr, addrLen) + " " + std::to_string(clampedLen);
   void* slot = nullptr;
   gridlock_mi_reply_fn_t cb = nullptr;
   if (lua_isfunction(L, 4)) {
@@ -410,28 +408,40 @@ int l_dbg_register_type_visualizer(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt || !rt->host()->dbg || !rt->host()->dbg->register_type_visualizer) return 0;
   luaL_checktype(L, 1, LUA_TTABLE);
-  std::string visId, regexStr;
-  const char* idRaw = optFieldString(L, 1, "id", visId);
-  const char* rxRaw = optFieldString(L, 1, "type_regex", regexStr);
-  if (!idRaw || !rxRaw) return luaL_error(L, "register_type_visualizer requires 'id' and 'type_regex'");
-  const auto prio = static_cast<int32_t>(optFieldInt(L, 1, "priority", 0));
-
   lua_getfield(L, 1, "format");
-  luaL_checktype(L, -1, LUA_TFUNCTION);
-  void* slot = rt->retainCallback(-1, visId);
+  if (!lua_isfunction(L, -1)) {
+    lua_pop(L, 1);
+    return luaL_error(L, "register_type_visualizer requires a 'format' function");
+  }
   lua_pop(L, 1);
+  const char* errMsg = nullptr;
+  GridLockStatus st = GRIDLOCK_ERR_INVALID_ARG;
+  {
+    std::string visId, regexStr;
+    const char* idRaw = optFieldString(L, 1, "id", visId);
+    const char* rxRaw = optFieldString(L, 1, "type_regex", regexStr);
+    if (!idRaw || !rxRaw) {
+      errMsg = "register_type_visualizer requires 'id' and 'type_regex'";
+    } else {
+      const auto prio = static_cast<int32_t>(optFieldInt(L, 1, "priority", 0));
+      lua_getfield(L, 1, "format");
+      void* slot = rt->retainCallback(-1, visId);
+      lua_pop(L, 1);
 
-  gridlock_type_visualizer_desc_t desc = {};
-  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
-  desc.visualizer_id_utf8 = visId.c_str();
-  desc.type_regex_utf8 = regexStr.c_str();
-  desc.priority = prio;
-  desc.format_fn = &trampolineTypeVisualizerFn;
-  desc.plugin_ctx = slot;
+      gridlock_type_visualizer_desc_t desc = {};
+      desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+      desc.visualizer_id_utf8 = visId.c_str();
+      desc.type_regex_utf8 = regexStr.c_str();
+      desc.priority = prio;
+      desc.format_fn = &trampolineTypeVisualizerFn;
+      desc.plugin_ctx = slot;
 
-  const GridLockStatus st = rt->host()->dbg->register_type_visualizer(rt->host()->host_ctx, &desc);
-  if (st == GRIDLOCK_OK) rt->trackVisualizer(visId);
-  else rt->releaseCallbackSlot(slot);
+      st = rt->host()->dbg->register_type_visualizer(rt->host()->host_ctx, &desc);
+      if (st == GRIDLOCK_OK) rt->trackVisualizer(visId);
+      else rt->releaseCallbackSlot(slot);
+    }
+  }
+  if (errMsg) return luaL_error(L, "%s", errMsg);
   lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
   return 1;
 }
@@ -468,26 +478,35 @@ int l_dbg_clear_rank_badge(lua_State* L) {
 int l_ui_create_panel(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt || !rt->host()->ui || !rt->host()->ui->create_panel) return 0;
+  const bool argIsString = lua_isstring(L, 1) != 0;
+  const char* arg2Dock = argIsString ? luaL_optstring(L, 2, "bottom") : nullptr;
+  const char* arg3Kind = argIsString ? luaL_optstring(L, 3, "table") : nullptr;
+  if (!argIsString) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "key");
+    const bool hasKey = lua_isstring(L, -1) != 0;
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "title");
+    const bool hasTitle = lua_isstring(L, -1) != 0;
+    lua_pop(L, 1);
+    if (!hasKey && !hasTitle) return luaL_error(L, "gl.ui.create_panel requires 'key' or 'title'");
+  }
   std::string key, title, kindStr, dockStr;
   std::vector<std::string> colStorage;
   std::vector<const char*> colPtrs;
   uint64_t customBufId = 0u;
 
-  if (lua_isstring(L, 1)) {
+  if (argIsString) {
     title = lua_tostring(L, 1);
     key = sanitizePanelKey(title.c_str());
-    dockStr = luaL_optstring(L, 2, "bottom");
-    kindStr = luaL_optstring(L, 3, "table");
+    dockStr = arg2Dock ? arg2Dock : "bottom";
+    kindStr = arg3Kind ? arg3Kind : "table";
   } else {
-    luaL_checktype(L, 1, LUA_TTABLE);
     const char* keyRaw = optFieldString(L, 1, "key", key);
     const char* titleRaw = optFieldString(L, 1, "title", title);
     (void)optFieldString(L, 1, "kind", kindStr);
     if (!optFieldString(L, 1, "dock", dockStr)) (void)optFieldString(L, 1, "location", dockStr);
-    if (!keyRaw) {
-      if (!titleRaw) return luaL_error(L, "gl.ui.create_panel requires 'key' or 'title'");
-      key = sanitizePanelKey(titleRaw);
-    }
+    if (!keyRaw) key = sanitizePanelKey(titleRaw ? titleRaw : "");
     if (!titleRaw) title = key;
     lua_getfield(L, 1, "columns");
     if (lua_istable(L, -1)) {

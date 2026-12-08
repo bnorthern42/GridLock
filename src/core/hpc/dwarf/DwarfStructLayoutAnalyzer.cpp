@@ -325,6 +325,21 @@ QString DwarfStructLayoutAnalyzer::decodeFieldValue(const StructFieldLayout& fie
             return QStringLiteral("0x%1").arg(v, 8, 16, QChar('0'));
         }
     }
+    if (field.isBitfield && field.bitWidth > 0 && field.byteSize > 0 && field.byteSize <= 8) {
+        const int storageBits = static_cast<int>(field.byteSize) * 8;
+        if (field.bitOffset < 0 || field.bitOffset >= storageBits) {
+            return QStringLiteral("<out of range>");
+        }
+        uint64_t raw = 0;
+        std::memcpy(&raw, ptr, field.byteSize);
+        const int clampedWidth = (std::min)(field.bitWidth, storageBits - field.bitOffset);
+        const uint64_t mask = (clampedWidth >= 64) ? ~uint64_t(0) : ((uint64_t(1) << clampedWidth) - 1ULL);
+        const uint64_t bits = (raw >> static_cast<unsigned>(field.bitOffset)) & mask;
+        if (t == QLatin1String("bool")) {
+            return (bits != 0) ? QStringLiteral("true") : QStringLiteral("false");
+        }
+        return QStringLiteral("%1 (0x%2)").arg(bits).arg(bits, 0, 16);
+    }
     if (t == QLatin1String("bool") && field.byteSize == 1) {
         return (static_cast<uint8_t>(*ptr) != 0) ? QStringLiteral("true") : QStringLiteral("false");
     }
@@ -337,17 +352,6 @@ QString DwarfStructLayoutAnalyzer::decodeFieldValue(const StructFieldLayout& fie
         double v = 0.0;
         std::memcpy(&v, ptr, 8);
         return QString::number(v, 'g', 10);
-    }
-    if (field.isBitfield && field.bitWidth > 0 && field.byteSize <= 8) {
-        if (field.bitOffset < 0 || field.bitOffset >= 64) {
-            return QStringLiteral("<out of range>");
-        }
-        uint64_t raw = 0;
-        std::memcpy(&raw, ptr, field.byteSize);
-        const int clampedWidth = std::min<int>(field.bitWidth, 64 - field.bitOffset);
-        const uint64_t mask = (clampedWidth >= 64) ? ~uint64_t(0) : ((uint64_t(1) << clampedWidth) - 1ULL);
-        const uint64_t bits = (raw >> static_cast<unsigned>(field.bitOffset)) & mask;
-        return QStringLiteral("%1 (0x%2)").arg(bits).arg(bits, 0, 16);
     }
     const bool isUnsigned = t.contains(QStringLiteral("unsigned")) || t.startsWith(QStringLiteral("uint")) || t == QLatin1String("size_t");
     if (field.byteSize == 1) {

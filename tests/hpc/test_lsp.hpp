@@ -73,4 +73,9 @@ private slots:
      * @brief Verifies workspace clangd retention for external headers/symlinks, backoff guard, private temp dir, path validation, and single-line struct scope analysis.
      */
     void testWorkspaceRetentionPrivateTempAndScopeAnalyzer();
+
+    /**
+     * @brief Verifies WorkspaceEdit prefers `documentChanges` over `changes` when both keys are present.
+     */
+    void testRenamePrefersDocumentChangesOverChanges();
 };

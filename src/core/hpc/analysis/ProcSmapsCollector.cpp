@@ -7,6 +7,8 @@
 #include "GridlockMemtrackSource.hpp"
 
 #include <cxxabi.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
 #include <cstdlib>
@@ -24,32 +26,40 @@
 
 namespace gridlock::core {
 
-QString ProcSmapsCollector::syncPreloadTrackerEnvironment(bool enabled) {
-  if (!enabled) {
-    qunsetenv("GRIDLOCK_MEMTRACK_SO");
-    return QString();
-  }
+namespace {
+
+QString resolvePrivateMemtrackDir(bool createIfMissing) {
   QString baseDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-  if (baseDir.isEmpty()) {
-    baseDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-  }
-  if (baseDir.isEmpty()) {
-    qunsetenv("GRIDLOCK_MEMTRACK_SO");
-    return QString();
-  }
+  if (baseDir.isEmpty()) baseDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+  if (baseDir.isEmpty()) return {};
   const QString privDir = QDir(baseDir).filePath(QStringLiteral("gridlock_memtrack"));
-  if (!QDir().mkpath(privDir)) {
-    qunsetenv("GRIDLOCK_MEMTRACK_SO");
-    return QString();
+  if (createIfMissing) {
+    if (!QDir().mkpath(privDir)) return {};
+    QFile::setPermissions(privDir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
   }
-  QFile::setPermissions(privDir,
-                        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
   const QFileInfo dirInfo(privDir);
   if (!dirInfo.exists() || !dirInfo.isDir() || dirInfo.isSymLink() ||
       dirInfo.ownerId() != static_cast<uint>(::geteuid())) {
+    return {};
+  }
+  return privDir;
+}
+
+}  // namespace
+
+QString ProcSmapsCollector::syncPreloadTrackerEnvironment(bool enabled) {
+  if (!enabled) {
     qunsetenv("GRIDLOCK_MEMTRACK_SO");
+    qunsetenv("GRIDLOCK_MEMTRACK_DIR");
     return QString();
   }
+  const QString privDir = resolvePrivateMemtrackDir(true);
+  if (privDir.isEmpty()) {
+    qunsetenv("GRIDLOCK_MEMTRACK_SO");
+    qunsetenv("GRIDLOCK_MEMTRACK_DIR");
+    return QString();
+  }
+  qputenv("GRIDLOCK_MEMTRACK_DIR", privDir.toUtf8());
 
   const QString cPath = QDir(privDir).filePath(QStringLiteral("gridlock_memtrack_v2.c"));
   const QString soPath = QDir(privDir).filePath(QStringLiteral("gridlock_memtrack_v2.so"));
@@ -226,12 +236,34 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
   static QMutex s_offsetSymCacheMutex;
   static QHash<QString, QString> s_offsetSymCache;
   uint64_t trackedHeapTotal = 0;
-  QFile tsv(QStringLiteral("/tmp/gridlock_mem_%1.tsv").arg(pid));
-  if (tsv.open(QIODevice::ReadOnly | QIODevice::Text)) {
+  const QString memtrackDir = resolvePrivateMemtrackDir(false);
+  const QString tsvPath = memtrackDir.isEmpty()
+                              ? QString()
+                              : QDir(memtrackDir).filePath(QStringLiteral("gridlock_mem_%1.tsv").arg(pid));
+  QByteArray tsvBytes;
+  if (!tsvPath.isEmpty()) {
+    const QByteArray pathUtf8 = tsvPath.toUtf8();
+    const int fd = ::open(pathUtf8.constData(), O_RDONLY | O_NOFOLLOW);
+    if (fd >= 0) {
+      struct stat st {};
+      if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == ::geteuid()) {
+        QFile tsv;
+        if (tsv.open(fd, QIODevice::ReadOnly | QIODevice::Text, QFileDevice::AutoCloseHandle)) {
+          tsvBytes = tsv.readAll();
+        } else {
+          ::close(fd);
+        }
+      } else {
+        ::close(fd);
+      }
+    }
+  }
+  if (!tsvBytes.isEmpty()) {
+    static const QRegularExpression hexOffRx(QStringLiteral("^\\+0x[0-9a-fA-F]{1,16}$"));
     struct TsvRow { QString modPath, modBase, symLabel; uint64_t liveB, peakB, count; };
     QVector<TsvRow> parsedRows;
     QHash<QString, QStringList> pendingByModule;
-    for (const QByteArray& rawRow : tsv.readAll().split('\n')) {
+    for (const QByteArray& rawRow : tsvBytes.split('\n')) {
       const QStringList cols = QString::fromUtf8(rawRow).trimmed().split(QLatin1Char('\t'));
       if (cols.size() < 5) continue;
       const uint64_t liveB = cols[2].toULongLong(), peakB = cols[3].toULongLong(), count = cols[4].toULongLong();
@@ -239,7 +271,7 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
       const QString modBase = cols[0].startsWith(QLatin1Char('/')) ? QFileInfo(cols[0]).fileName() : cols[0];
       const QString symLabel = demangleSymbol(cols[1]);
       parsedRows.push_back({cols[0], modBase, symLabel, liveB, peakB, count});
-      if (symLabel.startsWith(QLatin1String("+0x")) && QFileInfo::exists(cols[0])) {
+      if (hexOffRx.match(symLabel).hasMatch() && QFileInfo::exists(cols[0]) && !cols[0].startsWith(QLatin1Char('-'))) {
         const QString cacheKey = cols[0] + QLatin1Char('@') + symLabel;
         QMutexLocker lock(&s_offsetSymCacheMutex);
         if (!s_offsetSymCache.contains(cacheKey) && !pendingByModule[cols[0]].contains(symLabel)) {
@@ -249,13 +281,17 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
     }
     // Batch addr2line resolution once per module instead of spawning a process per row.
     for (auto it = pendingByModule.cbegin(); it != pendingByModule.cend(); ++it) {
-      QStringList args = {QStringLiteral("-f"), QStringLiteral("-C"), QStringLiteral("-e"), it.key()};
+      QStringList args = {QStringLiteral("-f"), QStringLiteral("-C"), QStringLiteral("-e"), it.key(), QStringLiteral("--")};
       for (const QString& offSym : it.value()) args.append(offSym.mid(1));
       QProcess a2l;
       a2l.start(QStringLiteral("addr2line"), args);
-      const QStringList lines = (a2l.waitForFinished(1200) && a2l.exitCode() == 0)
-                                    ? QString::fromUtf8(a2l.readAllStandardOutput()).split(QLatin1Char('\n'))
-                                    : QStringList();
+      QStringList lines;
+      if (!a2l.waitForFinished(1200)) {
+        a2l.kill();
+        a2l.waitForFinished(200);
+      } else if (a2l.exitStatus() == QProcess::NormalExit && a2l.exitCode() == 0) {
+        lines = QString::fromUtf8(a2l.readAllStandardOutput()).split(QLatin1Char('\n'));
+      }
       QMutexLocker lock(&s_offsetSymCacheMutex);
       for (int i = 0; i < it.value().size(); ++i) {
         const QString fn = (i * 2 < lines.size()) ? lines.at(i * 2).trimmed() : QString();

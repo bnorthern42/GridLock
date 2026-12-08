@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QtTest/QtTest>
 
+#include <elf.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -22,8 +23,10 @@
 #include "core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "core/hpc/dap/DapCoordinator.hpp"
+#include "core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/hpc/system/LocalSlurmBackend.hpp"
+#include "core/hpc/system/SlurmScriptBuilder.hpp"
 #include "core/managers/BreakpointManager.hpp"
 #include "core/models/VariableTreeModel.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
@@ -284,6 +287,81 @@ class TestDebuggerLifetimes : public QObject {
     QVERIFY(LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("alice@login.hpc.edu")));
     QVERIFY(LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("node[01-04]")));
     QVERIFY(LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("10.0.0.1:2345")));
+  }
+
+  void testElfParserSkipsShtNullAndResetsInlineDwarfReader() {
+    auto buildMinimalElfWithShtNull = [](uint64_t nullOffset, uint64_t nullSize) -> QByteArray {
+      QByteArray buf(static_cast<int>(sizeof(Elf64_Ehdr) + sizeof(Elf64_Shdr)), '\0');
+      Elf64_Ehdr eh{};
+      eh.e_ident[EI_MAG0] = ELFMAG0; eh.e_ident[EI_MAG1] = ELFMAG1;
+      eh.e_ident[EI_MAG2] = ELFMAG2; eh.e_ident[EI_MAG3] = ELFMAG3;
+      eh.e_ident[EI_CLASS] = ELFCLASS64; eh.e_ident[EI_DATA] = ELFDATA2LSB;
+      eh.e_ehsize = sizeof(Elf64_Ehdr);
+      eh.e_shentsize = sizeof(Elf64_Shdr);
+      eh.e_shoff = sizeof(Elf64_Ehdr);
+      eh.e_shnum = 1;
+      eh.e_shstrndx = SHN_UNDEF;
+      Elf64_Shdr sh{};
+      sh.sh_type = SHT_NULL;
+      sh.sh_addr = 0x1000;
+      sh.sh_offset = nullOffset;
+      sh.sh_size = nullSize;
+      std::memcpy(buf.data(), &eh, sizeof(eh));
+      std::memcpy(buf.data() + sizeof(eh), &sh, sizeof(sh));
+      return buf;
+    };
+
+    gridlock::core::ElfBinaryInspector insp;
+    const QByteArray crafted = buildMinimalElfWithShtNull(UINT64_MAX, 64ULL);
+    QVERIFY(insp.loadFromData(crafted, QStringLiteral("/tmp/crafted.elf")));
+    QVERIFY(insp.sections().isEmpty());
+    QVERIFY(insp.readVirtualMemory(0x1000ULL, 8).isEmpty());
+    QVERIFY(!insp.writeVirtualMemory(0x1000ULL, QByteArray(4, '\x90')));
+
+    // Reloading a second binary must succeed and reset cached inline DWARF reader state cleanly.
+    const QByteArray second = buildMinimalElfWithShtNull(0ULL, 0ULL);
+    QVERIFY(insp.loadFromData(second, QStringLiteral("/tmp/second.elf")));
+    QVERIFY(insp.inlineChainAtAddress(0x1000ULL).isEmpty());
+  }
+
+  void testDwarfStructLayoutBoolBitfieldNonZeroOffset() {
+    using gridlock::core::hpc::DwarfStructLayoutAnalyzer;
+    using gridlock::core::hpc::StructFieldLayout;
+    StructFieldLayout bf;
+    bf.name = QStringLiteral("active");
+    bf.typeName = QStringLiteral("bool");
+    bf.byteOffset = 0;
+    bf.byteSize = 1;
+    bf.isBitfield = true;
+    bf.bitWidth = 1;
+    bf.bitOffset = 3;
+
+    const QByteArray rawFalse(1, static_cast<char>(0x04));  // bit 2 set, bit 3 clear
+    const QByteArray rawTrue(1, static_cast<char>(0x08));   // bit 3 set
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(bf, rawFalse, 0), QStringLiteral("false"));
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(bf, rawTrue, 0), QStringLiteral("true"));
+
+    bf.bitOffset = 8;  // Out of bounds for 1-byte storage unit.
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(bf, rawTrue, 0), QStringLiteral("<out of range>"));
+  }
+
+  void testSlurmScriptBuilderEscapesStagingDirArgsAndHeaders() {
+    using gridlock::core::SlurmScriptBuilder;
+    gridlock::core::SlurmSettings defs;
+    defs.jobName = QStringLiteral("job1\n#SBATCH --account=evil;id");
+    defs.partition = QStringLiteral("gpu;touch /tmp/pwn");
+    defs.mpiLauncher = QStringLiteral("srun;whoami");
+    defs.nodes = 2;
+    defs.tasksPerNode = 4;
+
+    const QString script = SlurmScriptBuilder::buildStagedBatchScript(
+        QString(), defs, QStringLiteral("/tmp/wrap.sh"), QStringLiteral("/tmp/a.out"),
+        QStringLiteral("--iter=10; touch /tmp/pwn"), QStringLiteral("/tmp/stage $(id) 'q'"), 2345);
+    QVERIFY(!script.contains(QStringLiteral("#SBATCH --account=evil")));
+    QVERIFY(!script.contains(QStringLiteral("gpu;touch")));
+    QVERIFY(!script.contains(QStringLiteral("srun;whoami")));
+    QVERIFY(script.contains(QStringLiteral("\"--iter=10;\"")));
+    QVERIFY(script.contains(QStringLiteral("\"/tmp/stage \\$(id) 'q'\"")));
   }
 };
 

@@ -239,22 +239,37 @@ GridLockStatus GRIDLOCK_CALL CoreApiSubSystem::cbIsWorkspaceTrusted(
   try {
     PluginBindingContext* ctx = nullptr;
     if (coreFromHostCtx(hostCtx, &ctx) == nullptr || outTrusted == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-    if (!ctx->workspaceTrusted) {
-      *outTrusted = false;
-      return GRIDLOCK_OK;
-    }
+    *outTrusted = false;
+    if (!ctx->workspaceTrusted) return GRIDLOCK_OK;
     const QString wsRoot = ConfigManager::instance().workspacePath().trimmed();
-    if (!wsRoot.isEmpty()) {
-      const QFileInfo initFi(QDir(wsRoot).filePath(QStringLiteral(".gridlock/init.lua")));
-      if (initFi.exists() && initFi.isFile()) {
-        const QString canon = initFi.canonicalFilePath().isEmpty() ? initFi.absoluteFilePath() : initFi.canonicalFilePath();
-        QFile f(canon);
-        QString sha256Hex;
-        if (f.open(QIODevice::ReadOnly)) {
-          QCryptographicHash h(QCryptographicHash::Sha256);
-          if (h.addData(&f)) sha256Hex = QString::fromLatin1(h.result().toHex()).toLower();
+    if (wsRoot.isEmpty()) return GRIDLOCK_OK;
+
+    QStringList entryScripts;
+    const QFileInfo initFi(QDir(wsRoot).filePath(QStringLiteral(".gridlock/init.lua")));
+    if (initFi.exists() && initFi.isFile()) {
+      entryScripts.append(initFi.canonicalFilePath().isEmpty() ? initFi.absoluteFilePath() : initFi.canonicalFilePath());
+    }
+    const QDir pluginsDir(QDir(wsRoot).filePath(QStringLiteral(".gridlock/plugins")));
+    if (pluginsDir.exists()) {
+      for (const QFileInfo& sub : pluginsDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QFileInfo subInit(QDir(sub.absoluteFilePath()).filePath(QStringLiteral("init.lua")));
+        if (subInit.exists() && subInit.isFile()) {
+          entryScripts.append(subInit.canonicalFilePath().isEmpty() ? subInit.absoluteFilePath()
+                                                                    : subInit.canonicalFilePath());
         }
-        *outTrusted = !sha256Hex.isEmpty() && ConfigManager::instance().isWorkspacePluginTrusted(canon, sha256Hex);
+      }
+    }
+    if (entryScripts.isEmpty()) return GRIDLOCK_OK;
+
+    for (const QString& scriptPath : entryScripts) {
+      QFile f(scriptPath);
+      QString sha256Hex;
+      if (f.open(QIODevice::ReadOnly)) {
+        QCryptographicHash h(QCryptographicHash::Sha256);
+        if (h.addData(&f)) sha256Hex = QString::fromLatin1(h.result().toHex()).toLower();
+      }
+      if (sha256Hex.isEmpty() || !ConfigManager::instance().isWorkspacePluginTrusted(scriptPath, sha256Hex)) {
+        *outTrusted = false;
         return GRIDLOCK_OK;
       }
     }

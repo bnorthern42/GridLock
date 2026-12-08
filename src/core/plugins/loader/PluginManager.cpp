@@ -356,16 +356,19 @@ bool PluginManager::hasGnuUniqueSymbols(const QString& canonicalSoPath) {
   if (raw[EI_CLASS] == ELFCLASS64 && raw[EI_DATA] == ELFDATA2LSB) {
     Elf64_Ehdr eh = {};
     std::memcpy(&eh, raw, sizeof(eh));
-    if (eh.e_shoff == 0 || eh.e_shentsize < sizeof(Elf64_Shdr) ||
-        eh.e_shoff + static_cast<uint64_t>(eh.e_shnum) * eh.e_shentsize > len) return false;
+    if (eh.e_shoff == 0 || eh.e_shentsize < sizeof(Elf64_Shdr) || eh.e_shoff > len ||
+        static_cast<uint64_t>(eh.e_shnum) * eh.e_shentsize > len - eh.e_shoff) return false;
     for (uint16_t i = 0; i < eh.e_shnum; ++i) {
       Elf64_Shdr sh = {};
       std::memcpy(&sh, raw + eh.e_shoff + static_cast<size_t>(i) * eh.e_shentsize, sizeof(sh));
-      if (sh.sh_type != SHT_DYNSYM || sh.sh_entsize < sizeof(Elf64_Sym) || sh.sh_offset + sh.sh_size > len) continue;
-      for (uint64_t off = 0; off + sizeof(Elf64_Sym) <= sh.sh_size; off += sh.sh_entsize) {
+      if (sh.sh_type != SHT_DYNSYM || sh.sh_entsize < sizeof(Elf64_Sym) ||
+          sh.sh_offset > len || sh.sh_size > len - sh.sh_offset) continue;
+      for (uint64_t off = 0; off <= sh.sh_size && (sh.sh_size - off) >= sizeof(Elf64_Sym);) {
         Elf64_Sym sym = {};
         std::memcpy(&sym, raw + sh.sh_offset + off, sizeof(sym));
         if (sym.st_shndx != SHN_UNDEF && ELF64_ST_BIND(sym.st_info) == STB_GNU_UNIQUE) return true;
+        if (sh.sh_size - off < sh.sh_entsize) break;
+        off += sh.sh_entsize;
       }
     }
   }
@@ -633,7 +636,8 @@ bool PluginManager::setPluginEnabled(const QString& pluginId, bool enabled) {
         break;
       }
     }
-    info->enabled = false; emit pluginsChanged();
+    if (auto* refreshed = findInfoById(m_pluginInfos, trimmed); refreshed != nullptr) refreshed->enabled = false;
+    emit pluginsChanged();
     return true;
   }
   if (info->scope == PluginScope::Workspace && !info->trusted) return false;
