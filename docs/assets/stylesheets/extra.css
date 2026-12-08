@@ -1,3 +1,48 @@
+/* True-black / obsidian palette accented with emerald green and royal blue. */
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #0b0d12;
+  --md-primary-fg-color--light: #161b26;
+  --md-primary-fg-color--dark: #07080b;
+  --md-primary-bg-color: #f8fafc;
+  --md-primary-bg-color--light: #cbd5e1;
+
+  --md-accent-fg-color: #10b981;
+  --md-accent-fg-color--transparent: rgba(16, 185, 129, 0.14);
+  --md-accent-bg-color: #0b0d12;
+  --md-accent-bg-color--light: #161b26;
+
+  --md-default-bg-color: #0b0d12;
+  --md-default-bg-color--light: #11151f;
+  --md-default-bg-color--lighter: #181e2c;
+  --md-default-bg-color--lightest: #222a3d;
+
+  --md-typeset-a-color: #3b82f6;
+  --md-code-bg-color: #11151f;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0f172a;
+  --md-primary-fg-color--light: #1e293b;
+  --md-primary-fg-color--dark: #090d16;
+  --md-primary-bg-color: #f8fafc;
+  --md-primary-bg-color--light: #cbd5e1;
+
+  --md-accent-fg-color: #059669;
+  --md-accent-fg-color--transparent: rgba(5, 150, 105, 0.12);
+  --md-typeset-a-color: #2563eb;
+}
+
+.md-header,
+.md-tabs {
+  background-color: var(--md-primary-fg-color);
+  border-bottom: 1px solid #1e293b;
+}
+
+.md-typeset a:hover {
+  color: var(--md-accent-fg-color);
+}
+
 /* Fluid ultrawide layout for MkDocs Material while preserving mobile/tablet breakpoints. */
 
 @media screen and (min-width: 76.25em) {

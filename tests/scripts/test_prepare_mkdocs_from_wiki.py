@@ -337,11 +337,13 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             self.assertIn("[Registers & SIMD Inspection](Registers-and-SIMD-Inspection.md)", idx)
             self.assertIn("[MPI Message Queue (MPIR)](MPI-Message-Queue-Inspector.md)", idx)
 
-            # Generated mkdocs config has categorized nav, hides legacy stubs, preserves extra_css, and strips "GridLock " prefix.
+            # Generated mkdocs config has categorized nav, hides legacy stubs, preserves extra_css, and uses custom obsidian palette (no cyan).
             self.assertTrue((out / "assets" / "stylesheets" / "extra.css").is_file())
             merged = gen_cfg.read_text(encoding="utf-8")
             self.assertIn("extra_css:", merged)
             self.assertIn("assets/stylesheets/extra.css", merged)
+            self.assertNotIn("cyan", merged.lower())
+            self.assertNotIn("cyan", (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8").lower())
             self.assertIn("  - Home: index.md", merged)
             self.assertIn("  - Getting Started:", merged)
             self.assertIn("  - User Guide & Debugging:", merged)
