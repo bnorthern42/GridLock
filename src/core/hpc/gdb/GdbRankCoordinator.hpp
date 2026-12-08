@@ -165,7 +165,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void sendDebuggerCommand(int rank, const QString& command) override;
   void setDataWatchpoint(const QString& expression, WatchpointAccessMode mode, int rankFilter = -1) override;
   void removeDataWatchpoint(const QString& expression) override;
-  void setSignalDisposition(const QString& signalName, bool stop, bool print, bool pass) override;
+  void setSignalDisposition(const QString& signalName, SignalDispositionFlags flags) override;
   void requestSignalDispositions() override;
   void insertCatchpoint(const CatchpointSpec& spec) override;
   void removeCatchpoint(int gdbId) override;
@@ -484,7 +484,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
           if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId]) {
             const auto& st = m_processes[rankId]->state;
             const QString fn = st.currentFunction.isEmpty() ? QStringLiteral("main") : st.currentFunction;
-            cp.location = (!st.currentFile.isEmpty() && st.currentLine > 0) ? QStringLiteral("%1 (%2:%3)").arg(fn, QFileInfo(st.currentFile).fileName()).arg(st.currentLine) : fn;
+            cp.location = (!st.currentFile.isEmpty() && st.currentLine > 0)
+                              ? QStringLiteral("%1 (%2:%3)")
+                                    .arg(fn, QFileInfo(st.currentFile).fileName(), QString::number(st.currentLine))
+                              : fn;
           }
           upsertCheckpoint(rankId, cp); emit checkpointsReady(rankId, m_rankCheckpoints.value(rankId)); requestCheckpoints(rankId);
         }

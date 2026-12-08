@@ -715,8 +715,13 @@ void PluginManager::notifySessionStarted(int32_t rankCount) {
 }
 
 void PluginManager::notifyRankStopped(const GridLockStopInfo& stopInfo) {
-  PendingStopEvent ev = {stopInfo.reserved_flags, stopInfo.rank, stopInfo.thread_id, stopInfo.line,
-                      stopInfo.frame_level, stopInfo.pc_address, {}, {}, {}, false, false, false};
+  PendingStopEvent ev;
+  ev.reservedFlags = stopInfo.reserved_flags;
+  ev.rank = stopInfo.rank;
+  ev.threadId = stopInfo.thread_id;
+  ev.line = stopInfo.line;
+  ev.frameLevel = stopInfo.frame_level;
+  ev.pcAddress = stopInfo.pc_address;
   if (stopInfo.reason_utf8 != nullptr) { ev.reasonUtf8 = QByteArray(stopInfo.reason_utf8); ev.hasReason = true; }
   if (stopInfo.file_utf8 != nullptr) { ev.fileUtf8 = QByteArray(stopInfo.file_utf8); ev.hasFile = true; }
   if (stopInfo.function_utf8 != nullptr) { ev.functionUtf8 = QByteArray(stopInfo.function_utf8); ev.hasFunction = true; }

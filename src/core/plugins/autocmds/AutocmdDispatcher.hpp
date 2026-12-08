@@ -102,6 +102,9 @@ class AutocmdDispatcher : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbUnsubscribe(void* hostCtx, uint64_t hookId) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbClearGroup(void* hostCtx, const char* groupUtf8) noexcept;
 
+  enum class ThemePolarity : uint8_t { Light = 0, Dark = 1 };
+  enum class HookVetoPolicy : uint8_t { NonVetoable = 0, AllowVeto = 1 };
+
   bool executeHooksOnGuiThread(int32_t eventKind,
                                uint64_t bufferId,
                                const QString& fileOrUri,
@@ -111,8 +114,8 @@ class AutocmdDispatcher : public QObject, public IPluginSubsystem {
                                int32_t newMode,
                                int32_t exitCode,
                                const QString& themeId,
-                               bool isDark,
-                               bool allowVeto,
+                               ThemePolarity themePolarity,
+                               HookVetoPolicy vetoPolicy,
                                int32_t rankId = -1,
                                int32_t rankCount = 0,
                                const QString& reason = QString());

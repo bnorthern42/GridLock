@@ -60,10 +60,12 @@ class BuildProfileManager {
   static BuildProfile profileFromString(const QString& text);
   static QStringList compilerFlagsForProfile(BuildProfile profile);
 
+  enum class SourceLanguage : uint8_t { Cxx = 0, C = 1, Fortran = 2 };
+
   static bool isFortranSourceExt(const QString& extLower);
   static bool isCompilableSourceExt(const QString& extLower);
   static bool sourceFileUsesOpenMp(const QString& sourceFilePath);
-  static QString resolveCompilerExecutable(bool isCFile, bool isFortran = false);
+  static QString resolveCompilerExecutable(SourceLanguage language);
 
   static BuildToolKind detectBuildSystem(const QString& targetPath, const QString& workspaceDir = QString());
   static QString buildSystemName(BuildToolKind kind);

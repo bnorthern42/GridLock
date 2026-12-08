@@ -175,7 +175,9 @@ class EditorVimCorrectnessTest : public QObject {
     view.setVimModeEnabled(true);
     view.setCursorPosition(1, 0);
 
-    gridlock::ui::editor::VimRegisterBank::instance().store('\0', "SENTINEL_REG", false, true);
+    gridlock::ui::editor::VimRegisterBank::instance().store(
+        '\0', "SENTINEL_REG", gridlock::ui::editor::VimRegisterShape::Characterwise,
+        gridlock::ui::editor::VimRegisterOp::Yank);
 
     // Ctrl+V -> select 3 rows (j, j) and 3 columns (l, l), then toggle case (~).
     sendKey(view, Qt::Key_V, QString(), Qt::ControlModifier);

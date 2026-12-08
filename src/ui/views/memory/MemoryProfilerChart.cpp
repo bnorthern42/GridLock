@@ -305,7 +305,9 @@ void MemoryProfilerWidget::populateFromEntries(const QVector<MemoryProfileEntry>
     totalBytes += m_entries[i].liveBytes;
   }
   if (m_summaryLabel) {
-    m_summaryLabel->setText(QStringLiteral("%1 — TOTAL: %2 (%3 regions)").arg(contextLabel, formatMegabytes(totalBytes)).arg(m_entries.size()));
+    m_summaryLabel->setText(
+        QStringLiteral("%1 — TOTAL: %2 (%3 regions)")
+            .arg(contextLabel, formatMegabytes(totalBytes), QString::number(m_entries.size())));
   }
   if (m_canvas) m_canvas->setEntries(m_entries, totalBytes);
   if (!m_table) return;

@@ -168,13 +168,14 @@ void FindInFilesDockWidget::focusInputs(bool focusReplace, const QString& seedQu
   }
 }
 
-void FindInFilesDockWidget::searchWithOptions(const QString& query, bool caseSensitive,
-                                              bool wholeWord, bool regex, bool focusReplace) {
+void FindInFilesDockWidget::searchWithOptions(const QString& query,
+                                              const gridlock::core::utils::SearchMatchOptions& options,
+                                              gridlock::core::utils::FindFocusTarget focusTarget) {
   if (m_queryEdit) m_queryEdit->setText(query);
-  if (m_caseBtn) m_caseBtn->setChecked(caseSensitive);
-  if (m_wholeWordBtn) m_wholeWordBtn->setChecked(wholeWord);
-  if (m_regexBtn) m_regexBtn->setChecked(regex);
-  focusInputs(focusReplace);
+  if (m_caseBtn) m_caseBtn->setChecked(options.caseSensitive);
+  if (m_wholeWordBtn) m_wholeWordBtn->setChecked(options.wholeWord);
+  if (m_regexBtn) m_regexBtn->setChecked(options.useRegex);
+  focusInputs(focusTarget == gridlock::core::utils::FindFocusTarget::ReplaceInput);
   if (!query.isEmpty()) runSearch();
 }
 

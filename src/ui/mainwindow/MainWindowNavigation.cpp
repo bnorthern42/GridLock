@@ -223,14 +223,15 @@ void MainWindow::openFindInFilesDock(bool focusReplace) {
 }
 
 /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
-void MainWindow::openFindInFilesWithQuery(const QString& query, bool caseSensitive, bool wholeWord,
-                                          bool regex, bool focusReplace) {
+void MainWindow::openFindInFilesWithQuery(const QString& query,
+                                          const gridlock::core::utils::SearchMatchOptions& options,
+                                          gridlock::core::utils::FindFocusTarget focusTarget) {
     if (!m_findInFilesDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
     m_findInFilesDock->setWorkspaceRoot(root);
     activateBottomTab(m_findInFilesDock);
-    m_findInFilesDock->searchWithOptions(query, caseSensitive, wholeWord, regex, focusReplace);
+    m_findInFilesDock->searchWithOptions(query, options, focusTarget);
 }
 
 /** @brief Opens and focuses the modeless Programmer's Calculator dialog. */
@@ -515,7 +516,9 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     const QString extLower = fi.suffix().toLower();
     const bool isC = (extLower == QLatin1String("c"));
     const bool isFort = gridlock::core::BuildProfileManager::isFortranSourceExt(extLower);
-    const QString resolvedCc = gridlock::core::BuildProfileManager::resolveCompilerExecutable(isC, isFort);
+    using SrcLang = gridlock::core::BuildProfileManager::SourceLanguage;
+    const QString resolvedCc = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
+        isFort ? SrcLang::Fortran : (isC ? SrcLang::C : SrcLang::Cxx));
     const QString compiler = resolvedCc.isEmpty() ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))) : resolvedCc;
     const QString outBin = QDir::tempPath() + "/" + fi.baseName() + "_demo";
     const QString baseName = fi.baseName();

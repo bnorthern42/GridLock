@@ -106,7 +106,7 @@ QMenu* EditorBreadcrumbBar::createSymbolMenuForTesting(QWidget* parent) {
       effectiveText, QFileInfo(m_filePath).fileName(), m_filePath, syms);
   for (const auto& s : syms) {
     const int line = s.lineNumber;
-    const QString label = QStringLiteral("%1 (%2)  :L%3").arg(s.name, s.kind).arg(line);
+    const QString label = QStringLiteral("%1 (%2)  :L%3").arg(s.name, s.kind, QString::number(line));
     menu->addAction(label, this, [this, line]() { emit jumpToLineRequested(line); });
   }
   return menu;
@@ -164,9 +164,9 @@ void EditorBreadcrumbBar::rebuildSegments() {
     }
     if (!isLastFile) {
       accumDir = accumDir.isEmpty() ? pathParts[i] : QDir(accumDir).filePath(pathParts[i]);
-      addSegmentButton(pathParts[i], accumDir, true, false);
+      addSegmentButton(pathParts[i], accumDir, SegmentKind::Directory);
     } else {
-      addSegmentButton(pathParts[i], fi.absolutePath(), true, false);
+      addSegmentButton(pathParts[i], fi.absolutePath(), SegmentKind::Directory);
     }
   }
 
@@ -176,7 +176,7 @@ void EditorBreadcrumbBar::rebuildSegments() {
     auto* sep = new QLabel(QStringLiteral(">"), this);
     sep->setProperty("gl_breadcrumb_sep", true);
     m_layout->addWidget(sep);
-    addSegmentButton(scopeParts[i], m_filePath, false, true);
+    addSegmentButton(scopeParts[i], m_filePath, SegmentKind::Symbol);
   }
 
   m_layout->addStretch(1);
@@ -184,8 +184,7 @@ void EditorBreadcrumbBar::rebuildSegments() {
 
 void EditorBreadcrumbBar::addSegmentButton(const QString& label,
                                            const QString& fullTarget,
-                                           bool isDirSegment,
-                                           bool isSymbolSegment) {
+                                           SegmentKind kind) {
   QString cleanLabel = label;
   cleanLabel.replace(QLatin1Char('&'), QString());
   m_segmentTexts.append(cleanLabel);
@@ -199,11 +198,11 @@ void EditorBreadcrumbBar::addSegmentButton(const QString& label,
   btn->setFocusPolicy(Qt::NoFocus);
   btn->setAutoRaise(true);
 
-  connect(btn, &QToolButton::clicked, this, [this, btn, fullTarget, isDirSegment, isSymbolSegment]() {
+  connect(btn, &QToolButton::clicked, this, [this, btn, fullTarget, kind]() {
     QMenu* menu = nullptr;
-    if (isSymbolSegment) {
+    if (kind == SegmentKind::Symbol) {
       menu = createSymbolMenuForTesting(btn);
-    } else if (isDirSegment) {
+    } else if (kind == SegmentKind::Directory) {
       menu = createSiblingFilesMenuForTesting(fullTarget, btn);
     }
     if (!menu || menu->actions().isEmpty()) {

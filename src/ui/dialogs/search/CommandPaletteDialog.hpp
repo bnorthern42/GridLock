@@ -144,8 +144,9 @@ public:
     void reloadStyle();
 
 signals:
-    void openInFindInFilesRequested(const QString& query, bool caseSensitive,
-                                    bool wholeWord, bool regex, bool focusReplace);
+    void openInFindInFilesRequested(const QString& query,
+                                    const gridlock::core::utils::SearchMatchOptions& options,
+                                    gridlock::core::utils::FindFocusTarget focusTarget);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -163,10 +164,16 @@ private:
         bool isDynamic = false;
     };
 
+    enum class TextSearchMode : uint8_t {
+        None = 0,
+        Deferred = 1,
+        Immediate = 2,
+    };
+
     void installResultItemDelegate();
     void syncScopeTabButtons(Scope visualScope);
     void updateScopeTabHeights();
-    void refreshFilteredResults(bool scheduleTextSearch = true, bool immediateTextSearch = false);
+    void refreshFilteredResults(TextSearchMode textSearchMode = TextSearchMode::Deferred);
     void launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults,
                                const gridlock::core::utils::SearchMatchOptions& options);
     void setInvalidRegexState(const QString& errorMessage);

@@ -48,6 +48,22 @@ struct VimMotionSpan {
   bool inclusive = false;
   bool linewise = false;
   bool valid = true;
+
+  [[nodiscard]] static constexpr VimMotionSpan exclusive(size_t pos) noexcept {
+    return VimMotionSpan{.target_byte = pos, .inclusive = false, .linewise = false, .valid = true};
+  }
+  [[nodiscard]] static constexpr VimMotionSpan inclusive_at(size_t pos) noexcept {
+    return VimMotionSpan{.target_byte = pos, .inclusive = true, .linewise = false, .valid = true};
+  }
+  [[nodiscard]] static constexpr VimMotionSpan linewise_at(size_t pos) noexcept {
+    return VimMotionSpan{.target_byte = pos, .inclusive = false, .linewise = true, .valid = true};
+  }
+  [[nodiscard]] static constexpr VimMotionSpan invalid(size_t pos) noexcept {
+    return VimMotionSpan{.target_byte = pos, .inclusive = false, .linewise = false, .valid = false};
+  }
+  [[nodiscard]] static constexpr VimMotionSpan invalid_inclusive(size_t pos) noexcept {
+    return VimMotionSpan{.target_byte = pos, .inclusive = true, .linewise = false, .valid = false};
+  }
 };
 
 /**

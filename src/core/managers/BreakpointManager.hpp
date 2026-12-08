@@ -28,6 +28,16 @@ struct TraceTelemetryRecord {
   QString message;
 };
 
+/** @brief Scoped bitmask flags for GDB/MI `-break-insert` options (`-t`, `-d`, `-f`). */
+enum class BreakInsertFlag : uint8_t {
+  None = 0,
+  Temporary = 1u << 0,
+  Disabled = 1u << 1,
+  Pending = 1u << 2,
+};
+Q_DECLARE_FLAGS(BreakInsertFlags, BreakInsertFlag)
+Q_DECLARE_OPERATORS_FOR_FLAGS(BreakInsertFlags)
+
 /**
  * @class BreakpointManager
  * @brief Tracks symbolic/pending function breakpoints across sessions and MPI ranks.
@@ -46,9 +56,7 @@ class BreakpointManager : public QObject {
   [[nodiscard]] static QString formatSymbolicBreakInsertMi(const QString& symbol,
                                                            const QString& condition = QString(),
                                                            int ignoreCount = 0,
-                                                           bool temporary = false,
-                                                           bool disabled = false,
-                                                           bool pending = true);
+                                                           BreakInsertFlags flags = BreakInsertFlag::Pending);
 
   /** @brief Adds or updates a symbolic function breakpoint (no file/line required). */
   bool addSymbolicBreakpoint(const QString& symbol,

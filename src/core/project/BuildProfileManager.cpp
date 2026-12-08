@@ -141,8 +141,10 @@ bool BuildProfileManager::sourceFileUsesOpenMp(const QString& sourceFilePath) {
          text.contains(QStringLiteral("omp_get_"));
 }
 
-QString BuildProfileManager::resolveCompilerExecutable(bool isCFile, bool isFortran) {
+QString BuildProfileManager::resolveCompilerExecutable(SourceLanguage language) {
   static QString s_cCompiler, s_cxxCompiler, s_fortranCompiler;
+  const bool isFortran = (language == SourceLanguage::Fortran);
+  const bool isCFile = (language == SourceLanguage::C);
   QString& cached = isFortran ? s_fortranCompiler : (isCFile ? s_cCompiler : s_cxxCompiler);
   if (!cached.isEmpty() && QFileInfo(cached).isExecutable()) return cached;
   const QStringList dirs = {
@@ -387,7 +389,8 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
   const QString extLower = srcInfo.suffix().toLower();
   const bool isC = (extLower == QStringLiteral("c"));
   const bool isFort = isFortranSourceExt(extLower);
-  const QString resolvedCc = resolveCompilerExecutable(isC, isFort);
+  const SourceLanguage lang = isFort ? SourceLanguage::Fortran : (isC ? SourceLanguage::C : SourceLanguage::Cxx);
+  const QString resolvedCc = resolveCompilerExecutable(lang);
   spec.program = resolvedCc.isEmpty()
                      ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("gcc") : QStringLiteral("g++")))
                      : resolvedCc;

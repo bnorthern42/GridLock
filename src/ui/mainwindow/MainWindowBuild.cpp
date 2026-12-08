@@ -313,7 +313,9 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     if (!needCompile) { finish(finalizeTarget(false)); return; }
     if (binInfo.exists() && binInfo.isDir()) { abortLaunch(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
     const bool isCFile = srcExt == QStringLiteral("c"), isFort = isFortranSourceExt(srcExt);
-    const QString compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(isCFile, isFort);
+    using SrcLang = gridlock::core::BuildProfileManager::SourceLanguage;
+    const QString compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
+        isFort ? SrcLang::Fortran : (isCFile ? SrcLang::C : SrcLang::Cxx));
     if (compiler.isEmpty()) {
         const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(isFort ? QStringLiteral("mpifort/gfortran") : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
         if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Compiler Missing"), errMsg, srcPath);

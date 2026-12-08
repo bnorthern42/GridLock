@@ -399,7 +399,7 @@ QVector<IndexedSymbol> SearchEverywhereEngine::collectSymbols(const QString& wor
     QVector<IndexedSymbol> combined;
     QSet<QString> seen;
     auto pushUnique = [&](const IndexedSymbol& s) {
-        const QString key = QStringLiteral("%1|%2|%3").arg(s.name, s.absPath).arg(s.lineNumber);
+        const QString key = QStringLiteral("%1|%2|%3").arg(s.name, s.absPath, QString::number(s.lineNumber));
         if (!seen.contains(key)) {
             seen.insert(key);
             combined.append(s);

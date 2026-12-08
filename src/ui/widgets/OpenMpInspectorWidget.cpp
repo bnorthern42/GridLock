@@ -33,7 +33,7 @@ constexpr int kLineRole = Qt::UserRole + 3;
 constexpr int kAddrRole = Qt::UserRole + 4;
 constexpr int kTeamIdRole = Qt::UserRole + 5;
 
-enum ItemKind {
+enum ItemKind : int {
     KindRegion = 1,
     KindTeam = 2,
     KindThread = 3,
@@ -240,7 +240,7 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
                     thItem->setText(2, th.barrierLabel.isEmpty() ? badge : QStringLiteral("%1: %2").arg(badge, th.barrierLabel));
                     const QString base = th.sourceFile.isEmpty() ? QString() : QFileInfo(th.sourceFile).fileName();
                     thItem->setText(3, (!base.isEmpty() && th.sourceLine > 0)
-                                           ? QStringLiteral("%1:%2").arg(base).arg(th.sourceLine)
+                                           ? QStringLiteral("%1:%2").arg(base, QString::number(th.sourceLine))
                                            : base);
                     thItem->setData(0, kItemKindRole, KindThread);
                     thItem->setData(0, kThreadIdRole, th.debuggerThreadId);

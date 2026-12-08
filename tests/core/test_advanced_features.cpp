@@ -134,11 +134,11 @@ void TestAdvancedFeatures::testFpeTrapper() {
     coord.m_processes[0]->process->start("sleep", QStringList() << "10");
     coord.m_processes[0]->process->waitForStarted();
     
-    // Verify polymorphic IBackendCoordinator::setSignalDisposition("SIGFPE", true, true, false) routes cleanly to GDB.
+    // Verify polymorphic IBackendCoordinator::setSignalDisposition("SIGFPE", StopAndPrint) routes cleanly to GDB.
     QSignalSpy spy(&coord, &GdbRankCoordinator::commandSentToGdb);
     coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
     ::IBackendCoordinator* baseCoord = &coord;
-    baseCoord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
+    baseCoord->setSignalDisposition(QStringLiteral("SIGFPE"), SignalDispositionFlag::StopAndPrint);
 
     bool foundFpeHandle = false;
     for (int i = 0; i < spy.count(); ++i) {

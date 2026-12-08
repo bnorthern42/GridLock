@@ -566,7 +566,8 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
                                     effectiveState == QLatin1String("EXITED") ||
                                     effectiveState == QLatin1String("DEADLOCKED") ||
                                     effectiveState == QLatin1String("COLL MISMATCH");
-        const QString sig = QStringLiteral("%1|%2|%3|%4").arg(pid).arg(effectiveState, effectivePrim, location);
+        const QString sig =
+            QStringLiteral("%1|%2|%3|%4").arg(QString::number(pid), effectiveState, effectivePrim, location);
         if (m_lastLoggedRankEvent.value(rankId) != sig) {
             const bool firstAttach = pid > 0 && !m_lastLoggedRankEvent.contains(rankId);
             m_lastLoggedRankEvent.insert(rankId, sig);

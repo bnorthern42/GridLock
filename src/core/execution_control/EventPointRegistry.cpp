@@ -118,23 +118,18 @@ QString EventPointSpec::effectiveTargetLabel() const {
            QFileInfo(startPath).absoluteFilePath() == QFileInfo(endPath).absoluteFilePath());
       if (crossRank) {
         return QStringLiteral("%1 \u2022 %2:%3 -> %4 \u2022 %5:%6")
-            .arg(sPrefix, startBase)
-            .arg(line)
-            .arg(ePrefix, endBase)
-            .arg(endLine);
+            .arg(sPrefix, startBase, QString::number(line), ePrefix, endBase, QString::number(endLine));
       }
       if (sameFile) {
-        return QStringLiteral("%1 \u2022 %2:%3 -> :%4").arg(sPrefix, startBase).arg(line).arg(endLine);
+        return QStringLiteral("%1 \u2022 %2:%3 -> :%4")
+            .arg(sPrefix, startBase, QString::number(line), QString::number(endLine));
       }
       return QStringLiteral("%1 \u2022 %2:%3 -> %4:%5")
-          .arg(sPrefix, startBase)
-          .arg(line)
-          .arg(endBase)
-          .arg(endLine);
+          .arg(sPrefix, startBase, QString::number(line), endBase, QString::number(endLine));
     }
     QString startLbl;
     if (!startPath.isEmpty() && line > 0) {
-      startLbl = QStringLiteral("%1 \u2022 %2:%3").arg(sPrefix, baseFor(startPath)).arg(line);
+      startLbl = QStringLiteral("%1 \u2022 %2:%3").arg(sPrefix, baseFor(startPath), QString::number(line));
     } else if (!symbol.trimmed().isEmpty()) {
       startLbl = QStringLiteral("%1 \u2022 %2").arg(sPrefix, symbol.trimmed());
     } else {
@@ -143,8 +138,8 @@ QString EventPointSpec::effectiveTargetLabel() const {
     QString endLbl;
     if (!endPath.isEmpty() && endLine > 0) {
       endLbl = crossRank
-                   ? QStringLiteral("%1 \u2022 %2:%3").arg(ePrefix, baseFor(endPath)).arg(endLine)
-                   : QStringLiteral("%1:%2").arg(baseFor(endPath)).arg(endLine);
+                   ? QStringLiteral("%1 \u2022 %2:%3").arg(ePrefix, baseFor(endPath), QString::number(endLine))
+                   : QStringLiteral("%1:%2").arg(baseFor(endPath), QString::number(endLine));
     } else if (!endSymbol.trimmed().isEmpty()) {
       endLbl = crossRank
                    ? QStringLiteral("%1 \u2022 %2").arg(ePrefix, endSymbol.trimmed())
@@ -167,7 +162,7 @@ QString EventPointSpec::effectiveTargetLabel() const {
     case EventPointType::SourceBreakpoint:
     case EventPointType::Tracepoint:
       if (!file.trimmed().isEmpty() && line > 0) {
-        return QStringLiteral("%1:%2").arg(QFileInfo(file).fileName()).arg(line);
+        return QStringLiteral("%1:%2").arg(QFileInfo(file).fileName(), QString::number(line));
       }
       return symbol.trimmed();
     case EventPointType::SymbolicBreakpoint:
@@ -193,16 +188,13 @@ QString EventPointSpec::effectiveTargetTooltip() const {
     if (!startPath.isEmpty() && line > 0) {
       if (!endPath.isEmpty() && endLine > 0) {
         return QStringLiteral("%1 \u2022 %2:%3 -> %4 \u2022 %5:%6")
-            .arg(sPrefix, startPath)
-            .arg(line)
-            .arg(ePrefix, endPath)
-            .arg(endLine);
+            .arg(sPrefix, startPath, QString::number(line), ePrefix, endPath, QString::number(endLine));
       }
-      return QStringLiteral("%1 \u2022 %2:%3 -> (pending T1)").arg(sPrefix, startPath).arg(line);
+      return QStringLiteral("%1 \u2022 %2:%3 -> (pending T1)").arg(sPrefix, startPath, QString::number(line));
     }
   }
   if (!file.trimmed().isEmpty() && line > 0) {
-    return QStringLiteral("%1:%2").arg(file.trimmed()).arg(line);
+    return QStringLiteral("%1:%2").arg(file.trimmed(), QString::number(line));
   }
   return effectiveTargetLabel();
 }

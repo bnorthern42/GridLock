@@ -30,21 +30,22 @@ SignalCatchpointDialog::SignalCatchpointDialog(IBackendCoordinator* coordinator,
 }
 
 void SignalCatchpointDialog::seedDefaultSignals() {
+  using F = SignalDispositionFlag;
   m_signals = {
-      {QStringLiteral("SIGFPE"), true, true, false, QStringLiteral("Arithmetic exception / floating-point fault")},
-      {QStringLiteral("SIGPIPE"), false, false, true, QStringLiteral("Broken pipe on socket or MPI fabric stream")},
-      {QStringLiteral("SIGUSR1"), false, false, true, QStringLiteral("User-defined signal 1 (OpenMPI / PMIx fabric)")},
-      {QStringLiteral("SIGUSR2"), false, false, true, QStringLiteral("User-defined signal 2 (OpenMPI / PMIx fabric)")},
-      {QStringLiteral("SIGBUS"), true, true, false, QStringLiteral("Bus error / misaligned memory or UCX RMA fault")},
-      {QStringLiteral("SIGSEGV"), true, true, false, QStringLiteral("Segmentation fault / invalid memory reference")},
-      {QStringLiteral("SIGABRT"), true, true, false, QStringLiteral("Process abort signal (assert / MPI_Abort)")},
-      {QStringLiteral("SIGALRM"), false, false, true, QStringLiteral("Timer alarm clock expiration")},
-      {QStringLiteral("SIGINT"), true, true, false, QStringLiteral("Interactive interrupt signal")},
-      {QStringLiteral("SIGTERM"), true, true, true, QStringLiteral("Termination request from launcher or SLURM")},
-      {QStringLiteral("SIGCHLD"), false, false, true, QStringLiteral("Child process status changed")},
-      {QStringLiteral("SIGURG"), false, false, true, QStringLiteral("Urgent out-of-band socket condition")},
-      {QStringLiteral("SIGILL"), true, true, false, QStringLiteral("Illegal hardware instruction")},
-      {QStringLiteral("SIGTRAP"), true, false, false, QStringLiteral("Trace / breakpoint hardware trap")}};
+      SignalDisposition::fromFlags(QStringLiteral("SIGFPE"), F::StopAndPrint, QStringLiteral("Arithmetic exception / floating-point fault")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGPIPE"), F::Pass, QStringLiteral("Broken pipe on socket or MPI fabric stream")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGUSR1"), F::Pass, QStringLiteral("User-defined signal 1 (OpenMPI / PMIx fabric)")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGUSR2"), F::Pass, QStringLiteral("User-defined signal 2 (OpenMPI / PMIx fabric)")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGBUS"), F::StopAndPrint, QStringLiteral("Bus error / misaligned memory or UCX RMA fault")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGSEGV"), F::StopAndPrint, QStringLiteral("Segmentation fault / invalid memory reference")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGABRT"), F::StopAndPrint, QStringLiteral("Process abort signal (assert / MPI_Abort)")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGALRM"), F::Pass, QStringLiteral("Timer alarm clock expiration")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGINT"), F::StopAndPrint, QStringLiteral("Interactive interrupt signal")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGTERM"), F::StopPrintPass, QStringLiteral("Termination request from launcher or SLURM")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGCHLD"), F::Pass, QStringLiteral("Child process status changed")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGURG"), F::Pass, QStringLiteral("Urgent out-of-band socket condition")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGILL"), F::StopAndPrint, QStringLiteral("Illegal hardware instruction")),
+      SignalDisposition::fromFlags(QStringLiteral("SIGTRAP"), F::Stop, QStringLiteral("Trace / breakpoint hardware trap"))};
 }
 
 void SignalCatchpointDialog::setupUi() {
@@ -132,20 +133,21 @@ void SignalCatchpointDialog::setupUi() {
     if (!sigItem || !stopItem || !printItem || !passItem) return;
 
     const QString sig = sigItem->text().trimmed().toUpper();
-    const bool stop = (stopItem->checkState() == Qt::Checked);
-    const bool print = (printItem->checkState() == Qt::Checked);
-    const bool pass = (passItem->checkState() == Qt::Checked);
+    SignalDispositionFlags flags = SignalDispositionFlag::None;
+    if (stopItem->checkState() == Qt::Checked) flags |= SignalDispositionFlag::Stop;
+    if (printItem->checkState() == Qt::Checked) flags |= SignalDispositionFlag::Print;
+    if (passItem->checkState() == Qt::Checked) flags |= SignalDispositionFlag::Pass;
 
     for (auto& entry : m_signals) {
       if (entry.signal == sig) {
-        entry.stop = stop;
-        entry.print = print;
-        entry.pass = pass;
+        entry.stop = flags.testFlag(SignalDispositionFlag::Stop);
+        entry.print = flags.testFlag(SignalDispositionFlag::Print);
+        entry.pass = flags.testFlag(SignalDispositionFlag::Pass);
         break;
       }
     }
-    if (m_coordinator) m_coordinator->setSignalDisposition(sig, stop, print, pass);
-    emit signalDispositionChanged(sig, stop, print, pass);
+    if (m_coordinator) m_coordinator->setSignalDisposition(sig, flags);
+    emit signalDispositionChanged(sig, flags);
   });
 
   rebuildSignalTable();
@@ -323,12 +325,15 @@ SignalDisposition SignalCatchpointDialog::dispositionForSignal(const QString& si
   const QString sig = signalName.trimmed().toUpper();
   for (const auto& s : m_signals)
     if (s.signal == sig) return s;
-  return {sig, true, true, false, QString()};
+  return SignalDisposition::fromFlags(sig, SignalDispositionFlag::StopAndPrint);
 }
 
-void SignalCatchpointDialog::setSignalDispositionRow(const QString& signalName, bool stop, bool print, bool pass) {
+void SignalCatchpointDialog::setSignalDispositionRow(const QString& signalName, SignalDispositionFlags flags) {
   const QString sig = signalName.trimmed().toUpper();
   if (!GdbRankCoordinator::isValidSignalName(sig)) return;
+  const bool stop = flags.testFlag(SignalDispositionFlag::Stop);
+  const bool print = flags.testFlag(SignalDispositionFlag::Print);
+  const bool pass = flags.testFlag(SignalDispositionFlag::Pass);
   bool found = false;
   for (auto& s : m_signals) {
     if (s.signal == sig) {
@@ -338,21 +343,21 @@ void SignalCatchpointDialog::setSignalDispositionRow(const QString& signalName, 
   }
   static constexpr qsizetype kMaxSignalRows = 256;
   if (!found && m_signals.size() < kMaxSignalRows) {
-    m_signals.append({sig, stop, print, pass, QStringLiteral("Custom POSIX signal")});
+    m_signals.append(SignalDisposition::fromFlags(sig, flags, QStringLiteral("Custom POSIX signal")));
   }
   rebuildSignalTable();
-  if (m_coordinator) m_coordinator->setSignalDisposition(sig, stop, print, pass);
-  emit signalDispositionChanged(sig, stop, print, pass);
+  if (m_coordinator) m_coordinator->setSignalDisposition(sig, flags);
+  emit signalDispositionChanged(sig, flags);
 }
 
 void SignalCatchpointDialog::applyHpcQuietDefaultsPreset() {
   for (const QString& sig : {QStringLiteral("SIGUSR1"), QStringLiteral("SIGUSR2"), QStringLiteral("SIGPIPE")})
-    setSignalDispositionRow(sig, false, false, true);
+    setSignalDispositionRow(sig, SignalDispositionFlag::Pass);
 }
 
 void SignalCatchpointDialog::applyTrapFaultsPreset() {
   for (const QString& sig : {QStringLiteral("SIGFPE"), QStringLiteral("SIGBUS"), QStringLiteral("SIGSEGV")})
-    setSignalDispositionRow(sig, true, true, false);
+    setSignalDispositionRow(sig, SignalDispositionFlag::StopAndPrint);
 }
 
 void SignalCatchpointDialog::onSignalDispositionsReady(int rank, const QVector<SignalDisposition>& dispositions) {

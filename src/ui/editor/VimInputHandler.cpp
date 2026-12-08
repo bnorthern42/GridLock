@@ -301,10 +301,11 @@ QString VimInputHandler::pending_keys_text() const {
   return out;
 }
 
-void VimInputHandler::set_active_search_pattern(std::string pattern, bool forward, bool whole_word) {
+void VimInputHandler::set_active_search_pattern(std::string pattern, SearchDirection direction,
+                                                SearchMatchMode match_mode) {
   m_searchPattern = std::move(pattern);
-  m_searchForward = forward;
-  m_searchWholeWord = whole_word;
+  m_searchForward = (direction == SearchDirection::Forward);
+  m_searchWholeWord = (match_mode == SearchMatchMode::WholeWord);
 }
 
 std::optional<size_t> VimInputHandler::explicit_count() const {
@@ -442,7 +443,8 @@ bool VimInputHandler::execute_visual_operator(VimOperatorKind op,
         if (i > 0) block_yank.push_back('\n');
         block_yank.append(engine->slice(ranges[i].start_byte(), ranges[i].byte_length()));
       }
-      VimRegisterBank::instance().store(reg, block_yank, false, op == VimOperatorKind::Yank);
+      VimRegisterBank::instance().store(reg, block_yank, VimRegisterShape::Characterwise,
+                                        op == VimOperatorKind::Yank ? VimRegisterOp::Yank : VimRegisterOp::Delete);
 
       if (op == VimOperatorKind::Yank) {
         engine->set_cursor(top_byte);

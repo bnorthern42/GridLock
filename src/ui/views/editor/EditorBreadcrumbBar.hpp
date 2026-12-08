@@ -62,11 +62,12 @@ class EditorBreadcrumbBar : public QWidget {
   void jumpToLineRequested(int oneBasedLine);
 
  private:
+  enum class SegmentKind : uint8_t { Directory = 0, Symbol = 1 };
+
   void rebuildSegments();
   void addSegmentButton(const QString& label,
                         const QString& fullTarget,
-                        bool isDirSegment,
-                        bool isSymbolSegment);
+                        SegmentKind kind);
 
   QString m_workspaceRoot;
   QString m_filePath;

@@ -543,7 +543,10 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     if (auto* repEd = m_findInFilesDock->findChild<QLineEdit*>(QStringLiteral("findInFilesReplaceEdit"))) {
       repEd->setText(QStringLiteral("MPI_Isend"));
     }
-    m_findInFilesDock->searchWithOptions(QStringLiteral("MPI_Send"), true, false, false, true);
+    m_findInFilesDock->searchWithOptions(
+        QStringLiteral("MPI_Send"),
+        gridlock::core::utils::SearchMatchOptions{.caseSensitive = true},
+        gridlock::core::utils::FindFocusTarget::ReplaceInput);
     QElapsedTimer ft; ft.start();
     auto* resTree = m_findInFilesDock->findChild<QTreeWidget*>(QStringLiteral("findInFilesResultsTree"));
     while (resTree && resTree->topLevelItemCount() == 0 && ft.elapsed() < 2000) {

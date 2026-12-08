@@ -345,10 +345,8 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
                     bool brOk = false;
                     const uint64_t targetAddr = brMatch.captured(2).toULongLong(&brOk, 16);
                     if (brOk) {
-                        body = QStringLiteral("%10x%2%3")
-                                   .arg(brMatch.captured(1))
-                                   .arg(targetAddr, 8, 16, QChar('0'))
-                                   .arg(brMatch.captured(3));
+                        const QString hexTarget = QStringLiteral("0x%1").arg(targetAddr, 8, 16, QLatin1Char('0'));
+                        body = QStringLiteral("%1%2%3").arg(brMatch.captured(1), hexTarget, brMatch.captured(3));
                     }
                 }
 

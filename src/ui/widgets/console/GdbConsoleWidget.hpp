@@ -182,7 +182,8 @@ private slots:
     void onRawMiToggled(bool checked);
 
 private:
-    void appendRetainedLog(int rank, const QString& text, bool isInput, bool isRepl, bool isError);
+    enum class RetainedLogKind : uint8_t { Output = 0, Input = 1, ReplOutput = 2, ReplError = 3 };
+    void appendRetainedLog(int rank, const QString& text, RetainedLogKind kind);
     /** @brief Re-evaluates active filter constraints and updates the console edit. */
     void applyFilter();
     /** @brief Flushes coalesced pending console lines using sticky-scroll preservation. */

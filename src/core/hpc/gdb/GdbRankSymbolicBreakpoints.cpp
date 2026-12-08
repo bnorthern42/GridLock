@@ -15,12 +15,13 @@
 namespace gridlock {
 namespace detail {
 QString buildBreakInsertCmd(const QString& file, int line, const QString& condition,
-                            int ignoreCount = 0, bool temporary = false, bool disabled = false);
+                            int ignoreCount = 0, core::BreakInsertFlags insertFlags = core::BreakInsertFlag::None);
 }  // namespace detail
 
 void GdbRankCoordinator::setSymbolicBreakpoint(const QString& symbol, const QString& condition, int rankFilter, bool pending) {
   const QString cleanSym = symbol.trimmed();
-  const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(cleanSym, condition, 0, false, false, pending);
+  const core::BreakInsertFlags symFlags = pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None;
+  const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(cleanSym, condition, 0, symFlags);
   if (cmd.isEmpty()) return;
   m_breakpointsCleared = false;
   m_pendingBreakpoints.erase(
@@ -151,8 +152,11 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
         if (ex == sbc.symbol) { alreadyInserted = true; break; }
       }
       if (alreadyInserted) continue;
+      core::BreakInsertFlags sbcFlags = core::BreakInsertFlag::None;
+      if (!sbc.enabled) sbcFlags |= core::BreakInsertFlag::Disabled;
+      if (sbc.pending) sbcFlags |= core::BreakInsertFlag::Pending;
       const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(
-          sbc.symbol, sbc.condition, sbc.ignoreCount, false, !sbc.enabled, sbc.pending);
+          sbc.symbol, sbc.condition, sbc.ignoreCount, sbcFlags);
       if (!cmd.isEmpty()) { writeCmd(rankId, cmd); ++count; }
     }
     if (!rankStillAlive()) return;
@@ -173,7 +177,8 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
           if (ex == locFull || ex == locBase) { alreadyInserted = true; break; }
         }
         if (alreadyInserted) continue;
-        writeCmd(rankId, detail::buildBreakInsertCmd(absFile, line, cfg.condition, cfg.ignoreCount, false, !cfg.enabled));
+        writeCmd(rankId, detail::buildBreakInsertCmd(absFile, line, cfg.condition, cfg.ignoreCount,
+                                                     cfg.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled));
         count++;
       }
     }

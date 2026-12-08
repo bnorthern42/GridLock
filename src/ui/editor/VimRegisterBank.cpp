@@ -27,9 +27,11 @@ void VimRegisterBank::clear() {
   m_lastClipboardShadow.clear();
 }
 
-void VimRegisterBank::store(char explicit_reg, std::string_view text, bool linewise, bool is_yank) {
+void VimRegisterBank::store(char explicit_reg, std::string_view text, VimRegisterShape shape, VimRegisterOp op) {
   if (explicit_reg == '_') return;
 
+  const bool linewise = (shape == VimRegisterShape::Linewise);
+  const bool is_yank = (op == VimRegisterOp::Yank);
   const VimRegisterValue val{std::string(text), linewise};
 
   if (explicit_reg == '\0' || explicit_reg == '"') {

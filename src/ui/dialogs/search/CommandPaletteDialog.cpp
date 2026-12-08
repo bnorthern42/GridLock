@@ -162,7 +162,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         connect(btn, &QToolButton::toggled, this, [this]() {
             m_asyncTextQuery.clear();
             m_asyncTextHits.clear();
-            refreshFilteredResults(true, true);
+            refreshFilteredResults(TextSearchMode::Immediate);
         });
         auto* sc = new QShortcut(QKeySequence(Qt::ALT | key), this);
         sc->setContext(Qt::WidgetWithChildrenShortcut);
@@ -233,7 +233,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     installEventFilter(this);
     for (QWidget* child : findChildren<QWidget*>()) child->installEventFilter(this);
 
-    connect(m_inputEdit, &QLineEdit::textChanged, this, [this]() { refreshFilteredResults(true, false); });
+    connect(m_inputEdit, &QLineEdit::textChanged, this, [this]() { refreshFilteredResults(TextSearchMode::Deferred); });
     connect(m_resultsList, &QListWidget::currentRowChanged, this, &CommandPaletteDialog::updatePreviewForRow);
     connect(m_resultsList, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { triggerSelected(false); });
     m_textSearchDebounceTimer = new QTimer(this);
@@ -251,7 +251,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         m_asyncTextQuery = m_pendingTextQuery;
         m_asyncTextScope = m_pendingTextScope;
         m_asyncTextOptions = m_pendingTextOptions;
-        refreshFilteredResults(false, false);
+        refreshFilteredResults(TextSearchMode::None);
     });
     m_fileIndexWatcher = new QFutureWatcher<QVector<gridlock::core::utils::IndexedFile>>(this);
     connect(m_fileIndexWatcher, &QFutureWatcherBase::finished, this, [this]() {
@@ -275,7 +275,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
                                           abs, 1, m_inFlightRecentFileSet.contains(QFileInfo(abs).absoluteFilePath()),
                                           [mw, abs]() { openFileInMainWindow(mw, abs, 1, true); }});
         }
-        if (isVisible()) refreshFilteredResults(false, false);
+        if (isVisible()) refreshFilteredResults(TextSearchMode::None);
     });
     gridlock::core::ConfigManager::instance().registerSearchPopupSizeListener(
         this, [this](const QString& preset) { applySizePreset(preset); });
@@ -377,7 +377,7 @@ void CommandPaletteDialog::openWithScope(Scope scope, const QString& initialQuer
     m_activeScope = scope; syncScopeTabButtons(scope); reloadStyle();
     if (m_inputEdit) { m_inputEdit->blockSignals(true); m_inputEdit->setText(initialQuery); m_inputEdit->blockSignals(false); }
     positionOverlayNearTopCenter(); show(); raise(); activateWindow();
-    refreshFilteredResults(true, !initialQuery.trimmed().isEmpty());
+    refreshFilteredResults(initialQuery.trimmed().isEmpty() ? TextSearchMode::Deferred : TextSearchMode::Immediate);
     if (m_inputEdit) { m_inputEdit->setFocus(Qt::ShortcutFocusReason); m_inputEdit->setCursorPosition(m_inputEdit->text().size()); }
 }
 void CommandPaletteDialog::openWithPrefix(const QString& initialPrefix) {
@@ -452,11 +452,12 @@ void CommandPaletteDialog::keyPressEvent(QKeyEvent* event) {
 void CommandPaletteDialog::triggerOpenInFindInFiles(bool focusReplace) {
     QString raw = m_inputEdit ? m_inputEdit->text().trimmed() : QString();
     if (raw.startsWith(QLatin1Char('/'))) raw = raw.mid(1).trimmed();
-    const bool cs = isCaseSensitive();
-    const bool ww = isWholeWord();
-    const bool rx = isRegexEnabled();
+    const gridlock::core::utils::SearchMatchOptions opts{
+        .caseSensitive = isCaseSensitive(), .wholeWord = isWholeWord(), .useRegex = isRegexEnabled()};
+    const auto target = focusReplace ? gridlock::core::utils::FindFocusTarget::ReplaceInput
+                                     : gridlock::core::utils::FindFocusTarget::SearchInput;
     accept();
-    emit openInFindInFilesRequested(raw, cs, ww, rx, focusReplace);
+    emit openInFindInFilesRequested(raw, opts, target);
 }
 
 void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults,
@@ -477,7 +478,9 @@ void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope eff
     }));
 }
 
-void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool immediateTextSearch) {
+void CommandPaletteDialog::refreshFilteredResults(TextSearchMode textSearchMode) {
+    const bool scheduleTextSearch = (textSearchMode != TextSearchMode::None);
+    const bool immediateTextSearch = (textSearchMode == TextSearchMode::Immediate);
     if (!m_resultsList) return;
     QString trimmedLeft = m_inputEdit ? m_inputEdit->text() : QString();
     while (!trimmedLeft.isEmpty() && trimmedLeft.at(0).isSpace()) trimmedLeft.remove(0, 1);

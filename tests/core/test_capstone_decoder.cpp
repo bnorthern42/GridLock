@@ -269,6 +269,9 @@ void TestCapstoneDecoder::testX86AndArm64ByteDecodingBranchesAndRegisters() {
             QStringLiteral("main"), QStringLiteral("parity_demo.c"), &lineToAddrObjdump, &addrToLineObjdump);
         QVERIFY(!disasmObjdump.isEmpty());
         QVERIFY(disasmObjdump.contains(QStringLiteral("ret")));
+        QVERIFY(!disasmObjdump.contains(QStringLiteral("%10")));
+        QVERIFY(!disasmObjdump.contains(QStringLiteral("xcall")));
+        QVERIFY(!disasmObjdump.contains(QStringLiteral("xjmp")));
         QVERIFY(!lineToAddrObjdump.empty());
         QVERIFY(inspector.lastDecodedInstructions().isEmpty());
     }

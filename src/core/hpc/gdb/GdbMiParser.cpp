@@ -37,7 +37,7 @@ QString formatMiDisassembly(const QString& miLine) {
   static const QRegularExpression instRe("address=\"([^\"]+)\".*?inst=\"([^\"]+)\"");
   for (auto it = instRe.globalMatch(miLine); it.hasNext();) {
     const auto m = it.next();
-    prettyAsm += QString("%1: %2\n").arg(m.captured(1), m.captured(2));
+    prettyAsm += QStringLiteral("%1: %2\n").arg(m.captured(1), m.captured(2));
   }
   return prettyAsm;
 }

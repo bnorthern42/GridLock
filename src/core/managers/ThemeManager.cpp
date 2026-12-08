@@ -54,15 +54,16 @@ QStringList ThemeManager::getAvailableThemes() const { return availableThemeIds(
 
 void ThemeManager::applyTheme(const QString& themeName, bool persist) {
     const QString id = themeName.trimmed();
-    setTheme(id, !isLightTheme(id), persist);
+    setTheme(id, isLightTheme(id) ? ThemePolarity::Light : ThemePolarity::Dark,
+             persist ? ThemePersistence::Persist : ThemePersistence::Transient);
 }
 
-void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist) {
+void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, ThemePersistence persistence) {
     if (themeName.trimmed().isEmpty()) return;
     gridlock::ui::WorkstationProxyStyle::ensureInstalled();
     invalidateTypographyCache();
     m_activeThemeId = themeName.trimmed();
-    m_darkMode = isDark && !isLightTheme(m_activeThemeId);
+    m_darkMode = (polarity == ThemePolarity::Dark) && !isLightTheme(m_activeThemeId);
 
     const QFont activeUiFont = uiFont();
     const QFont activeCodeFont = codeFont();
@@ -189,7 +190,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
     } else {
         detail::applyApplicationPalette(activePal);
     }
-    if (persist) savePersistedTheme();
+    if (persistence == ThemePersistence::Persist) savePersistedTheme();
     if (shouldEmitThemeChanged) {
         emit themeModeChanged(m_darkMode);
     }
@@ -239,7 +240,7 @@ void ThemeManager::setDarkMode(bool dark) {
     if (polarityForTheme(m_activeThemeId) != targetPolarity) {
         m_activeThemeId = themeIdString(dark ? BuiltinThemeId::GridlockSlate : BuiltinThemeId::DaylightLight);
     }
-    setTheme(m_activeThemeId, dark);
+    setTheme(m_activeThemeId, targetPolarity);
 }
 
 ThemePolarity ThemeManager::polarityForTheme(QStringView themeId) {

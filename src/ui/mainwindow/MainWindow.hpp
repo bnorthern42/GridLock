@@ -15,6 +15,7 @@
 #include "../../services/editor/InlineRankLensService.hpp"
 #include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
+#include "../../core/utils/SearchEverywhereEngine.hpp"
 #include "MainWindowInternal.hpp"
 
 #include <QDockWidget>
@@ -518,8 +519,10 @@ public slots:
     /** @brief Opens and focuses the workspace Find in Files tab in BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
     void openFindInFilesDock(bool focusReplace = false);
     /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
-    void openFindInFilesWithQuery(const QString& query, bool caseSensitive, bool wholeWord, bool regex,
-                                  bool focusReplace = false);
+    void openFindInFilesWithQuery(const QString& query,
+                                  const gridlock::core::utils::SearchMatchOptions& options,
+                                  gridlock::core::utils::FindFocusTarget focusTarget =
+                                      gridlock::core::utils::FindFocusTarget::SearchInput);
     /** @brief Opens Search Everywhere in Files mode (Ctrl+P). */
     void openQuickOpenPalette() { openCommandPalette(QString()); }
     /** @brief Opens or raises the floating Programmer's Calculator tool window (Ctrl+Alt+C). */

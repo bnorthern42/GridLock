@@ -271,7 +271,8 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
       }
       result.push_back({QStringLiteral("%1 :: %2").arg(row.modBase, symLabel), row.modPath,
                         QStringLiteral("Heap / Call Site"),
-                        QStringLiteral("%1 [%2 allocs, peak %3]").arg(symLabel).arg(row.count).arg(formatMegabytes(row.peakB)),
+                        QStringLiteral("%1 [%2 allocs, peak %3]")
+                            .arg(symLabel, QString::number(row.count), formatMegabytes(row.peakB)),
                         row.liveB, row.liveB, row.peakB, anonStart != 0 ? anonStart : heapStart,
                         anonEnd != 0 ? anonEnd : heapEnd, row.count, QColor()});
       trackedHeapTotal += row.liveB;

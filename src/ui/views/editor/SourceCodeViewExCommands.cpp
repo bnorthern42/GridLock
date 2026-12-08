@@ -615,8 +615,14 @@ void SourceCodeView::openLogpointEditorAtLine(int lineOneBased) {
     return;
   }
   if (!wasPreviouslySet) toggleBreakpoint(lineOneBased);
-  handleBreakpointPopoverResult(lineOneBased, true, true, dlg.isBreakpointEnabled(),
-                                dlg.getCondition(), dlg.suspendScope(), false);
+  handleBreakpointPopoverResult(BreakpointPopoverResult{
+      .lineOneBased = lineOneBased,
+      .wasPreviouslySet = true,
+      .accepted = true,
+      .enabledChecked = dlg.isBreakpointEnabled(),
+      .condition = dlg.getCondition(),
+      .suspendScope = dlg.suspendScope(),
+      .removeRequested = false});
   setBreakpointOptions(lineOneBased, dlg.getCondition(), dlg.ignoreCount(), dlg.logMessage());
   setBreakpointCommands(lineOneBased, dlg.commands());
   if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineOneBased);
@@ -725,21 +731,10 @@ QMenu* SourceCodeView::createBreakpointContextMenuAtLine(int lineOneBased, QWidg
   return gMenu;
 }
 
-void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet,
-                                                   bool accepted, bool enabledChecked,
-                                                   const QString& condition,
-                                                   const QString& suspendScope) {
-  handleBreakpointPopoverResult(lineOneBased, wasPreviouslySet, accepted, enabledChecked,
-                                condition, suspendScope, !enabledChecked);
-}
-
-void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet,
-                                                   bool accepted, bool enabledChecked,
-                                                   const QString& condition,
-                                                   const QString& suspendScope,
-                                                   bool removeRequested) {
+void SourceCodeView::handleBreakpointPopoverResult(const BreakpointPopoverResult& result) {
+  const int lineOneBased = result.lineOneBased;
   if (lineOneBased <= 0) return;
-  if ((!accepted && !wasPreviouslySet) || (accepted && removeRequested)) {
+  if ((!result.accepted && !result.wasPreviouslySet) || (result.accepted && result.removeRequested)) {
     if (hasBreakpoint(lineOneBased)) {
       const int prevRank = breakpointRankFilterForLine(lineOneBased);
       (void)eraseAnchoredBreakpoint(lineOneBased);
@@ -750,8 +745,8 @@ void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPre
     }
     return;
   }
-  if (!accepted) return;
-  const QString cleanScope = suspendScope.trimmed();
+  if (!result.accepted) return;
+  const QString cleanScope = result.suspendScope.trimmed();
   int resolvedRank = breakpointRankFilterForLine(lineOneBased);
   if (cleanScope.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0) resolvedRank = -1;
   else if (cleanScope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) {
@@ -761,13 +756,13 @@ void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPre
     const int parsed = cleanScope.mid(5).trimmed().toInt(&ok);
     resolvedRank = ok ? (std::max)(0, parsed) : (std::max)(0, m_activeFocusRank);
   }
-  setRankBreakpoint(lineOneBased, resolvedRank, condition.trimmed());
+  setRankBreakpoint(lineOneBased, resolvedRank, result.condition.trimmed());
   if (cleanScope.compare(QStringLiteral("None"), Qt::CaseInsensitive) == 0) {
     if (AnchoredBreakpoint* bp = findBreakpointMutable(lineOneBased)) {
       bp->suspendScope = QStringLiteral("None");
     }
   }
-  setBreakpointEnabled(lineOneBased, enabledChecked);
+  setBreakpointEnabled(lineOneBased, result.enabledChecked);
 }
 
 }  // namespace gridlock::ui

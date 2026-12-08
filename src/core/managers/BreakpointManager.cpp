@@ -130,9 +130,7 @@ BreakpointManager& BreakpointManager::instance() {
 QString BreakpointManager::formatSymbolicBreakInsertMi(const QString& symbol,
                                                        const QString& condition,
                                                        int ignoreCount,
-                                                       bool temporary,
-                                                       bool disabled,
-                                                       bool pending) {
+                                                       BreakInsertFlags insertFlags) {
   const QString cleanSym = symbol.trimmed();
   if (cleanSym.isEmpty() || cleanSym.contains(QChar('\0')) ||
       cleanSym.contains(QLatin1Char('\n')) || cleanSym.contains(QLatin1Char('\r'))) {
@@ -140,13 +138,13 @@ QString BreakpointManager::formatSymbolicBreakInsertMi(const QString& symbol,
   }
   const QString escaped = escapeSingleQuotedGdbSymbol(cleanSym);
   QString flags;
-  if (temporary) flags += QStringLiteral("-t ");
-  if (disabled) flags += QStringLiteral("-d ");
+  if (insertFlags.testFlag(BreakInsertFlag::Temporary)) flags += QStringLiteral("-t ");
+  if (insertFlags.testFlag(BreakInsertFlag::Disabled)) flags += QStringLiteral("-d ");
   if (ignoreCount > 0) flags += QStringLiteral("-i %1 ").arg(ignoreCount);
   if (!condition.trimmed().isEmpty()) {
     flags += QStringLiteral("-c %1 ").arg(escapeMiDoubleQuoted(condition.trimmed()));
   }
-  if (pending) flags += QStringLiteral("-f ");
+  if (insertFlags.testFlag(BreakInsertFlag::Pending)) flags += QStringLiteral("-f ");
   return QStringLiteral("-break-insert %1'%2'\n").arg(flags, escaped);
 }
 

@@ -132,7 +132,7 @@ public:
     [[nodiscard]] QMargins viewportMargins() const noexcept;
     [[nodiscard]] QMargins getViewportMargins() const noexcept { return viewportMargins(); }
 
-    enum LineWrapMode { NoWrap = 0, WidgetWidth = 1 };
+    enum LineWrapMode : int { NoWrap = 0, WidgetWidth = 1 };
 
     [[nodiscard]] LineWrapMode lineWrapMode() const noexcept { return m_lineWrapMode; }
     void setLineWrapMode(LineWrapMode mode);
@@ -272,13 +272,18 @@ public:
     int dragTargetLine() const { return m_dragTargetLine; }
     void lineNumberAreaLeaveEvent(QEvent* event);
 
+    struct BreakpointPopoverResult {
+        int lineOneBased = 0;
+        bool wasPreviouslySet = false;
+        bool accepted = false;
+        bool enabledChecked = true;
+        QString condition;
+        QString suspendScope;
+        bool removeRequested = false;
+    };
+
     bool shouldOpenEditorContextMenuAt(const QPoint& pos) const;
-    void handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet, bool accepted,
-                                       bool enabledChecked, const QString& condition,
-                                       const QString& suspendScope);
-    void handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet, bool accepted,
-                                       bool enabledChecked, const QString& condition,
-                                       const QString& suspendScope, bool removeRequested);
+    void handleBreakpointPopoverResult(const BreakpointPopoverResult& result);
 
     void setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics);
     void setBuildDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics);

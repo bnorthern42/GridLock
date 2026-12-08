@@ -548,6 +548,53 @@ class TestExecutionControlCore : public QObject {
     QVERIFY(!watchdogRes.historyRecord.warnings.isEmpty());
 #endif
   }
+
+  void testEventPointFormattingNoPlaceholderReexpansion() {
+    // Filenames containing literal "%3"/"%4"/"%5" sequences must NOT be re-expanded
+    // by chained QString::arg() calls in effectiveTargetLabel() / effectiveTargetTooltip().
+    EventPointSpec sameFileTp;
+    sameFileTp.type = EventPointType::Timepoint;
+    sameFileTp.file = QStringLiteral("/tmp/ws/solver%3Atest.cpp");
+    sameFileTp.line = 12;
+    sameFileTp.endFile = sameFileTp.file;
+    sameFileTp.endLine = 48;
+    sameFileTp.startScope = TriggerScope::rankList({1});
+    sameFileTp.endScope = TriggerScope::rankList({1});
+    QCOMPARE(sameFileTp.effectiveTargetLabel(), QStringLiteral("Rank 1 \u2022 solver%3Atest.cpp:12 -> :48"));
+    QCOMPARE(sameFileTp.effectiveTargetTooltip(),
+             QStringLiteral("Rank 1 \u2022 /tmp/ws/solver%3Atest.cpp:12 -> Rank 1 \u2022 /tmp/ws/solver%3Atest.cpp:48"));
+
+    EventPointSpec crossRankTp = sameFileTp;
+    crossRankTp.endFile = QStringLiteral("/tmp/ws/end%6Bfile.cpp");
+    crossRankTp.endLine = 99;
+    crossRankTp.endScope = TriggerScope::rankList({2});
+    QCOMPARE(crossRankTp.effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 solver%3Atest.cpp:12 -> Rank 2 \u2022 end%6Bfile.cpp:99"));
+    QCOMPARE(crossRankTp.effectiveTargetTooltip(),
+             QStringLiteral("Rank 1 \u2022 /tmp/ws/solver%3Atest.cpp:12 -> Rank 2 \u2022 /tmp/ws/end%6Bfile.cpp:99"));
+
+    EventPointSpec diffFileTp = sameFileTp;
+    diffFileTp.endFile = QStringLiteral("/tmp/ws/other%5file.cpp");
+    diffFileTp.endLine = 77;
+    QCOMPARE(diffFileTp.effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 solver%3Atest.cpp:12 -> other%5file.cpp:77"));
+
+    EventPointSpec pendingTp;
+    pendingTp.type = EventPointType::Timepoint;
+    pendingTp.file = QStringLiteral("/tmp/ws/pending%3.cpp");
+    pendingTp.line = 21;
+    pendingTp.startScope = TriggerScope::allRanks();
+    QCOMPARE(pendingTp.effectiveTargetLabel(), QStringLiteral("All \u2022 pending%3.cpp:21 -> (pending T1)"));
+    QCOMPARE(pendingTp.effectiveTargetTooltip(),
+             QStringLiteral("All \u2022 /tmp/ws/pending%3.cpp:21 -> (pending T1)"));
+
+    EventPointSpec srcBp;
+    srcBp.type = EventPointType::SourceBreakpoint;
+    srcBp.file = QStringLiteral("/tmp/ws/bp%2file.cpp");
+    srcBp.line = 33;
+    QCOMPARE(srcBp.effectiveTargetLabel(), QStringLiteral("bp%2file.cpp:33"));
+    QCOMPARE(srcBp.effectiveTargetTooltip(), QStringLiteral("/tmp/ws/bp%2file.cpp:33"));
+  }
 };
 
 QTEST_MAIN(TestExecutionControlCore)

@@ -36,7 +36,7 @@ QString frameMergeKey(const StackFrameEntry& f, StackGroupingMode mode) {
     }
     const QString base = f.file.trimmed().isEmpty() ? QString() : QFileInfo(f.file).fileName();
     if (!base.isEmpty() && f.line > 0) {
-        return QStringLiteral("%1|%2:%3").arg(fn, base).arg(f.line);
+        return QStringLiteral("%1|%2:%3").arg(fn, base, QString::number(f.line));
     }
     if (!base.isEmpty()) {
         return QStringLiteral("%1|%2").arg(fn, base);

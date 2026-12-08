@@ -102,19 +102,19 @@ VimMotionSpan VimMotionEngine::motion_h(const PieceTable& table, size_t cursor_b
   for (size_t i = 0; i < n && pos > lr.start_byte; ++i) {
     pos = (std::max)(lr.start_byte, table.prev_codepoint_offset(pos));
   }
-  return {pos, false, false, true};
+  return VimMotionSpan::exclusive(pos);
 }
 
 VimMotionSpan VimMotionEngine::motion_l(const PieceTable& table, size_t cursor_byte, size_t count) {
   size_t pos = clamp_normal_cursor_on_line(table, cursor_byte);
   const LineRange lr = table.line_range(table.offset_to_point(pos).line);
-  if (lr.content_end_byte <= lr.start_byte) return {lr.start_byte, false, false, true};
+  if (lr.content_end_byte <= lr.start_byte) return VimMotionSpan::exclusive(lr.start_byte);
   const size_t last_cp = (std::max)(lr.start_byte, table.prev_codepoint_offset(lr.content_end_byte));
   const size_t n = std::max<size_t>(1, count);
   for (size_t i = 0; i < n && pos < last_cp; ++i) {
     pos = (std::min)(last_cp, table.next_codepoint_offset(pos));
   }
-  return {pos, false, false, true};
+  return VimMotionSpan::exclusive(pos);
 }
 
 VimMotionSpan VimMotionEngine::motion_j(const PieceTable& table, size_t cursor_byte, size_t count,
@@ -127,7 +127,7 @@ VimMotionSpan VimMotionEngine::motion_j(const PieceTable& table, size_t cursor_b
   const size_t dst_ln = (std::min)(pt.line + std::max<size_t>(1, count), max_ln);
   const size_t dst_col = table.byte_col_for_visual_column(dst_ln, vis_col, tab_width);
   const size_t dst_byte = clamp_normal_cursor_on_line(table, table.line_range(dst_ln).start_byte + dst_col);
-  return {dst_byte, false, true, true};
+  return VimMotionSpan::linewise_at(dst_byte);
 }
 
 VimMotionSpan VimMotionEngine::motion_k(const PieceTable& table, size_t cursor_byte, size_t count,
@@ -140,12 +140,12 @@ VimMotionSpan VimMotionEngine::motion_k(const PieceTable& table, size_t cursor_b
   const size_t dst_ln = (pt.line > step) ? (pt.line - step) : 0;
   const size_t dst_col = table.byte_col_for_visual_column(dst_ln, vis_col, tab_width);
   const size_t dst_byte = clamp_normal_cursor_on_line(table, table.line_range(dst_ln).start_byte + dst_col);
-  return {dst_byte, false, true, true};
+  return VimMotionSpan::linewise_at(dst_byte);
 }
 
 VimMotionSpan VimMotionEngine::motion_w(const PieceTable& table, size_t cursor_byte, size_t count,
                                         bool big_word) {
-  if (table.empty()) return {0, false, false, true};
+  if (table.empty()) return VimMotionSpan::exclusive(0);
   size_t pos = (std::min)(cursor_byte, table.byte_length() - 1);
   pos = table.clamp_to_char_boundary_left(pos);
   const size_t total = table.byte_length();
@@ -170,12 +170,12 @@ VimMotionSpan VimMotionEngine::motion_w(const PieceTable& table, size_t cursor_b
     }
   }
   if (pos >= total) pos = last_valid_doc_cp(table);
-  return {clamp_normal_cursor_on_line(table, pos), false, false, true};
+  return VimMotionSpan::exclusive(clamp_normal_cursor_on_line(table, pos));
 }
 
 VimMotionSpan VimMotionEngine::motion_b(const PieceTable& table, size_t cursor_byte, size_t count,
                                         bool big_word) {
-  if (table.empty()) return {0, false, false, true};
+  if (table.empty()) return VimMotionSpan::exclusive(0);
   size_t pos = (std::min)(cursor_byte, table.byte_length());
   pos = table.clamp_to_char_boundary_left(pos);
   const size_t n = std::max<size_t>(1, count);
@@ -194,12 +194,12 @@ VimMotionSpan VimMotionEngine::motion_b(const PieceTable& table, size_t cursor_b
       }
     }
   }
-  return {clamp_normal_cursor_on_line(table, pos), false, false, true};
+  return VimMotionSpan::exclusive(clamp_normal_cursor_on_line(table, pos));
 }
 
 VimMotionSpan VimMotionEngine::motion_e(const PieceTable& table, size_t cursor_byte, size_t count,
                                         bool big_word) {
-  if (table.empty()) return {0, true, false, true};
+  if (table.empty()) return VimMotionSpan::inclusive_at(0);
   size_t pos = (std::min)(cursor_byte, table.byte_length() - 1);
   pos = table.clamp_to_char_boundary_left(pos);
   const size_t total = table.byte_length();
@@ -226,17 +226,17 @@ VimMotionSpan VimMotionEngine::motion_e(const PieceTable& table, size_t cursor_b
       pos = nxt;
     }
   }
-  return {clamp_normal_cursor_on_line(table, pos), true, false, true};
+  return VimMotionSpan::inclusive_at(clamp_normal_cursor_on_line(table, pos));
 }
 
 VimMotionSpan VimMotionEngine::motion_line_zero(const PieceTable& table, size_t cursor_byte) {
   const TextPoint pt = table.offset_to_point((std::min)(cursor_byte, table.byte_length()));
-  return {table.line_range(pt.line).start_byte, false, false, true};
+  return VimMotionSpan::exclusive(table.line_range(pt.line).start_byte);
 }
 
 VimMotionSpan VimMotionEngine::motion_first_non_blank(const PieceTable& table, size_t cursor_byte) {
   const TextPoint pt = table.offset_to_point((std::min)(cursor_byte, table.byte_length()));
-  return {first_non_blank_on_line(table, pt.line), false, false, true};
+  return VimMotionSpan::exclusive(first_non_blank_on_line(table, pt.line));
 }
 
 VimMotionSpan VimMotionEngine::motion_line_end(const PieceTable& table, size_t cursor_byte, size_t count) {
@@ -245,7 +245,7 @@ VimMotionSpan VimMotionEngine::motion_line_end(const PieceTable& table, size_t c
   const size_t max_ln = table.line_count() > 0 ? (table.line_count() - 1) : 0;
   const size_t dst_ln = (std::min)(pt.line + extra, max_ln);
   const LineRange lr = table.line_range(dst_ln);
-  return {clamp_normal_cursor_on_line(table, lr.content_end_byte), true, false, true};
+  return VimMotionSpan::inclusive_at(clamp_normal_cursor_on_line(table, lr.content_end_byte));
 }
 
 VimMotionSpan VimMotionEngine::motion_gg(const PieceTable& table, std::optional<size_t> explicit_count) {
@@ -253,7 +253,7 @@ VimMotionSpan VimMotionEngine::motion_gg(const PieceTable& table, std::optional<
   const size_t dst_ln = explicit_count.has_value()
                             ? (std::min)(explicit_count.value() > 0 ? explicit_count.value() - 1 : 0, max_ln)
                             : 0;
-  return {first_non_blank_on_line(table, dst_ln), false, true, true};
+  return VimMotionSpan::linewise_at(first_non_blank_on_line(table, dst_ln));
 }
 
 VimMotionSpan VimMotionEngine::motion_G(const PieceTable& table, std::optional<size_t> explicit_count) {
@@ -261,7 +261,7 @@ VimMotionSpan VimMotionEngine::motion_G(const PieceTable& table, std::optional<s
   const size_t dst_ln = explicit_count.has_value()
                             ? (std::min)(explicit_count.value() > 0 ? explicit_count.value() - 1 : 0, max_ln)
                             : max_ln;
-  return {first_non_blank_on_line(table, dst_ln), false, true, true};
+  return VimMotionSpan::linewise_at(first_non_blank_on_line(table, dst_ln));
 }
 
 VimMotionSpan VimMotionEngine::motion_paragraph_prev(const PieceTable& table, size_t cursor_byte, size_t count) {
@@ -271,7 +271,7 @@ VimMotionSpan VimMotionEngine::motion_paragraph_prev(const PieceTable& table, si
     while (ln > 0 && is_blank_line(table, ln)) --ln;
     while (ln > 0 && !is_blank_line(table, ln)) --ln;
   }
-  return {table.line_range(ln).start_byte, false, false, true};
+  return VimMotionSpan::exclusive(table.line_range(ln).start_byte);
 }
 
 VimMotionSpan VimMotionEngine::motion_paragraph_next(const PieceTable& table, size_t cursor_byte, size_t count) {
@@ -286,11 +286,11 @@ VimMotionSpan VimMotionEngine::motion_paragraph_next(const PieceTable& table, si
   const size_t target = (ln == max_ln && !is_blank_line(table, ln))
                             ? clamp_normal_cursor_on_line(table, lr.content_end_byte)
                             : lr.start_byte;
-  return {target, false, false, true};
+  return VimMotionSpan::exclusive(target);
 }
 
 VimMotionSpan VimMotionEngine::motion_match_bracket(const PieceTable& table, size_t cursor_byte) {
-  if (table.empty()) return {0, true, false, false};
+  if (table.empty()) return VimMotionSpan::invalid_inclusive(0);
   const size_t start = (std::min)(cursor_byte, table.byte_length() - 1);
   const LineRange lr = table.line_range(table.offset_to_point(start).line);
 
@@ -304,7 +304,7 @@ VimMotionSpan VimMotionEngine::motion_match_bracket(const PieceTable& table, siz
       break;
     }
   }
-  if (bracket_pos >= table.byte_length()) return {cursor_byte, true, false, false};
+  if (bracket_pos >= table.byte_length()) return VimMotionSpan::invalid_inclusive(cursor_byte);
 
   char open_ch = '(';
   char close_ch = ')';
@@ -316,7 +316,7 @@ VimMotionSpan VimMotionEngine::motion_match_bracket(const PieceTable& table, siz
     case ']': open_ch = '['; close_ch = ']'; forward = false; break;
     case '{': open_ch = '{'; close_ch = '}'; forward = true; break;
     case '}': open_ch = '{'; close_ch = '}'; forward = false; break;
-    default: return {cursor_byte, true, false, false};
+    default: return VimMotionSpan::invalid_inclusive(cursor_byte);
   }
 
   constexpr size_t kChunk = 4096;
@@ -327,7 +327,7 @@ VimMotionSpan VimMotionEngine::motion_match_bracket(const PieceTable& table, siz
       const std::string chunk = table.slice(pos, kChunk);
       for (size_t i = 0; i < chunk.size(); ++i) {
         if (chunk[i] == open_ch) ++depth;
-        else if (chunk[i] == close_ch && --depth == 0) return {pos + i, true, false, true};
+        else if (chunk[i] == close_ch && --depth == 0) return VimMotionSpan::inclusive_at(pos + i);
       }
       pos += chunk.size();
     }
@@ -339,12 +339,12 @@ VimMotionSpan VimMotionEngine::motion_match_bracket(const PieceTable& table, siz
       for (size_t i = chunk.size(); i > 0; --i) {
         const char c = chunk[i - 1];
         if (c == close_ch) ++depth;
-        else if (c == open_ch && --depth == 0) return {blk_start + (i - 1), true, false, true};
+        else if (c == open_ch && --depth == 0) return VimMotionSpan::inclusive_at(blk_start + (i - 1));
       }
       end_excl = blk_start;
     }
   }
-  return {cursor_byte, true, false, false};
+  return VimMotionSpan::invalid_inclusive(cursor_byte);
 }
 
 VimCharFindKind VimMotionEngine::reverse_char_find_kind(VimCharFindKind kind) noexcept {
@@ -385,26 +385,26 @@ VimMotionSpan VimMotionEngine::motion_find_char(const PieceTable& table, size_t 
     for (size_t i = start_i; i < cps.size(); ++i) {
       if (cps[i].cp == target_cp && ++seen == needed) {
         const size_t dst_i = (kind == VimCharFindKind::FindForward) ? i : (i - 1);
-        return {cps[dst_i].byte_off, true, false, true};
+        return VimMotionSpan::inclusive_at(cps[dst_i].byte_off);
       }
     }
   } else {
-    if (cur_idx == 0) return {cur, false, false, false};
+    if (cur_idx == 0) return VimMotionSpan::invalid(cur);
     size_t i = cur_idx;
     if (kind == VimCharFindKind::TillBackward && is_repeat && needed == 1 &&
         cps[cur_idx - 1].cp == target_cp) {
-      if (cur_idx <= 1) return {cur, false, false, false};
+      if (cur_idx <= 1) return VimMotionSpan::invalid(cur);
       --i;
     }
     while (i > 0) {
       --i;
       if (cps[i].cp == target_cp && ++seen == needed) {
         const size_t dst_i = (kind == VimCharFindKind::FindBackward) ? i : (i + 1);
-        return {cps[dst_i].byte_off, false, false, true};
+        return VimMotionSpan::exclusive(cps[dst_i].byte_off);
       }
     }
   }
-  return {cur, incl, false, false};
+  return incl ? VimMotionSpan::invalid_inclusive(cur) : VimMotionSpan::invalid(cur);
 }
 
 std::string VimMotionEngine::word_under_or_after_cursor(const PieceTable& table, size_t cursor_byte) {
@@ -435,7 +435,7 @@ std::string VimMotionEngine::word_under_or_after_cursor(const PieceTable& table,
 VimMotionSpan VimMotionEngine::motion_search(const PieceTable& table, size_t cursor_byte,
                                              std::string_view pattern, bool forward,
                                              bool whole_word, size_t count) {
-  if (pattern.empty() || table.empty()) return {cursor_byte, false, false, false};
+  if (pattern.empty() || table.empty()) return VimMotionSpan::invalid(cursor_byte);
   const std::string hay = table.text();
   std::vector<size_t> matches;
 
@@ -453,7 +453,7 @@ VimMotionSpan VimMotionEngine::motion_search(const PieceTable& table, size_t cur
     if (ok) matches.push_back(pos);
     pos += std::max<size_t>(1, pattern.size());
   }
-  if (matches.empty()) return {cursor_byte, false, false, false};
+  if (matches.empty()) return VimMotionSpan::invalid(cursor_byte);
 
   const size_t cur = (std::min)(cursor_byte, hay.size());
   const size_t steps = std::max<size_t>(1, count);
@@ -470,7 +470,7 @@ VimMotionSpan VimMotionEngine::motion_search(const PieceTable& table, size_t cur
     const size_t back_mod = (steps - 1) % matches.size();
     chosen_idx = (first_idx + matches.size() - back_mod) % matches.size();
   }
-  return {matches[chosen_idx], false, false, true};
+  return VimMotionSpan::exclusive(matches[chosen_idx]);
 }
 
 }  // namespace gridlock::core::editor

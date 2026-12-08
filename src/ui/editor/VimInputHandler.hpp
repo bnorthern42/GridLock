@@ -73,7 +73,10 @@ class VimInputHandler {
   void set_key_replay_callback(KeyReplayCallback replay_fn) { m_keyReplayFn = std::move(replay_fn); }
   void set_ast_ancestor_provider(AstAncestorFn fn) { m_astAncestorFn = std::move(fn); }
 
-  void set_active_search_pattern(std::string pattern, bool forward, bool whole_word);
+  enum class SearchDirection : uint8_t { Forward = 0, Backward = 1 };
+  enum class SearchMatchMode : uint8_t { Substring = 0, WholeWord = 1 };
+
+  void set_active_search_pattern(std::string pattern, SearchDirection direction, SearchMatchMode match_mode);
 
   bool handle_key_press(QKeyEvent* event,
                         core::editor::BufferEngine* engine,

@@ -37,11 +37,11 @@ QString escapeGdbMiString(const QString& str) {
 
 /** @brief Builds a GDB/MI `-break-insert` command string for quoted/escaped `file:line`, optional condition, ignoreCount, `-t`, and `-d`. */
 QString buildBreakInsertCmd(const QString& file, int line, const QString& condition,
-                            int ignoreCount = 0, bool temporary = false, bool disabled = false) {
-  const QString loc = escapeGdbMiString(QStringLiteral("%1:%2").arg(file).arg(line));
+                            int ignoreCount = 0, core::BreakInsertFlags insertFlags = core::BreakInsertFlag::None) {
+  const QString loc = escapeGdbMiString(QStringLiteral("%1:%2").arg(file, QString::number(line)));
   const QString flags = QStringLiteral("%1%2%3")
-                            .arg(temporary ? QStringLiteral("-t ") : QString(),
-                                 disabled ? QStringLiteral("-d ") : QString(),
+                            .arg(insertFlags.testFlag(core::BreakInsertFlag::Temporary) ? QStringLiteral("-t ") : QString(),
+                                 insertFlags.testFlag(core::BreakInsertFlag::Disabled) ? QStringLiteral("-d ") : QString(),
                                  ignoreCount > 0 ? QStringLiteral("-i %1 ").arg(ignoreCount) : QString());
   if (!condition.trimmed().isEmpty()) {
     return QStringLiteral("-break-insert %1-c %2 %3\n")
@@ -83,7 +83,10 @@ void GdbRankCoordinator::setBreakpoint(const QString& file, int line, const QStr
                                   extra.enabled, extra.temporary, extra.commands, tempRanks, QString(), true});
   const QString locFull = QString("%1:%2").arg(file).arg(line);
   const QString locBase = QString("%1:%2").arg(QFileInfo(file).fileName()).arg(line);
-  const QString cmd = detail::buildBreakInsertCmd(file, line, condition, extra.ignoreCount, extra.temporary, !extra.enabled);
+  core::BreakInsertFlags insertFlags = core::BreakInsertFlag::None;
+  if (extra.temporary) insertFlags |= core::BreakInsertFlag::Temporary;
+  if (!extra.enabled) insertFlags |= core::BreakInsertFlag::Disabled;
+  const QString cmd = detail::buildBreakInsertCmd(file, line, condition, extra.ignoreCount, insertFlags);
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
@@ -159,8 +162,12 @@ void GdbRankCoordinator::insertTemporaryBreakpoint(const QString& filePath, int 
   QSet<int> remainingRanks;
   for (size_t i = 0; i < m_processes.size(); ++i)
     if (m_processes[i] && (targetRank < 0 || targetRank == static_cast<int>(i))) remainingRanks.insert(static_cast<int>(i));
-  m_pendingBreakpoints.push_back({cleanFile, line, cleanCond, targetRank, 0, QString(), true, true, {}, remainingRanks, QString(), true});
-  const QString cmd = detail::buildBreakInsertCmd(cleanFile, line, cleanCond, 0, true, false);
+  PendingBreakpoint tempBp;
+  tempBp.file = cleanFile; tempBp.line = line; tempBp.condition = cleanCond;
+  tempBp.rankFilter = targetRank; tempBp.enabled = true; tempBp.temporary = true;
+  tempBp.remainingRanks = remainingRanks; tempBp.pending = true;
+  m_pendingBreakpoints.push_back(std::move(tempBp));
+  const QString cmd = detail::buildBreakInsertCmd(cleanFile, line, cleanCond, 0, core::BreakInsertFlag::Temporary);
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
@@ -645,13 +652,16 @@ bool GdbRankCoordinator::handleCatchpointMiTokenRecord(int rankId, int lineTok, 
   return false;
 }
 
-void GdbRankCoordinator::setSignalDisposition(const QString& signalName, bool stop, bool print, bool pass) {
+void GdbRankCoordinator::setSignalDisposition(const QString& signalName, SignalDispositionFlags flags) {
   const QString sig = signalName.trimmed().toUpper();
   if (!isValidSignalName(sig)) {
     emit debuggerConsoleOutput(0, QStringLiteral("Rejected invalid signal name: %1").arg(signalName), true);
     return;
   }
-  SignalDisposition disp = m_signalDispositions.value(sig, {sig, stop, print, pass, QString()});
+  const bool stop = flags.testFlag(SignalDispositionFlag::Stop);
+  const bool print = flags.testFlag(SignalDispositionFlag::Print);
+  const bool pass = flags.testFlag(SignalDispositionFlag::Pass);
+  SignalDisposition disp = m_signalDispositions.value(sig, SignalDisposition::fromFlags(sig, flags));
   disp.signal = sig; disp.stop = stop; disp.print = print; disp.pass = pass; m_signalDispositions.insert(sig, disp);
   const QString cmd = QStringLiteral("-interpreter-exec console \"handle %1 %2 %3 %4\"\n").arg(sig, stop ? QStringLiteral("stop") : QStringLiteral("nostop"), print ? QStringLiteral("print") : QStringLiteral("noprint"), pass ? QStringLiteral("pass") : QStringLiteral("nopass"));
   for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) if (m_processes[r]) queueOrWriteCmd(r, cmd);

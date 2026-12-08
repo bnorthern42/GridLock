@@ -105,7 +105,11 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         m_editorController->vim_handler().set_search_callbacks(
             [this](bool forward) {
                 if (!m_findBar) return;
-                m_editorController->vim_handler().set_active_search_pattern({}, forward, false);
+                m_editorController->vim_handler().set_active_search_pattern(
+                    {},
+                    forward ? editor::VimInputHandler::SearchDirection::Forward
+                            : editor::VimInputHandler::SearchDirection::Backward,
+                    editor::VimInputHandler::SearchMatchMode::Substring);
                 m_findBar->openAndFocus();
             },
             [this](bool forward) -> bool {

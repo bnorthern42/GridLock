@@ -590,10 +590,12 @@ void ExecutionControlDock::buildSecondaryPages() {
       passCb->setChecked(defPass);
       const QString sigName = sigs[r];
       auto dispatchSig = [this, sigName, stopCb, printCb, passCb]() {
-        if (m_coordinator) {
-          m_coordinator->setSignalDisposition(sigName, stopCb->isChecked(), printCb->isChecked(),
-                                              passCb->isChecked());
-        }
+        if (!m_coordinator) return;
+        SignalDispositionFlags flags = SignalDispositionFlag::None;
+        if (stopCb->isChecked()) flags |= SignalDispositionFlag::Stop;
+        if (printCb->isChecked()) flags |= SignalDispositionFlag::Print;
+        if (passCb->isChecked()) flags |= SignalDispositionFlag::Pass;
+        m_coordinator->setSignalDisposition(sigName, flags);
       };
       connect(stopCb, &QCheckBox::toggled, this, [dispatchSig](bool) { dispatchSig(); });
       connect(printCb, &QCheckBox::toggled, this, [dispatchSig](bool) { dispatchSig(); });

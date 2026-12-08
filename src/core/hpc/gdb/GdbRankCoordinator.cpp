@@ -38,7 +38,7 @@ namespace gridlock {
 namespace detail {
 QString escapeGdbMiString(const QString& str);
 QString buildBreakInsertCmd(const QString& file, int line, const QString& condition,
-                            int ignoreCount = 0, bool temporary = false, bool disabled = false);
+                            int ignoreCount = 0, core::BreakInsertFlags insertFlags = core::BreakInsertFlag::None);
 }  // namespace detail
 
 GdbRankCoordinator::GdbRankCoordinator(QObject* parent) : IBackendCoordinator(parent) {
@@ -304,7 +304,7 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     writeCmd(r, targetSelectCmd);
     for (const auto& bp : m_pendingBreakpoints) {
       if (bp.rankFilter < 0 || bp.rankFilter == r)
-        writeCmd(r, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, bp.temporary, !bp.enabled));
+        writeCmd(r, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, (bp.temporary ? core::BreakInsertFlag::Temporary : core::BreakInsertFlag::None) | (bp.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled)));
     }
     if (!m_currentBinaryPath.isEmpty()) {
       const auto cachedBps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
@@ -606,22 +606,21 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     if (!m_pendingBreakpoints.empty()) {
       for (const auto& bp : m_pendingBreakpoints) {
         if (bp.rankFilter >= 0 && bp.rankFilter != id) continue;
+        const core::BreakInsertFlags bpFlags = (bp.temporary ? core::BreakInsertFlag::Temporary : core::BreakInsertFlag::None) | (bp.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled) | (bp.pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None);
         if (!bp.symbol.trimmed().isEmpty()) {
-          const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(
-              bp.symbol, bp.condition, bp.ignoreCount, bp.temporary, !bp.enabled, bp.pending);
+          const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(bp.symbol, bp.condition, bp.ignoreCount, bpFlags);
           if (!cmd.isEmpty()) writeCmd(id, cmd);
         } else {
-          writeCmd(id, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, bp.temporary, !bp.enabled));
+          writeCmd(id, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, bpFlags));
         }
       }
     } else if (!m_breakpointsCleared) {
       const auto persisted = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
       for (auto it = persisted.constBegin(); it != persisted.constEnd(); ++it) for (int ln : *it) writeCmd(id, detail::buildBreakInsertCmd(it.key(), ln, QString()));
       for (const auto& bc : core::ConfigManager::instance().breakpointConfigs(m_currentBinaryPath)) {
-        if (bc.symbol.trimmed().isEmpty()) continue;
-        if (bc.rankFilter >= 0 && bc.rankFilter != id) continue;
-        const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(
-            bc.symbol, bc.condition, bc.ignoreCount, false, !bc.enabled, bc.pending);
+        if (bc.symbol.trimmed().isEmpty() || (bc.rankFilter >= 0 && bc.rankFilter != id)) continue;
+        const core::BreakInsertFlags bcFlags = (bc.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled) | (bc.pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None);
+        const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(bc.symbol, bc.condition, bc.ignoreCount, bcFlags);
         if (!cmd.isEmpty()) writeCmd(id, cmd);
       }
     }

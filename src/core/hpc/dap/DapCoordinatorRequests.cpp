@@ -477,7 +477,7 @@ void DapCoordinator::syncDataBreakpoints() {
   if (seq > 0) m_setDataBpRequests[seq] = orderedExprs;
 }
 
-void DapCoordinator::setSignalDisposition(const QString& signalName, bool stop, bool print, bool pass) { Q_UNUSED(signalName); Q_UNUSED(stop); Q_UNUSED(print); Q_UNUSED(pass); }
+void DapCoordinator::setSignalDisposition(const QString& signalName, SignalDispositionFlags flags) { Q_UNUSED(signalName); Q_UNUSED(flags); }
 void DapCoordinator::requestSignalDispositions() {}
 void DapCoordinator::insertCatchpoint(const CatchpointSpec& spec) { Q_UNUSED(spec); }
 void DapCoordinator::removeCatchpoint(int gdbId) { Q_UNUSED(gdbId); }

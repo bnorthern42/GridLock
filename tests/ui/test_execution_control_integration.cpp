@@ -57,8 +57,8 @@ class IntegrationSpyCoordinator final : public IBackendCoordinator {
   QString currentBinaryPath() const override { return {}; }
   int processCount() const override { return 4; }
 
-  void setSignalDisposition(const QString& signalName, bool stop, bool print, bool pass) override {
-    signalCalls.append({signalName, stop, print, pass, QString()});
+  void setSignalDisposition(const QString& signalName, SignalDispositionFlags flags) override {
+    signalCalls.append(SignalDisposition::fromFlags(signalName, flags));
   }
   void createCheckpoint(int rank, const QString& note) override {
     createdCheckpoints.append({rank, note});

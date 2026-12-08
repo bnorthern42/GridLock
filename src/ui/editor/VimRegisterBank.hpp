@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -25,6 +26,18 @@ struct VimRecordedKey {
   std::string text;
 };
 
+/** @brief Characterwise vs. linewise register storage shape. */
+enum class VimRegisterShape : uint8_t {
+  Characterwise = 0,
+  Linewise = 1,
+};
+
+/** @brief Whether a register write originated from a yank (`"0` updated) or a delete/change. */
+enum class VimRegisterOp : uint8_t {
+  Delete = 0,
+  Yank = 1,
+};
+
 /**
  * @class VimRegisterBank
  * @brief Manages unnamed (`""`), yank (`"0`), named (`"a`–`"z` / `"A`–`"Z` append),
@@ -37,7 +50,7 @@ class VimRegisterBank {
   void clear();
 
   /** @brief Records yanked or deleted text according to Vim register rules. */
-  void store(char explicit_reg, std::string_view text, bool linewise, bool is_yank);
+  void store(char explicit_reg, std::string_view text, VimRegisterShape shape, VimRegisterOp op);
 
   /** @brief Reads the value of `reg_name` (`'\0'` or `'"'` reads unnamed `""`). */
   [[nodiscard]] VimRegisterValue load(char reg_name = '\0') const;

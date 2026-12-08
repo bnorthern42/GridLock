@@ -377,7 +377,7 @@ class DapCoordinator : public IBackendCoordinator {
   void removeDataWatchpoint(const QString& expression) override;
 
   /** @brief Safe no-op signal disposition handler for `lldb-dap` sessions. */
-  void setSignalDisposition(const QString& signalName, bool stop, bool print, bool pass) override;
+  void setSignalDisposition(const QString& signalName, SignalDispositionFlags flags) override;
   /** @brief Safe no-op signal disposition table query for `lldb-dap` sessions. */
   void requestSignalDispositions() override;
   /** @brief Safe no-op catchpoint insertion handler for `lldb-dap` sessions. */

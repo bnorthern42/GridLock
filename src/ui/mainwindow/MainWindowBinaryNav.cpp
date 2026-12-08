@@ -306,7 +306,7 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
                 m_showingDecompilerFallback = true;
                 if (disasmVisible) {
                     if (allowDecompiler) m_disassemblyView->setSplitGraphDecompilerMode(true);
-                    else m_disassemblyView->setDecompilerPaneVisible(false, false);
+                    else m_disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::PreserveMode);
                 }
             } else if (m_showingDecompilerFallback) {
                 m_showingDecompilerFallback = false;
@@ -475,10 +475,13 @@ void MainWindow::syncDisassemblyDecompilerVisibility(bool applyDefaultMode) {
     if (!cfg.showDecompilerWithSource()) {
         m_showingDecompilerFallback = false;
         m_forceDecompilerFallback = false;
-        if (!m_disassemblyView->isHidden()) m_disassemblyView->setDecompilerPaneVisible(false, applyDefaultMode);
-        else if (m_disassemblyView->isDecompilerVisible()) m_disassemblyView->setDecompilerPaneVisible(false, false);
+        const auto policy = applyDefaultMode ? DisassemblyView::DecompilerModePolicy::ApplyDefaultMode
+                                             : DisassemblyView::DecompilerModePolicy::PreserveMode;
+        if (!m_disassemblyView->isHidden()) m_disassemblyView->setDecompilerPaneVisible(false, policy);
+        else if (m_disassemblyView->isDecompilerVisible())
+            m_disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::PreserveMode);
     } else if (!m_disassemblyView->isHidden() && (applyDefaultMode || !m_disassemblyView->isDecompilerVisible())) {
-        m_disassemblyView->setDecompilerPaneVisible(true, true);
+        m_disassemblyView->setDecompilerPaneVisible(true, DisassemblyView::DecompilerModePolicy::ApplyDefaultMode);
     }
 }
 

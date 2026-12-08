@@ -134,14 +134,17 @@ bool VimOperatorExecutor::apply_operator(VimOperatorKind op,
   const size_t start_b = (std::min)(span.start_byte, pt.byte_length());
   const size_t end_b = (std::min)((std::max)(start_b, span.end_byte), pt.byte_length());
 
+  const VimRegisterShape reg_shape =
+      span.linewise ? VimRegisterShape::Linewise : VimRegisterShape::Characterwise;
+
   if (op == VimOperatorKind::Yank) {
-    registers.store(explicit_reg, engine.slice(start_b, end_b - start_b), span.linewise, true);
+    registers.store(explicit_reg, engine.slice(start_b, end_b - start_b), reg_shape, VimRegisterOp::Yank);
     engine.set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(engine.piece_table(), start_b));
     return true;
   }
 
   if (op == VimOperatorKind::Delete) {
-    registers.store(explicit_reg, engine.slice(start_b, end_b - start_b), span.linewise, false);
+    registers.store(explicit_reg, engine.slice(start_b, end_b - start_b), reg_shape, VimRegisterOp::Delete);
     size_t del_start = start_b;
     size_t del_end = end_b;
     // When deleting the final line(s) of a non-newline-terminated file, also remove the preceding `\n`.
@@ -172,7 +175,7 @@ bool VimOperatorExecutor::apply_operator(VimOperatorKind op,
   }
 
   if (op == VimOperatorKind::Change) {
-    registers.store(explicit_reg, engine.slice(start_b, end_b - start_b), span.linewise, false);
+    registers.store(explicit_reg, engine.slice(start_b, end_b - start_b), reg_shape, VimRegisterOp::Delete);
     if (out_enter_insert) *out_enter_insert = true;
     // Caller closes `end_undo_group()` when leaving `Insert` mode so `cw...<Esc>` undoes in one `u`!
     engine.begin_undo_group();

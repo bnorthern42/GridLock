@@ -31,6 +31,12 @@ enum class SearchScope {
     Ranks = 5
 };
 
+/** @brief Target input field to focus when activating the Find in Files dock. */
+enum class FindFocusTarget : uint8_t {
+    SearchInput = 0,
+    ReplaceInput = 1,
+};
+
 /**
  * @struct SearchMatchOptions
  * @brief Matching mode toggles shared between Search Everywhere filtering and workspace text grep.

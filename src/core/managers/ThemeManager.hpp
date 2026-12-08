@@ -263,13 +263,16 @@ public:
      */
     void applyTheme(const QString& themeName, bool persist = true);
 
+    enum class ThemePersistence : uint8_t { Persist = 0, Transient = 1 };
+
     /**
      * @brief Switches the active base theme and reapplies the high-density workstation QSS overlay.
      * @param themeName Name of the theme (with or without `.xml` suffix).
-     * @param isDark True if the selected theme uses a dark palette.
-     * @param persist True to persist the selected theme to QSettings and ConfigManager.
+     * @param polarity Dark or Light palette polarity.
+     * @param persistence Whether to persist the selected theme to QSettings and ConfigManager.
      */
-    void setTheme(const QString& themeName, bool isDark = true, bool persist = true);
+    void setTheme(const QString& themeName, ThemePolarity polarity = ThemePolarity::Dark,
+                  ThemePersistence persistence = ThemePersistence::Persist);
 
     /** @brief Re-reads theme and font preferences from QSettings and updates qApp immediately. */
     void applyThemeAndFonts();

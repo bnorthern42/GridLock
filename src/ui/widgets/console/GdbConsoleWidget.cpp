@@ -308,13 +308,14 @@ void GdbConsoleWidget::ensureRankCount(int count) {
  * @param rank Rank index that produced output.
  * @param output Output payload string.
  */
-void GdbConsoleWidget::appendRetainedLog(int rank, const QString& text, bool isInput,
-                                         bool isRepl, bool isError) {
+void GdbConsoleWidget::appendRetainedLog(int rank, const QString& text, RetainedLogKind kind) {
     QString stored = (text.size() > kMaxLogLineChars)
                          ? (text.left(kMaxLogLineChars) + QStringLiteral("... [truncated]"))
                          : text;
     const qsizetype entryBytes = stored.size() * static_cast<qsizetype>(sizeof(QChar));
-    m_logs.push_back({rank, std::move(stored), isInput, isRepl, isError});
+    const bool isInput = (kind == RetainedLogKind::Input);
+    const bool isRepl = (kind == RetainedLogKind::ReplOutput || kind == RetainedLogKind::ReplError);
+    m_logs.push_back({rank, std::move(stored), isInput, isRepl, kind == RetainedLogKind::ReplError});
     m_totalLogBytes += entryBytes;
     while (static_cast<int>(m_logs.size()) > kMaxLogEntries ||
            (m_totalLogBytes > kMaxLogBytes && m_logs.size() > 1)) {
@@ -329,7 +330,7 @@ void GdbConsoleWidget::appendGdbOutput(int rank, const QString& output) {
     // Drop high-frequency OpenMP/pthread lifecycle spam when Raw MI mode is disabled.
     if (!showRaw && isThreadLifecycleSpam(output)) return;
 
-    appendRetainedLog(rank, output, false, false, false);
+    appendRetainedLog(rank, output, RetainedLogKind::Output);
     const QString& retained = m_logs.back().text;
     const int selectedRank = m_rankCombo->currentData().toInt();
     if (selectedRank != -1 && selectedRank != rank) return;
@@ -350,7 +351,7 @@ void GdbConsoleWidget::appendGdbOutput(int rank, const QString& output) {
  * @param input Command string dispatched.
  */
 void GdbConsoleWidget::appendGdbInput(int rank, const QString& input) {
-    appendRetainedLog(rank, input, true, false, false);
+    appendRetainedLog(rank, input, RetainedLogKind::Input);
     const QString& retained = m_logs.back().text;
     const int selectedRank = m_rankCombo->currentData().toInt();
     if (selectedRank != -1 && selectedRank != rank) return;
@@ -380,7 +381,7 @@ void GdbConsoleWidget::appendDebuggerConsoleOutput(int rank, const QString& outp
     const QString displayStr = isError
                                    ? QStringLiteral("[Rank %1 ERR] %2").arg(normRank).arg(trimmed)
                                    : QStringLiteral("[Rank %1] %2").arg(normRank).arg(trimmed);
-    appendRetainedLog(normRank, displayStr, false, true, isError);
+    appendRetainedLog(normRank, displayStr, isError ? RetainedLogKind::ReplError : RetainedLogKind::ReplOutput);
     const QString& retained = m_logs.back().text;
 
     const int selectedRank = m_rankCombo->currentData().toInt();

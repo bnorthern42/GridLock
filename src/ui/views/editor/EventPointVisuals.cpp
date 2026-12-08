@@ -323,7 +323,7 @@ QPixmap buildEventPointPixmap(EventPointShape shape,
   QFont f;
   f.setFamily(QStringLiteral("JetBrains Mono"));
   paintEventPointGlyph(p, QPointF(sz * 0.5, sz * 0.5), sz * 0.36, shape, colorStyle, enabled, f,
-                       badgeText, false, false);
+                       badgeText);
   p.end();
   return pm;
 }

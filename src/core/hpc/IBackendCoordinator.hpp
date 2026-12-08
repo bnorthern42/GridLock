@@ -52,12 +52,33 @@ struct ThreadEntry {
  * @struct SignalDisposition
  * @brief Represents the debugger's stop/print/pass disposition for a POSIX signal (`handle <SIG>`).
  */
+/** @brief Scoped bitmask flags controlling GDB signal handling (`stop`, `print`, `pass`). */
+enum class SignalDispositionFlag : uint8_t {
+  None = 0,
+  Stop = 1u << 0,
+  Print = 1u << 1,
+  Pass = 1u << 2,
+  StopAndPrint = Stop | Print,
+  StopPrintPass = Stop | Print | Pass,
+};
+Q_DECLARE_FLAGS(SignalDispositionFlags, SignalDispositionFlag)
+Q_DECLARE_OPERATORS_FOR_FLAGS(SignalDispositionFlags)
+
 struct SignalDisposition {
   QString signal;       ///< Canonical signal identifier (e.g., `"SIGFPE"`, `"SIGUSR1"`).
   bool stop = true;     ///< True if the debugger suspends execution when the signal arrives.
   bool print = true;    ///< True if the debugger logs a message when the signal arrives.
   bool pass = false;    ///< True if the signal is forwarded to the target application.
   QString description;  ///< Human-readable description of the signal.
+
+  static SignalDisposition fromFlags(QString sig, SignalDispositionFlags flags, QString desc = QString()) {
+    return SignalDisposition{
+        std::move(sig),
+        flags.testFlag(SignalDispositionFlag::Stop),
+        flags.testFlag(SignalDispositionFlag::Print),
+        flags.testFlag(SignalDispositionFlag::Pass),
+        std::move(desc)};
+  }
 };
 
 /**
@@ -482,13 +503,9 @@ class IBackendCoordinator : public QObject {
    * @brief Configures the debugger's `Stop` / `Print` / `Pass` disposition for @p signalName across all ranks.
    */
   virtual void setSignalDisposition(const QString& signalName,
-                                    bool stop,
-                                    bool print,
-                                    bool pass) {
+                                    SignalDispositionFlags flags) {
     Q_UNUSED(signalName);
-    Q_UNUSED(stop);
-    Q_UNUSED(print);
-    Q_UNUSED(pass);
+    Q_UNUSED(flags);
   }
 
   /** @brief Requests the current signal disposition table (`info handle`) from the active debugger backend. */

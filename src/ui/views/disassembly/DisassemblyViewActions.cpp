@@ -118,7 +118,8 @@ void DisassemblyView::setSourceEditorActive(bool sourceVisible) {
   updateViewModeLayout();
 }
 
-void DisassemblyView::setDecompilerPaneVisible(bool visible, bool applyDefaultMode) {
+void DisassemblyView::setDecompilerPaneVisible(bool visible, DecompilerModePolicy modePolicy) {
+  const bool applyDefaultMode = (modePolicy == DecompilerModePolicy::ApplyDefaultMode);
   const bool wantLinear = (gridlock::core::ConfigManager::instance().defaultDisassemblyMode() == QStringLiteral("linear"));
   const bool wasDecomp = m_splitGraphDecompiler || m_decompilerMode;
   if (!visible) { m_splitGraphDecompiler = false; m_decompilerMode = false; if (applyDefaultMode || wasDecomp) m_graphMode = !wantLinear; }
@@ -126,7 +127,9 @@ void DisassemblyView::setDecompilerPaneVisible(bool visible, bool applyDefaultMo
   updateViewModeLayout();
 }
 
-void DisassemblyView::setDecompilerVisibleWhenSourceShown(bool visible) { setDecompilerPaneVisible(visible, true); }
+void DisassemblyView::setDecompilerVisibleWhenSourceShown(bool visible) {
+  setDecompilerPaneVisible(visible, DecompilerModePolicy::ApplyDefaultMode);
+}
 bool DisassemblyView::isDecompilerVisible() const { return m_decompilerPage && !m_decompilerPage->isHidden() && (m_decompilerMode || m_splitGraphDecompiler); }
 
 /** @brief Synchronizes `#disasmModeBadge` label and fixed unclipped width for the active mode. */
@@ -257,7 +260,7 @@ void DisassemblyView::updateDisassembly(const QString& asmCode) {
   }
   updateSelectedInstructionMetadata(m_currentAddress);
   if (m_sourceEditorActive && !gridlock::core::ConfigManager::instance().showDecompilerWithSource() && (m_splitGraphDecompiler || m_decompilerMode))
-    setDecompilerPaneVisible(false, false);
+    setDecompilerPaneVisible(false, DecompilerModePolicy::PreserveMode);
   highlightActiveInstruction(); highlightActiveDecompilerLine(); rebuildCfgScene();
   if (m_linearEdit) m_linearEdit->updateGutter();
 }

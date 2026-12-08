@@ -126,8 +126,8 @@ bool AutocmdDispatcher::executeHooksOnGuiThread(int32_t eventKind,
                                                 int32_t newMode,
                                                 int32_t exitCode,
                                                 const QString& themeId,
-                                                bool isDark,
-                                                bool allowVeto,
+                                                ThemePolarity themePolarity,
+                                                HookVetoPolicy vetoPolicy,
                                                 int32_t rankId,
                                                 int32_t rankCount,
                                                 const QString& reason) {
@@ -162,11 +162,11 @@ bool AutocmdDispatcher::executeHooksOnGuiThread(int32_t eventKind,
     ev.new_mode = newMode;
     ev.exit_code = exitCode;
     ev.theme_id_utf8 = themeUtf8.isEmpty() ? nullptr : themeUtf8.constData();
-    ev.is_dark_theme = isDark;
+    ev.is_dark_theme = (themePolarity == ThemePolarity::Dark);
     ev.rank_id = rankId;
     ev.rank_count = rankCount;
     ev.reason_utf8 = reasonUtf8.isEmpty() ? nullptr : reasonUtf8.constData();
-    ev.veto = allowVeto ? &vetoed : nullptr;
+    ev.veto = (vetoPolicy == HookVetoPolicy::AllowVeto) ? &vetoed : nullptr;
 
     try {
       (void)hook.callback(hook.pluginCtx, &ev);
@@ -190,6 +190,7 @@ bool AutocmdDispatcher::dispatchBufferEvent(int32_t eventKind,
                                             uint32_t lineOneBased,
                                             uint32_t colZeroBased,
                                             bool allowVeto) {
+  const HookVetoPolicy vetoPolicy = allowVeto ? HookVetoPolicy::AllowVeto : HookVetoPolicy::NonVetoable;
   if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
     if (allowVeto) {
       bool vetoed = false;
@@ -197,7 +198,8 @@ bool AutocmdDispatcher::dispatchBufferEvent(int32_t eventKind,
           this,
           [&]() {
             vetoed = executeHooksOnGuiThread(eventKind, bufferId, fileOrUri, lineOneBased,
-                                             colZeroBased, 0, 0, 0, QString(), false, true);
+                                             colZeroBased, 0, 0, 0, QString(), ThemePolarity::Light,
+                                             HookVetoPolicy::AllowVeto);
           },
           Qt::BlockingQueuedConnection);
       return vetoed;
@@ -208,14 +210,15 @@ bool AutocmdDispatcher::dispatchBufferEvent(int32_t eventKind,
         [self, eventKind, bufferId, fileOrUri, lineOneBased, colZeroBased]() {
           if (self) {
             (void)self->executeHooksOnGuiThread(eventKind, bufferId, fileOrUri, lineOneBased,
-                                                colZeroBased, 0, 0, 0, QString(), false, false);
+                                                colZeroBased, 0, 0, 0, QString(), ThemePolarity::Light,
+                                                HookVetoPolicy::NonVetoable);
           }
         },
         Qt::QueuedConnection);
     return false;
   }
   return executeHooksOnGuiThread(eventKind, bufferId, fileOrUri, lineOneBased, colZeroBased,
-                                 0, 0, 0, QString(), false, allowVeto);
+                                 0, 0, 0, QString(), ThemePolarity::Light, vetoPolicy);
 }
 
 void AutocmdDispatcher::dispatchModeChanged(uint64_t bufferId,
@@ -229,14 +232,16 @@ void AutocmdDispatcher::dispatchModeChanged(uint64_t bufferId,
         [self, bufferId, fileOrUri, oldMode, newMode]() {
           if (self) {
             (void)self->executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_MODE_CHANGED, bufferId, fileOrUri,
-                                                1u, 0u, oldMode, newMode, 0, QString(), false, false);
+                                                1u, 0u, oldMode, newMode, 0, QString(),
+                                                ThemePolarity::Light, HookVetoPolicy::NonVetoable);
           }
         },
         Qt::QueuedConnection);
     return;
   }
   (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_MODE_CHANGED, bufferId, fileOrUri,
-                                1u, 0u, oldMode, newMode, 0, QString(), false, false);
+                                1u, 0u, oldMode, newMode, 0, QString(),
+                                ThemePolarity::Light, HookVetoPolicy::NonVetoable);
 }
 
 void AutocmdDispatcher::dispatchBuildFinished(const QString& workspaceOrTarget, int32_t exitCode) {
@@ -248,32 +253,35 @@ void AutocmdDispatcher::dispatchBuildFinished(const QString& workspaceOrTarget, 
           if (self) {
             (void)self->executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_BUILD_FINISHED, 0u,
                                                 workspaceOrTarget, 1u, 0u, 0, 0, exitCode,
-                                                QString(), false, false);
+                                                QString(), ThemePolarity::Light, HookVetoPolicy::NonVetoable);
           }
         },
         Qt::QueuedConnection);
     return;
   }
   (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_BUILD_FINISHED, 0u, workspaceOrTarget,
-                                1u, 0u, 0, 0, exitCode, QString(), false, false);
+                                1u, 0u, 0, 0, exitCode, QString(),
+                                ThemePolarity::Light, HookVetoPolicy::NonVetoable);
 }
 
 void AutocmdDispatcher::dispatchThemeChanged(const QString& themeId, bool isDark) {
+  const ThemePolarity polarity = isDark ? ThemePolarity::Dark : ThemePolarity::Light;
   if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
     QPointer<AutocmdDispatcher> self(this);
     QMetaObject::invokeMethod(
         this,
-        [self, themeId, isDark]() {
+        [self, themeId, polarity]() {
           if (self) {
             (void)self->executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_THEME_CHANGED, 0u, QString(),
-                                                1u, 0u, 0, 0, 0, themeId, isDark, false);
+                                                1u, 0u, 0, 0, 0, themeId, polarity,
+                                                HookVetoPolicy::NonVetoable);
           }
         },
         Qt::QueuedConnection);
     return;
   }
   (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_THEME_CHANGED, 0u, QString(),
-                                1u, 0u, 0, 0, 0, themeId, isDark, false);
+                                1u, 0u, 0, 0, 0, themeId, polarity, HookVetoPolicy::NonVetoable);
 }
 
 bool AutocmdDispatcher::dispatchDebugLaunchPre(const QString& targetPath, int32_t rankCount) {
@@ -283,13 +291,15 @@ bool AutocmdDispatcher::dispatchDebugLaunchPre(const QString& targetPath, int32_
         this,
         [&]() {
           vetoed = executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE, 0u, targetPath,
-                                           1u, 0u, 0, 0, 0, QString(), false, true, -1, rankCount);
+                                           1u, 0u, 0, 0, 0, QString(), ThemePolarity::Light,
+                                           HookVetoPolicy::AllowVeto, -1, rankCount);
         },
         Qt::BlockingQueuedConnection);
     return vetoed;
   }
   return executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE, 0u, targetPath,
-                                 1u, 0u, 0, 0, 0, QString(), false, true, -1, rankCount);
+                                 1u, 0u, 0, 0, 0, QString(), ThemePolarity::Light,
+                                 HookVetoPolicy::AllowVeto, -1, rankCount);
 }
 
 void AutocmdDispatcher::dispatchDebugSessionStart(const QString& targetPath, int32_t rankCount) {
@@ -300,14 +310,16 @@ void AutocmdDispatcher::dispatchDebugSessionStart(const QString& targetPath, int
         [self, targetPath, rankCount]() {
           if (self) {
             (void)self->executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_DEBUG_SESSION_START, 0u, targetPath,
-                                                1u, 0u, 0, 0, 0, QString(), false, false, -1, rankCount);
+                                                1u, 0u, 0, 0, 0, QString(), ThemePolarity::Light,
+                                                HookVetoPolicy::NonVetoable, -1, rankCount);
           }
         },
         Qt::QueuedConnection);
     return;
   }
   (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_DEBUG_SESSION_START, 0u, targetPath,
-                                1u, 0u, 0, 0, 0, QString(), false, false, -1, rankCount);
+                                1u, 0u, 0, 0, 0, QString(), ThemePolarity::Light,
+                                HookVetoPolicy::NonVetoable, -1, rankCount);
 }
 
 void AutocmdDispatcher::dispatchRankStopped(int32_t rankId,
@@ -316,10 +328,12 @@ void AutocmdDispatcher::dispatchRankStopped(int32_t rankId,
                                             const QString& reason) {
   auto fireOnGui = [this, rankId, file, lineOneBased, reason]() {
     (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_RANK_STOPPED, 0u, file, lineOneBased, 0u,
-                                  0, 0, 0, QString(), false, false, rankId, 0, reason);
+                                  0, 0, 0, QString(), ThemePolarity::Light,
+                                  HookVetoPolicy::NonVetoable, rankId, 0, reason);
     if (reason.contains(QStringLiteral("breakpoint"), Qt::CaseInsensitive)) {
       (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_BREAKPOINT_HIT, 0u, file, lineOneBased, 0u,
-                                    0, 0, 0, QString(), false, false, rankId, 0, reason);
+                                    0, 0, 0, QString(), ThemePolarity::Light,
+                                    HookVetoPolicy::NonVetoable, rankId, 0, reason);
     }
   };
   if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
@@ -350,7 +364,8 @@ void AutocmdDispatcher::dispatchFinalizeDetected(int32_t rankId,
     return;
   }
   (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_FINALIZE_DETECTED, 0u, file, lineOneBased, 0u,
-                                0, 0, 0, QString(), false, false, rankId, 0, primitive);
+                                0, 0, 0, QString(), ThemePolarity::Light,
+                                HookVetoPolicy::NonVetoable, rankId, 0, primitive);
 }
 
 GridLockStatus GRIDLOCK_CALL AutocmdDispatcher::cbSubscribe(
