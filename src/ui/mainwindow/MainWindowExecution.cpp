@@ -181,7 +181,7 @@ void MainWindow::handleExecutionScopeComboChanged(int index) {
 
 void MainWindow::setExecutionScopeAllRanks(bool allRanks) {
     if (m_executionScopeCombo) m_executionScopeCombo->setCurrentIndex(allRanks ? 0 : 1);
-    syncExecutionScopeUi();
+    syncExecutionScopeUi(); markSessionDirty();
 }
 
 void MainWindow::syncExecutionScopeUi() {

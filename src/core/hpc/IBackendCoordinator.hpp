@@ -277,6 +277,14 @@ class IBackendCoordinator : public QObject {
                              const QString& condition = QString(),
                              int rankFilter = -1) = 0;
 
+  /**
+   * @brief Removes a source-line breakpoint at @p file:@p line across active ranks when present.
+   */
+  virtual void removeBreakpoint(const QString& file, int line) {
+    Q_UNUSED(file);
+    Q_UNUSED(line);
+  }
+
   /** @brief Configures hit ignore count (`ignoreCount > 0`) and non-suspending Logpoint message for `file:line`. */
   virtual void configureBreakpointOptions(const QString& file, int line, int ignoreCount, const QString& logMessage) {
     auto& opts = m_breakpointExtras[QStringLiteral("%1:%2").arg(file).arg(line)];

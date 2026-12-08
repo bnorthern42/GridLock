@@ -335,6 +335,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_telemetryTimer = new QTimer(this);
     connect(m_telemetryTimer, &QTimer::timeout, this, &MainWindow::refreshStatusBarMemoryTelemetry);
     m_telemetryTimer->start(1500);
+    setupSessionAutoSaveTimer();
     setProperty("gl_ctor_done", true);
 }
 

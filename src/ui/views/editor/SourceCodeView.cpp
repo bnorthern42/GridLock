@@ -140,12 +140,40 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     });
 
     auto refreshGutterGeometry = [this]() {
-        syncSubwidgetGeometry();
+        updateLineNumberAreaWidth(0);
         if (m_lineNumberArea) {
             m_lineNumberArea->updateGeometry();
             m_lineNumberArea->update();
         }
     };
+    connect(&core::execution::EventPointRegistry::instance(),
+            &core::execution::EventPointRegistry::eventPointSpecRemoved, this,
+            [this, refreshGutterGeometry](const core::execution::EventPointSpec& spec) {
+                const bool isBpLike = (spec.type == core::execution::EventPointType::SourceBreakpoint ||
+                                       spec.type == core::execution::EventPointType::Tracepoint);
+                if (isBpLike && spec.line > 0 && hasBreakpoint(spec.line) && !m_currentFilePath.trimmed().isEmpty()) {
+                    const QFileInfo specFi(spec.file.trimmed());
+                    const QFileInfo viewFi(m_currentFilePath.trimmed());
+                    const bool sameFile = (!spec.file.trimmed().isEmpty() &&
+                                           (specFi.absoluteFilePath() == viewFi.absoluteFilePath() ||
+                                            (!specFi.fileName().isEmpty() && specFi.fileName() == viewFi.fileName() &&
+                                             (!spec.file.contains(QLatin1Char('/')) || !m_currentFilePath.contains(QLatin1Char('/'))))));
+                    if (sameFile) {
+                        bool otherRemains = false;
+                        for (const auto& ep : core::execution::EventPointRegistry::instance().allEventPoints()) {
+                            if ((ep.type == core::execution::EventPointType::SourceBreakpoint ||
+                                 ep.type == core::execution::EventPointType::Tracepoint) &&
+                                ep.line == spec.line &&
+                                QFileInfo(ep.file.trimmed()).absoluteFilePath() == viewFi.absoluteFilePath()) {
+                                otherRemains = true;
+                                break;
+                            }
+                        }
+                        if (!otherRemains) removeBreakpointQuietly(spec.line, false);
+                    }
+                }
+                refreshGutterGeometry();
+            });
     connect(&core::execution::EventPointRegistry::instance(),
             &core::execution::EventPointRegistry::registryChanged, this, refreshGutterGeometry);
     connect(&core::execution::TimepointTracker::instance(),
