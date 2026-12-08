@@ -172,6 +172,8 @@ public:
     int gutterIconLaneWidth() const;
     int gutterFoldLaneWidth() const { return 14; }
     [[nodiscard]] QVector<GutterEventMarker> gutterEventMarkersForLine(int lineOneBased) const;
+    [[nodiscard]] QHash<int, QVector<GutterEventMarker>> gutterEventMarkersByLine(
+        int firstLineOneBased, int lastLineOneBased) const;
     [[nodiscard]] int maxGutterMarkersOnAnyLine() const;
     [[nodiscard]] QString gutterTooltipForLine(int lineOneBased) const;
     [[nodiscard]] QString gutterTooltipAtY(int y) const;
@@ -288,6 +290,7 @@ public:
     static QHash<int, GitLineState> parseUnifiedGitDiff(const QString& unifiedDiff);
     void setGitLineStates(const QHash<int, GitLineState>& states);
     GitLineState gitLineState(int oneBasedLine) const;
+    [[nodiscard]] QHash<int, GitLineState> gitLineStatesByLine() const;
     Q_INVOKABLE void refreshGitDiffGutter();
     static QString computeUnifiedGitDiffForBuffer(
         const QString& filePath, const QString& bufferText, bool isModified);

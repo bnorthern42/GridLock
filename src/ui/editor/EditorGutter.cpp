@@ -60,8 +60,14 @@ void EditorGutter::attach_to(EditorViewport* viewport, core::editor::BufferEngin
     disconnect(m_viewport->verticalScrollBar(), nullptr, this, nullptr);
     disconnect(m_viewport, nullptr, this, nullptr);
   }
+  if (m_buffer != nullptr) {
+    for (const auto id : m_breakpointAnchors) (void)m_buffer->remove_anchor(id);
+    for (const auto id : m_logpointAnchors) (void)m_buffer->remove_anchor(id);
+    for (const auto& entry : m_rankEntries) (void)m_buffer->remove_anchor(entry.anchor_id);
+  }
   detach_buffer_listener();
   m_breakpointAnchors.clear();
+  m_logpointAnchors.clear();
   m_rankEntries.clear();
   m_viewport = viewport;
   m_buffer = buffer;
@@ -285,6 +291,7 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
         std::min(m_buffer->visual_row_to_buffer_line(last_vis_row), total_lines - 1);
 
     const std::vector<size_t> bp_lines = breakpoint_lines();
+    const std::vector<size_t> lp_lines = logpoint_lines();
     std::vector<size_t> active_lines;
     for (const auto& sel : m_buffer->selections().ranges()) {
       active_lines.push_back(m_buffer->offset_to_point(sel.active_byte).line);
@@ -324,7 +331,6 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
                          m_palette.active_line_bg);
       }
 
-      const auto lp_lines = logpoint_lines();
       if (std::binary_search(lp_lines.begin(), lp_lines.end(), ln)) {
         // Distinct hollow diamond badge for non-stopping logpoints/tracepoints.
         painter.save();

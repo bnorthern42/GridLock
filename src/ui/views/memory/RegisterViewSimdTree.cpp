@@ -184,11 +184,7 @@ void RegisterView::updateFromMiPayloads(const QString& namesMiPayload,
   const QVector<QString> names = RegisterCatalog::parseMiRegisterNames(namesMiPayload);
   const auto values = RegisterCatalog::parseMiRegisterValues(valuesMiPayload, names);
   const QSet<QString> miChanged = RegisterCatalog::parseMiChangedRegisters(changedMiPayload, names);
-  applyRegisterMap(values);
-  if (!miChanged.isEmpty()) {
-    for (const QString& rn : miChanged) m_modifiedRegisters.insert(rn.toLower());
-    rebuildRegisterTree(m_lastOrderedRegs);
-  }
+  applyRegisterMap(values, miChanged);
 }
 
 void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& orderedRegs) {
@@ -287,17 +283,19 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
     if (RegisterCatalog::isVectorRegister(key, m_detectedArch)) {
       const QByteArray bytes =
           RegisterCatalog::parseRegisterBytes(val, RegisterCatalog::expectedVectorByteWidth(key));
-      const QString laneCacheKey =
-          QStringLiteral("%1:%2:%3").arg(m_focusedRank).arg(key).arg(static_cast<int>(m_laneFormat));
-      const QVector<QString> prevLanes = m_previousLaneValues.value(laneCacheKey);
+      const QString vecKey = QStringLiteral("%1:%2").arg(m_focusedRank).arg(key);
+      QVector<QString> prevLanes;
+      if (const auto prevIt = m_previousVectorBytes.constFind(vecKey);
+          prevIt != m_previousVectorBytes.constEnd()) {
+        const auto decodedPrev = RegisterCatalog::decodeSimdLanes(prevIt.value(), m_laneFormat, {}, std::nullopt);
+        prevLanes.reserve(decodedPrev.size());
+        for (const auto& pl : decodedPrev) prevLanes.append(pl.formatted);
+      }
       const bool applyMask = activeMaskVal.has_value() && key.startsWith(QLatin1String("zmm"));
       const auto lanes = RegisterCatalog::decodeSimdLanes(
           bytes, m_laneFormat, prevLanes, applyMask ? activeMaskVal : std::nullopt);
 
-      QVector<QString> curStrings;
-      curStrings.reserve(lanes.size());
       for (const auto& lv : lanes) {
-        curStrings.append(lv.formatted);
         auto* li = new QTreeWidgetItem(item);
         const QString laneLabel =
             QStringLiteral("[%1] (%2)").arg(lv.laneIndex).arg(RegisterCatalog::laneFormatLabel(m_laneFormat));
@@ -322,7 +320,6 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
           li->setForeground(0, QBrush(activeBitFg));
         }
       }
-      m_previousLaneValues.insert(laneCacheKey, std::move(curStrings));
     } else if (RegisterCatalog::isMaskRegister(key)) {
       const uint64_t maskBits = m_opmaskValues.value(key, scalarAddr);
       for (int bit = 0; bit < 16; ++bit) {

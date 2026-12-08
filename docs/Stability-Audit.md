@@ -178,21 +178,20 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 
 ## 5. Workstream P2 — Rendering Hot-Path Performance & Unbounded Memory Caps
 
-- **Remove per-paint `refresh_sticky_headers()`** (`src/ui/editor/EditorViewport.cpp:538`, `D-117`):
-  - **Root Cause:** `paint_sticky_headers()` calls `refresh_sticky_headers()` on every `paintEvent`, recomputing scopes on every frame.
-  - **Fix:** Compute sticky headers only on scroll, buffer edit, or fold change; keep `paint_sticky_headers()` read-only.
-- **Fix `RegisterViewSimdTree` double-rebuild erasing SIMD lane diffs** (`src/ui/views/memory/RegisterViewSimdTree.cpp:187`, `D-118`):
-  - **Root Cause:** Tree is rebuilt twice in one update cycle, wiping out previous-value state used to highlight changed SIMD lanes.
-  - **Fix:** Preserve previous lane values across a single rebuild pass.
-- **Debounce/cache breadcrumb updates** (`src/ui/EditorTabManagerSplits.cpp:79`, `D-120`, `D-134`):
-  - **Root Cause:** Rapid cursor/tab switches trigger redundant filesystem/symbol breadcrumb rebuilds.
-  - **Fix:** Debounce breadcrumb updates (`~50 ms`) and cache unchanged file/symbol paths.
-- **Hoist per-line allocations out of gutter paint loops** (`EditorGutter::paintEvent()` `D-131`, `SourceCodeViewGutter.cpp:578` `D-133`):
-  - **Root Cause:** `QString` / `QFontMetrics` / `QBrush` allocations occur inside per-visible-line paint loops.
-  - **Fix:** Reuse pre-allocated scratch buffers, cached pens/brushes, and precomputed `QFontMetrics` outside the loop.
-- **Probe adjacent bytes before copying buffer** (`src/ui/views/editor/SourceCodeEditingHelpers.cpp:202`, `D-132`):
-  - **Root Cause:** Copies full buffer/line text before checking adjacent delimiter/whitespace characters.
-  - **Fix:** Probe adjacent bytes directly via buffer offset accessors before allocating/copying.
+- **[RESOLVED] Remove per-paint `refresh_sticky_headers()`** (`src/ui/editor/EditorViewport.{hpp,cpp}`, `D-117`):
+  - Removed `refresh_sticky_headers()` from `paint_sticky_headers()`, cached sticky headers keyed on `(bufferRevision, firstVisibleLine, maxStickyLines)`, and refreshed on scroll, buffer edit, resize, font change, or buffer swap.
+- **[RESOLVED] Preserve `RegisterViewSimdTree` per-lane SIMD step diffs across rebuilds & opmask toggles** (`src/ui/views/memory/RegisterView.{hpp,cpp}`, `RegisterViewSimdTree.cpp`, `D-118`):
+  - Separated per-step raw vector byte baseline advancement (`m_previousVectorBytes` / `m_currentVectorBytes`) from UI-only `rebuildRegisterTree()` calls and merged `miChanged` before building the tree once so per-lane diffs survive `updateFromMiPayloads()`, AVX-512 opmask toggles, and format switches (`f32`/`f64`/`i32`/`i64`/`hex`).
+- **[RESOLVED] Fix `LaunchConfigDialog` re-entrant selection corruption & duplicate IDs** (`src/ui/dialogs/project/LaunchConfigDialog.cpp`, `D-119`):
+  - Guarded programmatic `m_configList->setCurrentRow()` calls with `QSignalBlocker` in `addNewConfiguration()`, `duplicateSelectedConfiguration()`, and `removeSelectedConfiguration()`, and generated collision-free configuration IDs.
+- **[RESOLVED] Debounce/cache breadcrumb updates & lazy buffer text fetch** (`src/ui/EditorTabManager.{hpp,cpp}`, `EditorTabManagerSplits.cpp`, `EditorBreadcrumbBar.{hpp,cpp}`, `D-120`, `D-134`):
+  - Moved `m_breadcrumbBar->reloadStyle()` out of `refreshBreadcrumbBar()` to `rehighlightAllTabs()`, short-circuited unchanged `(view, wsRoot, filePath, line, revision, largeFileMode)` refreshes and unchanged `setFocusedPaneInternal()` focus styles, passed a lazy buffer-text fetcher instead of copying `PieceTable` on every cursor move, and compared `largeFileMode ? QString() : bufferText` in `setContext()` so `largeFileMode` hits cache.
+- **[RESOLVED] Hoist per-line allocations out of gutter paint loops & clear old buffer anchors** (`EditorGutter.cpp`, `SourceCodeViewGutter.cpp`, `SourceCodeViewExCommands.cpp`, `SourceCodeViewOverlays.cpp`, `D-130`, `D-131`, `D-133`):
+  - Removed old buffer breakpoint/logpoint/rank anchors and cleared `m_logpointAnchors` on `EditorGutter::attach_to()` (`D-130`), hoisted `logpoint_lines()` before the visible-line loop (`D-131`), and precomputed per-line `EventPointRegistry` marker and `AnchorStore::by_category(GitDiff)` lookup tables once per `SourceCodeView::lineNumberAreaPaintEvent()` (`D-133`).
+- **[RESOLVED] Probe adjacent bytes before copying buffer in `findMatchingBracket()`** (`src/ui/views/editor/SourceCodeEditingHelpers.cpp`, `D-132`):
+  - Probed `piece_table().byte_at()` at `byteOffset` and `byteOffset - 1` before calling `engine.text()`, returning early when neither byte is a bracket delimiter.
+- **[RESOLVED] Eliminate double-execution & stale dock state** (`InlineFindBarSearch.cpp`, `CommandPaletteDialog.cpp`, `MainWindowDockHeaders.cpp`, `MainWindowDebugger.cpp`, `XrefInspectorDialog.cpp`, `D-135`, `D-136`, `D-138`, `D-164`):
+  - Verified unreachable `if (m_sourceView)` branch removed in `InlineFindBarSearch.cpp` (`D-135`), removed duplicate `itemDoubleClicked` connection in `CommandPaletteDialog.cpp` (`D-136`), updated `m_breakpointRankMeta` + persisted metadata on `lineBreakpointToggled` (even for closed files) and refreshed `BreakpointsDockWidget` on editor breakpoint changes (`D-138`), and guarded `m_filterEdit->setText()` with `QSignalBlocker` in `XrefInspectorDialog::setFilterText()` (`D-164`).
 - **Cache `LibdwDwarfReader` & `OmpdInspector` target scan** (`MpiQueueAnalyzer.cpp:260` `D-154`, `MainWindowInspection.cpp:234` `D-151`):
   - **Root Cause:** `LibdwDwarfReader(modulePath)` is reconstructed on every callsite lookup (`D-154`), and `OmpdInspector` re-scans target libraries repeatedly (`D-151`).
   - **Fix:** Cache `LibdwDwarfReader` instances keyed by `(modulePath, mtime)` and cache OMPD target probe results per session/binary.

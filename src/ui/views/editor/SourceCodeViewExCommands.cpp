@@ -300,93 +300,81 @@ bool timepointFileMatches(const QString& specFile, const QString& viewFile) {
 }
 }  // namespace
 
-QVector<GutterEventMarker> SourceCodeView::gutterEventMarkersForLine(int lineOneBased) const {
-  QVector<GutterEventMarker> out;
-  if (lineOneBased <= 0) return out;
+QHash<int, QVector<GutterEventMarker>> SourceCodeView::gutterEventMarkersByLine(
+    int firstLineOneBased, int lastLineOneBased) const {
+  QHash<int, QVector<GutterEventMarker>> byLine;
+  if (lastLineOneBased <= 0 || firstLineOneBased > lastLineOneBased) return byLine;
+  const int lo = std::max(1, firstLineOneBased);
   const auto& reg = core::execution::EventPointRegistry::instance();
-  bool hasRegistryBpOrTraceAtLine = false;
+  QSet<int> linesWithRegistryBpOrTrace;
 
   for (const auto& ep : reg.allEventPoints()) {
     if (ep.type == core::execution::EventPointType::Timepoint) {
-      if (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
+      if (ep.line >= lo && ep.line <= lastLineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
         GutterEventMarker m;
-        m.eventPointId = ep.id;
-        m.displayCode = ep.displayCode;
-        m.type = ep.type;
-        m.scope = ep.effectiveStartScope();
-        m.enabled = ep.enabled;
-        m.badgeText = QStringLiteral("T0");
+        m.eventPointId = ep.id; m.displayCode = ep.displayCode; m.type = ep.type;
+        m.scope = ep.effectiveStartScope(); m.enabled = ep.enabled; m.badgeText = QStringLiteral("T0");
         m.tooltipLine = QStringLiteral("%1 (T0) %2").arg(ep.displayCode, ep.effectiveTargetLabel());
-        out.append(std::move(m));
+        byLine[ep.line].append(std::move(m));
       }
       const QString endF = ep.endFile.trimmed().isEmpty() ? ep.file : ep.endFile;
-      if (ep.endLine == lineOneBased && timepointFileMatches(endF, m_currentFilePath)) {
+      if (ep.endLine >= lo && ep.endLine <= lastLineOneBased && timepointFileMatches(endF, m_currentFilePath)) {
         GutterEventMarker m;
-        m.eventPointId = ep.id;
-        m.displayCode = ep.displayCode;
-        m.type = ep.type;
-        m.scope = ep.effectiveEndScope();
-        m.enabled = ep.enabled;
-        m.badgeText = QStringLiteral("T1");
+        m.eventPointId = ep.id; m.displayCode = ep.displayCode; m.type = ep.type;
+        m.scope = ep.effectiveEndScope(); m.enabled = ep.enabled; m.badgeText = QStringLiteral("T1");
         m.tooltipLine = QStringLiteral("%1 (T1) %2").arg(ep.displayCode, ep.effectiveTargetLabel());
-        out.append(std::move(m));
+        byLine[ep.endLine].append(std::move(m));
       }
       continue;
     }
-    if (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
+    if (ep.line >= lo && ep.line <= lastLineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
       GutterEventMarker m;
-      m.eventPointId = ep.id;
-      m.displayCode = ep.displayCode;
-      m.type = ep.type;
-      m.scope = ep.scope;
-      m.enabled = ep.enabled;
-      m.conditionalDot = !ep.condition.trimmed().isEmpty();
+      m.eventPointId = ep.id; m.displayCode = ep.displayCode; m.type = ep.type;
+      m.scope = ep.scope; m.enabled = ep.enabled; m.conditionalDot = !ep.condition.trimmed().isEmpty();
       if (ep.type == core::execution::EventPointType::SourceBreakpoint ||
           ep.type == core::execution::EventPointType::Tracepoint) {
-        hasRegistryBpOrTraceAtLine = true;
-        if (isTemporaryBreakpointForLine(lineOneBased)) {
-          m.dashedBorder = true;
-          m.badgeText = QStringLiteral("T");
-        }
+        linesWithRegistryBpOrTrace.insert(ep.line);
+        if (isTemporaryBreakpointForLine(ep.line)) { m.dashedBorder = true; m.badgeText = QStringLiteral("T"); }
       }
       m.tooltipLine = QStringLiteral("%1 [%2] %3%4")
                           .arg(ep.displayCode, ep.scope.toDisplayString(), ep.effectiveTargetLabel(),
                                ep.condition.trimmed().isEmpty()
                                    ? QString()
                                    : QStringLiteral(" if (%1)").arg(ep.condition.trimmed()));
-      out.append(std::move(m));
+      byLine[ep.line].append(std::move(m));
     }
   }
 
   if (const auto& pending = core::execution::TimepointTracker::instance().pendingStart();
-      pending.has_value() && pending->line == lineOneBased &&
+      pending.has_value() && pending->line >= lo && pending->line <= lastLineOneBased &&
       timepointFileMatches(pending->file, m_currentFilePath)) {
     GutterEventMarker m;
-    m.displayCode = QStringLiteral("TM-pending");
-    m.type = core::execution::EventPointType::Timepoint;
-    m.scope = pending->rankScope;
-    m.enabled = true;
-    m.dashedBorder = true;
-    m.badgeText = QStringLiteral("T0");
+    m.displayCode = QStringLiteral("TM-pending"); m.type = core::execution::EventPointType::Timepoint;
+    m.scope = pending->rankScope; m.enabled = true; m.dashedBorder = true; m.badgeText = QStringLiteral("T0");
     m.tooltipLine = QStringLiteral("Armed T0 (%1) — Ctrl+Click another line to set T1")
                         .arg(core::execution::EventPointSpec::formatScopePrefix(pending->rankScope));
-    out.append(std::move(m));
+    byLine[pending->line].append(std::move(m));
   }
 
-  if (!hasRegistryBpOrTraceAtLine && hasBreakpoint(lineOneBased)) {
+  for (const auto& bp : m_anchoredBreakpoints) {
+    const int ln = resolvedBreakpointLine(bp);
+    if (ln < lo || ln > lastLineOneBased || linesWithRegistryBpOrTrace.contains(ln)) continue;
     GutterEventMarker m;
-    const auto info = breakpointInfoForLine(lineOneBased);
-    m.type = isLogpointForLine(lineOneBased) ? core::execution::EventPointType::Tracepoint
-                                             : core::execution::EventPointType::SourceBreakpoint;
-    m.scope = core::execution::TriggerScope::fromLegacyRankFilter(info.rankFilter);
-    m.enabled = info.enabled;
-    m.dashedBorder = info.temporary;
-    m.conditionalDot = !info.condition.trimmed().isEmpty();
-    if (info.temporary) m.badgeText = QStringLiteral("T");
-    m.tooltipLine = breakpointTooltipForLine(lineOneBased);
-    out.append(std::move(m));
+    m.type = !bp.info.logMessage.trimmed().isEmpty() ? core::execution::EventPointType::Tracepoint
+                                                     : core::execution::EventPointType::SourceBreakpoint;
+    m.scope = core::execution::TriggerScope::fromLegacyRankFilter(bp.info.rankFilter);
+    m.enabled = bp.info.enabled; m.dashedBorder = bp.info.temporary;
+    m.conditionalDot = !bp.info.condition.trimmed().isEmpty();
+    if (bp.info.temporary) m.badgeText = QStringLiteral("T");
+    m.tooltipLine = breakpointTooltipForLine(ln);
+    byLine[ln].append(std::move(m));
   }
-  return out;
+  return byLine;
+}
+
+QVector<GutterEventMarker> SourceCodeView::gutterEventMarkersForLine(int lineOneBased) const {
+  return (lineOneBased > 0) ? gutterEventMarkersByLine(lineOneBased, lineOneBased).value(lineOneBased)
+                            : QVector<GutterEventMarker>{};
 }
 
 int SourceCodeView::maxGutterMarkersOnAnyLine() const {

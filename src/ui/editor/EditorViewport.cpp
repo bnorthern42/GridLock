@@ -99,6 +99,7 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   m_buffer = buffer;
   m_layoutCache.set_buffer(m_buffer);
   m_maxKnownWidthPx = 0.0;
+  m_stickyCacheValid = false;
 
   if (m_buffer != nullptr) {
     m_layoutCache.set_tab_width(m_buffer->tab_width());
@@ -107,6 +108,7 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   }
 
   update_scrollbars();
+  refresh_sticky_headers();
   refresh_blink_state();
   viewport()->update();
 }
@@ -116,6 +118,7 @@ void EditorViewport::set_editor_font(const QFont& font) {
   m_layoutCache.set_font(font);
   m_maxKnownWidthPx = 0.0;
   update_scrollbars();
+  refresh_sticky_headers();
   viewport()->update();
 }
 
@@ -494,10 +497,21 @@ void EditorViewport::refresh_sticky_headers() {
   if (!m_stickyScrollEnabled || m_buffer == nullptr || m_buffer->line_count() == 0 ||
       m_buffer->byte_length() >= kStickyMaxBytes) {
     m_activeStickyHeaders.clear();
+    m_stickyCacheValid = false;
     return;
   }
-  m_activeStickyHeaders = core::editor::StickyScopeResolver::resolve(
-      m_buffer->piece_table(), first_visible_line(), m_maxStickyLines);
+  const uint64_t rev = m_buffer->revision();
+  const size_t firstLn = first_visible_line();
+  if (m_stickyCacheValid && m_stickyCacheRevision == rev && m_stickyCacheFirstLine == firstLn &&
+      m_stickyCacheMaxLines == m_maxStickyLines) {
+    return;
+  }
+  m_activeStickyHeaders =
+      core::editor::StickyScopeResolver::resolve(m_buffer->piece_table(), firstLn, m_maxStickyLines);
+  m_stickyCacheRevision = rev;
+  m_stickyCacheFirstLine = firstLn;
+  m_stickyCacheMaxLines = m_maxStickyLines;
+  m_stickyCacheValid = true;
 }
 
 void EditorViewport::scrollContentsBy(int dx, int dy) {
@@ -541,8 +555,7 @@ bool EditorViewport::handle_sticky_header_click(QPoint vp_pos) {
 }
 
 void EditorViewport::paint_sticky_headers(QPainter& painter) {
-  refresh_sticky_headers();
-  if (m_activeStickyHeaders.empty()) {
+  if (!m_stickyScrollEnabled || m_activeStickyHeaders.empty()) {
     return;
   }
 
@@ -591,6 +604,7 @@ void EditorViewport::mousePressEvent(QMouseEvent* event) {
 void EditorViewport::resizeEvent(QResizeEvent* event) {
   QAbstractScrollArea::resizeEvent(event);
   update_scrollbars();
+  refresh_sticky_headers();
 }
 
 void EditorViewport::wheelEvent(QWheelEvent* event) {
@@ -684,6 +698,12 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
   m_layoutCache.invalidate_for_change(event);
   m_maxKnownWidthPx = std::max(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   update_scrollbars();
+  const int prevStickyH = sticky_header_height_px();
+  refresh_sticky_headers();
+  const int nextStickyH = sticky_header_height_px();
+  if (prevStickyH > 0 || nextStickyH > 0) {
+    viewport()->update(QRect(0, 0, viewport()->width(), std::max(prevStickyH, nextStickyH) + 6));
+  }
 
   m_caretVisible = true;
   if (m_blinkTimer.isActive()) {

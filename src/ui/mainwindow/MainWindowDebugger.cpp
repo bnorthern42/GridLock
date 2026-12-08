@@ -134,21 +134,24 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
         m_breakpointRankMeta[absPath][ln].enabled = en;
         persistBreakpointMetadataToConfig();
         if (m_coordinator) m_coordinator->setBreakpointEnabled(f, ln, en);
+        refreshBreakpointsDock();
     });
     connect(sv, &SourceCodeView::temporaryBreakpointInserted, this, [this](const QString& f, int ln, const QString& c, int rf) {
         wireTemporaryBreakpointHit();
         if (m_coordinator) m_coordinator->insertTemporaryBreakpoint(f, ln, c, rf);
+        refreshBreakpointsDock();
     });
     connect(sv, &SourceCodeView::breakpointCommandsChanged, this, [this](const QString& f, int ln, const QStringList& cmds) {
         if (m_coordinator) m_coordinator->setBreakpointCommands(f, ln, cmds);
+        refreshBreakpointsDock();
     });
     connect(sv, &SourceCodeView::breakpointOptionsChanged, this, [this](const QString& f, int ln, int ign, const QString& logMsg) {
         const QString absPath = QFileInfo(f).absoluteFilePath();
         auto& meta = m_breakpointRankMeta[absPath][ln];
-        meta.ignoreCount = qMax(0, ign);
-        meta.logMessage = logMsg;
+        meta.ignoreCount = qMax(0, ign); meta.logMessage = logMsg;
         persistBreakpointMetadataToConfig();
         if (m_coordinator) m_coordinator->configureBreakpointOptions(f, ln, ign, logMsg);
+        refreshBreakpointsDock();
     });
     if (!sv->property("gridlockSourceSyncBound").toBool()) {
         sv->setProperty("gridlockSourceSyncBound", true);

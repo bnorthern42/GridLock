@@ -567,6 +567,11 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         }
     }
     const int rankLaneW = ranksByLine.empty() ? 0 : 36;
+    const int foldLaneW = gutterFoldLaneWidth();
+    const int firstLineOne = static_cast<int>(firstLn) + 1;
+    const int lastLineOne = static_cast<int>(std::min(lastLn, m_engine.line_count() > 0 ? m_engine.line_count() - 1 : 0)) + 1;
+    const QHash<int, QVector<GutterEventMarker>> markersByLine = gutterEventMarkersByLine(firstLineOne, lastLineOne);
+    const QHash<int, GitLineState> gitByLine = gitLineStatesByLine();
 
     for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
         if (!isLineVisible(static_cast<int>(ln) + 1)) continue;
@@ -578,7 +583,6 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         const int lineOneBased = static_cast<int>(ln) + 1;
         const qreal cx = iconLaneW * 0.5, cy = top + rowH * 0.5;
         const bool isHovered = (lineOneBased == m_hoveredGutterLine);
-        const GutterMarkerState markerKind = gutterMarkerKindForLine(lineOneBased);
         painter.setBrush(Qt::NoBrush); painter.setPen(Qt::NoPen);
 
         const bool isDragTarget = m_draggingExecutionPc && (lineOneBased == m_dragTargetLine);
@@ -592,7 +596,11 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
 
         const int bpRank = breakpointRankFilterForLine(lineOneBased);
         const QColor bpColor = colorForRankBreakpoint(bpRank);
-        const QVector<GutterEventMarker> lineMarkers = gutterEventMarkersForLine(lineOneBased);
+        const QVector<GutterEventMarker> lineMarkers = markersByLine.value(lineOneBased);
+        bool hasTp = false;
+        for (const auto& lm : lineMarkers) {
+            if (lm.type == core::execution::EventPointType::Timepoint) { hasTp = true; break; }
+        }
         if (isDragTarget) {
             QPainterPath chev; chev.moveTo(cx - 3.6, cy - 4.5); chev.lineTo(cx + 4.6, cy); chev.lineTo(cx - 3.6, cy + 4.5); chev.lineTo(cx - 1.7, cy); chev.closeSubpath();
             painter.setPen(QPen(QColor("#fbbf24"), 1.1)); painter.setBrush(QColor(245, 158, 11, 185)); painter.drawPath(chev);
@@ -602,6 +610,9 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                 painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor("#4ec9b0"));
             }
         } else {
+            const GutterMarkerState markerKind = (lineOneBased == m_executionLine)
+                ? GutterMarkerState::ExecutionPc
+                : (isHovered ? GutterMarkerState::HoverPreview : GutterMarkerState::None);
             switch (markerKind) {
                 case GutterMarkerState::HoverPreview:
                     painter.setPen(QPen(QColor(248, 250, 252, 160), 1.0));
@@ -641,25 +652,23 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         }
 
         QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
-        painter.setPen((lineOneBased == m_executionLine) ? QColor("#4ec9b0") : hasTimepointAtLine(lineOneBased) ? QColor("#10B981") : isHovered ? QColor("#61afef") : hasBreakpoint(lineOneBased) ? bpColor : QColor("#6b7280"));
-        const int foldLaneW = gutterFoldLaneWidth();
+        painter.setPen((lineOneBased == m_executionLine) ? QColor("#4ec9b0") : hasTp ? QColor("#10B981") : isHovered ? QColor("#61afef") : hasBreakpoint(lineOneBased) ? bpColor : QColor("#6b7280"));
         const int numLeft = iconLaneW + rankLaneW + 2, numWidth = std::max(12, gutterW - numLeft - foldLaneW - 6);
         painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
 
         if (isFoldableLine(lineOneBased)) {
             painter.save();
-            const auto pal = core::ThemeManager::activePalette();
             const bool folded = isLineFolded(lineOneBased);
             const qreal fcx = gutterW - (foldLaneW * 0.5) - 3.5, fcy = top + (rowH * 0.5);
             QPainterPath foldChev;
             if (folded) { foldChev.moveTo(fcx - 2.5, fcy - 3.8); foldChev.lineTo(fcx + 3.0, fcy); foldChev.lineTo(fcx - 2.5, fcy + 3.8); foldChev.closeSubpath(); }
             else { foldChev.moveTo(fcx - 3.8, fcy - 2.2); foldChev.lineTo(fcx + 3.8, fcy - 2.2); foldChev.lineTo(fcx, fcy + 3.0); foldChev.closeSubpath(); }
-            painter.setPen(Qt::NoPen); painter.setBrush(QColor((folded || isHovered) ? pal.accentHex : pal.mutedTextHex));
+            painter.setPen(Qt::NoPen); painter.setBrush(QColor((folded || isHovered) ? gutterThemePal.accentHex : gutterThemePal.mutedTextHex));
             painter.drawPath(foldChev);
             painter.restore();
         }
 
-        const GitLineState gitState = gitLineState(lineOneBased);
+        const GitLineState gitState = gitByLine.value(lineOneBased, GitLineState::Unchanged);
         if (gitState == GitLineState::Added) painter.fillRect(QRect(gutterW - 4, top, 3, rowH), QColor("#9ece6a"));
         else if (gitState == GitLineState::Modified) painter.fillRect(QRect(gutterW - 4, top, 3, rowH), QColor("#7aa2f7"));
         else if (gitState == GitLineState::Deleted) {

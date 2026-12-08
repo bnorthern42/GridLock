@@ -407,6 +407,13 @@ private:
     QVector<QMetaObject::Connection> m_pluginBridgeConns;
     QSplitter* m_splitter = nullptr;
     EditorBreadcrumbBar* m_breadcrumbBar = nullptr;
+    QPointer<SourceCodeView> m_lastBreadcrumbView;
+    QString m_lastBreadcrumbWsRoot;
+    QString m_lastBreadcrumbFile;
+    int m_lastBreadcrumbLine = -1;
+    uint64_t m_lastBreadcrumbRevision = 0;
+    bool m_lastBreadcrumbLarge = false;
+    bool m_lastBreadcrumbValid = false;
     QTabWidget* m_primaryTabWidget = nullptr;
     QTabWidget* m_secondaryTabWidget = nullptr;
     bool m_splitActive = false;

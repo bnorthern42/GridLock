@@ -230,6 +230,7 @@ int XrefInspectorDialog::outgoingRowCount() const {
 void XrefInspectorDialog::setFilterText(const QString& text) {
     m_filterText = text.trimmed();
     if (m_filterEdit && m_filterEdit->text() != m_filterText) {
+        const QSignalBlocker blocker(m_filterEdit);
         m_filterEdit->setText(m_filterText);
     }
     populateTables();

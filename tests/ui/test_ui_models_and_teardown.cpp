@@ -5,7 +5,12 @@
  */
 
 #include <QColor>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSet>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include <cstring>
@@ -13,12 +18,15 @@
 #include <memory>
 
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/managers/LaunchConfigManager.hpp"
 #include "core/models/VariableTreeModel.hpp"
 #include "core/plugins/ui_surfaces/PluginPanelModel.hpp"
 #include "ui/dialogs/calculator/CalculatorEngine.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/plotter/TensorSliceTableModel.hpp"
+#include "ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
+#include "ui/views/editor/EditorBreadcrumbBar.hpp"
 
 class TestUiModelsAndTeardown : public QObject {
   Q_OBJECT
@@ -178,6 +186,79 @@ class TestUiModelsAndTeardown : public QObject {
     QCOMPARE(doubleToMaskedUint64(std::numeric_limits<double>::infinity(), 64, true), 0ULL);
     QCOMPARE(doubleToMaskedUint64(9223372036854775808.0, 64, true), 0ULL);
     QCOMPARE(doubleToMaskedUint64(-42.0, 64, true), static_cast<uint64_t>(static_cast<int64_t>(-42)));
+  }
+
+  void testLaunchConfigDialogSelectionReentrancyAndBreadcrumbLazyCache() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    gridlock::ui::LaunchConfigDialog dlg(wsDir.path());
+    auto* list = dlg.findChild<QListWidget*>(QStringLiteral("launchConfigList"));
+    auto* addBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigAddBtn"));
+    auto* dupBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigDuplicateBtn"));
+    auto* remBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigRemoveBtn"));
+    auto* nameEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigNameEdit"));
+    auto* argsEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigArgsEdit"));
+    QVERIFY(list && addBtn && dupBtn && remBtn && nameEdit && argsEdit);
+
+    // 1. Edit first config, add a second -> second must NOT inherit first's args via re-entrant signal.
+    nameEdit->setText(QStringLiteral("Alpha"));
+    argsEdit->setText(QStringLiteral("--alpha 1"));
+    addBtn->click();
+    QCOMPARE(list->count(), 2);
+    QCOMPARE(argsEdit->text(), QString());
+    nameEdit->setText(QStringLiteral("Beta"));
+    argsEdit->setText(QStringLiteral("--beta 2"));
+
+    // 2. Duplicate Beta -> copy gets --beta 2; switch to Alpha -> Alpha still has --alpha 1.
+    dupBtn->click();
+    QCOMPARE(list->count(), 3);
+    QCOMPARE(argsEdit->text(), QStringLiteral("--beta 2"));
+    list->setCurrentRow(0);
+    QCOMPARE(argsEdit->text(), QStringLiteral("--alpha 1"));
+
+    // 3. Remove Beta (row 1), add & duplicate again -> all IDs must remain strictly unique after save.
+    list->setCurrentRow(1);
+    remBtn->click();
+    QCOMPARE(list->count(), 2);
+    addBtn->click();
+    nameEdit->setText(QStringLiteral("Gamma"));
+    argsEdit->setText(QStringLiteral("--gamma 3"));
+    dupBtn->click();
+    dlg.accept();
+
+    const auto saved = gridlock::core::LaunchConfigManager::instance().loadForWorkspace(wsDir.path());
+    QCOMPARE(saved.size(), 4);
+    QSet<QString> ids;
+    bool foundAlpha = false;
+    bool foundGamma = false;
+    for (const auto& c : saved) {
+      QVERIFY2(!ids.contains(c.id), qPrintable(QStringLiteral("Duplicate LaunchConfig ID: %1").arg(c.id)));
+      ids.insert(c.id);
+      if (c.name == QLatin1String("Alpha")) {
+        QCOMPARE(c.programArgs, QStringLiteral("--alpha 1"));
+        foundAlpha = true;
+      }
+      if (c.name == QLatin1String("Gamma")) {
+        QCOMPARE(c.programArgs, QStringLiteral("--gamma 3"));
+        foundGamma = true;
+      }
+    }
+    QVERIFY(foundAlpha && foundGamma);
+
+    // 4. EditorBreadcrumbBar lazy text provider is NOT invoked until symbol menu is opened.
+    gridlock::ui::EditorBreadcrumbBar bar;
+    int providerCalls = 0;
+    bar.setContext(wsDir.path(), wsDir.filePath(QStringLiteral("solver.cpp")),
+                   QStringLiteral("solver.cpp > solve"),
+                   [&]() {
+                     ++providerCalls;
+                     return QStringLiteral("struct Solver {\n  int step;\n};\nvoid solve(int n) {\n  (void)n;\n}\n");
+                   },
+                   false);
+    QCOMPARE(providerCalls, 0);
+    std::unique_ptr<QMenu> symMenu(bar.createSymbolMenuForTesting());
+    QCOMPARE(providerCalls, 1);
+    QVERIFY(symMenu && !symMenu->actions().isEmpty());
   }
 };
 

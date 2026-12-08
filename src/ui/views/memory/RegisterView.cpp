@@ -411,7 +411,8 @@ bool RegisterView::activateRegister(const QString& name) {
 /**
  * @brief Updates table items from an ordered list of register names and values.
  */
-void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& orderedRegs) {
+void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& orderedRegs,
+                                    const QSet<QString>& extraChangedRegs) {
     if (orderedRegs.isEmpty()) {
         return;
     }
@@ -425,7 +426,16 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
 
     const bool hasBaseline = !m_previousRegisters.isEmpty();
     m_modifiedRegisters.clear();
+    for (const QString& rn : extraChangedRegs) {
+        const QString norm = rn.trimmed().toLower();
+        if (!norm.isEmpty()) m_modifiedRegisters.insert(norm);
+    }
     m_currentRegisters.clear();
+
+    QVector<QString> discoveredNames;
+    discoveredNames.reserve(orderedRegs.size());
+    for (const auto& p : orderedRegs) discoveredNames.append(p.first);
+    const auto archForStep = core::hpc::RegisterCatalog::detectArchitecture(discoveredNames);
 
     const bool wasSorting = m_table->isSortingEnabled();
     m_table->setSortingEnabled(false);
@@ -444,7 +454,7 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
         const QString regVal = orderedRegs[row].second.trimmed();
         const QString normVal = normalizeRegValue(regVal);
 
-        bool changed = false;
+        bool changed = m_modifiedRegisters.contains(key);
         if (hasBaseline && m_previousRegisters.contains(key) &&
             m_previousRegisters.value(key) != normVal) {
             changed = true;
@@ -453,6 +463,20 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
 
         m_previousRegisters.insert(key, normVal);
         m_currentRegisters.insert(key, regVal);
+
+        // Advance per-step raw vector bytes baseline once per register update (never during UI-only rebuilds).
+        if (core::hpc::RegisterCatalog::isVectorRegister(key, archForStep)) {
+            const QString vecKey = QStringLiteral("%1:%2").arg(m_focusedRank).arg(key);
+            const QByteArray nextBytes = core::hpc::RegisterCatalog::parseRegisterBytes(
+                regVal, core::hpc::RegisterCatalog::expectedVectorByteWidth(key));
+            if (const auto prevIt = m_currentVectorBytes.constFind(vecKey);
+                prevIt != m_currentVectorBytes.constEnd()) {
+                m_previousVectorBytes.insert(vecKey, prevIt.value());
+            } else {
+                m_previousVectorBytes.remove(vecKey);
+            }
+            m_currentVectorBytes.insert(vecKey, nextBytes);
+        }
 
         QTableWidgetItem* nameItem = m_table->item(row, 0);
         if (!nameItem) {
@@ -615,7 +639,8 @@ void RegisterView::clearRegisters() {
     m_previousRegisters.clear();
     m_currentRegisters.clear();
     m_lastOrderedRegs.clear();
-    m_previousLaneValues.clear();
+    m_previousVectorBytes.clear();
+    m_currentVectorBytes.clear();
     m_opmaskValues.clear();
     m_activeOpmaskReg.clear();
     m_modifiedRegisters.clear();

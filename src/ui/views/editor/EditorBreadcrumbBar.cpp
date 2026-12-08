@@ -38,16 +38,37 @@ void EditorBreadcrumbBar::setContext(const QString& workspaceRoot,
                                      const QString& scopeBreadcrumb,
                                      const QString& bufferText,
                                      bool largeFileMode) {
+  const QString effectiveText = largeFileMode ? QString() : bufferText;
   if (m_workspaceRoot == workspaceRoot && m_filePath == filePath &&
       m_scopeBreadcrumb == scopeBreadcrumb && m_largeFileMode == largeFileMode &&
-      m_bufferText.size() == bufferText.size() && m_bufferText == bufferText) {
+      !m_bufferTextProvider && m_bufferText.size() == effectiveText.size() &&
+      m_bufferText == effectiveText) {
     return;
   }
   m_workspaceRoot = workspaceRoot;
   m_filePath = filePath;
   m_scopeBreadcrumb = scopeBreadcrumb;
   m_largeFileMode = largeFileMode;
-  m_bufferText = largeFileMode ? QString() : bufferText;
+  m_bufferTextProvider = {};
+  m_bufferText = effectiveText;
+  rebuildSegments();
+}
+
+void EditorBreadcrumbBar::setContext(const QString& workspaceRoot,
+                                     const QString& filePath,
+                                     const QString& scopeBreadcrumb,
+                                     std::function<QString()> bufferTextProvider,
+                                     bool largeFileMode) {
+  m_bufferText.clear();
+  m_bufferTextProvider = largeFileMode ? std::function<QString()>{} : std::move(bufferTextProvider);
+  if (m_workspaceRoot == workspaceRoot && m_filePath == filePath &&
+      m_scopeBreadcrumb == scopeBreadcrumb && m_largeFileMode == largeFileMode) {
+    return;
+  }
+  m_workspaceRoot = workspaceRoot;
+  m_filePath = filePath;
+  m_scopeBreadcrumb = scopeBreadcrumb;
+  m_largeFileMode = largeFileMode;
   rebuildSegments();
 }
 
@@ -75,11 +96,14 @@ QMenu* EditorBreadcrumbBar::createSiblingFilesMenuForTesting(const QString& dirP
 QMenu* EditorBreadcrumbBar::createSymbolMenuForTesting(QWidget* parent) {
   auto* menu = new QMenu(parent ? parent : this);
   menu->setFont(ThemeManager::uiFont());
-  if (m_largeFileMode || m_bufferText.isEmpty()) return menu;
+  if (m_largeFileMode) return menu;
+  const QString effectiveText =
+      !m_bufferText.isEmpty() ? m_bufferText : (m_bufferTextProvider ? m_bufferTextProvider() : QString());
+  if (effectiveText.isEmpty()) return menu;
 
   QVector<gridlock::core::utils::IndexedSymbol> syms;
   SearchEverywhereEngine::extractSymbolsFromText(
-      m_bufferText, QFileInfo(m_filePath).fileName(), m_filePath, syms);
+      effectiveText, QFileInfo(m_filePath).fileName(), m_filePath, syms);
   for (const auto& s : syms) {
     const int line = s.lineNumber;
     const QString label = QStringLiteral("%1 (%2)  :L%3").arg(s.name, s.kind).arg(line);

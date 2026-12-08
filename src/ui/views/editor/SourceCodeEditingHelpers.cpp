@@ -198,23 +198,30 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(
     size_t byteOffset,
     bool isFortran) {
   BracketMatchResult res;
-  if (engine.empty()) return res;
-  const std::string text = engine.text();
-  const int n = static_cast<int>(text.size());
-  const int cursorPos = std::clamp(static_cast<int>(byteOffset), 0, n);
-  auto bracketAt = [&](int p) -> char {
-    if (p < 0 || p >= n) return '\0';
-    const unsigned char u = static_cast<unsigned char>(text[static_cast<size_t>(p)]);
+  const size_t totalBytes = engine.byte_length();
+  if (totalBytes == 0) return res;
+  const auto& pt = engine.piece_table();
+  const size_t clampedOffset = std::min(byteOffset, totalBytes);
+  auto probeDelimiter = [&](size_t pos) -> char {
+    if (pos >= totalBytes) return '\0';
+    const unsigned char u = static_cast<unsigned char>(pt.byte_at(pos));
     if (u >= 0x80u) return '\0';
     const char c = static_cast<char>(u);
     return (isOpeningDelimiter(c) || isClosingDelimiter(c)) ? c : '\0';
   };
 
   int anchorPos = -1;
-  char anchorChar = bracketAt(cursorPos);
-  if (anchorChar != '\0') anchorPos = cursorPos;
-  else if ((anchorChar = bracketAt(cursorPos - 1)) != '\0') anchorPos = cursorPos - 1;
+  char anchorChar = probeDelimiter(clampedOffset);
+  if (anchorChar != '\0') {
+    anchorPos = static_cast<int>(clampedOffset);
+  } else if (clampedOffset > 0 && (anchorChar = probeDelimiter(clampedOffset - 1)) != '\0') {
+    anchorPos = static_cast<int>(clampedOffset - 1);
+  }
   if (anchorPos < 0) return res;
+
+  const std::string text = engine.text();
+  const int n = static_cast<int>(text.size());
+  if (anchorPos >= n) return res;
 
   const char targetChar = matchingDelimiterChar(anchorChar);
   const bool forward = isOpeningDelimiter(anchorChar);

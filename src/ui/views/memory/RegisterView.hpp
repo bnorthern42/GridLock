@@ -185,8 +185,10 @@ private:
     /**
      * @brief Populates the QTableWidget with ordered name/value pairs.
      * @param orderedRegs List of register name and value pairs.
+     * @param extraChangedRegs Optional set of lower-cased register names reported modified by MI.
      */
-    void applyRegisterMap(const QList<QPair<QString, QString>>& orderedRegs);
+    void applyRegisterMap(const QList<QPair<QString, QString>>& orderedRegs,
+                          const QSet<QString>& extraChangedRegs = {});
 
     /**
      * @brief Hides non-matching register rows based on name, hex value, or decimal value.
@@ -240,7 +242,8 @@ private:
     /// Current register state.
     QHash<QString, QString> m_currentRegisters;
     QList<QPair<QString, QString>> m_lastOrderedRegs;
-    QHash<QString, QVector<QString>> m_previousLaneValues;
+    QHash<QString, QByteArray> m_previousVectorBytes;
+    QHash<QString, QByteArray> m_currentVectorBytes;
     QHash<QString, uint64_t> m_opmaskValues;
     QString m_activeOpmaskReg;
     core::hpc::CpuArch m_detectedArch = core::hpc::CpuArch::Unknown;

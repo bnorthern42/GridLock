@@ -78,9 +78,18 @@ void EditorTabManager::setupBreadcrumbBar(QVBoxLayout* rootLayout) {
 
 void EditorTabManager::refreshBreadcrumbBar() {
     if (!m_breadcrumbBar) return;
-    m_breadcrumbBar->reloadStyle();
     auto* sv = currentSourceCodeView();
     if (!sv) {
+        if (m_lastBreadcrumbValid && m_lastBreadcrumbView.isNull() && m_lastBreadcrumbFile.isEmpty()) {
+            return;
+        }
+        m_lastBreadcrumbView.clear();
+        m_lastBreadcrumbWsRoot.clear();
+        m_lastBreadcrumbFile.clear();
+        m_lastBreadcrumbLine = -1;
+        m_lastBreadcrumbRevision = 0;
+        m_lastBreadcrumbLarge = false;
+        m_lastBreadcrumbValid = true;
         m_breadcrumbBar->setContext(QString(), QString(), QString(), QString(), false);
         return;
     }
@@ -89,17 +98,32 @@ void EditorTabManager::refreshBreadcrumbBar() {
                                  ? sv->currentFile()
                                  : sv->property("absolutePath").toString();
     const bool large = sv->isLargeFileMode();
-    m_breadcrumbBar->setContext(wsRoot, filePath,
-                                large ? QString() : sv->currentScopeBreadcrumb(),
-                                large ? QString() : sv->toPlainText(),
-                                large);
+    const int curLine = sv->cursorLineZeroBased();
+    const uint64_t curRev = sv->bufferEngine().revision();
+    if (m_lastBreadcrumbValid && m_lastBreadcrumbView == sv && m_lastBreadcrumbWsRoot == wsRoot &&
+        m_lastBreadcrumbFile == filePath && m_lastBreadcrumbLine == curLine &&
+        m_lastBreadcrumbRevision == curRev && m_lastBreadcrumbLarge == large) {
+        return;
+    }
+    m_lastBreadcrumbView = sv;
+    m_lastBreadcrumbWsRoot = wsRoot;
+    m_lastBreadcrumbFile = filePath;
+    m_lastBreadcrumbLine = curLine;
+    m_lastBreadcrumbRevision = curRev;
+    m_lastBreadcrumbLarge = large;
+    m_lastBreadcrumbValid = true;
+
+    const QPointer<SourceCodeView> viewGuard(sv);
+    m_breadcrumbBar->setContext(
+        wsRoot, filePath, large ? QString() : sv->currentScopeBreadcrumb(),
+        std::function<QString()>([viewGuard]() { return viewGuard ? viewGuard->toPlainText() : QString(); }),
+        large);
 }
 
 void EditorTabManager::setFocusedPaneInternal(SplitPane pane, bool emitSignal) {
     const SplitPane normalized =
         (m_splitActive && pane == SplitPane::Secondary) ? SplitPane::Secondary : SplitPane::Primary;
     if (m_focusedPane == normalized) {
-        updateSplitFocusStyles();
         refreshBreadcrumbBar();
         return;
     }
@@ -112,6 +136,7 @@ void EditorTabManager::setFocusedPaneInternal(SplitPane pane, bool emitSignal) {
 }
 
 void EditorTabManager::updateSplitFocusStyles() {
+    if (m_breadcrumbBar) m_breadcrumbBar->reloadStyle();
     const auto pal = core::managers::ThemeManager::activePalette();
     const auto fallbackPal = core::managers::ThemeManager::paletteForTheme(QStringLiteral("gridlock_slate"));
     const QString accentHex = pal.accentHex.isEmpty() ? fallbackPal.accentHex : pal.accentHex;

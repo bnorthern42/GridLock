@@ -236,7 +236,6 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     connect(m_inputEdit, &QLineEdit::textChanged, this, [this]() { refreshFilteredResults(true, false); });
     connect(m_resultsList, &QListWidget::currentRowChanged, this, &CommandPaletteDialog::updatePreviewForRow);
     connect(m_resultsList, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { triggerSelected(false); });
-    connect(m_resultsList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem*) { triggerSelected(false); });
     m_textSearchDebounceTimer = new QTimer(this);
     m_textSearchDebounceTimer->setSingleShot(true);
     m_textSearchDebounceTimer->setInterval(120);

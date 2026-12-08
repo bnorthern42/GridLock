@@ -611,6 +611,15 @@ void SourceCodeView::setGitLineStates(const QHash<int, GitLineState>& states) {
     if (m_lineNumberArea) m_lineNumberArea->update();
 }
 
+QHash<int, SourceCodeView::GitLineState> SourceCodeView::gitLineStatesByLine() const {
+    QHash<int, GitLineState> out;
+    for (const auto& rec : m_engine.anchors().by_category(core::editor::AnchorCategory::GitDiff)) {
+        const int lineOneBased = static_cast<int>(m_engine.offset_to_point(rec.byte_offset).line) + 1;
+        if (!out.contains(lineOneBased)) out.insert(lineOneBased, static_cast<GitLineState>(rec.tag));
+    }
+    return out;
+}
+
 SourceCodeView::GitLineState SourceCodeView::gitLineState(int oneBasedLine) const {
     if (oneBasedLine <= 0) return GitLineState::Unchanged;
     const size_t targetZeroLine = static_cast<size_t>(oneBasedLine - 1);

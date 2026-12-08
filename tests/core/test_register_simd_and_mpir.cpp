@@ -255,6 +255,39 @@ class TestRegisterSimdAndMpir : public QObject {
     QCOMPARE(editSpy.last().at(1).toString(), QStringLiteral("k1"));
     QCOMPARE(editSpy.last().at(2).toString(), QStringLiteral("0x7"));
 
+    // Verify per-lane SIMD step diff highlights survive MI changed-registers, opmask toggle, and format switches (f32 -> i32).
+    const QString valsMiStep2 = QStringLiteral(
+        "^done,register-values=["
+        "{number=\"0\",value=\"0x00007fff00001000\"},"
+        "{number=\"1\",value=\"0x0000000000401204\"},"
+        "{number=\"2\",value=\"0x0000000000000246\"},"
+        "{number=\"3\",value=\"0x0000000000001f80\"},"
+        "{number=\"4\",value=\"%1\"},"
+        "{number=\"5\",value=\"0x0007\"}]")
+                                    .arg(xmmHex2);
+    rv.updateFromMiPayloads(namesMi, valsMiStep2, QStringLiteral("^done,changed-registers=[\"1\",\"4\"]"));
+    auto isZmm0LaneHighlighted = [&](int laneIdx) -> bool {
+      auto* tree = rv.registerTree();
+      if (!tree) return false;
+      for (int g = 0; g < tree->topLevelItemCount(); ++g) {
+        QTreeWidgetItem* grp = tree->topLevelItem(g);
+        for (int r = 0; r < grp->childCount(); ++r) {
+          QTreeWidgetItem* regItem = grp->child(r);
+          if (regItem->text(0) == QLatin1String("zmm0") && laneIdx < regItem->childCount()) {
+            return regItem->child(laneIdx)->background(1).style() != Qt::NoBrush;
+          }
+        }
+      }
+      return false;
+    };
+    QVERIFY2(isZmm0LaneHighlighted(1), "Changed SIMD lane 1 must be highlighted after step 2 MI update");
+    QVERIFY(!isZmm0LaneHighlighted(0));
+    QVERIFY(rv.toggleOpmaskBit(QStringLiteral("k1"), 2));
+    QVERIFY2(isZmm0LaneHighlighted(1), "Changed SIMD lane 1 highlight must survive AVX-512 opmask toggle");
+    rv.setSimdLaneFormat(SimdLaneFormat::Int32);
+    QVERIFY2(isZmm0LaneHighlighted(1), "Changed SIMD lane 1 highlight must survive lane format switch (f32 -> i32)");
+    QVERIFY(!isZmm0LaneHighlighted(0));
+
     // Context menu exposes typed x/FMT memory view and hardware watchpoint shortcuts.
     QSignalSpy typedMemSpy(&rv, &gridlock::ui::RegisterView::openTypedMemoryAtAddressRequested);
     QSignalSpy wpSpy(&rv, &gridlock::ui::RegisterView::setAddressWatchpointRequested);

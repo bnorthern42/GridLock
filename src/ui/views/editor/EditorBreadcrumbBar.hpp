@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QString>
@@ -31,6 +33,13 @@ class EditorBreadcrumbBar : public QWidget {
                   const QString& filePath,
                   const QString& scopeBreadcrumb,
                   const QString& bufferText,
+                  bool largeFileMode = false);
+
+  /** @brief Updates displayed path and symbol segments with a lazy buffer-text fetcher. */
+  void setContext(const QString& workspaceRoot,
+                  const QString& filePath,
+                  const QString& scopeBreadcrumb,
+                  std::function<QString()> bufferTextProvider,
                   bool largeFileMode = false);
 
   /** @brief Refreshes `ThemeManager::uiFont()` and `activePalette()` chrome styling. */
@@ -63,6 +72,7 @@ class EditorBreadcrumbBar : public QWidget {
   QString m_filePath;
   QString m_scopeBreadcrumb;
   QString m_bufferText;
+  std::function<QString()> m_bufferTextProvider;
   bool m_largeFileMode = false;
   QHBoxLayout* m_layout = nullptr;
   QStringList m_segmentTexts;

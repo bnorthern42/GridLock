@@ -382,11 +382,17 @@ void MainWindow::setupBreakpointsDock() {
     if (m_editorTabManager) m_editorTabManager->navigateToLocation(file, line, 0);
   });
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointToggled, this, [this](const QString& file, int line, bool en) {
+    const QFileInfo fi(file);
+    const QString absPath = fi.absoluteFilePath();
+    const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+    m_breakpointRankMeta[absPath][line].enabled = en;
+    if (canonPath != absPath) m_breakpointRankMeta[canonPath][line].enabled = en;
     if (m_editorTabManager) {
       for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
         if (sv) sv->setBreakpointEnabled(line, en);
       }
     }
+    persistBreakpointMetadataToConfig(activeTargetBinaryPath());
     if (m_coordinator) m_coordinator->setBreakpointEnabled(file, line, en);
     refreshBreakpointsDock();
   });

@@ -250,29 +250,59 @@ void LaunchConfigDialog::commitFormToSelected() {
 
 void LaunchConfigDialog::addNewConfiguration() {
   commitFormToSelected();
+  auto hasId = [this](const QString& candidate) {
+    for (const auto& existing : m_configs) {
+      if (existing.id == candidate) return true;
+    }
+    return false;
+  };
+  int seq = static_cast<int>(m_configs.size()) + 1;
+  QString uniqueId = QStringLiteral("config_%1").arg(seq);
+  while (hasId(uniqueId)) {
+    ++seq;
+    uniqueId = QStringLiteral("config_%1").arg(seq);
+  }
   gridlock::core::LaunchConfiguration cfg;
-  cfg.id = QStringLiteral("config_%1").arg(m_configs.size() + 1);
-  cfg.name = tr("Configuration %1").arg(m_configs.size() + 1);
+  cfg.id = uniqueId;
+  cfg.name = tr("Configuration %1").arg(seq);
   cfg.workingDirectory = m_workspacePath;
   cfg.mpiRanks = 1;
   cfg.buildProfile = QStringLiteral("Debug");
   m_configs.append(std::move(cfg));
   refreshListLabels();
-  m_selectedIndex = m_configs.size() - 1;
-  m_configList->setCurrentRow(m_selectedIndex);
+  m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
   loadCurrentSelectionToForm();
 }
 
 void LaunchConfigDialog::duplicateSelectedConfiguration() {
   if (m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
   commitFormToSelected();
+  auto hasId = [this](const QString& candidate) {
+    for (const auto& existing : m_configs) {
+      if (existing.id == candidate) return true;
+    }
+    return false;
+  };
   auto copy = m_configs.at(m_selectedIndex);
-  copy.id = QStringLiteral("%1_copy_%2").arg(copy.id).arg(m_configs.size() + 1);
+  int seq = static_cast<int>(m_configs.size()) + 1;
+  QString uniqueId = QStringLiteral("%1_copy_%2").arg(copy.id).arg(seq);
+  while (hasId(uniqueId)) {
+    ++seq;
+    uniqueId = QStringLiteral("%1_copy_%2").arg(copy.id).arg(seq);
+  }
+  copy.id = uniqueId;
   copy.name = tr("%1 (Copy)").arg(copy.name);
   m_configs.append(std::move(copy));
   refreshListLabels();
-  m_selectedIndex = m_configs.size() - 1;
-  m_configList->setCurrentRow(m_selectedIndex);
+  m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
   loadCurrentSelectionToForm();
 }
 
@@ -282,7 +312,10 @@ void LaunchConfigDialog::removeSelectedConfiguration() {
   const int nextIdx = std::min(m_selectedIndex, static_cast<int>(m_configs.size()) - 1);
   refreshListLabels();
   m_selectedIndex = nextIdx;
-  m_configList->setCurrentRow(m_selectedIndex);
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
   loadCurrentSelectionToForm();
 }
 
