@@ -496,6 +496,7 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/debugger/DebuggerExtensionExecution.cpp
   src/core/plugins/ui_surfaces/PluginPanelModel.cpp
   src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp
+  src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp
   src/core/plugins/extras/MarksAndRegistersStore.cpp
   src/core/plugins/extras/PluginDiagnosticsStore.cpp
   # Headers with Q_OBJECT for AUTOMOC
@@ -1221,6 +1222,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_register_simd_and_mpir tests/core/test_register_simd_and_mpir.cpp)
   target_link_libraries(test_register_simd_and_mpir PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_register_simd_and_mpir test_register_simd_and_mpir)
+
+  add_executable(gridlock_concurrency_and_marshaling_tests tests/core/test_concurrency_and_marshaling.cpp)
+  target_link_libraries(gridlock_concurrency_and_marshaling_tests PRIVATE gridlock_ui gridlock_plugins gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(concurrency_and_marshaling_tests gridlock_concurrency_and_marshaling_tests)
 endif()
 
 message(STATUS "GridLock ${PROJECT_VERSION} (CMake) summary:")

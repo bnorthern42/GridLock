@@ -222,6 +222,19 @@ void AutocmdDispatcher::dispatchModeChanged(uint64_t bufferId,
                                             const QString& fileOrUri,
                                             int32_t oldMode,
                                             int32_t newMode) {
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    QPointer<AutocmdDispatcher> self(this);
+    QMetaObject::invokeMethod(
+        this,
+        [self, bufferId, fileOrUri, oldMode, newMode]() {
+          if (self) {
+            (void)self->executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_MODE_CHANGED, bufferId, fileOrUri,
+                                                1u, 0u, oldMode, newMode, 0, QString(), false, false);
+          }
+        },
+        Qt::QueuedConnection);
+    return;
+  }
   (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_MODE_CHANGED, bufferId, fileOrUri,
                                 1u, 0u, oldMode, newMode, 0, QString(), false, false);
 }
@@ -246,6 +259,19 @@ void AutocmdDispatcher::dispatchBuildFinished(const QString& workspaceOrTarget, 
 }
 
 void AutocmdDispatcher::dispatchThemeChanged(const QString& themeId, bool isDark) {
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    QPointer<AutocmdDispatcher> self(this);
+    QMetaObject::invokeMethod(
+        this,
+        [self, themeId, isDark]() {
+          if (self) {
+            (void)self->executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_THEME_CHANGED, 0u, QString(),
+                                                1u, 0u, 0, 0, 0, themeId, isDark, false);
+          }
+        },
+        Qt::QueuedConnection);
+    return;
+  }
   (void)executeHooksOnGuiThread(GRIDLOCK_AUTOCMD_THEME_CHANGED, 0u, QString(),
                                 1u, 0u, 0, 0, 0, themeId, isDark, false);
 }

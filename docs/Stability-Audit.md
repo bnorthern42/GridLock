@@ -103,22 +103,22 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 - **Verification:** Added headless Qt regression suite `tests/ui/test_ui_models_and_teardown.cpp` (`test_models_and_teardown`) covering `VariableTreeModel` column invariants and `0..2` `dataChanged`, `PluginPanelModel` recursive tree notifications, `BuildDiagnosticsDockWidget` cancel-then-restart isolation, and `ArrayPlotDialog` destruction with populated tensor data.
 
 ### 3.4 Thread Affinity & Synchronization
-- **`MpiQueueAnalyzer` seqlock acquire fence, failed-retry skip, and `strnlen` bounds** (`src/core/hpc/analysis/MpiQueueAnalyzer.cpp:311`, `D-030`):
-  - **Root Cause:** After 4 failed seqlock attempts (`seq1 != seq2 || (seq1 & 1u) != 0u`), the loop falls through and parses torn `copy` data; string fields from SHM also need explicit `strnlen` bounds.
-  - **Fix:** Track `bool consistent = false;` in the retry loop, `continue;` if `!consistent`, add explicit `__atomic_thread_fence(__ATOMIC_ACQUIRE)` between `memcpy` and `seq2` if needed on weak architectures, and bound all SHM string reads with `strnlen(..., sizeof(field))`.
-- **`DeclarativeUiRegistry` GUI-thread marshaling** (`src/core/plugins/DeclarativeUiRegistry.cpp:307, 572`, `D-031`, `D-033`):
-  - **Root Cause:** `PluginPanelModel` mutations and `cbGetThemeInfo` queries can be invoked from non-GUI threads, violating Qt widget/model thread affinity.
-  - **Fix:** Marshal `PluginPanelModel` updates and `cbGetThemeInfo` queries onto the GUI thread via `QMetaObject::invokeMethod(..., Qt::BlockingQueuedConnection)` (with direct-call fast path when `QThread::currentThread() == qApp->thread()`).
-- **`MappedFileLoader` non-`QObject` POSIX `mmap` owner** (`src/core/editor/MappedFileLoader.cpp:21`, `D-032`):
-  - **Root Cause:** `mmap` lifetime is tied to a `QObject` whose thread affinity can complicate cross-thread buffer loading/unloading.
-  - **Fix:** Encapsulate the POSIX `mmap` handle in a plain RAII non-`QObject` value/shared-owner struct (`MappedRegion`) with deterministic `munmap` on last reference drop.
-- **Cross-thread GUI marshaling in `DebuggerExtensionExecution` & `AutocmdDispatcher`** (`DebuggerExtensionExecution.cpp:47` `D-034`, `AutocmdDispatcher.cpp:221` `D-035`):
-  - **Root Cause:** Callbacks can fire from worker/IPC threads without marshaling to the GUI/plugin host thread.
-  - **Fix:** Check `QThread::currentThread()` and marshal via `QMetaObject::invokeMethod` when off-thread.
-- **Signal-safe pipe teardown in `main.cpp:461`** (`D-036`):
-  - **Root Cause:** Signal handler / shutdown pipe teardown risks racing or calling non-async-signal-safe primitives.
-  - **Fix:** Keep the signal handler strictly async-signal-safe (`write(2)` single byte) and close the self-pipe only after restoring default signal handlers on shutdown.
-- **Verification:** Run TSan (`scripts/stress_soak.sh --mode tsan`) and multi-threaded plugin/SHM tests with zero data-race diagnostics.
+- **[Fixed in `v0.15.0-stability-run`]** **`MpiQueueAnalyzer` seqlock acquire fence, failed-retry skip, and `strnlen` bounds** (`src/core/hpc/analysis/MpiQueueAnalyzer.cpp`, `D-030`):
+  - **Root Cause:** After 4 failed seqlock attempts (`seq1 != seq2 || (seq1 & 1u) != 0u`), the loop fell through and parsed torn `copy` data; string fields from SHM also lacked explicit `strnlen` bounds.
+  - **Resolution:** Added `bool consistent = false;`, skipped odd `seq1` reads, inserted `std::atomic_thread_fence(std::memory_order_acquire)` between `std::memcpy` and `seq2`, skipped segments when `!consistent`, and bounded `func_utf8`, `module_utf8`, and `comm_utf8` with `::strnlen(..., sizeof(...))`.
+- **[Fixed in `v0.15.0-stability-run`]** **`DeclarativeUiRegistry` GUI-thread marshaling & `PluginPanelModel` lifetime ordering** (`src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp`, `DeclarativeUiCanvas.cpp`, `D-031`, `D-033`):
+  - **Root Cause:** `PluginPanelModel` creation/destruction and `cbGetThemeInfo` queries could run off the GUI thread (violating Qt object affinity and risking dangling stack pointers in `themeInfoRequested`), and closing a panel freed `PluginPanelModel` before `panelClosed`/`panelDestroyed` detached views.
+  - **Resolution:** Split canvas helpers into `DeclarativeUiCanvas.cpp` (`< 800` lines), marshaled `cbGetThemeInfo`, `cbCreatePanel`, `cbClosePanel`, `destroyPanel`, `onPluginUnloading`, and `clearAll` onto `self->thread()` via `Qt::BlockingQueuedConnection`, marshaled `cbUpdatePanelRows` via `Qt::QueuedConnection` with `QPointer` guard, and retained retired `std::unique_ptr<PluginPanelModel>` instances until after `panelClosed`/`panelDestroyed` complete.
+- **[Fixed in `v0.15.0-stability-run`]** **`MappedFileLoader` non-`QObject` POSIX `mmap` owner** (`src/services/editor/MappedFileLoader.cpp`, `D-032`):
+  - **Root Cause:** `QFileMapOwner` retained `std::unique_ptr<QFile>` (a `QObject`) inside `PieceTable::MappedBuffer::owner`, risking off-thread `QObject` destruction when background workers release the final snapshot.
+  - **Resolution:** Replaced `QFileMapOwner` with a plain non-`QObject` RAII `PosixMapOwner` (`::open(..., O_RDONLY | O_CLOEXEC)` + `::fstat` + `::mmap` + immediate `::close(fd)`, `::munmap` in destructor), preserving `QByteArray` fallback for small or unmappable files.
+- **[Fixed in `v0.15.0-stability-run`]** **Cross-thread GUI marshaling in `DebuggerExtensionExecution`, `DebuggerExtensionRegistry`, `AutocmdDispatcher`, & `KeymapTrieEngine`** (`DebuggerExtensionExecution.cpp`, `DebuggerExtensionRegistry.cpp`, `AutocmdDispatcher.cpp`, `KeymapTrieEngine.cpp`, `D-034`, `D-035`):
+  - **Root Cause:** Off-thread plugin calls to `cbQueryEventPoints`, `cbAddEventPoint` (also missing `shuttingDown` guard), `cbQueryTimepoints`, `cbActiveRank`, `cbRankCount`, `cbRankState`, `cbQueryMpiCollectives`, `cbQueryMpiQueues`, `cbSetEditorMode`, `dispatchModeChanged`, and `dispatchThemeChanged` touched GUI-only registries/widgets without marshaling.
+  - **Resolution:** Marshaled all synchronous query/mutation callbacks onto `self->thread()` via `Qt::BlockingQueuedConnection`, added `ctx->shuttingDown` guards to `cbAddEventPoint`/`cbSetEditorMode`, and marshaled `AutocmdDispatcher::dispatchModeChanged`/`dispatchThemeChanged` and `KeymapTrieEngine::setEditorMode` onto `thread()` via `Qt::QueuedConnection` with `QPointer` guards.
+- **[Fixed in `v0.15.0-stability-run`]** **Signal-safe pipe teardown in `main.cpp`** (`src/main.cpp`, `D-036`):
+  - **Root Cause:** `g_signalPipeFds` was closed in `aboutToQuit` while `SIGTERM`/`SIGINT` handlers and `QSocketNotifier` could still race with the closing descriptors.
+  - **Resolution:** Switched the signal handler write descriptor to `volatile sig_atomic_t g_signalPipeWriteFd`, restored `SIG_DFL` for `SIGTERM`/`SIGINT` and disabled `sigNotifier` first, swapped the fds to `-1`, and closed the saved local descriptors idempotently in `aboutToQuit` and post-`exec()`.
+- **Verification:** Added headless concurrency & marshaling regression suite `tests/core/test_concurrency_and_marshaling.cpp` (`concurrency_and_marshaling_tests`) verified clean under both Debug and Clang ASan/UBSan (`builddir-asan`).
 
 ---
 

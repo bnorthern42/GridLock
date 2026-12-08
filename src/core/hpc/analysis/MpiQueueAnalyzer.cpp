@@ -315,28 +315,40 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     if (mapped == MAP_FAILED) continue;
 
     gridlock_pmpi_rank_shm_t copy{};
+    bool consistent = false;
+    const auto* shmSeg = static_cast<const gridlock_pmpi_rank_shm_t*>(mapped);
     for (int attempt = 0; attempt < 4; ++attempt) {
-      const uint32_t seq1 = __atomic_load_n(&static_cast<const gridlock_pmpi_rank_shm_t*>(mapped)->seq, __ATOMIC_ACQUIRE);
+      const uint32_t seq1 = __atomic_load_n(&shmSeg->seq, __ATOMIC_ACQUIRE);
+      if ((seq1 & 1u) != 0u) continue;
       std::memcpy(&copy, mapped, sizeof(copy));
-      const uint32_t seq2 = __atomic_load_n(&static_cast<const gridlock_pmpi_rank_shm_t*>(mapped)->seq, __ATOMIC_ACQUIRE);
-      if (seq1 == seq2 && (seq1 & 1u) == 0u) break;
+      std::atomic_thread_fence(std::memory_order_acquire);
+      const uint32_t seq2 = __atomic_load_n(&shmSeg->seq, __ATOMIC_ACQUIRE);
+      if (seq1 == seq2) {
+        consistent = true;
+        break;
+      }
     }
     ::munmap(mapped, sizeof(gridlock_pmpi_rank_shm_t));
+    if (!consistent) continue;
     if (copy.magic != GRIDLOCK_PMPI_SHM_MAGIC || copy.version != GRIDLOCK_PMPI_SHM_VERSION) continue;
     anyLoaded = true;
 
     PerRankQueueState state;
     state.finalizingFlagged = (copy.in_finalize != 0u);
     const uint32_t limit = std::min<uint32_t>(copy.slot_count, GRIDLOCK_PMPI_MAX_SLOTS);
+    const auto boundedUtf8 = [](const char* buf, size_t maxLen) {
+      return QString::fromUtf8(buf, static_cast<qsizetype>(::strnlen(buf, maxLen)));
+    };
     for (uint32_t i = 0u; i < limit; ++i) {
       const auto& s = copy.entries[i];
       if (s.state == GRIDLOCK_PMPI_SLOT_EMPTY || s.state == GRIDLOCK_PMPI_SLOT_COMPLETED) continue;
 
       QString file;
       int line = 0;
-      QString func = QString::fromUtf8(s.func_utf8);
-      const QString mod = QString::fromUtf8(s.module_utf8);
-      const QString comm = s.comm_utf8[0] ? QString::fromUtf8(s.comm_utf8) : QStringLiteral("MPI_COMM_WORLD");
+      QString func = boundedUtf8(s.func_utf8, sizeof(s.func_utf8));
+      const QString mod = boundedUtf8(s.module_utf8, sizeof(s.module_utf8));
+      const QString comm = s.comm_utf8[0] ? boundedUtf8(s.comm_utf8, sizeof(s.comm_utf8))
+                                          : QStringLiteral("MPI_COMM_WORLD");
       resolveCallsiteIfNeeded(mod, s.elf_offset, s.caller_pc, file, line, func);
 
       const bool isSend = (s.op_kind == GRIDLOCK_PMPI_OP_ISEND || s.op_kind == GRIDLOCK_PMPI_OP_SEND);

@@ -17,6 +17,7 @@
 #include <memory>
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QMetaObject>
 #include <QPointer>
@@ -32,6 +33,16 @@ DebuggerExtensionRegistry* dbgRegFromHostCtx(void* hostCtx, PluginBindingContext
   if (outCtx != nullptr) *outCtx = ctx;
   if (ctx == nullptr || ctx->bridge == nullptr) return nullptr;
   return ctx->bridge->debuggerRegistry();
+}
+
+template <typename Fn>
+bool invokeOnDbgThread(DebuggerExtensionRegistry* self, Fn&& fn) {
+  if (self == nullptr) return false;
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != self->thread()) {
+    return QMetaObject::invokeMethod(self, std::forward<Fn>(fn), Qt::BlockingQueuedConnection);
+  }
+  std::forward<Fn>(fn)();
+  return true;
 }
 
 }  // namespace
@@ -213,8 +224,13 @@ void DebuggerExtensionRegistry::completePendingMiRequest(uint64_t reqId,
 GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbActiveRank(void* hostCtx, int32_t* outRank) noexcept {
   try {
     PluginBindingContext* ctx = nullptr;
-    if (dbgRegFromHostCtx(hostCtx, &ctx) == nullptr || outRank == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-    *outRank = ctx->bridge->activeRank();
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || outRank == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    int32_t rank = -1;
+    if (!invokeOnDbgThread(self, [&]() { rank = ctx->bridge->activeRank(); })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
+    }
+    *outRank = rank;
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
@@ -224,9 +240,16 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbActiveRank(void* hostC
 GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRankCount(void* hostCtx, int32_t* outRanks) noexcept {
   try {
     PluginBindingContext* ctx = nullptr;
-    if (dbgRegFromHostCtx(hostCtx, &ctx) == nullptr || outRanks == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-    auto* coord = ctx->bridge->coordinator();
-    *outRanks = coord ? static_cast<int32_t>(coord->processCount()) : 0;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || outRanks == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    int32_t count = 0;
+    if (!invokeOnDbgThread(self, [&]() {
+          auto* coord = ctx->bridge->coordinator();
+          count = coord ? static_cast<int32_t>(coord->processCount()) : 0;
+        })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
+    }
+    *outRanks = count;
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
@@ -237,9 +260,15 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRankState(
     void* hostCtx, int32_t rank, char* outStateUtf8, size_t cap, size_t* outLen) noexcept {
   try {
     PluginBindingContext* ctx = nullptr;
-    if (dbgRegFromHostCtx(hostCtx, &ctx) == nullptr || rank < 0) return GRIDLOCK_ERR_INVALID_ARG;
-    auto* coord = ctx->bridge->coordinator();
-    const QString state = (coord != nullptr) ? coord->getRankState(rank).currentState : QStringLiteral("idle");
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || rank < 0) return GRIDLOCK_ERR_INVALID_ARG;
+    QString state;
+    if (!invokeOnDbgThread(self, [&]() {
+          auto* coord = ctx->bridge->coordinator();
+          state = (coord != nullptr) ? coord->getRankState(rank).currentState : QStringLiteral("idle");
+        })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
+    }
     const QString norm = state.trimmed().isEmpty() ? QStringLiteral("idle") : state.trimmed();
     return CoreApiSubSystem::writeUtf8Output(norm.toUtf8(), outStateUtf8, cap, outLen);
   } catch (...) {
@@ -586,12 +615,21 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryMpiCollectives(
     if (self == nullptr || ctx == nullptr || ctx->bridge == nullptr || outCount == nullptr) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
-    const auto* analyzer = ctx->bridge->collectiveAnalyzer();
-    if (analyzer == nullptr) {
+    bool hasAnalyzer = false;
+    QVector<gridlock::core::RankCollectiveState> states;
+    if (!invokeOnDbgThread(self, [&]() {
+          const auto* analyzer = ctx->bridge->collectiveAnalyzer();
+          if (analyzer != nullptr) {
+            hasAnalyzer = true;
+            states = analyzer->rankStates();
+          }
+        })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
+    }
+    if (!hasAnalyzer) {
       *outCount = 0u;
       return GRIDLOCK_OK;
     }
-    const QVector<gridlock::core::RankCollectiveState> states = analyzer->rankStates();
     *outCount = static_cast<size_t>(states.size());
     if (outEntries == nullptr) return GRIDLOCK_OK;
     if (maxEntries < static_cast<size_t>(states.size())) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
@@ -635,12 +673,21 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryMpiQueues(
     if (self == nullptr || ctx == nullptr || ctx->bridge == nullptr || outCount == nullptr) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
-    const auto* analyzer = ctx->bridge->queueAnalyzer();
-    if (analyzer == nullptr) {
+    bool hasAnalyzer = false;
+    gridlock::core::MpiQueueSnapshot snap;
+    if (!invokeOnDbgThread(self, [&]() {
+          const auto* analyzer = ctx->bridge->queueAnalyzer();
+          if (analyzer != nullptr) {
+            hasAnalyzer = true;
+            snap = analyzer->snapshot(rankFilter);
+          }
+        })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
+    }
+    if (!hasAnalyzer) {
       *outCount = 0u;
       return GRIDLOCK_OK;
     }
-    const gridlock::core::MpiQueueSnapshot snap = analyzer->snapshot(rankFilter);
     const size_t total = static_cast<size_t>(snap.postedReceives.size()) +
                          static_cast<size_t>(snap.unexpectedMessages.size()) +
                          static_cast<size_t>(snap.activeSends.size()) +

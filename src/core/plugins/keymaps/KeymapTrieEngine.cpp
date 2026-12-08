@@ -9,7 +9,9 @@
 #include "../PluginHostBridge.hpp"
 #include "../autocmds/AutocmdDispatcher.hpp"
 
+#include <QCoreApplication>
 #include <QMetaObject>
+#include <QPointer>
 #include <QThread>
 
 namespace gridlock::core::plugins {
@@ -337,6 +339,16 @@ int32_t KeymapTrieEngine::editorMode() const {
 
 void KeymapTrieEngine::setEditorMode(int32_t mode, uint64_t activeBufId, const QString& activeUri) {
   if (mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT) return;
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    QPointer<KeymapTrieEngine> self(this);
+    QMetaObject::invokeMethod(
+        this,
+        [self, mode, activeBufId, activeUri]() {
+          if (self) self->setEditorMode(mode, activeBufId, activeUri);
+        },
+        Qt::QueuedConnection);
+    return;
+  }
   int32_t prevMode = mode;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -624,12 +636,22 @@ GridLockStatus GRIDLOCK_CALL KeymapTrieEngine::cbSetEditorMode(
   try {
     PluginBindingContext* ctx = nullptr;
     KeymapTrieEngine* self = keymapFromHostCtx(hostCtx, &ctx);
-    if (self == nullptr || mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT) {
+    if (self == nullptr || mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
-    const uint64_t activeBuf = ctx->bridge->bufferStore()->activeBufferId();
-    const QString activeUri = ctx->bridge->bufferStore()->uriForBuffer(activeBuf);
-    self->setEditorMode(mode, activeBuf, activeUri);
+    auto apply = [self, bridge = ctx->bridge, mode]() {
+      const uint64_t activeBuf = bridge->bufferStore()->activeBufferId();
+      const QString activeUri = bridge->bufferStore()->uriForBuffer(activeBuf);
+      self->setEditorMode(mode, activeBuf, activeUri);
+    };
+    if (QCoreApplication::instance() != nullptr && QThread::currentThread() != self->thread()) {
+      if (!QMetaObject::invokeMethod(self, std::move(apply), Qt::BlockingQueuedConnection)) {
+        return GRIDLOCK_ERR_UNSUPPORTED;
+      }
+    } else {
+      apply();
+    }
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

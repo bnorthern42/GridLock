@@ -321,6 +321,7 @@ cc_library(
         "src/core/plugins/debugger/DebuggerExtensionExecution.cpp",
         "src/core/plugins/ui_surfaces/PluginPanelModel.cpp",
         "src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp",
+        "src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp",
         "src/core/plugins/extras/MarksAndRegistersStore.cpp",
         "src/core/plugins/extras/PluginDiagnosticsStore.cpp",
         ":plugins_moc_srcs",

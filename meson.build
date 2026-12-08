@@ -386,6 +386,7 @@ plugins_src_files = [
   'src/core/plugins/debugger/DebuggerExtensionExecution.cpp',
   'src/core/plugins/ui_surfaces/PluginPanelModel.cpp',
   'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp',
+  'src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp',
   'src/core/plugins/extras/MarksAndRegistersStore.cpp',
   'src/core/plugins/extras/PluginDiagnosticsStore.cpp',
 ] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.cpp'] : [])
@@ -1257,6 +1258,18 @@ test_execution_control_core = executable('test_execution_control_core',
   build_by_default : false,
 )
 test('test_execution_control_core', test_execution_control_core,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+gridlock_concurrency_and_marshaling_tests = executable('gridlock_concurrency_and_marshaling_tests',
+  ['tests/core/test_concurrency_and_marshaling.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_concurrency_and_marshaling.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_plugins_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('concurrency_and_marshaling_tests', gridlock_concurrency_and_marshaling_tests,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
