@@ -514,8 +514,13 @@ void ExecutionControlDock::setTimepointTracker(core::execution::TimepointTracker
   if (m_timepointIntervalConn) QObject::disconnect(m_timepointIntervalConn);
   if (m_timepointLogConn) QObject::disconnect(m_timepointLogConn);
   m_timepointTracker = tracker ? tracker : &core::execution::TimepointTracker::instance();
-  if (!m_timepointTracker->registry() && m_registry) m_timepointTracker->setRegistry(m_registry);
-  if (!m_timepointTracker->hitHistoryStore() && m_historyStore) {
+  const bool isGlobalTracker = (m_timepointTracker == &core::execution::TimepointTracker::instance());
+  if (!m_timepointTracker->registry() && m_registry &&
+      (!isGlobalTracker || m_registry == &core::execution::EventPointRegistry::instance())) {
+    m_timepointTracker->setRegistry(m_registry);
+  }
+  if (!m_timepointTracker->hitHistoryStore() && m_historyStore &&
+      (!isGlobalTracker || m_historyStore == &core::execution::HitHistoryStore::instance())) {
     m_timepointTracker->setHitHistoryStore(m_historyStore);
   }
   auto onTpUpdate = [this](uint64_t epId) {

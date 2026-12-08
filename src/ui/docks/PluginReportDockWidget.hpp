@@ -12,6 +12,7 @@
 
 #include <QDockWidget>
 #include <QHash>
+#include <QPointer>
 #include <QString>
 #include <QTabWidget>
 #include <QWidget>
@@ -67,6 +68,9 @@ class PluginReportDockWidget : public QDockWidget {
   /** @brief Looks up the rendered widget (`QTextBrowser`, `QTableWidget`, or `QTreeWidget`) for @p panelId. */
   QWidget* panelWidget(const QString& panelId) const;
 
+  /** @brief Returns the page widget for @p pluginId and @p panelId, or `nullptr`. */
+  QWidget* panelWidget(const QString& pluginId, const QString& panelId) const;
+
   /** @brief Reapplies active `ThemeManager` palette styling across the tab bar and report views. */
   Q_INVOKABLE void reloadStyle();
 
@@ -83,8 +87,12 @@ class PluginReportDockWidget : public QDockWidget {
     QString pluginId;
     QString panelId;
     GridLockReportFormat format = GRIDLOCK_REPORT_MARKDOWN;
-    QWidget* page = nullptr;
+    QPointer<QWidget> page;
   };
+
+  static QString compositePanelKey(const QString& pluginId, const QString& panelId) {
+    return pluginId + QLatin1Char('\x1F') + panelId;
+  }
 
   static QWidget* buildMarkdownPage(const QString& content, QWidget* parent);
   static QWidget* buildKeyValuePage(const QString& content, QWidget* parent);

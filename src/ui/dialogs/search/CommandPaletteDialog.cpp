@@ -264,16 +264,16 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         for (const auto& item : m_allItems) {
             if (item.category == Category::File && !item.filePath.isEmpty()) existingPaths.insert(item.filePath);
         }
-        MainWindow* mw = m_boundMainWindow;
+        const QPointer<MainWindow> mw = m_boundMainWindow;
         for (const auto& f : files) {
             m_indexedRelFiles.append(f.relPath);
             const QString abs = f.absPath;
             if (existingPaths.contains(abs)) continue;
             existingPaths.insert(abs);
             m_allItems.append(PaletteItem{Category::File, f.relPath, abs, f.badge,
-                                          [mw, abs]() { openFileInMainWindow(mw, abs, 1, false); },
+                                          [mw, abs]() { if (mw) openFileInMainWindow(mw, abs, 1, false); },
                                           abs, 1, m_inFlightRecentFileSet.contains(QFileInfo(abs).absoluteFilePath()),
-                                          [mw, abs]() { openFileInMainWindow(mw, abs, 1, true); }});
+                                          [mw, abs]() { if (mw) openFileInMainWindow(mw, abs, 1, true); }});
         }
         if (isVisible()) refreshFilteredResults(TextSearchMode::None);
     });
@@ -551,12 +551,12 @@ void CommandPaletteDialog::refreshFilteredResults(TextSearchMode textSearchMode)
                                  ((effectiveScope == Scope::Text && !query.isEmpty()) || (effectiveScope == Scope::All && query.size() >= 2));
     if (wantsTextSearch) {
         if (m_asyncTextQuery == query && m_asyncTextScope == effectiveScope && m_asyncTextOptions == opts) {
-            MainWindow* mw = m_boundMainWindow;
+            const QPointer<MainWindow> mw = m_boundMainWindow;
             for (const auto& h : m_asyncTextHits) {
                 QVector<int> mIdx; const int sc = (std::max)(60, matcher.match(h.linePreview, &mIdx));
                 const QString abs = h.absPath; const int ln = h.lineNumber;
                 PaletteItem ti = {Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
-                               [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, true); }};
+                               [mw, abs, ln]() { if (mw) openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { if (mw) openFileInMainWindow(mw, abs, ln, true); }};
                 scored.append(ScoredEntry{static_cast<int>(scored.size()), sc, mIdx, std::move(ti), true});
             }
         } else if (scheduleTextSearch) {
@@ -770,7 +770,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
         const QString dn = gridlock::core::ThemeManager::themeDisplayName(tid); const auto pal = gridlock::core::ThemeManager::paletteForTheme(tid);
         catalog.append(PaletteItem{Category::Theme, QStringLiteral("Theme: %1").arg(dn), QStringLiteral("Switch workstation palette to %1").arg(dn),
                                    (tid == tm.activeThemeId()) ? QStringLiteral("Active") : (pal.isDark ? QStringLiteral("Dark") : QStringLiteral("Light")),
-                                   [mainWindow, tid]() { gridlock::core::ThemeManager::instance().applyTheme(tid); mainWindow->propagateThemeToAllWidgets(); }});
+                                   [mw, tid]() { gridlock::core::ThemeManager::instance().applyTheme(tid); if (mw) mw->propagateThemeToAllWidgets(); }});
     }
     setItems(catalog);
 }

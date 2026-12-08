@@ -228,6 +228,11 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     }
     if (m_clearBtn) {
         connect(m_clearBtn, &QPushButton::clicked, this, [this]() {
+            if (m_searchProcess && m_searchProcess->state() != QProcess::NotRunning) {
+                m_searchProcess->disconnect(this);
+                m_searchProcess->kill();
+                m_searchProcess->waitForFinished(500);
+            }
             if (m_searchEdit) m_searchEdit->clear();
             m_allRecords.clear();
             m_packageTable->setRowCount(0);
@@ -368,8 +373,17 @@ void HpcConsoleWidget::ensurePackagesLoaded() {
                               QStringLiteral("$ %1 %2\nLoading installed packages...\n").arg(prog, args.join(QLatin1Char(' '))));
     }
     auto* proc = new QProcess(this);
+    auto settled = std::make_shared<bool>(false);
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, prog, settled](QProcess::ProcessError err) {
+        if (*settled || err != QProcess::FailedToStart) return;
+        *settled = true;
+        displayPackageRecords({}, QStringLiteral("Failed to launch '%1': %2\n").arg(prog, proc->errorString()));
+        proc->deleteLater();
+    });
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [this, proc, prog, args, parseTag](int, QProcess::ExitStatus status) {
+            this, [this, proc, prog, args, parseTag, settled](int, QProcess::ExitStatus status) {
+                if (*settled) return;
+                *settled = true;
                 if (status == QProcess::NormalExit && (m_searchEdit == nullptr || m_searchEdit->text().trimmed().isEmpty())) {
                     QVector<PackageRecord> allLocal = parsePackageManagerOutput(parseTag, QString::fromUtf8(proc->readAllStandardOutput()));
                     std::sort(allLocal.begin(), allLocal.end(), [](const PackageRecord& a, const PackageRecord& b) {

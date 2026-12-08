@@ -520,10 +520,21 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     const QString resolvedCc = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
         isFort ? SrcLang::Fortran : (isC ? SrcLang::C : SrcLang::Cxx));
     const QString compiler = resolvedCc.isEmpty() ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))) : resolvedCc;
-    const QString outBin = QDir::tempPath() + "/" + fi.baseName() + "_demo";
+    const QString outBin = ensureWritableTutorialBinaryPath(absoluteFilePath);
+    if (outBin.isEmpty()) return;
     const QString baseName = fi.baseName();
 
+    if (m_tutorialCompileProcess) {
+        m_tutorialCompileProcess->disconnect(this);
+        if (m_tutorialCompileProcess->state() != QProcess::NotRunning) {
+            m_tutorialCompileProcess->kill();
+            m_tutorialCompileProcess->waitForFinished(500);
+        }
+        m_tutorialCompileProcess->deleteLater();
+        m_tutorialCompileProcess.clear();
+    }
     auto* proc = new QProcess(this);
+    m_tutorialCompileProcess = proc;
     proc->setProcessChannelMode(QProcess::MergedChannels);
     auto outputBuf = std::make_shared<QString>();
     auto settled = std::make_shared<bool>(false);

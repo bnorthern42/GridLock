@@ -515,7 +515,11 @@ void PointerGraphNodeItem::mousePressEvent(QGraphicsSceneMouseEvent* event) {
     const qreal cardW = boundingRect().width();
     if (p.y() >= 0.0 && p.y() <= kHeaderHeight) {
       if (m_isRoot && p.x() >= cardW - 26.0 && m_cb.onUnpinRoot) {
-        m_cb.onUnpinRoot(m_expression);
+        auto unpinCb = m_cb.onUnpinRoot;
+        const QString exprCopy = m_expression;
+        QMetaObject::invokeMethod(
+            this, [unpinCb = std::move(unpinCb), exprCopy]() { unpinCb(exprCopy); },
+            Qt::QueuedConnection);
         event->accept();
         return;
       }
@@ -615,7 +619,12 @@ void PointerGraphNodeItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* even
   else if (chosen == fmtHex && m_cb.onSetFormat) m_cb.onSetFormat(self.data(), QStringLiteral("x"));
   else if (chosen == fmtDec && m_cb.onSetFormat) m_cb.onSetFormat(self.data(), QStringLiteral("d"));
   else if (chosen == fmtBin && m_cb.onSetFormat) m_cb.onSetFormat(self.data(), QStringLiteral("b"));
-  else if (chosen == unpinAct && m_cb.onUnpinRoot) m_cb.onUnpinRoot(exprCopy);
+  else if (chosen == unpinAct && m_cb.onUnpinRoot) {
+    auto unpinCb = m_cb.onUnpinRoot;
+    QMetaObject::invokeMethod(
+        self.data(), [unpinCb = std::move(unpinCb), exprCopy]() { unpinCb(exprCopy); },
+        Qt::QueuedConnection);
+  }
   else if (chosen == resetPosAct && m_cb.onResetPos) m_cb.onResetPos(self.data());
   event->accept();
 }

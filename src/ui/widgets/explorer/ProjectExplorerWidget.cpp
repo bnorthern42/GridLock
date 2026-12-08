@@ -254,7 +254,16 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
           this, [this](bool) { reloadStyle(); });
 }
 
-ProjectExplorerWidget::~ProjectExplorerWidget() { delete m_iconProvider; }
+ProjectExplorerWidget::~ProjectExplorerWidget() {
+  if (m_treeView) m_treeView->setModel(nullptr);
+  if (m_fileSystemModel) {
+    m_fileSystemModel->setIconProvider(nullptr);
+    delete m_fileSystemModel;
+    m_fileSystemModel = nullptr;
+  }
+  delete m_iconProvider;
+  m_iconProvider = nullptr;
+}
 
 void ProjectExplorerWidget::seedDefaultSymbols() {
   m_symbols = {

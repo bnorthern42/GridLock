@@ -9,6 +9,7 @@
 
 #include "MainWindow.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
+#include "../docks/ExecutionControlDock.hpp"
 #include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <memory>
@@ -186,7 +187,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                                static_cast<QObject*>(m_disassemblyView), static_cast<QObject*>(m_memView), static_cast<QObject*>(m_registerView),
                                static_cast<QObject*>(m_differentialGrid), static_cast<QObject*>(m_arrayPlotDialog), static_cast<QObject*>(m_pointerGraphDialog),
                                static_cast<QObject*>(m_gdbConsoleWidget), static_cast<QObject*>(m_expressionEvaluatorWidget),
-                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog)}) {
+                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog),
+                               static_cast<QObject*>(m_executionControlDock)}) {
             if (child) {
                 QObject::disconnect(m_coordinator, nullptr, child, nullptr);
                 QObject::disconnect(child, nullptr, m_coordinator, nullptr);
@@ -236,6 +238,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(m_coordinator);
     if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(m_coordinator);
     if (m_checkpointDialog) m_checkpointDialog->setCoordinator(m_coordinator);
+    if (m_executionControlDock) m_executionControlDock->setCoordinator(m_coordinator);
     if (m_expressionEvaluatorWidget && m_coordinator && m_coordinator->processCount() > 0)
         m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->processCount());
     if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
@@ -502,6 +505,12 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     m_isClosing = true;
     if (qApp) qApp->removeEventFilter(this);
     if (m_telemetryTimer) m_telemetryTimer->stop();
+    if (m_activeCompileLoop && m_activeCompileLoop->isRunning()) m_activeCompileLoop->quit();
+    if (m_tutorialCompileProcess) {
+        m_tutorialCompileProcess->disconnect(this);
+        if (m_tutorialCompileProcess->state() != QProcess::NotRunning) { m_tutorialCompileProcess->kill(); m_tutorialCompileProcess->waitForFinished(500); }
+        m_tutorialCompileProcess->deleteLater(); m_tutorialCompileProcess.clear();
+    }
     if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->cancelBuild();
     for (auto* t : findChildren<QTimer*>()) if (t) t->stop();
     if (m_memView && m_memView->isPoppedOut()) m_memView->setPoppedOut(false);
@@ -524,23 +533,13 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
         settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), workspacePerspectiveToString(m_workspacePerspective));
         settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_disassemblySplitPinned);
-        const int disOri = !m_disassemblySplitOrientationOverride.has_value()
-                               ? 0
-                               : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
+        const int disOri = !m_disassemblySplitOrientationOverride.has_value() ? 0 : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
         settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
-        for (auto* splitter : findChildren<QSplitter*>()) {
-            if (!splitter->objectName().isEmpty()) {
-                settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(),
-                                  splitter->saveState());
-            }
-        }
+        for (auto* splitter : findChildren<QSplitter*>())
+            if (!splitter->objectName().isEmpty()) settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(), splitter->saveState());
         settings.sync();
     }
-    // Synchronously disconnect and reap active debug/MPI sessions and embedded terminal PTY before dock teardown.
-    if (interactive) {
-        gridlock::core::utils::BufferRecoveryJournal journal;
-        journal.markCleanShutdown();
-    }
+    if (interactive) { gridlock::core::utils::BufferRecoveryJournal journal; journal.markCleanShutdown(); }
     shutdownActiveSessionSync();
     if (m_terminalDock) m_terminalDock->shutdownTerminalSession();
     if (m_editorTabManager) QObject::disconnect(m_editorTabManager, nullptr, this, nullptr);

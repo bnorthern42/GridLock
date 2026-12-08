@@ -134,7 +134,7 @@ class EventPointEditorDialog : public QDialog {
   void updateLivePreview();
   void repopulateTargetEventPointCombos();
 
-  core::execution::EventPointRegistry* m_registry = nullptr;
+  QPointer<core::execution::EventPointRegistry> m_registry;
   QPointer<IBackendCoordinator> m_coordinator;
   core::execution::SessionRuntimeContext m_runtimeCtx = {};
   uint64_t m_createdId = 0;

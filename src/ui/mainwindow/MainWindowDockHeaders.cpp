@@ -293,46 +293,45 @@ void MainWindow::ensureDockTabBarContextMenus() {
     if (!tb || tb->property("gl_dock_tab_ctx_wired").toBool()) continue;
     tb->setProperty("gl_dock_tab_ctx_wired", true);
     tb->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(tb, &QWidget::customContextMenuRequested, this, [this, tb](const QPoint& pos) {
-      if (!tb) return;
-      const int idx = tb->tabAt(pos);
+    const QPointer<QTabBar> tbGuard(tb);
+    connect(tb, &QWidget::customContextMenuRequested, this, [this, tbGuard](const QPoint& pos) {
+      if (!tbGuard) return;
+      const int idx = tbGuard->tabAt(pos);
       if (idx < 0) return;
 
       QDockWidget* targetDock = nullptr;
-      const QVariant data = tb->tabData(idx);
+      const QVariant data = tbGuard->tabData(idx);
       const quintptr rawPtr = data.value<quintptr>();
       const QList<QDockWidget*> docks = findChildren<QDockWidget*>();
       if (rawPtr != 0) {
         for (QDockWidget* d : docks) {
-          if (d && reinterpret_cast<quintptr>(d) == rawPtr) {
-            targetDock = d;
-            break;
-          }
+          if (d && reinterpret_cast<quintptr>(d) == rawPtr) { targetDock = d; break; }
         }
       }
       if (!targetDock) {
-        const QString cleanLabel = tb->tabText(idx).remove(QLatin1Char('&')).trimmed();
+        const QString cleanLabel = tbGuard->tabText(idx).remove(QLatin1Char('&')).trimmed();
         for (QDockWidget* d : docks) {
           if (d && !isDockFloating(d) && !d->isHidden() &&
               d->windowTitle().compare(cleanLabel, Qt::CaseInsensitive) == 0) {
-            targetDock = d;
-            break;
+            targetDock = d; break;
           }
         }
       }
       if (!targetDock) return;
 
-      QMenu menu(tb);
-      menu.addAction(tr("Float / Pop Out"), this, [this, targetDock]() {
-        if (targetDock) toggleDockFloating(targetDock);
+      const QPointer<QDockWidget> dockGuard(targetDock);
+      auto* menu = new QMenu(tbGuard);
+      menu->setAttribute(Qt::WA_DeleteOnClose, true);
+      menu->addAction(tr("Float / Pop Out"), this, [this, dockGuard]() {
+        if (dockGuard) toggleDockFloating(dockGuard);
       });
-      menu.addAction(tr("Hide Tab"), this, [this, targetDock]() {
-        if (targetDock) {
-          targetDock->hide();
+      menu->addAction(tr("Hide Tab"), this, [this, dockGuard]() {
+        if (dockGuard) {
+          dockGuard->hide();
           syncDockHeaderVisibility();
         }
       });
-      menu.exec(tb->mapToGlobal(pos));
+      menu->popup(tbGuard->mapToGlobal(pos));
     });
   }
 }

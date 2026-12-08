@@ -12,6 +12,7 @@
 #include <QList>
 #include <QListWidget>
 #include <QHash>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <cstdint>
@@ -19,14 +20,11 @@
 #include <unordered_map>
 #include "../../../RankState.hpp"
 #include "../../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../../../core/plugins/PluginHostBridge.hpp"
 
 class QContextMenuEvent;
 class QMenu;
 class QTimer;
-
-namespace gridlock::core::plugins {
-class PluginHostBridge;
-}  // namespace gridlock::core::plugins
 
 namespace gridlock::core::hpc {
 using RankState = ::gridlock::RankState;
@@ -236,7 +234,7 @@ private:
     QTimer* m_ranksUpdatedTimer = nullptr;
 
     /// Optional plugin host bridge providing `GRIDLOCK_SURFACE_RANK_LIST` actions and rank badges.
-    gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
+    QPointer<gridlock::core::plugins::PluginHostBridge> m_pluginBridge;
     QMetaObject::Connection m_rankBadgesConn;
     QHash<int, gridlock::core::RankCollectiveState> m_collectiveStates;
 };

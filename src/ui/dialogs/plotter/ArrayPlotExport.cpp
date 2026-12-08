@@ -475,21 +475,24 @@ bool ArrayPlotDialog::openInGnuplot(bool showMessageBox) {
         }
     }
     auto* proc = new QProcess(qApp);
+    const QPointer<QProcess> procGuard(proc);
     QPointer<ArrayPlotDialog> self(this);
     auto elapsed = std::make_shared<QElapsedTimer>(); elapsed->start();
-    connect(proc, &QProcess::errorOccurred, proc, [proc, self, allowModal, tmpDir](QProcess::ProcessError) {
-        const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
-        const QString msg = QStringLiteral("Gnuplot launch failed: %1").arg(err.isEmpty() ? proc->errorString() : err);
+    connect(proc, &QProcess::errorOccurred, proc, [procGuard, self, allowModal, tmpDir](QProcess::ProcessError) {
+        if (!procGuard) return;
+        const QString err = QString::fromUtf8(procGuard->readAllStandardError()).trimmed();
+        const QString msg = QStringLiteral("Gnuplot launch failed: %1").arg(err.isEmpty() ? procGuard->errorString() : err);
         if (self) { self->setHoverSummaryText(msg); if (allowModal) QMessageBox::warning(self, QObject::tr("Gnuplot Launch Failed"), msg); }
-        proc->deleteLater();
+        if (procGuard && procGuard->state() == QProcess::NotRunning) procGuard->deleteLater();
     });
-    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), proc, [proc, self, elapsed, allowModal, tmpDir](int code, QProcess::ExitStatus st) {
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), proc, [procGuard, self, elapsed, allowModal, tmpDir](int code, QProcess::ExitStatus st) {
+        if (!procGuard) return;
         if ((st != QProcess::NormalExit || code != 0) && elapsed->elapsed() <= 1500) {
-            const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+            const QString err = QString::fromUtf8(procGuard->readAllStandardError()).trimmed();
             const QString msg = QStringLiteral("Gnuplot exited (%1): %2").arg(code).arg(err.isEmpty() ? QStringLiteral("unknown error") : err);
             if (self) { self->setHoverSummaryText(msg); if (allowModal) QMessageBox::warning(self, QObject::tr("Gnuplot Error"), msg); }
         }
-        proc->deleteLater();
+        if (procGuard) procGuard->deleteLater();
     });
     proc->start(bin, {QStringLiteral("-persist"), scriptPath});
     setHoverSummaryText(QStringLiteral("Launched Gnuplot (%1)").arg(QFileInfo(bin).fileName()));

@@ -19,6 +19,7 @@
 #include "MainWindowInternal.hpp"
 
 #include <QDockWidget>
+#include <QEventLoop>
 #include <QMainWindow>
 #include <QHash>
 #include <QMenu>
@@ -645,6 +646,9 @@ private:
     bool m_syncingDockHeaders = false;
     bool m_isClosing = false;
     bool m_isShuttingDown = false;
+    QPointer<QEventLoop> m_activeCompileLoop;
+    QPointer<QProcess> m_tutorialCompileProcess;
+    static QString ensureWritableTutorialBinaryPath(const QString& sourcePath);
 
     // Toolbar, Execution Scope & Launch Options Controls
     QComboBox* createLaunchConfigSelector(QToolBar* toolbar);

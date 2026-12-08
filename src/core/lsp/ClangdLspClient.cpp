@@ -43,6 +43,11 @@ ClangdLspClient& ClangdLspClient::instance() {
 
 ClangdLspClient::ClangdLspClient(QObject* parent) : QObject(parent) {
     m_monotonicClock.start();
+    if (QCoreApplication::instance()) {
+        QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
+            stopServerProcess();
+        });
+    }
     m_restartTimer = new QTimer(this);
     m_restartTimer->setSingleShot(true);
     QObject::connect(m_restartTimer, &QTimer::timeout, this, [this]() {
@@ -308,11 +313,6 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
                 resetSessionState(false);
             }
         });
-        if (QCoreApplication::instance()) {
-            QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
-                stopServerProcess();
-            });
-        }
     }
 
     // Spawn the clangd subprocess asynchronously when starting fresh or recovering from a crash/workspace switch.

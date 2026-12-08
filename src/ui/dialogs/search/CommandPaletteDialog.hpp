@@ -24,6 +24,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QShowEvent>
 #include <QSplitter>
 #include <QString>
@@ -207,7 +208,7 @@ private:
     QPlainTextEdit* m_previewEdit = nullptr;
 
     gridlock::core::utils::SearchEverywhereEngine m_engine;
-    MainWindow* m_boundMainWindow = nullptr;
+    QPointer<MainWindow> m_boundMainWindow;
     QString m_activeWorkspaceRoot;
     QString m_indexedFilesRoot;
     QStringList m_indexedRelFiles;

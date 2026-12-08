@@ -53,11 +53,13 @@ namespace {
 volatile sig_atomic_t g_signalPipeWriteFd = -1;
 
 void handlePosixTerminationSignal(int sig) noexcept {
+  const int savedErrno = errno;
   const int writeFd = static_cast<int>(g_signalPipeWriteFd);
   if (writeFd >= 0) {
     const char byte = static_cast<char>(sig);
     [[maybe_unused]] const ssize_t n = ::write(writeFd, &byte, 1);
   }
+  errno = savedErrno;
 }
 
 bool hasElfMagicHeader(const QString& path) {
@@ -272,6 +274,22 @@ int main(int argc, char* argv[]) {
                      });
   }
 
+  const auto cleanupSignalPipe = [&signalPipeReadFd, &sigNotifier]() {
+    struct sigaction saDfl {};
+    saDfl.sa_handler = SIG_DFL;
+    sigemptyset(&saDfl.sa_mask);
+    ::sigaction(SIGTERM, &saDfl, nullptr);
+    ::sigaction(SIGINT, &saDfl, nullptr);
+    if (sigNotifier != nullptr) sigNotifier->setEnabled(false);
+    const int writeFd = static_cast<int>(g_signalPipeWriteFd);
+    g_signalPipeWriteFd = -1;
+    const int readFd = signalPipeReadFd;
+    signalPipeReadFd = -1;
+    if (readFd >= 0) ::close(readFd);
+    if (writeFd >= 0) ::close(writeFd);
+  };
+  auto signalPipeGuard = qScopeGuard([&cleanupSignalPipe]() { cleanupSignalPipe(); });
+
   // Ensure initial geometry has suitable workstation dimensions before showing.
   if (window.width() < 1440 || window.height() < 900) {
     window.resize(1440, 900);
@@ -465,23 +483,6 @@ int main(int argc, char* argv[]) {
   }
 
   // Guarantee clean background worker, pipe, and clangd teardown while QApplication is still alive.
-  const auto cleanupSignalPipe = [&signalPipeReadFd, sigNotifier]() {
-    struct sigaction saDfl {};
-    saDfl.sa_handler = SIG_DFL;
-    sigemptyset(&saDfl.sa_mask);
-    ::sigaction(SIGTERM, &saDfl, nullptr);
-    ::sigaction(SIGINT, &saDfl, nullptr);
-    if (sigNotifier != nullptr) {
-      sigNotifier->setEnabled(false);
-    }
-    const int writeFd = static_cast<int>(g_signalPipeWriteFd);
-    g_signalPipeWriteFd = -1;
-    const int readFd = signalPipeReadFd;
-    signalPipeReadFd = -1;
-    if (readFd >= 0) ::close(readFd);
-    if (writeFd >= 0) ::close(writeFd);
-  };
-
   const QString cliExportMiTracePath = parser.exportMiTracePath().trimmed();
   QObject::connect(&app, &QCoreApplication::aboutToQuit,
                    [&window, cliExportMiTracePath, cleanupSignalPipe]() {
@@ -494,6 +495,5 @@ int main(int argc, char* argv[]) {
                    });
 
   const int rc = app.exec();
-  cleanupSignalPipe();
   return rc;
 }

@@ -9,6 +9,8 @@
  */
 
 #include "MainWindow.hpp"
+#include "../docks/ExecutionControlDock.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -489,12 +491,18 @@ void MainWindow::shutdownActiveSessionSync() {
         QObject::disconnect(m_deadlockAnalyzer, nullptr, this, nullptr);
         if (m_mpiDiagnosticsWidget) QObject::disconnect(m_deadlockAnalyzer, nullptr, m_mpiDiagnosticsWidget, nullptr);
     }
+    if (m_collectiveAnalyzer) {
+        QObject::disconnect(m_collectiveAnalyzer, nullptr, this, nullptr);
+        if (m_pluginManager && m_pluginManager->hostBridge()) m_pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
+    }
     if (m_coordinator) {
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_variablesDockWidget), static_cast<QObject*>(m_callStackDockWidget),
                                static_cast<QObject*>(m_disassemblyView), static_cast<QObject*>(m_memView), static_cast<QObject*>(m_registerView),
                                static_cast<QObject*>(m_differentialGrid), static_cast<QObject*>(m_arrayPlotDialog), static_cast<QObject*>(m_pointerGraphDialog),
                                static_cast<QObject*>(m_gdbConsoleWidget), static_cast<QObject*>(m_expressionEvaluatorWidget),
-                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog), static_cast<QObject*>(m_deadlockAnalyzer)}) {
+                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog),
+                               static_cast<QObject*>(m_executionControlDock), static_cast<QObject*>(m_deadlockAnalyzer),
+                               static_cast<QObject*>(m_collectiveAnalyzer)}) {
             if (child) { QObject::disconnect(m_coordinator, nullptr, child, nullptr); QObject::disconnect(child, nullptr, m_coordinator, nullptr); }
         }
         if (m_variablesDockWidget) m_variablesDockWidget->setCoordinator(nullptr);
@@ -502,6 +510,7 @@ void MainWindow::shutdownActiveSessionSync() {
         if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(nullptr);
         if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(nullptr);
         if (m_checkpointDialog) m_checkpointDialog->setCoordinator(nullptr);
+        if (m_executionControlDock) m_executionControlDock->setCoordinator(nullptr);
     }
     if (m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0)) stopTargetWorkflow();
     else if (m_coordinator) m_coordinator->terminateSession();

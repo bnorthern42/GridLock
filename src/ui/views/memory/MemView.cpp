@@ -160,7 +160,8 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     QFont font("JetBrains Mono"); font.setStyleHint(QFont::Monospace); font.setPointSize(10); m_dumpEdit->setFont(font);
     m_dumpEdit->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_dumpEdit, &QTextEdit::customContextMenuRequested, this, [this](const QPoint& pos) {
-        QMenu* menu = m_dumpEdit->createStandardContextMenu();
+        QPointer<QMenu> menu(m_dumpEdit->createStandardContextMenu());
+        const QPointer<MemView> self(this);
         menu->addSeparator();
         const int byteOff = byteOffsetAtPosition(pos);
         const uint64_t cursorAddr = m_currentBaseAddress + static_cast<uint64_t>((std::max)(0, byteOff));
@@ -170,9 +171,11 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
         const QString wordHex = wordHexAtByteOffset(byteOff, &bits);
         QAction* wordAct = (bits > 0) ? menu->addAction(tr("Open %1-bit Word at Cursor in Programmer's Calculator (%2)").arg(bits).arg(wordHex)) : nullptr;
         QAction* chosen = menu->exec(m_dumpEdit->viewport()->mapToGlobal(pos));
-        if (chosen == addrAct) emit sendToCalculatorRequested(addrHex);
-        else if (wordAct && chosen == wordAct) emit sendToCalculatorRequested(wordHex);
-        delete menu;
+        if (self) {
+            if (chosen == addrAct) emit self->sendToCalculatorRequested(addrHex);
+            else if (wordAct && chosen == wordAct) emit self->sendToCalculatorRequested(wordHex);
+        }
+        if (menu) menu->deleteLater();
     });
 
     QPalette p = m_dumpEdit->palette();

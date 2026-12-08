@@ -521,10 +521,16 @@ void PointerGraphDialog::expandNodeField(const QString& nodeExpr, const QString&
 void PointerGraphDialog::expandAllPointersOneHop() {
   const bool prevBulk = m_inBulkAutoExpand;
   m_inBulkAutoExpand = true;
-  const auto snapshot = m_nodes;
-  for (auto* node : snapshot) {
-    for (const auto& f : node->fields()) {
-      if (isExpandableOrPointerField(f)) expandNodeField(node->expression(), f.name);
+  QVector<QPointer<PointerGraphNodeItem>> snapshot;
+  snapshot.reserve(m_nodes.size());
+  for (auto* node : m_nodes) snapshot.append(node);
+  for (const auto& nodeGuard : snapshot) {
+    if (!nodeGuard) continue;
+    const QString expr = nodeGuard->expression();
+    const auto fieldsCopy = nodeGuard->fields();
+    for (const auto& f : fieldsCopy) {
+      if (!nodeGuard) break;
+      if (isExpandableOrPointerField(f)) expandNodeField(expr, f.name);
     }
   }
   m_inBulkAutoExpand = prevBulk;

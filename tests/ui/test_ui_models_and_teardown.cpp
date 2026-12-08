@@ -17,6 +17,9 @@
 #include <limits>
 #include <memory>
 
+#include "core/execution_control/EventPointRegistry.hpp"
+#include "core/execution_control/ActionPipeline.hpp"
+#include "core/execution_control/TimepointTracker.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
@@ -29,8 +32,13 @@
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/plotter/TensorSliceTableModel.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
+#include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
+#include "ui/docks/ExecutionControlDock.hpp"
+#include "ui/docks/PluginReportDockWidget.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/EditorBreadcrumbBar.hpp"
+#include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
 class TestUiModelsAndTeardown : public QObject {
   Q_OBJECT
@@ -139,19 +147,22 @@ class TestUiModelsAndTeardown : public QObject {
     dock.startBuildCommand(slowSpec, QStringLiteral("Slow Build"));
     QVERIFY(dock.isBuildRunning());
 
-    // Cancel build #1 and immediately start build #2; stale finished from #1 must not kill #2.
+    // Cancel build #1 (which notifies waiters via buildFinished(false, ...)) and immediately start build #2;
+    // stale finished from #1 must not kill #2.
     dock.cancelBuild();
     QVERIFY(!dock.isBuildRunning());
+    QCOMPARE(finishedSpy.count(), 1);
+    QVERIFY(!finishedSpy.at(0).at(0).toBool());
 
     gridlock::core::BuildCommandSpec fastSpec;
     fastSpec.shellCommand = QStringLiteral("sleep 0.15; echo REPLACEMENT_BUILD_OK");
     dock.startBuildCommand(fastSpec, QStringLiteral("Fast Build"));
     QVERIFY(dock.isBuildRunning());
 
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
-    QVERIFY2(finishedSpy.at(0).at(0).toBool(),
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 5000);
+    QVERIFY2(finishedSpy.at(1).at(0).toBool(),
              "Replacement build must succeed unaffected by cancelled previous QProcess");
-    QCOMPARE(finishedSpy.at(0).at(1).toInt(), 0);
+    QCOMPARE(finishedSpy.at(1).at(1).toInt(), 0);
     QVERIFY(!dock.isBuildRunning());
   }
 
@@ -352,6 +363,87 @@ class TestUiModelsAndTeardown : public QObject {
     QVERIFY(synthChildVal.isValid());
     QVERIFY(!model.flags(synthChildVal).testFlag(Qt::ItemIsEditable));
     QVERIFY(!model.setData(synthChildVal, QStringLiteral("8"), Qt::EditRole));
+  }
+
+  void testExecutionControlDockLocalRegistryDoesNotDangleTimepointTracker() {
+    auto& tracker = gridlock::core::execution::TimepointTracker::instance();
+    auto* prevReg = tracker.registry();
+    auto* prevHist = tracker.hitHistoryStore();
+    tracker.setRegistry(nullptr);
+    tracker.setHitHistoryStore(nullptr);
+    auto restore = qScopeGuard([&]() {
+      tracker.setRegistry(prevReg);
+      tracker.setHitHistoryStore(prevHist);
+    });
+
+    {
+      gridlock::core::execution::EventPointRegistry localReg;
+      gridlock::core::execution::HitHistoryStore localHist;
+      gridlock::ui::ExecutionControlDock dock(&localReg, &localHist);
+      QVERIFY(tracker.registry() != &localReg);
+      QVERIFY(tracker.hitHistoryStore() != &localHist);
+    }
+    QVERIFY(tracker.registry() == nullptr);
+    QVERIFY(tracker.hitHistoryStore() == nullptr);
+  }
+
+  void testPluginReportDockWidgetIsolatesSamePanelIdAcrossPlugins() {
+    gridlock::ui::PluginReportDockWidget dock;
+    gridlock::core::plugins::PluginReportPanel p1;
+    p1.pluginId = QStringLiteral("org.alpha");
+    p1.panelId = QStringLiteral("summary");
+    p1.title = QStringLiteral("Alpha Summary");
+    p1.format = GRIDLOCK_REPORT_MARKDOWN;
+    p1.content = QStringLiteral("# Alpha");
+
+    gridlock::core::plugins::PluginReportPanel p2 = p1;
+    p2.pluginId = QStringLiteral("org.beta");
+    p2.title = QStringLiteral("Beta Summary");
+    p2.content = QStringLiteral("# Beta");
+
+    dock.upsertPanel(p1);
+    dock.upsertPanel(p2);
+    QCOMPARE(dock.panelCount(), 2);
+    QVERIFY(dock.panelWidget(QStringLiteral("org.alpha"), QStringLiteral("summary")) != nullptr);
+    QVERIFY(dock.panelWidget(QStringLiteral("org.beta"), QStringLiteral("summary")) != nullptr);
+    QVERIFY(dock.panelWidget(QStringLiteral("org.alpha"), QStringLiteral("summary")) !=
+            dock.panelWidget(QStringLiteral("org.beta"), QStringLiteral("summary")));
+
+    dock.removePanel(QStringLiteral("org.alpha"), QStringLiteral("summary"));
+    QCOMPARE(dock.panelCount(), 1);
+    QVERIFY(dock.panelWidget(QStringLiteral("org.alpha"), QStringLiteral("summary")) == nullptr);
+    QVERIFY(dock.panelWidget(QStringLiteral("org.beta"), QStringLiteral("summary")) != nullptr);
+  }
+
+  void testCommandPaletteDialogSurvivesMainWindowDestruction() {
+    gridlock::ui::CommandPaletteDialog dlg;
+    {
+      auto mw = std::make_unique<gridlock::ui::MainWindow>();
+      dlg.populateFromMainWindow(mw.get());
+      mw->close();
+    }
+    // Triggering theme items after MainWindow destruction must be safe (guarded by QPointer<MainWindow>).
+    dlg.setFilterText(QStringLiteral("Theme:"));
+    QCoreApplication::processEvents();
+    if (dlg.resultCount() > 0) {
+      dlg.setSelectedIndex(0);
+      dlg.triggerSelected();
+    }
+    QVERIFY(true);
+  }
+
+  void testProjectExplorerWidgetReloadStyleAndCleanTeardown() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    {
+      gridlock::ui::ProjectExplorerWidget explorer;
+      explorer.setRootPath(wsDir.path());
+      explorer.reloadStyle();
+      explorer.reloadStyle();
+      QCoreApplication::processEvents();
+    }
+    QCoreApplication::processEvents();
+    QVERIFY(true);
   }
 };
 

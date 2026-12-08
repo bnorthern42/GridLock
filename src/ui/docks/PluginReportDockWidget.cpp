@@ -99,24 +99,25 @@ PluginReportDockWidget::PluginReportDockWidget(QWidget* parent)
 void PluginReportDockWidget::upsertPanel(const gridlock::core::plugins::PluginReportPanel& panel) {
   if (!m_tabWidget || panel.panelId.isEmpty()) return;
 
-  auto existingIt = m_panelsById.find(panel.panelId);
+  const QString key = compositePanelKey(panel.pluginId, panel.panelId);
+  auto existingIt = m_panelsById.find(key);
   if (existingIt != m_panelsById.end() && existingIt->page != nullptr &&
       existingIt->format == panel.format) {
     existingIt->pluginId = panel.pluginId;
     if (panel.format == GRIDLOCK_REPORT_MARKDOWN) {
-      if (auto* browser = qobject_cast<QTextBrowser*>(existingIt->page)) {
+      if (auto* browser = qobject_cast<QTextBrowser*>(existingIt->page.data())) {
         browser->setMarkdown(panel.content);
       }
     } else if (panel.format == GRIDLOCK_REPORT_KEY_VALUE_TABLE) {
-      if (auto* tbl = qobject_cast<QTableWidget*>(existingIt->page)) {
+      if (auto* tbl = qobject_cast<QTableWidget*>(existingIt->page.data())) {
         populateKeyValueTable(tbl, panel.content);
       }
     } else if (panel.format == GRIDLOCK_REPORT_JSON_TREE) {
-      if (auto* tree = qobject_cast<QTreeWidget*>(existingIt->page)) {
+      if (auto* tree = qobject_cast<QTreeWidget*>(existingIt->page.data())) {
         populateJsonTree(tree, panel.content);
       }
     }
-    const int idx = m_tabWidget->indexOf(existingIt->page);
+    const int idx = m_tabWidget->indexOf(existingIt->page.data());
     if (idx >= 0) {
       m_tabWidget->setTabText(idx, panel.title);
       m_tabWidget->setCurrentIndex(idx);
@@ -143,7 +144,7 @@ void PluginReportDockWidget::upsertPanel(const gridlock::core::plugins::PluginRe
   const int tabIdx = m_tabWidget->addTab(page, panel.title);
   m_tabWidget->setTabToolTip(tabIdx, QStringLiteral("%1 (%2)").arg(panel.title, panel.pluginId));
   m_tabWidget->setCurrentIndex(tabIdx);
-  m_panelsById.insert(panel.panelId, PanelEntry{panel.pluginId, panel.panelId, panel.format, page});
+  m_panelsById.insert(key, PanelEntry{panel.pluginId, panel.panelId, panel.format, page});
 
   reloadStyle();
   show();
@@ -151,32 +152,48 @@ void PluginReportDockWidget::upsertPanel(const gridlock::core::plugins::PluginRe
 }
 
 void PluginReportDockWidget::removePanel(const QString& pluginId, const QString& panelId) {
-  auto it = m_panelsById.find(panelId);
-  if (it == m_panelsById.end()) return;
-  if (!pluginId.isEmpty() && it->pluginId != pluginId) return;
-
-  if (QWidget* page = it->page) {
-    const int idx = m_tabWidget ? m_tabWidget->indexOf(page) : -1;
-    if (idx >= 0) m_tabWidget->removeTab(idx);
-    page->deleteLater();
+  QStringList keysToRemove;
+  if (!pluginId.isEmpty()) {
+    const QString key = compositePanelKey(pluginId, panelId);
+    if (m_panelsById.contains(key)) keysToRemove.append(key);
+  } else {
+    for (auto it = m_panelsById.cbegin(); it != m_panelsById.cend(); ++it) {
+      if (it->panelId == panelId) keysToRemove.append(it.key());
+    }
   }
-  m_panelsById.erase(it);
+  for (const QString& key : keysToRemove) {
+    if (!m_panelsById.contains(key)) continue;
+    const PanelEntry entry = m_panelsById.take(key);
+    if (entry.page) {
+      const int idx = m_tabWidget ? m_tabWidget->indexOf(entry.page.data()) : -1;
+      if (idx >= 0) m_tabWidget->removeTab(idx);
+      if (entry.page) entry.page->deleteLater();
+    }
+  }
   if (panelCount() == 0) hide();
 }
 
 void PluginReportDockWidget::removePanelsForPlugin(const QString& pluginId) {
-  QStringList idsToRemove;
+  QList<std::pair<QString, QString>> toRemove;
   for (auto it = m_panelsById.cbegin(); it != m_panelsById.cend(); ++it) {
-    if (pluginId.isEmpty() || it->pluginId == pluginId) idsToRemove.append(it.key());
+    if (pluginId.isEmpty() || it->pluginId == pluginId) toRemove.append({it->pluginId, it->panelId});
   }
-  for (const QString& id : idsToRemove) {
-    removePanel(pluginId, id);
+  for (const auto& [pid, pnlId] : toRemove) {
+    removePanel(pid, pnlId);
   }
 }
 
+QWidget* PluginReportDockWidget::panelWidget(const QString& pluginId, const QString& panelId) const {
+  const auto it = m_panelsById.find(compositePanelKey(pluginId, panelId));
+  return (it != m_panelsById.end()) ? it->page.data() : nullptr;
+}
+
 QWidget* PluginReportDockWidget::panelWidget(const QString& panelId) const {
-  const auto it = m_panelsById.find(panelId);
-  return (it != m_panelsById.end()) ? it->page : nullptr;
+  if (QWidget* w = panelWidget(QString(), panelId)) return w;
+  for (auto it = m_panelsById.cbegin(); it != m_panelsById.cend(); ++it) {
+    if (it->panelId == panelId) return it->page.data();
+  }
+  return nullptr;
 }
 
 void PluginReportDockWidget::onTabCloseRequested(int index) {

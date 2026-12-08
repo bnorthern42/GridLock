@@ -45,6 +45,15 @@ BuildDiagnosticsDockWidget::~BuildDiagnosticsDockWidget() {
     delete m_process;
     m_process.clear();
   }
+  for (QProcess* childProc : findChildren<QProcess*>()) {
+    if (!childProc) continue;
+    childProc->disconnect();
+    if (childProc->state() != QProcess::NotRunning) {
+      childProc->kill();
+      childProc->waitForFinished(2000);
+    }
+    delete childProc;
+  }
 }
 
 void BuildDiagnosticsDockWidget::setupUi() {
@@ -392,11 +401,17 @@ void BuildDiagnosticsDockWidget::cancelBuild() {
   m_buildSettled = true;
   proc->disconnect(this);
   if (proc->state() != QProcess::NotRunning) {
+    connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), proc, &QObject::deleteLater);
+    connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError) {
+      if (proc->state() == QProcess::NotRunning) proc->deleteLater();
+    });
     proc->kill();
     if (m_statusLabel) m_statusLabel->setText(tr("Cancelled"));
+  } else {
+    proc->deleteLater();
   }
   updateRunningUiState(false);
-  proc->deleteLater();
+  emit buildFinished(false, -1, m_activeSpec);
 }
 
 void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {

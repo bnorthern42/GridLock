@@ -121,7 +121,7 @@ QString resolveTutorialTarget(const QString& target) {
 }
 
 /** @brief Ensures a writable execution path for tutorial targets in read-only AppImage environments. */
-QString ensureWritableTutorialBinaryPath(const QString& sourcePath) {
+QString MainWindow::ensureWritableTutorialBinaryPath(const QString& sourcePath) {
     if (sourcePath.isEmpty()) return QString();
     const QFileInfo srcInfo(sourcePath);
     const QString baseName = srcInfo.completeBaseName(), companionBin = srcInfo.dir().filePath(baseName);
@@ -403,15 +403,21 @@ bool MainWindow::ensureTargetBinaryCompiled() {
     QMetaObject::Connection quitConn =
         qApp ? connect(qApp, &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit) : QMetaObject::Connection{};
     const QPointer<MainWindow> self(this);
+    m_activeCompileLoop = &loop;
     ensureTargetBinaryCompiledAsync([state](bool ok) {
         state->result = ok;
         state->finished = true;
         if (state->loop && state->loop->isRunning()) state->loop->quit();
     });
     if (!state->finished) loop.exec();
+    if (self && self->m_activeCompileLoop == &loop) self->m_activeCompileLoop.clear();
     disconnect(destroyConn);
     if (quitConn) disconnect(quitConn);
-    if (!state->finished && self && self->m_buildDiagnosticsDock) {
+    if (!self || self->m_isShuttingDown || self->m_isClosing) {
+        if (self && !state->finished && self->m_buildDiagnosticsDock) self->m_buildDiagnosticsDock->cancelBuild();
+        return false;
+    }
+    if (!state->finished && self->m_buildDiagnosticsDock) {
         self->m_buildDiagnosticsDock->cancelBuild();
         return false;
     }
@@ -449,8 +455,10 @@ bool MainWindow::selectTargetByName(const QString& targetName) {
     m_targetSelector->setToolTip(tr("Active Target: %1\nPath: %2").arg(m_targetSelector->itemText(matchedIdx), resolvedPath));
     if (QFileInfo(resolvedPath).isDir()) { m_currentFile.clear(); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant()); if (m_debugSessionActive) stopTargetWorkflow(); return true; }
     if (m_disassemblyView) for (uint64_t oldBp : m_disassemblyView->bookmarkedAddresses()) m_disassemblyView->toggleBookmark(oldBp);
+    const QPointer<MainWindow> selfGuard(this);
     if (const QString sib = findSiblingSourceFile(resolvedPath); !sib.isEmpty()) {
         m_currentFile = sib; loadSourceFile(sib); ensureTargetBinaryCompiled();
+        if (!selfGuard || selfGuard->m_isShuttingDown || selfGuard->m_isClosing) return false;
     } else if (isRunnableElfExecutable(resolvedPath)) {
         m_useRealBinaryTarget = true;
         const QString absResolved = QFileInfo(resolvedPath).absoluteFilePath(), stamp = makeBinaryStamp(resolvedPath, m_currentFile);
@@ -461,7 +469,10 @@ bool MainWindow::selectTargetByName(const QString& targetName) {
         QFile probe(resolvedPath);
         if (!(probe.open(QIODevice::ReadOnly) && probe.read(4) == QByteArrayLiteral("\x7f""ELF")) && QFileInfo(resolvedPath).isFile()) loadSourceFile(resolvedPath);
         static const QStringList kCompilableExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cu"), QStringLiteral("f"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("s")};
-        if (kCompilableExts.contains(QFileInfo(resolvedPath).suffix().toLower())) ensureTargetBinaryCompiled();
+        if (kCompilableExts.contains(QFileInfo(resolvedPath).suffix().toLower())) {
+            ensureTargetBinaryCompiled();
+            if (!selfGuard || selfGuard->m_isShuttingDown || selfGuard->m_isClosing) return false;
+        }
     }
     if (SourceCodeView* sv = sourceCodeView())
         for (int bpLine : sv->breakpoints())

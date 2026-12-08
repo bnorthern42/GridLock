@@ -7,6 +7,7 @@
 
 #include <QByteArray>
 #include <QFile>
+#include <QScopeGuard>
 
 #include <memory>
 
@@ -29,6 +30,13 @@ namespace {
 struct PosixMapOwner {
   void* mapped = MAP_FAILED;
   size_t length = 0u;
+
+  PosixMapOwner() = default;
+  PosixMapOwner(void* ptr, size_t len) noexcept : mapped(ptr), length(len) {}
+  PosixMapOwner(const PosixMapOwner&) = delete;
+  PosixMapOwner& operator=(const PosixMapOwner&) = delete;
+  PosixMapOwner(PosixMapOwner&&) = delete;
+  PosixMapOwner& operator=(PosixMapOwner&&) = delete;
 
   ~PosixMapOwner() {
     if (mapped != MAP_FAILED && mapped != nullptr && length > 0u) {
@@ -71,12 +79,19 @@ std::optional<core::editor::PieceTable::MappedBuffer> MappedFileLoader::load(
       }
       ::close(fd);
       if (mapped != MAP_FAILED && mapped != nullptr) {
+        auto unmapGuard = qScopeGuard([&]() {
+          if (mapped != MAP_FAILED && mapped != nullptr && mapLen > 0u) {
+            ::munmap(mapped, mapLen);
+            mapped = MAP_FAILED;
+          }
+        });
         file.close();
-        auto owner = std::make_shared<PosixMapOwner>();
-        owner->mapped = mapped;
-        owner->length = mapLen;
+        auto owner = std::make_shared<PosixMapOwner>(mapped, mapLen);
+        void* const rawPtr = mapped;
+        mapped = MAP_FAILED;
+        unmapGuard.dismiss();
         return core::editor::PieceTable::MappedBuffer{
-            .data = static_cast<const char*>(mapped),
+            .data = static_cast<const char*>(rawPtr),
             .size = mapLen,
             .owner = std::move(owner),
             .is_memory_mapped = true,

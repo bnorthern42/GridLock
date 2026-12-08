@@ -775,23 +775,24 @@ bool PluginSettingsPage::applyChanges() {
 }
 
 void PluginSettingsPage::triggerRestartNow() {
-  if (MainWindow* mw = resolveMainWindow();
-      mw != nullptr && mw->editorTabManager() != nullptr && !mw->editorTabManager()->confirmCloseAllModifiedTabs()) {
-    return;
-  }
+  if (MainWindow* mw = resolveMainWindow(); mw && mw->editorTabManager() && !mw->editorTabManager()->confirmCloseAllModifiedTabs()) return;
   if (auto* dlg = qobject_cast<QDialog*>(window())) (void)QMetaObject::invokeMethod(dlg, "apply");
   else (void)applyChanges();
-  if (MainWindow* mw = resolveMainWindow(); mw != nullptr && !mw->activeWorkspaceDirectory().isEmpty()) mw->saveSession(false);
+  if (MainWindow* mw = resolveMainWindow(); mw && !mw->activeWorkspaceDirectory().isEmpty()) mw->saveSession(false);
   gridlock::core::ConfigManager::instance().saveGlobalConfig();
   QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat).sync();
   emit restartRequested();
-  if (auto* dlg = qobject_cast<QDialog*>(window())) dlg->accept();
   if (qEnvironmentVariableIntValue("GRIDLOCK_DRY_RUN_SELF_RESTART") == 1) {
-    if (qApp != nullptr) qApp->setProperty("gridlock_restart_triggered", true);
+    if (auto* dlg = qobject_cast<QDialog*>(window())) dlg->accept();
+    if (qApp) qApp->setProperty("gridlock_restart_triggered", true);
     return;
   }
   const QString appPath = QCoreApplication::applicationFilePath();
-  if (!appPath.isEmpty()) QProcess::startDetached(appPath, QCoreApplication::arguments().mid(1));
+  if (appPath.isEmpty() || !QProcess::startDetached(appPath, QCoreApplication::arguments().mid(1))) {
+    QMessageBox::warning(this, tr("Restart Failed"), tr("Could not relaunch GridLock automatically. Please restart manually."));
+    return;
+  }
+  if (auto* dlg = qobject_cast<QDialog*>(window())) dlg->accept();
   QCoreApplication::quit();
 }
 

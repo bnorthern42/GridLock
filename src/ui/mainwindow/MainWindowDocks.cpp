@@ -415,12 +415,14 @@ bool MainWindow::handleDockHeaderEvent(QObject* watched, QEvent* event) {
   } else if (event->type() == QEvent::ContextMenu) {
     // Show context menu with Redock / Pop Out options and Redock All.
     auto* ce = static_cast<QContextMenuEvent*>(event);
-    QMenu menu(header);
+    const QPointer<QDockWidget> dockGuard(dock);
+    auto* menu = new QMenu(header);
+    menu->setAttribute(Qt::WA_DeleteOnClose, true);
     const bool floating = isDockFloating(dock);
-    menu.addAction(floating ? QStringLiteral("Redock to Workspace") : QStringLiteral("Pop Out / Float Panel"),
-                   this, [this, dock]() { toggleDockFloating(dock); });
-    menu.addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
-    menu.exec(ce->globalPos());
+    menu->addAction(floating ? QStringLiteral("Redock to Workspace") : QStringLiteral("Pop Out / Float Panel"),
+                    this, [this, dockGuard]() { if (dockGuard) toggleDockFloating(dockGuard); });
+    menu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
+    menu->popup(ce->globalPos());
     return true;
   }
   return false;

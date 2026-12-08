@@ -22,13 +22,11 @@
 #include <QTabWidget>
 #include <QWidget>
 
+#include "../core/plugins/PluginHostBridge.hpp"
+
 class QMenu;
 class QTimer;
 class QVBoxLayout;
-
-namespace gridlock::core::plugins {
-class PluginHostBridge;
-}  // namespace gridlock::core::plugins
 
 namespace gridlock::ui {
 
@@ -255,7 +253,7 @@ public:
 
     /** @brief Binds the v2.0 `PluginHostBridge` to open virtual buffers (`gridlock://...`), sync extmarks, and fire buffer autocmds. */
     void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
-    gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge; }
+    gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge.data(); }
 
     /** @brief Finds the primary or secondary `SourceCodeView` bound to `BufferExtensionStore` @p bufferId. */
     SourceCodeView* viewForBufferId(uint64_t bufferId) const;
@@ -402,7 +400,7 @@ private:
     UnsavedPromptHandler m_unsavedPromptHandler;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
-    gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
+    QPointer<gridlock::core::plugins::PluginHostBridge> m_pluginBridge;
     QVector<QMetaObject::Connection> m_pluginBridgeConns;
     QSplitter* m_splitter = nullptr;
     EditorBreadcrumbBar* m_breadcrumbBar = nullptr;

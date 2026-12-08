@@ -11,6 +11,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -205,7 +206,7 @@ class TimepointTracker : public QObject {
     QVector<TimepointHitEntry> hitLog;
   };
 
-  EventPointRegistry* m_registry = nullptr;
+  QPointer<EventPointRegistry> m_registry;
   HitHistoryStore* m_historyStore = nullptr;
   std::optional<PendingTimepointStart> m_pendingStart = std::nullopt;
   std::unordered_map<uint64_t, TimepointState> m_states;

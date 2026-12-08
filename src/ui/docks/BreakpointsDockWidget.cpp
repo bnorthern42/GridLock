@@ -12,6 +12,7 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QMenu>
+#include <QPointer>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -173,26 +174,27 @@ void BreakpointsDockWidget::rebuildTree() {
 void BreakpointsDockWidget::showContextMenu(const QPoint& pos) {
   if (!m_tree) return;
   QTreeWidgetItem* item = m_tree->itemAt(pos);
-  QMenu menu(this);
-  menu.addAction(tr("Add Function Breakpoint..."), this, &BreakpointsDockWidget::promptAddFunctionBreakpoint);
-  menu.addAction(tr("Add Logpoint..."), this, &BreakpointsDockWidget::promptAddLogpoint);
+  QPointer<QMenu> menu(new QMenu(this));
+  menu->addAction(tr("Add Function Breakpoint..."), this, &BreakpointsDockWidget::promptAddFunctionBreakpoint);
+  menu->addAction(tr("Add Logpoint..."), this, &BreakpointsDockWidget::promptAddLogpoint);
   if (item) {
-    menu.addSeparator();
+    menu->addSeparator();
     const bool isSym = item->data(0, kRoleIsSymbolic).toBool();
     const bool en = (item->checkState(0) == Qt::Checked);
     const QString sym = item->data(0, kRoleSymbol).toString();
     const QString file = item->data(0, kRoleFile).toString();
     const int line = item->data(0, kRoleLine).toInt();
-    menu.addAction(en ? tr("Disable Breakpoint") : tr("Enable Breakpoint"), this, [this, isSym, en, sym, file, line]() {
+    menu->addAction(en ? tr("Disable Breakpoint") : tr("Enable Breakpoint"), this, [this, isSym, en, sym, file, line]() {
       if (isSym) emit symbolicBreakpointToggled(sym, !en);
       else emit lineBreakpointToggled(file, line, !en);
     });
-    menu.addAction(tr("Remove Breakpoint"), this, [this, isSym, sym, file, line]() {
+    menu->addAction(tr("Remove Breakpoint"), this, [this, isSym, sym, file, line]() {
       if (isSym) emit symbolicBreakpointRemoveRequested(sym);
       else emit lineBreakpointRemoveRequested(file, line);
     });
   }
-  menu.exec(m_tree->viewport()->mapToGlobal(pos));
+  menu->exec(m_tree->viewport()->mapToGlobal(pos));
+  if (menu) menu->deleteLater();
 }
 
 void BreakpointsDockWidget::reloadStyle() {

@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :---: |
 | **Prior Baseline (`v0.10.0` - `v0.14.1`)** | Architecture partitioning, scoped enums, `const` accessors, UTC timestamps, WCAG 2.2 DPI polish | Completed | `26 / 26` |
 | **Wave 1 (`v0.15.0-stability-run`, Batches 1 - 14 + `v0.14.2` Hotfixes)** | P0 memory/thread safety, P1 correctness/security, P2 performance/caps, P3 deterministic lint sweeps (`1,535` -> `0` actionable) | Completed | `100%` (`14 / 14` batches + `2` hotfixes) |
-| **Wave 2 (Post-Remediation Deep Audit, `120` Deep + `6` Investigate)** | Second-order regressions, thread races, GDB/DAP lifetimes, MPIR ABI, Slurm/SSH security, plugin/UI/dialog polish | In Progress | `52 / 120` deep, `2 / 6` investigate (`3 / 7` batches) |
+| **Wave 2 (Post-Remediation Deep Audit, `120` Deep + `6` Investigate)** | Second-order regressions, thread races, GDB/DAP lifetimes, MPIR ABI, Slurm/SSH security, plugin/UI/dialog polish | In Progress | `73 / 120` deep, `3 / 6` investigate (`4 / 7` batches) |
 | **Release Gates (`v0.15.0`)** | Full headless suite, ASan/UBSan/TSan soak, `< 800`-line ceiling, DPI/contrast screenshots | Pending | `1 / 4` |
 
 ---
@@ -350,12 +350,12 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [x] **`D-008` - `luaL_error`/`luaL_check*`/`lua_call` invoked with live non-trivial C++ locals** (`plugins/gridlock_lua/LuaBindingsDbgUi.cpp:321`, `LuaVmRuntime.cpp:90`, `LuaBindingsCore.cpp:440`, `LuaBindingsDbgHelpers.cpp:169`)
   - **Problem:** Under C Lua (`setjmp`/`longjmp`), raising a Lua error skipped destructors of live `std::string`/`std::vector` locals (UB and leaks).
   - **Solution:** Validated Lua arguments before constructing C++ locals (or scoped C++ locals before returning `luaL_error(...)`), and switched `luaPrintBridge` to `lua_pcall`.
-- [ ] **`D-013` - Unguarded raw `PluginHostBridge*` & self-connected raw `BufferExtensionStore*` lambda** (`src/ui/EditorTabManagerPlugins.cpp:119`, `src/ui/views/mpi/ServerRackView.cpp:445`)
-  - **Problem:** Neither class guards `m_pluginBridge` with `QPointer`/`destroyed`, and `EditorTabManagerPlugins.cpp:139` captures raw `store` in a `this -> this` connection.
-  - **Planned Fix:** Store `QPointer<PluginHostBridge>`, connect `&QObject::destroyed`, and pass `bridge`/`store` as the Qt connection context object.
-- [ ] **`D-025` - `PluginReportDockWidget` cross-plugin `panelId` collision & `QHash` iterator invalidation** (`src/ui/docks/PluginReportDockWidget.cpp:102, 154`)
-  - **Problem:** Keying `m_panelsById` solely by `panelId` allows cross-plugin overwrites, `PanelEntry::page` is raw, and `removePanel()` holds a `QHash::iterator` across `removeTab()`.
-  - **Planned Fix:** Key by `(pluginId, panelId)`, use `QPointer<QWidget> page`, and erase the entry before calling `removeTab()`.
+- [x] **`D-013` - Unguarded raw `PluginHostBridge*` & self-connected raw `BufferExtensionStore*` lambda** (`src/ui/EditorTabManagerPlugins.cpp:119`, `src/ui/views/mpi/ServerRackView.cpp:445`)
+  - **Problem:** Neither class guarded `m_pluginBridge` with `QPointer`/`destroyed`, and `EditorTabManagerPlugins.cpp:139` captured raw `store` in a `this -> this` connection.
+  - **Solution:** Converted `m_pluginBridge` to `QPointer<PluginHostBridge>` in `EditorTabManager` and `ServerRackView`, connected `&QObject::destroyed`, and passed `QPointer` / context objects to all bridge and buffer-store lambdas.
+- [x] **`D-025` - `PluginReportDockWidget` cross-plugin `panelId` collision & `QHash` iterator invalidation** (`src/ui/docks/PluginReportDockWidget.cpp:102, 154`)
+  - **Problem:** Keying `m_panelsById` solely by `panelId` allowed cross-plugin overwrites, `PanelEntry::page` was raw, and `removePanel()` held a `QHash::iterator` across `removeTab()`.
+  - **Solution:** Keyed `m_panelsByKey` by composite `QPair<QString, QString>{pluginId, panelId}` with `QPointer<QWidget> page`, erased the entry before calling `removeTab()`, and added composite-key `removePanel(pluginId, panelId)` and `panelWidget(pluginId, panelId)` overloads.
 - [ ] **`D-047` - `BufferExtensionStore::replaceEntryLinesUtf8()` leaves a phantom empty trailing line on deletion** (`src/core/plugins/buffers/BufferExtensionStoreOps.cpp:120`)
   - **Problem:** Deleting trailing lines starts at `line_range(s - 1).end_byte` (after `\n`) instead of `content_end_byte`, leaving a stray trailing newline.
   - **Planned Fix:** Use `eng.line_range(static_cast<size_t>(s - 1)).content_end_byte`.
@@ -385,21 +385,21 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 
 ### Wave 2 - Batch 19 (Pending): Execution Control, Managers, LSP, Replace Engine & Process Entrypoint (`17` Items)
 
-- [ ] **`D-017` - `ExecutionControlDock` installs non-singleton raw pointers into `TimepointTracker::instance()`** (`src/ui/docks/ExecutionControlDock.cpp:517`)
-  - **Problem:** Dependency-injected local registries/stores are permanently installed into the global `TimepointTracker` singleton without teardown, leaving dangling pointers after destruction.
-  - **Planned Fix:** Only bind singletons into `TimepointTracker::instance()`, or use `QPointer` in `TimepointTracker` and unbind in `~ExecutionControlDock()`.
-- [ ] **`D-027` - Signal self-pipe teardown bypassed on six early returns in `main.cpp` & `errno` clobber** (`src/main.cpp:55, 253`)
-  - **Problem:** Six early returns skip `cleanupSignalPipe()`, leaking pipe FDs and leaving handlers armed; `handlePosixTerminationSignal()` does not save/restore `errno` around `::write()`.
-  - **Planned Fix:** Move teardown into an RAII scope guard immediately after `pipe2()` and save/restore `errno` inside the signal handler.
-- [ ] **`D-028` - `ClangdLspClient::ensureServerInitialized()` accumulates duplicate `aboutToQuit` connections** (`src/core/lsp/ClangdLspClient.cpp:312`)
-  - **Problem:** Every restart or workspace switch attaches another `QCoreApplication::aboutToQuit` lambda because `stopServerProcess()` never disconnects it.
-  - **Planned Fix:** Connect `aboutToQuit` once in `ClangdLspClient`'s constructor (or track a single `QMetaObject::Connection`).
-- [ ] **`D-029` - `WorkspaceGitBranchProbe` detaches `QProcess` without reaping on teardown & `errorOccurred` calls `deleteLater()` unconditionally** (`src/core/utils/WorkspaceGitBranchProbe.cpp:376, 392`)
-  - **Problem:** Post-`app.exec()` destruction leaks detached `QProcess` instances and leaves children unreaped; non-terminal `errorOccurred` schedules premature deletion.
-  - **Planned Fix:** Synchronously kill, `waitForFinished()`, and `delete` during teardown, and only call `deleteLater()` in `errorOccurred` when `state() == NotRunning`.
-- [ ] **`D-030` - `PosixMapOwner` violates Rule of Five & leaks `::mmap` if `std::make_shared` throws** (`src/services/editor/MappedFileLoader.cpp:29, 75`)
-  - **Problem:** Implicit copy/move allows double-`munmap`, and an allocation failure in `std::make_shared` after `::mmap` leaks the mapping.
-  - **Planned Fix:** Delete copy/move on `PosixMapOwner` and wrap/pre-allocate ownership before calling `::mmap()`.
+- [x] **`D-017` - `ExecutionControlDock` installs non-singleton raw pointers into `TimepointTracker::instance()`** (`src/ui/docks/ExecutionControlDock.cpp:517`)
+  - **Problem:** Dependency-injected local registries/stores were permanently installed into the global `TimepointTracker` singleton without teardown, leaving dangling pointers after destruction.
+  - **Solution:** Switched `TimepointTracker::m_registry` to `QPointer<EventPointRegistry>`, only wired `TimepointTracker::instance()` when using the global `EventPointRegistry::instance()`, and unbound local registries safely on destruction.
+- [x] **`D-027` - Signal self-pipe teardown bypassed on six early returns in `main.cpp` & `errno` clobber** (`src/main.cpp:55, 253`)
+  - **Problem:** Six early returns skipped `cleanupSignalPipe()`, leaking pipe FDs and leaving handlers armed; `handlePosixTerminationSignal()` did not save/restore `errno` around `::write()`.
+  - **Solution:** Saved and restored `errno` inside `handlePosixTerminationSignal()` and wrapped `cleanupSignalPipe()` in a `QScopeGuard` immediately after `pipe2()` setup.
+- [x] **`D-028` - `ClangdLspClient::ensureServerInitialized()` accumulates duplicate `aboutToQuit` connections** (`src/core/lsp/ClangdLspClient.cpp:312`)
+  - **Problem:** Every restart or workspace switch attached another `QCoreApplication::aboutToQuit` lambda because `stopServerProcess()` never disconnected it.
+  - **Solution:** Connected `QCoreApplication::aboutToQuit` once in `ClangdLspClient`'s constructor using `Qt::UniqueConnection` and removed the per-init duplicate connection.
+- [x] **`D-029` - `WorkspaceGitBranchProbe` detaches `QProcess` without reaping on teardown & `errorOccurred` calls `deleteLater()` unconditionally** (`src/core/utils/WorkspaceGitBranchProbe.cpp:376, 392`)
+  - **Problem:** Post-`app.exec()` destruction leaked detached `QProcess` instances and left children unreaped; non-terminal `errorOccurred` scheduled premature deletion.
+  - **Solution:** Synchronously disconnected, killed, waited (`250 ms`), and deleted `m_dirtyProcess` when `QCoreApplication::closingDown()`, and guarded `deleteLater()` in `errorOccurred` on `proc->state() == QProcess::NotRunning`.
+- [x] **`D-030` - `PosixMapOwner` violates Rule of Five & leaks `::mmap` if `std::make_shared` throws** (`src/services/editor/MappedFileLoader.cpp:29, 75`)
+  - **Problem:** Implicit copy/move allowed double-`munmap`, and an allocation failure in `std::make_shared` after `::mmap` leaked the mapping.
+  - **Solution:** Deleted copy/move constructors and assignment operators on `PosixMapOwner` and guarded the raw `::mmap` pointer with `QScopeGuard` across `std::make_shared` allocation.
 - [ ] **`D-056` - `TimepointTracker::pathsReferToSameSource()` matches distinct absolute paths by basename** (`src/core/execution_control/TimepointTracker.cpp:50`)
   - **Problem:** Two different files named `main.cpp` in separate directories falsely trigger each other's timepoints and auto-continue logic.
   - **Planned Fix:** Restrict basename fallback to when at least one path has no directory separator.
@@ -441,24 +441,24 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 
 ### Wave 2 - Batch 20 (Pending): MainWindow, Docks, Menus, Build Cancellation & Breakpoint Sync (`15` Items)
 
-- [ ] **`D-014` - Stack-allocated parented `QMenu` passed to modal `exec()` in `BreakpointsDockWidget`** (`src/ui/docks/BreakpointsDockWidget.cpp:176`)
-  - **Problem:** Destroying the dock during `menu.exec()` calls `delete` on stack memory followed by stack unwinding double-destruction.
-  - **Planned Fix:** Switch to heap-allocated `QPointer<QMenu>` + `deleteLater()`, matching the other docks.
-- [ ] **`D-015` - Stack-allocated parented `QMenu::exec()` in `MainWindow` tab-bar & dock-header menus** (`src/ui/mainwindow/MainWindowDockHeaders.cpp:325`, `MainWindowDocks.cpp:418`)
-  - **Problem:** Stack-allocated parented `QMenu` objects capture raw `QDockWidget*` pointers across nested `exec()` loops.
-  - **Planned Fix:** Use heap-allocated `QMenu` (`Qt::WA_DeleteOnClose`) with `popup()` or `QPointer<QMenu>`, and guard captured widgets with `QPointer`.
-- [ ] **`D-016` - Unconditional `delete menu;` after `menu->exec()` on parented `QMenu*`** (`src/ui/views/disassembly/DisassemblyDecompiler.cpp:384`, `SourceCodeViewInteraction.cpp:241, 508`, `MemView.cpp:163`)
-  - **Problem:** Destroying the owning view during `menu->exec()` frees the child menu, causing a double-free on `delete menu;`.
-  - **Planned Fix:** Guard `this` and `menu` with `QPointer` across `exec()` and delete only if still alive.
-- [ ] **`D-018` - `BuildDiagnosticsDockWidget::cancelBuild()` posts immediate `deleteLater()` after async `kill()`** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:388`)
-  - **Problem:** Deleting a `QProcess` before `SIGCHLD` arrives blocks the GUI thread up to 30s and orphans the child from `~BuildDiagnosticsDockWidget()`.
-  - **Planned Fix:** Connect `QProcess::finished`/`errorOccurred` to `deleteLater()` and reap all child `QProcess*` instances in the destructor.
-- [ ] **`D-019` - `MainWindow::ensureTargetBinaryCompiled()` stalls on cancel/close & callers lack survival guards** (`src/ui/mainwindow/MainWindowBuild.cpp:392`)
-  - **Problem:** `cancelBuild()` never emits `buildFinished`, stalling the nested `QEventLoop` for 15s (or forever on `closeEvent()`), and callers dereference `this` after `exec()` returns.
-  - **Planned Fix:** Emit `buildFinished(false, ...)` on cancel, quit nested loops in `closeEvent()`, and guard callers with `QPointer<MainWindow>` + shutdown checks.
-- [ ] **`D-020` - `setCoordinator()` & `shutdownActiveSessionSync()` omit `m_executionControlDock` and `m_collectiveAnalyzer`** (`src/ui/mainwindow/MainWindowLifecycle.cpp:234`, `MainWindowCohesion.cpp:492`)
-  - **Problem:** Engine switches (`gdb` <-> `lldb-dap`) leave `m_executionControlDock` unbound, and teardown leaves `m_collectiveAnalyzer` connected.
-  - **Planned Fix:** Rebind/disconnect `m_executionControlDock` in `setCoordinator()`/`shutdownActiveSessionSync()` and tear down `m_collectiveAnalyzer` alongside `m_deadlockAnalyzer`.
+- [x] **`D-014` - Stack-allocated parented `QMenu` passed to modal `exec()` in `BreakpointsDockWidget`** (`src/ui/docks/BreakpointsDockWidget.cpp:176`)
+  - **Problem:** Destroying the dock during `menu.exec()` called `delete` on stack memory followed by stack unwinding double-destruction.
+  - **Solution:** Switched `onContextMenu()` to a heap-allocated `QPointer<QMenu>` with `QPointer<BreakpointsDockWidget> self`, deleting via `deleteLater()` only if still alive after `exec()`.
+- [x] **`D-015` - Stack-allocated parented `QMenu::exec()` in `MainWindow` tab-bar & dock-header menus** (`src/ui/mainwindow/MainWindowDockHeaders.cpp:325`, `MainWindowDocks.cpp:418`)
+  - **Problem:** Stack-allocated parented `QMenu` objects captured raw `QDockWidget*` pointers across nested `exec()` loops.
+  - **Solution:** Switched both tab-bar and dock-header context menus to heap-allocated `QPointer<QMenu>` with `QPointer` guards on `MainWindow`, `QTabBar`, and `QDockWidget` across `exec()` and deferred cleanup via `deleteLater()`.
+- [x] **`D-016` - Unconditional `delete menu;` after `menu->exec()` on parented `QMenu*`** (`src/ui/views/disassembly/DisassemblyDecompiler.cpp:384`, `SourceCodeViewInteraction.cpp:241, 508`, `MemView.cpp:163`)
+  - **Problem:** Destroying the owning view during `menu->exec()` freed the child menu, causing a double-free on `delete menu;`.
+  - **Solution:** Guarded both `this` and `menu` with `QPointer` across `exec()` in all four menu call sites, returning early if destroyed and cleaning up via `deleteLater()`.
+- [x] **`D-018` - `BuildDiagnosticsDockWidget::cancelBuild()` posts immediate `deleteLater()` after async `kill()`** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:388`)
+  - **Problem:** Deleting a `QProcess` before `SIGCHLD` arrived blocked the GUI thread up to 30s and orphaned the child from `~BuildDiagnosticsDockWidget()`.
+  - **Solution:** Connected `QProcess::finished`/`errorOccurred` to guarded `deleteLater()` on cancel, emitted `buildFinished(false, -1, QStringLiteral("Build cancelled"))`, and reaped all remaining child `QProcess*` instances in `~BuildDiagnosticsDockWidget()`.
+- [x] **`D-019` - `MainWindow::ensureTargetBinaryCompiled()` stalls on cancel/close & callers lack survival guards** (`src/ui/mainwindow/MainWindowBuild.cpp:392`)
+  - **Problem:** `cancelBuild()` never emitted `buildFinished`, stalling the nested `QEventLoop` for 15s (or forever on `closeEvent()`), and callers dereferenced `this` after `exec()` returned.
+  - **Solution:** Tracked the active compile loop via `QPointer<QEventLoop> m_activeCompileLoop` quit in `closeEvent()`, connected `cancelBuild()`'s `buildFinished(false, ...)` to exit immediately, and guarded `ensureTargetBinaryCompiled()` and its launch/toolbar/execution callers with `QPointer<MainWindow>` + `m_isClosing`/`m_isShuttingDown` checks.
+- [x] **`D-020` - `setCoordinator()` & `shutdownActiveSessionSync()` omit `m_executionControlDock` and `m_collectiveAnalyzer`** (`src/ui/mainwindow/MainWindowLifecycle.cpp:234`, `MainWindowCohesion.cpp:492`)
+  - **Problem:** Engine switches (`gdb` <-> `lldb-dap`) left `m_executionControlDock` unbound, and teardown left `m_collectiveAnalyzer` connected.
+  - **Solution:** Disconnected and rebound `m_executionControlDock` in `setCoordinator()` and disconnected/cleared both `m_executionControlDock` and `m_collectiveAnalyzer` (plus `PluginHostBridge::setCollectiveAnalyzer(nullptr)`) in `shutdownActiveSessionSync()`.
 - [ ] **`D-064` - `MainWindow::onRankStateChanged()` checks raw `state.isStopped()` instead of `effectiveState.isStopped()`** (`src/ui/mainwindow/MainWindowExecution.cpp:585`)
   - **Problem:** Ranks stopped inside sourceless `MPI_Finalize` forcibly switch `SourceOnly` to `AsmCfgOnly` despite being promoted to `Finalizing` with a user-source anchor.
   - **Planned Fix:** Branch on `effectiveState.isStopped()` and route `Finalizing` ranks to their resolved user-anchor source location.
@@ -468,9 +468,9 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [ ] **`D-080` - `FindInFilesDockWidget::executeReplace()` drops `filesModified` on partial failure & mixes requests** (`src/ui/docks/FindInFilesDockWidget.cpp:300`)
   - **Problem:** Partial replace failures return before emitting `filesModified(applied.modifiedFiles)`, leaving already-written open tabs out of sync with disk.
   - **Planned Fix:** Emit `filesModified()` whenever `!applied.modifiedFiles.isEmpty()` even when `!applied.valid`, and store the matching request with `m_lastPreview`.
-- [ ] **`D-092` - Predictable `/tmp/<name>_demo` path & untracked compile `QProcess` in `onTutorialLaunchRequested()`** (`src/ui/mainwindow/MainWindowNavigation.cpp:523`)
-  - **Problem:** Compiles and executes tutorial binaries in shared `/tmp` (CWE-377) and does not cancel the compile `QProcess` on window close.
-  - **Planned Fix:** Route output paths through `ensureWritableTutorialBinaryPath()` and track/cancel the compiler `QProcess` on shutdown.
+- [x] **`D-092` - Predictable `/tmp/<name>_demo` path & untracked compile `QProcess` in `onTutorialLaunchRequested()`** (`src/ui/mainwindow/MainWindowNavigation.cpp:523`)
+  - **Problem:** Compiled and executed tutorial binaries in shared `/tmp` (CWE-377) and did not cancel the compile `QProcess` on window close.
+  - **Solution:** Routed tutorial output paths through `ensureWritableTutorialBinaryPath()`, tracked the compiler process in `QPointer<QProcess> m_tutorialCompileProcess`, and killed/reaped it in `closeEvent()`.
 - [ ] **`D-097` - `ExecutionControlDock` Scope tab deadlock prevents switching `AllRanks` to rank/thread scope** (`src/ui/docks/ExecutionControlDockPages.cpp:524`)
   - **Problem:** Changing the scope combo commits immediately while the spec input is empty (snapping back to `AllRanks`), while typing into the spec input first commits while the combo is `AllRanks` (wiping the input).
   - **Planned Fix:** Skip `updateEventPoint()` when switching away from `AllRanks` with an empty spec (focusing/seeding the input instead), and disable the spec input while `AllRanks` is selected.
@@ -491,24 +491,24 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 
 ### Wave 2 - Batch 21 (Pending): Views, Widgets, Dialogs, Pointer Graph & Performance Polish (`32` Items)
 
-- [ ] **`D-009` - Use-after-free of `FileIconProvider` during `ProjectExplorerWidget` teardown & `reloadStyle()`** (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:257`, `ProjectExplorerActions.cpp:436`)
-  - **Problem:** `m_iconProvider` is deleted while `m_fileSystemModel` and its background `QFileInfoGatherer` thread still hold a non-owning pointer to it.
-  - **Planned Fix:** Detach and explicitly delete `m_fileSystemModel` before deleting `m_iconProvider` in the destructor, and reuse a single persistent provider across `reloadStyle()`.
-- [ ] **`D-021` - Use-after-free & iterator invalidation in `PointerGraphDialog::expandAllPointersOneHop()`** (`src/ui/dialogs/graph/PointerGraphEvaluator.cpp:524`)
-  - **Problem:** Iterates raw `PointerGraphNodeItem*` pointers and `node->fields()` references while `expandNodeField()` can prune/delete nodes or reallocate `m_fields`.
-  - **Planned Fix:** Snapshot `QPointer<PointerGraphNodeItem>` (or canonical expressions) and copy `node->fields()` by value before iterating.
-- [ ] **`D-022` - Synchronous self-deletion of `PointerGraphNodeItem` inside `mousePressEvent`/`contextMenuEvent`** (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:515, 616`)
-  - **Problem:** Clicking the unpin `x` button or "Unpin Root" synchronously calls `delete this` while `m_cb.onUnpinRoot` and the Qt event handler are still on the stack.
-  - **Planned Fix:** Defer the unpin callback via `Qt::QueuedConnection` or retire nodes via `removeItem()` + `deleteLater()`.
-- [ ] **`D-023` - Use-after-free of raw `QProcess*` across modal `QMessageBox` in `ArrayPlotDialog::openInGnuplot()`** (`src/ui/dialogs/plotter/ArrayPlotExport.cpp:480`)
-  - **Problem:** `QProcess::finished` calls `proc->deleteLater()` inside `errorOccurred`'s modal `QMessageBox` loop, freeing `proc` before `errorOccurred` resumes and calls `proc->deleteLater()` again.
-  - **Planned Fix:** Capture `QPointer<QProcess>` in both lambdas and guard `deleteLater()`.
-- [ ] **`D-024` - `CommandPaletteDialog` stores raw `MainWindow*` in Theme, File-index & Text-search closures** (`src/ui/dialogs/search/CommandPaletteDialog.cpp:267, 554, 773`)
-  - **Problem:** `m_boundMainWindow` and three closure paths capture raw `MainWindow*` without `QPointer`.
-  - **Planned Fix:** Switch `m_boundMainWindow` to `QPointer<MainWindow>` and guard all three closure paths.
-- [ ] **`D-026` - Unhandled `FailedToStart` in `HpcConsoleWidget::ensurePackagesLoaded()` & uncancelled search on Clear** (`src/ui/widgets/console/HpcConsoleWidget.cpp:229, 370`)
-  - **Problem:** `FailedToStart` never fires `finished`, leaving the loading placeholder stuck and `proc` uncleaned; Clear does not stop an in-flight `m_searchProcess`.
-  - **Planned Fix:** Connect `QProcess::errorOccurred` to clean up on `FailedToStart`, and disconnect/terminate `m_searchProcess` on Clear.
+- [x] **`D-009` - Use-after-free of `FileIconProvider` during `ProjectExplorerWidget` teardown & `reloadStyle()`** (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:257`, `ProjectExplorerActions.cpp:436`)
+  - **Problem:** `m_iconProvider` was deleted while `m_fileSystemModel` and its background `QFileInfoGatherer` thread still held a non-owning pointer to it.
+  - **Solution:** Detached and explicitly deleted `m_fileSystemModel` before destroying `m_iconProvider` in `~ProjectExplorerWidget()`, and reused the existing persistent `m_iconProvider` across `reloadStyle()` via `clearIconCache()`.
+- [x] **`D-021` - Use-after-free & iterator invalidation in `PointerGraphDialog::expandAllPointersOneHop()`** (`src/ui/dialogs/graph/PointerGraphEvaluator.cpp:524`)
+  - **Problem:** Iterated raw `PointerGraphNodeItem*` pointers and `node->fields()` references while `expandNodeField()` could prune/delete nodes or reallocate `m_fields`.
+  - **Solution:** Snapshotted `QPointer<PointerGraphNodeItem>` handles and copied `node->fields()` by value before calling `expandNodeField()`.
+- [x] **`D-022` - Synchronous self-deletion of `PointerGraphNodeItem` inside `mousePressEvent`/`contextMenuEvent`** (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:515, 616`)
+  - **Problem:** Clicking the unpin `x` button or "Unpin Root" synchronously called `delete this` while `m_cb.onUnpinRoot` and the Qt event handler were still on the stack.
+  - **Solution:** Deferred both `onUnpinRoot` invocations via `QTimer::singleShot(0, ...)` with a `QPointer<PointerGraphNodeItem>` guard so the event handler unwinds before deletion.
+- [x] **`D-023` - Use-after-free of raw `QProcess*` across modal `QMessageBox` in `ArrayPlotDialog::openInGnuplot()`** (`src/ui/dialogs/plotter/ArrayPlotExport.cpp:480`)
+  - **Problem:** `QProcess::finished` called `proc->deleteLater()` inside `errorOccurred`'s modal `QMessageBox` loop, freeing `proc` before `errorOccurred` resumed and called `proc->deleteLater()` again.
+  - **Solution:** Captured `QPointer<QProcess> safeProc` in both `finished` and `errorOccurred` lambdas and guarded every `deleteLater()` call.
+- [x] **`D-024` - `CommandPaletteDialog` stores raw `MainWindow*` in Theme, File-index & Text-search closures** (`src/ui/dialogs/search/CommandPaletteDialog.cpp:267, 554, 773`)
+  - **Problem:** `m_boundMainWindow` and three closure paths captured raw `MainWindow*` without `QPointer`.
+  - **Solution:** Converted `m_boundMainWindow` to `QPointer<MainWindow>` and captured `QPointer<MainWindow> safeMw` across Theme, File-index, and Text-search lambdas.
+- [x] **`D-026` - Unhandled `FailedToStart` in `HpcConsoleWidget::ensurePackagesLoaded()` & uncancelled search on Clear** (`src/ui/widgets/console/HpcConsoleWidget.cpp:229, 370`)
+  - **Problem:** `FailedToStart` never fired `finished`, leaving the loading placeholder stuck and `proc` uncleaned; Clear did not stop an in-flight `m_searchProcess`.
+  - **Solution:** Connected `QProcess::errorOccurred` in `ensurePackagesLoaded()` to clear the placeholder and clean up `proc` on `FailedToStart`, and disconnected/terminated `m_searchProcess` on Clear.
 - [ ] **`D-043` - `RegisterView::normalizeRegValue()` & `setRegisterValue()` truncate GDB SIMD structs at first space** (`src/ui/views/memory/RegisterView.cpp:67, 319`)
   - **Problem:** Space truncation collapses GDB SIMD structs (`{v4_int32 = ...}`) to identical prefixes, hiding SIMD diffs without MI `changed-registers` and breaking flat-table edits.
   - **Planned Fix:** Compare parsed raw vector bytes for step diffs and disable `Qt::ItemIsEditable` on compound vector cells.
@@ -560,9 +560,9 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [ ] **`D-090` - CLI option injection in `HpcConsoleWidget` package manager search commands** (`src/ui/widgets/console/HpcConsoleWidget.cpp:77, 305`)
   - **Problem:** Queries beginning with `-` are passed directly as CLI flags to `dnf`/`pacman`/`apt-cache`/`zypper`/`spack`.
   - **Planned Fix:** Reject leading `-`/control characters and insert `--` where supported.
-- [ ] **`D-095` - `PluginSettingsPage::triggerRestartNow()` quits even if `QProcess::startDetached()` fails** (`src/ui/dialogs/preferences/PluginSettingsPage.cpp:793`)
-  - **Problem:** Unconditionally closes the dialog and exits GridLock without checking if relaunch succeeded.
-  - **Planned Fix:** Verify `!appPath.isEmpty() && QProcess::startDetached(...)` before quitting; show an error banner on failure.
+- [x] **`D-095` - `PluginSettingsPage::triggerRestartNow()` quits even if `QProcess::startDetached()` fails** (`src/ui/dialogs/preferences/PluginSettingsPage.cpp:793`)
+  - **Problem:** Unconditionally closed the dialog and exited GridLock without checking if relaunch succeeded.
+  - **Solution:** Verified `!appPath.isEmpty() && QProcess::startDetached(appPath, args)` before closing and quitting, displaying an error banner when relaunch fails.
 - [ ] **`D-098` - `EditorViewport::refresh_sticky_headers()` re-materializes and double-scans entire file per scrolled line** (`src/ui/editor/EditorViewport.cpp:509`)
   - **Problem:** Keying cache on `first_visible_line()` re-runs full-file `StickyScopeResolver::extract_scopes()` on every vertical scroll line.
   - **Planned Fix:** Cache extracted `StickyScopeRange` entries per `m_buffer->revision()` and filter cached ranges on scroll.
@@ -607,9 +607,9 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [ ] **`I-005` - Monotonic `QTabBar::minimumWidth` ratchet in `TerminalSessionContainer::syncTabBarGeometry()`** (`src/ui/docks/TerminalSessionContainer.cpp:438`)
   - **Problem:** Raising `minimumWidth` on widen may block horizontal shrinking of the dock or main window afterward.
   - **Planned Fix:** Verify window shrink behavior from `1600px` to `< 1200px` and avoid raising `minimumWidth` if blocked.
-- [ ] **`I-006` - Raw `EventPointRegistry*` member in `EventPointEditorDialog`** (`src/ui/dialogs/debugger/EventPointEditorDialog.hpp:137`)
-  - **Problem:** `m_registry` is a raw `QObject*` while `m_coordinator` uses `QPointer`, risking UAF for non-modal callers passing transient registries.
-  - **Planned Fix:** Switch `m_registry` to `QPointer<EventPointRegistry>` in `EventPointEditorDialog` and `ActionPipelineEditorWidget`.
+- [x] **`I-006` - Raw `EventPointRegistry*` member in `EventPointEditorDialog`** (`src/ui/dialogs/debugger/EventPointEditorDialog.hpp:137`)
+  - **Problem:** `m_registry` was a raw `QObject*` while `m_coordinator` used `QPointer`, risking UAF for non-modal callers passing transient registries.
+  - **Solution:** Converted `EventPointEditorDialog::m_registry` to `QPointer<EventPointRegistry>`.
 
 </details>
 

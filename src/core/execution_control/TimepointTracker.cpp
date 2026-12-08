@@ -109,7 +109,7 @@ void TimepointTracker::recordStartHit(uint64_t eventPointId, int rank, TimePoint
   slot.hasActiveStart = true;
   slot.activeStart = ts;
 
-  EventPointRegistry* reg = m_registry ? m_registry : &EventPointRegistry::instance();
+  EventPointRegistry* reg = m_registry ? m_registry.data() : &EventPointRegistry::instance();
   const auto optSpec = reg ? reg->eventPoint(eventPointId) : std::nullopt;
   if (optSpec && optSpec->isCrossRankTimepoint()) {
     if (st.pendingCrossRankStarts.size() >= kMaxHitLogPerTimepoint) {
@@ -168,7 +168,7 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
   auto& st = m_states[eventPointId];
   auto& slot = st.ranks[rank];
 
-  EventPointRegistry* reg = m_registry ? m_registry : &EventPointRegistry::instance();
+  EventPointRegistry* reg = m_registry ? m_registry.data() : &EventPointRegistry::instance();
   const auto optSpec = reg ? reg->eventPoint(eventPointId) : std::nullopt;
   const bool isCrossRank = optSpec && optSpec->isCrossRankTimepoint();
 
@@ -413,7 +413,7 @@ TimepointHitDispatch TimepointTracker::handleBreakpointHit(int rank,
                                                            TimePoint ts) {
   TimepointHitDispatch res;
   if (line <= 0 || filePath.trimmed().isEmpty()) return res;
-  EventPointRegistry* reg = m_registry ? m_registry : &EventPointRegistry::instance();
+  EventPointRegistry* reg = m_registry ? m_registry.data() : &EventPointRegistry::instance();
   if (!reg) return res;
 
   for (const auto& ep : reg->allEventPoints()) {

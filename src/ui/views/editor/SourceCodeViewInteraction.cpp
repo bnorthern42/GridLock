@@ -238,8 +238,12 @@ void SourceCodeView::contextMenuEvent(QContextMenuEvent* event) {
         const QPoint mapped = mapFromGlobal(event->globalPos());
         if (rect().contains(mapped)) editorPos = mapped;
     }
-    if (QMenu* menu = createEditorContextMenuAt(editorPos)) { menu->exec(event->globalPos()); delete menu; }
-    else event->accept();
+    if (QPointer<QMenu> menu(createEditorContextMenuAt(editorPos)); menu) {
+        menu->exec(event->globalPos());
+        if (menu) menu->deleteLater();
+    } else {
+        event->accept();
+    }
 }
 
 void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
@@ -505,7 +509,7 @@ bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
         case QEvent::ContextMenu: {
             auto* ce = static_cast<QContextMenuEvent*>(event);
             const QPoint localPos = mapFromGlobal(ce->globalPos());
-            if (QMenu* menu = createEditorContextMenuAt(localPos)) { menu->exec(ce->globalPos()); delete menu; }
+            if (QPointer<QMenu> menu(createEditorContextMenuAt(localPos)); menu) { menu->exec(ce->globalPos()); if (menu) menu->deleteLater(); }
             return true;
         }
         case QEvent::MouseMove: {

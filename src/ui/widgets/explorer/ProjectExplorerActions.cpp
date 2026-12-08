@@ -433,7 +433,7 @@ void ProjectExplorerWidget::reloadStyle() {
         "border: 1px solid %6; padding: 2px 4px; font-size: %8pt; font-weight: 600; }")
         .arg(padding).arg(treePtStr, pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, uiStack, uiPtStr));
   }
-  if (m_fileSystemModel) { auto* np = new FileIconProvider(); m_fileSystemModel->setIconProvider(np); delete m_iconProvider; m_iconProvider = np; }
+  if (m_treeView && m_treeView->viewport()) m_treeView->viewport()->update();
   if (m_filteredFileModel && m_treeView && m_treeView->model() == m_filteredFileModel && m_explorerFilterEdit) {
     applyExplorerFilter(m_explorerFilterEdit->text());
   }

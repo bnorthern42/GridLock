@@ -345,28 +345,26 @@ bool MainWindow::checkPluginDebugLaunchVeto(const QString& targetBinaryPath, int
 /** @brief Compiles the active C/C++/MPI target, syncs UI breakpoints, and launches a live parallel debug session. */
 void MainWindow::startTargetWorkflow() {
     if (!m_previewFixtureOnly) {
+        const QPointer<MainWindow> self(this);
         syncCoordinatorWithConfig();
-        if (!ensureTargetBinaryCompiled() || !m_coordinator) { updateDebugToolbarState(); return; }
+        const bool compiled = ensureTargetBinaryCompiled();
+        if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+        if (!compiled || !m_coordinator) { updateDebugToolbarState(); return; }
         const QString binPath = activeTargetBinaryPath();
         if (binPath.isEmpty() || !QFileInfo::exists(binPath)) { updateDebugToolbarState(); return; }
         const int rankCount = m_rankCountSpin ? std::clamp(m_rankCountSpin->value(), 1, 256)
                                               : (std::max)(1, gridlock::core::ConfigManager::instance().defaultRanks());
         if (checkPluginDebugLaunchVeto(binPath, rankCount)) {
             appendProgramOutput(-1, QStringLiteral("[Launch Vetoed] DebugLaunchPre plugin hook cancelled launch of '%1'").arg(binPath), false);
-            flushProgramOutputBatch();
-            updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("LAUNCH VETOED"));
-            updateDebugToolbarState();
-            return;
+            flushProgramOutputBatch(); updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("LAUNCH VETOED"));
+            updateDebugToolbarState(); return;
         }
         QString preflightErr;
         if (!m_coordinator->validateLaunchEnvironment(rankCount, &preflightErr)) {
             appendProgramOutput(-1, QStringLiteral("[Launch Aborted] %1").arg(preflightErr), true);
-            flushProgramOutputBatch();
-            selectBottomToolGroup(QStringLiteral("Debug"));
+            flushProgramOutputBatch(); selectBottomToolGroup(QStringLiteral("Debug"));
             if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock")); po && m_bottomTabs) m_bottomTabs->setCurrentWidget(po);
-            updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("LAUNCH FAILED"));
-            updateDebugToolbarState();
-            return;
+            updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("LAUNCH FAILED")); updateDebugToolbarState(); return;
         }
         const QString mpiArgs = gridlock::core::ConfigManager::instance().mpiArgs();
         const int preserveRank = (m_serverRackView && m_serverRackView->selectedRank() >= 0)

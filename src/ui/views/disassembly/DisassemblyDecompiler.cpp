@@ -19,6 +19,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QPointer>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -381,7 +382,8 @@ void DisassemblyView::execAddressContextMenu(uint64_t addr, const QPoint& global
   m_lastContextMenuAddress = addr;
   const QString addrHex = QStringLiteral("0x%1").arg(addr, 0, 16).toUpper();
   const bool ownsMenu = (baseMenu == nullptr);
-  QMenu* menu = baseMenu ? baseMenu : new QMenu(this);
+  QPointer<QMenu> menu(baseMenu ? baseMenu : new QMenu(this));
+  const QPointer<DisassemblyView> self(this);
   if (!ownsMenu) menu->addSeparator();
   menu->addAction(QObject::tr("Run to Instruction Address (%1)").arg(addrHex), this, [this, addr]() { emit runToAddressRequested(addr); });
   menu->addAction(QObject::tr("Jump / Set PC to Address (%1)").arg(addrHex), this, [this, addr]() { emit jumpToAddressRequested(addr); });
@@ -393,12 +395,13 @@ void DisassemblyView::execAddressContextMenu(uint64_t addr, const QPoint& global
     connect(a, &QAction::triggered, this, [this, addr, actLabel]() { triggerContextAction(addr, actLabel); });
   }
   if (!property("gl_suppress_modal_exec").toBool()) {
-    if (menu->exec(globalPos) == calcAct) emit sendToCalculatorRequested(addrHex);
+    QAction* chosen = menu->exec(globalPos);
+    if (self && chosen == calcAct) emit self->sendToCalculatorRequested(addrHex);
   } else if (const QString autoAct = property("gl_auto_trigger_context_action").toString(); !autoAct.isEmpty()) {
     if (autoAct.contains(QStringLiteral("Calculator"), Qt::CaseInsensitive)) emit sendToCalculatorRequested(addrHex);
     else triggerContextAction(addr, autoAct);
   }
-  delete menu;
+  if (menu) menu->deleteLater();
 }
 
 }  // namespace gridlock::ui

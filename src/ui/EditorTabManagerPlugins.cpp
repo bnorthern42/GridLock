@@ -134,9 +134,14 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
     }
 
     if (!bridge) return;
+    m_pluginBridgeConns.append(connect(bridge, &QObject::destroyed, this, [this]() {
+        for (const auto& c : m_pluginBridgeConns) QObject::disconnect(c);
+        m_pluginBridgeConns.clear();
+        m_pluginBridge.clear();
+    }));
     auto* store = bridge->bufferStore();
 
-    m_pluginBridgeConns.append(connect(this, &EditorTabManager::currentChanged, this, [this, store](int) {
+    m_pluginBridgeConns.append(connect(this, &EditorTabManager::currentChanged, store, [this, store](int) {
         const SourceCodeView* active = currentSourceCodeView();
         store->setActiveBufferId(active ? active->bufferId() : 0u);
     }));

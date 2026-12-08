@@ -453,6 +453,10 @@ void ServerRackView::setPluginHostBridge(gridlock::core::plugins::PluginHostBrid
                 if (viewport()) viewport()->update();
                 update();
             });
+        connect(m_pluginBridge, &QObject::destroyed, this, [this]() {
+            if (m_rankBadgesConn) QObject::disconnect(m_rankBadgesConn);
+            m_pluginBridge.clear();
+        });
     }
     if (viewport()) viewport()->update();
     update();
