@@ -10,9 +10,10 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
-#include <QJsonObject>
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QPoint>
 #include <QProcess>
@@ -20,6 +21,8 @@
 #include <QStringList>
 #include <QTimer>
 #include <QVector>
+
+#include <chrono>
 
 #include "../utils/JsonRpcFramer.hpp"
 
@@ -240,7 +243,7 @@ public:
         const QString& sourceCode,
         int targetLineOneBased,
         const QString& partialExpression,
-        int timeoutMs = 450);
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(450));
 
     /**
      * @brief Parses a JSON-RPC `textDocument/publishDiagnostics` notification into LspDiagnostic records.
@@ -252,20 +255,23 @@ public:
     /**
      * @brief Analyzes C/C++ source code for compiler errors and warnings via clangd and AST rules.
      * @param sourceCode Full C/C++ source buffer text.
-     * @param timeoutMs Maximum wait time in milliseconds for live clangd diagnostics.
+     * @param timeout Maximum wait time for live clangd diagnostics.
      * @return Vector of LspDiagnostic records.
      */
-    QVector<LspDiagnostic> analyzeSourceDiagnostics(const QString& sourceCode, int timeoutMs = 2500);
+    QVector<LspDiagnostic> analyzeSourceDiagnostics(
+        const QString& sourceCode,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(2500));
 
     /**
      * @brief Queries rich symbol/type/Doxygen hover markdown at a source position via clangd and AST fallback.
      * @param sourceCode Full C/C++ source buffer text.
      * @param oneBasedLine 1-based line number of the hovered token.
      * @param zeroBasedColumn 0-based column offset of the hovered token.
-     * @param timeoutMs Maximum wait time in milliseconds for live clangd hover response.
+     * @param timeout Maximum wait time for live clangd hover response.
      * @return Formatted Markdown hover card description.
      */
-    QString requestHoverInfo(const QString& sourceCode, int oneBasedLine, int zeroBasedColumn, int timeoutMs = 2000);
+    QString requestHoverInfo(const QString& sourceCode, int oneBasedLine, int zeroBasedColumn,
+                             std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
     /**
      * @brief Resolves cross-file declaration/definition via `textDocument/definition` at 0-based coordinates.
@@ -273,21 +279,23 @@ public:
      * @param sourceText Current source text of `filePath`.
      * @param zeroBasedLine 0-based line number of the symbol usage.
      * @param zeroBasedCol 0-based character offset of the symbol usage.
-     * @param timeoutMs Maximum wait time in milliseconds for clangd JSON-RPC response.
+     * @param timeout Maximum wait time for clangd JSON-RPC response.
      * @return Resolved LspLocation (canonical target `filePath`, 1-based `line`, 0-based `column`).
      */
     LspLocation findDefinition(const QString& filePath, const QString& sourceText,
-                               int zeroBasedLine, int zeroBasedCol, int timeoutMs = 2000);
+                               int zeroBasedLine, int zeroBasedCol,
+                               std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
     /**
      * @brief Resolves the declaration/definition location of the symbol in an inline buffer (1-based line).
      * @param sourceCode Full C/C++ source buffer text.
      * @param oneBasedLine 1-based line number of the symbol usage.
      * @param zeroBasedCol 0-based column offset of the symbol usage.
-     * @param timeoutMs Maximum wait time in milliseconds for live clangd response.
+     * @param timeout Maximum wait time for live clangd response.
      * @return Resolved LspLocation (1-based line, 0-based column).
      */
-    LspLocation findDefinition(const QString& sourceCode, int oneBasedLine, int zeroBasedCol, int timeoutMs = 2000);
+    LspLocation findDefinition(const QString& sourceCode, int oneBasedLine, int zeroBasedCol,
+                               std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
     /**
      * @brief Finds cross-file symbol references via `textDocument/references` at 0-based coordinates.
@@ -295,21 +303,23 @@ public:
      * @param sourceText Current source text of `filePath`.
      * @param zeroBasedLine 0-based line number of the symbol.
      * @param zeroBasedCol 0-based character offset of the symbol.
-     * @param timeoutMs Maximum wait time in milliseconds for clangd JSON-RPC response.
+     * @param timeout Maximum wait time for clangd JSON-RPC response.
      * @return Vector of LspLocation reference sites across opened/indexed translation units.
      */
     QVector<LspLocation> findReferences(const QString& filePath, const QString& sourceText,
-                                        int zeroBasedLine, int zeroBasedCol, int timeoutMs = 2000);
+                                        int zeroBasedLine, int zeroBasedCol,
+                                        std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
     /**
      * @brief Finds all reference locations of the symbol in an inline buffer (1-based line).
      * @param sourceCode Full C/C++ source buffer text.
      * @param oneBasedLine 1-based line number of the symbol.
      * @param zeroBasedCol 0-based column offset of the symbol.
-     * @param timeoutMs Maximum wait time in milliseconds for live clangd response.
+     * @param timeout Maximum wait time for live clangd response.
      * @return Vector of LspLocation reference sites.
      */
-    QVector<LspLocation> findReferences(const QString& sourceCode, int oneBasedLine, int zeroBasedCol, int timeoutMs = 2000);
+    QVector<LspLocation> findReferences(const QString& sourceCode, int oneBasedLine, int zeroBasedCol,
+                                        std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
     /**
      * @brief Executes cross-file AST rename via `textDocument/rename` returning updated contents per file.
@@ -318,12 +328,13 @@ public:
      * @param zeroBasedLine 0-based line number of the symbol to rename.
      * @param zeroBasedCol 0-based character offset of the symbol to rename.
      * @param newName Replacement C++ identifier.
-     * @param timeoutMs Maximum wait time in milliseconds for clangd `WorkspaceEdit` response.
+     * @param timeout Maximum wait time for clangd `WorkspaceEdit` response.
      * @return Map of canonical local file path to updated source code after applying `WorkspaceEdit`.
      */
     QHash<QString, QString> renameSymbol(const QString& filePath, const QString& sourceText,
-                                        int zeroBasedLine, int zeroBasedCol,
-                                        const QString& newName, int timeoutMs = 2000);
+                                         int zeroBasedLine, int zeroBasedCol,
+                                         const QString& newName,
+                                         std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
     /**
      * @brief Performs clangd AST `WorkspaceEdit` symbol renaming on a single source buffer (1-based line).
@@ -331,11 +342,12 @@ public:
      * @param oneBasedLine 1-based line number of the symbol to rename.
      * @param zeroBasedCol 0-based column offset of the symbol to rename.
      * @param newName Replacement C++ identifier.
-     * @param timeoutMs Maximum wait time in milliseconds for live clangd response.
+     * @param timeout Maximum wait time for live clangd response.
      * @return Updated source code with all AST symbol references renamed while comments/strings remain untouched.
      */
     QString renameSymbolInSource(const QString& sourceCode, int oneBasedLine, int zeroBasedCol,
-                                 const QString& newName, int timeoutMs = 2000);
+                                 const QString& newName,
+                                 std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
     /**
      * @brief Terminates any active clangd background process cleanly on destruction.
@@ -398,7 +410,7 @@ public:
                                          const QString& sourceCode,
                                          int targetLineOneBased,
                                          const QString& partialExpression,
-                                         int timeoutMs = 450);
+                                         std::chrono::milliseconds timeout = std::chrono::milliseconds(450));
 
     /**
      * @brief Performs fast structural C++ AST/scope analysis for structs, nested structs, and STL containers.
@@ -503,7 +515,7 @@ private:
     /**
      * @brief Waits for and parses the JSON-RPC response matching requestId from clangd stdout.
      */
-    QJsonObject readResponseForId(int requestId, int timeoutMs);
+    QJsonObject readResponseForId(int requestId, std::chrono::milliseconds timeout);
 
     QProcess* m_process = nullptr;                        ///< Persistent clangd stdio child process.
     JsonRpcFramer m_framer;                               ///< Bounded accumulator for incoming Content-Length frames.

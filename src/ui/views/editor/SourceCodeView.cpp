@@ -5,13 +5,6 @@
  */
 
 #include "SourceCodeView.hpp"
-
-#include <algorithm>
-#include <cmath>
-#include <limits>
-
-#include <QtWidgets>
-
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
@@ -21,6 +14,12 @@
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../widgets/editor/VimExCommandBar.hpp"
 #include "../../widgets/explorer/InlineFindBar.hpp"
+
+#include <QtWidgets>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace gridlock::ui {
 
@@ -139,7 +138,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(m_foldRefreshTimer, &QTimer::timeout, this, &SourceCodeView::refreshFoldRegions);
     m_completionTimer = new QTimer(this); m_completionTimer->setSingleShot(true);
     connect(m_completionTimer, &QTimer::timeout, this, [this]() {
-        const int ln1 = getCurrentLineNumber();
+        const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
     });
 
@@ -199,7 +198,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         syncCursorAndSelectionToPluginStore();
         highlightCurrentLine();
         if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
-            const auto ln = static_cast<uint32_t>(getCurrentLineNumber());
+            const auto ln = static_cast<uint32_t>(currentLineNumber());
             const auto col = static_cast<uint32_t>(cursorColumnZeroBased());
             if (ln != m_lastPluginCursorLine || col != m_lastPluginCursorCol) {
                 m_lastPluginCursorLine = ln;

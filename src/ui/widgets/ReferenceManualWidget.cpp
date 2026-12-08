@@ -343,7 +343,7 @@ void DocsetViewerWidget::onResultClicked(int row) {
         anchorString = htmlPath.mid(hashIdx + 1);
     }
 
-    const QString htmlOutput = gridlock::core::DocsetManager::instance().getEntryHtmlForPath(htmlPath);
+    const QString htmlOutput = gridlock::core::DocsetManager::instance().entryHtmlForPath(htmlPath);
     if (htmlOutput.isEmpty()) {
         showSymbolDocumentation(symbolName);
         return;

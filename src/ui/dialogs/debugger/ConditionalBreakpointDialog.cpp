@@ -224,7 +224,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
         if (!m_completionPopup || m_fullSourceText.isEmpty() || m_pendingCompletionExpr.trimmed().isEmpty()) return;
         const int line = (std::max)(1, m_targetLine);
         m_localCompletionItems = core::ClangdLspClient::completeDetailedAtLine(
-            m_sourceFilePath, m_fullSourceText, line, m_pendingCompletionExpr, 0);
+            m_sourceFilePath, m_fullSourceText, line, m_pendingCompletionExpr, std::chrono::milliseconds::zero());
         showPopupItems(m_localCompletionItems);
         m_activeCompletionSeq = core::ClangdLspClient::instance().requestVirtualCompletionAsync(
             m_sourceFilePath, m_fullSourceText, line, m_pendingCompletionExpr);

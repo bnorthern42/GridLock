@@ -213,7 +213,7 @@ bool BreakpointManager::setSymbolicBreakpointEnabled(const QString& symbol, bool
 
 void BreakpointManager::clearSymbolicBreakpoints() {
   if (m_symbolicBreakpoints.isEmpty()) return;
-  for (const auto& bc : m_symbolicBreakpoints) removeSymbolicFromEventRegistry(bc.symbol);
+  for (const auto& bc : std::as_const(m_symbolicBreakpoints)) removeSymbolicFromEventRegistry(bc.symbol);
   m_symbolicBreakpoints.clear();
   emit breakpointsChanged();
 }

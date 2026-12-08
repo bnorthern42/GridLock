@@ -159,7 +159,7 @@ private slots:
         req.query = QStringLiteral("(a+)+$");
         req.replacement = QStringLiteral("X");
         req.options.useRegex = true;
-        req.regexTimeoutMs = 80;
+        req.regexTimeout = std::chrono::milliseconds(80);
 
         QElapsedTimer timer;
         timer.start();

@@ -354,7 +354,7 @@ int main(int argc, char* argv[]) {
     if (!parser.programArgs().isEmpty()) {
       window.applyCliLaunchOptions(QString(), parser.programArgs());
     }
-    const QString testFile = parser.getTestFilePath();
+    const QString testFile = parser.targetPath();
     if (!testFile.isEmpty()) {
       const QFileInfo fi(testFile);
       QString launchBin;

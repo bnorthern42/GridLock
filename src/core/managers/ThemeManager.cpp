@@ -50,7 +50,6 @@ QString ThemeManager::cachedQssFilePath(const QString& themeId) const {
     return acssDir + QStringLiteral("/%1-%2.qss").arg(safeId, gridlock::core::Version::string());
 }
 
-QStringList ThemeManager::getAvailableThemes() const { return availableThemeIds(); }
 
 void ThemeManager::applyTheme(const QString& themeName, bool persist) {
     const QString id = themeName.trimmed();

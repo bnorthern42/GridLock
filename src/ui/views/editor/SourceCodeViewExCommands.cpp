@@ -226,7 +226,7 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
         visEnd = static_cast<int>((std::max)(sLn, eLn)) + 1;
       }
     }
-    const ParsedSubst sub = parseSubstituteCommand(cmd, getCurrentLineNumber(), realLines, visStart, visEnd);
+    const ParsedSubst sub = parseSubstituteCommand(cmd, currentLineNumber(), realLines, visStart, visEnd);
     if (sub.valid) {
       QRegularExpression::PatternOptions opts = QRegularExpression::NoPatternOption;
       if (sub.ignoreCase) opts |= QRegularExpression::CaseInsensitiveOption;
@@ -620,10 +620,10 @@ void SourceCodeView::openLogpointEditorAtLine(int lineOneBased) {
       .wasPreviouslySet = true,
       .accepted = true,
       .enabledChecked = dlg.isBreakpointEnabled(),
-      .condition = dlg.getCondition(),
+      .condition = dlg.condition(),
       .suspendScope = dlg.suspendScope(),
       .removeRequested = false});
-  setBreakpointOptions(lineOneBased, dlg.getCondition(), dlg.ignoreCount(), dlg.logMessage());
+  setBreakpointOptions(lineOneBased, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
   setBreakpointCommands(lineOneBased, dlg.commands());
   if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineOneBased);
   if (m_lineNumberArea) m_lineNumberArea->update();

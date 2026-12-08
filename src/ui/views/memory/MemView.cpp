@@ -8,10 +8,8 @@
  */
 
 #include "MemView.hpp"
-
-#include <algorithm>
-#include <utility>
-#include <vector>
+#include "../../../core/hpc/memory/MemoryDiffer.hpp"
+#include "../../../core/hpc/memory/MemoryExporter.hpp"
 
 #include <QComboBox>
 #include <QEvent>
@@ -31,8 +29,9 @@
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
-#include "../../../core/hpc/memory/MemoryDiffer.hpp"
-#include "../../../core/hpc/memory/MemoryExporter.hpp"
+#include <algorithm>
+#include <utility>
+#include <vector>
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "MemoryProfilerWidget.hpp"

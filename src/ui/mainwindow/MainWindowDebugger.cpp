@@ -216,7 +216,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
         addDbgAct(QStringLiteral("Run to Cursor"), QStringLiteral("actionRunToCursor"), QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); });
         addDbgAct(QStringLiteral("Set Next Statement / Jump..."), QStringLiteral("actionJumpToLine"), QKeySequence(), [this]() {
             SourceCodeView* sv = sourceCodeView(); if (!sv) return;
-            int ln = sv->getCurrentLineNumber();
+            int ln = sv->currentLineNumber();
             if (ln <= 0 || ln == sv->executionLine()) {
                 bool ok = false;
                 ln = QInputDialog::getInt(this, tr("Set Next Statement / Jump"), tr("Target source line (1-based):"),

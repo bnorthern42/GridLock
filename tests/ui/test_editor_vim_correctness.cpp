@@ -132,16 +132,16 @@ class EditorVimCorrectnessTest : public QObject {
 
     paneA.setCursorPosition(1, 0);
     paneB.setCursorPosition(4, 2);
-    QCOMPARE(paneA.getCurrentLineNumber(), 1);
-    QCOMPARE(paneB.getCurrentLineNumber(), 4);
+    QCOMPARE(paneA.currentLineNumber(), 1);
+    QCOMPARE(paneB.currentLineNumber(), 4);
     QCOMPARE(paneB.cursorColumnZeroBased(), 2);
 
     // Dispatch a key press and line navigation on pane A; pane B's cursor must stay isolated on line 4, col 2.
     sendKey(paneA, Qt::Key_X, QStringLiteral("X"));
     paneA.goToLine(2);
 
-    QCOMPARE(paneA.getCurrentLineNumber(), 2);
-    QCOMPARE(paneB.getCurrentLineNumber(), 4);
+    QCOMPARE(paneA.currentLineNumber(), 2);
+    QCOMPARE(paneB.currentLineNumber(), 4);
     QCOMPARE(paneB.cursorColumnZeroBased(), 2);
     QVERIFY(paneA.toPlainText().startsWith(QStringLiteral("Xalpha\n")));
   }

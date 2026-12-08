@@ -6,12 +6,13 @@
 
 #pragma once
 
-#include <atomic>
-#include <cstdint>
-
 #include <QString>
 #include <QStringList>
 #include <QVector>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 
 #include "SearchEverywhereEngine.hpp"
 
@@ -56,7 +57,7 @@ struct WorkspaceReplaceRequest {
   int maxFiles = 2000;
   int maxTotalMatches = 10000;
   qint64 maxFileSizeBytes = 2 * 1024 * 1024;
-  int regexTimeoutMs = 250;
+  std::chrono::milliseconds regexTimeout = std::chrono::milliseconds(250);
 };
 
 /**

@@ -90,7 +90,7 @@ public:
      * @param fullPath Absolute file path inside a `.docset/Contents/Resources/Documents/` directory (may include `#anchor`).
      * @return Dark-slate styled HTML content, or empty string if file cannot be read.
      */
-    QString getEntryHtmlForPath(const QString& fullPath) const;
+    QString entryHtmlForPath(const QString& fullPath) const;
 
     /**
      * @brief Asynchronously inspects project source headers to recommend docsets (e.g., OpenMPI, C++).
@@ -116,7 +116,7 @@ public:
     QVector<DocsetEntry> entriesForDocset(const QString& docsetName) const;
 
     /** @brief Returns the list of absolute paths to all currently attached `.docset` bundles. */
-    QStringList getActiveDocsetPaths() const;
+    QStringList activeDocsetPaths() const;
 
     /**
      * @brief Strips PLT/GOT suffixes, angle brackets, and offsets from a raw symbol token.

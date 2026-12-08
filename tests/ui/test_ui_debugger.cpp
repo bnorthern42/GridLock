@@ -435,7 +435,7 @@ static void testMultiRankScopePauseAllAndRackFilter() {
 }
 static void testLaunchOptionsCliArgsAndUnifiedSessionStart() {
     gridlock::core::utils::CliParser cli;
-    QVERIFY(cli.parse({QStringLiteral("gridlock"), QStringLiteral("./solver"), QStringLiteral("--"), QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cli.targetPath() == QStringLiteral("./solver") && cli.getTestFilePath() == QStringLiteral("./solver") && cli.options().programArgs == (QStringList{QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cli.programArgsString() == QStringLiteral("--nx 64 --tol 1e-6"));
+    QVERIFY(cli.parse({QStringLiteral("gridlock"), QStringLiteral("./solver"), QStringLiteral("--"), QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cli.targetPath() == QStringLiteral("./solver") && cli.options().programArgs == (QStringList{QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cli.programArgsString() == QStringLiteral("--nx 64 --tol 1e-6"));
     QTemporaryDir lDir; QVERIFY(lDir.isValid()); const QString qCpp = lDir.filePath(QStringLiteral("quick_main.cpp"));
     { QFile qf(qCpp); QVERIFY(qf.open(QIODevice::WriteOnly)); qf.write("#include <cstdio>\nint main(int argc, char** argv) {\n  (void)argv;\n  printf(\"ARGC=%d\\n\", argc);\n  return 0;\n}\n"); }
     auto& cfg = gridlock::core::ConfigManager::instance(); const QString savedRepo = QFileInfo::exists(QStringLiteral("meson.build")) ? QDir::currentPath() : QDir(QStringLiteral("..")).absolutePath();

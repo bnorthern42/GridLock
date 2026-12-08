@@ -197,7 +197,7 @@ void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation()
   QVERIFY(mainAct != nullptr);
   mainAct->trigger();
   QApplication::processEvents();
-  QCOMPARE(sv->getCurrentLineNumber(), 7);
+  QCOMPARE(sv->currentLineNumber(), 7);
 
   // Sibling directory menu lists solver_helper.hpp and opens it on trigger.
   std::unique_ptr<QMenu> dirMenu(breadcrumb->createSiblingFilesMenuForTesting(wsDir.filePath(QStringLiteral("src"))));

@@ -120,14 +120,14 @@ QHash<QString, QSet<int>> ConfigManager::breakpoints(QString targetExecutable) c
       targetBps = bps->get("");
     }
     if (targetBps) {
-      if (auto* targetTbl = targetBps->as_table()) {
-        for (auto& [file, lines] : *targetTbl) {
-          if (auto* linesArr = lines.as_array()) {
+      if (const auto* targetTbl = targetBps->as_table()) {
+        for (const auto& [file, lines] : *targetTbl) {
+          if (const auto* linesArr = lines.as_array()) {
             QString path = QString::fromStdString(std::string(file.str()));
             if (QFileInfo(path).isRelative()) path = QDir(m_workspacePath).filePath(path);
             QSet<int> lineSet;
-            for (auto& elem : *linesArr) {
-              if (auto* val = elem.as_integer()) lineSet.insert(val->get());
+            for (const auto& elem : *linesArr) {
+              if (const auto* val = elem.as_integer()) lineSet.insert(val->get());
             }
             if (!lineSet.isEmpty()) breakpoints[QFileInfo(path).absoluteFilePath()] = lineSet;
           }
@@ -475,10 +475,10 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
   const QString workspaceFile = QDir(m_workspacePath).filePath(".gridlock/workspace.toml");
   toml::table wTbl;
   try { wTbl = toml::parse_file(workspaceFile.toStdString()); } catch (...) {}
-  if (auto* proj = wTbl["workspace"].as_table()) {
-    if (auto* watches = (*proj)["watchExpressions"].as_array()) {
-      for (auto& elem : *watches) {
-        if (auto* str = elem.as_string()) ps.watchExpressions.push_back(str->get());
+  if (const auto* proj = wTbl["workspace"].as_table()) {
+    if (const auto* watches = (*proj)["watchExpressions"].as_array()) {
+      for (const auto& elem : *watches) {
+        if (const auto* str = elem.as_string()) ps.watchExpressions.push_back(str->get());
       }
     }
   }

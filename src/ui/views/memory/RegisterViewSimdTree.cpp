@@ -226,7 +226,7 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
     m_opmaskCombo->blockSignals(false);
   }
 
-  std::optional<uint64_t> activeMaskVal;
+  std::optional<uint64_t> activeMaskVal = std::nullopt;
   if (!m_activeOpmaskReg.isEmpty() && m_opmaskValues.contains(m_activeOpmaskReg)) {
     activeMaskVal = m_opmaskValues.value(m_activeOpmaskReg);
   }

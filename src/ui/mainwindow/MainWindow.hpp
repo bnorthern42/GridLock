@@ -667,7 +667,7 @@ private:
     QVector<QString> m_seekHistory; int m_seekHistoryIndex = -1;
     bool m_isNavigatingHistory = false, m_showingDecompilerFallback = false, m_forceDecompilerFallback = false;
     bool m_disassemblySplitPinned = false;
-    std::optional<Qt::Orientation> m_disassemblySplitOrientationOverride;
+    std::optional<Qt::Orientation> m_disassemblySplitOrientationOverride = std::nullopt;
     QAction* m_toggleDisassemblySplitAction = nullptr;
     QAction* m_revertAllPatchesAction = nullptr;
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
@@ -675,7 +675,7 @@ private:
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
     EditorViewMode m_editorViewMode = EditorViewMode::SourceOnly;
     bool m_initialShowLayoutEnforced = false;
-    std::optional<EditorViewMode> m_preAutoAsmViewMode;
+    std::optional<EditorViewMode> m_preAutoAsmViewMode = std::nullopt;
     double m_savedSplitSourceRatio = 0.50;
     void applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup);
     void syncViewModeControls();

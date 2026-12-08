@@ -695,7 +695,7 @@ void MainWindow::bindShortcutManagerHooks() {
     hooks.toggleBreakpoint = [self]() {
         if (!self || !self->editorTabManager()) return;
         if (auto* view = self->editorTabManager()->currentSourceCodeView()) {
-            view->toggleBreakpoint(view->getCurrentLineNumber());
+            view->toggleBreakpoint(view->currentLineNumber());
         }
     };
     hooks.editorToggleBreakpoint = hooks.toggleBreakpoint;
@@ -750,10 +750,10 @@ void MainWindow::bindShortcutManagerHooks() {
     hooks.findInFiles = [self]() { if (self) self->openFindInFilesDock(false); };
     hooks.replaceInFiles = [self]() { if (self) self->openFindInFilesDock(true); };
     hooks.foldBlock = [self]() {
-        if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldBlockAtLine(sv->getCurrentLineNumber());
+        if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldBlockAtLine(sv->currentLineNumber());
     };
     hooks.unfoldBlock = [self]() {
-        if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldBlockAtLine(sv->getCurrentLineNumber());
+        if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldBlockAtLine(sv->currentLineNumber());
     };
     hooks.foldAll = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldAll(); };
     hooks.unfoldAll = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldAll(); };

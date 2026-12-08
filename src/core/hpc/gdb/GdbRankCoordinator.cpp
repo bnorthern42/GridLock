@@ -408,7 +408,7 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   if (m_mpirunProcess) m_mpirunProcess->disconnect();
   const bool killRemoteStub = property("gl_terminate_remote_gdbserver").toBool();
   if (killRemoteStub) setProperty("gl_terminate_remote_gdbserver", false);
-  for (auto& rp : m_processes) {
+  for (const auto& rp : m_processes) {
     if (!rp) continue;
     const bool wasFifo = (rp->fifoInFd >= 0 || rp->fifoOutFd >= 0), wasAttached = rp->isAttached || rp->pendingAttach;
     if (rp->fifoNotifier) { rp->fifoNotifier->setEnabled(false); auto* nf = rp->fifoNotifier; rp->fifoNotifier = nullptr; retireSender(nf); }

@@ -714,7 +714,9 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
            msg.contains(QStringLiteral("Selected thread is running"), Qt::CaseInsensitive))) {
         continue;
       }
-      const int maxAttachRetries = (std::max)(4, core::ConfigManager::instance().hpcSettings().attachRetryTimeoutSec * 4);
+      const int retryWindowSec = static_cast<int>(
+          core::ConfigManager::instance().hpcSettings().attachRetryTimeout / std::chrono::seconds(1));
+      const int maxAttachRetries = (std::max)(4, retryWindowSec * 4);
       if (rp->pendingAttach && rp->isRemoteAttach && !rp->remoteTargetSelectCmd.isEmpty() &&
           rp->remoteAttachRetries < maxAttachRetries &&
           (msg.contains(QStringLiteral("Connection refused"), Qt::CaseInsensitive) ||

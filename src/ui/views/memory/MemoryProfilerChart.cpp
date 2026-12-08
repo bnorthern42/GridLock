@@ -9,24 +9,23 @@
  */
 
 #include "MemoryProfilerWidget.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
+
+#include <QCoreApplication>
+#include <QDynamicPropertyChangeEvent>
+#include <QFontMetrics>
+#include <QHash>
+#include <QHeaderView>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPointer>
+#include <QSignalBlocker>
+#include <QToolTip>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <cmath>
-
-#include <QCoreApplication>
-#include <QPointer>
-#include <QtConcurrent/QtConcurrentRun>
-#include <QDynamicPropertyChangeEvent>
-#include <QFontMetrics>
-#include <QHeaderView>
-#include <QHash>
-#include <QMouseEvent>
-#include <QPainter>
-#include <QSignalBlocker>
-#include <QToolTip>
-
-#include "../../../core/managers/ConfigManager.hpp"
-#include "../../../core/managers/ThemeManager.hpp"
 
 namespace gridlock::ui {
 
@@ -167,7 +166,7 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
     return;
   }
 
-  for (const auto& tile : m_barTiles) {
+  for (const auto& tile : std::as_const(m_barTiles)) {
     if (tile.entryIndex < 0 || tile.entryIndex >= m_entries.size()) continue;
     p.setBrush(Qt::NoBrush);
     const auto& e = m_entries[tile.entryIndex];
@@ -179,7 +178,7 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
   QFont subFont = font(); subFont.setPixelSize(10);
   const QFontMetrics fmTitle(titleFont), fmSub(subFont);
 
-  for (const auto& tile : m_treemapTiles) {
+  for (const auto& tile : std::as_const(m_treemapTiles)) {
     if (tile.entryIndex < 0 || tile.entryIndex >= m_entries.size()) continue;
     const auto& e = m_entries[tile.entryIndex];
     const bool hovered = (tile.entryIndex == m_hoveredEntry), selected = (tile.entryIndex == m_selectedEntry);
@@ -315,7 +314,7 @@ void MemoryProfilerWidget::populateFromEntries(const QVector<MemoryProfileEntry>
   const bool wasSorting = m_table->isSortingEnabled();
   m_table->setSortingEnabled(false); m_table->setRowCount(0);
 
-  for (const auto& e : m_entries) {
+  for (const auto& e : std::as_const(m_entries)) {
     const int row = m_table->rowCount(); m_table->insertRow(row);
     const double mb = static_cast<double>(e.liveBytes) / (1024.0 * 1024.0), dirtyMb = static_cast<double>(e.dirtyBytes) / (1024.0 * 1024.0);
     const double pct = totalBytes > 0 ? (100.0 * static_cast<double>(e.liveBytes)) / static_cast<double>(totalBytes) : 0.0;
@@ -357,7 +356,7 @@ void MemoryProfilerWidget::reapplyColors() {
   const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode(); uint64_t totalBytes = 0;
   for (int i = 0; i < m_entries.size(); ++i) { m_entries[i].color = colorForEntry(i, m_entries.size(), m_entries[i], scheme); totalBytes += m_entries[i].liveBytes; }
   if (m_canvas) m_canvas->setEntries(m_entries, totalBytes);
-  if (m_table) for (int r = 0; r < m_table->rowCount(); ++r) if (auto* it = m_table->item(r, 0)) for (const auto& e : m_entries) if (e.name == it->text()) { it->setForeground(e.color.lighter(isDark ? 130 : 85)); break; }
+  if (m_table) for (int r = 0; r < m_table->rowCount(); ++r) if (auto* it = m_table->item(r, 0)) for (const auto& e : std::as_const(m_entries)) if (e.name == it->text()) { it->setForeground(e.color.lighter(isDark ? 130 : 85)); break; }
 }
 
 bool MemoryProfilerWidget::eventFilter(QObject* watched, QEvent* event) {

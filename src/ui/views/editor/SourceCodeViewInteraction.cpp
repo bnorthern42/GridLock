@@ -5,20 +5,19 @@
  */
 
 #include "SourceCodeView.hpp"
-#include "../../../core/utils/SafeFileLoader.hpp"
-#include "SourceCodeEditingHelpers.hpp"
-
-#include <algorithm>
-#include <cmath>
-#include <memory>
-
-#include <QtWidgets>
-
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
+#include "../../../core/utils/SafeFileLoader.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "SourceCodeEditingHelpers.hpp"
+
+#include <QtWidgets>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
 
 namespace gridlock::ui {
 
@@ -296,12 +295,12 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
             .wasPreviouslySet = wasPreviouslySet,
             .accepted = accepted,
             .enabledChecked = dlg.isBreakpointEnabled(),
-            .condition = dlg.getCondition(),
+            .condition = dlg.condition(),
             .suspendScope = dlg.suspendScope(),
             .removeRequested = dlg.isRemoveRequested()});
         if (accepted && !dlg.isRemoveRequested()) {
-            setBreakpointOptions(lineNum, dlg.getCondition(), dlg.ignoreCount(), dlg.logMessage());
-            if (dlg.isTemporary() && !curMeta.temporary) setTemporaryBreakpoint(lineNum, breakpointRankFilterForLine(lineNum), dlg.getCondition());
+            setBreakpointOptions(lineNum, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
+            if (dlg.isTemporary() && !curMeta.temporary) setTemporaryBreakpoint(lineNum, breakpointRankFilterForLine(lineNum), dlg.condition());
             setBreakpointCommands(lineNum, dlg.commands());
             if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineNum);
         }
@@ -426,13 +425,13 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
     }
     if ((event->modifiers() & Qt::ControlModifier) && (event->modifiers() & Qt::ShiftModifier)) {
         if (event->key() == Qt::Key_BracketLeft || event->key() == Qt::Key_BraceLeft) {
-            if (foldBlockAtLine(getCurrentLineNumber())) { event->accept(); return true; }
+            if (foldBlockAtLine(currentLineNumber())) { event->accept(); return true; }
         } else if (event->key() == Qt::Key_BracketRight || event->key() == Qt::Key_BraceRight) {
-            if (unfoldBlockAtLine(getCurrentLineNumber())) { event->accept(); return true; }
+            if (unfoldBlockAtLine(currentLineNumber())) { event->accept(); return true; }
         }
     }
     if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space) {
-        const int ln1 = getCurrentLineNumber();
+        const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
         event->accept(); return true;
     }
@@ -474,7 +473,7 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
 
 void SourceCodeView::triggerPostKeyCompletion(const QString& txt) {
     if (txt == QStringLiteral(".") || txt == QStringLiteral(">") || txt == QStringLiteral(":")) {
-        const int ln1 = getCurrentLineNumber();
+        const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
     } else if (m_completionPopup && m_completionPopup->isVisible() && !txt.isEmpty() &&
                (txt.at(0).isLetterOrNumber() || txt.at(0) == QLatin1Char('_')) && m_completionTimer) {
@@ -655,7 +654,8 @@ void SourceCodeView::handleHoverTimeout() {
 }
 
 QStringList SourceCodeView::editorCompletionsAtLine(int lineOneBased, const QString& linePrefix) const {
-    const auto items = core::ClangdLspClient::completeDetailedAtLine(m_currentFilePath, toPlainText(), lineOneBased, linePrefix, 0);
+    const auto items = core::ClangdLspClient::completeDetailedAtLine(
+        m_currentFilePath, toPlainText(), lineOneBased, linePrefix, std::chrono::milliseconds::zero());
     QStringList labels; labels.reserve(items.size());
     for (const auto& it : items) labels.append(it.label);
     return labels;
@@ -684,7 +684,9 @@ void SourceCodeView::ensureCompletionPopup() {
 void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased) {
     if (m_largeFileMode) return;
     const auto items = (blockCount() <= 500)
-                           ? core::ClangdLspClient::completeDetailedAtLine(m_currentFilePath, toPlainText(), lineOneBased, linePrefix, 0)
+                           ? core::ClangdLspClient::completeDetailedAtLine(
+                                 m_currentFilePath, toPlainText(), lineOneBased, linePrefix,
+                                 std::chrono::milliseconds::zero())
                            : QVector<core::ClangdLspClient::LspCompletionItem>{};
     if (!items.isEmpty()) {
         ensureCompletionPopup(); m_completionPopup->setItems(items);
@@ -694,7 +696,7 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
         m_completionPopup->hide();
     }
     if (!m_currentFilePath.isEmpty()) {
-        const int zeroCol = (getCurrentLineNumber() == lineOneBased) ? cursorColumnZeroBased() : linePrefix.size();
+        const int zeroCol = (currentLineNumber() == lineOneBased) ? cursorColumnZeroBased() : linePrefix.size();
         m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
             m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
     }
@@ -703,7 +705,7 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
 bool SourceCodeView::saveToFile(const QString& filePath) {
     const QString target = filePath.isEmpty() ? m_currentFilePath : filePath;
     if (target.isEmpty()) return false;
-    const auto curLine = static_cast<uint32_t>(getCurrentLineNumber());
+    const auto curLine = static_cast<uint32_t>(currentLineNumber());
     const auto curCol = static_cast<uint32_t>(cursorColumnZeroBased());
     if (m_pluginBridge && m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(
                               GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, m_bufferId, target, curLine, curCol, true)) {
@@ -727,7 +729,7 @@ bool SourceCodeView::saveToFile(const QString& filePath) {
 
 QString SourceCodeView::currentScopeBreadcrumb() const {
     const QString fileLabel = m_currentFilePath.isEmpty() ? QStringLiteral("buffer.cpp") : QFileInfo(m_currentFilePath).fileName();
-    const int targetLineOneBased = getCurrentLineNumber();
+    const int targetLineOneBased = currentLineNumber();
     static const QRegularExpression typeRe(QStringLiteral("^\\s*(?:struct|class)\\s+([A-Za-z_][A-Za-z0-9_]*)"));
     static const QRegularExpression funcRe(QStringLiteral("^\\s*(?:[A-Za-z_][A-Za-z0-9_:<>*&\\s]+\\s+)?([A-Za-z_][A-Za-z0-9_:]*)\\s*\\([^;]*\\)\\s*(?:const\\s*)?\\{?\\s*$"));
     QString activeType, activeFunc;

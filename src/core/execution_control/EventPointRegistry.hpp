@@ -20,10 +20,10 @@ namespace gridlock::core::execution {
 
 /** @brief Multi-axis query filter over `EventPointRegistry`. */
 struct EventPointFilter {
-  std::optional<EventPointType> type;
+  std::optional<EventPointType> type = std::nullopt;
   QString targetSubstring;
-  std::optional<int> matchingRank;
-  std::optional<bool> enabledOnly;
+  std::optional<int> matchingRank = std::nullopt;
+  std::optional<bool> enabledOnly = std::nullopt;
   QString groupName;
   bool dependentOnly = false;
 };

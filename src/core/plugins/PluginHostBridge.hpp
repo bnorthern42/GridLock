@@ -22,6 +22,7 @@
 #include "ui_surfaces/DeclarativeUiRegistry.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -117,13 +118,13 @@ class PluginHostBridge : public QObject {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_activeRank;
   }
-  void setRequestTimeoutMs(int timeoutMs) {
+  void setRequestTimeout(std::chrono::milliseconds timeout) {
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_timeoutMs = (std::max)(10, timeoutMs);
+    m_timeout = (std::max)(std::chrono::milliseconds(10), timeout);
   }
-  int requestTimeoutMs() const {
+  std::chrono::milliseconds requestTimeout() const {
     std::lock_guard<std::mutex> lock(m_mutex);
-    return m_timeoutMs;
+    return m_timeout;
   }
 
   int32_t liveAllocationCount() const noexcept { return m_coreSubSystem.liveAllocationCount(); }
@@ -197,7 +198,7 @@ class PluginHostBridge : public QObject {
   QPointer<gridlock::core::MpiQueueAnalyzer> m_externalQueueAnalyzer;
   std::function<void(bool)> m_callbackScopeHook;
   int32_t m_activeRank = 0;
-  int m_timeoutMs = 2500;
+  std::chrono::milliseconds m_timeout = std::chrono::milliseconds(2500);
 };
 
 }  // namespace gridlock::core::plugins

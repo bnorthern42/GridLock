@@ -213,7 +213,7 @@ class TreeSitterService : public QObject {
 
   std::mutex m_mutex;
   std::condition_variable_any m_cv;
-  std::optional<ParseJob> m_pendingJob;
+  std::optional<ParseJob> m_pendingJob = std::nullopt;
   bool m_workerPaused = false;
   std::atomic<uint64_t> m_latestRequestSeq{0};
   std::atomic<uint64_t> m_latestRequestedRevision{0};

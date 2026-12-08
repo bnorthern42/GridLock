@@ -163,7 +163,7 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
   sv->setCursorPosition(1, 0);
   emit diagTable->cellActivated(0, 0);
   QApplication::processEvents();
-  QCOMPARE(sv->getCurrentLineNumber(), targetLine);
+  QCOMPARE(sv->currentLineNumber(), targetLine);
 
   // 3. Pre-launch Run without Debugger on broken code must route through Build tab and stay on Build on failure.
   if (auto* po = mw.findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) {

@@ -697,10 +697,10 @@ void SourceCodeView::refreshFoldRegions() {
     m_foldRegions = core::utils::SourceCodeFoldEngine::computeFoldRegions(toPlainText(), lang);
     m_foldRegionEndByStart.clear();
     m_foldRegionEndByStart.reserve(m_foldRegions.size());
-    for (const auto& r : m_foldRegions) m_foldRegionEndByStart.insert(r.startLine, r.endLine);
+    for (const auto& r : std::as_const(m_foldRegions)) m_foldRegionEndByStart.insert(r.startLine, r.endLine);
 
     QSet<int> validFolded;
-    for (int startLn : m_foldedStartLines) if (m_foldRegionEndByStart.contains(startLn)) validFolded.insert(startLn);
+    for (int startLn : std::as_const(m_foldedStartLines)) if (m_foldRegionEndByStart.contains(startLn)) validFolded.insert(startLn);
     m_foldedStartLines = std::move(validFolded);
     applyFoldVisibility();
 }
@@ -708,7 +708,7 @@ void SourceCodeView::refreshFoldRegions() {
 void SourceCodeView::applyFoldVisibility() {
     QVector<std::pair<int, int>> hiddenSpans;
     hiddenSpans.reserve(m_foldedStartLines.size());
-    for (int startLn : m_foldedStartLines) {
+    for (int startLn : std::as_const(m_foldedStartLines)) {
         const int endLn = m_foldRegionEndByStart.value(startLn, 0);
         if (endLn > startLn) hiddenSpans.append({startLn + 1, endLn});
     }
@@ -731,7 +731,7 @@ bool SourceCodeView::foldBlockAtLine(int lineOneBased) {
         targetStart = lineOneBased;
     } else {
         int bestSpan = (std::numeric_limits<int>::max)();
-        for (const auto& r : m_foldRegions) {
+        for (const auto& r : std::as_const(m_foldRegions)) {
             if (r.startLine <= lineOneBased && lineOneBased <= r.endLine && !m_foldedStartLines.contains(r.startLine)) {
                 const int span = r.endLine - r.startLine;
                 if (span < bestSpan || (span == bestSpan && r.startLine > targetStart)) { bestSpan = span; targetStart = r.startLine; }
@@ -741,7 +741,7 @@ bool SourceCodeView::foldBlockAtLine(int lineOneBased) {
     if (targetStart <= 0) return false;
     m_foldedStartLines.insert(targetStart);
     applyFoldVisibility();
-    const int curLine = getCurrentLineNumber();
+    const int curLine = currentLineNumber();
     if (curLine > targetStart && curLine <= m_foldRegionEndByStart.value(targetStart, 0)) {
         setCursorPosition(targetStart, 0);
     }

@@ -13,10 +13,10 @@
 namespace gridlock::core::managers::detail {
 
 /** @brief Returns the high-contrast Light Mode workstation QSS overlay. */
-QString getHighContrastLightQssOverlay();
+QString highContrastLightQssOverlay();
 
 /** @brief Returns the high-density dark-slate or light workstation QSS overlay. */
-QString getHighDensityQssOverlay(bool isDark = true);
+QString highDensityQssOverlay(bool isDark = true);
 
 /** @brief Synchronizes QApplication's QPalette roles with the active ThemePalette tokens. */
 void applyApplicationPalette(const ThemeManager::ThemePalette& tp);

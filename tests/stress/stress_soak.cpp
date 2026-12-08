@@ -319,7 +319,7 @@ void runDapAndSystemBackendChaosRound(std::mt19937_64& rng, const QString& stagi
 
   {
     auto dap = std::make_unique<DapCoordinator>();
-    dap->setRequestTimeoutMs(10);
+    dap->setRequestTimeout(std::chrono::milliseconds(10));
 
     // Exercise timeout sweep + inbound DAP JSON-RPC framing + async NativeMemoryReader heatmap read.
     dap->sendRequest(QStringLiteral("threads"), QJsonObject{});

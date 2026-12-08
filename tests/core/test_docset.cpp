@@ -116,7 +116,7 @@ void testZealDocsetAutoDiscoveryAndHtmlLoading() {
     QVERIFY(!results.isEmpty());
     QCOMPARE(results.first().first, QStringLiteral("printf"));
 
-    const QString renderedHtml = manager.getEntryHtmlForPath(results.first().second);
+    const QString renderedHtml = manager.entryHtmlForPath(results.first().second);
     QVERIFY2(renderedHtml.contains(QStringLiteral("Formatted output conversion")),
              "getEntryHtmlForPath must load real HTML content from disk after stripping #top anchor");
     QVERIFY2(renderedHtml.contains(QStringLiteral("#16181d"), Qt::CaseInsensitive),
@@ -182,7 +182,7 @@ void TestDocset::testSearch() {
     const auto builtinResults = manager.search(QStringLiteral("MPI_Init"));
     QVERIFY(!builtinResults.isEmpty());
     QCOMPARE(builtinResults.first().first, QStringLiteral("MPI_Init"));
-    QVERIFY(manager.getEntryHtmlForPath(builtinResults.first().second).contains(QStringLiteral("MPI_Init")));
+    QVERIFY(manager.entryHtmlForPath(builtinResults.first().second).contains(QStringLiteral("MPI_Init")));
     QVERIFY(manager.lookupX86InstructionHtml(QStringLiteral("mov")).contains(QStringLiteral("MOV")));
     return;
 #else

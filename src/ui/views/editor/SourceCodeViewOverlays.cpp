@@ -77,7 +77,7 @@ void SourceCodeView::highlightCurrentLine() {
         spans.append(s);
     };
 
-    addFullLine(getCurrentLineNumber(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104));
+    addFullLine(currentLineNumber(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104));
     for (const auto& bp : m_anchoredBreakpoints) {
         const int bpLine = resolvedBreakpointLine(bp);
         if (bpLine <= 0 || bpLine == m_executionLine) continue;
@@ -518,7 +518,7 @@ void SourceCodeView::syncCursorAndSelectionToPluginStore() {
     }
     const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
     const auto primary = sels.primary();
-    const auto curLine = static_cast<uint32_t>(getCurrentLineNumber());
+    const auto curLine = static_cast<uint32_t>(currentLineNumber());
     const auto curCol = static_cast<uint32_t>(cursorColumnZeroBased());
     uint32_t sl = curLine, sc = curCol, el = curLine, ec = curCol;
     const bool hasSel = !primary.is_caret();
@@ -714,7 +714,7 @@ void SourceCodeView::rehighlightDocument() {
     if (m_treeSitter) m_treeSitter->rehighlight();
     if (viewport()) viewport()->update();
 }
-int SourceCodeView::getCurrentLineNumber() const {
+int SourceCodeView::currentLineNumber() const {
     const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
     return static_cast<int>(m_engine.offset_to_point(sels.primary().active_byte).line) + 1;
 }

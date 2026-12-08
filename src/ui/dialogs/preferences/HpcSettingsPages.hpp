@@ -34,7 +34,7 @@ public:
     bool strictAffinity() const;
     bool enableSlurmMenu() const;
     int baseGdbserverPort() const;
-    int attachRetryTimeoutSec() const;
+    std::chrono::seconds attachRetryTimeout() const;
     bool validatePortRange(int configuredRanks);
     QString portValidationText() const;
 

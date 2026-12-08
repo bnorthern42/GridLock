@@ -169,25 +169,26 @@ int DapCoordinator::sendRequest(const QString& command,
   if (!arguments.isEmpty()) {
     request["arguments"] = arguments;
   }
-  if (command != QLatin1String("disconnect") && m_requestTimeoutMs > 0 &&
+  if (command != QLatin1String("disconnect") && m_requestTimeout > std::chrono::milliseconds::zero() &&
       (m_state == SessionState::Launching || m_state == SessionState::Queued ||
        m_state == SessionState::Running || m_state == SessionState::Paused)) {
     const qint64 nowMs = m_requestClock.isValid() ? m_requestClock.elapsed() : 0;
-    m_pendingRequests.insert(seq, PendingDapRequest{command, nowMs + m_requestTimeoutMs, std::move(onTimeout)});
+    const qint64 requestBudgetMs = static_cast<qint64>(m_requestTimeout / std::chrono::milliseconds(1));
+    m_pendingRequests.insert(seq, PendingDapRequest{command, nowMs + requestBudgetMs, std::move(onTimeout)});
     if (m_requestTimeoutTimer && !m_requestTimeoutTimer->isActive()) {
-      m_requestTimeoutTimer->start((std::min)(1000, (std::max)(10, m_requestTimeoutMs / 2)));
+      m_requestTimeoutTimer->start(std::clamp(m_requestTimeout / 2, std::chrono::milliseconds(10), std::chrono::milliseconds(1000)));
     }
   }
   sendRawMessage(request);
   return seq;
 }
 
-void DapCoordinator::setRequestTimeoutMs(int timeoutMs) {
-  m_requestTimeoutMs = timeoutMs;
+void DapCoordinator::setRequestTimeout(std::chrono::milliseconds timeout) {
+  m_requestTimeout = timeout;
   if (!m_requestTimeoutTimer) return;
-  if (m_requestTimeoutMs <= 0) { m_requestTimeoutTimer->stop(); return; }
+  if (m_requestTimeout <= std::chrono::milliseconds::zero()) { m_requestTimeoutTimer->stop(); return; }
   if (m_requestTimeoutTimer->isActive()) {
-    m_requestTimeoutTimer->start((std::min)(1000, (std::max)(10, m_requestTimeoutMs / 2)));
+    m_requestTimeoutTimer->start(std::clamp(m_requestTimeout / 2, std::chrono::milliseconds(10), std::chrono::milliseconds(1000)));
   }
 }
 
@@ -214,7 +215,8 @@ int DapCoordinator::sweepExpiredRequests() {
   for (int seq : expiredSeqs) {
     const PendingDapRequest req = m_pendingRequests.take(seq);
     const QString errMsg = QStringLiteral("DAP request '%1' (seq %2) timed out after %3 ms.")
-                               .arg(req.command).arg(seq).arg(m_requestTimeoutMs);
+                               .arg(req.command, QString::number(seq),
+                                    QString::number(static_cast<qint64>(m_requestTimeout / std::chrono::milliseconds(1))));
     m_stackTraceRequests.remove(seq);
     m_scopesRequests.remove(seq);
     m_variablesRequests.remove(seq);
@@ -451,7 +453,7 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
         if (m_setVariableRequests.contains(respSeq)) {
           const auto sv = m_setVariableRequests.take(respSeq);
           sendDebuggerCommand(sv.rankId, QStringLiteral("expr %1 = %2").arg(sv.expression, sv.newValue));
-          const int activeFrame = getActiveFrameId(sv.rankId);
+          const int activeFrame = activeFrameId(sv.rankId);
           if (activeFrame >= 0) requestScopes(activeFrame, sv.rankId);
         }
         if (m_replRequests.contains(respSeq)) {
@@ -567,7 +569,7 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
     } else if (command == "setVariable") {
       if (m_setVariableRequests.contains(respSeq)) {
         const auto sv = m_setVariableRequests.take(respSeq);
-        const int activeFrame = getActiveFrameId(sv.rankId);
+        const int activeFrame = activeFrameId(sv.rankId);
         if (activeFrame >= 0) requestScopes(activeFrame, sv.rankId);
       }
     } else if (command == "variables") {

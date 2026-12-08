@@ -286,7 +286,7 @@ void TestMainWindowUI::testSlurmParserPersistenceAndLocalBackendWorkflow() {
 
     auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800); mw.show(); QApplication::processEvents();
     auto* slurmBackend = dynamic_cast<gridlock::core::LocalSlurmBackend*>(mw.hpcBackend());
-    QVERIFY(slurmBackend != nullptr); slurmBackend->setPollIntervalMs(20);
+    QVERIFY(slurmBackend != nullptr); slurmBackend->setPollInterval(std::chrono::milliseconds(20));
 
     // Open the .cpp source file so m_currentFile is a .cpp file, while loading the compiled binary target.
     QVERIFY(mw.loadBinaryTarget(binFile));

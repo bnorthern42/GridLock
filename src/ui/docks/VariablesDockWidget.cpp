@@ -372,7 +372,8 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
     const QString varName = m_model->data(srcIdx.siblingAtColumn(0), Qt::DisplayRole).toString().trimmed();
     const QString varVal = m_model->data(srcIdx.siblingAtColumn(1), Qt::DisplayRole).toString().trimmed();
     const QString varTyp = m_model->data(srcIdx.siblingAtColumn(2), Qt::DisplayRole).toString().trimmed();
-    const bool isLeafEditable = (m_model->flags(srcIdx.siblingAtColumn(1)) & Qt::ItemIsEditable);
+    const bool isLeafEditable =
+        srcIdx.isValid() && m_model->flags(srcIdx.siblingAtColumn(1)).testFlag(Qt::ItemIsEditable);
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
     const QPersistentModelIndex persistentProxy(proxyIdx);

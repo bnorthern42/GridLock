@@ -229,7 +229,7 @@ StructLayoutReport DwarfStructLayoutAnalyzer::parseGdbPtypeOutput(const QString&
 
 StructLayoutReport DwarfStructLayoutAnalyzer::analyzeStructFromBinary(const QString& binaryPath,
                                                                       const QString& typeName,
-                                                                      int timeoutMs,
+                                                                      std::chrono::milliseconds timeout,
                                                                       bool allowLibdw) {
     StructLayoutReport err;
     err.structName = typeName.trimmed();
@@ -280,7 +280,8 @@ StructLayoutReport DwarfStructLayoutAnalyzer::analyzeStructFromBinary(const QStr
     proc.start(gdbPath, {QStringLiteral("-batch"), QStringLiteral("-nx"), QStringLiteral("-q"),
                          QStringLiteral("-ex"), QStringLiteral("ptype /o ") + err.structName,
                          QStringLiteral("--"), binInfo.absoluteFilePath()});
-    if (!proc.waitForFinished(std::clamp(timeoutMs, 500, 15000))) {
+    const auto clamped = std::clamp(timeout, std::chrono::milliseconds(500), std::chrono::milliseconds(15000));
+    if (!proc.waitForFinished(static_cast<int>(clamped / std::chrono::milliseconds(1)))) {
         proc.kill();
         (void)proc.waitForFinished(1000);
         err.errorMessage = QStringLiteral("Timed out inspecting struct '%1' via gdb.").arg(err.structName);
@@ -296,8 +297,8 @@ StructLayoutReport DwarfStructLayoutAnalyzer::analyzeStructFromBinary(const QStr
 
 StructLayoutReport DwarfStructLayoutAnalyzer::inspectBinaryStruct(const QString& binaryPath,
                                                                   const QString& structName,
-                                                                  int timeoutMs) {
-    return analyzeStructFromBinary(binaryPath, structName, timeoutMs, true);
+                                                                  std::chrono::milliseconds timeout) {
+    return analyzeStructFromBinary(binaryPath, structName, timeout, true);
 }
 
 QString DwarfStructLayoutAnalyzer::decodeFieldValue(const StructFieldLayout& field,

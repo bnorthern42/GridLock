@@ -88,7 +88,6 @@ public:
 
     // --- Document, Cursor, Viewport & Standard Editing Surface ---
     [[nodiscard]] QString toPlainText() const;
-    [[nodiscard]] QString getPlainText() const { return toPlainText(); }
     void setPlainText(const QString& text);
     void appendPlainText(const QString& text);
     void insertPlainText(const QString& text);
@@ -246,7 +245,7 @@ public:
     QString gutterMarkerStateForLine(int lineOneBased) const;
 
     // --- Editing, LSP, Diagnostics & Git Gutter ---
-    int getCurrentLineNumber() const;
+    int currentLineNumber() const;
     void toggleLineComment();
     QStringList editorCompletionsAtLine(int lineOneBased, const QString& linePrefix) const;
     void triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased);
@@ -509,7 +508,7 @@ private:
     int m_hoveredGutterLine = -1;
     int m_activeFocusRank = 0;
     bool m_hasActiveRankSelection = false;
-    std::optional<core::execution::TriggerScope> m_timepointRankScope;
+    std::optional<core::execution::TriggerScope> m_timepointRankScope = std::nullopt;
     bool m_pcDragCandidate = false;
     bool m_draggingExecutionPc = false;
     bool m_hasUnmatchedBracket = false;

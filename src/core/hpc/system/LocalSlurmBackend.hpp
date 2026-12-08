@@ -14,6 +14,8 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+
+#include <chrono>
 #include <memory>
 
 namespace gridlock::core {
@@ -44,8 +46,8 @@ class LocalSlurmBackend : public HpcBackend {
   /** @brief Cancels the currently active or queued Slurm job (`scancel`) and tears down any SSH forward tunnel. */
   void cancelActiveJob();
 
-  /** @brief Configures the `squeue` poll interval in milliseconds (default `1000`, clamped `>= 10`). */
-  void setPollIntervalMs(int intervalMs);
+  /** @brief Configures the `squeue` poll interval (default `1000 ms`, clamped `>= 10 ms`). */
+  void setPollInterval(std::chrono::milliseconds interval);
   /** @brief Configures the starting TCP port (`base_port + rank`, default `2345`) for per-rank `gdbserver` listeners. */
   void setBasePort(int basePort);
   /** @brief Overrides the shared staging directory where wrapper and `.sbatch` scripts are written. */
@@ -109,7 +111,7 @@ class LocalSlurmBackend : public HpcBackend {
                                  const QString& stagingDir) const;
 
   QTimer* m_pollTimer = nullptr;
-  int m_pollIntervalMs = 1000;
+  std::chrono::milliseconds m_pollInterval = std::chrono::milliseconds(1000);
   int m_basePort = 2345;
   bool m_basePortOverridden = false;
   int m_activeJobId = -1;

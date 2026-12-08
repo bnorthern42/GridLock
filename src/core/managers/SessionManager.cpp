@@ -459,7 +459,7 @@ void SessionManager::clearRecentSessions() {
 /**
  * @brief Returns legacy or persisted MRU entries for backward-compatible callers.
  */
-QStringList SessionManager::getMruSessions() const {
+QStringList SessionManager::mruSessions() const {
     return m_mruSessions.isEmpty() ? recentSessions() : m_mruSessions;
 }
 

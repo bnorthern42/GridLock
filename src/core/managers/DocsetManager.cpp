@@ -131,7 +131,7 @@ QStringList DocsetManager::loadedDocsetNames() const {
 /**
  * @brief Returns the list of currently mounted `.docset` bundle paths.
  */
-QStringList DocsetManager::getActiveDocsetPaths() const {
+QStringList DocsetManager::activeDocsetPaths() const {
     return m_activeDocsetPaths;
 }
 

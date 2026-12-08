@@ -302,8 +302,8 @@ bool EventPointRegistry::updateEventPoint(const EventPointSpec& spec) {
 
 bool EventPointRegistry::removeEventPoint(uint64_t id) {
   if (id == 0) return false;
-  std::optional<EventPointSpec> removedSpec;
-  for (const auto& s : m_items) {
+  std::optional<EventPointSpec> removedSpec = std::nullopt;
+  for (const auto& s : std::as_const(m_items)) {
     if (s.id == id) {
       removedSpec = s;
       break;

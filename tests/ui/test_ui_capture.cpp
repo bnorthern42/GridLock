@@ -70,7 +70,7 @@ void TestMainWindowUI::testMpiLdLibraryPathAndSlurmDestructorCancel() {
     {
         gridlock::core::LocalSlurmBackend backend;
         backend.setStagingDirectory(tmpDir.path());
-        backend.setPollIntervalMs(60000);
+        backend.setPollInterval(std::chrono::milliseconds(60000));
         backend.submitDebugJob(QStringLiteral("#!/bin/bash\n#SBATCH --nodes=1\n#SBATCH --ntasks=1\n{BINARY}\n"), QStringLiteral("/bin/true"));
         QTRY_COMPARE_WITH_TIMEOUT(backend.activeJobId(), 99412, 3000);
     }

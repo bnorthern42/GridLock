@@ -26,6 +26,8 @@
 #include <QTextBrowser>
 #include <QTimer>
 #include <QVector>
+
+#include <chrono>
 #include <optional>
 
 namespace gridlock::ui {
@@ -158,7 +160,8 @@ public:
      * @param timeoutMs Maximum wait time in milliseconds for the repository CLI subprocess.
      * @return Total number of visible package rows populated into the table.
      */
-    int searchPackagesSynchronously(const QString& query, int timeoutMs = 3000);
+    int searchPackagesSynchronously(const QString& query,
+                                    std::chrono::milliseconds timeout = std::chrono::milliseconds(3000));
 
     /**
      * @brief Executes an asynchronous two-stage package query against the active host backend.

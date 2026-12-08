@@ -88,7 +88,7 @@ void CoreApiSubSystem::clearAll() {
     m_contextsByPluginId.clear();
   }
   int32_t freed = 0;
-  for (auto& [ctxPtr, ptrs] : leftover) {
+  for (const auto& [ctxPtr, ptrs] : leftover) {
     (void)ctxPtr;
     for (void* p : ptrs) {
       std::free(p);

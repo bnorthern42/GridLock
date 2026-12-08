@@ -486,7 +486,7 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
         } else {
             nameItem->setText(key);
         }
-        nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
+        nameItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
 
         QTableWidgetItem* valItem = m_table->item(row, 1);
         if (!valItem) {
@@ -495,7 +495,8 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
         } else {
             valItem->setText(regVal);
         }
-        valItem->setFlags(valItem->flags() | Qt::ItemIsEditable);
+        valItem->setFlags(!key.isEmpty() ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable)
+                                         : (Qt::ItemIsEnabled | Qt::ItemIsSelectable));
 
         QColor roleColor = isDark ? QColor("#d4d7dc") : QColor("#1f2328");
         if (key == QStringLiteral("rip") || key == QStringLiteral("eip") || key == QStringLiteral("pc")) {

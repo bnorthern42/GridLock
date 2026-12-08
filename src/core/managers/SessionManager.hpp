@@ -126,7 +126,7 @@ public:
     void clearRecentSessions();
 
     /** @brief Returns legacy or persisted MRU session paths for backward-compatible callers. */
-    QStringList getMruSessions() const;
+    QStringList mruSessions() const;
 
     /**
      * @brief Promotes or inserts filePath at the front of the MRU session list.

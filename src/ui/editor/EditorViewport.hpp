@@ -16,6 +16,7 @@
 #include <QRect>
 #include <QTimer>
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
 
@@ -63,8 +64,8 @@ class EditorViewport : public QAbstractScrollArea {
   void set_palette_colors(const EditorViewportPalette& palette);
   [[nodiscard]] const EditorViewportPalette& palette_colors() const noexcept { return m_palette; }
 
-  /** @brief Configures caret blink interval in ms (`<= 0` disables blinking) and reduced-motion mode. */
-  void set_caret_blink_interval(int interval_ms);
+  /** @brief Configures caret blink interval (`<= 0 ms` disables blinking) and reduced-motion mode. */
+  void set_caret_blink_interval(std::chrono::milliseconds interval);
   void set_reduced_motion(bool reduced);
   [[nodiscard]] bool reduced_motion() const noexcept { return m_reducedMotion; }
   [[nodiscard]] bool is_caret_blink_active() const noexcept { return m_blinkTimer.isActive(); }
@@ -178,7 +179,7 @@ class EditorViewport : public QAbstractScrollArea {
   mutable TextLayoutCache m_layoutCache;
   EditorViewportPalette m_palette;
   QTimer m_blinkTimer;
-  int m_blinkIntervalMs = 530;
+  std::chrono::milliseconds m_blinkInterval = std::chrono::milliseconds(530);
   bool m_reducedMotion = false;
   bool m_caretVisible = true;
   EditorCursorStyle m_cursorStyle = EditorCursorStyle::Bar;

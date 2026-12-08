@@ -120,8 +120,6 @@ public:
     /** @brief Returns the positional binary, source file, or workspace directory path. */
     QString targetPath() const;
 
-    /** @brief Returns the first positional source/binary file argument, or empty if none. */
-    QString getTestFilePath() const;
 
     /** @brief Returns inferior command-line arguments supplied after `--` (or extra positionals). */
     QStringList programArgs() const { return m_options.programArgs; }

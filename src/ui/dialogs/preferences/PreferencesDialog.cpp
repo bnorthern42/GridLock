@@ -332,7 +332,7 @@ void PreferencesDialog::apply() {
     const int savedBasePort = portValid ? m_hpcPage->baseGdbserverPort() : cfg.hpcSettings().baseGdbserverPort;
     cfg.saveHpcSettings({m_hpcPage->hostsFile(), m_hpcPage->envVars(), m_hpcPage->strictAffinity(),
                          m_hpcPage->enableSlurmMenu(), savedBasePort,
-                         m_hpcPage->attachRetryTimeoutSec()});
+                         m_hpcPage->attachRetryTimeout()});
     cfg.saveSshSettings({m_hpcIntegrationPage->sshHost(), m_hpcIntegrationPage->sshUser(), m_hpcIntegrationPage->sshKeyPath()});
     cfg.saveSlurmSettings(m_hpcIntegrationPage->toSlurmSettings());
 

@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include <cstdint>
-
 #include <QRegularExpression>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 #include <Qt>
+
 #include <algorithm>
+#include <cstdint>
 
 class QAction;
 class QCheckBox;

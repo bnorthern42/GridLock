@@ -269,7 +269,6 @@ QString CliParser::targetPath() const {
 }
 
 /** @brief Returns the optional positional target file path, or an empty string. */
-QString CliParser::getTestFilePath() const { return targetPath(); }
 
 /** @brief Formats `programArgs()` as a shell-safe argument string preserving spaces/quotes. */
 QString CliParser::programArgsString() const {

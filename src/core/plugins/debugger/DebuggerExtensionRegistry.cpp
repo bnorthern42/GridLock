@@ -298,11 +298,11 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSendMiAsync(
 
     QPointer<DebuggerExtensionRegistry> selfGuard(self);
     QPointer<PluginHostBridge> bridgeGuard(ctx->bridge);
-    const int timeoutMs = ctx->bridge->requestTimeoutMs();
+    const std::chrono::milliseconds timeout = ctx->bridge->requestTimeout();
 
     QMetaObject::invokeMethod(
         self,
-        [selfGuard, bridgeGuard, reqId, rank, cmd, timeoutMs]() {
+        [selfGuard, bridgeGuard, reqId, rank, cmd, timeout]() {
           if (!selfGuard || !bridgeGuard) return;
           auto* coord = bridgeGuard->coordinator();
           if (coord == nullptr || rank < 0 || rank >= coord->processCount()) {
@@ -341,7 +341,7 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSendMiAsync(
                     reqId, rank, isErr ? GRIDLOCK_ERR_EVAL_FAILED : GRIDLOCK_OK, strippedPayload);
               });
 
-          QTimer::singleShot(timeoutMs, selfGuard.data(), [selfGuard, connHolder, reqId, rank]() {
+          QTimer::singleShot(timeout, selfGuard.data(), [selfGuard, connHolder, reqId, rank]() {
             QObject::disconnect(*connHolder);
             if (selfGuard) {
               selfGuard->completePendingMiRequest(reqId, rank, GRIDLOCK_ERR_TIMEOUT, QString());
@@ -429,7 +429,7 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbEvalExpr(
     QString escaped = expr;
     escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
     const QString miExprCmd = QStringLiteral("-data-evaluate-expression \"%1\"").arg(escaped);
-    const int timeoutMs = ctx->bridge->requestTimeoutMs();
+    const std::chrono::milliseconds timeout = ctx->bridge->requestTimeout();
 
     GridLockStatus evalStatus = GRIDLOCK_ERR_TIMEOUT;
     QString evalOutput;
@@ -480,7 +480,7 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbEvalExpr(
             }
             loop.quit();
           });
-      timer.start(timeoutMs);
+      timer.start(timeout);
       coordGuard->sendCommand(rank, tokPrefix + miExprCmd);
       loop.exec(QEventLoop::ExcludeUserInputEvents);
       QObject::disconnect(conn);

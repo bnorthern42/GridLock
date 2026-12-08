@@ -153,12 +153,12 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
 
 Qt::ItemFlags VariableTreeModel::flags(const QModelIndex& index) const {
     if (!index.isValid()) return Qt::NoItemFlags;
-    Qt::ItemFlags f = QAbstractItemModel::flags(index);
+    const Qt::ItemFlags f = QAbstractItemModel::flags(index);
     const VariableNode* node = getNode(index);
-    if (index.column() == 1 && node && node != m_rootNode.get() && !isCompositeVariable(node) && node->children.empty()) {
-        f |= Qt::ItemIsEditable;
-    }
-    return f;
+    const bool editable = (index.column() == 1 && node && node != m_rootNode.get() &&
+                           node->type != QLatin1String("status") && !isCompositeVariable(node) &&
+                           node->children.empty());
+    return editable ? (f | Qt::ItemIsEditable) : f;
 }
 
 bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value, int role) {

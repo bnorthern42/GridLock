@@ -342,7 +342,7 @@ bool MainWindow::runToCursorWorkflow(const QString& filePath, int lineOneBased) 
     }
     SourceCodeView* sv = sourceCodeView();
     const QString targetFile = !filePath.trimmed().isEmpty() ? filePath.trimmed() : (sv && !sv->currentFile().isEmpty() ? sv->currentFile() : activeTargetSourcePath());
-    const int targetLine = (lineOneBased > 0) ? lineOneBased : (sv ? sv->getCurrentLineNumber() : -1);
+    const int targetLine = (lineOneBased > 0) ? lineOneBased : (sv ? sv->currentLineNumber() : -1);
     if (targetFile.isEmpty() || targetLine <= 0) return false;
     if (m_previewFixtureOnly) { if (sv) sv->highlightExecutionLine(targetLine); return true; }
     if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;

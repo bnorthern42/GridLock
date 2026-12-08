@@ -596,7 +596,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
   if (auto* pkgWidget = static_cast<HpcConsoleWidget*>(m_spackManager)) {
     selectBottomToolGroup(QStringLiteral("Docs"));
     if (m_bottomTabs) m_bottomTabs->setCurrentWidget(pkgWidget);
-    pkgWidget->searchPackagesSynchronously(QStringLiteral("mpi"), 3000);
+    pkgWidget->searchPackagesSynchronously(QStringLiteral("mpi"), std::chrono::milliseconds(3000));
     pkgWidget->setViewMode(QStringLiteral("Table"));
     if (!saveGrab(QStringLiteral("package_manager_mpi_search.png")) || !saveGrab(QStringLiteral("hpc_package_manager_search.png"))) return false;
     pkgWidget->setViewMode(QStringLiteral("List"));

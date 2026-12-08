@@ -17,7 +17,7 @@ namespace gridlock::core::managers {
 
 namespace detail {
 
-QString getHighContrastLightQssOverlay() {
+QString highContrastLightQssOverlay() {
     return QStringLiteral(
         "\n/* High-Contrast Light Workstation Design System */\n"
         "QMainWindow, QWidget#centralWidget, QDialog, QWizard { background: #f6f8fa; color: #1f2328; }\n"
@@ -93,8 +93,8 @@ QString getHighContrastLightQssOverlay() {
         "#cutterStatusTelemetry, #cutterDisasmBadge, #cutterDisasmStats, QLabel, QCheckBox { color: #1f2328; font-size: 9pt; }\n");
 }
 
-QString getHighDensityQssOverlay(bool isDark) {
-    if (!isDark) return getHighContrastLightQssOverlay();
+QString highDensityQssOverlay(bool isDark) {
+    if (!isDark) return highContrastLightQssOverlay();
     return QStringLiteral(
         "\n/* Dark High-Density Workstation Design System */\n"
         "QMainWindow, QWidget#centralWidget { background: #16181d; }\n"
@@ -331,7 +331,7 @@ void applyApplicationPalette(const ThemeManager::ThemePalette& tp) {
 QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFontSize,
                                    const QString& uiFontStack, const QString& codeFontStack,
                                    const QString& themeId) {
-    QString overlay = getHighDensityQssOverlay(isDark);
+    QString overlay = highDensityQssOverlay(isDark);
     const int uiPt = std::clamp(uiFontSize, 8, 32);
     const QString uiPtRule = QStringLiteral("font-size: %1pt;").arg(uiPt);
     overlay.replace(QStringLiteral("font-size: 9pt;"), uiPtRule);

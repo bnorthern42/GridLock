@@ -12,10 +12,6 @@
 
 #include <functional>
 #include <memory>
-#include <string>
-#include <utility>
-#include <vector>
-
 #include <QDir>
 #include <QKeySequence>
 #include <QHash>
@@ -26,6 +22,11 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QStringList>
+
+#include <chrono>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace gridlock::core {
 
@@ -56,7 +57,7 @@ struct HpcSettings {
   bool strictAffinity = false;     ///< Pass `--map-by node` to enforce strict node affinity.
   bool enableSlurmMenu = false;    ///< Opt-in toggle showing "Submit Slurm Job..." in the File menu.
   int baseGdbserverPort = 2345;    ///< Starting TCP port (`base + rank`) for Slurm/remote `gdbserver` listeners.
-  int attachRetryTimeoutSec = 15;  ///< Startup retry window (seconds) for remote `gdbserver` sockets.
+  std::chrono::seconds attachRetryTimeout = std::chrono::seconds(15); ///< Startup retry window for remote `gdbserver` sockets.
 };
 
 /**

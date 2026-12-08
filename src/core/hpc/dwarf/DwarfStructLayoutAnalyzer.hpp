@@ -5,12 +5,13 @@
 
 #pragma once
 
+#include <QByteArray>
+#include <QString>
+
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
-
-#include <QByteArray>
-#include <QString>
 
 namespace gridlock::core::hpc {
 
@@ -84,13 +85,13 @@ public:
     /** @brief Inspects @p typeName in @p binaryPath directly via libdw when available, falling back to GDB `ptype /o`. */
     static StructLayoutReport analyzeStructFromBinary(const QString& binaryPath,
                                                       const QString& typeName,
-                                                      int timeoutMs = 4000,
+                                                      std::chrono::milliseconds timeout = std::chrono::milliseconds(4000),
                                                       bool allowLibdw = true);
 
     /** @brief Inspects @p structName in @p binaryPath via libdw or `gdb -batch -nx -ex "ptype /o ..."`. */
     static StructLayoutReport inspectBinaryStruct(const QString& binaryPath,
                                                   const QString& structName,
-                                                  int timeoutMs = 4000);
+                                                  std::chrono::milliseconds timeout = std::chrono::milliseconds(4000));
 
     /** @brief Decodes a scalar/pointer/bitfield value from @p rawBytes at `field.byteOffset + baseOffset`. */
     static QString decodeFieldValue(const StructFieldLayout& field,

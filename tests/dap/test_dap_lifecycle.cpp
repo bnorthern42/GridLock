@@ -246,8 +246,8 @@ void TestDapLifecycle::testPreLaunchBinaryVerification() {
 
 void TestDapLifecycle::testRequestTimeoutExpiration() {
     MockDapCoordinatorLifecycle dap;
-    dap.setRequestTimeoutMs(60);
-    QCOMPARE(dap.requestTimeoutMs(), 60);
+    dap.setRequestTimeout(std::chrono::milliseconds(60));
+    QCOMPARE(dap.requestTimeout(), std::chrono::milliseconds(60));
 
     QSignalSpy timeoutSpy(&dap, &DapCoordinator::requestTimedOut);
     QSignalSpy errSpy(&dap, &DapCoordinator::errorOccurred);
@@ -370,11 +370,11 @@ void TestDapLifecycle::testFailedResponsesStateTransitionsAndFrameInvalidation()
     const int stSeq = stDoc["seq"].toInt();
     feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"stackTrace\",\"body\":{\"stackFrames\":[{\"id\":77,\"name\":\"solve\",\"line\":12}]}}")
                  .arg(stSeq).toUtf8());
-    QCOMPARE(dap.getActiveFrameId(0), 77);
+    QCOMPARE(dap.activeFrameId(0), 77);
 
     int frameIdSeenDuringStop = 999;
     connect(&dap, &DapCoordinator::executionStopped, [&](int rank, const QString&) {
-        frameIdSeenDuringStop = dap.getActiveFrameId(rank);
+        frameIdSeenDuringStop = dap.activeFrameId(rank);
     });
     feedJson("{\"type\":\"event\",\"event\":\"stopped\",\"body\":{\"reason\":\"step\",\"threadId\":1}}");
     QCOMPARE(frameIdSeenDuringStop, -1);
@@ -384,10 +384,10 @@ void TestDapLifecycle::testFailedResponsesStateTransitionsAndFrameInvalidation()
     const QJsonObject stDoc2 = QJsonDocument::fromJson(dap.lastWrittenData.mid(dap.lastWrittenData.indexOf("\r\n\r\n") + 4)).object();
     feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"stackTrace\",\"body\":{\"stackFrames\":[{\"id\":88,\"name\":\"solve\",\"line\":13}]}}")
                  .arg(stDoc2["seq"].toInt()).toUtf8());
-    QCOMPARE(dap.getActiveFrameId(0), 88);
+    QCOMPARE(dap.activeFrameId(0), 88);
     dap.continueExecution(1);
     QCOMPARE(dap.mockState(), SessionState::Running);
-    QCOMPARE(dap.getActiveFrameId(0), -1);
+    QCOMPARE(dap.activeFrameId(0), -1);
 
     // DAP continued event also transitions Paused -> Running and clears active frame.
     dap.setMockState(SessionState::Paused);

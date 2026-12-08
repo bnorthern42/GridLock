@@ -241,7 +241,8 @@ void TestLibdwDwarf::testDwarfLineLookupInlineChainAndStructLayout() {
     QVERIFY2(objdumpAddr != 0ULL, "objdump --dwarf=decodedline fallback must resolve source line 25");
 
     const StructLayoutReport gdbFallbackRep =
-        DwarfStructLayoutAnalyzer::analyzeStructFromBinary(structBin, QStringLiteral("HaloParticle"), 4000, false);
+        DwarfStructLayoutAnalyzer::analyzeStructFromBinary(structBin, QStringLiteral("HaloParticle"),
+                                                           std::chrono::milliseconds(4000), false);
     if (!QStandardPaths::findExecutable(QStringLiteral("gdb")).isEmpty()) {
         QVERIFY2(gdbFallbackRep.isValid(), qPrintable(gdbFallbackRep.errorMessage));
         QCOMPARE(gdbFallbackRep.totalSize, static_cast<size_t>(72));
@@ -271,7 +272,8 @@ void TestLibdwDwarf::testTypeNameAllowlistAndBitfieldBounds() {
                                    QStringLiteral("Foo`id`"),
                                    QStringLiteral("-ex shell id")}) {
         const StructLayoutReport rep =
-            DwarfStructLayoutAnalyzer::analyzeStructFromBinary(QStringLiteral("/bin/sh"), badType, 1000, false);
+            DwarfStructLayoutAnalyzer::analyzeStructFromBinary(QStringLiteral("/bin/sh"), badType,
+                                                               std::chrono::milliseconds(1000), false);
         QVERIFY(!rep.isValid());
         QVERIFY(rep.errorMessage.contains(QStringLiteral("Invalid C/C++ type identifier")));
     }

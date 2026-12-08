@@ -221,7 +221,9 @@ QString HpcSettingsPage::envVars() const { return m_envVarsEdit->toPlainText().t
 bool HpcSettingsPage::strictAffinity() const { return m_strictAffinityBox->isChecked(); }
 bool HpcSettingsPage::enableSlurmMenu() const { return m_enableSlurmMenuBox && m_enableSlurmMenuBox->isChecked(); }
 int HpcSettingsPage::baseGdbserverPort() const { return m_baseGdbserverPortBox ? m_baseGdbserverPortBox->value() : 2345; }
-int HpcSettingsPage::attachRetryTimeoutSec() const { return m_attachRetryTimeoutBox ? m_attachRetryTimeoutBox->value() : 15; }
+std::chrono::seconds HpcSettingsPage::attachRetryTimeout() const {
+    return std::chrono::seconds(m_attachRetryTimeoutBox ? m_attachRetryTimeoutBox->value() : 15);
+}
 
 bool HpcSettingsPage::validatePortRange(int configuredRanks) {
     const int ranks = (std::max)(1, configuredRanks);
@@ -255,7 +257,11 @@ void HpcSettingsPage::loadFromSettings() {
     m_envVarsEdit->setPlainText(hs.envVars);
     m_strictAffinityBox->setChecked(hs.strictAffinity);
     if (m_baseGdbserverPortBox) m_baseGdbserverPortBox->setValue(std::clamp(hs.baseGdbserverPort, 1024, 65000));
-    if (m_attachRetryTimeoutBox) m_attachRetryTimeoutBox->setValue(std::clamp(hs.attachRetryTimeoutSec, 2, 120));
+    if (m_attachRetryTimeoutBox) {
+        m_attachRetryTimeoutBox->setValue(static_cast<int>(
+            std::clamp(hs.attachRetryTimeout, std::chrono::seconds(2), std::chrono::seconds(120)) /
+            std::chrono::seconds(1)));
+    }
     if (m_enableSlurmMenuBox) m_enableSlurmMenuBox->setChecked(hs.enableSlurmMenu);
 }
 

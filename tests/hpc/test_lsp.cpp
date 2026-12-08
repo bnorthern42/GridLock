@@ -276,14 +276,14 @@ void TestLspCoordinator::testClangdDiagnosticsAndCompletion() {
         "    int x = \"bad_type\";\n"
         "    return node.rank_id;\n"
         "}\n");
-    const auto liveDiags = client.analyzeSourceDiagnostics(badSource, 2500);
+    const auto liveDiags = client.analyzeSourceDiagnostics(badSource, std::chrono::milliseconds(2500));
     bool foundLine4Error = false;
     for (const auto& d : liveDiags) {
         if (d.line == 4 && d.severity == 1 && !d.message.isEmpty()) { foundLine4Error = true; break; }
     }
     QVERIFY(foundLine4Error);
 
-    const QString hoverMarkdown = client.requestHoverInfo(badSource, 3, 18, 2000);
+    const QString hoverMarkdown = client.requestHoverInfo(badSource, 3, 18, std::chrono::milliseconds(2000));
     QVERIFY(!hoverMarkdown.trimmed().isEmpty() &&
             (hoverMarkdown.contains(QStringLiteral("DeeplyNested")) || hoverMarkdown.contains(QStringLiteral("node"))));
 
@@ -368,11 +368,11 @@ void TestLspCoordinator::testClangdNavigationAndWorkspaceRename() {
         "    data.id += 10;\n"
         "    return data.id;\n"
         "}\n");
-    const auto defLoc = client.findDefinition(navSource, 5, 5, 2000);
+    const auto defLoc = client.findDefinition(navSource, 5, 5, std::chrono::milliseconds(2000));
     QVERIFY(defLoc.line == 4 && defLoc.column >= 4);
-    QCOMPARE(client.findDefinition(navSource, 4, 6, 2000).line, 1);
-    QVERIFY(client.findReferences(navSource, 4, 18, 2000).size() >= 3);
-    const QString renamed = client.renameSymbolInSource(navSource, 4, 18, QStringLiteral("rank_payload"), 2000);
+    QCOMPARE(client.findDefinition(navSource, 4, 6, std::chrono::milliseconds(2000)).line, 1);
+    QVERIFY(client.findReferences(navSource, 4, 18, std::chrono::milliseconds(2000)).size() >= 3);
+    const QString renamed = client.renameSymbolInSource(navSource, 4, 18, QStringLiteral("rank_payload"), std::chrono::milliseconds(2000));
     QVERIFY(renamed.contains(QStringLiteral("DeeplyNested rank_payload{1, 2.5};")) &&
             renamed.contains(QStringLiteral("rank_payload.id += 10;")) &&
             renamed.contains(QStringLiteral("return rank_payload.id;")) &&
@@ -386,7 +386,7 @@ void TestLspCoordinator::testClangdNavigationAndWorkspaceRename() {
         "    Box b;\n"
         "    return b.lengthSq() + (lit[0] == 'l' ? 0 : 1);\n"
         "}\n");
-    const QString astRenamedSingle = client.renameSymbolInSource(stringLiteralProbe, 6, 15, QStringLiteral("normSquared"), 3000);
+    const QString astRenamedSingle = client.renameSymbolInSource(stringLiteralProbe, 6, 15, QStringLiteral("normSquared"), std::chrono::milliseconds(3000));
     QVERIFY2(astRenamedSingle.contains(QStringLiteral("b.normSquared()")) &&
                  astRenamedSingle.contains(QStringLiteral("\"lengthSq\"")) &&
                  astRenamedSingle.contains(QStringLiteral("/* lengthSq block comment */")),
@@ -413,12 +413,12 @@ void TestLspCoordinator::testClangdNavigationAndWorkspaceRename() {
 
     QCOMPARE(QFileInfo(ClangdLspClient::discoverCompileCommandsDir(callerPath)).canonicalFilePath(),
              QFileInfo(buildSubdir).canonicalFilePath());
-    const auto crossDef = client.findDefinition(callerPath, callerCode, 5, 31, 4000);
+    const auto crossDef = client.findDefinition(callerPath, callerCode, 5, 31, std::chrono::milliseconds(4000));
     QVERIFY(QFileInfo(crossDef.filePath).fileName() == QStringLiteral("math_ops.hpp") && crossDef.line == 5);
     client.syncDocument(headerPath, headerCode);
-    QVERIFY(client.findReferences(callerPath, callerCode, 5, 31, 4000).size() >= 2);
+    QVERIFY(client.findReferences(callerPath, callerCode, 5, 31, std::chrono::milliseconds(4000)).size() >= 2);
 
-    const auto edits = client.renameSymbol(callerPath, callerCode, 5, 31, QStringLiteral("normSquared"), 4000);
+    const auto edits = client.renameSymbol(callerPath, callerCode, 5, 31, QStringLiteral("normSquared"), std::chrono::milliseconds(4000));
     bool headerUpdated = false, callerUpdated = false;
     for (auto it = edits.constBegin(); it != edits.constEnd(); ++it) {
         if (QFileInfo(it.key()).fileName() == QStringLiteral("math_ops.hpp") && it.value().contains(QStringLiteral("double normSquared() const"))) headerUpdated = true;

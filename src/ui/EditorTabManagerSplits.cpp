@@ -707,7 +707,7 @@ void EditorTabManager::syncFilesFromDisk(const QStringList& filePaths) {
                 updateTabTitleForView(sv);
                 continue;
             }
-            const int prevLine = sv->getCurrentLineNumber();
+            const int prevLine = sv->currentLineNumber();
             const int prevCol = sv->cursorColumnZeroBased();
 
             sv->bufferEngine().replace_range(0, sv->bufferEngine().byte_length(), updatedText.toStdString());
@@ -741,7 +741,7 @@ void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
             entry.workspaceRoot = core::ConfigManager::instance().workspacePath();
             entry.originalPath = curPath;
             entry.utf8Content = guarded->toPlainText();
-            entry.cursorLine = guarded->getCurrentLineNumber();
+            entry.cursorLine = guarded->currentLineNumber();
             entry.cursorColumn = guarded->cursorColumnZeroBased();
             core::utils::BufferRecoveryJournal journal;
             (void)journal.recordSnapshot(entry);

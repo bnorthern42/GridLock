@@ -156,16 +156,17 @@ void KeybindingsSettingsPage::refreshBindings() {
     for (int row = 0; row < bindings.size(); ++row) {
         const auto& b = bindings[row];
         auto* catItem = new QTableWidgetItem(b.category);
-        catItem->setFlags(catItem->flags() & ~Qt::ItemIsEditable);
+        catItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         catItem->setToolTip(tr("Category: %1").arg(b.category));
         auto* actItem = new QTableWidgetItem(b.label);
-        actItem->setFlags(actItem->flags() & ~Qt::ItemIsEditable);
+        actItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         actItem->setData(Qt::UserRole, b.id);
         const QString defStr = b.defaultShortcut.isEmpty() ? tr("Unassigned") : b.defaultShortcut.toString(QKeySequence::NativeText);
         actItem->setToolTip(tr("%1 -> %2 (Default: %3)").arg(b.category, b.label, defStr));
         const QString curStr = b.currentShortcut.isEmpty() ? tr("Unassigned") : b.currentShortcut.toString(QKeySequence::NativeText);
         auto* seqItem = new QTableWidgetItem(curStr);
-        seqItem->setFlags(seqItem->flags() | Qt::ItemIsEditable);
+        seqItem->setFlags(!b.id.isEmpty() ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable)
+                                          : (Qt::ItemIsEnabled | Qt::ItemIsSelectable));
         seqItem->setData(Qt::UserRole, b.id);
         seqItem->setData(Qt::UserRole + 1, QVariant::fromValue(b.currentShortcut));
         seqItem->setToolTip(tr("Click to edit shortcut for '%1' (Default: %2)").arg(b.label, defStr));

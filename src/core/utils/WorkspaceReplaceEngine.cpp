@@ -255,7 +255,8 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
       res.cancelled = true;
       return res;
     }
-    if (request.options.useRegex && request.regexTimeoutMs > 0 && regexTimer.elapsed() >= request.regexTimeoutMs) {
+    const qint64 regexBudgetMs = static_cast<qint64>(request.regexTimeout / std::chrono::milliseconds(1));
+    if (request.options.useRegex && regexBudgetMs > 0 && regexTimer.elapsed() >= regexBudgetMs) {
       res.timedOut = true;
       res.errorString = QStringLiteral("Regex search timed out after %1 ms.").arg(regexTimer.elapsed());
       return res;
@@ -275,7 +276,7 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
     QVector<WorkspaceReplaceMatch> fileMatches;
     auto mit = re.globalMatch(text);
     while (mit.hasNext()) {
-      if (request.options.useRegex && request.regexTimeoutMs > 0 && regexTimer.elapsed() >= request.regexTimeoutMs) {
+      if (request.options.useRegex && regexBudgetMs > 0 && regexTimer.elapsed() >= regexBudgetMs) {
         res.timedOut = true;
         res.errorString = QStringLiteral("Regex search timed out after %1 ms.").arg(regexTimer.elapsed());
         return res;

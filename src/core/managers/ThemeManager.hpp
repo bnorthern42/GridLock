@@ -72,8 +72,6 @@ public:
     /** @brief Loads the persisted theme and font size from QSettings and applies the global QSS. */
     void initialize();
 
-    /** @brief Returns the list of available QtAdvancedStylesheet theme names. */
-    QStringList getAvailableThemes() const;
 
     /** @brief Returns the 19 curated GridLock workstation theme identifiers (13 dark, 6 light). */
     QStringList availableThemeIds() const;

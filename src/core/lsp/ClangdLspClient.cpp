@@ -576,14 +576,15 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
  * @param timeoutMs Maximum wait budget in milliseconds.
  * @return Decoded JSON-RPC response object, or empty QJsonObject on timeout.
  */
-QJsonObject ClangdLspClient::readResponseForId(int requestId, int timeoutMs) {
+QJsonObject ClangdLspClient::readResponseForId(int requestId, std::chrono::milliseconds timeout) {
     if (m_completedResponses.contains(requestId)) {
         return m_completedResponses.take(requestId);
     }
     QProcess* const proc = m_process;
     if (!proc) return {};
+    QDeadlineTimer deadline(timeout);
     if (proc->state() == QProcess::Starting) {
-        proc->waitForStarted((std::min)(timeoutMs, 1000));
+        proc->waitForStarted(static_cast<int>((std::min<qint64>)(deadline.remainingTime(), 1000)));
     }
     auto procAlive = [&]() {
         return m_process != nullptr && m_process == proc && m_process->state() == QProcess::Running;
@@ -592,9 +593,7 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, int timeoutMs) {
     flushPendingOutbound();
 
     // Poll stdout in bounded slices while re-validating process liveness against crashes or re-entrant shutdown.
-    QElapsedTimer timer;
-    timer.start();
-    while (timer.elapsed() < timeoutMs && procAlive()) {
+    while (!deadline.hasExpired() && procAlive()) {
         if (m_process->bytesToWrite() > 0) m_process->waitForBytesWritten(30);
         if (!procAlive()) break;
         drainIncomingMessages();
@@ -602,7 +601,7 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, int timeoutMs) {
             return m_completedResponses.take(requestId);
         }
         if (!procAlive()) break;
-        const int remaining = (std::max)(10, timeoutMs - static_cast<int>(timer.elapsed()));
+        const int remaining = static_cast<int>((std::max<qint64>)(10, deadline.remainingTime()));
         if (m_process->waitForReadyRead((std::min)(remaining, 60))) {
             if (!procAlive()) break;
             drainIncomingMessages();
@@ -740,9 +739,9 @@ int ClangdLspClient::requestHoverAsync(const QString& filePath,
 }
 QVector<ClangdLspClient::LspCompletionItem> ClangdLspClient::completeDetailedAtLine(
     const QString& filePath, const QString& sourceCode, int targetLineOneBased,
-    const QString& partialExpression, int timeoutMs) {
+    const QString& partialExpression, std::chrono::milliseconds timeout) {
     QVector<LspCompletionItem> filtered = detail::analyzeStructuralCompletions(sourceCode, targetLineOneBased, partialExpression);
-    if (timeoutMs > 0) {
+    if (timeout > std::chrono::milliseconds::zero()) {
         int zeroLine = 0, zeroCol = 0;
         const QString virtualDoc = buildVirtualCompletionDocument(sourceCode, targetLineOneBased, partialExpression, &zeroLine, &zeroCol);
         auto& cli = ClangdLspClient::instance();
@@ -763,21 +762,21 @@ QVector<ClangdLspClient::LspCompletionItem> ClangdLspClient::completeDetailedAtL
             cli.sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), compId}, {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
                                         {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
                                                                                {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), zeroLine}, {QStringLiteral("character"), zeroCol}}}}}});
-            parseClangdCompletionResponse(cli.readResponseForId(compId, timeoutMs), &filtered);
+            parseClangdCompletionResponse(cli.readResponseForId(compId, timeout), &filtered);
         }
     }
     return filtered;
 }
 
 QStringList ClangdLspClient::analyzeInScopeCompletions(const QString& sourceCode, int targetLineOneBased, const QString& partialExpression) {
-    const auto detailed = completeDetailedAtLine(QString(), sourceCode, targetLineOneBased, partialExpression, 0);
+    const auto detailed = completeDetailedAtLine(QString(), sourceCode, targetLineOneBased, partialExpression, std::chrono::milliseconds::zero());
     QStringList labels; labels.reserve(detailed.size());
     for (const auto& item : detailed) labels.append(item.label);
     return labels;
 }
 
-QStringList ClangdLspClient::completeExpressionAtLine(const QString& filePath, const QString& sourceCode, int targetLineOneBased, const QString& partialExpression, int timeoutMs) {
-    const auto detailed = completeDetailedAtLine(filePath, sourceCode, targetLineOneBased, partialExpression, timeoutMs);
+QStringList ClangdLspClient::completeExpressionAtLine(const QString& filePath, const QString& sourceCode, int targetLineOneBased, const QString& partialExpression, std::chrono::milliseconds timeout) {
+    const auto detailed = completeDetailedAtLine(filePath, sourceCode, targetLineOneBased, partialExpression, timeout);
     QStringList labels; labels.reserve(detailed.size());
     for (const auto& item : detailed) labels.append(item.label);
     return labels;

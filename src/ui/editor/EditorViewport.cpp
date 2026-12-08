@@ -127,8 +127,8 @@ void EditorViewport::set_palette_colors(const EditorViewportPalette& palette) {
   viewport()->update();
 }
 
-void EditorViewport::set_caret_blink_interval(int interval_ms) {
-  m_blinkIntervalMs = interval_ms;
+void EditorViewport::set_caret_blink_interval(std::chrono::milliseconds interval) {
+  m_blinkInterval = interval;
   refresh_blink_state();
 }
 
@@ -707,7 +707,7 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
 
   m_caretVisible = true;
   if (m_blinkTimer.isActive()) {
-    m_blinkTimer.start(m_blinkIntervalMs);
+    m_blinkTimer.start(m_blinkInterval);
   }
 
   if (event.deltas.empty()) {
@@ -773,14 +773,14 @@ void EditorViewport::update_scrollbars() {
 }
 
 void EditorViewport::refresh_blink_state() {
-  if (m_reducedMotion || m_blinkIntervalMs <= 0 || is_offscreen_qpa() || !hasFocus() ||
+  if (m_reducedMotion || m_blinkInterval <= std::chrono::milliseconds::zero() || is_offscreen_qpa() || !hasFocus() ||
       m_buffer == nullptr) {
     m_blinkTimer.stop();
     m_caretVisible = true;
     return;
   }
   m_caretVisible = true;
-  m_blinkTimer.start(m_blinkIntervalMs);
+  m_blinkTimer.start(m_blinkInterval);
 }
 
 void EditorViewport::repaint_carets() {

@@ -400,7 +400,7 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
 
 void TreeSitterService::worker_loop(std::stop_token stop_token) {
   while (!stop_token.stop_requested()) {
-    std::optional<ParseJob> job;
+    std::optional<ParseJob> job = std::nullopt;
     {
       std::unique_lock lock(m_mutex);
       m_cv.wait(lock, stop_token, [this]() { return !m_workerPaused && m_pendingJob.has_value(); });

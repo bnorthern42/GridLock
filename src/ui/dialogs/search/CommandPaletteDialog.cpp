@@ -5,8 +5,12 @@
 
 #include "CommandPaletteDialog.hpp"
 #include "CommandPaletteMatcher.hpp"
+#include "../../../core/binary/ElfBinaryInspector.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/plugins/PluginHostBridge.hpp"
+#include "../../../core/plugins/loader/PluginManager.hpp"
 
-#include <algorithm>
 #include <QAbstractButton>
 #include <QAction>
 #include <QChildEvent>
@@ -28,11 +32,7 @@
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
-#include "../../../core/managers/ConfigManager.hpp"
-#include "../../../core/managers/ThemeManager.hpp"
-#include "../../../core/binary/ElfBinaryInspector.hpp"
-#include "../../../core/plugins/PluginHostBridge.hpp"
-#include "../../../core/plugins/loader/PluginManager.hpp"
+#include <algorithm>
 #include "../../../services/editor/TreeSitterService.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
@@ -666,8 +666,8 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("View: Execution Control Center"), QStringLiteral("Open Unified Execution Control Center dock"), QStringLiteral("Ctrl+Shift+B"), [mw]() { if (mw) mw->openExecutionControlCenter(); }},
                           ActSpec{QStringLiteral("Signals & Catchpoints..."), QStringLiteral("Configure POSIX signals and C++/syscall catchpoints"), QStringLiteral("Ctrl+Alt+S"), [mw]() { if (mw) mw->openSignalsAndCatchpoints(); }},
                           ActSpec{QStringLiteral("Process Checkpoints..."), QStringLiteral("Create/restore copy-on-write fork checkpoints"), QStringLiteral("Ctrl+Alt+K"), [mw]() { if (mw) mw->openProcessCheckpoints(); }},
-                          ActSpec{QStringLiteral("Editor: Fold Block"), QStringLiteral("Collapse enclosing C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+["), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldBlockAtLine(sv->getCurrentLineNumber()); }},
-                          ActSpec{QStringLiteral("Editor: Unfold Block"), QStringLiteral("Expand collapsed C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+]"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldBlockAtLine(sv->getCurrentLineNumber()); }},
+                          ActSpec{QStringLiteral("Editor: Fold Block"), QStringLiteral("Collapse enclosing C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+["), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldBlockAtLine(sv->currentLineNumber()); }},
+                          ActSpec{QStringLiteral("Editor: Unfold Block"), QStringLiteral("Expand collapsed C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+]"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldBlockAtLine(sv->currentLineNumber()); }},
                           ActSpec{QStringLiteral("Editor: Fold All"), QStringLiteral("Collapse all foldable code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+0"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldAll(); }},
                           ActSpec{QStringLiteral("Editor: Unfold All"), QStringLiteral("Expand all collapsed code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+J"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldAll(); }},
                           ActSpec{QStringLiteral("Tools: UI Control Showcase"), QStringLiteral("Inspect workstation checkboxes, radio buttons, inputs, and themes"), QString(), [mw]() { if (mw) mw->openUiControlShowcase(); }}}) regAct(a.title, a.sub, a.badge, a.cb);

@@ -4,8 +4,7 @@
  */
 
 #include "FindInFilesDockWidget.hpp"
-
-#include <algorithm>
+#include "../../core/managers/ThemeManager.hpp"
 
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -14,7 +13,7 @@
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
-#include "../../core/managers/ThemeManager.hpp"
+#include <algorithm>
 
 namespace gridlock::ui {
 

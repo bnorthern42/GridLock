@@ -498,7 +498,7 @@ void DapCoordinator::writeVariableValue(int rank, const QString& expression, con
     }
   }
   sendDebuggerCommand(r, QStringLiteral("expr %1 = %2").arg(expr, val));
-  const int activeFrame = getActiveFrameId(r);
+  const int activeFrame = activeFrameId(r);
   if (activeFrame >= 0) requestScopes(activeFrame, r);
 }
 

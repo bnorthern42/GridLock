@@ -28,7 +28,7 @@ namespace gridlock::core {
 
 LocalSlurmBackend::LocalSlurmBackend(QObject* parent)
     : HpcBackend(parent), m_pollTimer(new QTimer(this)) {
-  m_pollTimer->setInterval(m_pollIntervalMs);
+  m_pollTimer->setInterval(m_pollInterval);
   connect(m_pollTimer, &QTimer::timeout, this, &LocalSlurmBackend::pollActiveJobState);
 }
 
@@ -67,9 +67,9 @@ LocalSlurmBackend::~LocalSlurmBackend() {
   }
 }
 
-void LocalSlurmBackend::setPollIntervalMs(int intervalMs) {
-  m_pollIntervalMs = (std::max)(10, intervalMs);
-  if (m_pollTimer) m_pollTimer->setInterval(m_pollIntervalMs);
+void LocalSlurmBackend::setPollInterval(std::chrono::milliseconds interval) {
+  m_pollInterval = (std::max)(std::chrono::milliseconds(10), interval);
+  if (m_pollTimer) m_pollTimer->setInterval(m_pollInterval);
 }
 
 void LocalSlurmBackend::setBasePort(int basePort) {
@@ -372,7 +372,7 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
             emit slurmJobSubmitted(HpcResult{true, okMsg, QString()});
             emit jobStateChanged(jobId, m_lastReportedState);
             m_pollTimer->start();
-            QTimer::singleShot((std::min)(50, m_pollIntervalMs), this, &LocalSlurmBackend::pollActiveJobState);
+            QTimer::singleShot((std::min)(std::chrono::milliseconds(50), m_pollInterval), this, &LocalSlurmBackend::pollActiveJobState);
           });
   proc->start(sbatchExe, {QStringLiteral("--parsable"), m_lastStagedScriptPath});
 }

@@ -526,8 +526,8 @@ void TestMainWindowUI::testSecurityPersistenceSqlNewOnlyAndFramerBounds() {
         const auto pctRes = dm.search(QStringLiteral("%"), QStringLiteral("Test"));
         QCOMPARE(pctRes.size(), 1);
         QCOMPARE(pctRes.first().first, QStringLiteral("100%exact"));
-        QVERIFY(!dm.getEntryHtmlForPath(docsDir + QStringLiteral("/entry.html")).isEmpty());
-        QVERIFY(dm.getEntryHtmlForPath(docsDir + QStringLiteral("/../../../../etc/passwd")).isEmpty());
+        QVERIFY(!dm.entryHtmlForPath(docsDir + QStringLiteral("/entry.html")).isEmpty());
+        QVERIFY(dm.entryHtmlForPath(docsDir + QStringLiteral("/../../../../etc/passwd")).isEmpty());
     }
 #endif
 

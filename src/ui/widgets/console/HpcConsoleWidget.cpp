@@ -418,7 +418,7 @@ QVector<PackageRecord> HpcConsoleWidget::mergePackageRecords(
     return merged;
 }
 
-int HpcConsoleWidget::searchPackagesSynchronously(const QString& query, int timeoutMs) {
+int HpcConsoleWidget::searchPackagesSynchronously(const QString& query, std::chrono::milliseconds timeout) {
     m_packagesLoaded = true;
     const QString pm = activePackageManagerBackend(), q = query.trimmed();
     if (m_searchEdit && m_searchEdit->text() != q) {
@@ -436,7 +436,7 @@ int HpcConsoleWidget::searchPackagesSynchronously(const QString& query, int time
     QVector<PackageRecord> repoMatches; QString rawRepo;
     if (!prog.isEmpty()) {
         QProcess proc; proc.start(prog, args);
-        if (!proc.waitForFinished(timeoutMs) && proc.state() != QProcess::NotRunning) {
+        if (!proc.waitForFinished(static_cast<int>(timeout / std::chrono::milliseconds(1))) && proc.state() != QProcess::NotRunning) {
             proc.kill(); proc.waitForFinished(500);
         }
         rawRepo = QString::fromUtf8(proc.readAllStandardOutput());

@@ -8,8 +8,7 @@
  */
 
 #include "DocsetManager.hpp"
-
-#include <atomic>
+#include "ConfigManager.hpp"
 
 #include <QDir>
 #include <QDirIterator>
@@ -26,8 +25,8 @@
 #include <QUrl>
 #include <QtConcurrent/QtConcurrent>
 
-#include "ConfigManager.hpp"
 #include <algorithm>
+#include <atomic>
 #include <utility>
 
 namespace gridlock::core {
@@ -235,7 +234,7 @@ void DocsetManager::discoverAndLoadSystemDocsets() {
  * @param fullPath Full path to the HTML document inside `Contents/Resources/Documents/`.
  * @return Dark-slate styled HTML string, or empty string if file cannot be read.
  */
-QString DocsetManager::getEntryHtmlForPath(const QString& fullPath) const {
+QString DocsetManager::entryHtmlForPath(const QString& fullPath) const {
     if (fullPath.startsWith(QStringLiteral("builtin://"))) {
         return lookupBuiltInManualHtml(fullPath.mid(10));
     }
@@ -487,7 +486,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
         entry.path = bundlePath + QStringLiteral("/Contents/Resources/Documents/") + rawPath.trimmed();
         entry.docsetName = bundleName;
         // Load and format HTML content with dark-slate stylesheet
-        entry.htmlContent = getEntryHtmlForPath(entry.path);
+        entry.htmlContent = entryHtmlForPath(entry.path);
         return entry;
     };
 

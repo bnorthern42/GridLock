@@ -10,9 +10,6 @@
 
 #pragma once
 
-#include <functional>
-#include <optional>
-
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QHash>
@@ -24,7 +21,11 @@
 #include <QString>
 #include <QStringList>
 #include <QtConcurrent/QtConcurrent>
+
 #include <algorithm>
+#include <chrono>
+#include <functional>
+#include <optional>
 
 namespace gridlock::core {
 
@@ -161,7 +162,8 @@ class MpiLauncherCommandBuilder {
    * @param timeoutMs Maximum time in milliseconds to wait for `--version` output.
    * @return Detected concrete `MpiLauncherFamily` (`OpenMpi` or `MpichOrIntel`).
    */
-  static MpiLauncherFamily detectFamilyForBinary(const QString& mpiBinPath, int timeoutMs = 1500) {
+  static MpiLauncherFamily detectFamilyForBinary(const QString& mpiBinPath,
+                                                 std::chrono::milliseconds timeout = std::chrono::milliseconds(1500)) {
     const QString trimmed = mpiBinPath.trimmed();
     if (trimmed.isEmpty()) {
       return MpiLauncherFamily::OpenMpi;
@@ -178,7 +180,8 @@ class MpiLauncherCommandBuilder {
 
     QProcess proc;
     proc.start(cacheKey, {QStringLiteral("--version")});
-    if (!proc.waitForFinished((std::max)(50, timeoutMs))) {
+    const auto clamped = (std::max)(std::chrono::milliseconds(50), timeout);
+    if (!proc.waitForFinished(static_cast<int>(clamped / std::chrono::milliseconds(1)))) {
       if (proc.state() != QProcess::NotRunning) {
         proc.kill();
         proc.waitForFinished(200);

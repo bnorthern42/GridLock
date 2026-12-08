@@ -223,7 +223,7 @@ HpcSettings ConfigManager::hpcSettings() const {
   hs.strictAffinity = s.value("hpc/strict_affinity", false).toBool();
   hs.enableSlurmMenu = s.value("hpc/enable_slurm_menu", false).toBool();
   hs.baseGdbserverPort = std::clamp(s.value("hpc/base_gdbserver_port", 2345).toInt(), 1024, 65000);
-  hs.attachRetryTimeoutSec = std::clamp(s.value("hpc/attach_retry_timeout_sec", 15).toInt(), 2, 120);
+  hs.attachRetryTimeout = std::chrono::seconds(std::clamp(s.value("hpc/attach_retry_timeout_sec", 15).toInt(), 2, 120));
   return hs;
 }
 
@@ -235,7 +235,9 @@ void ConfigManager::saveHpcSettings(const HpcSettings& hs) {
   s.setValue("hpc/strict_affinity", hs.strictAffinity);
   s.setValue("hpc/enable_slurm_menu", hs.enableSlurmMenu);
   s.setValue("hpc/base_gdbserver_port", std::clamp(hs.baseGdbserverPort, 1024, 65000));
-  s.setValue("hpc/attach_retry_timeout_sec", std::clamp(hs.attachRetryTimeoutSec, 2, 120));
+  s.setValue("hpc/attach_retry_timeout_sec",
+             static_cast<int>(std::clamp(hs.attachRetryTimeout, std::chrono::seconds(2), std::chrono::seconds(120)) /
+                              std::chrono::seconds(1)));
   s.sync();
   auto it = m_slurmMenuVisibilityListeners.begin();
   while (it != m_slurmMenuVisibilityListeners.end()) {

@@ -207,7 +207,7 @@ class TimepointTracker : public QObject {
 
   EventPointRegistry* m_registry = nullptr;
   HitHistoryStore* m_historyStore = nullptr;
-  std::optional<PendingTimepointStart> m_pendingStart;
+  std::optional<PendingTimepointStart> m_pendingStart = std::nullopt;
   std::unordered_map<uint64_t, TimepointState> m_states;
 };
 

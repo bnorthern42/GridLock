@@ -318,12 +318,12 @@ void TestConfig::testMruLogic() {
     for (int i = 1; i <= 6; ++i) {
         manager.addMruSession(QString("path%1").arg(i));
     }
-    QStringList mru = manager.getMruSessions();
+    QStringList mru = manager.mruSessions();
     QCOMPARE(mru.size(), 5);
     QCOMPARE(mru.first(), QString("path6"));
     QVERIFY(!mru.contains("path1"));
     manager.addMruSession("path4");
-    mru = manager.getMruSessions();
+    mru = manager.mruSessions();
     QCOMPARE(mru.size(), 5);
     QCOMPARE(mru.first(), QString("path4"));
     QCOMPARE(mru.at(1), QString("path6"));
@@ -418,16 +418,16 @@ void TestConfig::testLocalSlurmBackendPipeline() {
     cfg.saveSlurmSettings(slCfg);
 
     gridlock::core::LocalSlurmBackend backend;
-    backend.setPollIntervalMs(20);
+    backend.setPollInterval(std::chrono::milliseconds(20));
     auto hpcPortTest = cfg.hpcSettings();
     hpcPortTest.baseGdbserverPort = 4120;
-    hpcPortTest.attachRetryTimeoutSec = 22;
+    hpcPortTest.attachRetryTimeout = std::chrono::seconds(22);
     cfg.saveHpcSettings(hpcPortTest);
     QCOMPARE(cfg.hpcSettings().baseGdbserverPort, 4120);
-    QCOMPARE(cfg.hpcSettings().attachRetryTimeoutSec, 22);
+    QCOMPARE(cfg.hpcSettings().attachRetryTimeout, std::chrono::seconds(22));
     QCOMPARE(backend.basePort(), 4120);
     hpcPortTest.baseGdbserverPort = 2345;
-    hpcPortTest.attachRetryTimeoutSec = 15;
+    hpcPortTest.attachRetryTimeout = std::chrono::seconds(15);
     cfg.saveHpcSettings(hpcPortTest);
     QCOMPARE(backend.basePort(), 2345);
     QSignalSpy failSpy(&backend, &gridlock::core::LocalSlurmBackend::jobFailed);

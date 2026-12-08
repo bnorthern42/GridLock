@@ -31,6 +31,7 @@
 #include "../system/ProcessScanner.hpp"
 #include "../../utils/JsonRpcFramer.hpp"
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 /**
@@ -84,10 +85,10 @@ class DapCoordinator : public IBackendCoordinator {
                   const QJsonObject& arguments = QJsonObject(),
                   std::function<void(const QString&)> onTimeout = {});
 
-  /** @brief Configures per-request DAP timeout expiration in milliseconds (default 15,000 ms; <= 0 disables). */
-  void setRequestTimeoutMs(int timeoutMs);
-  /** @brief Returns the configured per-request DAP timeout in milliseconds. */
-  int requestTimeoutMs() const { return m_requestTimeoutMs; }
+  /** @brief Configures per-request DAP timeout expiration (default 15,000 ms; <= 0 disables). */
+  void setRequestTimeout(std::chrono::milliseconds timeout);
+  /** @brief Returns the configured per-request DAP timeout duration. */
+  std::chrono::milliseconds requestTimeout() const { return m_requestTimeout; }
   /** @brief Returns the number of currently tracked in-flight outbound DAP requests. */
   int pendingRequestCount() const { return m_pendingRequests.size(); }
   /** @brief Sweeps expired outbound DAP requests, invoking timeout callbacks and emitting errors. */
@@ -124,7 +125,7 @@ class DapCoordinator : public IBackendCoordinator {
   void requestVariables(int rankId, int variablesReference);
 
   void requestFrameLocals(int rankId) override {
-    const int activeFrame = getActiveFrameId(rankId);
+    const int activeFrame = activeFrameId(rankId);
     if (activeFrame >= 0) {
       requestScopes(activeFrame, rankId);
     } else {
@@ -154,7 +155,7 @@ class DapCoordinator : public IBackendCoordinator {
                             int cols);
 
   /** @brief Returns the cached top stack frame ID for @p rankId, or `-1` if unknown. */
-  int getActiveFrameId(int rankId) const {
+  int activeFrameId(int rankId) const {
     return m_activeFrameIds.value(rankId, -1);
   }
 
@@ -513,6 +514,6 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, PendingDapRequest> m_pendingRequests; ///< Pending outbound DAP requests keyed by `seq`.
   QElapsedTimer m_requestClock;                   ///< Monotonic clock for per-request timeout deadlines.
   QTimer* m_requestTimeoutTimer = nullptr;        ///< Periodic sweep timer for expired outbound DAP requests.
-  int m_requestTimeoutMs = 15000;                 ///< Default per-request DAP timeout (15,000 ms).
+  std::chrono::milliseconds m_requestTimeout = std::chrono::milliseconds(15000); ///< Default per-request DAP timeout (15,000 ms).
   bool m_shuttingDown = false; ///< Suppresses async adapter callbacks while stopping or destroying.
 };

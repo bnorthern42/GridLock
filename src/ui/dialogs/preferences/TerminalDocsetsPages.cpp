@@ -142,7 +142,7 @@ void DocsetSettingsPage::previewDirectory(const QString& dirPath) {
     if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
         m_table->insertRow(0);
         auto* statusItem = new QTableWidgetItem(gridlock::core::DocsetManager::sqlSupportStatusMessage());
-        statusItem->setFlags(statusItem->flags() & ~Qt::ItemIsEditable);
+        statusItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         m_table->setItem(0, 0, statusItem);
         return;
     }
@@ -151,7 +151,9 @@ void DocsetSettingsPage::previewDirectory(const QString& dirPath) {
     const QStringList bundles = dir.entryList({QStringLiteral("*.docset")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     for (int i = 0; i < bundles.size(); ++i) {
         m_table->insertRow(i);
-        m_table->setItem(i, 0, new QTableWidgetItem(dir.filePath(bundles[i])));
+        auto* pathItem = new QTableWidgetItem(dir.filePath(bundles[i]));
+        pathItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        m_table->setItem(i, 0, pathItem);
     }
 }
 
@@ -176,14 +178,16 @@ void DocsetSettingsPage::refreshTable() {
     if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
         m_table->insertRow(0);
         auto* statusItem = new QTableWidgetItem(gridlock::core::DocsetManager::sqlSupportStatusMessage());
-        statusItem->setFlags(statusItem->flags() & ~Qt::ItemIsEditable);
+        statusItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         m_table->setItem(0, 0, statusItem);
         return;
     }
-    const auto paths = gridlock::core::DocsetManager::instance().getActiveDocsetPaths();
+    const auto paths = gridlock::core::DocsetManager::instance().activeDocsetPaths();
     for (int i = 0; i < paths.size(); ++i) {
         m_table->insertRow(i);
-        m_table->setItem(i, 0, new QTableWidgetItem(paths[i]));
+        auto* pathItem = new QTableWidgetItem(paths[i]);
+        pathItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        m_table->setItem(i, 0, pathItem);
     }
 }
 
