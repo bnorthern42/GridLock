@@ -332,7 +332,7 @@ void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QSt
     };
 
     auto& cfg = core::ConfigManager::instance();
-    QMap<int, SourceCodeView::BreakpointVisualInfo> meta;
+    QHash<int, SourceCodeView::BreakpointVisualInfo> meta;
     const auto bps = cfg.breakpoints();
     for (auto it = bps.constBegin(); it != bps.constEnd(); ++it) {
         if (!matchesTarget(it.key())) continue;

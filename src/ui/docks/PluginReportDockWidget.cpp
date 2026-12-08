@@ -22,6 +22,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -232,13 +233,13 @@ void PluginReportDockWidget::populateKeyValueTable(QTableWidget* table, const QS
   if (!table) return;
   table->setRowCount(0);
 
-  QList<QPair<QString, QString>> rows;
+  QList<std::pair<QString, QString>> rows;
   QJsonParseError err = {};
   const QJsonDocument doc = QJsonDocument::fromJson(content.toUtf8(), &err);
   if (err.error == QJsonParseError::NoError && doc.isObject()) {
     const QJsonObject obj = doc.object();
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
-      rows.append(qMakePair(it.key(), formatJsonScalar(it.value())));
+      rows.append(std::make_pair(it.key(), formatJsonScalar(it.value())));
     }
   } else if (err.error == QJsonParseError::NoError && doc.isArray()) {
     const QJsonArray arr = doc.array();
@@ -246,12 +247,12 @@ void PluginReportDockWidget::populateKeyValueTable(QTableWidget* table, const QS
       if (arr.at(i).isObject()) {
         const QJsonObject entry = arr.at(i).toObject();
         if (entry.contains(QStringLiteral("key")) && entry.contains(QStringLiteral("value"))) {
-          rows.append(qMakePair(formatJsonScalar(entry.value(QStringLiteral("key"))),
+          rows.append(std::make_pair(formatJsonScalar(entry.value(QStringLiteral("key"))),
                                 formatJsonScalar(entry.value(QStringLiteral("value")))));
           continue;
         }
       }
-      rows.append(qMakePair(QStringLiteral("[%1]").arg(i), formatJsonScalar(arr.at(i))));
+      rows.append(std::make_pair(QStringLiteral("[%1]").arg(i), formatJsonScalar(arr.at(i))));
     }
   } else {
     for (const QString& rawLine : content.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
@@ -260,9 +261,9 @@ void PluginReportDockWidget::populateKeyValueTable(QTableWidget* table, const QS
       int sep = trimmed.indexOf(QLatin1Char('='));
       if (sep < 0) sep = trimmed.indexOf(QLatin1Char(':'));
       if (sep > 0) {
-        rows.append(qMakePair(trimmed.left(sep).trimmed(), trimmed.mid(sep + 1).trimmed()));
+        rows.append(std::make_pair(trimmed.left(sep).trimmed(), trimmed.mid(sep + 1).trimmed()));
       } else {
-        rows.append(qMakePair(trimmed, QString()));
+        rows.append(std::make_pair(trimmed, QString()));
       }
     }
   }

@@ -61,7 +61,7 @@ void MainWindow::evaluateExpressionFromWidget(const QString& expr) {
     if (!m_coordinator || trimmed.isEmpty()) return;
     const int target = m_expressionEvaluatorWidget ? m_expressionEvaluatorWidget->selectedTargetRank() : m_focusedRank;
     if (target >= 0) { m_coordinator->evaluateExpression(target, trimmed); return; }
-    const int count = qMax(1, m_coordinator->processCount());
+    const int count = (std::max)(1, m_coordinator->processCount());
     QVector<int> ranks;
     ranks.reserve(count);
     for (int r = 0; r < count; ++r) {
@@ -90,7 +90,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 if (!m_variablesDockWidget || m_variablesDockWidget->focusedRank() != m_focusedRank) return;
                 QAbstractItemModel* src = proxy ? proxy->sourceModel() : nullptr;
                 if (!src || !etmPtr) return;
-                QMap<QString, QString> varMap;
+                QHash<QString, QString> varMap;
                 std::function<void(const QModelIndex&, const QString&)> collect = [&](const QModelIndex& p, const QString& pfx) {
                     for (int r = 0; r < src->rowCount(p); ++r) {
                         const QModelIndex idx = src->index(r, 0, p);
@@ -225,7 +225,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
         m_cachedThreads[rank] = threads;
         if (rank == m_focusedRank && m_callStackDockWidget) m_callStackDockWidget->setThreads(threads);
         if (rank == m_focusedRank && m_openMpInspectorWidget) {
-            QMap<int, QVector<StackFrameEntry>> stacksByTid;
+            QHash<int, QVector<StackFrameEntry>> stacksByTid;
             const auto& focusedFrames = m_cachedStackFrames.value(rank);
             for (const auto& th : threads) {
                 if (th.isCurrent && !focusedFrames.isEmpty()) stacksByTid.insert(th.threadId, focusedFrames);
@@ -459,7 +459,7 @@ QStringList collectExpressionCandidates(MainWindow* mw) {
         }
     }
     if (auto* symTbl = mw->projectExplorerWidget() ? mw->projectExplorerWidget()->findChild<QTableWidget*>(QStringLiteral("explorerSymbolsTable")) : nullptr) {
-        for (int r = 0, cap = qMin(250, symTbl->rowCount()); r < cap; ++r) {
+        for (int r = 0, cap = (std::min)(250, symTbl->rowCount()); r < cap; ++r) {
             if (auto* it = symTbl->item(r, 2)) push(it->text());
         }
     }

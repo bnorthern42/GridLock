@@ -550,7 +550,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     userMpiTokens << tok;
   }
   if (env.value(QStringLiteral("OMP_NUM_THREADS")).trimmed().isEmpty() && !customMpiArgs.contains(QStringLiteral("OMP_NUM_THREADS")))
-    env.insert(QStringLiteral("OMP_NUM_THREADS"), QString::number(qMax(1, QThread::idealThreadCount() / qMax(1, rankCount))));
+    env.insert(QStringLiteral("OMP_NUM_THREADS"), QString::number((std::max)(1, QThread::idealThreadCount() / (std::max)(1, rankCount))));
   if (env.value(QStringLiteral("OMP_WAIT_POLICY")).trimmed().isEmpty() && !customMpiArgs.contains(QStringLiteral("OMP_WAIT_POLICY")))
     env.insert(QStringLiteral("OMP_WAIT_POLICY"), QStringLiteral("PASSIVE"));
 

@@ -21,6 +21,7 @@
 #include "../gdb/MiSanitizer.hpp"
 #include "../memory/NativeMemoryReader.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include <utility>
 
 /** @brief Steps over the current source line (`threadId <= 0` broadcasts across active threads). */
 void DapCoordinator::stepOver(int threadId) {
@@ -29,7 +30,7 @@ void DapCoordinator::stepOver(int threadId) {
     return;
   }
   bool sentAny = false;
-  for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+  for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
     if (sendRequest("next", QJsonObject{{"threadId", tid}}) > 0) sentAny = true;
   }
   if (sentAny) transitionToRunningState(-1);
@@ -42,7 +43,7 @@ void DapCoordinator::stepInto(int threadId) {
     return;
   }
   bool sentAny = false;
-  for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+  for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
     if (sendRequest("stepIn", QJsonObject{{"threadId", tid}}) > 0) sentAny = true;
   }
   if (sentAny) transitionToRunningState(-1);
@@ -57,7 +58,7 @@ void DapCoordinator::stepInstruction(int threadId) {
     return;
   }
   bool sentAny = false;
-  for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+  for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
     if (sendRequest("stepIn", QJsonObject{{"threadId", tid}, {"granularity", "instruction"}}) > 0) {
       sentAny = true;
     }
@@ -317,7 +318,7 @@ void DapCoordinator::requestVariables(int rankId, int variablesReference) {
   QJsonObject args;
   args["variablesReference"] = variablesReference;
   const int seq = sendRequest("variables", args);
-  if (seq > 0) m_variablesRequests[seq] = qMakePair(rankId, variablesReference);
+  if (seq > 0) m_variablesRequests[seq] = std::make_pair(rankId, variablesReference);
 }
 
 /**
@@ -335,8 +336,8 @@ void DapCoordinator::requestVariableChildren(int rank, const QString& parentExpr
   if (varRef <= 0) { emit variableChildrenUpdated(rank, parentExpression, {}); return; }
   const int seq = sendRequest("variables", QJsonObject{{"variablesReference", varRef}});
   if (seq > 0) {
-    m_varChildRequests[seq] = qMakePair(rank, parentExpression);
-    m_variablesRequests[seq] = qMakePair(rank, varRef);
+    m_varChildRequests[seq] = std::make_pair(rank, parentExpression);
+    m_variablesRequests[seq] = std::make_pair(rank, varRef);
   } else {
     emit variableChildrenUpdated(rank, parentExpression, {});
   }
@@ -349,7 +350,7 @@ void DapCoordinator::evaluateExpression(int rankId, const QString& expression) {
   QJsonObject args = {{"expression", expression}, {"context", "watch"}};
   if (m_activeFrameIds.contains(rankId)) args["frameId"] = m_activeFrameIds[rankId];
   const int seq = sendRequest("evaluate", args);
-  if (seq > 0) m_evaluateRequests[seq] = qMakePair(rankId, expression);
+  if (seq > 0) m_evaluateRequests[seq] = std::make_pair(rankId, expression);
 }
 
 /**
@@ -450,7 +451,7 @@ void DapCoordinator::setDataWatchpoint(const QString& expression, WatchpointAcce
   QJsonObject args = {{"name", expr}, {"variablesReference", 0}};
   if (m_activeFrameIds.contains(targetRank)) args["frameId"] = m_activeFrameIds.value(targetRank);
   const int seq = sendRequest(QStringLiteral("dataBreakpointInfo"), args);
-  if (seq > 0) m_dataBpInfoRequests[seq] = qMakePair(expr, access);
+  if (seq > 0) m_dataBpInfoRequests[seq] = std::make_pair(expr, access);
 }
 
 /**
@@ -484,7 +485,7 @@ void DapCoordinator::removeCatchpoint(int gdbId) { Q_UNUSED(gdbId); }
 void DapCoordinator::writeVariableValue(int rank, const QString& expression, const QString& newValue) {
   const QString expr = expression.trimmed(), val = newValue.trimmed();
   if (expr.isEmpty() || val.isEmpty() || !isAdapterRunning()) return;
-  const int r = qMax(0, rank);
+  const int r = (std::max)(0, rank);
   const int localsRef = m_localsScopeRef.value(r, 0);
   if (localsRef > 0) {
     const int seq = sendRequest(QStringLiteral("setVariable"),
@@ -505,5 +506,5 @@ void DapCoordinator::writeRegisterValue(int rank, const QString& regName, const 
   QString reg = regName.trimmed().toLower(); if (reg.startsWith(QLatin1Char('$'))) reg = reg.mid(1).trimmed();
   const QString val = newValue.trimmed();
   if (reg.isEmpty() || val.isEmpty() || !isAdapterRunning()) return;
-  sendDebuggerCommand(qMax(0, rank), QStringLiteral("register write %1 %2").arg(reg, val));
+  sendDebuggerCommand((std::max)(0, rank), QStringLiteral("register write %1 %2").arg(reg, val));
 }

@@ -21,6 +21,7 @@
 #include <QVector>
 
 #include "gdb/LanguageExpressionHelper.hpp"
+#include <algorithm>
 
 /**
  * @struct StackFrameEntry
@@ -184,13 +185,13 @@ class IBackendCoordinator : public QObject {
 
   /** @brief Enables or disables GDB Process Record / time-travel recording on @p rank. */
   virtual void setReverseRecordingEnabled(int rank, bool enabled) {
-    if (enabled) m_reverseRecordingRanks.insert(qMax(0, rank));
-    else m_reverseRecordingRanks.remove(qMax(0, rank));
+    if (enabled) m_reverseRecordingRanks.insert((std::max)(0, rank));
+    else m_reverseRecordingRanks.remove((std::max)(0, rank));
   }
 
   /** @brief Returns true when time-travel process recording is enabled on @p rank. */
   virtual bool isReverseRecordingEnabled(int rank) const {
-    return m_reverseRecordingRanks.contains(qMax(0, rank));
+    return m_reverseRecordingRanks.contains((std::max)(0, rank));
   }
 
   /** @brief Runs backward in recorded execution history until the previous breakpoint or boundary. */
@@ -288,7 +289,7 @@ class IBackendCoordinator : public QObject {
   /** @brief Configures hit ignore count (`ignoreCount > 0`) and non-suspending Logpoint message for `file:line`. */
   virtual void configureBreakpointOptions(const QString& file, int line, int ignoreCount, const QString& logMessage) {
     auto& opts = m_breakpointExtras[QStringLiteral("%1:%2").arg(file).arg(line)];
-    opts.ignoreCount = qMax(0, ignoreCount);
+    opts.ignoreCount = (std::max)(0, ignoreCount);
     opts.logMessage = logMessage.trimmed();
   }
 
@@ -643,7 +644,7 @@ class IBackendCoordinator : public QObject {
   void sessionErrorOccurred(const QString& errorMessage);
 
  protected:
-  QMap<QString, BreakpointExtraOptions> m_breakpointExtras;  ///< Extra ignoreCount/logMessage keyed by "file:line".
+  QHash<QString, BreakpointExtraOptions> m_breakpointExtras;  ///< Extra ignoreCount/logMessage keyed by "file:line".
   QSet<int> m_reverseRecordingRanks;                         ///< Ranks with active time-travel process recording.
 };
 

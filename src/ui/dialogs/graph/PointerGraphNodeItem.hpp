@@ -8,7 +8,7 @@
 #include "PointerGraphDialog.hpp"
 
 #include <QGraphicsObject>
-#include <QMap>
+#include <QHash>
 #include <QPointF>
 #include <QRectF>
 #include <QString>
@@ -68,7 +68,7 @@ class PointerGraphNodeItem : public QGraphicsObject {
                   const QString& addr,
                   const QVector<PointerGraphDialog::StructFieldEntry>& fields);
   void setIsRoot(bool isRoot);
-  void setMutatedFields(const QMap<QString, QString>& transitions);
+  void setMutatedFields(const QHash<QString, QString>& transitions);
   void setDisplayOptions(const PointerGraphDialog::NodeDisplayOptions& opts);
   void setPlaceholderState(PlaceholderState state);
 
@@ -117,7 +117,7 @@ class PointerGraphNodeItem : public QGraphicsObject {
   PlaceholderState m_placeholderState = PlaceholderState::Unexpanded;
   PointerGraphDialog::NodeDisplayOptions m_displayOptions;
   QVector<PointerGraphDialog::StructFieldEntry> m_fields;
-  QMap<QString, QString> m_mutatedTransitions;
+  QHash<QString, QString> m_mutatedTransitions;
   QString m_lastHoverTooltip;
   PointerNodeCallbacks m_cb;
 };

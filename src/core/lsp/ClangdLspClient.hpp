@@ -12,7 +12,7 @@
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QJsonObject>
-#include <QMap>
+#include <QHash>
 #include <QObject>
 #include <QPoint>
 #include <QProcess>
@@ -321,7 +321,7 @@ public:
      * @param timeoutMs Maximum wait time in milliseconds for clangd `WorkspaceEdit` response.
      * @return Map of canonical local file path to updated source code after applying `WorkspaceEdit`.
      */
-    QMap<QString, QString> renameSymbol(const QString& filePath, const QString& sourceText,
+    QHash<QString, QString> renameSymbol(const QString& filePath, const QString& sourceText,
                                         int zeroBasedLine, int zeroBasedCol,
                                         const QString& newName, int timeoutMs = 2000);
 
@@ -521,13 +521,13 @@ private:
     QString m_configuredCompileCommandsDir;               ///< Explicitly configured `--compile-commands-dir` override.
     QString m_activeRootDir;                              ///< Active workspace root passed to `initialize`.
     QString m_activeCompileCommandsDir;                   ///< Active `--compile-commands-dir` directory (empty if none).
-    QMap<int, PendingCompletion> m_pendingCompletions;    ///< In-flight async completion requests keyed by JSON-RPC `id`.
-    QMap<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
-    QMap<int, QJsonObject> m_completedResponses;          ///< Bounded cache of completed JSON-RPC responses indexed by `id`.
+    QHash<int, PendingCompletion> m_pendingCompletions;    ///< In-flight async completion requests keyed by JSON-RPC `id`.
+    QHash<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
+    QHash<int, QJsonObject> m_completedResponses;          ///< Bounded cache of completed JSON-RPC responses indexed by `id`.
     QVector<int> m_completedResponseOrder;                ///< Insertion order for evicting stale `m_completedResponses` entries.
-    QMap<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.
-    QMap<QString, QString> m_openDocumentTexts;           ///< Tracks canonical local file path -> latest synced buffer text.
-    QMap<QString, QVector<LspDiagnostic>> m_latestDiagnostics; ///< Cached diagnostics per canonical local file path.
+    QHash<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.
+    QHash<QString, QString> m_openDocumentTexts;           ///< Tracks canonical local file path -> latest synced buffer text.
+    QHash<QString, QVector<LspDiagnostic>> m_latestDiagnostics; ///< Cached diagnostics per canonical local file path.
     QElapsedTimer m_monotonicClock;                       ///< Monotonic clock for rolling crash-window accounting.
     QVector<qint64> m_crashTimestampsMs;                  ///< Monotonic timestamps of recent unexpected crashes.
     QTimer* m_restartTimer = nullptr;                     ///< Single-shot exponential backoff restart timer.

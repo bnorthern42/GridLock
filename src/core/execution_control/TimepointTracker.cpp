@@ -367,6 +367,8 @@ TimepointSummary TimepointTracker::summary(uint64_t eventPointId,
       totalSamples += slot.sampleCount;
     }
   }
+  std::sort(out.perRank.begin(), out.perRank.end(),
+            [](const RankTimingStats& a, const RankTimingStats& b) { return a.rank < b.rank; });
 
   out.totalSamples = totalSamples;
   if (totalSamples > 0) {

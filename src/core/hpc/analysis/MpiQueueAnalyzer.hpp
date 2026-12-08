@@ -17,12 +17,11 @@
 #include <optional>
 
 #include <QHash>
-#include <QMap>
 #include <QObject>
-#include <QPair>
 #include <QPointer>
 #include <QString>
 #include <QVector>
+#include <utility>
 
 class IBackendCoordinator;
 
@@ -216,7 +215,7 @@ class MpiQueueAnalyzer : public QObject {
     QVector<MpiQueueEntry> explicitPostedRecvs;
     QVector<MpiQueueEntry> explicitUnexpected;
     QVector<MpiQueueEntry> explicitActiveSends;
-    QMap<uint64_t, MpiOpenRequestEntry> activeRequests;
+    QHash<uint64_t, MpiOpenRequestEntry> activeRequests;
     QVector<MpiOpenRequestEntry> overwrittenRequests;
     bool pausedFlagged = false;
     bool finalizingFlagged = false;
@@ -229,11 +228,11 @@ class MpiQueueAnalyzer : public QObject {
   const ElfBinaryInspector* m_elfInspector = nullptr;
   QString m_shmPrefix;
   bool m_ownsShmPrefix = false;
-  QMap<int, PerRankQueueState> m_rankStates;
-  QMap<int, QPair<int, bool>> m_pendingMpirEvalTokens;  ///< token -> (rank, isUnexpected)
+  QHash<int, PerRankQueueState> m_rankStates;
+  QHash<int, std::pair<int, bool>> m_pendingMpirEvalTokens;  ///< token -> (rank, isUnexpected)
   MpiQueueSnapshot m_cachedSnapshot;
   mutable std::map<QString, std::unique_ptr<hpc::LibdwDwarfReader>> m_dwarfReaders;
-  mutable QHash<QString, QPair<QString, int>> m_callsiteCache;
+  mutable QHash<QString, std::pair<QString, int>> m_callsiteCache;
 };
 
 }  // namespace gridlock::core

@@ -373,7 +373,7 @@ void ArrayPlotDialog::setCoordinator(::IBackendCoordinator* coordinator) {
                 if (data.isEmpty()) return;
                 if (m_pendingOverlayRanks.remove(rankId)) {
                     const int count = (std::max)(1, m_cols);
-                    QVector<QPair<double, double>> pairs;
+                    QVector<std::pair<double, double>> pairs;
                     const QVector<double> decoded = decodeStridedBytes(
                         data, elementType(), complexComponent(), count, m_sliceOffset, m_sliceStride,
                         (rankId == m_focusedRank && isComplexType(elementType())) ? &pairs : nullptr);
@@ -589,8 +589,8 @@ void ArrayPlotDialog::setLogScale(bool enabled) {
 bool ArrayPlotDialog::isLogScale() const { return m_canvas ? m_canvas->isLogScale() : (m_logScaleCheck && m_logScaleCheck->isChecked()); }
 void ArrayPlotDialog::resetZoom() { if (m_canvas) m_canvas->resetZoom(); }
 bool ArrayPlotDialog::isZoomed() const { return m_canvas && m_canvas->isZoomed(); }
-QPair<int, int> ArrayPlotDialog::visibleXRange() const { return m_canvas ? m_canvas->visibleXRange() : QPair<int, int>{0, 0}; }
-QPair<int, int> ArrayPlotDialog::visibleYRange() const { return m_canvas ? m_canvas->visibleYRange() : QPair<int, int>{0, 0}; }
+std::pair<int, int> ArrayPlotDialog::visibleXRange() const { return m_canvas ? m_canvas->visibleXRange() : std::pair<int, int>{0, 0}; }
+std::pair<int, int> ArrayPlotDialog::visibleYRange() const { return m_canvas ? m_canvas->visibleYRange() : std::pair<int, int>{0, 0}; }
 
 void ArrayPlotDialog::setFocusedRank(int rankId) {
     m_focusedRank = (std::max)(0, rankId);

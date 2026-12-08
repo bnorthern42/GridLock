@@ -33,15 +33,15 @@ struct ParsedSubst {
   bool valid = false;
 };
 
-[[nodiscard]] bool splitDelimited(const QString& src, int startPos, QChar delim,
+[[nodiscard]] bool splitDelimited(const QString& src, int startPos, char16_t delim,
                                   QString* outField, int* outNextPos) {
   QString acc;
   int i = startPos;
   while (i < src.size()) {
-    if (src[i] == QLatin1Char('\\') && i + 1 < src.size() && src[i + 1] == delim) {
-      acc += delim; i += 2; continue;
+    if (src[i] == QLatin1Char('\\') && i + 1 < src.size() && src[i + 1].unicode() == delim) {
+      acc += QChar(delim); i += 2; continue;
     }
-    if (src[i] == delim) { *outField = acc; *outNextPos = i + 1; return true; }
+    if (src[i].unicode() == delim) { *outField = acc; *outNextPos = i + 1; return true; }
     acc += src[i++];
   }
   *outField = acc; *outNextPos = i;
@@ -53,11 +53,11 @@ struct ParsedSubst {
   QString out;
   for (int i = 0; i < templ.size(); ++i) {
     if (templ[i] == QLatin1Char('\\') && i + 1 < templ.size()) {
-      const QChar nxt = templ[i + 1];
-      if (nxt == QLatin1Char('n')) { out += QLatin1Char('\n'); ++i; continue; }
-      if (nxt == QLatin1Char('t')) { out += QLatin1Char('\t'); ++i; continue; }
-      if (nxt == QLatin1Char('\\')) { out += QLatin1Char('\\'); ++i; continue; }
-      if (nxt >= QLatin1Char('0') && nxt <= QLatin1Char('9')) { out += m.captured(nxt.unicode() - '0'); ++i; continue; }
+      const char16_t nxt = templ[i + 1].unicode();
+      if (nxt == u'n') { out += QLatin1Char('\n'); ++i; continue; }
+      if (nxt == u't') { out += QLatin1Char('\t'); ++i; continue; }
+      if (nxt == u'\\') { out += QLatin1Char('\\'); ++i; continue; }
+      if (nxt >= u'0' && nxt <= u'9') { out += m.captured(static_cast<int>(nxt - u'0')); ++i; continue; }
     }
     if (templ[i] == QLatin1Char('&')) { out += m.captured(0); continue; }
     out += templ[i];
@@ -97,7 +97,7 @@ struct ParsedSubst {
     return {};
   }
 
-  const QChar delim = rest[0];
+  const char16_t delim = rest[0].unicode();
   QString pat;
   QString rep;
   int posAfterPat = 0;

@@ -24,6 +24,7 @@
 #include <QString>
 #include <QStringList>
 #include <QtConcurrent/QtConcurrent>
+#include <algorithm>
 
 namespace gridlock::core {
 
@@ -177,7 +178,7 @@ class MpiLauncherCommandBuilder {
 
     QProcess proc;
     proc.start(cacheKey, {QStringLiteral("--version")});
-    if (!proc.waitForFinished(qMax(50, timeoutMs))) {
+    if (!proc.waitForFinished((std::max)(50, timeoutMs))) {
       if (proc.state() != QProcess::NotRunning) {
         proc.kill();
         proc.waitForFinished(200);
@@ -358,7 +359,7 @@ class MpiLauncherCommandBuilder {
     cmd << exe;
 
     if (resolvedFamily != MpiLauncherFamily::Custom) {
-      cmd << rankCountFlag(resolvedFamily) << QString::number(qMax(1, opts.ranks));
+      cmd << rankCountFlag(resolvedFamily) << QString::number((std::max)(1, opts.ranks));
     }
     cmd << buildGlobalFlags(opts, resolvedFamily);
 

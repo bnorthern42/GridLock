@@ -27,6 +27,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
+#include <algorithm>
+#include <utility>
 
 namespace gridlock::core {
 
@@ -447,7 +449,7 @@ void ConfigManager::saveTerminalSettings(const TerminalSettings& ts) {
   auto& table = ensureChildTable(m_tomlState->config, "terminal");
   table.insert_or_assign("shell_path", ts.shellPath.toStdString());
   table.insert_or_assign("font_family", ts.fontFamily.toStdString());
-  table.insert_or_assign("font_size", qMax(1, ts.fontSize));
+  table.insert_or_assign("font_size", (std::max)(1, ts.fontSize));
   saveGlobalConfig();
 }
 

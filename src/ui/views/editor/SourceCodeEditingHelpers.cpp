@@ -43,10 +43,10 @@ bool isInsideFortranComment(const QString& lineText, int col) {
   bool inSingle = false, inDouble = false;
   const int limit = (std::min)(col, static_cast<int>(lineText.size()));
   for (int i = 0; i < limit; ++i) {
-    const QChar c = lineText.at(i);
-    if (c == QLatin1Char('\'') && !inDouble) inSingle = !inSingle;
-    else if (c == QLatin1Char('"') && !inSingle) inDouble = !inDouble;
-    else if (c == QLatin1Char('!') && !inSingle && !inDouble) return true;
+    const char16_t c = lineText.at(i).unicode();
+    if (c == u'\'' && !inDouble) inSingle = !inSingle;
+    else if (c == u'"' && !inSingle) inDouble = !inDouble;
+    else if (c == u'!' && !inSingle && !inDouble) return true;
   }
   return false;
 }
@@ -55,11 +55,12 @@ bool shouldIndentFortranLine(const QString& rawLeft) {
   QString stripped;
   stripped.reserve(rawLeft.size());
   bool inSingle = false, inDouble = false;
-  for (QChar c : rawLeft) {
-    if (c == QLatin1Char('\'') && !inDouble) inSingle = !inSingle;
-    else if (c == QLatin1Char('"') && !inSingle) inDouble = !inDouble;
-    else if (c == QLatin1Char('!') && !inSingle && !inDouble) break;
-    stripped.append(c);
+  for (qsizetype i = 0; i < rawLeft.size(); ++i) {
+    const char16_t c = rawLeft.at(i).unicode();
+    if (c == u'\'' && !inDouble) inSingle = !inSingle;
+    else if (c == u'"' && !inSingle) inDouble = !inDouble;
+    else if (c == u'!' && !inSingle && !inDouble) break;
+    stripped.append(QChar(c));
   }
   const QString low = stripped.trimmed().toLower();
   if (low.isEmpty()) return false;

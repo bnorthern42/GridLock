@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -192,7 +193,7 @@ bool ExpressionEvaluatorWidget::promoteCurrentToWatch() {
 void ExpressionEvaluatorWidget::setAvailableRankCount(int rankCount) {
     if (!m_rankCombo) return;
     const int prevData = m_rankCombo->currentData().toInt();
-    const int n = qMax(1, rankCount);
+    const int n = (std::max)(1, rankCount);
     QSignalBlocker sb(m_rankCombo);
     m_rankCombo->clear();
     m_rankCombo->addItem(QStringLiteral("All Ranks"), -1);

@@ -397,7 +397,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     const QString savedWd = QString::fromStdString(ps.workingDirectory).trimmed();
     m_workingDirectory->setText((!savedWd.isEmpty() && QFileInfo(savedWd).isDir()) ? savedWd : wsRoot);
     const int initRanks = ps.mpiRanks > 0 ? ps.mpiRanks : (parentRankSpin ? parentRankSpin->value() : cfg.defaultRanks());
-    m_mpiRanksSpin->setValue(qMax(1, initRanks));
+    m_mpiRanksSpin->setValue((std::max)(1, initRanks));
     m_mpiArgsEdit->setText(ps.mpiArgs);
     if (m_buildProfileCombo) {
         const int pIdx = m_buildProfileCombo->findText(ps.buildProfile, Qt::MatchFixedString);

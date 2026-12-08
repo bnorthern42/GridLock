@@ -234,7 +234,7 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
     bool isHexWithoutPrefix = false;
     if (!normalized.startsWith("0x", Qt::CaseInsensitive)) {
         (void)normalized.toULongLong(&isHexWithoutPrefix, 16);
-        if (isHexWithoutPrefix && normalized.length() >= 4) {
+        if (isHexWithoutPrefix && normalized.size() >= 4) {
             normalized = QStringLiteral("0x") + normalized;
         }
     }
@@ -500,7 +500,7 @@ bool MainWindow::goToDefinitionAtCursor() {
  * @return Byte array containing section-specific machine code, rodata strings, or stack bytes.
  */
 QByteArray MainWindow::synthesizeMemoryWindow(uint64_t addr, int length) const {
-    const int reqLen = qMax(16, qMin(length, 4096));
+    const int reqLen = (std::max)(16, (std::min)(length, 4096));
     QByteArray result;
     result.resize(reqLen, '\0');
 

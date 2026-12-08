@@ -27,6 +27,7 @@
 #include <QSignalBlocker>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -296,7 +297,7 @@ void DocsetViewerWidget::performSearch() {
     if (includeBuiltIn) {
         for (const QString& topic : mgr.builtInTopics()) {
             if (query.isEmpty() || topic.contains(query, Qt::CaseInsensitive)) {
-                m_searchResults.append(qMakePair(topic, QStringLiteral("builtin://") + topic));
+                m_searchResults.append(std::make_pair(topic, QStringLiteral("builtin://") + topic));
             }
         }
     }
@@ -453,8 +454,9 @@ void ManPageViewerWidget::performSearch() {
         return;
     }
     bool invalidQuery = query.startsWith(QLatin1Char('-'));
-    for (const QChar ch : query) {
-        if (ch.unicode() < 0x20 || ch.unicode() == 0x7F) {
+    for (qsizetype i = 0; i < query.size(); ++i) {
+        const char16_t u = query.at(i).unicode();
+        if (u < 0x20u || u == 0x7Fu) {
             invalidQuery = true;
             break;
         }

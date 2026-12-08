@@ -13,7 +13,6 @@
 
 #include <QHash>
 #include <QList>
-#include <QMap>
 #include <QMessageBox>
 #include <QPoint>
 #include <QPointer>
@@ -216,7 +215,7 @@ public:
     const SourceCodeView* secondaryEditorView() const;
 
     /** @brief Updates inline variable ghost values across all open views displaying the active file or execution line. */
-    void setInlineVariableValues(const QMap<QString, QString>& varValues);
+    void setInlineVariableValues(const QHash<QString, QString>& varValues);
 
     /** @brief Merges a single resolved inline variable ghost value across all open views displaying the active file or execution line. */
     void mergeInlineVariableValue(const QString& key, const QString& val);
@@ -397,8 +396,8 @@ private:
     void onSourceViewCreatedForPlugins(SourceCodeView* view);
     void closeViewTab(SourceCodeView* view, bool forceDiscard);
 
-    QMap<QString, SourceCodeView*> m_openFiles;
-    QMap<QString, QPointer<QWidget>> m_openPreviewTabs;
+    QHash<QString, SourceCodeView*> m_openFiles;
+    QHash<QString, QPointer<QWidget>> m_openPreviewTabs;
     QHash<const SourceCodeView*, QPointer<QTimer>> m_recoveryTimers;
     UnsavedPromptHandler m_unsavedPromptHandler;
     EditorPluginMenuHook m_editorPluginMenuHook;

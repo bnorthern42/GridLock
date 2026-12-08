@@ -17,7 +17,6 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QList>
-#include <QMap>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -129,7 +128,7 @@ class ShortcutManager : public QObject {
   HostHooks m_hostHooks;
   QList<ActionBinding> m_bindings;
   QHash<QString, int> m_indexById;
-  QMap<QString, QKeySequence> m_customOverrides;
+  QHash<QString, QKeySequence> m_customOverrides;
   QHash<QKeySequence, std::function<void()>> m_actions;
 };
 

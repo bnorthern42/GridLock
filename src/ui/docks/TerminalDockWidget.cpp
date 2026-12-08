@@ -42,6 +42,7 @@
 #include <sys/wait.h>
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
 #include <qtermwidget.h>
+#include <algorithm>
 #endif
 
 namespace gridlock::ui {
@@ -467,7 +468,7 @@ bool TerminalDockWidget::eventFilter(QObject* watched, QEvent* event) {
                 }
                 if (watched == m_fallbackView && (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) && mods == Qt::NoModifier) {
                     const QString allText = m_fallbackView->toPlainText();
-                    const int start = qBound(0, m_inputStartPos, allText.size());
+                    const int start = std::clamp(m_inputStartPos, 0, static_cast<int>(allText.size()));
                     const QString cmdLine = allText.mid(start);
                     QTextCursor cur = m_fallbackView->textCursor();
                     cur.movePosition(QTextCursor::End);
@@ -566,7 +567,7 @@ void TerminalDockWidget::setScrollbackLines(int lines) {
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (m_termWidget) m_termWidget->setHistorySize(lines);
 #else
-    if (m_fallbackView) m_fallbackView->setMaximumBlockCount(qMax(100, lines));
+    if (m_fallbackView) m_fallbackView->setMaximumBlockCount((std::max)(100, lines));
 #endif
 }
 

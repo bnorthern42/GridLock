@@ -379,7 +379,7 @@ bool OmpdInspector::detectOpenMpRuntimeForTarget(const QString& binaryPath, qint
 
 OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
     const QVector<ThreadEntry>& threads,
-    const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+    const QHash<int, QVector<StackFrameEntry>>& perThreadStacks,
     bool targetHasOpenMpRuntime,
     const QStringList& loadedLibraries) const {
     OmpdSnapshot snap;
@@ -418,7 +418,7 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
     snap.hasOpenmpRuntime = true;
 
     // Group threads into logical parallel regions by their outermost outlined OpenMP function or default team.
-    QMap<QString, OmpTeamInfo> teamsByRegion;
+    QHash<QString, OmpTeamInfo> teamsByRegion;
     uint64_t nextTaskId = 1;
 
     for (int i = 0; i < threads.size(); ++i) {

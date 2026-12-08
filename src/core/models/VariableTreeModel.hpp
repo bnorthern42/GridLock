@@ -16,7 +16,7 @@
 #include <QAbstractItemModel>
 #include <QJsonArray>
 #include <QList>
-#include <QMap>
+#include <QHash>
 #include <QPointer>
 #include <QSet>
 #include <QString>
@@ -200,14 +200,14 @@ private:
     int m_currentRankId = -1;
     int m_updateCounter = 0;
 
-    QList<QString> m_createdVarobjs;
-    QMap<QString, VariableNode*> m_varobjToNode;
+    QStringList m_createdVarobjs;
+    QHash<QString, VariableNode*> m_varobjToNode;
     QSet<VariableNode*> m_pendingChildFetches;
 
     int m_evalCounter = 10000;
     int m_activeLocalsVarRef = -1;
-    QMap<int, QString> m_evalTokenToVarobj;
-    QMap<QString, QString> m_previousValues;
+    QHash<int, QString> m_evalTokenToVarobj;
+    QHash<QString, QString> m_previousValues;
     TypeVisualizerResolver m_typeVisualizerResolver;
 };
 

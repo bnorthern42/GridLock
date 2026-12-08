@@ -176,25 +176,25 @@ QString WorkspaceReplaceEngine::expandReplacement(const QString& replacement,
   QString out;
   out.reserve(replacement.size() + 16);
   for (int i = 0; i < replacement.size(); ++i) {
-    const QChar ch = replacement.at(i);
-    if ((ch == QLatin1Char('$') || ch == QLatin1Char('\\')) && i + 1 < replacement.size()) {
-      const QChar next = replacement.at(i + 1);
+    const char16_t ch = replacement.at(i).unicode();
+    if ((ch == u'$' || ch == u'\\') && i + 1 < replacement.size()) {
+      const char16_t next = replacement.at(i + 1).unicode();
       if (next == ch) {
-        out.append(ch);
+        out.append(QChar(ch));
         ++i;
         continue;
       }
-      if (ch == QLatin1Char('\\') && next == QLatin1Char('n')) {
+      if (ch == u'\\' && next == u'n') {
         out.append(QLatin1Char('\n'));
         ++i;
         continue;
       }
-      if (ch == QLatin1Char('\\') && next == QLatin1Char('t')) {
+      if (ch == u'\\' && next == u't') {
         out.append(QLatin1Char('\t'));
         ++i;
         continue;
       }
-      if (next.isDigit()) {
+      if (QChar::isDigit(next)) {
         int group = 0;
         int j = i + 1;
         while (j < replacement.size() && replacement.at(j).isDigit()) {
@@ -206,7 +206,7 @@ QString WorkspaceReplaceEngine::expandReplacement(const QString& replacement,
         continue;
       }
     }
-    out.append(ch);
+    out.append(QChar(ch));
   }
   return out;
 }

@@ -11,7 +11,7 @@
 #pragma once
 
 #include <QList>
-#include <QMap>
+#include <QHash>
 #include <QString>
 
 namespace gridlock::core {
@@ -26,7 +26,7 @@ struct LaunchConfiguration {
   QString targetBinary;
   QString programArgs;
   QString workingDirectory;
-  QMap<QString, QString> environmentMap;
+  QHash<QString, QString> environmentMap;
   int mpiRanks = 1;
   QString mpiArgs;
   bool enablePmpiQueueSidecar = false;
@@ -45,10 +45,10 @@ class LaunchConfigManager {
   static LaunchConfigManager& instance();
 
   /** @brief Parses newline-separated `KEY=VALUE` lines (supporting quoted values and `=` inside values). */
-  static QMap<QString, QString> parseEnvironmentLines(const QString& raw);
+  static QHash<QString, QString> parseEnvironmentLines(const QString& raw);
 
   /** @brief Serializes @p envMap into sorted `KEY=VALUE` lines. */
-  static QString serializeEnvironmentMap(const QMap<QString, QString>& envMap);
+  static QString serializeEnvironmentMap(const QHash<QString, QString>& envMap);
 
   /** @brief Loads all `[[launch_config]]` entries for @p workspacePath, migrating legacy `ProjectSettings` if empty. */
   QList<LaunchConfiguration> loadForWorkspace(const QString& workspacePath) const;

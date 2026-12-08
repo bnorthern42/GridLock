@@ -8,9 +8,7 @@
 
 #include <QColor>
 #include <QHash>
-#include <QMap>
 #include <QMargins>
-#include <QPair>
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
@@ -37,6 +35,7 @@
 #include "../../editor/EditorViewport.hpp"
 #include "SourceCodeTypes.hpp"
 #include "EventPointVisuals.hpp"
+#include <utility>
 
 class QContextMenuEvent;
 class QEvent;
@@ -198,8 +197,8 @@ public:
     static QColor colorForRankBreakpoint(int rankFilter);
 
     void setBreakpoints(const QSet<int>& bps);
-    void syncBreakpointMetadata(const QMap<int, BreakpointVisualInfo>& metaByLine);
-    const QMap<int, BreakpointVisualInfo>& breakpointVisualInfoMap() const;
+    void syncBreakpointMetadata(const QHash<int, BreakpointVisualInfo>& metaByLine);
+    const QHash<int, BreakpointVisualInfo>& breakpointVisualInfoMap() const;
     QSet<int> breakpoints() const;
     bool hasBreakpoint(int lineOneBased) const;
     void toggleBreakpoint(int lineNum);
@@ -233,7 +232,7 @@ public:
     [[nodiscard]] std::vector<editor::RankLocation> rank_locations() const;
 
     // --- Inline Variable Ghost Values ---
-    void setInlineVariableValues(const QMap<QString, QString>& varValues);
+    void setInlineVariableValues(const QHash<QString, QString>& varValues);
     void mergeInlineVariableValue(const QString& key, const QString& val);
     void clearInlineVariableValues();
     QString inlineGhostTextForLine(int oneBasedLine) const;
@@ -453,10 +452,10 @@ private:
     services::editor::TreeSitterService* m_treeSitter = nullptr;
 
     std::vector<AnchoredBreakpoint> m_anchoredBreakpoints;
-    mutable QMap<int, BreakpointVisualInfo> m_cachedBreakpointMap;
+    mutable QHash<int, BreakpointVisualInfo> m_cachedBreakpointMap;
     std::vector<editor::RankLocation> m_cachedRankLocations;
     QVector<SourceOverlaySpan> m_overlaySpans;
-    QVector<QPair<int, int>> m_hiddenFoldSpans;
+    QVector<std::pair<int, int>> m_hiddenFoldSpans;
     LineWrapMode m_lineWrapMode = NoWrap;
     QTextOption::WrapMode m_wordWrapMode = QTextOption::NoWrap;
     LanguageMode m_languageMode = LanguageMode::Cpp;
@@ -490,7 +489,7 @@ private:
     QTimer* m_foldRefreshTimer = nullptr;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
-    QMap<QString, QString> m_inlineVarValues;
+    QHash<QString, QString> m_inlineVarValues;
     QString m_currentFilePath;
     QString m_lastHoveredWord;
     QTimer* m_hoverTimer = nullptr;

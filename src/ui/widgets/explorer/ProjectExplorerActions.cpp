@@ -190,7 +190,7 @@ int ProjectExplorerWidget::fuzzyMatchScore(const QString& query, const QString& 
         candidate[pos].isUpper()) {
       bonus = 50;
     }
-    return 700 + bonus - qMin(pos, 200);
+    return 700 + bonus - (std::min)(pos, 200);
   }
 
   int qi = 0;
@@ -201,7 +201,7 @@ int ProjectExplorerWidget::fuzzyMatchScore(const QString& query, const QString& 
       if (ci == prevMatch + 1) {
         score += 15;
       } else if (prevMatch >= 0) {
-        score -= qMin(ci - prevMatch - 1, 12);
+        score -= (std::min)(ci - prevMatch - 1, 12);
       }
       if (ci == 0 || candidate[ci].isUpper() || candidate[ci - 1] == QLatin1Char('/') ||
           candidate[ci - 1] == QLatin1Char('_') || candidate[ci - 1] == QLatin1Char('-') ||
@@ -212,7 +212,7 @@ int ProjectExplorerWidget::fuzzyMatchScore(const QString& query, const QString& 
       ++qi;
     }
   }
-  return (qi == ql.size()) ? qMax(1, score) : -1;
+  return (qi == ql.size()) ? (std::max)(1, score) : -1;
 }
 
 QFileInfo ProjectExplorerWidget::fileInfoForIndex(const QModelIndex& index) const {
@@ -285,7 +285,7 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
     const QString fileName = (slash >= 0) ? relPath.mid(slash + 1) : relPath;
     const int nameScore = fuzzyMatchScore(query, fileName);
     const int pathScore = fuzzyMatchScore(query, relPath);
-    const int best = qMax(nameScore >= 0 ? nameScore + 200 : -1, pathScore);
+    const int best = (std::max)(nameScore >= 0 ? nameScore + 200 : -1, pathScore);
     if (best >= 0) matches.append({best, relPath, absPath});
   }
 

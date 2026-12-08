@@ -452,7 +452,7 @@ void PointerGraphDialog::autoLayoutNodes(bool resetManualPositions) {
   if (resetManualPositions) m_pinnedPositions.clear();
   if (m_nodes.isEmpty()) return;
 
-  QMap<const PointerGraphNodeItem*, int> indexOf;
+  QHash<const PointerGraphNodeItem*, int> indexOf;
   QVector<PointerLayoutNode> layoutNodes;
   layoutNodes.reserve(m_nodes.size());
   for (int i = 0; i < m_nodes.size(); ++i) {

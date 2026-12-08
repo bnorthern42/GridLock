@@ -20,7 +20,7 @@
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
-#include <QMap>
+#include <QHash>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -147,8 +147,8 @@ void applyPluginShortcutChecked(QAction* act, const QString& shortcutHint) {
 }
 
 struct PluginUiRuntimeState {
-  QMap<QString, QPointer<QToolButton>> statusButtons;
-  QMap<QString, QString> statusColorTokens;
+  QHash<QString, QPointer<QToolButton>> statusButtons;
+  QHash<QString, QString> statusColorTokens;
   QPointer<QFrame> toastBanner;
   QPointer<QLabel> toastLabel;
   QPointer<QTimer> toastTimer;
@@ -747,7 +747,7 @@ void MainWindow::rebuildToolsPluginsMenu() {
       bindCommandTrigger(act, cmd.commandId, cmd.menuLabel, cmd.shortcutHint, false);
     }
 
-    QMap<QString, QMenu*> submenuByPrefix;
+    QHash<QString, QMenu*> submenuByPrefix;
     for (const auto& item : nestedMenus) {
       if (item.pathSegments.isEmpty()) continue;
       QMenu* parentMenu = m_toolsPluginsMenu;

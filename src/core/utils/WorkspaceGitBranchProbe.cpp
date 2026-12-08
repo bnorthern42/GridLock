@@ -15,9 +15,9 @@ namespace {
 
 bool isHexCommitHash(const QString& s) {
     if (s.size() < 7 || s.size() > 64) return false;
-    for (QChar ch : s) {
-        const ushort u = ch.unicode();
-        const bool ok = (u >= '0' && u <= '9') || (u >= 'a' && u <= 'f') || (u >= 'A' && u <= 'F');
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        const char16_t u = s.at(i).unicode();
+        const bool ok = (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'f') || (u >= u'A' && u <= u'F');
         if (!ok) return false;
     }
     return true;

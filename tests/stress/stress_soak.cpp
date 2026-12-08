@@ -205,7 +205,7 @@ void runHighRankProtocolAndUiBurst(std::mt19937_64& rng,
         break;
       }
       case 7: {
-        QMap<int, int> ringEdges;
+        QHash<int, int> ringEdges;
         for (int k = 0; k < rankCount; ++k) {
           ringEdges.insert(k, (k + 1) % rankCount);
         }

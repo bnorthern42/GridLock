@@ -54,12 +54,12 @@ QString sanitizeConfigId(const QString& rawId, const QString& fallbackName, int 
 QString unquoteEnvValue(QString val) {
   val = val.trimmed();
   if (val.size() >= 2) {
-    const QChar first = val.front();
-    const QChar last = val.back();
-    if ((first == QLatin1Char('"') && last == QLatin1Char('"')) ||
-        (first == QLatin1Char('\'') && last == QLatin1Char('\''))) {
+    const char16_t first = val.front().unicode();
+    const char16_t last = val.back().unicode();
+    if ((first == u'"' && last == u'"') ||
+        (first == u'\'' && last == u'\'')) {
       val = val.mid(1, val.size() - 2);
-      if (first == QLatin1Char('"')) {
+      if (first == u'"') {
         val.replace(QStringLiteral("\\\""), QStringLiteral("\""));
         val.replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
       }
@@ -79,8 +79,8 @@ LaunchConfigManager& LaunchConfigManager::instance() {
   return s_instance;
 }
 
-QMap<QString, QString> LaunchConfigManager::parseEnvironmentLines(const QString& raw) {
-  QMap<QString, QString> out;
+QHash<QString, QString> LaunchConfigManager::parseEnvironmentLines(const QString& raw) {
+  QHash<QString, QString> out;
   const QStringList lines = raw.split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
   for (const QString& rawLine : lines) {
     const QString line = rawLine.trimmed();
@@ -95,13 +95,15 @@ QMap<QString, QString> LaunchConfigManager::parseEnvironmentLines(const QString&
   return out;
 }
 
-QString LaunchConfigManager::serializeEnvironmentMap(const QMap<QString, QString>& envMap) {
+QString LaunchConfigManager::serializeEnvironmentMap(const QHash<QString, QString>& envMap) {
   QStringList lines;
   lines.reserve(envMap.size());
-  for (auto it = envMap.constBegin(); it != envMap.constEnd(); ++it) {
-    const QString key = it.key().trimmed();
+  QStringList keys = envMap.keys();
+  std::sort(keys.begin(), keys.end());
+  for (const QString& rawKey : keys) {
+    const QString key = rawKey.trimmed();
     if (key.isEmpty()) continue;
-    lines.append(QStringLiteral("%1=%2").arg(key, it.value()));
+    lines.append(QStringLiteral("%1=%2").arg(key, envMap.value(rawKey)));
   }
   return lines.join(QLatin1Char('\n'));
 }

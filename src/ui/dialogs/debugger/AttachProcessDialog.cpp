@@ -23,7 +23,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QMap>
+#include <QHash>
 #include <QPainter>
 #include <QSet>
 #include <QSettings>
@@ -639,7 +639,7 @@ void AttachProcessDialog::refreshProcesses() {
   m_processTree->blockSignals(true);
   m_processTree->clear();
 
-  QMap<QString, QList<ProcessEntry>> mpiGroups;
+  QHash<QString, QList<ProcessEntry>> mpiGroups;
   QList<ProcessEntry> standalone;
   for (const ProcessEntry& e : m_entries) {
     if (e.isMpiProcess() && !e.mpiJobTag.isEmpty()) {

@@ -14,6 +14,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <algorithm>
 
 namespace gridlock {
 
@@ -124,9 +125,9 @@ inline FortranArrayTypeInfo parseFortranArrayType(const QString& gdbTypeString) 
   int depth = 0;
   int openPos = -1;
   for (int i = trimmed.size() - 1; i >= 0; --i) {
-    const QChar c = trimmed.at(i);
-    if (c == QLatin1Char(')')) ++depth;
-    else if (c == QLatin1Char('(')) {
+    const char16_t c = trimmed.at(i).unicode();
+    if (c == u')') ++depth;
+    else if (c == u'(') {
       if (--depth == 0) {
         openPos = i;
         break;
@@ -185,8 +186,8 @@ inline uint64_t computeColumnMajorLinearIndex(const QVector<int>& zeroBasedCoord
   uint64_t linear = 0u;
   uint64_t stride = 1u;
   for (int d = 0; d < dims.size(); ++d) {
-    const uint64_t c = static_cast<uint64_t>(qMax(0, zeroBasedCoords.at(d)));
-    const uint64_t ext = static_cast<uint64_t>(qMax(1, dims.at(d)));
+    const uint64_t c = static_cast<uint64_t>((std::max)(0, zeroBasedCoords.at(d)));
+    const uint64_t ext = static_cast<uint64_t>((std::max)(1, dims.at(d)));
     linear += c * stride;
     stride *= ext;
   }
@@ -203,8 +204,8 @@ inline uint64_t computeRowMajorLinearIndex(const QVector<int>& zeroBasedCoords,
   uint64_t linear = 0u;
   uint64_t stride = 1u;
   for (int d = dims.size() - 1; d >= 0; --d) {
-    const uint64_t c = static_cast<uint64_t>(qMax(0, zeroBasedCoords.at(d)));
-    const uint64_t ext = static_cast<uint64_t>(qMax(1, dims.at(d)));
+    const uint64_t c = static_cast<uint64_t>((std::max)(0, zeroBasedCoords.at(d)));
+    const uint64_t ext = static_cast<uint64_t>((std::max)(1, dims.at(d)));
     linear += c * stride;
     stride *= ext;
   }
@@ -224,9 +225,9 @@ inline QString formatArraySliceExpression(const QString& symbol,
                                           int stride = 1,
                                           int lowerBound = 1) {
   const QString sym = symbol.trimmed();
-  const int safeOff = qMax(0, zeroBasedOffset);
-  const int safeCnt = qMax(1, count);
-  const int safeStr = qMax(1, stride);
+  const int safeOff = (std::max)(0, zeroBasedOffset);
+  const int safeCnt = (std::max)(1, count);
+  const int safeStr = (std::max)(1, stride);
   if (sym.isEmpty()) return QString();
 
   if (lang == SourceLanguage::Fortran) {
@@ -254,10 +255,10 @@ inline QString format2DArraySliceExpression(const QString& symbol,
                                             int rowLowerBound = 1,
                                             int colLowerBound = 1) {
   const QString sym = symbol.trimmed();
-  const int r0 = qMax(0, zeroBasedRowOffset);
-  const int rCnt = qMax(1, rowCount);
-  const int c0 = qMax(0, zeroBasedColOffset);
-  const int cCnt = qMax(1, colCount);
+  const int r0 = (std::max)(0, zeroBasedRowOffset);
+  const int rCnt = (std::max)(1, rowCount);
+  const int c0 = (std::max)(0, zeroBasedColOffset);
+  const int cCnt = (std::max)(1, colCount);
   if (sym.isEmpty()) return QString();
 
   if (lang == SourceLanguage::Fortran) {
@@ -314,9 +315,9 @@ inline bool parseFortranSliceSuffix(const QString& expression,
   static const QRegularExpression k1DRe(
       QStringLiteral(R"(^\s*(\d+)\s*:\s*(\d+)(?:\s*:\s*(\d+))?\s*$)"));
   if (const auto m = k1DRe.match(inside); m.hasMatch()) {
-    const int start1 = qMax(1, m.captured(1).toInt());
-    const int end1 = qMax(start1, m.captured(2).toInt());
-    const int stride = m.captured(3).isEmpty() ? 1 : qMax(1, m.captured(3).toInt());
+    const int start1 = (std::max)(1, m.captured(1).toInt());
+    const int end1 = (std::max)(start1, m.captured(2).toInt());
+    const int stride = m.captured(3).isEmpty() ? 1 : (std::max)(1, m.captured(3).toInt());
     if (outBase) *outBase = base;
     if (outOffset0) *outOffset0 = start1 - 1;
     if (outStride) *outStride = stride;
@@ -331,17 +332,17 @@ inline bool parseFortranSliceSuffix(const QString& expression,
   static const QRegularExpression k2DRe(
       QStringLiteral(R"(^\s*(\d+)\s*:\s*(\d+)\s*,\s*(\d+)\s*:\s*(\d+)\s*$)"));
   if (const auto m2 = k2DRe.match(inside); m2.hasMatch()) {
-    const int r1 = qMax(1, m2.captured(1).toInt());
-    const int r2 = qMax(r1, m2.captured(2).toInt());
-    const int c1 = qMax(1, m2.captured(3).toInt());
-    const int c2 = qMax(c1, m2.captured(4).toInt());
+    const int r1 = (std::max)(1, m2.captured(1).toInt());
+    const int r2 = (std::max)(r1, m2.captured(2).toInt());
+    const int c1 = (std::max)(1, m2.captured(3).toInt());
+    const int c2 = (std::max)(c1, m2.captured(4).toInt());
     const int nRows = r2 - r1 + 1;
     const int nCols = c2 - c1 + 1;
     const qint64 total = static_cast<qint64>(nRows) * static_cast<qint64>(nCols);
     if (outBase) *outBase = base;
     if (outOffset0) *outOffset0 = r1 - 1;
     if (outStride) *outStride = 1;
-    if (outCount) *outCount = static_cast<int>(qMin<qint64>(total, INT_MAX));
+    if (outCount) *outCount = static_cast<int>((std::min<qint64>)(total, INT_MAX));
     if (outRows) *outRows = nRows;
     if (outCols) *outCols = nCols;
     if (outRowOffset0) *outRowOffset0 = r1 - 1;

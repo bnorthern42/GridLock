@@ -69,6 +69,8 @@
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
+#include <algorithm>
+#include <utility>
 
 namespace gridlock {
 class PlainJaneTooltip : public QLabel {
@@ -89,8 +91,8 @@ public:
             const QRect avail = screen->availableGeometry();
             if (pos.x() + width() > avail.right()) pos.setX(globalPos.x() - width() - 10);
             if (pos.y() + height() > avail.bottom()) pos.setY(globalPos.y() - height() - 10);
-            pos.setX(qMax(pos.x(), avail.left()));
-            pos.setY(qMax(pos.y(), avail.top()));
+            pos.setX((std::max)(pos.x(), avail.left()));
+            pos.setY((std::max)(pos.y(), avail.top()));
         }
         move(pos);
         show();
@@ -497,7 +499,7 @@ void MainWindow::setupMenu() {
     // Construct Edit menu with focus-aware editor operations and Preferences dialog trigger.
     QMenu* editMenu = menuBar->addMenu(tr("Edit"));
     editMenu->setObjectName(QStringLiteral("menuEdit"));
-    const QList<QPair<QString, QKeySequence>> editActions = {
+    const QList<std::pair<QString, QKeySequence>> editActions = {
         {QStringLiteral("Undo"), QKeySequence::Undo}, {QStringLiteral("Redo"), QKeySequence::Redo}, {QStringLiteral("Cut"), QKeySequence::Cut},
         {QStringLiteral("Copy"), QKeySequence::Copy}, {QStringLiteral("Paste"), QKeySequence::Paste}, {QStringLiteral("Select All"), QKeySequence::SelectAll},
         {QStringLiteral("Find in View..."), QKeySequence(Qt::CTRL | Qt::Key_F)}, {QStringLiteral("Go to Line..."), QKeySequence(Qt::CTRL | Qt::Key_L)},
@@ -767,7 +769,7 @@ void MainWindow::populateDefaultShowcaseTargets() {
     if (!m_targetSelector) return;
     QSignalBlocker sb(m_targetSelector);
     m_targetSelector->clear();
-    const QList<QPair<QString, QString>> showcaseTargets = {
+    const QList<std::pair<QString, QString>> showcaseTargets = {
         {QStringLiteral("inspection_demo (MPI)"), QStringLiteral("tutorial/inspection_demo.cpp")},
         {QStringLiteral("deadlock_demo (C MPI)"), QStringLiteral("tutorial/deadlock_demo.c")},
         {QStringLiteral("deadlock_ring (MPI)"), QStringLiteral("tutorial/deadlock_ring.cpp")},

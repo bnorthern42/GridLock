@@ -12,7 +12,6 @@
 #include <QList>
 #include <QListWidget>
 #include <QHash>
-#include <QMap>
 #include <QSet>
 #include <QString>
 #include <cstdint>
@@ -127,7 +126,7 @@ public:
      * @brief Retrieves a mapping of all active ranks to their respective program counters.
      * @return Map from rank ID to 64-bit PC address.
      */
-    QMap<int, uint64_t> rankPcAddresses() const;
+    QHash<int, uint64_t> rankPcAddresses() const;
 
     /** @brief Applies a state filter (`"all"`, `"deadlock"`, `"stopped"`, `"running"`, `"exited"`). */
     void setStateFilter(const QString& filter);
@@ -193,7 +192,7 @@ signals:
      * @brief Emitted when rank program counters change across the cluster.
      * @param rankPcMap Mapping of rank IDs to updated PC addresses.
      */
-    void ranksUpdated(const QMap<int, uint64_t>& rankPcMap);
+    void ranksUpdated(const QHash<int, uint64_t>& rankPcMap);
 
 private slots:
     /**

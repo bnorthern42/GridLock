@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include <QMap>
+#include <QHash>
 #include <QMutex>
 #include <QSet>
 #include <QString>
@@ -106,7 +106,7 @@ public:
 private:
     mutable QMutex m_mutex;
     StackGroupingMode m_groupingMode = StackGroupingMode::FunctionAndLocation;
-    QMap<int, QVector<StackFrameEntry>> m_rankStacks;
+    QHash<int, QVector<StackFrameEntry>> m_rankStacks;
 };
 
 /** @brief Resolves dynamic MPI execution sub-groups into concrete zero-based rank ID sets. */

@@ -23,6 +23,7 @@
 
 #include "../../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -336,7 +337,7 @@ void CheckpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
 }
 
 void CheckpointDialog::setFocusedRank(int rank) {
-  m_focusedRank = qMax(0, rank);
+  m_focusedRank = (std::max)(0, rank);
   if (m_rankSpin && m_rankSpin->value() != m_focusedRank) {
     m_rankSpin->blockSignals(true);
     m_rankSpin->setValue(m_focusedRank);

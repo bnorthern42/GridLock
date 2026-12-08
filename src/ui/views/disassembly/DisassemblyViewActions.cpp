@@ -201,7 +201,7 @@ void DisassemblyView::toggleViewMode() { setGraphMode(!m_graphMode); }
 bool DisassemblyView::seekToAddress(uint64_t address) {
   if (address == 0ULL) return false;
   uint64_t resolvedAddress = address;
-  if (!m_addrToLine.contains(address) && !m_addrToLine.isEmpty()) {
+  if (!m_addrToLine.contains(address) && !m_addrToLine.empty()) {
     for (const DisasmBasicBlock& bb : std::as_const(m_basicBlocks))
       if (address >= bb.startAddress && address <= bb.endAddress) { resolvedAddress = bb.startAddress; break; }
   }
@@ -267,7 +267,7 @@ void DisassemblyView::highlightActiveInstruction() {
   if (!m_linearEdit) return;
   const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
   QList<QTextEdit::ExtraSelection> selections;
-  const int line = m_addrToLine.value(m_currentAddress, -1);
+  const int line = lineForAddress(m_currentAddress);
   if (line >= 0) {
     if (QTextBlock block = m_linearEdit->document()->findBlockByNumber(line); block.isValid()) {
       QTextCursor cursor(block); m_linearEdit->setTextCursor(cursor); m_linearEdit->centerCursor();
@@ -290,7 +290,7 @@ bool DisassemblyView::eventFilter(QObject* watched, QEvent* event) {
   if (m_linearEdit && watched == m_linearEdit->viewport() && event->type() == QEvent::ToolTip) {
     const auto* he = static_cast<QHelpEvent*>(event);
     const int lineIdx = m_linearEdit->cursorForPosition(he->pos()).blockNumber();
-    const uint64_t hoveredAddr = m_lineToAddr.value(lineIdx, 0ULL);
+    const uint64_t hoveredAddr = addressForLine(lineIdx);
     const QString tip = (hoveredAddr != 0ULL) ? instructionTooltipText(hoveredAddr) : QString();
     if (!tip.isEmpty()) {
       QToolTip::showText(he->globalPos(), tip, m_linearEdit->viewport());
@@ -400,15 +400,15 @@ int DisassemblyView::codeFontPointSize() const {
 
 uint64_t DisassemblyView::nextInstructionAddress(uint64_t currentAddr) const {
   if (currentAddr == 0x00401163ULL || currentAddr == 0x0040116eULL) return 0x00401149ULL;
-  const auto it = m_addrToLine.upperBound(currentAddr);
-  if (it != m_addrToLine.cend()) return it.key();
-  return m_addrToLine.isEmpty() ? currentAddr : m_addrToLine.firstKey();
+  const auto it = m_addrToLine.upper_bound(currentAddr);
+  if (it != m_addrToLine.cend()) return it->first;
+  return m_addrToLine.empty() ? currentAddr : m_addrToLine.cbegin()->first;
 }
 
 int DisassemblyView::instructionByteLength(uint64_t address) const {
-  const auto it = m_addrToLine.upperBound(address);
-  if (it != m_addrToLine.cend() && it.key() > address && (it.key() - address) <= 15ULL) {
-    return static_cast<int>(it.key() - address);
+  const auto it = m_addrToLine.upper_bound(address);
+  if (it != m_addrToLine.cend() && it->first > address && (it->first - address) <= 15ULL) {
+    return static_cast<int>(it->first - address);
   }
   return 0;
 }

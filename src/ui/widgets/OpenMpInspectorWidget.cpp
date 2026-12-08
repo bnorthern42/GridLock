@@ -152,7 +152,7 @@ void OpenMpInspectorWidget::setupUi() {
 
 void OpenMpInspectorWidget::updateFromDebuggerThreads(
     const QVector<ThreadEntry>& threads,
-    const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+    const QHash<int, QVector<StackFrameEntry>>& perThreadStacks,
     bool targetHasOpenMpRuntime,
     const QStringList& loadedLibraries) {
     displaySnapshot(

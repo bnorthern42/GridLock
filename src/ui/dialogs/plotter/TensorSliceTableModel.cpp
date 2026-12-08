@@ -12,6 +12,7 @@
 #include <QBrush>
 #include <QColor>
 #include <QFont>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -19,7 +20,7 @@ TensorSliceTableModel::TensorSliceTableModel(QObject* parent)
     : QAbstractTableModel(parent) {}
 
 void TensorSliceTableModel::setSourceData(const QVector<double>* samples,
-                                          const QVector<QPair<double, double>>* complexPairs) {
+                                          const QVector<std::pair<double, double>>* complexPairs) {
     beginResetModel();
     m_samples = samples;
     m_complexPairs = complexPairs;
@@ -27,9 +28,9 @@ void TensorSliceTableModel::setSourceData(const QVector<double>* samples,
 }
 
 void TensorSliceTableModel::setShape(int nx, int ny, int nz) {
-    const int safeNx = qMax(0, nx);
-    const int safeNy = qMax(0, ny);
-    const int safeNz = qMax(1, nz);
+    const int safeNx = (std::max)(0, nx);
+    const int safeNy = (std::max)(0, ny);
+    const int safeNz = (std::max)(1, nz);
     const int clampedZ = std::clamp(m_zSlice, 0, safeNz - 1);
     if (m_nx == safeNx && m_ny == safeNy && m_nz == safeNz && m_zSlice == clampedZ) return;
 
@@ -42,7 +43,7 @@ void TensorSliceTableModel::setShape(int nx, int ny, int nz) {
 }
 
 void TensorSliceTableModel::setZSlice(int zSlice) {
-    const int clamped = std::clamp(zSlice, 0, qMax(0, m_nz - 1));
+    const int clamped = std::clamp(zSlice, 0, (std::max)(0, m_nz - 1));
     if (m_zSlice == clamped) return;
     m_zSlice = clamped;
     notifyDataRefreshed();
@@ -65,11 +66,11 @@ void TensorSliceTableModel::setIndexBase(int base) {
 
 qsizetype TensorSliceTableModel::computeLinearIndex(int x, int y, int z, int nx, int ny,
                                                     MemoryOrder order) {
-    const qsizetype lx = qMax(0, x);
-    const qsizetype ly = qMax(0, y);
-    const qsizetype lz = qMax(0, z);
-    const qsizetype lnx = qMax(1, nx);
-    const qsizetype lny = qMax(1, ny);
+    const qsizetype lx = (std::max)(0, x);
+    const qsizetype ly = (std::max)(0, y);
+    const qsizetype lz = (std::max)(0, z);
+    const qsizetype lnx = (std::max)(1, nx);
+    const qsizetype lny = (std::max)(1, ny);
     if (order == MemoryOrder::FortranColMajor) {
         return (lz * lnx + lx) * lny + ly;
     }

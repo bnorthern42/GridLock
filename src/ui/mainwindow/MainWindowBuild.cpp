@@ -60,6 +60,8 @@
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/stat.h>
 #include <unistd.h>
+#include <algorithm>
+#include <utility>
 #endif
 
 namespace gridlock::ui {
@@ -183,7 +185,7 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
     static const QRegularExpression mainRe(QStringLiteral("\\bmain\\s*\\("));
     static const QRegularExpression fortranProgRe(QStringLiteral("^\\s*program\\s+[A-Za-z_][A-Za-z0-9_]*"),
                                                   QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
-    QList<QPair<QString, int>> queue = {{rootDir, 0}};
+    QList<std::pair<QString, int>> queue = {{rootDir, 0}};
     for (const QString& sub : {QStringLiteral("build_meson"), QStringLiteral("build_cmake"), QStringLiteral("builddir"), QStringLiteral("build"), QStringLiteral("bin"), QStringLiteral("src")})
         if (const QString cand = QDir(rootDir).filePath(sub); QDir(cand).exists()) queue.append({cand, 1});
     QSet<QString> visitedDirs, seenElfs, seenSrcs;
@@ -297,7 +299,7 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         if (compiled || !m_elfInspector || !m_elfInspector->isValid() || m_loadedBinaryPath != absBinPath || property("gl_bin_stamp").toString() != stamp) {
             if (!loadBinaryTarget(binPath)) return false;
             setProperty("gl_bin_stamp", stamp); rebuildDynamicSourceLineMap();
-        } else if (m_dynamicLineToAddress.isEmpty() && !m_currentFile.isEmpty()) {
+        } else if (m_dynamicLineToAddress.empty() && !m_currentFile.isEmpty()) {
             rebuildDynamicSourceLineMap();
         }
         return true;
@@ -519,7 +521,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (!elfTargets.isEmpty()) {
         m_previewFixtureOnly = false; m_useRealBinaryTarget = true;
         if (loadBinaryTarget(elfTargets.first())) setProperty("gl_bin_stamp", makeBinaryStamp(elfTargets.first(), m_currentFile));
-        if (!mainSources.isEmpty() && m_elfInspector && m_elfInspector->isValid() && m_dwarfLineToAddress.isEmpty()) {
+        if (!mainSources.isEmpty() && m_elfInspector && m_elfInspector->isValid() && m_dwarfLineToAddress.empty()) {
             m_elfInspector->disassembleSymbol(QStringLiteral("main"), QFileInfo(mainSources.first()).fileName(), &m_dwarfLineToAddress, &m_dwarfAddressToLine);
             rebuildDynamicSourceLineMap();
         }

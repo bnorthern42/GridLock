@@ -108,8 +108,10 @@ void VimInputHandler::execute_dot_repeat(std::optional<size_t> override_count,
   engine->begin_undo_group();
   if (reg != '\0') {
     m_keyReplayFn('"', Qt::ShiftModifier, QStringLiteral("\""));
-    const QChar rq = QLatin1Char(reg);
-    m_keyReplayFn(rq.toUpper().unicode(), rq.isUpper() ? Qt::ShiftModifier : Qt::NoModifier, QString(rq));
+    const char16_t rq = static_cast<unsigned char>(reg);
+    m_keyReplayFn(static_cast<int>(QChar::toUpper(rq)),
+                  QChar::isUpper(rq) ? Qt::ShiftModifier : Qt::NoModifier,
+                  QString(QChar(rq)));
   }
   if (cnt > 1) {
     const std::string digits = std::to_string(cnt);

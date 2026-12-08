@@ -54,9 +54,10 @@ bool hasLuaEntryOrScripts(const QString& dirPath) {
 QString sanitizePluginSlug(const QString& rawSlug) {
   QString out;
   out.reserve(rawSlug.size());
-  for (const QChar c : rawSlug) {
-    if (c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('-') || c == QLatin1Char('.')) {
-      out.append(c);
+  for (qsizetype i = 0; i < rawSlug.size(); ++i) {
+    const char16_t c = rawSlug.at(i).unicode();
+    if (QChar::isLetterOrNumber(c) || c == u'_' || c == u'-' || c == u'.') {
+      out.append(QChar(c));
     }
   }
   while (out.startsWith(QLatin1Char('.')) || out.startsWith(QLatin1Char('-'))) out.remove(0, 1);
@@ -310,9 +311,10 @@ bool PluginInstaller::validateGitRef(const QString& rawRef, QString* errorOut) {
     return false;
   }
   auto hasBadChar = [](const QString& s) {
-    for (const QChar c : s) {
-      if (c.isSpace() || c == QChar('\0') || c.category() == QChar::Other_Control ||
-          c.category() == QChar::Other_Format) {
+    for (qsizetype i = 0; i < s.size(); ++i) {
+      const char16_t c = s.at(i).unicode();
+      if (QChar::isSpace(c) || c == u'\0' || QChar::category(c) == QChar::Other_Control ||
+          QChar::category(c) == QChar::Other_Format) {
         return true;
       }
     }

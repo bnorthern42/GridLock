@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <QMap>
+#include <QHash>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QWidget>
@@ -22,8 +22,8 @@ class EnvVarsEditorWidget : public QWidget {
  public:
   explicit EnvVarsEditorWidget(QWidget* parent = nullptr);
 
-  void setEnvironmentMap(const QMap<QString, QString>& envMap);
-  QMap<QString, QString> environmentMap() const;
+  void setEnvironmentMap(const QHash<QString, QString>& envMap);
+  QHash<QString, QString> environmentMap() const;
 
   void setSerializedEnvironment(const QString& raw);
   QString serializedEnvironment() const;

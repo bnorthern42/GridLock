@@ -32,19 +32,19 @@ inline QString unescapeMiString(const QString& raw) {
   QString out;
   out.reserve(raw.size());
   for (int i = 0; i < raw.size(); ++i) {
-    const QChar ch = raw.at(i);
-    if (ch == QLatin1Char('\\') && i + 1 < raw.size()) {
-      const QChar next = raw.at(++i);
-      switch (next.unicode()) {
-        case 'n': out.append(QLatin1Char('\n')); break;
-        case 't': out.append(QLatin1Char('\t')); break;
-        case 'r': out.append(QLatin1Char('\r')); break;
-        case '"': out.append(QLatin1Char('"')); break;
-        case '\\': out.append(QLatin1Char('\\')); break;
-        default: out.append(next); break;
+    const char16_t ch = raw.at(i).unicode();
+    if (ch == u'\\' && i + 1 < raw.size()) {
+      const char16_t next = raw.at(++i).unicode();
+      switch (next) {
+        case u'n': out.append(QLatin1Char('\n')); break;
+        case u't': out.append(QLatin1Char('\t')); break;
+        case u'r': out.append(QLatin1Char('\r')); break;
+        case u'"': out.append(QLatin1Char('"')); break;
+        case u'\\': out.append(QLatin1Char('\\')); break;
+        default: out.append(QChar(next)); break;
       }
     } else {
-      out.append(ch);
+      out.append(QChar(ch));
     }
   }
   return out;
@@ -60,14 +60,14 @@ inline int findOutsideQuotes(const QString& text, const QString& needle, int fro
   bool escaped = false;
   const int limit = text.size() - needle.size();
   for (int i = 0; i < text.size(); ++i) {
-    const QChar ch = text.at(i);
+    const char16_t ch = text.at(i).unicode();
     if (inQuotes) {
       if (escaped) { escaped = false; continue; }
-      if (ch == QLatin1Char('\\')) escaped = true;
-      else if (ch == QLatin1Char('"')) inQuotes = false;
+      if (ch == u'\\') escaped = true;
+      else if (ch == u'"') inQuotes = false;
       continue;
     }
-    if (ch == QLatin1Char('"')) {
+    if (ch == u'"') {
       inQuotes = true;
       continue;
     }
@@ -87,8 +87,8 @@ inline int findOutsideQuotes(const QString& text, const QString& needle, int fro
  */
 inline QString extractBalancedInterior(const QString& text,
                                        int openPos,
-                                       QChar openCh,
-                                       QChar closeCh,
+                                       QLatin1Char openCh,
+                                       QLatin1Char closeCh,
                                        bool* outFound = nullptr,
                                        int* outClosePos = nullptr) {
   if (outFound) *outFound = false;
@@ -99,18 +99,18 @@ inline QString extractBalancedInterior(const QString& text,
   bool escaped = false;
   int depth = 1;
   for (int i = openPos + 1; i < text.size(); ++i) {
-    const QChar ch = text.at(i);
+    const char16_t ch = text.at(i).unicode();
     if (inQuotes) {
       if (escaped) { escaped = false; continue; }
-      if (ch == QLatin1Char('\\')) escaped = true;
-      else if (ch == QLatin1Char('"')) inQuotes = false;
+      if (ch == u'\\') escaped = true;
+      else if (ch == u'"') inQuotes = false;
       continue;
     }
-    if (ch == QLatin1Char('"')) {
+    if (ch == u'"') {
       inQuotes = true;
-    } else if (ch == openCh) {
+    } else if (ch == openCh.unicode()) {
       if (++depth > kMaxMiNestingDepth) return QString();
-    } else if (ch == closeCh) {
+    } else if (ch == closeCh.unicode()) {
       if (--depth == 0) {
         if (outFound) *outFound = true;
         if (outClosePos) *outClosePos = i;
@@ -162,19 +162,19 @@ inline QVector<QString> extractTopLevelMiTuples(const QString& listBody) {
   int braceDepth = 0;
   int tupleStart = -1;
   for (int i = 0; i < listBody.size(); ++i) {
-    const QChar ch = listBody.at(i);
+    const char16_t ch = listBody.at(i).unicode();
     if (inQuotes) {
       if (escaped) { escaped = false; continue; }
-      if (ch == QLatin1Char('\\')) escaped = true;
-      else if (ch == QLatin1Char('"')) inQuotes = false;
+      if (ch == u'\\') escaped = true;
+      else if (ch == u'"') inQuotes = false;
       continue;
     }
-    if (ch == QLatin1Char('"')) {
+    if (ch == u'"') {
       inQuotes = true;
-    } else if (ch == QLatin1Char('{')) {
+    } else if (ch == u'{') {
       if (braceDepth == 0) tupleStart = i + 1;
       if (++braceDepth > kMaxMiNestingDepth) return {};
-    } else if (ch == QLatin1Char('}')) {
+    } else if (ch == u'}') {
       if (braceDepth > 0 && --braceDepth == 0 && tupleStart >= 0) {
         tuples.append(listBody.mid(tupleStart, i - tupleStart));
         tupleStart = -1;
@@ -222,23 +222,23 @@ inline QHash<QString, QString> parseMiTupleFields(const QString& tupleBody) {
     while (i < n && tupleBody.at(i).isSpace()) ++i;
     if (i >= n) break;
 
-    const QChar valStart = tupleBody.at(i);
-    if (valStart == QLatin1Char('"')) {
+    const char16_t valStart = tupleBody.at(i).unicode();
+    if (valStart == u'"') {
       ++i;  // skip opening '"'
       const int strStart = i;
       bool escaped = false;
       bool closed = false;
       while (i < n) {
-        const QChar ch = tupleBody.at(i);
+        const char16_t ch = tupleBody.at(i).unicode();
         if (escaped) { escaped = false; ++i; continue; }
-        if (ch == QLatin1Char('\\')) { escaped = true; ++i; continue; }
-        if (ch == QLatin1Char('"')) { closed = true; break; }
+        if (ch == u'\\') { escaped = true; ++i; continue; }
+        if (ch == u'"') { closed = true; break; }
         ++i;
       }
       if (!closed) break;  // Unterminated string literal: stop safely.
       if (!key.isEmpty()) fields.insert(key, unescapeMiString(tupleBody.mid(strStart, i - strStart)));
       ++i;  // skip closing '"'
-    } else if (valStart == QLatin1Char('{')) {
+    } else if (valStart == u'{') {
       int closePos = -1;
       extractBalancedInterior(tupleBody, i, QLatin1Char('{'), QLatin1Char('}'), nullptr, &closePos);
       i = (closePos >= 0) ? (closePos + 1) : n;

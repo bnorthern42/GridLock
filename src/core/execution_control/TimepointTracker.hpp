@@ -9,7 +9,7 @@
 #include "../editor/BufferEngine.hpp"
 #include "EventPointRegistry.hpp"
 
-#include <QMap>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -198,7 +198,7 @@ class TimepointTracker : public QObject {
   };
 
   struct TimepointState {
-    QMap<int, RankSlot> ranks;
+    QHash<int, RankSlot> ranks;
     QVector<PendingCrossRankStart> pendingCrossRankStarts;
     uint64_t nextCrossSeq = 0;
     QStringList warnings;

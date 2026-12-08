@@ -605,8 +605,8 @@ uint64_t ServerRackView::rankPcAddress(int rankId) const {
  * @brief Constructs a mapping of all active ranks to their current program counters.
  * @return Map of rank ID to 64-bit PC address (omitting idle ranks with 0ULL PC).
  */
-QMap<int, uint64_t> ServerRackView::rankPcAddresses() const {
-    QMap<int, uint64_t> ordered;
+QHash<int, uint64_t> ServerRackView::rankPcAddresses() const {
+    QHash<int, uint64_t> ordered;
     for (auto it = m_cachedRankPcs.cbegin(); it != m_cachedRankPcs.cend(); ++it) {
         ordered.insert(it.key(), it.value());
     }

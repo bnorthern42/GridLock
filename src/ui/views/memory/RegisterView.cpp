@@ -25,6 +25,7 @@
 #include "../../../core/hpc/analysis/SysVAmd64AbiDecoder.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -411,7 +412,7 @@ bool RegisterView::activateRegister(const QString& name) {
 /**
  * @brief Updates table items from an ordered list of register names and values.
  */
-void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& orderedRegs,
+void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& orderedRegs,
                                     const QSet<QString>& extraChangedRegs) {
     if (orderedRegs.isEmpty()) {
         return;
@@ -575,7 +576,7 @@ void RegisterView::updateRegisters(const gridlock::RankState& state) {
         return;
     }
 
-    QList<QPair<QString, QString>> ordered;
+    QList<std::pair<QString, QString>> ordered;
     for (auto it = state.registers.constBegin(); it != state.registers.constEnd(); ++it) {
         ordered.append({x86RegisterNameForIndex(it.key()), it.value()});
     }
@@ -591,7 +592,7 @@ void RegisterView::updateRegisters(const QJsonArray& registers) {
         return;
     }
 
-    QList<QPair<QString, QString>> ordered;
+    QList<std::pair<QString, QString>> ordered;
     ordered.reserve(registers.size());
     for (int row = 0; row < registers.size(); ++row) {
         QJsonObject reg = registers[row].toObject();
@@ -601,18 +602,18 @@ void RegisterView::updateRegisters(const QJsonArray& registers) {
 }
 
 /**
- * @brief Slot to update registers from a string-keyed QMap.
+ * @brief Slot to update registers from a string-keyed QHash.
  *
  * Orders critical architectural registers (RIP, RSP, RBP) first for optimal inspection ergonomics.
  *
  * @param registers Map of register names to string values.
  */
-void RegisterView::updateRegisters(const QMap<QString, QString>& registers) {
+void RegisterView::updateRegisters(const QHash<QString, QString>& registers) {
     if (registers.isEmpty()) {
         return;
     }
 
-    QList<QPair<QString, QString>> ordered;
+    QList<std::pair<QString, QString>> ordered;
     // Place rip, rsp, rbp first if present for inspection ergonomics
     const QStringList priorityKeys = {QStringLiteral("rip"), QStringLiteral("rsp"), QStringLiteral("rbp")};
     QSet<QString> seen;
@@ -754,7 +755,7 @@ void RegisterView::promptCastRegisterAsType(const QString& regName) {
 
 void RegisterView::seedPreviewRegisters() {
     // Populate realistic baseline x86_64 registers exclusively for preview fixtures.
-    const QMap<QString, QString> seedRegs = {
+    const QHash<QString, QString> seedRegs = {
         {QStringLiteral("rax"), QStringLiteral("0x0000000000000000")},
         {QStringLiteral("rbx"), QStringLiteral("0x0000000000000001")},
         {QStringLiteral("rcx"), QStringLiteral("0x00007ffff7dc45a0")},

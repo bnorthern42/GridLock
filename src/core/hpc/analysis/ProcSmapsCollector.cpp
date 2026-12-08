@@ -15,7 +15,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
-#include <QMap>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QProcess>
@@ -124,7 +123,7 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
     QString name, fullPath, category;
     uint64_t rssBytes = 0, dirtyBytes = 0, vmaBytes = 0, startAddr = 0, endAddr = 0;
   };
-  QMap<QString, VmaAgg> groups;
+  QHash<QString, VmaAgg> groups;
   uint64_t rawHeapRss = 0, rawHeapDirty = 0, heapStart = 0, heapEnd = 0;
   uint64_t anonRss = 0, anonDirty = 0, anonLargestSpan = 0, anonStart = 0, anonEnd = 0;
 
@@ -231,7 +230,7 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
   if (tsv.open(QIODevice::ReadOnly | QIODevice::Text)) {
     struct TsvRow { QString modPath, modBase, symLabel; uint64_t liveB, peakB, count; };
     QVector<TsvRow> parsedRows;
-    QMap<QString, QStringList> pendingByModule;
+    QHash<QString, QStringList> pendingByModule;
     for (const QByteArray& rawRow : tsv.readAll().split('\n')) {
       const QStringList cols = QString::fromUtf8(rawRow).trimmed().split(QLatin1Char('\t'));
       if (cols.size() < 5) continue;
@@ -312,7 +311,7 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
 
 QVector<MemoryProfileEntry> ProcSmapsCollector::collectMergedEntriesForPids(const QVector<qint64>& pids,
                                                                             int* outSampledRanks) {
-  QMap<QString, MemoryProfileEntry> merged;
+  QHash<QString, MemoryProfileEntry> merged;
   int sampledRanks = 0;
   for (qint64 pid : pids) {
     if (pid <= 0) continue;

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <utility>
 
 namespace gridlock::core::hpc {
 
@@ -55,10 +56,10 @@ QVector<QString> RegisterCatalog::parseMiRegisterNames(const QString& miPayload)
   return names;
 }
 
-QList<QPair<QString, QString>> RegisterCatalog::parseMiRegisterValues(
+QList<std::pair<QString, QString>> RegisterCatalog::parseMiRegisterValues(
     const QString& miPayload,
     const QVector<QString>& regNames) {
-  QList<QPair<QString, QString>> out;
+  QList<std::pair<QString, QString>> out;
   static const QRegularExpression kPairRe(
       QStringLiteral(R"re(\{number="(\d+)",value="((?:[^"\\]|\\.)*)"\})re"));
   auto it = kPairRe.globalMatch(miPayload);

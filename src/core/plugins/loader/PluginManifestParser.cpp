@@ -26,9 +26,10 @@ namespace gridlock::core::plugins {
 namespace {
 
 bool hasWhitespaceOrControl(const QString& s) {
-  for (const QChar c : s) {
-    if (c.isSpace() || c == QChar('\0') || c.category() == QChar::Other_Control ||
-        c.category() == QChar::Other_Format) {
+  for (qsizetype i = 0; i < s.size(); ++i) {
+    const char16_t c = s.at(i).unicode();
+    if (QChar::isSpace(c) || c == u'\0' || QChar::category(c) == QChar::Other_Control ||
+        QChar::category(c) == QChar::Other_Format) {
       return true;
     }
   }

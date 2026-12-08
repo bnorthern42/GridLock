@@ -14,6 +14,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QTimer>
+#include <algorithm>
 
 namespace gridlock {
 
@@ -350,7 +351,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         for (const auto& bp : m_pendingBreakpoints) {
           if (!bp.logMessage.isEmpty() && bp.line == rp->state.currentLine &&
               (bp.file == rp->state.currentFile || QFileInfo(bp.file).fileName() == curBase)) {
-            QMap<QString, QString> vals;
+            QHash<QString, QString> vals;
             for (auto it = rxArg.globalMatch(line); it.hasNext();) {
               const auto m = it.next(); vals.insert(m.captured(1), mi::unescapeMiString(m.captured(2)));
             }
@@ -713,7 +714,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
            msg.contains(QStringLiteral("Selected thread is running"), Qt::CaseInsensitive))) {
         continue;
       }
-      const int maxAttachRetries = qMax(4, core::ConfigManager::instance().hpcSettings().attachRetryTimeoutSec * 4);
+      const int maxAttachRetries = (std::max)(4, core::ConfigManager::instance().hpcSettings().attachRetryTimeoutSec * 4);
       if (rp->pendingAttach && rp->isRemoteAttach && !rp->remoteTargetSelectCmd.isEmpty() &&
           rp->remoteAttachRetries < maxAttachRetries &&
           (msg.contains(QStringLiteral("Connection refused"), Qt::CaseInsensitive) ||

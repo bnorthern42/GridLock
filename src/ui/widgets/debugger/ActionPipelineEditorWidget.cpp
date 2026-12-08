@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QSet>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -39,7 +40,7 @@ void ActionPipelineEditorWidget::buildUi() {
   grid->setHorizontalSpacing(16);
   grid->setVerticalSpacing(4);
 
-  const QList<QPair<EventActionKind, QString>> defs = {
+  const QList<std::pair<EventActionKind, QString>> defs = {
       {EventActionKind::Suspend, tr("Suspend execution")},
       {EventActionKind::LogMessage, tr("Log message")},
       {EventActionKind::CaptureStack, tr("Capture stack")},

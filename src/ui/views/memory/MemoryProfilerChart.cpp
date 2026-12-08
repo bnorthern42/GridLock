@@ -19,7 +19,7 @@
 #include <QDynamicPropertyChangeEvent>
 #include <QFontMetrics>
 #include <QHeaderView>
-#include <QMap>
+#include <QHash>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QSignalBlocker>
@@ -267,7 +267,7 @@ void MemoryProfilerWidget::refreshForPid(qint64 pid) {
 void MemoryProfilerWidget::refreshAllRanks() {
   if (!m_pidGetter) return;
   QVector<qint64> pids;
-  pids.reserve(qMax(0, m_rankCount));
+  pids.reserve((std::max)(0, m_rankCount));
   for (int r = 0; r < m_rankCount; ++r) {
     const qint64 pid = m_pidGetter(r);
     if (pid > 0) pids.push_back(pid);

@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -48,8 +49,8 @@ int findClosingDisasmSymbolAngle(const QString& s, int openIdx) {
 }
 
 QString elideMiddleDisasmText(const QString& text, int maxLen) {
-  if (text.length() <= maxLen || maxLen <= 5) {
-    return text.left(std::max<qsizetype>(text.length(), 0) <= maxLen ? text.length() : maxLen);
+  if (text.size() <= maxLen || maxLen <= 5) {
+    return text.left(std::max<qsizetype>(text.size(), 0) <= maxLen ? text.size() : maxLen);
   }
   const int keepLeft = ((maxLen - 3) * 2) / 3;
   const int keepRight = (maxLen - 3) - keepLeft;
@@ -135,7 +136,7 @@ bool splitDisassemblyLineText(const QString& line,
 
 QString formatCfgBlockDisplayLine(const QString& rawLine) {
   constexpr int kMaxCfgLineChars = 90;
-  if (rawLine.length() <= kMaxCfgLineChars) return rawLine;
+  if (rawLine.size() <= kMaxCfgLineChars) return rawLine;
   if (rawLine.startsWith(QStringLiteral("(fcn)")) || rawLine.startsWith(QLatin1Char(';'))) {
     return elideMiddleDisasmText(rawLine, kMaxCfgLineChars);
   }
@@ -151,10 +152,10 @@ QString formatCfgBlockDisplayLine(const QString& rawLine) {
     const int closeIdx = findClosingDisasmSymbolAngle(rest, 0);
     if (closeIdx > 0) {
       QString tag = rest.mid(1, closeIdx - 1).trimmed();
-      if (tag.length() > 26) {
+      if (tag.size() > 26) {
         const auto tm = tailDecRe.match(tag);
         tag = tm.hasMatch()
-                  ? (elideMiddleDisasmText(tm.captured(1), static_cast<int>(std::max<qsizetype>(8, 26 - tm.captured(2).length()))) + tm.captured(2))
+                  ? (elideMiddleDisasmText(tm.captured(1), static_cast<int>(std::max<qsizetype>(8, 26 - tm.captured(2).size()))) + tm.captured(2))
                   : elideMiddleDisasmText(tag, 26);
       }
       symPrefix = QStringLiteral(" <%1>: ").arg(tag);
@@ -169,7 +170,7 @@ QString formatCfgBlockDisplayLine(const QString& rawLine) {
   QString codePart = (semiIdx >= 0) ? rest.left(semiIdx).trimmed() : rest;
   const QString commentPart = (semiIdx >= 0) ? rest.mid(semiIdx).trimmed() : QString();
   const int opAng = codePart.indexOf(QLatin1Char('<'));
-  if (opAng >= 0 && codePart.length() > 48) {
+  if (opAng >= 0 && codePart.size() > 48) {
     const int opClose = findClosingDisasmSymbolAngle(codePart, opAng);
     if (opClose > opAng + 28) {
       codePart = codePart.left(opAng + 1) +
@@ -177,11 +178,11 @@ QString formatCfgBlockDisplayLine(const QString& rawLine) {
                  codePart.mid(opClose);
     }
   }
-  const int budget = static_cast<int>(std::max<qsizetype>(24, kMaxCfgLineChars - addrStr.length() - symPrefix.length()));
+  const int budget = static_cast<int>(std::max<qsizetype>(24, kMaxCfgLineChars - addrStr.size() - symPrefix.size()));
   QString body = commentPart.isEmpty() ? codePart : (codePart + QLatin1Char(' ') + commentPart);
-  if (body.length() > budget) {
-    body = (!commentPart.isEmpty() && commentPart.length() <= 14 && budget > commentPart.length() + 14)
-               ? (elideMiddleDisasmText(codePart, budget - commentPart.length() - 1) + QLatin1Char(' ') + commentPart)
+  if (body.size() > budget) {
+    body = (!commentPart.isEmpty() && commentPart.size() <= 14 && budget > commentPart.size() + 14)
+               ? (elideMiddleDisasmText(codePart, budget - commentPart.size() - 1) + QLatin1Char(' ') + commentPart)
                : elideMiddleDisasmText(body, budget);
   }
   return addrStr + symPrefix + body;
@@ -216,13 +217,15 @@ void finalizeCfgFromParsedInstructions(const QVector<ParsedCfgInst>& instruction
   for (int idx = 0; idx < instructions.size(); ++idx) {
     const ParsedCfgInst& inst = instructions[idx];
     if (inst.isConditionalBranch || inst.isUnconditionalBranch) {
-      if (inst.targetAddr != 0 && out.addrToLine.contains(inst.targetAddr)) {
-        out.branchArcs.append(BranchArc{inst.lineIndex,
-                                        out.addrToLine.value(inst.targetAddr),
-                                        inst.address,
-                                        inst.targetAddr,
-                                        inst.isConditionalBranch});
-        blockLeaders.insert(inst.targetAddr);
+      if (inst.targetAddr != 0) {
+        if (const auto targetIt = out.addrToLine.find(inst.targetAddr); targetIt != out.addrToLine.end()) {
+          out.branchArcs.append(BranchArc{inst.lineIndex,
+                                          targetIt->second,
+                                          inst.address,
+                                          inst.targetAddr,
+                                          inst.isConditionalBranch});
+          blockLeaders.insert(inst.targetAddr);
+        }
       }
       if (idx + 1 < instructions.size()) blockLeaders.insert(instructions[idx + 1].address);
     } else if (inst.isRet && idx + 1 < instructions.size()) {
@@ -342,8 +345,8 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
         if (tok) inst.targetAddr = target;
       }
     }
-    out.addrToLine.insert(addr, i);
-    out.lineToAddr.insert(i, addr);
+    out.addrToLine[addr] = i;
+    out.lineToAddr[i] = addr;
     instructions.append(inst);
 
     if (mnem == QStringLiteral("call") || mnem == QStringLiteral("callq")) {
@@ -392,7 +395,7 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(
   if (decodedInstructions.isEmpty()) return out;
 
   static const QRegularExpression ripRegex(QStringLiteral("\\[rip\\s*([+-])\\s*(0x[0-9a-fA-F]+)\\]"));
-  QHash<uint64_t, QPair<int, QString>> lineByAddr;
+  QHash<uint64_t, std::pair<int, QString>> lineByAddr;
   if (!formattedLines.isEmpty()) {
     lineByAddr.reserve(formattedLines.size());
     for (int i = 0; i < formattedLines.size(); ++i) {
@@ -438,8 +441,8 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(
         d.isJump && !d.isConditionalJump,
         d.isJump && d.isConditionalJump,
         d.isReturn};
-    out.addrToLine.insert(d.address, lineIdx);
-    out.lineToAddr.insert(lineIdx, d.address);
+    out.addrToLine[d.address] = lineIdx;
+    out.lineToAddr[lineIdx] = d.address;
     instructions.append(inst);
 
     if (d.isCall) {

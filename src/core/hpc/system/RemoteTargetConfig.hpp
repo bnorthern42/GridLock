@@ -6,8 +6,8 @@
 #pragma once
 
 #include <QList>
-#include <QPair>
 #include <QString>
+#include <utility>
 
 namespace gridlock {
 
@@ -21,7 +21,7 @@ struct RemoteTargetSpec {
   QString gdbBinary = QStringLiteral("gdb");         ///< Debugger binary (`"gdb"`, `"gdb-multiarch"`, etc.).
   bool extendedRemote = false;                       ///< True for `-target-select extended-remote`, false for `remote`.
   int mpiRank = 0;                                   ///< Zero-based MPI rank index assigned to this endpoint.
-  QList<QPair<QString, QString>> pathSubstitutions;  ///< Optional GDB `substitute-path` (`from`, `to`) pairs.
+  QList<std::pair<QString, QString>> pathSubstitutions;  ///< Optional GDB `substitute-path` (`from`, `to`) pairs.
 };
 
 /**
@@ -37,7 +37,7 @@ struct RemoteTargetDialogState {
   bool autoConnect = false;                              ///< Optional `target.auto_connect` flag from `remote.toml`.
   bool remoteTabActive = false;                          ///< True when Tab 2 (Remote Target) was active.
   bool initialized = false;                              ///< True once populated by user interaction or `QSettings`.
-  QList<QPair<QString, QString>> pathSubstitutions;      ///< Optional `paths.substitute` (`from`, `to`) rules.
+  QList<std::pair<QString, QString>> pathSubstitutions;      ///< Optional `paths.substitute` (`from`, `to`) rules.
 };
 
 /**
@@ -55,7 +55,7 @@ class RemoteTargetConfig {
       const QString& localSymbolBinary = QString(),
       const QString& gdbBinary = QStringLiteral("gdb"),
       bool extendedRemote = false,
-      const QList<QPair<QString, QString>>& pathSubstitutions = {});
+      const QList<std::pair<QString, QString>>& pathSubstitutions = {});
 
   /**
    * @brief Parses and validates a `remote.toml` preset file into @p outState.

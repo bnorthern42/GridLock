@@ -66,7 +66,7 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
     painter.drawLine(m_gutter->width() - 1, area.top(), m_gutter->width() - 1, area.bottom());
     if (!m_owner) return;
 
-    QMap<int, int> lineCenterY;
+    QHash<int, int> lineCenterY;
     QTextBlock block = firstVisibleBlock();
     const int firstVisLine = block.blockNumber(), totalLines = document()->blockCount();
     const qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
@@ -232,7 +232,8 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   });
   connect(m_linearEdit, &QPlainTextEdit::customContextMenuRequested, this, [this](const QPoint& pos) {
     const int lineIdx = m_linearEdit->cursorForPosition(pos).blockNumber();
-    execAddressContextMenu(m_lineToAddr.value(lineIdx, m_currentAddress),
+    const auto it = m_lineToAddr.find(lineIdx);
+    execAddressContextMenu((it != m_lineToAddr.end()) ? it->second : m_currentAddress,
                            m_linearEdit->viewport()->mapToGlobal(pos),
                            m_linearEdit->createStandardContextMenu());
   });

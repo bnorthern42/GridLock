@@ -7,8 +7,9 @@ namespace gridlock::core::utils {
 namespace {
 
 bool hasUnsafeMiControlChars(const QString& value) {
-  for (const QChar ch : value) {
-    if (ch == QLatin1Char('\n') || ch == QLatin1Char('\r') || ch == QLatin1Char('\0')) {
+  for (qsizetype i = 0; i < value.size(); ++i) {
+    const char16_t ch = value.at(i).unicode();
+    if (ch == u'\n' || ch == u'\r' || ch == u'\0') {
       return true;
     }
   }
@@ -18,11 +19,12 @@ bool hasUnsafeMiControlChars(const QString& value) {
 QString escapeMiQuotedString(const QString& value) {
   QString out;
   out.reserve(value.size() + 8);
-  for (const QChar ch : value) {
-    if (ch == QLatin1Char('\\') || ch == QLatin1Char('"')) {
+  for (qsizetype i = 0; i < value.size(); ++i) {
+    const char16_t ch = value.at(i).unicode();
+    if (ch == u'\\' || ch == u'"') {
       out.append(QLatin1Char('\\'));
     }
-    out.append(ch);
+    out.append(QChar(ch));
   }
   return out;
 }

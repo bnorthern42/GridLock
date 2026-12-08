@@ -66,7 +66,7 @@ double ArrayPlotDialog::extractComplexComponent(double re, double im, ComplexCom
 
 QVector<double> ArrayPlotDialog::decodeStridedBytes(
     const QByteArray& rawBytes, ElementType type, ComplexComponent comp,
-    int maxCount, int offset, int stride, QVector<QPair<double, double>>* outComplexPairs) {
+    int maxCount, int offset, int stride, QVector<std::pair<double, double>>* outComplexPairs) {
     if (outComplexPairs) outComplexPairs->clear();
     const int elemSize = byteSizeOf(type);
     const int totalAvailable = static_cast<int>(rawBytes.size()) / elemSize;
@@ -201,7 +201,7 @@ bool ArrayPlotDialog::loadFromRawBytes(const QByteArray& rawBytes, ElementType t
         requestedCount = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>((std::max)(1, m_cols)), cap64));
     }
 
-    QVector<QPair<double, double>> pairs;
+    QVector<std::pair<double, double>> pairs;
     const QVector<double> decoded = decodeStridedBytes(
         rawBytes, type, complexComponent(), requestedCount, effOffset, effStride,
         isComplexType(type) ? &pairs : nullptr);
@@ -370,10 +370,10 @@ QString ArrayPlotDialog::buildGnuplotScript(const QString& dataPath) const {
     auto stripControls = [](QString s) -> QString {
         QString out;
         out.reserve(s.size());
-        for (const QChar ch : s) {
-            const ushort u = ch.unicode();
-            if (u < 0x20 || u == 0x7F) continue;
-            out.append(ch);
+        for (qsizetype i = 0; i < s.size(); ++i) {
+            const char16_t u = s.at(i).unicode();
+            if (u < 0x20u || u == 0x7Fu) continue;
+            out.append(QChar(u));
         }
         return out;
     };

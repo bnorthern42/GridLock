@@ -15,7 +15,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
+#include <QHash>
 #include <QPointer>
 #include <QPushButton>
 #include <QTabWidget>

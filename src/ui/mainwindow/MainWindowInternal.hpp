@@ -16,6 +16,7 @@
 #include <QStringList>
 #include <QVector>
 #include <Qt>
+#include <algorithm>
 
 class QAction;
 class QCheckBox;
@@ -194,8 +195,9 @@ inline QString checkJumpLexicalScopeHazardImpl(const QString& sourceText, int cu
                 pendingFuncLine = ln;
             }
         }
-        for (QChar ch : cl) {
-            if (ch == QLatin1Char('{')) {
+        for (qsizetype ci = 0; ci < cl.size(); ++ci) {
+            const char16_t ch = cl.at(ci).unicode();
+            if (ch == u'{') {
                 braceStack.append(ln);
                 if (activeFuncIdx < 0 && pendingFuncLine > 0 && ln - pendingFuncLine <= 3) {
                     funcs.append({pendingFuncName, pendingFuncLine, static_cast<int>(rawLines.size()),
@@ -203,7 +205,7 @@ inline QString checkJumpLexicalScopeHazardImpl(const QString& sourceText, int cu
                     activeFuncIdx = funcs.size() - 1;
                     pendingFuncLine = -1;
                 }
-            } else if (ch == QLatin1Char('}') && !braceStack.isEmpty()) {
+            } else if (ch == u'}' && !braceStack.isEmpty()) {
                 if (activeFuncIdx >= 0 && static_cast<int>(braceStack.size()) == funcs[activeFuncIdx].bodyDepth) {
                     funcs[activeFuncIdx].endLine = ln;
                     activeFuncIdx = -1;
@@ -241,8 +243,8 @@ inline QString checkJumpLexicalScopeHazardImpl(const QString& sourceText, int cu
         QStringLiteral("while"), QStringLiteral("do"), QStringLiteral("switch"), QStringLiteral("case"),
         QStringLiteral("break"), QStringLiteral("continue"), QStringLiteral("goto"), QStringLiteral("throw"),
         QStringLiteral("delete"), QStringLiteral("typedef"), QStringLiteral("using"), QStringLiteral("co_return")};
-    const int scanStart = qMin(currentLine, targetLine);
-    const int scanEnd = qMax(currentLine, targetLine) - 1;
+    const int scanStart = (std::min)(currentLine, targetLine);
+    const int scanEnd = (std::max)(currentLine, targetLine) - 1;
     QStringList crossedDecls;
     for (int ln = scanStart; ln <= scanEnd && ln <= cleanLines.size(); ++ln) {
         const QString& cl = cleanLines.at(ln - 1);

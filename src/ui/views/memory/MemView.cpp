@@ -201,7 +201,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     connect(m_popOutBtn, &QPushButton::clicked, this, [this]() { setPoppedOut(!m_isPoppedOut); });
     connect(dockBackBtn, &QPushButton::clicked, this, [this]() { setPoppedOut(false); });
     connect(m_baselineRankBox, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int val) {
-        m_focusedRank = qMax(0, val);
+        m_focusedRank = (std::max)(0, val);
         if (!isRankPinned()) emit rankSelected(m_focusedRank);
     });
 
@@ -286,9 +286,9 @@ bool MemView::isRankPinned() const { return m_pinRankBtn && m_pinRankBtn->isChec
 void MemView::setRankPinned(bool pinned) { if (m_pinRankBtn) m_pinRankBtn->setChecked(pinned); }
 
 void MemView::setFocusedRank(int rank, int rankCount) {
-    const int target = qMax(0, rank);
+    const int target = (std::max)(0, rank);
     if (rankCount > 0) {
-        const int maxRank = qMax(1000, rankCount - 1);
+        const int maxRank = (std::max)(1000, rankCount - 1);
         if (m_baselineRankBox && m_baselineRankBox->maximum() < maxRank) m_baselineRankBox->setMaximum(maxRank);
         if (m_targetRankBox && m_targetRankBox->maximum() < maxRank) m_targetRankBox->setMaximum(maxRank);
     }
@@ -300,7 +300,7 @@ void MemView::setFocusedRank(int rank, int rankCount) {
         m_baselineRankBox->setValue(target);
     }
     const qint64 pid = m_pidGetter ? m_pidGetter(target) : 0LL;
-    notifyRankStoppedOrSelected(target, pid, rankCount > 0 ? rankCount : qMax(1, target + 1));
+    notifyRankStoppedOrSelected(target, pid, rankCount > 0 ? rankCount : (std::max)(1, target + 1));
     if (pid > 0 && m_currentBaseAddress != 0ULL && m_bytesFetcher) {
         const QByteArray bytes = m_bytesFetcher(target, m_currentBaseAddress, m_lengthBox ? m_lengthBox->value() : 256);
         if (!bytes.isEmpty()) setMemoryData(static_cast<qint64>(m_currentBaseAddress), QString::fromLatin1(bytes.toHex()));
@@ -423,7 +423,7 @@ bool MemView::patchBytes(uint64_t address, const QByteArray& newBytes) {
     if (!m_lastRawData.isEmpty() && address >= m_currentBaseAddress &&
         address < m_currentBaseAddress + static_cast<uint64_t>(m_lastRawData.size())) {
         const uint64_t offset = address - m_currentBaseAddress;
-        const int copyLen = qMin(newBytes.size(), static_cast<int>(m_lastRawData.size() - offset));
+        const int copyLen = (std::min)(static_cast<int>(newBytes.size()), static_cast<int>(m_lastRawData.size() - offset));
         for (int i = 0; i < copyLen; ++i) m_lastRawData[static_cast<qsizetype>(offset + i)] = newBytes.at(i);
         if (m_dumpEdit) m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_previousRawData));
     }
@@ -490,7 +490,7 @@ void MemView::onDiffClicked() {
         if (!res.success) {
             const QByteArray bytesA = m_bytesFetcher(baselineRank, addrA, length);
             const QByteArray bytesB = m_bytesFetcher(targetRank, addrB, length);
-            const int n = qMin(bytesA.size(), bytesB.size());
+            const int n = (std::min)(bytesA.size(), bytesB.size());
             if (n > 0) {
                 res.baselineBuffer.assign(bytesA.constBegin(), bytesA.constBegin() + n);
                 res.targetBuffer.assign(bytesB.constBegin(), bytesB.constBegin() + n);

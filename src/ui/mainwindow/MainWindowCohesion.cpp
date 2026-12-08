@@ -69,6 +69,7 @@
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -234,7 +235,7 @@ bool MainWindow::captureTabAuditSnapshot(int tabIndex, const QString& outputPath
         return false;
     }
     if (qEnvironmentVariableIsSet("GRIDLOCK_AUDIT_SNAPSHOTS")) {
-        const QList<QPair<int, QString>> targets = {
+        const QList<std::pair<int, QString>> targets = {
             {1, QStringLiteral("/tmp/gridlock_tab_gdb.png")}, {3, QStringLiteral("/tmp/gridlock_tab_mpidiag.png")},
             {5, QStringLiteral("/tmp/gridlock_tab_eval.png")}, {6, QStringLiteral("/tmp/gridlock_tab_refman.png")}};
         for (const auto& tgt : targets) {
@@ -376,7 +377,7 @@ QVector<MainWindow::WorkspaceSearchResult> MainWindow::searchWorkspace(const QSt
 }
 
 /** @brief Detects wait-for cycle among MPI ranks and highlights deadlocked nodes. */
-QVector<int> MainWindow::detectAndHighlightDeadlock(const QMap<int, int>& waitForGraph) {
+QVector<int> MainWindow::detectAndHighlightDeadlock(const QHash<int, int>& waitForGraph) {
     QVector<int> cycleNodes;
     QSet<int> inCycle;
     for (auto it = waitForGraph.cbegin(); it != waitForGraph.cend(); ++it) {

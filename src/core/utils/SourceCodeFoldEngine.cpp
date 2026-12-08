@@ -77,10 +77,10 @@ QVector<FoldRegion> parseCppFoldRegions(const QStringList& lines) {
     bool inString = false;
     bool inChar = false;
     for (int i = 0; i < len; ++i) {
-      const QChar c = line.at(i);
+      const char16_t c = line.at(i).unicode();
 
       if (inRawString) {
-        if (c == QLatin1Char(')')) {
+        if (c == u')') {
           const QString closeSeq = QLatin1Char(')') + rawDelim + QLatin1Char('"');
           if (i + closeSeq.size() <= len &&
               QStringView(line).mid(i, closeSeq.size()) == closeSeq) {
@@ -93,7 +93,7 @@ QVector<FoldRegion> parseCppFoldRegions(const QStringList& lines) {
       }
 
       if (inBlockComment) {
-        if (c == QLatin1Char('*') && i + 1 < len && line.at(i + 1) == QLatin1Char('/')) {
+        if (c == u'*' && i + 1 < len && line.at(i + 1) == QLatin1Char('/')) {
           inBlockComment = false;
           ++i;
         }
@@ -101,24 +101,24 @@ QVector<FoldRegion> parseCppFoldRegions(const QStringList& lines) {
       }
 
       if (inString) {
-        if (c == QLatin1Char('\\')) {
+        if (c == u'\\') {
           ++i;
-        } else if (c == QLatin1Char('"')) {
+        } else if (c == u'"') {
           inString = false;
         }
         continue;
       }
 
       if (inChar) {
-        if (c == QLatin1Char('\\')) {
+        if (c == u'\\') {
           ++i;
-        } else if (c == QLatin1Char('\'')) {
+        } else if (c == u'\'') {
           inChar = false;
         }
         continue;
       }
 
-      if (c == QLatin1Char('/') && i + 1 < len) {
+      if (c == u'/' && i + 1 < len) {
         if (line.at(i + 1) == QLatin1Char('/')) break;
         if (line.at(i + 1) == QLatin1Char('*')) {
           inBlockComment = true;
@@ -128,15 +128,16 @@ QVector<FoldRegion> parseCppFoldRegions(const QStringList& lines) {
       }
 
       // Detect C++11 raw string literal prefix: R"delim(
-      if (c == QLatin1Char('R') && i + 1 < len && line.at(i + 1) == QLatin1Char('"')) {
+      if (c == u'R' && i + 1 < len && line.at(i + 1) == QLatin1Char('"')) {
         const bool prevIdent = (i > 0) && (line.at(i - 1).isLetterOrNumber() || line.at(i - 1) == QLatin1Char('_'));
         if (!prevIdent) {
           const int openParen = line.indexOf(QLatin1Char('('), i + 2);
           if (openParen >= i + 2 && openParen - (i + 2) <= 16) {
             const QString cand = line.mid(i + 2, openParen - (i + 2));
             bool validDelim = true;
-            for (const QChar dc : cand) {
-              if (dc.isSpace() || dc == QLatin1Char('\\') || dc == QLatin1Char('(') || dc == QLatin1Char(')')) {
+            for (qsizetype j = 0; j < cand.size(); ++j) {
+              const char16_t dc = cand.at(j).unicode();
+              if (QChar::isSpace(dc) || dc == u'\\' || dc == u'(' || dc == u')') {
                 validDelim = false;
                 break;
               }
@@ -151,18 +152,18 @@ QVector<FoldRegion> parseCppFoldRegions(const QStringList& lines) {
         }
       }
 
-      if (c == QLatin1Char('"')) {
+      if (c == u'"') {
         inString = true;
         continue;
       }
-      if (c == QLatin1Char('\'')) {
+      if (c == u'\'') {
         inChar = true;
         continue;
       }
 
-      if (c == QLatin1Char('{')) {
+      if (c == u'{') {
         braceStack.append(lineNum);
-      } else if (c == QLatin1Char('}')) {
+      } else if (c == u'}') {
         if (!braceStack.isEmpty()) {
           const int startLn = braceStack.takeLast();
           if (lineNum > startLn) {
@@ -179,27 +180,27 @@ QVector<FoldRegion> parseCppFoldRegions(const QStringList& lines) {
 QString stripFortranCommentsAndStrings(const QString& line) {
   QString out;
   out.reserve(line.size());
-  QChar quoteChar;
+  char16_t quoteChar = u'\0';
   for (int i = 0; i < line.size(); ++i) {
-    const QChar c = line.at(i);
-    if (!quoteChar.isNull()) {
+    const char16_t c = line.at(i).unicode();
+    if (quoteChar != u'\0') {
       if (c == quoteChar) {
-        if (i + 1 < line.size() && line.at(i + 1) == quoteChar) {
+        if (i + 1 < line.size() && line.at(i + 1).unicode() == quoteChar) {
           ++i;
         } else {
-          quoteChar = QChar();
+          quoteChar = u'\0';
         }
       }
       out.append(QLatin1Char(' '));
       continue;
     }
-    if (c == QLatin1Char('\'') || c == QLatin1Char('"')) {
+    if (c == u'\'' || c == u'"') {
       quoteChar = c;
       out.append(QLatin1Char(' '));
       continue;
     }
-    if (c == QLatin1Char('!')) break;
-    out.append(c);
+    if (c == u'!') break;
+    out.append(QChar(c));
   }
   return out;
 }

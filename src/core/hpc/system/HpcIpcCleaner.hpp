@@ -250,7 +250,7 @@ class HpcIpcCleaner {
       const QString fullPath = fi.absoluteFilePath();
       if (QFile::remove(fullPath)) {
         ++res.filesRemoved;
-        res.bytesReclaimed += qMax<qint64>(0, sz);
+        res.bytesReclaimed += (std::max<qint64>)(0, sz);
         res.removedPaths.append(fullPath);
       } else {
         res.errors.append(QStringLiteral("Failed to remove %1").arg(fullPath));

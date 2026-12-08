@@ -23,7 +23,6 @@
 #include <QHash>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
@@ -247,7 +246,7 @@ class ExecutionControlDock : public QDockWidget {
   bool m_updatingDetailUi = false;
 
   QHash<int, NavRowWidgets> m_navRows;
-  QMap<int, int> m_badgeCounts;
+  QHash<int, int> m_badgeCounts;
   QStackedWidget* m_contentStack = nullptr;
   QHash<int, QWidget*> m_secondaryPages;
 

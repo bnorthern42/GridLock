@@ -16,8 +16,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
-#include <QPair>
+#include <QHash>
 #include <QPointer>
 #include <QPushButton>
 #include <QSet>
@@ -33,6 +32,7 @@
 #include "TensorSliceTableModel.hpp"
 #include "../../../core/hpc/IBackendCoordinator.hpp"
 #include "../../../core/hpc/gdb/LanguageExpressionHelper.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -205,9 +205,9 @@ public:
     /** @brief Returns true when the plot canvas is currently zoomed into a sub-window. */
     bool isZoomed() const;
     /** @brief Returns the active visible X index/column range `[min, max]` inclusive. */
-    QPair<int, int> visibleXRange() const;
+    std::pair<int, int> visibleXRange() const;
     /** @brief Returns the active visible Y row range `[min, max]` inclusive (2D mode). */
-    QPair<int, int> visibleYRange() const;
+    std::pair<int, int> visibleYRange() const;
     /** @brief Returns the underlying interactive plot canvas widget. */
     ArrayPlotCanvas* canvas() const { return m_canvas; }
 
@@ -265,11 +265,11 @@ public:
     /** @brief Returns the currently plotted sample values. */
     const QVector<double>& currentSamples() const { return m_currentSamples; }
     /** @brief Returns the decoded `(Re, Im)` complex pairs when `Complex64`/`Complex128` is active. */
-    const QVector<QPair<double, double>>& complexPairs() const { return m_complexPairs; }
+    const QVector<std::pair<double, double>>& complexPairs() const { return m_complexPairs; }
     /** @brief Returns the previous stop's sample values (used for ghost-curve and delta calculation). */
     const QVector<double>& previousSamples() const { return m_previousSamples; }
     /** @brief Returns per-rank 1D comparison curves. */
-    const QMap<int, QVector<double>>& rankOverlays() const { return m_rankOverlays; }
+    const QHash<int, QVector<double>>& rankOverlays() const { return m_rankOverlays; }
 
     /** @brief Minimum finite sample value in the active buffer. */
     double minValue() const { return m_minVal; }
@@ -342,7 +342,7 @@ private:
     static double extractComplexComponent(double re, double im, ComplexComponent comp);
     static QVector<double> decodeStridedBytes(const QByteArray& rawBytes, ElementType type,
                                               ComplexComponent comp, int maxCount, int offset, int stride,
-                                              QVector<QPair<double, double>>* outComplexPairs = nullptr);
+                                              QVector<std::pair<double, double>>* outComplexPairs = nullptr);
     static bool parseScalarResult(const QString& resultText, double* outVal);
     ArraySliceSpec syncSliceControlsFromExpression();
     void recomputeComplexProjection();
@@ -365,11 +365,11 @@ private:
     QString m_pendingScalarExpr;
 
     QVector<double> m_currentSamples;
-    QVector<QPair<double, double>> m_complexPairs;
+    QVector<std::pair<double, double>> m_complexPairs;
     QVector<double> m_previousSamples;
-    QMap<int, QVector<double>> m_rankOverlays;
+    QHash<int, QVector<double>> m_rankOverlays;
     QVector<double> m_scalarHistory;
-    QMap<int, QVector<double>> m_rankScalarHistories;
+    QHash<int, QVector<double>> m_rankScalarHistories;
 
     double m_minVal = 0.0;
     double m_maxVal = 0.0;
@@ -381,8 +381,8 @@ private:
 
     struct PlotUndoSnapshot {
         QVector<double> scalarHistory, currentSamples, previousSamples;
-        QVector<QPair<double, double>> complexPairs;
-        QMap<int, QVector<double>> rankScalarHistories, rankOverlays;
+        QVector<std::pair<double, double>> complexPairs;
+        QHash<int, QVector<double>> rankScalarHistories, rankOverlays;
         int rows = 1, cols = 1, depth = 1;
     };
     bool m_hasUndoSnapshot = false;

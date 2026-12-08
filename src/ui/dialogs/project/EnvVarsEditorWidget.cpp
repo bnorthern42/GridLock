@@ -109,7 +109,7 @@ void EnvVarsEditorWidget::pasteKeyValueLines() {
   const auto parsed = gridlock::core::LaunchConfigManager::parseEnvironmentLines(raw);
   if (parsed.isEmpty()) return;
 
-  QMap<QString, QString> merged = environmentMap();
+  QHash<QString, QString> merged = environmentMap();
   for (auto it = parsed.constBegin(); it != parsed.constEnd(); ++it) {
     merged.insert(it.key(), it.value());
   }
@@ -117,17 +117,19 @@ void EnvVarsEditorWidget::pasteKeyValueLines() {
   emit environmentChanged();
 }
 
-void EnvVarsEditorWidget::setEnvironmentMap(const QMap<QString, QString>& envMap) {
+void EnvVarsEditorWidget::setEnvironmentMap(const QHash<QString, QString>& envMap) {
   const QSignalBlocker blocker(m_table);
   m_table->setRowCount(0);
-  for (auto it = envMap.constBegin(); it != envMap.constEnd(); ++it) {
-    const QString key = it.key().trimmed();
-    if (!key.isEmpty()) addRow(key, it.value());
+  QStringList keys = envMap.keys();
+  std::sort(keys.begin(), keys.end());
+  for (const QString& rawKey : keys) {
+    const QString key = rawKey.trimmed();
+    if (!key.isEmpty()) addRow(key, envMap.value(rawKey));
   }
 }
 
-QMap<QString, QString> EnvVarsEditorWidget::environmentMap() const {
-  QMap<QString, QString> out;
+QHash<QString, QString> EnvVarsEditorWidget::environmentMap() const {
+  QHash<QString, QString> out;
   for (int r = 0; r < m_table->rowCount(); ++r) {
     const QTableWidgetItem* kItem = m_table->item(r, 0);
     const QTableWidgetItem* vItem = m_table->item(r, 1);

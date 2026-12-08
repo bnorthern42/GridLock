@@ -48,7 +48,7 @@ void MemView::setMemoryData(qint64 beginAddress, const QString& hexContents) {
 
     if (m_hasDiffBaseline && m_previousBaseAddress == startAddr) {
         prevForDiff = m_previousRawData;
-        const int compareLen = qMin(currentData.size(), m_previousRawData.size());
+        const int compareLen = (std::min)(currentData.size(), m_previousRawData.size());
         for (int i = 0; i < compareLen; ++i) {
             if (currentData[i] != m_previousRawData[i]) m_changedByteCount++;
         }
@@ -293,7 +293,7 @@ QString MemView::renderedDumpHtml() const {
 /** @brief Generates a plain-text hex dump representation of hexadecimal contents. */
 QString MemView::formatHexDump(qint64 startAddress, const QString& hexData) {
     QString result;
-    const int dataLen = hexData.length(), byteCount = dataLen / 2;
+    const int dataLen = hexData.size(), byteCount = dataLen / 2;
     for (int i = 0; i < byteCount; i += 16) {
         result += QString("0x%1: ").arg(QString::number(static_cast<quint64>(startAddress + i), 16).rightJustified(16, '0').toUpper());
         QString asciiPart = "| ";

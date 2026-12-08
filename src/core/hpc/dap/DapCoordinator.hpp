@@ -22,9 +22,7 @@
 #include <QJsonParseError>
 #include <QList>
 #include <QHash>
-#include <QMap>
 #include <QObject>
-#include <QPair>
 #include <QProcess>
 #include <QString>
 #include <QTimer>
@@ -32,6 +30,8 @@
 #include "../IBackendCoordinator.hpp"
 #include "../system/ProcessScanner.hpp"
 #include "../../utils/JsonRpcFramer.hpp"
+#include <algorithm>
+#include <utility>
 
 /**
  * @enum SessionState
@@ -173,7 +173,7 @@ class DapCoordinator : public IBackendCoordinator {
       return;
     }
     bool sentAny = false;
-    for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+    for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
       if (sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), tid}}) > 0) sentAny = true;
     }
     if (sentAny) transitionToRunningState(-1);
@@ -191,7 +191,7 @@ class DapCoordinator : public IBackendCoordinator {
       return;
     }
     bool sentAny = false;
-    for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+    for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
       if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), tid}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
         sentAny = true;
       }
@@ -201,29 +201,29 @@ class DapCoordinator : public IBackendCoordinator {
 
   /** @brief Executes until `filePath:line` via LLDB-DAP REPL `thread until` fallback. */
   void runToCursor(const QString& filePath, int line, int rank = -1) override {
-    if (isAdapterRunning() && !filePath.trimmed().isEmpty() && line > 0) sendDebuggerCommand(qMax(0, rank), QStringLiteral("thread until %1").arg(line));
+    if (isAdapterRunning() && !filePath.trimmed().isEmpty() && line > 0) sendDebuggerCommand((std::max)(0, rank), QStringLiteral("thread until %1").arg(line));
   }
 
   /** @brief Executes until instruction @p address via LLDB-DAP REPL `thread until -a` fallback. */
   void runToAddress(uint64_t address, int rank = -1) override {
-    if (isAdapterRunning() && address != 0ULL) sendDebuggerCommand(qMax(0, rank), QStringLiteral("thread until -a 0x%1").arg(address, 0, 16));
+    if (isAdapterRunning() && address != 0ULL) sendDebuggerCommand((std::max)(0, rank), QStringLiteral("thread until -a 0x%1").arg(address, 0, 16));
   }
 
   /** @brief Relocates PC to `filePath:line` via LLDB-DAP REPL `thread jump` fallback. */
   void jumpToLocation(const QString& filePath, int line, int rank = -1) override {
-    if (isAdapterRunning() && !filePath.trimmed().isEmpty() && line > 0) sendDebuggerCommand(qMax(0, rank), QStringLiteral("thread jump --file \"%1\" --line %2").arg(filePath.trimmed()).arg(line));
+    if (isAdapterRunning() && !filePath.trimmed().isEmpty() && line > 0) sendDebuggerCommand((std::max)(0, rank), QStringLiteral("thread jump --file \"%1\" --line %2").arg(filePath.trimmed()).arg(line));
   }
 
   /** @brief Relocates PC to @p address via LLDB-DAP REPL `register write pc` fallback. */
   void jumpToAddress(uint64_t address, int rank = -1) override {
-    if (isAdapterRunning() && address != 0ULL) sendDebuggerCommand(qMax(0, rank), QStringLiteral("register write pc 0x%1").arg(address, 0, 16));
+    if (isAdapterRunning() && address != 0ULL) sendDebuggerCommand((std::max)(0, rank), QStringLiteral("register write pc 0x%1").arg(address, 0, 16));
   }
 
   /** @brief Forces an immediate return via LLDB-DAP REPL `thread return` fallback. */
   void forceEarlyReturn(const QString& returnExpr = QString(), int rank = -1) override {
     if (!isAdapterRunning()) return;
     const QString expr = returnExpr.trimmed();
-    sendDebuggerCommand(qMax(0, rank), expr.isEmpty() ? QStringLiteral("thread return") : QStringLiteral("thread return %1").arg(expr));
+    sendDebuggerCommand((std::max)(0, rank), expr.isEmpty() ? QStringLiteral("thread return") : QStringLiteral("thread return %1").arg(expr));
   }
 
   /** @brief Sends a DAP `continue` request for @p threadId (`<= 0` honors `gl_scoped_continue_rank` or resumes all). */
@@ -234,7 +234,7 @@ class DapCoordinator : public IBackendCoordinator {
 
   /** @brief Sends DAP `pause` across all active ranks/threads. */
   void haltAll() override {
-    for (int tid = 1; tid <= qMax(1, m_processCount); ++tid)
+    for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid)
       sendRequest(QStringLiteral("pause"), QJsonObject{{QStringLiteral("threadId"), tid}});
   }
 
@@ -243,14 +243,14 @@ class DapCoordinator : public IBackendCoordinator {
 
   /** @brief Sends a DAP `reverseContinue` request for 0-based MPI @p rank. */
   void reverseContinue(int rank) override {
-    const int targetRank = qMax(0, rank);
+    const int targetRank = (std::max)(0, rank);
     if (sendRequest(QStringLiteral("reverseContinue"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}}) > 0) {
       transitionToRunningState(targetRank);
     }
   }
   /** @brief Sends a statement-granularity DAP `stepBack` request for 0-based MPI @p rank. */
   void reverseStepOver(int rank) override {
-    const int targetRank = qMax(0, rank);
+    const int targetRank = (std::max)(0, rank);
     if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("statement")}}) > 0) {
       transitionToRunningState(targetRank);
     }
@@ -259,7 +259,7 @@ class DapCoordinator : public IBackendCoordinator {
   void reverseStepInto(int rank) override { reverseStepOver(rank); }
   /** @brief Sends an instruction-granularity DAP `stepBack` request for 0-based MPI @p rank. */
   void reverseStepInstruction(int rank) override {
-    const int targetRank = qMax(0, rank);
+    const int targetRank = (std::max)(0, rank);
     if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
       transitionToRunningState(targetRank);
     }
@@ -472,8 +472,8 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<QString, QList<int>> m_breakpoints;           ///< Active breakpoints keyed by source file path.
   QHash<int, int> m_stackTraceRequests;               ///< Maps `request_seq` to `rankId`.
   QHash<int, int> m_scopesRequests;                   ///< Maps `request_seq` to `rankId`.
-  QHash<int, QPair<int, int>> m_variablesRequests;    ///< Maps `request_seq` to `(rankId, varRef)`.
-  QHash<int, QPair<int, QString>> m_varChildRequests; ///< Maps `request_seq` to `(rankId, parentExpr)`.
+  QHash<int, std::pair<int, int>> m_variablesRequests;    ///< Maps `request_seq` to `(rankId, varRef)`.
+  QHash<int, std::pair<int, QString>> m_varChildRequests; ///< Maps `request_seq` to `(rankId, parentExpr)`.
   QHash<int, int> m_registersRequests;                ///< Maps `request_seq` to `rankId`.
   QHash<int, int> m_memoryRequests;                   ///< Maps `request_seq` to `rankId`.
   struct PendingSetVariable {
@@ -487,11 +487,11 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, int> m_activeThreadIds;                  ///< Maps `rankId` to active 1-based DAP `threadId`.
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;  ///< Cached 64-frame call stack per rank.
   QHash<int, QVector<ThreadEntry>> m_rankThreads;     ///< Cached thread descriptors per rank.
-  QHash<int, QPair<int, QString>> m_evaluateRequests; ///< Maps `request_seq` to `(rankId, expr)`.
+  QHash<int, std::pair<int, QString>> m_evaluateRequests; ///< Maps `request_seq` to `(rankId, expr)`.
   QHash<int, int> m_replRequests;                     ///< Maps `request_seq` to REPL target `rankId`.
-  QHash<int, QPair<QString, QString>> m_dataBpInfoRequests; ///< Maps `request_seq` to `(expr, accessType)`.
+  QHash<int, std::pair<QString, QString>> m_dataBpInfoRequests; ///< Maps `request_seq` to `(expr, accessType)`.
   QHash<int, QStringList> m_setDataBpRequests; ///< Maps `setDataBreakpoints` `request_seq` to ordered `expr` list.
-  QHash<QString, QPair<QString, QString>> m_activeDataBreakpoints; ///< Maps `expr` to `(dataId, accessType)`.
+  QHash<QString, std::pair<QString, QString>> m_activeDataBreakpoints; ///< Maps `expr` to `(dataId, accessType)`.
   QHash<int, QString> m_dataBpIdToExpr; ///< Maps adapter-assigned data breakpoint `id` to `expr`.
 
   /**

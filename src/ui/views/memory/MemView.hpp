@@ -8,7 +8,7 @@
 
 #pragma once
 #include <QByteArray>
-#include <QMap>
+#include <QHash>
 #include <QString>
 #include <QWidget>
 #include <cstdint>
@@ -179,7 +179,7 @@ private:
     QByteArray m_lastRawData;
     QByteArray m_previousRawData;
     QByteArray m_unpatchedRawData;
-    QMap<uint64_t, char> m_patchedBytes;
+    QHash<uint64_t, char> m_patchedBytes;
     uint64_t m_currentBaseAddress = 0ULL;
     uint64_t m_previousBaseAddress = 0ULL;
     int m_changedByteCount = 0;

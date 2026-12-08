@@ -93,13 +93,13 @@ void TestMainWindowUI::testCutterHexdumpDiffAndRegisterSeekSync() {
     QVERIFY(registerView != nullptr && memView != nullptr && disassemblyView != nullptr);
 
     // Initial register state.
-    QMap<QString, QString> initialRegs = {{"rip", "0x00401120"}, {"rax", "0x0"}, {"rsp", "0x7fffffffe480"}};
+    QHash<QString, QString> initialRegs = {{"rip", "0x00401120"}, {"rax", "0x0"}, {"rsp", "0x7fffffffe480"}};
     registerView->updateRegisters(initialRegs);
     QCOMPARE(registerView->changedRegisterCount(), 0);
     QVERIFY(!registerView->isRegisterModified("rip"));
 
     // Stepped register state with rip and rax changed.
-    QMap<QString, QString> steppedRegs = {{"rip", "0x0040113d"}, {"rax", "0x1"}, {"rsp", "0x7fffffffe480"}};
+    QHash<QString, QString> steppedRegs = {{"rip", "0x0040113d"}, {"rax", "0x1"}, {"rsp", "0x7fffffffe480"}};
     registerView->updateRegisters(steppedRegs);
     QCOMPARE(registerView->changedRegisterCount(), 2);
     QVERIFY(registerView->isRegisterModified("rip") && registerView->isRegisterModified("rax") && !registerView->isRegisterModified("rsp"));

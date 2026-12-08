@@ -15,7 +15,6 @@
 #include <QHash>
 #include <QLabel>
 #include <QList>
-#include <QMap>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -31,6 +30,7 @@
 #include <QVector>
 #include <QWidget>
 #include <cstdint>
+#include <map>
 
 #include "../../../core/binary/CapstoneDecoder.hpp"
 
@@ -167,9 +167,15 @@ public:
     /// Returns partitioned basic blocks.
     const QVector<DisasmBasicBlock>& basicBlocks() const { return m_basicBlocks; }
     /// Maps 64-bit instruction address to linear line number.
-    int lineForAddress(uint64_t address) const { return m_addrToLine.value(address, -1); }
+    int lineForAddress(uint64_t address) const {
+        const auto it = m_addrToLine.find(address);
+        return (it != m_addrToLine.end()) ? it->second : -1;
+    }
     /// Maps linear line number to 64-bit instruction address.
-    uint64_t addressForLine(int line) const { return m_lineToAddr.value(line, 0ULL); }
+    uint64_t addressForLine(int line) const {
+        const auto it = m_lineToAddr.find(line);
+        return (it != m_lineToAddr.end()) ? it->second : 0ULL;
+    }
     /// Returns callers jumping or branching to targetAddr.
     QVector<uint64_t> xrefsToAddress(uint64_t targetAddr) const;
     /// Returns incoming branch, call, and loop edges targeting targetAddr.
@@ -229,7 +235,7 @@ public:
     QString highlightedToken() const { return m_highlightedToken; }
 
     /// Updates program counter locations for all active MPI ranks.
-    void setRankAddresses(const QMap<int, uint64_t>& rankPcs);
+    void setRankAddresses(const QHash<int, uint64_t>& rankPcs);
     /// Returns list of MPI ranks currently within the given basic block.
     QVector<int> ranksAtBlock(uint64_t blockStartAddr) const;
     /// Sets the focused MPI rank ID.
@@ -293,7 +299,10 @@ public:
     /// Returns the active point size of the linear assembly and decompiler font.
     int codeFontPointSize() const;
     /// Returns the 64-bit instruction address at the current linear cursor (falling back to currentAddress()).
-    uint64_t selectedInstructionAddress() const { return m_lineToAddr.value(textCursor().blockNumber(), m_currentAddress); }
+    uint64_t selectedInstructionAddress() const {
+        const auto it = m_lineToAddr.find(textCursor().blockNumber());
+        return (it != m_lineToAddr.end()) ? it->second : m_currentAddress;
+    }
     /// Returns total number of instruction context menus invoked on Linear, CFG, or Decompiler views.
     int contextMenuPopupCount() const { return m_contextMenuPopupCount; }
     /// Returns the 64-bit target instruction address of the most recently invoked context menu.
@@ -413,13 +422,13 @@ private:
 
     QVector<BranchArc> m_branchArcs;
     QVector<DisasmBasicBlock> m_basicBlocks;
-    QMap<uint64_t, int> m_addrToLine;
-    QMap<int, uint64_t> m_lineToAddr;
-    QMap<int, uint64_t> m_rankAddresses;
-    mutable QMap<int, uint64_t> m_decompilerLineToAddr;
-    mutable QMap<uint64_t, int> m_addrToDecompilerLine;
-    QMap<uint64_t, QString> m_userComments;
-    QMap<uint64_t, QString> m_patchedInstructions;
+    std::map<uint64_t, int> m_addrToLine;
+    std::map<int, uint64_t> m_lineToAddr;
+    QHash<int, uint64_t> m_rankAddresses;
+    mutable QHash<int, uint64_t> m_decompilerLineToAddr;
+    mutable QHash<uint64_t, int> m_addrToDecompilerLine;
+    QHash<uint64_t, QString> m_userComments;
+    QHash<uint64_t, QString> m_patchedInstructions;
     QVector<int> m_deadlockCycleRanks;
     QSet<uint64_t> m_bookmarks;
     QString m_baseDisassembly;
@@ -455,7 +464,7 @@ private:
     QTimer* m_cfgRebuildTimer = nullptr;
     bool m_cfgRebuildPending = false;
     uint64_t m_lastCfgBuiltAddress = 0ULL;
-    QMap<int, uint64_t> m_lastCfgBuiltRankPcs;
+    QHash<int, uint64_t> m_lastCfgBuiltRankPcs;
     int m_cfgRebuildCount = 0;
 };
 

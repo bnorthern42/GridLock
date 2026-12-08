@@ -622,7 +622,7 @@ void TestAdvancedFeatures::testOmpdInspectorAndRuntimeCollapsing() {
     ThreadEntry t2; t2.threadId = 2; t2.name = QStringLiteral("Thread 2 (LWP 1002)");
     threads = {t1, t2};
 
-    QMap<int, QVector<StackFrameEntry>> stacks;
+    QHash<int, QVector<StackFrameEntry>> stacks;
     stacks[1] = raw;
     stacks[2] = {
         mkFrame(0, QStringLiteral("compute_block._omp_task.0"), QStringLiteral("/src/tasks.cpp"), 70, 0x401400ULL),
@@ -650,7 +650,7 @@ void TestAdvancedFeatures::testOmpdInspectorAndRuntimeCollapsing() {
     mt3.topFrameSummary = QStringLiteral("__syscall_cancel_arch");
     mpiThreads = {mt1, mt2, mt3};
 
-    QMap<int, QVector<StackFrameEntry>> mpiStacks;
+    QHash<int, QVector<StackFrameEntry>> mpiStacks;
     mpiStacks[1] = {mkFrame(0, QStringLiteral("main"), QStringLiteral("/src/inspection_demo.cpp"), 14, 0x400507ULL)};
     mpiStacks[2] = {mkFrame(0, QStringLiteral("__syscall_cancel_arch"), QString(), 0, 0x7ffff7a01000ULL),
                     mkFrame(1, QStringLiteral("epoll_wait"), QString(), 0, 0x7ffff7a02000ULL)};

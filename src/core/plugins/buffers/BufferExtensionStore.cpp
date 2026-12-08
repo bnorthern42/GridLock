@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <utility>
 
 namespace gridlock::core::plugins {
 
@@ -67,7 +68,7 @@ QString BufferExtensionStore::normalizeUriOrPath(const QString& raw) {
 
 void BufferExtensionStore::onPluginUnloading(uint32_t numericPluginId, const QString& /*pluginId*/) {
   if (numericPluginId == 0u) return;
-  QVector<QPair<uint64_t, QString>> closedVirtual;
+  QVector<std::pair<uint64_t, QString>> closedVirtual;
   QVector<uint64_t> extmarkTouched;
   {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);

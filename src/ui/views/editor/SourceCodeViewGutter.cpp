@@ -29,6 +29,7 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -266,7 +267,7 @@ QColor SourceCodeView::colorForRankBreakpoint(int rankFilter) {
     return colorStyleForLegacyRank(rankFilter).fill;
 }
 
-const QMap<int, SourceCodeView::BreakpointVisualInfo>& SourceCodeView::breakpointVisualInfoMap() const {
+const QHash<int, SourceCodeView::BreakpointVisualInfo>& SourceCodeView::breakpointVisualInfoMap() const {
     m_cachedBreakpointMap.clear();
     for (const auto& bp : m_anchoredBreakpoints) {
         const int ln = resolvedBreakpointLine(bp);
@@ -276,7 +277,7 @@ const QMap<int, SourceCodeView::BreakpointVisualInfo>& SourceCodeView::breakpoin
 }
 
 void SourceCodeView::setBreakpoints(const QSet<int>& bps) {
-    const QMap<int, BreakpointVisualInfo> prevInfo = breakpointVisualInfoMap();
+    const QHash<int, BreakpointVisualInfo> prevInfo = breakpointVisualInfoMap();
     for (const auto& bp : m_anchoredBreakpoints) {
         if (bp.anchorId != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(bp.anchorId);
     }
@@ -290,7 +291,7 @@ void SourceCodeView::setBreakpoints(const QSet<int>& bps) {
     if (m_lineNumberArea) m_lineNumberArea->update();
 }
 
-void SourceCodeView::syncBreakpointMetadata(const QMap<int, BreakpointVisualInfo>& metaByLine) {
+void SourceCodeView::syncBreakpointMetadata(const QHash<int, BreakpointVisualInfo>& metaByLine) {
     for (const auto& bp : m_anchoredBreakpoints) {
         if (bp.anchorId != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(bp.anchorId);
     }
@@ -705,7 +706,7 @@ void SourceCodeView::refreshFoldRegions() {
 }
 
 void SourceCodeView::applyFoldVisibility() {
-    QVector<QPair<int, int>> hiddenSpans;
+    QVector<std::pair<int, int>> hiddenSpans;
     hiddenSpans.reserve(m_foldedStartLines.size());
     for (int startLn : m_foldedStartLines) {
         const int endLn = m_foldRegionEndByStart.value(startLn, 0);

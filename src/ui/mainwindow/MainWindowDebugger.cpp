@@ -148,7 +148,7 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
     connect(sv, &SourceCodeView::breakpointOptionsChanged, this, [this](const QString& f, int ln, int ign, const QString& logMsg) {
         const QString absPath = QFileInfo(f).absoluteFilePath();
         auto& meta = m_breakpointRankMeta[absPath][ln];
-        meta.ignoreCount = qMax(0, ign); meta.logMessage = logMsg;
+        meta.ignoreCount = (std::max)(0, ign); meta.logMessage = logMsg;
         persistBreakpointMetadataToConfig();
         if (m_coordinator) m_coordinator->configureBreakpointOptions(f, ln, ign, logMsg);
         refreshBreakpointsDock();
@@ -220,7 +220,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
             if (ln <= 0 || ln == sv->executionLine()) {
                 bool ok = false;
                 ln = QInputDialog::getInt(this, tr("Set Next Statement / Jump"), tr("Target source line (1-based):"),
-                                          qMax(1, ln), 1, qMax(1, sv->blockCount()), 1, &ok);
+                                          (std::max)(1, ln), 1, (std::max)(1, sv->blockCount()), 1, &ok);
                 if (!ok) return;
             }
             jumpToLocationWorkflow(sv->currentFile(), ln);
@@ -264,7 +264,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
     }
 
     m_dynamicLineToAddress.clear(); m_dynamicAddressToLine.clear();
-    if (m_useRealBinaryTarget && !m_dwarfLineToAddress.isEmpty()) {
+    if (m_useRealBinaryTarget && !m_dwarfLineToAddress.empty()) {
         m_dynamicLineToAddress = m_dwarfLineToAddress; m_dynamicAddressToLine = m_dwarfAddressToLine; return;
     }
     const SourceCodeView* srcView = sourceCodeView();
@@ -434,7 +434,7 @@ void MainWindow::startTargetWorkflow() {
                     static const QRegularExpression mainRe(QStringLiteral("^\\s*(?:int|void|auto)\\s+main\\s*\\("));
                     for (int ln = 1; !mf.atEnd(); ++ln) if (mainRe.match(QString::fromUtf8(mf.readLine())).hasMatch()) { mainLine = ln; break; }
                 }
-                if (mainLine <= 0 && !m_dwarfLineToAddress.isEmpty()) mainLine = m_dwarfLineToAddress.firstKey();
+                if (mainLine <= 0 && !m_dwarfLineToAddress.empty()) mainLine = m_dwarfLineToAddress.begin()->first;
             }
             if (!mainFile.isEmpty() && mainLine > 0) m_coordinator->insertTemporaryBreakpoint(mainFile, mainLine);
             else m_coordinator->insertRegexBreakpoint(QStringLiteral("^main$"));
@@ -493,7 +493,7 @@ void MainWindow::startTargetWorkflow() {
     const QString stopHex = QStringLiteral("0x%1").arg(stopAddr, 8, 16, QChar('0'));
     const int stopLine = addressToSourceLine(stopAddr);
     const int rawPreserve = (m_serverRackView && m_serverRackView->selectedRank() >= 0) ? m_serverRackView->selectedRank() : 0;
-    const int preserveRank = qBound(0, rawPreserve, qMax(0, rankCount - 1));
+    const int preserveRank = std::clamp(rawPreserve, 0, (std::max)(0, rankCount - 1));
     m_latestStates.clear(); m_rankLoopCounter.clear(); QList<RankState> rankList;
     for (int r = 0; r < rankCount; ++r) {
         RankState st; st.rankId = r; st.currentState = (r == preserveRank) ? gridlock::RankExecutionState::Stopped : gridlock::RankExecutionState::Running;
@@ -633,23 +633,23 @@ void MainWindow::stopTargetWorkflow() {
 
 /** @brief Maps a 1-based source line index to virtual instruction address using DWARF or dynamic mapping. */
 uint64_t MainWindow::sourceLineToAddress(int lineOneBased) const {
-    if (m_dynamicLineToAddress.isEmpty()) const_cast<MainWindow*>(this)->rebuildDynamicSourceLineMap();
-    if (m_dynamicLineToAddress.contains(lineOneBased)) return m_dynamicLineToAddress.value(lineOneBased);
-    if (m_useRealBinaryTarget && !m_dynamicLineToAddress.isEmpty()) {
-        auto it = m_dynamicLineToAddress.lowerBound(lineOneBased);
-        return (it != m_dynamicLineToAddress.end()) ? it.value() : (--it).value();
+    if (m_dynamicLineToAddress.empty()) const_cast<MainWindow*>(this)->rebuildDynamicSourceLineMap();
+    if (const auto it = m_dynamicLineToAddress.find(lineOneBased); it != m_dynamicLineToAddress.end()) return it->second;
+    if (m_useRealBinaryTarget && !m_dynamicLineToAddress.empty()) {
+        auto it = m_dynamicLineToAddress.lower_bound(lineOneBased);
+        return (it != m_dynamicLineToAddress.end()) ? it->second : (--it)->second;
     }
-    auto it = m_dynamicLineToAddress.upperBound(lineOneBased);
-    return (it != m_dynamicLineToAddress.begin()) ? (--it).value() : 0x00401120ULL;
+    auto it = m_dynamicLineToAddress.upper_bound(lineOneBased);
+    return (it != m_dynamicLineToAddress.begin()) ? (--it)->second : 0x00401120ULL;
 }
 
 /** @brief Maps a virtual instruction address to 1-based source line using DWARF or dynamic mapping. */
 int MainWindow::addressToSourceLine(uint64_t address) const {
-    if (m_dynamicAddressToLine.isEmpty()) const_cast<MainWindow*>(this)->rebuildDynamicSourceLineMap();
-    if (m_dynamicAddressToLine.contains(address)) return m_dynamicAddressToLine.value(address);
-    auto it = m_dynamicAddressToLine.upperBound(address);
-    if (it != m_dynamicAddressToLine.begin()) return (--it).value();
-    return !m_dynamicAddressToLine.isEmpty() ? m_dynamicAddressToLine.begin().value() : 12;
+    if (m_dynamicAddressToLine.empty()) const_cast<MainWindow*>(this)->rebuildDynamicSourceLineMap();
+    if (const auto it = m_dynamicAddressToLine.find(address); it != m_dynamicAddressToLine.end()) return it->second;
+    auto it = m_dynamicAddressToLine.upper_bound(address);
+    if (it != m_dynamicAddressToLine.begin()) return (--it)->second;
+    return !m_dynamicAddressToLine.empty() ? m_dynamicAddressToLine.begin()->second : 12;
 }
 
 bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {

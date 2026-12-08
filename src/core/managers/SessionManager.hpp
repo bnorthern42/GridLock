@@ -14,7 +14,7 @@
 #include <optional>
 #include <vector>
 
-#include <QMap>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -55,7 +55,7 @@ struct SessionState {
     std::vector<QString> pinnedGraphRoots;
 
     /** @brief Target launch environment variables (KEY -> VALUE). */
-    QMap<QString, QString> targetEnvironment;
+    QHash<QString, QString> targetEnvironment;
 
     /** @brief Target launch working directory. */
     QString workingDirectory;

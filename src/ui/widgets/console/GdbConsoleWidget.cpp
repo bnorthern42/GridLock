@@ -61,7 +61,7 @@ QString GdbConsoleWidget::formatLogEntry(int rank, const QString& text,
     if (text.startsWith("~") || text.startsWith("@") || text.startsWith("&")) {
         QString content = text.mid(1);
         if (content.startsWith("\"") && content.endsWith("\"")) {
-            content = content.mid(1, content.length() - 2);
+            content = content.mid(1, content.size() - 2);
         }
         return content.replace("\\n", "\n")
             .replace("\\t", "\t")
@@ -491,7 +491,7 @@ void GdbConsoleWidget::navigateHistory(int delta) {
     if (m_historyIndex == m_history.size() && delta < 0) {
         m_pendingDraft = m_commandEdit->text();
     }
-    const int nextIdx = qBound(0, m_historyIndex + delta, static_cast<int>(m_history.size()));
+    const int nextIdx = std::clamp(m_historyIndex + delta, 0, static_cast<int>(m_history.size()));
     if (nextIdx == m_historyIndex) return;
     m_historyIndex = nextIdx;
     if (m_historyIndex == m_history.size()) {
@@ -654,9 +654,9 @@ void GdbConsoleWidget::applyCompletionCandidates(const QString& prefix, const QS
         m_completionPopup->clear();
         m_completionPopup->addItems(candidates);
         m_completionPopup->setCurrentRow(0);
-        const int popW = qMax(240, qMin(480, width() - 16));
-        const int popH = qMin(160, qMax(48, static_cast<int>(candidates.size()) * 22 + 8));
-        const int popY = qMax(0, height() - (m_promptBar ? m_promptBar->height() : 26) - popH - 2);
+        const int popW = (std::max)(240, (std::min)(480, width() - 16));
+        const int popH = (std::min)(160, (std::max)(48, static_cast<int>(candidates.size()) * 22 + 8));
+        const int popY = (std::max)(0, height() - (m_promptBar ? m_promptBar->height() : 26) - popH - 2);
         m_completionPopup->setGeometry(8, popY, popW, popH);
         m_completionPopup->raise();
         m_completionPopup->show();
@@ -773,7 +773,7 @@ void GdbConsoleWidget::applyFilter() {
     const bool showRaw = m_rawMiCheckbox->isChecked();
 
     QStringList matching;
-    matching.reserve(qMin(static_cast<int>(m_logs.size()), kMaxRenderedFilterLines));
+    matching.reserve((std::min)(static_cast<int>(m_logs.size()), kMaxRenderedFilterLines));
     for (auto it = m_logs.rbegin(); it != m_logs.rend() && matching.size() < kMaxRenderedFilterLines; ++it) {
         const auto& log = *it;
         if (selectedRank != -1 && selectedRank != log.rank) continue;

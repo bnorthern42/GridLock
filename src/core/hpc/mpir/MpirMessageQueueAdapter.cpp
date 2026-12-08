@@ -95,7 +95,8 @@ QString formatMqsStatus(int statusCode, mqs_op_class opClass) {
 }  // namespace
 
 CommMatrixCell CommMatrix::cellAt(int senderRank, int receiverRank) const {
-  return cells.value({senderRank, receiverRank}, CommMatrixCell{senderRank, receiverRank});
+  if (const auto it = cells.find({senderRank, receiverRank}); it != cells.end()) return it->second;
+  return CommMatrixCell{senderRank, receiverRank};
 }
 
 MpirMessageQueueAdapter::~MpirMessageQueueAdapter() { unloadLibrary(); }
@@ -377,8 +378,8 @@ CommMatrix MpirMessageQueueAdapter::computeCommMatrix(const MpiQueueSnapshot& sn
     }
   }
 
-  for (auto it = mat.cells.begin(); it != mat.cells.end(); ++it) {
-    auto& c = it.value();
+  for (auto& [key, c] : mat.cells) {
+    (void)key;
     c.matchedCount = (std::min)(c.pendingSendCount, c.postedRecvCount);
     const int asymmetric = std::abs(c.pendingSendCount - c.postedRecvCount);
     c.unmatchedCount = asymmetric + c.unexpectedCount;

@@ -27,6 +27,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <utility>
 
 #ifndef GRIDLOCK_PMPI_BUILD_SO
 #define GRIDLOCK_PMPI_BUILD_SO ""
@@ -504,9 +505,9 @@ void MpiQueueAnalyzer::probeRankViaGdb(int rank) {
   auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data());
   if (!gdb) return;
   if (const int t = gdb->requestPluginExpressionEval(rank, QStringLiteral("*MPIR_Recvq_posted_head_ptr")); t > 0)
-    m_pendingMpirEvalTokens.insert(t, qMakePair(rank, false));
+    m_pendingMpirEvalTokens.insert(t, std::make_pair(rank, false));
   if (const int t = gdb->requestPluginExpressionEval(rank, QStringLiteral("*MPIR_Recvq_unexpected_head_ptr")); t > 0)
-    m_pendingMpirEvalTokens.insert(t, qMakePair(rank, true));
+    m_pendingMpirEvalTokens.insert(t, std::make_pair(rank, true));
 }
 
 void MpiQueueAnalyzer::setRankQueueEntries(int rank,

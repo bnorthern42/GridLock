@@ -93,7 +93,7 @@ bool parseBaseInput(const QString& raw, int radix, int widthBits, bool isSigned,
                     uint64_t* outValue, bool* outEmpty = nullptr);
 
 /** @brief Appends a validated radix digit with auto-prefix (0x/0o/0b) to @p currentExpr. */
-bool appendDigitToExpression(const QString& currentExpr, QChar digitChar, int inputRadix, QString* outExpr);
+bool appendDigitToExpression(const QString& currentExpr, char16_t digitChar, int inputRadix, QString* outExpr);
 
 /** @brief Appends a decimal point to @p currentExpr if valid in decimal input mode. */
 bool appendDotToExpression(const QString& currentExpr, QString* outExpr);

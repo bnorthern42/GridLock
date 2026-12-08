@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QStringList>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -19,15 +20,15 @@ namespace {
 QString extractSbatchValue(const QString& rawRest) {
     const QString s = rawRest.trimmed();
     if (s.isEmpty()) return QString();
-    const QChar q = s[0];
-    if (q == QLatin1Char('"') || q == QLatin1Char('\'')) {
+    const char16_t q = s[0].unicode();
+    if (q == u'"' || q == u'\'') {
         QString out;
         for (int i = 1; i < s.size(); ++i) {
-            if (s[i] == QLatin1Char('\\') && q == QLatin1Char('"') && i + 1 < s.size()) {
+            if (s[i] == QLatin1Char('\\') && q == u'"' && i + 1 < s.size()) {
                 out.append(s[++i]);
                 continue;
             }
-            if (s[i] == q) return out;
+            if (s[i].unicode() == q) return out;
             out.append(s[i]);
         }
         return out.trimmed();
@@ -73,20 +74,20 @@ bool parseSingleSbatchLine(const QString& trimmedLine, QString* keyOut, QString*
     }
 
     if (spec.startsWith(QLatin1Char('-')) && spec.size() >= 2) {
-        const QChar flag = spec[1];
+        const char16_t flag = spec[1].unicode();
         QString mapped;
-        if (flag == QLatin1Char('J')) mapped = QStringLiteral("job-name");
-        else if (flag == QLatin1Char('A')) mapped = QStringLiteral("account");
-        else if (flag == QLatin1Char('p')) mapped = QStringLiteral("partition");
-        else if (flag == QLatin1Char('q')) mapped = QStringLiteral("qos");
-        else if (flag == QLatin1Char('N')) mapped = QStringLiteral("nodes");
-        else if (flag == QLatin1Char('n')) mapped = QStringLiteral("ntasks");
-        else if (flag == QLatin1Char('c')) mapped = QStringLiteral("cpus-per-task");
-        else if (flag == QLatin1Char('t')) mapped = QStringLiteral("time");
-        else if (flag == QLatin1Char('C')) mapped = QStringLiteral("constraint");
-        else if (flag == QLatin1Char('o')) mapped = QStringLiteral("output");
-        else if (flag == QLatin1Char('e')) mapped = QStringLiteral("error");
-        else if (flag == QLatin1Char('D')) mapped = QStringLiteral("chdir");
+        if (flag == u'J') mapped = QStringLiteral("job-name");
+        else if (flag == u'A') mapped = QStringLiteral("account");
+        else if (flag == u'p') mapped = QStringLiteral("partition");
+        else if (flag == u'q') mapped = QStringLiteral("qos");
+        else if (flag == u'N') mapped = QStringLiteral("nodes");
+        else if (flag == u'n') mapped = QStringLiteral("ntasks");
+        else if (flag == u'c') mapped = QStringLiteral("cpus-per-task");
+        else if (flag == u't') mapped = QStringLiteral("time");
+        else if (flag == u'C') mapped = QStringLiteral("constraint");
+        else if (flag == u'o') mapped = QStringLiteral("output");
+        else if (flag == u'e') mapped = QStringLiteral("error");
+        else if (flag == u'D') mapped = QStringLiteral("chdir");
         if (mapped.isEmpty()) return false;
         QString rest = spec.mid(2).trimmed();
         if (rest.startsWith(QLatin1Char('='))) rest = rest.mid(1).trimmed();
@@ -99,8 +100,9 @@ bool parseSingleSbatchLine(const QString& trimmedLine, QString* keyOut, QString*
 
 QString formatSbatchDirectiveValue(const QString& raw) {
     const QString trimmed = raw.trimmed();
-    for (QChar ch : trimmed) {
-        if (ch.isSpace() || ch == QLatin1Char('"')) {
+    for (qsizetype i = 0; i < trimmed.size(); ++i) {
+        const char16_t ch = trimmed.at(i).unicode();
+        if (QChar::isSpace(ch) || ch == u'"') {
             QString escaped = trimmed;
             escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
             escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
@@ -113,12 +115,12 @@ QString formatSbatchDirectiveValue(const QString& raw) {
 QString escapeShellDoubleQuoted(const QString& raw) {
     QString out;
     out.reserve(raw.size() + 8);
-    for (QChar ch : raw) {
-        if (ch == QLatin1Char('\\') || ch == QLatin1Char('"') ||
-            ch == QLatin1Char('$') || ch == QLatin1Char('`')) {
+    for (qsizetype i = 0; i < raw.size(); ++i) {
+        const char16_t ch = raw.at(i).unicode();
+        if (ch == u'\\' || ch == u'"' || ch == u'$' || ch == u'`') {
             out.append(QLatin1Char('\\'));
         }
-        out.append(ch);
+        out.append(QChar(ch));
     }
     return out;
 }
@@ -185,13 +187,13 @@ bool HpcIntegrationSettingsPage::parseDirectivesIntoFields(const QString& script
             } else if (key == QLatin1String("time")) {
                 setComboTextValue(m_timeCombo, val);
             } else if (key == QLatin1String("nodes")) {
-                parsedNodes = qMax(1, val.toInt());
+                parsedNodes = (std::max)(1, val.toInt());
             } else if (key == QLatin1String("ntasks-per-node")) {
-                parsedNtasksPerNode = qMax(1, val.toInt());
+                parsedNtasksPerNode = (std::max)(1, val.toInt());
             } else if (key == QLatin1String("ntasks")) {
-                parsedNtasks = qMax(1, val.toInt());
+                parsedNtasks = (std::max)(1, val.toInt());
             } else if (key == QLatin1String("cpus-per-task")) {
-                m_cpusPerTaskBox->setValue(qMax(1, val.toInt()));
+                m_cpusPerTaskBox->setValue((std::max)(1, val.toInt()));
             } else if (key == QLatin1String("mem")) {
                 m_parsedMemPerCpu.clear();
                 setComboTextValue(m_memCombo, val);
@@ -208,13 +210,13 @@ bool HpcIntegrationSettingsPage::parseDirectivesIntoFields(const QString& script
                 m_gpusBox->setEnabled(true);
                 if (parts.size() >= 2) {
                     m_gpuTypeEdit->setText(parts[0]);
-                    m_gpusBox->setValue(qMax(1, parts[1].toInt()));
+                    m_gpusBox->setValue((std::max)(1, parts[1].toInt()));
                 } else if (parts.size() == 1) {
                     bool ok = false;
                     const int count = parts[0].toInt(&ok);
                     if (ok) {
                         m_gpuTypeEdit->clear();
-                        m_gpusBox->setValue(qMax(1, count));
+                        m_gpusBox->setValue((std::max)(1, count));
                     } else {
                         m_gpuTypeEdit->setText(parts[0]);
                         m_gpusBox->setValue(1);
@@ -255,13 +257,13 @@ bool HpcIntegrationSettingsPage::parseDirectivesIntoFields(const QString& script
     }
 
     if (parsedNodes > 0) m_nodesBox->setValue(parsedNodes);
-    const int effNodes = qMax(1, m_nodesBox->value());
+    const int effNodes = (std::max)(1, m_nodesBox->value());
     if (parsedNtasksPerNode > 0) {
         m_tasksBox->setValue(parsedNtasksPerNode);
         m_parsedExplicitNtasks = (parsedNtasks > 0 && parsedNtasks != parsedNtasksPerNode * effNodes) ? parsedNtasks : 0;
     } else if (parsedNtasks > 0) {
         m_parsedExplicitNtasks = parsedNtasks;
-        m_tasksBox->setValue(qMax(1, (effNodes > 1) ? ((parsedNtasks + effNodes - 1) / effNodes) : parsedNtasks));
+        m_tasksBox->setValue((std::max)(1, (effNodes > 1) ? ((parsedNtasks + effNodes - 1) / effNodes) : parsedNtasks));
     }
 
     if (!loadedModules.isEmpty()) {
@@ -414,13 +416,13 @@ void HpcIntegrationSettingsPage::setSlurmFieldValue(const QString& key, const QS
     else if (k == QLatin1String("partition")) setComboTextValue(m_partitionCombo, value);
     else if (k == QLatin1String("qos")) setComboTextValue(m_qosCombo, value);
     else if (k == QLatin1String("time")) setComboTextValue(m_timeCombo, value);
-    else if (k == QLatin1String("nodes")) { m_parsedExplicitNtasks = 0; m_nodesBox->setValue(qMax(1, value.toInt())); }
-    else if (k == QLatin1String("ntasks_per_node")) { m_parsedExplicitNtasks = 0; m_tasksBox->setValue(qMax(1, value.toInt())); }
-    else if (k == QLatin1String("cpus_per_task")) m_cpusPerTaskBox->setValue(qMax(1, value.toInt()));
+    else if (k == QLatin1String("nodes")) { m_parsedExplicitNtasks = 0; m_nodesBox->setValue((std::max)(1, value.toInt())); }
+    else if (k == QLatin1String("ntasks_per_node")) { m_parsedExplicitNtasks = 0; m_tasksBox->setValue((std::max)(1, value.toInt())); }
+    else if (k == QLatin1String("cpus_per_task")) m_cpusPerTaskBox->setValue((std::max)(1, value.toInt()));
     else if (k == QLatin1String("mem")) { m_parsedMemPerCpu.clear(); setComboTextValue(m_memCombo, value); }
     else if (k == QLatin1String("request_gpus")) m_gpuCheck->setChecked(value == QLatin1String("true") || value == QLatin1String("1"));
     else if (k == QLatin1String("gpu_type")) m_gpuTypeEdit->setText(value);
-    else if (k == QLatin1String("gpus_per_node")) m_gpusBox->setValue(qMax(1, value.toInt()));
+    else if (k == QLatin1String("gpus_per_node")) m_gpusBox->setValue((std::max)(1, value.toInt()));
     else if (k == QLatin1String("constraint")) m_constraintEdit->setText(value);
     else if (k == QLatin1String("mpi_launcher")) setComboTextValue(m_mpiLauncherCombo, value);
     else if (k == QLatin1String("modules")) m_modulesEdit->setText(value);

@@ -314,7 +314,7 @@ void MainWindow::setupDocks() {
             if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
           });
   rackLayout->addWidget(m_rackCollectiveWidget);
-  connect(m_serverRackView, &ServerRackView::ranksUpdated, this, [this](const QMap<int, uint64_t>& rankPcMap) {
+  connect(m_serverRackView, &ServerRackView::ranksUpdated, this, [this](const QHash<int, uint64_t>& rankPcMap) {
     if (m_disassemblyView) m_disassemblyView->setRankAddresses(rankPcMap);
   });
   connect(m_serverRackView, &ServerRackView::rankSelected, this, [this](int rankId, uint64_t pcAddr) {

@@ -49,7 +49,7 @@ void ClangdLspClient::setCompileCommandsDir(const QString& dir) {
                                  : (!m_activeRootDir.isEmpty() ? m_activeRootDir : QDir::currentPath());
         const QString nextCc = discoverCompileCommandsDir(root, m_configuredCompileCommandsDir);
         if (nextCc != m_activeCompileCommandsDir) {
-            const QMap<QString, QString> savedDocs = m_openDocumentTexts;
+            const QHash<QString, QString> savedDocs = m_openDocumentTexts;
             stopServerProcess();
             m_openDocumentTexts = savedDocs;
         }
@@ -388,7 +388,7 @@ QVector<LspDiagnostic> ClangdLspClient::analyzeSourceDiagnostics(const QString& 
         const auto match = scalarStringInitRe.match(lines.at(i));
         if (match.hasMatch()) {
             fallback.append({i + 1, (std::max)(0, static_cast<int>(lines.at(i).indexOf(match.captured(1)))),
-                             static_cast<int>(lines.at(i).length()), 1,
+                             static_cast<int>(lines.at(i).size()), 1,
                              QStringLiteral("Cannot initialize a variable of type '%1' with a string literal").arg(match.captured(1))});
         }
     }
@@ -599,10 +599,10 @@ QVector<LspLocation> ClangdLspClient::findReferences(const QString& sourceCode, 
     return refs;
 }
 
-QMap<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, const QString& sourceText,
+QHash<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, const QString& sourceText,
                                                     int zeroBasedLine, int zeroBasedCol,
                                                     const QString& newName, int timeoutMs) {
-    QMap<QString, QString> updatedFiles;
+    QHash<QString, QString> updatedFiles;
     if (newName.trimmed().isEmpty()) {
         return updatedFiles;
     }
@@ -629,7 +629,7 @@ QMap<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, co
         });
         const QJsonObject resp = readResponseForId(reqId, timeoutMs);
         const QJsonObject editRoot = resp.value(QStringLiteral("result")).toObject();
-        QMap<QString, QVector<LspTextEditSpan>> fileEdits;
+        QHash<QString, QVector<LspTextEditSpan>> fileEdits;
 
         auto appendJsonEdits = [&](const QString& uri, const QJsonArray& arr) {
             const QString targetPath = normalizeLocalPath(uri);

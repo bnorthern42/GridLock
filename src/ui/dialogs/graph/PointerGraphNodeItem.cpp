@@ -97,7 +97,7 @@ QString PointerGraphNodeItem::placeholderStatusText() const {
   return QStringLiteral("(double-click or expand fields...)");
 }
 
-void PointerGraphNodeItem::setMutatedFields(const QMap<QString, QString>& transitions) {
+void PointerGraphNodeItem::setMutatedFields(const QHash<QString, QString>& transitions) {
   prepareGeometryChange();
   m_mutatedTransitions = transitions;
   setToolTip(headerText());
@@ -184,7 +184,7 @@ qreal PointerGraphNodeItem::computeEffectiveWidth() const {
   const QVector<int> vis = visibleFieldIndices();
   if (!m_displayOptions.expandedWidth) {
     if (m_displayOptions.horizontal) {
-      const int cols = qMax(1, static_cast<int>(vis.size()));
+      const int cols = (std::max)(1, static_cast<int>(vis.size()));
       return std::max<qreal>(220.0, cols * kHorizColWidth);
     }
     return kCardWidth;
@@ -200,7 +200,7 @@ qreal PointerGraphNodeItem::computeEffectiveWidth() const {
   mono.setBold(false);
   const QFontMetrics rowFm(mono);
   if (m_displayOptions.horizontal) {
-    const int cols = qMax(1, static_cast<int>(vis.size()));
+    const int cols = (std::max)(1, static_cast<int>(vis.size()));
     qreal maxColW = kHorizColWidth;
     for (int fIdx : vis) {
       const auto& f = m_fields[fIdx];

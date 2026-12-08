@@ -23,6 +23,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QSettings>
+#include <algorithm>
 
 namespace gridlock::core {
 
@@ -82,8 +83,8 @@ bool writeTomlAtomically(const QString& filePath, const toml::table& tbl) {
  * Normalizes relative file keys against `m_workspacePath` so GDB always receives
  * canonical absolute file paths.
  */
-QMap<QString, QSet<int>> ConfigManager::breakpoints(QString targetExecutable) const {
-  QMap<QString, QSet<int>> breakpoints;
+QHash<QString, QSet<int>> ConfigManager::breakpoints(QString targetExecutable) const {
+  QHash<QString, QSet<int>> breakpoints;
   if (m_workspacePath.isEmpty()) {
     QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
     const QString groupKey = QStringLiteral("bp_lines/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable);
@@ -141,7 +142,7 @@ QMap<QString, QSet<int>> ConfigManager::breakpoints(QString targetExecutable) co
 }
 
 /** @brief Saves source breakpoints for @p targetExecutable to `.gridlock/workspace.toml`. */
-void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints, QString targetExecutable) {
+void ConfigManager::saveBreakpoints(const QHash<QString, QSet<int>>& breakpoints, QString targetExecutable) {
   if (m_workspacePath.isEmpty()) {
     QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
     const QString groupKey = QStringLiteral("bp_lines/%1").arg(targetExecutable.isEmpty() ? QStringLiteral("default") : targetExecutable);
@@ -177,7 +178,7 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
 
   // Store canonical absolute source paths to prevent GDB `No source file named...` errors.
   toml::table targetBpsTable;
-  QMap<QString, QSet<int>> normalizedBps;
+  QHash<QString, QSet<int>> normalizedBps;
   for (auto it = breakpoints.constBegin(); it != breakpoints.constEnd(); ++it) {
     toml::array linesArr;
     for (int line : *it) linesArr.push_back(line);
@@ -315,7 +316,7 @@ void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs
       row.insert("line", hasFileLine ? c.line : 0);
       row.insert("rank", c.rankFilter);
       row.insert("cond", c.condition.toStdString());
-      row.insert("ignore", qMax(0, c.ignoreCount));
+      row.insert("ignore", (std::max)(0, c.ignoreCount));
       const QString effectiveLog = !c.logTemplate.isEmpty() ? c.logTemplate : c.logMessage;
       row.insert("log", effectiveLog.toStdString());
       row.insert("enabled", c.enabled);
@@ -345,7 +346,7 @@ void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs
     s.setValue("line", configs[i].line);
     s.setValue("rank", configs[i].rankFilter);
     s.setValue("cond", configs[i].condition);
-    s.setValue("ignore", qMax(0, configs[i].ignoreCount));
+    s.setValue("ignore", (std::max)(0, configs[i].ignoreCount));
     const QString effectiveLog = !configs[i].logTemplate.isEmpty() ? configs[i].logTemplate : configs[i].logMessage;
     s.setValue("log", effectiveLog);
     s.setValue("enabled", configs[i].enabled);
@@ -437,7 +438,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
     ps.targetArguments = programArgs(QString::fromStdString(ps.targetBinary));
     ps.programArguments = ps.targetArguments.toStdString();
     ps.workingDirectory = s.value("project/workingDirectory", "").toString().toStdString();
-    ps.mpiRanks = qMax(1, s.value("project/mpiRanks", ds.defaultRanks).toInt());
+    ps.mpiRanks = (std::max)(1, s.value("project/mpiRanks", ds.defaultRanks).toInt());
     ps.mpiArgs = s.value("project/mpiArgs", ds.mpiArgs).toString();
     ps.enablePmpiQueueSidecar = s.value("project/enablePmpiQueueSidecar", false).toBool();
     return ps;
@@ -465,7 +466,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
     ps.environmentVariables = (*proj)["environmentVariables"].value_or("");
     ps.workingDirectory = (*proj)["workingDirectory"].value_or("");
     ps.customGdbPath = (*proj)["customGdbPath"].value_or("gdb");
-    ps.mpiRanks = qMax(1, (*proj)["mpiRanks"].value_or(ds.defaultRanks));
+    ps.mpiRanks = (std::max)(1, (*proj)["mpiRanks"].value_or(ds.defaultRanks));
     if (proj->contains("mpiArgs")) ps.mpiArgs = QString::fromStdString((*proj)["mpiArgs"].value_or(""));
     ps.enablePmpiQueueSidecar = (*proj)["enablePmpiQueueSidecar"].value_or(false);
     if (proj->contains("build_profile")) ps.buildProfile = QString::fromStdString((*proj)["build_profile"].value_or("Debug"));

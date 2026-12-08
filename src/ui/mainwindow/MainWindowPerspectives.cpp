@@ -382,9 +382,9 @@ void MainWindow::applyTypographySettings(const QString& uiFamily, int uiSize,
                                          const QString& codeFamily, int codeSize) {
   QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
   if (!uiFamily.trimmed().isEmpty()) s.setValue("appearance/ui_font_family", uiFamily.trimmed());
-  s.setValue("appearance/ui_font_size", qBound(7, uiSize, 32));
+  s.setValue("appearance/ui_font_size", std::clamp(uiSize, 7, 32));
   if (!codeFamily.trimmed().isEmpty()) s.setValue("appearance/code_font_family", codeFamily.trimmed());
-  s.setValue("appearance/code_font_size", qBound(7, codeSize, 48));
+  s.setValue("appearance/code_font_size", std::clamp(codeSize, 7, 48));
   s.sync();
 
   gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();

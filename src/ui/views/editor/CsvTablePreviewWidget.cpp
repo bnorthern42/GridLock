@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QTableView>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -42,7 +43,7 @@ void CsvVirtualTableModel::closeFile() {
     endResetModel();
 }
 
-bool CsvVirtualTableModel::loadFile(const QString& filePath, QChar delimiter) {
+bool CsvVirtualTableModel::loadFile(const QString& filePath, char16_t delimiter) {
     beginResetModel();
     closeFileInternal();
     m_delimiter = delimiter;
@@ -60,7 +61,7 @@ bool CsvVirtualTableModel::loadFile(const QString& filePath, QChar delimiter) {
     }
 
     m_mapped = m_file.map(0, m_fileSize);
-    m_lineOffsets.reserve(static_cast<qsizetype>(qMin<qint64>(m_fileSize / 32 + 64, 2000000)));
+    m_lineOffsets.reserve(static_cast<qsizetype>((std::min<qint64>)(m_fileSize / 32 + 64, 2000000)));
     m_lineOffsets.append(0);
 
     if (m_mapped) {
@@ -95,7 +96,7 @@ bool CsvVirtualTableModel::loadFile(const QString& filePath, QChar delimiter) {
 
     // Parse only line 0 for column headers.
     m_headers = parseLine(readLineBytes(0), m_delimiter);
-    m_columnCount = qMax(1, static_cast<int>(m_headers.size()));
+    m_columnCount = (std::max)(1, static_cast<int>(m_headers.size()));
     endResetModel();
     return true;
 }
@@ -120,7 +121,7 @@ QByteArray CsvVirtualTableModel::readLineBytes(int lineIndex) const {
     return raw;
 }
 
-QStringList CsvVirtualTableModel::parseLine(const QByteArray& rawLine, QChar delimiter) {
+QStringList CsvVirtualTableModel::parseLine(const QByteArray& rawLine, char16_t delimiter) {
     QStringList fields;
     const QString line = QString::fromUtf8(rawLine);
     const qsizetype n = line.size();
@@ -129,9 +130,9 @@ QStringList CsvVirtualTableModel::parseLine(const QByteArray& rawLine, QChar del
     bool inQuotes = false;
 
     for (qsizetype i = 0; i < n; ++i) {
-        const QChar c = line.at(i);
+        const char16_t c = line.at(i).unicode();
         if (inQuotes) {
-            if (c == QLatin1Char('"')) {
+            if (c == u'"') {
                 if (i + 1 < n && line.at(i + 1) == QLatin1Char('"')) {
                     cur.append(QLatin1Char('"'));
                     ++i;
@@ -139,15 +140,15 @@ QStringList CsvVirtualTableModel::parseLine(const QByteArray& rawLine, QChar del
                     inQuotes = false;
                 }
             } else {
-                cur.append(c);
+                cur.append(QChar(c));
             }
-        } else if (c == QLatin1Char('"') && cur.isEmpty()) {
+        } else if (c == u'"' && cur.isEmpty()) {
             inQuotes = true;
         } else if (c == delimiter) {
             fields.append(cur);
             cur.clear();
         } else {
-            cur.append(c);
+            cur.append(QChar(c));
         }
     }
     fields.append(cur);
@@ -234,14 +235,14 @@ CsvTablePreviewWidget::CsvTablePreviewWidget(QWidget* parent) : QWidget(parent) 
 bool CsvTablePreviewWidget::loadFile(const QString& filePath) {
     const QFileInfo fi(filePath);
     m_filePath = !fi.canonicalFilePath().isEmpty() ? fi.canonicalFilePath() : fi.absoluteFilePath();
-    const QChar delim = fi.suffix().compare(QStringLiteral("tsv"), Qt::CaseInsensitive) == 0
-                            ? QLatin1Char('\t')
-                            : QLatin1Char(',');
+    const char16_t delim = fi.suffix().compare(QStringLiteral("tsv"), Qt::CaseInsensitive) == 0
+                               ? u'\t'
+                               : u',';
     if (!m_model->loadFile(m_filePath, delim)) return false;
 
     const QLocale loc;
     m_bannerLabel->setText(tr("Virtualized %1 Preview  |  %2  |  %3 rows  |  %4 columns")
-                               .arg(delim == QLatin1Char('\t') ? QStringLiteral("TSV") : QStringLiteral("CSV"),
+                               .arg(delim == u'\t' ? QStringLiteral("TSV") : QStringLiteral("CSV"),
                                     formatFileSize(m_model->fileSizeBytes()),
                                     loc.toString(m_model->rowCount()),
                                     loc.toString(m_model->columnCount())));

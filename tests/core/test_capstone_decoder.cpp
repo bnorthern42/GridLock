@@ -237,13 +237,13 @@ void TestCapstoneDecoder::testX86AndArm64ByteDecodingBranchesAndRegisters() {
         QCOMPARE(inspector.elfMachine(), static_cast<uint16_t>(EM_X86_64));
 
         // Disassemble with default backend (Capstone if enabled, else objdump)
-        QMap<int, uint64_t> lineToAddrDefault;
-        QMap<uint64_t, int> addrToLineDefault;
+        std::map<int, uint64_t> lineToAddrDefault;
+        std::map<uint64_t, int> addrToLineDefault;
         const QString disasmDefault = inspector.disassembleSymbol(
             QStringLiteral("main"), QStringLiteral("parity_demo.c"), &lineToAddrDefault, &addrToLineDefault);
         QVERIFY(!disasmDefault.isEmpty());
         QVERIFY(disasmDefault.contains(QStringLiteral("ret")));
-        QVERIFY(!lineToAddrDefault.isEmpty());
+        QVERIFY(!lineToAddrDefault.empty());
 #if GRIDLOCK_HAS_CAPSTONE
         QVERIFY(!inspector.lastDecodedInstructions().isEmpty());
         gridlock::ui::DisassemblyView dv;
@@ -263,13 +263,13 @@ void TestCapstoneDecoder::testX86AndArm64ByteDecodingBranchesAndRegisters() {
 
         // Bypass Capstone explicitly -> must fall back seamlessly to objdump without errors or crashes.
         inspector.setUseCapstone(false);
-        QMap<int, uint64_t> lineToAddrObjdump;
-        QMap<uint64_t, int> addrToLineObjdump;
+        std::map<int, uint64_t> lineToAddrObjdump;
+        std::map<uint64_t, int> addrToLineObjdump;
         const QString disasmObjdump = inspector.disassembleSymbol(
             QStringLiteral("main"), QStringLiteral("parity_demo.c"), &lineToAddrObjdump, &addrToLineObjdump);
         QVERIFY(!disasmObjdump.isEmpty());
         QVERIFY(disasmObjdump.contains(QStringLiteral("ret")));
-        QVERIFY(!lineToAddrObjdump.isEmpty());
+        QVERIFY(!lineToAddrObjdump.empty());
         QVERIFY(inspector.lastDecodedInstructions().isEmpty());
     }
 }

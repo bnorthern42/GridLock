@@ -67,6 +67,7 @@
 #include <QWindow>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -761,7 +762,7 @@ void MainWindow::appendProgramOutput(int rank, const QString& text, bool isError
     const QString fmt = (rank < 0)
                             ? (clean.startsWith(QLatin1Char('[')) ? clean : QStringLiteral("[Diagnostics] %1").arg(clean))
                             : QStringLiteral("[Rank %1%2] %3").arg(rank).arg(isError ? QStringLiteral(" stderr") : QString()).arg(clean);
-    m_programOutputLines.append(qMakePair(rank, fmt));
+    m_programOutputLines.append(std::make_pair(rank, fmt));
     if (m_programOutputView && (filterRank < 0 || rank < 0 || filterRank == rank)) { m_pendingProgramOutputBatch.append(fmt); queued = true; }
   }
   // Cap retained line history and start the single-shot 60 FPS flush timer once per burst.

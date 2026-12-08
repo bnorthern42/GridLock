@@ -18,7 +18,7 @@
 
 #include <QDir>
 #include <QKeySequence>
-#include <QMap>
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -240,12 +240,12 @@ class ConfigManager {
   /**
    * @brief Loads source-line breakpoints for @p targetExecutable from `.gridlock/workspace.toml`.
    */
-  QMap<QString, QSet<int>> breakpoints(QString targetExecutable = QString()) const;
+  QHash<QString, QSet<int>> breakpoints(QString targetExecutable = QString()) const;
 
   /**
    * @brief Saves source-line breakpoints for @p targetExecutable to `.gridlock/workspace.toml`.
    */
-  void saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
+  void saveBreakpoints(const QHash<QString, QSet<int>>& breakpoints,
                        QString targetExecutable = QString());
 
   /** @brief Loads extended per-breakpoint metadata (condition, ignoreCount, logMessage). */
@@ -413,9 +413,9 @@ class ConfigManager {
   void setMemoryMapColorScheme(const QString& scheme);
 
   /** @brief Returns persisted user-customized shortcut overrides keyed by stable action identifier. */
-  QMap<QString, QKeySequence> customShortcuts() const;
+  QHash<QString, QKeySequence> customShortcuts() const;
   /** @brief Persists user-customized shortcut overrides to QSettings and global TOML configuration. */
-  void setCustomShortcuts(const QMap<QString, QKeySequence>& overrides);
+  void setCustomShortcuts(const QHash<QString, QKeySequence>& overrides);
 
   /** @brief Returns deduplicated plugin IDs disabled under `[plugins] disabled_ids` in `config.toml`. */
   QStringList disabledPluginIds() const;
@@ -518,7 +518,7 @@ class ConfigManager {
   QString m_workspacePath;    ///< Active project workspace root directory.
   QString m_globalConfigPath; ///< Absolute path to the active `config.toml` file.
   QString m_debuggerEngine = QStringLiteral("gdb"); ///< Active local debugger backend engine identifier.
-  mutable QMap<QString, QString> m_targetProgramArgs; ///< In-memory per-target CLI arguments for standalone binaries.
+  mutable QHash<QString, QString> m_targetProgramArgs; ///< In-memory per-target CLI arguments for standalone binaries.
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QStringList&)>>> m_toolbarLayoutListeners; ///< Live toolbar layout observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QString&)>>> m_searchPopupSizeListeners; ///< Live Search Everywhere size observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_menuBarWindowControlsListeners; ///< Live menu-bar window controls visibility observers.

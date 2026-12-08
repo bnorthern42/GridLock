@@ -20,6 +20,7 @@
 #include <QtGlobal>
 
 #include "SafeFileLoader.hpp"
+#include <algorithm>
 
 namespace gridlock::core::utils {
 namespace {
@@ -42,9 +43,9 @@ void tightenOwnerOnlyPermissions(const QString& path) {
 
 bool isValidJournalId(const QString& id) {
   if (id.isEmpty() || id.size() > 128) return false;
-  for (const QChar ch : id) {
-    const ushort u = ch.unicode();
-    const bool ok = (u >= '0' && u <= '9') || (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z');
+  for (qsizetype i = 0; i < id.size(); ++i) {
+    const char16_t u = id.at(i).unicode();
+    const bool ok = (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'z') || (u >= u'A' && u <= u'Z');
     if (!ok) return false;
   }
   return true;
@@ -137,8 +138,8 @@ bool BufferRecoveryJournal::recordSnapshot(const BufferRecoveryEntry& entry, QSt
   obj.insert(QStringLiteral("originalPath"), entry.originalPath);
   obj.insert(QStringLiteral("tempUntitledId"), entry.tempUntitledId);
   obj.insert(QStringLiteral("utf8Content"), entry.utf8Content);
-  obj.insert(QStringLiteral("cursorLine"), qMax(1, entry.cursorLine));
-  obj.insert(QStringLiteral("cursorColumn"), qMax(0, entry.cursorColumn));
+  obj.insert(QStringLiteral("cursorLine"), (std::max)(1, entry.cursorLine));
+  obj.insert(QStringLiteral("cursorColumn"), (std::max)(0, entry.cursorColumn));
   obj.insert(QStringLiteral("utcTimestamp"), timestamp);
 
   const QByteArray payload = QJsonDocument(obj).toJson(QJsonDocument::Compact);
@@ -189,8 +190,8 @@ QVector<BufferRecoveryEntry> BufferRecoveryJournal::pendingSnapshots(const QStri
     entry.originalPath = obj.value(QStringLiteral("originalPath")).toString();
     entry.tempUntitledId = obj.value(QStringLiteral("tempUntitledId")).toString();
     entry.utf8Content = obj.value(QStringLiteral("utf8Content")).toString();
-    entry.cursorLine = qMax(1, obj.value(QStringLiteral("cursorLine")).toInt(1));
-    entry.cursorColumn = qMax(0, obj.value(QStringLiteral("cursorColumn")).toInt(0));
+    entry.cursorLine = (std::max)(1, obj.value(QStringLiteral("cursorLine")).toInt(1));
+    entry.cursorColumn = (std::max)(0, obj.value(QStringLiteral("cursorColumn")).toInt(0));
     entry.utcTimestamp = obj.value(QStringLiteral("utcTimestamp")).toString();
     if (entry.originalPath.isEmpty() && entry.tempUntitledId.isEmpty()) continue;
     if (!normFilter.isEmpty() && canonicalizeKeyPath(entry.workspaceRoot) != normFilter) continue;

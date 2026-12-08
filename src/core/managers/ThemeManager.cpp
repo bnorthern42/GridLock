@@ -17,7 +17,6 @@
 #include <QFont>
 #include <QHash>
 #include <QMainWindow>
-#include <QMap>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
@@ -108,7 +107,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
             m_advancedStylesheet->setOutputDirPath(acssDir);
             m_advancedStylesheet->setCurrentStyle(QStringLiteral("qt_material"));
         }
-        static QMap<QString, QString> s_acssCache;
+        static QHash<QString, QString> s_acssCache;
         QString baseAcss;
         if (m_advancedStylesheet) {
             const QString cacheKey = acssTheme + QLatin1Char(':') + QString::number(uiFontSize);

@@ -21,6 +21,7 @@
 #include "../hpc/gdb/GdbMiParser.hpp"
 #include "../managers/ThemeManager.hpp"
 #include "VariableFormatters.hpp"
+#include <algorithm>
 
 namespace gridlock {
 
@@ -171,7 +172,7 @@ bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value,
     if (fullExpr.isEmpty()) return false;
     m_previousValues[fullExpr] = node->value;
     node->value = newVal;
-    const int rank = qMax(0, m_currentRankId);
+    const int rank = (std::max)(0, m_currentRankId);
     emit dataChanged(index.siblingAtColumn(0), index.siblingAtColumn(2),
                      {Qt::DisplayRole, Qt::EditRole, Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
     emit variableEditRequested(rank, fullExpr, newVal);
@@ -234,7 +235,7 @@ QString VariableTreeModel::expressionPath(const QModelIndex& index) const {
 }
 
 void VariableTreeModel::loadLocals(int rankId) {
-    QMap<QString, QString> preservedPrev;
+    QHash<QString, QString> preservedPrev;
     if (m_currentRankId == rankId) {
         storePreviousValues(m_rootNode.get());
         preservedPrev = m_previousValues;
@@ -311,7 +312,7 @@ void VariableTreeModel::applyVisualizerToNode(VariableNode* node) {
     }
     if (m_typeVisualizerResolver) {
         const auto vis = m_typeVisualizerResolver(
-            qMax(0, m_currentRankId), node->name, buildExpressionPath(node),
+            (std::max)(0, m_currentRankId), node->name, buildExpressionPath(node),
             node->type, node->rawValue, static_cast<uint64_t>(node->memoryBaseAddress));
         if (vis.matched) {
             node->value = vis.summary;

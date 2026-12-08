@@ -112,7 +112,7 @@ void PointerGraphDialog::refreshPinnedRoots() {
 }
 
 void PointerGraphDialog::onTargetStopped(int rankId) {
-  m_focusedRank = qMax(0, rankId);
+  m_focusedRank = (std::max)(0, rankId);
   if (!isAutoRefreshEnabled()) return;
   ++m_stopRefreshCount;
   refreshPinnedRoots();
@@ -204,7 +204,7 @@ void PointerGraphDialog::pruneUnreferencedNodes() {
 void PointerGraphDialog::reconcileEdgesForUpdatedNode(PointerGraphNodeItem* node,
                                                       const QVector<StructFieldEntry>& fields) {
   if (!node || fields.isEmpty()) return;
-  QMap<QString, StructFieldEntry> fieldMap;
+  QHash<QString, StructFieldEntry> fieldMap;
   for (const auto& f : fields) fieldMap.insert(f.name, f);
 
   QVector<PointerGraphEdgeItem*> outgoing;

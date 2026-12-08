@@ -364,7 +364,7 @@ SourceCodeView* EditorTabManager::openRawTextPreview(const QString& filePath, qi
         }
     }
     core::utils::SafeFileLoadOptions previewOpts;
-    previewOpts.maxBytes = qMax<qint64>(1024, maxBytes);
+    previewOpts.maxBytes = (std::max<qint64>)(1024, maxBytes);
     previewOpts.allowTruncatedPreview = true;
     previewOpts.allowBinary = false;
     previewOpts.allowInvalidUtf8 = true;
@@ -722,7 +722,7 @@ void EditorTabManager::setPluginMenuHooks(EditorPluginMenuHook editorHook, Break
     }
 }
 
-void EditorTabManager::setInlineVariableValues(const QMap<QString, QString>& varValues) {
+void EditorTabManager::setInlineVariableValues(const QHash<QString, QString>& varValues) {
     QSet<SourceCodeView*> updated;
     if (auto* cur = currentSourceCodeView()) {
         cur->setInlineVariableValues(varValues);

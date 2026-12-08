@@ -19,6 +19,7 @@
 #include <QStringList>
 #include <QTextBrowser>
 #include <QWidget>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -104,7 +105,7 @@ private:
     bool m_docsetsInitialized = false;
     
     /// Pairs of <Keyword, AbsoluteHTMLPath> for easy access
-    QList<QPair<QString, QString>> m_searchResults;
+    QList<std::pair<QString, QString>> m_searchResults;
 };
 
 /**

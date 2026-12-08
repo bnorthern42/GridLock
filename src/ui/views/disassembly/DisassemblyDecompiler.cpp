@@ -61,7 +61,7 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   connect(m_decompilerEdit, &QPlainTextEdit::selectionChanged, this, [this]() {
     if (m_updatingDecompilerCursor || !m_decompilerEdit) return;
     const QString sel = m_decompilerEdit->textCursor().selectedText().trimmed();
-    if (sel.length() >= 2 && sel.length() <= 32 && !sel.contains(' ')) {
+    if (sel.size() >= 2 && sel.size() <= 32 && !sel.contains(' ')) {
       highlightToken(sel);
     }
   });
@@ -299,7 +299,7 @@ XrefInspectorDialog* DisassemblyView::openXrefInspector(uint64_t targetAddr) {
   const auto outgoing = outgoingXrefs(targetAddr);
 
   QString preview;
-  const int lineIdx = m_addrToLine.value(targetAddr, -1);
+  const int lineIdx = lineForAddress(targetAddr);
   const QString fullText = toPlainText();
   if (lineIdx >= 0 && !fullText.isEmpty()) {
     const QStringList allLines = fullText.split('\n');
@@ -337,7 +337,7 @@ bool DisassemblyView::triggerContextAction(uint64_t address, const QString& acti
   if (actionName == QStringLiteral("Inspect Cross-References (X)")) { openXrefInspector(address); return true; }
   if (actionName == QStringLiteral("Lookup in Reference Manual (F1)")) {
     QString symbol;
-    const int lineIdx = m_addrToLine.value(address, -1);
+    const int lineIdx = lineForAddress(address);
     const QStringList lines = toPlainText().split('\n');
     if (lineIdx >= 0 && lineIdx < lines.size()) {
       const QString& line = lines[lineIdx];

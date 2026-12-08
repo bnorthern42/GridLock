@@ -13,7 +13,7 @@
 #include <QDockWidget>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
+#include <QHash>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSet>
@@ -88,7 +88,7 @@ private:
 
     QString m_pendingBatchExpr;
     QSet<int> m_pendingBatchRanks;
-    QMap<int, QString> m_pendingBatchResults;
+    QHash<int, QString> m_pendingBatchResults;
     QTimer* m_batchFlushTimer = nullptr;
 };
 

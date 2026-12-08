@@ -237,15 +237,14 @@ StructLayoutReport DwarfStructLayoutAnalyzer::analyzeStructFromBinary(const QStr
         err.errorMessage = QStringLiteral("Struct name must not be empty.");
         return err;
     }
-    auto isSafeTypeChar = [](QChar ch) -> bool {
-        const ushort u = ch.unicode();
-        if ((u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9')) return true;
-        return u == '_' || u == ':' || u == '<' || u == '>' || u == ',' || u == ' ' ||
-               u == '*' || u == '&' || u == '[' || u == ']' || u == '~';
+    auto isSafeTypeChar = [](char16_t u) -> bool {
+        if ((u >= u'a' && u <= u'z') || (u >= u'A' && u <= u'Z') || (u >= u'0' && u <= u'9')) return true;
+        return u == u'_' || u == u':' || u == u'<' || u == u'>' || u == u',' || u == u' ' ||
+               u == u'*' || u == u'&' || u == u'[' || u == u']' || u == u'~';
     };
     bool validTypeName = !err.structName.startsWith(QLatin1Char('-')) && err.structName.size() <= 256;
-    for (const QChar ch : err.structName) {
-        if (!isSafeTypeChar(ch)) {
+    for (qsizetype i = 0; i < err.structName.size(); ++i) {
+        if (!isSafeTypeChar(err.structName.at(i).unicode())) {
             validTypeName = false;
             break;
         }

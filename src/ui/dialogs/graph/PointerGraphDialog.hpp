@@ -11,8 +11,7 @@
 #include <QDialog>
 #include <QGraphicsScene>
 #include <QLineEdit>
-#include <QMap>
-#include <QPair>
+#include <QHash>
 #include <QPointF>
 #include <QPointer>
 #include <QPushButton>
@@ -26,6 +25,8 @@
 #include <QVector>
 
 #include "../../../core/hpc/IBackendCoordinator.hpp"
+#include <algorithm>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -67,7 +68,7 @@ class PointerGraphDialog : public QDialog {
   ~PointerGraphDialog() override = default;
 
   void setCoordinator(::IBackendCoordinator* coordinator);
-  void setFocusedRank(int rankId) { m_focusedRank = qMax(0, rankId); }
+  void setFocusedRank(int rankId) { m_focusedRank = (std::max)(0, rankId); }
 
   bool isAutoRefreshEnabled() const;
   void setAutoRefreshEnabled(bool enabled);
@@ -212,9 +213,9 @@ class PointerGraphDialog : public QDialog {
     QVector<EdgeSnapshot> edges;
     QStringList roots;
     QString rootInput;
-    QMap<QString, QPointF> pinnedPositions;
-    QMap<QString, NodeDisplayOptions> displayOptions;
-    QMap<QString, QMap<QString, QString>> previousFieldValues, mutatedTransitions;
+    QHash<QString, QPointF> pinnedPositions;
+    QHash<QString, NodeDisplayOptions> displayOptions;
+    QHash<QString, QHash<QString, QString>> previousFieldValues, mutatedTransitions;
   };
 
   QPointer<::IBackendCoordinator> m_coordinator;
@@ -244,18 +245,18 @@ class PointerGraphDialog : public QDialog {
   PointerGraphView* m_view = nullptr;
 
   QStringList m_rootExpressions;
-  QMap<QString, QPointF> m_pinnedPositions;
-  QMap<QString, int> m_nodeLayers;
-  QMap<QString, NodeDisplayOptions> m_displayOptions;
-  QMap<QString, QMap<QString, QString>> m_previousFieldValues;
-  QMap<QString, QMap<QString, QString>> m_mutatedFieldTransitions;
+  QHash<QString, QPointF> m_pinnedPositions;
+  QHash<QString, int> m_nodeLayers;
+  QHash<QString, NodeDisplayOptions> m_displayOptions;
+  QHash<QString, QHash<QString, QString>> m_previousFieldValues;
+  QHash<QString, QHash<QString, QString>> m_mutatedFieldTransitions;
   QVector<PointerGraphNodeItem*> m_nodes;
-  QMap<QString, PointerGraphNodeItem*> m_nodesByExpr;
-  QMap<QString, PointerGraphNodeItem*> m_nodesByAddress;
+  QHash<QString, PointerGraphNodeItem*> m_nodesByExpr;
+  QHash<QString, PointerGraphNodeItem*> m_nodesByAddress;
   QVector<PointerGraphEdgeItem*> m_edges;
-  QMap<QString, QPair<QString, QString>> m_pendingParentLinks;
-  QMap<QString, QPair<QString, QString>> m_pendingTypeValueHints;
-  QMap<QString, QString> m_pendingQueryToNodeExpr;
+  QHash<QString, std::pair<QString, QString>> m_pendingParentLinks;
+  QHash<QString, std::pair<QString, QString>> m_pendingTypeValueHints;
+  QHash<QString, QString> m_pendingQueryToNodeExpr;
   QSet<QString> m_pendingExpandNodes;
   QSet<QString> m_autoExpandRoots;
   bool m_hasCycleOrSharedAlias = false;

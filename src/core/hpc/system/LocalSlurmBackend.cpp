@@ -22,6 +22,7 @@
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QVector>
+#include <algorithm>
 
 namespace gridlock::core {
 
@@ -67,18 +68,18 @@ LocalSlurmBackend::~LocalSlurmBackend() {
 }
 
 void LocalSlurmBackend::setPollIntervalMs(int intervalMs) {
-  m_pollIntervalMs = qMax(10, intervalMs);
+  m_pollIntervalMs = (std::max)(10, intervalMs);
   if (m_pollTimer) m_pollTimer->setInterval(m_pollIntervalMs);
 }
 
 void LocalSlurmBackend::setBasePort(int basePort) {
-  m_basePort = qBound(1024, basePort, 65000);
+  m_basePort = std::clamp(basePort, 1024, 65000);
   m_basePortOverridden = true;
 }
 
 int LocalSlurmBackend::basePort() const {
   if (m_basePortOverridden) return m_basePort;
-  return qBound(1024, ConfigManager::instance().hpcSettings().baseGdbserverPort, 65000);
+  return std::clamp(ConfigManager::instance().hpcSettings().baseGdbserverPort, 1024, 65000);
 }
 
 void LocalSlurmBackend::setStagingDirectory(const QString& dirPath) {
@@ -115,7 +116,7 @@ QStringList LocalSlurmBackend::buildComputeRankEndpoints(const QStringList& host
 int LocalSlurmBackend::pruneOldStagingDirectories(const QString& stagingRoot, int keepNewest) {
   const QDir root(stagingRoot);
   if (stagingRoot.trimmed().isEmpty() || !root.exists()) return 0;
-  const int keep = qMax(0, keepNewest);
+  const int keep = (std::max)(0, keepNewest);
   int removed = 0;
 
   // 1. Prune stale per-job subdirectories beyond the newest `keep` entries.
@@ -371,7 +372,7 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
             emit slurmJobSubmitted(HpcResult{true, okMsg, QString()});
             emit jobStateChanged(jobId, m_lastReportedState);
             m_pollTimer->start();
-            QTimer::singleShot(qMin(50, m_pollIntervalMs), this, &LocalSlurmBackend::pollActiveJobState);
+            QTimer::singleShot((std::min)(50, m_pollIntervalMs), this, &LocalSlurmBackend::pollActiveJobState);
           });
   proc->start(sbatchExe, {QStringLiteral("--parsable"), m_lastStagedScriptPath});
 }

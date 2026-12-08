@@ -83,7 +83,7 @@ bool ClangdLspClient::start(const QString& rootDir) {
 
 bool ClangdLspClient::restart() {
     ++m_restartCount;
-    const QMap<QString, QString> docs = m_openDocumentTexts;
+    const QHash<QString, QString> docs = m_openDocumentTexts;
     const QString targetRoot = !m_activeRootDir.isEmpty() ? m_activeRootDir
                                : (!m_lastRestartRootDir.isEmpty() ? m_lastRestartRootDir
                                   : (!m_configuredWorkspaceRoot.isEmpty() ? m_configuredWorkspaceRoot : QDir::currentPath()));
@@ -222,7 +222,7 @@ QString ClangdLspClient::buildVirtualCompletionDocument(const QString& sourceCod
 
     // Populate 0-based LSP Position coordinates pointing directly at the end of partialExpression.
     if (outZeroBasedLine) *outZeroBasedLine = insertIdx;
-    if (outZeroBasedCharacter) *outZeroBasedCharacter = static_cast<int>(statementPrefix.length() + partialExpression.length());
+    if (outZeroBasedCharacter) *outZeroBasedCharacter = static_cast<int>(statementPrefix.size() + partialExpression.size());
     return lines.join(QLatin1Char('\n'));
 }
 
@@ -273,7 +273,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         if (!ccChanged && !ccStale) {
             return true;
         }
-        const QMap<QString, QString> savedDocs = m_openDocumentTexts;
+        const QHash<QString, QString> savedDocs = m_openDocumentTexts;
         stopServerProcess();
         m_openDocumentTexts = savedDocs;
     }
@@ -376,7 +376,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
                             {QStringLiteral("method"), QStringLiteral("initialized")}, {QStringLiteral("params"), QJsonObject{}}});
     m_handshakeSent = true;
     if (spawnedFromStopped && !m_openDocumentTexts.isEmpty()) {
-        const QMap<QString, QString> docs = m_openDocumentTexts;
+        const QHash<QString, QString> docs = m_openDocumentTexts;
         for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) {
             const QString docUri = QUrl::fromLocalFile(it.key()).toString();
             const int version = m_documentVersion++;

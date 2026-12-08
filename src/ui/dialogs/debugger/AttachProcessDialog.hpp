@@ -25,6 +25,7 @@
 #include <QWidget>
 
 #include "../../../core/hpc/system/ProcessScanner.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -118,7 +119,7 @@ class AttachProcessDialog : public QDialog {
   QString remoteValidationText() const;
 
   /** @brief Returns the currently active `paths.substitute` (`from`, `to`) mappings from `remote.toml`. */
-  QList<QPair<QString, QString>> remotePathSubstitutions() const { return m_remotePathSubstitutions; }
+  QList<std::pair<QString, QString>> remotePathSubstitutions() const { return m_remotePathSubstitutions; }
 
   /** @brief Returns the number of top-level MPI Job group rows currently in the tree. */
   int mpiJobGroupCount() const { return m_mpiJobGroupCount; }
@@ -160,7 +161,7 @@ class AttachProcessDialog : public QDialog {
   QLabel* m_remoteValidationLabel = nullptr;
   QString m_remoteTargetName;
   bool m_remoteAutoConnect = false;
-  QList<QPair<QString, QString>> m_remotePathSubstitutions;
+  QList<std::pair<QString, QString>> m_remotePathSubstitutions;
 
   QPushButton* m_attachBtn = nullptr;
 };

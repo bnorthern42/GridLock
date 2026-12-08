@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QStringDecoder>
+#include <algorithm>
 
 namespace gridlock::core::utils {
 namespace {
@@ -123,7 +124,7 @@ SafeFileLoadResult SafeFileLoader::inspectAndRead(const QString& filePath,
   }
 
   const qint64 readCap = (options.maxBytes > 0) ? options.maxBytes : liveSize;
-  const qint64 targetRead = (liveSize > 0 && readCap > 0) ? qMin(liveSize, readCap) : readCap;
+  const qint64 targetRead = (liveSize > 0 && readCap > 0) ? (std::min)(liveSize, readCap) : readCap;
   res.truncated = (options.allowTruncatedPreview && options.maxBytes > 0 && liveSize > options.maxBytes);
 
   QByteArray raw;
@@ -132,7 +133,7 @@ SafeFileLoadResult SafeFileLoader::inspectAndRead(const QString& filePath,
   char buf[65536];
   while (options.maxBytes <= 0 || raw.size() < options.maxBytes) {
     const size_t chunk = (options.maxBytes > 0)
-                             ? static_cast<size_t>(qMin<qint64>(sizeof(buf), options.maxBytes - raw.size()))
+                             ? static_cast<size_t>((std::min<qint64>)(sizeof(buf), options.maxBytes - raw.size()))
                              : sizeof(buf);
     const ssize_t n = ::read(fd, buf, chunk);
     if (n > 0) {

@@ -16,6 +16,7 @@
 
 #include "../../../core/hpc/gdb/LanguageExpressionHelper.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -216,7 +217,7 @@ void ArrayPlotCanvas::setZoomIndexWindow(int xMin, int xMax) {
     update();
 }
 
-QPair<int, int> ArrayPlotCanvas::visibleXRange() const {
+std::pair<int, int> ArrayPlotCanvas::visibleXRange() const {
     if (!m_owner) return {0, 0};
     const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
     const int maxIdx = is2D ? (std::max)(0, m_owner->cols() - 1) : (std::max)(0, static_cast<int>(m_owner->currentSamples().size()) - 1);
@@ -225,7 +226,7 @@ QPair<int, int> ArrayPlotCanvas::visibleXRange() const {
     return {lo, std::clamp(m_zoomXMax, lo, maxIdx)};
 }
 
-QPair<int, int> ArrayPlotCanvas::visibleYRange() const {
+std::pair<int, int> ArrayPlotCanvas::visibleYRange() const {
     if (!m_owner) return {0, 0};
     const int maxRow = (std::max)(0, m_owner->rows() - 1);
     if (!m_zoomed) return {0, maxRow};
@@ -235,7 +236,7 @@ QPair<int, int> ArrayPlotCanvas::visibleYRange() const {
 
 QRect ArrayPlotCanvas::plotAreaRect() const { return rect().adjusted(68, 18, -76, -34); }
 
-QPair<double, double> ArrayPlotCanvas::compute1DYBounds(int xMin, int xMax, bool* hasNonPositive) const {
+std::pair<double, double> ArrayPlotCanvas::compute1DYBounds(int xMin, int xMax, bool* hasNonPositive) const {
     if (hasNonPositive) *hasNonPositive = false;
     if (!m_owner) return {0.0, 1.0};
     double lo = 0.0, hi = 0.0;

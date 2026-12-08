@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -253,8 +254,8 @@ void HpcSettingsPage::loadFromSettings() {
     m_hostsFileEdit->setText(hs.hostsFile);
     m_envVarsEdit->setPlainText(hs.envVars);
     m_strictAffinityBox->setChecked(hs.strictAffinity);
-    if (m_baseGdbserverPortBox) m_baseGdbserverPortBox->setValue(qBound(1024, hs.baseGdbserverPort, 65000));
-    if (m_attachRetryTimeoutBox) m_attachRetryTimeoutBox->setValue(qBound(2, hs.attachRetryTimeoutSec, 120));
+    if (m_baseGdbserverPortBox) m_baseGdbserverPortBox->setValue(std::clamp(hs.baseGdbserverPort, 1024, 65000));
+    if (m_attachRetryTimeoutBox) m_attachRetryTimeoutBox->setValue(std::clamp(hs.attachRetryTimeoutSec, 2, 120));
     if (m_enableSlurmMenuBox) m_enableSlurmMenuBox->setChecked(hs.enableSlurmMenu);
 }
 
@@ -639,9 +640,9 @@ void HpcIntegrationSettingsPage::loadFromSettings() {
     setComboTextValue(m_partitionCombo, slurm.partition.isEmpty() ? QStringLiteral("batch") : slurm.partition);
     setComboTextValue(m_qosCombo, slurm.qos.isEmpty() ? QStringLiteral("(default)") : slurm.qos);
     setComboTextValue(m_timeCombo, slurm.wallTime.isEmpty() ? QStringLiteral("01:00:00") : slurm.wallTime);
-    m_nodesBox->setValue(qMax(1, slurm.nodes));
-    m_tasksBox->setValue(qMax(1, slurm.tasksPerNode));
-    m_cpusPerTaskBox->setValue(qMax(1, slurm.cpusPerTask));
+    m_nodesBox->setValue((std::max)(1, slurm.nodes));
+    m_tasksBox->setValue((std::max)(1, slurm.tasksPerNode));
+    m_cpusPerTaskBox->setValue((std::max)(1, slurm.cpusPerTask));
     if (slurm.memory.startsWith(QStringLiteral("per-cpu:"), Qt::CaseInsensitive)) {
         m_parsedMemPerCpu = slurm.memory.mid(8).trimmed();
         setComboTextValue(m_memCombo, QString());
@@ -651,7 +652,7 @@ void HpcIntegrationSettingsPage::loadFromSettings() {
     m_gpuCheck->setChecked(slurm.requestGpus);
     m_gpuTypeEdit->setText(slurm.gpuType);
     m_gpuTypeEdit->setEnabled(slurm.requestGpus);
-    m_gpusBox->setValue(qMax(1, slurm.gpusPerNode));
+    m_gpusBox->setValue((std::max)(1, slurm.gpusPerNode));
     m_gpusBox->setEnabled(slurm.requestGpus);
     m_constraintEdit->setText(slurm.constraint);
     setComboTextValue(m_mpiLauncherCombo, slurm.mpiLauncher.isEmpty() ? QStringLiteral("srun") : slurm.mpiLauncher);

@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <memory>
 
-#include <QMap>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -184,7 +184,7 @@ public:
      * C/C++ processes do not misreport background helper pthreads as OpenMP regions.
      */
     OmpdSnapshot inspectFromDebuggerThreads(const QVector<ThreadEntry>& threads,
-                                            const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+                                            const QHash<int, QVector<StackFrameEntry>>& perThreadStacks,
                                             bool targetHasOpenMpRuntime = false,
                                             const QStringList& loadedLibraries = {}) const;
 

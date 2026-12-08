@@ -9,13 +9,13 @@
 
 #include <QByteArray>
 #include <QList>
-#include <QPair>
 #include <QSet>
 #include <QString>
 #include <QVector>
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace gridlock::core::hpc {
 
@@ -72,7 +72,7 @@ class RegisterCatalog {
   [[nodiscard]] static QVector<QString> parseMiRegisterNames(const QString& miPayload);
 
   /** @brief Parses GDB/MI `-data-list-register-values` payload using `regNames` index mapping. */
-  [[nodiscard]] static QList<QPair<QString, QString>> parseMiRegisterValues(
+  [[nodiscard]] static QList<std::pair<QString, QString>> parseMiRegisterValues(
       const QString& miPayload,
       const QVector<QString>& regNames);
 

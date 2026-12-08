@@ -11,11 +11,11 @@
 #include "../../core/plugins/PluginUiModels.hpp"
 
 #include <QDockWidget>
-#include <QMap>
-#include <QPair>
+#include <QHash>
 #include <QString>
 #include <QTabWidget>
 #include <QWidget>
+#include <utility>
 
 class QTableWidget;
 class QTreeWidget;
@@ -94,7 +94,7 @@ class PluginReportDockWidget : public QDockWidget {
 
   QWidget* m_container = nullptr;
   QTabWidget* m_tabWidget = nullptr;
-  QMap<QString, PanelEntry> m_panelsById;
+  QHash<QString, PanelEntry> m_panelsById;
 };
 
 }  // namespace gridlock::ui

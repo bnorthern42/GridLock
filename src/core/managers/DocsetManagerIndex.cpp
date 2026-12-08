@@ -27,6 +27,8 @@
 #include <QtConcurrent/QtConcurrent>
 
 #include "ConfigManager.hpp"
+#include <algorithm>
+#include <utility>
 
 namespace gridlock::core {
 
@@ -313,9 +315,9 @@ QString DocsetManager::getEntryHtmlForPath(const QString& fullPath) const {
 /**
  * @brief Queries `searchIndex` (with `ZTOKEN` CoreData fallback) across attached docsets.
  */
-QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
+QList<std::pair<QString, QString>> DocsetManager::search(const QString& query,
                                                      const QString& docsetFilter) {
-    QList<QPair<QString, QString>> results;
+    QList<std::pair<QString, QString>> results;
     const QString filterTrimmed = docsetFilter.trimmed();
     const bool filterBuiltInOnly =
         filterTrimmed.compare(QStringLiteral("Built-in MPI/ABI"), Qt::CaseInsensitive) == 0;
@@ -333,7 +335,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
             filterTrimmed.startsWith(QStringLiteral("All Docsets"), Qt::CaseInsensitive);
         const int perDocsetLimit =
             (query.trimmed().isEmpty() && allDocsets && m_activeDocsetPaths.size() > 1)
-                ? qMax(6, kMaxSearchResults / static_cast<int>(m_activeDocsetPaths.size()))
+                ? (std::max)(6, kMaxSearchResults / static_cast<int>(m_activeDocsetPaths.size()))
                 : kMaxSearchResults;
 
         for (int i = 0; i < m_activeDocsetPaths.size(); ++i) {
@@ -380,7 +382,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
                     // Resolve the relative HTML path inside Contents/Resources/Documents/.
                     const QString path =
                         m_activeDocsetPaths[i] + QStringLiteral("/Contents/Resources/Documents/") + rawPath;
-                    results.append(qMakePair(name, path));
+                    results.append(std::make_pair(name, path));
                     if (results.size() >= kMaxSearchResults) {
                         return results;
                     }
@@ -399,7 +401,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
     const QString cleaned = normalizeSymbolName(query);
     for (const QString& topic : builtInTopics()) {
         if (cleaned.isEmpty() || topic.contains(cleaned, Qt::CaseInsensitive)) {
-            results.append(qMakePair(topic, QStringLiteral("builtin://") + topic));
+            results.append(std::make_pair(topic, QStringLiteral("builtin://") + topic));
         }
     }
     return results;

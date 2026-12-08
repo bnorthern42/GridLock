@@ -534,9 +534,9 @@ bool VariablesDockWidget::copySelectedVariableValue() const {
 }
 
 void VariablesDockWidget::setFocusedRank(int rankId, int rankCount) {
-    const int target = qMax(0, rankId);
+    const int target = (std::max)(0, rankId);
     const int coordCount = m_coordinator ? m_coordinator->processCount() : 0;
-    const int desiredCount = qMax(qMax(coordCount, rankCount), target + 1);
+    const int desiredCount = (std::max)((std::max)(coordCount, rankCount), target + 1);
     if (m_rankSelector) {
         QSignalBlocker sb(m_rankSelector);
         if (m_rankSelector->count() < desiredCount || m_rankSelector->findData(target) < 0) {
@@ -571,7 +571,7 @@ void VariablesDockWidget::onProcessCountChanged() {
     {
         QSignalBlocker sb(m_rankSelector);
         m_rankSelector->clear();
-        const int itemCount = qMax(1, count);
+        const int itemCount = (std::max)(1, count);
         for (int i = 0; i < itemCount; ++i) {
             m_rankSelector->addItem(i == 0 ? QStringLiteral("Rank 0 (Master)") : QStringLiteral("Rank %1").arg(i), i);
         }
@@ -592,7 +592,7 @@ void VariablesDockWidget::onProcessCountChanged() {
  */
 void VariablesDockWidget::onRankSelected(int index) {
     if (index < 0 || !m_rankSelector) return;
-    const int rankId = qMax(0, m_rankSelector->itemData(index).toInt());
+    const int rankId = (std::max)(0, m_rankSelector->itemData(index).toInt());
     m_currentRankId = rankId;
     if (m_coordinator && m_model) m_model->loadLocals(rankId);
     emit rankSelectionChanged(rankId);

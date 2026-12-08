@@ -32,7 +32,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
+#include <QHash>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -124,7 +124,7 @@ void MainWindow::loadPreviewFixture() {
     if (m_serverRackView) {
         m_serverRackView->updateRanks(fixtureRanks);
     } else if (m_disassemblyView) {
-        QMap<int, uint64_t> pcs{{0, 0x00401120ULL}, {1, 0x00401155ULL}};
+        QHash<int, uint64_t> pcs{{0, 0x00401120ULL}, {1, 0x00401155ULL}};
         for (int i = 2; i < 8; ++i) pcs.insert(i, 0x00401157ULL);
         m_disassemblyView->setRankAddresses(pcs);
     }

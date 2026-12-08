@@ -13,12 +13,12 @@
 #include <QColor>
 #include <QMouseEvent>
 #include <QPaintEvent>
-#include <QPair>
 #include <QPoint>
 #include <QRect>
 #include <QString>
 #include <QVector>
 #include <QWidget>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -101,10 +101,10 @@ public:
     void setZoomIndexWindow(int xMin, int xMax);
 
     /** @brief Returns the active visible X (sample index or 2D column) range `[min, max]` inclusive. */
-    QPair<int, int> visibleXRange() const;
+    std::pair<int, int> visibleXRange() const;
 
     /** @brief Returns the active visible Y (2D row) range `[min, max]` inclusive. */
-    QPair<int, int> visibleYRange() const;
+    std::pair<int, int> visibleYRange() const;
 
     /** @brief Returns the inner drawable plot rectangle excluding axis margins and colorbar/legend padding. */
     QRect plotAreaRect() const;
@@ -137,7 +137,7 @@ protected:
 
 private:
     /** @brief Computes displayed Y-axis bounds `[yMin, yMax]` (linear or log10 space) across active & overlaid series. */
-    QPair<double, double> compute1DYBounds(int xMin, int xMax, bool* hasNonPositive = nullptr) const;
+    std::pair<double, double> compute1DYBounds(int xMin, int xMax, bool* hasNonPositive = nullptr) const;
 
     /** @brief Renders 2D colormapped heatmap (linear or log10) with colorbar and zoom support. */
     void paintHeatmap2D(QPainter& p, const QRect& plotRect, const QColor& canvasBg,

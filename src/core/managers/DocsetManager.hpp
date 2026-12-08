@@ -12,13 +12,13 @@
 #include <QFuture>
 #include <QList>
 #include <QObject>
-#include <QPair>
 #ifdef GRIDLOCK_HAS_QT_SQL
 #include <QSqlDatabase>
 #endif
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <utility>
 
 namespace gridlock::core {
 
@@ -105,7 +105,7 @@ public:
      * @param docsetFilter Optional docset bundle name filter (empty or "All Docsets" searches all).
      * @return Up to 50 `<SymbolName, AbsoluteHtmlFilePath>` pairs.
      */
-    QList<QPair<QString, QString>> search(const QString& query,
+    QList<std::pair<QString, QString>> search(const QString& query,
                                           const QString& docsetFilter = QString());
 
     /**

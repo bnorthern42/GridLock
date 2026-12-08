@@ -8,10 +8,10 @@
 #include "DisassemblyView.hpp"
 #include "../../../core/binary/CapstoneDecoder.hpp"
 
-#include <QMap>
 #include <QString>
 #include <QVector>
 #include <cstdint>
+#include <map>
 
 namespace gridlock::ui {
 
@@ -22,8 +22,8 @@ namespace gridlock::ui {
 struct DisassemblyCfgBuildResult {
   QVector<BranchArc> branchArcs;
   QVector<DisasmBasicBlock> basicBlocks;
-  QMap<uint64_t, int> addrToLine;
-  QMap<int, uint64_t> lineToAddr;
+  std::map<uint64_t, int> addrToLine;
+  std::map<int, uint64_t> lineToAddr;
   QVector<XrefRecord> xrefs;
   QString activeSymbol;
   QString functionSignature;

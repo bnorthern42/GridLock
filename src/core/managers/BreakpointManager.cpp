@@ -92,11 +92,12 @@ void syncLogpointToEventRegistry(const BreakpointConfig& bc) {
 QString escapeSingleQuotedGdbSymbol(const QString& symbol) {
   QString out;
   out.reserve(symbol.size() + 4);
-  for (const QChar c : symbol) {
-    if (c == QChar('\0') || c == QLatin1Char('\n') || c == QLatin1Char('\r')) continue;
-    if (c == QLatin1Char('\\')) out += QStringLiteral("\\\\");
-    else if (c == QLatin1Char('\'')) out += QStringLiteral("\\'");
-    else out += c;
+  for (qsizetype i = 0; i < symbol.size(); ++i) {
+    const char16_t c = symbol.at(i).unicode();
+    if (c == u'\0' || c == u'\n' || c == u'\r') continue;
+    if (c == u'\\') out += QStringLiteral("\\\\");
+    else if (c == u'\'') out += QStringLiteral("\\'");
+    else out += QChar(c);
   }
   return out;
 }
@@ -104,14 +105,15 @@ QString escapeSingleQuotedGdbSymbol(const QString& symbol) {
 QString escapeMiDoubleQuoted(const QString& str) {
   QString res;
   res.reserve(str.size() + 4);
-  for (const QChar c : str) {
-    if (c == QChar('\0')) continue;
-    if (c == QLatin1Char('\\')) res += QStringLiteral("\\\\");
-    else if (c == QLatin1Char('"')) res += QStringLiteral("\\\"");
-    else if (c == QLatin1Char('\n')) res += QStringLiteral("\\n");
-    else if (c == QLatin1Char('\r')) res += QStringLiteral("\\r");
-    else if (c == QLatin1Char('\t')) res += QStringLiteral("\\t");
-    else res += c;
+  for (qsizetype i = 0; i < str.size(); ++i) {
+    const char16_t c = str.at(i).unicode();
+    if (c == u'\0') continue;
+    if (c == u'\\') res += QStringLiteral("\\\\");
+    else if (c == u'"') res += QStringLiteral("\\\"");
+    else if (c == u'\n') res += QStringLiteral("\\n");
+    else if (c == u'\r') res += QStringLiteral("\\r");
+    else if (c == u'\t') res += QStringLiteral("\\t");
+    else res += QChar(c);
   }
   return QStringLiteral("\"") + res + QStringLiteral("\"");
 }

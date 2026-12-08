@@ -170,7 +170,7 @@ public:
      * @brief Appends a digit ('0'..'9', 'A'..'F') to #calcExprEdit using the active inputRadix() prefix (0x, 0o, 0b, or decimal).
      * @param digitChar Uppercase hex/decimal digit character.
      */
-    void pressDigitKey(QChar digitChar);
+    void pressDigitKey(char16_t digitChar);
 
     /** @brief Appends a decimal point ('.') to #calcExprEdit when in DEC radix mode. */
     void pressDotKey();

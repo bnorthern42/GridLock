@@ -18,7 +18,6 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QList>
-#include <QMap>
 #include <QObject>
 #include <QPoint>
 #include <QProcess>
@@ -175,13 +174,13 @@ class GdbRankCoordinator : public IBackendCoordinator {
   int catchpointGdbIdForRank(int catchpointId, int rankId) const;
 
   void createCheckpoint(int rank, const QString& note = QString()) override {
-    const int r = qMax(0, rank);
+    const int r = (std::max)(0, rank);
     if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
     m_pendingCheckpointNote[r] = note.trimmed(); m_pendingCheckpointCreate[r] = true; m_checkpointCreateBuffer[r].clear();
     queueOrWriteCmd(r, QStringLiteral("212-interpreter-exec console \"checkpoint\"\n"));
   }
   void restoreCheckpoint(int rank, int checkpointId) override {
-    const int r = qMax(0, rank);
+    const int r = (std::max)(0, rank);
     if (checkpointId < 0 || r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
     queueOrWriteCmd(r, QStringLiteral("-interpreter-exec console \"restart %1\"\n").arg(checkpointId));
     if (m_processes[r]->state.isStopped()) {
@@ -194,7 +193,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
     queueOrWriteCmd(r, QStringLiteral("-data-list-register-values x\n"));
   }
   void deleteCheckpoint(int rank, int checkpointId) override {
-    const int r = qMax(0, rank);
+    const int r = (std::max)(0, rank);
     if (checkpointId <= 0 || r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
     auto& list = m_rankCheckpoints[r];
     for (int i = list.size() - 1; i >= 0; --i) if (list[i].id == checkpointId) list.removeAt(i);
@@ -202,12 +201,12 @@ class GdbRankCoordinator : public IBackendCoordinator {
     emit checkpointsReady(r, list);
   }
   void requestCheckpoints(int rank) override {
-    const int r = qMax(0, rank);
+    const int r = (std::max)(0, rank);
     if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) { emit checkpointsReady(r, m_rankCheckpoints.value(r)); return; }
     m_pendingInfoCheckpoints[r] = true; m_infoCheckpointsBuffer[r].clear();
     queueOrWriteCmd(r, QStringLiteral("213-interpreter-exec console \"info checkpoints\"\n"));
   }
-  QVector<ProcessCheckpoint> checkpointsForRank(int rank) const { return m_rankCheckpoints.value(qMax(0, rank)); }
+  QVector<ProcessCheckpoint> checkpointsForRank(int rank) const { return m_rankCheckpoints.value((std::max)(0, rank)); }
 
   RankState getRankState(int rankId) const {
     if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId]) return m_processes[rankId]->state;
@@ -318,7 +317,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
     bool autoContinueAfterPending = false, pendingAttach = false, isAttached = false, isRemoteAttach = false, crashed = false;
     bool probingSiblingFinalize = false, resumedInFinalize = false;
     int pendingInterruptSignals = 0, remoteAttachRetries = 0;
-    QString remoteTargetSelectCmd, pendingLogpointMessage; QMap<QString, QString> pendingLogpointArgs;
+    QString remoteTargetSelectCmd, pendingLogpointMessage; QHash<QString, QString> pendingLogpointArgs;
   };
   struct PendingWatchpoint {
     QString expression; WatchpointAccessMode mode = WatchpointAccessMode::Write; int rankFilter = -1;
@@ -550,7 +549,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   int m_nextCatchpointHandleId = 1, m_nextCatchpointMiToken = 600000;
   std::vector<QString> m_watchVariables;
   bool m_breakpointsCleared = false, m_shuttingDown = false, m_inDestructor = false;
-  QMap<QString, SignalDisposition> m_signalDispositions;
+  QHash<QString, SignalDisposition> m_signalDispositions;
   QVector<TrackedCatchpoint> m_trackedCatchpoints;
   QHash<int, QList<PendingCatchpointInstall>> m_pendingCatchpointInstalls;
   QHash<int, QSet<int>> m_rankTemporaryBkptIds;

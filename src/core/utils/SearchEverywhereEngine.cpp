@@ -19,28 +19,27 @@ namespace gridlock::core::utils {
 
 namespace {
 
-bool isIdentDelimiter(QChar c) {
-    return c == QLatin1Char('/') || c == QLatin1Char('\\') || c == QLatin1Char('_') ||
-           c == QLatin1Char('-') || c == QLatin1Char(' ') || c == QLatin1Char(':');
+bool isIdentDelimiter(char16_t c) {
+    return c == u'/' || c == u'\\' || c == u'_' || c == u'-' || c == u' ' || c == u':';
 }
 
 bool isWordBoundaryAt(const QString& text, int j) {
     if (j <= 0) return true;
-    const QChar prev = text.at(j - 1);
-    const QChar curr = text.at(j);
-    if (isIdentDelimiter(prev) || prev == QLatin1Char('.')) return true;
-    if (prev.isLower() && curr.isUpper()) return true;
-    if (prev.isLetter() && curr.isDigit()) return true;
-    return !prev.isLetterOrNumber() && curr.isLetterOrNumber();
+    const char16_t prev = text.at(j - 1).unicode();
+    const char16_t curr = text.at(j).unicode();
+    if (isIdentDelimiter(prev) || prev == u'.') return true;
+    if (QChar::isLower(prev) && QChar::isUpper(curr)) return true;
+    if (QChar::isLetter(prev) && QChar::isDigit(curr)) return true;
+    return !QChar::isLetterOrNumber(prev) && QChar::isLetterOrNumber(curr);
 }
 
 bool isIdentHumpAt(const QString& text, int j) {
     if (j <= 0) return true;
-    const QChar prev = text.at(j - 1);
-    const QChar curr = text.at(j);
-    if (!curr.isLetterOrNumber()) return false;
+    const char16_t prev = text.at(j - 1).unicode();
+    const char16_t curr = text.at(j).unicode();
+    if (!QChar::isLetterOrNumber(curr)) return false;
     if (isIdentDelimiter(prev)) return true;
-    return prev.isLower() && curr.isUpper();
+    return QChar::isLower(prev) && QChar::isUpper(curr);
 }
 
 }  // namespace
@@ -67,14 +66,14 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     if (n == 0 || m > n) return -1;
 
     const Qt::CaseSensitivity cs = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
-    auto charsMatch = [caseSensitive](QChar q, QChar c) -> bool {
-        return caseSensitive ? (q == c) : (q.toLower() == c.toLower());
+    auto charsMatch = [caseSensitive](char16_t q, char16_t c) -> bool {
+        return caseSensitive ? (q == c) : (QChar::toLower(q) == QChar::toLower(c));
     };
 
     // Fast linear subsequence pre-check.
     int checkIdx = 0;
     for (int j = 0; j < n && checkIdx < m; ++j) {
-        if (charsMatch(query.at(checkIdx), candidate.at(j))) ++checkIdx;
+        if (charsMatch(query.at(checkIdx).unicode(), candidate.at(j).unicode())) ++checkIdx;
     }
     if (checkIdx < m) return -1;
 
@@ -99,10 +98,10 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     }
 
     auto charBonus = [&](int i, int j) -> int {
-        const QChar qc = query.at(i);
-        const QChar cc = candidate.at(j);
+        const char16_t qc = query.at(i).unicode();
+        const char16_t cc = candidate.at(j).unicode();
         int bonus = 16 + (qc == cc ? 6 : 0);
-        if (qc.isUpper() && cc.isUpper()) bonus += 18;
+        if (QChar::isUpper(qc) && QChar::isUpper(cc)) bonus += 18;
         if (j >= basenameStart) bonus += 14;
         if (j == basenameStart) return bonus + 85;
         if (j == 0) return bonus + 75;
@@ -115,18 +114,18 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     QVector<QVector<int>> dp(m, QVector<int>(n, kNegInf));
     QVector<QVector<int>> parent(m, QVector<int>(n, -1));
 
-    const QChar firstChar = query.at(0);
+    const char16_t firstChar = query.at(0).unicode();
     for (int j = 0; j < n; ++j) {
-        if (charsMatch(firstChar, candidate.at(j))) {
+        if (charsMatch(firstChar, candidate.at(j).unicode())) {
             const int distPenalty = (j >= basenameStart) ? (std::min)(j - basenameStart, 12) : (std::min)(j, 20);
             dp[0][j] = charBonus(0, j) - distPenalty;
         }
     }
 
     for (int i = 1; i < m; ++i) {
-        const QChar patChar = query.at(i);
+        const char16_t patChar = query.at(i).unicode();
         for (int j = i; j < n; ++j) {
-            if (!charsMatch(patChar, candidate.at(j))) continue;
+            if (!charsMatch(patChar, candidate.at(j).unicode())) continue;
             const int cBonus = charBonus(i, j);
             int bestPrevScore = kNegInf;
             int bestPrevIdx = -1;

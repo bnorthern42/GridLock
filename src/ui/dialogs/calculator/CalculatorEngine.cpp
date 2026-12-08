@@ -211,10 +211,10 @@ private:
         const int start = m_pos;
         const bool isHex = m_input.mid(m_pos, 2).compare(QStringLiteral("0x"), Qt::CaseInsensitive) == 0;
         while (m_pos < m_input.size()) {
-            const QChar c = m_input.at(m_pos);
-            if (c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('\'') || (!isHex && c == QLatin1Char('.'))) {
+            const char16_t c = m_input.at(m_pos).unicode();
+            if (QChar::isLetterOrNumber(c) || c == u'_' || c == u'\'' || (!isHex && c == u'.')) {
                 ++m_pos;
-                if (!isHex && (c == QLatin1Char('e') || c == QLatin1Char('E')) && m_pos < m_input.size() &&
+                if (!isHex && (c == u'e' || c == u'E') && m_pos < m_input.size() &&
                     (m_input.at(m_pos) == QLatin1Char('+') || m_input.at(m_pos) == QLatin1Char('-'))) {
                     ++m_pos;
                 }
@@ -424,11 +424,11 @@ bool parseBaseInput(const QString& raw, int radix, int widthBits, bool isSigned,
     return true;
 }
 
-bool appendDigitToExpression(const QString& currentExpr, QChar digitChar, int inputRadix, QString* outExpr) {
-    const QChar upper = digitChar.toUpper();
+bool appendDigitToExpression(const QString& currentExpr, char16_t digitChar, int inputRadix, QString* outExpr) {
+    const char16_t upper = static_cast<char16_t>(QChar::toUpper(digitChar));
     int digitVal = -1;
-    if (upper >= QLatin1Char('0') && upper <= QLatin1Char('9')) digitVal = upper.unicode() - QLatin1Char('0').unicode();
-    else if (upper >= QLatin1Char('A') && upper <= QLatin1Char('F')) digitVal = 10 + (upper.unicode() - QLatin1Char('A').unicode());
+    if (upper >= u'0' && upper <= u'9') digitVal = static_cast<int>(upper - u'0');
+    else if (upper >= u'A' && upper <= u'F') digitVal = 10 + static_cast<int>(upper - u'A');
     if (digitVal < 0 || digitVal >= inputRadix) return false;
 
     const bool continuingToken = !currentExpr.isEmpty() && (currentExpr.back().isLetterOrNumber() ||

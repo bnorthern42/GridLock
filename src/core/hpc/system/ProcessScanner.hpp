@@ -12,10 +12,10 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include <QList>
-#include <QPair>
 #include <QString>
 
 #include "RemoteTargetConfig.hpp"
+#include <utility>
 
 namespace gridlock {
 
@@ -78,7 +78,7 @@ class ProcessScanner {
       const QString& localSymbolBinary = QString(),
       const QString& gdbBinary = QStringLiteral("gdb"),
       bool extendedRemote = false,
-      const QList<QPair<QString, QString>>& pathSubstitutions = {}) {
+      const QList<std::pair<QString, QString>>& pathSubstitutions = {}) {
     return RemoteTargetConfig::expandRemoteEndpoints(
         specText, localSymbolBinary, gdbBinary, extendedRemote, pathSubstitutions);
   }

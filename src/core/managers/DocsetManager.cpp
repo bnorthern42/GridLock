@@ -12,7 +12,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
-#include <QMap>
+#include <QHash>
 #include <QProcess>
 #include <QSet>
 
@@ -409,7 +409,7 @@ QString DocsetManager::lookupX86InstructionHtml(const QString& mnemonic) const {
         const char* details;
     };
 
-    static const QMap<QString, X86Info> kDocs = {
+    static const QHash<QString, X86Info> kDocs = {
         {QStringLiteral("mov"), {"MOV — Move Data", "Copies data from source operand to destination operand.", "MOV reg, reg/mem\nMOV reg/mem, reg\nMOV reg/mem, imm", "DEST <- SRC;", "None affected.", "In 64-bit mode, 32-bit register writes zero-extend to 64 bits."}},
         {QStringLiteral("movsd"), {"MOVSD — Move Scalar Double-Precision FP", "Moves 64-bit double-precision FP value between XMM registers or memory.", "MOVSD xmm1, xmm2/m64\nMOVSD m64, xmm1", "DEST[63:0] <- SRC[63:0];", "None affected.", "Scalar SSE2/AVX register transfers."}},
         {QStringLiteral("lea"), {"LEA — Load Effective Address", "Computes effective memory address and places it in destination register.", "LEA reg, [base + index*scale + disp]", "DEST <- EffectiveAddress(SRC);", "None affected.", "Performs fast address arithmetic without modifying EFLAGS."}},

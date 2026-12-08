@@ -19,7 +19,7 @@
 
 #include <QDockWidget>
 #include <QMainWindow>
-#include <QMap>
+#include <QHash>
 #include <QMenu>
 #include <QPoint>
 #include <QPointer>
@@ -30,8 +30,10 @@
 #include <QVector>
 #include <QWidget>
 #include <functional>
+#include <map>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 
 namespace gridlock::core {
 struct CompilerDiagnostic;
@@ -412,7 +414,7 @@ public:
     /** @brief Performs unified multi-domain case-insensitive search across the workspace. */
     QVector<WorkspaceSearchResult> searchWorkspace(const QString& query) const;
     /** @brief Detects wait-for cycle among MPI ranks and highlights deadlocked nodes. */
-    QVector<int> detectAndHighlightDeadlock(const QMap<int, int>& waitForGraph);
+    QVector<int> detectAndHighlightDeadlock(const QHash<int, int>& waitForGraph);
     /** @brief Resolves symbol documentation, switches to Reference Manual, and renders HTML. */
     bool lookupSymbolDocumentation(const QString& rawSymbol);
     /** @brief Switches to @p tabIndex in BottomConsoleTabs and captures a PNG audit snapshot. */
@@ -630,11 +632,11 @@ private:
     QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;
     QLineEdit* m_programLaunchCommandEdit = nullptr; QPlainTextEdit* m_programOutputView = nullptr;
     QComboBox* m_programOutputRankFilter = nullptr;
-    QVector<QPair<int, QString>> m_programOutputLines;
+    QVector<std::pair<int, QString>> m_programOutputLines;
     QTimer* m_programOutputFlushTimer = nullptr; QTimer* m_telemetryTimer = nullptr;
     QStringList m_pendingProgramOutputBatch;
     QString m_activeSessionFilePath;
-    QMap<QString, QToolButton*> m_bottomRailButtons;
+    QHash<QString, QToolButton*> m_bottomRailButtons;
     QString m_activeBottomToolGroup = QStringLiteral("Debug");
     bool m_syncingBottomToolGroup = false;
     bool m_syncingDockHeaders = false;
@@ -705,9 +707,9 @@ private:
     SpackManager* m_spackManager = nullptr;
     int m_focusedRank = 0;
     std::unordered_map<int, RankState> m_latestStates;
-    QMap<int, QVector<StackFrameEntry>> m_cachedStackFrames;
-    QMap<int, QVector<ThreadEntry>> m_cachedThreads;
-    QMap<int, int> m_selectedFrameLevel;
+    QHash<int, QVector<StackFrameEntry>> m_cachedStackFrames;
+    QHash<int, QVector<ThreadEntry>> m_cachedThreads;
+    QHash<int, int> m_selectedFrameLevel;
     QString m_currentFile;
     QString m_activeWorkspaceDir;
     bool m_switchingWorkspace = false;
@@ -715,20 +717,20 @@ private:
     bool m_restoringSessionState = false;
     bool m_sessionDirty = false;
     QTimer* m_sessionAutoSaveTimer = nullptr;
-    QMap<QString, QMap<int, BreakpointRankMeta>> m_breakpointRankMeta;
-    QMap<QString, QSet<int>> m_persistentBreakpoints;
+    QHash<QString, QHash<int, BreakpointRankMeta>> m_breakpointRankMeta;
+    QHash<QString, QSet<int>> m_persistentBreakpoints;
     std::unique_ptr<gridlock::core::ElfBinaryInspector> m_elfInspector;
-    QMap<int, uint64_t> m_dynamicLineToAddress;
-    QMap<uint64_t, int> m_dynamicAddressToLine;
-    QMap<int, uint64_t> m_dwarfLineToAddress;
-    QMap<uint64_t, int> m_dwarfAddressToLine;
-    QMap<int, int> m_rankLoopCounter;
+    std::map<int, uint64_t> m_dynamicLineToAddress;
+    std::map<uint64_t, int> m_dynamicAddressToLine;
+    std::map<int, uint64_t> m_dwarfLineToAddress;
+    std::map<uint64_t, int> m_dwarfAddressToLine;
+    QHash<int, int> m_rankLoopCounter;
     QString m_loadedBinaryPath;
     bool m_useRealBinaryTarget = false;
     bool m_previewFixtureOnly = false;
     bool m_autoFocusCheckPending = false;
     bool m_singleRankStepInFlight = false;
-    QMap<QDockWidget*, DockHomeSlot> m_dockHomeSlots;
+    QHash<QDockWidget*, DockHomeSlot> m_dockHomeSlots;
     QPointer<QDockWidget> m_draggingDock = nullptr;
     QPoint m_dragOffset;
     ArrayPlotDialog* m_arrayPlotDialog = nullptr;
@@ -753,7 +755,7 @@ private:
     bool m_pluginSessionActive = false;
     RemoteTargetDialogState m_remoteDialogState;
     bool m_inSeek = false;
-    QMap<uint64_t, QByteArray> m_savedInstBytes;
+    QHash<uint64_t, QByteArray> m_savedInstBytes;
     QSet<int> m_patchedRanks;
 };
 

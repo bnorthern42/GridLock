@@ -100,7 +100,7 @@ int ParallelStackTrie::activeRankCount() const {
 }
 
 std::shared_ptr<ParallelStackNode> ParallelStackTrie::buildMergedTree(int* outTotalRanks) const {
-    QMap<int, QVector<StackFrameEntry>> snapshot;
+    QHash<int, QVector<StackFrameEntry>> snapshot;
     StackGroupingMode mode = StackGroupingMode::FunctionAndLocation;
     {
         QMutexLocker locker(&m_mutex);

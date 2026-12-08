@@ -11,7 +11,6 @@
 
 #include <QElapsedTimer>
 #include <QHash>
-#include <QMap>
 #include <QString>
 #include <QStringView>
 #include <optional>
@@ -186,7 +185,7 @@ struct RankState {
     QHash<int, QString> breakpoints;
 
     /// Hardware register map (register index to hexadecimal string value).
-    QMap<int, QString> registers;
+    QHash<int, QString> registers;
 
     /// Monotonic wall-clock timer tracking execution duration for this rank.
     QElapsedTimer executionTimer;

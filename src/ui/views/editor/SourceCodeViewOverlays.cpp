@@ -258,7 +258,7 @@ void SourceCodeView::setBuildDiagnostics(const QVector<core::utils::LspDiagnosti
     setDiagnostics(m_lspDiagnostics);
 }
 
-void SourceCodeView::setInlineVariableValues(const QMap<QString, QString>& varValues) { m_inlineVarValues = varValues; if (viewport()) viewport()->update(); }
+void SourceCodeView::setInlineVariableValues(const QHash<QString, QString>& varValues) { m_inlineVarValues = varValues; if (viewport()) viewport()->update(); }
 void SourceCodeView::mergeInlineVariableValue(const QString& key, const QString& val) { if (!key.isEmpty() && !val.isEmpty()) { m_inlineVarValues.insert(key, val); if (viewport()) viewport()->update(); } }
 void SourceCodeView::clearInlineVariableValues() { if (!m_inlineVarValues.isEmpty()) { m_inlineVarValues.clear(); if (viewport()) viewport()->update(); } }
 

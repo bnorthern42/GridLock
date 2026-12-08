@@ -222,7 +222,7 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
         padGrid->addWidget(btn, r, c, 1, cs); return btn;
     };
     auto makeDigitBtn = [&](int digitVal, const QString& label, int r, int c) {
-        const QChar ch = label.at(0);
+        const char16_t ch = label.at(0).unicode();
         m_digitButtons[static_cast<size_t>(digitVal)] = makePadBtn(
             label, QStringLiteral("calcKey_%1").arg(label),
             digitVal >= 10 ? QStringLiteral("hex") : QStringLiteral("digit"),
@@ -402,7 +402,7 @@ QString ProgrammerCalculatorDialog::formatValueForRadix(uint64_t val, int radix)
     return calc_engine::formatValueForRadix(val, m_wordWidth, radix, m_signedMode, m_floatValue, m_hasFloatValue);
 }
 
-void ProgrammerCalculatorDialog::pressDigitKey(QChar digitChar) {
+void ProgrammerCalculatorDialog::pressDigitKey(char16_t digitChar) {
     if (!m_exprEdit) return;
     if (m_justEvaluated) { m_exprEdit->clear(); m_justEvaluated = false; }
     QString next;

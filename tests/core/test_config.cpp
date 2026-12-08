@@ -35,7 +35,7 @@ void TestConfig::testSerialization() {
     manager.loadConfig(); // Loads defaults into the new dir
 
     // Prepare test breakpoint mappings across multiple source files.
-    QMap<QString, QSet<int>> breakpoints;
+    QHash<QString, QSet<int>> breakpoints;
     breakpoints["/app/src/main.cpp"] = {10, 15, 20};
     breakpoints["/app/src/utils.cpp"] = {5, 10};
     breakpoints["/app/src/solver.cpp"] = {100};
@@ -699,7 +699,7 @@ void TestConfig::testSaveBreakpointsPreservesSymbolicConfigs() {
     cfg.saveBreakpointConfigs({lineBp, symBp}, target);
 
     // Updating source-line breakpoints (even removing all file:line entries) must NOT prune symbolic rows.
-    QMap<QString, QSet<int>> emptyLineBps;
+    QHash<QString, QSet<int>> emptyLineBps;
     cfg.saveBreakpoints(emptyLineBps, target);
     const auto remaining = cfg.breakpointConfigs(target);
     QCOMPARE(remaining.size(), 1);

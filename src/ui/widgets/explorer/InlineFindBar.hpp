@@ -14,7 +14,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
-#include <QPair>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTextEdit>
@@ -135,7 +134,7 @@ public:
     int activeMatchIndex() const noexcept { return m_activeMatchIndex; }
 
     /** @brief Returns the sorted UTF-16 `{start, end}` match ranges (legacy `QPlainTextEdit` host). */
-    const QVector<QPair<int, int>>& matchRanges() const noexcept { return m_matches; }
+    const QVector<std::pair<int, int>>& matchRanges() const noexcept { return m_matches; }
 
     /** @brief Returns the sorted native UTF-8 `{start_byte, end_byte}` match ranges (`SourceCodeView` host). */
     const std::vector<std::pair<size_t, size_t>>& matchByteRanges() const noexcept { return m_byteMatches; }
@@ -212,7 +211,7 @@ private:
     QPushButton* m_replaceOneBtn = nullptr;
     QPushButton* m_replaceAllBtn = nullptr;
     QPushButton* m_selectAllBtn = nullptr;
-    QVector<QPair<int, int>> m_matches;
+    QVector<std::pair<int, int>> m_matches;
     std::vector<std::pair<size_t, size_t>> m_byteMatches;
     int m_activeMatchIndex = -1;
     bool m_externalSelectionSync = false;

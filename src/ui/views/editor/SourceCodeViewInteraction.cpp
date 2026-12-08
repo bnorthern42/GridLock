@@ -45,15 +45,15 @@ QString maskCommentsAndStringsPreservingOffsets(const QString& line) {
     QString out = line;
     bool inStr = false, inChr = false;
     for (int i = 0; i < out.size(); ++i) {
-        const QChar c = out[i];
-        if (!inStr && !inChr && c == QLatin1Char('/') && i + 1 < out.size() && out[i + 1] == QLatin1Char('/')) {
+        const char16_t c = out[i].unicode();
+        if (!inStr && !inChr && c == u'/' && i + 1 < out.size() && out[i + 1] == QLatin1Char('/')) {
             for (int j = i; j < out.size(); ++j) out[j] = QLatin1Char(' ');
             break;
         }
-        if (!inChr && c == QLatin1Char('"')) { inStr = !inStr; out[i] = QLatin1Char(' '); continue; }
-        if (!inStr && c == QLatin1Char('\'')) { inChr = !inChr; out[i] = QLatin1Char(' '); continue; }
+        if (!inChr && c == u'"') { inStr = !inStr; out[i] = QLatin1Char(' '); continue; }
+        if (!inStr && c == u'\'') { inChr = !inChr; out[i] = QLatin1Char(' '); continue; }
         if (inStr || inChr) {
-            if (c == QLatin1Char('\\') && i + 1 < out.size()) { out[i] = QLatin1Char(' '); out[++i] = QLatin1Char(' '); }
+            if (c == u'\\' && i + 1 < out.size()) { out[i] = QLatin1Char(' '); out[++i] = QLatin1Char(' '); }
             else out[i] = QLatin1Char(' ');
         }
     }
@@ -149,16 +149,16 @@ QString SourceCodeView::wordUnderViewPos(const QPoint& viewPos, int* outLineOneB
     if (outColUtf16) *outColUtf16 = col16;
     if (line.isEmpty()) return {};
 
-    auto isWordChar = [](QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); };
+    auto isWordChar = [](char16_t c) { return QChar::isLetterOrNumber(c) || c == u'_'; };
     int idx = col16;
-    if (idx == line.size() || !isWordChar(line[idx])) {
-        if (idx > 0 && isWordChar(line[idx - 1])) --idx;
+    if (idx == line.size() || !isWordChar(line[idx].unicode())) {
+        if (idx > 0 && isWordChar(line[idx - 1].unicode())) --idx;
         else return {};
     }
     int start = idx;
-    while (start > 0 && isWordChar(line[start - 1])) --start;
+    while (start > 0 && isWordChar(line[start - 1].unicode())) --start;
     int end = idx + 1;
-    while (end < line.size() && isWordChar(line[end])) ++end;
+    while (end < line.size() && isWordChar(line[end].unicode())) ++end;
     return line.mid(start, end - start);
 }
 
@@ -665,7 +665,7 @@ void SourceCodeView::ensureCompletionPopup() {
         const QString line = QString::fromUtf8(lineSlice.data(), static_cast<qsizetype>(lineSlice.size()));
         const int sepPos = (std::max)(line.lastIndexOf(QLatin1Char('.')), (std::max)(line.lastIndexOf(QStringLiteral("->")) + 1, line.lastIndexOf(QStringLiteral("::")) + 1));
         size_t replaceStart = activeByte;
-        if (sepPos >= 0 && line.length() > sepPos + 1) {
+        if (sepPos >= 0 && line.size() > sepPos + 1) {
             replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(sepPos + 1).toUtf8().size());
         }
         const std::string insUtf8 = insertText.toStdString();
@@ -687,7 +687,7 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
         m_completionPopup->hide();
     }
     if (!m_currentFilePath.isEmpty()) {
-        const int zeroCol = (getCurrentLineNumber() == lineOneBased) ? cursorColumnZeroBased() : linePrefix.length();
+        const int zeroCol = (getCurrentLineNumber() == lineOneBased) ? cursorColumnZeroBased() : linePrefix.size();
         m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
             m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
     }

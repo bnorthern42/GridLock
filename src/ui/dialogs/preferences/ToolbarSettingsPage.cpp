@@ -19,13 +19,15 @@
 #include <QPushButton>
 #include <QSet>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <utility>
 
 namespace gridlock::ui {
 
 namespace {
 
-const QList<QPair<QString, QString>>& namedToolbarControls() {
-    static const QList<QPair<QString, QString>> kNamedControls = {
+const QList<std::pair<QString, QString>>& namedToolbarControls() {
+    static const QList<std::pair<QString, QString>> kNamedControls = {
         {QStringLiteral("target_selector"), QStringLiteral("Target Selector")},
         {QStringLiteral("config_menu"), QStringLiteral("Launch Config Menu")},
         {QStringLiteral("rank_spin"), QStringLiteral("MPI Rank Count (np:)")},
@@ -199,7 +201,7 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
         const int r = m_toolbarLayoutList->currentRow();
         if (canRemoveRow(r)) {
             delete m_toolbarLayoutList->takeItem(r);
-            m_toolbarLayoutList->setCurrentRow(qMin(r, m_toolbarLayoutList->count() - 1));
+            m_toolbarLayoutList->setCurrentRow((std::min)(r, m_toolbarLayoutList->count() - 1));
             refreshHiddenCombo();
             updateButtonStates();
         }

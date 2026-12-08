@@ -223,7 +223,7 @@ QString DeadlockAnalyzer::canonicalCycleSignature(const QVector<int>& ranks, con
   return kindTag + QLatin1Char(':') + parts.join(QLatin1Char(','));
 }
 
-QVector<QVector<int>> DeadlockAnalyzer::analyzeWaitGraph(const QMap<int, int>& waitForEdges) {
+QVector<QVector<int>> DeadlockAnalyzer::analyzeWaitGraph(const QHash<int, int>& waitForEdges) {
   QVector<QVector<int>> uniqueCycles;
   QSet<QString> seenPassSignatures;
   // Standard O(V + E) 3-color cycle extraction (0 = unvisited, 1 = on path, 2 = done).
@@ -231,8 +231,9 @@ QVector<QVector<int>> DeadlockAnalyzer::analyzeWaitGraph(const QMap<int, int>& w
   QVector<int> path;
   QHash<int, int> posInPath;
 
-  for (auto it = waitForEdges.constBegin(); it != waitForEdges.constEnd(); ++it) {
-    const int start = it.key();
+  QList<int> sortedStarts = waitForEdges.keys();
+  std::sort(sortedStarts.begin(), sortedStarts.end());
+  for (const int start : sortedStarts) {
     if (color.value(start, 0) != 0) continue;
     path.clear();
     posInPath.clear();

@@ -21,6 +21,7 @@
 #include <QVBoxLayout>
 
 #include <memory>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -187,7 +188,7 @@ void RegisterView::updateFromMiPayloads(const QString& namesMiPayload,
   applyRegisterMap(values, miChanged);
 }
 
-void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& orderedRegs) {
+void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>& orderedRegs) {
   if (!m_tree) return;
 
   QVector<QString> discoveredNames;

@@ -20,6 +20,7 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -724,10 +725,10 @@ void ExecutionControlDock::buildSecondaryPages() {
     auto* defScope = new QComboBox(v->parentWidget());
     defScope->addItems({tr("Suspend all ranks"), tr("Suspend triggering rank only")});
     QSettings ini(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    defScope->setCurrentIndex(qBound(0, ini.value(QStringLiteral("execution_control/default_suspend_scope"), 0).toInt(), 1));
+    defScope->setCurrentIndex(std::clamp(ini.value(QStringLiteral("execution_control/default_suspend_scope"), 0).toInt(), 0, 1));
     connect(defScope, &QComboBox::currentIndexChanged, this, [](int idx) {
       QSettings s(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-      s.setValue(QStringLiteral("execution_control/default_suspend_scope"), qBound(0, idx, 1));
+      s.setValue(QStringLiteral("execution_control/default_suspend_scope"), std::clamp(idx, 0, 1));
     });
     v->addWidget(new QLabel(tr("Default breakpoint suspend scope:"), v->parentWidget()));
     v->addWidget(defScope);

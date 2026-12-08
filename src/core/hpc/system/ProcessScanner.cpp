@@ -15,7 +15,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
-#include <QMap>
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -36,8 +35,8 @@ QString resolveUserName(uid_t uid, QHash<uid_t, QString>& cache) {
 }
 
 /** @brief Parses NUL- or newline-delimited `/proc/[pid]/environ` key=value pairs. */
-QMap<QString, QString> parseProcEnviron(const QByteArray& rawBytes) {
-  QMap<QString, QString> env;
+QHash<QString, QString> parseProcEnviron(const QByteArray& rawBytes) {
+  QHash<QString, QString> env;
   if (rawBytes.isEmpty()) return env;
   // Support both standard NUL-delimited procfs environ files and newline-delimited test fixtures.
   const QList<QByteArray> tokens = rawBytes.contains('\0')
@@ -54,7 +53,7 @@ QMap<QString, QString> parseProcEnviron(const QByteArray& rawBytes) {
 }
 
 /** @brief Returns the first non-empty integer environment variable value `>= 0`, or `-1`. */
-int firstNonNegativeEnvInt(const QMap<QString, QString>& env,
+int firstNonNegativeEnvInt(const QHash<QString, QString>& env,
                            const QStringList& keys) {
   for (const QString& k : keys) {
     auto it = env.find(k);
@@ -161,7 +160,7 @@ QList<ProcessEntry> ProcessScanner::scanRunningProcesses(const QString& procRoot
     // 5. Inspect `/proc/[pid]/environ` for OpenMPI, MPICH/PMI, PMIx, and SLURM rank variables.
     QFile envFile(QDir(pidDir).filePath(QStringLiteral("environ")));
     if (envFile.open(QIODevice::ReadOnly)) {
-      const QMap<QString, QString> env = parseProcEnviron(envFile.readAll());
+      const QHash<QString, QString> env = parseProcEnviron(envFile.readAll());
       entry.mpiRank = firstNonNegativeEnvInt(
           env, {QStringLiteral("OMPI_COMM_WORLD_RANK"),
                 QStringLiteral("PMI_RANK"),

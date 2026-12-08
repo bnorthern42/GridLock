@@ -13,7 +13,7 @@
 
 #include <algorithm>
 
-#include <QMap>
+#include <QHash>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -69,12 +69,12 @@ inline QStringList parseDeclaredNames(const QString& declStmt, QString* outType 
   int parenDepth = 0;
   int startIdx = 0;
   for (int i = 0; i <= declarators.size(); ++i) {
-    const QChar ch = (i < declarators.size()) ? declarators.at(i) : QLatin1Char(',');
-    if (ch == QLatin1Char('(') || ch == QLatin1Char('{') || ch == QLatin1Char('<')) {
+    const char16_t ch = (i < declarators.size()) ? declarators.at(i).unicode() : u',';
+    if (ch == u'(' || ch == u'{' || ch == u'<') {
       ++parenDepth;
-    } else if (ch == QLatin1Char(')') || ch == QLatin1Char('}') || ch == QLatin1Char('>')) {
+    } else if (ch == u')' || ch == u'}' || ch == u'>') {
       parenDepth = (std::max)(0, parenDepth - 1);
-    } else if (ch == QLatin1Char(',') && parenDepth == 0) {
+    } else if (ch == u',' && parenDepth == 0) {
       QString part = declarators.mid(startIdx, i - startIdx).trimmed();
       startIdx = i + 1;
       const int eqIdx = part.indexOf(QLatin1Char('='));
@@ -103,10 +103,10 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
     const QString& partialExpression) {
   using LspCompletionItem = ClangdLspClient::LspCompletionItem;
 
-  QMap<QString, QStringList> structMembers;
-  QMap<QString, QString> memberNestedTypes;
-  QMap<QString, QString> varTypes;
-  QMap<QString, QVector<LspCompletionItem>> structDetailedMembers;
+  QHash<QString, QStringList> structMembers;
+  QHash<QString, QString> memberNestedTypes;
+  QHash<QString, QString> varTypes;
+  QHash<QString, QVector<LspCompletionItem>> structDetailedMembers;
 
   const QStringList lines = sourceCode.split(QLatin1Char('\n'));
   QString currentOuterStruct;
@@ -127,7 +127,7 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
           const int lb = stmt.indexOf(f + QStringLiteral("["));
           const int rb = stmt.indexOf(QLatin1Char(']'), lb);
           if (rb > lb) {
-            effectiveType = fieldType + stmt.mid(lb + f.length(), rb - (lb + f.length()) + 1);
+            effectiveType = fieldType + stmt.mid(lb + f.size(), rb - (lb + f.size()) + 1);
           }
         }
         if (effectiveType.isEmpty()) effectiveType = QStringLiteral("int");
@@ -177,14 +177,14 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
   auto scanBraceCloseOffset = [](const QString& text, int& depth) -> int {
     bool inStr = false, inChr = false, esc = false;
     for (int i = 0; i < text.size(); ++i) {
-      const QChar c = text.at(i);
+      const char16_t c = text.at(i).unicode();
       if (esc) { esc = false; continue; }
-      if (inStr) { if (c == QLatin1Char('\\')) esc = true; else if (c == QLatin1Char('"')) inStr = false; continue; }
-      if (inChr) { if (c == QLatin1Char('\\')) esc = true; else if (c == QLatin1Char('\'')) inChr = false; continue; }
-      if (c == QLatin1Char('"')) inStr = true;
-      else if (c == QLatin1Char('\'')) inChr = true;
-      else if (c == QLatin1Char('{')) ++depth;
-      else if (c == QLatin1Char('}')) {
+      if (inStr) { if (c == u'\\') esc = true; else if (c == u'"') inStr = false; continue; }
+      if (inChr) { if (c == u'\\') esc = true; else if (c == u'\'') inChr = false; continue; }
+      if (c == u'"') inStr = true;
+      else if (c == u'\'') inChr = true;
+      else if (c == u'{') ++depth;
+      else if (c == u'}') {
         if (--depth <= 0) { depth = 0; return i; }
       }
     }

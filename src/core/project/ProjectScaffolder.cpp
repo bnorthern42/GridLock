@@ -287,9 +287,11 @@ QString ProjectScaffolder::sanitizeTargetIdentifier(const QString& rawName) {
   QString out;
   out.reserve(rawName.size() + 4);
   bool lastUnderscore = false;
-  for (QChar ch : rawName.trimmed()) {
-    if (ch.isLetterOrNumber()) {
-      out.append(ch.toLower());
+  const QString trimmedName = rawName.trimmed();
+  for (qsizetype i = 0; i < trimmedName.size(); ++i) {
+    const char16_t ch = trimmedName.at(i).unicode();
+    if (QChar::isLetterOrNumber(ch)) {
+      out.append(QChar(static_cast<char16_t>(QChar::toLower(ch))));
       lastUnderscore = false;
     } else if (!out.isEmpty() && !lastUnderscore) {
       out.append(QLatin1Char('_'));
@@ -346,8 +348,8 @@ bool ProjectScaffolder::validateSpec(const ProjectScaffoldSpec& spec,
     if (errorOut) *errorOut = QStringLiteral("Project name must not contain path separators.");
     return false;
   }
-  for (QChar c : name) {
-    if (c.unicode() < 0x20U) {
+  for (qsizetype i = 0; i < name.size(); ++i) {
+    if (name.at(i).unicode() < 0x20U) {
       if (errorOut) *errorOut = QStringLiteral("Project name contains control characters.");
       return false;
     }

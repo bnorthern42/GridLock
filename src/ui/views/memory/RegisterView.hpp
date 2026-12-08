@@ -14,7 +14,6 @@
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
 #include <QMenu>
 #include <QPushButton>
 #include <QSet>
@@ -26,6 +25,8 @@
 #include <cstdint>
 #include "../../../RankState.hpp"
 #include "../../../core/hpc/analysis/RegisterCatalog.hpp"
+#include <algorithm>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -73,7 +74,7 @@ public:
     bool activateRegister(const QString& name);
 
     /** @brief Sets the 0-based MPI rank associated with in-place register edits. */
-    void setFocusedRank(int rankId) { m_focusedRank = qMax(0, rankId); }
+    void setFocusedRank(int rankId) { m_focusedRank = (std::max)(0, rankId); }
 
     /** @brief Returns the 0-based MPI rank associated with this register view. */
     int focusedRank() const { return m_focusedRank; }
@@ -169,7 +170,7 @@ public slots:
      * @brief Updates register table from a key-value mapping.
      * @param registers Map of register names to hexadecimal value strings.
      */
-    void updateRegisters(const QMap<QString, QString>& registers);
+    void updateRegisters(const QHash<QString, QString>& registers);
 
     /**
      * @brief Clears all register rows and cached mutation state so the panel is empty while idle.
@@ -187,7 +188,7 @@ private:
      * @param orderedRegs List of register name and value pairs.
      * @param extraChangedRegs Optional set of lower-cased register names reported modified by MI.
      */
-    void applyRegisterMap(const QList<QPair<QString, QString>>& orderedRegs,
+    void applyRegisterMap(const QList<std::pair<QString, QString>>& orderedRegs,
                           const QSet<QString>& extraChangedRegs = {});
 
     /**
@@ -210,7 +211,7 @@ private:
      */
     static QString x86RegisterNameForIndex(int idx);
     void buildSimdTreeToolbarAndTabs(QWidget* layoutHost);
-    void rebuildRegisterTree(const QList<QPair<QString, QString>>& orderedRegs);
+    void rebuildRegisterTree(const QList<std::pair<QString, QString>>& orderedRegs);
     void filterRegisterTree(const QString& filterText);
     void refreshAbiArgumentsTable();
     void updateAbiSectionHighlightStyle();
@@ -241,7 +242,7 @@ private:
 
     /// Current register state.
     QHash<QString, QString> m_currentRegisters;
-    QList<QPair<QString, QString>> m_lastOrderedRegs;
+    QList<std::pair<QString, QString>> m_lastOrderedRegs;
     QHash<QString, QByteArray> m_previousVectorBytes;
     QHash<QString, QByteArray> m_currentVectorBytes;
     QHash<QString, uint64_t> m_opmaskValues;

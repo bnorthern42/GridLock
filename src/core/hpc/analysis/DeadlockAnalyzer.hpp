@@ -12,7 +12,6 @@
 #include <optional>
 
 #include <QHash>
-#include <QMap>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -96,7 +95,7 @@ class DeadlockAnalyzer : public QObject {
    * @brief Analyzes a directed wait-for graph (`rank -> waitingOnRank`), returning unique canonical cycles
    *        and emitting `waitCycleDetected` once per unique cycle per pass.
    */
-  QVector<QVector<int>> analyzeWaitGraph(const QMap<int, int>& waitForEdges);
+  QVector<QVector<int>> analyzeWaitGraph(const QHash<int, int>& waitForEdges);
 
   /** @brief Resets all cached per-rank MPI stall states and diagnostic summaries. */
   void reset();
@@ -136,8 +135,8 @@ class DeadlockAnalyzer : public QObject {
   void setLastDiagnosticAlert(const QString& alert);
 
   QPointer<::IBackendCoordinator> m_backend;             ///< Guarded non-owning pointer to polymorphic backend coordinator.
-  QMap<int, DeadlockInfo> m_activeBlockedRanks;          ///< Currently paused ranks stalled inside blocking MPI calls.
-  QMap<int, DeadlockInfo> m_finalizingRanks;             ///< Currently paused/waiting ranks parked inside MPI_Finalize.
+  QHash<int, DeadlockInfo> m_activeBlockedRanks;          ///< Currently paused ranks stalled inside blocking MPI calls.
+  QHash<int, DeadlockInfo> m_finalizingRanks;             ///< Currently paused/waiting ranks parked inside MPI_Finalize.
   QHash<int, StackFrameEntry> m_finalizingAnchorFrames;  ///< Outermost user-space caller frame for finalizing ranks.
   QHash<int, QString> m_lastEmittedRankState;            ///< Per-rank deduplication key preventing quadratic re-broadcasts.
   QHash<int, QString> m_lastEmittedFinalizingState;      ///< Per-rank deduplication key for rankFinalizingDetected emissions.

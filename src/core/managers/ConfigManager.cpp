@@ -22,6 +22,8 @@
 #include <QSettings>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <algorithm>
+#include <utility>
 
 namespace gridlock::core {
 
@@ -103,7 +105,7 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
   s.setValue("debugger/gdb_path", ds.gdbPath);
   s.setValue("debugger/mpi_executable", ds.mpiExecutable);
   s.setValue("debugger/mpi_args", ds.mpiArgs);
-  s.setValue("debugger/default_ranks", qMax(1, ds.defaultRanks));
+  s.setValue("debugger/default_ranks", (std::max)(1, ds.defaultRanks));
   s.setValue("debugger/trap_fpe", ds.trapFpe);
   s.setValue("debugger/load_user_gdbinit", ds.loadUserGdbInit);
   s.setValue("debugger/mpi_launcher_family",
@@ -220,8 +222,8 @@ HpcSettings ConfigManager::hpcSettings() const {
   hs.envVars = s.value("hpc/env_vars", "").toString();
   hs.strictAffinity = s.value("hpc/strict_affinity", false).toBool();
   hs.enableSlurmMenu = s.value("hpc/enable_slurm_menu", false).toBool();
-  hs.baseGdbserverPort = qBound(1024, s.value("hpc/base_gdbserver_port", 2345).toInt(), 65000);
-  hs.attachRetryTimeoutSec = qBound(2, s.value("hpc/attach_retry_timeout_sec", 15).toInt(), 120);
+  hs.baseGdbserverPort = std::clamp(s.value("hpc/base_gdbserver_port", 2345).toInt(), 1024, 65000);
+  hs.attachRetryTimeoutSec = std::clamp(s.value("hpc/attach_retry_timeout_sec", 15).toInt(), 2, 120);
   return hs;
 }
 
@@ -232,8 +234,8 @@ void ConfigManager::saveHpcSettings(const HpcSettings& hs) {
   s.setValue("hpc/env_vars", hs.envVars);
   s.setValue("hpc/strict_affinity", hs.strictAffinity);
   s.setValue("hpc/enable_slurm_menu", hs.enableSlurmMenu);
-  s.setValue("hpc/base_gdbserver_port", qBound(1024, hs.baseGdbserverPort, 65000));
-  s.setValue("hpc/attach_retry_timeout_sec", qBound(2, hs.attachRetryTimeoutSec, 120));
+  s.setValue("hpc/base_gdbserver_port", std::clamp(hs.baseGdbserverPort, 1024, 65000));
+  s.setValue("hpc/attach_retry_timeout_sec", std::clamp(hs.attachRetryTimeoutSec, 2, 120));
   s.sync();
   auto it = m_slurmMenuVisibilityListeners.begin();
   while (it != m_slurmMenuVisibilityListeners.end()) {
@@ -276,16 +278,16 @@ SlurmSettings ConfigManager::slurmSettings() const {
   SlurmSettings sl;
   sl.scriptTemplate = s.value("slurm/script_template", "").toString();
   sl.partition = s.value("slurm/partition", "batch").toString();
-  sl.nodes = qMax(1, s.value("slurm/nodes", 1).toInt());
-  sl.tasksPerNode = qMax(1, s.value("slurm/tasks_per_node", 4).toInt());
+  sl.nodes = (std::max)(1, s.value("slurm/nodes", 1).toInt());
+  sl.tasksPerNode = (std::max)(1, s.value("slurm/tasks_per_node", 4).toInt());
   sl.requestGpus = s.value("slurm/request_gpus", false).toBool();
-  sl.gpusPerNode = qMax(1, s.value("slurm/gpus_per_node", 1).toInt());
+  sl.gpusPerNode = (std::max)(1, s.value("slurm/gpus_per_node", 1).toInt());
   sl.spackRoot = s.value("slurm/spack_root", "/opt/spack").toString();
   sl.jobName = s.value("slurm/job_name", "gridlock_debug").toString();
   sl.account = s.value("slurm/account", "").toString();
   sl.qos = s.value("slurm/qos", "(default)").toString();
   sl.wallTime = s.value("slurm/wall_time", "01:00:00").toString();
-  sl.cpusPerTask = qMax(1, s.value("slurm/cpus_per_task", 1).toInt());
+  sl.cpusPerTask = (std::max)(1, s.value("slurm/cpus_per_task", 1).toInt());
   sl.memory = s.value("slurm/memory", "").toString();
   sl.gpuType = s.value("slurm/gpu_type", "").toString();
   sl.constraint = s.value("slurm/constraint", "").toString();
@@ -307,16 +309,16 @@ void ConfigManager::saveSlurmSettings(const SlurmSettings& sl) {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue("slurm/script_template", sl.scriptTemplate);
   s.setValue("slurm/partition", sl.partition);
-  s.setValue("slurm/nodes", qMax(1, sl.nodes));
-  s.setValue("slurm/tasks_per_node", qMax(1, sl.tasksPerNode));
+  s.setValue("slurm/nodes", (std::max)(1, sl.nodes));
+  s.setValue("slurm/tasks_per_node", (std::max)(1, sl.tasksPerNode));
   s.setValue("slurm/request_gpus", sl.requestGpus);
-  s.setValue("slurm/gpus_per_node", qMax(1, sl.gpusPerNode));
+  s.setValue("slurm/gpus_per_node", (std::max)(1, sl.gpusPerNode));
   s.setValue("slurm/spack_root", sl.spackRoot);
   s.setValue("slurm/job_name", sl.jobName);
   s.setValue("slurm/account", sl.account);
   s.setValue("slurm/qos", sl.qos);
   s.setValue("slurm/wall_time", sl.wallTime);
-  s.setValue("slurm/cpus_per_task", qMax(1, sl.cpusPerTask));
+  s.setValue("slurm/cpus_per_task", (std::max)(1, sl.cpusPerTask));
   s.setValue("slurm/memory", sl.memory);
   s.setValue("slurm/gpu_type", sl.gpuType);
   s.setValue("slurm/constraint", sl.constraint);
@@ -587,8 +589,8 @@ void ConfigManager::setReducedMotion(bool enabled) {
 }
 
 /** @brief Loads persisted user-customized shortcut overrides keyed by action identifier. */
-QMap<QString, QKeySequence> ConfigManager::customShortcuts() const {
-  QMap<QString, QKeySequence> out;
+QHash<QString, QKeySequence> ConfigManager::customShortcuts() const {
+  QHash<QString, QKeySequence> out;
   if (auto* kb = m_tomlState->config["keybindings"].as_table()) {
     for (const auto& [k, v] : *kb) {
       if (v.is_string()) {
@@ -606,7 +608,7 @@ QMap<QString, QKeySequence> ConfigManager::customShortcuts() const {
 }
 
 /** @brief Persists user-customized shortcut overrides to QSettings and global TOML configuration. */
-void ConfigManager::setCustomShortcuts(const QMap<QString, QKeySequence>& overrides) {
+void ConfigManager::setCustomShortcuts(const QHash<QString, QKeySequence>& overrides) {
   toml::table kbTbl;
   for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it) {
     kbTbl.insert_or_assign(it.key().toStdString(), it.value().toString(QKeySequence::PortableText).toStdString());

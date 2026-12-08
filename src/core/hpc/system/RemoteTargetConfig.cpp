@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QTextStream>
 #include <toml++/toml.hpp>
+#include <utility>
 
 namespace gridlock {
 
@@ -22,7 +23,7 @@ QList<RemoteTargetSpec> RemoteTargetConfig::expandRemoteEndpoints(
     const QString& localSymbolBinary,
     const QString& gdbBinary,
     bool extendedRemote,
-    const QList<QPair<QString, QString>>& pathSubstitutions) {
+    const QList<std::pair<QString, QString>>& pathSubstitutions) {
   QList<RemoteTargetSpec> specs;
   const QString trimmedSpec = specText.trimmed();
   if (trimmedSpec.isEmpty()) return {};
@@ -161,7 +162,7 @@ bool RemoteTargetConfig::loadRemoteTomlPreset(const QString& filePath,
   if (gdbBin.isEmpty()) gdbBin = QStringLiteral("gdb");
   const bool autoConnect = targetTbl->get_as<bool>("auto_connect") ? targetTbl->get_as<bool>("auto_connect")->get() : false;
 
-  QList<QPair<QString, QString>> pathSubs;
+  QList<std::pair<QString, QString>> pathSubs;
   if (const toml::node* pathsNode = root.get("paths")) {
     const toml::table* pathsTbl = pathsNode->as_table();
     if (!pathsTbl) return fail(QStringLiteral("Invalid [paths] section in remote.toml (expected table)"));
@@ -210,19 +211,19 @@ bool RemoteTargetConfig::saveRemoteTomlPreset(const QString& filePath,
   auto escToml = [](const QString& raw) {
     QString out;
     out.reserve(raw.size());
-    for (const QChar ch : raw) {
-      const ushort code = ch.unicode();
-      if (ch == QLatin1Char('\\')) out += QStringLiteral("\\\\");
-      else if (ch == QLatin1Char('"')) out += QStringLiteral("\\\"");
-      else if (ch == QLatin1Char('\n')) out += QStringLiteral("\\n");
-      else if (ch == QLatin1Char('\r')) out += QStringLiteral("\\r");
-      else if (ch == QLatin1Char('\t')) out += QStringLiteral("\\t");
-      else if (ch == QLatin1Char('\b')) out += QStringLiteral("\\b");
-      else if (ch == QLatin1Char('\f')) out += QStringLiteral("\\f");
-      else if (code < 0x20 || code == 0x7F) {
-        out += QStringLiteral("\\u%1").arg(code, 4, 16, QLatin1Char('0'));
+    for (qsizetype i = 0; i < raw.size(); ++i) {
+      const char16_t ch = raw.at(i).unicode();
+      if (ch == u'\\') out += QStringLiteral("\\\\");
+      else if (ch == u'"') out += QStringLiteral("\\\"");
+      else if (ch == u'\n') out += QStringLiteral("\\n");
+      else if (ch == u'\r') out += QStringLiteral("\\r");
+      else if (ch == u'\t') out += QStringLiteral("\\t");
+      else if (ch == u'\b') out += QStringLiteral("\\b");
+      else if (ch == u'\f') out += QStringLiteral("\\f");
+      else if (ch < 0x20u || ch == 0x7Fu) {
+        out += QStringLiteral("\\u%1").arg(static_cast<ushort>(ch), 4, 16, QLatin1Char('0'));
       } else {
-        out += ch;
+        out += QChar(ch);
       }
     }
     return out;

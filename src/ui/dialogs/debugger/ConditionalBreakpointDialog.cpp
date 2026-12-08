@@ -388,7 +388,7 @@ void ConditionalBreakpointDialog::setTargetLineContext(int lineOneBased, const Q
     if (!m_titleLabel) return;
 
     QString snippet = sourceSnippet.trimmed();
-    if (snippet.length() > 30) {
+    if (snippet.size() > 30) {
         snippet = snippet.left(29).trimmed() + QStringLiteral("…");
     }
     const QString summary = snippet.isEmpty()
@@ -449,7 +449,7 @@ void ConditionalBreakpointDialog::applyCompletionItem(const QString& completionL
     }
     if (replaceStart == 0) {
         // Replace only the trailing identifier token if no '.', '->', or '::' separator is present.
-        int idx = current.length();
+        int idx = current.size();
         while (idx > 0 && (current.at(idx - 1).isLetterOrNumber() || current.at(idx - 1) == QLatin1Char('_'))) {
             --idx;
         }
@@ -458,7 +458,7 @@ void ConditionalBreakpointDialog::applyCompletionItem(const QString& completionL
 
     const QString updated = current.left(replaceStart) + completionLabel.trimmed();
     m_conditionEdit->setText(updated);
-    m_conditionEdit->setCursorPosition(updated.length());
+    m_conditionEdit->setCursorPosition(updated.size());
     m_conditionEdit->setFocus();
     if (m_completionPopup) {
         m_completionPopup->hide();
@@ -562,7 +562,7 @@ QString ConditionalBreakpointDialog::condition() const {
 /** @brief Returns configured pass/ignore hit count (`0` = stop immediately). */
 int ConditionalBreakpointDialog::ignoreCount() const { return m_ignoreCountSpin ? m_ignoreCountSpin->value() : 0; }
 /** @brief Sets the pass/ignore hit count spinbox value. */
-void ConditionalBreakpointDialog::setIgnoreCount(int count) { if (m_ignoreCountSpin) m_ignoreCountSpin->setValue(qMax(0, count)); }
+void ConditionalBreakpointDialog::setIgnoreCount(int count) { if (m_ignoreCountSpin) m_ignoreCountSpin->setValue((std::max)(0, count)); }
 /** @brief Returns true when Non-Suspending Logpoint mode is active with a non-empty message. */
 bool ConditionalBreakpointDialog::isLogpoint() const { return m_logpointCheck && m_logpointCheck->isChecked() && !logMessage().isEmpty(); }
 /** @brief Returns the trimmed Logpoint trace message (empty when disabled). */

@@ -10,10 +10,10 @@
 #pragma once
 
 #include <QAbstractTableModel>
-#include <QPair>
 #include <QString>
 #include <QVariant>
 #include <QVector>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -49,7 +49,7 @@ public:
      * @param complexPairs Optional pointer to raw `(Re, Im)` pairs when Complex64/Complex128 is active.
      */
     void setSourceData(const QVector<double>* samples,
-                       const QVector<QPair<double, double>>* complexPairs = nullptr);
+                       const QVector<std::pair<double, double>>* complexPairs = nullptr);
 
     /**
      * @brief Configures the 3D tensor shape `(Nx = cols, Ny = rows, Nz = depth)` and clamps `zSlice`.
@@ -107,7 +107,7 @@ public:
 
 private:
     const QVector<double>* m_samples = nullptr;
-    const QVector<QPair<double, double>>* m_complexPairs = nullptr;
+    const QVector<std::pair<double, double>>* m_complexPairs = nullptr;
     int m_nx = 0;
     int m_ny = 0;
     int m_nz = 1;

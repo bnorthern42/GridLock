@@ -14,10 +14,10 @@
 #include <QByteArray>
 #include <QHash>
 #include <QList>
-#include <QMap>
 #include <QString>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 
 #include "CapstoneDecoder.hpp"
@@ -218,14 +218,14 @@ public:
      */
     QString disassembleSymbol(const QString& symbolName,
                               const QString& sourceFilter = QString(),
-                              QMap<int, uint64_t>* outLineToAddr = nullptr,
-                              QMap<uint64_t, int>* outAddrToLine = nullptr) const;
+                              std::map<int, uint64_t>* outLineToAddr = nullptr,
+                              std::map<uint64_t, int>* outAddrToLine = nullptr) const;
 
     /** @brief Returns the last extracted DWARF line-to-address map. */
-    const QMap<int, uint64_t>& dwarfLineToAddress() const { return m_dwarfLineToAddr; }
+    const std::map<int, uint64_t>& dwarfLineToAddress() const { return m_dwarfLineToAddr; }
 
     /** @brief Returns the last extracted DWARF address-to-line map. */
-    const QMap<uint64_t, int>& dwarfAddressToLine() const { return m_dwarfAddrToLine; }
+    const std::map<uint64_t, int>& dwarfAddressToLine() const { return m_dwarfAddrToLine; }
 
     /**
      * @brief Resolves a source file path and 1-based line number to its first DWARF instruction address.
@@ -307,10 +307,10 @@ private:
     QList<ElfStringInfo> m_strings;   ///< List of extracted printable strings.
     int m_patchedByteCount = 0;       ///< Total number of patched bytes.
     QString m_sourceFileFilter;       ///< Optional source file basename filter for DWARF entries.
-    mutable QMap<int, uint64_t> m_dwarfLineToAddr; ///< Cached DWARF 1-based line -> first instruction address.
-    mutable QMap<uint64_t, int> m_dwarfAddrToLine; ///< Cached DWARF instruction address -> 1-based line.
-    mutable QMap<uint64_t, DwarfSourceLocation> m_dwarfAddrToLoc; ///< Multi-file DWARF address -> file:line cache.
-    mutable QHash<QString, QMap<int, uint64_t>> m_dwarfFileLineToAddr; ///< Normalized file key -> (line -> addr).
+    mutable std::map<int, uint64_t> m_dwarfLineToAddr; ///< Cached DWARF 1-based line -> first instruction address.
+    mutable std::map<uint64_t, int> m_dwarfAddrToLine; ///< Cached DWARF instruction address -> 1-based line.
+    mutable std::map<uint64_t, DwarfSourceLocation> m_dwarfAddrToLoc; ///< Multi-file DWARF address -> file:line cache.
+    mutable QHash<QString, std::map<int, uint64_t>> m_dwarfFileLineToAddr; ///< Normalized file key -> (line -> addr).
     mutable bool m_dwarfLineTableLoaded = false;   ///< True once `.debug_line` table has been decoded.
     mutable uint64_t m_cachedDisasmStart = 0;      ///< Start address of cached disassembly region.
     mutable uint64_t m_cachedDisasmSize = 0;       ///< Byte size of cached disassembly region.

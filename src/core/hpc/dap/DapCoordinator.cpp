@@ -24,6 +24,8 @@
 
 #include "../memory/NativeMemoryReader.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include <algorithm>
+#include <utility>
 
 /**
  * @brief Constructs `DapCoordinator` and connects `QProcess` stdout, error, and lifecycle signals.
@@ -605,7 +607,7 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       if (m_dataBpInfoRequests.contains(respSeq)) {
         const auto spec = m_dataBpInfoRequests.take(respSeq);
         const QString dataId = message["body"].toObject()["dataId"].toString();
-        if (!dataId.isEmpty()) { m_activeDataBreakpoints[spec.first] = qMakePair(dataId, spec.second); syncDataBreakpoints(); }
+        if (!dataId.isEmpty()) { m_activeDataBreakpoints[spec.first] = std::make_pair(dataId, spec.second); syncDataBreakpoints(); }
       }
     } else if (command == "setDataBreakpoints") {
       if (m_setDataBpRequests.contains(respSeq)) {

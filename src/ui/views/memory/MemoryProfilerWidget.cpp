@@ -19,6 +19,7 @@
 
 #include "../../../core/hpc/analysis/ProcSmapsCollector.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -58,7 +59,7 @@ MemoryProfilerWidget::MemoryProfilerWidget(QWidget* parent) : QWidget(parent) {
   m_schemeCombo = new QComboBox(ctrlBar);
   m_schemeCombo->setObjectName(QStringLiteral("memProfileColorSchemeCombo"));
   m_schemeCombo->setFixedHeight(22);
-  for (const auto& opt : {QPair<QString, QString>{QStringLiteral("Distinct"), QStringLiteral("Distinct")},
+  for (const auto& opt : {std::pair<QString, QString>{QStringLiteral("Distinct"), QStringLiteral("Distinct")},
                           {QStringLiteral("Viridis"), QStringLiteral("Viridis")},
                           {QStringLiteral("Plasma"), QStringLiteral("Plasma")},
                           {QStringLiteral("Ocean"), QStringLiteral("Ocean")},

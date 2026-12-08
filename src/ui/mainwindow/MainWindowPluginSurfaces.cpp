@@ -19,7 +19,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
+#include <QHash>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
@@ -741,13 +741,13 @@ bool MainWindow::populatePluginCommandSubmenus(QMenu* rootMenu) {
   const auto v2Commands = bridge->commandRegistry()->commands();
   if (v2Commands.isEmpty()) return false;
 
-  QMap<QString, QString> displayNamesById;
+  QHash<QString, QString> displayNamesById;
   for (const auto& info : m_pluginManager->plugins()) {
     if (!info.id.isEmpty() && !info.name.isEmpty()) displayNamesById.insert(info.id, info.name);
   }
 
-  QMap<QString, QVector<gridlock::core::plugins::RegisteredPluginCommand>> grouped;
-  QMap<QString, QString> groupTitles;
+  QHash<QString, QVector<gridlock::core::plugins::RegisteredPluginCommand>> grouped;
+  QHash<QString, QString> groupTitles;
   for (const auto& v2c : v2Commands) {
     if (v2c.hiddenFromMenu) continue;
     const QString groupKey = !v2c.pluginIdStr.trimmed().isEmpty()

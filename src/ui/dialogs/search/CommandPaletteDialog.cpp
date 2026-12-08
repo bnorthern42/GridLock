@@ -348,8 +348,8 @@ void CommandPaletteDialog::syncScopeTabButtons(Scope visualScope) {
 void CommandPaletteDialog::setActiveScope(Scope scope) {
     m_activeScope = scope; syncScopeTabButtons(scope);
     if (m_inputEdit && !m_inputEdit->text().isEmpty()) {
-        const QChar c0 = m_inputEdit->text().at(0);
-        if (c0 == QLatin1Char('>') || c0 == QLatin1Char('@') || c0 == QLatin1Char('#') || c0 == QLatin1Char('/')) {
+        const char16_t c0 = m_inputEdit->text().at(0).unicode();
+        if (c0 == u'>' || c0 == u'@' || c0 == u'#' || c0 == u'/') {
             m_inputEdit->blockSignals(true); m_inputEdit->setText(m_inputEdit->text().mid(1).trimmed()); m_inputEdit->blockSignals(false);
         }
     }
@@ -540,7 +540,7 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
             scored.append(ScoredEntry{idx, base, {}, {}, false}); continue;
         }
         QVector<int> matched; int sc = matcher.match(item.title, &matched);
-        if (sc < 0 && !item.subtitle.isEmpty()) { const int subSc = matcher.match(item.subtitle, nullptr); if (subSc >= 0) sc = qMax(1, subSc - 20); }
+        if (sc < 0 && !item.subtitle.isEmpty()) { const int subSc = matcher.match(item.subtitle, nullptr); if (subSc >= 0) sc = (std::max)(1, subSc - 20); }
         if (sc >= 0) scored.append(ScoredEntry{idx, sc + (item.isRecent ? 25 : 0), matched, {}, false});
     }
 
@@ -550,7 +550,7 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
         if (m_asyncTextQuery == query && m_asyncTextScope == effectiveScope && m_asyncTextOptions == opts) {
             MainWindow* mw = m_boundMainWindow;
             for (const auto& h : m_asyncTextHits) {
-                QVector<int> mIdx; const int sc = qMax(60, matcher.match(h.linePreview, &mIdx));
+                QVector<int> mIdx; const int sc = (std::max)(60, matcher.match(h.linePreview, &mIdx));
                 const QString abs = h.absPath; const int ln = h.lineNumber;
                 PaletteItem ti = {Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
                                [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, true); }};
@@ -587,7 +587,7 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
     m_filteredItems.clear(); m_filteredMatchIndices.clear(); m_resultsList->clear();
     QString wsPrefix = QDir::cleanPath(m_activeWorkspaceRoot);
     if (!wsPrefix.isEmpty() && !wsPrefix.endsWith(QLatin1Char('/'))) wsPrefix.append(QLatin1Char('/'));
-    const int maxVisible = qMin(static_cast<int>(scored.size()), 250);
+    const int maxVisible = (std::min)(static_cast<int>(scored.size()), 250);
     for (int i = 0; i < maxVisible; ++i) {
         const ScoredEntry& se = scored.at(i);
         const PaletteItem item = se.isDynamic ? se.dynamicItem : m_allItems.at(se.itemIndex);
@@ -753,7 +753,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
             catalog.append(PaletteItem{Category::Symbol, sym.name, QStringLiteral("ELF Symbol @ %1").arg(addr), sym.isFunction ? QStringLiteral("FUNC") : QStringLiteral("OBJ"), [mw, addr]() { if (mw) mw->seekToAddressOrExpression(addr); }});
         }
     }
-    const int rankCount = qBound(1, qMax(mainWindow->configuredRankCount(), mainWindow->serverRackView() ? mainWindow->serverRackView()->rankNodeCount() : 1), 64);
+    const int rankCount = std::clamp((std::max)(mainWindow->configuredRankCount(), mainWindow->serverRackView() ? mainWindow->serverRackView()->rankNodeCount() : 1), 1, 64);
     const auto& states = mainWindow->latestRankStates();
     for (int r = 0; r < rankCount; ++r) {
         QString st = QStringLiteral("IDLE");

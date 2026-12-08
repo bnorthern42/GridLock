@@ -13,7 +13,6 @@
 #include <QFileSystemModel>
 #include <QIdentityProxyModel>
 #include <QLineEdit>
-#include <QPair>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -23,6 +22,7 @@
 #include <QVector>
 #include <cstdint>
 #include <vector>
+#include <utility>
 
 class QMenu;
 
@@ -301,7 +301,7 @@ private:
     QFileSystemModel* m_fileSystemModel = nullptr;
     QStandardItemModel* m_filteredFileModel = nullptr;
     FileIconProvider* m_iconProvider = nullptr;
-    QVector<QPair<QString, QString>> m_indexedFiles;
+    QVector<std::pair<QString, QString>> m_indexedFiles;
     bool m_fileIndexDirty = true;
     bool m_showHiddenFiles = false;
     bool m_binaryTabsVisible = true;

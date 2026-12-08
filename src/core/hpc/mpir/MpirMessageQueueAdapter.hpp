@@ -10,16 +10,16 @@
 #include "mpi_interface.h"
 
 #include <QByteArray>
-#include <QMap>
-#include <QPair>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace gridlock::core::mpir {
 
@@ -44,7 +44,7 @@ struct CommMatrixCell {
 /** @brief N x N Rank-by-Rank Communication Matrix derived from an `MpiQueueSnapshot`. */
 struct CommMatrix {
   int rankCount = 0;
-  QMap<QPair<int, int>, CommMatrixCell> cells;
+  std::map<std::pair<int, int>, CommMatrixCell> cells;
 
   [[nodiscard]] CommMatrixCell cellAt(int senderRank, int receiverRank) const;
 };

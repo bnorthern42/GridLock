@@ -183,7 +183,7 @@ void DisassemblyView::parseDisassembly(const QString &asmCode) {
   }
 }
 
-void DisassemblyView::setRankAddresses(const QMap<int, uint64_t> &rankPcs) {
+void DisassemblyView::setRankAddresses(const QHash<int, uint64_t> &rankPcs) {
   if (m_rankAddresses == rankPcs) return;
   m_rankAddresses = rankPcs;
   highlightActiveInstruction();
@@ -289,7 +289,7 @@ int DisassemblyView::blockWidthForAddress(uint64_t blockStartAddr) const {
     int maxPixelW = fm.horizontalAdvance(hdrTitle) + 96;
     const int charCellUnit = (std::max)(7, fm.horizontalAdvance(QLatin1Char('M')));
     for (const QString &l : renderLines) {
-      const int charCellW = static_cast<int>(l.length()) * charCellUnit;
+      const int charCellW = static_cast<int>(l.size()) * charCellUnit;
       maxPixelW = (std::max)(maxPixelW, (std::max)(fm.horizontalAdvance(l), charCellW));
     }
     return std::clamp(maxPixelW + 32, 280, kMaxCfgBlockWidth);
@@ -311,7 +311,7 @@ void DisassemblyView::rebuildCfgScene() {
   QFont monoFont("JetBrains Mono", 9);
   monoFont.setStyleHint(QFont::Monospace);
   QFontMetrics fm(monoFont);
-  QMap<uint64_t, QRectF> nodeGeoms;
+  QHash<uint64_t, QRectF> nodeGeoms;
   const qreal horizontalCenter = 240.0;
   qreal currentY = 20.0;
   const qreal verticalGap = 40.0;

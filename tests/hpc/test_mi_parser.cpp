@@ -587,7 +587,7 @@ private slots:
         DeadlockAnalyzer analyzer(static_cast<::IBackendCoordinator*>(nullptr));
         QSignalSpy cycleSpy(&analyzer, &DeadlockAnalyzer::waitCycleDetected);
         QSignalSpy deadlockSpy(&analyzer, &DeadlockAnalyzer::deadlockDetected);
-        QMap<int, int> ringEdges;
+        QHash<int, int> ringEdges;
         for (int r = 0; r < kRanks; ++r) ringEdges.insert(r, (r + 1) % kRanks);
 
         const auto cycles = analyzer.analyzeWaitGraph(ringEdges);

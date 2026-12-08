@@ -654,8 +654,8 @@ void MainWindow::onRankSelected(int rankId) { setFocusedRank(rankId); }
 void MainWindow::setFocusedRank(int rank) {
     if (m_syncingFocusedRank) return;
     m_syncingFocusedRank = true;
-    const int target = qMax(0, rank); const bool changed = (m_focusedRank != target); m_focusedRank = target;
-    const int effRanks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : qMax(m_rankCountSpin ? m_rankCountSpin->value() : 1, target + 1);
+    const int target = (std::max)(0, rank); const bool changed = (m_focusedRank != target); m_focusedRank = target;
+    const int effRanks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : (std::max)(m_rankCountSpin ? m_rankCountSpin->value() : 1, target + 1);
     if (m_serverRackView && m_serverRackView->selectedRank() != target && target < m_serverRackView->count()) {
         QSignalBlocker sb(m_serverRackView); m_serverRackView->selectRank(target);
     }
@@ -764,9 +764,9 @@ void MainWindow::syncTabBreakpointMetadata(SourceCodeView* view) const {
     if (!view || view->currentFile().isEmpty()) return;
     const QFileInfo fi(view->currentFile());
     const QString absPath = fi.absoluteFilePath(), canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
-    const QMap<int, BreakpointRankMeta>& stored = m_breakpointRankMeta.contains(canonPath) ? m_breakpointRankMeta[canonPath] : m_breakpointRankMeta.value(absPath);
+    const QHash<int, BreakpointRankMeta>& stored = m_breakpointRankMeta.contains(canonPath) ? m_breakpointRankMeta[canonPath] : m_breakpointRankMeta.value(absPath);
     if (stored.isEmpty()) return;
-    QMap<int, SourceCodeView::BreakpointVisualInfo> meta;
+    QHash<int, SourceCodeView::BreakpointVisualInfo> meta;
     for (int line : view->breakpoints()) {
         const auto s = stored.value(line, BreakpointRankMeta{-1, view->breakpointCondition(line), 0, QString(), true});
         meta[line] = SourceCodeView::BreakpointVisualInfo{s.rankFilter, s.condition, s.ignoreCount, s.logMessage, s.enabled};

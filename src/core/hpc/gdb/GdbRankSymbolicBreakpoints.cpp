@@ -111,7 +111,7 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
   if (!rankStillAlive()) return;
   int count = 0;
   if (!m_breakpointsCleared) {
-    QMap<QString, core::BreakpointConfig> metaByKey;
+    QHash<QString, core::BreakpointConfig> metaByKey;
     QList<core::BreakpointConfig> symbolicBps;
     for (const auto& bc : core::ConfigManager::instance().breakpointConfigs(m_currentBinaryPath)) {
       if (!bc.symbol.trimmed().isEmpty()) symbolicBps.append(bc);
