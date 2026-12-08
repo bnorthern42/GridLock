@@ -379,12 +379,13 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
     contBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   }
+  const int tbFixedH = (std::max)(26, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 10);
   for (QToolButton* btn : toolbar->findChildren<QToolButton*>()) {
-    btn->setFixedHeight(26);
+    btn->setFixedHeight(tbFixedH);
     btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   }
   for (QPushButton* btn : toolbar->findChildren<QPushButton*>()) {
-    if (!btn->objectName().startsWith(QStringLiteral("perspective"))) btn->setFixedHeight(26);
+    btn->setFixedHeight(tbFixedH);
     btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   }
 
@@ -447,9 +448,10 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       const QList<QToolBar*> allTbs = findChildren<QToolBar*>();
       for (auto* tb : allTbs) removeToolBar(tb);
       if (mainTb) {
+        const int tbMinH = (std::max)(28, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 12);
         mainTb->setOrientation(Qt::Horizontal);
-        mainTb->setMinimumHeight(28);
-        mainTb->setMaximumHeight(32);
+        mainTb->setMinimumHeight(tbMinH);
+        mainTb->setMaximumHeight(QWIDGETSIZE_MAX);
         addToolBar(Qt::TopToolBarArea, mainTb);
         mainTb->setVisible(true);
       }

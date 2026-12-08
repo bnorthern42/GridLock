@@ -28,6 +28,7 @@
 #include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/LaunchConfigManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../EditorTabManager.hpp"
@@ -51,24 +52,22 @@ bool validateTargetExecutableForLaunch(const QString& targetPath, bool wasJustCo
 namespace {
 class CompactToolbarComboBox final : public QComboBox {
 public:
-    CompactToolbarComboBox(int width, QWidget* parent = nullptr) : QComboBox(parent), m_width(width) {
-        setFixedSize(width, 26);
+    CompactToolbarComboBox(int width, QWidget* parent = nullptr) : QComboBox(parent) {
+        const int h = (std::max)(26, QFontMetrics(core::managers::ThemeManager::uiFont()).height() + 10);
+        setFixedSize(width, h);
     }
-    QSize sizeHint() const override { return QSize(m_width, 26); }
-    QSize minimumSizeHint() const override { return QSize(m_width, 26); }
-private:
-    int m_width;
+    QSize sizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+    QSize minimumSizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
 };
 
 class CompactToolbarSpinBox final : public QSpinBox {
 public:
-    CompactToolbarSpinBox(int width, QWidget* parent = nullptr) : QSpinBox(parent), m_width(width) {
-        setFixedSize(width, 26);
+    CompactToolbarSpinBox(int width, QWidget* parent = nullptr) : QSpinBox(parent) {
+        const int h = (std::max)(26, QFontMetrics(core::managers::ThemeManager::uiFont()).height() + 10);
+        setFixedSize(width, h);
     }
-    QSize sizeHint() const override { return QSize(m_width, 26); }
-    QSize minimumSizeHint() const override { return QSize(m_width, 26); }
-private:
-    int m_width;
+    QSize sizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+    QSize minimumSizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
 };
 /** @brief Returns true when @p workspacePath persists at least one explicit `[[launch_config]]` entry. */
 bool hasExplicitWorkspaceLaunchConfigs(const QString& workspacePath) {
@@ -86,7 +85,12 @@ QComboBox* createCompactToolbarComboBox(QWidget* parent, int width) { return new
 QSpinBox* createCompactToolbarSpinBox(QWidget* parent, int width) { return new CompactToolbarSpinBox(width, parent); }
 
 QComboBox* MainWindow::createLaunchConfigSelector(QToolBar* toolbar) {
-    m_launchConfigSelector = createCompactToolbarComboBox(toolbar, 74);
+    QFont selFont = core::managers::ThemeManager::uiFont();
+    selFont.setItalic(false);
+    selFont.setWeight(QFont::Medium);
+    const int lcW = (std::max)(96, QFontMetrics(selFont).horizontalAdvance(QStringLiteral("Debug MPI (8)")) + 28);
+    m_launchConfigSelector = createCompactToolbarComboBox(toolbar, lcW);
+    m_launchConfigSelector->setFont(selFont);
     m_launchConfigSelector->setObjectName(QStringLiteral("toolbarLaunchConfigSelector"));
     if (m_launchConfigSelector->view()) { m_launchConfigSelector->view()->setTextElideMode(Qt::ElideRight); m_launchConfigSelector->view()->setMinimumWidth(220); }
     m_launchConfigSelector->setToolTip(tr("Active Run / Debug Configuration"));

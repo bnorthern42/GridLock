@@ -481,7 +481,7 @@ void MainWindow::refreshStatusBarMemoryTelemetry() {
     const int idleIdx = base.indexOf(QStringLiteral(" | TARGET: IDLE"));
     if (idleIdx >= 0 && (cutIdx < 0 || idleIdx < cutIdx)) cutIdx = idleIdx;
     if (cutIdx >= 0) base = base.left(cutIdx);
-    m_statusTelemetryLabel->setText(base + QStringLiteral(" | ") + summary);
+    m_statusTelemetryLabel->setText(base + QStringLiteral(" | ") + summary); m_statusTelemetryLabel->setToolTip(m_statusTelemetryLabel->text());
 }
 
 /** @brief Handles application termination, cleans up sessions, and persists layout. */

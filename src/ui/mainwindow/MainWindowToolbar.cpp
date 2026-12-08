@@ -158,25 +158,33 @@ void MainWindow::applyCutterWorkspaceLayout() {
 /** @brief Constructs primary debugger control toolbar and secondary address space ribbon. */
 void MainWindow::setupToolbar() {
   WorkstationProxyStyle::ensureInstalled();
+  QFont selectorFont = core::ThemeManager::uiFont();
+  selectorFont.setItalic(false);
+  selectorFont.setWeight(QFont::Medium);
+  const QFontMetrics selFm(selectorFont);
+  const int tbFixedH = (std::max)(26, selFm.height() + 10);
+  const int tbMinH = (std::max)(28, tbFixedH + 2);
+
   QToolBar* toolbar = addToolBar(tr("Main Toolbar"));
   toolbar->setObjectName(QStringLiteral("MainToolbar"));
   toolbar->setMovable(true); toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  toolbar->setMinimumHeight(28); toolbar->setMaximumHeight(32);
+  toolbar->setMinimumHeight(tbMinH); toolbar->setMaximumHeight(QWIDGETSIZE_MAX);
   toolbar->setIconSize(QSize(12, 12)); toolbar->setContentsMargins(0, 0, 0, 0);
   if (QLayout* tbLayout = toolbar->layout()) tbLayout->setSpacing(1);
   connect(toolbar, &QToolBar::orientationChanged, this, [toolbar](Qt::Orientation orient) {
-    toolbar->setMinimumHeight(orient == Qt::Horizontal ? 28 : 0);
-    toolbar->setMaximumHeight(orient == Qt::Horizontal ? 32 : QWIDGETSIZE_MAX);
+    const int curMinH = (std::max)(28, QFontMetrics(core::ThemeManager::uiFont()).height() + 12);
+    toolbar->setMinimumHeight(orient == Qt::Horizontal ? curMinH : 0);
+    toolbar->setMaximumHeight(QWIDGETSIZE_MAX);
   });
 
   // Target selector + Launch Options popover (--args, Working Directory, Stop at main(), Edit Configurations).
-  m_targetSelector = createCompactToolbarComboBox(toolbar, 165);
+  const int targetSelW = (std::max)(165, selFm.horizontalAdvance(QStringLiteral("inspection_demo (MPI)")) + 23);
+  m_targetSelector = createCompactToolbarComboBox(toolbar, targetSelW);
   m_targetSelector->setObjectName(QStringLiteral("toolbarTargetSelector"));
-  m_targetSelector->setMinimumWidth(165); m_targetSelector->setMaximumWidth(165);
-  m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); m_targetSelector->setFixedHeight(26);
+  m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  m_targetSelector->setFixedSize(targetSelW, tbFixedH);
   if (m_targetSelector->view()) { m_targetSelector->view()->setTextElideMode(Qt::ElideMiddle); m_targetSelector->view()->setMinimumWidth(260); }
-  QFont selectorFont = core::ThemeManager::uiFont();
-  selectorFont.setItalic(false); selectorFont.setWeight(QFont::Medium); m_targetSelector->setFont(selectorFont);
+  m_targetSelector->setFont(selectorFont);
   m_targetSelector->addItem(QStringLiteral("inspection_demo (MPI)"), QStringLiteral("tutorial/inspection_demo.cpp"));
   m_targetSelector->addItem(QStringLiteral("deadlock_ring (MPI)"), QStringLiteral("tutorial/deadlock_ring.cpp"));
   m_targetSelector->addItem(tr("Open ELF / Binary..."), QStringLiteral("__open_binary__"));
@@ -225,7 +233,7 @@ void MainWindow::setupToolbar() {
   m_launchOptionsBtn->setText(tr("Config"));
   m_launchOptionsBtn->setPopupMode(QToolButton::InstantPopup);
   m_launchOptionsBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  m_launchOptionsBtn->setFixedHeight(26);
+  m_launchOptionsBtn->setFixedHeight(tbFixedH);
   m_launchOptionsBtn->setToolTip(tr("Launch Options: Program Arguments (--args), Working Directory, Entry Breakpoint, and Named Configurations"));
   auto* launchOptMenu = new QMenu(m_launchOptionsBtn);
   launchOptMenu->setObjectName(QStringLiteral("toolbarLaunchOptionsMenu"));
@@ -303,10 +311,12 @@ void MainWindow::setupToolbar() {
   m_launchOptionsAct = wrapToolbarWidget(m_launchOptionsBtn);
 
   // Compact self-labeled MPI rank count spin box ("np: 8").
-  m_rankCountSpin = createCompactToolbarSpinBox(toolbar, 80);
+  const int rankSpinW = (std::max)(80, selFm.horizontalAdvance(QStringLiteral("np: 1024")) + 27);
+  m_rankCountSpin = createCompactToolbarSpinBox(toolbar, rankSpinW);
   m_rankCountSpin->setObjectName(QStringLiteral("toolbarRankSpin"));
   m_rankCountSpin->setPrefix(QStringLiteral("np: "));
   m_rankCountSpin->setRange(1, 1024); m_rankCountSpin->setValue(8); m_rankCountSpin->setFont(selectorFont);
+  m_rankCountSpin->setFixedSize(rankSpinW, tbFixedH);
   m_rankCountSpin->setToolTip(tr("MPI Rank Count (-np): number of parallel processes spawned when launching the target"));
   connect(m_rankCountSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int val) {
     if (!m_debugSessionActive && !m_previewFixtureOnly && m_serverRackView) m_serverRackView->setSessionIdle(val);
@@ -354,10 +364,11 @@ void MainWindow::setupToolbar() {
   });
 
   // Multi-rank execution scope pill: All Ranks vs. Focused Rank k (shown automatically when ranks > 1).
-  m_executionScopeCombo = createCompactToolbarComboBox(toolbar, 115);
+  const int execScopeW = (std::max)(115, selFm.horizontalAdvance(QStringLiteral("Workers (1..N-1)")) + 15);
+  m_executionScopeCombo = createCompactToolbarComboBox(toolbar, execScopeW);
   m_executionScopeCombo->setObjectName(QStringLiteral("toolbarExecutionScopeCombo"));
   m_executionScopeCombo->setFont(selectorFont);
-  m_executionScopeCombo->setMinimumWidth(115); m_executionScopeCombo->setMaximumWidth(115); m_executionScopeCombo->setFixedHeight(26);
+  m_executionScopeCombo->setFixedSize(execScopeW, tbFixedH);
   if (m_executionScopeCombo->view()) m_executionScopeCombo->view()->setMinimumWidth(168);
   using SubGrp = gridlock::core::hpc::RankSubGroupKind;
   m_executionScopeCombo->addItem(tr("All Ranks"), static_cast<int>(SubGrp::AllRanks));
@@ -477,17 +488,29 @@ void MainWindow::setupToolbar() {
   // Global Search Everywhere icon button (#toolbarSearchEverywhereBtn) advertising Double Shift / Ctrl+P.
   auto* searchEverywhereBtn = new QPushButton(QString(), toolbar);
   searchEverywhereBtn->setObjectName(QStringLiteral("toolbarSearchEverywhereBtn"));
-  searchEverywhereBtn->setFixedHeight(26);
+  searchEverywhereBtn->setFixedHeight(tbFixedH);
   searchEverywhereBtn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   searchEverywhereBtn->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P)"));
   connect(searchEverywhereBtn, &QPushButton::clicked, this, [this]() { openSearchEverywhere(0); });
   m_searchEverywhereAct = wrapToolbarWidget(searchEverywhereBtn);
 
-  m_seekBar = new QLineEdit(toolbar);
+  class CompactSeekLineEdit final : public QLineEdit {
+   public:
+    using QLineEdit::QLineEdit;
+    QSize sizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+    QSize minimumSizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+  };
+  const int seekMinW = (std::max)(60, selFm.horizontalAdvance(QStringLiteral("0x401120")) + 8);
+  const int seekMaxW = (std::max)(150, selFm.horizontalAdvance(QStringLiteral("0x00007fff80401120")) + 24);
+  m_seekBar = new CompactSeekLineEdit(toolbar);
   m_seekBar->setObjectName(QStringLiteral("cutterSeekBar"));
   m_seekBar->setPlaceholderText(tr("Search Everywhere (Double Shift / Ctrl+P)"));
   m_seekBar->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P) - or Go to Address / Symbol (Ctrl+G)"));
-  m_seekBar->setFixedHeight(26); m_seekBar->setFixedWidth(40);
+  m_seekBar->setFont(selectorFont);
+  m_seekBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_seekBar->setMinimumWidth(seekMinW);
+  m_seekBar->setMaximumWidth(seekMaxW);
+  m_seekBar->setFixedHeight(tbFixedH);
   m_seekBarTbAct = wrapToolbarWidget(m_seekBar, QStringLiteral("actionToolbarSeekBar")); m_seekBarTbAct->setVisible(false);
   connect(m_seekBar, &QLineEdit::returnPressed, this, [this]() { seekToAddressOrExpression(m_seekBar->text()); });
 

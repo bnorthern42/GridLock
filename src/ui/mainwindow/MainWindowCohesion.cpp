@@ -101,16 +101,12 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         }
     }
 
-    // 3. Enforce zero-gutter outer margins, compact <= 22px controls, and borderless frames on all tabs.
+    // 3. Enforce zero-gutter outer margins and borderless frames on all bottom console tabs.
     for (int i = 0; i < m_bottomTabs->count(); ++i) {
         QWidget* page = m_bottomTabs->widget(i);
         if (!page) continue;
         page->setContentsMargins(0, 0, 0, 0);
         if (QLayout* pl = page->layout()) { pl->setContentsMargins(0, 0, 0, 0); pl->setSpacing(0); }
-        for (auto* b : page->findChildren<QPushButton*>()) if (b->maximumHeight() > 24) b->setFixedHeight(22);
-        for (auto* e : page->findChildren<QLineEdit*>()) if (e->maximumHeight() > 24) e->setFixedHeight(22);
-        for (auto* c : page->findChildren<QComboBox*>()) if (c->maximumHeight() > 24) c->setFixedHeight(22);
-        for (auto* s : page->findChildren<QSpinBox*>()) if (s->maximumHeight() > 24) s->setFixedHeight(22);
         for (auto* f : page->findChildren<QFrame*>()) {
             if (qobject_cast<QPlainTextEdit*>(f) || qobject_cast<QTextEdit*>(f) ||
                 qobject_cast<QTextBrowser*>(f) || qobject_cast<QListWidget*>(f) ||

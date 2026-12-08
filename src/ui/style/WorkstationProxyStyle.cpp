@@ -14,11 +14,13 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
 #include <QStyleFactory>
 #include <QStyleOption>
 #include <QToolBar>
@@ -300,7 +302,7 @@ QSize WorkstationProxyStyle::sizeFromContents(ContentsType type,
         const int shortcutW = shortcutText.isEmpty() ? 0 : (24 + fm.horizontalAdvance(shortcutText));
         const int rightPad = (menuOpt->menuItemType == QStyleOptionMenuItem::SubMenu) ? 24 : 18;
         result.setWidth((std::max)(result.width(), leftPad + labelW + shortcutW + rightPad));
-        result.setHeight((std::max)(result.height(), 24));
+        result.setHeight((std::max)(result.height(), (std::max)(24, fm.height() + 8)));
       }
     }
   }
@@ -313,7 +315,6 @@ void syncComboBoxPopupMetrics(QComboBox *combo) {
   if (!combo) return;
   QAbstractItemView *popupView = combo->view();
   if (!popupView) return;
-  popupView->setTextElideMode(Qt::ElideNone);
   popupView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
   const QFontMetrics fm(popupView->font());
@@ -324,10 +325,24 @@ void syncComboBoxPopupMetrics(QComboBox *combo) {
     const int itemW = fm.horizontalAdvance(combo->itemText(i)) + extraIcon + 36;
     maxContentW = (std::max)(maxContentW, itemW);
   }
+  int maxPopupCap = QWIDGETSIZE_MAX;
+  bool wasCapped = false;
+  QScreen *scr = combo->screen();
+  if (!scr) scr = QGuiApplication::primaryScreen();
+  if (scr && scr->availableGeometry().width() > 0) {
+    maxPopupCap = (std::max)(combo->width(), (scr->availableGeometry().width() * 60) / 100);
+    if (maxContentW > maxPopupCap) {
+      maxContentW = maxPopupCap;
+      wasCapped = true;
+    }
+  }
+  popupView->setTextElideMode(wasCapped ? Qt::ElideMiddle : Qt::ElideNone);
   popupView->setMinimumWidth(maxContentW);
+  popupView->setMaximumWidth(maxPopupCap);
   if (QWidget *container = popupView->parentWidget()) {
     if (container != combo && container->isWindow()) {
       container->setMinimumWidth(maxContentW + 2);
+      container->setMaximumWidth((maxPopupCap < QWIDGETSIZE_MAX) ? (maxPopupCap + 2) : QWIDGETSIZE_MAX);
     }
   }
 }

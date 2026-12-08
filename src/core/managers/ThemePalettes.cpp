@@ -12,6 +12,7 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QFontMetrics>
 #include <QPalette>
 #include <QRegularExpression>
 
@@ -284,7 +285,7 @@ QString highDensityQssOverlay(bool isDark) {
         "    margin-top: 8px; padding-top: 10px; color: #d7dae0; font-size: 10pt; font-weight: 600;\n"
         "}\n"
         "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0px 6px; color: #61afef; }\n"
-        "QDialogButtonBox QPushButton { min-height: 16px; max-height: 18px; min-width: 72px; padding: 4px 14px; margin: 0px; font-size: 10pt; }\n"
+        "QDialogButtonBox QPushButton { min-height: 22px; min-width: 72px; padding: 4px 14px; margin: 0px; font-size: 10pt; }\n"
         "QListWidget, QListWidget[role=\"sidebar\"] {\n"
         "    background: #1e2128; color: #abb2bf; selection-background-color: #264f78; selection-color: #ffffff;\n"
         "    border: none; border-right: 1px solid #2c313a; outline: none; font-size: 10pt;\n"
@@ -365,14 +366,22 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                                    const QString& themeId) {
     QString overlay = highDensityQssOverlay(isDark);
     const int uiPt = std::clamp(uiFontSize, 8, 32);
+    const int fmH = QFontMetrics(ThemeManager::uiFont(uiPt)).height();
+    const int ctrlMinH = (std::max)(20, fmH + 4);
+    const int inputMinH = (std::max)(22, fmH + 6);
+    const int comboItemMinH = (std::max)(24, fmH + 8);
+    const int barMinH = (std::max)(28, fmH + 12);
     const QString uiPtRule = QStringLiteral("font-size: %1pt;").arg(uiPt);
     overlay.replace(QStringLiteral("font-size: 9pt;"), uiPtRule);
     overlay.replace(QStringLiteral("font-size: 9.5pt;"), uiPtRule);
     overlay.replace(QStringLiteral("font-size: 10pt;"), uiPtRule);
-    if (uiPt > 11) {
-        overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg((std::max)(24, uiPt + 14)));
-        overlay.replace(QStringLiteral("max-height: 26px;"), QStringLiteral("max-height: %1px;").arg((std::max)(26, uiPt + 16)));
-    }
+    static const QRegularExpression kStripFixedHeightCapsRe(
+        QStringLiteral("(?:max-height:\\s*(?:18|22|24|26|28|30)px\\s*;|(?<!min-)height:\\s*(?:22|24|26|28)px\\s*;)"));
+    overlay.remove(kStripFixedHeightCapsRe);
+    overlay.replace(QStringLiteral("min-height: 28px;"), QStringLiteral("min-height: %1px;").arg(barMinH));
+    overlay.replace(QStringLiteral("min-height: 24px;"), QStringLiteral("min-height: %1px;").arg(comboItemMinH));
+    overlay.replace(QStringLiteral("min-height: 22px;"), QStringLiteral("min-height: %1px;").arg(inputMinH));
+    overlay.replace(QStringLiteral("min-height: 20px;"), QStringLiteral("min-height: %1px;").arg(ctrlMinH));
 
     const QString id = themeId.trimmed().toLower();
     const QStringList sw = ThemeManager::themeSwatchColors(id);
@@ -448,8 +457,8 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
 
     const QString effUiStack = uiFontStack.trimmed().isEmpty() ? ThemeManager::uiFontCssStack() : uiFontStack.trimmed();
     const QString effCodeStack = codeFontStack.trimmed().isEmpty() ? ThemeManager::codeFontCssStack() : codeFontStack.trimmed();
-    const int tabMinH = (std::max)(22, uiPt + 12);
-    const int tabMaxH = (std::max)(24, uiPt + 14);
+    const int tabMinH = (std::max)(22, fmH + 8);
+    const int menuItemMinH = (std::max)(22, fmH + 6);
     // Unified two-tier workstation typography: proportional UI sans at the single active uiPt baseline
     // for all shell chrome, menus, toolbars, tabs, docks, tables, trees, and status bar; monospace code
     // font strictly for code/disassembly/hex/registers/terminals/raw build log.
@@ -476,7 +485,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QMenuBar::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; padding: 4px 8px; margin: 0px; text-decoration: none; }\n"
                    "QMenuBar::item:selected, QMenuBar::item:pressed { background-color: %10; color: %6; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
                    "QMenu { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; margin-top: 1px; }\n"
-                   "QMenu::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; height: 22px; padding: 4px 24px 4px 10px; margin: 1px 0px; text-decoration: none; }\n"
+                   "QMenu::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; min-height: %8px; padding: 4px 24px 4px 10px; margin: 1px 0px; text-decoration: none; }\n"
                    "QMenu::item:selected { background-color: %12; color: %13; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
                    "QMenu::item:disabled { color: %14; background-color: transparent; border: none; border-bottom: none; text-decoration: none; }\n"
                    "QMenu::separator { height: 1px; background-color: %5; margin: 4px 8px; }\n"
@@ -484,12 +493,12 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }\n"
                    "QComboBox::down-arrow { margin-right: 4px; }\n"
                    "QComboBox QAbstractItemView { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; selection-background-color: %15; selection-color: %6; }\n"
-                   "QComboBox::item, QComboBox QAbstractItemView::item { text-align: left; min-height: 24px; height: 24px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %6; background-color: transparent; }\n"
+                   "QComboBox::item, QComboBox QAbstractItemView::item { text-align: left; min-height: %16px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %6; background-color: transparent; }\n"
                    "QComboBox::item:hover, QComboBox QAbstractItemView::item:hover { background-color: %10; color: %6; border: none; border-left: 2px solid transparent; border-radius: 4px; }\n"
                    "QComboBox::item:selected, QComboBox::item:selected:focus, QComboBox QAbstractItemView::item:selected, QComboBox QAbstractItemView::item:selected:active, QComboBox QAbstractItemView::item:selected:!active, QComboBox QAbstractItemView::item:selected:focus { background-color: %15; selection-background-color: %15; color: %6; selection-color: %6; border: none; border-left: 2px solid %12; border-radius: 4px; font-weight: 600; }\n"
                    "QComboBox::item:disabled, QComboBox QAbstractItemView::item:disabled { color: %14; background-color: transparent; border: none; }\n"
                    "QPushButton, QToolButton, QTabBar::tab { text-transform: none; }\n"
-                   "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: %7px; max-height: %8px; text-transform: none; }\n"
+                   "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: %7px; text-transform: none; }\n"
                    "QTabBar QToolButton { background-color: %4; color: %6; border: 1px solid %5; width: 16px; padding: 0px; }\n"
                    "QPlainTextEdit#buildRawLogView, QPlainTextEdit#gdbConsoleViewport, QTextEdit#cutterHexDumpEdit, "
                    "QTableWidget#cutterRegisterTable, gridlock--ui--TerminalDockWidget, gridlock--ui--TerminalSessionContainer, "
@@ -498,10 +507,11 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    .arg(uiPt)
                    .arg(effCodeStack, tabBg, tabBdr, tabFg)
                    .arg(tabMinH)
-                   .arg(tabMaxH)
+                   .arg(menuItemMinH)
                    .arg(menuPal.headerHex)
                    .arg(menuPal.hoverHex, menuBg, menuPal.accentHex, menuPal.accentTextHex, menuPal.disabledTextHex)
-                   .arg(comboSoftHex);
+                   .arg(comboSoftHex)
+                   .arg(comboItemMinH);
 
     QString sanitizedBase = baseQss;
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {
@@ -512,6 +522,9 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     static const QRegularExpression kStripLineHeightRe(
         QStringLiteral("line-height:\\s*\\d+(?:\\.\\d+)?px\\s*;"), QRegularExpression::CaseInsensitiveOption);
     sanitizedBase.remove(kStripLineHeightRe);
+    static const QRegularExpression kStripMaterialHeightBloatRe(
+        QStringLiteral("(?:min-|max-)?height:\\s*(?:3[0-9]|4[0-9])px\\s*;"), QRegularExpression::CaseInsensitiveOption);
+    sanitizedBase.remove(kStripMaterialHeightBloatRe);
     static const QRegularExpression kStripUppercaseRe(
         QStringLiteral("text-transform:\\s*uppercase\\s*;"), QRegularExpression::CaseInsensitiveOption);
     sanitizedBase.remove(kStripUppercaseRe);

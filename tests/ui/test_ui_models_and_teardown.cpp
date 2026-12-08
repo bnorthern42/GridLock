@@ -5,16 +5,24 @@
  */
 
 #include <QColor>
+#include <QComboBox>
+#include <QDockWidget>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPalette>
 #include <QPushButton>
+#include <QScreen>
 #include <QSet>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QSpinBox>
+#include <QStatusBar>
 #include <QTemporaryDir>
+#include <QToolBar>
 #include <QToolButton>
 #include <QtTest/QtTest>
 
@@ -615,6 +623,139 @@ class TestUiModelsAndTeardown : public QObject {
     QVERIFY(hoverTip->styleSheet().contains(lightPal.surfaceHex, Qt::CaseInsensitive));
     hoverTip->hide();
     mw.setCoordinator(nullptr);
+  }
+
+  void testStatusBarMessageVisibilityAndFontScaledToolbarDockMetrics() {
+    QSettings initSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    const int savedUiPt = initSettings.value(QStringLiteral("appearance/ui_font_size"), 10).toInt();
+    const int savedCodePt = initSettings.value(QStringLiteral("appearance/code_font_size"), 10).toInt();
+
+    gridlock::ui::MainWindow mw;
+    struct FontRestoreGuard {
+      gridlock::ui::MainWindow* win;
+      int uiPt;
+      int codePt;
+      ~FontRestoreGuard() {
+        if (win) win->applyTypographySettings(QString(), uiPt, QString(), codePt);
+      }
+    } fontGuard{&mw, savedUiPt, savedCodePt};
+
+    mw.applyTypographySettings(QString(), 10, QString(), 10);
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    QStatusBar* bar = mw.statusBar();
+    auto* telemetry = mw.findChild<QLabel*>(QStringLiteral("cutterStatusTelemetry"));
+    QVERIFY(bar && telemetry);
+    QCOMPARE(telemetry->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored);
+    QCOMPARE(telemetry->minimumWidth(), 0);
+    QVERIFY(telemetry->isVisible());
+    QVERIFY(!telemetry->text().isEmpty());
+    QCOMPARE(telemetry->toolTip(), telemetry->text());
+
+    bar->showMessage(QStringLiteral("Workspace snapshot saved"), 5000);
+    QApplication::processEvents();
+    QCOMPARE(bar->currentMessage(), QStringLiteral("Workspace snapshot saved"));
+    QVERIFY(!telemetry->isVisible());
+
+    bar->clearMessage();
+    QApplication::processEvents();
+    QVERIFY(bar->currentMessage().isEmpty());
+    QVERIFY(telemetry->isVisible());
+
+    const QString fullBeforeNarrow = telemetry->text();
+    telemetry->resize(72, telemetry->height());
+    QApplication::processEvents();
+    QCOMPARE(telemetry->text(), fullBeforeNarrow);
+    QCOMPARE(telemetry->toolTip(), fullBeforeNarrow);
+    const QString elidedProp = telemetry->property("gl_elided_text").toString();
+    QVERIFY(!elidedProp.isEmpty() && elidedProp.size() < fullBeforeNarrow.size());
+
+    auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+    auto* targetSel = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
+    auto* launchCfgSel = mw.findChild<QComboBox*>(QStringLiteral("toolbarLaunchConfigSelector"));
+    auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"));
+    auto* scopeCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarExecutionScopeCombo"));
+    auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
+    QVERIFY(mainTb && targetSel && launchCfgSel && rankSpin && scopeCombo && seekBar);
+    QCOMPARE(mainTb->maximumHeight(), QWIDGETSIZE_MAX);
+    QVERIFY(seekBar->minimumWidth() >= 60 && seekBar->maximumWidth() >= 150);
+    QVERIFY(launchCfgSel->width() >= 96);
+
+    QDockWidget* sampleDock = nullptr;
+    QToolButton* sampleFloatBtn = nullptr;
+    for (auto* d : mw.findChildren<QDockWidget*>()) {
+      if (d && d->titleBarWidget() && d->titleBarWidget()->objectName() == QLatin1String("customDockHeader")) {
+        auto* lbl = d->titleBarWidget()->findChild<QLabel*>();
+        auto* fb = d->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"));
+        if (lbl && fb && lbl->text().size() >= 12) {
+          sampleDock = d;
+          sampleFloatBtn = fb;
+          break;
+        }
+      }
+    }
+    QVERIFY(sampleDock && sampleFloatBtn);
+
+    const int baseTbMinH = mainTb->minimumHeight();
+    const int baseCtrlH = targetSel->height();
+    const int baseTargetW = targetSel->width();
+    const int baseLaunchW = launchCfgSel->width();
+    const int baseRankW = rankSpin->width();
+    const int baseScopeW = scopeCombo->width();
+    const int baseSeekMinW = seekBar->minimumWidth();
+    const int baseSeekMaxW = seekBar->maximumWidth();
+    const int baseDockMinW = sampleDock->minimumWidth();
+    sampleFloatBtn->ensurePolished();
+    const int baseFloatBtnMinW = sampleFloatBtn->minimumWidth();
+
+    mw.applyTypographySettings(QString(), 16, QString(), 10);
+    QApplication::processEvents();
+    sampleFloatBtn->ensurePolished();
+    QCOMPARE(mainTb->maximumHeight(), QWIDGETSIZE_MAX);
+    QVERIFY(mainTb->minimumHeight() > baseTbMinH);
+    QVERIFY(targetSel->height() > baseCtrlH);
+    QVERIFY(targetSel->width() > baseTargetW);
+    QVERIFY(launchCfgSel->width() > baseLaunchW);
+    QVERIFY(rankSpin->width() > baseRankW);
+    QVERIFY(scopeCombo->width() > baseScopeW);
+    QVERIFY(seekBar->minimumWidth() > baseSeekMinW);
+    QVERIFY(seekBar->maximumWidth() > baseSeekMaxW);
+    QVERIFY(sampleDock->minimumWidth() > baseDockMinW);
+    QVERIFY(sampleFloatBtn->minimumWidth() > baseFloatBtnMinW);
+
+    mw.applyTypographySettings(QString(), 10, QString(), 10);
+    QApplication::processEvents();
+    sampleFloatBtn->ensurePolished();
+    QCOMPARE(mainTb->minimumHeight(), baseTbMinH);
+    QCOMPARE(targetSel->height(), baseCtrlH);
+    QCOMPARE(targetSel->width(), baseTargetW);
+    QCOMPARE(launchCfgSel->width(), baseLaunchW);
+    QCOMPARE(rankSpin->width(), baseRankW);
+    QCOMPARE(scopeCombo->width(), baseScopeW);
+    QCOMPARE(seekBar->minimumWidth(), baseSeekMinW);
+    QCOMPARE(seekBar->maximumWidth(), baseSeekMaxW);
+    QCOMPARE(sampleDock->minimumWidth(), baseDockMinW);
+    QCOMPARE(sampleFloatBtn->minimumWidth(), baseFloatBtnMinW);
+
+    QComboBox wideCombo(&mw);
+    wideCombo.resize(140, 26);
+    wideCombo.addItem(QString(420, QLatin1Char('M')));
+    wideCombo.show();
+    QEvent polishEv(QEvent::Polish);
+    QCoreApplication::sendEvent(&wideCombo, &polishEv);
+    QVERIFY(wideCombo.view() != nullptr);
+    QCOMPARE(wideCombo.view()->textElideMode(), Qt::ElideMiddle);
+    if (QScreen* scr = wideCombo.screen() ? wideCombo.screen() : QGuiApplication::primaryScreen()) {
+      const int maxAllowed = (std::max)(wideCombo.width(), (scr->availableGeometry().width() * 60) / 100);
+      QVERIFY2(wideCombo.view()->minimumWidth() <= maxAllowed,
+               qPrintable(QStringLiteral("Combo popup minW=%1 exceeded 60%% screen cap=%2")
+                              .arg(wideCombo.view()->minimumWidth())
+                              .arg(maxAllowed)));
+    }
+    wideCombo.hide();
+    mw.hide();
   }
 };
 

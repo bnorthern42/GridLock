@@ -131,8 +131,10 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
   const QString uiPtStr = QString::number(uiPt, 'g', 4);
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-  const int minH = (std::max)(24, qRound(uiPt) + 14);
-  const int maxH = (std::max)(28, qRound(uiPt) + 18);
+  const int hdrBtnPx = (std::max)(18, qRound(uiPt) + 8);
+  const int uiFmH = QFontMetrics(gridlock::core::ThemeManager::uiFont(uiPt)).height();
+  const int minH = (std::max)(24, (std::max)(uiFmH + 8, hdrBtnPx + 6));
+  const int maxH = minH + 4;
   header->setMinimumHeight(minH);
   header->setMaximumHeight(maxH);
   header->setMinimumWidth(0);
@@ -142,9 +144,10 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
       "#customDockHeader[collapsed=\"true\"] { background: transparent; border: none; margin: 0px; padding: 0px; } "
       "#customDockHeader QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; padding-left: 4px; } "
       "#dockFloatBtn, #dockCloseBtn { background: transparent; color: %3; border: none; font-family: %4; font-size: %5pt; "
-      "font-weight: 700; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; padding: 0px; } "
+      "font-weight: 700; min-width: %6px; max-width: %6px; min-height: %6px; max-height: %6px; padding: 0px; } "
       "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; }")
-      .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPtStr));
+      .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPtStr)
+      .arg(hdrBtnPx));
 
   auto* hLayout = new QHBoxLayout(header);
   hLayout->setContentsMargins(4, 2, 2, 2);
@@ -176,11 +179,11 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   QFont titleFont = gridlock::core::ThemeManager::uiFont(uiPt);
   titleFont.setWeight(QFont::Bold);
   const int titleAdvance = QFontMetrics(titleFont).horizontalAdvance(titleText);
-  const int minHeaderWidth = (std::max)(150, titleAdvance + 56);
+  const int minHeaderWidth = (std::max)(150, titleAdvance + 2 * hdrBtnPx + 20);
   header->setExpandedMinimumWidth(minHeaderWidth);
   header->installEventFilter(this);
   dock->setTitleBarWidget(header);
-  dock->setMinimumWidth((std::max)(dock->minimumWidth(), minHeaderWidth));
+  dock->setMinimumWidth(minHeaderWidth);
 
   // Keep redundant #customDockHeader visibility synced as docks tabify, float, hide, or relocate.
   auto triggerSync = [this]() {
@@ -201,8 +204,10 @@ void MainWindow::syncDockHeaderVisibility() {
   QScopedValueRollback<bool> guard(m_syncingDockHeaders, true);
 
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
-  const int minH = (std::max)(24, qRound(uiPt) + 14);
-  const int maxH = (std::max)(28, qRound(uiPt) + 18);
+  const int hdrBtnPx = (std::max)(18, qRound(uiPt) + 8);
+  const int uiFmH = QFontMetrics(gridlock::core::ThemeManager::uiFont(uiPt)).height();
+  const int minH = (std::max)(24, (std::max)(uiFmH + 8, hdrBtnPx + 6));
+  const int maxH = minH + 4;
 
   for (QDockWidget* dock : findChildren<QDockWidget*>()) {
     if (!dock) continue;
@@ -224,7 +229,9 @@ void MainWindow::syncDockHeaderVisibility() {
       if (auto* titleLabel = hdr->findChild<QLabel*>()) {
         QFont titleFont = gridlock::core::ThemeManager::uiFont(uiPt);
         titleFont.setWeight(QFont::Bold);
-        collapsible->setExpandedMinimumWidth((std::max)(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 56));
+        const int minHdrW = (std::max)(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 2 * hdrBtnPx + 20);
+        collapsible->setExpandedMinimumWidth(minHdrW);
+        dock->setMinimumWidth(minHdrW);
       }
       collapsible->setCollapsed(collapseHeader, minH, maxH);
     } else if (collapseHeader) {

@@ -1,10 +1,6 @@
 /**
  * @file MainWindowDocks.cpp
- * @brief Dock management, floating/redocking, bottom tool rail, and workstation theme propagation.
- *
- * Implements panel detachment into floating tool windows and redocking back into home
- * splitters or dock areas, bottom tool-window group selection, monitor screen routing,
- * and full-workstation dynamic theme propagation across chrome toolbars and dock headers.
+ * @brief Dock management, floating/redocking, status bar setup, and bottom tool rail routing.
  */
 
 #include "MainWindow.hpp"
@@ -44,7 +40,8 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
-#include "../../core/managers/ConfigManager.hpp"
+#include <QResizeEvent>
+#include <QStyleOption>
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QMenu>
@@ -428,14 +425,38 @@ bool MainWindow::handleDockHeaderEvent(QObject* watched, QEvent* event) {
   return false;
 }
 
+namespace {
+class ElidingStatusLabel final : public QLabel {
+ public:
+  using QLabel::QLabel;
+  QSize minimumSizeHint() const override { return QSize(0, QLabel::minimumSizeHint().height()); }
+ protected:
+  void resizeEvent(QResizeEvent* e) override {
+    QLabel::resizeEvent(e);
+    setProperty("gl_elided_text", fontMetrics().elidedText(text(), Qt::ElideRight, (std::max)(0, contentsRect().width())));
+  }
+  void paintEvent(QPaintEvent*) override {
+    QPainter p(this);
+    QStyleOption opt;
+    opt.initFrom(this);
+    const QString elided = fontMetrics().elidedText(text(), Qt::ElideRight, (std::max)(0, contentsRect().width()));
+    style()->drawItemText(&p, contentsRect(), static_cast<int>(alignment()), opt.palette, isEnabled(), elided, foregroundRole());
+  }
+};
+}  // namespace
+
 /** @brief Constructs status bar telemetry, Vim mode indicator, and Git branch labels. */
 void MainWindow::setupStatusBar() {
   QStatusBar *bar = statusBar();
   bar->setObjectName(QStringLiteral("cutterStatusBar"));
   bar->setSizeGripEnabled(false); bar->setContentsMargins(6, 0, 6, 0);
   if (m_currentSeekOrPc == QStringLiteral("0x00000000") || m_currentSeekOrPc.isEmpty()) m_currentSeekOrPc = QStringLiteral("—");
-  m_statusTelemetryLabel = new QLabel(bar); m_statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
-  m_statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft); bar->addPermanentWidget(m_statusTelemetryLabel, 1);
+  m_statusTelemetryLabel = new ElidingStatusLabel(bar);
+  m_statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
+  m_statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+  m_statusTelemetryLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_statusTelemetryLabel->setMinimumWidth(0);
+  bar->addWidget(m_statusTelemetryLabel, 1);
 
   m_statusVimPendingLabel = new QLabel(bar); m_statusVimPendingLabel->setObjectName(QStringLiteral("statusVimPendingKeys"));
   m_statusVimPendingLabel->setVisible(false); bar->addPermanentWidget(m_statusVimPendingLabel, 0);
@@ -456,32 +477,21 @@ void MainWindow::setupStatusBar() {
   updateVimStatusIndicator();
 }
 
-/**
- * @brief Checks if backward history traversal is possible.
- * @return True if previous address entries exist in the history stack.
- */
+/** @brief Returns true if backward address history traversal is possible. */
 bool MainWindow::canNavigateBack() const { return m_seekHistoryIndex > 0; }
 
-/**
- * @brief Checks if forward history traversal is possible.
- * @return True if forward address entries exist beyond current index.
- */
+/** @brief Returns true if forward address history traversal is possible. */
 bool MainWindow::canNavigateForward() const {
   return m_seekHistoryIndex >= 0 && m_seekHistoryIndex + 1 < m_seekHistory.size();
 }
 
-/**
- * @brief Synchronizes enabled/disabled state of toolbar navigation buttons.
- */
+/** @brief Synchronizes enabled/disabled state of toolbar navigation buttons. */
 void MainWindow::updateNavigationButtons() {
   if (m_navBackBtn) m_navBackBtn->setEnabled(canNavigateBack());
   if (m_navForwardBtn) m_navForwardBtn->setEnabled(canNavigateForward());
 }
 
-/**
- * @brief Navigates backward in the address seek history stack.
- * @return True if previous address was reached and synchronized.
- */
+/** @brief Navigates backward in the address seek history stack. */
 bool MainWindow::navigateBack() {
   if (!canNavigateBack()) return false;
   --m_seekHistoryIndex;
@@ -492,10 +502,7 @@ bool MainWindow::navigateBack() {
   return ok;
 }
 
-/**
- * @brief Navigates forward in the address seek history stack.
- * @return True if next address was reached and synchronized.
- */
+/** @brief Navigates forward in the address seek history stack. */
 bool MainWindow::navigateForward() {
   if (!canNavigateForward()) return false;
   ++m_seekHistoryIndex;
@@ -506,20 +513,13 @@ bool MainWindow::navigateForward() {
   return ok;
 }
 
-/**
- * @brief Returns the ordered list of bottom tool-window icon rail group identifiers.
- * @return List containing {"Debug", "MPI", "Terminal", "Docs"}.
- */
+/** @brief Returns the ordered list of bottom tool-window icon rail group identifiers. */
 QStringList MainWindow::bottomToolGroups() const {
   return {QStringLiteral("Debug"), QStringLiteral("MPI"),
           QStringLiteral("Terminal"), QStringLiteral("Docs")};
 }
 
-/**
- * @brief Maps a BottomConsoleTabs index to its parent tool-window rail group name.
- * @param tabIndex Zero-based tab index inside m_bottomTabs.
- * @return Group identifier ("Debug", "MPI", "Terminal", or "Docs"), or empty if out of range.
- */
+/** @brief Maps a BottomConsoleTabs index to its parent tool-window rail group name. */
 QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (!m_bottomTabs || tabIndex < 0 || tabIndex >= m_bottomTabs->count()) return {};
   const QWidget* page = m_bottomTabs->widget(tabIndex);

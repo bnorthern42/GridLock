@@ -523,7 +523,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QVERIFY2(tbList->count() == 1 && !remTbBtn->isEnabled(), "ToolbarSettingsPage must disable Remove when only one real control remains");
         mainTb->setOrientation(Qt::Vertical); QVERIFY(mainTb->maximumHeight() > 32);
         for (QAction* a : mw.findChildren<QAction*>()) if (a->text() == QStringLiteral("Reset Toolbars")) { a->trigger(); break; }
-        QVERIFY(mainTb->orientation() == Qt::Horizontal && mainTb->maximumHeight() == 32 && mw.toolBarBreak(navTb) && (navTb->allowedAreas() == (Qt::TopToolBarArea | Qt::BottomToolBarArea)));
+        QVERIFY(mainTb->orientation() == Qt::Horizontal && mainTb->maximumHeight() == QWIDGETSIZE_MAX && mainTb->minimumHeight() >= 28 && mw.toolBarBreak(navTb) && (navTb->allowedAreas() == (Qt::TopToolBarArea | Qt::BottomToolBarArea)));
         resetTbBtn->click(); bb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QCOMPARE(cfg.toolbarLayout(), cfg.defaultToolbarLayout());
         QVERIFY2(launchOptBtn->isVisible() && targetSel->x() < launchOptBtn->x() && launchOptBtn->x() < searchBtn->x(), qPrintable(QStringLiteral("reset targetX=%1 optX=%2 searchX=%3").arg(targetSel->x()).arg(launchOptBtn->x()).arg(searchBtn->x())));
