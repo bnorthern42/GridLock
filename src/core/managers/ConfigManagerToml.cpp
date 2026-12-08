@@ -580,4 +580,61 @@ void ConfigManager::revokeWorkspacePluginTrust(const QString& canonicalPath) {
   }
 }
 
+QByteArray ConfigManager::eventPointsJson(const QString& targetExecutable) const {
+  QString targetKey = targetExecutable;
+  if (!m_workspacePath.isEmpty()) {
+    if (targetKey.isEmpty()) targetKey = QString::fromStdString(loadProjectSettings().targetBinary);
+    const QString workspaceFile = QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    try {
+      toml::table tbl = toml::parse_file(workspaceFile.toStdString());
+      if (const auto* epTbl = tbl["event_points"].as_table()) {
+        if (const auto* node = epTbl->get(targetKey.toStdString()); node && node->is_string()) {
+          return QByteArray::fromStdString(node->as_string()->get());
+        }
+        if (const auto* defNode = epTbl->get("default"); defNode && defNode->is_string()) {
+          return QByteArray::fromStdString(defNode->as_string()->get());
+        }
+      }
+    } catch (...) {
+    }
+    return {};
+  }
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  return s.value(QStringLiteral("event_points/%1").arg(targetKey.isEmpty() ? QStringLiteral("default") : targetKey))
+      .toByteArray();
+}
+
+void ConfigManager::saveEventPointsJson(const QByteArray& jsonUtf8, const QString& targetExecutable) {
+  QString targetKey = targetExecutable;
+  if (!m_workspacePath.isEmpty()) {
+    if (targetKey.isEmpty()) targetKey = QString::fromStdString(loadProjectSettings().targetBinary);
+    QDir dir(m_workspacePath);
+    QDir().mkpath(dir.filePath(QStringLiteral(".gridlock")));
+    const QString workspaceFile = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
+    toml::table tbl;
+    if (QFileInfo::exists(workspaceFile)) {
+      try {
+        tbl = toml::parse_file(workspaceFile.toStdString());
+      } catch (...) {
+        return;
+      }
+    }
+    toml::table epTbl;
+    if (const auto* existing = tbl["event_points"].as_table()) epTbl = *existing;
+    epTbl.insert_or_assign(targetKey.toStdString(), jsonUtf8.toStdString());
+    tbl.insert_or_assign("event_points", epTbl);
+    std::ostringstream oss;
+    oss << tbl;
+    QSaveFile sf(workspaceFile);
+    if (sf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+      sf.write(oss.str().c_str(), static_cast<qint64>(oss.str().size()));
+      (void)sf.commit();
+    }
+    return;
+  }
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("event_points/%1").arg(targetKey.isEmpty() ? QStringLiteral("default") : targetKey),
+             jsonUtf8);
+}
+
 }  // namespace gridlock::core

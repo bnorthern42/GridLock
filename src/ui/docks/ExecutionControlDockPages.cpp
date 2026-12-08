@@ -304,7 +304,8 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   buildTimingMetricsTab();
 
   cardLayout->addWidget(m_detailTabs);
-  parentLayout->addWidget(m_detailCard);
+  m_detailCard->setMinimumHeight(200);
+  if (parentLayout) parentLayout->addWidget(m_detailCard);
 }
 
 void ExecutionControlDock::rebuildActionPills(const QVector<EventAction>& actions) {

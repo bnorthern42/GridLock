@@ -364,8 +364,9 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             }
         });
         connect(m_coordinator, &IBackendCoordinator::rankStopped, this,
-                [self](int rankId, int, const QString&, const QString& file, int, const QString& func, uint64_t pc) {
+                [self](int rankId, int, const QString&, const QString& file, int line, const QString& func, uint64_t pc) {
                     if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    if (self->handleNonGdbTimepointStop(rankId, file, line)) return;
                     if (rankId == self->m_focusedRank && pc != 0ULL) {
                         if (gridlock::mi::isMissingSourceFile(file)) {
                             self->focusDisassemblyFallbackForStop(rankId, pc, func);
@@ -717,7 +718,7 @@ void MainWindow::resetForTestReuse(int width, int height) {
     }
     if (m_bottomConsoleMaximized) toggleMaximizeBottomConsole();
     redockAllFloatingPanels();
-    if (auto* ecc = findChild<QDockWidget*>(QStringLiteral("ExecutionControlDock"))) { ecc->setFloating(true); ecc->resize(880, 620); ecc->setProperty("gl_exec_positioned", false); ecc->hide(); }
+    if (auto* ecc = findChild<QDockWidget*>(QStringLiteral("ExecutionControlDock"))) { ecc->setFloating(true); ecc->resize(960, 660); ecc->setProperty("gl_exec_positioned", false); ecc->hide(); }
     if (m_disassemblySplitPinned) toggleDisassemblySplit();
     m_disassemblySplitOrientationOverride.reset();
 

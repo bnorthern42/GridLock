@@ -6,6 +6,7 @@
 
 #include "ExecutionControlDock.hpp"
 
+#include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 
 #include <QAbstractItemView>
@@ -13,13 +14,45 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QMenu>
+#include <QResizeEvent>
+#include <QSettings>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <memory>
 
 namespace gridlock::ui {
 
 using namespace core::execution;
+
+QSize ExecutionControlDock::preferredFloatingSize(const QSize& maxBounds) const {
+  QSize sz = m_lastFloatingSize;
+  if (!sz.isValid() || sz.width() < 760 || sz.height() < 520) {
+    QSettings s(core::ConfigManager::instance().debuggerSettingsPath(), QSettings::IniFormat);
+    const QSize saved = s.value(QStringLiteral("ui/execution_control_popup_size")).toSize();
+    if (saved.isValid() && saved.width() >= 760 && saved.height() >= 520) {
+      sz = saved;
+    } else {
+      sz = QSize(960, 660);
+    }
+  }
+  if (maxBounds.isValid() && maxBounds.width() > 0 && maxBounds.height() > 0) {
+    const int maxW = std::max(760, maxBounds.width() - 48);
+    const int maxH = std::max(520, maxBounds.height() - 48);
+    sz.setWidth(std::clamp(sz.width(), 760, maxW));
+    sz.setHeight(std::clamp(sz.height(), 520, maxH));
+  }
+  return sz;
+}
+
+void ExecutionControlDock::resizeEvent(QResizeEvent* event) {
+  QDockWidget::resizeEvent(event);
+  if (isFloating() && isVisible() && width() >= 760 && height() >= 520) {
+    m_lastFloatingSize = size();
+    QSettings s(core::ConfigManager::instance().debuggerSettingsPath(), QSettings::IniFormat);
+    s.setValue(QStringLiteral("ui/execution_control_popup_size"), m_lastFloatingSize);
+  }
+}
 
 void ExecutionControlDock::buildTimingMetricsTab() {
   m_timingMetricsTab = new QWidget(m_detailTabs);
@@ -136,7 +169,8 @@ void ExecutionControlDock::refreshTimingMetricsTab(uint64_t eventPointId) {
       auto* tsItem = new QTableWidgetItem(tsText);
       auto* rankItem = new QTableWidgetItem(rankText);
       auto* rangeItem = new QTableWidgetItem(e.targetRange);
-      auto* dtItem = new QTableWidgetItem(TimepointTracker::formatElapsedDuration(e.elapsedMs));
+      auto* dtItem = new QTableWidgetItem(
+          e.isLogOnly ? QStringLiteral("LOG") : TimepointTracker::formatElapsedDuration(e.elapsedMs));
       tsItem->setToolTip(e.formattedLine);
       rangeItem->setToolTip(e.formattedLine);
       dtItem->setToolTip(e.formattedLine);

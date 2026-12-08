@@ -503,6 +503,50 @@ class TestExecutionControlDock : public QObject {
     QCOMPARE(log.size(), 1);
     QVERIFY(log[0].formattedLine.contains(QStringLiteral("Rank 1 (main.cpp:12) -> Rank 2 (bob.cpp:2)")));
   }
+
+  void testFloatingPopupResizableAndVerticalSplitterTableHeight() {
+    EventPointRegistry reg;
+    for (int i = 0; i < 5; ++i) {
+      EventPointSpec tp;
+      tp.type = EventPointType::Timepoint;
+      tp.file = QStringLiteral("/ws/mfemSolver.cpp");
+      tp.line = 10 + i * 10;
+      tp.endFile = tp.file;
+      tp.endLine = 15 + i * 10;
+      tp.endTarget = QStringLiteral("mfemSolver.cpp:%1").arg(tp.endLine);
+      (void)reg.addEventPoint(std::move(tp));
+    }
+
+    gridlock::ui::ExecutionControlDock dock(&reg);
+    dock.setFloating(true);
+    dock.resize(960, 660);
+    dock.show();
+    QCoreApplication::processEvents();
+
+    QVERIFY(dock.minimumWidth() < dock.maximumWidth());
+    QVERIFY(dock.minimumHeight() < dock.maximumHeight());
+    QVERIFY(dock.sizeGrip() != nullptr);
+    QVERIFY(dock.sizeGrip()->isVisible());
+
+    QSplitter* splitter = dock.eventPointsSplitter();
+    QVERIFY(splitter != nullptr);
+    QCOMPARE(splitter->orientation(), Qt::Vertical);
+    QVERIFY(!splitter->childrenCollapsible());
+    QCOMPARE(splitter->count(), 2);
+
+    dock.selectCategory(SidebarCategory::Timepoints);
+    QCoreApplication::processEvents();
+    QTableWidget* table = dock.eventPointsTable();
+    QVERIFY(table != nullptr);
+    QCOMPARE(table->rowCount(), 5);
+    QVERIFY2(table->height() >= 140,
+             qPrintable(QStringLiteral("Expected Event Points table height >= 140, got %1").arg(table->height())));
+
+    // Resizing the floating popup must persist in preferredFloatingSize() across hide/show.
+    dock.resize(1080, 720);
+    QCoreApplication::processEvents();
+    QCOMPARE(dock.preferredFloatingSize(), QSize(1080, 720));
+  }
 };
 
 int run_execution_control_dock(int argc, char** argv) {

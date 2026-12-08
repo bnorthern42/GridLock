@@ -410,6 +410,7 @@ void MainWindow::startTargetWorkflow() {
             }
         }
         gridlock::core::BreakpointManager::instance().syncToCoordinator(m_coordinator);
+        syncRegisteredEventPointsToCoordinator();
         for (const auto& symBp : gridlock::core::BreakpointManager::instance().symbolicBreakpoints()) {
             if (symBp.enabled) ++activeUserBpCount;
         }
@@ -746,12 +747,14 @@ void MainWindow::persistBreakpointMetadataToConfig(const QString& targetBinary) 
         if (!symBp.symbol.trimmed().isEmpty()) configs.append(symBp);
     }
     gridlock::core::ConfigManager::instance().saveBreakpointConfigs(configs, targetBinary);
+    savePersistedTimepoints(targetBinary);
 }
 
 void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
     m_persistentBreakpoints.clear();
     m_breakpointRankMeta.clear();
     gridlock::core::BreakpointManager::instance().loadFromConfig(targetBinary);
+    loadPersistedTimepoints(targetBinary);
     QSettings prefs(QStringLiteral("gridlock"), QStringLiteral("preferences"));
     if (prefs.value(QStringLiteral("behavior/restore_breakpoints"), QStringLiteral("Always"))
             .toString()

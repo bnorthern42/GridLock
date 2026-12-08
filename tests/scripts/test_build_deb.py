@@ -49,7 +49,7 @@ class TestBuildDebScript(unittest.TestCase):
                     "--out-dir",
                     str(out_dir),
                     "--version",
-                    "v0.14.1",
+                    "v0.14.2",
                     "--arch",
                     "amd64",
                     "--stage-only",
@@ -76,7 +76,7 @@ class TestBuildDebScript(unittest.TestCase):
 
             control = control_path.read_text(encoding="utf-8")
             self.assertIn("Package: gridlock\n", control)
-            self.assertIn("Version: 0.14.1\n", control)
+            self.assertIn("Version: 0.14.2\n", control)
             self.assertIn("Architecture: amd64\n", control)
             self.assertIn("Section: devel\n", control)
             self.assertIn("Priority: optional\n", control)
@@ -120,7 +120,7 @@ class TestBuildDebScript(unittest.TestCase):
                     "--out-dir",
                     str(out_dir),
                     "--version",
-                    "v0.14.1",
+                    "v0.14.2",
                     "--arch",
                     "amd64",
                 ],
@@ -131,15 +131,15 @@ class TestBuildDebScript(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
 
-            deb_file = out_dir / "gridlock_0.14.1_amd64.deb"
-            sha_file = out_dir / "gridlock_0.14.1_amd64.deb.sha256"
+            deb_file = out_dir / "gridlock_0.14.2_amd64.deb"
+            sha_file = out_dir / "gridlock_0.14.2_amd64.deb.sha256"
             self.assertTrue(deb_file.is_file())
             self.assertTrue(sha_file.is_file())
 
             expected_hex = hashlib.sha256(deb_file.read_bytes()).hexdigest()
             sha_text = sha_file.read_text(encoding="utf-8").strip()
             self.assertIn(expected_hex, sha_text)
-            self.assertIn("gridlock_0.14.1_amd64.deb", sha_text)
+            self.assertIn("gridlock_0.14.2_amd64.deb", sha_text)
 
 
 if __name__ == "__main__":

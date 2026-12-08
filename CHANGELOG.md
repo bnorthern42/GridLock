@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-07
+
+### Fixed
+- **Resizable Floating Execution Control Center (`ExecutionControlDock`, `MainWindowDockHeaders`):** Enabled full interactive edge/corner resizing on the floating **Execution Control Center** popup (`minimumSize 760×520`, unclamped maximum size, screen-clamped `960×660` default, bottom-right `QSizeGrip`, and persisted user-resized dimensions across open/close cycles).
+- **Unclipped Event Points Table Layout (`ExecutionControlDock`, `ExecutionControlDockPages`):** Wrapped the upper Event Points `QTableWidget` (`minimumHeight 150px`, `28px` rows) and lower detail card (`minimumHeight 200px`) in a non-collapsible vertical `QSplitter` (`220px / 360px` initial split) so multiple timepoint rows render cleanly and can be resized interactively.
+- **Multi-Run Timepoint Persistence & Automatic Re-Arming (`EventPointSerializer`, `ConfigManagerToml`, `EventPointEditorDialogSync`, `MainWindowDebugger`, `MainWindowLaunch`):** Saved all `TM-*` timepoint definitions (`T0`/`T1` locations, per-endpoint rank scopes, conditions, enabled state, and actions) to `.gridlock/workspace.toml` (`[event_points]`, with `QSettings` fallback), kept definitions intact across stop/re-run cycles, and automatically re-armed both `T0` and `T1` breakpoints on every launch/attach while clearing stale open starts.
+- **Timepoint `Log message` Action Execution & Live Output Delivery (`TimepointTracker`, `ActionPipelineEditorWidget`, `GdbMiParser`, `MainWindowDockHeaders`, `MainWindowLifecycle`):** Committed `Log message` edits live on text changes even when `Suspend execution` is unchecked, expanded `{rank}`, `{file}`, `{line}`, `{id}`, `{point}` (`T0`/`T1`), and `{dt}` templates on `T0`/`T1` hits, emitted formatted `[TM-xxx] [Rank r] file:line (T0|T1): ...` entries to **Hit History**, **Timing Metrics**, and **Program Output**, and auto-continued non-stopping timepoint hits across GDB and DAP backends.
+
 ## [0.14.1] - 2026-12-07
 
 ### Added

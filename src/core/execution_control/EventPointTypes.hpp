@@ -92,6 +92,22 @@ struct TriggerScope {
   [[nodiscard]] static TriggerScope fromLegacyRankFilter(int rankFilter) {
     return (rankFilter < 0) ? allRanks() : rankList({rankFilter});
   }
+  [[nodiscard]] bool matchesRank(int rank) const noexcept {
+    switch (kind) {
+      case TriggerScopeKind::AllRanks:
+        return true;
+      case TriggerScopeKind::RankRange: {
+        const int lo = (rangeStart <= rangeEnd) ? rangeStart : rangeEnd;
+        const int hi = (rangeStart <= rangeEnd) ? rangeEnd : rangeStart;
+        return rank >= lo && rank <= hi;
+      }
+      case TriggerScopeKind::RankList:
+        return ranks.contains(rank);
+      case TriggerScopeKind::CurrentThread:
+        return rank == targetRank;
+    }
+    return false;
+  }
   [[nodiscard]] QString toDisplayString() const;
   [[nodiscard]] static TriggerScope parseSpec(const QString& spec);
 };
@@ -272,11 +288,14 @@ struct EventPointSpec {
   QVector<EventAction> actions;
   uint64_t hitCount = 0;
 
-  [[nodiscard]] bool hasSuspendAction() const noexcept {
+  [[nodiscard]] bool hasAction(EventActionKind kind) const noexcept {
     for (const auto& act : actions) {
-      if (act.kind == EventActionKind::Suspend) return true;
+      if (act.kind == kind) return true;
     }
     return false;
+  }
+  [[nodiscard]] bool hasSuspendAction() const noexcept {
+    return hasAction(EventActionKind::Suspend);
   }
   [[nodiscard]] TriggerScope effectiveStartScope() const;
   [[nodiscard]] TriggerScope effectiveEndScope() const;

@@ -33,7 +33,7 @@ struct PendingTimepointStart {
   [[nodiscard]] bool isValid() const noexcept { return !file.isEmpty() && line > 0; }
 };
 
-/** @brief Individual chronological interval hit entry recorded on `T0 -> T1` completion. */
+/** @brief Individual chronological interval or log hit entry recorded on `T0`/`T1`. */
 struct TimepointHitEntry {
   qint64 timestampMs = 0;
   int rank = 0;
@@ -43,6 +43,14 @@ struct TimepointHitEntry {
   QString targetRange;
   double elapsedMs = 0.0;
   QString formattedLine;
+  bool isLogOnly = false;
+};
+
+/** @brief Result returned by `TimepointTracker::handleBreakpointHit()`. */
+struct TimepointHitDispatch {
+  bool matchedAny = false;
+  bool shouldSuspend = false;
+  bool hasCoLocatedSourceBreakpoint = false;
 };
 
 /** @brief Per-rank rolling latency statistics for one `EventPointType::Timepoint`. */
@@ -125,6 +133,22 @@ class TimepointTracker : public QObject {
   /** @brief Clears all tracked timepoint state across every event point. */
   void resetAll();
 
+  /** @brief Clears dangling active `T0` starts at the beginning of a new run without deleting timepoints. */
+  void clearPendingRunStarts();
+
+  /** @brief Dispatches a live debugger breakpoint hit at `(rank, filePath, line)` to matching Timepoints. */
+  TimepointHitDispatch handleBreakpointHit(int rank,
+                                           const QString& filePath,
+                                           int line,
+                                           TimePoint ts = Clock::now());
+
+  /** @brief Expands `{rank}`, `{file}`, `{line}`, `{id}`, `{point}`, `{dt}` in a Timepoint `Log message`. */
+  [[nodiscard]] static QString expandTimepointLogTemplate(const EventPointSpec& spec,
+                                                          int rank,
+                                                          bool isStart,
+                                                          std::optional<double> elapsedMs,
+                                                          const QString& logTemplate);
+
   /** @brief Arms a shared pending `T0` anchor across open editor tabs (for cross-file/cross-rank pairing). */
   void setPendingStart(const PendingTimepointStart& pending);
 
@@ -151,6 +175,8 @@ class TimepointTracker : public QObject {
   void statsUpdated(uint64_t eventPointId);
   void intervalRecorded(uint64_t eventPointId,
                         const gridlock::core::execution::TimepointHitEntry& entry);
+  void logMessageRecorded(uint64_t eventPointId,
+                          const gridlock::core::execution::TimepointHitEntry& entry);
   void pendingStartChanged();
 
  private:

@@ -74,6 +74,14 @@ ExecutionControlDock::ExecutionControlDock(
   setAllowedAreas(Qt::AllDockWidgetAreas);
   setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable |
               QDockWidget::DockWidgetFloatable);
+  setMinimumSize(760, 520);
+  setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  connect(this, &QDockWidget::topLevelChanged, this, [this](bool floating) {
+    setMinimumSize(floating ? QSize(760, 520) : QSize(320, 260));
+    setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    if (m_sizeGrip) m_sizeGrip->setVisible(floating);
+  });
 
   if (m_registry) {
     connect(m_registry, &core::execution::EventPointRegistry::registryChanged, this, [this]() {
@@ -139,6 +147,10 @@ void ExecutionControlDock::buildUi() {
   footerLayout->addWidget(m_backendLabel);
   footerLayout->addStretch(1);
   footerLayout->addWidget(m_summaryStatsLabel);
+  m_sizeGrip = new QSizeGrip(m_footerFrame);
+  m_sizeGrip->setObjectName(QStringLiteral("executionControlSizeGrip"));
+  m_sizeGrip->setVisible(isFloating());
+  footerLayout->addWidget(m_sizeGrip, 0, Qt::AlignBottom | Qt::AlignRight);
   rootLayout->addWidget(m_footerFrame);
 
   setWidget(root);
@@ -262,6 +274,9 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
   m_table->setShowGrid(false);
   m_table->verticalHeader()->setVisible(false);
   m_table->verticalHeader()->setDefaultSectionSize(28);
+  m_table->verticalHeader()->setMinimumSectionSize(26);
+  m_table->setMinimumHeight(150);
+  m_table->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   auto* hh = m_table->horizontalHeader();
   hh->setSectionResizeMode(0, QHeaderView::Fixed);
   hh->setSectionResizeMode(1, QHeaderView::Stretch);
@@ -298,9 +313,17 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
       }
     }
   });
-  layout->addWidget(m_table, 1);
-
-  buildDetailCard(layout);
+  m_eventPointsSplitter = new QSplitter(Qt::Vertical, page);
+  m_eventPointsSplitter->setObjectName(QStringLiteral("eventPointsVerticalSplitter"));
+  m_eventPointsSplitter->setChildrenCollapsible(false);
+  m_eventPointsSplitter->setHandleWidth(6);
+  m_eventPointsSplitter->addWidget(m_table);
+  buildDetailCard(nullptr);
+  m_eventPointsSplitter->addWidget(m_detailCard);
+  m_eventPointsSplitter->setStretchFactor(0, 2);
+  m_eventPointsSplitter->setStretchFactor(1, 3);
+  m_eventPointsSplitter->setSizes({220, 360});
+  layout->addWidget(m_eventPointsSplitter, 1);
   return page;
 }
 
@@ -489,24 +512,24 @@ void ExecutionControlDock::refreshFromRegistry() {
 void ExecutionControlDock::setTimepointTracker(core::execution::TimepointTracker* tracker) {
   if (m_timepointConn) QObject::disconnect(m_timepointConn);
   if (m_timepointIntervalConn) QObject::disconnect(m_timepointIntervalConn);
+  if (m_timepointLogConn) QObject::disconnect(m_timepointLogConn);
   m_timepointTracker = tracker ? tracker : &core::execution::TimepointTracker::instance();
   if (!m_timepointTracker->registry() && m_registry) m_timepointTracker->setRegistry(m_registry);
   if (!m_timepointTracker->hitHistoryStore() && m_historyStore) {
     m_timepointTracker->setHitHistoryStore(m_historyStore);
   }
-  m_timepointConn = connect(m_timepointTracker, &core::execution::TimepointTracker::statsUpdated,
-                            this, [this](uint64_t epId) {
-                              if (!m_uiBuilt) return;
-                              if (epId == m_selectedEventPointId) refreshTimingMetricsTab(epId);
-                              refreshHitHistoryTable();
-                            });
+  auto onTpUpdate = [this](uint64_t epId) {
+    if (!m_uiBuilt) return;
+    if (epId == m_selectedEventPointId) refreshTimingMetricsTab(epId);
+    refreshHitHistoryTable();
+  };
+  m_timepointConn = connect(m_timepointTracker, &core::execution::TimepointTracker::statsUpdated, this, onTpUpdate);
   m_timepointIntervalConn = connect(
       m_timepointTracker, &core::execution::TimepointTracker::intervalRecorded, this,
-      [this](uint64_t epId, const core::execution::TimepointHitEntry&) {
-        if (!m_uiBuilt) return;
-        if (epId == m_selectedEventPointId) refreshTimingMetricsTab(epId);
-        refreshHitHistoryTable();
-      });
+      [onTpUpdate](uint64_t epId, const core::execution::TimepointHitEntry&) { onTpUpdate(epId); });
+  m_timepointLogConn = connect(
+      m_timepointTracker, &core::execution::TimepointTracker::logMessageRecorded, this,
+      [onTpUpdate](uint64_t epId, const core::execution::TimepointHitEntry&) { onTpUpdate(epId); });
   if (m_uiBuilt && m_selectedEventPointId != 0) {
     refreshTimingMetricsTab(m_selectedEventPointId);
   }
@@ -749,6 +772,7 @@ void ExecutionControlDock::reloadStyle() {
       "QHeaderView::section { background: %3; color: %5; border: none; border-bottom: 1px solid %4; "
       "padding: 4px 6px; font-size: 8pt; font-weight: 600; }\n"
       "QFrame#eventPointDetailsCard { background: %12; border: 1px solid %4; border-radius: 8px; }\n"
+      "QSplitter#eventPointsVerticalSplitter::handle { background: %4; height: 4px; margin: 2px 0; border-radius: 2px; }\n"
       "QLabel#detailTargetTitle { color: %2; font-size: 9.5pt; font-weight: 700; }\n"
       "QLabel#detailDisplayCode { color: %5; font-family: monospace; font-size: 8.5pt; }\n"
       "QLabel[gl_action_pill=\"true\"] { background: %11; color: %2; border: 1px solid %4; "

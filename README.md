@@ -2,7 +2,7 @@
 
 *A native, zero-license IDE for C/C++, Fortran, and scientific computing — built from the ground up with parallel and distributed programming as a first-class citizen.*
 
-[![release v0.14.1](https://img.shields.io/badge/release-v0.14.1-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.14.2](https://img.shields.io/badge/release-v0.14.2-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
