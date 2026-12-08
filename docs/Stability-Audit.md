@@ -1,177 +1,245 @@
-# GridLock Stability & Modernization Audit (v0.14.1)
+# GridLock Stability & Code Quality Audit (`v0.10.0`–`v0.14.1` → `v0.15` Plan)
 
-**Scope:** Active architecture, C++23/Qt6 modernization, plugin v2.0 hardening, and release quality-gate checklist for GridLock **`v0.14.1`**.
-**Archived Baseline:** All `v0.10.0` stability, security, protocol, lifecycle, and UI hardening items (`62 Completed | 1 Deferred`) are archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-**Reconciliation Status (`v0.14.1`):** **26 Completed (`[x]`) | 4 Open (`[ ]`)** actionable items across Section 1 (`1` completed, `0` open), Section 2 (`6` completed, `0` open), Section 3 (`0` completed, `3` open), Section 4 (`13` completed, `1` open), and Section 5 (`v0.12.0`–`v0.14.1` Hardening & Delivery: `6` completed, `0` open). All C/C++ source and header files under `src/`, `include/`, `plugins/`, and `tests/` remain strictly under the `800`-line `agent.md` ceiling (`0` files `>= 800` lines), with **`63/63`** headless Meson test suites and `tests/scripts/` Python tests passing.
-
----
-
-## Executive Summary
-
-| Section | Focus Area | Completed (`[x]`) | Open (`[ ]`) | Priority |
-| :--- | :--- | :---: | :---: | :---: |
-| **1. Directory & Module Layout** | Deferred `v0.10.0` `src/ui/` & `src/backend/` domain partitioning | 1 | 0 | Medium |
-| **2. C++23 & Qt6 Modernization** | Deferred `qt-cpp-review` type-safety, container, and API naming cleanups | 6 | 0 | Low-Medium |
-| **3. Scheduled Release Quality Gates** | Visual/DPI/contrast review, extended ASan/TSan soak, and file-size headroom | 0 | 3 | High |
-| **4. `qt-ui-design` UX & WCAG 2.2 Audit** | `4` Critical + `6` Warning + `3` Opportunity (completed), and `1` Opportunity UI/UX finding | 13 | 1 | Critical |
-| **5. `v0.12.0`–`v0.14.1` Hardening & Delivery** | `DEBUG` Source+Assembly split, floating popup chrome/geometry, async GDB/MI extraction, canvas input & `63/63` headless tests | 6 | 0 | High |
-| **Total** | **v0.14.1 Actionable Audit Plan** | **26** | **4** | |
+**Audit Window:** `v0.10.0..v0.14.1` (`HEAD` on `master`)  
+**Scope:** `337` production C++ files across `src/`, `plugins/`, and `include/` (`115,422` lines; excluding `external/` and `tests/`).  
+**Totals:** `1,535` deterministic lint findings (`20` rule IDs) + `165` deep-analysis findings (`A1`–`A6`) + `10` human-verification items (`I-001`–`I-010`).
 
 ---
 
-## 1. Deferred Architectural & Directory Grouping (v0.10.0 Carry-Over)
+## 1. Executive Summary & Audit History
 
-- [x] **Partition dense `src/ui/views/` and `src/ui/widgets/` by feature domain and fold single-purpose sibling directories (`src/ui/tutorial/`, `src/backend/`)** (`8296b16`):
-  - **Target Paths:** `meson.build`, `src/ui/views/{editor,disassembly,memory,mpi}/`, `src/ui/widgets/{mpi,console,explorer}/`, `src/ui/dialogs/tutorial/`, `src/automation/`.
-  - **Resolution:** Partitioned `src/ui/views/` and `src/ui/widgets/` by feature domain, moved `GdbConsoleWidget.{hpp,cpp}` to `src/ui/widgets/console/`, moved `TutorialDialog.{hpp,cpp}` to `src/ui/dialogs/tutorial/`, renamed `src/backend/` to `src/automation/`, updated all module `README.md` indexes, and refreshed `graphify` (`15,954` nodes).
+### 1.1 Prior Audit Baseline (`v0.10.0` – `v0.14.1` Resolved Work)
+- **Archived `v0.10.0` Baseline:** `62 Completed | 1 Deferred` items archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
+- **`v0.14.1` Hardening & Modernization (`26 Completed | 4 Open`):**
+  - **Completed (`26`):** `src/ui/` & `src/automation/` domain partitioning (`8296b16`), scoped `enum class` state/theme/perspective vocabularies (`80f16af`), `const`-correct accessors (`497d02f`), UTC ISO-8601 timestamps (`687b2d3`), `QHash` hot-path caches (`c4d5623`), C++23 `std::clamp`/structured bindings (`3d373fb`), `API-5` getter alignment (`2c91936`), `13/14` `qt-ui-design` WCAG 2.2 & DPI fixes, `DEBUG` Source+Assembly split, floating plugin popup chrome, GDB/MI async token stripping, 2D canvas input/timer lifecycle, x86/ARMv8 assembly highlighting, and `63/63` headless Meson test suites.
+  - **Carried Forward (`4` Open Release Gates):** HiDPI/contrast/custom-`QPainter` review (`docs/screenshots/`), extended ASan/UBSan + TSan soak (`scripts/stress_soak.sh`), caution-tier `< 800`-line file decomposition (`GdbConsoleWidget.cpp`, `PluginSettingsPage.cpp`, `PluginInstaller.cpp`, `MainWindowPlugins.cpp`, `PluginHostBridge.cpp`), and progressive disclosure overflow menus in `ArrayPlotDialog` / `PointerGraphDialog`.
 
----
+### 1.2 `v0.15` Remediation Workstreams Overview
 
-## 2. Deferred `qt-cpp-review` Modernization Backlog
-
-- [x] **Convert stringly-typed state, theme, perspective, gutter, and view-mode vocabularies to scoped `enum class` types** (`80f16af`):
-  - **Target Paths:** `src/RankState.hpp`, `src/core/managers/ThemeManager.{hpp,cpp}`, `src/ui/mainwindow/MainWindowPerspectives.cpp`, `src/ui/views/editor/SourceCodeTypes.hpp`, `src/ui/widgets/console/HpcConsoleWidget.{hpp,cpp}`, `src/ui/widgets/mpi/MpiDiagnosticsWidget.{hpp,cpp}`.
-  - **Goal:** Replace repeated string comparisons (`"stopped"`, `"running"`, `"Debug"`, `"Binary"`, `"Table"`, `"List"`, `"Raw"`) with strongly typed `enum class` values and explicit serialization helpers at persistence/UI boundaries.
-
-- [x] **Add `const`-correct child-widget and sub-model accessor overloads** (`497d02f`):
-  - **Target Paths:** `src/ui/mainwindow/MainWindow.hpp`, `src/ui/EditorTabManager.hpp`, `src/ui/dialogs/preferences/PreferencesDialog.hpp`, `src/ui/views/disassembly/DisassemblyView.hpp`, `src/ui/widgets/explorer/ProjectExplorerWidget.hpp`.
-  - **Goal:** Ensure read-only queries and `const` member functions do not rely on `const_cast` or non-const widget pointers when inspecting child state.
-
-- [x] **Standardize timestamp generation on `QDateTime::currentDateTimeUtc()`** (`687b2d3`):
-  - **Target Paths:** `src/core/hpc/gdb/GdbMiTranscriptRecorder.hpp`, `src/core/hpc/gdb/GdbRankCoordinator.hpp`, `src/core/managers/SessionManager.cpp`, `src/core/plugins/PluginManifest.cpp`, `src/core/hpc/system/LocalSlurmBackend.cpp`, `src/core/hpc/memory/MemoryExporter.cpp`.
-  - **Goal:** Replace remaining local-time `QDateTime::currentDateTime()` calls in logs, lockfiles, and exported artifacts with UTC ISO-8601 timestamps (`Qt::ISODateWithMs`) so multi-node cluster logs compare cleanly across timezones and DST boundaries.
-
-- [x] **Replace unordered `QMap` lookups with `QHash` on hot paths** (`c4d5623`):
-  - **Target Paths:** `src/core/hpc/gdb/GdbRankCoordinator.{hpp,cpp}`, `src/core/hpc/dap/DapCoordinator.{hpp,cpp}`, `src/ui/views/mpi/ServerRackView.{hpp,cpp}`, `src/ui/views/memory/RegisterView.{hpp,cpp}`, `src/ui/dialogs/graph/PointerGraphEvaluator.cpp`.
-  - **Goal:** Keep `QMap` only where sorted key iteration or `lowerBound`/`upperBound` range queries (such as address-to-line tables) are required; switch pure key-lookup caches to `QHash`.
-
-- [x] **Apply C++23 `std::pair` / `std::clamp` / structured-binding cleanups** (`3d373fb`):
-  - **Target Paths:** `src/ui/views/disassembly/Disassembly*.cpp`, `src/ui/dialogs/plotter/ArrayPlot*.cpp`, `src/ui/views/editor/SourceCodeView*.cpp`, `src/core/binary/ElfBinaryInspector.cpp`.
-  - **Goal:** Replace legacy `qBound`/`qMin`/`qMax` and verbose `QPair` boilerplate with standard C++23 `std::clamp`, `std::min`/`std::max`, and structured bindings where types match directly.
-
-- [x] **Align getter naming conventions (`API-5`) across Core and UI headers** (`2c91936`):
-  - **Target Paths:** `src/core/managers/ConfigManager.hpp`, `src/core/hpc/IBackendCoordinator.hpp`, `src/core/Version.hpp`, `src/ui/dialogs/project/ProjectWizard.hpp`.
-  - **Goal:** Standardize Qt-idiomatic getter names (dropping redundant `get*` prefixes on new or internal C++ accessors while keeping frozen C99 ABI headers under `include/gridlock/plugin_api.h` untouched).
+| Workstream | Focus | Key Findings | Target |
+| :--- | :--- | :--- | :--- |
+| **P0 — Critical Stability** | Memory safety, UAF, Lua VM/async lifetimes, Qt model invariants, thread affinity | `D-001`–`D-036`, `D-063`, `D-102` (status), `D-126` | Immediate `v0.15` blocker |
+| **P1 — Correctness** | Editor/Vim engine, HPC/Slurm/GDB/DAP/MPIR/OMPD, breakpoints & settings consistency | `D-037`–`D-115` (excl. carve-outs), `D-123`, `D-128`, `I-002` | Core `v0.15` stabilization |
+| **P2 — Performance & Caps** | Paint/layout hot paths, DWARF/OMPD caching, QSS cache, ring-buffer/regex bounds | `D-117`–`D-154`, `LCY-5` (`33`), `PAT-11` (`8`) | `v0.15` responsiveness & memory |
+| **P3 — Hygiene & Audit** | Mechanical C++23/Qt6 lint sweeps & 10 human-verification items | `1,494` remaining lint items, `I-001`–`I-010` | Batchable `v0.15` sweeps |
 
 ---
 
-## 3. Scheduled v0.11.0 Quality Gates
+## 2. Triage Policy & Intentional Desktop Carve-Outs
 
-- [ ] **Run a comprehensive `qt-ui-design` visual, HiDPI, and contrast review pass**:
-  - **Target Paths:** `src/core/managers/ThemePalettes.cpp`, `src/ui/dialogs/`, `src/ui/views/`, `src/ui/widgets/`, `docs/screenshots/`.
-  - **Goal:** Audit all 8 curated dark and light themes at 1x and 2x DPI scaling for >= 4.5:1 text contrast, zero clipped headers or buttons (including `MpiDiagnosticsWidget` column headers and `VariablesDockWidget` toolbar spacing in light themes), and regenerate `docs/screenshots/` via `./scripts/capture_ui.sh --docs`.
+Future `v0.15` remediation work **must** respect the following architectural boundaries so fixes do not break intentional desktop capabilities or binary plugin compatibility:
 
-- [ ] **Execute an extended multi-hour ASan/UBSan + TSan soak verification run**:
-  - **Target Paths:** `scripts/stress_soak.sh`, `tests/stress/stress_soak.cpp`, `tests/stress/mpi_chaos_target.cpp`, `scripts/lsan_qt.supp`, `scripts/tsan_qt.supp`.
-  - **Goal:** Run `./scripts/stress_soak.sh --mode all --ranks 8 --duration 3600` (and overnight soak) prior to tagging `v0.11.0`, verifying zero ASan/UBSan/TSan diagnostics, zero deadlocks, and bounded `VmHWM` peak RSS in `builddir-soak-logs/`.
-
-- [ ] **Decompose caution-tier files sitting at `790` to `799` lines to restore headroom below the `800`-line ceiling**:
-  - **Target Paths:** `src/ui/widgets/console/GdbConsoleWidget.cpp` (`799`), `src/ui/dialogs/preferences/PluginSettingsPage.cpp` (`799`), `src/core/plugins/PluginInstaller.cpp` (`799`), `src/ui/mainwindow/MainWindowPlugins.cpp` (`797`), `src/core/plugins/PluginHostBridge.cpp` (`797`), `tests/ui/test_ui_aux.cpp` (`799`), `tests/hpc/test_mi_parser.cpp` (`798`).
-  - **Goal:** Extract focused helper units where natural so future `v0.11.0` feature work does not collide with the `800`-line file cap.
+1. **User Lua OS & Process Execution (`D-071`, `D-102` Sandboxing Aspects) — Intentional Desktop Capability (Won't Fix):**
+   - GridLock is a local desktop developer workstation tool, not a multi-tenant web service. Allowing user Lua scripts to invoke OS/process commands (`os.execute`, `io.popen`, `package.loadlib`) on the user's own machine is intentional desktop behavior.
+   - **Action:** Do **not** strip or sandbox user Lua OS/process libraries. Retain only genuine crash, lifecycle, and error-reporting fixes: nested `lua_sethook` watchdog depth tracking (`D-126`) and accurate `ExecuteLua` failure status reporting in `ActionPipeline` (`D-102`).
+2. **Frozen C99 Plugin ABI v2.0 (`include/gridlock/plugin_*.h`) — Exempt from C++ Lint Churn:**
+   - Headers under `include/gridlock/plugin_*.h` (including `include/gridlock/plugin_api.h`) define GridLock's frozen C99 plugin ABI v2.0.
+   - **Action:** Exempt all `include/gridlock/plugin_*.h` headers from `ENM-2` (unscoped `enum` conversion) and `API-5` (getter-prefix removal) lint sweeps to preserve binary compatibility with compiled native plugins.
 
 ---
 
-## 4. qt-ui-design UX & WCAG 2.2 Accessibility Audit (v0.11.0)
+## 3. Workstream P0 — Memory Safety, Use-After-Free & Qt Model Invariants
 
-**Target Profile & Evidence:** Linux Desktop (`Qt 6.11` Widgets + `Qt-Advanced-Stylesheets`, `1600x960` workstation + native dialogs), 8 curated dark/light themes (`ThemeManager` / `ThemePalettes`), `11` live renders in `docs/screenshots/`, and static scan of `84` `src/ui/**/*.cpp` files.
+### 3.1 Lua VM Reload & Async Callback Lifetimes
+- **`gl.dbg.add_breakpoint` untracked autocmd hook & raw context pointer** (`plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp:227`, `D-004` / `D-005`):
+  - **Root Cause:** `l_dbg_add_breakpoint` pushes a `LuaBpHitContext` into `bpHitContextPool()` and subscribes to `GRIDLOCK_AUTOCMD_BREAKPOINT_HIT` with `nullptr` for the handle out-param, leaving the hook untracked across `LuaVmRuntime` reload/teardown and holding raw `LuaCallbackSlot*` / `LuaVmRuntime*` pointers.
+  - **Fix:** Replace raw `LuaCallbackSlot*` across `gl.dbg.add_breakpoint`, `l_api_defer`, MI async helpers, and `l_ui_prompt_input` (`LuaVmRuntime.cpp:303`) with generation-tagged callback handles `(vmGeneration, slotId)` validated against the active `LuaVmRuntime`; register the `bpHit` autocmd handle in `LuaVmRuntime::m_trackedAutocmds` so `cleanupTrackedUserResources()` unsubscribes it on reload/unload.
+- **`TrackedKeymap` missing `bufferId` on cleanup** (`plugins/gridlock_lua/LuaVmRuntime.cpp:318`, `D-012`):
+  - **Root Cause:** `cleanupTrackedUserResources()` calls `del_keymap(..., 0u)` instead of passing the buffer ID the keymap was registered against, leaking buffer-local keymaps across Lua reloads.
+  - **Fix:** Store `bufferId` in `TrackedKeymap` and pass `km.bufferId` to `del_keymap`.
+- **Uncaught C++ exceptions in `noexcept` Lua C-ABI trampolines** (`plugins/gridlock_lua/`, `D-063`):
+  - **Root Cause:** 11 `noexcept` C-ABI trampolines invoke Lua/host callbacks that can throw `std::bad_alloc` or C++ exceptions, causing `std::terminate()` instead of a clean error return.
+  - **Fix:** Wrap all 11 `noexcept` Lua C-ABI trampoline bodies in `try { ... } catch (...)` and convert exceptions into safe error codes / `GRIDLOCK_ERR_*` status returns.
+- **Nested `lua_sethook` watchdog depth tracking & `ActionPipeline::ExecuteLua` status** (`D-126`, `D-102`):
+  - **Root Cause:** Nested Lua calls overwrite/clear the instruction-count `lua_sethook` prematurely (`D-126`), and `ExecuteLua` in `ActionPipeline` ignores or misreports Lua execution failures (`D-102`).
+  - **Fix:** Maintain an explicit hook-depth counter on `LuaVmRuntime` so the watchdog hook is only armed at depth `0->1` and disarmed at `1->0`; propagate `ExecuteLua` errors to `ActionPipeline` status/diagnostics.
+- **Verification:** Add/run `test_lua_plugin_host` covering Lua VM reload with active `add_breakpoint`, `defer_fn`, `prompt_input`, buffer-local keymaps, nested hook watchdog, and failing `ExecuteLua` actions under ASan.
 
-### 4.1 Critical Findings (`4` Completed | `0` Open)
+### 3.2 Debugger & Coordinator Dangling Pointers
+- **`MpiQueueAnalyzer` raw `m_elfInspector` dangling pointer** (`src/ui/mainwindow/MainWindowCohesion.cpp:264`, `D-006`):
+  - **Root Cause:** `MpiQueueAnalyzer` caches a raw `const ElfBinaryInspector* m_elfInspector` that becomes dangling when `MainWindow` replaces or destroys the inspector on target reload.
+  - **Fix:** Clear `m_elfInspector` before destroying/replacing the inspector in `MainWindowCohesion.cpp`, or hold a `std::shared_ptr<const ElfBinaryInspector>` / `QPointer` wrapper.
+- **`MpiQueueAnalyzer` borrowed SHM unlink on destruction** (`src/core/hpc/analysis/MpiQueueAnalyzer.cpp:139`, `D-021`):
+  - **Root Cause:** `~MpiQueueAnalyzer()` unconditionally calls `cleanupSharedMemorySession(m_shmPrefix)` even when `m_shmPrefix` was observed from `GdbRankCoordinator` rather than owned by the analyzer.
+  - **Fix:** Track `m_ownsShmSession` explicitly and only unlink shared memory segments owned by `MpiQueueAnalyzer`.
+- **`GdbRankInspection` `QHash` reference invalidated across `writeCmd()`** (`src/core/hpc/gdb/GdbRankInspection.cpp:448`, `D-007`):
+  - **Root Cause:** `auto& q = m_varChildQueries[qId];` holds a reference into `QHash` across `writeCmd()` / synchronous callbacks that can mutate or rehash `m_varChildQueries`.
+  - **Fix:** Re-lookup `m_varChildQueries.find(qId)` after any call that can re-enter or mutate the map, or copy/update by value.
+- **`VariableTreeModel` dangling `m_nodeIndex` entries on `children.clear()`** (`src/core/models/VariableTreeModel.cpp:277`, `D-008`):
+  - **Root Cause:** `applyVisualizerToNode()` calls `node->children.clear()` without recursively unregistering descendant `VariableNode*` pointers from internal lookup caches/indexes.
+  - **Fix:** Recursively unregister all descendants before `node->children.clear()` (and in `~VariableNode` / `clear()`).
+- **`GdbRankCoordinator` synchronous deletion of active `QProcess`/`QSocketNotifier` senders** (`src/core/hpc/gdb/GdbRankCoordinator.cpp:409`, `D-016`):
+  - **Root Cause:** Teardown/cleanup deletes `QProcess` / `QSocketNotifier` directly while inside a signal emitted by that sender.
+  - **Fix:** Disconnect signals and use `deleteLater()` when tearing down active `QProcess` / `QSocketNotifier` objects.
+- **`LocalSlurmBackend` signal disconnect on teardown** (`src/core/hpc/system/LocalSlurmBackend.cpp:47`, `D-017`):
+  - **Root Cause:** Pending `QProcess` / watcher signals can fire into a partially destroyed `LocalSlurmBackend`.
+  - **Fix:** Disconnect all managed process/watcher signals and cancel/wait cleanly in `~LocalSlurmBackend()`.
+- **Raw analyzer pointers in `MainWindow` / coordinators** (`D-020`):
+  - **Root Cause:** `MpiCollectiveAnalyzer*` and `DeadlockAnalyzer*` are stored as raw pointers without lifetime guards.
+  - **Fix:** Wrap `MpiCollectiveAnalyzer*` and `DeadlockAnalyzer*` references in `QPointer<>`.
+- **Verification:** Run `stress_soak` and `test_mi_parser` / `test_ui_debugger` under ASan/UBSan with repeated target reload, visualizer refresh, and Slurm teardown.
 
-- [x] **Light-theme inline variable ghost contrast (`< 4.5:1` WCAG AA)**:
-  - **Target Paths:** `src/ui/views/editor/SourceCodeViewInteraction.cpp`, `src/ui/views/editor/SourceCodeView.cpp`, `src/ui/views/editor/SourceCodeView.hpp`.
-  - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
-  - **Remediation:** Added `SourceCodeView::inlineGhostTextColor()` backed by `ThemeManager::paletteForTheme()` (`#4b5563` on light canvases, `#8b949e` on dark canvases, `>= 4.5:1` WCAG AA contrast) and viewport repaint on `reloadStyle()`.
+### 3.3 Qt Model & Modal Menu Lifetimes
+- **`VariableTreeModel` `parent.column() > 0` invariant & row-wide `dataChanged`** (`src/core/models/VariableTreeModel.cpp:94`, `D-001`, `D-003`):
+  - **Root Cause:** `rowCount(parent)` / `hasChildren(parent)` do not return `0` / `false` when `parent.isValid() && parent.column() > 0` (`D-001`), and updates only emit `dataChanged` for column `0` instead of `0..columnCount()-1` (`D-003`).
+  - **Fix:** Add `if (parent.isValid() && parent.column() > 0) return 0;` in `rowCount` (and `false` in `hasChildren`); emit `dataChanged(index(row, 0, p), index(row, columnCount(p) - 1, p))`.
+- **`PluginPanelModel` recursive tree `dataChanged`** (`src/core/models/PluginPanelModel.cpp:21`, `D-002`):
+  - **Root Cause:** Model updates omit recursive `dataChanged` emission for nested tree items.
+  - **Fix:** Emit `dataChanged` across the full column span for modified parent/child rows.
+- **`BuildDiagnosticsDockWidget` stale `QProcess::finished` isolation** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:337`, `D-009`):
+  - **Root Cause:** Late `QProcess::finished` from an superseded build process updates current diagnostics state.
+  - **Fix:** Capture a monotonic `buildGeneration` (or `QPointer<QProcess>`) and ignore signals from superseded processes.
+- **`QMenu::exec()` modal lifetime guards** (`PointerGraphNodeItem.cpp:600` `D-010`, `BreakpointsDockWidget.cpp:175` `D-018`, `CommandPaletteDialog.cpp:729` `D-019`, and 5 dock menu factories `D-023`):
+  - **Root Cause:** Nested event loops inside `QMenu::exec()` allow the owning item, dialog, dock, or target model row to be destroyed before `exec()` returns.
+  - **Fix:** Capture `QPointer` to the owning `QObject` / `QWidget` and value-copy selection/row IDs before calling `QMenu::exec()`; bail out immediately if the `QPointer` is null upon return.
+- **`~ArrayPlotDialog` destruction order** (`src/ui/dialogs/plotter/ArrayPlotDialog.hpp:103`, `D-029`):
+  - **Root Cause:** Member destruction order tears down child/helper state referenced by pending plot callbacks or child widgets.
+  - **Fix:** Explicitly disconnect/cancel plot workers in `~ArrayPlotDialog()` and order member declarations so dependencies outlive dependents.
+- **Verification:** Run `QAbstractItemModelTester` on `VariableTreeModel` and `PluginPanelModel` in unit tests; exercise modal context menus while closing docks/dialogs under ASan.
 
-- [x] **`MpiDiagnosticsWidget` invisible rows 1-3 & clipped headers in Light Themes**:
-  - **Target Paths:** `src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp`, `src/core/managers/ThemePalettes.cpp`, `src/core/managers/ThemeManager.cpp`.
-  - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
-  - **Remediation:** Separated `QHeaderView` from `QHeaderView::section` in `getHighContrastLightQssOverlay()` so hidden vertical headers are no longer clamped to `max-height: 24px` (fixing row 1-3 paint clipping across all light themes), added explicit light `QTableView::item` padding/color, recomputed per-cell colors in `MpiDiagnosticsWidget::reloadStyle()`, and sized `PEER / TARGET` and `COMMUNICATOR` columns from `QFontMetrics` + padding.
-
-- [x] **`ArrayPlotDialog` Row 3 horizontal control clipping at `1040x600`**:
-  - **Target Paths:** `src/ui/dialogs/plotter/ArrayPlotDialog.hpp`, `src/ui/dialogs/plotter/ArrayPlotDialog.cpp`, `src/ui/dialogs/plotter/ArrayPlotExport.cpp`.
-  - **Evidence:** `docs/screenshots/v087_array_plotter_1d_2d.png`.
-  - **Remediation:** Grouped secondary/export actions (`Clear History`, `Undo Clear`, `Export CSV...`, `Save PNG...`, `Open in gnuplot`) into a compact `Actions / Export` menu button (`arrayPlotActionsExportBtn`) while retaining hidden legacy buttons for test compatibility, sized Row 3 buttons with `QSizePolicy::Minimum` and `fontMetrics()`, and tightened the hover readout width.
-
-- [x] **`VariablesDockWidget` `Scope:` combo box blank/unreadable selected text**:
-  - **Target Paths:** `src/ui/docks/VariablesDockWidget.hpp`, `src/ui/docks/VariablesDockWidget.cpp`, `src/ui/mainwindow/MainWindowPerspectives.cpp`.
-  - **Evidence:** `docs/screenshots/workspace_overview.png`, `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
-  - **Remediation:** Retained the default `Rank 0 (Master)` item whenever `onProcessCountChanged()` receives `count <= 0`, added `VariablesDockWidget::reloadStyle()` wired to `ThemeManager::themeModeChanged` and `propagateThemeToAllWidgets()`, and applied explicit theme palette colors and `AdjustToContents` sizing.
-
-### 4.2 Warning Findings (`6` Completed | `0` Open)
-
-- [x] **`PROJECT / SYMBOL` dock title truncation in Light Themes**:
-  - **Target Paths:** `src/ui/mainwindow/MainWindowDocks.cpp`, `src/ui/widgets/explorer/ProjectExplorerWidget.cpp`.
-  - **Evidence:** `docs/screenshots/theme_daylight_light.png`, `docs/screenshots/theme_catppuccin_latte.png`.
-  - **Remediation:** Tighten dock title-bar spacing or use a concise `PROJECT` label / `fontMetrics()` minimum width.
-
-- [x] **Hardcoded pixel font sizes (`136` `font-size: *px` vs `7` `pt`) & `797` raw `#hex` literals across `src/ui/`**:
-  - **Target Paths:** `src/ui/**/*.{hpp,cpp}`, `src/core/managers/ThemeManager.{hpp,cpp}`, `src/core/managers/ThemePalettes.cpp`.
-  - **Remediation:** Migrated all inline QSS and workstation stylesheet overlay font sizes across `src/ui/` and `ThemePalettes.cpp` from `px` to OS-scalable `pt` units (`0` remaining `font-size: *px` rules in `src/ui/`), extended `ThemeManager::ThemePalette` with semantic surface/status/contrast tokens, and routed all inline widget QSS `#hex` colors across `src/ui/` through `ThemeManager::paletteForTheme()`.
-
-- [x] **CFG minimap overlap on bottom-right basic block in `DisassemblyView`**:
-  - **Target Paths:** `src/ui/views/disassembly/DisassemblyAnalysis.cpp`, `src/ui/views/disassembly/DisassemblyView.{hpp,cpp}`, `src/ui/views/disassembly/DisassemblyViewActions.cpp`, `tests/ui/test_ui_debugger.cpp`.
-  - **Evidence:** `docs/screenshots/cfg_decompiler_split.png`.
-  - **Remediation:** Expanded CFG `QGraphicsScene` bottom-right `sceneRect` padding by `144px` (`120 + 24`) horizontally and `114px` (`90 + 24`) vertically to clear the minimap footprint, and added a checkable **Minimap** (`#cutterMinimapToggleBtn`) toggle button in the Disassembly header bar.
-
-- [x] **`CommandPaletteDialog` `Symbols` tab descender clipping**:
-  - **Target Paths:** `src/ui/dialogs/search/CommandPaletteDialog.{hpp,cpp}`, `tests/ui/test_ui_docks_dialogs.cpp`.
-  - **Evidence:** `docs/screenshots/v088_search_everywhere.png`.
-  - **Remediation:** Replaced the fixed `22px` max-height clamp on scope tabs with `std::max(28, fontMetrics().height() + 10)` updated via `updateScopeTabHeights()` on `reloadStyle()`, `QEvent::FontChange`, and `QEvent::StyleChange`, with headless regression coverage in `tests/ui/test_ui_docks_dialogs.cpp`.
-
-- [x] **`PreferencesDialog` scroll boundary lacks visual separation above `OK / Cancel / Apply` footer**:
-  - **Target Paths:** `src/ui/dialogs/preferences/PreferencesDialog.cpp`, `src/ui/dialogs/preferences/PreferencesDialogChrome.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`.
-  - **Evidence:** `docs/screenshots/preferences_slurm_autodetect.png`.
-  - **Remediation:** Styled `QDialogButtonBox#preferencesFooter` with a theme-aware `1px solid` top border (`pal.borderHex`) and balanced padding, added clean vertical `QScrollArea` margins (`4px` top, `8px` bottom), and added headless regression coverage in `tests/ui/test_ui_docks_dialogs.cpp`.
-
-- [x] **Keyboard focus traversal gaps (`7` `Qt::NoFocus` usages across `src/ui/`)**:
-  - **Target Paths:** `src/ui/dialogs/search/CommandPaletteDialog.cpp`, `src/ui/dialogs/preferences/ShortcutItemDelegate.cpp`, `src/ui/widgets/console/GdbConsoleWidget.cpp`, `src/core/managers/ThemePalettes.cpp`, `tests/ui/test_ui_docks_dialogs.cpp`.
-  - **Remediation:** Restored `Qt::TabFocus` on interactive `CommandPaletteDialog` header buttons and `KeySequenceRecorderWidget`'s clear button, documented non-focus-stealing `Qt::NoFocus` on read-only preview/autocomplete popups, and added theme-aware `:focus` indicator borders across light and dark overlays.
-
-### 4.3 Opportunity Findings (`3` Completed | `1` Open)
-
-- [x] **New Project onboarding, template scaffolding, & `Ctrl+Shift+N` split-pane UX**:
-  - **Target Paths:** `src/core/project/ProjectScaffolder*.{hpp,cpp}`, `src/ui/dialogs/project/ProjectWizard*.{hpp,cpp}`, `src/ui/mainwindow/MainWindowWorkspace.cpp`, `src/core/managers/ShortcutManager.cpp`.
-  - **Remediation:** Replaced the blank two-page `QWizard` and unused `NewProjectDialog` duplicate with a single-screen split-pane `ProjectWizard` backed by `ProjectScaffolder` (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `Import Existing`, `Existing Binary / Slurm`), added live `<BaseLocation>/<ProjectName>` synthesis, inline validation, collapsible MPI topology options, `Ctrl+Shift+N` (`file.new_project`), and clean post-create editor/explorer onboarding without premature GDB launch aborts.
-
-- [ ] **Progressive disclosure (Hick's Law) in `ArrayPlotDialog` and `PointerGraphDialog`**:
-  - **Target Paths:** `src/ui/dialogs/plotter/ArrayPlotDialog.cpp`, `src/ui/dialogs/graph/PointerGraphDialog.cpp`.
-  - **Remediation:** Move infrequent export/layout actions into overflow menus.
-
-- [x] **Reduced-motion preference (`appearance/reduced_motion`)**:
-  - **Target Paths:** `src/ui/dialogs/preferences/AppearanceSettingsPage.{hpp,cpp}`, `src/ui/dialogs/preferences/PreferencesDialog.cpp`, `src/ui/mainwindow/MainWindowPerspectives.cpp`, `src/core/managers/ConfigManager.{hpp,cpp}`.
-  - **Remediation:** Added `ConfigManager::reducedMotion()` / `setReducedMotion(bool)` persisted under `appearance/reduced_motion`, exposed **Reduce motion (disable smooth scrolling and fade transitions)** in **Preferences -> Appearance**, and wired `MainWindow::propagateThemeToAllWidgets()` to disable dock animations, tree animations, and Qt UI fade effects when enabled.
-
-- [x] **Localization & text expansion readiness**:
-  - **Target Paths:** `src/ui/**/*.cpp`.
-  - **Remediation:** Replaced hardcoded `setFixedWidth()` / `setFixedSize()` caps on text-labeled buttons, labels, and combo boxes with `setMinimumWidth()` + `sizeHint()` padding and wrapped `372` user-visible `QStringLiteral` labels across `48` UI files in `tr()` / `QObject::tr()`.
-
-### 4.4 Desktop Accessibility & UX Checklist (`qt-ui-design` §5)
-
-- [x] **Motion:** No excessive (`> 400 ms`) animations; reduced-motion toggle (`appearance/reduced_motion`) implemented in **Preferences -> Appearance**.
-- [x] **Typography:** Migrated all inline QSS and workstation overlay font sizes across `src/ui/` and `ThemePalettes.cpp` from hardcoded `px` rules to OS-scalable `pt` units (`0` `px` QSS font rules remaining in `src/ui/`).
-- [x] **Keyboard:** Interactive controls support `Tab` traversal (`Qt::TabFocus` / `Qt::StrongFocus`), Search Everywhere / Esc work consistently, and theme-aware `:focus` rings are styled globally across light and dark overlays.
-- [ ] **Colour:** Critical light-theme inline ghost, `MpiDiagnosticsWidget` contrast/clipping, and all inline widget QSS `#hex` literals across `src/ui/` are resolved via `ThemeManager::paletteForTheme()`; custom `QPainter` canvas and syntax-highlighter `QColor` literals remain to be reviewed in Section 3.
-- [x] **Localisation:** `ArrayPlotDialog` Row 3 clipping is resolved, text-labeled button fixed widths are replaced with `setMinimumWidth()` + `sizeHint()`, and user-visible `QStringLiteral` UI labels across `src/ui/` are wrapped in `tr()` / `QObject::tr()`.
-- [x] **AI features:** N/A (GridLock has no in-app generative AI UI).
+### 3.4 Thread Affinity & Synchronization
+- **`MpiQueueAnalyzer` seqlock acquire fence, failed-retry skip, and `strnlen` bounds** (`src/core/hpc/analysis/MpiQueueAnalyzer.cpp:311`, `D-030`):
+  - **Root Cause:** After 4 failed seqlock attempts (`seq1 != seq2 || (seq1 & 1u) != 0u`), the loop falls through and parses torn `copy` data; string fields from SHM also need explicit `strnlen` bounds.
+  - **Fix:** Track `bool consistent = false;` in the retry loop, `continue;` if `!consistent`, add explicit `__atomic_thread_fence(__ATOMIC_ACQUIRE)` between `memcpy` and `seq2` if needed on weak architectures, and bound all SHM string reads with `strnlen(..., sizeof(field))`.
+- **`DeclarativeUiRegistry` GUI-thread marshaling** (`src/core/plugins/DeclarativeUiRegistry.cpp:307, 572`, `D-031`, `D-033`):
+  - **Root Cause:** `PluginPanelModel` mutations and `cbGetThemeInfo` queries can be invoked from non-GUI threads, violating Qt widget/model thread affinity.
+  - **Fix:** Marshal `PluginPanelModel` updates and `cbGetThemeInfo` queries onto the GUI thread via `QMetaObject::invokeMethod(..., Qt::BlockingQueuedConnection)` (with direct-call fast path when `QThread::currentThread() == qApp->thread()`).
+- **`MappedFileLoader` non-`QObject` POSIX `mmap` owner** (`src/core/editor/MappedFileLoader.cpp:21`, `D-032`):
+  - **Root Cause:** `mmap` lifetime is tied to a `QObject` whose thread affinity can complicate cross-thread buffer loading/unloading.
+  - **Fix:** Encapsulate the POSIX `mmap` handle in a plain RAII non-`QObject` value/shared-owner struct (`MappedRegion`) with deterministic `munmap` on last reference drop.
+- **Cross-thread GUI marshaling in `DebuggerExtensionExecution` & `AutocmdDispatcher`** (`DebuggerExtensionExecution.cpp:47` `D-034`, `AutocmdDispatcher.cpp:221` `D-035`):
+  - **Root Cause:** Callbacks can fire from worker/IPC threads without marshaling to the GUI/plugin host thread.
+  - **Fix:** Check `QThread::currentThread()` and marshal via `QMetaObject::invokeMethod` when off-thread.
+- **Signal-safe pipe teardown in `main.cpp:461`** (`D-036`):
+  - **Root Cause:** Signal handler / shutdown pipe teardown risks racing or calling non-async-signal-safe primitives.
+  - **Fix:** Keep the signal handler strictly async-signal-safe (`write(2)` single byte) and close the self-pipe only after restoring default signal handlers on shutdown.
+- **Verification:** Run TSan (`scripts/stress_soak.sh --mode tsan`) and multi-threaded plugin/SHM tests with zero data-race diagnostics.
 
 ---
 
-## 5. `v0.12.0`–`v0.14.1` Hardening & Delivery Verification (`6` Completed | `0` Open)
+## 4. Workstream P1 — Core Debugger, HPC & Editor Correctness
 
-- [x] **`DEBUG` perspective automatic Source + Assembly split & PC synchronization:**
-  - **Target Paths:** `src/ui/mainwindow/MainWindowPerspectives.cpp`, `src/ui/views/disassembly/DisassemblyView.cpp`.
-  - **Resolution:** Switching to `DEBUG (Alt+2)` opens side-by-side Source and Disassembly panels synchronized to the focused rank's current PC without manual dock rearrangement.
-- [x] **Floating `"popup"` plugin dialog window chrome, draggable header bar & close button geometry:**
-  - **Target Paths:** `src/ui/mainwindow/MainWindowPluginSurfaces.cpp`, `tests/ui/test_ui_plugin_playground.cpp`.
-  - **Resolution:** Styled every floating `Qt::Tool` plugin popup with a theme-aware draggable `#floatingPanelHeaderBar` (`10, 4, 10, 4` margins, `8 px` spacing), expanding `#floatingPanelTitleLabel`, and fixed `24x24` `#floatingPanelCloseButton` with zero right-edge glyph clipping across Wayland and X11.
-- [x] **GDB/MI async token stripping & structured register/memory payload extraction:**
-  - **Target Paths:** `src/core/plugins/debugger/DebuggerExtensionRegistry.cpp`, `plugins/gridlock_lua/LuaBindingsDbgUi.cpp`, `tests/core/test_lua_plugin_host.cpp`.
-  - **Resolution:** Stripped leading numeric MI tokens (`<token>^done,...`) before delivering `send_mi_async` callbacks, added unescaped `res.value`, `res.begin`, `res.contents`, and `res.memory` table extraction for `-data-evaluate-expression` and `-data-read-memory-bytes`, and exposed `gl.dbg.read_register` and `gl.dbg.read_memory`.
-- [x] **2D Canvas click/keyboard dispatch & `gl.api.defer_fn` timer lifecycle:**
-  - **Target Paths:** `src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp`, `plugins/gridlock_lua/LuaBindingsCanvas.cpp`, `plugins/gridlock_lua/LuaBindingsCore.cpp`.
-  - **Resolution:** Dispatched stationary left-clicks (`< 4 px`) as Lua `{ x, y, row, col, button, panel_id }` tables, added `Qt::StrongFocus` + `canvas_set_key_handler` / `gl.ui.canvas_on_key` with auto-focus on floating popup open, and wired `gl.api.defer_fn` / `gl.core.defer_fn` with watchdog protection and automatic owner-scoped cancellation on plugin/playground unload.
-- [x] **x86/x86-64 & ARMv8/AArch64 assembly syntax highlighting & `.deb` / MkDocs release pipelines:**
-  - **Target Paths:** `src/services/editor/TreeSitterService.{hpp,cpp}`, `scripts/build_deb.sh`, `scripts/prepare_mkdocs_from_wiki.py`, `tests/scripts/`.
-  - **Resolution:** Added theme-aware Intel/AT&T x86 and ARMv8/AArch64 assembly highlighting (`syntax_highlighting_tests` + `TreeSitterService`), Debian `.deb` packaging with `dpkg-shlibdeps` + `.sha256` verification, and zero-warning strict MkDocs Pages publishing.
-- [x] **`59/59` Headless Meson test coverage + Python `tests/scripts/` suite:**
-  - **Resolution:** Expanded the automated headless verification suite to **`59/59` Meson test suites** (`QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`) plus `python3 -m unittest discover -s tests/scripts -v` with zero compiler warnings and zero failures.
+### 4.1 Editor & Vim Engine
+- **Remove `std::reverse(deltas)` in `BufferEngine.cpp:552`** (`src/core/editor/BufferEngine.cpp:552`, `D-037`):
+  - **Root Cause:** Multi-cursor edits are applied in reverse byte order, then `deltas` are reversed, scrambling incremental listener (Tree-sitter / LSP) edit offsets.
+  - **Fix:** Emit or transform listener deltas in the exact sequential order they were applied (or adjust offsets consistently without reversing).
+- **Virtual lines projection** (`src/ui/views/editor/SourceCodeViewGutter.cpp:571`, `D-049`):
+  - **Root Cause:** `virt_lines` are painted using raw buffer line numbers rather than `buffer_line_to_visual_row()`, misaligning virtual text when folds/wraps are active.
+  - **Fix:** Project `virt_lines` through `buffer_line_to_visual_row()`.
+- **Split-pane `local_selections()` isolation** (`src/ui/views/editor/SourceCodeView.cpp:445`, `D-050`):
+  - **Root Cause:** Split panes share/bleed selection state instead of isolating per-view `local_selections()`.
+  - **Fix:** Keep selection/cursor state isolated per `SourceCodeView` pane unless explicitly synced.
+- **Breadcrumb leading `/` & Vim/Find/Ex edge cases:**
+  - `EditorBreadcrumbBar.cpp:125` (`D-059`): Strip or handle leading `/` cleanly so root/relative breadcrumb segments do not duplicate separators.
+  - `VimInputHandler.cpp:418` (`D-065`): Fix `VisualBlock` operators (`d`, `c`, `y`, `>`, `<`) to operate on per-line column slices rather than contiguous byte ranges.
+  - `InlineFindBar.cpp:426, 352` (`D-066`, `D-114`): Fix regex vs literal search escaping and UTF-8 byte-to-char offset mapping.
+  - `SourceCodeViewExCommands.cpp:218` (`D-089`): Guard `:wq` on unnamed buffers (prompt/error instead of writing an empty path).
+  - `BufferExtensionStoreOps.cpp:91` (`D-075`): Guard against `size_t` underflow when computing range lengths or offsets.
+- **Verification:** Expand `editor_tests` / `vim_tests` for multi-cursor Tree-sitter deltas, folded `virt_lines`, split-pane selections, `VisualBlock` operators, UTF-8 `InlineFindBar`, and `:wq` on unnamed buffers.
+
+### 4.2 HPC, Slurm, GDB/DAP, MPIR & OMPD
+- **0-based vs 1-based rank offset & `FocusedRank` continue state** (`src/ui/mainwindow/MainWindowDebugger.cpp:570`, `D-038`, `D-128`):
+  - **Root Cause:** Rank index conversion mixes 0-based internal IDs with 1-based UI spinbox/display values (`D-038`), and `FocusedRank` continue does not update rank run-state consistently (`D-128`).
+  - **Fix:** Normalize rank ID conversion at the UI boundary and update `FocusedRank` state transitions on continue.
+- **Strict weak ordering in comparators** (`DapCoordinatorRequests.cpp:143` `D-043`, `CommandPaletteDialog.cpp:571` `D-039`):
+  - **Root Cause:** `std::sort` comparators can return `true` for equal keys or violate transitivity.
+  - **Fix:** Enforce strict weak ordering (`<` with deterministic tie-breakers, `false` on equality).
+- **`ompd_get_api_version` ABI signature** (`src/core/hpc/analysis/OmpdInspector.cpp:24`, `D-044`):
+  - **Root Cause:** Function pointer signature mismatch with the standard OMPD `ompd_rc_t (*)(ompd_word_t*)` ABI.
+  - **Fix:** Match the exact OMPD C ABI signature for `ompd_get_api_version`.
+- **Copy-pasted `scancel` handler** (`src/core/hpc/system/LocalSlurmBackend.cpp:467`, `D-072`):
+  - **Root Cause:** `scancel` handler reuses/conflicts with another Slurm command handler's logic/arguments.
+  - **Fix:** Implement dedicated `scancel` argument construction and exit-status handling.
+- **MPIR `"0x0"` substring filter, bucket overwrite, & `actual_*` fields** (`MpiQueueAnalyzer.cpp:173` `D-086`, `MpirMessageQueueAdapter.cpp:254` `I-002`):
+  - **Root Cause:** `val.contains("0x0")` rejects valid non-null addresses containing `"0x0"` (e.g. `0x04a0...`) and queue ingestion overwrites buckets (`D-086`); `MpirMessageQueueAdapter` needs verification/population of `actual_source`, `actual_tag`, `actual_length` (`I-002`).
+  - **Fix:** Check for exact null pointer representations (`"0x0"`, `"0x0000..."`) instead of substring `contains("0x0")`, merge/key queue buckets without overwrite, and populate `actual_*` fields from MPIR queue records.
+- **Command input sanitization & bitfield bounds** (`D-090`, `D-091`, `D-092`, `D-108`, `D-115`, `D-093`):
+  - **Root Cause:** Unescaped/unsanitized expressions or paths passed to GDB MI, DWARF/objdump, `gnuplot`, or `man` subprocesses; unchecked bitfield shift/width bounds (`D-093`).
+  - **Fix:** Quote/escape MI arguments, pass process arguments via `QProcess::start(program, QStringList)` without shell interpolation, validate symbol/page names, and clamp bitfield offsets/widths to `<= 64`.
+- **Verification:** Unit tests in `tests/hpc/` covering MPIR non-null `0x0...` addresses, `actual_*` fields, strict-weak-ordering comparators, `scancel`, and MI/subprocess argument escaping.
+
+### 4.3 Execution Control & Settings Consistency
+- **Per-rank GDB checkpoint ID eviction** (`src/core/hpc/gdb/CheckpointManager.cpp:37`, `D-013`):
+  - **Root Cause:** Checkpoint IDs collide or evict across ranks when tracked globally instead of per-rank.
+  - **Fix:** Key checkpoint IDs by `(rankId, checkpointId)` and evict per-rank.
+- **EventPoint serialization, `BP-001` collision, & catchpoints** (`EventPointSerializer.cpp:164, 182` `D-053`, `D-088`, `D-054`, `D-040`):
+  - **Root Cause:** Missing schema validation & ID remapping on import (`D-053`, `D-088`), `BP-001` ID collision on reload (`D-054`), and incomplete `CatchpointSpec` mapping (`D-040`).
+  - **Fix:** Validate JSON/YAML schema fields, remap imported IDs past `maxExistingId`, advance the ID counter past loaded `BP-xxx` IDs, and map all `CatchpointSpec` variants uniformly.
+- **Rank-range overflow & `m_breakpointExtras` invalidation** (`D-084`, `D-123`):
+  - **Root Cause:** Unbounded rank-range parsing (`a-b`) can overflow/OOM (`D-084`), and `m_breakpointExtras` retains stale entries after breakpoint removal (`D-123`).
+  - **Fix:** Bound parsed rank ranges against `[0, maxRanks)` and prune `m_breakpointExtras` on breakpoint deletion/clear.
+- **Unify `ConfigManager::debuggerSettingsPath()` across all `QSettings` readers/writers** (`D-073`, `D-076`, `D-083`, `D-106`):
+  - **Root Cause:** Multiple call sites construct ad-hoc `QSettings` paths instead of `ConfigManager::debuggerSettingsPath()`, causing preference drift.
+  - **Fix:** Route all debugger settings readers/writers through `ConfigManager::debuggerSettingsPath()`.
+- **Verification:** Round-trip tests for `CheckpointManager`, `EventPointSerializer`, rank-range bounds, and `ConfigManager::debuggerSettingsPath()`.
+
+---
+
+## 5. Workstream P2 — Rendering Hot-Path Performance & Unbounded Memory Caps
+
+- **Remove per-paint `refresh_sticky_headers()`** (`src/ui/editor/EditorViewport.cpp:538`, `D-117`):
+  - **Root Cause:** `paint_sticky_headers()` calls `refresh_sticky_headers()` on every `paintEvent`, recomputing scopes on every frame.
+  - **Fix:** Compute sticky headers only on scroll, buffer edit, or fold change; keep `paint_sticky_headers()` read-only.
+- **Fix `RegisterViewSimdTree` double-rebuild erasing SIMD lane diffs** (`src/ui/views/memory/RegisterViewSimdTree.cpp:187`, `D-118`):
+  - **Root Cause:** Tree is rebuilt twice in one update cycle, wiping out previous-value state used to highlight changed SIMD lanes.
+  - **Fix:** Preserve previous lane values across a single rebuild pass.
+- **Debounce/cache breadcrumb updates** (`src/ui/EditorTabManagerSplits.cpp:79`, `D-120`, `D-134`):
+  - **Root Cause:** Rapid cursor/tab switches trigger redundant filesystem/symbol breadcrumb rebuilds.
+  - **Fix:** Debounce breadcrumb updates (`~50 ms`) and cache unchanged file/symbol paths.
+- **Hoist per-line allocations out of gutter paint loops** (`EditorGutter::paintEvent()` `D-131`, `SourceCodeViewGutter.cpp:578` `D-133`):
+  - **Root Cause:** `QString` / `QFontMetrics` / `QBrush` allocations occur inside per-visible-line paint loops.
+  - **Fix:** Reuse pre-allocated scratch buffers, cached pens/brushes, and precomputed `QFontMetrics` outside the loop.
+- **Probe adjacent bytes before copying buffer** (`src/ui/views/editor/SourceCodeEditingHelpers.cpp:202`, `D-132`):
+  - **Root Cause:** Copies full buffer/line text before checking adjacent delimiter/whitespace characters.
+  - **Fix:** Probe adjacent bytes directly via buffer offset accessors before allocating/copying.
+- **Cache `LibdwDwarfReader` & `OmpdInspector` target scan** (`MpiQueueAnalyzer.cpp:260` `D-154`, `MainWindowInspection.cpp:234` `D-151`):
+  - **Root Cause:** `LibdwDwarfReader(modulePath)` is reconstructed on every callsite lookup (`D-154`), and `OmpdInspector` re-scans target libraries repeatedly (`D-151`).
+  - **Fix:** Cache `LibdwDwarfReader` instances keyed by `(modulePath, mtime)` and cache OMPD target probe results per session/binary.
+- **Fix `ThemeManager.cpp:134` QSS cache overwrite** (`src/core/managers/ThemeManager.cpp:134`, `D-127`):
+  - **Root Cause:** QSS cache entry is overwritten or bypassed due to key/state mismatch.
+  - **Fix:** Key the QSS cache by `(themeId, fontSize, reducedMotion)` and avoid redundant stylesheet regeneration.
+- **Enforce ring-buffer/history caps (`LCY-5`, 33 sites) & hoist loop `QRegularExpression`s (`PAT-11`, 8 sites):**
+  - **Fix:** Cap unbounded `QVector`/`std::vector`/`QStringList` logs, transcripts, and undo/history queues with fixed ring-buffer limits; hoist `QRegularExpression`s inside loops to `static const` objects.
+
+---
+
+## 6. Workstream P3 — Mechanical C++23 & Qt Hygiene Sweep + Investigation Targets
+
+### 6.1 Deterministic Lint Summary (`1,535` Findings across `20` Rule IDs)
+
+| Sweep Group | Rule IDs | Count | Scope & Notes |
+| :--- | :--- | :---: | :--- |
+| **Macro-safe `min`/`max`** | `HDR-3` | `663` | Parenthesize `(std::min)` / `(std::max)` where Windows/X11 macros could collide, or standardize helper |
+| **Container & loop hygiene** | `PAT-7`, `PAT-8`, `PAT-9`, `PAT-12` | `218` | Reserve/emplace, avoid redundant copies, `const auto&` / `std::as_const` (`81`) |
+| **Qt-to-STL / modern Qt6** | `DEP-7`, `DEP-5`, `DEP-10`, `DEP-13` | `216` | Replace deprecated Qt5/6 APIs (`QLinkedList`, `qSort`, `QRegExp`, legacy `connect`/`QString` helpers) |
+| **Variable initialization** | `VAR-3` | `148` | Prefer direct/uniform initialization over copy-init where flagged |
+| **Enum modernization** | `ENM-9`, `ENM-2` | `109` | Add explicit underlying types and scoped `enum class` (**exclude** `include/gridlock/plugin_*.h` ABI v2.0) |
+| **Formatting & string args** | `ERR-6` | `63` | Audit `QString::arg()` argument count/placeholder mismatches |
+| **Chrono & timeouts** | `TMO-1` | `41` | Use `std::chrono::milliseconds` literals instead of raw integer `ms` timeouts |
+| **Unbounded caches / regex** | `LCY-5`, `PAT-11` | `41` | Covered in **Workstream P2** (`33` ring-buffer caps + `8` hoisted `QRegularExpression`s) |
+| **Misc patterns & includes** | `PAT-2`, `MDL-5`, `INC-2` | `23` | Minor include ordering, model flags, and pattern cleanups |
+| **Getter naming** | `API-5` | `13` | Drop redundant `get*` prefixes on internal C++ getters (**exclude** `include/gridlock/plugin_*.h` ABI v2.0) |
+
+### 6.2 Human-Verification Investigation Targets (`I-001`–`I-010`)
+
+| ID | Target & Question to Verify | Verification Step |
+| :--- | :--- | :--- |
+| **`I-001`** | `LuaVmRuntime` / `LuaBindings*` reload ordering with active timers & panels | Trace `unload` → `cleanupTrackedUserResources` → `lua_close` under ASan |
+| **`I-002`** | `src/core/hpc/analysis/MpirMessageQueueAdapter.cpp:254` `actual_*` fields | Verify `actual_source`, `actual_tag`, `actual_length` extraction against MPICH/OpenMPI MPIR structs |
+| **`I-003`** | `GdbRankCoordinator` shutdown race with active MI readers | Run `stress_soak --mode tsan` across rapid stop/kill cycles |
+| **`I-004`** | `VariableTreeModel` lazy child expansion + visualizer override interaction | Inspect `fetchMore()` + `applyVisualizerToNode()` with `QAbstractItemModelTester` |
+| **`I-005`** | `DeclarativeUiRegistry` thread safety during async plugin panel updates | Audit all callers of `DeclarativeUiRegistry` from Lua/native plugin worker threads |
+| **`I-006`** | `BufferEngine` multi-cursor edit transactions + Tree-sitter incremental reparse | Verify `TSInputEdit` byte/point deltas against `BufferEngine::apply_edits` |
+| **`I-007`** | `CheckpointManager` multi-rank GDB checkpoint ID collision | Test simultaneous checkpoints across `>= 4` ranks in `GdbRankCoordinator` |
+| **`I-008`** | `ConfigManager::debuggerSettingsPath()` migration from legacy `QSettings` keys | Verify existing user preferences migrate cleanly without data loss |
+| **`I-009`** | `MpiQueueAnalyzer` SHM seqlock & `LibdwDwarfReader` latency at 64+ ranks | Profile `ingestSharedMemorySession()` and callsite resolution under load |
+| **`I-010`** | `EditorViewport` sticky-header cache invalidation on fold/wrap/font change | Verify cache invalidates on `fontChanged`, `foldChanged`, and `lineCountChanged` |
+
+---
+
+## 7. Release Verification Gates (`v0.15`)
+
+- [ ] **Headless Test Suite:** `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs` (`100%` pass, `0` warnings).
+- [ ] **Sanitizer Soak:** `./scripts/stress_soak.sh --mode all --ranks 8 --duration 3600` (`0` ASan/UBSan/TSan diagnostics, bounded `VmHWM`).
+- [ ] **File-Size Ceiling:** All C/C++ files under `src/`, `include/`, `plugins/`, and `tests/` remain `< 800` lines (`agent.md`).
+- [ ] **Visual & DPI Gate:** Regenerate `docs/screenshots/` via `./scripts/capture_ui.sh --docs` and verify `>= 4.5:1` contrast across all 8 themes.
