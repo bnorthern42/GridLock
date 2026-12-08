@@ -311,7 +311,9 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   if (m_disassemblyView) m_disassemblyView->setMinimumWidth(120);
 
   const bool wasBin = (m_workspacePerspective == WorkspacePerspective::Binary);
+  const bool perspChanged = (m_workspacePerspective != perspective);
   m_workspacePerspective = perspective;
+  if (perspChanged) markSessionDirty();
   ensureTwoZoneRightDocks(false);
 
   if (m_projectExplorerWidget) {

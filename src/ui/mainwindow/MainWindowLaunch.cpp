@@ -107,6 +107,7 @@ QComboBox* MainWindow::createLaunchConfigSelector(QToolBar* toolbar) {
             if (m_rankCountSpin && active.mpiRanks > 0) m_rankCountSpin->setValue(active.mpiRanks);
             if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
             syncCoordinatorWithConfig();
+            markSessionDirty();
         }
     });
     refreshLaunchConfigSelector();
@@ -159,6 +160,7 @@ void MainWindow::openLaunchConfigurationsDialog() {
         if (m_rankCountSpin && active.mpiRanks > 0) m_rankCountSpin->setValue(active.mpiRanks);
         if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
         syncCoordinatorWithConfig();
+        markSessionDirty();
     }
 }
 

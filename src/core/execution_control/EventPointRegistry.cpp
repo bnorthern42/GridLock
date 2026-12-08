@@ -307,16 +307,23 @@ bool EventPointRegistry::updateEventPoint(const EventPointSpec& spec) {
 
 bool EventPointRegistry::removeEventPoint(uint64_t id) {
   if (id == 0) return false;
-  const qsizetype before = m_items.size();
+  std::optional<EventPointSpec> removedSpec;
+  for (const auto& s : m_items) {
+    if (s.id == id) {
+      removedSpec = s;
+      break;
+    }
+  }
+  if (!removedSpec.has_value()) return false;
   m_items.erase(std::remove_if(m_items.begin(), m_items.end(),
                                [id](const EventPointSpec& s) { return s.id == id; }),
                 m_items.end());
-  if (m_items.size() == before) return false;
   for (auto& item : m_items) {
     if (item.dependsOnId == id) {
       item.dependsOnId = 0;
     }
   }
+  emit eventPointSpecRemoved(*removedSpec);
   emit eventPointRemoved(id);
   emit registryChanged();
   return true;
@@ -337,9 +344,14 @@ bool EventPointRegistry::setEventPointEnabled(uint64_t id, bool enabled) {
 
 void EventPointRegistry::clear() {
   if (m_items.isEmpty()) return;
+  const QVector<EventPointSpec> removed = m_items;
   m_items.clear();
   m_nextId = 1;
   for (uint32_t& seq : m_nextSeqByType) seq = 1;
+  for (const auto& spec : removed) {
+    emit eventPointSpecRemoved(spec);
+    emit eventPointRemoved(spec.id);
+  }
   emit registryChanged();
 }
 

@@ -26,12 +26,17 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QProcess>
+#include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QTabBar>
+#include <QTimer>
 #include <QToolTip>
 
+#include "../../core/execution_control/EventPointRegistry.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../core/managers/BreakpointManager.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
 #include "../../core/managers/SessionManager.hpp"
@@ -305,7 +310,62 @@ void MainWindow::saveSessionAs() {
         }
     }
     state.selectedRanks.push_back(m_focusedRank);
-    gridlock::core::managers::SessionManager::instance().saveSession(filePath, state);
+    if (gridlock::core::managers::SessionManager::instance().saveSession(filePath, state)) {
+        m_sessionDirty = false;
+    }
+}
+
+void MainWindow::setupSessionAutoSaveTimer() {
+    if (m_sessionAutoSaveTimer) return;
+    m_sessionAutoSaveTimer = new QTimer(this);
+    m_sessionAutoSaveTimer->setObjectName(QStringLiteral("sessionAutoSaveTimer"));
+    m_sessionAutoSaveTimer->setInterval(5 * 60 * 1000);
+    connect(m_sessionAutoSaveTimer, &QTimer::timeout, this, &MainWindow::runSessionAutoSaveTick);
+
+    if (m_editorTabManager) {
+        connect(m_editorTabManager, &EditorTabManager::currentChanged, this, [this](int) { markSessionDirty(); });
+        connect(m_editorTabManager, &EditorTabManager::sourceViewCreated, this, [this](SourceCodeView*) { markSessionDirty(); });
+        connect(m_editorTabManager, &EditorTabManager::splitStateChanged, this, [this](bool, Qt::Orientation) { markSessionDirty(); });
+        connect(m_editorTabManager, &EditorTabManager::breakpointToggled, this, [this](const QString&, int, bool, const QString&) { markSessionDirty(); });
+        for (QTabBar* tb : m_editorTabManager->findChildren<QTabBar*>()) {
+            if (!tb) continue;
+            connect(tb, &QTabBar::tabMoved, this, [this](int, int) { markSessionDirty(); });
+            connect(tb, &QTabBar::tabCloseRequested, this, [this](int) { markSessionDirty(); });
+        }
+    }
+    if (m_differentialGrid) {
+        connect(m_differentialGrid, &DifferentialGrid::watchVariableAdded, this, [this](const QString&) { markSessionDirty(); });
+        connect(m_differentialGrid, &DifferentialGrid::watchVariableRemoved, this, [this](const QString&) { markSessionDirty(); });
+    }
+    connect(&gridlock::core::execution::EventPointRegistry::instance(),
+            &gridlock::core::execution::EventPointRegistry::registryChanged, this, [this]() { markSessionDirty(); });
+    connect(&gridlock::core::BreakpointManager::instance(),
+            &gridlock::core::BreakpointManager::breakpointsChanged, this, [this]() { markSessionDirty(); });
+    if (m_executionScopeCombo) {
+        connect(m_executionScopeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { markSessionDirty(); });
+    }
+    m_sessionDirty = false;
+    m_sessionAutoSaveTimer->start();
+}
+
+void MainWindow::markSessionDirty() {
+    if (m_isShuttingDown || m_isClosing || m_switchingWorkspace ||
+        m_restoringEventPoints || m_restoringSessionState) {
+        return;
+    }
+    m_sessionDirty = true;
+}
+
+bool MainWindow::runSessionAutoSaveTick() {
+    if (!m_sessionDirty || m_activeWorkspaceDir.trimmed().isEmpty() ||
+        m_isShuttingDown || m_isClosing || m_switchingWorkspace) {
+        return false;
+    }
+    if (saveSession(false)) {
+        m_sessionDirty = false;
+        return true;
+    }
+    return false;
 }
 
 /** @brief Loads a persisted TOML debug session file and synchronizes views. */
@@ -316,6 +376,7 @@ void MainWindow::loadSession() {
 
     const auto optState = gridlock::core::managers::SessionManager::instance().loadSession(filePath);
     if (!optState) return;
+    QScopedValueRollback<bool> restoreGuard(m_restoringSessionState, true);
     const auto& state = *optState;
 
     if (m_differentialGrid) {
@@ -348,6 +409,7 @@ void MainWindow::loadSession() {
         m_focusedRank = state.selectedRanks.front();
         onRankSelected(m_focusedRank);
     }
+    m_sessionDirty = false;
 }
 
 /** @brief Records a workspace or TOML session path into recent-session history and refreshes File -> Recent Sessions. */

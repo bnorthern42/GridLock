@@ -520,7 +520,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
         m_buildDiagnosticsDock->setSelectedProfile(loadedPs.buildProfile);
         m_buildDiagnosticsDock->setWorkspaceContext(resolvedDir, loadedPs.buildDirectory);
     }
-    recordRecentWorkspace(resolvedDir); syncDisassemblyDecompilerVisibility(true); return true;
+    recordRecentWorkspace(resolvedDir); syncDisassemblyDecompilerVisibility(true); m_sessionDirty = false; return true;
 }
 
 /** @brief Detects the build system ("Meson", "CMake", "Make", or "SingleFileMPI") for @p targetPath. */

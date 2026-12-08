@@ -269,6 +269,7 @@ class DapCoordinator : public IBackendCoordinator {
                      int line,
                      const QString& condition = QString(),
                      int rankFilter = -1) override;
+  void removeBreakpoint(const QString& file, int line) override;
 
   /** @brief Updates breakpoint ignore count / logpoint metadata and re-syncs active DAP breakpoints. */
   void configureBreakpointOptions(const QString& file, int line, int ignoreCount, const QString& logMessage) override {

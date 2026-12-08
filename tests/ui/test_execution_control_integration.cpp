@@ -15,10 +15,13 @@
 #include "ui/dialogs/debugger/CheckpointDialog.hpp"
 #include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
 #include "ui/docks/ExecutionControlDock.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QMenu>
 #include <QSignalSpy>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -290,6 +293,82 @@ class TestExecutionControlIntegration : public QObject {
     QVERIFY(hist.records().size() >= 6);
 
     cfg.setWorkspace(prevWs);
+  }
+
+  void testWatchpointAndBreakpointDeletionSyncsSourceGutterImmediately() {
+    auto& reg = EventPointRegistry::instance();
+    reg.clear();
+
+    QTemporaryDir srcDir;
+    QVERIFY(srcDir.isValid());
+    const QString srcPath = srcDir.filePath(QStringLiteral("watch_gutter_demo.cpp"));
+    QString srcText;
+    for (int i = 1; i <= 25; ++i) {
+      srcText += QStringLiteral("int v%1 = %1;\n").arg(i);
+    }
+    {
+      QFile f(srcPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write(srcText.toUtf8());
+    }
+
+    gridlock::ui::SourceCodeView view;
+    view.resize(640, 360);
+    view.setCurrentFile(srcPath);
+    view.setSourceCode(srcText);
+    view.show();
+
+    gridlock::ui::ExecutionControlDock dock(&reg);
+    dock.show();
+
+    // 1. Add a watchpoint tied to line 14 and a source breakpoint on line 14.
+    EventPointSpec wp;
+    wp.type = EventPointType::Watchpoint;
+    wp.file = srcPath;
+    wp.line = 14;
+    wp.watchExpression = QStringLiteral("v14");
+    wp.actions = {EventAction::suspend()};
+    const uint64_t wpId = reg.addEventPoint(wp);
+    QVERIFY(wpId != 0);
+
+    view.toggleBreakpoint(14);
+    QVERIFY(view.hasBreakpoint(14));
+    const auto markersBefore = view.gutterEventMarkersForLine(14);
+    bool hasWpBefore = false;
+    bool hasBpBefore = false;
+    for (const auto& m : markersBefore) {
+      if (m.type == EventPointType::Watchpoint) hasWpBefore = true;
+      if (m.type == EventPointType::SourceBreakpoint) hasBpBefore = true;
+    }
+    QVERIFY(hasWpBefore);
+    QVERIFY(hasBpBefore);
+
+    // 2. Delete the watchpoint via ExecutionControlDock's context menu -> watchpoint marker disappears immediately.
+    std::unique_ptr<QMenu> wpMenu(dock.createEventPointContextMenu(wpId, &dock));
+    QVERIFY(wpMenu != nullptr);
+    QAction* delWpAct = nullptr;
+    for (QAction* a : wpMenu->actions()) {
+      if (a && a->text().contains(QStringLiteral("Delete Event Point"))) { delWpAct = a; break; }
+    }
+    QVERIFY(delWpAct != nullptr);
+    delWpAct->trigger();
+    QVERIFY(!reg.contains(wpId));
+    for (const auto& m : view.gutterEventMarkersForLine(14)) {
+      QVERIFY2(m.type != EventPointType::Watchpoint,
+               "Deleted watchpoint must be removed from SourceCodeView gutter markers immediately");
+    }
+
+    // 3. Delete the source breakpoint via EventPointRegistry -> anchored breakpoint & gutter marker disappear too!
+    uint64_t bpId = 0;
+    for (const auto& ep : reg.allEventPoints()) {
+      if (ep.type == EventPointType::SourceBreakpoint && ep.line == 14) { bpId = ep.id; break; }
+    }
+    QVERIFY(bpId != 0);
+    QVERIFY(reg.removeEventPoint(bpId));
+    QVERIFY2(!view.hasBreakpoint(14), "Deleting breakpoint from EventPointRegistry must clear SourceCodeView::m_anchoredBreakpoints");
+    QVERIFY(view.gutterEventMarkersForLine(14).isEmpty());
+
+    reg.clear();
   }
 };
 

@@ -99,6 +99,7 @@ class EventPointRegistry : public QObject {
   void eventPointAdded(uint64_t id);
   void eventPointUpdated(uint64_t id);
   void eventPointRemoved(uint64_t id);
+  void eventPointSpecRemoved(const gridlock::core::execution::EventPointSpec& spec);
   void registryChanged();
 
  private:

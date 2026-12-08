@@ -229,6 +229,16 @@ void DapCoordinator::toggleBreakpoint(const QString& file, int line) {
   sendFileBreakpoints(file);
 }
 
+void DapCoordinator::removeBreakpoint(const QString& file, int line) {
+  if (file.isEmpty() || line <= 0 || !m_breakpoints.value(file).contains(line)) return;
+  m_breakpoints[file].removeAll(line);
+  if (auto it = m_breakpointConditions.find(file); it != m_breakpointConditions.end()) {
+    it.value().remove(line);
+    if (it.value().isEmpty()) m_breakpointConditions.erase(it);
+  }
+  sendFileBreakpoints(file);
+}
+
 /**
  * @brief Requests up to 64 stack frames (`levels = 64` for active sessions) on @p rankId.
  */

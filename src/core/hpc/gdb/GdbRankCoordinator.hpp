@@ -95,6 +95,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   bool isMockRank(int rankId) const;
 
   void setBreakpoint(const QString& file, int line, const QString& condition = QString(), int rankFilter = -1) override;
+  void removeBreakpoint(const QString& file, int line) override { broadcastBreakpoint(file, line, false); }
   void configureBreakpointOptions(const QString& file, int line, int ignoreCount, const QString& logMessage) override;
 
   static QString formatBreakCommandsMi(int bkptId, const QStringList& commands) {

@@ -231,7 +231,7 @@ void SourceCodeView::upsertAnchoredBreakpoint(int lineOneBased, const Breakpoint
     if (m_lineNumberArea) m_lineNumberArea->updateGeometry();
 }
 
-bool SourceCodeView::eraseAnchoredBreakpoint(int lineOneBased) {
+bool SourceCodeView::eraseAnchoredBreakpoint(int lineOneBased, bool syncRegistry) {
     bool erased = false;
     for (auto it = m_anchoredBreakpoints.begin(); it != m_anchoredBreakpoints.end();) {
         if (resolvedBreakpointLine(*it) == lineOneBased) {
@@ -243,7 +243,7 @@ bool SourceCodeView::eraseAnchoredBreakpoint(int lineOneBased) {
         }
     }
     if (erased) {
-        removeGutterBpFromRegistry(m_currentFilePath, lineOneBased);
+        if (syncRegistry) removeGutterBpFromRegistry(m_currentFilePath, lineOneBased);
         syncSubwidgetGeometry();
         if (m_lineNumberArea) m_lineNumberArea->updateGeometry();
     }
@@ -430,8 +430,8 @@ void SourceCodeView::setBreakpointCommands(int lineOneBased, const QStringList& 
     emit breakpointCommandsChanged(m_currentFilePath, lineOneBased, cleaned);
 }
 
-void SourceCodeView::removeBreakpointQuietly(int lineOneBased) {
-    if (!eraseAnchoredBreakpoint(lineOneBased)) return;
+void SourceCodeView::removeBreakpointQuietly(int lineOneBased, bool syncRegistry) {
+    if (!eraseAnchoredBreakpoint(lineOneBased, syncRegistry)) return;
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
 }

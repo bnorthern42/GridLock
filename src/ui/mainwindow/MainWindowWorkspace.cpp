@@ -727,6 +727,7 @@ bool MainWindow::saveSession(bool showStatusMessage) {
   cfg.saveProjectSettings(cfg.projectSettings());
   const bool ok = gridlock::core::managers::SessionManager::instance().saveSession(targetPath, state);
   if (ok) {
+    m_sessionDirty = false;
     m_activeSessionFilePath = targetPath;
     gridlock::core::ConfigManager::instance().recordRecentSession(wsRoot);
     rebuildRecentSessionsMenu();

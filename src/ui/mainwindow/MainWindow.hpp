@@ -493,6 +493,10 @@ public slots:
     bool saveSession(bool showStatusMessage = true);
     void saveSessionAs();
     void loadSession();
+    void markSessionDirty();
+    [[nodiscard]] bool isSessionDirty() const noexcept { return m_sessionDirty; }
+    [[nodiscard]] QTimer* sessionAutoSaveTimer() const noexcept { return m_sessionAutoSaveTimer; }
+    bool runSessionAutoSaveTick();
     /** @brief Saves a rich named session snapshot under `<workspace>/.gridlock/sessions/<name>.toml`. */
     bool saveNamedSessionSnapshot(const QString& name, bool showStatusMessage = true);
     /** @brief Loads a rich named session snapshot from `<workspace>/.gridlock/sessions/<name>.toml`. */
@@ -574,6 +578,7 @@ private:
     void setupBreakpointsDock();
     void refreshBreakpointsDock();
     void setupExecutionControlDock();
+    void setupSessionAutoSaveTimer();
     void ensureTwoZoneRightDocks(bool forceSplit = false);
     void ensureDockTabBarContextMenus();
     void setupStatusBar();
@@ -706,6 +711,9 @@ private:
     QString m_activeWorkspaceDir;
     bool m_switchingWorkspace = false;
     bool m_restoringEventPoints = false;
+    bool m_restoringSessionState = false;
+    bool m_sessionDirty = false;
+    QTimer* m_sessionAutoSaveTimer = nullptr;
     QMap<QString, QMap<int, BreakpointRankMeta>> m_breakpointRankMeta;
     QMap<QString, QSet<int>> m_persistentBreakpoints;
     std::unique_ptr<gridlock::core::ElfBinaryInspector> m_elfInspector;

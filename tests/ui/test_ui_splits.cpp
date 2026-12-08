@@ -30,6 +30,7 @@
 #include <QPlainTextEdit>
 #include <QSignalSpy>
 
+#include "core/execution_control/EventPointRegistry.hpp"
 #include "core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/hpc/gdb/LanguageExpressionHelper.hpp"
@@ -637,5 +638,45 @@ void TestMainWindowUI::testSecurityPersistenceSqlNewOnlyAndFramerBounds() {
         QCOMPARE(gridlock::core::ThemeManager::polarityForTheme(u"gridlock_slate"), gridlock::core::managers::ThemePolarity::Dark);
         QCOMPARE(gridlock::core::ThemeManager::builtinThemeFromString(u"tokyo_night"), gridlock::core::managers::BuiltinThemeId::TokyoNight);
         QVERIFY(!gridlock::core::ThemeManager::builtinThemeFromString(u"custom_user_theme").has_value());
+
+        // Verify dirty-tracked 5-minute periodic session auto-save timer (no-op when clean; writes when dirty).
+        QVERIFY(mw.sessionAutoSaveTimer() != nullptr);
+        QCOMPARE(mw.sessionAutoSaveTimer()->interval(), 5 * 60 * 1000);
+        QVERIFY(mw.sessionAutoSaveTimer()->isActive());
+
+        QTemporaryDir autoWs;
+        QVERIFY(autoWs.isValid());
+        const QString prevWsDir = mw.activeWorkspaceDirectory();
+        QVERIFY(mw.switchWorkspaceDirectory(autoWs.path()));
+        QVERIFY(!mw.isSessionDirty());
+
+        const QString wsTomlPath = QDir(autoWs.path()).filePath(QStringLiteral(".gridlock/workspace.toml"));
+        QFile::remove(wsTomlPath);
+        QVERIFY(!QFileInfo::exists(wsTomlPath));
+
+        // Clean tick must skip writing workspace.toml completely.
+        QVERIFY(!mw.runSessionAutoSaveTick());
+        QVERIFY(!QFileInfo::exists(wsTomlPath));
+
+        // Adding and removing a watchpoint in EventPointRegistry marks session dirty -> tick writes & clears dirty.
+        auto& epReg = gridlock::core::execution::EventPointRegistry::instance();
+        gridlock::core::execution::EventPointSpec wpSpec;
+        wpSpec.type = gridlock::core::execution::EventPointType::Watchpoint;
+        wpSpec.watchExpression = QStringLiteral("residual");
+        const uint64_t wpId = epReg.addEventPoint(wpSpec);
+        QVERIFY(wpId != 0);
+        QVERIFY(mw.isSessionDirty());
+        QVERIFY(mw.runSessionAutoSaveTick());
+        QVERIFY(!mw.isSessionDirty());
+        QVERIFY(QFileInfo::exists(wsTomlPath));
+
+        // Deleting the watchpoint marks dirty again; manual saveSession clears dirty.
+        QVERIFY(epReg.removeEventPoint(wpId));
+        QVERIFY(mw.isSessionDirty());
+        QVERIFY(mw.saveSession(false));
+        QVERIFY(!mw.isSessionDirty());
+        QVERIFY(!mw.runSessionAutoSaveTick());
+
+        if (!prevWsDir.isEmpty()) (void)mw.switchWorkspaceDirectory(prevWsDir);
     }
 }

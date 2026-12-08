@@ -481,6 +481,74 @@ void MainWindow::setupExecutionControlDock() {
             if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
           });
   connect(&gridlock::core::execution::EventPointRegistry::instance(),
+          &gridlock::core::execution::EventPointRegistry::eventPointSpecRemoved, this,
+          [this](const gridlock::core::execution::EventPointSpec& spec) {
+            using gridlock::core::execution::EventPointType;
+            if (spec.type == EventPointType::Watchpoint) {
+              const QString expr = spec.watchExpression.trimmed();
+              if (m_coordinator && !expr.isEmpty()) m_coordinator->removeDataWatchpoint(expr);
+            } else if (spec.type == EventPointType::SourceBreakpoint ||
+                       spec.type == EventPointType::Tracepoint) {
+              const QFileInfo fi(spec.file.trimmed());
+              const QString absPath = fi.absoluteFilePath();
+              const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+              bool otherRemains = false;
+              for (const auto& ep : gridlock::core::execution::EventPointRegistry::instance().allEventPoints()) {
+                if ((ep.type == EventPointType::SourceBreakpoint || ep.type == EventPointType::Tracepoint) &&
+                    ep.line == spec.line && QFileInfo(ep.file.trimmed()).absoluteFilePath() == absPath) {
+                  otherRemains = true;
+                  break;
+                }
+              }
+              if (!otherRemains && spec.line > 0) {
+                for (const QString& key : {absPath, canonPath, spec.file}) {
+                  if (key.isEmpty()) continue;
+                  m_persistentBreakpoints[key].remove(spec.line);
+                  if (m_persistentBreakpoints.value(key).isEmpty()) m_persistentBreakpoints.remove(key);
+                  m_breakpointRankMeta[key].remove(spec.line);
+                  if (m_breakpointRankMeta.value(key).isEmpty()) m_breakpointRankMeta.remove(key);
+                }
+                if (spec.type == EventPointType::Tracepoint) {
+                  (void)gridlock::core::BreakpointManager::instance().removeLogpoint(spec.file, spec.line);
+                }
+                if (m_editorTabManager && !absPath.isEmpty()) {
+                  for (SourceCodeView* v : m_editorTabManager->viewsForFile(absPath)) {
+                    if (v && v->hasBreakpoint(spec.line)) v->removeBreakpointQuietly(spec.line, false);
+                  }
+                }
+                if (m_coordinator && !absPath.isEmpty()) m_coordinator->removeBreakpoint(absPath, spec.line);
+                if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
+                  gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
+                  persistBreakpointMetadataToConfig(activeTargetBinaryPath());
+                }
+                refreshBreakpointsDock();
+              }
+            } else if (spec.type == EventPointType::SymbolicBreakpoint) {
+              const QString sym = spec.symbol.trimmed();
+              if (!sym.isEmpty()) {
+                (void)gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(sym);
+                if (m_coordinator) m_coordinator->removeSymbolicBreakpoint(sym);
+                if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
+                  gridlock::core::BreakpointManager::instance().saveToConfig(activeTargetBinaryPath());
+                }
+                refreshBreakpointsDock();
+              }
+            } else if (spec.type == EventPointType::Timepoint) {
+              gridlock::core::execution::TimepointTracker::instance().resetStats(spec.id);
+              if (m_coordinator) {
+                const QString sf = QFileInfo(spec.file.trimmed()).absoluteFilePath();
+                const QString efRaw = spec.endFile.trimmed().isEmpty() ? spec.file.trimmed() : spec.endFile.trimmed();
+                const QString ef = QFileInfo(efRaw).absoluteFilePath();
+                if (!sf.isEmpty() && spec.line > 0 && !m_persistentBreakpoints.value(sf).contains(spec.line)) {
+                  m_coordinator->removeBreakpoint(sf, spec.line);
+                }
+                if (!ef.isEmpty() && spec.endLine > 0 && !m_persistentBreakpoints.value(ef).contains(spec.endLine)) {
+                  m_coordinator->removeBreakpoint(ef, spec.endLine);
+                }
+              }
+            }
+          });
+  connect(&gridlock::core::execution::EventPointRegistry::instance(),
           &gridlock::core::execution::EventPointRegistry::registryChanged, this, [this]() {
             if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
               savePersistedTimepoints();
@@ -488,8 +556,12 @@ void MainWindow::setupExecutionControlDock() {
             if (!m_editorTabManager) return;
             for (SourceCodeView* v : m_editorTabManager->openViews()) {
               if (!v) continue;
+              v->updateLineNumberAreaWidth(0);
               v->update();
-              if (auto* gutter = v->editorGutter()) gutter->update();
+              if (auto* gutter = v->editorGutter()) {
+                gutter->updateGeometry();
+                gutter->update();
+              }
             }
           });
 

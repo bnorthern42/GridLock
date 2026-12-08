@@ -210,7 +210,7 @@ public:
     bool isTemporaryBreakpointForLine(int lineOneBased) const;
     void setBreakpointCommands(int lineOneBased, const QStringList& commands);
     QStringList breakpointCommandsForLine(int lineOneBased) const;
-    void removeBreakpointQuietly(int lineOneBased);
+    void removeBreakpointQuietly(int lineOneBased, bool syncRegistry = true);
     bool isLogpointForLine(int lineOneBased) const;
     int breakpointIgnoreCountForLine(int lineOneBased) const;
     QString breakpointLogMessageForLine(int lineOneBased) const;
@@ -394,8 +394,10 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void changeEvent(QEvent* event) override;
 
+public slots:
+    void updateLineNumberAreaWidth(int newBlockCount = 0);
+
 private slots:
-    void updateLineNumberAreaWidth(int newBlockCount);
     void updateLineNumberArea(const QRect& rect, int dy);
     void handleHoverTimeout();
     void highlightCurrentLine();
@@ -414,7 +416,7 @@ private:
     AnchoredBreakpoint* findBreakpointMutable(int lineOneBased);
     const AnchoredBreakpoint* findBreakpointConst(int lineOneBased) const;
     void upsertAnchoredBreakpoint(int lineOneBased, const BreakpointVisualInfo& info, const QString& suspendScope);
-    bool eraseAnchoredBreakpoint(int lineOneBased);
+    bool eraseAnchoredBreakpoint(int lineOneBased, bool syncRegistry = true);
     void rebindBreakpointsAfterLoad();
 
     void loadFullBufferText(const QString& text, bool markClean);
