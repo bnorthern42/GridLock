@@ -182,10 +182,15 @@ jobs:
             VER_ARGS=(--version "${GITHUB_REF_NAME}")
           fi
           ./scripts/build_deb.sh --build-dir builddir --out-dir dist "${VER_ARGS[@]}"
-          DEB_FILE="$(ls dist/gridlock_*.deb | head -n 1)"
+          DEB_FILES=(dist/gridlock_*.deb)
+          DEB_FILE="${DEB_FILES[0]}"
           dpkg-deb --info "${DEB_FILE}"
-          dpkg-deb --contents "${DEB_FILE}"
-          dpkg-deb --contents "${DEB_FILE}" | grep -q "libgridlock_pmpi.so"
+          DEB_CONTENTS="$(dpkg-deb --contents "${DEB_FILE}")"
+          printf '%s\n' "${DEB_CONTENTS}"
+          if [[ "${DEB_CONTENTS}" != *"libgridlock_pmpi.so"* ]]; then
+            echo "ERROR: libgridlock_pmpi.so not found in ${DEB_FILE}" >&2
+            exit 1
+          fi
           lintian --no-tag-display-limit "${DEB_FILE}" || true
           apt-get install -y "./${DEB_FILE}"
           gridlock --version
