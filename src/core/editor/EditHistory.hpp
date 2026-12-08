@@ -71,7 +71,7 @@ class EditHistory {
   void begin_group();
 
   /** @brief Ends an explicit compound undo group. */
-  void end_group();
+  void end_group() noexcept;
 
   /** @brief Returns true if at least one transaction can be undone. */
   [[nodiscard]] bool can_undo() const noexcept { return !m_undoStack.empty(); }

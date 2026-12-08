@@ -25,6 +25,7 @@
 #include "core/plugins/ui_surfaces/PluginPanelModel.hpp"
 #include "core/Version.hpp"
 #include "ui/dialogs/calculator/CalculatorEngine.hpp"
+#include "ui/dialogs/graph/PointerGraphNodeItem.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/plotter/TensorSliceTableModel.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
@@ -299,6 +300,58 @@ class TestUiModelsAndTeardown : public QObject {
     QVERIFY2(rewritten != stalePayload, "ThemeManager must overwrite mismatched disk QSS cache file");
     QVERIFY2(!rewritten.contains("StaleFont"), "Rewritten QSS cache must not retain stale font tag");
     QVERIFY2(rewritten.startsWith("/* gridlock-font:"), "Rewritten QSS cache must start with fresh font header");
+  }
+
+  void testPointerGraphNodeExpandedHorizontalWidthAndReadOnlyVarNodes() {
+    // 1. Expanded horizontal PointerGraphNodeItem with >= 6 columns must not violate std::clamp (D-036).
+    gridlock::ui::PointerGraphNodeItem node(
+        QStringLiteral("mesh"), QStringLiteral("MeshState"), QStringLiteral("0x1000"), {});
+    QVector<gridlock::ui::PointerGraphDialog::StructFieldEntry> fields;
+    for (int i = 0; i < 8; ++i) {
+      gridlock::ui::PointerGraphDialog::StructFieldEntry f;
+      f.name = QStringLiteral("col_%1").arg(i);
+      f.type = QStringLiteral("double");
+      f.value = QStringLiteral("%1.0").arg(i);
+      fields.append(f);
+    }
+    node.updateData(QStringLiteral("mesh"), QStringLiteral("MeshState"), QStringLiteral("0x1000"), fields);
+    gridlock::ui::PointerGraphDialog::NodeDisplayOptions opts;
+    opts.horizontal = true;
+    opts.expandedWidth = true;
+    node.setDisplayOptions(opts);
+    const QRectF br = node.boundingRect();
+    QVERIFY2(br.width() >= 8.0 * 152.0, "Expanded 8-column horizontal card must fit all columns without std::clamp UB");
+
+    // 2. VariableTreeModel must reject editing on visualizer-synthesized children and access-specifier nodes (D-001).
+    gridlock::GdbRankCoordinator coord;
+    gridlock::VariableTreeModel model(&coord);
+    model.setTypeVisualizerResolver(
+        [](int, const QString&, const QString&, const QString& typeName, const QString&, uint64_t) {
+          gridlock::VariableTreeModel::CustomVariableVisualization vis;
+          if (typeName == QLatin1String("std::vector<int>")) {
+            vis.matched = true;
+            vis.summary = QStringLiteral("vec[1]");
+            vis.children.append({QStringLiteral("[0]"), QStringLiteral("7"), QStringLiteral("int")});
+          }
+          return vis;
+        });
+    model.loadLocals(0);
+    model.onVariableObjectCreated(0, QStringLiteral("var_acc"), QStringLiteral("public"),
+                                  QString(), QString(), 0);
+    model.onVariableObjectCreated(0, QStringLiteral("var_vec"), QStringLiteral("vec"),
+                                  QStringLiteral("std::vector<int>"), QStringLiteral("size=1"), 0);
+
+    const QModelIndex accValIdx = model.index(0, 1);
+    QVERIFY(!model.flags(accValIdx).testFlag(Qt::ItemIsEditable));
+    QVERIFY(!model.setData(accValIdx, QStringLiteral("42"), Qt::EditRole));
+
+    const QModelIndex vecValIdx = model.index(1, 1);
+    QVERIFY(!model.flags(vecValIdx).testFlag(Qt::ItemIsEditable));
+    QVERIFY(!model.setData(vecValIdx, QStringLiteral("99"), Qt::EditRole));
+    const QModelIndex synthChildVal = model.index(0, 1, model.index(1, 0));
+    QVERIFY(synthChildVal.isValid());
+    QVERIFY(!model.flags(synthChildVal).testFlag(Qt::ItemIsEditable));
+    QVERIFY(!model.setData(synthChildVal, QStringLiteral("8"), Qt::EditRole));
   }
 };
 

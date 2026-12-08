@@ -120,6 +120,11 @@ void BufferEngine::set_selections(std::vector<SelectionRange> ranges, size_t pri
   m_selections.clamp_to_buffer(m_table);
 }
 
+void BufferEngine::sync_pane_selections(const SelectionSet& selections) {
+  m_selections = selections;
+  m_selections.clamp_to_buffer(m_table);
+}
+
 void BufferEngine::add_cursor(size_t byte_offset) {
   m_history.seal_coalescing();
   const size_t clamped =
@@ -290,8 +295,10 @@ void BufferEngine::replace_range(size_t byte_offset,
                                  size_t byte_len,
                                  std::string_view replacement) {
   const size_t total = m_table.byte_length();
-  const size_t start = m_table.clamp_to_char_boundary_left((std::min)(byte_offset, total));
-  const size_t raw_end = (byte_len > total - start) ? total : (start + byte_len);
+  const size_t clamped_offset = (std::min)(byte_offset, total);
+  const size_t start = m_table.clamp_to_char_boundary_left(clamped_offset);
+  const size_t raw_end =
+      (byte_len > total - clamped_offset) ? total : (clamped_offset + byte_len);
   const size_t end = m_table.clamp_to_char_boundary_right(raw_end);
 
   std::vector<PendingReplacement> reps;
@@ -504,7 +511,6 @@ void BufferEngine::apply_replacements(std::vector<PendingReplacement> replacemen
       se.post_offset = post_offsets[i];
       se.deleted_text = (del_len > 0) ? m_table.slice(rep.start_byte, del_len) : std::string{};
       se.inserted_text = rep.replacement;
-      m_anchors.apply_edit(rep.start_byte, del_len, rep.replacement.size(), &se.saved_anchors);
       ++active_edits;
     }
     if (active_edits == 0) return;
@@ -537,7 +543,6 @@ void BufferEngine::apply_replacements(std::vector<PendingReplacement> replacemen
       se.post_offset = post_offsets[i];
       se.deleted_text = (del_len > 0) ? m_table.slice(rep.start_byte, del_len) : std::string{};
       se.inserted_text = rep.replacement;
-      m_anchors.apply_edit(rep.start_byte, del_len, rep.replacement.size(), &se.saved_anchors);
 
       if (has_listeners) {
         deltas.push_back(apply_table_replacement(m_table, rep.start_byte, del_len, rep.replacement));
@@ -550,6 +555,14 @@ void BufferEngine::apply_replacements(std::vector<PendingReplacement> replacemen
     if (active_edits == 0) return;
     // Keep `deltas` in exact reverse-offset application order so incremental listeners
     // (`TextLayoutCache`, `TreeSitterService`) see strictly sequential coordinate transitions.
+  }
+
+  // Shift persistent anchors in forward `post_offset` order matching `EditHistory::redo()` and `undo()`.
+  for (size_t i = 0; i < count; ++i) {
+    SingleEdit& se = tx.edits[i];
+    if (se.deleted_text.empty() && se.inserted_text.empty()) continue;
+    m_anchors.apply_edit(se.post_offset, se.deleted_text.size(), se.inserted_text.size(),
+                         &se.saved_anchors);
   }
 
   if (update_selections_to_carets) {

@@ -9,20 +9,24 @@
 #include "core/editor/BufferEngine.hpp"
 #include "gridlock/plugin_buf_api.h"
 
+#include <QHash>
+#include <QMetaObject>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QThread>
+#include <QVector>
+
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#include <QHash>
-#include <QObject>
-#include <QString>
-#include <QVector>
 
 namespace gridlock::core::plugins {
 
@@ -280,6 +284,59 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
                                                             size_t* outLen) noexcept;
 
   static QString normalizeUriOrPath(const QString& raw);
+
+  [[nodiscard]] bool needsOwnerThreadMarshal(gridlock_buf_id_t bufId) const {
+    if (QThread::currentThread() == thread()) return false;
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (bufId == GRIDLOCK_INVALID_BUF_ID) {
+      for (const auto& [id, entry] : m_buffers) {
+        (void)id;
+        if (entry.boundEngine != nullptr) return true;
+      }
+      return false;
+    }
+    const auto it = m_buffers.find(bufId);
+    return it != m_buffers.end() && it->second.boundEngine != nullptr;
+  }
+
+  template <typename Fn>
+  auto runOnOwnerThreadIfBound(gridlock_buf_id_t bufId,
+                               const std::atomic<bool>* shuttingDown,
+                               Fn&& fn) const -> decltype(fn()) {
+    using Ret = decltype(fn());
+    if (shuttingDown != nullptr && shuttingDown->load(std::memory_order_acquire)) {
+      if constexpr (std::is_same_v<Ret, GridLockStatus>) return GRIDLOCK_ERR_UNSUPPORTED;
+      else if constexpr (std::is_void_v<Ret>) return;
+      else return Ret{};
+    }
+    if (!needsOwnerThreadMarshal(bufId)) return fn();
+    QPointer<const BufferExtensionStore> guard(this);
+    if constexpr (std::is_void_v<Ret>) {
+      QMetaObject::invokeMethod(
+          const_cast<BufferExtensionStore*>(this),
+          [&]() {
+            if (!guard || (shuttingDown != nullptr && shuttingDown->load(std::memory_order_acquire))) return;
+            fn();
+          },
+          Qt::BlockingQueuedConnection);
+      return;
+    } else {
+      Ret out{};
+      if constexpr (std::is_same_v<Ret, GridLockStatus>) out = GRIDLOCK_ERR_UNSUPPORTED;
+      const bool ok = QMetaObject::invokeMethod(
+          const_cast<BufferExtensionStore*>(this),
+          [&]() {
+            if (!guard || (shuttingDown != nullptr && shuttingDown->load(std::memory_order_acquire))) return;
+            out = fn();
+          },
+          Qt::BlockingQueuedConnection);
+      if (!ok) {
+        if constexpr (std::is_same_v<Ret, GridLockStatus>) return GRIDLOCK_ERR_UNSUPPORTED;
+        return Ret{};
+      }
+      return out;
+    }
+  }
 
   gridlock_buf_api_t m_vtable = {};
   mutable std::recursive_mutex m_mutex;

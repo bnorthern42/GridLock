@@ -139,7 +139,7 @@ class AnchorStore {
   [[nodiscard]] std::optional<size_t> resolve(AnchorId id) const noexcept;
 
   /** @brief Queries the full `AnchorRecord` for `id`, or `std::nullopt` if not present. */
-  [[nodiscard]] std::optional<AnchorRecord> get(AnchorId id) const noexcept;
+  [[nodiscard]] std::optional<AnchorRecord> get(AnchorId id) const;
 
   /** @brief Returns all active anchors sorted by `(byte_offset, id)`. */
   [[nodiscard]] std::vector<AnchorRecord> all_sorted() const;

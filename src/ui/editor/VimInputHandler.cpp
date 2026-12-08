@@ -455,7 +455,11 @@ bool VimInputHandler::execute_visual_operator(VimOperatorKind op,
       }
       if (op == VimOperatorKind::Delete) {
         engine->begin_undo_group();
-        engine->delete_forward();
+        for (size_t i = ranges.size(); i-- > 0;) {
+          if (!ranges[i].is_caret()) {
+            engine->replace_range(ranges[i].start_byte(), ranges[i].byte_length(), "");
+          }
+        }
         engine->end_undo_group();
         engine->seal_undo_coalescing();
         engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(engine->piece_table(), top_byte));
@@ -465,12 +469,22 @@ bool VimInputHandler::execute_visual_operator(VimOperatorKind op,
         refresh_vp(viewport);
         return true;
       }
-      bool any_non_caret = false;
+      std::vector<SelectionRange> post_carets;
+      post_carets.reserve(ranges.size());
+      size_t removed_before = 0;
       for (const auto& r : ranges) {
-        if (!r.is_caret()) { any_non_caret = true; break; }
+        post_carets.push_back(SelectionRange::caret(r.start_byte() - removed_before));
+        if (!r.is_caret()) removed_before += r.byte_length();
       }
       engine->begin_undo_group();
-      if (any_non_caret) engine->delete_forward();
+      for (size_t i = ranges.size(); i-- > 0;) {
+        if (!ranges[i].is_caret()) {
+          engine->replace_range(ranges[i].start_byte(), ranges[i].byte_length(), "");
+        }
+      }
+      if (!post_carets.empty()) {
+        engine->set_selections(std::move(post_carets), 0);
+      }
       begin_change_insert_mode(engine, viewport);
       return true;
     }

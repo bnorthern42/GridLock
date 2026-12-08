@@ -51,7 +51,19 @@ EditorGutter::EditorGutter(EditorViewport* viewport,
 
 EditorGutter::~EditorGutter() {
   if (m_viewport != nullptr) m_viewport->removeEventFilter(this);
+  clear_owned_anchors();
   detach_buffer_listener();
+}
+
+void EditorGutter::clear_owned_anchors() {
+  if (m_buffer != nullptr) {
+    for (const auto id : m_breakpointAnchors) (void)m_buffer->remove_anchor(id);
+    for (const auto id : m_logpointAnchors) (void)m_buffer->remove_anchor(id);
+    for (const auto& entry : m_rankEntries) (void)m_buffer->remove_anchor(entry.anchor_id);
+  }
+  m_breakpointAnchors.clear();
+  m_logpointAnchors.clear();
+  m_rankEntries.clear();
 }
 
 void EditorGutter::attach_to(EditorViewport* viewport, core::editor::BufferEngine* buffer) {
@@ -60,15 +72,8 @@ void EditorGutter::attach_to(EditorViewport* viewport, core::editor::BufferEngin
     disconnect(m_viewport->verticalScrollBar(), nullptr, this, nullptr);
     disconnect(m_viewport, nullptr, this, nullptr);
   }
-  if (m_buffer != nullptr) {
-    for (const auto id : m_breakpointAnchors) (void)m_buffer->remove_anchor(id);
-    for (const auto id : m_logpointAnchors) (void)m_buffer->remove_anchor(id);
-    for (const auto& entry : m_rankEntries) (void)m_buffer->remove_anchor(entry.anchor_id);
-  }
+  clear_owned_anchors();
   detach_buffer_listener();
-  m_breakpointAnchors.clear();
-  m_logpointAnchors.clear();
-  m_rankEntries.clear();
   m_viewport = viewport;
   m_buffer = buffer;
 
@@ -293,7 +298,9 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     const std::vector<size_t> bp_lines = breakpoint_lines();
     const std::vector<size_t> lp_lines = logpoint_lines();
     std::vector<size_t> active_lines;
-    for (const auto& sel : m_buffer->selections().ranges()) {
+    const auto& active_sels =
+        (m_viewport != nullptr) ? m_viewport->active_selections() : m_buffer->selections();
+    for (const auto& sel : active_sels.ranges()) {
       active_lines.push_back(m_buffer->offset_to_point(sel.active_byte).line);
     }
 

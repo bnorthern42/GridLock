@@ -222,7 +222,9 @@ void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& d
         }
         if (!dup) m_diagnostics.append(bd);
     }
-    m_engine.anchors().clear_category(core::editor::AnchorCategory::Diagnostic);
+    for (const auto id : std::as_const(m_diagnosticAnchors)) {
+        if (id != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(id);
+    }
     m_diagnosticAnchors.clear();
     m_diagnosticAnchors.reserve(m_diagnostics.size());
     const size_t totalLines = m_engine.line_count();
@@ -439,7 +441,7 @@ void SourceCodeView::bindEngineToPluginStore() {
 }
 
 void SourceCodeView::unbindEngineFromPluginStore() {
-    if (m_pluginBridge && m_bufferId != 0u) {
+    if (m_pluginBridge && m_bufferId != 0u && m_sharedEngine.use_count() <= 1) {
         m_pluginBridge->bufferStore()->unbindBufferEngine(m_bufferId, &m_engine);
     }
 }

@@ -670,11 +670,16 @@ void SourceCodeView::ensureCompletionPopup() {
         const auto pt = m_engine.offset_to_point(activeByte);
         const std::string lineSlice = m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
         const QString line = QString::fromUtf8(lineSlice.data(), static_cast<qsizetype>(lineSlice.size()));
-        const int sepPos = (std::max)(line.lastIndexOf(QLatin1Char('.')), (std::max)(line.lastIndexOf(QStringLiteral("->")) + 1, line.lastIndexOf(QStringLiteral("::")) + 1));
+        const int arrowPos = line.lastIndexOf(QStringLiteral("->"));
+        const int scopePos = line.lastIndexOf(QStringLiteral("::"));
+        int sepPos = line.lastIndexOf(QLatin1Char('.'));
+        if (arrowPos >= 0) sepPos = (std::max)(sepPos, arrowPos + 1);
+        if (scopePos >= 0) sepPos = (std::max)(sepPos, scopePos + 1);
+        int identStart = static_cast<int>(line.size());
+        while (identStart > 0 && (QChar::isLetterOrNumber(line.at(identStart - 1).unicode()) || line.at(identStart - 1) == QLatin1Char('_'))) --identStart;
         size_t replaceStart = activeByte;
-        if (sepPos >= 0 && line.size() > sepPos + 1) {
-            replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(sepPos + 1).toUtf8().size());
-        }
+        if (sepPos >= 0 && identStart == sepPos + 1) replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(sepPos + 1).toUtf8().size());
+        else if (identStart < line.size()) replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(identStart).toUtf8().size());
         const std::string insUtf8 = insertText.toStdString();
         m_engine.replace_range(replaceStart, activeByte - replaceStart, insUtf8);
         setCursorByteOffset(replaceStart + insUtf8.size());

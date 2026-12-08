@@ -268,18 +268,29 @@ TreeSitterService::~TreeSitterService() {
 }
 
 EditorLanguage TreeSitterService::detect_from_filename(std::string_view path) noexcept {
-  const size_t dot = path.rfind('.');
+  const size_t slash = path.find_last_of("/\\");
+  const std::string_view base = (slash == std::string_view::npos) ? path : path.substr(slash + 1);
+  const size_t dot = base.rfind('.');
   if (dot == std::string_view::npos) return EditorLanguage::PlainText;
-  const std::string ext = to_ascii_lower(path.substr(dot));
-  if (ext == ".c") return EditorLanguage::C;
-  if (ext == ".cpp" || ext == ".cxx" || ext == ".cc" || ext == ".c++" || ext == ".hpp" ||
-      ext == ".hxx" || ext == ".hh" || ext == ".h" || ext == ".cu" || ext == ".cuh")
+  const std::string_view ext = base.substr(dot);
+  auto ieq = [&](std::string_view lit) noexcept {
+    if (ext.size() != lit.size()) return false;
+    for (size_t i = 0; i < ext.size(); ++i) {
+      char c = ext[i];
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+      if (c != lit[i]) return false;
+    }
+    return true;
+  };
+  if (ieq(".c")) return EditorLanguage::C;
+  if (ieq(".cpp") || ieq(".cxx") || ieq(".cc") || ieq(".c++") || ieq(".hpp") ||
+      ieq(".hxx") || ieq(".hh") || ieq(".h") || ieq(".cu") || ieq(".cuh"))
     return EditorLanguage::Cpp;
-  if (ext == ".f" || ext == ".for" || ext == ".f77" || ext == ".f90" || ext == ".f95" ||
-      ext == ".f03" || ext == ".f08")
+  if (ieq(".f") || ieq(".for") || ieq(".f77") || ieq(".f90") || ieq(".f95") ||
+      ieq(".f03") || ieq(".f08"))
     return EditorLanguage::Fortran;
-  if (ext == ".lua") return EditorLanguage::Lua;
-  if (ext == ".s" || ext == ".asm" || ext == ".inc") return EditorLanguage::Assembly;
+  if (ieq(".lua")) return EditorLanguage::Lua;
+  if (ieq(".s") || ieq(".asm") || ieq(".inc")) return EditorLanguage::Assembly;
   return EditorLanguage::PlainText;
 }
 

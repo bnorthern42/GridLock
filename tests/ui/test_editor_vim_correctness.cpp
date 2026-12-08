@@ -17,6 +17,7 @@
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/plugins/buffers/BufferExtensionStore.hpp"
 #include "gridlock/plugin_api.h"
+#include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/editor/EditorController.hpp"
 #include "ui/editor/EditorViewport.hpp"
 #include "ui/editor/VimRegisterBank.hpp"
@@ -255,6 +256,68 @@ class EditorVimCorrectnessTest : public QObject {
     repEdit->setText(QStringLiteral("$1_OK"));
     QCOMPARE(fb->replaceAll(), 2);
     QCOMPARE(view.toPlainText(), QStringLiteral("a_OK1 a2 a_OK1"));
+  }
+
+  void testNonMemberCompletionPreservesLinePrefix() {
+    gridlock::ui::SourceCodeView view;
+    view.resize(640, 480);
+    view.setCurrentFile(QStringLiteral("/tmp/completion_test.cpp"));
+    view.setPlainText(QStringLiteral("void demo() {\n  int printf = 0;\n  int x = pri\n}\n"));
+    view.setCursorPosition(3, 13);
+
+    // Trigger completion popup for non-member identifier ("pri" -> "printf").
+    view.triggerCompletionPopupAtCursor(QStringLiteral("pri"), 3);
+    auto* popup = view.findChild<gridlock::ui::LspCompletionPopup*>();
+    QVERIFY(popup != nullptr);
+    emit popup->itemChosen(QStringLiteral("printf"));
+    QCOMPARE(view.toPlainText(), QStringLiteral("void demo() {\n  int printf = 0;\n  int x = printf\n}\n"));
+
+    // Earlier member operator (`.`) on the same line must not swallow the expression before trailing identifier.
+    view.setPlainText(QStringLiteral("data[i].x > 0 && ran"));
+    view.setCursorPosition(1, 20);
+    emit popup->itemChosen(QStringLiteral("rank"));
+    QCOMPARE(view.toPlainText(), QStringLiteral("data[i].x > 0 && rank"));
+  }
+
+  void testVisualBlockDeleteRaggedLinesAndMultiCursorAnchorUndo() {
+    // 1. VisualBlock `d` across a blank middle line must preserve blank lines and newlines (D-037).
+    gridlock::ui::SourceCodeView view;
+    view.resize(640, 480);
+    view.setPlainText(QStringLiteral("abcd\n\nefgh\n"));
+    view.setVimModeEnabled(true);
+    view.setCursorPosition(1, 1);  // 'b' on line 1
+    sendKey(view, Qt::Key_V, QString(), Qt::ControlModifier);
+    sendKey(view, Qt::Key_J, QStringLiteral("j"));
+    sendKey(view, Qt::Key_J, QStringLiteral("j"));
+    sendKey(view, Qt::Key_L, QStringLiteral("l"));  // cols 1..2 ("bc", empty, "fg")
+    sendKey(view, Qt::Key_D, QStringLiteral("d"));
+    QCOMPARE(view.toPlainText(), QStringLiteral("ad\n\neh\n"));
+
+    // 2. Multi-cursor insert + undo() must restore persistent AnchorStore offsets accurately (D-040).
+    gridlock::core::editor::BufferEngine eng;
+    eng.load_text("0123456789");
+    const auto leftAnchor = eng.create_anchor(6, gridlock::core::editor::Gravity::Left,
+                                              gridlock::core::editor::AnchorCategory::Breakpoint);
+    const auto rightAnchor = eng.create_anchor(6, gridlock::core::editor::Gravity::Right,
+                                               gridlock::core::editor::AnchorCategory::Breakpoint);
+    eng.set_selections({gridlock::core::editor::SelectionRange::caret(2),
+                        gridlock::core::editor::SelectionRange::caret(6)},
+                       0);
+    eng.insert_text("XX");
+    QCOMPARE(QString::fromStdString(eng.text()), QStringLiteral("01XX2345XX6789"));
+    QCOMPARE(eng.anchor_offset(leftAnchor), std::optional<size_t>(8));
+    QCOMPARE(eng.anchor_offset(rightAnchor), std::optional<size_t>(10));
+
+    QVERIFY(eng.undo());
+    QCOMPARE(QString::fromStdString(eng.text()), QStringLiteral("0123456789"));
+    QCOMPARE(eng.anchor_offset(leftAnchor), std::optional<size_t>(6));
+    QCOMPARE(eng.anchor_offset(rightAnchor), std::optional<size_t>(6));
+
+    // 3. replace_range() starting mid-UTF-8 codepoint must not drop trailing bytes (D-049).
+    gridlock::core::editor::BufferEngine utf8Eng;
+    utf8Eng.load_text("\xC3\xA9" "a");  // "éa" (3 bytes)
+    utf8Eng.replace_range(1, 2, "");
+    QCOMPARE(QString::fromStdString(utf8Eng.text()), QString());
   }
 };
 

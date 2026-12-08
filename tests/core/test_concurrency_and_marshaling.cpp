@@ -23,6 +23,7 @@
 #include "core/execution_control/EventPointRegistry.hpp"
 #include "core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "core/hpc/pmpi/GridlockPmpiShm.h"
+#include "core/hpc/system/TelemetryObfuscator.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/plugins/autocmds/AutocmdDispatcher.hpp"
 #include "core/plugins/debugger/DebuggerExtensionRegistry.hpp"
@@ -453,6 +454,28 @@ class ConcurrencyAndMarshalingTest : public QObject {
     QVERIFY(cap.allOnGuiThread.load(std::memory_order_acquire));
 
     epReg.clear();
+  }
+
+  void testTelemetryObfuscatorReentrantPushInsideDataFlushed() {
+    gridlock::core::TelemetryObfuscator obf;
+    int flushedCount = 0;
+    bool reentrantPushed = false;
+    QObject::connect(&obf, &gridlock::core::TelemetryObfuscator::dataFlushed, &obf,
+                     [&](const QByteArray& frame) {
+                       QCOMPARE(static_cast<size_t>(frame.size()), gridlock::core::TelemetryObfuscator::MTU_THRESHOLD);
+                       ++flushedCount;
+                       if (!reentrantPushed) {
+                         reentrantPushed = true;
+                         // Must not deadlock on m_mutex when a direct slot calls pushData().
+                         obf.pushData(QByteArrayLiteral("reentrant_payload"));
+                       }
+                     });
+    obf.pushData(QByteArrayLiteral("initial_payload"));
+    QVERIFY(QMetaObject::invokeMethod(&obf, "onFlush", Qt::DirectConnection));
+    QCOMPARE(flushedCount, 1);
+    QVERIFY(reentrantPushed);
+    QVERIFY(QMetaObject::invokeMethod(&obf, "onFlush", Qt::DirectConnection));
+    QCOMPARE(flushedCount, 2);
   }
 };
 

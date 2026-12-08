@@ -94,6 +94,8 @@ class BufferEngine {
   void set_cursor_point(TextPoint point);
   void set_selection(SelectionRange range);
   void set_selections(std::vector<SelectionRange> ranges, size_t primary_idx = 0);
+  /** @brief Synchronizes split-pane selections without sealing undo coalescing or clearing AST history. */
+  void sync_pane_selections(const SelectionSet& selections);
   void add_cursor(size_t byte_offset);
   void clear_secondary_cursors();
 
@@ -134,7 +136,7 @@ class BufferEngine {
   bool redo();
   void seal_undo_coalescing() noexcept { m_history.seal_coalescing(); }
   void begin_undo_group() { m_history.begin_group(); }
-  void end_undo_group() { m_history.end_group(); }
+  void end_undo_group() noexcept { m_history.end_group(); }
   [[nodiscard]] const EditHistory& history() const noexcept { return m_history; }
 
   // --- Persistent byte anchors ---

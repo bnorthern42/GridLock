@@ -108,7 +108,9 @@ struct ScopedPaneSelectionSync {
   bool active = false;
 
   explicit ScopedPaneSelectionSync(EditorViewport* viewport)
-      : vp(viewport), active(viewport != nullptr && viewport->has_independent_selections()) {
+      : vp(viewport),
+        active(viewport != nullptr && viewport->has_independent_selections() &&
+               !viewport->is_suppressing_delta_shift()) {
     if (active) {
       vp->push_local_selections_to_engine();
       vp->set_suppress_delta_shift(true);
@@ -191,7 +193,7 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
                         event->type() == QEvent::InputMethod ||
                         event->type() == QEvent::MouseButtonPress ||
                         event->type() == QEvent::MouseButtonDblClick ||
-                        event->type() == QEvent::MouseMove);
+                        (event->type() == QEvent::MouseMove && m_dragging));
   ScopedPaneSelectionSync sync(mutates ? m_viewport.data() : nullptr);
   bool consumed = false;
   switch (event->type()) {
@@ -370,6 +372,7 @@ bool EditorController::handle_mouse_press(QMouseEvent* event, QPoint vp_pos) {
   auto* eng = engine();
   if (eng == nullptr || event->button() != Qt::LeftButton) return false;
   if (m_viewport->handle_sticky_header_click(vp_pos)) {
+    m_viewport->push_local_selections_to_engine();
     m_dragging = false;
     event->accept();
     return true;
@@ -467,7 +470,8 @@ void EditorController::copy_to_clipboard() {
   auto* eng = engine();
   if (eng == nullptr) return;
   std::string joined;
-  const auto ranges = eng->selections().ranges();
+  const auto& sels = (m_viewport != nullptr) ? m_viewport->active_selections() : eng->selections();
+  const auto ranges = sels.ranges();
   for (size_t i = 0; i < ranges.size(); ++i) {
     if (i > 0) joined.push_back('\n');
     joined.append(!ranges[i].is_caret()
@@ -480,6 +484,7 @@ void EditorController::copy_to_clipboard() {
 void EditorController::cut_to_clipboard() {
   auto* eng = engine();
   if (eng == nullptr) return;
+  ScopedPaneSelectionSync sync(m_viewport.data());
   copy_to_clipboard();
   std::vector<std::pair<size_t, size_t>> spans;
   for (const auto& r : eng->selections().ranges()) {
@@ -504,6 +509,7 @@ void EditorController::cut_to_clipboard() {
     if (e > s) eng->replace_range(s, e - s, "");
   }
   eng->end_undo_group();
+  sync.finish(true);
 }
 
 void EditorController::paste_from_clipboard() {
@@ -511,6 +517,7 @@ void EditorController::paste_from_clipboard() {
   if (eng == nullptr) return;
   const std::string clip = QGuiApplication::clipboard()->text().toStdString();
   if (clip.empty()) return;
+  ScopedPaneSelectionSync sync(m_viewport.data());
   const auto ranges_span = eng->selections().ranges();
   if (ranges_span.size() > 1) {
     const std::vector<std::string> lines = split_lines_preserve_empty(clip);
@@ -520,10 +527,12 @@ void EditorController::paste_from_clipboard() {
       for (size_t idx = orig.size(); idx > 0; --idx)
         eng->replace_range(orig[idx - 1].start_byte(), orig[idx - 1].byte_length(), lines[idx - 1]);
       eng->end_undo_group();
+      sync.finish(true);
       return;
     }
   }
   eng->insert_text(clip);
+  sync.finish(true);
 }
 
 bool EditorController::apply_surround_pair(char open_ch, char close_ch) {

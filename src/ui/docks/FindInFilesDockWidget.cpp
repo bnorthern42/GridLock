@@ -120,7 +120,9 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
   m_searchWatcher = new QFutureWatcher<WorkspaceReplaceResult>(this);
   connect(m_searchWatcher, &QFutureWatcherBase::finished, this, [this]() {
     if (m_inFlightGen != m_generation->load(std::memory_order_acquire)) return;
-    applyResultToTree(m_searchWatcher->result());
+    const WorkspaceReplaceResult res = m_searchWatcher->result();
+    if (res.cancelled) return;
+    applyResultToTree(res);
   });
 
   connect(m_findBtn, &QPushButton::clicked, this, &FindInFilesDockWidget::runSearch);
@@ -181,7 +183,6 @@ void FindInFilesDockWidget::searchWithOptions(const QString& query,
 void FindInFilesDockWidget::runSearch() {
   if (!m_queryEdit) return;
   const uint64_t gen = m_generation->fetch_add(1, std::memory_order_acq_rel) + 1;
-  m_inFlightGen = gen;
   const QString query = m_queryEdit->text();
   if (query.isEmpty()) {
     m_resultsTree->clear();
@@ -211,7 +212,10 @@ void FindInFilesDockWidget::runSearch() {
     return;
   }
 
+  m_inFlightGen = gen;
   m_lastRequest = req;
+  m_lastPreview = WorkspaceReplaceResult{};
+  updateActionStates();
   if (m_statusLabel) m_statusLabel->setText(tr("Searching..."));
 
   auto genPtr = m_generation;
@@ -221,10 +225,21 @@ void FindInFilesDockWidget::runSearch() {
 }
 
 void FindInFilesDockWidget::applyResultToTree(const WorkspaceReplaceResult& result) {
+  if (result.cancelled) return;
   m_lastPreview = result;
   m_resultsTree->clear();
   if (!result.valid) {
     if (m_statusLabel) m_statusLabel->setText(tr("Invalid pattern: %1").arg(result.errorString));
+    updateActionStates();
+    return;
+  }
+  if (result.timedOut) {
+    if (m_statusLabel) {
+      m_statusLabel->setText(tr("Search timed out: %1")
+                                 .arg(result.errorString.isEmpty()
+                                          ? tr("regex evaluation exceeded time budget")
+                                          : result.errorString));
+    }
     updateActionStates();
     return;
   }
@@ -317,7 +332,8 @@ void FindInFilesDockWidget::replaceChecked() { executeReplace(true); }
 void FindInFilesDockWidget::replaceAll() { executeReplace(false); }
 
 void FindInFilesDockWidget::updateActionStates() {
-  const bool hasHits = m_lastPreview.valid && m_lastPreview.totalMatchCount > 0;
+  const bool hasHits = m_lastPreview.valid && !m_lastPreview.timedOut && !m_lastPreview.cancelled &&
+                       m_lastPreview.totalMatchCount > 0;
   if (m_replaceCheckedBtn) m_replaceCheckedBtn->setEnabled(hasHits);
   if (m_replaceAllBtn) m_replaceAllBtn->setEnabled(hasHits);
 }

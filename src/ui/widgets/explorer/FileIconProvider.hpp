@@ -16,6 +16,8 @@
 #include <QIcon>
 #include <QString>
 
+#include <mutex>
+
 namespace gridlock::ui {
 
 /**
@@ -41,7 +43,9 @@ public:
 
 private:
     QIcon renderIconForKey(const QString &key, bool colorize) const;
+    mutable std::mutex m_cacheMutex;
     mutable QHash<QString, QIcon> m_cache;
+    bool m_defaultColorize = true;
 };
 
 }  // namespace gridlock::ui

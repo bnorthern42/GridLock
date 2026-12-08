@@ -231,6 +231,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
 }
 
 SourceCodeView::~SourceCodeView() {
+    for (const auto id : std::as_const(m_diagnosticAnchors)) {
+        if (id != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(id);
+    }
+    m_diagnosticAnchors.clear();
     unbindEngineFromPluginStore();
     if (m_treeSitter) m_treeSitter->detach();
     if (m_lineNumberArea) m_lineNumberArea->attach_to(nullptr, nullptr);
@@ -298,12 +302,49 @@ void SourceCodeView::updateModifiedFlag(bool modified) {
     emit modificationStateChanged(modified);
 }
 
-void SourceCodeView::undo() { if (!m_readOnly && m_engine.undo()) checkCursorAndSelectionSignals(); }
-void SourceCodeView::redo() { if (!m_readOnly && m_engine.redo()) checkCursorAndSelectionSignals(); }
+void SourceCodeView::undo() {
+    if (m_readOnly) return;
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->set_suppress_delta_shift(true);
+        const bool ok = m_engine.undo();
+        m_editorViewport->set_suppress_delta_shift(false);
+        if (ok) {
+            m_editorViewport->pull_local_selections_from_engine();
+            m_editorViewport->viewport()->update();
+            checkCursorAndSelectionSignals();
+        }
+        return;
+    }
+    if (m_engine.undo()) checkCursorAndSelectionSignals();
+}
+void SourceCodeView::redo() {
+    if (m_readOnly) return;
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->set_suppress_delta_shift(true);
+        const bool ok = m_engine.redo();
+        m_editorViewport->set_suppress_delta_shift(false);
+        if (ok) {
+            m_editorViewport->pull_local_selections_from_engine();
+            m_editorViewport->viewport()->update();
+            checkCursorAndSelectionSignals();
+        }
+        return;
+    }
+    if (m_engine.redo()) checkCursorAndSelectionSignals();
+}
 void SourceCodeView::cut() { if (!m_readOnly && m_editorController) { m_editorController->cut_to_clipboard(); checkCursorAndSelectionSignals(); } }
 void SourceCodeView::copy() { if (m_editorController) m_editorController->copy_to_clipboard(); }
 void SourceCodeView::paste() { if (!m_readOnly && m_editorController) { m_editorController->paste_from_clipboard(); checkCursorAndSelectionSignals(); } }
-void SourceCodeView::selectAll() { m_engine.select_all(); checkCursorAndSelectionSignals(); m_editorViewport->viewport()->update(); }
+void SourceCodeView::selectAll() {
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->local_selections().set_single({0, m_engine.byte_length()});
+        m_editorViewport->push_local_selections_to_engine();
+    } else {
+        m_engine.select_all();
+    }
+    checkCursorAndSelectionSignals();
+    if (m_editorViewport) m_editorViewport->viewport()->update();
+}
 int SourceCodeView::blockCount() const noexcept { return static_cast<int>(std::max<size_t>(1, m_engine.line_count())); }
 
 QString SourceCodeView::lineText(int lineOneBased) const {

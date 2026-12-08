@@ -238,7 +238,17 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 
 ---
 
-## 7. Release Verification Gates (`v0.15`)
+## 7. Wave 2 Post-Remediation Audit Fixes (`v0.15.0-stability-run`)
+
+- **[RESOLVED] Critical regressions, `std::clamp` abort, thread races & split-pane editor core** (`SourceCodeViewInteraction.cpp`, `PointerGraphNodeItem.cpp`, `EditorController.cpp`, `EditorViewport.{hpp,cpp}`, `BufferEngine.{hpp,cpp}`, `VariableTreeModel.cpp`, `BufferExtensionStore.{hpp,cpp}`, `TelemetryObfuscator.cpp`, `FileIconProvider.{hpp,cpp}`, `FindInFilesDockWidget.cpp`, `EditorGutter.{hpp,cpp}`, `SourceCodeView.cpp`, `SourceCodeViewOverlays.cpp`, `VimInputHandler.cpp`, `AnchorStore.{hpp,cpp}`, `TreeSitterService.cpp`, `AstOutline.cpp`, `EditHistory.{hpp,cpp}`, `EditorTabManager.cpp`, `EditorTabManagerSplits.cpp` — `D-001`, `D-010`, `D-011`, `D-012`, `D-031`, `D-032`, `D-033`, `D-034`, `D-035`, `D-036`, `D-037`, `D-038`, `D-039`, `D-040`, `D-049`, `D-058`, `D-059`, `D-096`, `D-102`, `D-114`):
+  - Fixed `SourceCodeView` non-member completion prefix wipe (`lastIndexOf("->") + 1 == 0`) with backward identifier-token scanning (`D-035`), guarded `PointerGraphNodeItem::computeEffectiveWidth()` so `lo <= hi` under `std::clamp` for `>= 6`-column horizontal cards (`D-036`), added `BufferEngine::sync_pane_selections()` and gated `MouseMove` sync on `m_dragging` so split panes preserve `m_astHistory` and typing undo coalescing (`D-096`), and blocked `Qt::ItemIsEditable`/`setData()` on visualizer-overridden subtrees and GDB access-specifier pseudo-nodes (`D-001`).
+  - Marshaled off-thread `BufferExtensionStore` C-ABI and anchor calls onto the owner GUI thread via `Qt::BlockingQueuedConnection` when bound to a live `BufferEngine*` (`D-031`), released `TelemetryObfuscator::m_mutex` before emitting `dataFlushed()` (`D-032`), pre-rendered `FileIconProvider` icons on the GUI thread with mutex-guarded cache lookup and off-GUI-thread `QPixmap` avoidance (`D-033`), and fixed `FindInFilesDockWidget` `m_inFlightGen` validation ordering plus `result.cancelled`/`result.timedOut` handling (`D-034`).
+  - Cleaned owned `EditorGutter` anchors in `~EditorGutter()` (`D-010`) and highlighted `active_selections()` (`D-058`), removed per-view `m_diagnosticAnchors` without wiping sibling split-pane diagnostics (`D-011`), guarded `unbindBufferEngine()` on `m_sharedEngine.use_count() <= 1` (`D-012`), restricted `VimInputHandler` `VisualBlock` `d`/`c` to non-empty spans preserving blank lines/newlines (`D-037`), preserved sticky-header clicks and split-pane `local_selections()` across clipboard/`undo`/`redo`/`selectAll` (`D-038`, `D-039`), fixed `BufferEngine::replace_range()` mid-UTF-8 clamping (`D-049`) and forward `post_offset` anchor updates during multi-cursor `apply_replacements()` (`D-040`), removed throwing/allocating paths from `noexcept` editor functions (`D-059`), synced shared-engine dirty state and split reuse in `EditorTabManager` (`D-102`), and refreshed sticky headers in `EditorViewport::refresh_virtual_layout()` (`D-114`).
+- **Verification:** Added headless regression tests in `tests/ui/test_editor_vim_correctness.cpp`, `tests/ui/test_ui_models_and_teardown.cpp`, and `tests/core/test_concurrency_and_marshaling.cpp`.
+
+---
+
+## 8. Release Verification Gates (`v0.15`)
 
 - [ ] **Headless Test Suite:** `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs` (`100%` pass, `0` warnings).
 - [ ] **Sanitizer Soak:** `./scripts/stress_soak.sh --mode all --ranks 8 --duration 3600` (`0` ASan/UBSan/TSan diagnostics, bounded `VmHWM`).

@@ -108,6 +108,7 @@ class EditorGutter : public QWidget {
     core::editor::AnchorId anchor_id = core::editor::kInvalidAnchorId;
   };
 
+  void clear_owned_anchors();
   void detach_buffer_listener();
   void handle_buffer_change(const core::editor::BufferChangeEvent& event);
   [[nodiscard]] int compute_gutter_width() const;

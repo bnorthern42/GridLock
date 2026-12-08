@@ -301,8 +301,8 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
     bool hasInvalidUtf8 = false;
     bool hasUtf8Bom = false;
     const QList<SourceCodeView*> existingViews = viewsForFile(absolutePath);
-    if (!existingViews.isEmpty() && existingViews.first()) {
-        code = existingViews.first()->toPlainText();
+    const bool shareExistingEngine = (!existingViews.isEmpty() && existingViews.first() != nullptr);
+    if (shareExistingEngine) {
         seedModified = existingViews.first()->isModified();
         hasInvalidUtf8 = existingViews.first()->property("hasInvalidUtf8").toBool();
         hasUtf8Bom = existingViews.first()->property("hasUtf8Bom").toBool();
@@ -324,17 +324,23 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
         }
     }
 
-    auto* view = new SourceCodeView(m_primaryTabWidget);
+    SourceCodeView* view = nullptr;
+    if (shareExistingEngine) {
+        if (auto* siblingVp = existingViews.first()->editorViewport()) siblingVp->set_independent_selections(true);
+        view = new SourceCodeView(existingViews.first()->sharedBufferEngine(), m_primaryTabWidget);
+    } else {
+        view = new SourceCodeView(m_primaryTabWidget);
+    }
     view->setProperty("absolutePath", absolutePath);
     view->setProperty("tabBaseTitle", resolvedInfo.fileName());
     view->setProperty("hasInvalidUtf8", hasInvalidUtf8);
     view->setProperty("hasUtf8Bom", hasUtf8Bom);
     if (fastLargeOrData) view->setLargeFileMode(true);
     view->setCurrentFile(absolutePath);
-    view->setSourceCode(code);
+    if (!shareExistingEngine) view->setSourceCode(code);
     view->setActiveFocusRank(m_activeFocusRank);
     view->setModified(seedModified);
-    if (!existingViews.isEmpty() && existingViews.first()) {
+    if (shareExistingEngine) {
         view->setBreakpoints(existingViews.first()->breakpoints());
         view->syncBreakpointMetadata(existingViews.first()->breakpointVisualInfoMap());
     } else {
@@ -598,6 +604,10 @@ bool EditorTabManager::savePaneTab(QTabWidget* tabWidget, int index) {
     if (!view->saveToFile()) return false;
     clearRecoverySnapshotForView(view);
     updateTabTitleForView(view);
+    const auto sharedEng = view->sharedBufferEngine();
+    for (auto* sib : viewsForFile(view->property("absolutePath").toString())) {
+        if (sib && sib != view && sib->sharedBufferEngine() == sharedEng) { sib->setModified(false); clearRecoverySnapshotForView(sib); updateTabTitleForView(sib); }
+    }
     return true;
 }
 
@@ -613,25 +623,6 @@ bool EditorTabManager::hasModifiedTabs() const {
         }
     }
     return false;
-}
-
-bool EditorTabManager::confirmCloseAllModifiedTabs() {
-    for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
-        if (!tabs) continue;
-        for (int i = 0; i < tabs->count(); ++i) {
-            if (!isPaneTabModified(tabs, i)) continue;
-            tabs->setCurrentIndex(i);
-            auto* view = qobject_cast<SourceCodeView*>(tabs->widget(i));
-            const QString filePath = view ? view->property("absolutePath").toString() : QString();
-            const auto choice = promptUnsavedDecision(filePath);
-            if (choice == QMessageBox::Save) {
-                if (!savePaneTab(tabs, i)) return false;
-            } else if (choice != QMessageBox::Discard) {
-                return false;
-            }
-        }
-    }
-    return true;
 }
 
 int EditorTabManager::saveAllModifiedTabs() {

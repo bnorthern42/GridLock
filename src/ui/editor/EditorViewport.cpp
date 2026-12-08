@@ -277,6 +277,7 @@ size_t EditorViewport::total_visual_rows() const noexcept {
 
 void EditorViewport::refresh_virtual_layout() {
   update_scrollbars();
+  refresh_sticky_headers();
   if (viewport() != nullptr) {
     viewport()->update();
   }
@@ -660,9 +661,7 @@ const core::editor::SelectionSet& EditorViewport::active_selections() const noex
 
 void EditorViewport::push_local_selections_to_engine() {
   if (!m_independentSelections || m_buffer == nullptr) return;
-  const auto rs = m_localSelections.ranges();
-  m_buffer->set_selections(std::vector<core::editor::SelectionRange>(rs.begin(), rs.end()),
-                           m_localSelections.primary_index());
+  m_buffer->sync_pane_selections(m_localSelections);
 }
 
 void EditorViewport::pull_local_selections_from_engine() {

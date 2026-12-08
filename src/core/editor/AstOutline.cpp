@@ -8,9 +8,9 @@
 #include "LexicalMask.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <string_view>
-#include <unordered_set>
 
 namespace gridlock::core::editor {
 
@@ -38,15 +38,14 @@ bool is_ident_char(unsigned char c) noexcept {
 }
 
 bool is_control_keyword(std::string_view word) noexcept {
-  static const std::unordered_set<std::string_view> kKeywords = {
-      "if",     "else",     "for",      "while",    "do",       "switch",
-      "case",   "catch",    "return",   "sizeof",   "alignof",  "decltype",
-      "static_assert", "noexcept", "co_await", "co_return", "co_yield",
-      "try",    "throw",    "new",      "delete",   "namespace", "class",
-      "struct", "union",    "enum",     "template", "typename", "using",
-      "typedef",
+  static constexpr std::array<std::string_view, 30> kKeywords = {
+      "alignof", "case", "catch", "class", "co_await", "co_return", "co_yield", "decltype",
+      "delete", "do", "else", "enum", "for", "if", "namespace", "new", "noexcept", "return",
+      "sizeof", "static_assert", "struct", "switch", "template", "throw", "try", "typedef",
+      "typename", "union", "using", "while",
   };
-  return kKeywords.contains(word);
+  static_assert(std::is_sorted(kKeywords.begin(), kKeywords.end()));
+  return std::binary_search(kKeywords.begin(), kKeywords.end(), word);
 }
 
 /** @brief Finds all matched `()`, `[]`, and `{}` delimiter pairs in code (outside comments/strings). */

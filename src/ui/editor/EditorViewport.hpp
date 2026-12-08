@@ -152,6 +152,7 @@ class EditorViewport : public QAbstractScrollArea {
 
   /** @brief Guards a local edit so `handle_buffer_change` does not double-shift this pane's own cursors. */
   void set_suppress_delta_shift(bool suppress) noexcept { m_suppressDeltaShift = suppress; }
+  [[nodiscard]] bool is_suppressing_delta_shift() const noexcept { return m_suppressDeltaShift; }
 
  signals:
   /** @brief Emitted when a user clicks a pinned sticky scope header to jump to `zero_based_line`. */

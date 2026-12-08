@@ -151,20 +151,36 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
     return QVariant();
 }
 
+namespace {
+
+bool isReadOnlyVariableNode(const VariableNode* node, const VariableNode* root) {
+    if (!node || node == root) return true;
+    if (node->type == QLatin1String("status")) return true;
+    if (node->name == QLatin1String("public") || node->name == QLatin1String("private") ||
+        node->name == QLatin1String("protected")) {
+        return true;
+    }
+    for (const VariableNode* cur = node; cur && cur != root; cur = cur->parent) {
+        if (cur->hasVisualizerOverride) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 Qt::ItemFlags VariableTreeModel::flags(const QModelIndex& index) const {
     if (!index.isValid()) return Qt::NoItemFlags;
     const Qt::ItemFlags f = QAbstractItemModel::flags(index);
     const VariableNode* node = getNode(index);
-    const bool editable = (index.column() == 1 && node && node != m_rootNode.get() &&
-                           node->type != QLatin1String("status") && !isCompositeVariable(node) &&
-                           node->children.empty());
+    const bool editable = (index.column() == 1 && !isReadOnlyVariableNode(node, m_rootNode.get()) &&
+                           !isCompositeVariable(node) && node->children.empty());
     return editable ? (f | Qt::ItemIsEditable) : f;
 }
 
 bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value, int role) {
     if (!index.isValid() || index.column() != 1 || role != Qt::EditRole) return false;
     VariableNode* node = getNode(index);
-    if (!node || node == m_rootNode.get() || node->type == QLatin1String("status") ||
+    if (isReadOnlyVariableNode(node, m_rootNode.get()) ||
         isCompositeVariable(node) || !node->children.empty()) return false;
     const QString newVal = value.toString().trimmed();
     if (newVal.isEmpty() || newVal == node->value.trimmed()) return false;

@@ -408,7 +408,9 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
     const int existingSecIdx = findTabIndexForPath(m_secondaryTabWidget, targetPath);
     if (m_splitActive && existingSecIdx >= 0) {
         auto* existingSecView = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(existingSecIdx));
-        if (existingSecView && existingSecView->isModified()) {
+        const bool alreadyShared =
+            existingSecView && existingSecView->sharedBufferEngine() == primaryView->sharedBufferEngine();
+        if (existingSecView && !alreadyShared && existingSecView->isModified()) {
             const auto choice = promptUnsavedDecision(targetPath);
             if (choice == QMessageBox::Save) {
                 if (!existingSecView->saveToFile()) return;
@@ -765,6 +767,25 @@ void EditorTabManager::clearRecoverySnapshotForView(const SourceCodeView* view) 
     if (path.isEmpty()) return;
     core::utils::BufferRecoveryJournal journal;
     (void)journal.clearSnapshot(core::ConfigManager::instance().workspacePath(), path);
+}
+
+bool EditorTabManager::confirmCloseAllModifiedTabs() {
+    for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
+        if (!tabs) continue;
+        for (int i = 0; i < tabs->count(); ++i) {
+            if (!isPaneTabModified(tabs, i)) continue;
+            tabs->setCurrentIndex(i);
+            auto* view = qobject_cast<SourceCodeView*>(tabs->widget(i));
+            const QString filePath = view ? view->property("absolutePath").toString() : QString();
+            const auto choice = promptUnsavedDecision(filePath);
+            if (choice == QMessageBox::Save) {
+                if (!savePaneTab(tabs, i)) return false;
+            } else if (choice != QMessageBox::Discard) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 }  // namespace gridlock::ui

@@ -211,7 +211,9 @@ qreal PointerGraphNodeItem::computeEffectiveWidth() const {
       maxColW = std::max<qreal>(maxColW, rowFm.horizontalAdvance(valTxt) + 18.0);
     }
     neededW = (std::max)(neededW, cols * maxColW);
-    return std::clamp(std::ceil(neededW), std::max<qreal>(220.0, cols * kHorizColWidth), kMaxExpandedCardWidth);
+    const qreal minHorizW = std::max<qreal>(220.0, cols * kHorizColWidth);
+    const qreal maxHorizW = std::max<qreal>(kMaxExpandedCardWidth, minHorizW);
+    return std::clamp(std::ceil(neededW), minHorizW, maxHorizW);
   }
 
   if (m_fields.isEmpty()) {

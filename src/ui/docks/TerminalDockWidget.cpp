@@ -380,6 +380,10 @@ void TerminalDockWidget::showTerminalContextMenu(const QPoint& globalPos) {
 void TerminalDockWidget::ensureShellStarted() {
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (m_shellStarted || !m_termWidget) return;
+    if (m_currentWorkingDir.isEmpty() || !QDir(m_currentWorkingDir).exists()) {
+        m_currentWorkingDir = QDir::homePath();
+        m_termWidget->setWorkingDirectory(m_currentWorkingDir);
+    }
     m_shellStarted = true;
     m_shellStartTimer.restart();
     m_termWidget->startShellProgram();
