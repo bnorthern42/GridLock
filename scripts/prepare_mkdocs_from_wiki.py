@@ -611,6 +611,9 @@ def stage_docs(
         src_plugins = repo_docs_dir / "plugins"
         if src_plugins.is_dir():
             shutil.copytree(src_plugins, out_dir / "plugins")
+        src_assets = repo_docs_dir / "assets"
+        if src_assets.is_dir():
+            shutil.copytree(src_assets, out_dir / "assets")
 
     if not wiki_dir.is_dir():
         raise FileNotFoundError(f"Wiki directory not found: {wiki_dir}")

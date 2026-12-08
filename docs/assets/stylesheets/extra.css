@@ -1,0 +1,63 @@
+/* Fluid ultrawide layout for MkDocs Material while preserving mobile/tablet breakpoints. */
+
+@media screen and (min-width: 76.25em) {
+  .md-grid {
+    max-width: min(96vw, 2200px);
+  }
+
+  .md-main__inner {
+    display: flex;
+    max-width: 100%;
+  }
+
+  .md-content {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .md-content__inner {
+    max-width: 100%;
+    margin-right: 1.5rem;
+    margin-left: 1.5rem;
+  }
+
+  .md-sidebar--primary {
+    width: 15.5rem;
+    flex: 0 0 15.5rem;
+  }
+
+  .md-sidebar--secondary {
+    width: 15.5rem;
+    flex: 0 0 15.5rem;
+  }
+
+  /* Let tables, code blocks, and grid cards use the full expanded content width. */
+  .md-typeset__scrollwrap,
+  .md-typeset__table,
+  .md-typeset table:not([class]),
+  .md-typeset pre,
+  .md-typeset .highlight,
+  .md-typeset .grid.cards {
+    max-width: 100%;
+  }
+
+  .md-typeset__table {
+    width: 100%;
+  }
+
+  .md-typeset table:not([class]) {
+    width: 100%;
+  }
+
+  /* Keep long-form prose comfortable to read on ultrawide screens. */
+  .md-typeset > p,
+  .md-typeset > ul > li,
+  .md-typeset > ol > li {
+    max-width: 92ch;
+  }
+
+  .md-typeset .grid.cards > ul > li {
+    max-width: none;
+  }
+}

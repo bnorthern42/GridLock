@@ -282,6 +282,10 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             wiki.mkdir()
             (repo_docs / "screenshots").mkdir(parents=True)
             (repo_docs / "screenshots" / "workspace_overview.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (repo_docs / "assets" / "stylesheets").mkdir(parents=True)
+            (repo_docs / "assets" / "stylesheets" / "extra.css").write_text(
+                ".md-grid { max-width: min(96vw, 2200px); }\n", encoding="utf-8"
+            )
 
             home_raw = (
                 "# GridLock Documentation Wiki (`v0.14.1`)\n\n"
@@ -296,7 +300,13 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             (wiki / "Plugin-C99-ABI-Reference.md").write_text("# Legacy Stub\n", encoding="utf-8")
             (wiki / "Plugin-Lua-API.md").write_text("# Legacy Lua Stub\n", encoding="utf-8")
             (wiki / "Extra-Guide.md").write_text("# GridLock Extra Diagnostics\n", encoding="utf-8")
-            base_cfg.write_text("site_name: GridLock Documentation\ndocs_dir: build_docs\n", encoding="utf-8")
+            base_cfg.write_text(
+                "site_name: GridLock Documentation\n"
+                "docs_dir: build_docs\n"
+                "extra_css:\n"
+                "  - assets/stylesheets/extra.css\n",
+                encoding="utf-8",
+            )
 
             cmd = [
                 sys.executable,
@@ -327,8 +337,11 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             self.assertIn("[Registers & SIMD Inspection](Registers-and-SIMD-Inspection.md)", idx)
             self.assertIn("[MPI Message Queue (MPIR)](MPI-Message-Queue-Inspector.md)", idx)
 
-            # Generated mkdocs config has categorized nav, hides legacy stubs, and strips "GridLock " prefix.
+            # Generated mkdocs config has categorized nav, hides legacy stubs, preserves extra_css, and strips "GridLock " prefix.
+            self.assertTrue((out / "assets" / "stylesheets" / "extra.css").is_file())
             merged = gen_cfg.read_text(encoding="utf-8")
+            self.assertIn("extra_css:", merged)
+            self.assertIn("assets/stylesheets/extra.css", merged)
             self.assertIn("  - Home: index.md", merged)
             self.assertIn("  - Getting Started:", merged)
             self.assertIn("  - User Guide & Debugging:", merged)

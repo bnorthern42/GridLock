@@ -1,6 +1,14 @@
 name: Publish Wiki to GitHub Pages
 
 on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'scripts/prepare_mkdocs_from_wiki.py'
+      - '.github/workflows/wiki-to-pages.yml'
   gollum:
   workflow_dispatch:
   schedule:

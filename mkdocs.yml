@@ -30,6 +30,9 @@ theme:
     - search.highlight
     - content.code.copy
 
+extra_css:
+  - assets/stylesheets/extra.css
+
 markdown_extensions:
   - attr_list
   - md_in_html
