@@ -253,6 +253,11 @@ class ConfigManager {
   /** @brief Persists extended per-breakpoint metadata (condition, ignoreCount, logMessage). */
   void saveBreakpointConfigs(const QList<BreakpointConfig>& configs, const QString& targetExecutable = QString());
 
+  /** @brief Loads persisted `EventPointType::Timepoint` JSON for @p targetExecutable. */
+  QByteArray eventPointsJson(const QString& targetExecutable = QString()) const;
+  /** @brief Persists `EventPointType::Timepoint` JSON for @p targetExecutable to `.gridlock/workspace.toml` (or INI). */
+  void saveEventPointsJson(const QByteArray& jsonUtf8, const QString& targetExecutable = QString());
+
   /** @brief Loads per-workspace target and watch settings from `.gridlock/settings.toml`. */
   ProjectSettings loadProjectSettings() const;
   /** @brief Convenience alias returning current project settings. */

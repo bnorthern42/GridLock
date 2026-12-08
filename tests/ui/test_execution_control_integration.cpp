@@ -9,13 +9,19 @@
 #include "core/execution_control/ActionPipeline.hpp"
 #include "core/execution_control/CheckpointManager.hpp"
 #include "core/execution_control/EventPointRegistry.hpp"
+#include "core/execution_control/TimepointTracker.hpp"
 #include "core/hpc/IBackendCoordinator.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "ui/dialogs/debugger/CheckpointDialog.hpp"
+#include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
 #include "ui/docks/ExecutionControlDock.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLineEdit>
+#include <QSignalSpy>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 namespace {
@@ -38,8 +44,10 @@ class IntegrationSpyCoordinator final : public IBackendCoordinator {
   void terminateSession() override {}
   void readMemory(int, const QString&, int) override {}
   void launchParallelSession(const QString&, int) override {}
-  void setBreakpoint(const QString&, int, const QString&, int) override {}
-  void clearBreakpoints() override {}
+  void setBreakpoint(const QString& file, int line, const QString&, int rankFilter) override {
+    armedBreakpoints.append({file, line, rankFilter});
+  }
+  void clearBreakpoints() override { armedBreakpoints.clear(); }
   QString activeEngineName() const override { return QStringLiteral("gdb"); }
   qint64 pidForRank(int) const override { return fakePid; }
   bool attachToProcess(qint64) override { return true; }
@@ -56,7 +64,9 @@ class IntegrationSpyCoordinator final : public IBackendCoordinator {
     deletedCheckpoints.append({rank, checkpointId});
   }
 
+  struct ArmedBp { QString file; int line; int rankFilter; };
   qint64 fakePid = 0;  // 0 = detached (Not Evaluated)
+  QVector<ArmedBp> armedBreakpoints;
   QVector<SignalDisposition> signalCalls;
   QVector<QPair<int, QString>> createdCheckpoints;
   QVector<QPair<int, int>> deletedCheckpoints;
@@ -177,6 +187,109 @@ class TestExecutionControlIntegration : public QObject {
             &dock, [&emittedLockMode](const QString& m) { emittedLockMode = m; });
     lockCombo->setCurrentIndex(1);
     QVERIFY(!emittedLockMode.isEmpty());
+  }
+
+  void testTimepointPersistenceMultiRunRearmAndLogMessageDelivery() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setWorkspace(wsDir.path());
+
+    EventPointRegistry reg;
+    HitHistoryStore hist;
+    TimepointTracker tracker;
+    tracker.setRegistry(&reg);
+    tracker.setHitHistoryStore(&hist);
+
+    // 1. Create a non-stopping Timepoint and enable Log message via the Actions tab UI.
+    EventPointSpec tp;
+    tp.type = EventPointType::Timepoint;
+    tp.file = QStringLiteral("/ws/mfemSolver.cpp");
+    tp.line = 67;
+    tp.endFile = tp.file;
+    tp.endLine = 82;
+    tp.endTarget = QStringLiteral("mfemSolver.cpp:82");
+    tp.startScope = TriggerScope::rankList({0});
+    tp.endScope = TriggerScope::rankList({0});
+    tp.actions.clear();  // Suspend unchecked!
+    const uint64_t tpId = reg.addEventPoint(tp);
+
+    gridlock::ui::ExecutionControlDock dock(&reg, &hist);
+    dock.setTimepointTracker(&tracker);
+    dock.show();
+    QVERIFY(dock.focusEventPoint(tpId));
+
+    auto* actEd = dock.actionPipelineEditor();
+    QVERIFY(actEd != nullptr);
+    actEd->setActionChecked(EventActionKind::Suspend, false);
+    actEd->setActionChecked(EventActionKind::LogMessage, true);
+    auto* logRow = actEd->paramRow(EventActionKind::LogMessage);
+    QVERIFY(logRow != nullptr);
+    auto* logEdit = logRow->findChild<QLineEdit*>();
+    QVERIFY(logEdit != nullptr);
+    logEdit->setText(QStringLiteral("hit logpoint {point} rank={rank}"));
+
+    const auto updatedOpt = reg.eventPoint(tpId);
+    QVERIFY(updatedOpt.has_value());
+    QVERIFY(!updatedOpt->hasAction(EventActionKind::Suspend));
+    QVERIFY(updatedOpt->hasAction(EventActionKind::LogMessage));
+
+    // 2. Persist to workspace TOML, clear registry, and restore cleanly.
+    const QString binPath = wsDir.filePath(QStringLiteral("mfemSolver"));
+    cfg.saveEventPointsJson(reg.exportTimepointsToJson(), binPath);
+
+    EventPointRegistry restoredReg;
+    QVERIFY(restoredReg.importTimepointsFromJson(cfg.eventPointsJson(binPath), true));
+    QCOMPARE(restoredReg.size(), static_cast<size_t>(1u));
+    const EventPointSpec restored = restoredReg.allEventPoints().front();
+    QCOMPARE(restored.type, EventPointType::Timepoint);
+    QCOMPARE(restored.line, 67);
+    QCOMPARE(restored.endLine, 82);
+    QVERIFY(restored.hasAction(EventActionKind::LogMessage));
+    QVERIFY(!restored.hasAction(EventActionKind::Suspend));
+
+    // 3. Verify multi-run re-arming + live T0/T1 LogMessage emission without suspending.
+    tracker.setRegistry(&restoredReg);
+    IntegrationSpyCoordinator spy;
+    QSignalSpy logSpy(&tracker, &TimepointTracker::logMessageRecorded);
+    QSignalSpy intervalSpy(&tracker, &TimepointTracker::intervalRecorded);
+
+    for (int run = 0; run < 2; ++run) {
+      spy.clearBreakpoints();
+      tracker.clearPendingRunStarts();
+      for (const auto& ep : restoredReg.allEventPoints()) {
+        if (ep.enabled && ep.type == EventPointType::Timepoint) {
+          gridlock::ui::EventPointEditorDialog::syncSpecToCoordinator(ep, &spy);
+        }
+      }
+      QCOMPARE(spy.armedBreakpoints.size(), 2);
+      QCOMPARE(spy.armedBreakpoints[0].line, 67);
+      QCOMPARE(spy.armedBreakpoints[0].rankFilter, 0);
+      QCOMPARE(spy.armedBreakpoints[1].line, 82);
+      QCOMPARE(spy.armedBreakpoints[1].rankFilter, 0);
+
+      const auto t0 = TimepointTracker::Clock::now();
+      const auto d0 = tracker.handleBreakpointHit(0, QStringLiteral("/ws/mfemSolver.cpp"), 67, t0);
+      QVERIFY(d0.matchedAny);
+      QVERIFY(!d0.shouldSuspend);
+
+      const auto d1 = tracker.handleBreakpointHit(
+          0, QStringLiteral("/ws/mfemSolver.cpp"), 82, t0 + std::chrono::microseconds(150));
+      QVERIFY(d1.matchedAny);
+      QVERIFY(!d1.shouldSuspend);
+    }
+
+    // 2 runs x (T0 log + T1 log) = 4 log messages, 2 intervals, and Hit History populated.
+    QCOMPARE(intervalSpy.count(), 2);
+    QCOMPARE(logSpy.count(), 4);
+    const auto firstLog = logSpy.at(0).at(1).value<TimepointHitEntry>();
+    QVERIFY(firstLog.formattedLine.contains(QStringLiteral("[Rank 0] mfemSolver.cpp:67 (T0): hit logpoint T0 rank=0")));
+    const auto secondLog = logSpy.at(1).at(1).value<TimepointHitEntry>();
+    QVERIFY(secondLog.formattedLine.contains(QStringLiteral("[Rank 0] mfemSolver.cpp:82 (T1): hit logpoint T1 rank=0")));
+    QVERIFY(hist.records().size() >= 6);
+
+    cfg.setWorkspace(prevWs);
   }
 };
 

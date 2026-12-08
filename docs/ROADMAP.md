@@ -1,9 +1,19 @@
 # GridLock Engineering Roadmap
 
-GridLock is currently on **`v0.14.1`** (dynamic multi-architecture register & SIMD lane inspection, `MPIR`/`mqs_` MPI message queue inspector, custom `PieceTable` editor engine, and Execution Control Center). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
+GridLock is currently on **`v0.14.2`** (dynamic multi-architecture register & SIMD lane inspection, `MPIR`/`mqs_` MPI message queue inspector, custom `PieceTable` editor engine, and Execution Control Center). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
 
 > [!IMPORTANT]
 > **Scope Boundary:** GridLock focuses on local workstation MPI debugging, remote `gdbserver` / `qemu-user` target attachment (`remote.toml`), and opt-in Slurm batch submission (`sbatch` / `squeue` / `scontrol` with per-rank `gdbserver --multi` auto-attach, experimental on production clusters).
+
+---
+
+## Completed in `v0.14.2` (Hotfix)
+
+- [x] **Execution Control Center & Timepoint Reliability Hotfixes** ([User Manual: UI and Debugging](User-Manual-UI-and-Debugging)):
+  - Made the floating **Execution Control Center** popup interactively resizable (`760×520` minimum, `960×660` default, bottom-right `QSizeGrip`, and persisted window size across open/close cycles).
+  - Placed the Event Points table and bottom detail card inside a non-collapsible vertical `QSplitter` (`220px / 360px` initial split, `150px` minimum table height) so multiple timepoint rows remain visible without clipping.
+  - Added `.gridlock/workspace.toml` `[event_points]` (plus `QSettings` fallback) timepoint persistence and automatic multi-run re-arming with `GdbRankCoordinator` / `DapCoordinator` on every launch/attach while clearing stale run starts.
+  - Wired immediate `Log message` action edits and runtime `{rank}` / `{file}` / `{line}` / `{id}` / `{point}` / `{dt}` template expansion on `T0`/`T1` hits to **Hit History**, **Timing Metrics**, and **Program Output**, with automatic non-stopping continuation in GDB and DAP backends.
 
 ---
 
@@ -35,10 +45,10 @@ GridLock is currently on **`v0.14.1`** (dynamic multi-architecture register & SI
 
 ---
 
-## Post-`v0.14.1` Milestones (Planned & Exploratory)
+## Post-`v0.14.2` Milestones (Planned & Exploratory)
 
 > [!NOTE]
-> **Not Promised for Any Specific Version:** The items below outline post-`v0.14.1` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
+> **Not Promised for Any Specific Version:** The items below outline post-`v0.14.2` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
 
 ### Debugger Backends, Remote Clusters & Accelerators
 

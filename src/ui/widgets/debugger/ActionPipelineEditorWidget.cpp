@@ -86,7 +86,10 @@ void ActionPipelineEditorWidget::buildUi() {
   m_logEdit = new QLineEdit(this);
   m_logEdit->setPlaceholderText(QStringLiteral("rank={rank} residual={residual}"));
   connect(m_logEdit, &QLineEdit::textChanged, this, [this](const QString& txt) {
-    if (!m_updatingUi) emit logMessageEdited(txt);
+    if (!m_updatingUi) {
+      emit logMessageEdited(txt);
+      emit actionsChanged();
+    }
   });
   connect(m_logEdit, &QLineEdit::editingFinished, this, [this]() {
     if (!m_updatingUi) emit actionsChanged();

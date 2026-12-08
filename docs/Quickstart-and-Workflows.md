@@ -1,6 +1,6 @@
 # Quickstart and Workflows
 
-This guide covers the five main workflows in GridLock (`v0.14.1`): local MPI debugging (with side-by-side Source + Assembly in `DEBUG` perspective), attaching to live `/proc` jobs, cross-architecture remote debugging (`gdbserver` / `qemu-user`), importing `#SBATCH` scripts, and live Lua/C99 plugin prototyping in the Plugin Playground.
+This guide covers the five main workflows in GridLock (`v0.14.2`): local MPI debugging (with side-by-side Source + Assembly in `DEBUG` perspective), attaching to live `/proc` jobs, cross-architecture remote debugging (`gdbserver` / `qemu-user`), importing `#SBATCH` scripts, and live Lua/C99 plugin prototyping in the Plugin Playground.
 1. Launching a local multi-rank MPI program or standalone ELF64 binary.
 2. Attaching to a running Linux process or live `mpirun` / SLURM MPI job (`Ctrl+Alt+P`).
 3. Connecting to `qemu-user -g` cross-architecture stubs and `gdbserver` instances (`target remote` / `extended-remote`).

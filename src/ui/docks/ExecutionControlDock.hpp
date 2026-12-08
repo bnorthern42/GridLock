@@ -27,7 +27,9 @@
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QSizeGrip>
 #include <QSpinBox>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -116,7 +118,10 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QLineEdit* filterEdit() const { ensureUiBuilt(); return m_filterEdit; }
   [[nodiscard]] QPushButton* newEventPointButton() const { ensureUiBuilt(); return m_newEventPointBtn; }
   [[nodiscard]] QTableWidget* eventPointsTable() const { ensureUiBuilt(); return m_table; }
+  [[nodiscard]] QSplitter* eventPointsSplitter() const { ensureUiBuilt(); return m_eventPointsSplitter; }
+  [[nodiscard]] QSizeGrip* sizeGrip() const { ensureUiBuilt(); return m_sizeGrip; }
   [[nodiscard]] QTabWidget* detailTabs() const { ensureUiBuilt(); return m_detailTabs; }
+  [[nodiscard]] QSize preferredFloatingSize(const QSize& maxBounds = {}) const;
   [[nodiscard]] QSpinBox* timepointStartLineSpin() const {
     ensureUiBuilt();
     return m_timepointStartLineSpin;
@@ -184,6 +189,7 @@ class ExecutionControlDock : public QDockWidget {
 
  protected:
   void showEvent(QShowEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
 
  signals:
   void newEventPointRequested(gridlock::core::execution::EventPointType preferredType);
@@ -229,6 +235,8 @@ class ExecutionControlDock : public QDockWidget {
   core::execution::TimepointTracker* m_timepointTracker = nullptr;
   QMetaObject::Connection m_timepointConn;
   QMetaObject::Connection m_timepointIntervalConn;
+  QMetaObject::Connection m_timepointLogConn;
+  QSize m_lastFloatingSize;
   QPointer<IBackendCoordinator> m_coordinator;
   SidebarCategory m_activeCategory = SidebarCategory::Breakpoints;
   uint64_t m_selectedEventPointId = 0;
@@ -248,6 +256,7 @@ class ExecutionControlDock : public QDockWidget {
   QLabel* m_pageTitleLabel = nullptr;
   QPushButton* m_newEventPointBtn = nullptr;
   QLineEdit* m_filterEdit = nullptr;
+  QSplitter* m_eventPointsSplitter = nullptr;
   QTableWidget* m_table = nullptr;
 
   // Bottom context-sensitive properties card
@@ -315,6 +324,7 @@ class ExecutionControlDock : public QDockWidget {
   QFrame* m_footerFrame = nullptr;
   QLabel* m_backendLabel = nullptr;
   QLabel* m_summaryStatsLabel = nullptr;
+  QSizeGrip* m_sizeGrip = nullptr;
 };
 
 }  // namespace gridlock::ui

@@ -245,22 +245,25 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
       }
       break;
     case EventPointType::Timepoint: {
-      // Install paired Start and End probes across all matching MPI ranks.
+      // Install paired Start (T0) and End (T1) probes across their respective MPI rank scopes.
+      const QVector<int> startRanks = expandRankTargets(spec.effectiveStartScope());
+      const QVector<int> endRanks = expandRankTargets(spec.effectiveEndScope());
       if (!spec.file.isEmpty() && spec.line > 0) {
-        for (int rf : rankTargets) {
+        for (int rf : startRanks) {
           coordinator->setBreakpoint(spec.file, spec.line, spec.condition, rf);
         }
       } else if (!spec.symbol.isEmpty()) {
-        for (int rf : rankTargets) {
+        for (int rf : startRanks) {
           coordinator->setSymbolicBreakpoint(spec.symbol, spec.condition, rf, spec.pending);
         }
       }
-      if (!spec.endFile.isEmpty() && spec.endLine > 0) {
-        for (int rf : rankTargets) {
-          coordinator->setBreakpoint(spec.endFile, spec.endLine, spec.condition, rf);
+      const QString effEndFile = spec.endFile.trimmed().isEmpty() ? spec.file : spec.endFile;
+      if (!effEndFile.isEmpty() && spec.endLine > 0) {
+        for (int rf : endRanks) {
+          coordinator->setBreakpoint(effEndFile, spec.endLine, spec.condition, rf);
         }
       } else if (!spec.endSymbol.isEmpty()) {
-        for (int rf : rankTargets) {
+        for (int rf : endRanks) {
           coordinator->setSymbolicBreakpoint(spec.endSymbol, spec.condition, rf, spec.pending);
         }
       }

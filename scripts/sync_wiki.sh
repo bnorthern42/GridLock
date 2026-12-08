@@ -14,7 +14,7 @@ fi
 REPO_SLUG="${REPO_SLUG:-bnorthern42/GridLock}"
 
 VERSION="$(grep -m1 -E "^[[:space:]]*version[[:space:]]*:" "${ROOT_DIR}/meson.build" | sed -E "s/.*'([^']+)'.*/\1/")"
-VERSION="${VERSION:-0.14.1}"
+VERSION="${VERSION:-0.14.2}"
 
 mkdir -p "${WIKI_DIR}/screenshots"
 
@@ -146,7 +146,7 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference): Scannable lookup tables for stepping, Search Everywhere, floating tools, breakpoints, GDB console, and CFG navigation.
 - [GDB Reference & Cheat Sheet](GDB-Reference): Concise GDB command reference mapped to GridLock's UI and console workflows alongside official GNU GDB documentation.
 - [Screenshot Gallery](Gallery): Visual tour of GridLock's Debug/Binary/MPI perspectives, themes, 2D CFG + Decompiler, Array Plotter, Pointer Graph, and Memory Profiler.
-- [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones (`v0.14.1`).
+- [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones (`v0.14.2`).
 
 ## Extending & Contributing (Architecture & Plugins)
 

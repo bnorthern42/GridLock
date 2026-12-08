@@ -89,6 +89,12 @@ class EventPointRegistry : public QObject {
   /** @brief Imports event points from a UTF-8 JSON preset document. */
   bool importFromJson(const QByteArray& jsonBytes, bool replaceExisting = true, QString* outError = nullptr);
 
+  /** @brief Serializes only `EventPointType::Timepoint` entries for workspace/session persistence. */
+  [[nodiscard]] QByteArray exportTimepointsToJson() const;
+
+  /** @brief Restores persisted `EventPointType::Timepoint` entries without deleting other event points. */
+  bool importTimepointsFromJson(const QByteArray& jsonBytes, bool replaceExistingTimepoints = true);
+
  signals:
   void eventPointAdded(uint64_t id);
   void eventPointUpdated(uint64_t id);

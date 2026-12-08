@@ -5,6 +5,7 @@
 
 #include "GdbMiParser.hpp"
 #include "GdbRankCoordinator.hpp"
+#include "../../execution_control/TimepointTracker.hpp"
 #include "../../managers/BreakpointManager.hpp"
 #include "../../managers/ConfigManager.hpp"
 
@@ -339,6 +340,9 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         continue;
       }
       if (line.contains("breakpoint-hit")) {
+        const auto tpDisp = core::execution::TimepointTracker::instance().handleBreakpointHit(
+            rankId, rp->state.currentFile, rp->state.currentLine);
+        if ((rp = currentRp()) == nullptr) return;
         bool handledLogpoint = false;
         const QString curBase = QFileInfo(rp->state.currentFile).fileName();
         for (const auto& bp : m_pendingBreakpoints) {
@@ -371,6 +375,13 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
           }
         }
         if (handledLogpoint) continue;
+        if (tpDisp.matchedAny && !tpDisp.shouldSuspend && !tpDisp.hasCoLocatedSourceBreakpoint) {
+          if ((rp = currentRp()) != nullptr) {
+            writeCmd(rankId, "-exec-continue\n");
+            if ((rp = currentRp()) != nullptr) rp->state.currentState = RankExecutionState::Running;
+          }
+          continue;
+        }
       }
       if (stopEval.shouldAutoContinue) {
         writeCmd(rankId, "-exec-continue\n");

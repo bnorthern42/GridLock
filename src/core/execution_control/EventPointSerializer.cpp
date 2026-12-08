@@ -161,6 +161,44 @@ QByteArray EventPointRegistry::exportToJson(const QString& presetName) const {
   return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
+QByteArray EventPointRegistry::exportTimepointsToJson() const {
+  QJsonObject root;
+  root[QStringLiteral("schema_version")] = 1;
+  QJsonArray arr;
+  for (const auto& item : m_items) {
+    if (item.type == EventPointType::Timepoint) {
+      arr.append(serializeSpecJson(item));
+    }
+  }
+  root[QStringLiteral("event_points")] = arr;
+  return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
+bool EventPointRegistry::importTimepointsFromJson(const QByteArray& jsonBytes,
+                                                  bool replaceExistingTimepoints) {
+  if (jsonBytes.trimmed().isEmpty()) return false;
+  QJsonParseError perr{};
+  const QJsonDocument doc = QJsonDocument::fromJson(jsonBytes, &perr);
+  if (perr.error != QJsonParseError::NoError || !doc.isObject()) return false;
+  const QJsonArray arr = doc.object().value(QStringLiteral("event_points")).toArray();
+  if (replaceExistingTimepoints) {
+    for (int i = m_items.size() - 1; i >= 0; --i) {
+      if (m_items[i].type == EventPointType::Timepoint) m_items.removeAt(i);
+    }
+  }
+  bool loadedAny = false;
+  for (const auto& v : arr) {
+    if (!v.isObject()) continue;
+    EventPointSpec spec = deserializeSpecJson(v.toObject());
+    if (spec.type != EventPointType::Timepoint) continue;
+    spec.id = 0;
+    (void)addEventPoint(std::move(spec));
+    loadedAny = true;
+  }
+  if (replaceExistingTimepoints || loadedAny) emit registryChanged();
+  return true;
+}
+
 bool EventPointRegistry::importFromJson(const QByteArray& jsonBytes,
                                         bool replaceExisting,
                                         QString* outError) {

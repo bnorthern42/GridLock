@@ -352,6 +352,7 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
             }
         }
     }
+    syncRegisteredEventPointsToCoordinator();
     if (!gdbCoord->attachToRemoteTargets(explicitTargets)) return false;
 
     const int rankCount = explicitTargets.size();

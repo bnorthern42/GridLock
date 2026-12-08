@@ -479,6 +479,10 @@ public slots:
     void syncTabBreakpointMetadata(SourceCodeView* view) const;
     void persistBreakpointMetadataToConfig(const QString& targetBinary = QString()) const;
     void loadBreakpointMetadataFromConfig(const QString& targetBinary = QString());
+    void syncRegisteredEventPointsToCoordinator();
+    void savePersistedTimepoints(const QString& targetBinary = QString()) const;
+    void loadPersistedTimepoints(const QString& targetBinary = QString());
+    bool handleNonGdbTimepointStop(int rankId, const QString& file, int line);
     /** @brief Binds debugger execution, breakpoint-options, and line-sync signals on @p sv idempotently. */
     void bindSourceCodeViewSignals(SourceCodeView* sv);
     void openFile();
@@ -702,6 +706,7 @@ private:
     QString m_currentFile;
     QString m_activeWorkspaceDir;
     bool m_switchingWorkspace = false;
+    bool m_restoringEventPoints = false;
     QMap<QString, QMap<int, BreakpointRankMeta>> m_breakpointRankMeta;
     QMap<QString, QSet<int>> m_persistentBreakpoints;
     std::unique_ptr<gridlock::core::ElfBinaryInspector> m_elfInspector;

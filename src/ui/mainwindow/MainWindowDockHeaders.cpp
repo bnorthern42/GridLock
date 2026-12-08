@@ -26,11 +26,13 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QHash>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QScopedValueRollback>
+#include <QScreen>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
@@ -430,7 +432,12 @@ void MainWindow::setupExecutionControlDock() {
 
   addDockWidget(Qt::RightDockWidgetArea, m_executionControlDock);
   m_executionControlDock->setFloating(true);
-  m_executionControlDock->resize(880, 620);
+  m_executionControlDock->setWindowFlags(
+      Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint |
+      Qt::WindowCloseButtonHint | Qt::WindowMaximizeButtonHint);
+  m_executionControlDock->setMinimumSize(760, 520);
+  m_executionControlDock->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+  m_executionControlDock->resize(m_executionControlDock->preferredFloatingSize());
   m_executionControlDock->hide();
 
   connect(m_executionControlDock, &ExecutionControlDock::navigateToSourceRequested, this,
@@ -455,6 +462,13 @@ void MainWindow::setupExecutionControlDock() {
             flushProgramOutputBatch();
             if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
           });
+  connect(&gridlock::core::execution::TimepointTracker::instance(),
+          &gridlock::core::execution::TimepointTracker::logMessageRecorded, this,
+          [this](uint64_t, const gridlock::core::execution::TimepointHitEntry& entry) {
+            appendProgramOutput(entry.rank, entry.formattedLine, false);
+            flushProgramOutputBatch();
+            if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+          });
   connect(&gridlock::core::BreakpointManager::instance(),
           &gridlock::core::BreakpointManager::traceTelemetryRecorded, this,
           [this](const gridlock::core::TraceTelemetryRecord& rec) {
@@ -468,6 +482,9 @@ void MainWindow::setupExecutionControlDock() {
           });
   connect(&gridlock::core::execution::EventPointRegistry::instance(),
           &gridlock::core::execution::EventPointRegistry::registryChanged, this, [this]() {
+            if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
+              savePersistedTimepoints();
+            }
             if (!m_editorTabManager) return;
             for (SourceCodeView* v : m_editorTabManager->openViews()) {
               if (!v) continue;
@@ -577,16 +594,24 @@ void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOne
   m_executionControlDock->setBackendAndRankSummary(
       backend, static_cast<int>(m_latestStates.size()));
   m_executionControlDock->refreshFromRegistry();
-  if (m_executionControlDock->isFloating() &&
-      !m_executionControlDock->property("gl_exec_positioned").toBool()) {
-    const int popW = (isVisible() && width() > 0) ? std::min(900, std::max(640, width() - 120)) : 880;
-    const int popH = (isVisible() && height() > 0) ? std::min(640, std::max(460, height() - 120)) : 620;
-    m_executionControlDock->resize(popW, popH);
-    if (isVisible() && width() > 0 && height() > 0) {
-      const QPoint center = frameGeometry().center();
-      m_executionControlDock->move(center.x() - popW / 2, center.y() - popH / 2);
+  if (m_executionControlDock->isFloating()) {
+    const QScreen* scr = screen() ? screen() : QGuiApplication::primaryScreen();
+    const QRect avail = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
+    const QSize targetSz = m_executionControlDock->preferredFloatingSize(avail.size());
+    m_executionControlDock->setMinimumSize(760, 520);
+    m_executionControlDock->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    m_executionControlDock->resize(targetSz);
+    if (!m_executionControlDock->property("gl_exec_positioned").toBool()) {
+      if (isVisible() && width() > 0 && height() > 0) {
+        const QPoint center = frameGeometry().center();
+        const int px = std::clamp(center.x() - targetSz.width() / 2, avail.left(),
+                                  std::max(avail.left(), avail.right() - targetSz.width()));
+        const int py = std::clamp(center.y() - targetSz.height() / 2, avail.top(),
+                                  std::max(avail.top(), avail.bottom() - targetSz.height()));
+        m_executionControlDock->move(px, py);
+      }
+      m_executionControlDock->setProperty("gl_exec_positioned", true);
     }
-    m_executionControlDock->setProperty("gl_exec_positioned", true);
   }
   m_executionControlDock->show();
   m_executionControlDock->raise();
@@ -611,6 +636,47 @@ void MainWindow::openCreateEventPointDialog(int initialEventType) {
   if (dlg.exec() == QDialog::Accepted && m_executionControlDock && dlg.createdEventPointId() > 0) {
     (void)m_executionControlDock->focusEventPoint(dlg.createdEventPointId());
   }
+}
+
+void MainWindow::syncRegisteredEventPointsToCoordinator() {
+  if (!m_coordinator) return;
+  gridlock::core::execution::TimepointTracker::instance().clearPendingRunStarts();
+  const auto all = gridlock::core::execution::EventPointRegistry::instance().allEventPoints();
+  for (const auto& ep : all) {
+    if (!ep.enabled) continue;
+    if (ep.type == gridlock::core::execution::EventPointType::Timepoint) {
+      EventPointEditorDialog::syncSpecToCoordinator(ep, m_coordinator);
+    }
+  }
+}
+
+void MainWindow::savePersistedTimepoints(const QString& targetBinary) const {
+  const QByteArray payload =
+      gridlock::core::execution::EventPointRegistry::instance().exportTimepointsToJson();
+  gridlock::core::ConfigManager::instance().saveEventPointsJson(payload, targetBinary);
+}
+
+void MainWindow::loadPersistedTimepoints(const QString& targetBinary) {
+  const QByteArray payload =
+      gridlock::core::ConfigManager::instance().eventPointsJson(targetBinary);
+  if (payload.trimmed().isEmpty()) return;
+  QScopedValueRollback<bool> guard(m_restoringEventPoints, true);
+  (void)gridlock::core::execution::EventPointRegistry::instance().importTimepointsFromJson(
+      payload, /*replaceExistingTimepoints=*/true);
+  if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+}
+
+bool MainWindow::handleNonGdbTimepointStop(int rankId, const QString& file, int line) {
+  if (!m_coordinator || dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator) != nullptr) {
+    return false;
+  }
+  const auto tpDisp =
+      gridlock::core::execution::TimepointTracker::instance().handleBreakpointHit(rankId, file, line);
+  if (tpDisp.matchedAny && !tpDisp.shouldSuspend && !tpDisp.hasCoLocatedSourceBreakpoint) {
+    m_coordinator->continueExecution(rankId + 1);
+    return true;
+  }
+  return false;
 }
 
 }  // namespace gridlock::ui
