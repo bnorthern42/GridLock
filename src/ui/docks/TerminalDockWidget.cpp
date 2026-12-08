@@ -23,6 +23,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QPointer>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMenu>
@@ -363,11 +364,16 @@ QMenu* TerminalDockWidget::createContextMenu(QWidget* parent) {
 void TerminalDockWidget::showTerminalContextMenu(const QPoint& globalPos) {
     if (m_showingContextMenu) return;
     m_showingContextMenu = true;
-    QMenu* menu = createContextMenu(this);
+    const QPointer<TerminalDockWidget> self(this);
+    QPointer<QMenu> menu(createContextMenu(this));
+    if (!menu) {
+        m_showingContextMenu = false;
+        return;
+    }
     menu->adjustSize();
     menu->exec(globalPos.isNull() ? QCursor::pos() : globalPos);
-    menu->deleteLater();
-    m_showingContextMenu = false;
+    if (menu) menu->deleteLater();
+    if (self) self->m_showingContextMenu = false;
 }
 
 void TerminalDockWidget::ensureShellStarted() {

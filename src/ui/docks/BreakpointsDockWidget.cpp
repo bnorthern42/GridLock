@@ -180,13 +180,16 @@ void BreakpointsDockWidget::showContextMenu(const QPoint& pos) {
     menu.addSeparator();
     const bool isSym = item->data(0, kRoleIsSymbolic).toBool();
     const bool en = (item->checkState(0) == Qt::Checked);
-    menu.addAction(en ? tr("Disable Breakpoint") : tr("Enable Breakpoint"), this, [this, item, isSym, en]() {
-      if (isSym) emit symbolicBreakpointToggled(item->data(0, kRoleSymbol).toString(), !en);
-      else emit lineBreakpointToggled(item->data(0, kRoleFile).toString(), item->data(0, kRoleLine).toInt(), !en);
+    const QString sym = item->data(0, kRoleSymbol).toString();
+    const QString file = item->data(0, kRoleFile).toString();
+    const int line = item->data(0, kRoleLine).toInt();
+    menu.addAction(en ? tr("Disable Breakpoint") : tr("Enable Breakpoint"), this, [this, isSym, en, sym, file, line]() {
+      if (isSym) emit symbolicBreakpointToggled(sym, !en);
+      else emit lineBreakpointToggled(file, line, !en);
     });
-    menu.addAction(tr("Remove Breakpoint"), this, [this, item, isSym]() {
-      if (isSym) emit symbolicBreakpointRemoveRequested(item->data(0, kRoleSymbol).toString());
-      else emit lineBreakpointRemoveRequested(item->data(0, kRoleFile).toString(), item->data(0, kRoleLine).toInt());
+    menu.addAction(tr("Remove Breakpoint"), this, [this, isSym, sym, file, line]() {
+      if (isSym) emit symbolicBreakpointRemoveRequested(sym);
+      else emit lineBreakpointRemoveRequested(file, line);
     });
   }
   menu.exec(m_tree->viewport()->mapToGlobal(pos));

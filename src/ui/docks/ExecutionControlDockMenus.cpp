@@ -13,6 +13,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QMenu>
+#include <QPointer>
 #include <QVBoxLayout>
 
 #include <memory>
@@ -264,10 +265,12 @@ void ExecutionControlDock::showEventPointsTableContextMenu(const QPoint& pos) {
   if (!idItem) return;
   const uint64_t eventPointId = idItem->data(Qt::UserRole).toULongLong();
   if (eventPointId == 0) return;
-  std::unique_ptr<QMenu> menu(createEventPointContextMenu(eventPointId, this));
-  if (menu && !menu->isEmpty()) {
+  QPointer<QMenu> menu(createEventPointContextMenu(eventPointId, this));
+  if (!menu) return;
+  if (!menu->isEmpty()) {
     menu->exec(m_table->viewport()->mapToGlobal(pos));
   }
+  if (menu) menu->deleteLater();
 }
 
 }  // namespace gridlock::ui

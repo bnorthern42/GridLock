@@ -446,16 +446,24 @@ void SourceCodeView::setPluginHostBridge(gridlock::core::plugins::PluginHostBrid
     if (m_pluginBridge != bridge) {
         unbindEngineFromPluginStore();
         QObject::disconnect(m_pluginBridgeDestroyedConn);
+        QObject::disconnect(m_pluginEditorModeConn);
+        QObject::disconnect(m_pluginVimModeConn);
     }
     m_pluginBridge = bridge;
     if (m_pluginBridge) {
         m_editorMode = m_pluginBridge->keymapEngine()->editorMode();
         m_pluginBridgeDestroyedConn =
-            connect(m_pluginBridge, &QObject::destroyed, this, [this]() { m_pluginBridge = nullptr; });
-        connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::editorModeChanged,
-                this, &SourceCodeView::onPluginEditorModeChanged, Qt::UniqueConnection);
-        connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::vimModeChanged,
-                this, &SourceCodeView::setVimModeEnabled, Qt::UniqueConnection);
+            connect(m_pluginBridge, &QObject::destroyed, this, [this]() {
+                QObject::disconnect(m_pluginEditorModeConn);
+                QObject::disconnect(m_pluginVimModeConn);
+                m_pluginBridge = nullptr;
+            });
+        m_pluginEditorModeConn =
+            connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::editorModeChanged,
+                    this, &SourceCodeView::onPluginEditorModeChanged, Qt::UniqueConnection);
+        m_pluginVimModeConn =
+            connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::vimModeChanged,
+                    this, &SourceCodeView::setVimModeEnabled, Qt::UniqueConnection);
         bindEngineToPluginStore();
     }
 }

@@ -177,9 +177,14 @@ private:
     explicit DocsetManager(QObject* parent = nullptr);
     ~DocsetManager() override;
 
+#ifdef GRIDLOCK_HAS_QT_SQL
+    QSqlDatabase database() const;
+    void closeAndRemoveDatabase();
+#endif
+
     QString m_docsetDir;
 #ifdef GRIDLOCK_HAS_QT_SQL
-    QSqlDatabase m_db;
+    QString m_dbConnectionName;
 #endif
     QStringList m_activeDocsetPaths;
 };

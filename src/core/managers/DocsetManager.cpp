@@ -9,6 +9,7 @@
 
 #include "DocsetManager.hpp"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QMap>
@@ -40,8 +41,15 @@ QString DocsetManager::sqlSupportStatusMessage() {
  */
 DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
 #ifdef GRIDLOCK_HAS_QT_SQL
-    // Register a dedicated SQLite connection handle for docset index queries.
-    m_db = QSqlDatabase::addDatabase("QSQLITE", "DocsetDB");
+    // Register a dedicated SQLite connection by name only (no member QSqlDatabase handle).
+    m_dbConnectionName = QStringLiteral("DocsetDB");
+    if (!QSqlDatabase::contains(m_dbConnectionName)) {
+        (void)QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_dbConnectionName);
+    }
+    if (QCoreApplication::instance()) {
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
+                this, &DocsetManager::closeAndRemoveDatabase);
+    }
 #endif
     m_docsetDir = ConfigManager::instance().docsetDirectory();
     if (m_docsetDir.isEmpty() || !QDir(m_docsetDir).exists()) {
@@ -52,15 +60,35 @@ DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
 }
 
 /**
- * @brief Closes the SQLite database connection on shutdown.
+ * @brief Closes and removes the SQLite database connection on shutdown.
  */
 DocsetManager::~DocsetManager() {
 #ifdef GRIDLOCK_HAS_QT_SQL
-    if (m_db.isOpen()) {
-        m_db.close();
-    }
+    closeAndRemoveDatabase();
 #endif
 }
+
+#ifdef GRIDLOCK_HAS_QT_SQL
+QSqlDatabase DocsetManager::database() const {
+    if (m_dbConnectionName.isEmpty() || !QSqlDatabase::contains(m_dbConnectionName)) {
+        return QSqlDatabase();
+    }
+    return QSqlDatabase::database(m_dbConnectionName, false);
+}
+
+void DocsetManager::closeAndRemoveDatabase() {
+    if (m_dbConnectionName.isEmpty()) return;
+    const QString connName = m_dbConnectionName;
+    m_dbConnectionName.clear();
+    if (QSqlDatabase::contains(connName)) {
+        {
+            QSqlDatabase db = QSqlDatabase::database(connName, false);
+            if (db.isOpen()) db.close();
+        }
+        QSqlDatabase::removeDatabase(connName);
+    }
+}
+#endif
 
 /**
  * @brief Updates the active docset directory path and re-indexes `.docset` bundles inside it.

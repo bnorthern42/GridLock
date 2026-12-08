@@ -780,8 +780,9 @@ void MainWindow::rebuildToolsPluginsMenu() {
     }
     dlg.exec();
   });
-  if (!commands.isEmpty() || !nestedMenus.isEmpty() || property("gl_had_plugin_toolbar_actions").toBool()) {
-    setProperty("gl_had_plugin_toolbar_actions", !commands.isEmpty() || !nestedMenus.isEmpty());
+  const bool hasPluginToolbarActions = !commands.isEmpty() || !nestedMenus.isEmpty() || addedV2Submenus;
+  if (hasPluginToolbarActions || property("gl_had_plugin_toolbar_actions").toBool()) {
+    setProperty("gl_had_plugin_toolbar_actions", hasPluginToolbarActions);
     rebuildToolbarFromLayout(gridlock::core::ConfigManager::instance().toolbarLayout());
   }
 }

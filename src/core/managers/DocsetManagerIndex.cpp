@@ -98,8 +98,12 @@ QStringList DocsetManager::defaultZealSearchPaths() const {
 void DocsetManager::loadDocsets() {
     m_activeDocsetPaths.clear();
 #ifdef GRIDLOCK_HAS_QT_SQL
-    if (m_db.isOpen()) {
-        m_db.close();
+    QSqlDatabase db = database();
+    if (!db.isValid()) {
+        return;
+    }
+    if (db.isOpen()) {
+        db.close();
     }
 
     const QDir dir(m_docsetDir);
@@ -108,8 +112,8 @@ void DocsetManager::loadDocsets() {
     }
 
     // Open a primary in-memory SQLite database so individual docsets can be attached as `db0..db9`.
-    m_db.setDatabaseName(":memory:");
-    if (!m_db.open()) {
+    db.setDatabaseName(":memory:");
+    if (!db.open()) {
         return;
     }
 
@@ -125,7 +129,7 @@ void DocsetManager::loadDocsets() {
     for (const auto& ds : docsets) {
         const QString dbPath = ds.absoluteFilePath() + "/Contents/Resources/docSet.dsidx";
         if (QFile::exists(dbPath)) {
-            QSqlQuery q(m_db);
+            QSqlQuery q(db);
             q.prepare(QStringLiteral("ATTACH DATABASE ? AS db%1").arg(count));
             q.addBindValue(dbPath);
             if (q.exec()) {
@@ -151,14 +155,18 @@ void DocsetManager::loadDocsets() {
 void DocsetManager::discoverAndLoadSystemDocsets() {
     m_activeDocsetPaths.clear();
 #ifdef GRIDLOCK_HAS_QT_SQL
+    QSqlDatabase db = database();
+    if (!db.isValid()) {
+        return;
+    }
     // Close any previously opened in-memory SQLite coordinator database.
-    if (m_db.isOpen()) {
-        m_db.close();
+    if (db.isOpen()) {
+        db.close();
     }
 
     // Open fresh in-memory coordinator database to host attached `db0..db9` schemas.
-    m_db.setDatabaseName(":memory:");
-    if (!m_db.open()) {
+    db.setDatabaseName(":memory:");
+    if (!db.open()) {
         return;
     }
 
@@ -198,7 +206,7 @@ void DocsetManager::discoverAndLoadSystemDocsets() {
                 continue;
             }
             // Execute SQLite ATTACH DATABASE statement to mount bundle schema as `db<count>`.
-            QSqlQuery q(m_db);
+            QSqlQuery q(db);
             q.prepare(QStringLiteral("ATTACH DATABASE ? AS db%1").arg(count));
             q.addBindValue(dbPath);
             if (q.exec()) {
@@ -316,7 +324,8 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
     if (!filterBuiltInOnly && m_activeDocsetPaths.isEmpty()) {
         discoverAndLoadSystemDocsets();
     }
-    if (!filterBuiltInOnly && m_db.isOpen() && !m_activeDocsetPaths.isEmpty()) {
+    const QSqlDatabase db = database();
+    if (!filterBuiltInOnly && db.isOpen() && !m_activeDocsetPaths.isEmpty()) {
         // Distribute per-docset row budget when browsing all docsets with an empty query
         // so every installed Zeal docset (C, C++, Bash, etc.) is represented in the list.
         const bool allDocsets =
@@ -333,7 +342,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
                 continue;
             }
 
-            QSqlQuery q(m_db);
+            QSqlQuery q(db);
             const QString likePattern = QLatin1Char('%') + escapeSqlLikePattern(query) + QLatin1Char('%');
             // Primary Dash/Zeal schema: rank canonical std::/MPI_/short identifiers ahead of experimental/sentinel noise.
             q.prepare(QStringLiteral(
@@ -460,7 +469,8 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
     if (m_activeDocsetPaths.isEmpty()) {
         const_cast<DocsetManager*>(this)->discoverAndLoadSystemDocsets();
     }
-    if (!m_db.isOpen() || m_activeDocsetPaths.isEmpty()) {
+    const QSqlDatabase db = database();
+    if (!db.isOpen() || m_activeDocsetPaths.isEmpty()) {
         return DocsetEntry{};
     }
 
@@ -484,7 +494,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
     for (int i = 0; i < m_activeDocsetPaths.size(); ++i) {
         const QString bundlePath = m_activeDocsetPaths[i];
         const QString bundleName = QFileInfo(bundlePath).completeBaseName();
-        QSqlQuery q(m_db);
+        QSqlQuery q(db);
         q.prepare(QStringLiteral("SELECT name, type, path FROM db%1.searchIndex WHERE name = ? COLLATE NOCASE LIMIT 1;").arg(i));
         q.addBindValue(trimmed);
         if (q.exec() && q.next()) {
@@ -498,7 +508,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
     for (int i = 0; i < m_activeDocsetPaths.size(); ++i) {
         const QString bundlePath = m_activeDocsetPaths[i];
         const QString bundleName = QFileInfo(bundlePath).completeBaseName();
-        QSqlQuery q(m_db);
+        QSqlQuery q(db);
         q.prepare(QStringLiteral("SELECT name, type, path FROM db%1.searchIndex WHERE name LIKE ? ESCAPE '\\' LIMIT 25;").arg(i));
         q.addBindValue(escapeSqlLikePattern(trimmed) + QStringLiteral("%"));
         if (q.exec()) {
@@ -514,7 +524,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
     for (int i = 0; i < m_activeDocsetPaths.size(); ++i) {
         const QString bundlePath = m_activeDocsetPaths[i];
         const QString bundleName = QFileInfo(bundlePath).completeBaseName();
-        QSqlQuery q(m_db);
+        QSqlQuery q(db);
         q.prepare(QStringLiteral("SELECT t.ZTOKENNAME, 'Symbol', f.ZPATH FROM db%1.ZTOKEN t "
                                  "JOIN db%1.ZTOKENMETAINFORMATION m ON t.ZMETAINFORMATION = m.Z_PK "
                                  "JOIN db%1.ZFILEPATH f ON m.ZFILE = f.Z_PK "

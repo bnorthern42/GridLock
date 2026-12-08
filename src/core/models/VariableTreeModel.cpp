@@ -92,11 +92,17 @@ QModelIndex VariableTreeModel::parent(const QModelIndex& child) const {
 }
 
 int VariableTreeModel::rowCount(const QModelIndex& parent) const {
+    if (parent.isValid() && parent.column() > 0) {
+        return 0;
+    }
     VariableNode* node = getNode(parent);
     return static_cast<int>(node->children.size());
 }
 
 bool VariableTreeModel::hasChildren(const QModelIndex& parent) const {
+    if (parent.isValid() && parent.column() > 0) {
+        return false;
+    }
     VariableNode* node = getNode(parent);
     if (!node) {
         return false;
@@ -166,7 +172,8 @@ bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value,
     m_previousValues[fullExpr] = node->value;
     node->value = newVal;
     const int rank = qMax(0, m_currentRankId);
-    emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole, Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
+    emit dataChanged(index.siblingAtColumn(0), index.siblingAtColumn(2),
+                     {Qt::DisplayRole, Qt::EditRole, Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
     emit variableEditRequested(rank, fullExpr, newVal);
     if (m_coordinator) m_coordinator->writeVariableValue(rank, fullExpr, newVal);
     return true;
@@ -182,7 +189,7 @@ QVariant VariableTreeModel::headerData(int section, Qt::Orientation orientation,
 }
 
 bool VariableTreeModel::canFetchMore(const QModelIndex& parent) const {
-    if (!parent.isValid()) {
+    if (!parent.isValid() || parent.column() > 0) {
         return false;
     }
     VariableNode* node = getNode(parent);
@@ -191,7 +198,7 @@ bool VariableTreeModel::canFetchMore(const QModelIndex& parent) const {
 }
 
 void VariableTreeModel::fetchMore(const QModelIndex& parent) {
-    if (!parent.isValid()) {
+    if (!parent.isValid() || parent.column() > 0) {
         return;
     }
     VariableNode* node = getNode(parent);

@@ -478,9 +478,14 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetLines(
           it->second.ownerPluginId != ctx->numericPluginId) {
         return GRIDLOCK_ERR_READ_ONLY;
       }
-      self->m_applyingPluginBufId.store(bufId, std::memory_order_release);
+      struct ApplyingBufGuard {
+        std::atomic<gridlock_buf_id_t>& target;
+        ApplyingBufGuard(std::atomic<gridlock_buf_id_t>& t, gridlock_buf_id_t id) : target(t) {
+          target.store(id, std::memory_order_release);
+        }
+        ~ApplyingBufGuard() { target.store(GRIDLOCK_INVALID_BUF_ID, std::memory_order_release); }
+      } applyingGuard(self->m_applyingPluginBufId, bufId);
       replaceEntryLinesUtf8(it->second.engine(), startLine, endLine, linesUtf8, lineCount);
-      self->m_applyingPluginBufId.store(GRIDLOCK_INVALID_BUF_ID, std::memory_order_release);
       const std::string utf8 = it->second.engine().text();
       updatedText = QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size()));
     }

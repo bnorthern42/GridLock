@@ -29,6 +29,15 @@
 
 namespace gridlock::ui {
 
+ArrayPlotDialog::~ArrayPlotDialog() {
+    if (m_tensorModel) {
+        m_tensorModel->setSourceData(nullptr, nullptr);
+    }
+    if (m_tensorTableView) {
+        m_tensorTableView->setModel(nullptr);
+    }
+}
+
 ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* parent)
     : QDialog(parent, Qt::Window) {
     setObjectName(QStringLiteral("ArrayPlotDialog"));

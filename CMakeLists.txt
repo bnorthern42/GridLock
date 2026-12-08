@@ -1174,6 +1174,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_source_code_view_cutover PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_source_code_view_cutover test_source_code_view_cutover)
 
+  add_executable(test_models_and_teardown
+    tests/ui/test_ui_models_and_teardown.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_models_and_teardown PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_models_and_teardown test_models_and_teardown)
+
   add_executable(test_plugin_buf_engine_bridge
     tests/ui/test_plugin_buf_engine_bridge.cpp
     ${GRIDLOCK_QRC_FILES}

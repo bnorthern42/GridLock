@@ -99,8 +99,8 @@ public:
     explicit ArrayPlotDialog(::IBackendCoordinator* coordinator = nullptr,
                              QWidget* parent = nullptr);
 
-    /** @brief Virtual destructor. */
-    ~ArrayPlotDialog() override = default;
+    /** @brief Detaches tensor model pointers before QObject/vector member teardown. */
+    ~ArrayPlotDialog() override;
 
     /** @brief Attaches a debugger backend coordinator and wires memory, scalar eval, and stop notifications. */
     void setCoordinator(::IBackendCoordinator* coordinator);

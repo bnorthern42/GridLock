@@ -20,9 +20,19 @@ PluginPanelModel::PluginPanelModel(GridLockPanelKind kind,
 
 void PluginPanelModel::setColorTokenResolver(ColorTokenResolver resolver) {
   m_colorResolver = std::move(resolver);
-  if (rowCount() > 0 && columnCount() > 0) {
-    emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1), {Qt::ForegroundRole});
-  }
+  const int cols = columnCount();
+  if (cols <= 0) return;
+  auto emitRecursive = [&](auto&& self, const QModelIndex& parentIdx) -> void {
+    const int rows = rowCount(parentIdx);
+    if (rows <= 0) return;
+    emit dataChanged(index(0, 0, parentIdx), index(rows - 1, cols - 1, parentIdx), {Qt::ForegroundRole});
+    if (m_kind == GRIDLOCK_PANEL_TREE) {
+      for (int r = 0; r < rows; ++r) {
+        self(self, index(r, 0, parentIdx));
+      }
+    }
+  };
+  emitRecursive(emitRecursive, QModelIndex());
 }
 
 void PluginPanelModel::replaceRows(const QVector<PluginPanelRowData>& rows) {

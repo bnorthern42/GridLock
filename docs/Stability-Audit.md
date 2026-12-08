@@ -86,22 +86,21 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 - **Verification:** Added headless regression suite `tests/core/test_debugger_lifetimes.cpp` (`debugger_lifetimes_tests`) covering borrowed vs. owned SHM cleanup, `setElfInspector(nullptr)`, `VariableTreeModel` descendant unregistration, plugin unload breakpoint teardown, analyzer `QPointer` coordinator survival, and `LocalSlurmBackend` teardown signal suppression.
 
 ### 3.3 Qt Model & Modal Menu Lifetimes
-- **`VariableTreeModel` `parent.column() > 0` invariant & row-wide `dataChanged`** (`src/core/models/VariableTreeModel.cpp:94`, `D-001`, `D-003`):
-  - **Root Cause:** `rowCount(parent)` / `hasChildren(parent)` do not return `0` / `false` when `parent.isValid() && parent.column() > 0` (`D-001`), and updates only emit `dataChanged` for column `0` instead of `0..columnCount()-1` (`D-003`).
-  - **Fix:** Add `if (parent.isValid() && parent.column() > 0) return 0;` in `rowCount` (and `false` in `hasChildren`); emit `dataChanged(index(row, 0, p), index(row, columnCount(p) - 1, p))`.
-- **`PluginPanelModel` recursive tree `dataChanged`** (`src/core/models/PluginPanelModel.cpp:21`, `D-002`):
-  - **Root Cause:** Model updates omit recursive `dataChanged` emission for nested tree items.
-  - **Fix:** Emit `dataChanged` across the full column span for modified parent/child rows.
-- **`BuildDiagnosticsDockWidget` stale `QProcess::finished` isolation** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:337`, `D-009`):
-  - **Root Cause:** Late `QProcess::finished` from an superseded build process updates current diagnostics state.
-  - **Fix:** Capture a monotonic `buildGeneration` (or `QPointer<QProcess>`) and ignore signals from superseded processes.
-- **`QMenu::exec()` modal lifetime guards** (`PointerGraphNodeItem.cpp:600` `D-010`, `BreakpointsDockWidget.cpp:175` `D-018`, `CommandPaletteDialog.cpp:729` `D-019`, and 5 dock menu factories `D-023`):
-  - **Root Cause:** Nested event loops inside `QMenu::exec()` allow the owning item, dialog, dock, or target model row to be destroyed before `exec()` returns.
-  - **Fix:** Capture `QPointer` to the owning `QObject` / `QWidget` and value-copy selection/row IDs before calling `QMenu::exec()`; bail out immediately if the `QPointer` is null upon return.
-- **`~ArrayPlotDialog` destruction order** (`src/ui/dialogs/plotter/ArrayPlotDialog.hpp:103`, `D-029`):
-  - **Root Cause:** Member destruction order tears down child/helper state referenced by pending plot callbacks or child widgets.
-  - **Fix:** Explicitly disconnect/cancel plot workers in `~ArrayPlotDialog()` and order member declarations so dependencies outlive dependents.
-- **Verification:** Run `QAbstractItemModelTester` on `VariableTreeModel` and `PluginPanelModel` in unit tests; exercise modal context menus while closing docks/dialogs under ASan.
+- **[Fixed in `v0.15.0-stability-run`]** **`VariableTreeModel` `parent.column() > 0` invariant & row-wide `dataChanged`** (`src/core/models/VariableTreeModel.cpp`, `D-001`, `D-003`):
+  - **Root Cause:** `rowCount()`, `hasChildren()`, `canFetchMore()`, and `fetchMore()` did not short-circuit on `parent.isValid() && parent.column() > 0` (`D-001`), and `setData()` emitted `dataChanged` only for column `1` instead of `0..2` (`D-003`).
+  - **Resolution:** Added `parent.isValid() && parent.column() > 0` guards across all four methods and emitted `dataChanged(index.siblingAtColumn(0), index.siblingAtColumn(2), ...)` in `setData()`.
+- **[Fixed in `v0.15.0-stability-run`]** **`PluginPanelModel` recursive tree `dataChanged`** (`src/core/plugins/ui_surfaces/PluginPanelModel.cpp`, `D-002`):
+  - **Root Cause:** `setColorTokenResolver()` emitted `dataChanged` only for top-level rows, omitting nested tree descendants in `GRIDLOCK_PANEL_TREE` mode.
+  - **Resolution:** Recursively emitted `dataChanged(..., {Qt::ForegroundRole})` for all tree levels.
+- **[Fixed in `v0.15.0-stability-run`]** **`BuildDiagnosticsDockWidget` stale `QProcess` isolation, plugin toolbar rebuild & `SourceCodeView` signal disconnect** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp`, `src/ui/mainwindow/MainWindowPlugins.cpp`, `src/ui/views/editor/SourceCodeViewOverlays.cpp`, `D-009`, `D-014`, `D-015`):
+  - **Root Cause:** Cancelled build `QProcess` signals could settle replacement builds (`D-009`), `rebuildToolsPluginsMenu()` omitted `addedV2Submenus` from toolbar state (`D-014`), and `SourceCodeView::setPluginHostBridge()` leaked `KeymapTrieEngine` signal connections across bridge swaps (`D-015`).
+  - **Resolution:** Disconnected/cleared/killed/`deleteLater()`'d outgoing `m_process` in `cancelBuild()` with `proc == m_process` guards in all slots; included `addedV2Submenus` in `hasPluginToolbarActions`; tracked and disconnected `m_pluginEditorModeConn` and `m_pluginVimModeConn` on bridge replacement/destruction.
+- **[Fixed in `v0.15.0-stability-run`]** **`QMenu::exec()` modal lifetime guards & `CommandPaletteDialog` `QPointer` captures** (`PointerGraphNodeItem.cpp`, `BreakpointsDockWidget.cpp`, `CommandPaletteDialog.cpp`, `CallStackDockWidget.cpp`, `ExecutionControlDockMenus.cpp`, `VariablesDockWidget.cpp`, `TerminalSessionContainer.cpp`, `TerminalDockWidget.cpp`, `D-010`, `D-018`, `D-019`, `D-023`):
+  - **Root Cause:** Nested event loops inside `QMenu::exec()` and modeless `CommandPaletteDialog` closures risked dereferencing destroyed items, widgets, actions, or dual-owned menus.
+  - **Resolution:** Added `QPointer<PointerGraphNodeItem>` + value copies before `menu.exec()` (`D-010`), value-copied breakpoint fields before `menu.exec()` (`D-018`), guarded `QAction` / `SourceCodeView` / `MainWindow` / `PluginHostBridge` captures with `QPointer` in `CommandPaletteDialog` (`D-019`), and replaced dual-owned `unique_ptr`/manual `delete` across all 5 dock menu factories with `QPointer<QMenu>` + null checks + `deleteLater()` (`D-023`).
+- **[Fixed in `v0.15.0-stability-run`]** **RAII guards, `QProcess` cleanup, `QSqlDatabase` & `~ArrayPlotDialog` teardown** (`BufferExtensionStore.cpp`, `ClangdLspClient.cpp`, `WorkspaceGitBranchProbe.cpp`, `PluginInstaller.{hpp,cpp}`, `DocsetManager.{hpp,cpp}`, `DocsetManagerIndex.cpp`, `ArrayPlotDialog.{hpp,cpp}`, `D-024`–`D-029`):
+  - **Resolution:** Wrapped `m_applyingPluginBufId` in an RAII scope guard (`D-024`), redirected `clangd` stderr to `QProcess::nullDevice()` (`D-025`), connected detached `WorkspaceGitBranchProbe` `errorOccurred` to `deleteLater()` (`D-026`), suppressed `PluginInstaller::installFinished` emission during `~PluginInstaller()` (`D-027`), replaced member `QSqlDatabase m_db` in `DocsetManager` with a connection name closed and removed via `QSqlDatabase::removeDatabase()` on `aboutToQuit`/destruction (`D-028`), and defined `~ArrayPlotDialog()` to detach `m_tensorModel` before vector member destruction (`D-029`).
+- **Verification:** Added headless Qt regression suite `tests/ui/test_ui_models_and_teardown.cpp` (`test_models_and_teardown`) covering `VariableTreeModel` column invariants and `0..2` `dataChanged`, `PluginPanelModel` recursive tree notifications, `BuildDiagnosticsDockWidget` cancel-then-restart isolation, and `ArrayPlotDialog` destruction with populated tensor data.
 
 ### 3.4 Thread Affinity & Synchronization
 - **`MpiQueueAnalyzer` seqlock acquire fence, failed-retry skip, and `strnlen` bounds** (`src/core/hpc/analysis/MpiQueueAnalyzer.cpp:311`, `D-030`):

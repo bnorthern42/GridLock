@@ -509,6 +509,8 @@ private:
     QPoint m_pcDragPressPos;
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
     QMetaObject::Connection m_pluginBridgeDestroyedConn;
+    QMetaObject::Connection m_pluginEditorModeConn;
+    QMetaObject::Connection m_pluginVimModeConn;
     uint64_t m_bufferId = 0u;
     int32_t m_editorMode = 2;
     uint32_t m_lastPluginCursorLine = 0u;

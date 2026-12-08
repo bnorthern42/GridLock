@@ -1187,6 +1187,17 @@ test_source_code_view_cutover = executable('test_source_code_view_cutover',
 )
 test('test_source_code_view_cutover', test_source_code_view_cutover, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_models_and_teardown = executable('test_models_and_teardown',
+  ['tests/ui/test_ui_models_and_teardown.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_ui_models_and_teardown.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_models_and_teardown', test_models_and_teardown, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_plugin_buf_engine_bridge = executable('test_plugin_buf_engine_bridge',
   ['tests/ui/test_plugin_buf_engine_bridge.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_plugin_buf_engine_bridge.cpp', dependencies : qt6_dep),

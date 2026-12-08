@@ -249,6 +249,7 @@ class PluginInstaller : public QObject {
   bool m_awaitingRawLuaDownload = false;
   QString m_stagedRawLuaFile;
   bool m_cancelled = false;
+  bool m_destroying = false;
   bool m_isBatchSync = false;
   bool m_anySyncError = false;
   bool m_anyBinaryChanged = false;

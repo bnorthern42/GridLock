@@ -23,6 +23,7 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QFont>
+#include <QPointer>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -353,8 +354,10 @@ void VariablesDockWidget::setupUi() {
     // Right-clicking a variable row opens a context menu including dynamic Plugin Actions.
     connect(m_variablesTree, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         const QModelIndex proxyIdx = m_variablesTree->indexAt(pos);
-        std::unique_ptr<QMenu> menu(createContextMenuForIndex(proxyIdx, this));
-        if (menu) menu->exec(m_variablesTree->viewport()->mapToGlobal(pos));
+        QPointer<QMenu> menu(createContextMenuForIndex(proxyIdx, this));
+        if (!menu) return;
+        menu->exec(m_variablesTree->viewport()->mapToGlobal(pos));
+        if (menu) menu->deleteLater();
     });
 }
 

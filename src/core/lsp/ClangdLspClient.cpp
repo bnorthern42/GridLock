@@ -288,6 +288,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     if (!m_process) {
         m_process = new QProcess();
         m_process->setProcessChannelMode(QProcess::SeparateChannels);
+        m_process->setStandardErrorFile(QProcess::nullDevice());
         QObject::connect(m_process, &QProcess::started, this, [this]() {
             if (m_healthyTimer && !m_stoppingProcess) m_healthyTimer->start(m_healthyUptimeResetMs);
             flushPendingOutbound();

@@ -391,6 +391,7 @@ void WorkspaceGitBranchProbe::cancelAsyncDirtyCheck() {
         if (p->state() != QProcess::NotRunning) {
             p->setParent(nullptr);
             connect(p, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), p, &QObject::deleteLater);
+            connect(p, &QProcess::errorOccurred, p, &QObject::deleteLater);
             p->kill();
         } else {
             p->deleteLater();

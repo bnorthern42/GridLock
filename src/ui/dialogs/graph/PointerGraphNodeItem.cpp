@@ -20,6 +20,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QToolTip>
 #include <algorithm>
 #include <cmath>
@@ -597,19 +598,23 @@ void PointerGraphNodeItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* even
   QAction* unpinAct = m_isRoot ? menu.addAction(QObject::tr("Unpin Root (%1)").arg(m_expression)) : nullptr;
   QAction* resetPosAct = menu.addAction(QObject::tr("Reset Card Position"));
 
+  const QString exprCopy = m_expression;
+  const QString fieldNameCopy = (fIdx >= 0 && fIdx < m_fields.size()) ? m_fields[fIdx].name : QString();
+  const QPointer<PointerGraphNodeItem> self(this);
+
   QAction* chosen = menu.exec(event->screenPos());
-  if (!chosen) return;
-  if (chosen == expandNodeAct && m_cb.onExpandNode) m_cb.onExpandNode(m_expression);
-  else if (chosen == hideFieldAct && fIdx >= 0 && m_cb.onHideField) m_cb.onHideField(this, m_fields[fIdx].name);
-  else if (chosen == showHiddenAct && m_cb.onRestoreHidden) m_cb.onRestoreHidden(this);
-  else if (chosen == expandWidthAct && m_cb.onToggleExpandedWidth) m_cb.onToggleExpandedWidth(this);
-  else if (chosen == orientAct && m_cb.onToggleOrientation) m_cb.onToggleOrientation(this);
-  else if (chosen == fmtAuto && m_cb.onSetFormat) m_cb.onSetFormat(this, QString());
-  else if (chosen == fmtHex && m_cb.onSetFormat) m_cb.onSetFormat(this, QStringLiteral("x"));
-  else if (chosen == fmtDec && m_cb.onSetFormat) m_cb.onSetFormat(this, QStringLiteral("d"));
-  else if (chosen == fmtBin && m_cb.onSetFormat) m_cb.onSetFormat(this, QStringLiteral("b"));
-  else if (chosen == unpinAct && m_cb.onUnpinRoot) m_cb.onUnpinRoot(m_expression);
-  else if (chosen == resetPosAct && m_cb.onResetPos) m_cb.onResetPos(this);
+  if (!chosen || !self) return;
+  if (chosen == expandNodeAct && m_cb.onExpandNode) m_cb.onExpandNode(exprCopy);
+  else if (chosen == hideFieldAct && !fieldNameCopy.isEmpty() && m_cb.onHideField) m_cb.onHideField(self.data(), fieldNameCopy);
+  else if (chosen == showHiddenAct && m_cb.onRestoreHidden) m_cb.onRestoreHidden(self.data());
+  else if (chosen == expandWidthAct && m_cb.onToggleExpandedWidth) m_cb.onToggleExpandedWidth(self.data());
+  else if (chosen == orientAct && m_cb.onToggleOrientation) m_cb.onToggleOrientation(self.data());
+  else if (chosen == fmtAuto && m_cb.onSetFormat) m_cb.onSetFormat(self.data(), QString());
+  else if (chosen == fmtHex && m_cb.onSetFormat) m_cb.onSetFormat(self.data(), QStringLiteral("x"));
+  else if (chosen == fmtDec && m_cb.onSetFormat) m_cb.onSetFormat(self.data(), QStringLiteral("d"));
+  else if (chosen == fmtBin && m_cb.onSetFormat) m_cb.onSetFormat(self.data(), QStringLiteral("b"));
+  else if (chosen == unpinAct && m_cb.onUnpinRoot) m_cb.onUnpinRoot(exprCopy);
+  else if (chosen == resetPosAct && m_cb.onResetPos) m_cb.onResetPos(self.data());
   event->accept();
 }
 

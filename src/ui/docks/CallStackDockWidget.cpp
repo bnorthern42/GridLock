@@ -23,6 +23,7 @@
 #include <QButtonGroup>
 #include <QClipboard>
 #include <QColor>
+#include <QPointer>
 #include <QEvent>
 #include <QFileInfo>
 #include <QFont>
@@ -209,8 +210,10 @@ void CallStackDockWidget::setupUi() {
   connect(m_table, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
     const int row = m_table->rowAt(pos.y());
     if (row < 0) return;
-    std::unique_ptr<QMenu> menu(createContextMenuForRow(row, this));
-    if (menu) menu->exec(m_table->viewport()->mapToGlobal(pos));
+    QPointer<QMenu> menu(createContextMenuForRow(row, this));
+    if (!menu) return;
+    menu->exec(m_table->viewport()->mapToGlobal(pos));
+    if (menu) menu->deleteLater();
   });
 }
 

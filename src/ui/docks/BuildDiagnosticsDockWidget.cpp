@@ -363,13 +363,15 @@ void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec&
   if (!spec.workingDirectory.isEmpty()) proc->setWorkingDirectory(spec.workingDirectory);
 
   connect(proc, &QProcess::readyReadStandardOutput, this, [this, proc]() {
-    if (proc) handleProcessOutput(QString::fromUtf8(proc->readAllStandardOutput()));
+    if (proc && proc == m_process) handleProcessOutput(QString::fromUtf8(proc->readAllStandardOutput()));
   });
-  connect(proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
-    if (err == QProcess::FailedToStart) finishBuild(-1, QProcess::CrashExit, true);
+  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+    if (proc == m_process && err == QProcess::FailedToStart) finishBuild(-1, QProcess::CrashExit, true);
   });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [this](int code, QProcess::ExitStatus status) { finishBuild(code, status, false); });
+          [this, proc](int code, QProcess::ExitStatus status) {
+            if (proc == m_process) finishBuild(code, status, false);
+          });
 
   updateRunningUiState(true);
   const QString lbl = statusLabel.isEmpty() ? tr("Building...") : statusLabel;
@@ -384,10 +386,17 @@ void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec&
 }
 
 void BuildDiagnosticsDockWidget::cancelBuild() {
-  if (m_process && m_process->state() != QProcess::NotRunning) {
-    m_process->kill();
+  if (!m_process) return;
+  QProcess* proc = m_process.data();
+  m_process.clear();
+  m_buildSettled = true;
+  proc->disconnect(this);
+  if (proc->state() != QProcess::NotRunning) {
+    proc->kill();
     if (m_statusLabel) m_statusLabel->setText(tr("Cancelled"));
   }
+  updateRunningUiState(false);
+  proc->deleteLater();
 }
 
 void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {
