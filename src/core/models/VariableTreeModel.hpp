@@ -189,6 +189,9 @@ private:
     /** @brief Recursively records current scalar values into m_previousValues before a refresh. */
     void storePreviousValues(VariableNode* node);
 
+    /** @brief Recursively unregisters descendant VariableNode* entries from lookup caches before clearing children. */
+    void unregisterSubtreeDescendants(VariableNode* node);
+
     /** @brief Applies or reverts plugin custom type visualization on @p node. */
     void applyVisualizerToNode(VariableNode* node);
 

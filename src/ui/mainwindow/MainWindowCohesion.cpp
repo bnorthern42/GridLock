@@ -43,6 +43,7 @@
 #include <QVBoxLayout>
 
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/DocsetManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -248,6 +249,12 @@ bool MainWindow::captureTabAuditSnapshot(int tabIndex, const QString& outputPath
     return !pixmap.isNull() && pixmap.save(outputPath, "PNG");
 }
 
+void MainWindow::setElfInspector(std::unique_ptr<gridlock::core::ElfBinaryInspector> inspector) {
+    if (m_queueAnalyzer) m_queueAnalyzer->setElfInspector(nullptr);
+    m_elfInspector = std::move(inspector);
+    if (m_queueAnalyzer) m_queueAnalyzer->setElfInspector(m_elfInspector.get());
+}
+
 /** @brief Loads a 64-bit ELF binary executable or shared object for static inspection. */
 bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     auto inspector = std::make_unique<gridlock::core::ElfBinaryInspector>();
@@ -261,7 +268,7 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
         sourceFilter = QFileInfo(m_currentFile).fileName();
     }
     inspector->setSourceFileFilter(sourceFilter);
-    m_elfInspector = std::move(inspector);
+    setElfInspector(std::move(inspector));
     m_loadedBinaryPath = binInfo.absoluteFilePath();
     m_savedInstBytes.clear();
     m_patchedRanks.clear();

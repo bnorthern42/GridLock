@@ -469,7 +469,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
     clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);
     m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
-    m_previewFixtureOnly = false; m_useRealBinaryTarget = false; m_elfInspector.reset(); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant());
+    m_previewFixtureOnly = false; m_useRealBinaryTarget = false; setElfInspector(nullptr); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant());
     if (m_differentialGrid) m_differentialGrid->clearWatches();
     if (m_editorTabManager && (m_currentFile.isEmpty() || !m_currentFile.startsWith(resolvedDir + QLatin1Char('/')))) { m_editorTabManager->clearAllTabs(); m_currentFile.clear(); }
     m_activeWorkspaceDir = resolvedDir; m_activeSessionFilePath = QDir(resolvedDir).filePath(QStringLiteral(".gridlock/workspace.toml"));

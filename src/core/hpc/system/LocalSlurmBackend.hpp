@@ -116,6 +116,7 @@ class LocalSlurmBackend : public HpcBackend {
   int m_expectedRanks = 1;
   int m_emptyPollRetries = 0;
   bool m_pollInFlight = false;
+  bool m_shuttingDown = false;
   QString m_lastReportedState;
   QString m_stagingDirOverride;
   QString m_activeStagingDir;

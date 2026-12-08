@@ -962,6 +962,13 @@ gridlock_ws_security_tests = executable('gridlock_ws_security_tests', ['tests/co
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('workspace_security_tests', gridlock_ws_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+gridlock_debugger_lifetimes_tests = executable('gridlock_debugger_lifetimes_tests',
+  ['tests/core/test_debugger_lifetimes.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_debugger_lifetimes.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_plugins_dep, gridlock_hpc_dep, gridlock_core_dep, qt6_test_dep],
+  build_by_default : false)
+test('debugger_lifetimes_tests', gridlock_debugger_lifetimes_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
 if have_lua
   gridlock_lua_plugin_tests = executable('gridlock_lua_plugin_tests',
     ['tests/core/test_lua_plugin_host.cpp'],

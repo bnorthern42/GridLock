@@ -44,7 +44,7 @@ QString buildBreakInsertCmd(const QString& file, int line, const QString& condit
 GdbRankCoordinator::GdbRankCoordinator(QObject* parent) : IBackendCoordinator(parent) {
   (void)core::HpcIpcCleaner::sweepStaleFifoDirectories();
 }
-GdbRankCoordinator::~GdbRankCoordinator() { m_shuttingDown = true; QSignalBlocker b(this); stopAll(true); }
+GdbRankCoordinator::~GdbRankCoordinator() { m_inDestructor = true; m_shuttingDown = true; QSignalBlocker b(this); stopAll(true); }
 
 QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
   QStringList args{QStringLiteral("--quiet")};
@@ -399,6 +399,13 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   m_shuttingDown = true;
   if (m_workerWatchdog) m_workerWatchdog->stop();
   if (m_siblingFinalizeProbeTimer) m_siblingFinalizeProbeTimer->stop();
+  const bool deferQtSenders = !m_inDestructor && QCoreApplication::instance() != nullptr;
+  auto retireSender = [this, deferQtSenders](QObject* obj) {
+    if (!obj) return;
+    obj->disconnect();
+    if (deferQtSenders) { obj->setParent(this); obj->deleteLater(); }
+    else delete obj;
+  };
   QVector<pid_t> spawnedPids;
   if (m_mpirunProcess) m_mpirunProcess->disconnect();
   const bool killRemoteStub = property("gl_terminate_remote_gdbserver").toBool();
@@ -406,7 +413,7 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   for (auto& rp : m_processes) {
     if (!rp) continue;
     const bool wasFifo = (rp->fifoInFd >= 0 || rp->fifoOutFd >= 0), wasAttached = rp->isAttached || rp->pendingAttach;
-    if (rp->fifoNotifier) { rp->fifoNotifier->setEnabled(false); rp->fifoNotifier->disconnect(); delete rp->fifoNotifier; rp->fifoNotifier = nullptr; }
+    if (rp->fifoNotifier) { rp->fifoNotifier->setEnabled(false); auto* nf = rp->fifoNotifier; rp->fifoNotifier = nullptr; retireSender(nf); }
     if (rp->process) rp->process->disconnect();
     if (!wasAttached && rp->inferiorPid > 0) { spawnedPids.append(rp->inferiorPid); ::kill(rp->inferiorPid, SIGINT); }
     if (rp->fifoInFd >= 0) { [[maybe_unused]] const ssize_t n = ::write(rp->fifoInFd, "-gdb-exit\n", 10); ::close(rp->fifoInFd); rp->fifoInFd = -1; }
@@ -425,6 +432,7 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
         rp->process->terminate();
         if (!rp->process->waitForFinished(250)) { rp->process->kill(); rp->process->waitForFinished(250); }
       }
+      retireSender(rp->process.release());
     }
     rp->inferiorPid = 0;
   }
@@ -453,7 +461,7 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
       m_mpirunProcess->terminate();
       if (!m_mpirunProcess->waitForFinished(250)) { m_mpirunProcess->kill(); m_mpirunProcess->waitForFinished(250); }
     }
-    m_mpirunProcess.reset();
+    retireSender(m_mpirunProcess.release());
   }
   for (pid_t pid : spawnedPids) if (pid > 0 && ::kill(pid, 0) == 0) ::kill(pid, SIGKILL);
   if (!m_fifoTempDir.isEmpty()) { QDir(m_fifoTempDir).removeRecursively(); m_fifoTempDir.clear(); }

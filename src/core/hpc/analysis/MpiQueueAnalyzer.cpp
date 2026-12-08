@@ -137,7 +137,7 @@ MpiQueueAnalyzer::MpiQueueAnalyzer(::IBackendCoordinator* coordinator, QObject* 
 }
 
 MpiQueueAnalyzer::~MpiQueueAnalyzer() {
-  if (!m_shmPrefix.isEmpty()) cleanupSharedMemorySession(m_shmPrefix);
+  if (m_ownsShmPrefix && !m_shmPrefix.isEmpty()) cleanupSharedMemorySession(m_shmPrefix);
 }
 
 void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
@@ -160,7 +160,7 @@ void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
     connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
             [this, gdb](int rankId, const gridlock::RankState& st) {
               if (!gdb->activePmpiShmPrefix().isEmpty() && m_shmPrefix != gdb->activePmpiShmPrefix()) {
-                m_shmPrefix = gdb->activePmpiShmPrefix();
+                setSharedMemoryPrefix(gdb->activePmpiShmPrefix());
               }
               if (st.isStopped() || st.isFinalizing()) {
                 if (!m_shmPrefix.isEmpty()) {
@@ -205,18 +205,24 @@ QString MpiQueueAnalyzer::resolvePmpiLibraryPath() {
 }
 
 QString MpiQueueAnalyzer::beginSharedMemorySession() {
-  if (!m_shmPrefix.isEmpty()) cleanupSharedMemorySession(m_shmPrefix);
+  if (m_ownsShmPrefix && !m_shmPrefix.isEmpty()) cleanupSharedMemorySession(m_shmPrefix);
   sweepStaleSharedMemorySegments();
   static std::atomic<uint32_t> s_seq{1u};
   m_shmPrefix = QStringLiteral("/gridlock_pmpi_%1_%2_%3")
                     .arg(::getuid()).arg(QCoreApplication::applicationPid()).arg(s_seq.fetch_add(1u));
+  m_ownsShmPrefix = true;
   m_rankStates.clear();
   m_cachedSnapshot = {};
   return m_shmPrefix;
 }
 
 void MpiQueueAnalyzer::setSharedMemoryPrefix(const QString& shmPrefix) {
-  m_shmPrefix = shmPrefix.trimmed();
+  const QString cleaned = shmPrefix.trimmed();
+  if (m_ownsShmPrefix && !m_shmPrefix.isEmpty() && m_shmPrefix != cleaned) {
+    cleanupSharedMemorySession(m_shmPrefix);
+  }
+  m_shmPrefix = cleaned;
+  m_ownsShmPrefix = false;
 }
 
 void MpiQueueAnalyzer::cleanupSharedMemorySession(const QString& shmPrefix) {
@@ -677,9 +683,10 @@ MpiQueueSnapshot MpiQueueAnalyzer::snapshot(int rankFilter) const {
 
 void MpiQueueAnalyzer::clear() {
   if (!m_shmPrefix.isEmpty()) {
-    cleanupSharedMemorySession(m_shmPrefix);
+    if (m_ownsShmPrefix) cleanupSharedMemorySession(m_shmPrefix);
     m_shmPrefix.clear();
   }
+  m_ownsShmPrefix = false;
   m_rankStates.clear();
   m_cachedSnapshot = {};
   emit queuesUpdated();

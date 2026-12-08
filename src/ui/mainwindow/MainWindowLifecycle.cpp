@@ -683,7 +683,7 @@ void MainWindow::resetForTestReuse(int width, int height) {
     m_forceDecompilerFallback = false;
     m_activeWorkspaceDir.clear();
     m_loadedBinaryPath.clear();
-    m_elfInspector.reset();
+    setElfInspector(nullptr);
     m_dynamicLineToAddress.clear();
     m_dynamicAddressToLine.clear();
     m_dwarfLineToAddress.clear();

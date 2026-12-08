@@ -1045,6 +1045,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_ws_security_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(workspace_security_tests gridlock_ws_security_tests)
 
+  add_executable(gridlock_debugger_lifetimes_tests tests/core/test_debugger_lifetimes.cpp)
+  target_link_libraries(gridlock_debugger_lifetimes_tests PRIVATE gridlock_plugins gridlock_hpc gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(debugger_lifetimes_tests gridlock_debugger_lifetimes_tests)
+
   if(HAVE_LUA)
     add_executable(gridlock_lua_plugin_tests tests/core/test_lua_plugin_host.cpp)
     target_compile_definitions(gridlock_lua_plugin_tests PRIVATE

@@ -60,6 +60,7 @@ DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visua
 
 void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
   bool badgesChanged = false;
+  std::vector<PluginBreakpointRecord> removedBps;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
     for (auto it = m_rankBadges.begin(); it != m_rankBadges.end();) {
@@ -78,19 +79,65 @@ void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, cons
         ++it;
       }
     }
+    for (auto it = m_pluginBreakpoints.begin(); it != m_pluginBreakpoints.end();) {
+      if ((numericPluginId != 0u && it->second.ownerPluginId == numericPluginId) ||
+          (!pluginId.isEmpty() && it->second.pluginIdStr == pluginId)) {
+        removedBps.push_back(std::move(it->second));
+        it = m_pluginBreakpoints.erase(it);
+      } else {
+        ++it;
+      }
+    }
   }
+  removeBreakpointRecords(std::move(removedBps));
   if (badgesChanged) emit rankBadgesChanged();
 }
 
 void DebuggerExtensionRegistry::clearAll() {
   bool hadBadges = false;
+  std::vector<PluginBreakpointRecord> removedBps;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
     hadBadges = !m_rankBadges.empty();
     m_rankBadges.clear();
     m_pendingMi.clear();
+    removedBps.reserve(m_pluginBreakpoints.size());
+    for (auto& [_, rec] : m_pluginBreakpoints) {
+      removedBps.push_back(std::move(rec));
+    }
+    m_pluginBreakpoints.clear();
   }
+  removeBreakpointRecords(std::move(removedBps));
   if (hadBadges) emit rankBadgesChanged();
+}
+
+void DebuggerExtensionRegistry::removeBreakpointRecords(std::vector<PluginBreakpointRecord> records) {
+  if (records.empty()) return;
+  QPointer<DebuggerExtensionRegistry> selfGuard(this);
+  auto removeFn = [selfGuard, records = std::move(records)]() {
+    auto* fallbackBridge = selfGuard ? qobject_cast<PluginHostBridge*>(selfGuard->parent()) : nullptr;
+    for (const auto& rec : records) {
+      auto* bridge = qobject_cast<PluginHostBridge*>(rec.bridge.data());
+      if (bridge == nullptr) bridge = fallbackBridge;
+      auto* coord = bridge ? bridge->coordinator() : nullptr;
+      if (!rec.symbol.isEmpty()) {
+        gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(rec.symbol);
+        if (coord != nullptr) coord->removeSymbolicBreakpoint(rec.symbol);
+      } else if (!rec.file.isEmpty() && rec.line > 0) {
+        auto& reg = execution::EventPointRegistry::instance();
+        execution::EventPointFilter f;
+        f.type = execution::EventPointType::SourceBreakpoint;
+        for (const auto& ep : reg.query(f)) {
+          if (ep.file == rec.file && ep.line == rec.line) {
+            (void)reg.removeEventPoint(ep.id);
+          }
+        }
+        if (coord != nullptr) coord->broadcastBreakpoint(rec.file, rec.line, false);
+      }
+    }
+  };
+  if (QThread::currentThread() == thread()) removeFn();
+  else QMetaObject::invokeMethod(this, std::move(removeFn), Qt::QueuedConnection);
 }
 
 GridLockStatus DebuggerExtensionRegistry::setRankBadge(uint32_t ownerPluginId,
@@ -449,6 +496,8 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSetBreakpoint(
       assignedId = self->m_nextPluginBpId++;
       PluginBreakpointRecord rec;
       rec.ownerPluginId = ctx->numericPluginId;
+      rec.pluginIdStr = ctx->pluginId;
+      rec.bridge = ctx->bridge;
       if (line > 0) {
         rec.file = target;
         rec.line = line;
@@ -516,27 +565,10 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRemoveBreakpoint(void*
       rec = std::move(it->second);
       self->m_pluginBreakpoints.erase(it);
     }
-    QPointer<PluginHostBridge> bridgeGuard(ctx->bridge);
-    auto removeFn = [bridgeGuard, rec]() {
-      if (!bridgeGuard) return;
-      auto* coord = bridgeGuard->coordinator();
-      if (!rec.symbol.isEmpty()) {
-        gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(rec.symbol);
-        if (coord != nullptr) coord->removeSymbolicBreakpoint(rec.symbol);
-      } else if (!rec.file.isEmpty() && rec.line > 0) {
-        auto& reg = execution::EventPointRegistry::instance();
-        execution::EventPointFilter f;
-        f.type = execution::EventPointType::SourceBreakpoint;
-        for (const auto& ep : reg.query(f)) {
-          if (ep.file == rec.file && ep.line == rec.line) {
-            (void)reg.removeEventPoint(ep.id);
-          }
-        }
-        if (coord != nullptr) coord->broadcastBreakpoint(rec.file, rec.line, false);
-      }
-    };
-    if (QThread::currentThread() == self->thread()) removeFn();
-    else QMetaObject::invokeMethod(self, removeFn, Qt::QueuedConnection);
+    if (!rec.bridge && ctx != nullptr) rec.bridge = ctx->bridge;
+    std::vector<PluginBreakpointRecord> batch;
+    batch.push_back(std::move(rec));
+    self->removeBreakpointRecords(std::move(batch));
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

@@ -11,6 +11,7 @@
 #include <QHash>
 #include <QMap>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVector>
 
@@ -122,7 +123,7 @@ class MpiCollectiveAnalyzer : public QObject {
  private:
   void recomputeAlignment();
 
-  ::IBackendCoordinator* m_coordinator = nullptr;
+  QPointer<::IBackendCoordinator> m_coordinator;
   QMap<int, RankCollectiveState> m_ranks;
   QVector<CollectiveAlignmentGroup> m_groups;
   bool m_hasMismatch = false;

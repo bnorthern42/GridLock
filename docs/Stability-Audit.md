@@ -59,28 +59,31 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 - **Verification:** Added headless regression suite `tests/core/test_lua_vm_lifetimes.cpp` (`lua_vm_lifetimes_tests`) covering `add_breakpoint` reload/subscribe-failure tracking, stale & re-entrant async callback handles, buffer-local keymap cleanup/unwind, and nested `runProtectedCall()` watchdog preservation; `D-102` `ActionPipeline::ExecuteLua` status reporting remains pending.
 
 ### 3.2 Debugger & Coordinator Dangling Pointers
-- **`MpiQueueAnalyzer` raw `m_elfInspector` dangling pointer** (`src/ui/mainwindow/MainWindowCohesion.cpp:264`, `D-006`):
-  - **Root Cause:** `MpiQueueAnalyzer` caches a raw `const ElfBinaryInspector* m_elfInspector` that becomes dangling when `MainWindow` replaces or destroys the inspector on target reload.
-  - **Fix:** Clear `m_elfInspector` before destroying/replacing the inspector in `MainWindowCohesion.cpp`, or hold a `std::shared_ptr<const ElfBinaryInspector>` / `QPointer` wrapper.
-- **`MpiQueueAnalyzer` borrowed SHM unlink on destruction** (`src/core/hpc/analysis/MpiQueueAnalyzer.cpp:139`, `D-021`):
-  - **Root Cause:** `~MpiQueueAnalyzer()` unconditionally calls `cleanupSharedMemorySession(m_shmPrefix)` even when `m_shmPrefix` was observed from `GdbRankCoordinator` rather than owned by the analyzer.
-  - **Fix:** Track `m_ownsShmSession` explicitly and only unlink shared memory segments owned by `MpiQueueAnalyzer`.
-- **`GdbRankInspection` `QHash` reference invalidated across `writeCmd()`** (`src/core/hpc/gdb/GdbRankInspection.cpp:448`, `D-007`):
-  - **Root Cause:** `auto& q = m_varChildQueries[qId];` holds a reference into `QHash` across `writeCmd()` / synchronous callbacks that can mutate or rehash `m_varChildQueries`.
-  - **Fix:** Re-lookup `m_varChildQueries.find(qId)` after any call that can re-enter or mutate the map, or copy/update by value.
-- **`VariableTreeModel` dangling `m_nodeIndex` entries on `children.clear()`** (`src/core/models/VariableTreeModel.cpp:277`, `D-008`):
-  - **Root Cause:** `applyVisualizerToNode()` calls `node->children.clear()` without recursively unregistering descendant `VariableNode*` pointers from internal lookup caches/indexes.
-  - **Fix:** Recursively unregister all descendants before `node->children.clear()` (and in `~VariableNode` / `clear()`).
-- **`GdbRankCoordinator` synchronous deletion of active `QProcess`/`QSocketNotifier` senders** (`src/core/hpc/gdb/GdbRankCoordinator.cpp:409`, `D-016`):
-  - **Root Cause:** Teardown/cleanup deletes `QProcess` / `QSocketNotifier` directly while inside a signal emitted by that sender.
-  - **Fix:** Disconnect signals and use `deleteLater()` when tearing down active `QProcess` / `QSocketNotifier` objects.
-- **`LocalSlurmBackend` signal disconnect on teardown** (`src/core/hpc/system/LocalSlurmBackend.cpp:47`, `D-017`):
-  - **Root Cause:** Pending `QProcess` / watcher signals can fire into a partially destroyed `LocalSlurmBackend`.
-  - **Fix:** Disconnect all managed process/watcher signals and cancel/wait cleanly in `~LocalSlurmBackend()`.
-- **Raw analyzer pointers in `MainWindow` / coordinators** (`D-020`):
-  - **Root Cause:** `MpiCollectiveAnalyzer*` and `DeadlockAnalyzer*` are stored as raw pointers without lifetime guards.
-  - **Fix:** Wrap `MpiCollectiveAnalyzer*` and `DeadlockAnalyzer*` references in `QPointer<>`.
-- **Verification:** Run `stress_soak` and `test_mi_parser` / `test_ui_debugger` under ASan/UBSan with repeated target reload, visualizer refresh, and Slurm teardown.
+- **[Fixed in `v0.15.0-stability-run`]** **`MpiQueueAnalyzer` raw `m_elfInspector` dangling pointer** (`src/ui/mainwindow/MainWindowCohesion.cpp`, `MainWindowBuild.cpp`, `MainWindowLifecycle.cpp`, `MainWindowLaunch.cpp`, `MainWindowExecution.cpp`, `D-006`):
+  - **Root Cause:** `MpiQueueAnalyzer` cached a raw `const ElfBinaryInspector* m_elfInspector` that became dangling when `MainWindow` replaced or destroyed the inspector on target reload/reset.
+  - **Resolution:** Routed all `m_elfInspector` replacements and resets through `MainWindow::setElfInspector()`, which clears `m_queueAnalyzer->setElfInspector(nullptr)` before destroying the previous inspector and updates it afterward (plus `teardownMpiQueueRoutes()` / `setElfInspector(nullptr)` in `~MainWindow()`).
+- **[Fixed in `v0.15.0-stability-run`]** **`MpiQueueAnalyzer` borrowed SHM unlink on destruction** (`src/core/hpc/analysis/MpiQueueAnalyzer.hpp`, `MpiQueueAnalyzer.cpp`, `D-021`):
+  - **Root Cause:** `clear()` and `~MpiQueueAnalyzer()` unconditionally called `cleanupSharedMemorySession(m_shmPrefix)` even when `m_shmPrefix` was borrowed from `GdbRankCoordinator` via `setSharedMemoryPrefix()`.
+  - **Resolution:** Tracked `m_ownsShmPrefix` so `/dev/shm` segments are unlinked only when owned by `beginSharedMemorySession()`.
+- **[Fixed in `v0.15.0-stability-run`]** **`GdbRankInspection` `QHash` reference invalidated across `writeCmd()`** (`src/core/hpc/gdb/GdbRankInspection.cpp`, `D-007`):
+  - **Root Cause:** `auto& q = m_varChildQueries[qId];` held a reference into `QHash` across `writeCmd()`, which can synchronously trigger `onRankProcessCrashed()` → `cancelInFlightVarChildQueries()`.
+  - **Resolution:** Buffered parsed child entries and sub-object list requests locally before mutating `m_varChildQueries` and re-looked up `m_varChildQueries.find(qId)` around every `writeCmd()`.
+- **[Fixed in `v0.15.0-stability-run`]** **`VariableTreeModel` dangling descendant entries on `children.clear()`** (`src/core/models/VariableTreeModel.hpp`, `VariableTreeModel.cpp`, `D-008`):
+  - **Root Cause:** `applyVisualizerToNode()` called `node->children.clear()` without recursively unregistering descendant `VariableNode*` pointers from `m_varobjToNode`, `m_pendingChildFetches`, and `m_evalTokenToVarobj`.
+  - **Resolution:** Added `VariableTreeModel::unregisterSubtreeDescendants(VariableNode*)` invoked before `node->children.clear()` in both override and revert paths.
+- **[Fixed in `v0.15.0-stability-run`]** **`DebuggerExtensionRegistry` leaked plugin-owned breakpoints on unload** (`src/core/plugins/debugger/DebuggerExtensionRegistry.hpp`, `DebuggerExtensionRegistry.cpp`, `D-011`):
+  - **Root Cause:** `onPluginUnloading()` and `clearAll()` cleared `m_rankBadges` and `m_pendingMi` but left `m_pluginBreakpoints` registered in `EventPointRegistry`, `BreakpointManager`, and the active coordinator.
+  - **Resolution:** Extracted matching `m_pluginBreakpoints` entries in `onPluginUnloading()` and `clearAll()` and shared a GUI-thread `removeBreakpointRecords()` teardown helper with `cbRemoveBreakpoint()`.
+- **[Fixed in `v0.15.0-stability-run`]** **`GdbRankCoordinator` synchronous deletion of active `QProcess`/`QSocketNotifier` senders** (`src/core/hpc/gdb/GdbRankCoordinator.hpp`, `GdbRankCoordinator.cpp`, `D-016`):
+  - **Root Cause:** `stopAll()` synchronously deleted `fifoNotifier`, `rp->process`, and `m_mpirunProcess` while inside `readyReadStandardOutput` / `QSocketNotifier::activated` handlers.
+  - **Resolution:** Disconnected and retired active `QProcess` and `QSocketNotifier` senders via `deleteLater()` (reparented to `this` for zero-leak fallback) whenever `stopAll()` runs outside `~GdbRankCoordinator()`.
+- **[Fixed in `v0.15.0-stability-run`]** **`LocalSlurmBackend` signal disconnect on teardown** (`src/core/hpc/system/LocalSlurmBackend.hpp`, `LocalSlurmBackend.cpp`, `D-017`):
+  - **Root Cause:** Pending child `QProcess` and SSH tunnel signals could fire into a partially destroyed `LocalSlurmBackend`.
+  - **Resolution:** Added `m_shuttingDown` + `QSignalBlocker` on `this` in `~LocalSlurmBackend()` and disconnected child `QProcess` and `m_sshTunnelProcess` signals before calling `terminate()` / `kill()` / `waitForFinished()`.
+- **[Fixed in `v0.15.0-stability-run`]** **Raw non-owning coordinator pointers in `MpiCollectiveAnalyzer` and `DeadlockAnalyzer`** (`src/core/hpc/analysis/MpiCollectiveAnalyzer.hpp`, `DeadlockAnalyzer.hpp`, `D-020`):
+  - **Root Cause:** `MpiCollectiveAnalyzer` and `DeadlockAnalyzer` stored raw `::IBackendCoordinator*` / `GdbRankCoordinator*` pointers without destruction guards.
+  - **Resolution:** Replaced raw coordinator pointers with `QPointer<::IBackendCoordinator>` and guarded all call sites against destroyed coordinators.
+- **Verification:** Added headless regression suite `tests/core/test_debugger_lifetimes.cpp` (`debugger_lifetimes_tests`) covering borrowed vs. owned SHM cleanup, `setElfInspector(nullptr)`, `VariableTreeModel` descendant unregistration, plugin unload breakpoint teardown, analyzer `QPointer` coordinator survival, and `LocalSlurmBackend` teardown signal suppression.
 
 ### 3.3 Qt Model & Modal Menu Lifetimes
 - **`VariableTreeModel` `parent.column() > 0` invariant & row-wide `dataChanged`** (`src/core/models/VariableTreeModel.cpp:94`, `D-001`, `D-003`):

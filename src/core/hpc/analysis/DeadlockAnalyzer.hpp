@@ -14,6 +14,7 @@
 #include <QHash>
 #include <QMap>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QVector>
@@ -134,8 +135,7 @@ class DeadlockAnalyzer : public QObject {
   void evaluateClusterStalls(int updatedRankId);
   void setLastDiagnosticAlert(const QString& alert);
 
-  ::IBackendCoordinator* m_backend = nullptr;            ///< Non-owning pointer to polymorphic backend coordinator.
-  gridlock::GdbRankCoordinator* m_coordinator = nullptr; ///< Non-owning pointer when backed by `GdbRankCoordinator`.
+  QPointer<::IBackendCoordinator> m_backend;             ///< Guarded non-owning pointer to polymorphic backend coordinator.
   QMap<int, DeadlockInfo> m_activeBlockedRanks;          ///< Currently paused ranks stalled inside blocking MPI calls.
   QMap<int, DeadlockInfo> m_finalizingRanks;             ///< Currently paused/waiting ranks parked inside MPI_Finalize.
   QHash<int, StackFrameEntry> m_finalizingAnchorFrames;  ///< Outermost user-space caller frame for finalizing ranks.

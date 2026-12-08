@@ -387,6 +387,7 @@ void MainWindow::teardownMpiQueueRoutes() {
 }
 
 void MainWindow::bindMpiQueueRoutes() {
+    teardownMpiQueueRoutes();
     if (!m_coordinator) return;
     m_queueAnalyzer = new gridlock::core::MpiQueueAnalyzer(m_coordinator, this);
     m_queueAnalyzer->setElfInspector(m_elfInspector.get());

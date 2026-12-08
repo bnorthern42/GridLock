@@ -14,8 +14,10 @@
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 namespace gridlock::core::plugins {
@@ -58,6 +60,8 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
  private:
   struct PluginBreakpointRecord {
     uint32_t ownerPluginId = 0u;
+    QString pluginIdStr;
+    QPointer<QObject> bridge;
     QString file;
     int32_t line = 0;
     QString symbol;
@@ -70,6 +74,7 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
     void* userData = nullptr;
   };
 
+  void removeBreakpointRecords(std::vector<PluginBreakpointRecord> records);
   void completePendingMiRequest(uint64_t reqId, int32_t rank, GridLockStatus status, const QString& payload);
 
   static GridLockStatus GRIDLOCK_CALL cbActiveRank(void* hostCtx, int32_t* outRank) noexcept;

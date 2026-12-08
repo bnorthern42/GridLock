@@ -262,6 +262,40 @@ void VariableTreeModel::setTypeVisualizerResolver(TypeVisualizerResolver resolve
     refreshCustomVisualizers();
 }
 
+void VariableTreeModel::unregisterSubtreeDescendants(VariableNode* node) {
+    if (!node || node->children.empty()) return;
+    QSet<VariableNode*> removedNodes;
+    QSet<QString> removedVarobjs;
+    std::function<void(VariableNode*)> collect = [&](VariableNode* parent) {
+        for (const auto& child : parent->children) {
+            if (!child) continue;
+            VariableNode* raw = child.get();
+            removedNodes.insert(raw);
+            if (!raw->varobjName.isEmpty()) removedVarobjs.insert(raw->varobjName);
+            m_pendingChildFetches.remove(raw);
+            collect(raw);
+        }
+    };
+    collect(node);
+    if (removedNodes.isEmpty() && removedVarobjs.isEmpty()) return;
+
+    for (auto it = m_varobjToNode.begin(); it != m_varobjToNode.end();) {
+        if (removedNodes.contains(it.value()) || removedVarobjs.contains(it.key())) {
+            removedVarobjs.insert(it.key());
+            it = m_varobjToNode.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_evalTokenToVarobj.begin(); it != m_evalTokenToVarobj.end();) {
+        if (removedVarobjs.contains(it.value())) {
+            it = m_evalTokenToVarobj.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void VariableTreeModel::applyVisualizerToNode(VariableNode* node) {
     if (!node || node == m_rootNode.get() || node->type == QLatin1String("status")) return;
     if (!node->hasVisualizerOverride) {
@@ -274,6 +308,7 @@ void VariableTreeModel::applyVisualizerToNode(VariableNode* node) {
             node->type, node->rawValue, static_cast<uint64_t>(node->memoryBaseAddress));
         if (vis.matched) {
             node->value = vis.summary;
+            unregisterSubtreeDescendants(node);
             node->children.clear();
             node->children.reserve(static_cast<size_t>(vis.children.size()));
             for (const auto& ch : vis.children) {
@@ -291,6 +326,7 @@ void VariableTreeModel::applyVisualizerToNode(VariableNode* node) {
     if (node->hasVisualizerOverride) {
         node->value = node->rawValue;
         node->numChildren = node->rawNumChildren;
+        unregisterSubtreeDescendants(node);
         node->children.clear();
         node->childrenLoaded = false;
         node->hasVisualizerOverride = false;

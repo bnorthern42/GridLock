@@ -783,7 +783,7 @@ MainWindow::~MainWindow() {
     m_isClosing = true;
     if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->cancelBuild();
     if (qApp) qApp->removeEventFilter(this);
-    delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr;
+    teardownMpiQueueRoutes(); setElfInspector(nullptr); delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr;
     if (m_coordinator) QObject::disconnect(m_coordinator, nullptr, this, nullptr);
     if (m_ownedCoordinator) {
         m_ownedCoordinator->blockSignals(true); m_ownedCoordinator->terminateSession();

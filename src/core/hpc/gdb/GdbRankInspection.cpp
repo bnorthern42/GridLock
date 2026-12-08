@@ -445,8 +445,13 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
         emit variableChildrenUpdated(rankId, doneQ.parentExpression, {});
         return true;
       }
-      auto& q = m_varChildQueries[qId];
-      q.inFlightLists = std::max(0, q.inFlightLists - 1);
+      if (auto qIt = m_varChildQueries.find(qId); qIt != m_varChildQueries.end()) {
+        qIt->inFlightLists = std::max(0, qIt->inFlightLists - 1);
+      } else {
+        return true;
+      }
+      QStringList subObjsToList;
+      QVariantList newlyResolved;
       if (!isErr && line.contains(QLatin1String("children=["))) {
         const QVector<QString> tuples = mi::extractTopLevelMiTuples(mi::extractMiListBody(line, QStringLiteral("children=[")));
         static const QRegularExpression nameRe(QStringLiteral("\\bname=\"((?:\\\\.|[^\"])*)\"")), expRe(QStringLiteral("\\bexp=\"((?:\\\\.|[^\"])*)\"")),
@@ -461,24 +466,36 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
           const bool isAccess = (exp == QLatin1String("public") || exp == QLatin1String("private") || exp == QLatin1String("protected"));
           const bool isBase = (!typeStr.isEmpty() && exp == typeStr && numCh > 0);
           if (isAccess || isBase) {
-            if (!childObj.isEmpty() && numCh > 0 && isRankStopped()) {
-              const int subTok = m_nextVarQueryToken++;
-              m_tokenToVarListQuery[subTok] = qId;
-              q.inFlightLists++;
-              writeCmd(rankId, QStringLiteral("%1-var-list-children --all-values \"%2\"\n").arg(subTok).arg(childObj));
-              if (!isRankValidForGen(rankId, sessionGen)) return true;
-            }
+            if (!childObj.isEmpty() && numCh > 0) subObjsToList.append(childObj);
           } else if (!exp.isEmpty()) {
             if (val.isEmpty() && numCh > 0) val = QStringLiteral("{...}");
             const bool hasCh = (numCh > 0) || val.trimmed() == QLatin1String("{...}") || val.trimmed().startsWith(QLatin1Char('{'));
-            q.resolved.append(QVariantMap{{QStringLiteral("name"), exp}, {QStringLiteral("value"), val},
-                                          {QStringLiteral("type"), typeStr}, {QStringLiteral("hasChildren"), hasCh},
-                                          {QStringLiteral("variablesReference"), 0}});
+            newlyResolved.append(QVariantMap{{QStringLiteral("name"), exp}, {QStringLiteral("value"), val},
+                                             {QStringLiteral("type"), typeStr}, {QStringLiteral("hasChildren"), hasCh},
+                                             {QStringLiteral("variablesReference"), 0}});
           }
         }
       }
-      if (!m_varChildQueries.contains(qId)) return true;
-      if (m_varChildQueries[qId].inFlightLists <= 0) {
+      if (!newlyResolved.isEmpty()) {
+        if (auto qIt = m_varChildQueries.find(qId); qIt != m_varChildQueries.end()) {
+          qIt->resolved.append(newlyResolved);
+        } else {
+          return true;
+        }
+      }
+      for (const QString& childObj : subObjsToList) {
+        if (!isRankStopped()) break;
+        auto qIt = m_varChildQueries.find(qId);
+        if (qIt == m_varChildQueries.end()) return true;
+        const int subTok = m_nextVarQueryToken++;
+        m_tokenToVarListQuery[subTok] = qId;
+        qIt->inFlightLists++;
+        writeCmd(rankId, QStringLiteral("%1-var-list-children --all-values \"%2\"\n").arg(subTok).arg(childObj));
+        if (!isRankValidForGen(rankId, sessionGen) || !m_varChildQueries.contains(qId)) return true;
+      }
+      const auto doneIt = m_varChildQueries.find(qId);
+      if (doneIt == m_varChildQueries.end()) return true;
+      if (doneIt->inFlightLists <= 0) {
         auto doneQ = m_varChildQueries.take(qId);
         if (!doneQ.rootVarObj.isEmpty()) {
           if (isRankStopped()) {

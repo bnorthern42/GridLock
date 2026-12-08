@@ -16,6 +16,7 @@
 #include <QHostAddress>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QVector>
@@ -29,7 +30,12 @@ LocalSlurmBackend::LocalSlurmBackend(QObject* parent)
 }
 
 LocalSlurmBackend::~LocalSlurmBackend() {
-  if (m_pollTimer) m_pollTimer->stop();
+  m_shuttingDown = true;
+  const QSignalBlocker selfBlocker(this);
+  if (m_pollTimer) {
+    m_pollTimer->stop();
+    m_pollTimer->disconnect(this);
+  }
   stopSshTunnel();
   if (m_activeJobId > 0) {
     const int activeId = m_activeJobId;
@@ -45,7 +51,11 @@ LocalSlurmBackend::~LocalSlurmBackend() {
     }
   }
   for (QProcess* childProc : findChildren<QProcess*>()) {
-    if (childProc && childProc->state() != QProcess::NotRunning) {
+    if (!childProc) continue;
+    childProc->disconnect(this);
+    childProc->disconnect();
+    if (childProc->state() != QProcess::NotRunning) {
+      childProc->terminate();
       if (!childProc->waitForFinished(250)) {
         childProc->kill();
         childProc->waitForFinished(100);
@@ -626,7 +636,7 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
 
     m_sshTunnelProcess = std::make_unique<QProcess>();
     connect(m_sshTunnelProcess.get(), &QProcess::errorOccurred, this, [this, targetLogin](QProcess::ProcessError) {
-      if (m_sshTunnelProcess) {
+      if (!m_shuttingDown && m_sshTunnelProcess) {
         emit statusMessage(QStringLiteral("SSH tunnel error (%1): %2").arg(targetLogin, m_sshTunnelProcess->errorString()), true);
       }
     });
@@ -666,6 +676,8 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
 
 void LocalSlurmBackend::stopSshTunnel() {
   if (!m_sshTunnelProcess) return;
+  m_sshTunnelProcess->disconnect(this);
+  m_sshTunnelProcess->disconnect();
   if (m_sshTunnelProcess->state() != QProcess::NotRunning) {
     m_sshTunnelProcess->terminate();
     if (!m_sshTunnelProcess->waitForFinished(300)) {

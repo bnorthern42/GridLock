@@ -106,19 +106,18 @@ DeadlockAnalyzer::DeadlockAnalyzer(gridlock::GdbRankCoordinator* coordinator,
 DeadlockAnalyzer::DeadlockAnalyzer(::IBackendCoordinator* coordinator,
                                    QObject* parent)
     : QObject(parent),
-      m_backend(coordinator),
-      m_coordinator(dynamic_cast<gridlock::GdbRankCoordinator*>(coordinator)) {
+      m_backend(coordinator) {
   if (!m_backend) return;
 
   // Ingest live 64-frame backtraces emitted whenever any GDB or LLDB-DAP rank stops.
-  connect(m_backend, &::IBackendCoordinator::stackTraceUpdated, this,
+  connect(m_backend.data(), &::IBackendCoordinator::stackTraceUpdated, this,
           &DeadlockAnalyzer::updateRankBacktrace);
 
   // Subscribe to GDB per-rank state changes or DAP session state transitions.
-  if (m_coordinator) {
-    connect(m_coordinator, &gridlock::GdbRankCoordinator::rankStateChanged,
+  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_backend.data())) {
+    connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged,
             this, &DeadlockAnalyzer::onRankStateChanged);
-  } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_backend)) {
+  } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_backend.data())) {
     // Clear cached rank stalls when a DAP session resumes execution or disconnects.
     connect(dap, &DapCoordinator::stateChanged, this, [this](SessionState st) {
       if (st == SessionState::Running || st == SessionState::Disconnected) reset();
@@ -299,7 +298,9 @@ void DeadlockAnalyzer::onRankStateChanged(int rankId,
                                           const gridlock::RankState& state) {
   switch (state.executionState()) {
     case gridlock::RankExecutionState::Stopped:
-      if (m_coordinator) m_coordinator->requestStackAndThreads(rankId);
+      if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_backend.data())) {
+        gdb->requestStackAndThreads(rankId);
+      }
       break;
     case gridlock::RankExecutionState::Running:
     case gridlock::RankExecutionState::Exited:

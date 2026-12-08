@@ -531,7 +531,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   int m_nextVarQueryId = 1, m_nextVarQueryToken = 4000, m_nextPluginMiToken = 500000;
   int m_nextCatchpointHandleId = 1, m_nextCatchpointMiToken = 600000;
   std::vector<QString> m_watchVariables;
-  bool m_breakpointsCleared = false, m_shuttingDown = false;
+  bool m_breakpointsCleared = false, m_shuttingDown = false, m_inDestructor = false;
   QMap<QString, SignalDisposition> m_signalDispositions;
   QVector<TrackedCatchpoint> m_trackedCatchpoints;
   QHash<int, QList<PendingCatchpointInstall>> m_pendingCatchpointInstalls;

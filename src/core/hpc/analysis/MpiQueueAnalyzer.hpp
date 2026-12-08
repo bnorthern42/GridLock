@@ -137,6 +137,7 @@ class MpiQueueAnalyzer : public QObject {
 
   void setCoordinator(::IBackendCoordinator* coordinator);
   void setElfInspector(const ElfBinaryInspector* inspector);
+  const ElfBinaryInspector* elfInspector() const noexcept { return m_elfInspector; }
 
   /** @brief Resolves the compiled `libgridlock_pmpi.so` path if available on disk. */
   static QString resolvePmpiLibraryPath();
@@ -144,6 +145,7 @@ class MpiQueueAnalyzer : public QObject {
   /** @brief Generates a fresh POSIX SHM session prefix (`/gridlock_pmpi_<uid>_<pid>_<seq>`) and sweeps stale segments. */
   QString beginSharedMemorySession();
   QString activeSharedMemoryPrefix() const { return m_shmPrefix; }
+  bool ownsSharedMemoryPrefix() const noexcept { return m_ownsShmPrefix; }
   void setSharedMemoryPrefix(const QString& shmPrefix);
 
   /** @brief Reads all `/dev/shm/<prefix>_r<rank>` segments for @p maxRanks and updates analyzer state. */
@@ -216,6 +218,7 @@ class MpiQueueAnalyzer : public QObject {
   QPointer<::IBackendCoordinator> m_coordinator;
   const ElfBinaryInspector* m_elfInspector = nullptr;
   QString m_shmPrefix;
+  bool m_ownsShmPrefix = false;
   QMap<int, PerRankQueueState> m_rankStates;
   QMap<int, QPair<int, bool>> m_pendingMpirEvalTokens;  ///< token -> (rank, isUnexpected)
   MpiQueueSnapshot m_cachedSnapshot;

@@ -598,6 +598,7 @@ private:
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
     void bindMpiQueueRoutes();
     void teardownMpiQueueRoutes();
+    void setElfInspector(std::unique_ptr<gridlock::core::ElfBinaryInspector> inspector);
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();
     static QString resolveWorkspacePath(const QString& rawPath);

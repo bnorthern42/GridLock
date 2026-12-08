@@ -131,18 +131,18 @@ MpiCollectiveAnalyzer::MpiCollectiveAnalyzer(::IBackendCoordinator* coordinator,
 void MpiCollectiveAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
   if (m_coordinator == coordinator) return;
   if (m_coordinator) {
-    QObject::disconnect(m_coordinator, nullptr, this, nullptr);
+    QObject::disconnect(m_coordinator.data(), nullptr, this, nullptr);
   }
   m_coordinator = coordinator;
   reset();
   if (!m_coordinator) return;
 
-  connect(m_coordinator, &::IBackendCoordinator::stackTraceUpdated,
+  connect(m_coordinator.data(), &::IBackendCoordinator::stackTraceUpdated,
           this, &MpiCollectiveAnalyzer::updateRankBacktrace);
-  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
     connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged,
             this, &MpiCollectiveAnalyzer::updateRankExecutionState);
-  } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
+  } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
     connect(dap, &DapCoordinator::stateChanged, this, [this](SessionState st) {
       if (st == SessionState::Running || st == SessionState::Disconnected) reset();
     });
