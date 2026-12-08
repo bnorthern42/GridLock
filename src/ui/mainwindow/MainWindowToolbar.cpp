@@ -251,7 +251,7 @@ void MainWindow::setupToolbar() {
   m_launchOptionsWorkDirEdit->setPlaceholderText(tr("Workspace root (default)"));
   auto* wdBrowseBtn = new QPushButton(tr("..."), wdRow);
   wdBrowseBtn->setObjectName(QStringLiteral("launchOptionsWorkDirBrowseBtn"));
-  wdBrowseBtn->setMinimumWidth(std::max(28, wdBrowseBtn->sizeHint().width() + 8));
+  wdBrowseBtn->setMinimumWidth((std::max)(28, wdBrowseBtn->sizeHint().width() + 8));
   wdHb->addWidget(m_launchOptionsWorkDirEdit, 1); wdHb->addWidget(wdBrowseBtn);
   lpForm->addRow(tr("Working Directory:"), wdRow);
   m_launchOptionsStopAtMainCheck = new QCheckBox(tr("Stop at main()"), launchPanel);

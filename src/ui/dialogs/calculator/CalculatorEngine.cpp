@@ -314,7 +314,7 @@ uint64_t byteSwap(uint64_t val, int widthBits) {
 
 uint64_t rotateLeft(uint64_t val, int widthBits, int count) {
     if (widthBits <= 0) return 0ULL;
-    const int w = std::min(widthBits, 64);
+    const int w = (std::min)(widthBits, 64);
     const int sh = ((count % w) + w) % w;
     const uint64_t masked = val & widthMask(w);
     if (sh == 0) return masked;
@@ -323,7 +323,7 @@ uint64_t rotateLeft(uint64_t val, int widthBits, int count) {
 
 uint64_t rotateRight(uint64_t val, int widthBits, int count) {
     if (widthBits <= 0) return 0ULL;
-    const int w = std::min(widthBits, 64);
+    const int w = (std::min)(widthBits, 64);
     const int sh = ((count % w) + w) % w;
     const uint64_t masked = val & widthMask(w);
     if (sh == 0) return masked;

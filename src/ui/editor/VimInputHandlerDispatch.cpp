@@ -72,7 +72,7 @@ using core::editor::VimTextObjectResolver;
                                                      bool is_change) {
   if (pt.empty()) return {0, 0, false, true};
   const size_t total = pt.byte_length();
-  size_t pos = std::min(start_byte, total);
+  size_t pos = (std::min)(start_byte, total);
   const size_t n = std::max<size_t>(1, count);
 
   for (size_t step = 0; step < n && pos < total; ++step) {
@@ -331,7 +331,7 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
       } else if (!read_only && m_mode == VimMode::Normal) {
         const LineRange lr = pt.line_range(pt.offset_to_point(cur_byte).line);
         const size_t dst = (cur_byte < lr.content_end_byte)
-                               ? std::min(lr.content_end_byte, pt.next_codepoint_offset(cur_byte))
+                               ? (std::min)(lr.content_end_byte, pt.next_codepoint_offset(cur_byte))
                                : lr.content_end_byte;
         engine->begin_undo_group();
         engine->set_cursor(dst);
@@ -345,7 +345,7 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
     case 'I':
       if (!read_only && m_mode == VimMode::VisualBlock) {
         const auto [cur_ln, cur_col] = byte_to_line_cp_col_disp(*engine, m_visualActiveByte);
-        const size_t lo_col = std::min(m_visualBlockAnchorCol, cur_col);
+        const size_t lo_col = (std::min)(m_visualBlockAnchorCol, cur_col);
         engine->set_box_selection(m_visualBlockAnchorLine, lo_col, cur_ln, lo_col);
         engine->begin_undo_group();
         begin_change_insert_mode(engine, viewport);
@@ -362,7 +362,7 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
     case 'A':
       if (!read_only && m_mode == VimMode::VisualBlock) {
         const auto [cur_ln, cur_col] = byte_to_line_cp_col_disp(*engine, m_visualActiveByte);
-        const size_t hi_col = std::max(m_visualBlockAnchorCol, cur_col) + 1;
+        const size_t hi_col = (std::max)(m_visualBlockAnchorCol, cur_col) + 1;
         engine->set_box_selection(m_visualBlockAnchorLine, hi_col, cur_ln, hi_col);
         engine->begin_undo_group();
         begin_change_insert_mode(engine, viewport);
@@ -432,7 +432,7 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
         const LineRange lr = pt.line_range(pt.offset_to_point(cur_byte).line);
         size_t end_b = cur_byte;
         for (size_t i = 0, n = effective_count(); i < n && end_b < lr.content_end_byte; ++i) {
-          end_b = std::min(lr.content_end_byte, pt.next_codepoint_offset(end_b));
+          end_b = (std::min)(lr.content_end_byte, pt.next_codepoint_offset(end_b));
         }
         m_pendingOp = VimOperatorKind::Delete;
         (void)apply_span_to_pending_or_visual({cur_byte, end_b, false, true}, engine, viewport, read_only);
@@ -444,7 +444,7 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
         const LineRange lr = pt.line_range(pt.offset_to_point(cur_byte).line);
         size_t start_b = cur_byte;
         for (size_t i = 0, n = effective_count(); i < n && start_b > lr.start_byte; ++i) {
-          start_b = std::max(lr.start_byte, pt.prev_codepoint_offset(start_b));
+          start_b = (std::max)(lr.start_byte, pt.prev_codepoint_offset(start_b));
         }
         m_pendingOp = VimOperatorKind::Delete;
         (void)apply_span_to_pending_or_visual({start_b, cur_byte, false, true}, engine, viewport, read_only);
@@ -461,7 +461,7 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
         const LineRange lr = pt.line_range(pt.offset_to_point(cur_byte).line);
         size_t end_b = cur_byte;
         for (size_t i = 0, n = effective_count(); i < n && end_b < lr.content_end_byte; ++i) {
-          end_b = std::min(lr.content_end_byte, pt.next_codepoint_offset(end_b));
+          end_b = (std::min)(lr.content_end_byte, pt.next_codepoint_offset(end_b));
         }
         m_pendingOp = VimOperatorKind::Change;
         (void)apply_span_to_pending_or_visual({cur_byte, end_b, false, true}, engine, viewport, read_only);

@@ -132,7 +132,7 @@ using NodePtr = std::shared_ptr<const PieceTable::Node>;
   n->subtree_bytes = node_bytes(left) + p.length + node_bytes(right);
   n->subtree_newlines = node_newlines(left) + p.newlines + node_newlines(right);
   n->subtree_pieces = node_pieces(left) + 1 + node_pieces(right);
-  n->height = 1 + std::max(node_height(left), node_height(right));
+  n->height = 1 + (std::max)(node_height(left), node_height(right));
   n->piece = std::move(p);
   n->left = std::move(left);
   n->right = std::move(right);
@@ -213,7 +213,7 @@ using NodePtr = std::shared_ptr<const PieceTable::Node>;
   auto [left_init, last_p] = pop_max_piece(left);
   if (last_p.chunk.get() == next_piece.chunk.get() &&
       last_p.start + last_p.length == next_piece.start) {
-    Piece merged{last_p.chunk, last_p.start, last_p.length + next_piece.length,
+    Piece merged = {last_p.chunk, last_p.start, last_p.length + next_piece.length,
                  last_p.newlines + next_piece.newlines};
     return join_trees(left_init, std::move(merged), nullptr);
   }
@@ -240,8 +240,8 @@ using NodePtr = std::shared_ptr<const PieceTable::Node>;
   const size_t prefix_len = offset - left_bytes;
   const size_t suffix_len = n->piece.length - prefix_len;
   const size_t prefix_nl = n->piece.chunk->count_newlines(n->piece.start, prefix_len);
-  Piece left_p{n->piece.chunk, n->piece.start, prefix_len, prefix_nl};
-  Piece right_p{n->piece.chunk, n->piece.start + prefix_len, suffix_len,
+  Piece left_p = {n->piece.chunk, n->piece.start, prefix_len, prefix_nl};
+  Piece right_p = {n->piece.chunk, n->piece.start + prefix_len, suffix_len,
                 n->piece.newlines - prefix_nl};
   return {join_trees(n->left, std::move(left_p), nullptr),
           join_trees(nullptr, std::move(right_p), n->right)};
@@ -268,12 +268,12 @@ void collect_slice(const NodePtr& n, size_t start, size_t end, std::string& out)
   if (!n || start >= end) return;
   const size_t left_bytes = node_bytes(n->left);
   if (start < left_bytes) {
-    collect_slice(n->left, start, std::min(end, left_bytes), out);
+    collect_slice(n->left, start, (std::min)(end, left_bytes), out);
   }
   const size_t piece_start = left_bytes;
   const size_t piece_end = left_bytes + n->piece.length;
-  const size_t ov_start = std::max(start, piece_start);
-  const size_t ov_end = std::min(end, piece_end);
+  const size_t ov_start = (std::max)(start, piece_start);
+  const size_t ov_end = (std::min)(end, piece_end);
   if (ov_start < ov_end) {
     out.append(n->piece.chunk->bytes() + n->piece.start + (ov_start - piece_start), ov_end - ov_start);
   }
@@ -287,7 +287,7 @@ void collect_slice(const NodePtr& n, size_t start, size_t end, std::string& out)
                                      size_t byte_offset,
                                      size_t byte_len) {
   if (byte_offset >= total_bytes || byte_len == 0) return {};
-  const size_t clamped_len = std::min(byte_len, total_bytes - byte_offset);
+  const size_t clamped_len = (std::min)(byte_len, total_bytes - byte_offset);
   std::string out;
   out.reserve(clamped_len);
   collect_slice(root, byte_offset, byte_offset + clamped_len, out);
@@ -410,7 +410,7 @@ void collect_slice(const NodePtr& n, size_t start, size_t end, std::string& out)
 
 [[nodiscard]] size_t prev_cp_tree(const NodePtr& root, size_t total_bytes, size_t offset) noexcept {
   if (offset == 0 || total_bytes == 0) return 0;
-  offset = std::min(offset, total_bytes);
+  offset = (std::min)(offset, total_bytes);
   if (!is_char_boundary_tree(root, total_bytes, offset)) {
     return clamp_left_tree(root, total_bytes, offset);
   }
@@ -443,7 +443,7 @@ void collect_slice(const NodePtr& n, size_t start, size_t end, std::string& out)
                                              size_t total_bytes,
                                              size_t total_newlines,
                                              size_t byte_offset) noexcept {
-  const size_t clamped = std::min(byte_offset, total_bytes);
+  const size_t clamped = (std::min)(byte_offset, total_bytes);
   const size_t line = count_newlines_before(root, clamped);
   const size_t line_start =
       (line == 0 || total_newlines == 0) ? 0 : (nth_newline_byte_offset(root, line - 1) + 1);
@@ -454,9 +454,9 @@ void collect_slice(const NodePtr& n, size_t start, size_t end, std::string& out)
                                           size_t total_bytes,
                                           size_t total_newlines,
                                           TextPoint point) noexcept {
-  const size_t line = std::min(point.line, total_newlines);
+  const size_t line = (std::min)(point.line, total_newlines);
   const LineRange lr = line_range_tree(root, total_bytes, total_newlines, line);
-  const size_t col = std::min(point.column, lr.content_length());
+  const size_t col = (std::min)(point.column, lr.content_length());
   return clamp_left_tree(root, total_bytes, lr.start_byte + col);
 }
 
@@ -541,7 +541,7 @@ void PieceTable::reset(std::string_view initial_utf8) {
   auto orig = std::make_shared<BufferChunk>(initial_utf8);
   const size_t nl = orig->newline_offsets.size();
   m_original = orig;
-  Piece p{orig, 0, initial_utf8.size(), nl};
+  Piece p = {orig, 0, initial_utf8.size(), nl};
   m_root = make_node(std::move(p), nullptr, nullptr);
   m_totalBytes = m_root->subtree_bytes;
   m_totalNewlines = m_root->subtree_newlines;
@@ -562,7 +562,7 @@ void PieceTable::reset_mapped(MappedBuffer mapped) {
   auto orig = std::make_shared<BufferChunk>(std::move(mapped));
   const size_t nl = orig->newline_offsets.size();
   m_original = orig;
-  Piece p{orig, 0, total, nl};
+  Piece p = {orig, 0, total, nl};
   m_root = make_node(std::move(p), nullptr, nullptr);
   m_totalBytes = m_root->subtree_bytes;
   m_totalNewlines = m_root->subtree_newlines;
@@ -613,7 +613,7 @@ void PieceTable::apply_batch(const std::vector<BatchEdit>& sorted_asc_edits) {
       const Piece& cur = old_pieces[p_idx];
       const size_t pos = p_doc_start + p_consumed, end = p_doc_start + cur.length;
       if (pos >= target) break;
-      const size_t take = std::min(target - pos, end - pos);
+      const size_t take = (std::min)(target - pos, end - pos);
       if (emit && take > 0) {
         const size_t s = cur.start + p_consumed;
         const size_t nl = (p_consumed == 0 && take == cur.length)
@@ -645,7 +645,7 @@ void PieceTable::apply_batch(const std::vector<BatchEdit>& sorted_asc_edits) {
 
 void PieceTable::insert(size_t byte_offset, std::string_view utf8) {
   if (utf8.empty()) return;
-  const size_t target = clamp_to_char_boundary_left(std::min(byte_offset, m_totalBytes));
+  const size_t target = clamp_to_char_boundary_left((std::min)(byte_offset, m_totalBytes));
 
   if (!m_activeAddChunk) {
     m_activeAddChunk = std::make_shared<BufferChunk>();
@@ -658,7 +658,7 @@ void PieceTable::insert(size_t byte_offset, std::string_view utf8) {
 
   size_t added_nl = 0;
   const size_t start_in_add = m_activeAddChunk->append(utf8, &added_nl);
-  Piece new_piece{m_activeAddChunk, start_in_add, utf8.size(), added_nl};
+  Piece new_piece = {m_activeAddChunk, start_in_add, utf8.size(), added_nl};
 
   auto [left, right] = split_at_byte(m_root, target);
   NodePtr left_with_new = append_or_coalesce_rightmost(left, std::move(new_piece));
@@ -735,7 +735,7 @@ size_t PieceTable::next_codepoint_offset(size_t byte_offset) const {
 size_t PieceTable::visual_column(size_t line, size_t byte_col, size_t tab_width) const {
   const size_t tw = (tab_width == 0) ? 4 : tab_width;
   const std::string content = line_text(line);
-  const size_t limit = std::min(byte_col, content.size());
+  const size_t limit = (std::min)(byte_col, content.size());
   size_t pos = 0;
   size_t vis = 0;
   while (pos < limit) {

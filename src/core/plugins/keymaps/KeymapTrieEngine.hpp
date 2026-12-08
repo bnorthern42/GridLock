@@ -140,7 +140,7 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbGetVimMode(void* hostCtx, bool* outEnabled) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbSetVimMode(void* hostCtx, bool enabled) noexcept;
 
-  gridlock_keymap_api_t m_vtable{};
+  gridlock_keymap_api_t m_vtable = {};
   CommandRegistry* m_registry = nullptr;
   AutocmdDispatcher* m_autocmd = nullptr;
   mutable std::mutex m_mutex;

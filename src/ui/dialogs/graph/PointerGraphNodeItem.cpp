@@ -154,7 +154,7 @@ QString PointerGraphNodeItem::fieldRowText(int fieldIndex) const {
 QString PointerGraphNodeItem::tooltipForPosition(const QPointF& p) const {
   if (!boundingRect().contains(p)) return QString();
   if (p.y() >= 0.0 && p.y() < kHeaderHeight) {
-    QStringList lines{headerText()};
+    QStringList lines = {headerText()};
     for (auto it = m_mutatedTransitions.cbegin(); it != m_mutatedTransitions.cend(); ++it) {
       lines.append(QStringLiteral("%1.%2: %3").arg(m_expression, it.key(), it.value()));
     }
@@ -210,7 +210,7 @@ qreal PointerGraphNodeItem::computeEffectiveWidth() const {
       maxColW = std::max<qreal>(maxColW, rowFm.horizontalAdvance(f.name) + (expandable ? 48.0 : 18.0));
       maxColW = std::max<qreal>(maxColW, rowFm.horizontalAdvance(valTxt) + 18.0);
     }
-    neededW = std::max(neededW, cols * maxColW);
+    neededW = (std::max)(neededW, cols * maxColW);
     return std::clamp(std::ceil(neededW), std::max<qreal>(220.0, cols * kHorizColWidth), kMaxExpandedCardWidth);
   }
 

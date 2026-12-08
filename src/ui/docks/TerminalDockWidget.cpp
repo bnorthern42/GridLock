@@ -280,8 +280,8 @@ void TerminalDockWidget::pasteFromClipboard() {
 void TerminalDockWidget::selectAllText() {
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (!m_termWidget) return;
-    const int totalRows = std::max(0, m_termWidget->historyLinesCount() + m_termWidget->screenLinesCount() - 1);
-    const int cols = std::max(0, m_termWidget->screenColumnsCount());
+    const int totalRows = (std::max)(0, m_termWidget->historyLinesCount() + m_termWidget->screenLinesCount() - 1);
+    const int cols = (std::max)(0, m_termWidget->screenColumnsCount());
     m_termWidget->setSelectionStart(0, 0);
     m_termWidget->setSelectionEnd(totalRows, cols);
 #else

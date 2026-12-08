@@ -167,7 +167,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override {
         int totalWeight = 0;
         for (const auto& seg : m_segments) totalWeight += seg.weight;
-        const int w = std::max(1, width());
+        const int w = (std::max)(1, width());
         int x = 0;
         for (size_t i = 0; i < m_segments.size(); ++i) {
             const auto& seg = m_segments[i];
@@ -390,11 +390,11 @@ void MainWindow::syncDisassemblySplitLayout() {
         masterSplitter->setOrientation(ori);
         const QList<int> cur = masterSplitter->sizes();
         const int span = (ori == Qt::Horizontal)
-                             ? std::max(masterSplitter->width(), std::max(600, width() - 360))
-                             : std::max(masterSplitter->height(), std::max(440, height() - 320));
+                             ? (std::max)(masterSplitter->width(), (std::max)(600, width() - 360))
+                             : (std::max)(masterSplitter->height(), (std::max)(440, height() - 320));
         if (oriChanged || cur.size() < 2 || cur.value(0) < 120 || cur.value(1) < 120) {
-            const int firstSz = std::max(220, (span * 55) / 100);
-            const int secondSz = std::max(220, span - firstSz);
+            const int firstSz = (std::max)(220, (span * 55) / 100);
+            const int secondSz = (std::max)(220, span - firstSz);
             masterSplitter->setSizes({firstSz, secondSz});
         }
     }

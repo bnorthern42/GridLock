@@ -42,7 +42,7 @@ bool invokeOnDbgExecThread(DebuggerExtensionRegistry* self, Fn&& fn) {
 void copyUtf8Field(char* dst, size_t cap, const QString& s) {
   if (cap == 0u) return;
   const QByteArray b = s.toUtf8();
-  const size_t n = std::min(cap - 1u, static_cast<size_t>(b.size()));
+  const size_t n = (std::min)(cap - 1u, static_cast<size_t>(b.size()));
   if (n > 0u) std::memcpy(dst, b.constData(), n);
   dst[n] = '\0';
 }

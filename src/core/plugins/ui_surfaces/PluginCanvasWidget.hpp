@@ -73,7 +73,7 @@ class PluginCanvasWidget : public QWidget {
   QPointer<DeclarativeUiRegistry> m_registry;
   CanvasSurfaceSnapshot m_snapshot;
   double m_zoom = 1.0;
-  QPointF m_panPx{0.0, 0.0};
+  QPointF m_panPx = {0.0, 0.0};
   bool m_panning = false;
   QPoint m_lastPanPos;
   bool m_leftPressed = false;

@@ -250,7 +250,7 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
   m_pluginTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_pluginTable->setAlternatingRowColors(true); m_pluginTable->setWordWrap(false);
   m_pluginTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-  const QString tblPtStr = QString::number(std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5), 'g', 4);
+  const QString tblPtStr = QString::number((std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5), 'g', 4);
   m_pluginTable->setStyleSheet(QStringLiteral(
       "QTableWidget#pluginsTableWidget { font-size: %1pt; } "
       "QTableWidget#pluginsTableWidget::item { padding: 2px 5px; } "
@@ -477,7 +477,7 @@ void PluginSettingsPage::onInstallFinished(const PluginBuildResult& result) {
   if (result.success) {
     const bool builtAny = (result.installedCount > 0) || !result.installedPath.isEmpty();
     summary = builtAny ? tr("Installed %1 (%2 built, %3 warning(s), %4 error(s)).")
-                             .arg(result.installedPath).arg(std::max(1, result.installedCount)).arg(warnCount).arg(errCount)
+                             .arg(result.installedPath).arg((std::max)(1, result.installedCount)).arg(warnCount).arg(errCount)
                        : tr("All declared plugins in plugins.toml are up to date (0 built).");
     if (mgrShaChanged || result.anyBinaryChanged) {
       if (m_installRestartBtn) m_installRestartBtn->setVisible(true);

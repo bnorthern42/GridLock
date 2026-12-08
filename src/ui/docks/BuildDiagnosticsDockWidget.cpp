@@ -204,10 +204,10 @@ void BuildDiagnosticsDockWidget::setupUi() {
     }
     m_rawLogView->setVisible(true);
     if (m_userAdjustedSplitter && m_lastRightPaneWidth > 0) {
-      const int totalW = std::max(m_contentSplitter->width(), width() > 100 ? width() : 1000);
-      const int rightW = std::clamp(m_lastRightPaneWidth, 120, std::max(120, totalW - 120));
+      const int totalW = (std::max)(m_contentSplitter->width(), width() > 100 ? width() : 1000);
+      const int rightW = std::clamp(m_lastRightPaneWidth, 120, (std::max)(120, totalW - 120));
       m_applyingDynamicSplit = true;
-      m_contentSplitter->setSizes({std::max(0, totalW - rightW), rightW});
+      m_contentSplitter->setSizes({(std::max)(0, totalW - rightW), rightW});
       m_applyingDynamicSplit = false;
     } else {
       applyDynamicSplitterProportions(true);
@@ -224,10 +224,10 @@ void BuildDiagnosticsDockWidget::showEvent(QShowEvent* event) {
 void BuildDiagnosticsDockWidget::applyDynamicSplitterProportions(bool force) {
   if (!m_contentSplitter || (!force && m_userAdjustedSplitter)) return;
   if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) return;
-  const int totalW = std::max(m_contentSplitter->width(), width() > 100 ? width() : 1000);
+  const int totalW = (std::max)(m_contentSplitter->width(), width() > 100 ? width() : 1000);
   const bool hasDiagnostics = !m_allDiagnostics.isEmpty();
   const int leftW = hasDiagnostics ? (totalW * 55) / 100 : (totalW * 30) / 100;
-  const int rightW = std::max(1, totalW - leftW);
+  const int rightW = (std::max)(1, totalW - leftW);
   m_applyingDynamicSplit = true;
   if (m_rawLogView && m_rawLogView->isHidden()) m_rawLogView->setVisible(true);
   m_contentSplitter->setSizes({leftW, rightW});
@@ -500,7 +500,7 @@ void BuildDiagnosticsDockWidget::applyFilter() {
     fileItem->setData(Qt::UserRole, d.filePath);
     fileItem->setToolTip(d.filePath);
     auto* lineItem = new QTableWidgetItem(QString::number(d.line));
-    lineItem->setData(Qt::UserRole, std::max(0, d.column - 1));
+    lineItem->setData(Qt::UserRole, (std::max)(0, d.column - 1));
     auto* msgItem = new QTableWidgetItem(d.message);
     msgItem->setToolTip(d.message);
     m_table->setItem(row, 0, sevItem);

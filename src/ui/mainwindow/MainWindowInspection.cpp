@@ -115,7 +115,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 static const QRegularExpression kChainRe(QStringLiteral("\\b([A-Za-z_][A-Za-z0-9_]*(?:(?:\\.|->)[A-Za-z_][A-Za-z0-9_]*)+)\\b"));
                 static const QRegularExpression kChainSepRe(QStringLiteral("\\.|->"));
                 int sent = 0;
-                for (int ln = std::max(1, sv->executionLine() - 15); ln <= sv->executionLine() + 15 && sent < 12; ++ln) {
+                for (int ln = (std::max)(1, sv->executionLine() - 15); ln <= sv->executionLine() + 15 && sent < 12; ++ln) {
                     for (auto it = kChainRe.globalMatch(sv->lineText(ln)); it.hasNext() && sent < 12;) {
                         const QString ex = it.next().captured(1);
                         const QString root = ex.section(kChainSepRe, 0, 0);
@@ -203,7 +203,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             if (rank == m_focusedRank) m_callStackDockWidget->setStackFrames(frames, m_selectedFrameLevel.value(rank, 0));
         }
         if (rank == m_focusedRank && m_memView && m_coordinator && m_memView->isMemoryMapMode() && (m_memView->isVisible() || m_memView->isPoppedOut())) {
-            m_memView->notifyRankStoppedOrSelected(rank, m_coordinator->pidForRank(rank), std::max(1, m_coordinator->processCount()));
+            m_memView->notifyRankStoppedOrSelected(rank, m_coordinator->pidForRank(rank), (std::max)(1, m_coordinator->processCount()));
         }
         if (!frames.isEmpty() && m_mpiDiagnosticsWidget) {
             const StackFrameEntry* mpiFrame = &frames.first();
@@ -217,7 +217,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 : QStringLiteral("0x%1").arg(mpiFrame->address, 8, 16, QChar('0'));
             m_mpiDiagnosticsWidget->updateLiveRankRow(rank, livePid, QStringLiteral("PAUSED"),
                 mpiFrame->function.isEmpty() ? QStringLiteral("main") : mpiFrame->function,
-                QStringLiteral("LIVE"), locStr, m_coordinator ? std::max(1, m_coordinator->processCount()) : 1);
+                QStringLiteral("LIVE"), locStr, m_coordinator ? (std::max)(1, m_coordinator->processCount()) : 1);
         }
     });
     connect(m_coordinator, &IBackendCoordinator::threadsUpdated, this, [this](int rank, const QVector<ThreadEntry>& threads) {

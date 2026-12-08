@@ -59,8 +59,8 @@ void ShortcutItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
     }
 
     const QFontMetrics fm(badgeFont);
-    const int pillW = std::clamp(fm.horizontalAdvance(text) + 18, 34, std::max(34, avail.width()));
-    const int pillH = std::min(24, std::max(18, avail.height()));
+    const int pillW = std::clamp(fm.horizontalAdvance(text) + 18, 34, (std::max)(34, avail.width()));
+    const int pillH = (std::min)(24, (std::max)(18, avail.height()));
     const QRectF pillRect(avail.left(), avail.center().y() - pillH / 2.0 + 0.5, pillW, pillH);
 
     const QColor btnCol = opt.palette.color(QPalette::Button);

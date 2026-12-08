@@ -22,7 +22,7 @@ namespace gridlock::core {
  * @return SanitizationResult containing the scrubbed string and diagnostic flags.
  */
 MiSanitizer::SanitizationResult MiSanitizer::sanitize(std::string_view payload) {
-  SanitizationResult result{"", false, false, false};
+  SanitizationResult result = {"", false, false, false};
 
   // Clamp oversized MI payloads to `MAX_PAYLOAD_BYTES` before scanning.
   if (payload.size() > MAX_PAYLOAD_BYTES) {

@@ -377,7 +377,7 @@ int MemView::byteOffsetAtCursor(const QTextCursor& cursor) const {
     if (!m_dumpEdit || m_lastRawData.isEmpty()) return 0;
     const QString fullText = m_dumpEdit->toPlainText();
     const int docPos = std::clamp(cursor.position(), 0, static_cast<int>(fullText.size()));
-    const int nlPrev = fullText.lastIndexOf(QLatin1Char('\n'), std::max(0, docPos - 1));
+    const int nlPrev = fullText.lastIndexOf(QLatin1Char('\n'), (std::max)(0, docPos - 1));
     const int lineStart = (nlPrev < 0) ? 0 : (nlPrev + 1);
     const int nlNext = fullText.indexOf(QLatin1Char('\n'), docPos);
     const QString line = fullText.mid(lineStart, ((nlNext < 0) ? fullText.size() : nlNext) - lineStart);

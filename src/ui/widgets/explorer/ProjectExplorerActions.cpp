@@ -231,7 +231,7 @@ void ProjectExplorerWidget::rebuildProjectFileIndex() {
   if (!rootDir.exists()) return;
 
   constexpr int kMaxIndexedFiles = 25000;
-  QStringList pendingDirs{m_rootPath};
+  QStringList pendingDirs = {m_rootPath};
   while (!pendingDirs.isEmpty() && m_indexedFiles.size() < kMaxIndexedFiles) {
     const QString curPath = pendingDirs.takeFirst();
     const QDir curDir(curPath);

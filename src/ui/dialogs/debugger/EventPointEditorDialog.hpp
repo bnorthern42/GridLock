@@ -136,7 +136,7 @@ class EventPointEditorDialog : public QDialog {
 
   core::execution::EventPointRegistry* m_registry = nullptr;
   QPointer<IBackendCoordinator> m_coordinator;
-  core::execution::SessionRuntimeContext m_runtimeCtx{};
+  core::execution::SessionRuntimeContext m_runtimeCtx = {};
   uint64_t m_createdId = 0;
   int m_threadScopeRank = 0;
   int m_threadScopeTid = 1;

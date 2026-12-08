@@ -192,7 +192,7 @@ void AppearanceSettingsPage::updateSwatchPreview(const QString& themeId) {
         m_swatchBoxes[i]->setText(roles[i]);
         m_swatchBoxes[i]->setFixedHeight(26);
         m_swatchBoxes[i]->setMinimumWidth(82);
-        const qreal chipPt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
+        const qreal chipPt = (std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
         m_swatchBoxes[i]->setStyleSheet(
             QStringLiteral("background-color: %1; color: %2; border: 1px solid %3; "
                            "border-radius: 6px; padding: 4px 10px; min-width: 68px; max-width: 84px; "

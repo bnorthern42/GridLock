@@ -270,7 +270,7 @@ size_t computeTypeAlignment(Dwarf_Die* typeDie, int depth) {
                     if (ctag == DW_TAG_member && dwarf_hasattr(&child, DW_AT_declaration)) continue;
                     Dwarf_Die mType;
                     if (followTypeAttr(&child, &mType)) {
-                        maxA = std::max(maxA, computeTypeAlignment(&mType, depth + 1));
+                        maxA = (std::max)(maxA, computeTypeAlignment(&mType, depth + 1));
                     }
                 }
             } while (dwarf_siblingof(&child, &child) == 0);
@@ -373,7 +373,7 @@ void collectAggregateMembers(Dwarf_Die* aggDie,
                 f.byteOffset = baseOffset + memberLoc;
                 if (hasLegacyBitOff) {
                     const int lsbOff = static_cast<int>(unitSize * 8) - static_cast<int>(legacyBitOff) - static_cast<int>(bitSize);
-                    f.bitOffset = std::max(0, lsbOff);
+                    f.bitOffset = (std::max)(0, lsbOff);
                 }
             }
         } else {

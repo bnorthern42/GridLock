@@ -92,13 +92,13 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
         }
     }
     const auto& arcs = m_owner->branchArcs();
-    const int laneCount = std::max(1, static_cast<int>(arcs.size()));
+    const int laneCount = (std::max)(1, static_cast<int>(arcs.size()));
     for (int idx = 0; idx < arcs.size(); ++idx) {
         const BranchArc& arc = arcs[idx];
         if (!lineCenterY.contains(arc.fromLine) || !lineCenterY.contains(arc.toLine)) continue;
         const int yFrom = lineCenterY.value(arc.fromLine), yTo = lineCenterY.value(arc.toLine);
         const int xRight = m_gutter->width() - 11;
-        const int xLane = std::max(4, xRight - (7 + (idx % std::min(4, laneCount)) * 7));
+        const int xLane = (std::max)(4, xRight - (7 + (idx % (std::min)(4, laneCount)) * 7));
         const bool isBackward = (yTo < yFrom);
         const QColor arcColor = !arc.isConditional ? QColor(0x56, 0x9c, 0xd6)
                               : (isBackward ? QColor(0xf4, 0x47, 0x47) : QColor(0x4e, 0xc9, 0xb0));
@@ -394,7 +394,7 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
         if (qAbs(item->zValue() - 1.0) >= 0.05) continue;
         const QRectF br = item->sceneBoundingRect();
         const QRectF miniRect(inner.left() + (br.left() - scRect.left()) * sx, inner.top() + (br.top() - scRect.top()) * sy,
-                              std::max(4.0, br.width() * sx), std::max(3.0, br.height() * sy));
+                              (std::max)(4.0, br.width() * sx), (std::max)(3.0, br.height() * sy));
         const QVector<int> occ = m_owner->ranksAtBlock(item->data(Qt::UserRole).toULongLong());
         painter->fillRect(miniRect, occ.isEmpty() ? idleFill : occFill);
         painter->setPen(QPen(occ.isEmpty() ? QColor(pal.borderHex) : QColor(pal.successHex), 1));

@@ -82,7 +82,7 @@ namespace {
                                               bool big_word,
                                               size_t count) {
   if (table.empty()) return {};
-  const size_t clamped = std::min(cursor_byte, table.byte_length() - 1);
+  const size_t clamped = (std::min)(cursor_byte, table.byte_length() - 1);
   const size_t ln = table.offset_to_point(clamped).line;
   const LineRange lr = table.line_range(ln);
   if (lr.content_end_byte <= lr.start_byte) {
@@ -111,7 +111,7 @@ namespace {
   }
   if (runs.empty()) return {};
 
-  const size_t rel = std::min(clamped - lr.start_byte, line.size() - 1);
+  const size_t rel = (std::min)(clamped - lr.start_byte, line.size() - 1);
   size_t idx = 0;
   for (size_t i = 0; i < runs.size(); ++i) {
     if (runs[i].start <= rel && rel < runs[i].end) {
@@ -122,7 +122,7 @@ namespace {
 
   const size_t mult = std::max<size_t>(1, count);
   if (inner) {
-    const size_t end_idx = std::min(runs.size() - 1, idx + mult - 1);
+    const size_t end_idx = (std::min)(runs.size() - 1, idx + mult - 1);
     return VimByteSpan{lr.start_byte + runs[idx].start, lr.start_byte + runs[end_idx].end, false, true};
   }
 
@@ -131,7 +131,7 @@ namespace {
   size_t e_run = idx;
   if (runs[idx].cls == 0) {
     if (idx + 1 < runs.size()) {
-      e_run = std::min(runs.size() - 1, idx + 2 * mult - 1);
+      e_run = (std::min)(runs.size() - 1, idx + 2 * mult - 1);
     } else if (idx > 0) {
       s_run = idx - 1;
     }
@@ -154,7 +154,7 @@ namespace {
                                                bool inner,
                                                char quote_ch) {
   if (table.empty()) return {};
-  const size_t clamped = std::min(cursor_byte, table.byte_length() - 1);
+  const size_t clamped = (std::min)(cursor_byte, table.byte_length() - 1);
   const size_t ln = table.offset_to_point(clamped).line;
   const LineRange lr = table.line_range(ln);
   const std::string line = table.slice(lr.start_byte, lr.content_end_byte - lr.start_byte);
@@ -194,7 +194,7 @@ namespace {
                                                  size_t count) {
   const std::string text = table.text();
   if (text.empty()) return {};
-  const size_t pos = std::min(cursor_byte, text.size() - 1);
+  const size_t pos = (std::min)(cursor_byte, text.size() - 1);
   const auto mask = build_code_mask(text);
 
   struct Pair {
@@ -227,10 +227,10 @@ namespace {
     return (a.close - a.open) < (b.close - b.open);
   });
 
-  Pair chosen{0, 0};
+  Pair chosen = {0, 0};
   bool found = false;
   if (!enclosing.empty()) {
-    const size_t idx = std::min(std::max<size_t>(1, count) - 1, enclosing.size() - 1);
+    const size_t idx = (std::min)(std::max<size_t>(1, count) - 1, enclosing.size() - 1);
     chosen = enclosing[idx];
     found = true;
   } else {
@@ -276,7 +276,7 @@ namespace {
                                              size_t count,
                                              const VimTextObjectResolver::AstAncestorFn& ast_fn) {
   if (table.empty()) return {};
-  const size_t pos = std::min(cursor_byte, table.byte_length() - 1);
+  const size_t pos = (std::min)(cursor_byte, table.byte_length() - 1);
   const auto chain = ast_fn ? ast_fn(table, pos) : ast_ancestors_at_byte_offset(table, pos);
 
   std::vector<AstByteRange> matches;
@@ -291,7 +291,7 @@ namespace {
     return resolve_balanced_delim(table, pos, inner, '{', '}', count);
   }
 
-  const size_t idx = std::min(std::max<size_t>(1, count) - 1, matches.size() - 1);
+  const size_t idx = (std::min)(std::max<size_t>(1, count) - 1, matches.size() - 1);
   const AstByteRange target = matches[idx];
   const std::string text = table.text();
 

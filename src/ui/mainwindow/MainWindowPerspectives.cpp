@@ -161,7 +161,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->hide(); }
     if (masterSplitter) {
       masterSplitter->setOrientation(Qt::Horizontal);
-      masterSplitter->setSizes({std::max(masterSplitter->width(), 800), 0});
+      masterSplitter->setSizes({(std::max)(masterSplitter->width(), 800), 0});
     }
     syncViewModeControls();
     return;
@@ -197,7 +197,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
   }
   if (masterSplitter) {
     masterSplitter->setOrientation(Qt::Horizontal);
-    masterSplitter->setSizes({0, std::max(masterSplitter->width(), 640)});
+    masterSplitter->setSizes({0, (std::max)(masterSplitter->width(), 640)});
   }
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility(false);
@@ -311,9 +311,9 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         }
         if (masterSplitter) {
           masterSplitter->setOrientation(Qt::Horizontal);
-          const int total = std::max(masterSplitter->width(), std::max(800, width() - 340));
-          const int leftW = std::max(140, static_cast<int>(std::round(total * m_savedSplitSourceRatio)));
-          const int rightW = std::max(140, total - leftW);
+          const int total = (std::max)(masterSplitter->width(), (std::max)(800, width() - 340));
+          const int leftW = (std::max)(140, static_cast<int>(std::round(total * m_savedSplitSourceRatio)));
+          const int rightW = (std::max)(140, total - leftW);
           masterSplitter->setSizes(showDis ? QList<int>{leftW, rightW} : QList<int>{total, 0});
         }
       }
@@ -328,7 +328,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         m_editorViewMode = EditorViewMode::SourceOnly;
         if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
         if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->setVisible(false); }
-        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({std::max(masterSplitter->width(), 1020), 0}); }
+        if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({(std::max)(masterSplitter->width(), 1020), 0}); }
       }
       if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
       m_bottomConsoleMaximized = false;
@@ -442,7 +442,7 @@ void MainWindow::syncRankCountChrome(int rankCount) {
   const int trackedRanks = static_cast<int>(m_latestStates.size());
   const int ranks = (rankCount > 0) ? rankCount
                     : (((m_debugSessionActive || m_remoteAttachSession) && (liveCoordRanks > 0 || trackedRanks > 0))
-                           ? std::max(liveCoordRanks, trackedRanks)
+                           ? (std::max)(liveCoordRanks, trackedRanks)
                            : (m_rankCountSpin ? m_rankCountSpin->value() : 1));
   const bool multi = (ranks > 1);
   const bool showMpiChrome = multi || m_remoteAttachSession;
@@ -496,7 +496,7 @@ void MainWindow::propagateThemeToAllWidgets() {
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack(), codeStack = gridlock::core::ThemeManager::codeFontCssStack();
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF(), codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
   const QString uiPtStr = QString::number(uiPt, 'g', 4), codePtStr = QString::number(codePt, 'g', 4),
-                perspPtStr = QString::number(std::max(8.5, uiPt - 1.0), 'g', 4);
+                perspPtStr = QString::number((std::max)(8.5, uiPt - 1.0), 'g', 4);
   const QString themeSig = QStringLiteral("%1|%2|%3|%4|%5|%6")
                                .arg(tm.activeThemeId(), uiStack, codeStack, uiPtStr, codePtStr)
                                .arg(reducedMotion ? 1 : 0);
@@ -504,8 +504,8 @@ void MainWindow::propagateThemeToAllWidgets() {
     return;
   }
   setProperty("gl_applied_theme_sig", themeSig);
-  const int tbBtnH = std::max(24, qRound(uiPt) + 14), tbFixedH = std::max(26, qRound(uiPt) + 16),
-            tbBarH = std::max(28, tbFixedH + 2), tabMaxH = std::max(24, qRound(uiPt) + 14);
+  const int tbBtnH = (std::max)(24, qRound(uiPt) + 14), tbFixedH = (std::max)(26, qRound(uiPt) + 16),
+            tbBarH = (std::max)(28, tbFixedH + 2), tabMaxH = (std::max)(24, qRound(uiPt) + 14);
   if (auto* mainToolBar = findChild<QToolBar*>(QStringLiteral("MainToolbar"))) {
     const QString runCheckedBg = isDark ? QColor(pal.successHex).darker(150).name() : pal.accentHex;
     const QString runCheckedFg = pal.contrastTextFor(runCheckedBg);
@@ -618,9 +618,9 @@ void MainWindow::propagateThemeToAllWidgets() {
         QFont titleFont = titleLabel->font();
         titleFont.setPointSizeF(uiPt);
         titleFont.setWeight(QFont::Bold);
-        const int minHeaderWidth = std::max(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 56);
+        const int minHeaderWidth = (std::max)(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 56);
         header->setMinimumWidth(minHeaderWidth);
-        dock->setMinimumWidth(std::max(dock->minimumWidth(), minHeaderWidth));
+        dock->setMinimumWidth((std::max)(dock->minimumWidth(), minHeaderWidth));
       }
     }
   }

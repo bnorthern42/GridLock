@@ -447,12 +447,12 @@ void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, con
         const int idx = splitter->indexOf(m_disassemblyView);
         QList<int> sizes = splitter->sizes();
         if (idx >= 0 && idx < sizes.size() && sizes[idx] <= 0) {
-            const int total = std::max(splitter->width(), 960);
+            const int total = (std::max)(splitter->width(), 960);
             if (sizes.size() == 2) {
                 const bool editorHidden = (m_editorTabManager && m_editorTabManager->isHidden());
                 sizes = editorHidden ? QList<int>{0, total} : QList<int>{total * 45 / 100, total - (total * 45 / 100)};
             } else {
-                sizes[idx] = std::max(360, total / 2);
+                sizes[idx] = (std::max)(360, total / 2);
             }
             splitter->setSizes(sizes);
         }
@@ -566,7 +566,7 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             : ((diagStatus == QLatin1String("RUNNING") && (!pcOk || pcVal == 0ULL)) ? QStringLiteral("running") : QStringLiteral("0x%1").arg(pcOk ? pcVal : 0ULL, 8, 16, QChar('0')));
         m_mpiDiagnosticsWidget->updateLiveRankRow(rankId, livePid, diagStatus.isEmpty() ? QStringLiteral("IDLE") : diagStatus,
             activePrim, effectiveState.isFinalizing() ? QStringLiteral("FINALIZE WAIT") : QStringLiteral("LIVE"),
-            locStr, m_coordinator ? std::max(1, m_coordinator->processCount()) : 1);
+            locStr, m_coordinator ? (std::max)(1, m_coordinator->processCount()) : 1);
     }
     if (rankId == m_focusedRank) {
         if (m_disassemblyView && !effectiveState.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !pcOk || pcVal == 0ULL || m_disassemblyView->lineForAddress(pcVal) < 0))

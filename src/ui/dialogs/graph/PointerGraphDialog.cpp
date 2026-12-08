@@ -64,7 +64,7 @@ void PointerGraphEdgeItem::updateGeometry() {
     const qreal dx = (p2.x() - p1.x()) * 0.5;
     path.cubicTo(QPointF(p1.x() + dx, p1.y()), QPointF(p2.x() - dx, p2.y()), p2);
   } else {
-    const qreal archY = std::max(m_source->sceneBoundingRect().bottom(), m_target->sceneBoundingRect().bottom()) + 75.0;
+    const qreal archY = (std::max)(m_source->sceneBoundingRect().bottom(), m_target->sceneBoundingRect().bottom()) + 75.0;
     path.cubicTo(QPointF(p1.x() + 65.0, archY), QPointF(p2.x() - 65.0, archY), p2);
   }
   m_midPoint = path.pointAtPercent(0.5);
@@ -133,7 +133,7 @@ QRectF PointerGraphView::computeWorldBounds() const {
 QPointF PointerGraphView::minimapPointToScene(const QPointF& viewPos) const {
   const QRectF mm = minimapViewportRect().adjusted(6.0, 6.0, -6.0, -6.0), world = computeWorldBounds();
   if (mm.isEmpty() || world.width() <= 0.0 || world.height() <= 0.0) return QPointF();
-  const qreal s = std::min(mm.width() / world.width(), mm.height() / world.height());
+  const qreal s = (std::min)(mm.width() / world.width(), mm.height() / world.height());
   const qreal ox = mm.left() + (mm.width() - world.width() * s) * 0.5;
   const qreal oy = mm.top() + (mm.height() - world.height() * s) * 0.5;
   return QPointF(world.left() + (viewPos.x() - ox) / s, world.top() + (viewPos.y() - oy) / s);
@@ -160,7 +160,7 @@ void PointerGraphView::paintEvent(QPaintEvent* event) {
 
   const QRectF inner = mm.adjusted(6.0, 6.0, -6.0, -6.0), world = computeWorldBounds();
   if (world.width() <= 0.0 || world.height() <= 0.0) return;
-  const qreal s = std::min(inner.width() / world.width(), inner.height() / world.height());
+  const qreal s = (std::min)(inner.width() / world.width(), inner.height() / world.height());
   const qreal ox = inner.left() + (inner.width() - world.width() * s) * 0.5;
   const qreal oy = inner.top() + (inner.height() - world.height() * s) * 0.5;
   auto mapRect = [&](const QRectF& r) {
@@ -251,24 +251,24 @@ void PointerGraphDialog::clampToAvailableGeometry(const QRect& availGeometry) {
   }
   int minW = 840, minH = 520, targetW = 1160, targetH = 740;
   if (avail.isValid() && avail.width() > 0 && avail.height() > 0) {
-    const int maxW = std::max(640, avail.width() - 32);
-    const int maxH = std::max(460, avail.height() - 32);
-    minW = std::min(minW, maxW);
-    minH = std::min(minH, maxH);
-    targetW = std::min(targetW, maxW);
-    targetH = std::min(targetH, maxH);
+    const int maxW = (std::max)(640, avail.width() - 32);
+    const int maxH = (std::max)(460, avail.height() - 32);
+    minW = (std::min)(minW, maxW);
+    minH = (std::min)(minH, maxH);
+    targetW = (std::min)(targetW, maxW);
+    targetH = (std::min)(targetH, maxH);
   }
   setMinimumSize(minW, minH);
   resize(targetW, targetH);
   if (avail.isValid()) {
-    const int x = std::clamp(pos().x(), avail.left(), std::max(avail.left(), avail.left() + avail.width() - width()));
-    const int y = std::clamp(pos().y(), avail.top(), std::max(avail.top(), avail.top() + avail.height() - height()));
+    const int x = std::clamp(pos().x(), avail.left(), (std::max)(avail.left(), avail.left() + avail.width() - width()));
+    const int y = std::clamp(pos().y(), avail.top(), (std::max)(avail.top(), avail.top() + avail.height() - height()));
     move(x, y);
   }
 }
 
 void PointerGraphDialog::updateControlMinimumHeights() {
-  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+  const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
   for (QPushButton* b : findChildren<QPushButton*>()) b->setMinimumHeight(ctrlMinH);
   for (QLineEdit* e : findChildren<QLineEdit*>()) e->setMinimumHeight(ctrlMinH);
 }
@@ -469,7 +469,7 @@ void PointerGraphDialog::autoLayoutNodes(bool resetManualPositions) {
   for (const auto* e : m_edges) {
     const int s = indexOf.value(e->sourceNode(), -1);
     const int t = indexOf.value(e->targetNode(), -1);
-    const int row = (s >= 0) ? std::max(0, e->sourceNode()->indexOfField(e->sourceField())) : 0;
+    const int row = (s >= 0) ? (std::max)(0, e->sourceNode()->indexOfField(e->sourceField())) : 0;
     if (s >= 0 && t >= 0) layoutEdges.append({s, t, row});
   }
 
@@ -772,8 +772,8 @@ bool PointerGraphDialog::exportGraphToSvg(const QString& filePath) {
   if (bounds.isEmpty()) bounds = QRectF(0.0, 0.0, 640.0, 400.0);
   else bounds.adjust(-32.0, -32.0, 32.0, 32.0);
 
-  const QSize svgSize(std::max(64, static_cast<int>(std::ceil(bounds.width()))),
-                      std::max(64, static_cast<int>(std::ceil(bounds.height()))));
+  const QSize svgSize((std::max)(64, static_cast<int>(std::ceil(bounds.width()))),
+                      (std::max)(64, static_cast<int>(std::ceil(bounds.height()))));
   QSvgGenerator generator;
   generator.setFileName(filePath);
   generator.setSize(svgSize);

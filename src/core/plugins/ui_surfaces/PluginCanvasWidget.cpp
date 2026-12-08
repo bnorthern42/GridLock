@@ -75,8 +75,8 @@ void PluginCanvasWidget::resetView() {
 }
 
 QRectF PluginCanvasWidget::plotRect() const {
-  const double w = std::max(16.0, static_cast<double>(width() - 2 * kPlotMarginPx));
-  const double h = std::max(16.0, static_cast<double>(height() - 2 * kPlotMarginPx - kReadoutBarHeightPx));
+  const double w = (std::max)(16.0, static_cast<double>(width() - 2 * kPlotMarginPx));
+  const double h = (std::max)(16.0, static_cast<double>(height() - 2 * kPlotMarginPx - kReadoutBarHeightPx));
   return QRectF(kPlotMarginPx, kPlotMarginPx, w, h);
 }
 
@@ -90,10 +90,10 @@ QRectF PluginCanvasWidget::computeWorldBounds() const {
       minY = maxY = y;
       hasBounds = true;
     } else {
-      minX = std::min(minX, x);
-      maxX = std::max(maxX, x);
-      minY = std::min(minY, y);
-      maxY = std::max(maxY, y);
+      minX = (std::min)(minX, x);
+      maxX = (std::max)(maxX, x);
+      minY = (std::min)(minY, y);
+      maxY = (std::max)(maxY, y);
     }
   };
 
@@ -145,8 +145,8 @@ QRectF PluginCanvasWidget::computeWorldBounds() const {
 QPointF PluginCanvasWidget::worldToScreen(const QPointF& worldPt,
                                           const QRectF& plot,
                                           const QRectF& world) const {
-  const double nx = (worldPt.x() - world.left()) / std::max(1e-9, world.width());
-  const double ny = (worldPt.y() - world.top()) / std::max(1e-9, world.height());
+  const double nx = (worldPt.x() - world.left()) / (std::max)(1e-9, world.width());
+  const double ny = (worldPt.y() - world.top()) / (std::max)(1e-9, world.height());
   const QPointF center = plot.center();
   const double baseX = plot.left() + nx * plot.width();
   const double baseY = plot.top() + ny * plot.height();
@@ -158,10 +158,10 @@ QPointF PluginCanvasWidget::screenToWorld(const QPointF& screenPt,
                                           const QRectF& plot,
                                           const QRectF& world) const {
   const QPointF center = plot.center();
-  const double baseX = center.x() + (screenPt.x() - center.x() - m_panPx.x()) / std::max(1e-6, m_zoom);
-  const double baseY = center.y() + (screenPt.y() - center.y() - m_panPx.y()) / std::max(1e-6, m_zoom);
-  const double nx = (baseX - plot.left()) / std::max(1e-9, plot.width());
-  const double ny = (baseY - plot.top()) / std::max(1e-9, plot.height());
+  const double baseX = center.x() + (screenPt.x() - center.x() - m_panPx.x()) / (std::max)(1e-6, m_zoom);
+  const double baseY = center.y() + (screenPt.y() - center.y() - m_panPx.y()) / (std::max)(1e-6, m_zoom);
+  const double nx = (baseX - plot.left()) / (std::max)(1e-9, plot.width());
+  const double ny = (baseY - plot.top()) / (std::max)(1e-9, plot.height());
   return QPointF(world.left() + nx * world.width(), world.top() + ny * world.height());
 }
 
@@ -171,10 +171,10 @@ bool PluginCanvasWidget::mapWorldToGridCell(const QPointF& worldPt,
                                             float* outVal) const {
   const uint32_t rows = m_snapshot.gridRows > 0u
                             ? m_snapshot.gridRows
-                            : static_cast<uint32_t>(std::max(0, m_snapshot.backingImage.height()));
+                            : static_cast<uint32_t>((std::max)(0, m_snapshot.backingImage.height()));
   const uint32_t cols = m_snapshot.gridCols > 0u
                             ? m_snapshot.gridCols
-                            : static_cast<uint32_t>(std::max(0, m_snapshot.backingImage.width()));
+                            : static_cast<uint32_t>((std::max)(0, m_snapshot.backingImage.width()));
   if (rows == 0u || cols == 0u) return false;
   const int32_t col = static_cast<int32_t>(std::floor(worldPt.x()));
   const int32_t row = static_cast<int32_t>(std::floor(worldPt.y()));
@@ -227,7 +227,7 @@ void PluginCanvasWidget::paintEvent(QPaintEvent* /*event*/) {
     if (cmd.op == GRIDLOCK_DRAW_CLEAR) continue;
     const QColor stroke = unpackRgba(cmd.rgbaStroke, defaultStroke);
     const QColor fill = (cmd.rgbaFill != 0u) ? unpackRgba(cmd.rgbaFill, Qt::transparent) : Qt::transparent;
-    QPen pen(stroke, std::max(0.5, static_cast<double>(cmd.strokeWidth)));
+    QPen pen(stroke, (std::max)(0.5, static_cast<double>(cmd.strokeWidth)));
     pen.setCapStyle(Qt::RoundCap);
     pen.setJoinStyle(Qt::RoundJoin);
 
@@ -262,8 +262,8 @@ void PluginCanvasWidget::paintEvent(QPaintEvent* /*event*/) {
       case GRIDLOCK_DRAW_CIRCLE: {
         const QPointF c = worldToScreen(QPointF(cmd.x, cmd.y), plot, world);
         const QPointF edge = worldToScreen(QPointF(cmd.x + cmd.radius, cmd.y + cmd.radius), plot, world);
-        const double rx = std::max(1.0, std::abs(edge.x() - c.x()));
-        const double ry = std::max(1.0, std::abs(edge.y() - c.y()));
+        const double rx = (std::max)(1.0, std::abs(edge.x() - c.x()));
+        const double ry = (std::max)(1.0, std::abs(edge.y() - c.y()));
         p.setPen(cmd.rgbaStroke != 0u ? pen : QPen(Qt::NoPen));
         p.setBrush(fill.alpha() > 0 ? QBrush(fill) : Qt::NoBrush);
         p.drawEllipse(c, rx, ry);

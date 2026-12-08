@@ -102,7 +102,7 @@ void BufferEngine::reset_mapped(PieceTable::MappedBuffer mapped) {
 void BufferEngine::set_cursor(size_t byte_offset) {
   m_history.seal_coalescing();
   const size_t clamped =
-      m_table.clamp_to_char_boundary_left(std::min(byte_offset, m_table.byte_length()));
+      m_table.clamp_to_char_boundary_left((std::min)(byte_offset, m_table.byte_length()));
   m_selections.set_single(SelectionRange::caret(clamped));
 }
 
@@ -123,7 +123,7 @@ void BufferEngine::set_selections(std::vector<SelectionRange> ranges, size_t pri
 void BufferEngine::add_cursor(size_t byte_offset) {
   m_history.seal_coalescing();
   const size_t clamped =
-      m_table.clamp_to_char_boundary_left(std::min(byte_offset, m_table.byte_length()));
+      m_table.clamp_to_char_boundary_left((std::min)(byte_offset, m_table.byte_length()));
   m_selections.add_cursor(clamped);
 }
 
@@ -290,7 +290,7 @@ void BufferEngine::replace_range(size_t byte_offset,
                                  size_t byte_len,
                                  std::string_view replacement) {
   const size_t total = m_table.byte_length();
-  const size_t start = m_table.clamp_to_char_boundary_left(std::min(byte_offset, total));
+  const size_t start = m_table.clamp_to_char_boundary_left((std::min)(byte_offset, total));
   const size_t raw_end = (byte_len > total - start) ? total : (start + byte_len);
   const size_t end = m_table.clamp_to_char_boundary_right(raw_end);
 
@@ -324,7 +324,7 @@ AnchorId BufferEngine::create_anchor(size_t byte_offset,
                                      AnchorCategory category,
                                      uint64_t tag) {
   const size_t clamped =
-      m_table.clamp_to_char_boundary_left(std::min(byte_offset, m_table.byte_length()));
+      m_table.clamp_to_char_boundary_left((std::min)(byte_offset, m_table.byte_length()));
   return m_anchors.insert_anchor(clamped, gravity, category, tag);
 }
 
@@ -333,7 +333,7 @@ AnchorId BufferEngine::set_virtual_text(size_t zero_based_line,
                                         std::string virt_text_hl,
                                         uint64_t tag) {
   if (m_table.line_count() == 0) return kInvalidAnchorId;
-  const size_t clamped_line = std::min(zero_based_line, m_table.line_count() - 1);
+  const size_t clamped_line = (std::min)(zero_based_line, m_table.line_count() - 1);
   const size_t start_byte = m_table.line_range(clamped_line).start_byte;
   return m_anchors.insert_virtual_text(start_byte, std::move(virt_text), std::move(virt_text_hl),
                                        Gravity::Right, tag);
@@ -343,7 +343,7 @@ AnchorId BufferEngine::set_virtual_lines(size_t zero_based_line,
                                          std::vector<VirtualLine> virt_lines,
                                          uint64_t tag) {
   if (m_table.line_count() == 0) return kInvalidAnchorId;
-  const size_t clamped_line = std::min(zero_based_line, m_table.line_count() - 1);
+  const size_t clamped_line = (std::min)(zero_based_line, m_table.line_count() - 1);
   const size_t start_byte = m_table.line_range(clamped_line).start_byte;
   return m_anchors.insert_virtual_lines(start_byte, std::move(virt_lines), Gravity::Right, tag);
 }
@@ -379,7 +379,7 @@ size_t BufferEngine::visual_row_to_buffer_line(size_t visual_row,
     return 0;
   }
   if (!m_anchors.has_virtual_lines()) {
-    return std::min(visual_row, total_lines - 1);
+    return (std::min)(visual_row, total_lines - 1);
   }
 
   // Group virtual line counts by resolved buffer line (sorted ascending).
@@ -397,17 +397,17 @@ size_t BufferEngine::visual_row_to_buffer_line(size_t visual_row,
   for (const auto& [ln, vcount] : line_vcounts) {
     const size_t real_row = ln + cumulative_virt;
     if (visual_row <= real_row) {
-      return std::min(visual_row - cumulative_virt, total_lines - 1);
+      return (std::min)(visual_row - cumulative_virt, total_lines - 1);
     }
     if (visual_row <= real_row + vcount) {
       if (is_virtual_out != nullptr) *is_virtual_out = true;
       if (virt_line_index_out != nullptr) *virt_line_index_out = visual_row - real_row - 1;
-      return std::min(ln, total_lines - 1);
+      return (std::min)(ln, total_lines - 1);
     }
     cumulative_virt += vcount;
   }
 
-  return std::min(visual_row - cumulative_virt, total_lines - 1);
+  return (std::min)(visual_row - cumulative_virt, total_lines - 1);
 }
 
 std::vector<VirtualLine> BufferEngine::virtual_lines_on_line(size_t zero_based_line) const {
@@ -455,7 +455,7 @@ void BufferEngine::apply_replacements(std::vector<PendingReplacement> replacemen
   normalized.reserve(replacements.size());
   for (auto& rep : replacements) {
     if (!normalized.empty() && rep.start_byte < normalized.back().end_byte) {
-      normalized.back().end_byte = std::max(normalized.back().end_byte, rep.end_byte);
+      normalized.back().end_byte = (std::max)(normalized.back().end_byte, rep.end_byte);
       continue;
     }
     normalized.push_back(std::move(rep));
@@ -554,7 +554,7 @@ void BufferEngine::apply_replacements(std::vector<PendingReplacement> replacemen
 
   if (update_selections_to_carets) {
     const size_t next_primary =
-        new_carets.empty() ? 0 : std::min(orig_primary, new_carets.size() - 1);
+        new_carets.empty() ? 0 : (std::min)(orig_primary, new_carets.size() - 1);
     m_selections.set_ranges(std::move(new_carets), next_primary);
   } else {
     std::vector<SelectionRange> shifted;

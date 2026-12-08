@@ -421,7 +421,7 @@ int l_dbg_register_type_visualizer(lua_State* L) {
   void* slot = rt->retainCallback(-1, visId);
   lua_pop(L, 1);
 
-  gridlock_type_visualizer_desc_t desc{};
+  gridlock_type_visualizer_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.visualizer_id_utf8 = visId.c_str();
   desc.type_regex_utf8 = regexStr.c_str();
@@ -443,7 +443,7 @@ int l_dbg_set_rank_badge(lua_State* L) {
   const char* text = luaL_checkstring(L, 2);
   const char* sev = luaL_optstring(L, 3, "info");
   const char* tip = luaL_optstring(L, 4, "");
-  gridlock_rank_badge_desc_t desc{};
+  gridlock_rank_badge_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.rank = rank;
   desc.badge_text_utf8 = text;
@@ -505,7 +505,7 @@ int l_ui_create_panel(lua_State* L) {
     customBufId = static_cast<uint64_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "custom_buffer_id", 0)));
   }
 
-  gridlock_panel_desc_t desc{};
+  gridlock_panel_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.panel_key_utf8 = key.c_str();
   desc.title_utf8 = title.c_str();
@@ -590,7 +590,7 @@ int l_ui_open_popup(lua_State* L) {
   if (!rt || !rt->host()->ui || !rt->host()->ui->open_popup) return 0;
   luaL_checktype(L, 1, LUA_TTABLE);
   std::string title, body;
-  gridlock_popup_desc_t desc{};
+  gridlock_popup_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.title_utf8 = optFieldString(L, 1, "title", title);
   desc.body_utf8 = optFieldString(L, 1, "body", body);
@@ -625,7 +625,7 @@ int l_ui_set_status_segment(lua_State* L) {
   const char* segId = luaL_checkstring(L, 1);
   const char* text = luaL_checkstring(L, 2);
   std::string tip, color;
-  gridlock_status_segment_desc_t desc{};
+  gridlock_status_segment_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.segment_id_utf8 = segId;
   desc.text_utf8 = text;
@@ -663,7 +663,7 @@ int l_ui_prompt_input(lua_State* L) {
   luaL_checktype(L, 1, LUA_TTABLE);
   luaL_checktype(L, 2, LUA_TFUNCTION);
   std::string title, label, defVal, ph;
-  gridlock_prompt_desc_t desc{};
+  gridlock_prompt_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.title_utf8 = optFieldString(L, 1, "title", title);
   desc.label_utf8 = optFieldString(L, 1, "label", label);

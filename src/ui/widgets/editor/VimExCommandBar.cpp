@@ -74,7 +74,7 @@ void VimExCommandBar::updatePositionAndStyle() {
 
   const QRect cr = m_hostView->contentsRect();
   const int h = height();
-  setGeometry(cr.left(), std::max(cr.top(), cr.bottom() - h + 1), cr.width(), h);
+  setGeometry(cr.left(), (std::max)(cr.top(), cr.bottom() - h + 1), cr.width(), h);
 }
 
 QString VimExCommandBar::commandText() const {
@@ -120,14 +120,14 @@ bool VimExCommandBar::eventFilter(QObject* watched, QEvent* event) {
     }
     if (ke->key() == Qt::Key_Up && !m_history.isEmpty()) {
       if (m_historyIndex == m_history.size()) m_draftText = m_edit->text();
-      m_historyIndex = std::max(0, m_historyIndex - 1);
+      m_historyIndex = (std::max)(0, m_historyIndex - 1);
       m_edit->setText(m_history.at(m_historyIndex));
       m_edit->setCursorPosition(static_cast<int>(m_edit->text().size()));
       ke->accept();
       return true;
     }
     if (ke->key() == Qt::Key_Down && !m_history.isEmpty()) {
-      m_historyIndex = std::min(static_cast<int>(m_history.size()), m_historyIndex + 1);
+      m_historyIndex = (std::min)(static_cast<int>(m_history.size()), m_historyIndex + 1);
       m_edit->setText(m_historyIndex < m_history.size() ? m_history.at(m_historyIndex) : m_draftText);
       m_edit->setCursorPosition(static_cast<int>(m_edit->text().size()));
       ke->accept();

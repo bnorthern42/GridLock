@@ -64,7 +64,7 @@ GridLockStatus GRIDLOCK_CALL trampolineBpHitAutocmdFn(void* pluginCtx,
       size_t evalLen = 0u;
       if (rt->host()->dbg->eval_expr(rt->host()->host_ctx, ev->rank_id, ctx.logExpr.c_str(),
                                      evalBuf, sizeof(evalBuf), &evalLen) == GRIDLOCK_OK) {
-        evaluatedLog.assign(evalBuf, std::min(evalLen, sizeof(evalBuf) - 1));
+        evaluatedLog.assign(evalBuf, (std::min)(evalLen, sizeof(evalBuf) - 1));
       }
       if (rt->host()->core && rt->host()->core->log_message) {
         const std::string lineMsg = "[LOGPOINT Rank " + std::to_string(ev->rank_id) + "] " +
@@ -129,7 +129,7 @@ int l_dbg_eval(lua_State* L) {
 
   lua_newtable(L);
   if (st == GRIDLOCK_OK) {
-    const std::string valStr(buf, std::min(outLen, sizeof(buf) - 1));
+    const std::string valStr(buf, (std::min)(outLen, sizeof(buf) - 1));
     lua_pushlstring(L, valStr.data(), valStr.size());
     lua_setfield(L, -2, "value");
 
@@ -150,7 +150,7 @@ int l_dbg_eval(lua_State* L) {
     lua_pushnil(L);
     lua_setfield(L, -2, "number");
     if (outLen > 0u) {
-      lua_pushlstring(L, buf, std::min(outLen, sizeof(buf) - 1));
+      lua_pushlstring(L, buf, (std::min)(outLen, sizeof(buf) - 1));
     } else if (st == GRIDLOCK_ERR_NOT_STOPPED) {
       lua_pushstring(L, "target rank is not stopped");
     } else if (st == GRIDLOCK_ERR_TIMEOUT) {
@@ -233,7 +233,7 @@ int l_dbg_add_breakpoint(lua_State* L) {
       ctx.logExpr = logExpr;
       ctx.autoContinue = autoContinue;
       void* ctxHandle = rt->registerBpHitContext(std::move(ctx));
-      gridlock_autocmd_desc_t hdesc{};
+      gridlock_autocmd_desc_t hdesc = {};
       hdesc.struct_size = static_cast<uint32_t>(sizeof(hdesc));
       hdesc.event_kind = GRIDLOCK_AUTOCMD_BREAKPOINT_HIT;
       hdesc.callback = &trampolineBpHitAutocmdFn;
@@ -274,7 +274,7 @@ int l_dbg_collectives(lua_State* L) {
           rt->host()->host_ctx, entries.data(), entries.size(), &actual) != GRIDLOCK_OK) {
     return 1;
   }
-  const size_t n = std::min(actual, entries.size());
+  const size_t n = (std::min)(actual, entries.size());
   for (size_t i = 0u; i < n; ++i) {
     const auto& e = entries[i];
     lua_createtable(L, 0, 7);
@@ -336,7 +336,7 @@ int l_dbg_queues(lua_State* L) {
   int nSends = 0;
   int nReqs = 0;
   int nDiag = 0;
-  const size_t n = std::min(actual, recs.size());
+  const size_t n = (std::min)(actual, recs.size());
   for (size_t i = 0u; i < n; ++i) {
     const auto& r = recs[i];
     if (r.kind == GRIDLOCK_MPI_QUEUE_DIAGNOSTIC) {
@@ -490,7 +490,7 @@ int l_dbg_add_event_point(lua_State* L) {
   const std::string logStr = optFieldStr("log");
   const bool defaultSuspend = (typeStr != "tracepoint" && logStr.empty());
 
-  gridlock_event_point_create_desc_t desc{};
+  gridlock_event_point_create_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.type_utf8 = typeStr.empty() ? nullptr : typeStr.c_str();
   desc.target_utf8 = targetStr.c_str();

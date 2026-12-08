@@ -75,7 +75,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     auto configureToolbarButton = [](QPushButton* btn) {
         QFont boldFont = btn->font(); boldFont.setBold(true); QFontMetrics fm(boldFont);
-        const int textW = std::max(fm.horizontalAdvance(btn->text()), fm.horizontalAdvance(btn->text().toUpper()));
+        const int textW = (std::max)(fm.horizontalAdvance(btn->text()), fm.horizontalAdvance(btn->text().toUpper()));
         btn->setMinimumWidth(textW + 20); btn->setFixedHeight(22); btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
     };
 
@@ -164,7 +164,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
         QMenu* menu = m_dumpEdit->createStandardContextMenu();
         menu->addSeparator();
         const int byteOff = byteOffsetAtPosition(pos);
-        const uint64_t cursorAddr = m_currentBaseAddress + static_cast<uint64_t>(std::max(0, byteOff));
+        const uint64_t cursorAddr = m_currentBaseAddress + static_cast<uint64_t>((std::max)(0, byteOff));
         const QString addrHex = QStringLiteral("0x%1").arg(cursorAddr, 0, 16).toUpper();
         QAction* addrAct = menu->addAction(tr("Open Address in Programmer's Calculator (%1)").arg(addrHex));
         int bits = 0;
@@ -455,7 +455,7 @@ void MemView::onExportMatrixClicked() {
             int typeSize = sizeof(int32_t);
             if (typeIndex == 1) { type = gridlock::core::hpc::DataType::Float; typeSize = sizeof(float); }
             else if (typeIndex == 2) { type = gridlock::core::hpc::DataType::Double; typeSize = sizeof(double); }
-            const int cols = std::max(1, static_cast<int>(buffer.size()) / typeSize);
+            const int cols = (std::max)(1, static_cast<int>(buffer.size()) / typeSize);
             gridlock::core::hpc::MemoryExporter::exportToCsv(fileName.toStdString(), buffer, 1, cols, type);
         } else {
             gridlock::core::hpc::MemoryExporter::exportToBinary(fileName.toStdString(), buffer);

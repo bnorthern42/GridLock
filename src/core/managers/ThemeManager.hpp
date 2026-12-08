@@ -359,8 +359,8 @@ private:
     ~ThemeManager() override;
 
     std::unique_ptr<acss::QtAdvancedStylesheet> m_advancedStylesheet;
-    bool m_darkMode{true};
-    QString m_activeThemeId{QStringLiteral("gridlock_slate")};
+    bool m_darkMode = true;
+    QString m_activeThemeId = QStringLiteral("gridlock_slate");
     QString m_currentStyleSheet;
 };
 

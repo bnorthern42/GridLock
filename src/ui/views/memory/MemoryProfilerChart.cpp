@@ -45,7 +45,7 @@ class NumericMegabyteItem : public QTableWidgetItem {
 QColor interpolatePalette(const QVector<QColor>& s, double t) {
   if (s.isEmpty()) return QColor("#3b82f6");
   const double c = std::clamp(t, 0.0, 1.0) * static_cast<double>(s.size() - 1);
-  const int lo = static_cast<int>(std::floor(c)), hi = std::min(static_cast<int>(s.size()) - 1, lo + 1);
+  const int lo = static_cast<int>(std::floor(c)), hi = (std::min)(static_cast<int>(s.size()) - 1, lo + 1);
   const double f = c - static_cast<double>(lo);
   return QColor::fromRgbF(s[lo].redF() + (s[hi].redF() - s[lo].redF()) * f,
                           s[lo].greenF() + (s[hi].greenF() - s[lo].greenF()) * f,
@@ -98,21 +98,21 @@ void MemoryTreemapCanvas::rebuildLayout() {
   m_treemapTiles.clear();
   if (m_entries.isEmpty() || m_totalBytes == 0 || width() < 24 || height() < 48) return;
 
-  const QRectF barBounds(6.0, 6.0, std::max(16.0, width() - 12.0), 22.0);
+  const QRectF barBounds(6.0, 6.0, (std::max)(16.0, width() - 12.0), 22.0);
   double curX = barBounds.left();
   for (int i = 0; i < m_entries.size(); ++i) {
     const double frac = static_cast<double>(m_entries[i].liveBytes) / static_cast<double>(m_totalBytes);
-    const double sliceW = (i + 1 == m_entries.size()) ? std::max(0.0, barBounds.right() - curX)
-                                                      : std::max(1.0, barBounds.width() * frac);
+    const double sliceW = (i + 1 == m_entries.size()) ? (std::max)(0.0, barBounds.right() - curX)
+                                                      : (std::max)(1.0, barBounds.width() * frac);
     if (curX + sliceW > barBounds.right()) {
-      m_barTiles.push_back({QRectF(curX, barBounds.top(), std::max(0.0, barBounds.right() - curX), barBounds.height()), i});
+      m_barTiles.push_back({QRectF(curX, barBounds.top(), (std::max)(0.0, barBounds.right() - curX), barBounds.height()), i});
       break;
     }
     m_barTiles.push_back({QRectF(curX, barBounds.top(), sliceW, barBounds.height()), i});
     curX += sliceW;
   }
 
-  const QRectF treeBounds(6.0, 34.0, std::max(16.0, width() - 12.0), std::max(24.0, height() - 40.0));
+  const QRectF treeBounds(6.0, 34.0, (std::max)(16.0, width() - 12.0), (std::max)(24.0, height() - 40.0));
   subdivideTreemap(0, static_cast<int>(m_entries.size()), treeBounds);
 }
 

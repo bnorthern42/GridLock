@@ -155,7 +155,7 @@ QString MemoryProfilerWidget::syncPreloadTrackerEnvironment(bool enabled) {
 
 void MemoryProfilerWidget::setAvailableRanks(int rankCount, int focusedRank, RankPidGetter pidGetter) {
   m_pidGetter = std::move(pidGetter);
-  m_rankCount = std::max(1, rankCount);
+  m_rankCount = (std::max)(1, rankCount);
   if (!m_rankCombo) return;
   const bool blocked = m_rankCombo->blockSignals(true);
   const int prevData = m_rankCombo->currentData().toInt();

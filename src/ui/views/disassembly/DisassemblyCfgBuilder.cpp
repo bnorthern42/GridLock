@@ -326,7 +326,7 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
       out.activeSymbol = QStringLiteral("sym.") + symName;
     }
 
-    ParsedCfgInst inst{i, addr, line.trimmed(), mnem, 0, false, false, false};
+    ParsedCfgInst inst = {i, addr, line.trimmed(), mnem, 0, false, false, false};
     if (mnem == QStringLiteral("jmp") || mnem == QStringLiteral("jmpq")) {
       inst.isUnconditionalBranch = true;
     } else if (condBranches.contains(mnem)) {
@@ -429,7 +429,7 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(
                     .arg(body);
     }
 
-    ParsedCfgInst inst{
+    ParsedCfgInst inst = {
         lineIdx,
         d.address,
         rawLine,

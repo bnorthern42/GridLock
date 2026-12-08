@@ -243,7 +243,7 @@ void lex_line(std::string_view line,
 }
 
 [[nodiscard]] int utf8_to_u16(std::string_view utf8, size_t target_byte) noexcept {
-  const size_t clamped = std::min(target_byte, utf8.size());
+  const size_t clamped = (std::min)(target_byte, utf8.size());
   size_t pos = 0;
   int u16 = 0;
   while (pos < utf8.size() && pos < clamped) {
@@ -368,13 +368,13 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
   size_t winLast = (line_cnt > 0) ? (line_cnt - 1) : 0;
   if (large && line_cnt > 0) {
     size_t visFirst = 0;
-    size_t visLast = std::min(line_cnt - 1, size_t{200});
+    size_t visLast = (std::min)(line_cnt - 1, size_t{200});
     if (m_viewport != nullptr) {
       visFirst = m_viewport->first_visible_line();
-      visLast = std::max(visFirst + 120, m_viewport->last_visible_line());
+      visLast = (std::max)(visFirst + 120, m_viewport->last_visible_line());
     }
     winFirst = (visFirst > 64) ? (visFirst - 64) : 0;
-    winLast = std::min(line_cnt - 1, visLast + 64);
+    winLast = (std::min)(line_cnt - 1, visLast + 64);
   }
 
   const uint64_t req_seq = m_latestRequestSeq.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -411,10 +411,10 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
     if (!job.has_value()) continue;
 
     const size_t line_cnt = job->snapshot.line_count();
-    const size_t first_ln = (line_cnt > 0) ? std::min(job->first_line, line_cnt - 1) : 0;
-    const size_t last_ln = (line_cnt > 0) ? std::min(job->last_line, line_cnt - 1) : 0;
+    const size_t first_ln = (line_cnt > 0) ? (std::min)(job->first_line, line_cnt - 1) : 0;
+    const size_t last_ln = (line_cnt > 0) ? (std::min)(job->last_line, line_cnt - 1) : 0;
     const size_t span_cnt = (line_cnt > 0 && last_ln >= first_ln) ? (last_ln - first_ln + 1) : 0;
-    HighlightBatch batch{job->revision, job->request_seq, job->language, first_ln, last_ln, {}};
+    HighlightBatch batch = {job->revision, job->request_seq, job->language, first_ln, last_ln, {}};
     batch.line_spans.resize(span_cnt);
     bool in_block = false;
     for (size_t i = 0; i < span_cnt; ++i) {
@@ -458,7 +458,7 @@ void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
     }
   } else {
     m_sparseLineSpans.clear();
-    const size_t targetLines = std::max(docLineCount, batch.first_line + batch.line_spans.size());
+    const size_t targetLines = (std::max)(docLineCount, batch.first_line + batch.line_spans.size());
     if (m_appliedLineSpans.size() != targetLines) {
       m_appliedLineSpans.resize(targetLines);
     }

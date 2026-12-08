@@ -281,7 +281,7 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
 
   static QString normalizeUriOrPath(const QString& raw);
 
-  gridlock_buf_api_t m_vtable{};
+  gridlock_buf_api_t m_vtable = {};
   mutable std::recursive_mutex m_mutex;
   std::atomic<uint64_t> m_applyingPluginBufId{GRIDLOCK_INVALID_BUF_ID};
   uint64_t m_nextBufferId = 1u;

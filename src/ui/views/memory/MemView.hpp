@@ -188,11 +188,11 @@ private:
     bool m_isPoppedOut = false;
     QString m_lastStyledThemeId;
     QString m_activeExamineFormat;
-    RankAddressResolver m_addressResolver{};
-    RankBytesFetcher m_bytesFetcher{};
-    RankPidGetter m_pidGetter{};
-    StructLayoutResolver m_structResolver{};
-    gridlock::core::hpc::StructLayoutReport m_typedOverlay{};
+    RankAddressResolver m_addressResolver = {};
+    RankBytesFetcher m_bytesFetcher = {};
+    RankPidGetter m_pidGetter = {};
+    StructLayoutResolver m_structResolver = {};
+    gridlock::core::hpc::StructLayoutReport m_typedOverlay = {};
     uint64_t m_typedOverlayBaseAddress = 0ULL;
     bool m_hasTypedOverlay = false;
 };

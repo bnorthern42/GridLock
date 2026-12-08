@@ -153,7 +153,7 @@ private:
                          const QColor& axisCol, const QColor& textCol) const;
 
     ArrayPlotDialog* m_owner = nullptr;
-    QPoint m_hoverPos{-1, -1};
+    QPoint m_hoverPos = {-1, -1};
     bool m_logScale = false;
 
     bool m_isDraggingZoom = false;

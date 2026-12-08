@@ -215,7 +215,7 @@ void EditorGutter::set_rank_locations(std::vector<RankLocation> ranks) {
   if (m_buffer != nullptr && m_buffer->line_count() > 0) {
     m_rankEntries.reserve(ranks.size());
     for (const auto& r : ranks) {
-      const size_t clamped_line = std::min(r.line, m_buffer->line_count() - 1);
+      const size_t clamped_line = (std::min)(r.line, m_buffer->line_count() - 1);
       const size_t start_byte = m_buffer->line_range(clamped_line).start_byte;
       const auto id = m_buffer->create_anchor(
           start_byte, core::editor::Gravity::Right, core::editor::AnchorCategory::RankPC,
@@ -286,9 +286,9 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     const size_t first_vis_row = static_cast<size_t>(std::floor(paint_top / line_h));
     const size_t last_vis_row = static_cast<size_t>(std::floor(paint_bot / line_h));
     const size_t first_line =
-        std::min(m_buffer->visual_row_to_buffer_line(first_vis_row), total_lines - 1);
+        (std::min)(m_buffer->visual_row_to_buffer_line(first_vis_row), total_lines - 1);
     const size_t last_line =
-        std::min(m_buffer->visual_row_to_buffer_line(last_vis_row), total_lines - 1);
+        (std::min)(m_buffer->visual_row_to_buffer_line(last_vis_row), total_lines - 1);
 
     const std::vector<size_t> bp_lines = breakpoint_lines();
     const std::vector<size_t> lp_lines = logpoint_lines();
@@ -438,7 +438,7 @@ void EditorGutter::sync_geometry_and_margins() {
     m_viewport->set_left_gutter_margin(m_cachedWidth);
     const QRect cr = m_viewport->contentsRect();
     const int vp_h = (m_viewport->viewport() != nullptr) ? m_viewport->viewport()->height() : cr.height();
-    setGeometry(cr.left(), cr.top(), m_cachedWidth, std::max(1, vp_h));
+    setGeometry(cr.left(), cr.top(), m_cachedWidth, (std::max)(1, vp_h));
   }
 }
 

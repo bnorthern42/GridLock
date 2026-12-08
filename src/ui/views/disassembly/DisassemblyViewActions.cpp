@@ -138,7 +138,7 @@ void DisassemblyView::syncModeBadge() {
                                                                           : QStringLiteral("DISASM"));
   m_modeBadge->setText(modeText);
   m_modeBadge->ensurePolished();
-  const int badgeW = std::max(44, m_modeBadge->fontMetrics().horizontalAdvance(modeText) + 14);
+  const int badgeW = (std::max)(44, m_modeBadge->fontMetrics().horizontalAdvance(modeText) + 14);
   m_modeBadge->setMinimumWidth(badgeW);
   m_modeBadge->setFixedWidth(badgeW);
 }
@@ -157,7 +157,7 @@ void DisassemblyView::updateViewModeLayout() {
   setBtnCheckedBlocked(m_modeToggleBtn, !m_splitGraphDecompiler && !m_decompilerMode && m_graphMode);
   if (m_modeToggleBtn) {
     m_modeToggleBtn->setText(m_graphMode ? QStringLiteral("Linear (Space)") : QStringLiteral("CFG (Space)"));
-    m_modeToggleBtn->setMinimumWidth(std::max(m_modeToggleBtn->sizeHint().width(), m_modeToggleBtn->fontMetrics().horizontalAdvance(m_modeToggleBtn->text()) + 14));
+    m_modeToggleBtn->setMinimumWidth((std::max)(m_modeToggleBtn->sizeHint().width(), m_modeToggleBtn->fontMetrics().horizontalAdvance(m_modeToggleBtn->text()) + 14));
   }
   auto showDecompPane = [this]() {
     if (m_decompilerEdit) m_decompilerEdit->setMinimumWidth(180);
@@ -167,19 +167,19 @@ void DisassemblyView::updateViewModeLayout() {
   if (m_splitGraphDecompiler) {
     if (m_stack) { m_stack->show(); m_stack->setCurrentIndex(1); }
     showDecompPane();
-    if (sp) { const int totalW = std::max(420, width()); sp->setSizes({totalW / 2, totalW / 2}); }
+    if (sp) { const int totalW = (std::max)(420, width()); sp->setSizes({totalW / 2, totalW / 2}); }
     rebuildCfgScene(); refreshDecompilerView(); repositionMinimapOverlay(); return;
   }
   if (m_decompilerMode) {
     if (m_stack) m_stack->hide();
     showDecompPane();
-    if (sp) sp->setSizes({0, std::max(180, width())});
+    if (sp) sp->setSizes({0, (std::max)(180, width())});
     refreshDecompilerView();
     repositionMinimapOverlay();
   } else {
     if (m_decompilerEdit) { m_decompilerEdit->setMinimumWidth(0); m_decompilerEdit->resize(0, m_decompilerEdit->height()); }
     if (m_decompilerPage) { m_decompilerPage->setMinimumWidth(0); m_decompilerPage->resize(0, m_decompilerPage->height()); m_decompilerPage->hide(); }
-    if (sp) sp->setSizes({std::max(420, width()), 0});
+    if (sp) sp->setSizes({(std::max)(420, width()), 0});
     if (m_stack) { m_stack->show(); m_stack->setCurrentIndex(m_graphMode ? 1 : 0); }
     if (m_graphMode) {
       m_cfgUserScrolled = false;

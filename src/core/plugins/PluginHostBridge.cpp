@@ -64,7 +64,7 @@ PluginHostBridge::~PluginHostBridge() {
 }
 
 gridlock_host_api_t PluginHostBridge::makeHostApi(PluginBindingContext* bindingCtx) const noexcept {
-  gridlock_host_api_t api{};
+  gridlock_host_api_t api = {};
   api.api_version = GRIDLOCK_PLUGIN_API_VERSION;
   api.struct_size = static_cast<uint32_t>(sizeof(gridlock_host_api_t));
   api.host_ctx = bindingCtx;

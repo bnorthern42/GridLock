@@ -173,7 +173,7 @@ int DapCoordinator::sendRequest(const QString& command,
     const qint64 nowMs = m_requestClock.isValid() ? m_requestClock.elapsed() : 0;
     m_pendingRequests.insert(seq, PendingDapRequest{command, nowMs + m_requestTimeoutMs, std::move(onTimeout)});
     if (m_requestTimeoutTimer && !m_requestTimeoutTimer->isActive()) {
-      m_requestTimeoutTimer->start(std::min(1000, std::max(10, m_requestTimeoutMs / 2)));
+      m_requestTimeoutTimer->start((std::min)(1000, (std::max)(10, m_requestTimeoutMs / 2)));
     }
   }
   sendRawMessage(request);
@@ -185,7 +185,7 @@ void DapCoordinator::setRequestTimeoutMs(int timeoutMs) {
   if (!m_requestTimeoutTimer) return;
   if (m_requestTimeoutMs <= 0) { m_requestTimeoutTimer->stop(); return; }
   if (m_requestTimeoutTimer->isActive()) {
-    m_requestTimeoutTimer->start(std::min(1000, std::max(10, m_requestTimeoutMs / 2)));
+    m_requestTimeoutTimer->start((std::min)(1000, (std::max)(10, m_requestTimeoutMs / 2)));
   }
 }
 
@@ -632,12 +632,12 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       const QJsonObject body = message["body"].toObject();
       const bool allCont = body["allThreadsContinued"].toBool(true);
       const int tid = body["threadId"].toInt(0);
-      transitionToRunningState((allCont || tid <= 0) ? -1 : std::max(0, tid - 1));
+      transitionToRunningState((allCont || tid <= 0) ? -1 : (std::max)(0, tid - 1));
     } else if (event == "stopped") {
       const QJsonObject body = message["body"].toObject();
       const QString reason = body["reason"].toString();
       const int threadId = body["threadId"].toInt(1);
-      const int rankId = std::max(0, threadId - 1);
+      const int rankId = (std::max)(0, threadId - 1);
       m_activeThreadIds[rankId] = threadId;
       invalidateActiveFrames(rankId);
 

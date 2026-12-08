@@ -481,7 +481,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
       if (!line.contains(QLatin1String("^error"))) {
         static const QRegularExpression cpRe(QStringLiteral("checkpoint\\s+(\\d+)\\s*:\\s*fork returned pid\\s+(\\d+)"), QRegularExpression::CaseInsensitiveOption);
         if (const auto m = cpRe.match(buf); m.hasMatch()) {
-          ProcessCheckpoint cp{m.captured(1).toInt(), rankId, m.captured(2).toLongLong(), QString(), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs), note};
+          ProcessCheckpoint cp = {m.captured(1).toInt(), rankId, m.captured(2).toLongLong(), QString(), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs), note};
           if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId]) {
             const auto& st = m_processes[rankId]->state;
             const QString fn = st.currentFunction.isEmpty() ? QStringLiteral("main") : st.currentFunction;

@@ -142,7 +142,7 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     m_searchSubmitBtn = new QPushButton(tr("Search"), this);
     m_searchSubmitBtn->setObjectName(QStringLiteral("packageSearchSubmitBtn"));
     m_searchSubmitBtn->setFixedHeight(22);
-    m_searchSubmitBtn->setMinimumWidth(std::max(64, m_searchSubmitBtn->sizeHint().width() + 14));
+    m_searchSubmitBtn->setMinimumWidth((std::max)(64, m_searchSubmitBtn->sizeHint().width() + 14));
     m_searchSubmitBtn->setToolTip(tr("Execute package search (Enter)"));
 
     auto makeModeBtn = [&](const QString& text, const QString& objName, PackageViewMode mode, bool checked) {
@@ -156,8 +156,8 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     m_rawModeBtn = makeModeBtn(tr(">_ Raw"), QStringLiteral("pmRawViewBtn"), PackageViewMode::Raw, false);
     reloadStyle();
 
-    if (m_refreshBtn) { m_refreshBtn->disconnect(this); m_refreshBtn->setText(tr("⟳ Refresh")); m_refreshBtn->setMinimumWidth(std::max(84, m_refreshBtn->sizeHint().width() + 16)); m_refreshBtn->setFixedHeight(22); }
-    if (m_clearBtn) { m_clearBtn->disconnect(this); m_clearBtn->setMinimumWidth(std::max(52, m_clearBtn->sizeHint().width() + 16)); m_clearBtn->setFixedHeight(22); }
+    if (m_refreshBtn) { m_refreshBtn->disconnect(this); m_refreshBtn->setText(tr("⟳ Refresh")); m_refreshBtn->setMinimumWidth((std::max)(84, m_refreshBtn->sizeHint().width() + 16)); m_refreshBtn->setFixedHeight(22); }
+    if (m_clearBtn) { m_clearBtn->disconnect(this); m_clearBtn->setMinimumWidth((std::max)(52, m_clearBtn->sizeHint().width() + 16)); m_clearBtn->setFixedHeight(22); }
 
     if (topBar) {
         auto* backendLbl = new QLabel(tr("Backend:"), this);

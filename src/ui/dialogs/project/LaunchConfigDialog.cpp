@@ -224,7 +224,7 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   m_targetCombo->setCurrentText(cfg.targetBinary);
   m_argsEdit->setText(cfg.programArgs);
   m_workDirEdit->setText(cfg.workingDirectory);
-  m_ranksSpin->setValue(std::max(1, cfg.mpiRanks));
+  m_ranksSpin->setValue((std::max)(1, cfg.mpiRanks));
   m_mpiArgsEdit->setText(cfg.mpiArgs);
   if (m_pmpiSidecarCheck) m_pmpiSidecarCheck->setChecked(cfg.enablePmpiQueueSidecar);
   const int pIdx = m_buildProfileCombo->findText(cfg.buildProfile, Qt::MatchFixedString);
@@ -309,7 +309,7 @@ void LaunchConfigDialog::duplicateSelectedConfiguration() {
 void LaunchConfigDialog::removeSelectedConfiguration() {
   if (m_configs.size() <= 1 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
   m_configs.removeAt(m_selectedIndex);
-  const int nextIdx = std::min(m_selectedIndex, static_cast<int>(m_configs.size()) - 1);
+  const int nextIdx = (std::min)(m_selectedIndex, static_cast<int>(m_configs.size()) - 1);
   refreshListLabels();
   m_selectedIndex = nextIdx;
   {

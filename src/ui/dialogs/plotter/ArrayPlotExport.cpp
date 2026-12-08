@@ -70,17 +70,17 @@ QVector<double> ArrayPlotDialog::decodeStridedBytes(
     if (outComplexPairs) outComplexPairs->clear();
     const int elemSize = byteSizeOf(type);
     const int totalAvailable = static_cast<int>(rawBytes.size()) / elemSize;
-    const int safeOffset = std::max(0, offset);
-    const int safeStride = std::max(1, stride);
+    const int safeOffset = (std::max)(0, offset);
+    const int safeStride = (std::max)(1, stride);
     if (totalAvailable <= safeOffset) return {};
 
     const int stridedAvailable = (totalAvailable - safeOffset - 1) / safeStride + 1;
-    const int count = (maxCount > 0) ? std::min(stridedAvailable, maxCount) : stridedAvailable;
+    const int count = (maxCount > 0) ? (std::min)(stridedAvailable, maxCount) : stridedAvailable;
     if (count <= 0) return {};
 
     auto readAt = [](const char* src, auto tag) -> double {
         using T = decltype(tag);
-        T v{};
+        T v = {};
         std::memcpy(&v, src, sizeof(v));
         return static_cast<double>(v);
     };
@@ -178,12 +178,12 @@ bool ArrayPlotDialog::loadFromRawBytes(const QByteArray& rawBytes, ElementType t
     if (offset >= 0) setSliceOffset(effOffset);
     if (stride > 0) setSliceStride(effStride);
 
-    const int effRows = std::max(1, rows);
-    const uint64_t depth64 = static_cast<uint64_t>(std::max(1, m_depth));
-    const uint64_t elemSize = static_cast<uint64_t>(std::max(1, byteSizeOf(type)));
+    const int effRows = (std::max)(1, rows);
+    const uint64_t depth64 = static_cast<uint64_t>((std::max)(1, m_depth));
+    const uint64_t elemSize = static_cast<uint64_t>((std::max)(1, byteSizeOf(type)));
     const uint64_t maxAvail = static_cast<uint64_t>(std::max<qsizetype>(0, rawBytes.size())) / elemSize;
-    const uint64_t maxInt = static_cast<uint64_t>(std::numeric_limits<int>::max());
-    const uint64_t cap64 = std::min(maxAvail, maxInt);
+    const uint64_t maxInt = static_cast<uint64_t>((std::numeric_limits<int>::max)());
+    const uint64_t cap64 = (std::min)(maxAvail, maxInt);
 
     int requestedCount = 0;
     if (cols > 0) {
@@ -198,7 +198,7 @@ bool ArrayPlotDialog::loadFromRawBytes(const QByteArray& rawBytes, ElementType t
         }
         requestedCount = static_cast<int>(total64);
     } else if (m_hasExplicitSliceCount && effRows == 1 && m_depth == 1) {
-        requestedCount = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(std::max(1, m_cols)), cap64));
+        requestedCount = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>((std::max)(1, m_cols)), cap64));
     }
 
     QVector<QPair<double, double>> pairs;
@@ -210,7 +210,7 @@ bool ArrayPlotDialog::loadFromRawBytes(const QByteArray& rawBytes, ElementType t
     const uint64_t denom = static_cast<uint64_t>(effRows) * depth64;
     const int effCols = (cols > 0)
                             ? cols
-                            : std::max(1, static_cast<int>(static_cast<uint64_t>(decoded.size()) / std::max<uint64_t>(1ULL, denom)));
+                            : (std::max)(1, static_cast<int>(static_cast<uint64_t>(decoded.size()) / std::max<uint64_t>(1ULL, denom)));
     setSamples(decoded, effRows, effCols);
     m_complexPairs = std::move(pairs);
     if (m_tensorModel) {
@@ -223,8 +223,8 @@ void ArrayPlotDialog::setSamples(const QVector<double>& samples, int rows, int c
     if (!m_currentSamples.isEmpty()) m_previousSamples = m_currentSamples;
     m_currentSamples = samples;
     m_complexPairs.clear();
-    const int effRows = std::max(1, rows);
-    const int effCols = (cols > 0) ? cols : std::max(1, static_cast<int>(samples.size()) / (effRows * std::max(1, m_depth)));
+    const int effRows = (std::max)(1, rows);
+    const int effCols = (cols > 0) ? cols : (std::max)(1, static_cast<int>(samples.size()) / (effRows * (std::max)(1, m_depth)));
     setDimensions(effRows, effCols);
     if (m_tensorModel) {
         m_tensorModel->setSourceData(&m_currentSamples, nullptr);
@@ -266,7 +266,7 @@ void ArrayPlotDialog::appendScalarSample(double value, int rankId) {
         m_complexPairs.clear();
         m_currentSamples = m_scalarHistory;
         m_rows = 1;
-        m_cols = std::max(1, static_cast<int>(m_scalarHistory.size()));
+        m_cols = (std::max)(1, static_cast<int>(m_scalarHistory.size()));
         if (m_tensorModel) {
             m_tensorModel->setSourceData(&m_currentSamples, nullptr);
             m_tensorModel->setShape(m_cols, m_rows, 1);
@@ -313,8 +313,8 @@ bool ArrayPlotDialog::undoClearHistory() {
     if (m_depthSpin) { QSignalBlocker b(m_depthSpin); m_depthSpin->setValue(m_depth); }
     if (m_zSliceSpin) {
         QSignalBlocker b(m_zSliceSpin);
-        m_zSliceSpin->setMaximum(std::max(0, m_depth - 1));
-        m_zSliceSpin->setValue(std::clamp(m_zSliceSpin->value(), 0, std::max(0, m_depth - 1)));
+        m_zSliceSpin->setMaximum((std::max)(0, m_depth - 1));
+        m_zSliceSpin->setValue(std::clamp(m_zSliceSpin->value(), 0, (std::max)(0, m_depth - 1)));
     }
     if (m_tensorModel) {
         m_tensorModel->setSourceData(&m_currentSamples, m_complexPairs.isEmpty() ? nullptr : &m_complexPairs);

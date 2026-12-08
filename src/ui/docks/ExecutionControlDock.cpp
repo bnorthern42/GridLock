@@ -455,7 +455,7 @@ bool ExecutionControlDock::focusSourceLocation(const QString& filePath, int line
 
 void ExecutionControlDock::setBackendAndRankSummary(DebuggerBackendKind backend, int activeRanks) {
   m_backendKind = backend;
-  m_activeRankCount = std::max(0, activeRanks);
+  m_activeRankCount = (std::max)(0, activeRanks);
   if (m_uiBuilt) updateFooterLabels();
 }
 

@@ -391,7 +391,7 @@ int main(int argc, char* argv[]) {
       window.applyCliLaunchOptions(launchBin, parser.programArgs());
       const int configuredRanks = (parser.ranks() > 0)
                                       ? parser.ranks()
-                                      : std::max(1, gridlock::core::ConfigManager::instance().defaultRanks());
+                                      : (std::max)(1, gridlock::core::ConfigManager::instance().defaultRanks());
       if (parser.isHeadless() || QGuiApplication::platformName() == QStringLiteral("offscreen")) {
         auto* coord = window.coordinator();
         using CoordBase = std::remove_pointer_t<decltype(coord)>;

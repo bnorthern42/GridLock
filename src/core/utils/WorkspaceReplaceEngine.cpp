@@ -146,7 +146,7 @@ QVector<int> buildLineStarts(const QString& text) {
 
 int lineIndexForOffset(const QVector<int>& lineStarts, int offset) {
   auto it = std::upper_bound(lineStarts.cbegin(), lineStarts.cend(), offset);
-  return std::max(0, static_cast<int>(it - lineStarts.cbegin()) - 1);
+  return (std::max)(0, static_cast<int>(it - lineStarts.cbegin()) - 1);
 }
 
 QString extractLineText(const QString& text, const QVector<int>& lineStarts, int lineIdx) {

@@ -322,7 +322,7 @@ std::vector<AstByteRange> ast_ancestors_at_byte_offset(const PieceTable& table,
   const size_t n = text.size();
   if (n == 0) return {};
 
-  const size_t pos = std::min(byte_offset, n - 1);
+  const size_t pos = (std::min)(byte_offset, n - 1);
   const auto mask = build_non_code_mask(text);
   const auto pairs = collect_delim_pairs(text, mask);
   const auto symbols = extract_ast_symbols(table);

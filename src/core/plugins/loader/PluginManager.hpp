@@ -217,7 +217,7 @@ class PluginManager : public QObject {
     QString libraryPath;
     QString sha256Hex;
     PluginScope scope = PluginScope::UserGlobal;
-    gridlock_plugin_descriptor_t descriptor{};
+    gridlock_plugin_descriptor_t descriptor = {};
     std::unique_ptr<PluginBindingContext> bindingCtx;
     std::unique_ptr<gridlock_host_api_t> hostApi;
     std::unique_ptr<QLibrary> library;

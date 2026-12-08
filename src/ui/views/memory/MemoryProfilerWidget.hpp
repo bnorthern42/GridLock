@@ -160,7 +160,7 @@ class MemoryProfilerWidget : public QWidget {
   MemoryTreemapCanvas* m_canvas = nullptr;
   QTableWidget* m_table = nullptr;
 
-  RankPidGetter m_pidGetter{};
+  RankPidGetter m_pidGetter = {};
   int m_rankCount = 1;
   qint64 m_lastPid = 0;
   int m_sortColumn = 2;

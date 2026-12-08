@@ -642,7 +642,7 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
     }
     if (targetNode) {
         targetNode->varobjName = varobjName;
-        targetNode->numChildren = std::max(targetNode->numChildren, numChildren);
+        targetNode->numChildren = (std::max)(targetNode->numChildren, numChildren);
         if (!type.isEmpty() && (targetNode->type.isEmpty() || targetNode->type == QLatin1String("compound"))) {
             targetNode->type = type;
         }

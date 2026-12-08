@@ -39,8 +39,8 @@ QVector<int> expandRankTargets(const TriggerScope& scope, const IBackendCoordina
     case TriggerScopeKind::AllRanks:
       return {-1};
     case TriggerScopeKind::RankRange: {
-      const int64_t lo = std::max<int64_t>(0, std::min(scope.rangeStart, scope.rangeEnd));
-      int64_t hi = std::max(scope.rangeStart, scope.rangeEnd);
+      const int64_t lo = std::max<int64_t>(0, (std::min)(scope.rangeStart, scope.rangeEnd));
+      int64_t hi = (std::max)(scope.rangeStart, scope.rangeEnd);
       if (procCount > 0) hi = std::min<int64_t>(hi, static_cast<int64_t>(procCount) - 1);
       hi = std::min<int64_t>(hi, lo + kMaxExpandedRankSpan - 1);
       QVector<int> out;
@@ -62,7 +62,7 @@ QVector<int> expandRankTargets(const TriggerScope& scope, const IBackendCoordina
       return out.isEmpty() ? QVector<int>{-1} : out;
     }
     case TriggerScopeKind::CurrentThread:
-      return {std::max(0, scope.targetRank)};
+      return {(std::max)(0, scope.targetRank)};
   }
   return {-1};
 }
@@ -116,8 +116,8 @@ void EventPointEditorDialog::setSelectedRanksSpec(const QString& spec) {
 }
 
 void EventPointEditorDialog::setCurrentThreadScope(int rank, int threadId) {
-  m_threadScopeRank = std::max(0, rank);
-  m_threadScopeTid = std::max(1, threadId);
+  m_threadScopeRank = (std::max)(0, rank);
+  m_threadScopeTid = (std::max)(1, threadId);
   if (m_currentThreadRadio) m_currentThreadRadio->setChecked(true);
   updateLivePreview();
 }

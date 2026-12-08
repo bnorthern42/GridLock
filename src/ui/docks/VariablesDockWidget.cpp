@@ -442,12 +442,12 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
                             int activeFrame = 0;
                             if (QWidget* topWin = window()) {
                                 if (const auto* csDock = topWin->findChild<gridlock::ui::CallStackDockWidget*>()) {
-                                    activeFrame = std::max(0, csDock->activeFrameLevel());
+                                    activeFrame = (std::max)(0, csDock->activeFrameLevel());
                                 }
                             }
                             const QByteArray aUtf8 = actId.toUtf8(), nUtf8 = varName.toUtf8();
                             const QByteArray eUtf8 = exprPath.toUtf8(), tUtf8 = varTyp.toUtf8(), vUtf8 = varVal.toUtf8();
-                            GridLockVariableContext ctx{};
+                            GridLockVariableContext ctx = {};
                             ctx.struct_size = static_cast<uint32_t>(sizeof(GridLockVariableContext));
                             ctx.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
                             ctx.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
@@ -472,11 +472,11 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
                             int activeFrame = 0;
                             if (QWidget* topWin = window()) {
                                 if (const auto* csDock = topWin->findChild<gridlock::ui::CallStackDockWidget*>()) {
-                                    activeFrame = std::max(0, csDock->activeFrameLevel());
+                                    activeFrame = (std::max)(0, csDock->activeFrameLevel());
                                 }
                             }
                             const QByteArray symUtf8 = exprPath.toUtf8(), tUtf8 = varTyp.toUtf8(), selUtf8 = varVal.toUtf8();
-                            GridLockSurfaceContext ctx{};
+                            GridLockSurfaceContext ctx = {};
                             ctx.struct_size = static_cast<uint32_t>(sizeof(GridLockSurfaceContext));
                             ctx.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
                             ctx.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;

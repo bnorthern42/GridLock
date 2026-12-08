@@ -225,7 +225,7 @@ std::optional<SessionState> SessionManager::loadSession(const QString& filePath)
                     if (auto v = b->get("address"); v && v->is_string()) bp.address = QString::fromStdString(v->as_string()->get());
                     if (auto v = b->get("enabled"); v && v->is_boolean()) bp.enabled = v->as_boolean()->get();
                     if (auto v = b->get("condition"); v && v->is_string()) bp.condition = QString::fromStdString(v->as_string()->get());
-                    if (auto v = b->get("ignore_count"); v && v->is_integer()) bp.ignoreCount = std::max(0, static_cast<int>(v->as_integer()->get()));
+                    if (auto v = b->get("ignore_count"); v && v->is_integer()) bp.ignoreCount = (std::max)(0, static_cast<int>(v->as_integer()->get()));
                     if (auto* rf = b->get_as<toml::array>("rank_filter")) {
                         for (const auto& rElem : *rf) {
                             if (auto rv = rElem.value<int>(); rv && *rv >= 0) bp.rankFilter.push_back(*rv);

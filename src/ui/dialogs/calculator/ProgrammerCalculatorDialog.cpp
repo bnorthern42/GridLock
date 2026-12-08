@@ -111,10 +111,10 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
 
     auto addBaseRow = [&](int row, const QString& label, const QString& editObj,
                           const QString& copyObj, int radix, QLineEdit** outEdit) {
-        auto* lbl = new QLabel(label, basesGroup); lbl->setMinimumWidth(std::max(48, lbl->sizeHint().width() + 8));
+        auto* lbl = new QLabel(label, basesGroup); lbl->setMinimumWidth((std::max)(48, lbl->sizeHint().width() + 8));
         auto* ed = new QLineEdit(basesGroup); ed->setObjectName(editObj); ed->setFixedHeight(26);
         auto* copyBtn = new QPushButton(tr("Copy"), basesGroup);
-        copyBtn->setObjectName(copyObj); copyBtn->setFixedHeight(26); copyBtn->setMinimumWidth(std::max(56, copyBtn->sizeHint().width() + 16));
+        copyBtn->setObjectName(copyObj); copyBtn->setFixedHeight(26); copyBtn->setMinimumWidth((std::max)(56, copyBtn->sizeHint().width() + 16));
         connect(copyBtn, &QPushButton::clicked, this, [ed]() {
             if (QClipboard* cb = QApplication::clipboard()) cb->setText(ed->text());
         });

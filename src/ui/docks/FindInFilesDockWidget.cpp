@@ -327,8 +327,8 @@ void FindInFilesDockWidget::reloadStyle() {
   const QFont uiF = ThemeManager::uiFont();
   const QFont codeF = ThemeManager::codeFont();
   const QString uiStack = ThemeManager::uiFontCssStack();
-  const qreal uiPt = std::max(8.5, uiF.pointSizeF());
-  const qreal pillPt = std::max(8.0, uiPt - 0.5);
+  const qreal uiPt = (std::max)(8.5, uiF.pointSizeF());
+  const qreal pillPt = (std::max)(8.0, uiPt - 0.5);
 
   setFont(uiF);
   if (m_resultsTree) {

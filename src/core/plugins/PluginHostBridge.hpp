@@ -119,7 +119,7 @@ class PluginHostBridge : public QObject {
   }
   void setRequestTimeoutMs(int timeoutMs) {
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_timeoutMs = std::max(10, timeoutMs);
+    m_timeoutMs = (std::max)(10, timeoutMs);
   }
   int requestTimeoutMs() const {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -187,8 +187,8 @@ class PluginHostBridge : public QObject {
   PluginDiagnosticsStore m_diagnosticsStore;
   std::vector<IPluginSubsystem*> m_subsystems;
 
-  PluginBindingContext m_defaultContext{};
-  gridlock_host_api_t m_hostApi{};
+  PluginBindingContext m_defaultContext = {};
+  gridlock_host_api_t m_hostApi = {};
   mutable std::mutex m_mutex;
   QPointer<gridlock::GdbRankCoordinator> m_coordinator;
   gridlock::core::MpiCollectiveAnalyzer m_ownedCollectiveAnalyzer;

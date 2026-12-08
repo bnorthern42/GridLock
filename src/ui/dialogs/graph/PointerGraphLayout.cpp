@@ -180,7 +180,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
   for (int i = 0; i < n; ++i) if (result.layers[i] == -1) runBfsFromSeeds({i});
 
   int maxLayer = 0;
-  for (int layer : result.layers) maxLayer = std::max(maxLayer, layer);
+  for (int layer : result.layers) maxLayer = (std::max)(maxLayer, layer);
 
   QVector<QVector<int>> layerNodes(maxLayer + 1);
   QVector<int> orderInLayer(n, 0);
@@ -201,7 +201,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
       for (int v : layerNodes[l]) {
         double sum = 0.0; int count = 0;
         for (const auto& e : inEdges[v]) if (result.layers[e.sourceIndex] < l) {
-          sum += static_cast<double>(orderInLayer[e.sourceIndex]) + std::min(0.45, std::max(0, e.sourceRow) * 0.05);
+          sum += static_cast<double>(orderInLayer[e.sourceIndex]) + (std::min)(0.45, (std::max)(0, e.sourceRow) * 0.05);
           ++count;
         }
         bary[v] = (count > 0) ? (sum / count) : static_cast<double>(orderInLayer[v]);
@@ -218,7 +218,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
       for (int u : layerNodes[l]) {
         double sum = 0.0; int count = 0;
         for (const auto& e : outEdges[u]) if (result.layers[e.targetIndex] > l) {
-          sum += static_cast<double>(orderInLayer[e.targetIndex]) - std::min(0.45, std::max(0, e.sourceRow) * 0.05);
+          sum += static_cast<double>(orderInLayer[e.targetIndex]) - (std::min)(0.45, (std::max)(0, e.sourceRow) * 0.05);
           ++count;
         }
         bary[u] = (count > 0) ? (sum / count) : static_cast<double>(orderInLayer[u]);
@@ -237,7 +237,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
   for (int l = 0; l <= maxLayer; ++l) {
     if (l > 0) {
       qreal prevMaxW = config.defaultCardWidth;
-      for (int u : layerNodes[l - 1]) prevMaxW = std::max(prevMaxW, nodes[u].size.width());
+      for (int u : layerNodes[l - 1]) prevMaxW = (std::max)(prevMaxW, nodes[u].size.width());
       layerX[l] = layerX[l - 1] + prevMaxW + config.layerHorizontalGap;
     }
     qreal totalH = 0.0;
@@ -246,7 +246,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
       if (idx + 1 < layerNodes[l].size()) totalH += config.verticalSiblingGap;
     }
     layerHeights[l] = totalH;
-    maxLayerHeight = std::max(maxLayerHeight, totalH);
+    maxLayerHeight = (std::max)(maxLayerHeight, totalH);
   }
 
   for (int l = 0; l <= maxLayer; ++l) {
@@ -262,15 +262,15 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
 QPointF computeIncrementalNodePosition(bool hasParent, const QPointF& parentPos, const QSizeF& parentSize,
                                        const QSizeF& newNodeSize, const QVector<QRectF>& occupiedRects,
                                        const PointerLayoutConfig& config) {
-  const qreal cardW = std::max(config.defaultCardWidth, newNodeSize.width());
+  const qreal cardW = (std::max)(config.defaultCardWidth, newNodeSize.width());
   const qreal cardH = std::max<qreal>(60.0, newNodeSize.height());
-  const qreal candX = hasParent ? (parentPos.x() + std::max(config.defaultCardWidth, parentSize.width()) + config.layerHorizontalGap) : 0.0;
+  const qreal candX = hasParent ? (parentPos.x() + (std::max)(config.defaultCardWidth, parentSize.width()) + config.layerHorizontalGap) : 0.0;
   qreal candY = hasParent ? parentPos.y() : 0.0;
   const qreal padX = 12.0, padY = config.verticalSiblingGap * 0.5;
   for (int guard = 0; guard < 256; ++guard) {
     const QRectF candidate(candX - padX, candY - padY, cardW + 2.0 * padX, cardH + 2.0 * padY);
     qreal pushBottom = -1.0; bool collided = false;
-    for (const QRectF& occ : occupiedRects) if (candidate.intersects(occ)) { collided = true; pushBottom = std::max(pushBottom, occ.bottom()); }
+    for (const QRectF& occ : occupiedRects) if (candidate.intersects(occ)) { collided = true; pushBottom = (std::max)(pushBottom, occ.bottom()); }
     if (!collided) break;
     candY = pushBottom + config.verticalSiblingGap;
   }

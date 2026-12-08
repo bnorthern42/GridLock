@@ -242,7 +242,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   QFont titleFont = font();
   titleFont.setPointSizeF(9.0);
   titleFont.setWeight(QFont::Bold);
-  setMinimumWidth(std::max(150, QFontMetrics(titleFont).horizontalAdvance(QStringLiteral("PROJECT / SYMBOLS")) + 56));
+  setMinimumWidth((std::max)(150, QFontMetrics(titleFont).horizontalAdvance(QStringLiteral("PROJECT / SYMBOLS")) + 56));
   this->setStyleSheet(
       "#ProjectExplorerWidget::close-button, #ProjectExplorerWidget::float-button { icon-size: 14px; width: 20px; height: 20px; }"
       "#ProjectExplorerWidget::close-button:hover, #ProjectExplorerWidget::float-button:hover { background: rgba(255, 255, 255, 0.1); border-radius: 3px; }");

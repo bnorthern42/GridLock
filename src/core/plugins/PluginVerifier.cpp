@@ -60,27 +60,27 @@ void inspectSymbolHygiene(const QString& canonicalPath, bool* outSawInitExport,
       raw[EI_CLASS] != ELFCLASS64 || raw[EI_DATA] != ELFDATA2LSB) {
     return;
   }
-  Elf64_Ehdr eh{};
+  Elf64_Ehdr eh = {};
   std::memcpy(&eh, raw, sizeof(eh));
   if (eh.e_shoff == 0 || eh.e_shentsize < sizeof(Elf64_Shdr) ||
       eh.e_shoff + static_cast<uint64_t>(eh.e_shnum) * eh.e_shentsize > len) {
     return;
   }
   for (uint16_t i = 0; i < eh.e_shnum; ++i) {
-    Elf64_Shdr sh{};
+    Elf64_Shdr sh = {};
     std::memcpy(&sh, raw + eh.e_shoff + static_cast<size_t>(i) * eh.e_shentsize, sizeof(sh));
     if (sh.sh_type != SHT_DYNSYM || sh.sh_entsize < sizeof(Elf64_Sym) ||
         sh.sh_offset + sh.sh_size > len || sh.sh_link >= eh.e_shnum) {
       continue;
     }
-    Elf64_Shdr strSh{};
+    Elf64_Shdr strSh = {};
     std::memcpy(&strSh, raw + eh.e_shoff + static_cast<size_t>(sh.sh_link) * eh.e_shentsize, sizeof(strSh));
     if (strSh.sh_type != SHT_STRTAB || strSh.sh_offset + strSh.sh_size > len) continue;
     const char* strTab = reinterpret_cast<const char*>(raw + strSh.sh_offset);
     const size_t strCap = static_cast<size_t>(strSh.sh_size);
 
     for (uint64_t off = 0; off + sizeof(Elf64_Sym) <= sh.sh_size; off += sh.sh_entsize) {
-      Elf64_Sym sym{};
+      Elf64_Sym sym = {};
       std::memcpy(&sym, raw + sh.sh_offset + off, sizeof(sym));
       if (sym.st_shndx == SHN_UNDEF || sym.st_name >= strCap) continue;
       const unsigned char bind = ELF64_ST_BIND(sym.st_info);
@@ -156,8 +156,8 @@ bool decodeRequiredDescriptorField(const char* raw, const char* fieldName,
 
 struct VerifierHarnessContext {
   PluginBindingContext binding;
-  gridlock_host_api_t baseApi{};
-  gridlock_core_api_t wrappedCore{};
+  gridlock_host_api_t baseApi = {};
+  gridlock_core_api_t wrappedCore = {};
   std::mutex allocMutex;
   QHash<void*, size_t> liveBlocks;
   size_t outstandingBytes = 0u;
@@ -304,7 +304,7 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   wrappedApi.core = &harness.wrappedCore;
   harness.binding.boundApi = &wrappedApi;
 
-  gridlock_plugin_descriptor_t desc{};
+  gridlock_plugin_descriptor_t desc = {};
   desc.api_version = GRIDLOCK_PLUGIN_API_VERSION;
   desc.struct_size = static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t));
 

@@ -372,14 +372,14 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
         m_timepointStartScopeEdit->setText(spec->effectiveStartScope().toDisplayString());
       }
       if (m_timepointStartFileEdit) m_timepointStartFileEdit->setText(spec->file);
-      if (m_timepointStartLineSpin) m_timepointStartLineSpin->setValue(std::max(1, spec->line));
+      if (m_timepointStartLineSpin) m_timepointStartLineSpin->setValue((std::max)(1, spec->line));
       if (m_timepointEndScopeEdit) {
         m_timepointEndScopeEdit->setText(spec->effectiveEndScope().toDisplayString());
       }
       if (m_timepointEndFileEdit) {
         m_timepointEndFileEdit->setText(spec->endFile.trimmed().isEmpty() ? spec->file : spec->endFile);
       }
-      if (m_timepointEndLineSpin) m_timepointEndLineSpin->setValue(std::max(0, spec->endLine));
+      if (m_timepointEndLineSpin) m_timepointEndLineSpin->setValue((std::max)(0, spec->endLine));
     }
   }
   if (m_generalConditionEdit) m_generalConditionEdit->setText(spec->condition);
@@ -502,7 +502,7 @@ void ExecutionControlDock::commitDetailEditsToRegistry() {
 
   if (m_hitPolicyCombo) {
     const uint32_t n = m_hitThresholdSpin
-                           ? static_cast<uint32_t>(std::max(1, m_hitThresholdSpin->value()))
+                           ? static_cast<uint32_t>((std::max)(1, m_hitThresholdSpin->value()))
                            : 1u;
     switch (m_hitPolicyCombo->currentIndex()) {
       case 1:

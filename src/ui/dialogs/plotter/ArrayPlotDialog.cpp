@@ -45,10 +45,10 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     setModal(false);
     clampToAvailableGeometry();
 
-    const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+    const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
     auto* root = new QVBoxLayout(this); root->setContentsMargins(10, 10, 10, 10); root->setSpacing(6);
     auto makeCombo = [this, ctrlMinH](const QString& name, int h) {
-        auto* cb = new QComboBox(this); cb->setObjectName(name); cb->setMinimumHeight(std::max(h, ctrlMinH));
+        auto* cb = new QComboBox(this); cb->setObjectName(name); cb->setMinimumHeight((std::max)(h, ctrlMinH));
         connect(cb, &QComboBox::currentIndexChanged, this, [cb](int idx) {
             if (idx >= 0) cb->setToolTip(cb->itemData(idx, Qt::ToolTipRole).toString());
         });
@@ -63,7 +63,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
         sp->setValue(initV); sp->setMinimumHeight(ctrlMinH); sp->setMaximumWidth(maxW); return sp;
     };
     auto makeBtn = [this, ctrlMinH](const QString& text, const QString& name, int h = 24) {
-        auto* b = new QPushButton(text, this); b->setObjectName(name); b->setMinimumHeight(std::max(h, ctrlMinH)); return b;
+        auto* b = new QPushButton(text, this); b->setObjectName(name); b->setMinimumHeight((std::max)(h, ctrlMinH)); return b;
     };
     auto makeCheck = [this](const QString& text, const QString& name) {
         auto* c = new QCheckBox(text, this); c->setObjectName(name); c->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed); return c;
@@ -73,7 +73,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     auto* topRow = new QHBoxLayout(); topRow->setSpacing(6);
     m_exprEdit = new QLineEdit(this); m_exprEdit->setObjectName(QStringLiteral("arrayPlotExprEdit"));
     m_exprEdit->setPlaceholderText(tr("Expr or slice (e.g., u[16:128:2], data[0], residual)..."));
-    m_exprEdit->setMinimumHeight(std::max(26, ctrlMinH));
+    m_exprEdit->setMinimumHeight((std::max)(26, ctrlMinH));
     m_completerModel = new QStringListModel(this);
     m_completer = new QCompleter(m_completerModel, this);
     m_completer->setCompletionMode(QCompleter::PopupCompletion);
@@ -162,7 +162,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_tableViewBtn = makeBtn(QStringLiteral("Tensor Table"), QStringLiteral("arrayPlotTableViewBtn")); m_tableViewBtn->setCheckable(true);
 
     m_rankCombo = makeCombo(QStringLiteral("arrayPlotRankCombo"), 24);
-    const int initRanks = std::max(1, coordinator ? coordinator->processCount() : 1);
+    const int initRanks = (std::max)(1, coordinator ? coordinator->processCount() : 1);
     for (int r = 0; r < initRanks; ++r) addItemWithTip(m_rankCombo, QStringLiteral("Rank %1").arg(r), r, QStringLiteral("Inspect array memory on MPI Rank %1").arg(r));
     m_overlayRanksCheck = makeCheck(QStringLiteral("Overlay Ranks"), QStringLiteral("arrayPlotOverlayAllRanksCheck"));
     m_rankSubsetEdit = new QLineEdit(QStringLiteral("All"), this);
@@ -262,32 +262,32 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
         if (plotMode() == PlotMode::ScalarHistory) {
             m_currentSamples = m_scalarHistory; m_previousSamples.clear(); m_complexPairs.clear();
-            const int histCols = std::max(1, static_cast<int>(m_scalarHistory.size()));
+            const int histCols = (std::max)(1, static_cast<int>(m_scalarHistory.size()));
             m_rankOverlays = m_rankScalarHistories;
             m_tensorModel->setSourceData(&m_currentSamples, nullptr);
             m_tensorModel->setShape(histCols, 1, 1);
             recomputeStats();
         } else {
-            m_rows = m_rowsSpin ? std::max(1, m_rowsSpin->value()) : m_rows;
-            m_cols = m_colsSpin ? std::max(1, m_colsSpin->value()) : m_cols;
-            m_depth = m_depthSpin ? std::max(1, m_depthSpin->value()) : m_depth;
+            m_rows = m_rowsSpin ? (std::max)(1, m_rowsSpin->value()) : m_rows;
+            m_cols = m_colsSpin ? (std::max)(1, m_colsSpin->value()) : m_cols;
+            m_depth = m_depthSpin ? (std::max)(1, m_depthSpin->value()) : m_depth;
             m_tensorModel->setShape(m_cols, m_rows, m_depth);
         }
         if (m_canvas) { m_canvas->resetZoom(); m_canvas->update(); }
     });
     connect(m_colormapCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { if (m_canvas) m_canvas->update(); });
     connect(m_rowsSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int r) {
-        m_rows = std::max(1, r);
+        m_rows = (std::max)(1, r);
         if (m_rows > 1 && m_modeCombo) m_modeCombo->setCurrentIndex(static_cast<int>(PlotMode::Heatmap2D));
         m_tensorModel->setShape(m_cols, m_rows, m_depth);
         if (m_canvas) m_canvas->update();
     });
     connect(m_colsSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int c) {
-        m_cols = std::max(1, c); m_tensorModel->setShape(m_cols, m_rows, m_depth); if (m_canvas) m_canvas->update();
+        m_cols = (std::max)(1, c); m_tensorModel->setShape(m_cols, m_rows, m_depth); if (m_canvas) m_canvas->update();
     });
     connect(m_depthSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int d) {
-        m_depth = std::max(1, d);
-        if (m_zSliceSpin) { m_zSliceSpin->setRange(0, std::max(0, m_depth - 1)); m_zSliceSpin->setEnabled(m_depth > 1); }
+        m_depth = (std::max)(1, d);
+        if (m_zSliceSpin) { m_zSliceSpin->setRange(0, (std::max)(0, m_depth - 1)); m_zSliceSpin->setEnabled(m_depth > 1); }
         m_tensorModel->setShape(m_cols, m_rows, m_depth);
     });
     connect(m_zSliceSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int z) { m_tensorModel->setZSlice(z); });
@@ -297,10 +297,10 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     });
     connect(m_offsetSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int off) {
         const int base = (m_activeLanguage == gridlock::SourceLanguage::Fortran) ? 1 : 0;
-        m_sliceOffset = std::max(0, off - base);
+        m_sliceOffset = (std::max)(0, off - base);
         if (m_canvas) m_canvas->update();
     });
-    connect(m_strideSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int str) { m_sliceStride = std::max(1, str); if (m_canvas) m_canvas->update(); });
+    connect(m_strideSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int str) { m_sliceStride = (std::max)(1, str); if (m_canvas) m_canvas->update(); });
     connect(m_logScaleCheck, &QCheckBox::toggled, this, [this](bool enabled) { if (m_canvas) m_canvas->setLogScale(enabled); });
     connect(m_resetZoomBtn, &QPushButton::clicked, this, &ArrayPlotDialog::resetZoom);
     connect(m_canvas, &ArrayPlotCanvas::zoomChanged, m_resetZoomBtn, &QPushButton::setEnabled);
@@ -337,24 +337,24 @@ void ArrayPlotDialog::clampToAvailableGeometry(const QRect& availGeometry) {
     }
     int minW = 860, minH = 520, targetW = 1080, targetH = 640;
     if (avail.isValid() && avail.width() > 0 && avail.height() > 0) {
-        const int maxW = std::max(640, avail.width() - 32);
-        const int maxH = std::max(460, avail.height() - 32);
-        minW = std::min(minW, maxW);
-        minH = std::min(minH, maxH);
-        targetW = std::min(targetW, maxW);
-        targetH = std::min(targetH, maxH);
+        const int maxW = (std::max)(640, avail.width() - 32);
+        const int maxH = (std::max)(460, avail.height() - 32);
+        minW = (std::min)(minW, maxW);
+        minH = (std::min)(minH, maxH);
+        targetW = (std::min)(targetW, maxW);
+        targetH = (std::min)(targetH, maxH);
     }
     setMinimumSize(minW, minH);
     resize(targetW, targetH);
     if (avail.isValid()) {
-        const int x = std::clamp(pos().x(), avail.left(), std::max(avail.left(), avail.left() + avail.width() - width()));
-        const int y = std::clamp(pos().y(), avail.top(), std::max(avail.top(), avail.top() + avail.height() - height()));
+        const int x = std::clamp(pos().x(), avail.left(), (std::max)(avail.left(), avail.left() + avail.width() - width()));
+        const int y = std::clamp(pos().y(), avail.top(), (std::max)(avail.top(), avail.top() + avail.height() - height()));
         move(x, y);
     }
 }
 
 void ArrayPlotDialog::updateControlMinimumHeights() {
-    const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+    const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
     for (QPushButton* b : findChildren<QPushButton*>()) b->setMinimumHeight(ctrlMinH);
     for (QLineEdit* e : findChildren<QLineEdit*>()) e->setMinimumHeight(ctrlMinH);
     for (QComboBox* c : findChildren<QComboBox*>()) c->setMinimumHeight(ctrlMinH);
@@ -372,7 +372,7 @@ void ArrayPlotDialog::setCoordinator(::IBackendCoordinator* coordinator) {
             [this](int rankId, const QString& /*address*/, const QByteArray& data) {
                 if (data.isEmpty()) return;
                 if (m_pendingOverlayRanks.remove(rankId)) {
-                    const int count = std::max(1, m_cols);
+                    const int count = (std::max)(1, m_cols);
                     QVector<QPair<double, double>> pairs;
                     const QVector<double> decoded = decodeStridedBytes(
                         data, elementType(), complexComponent(), count, m_sliceOffset, m_sliceStride,
@@ -505,14 +505,14 @@ ArrayPlotDialog::Colormap ArrayPlotDialog::colormap() const {
 void ArrayPlotDialog::setDimensions(int rows, int cols) { setTensorDimensions(cols, rows, m_depth); }
 
 void ArrayPlotDialog::setTensorDimensions(int nx, int ny, int nz) {
-    m_cols = std::max(1, nx); m_rows = std::max(1, ny); m_depth = std::max(1, nz);
+    m_cols = (std::max)(1, nx); m_rows = (std::max)(1, ny); m_depth = (std::max)(1, nz);
     if (m_rowsSpin && m_rowsSpin->value() != m_rows) { QSignalBlocker b(m_rowsSpin); m_rowsSpin->setValue(m_rows); }
     if (m_colsSpin && m_colsSpin->value() != m_cols) { QSignalBlocker b(m_colsSpin); m_colsSpin->setValue(m_cols); }
     if (m_depthSpin && m_depthSpin->value() != m_depth) { QSignalBlocker b(m_depthSpin); m_depthSpin->setValue(m_depth); }
     if (m_zSliceSpin) {
         QSignalBlocker b(m_zSliceSpin);
-        m_zSliceSpin->setRange(0, std::max(0, m_depth - 1));
-        m_zSliceSpin->setValue(std::clamp(m_zSliceSpin->value(), 0, std::max(0, m_depth - 1)));
+        m_zSliceSpin->setRange(0, (std::max)(0, m_depth - 1));
+        m_zSliceSpin->setValue(std::clamp(m_zSliceSpin->value(), 0, (std::max)(0, m_depth - 1)));
         m_zSliceSpin->setEnabled(m_depth > 1);
     }
     if (m_tensorModel) m_tensorModel->setShape(m_cols, m_rows, m_depth);
@@ -521,7 +521,7 @@ void ArrayPlotDialog::setTensorDimensions(int nx, int ny, int nz) {
 }
 
 void ArrayPlotDialog::setZSlice(int zSlice) {
-    if (m_zSliceSpin) m_zSliceSpin->setValue(std::clamp(zSlice, 0, std::max(0, m_depth - 1)));
+    if (m_zSliceSpin) m_zSliceSpin->setValue(std::clamp(zSlice, 0, (std::max)(0, m_depth - 1)));
     else if (m_tensorModel) m_tensorModel->setZSlice(zSlice);
 }
 int ArrayPlotDialog::zSlice() const { return m_tensorModel ? m_tensorModel->zSlice() : 0; }
@@ -568,7 +568,7 @@ void ArrayPlotDialog::setTensorTableActive(bool active) {
 bool ArrayPlotDialog::isTensorTableActive() const { return m_viewStack && m_viewStack->currentIndex() == 1; }
 
 void ArrayPlotDialog::setSliceOffset(int offset) {
-    m_sliceOffset = std::max(0, offset);
+    m_sliceOffset = (std::max)(0, offset);
     const int base = (m_activeLanguage == gridlock::SourceLanguage::Fortran) ? 1 : 0;
     if (m_offsetSpin && m_offsetSpin->value() != m_sliceOffset + base) {
         QSignalBlocker b(m_offsetSpin);
@@ -577,7 +577,7 @@ void ArrayPlotDialog::setSliceOffset(int offset) {
     if (m_canvas) m_canvas->update();
 }
 void ArrayPlotDialog::setSliceStride(int stride) {
-    m_sliceStride = std::max(1, stride);
+    m_sliceStride = (std::max)(1, stride);
     if (m_strideSpin && m_strideSpin->value() != m_sliceStride) { QSignalBlocker b(m_strideSpin); m_strideSpin->setValue(m_sliceStride); }
     if (m_canvas) m_canvas->update();
 }
@@ -593,9 +593,9 @@ QPair<int, int> ArrayPlotDialog::visibleXRange() const { return m_canvas ? m_can
 QPair<int, int> ArrayPlotDialog::visibleYRange() const { return m_canvas ? m_canvas->visibleYRange() : QPair<int, int>{0, 0}; }
 
 void ArrayPlotDialog::setFocusedRank(int rankId) {
-    m_focusedRank = std::max(0, rankId);
+    m_focusedRank = (std::max)(0, rankId);
     if (!m_rankCombo) return;
-    const int needed = std::max(1, std::max(m_coordinator ? m_coordinator->processCount() : 0, m_focusedRank + 1));
+    const int needed = (std::max)(1, (std::max)(m_coordinator ? m_coordinator->processCount() : 0, m_focusedRank + 1));
     QSignalBlocker b(m_rankCombo);
     if (m_rankCombo->count() != needed || m_rankCombo->findData(m_focusedRank) < 0) {
         m_rankCombo->clear();
@@ -611,7 +611,7 @@ QString ArrayPlotDialog::rankSubsetSpec() const { return m_rankSubsetEdit ? m_ra
 QVector<int> ArrayPlotDialog::selectedOverlayRanks(int totalRanks) const {
     return parseRankSubset(rankSubsetSpec(), (totalRanks >= 0) ? totalRanks : (m_coordinator ? m_coordinator->processCount() : 0));
 }
-void ArrayPlotDialog::expectOverlayReadForRank(int rankId) { m_pendingOverlayRanks.insert(std::max(0, rankId)); }
+void ArrayPlotDialog::expectOverlayReadForRank(int rankId) { m_pendingOverlayRanks.insert((std::max)(0, rankId)); }
 bool ArrayPlotDialog::isAutoRefreshEnabled() const { return m_autoRefreshCheck ? m_autoRefreshCheck->isChecked() : true; }
 void ArrayPlotDialog::setAutoRefreshEnabled(bool enabled) { if (m_autoRefreshCheck) m_autoRefreshCheck->setChecked(enabled); }
 
@@ -680,8 +680,8 @@ void ArrayPlotDialog::refreshPlot() {
     if (!baseExpr.isEmpty()) {
         QString sizeErr;
         const qint64 totalBytes64 = computeCheckedPlotReadBytes(
-            std::max(1, m_depth), std::max(1, m_rows), std::max(1, m_cols),
-            m_sliceOffset, std::max(1, m_sliceStride), elementType(), &sizeErr);
+            (std::max)(1, m_depth), (std::max)(1, m_rows), (std::max)(1, m_cols),
+            m_sliceOffset, (std::max)(1, m_sliceStride), elementType(), &sizeErr);
         if (totalBytes64 <= 0) {
             setHoverSummaryText(sizeErr);
             if (m_canvas) m_canvas->update();

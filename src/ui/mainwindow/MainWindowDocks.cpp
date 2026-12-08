@@ -587,9 +587,9 @@ void MainWindow::activateBottomTab(QWidget* page) {
     const QList<int> sizes = mainVertSplitter->sizes();
     const int bottomH = sizes.value(1);
     if (bottomH < 180) {
-      const int totalH = std::max(mainVertSplitter->height(), sizes.value(0) + bottomH);
-      const int targetBottom = std::max(260, totalH * 32 / 100);
-      const int targetTop = std::max(240, totalH - targetBottom);
+      const int totalH = (std::max)(mainVertSplitter->height(), sizes.value(0) + bottomH);
+      const int targetBottom = (std::max)(260, totalH * 32 / 100);
+      const int targetTop = (std::max)(240, totalH - targetBottom);
       mainVertSplitter->setSizes({targetTop, targetBottom});
     }
   }
@@ -749,7 +749,7 @@ void MainWindow::syncProgramOutputForLaunch(int rankCount) {
   if (m_programLaunchCommandEdit && m_coordinator) m_programLaunchCommandEdit->setText(m_coordinator->lastLaunchCommandSummary());
   if (!m_programOutputRankFilter) return;
   m_programOutputRankFilter->blockSignals(true); m_programOutputRankFilter->clear(); m_programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1);
-  for (int r = 0; r < std::max(1, rankCount); ++r) { m_programOutputRankFilter->addItem(QStringLiteral("Rank %1").arg(r), r); } m_programOutputRankFilter->blockSignals(false);
+  for (int r = 0; r < (std::max)(1, rankCount); ++r) { m_programOutputRankFilter->addItem(QStringLiteral("Rank %1").arg(r), r); } m_programOutputRankFilter->blockSignals(false);
   m_programOutputRankFilter->setVisible(rankCount > 1);
 }
 /** @brief Queues one or more cleaned rank stdout/stderr lines and arms the 16ms coalescing timer. */

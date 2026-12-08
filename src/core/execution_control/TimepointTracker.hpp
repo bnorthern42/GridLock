@@ -183,12 +183,12 @@ class TimepointTracker : public QObject {
   struct PendingCrossRankStart {
     int startRank = 0;
     uint64_t sequence = 0;
-    TimePoint ts{};
+    TimePoint ts = {};
   };
 
   struct RankSlot {
     bool hasActiveStart = false;
-    TimePoint activeStart{};
+    TimePoint activeStart = {};
     double lastMs = 0.0;
     double minMs = 0.0;
     double maxMs = 0.0;

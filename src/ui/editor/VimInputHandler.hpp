@@ -145,8 +145,8 @@ class VimInputHandler {
   VimOperatorKind m_pendingOp = VimOperatorKind::None;
   PendingPrefix m_pendingPrefix = PendingPrefix::None;
   bool m_insertUndoGroupOpen = false;
-  core::editor::VimLastCharFind m_lastCharFind{};
-  core::editor::VimMotionSpan m_lastMotionSpan{};
+  core::editor::VimLastCharFind m_lastCharFind = {};
+  core::editor::VimMotionSpan m_lastMotionSpan = {};
 
   // Dot-repeat (`.`) recorder
   std::vector<VimRecordedKey> m_strokeCoreKeys;

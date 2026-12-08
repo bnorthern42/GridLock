@@ -113,7 +113,7 @@ GridLockThemeInfo buildCurrentPluginThemeInfo() {
   const auto& tm = gridlock::core::ThemeManager::instance();
   const QString themeId = tm.activeThemeId().trimmed().isEmpty() ? QStringLiteral("gridlock_slate") : tm.activeThemeId().trimmed();
   const auto pal = tm.paletteForTheme(themeId);
-  GridLockThemeInfo info{static_cast<uint32_t>(sizeof(GridLockThemeInfo)),
+  GridLockThemeInfo info = {static_cast<uint32_t>(sizeof(GridLockThemeInfo)),
                          GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
                          pal.isDark ? 1 : 0, {}, {}, {}, {}, {}, {}, {}, {}, {}};
   std::snprintf(info.theme_id_utf8, sizeof(info.theme_id_utf8), "%s", themeId.toUtf8().constData());
@@ -180,7 +180,7 @@ bool MainWindow::openFileAtLine(const QString& filePath, int lineOneBased, int c
   if (resolved.isEmpty() || !QFileInfo::exists(resolved)) return false;
 
   SourceCodeView* view = m_editorTabManager->navigateToLocation(
-      resolved, std::max(1, lineOneBased), std::max(0, columnOneBased - 1));
+      resolved, (std::max)(1, lineOneBased), (std::max)(0, columnOneBased - 1));
   if (!view) return false;
   m_currentFile = view->currentFile().isEmpty() ? resolved : view->currentFile();
   syncTabBreakpointMetadata(view);
@@ -271,11 +271,11 @@ void MainWindow::initializePluginSubsystem() {
         pAct->setObjectName(QStringLiteral("pluginCtxAct_") + actId);
         connect(pAct, &QAction::triggered, this,
                 [this, bridge, lookupEditorVarType, actId, filePath, lineOneBased, colOneBased, symbol, selectedText]() {
-                  const int frameLvl = m_callStackDockWidget ? std::max(0, m_callStackDockWidget->activeFrameLevel()) : 0;
+                  const int frameLvl = m_callStackDockWidget ? (std::max)(0, m_callStackDockWidget->activeFrameLevel()) : 0;
                   const QString symType = lookupEditorVarType(!symbol.isEmpty() ? symbol : selectedText.trimmed());
                   const QByteArray symUtf8 = symbol.toUtf8(), typeUtf8 = symType.toUtf8();
                   const QByteArray fileUtf8 = filePath.toUtf8(), selUtf8 = selectedText.toUtf8();
-                  GridLockSurfaceContext ctx{static_cast<uint32_t>(sizeof(GridLockSurfaceContext)),
+                  GridLockSurfaceContext ctx = {static_cast<uint32_t>(sizeof(GridLockSurfaceContext)),
                                              GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
                                              GRIDLOCK_SURFACE_CODE_EDITOR, m_focusedRank, frameLvl,
                                              lineOneBased, colOneBased, -1, sourceLineToAddress(lineOneBased),
@@ -301,9 +301,9 @@ void MainWindow::initializePluginSubsystem() {
         QAction* pAct = plugSub->addAction(act.menuLabel);
         pAct->setObjectName(QStringLiteral("pluginCtxAct_") + actId);
         connect(pAct, &QAction::triggered, this, [this, bridge, actId, filePath, lineOneBased, bpId]() {
-          const int frameLvl = m_callStackDockWidget ? std::max(0, m_callStackDockWidget->activeFrameLevel()) : 0;
+          const int frameLvl = m_callStackDockWidget ? (std::max)(0, m_callStackDockWidget->activeFrameLevel()) : 0;
           const QByteArray fileUtf8 = filePath.toUtf8();
-          GridLockSurfaceContext ctx{static_cast<uint32_t>(sizeof(GridLockSurfaceContext)),
+          GridLockSurfaceContext ctx = {static_cast<uint32_t>(sizeof(GridLockSurfaceContext)),
                                      GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
                                      GRIDLOCK_SURFACE_BREAKPOINTS, m_focusedRank, frameLvl,
                                      lineOneBased, -1, bpId, sourceLineToAddress(lineOneBased),
@@ -418,8 +418,8 @@ void MainWindow::initializePluginSubsystem() {
             uiState->toastBanner->setFixedWidth(bannerW);
             uiState->toastBanner->adjustSize();
             const int sbH = statusBar() ? statusBar()->height() : 24;
-            uiState->toastBanner->move(std::max(12, width() - bannerW - 16),
-                                       std::max(36, height() - uiState->toastBanner->height() - sbH - 12));
+            uiState->toastBanner->move((std::max)(12, width() - bannerW - 16),
+                                       (std::max)(36, height() - uiState->toastBanner->height() - sbH - 12));
             uiState->toastBanner->show();
             uiState->toastBanner->raise();
             uiState->toastTimer->start(std::clamp(durationMs, 500, 30000));
@@ -731,7 +731,7 @@ void MainWindow::rebuildToolsPluginsMenu() {
       connect(act, &QAction::triggered, this, [this, id, label, hint, isMenuPath]() {
         if (!m_pluginManager) return;
         const QByteArray idUtf8 = id.toUtf8(), lblUtf8 = label.toUtf8(), hintUtf8 = hint.toUtf8();
-        GridLockCommandSpec spec{static_cast<uint32_t>(sizeof(GridLockCommandSpec)),
+        GridLockCommandSpec spec = {static_cast<uint32_t>(sizeof(GridLockCommandSpec)),
                                  GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
                                  m_focusedRank, m_coordinator ? m_coordinator->processCount() : 0,
                                  idUtf8.constData(), lblUtf8.constData(),

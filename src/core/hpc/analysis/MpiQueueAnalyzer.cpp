@@ -150,7 +150,7 @@ void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
   connect(m_coordinator, &::IBackendCoordinator::stackTraceUpdated, this,
           [this](int rankId, const QVector<::StackFrameEntry>&) {
             if (!m_shmPrefix.isEmpty()) {
-              (void)ingestSharedMemorySession(m_shmPrefix, std::max(8, m_coordinator ? m_coordinator->processCount() : 8));
+              (void)ingestSharedMemorySession(m_shmPrefix, (std::max)(8, m_coordinator ? m_coordinator->processCount() : 8));
             } else {
               probeRankViaGdb(rankId);
             }
@@ -165,7 +165,7 @@ void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
               }
               if (st.isStopped() || st.isFinalizing()) {
                 if (!m_shmPrefix.isEmpty()) {
-                  (void)ingestSharedMemorySession(m_shmPrefix, std::max(8, gdb->processCount()));
+                  (void)ingestSharedMemorySession(m_shmPrefix, (std::max)(8, gdb->processCount()));
                 }
                 if (st.isFinalizing()) markRankFinalizing(rankId);
                 else markRankPaused(rankId);
@@ -322,7 +322,7 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
   const QString posixPrefix = clean.startsWith(QLatin1Char('/')) ? clean : (QLatin1Char('/') + clean);
   bool anyLoaded = false;
 
-  for (int r = 0; r < std::max(1, maxRanks); ++r) {
+  for (int r = 0; r < (std::max)(1, maxRanks); ++r) {
     const QByteArray segName = QStringLiteral("%1_r%2").arg(posixPrefix).arg(r).toUtf8();
     const int fd = ::shm_open(segName.constData(), O_RDONLY, 0600);
     if (fd < 0) continue;
@@ -335,7 +335,7 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     ::close(fd);
     if (mapped == MAP_FAILED) continue;
 
-    gridlock_pmpi_rank_shm_t copy{};
+    gridlock_pmpi_rank_shm_t copy = {};
     bool consistent = false;
     const auto* shmSeg = static_cast<const gridlock_pmpi_rank_shm_t*>(mapped);
     for (int attempt = 0; attempt < 4; ++attempt) {

@@ -169,7 +169,7 @@ int l_ui_create_canvas(lua_State* L) {
     locStr = luaL_optstring(L, 2, "bottom");
     key = lua_isstring(L, 3) ? std::string(lua_tostring(L, 3)) : sanitizeCanvasKey(title.c_str());
   }
-  gridlock_panel_desc_t desc{};
+  gridlock_panel_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.panel_key_utf8 = key.c_str();
   desc.title_utf8 = title.c_str();
@@ -326,9 +326,9 @@ int l_ui_canvas_heatmap(lua_State* L) {
     return 1;
   }
 
-  float autoMin = std::numeric_limits<float>::max(), autoMax = std::numeric_limits<float>::lowest();
+  float autoMin = (std::numeric_limits<float>::max)(), autoMax = std::numeric_limits<float>::lowest();
   for (float v : flat) {
-    if (std::isfinite(v)) { autoMin = std::min(autoMin, v); autoMax = std::max(autoMax, v); }
+    if (std::isfinite(v)) { autoMin = (std::min)(autoMin, v); autoMax = (std::max)(autoMax, v); }
   }
   if (autoMin > autoMax) { autoMin = 0.0f; autoMax = 1.0f; }
 

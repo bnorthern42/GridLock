@@ -483,7 +483,7 @@ bool MpiCollectiveAnalyzer::shouldGuardSingleRankContinue(int targetRank,
   for (auto it = m_ranks.cbegin(); it != m_ranks.cend(); ++it) {
     if (it.value().isActive) ++activeCount;
   }
-  if (std::max(procCount, activeCount) <= 1) return false;
+  if ((std::max)(procCount, activeCount) <= 1) return false;
 
   const auto it = m_ranks.constFind(targetRank);
   if (it == m_ranks.constEnd()) return false;

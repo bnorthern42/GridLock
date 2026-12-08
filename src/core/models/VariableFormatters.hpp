@@ -42,7 +42,7 @@ inline bool isPointerTypeString(QString type) {
          type.endsWith(QLatin1String("__restrict__"))) {
     const qsizetype sp = type.lastIndexOf(QLatin1Char(' '));
     const qsizetype star = type.lastIndexOf(QLatin1Char('*'));
-    const qsizetype cut = std::max(sp, star);
+    const qsizetype cut = (std::max)(sp, star);
     if (cut < 0) {
       break;
     }

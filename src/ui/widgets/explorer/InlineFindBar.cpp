@@ -319,7 +319,7 @@ void InlineFindBar::updatePositionAndStyle() {
     const QFont uiF = gridlock::core::ThemeManager::uiFont();
     setFont(uiF);
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-    const qreal uiPt = std::max(8.5, uiF.pointSizeF() - 1.0);
+    const qreal uiPt = (std::max)(8.5, uiF.pointSizeF() - 1.0);
     const QString accentHoverHex =
         pal.isDark ? QColor(pal.accentHex).lighter(112).name() : QColor(pal.accentHex).darker(112).name();
 
@@ -344,10 +344,10 @@ void InlineFindBar::updatePositionAndStyle() {
     QWidget* vp = m_sourceView ? m_sourceView->viewport() : (m_editor ? m_editor->viewport() : nullptr);
     const int sbW = (vsb && vsb->isVisible()) ? vsb->width() : 14;
     const int leftInset = vp ? vp->geometry().left() : 0;
-    const int availW = std::max(220, hw->width() - leftInset - sbW - 12);
-    const int barW = std::clamp(sizeHint().width(), 240, std::min(510, availW));
-    const int barH = std::max(32, sizeHint().height());
-    const int x = std::max(leftInset + 4, hw->width() - sbW - barW - 8);
+    const int availW = (std::max)(220, hw->width() - leftInset - sbW - 12);
+    const int barW = std::clamp(sizeHint().width(), 240, (std::min)(510, availW));
+    const int barH = (std::max)(32, sizeHint().height());
+    const int x = (std::max)(leftInset + 4, hw->width() - sbW - barW - 8);
     const int y = hw->contentsRect().top() + 6;
     setGeometry(x, y, barW, barH);
 }

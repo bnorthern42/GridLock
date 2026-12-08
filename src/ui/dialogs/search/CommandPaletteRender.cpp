@@ -29,7 +29,7 @@ public:
         : QStyledItemDelegate(parent) {}
 
     QSize sizeHint(const QStyleOptionViewItem& opt, const QModelIndex&) const override {
-        const int rowH = std::max(42, opt.fontMetrics.height() * 2 + 14);
+        const int rowH = (std::max)(42, opt.fontMetrics.height() * 2 + 14);
         return QSize(420, rowH);
     }
 
@@ -90,9 +90,9 @@ public:
         }
 
         const int line1Top = rr.top() + 3;
-        const int line1H = std::max(18, opt.fontMetrics.height() + 2);
+        const int line1H = (std::max)(18, opt.fontMetrics.height() + 2);
         QFont tagFont = opt.font;
-        tagFont.setPointSize(std::max(8, opt.font.pointSize() - 2));
+        tagFont.setPointSize((std::max)(8, opt.font.pointSize() - 2));
         tagFont.setBold(true);
         p->setFont(tagFont);
 
@@ -107,7 +107,7 @@ public:
         int rightLimit = rr.right() - 8;
         if (!badge.isEmpty()) {
             const QFontMetrics bfm(tagFont);
-            const int bw = std::min(136, bfm.horizontalAdvance(badge) + 14);
+            const int bw = (std::min)(136, bfm.horizontalAdvance(badge) + 14);
             const QRect br(rightLimit - bw, line1Top, bw, line1H);
             p->setPen(QColor(pal.borderHex));
             p->setBrush(QColor(pal.surfaceHex));
@@ -149,11 +149,11 @@ public:
 
         if (!subtitle.isEmpty()) {
             const int line2Top = line1Top + line1H + 1;
-            const int line2H = std::max(14, rr.bottom() - line2Top - 2);
+            const int line2H = (std::max)(14, rr.bottom() - line2Top - 2);
             const int subW = rr.right() - 8 - titleX;
             if (subW > 16) {
                 QFont subFont = opt.font;
-                subFont.setPointSize(std::max(8, opt.font.pointSize() - 1));
+                subFont.setPointSize((std::max)(8, opt.font.pointSize() - 1));
                 p->setFont(subFont);
                 p->setPen(QColor(pal.mutedTextHex));
                 const Qt::TextElideMode elide =
@@ -181,12 +181,12 @@ void CommandPaletteDialog::reloadStyle() {
 
     const auto pal = gridlock::core::ThemeManager::activePalette();
     const int fmH = fontMetrics().height();
-    const int scopeTabOuterH = std::max(28, fmH + 12);
-    const int scopeTabContentH = std::max(24, scopeTabOuterH - 2);
-    const int rightCtrlOuterH = std::max(26, fmH + 10);
-    const int rightCtrlContentH = std::max(22, rightCtrlOuterH - 2);
-    const int inputOuterH = std::max(34, fmH + 16);
-    const int inputContentH = std::max(30, inputOuterH - 2);
+    const int scopeTabOuterH = (std::max)(28, fmH + 12);
+    const int scopeTabContentH = (std::max)(24, scopeTabOuterH - 2);
+    const int rightCtrlOuterH = (std::max)(26, fmH + 10);
+    const int rightCtrlContentH = (std::max)(22, rightCtrlOuterH - 2);
+    const int inputOuterH = (std::max)(34, fmH + 16);
+    const int inputContentH = (std::max)(30, inputOuterH - 2);
     const QString secBtnBorder = pal.isDark ? QColor(pal.borderHex).lighter(165).name()
                                             : QColor(pal.borderHex).darker(115).name();
     const QColor accentCol(pal.accentHex);
@@ -313,33 +313,33 @@ void CommandPaletteDialog::reloadStyle() {
 
 void CommandPaletteDialog::updateScopeTabHeights() {
     const int dlgFmH = fontMetrics().height();
-    const int scopeTabH = std::max(28, dlgFmH + 12);
+    const int scopeTabH = (std::max)(28, dlgFmH + 12);
     for (QToolButton* btn : m_scopeButtons) {
         if (!btn) continue;
-        const int h = std::max(scopeTabH, btn->fontMetrics().height() + 12);
+        const int h = (std::max)(scopeTabH, btn->fontMetrics().height() + 12);
         btn->setMinimumHeight(h);
         btn->setMaximumHeight(QWIDGETSIZE_MAX);
-        btn->setMinimumWidth(std::max(44, btn->fontMetrics().horizontalAdvance(btn->text()) + 22));
+        btn->setMinimumWidth((std::max)(44, btn->fontMetrics().horizontalAdvance(btn->text()) + 22));
     }
 
-    const int rightCtrlH = std::max(26, dlgFmH + 10);
+    const int rightCtrlH = (std::max)(26, dlgFmH + 10);
     if (m_countLabel) {
         m_countLabel->setFixedHeight(rightCtrlH);
     }
     for (QToolButton* rightBtn : {m_sizePresetBtn, m_previewToggleBtn, m_closeBtn, m_openInFindDockBtn}) {
         if (!rightBtn) continue;
-        const int h = std::max(rightCtrlH, rightBtn->fontMetrics().height() + 10);
+        const int h = (std::max)(rightCtrlH, rightBtn->fontMetrics().height() + 10);
         rightBtn->setFixedHeight(rightCtrlH);
         if (h > rightCtrlH) rightBtn->setFixedHeight(h);
         rightBtn->setMinimumWidth(
-            std::max(36, rightBtn->fontMetrics().horizontalAdvance(rightBtn->text()) + 18));
+            (std::max)(36, rightBtn->fontMetrics().horizontalAdvance(rightBtn->text()) + 18));
     }
 
-    const int inputH = std::max(34, dlgFmH + 16);
+    const int inputH = (std::max)(34, dlgFmH + 16);
     if (m_modePillLabel) {
         m_modePillLabel->setFixedHeight(inputH);
         m_modePillLabel->setMinimumWidth(
-            std::max(54, m_modePillLabel->fontMetrics().horizontalAdvance(m_modePillLabel->text()) + 22));
+            (std::max)(54, m_modePillLabel->fontMetrics().horizontalAdvance(m_modePillLabel->text()) + 22));
     }
     if (m_inputEdit) {
         m_inputEdit->setFixedHeight(inputH);
@@ -348,7 +348,7 @@ void CommandPaletteDialog::updateScopeTabHeights() {
         if (!filterBtn) continue;
         filterBtn->setFixedHeight(inputH);
         filterBtn->setMinimumWidth(
-            std::max(34, filterBtn->fontMetrics().horizontalAdvance(filterBtn->text()) + 18));
+            (std::max)(34, filterBtn->fontMetrics().horizontalAdvance(filterBtn->text()) + 18));
     }
 }
 
@@ -401,18 +401,18 @@ void CommandPaletteDialog::applySizePreset(const QString& preset) {
                 .arg(target.width())
                 .arg(target.height()));
         m_sizePresetBtn->setMinimumWidth(
-            std::max(36, m_sizePresetBtn->fontMetrics().horizontalAdvance(badge) + 18));
+            (std::max)(36, m_sizePresetBtn->fontMetrics().horizontalAdvance(badge) + 18));
     }
     if (QWidget* p = parentWidget()) {
         const QRect g = p->geometry();
-        const int maxW = std::max(540, g.width() - 48);
-        const int maxH = std::max(360, g.height() - 48);
-        const int w = std::min(maxW, target.width());
-        const int h = std::min(maxH, target.height());
+        const int maxW = (std::max)(540, g.width() - 48);
+        const int maxH = (std::max)(360, g.height() - 48);
+        const int w = (std::min)(maxW, target.width());
+        const int h = (std::min)(maxH, target.height());
         resize(w, h);
         if (m_contentSplitter) m_contentSplitter->setSizes({(w * 56) / 100, (w * 44) / 100});
         if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
-            move(p->mapToGlobal(QPoint((g.width() - w) / 2, std::max(24, (g.height() - h) / 6))));
+            move(p->mapToGlobal(QPoint((g.width() - w) / 2, (std::max)(24, (g.height() - h) / 6))));
         }
     } else {
         resize(target);

@@ -167,7 +167,7 @@ EvaluatedTypeVisualization TypeVisualizerBridge::evaluate(int32_t rank,
   const QByteArray typeUtf8 = typeName.toUtf8();
   const QByteArray rawValUtf8 = rawValue.toUtf8();
 
-  gridlock_visualizer_input_t input{};
+  gridlock_visualizer_input_t input = {};
   input.struct_size = static_cast<uint32_t>(sizeof(gridlock_visualizer_input_t));
   input.rank = rank;
   input.name_utf8 = nameUtf8.constData();
@@ -177,7 +177,7 @@ EvaluatedTypeVisualization TypeVisualizerBridge::evaluate(int32_t rank,
   input.address = address;
 
   VisualizerWriterState writer;
-  gridlock_visualizer_output_t output{};
+  gridlock_visualizer_output_t output = {};
   output.struct_size = static_cast<uint32_t>(sizeof(gridlock_visualizer_output_t));
   output.writer_ctx = &writer;
   output.set_summary = &cbSetSummary;

@@ -573,8 +573,8 @@ void MainWindow::pushBuildDiagnosticsToEditors(const QVector<gridlock::core::Com
             const QString diagCanon = QFileInfo::exists(d.filePath) ? QFileInfo(d.filePath).canonicalFilePath() : QFileInfo(d.filePath).absoluteFilePath();
             if (diagCanon == curCanon) {
                 gridlock::core::utils::LspDiagnostic ld;
-                ld.line = std::max(1, d.line);
-                ld.column = std::max(0, d.column - 1);
+                ld.line = (std::max)(1, d.line);
+                ld.column = (std::max)(0, d.column - 1);
                 ld.endColumn = ld.column + 1;
                 ld.severity = (d.severity == gridlock::core::DiagnosticSeverity::Warning) ? 2 : (d.severity == gridlock::core::DiagnosticSeverity::Note ? 3 : 1);
                 ld.message = d.message;

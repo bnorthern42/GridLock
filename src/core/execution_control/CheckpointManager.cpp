@@ -39,7 +39,7 @@ void CheckpointManager::setCoordinator(IBackendCoordinator* coordinator) {
 
 void CheckpointManager::onBackendCheckpointsReady(int rank,
                                                   const QVector<ProcessCheckpoint>& checkpoints) {
-  const int safeRank = std::max(0, rank);
+  const int safeRank = (std::max)(0, rank);
   QVector<int> liveIds;
   liveIds.reserve(checkpoints.size());
   for (const auto& cp : checkpoints) {
@@ -80,7 +80,7 @@ void CheckpointManager::onBackendCheckpointsReady(int rank,
 }
 
 void CheckpointManager::setMaxRetainedPerRank(int maxCount) {
-  m_maxRetainedPerRank = std::max(1, maxCount);
+  m_maxRetainedPerRank = (std::max)(1, maxCount);
 }
 
 int CheckpointManager::createEventTriggeredCheckpoint(uint64_t eventPointId,
@@ -88,7 +88,7 @@ int CheckpointManager::createEventTriggeredCheckpoint(uint64_t eventPointId,
                                                       int rank,
                                                       const QString& callsite,
                                                       const QString& note) {
-  const int safeRank = std::max(0, rank);
+  const int safeRank = (std::max)(0, rank);
   EventCheckpointRecord rec;
   rec.checkpointId = m_nextCheckpointId++;
   rec.eventPointId = eventPointId;

@@ -49,8 +49,8 @@ class VimRegisterBank {
   [[nodiscard]] std::vector<VimRecordedKey> load_macro(char reg_name) const;
 
  private:
-  VimRegisterValue m_unnamed{};
-  VimRegisterValue m_yankZero{};
+  VimRegisterValue m_unnamed = {};
+  VimRegisterValue m_yankZero = {};
   std::unordered_map<char, VimRegisterValue> m_named;
   std::unordered_map<char, std::vector<VimRecordedKey>> m_macros;
   bool m_lastClipboardLinewise = false;

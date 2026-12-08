@@ -215,7 +215,7 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
   };
 
   int matchedStartRank = rank;
-  TimePoint matchedStartTs{};
+  TimePoint matchedStartTs = {};
   if (isCrossRank && !st.pendingCrossRankStarts.isEmpty()) {
     const PendingCrossRankStart pending = st.pendingCrossRankStarts.takeFirst();
     matchedStartRank = pending.startRank;
@@ -235,14 +235,14 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
   }
 
   const double elapsedMs =
-      std::max(0.0, std::chrono::duration<double, std::milli>(ts - matchedStartTs).count());
+      (std::max)(0.0, std::chrono::duration<double, std::milli>(ts - matchedStartTs).count());
   slot.lastMs = elapsedMs;
   if (slot.sampleCount == 0) {
     slot.minMs = elapsedMs;
     slot.maxMs = elapsedMs;
   } else {
-    slot.minMs = std::min(slot.minMs, elapsedMs);
-    slot.maxMs = std::max(slot.maxMs, elapsedMs);
+    slot.minMs = (std::min)(slot.minMs, elapsedMs);
+    slot.maxMs = (std::max)(slot.maxMs, elapsedMs);
   }
   slot.totalMs += elapsedMs;
   slot.sampleCount++;
@@ -316,7 +316,7 @@ QVector<TimepointHitEntry> TimepointTracker::hitLog(uint64_t eventPointId) const
 }
 
 QString TimepointTracker::formatElapsedDuration(double elapsedMs) {
-  const double ms = std::max(0.0, elapsedMs);
+  const double ms = (std::max)(0.0, elapsedMs);
   if (ms < 0.001) {
     return QStringLiteral("%1 ns").arg(ms * 1e6, 0, 'f', 0);
   }
@@ -361,8 +361,8 @@ TimepointSummary TimepointTracker::summary(uint64_t eventPointId,
     out.perRank.append(row);
 
     if (slot.sampleCount > 0) {
-      globalMin = std::min(globalMin, slot.minMs);
-      globalMax = std::max(globalMax, slot.maxMs);
+      globalMin = (std::min)(globalMin, slot.minMs);
+      globalMax = (std::max)(globalMax, slot.maxMs);
       globalSum += slot.totalMs;
       totalSamples += slot.sampleCount;
     }

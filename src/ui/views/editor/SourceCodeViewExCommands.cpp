@@ -71,18 +71,18 @@ struct ParsedSubst {
   QString rest = cmd.trimmed();
   int startLn = curLineOneBased, endLn = curLineOneBased;
   if (rest.startsWith(QLatin1Char('%'))) {
-    startLn = 1; endLn = std::max(1, totalRealLines); rest = rest.mid(1).trimmed();
+    startLn = 1; endLn = (std::max)(1, totalRealLines); rest = rest.mid(1).trimmed();
   } else if (rest.startsWith(QStringLiteral("'<,'>"))) {
     const bool hasMarks = (visualStartLineOneBased > 0 && visualEndLineOneBased >= visualStartLineOneBased);
     startLn = hasMarks ? visualStartLineOneBased : 1;
-    endLn = hasMarks ? visualEndLineOneBased : std::max(1, totalRealLines);
+    endLn = hasMarks ? visualEndLineOneBased : (std::max)(1, totalRealLines);
     rest = rest.mid(5).trimmed();
   } else {
     static const QRegularExpression kRangeRe(QStringLiteral(R"(^(\d+)\s*,\s*(\d+|\$)\s*(.*)$)"));
     if (const auto rm = kRangeRe.match(rest); rm.hasMatch()) {
-      startLn = std::max(1, rm.captured(1).toInt());
-      endLn = (rm.captured(2) == QStringLiteral("$")) ? std::max(1, totalRealLines)
-                                                      : std::max(startLn, rm.captured(2).toInt());
+      startLn = (std::max)(1, rm.captured(1).toInt());
+      endLn = (rm.captured(2) == QStringLiteral("$")) ? (std::max)(1, totalRealLines)
+                                                      : (std::max)(startLn, rm.captured(2).toInt());
       rest = rm.captured(3);
     }
   }
@@ -107,8 +107,8 @@ struct ParsedSubst {
   const QString flags = hadClosingDelim ? rest.mid(posAfterRep).trimmed() : QString();
 
   ParsedSubst res;
-  res.startLineOneBased = std::clamp(startLn, 1, std::max(1, totalRealLines));
-  res.endLineOneBased = std::clamp(endLn, res.startLineOneBased, std::max(1, totalRealLines));
+  res.startLineOneBased = std::clamp(startLn, 1, (std::max)(1, totalRealLines));
+  res.endLineOneBased = std::clamp(endLn, res.startLineOneBased, (std::max)(1, totalRealLines));
   res.pattern = pat;
   res.replacement = rep;
   res.global = flags.contains(QLatin1Char('g'));
@@ -222,8 +222,8 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
           --eProbe;
         }
         const size_t eLn = m_engine.offset_to_point(eProbe).line;
-        visStart = static_cast<int>(std::min(sLn, eLn)) + 1;
-        visEnd = static_cast<int>(std::max(sLn, eLn)) + 1;
+        visStart = static_cast<int>((std::min)(sLn, eLn)) + 1;
+        visEnd = static_cast<int>((std::max)(sLn, eLn)) + 1;
       }
     }
     const ParsedSubst sub = parseSubstituteCommand(cmd, getCurrentLineNumber(), realLines, visStart, visEnd);
@@ -304,7 +304,7 @@ QHash<int, QVector<GutterEventMarker>> SourceCodeView::gutterEventMarkersByLine(
     int firstLineOneBased, int lastLineOneBased) const {
   QHash<int, QVector<GutterEventMarker>> byLine;
   if (lastLineOneBased <= 0 || firstLineOneBased > lastLineOneBased) return byLine;
-  const int lo = std::max(1, firstLineOneBased);
+  const int lo = (std::max)(1, firstLineOneBased);
   const auto& reg = core::execution::EventPointRegistry::instance();
   QSet<int> linesWithRegistryBpOrTrace;
 
@@ -413,7 +413,7 @@ int SourceCodeView::maxGutterMarkersOnAnyLine() const {
   }
   int peak = 1;
   for (auto it = countsByLine.constBegin(); it != countsByLine.constEnd(); ++it) {
-    peak = std::max(peak, it.value());
+    peak = (std::max)(peak, it.value());
   }
   return peak;
 }
@@ -755,11 +755,11 @@ void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPre
   int resolvedRank = breakpointRankFilterForLine(lineOneBased);
   if (cleanScope.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0) resolvedRank = -1;
   else if (cleanScope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) {
-    resolvedRank = std::max(0, m_activeFocusRank);
+    resolvedRank = (std::max)(0, m_activeFocusRank);
   } else if (cleanScope.startsWith(QStringLiteral("Rank "), Qt::CaseInsensitive)) {
     bool ok = false;
     const int parsed = cleanScope.mid(5).trimmed().toInt(&ok);
-    resolvedRank = ok ? std::max(0, parsed) : std::max(0, m_activeFocusRank);
+    resolvedRank = ok ? (std::max)(0, parsed) : (std::max)(0, m_activeFocusRank);
   }
   setRankBreakpoint(lineOneBased, resolvedRank, condition.trimmed());
   if (cleanScope.compare(QStringLiteral("None"), Qt::CaseInsensitive) == 0) {

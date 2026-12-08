@@ -338,8 +338,8 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     overlay.replace(QStringLiteral("font-size: 9.5pt;"), uiPtRule);
     overlay.replace(QStringLiteral("font-size: 10pt;"), uiPtRule);
     if (uiPt > 11) {
-        overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg(std::max(24, uiPt + 14)));
-        overlay.replace(QStringLiteral("max-height: 26px;"), QStringLiteral("max-height: %1px;").arg(std::max(26, uiPt + 16)));
+        overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg((std::max)(24, uiPt + 14)));
+        overlay.replace(QStringLiteral("max-height: 26px;"), QStringLiteral("max-height: %1px;").arg((std::max)(26, uiPt + 16)));
     }
 
     const QString id = themeId.trimmed().toLower();
@@ -373,8 +373,8 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
 
     const QString effUiStack = uiFontStack.trimmed().isEmpty() ? ThemeManager::uiFontCssStack() : uiFontStack.trimmed();
     const QString effCodeStack = codeFontStack.trimmed().isEmpty() ? ThemeManager::codeFontCssStack() : codeFontStack.trimmed();
-    const int tabMinH = std::max(22, uiPt + 12);
-    const int tabMaxH = std::max(24, uiPt + 14);
+    const int tabMinH = (std::max)(22, uiPt + 12);
+    const int tabMaxH = (std::max)(24, uiPt + 14);
     // Unified two-tier workstation typography: proportional UI sans at the single active uiPt baseline
     // for all shell chrome, menus, toolbars, tabs, docks, tables, trees, and status bar; monospace code
     // font strictly for code/disassembly/hex/registers/terminals/raw build log.

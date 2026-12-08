@@ -299,7 +299,7 @@ QVector<SimdLaneValue> RegisterCatalog::decodeSimdLanes(
        format == SimdLaneFormat::Hex)
           ? 8
           : 4;
-  const int laneCount = std::max(1, static_cast<int>(rawBytes.size()) / laneBytes);
+  const int laneCount = (std::max)(1, static_cast<int>(rawBytes.size()) / laneBytes);
   lanes.reserve(laneCount);
 
   for (int i = 0; i < laneCount; ++i) {

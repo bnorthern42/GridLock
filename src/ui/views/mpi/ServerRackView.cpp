@@ -118,8 +118,8 @@ public:
         QFont badgeFont = gridlock::core::ThemeManager::uiFont();
         badgeFont.setPointSizeF(7.0);
         badgeFont.setBold(true);
-        const int badgeW = std::min(rect.width() - 48,
-                                    std::max(40, QFontMetrics(badgeFont).horizontalAdvance(badgeText) + 10));
+        const int badgeW = (std::min)(rect.width() - 48,
+                                    (std::max)(40, QFontMetrics(badgeFont).horizontalAdvance(badgeText) + 10));
         QRect badgeRect(rect.right() - badgeW - 4, rect.top() + 3, badgeW, 13);
 
         // Top row: Rank [N] header text
@@ -131,7 +131,7 @@ public:
                                          ? (pal.isDark ? QColor("#94a3b8") : QColor("#64748b"))
                                          : (pal.isDark ? QColor("#e5e9f0") : QColor(pal.textHex));
         painter->setPen(rankTextColor);
-        const int rankLabelW = std::max(36, badgeRect.left() - rect.left() - 8);
+        const int rankLabelW = (std::max)(36, badgeRect.left() - rect.left() - 8);
         painter->drawText(QRect(rect.left() + 6, rect.top() + 3, rankLabelW, 14),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           QStringLiteral("RANK %1").arg(rankId));
@@ -285,7 +285,7 @@ void ServerRackView::resetRanks(int count) {
  * @param configuredRanks Number of configured MPI ranks (-np).
  */
 void ServerRackView::setSessionIdle(int configuredRanks) {
-    const int n = std::max(1, configuredRanks);
+    const int n = (std::max)(1, configuredRanks);
     QList<RankState> idleRanks;
     idleRanks.reserve(n);
     for (int i = 0; i < n; ++i) {
@@ -669,7 +669,7 @@ QMenu* ServerRackView::createContextMenuForRank(int rankId, QWidget* menuParent)
                     const QByteArray symUtf8 = (st.currentFunction.isEmpty() ? stateStr : st.currentFunction).toUtf8();
                     const QByteArray stateUtf8 = stateStr.toUtf8();
                     const QByteArray fileUtf8 = st.currentFile.toUtf8();
-                    GridLockSurfaceContext ctx{};
+                    GridLockSurfaceContext ctx = {};
                     ctx.struct_size = static_cast<uint32_t>(sizeof(GridLockSurfaceContext));
                     ctx.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
                     ctx.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;

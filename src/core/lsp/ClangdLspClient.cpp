@@ -60,15 +60,15 @@ ClangdLspClient::ClangdLspClient(QObject* parent) : QObject(parent) {
 }
 
 void ClangdLspClient::setCrashBackoffPolicy(int maxCrashesInWindow, int windowMs, int baseBackoffMs, int healthyResetMs) {
-    m_maxCrashesInWindow = std::max(1, maxCrashesInWindow);
-    m_crashWindowMs = std::max(50, windowMs);
-    m_baseRestartBackoffMs = std::max(1, baseBackoffMs);
-    m_healthyUptimeResetMs = std::max(10, healthyResetMs);
+    m_maxCrashesInWindow = (std::max)(1, maxCrashesInWindow);
+    m_crashWindowMs = (std::max)(50, windowMs);
+    m_baseRestartBackoffMs = (std::max)(1, baseBackoffMs);
+    m_healthyUptimeResetMs = (std::max)(10, healthyResetMs);
 }
 
 int ClangdLspClient::currentBackoffDelayMs() const {
     if (m_consecutiveCrashes <= 0) return 0;
-    return std::max(1, m_baseRestartBackoffMs << std::clamp(m_consecutiveCrashes - 1, 0, 3));
+    return (std::max)(1, m_baseRestartBackoffMs << std::clamp(m_consecutiveCrashes - 1, 0, 3));
 }
 
 bool ClangdLspClient::start(const QString& rootDir) {
@@ -319,7 +319,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     const bool spawnedFromStopped = (m_process->state() == QProcess::NotRunning);
     if (spawnedFromStopped) {
         resetSessionState(false);
-        QStringList args{QStringLiteral("--log=error"),
+        QStringList args = {QStringLiteral("--log=error"),
                          QStringLiteral("--header-insertion=never"),
                          QStringLiteral("--completion-parse=always"),
                          QStringLiteral("--completion-style=detailed")};
@@ -583,7 +583,7 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, int timeoutMs) {
     QProcess* const proc = m_process;
     if (!proc) return {};
     if (proc->state() == QProcess::Starting) {
-        proc->waitForStarted(std::min(timeoutMs, 1000));
+        proc->waitForStarted((std::min)(timeoutMs, 1000));
     }
     auto procAlive = [&]() {
         return m_process != nullptr && m_process == proc && m_process->state() == QProcess::Running;
@@ -602,8 +602,8 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, int timeoutMs) {
             return m_completedResponses.take(requestId);
         }
         if (!procAlive()) break;
-        const int remaining = std::max(10, timeoutMs - static_cast<int>(timer.elapsed()));
-        if (m_process->waitForReadyRead(std::min(remaining, 60))) {
+        const int remaining = (std::max)(10, timeoutMs - static_cast<int>(timer.elapsed()));
+        if (m_process->waitForReadyRead((std::min)(remaining, 60))) {
             if (!procAlive()) break;
             drainIncomingMessages();
             if (m_completedResponses.contains(requestId)) {
@@ -659,7 +659,7 @@ quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
     m_pendingCompletionRequestId = compId;
     m_pendingCompletions.insert(compId, PendingCompletion{seq, normPath});
 
-    QJsonObject contextObj{{QStringLiteral("triggerKind"), triggerChar.isEmpty() ? 1 : 2}};
+    QJsonObject contextObj = {{QStringLiteral("triggerKind"), triggerChar.isEmpty() ? 1 : 2}};
     if (!triggerChar.isEmpty()) contextObj[QStringLiteral("triggerCharacter")] = triggerChar.left(1);
 
     const QString docUri = QUrl::fromLocalFile(normPath).toString();
@@ -669,7 +669,7 @@ quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
         {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
         {QStringLiteral("params"), QJsonObject{
             {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
-            {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), std::max(0, zeroBasedLine)}, {QStringLiteral("character"), std::max(0, zeroBasedCol)}}},
+            {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), (std::max)(0, zeroBasedLine)}, {QStringLiteral("character"), (std::max)(0, zeroBasedCol)}}},
             {QStringLiteral("context"), contextObj}
         }}
     });
@@ -731,8 +731,8 @@ int ClangdLspClient::requestHoverAsync(const QString& filePath,
         {QStringLiteral("params"), QJsonObject{
             {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
             {QStringLiteral("position"), QJsonObject{
-                {QStringLiteral("line"), std::max(0, zeroBasedLine)},
-                {QStringLiteral("character"), std::max(0, zeroBasedCol)}
+                {QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                {QStringLiteral("character"), (std::max)(0, zeroBasedCol)}
             }}
         }}
     });

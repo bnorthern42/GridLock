@@ -89,7 +89,7 @@ class MarksAndRegistersStore : public QObject, public IPluginSubsystem {
                                                     const char* contentUtf8) noexcept;
 
   BufferExtensionStore* m_bufferStore = nullptr;
-  gridlock_marks_regs_api_t m_vtable{};
+  gridlock_marks_regs_api_t m_vtable = {};
   mutable std::mutex m_mutex;
   std::unordered_map<char, PluginMarkRecord> m_marks;
   std::unordered_map<char, RegisterEntry> m_registers;

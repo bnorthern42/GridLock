@@ -422,7 +422,7 @@ bool PluginInstaller::enqueueDetectedBuildSteps(const QString& rootDir, const QS
   const QString outLib = QDir(outBuildDir).filePath(QStringLiteral("lib%1%2").arg(cleanStem, hostSharedLibSuffix()));
 
   if (!cxxSrcs.isEmpty()) {
-    QStringList args{QStringLiteral("-std=c++23"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
+    QStringList args = {QStringLiteral("-std=c++23"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
                      QStringLiteral("-fvisibility=hidden"), QStringLiteral("-fPIC"), QStringLiteral("-shared"),
                      QStringLiteral("-I%1").arg(incDir)};
     for (const QString& s : cxxSrcs) args.append(dir.filePath(s));
@@ -434,7 +434,7 @@ bool PluginInstaller::enqueueDetectedBuildSteps(const QString& rootDir, const QS
     return true;
   }
 
-  QStringList args{QStringLiteral("-std=c99"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
+  QStringList args = {QStringLiteral("-std=c99"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
                    QStringLiteral("-fvisibility=hidden"), QStringLiteral("-fPIC"), QStringLiteral("-shared"),
                    QStringLiteral("-I%1").arg(incDir)};
   for (const QString& s : cSrcs) args.append(dir.filePath(s));

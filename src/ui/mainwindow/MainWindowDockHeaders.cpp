@@ -93,7 +93,7 @@ class CollapsibleDockHeader final : public QWidget {
   }
 
   void setExpandedMinimumWidth(int w) {
-    m_expandedMinWidth = std::max(0, w);
+    m_expandedMinWidth = (std::max)(0, w);
     if (!m_collapsed) setMinimumWidth(m_expandedMinWidth);
   }
 
@@ -131,8 +131,8 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
   const QString uiPtStr = QString::number(uiPt, 'g', 4);
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-  const int minH = std::max(24, qRound(uiPt) + 14);
-  const int maxH = std::max(28, qRound(uiPt) + 18);
+  const int minH = (std::max)(24, qRound(uiPt) + 14);
+  const int maxH = (std::max)(28, qRound(uiPt) + 18);
   header->setMinimumHeight(minH);
   header->setMaximumHeight(maxH);
   header->setMinimumWidth(0);
@@ -176,11 +176,11 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   QFont titleFont = gridlock::core::ThemeManager::uiFont(uiPt);
   titleFont.setWeight(QFont::Bold);
   const int titleAdvance = QFontMetrics(titleFont).horizontalAdvance(titleText);
-  const int minHeaderWidth = std::max(150, titleAdvance + 56);
+  const int minHeaderWidth = (std::max)(150, titleAdvance + 56);
   header->setExpandedMinimumWidth(minHeaderWidth);
   header->installEventFilter(this);
   dock->setTitleBarWidget(header);
-  dock->setMinimumWidth(std::max(dock->minimumWidth(), minHeaderWidth));
+  dock->setMinimumWidth((std::max)(dock->minimumWidth(), minHeaderWidth));
 
   // Keep redundant #customDockHeader visibility synced as docks tabify, float, hide, or relocate.
   auto triggerSync = [this]() {
@@ -201,8 +201,8 @@ void MainWindow::syncDockHeaderVisibility() {
   QScopedValueRollback<bool> guard(m_syncingDockHeaders, true);
 
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
-  const int minH = std::max(24, qRound(uiPt) + 14);
-  const int maxH = std::max(28, qRound(uiPt) + 18);
+  const int minH = (std::max)(24, qRound(uiPt) + 14);
+  const int maxH = (std::max)(28, qRound(uiPt) + 18);
 
   for (QDockWidget* dock : findChildren<QDockWidget*>()) {
     if (!dock) continue;
@@ -224,7 +224,7 @@ void MainWindow::syncDockHeaderVisibility() {
       if (auto* titleLabel = hdr->findChild<QLabel*>()) {
         QFont titleFont = gridlock::core::ThemeManager::uiFont(uiPt);
         titleFont.setWeight(QFont::Bold);
-        collapsible->setExpandedMinimumWidth(std::max(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 56));
+        collapsible->setExpandedMinimumWidth((std::max)(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 56));
       }
       collapsible->setCollapsed(collapseHeader, minH, maxH);
     } else if (collapseHeader) {
@@ -596,17 +596,17 @@ void MainWindow::setupExecutionControlDock() {
               wp.type = gridlock::core::execution::EventPointType::Watchpoint;
               wp.watchExpression = expr;
               wp.watchAccess = mode;
-              wp.scope = gridlock::core::execution::TriggerScope::rankList({std::max(0, rankId)});
+              wp.scope = gridlock::core::execution::TriggerScope::rankList({(std::max)(0, rankId)});
               wp.actions = {gridlock::core::execution::EventAction::suspend()};
               (void)gridlock::core::execution::EventPointRegistry::instance().addEventPoint(wp);
               if (m_coordinator) {
-                m_coordinator->setDataWatchpoint(expr, mode, std::max(0, rankId));
+                m_coordinator->setDataWatchpoint(expr, mode, (std::max)(0, rankId));
               }
               if (statusBar()) {
                 statusBar()->showMessage(
                     tr("Hardware watchpoint (%1) set on %2 (Rank %3)")
                         .arg(accessMode, expr)
-                        .arg(std::max(0, rankId)),
+                        .arg((std::max)(0, rankId)),
                     4500);
               }
             });
@@ -616,7 +616,7 @@ void MainWindow::setupExecutionControlDock() {
             &MpiMessageQueueWidget::openMemoryAtAddressRequested, this,
             [this](int rankId, uint64_t addr) {
               if (!m_memView || addr == 0ULL) return;
-              m_memView->setFocusedRank(std::max(0, rankId));
+              m_memView->setFocusedRank((std::max)(0, rankId));
               (void)m_memView->seekToAddress(addr);
               activateBottomTab(m_memView);
             });
@@ -683,9 +683,9 @@ void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOne
       if (isVisible() && width() > 0 && height() > 0) {
         const QPoint center = frameGeometry().center();
         const int px = std::clamp(center.x() - targetSz.width() / 2, avail.left(),
-                                  std::max(avail.left(), avail.right() - targetSz.width()));
+                                  (std::max)(avail.left(), avail.right() - targetSz.width()));
         const int py = std::clamp(center.y() - targetSz.height() / 2, avail.top(),
-                                  std::max(avail.top(), avail.bottom() - targetSz.height()));
+                                  (std::max)(avail.top(), avail.bottom() - targetSz.height()));
         m_executionControlDock->move(px, py);
       }
       m_executionControlDock->setProperty("gl_exec_positioned", true);

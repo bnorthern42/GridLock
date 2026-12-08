@@ -233,7 +233,7 @@ void PluginReportDockWidget::populateKeyValueTable(QTableWidget* table, const QS
   table->setRowCount(0);
 
   QList<QPair<QString, QString>> rows;
-  QJsonParseError err{};
+  QJsonParseError err = {};
   const QJsonDocument doc = QJsonDocument::fromJson(content.toUtf8(), &err);
   if (err.error == QJsonParseError::NoError && doc.isObject()) {
     const QJsonObject obj = doc.object();
@@ -300,7 +300,7 @@ void PluginReportDockWidget::populateJsonTree(QTreeWidget* tree, const QString& 
   if (!tree) return;
   tree->clear();
 
-  QJsonParseError err{};
+  QJsonParseError err = {};
   const QJsonDocument doc = QJsonDocument::fromJson(content.toUtf8(), &err);
   if (err.error != QJsonParseError::NoError) {
     auto* fallback = new QTreeWidgetItem(tree);

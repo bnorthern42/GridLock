@@ -303,8 +303,8 @@ XrefInspectorDialog* DisassemblyView::openXrefInspector(uint64_t targetAddr) {
   const QString fullText = toPlainText();
   if (lineIdx >= 0 && !fullText.isEmpty()) {
     const QStringList allLines = fullText.split('\n');
-    const int start = std::max(0, lineIdx - 2);
-    const int end = std::min(static_cast<int>(allLines.size()), lineIdx + 3);
+    const int start = (std::max)(0, lineIdx - 2);
+    const int end = (std::min)(static_cast<int>(allLines.size()), lineIdx + 3);
     for (int i = start; i < end; ++i) {
       preview += (i == lineIdx ? QStringLiteral("=> ") : QStringLiteral("   ")) + allLines[i] + QStringLiteral("\n");
     }

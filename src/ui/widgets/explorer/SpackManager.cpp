@@ -38,11 +38,11 @@ SpackManager::SpackManager(gridlock::core::HpcBackend* backend, QWidget* parent)
     m_fetchButton = new QPushButton(tr("⟳ Refresh Packages"), this);
     m_fetchButton->setObjectName(QStringLiteral("spackFetchButton"));
     m_fetchButton->setToolTip(tr("Run 'spack find' on the remote host."));
-    m_fetchButton->setMinimumWidth(std::max(145, m_fetchButton->sizeHint().width() + 16));
+    m_fetchButton->setMinimumWidth((std::max)(145, m_fetchButton->sizeHint().width() + 16));
 
     m_clearButton = new QPushButton(tr("Clear"), this);
     m_clearButton->setObjectName(QStringLiteral("spackClearButton"));
-    m_clearButton->setMinimumWidth(std::max(56, m_clearButton->sizeHint().width() + 16));
+    m_clearButton->setMinimumWidth((std::max)(56, m_clearButton->sizeHint().width() + 16));
 
     m_statusLabel = new QLabel(tr("Idle"), this);
     m_statusLabel->setObjectName("status");

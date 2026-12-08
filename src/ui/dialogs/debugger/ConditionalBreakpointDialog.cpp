@@ -144,7 +144,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_suspendAllRadio->setChecked(true);
     m_suspendRankRadio = new QRadioButton(tr("Rank / Thread"), this);
 
-    const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+    const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
     m_makeDefaultBtn = new QPushButton(tr("Make Default"), this);
     m_makeDefaultBtn->setObjectName(QStringLiteral("makeDefaultScopeBtn"));
     m_makeDefaultBtn->setMinimumHeight(ctrlMinH);
@@ -197,7 +197,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
         if (!items.isEmpty()) {
             m_completionPopup->setItems(items);
             const QPoint belowPos = m_conditionEdit->mapToGlobal(QPoint(0, m_conditionEdit->height() + 2));
-            m_completionPopup->positionBelow(belowPos, std::max(320, m_conditionEdit->width()), m_conditionEdit->height() + 2);
+            m_completionPopup->positionBelow(belowPos, (std::max)(320, m_conditionEdit->width()), m_conditionEdit->height() + 2);
             m_completionPopup->show();
         } else {
             m_completionPopup->hide();
@@ -222,7 +222,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     });
     connect(m_completionDebounceTimer, &QTimer::timeout, this, [this, showPopupItems]() {
         if (!m_completionPopup || m_fullSourceText.isEmpty() || m_pendingCompletionExpr.trimmed().isEmpty()) return;
-        const int line = std::max(1, m_targetLine);
+        const int line = (std::max)(1, m_targetLine);
         m_localCompletionItems = core::ClangdLspClient::completeDetailedAtLine(
             m_sourceFilePath, m_fullSourceText, line, m_pendingCompletionExpr, 0);
         showPopupItems(m_localCompletionItems);
@@ -254,7 +254,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_presetCombo = new QComboBox(this);
     m_presetCombo->setObjectName(QStringLiteral("breakpointPresetCombo"));
     m_presetCombo->setMinimumHeight(ctrlMinH);
-    m_presetCombo->setMinimumWidth(std::max(122, m_presetCombo->sizeHint().width() + 16));
+    m_presetCombo->setMinimumWidth((std::max)(122, m_presetCombo->sizeHint().width() + 16));
     m_presetCombo->addItems({
         QStringLiteral("Presets ▾"),
         QStringLiteral("rank == 0"),
@@ -304,8 +304,8 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     rootLayout->addWidget(new QLabel(tr("GDB Commands on Hit (commands ... end):"), this));
     m_commandsEdit = new QPlainTextEdit(this);
     m_commandsEdit->setObjectName(QStringLiteral("bpCommandsEdit"));
-    m_commandsEdit->setMinimumHeight(std::max(58, fontMetrics().height() * 3 + 12));
-    m_commandsEdit->setMaximumHeight(std::max(76, fontMetrics().height() * 4 + 14));
+    m_commandsEdit->setMinimumHeight((std::max)(58, fontMetrics().height() * 3 + 12));
+    m_commandsEdit->setMaximumHeight((std::max)(76, fontMetrics().height() * 4 + 14));
     m_commandsEdit->setPlaceholderText(QStringLiteral("silent\nprintf \"rank=%d iter=%d\\n\", rank, i\nbt 3\ncontinue"));
     rootLayout->addWidget(m_commandsEdit);
 
@@ -420,7 +420,7 @@ void ConditionalBreakpointDialog::setSourceDocumentContext(const QString& filePa
  */
 QStringList ConditionalBreakpointDialog::completionsForExpression(const QString& expr) const {
     if (m_fullSourceText.isEmpty()) return {};
-    const int line = std::max(1, m_targetLine);
+    const int line = (std::max)(1, m_targetLine);
     return core::ClangdLspClient::instance().completeExpressionAtLine(
         m_sourceFilePath, m_fullSourceText, line, expr);
 }
@@ -650,11 +650,11 @@ void ConditionalBreakpointDialog::reloadStyle() {
 
 void ConditionalBreakpointDialog::positionNearAnchor(const QPoint& globalAnchorPos) {
     adjustSize();
-    const int dlgW = std::max({width(), sizeHint().width(), kPopoverWidthPx});
-    const int dlgH = std::max({height(), sizeHint().height(), kPopoverMinHeightPx});
+    const int dlgW = (std::max)({width(), sizeHint().width(), kPopoverWidthPx});
+    const int dlgH = (std::max)({height(), sizeHint().height(), kPopoverMinHeightPx});
 
     // Offset left by 18px so the top callout caret (x ≈ 18..24) sits directly beneath globalAnchorPos.
-    int targetX = std::max(kScreenEdgeMarginPx, globalAnchorPos.x() - kDefaultAnchorCaretOffsetPx);
+    int targetX = (std::max)(kScreenEdgeMarginPx, globalAnchorPos.x() - kDefaultAnchorCaretOffsetPx);
     int targetY = globalAnchorPos.y() + kAnchorVerticalGapPx;
 
     // Clamp popover rectangle to the target monitor's available geometry so it never clips off-screen.

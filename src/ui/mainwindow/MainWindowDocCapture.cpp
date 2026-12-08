@@ -446,8 +446,8 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       QPixmap basePix = grab();
       const QPixmap popPix = ecc->grab();
       QPainter painter(&basePix);
-      const QPoint pos(std::max(360, basePix.width() - popPix.width() - 28),
-                       std::max(48, (basePix.height() - popPix.height()) / 2));
+      const QPoint pos((std::max)(360, basePix.width() - popPix.width() - 28),
+                       (std::max)(48, (basePix.height() - popPix.height()) / 2));
       painter.fillRect(QRect(pos + QPoint(6, 8), popPix.size()), QColor(0, 0, 0, 90));
       painter.drawPixmap(pos, popPix);
       painter.end();

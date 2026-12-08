@@ -441,7 +441,7 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
           if (m_pluginBridge == nullptr) return;
           const QByteArray fnUtf8 = entry.function.toUtf8();
           const QByteArray fileUtf8 = entry.file.toUtf8();
-          GridLockSurfaceContext ctx{};
+          GridLockSurfaceContext ctx = {};
           ctx.struct_size = static_cast<uint32_t>(sizeof(GridLockSurfaceContext));
           ctx.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
           ctx.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
@@ -518,14 +518,14 @@ void CallStackDockWidget::rebalanceTableColumns() {
   const QFontMetrics hdrFm = hdr->fontMetrics();
   if (QTableWidgetItem* addrHdr = m_table->horizontalHeaderItem(3)) {
     addrHdr->setSizeHint(QSize(hdrFm.horizontalAdvance(addrHdr->text()) + 14,
-                               std::max(22, hdrFm.height() + 6)));
+                               (std::max)(22, hdrFm.height() + 6)));
   }
   m_table->resizeColumnToContents(0);
   m_table->resizeColumnToContents(3);
 
   const int vw = (m_table->viewport() && m_table->viewport()->width() > 0)
                      ? m_table->viewport()->width()
-                     : std::max(width(), 260);
+                     : (std::max)(width(), 260);
   const int col0W = hdr->sectionSize(0);
   const int col3W = hdr->sectionSize(3);
   const int minFuncW = hdrFm.horizontalAdvance(tr("Function")) + 8;

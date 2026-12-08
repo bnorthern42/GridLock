@@ -48,7 +48,7 @@ void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBas
     if (split && mw->editorTabManager()) {
         auto* etm = mw->editorTabManager();
         if (SourceCodeView* sec = etm->openFileInSplit(absPath, Qt::Horizontal)) {
-            sec->setCursorPosition(std::max(1, lineOneBased), 0);
+            sec->setCursorPosition((std::max)(1, lineOneBased), 0);
             sec->centerCursor();
             sec->setFocus();
             return;
@@ -495,7 +495,7 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
     if (m_modePillLabel) {
         m_modePillLabel->setText(forceThemeOnly ? QStringLiteral("THEMES") : kPills.value(static_cast<int>(effectiveScope)));
         m_modePillLabel->setMinimumWidth(
-            std::max(54, m_modePillLabel->fontMetrics().horizontalAdvance(m_modePillLabel->text()) + 22));
+            (std::max)(54, m_modePillLabel->fontMetrics().horizontalAdvance(m_modePillLabel->text()) + 22));
     }
     if (m_resultsHeaderLabel) {
         m_resultsHeaderLabel->setText(forceThemeOnly ? tr("Workstation Themes") : kHeaders.value(static_cast<int>(effectiveScope)));
@@ -552,7 +552,7 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
             for (const auto& h : m_asyncTextHits) {
                 QVector<int> mIdx; const int sc = qMax(60, matcher.match(h.linePreview, &mIdx));
                 const QString abs = h.absPath; const int ln = h.lineNumber;
-                PaletteItem ti{Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
+                PaletteItem ti = {Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
                                [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, true); }};
                 scored.append(ScoredEntry{static_cast<int>(scored.size()), sc, mIdx, std::move(ti), true});
             }

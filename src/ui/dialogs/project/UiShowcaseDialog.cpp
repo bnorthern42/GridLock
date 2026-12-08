@@ -335,18 +335,18 @@ void UiShowcaseDialog::reloadStyle() {
                pal.mutedTextHex, pal.surfaceHex, pal.accentHex, pal.accentTextHex, pal.successBgHex)
           .arg(pal.successHex));
 
-  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+  const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
   for (QPushButton *btn : findChildren<QPushButton *>()) {
     btn->setMinimumHeight(ctrlMinH);
-    btn->setMinimumWidth(std::max(84, btn->sizeHint().width() + 16));
+    btn->setMinimumWidth((std::max)(84, btn->sizeHint().width() + 16));
   }
   for (QToolButton *tb : findChildren<QToolButton *>()) {
     tb->setMinimumHeight(ctrlMinH);
-    tb->setMinimumWidth(std::max(96, tb->sizeHint().width() + 16));
+    tb->setMinimumWidth((std::max)(96, tb->sizeHint().width() + 16));
   }
   if (m_themeCombo) {
     m_themeCombo->setMinimumHeight(ctrlMinH);
-    m_themeCombo->setMinimumWidth(std::max(210, m_themeCombo->sizeHint().width() + 20));
+    m_themeCombo->setMinimumWidth((std::max)(210, m_themeCombo->sizeHint().width() + 20));
   }
 }
 

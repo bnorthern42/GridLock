@@ -287,7 +287,7 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
       const auto [bot_ln, e_col] = byte_to_cp_col(ranges.back().active_byte);
       const size_t max_ln = (eng->line_count() > 0) ? (eng->line_count() - 1) : 0;
       if (key == Qt::Key_Down) {
-        eng->set_box_selection(top_ln, a_col, std::min(bot_ln + 1, max_ln), e_col);
+        eng->set_box_selection(top_ln, a_col, (std::min)(bot_ln + 1, max_ln), e_col);
       } else {
         eng->set_box_selection(bot_ln, a_col, (top_ln > 0) ? (top_ln - 1) : 0, e_col);
       }
@@ -494,7 +494,7 @@ void EditorController::cut_to_clipboard() {
   std::vector<std::pair<size_t, size_t>> merged;
   for (const auto& sp : spans) {
     if (!merged.empty() && sp.first <= merged.back().second)
-      merged.back().second = std::max(merged.back().second, sp.second);
+      merged.back().second = (std::max)(merged.back().second, sp.second);
     else
       merged.push_back(sp);
   }
@@ -598,13 +598,13 @@ void EditorController::select_word_at(size_t byte_offset) {
   const size_t total = pt.byte_length();
   if (total == 0) return;
 
-  size_t start = std::min(byte_offset, total);
+  size_t start = (std::min)(byte_offset, total);
   while (start > 0) {
     const size_t prev = pt.prev_codepoint_offset(start);
     if (!is_word_cp(decode_cp_at(pt, prev))) break;
     start = prev;
   }
-  size_t end = std::min(byte_offset, total);
+  size_t end = (std::min)(byte_offset, total);
   while (end < total && is_word_cp(decode_cp_at(pt, end))) end = pt.next_codepoint_offset(end);
   if (end <= start && start < total) end = pt.next_codepoint_offset(start);
   eng->set_selection({start, end});

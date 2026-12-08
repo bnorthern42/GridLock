@@ -221,7 +221,7 @@ void EditorBreadcrumbBar::reloadStyle() {
   const auto pal = ThemeManager::activePalette();
   const QFont uiF = ThemeManager::uiFont();
   const QString uiStack = ThemeManager::uiFontCssStack();
-  const qreal uiPt = std::max(8.5, uiF.pointSizeF() - 0.5);
+  const qreal uiPt = (std::max)(8.5, uiF.pointSizeF() - 0.5);
 
   setFont(uiF);
   const QString qss = QStringLiteral(

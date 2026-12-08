@@ -20,7 +20,7 @@ int scoreRegexMatch(const QString& candidate, int startPos, int matchLen,
         }
     }
     const QString basename = candidate.mid(basenameStart);
-    int score = 140 + std::min(matchLen * 12, 120);
+    int score = 140 + (std::min)(matchLen * 12, 120);
     if (startPos == 0 && matchLen == candidate.size()) {
         score += 360;
     } else if (startPos == basenameStart && matchLen == basename.size()) {
@@ -30,18 +30,18 @@ int scoreRegexMatch(const QString& candidate, int startPos, int matchLen,
     } else if (startPos == basenameStart) {
         score += 180;
     } else if (startPos >= basenameStart) {
-        score += 90 - std::min(startPos - basenameStart, 40);
+        score += 90 - (std::min)(startPos - basenameStart, 40);
     } else {
-        score += 40 - std::min(startPos, 30);
+        score += 40 - (std::min)(startPos, 30);
     }
     if (!rawPattern.isEmpty() && candidate.compare(rawPattern, cs) == 0) {
         score += 100;
     }
-    score += std::max(0, 40 - static_cast<int>(basename.size()) / 2);
+    score += (std::max)(0, 40 - static_cast<int>(basename.size()) / 2);
     if (gridlock::core::utils::SearchEverywhereEngine::isBuildArtifactPath(candidate)) {
         score -= 260;
     }
-    return std::max(1, score);
+    return (std::max)(1, score);
 }
 
 }  // namespace
@@ -107,14 +107,14 @@ int SearchQueryMatcher::match(const QString& candidate, QVector<int>* matchedInd
         const int start = static_cast<int>(m.capturedStart(0));
         const int len = static_cast<int>(m.capturedLength(0));
         if (matchedIndices && start >= 0 && len > 0) {
-            const int cappedLen = std::min(len, static_cast<int>(candidate.size()) - start);
+            const int cappedLen = (std::min)(len, static_cast<int>(candidate.size()) - start);
             matchedIndices->reserve(cappedLen);
             for (int i = 0; i < cappedLen; ++i) {
                 matchedIndices->append(start + i);
             }
         }
         const Qt::CaseSensitivity cs = options.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
-        return scoreRegexMatch(candidate, std::max(0, start), std::max(0, len), pattern, cs);
+        return scoreRegexMatch(candidate, (std::max)(0, start), (std::max)(0, len), pattern, cs);
     }
 
     return gridlock::core::utils::SearchEverywhereEngine::scoreMatch(

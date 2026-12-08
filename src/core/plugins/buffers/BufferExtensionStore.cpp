@@ -30,7 +30,7 @@ BufferExtensionStore* bufStoreFromHostCtx(void* hostCtx, PluginBindingContext** 
                                    uint32_t lineOneBased,
                                    uint32_t colZeroBased) {
   const size_t maxLn = (eng.line_count() > 0) ? (eng.line_count() - 1) : 0;
-  const size_t ln = std::min(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0), maxLn);
+  const size_t ln = (std::min)(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0), maxLn);
   const auto lr = eng.line_range(ln);
   return lr.start_byte + std::min<size_t>(colZeroBased, lr.content_length());
 }
@@ -174,8 +174,8 @@ void BufferExtensionStore::syncHostCursorAndSelection(uint64_t bufId,
     auto& eng = it->second.engine();
     if (hasSel) {
       const size_t sOff = lineColToByteOffset(eng, selStartLine, selStartCol);
-      const size_t eOff = lineColToByteOffset(eng, std::max(selStartLine, selEndLine), selEndCol);
-      eng.set_selection({sOff, std::max(sOff, eOff)});
+      const size_t eOff = lineColToByteOffset(eng, (std::max)(selStartLine, selEndLine), selEndCol);
+      eng.set_selection({sOff, (std::max)(sOff, eOff)});
     } else {
       eng.set_cursor(lineColToByteOffset(eng, cursorLine, cursorCol));
     }
@@ -575,8 +575,8 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetSelection(
       if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
       auto& eng = it->second.engine();
       const size_t sOff = lineColToByteOffset(eng, startLine, startCol);
-      const size_t eOff = lineColToByteOffset(eng, std::max(startLine, endLine), endCol);
-      eng.set_selection({sOff, std::max(sOff, eOff)});
+      const size_t eOff = lineColToByteOffset(eng, (std::max)(startLine, endLine), endCol);
+      eng.set_selection({sOff, (std::max)(sOff, eOff)});
       getEntrySelectionUtf8(eng, sl, sc, el, ec);
     }
     emit self->bufferSelectionRequested(bufId, sl, sc, el, ec);

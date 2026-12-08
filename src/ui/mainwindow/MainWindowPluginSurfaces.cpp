@@ -299,12 +299,12 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       dlgLayout->activate();
       constexpr int kDefaultContentW = 560;
       constexpr int kDefaultContentH = 400;
-      const int chromeH = std::max(32, hdrBar->sizeHint().height());
+      const int chromeH = (std::max)(32, hdrBar->sizeHint().height());
       int targetW = kDefaultContentW;
       int targetH = kDefaultContentH + chromeH;
       if (isVisible() && width() > 0 && height() > 0) {
-        targetW = std::min(targetW, std::max(panelWidget->minimumWidth(), width()));
-        targetH = std::min(targetH, std::max(panelWidget->minimumHeight() + chromeH, height()));
+        targetW = (std::min)(targetW, (std::max)(panelWidget->minimumWidth(), width()));
+        targetH = (std::min)(targetH, (std::max)(panelWidget->minimumHeight() + chromeH, height()));
       }
       dlg->resize(targetW, targetH);
       connect(dlg, &QDialog::finished, this, [safeUiReg, panelId](int) {
@@ -378,8 +378,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     int w = std::clamp<int>(static_cast<int>(spec.widthPx), 160, 720);
     int h = std::clamp<int>(static_cast<int>(spec.heightPx), 56, 480);
     if (isVisible() && width() > 0 && height() > 0) {
-      w = std::min(w, std::max(160, width() - 16));
-      h = std::min(h, std::max(56, height() - 16));
+      w = (std::min)(w, (std::max)(160, width() - 16));
+      h = (std::min)(h, (std::max)(56, height() - 16));
     }
     frame->setMinimumSize(w, h);
     frame->resize(w, h);
@@ -398,15 +398,15 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     }
     if (!anchoredToEditor && centralWidget() && centralWidget()->width() > 0 && centralWidget()->height() > 0) {
       const QRect cg = centralWidget()->geometry();
-      anchor = QPoint(std::max(cg.left() + 12, cg.right() - w - 16), cg.top() + 16);
+      anchor = QPoint((std::max)(cg.left() + 12, cg.right() - w - 16), cg.top() + 16);
     }
 
     if (width() > 0 && height() > 0) {
-      const int maxX = std::max(0, width() - w - 8);
-      const int maxY = std::max(0, height() - h - 8);
+      const int maxX = (std::max)(0, width() - w - 8);
+      const int maxY = (std::max)(0, height() - h - 8);
       frame->move(std::clamp(anchor.x(), 4, maxX), std::clamp(anchor.y(), 4, maxY));
     } else {
-      frame->move(std::max(4, anchor.x()), std::max(4, anchor.y()));
+      frame->move((std::max)(4, anchor.x()), (std::max)(4, anchor.y()));
     }
   };
 
@@ -719,7 +719,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
                 for (SourceCodeView* sv : m_editorTabManager->openViews()) {
                   if (sv && sv->currentFile() == filePath) {
                     m_editorTabManager->setCurrentWidget(sv);
-                    sv->goToLine(std::max(1, line));
+                    sv->goToLine((std::max)(1, line));
                     (void)col;
                     break;
                   }

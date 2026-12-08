@@ -320,7 +320,7 @@ void DifferentialGrid::clearWatches() {
 }
 
 void DifferentialGrid::resetWatchValues(int rankCount) {
-    const int cleanRanks = std::max(0, rankCount);
+    const int cleanRanks = (std::max)(0, rankCount);
     const bool prevSignals = blockSignals(true);
     const bool prevUpdates = updatesEnabled();
     setUpdatesEnabled(false);

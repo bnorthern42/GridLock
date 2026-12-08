@@ -34,7 +34,7 @@ namespace {
 [[nodiscard]] int utf8_byte_to_utf16_index(std::string_view utf8,
                                            bool ascii_only,
                                            size_t target_byte) noexcept {
-  const size_t clamped = std::min(target_byte, utf8.size());
+  const size_t clamped = (std::min)(target_byte, utf8.size());
   if (ascii_only) {
     return static_cast<int>(clamped);
   }
@@ -59,7 +59,7 @@ namespace {
     return 0;
   }
   if (ascii_only) {
-    return std::min(static_cast<size_t>(target_u16), utf8.size());
+    return (std::min)(static_cast<size_t>(target_u16), utf8.size());
   }
   size_t pos = 0;
   int u16 = 0;
@@ -175,7 +175,7 @@ void TextLayoutCache::set_line_formats(size_t line, QList<QTextLayout::FormatRan
     QTextLine tl = entry.layout->createLine();
     if (tl.isValid()) {
       tl.setPosition(QPointF(0.0, 0.0));
-      m_maxCachedWidth = std::max(m_maxCachedWidth, tl.naturalTextWidth());
+      m_maxCachedWidth = (std::max)(m_maxCachedWidth, tl.naturalTextWidth());
     }
     entry.layout->endLayout();
   }
@@ -259,7 +259,7 @@ void TextLayoutCache::rebuild_line_layout(CachedLine& entry) {
   QTextLine tl = layout->createLine();
   if (tl.isValid()) {
     tl.setPosition(QPointF(0.0, 0.0));
-    m_maxCachedWidth = std::max(m_maxCachedWidth, tl.naturalTextWidth());
+    m_maxCachedWidth = (std::max)(m_maxCachedWidth, tl.naturalTextWidth());
   }
   layout->endLayout();
 

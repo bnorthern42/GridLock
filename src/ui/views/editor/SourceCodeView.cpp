@@ -42,7 +42,7 @@ QStringList activeAppSwatchColors() {
 
 size_t lineColToByteOffset(const core::editor::BufferEngine& engine, int lineOneBased, int colZeroBased) {
     if (engine.line_count() == 0) return 0;
-    const size_t ln = std::min(static_cast<size_t>(std::max(0, lineOneBased - 1)), engine.line_count() - 1);
+    const size_t ln = (std::min)(static_cast<size_t>((std::max)(0, lineOneBased - 1)), engine.line_count() - 1);
     const auto lr = engine.line_range(ln);
     if (colZeroBased <= 0) return lr.start_byte;
     const std::string utf8 = engine.line_text(ln);
@@ -285,7 +285,7 @@ bool SourceCodeView::isVimModeEnabled() const noexcept {
 }
 
 void SourceCodeView::setModified(bool modified) {
-    m_cleanUndoDepth = modified ? std::numeric_limits<size_t>::max() : m_engine.history().undo_depth();
+    m_cleanUndoDepth = modified ? (std::numeric_limits<size_t>::max)() : m_engine.history().undo_depth();
     updateModifiedFlag(modified);
 }
 
@@ -338,7 +338,7 @@ size_t SourceCodeView::cursorByteOffset() const noexcept {
 
 void SourceCodeView::setCursorByteOffset(size_t byteOffset) {
     const size_t clamped = m_engine.piece_table().clamp_to_char_boundary_left(
-        std::min(byteOffset, m_engine.byte_length()));
+        (std::min)(byteOffset, m_engine.byte_length()));
     if (m_editorViewport && m_editorViewport->has_independent_selections()) {
         m_editorViewport->local_selections().set_single(core::editor::SelectionRange::caret(clamped));
     } else {
@@ -391,7 +391,7 @@ int SourceCodeView::lineTopY(int lineOneBased) const {
     const qreal topPad = m_editorViewport->top_padding_px();
     const int scrollY = verticalScrollBar() ? verticalScrollBar()->value() : 0;
     const size_t visRow = m_editorViewport->buffer_line_to_visual_row(
-        static_cast<size_t>(std::max(0, lineOneBased - 1)));
+        static_cast<size_t>((std::max)(0, lineOneBased - 1)));
     return static_cast<int>(std::round(topPad + static_cast<qreal>(visRow) * lh)) - scrollY;
 }
 
@@ -403,7 +403,7 @@ void SourceCodeView::centerCursor() {
     const qreal lineH = m_editorViewport->layout_cache().line_height();
     const size_t visRow = m_editorViewport->buffer_line_to_visual_row(pt.line);
     const int targetY = static_cast<int>(m_editorViewport->top_padding_px() + static_cast<qreal>(visRow) * lineH) -
-                        std::max(1, viewport()->height() / 2);
+                        (std::max)(1, viewport()->height() / 2);
     verticalScrollBar()->setValue(std::clamp(targetY, 0, verticalScrollBar()->maximum()));
 }
 
@@ -430,7 +430,7 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
         m_cleanUndoDepth = m_engine.history().undo_depth();
         updateModifiedFlag(false);
     } else {
-        m_cleanUndoDepth = std::numeric_limits<size_t>::max();
+        m_cleanUndoDepth = (std::numeric_limits<size_t>::max)();
         updateModifiedFlag(true);
     }
     m_lastObservedUndoDepth = m_engine.history().undo_depth();
@@ -454,7 +454,7 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
                             m_pluginBridge->bufferStore()->isApplyingPluginEdit(m_bufferId);
     const size_t curDepth = m_engine.history().undo_depth();
     if (!m_engine.history().can_redo() && m_lastObservedUndoDepth < m_cleanUndoDepth) {
-        m_cleanUndoDepth = std::numeric_limits<size_t>::max();
+        m_cleanUndoDepth = (std::numeric_limits<size_t>::max)();
     }
     m_lastObservedUndoDepth = curDepth;
     if (!m_foldedStartLines.isEmpty()) applyFoldVisibility();
@@ -493,7 +493,7 @@ void SourceCodeView::syncSubwidgetGeometry() {
     const int gutterW = lineNumberAreaWidth();
     m_editorViewport->set_left_gutter_margin(gutterW);
     if (m_lineNumberArea) {
-        const int vpH = viewport() ? std::max(1, viewport()->height()) : std::max(1, cr.height());
+        const int vpH = viewport() ? (std::max)(1, viewport()->height()) : (std::max)(1, cr.height());
         m_lineNumberArea->setGeometry(cr.left(), cr.top(), gutterW, vpH);
         m_lineNumberArea->raise();
     }

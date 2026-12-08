@@ -600,7 +600,7 @@ bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMe
     const auto proj = gridlock::core::ConfigManager::instance().projectSettings();
     state.targetBinary = QString::fromStdString(proj.targetBinary);
     state.workingDirectory = QString::fromStdString(proj.workingDirectory);
-    state.rankCount = m_rankCountSpin ? m_rankCountSpin->value() : std::max(1, proj.mpiRanks);
+    state.rankCount = m_rankCountSpin ? m_rankCountSpin->value() : (std::max)(1, proj.mpiRanks);
     const bool ok = gridlock::core::managers::SessionManager::instance().saveNamedSnapshot(wsRoot, name, state);
     if (ok && showStatusMessage && statusBar()) {
         statusBar()->showMessage(QStringLiteral("Saved session snapshot '%1'").arg(name), 3000);
@@ -649,7 +649,7 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
     if (m_pointerGraphDialog) {
         for (const QString& root : state.pinnedGraphRoots) m_pointerGraphDialog->pinRootExpression(root);
     }
-    if (state.rankCount >= 1 && m_rankCountSpin) m_rankCountSpin->setValue(std::min(state.rankCount, m_rankCountSpin->maximum()));
+    if (state.rankCount >= 1 && m_rankCountSpin) m_rankCountSpin->setValue((std::min)(state.rankCount, m_rankCountSpin->maximum()));
     if (!state.selectedRanks.empty()) {
         m_focusedRank = state.selectedRanks.front();
         onRankSelected(m_focusedRank);
@@ -690,7 +690,7 @@ void MainWindow::rebuildSessionSnapshotsMenu() {
 void MainWindow::applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
                                            const QString& coreFilePath, const QString& sessionName) {
     if (ranks >= 1 && m_rankCountSpin) {
-        m_rankCountSpin->setValue(std::min(ranks, m_rankCountSpin->maximum()));
+        m_rankCountSpin->setValue((std::min)(ranks, m_rankCountSpin->maximum()));
     }
     if (!sessionName.isEmpty()) {
         (void)loadNamedSessionSnapshot(sessionName, true);

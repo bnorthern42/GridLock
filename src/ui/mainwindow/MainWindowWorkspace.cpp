@@ -638,7 +638,7 @@ void MainWindow::setupDocks() {
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {
     loadSourceFile(path);
     if (auto* sv = sourceCodeView()) {
-      sv->setCursorPosition(std::max(1, line), std::max(0, col));
+      sv->setCursorPosition((std::max)(1, line), (std::max)(0, col));
       sv->centerCursor();
       sv->setFocus();
     }
@@ -689,7 +689,7 @@ void MainWindow::setupDocks() {
       m_projectExplorerWidget, variablesDock, registersDock, watchDock, serverRackDock};
   for (QDockWidget* dock : sideDocks) {
     if (!dock) continue;
-    dock->setMinimumWidth(std::max(150, dock->minimumWidth()));
+    dock->setMinimumWidth((std::max)(150, dock->minimumWidth()));
     dock->setMaximumWidth(QWIDGETSIZE_MAX);
     dock->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     if (QWidget* inner = dock->widget()) {
@@ -698,7 +698,7 @@ void MainWindow::setupDocks() {
       inner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
   }
-  const int explorerWidth = std::max(215, m_projectExplorerWidget ? m_projectExplorerWidget->minimumWidth() : 215);
+  const int explorerWidth = (std::max)(215, m_projectExplorerWidget ? m_projectExplorerWidget->minimumWidth() : 215);
   resizeDocks({m_projectExplorerWidget, variablesDock}, {explorerWidth, 310}, Qt::Horizontal);
   if (auto* callStackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
     resizeDocks({variablesDock, callStackDock}, {550, 450}, Qt::Vertical);
@@ -749,7 +749,7 @@ bool MainWindow::applyScaffoldedProject(const gridlock::core::ProjectScaffoldRes
   }
   if (!switchWorkspaceDirectory(result.resolvedProjectRoot)) return false;
 
-  const int clampedRanks = std::max(1, ranks);
+  const int clampedRanks = (std::max)(1, ranks);
   if (m_rankCountSpin) {
     m_rankCountSpin->setValue(
         std::clamp(clampedRanks, m_rankCountSpin->minimum(), m_rankCountSpin->maximum()));

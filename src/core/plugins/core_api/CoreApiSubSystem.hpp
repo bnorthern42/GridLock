@@ -76,7 +76,7 @@ class CoreApiSubSystem : public QObject, public IPluginSubsystem {
                                                 gridlock_deferred_fn_t fn,
                                                 void* userData) noexcept;
 
-  gridlock_core_api_t m_vtable{};
+  gridlock_core_api_t m_vtable = {};
   mutable std::mutex m_allocMutex;
   std::unordered_map<const PluginBindingContext*, std::unordered_set<void*>> m_ownedAllocs;
   std::unordered_map<uint32_t, std::unordered_set<const PluginBindingContext*>> m_contextsByPluginId;

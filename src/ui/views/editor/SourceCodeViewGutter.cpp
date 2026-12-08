@@ -169,10 +169,10 @@ int SourceCodeView::gutterIconLaneWidth() const {
 }
 
 int SourceCodeView::lineNumberAreaWidth() const {
-    int digits = 3, maxBlocks = std::max(1, blockCount());
+    int digits = 3, maxBlocks = (std::max)(1, blockCount());
     while (maxBlocks >= 1000) { maxBlocks /= 10; ++digits; }
     const int rankW = (m_lineNumberArea && !m_lineNumberArea->rank_locations().empty()) ? 36 : 0;
-    return std::max(60, gutterIconLaneWidth() + rankW + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + gutterFoldLaneWidth() + 14);
+    return (std::max)(60, gutterIconLaneWidth() + rankW + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + gutterFoldLaneWidth() + 14);
 }
 
 void SourceCodeView::updateLineNumberAreaWidth(int) { syncSubwidgetGeometry(); }
@@ -253,7 +253,7 @@ bool SourceCodeView::eraseAnchoredBreakpoint(int lineOneBased, bool syncRegistry
 void SourceCodeView::rebindBreakpointsAfterLoad() {
     for (auto& bp : m_anchoredBreakpoints) {
         bp.anchorId = core::editor::kInvalidAnchorId;
-        const size_t zeroLine = static_cast<size_t>(std::max(0, bp.requestedLineOneBased - 1));
+        const size_t zeroLine = static_cast<size_t>((std::max)(0, bp.requestedLineOneBased - 1));
         if (!m_engine.empty() && zeroLine < m_engine.line_count()) {
             bp.anchorId = m_engine.create_anchor(
             m_engine.line_range(zeroLine).start_byte, core::editor::Gravity::Right,
@@ -297,8 +297,8 @@ void SourceCodeView::syncBreakpointMetadata(const QMap<int, BreakpointVisualInfo
     m_anchoredBreakpoints.clear();
     for (auto it = metaByLine.constBegin(); it != metaByLine.constEnd(); ++it) {
         if (it.key() <= 0) continue;
-        BreakpointVisualInfo clean{it.value().rankFilter < 0 ? -1 : it.value().rankFilter,
-                                   it.value().condition.trimmed(), std::max(0, it.value().ignoreCount),
+        BreakpointVisualInfo clean = {it.value().rankFilter < 0 ? -1 : it.value().rankFilter,
+                                   it.value().condition.trimmed(), (std::max)(0, it.value().ignoreCount),
                                    it.value().logMessage.trimmed(), it.value().enabled,
                                    it.value().temporary, it.value().commands};
         upsertAnchoredBreakpoint(it.key(), clean, (clean.rankFilter >= 0) ? QStringLiteral("Rank") : QStringLiteral("All"));
@@ -320,7 +320,7 @@ bool SourceCodeView::isBreakpointEnabledForLine(int lineOneBased) const { const 
 bool SourceCodeView::isTemporaryBreakpointForLine(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp && bp->info.temporary; }
 QStringList SourceCodeView::breakpointCommandsForLine(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp ? bp->info.commands : QStringList{}; }
 bool SourceCodeView::isLogpointForLine(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp && !bp->info.logMessage.trimmed().isEmpty(); }
-int SourceCodeView::breakpointIgnoreCountForLine(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp ? std::max(0, bp->info.ignoreCount) : 0; }
+int SourceCodeView::breakpointIgnoreCountForLine(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp ? (std::max)(0, bp->info.ignoreCount) : 0; }
 QString SourceCodeView::breakpointLogMessageForLine(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp ? bp->info.logMessage.trimmed() : QString(); }
 SourceCodeView::BreakpointVisualInfo SourceCodeView::breakpointInfoForLine(int lineOneBased) const { const auto* bp = findBreakpointConst(lineOneBased); return bp ? bp->info : BreakpointVisualInfo{}; }
 QColor SourceCodeView::breakpointColorForLine(int lineOneBased) const { return colorForRankBreakpoint(breakpointRankFilterForLine(lineOneBased)); }
@@ -375,7 +375,7 @@ void SourceCodeView::setBreakpointOptions(int lineOneBased, const QString& condi
     const bool needInsert = !hasBreakpoint(lineOneBased) || (breakpointCondition(lineOneBased) != cleanCond);
     const BreakpointVisualInfo prev = breakpointInfoForLine(lineOneBased);
     upsertAnchoredBreakpoint(lineOneBased,
-                             BreakpointVisualInfo{rf, cleanCond, std::max(0, ignoreCount), cleanLog, prev.enabled, prev.temporary, prev.commands},
+                             BreakpointVisualInfo{rf, cleanCond, (std::max)(0, ignoreCount), cleanLog, prev.enabled, prev.temporary, prev.commands},
                              (rf >= 0) ? QStringLiteral("Rank") : QStringLiteral("All"));
     if (needInsert) setRankBreakpoint(lineOneBased, rf, cleanCond);
     else {
@@ -385,7 +385,7 @@ void SourceCodeView::setBreakpointOptions(int lineOneBased, const QString& condi
             m_lineNumberArea->update();
         }
     }
-    emit breakpointOptionsChanged(m_currentFilePath, lineOneBased, std::max(0, ignoreCount), cleanLog);
+    emit breakpointOptionsChanged(m_currentFilePath, lineOneBased, (std::max)(0, ignoreCount), cleanLog);
 }
 
 void SourceCodeView::setBreakpointEnabled(int lineOneBased, bool enabled) {
@@ -511,7 +511,7 @@ int SourceCodeView::gutterLineAtY(int y, int* outTop, int* outBottom) const {
     if (isVirt || ln >= m_engine.line_count() || !isLineVisible(static_cast<int>(ln) + 1)) return -1;
     const size_t row = m_editorViewport->buffer_line_to_visual_row(ln);
     const int top = static_cast<int>(std::round(topPad + static_cast<qreal>(row) * lh)) - scrollY;
-    const int bottom = top + std::max(1, static_cast<int>(std::round(lh)));
+    const int bottom = top + (std::max)(1, static_cast<int>(std::round(lh)));
     if (y >= top && y <= bottom) {
         if (outTop) *outTop = top;
         if (outBottom) *outBottom = bottom;
@@ -551,7 +551,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             if (!ext.signText.isEmpty()) signByLine.insert(static_cast<int>(ext.line), ext);
         }
         for (const auto& pd : m_pluginBridge->diagnosticsStore()->diagnosticsForBuffer(m_bufferId)) {
-            diagSevByLine[static_cast<int>(pd.line)] = std::max(diagSevByLine.value(static_cast<int>(pd.line), -1), pd.severity);
+            diagSevByLine[static_cast<int>(pd.line)] = (std::max)(diagSevByLine.value(static_cast<int>(pd.line), -1), pd.severity);
         }
     }
 
@@ -561,7 +561,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         const int ln1 = static_cast<int>(rl.line) + 1;
         auto [it, inserted] = ranksByLine.try_emplace(ln1, RankSummary{rl.rank_id, 1, rl.is_active_rank});
         if (!inserted) {
-            it->second.lead = std::min(it->second.lead, rl.rank_id);
+            it->second.lead = (std::min)(it->second.lead, rl.rank_id);
             ++it->second.count;
             it->second.active = it->second.active || rl.is_active_rank;
         }
@@ -569,7 +569,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     const int rankLaneW = ranksByLine.empty() ? 0 : 36;
     const int foldLaneW = gutterFoldLaneWidth();
     const int firstLineOne = static_cast<int>(firstLn) + 1;
-    const int lastLineOne = static_cast<int>(std::min(lastLn, m_engine.line_count() > 0 ? m_engine.line_count() - 1 : 0)) + 1;
+    const int lastLineOne = static_cast<int>((std::min)(lastLn, m_engine.line_count() > 0 ? m_engine.line_count() - 1 : 0)) + 1;
     const QHash<int, QVector<GutterEventMarker>> markersByLine = gutterEventMarkersByLine(firstLineOne, lastLineOne);
     const QHash<int, GitLineState> gitByLine = gitLineStatesByLine();
 
@@ -577,7 +577,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         if (!isLineVisible(static_cast<int>(ln) + 1)) continue;
         const size_t visRow = m_editorViewport->buffer_line_to_visual_row(ln);
         const int top = static_cast<int>(std::round(topPad + static_cast<qreal>(visRow) * lh)) - scrollY;
-        const int rowH = std::max(14, static_cast<int>(std::round(lh)));
+        const int rowH = (std::max)(14, static_cast<int>(std::round(lh)));
         if (top > event->rect().bottom() || top + rowH < event->rect().top()) continue;
 
         const int lineOneBased = static_cast<int>(ln) + 1;
@@ -627,7 +627,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                 }
                 default:
                     if (const auto sit = signByLine.constFind(lineOneBased); sit != signByLine.constEnd()) {
-                        QFont sFont = baseGutterFont; sFont.setBold(true); sFont.setPointSize(std::max(7, baseGutterFont.pointSize() - 2));
+                        QFont sFont = baseGutterFont; sFont.setBold(true); sFont.setPointSize((std::max)(7, baseGutterFont.pointSize() - 2));
                         painter.setFont(sFont); painter.setPen(resolveSignTokenColor(sit->signHlToken, gutterThemePal));
                         painter.drawText(QRectF(1.0, top, iconLaneW, rowH), Qt::AlignCenter, sit->signText.left(2));
                     } else if (const auto dit = diagSevByLine.constFind(lineOneBased); dit != diagSevByLine.constEnd()) {
@@ -653,7 +653,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
 
         QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
         painter.setPen((lineOneBased == m_executionLine) ? QColor("#4ec9b0") : hasTp ? QColor("#10B981") : isHovered ? QColor("#61afef") : hasBreakpoint(lineOneBased) ? bpColor : QColor("#6b7280"));
-        const int numLeft = iconLaneW + rankLaneW + 2, numWidth = std::max(12, gutterW - numLeft - foldLaneW - 6);
+        const int numLeft = iconLaneW + rankLaneW + 2, numWidth = (std::max)(12, gutterW - numLeft - foldLaneW - 6);
         painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
 
         if (isFoldableLine(lineOneBased)) {
@@ -729,7 +729,7 @@ bool SourceCodeView::foldBlockAtLine(int lineOneBased) {
     if (m_foldRegionEndByStart.contains(lineOneBased) && !m_foldedStartLines.contains(lineOneBased)) {
         targetStart = lineOneBased;
     } else {
-        int bestSpan = std::numeric_limits<int>::max();
+        int bestSpan = (std::numeric_limits<int>::max)();
         for (const auto& r : m_foldRegions) {
             if (r.startLine <= lineOneBased && lineOneBased <= r.endLine && !m_foldedStartLines.contains(r.startLine)) {
                 const int span = r.endLine - r.startLine;
@@ -752,7 +752,7 @@ bool SourceCodeView::unfoldBlockAtLine(int lineOneBased) {
     int targetStart = -1;
     if (m_foldedStartLines.contains(lineOneBased)) targetStart = lineOneBased;
     else {
-        int bestSpan = std::numeric_limits<int>::max();
+        int bestSpan = (std::numeric_limits<int>::max)();
         for (int startLn : m_foldedStartLines) {
             const int endLn = m_foldRegionEndByStart.value(startLn, 0);
             if (startLn <= lineOneBased && lineOneBased <= endLn) {

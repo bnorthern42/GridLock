@@ -329,7 +329,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     if (self->m_pluginManager && self->m_pluginManager->hostBridge()) {
                         self->m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchFinalizeDetected(
                             static_cast<int32_t>(rankId), rs.currentFile,
-                            static_cast<uint32_t>(std::max(1, rs.currentLine)), rs.currentFunction);
+                            static_cast<uint32_t>((std::max)(1, rs.currentLine)), rs.currentFunction);
                     }
                 });
         connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {

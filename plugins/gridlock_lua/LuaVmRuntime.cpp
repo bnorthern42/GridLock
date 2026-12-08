@@ -463,7 +463,7 @@ void LuaVmRuntime::cleanupTrackedUserResources() {
 
 void LuaVmRuntime::registerReloadCommand() {
   if (!m_host || !m_host->keymap || !m_host->keymap->register_command) return;
-  gridlock_command_desc_t cmd{};
+  gridlock_command_desc_t cmd = {};
   cmd.struct_size = static_cast<uint32_t>(sizeof(cmd));
   cmd.command_id_utf8 = "lua.reload_init";
   cmd.title_utf8 = "Reload Lua Configuration";

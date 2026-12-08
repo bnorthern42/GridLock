@@ -209,7 +209,7 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
         if (ok) setRankBreakpoint(clickedLine, r);
     });
     if (m_editorPluginMenuHook) {
-        m_editorPluginMenuHook(menu, m_currentFilePath, clickedLine, std::max(1, clickedCol + 1), exprTok, selected);
+        m_editorPluginMenuHook(menu, m_currentFilePath, clickedLine, (std::max)(1, clickedCol + 1), exprTok, selected);
     }
     return menu;
 }
@@ -219,8 +219,8 @@ bool SourceCodeView::triggerContextActionAtLine(int lineOneBased, const QString&
     const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
     if (sels.primary().is_caret()) setCursorPosition(lineOneBased, 0);
     QPoint pos = lineCursorRect(lineOneBased).center();
-    pos.setX(std::max(pos.x(), lineNumberAreaWidth() + 12));
-    pos.setY(std::max(4, pos.y()));
+    pos.setX((std::max)(pos.x(), lineNumberAreaWidth() + 12));
+    pos.setY((std::max)(4, pos.y()));
     std::unique_ptr<QMenu> menu(createEditorContextMenuAt(pos));
     if (!menu) return false;
     for (QAction* act : menu->actions()) {
@@ -282,7 +282,7 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::RightButton) {
         const bool wasPreviouslySet = hasBreakpoint(lineNum);
         if (!wasPreviouslySet) toggleBreakpoint(lineNum);
-        const QPoint iconGlobalPos = m_lineNumberArea->mapToGlobal(QPoint(gutterIconLaneWidth() / 2, top + (std::max(14, bottom - top) / 2) + 5));
+        const QPoint iconGlobalPos = m_lineNumberArea->mapToGlobal(QPoint(gutterIconLaneWidth() / 2, top + ((std::max)(14, bottom - top) / 2) + 5));
         const BreakpointVisualInfo curMeta = breakpointInfoForLine(lineNum);
         ConditionalBreakpointDialog dlg(breakpointCondition(lineNum), this);
         dlg.setTargetLineContext(lineNum, lineText(lineNum).trimmed());
@@ -359,7 +359,7 @@ void SourceCodeView::setSourceCode(const QString& code, int activeLine) {
     refreshFoldRegions();
     m_executionLine = (activeLine > 0) ? activeLine : -1;
     if (activeLine > 0 && m_engine.line_count() > 0) {
-        const size_t ln = std::min(static_cast<size_t>(activeLine - 1), m_engine.line_count() - 1);
+        const size_t ln = (std::min)(static_cast<size_t>(activeLine - 1), m_engine.line_count() - 1);
         setCursorByteOffset(m_engine.line_range(ln).start_byte);
     }
     highlightCurrentLine();
@@ -663,7 +663,7 @@ void SourceCodeView::ensureCompletionPopup() {
         const auto pt = m_engine.offset_to_point(activeByte);
         const std::string lineSlice = m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
         const QString line = QString::fromUtf8(lineSlice.data(), static_cast<qsizetype>(lineSlice.size()));
-        const int sepPos = std::max(line.lastIndexOf(QLatin1Char('.')), std::max(line.lastIndexOf(QStringLiteral("->")) + 1, line.lastIndexOf(QStringLiteral("::")) + 1));
+        const int sepPos = (std::max)(line.lastIndexOf(QLatin1Char('.')), (std::max)(line.lastIndexOf(QStringLiteral("->")) + 1, line.lastIndexOf(QStringLiteral("::")) + 1));
         size_t replaceStart = activeByte;
         if (sepPos >= 0 && line.length() > sepPos + 1) {
             replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(sepPos + 1).toUtf8().size());
@@ -689,7 +689,7 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
     if (!m_currentFilePath.isEmpty()) {
         const int zeroCol = (getCurrentLineNumber() == lineOneBased) ? cursorColumnZeroBased() : linePrefix.length();
         m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
-            m_currentFilePath, toPlainText(), std::max(0, lineOneBased - 1), std::max(0, zeroCol), linePrefix.right(1));
+            m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
     }
 }
 
@@ -724,7 +724,7 @@ QString SourceCodeView::currentScopeBreadcrumb() const {
     static const QRegularExpression typeRe(QStringLiteral("^\\s*(?:struct|class)\\s+([A-Za-z_][A-Za-z0-9_]*)"));
     static const QRegularExpression funcRe(QStringLiteral("^\\s*(?:[A-Za-z_][A-Za-z0-9_:<>*&\\s]+\\s+)?([A-Za-z_][A-Za-z0-9_:]*)\\s*\\([^;]*\\)\\s*(?:const\\s*)?\\{?\\s*$"));
     QString activeType, activeFunc;
-    const int limit = std::min(targetLineOneBased, blockCount());
+    const int limit = (std::min)(targetLineOneBased, blockCount());
     for (int ln = 1; ln <= limit; ++ln) {
         const QString line = lineText(ln);
         if (const auto tm = typeRe.match(line); tm.hasMatch()) activeType = tm.captured(1);
@@ -733,7 +733,7 @@ QString SourceCodeView::currentScopeBreadcrumb() const {
             if (fn != QStringLiteral("if") && fn != QStringLiteral("for") && fn != QStringLiteral("while") && fn != QStringLiteral("switch")) activeFunc = fn;
         }
     }
-    QStringList parts{fileLabel};
+    QStringList parts = {fileLabel};
     if (!activeType.isEmpty()) parts.append(activeType);
     if (!activeFunc.isEmpty()) parts.append(activeFunc);
     return parts.join(QStringLiteral(" > "));
@@ -752,7 +752,7 @@ bool SourceCodeView::triggerGoToDefinition() {
         if (!dstCanon.isEmpty() && dstCanon != curCanon) { emit definitionJumpRequested(dstCanon, loc.line, loc.column); return true; }
     }
     if (loc.line > blockCount()) return false;
-    setCursorPosition(loc.line, std::max(0, loc.column));
+    setCursorPosition(loc.line, (std::max)(0, loc.column));
     ensureCursorVisible();
     return true;
 }

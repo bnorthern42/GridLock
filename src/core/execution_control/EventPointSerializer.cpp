@@ -194,14 +194,14 @@ constexpr int kSupportedSchemaVersion = 1;
   s.enabled = o.value(QStringLiteral("enabled")).toBool(true);
   s.condition = o.value(QStringLiteral("condition")).toString();
   s.scope.kind = static_cast<TriggerScopeKind>(scopeVal);
-  s.scope.rangeStart = std::max(0, o.value(QStringLiteral("range_start")).toInt(0));
-  s.scope.rangeEnd = std::max(0, o.value(QStringLiteral("range_end")).toInt(0));
+  s.scope.rangeStart = (std::max)(0, o.value(QStringLiteral("range_start")).toInt(0));
+  s.scope.rangeEnd = (std::max)(0, o.value(QStringLiteral("range_end")).toInt(0));
   for (const auto& rv : o.value(QStringLiteral("ranks")).toArray()) {
     const int r = rv.toInt(-1);
     if (r >= 0) s.scope.ranks.append(r);
   }
-  s.scope.targetRank = std::max(0, o.value(QStringLiteral("target_rank")).toInt(0));
-  s.scope.targetThreadId = std::max(1, o.value(QStringLiteral("target_thread")).toInt(1));
+  s.scope.targetRank = (std::max)(0, o.value(QStringLiteral("target_rank")).toInt(0));
+  s.scope.targetThreadId = (std::max)(1, o.value(QStringLiteral("target_thread")).toInt(1));
   s.hitPolicy.kind = static_cast<HitPolicyKind>(hitPolVal);
   s.hitPolicy.threshold = static_cast<uint32_t>(hitThrVal);
   s.suspendScope = static_cast<SuspendScope>(suspVal);
@@ -266,7 +266,7 @@ QByteArray EventPointRegistry::exportTimepointsToJson() const {
 bool EventPointRegistry::importTimepointsFromJson(const QByteArray& jsonBytes,
                                                   bool replaceExistingTimepoints) {
   if (jsonBytes.trimmed().isEmpty()) return false;
-  QJsonParseError perr{};
+  QJsonParseError perr = {};
   const QJsonDocument doc = QJsonDocument::fromJson(jsonBytes, &perr);
   if (perr.error != QJsonParseError::NoError || !doc.isObject()) return false;
   const QJsonObject root = doc.object();
@@ -302,7 +302,7 @@ bool EventPointRegistry::importTimepointsFromJson(const QByteArray& jsonBytes,
 bool EventPointRegistry::importFromJson(const QByteArray& jsonBytes,
                                         bool replaceExisting,
                                         QString* outError) {
-  QJsonParseError perr{};
+  QJsonParseError perr = {};
   const QJsonDocument doc = QJsonDocument::fromJson(jsonBytes, &perr);
   if (perr.error != QJsonParseError::NoError || !doc.isObject()) {
     if (outError) *outError = perr.errorString();
@@ -523,15 +523,15 @@ bool EventPointRegistry::importFromToml(const QString& tomlText,
         s.enabled = (*t)["enabled"].value_or(true);
         s.condition = QString::fromStdString((*t)["condition"].value_or(std::string{}));
         s.scope.kind = static_cast<TriggerScopeKind>(scopeVal);
-        s.scope.rangeStart = std::max(0, static_cast<int>((*t)["range_start"].value_or(int64_t{0})));
-        s.scope.rangeEnd = std::max(0, static_cast<int>((*t)["range_end"].value_or(int64_t{0})));
+        s.scope.rangeStart = (std::max)(0, static_cast<int>((*t)["range_start"].value_or(int64_t{0})));
+        s.scope.rangeEnd = (std::max)(0, static_cast<int>((*t)["range_end"].value_or(int64_t{0})));
         if (const auto* rks = (*t)["ranks"].as_array()) {
           for (const auto& rv : *rks) {
             if (auto iv = rv.value<int64_t>(); iv && *iv >= 0) s.scope.ranks.append(static_cast<int>(*iv));
           }
         }
-        s.scope.targetRank = std::max(0, static_cast<int>((*t)["target_rank"].value_or(int64_t{0})));
-        s.scope.targetThreadId = std::max(1, static_cast<int>((*t)["target_thread"].value_or(int64_t{1})));
+        s.scope.targetRank = (std::max)(0, static_cast<int>((*t)["target_rank"].value_or(int64_t{0})));
+        s.scope.targetThreadId = (std::max)(1, static_cast<int>((*t)["target_thread"].value_or(int64_t{1})));
         s.hitPolicy.kind = static_cast<HitPolicyKind>(hitPolVal);
         s.hitPolicy.threshold = static_cast<uint32_t>(hitThrVal);
         s.suspendScope = static_cast<SuspendScope>(suspVal);

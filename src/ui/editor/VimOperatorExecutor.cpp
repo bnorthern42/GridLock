@@ -70,14 +70,14 @@ VimByteSpan VimOperatorExecutor::motion_to_byte_span(const PieceTable& table,
                                                      const VimMotionSpan& motion) {
   if (!motion.valid || table.empty()) return {};
   const size_t total = table.byte_length();
-  const size_t a = std::min(anchor_byte, total);
-  const size_t b = std::min(motion.target_byte, total);
+  const size_t a = (std::min)(anchor_byte, total);
+  const size_t b = (std::min)(motion.target_byte, total);
 
   if (motion.linewise) {
     const size_t ln_a = table.offset_to_point(a).line;
     const size_t ln_b = table.offset_to_point(b).line;
-    const size_t lo = std::min(ln_a, ln_b);
-    const size_t hi = std::max(ln_a, ln_b);
+    const size_t lo = (std::min)(ln_a, ln_b);
+    const size_t hi = (std::max)(ln_a, ln_b);
     return VimByteSpan{table.line_range(lo).start_byte, table.line_range(hi).end_byte, true, true};
   }
 
@@ -86,7 +86,7 @@ VimByteSpan VimOperatorExecutor::motion_to_byte_span(const PieceTable& table,
     if (motion.inclusive && b < total) {
       const LineRange lr = table.line_range(table.offset_to_point(b).line);
       if (b < lr.content_end_byte) {
-        end_b = std::min(lr.content_end_byte, table.next_codepoint_offset(b));
+        end_b = (std::min)(lr.content_end_byte, table.next_codepoint_offset(b));
       }
     }
     return VimByteSpan{a, end_b, false, true};
@@ -97,7 +97,7 @@ VimByteSpan VimOperatorExecutor::motion_to_byte_span(const PieceTable& table,
   if (motion.inclusive && a < total) {
     const LineRange lr = table.line_range(table.offset_to_point(a).line);
     if (a < lr.content_end_byte) {
-      end_a = std::min(lr.content_end_byte, table.next_codepoint_offset(a));
+      end_a = (std::min)(lr.content_end_byte, table.next_codepoint_offset(a));
     }
   }
   return VimByteSpan{b, end_a, false, true};
@@ -114,10 +114,10 @@ VimByteSpan VimOperatorExecutor::linewise_count_span(const PieceTable& table,
       table.line_range(max_real_line).start_byte == table.byte_length()) {
     --max_real_line;
   }
-  const size_t start_ln = std::min(table.offset_to_point(std::min(cursor_byte, table.byte_length())).line,
+  const size_t start_ln = (std::min)(table.offset_to_point((std::min)(cursor_byte, table.byte_length())).line,
                                    max_real_line);
   const size_t cnt = std::max<size_t>(1, line_count);
-  const size_t end_ln = std::min(start_ln + cnt - 1, max_real_line);
+  const size_t end_ln = (std::min)(start_ln + cnt - 1, max_real_line);
   return VimByteSpan{table.line_range(start_ln).start_byte, table.line_range(end_ln).end_byte, true, true};
 }
 
@@ -131,8 +131,8 @@ bool VimOperatorExecutor::apply_operator(VimOperatorKind op,
   if (!span.valid || op == VimOperatorKind::None) return false;
 
   const PieceTable& pt = engine.piece_table();
-  const size_t start_b = std::min(span.start_byte, pt.byte_length());
-  const size_t end_b = std::min(std::max(start_b, span.end_byte), pt.byte_length());
+  const size_t start_b = (std::min)(span.start_byte, pt.byte_length());
+  const size_t end_b = (std::min)((std::max)(start_b, span.end_byte), pt.byte_length());
 
   if (op == VimOperatorKind::Yank) {
     registers.store(explicit_reg, engine.slice(start_b, end_b - start_b), span.linewise, true);
@@ -156,7 +156,7 @@ bool VimOperatorExecutor::apply_operator(VimOperatorKind op,
     engine.seal_undo_coalescing();
 
     const PieceTable& after_pt = engine.piece_table();
-    const size_t clamped_pos = std::min(del_start, after_pt.byte_length());
+    const size_t clamped_pos = (std::min)(del_start, after_pt.byte_length());
     if (span.linewise) {
       size_t dst_ln = after_pt.offset_to_point(clamped_pos).line;
       if (dst_ln > 0 && after_pt.byte_length() > 0 &&
@@ -213,7 +213,7 @@ bool VimOperatorExecutor::apply_operator(VimOperatorKind op,
     if (pt.line_count() == 0) return true;
     const size_t start_ln = pt.offset_to_point(start_b).line;
     const size_t end_probe = (end_b > start_b && pt.byte_at(end_b - 1) == '\n') ? (end_b - 1) : end_b;
-    const size_t end_ln = pt.offset_to_point(std::min(end_probe, pt.byte_length())).line;
+    const size_t end_ln = pt.offset_to_point((std::min)(end_probe, pt.byte_length())).line;
     const size_t shift_w = std::max<size_t>(1, engine.tab_width());
     const std::string pad = engine.indent_with_spaces() ? std::string(shift_w, ' ') : std::string("\t");
 
@@ -259,7 +259,7 @@ void VimOperatorExecutor::toggle_case_at_cursor(BufferEngine& engine, size_t cou
   size_t end_b = cur;
   const size_t n = std::max<size_t>(1, count);
   for (size_t i = 0; i < n && end_b < lr.content_end_byte; ++i) {
-    end_b = std::min(lr.content_end_byte, pt.next_codepoint_offset(end_b));
+    end_b = (std::min)(lr.content_end_byte, pt.next_codepoint_offset(end_b));
   }
   const std::string toggled = transform_ascii_case(engine.slice(cur, end_b - cur), VimOperatorKind::ToggleCase);
   engine.begin_undo_group();
@@ -283,7 +283,7 @@ void VimOperatorExecutor::replace_chars_at_cursor(BufferEngine& engine,
   size_t end_b = cur;
   size_t avail = 0;
   while (avail < n && end_b < lr.content_end_byte) {
-    end_b = std::min(lr.content_end_byte, pt.next_codepoint_offset(end_b));
+    end_b = (std::min)(lr.content_end_byte, pt.next_codepoint_offset(end_b));
     ++avail;
   }
   if (avail < n) return;  // Vim aborts `[count]r<ch>` when fewer than `count` chars remain on the line.
@@ -310,7 +310,7 @@ void VimOperatorExecutor::join_lines(BufferEngine& engine, size_t count) {
   for (size_t step = 0; step < joins; ++step) {
     const PieceTable& pt = engine.piece_table();
     const size_t cur_ln = pt.offset_to_point(
-                              std::min(last_join_caret, pt.byte_length()))
+                              (std::min)(last_join_caret, pt.byte_length()))
                               .line;
     if (cur_ln + 1 >= pt.line_count()) break;
     const LineRange lr0 = pt.line_range(cur_ln);
@@ -392,7 +392,7 @@ void VimOperatorExecutor::paste_register(BufferEngine& engine,
 
   const size_t ins_pos = after
                              ? ((cur < lr.content_end_byte)
-                                    ? std::min(lr.content_end_byte, pt.next_codepoint_offset(cur))
+                                    ? (std::min)(lr.content_end_byte, pt.next_codepoint_offset(cur))
                                     : lr.content_end_byte)
                              : cur;
   engine.replace_range(ins_pos, 0, payload);

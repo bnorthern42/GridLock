@@ -73,7 +73,7 @@ inline QStringList parseDeclaredNames(const QString& declStmt, QString* outType 
     if (ch == QLatin1Char('(') || ch == QLatin1Char('{') || ch == QLatin1Char('<')) {
       ++parenDepth;
     } else if (ch == QLatin1Char(')') || ch == QLatin1Char('}') || ch == QLatin1Char('>')) {
-      parenDepth = std::max(0, parenDepth - 1);
+      parenDepth = (std::max)(0, parenDepth - 1);
     } else if (ch == QLatin1Char(',') && parenDepth == 0) {
       QString part = declarators.mid(startIdx, i - startIdx).trimmed();
       startIdx = i + 1;
@@ -192,7 +192,7 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
   };
 
   auto recordTrailingStructInstances = [&](const QString& structName, const QString& tail, int lineIdx) {
-    if (lineIdx >= targetLineOneBased || lineIdx < std::max(0, targetLineOneBased - 200)) return;
+    if (lineIdx >= targetLineOneBased || lineIdx < (std::max)(0, targetLineOneBased - 200)) return;
     const QString cleaned = tail.section(QLatin1Char(';'), 0, 0).trimmed();
     if (cleaned.isEmpty()) return;
     for (const QString& v : parseDeclaredNames(structName + QLatin1Char(' ') + cleaned)) {
@@ -275,7 +275,7 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
       continue;
     }
 
-    if (idx < targetLineOneBased && idx >= std::max(0, targetLineOneBased - 200)) {
+    if (idx < targetLineOneBased && idx >= (std::max)(0, targetLineOneBased - 200)) {
       static const QRegularExpression kForLoopRe(QStringLiteral("for\\s*\\(([^;]+);"));
       const QRegularExpressionMatch forMatch = kForLoopRe.match(line);
       if (forMatch.hasMatch()) {
@@ -296,7 +296,7 @@ inline QVector<ClangdLspClient::LspCompletionItem> analyzeStructuralCompletions(
   const QString trimmedExpr = partialExpression.trimmed();
   const int lastDot = trimmedExpr.lastIndexOf(QLatin1Char('.'));
   const int lastArrow = trimmedExpr.lastIndexOf(QStringLiteral("->"));
-  const int sepPos = std::max(lastDot, (lastArrow >= 0) ? (lastArrow + 1) : -1);
+  const int sepPos = (std::max)(lastDot, (lastArrow >= 0) ? (lastArrow + 1) : -1);
 
   QVector<LspCompletionItem> candidates;
   QString memberPrefix;

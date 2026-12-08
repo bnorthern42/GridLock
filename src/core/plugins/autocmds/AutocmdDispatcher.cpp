@@ -151,7 +151,7 @@ bool AutocmdDispatcher::executeHooksOnGuiThread(int32_t eventKind,
     if (!matchesHookPattern(hook, fileOrUri)) continue;
     if (hook.once) firedOnceIds.push_back(hook.hookId);
 
-    gridlock_autocmd_event_t ev{};
+    gridlock_autocmd_event_t ev = {};
     ev.struct_size = static_cast<uint32_t>(sizeof(gridlock_autocmd_event_t));
     ev.event_kind = eventKind;
     ev.buffer_id = bufferId;

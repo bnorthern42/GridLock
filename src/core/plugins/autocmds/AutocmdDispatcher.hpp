@@ -117,7 +117,7 @@ class AutocmdDispatcher : public QObject, public IPluginSubsystem {
                                int32_t rankCount = 0,
                                const QString& reason = QString());
 
-  gridlock_autocmd_api_t m_vtable{};
+  gridlock_autocmd_api_t m_vtable = {};
   mutable std::mutex m_mutex;
   uint64_t m_nextHookId = 1u;
   std::array<std::vector<AutocmdHook>, GRIDLOCK_AUTOCMD_EVENT_COUNT> m_hooks;

@@ -256,7 +256,7 @@ QList<BreakpointConfig> ConfigManager::breakpointConfigs(const QString& targetEx
           bc.line = (row->get("line") && row->get("line")->is_integer()) ? static_cast<int>(row->get("line")->as_integer()->get()) : 0;
           bc.rankFilter = (row->get("rank") && row->get("rank")->is_integer()) ? static_cast<int>(row->get("rank")->as_integer()->get()) : -1;
           bc.condition = (row->get("cond") && row->get("cond")->is_string()) ? QString::fromStdString(std::string(row->get("cond")->as_string()->get())) : QString();
-          bc.ignoreCount = (row->get("ignore") && row->get("ignore")->is_integer()) ? std::max(0, static_cast<int>(row->get("ignore")->as_integer()->get())) : 0;
+          bc.ignoreCount = (row->get("ignore") && row->get("ignore")->is_integer()) ? (std::max)(0, static_cast<int>(row->get("ignore")->as_integer()->get())) : 0;
           bc.logMessage = (row->get("log") && row->get("log")->is_string()) ? QString::fromStdString(std::string(row->get("log")->as_string()->get())) : QString();
           bc.enabled = (row->get("enabled") && row->get("enabled")->is_boolean()) ? row->get("enabled")->as_boolean()->get() : true;
           bc.symbol = symbol;

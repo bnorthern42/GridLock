@@ -173,7 +173,7 @@ GridLockStatus GRIDLOCK_CALL PluginDiagnosticsStore::cbSetDiagnostics(
       return GRIDLOCK_ERR_INVALID_ARG;
     }
 
-    const size_t clampedCount = std::min(itemCount, kMaxDiagnosticsPerPublish);
+    const size_t clampedCount = (std::min)(itemCount, kMaxDiagnosticsPerPublish);
     for (size_t i = 0u; i < clampedCount; ++i) {
       if (items[i].struct_size != 0u &&
           items[i].struct_size < sizeof(gridlock_diagnostic_item_t)) {
@@ -202,7 +202,7 @@ GridLockStatus GRIDLOCK_CALL PluginDiagnosticsStore::cbSetDiagnostics(
         rec.ownerPluginId = ownerId;
         rec.bufferId = bufId;
         rec.nsId = nsId;
-        rec.line = std::max(1u, raw.line);
+        rec.line = (std::max)(1u, raw.line);
         rec.col = raw.col;
         rec.endCol = raw.end_col;
         rec.severity = std::clamp<int32_t>(raw.severity, GRIDLOCK_DIAG_HINT, GRIDLOCK_DIAG_ERROR);

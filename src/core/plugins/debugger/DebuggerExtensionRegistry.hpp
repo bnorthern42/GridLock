@@ -129,7 +129,7 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
                                                         size_t maxRecords,
                                                         size_t* outCount) noexcept;
 
-  gridlock_dbg_api_t m_vtable{};
+  gridlock_dbg_api_t m_vtable = {};
   TypeVisualizerBridge* m_visualizerBridge = nullptr;
   mutable std::mutex m_mutex;
   std::unordered_map<int32_t, RankBadgeOverride> m_rankBadges;

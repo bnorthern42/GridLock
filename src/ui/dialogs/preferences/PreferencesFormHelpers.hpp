@@ -156,7 +156,7 @@ inline void addFormNote(QWidget* parent, QFormLayout* form, const QString& html)
     note->setWordWrap(true);
     note->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     const auto pal = gridlock::core::ThemeManager::activePalette();
-    const qreal notePt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF());
+    const qreal notePt = (std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF());
     note->setStyleSheet(QStringLiteral("color: %1; font-family: %2; font-size: %3pt; margin-top: 6px;")
                             .arg(pal.textHex,
                                  gridlock::core::ThemeManager::uiFontCssStack(),

@@ -175,7 +175,7 @@ private:
     QLineEdit* m_searchEdit{nullptr};                 ///< Live search box (`#variableSearchEdit`).
     QTreeView* m_variablesTree{nullptr};              ///< Multi-column sortable hierarchical tree view.
 
-    int m_currentRankId{0};                           ///< Active focused rank ID.
+    int m_currentRankId = 0;                           ///< Active focused rank ID.
     QMap<int, QString> m_lastRankStates;              ///< Cached prior operational states.
     QString m_lastInspectedFullValue;                 ///< Most recent full-value inspection payload.
 };

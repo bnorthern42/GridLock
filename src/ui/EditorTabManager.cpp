@@ -676,12 +676,12 @@ SourceCodeView* EditorTabManager::navigateToLocation(const QString& filePath, in
                                : openFile(filePath);
     if (!view) return nullptr;
 
-    const int targetLine = std::clamp(oneBasedLine, 1, std::max(1, view->blockCount()));
-    view->setCursorPosition(targetLine, std::max(0, zeroBasedColumn));
+    const int targetLine = std::clamp(oneBasedLine, 1, (std::max)(1, view->blockCount()));
+    view->setCursorPosition(targetLine, (std::max)(0, zeroBasedColumn));
     view->ensureCursorVisible();
     view->highlightCurrentLine(targetLine);
     view->setFocus();
-    emit definitionJumpRequested(view->currentFile(), std::max(1, oneBasedLine), std::max(0, zeroBasedColumn));
+    emit definitionJumpRequested(view->currentFile(), (std::max)(1, oneBasedLine), (std::max)(0, zeroBasedColumn));
     return view;
 }
 
@@ -692,7 +692,7 @@ void EditorTabManager::rehighlightAllTabs() {
 }
 
 void EditorTabManager::setActiveFocusRank(int rankId) {
-    m_activeFocusRank = std::max(0, rankId);
+    m_activeFocusRank = (std::max)(0, rankId);
     for (SourceCodeView* view : openViews()) {
         if (view) view->setActiveFocusRank(m_activeFocusRank);
     }

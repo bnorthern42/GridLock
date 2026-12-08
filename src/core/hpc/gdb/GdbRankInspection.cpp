@@ -173,7 +173,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
       QVector<SignalDisposition> rows;
       for (const QString& rawLn : buffered.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         if (const auto m = sigRowRe.match(rawLn); m.hasMatch()) {
-          SignalDisposition disp{m.captured(1).toUpper(),
+          SignalDisposition disp = {m.captured(1).toUpper(),
                                  m.captured(2).compare(QStringLiteral("Yes"), Qt::CaseInsensitive) == 0,
                                  m.captured(3).compare(QStringLiteral("Yes"), Qt::CaseInsensitive) == 0,
                                  m.captured(4).compare(QStringLiteral("Yes"), Qt::CaseInsensitive) == 0,
@@ -193,7 +193,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
     return true;
   }
   if (line.startsWith(QLatin1String("204^done")) || line.startsWith(QLatin1String("204^error"))) {
-    m_pendingConsoleCmdCount[rankId] = std::max(0, m_pendingConsoleCmdCount.value(rankId, 0) - 1);
+    m_pendingConsoleCmdCount[rankId] = (std::max)(0, m_pendingConsoleCmdCount.value(rankId, 0) - 1);
     const QString buffered = m_consoleReplyBuffer.take(rankId).trimmed();
     if (line.startsWith(QLatin1String("204^error"))) {
       static const QRegularExpression msgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
@@ -446,7 +446,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
         return true;
       }
       if (auto qIt = m_varChildQueries.find(qId); qIt != m_varChildQueries.end()) {
-        qIt->inFlightLists = std::max(0, qIt->inFlightLists - 1);
+        qIt->inFlightLists = (std::max)(0, qIt->inFlightLists - 1);
       } else {
         return true;
       }
@@ -538,7 +538,7 @@ void GdbRankCoordinator::requestVariableChildren(int rank, const QString& parent
 void GdbRankCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
   const uint64_t sessionGen = m_sessionGeneration;
   if (!isRankValidForGen(rank, sessionGen) || !m_processes[rank]->state.isStopped()) return;
-  const int clampedFrame = std::max(0, frameLevel);
+  const int clampedFrame = (std::max)(0, frameLevel);
   const int prevThread = m_activeThreadIds.value(rank, 1);
   const bool threadChanged = (threadId > 0 && threadId != prevThread);
 

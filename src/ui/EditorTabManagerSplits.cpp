@@ -195,7 +195,7 @@ void EditorTabManager::ensureSplitVisible(Qt::Orientation orientation) {
         m_secondaryTabWidget->tabBar()->show();
     }
     if (!wasActive || orientationChanged || m_splitter->sizes().value(1, 0) < 40) {
-        const int span = (orientation == Qt::Horizontal) ? std::max(280, width()) : std::max(200, height());
+        const int span = (orientation == Qt::Horizontal) ? (std::max)(280, width()) : (std::max)(200, height());
         m_splitter->setSizes({span / 2, span - (span / 2)});
     }
     updateSplitFocusStyles();
@@ -211,7 +211,7 @@ void EditorTabManager::collapseSecondaryPaneIfEmpty() {
     m_focusedPane = SplitPane::Primary;
     m_secondaryTabWidget->hide();
     if (m_splitter) {
-        m_splitter->setSizes({std::max(240, width()), 0});
+        m_splitter->setSizes({(std::max)(240, width()), 0});
     }
     updateSplitFocusStyles();
     if (m_primaryTabWidget && m_primaryTabWidget->currentWidget()) {
@@ -344,7 +344,7 @@ void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QSt
         if (bc.line <= 0 || !matchesTarget(bc.file)) continue;
         meta.insert(bc.line, SourceCodeView::BreakpointVisualInfo{
                                  bc.rankFilter < 0 ? -1 : bc.rankFilter, bc.condition.trimmed(),
-                                 std::max(0, bc.ignoreCount), bc.logMessage.trimmed(), bc.enabled});
+                                 (std::max)(0, bc.ignoreCount), bc.logMessage.trimmed(), bc.enabled});
     }
     if (!meta.isEmpty()) view->syncBreakpointMetadata(meta);
     else view->setBreakpoints({});
@@ -488,7 +488,7 @@ void EditorTabManager::closeSplit() {
     m_splitActive = false;
     m_focusedPane = SplitPane::Primary;
     m_secondaryTabWidget->hide();
-    if (m_splitter) m_splitter->setSizes({std::max(240, width()), 0});
+    if (m_splitter) m_splitter->setSizes({(std::max)(240, width()), 0});
     updateSplitFocusStyles();
     if (m_primaryTabWidget && m_primaryTabWidget->currentWidget()) {
         m_primaryTabWidget->currentWidget()->setFocus();
@@ -713,8 +713,8 @@ void EditorTabManager::syncFilesFromDisk(const QStringList& filePaths) {
             sv->bufferEngine().replace_range(0, sv->bufferEngine().byte_length(), updatedText.toStdString());
             sv->setModified(false);
 
-            const int clampedLine = std::clamp(prevLine, 1, std::max(1, sv->blockCount()));
-            sv->setCursorPosition(clampedLine, std::max(0, prevCol));
+            const int clampedLine = std::clamp(prevLine, 1, (std::max)(1, sv->blockCount()));
+            sv->setCursorPosition(clampedLine, (std::max)(0, prevCol));
             updateTabTitleForView(sv);
         }
     }

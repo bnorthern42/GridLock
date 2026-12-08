@@ -165,7 +165,7 @@ inline QString applyTextEditsBottomUp(const QString& originalText, const QVector
     auto toOffset = [&](int line, int character) -> int {
         if (line <= 0) {
             const int firstEnd = (lineStarts.size() > 1) ? (lineStarts.at(1) - 1) : static_cast<int>(originalText.size());
-            return std::clamp(character, 0, std::max(0, firstEnd));
+            return std::clamp(character, 0, (std::max)(0, firstEnd));
         }
         if (line >= lineStarts.size()) {
             return static_cast<int>(originalText.size());
@@ -174,7 +174,7 @@ inline QString applyTextEditsBottomUp(const QString& originalText, const QVector
         const int endOff = (line + 1 < lineStarts.size())
                                ? (lineStarts.at(line + 1) - 1)
                                : static_cast<int>(originalText.size());
-        return std::clamp(startOff + character, startOff, std::max(startOff, endOff));
+        return std::clamp(startOff + character, startOff, (std::max)(startOff, endOff));
     };
 
     struct ResolvedEdit {
@@ -186,7 +186,7 @@ inline QString applyTextEditsBottomUp(const QString& originalText, const QVector
     resolved.reserve(edits.size());
     for (const auto& e : edits) {
         const int s = toOffset(e.startLine, e.startChar);
-        const int f = std::max(s, toOffset(e.endLine, e.endChar));
+        const int f = (std::max)(s, toOffset(e.endLine, e.endChar));
         resolved.append({s, f, e.newText});
     }
 

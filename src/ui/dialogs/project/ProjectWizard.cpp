@@ -144,7 +144,7 @@ void ProjectWizard::showEvent(QShowEvent *event) {
     if (QScreen *scr = screen()) {
       const QRect avail = scr->availableGeometry();
       if (width() > avail.width() - 32 || height() > avail.height() - 32) {
-        resize(std::min(width(), avail.width() - 32), std::min(height(), avail.height() - 32));
+        resize((std::min)(width(), avail.width() - 32), (std::min)(height(), avail.height() - 32));
       }
     }
   }

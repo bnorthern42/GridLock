@@ -57,7 +57,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
         cardLayout->addWidget(titleLbl);
 
         const auto subPal = gridlock::core::ThemeManager::activePalette();
-        const qreal subPt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
+        const qreal subPt = (std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
         auto* subLbl = new QLabel(subtitle, card);
         subLbl->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt;")
                                   .arg(subPal.textHex, QString::number(subPt, 'g', 4)));
@@ -108,7 +108,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     hostsCol->addLayout(hostsRow);
 
     const auto hpcPal = gridlock::core::ThemeManager::activePalette();
-    const qreal hintPt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
+    const qreal hintPt = (std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
     auto* hostsHint = new QLabel(
         tr("Optional hostfile override passed to mpirun via --hostfile."),
         hostsContainer);
@@ -159,7 +159,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     remoteForm->addRow(QString(), m_portValidationLabel);
     connect(m_baseGdbserverPortBox, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
         auto& cfg = gridlock::core::ConfigManager::instance();
-        const int ranks = std::max(1, std::max(cfg.defaultRanks(), cfg.loadProjectSettings().mpiRanks));
+        const int ranks = (std::max)(1, (std::max)(cfg.defaultRanks(), cfg.loadProjectSettings().mpiRanks));
         validatePortRange(ranks);
     });
 
@@ -223,7 +223,7 @@ int HpcSettingsPage::baseGdbserverPort() const { return m_baseGdbserverPortBox ?
 int HpcSettingsPage::attachRetryTimeoutSec() const { return m_attachRetryTimeoutBox ? m_attachRetryTimeoutBox->value() : 15; }
 
 bool HpcSettingsPage::validatePortRange(int configuredRanks) {
-    const int ranks = std::max(1, configuredRanks);
+    const int ranks = (std::max)(1, configuredRanks);
     const int basePort = baseGdbserverPort();
     const bool ok = (basePort + ranks <= 65535);
     if (m_portValidationLabel) {

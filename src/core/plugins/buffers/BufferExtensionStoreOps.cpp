@@ -17,7 +17,7 @@ size_t BufferExtensionStore::lineColToByteOffset(const core::editor::BufferEngin
                                                  uint32_t lineOneBased,
                                                  uint32_t colZeroBased) {
   const size_t maxLn = (eng.line_count() > 0) ? (eng.line_count() - 1) : 0;
-  const size_t ln = std::min(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0), maxLn);
+  const size_t ln = (std::min)(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0), maxLn);
   const auto lr = eng.line_range(ln);
   return lr.start_byte + std::min<size_t>(colZeroBased, lr.content_length());
 }
@@ -185,7 +185,7 @@ void BufferExtensionStore::reanchorEntryExtmarks(BufferEntry& entry) {
 void BufferExtensionStore::upsertEntryExtmark(BufferEntry& entry, ExtmarkRecord rec) {
   (void)removeEntryExtmark(entry, rec.namespaceId, rec.extmarkId);
   auto& eng = entry.engine();
-  rec.line = std::max(1u, rec.line);
+  rec.line = (std::max)(1u, rec.line);
   if (static_cast<size_t>(rec.line - 1u) < eng.line_count()) {
     rec.anchorId = eng.create_anchor(
         lineColToByteOffset(eng, rec.line, rec.col), rec.gravity,

@@ -350,7 +350,7 @@ void MainWindow::startTargetWorkflow() {
         const QString binPath = activeTargetBinaryPath();
         if (binPath.isEmpty() || !QFileInfo::exists(binPath)) { updateDebugToolbarState(); return; }
         const int rankCount = m_rankCountSpin ? std::clamp(m_rankCountSpin->value(), 1, 256)
-                                              : std::max(1, gridlock::core::ConfigManager::instance().defaultRanks());
+                                              : (std::max)(1, gridlock::core::ConfigManager::instance().defaultRanks());
         if (checkPluginDebugLaunchVeto(binPath, rankCount)) {
             appendProgramOutput(-1, QStringLiteral("[Launch Vetoed] DebugLaunchPre plugin hook cancelled launch of '%1'").arg(binPath), false);
             flushProgramOutputBatch();

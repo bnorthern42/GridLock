@@ -87,7 +87,7 @@ class HpcIpcCleaner {
       if (!m.hasMatch()) continue;
       bool ok = false;
       const qint64 pidVal = m.captured(1).toLongLong(&ok);
-      if (!ok || pidVal <= 1 || pidVal > static_cast<qint64>(std::numeric_limits<pid_t>::max())) continue;
+      if (!ok || pidVal <= 1 || pidVal > static_cast<qint64>((std::numeric_limits<pid_t>::max)())) continue;
       const pid_t ownerPid = static_cast<pid_t>(pidVal);
       if (ownerPid == currentPid) {
         ++res.preservedLiveDirs;

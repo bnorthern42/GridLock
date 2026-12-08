@@ -76,7 +76,7 @@ class PluginPlaygroundRunner : public QObject {
   std::unique_ptr<QLibrary> m_c99Lib;
   std::unique_ptr<PluginBindingContext> m_c99Ctx;
   std::unique_ptr<gridlock_host_api_t> m_c99Api;
-  gridlock_plugin_descriptor_t m_c99Desc{};
+  gridlock_plugin_descriptor_t m_c99Desc = {};
   bool m_c99Active = false;
 
   QString m_activeLabel;

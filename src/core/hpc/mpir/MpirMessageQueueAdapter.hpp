@@ -110,7 +110,7 @@ class MpirMessageQueueAdapter {
   void* m_dlHandle = nullptr;
   QString m_loadedPath;
   QString m_lastError;
-  mqs_basic_entrypoints m_entrypoints{};
+  mqs_basic_entrypoints m_entrypoints = {};
   MemoryReadFn m_memoryReader;
   SymbolLookupFn m_symbolLookup;
   std::shared_ptr<IMpiQueueProvider> m_mockProvider;

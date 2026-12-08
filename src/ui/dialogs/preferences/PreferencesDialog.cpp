@@ -48,10 +48,10 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
             const QRect avail = scr->availableGeometry();
             if (avail.width() > 0 && avail.height() > 0) {
-                const int maxW = std::max(760, avail.width() - 40);
-                const int maxH = std::max(560, avail.height() - 40);
-                minW = std::min(minW, maxW); minH = std::min(minH, maxH);
-                targetW = std::min(targetW, maxW); targetH = std::min(targetH, maxH);
+                const int maxW = (std::max)(760, avail.width() - 40);
+                const int maxH = (std::max)(560, avail.height() - 40);
+                minW = (std::min)(minW, maxW); minH = (std::min)(minH, maxH);
+                targetW = (std::min)(targetW, maxW); targetH = (std::min)(targetH, maxH);
             }
         }
     }
@@ -94,7 +94,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
 
     splitter->addWidget(m_categoryTree); splitter->addWidget(m_stack);
     splitter->setStretchFactor(0, 0); splitter->setStretchFactor(1, 1);
-    splitter->setSizes({200, std::max(720, targetW - 200)});
+    splitter->setSizes({200, (std::max)(720, targetW - 200)});
     rootLayout->addWidget(splitter, 1);
 
     auto* line = new QLabel(this); line->setFixedHeight(1); line->setObjectName(QStringLiteral("separator"));
@@ -102,7 +102,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     setupButtonBox();
     rootLayout->addWidget(m_buttonBox);
 
-    const int ctrlMinH = std::max(26, fontMetrics().height() + 8);
+    const int ctrlMinH = (std::max)(26, fontMetrics().height() + 8);
     for (QPushButton* btn : findChildren<QPushButton*>()) {
         if (m_buttonBox && m_buttonBox->buttons().contains(btn)) continue;
         btn->setMinimumHeight(ctrlMinH);
@@ -316,7 +316,7 @@ void PreferencesDialog::apply() {
         gridlock::core::ClangdLspClient::instance().restart();
     }
 
-    gridlock::core::DebuggerSettings ds{m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
+    gridlock::core::DebuggerSettings ds = {m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
                                         m_debuggerPage->mpiArgs(), m_debuggerPage->defaultRanks(),
                                         m_debuggerPage->trapFpe(), m_debuggerPage->loadUserGdbInit(),
                                         m_debuggerPage->mpiLauncherFamily(),
@@ -327,7 +327,7 @@ void PreferencesDialog::apply() {
     cfg.saveProjectSettings(ps);
 
     const int slurmRanks = m_hpcIntegrationPage ? (m_hpcIntegrationPage->slurmNodes() * m_hpcIntegrationPage->slurmTasks()) : 1;
-    const int configuredRanks = std::max({1, ds.defaultRanks, ps.mpiRanks, slurmRanks});
+    const int configuredRanks = (std::max)({1, ds.defaultRanks, ps.mpiRanks, slurmRanks});
     const bool portValid = m_hpcPage ? m_hpcPage->validatePortRange(configuredRanks) : true;
     const int savedBasePort = portValid ? m_hpcPage->baseGdbserverPort() : cfg.hpcSettings().baseGdbserverPort;
     cfg.saveHpcSettings({m_hpcPage->hostsFile(), m_hpcPage->envVars(), m_hpcPage->strictAffinity(),

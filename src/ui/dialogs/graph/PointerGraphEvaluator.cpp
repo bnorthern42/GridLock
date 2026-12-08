@@ -403,7 +403,7 @@ void PointerGraphDialog::recomputeCyclesAndRefreshEdges() {
   for (const auto* e : m_edges) {
     const int s = indexOf.value(e->sourceNode(), -1);
     const int t = indexOf.value(e->targetNode(), -1);
-    const int row = (s >= 0) ? std::max(0, e->sourceNode()->indexOfField(e->sourceField())) : 0;
+    const int row = (s >= 0) ? (std::max)(0, e->sourceNode()->indexOfField(e->sourceField())) : 0;
     layoutEdges.append({s, t, row});
   }
 

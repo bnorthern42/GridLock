@@ -197,7 +197,7 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
         return false;
     }
 
-    const int ranks = std::max(1, m_rankCountSpin ? m_rankCountSpin->value() : ps.mpiRanks);
+    const int ranks = (std::max)(1, m_rankCountSpin ? m_rankCountSpin->value() : ps.mpiRanks);
     const QString rawArgs = !cfg.programArgs(binPath).isEmpty()
                                 ? cfg.programArgs(binPath)
                                 : (!ps.targetArguments.isEmpty()

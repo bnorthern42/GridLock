@@ -90,7 +90,7 @@ class PluginDiagnosticsStore : public QObject, public IPluginSubsystem {
   void releaseBucketAnchors(const DiagnosticBucket& bucket);
 
   BufferExtensionStore* m_bufferStore = nullptr;
-  gridlock_diag_api_t m_vtable{};
+  gridlock_diag_api_t m_vtable = {};
   mutable std::mutex m_mutex;
   std::map<BucketKey, DiagnosticBucket> m_buckets;
 };

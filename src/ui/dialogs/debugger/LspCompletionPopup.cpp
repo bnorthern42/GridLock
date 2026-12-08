@@ -88,7 +88,7 @@ void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspComple
     labelFont.setBold(true);
     const QFontMetrics labelFm(labelFont);
     const QFontMetrics detailFm(font());
-    const int rowH = std::max(26, fontMetrics().height() + 8);
+    const int rowH = (std::max)(26, fontMetrics().height() + 8);
     int maxLabelW = 0;
 
     for (const auto& it : items) {
@@ -119,35 +119,35 @@ void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspComple
         treeItem->setData(1, Qt::UserRole, it.insertText.isEmpty() ? it.label : it.insertText);
         treeItem->setFont(1, labelFont);
         treeItem->setTextAlignment(1, Qt::AlignLeft | Qt::AlignVCenter);
-        maxLabelW = std::max(maxLabelW, labelFm.horizontalAdvance(it.label));
+        maxLabelW = (std::max)(maxLabelW, labelFm.horizontalAdvance(it.label));
 
         treeItem->setText(2, it.detailType);
         treeItem->setForeground(2, pal.isDark ? QColor(0x8c, 0x92, 0xa4) : QColor(0x57, 0x60, 0x6a));
         treeItem->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
         if (!it.detailType.isEmpty()) {
-            m_maxDetailWidth = std::max(m_maxDetailWidth, detailFm.horizontalAdvance(it.detailType));
+            m_maxDetailWidth = (std::max)(m_maxDetailWidth, detailFm.horizontalAdvance(it.detailType));
         }
         treeItem->setSizeHint(0, QSize(0, rowH));
         addTopLevelItem(treeItem);
     }
 
     setCurrentItem(topLevelItem(0));
-    const int badgeW = std::max(46, fontMetrics().horizontalAdvance(QStringLiteral("[m]")) + 26);
-    const int cappedDetailW = (m_maxDetailWidth > 0) ? std::min(m_maxDetailWidth + 24, 210) : 0;
+    const int badgeW = (std::max)(46, fontMetrics().horizontalAdvance(QStringLiteral("[m]")) + 26);
+    const int cappedDetailW = (m_maxDetailWidth > 0) ? (std::min)(m_maxDetailWidth + 24, 210) : 0;
     m_preferredWidth = std::clamp(badgeW + maxLabelW + cappedDetailW + 64, 420, 620);
-    const int rowCount = std::max(1, std::min(8, topLevelItemCount()));
+    const int rowCount = (std::max)(1, (std::min)(8, topLevelItemCount()));
     resize(m_preferredWidth, rowCount * rowH + 14);
     updateColumnWidths();
 }
 
 void LspCompletionPopup::updateColumnWidths() {
     if (!header()) return;
-    const int availW = std::max(
-        220, (viewport() && viewport()->width() > 0) ? viewport()->width() : std::max(220, width() - 4));
-    const int badgeW = std::max(46, fontMetrics().horizontalAdvance(QStringLiteral("[m]")) + 26);
-    const int maxDetailAllowed = std::max(72, (availW * 35) / 100);
+    const int availW = (std::max)(
+        220, (viewport() && viewport()->width() > 0) ? viewport()->width() : (std::max)(220, width() - 4));
+    const int badgeW = (std::max)(46, fontMetrics().horizontalAdvance(QStringLiteral("[m]")) + 26);
+    const int maxDetailAllowed = (std::max)(72, (availW * 35) / 100);
     const int detailW = (m_maxDetailWidth > 0)
-                            ? std::min(m_maxDetailWidth + 24, maxDetailAllowed)
+                            ? (std::min)(m_maxDetailWidth + 24, maxDetailAllowed)
                             : 0;
     setColumnWidth(0, badgeW);
     setColumnWidth(2, detailW);
@@ -166,20 +166,20 @@ void LspCompletionPopup::showEvent(QShowEvent* event) {
 QRect LspCompletionPopup::clampGeometryToScreen(const QPoint& globalTopLeft, int preferredWidth,
                                                 const QRect& availGeometry, int anchorHeight) const {
     const QRect avail = availGeometry.isValid() ? availGeometry : QRect(0, 0, 1366, 768);
-    const int rowH = std::max(26, fontMetrics().height() + 8);
-    const int rowCount = std::max(1, std::min(8, topLevelItemCount()));
+    const int rowH = (std::max)(26, fontMetrics().height() + 8);
+    const int rowCount = (std::max)(1, (std::min)(8, topLevelItemCount()));
     const int requestedW = (preferredWidth > 0) ? preferredWidth : m_preferredWidth;
-    const int popupW = std::min(std::max(240, requestedW), std::max(200, avail.width() - 16));
-    const int popupH = std::min(rowCount * rowH + 14, std::max(120, avail.height() - 16));
-    const int maxLeft = std::max(avail.left() + 8, avail.left() + avail.width() - popupW - 8);
+    const int popupW = (std::min)((std::max)(240, requestedW), (std::max)(200, avail.width() - 16));
+    const int popupH = (std::min)(rowCount * rowH + 14, (std::max)(120, avail.height() - 16));
+    const int maxLeft = (std::max)(avail.left() + 8, avail.left() + avail.width() - popupW - 8);
     const int x = std::clamp(globalTopLeft.x(), avail.left() + 8, maxLeft);
     int y = globalTopLeft.y();
     if (y + popupH > avail.top() + avail.height() - 8) {
-        const int flippedY = globalTopLeft.y() - std::max(0, anchorHeight) - popupH - 4;
+        const int flippedY = globalTopLeft.y() - (std::max)(0, anchorHeight) - popupH - 4;
         if (flippedY >= avail.top() + 8) {
             y = flippedY;
         } else {
-            y = std::max(avail.top() + 8, avail.top() + avail.height() - popupH - 8);
+            y = (std::max)(avail.top() + 8, avail.top() + avail.height() - popupH - 8);
         }
     } else if (y < avail.top() + 8) {
         y = avail.top() + 8;
@@ -191,7 +191,7 @@ void LspCompletionPopup::positionBelow(const QPoint& globalTopLeft, int preferre
     const QScreen* scr = QGuiApplication::screenAt(globalTopLeft);
     if (!scr) scr = screen() ? screen() : QGuiApplication::primaryScreen();
     const QRect avail = (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry() : QRect(0, 0, 1366, 768);
-    const int targetW = (preferredWidth > 0) ? std::max(preferredWidth, m_preferredWidth) : m_preferredWidth;
+    const int targetW = (preferredWidth > 0) ? (std::max)(preferredWidth, m_preferredWidth) : m_preferredWidth;
     const QRect clamped = clampGeometryToScreen(globalTopLeft, targetW, avail, anchorHeight);
     resize(clamped.size());
     move(clamped.topLeft());

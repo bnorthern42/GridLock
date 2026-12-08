@@ -211,20 +211,20 @@ void VimInputHandler::set_mode(VimMode mode, core::editor::BufferEngine* engine,
   const bool wasVisual =
       (prev == VimMode::Visual || prev == VimMode::VisualLine || prev == VimMode::VisualBlock);
   if (wasVisual && mode != prev && engine && !engine->selections().ranges().empty()) {
-    size_t minLine = std::numeric_limits<size_t>::max();
+    size_t minLine = (std::numeric_limits<size_t>::max)();
     size_t maxLine = 0;
     const size_t docLen = engine->byte_length();
     for (const auto& r : engine->selections().ranges()) {
-      const size_t sLn = engine->offset_to_point(std::min(r.start_byte(), docLen)).line;
-      size_t eProbe = std::min(r.end_byte(), docLen);
+      const size_t sLn = engine->offset_to_point((std::min)(r.start_byte(), docLen)).line;
+      size_t eProbe = (std::min)(r.end_byte(), docLen);
       if (eProbe > r.start_byte() && eProbe > 0 && engine->piece_table().byte_at(eProbe - 1) == '\n') {
         --eProbe;
       }
       const size_t eLn = engine->offset_to_point(eProbe).line;
-      minLine = std::min(minLine, std::min(sLn, eLn));
-      maxLine = std::max(maxLine, std::max(sLn, eLn));
+      minLine = (std::min)(minLine, (std::min)(sLn, eLn));
+      maxLine = (std::max)(maxLine, (std::max)(sLn, eLn));
     }
-    if (minLine != std::numeric_limits<size_t>::max()) {
+    if (minLine != (std::numeric_limits<size_t>::max)()) {
       m_visualMarkStartLine = static_cast<int>(minLine) + 1;
       m_visualMarkEndLine = static_cast<int>(maxLine) + 1;
     }
@@ -335,29 +335,29 @@ void VimInputHandler::sync_visual_selection(core::editor::BufferEngine* engine) 
     if (m_visualActiveByte >= m_visualAnchorByte) {
       const LineRange lr = pt.line_range(pt.offset_to_point(m_visualActiveByte).line);
       const size_t incl_end = (m_visualActiveByte < lr.content_end_byte)
-                                  ? std::min(lr.content_end_byte, pt.next_codepoint_offset(m_visualActiveByte))
+                                  ? (std::min)(lr.content_end_byte, pt.next_codepoint_offset(m_visualActiveByte))
                                   : m_visualActiveByte;
       engine->set_selection({m_visualAnchorByte, incl_end, m_preferredVisualCol});
     } else {
       const LineRange lr = pt.line_range(pt.offset_to_point(m_visualAnchorByte).line);
       const size_t incl_anchor = (m_visualAnchorByte < lr.content_end_byte)
-                                     ? std::min(lr.content_end_byte, pt.next_codepoint_offset(m_visualAnchorByte))
+                                     ? (std::min)(lr.content_end_byte, pt.next_codepoint_offset(m_visualAnchorByte))
                                      : m_visualAnchorByte;
       engine->set_selection({incl_anchor, m_visualActiveByte, m_preferredVisualCol});
     }
   } else if (m_mode == VimMode::VisualLine) {
     const size_t ln_a = pt.offset_to_point(m_visualAnchorByte).line;
     const size_t ln_b = pt.offset_to_point(m_visualActiveByte).line;
-    const size_t lo = std::min(ln_a, ln_b);
-    const size_t hi = std::max(ln_a, ln_b);
+    const size_t lo = (std::min)(ln_a, ln_b);
+    const size_t hi = (std::max)(ln_a, ln_b);
     const size_t start_b = pt.line_range(lo).start_byte;
     const size_t end_b = pt.line_range(hi).end_byte;
     if (ln_b >= ln_a) engine->set_selection({start_b, end_b, m_preferredVisualCol});
     else engine->set_selection({end_b, start_b, m_preferredVisualCol});
   } else if (m_mode == VimMode::VisualBlock) {
     const auto [cur_ln, cur_col] = byte_to_line_cp_col(*engine, m_visualActiveByte);
-    const size_t lo_col = std::min(m_visualBlockAnchorCol, cur_col);
-    const size_t hi_col = std::max(m_visualBlockAnchorCol, cur_col) + 1;
+    const size_t lo_col = (std::min)(m_visualBlockAnchorCol, cur_col);
+    const size_t hi_col = (std::max)(m_visualBlockAnchorCol, cur_col) + 1;
     engine->set_box_selection(m_visualBlockAnchorLine, lo_col, cur_ln, hi_col);
   }
 }

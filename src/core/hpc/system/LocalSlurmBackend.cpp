@@ -259,7 +259,7 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
         "Slurm 'sbatch' executable was not found in PATH or configured path ('%1'). "
         "Run GridLock on a cluster login / Open OnDemand node or set 'sbatch Path' in Preferences -> HPC Integration.")
                             .arg(configured);
-    HpcResult r{false, QString(), err};
+    HpcResult r = {false, QString(), err};
     emit statusMessage(err, true);
     emit slurmJobSubmitted(r);
     emit jobFailed(-1, err);
@@ -561,7 +561,7 @@ void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodel
               }
               finalizeAttachTargets(jobId, hosts);
             });
-    QStringList args{QStringLiteral("show"), QStringLiteral("hostnames")};
+    QStringList args = {QStringLiteral("show"), QStringLiteral("hostnames")};
     if (!expr.isEmpty()) args.append(expr);
     proc->start(scontrolExe, args);
   };
@@ -631,7 +631,7 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
       emit jobFailed(jobId, err);
       return;
     }
-    QStringList sshArgs{QStringLiteral("-N"),
+    QStringList sshArgs = {QStringLiteral("-N"),
                         QStringLiteral("-o"), QStringLiteral("ExitOnForwardFailure=yes"),
                         QStringLiteral("-o"), QStringLiteral("BatchMode=yes")};
     if (!ssh.keyPath.trimmed().isEmpty()) {
@@ -740,7 +740,7 @@ void LocalSlurmBackend::cancelSlurmJob(int jobId) {
     *handled = true;
     const QString err = QStringLiteral("Slurm scancel error for job %1: %2").arg(jobId).arg(proc->errorString());
     proc->deleteLater();
-    HpcResult r{false, QString(), err};
+    HpcResult r = {false, QString(), err};
     emit statusMessage(err, true);
     emit commandFinished(QStringLiteral("scancel"), r);
   });

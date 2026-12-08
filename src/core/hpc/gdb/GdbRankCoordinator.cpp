@@ -47,7 +47,7 @@ GdbRankCoordinator::GdbRankCoordinator(QObject* parent) : IBackendCoordinator(pa
 GdbRankCoordinator::~GdbRankCoordinator() { m_inDestructor = true; m_shuttingDown = true; QSignalBlocker b(this); stopAll(true); }
 
 QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
-  QStringList args{QStringLiteral("--quiet")};
+  QStringList args = {QStringLiteral("--quiet")};
   if (!loadUserGdbInit) {
     args << QStringLiteral("--nx");
   }
@@ -104,7 +104,7 @@ bool probeRocgdbVersion(const QString& binPath, const QString& extraLdLib, const
 }
 
 QStringList collectCandidatePythonPrefixes() {
-  QStringList prefixes{QStringLiteral("/usr"), QStringLiteral("/usr/local")};
+  QStringList prefixes = {QStringLiteral("/usr"), QStringLiteral("/usr/local")};
   const QString home = QDir::homePath();
   auto appendSubdirs = [&](const QString& root, const QStringList& filters = {}) {
     QDir d(root);
@@ -148,7 +148,7 @@ ResolvedGdbBinary resolveEffectiveGdbLaunch(const QString& explicitOverride = QS
   if (s_rocgdbCache.contains(cacheKey)) return s_rocgdbCache.value(cacheKey);
 
   const QString binDir = QFileInfo(canonicalBin).absolutePath();
-  QStringList rocmLibList{QStringLiteral("/usr/lib64"), QStringLiteral("/lib64")};
+  QStringList rocmLibList = {QStringLiteral("/usr/lib64"), QStringLiteral("/lib64")};
   for (const QString& p : {QFileInfo(binDir + QStringLiteral("/../lib")).canonicalFilePath(), QStringLiteral("/opt/rocm/lib"), QStringLiteral("/opt/rocm/lib64")})
     if (!p.isEmpty() && QDir(p).exists() && !rocmLibList.contains(p)) rocmLibList.append(p);
   const QString baseRocmLd = rocmLibList.join(QLatin1Char(':'));
@@ -506,7 +506,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   if (executable.trimmed().isEmpty()) return;
   const auto ds = core::ConfigManager::instance().debuggerSettings();
   const auto hs = core::ConfigManager::instance().hpcSettings();
-  const int rankCount = std::max(1, (explicitRankCount > 0) ? explicitRankCount : ds.defaultRanks);
+  const int rankCount = (std::max)(1, (explicitRankCount > 0) ? explicitRankCount : ds.defaultRanks);
   m_currentBinaryPath = executable;
 
   const QStringList& searchDirs = defaultDebuggerSearchDirs();

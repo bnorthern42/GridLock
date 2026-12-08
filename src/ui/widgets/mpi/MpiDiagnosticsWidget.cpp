@@ -441,7 +441,7 @@ void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
         m_networkLogWidget->insertStructuredRow(
             QStringLiteral("00:00.000"), QStringLiteral("ALL"), QStringLiteral("ALL"),
             QStringLiteral("MPI_Launch"), QStringLiteral("MPI_COMM_WORLD"),
-            QStringLiteral("%1 ranks").arg(std::max(1, rankCount)));
+            QStringLiteral("%1 ranks").arg((std::max)(1, rankCount)));
     }
     // Reset header status pill to green NO CYCLE state when starting a fresh live session.
     if (m_statusBadge) {
@@ -452,7 +452,7 @@ void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
         return;
     }
     // Clear static demo rows and seed `Rank 0..n-1` rows in live RUNNING state.
-    const int n = std::max(1, rankCount);
+    const int n = (std::max)(1, rankCount);
     m_rankWaitTable->setRowCount(0);
     m_rankWaitTable->setRowCount(n);
     for (int r = 0; r < n; ++r) {

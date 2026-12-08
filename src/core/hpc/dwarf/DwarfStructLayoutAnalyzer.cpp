@@ -84,7 +84,7 @@ StructLayoutReport DwarfStructLayoutAnalyzer::analyzeFromFields(
         if (f.isPaddingHole) continue;
         if (f.name.startsWith(QStringLiteral("_vptr"))) f.isVptr = true;
         f.alignment = inferFieldAlignment(f);
-        maxAlign = std::max(maxAlign, f.alignment);
+        maxAlign = (std::max)(maxAlign, f.alignment);
         stampCacheLines(&f);
         sorted.push_back(std::move(f));
     }
@@ -124,7 +124,7 @@ StructLayoutReport DwarfStructLayoutAnalyzer::analyzeFromFields(
     }
 
     const size_t inferredSize = alignUp(cursor, maxAlign);
-    report.totalSize = std::max(declaredTotalSize, inferredSize);
+    report.totalSize = (std::max)(declaredTotalSize, inferredSize);
     if (report.totalSize > cursor) {
         StructFieldLayout tail;
         tail.name = QStringLiteral("/* XXX %1-byte tail padding */").arg(report.totalSize - cursor);
@@ -213,7 +213,7 @@ StructLayoutReport DwarfStructLayoutAnalyzer::parseGdbPtypeOutput(const QString&
             arraySuffix = decl.mid(arrayIdx).trimmed();
             decl = decl.left(arrayIdx).trimmed();
         }
-        const int lastSep = std::max(decl.lastIndexOf(QLatin1Char(' ')), decl.lastIndexOf(QLatin1Char('*')));
+        const int lastSep = (std::max)(decl.lastIndexOf(QLatin1Char(' ')), decl.lastIndexOf(QLatin1Char('*')));
         if (lastSep >= 0 && lastSep + 1 < decl.size()) {
             f.name = decl.mid(lastSep + 1).trimmed();
             f.typeName = decl.left(lastSep + 1).trimmed() + arraySuffix;

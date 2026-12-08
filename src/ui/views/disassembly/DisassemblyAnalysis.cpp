@@ -236,9 +236,9 @@ void DisassemblyView::repositionMinimapOverlay() {
   if (!cfgActive || !m_cfgView || !m_cfgView->viewport()) return;
   const QRect vp = m_cfgView->viewport()->rect();
   m_minimapToggleBtn->ensurePolished();
-  const int btnW = std::max(56, m_minimapToggleBtn->fontMetrics().horizontalAdvance(m_minimapToggleBtn->text()) + 16);
+  const int btnW = (std::max)(56, m_minimapToggleBtn->fontMetrics().horizontalAdvance(m_minimapToggleBtn->text()) + 16);
   constexpr int btnH = 20;
-  const int x = std::max(vp.left() + 8, vp.right() - btnW - 8);
+  const int x = (std::max)(vp.left() + 8, vp.right() - btnW - 8);
   const int y = vp.top() + 8;
   m_minimapToggleBtn->setGeometry(x, y, btnW, btnH);
   m_minimapToggleBtn->raise();
@@ -252,7 +252,7 @@ QRect DisassemblyView::minimapRect() const {
       m_cfgView->viewport()->height() >= mmH + 38) {
     const QRect vp = m_cfgView->viewport()->rect();
     const int minTop = (m_minimapToggleBtn && m_minimapToggleBtn->isVisible())
-                           ? std::max(vp.top() + 30, m_minimapToggleBtn->geometry().bottom() + 3)
+                           ? (std::max)(vp.top() + 30, m_minimapToggleBtn->geometry().bottom() + 3)
                            : (vp.top() + 30);
     return QRect(vp.right() - mmW - 8, minTop, mmW, mmH);
   }
@@ -287,10 +287,10 @@ int DisassemblyView::blockWidthForAddress(uint64_t blockStartAddr) const {
                                  .arg(bb.startAddress, 6, 16, QChar('0'))
                                  .arg(bb.endAddress, 6, 16, QChar('0'));
     int maxPixelW = fm.horizontalAdvance(hdrTitle) + 96;
-    const int charCellUnit = std::max(7, fm.horizontalAdvance(QLatin1Char('M')));
+    const int charCellUnit = (std::max)(7, fm.horizontalAdvance(QLatin1Char('M')));
     for (const QString &l : renderLines) {
       const int charCellW = static_cast<int>(l.length()) * charCellUnit;
-      maxPixelW = std::max(maxPixelW, std::max(fm.horizontalAdvance(l), charCellW));
+      maxPixelW = (std::max)(maxPixelW, (std::max)(fm.horizontalAdvance(l), charCellW));
     }
     return std::clamp(maxPixelW + 32, 280, kMaxCfgBlockWidth);
   }
@@ -387,7 +387,7 @@ void DisassemblyView::rebuildCfgScene() {
     }
 
     qreal lineY = currentY + headerH + 3.0;
-    const int maxTextPx = std::max(120, static_cast<int>(boxW) - 18);
+    const int maxTextPx = (std::max)(120, static_cast<int>(boxW) - 18);
     for (int li = 0; li < renderLines.size(); ++li) {
       const QString &instLine = renderLines[li];
       const QString &rawLine = rawLines.value(li, instLine);
@@ -472,7 +472,7 @@ void DisassemblyView::rebuildCfgScene() {
         path.lineTo(endPt.x(), midY);
         path.lineTo(endPt);
       } else {
-        const qreal loopX = std::min(srcRect.left(), dstRect.left()) - 28.0;
+        const qreal loopX = (std::min)(srcRect.left(), dstRect.left()) - 28.0;
         path.lineTo(startPt.x(), startPt.y() + 12.0);
         path.lineTo(loopX, startPt.y() + 12.0);
         path.lineTo(loopX, endPt.y() - 12.0);

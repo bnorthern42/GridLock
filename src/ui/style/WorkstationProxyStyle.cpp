@@ -295,12 +295,12 @@ QSize WorkstationProxyStyle::sizeFromContents(ContentsType type,
         labelText.remove(QLatin1Char('&'));
         const QString shortcutText = (tabIdx >= 0) ? rawText.mid(tabIdx + 1) : QString();
 
-        const int leftPad = std::max(kIndicatorBoxExtent + 16, menuOpt->maxIconWidth + 12);
+        const int leftPad = (std::max)(kIndicatorBoxExtent + 16, menuOpt->maxIconWidth + 12);
         const int labelW = fm.horizontalAdvance(labelText);
         const int shortcutW = shortcutText.isEmpty() ? 0 : (24 + fm.horizontalAdvance(shortcutText));
         const int rightPad = (menuOpt->menuItemType == QStyleOptionMenuItem::SubMenu) ? 24 : 18;
-        result.setWidth(std::max(result.width(), leftPad + labelW + shortcutW + rightPad));
-        result.setHeight(std::max(result.height(), 24));
+        result.setWidth((std::max)(result.width(), leftPad + labelW + shortcutW + rightPad));
+        result.setHeight((std::max)(result.height(), 24));
       }
     }
   }
@@ -322,7 +322,7 @@ void syncComboBoxPopupMetrics(QComboBox *combo) {
   for (int i = 0; i < combo->count(); ++i) {
     const int extraIcon = combo->itemIcon(i).isNull() ? 0 : iconPad;
     const int itemW = fm.horizontalAdvance(combo->itemText(i)) + extraIcon + 36;
-    maxContentW = std::max(maxContentW, itemW);
+    maxContentW = (std::max)(maxContentW, itemW);
   }
   popupView->setMinimumWidth(maxContentW);
   if (QWidget *container = popupView->parentWidget()) {

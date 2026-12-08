@@ -41,7 +41,7 @@ bool isAutoPaired(char prev, char next) noexcept {
 
 bool isInsideFortranComment(const QString& lineText, int col) {
   bool inSingle = false, inDouble = false;
-  const int limit = std::min(col, static_cast<int>(lineText.size()));
+  const int limit = (std::min)(col, static_cast<int>(lineText.size()));
   for (int i = 0; i < limit; ++i) {
     const QChar c = lineText.at(i);
     if (c == QLatin1Char('\'') && !inDouble) inSingle = !inSingle;
@@ -92,10 +92,10 @@ bool SourceCodeEditingHelpers::handleSmartReturn(core::editor::BufferEngine& eng
   const auto startPt = engine.offset_to_point(prim.start_byte());
   const auto lr = engine.line_range(startPt.line);
   const std::string lineUtf8 = engine.line_text(startPt.line);
-  const size_t colByte = std::min(prim.start_byte() - lr.start_byte, lineUtf8.size());
+  const size_t colByte = (std::min)(prim.start_byte() - lr.start_byte, lineUtf8.size());
   const size_t endColByte =
       (engine.offset_to_point(prim.end_byte()).line == startPt.line)
-          ? std::min(prim.end_byte() - lr.start_byte, lineUtf8.size())
+          ? (std::min)(prim.end_byte() - lr.start_byte, lineUtf8.size())
           : lineUtf8.size();
 
   size_t wsLen = 0;
@@ -201,7 +201,7 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(
   const size_t totalBytes = engine.byte_length();
   if (totalBytes == 0) return res;
   const auto& pt = engine.piece_table();
-  const size_t clampedOffset = std::min(byteOffset, totalBytes);
+  const size_t clampedOffset = (std::min)(byteOffset, totalBytes);
   auto probeDelimiter = [&](size_t pos) -> char {
     if (pos >= totalBytes) return '\0';
     const unsigned char u = static_cast<unsigned char>(pt.byte_at(pos));

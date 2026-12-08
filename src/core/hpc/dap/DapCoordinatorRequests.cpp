@@ -69,7 +69,7 @@ void DapCoordinator::stepInstruction(int threadId) {
 void DapCoordinator::continueExecution(int threadId) {
   const QVariant scoped = property("gl_scoped_continue_rank");
   const int targetRank = (threadId > 0) ? (threadId - 1) : (scoped.isValid() ? scoped.toInt() : -1);
-  QJsonObject args{{"threadId", (targetRank >= 0) ? (targetRank + 1) : 1}};
+  QJsonObject args = {{"threadId", (targetRank >= 0) ? (targetRank + 1) : 1}};
   if (m_processCount > 1) args["singleThread"] = (targetRank >= 0);
   if (sendRequest("continue", args) > 0) {
     transitionToRunningState(targetRank);
@@ -114,7 +114,7 @@ void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks,
     emit sessionErrorOccurred(err);
     return;
   }
-  m_processCount = std::max(1, ranks);
+  m_processCount = (std::max)(1, ranks);
   m_currentBinaryPath = binaryPath;
   m_isAttachedSession = false;
   startAdapter(adapterProgram);
@@ -164,7 +164,7 @@ void DapCoordinator::sendFileBreakpoints(const QString& filePath) {
   for (int l : m_breakpoints.value(filePath)) {
     const auto extra = m_breakpointExtras.value(QStringLiteral("%1:%2").arg(filePath).arg(l));
     if (!extra.enabled) continue;
-    QJsonObject bp{{QStringLiteral("line"), l}};
+    QJsonObject bp = {{QStringLiteral("line"), l}};
     if (condIt != m_breakpointConditions.constEnd()) {
       const QString cond = condIt.value().value(l);
       if (!cond.isEmpty()) bp[QStringLiteral("condition")] = cond;
@@ -268,7 +268,7 @@ void DapCoordinator::requestStackAndThreads(int rank) {
   if (m_rankThreads.contains(rank)) emit threadsUpdated(rank, m_rankThreads.value(rank));
   if (m_rankFrames.contains(rank)) emit stackTraceUpdated(rank, m_rankFrames.value(rank));
   sendRequest("threads");
-  QJsonObject args{{"threadId", m_activeThreadIds.value(rank, rank + 1)}, {"levels", 64}};
+  QJsonObject args = {{"threadId", m_activeThreadIds.value(rank, rank + 1)}, {"levels", 64}};
   const int seq = sendRequest("stackTrace", args);
   if (seq > 0) m_stackTraceRequests[seq] = rank;
 }
@@ -285,7 +285,7 @@ void DapCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
       for (auto& th : list) th.isCurrent = (th.threadId == threadId);
       emit threadsUpdated(rank, list);
     }
-    QJsonObject args{{"threadId", threadId}, {"levels", 64}};
+    QJsonObject args = {{"threadId", threadId}, {"levels", 64}};
     const int seq = sendRequest("stackTrace", args);
     if (seq > 0) m_stackTraceRequests[seq] = rank;
   }
@@ -346,7 +346,7 @@ void DapCoordinator::requestVariableChildren(int rank, const QString& parentExpr
  * @brief Evaluates @p expression in the `"watch"` context of @p rankId's active stack frame.
  */
 void DapCoordinator::evaluateExpression(int rankId, const QString& expression) {
-  QJsonObject args{{"expression", expression}, {"context", "watch"}};
+  QJsonObject args = {{"expression", expression}, {"context", "watch"}};
   if (m_activeFrameIds.contains(rankId)) args["frameId"] = m_activeFrameIds[rankId];
   const int seq = sendRequest("evaluate", args);
   if (seq > 0) m_evaluateRequests[seq] = qMakePair(rankId, expression);
@@ -360,7 +360,7 @@ void DapCoordinator::requestHeatmapRender(int rankId, const QString& expression,
     qWarning() << "[Heatmap] Aborting request: DAP adapter is not running.";
     return;
   }
-  QJsonObject args{{"expression", expression}, {"context", "watch"}};
+  QJsonObject args = {{"expression", expression}, {"context", "watch"}};
   if (m_activeFrameIds.contains(rankId)) args["frameId"] = m_activeFrameIds[rankId];
   const int seq = sendRequest("evaluate", args);
   if (seq > 0) m_heatmapRequests[seq] = {rankId, rows, cols};
@@ -404,7 +404,7 @@ void DapCoordinator::readMemory(int rankId, const QString& memoryReference, int 
   }
 
   // Standard DAP fallback path using `readMemory`.
-  QJsonObject args{{"memoryReference", memoryReference}, {"count", count}};
+  QJsonObject args = {{"memoryReference", memoryReference}, {"count", count}};
   const int seq = sendRequest("readMemory", args);
   if (seq > 0) m_memoryRequests[seq] = rankId;
 }
@@ -423,12 +423,12 @@ void DapCoordinator::sendDebuggerCommand(int rank, const QString& command) {
   static const QRegularExpression shellRe(QStringLiteral("^(?:!|shell(?:\\s|$)|pipe(?:\\s|\\||$))"), QRegularExpression::CaseInsensitiveOption);
   const auto san = gridlock::core::MiSanitizer::sanitize(masked.toStdString());
   if (shellRe.match(trimmed).hasMatch() || trimmed.contains(QStringLiteral("$(")) || san.dropped || san.depthExceeded || san.wasTruncated) {
-    emit debuggerConsoleOutput(std::max(0, rank), QStringLiteral("Error: Command blocked by MiSanitizer security policy."), true);
+    emit debuggerConsoleOutput((std::max)(0, rank), QStringLiteral("Error: Command blocked by MiSanitizer security policy."), true);
     return;
   }
   // Dispatch `evaluate` request in `"repl"` context scoped to the active stack frame if paused.
-  const int targetRank = std::max(0, rank);
-  QJsonObject args{{"expression", trimmed}, {"context", QStringLiteral("repl")}};
+  const int targetRank = (std::max)(0, rank);
+  QJsonObject args = {{"expression", trimmed}, {"context", QStringLiteral("repl")}};
   if (m_activeFrameIds.contains(targetRank)) args["frameId"] = m_activeFrameIds.value(targetRank);
   const int seq = sendRequest(QStringLiteral("evaluate"), args);
   if (seq > 0) m_replRequests[seq] = targetRank;
@@ -446,8 +446,8 @@ void DapCoordinator::setDataWatchpoint(const QString& expression, WatchpointAcce
   // Map WatchpointAccessMode to DAP protocol `dataBreakpointAccessType` strings.
   const QString access = (mode == WatchpointAccessMode::Read) ? QStringLiteral("read")
                                                               : (mode == WatchpointAccessMode::ReadWrite ? QStringLiteral("readWrite") : QStringLiteral("write"));
-  const int targetRank = std::max(0, rankFilter);
-  QJsonObject args{{"name", expr}, {"variablesReference", 0}};
+  const int targetRank = (std::max)(0, rankFilter);
+  QJsonObject args = {{"name", expr}, {"variablesReference", 0}};
   if (m_activeFrameIds.contains(targetRank)) args["frameId"] = m_activeFrameIds.value(targetRank);
   const int seq = sendRequest(QStringLiteral("dataBreakpointInfo"), args);
   if (seq > 0) m_dataBpInfoRequests[seq] = qMakePair(expr, access);

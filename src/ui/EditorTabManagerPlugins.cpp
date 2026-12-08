@@ -179,7 +179,7 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
             for (SourceCodeView* sv : openViews()) {
                 if (!sv || sv->bufferId() != bufferId) continue;
                 if (!bound) {
-                    const size_t ln = std::min(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0),
+                    const size_t ln = (std::min)(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0),
                                                sv->bufferEngine().line_count() - 1);
                     const auto lr = sv->bufferEngine().line_range(ln);
                     sv->bufferEngine().set_cursor(lr.start_byte + std::min<size_t>(colZeroBased, lr.content_length()));
@@ -198,8 +198,8 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
                 if (!bound) {
                     auto& eng = sv->bufferEngine();
                     const size_t maxLn = (eng.line_count() > 0) ? (eng.line_count() - 1) : 0;
-                    const size_t sLn = std::min(static_cast<size_t>(sl > 0 ? sl - 1 : 0), maxLn);
-                    const size_t eLn = std::min(static_cast<size_t>(el > 0 ? el - 1 : 0), maxLn);
+                    const size_t sLn = (std::min)(static_cast<size_t>(sl > 0 ? sl - 1 : 0), maxLn);
+                    const size_t eLn = (std::min)(static_cast<size_t>(el > 0 ? el - 1 : 0), maxLn);
                     const auto sLr = eng.line_range(sLn);
                     const auto eLr = eng.line_range(eLn);
                     eng.set_selection({sLr.start_byte + std::min<size_t>(sc, sLr.content_length()),

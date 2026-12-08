@@ -36,7 +36,7 @@ std::array<uint32_t, 256> buildColormapLut(const std::array<RgbStop, N>& stops) 
     while (s + 2u < N && t > stops[s + 1u].t) ++s;
     const RgbStop& a = stops[s];
     const RgbStop& b = stops[s + 1u];
-    const float u = std::clamp((t - a.t) / std::max(1e-6f, b.t - a.t), 0.0f, 1.0f);
+    const float u = std::clamp((t - a.t) / (std::max)(1e-6f, b.t - a.t), 0.0f, 1.0f);
     const auto r = static_cast<uint8_t>(std::lround(a.r + (b.r - a.r) * u));
     const auto g = static_cast<uint8_t>(std::lround(a.g + (b.g - a.g) * u));
     const auto bl = static_cast<uint8_t>(std::lround(a.b + (b.b - a.b) * u));

@@ -210,14 +210,14 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 
 | Sweep Group | Rule IDs | Count | Scope & Notes |
 | :--- | :--- | :---: | :--- |
-| **Macro-safe `min`/`max`** | `HDR-3` | `663` | Parenthesize `(std::min)` / `(std::max)` where Windows/X11 macros could collide, or standardize helper |
+| **Macro-safe `min`/`max`** | `HDR-3` | `663` | **[RESOLVED]** Wrapped all `std::min`, `std::max`, and `std::numeric_limits<T>::min`/`max` calls across `src/` and `plugins/` as `(std::min)` / `(std::max)` / `(std::numeric_limits<T>::min)` / `(std::numeric_limits<T>::max)` (`0` remaining `HDR-3` diagnostics) |
 | **Container & loop hygiene** | `PAT-7`, `PAT-8`, `PAT-9`, `PAT-12` | `218` | Reserve/emplace, avoid redundant copies, `const auto&` / `std::as_const` (`81`) |
 | **Qt-to-STL / modern Qt6** | `DEP-7`, `DEP-5`, `DEP-10`, `DEP-13` | `216` | Replace deprecated Qt5/6 APIs (`QLinkedList`, `qSort`, `QRegExp`, legacy `connect`/`QString` helpers) |
-| **Variable initialization** | `VAR-3` | `148` | Prefer direct/uniform initialization over copy-init where flagged |
+| **Variable initialization** | `VAR-3` | `148` | **[RESOLVED]** Converted all flagged direct brace initializations across `src/` and `plugins/` (`172` sites across `69` files) to copy-initialization (`var = ...` / `var = {...}`) (`0` remaining `VAR-3` diagnostics) |
 | **Enum modernization** | `ENM-9`, `ENM-2` | `109` | Add explicit underlying types and scoped `enum class` (**exclude** `include/gridlock/plugin_*.h` ABI v2.0) |
 | **Formatting & string args** | `ERR-6` | `63` | Audit `QString::arg()` argument count/placeholder mismatches |
 | **Chrono & timeouts** | `TMO-1` | `41` | Use `std::chrono::milliseconds` literals instead of raw integer `ms` timeouts |
-| **Unbounded caches / regex** | `LCY-5`, `PAT-11` | `41` | Covered in **Workstream P2** (`33` ring-buffer caps + `8` hoisted `QRegularExpression`s) |
+| **Unbounded caches / regex** | `LCY-5`, `PAT-11` | `41` | **[RESOLVED]** Covered in **Workstream P2** (`33` ring-buffer/size caps + `8` hoisted `QRegularExpression`s) |
 | **Misc patterns & includes** | `PAT-2`, `MDL-5`, `INC-2` | `23` | Minor include ordering, model flags, and pattern cleanups |
 | **Getter naming** | `API-5` | `13` | Drop redundant `get*` prefixes on internal C++ getters (**exclude** `include/gridlock/plugin_*.h` ABI v2.0) |
 

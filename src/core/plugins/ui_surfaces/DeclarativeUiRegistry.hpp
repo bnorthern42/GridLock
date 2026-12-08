@@ -231,7 +231,7 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
                                                             gridlock_canvas_key_cb cb,
                                                             void* userData) noexcept;
 
-  gridlock_ui_api_t m_vtable{};
+  gridlock_ui_api_t m_vtable = {};
   mutable std::mutex m_mutex;
   uint64_t m_nextPanelId = 1u;
   uint64_t m_nextPopupId = 1u;

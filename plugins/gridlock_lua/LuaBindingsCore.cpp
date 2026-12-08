@@ -377,7 +377,7 @@ int l_buf_set_extmark(lua_State* L) {
   const auto nsId = static_cast<uint32_t>(luaL_checkinteger(L, 2));
   luaL_checktype(L, 3, LUA_TTABLE);
   std::string signText, signHl, virtText, virtHl, lineHl, posStr;
-  gridlock_extmark_desc_t desc{};
+  gridlock_extmark_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.id = static_cast<uint32_t>(std::max<lua_Integer>(0, optFieldInt(L, 3, "id", 0)));
   desc.line = static_cast<uint32_t>(std::max<lua_Integer>(1, optFieldInt(L, 3, "line", 1)));
@@ -420,7 +420,7 @@ int l_keymap_register_command(lua_State* L) {
   const char* descText = luaL_optstring(L, 4, "");
 
   void* slot = rt->retainCallback(3, cmdId);
-  gridlock_command_desc_t desc{};
+  gridlock_command_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.command_id_utf8 = cmdId;
   desc.title_utf8 = title;
@@ -450,7 +450,7 @@ int l_keymap_set(lua_State* L) {
     }
     cmdId = rt->nextSyntheticCommandId();
     syntheticSlot = rt->retainCallback(3, cmdId);
-    gridlock_command_desc_t cdesc{};
+    gridlock_command_desc_t cdesc = {};
     cdesc.struct_size = static_cast<uint32_t>(sizeof(cdesc));
     cdesc.command_id_utf8 = cmdId.c_str();
     cdesc.title_utf8 = lhs;
@@ -467,7 +467,7 @@ int l_keymap_set(lua_State* L) {
   }
 
   std::string argsStr, descStr;
-  gridlock_keymap_desc_t kdesc{};
+  gridlock_keymap_desc_t kdesc = {};
   kdesc.struct_size = static_cast<uint32_t>(sizeof(kdesc));
   kdesc.mode = mode;
   kdesc.lhs_utf8 = lhs;
@@ -530,7 +530,7 @@ int l_autocmd_create(lua_State* L) {
     lua_pop(L, 1);
   }
 
-  gridlock_autocmd_desc_t desc{};
+  gridlock_autocmd_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.event_kind = evKind;
   desc.priority = priority;

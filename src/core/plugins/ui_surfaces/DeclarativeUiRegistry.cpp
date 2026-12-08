@@ -552,7 +552,7 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbNavigateToLocation(
     if (uiRegFromHostCtx(hostCtx, &ctx) == nullptr || fileUtf8 == nullptr || line <= 0) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
-    emit ctx->bridge->navigateRequested(ctx->pluginId, QString::fromUtf8(fileUtf8), line, std::max(0, column));
+    emit ctx->bridge->navigateRequested(ctx->pluginId, QString::fromUtf8(fileUtf8), line, (std::max)(0, column));
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

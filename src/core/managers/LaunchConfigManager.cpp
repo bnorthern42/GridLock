@@ -125,7 +125,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
           cfg.targetBinary = QString::fromStdString((*entry)["targetBinary"].value_or(""));
           cfg.programArgs = QString::fromStdString((*entry)["programArgs"].value_or(""));
           cfg.workingDirectory = QString::fromStdString((*entry)["workingDirectory"].value_or(""));
-          cfg.mpiRanks = std::max(1, (*entry)["mpiRanks"].value_or(1));
+          cfg.mpiRanks = (std::max)(1, (*entry)["mpiRanks"].value_or(1));
           cfg.mpiArgs = QString::fromStdString((*entry)["mpiArgs"].value_or(""));
           cfg.enablePmpiQueueSidecar = (*entry)["enablePmpiQueueSidecar"].value_or(false);
           cfg.buildProfile = QString::fromStdString((*entry)["buildProfile"].value_or("Debug"));
@@ -161,7 +161,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
     defCfg.workingDirectory = QString::fromStdString(ps.workingDirectory).trimmed();
     if (defCfg.workingDirectory.isEmpty()) defCfg.workingDirectory = wsClean;
     defCfg.environmentMap = parseEnvironmentLines(QString::fromStdString(ps.environmentVariables));
-    defCfg.mpiRanks = std::max(1, ps.mpiRanks);
+    defCfg.mpiRanks = (std::max)(1, ps.mpiRanks);
     defCfg.mpiArgs = ps.mpiArgs;
     defCfg.enablePmpiQueueSidecar = ps.enablePmpiQueueSidecar;
     defCfg.buildProfile = QStringLiteral("Debug");
@@ -190,7 +190,7 @@ bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
     LaunchConfiguration cfg = configs.at(i);
     cfg.name = cfg.name.trimmed().isEmpty() ? QStringLiteral("Config %1").arg(i + 1) : cfg.name.trimmed();
     cfg.id = sanitizeConfigId(cfg.id, cfg.name, i);
-    cfg.mpiRanks = std::max(1, cfg.mpiRanks);
+    cfg.mpiRanks = (std::max)(1, cfg.mpiRanks);
     if (cfg.buildProfile.trimmed().isEmpty()) cfg.buildProfile = QStringLiteral("Debug");
 
     toml::table entry;
@@ -299,7 +299,7 @@ void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspace
   ps.programArguments = ps.targetArguments.toStdString();
   ps.workingDirectory = cfg.workingDirectory.trimmed().toStdString();
   ps.environmentVariables = cfg.serializedEnvironment().toStdString();
-  ps.mpiRanks = std::max(1, cfg.mpiRanks);
+  ps.mpiRanks = (std::max)(1, cfg.mpiRanks);
   ps.mpiArgs = cfg.mpiArgs.trimmed();
   ps.enablePmpiQueueSidecar = cfg.enablePmpiQueueSidecar;
   cm.saveProjectSettings(ps);

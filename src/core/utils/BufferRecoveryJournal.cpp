@@ -176,7 +176,7 @@ QVector<BufferRecoveryEntry> BufferRecoveryJournal::pendingSnapshots(const QStri
     const auto loaded = SafeFileLoader::inspectAndRead(fi.absoluteFilePath(), opts);
     if (!loaded.isOk()) continue;
 
-    QJsonParseError parseErr{};
+    QJsonParseError parseErr = {};
     const QJsonDocument doc = QJsonDocument::fromJson(loaded.rawBytes, &parseErr);
     if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) continue;
 
@@ -234,7 +234,7 @@ QVector<CompileCommandEntry> BufferRecoveryJournal::parseCompileCommandsJson(con
     return out;
   }
 
-  QJsonParseError parseErr{};
+  QJsonParseError parseErr = {};
   const QJsonDocument doc = QJsonDocument::fromJson(loaded.rawBytes, &parseErr);
   if (parseErr.error != QJsonParseError::NoError) {
     if (warningOut) {

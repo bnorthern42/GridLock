@@ -111,14 +111,14 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
         return bonus;
     };
 
-    constexpr int kNegInf = std::numeric_limits<int>::min() / 4;
+    constexpr int kNegInf = (std::numeric_limits<int>::min)() / 4;
     QVector<QVector<int>> dp(m, QVector<int>(n, kNegInf));
     QVector<QVector<int>> parent(m, QVector<int>(n, -1));
 
     const QChar firstChar = query.at(0);
     for (int j = 0; j < n; ++j) {
         if (charsMatch(firstChar, candidate.at(j))) {
-            const int distPenalty = (j >= basenameStart) ? std::min(j - basenameStart, 12) : std::min(j, 20);
+            const int distPenalty = (j >= basenameStart) ? (std::min)(j - basenameStart, 12) : (std::min)(j, 20);
             dp[0][j] = charBonus(0, j) - distPenalty;
         }
     }
@@ -139,9 +139,9 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
                     // Consecutive CamelCase / snake_case acronym hump (e.g. MWC -> MainWindowCohesion).
                     transition += 82;
                 } else if (identHump[j] && identHump[prevJ]) {
-                    transition += 34 - std::min(j - prevJ - 1, 14);
+                    transition += 34 - (std::min)(j - prevJ - 1, 14);
                 } else {
-                    transition -= std::min(j - prevJ - 1, 18);
+                    transition -= (std::min)(j - prevJ - 1, 18);
                 }
                 const int total = dp[i - 1][prevJ] + transition;
                 if (total > bestPrevScore) {
@@ -174,7 +174,7 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     }
 
     const QString basename = candidate.mid(basenameStart);
-    int finalScore = bestTotal + std::max(0, 40 - static_cast<int>(basename.size()) / 2);
+    int finalScore = bestTotal + (std::max)(0, 40 - static_cast<int>(basename.size()) / 2);
     if (query.compare(candidate, cs) == 0) finalScore += 350;
     else if (query.compare(basename, cs) == 0) finalScore += 300;
     else if (candidate.startsWith(query, cs)) finalScore += 220;
@@ -183,7 +183,7 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     else if (candidate.contains(query, cs)) finalScore += 60;
 
     if (isBuildArtifactPath(candidate)) finalScore -= 260;
-    return std::max(1, finalScore);
+    return (std::max)(1, finalScore);
 }
 
 QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceRoot,
@@ -526,10 +526,10 @@ QString SearchEverywhereEngine::loadFilePreviewSnippet(const QString& filePath,
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return QString();
 
-    const int target = std::max(1, targetOneBasedLine);
-    const int before = std::max(1, contextLines);
+    const int target = (std::max)(1, targetOneBasedLine);
+    const int before = (std::max)(1, contextLines);
     const int windowSize = before * 2 + 5;  // 15 before + target + 19 after = 35 lines
-    const int startLine = std::max(1, target - before);
+    const int startLine = (std::max)(1, target - before);
     const int endLine = startLine + windowSize - 1;
 
     constexpr int kMaxLinesRead = 250;
@@ -557,7 +557,7 @@ QString SearchEverywhereEngine::loadFilePreviewSnippet(const QString& filePath,
     if (rawLines.isEmpty()) return QString();
 
     const int lastLine = startLine + static_cast<int>(rawLines.size()) - 1;
-    const int numWidth = std::max(2, static_cast<int>(QString::number(lastLine).size()));
+    const int numWidth = (std::max)(2, static_cast<int>(QString::number(lastLine).size()));
     QStringList formattedLines;
     formattedLines.reserve(rawLines.size());
     for (int i = 0; i < rawLines.size(); ++i) {

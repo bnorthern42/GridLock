@@ -38,8 +38,8 @@ QSize ExecutionControlDock::preferredFloatingSize(const QSize& maxBounds) const 
     }
   }
   if (maxBounds.isValid() && maxBounds.width() > 0 && maxBounds.height() > 0) {
-    const int maxW = std::max(760, maxBounds.width() - 48);
-    const int maxH = std::max(520, maxBounds.height() - 48);
+    const int maxW = (std::max)(760, maxBounds.width() - 48);
+    const int maxH = (std::max)(520, maxBounds.height() - 48);
     sz.setWidth(std::clamp(sz.width(), 760, maxW));
     sz.setHeight(std::clamp(sz.height(), 520, maxH));
   }

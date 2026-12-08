@@ -159,7 +159,7 @@ int EditingSettingsPage::gutterMinWidthPx() const {
 }
 int EditingSettingsPage::gutterMaxWidthPx() const {
     const int minW = gutterMinWidthPx();
-    return m_gutterMaxWidthBox ? std::max(minW, m_gutterMaxWidthBox->value()) : std::max(minW, 72);
+    return m_gutterMaxWidthBox ? (std::max)(minW, m_gutterMaxWidthBox->value()) : (std::max)(minW, 72);
 }
 
 /**

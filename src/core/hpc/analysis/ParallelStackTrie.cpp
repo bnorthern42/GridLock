@@ -203,8 +203,8 @@ QSet<int> ParallelStackTrie::parseRankSubset(const QString& spec, int totalRanks
             const int a = tok.left(dashIdx).trimmed().toInt(&okA);
             const int b = tok.mid(dashIdx + 1).trimmed().toInt(&okB);
             if (!okA || !okB) continue;
-            const int lo = std::max(0, std::min(a, b));
-            const int hi = std::min(totalRanks - 1, std::max(a, b));
+            const int lo = (std::max)(0, (std::min)(a, b));
+            const int hi = (std::min)(totalRanks - 1, (std::max)(a, b));
             for (int r = lo; r <= hi; ++r) out.insert(r);
         } else {
             bool ok = false;
@@ -316,7 +316,7 @@ QSet<int> RankSubGroupResolver::resolveRanks(RankSubGroupKind kind,
 QString RankSubGroupResolver::displayLabel(RankSubGroupKind kind, int focusedRank, const QString& customSpec) {
     switch (kind) {
         case RankSubGroupKind::AllRanks: return QStringLiteral("All Ranks");
-        case RankSubGroupKind::FocusedRank: return QStringLiteral("Rank %1").arg(std::max(0, focusedRank));
+        case RankSubGroupKind::FocusedRank: return QStringLiteral("Rank %1").arg((std::max)(0, focusedRank));
         case RankSubGroupKind::Root: return QStringLiteral("Root (Rank 0)");
         case RankSubGroupKind::Workers: return QStringLiteral("Workers (1..N-1)");
         case RankSubGroupKind::Stopped: return QStringLiteral("Stopped");

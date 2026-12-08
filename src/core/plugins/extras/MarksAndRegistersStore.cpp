@@ -265,7 +265,7 @@ GridLockStatus GRIDLOCK_CALL MarksAndRegistersStore::cbGetRegister(void* hostCtx
     const size_t fullLen = static_cast<size_t>(bytes.size());
     if (outLen) *outLen = fullLen;
     if (!outUtf8 || cap == 0u) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-    const size_t copyLen = std::min(fullLen, cap - 1u);
+    const size_t copyLen = (std::min)(fullLen, cap - 1u);
     if (copyLen > 0u) std::memcpy(outUtf8, bytes.constData(), copyLen);
     outUtf8[copyLen] = '\0';
     return (cap < fullLen + 1u) ? GRIDLOCK_ERR_BUFFER_TOO_SMALL : GRIDLOCK_OK;

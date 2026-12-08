@@ -267,7 +267,7 @@ int InlineFindBar::replaceAll() {
     QTextDocument* doc = hostDocument();
     if ((!m_sourceView && !doc) || hostIsReadOnly() || m_invalidRegex) return 0;
     const size_t approxSize = m_sourceView ? m_sourceView->bufferEngine().byte_length()
-                                           : static_cast<size_t>(std::max(0, doc->characterCount()));
+                                           : static_cast<size_t>((std::max)(0, doc->characterCount()));
     if (isRegex() && approxSize > 512 * 1024) {
         if (m_matchLabel) m_matchLabel->setToolTip(tr("Regex Replace All skipped in large-file mode"));
         return 0;

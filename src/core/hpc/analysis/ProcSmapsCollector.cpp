@@ -280,11 +280,11 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
   }
 
   uint64_t deduct = trackedHeapTotal;
-  const uint64_t takeAnon = std::min(anonRss, deduct);
+  const uint64_t takeAnon = (std::min)(anonRss, deduct);
   anonRss -= takeAnon;
   anonDirty = (anonDirty > takeAnon) ? (anonDirty - takeAnon) : 0;
   deduct -= takeAnon;
-  const uint64_t takeHeap = std::min(rawHeapRss, deduct);
+  const uint64_t takeHeap = (std::min)(rawHeapRss, deduct);
   rawHeapRss -= takeHeap;
   rawHeapDirty = (rawHeapDirty > takeHeap) ? (rawHeapDirty - takeHeap) : 0;
 
@@ -305,7 +305,7 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
     if (g.rssBytes == 0) continue;
     result.push_back({g.name, g.fullPath, g.category,
                       QStringLiteral("0x%1 - 0x%2 (%3)").arg(g.startAddr, 0, 16).arg(g.endAddr, 0, 16).arg(g.fullPath),
-                      g.rssBytes, g.dirtyBytes, std::max(g.rssBytes, g.vmaBytes), g.startAddr, g.endAddr, 0, QColor()});
+                      g.rssBytes, g.dirtyBytes, (std::max)(g.rssBytes, g.vmaBytes), g.startAddr, g.endAddr, 0, QColor()});
   }
   return result;
 }
