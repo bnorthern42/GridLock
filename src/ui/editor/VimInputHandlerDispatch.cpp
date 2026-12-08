@@ -37,19 +37,7 @@ using core::editor::VimTextObjectResolver;
 
 [[nodiscard]] std::pair<size_t, size_t> byte_to_line_cp_col_disp(const core::editor::BufferEngine& eng,
                                                                  size_t byte_off) {
-  const TextPoint pt = eng.offset_to_point(byte_off);
-  const LineRange lr = eng.line_range(pt.line);
-  const std::string sub = eng.slice(lr.start_byte, pt.column);
-  size_t pos = 0;
-  size_t col = 0;
-  while (pos < sub.size()) {
-    size_t next = pos;
-    (void)core::editor::utf8::decode_next(sub, pos, &next);
-    if (next <= pos) break;
-    pos = next;
-    ++col;
-  }
-  return {pt.line, col};
+  return eng.byte_to_line_codepoint_col(byte_off);
 }
 
 [[nodiscard]] std::string extract_leading_indent(const PieceTable& table, size_t line) {
@@ -154,11 +142,11 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
       event->accept();
       return true;
     }
-    m_macroBuffer.push_back(to_recorded_key(event));
+    if (m_macroBuffer.size() < 4096u) m_macroBuffer.push_back(to_recorded_key(event));
   }
 
   if (is_escape_shortcut(event)) {
-    if (!m_replayingDot && m_mode == VimMode::Insert) {
+    if (!m_replayingDot && m_mode == VimMode::Insert && m_strokeCoreKeys.size() < 4096u) {
       m_strokeCoreKeys.push_back(to_recorded_key(event));
     }
     set_mode(VimMode::Normal, engine, viewport);
@@ -169,7 +157,7 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
   }
 
   if (m_mode == VimMode::Insert) {
-    if (!m_replayingDot) m_strokeCoreKeys.push_back(to_recorded_key(event));
+    if (!m_replayingDot && m_strokeCoreKeys.size() < 4096u) m_strokeCoreKeys.push_back(to_recorded_key(event));
     if (out_delegate_insert) *out_delegate_insert = true;
     return false;
   }
@@ -211,20 +199,26 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
   }
 
   // Arrow keys & Home/End in Normal/Visual/Operator-pending modes.
+  auto pushStrokeKey = [this](const QKeyEvent* ev) {
+    static constexpr size_t kMaxStrokeKeys = 4096u;
+    if (!m_replayingDot && m_strokeCoreKeys.size() < kMaxStrokeKeys) {
+      m_strokeCoreKeys.push_back(to_recorded_key(ev));
+    }
+  };
   switch (event->key()) {
     case Qt::Key_Left:
-      if (!m_replayingDot) m_strokeCoreKeys.push_back(to_recorded_key(event));
+      pushStrokeKey(event);
       apply_motion(VimMotionEngine::motion_h(pt, cur_byte, effective_count()), cur_byte, engine, viewport);
       event->accept();
       return true;
     case Qt::Key_Right:
-      if (!m_replayingDot) m_strokeCoreKeys.push_back(to_recorded_key(event));
+      pushStrokeKey(event);
       apply_motion(VimMotionEngine::motion_l(pt, cur_byte, effective_count()), cur_byte, engine, viewport);
       event->accept();
       return true;
     case Qt::Key_Down:
     case Qt::Key_Up: {
-      if (!m_replayingDot) m_strokeCoreKeys.push_back(to_recorded_key(event));
+      pushStrokeKey(event);
       if (!m_preferredVisualCol.has_value()) {
         const TextPoint tpt = pt.offset_to_point(cur_byte);
         m_preferredVisualCol = pt.visual_column(tpt.line, tpt.column);
@@ -237,12 +231,12 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
       return true;
     }
     case Qt::Key_Home:
-      if (!m_replayingDot) m_strokeCoreKeys.push_back(to_recorded_key(event));
+      pushStrokeKey(event);
       apply_motion(VimMotionEngine::motion_line_zero(pt, cur_byte), cur_byte, engine, viewport);
       event->accept();
       return true;
     case Qt::Key_End:
-      if (!m_replayingDot) m_strokeCoreKeys.push_back(to_recorded_key(event));
+      pushStrokeKey(event);
       apply_motion(VimMotionEngine::motion_line_end(pt, cur_byte, effective_count()), cur_byte, engine, viewport);
       event->accept();
       return true;
@@ -264,8 +258,8 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
   }
 
   // Record core command key (excluding `.` / `q` / `@` / `:` / `u` which manage history/macros/Ex).
-  if (!m_replayingDot && ch != '"' && ch != '.' && ch != 'q' && ch != '@' && ch != ':') {
-    m_strokeCoreKeys.push_back(to_recorded_key(event));
+  if (ch != '"' && ch != '.' && ch != 'q' && ch != '@' && ch != ':') {
+    pushStrokeKey(event);
   }
 
   switch (ch) {

@@ -264,11 +264,23 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void pauseRank(int rankId) override { if (rankId < 0) haltAll(); else pauseFocusedRank(rankId); }
   void registerWatchVariable(const QString& varName) override;
   void unregisterWatchVariable(const QString& varName) override {
-    m_watchVariables.erase(std::remove(m_watchVariables.begin(), m_watchVariables.end(), varName), m_watchVariables.end());
+    const QString clean = varName.trimmed();
+    if (clean.isEmpty()) return;
+    m_watchVariables.erase(std::remove(m_watchVariables.begin(), m_watchVariables.end(), clean), m_watchVariables.end());
     for (auto it = m_varNameMap.begin(); it != m_varNameMap.end(); ++it) {
-      if (it.value().contains(varName)) {
-        const QString vo = it.value().take(varName);
-        if (!vo.isEmpty()) writeCmd(it.key(), QStringLiteral("-var-delete %1\n").arg(vo));
+      if (it.value().contains(clean)) {
+        const int rankId = it.key();
+        const QString vo = it.value().take(clean);
+        if (m_varNameRevMap.contains(rankId)) m_varNameRevMap[rankId].remove(vo);
+        if (!vo.isEmpty()) {
+          const QString cmd = QStringLiteral("-var-delete \"%1\"\n").arg(vo);
+          if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) &&
+              m_processes[rankId] && m_processes[rankId]->state.isRunning()) {
+            m_processes[rankId]->deferredVarDeletes.append(cmd);
+          } else {
+            writeCmd(rankId, cmd);
+          }
+        }
       }
     }
   }
@@ -384,9 +396,11 @@ class GdbRankCoordinator : public IBackendCoordinator {
         }
         if (isModified) { if (!rp->state.isStopped()) emit rankStateChanged(rankId, rp->state); return true; }
         if (isCreated) {
+          static constexpr qsizetype kMaxRegexCreatedBkpts = 2048;
           BreakpointSpec sp; sp.file = fPath; sp.line = bkptLn; sp.temporary = isTemp; sp.gdbId = bkptId;
           sp.enabled = !line.contains(QStringLiteral("enabled=\"n\""));
           if (const auto fnM = fnRe.match(line); fnM.hasMatch()) sp.regexPattern = fnM.captured(1);
+          if (m_regexCreatedBreakpoints.size() >= kMaxRegexCreatedBkpts) m_regexCreatedBreakpoints.removeFirst();
           m_regexCreatedBreakpoints.append(sp);
         }
         emit breakpointRecordCreated(rankId, fPath, bkptLn, bkptId, isTemp);

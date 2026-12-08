@@ -336,7 +336,10 @@ void SignalCatchpointDialog::setSignalDispositionRow(const QString& signalName, 
       found = true; break;
     }
   }
-  if (!found) m_signals.append({sig, stop, print, pass, QStringLiteral("Custom POSIX signal")});
+  static constexpr qsizetype kMaxSignalRows = 256;
+  if (!found && m_signals.size() < kMaxSignalRows) {
+    m_signals.append({sig, stop, print, pass, QStringLiteral("Custom POSIX signal")});
+  }
   rebuildSignalTable();
   if (m_coordinator) m_coordinator->setSignalDisposition(sig, stop, print, pass);
   emit signalDispositionChanged(sig, stop, print, pass);
@@ -368,7 +371,8 @@ void SignalCatchpointDialog::onSignalDispositionsReady(int rank, const QVector<S
         break;
       }
     }
-    if (!updated) m_signals.append(incoming);
+    static constexpr qsizetype kMaxSignalRows = 256;
+    if (!updated && m_signals.size() < kMaxSignalRows) m_signals.append(incoming);
   }
   rebuildSignalTable();
 }

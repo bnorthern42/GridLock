@@ -37,6 +37,7 @@ void ElfBinaryInspector::setUseLibdw(bool enabled) {
         m_dwarfFileLineToAddr.clear();
         m_dwarfLineToAddr.clear();
         m_dwarfAddrToLine.clear();
+        m_inlineDwarfReader.reset();
     }
 }
 
@@ -45,8 +46,12 @@ QVector<hpc::DwarfInlineFrame> ElfBinaryInspector::inlineChainAtAddress(uint64_t
         m_filePath.isEmpty() || address == 0ULL) {
         return {};
     }
-    hpc::LibdwDwarfReader reader(m_filePath);
-    return reader.isValid() ? reader.inlineChainAtAddress(address) : QVector<hpc::DwarfInlineFrame>{};
+    if (!m_inlineDwarfReader) {
+        m_inlineDwarfReader = std::make_unique<hpc::LibdwDwarfReader>(m_filePath);
+    }
+    return (m_inlineDwarfReader && m_inlineDwarfReader->isValid())
+               ? m_inlineDwarfReader->inlineChainAtAddress(address)
+               : QVector<hpc::DwarfInlineFrame>{};
 }
 
 QVector<DecodedInstruction> ElfBinaryInspector::decodeRange(uint64_t startAddr, uint64_t size) const {
@@ -69,6 +74,9 @@ void ElfBinaryInspector::setSourceFileFilter(const QString& sourceFileName) {
     if (m_sourceFileFilter != cleaned) {
         m_sourceFileFilter = cleaned;
         m_cachedDisasmText.clear();
+        m_cachedDecodedInstructions.clear();
+        m_dwarfLineToAddr.clear();
+        m_dwarfAddrToLine.clear();
         m_cachedDisasmStart = 0;
         m_cachedDisasmSize = 0;
     }

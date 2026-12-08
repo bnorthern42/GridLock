@@ -18,6 +18,7 @@
 #include <QString>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 #include "CapstoneDecoder.hpp"
 #include "../hpc/dwarf/LibdwDwarfReader.hpp"
@@ -316,6 +317,7 @@ private:
     mutable int m_cachedPatchGen = -1;             ///< Patch generation counter of cached disassembly.
     mutable QString m_cachedDisasmText;            ///< Cached formatted disassembly listing.
     mutable QVector<DecodedInstruction> m_cachedDecodedInstructions; ///< Cached Capstone decoded instructions.
+    mutable std::unique_ptr<hpc::LibdwDwarfReader> m_inlineDwarfReader; ///< Cached libdw reader for inline chains.
 };
 
 namespace utils {

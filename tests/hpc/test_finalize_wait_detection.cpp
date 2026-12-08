@@ -201,6 +201,18 @@ private slots:
         QVERIFY(!probedRanks.contains(1));
         QVERIFY(probedRanks.contains(2));
         QVERIFY(probedRanks.contains(3));
+
+        // Verify DeadlockAnalyzer::reset() and empty backtrace clear finalizing anchor frames & divergence signatures.
+        QVERIFY(analyzer.finalizingAnchorFrame(0).has_value());
+        analyzer.updateRankBacktrace(0, {});
+        QVERIFY(!analyzer.isRankFinalizing(0));
+        QVERIFY(!analyzer.finalizingAnchorFrame(0).has_value());
+        QVERIFY(analyzer.finalizingAnchorFrame(2).has_value());
+        analyzer.reset();
+        for (int r = 0; r < 8; ++r) {
+            QVERIFY(!analyzer.isRankFinalizing(r));
+            QVERIFY(!analyzer.finalizingAnchorFrame(r).has_value());
+        }
     }
 };
 

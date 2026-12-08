@@ -204,8 +204,12 @@ void ConfigManager::saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
                                                         : std::string()));
           const QString f = fi.absoluteFilePath();
           const QString cf = fi.canonicalFilePath().isEmpty() ? f : fi.canonicalFilePath();
+          const QString sym =
+              (row->get("symbol") && row->get("symbol")->is_string())
+                  ? QString::fromStdString(std::string(row->get("symbol")->as_string()->get())).trimmed()
+                  : QString();
           const int ln = (row->get("line") && row->get("line")->is_integer()) ? static_cast<int>(row->get("line")->as_integer()->get()) : 0;
-          if (normalizedBps.value(f).contains(ln) || normalizedBps.value(cf).contains(ln)) kept.push_back(*row);
+          if (!sym.isEmpty() || normalizedBps.value(f).contains(ln) || normalizedBps.value(cf).contains(ln)) kept.push_back(*row);
         }
       }
       toml::table updatedCfgTbl = *existingCfgTbl;

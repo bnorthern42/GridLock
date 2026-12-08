@@ -708,15 +708,10 @@ void ConfigManager::registerToolbarLayoutListener(
 /** @brief Broadcasts the active toolbar layout to all live `QPointer`-guarded listeners, pruning destroyed receivers. */
 void ConfigManager::toolbarLayoutChanged() {
   const QStringList current = toolbarLayout();
-  auto it = m_toolbarLayoutListeners.begin();
-  while (it != m_toolbarLayoutListeners.end()) {
-    if (it->first.isNull()) {
-      it = m_toolbarLayoutListeners.erase(it);
-    } else {
-      auto cb = it->second;
-      ++it;
-      if (cb) cb(current);
-    }
+  std::erase_if(m_toolbarLayoutListeners, [](const auto& entry) { return entry.first.isNull(); });
+  const auto snapshot = m_toolbarLayoutListeners;
+  for (const auto& entry : snapshot) {
+    if (!entry.first.isNull() && entry.second) entry.second(current);
   }
 }
 

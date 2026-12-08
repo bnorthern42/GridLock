@@ -198,14 +198,6 @@ class PluginHostBridge : public QObject {
   std::function<void(bool)> m_callbackScopeHook;
   int32_t m_activeRank = 0;
   int m_timeoutMs = 2500;
-
-  QVector<RegisteredVariableAction> m_variableActions;
-  QVector<RegisteredCommandAction> m_commandActions;
-  QVector<RegisteredMenuAction> m_menuActions;
-  QVector<PluginStatusItem> m_statusItems;
-  QVector<RegisteredContextAction> m_contextActions;
-  QVector<PluginEditorAnnotation> m_editorAnnotations;
-  QVector<PluginReportPanel> m_reportPanels;
 };
 
 }  // namespace gridlock::core::plugins

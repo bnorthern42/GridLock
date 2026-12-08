@@ -113,11 +113,12 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 QSet<QString> roots, q;
                 for (int r = 0; r < src->rowCount(); ++r) roots.insert(src->data(src->index(r, 0)).toString().trimmed());
                 static const QRegularExpression kChainRe(QStringLiteral("\\b([A-Za-z_][A-Za-z0-9_]*(?:(?:\\.|->)[A-Za-z_][A-Za-z0-9_]*)+)\\b"));
+                static const QRegularExpression kChainSepRe(QStringLiteral("\\.|->"));
                 int sent = 0;
                 for (int ln = std::max(1, sv->executionLine() - 15); ln <= sv->executionLine() + 15 && sent < 12; ++ln) {
                     for (auto it = kChainRe.globalMatch(sv->lineText(ln)); it.hasNext() && sent < 12;) {
                         const QString ex = it.next().captured(1);
-                        const QString root = ex.section(QRegularExpression(QStringLiteral("\\.|->")), 0, 0);
+                        const QString root = ex.section(kChainSepRe, 0, 0);
                         if (!q.contains(ex) && roots.contains(root)) {
                             q.insert(ex);
                             ++sent;
@@ -231,7 +232,16 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             }
             const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rank) : 0;
             const QString binPath = m_coordinator ? m_coordinator->currentBinaryPath() : QString();
-            const bool hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
+            static QHash<QString, bool> s_ompRuntimeCache;
+            const QString ompKey = QStringLiteral("%1|%2").arg(binPath).arg(livePid);
+            bool hasOmpRuntime = false;
+            if (const auto ompIt = s_ompRuntimeCache.constFind(ompKey); ompIt != s_ompRuntimeCache.constEnd()) {
+                hasOmpRuntime = ompIt.value();
+            } else {
+                if (s_ompRuntimeCache.size() >= 128) s_ompRuntimeCache.clear();
+                hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
+                s_ompRuntimeCache.insert(ompKey, hasOmpRuntime);
+            }
             m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
         }
     });

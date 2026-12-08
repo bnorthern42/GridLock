@@ -490,7 +490,9 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, QPair<int, QString>> m_evaluateRequests; ///< Maps `request_seq` to `(rankId, expr)`.
   QHash<int, int> m_replRequests;                     ///< Maps `request_seq` to REPL target `rankId`.
   QHash<int, QPair<QString, QString>> m_dataBpInfoRequests; ///< Maps `request_seq` to `(expr, accessType)`.
+  QHash<int, QStringList> m_setDataBpRequests; ///< Maps `setDataBreakpoints` `request_seq` to ordered `expr` list.
   QHash<QString, QPair<QString, QString>> m_activeDataBreakpoints; ///< Maps `expr` to `(dataId, accessType)`.
+  QHash<int, QString> m_dataBpIdToExpr; ///< Maps adapter-assigned data breakpoint `id` to `expr`.
 
   /**
    * @struct HeatmapRequest

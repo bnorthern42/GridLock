@@ -4,6 +4,7 @@
  *        onto GridLock's pure-C99 v2.0 `gridlock_host_api_t` vtable.
  */
 
+#include "LuaBindingHelpers.hpp"
 #include "LuaVmRuntime.hpp"
 
 #include <algorithm>
@@ -15,41 +16,6 @@
 namespace gridlock::lua_host {
 
 namespace {
-
-std::string toLowerCopy(const char* raw) {
-  if (!raw) return {};
-  std::string out(raw);
-  std::transform(out.begin(), out.end(), out.begin(),
-                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  return out;
-}
-
-const char* optFieldString(lua_State* L, int tableIdx, const char* key, std::string& storage) {
-  lua_getfield(L, tableIdx, key);
-  if (lua_isstring(L, -1)) {
-    size_t len = 0u;
-    const char* s = lua_tolstring(L, -1, &len);
-    storage.assign(s, len);
-    lua_pop(L, 1);
-    return storage.c_str();
-  }
-  lua_pop(L, 1);
-  return nullptr;
-}
-
-lua_Integer optFieldInt(lua_State* L, int tableIdx, const char* key, lua_Integer fallback) {
-  lua_getfield(L, tableIdx, key);
-  lua_Integer val = lua_isnumber(L, -1) ? lua_tointeger(L, -1) : fallback;
-  lua_pop(L, 1);
-  return val;
-}
-
-bool optFieldBool(lua_State* L, int tableIdx, const char* key, bool fallback) {
-  lua_getfield(L, tableIdx, key);
-  bool val = lua_isnil(L, -1) ? fallback : (lua_toboolean(L, -1) != 0);
-  lua_pop(L, 1);
-  return val;
-}
 
 GridLockLogLevel parseLogLevel(const char* s) {
   const std::string lo = toLowerCopy(s);

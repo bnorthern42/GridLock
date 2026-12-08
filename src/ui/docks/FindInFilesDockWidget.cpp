@@ -180,6 +180,8 @@ void FindInFilesDockWidget::searchWithOptions(const QString& query, bool caseSen
 
 void FindInFilesDockWidget::runSearch() {
   if (!m_queryEdit) return;
+  const uint64_t gen = m_generation->fetch_add(1, std::memory_order_acq_rel) + 1;
+  m_inFlightGen = gen;
   const QString query = m_queryEdit->text();
   if (query.isEmpty()) {
     m_resultsTree->clear();
@@ -210,8 +212,6 @@ void FindInFilesDockWidget::runSearch() {
   }
 
   m_lastRequest = req;
-  const uint64_t gen = m_generation->fetch_add(1, std::memory_order_acq_rel) + 1;
-  m_inFlightGen = gen;
   if (m_statusLabel) m_statusLabel->setText(tr("Searching..."));
 
   auto genPtr = m_generation;

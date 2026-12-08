@@ -281,6 +281,7 @@ void DeadlockAnalyzer::reset() {
   const QList<int> prevRanks = m_activeBlockedRanks.keys();
   m_activeBlockedRanks.clear();
   m_finalizingRanks.clear();
+  m_finalizingAnchorFrames.clear();
   m_lastEmittedRankState.clear();
   m_lastEmittedFinalizingState.clear();
   m_emittedCycleSignatures.clear();
@@ -329,9 +330,11 @@ void DeadlockAnalyzer::updateRankBacktrace(int rankId,
   if (frames.isEmpty()) {
     m_activeBlockedRanks.remove(rankId);
     m_finalizingRanks.remove(rankId);
+    m_finalizingAnchorFrames.remove(rankId);
     m_lastEmittedRankState.remove(rankId);
     m_lastEmittedFinalizingState.remove(rankId);
     m_emittedCycleSignatures.clear();
+    m_lastDivergenceSignature.clear();
     emit rankCleared(rankId);
     return;
   }

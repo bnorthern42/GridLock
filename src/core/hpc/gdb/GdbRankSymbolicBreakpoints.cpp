@@ -33,6 +33,10 @@ void GdbRankCoordinator::setSymbolicBreakpoint(const QString& symbol, const QStr
   pb.enabled = true;
   pb.symbol = cleanSym;
   pb.pending = pending;
+  static constexpr size_t kMaxPendingBreakpoints = 2048;
+  if (m_pendingBreakpoints.size() >= kMaxPendingBreakpoints) {
+    m_pendingBreakpoints.erase(m_pendingBreakpoints.begin());
+  }
   m_pendingBreakpoints.push_back(std::move(pb));
 
   const uint64_t sessionGen = m_sessionGeneration;

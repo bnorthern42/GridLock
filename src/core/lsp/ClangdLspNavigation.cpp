@@ -189,6 +189,11 @@ void ClangdLspClient::setWorkspaceRoot(const QString& rootDir) {
     if (m_configuredWorkspaceRoot != cleanRoot || m_activeRootDir != cleanRoot || m_activeCompileCommandsDir != ccDir) {
         m_configuredWorkspaceRoot = cleanRoot;
         stopServerProcess();
+        m_circuitOpen = false;
+        m_consecutiveCrashes = 0;
+        m_crashTimestampsMs.clear();
+        m_restartScheduled = false;
+        if (m_restartTimer) m_restartTimer->stop();
         m_openDocumentTexts.clear();
         m_latestDiagnostics.clear();
     }

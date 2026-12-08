@@ -284,7 +284,9 @@ QSet<int> RankSubGroupResolver::resolveRanks(RankSubGroupKind kind,
             QString majorityKey;
             int majorityCount = 0;
             for (auto it = pcHistogram.constBegin(); it != pcHistogram.constEnd(); ++it) {
-                if (it.value() > majorityCount) {
+                if (it.value() > majorityCount ||
+                    (it.value() == majorityCount &&
+                     (majorityKey.isEmpty() || it.key() < majorityKey))) {
                     majorityCount = it.value();
                     majorityKey = it.key();
                 }

@@ -63,4 +63,9 @@ private slots:
      * @brief Tests session_breakpoints isolation, INI logpoint round-trip, non-table [terminal] recovery, and deep SearchEverywhere preview snippets.
      */
     void testSessionBreakpointsIniLogpointsTerminalRecoveryAndDeepPreview();
+
+    /**
+     * @brief Verifies ConfigManager::saveBreakpoints() preserves symbolic breakpoint_configs entries.
+     */
+    void testSaveBreakpointsPreservesSymbolicConfigs();
 };

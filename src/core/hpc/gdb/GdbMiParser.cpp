@@ -279,6 +279,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       // queued -data-write-memory-bytes / inspection MI commands on synthetic SIGINT stops.
       rp->state.currentState = RankExecutionState::Stopped;
       if (rp->autoContinueAfterPending || syntheticSigint) {
+        static const QRegularExpression rxBkptNo("bkptno=\"(\\d+)\"");
         rp->autoContinueAfterPending = false;
         const QStringList pending = std::move(rp->pendingAfterStopCmds);
         rp->pendingAfterStopCmds.clear();
@@ -287,7 +288,6 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
           rp = currentRp();
           if (!rp) return;
         }
-        static const QRegularExpression rxBkptNo("bkptno=\"(\\d+)\"");
         const auto mBkpt = rxBkptNo.match(line);
         const bool activeBkptHit = line.contains("breakpoint-hit") &&
                                    (!mBkpt.hasMatch() || rp->state.breakpoints.contains(mBkpt.captured(1).toInt()));
@@ -344,13 +344,13 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
             rankId, rp->state.currentFile, rp->state.currentLine);
         if ((rp = currentRp()) == nullptr) return;
         bool handledLogpoint = false;
+        static const QRegularExpression rxArg(QStringLiteral("\\{name=\"([^\"]+)\",value=\"((?:\\\\.|[^\"])*)\"\\}")),
+            rxPh(QStringLiteral("\\{([A-Za-z_][A-Za-z0-9_]*)\\}"));
         const QString curBase = QFileInfo(rp->state.currentFile).fileName();
         for (const auto& bp : m_pendingBreakpoints) {
           if (!bp.logMessage.isEmpty() && bp.line == rp->state.currentLine &&
               (bp.file == rp->state.currentFile || QFileInfo(bp.file).fileName() == curBase)) {
             QMap<QString, QString> vals;
-            static const QRegularExpression rxArg(QStringLiteral("\\{name=\"([^\"]+)\",value=\"((?:\\\\.|[^\"])*)\"\\}")),
-                rxPh(QStringLiteral("\\{([A-Za-z_][A-Za-z0-9_]*)\\}"));
             for (auto it = rxArg.globalMatch(line); it.hasNext();) {
               const auto m = it.next(); vals.insert(m.captured(1), mi::unescapeMiString(m.captured(2)));
             }

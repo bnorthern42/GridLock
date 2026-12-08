@@ -71,8 +71,9 @@ void PointerGraphDialog::setCoordinator(::IBackendCoordinator* coordinator) {
 }
 
 void PointerGraphDialog::pinRootExpression(const QString& expression) {
+  static constexpr qsizetype kMaxPinnedRoots = 256;
   const QString clean = expression.trimmed();
-  if (!clean.isEmpty() && !m_rootExpressions.contains(clean)) {
+  if (!clean.isEmpty() && !m_rootExpressions.contains(clean) && m_rootExpressions.size() < kMaxPinnedRoots) {
     m_rootExpressions.append(clean);
     syncNodeRootFlags();
   }
@@ -289,6 +290,8 @@ void PointerGraphDialog::upsertStructNode(const QString& expression,
     cb.onSetFormat = [this](PointerGraphNodeItem* target, const QString& fmt) {
       setNodeFormatOverride(canonicalNodeKey(target), fmt);
     };
+    static constexpr qsizetype kMaxGraphNodes = 2048;
+    if (m_nodes.size() >= kMaxGraphNodes) return;
     node = new PointerGraphNodeItem(cleanExpr, typeName.trimmed(), normAddr, std::move(cb));
     m_scene->addItem(node);
     m_nodes.append(node);
@@ -371,6 +374,8 @@ bool PointerGraphDialog::connectPointerField(const QString& sourceExpr,
       return true;
     }
   }
+  static constexpr qsizetype kMaxGraphEdges = 4096;
+  if (m_edges.size() >= kMaxGraphEdges) return false;
   auto* edge = new PointerGraphEdgeItem(src, cleanField, dst);
   m_scene->addItem(edge);
   m_edges.append(edge);

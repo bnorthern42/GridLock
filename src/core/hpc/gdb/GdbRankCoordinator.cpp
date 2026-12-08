@@ -441,6 +441,7 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   }
   ++m_sessionGeneration;
   m_processes.clear(); m_rankPids.clear(); m_varNameMap.clear(); m_varNameRevMap.clear();
+  m_reverseRecordingRanks.clear();
   m_rankFrames.clear(); m_rankThreads.clear(); m_activeThreadIds.clear(); m_pendingFrameSelect.clear();
   m_rankArch.clear(); m_activeLaneIds.clear(); m_pendingPluginMemReads.clear(); m_pendingPluginMemWrites.clear(); m_pendingPluginEvals.clear(); m_pendingPluginTypeVars.clear();
   m_evalTokenExprs.clear();

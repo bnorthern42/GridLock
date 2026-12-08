@@ -131,7 +131,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
         }
     }
 
-    if (!m_currentStyleSheet.isEmpty() && !QFileInfo::exists(qssCacheFile)) {
+    if (!m_currentStyleSheet.isEmpty() && (!loadedFromMemoryOrDisk || !QFileInfo::exists(qssCacheFile))) {
         QDir().mkpath(acssDir);
         QSaveFile cf(qssCacheFile);
         if (cf.open(QIODevice::WriteOnly | QIODevice::Text)) {

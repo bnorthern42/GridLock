@@ -210,9 +210,12 @@ void SourceCodeView::highlightCurrentLine() {
 }
 
 void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics) {
+    static constexpr qsizetype kMaxDiagnostics = 4096;
     m_lspDiagnostics = diagnostics;
+    if (m_lspDiagnostics.size() > kMaxDiagnostics) m_lspDiagnostics.resize(kMaxDiagnostics);
     m_diagnostics = m_lspDiagnostics;
     for (const auto& bd : m_buildDiagnostics) {
+        if (m_diagnostics.size() >= kMaxDiagnostics) break;
         bool dup = false;
         for (const auto& ld : m_diagnostics) {
             if (ld.line == bd.line && ld.severity == bd.severity && ld.message == bd.message) { dup = true; break; }
@@ -406,7 +409,11 @@ void SourceCodeView::upsertPluginAnnotation(const PluginLineAnnotation& annotati
             existing = annotation; updated = true; break;
         }
     }
-    if (!updated) m_pluginAnnotations.append(annotation);
+    static constexpr qsizetype kMaxPluginAnnotations = 4096;
+    if (!updated) {
+        if (m_pluginAnnotations.size() >= kMaxPluginAnnotations) m_pluginAnnotations.removeFirst();
+        m_pluginAnnotations.append(annotation);
+    }
     highlightCurrentLine();
     if (viewport()) viewport()->update();
 }

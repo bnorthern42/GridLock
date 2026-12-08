@@ -163,8 +163,34 @@ struct VerifierHarnessContext {
   size_t outstandingBytes = 0u;
   QStringList runtimeErrors;
 
+  static std::mutex& registryMutex() {
+    static std::mutex m;
+    return m;
+  }
+  static QHash<const void*, VerifierHarnessContext*>& registryMap() {
+    static QHash<const void*, VerifierHarnessContext*> map;
+    return map;
+  }
+  static VerifierHarnessContext* fromRawCtx(void* rawCtx) noexcept {
+    if (!rawCtx) return nullptr;
+    std::lock_guard<std::mutex> lock(registryMutex());
+    return registryMap().value(rawCtx, nullptr);
+  }
+
+  struct ScopedRegistration {
+    const void* key = nullptr;
+    explicit ScopedRegistration(VerifierHarnessContext* h) : key(&h->binding) {
+      std::lock_guard<std::mutex> lock(registryMutex());
+      registryMap().insert(key, h);
+    }
+    ~ScopedRegistration() {
+      std::lock_guard<std::mutex> lock(registryMutex());
+      registryMap().remove(key);
+    }
+  };
+
   static void* GRIDLOCK_CALL cbAlloc(void* rawCtx, size_t numBytes) noexcept {
-    auto* self = static_cast<VerifierHarnessContext*>(rawCtx);
+    auto* self = fromRawCtx(rawCtx);
     if (!self || !self->baseApi.core || !self->baseApi.core->alloc_bytes) return nullptr;
     void* ptr = self->baseApi.core->alloc_bytes(&self->binding, numBytes);
     if (ptr != nullptr) {
@@ -176,7 +202,7 @@ struct VerifierHarnessContext {
   }
 
   static void GRIDLOCK_CALL cbFree(void* rawCtx, void* ptr) noexcept {
-    auto* self = static_cast<VerifierHarnessContext*>(rawCtx);
+    auto* self = fromRawCtx(rawCtx);
     if (!self || ptr == nullptr) return;
     {
       std::lock_guard<std::mutex> lock(self->allocMutex);
@@ -263,7 +289,7 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   }
 
   VerifierHarnessContext harness;
-  static_assert(offsetof(VerifierHarnessContext, binding) == 0u);
+  VerifierHarnessContext::ScopedRegistration harnessReg(&harness);
   harness.binding.bridge = bridge;
   harness.binding.numericPluginId = 1u;
   harness.binding.pluginId = fi.completeBaseName();
@@ -274,7 +300,7 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   harness.wrappedCore.free_bytes = &VerifierHarnessContext::cbFree;
 
   gridlock_host_api_t wrappedApi = harness.baseApi;
-  wrappedApi.host_ctx = &harness;
+  wrappedApi.host_ctx = &harness.binding;
   wrappedApi.core = &harness.wrappedCore;
   harness.binding.boundApi = &wrappedApi;
 
@@ -285,8 +311,11 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   const GridLockStatus initSt = reinterpret_cast<gridlock_plugin_init_fn_t>(rawInit)(&wrappedApi, &desc);
   rep.abiMajor = GRIDLOCK_API_VERSION_MAJOR(desc.api_version);
   rep.abiMinor = GRIDLOCK_API_VERSION_MINOR(desc.api_version);
-  rep.errors.append(harness.runtimeErrors);
-  harness.runtimeErrors.clear();
+  {
+    std::lock_guard<std::mutex> lock(harness.allocMutex);
+    rep.errors.append(harness.runtimeErrors);
+    harness.runtimeErrors.clear();
+  }
 
   const bool abiMajorOk = (rep.abiMajor == GRIDLOCK_PLUGIN_ABI_MAJOR);
   const bool structSizeOk =
@@ -329,8 +358,11 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
     if (initSt == GRIDLOCK_OK && abiMajorOk && structSizeOk && desc.shutdown != nullptr) {
       desc.shutdown(desc.plugin_ctx, &wrappedApi);
     }
-    rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
-    rep.outstandingBytes = harness.outstandingBytes;
+    {
+      std::lock_guard<std::mutex> lock(harness.allocMutex);
+      rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
+      rep.outstandingBytes = harness.outstandingBytes;
+    }
     releaseLeakedBlocks();
     bridge->notifyPluginUnloading(1u, harness.binding.pluginId);
     lib.unload();
@@ -355,10 +387,13 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
 
   harness.binding.shuttingDown.store(true, std::memory_order_release);
   if (desc.shutdown != nullptr) desc.shutdown(desc.plugin_ctx, &wrappedApi);
-  rep.errors.append(harness.runtimeErrors);
-
-  rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
-  rep.outstandingBytes = harness.outstandingBytes;
+  {
+    std::lock_guard<std::mutex> lock(harness.allocMutex);
+    rep.errors.append(harness.runtimeErrors);
+    harness.runtimeErrors.clear();
+    rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
+    rep.outstandingBytes = harness.outstandingBytes;
+  }
   if (rep.outstandingBytes > 0u || rep.outstandingAllocCount > 0) {
     rep.errors.append(
         QStringLiteral("Leaked %1 host allocation(s) (%2 byte(s)): every alloc_bytes() block must be freed in shutdown().")

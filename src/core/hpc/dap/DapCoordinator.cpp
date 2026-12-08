@@ -195,6 +195,7 @@ void DapCoordinator::clearPendingRequests() {
   m_stackTraceRequests.clear(); m_scopesRequests.clear(); m_variablesRequests.clear();
   m_varChildRequests.clear(); m_registersRequests.clear(); m_memoryRequests.clear();
   m_evaluateRequests.clear(); m_replRequests.clear(); m_dataBpInfoRequests.clear();
+  m_setDataBpRequests.clear();
   m_setVariableRequests.clear(); m_heatmapRequests.clear();
 }
 
@@ -218,6 +219,7 @@ int DapCoordinator::sweepExpiredRequests() {
     m_registersRequests.remove(seq);
     m_memoryRequests.remove(seq);
     m_dataBpInfoRequests.remove(seq);
+    m_setDataBpRequests.remove(seq);
     m_setVariableRequests.remove(seq);
     m_heatmapRequests.remove(seq);
     if (m_varChildRequests.contains(seq)) {
@@ -357,7 +359,9 @@ void DapCoordinator::stopSession(bool silentShutdown) {
   m_slurmJobId = -1; m_processCount = 0; m_pendingAttachPid = 0; m_isAttachedSession = false; m_framer.clear();
   clearPendingRequests();
   m_rankToPid.clear(); m_activeFrameIds.clear(); m_activeThreadIds.clear();
-  m_rankFrames.clear(); m_rankThreads.clear(); m_state = SessionState::Disconnected;
+  m_rankFrames.clear(); m_rankThreads.clear(); m_reverseRecordingRanks.clear();
+  m_activeDataBreakpoints.clear(); m_dataBpIdToExpr.clear();
+  m_state = SessionState::Disconnected;
   if (!silentShutdown) {
     m_shuttingDown = false;
     bindProcessSignals();
@@ -603,6 +607,16 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
         const QString dataId = message["body"].toObject()["dataId"].toString();
         if (!dataId.isEmpty()) { m_activeDataBreakpoints[spec.first] = qMakePair(dataId, spec.second); syncDataBreakpoints(); }
       }
+    } else if (command == "setDataBreakpoints") {
+      if (m_setDataBpRequests.contains(respSeq)) {
+        const QStringList exprs = m_setDataBpRequests.take(respSeq);
+        const QJsonArray bps = message["body"].toObject()["breakpoints"].toArray();
+        m_dataBpIdToExpr.clear();
+        for (int i = 0; i < bps.size() && i < exprs.size(); ++i) {
+          const int bpId = bps.at(i).toObject()["id"].toInt(-1);
+          if (bpId >= 0) m_dataBpIdToExpr.insert(bpId, exprs.at(i));
+        }
+      }
     }
   } else if (type == "event") {
     // Handle asynchronous adapter notifications (`initialized`, `stopped`, `continued`, `output`, `process`, `terminated`).
@@ -630,7 +644,24 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       m_state = SessionState::Paused;
       emit stateChanged(m_state);
       if (reason.contains(QStringLiteral("data"), Qt::CaseInsensitive) || reason.contains(QStringLiteral("watchpoint"), Qt::CaseInsensitive)) {
-        const QString expr = m_activeDataBreakpoints.isEmpty() ? QStringLiteral("watchpoint") : m_activeDataBreakpoints.cbegin().key();
+        QString expr;
+        const QJsonArray hitIds = body["hitBreakpointIds"].toArray();
+        for (const QJsonValue& idVal : hitIds) {
+          const int bpId = idVal.toInt(-1);
+          if (bpId >= 0 && m_dataBpIdToExpr.contains(bpId)) {
+            expr = m_dataBpIdToExpr.value(bpId);
+            break;
+          }
+        }
+        if (expr.isEmpty()) {
+          if (!m_activeDataBreakpoints.isEmpty()) {
+            QStringList keys = m_activeDataBreakpoints.keys();
+            keys.sort();
+            expr = keys.first();
+          } else {
+            expr = QStringLiteral("watchpoint");
+          }
+        }
         emit watchpointHit(rankId, expr, QString(), body["description"].toString(body["text"].toString()));
       }
       emit executionStopped(rankId, reason);

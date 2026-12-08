@@ -18,9 +18,12 @@
 #include <memory>
 
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
+#include "core/managers/ThemeManager.hpp"
 #include "core/models/VariableTreeModel.hpp"
 #include "core/plugins/ui_surfaces/PluginPanelModel.hpp"
+#include "core/Version.hpp"
 #include "ui/dialogs/calculator/CalculatorEngine.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/plotter/TensorSliceTableModel.hpp"
@@ -259,6 +262,43 @@ class TestUiModelsAndTeardown : public QObject {
     std::unique_ptr<QMenu> symMenu(bar.createSymbolMenuForTesting());
     QCOMPARE(providerCalls, 1);
     QVERIFY(symMenu && !symMenu->actions().isEmpty());
+  }
+
+  void testThemeManagerOverwritesStaleDiskQssCache() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    struct EnvRestorer {
+      QByteArray prev;
+      ~EnvRestorer() {
+        if (prev.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prev);
+      }
+    } restoreEnv{prevEnv};
+
+    const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
+    QVERIFY(QDir().mkpath(acssDir + QStringLiteral("/qt_material/dark_teal")));
+    const QString qssCacheFile =
+        acssDir + QStringLiteral("/nord-%1.qss").arg(gridlock::core::Version::string());
+    const QByteArray stalePayload =
+        QByteArrayLiteral("/* gridlock-font:StaleFont:99:StaleMono:99:v0 */\nQWidget { color: magenta; }\n");
+    {
+      QFile f(qssCacheFile);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(f.write(stalePayload), stalePayload.size());
+    }
+
+    auto& tm = gridlock::core::ThemeManager::instance();
+    tm.applyTheme(QStringLiteral("nord"), false);
+
+    QFile updated(qssCacheFile);
+    QVERIFY(updated.open(QIODevice::ReadOnly));
+    const QByteArray rewritten = updated.readAll();
+    QVERIFY2(!rewritten.isEmpty(), "ThemeManager must write regenerated QSS cache file");
+    QVERIFY2(rewritten != stalePayload, "ThemeManager must overwrite mismatched disk QSS cache file");
+    QVERIFY2(!rewritten.contains("StaleFont"), "Rewritten QSS cache must not retain stale font tag");
+    QVERIFY2(rewritten.startsWith("/* gridlock-font:"), "Rewritten QSS cache must start with fresh font header");
   }
 };
 

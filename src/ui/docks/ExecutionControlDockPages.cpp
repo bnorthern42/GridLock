@@ -723,6 +723,12 @@ void ExecutionControlDock::buildSecondaryPages() {
                          tr("Default creation settings for new breakpoints, watchpoints, and tracepoints."))) {
     auto* defScope = new QComboBox(v->parentWidget());
     defScope->addItems({tr("Suspend all ranks"), tr("Suspend triggering rank only")});
+    QSettings ini(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    defScope->setCurrentIndex(qBound(0, ini.value(QStringLiteral("execution_control/default_suspend_scope"), 0).toInt(), 1));
+    connect(defScope, &QComboBox::currentIndexChanged, this, [](int idx) {
+      QSettings s(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+      s.setValue(QStringLiteral("execution_control/default_suspend_scope"), qBound(0, idx, 1));
+    });
     v->addWidget(new QLabel(tr("Default breakpoint suspend scope:"), v->parentWidget()));
     v->addWidget(defScope);
     v->addStretch(1);
@@ -736,21 +742,12 @@ void ExecutionControlDock::refreshSecondaryPages() {
     m_checkpointSafetyBadge->setText(rep.badgeText);
     m_checkpointSafetySummary->setText(rep.summary);
     const auto pal = core::managers::ThemeManager::activePalette();
-    QString bg = pal.surfaceHex;
-    QString fg = pal.mutedTextHex;
-    if (rep.level == SafetyLevel::Safe) {
-      bg = pal.successBgHex;
-      fg = pal.successHex;
-    } else if (rep.level == SafetyLevel::Warning) {
-      bg = pal.warningBgHex;
-      fg = pal.warningHex;
-    } else if (rep.level == SafetyLevel::BlockedOrUnsafe) {
-      bg = pal.errorBgHex;
-      fg = pal.errorHex;
-    }
+    QString bg = pal.surfaceHex, fg = pal.mutedTextHex;
+    if (rep.level == SafetyLevel::Safe) { bg = pal.successBgHex; fg = pal.successHex; }
+    else if (rep.level == SafetyLevel::Warning) { bg = pal.warningBgHex; fg = pal.warningHex; }
+    else if (rep.level == SafetyLevel::BlockedOrUnsafe) { bg = pal.errorBgHex; fg = pal.errorHex; }
     m_checkpointSafetyBadge->setStyleSheet(
-        QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: 4px; "
-                       "padding: 2px 8px; font-weight: 700;")
+        QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 2px 8px; font-weight: 700;")
             .arg(bg, fg, pal.borderHex));
   }
   if (m_checkpointsTable && m_checkpointManager) {
@@ -761,10 +758,8 @@ void ExecutionControlDock::refreshSecondaryPages() {
       m_checkpointsTable->setItem(i, 1, new QTableWidgetItem(ckpts[i].eventPointCode));
       m_checkpointsTable->setItem(i, 2, new QTableWidgetItem(QString::number(ckpts[i].rank)));
       m_checkpointsTable->setItem(i, 3, new QTableWidgetItem(ckpts[i].callsite));
-      m_checkpointsTable->setItem(
-          i, 4,
-          new QTableWidgetItem(
-              QDateTime::fromMSecsSinceEpoch(ckpts[i].timestampMs).toString(QStringLiteral("HH:mm:ss"))));
+      m_checkpointsTable->setItem(i, 4, new QTableWidgetItem(
+          QDateTime::fromMSecsSinceEpoch(ckpts[i].timestampMs).toString(QStringLiteral("HH:mm:ss"))));
     }
     if (m_checkpointRetentionSpin) {
       m_checkpointRetentionSpin->blockSignals(true);
@@ -777,7 +772,8 @@ void ExecutionControlDock::refreshSecondaryPages() {
     for (const auto& ep : m_registry->allEventPoints()) {
       if (!ep.groupName.trimmed().isEmpty()) groups.insert(ep.groupName.trimmed());
     }
-    const QStringList sorted(groups.begin(), groups.end());
+    QStringList sorted(groups.begin(), groups.end());
+    sorted.sort(Qt::CaseInsensitive);
     m_groupsSummaryLabel->setText(
         sorted.isEmpty() ? tr("Active groups: (none)")
                          : tr("Active groups: %1").arg(sorted.join(QStringLiteral(", "))));

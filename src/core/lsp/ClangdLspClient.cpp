@@ -408,6 +408,9 @@ void parseClangdCompletionResponse(const QJsonObject& compResp,
     const QJsonArray items = resultVal.isObject()
                                  ? resultVal.toObject().value(QStringLiteral("items")).toArray()
                                  : resultVal.toArray();
+    QSet<QString> seenLabels;
+    seenLabels.reserve(intoItems->size() + items.size());
+    for (const auto& existing : *intoItems) seenLabels.insert(existing.label);
     for (const QJsonValue& val : items) {
         const QJsonObject item = val.toObject();
         const int kind = item.value(QStringLiteral("kind")).toInt(0);
@@ -429,11 +432,8 @@ void parseClangdCompletionResponse(const QJsonObject& compResp,
             text.startsWith(QLatin1Char('~'))) {
             continue;
         }
-        bool exists = false;
-        for (const auto& f : *intoItems) {
-            if (f.label == text) { exists = true; break; }
-        }
-        if (exists) continue;
+        if (seenLabels.contains(text)) continue;
+        seenLabels.insert(text);
 
         const QString kLabel = (kind == 2 || kind == 3) ? QStringLiteral("Method")
                              : (kind == 5 || kind == 10) ? QStringLiteral("Field")

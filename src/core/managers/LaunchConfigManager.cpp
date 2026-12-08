@@ -281,7 +281,16 @@ void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspace
                                                         const LaunchConfiguration& cfg) const {
   auto& cm = ConfigManager::instance();
   const QString prevWs = cm.workspacePath();
-  if (!workspacePath.isEmpty() && prevWs != workspacePath) {
+  const bool switchedWs = !workspacePath.isEmpty() && prevWs != workspacePath;
+  struct RestoreWorkspaceGuard {
+    ConfigManager& cfgMgr;
+    QString previous;
+    bool active;
+    ~RestoreWorkspaceGuard() {
+      if (active) cfgMgr.setWorkspace(previous);
+    }
+  } restoreGuard{cm, prevWs, switchedWs};
+  if (switchedWs) {
     cm.setWorkspace(workspacePath);
   }
   auto ps = cm.loadProjectSettings();

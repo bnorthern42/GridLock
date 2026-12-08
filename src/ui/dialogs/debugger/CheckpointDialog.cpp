@@ -321,6 +321,8 @@ void CheckpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
   }
   if (m_coordinator) disconnect(m_coordinator, nullptr, this, nullptr);
   m_coordinator = coordinator;
+  m_checkpoints.clear();
+  rebuildCheckpointTable();
   if (m_coordinator) {
     connect(m_coordinator, &IBackendCoordinator::checkpointsReady,
             this, &CheckpointDialog::onCheckpointsReady, Qt::UniqueConnection);

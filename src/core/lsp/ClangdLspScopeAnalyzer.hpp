@@ -65,6 +65,7 @@ inline QStringList parseDeclaredNames(const QString& declStmt, QString* outType 
   const QString declarators = match.captured(2).trimmed();
 
   QStringList names;
+  static const QRegularExpression kIdentRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
   int parenDepth = 0;
   int startIdx = 0;
   for (int i = 0; i <= declarators.size(); ++i) {
@@ -85,7 +86,6 @@ inline QStringList parseDeclaredNames(const QString& declStmt, QString* outType 
         part.remove(0, 1);
       }
       part = part.trimmed();
-      static const QRegularExpression kIdentRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
       if (kIdentRe.match(part).hasMatch()) {
         names.append(part);
       }

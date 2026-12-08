@@ -268,15 +268,33 @@ void MpiQueueAnalyzer::resolveCallsiteIfNeeded(const QString& modulePath, uint64
                                                uint64_t rawPc, QString& ioFile, int& ioLine,
                                                QString& ioFunc) const {
   if (!ioFile.isEmpty() && ioLine > 0) return;
+  const QString cacheKey = QStringLiteral("%1|%2|%3")
+                               .arg(modulePath)
+                               .arg(elfOffset, 0, 16)
+                               .arg(rawPc, 0, 16);
+  if (const auto cached = m_callsiteCache.constFind(cacheKey); cached != m_callsiteCache.constEnd()) {
+    if (!cached->first.isEmpty()) ioFile = cached->first;
+    if (cached->second > 0) ioLine = cached->second;
+    return;
+  }
+  auto storeCache = [&](const QString& file, int line) {
+    if (m_callsiteCache.size() >= 4096) m_callsiteCache.clear();
+    m_callsiteCache.insert(cacheKey, {file, line});
+  };
   if (!modulePath.isEmpty() && QFileInfo::exists(modulePath) && hpc::LibdwDwarfReader::isAvailable()) {
-    hpc::LibdwDwarfReader reader(modulePath);
-    if (reader.isValid()) {
+    auto it = m_dwarfReaders.find(modulePath);
+    if (it == m_dwarfReaders.end()) {
+      if (m_dwarfReaders.size() >= 32u) m_dwarfReaders.clear();
+      it = m_dwarfReaders.emplace(modulePath, std::make_unique<hpc::LibdwDwarfReader>(modulePath)).first;
+    }
+    if (it->second && it->second->isValid()) {
       for (uint64_t addr : {elfOffset, rawPc}) {
         if (addr == 0ULL) continue;
-        const auto loc = reader.addressToLine(addr);
+        const auto loc = it->second->addressToLine(addr);
         if (!loc.filePath.isEmpty() && loc.line > 0) {
           ioFile = loc.filePath;
           ioLine = loc.line;
+          storeCache(ioFile, ioLine);
           return;
         }
       }
@@ -288,11 +306,13 @@ void MpiQueueAnalyzer::resolveCallsiteIfNeeded(const QString& modulePath, uint64
       if (const auto loc = m_elfInspector->addressToSourceLocation(addr); loc.isValid()) {
         ioFile = loc.filePath;
         ioLine = loc.line;
+        storeCache(ioFile, ioLine);
         return;
       }
     }
   }
   if (ioFile.isEmpty() && !modulePath.isEmpty()) ioFile = modulePath;
+  storeCache(ioFile, ioLine);
   (void)ioFunc;
 }
 
@@ -738,6 +758,8 @@ void MpiQueueAnalyzer::clear() {
   m_ownsShmPrefix = false;
   m_pendingMpirEvalTokens.clear();
   m_rankStates.clear();
+  m_dwarfReaders.clear();
+  m_callsiteCache.clear();
   m_cachedSnapshot = {};
   emit queuesUpdated();
 }

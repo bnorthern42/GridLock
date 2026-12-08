@@ -26,6 +26,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -244,11 +245,21 @@ void ArrayPlotDialog::clearRankOverlays() {
 }
 
 void ArrayPlotDialog::appendScalarSample(double value, int rankId) {
+    static constexpr qsizetype kMaxScalarHistorySamples = 10000;
     const int targetRank = (rankId >= 0) ? rankId : m_focusedRank;
-    if (targetRank == m_focusedRank) m_scalarHistory.append(value);
+    if (targetRank == m_focusedRank) {
+        if (m_scalarHistory.size() >= kMaxScalarHistorySamples) {
+            m_scalarHistory.remove(0, m_scalarHistory.size() - kMaxScalarHistorySamples + 1);
+        }
+        m_scalarHistory.append(value);
+    }
     if (isOverlayRanksEnabled() || targetRank != m_focusedRank || !m_rankScalarHistories.isEmpty()) {
-        m_rankScalarHistories[targetRank].append(value);
-        if (plotMode() == PlotMode::ScalarHistory) m_rankOverlays[targetRank] = m_rankScalarHistories[targetRank];
+        auto& hist = m_rankScalarHistories[targetRank];
+        if (hist.size() >= kMaxScalarHistorySamples) {
+            hist.remove(0, hist.size() - kMaxScalarHistorySamples + 1);
+        }
+        hist.append(value);
+        if (plotMode() == PlotMode::ScalarHistory) m_rankOverlays[targetRank] = hist;
     }
     if (plotMode() == PlotMode::ScalarHistory) {
         m_previousSamples.clear();
@@ -297,6 +308,14 @@ bool ArrayPlotDialog::undoClearHistory() {
     m_currentSamples = snap.currentSamples; m_previousSamples = snap.previousSamples;
     m_complexPairs = snap.complexPairs; m_rankOverlays = snap.rankOverlays;
     m_rows = snap.rows; m_cols = snap.cols; m_depth = snap.depth;
+    if (m_rowsSpin) { QSignalBlocker b(m_rowsSpin); m_rowsSpin->setValue(m_rows); }
+    if (m_colsSpin) { QSignalBlocker b(m_colsSpin); m_colsSpin->setValue(m_cols); }
+    if (m_depthSpin) { QSignalBlocker b(m_depthSpin); m_depthSpin->setValue(m_depth); }
+    if (m_zSliceSpin) {
+        QSignalBlocker b(m_zSliceSpin);
+        m_zSliceSpin->setMaximum(std::max(0, m_depth - 1));
+        m_zSliceSpin->setValue(std::clamp(m_zSliceSpin->value(), 0, std::max(0, m_depth - 1)));
+    }
     if (m_tensorModel) {
         m_tensorModel->setSourceData(&m_currentSamples, m_complexPairs.isEmpty() ? nullptr : &m_complexPairs);
         m_tensorModel->setShape(m_cols, m_rows, m_depth);

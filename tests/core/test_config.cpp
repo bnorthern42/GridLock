@@ -675,4 +675,38 @@ void TestConfig::testSessionBreakpointsIniLogpointsTerminalRecoveryAndDeepPrevie
     QVERIFY(snippet.contains(QStringLiteral("> 350 | int line_marker_350")));
 }
 
+void TestConfig::testSaveBreakpointsPreservesSymbolicConfigs() {
+    QTemporaryDir wsTmp;
+    QVERIFY(wsTmp.isValid());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setWorkspace(wsTmp.path());
+    const QString target = QStringLiteral("sym_preserve_target");
+    const QString srcFile = QDir(wsTmp.path()).filePath(QStringLiteral("main.cpp"));
+    {
+        QFile f(srcFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("int main() { return 0; }\n");
+    }
+
+    gridlock::core::BreakpointConfig lineBp;
+    lineBp.file = srcFile;
+    lineBp.line = 1;
+    lineBp.condition = QStringLiteral("x == 1");
+    gridlock::core::BreakpointConfig symBp;
+    symBp.symbol = QStringLiteral("MPI_Barrier");
+    symBp.condition = QStringLiteral("rank == 0");
+    cfg.saveBreakpointConfigs({lineBp, symBp}, target);
+
+    // Updating source-line breakpoints (even removing all file:line entries) must NOT prune symbolic rows.
+    QMap<QString, QSet<int>> emptyLineBps;
+    cfg.saveBreakpoints(emptyLineBps, target);
+    const auto remaining = cfg.breakpointConfigs(target);
+    QCOMPARE(remaining.size(), 1);
+    QCOMPARE(remaining[0].symbol, QStringLiteral("MPI_Barrier"));
+    QCOMPARE(remaining[0].condition, QStringLiteral("rank == 0"));
+
+    cfg.setWorkspace(prevWs);
+}
+
 QTEST_MAIN(TestConfig)

@@ -515,6 +515,11 @@ bool PointerGraphDialog::undoClearGraph() {
   const GraphUndoSnapshot snap = std::move(m_undoSnapshot);
   m_hasUndoSnapshot = false;
   if (m_undoClearBtn) m_undoClearBtn->setEnabled(false);
+  if (m_scene) m_scene->clear();
+  m_rootExpressions.clear(); m_pinnedPositions.clear(); m_nodeLayers.clear(); m_displayOptions.clear();
+  m_previousFieldValues.clear(); m_mutatedFieldTransitions.clear(); m_nodes.clear(); m_nodesByExpr.clear();
+  m_nodesByAddress.clear(); m_edges.clear(); m_pendingParentLinks.clear(); m_pendingTypeValueHints.clear();
+  m_pendingQueryToNodeExpr.clear(); m_pendingExpandNodes.clear(); m_autoExpandRoots.clear(); m_hasCycleOrSharedAlias = false;
   m_rootExpressions = snap.roots; m_displayOptions = snap.displayOptions;
   for (const auto& ns : snap.nodes) {
     upsertStructNode(ns.expr, ns.typeName, ns.address, ns.fields);

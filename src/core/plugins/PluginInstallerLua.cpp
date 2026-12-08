@@ -229,9 +229,17 @@ void PluginInstaller::finalizeLuaPluginInstall(const QString& sourcePath, bool i
 
   if (!newSha.isEmpty() && newSha != prevSha) m_anyBinaryChanged = true;
   ++m_installedCount;
+  static constexpr qsizetype kMaxInstallerLogChars = 256 * 1024;
+  static constexpr qsizetype kMaxInstallerWarnings = 256;
+  auto appendBoundedLog = [this](const QString& chunk) {
+    m_fullLog.append(chunk);
+    if (m_fullLog.size() > kMaxInstallerLogChars) {
+      m_fullLog.remove(0, m_fullLog.size() - kMaxInstallerLogChars);
+    }
+  };
   const QString infoMsg = QStringLiteral("==> Installed Lua plugin %1 (no C/C++ compilation required)\n")
                               .arg(installedInitPath);
-  m_fullLog.append(infoMsg);
+  appendBoundedLog(infoMsg);
   emit logOutputReceived(infoMsg);
 
   if (!isLuaHostAvailable(destDir)) {
@@ -239,8 +247,10 @@ void PluginInstaller::finalizeLuaPluginInstall(const QString& sourcePath, bool i
         "warning: [PluginInstaller] Lua host (libgridlock_lua) not found in plugin directory; "
         "build with -Dlua=enabled and install libgridlock_lua%1 into plugins/ to execute Lua plugins.")
                                 .arg(hostSharedLibSuffix());
-    if (!m_warnings.contains(warnMsg)) m_warnings.append(warnMsg);
-    m_fullLog.append(warnMsg + QLatin1Char('\n'));
+    if (!m_warnings.contains(warnMsg) && m_warnings.size() < kMaxInstallerWarnings) {
+      m_warnings.append(warnMsg);
+    }
+    appendBoundedLog(warnMsg + QLatin1Char('\n'));
     emit logOutputReceived(warnMsg + QLatin1Char('\n'));
   }
 

@@ -219,9 +219,11 @@ void GdbRankCoordinator::clearBreakpoints() {
 }
 
 void GdbRankCoordinator::registerWatchVariable(const QString& name) {
+  static constexpr size_t kMaxWatchVariables = 512;
   const QString cleanName = name.trimmed();
   if (cleanName.isEmpty() || !detail::validateSafeDebuggerInput(cleanName)) return;
   if (std::find(m_watchVariables.begin(), m_watchVariables.end(), cleanName) == m_watchVariables.end()) {
+    if (m_watchVariables.size() >= kMaxWatchVariables) return;
     m_watchVariables.push_back(cleanName);
   }
   const int varIdx = static_cast<int>(std::distance(
@@ -453,6 +455,10 @@ void GdbRankCoordinator::setDataWatchpoint(const QString& expression, Watchpoint
       std::remove_if(m_pendingWatchpoints.begin(), m_pendingWatchpoints.end(),
                      [&](const PendingWatchpoint& wp) { return wp.expression == expr && wp.rankFilter == rankFilter; }),
       m_pendingWatchpoints.end());
+  static constexpr size_t kMaxPendingWatchpoints = 256;
+  if (m_pendingWatchpoints.size() >= kMaxPendingWatchpoints) {
+    m_pendingWatchpoints.erase(m_pendingWatchpoints.begin());
+  }
   m_pendingWatchpoints.push_back({expr, mode, rankFilter});
   const QString modeFlag = (mode == WatchpointAccessMode::Read) ? QStringLiteral("-r ")
                            : (mode == WatchpointAccessMode::ReadWrite ? QStringLiteral("-a ") : QString());
@@ -610,13 +616,14 @@ void GdbRankCoordinator::bindCatchpointGdbId(int rankId, int handleId, int gdbBk
 
 bool GdbRankCoordinator::handleCatchpointMiTokenRecord(int rankId, int lineTok, const QString& line) {
   if (lineTok <= 0 || !m_pendingCatchpointInstalls.contains(rankId)) return false;
+  static const QRegularExpression kIdRe(QStringLiteral("number=\"(\\d+)\""));
+  static const QRegularExpression kErrMsgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
   auto& queue = m_pendingCatchpointInstalls[rankId];
   for (int i = 0; i < queue.size(); ++i) {
     if (queue[i].token != lineTok) continue;
     const PendingCatchpointInstall pending = queue.takeAt(i);
     if (pending.cancelled) {
       if (!pending.resolvedFromCreated && !line.contains(QLatin1String("^error"))) {
-        static const QRegularExpression kIdRe(QStringLiteral("number=\"(\\d+)\""));
         if (const auto m = kIdRe.match(line); m.hasMatch()) {
           const int bkptId = m.captured(1).toInt();
           if (bkptId > 0) queueOrWriteCmd(rankId, QStringLiteral("-break-delete %1\n").arg(bkptId));
@@ -625,13 +632,11 @@ bool GdbRankCoordinator::handleCatchpointMiTokenRecord(int rankId, int lineTok, 
       return true;
     }
     if (line.contains(QLatin1String("^error"))) {
-      static const QRegularExpression kErrMsgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
       const auto em = kErrMsgRe.match(line);
       const QString errTxt = em.hasMatch() ? mi::unescapeMiString(em.captured(1)) : line;
       emit debuggerConsoleOutput(rankId, QStringLiteral("Catchpoint error: ") + errTxt, true);
       return true;
     }
-    static const QRegularExpression kIdRe(QStringLiteral("number=\"(\\d+)\""));
     if (const auto m = kIdRe.match(line); m.hasMatch()) {
       bindCatchpointGdbId(rankId, pending.handleId, m.captured(1).toInt());
     }
@@ -675,6 +680,11 @@ void GdbRankCoordinator::insertCatchpoint(const CatchpointSpec& spec) {
   tracked.spec.filter = spec.filter.trimmed();
   tracked.spec.gdbId = -tracked.handleId;  // Negative until GDB returns ^done,bkpt={number="N"}.
   tracked.spec.enabled = true;
+  static constexpr qsizetype kMaxTrackedCatchpoints = 256;
+  if (m_trackedCatchpoints.size() >= kMaxTrackedCatchpoints) {
+    emit debuggerConsoleOutput(0, QStringLiteral("Catchpoint limit (%1) reached.").arg(kMaxTrackedCatchpoints), true);
+    return;
+  }
   m_trackedCatchpoints.append(tracked);
 
   const uint64_t sessionGen = m_sessionGeneration;

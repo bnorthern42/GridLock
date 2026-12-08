@@ -554,6 +554,21 @@ void TestAdvancedFeatures::testParallelStackTrieAndRankSubGroups() {
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Stopped, 4, 0, states), (QSet<int>{0, 1}));
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Diverged, 4, 0, states), (QSet<int>{1}));
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Custom, 4, 0, states, QStringLiteral("0, 2, 3")), (QSet<int>{0, 2}));
+
+    // Deterministic tie-breaking in Diverged majority selection (lexicographically smallest key wins ties).
+    std::unordered_map<int, gridlock::RankState> tiedStates;
+    for (int r = 0; r < 4; ++r) {
+        gridlock::RankState st;
+        st.rankId = r;
+        st.currentState = gridlock::RankExecutionState::Stopped;
+        st.registers[16] = (r < 2) ? QStringLiteral("0x00402000") : QStringLiteral("0x00401000");
+        tiedStates[r] = st;
+    }
+    const QSet<int> firstTie = RankSubGroupResolver::resolveRanks(RankSubGroupKind::Diverged, 4, 0, tiedStates);
+    QCOMPARE(firstTie, (QSet<int>{0, 1}));
+    for (int trial = 0; trial < 8; ++trial) {
+        QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Diverged, 4, 0, tiedStates), firstTie);
+    }
 }
 
 void TestAdvancedFeatures::testOmpdInspectorAndRuntimeCollapsing() {

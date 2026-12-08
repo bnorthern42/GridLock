@@ -331,9 +331,6 @@ HpcIntegrationSettingsPage::HpcIntegrationSettingsPage(QWidget* parent)
             nullptr, QFileDialog::DontUseNativeDialog);
         if (!path.isEmpty()) loadSlurmBatchScriptFile(path);
     });
-    connect(syncPreviewBtn, &QPushButton::clicked, this, [this]() {
-        m_templateEdit->setPlainText(generateSlurmBatchScript());
-    });
     sbatchBtnRow->addWidget(loadSbatchBtn);
     sbatchBtnRow->addWidget(syncPreviewBtn);
     sbatchBtnRow->addStretch(1);
@@ -494,7 +491,6 @@ HpcIntegrationSettingsPage::HpcIntegrationSettingsPage(QWidget* parent)
            "running any spack commands."));
     form->addRow(tr("Spack Install Path:"), m_spackRootEdit);
 
-    disconnect(syncPreviewBtn, &QPushButton::clicked, nullptr, nullptr);
     connect(syncPreviewBtn, &QPushButton::clicked, this, [this]() {
         m_templateManuallyEdited = false;
         m_updatingWidgets = true;

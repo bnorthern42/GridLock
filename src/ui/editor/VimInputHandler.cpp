@@ -51,19 +51,7 @@ using core::editor::VimTextObjectResolver;
 
 [[nodiscard]] std::pair<size_t, size_t> byte_to_line_cp_col(const core::editor::BufferEngine& eng,
                                                             size_t byte_off) {
-  const TextPoint pt = eng.offset_to_point(byte_off);
-  const LineRange lr = eng.line_range(pt.line);
-  const std::string sub = eng.slice(lr.start_byte, pt.column);
-  size_t pos = 0;
-  size_t col = 0;
-  while (pos < sub.size()) {
-    size_t next = pos;
-    (void)core::editor::utf8::decode_next(sub, pos, &next);
-    if (next <= pos) break;
-    pos = next;
-    ++col;
-  }
-  return {pt.line, col};
+  return eng.byte_to_line_codepoint_col(byte_off);
 }
 
 [[nodiscard]] const char* op_to_status_str(VimOperatorKind op) noexcept {

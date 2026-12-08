@@ -107,6 +107,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   if (!bridge || !bridge->uiRegistry()) return;
   auto* uiReg = bridge->uiRegistry();
   auto* bufStore = bridge->bufferStore();
+  QPointer<gridlock::core::plugins::DeclarativeUiRegistry> safeUiReg(uiReg);
+  QPointer<gridlock::core::plugins::BufferExtensionStore> safeBufStore(bufStore);
   auto state = std::make_shared<DeclarativeSurfaceState>();
 
   auto ensureRightPanelDock = [this, state]() -> QTabWidget* {
@@ -124,10 +126,10 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     return tabs;
   };
 
-  auto mountOrUpdatePanel = [this, bridge, uiReg, bufStore, state, ensureRightPanelDock](uint64_t panelId) {
-    if (m_isShuttingDown || m_isClosing) return;
-    const auto infoOpt = uiReg->panelInfo(panelId);
-    auto* model = uiReg->panelModel(panelId);
+  auto mountOrUpdatePanel = [this, bridge, safeUiReg, safeBufStore, state, ensureRightPanelDock](uint64_t panelId) {
+    if (m_isShuttingDown || m_isClosing || !safeUiReg) return;
+    const auto infoOpt = safeUiReg->panelInfo(panelId);
+    auto* model = safeUiReg->panelModel(panelId);
     if (!infoOpt.has_value() || !model) return;
     const auto& info = *infoOpt;
 
@@ -138,8 +140,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     QWidget* existing = state->panelWidgets.value(panelId, nullptr).data();
     if (existing) {
       if (auto* textEdit = qobject_cast<QPlainTextEdit*>(existing)) {
-        if (info.kind == GRIDLOCK_PANEL_CUSTOM_BUFFER && bufStore && info.customBufferId != 0u) {
-          textEdit->setPlainText(bufStore->fullText(info.customBufferId));
+        if (info.kind == GRIDLOCK_PANEL_CUSTOM_BUFFER && safeBufStore && info.customBufferId != 0u) {
+          textEdit->setPlainText(safeBufStore->fullText(info.customBufferId));
         } else {
           textEdit->setPlainText(model->plainText());
         }
@@ -198,8 +200,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         auto* textEdit = new QPlainTextEdit(this);
         textEdit->setReadOnly(true);
         textEdit->setFont(gridlock::core::ThemeManager::codeFont());
-        if (info.kind == GRIDLOCK_PANEL_CUSTOM_BUFFER && bufStore && info.customBufferId != 0u) {
-          textEdit->setPlainText(bufStore->fullText(info.customBufferId));
+        if (info.kind == GRIDLOCK_PANEL_CUSTOM_BUFFER && safeBufStore && info.customBufferId != 0u) {
+          textEdit->setPlainText(safeBufStore->fullText(info.customBufferId));
         } else {
           textEdit->setPlainText(model->plainText());
         }
@@ -207,7 +209,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         break;
       }
       case GRIDLOCK_PANEL_CANVAS: {
-        panelWidget = new gridlock::core::plugins::PluginCanvasWidget(panelId, uiReg, this);
+        panelWidget = new gridlock::core::plugins::PluginCanvasWidget(panelId, safeUiReg.data(), this);
         break;
       }
     }
@@ -305,8 +307,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         targetH = std::min(targetH, std::max(panelWidget->minimumHeight() + chromeH, height()));
       }
       dlg->resize(targetW, targetH);
-      connect(dlg, &QDialog::finished, this, [uiReg, panelId](int) {
-        if (uiReg) uiReg->destroyPanel(panelId);
+      connect(dlg, &QDialog::finished, this, [safeUiReg, panelId](int) {
+        if (safeUiReg) safeUiReg->destroyPanel(panelId);
       });
       dlg->show();
       dlg->raise();
@@ -408,9 +410,9 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     }
   };
 
-  auto mountOrUpdatePopup = [this, uiReg, state, positionPopupFrame](uint64_t popupId) {
-    if (m_isShuttingDown || m_isClosing) return;
-    const auto specOpt = uiReg->popupSpec(popupId);
+  auto mountOrUpdatePopup = [this, safeUiReg, state, positionPopupFrame](uint64_t popupId) {
+    if (m_isShuttingDown || m_isClosing || !safeUiReg) return;
+    const auto specOpt = safeUiReg->popupSpec(popupId);
     if (!specOpt.has_value()) return;
     const auto& spec = *specOpt;
 
@@ -465,9 +467,9 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     }
   };
 
-  auto mountOrUpdateStatusSegment = [this, uiReg, state](const QString& segmentId) {
-    if (m_isShuttingDown || m_isClosing || !statusBar()) return;
-    const auto segOpt = uiReg->statusSegment(segmentId);
+  auto mountOrUpdateStatusSegment = [this, safeUiReg, state](const QString& segmentId) {
+    if (m_isShuttingDown || m_isClosing || !statusBar() || !safeUiReg) return;
+    const auto segOpt = safeUiReg->statusSegment(segmentId);
     if (!segOpt.has_value()) return;
     const auto& seg = *segOpt;
 
@@ -478,8 +480,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       btn->setAutoRaise(true);
       btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
       btn->setFont(gridlock::core::ThemeManager::uiFont(8.5));
-      connect(btn, &QToolButton::clicked, this, [uiReg, segmentId]() {
-        (void)uiReg->invokeStatusSegmentClick(segmentId);
+      connect(btn, &QToolButton::clicked, this, [safeUiReg, segmentId]() {
+        if (safeUiReg) (void)safeUiReg->invokeStatusSegmentClick(segmentId);
       });
       statusBar()->addPermanentWidget(btn);
       state->statusSegments.insert(segmentId, btn);
@@ -514,13 +516,14 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
 
   if (bufStore) {
     connect(bufStore, &gridlock::core::plugins::BufferExtensionStore::bufferLinesChanged, this,
-            [uiReg, bufStore, state](uint64_t bufferId) {
+            [safeUiReg, safeBufStore, state](uint64_t bufferId) {
+              if (!safeUiReg || !safeBufStore) return;
               for (auto it = state->panelWidgets.cbegin(); it != state->panelWidgets.cend(); ++it) {
-                const auto infoOpt = uiReg->panelInfo(it.key());
+                const auto infoOpt = safeUiReg->panelInfo(it.key());
                 if (infoOpt.has_value() && infoOpt->kind == GRIDLOCK_PANEL_CUSTOM_BUFFER &&
                     infoOpt->customBufferId == bufferId) {
                   if (auto* te = qobject_cast<QPlainTextEdit*>(it.value().data())) {
-                    te->setPlainText(bufStore->fullText(bufferId));
+                    te->setPlainText(safeBufStore->fullText(bufferId));
                   }
                 }
               }
@@ -528,16 +531,17 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   }
 
   connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::promptRequested, this,
-          [this, uiReg](uint64_t promptId, const QString& title, const QString& label,
-                        const QString& defaultValue, const QString& placeholder) {
+          [this, safeUiReg](uint64_t promptId, const QString& title, const QString& label,
+                            const QString& defaultValue, const QString& placeholder) {
+            if (!safeUiReg) return;
             if (m_isShuttingDown || m_isClosing) {
-              uiReg->completePrompt(promptId, false, QString());
+              safeUiReg->completePrompt(promptId, false, QString());
               return;
             }
             if (property("gl_plugin_prompt_auto_accept").isValid()) {
-              uiReg->completePrompt(promptId,
-                                    property("gl_plugin_prompt_auto_accept").toBool(),
-                                    property("gl_plugin_prompt_auto_value").toString());
+              safeUiReg->completePrompt(promptId,
+                                        property("gl_plugin_prompt_auto_accept").toBool(),
+                                        property("gl_plugin_prompt_auto_value").toString());
               return;
             }
             auto* dlg = new QInputDialog(this);
@@ -551,15 +555,16 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
               if (auto* le = dlg->findChild<QLineEdit*>()) le->setPlaceholderText(placeholder);
             }
             auto replied = std::make_shared<bool>(false);
-            connect(dlg, &QInputDialog::accepted, this, [uiReg, promptId, dlg, replied]() {
-              if (*replied) return;
+            QPointer<QInputDialog> safeDlg(dlg);
+            connect(dlg, &QInputDialog::accepted, this, [safeUiReg, promptId, safeDlg, replied]() {
+              if (*replied || !safeUiReg) return;
               *replied = true;
-              uiReg->completePrompt(promptId, true, dlg->textValue());
+              safeUiReg->completePrompt(promptId, true, safeDlg ? safeDlg->textValue() : QString());
             });
-            connect(dlg, &QInputDialog::rejected, this, [uiReg, promptId, replied]() {
-              if (*replied) return;
+            connect(dlg, &QInputDialog::rejected, this, [safeUiReg, promptId, replied]() {
+              if (*replied || !safeUiReg) return;
               *replied = true;
-              uiReg->completePrompt(promptId, false, QString());
+              safeUiReg->completePrompt(promptId, false, QString());
             });
             dlg->show();
           });

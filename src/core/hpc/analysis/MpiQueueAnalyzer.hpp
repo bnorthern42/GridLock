@@ -12,10 +12,14 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <optional>
 
+#include <QHash>
 #include <QMap>
 #include <QObject>
+#include <QPair>
 #include <QPointer>
 #include <QString>
 #include <QVector>
@@ -25,6 +29,9 @@ class IBackendCoordinator;
 namespace gridlock::core {
 
 class ElfBinaryInspector;
+namespace hpc {
+class LibdwDwarfReader;
+}
 
 /** @brief Queue bucket classification for point-to-point MPI messages. */
 enum class MpiQueueCategory : int {
@@ -225,6 +232,8 @@ class MpiQueueAnalyzer : public QObject {
   QMap<int, PerRankQueueState> m_rankStates;
   QMap<int, QPair<int, bool>> m_pendingMpirEvalTokens;  ///< token -> (rank, isUnexpected)
   MpiQueueSnapshot m_cachedSnapshot;
+  mutable std::map<QString, std::unique_ptr<hpc::LibdwDwarfReader>> m_dwarfReaders;
+  mutable QHash<QString, QPair<QString, int>> m_callsiteCache;
 };
 
 }  // namespace gridlock::core

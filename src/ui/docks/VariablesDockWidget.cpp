@@ -194,11 +194,13 @@ void VariablesDockWidget::setPluginHostBridge(gridlock::core::plugins::PluginHos
         m_visualizerConn = connect(
             visBridge, &gridlock::core::plugins::TypeVisualizerBridge::visualizersChanged,
             this, [this]() { if (m_model) m_model->refreshCustomVisualizers(); });
+        QPointer<gridlock::core::plugins::TypeVisualizerBridge> safeVisBridge(visBridge);
         m_model->setTypeVisualizerResolver(
-            [visBridge](int rankId, const QString& name, const QString& expr,
-                        const QString& typeName, const QString& rawValue, uint64_t address) {
+            [safeVisBridge](int rankId, const QString& name, const QString& expr,
+                            const QString& typeName, const QString& rawValue, uint64_t address) {
                 VariableTreeModel::CustomVariableVisualization out;
-                const auto eval = visBridge->evaluate(rankId, name, expr, typeName, rawValue, address);
+                if (!safeVisBridge) return out;
+                const auto eval = safeVisBridge->evaluate(rankId, name, expr, typeName, rawValue, address);
                 if (!eval.matched) return out;
                 out.matched = true;
                 out.summary = eval.summary;
@@ -609,7 +611,7 @@ void VariablesDockWidget::clearForRunningRank(int rankId, const QString& statusL
 void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state) {
     if (!m_coordinator) return;
     // Re-sync process count if rank topology changed.
-    if (m_rankSelector->count() != m_coordinator->processCount()) {
+    if (m_rankSelector->count() != (std::max)(1, m_coordinator->processCount())) {
         onProcessCountChanged();
     }
 

@@ -5,6 +5,7 @@
  */
 
 #include "VimTextObjectResolver.hpp"
+#include "LexicalMask.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -32,49 +33,7 @@ namespace {
 }
 
 [[nodiscard]] std::vector<uint8_t> build_code_mask(std::string_view text) {
-  const size_t n = text.size();
-  std::vector<uint8_t> mask(n, 0);
-  size_t i = 0;
-  while (i < n) {
-    const char c = text[i];
-    if (c == '/' && i + 1 < n && text[i + 1] == '/') {
-      while (i < n && text[i] != '\n') mask[i++] = 1;
-      continue;
-    }
-    if (c == '/' && i + 1 < n && text[i + 1] == '*') {
-      mask[i++] = 1;
-      mask[i++] = 1;
-      while (i < n) {
-        if (text[i] == '*' && i + 1 < n && text[i + 1] == '/') {
-          mask[i++] = 1;
-          mask[i++] = 1;
-          break;
-        }
-        mask[i++] = 1;
-      }
-      continue;
-    }
-    if (c == '"' || c == '\'') {
-      const char quote = c;
-      mask[i++] = 1;
-      while (i < n && text[i] != '\n') {
-        if (text[i] == '\\' && i + 1 < n) {
-          mask[i++] = 1;
-          mask[i++] = 1;
-          continue;
-        }
-        mask[i] = 1;
-        if (text[i] == quote) {
-          ++i;
-          break;
-        }
-        ++i;
-      }
-      continue;
-    }
-    ++i;
-  }
-  return mask;
+  return build_non_code_mask(text, true);
 }
 
 [[nodiscard]] VimByteSpan make_brace_inner_or_around_span(const PieceTable& table,
@@ -335,7 +294,6 @@ namespace {
   const size_t idx = std::min(std::max<size_t>(1, count) - 1, matches.size() - 1);
   const AstByteRange target = matches[idx];
   const std::string text = table.text();
-  const auto mask = build_code_mask(text);
 
   if (!inner) {
     // Expand to full linewise span when the AST construct cleanly owns its start and end lines.
@@ -365,6 +323,7 @@ namespace {
   }
 
   // `inner == true`: locate the top-level `{ ... }` body of `target`.
+  const auto mask = build_code_mask(text);
   size_t open_brace = std::string::npos;
   size_t close_brace = std::string::npos;
   int paren_depth = 0;

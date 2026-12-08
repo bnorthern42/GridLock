@@ -465,10 +465,15 @@ void DapCoordinator::removeDataWatchpoint(const QString& expression) {
  * @brief Sends the complete active `m_activeDataBreakpoints` list via DAP `setDataBreakpoints`.
  */
 void DapCoordinator::syncDataBreakpoints() {
+  QStringList orderedExprs = m_activeDataBreakpoints.keys();
+  orderedExprs.sort();
   QJsonArray bps;
-  for (auto it = m_activeDataBreakpoints.constBegin(); it != m_activeDataBreakpoints.constEnd(); ++it)
-    bps.append(QJsonObject{{"dataId", it.value().first}, {"accessType", it.value().second}});
-  sendRequest(QStringLiteral("setDataBreakpoints"), QJsonObject{{"breakpoints", bps}});
+  for (const QString& expr : orderedExprs) {
+    const auto spec = m_activeDataBreakpoints.value(expr);
+    bps.append(QJsonObject{{"dataId", spec.first}, {"accessType", spec.second}});
+  }
+  const int seq = sendRequest(QStringLiteral("setDataBreakpoints"), QJsonObject{{"breakpoints", bps}});
+  if (seq > 0) m_setDataBpRequests[seq] = orderedExprs;
 }
 
 void DapCoordinator::setSignalDisposition(const QString& signalName, bool stop, bool print, bool pass) { Q_UNUSED(signalName); Q_UNUSED(stop); Q_UNUSED(print); Q_UNUSED(pass); }

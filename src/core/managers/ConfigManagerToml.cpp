@@ -124,10 +124,6 @@ void ConfigManager::setAutoFocusStoppedRank(bool enabled) {
 }
 
 bool ConfigManager::confirmQuitEnabled() const {
-  QSettings ini(debuggerSettingsPath(), QSettings::IniFormat);
-  if (ini.contains(QStringLiteral("behavior/confirm_quit"))) {
-    return ini.value(QStringLiteral("behavior/confirm_quit"), true).toBool();
-  }
   return QSettings(debuggerSettingsPath(), QSettings::IniFormat)
       .value(QStringLiteral("behavior/confirm_quit"), true)
       .toBool();
@@ -260,15 +256,12 @@ void ConfigManager::setShowMenuBarWindowControls(bool enabled) {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("ui/show_menubar_window_controls"), enabled);
   s.sync();
-  auto it = m_menuBarWindowControlsListeners.begin();
-  while (it != m_menuBarWindowControlsListeners.end()) {
-    if (it->first.isNull()) {
-      it = m_menuBarWindowControlsListeners.erase(it);
-    } else {
-      auto cb = it->second;
-      ++it;
-      if (cb) cb(enabled);
-    }
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> snapshot;
+  snapshot.reserve(m_menuBarWindowControlsListeners.size());
+  std::erase_if(m_menuBarWindowControlsListeners, [](const auto& entry) { return entry.first.isNull(); });
+  snapshot = m_menuBarWindowControlsListeners;
+  for (const auto& entry : snapshot) {
+    if (!entry.first.isNull() && entry.second) entry.second(enabled);
   }
 }
 
@@ -427,15 +420,12 @@ void ConfigManager::setSearchPopupSize(const QString& preset) {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("ui/search_popup_size"), norm);
   s.sync();
-  auto it = m_searchPopupSizeListeners.begin();
-  while (it != m_searchPopupSizeListeners.end()) {
-    if (it->first.isNull()) {
-      it = m_searchPopupSizeListeners.erase(it);
-    } else {
-      auto cb = it->second;
-      ++it;
-      if (cb) cb(norm);
-    }
+  std::vector<std::pair<QPointer<QObject>, std::function<void(const QString&)>>> snapshot;
+  snapshot.reserve(m_searchPopupSizeListeners.size());
+  std::erase_if(m_searchPopupSizeListeners, [](const auto& entry) { return entry.first.isNull(); });
+  snapshot = m_searchPopupSizeListeners;
+  for (const auto& entry : snapshot) {
+    if (!entry.first.isNull() && entry.second) entry.second(norm);
   }
 }
 

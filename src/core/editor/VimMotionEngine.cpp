@@ -41,11 +41,6 @@ namespace {
 
 [[nodiscard]] size_t last_valid_doc_cp(const PieceTable& table) {
   if (table.empty()) return 0;
-  size_t last_line = table.line_count() - 1;
-  if (last_line > 0 && table.line_range(last_line).content_length() == 0 &&
-      table.byte_at(table.byte_length() - 1) == '\n') {
-    // Keep trailing empty line reachable if explicitly targeted, otherwise clamp to last char.
-  }
   return table.prev_codepoint_offset(table.byte_length());
 }
 

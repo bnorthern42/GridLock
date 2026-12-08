@@ -5,6 +5,7 @@
  */
 
 #include "AstOutline.hpp"
+#include "LexicalMask.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -46,54 +47,6 @@ bool is_control_keyword(std::string_view word) noexcept {
       "typedef",
   };
   return kKeywords.contains(word);
-}
-
-/** @brief Builds a boolean mask where `masked[i] == true` for bytes inside comments or string/char literals. */
-std::vector<uint8_t> build_non_code_mask(std::string_view text) {
-  std::vector<uint8_t> mask(text.size(), 0);
-  const size_t n = text.size();
-  size_t i = 0;
-  while (i < n) {
-    // Line comment //
-    if (i + 1 < n && text[i] == '/' && text[i + 1] == '/') {
-      while (i < n && text[i] != '\n') {
-        mask[i++] = 1;
-      }
-      continue;
-    }
-    // Block comment /* ... */
-    if (i + 1 < n && text[i] == '/' && text[i + 1] == '*') {
-      mask[i++] = 1;
-      mask[i++] = 1;
-      while (i < n) {
-        if (i + 1 < n && text[i] == '*' && text[i + 1] == '/') {
-          mask[i++] = 1;
-          mask[i++] = 1;
-          break;
-        }
-        mask[i++] = 1;
-      }
-      continue;
-    }
-    // String or char literal
-    if (text[i] == '"' || text[i] == '\'') {
-      const char quote = text[i];
-      mask[i++] = 1;
-      while (i < n) {
-        if (text[i] == '\\' && i + 1 < n) {
-          mask[i++] = 1;
-          mask[i++] = 1;
-          continue;
-        }
-        const char ch = text[i];
-        mask[i++] = 1;
-        if (ch == quote) break;
-      }
-      continue;
-    }
-    ++i;
-  }
-  return mask;
 }
 
 /** @brief Finds all matched `()`, `[]`, and `{}` delimiter pairs in code (outside comments/strings). */

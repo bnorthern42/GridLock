@@ -66,82 +66,6 @@
 
 namespace gridlock::ui {
 
-namespace {
-
-/**
- * @brief Paint event filter rendering the ELF section ribbon (#addressNavBar) with theme-aware palettes.
- */
-class AddressRibbonThemeFilter final : public QObject {
- public:
-  explicit AddressRibbonThemeFilter(QObject* parent = nullptr) : QObject(parent) {}
-
- protected:
-  bool eventFilter(QObject* watched, QEvent* event) override {
-    if (event->type() != QEvent::Paint) return QObject::eventFilter(watched, event);
-    auto* bar = qobject_cast<QWidget*>(watched);
-    if (!bar) return false;
-
-    const auto& tm = gridlock::core::ThemeManager::instance();
-    const auto pal = tm.paletteForTheme(tm.activeThemeId());
-    uint64_t curAddr = 0x00401120ULL;
-    const QVariant prop = bar->property("currentAddress");
-    if (prop.isValid() && prop.toULongLong() != 0ULL) curAddr = prop.toULongLong();
-
-    struct SegSpec {
-      const char* label; uint64_t base; uint64_t end; int weight;
-      const char* darkFill; const char* darkFg; const char* lightFg;
-    };
-    static constexpr SegSpec kSegs[] = {
-        {".plt 0x401000", 0x00401000ULL, 0x0040111fULL, 14, "#2c2238", "#c586c0", "#b42318"},
-        {".text 0x401120 (sym.main)", 0x00401120ULL, 0x00401fffULL, 34, "#1e3038", "#4ec9b0", "#1d4ed8"},
-        {".rodata 0x402000", 0x00402000ULL, 0x00403fffULL, 18, "#1e2836", "#569cd6", "#0f766e"},
-        {".data 0x404000", 0x00404000ULL, 0x00405fffULL, 16, "#2f291e", "#dcdcaa", "#15803d"},
-        {"stack 0x7fffffffe000", 0x7fffffffe000ULL, 0x7fffffffffffULL, 18, "#332222", "#ce9178", "#b45309"},
-    };
-
-    QPainter p(bar);
-    p.setRenderHint(QPainter::Antialiasing, false);
-    p.fillRect(bar->rect(), QColor(pal.isDark ? pal.canvasHex : pal.headerHex));
-    QFont segFont = gridlock::core::ThemeManager::codeFont(8.0);
-    segFont.setWeight(QFont::DemiBold);
-    p.setFont(segFont);
-
-    const int w = bar->width(), h = bar->height(), totalWeight = 100;
-    int x = 0, activeCursorX = -1;
-    for (size_t i = 0; i < 5; ++i) {
-      const auto& seg = kSegs[i];
-      const int segW = (i == 4) ? (w - x) : (w * seg.weight) / totalWeight;
-      const bool inSeg = (curAddr >= seg.base && curAddr <= seg.end);
-      const QRect segRect(x, 1, std::max(1, segW - 1), std::max(2, h - 2));
-      const QColor fill = pal.isDark ? QColor(QLatin1String(seg.darkFill))
-                                     : QColor(inSeg ? pal.canvasHex : pal.headerHex);
-      const QColor fg = QColor(QLatin1String(pal.isDark ? seg.darkFg : seg.lightFg));
-      p.fillRect(segRect, fill);
-      if (!pal.isDark) p.fillRect(QRect(segRect.left(), segRect.bottom() - 1, segRect.width(), 2), fg);
-      p.setPen(QColor(pal.borderHex)); p.drawRect(segRect.adjusted(0, 0, -1, -1));
-      p.setPen(fg); p.drawText(segRect.adjusted(6, 0, -6, -1), Qt::AlignVCenter | Qt::AlignLeft, QLatin1String(seg.label));
-      if (inSeg && seg.end > seg.base) {
-        const double ratio = std::clamp(static_cast<double>(curAddr - seg.base) /
-                                            static_cast<double>(std::min<uint64_t>(0x200ULL, seg.end - seg.base)),
-                                        0.08, 0.92);
-        activeCursorX = x + static_cast<int>(segW * ratio);
-      }
-      x += segW;
-    }
-    if (activeCursorX < 0) activeCursorX = (w * kSegs[0].weight) / totalWeight + 18;
-
-    const QColor needle = pal.isDark ? QColor(QStringLiteral("#ffcc00")) : QColor(pal.accentHex);
-    p.setPen(QPen(needle, 1));
-    p.drawLine(activeCursorX, 0, activeCursorX, 4); p.drawLine(activeCursorX, h - 4, activeCursorX, h);
-    p.setBrush(needle); p.setPen(Qt::NoPen);
-    p.drawPolygon(QPolygon({QPoint(activeCursorX - 4, 0), QPoint(activeCursorX + 4, 0), QPoint(activeCursorX, 4)}));
-    p.drawPolygon(QPolygon({QPoint(activeCursorX - 4, h), QPoint(activeCursorX + 4, h), QPoint(activeCursorX, h - 4)}));
-    return true;
-  }
-};
-
-}  // namespace
-
 std::optional<MainWindow::WorkspacePerspective> MainWindow::workspacePerspectiveFromString(QStringView perspective) noexcept {
   if (perspective.compare(u"Source", Qt::CaseInsensitive) == 0) return WorkspacePerspective::Source;
   if (perspective.compare(u"Debug", Qt::CaseInsensitive) == 0 ||
@@ -647,10 +571,6 @@ void MainWindow::propagateThemeToAllWidgets() {
     navToolBar->setStyleSheet(QStringLiteral("QToolBar#AddressNavToolbar { background-color: %1; border-bottom: 1px solid %2; padding: 0px; margin: 0px; } QToolBar#AddressNavToolbar::handle { background-color: %2; width: 4px; margin: 3px 2px; border-radius: 1px; }").arg(pal.headerHex, pal.borderHex));
   }
   if (m_addressNavBar) {
-    if (!m_addressNavBar->property("gl_ribbon_filter").toBool()) {
-      m_addressNavBar->installEventFilter(new AddressRibbonThemeFilter(m_addressNavBar));
-      m_addressNavBar->setProperty("gl_ribbon_filter", true);
-    }
     QPalette np = m_addressNavBar->palette();
     np.setColor(QPalette::Window, QColor(pal.headerHex));
     np.setColor(QPalette::Base, QColor(pal.canvasHex));

@@ -474,8 +474,7 @@ GridLockStatus GRIDLOCK_CALL BufferExtensionStore::cbSetLines(
       std::lock_guard<std::recursive_mutex> lock(self->m_mutex);
       auto it = self->m_buffers.find(bufId);
       if (it == self->m_buffers.end()) return GRIDLOCK_ERR_NOT_FOUND;
-      if (it->second.isReadOnly() && !it->second.isVirtual &&
-          it->second.ownerPluginId != ctx->numericPluginId) {
+      if (it->second.isReadOnly() && it->second.ownerPluginId != ctx->numericPluginId) {
         return GRIDLOCK_ERR_READ_ONLY;
       }
       struct ApplyingBufGuard {

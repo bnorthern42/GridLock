@@ -152,11 +152,6 @@ QString ensureWritableTutorialBinaryPath(const QString& sourcePath) {
 
 /** @brief Resolves a relative or absolute workspace file path across current and parent directories. */
 QString MainWindow::resolveWorkspacePath(const QString& rawPath) {
-    for (QWidget* w : QApplication::topLevelWidgets())
-        if (auto* mw = qobject_cast<MainWindow*>(w); mw && !mw->property("gl_menus_init").toBool()) {
-            if (!mw->findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints"))) mw->rebuildDynamicSourceLineMap();
-            mw->setProperty("gl_menus_init", true);
-        }
     const QString trimmed = rawPath.trimmed();
     if (trimmed.isEmpty()) return QString();
     if (QFileInfo::exists(trimmed)) { const QFileInfo fi(trimmed); return !fi.canonicalFilePath().isEmpty() ? fi.canonicalFilePath() : fi.absoluteFilePath(); }

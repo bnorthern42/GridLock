@@ -388,26 +388,10 @@ bool EditorController::handle_mouse_press(QMouseEvent* event, QPoint vp_pos) {
     return true;
   }
 
-  auto byte_to_cp_pos = [&](size_t byte_off) -> std::pair<size_t, size_t> {
-    const auto pt = eng->offset_to_point(byte_off);
-    const auto lr = eng->line_range(pt.line);
-    const std::string sub = eng->slice(lr.start_byte, pt.column);
-    size_t pos = 0;
-    size_t col = 0;
-    while (pos < sub.size()) {
-      size_t next = pos;
-      (void)core::editor::utf8::decode_next(sub, pos, &next);
-      if (next <= pos) break;
-      pos = next;
-      ++col;
-    }
-    return {pt.line, col};
-  };
-
   const bool hasShift = event->modifiers().testFlag(Qt::ShiftModifier);
   const bool hasAlt = event->modifiers().testFlag(Qt::AltModifier);
   if (hasShift && hasAlt) {
-    const auto [ln, col] = byte_to_cp_pos(byte_pos);
+    const auto [ln, col] = eng->byte_to_line_codepoint_col(byte_pos);
     m_boxSelecting = true;
     m_boxAnchorLine = ln;
     m_boxAnchorCol = col;
@@ -445,19 +429,8 @@ bool EditorController::handle_mouse_move(QMouseEvent* event, QPoint vp_pos) {
   if (!m_dragging || eng == nullptr || !event->buttons().testFlag(Qt::LeftButton)) return false;
   const size_t byte_pos = m_viewport->point_to_byte(vp_pos);
   if (m_boxSelecting) {
-    const auto pt = eng->offset_to_point(byte_pos);
-    const auto lr = eng->line_range(pt.line);
-    const std::string sub = eng->slice(lr.start_byte, pt.column);
-    size_t pos = 0;
-    size_t col = 0;
-    while (pos < sub.size()) {
-      size_t next = pos;
-      (void)core::editor::utf8::decode_next(sub, pos, &next);
-      if (next <= pos) break;
-      pos = next;
-      ++col;
-    }
-    eng->set_box_selection(m_boxAnchorLine, m_boxAnchorCol, pt.line, col);
+    const auto [ln, col] = eng->byte_to_line_codepoint_col(byte_pos);
+    eng->set_box_selection(m_boxAnchorLine, m_boxAnchorCol, ln, col);
   } else {
     extend_primary_selection(eng, byte_pos);
   }

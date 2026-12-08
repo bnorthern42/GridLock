@@ -5,10 +5,6 @@
 
 #include "TreeSitterService.hpp"
 
-#if GRIDLOCK_HAS_TREESITTER
-#include <tree_sitter/api.h>
-#endif
-
 #include <QFont>
 #include <QList>
 #include <QMetaObject>
@@ -403,10 +399,6 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
 }
 
 void TreeSitterService::worker_loop(std::stop_token stop_token) {
-#if GRIDLOCK_HAS_TREESITTER
-  TSParser* ts_parser = ts_parser_new();
-  TSTree* ts_tree = nullptr;
-#endif
   while (!stop_token.stop_requested()) {
     std::optional<ParseJob> job;
     {
@@ -417,25 +409,6 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
       m_pendingJob.reset();
     }
     if (!job.has_value()) continue;
-
-#if GRIDLOCK_HAS_TREESITTER
-    if (ts_tree != nullptr) {
-      for (const auto& d : job->deltas) {
-        const TSInputEdit ts_edit{
-            static_cast<uint32_t>(d.start_byte),
-            static_cast<uint32_t>(d.old_end_byte),
-            static_cast<uint32_t>(d.new_end_byte),
-            TSPoint{static_cast<uint32_t>(d.start_point.line),
-                    static_cast<uint32_t>(d.start_point.column)},
-            TSPoint{static_cast<uint32_t>(d.old_end_point.line),
-                    static_cast<uint32_t>(d.old_end_point.column)},
-            TSPoint{static_cast<uint32_t>(d.new_end_point.line),
-                    static_cast<uint32_t>(d.new_end_point.column)},
-        };
-        ts_tree_edit(ts_tree, &ts_edit);
-      }
-    }
-#endif
 
     const size_t line_cnt = job->snapshot.line_count();
     const size_t first_ln = (line_cnt > 0) ? std::min(job->first_line, line_cnt - 1) : 0;
@@ -462,10 +435,6 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
         },
         Qt::QueuedConnection);
   }
-#if GRIDLOCK_HAS_TREESITTER
-  if (ts_tree != nullptr) ts_tree_delete(ts_tree);
-  if (ts_parser != nullptr) ts_parser_delete(ts_parser);
-#endif
 }
 
 void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
@@ -480,13 +449,18 @@ void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
       m_palette.preprocessor, m_palette.reg,        m_palette.op,
   };
   const bool large = m_largeFileMode.load(std::memory_order_acquire);
+  const size_t docLineCount = m_buffer->line_count();
   if (large) {
     m_appliedLineSpans.clear();
-    if (m_sparseLineSpans.size() > 4096) m_sparseLineSpans.clear();
+    if (batch.revision != m_lastAppliedRevision.load(std::memory_order_acquire) ||
+        m_sparseLineSpans.size() > 4096) {
+      m_sparseLineSpans.clear();
+    }
   } else {
     m_sparseLineSpans.clear();
-    if (m_appliedLineSpans.size() < batch.first_line + batch.line_spans.size()) {
-      m_appliedLineSpans.resize(batch.first_line + batch.line_spans.size());
+    const size_t targetLines = std::max(docLineCount, batch.first_line + batch.line_spans.size());
+    if (m_appliedLineSpans.size() != targetLines) {
+      m_appliedLineSpans.resize(targetLines);
     }
   }
   for (size_t i = 0; i < batch.line_spans.size(); ++i) {

@@ -61,6 +61,22 @@ class BufferEngine {
   [[nodiscard]] TextPoint offset_to_point(size_t byte_offset) const {
     return m_table.offset_to_point(byte_offset);
   }
+  /** @brief Converts a UTF-8 byte offset to `(0-based line, 0-based UTF-8 codepoint column)`. */
+  [[nodiscard]] std::pair<size_t, size_t> byte_to_line_codepoint_col(size_t byte_offset) const {
+    const TextPoint pt = m_table.offset_to_point(byte_offset);
+    const LineRange lr = m_table.line_range(pt.line);
+    const std::string sub = m_table.slice(lr.start_byte, pt.column);
+    size_t pos = 0;
+    size_t col = 0;
+    while (pos < sub.size()) {
+      size_t next = pos;
+      (void)utf8::decode_next(sub, pos, &next);
+      if (next <= pos) break;
+      pos = next;
+      ++col;
+    }
+    return {pt.line, col};
+  }
   [[nodiscard]] size_t point_to_offset(TextPoint point) const { return m_table.point_to_offset(point); }
   [[nodiscard]] uint64_t revision() const noexcept { return m_revision; }
 

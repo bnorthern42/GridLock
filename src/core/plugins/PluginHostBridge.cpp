@@ -133,183 +133,91 @@ const gridlock::core::MpiQueueAnalyzer* PluginHostBridge::queueAnalyzer() const 
 }
 
 void PluginHostBridge::unregisterPluginResources(const QString& pluginId) {
-  if (pluginId.isEmpty()) return;
-  QVector<PluginStatusItem> removedStatus;
-  QVector<PluginReportPanel> removedPanels;
-  bool hadAnnotations = false;
-  bool actionsRemoved = false;
-  bool menuRemoved = false;
-  bool ctxRemoved = false;
-  {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto sweep = [&](auto& vec) {
-      const qsizetype before = vec.size();
-      vec.erase(std::remove_if(vec.begin(), vec.end(),
-                               [&](const auto& r) { return r.pluginId == pluginId; }),
-                vec.end());
-      return vec.size() != before;
-    };
-    actionsRemoved = sweep(m_variableActions) | sweep(m_commandActions);
-    menuRemoved = sweep(m_menuActions);
-    ctxRemoved = sweep(m_contextActions);
-    hadAnnotations = sweep(m_editorAnnotations);
-    for (const auto& s : m_statusItems) {
-      if (s.pluginId == pluginId) removedStatus.append(s);
-    }
-    (void)sweep(m_statusItems);
-    for (const auto& p : m_reportPanels) {
-      if (p.pluginId == pluginId) removedPanels.append(p);
-    }
-    (void)sweep(m_reportPanels);
-  }
-  if (actionsRemoved) emit registeredActionsChanged();
-  if (menuRemoved) emit menuActionsChanged();
-  if (ctxRemoved) emit contextActionsChanged();
-  if (hadAnnotations) emit editorAnnotationsCleared(pluginId, QString());
-  for (const auto& s : removedStatus) emit statusItemRemoved(pluginId, s.itemId);
-  for (const auto& p : removedPanels) emit reportViewClosed(pluginId, p.panelId);
+  Q_UNUSED(pluginId);
 }
 
-QVector<RegisteredVariableAction> PluginHostBridge::variableActions() const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  return m_variableActions;
-}
+QVector<RegisteredVariableAction> PluginHostBridge::variableActions() const { return {}; }
 
 QVector<RegisteredVariableAction> PluginHostBridge::matchingVariableActions(const QString& typeName) const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  QVector<RegisteredVariableAction> matches;
-  for (const auto& act : m_variableActions) {
-    if (!act.compiledRegex.isValid() || act.compiledRegex.match(typeName).hasMatch()) {
-      matches.append(act);
-    }
-  }
-  return matches;
+  Q_UNUSED(typeName);
+  return {};
 }
 
-QVector<RegisteredCommandAction> PluginHostBridge::commandActions() const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  return m_commandActions;
-}
+QVector<RegisteredCommandAction> PluginHostBridge::commandActions() const { return {}; }
 
-QVector<RegisteredMenuAction> PluginHostBridge::menuActions() const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  return m_menuActions;
-}
+QVector<RegisteredMenuAction> PluginHostBridge::menuActions() const { return {}; }
 
-QVector<PluginStatusItem> PluginHostBridge::statusItems() const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  return m_statusItems;
-}
+QVector<PluginStatusItem> PluginHostBridge::statusItems() const { return {}; }
 
 QVector<RegisteredContextAction> PluginHostBridge::contextActions(GridLockContextSurface surface) const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  if (surface == 0) return m_contextActions;
-  QVector<RegisteredContextAction> out;
-  for (const auto& a : m_contextActions) {
-    if (a.surface == surface) out.append(a);
-  }
-  return out;
+  Q_UNUSED(surface);
+  return {};
 }
 
 QVector<RegisteredContextAction> PluginHostBridge::matchingContextActions(
     GridLockContextSurface surface, const QString& filterTarget) const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  QVector<RegisteredContextAction> out;
-  for (const auto& a : m_contextActions) {
-    if (a.surface != surface) continue;
-    if (!a.hasFilterRegex || a.compiledRegex.match(filterTarget).hasMatch()) {
-      out.append(a);
-    }
-  }
-  return out;
+  Q_UNUSED(surface);
+  Q_UNUSED(filterTarget);
+  return {};
 }
 
 QVector<PluginEditorAnnotation> PluginHostBridge::editorAnnotations(const QString& filePath) const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  if (filePath.isEmpty()) return m_editorAnnotations;
-  QVector<PluginEditorAnnotation> out;
-  for (const auto& ann : m_editorAnnotations) {
-    if (ann.filePath == filePath) out.append(ann);
-  }
-  return out;
+  Q_UNUSED(filePath);
+  return {};
 }
 
-QVector<PluginReportPanel> PluginHostBridge::reportPanels() const {
-  std::lock_guard<std::mutex> lock(m_mutex);
-  return m_reportPanels;
-}
+QVector<PluginReportPanel> PluginHostBridge::reportPanels() const { return {}; }
+
+namespace {
+struct ScopedCallbackHookGuard {
+  std::function<void(bool)> hook;
+  explicit ScopedCallbackHookGuard(std::function<void(bool)> fn) : hook(std::move(fn)) {
+    if (hook) hook(true);
+  }
+  ~ScopedCallbackHookGuard() {
+    if (hook) hook(false);
+  }
+  ScopedCallbackHookGuard(const ScopedCallbackHookGuard&) = delete;
+  ScopedCallbackHookGuard& operator=(const ScopedCallbackHookGuard&) = delete;
+};
+}  // namespace
 
 GridLockStatus PluginHostBridge::invokeVariableAction(const QString& actionId,
                                                       const GridLockVariableContext& varCtx) {
-  RegisteredVariableAction target;
-  {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    for (const auto& a : m_variableActions) {
-      if (a.actionId == actionId) { target = a; break; }
-    }
-  }
-  if (!target.callback) return GRIDLOCK_ERR_NOT_FOUND;
-  const gridlock_host_api_t* api = target.hostApi ? target.hostApi : &m_hostApi;
-  return target.callback(target.pluginCtx, api, &varCtx);
+  Q_UNUSED(actionId);
+  Q_UNUSED(varCtx);
+  return GRIDLOCK_ERR_NOT_FOUND;
 }
 
 GridLockStatus PluginHostBridge::invokeCommandAction(const QString& commandId,
                                                      const GridLockCommandSpec& cmdSpec) {
-  RegisteredCommandAction target;
+  std::function<void(bool)> hook;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
-    for (const auto& a : m_commandActions) {
-      if (a.commandId == commandId) { target = a; break; }
-    }
+    hook = m_callbackScopeHook;
   }
-  if (target.callback) {
-    const gridlock_host_api_t* api = target.hostApi ? target.hostApi : &m_hostApi;
-    return target.callback(target.pluginCtx, api, &cmdSpec);
-  }
+  ScopedCallbackHookGuard guard(std::move(hook));
   const QString args = cmdSpec.args_utf8 ? QString::fromUtf8(cmdSpec.args_utf8) : QString();
   return m_commandRegistry.invokeCommand(commandId, args);
 }
 
 GridLockStatus PluginHostBridge::invokeMenuAction(const QString& actionId,
                                                   const GridLockCommandSpec& cmdSpec) {
-  RegisteredMenuAction target;
-  {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    for (const auto& a : m_menuActions) {
-      if (a.actionId == actionId) { target = a; break; }
-    }
-  }
-  if (!target.callback) return GRIDLOCK_ERR_NOT_FOUND;
-  const gridlock_host_api_t* api = target.hostApi ? target.hostApi : &m_hostApi;
-  return target.callback(target.pluginCtx, api, &cmdSpec);
+  Q_UNUSED(actionId);
+  Q_UNUSED(cmdSpec);
+  return GRIDLOCK_ERR_NOT_FOUND;
 }
 
 GridLockStatus PluginHostBridge::invokeStatusItem(const QString& itemId) {
-  PluginStatusItem target;
-  {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    for (const auto& s : m_statusItems) {
-      if (s.itemId == itemId) { target = s; break; }
-    }
-  }
-  if (!target.callback) return GRIDLOCK_ERR_NOT_FOUND;
-  const gridlock_host_api_t* api = target.hostApi ? target.hostApi : &m_hostApi;
-  const QByteArray idUtf8 = itemId.toUtf8();
-  return target.callback(target.pluginCtx, api, idUtf8.constData());
+  Q_UNUSED(itemId);
+  return GRIDLOCK_ERR_NOT_FOUND;
 }
 
 GridLockStatus PluginHostBridge::invokeContextAction(const QString& actionId,
                                                      const GridLockSurfaceContext& surfaceCtx) {
-  RegisteredContextAction target;
-  {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    for (const auto& a : m_contextActions) {
-      if (a.actionId == actionId) { target = a; break; }
-    }
-  }
-  if (!target.callback) return GRIDLOCK_ERR_NOT_FOUND;
-  const gridlock_host_api_t* api = target.hostApi ? target.hostApi : &m_hostApi;
-  return target.callback(target.pluginCtx, api, &surfaceCtx);
+  Q_UNUSED(actionId);
+  Q_UNUSED(surfaceCtx);
+  return GRIDLOCK_ERR_NOT_FOUND;
 }
 
 }  // namespace gridlock::core::plugins
