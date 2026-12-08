@@ -529,6 +529,12 @@ QString GdbRankCoordinator::buildSanitizedCatchpointCommand(const CatchpointSpec
     if (errorOut) *errorOut = QStringLiteral("Catchpoint filter cannot contain newline or control characters.");
     return QString();
   }
+  if (spec.kind == CatchpointSpec::Kind::Fork) {
+    return QStringLiteral("-interpreter-exec console \"catch fork\"\n");
+  }
+  if (spec.kind == CatchpointSpec::Kind::Exec) {
+    return QStringLiteral("-interpreter-exec console \"catch exec\"\n");
+  }
   if (spec.kind == CatchpointSpec::Kind::Syscall) {
     static const QRegularExpression kSplitRe(QStringLiteral("[,\\s]+"));
     static const QRegularExpression kSyscallTokenRe(QStringLiteral("^[A-Za-z0-9_]+$"));

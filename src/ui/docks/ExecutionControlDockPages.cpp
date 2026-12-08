@@ -19,6 +19,7 @@
 #include <QHeaderView>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -257,17 +258,27 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   scopeLayout->setContentsMargins(6, 8, 6, 6);
   scopeLayout->addWidget(new QLabel(tr("Trigger scope:"), scopeTab), 0, 0);
   m_scopeKindCombo = new QComboBox(scopeTab);
-  m_scopeKindCombo->addItems(
-      {tr("All ranks"), tr("Rank range"), tr("Selected ranks"), tr("Current thread")});
-  connect(m_scopeKindCombo, &QComboBox::currentIndexChanged, this,
-          [this](int) { commitDetailEditsToRegistry(); });
+  m_scopeKindCombo->addItems({tr("All ranks"), tr("Rank range"), tr("Selected ranks"), tr("Current thread")});
+  connect(m_scopeKindCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
+    if (m_updatingDetailUi) return;
+    const bool isAll = (idx == 0);
+    if (m_scopeSpecEdit) {
+      m_scopeSpecEdit->setEnabled(!isAll);
+      if (isAll) { QSignalBlocker blk(m_scopeSpecEdit); m_scopeSpecEdit->clear(); }
+      else {
+        m_scopeSpecEdit->setPlaceholderText(idx == 1 ? QStringLiteral("0-7") : (idx == 2 ? QStringLiteral("0, 4, 8") : QStringLiteral("r0:t1")));
+        if (m_scopeSpecEdit->text().trimmed().isEmpty()) { m_scopeSpecEdit->setFocus(); return; }
+      }
+    }
+    commitDetailEditsToRegistry();
+  });
   scopeLayout->addWidget(m_scopeKindCombo, 0, 1);
 
   scopeLayout->addWidget(new QLabel(tr("Ranks / range:"), scopeTab), 1, 0);
   m_scopeSpecEdit = new QLineEdit(scopeTab);
   m_scopeSpecEdit->setPlaceholderText(QStringLiteral("0-7 or 0, 4, 8"));
-  connect(m_scopeSpecEdit, &QLineEdit::editingFinished, this,
-          [this]() { commitDetailEditsToRegistry(); });
+  m_scopeSpecEdit->setEnabled(false);
+  connect(m_scopeSpecEdit, &QLineEdit::editingFinished, this, [this]() { commitDetailEditsToRegistry(); });
   scopeLayout->addWidget(m_scopeSpecEdit, 1, 1);
   m_detailTabs->addTab(scopeTab, tr("Scope"));
 
@@ -412,10 +423,10 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
   }
 
   if (m_scopeKindCombo && m_scopeSpecEdit) {
+    const bool isAll = (spec->scope.kind == TriggerScopeKind::AllRanks);
     m_scopeKindCombo->setCurrentIndex(static_cast<int>(spec->scope.kind));
-    m_scopeSpecEdit->setText(spec->scope.kind == TriggerScopeKind::AllRanks
-                                 ? QString()
-                                 : spec->scope.toDisplayString());
+    m_scopeSpecEdit->setEnabled(!isAll);
+    m_scopeSpecEdit->setText(isAll ? QString() : spec->scope.toDisplayString());
   }
 
   if (m_actionPipelineEditor) {
@@ -502,45 +513,24 @@ void ExecutionControlDock::commitDetailEditsToRegistry() {
   if (m_groupNameEdit) updated.groupName = m_groupNameEdit->text().trimmed();
 
   if (m_hitPolicyCombo) {
-    const uint32_t n = m_hitThresholdSpin
-                           ? static_cast<uint32_t>((std::max)(1, m_hitThresholdSpin->value()))
-                           : 1u;
+    const uint32_t n = m_hitThresholdSpin ? static_cast<uint32_t>((std::max)(1, m_hitThresholdSpin->value())) : 1u;
     switch (m_hitPolicyCombo->currentIndex()) {
-      case 1:
-        updated.hitPolicy = HitPolicy::everyNth(n);
-        break;
-      case 2:
-        updated.hitPolicy = HitPolicy::afterNth(n);
-        break;
-      case 3:
-        updated.hitPolicy = HitPolicy::once();
-        break;
-      default:
-        updated.hitPolicy = HitPolicy::always();
-        break;
+      case 1: updated.hitPolicy = HitPolicy::everyNth(n); break;
+      case 2: updated.hitPolicy = HitPolicy::afterNth(n); break;
+      case 3: updated.hitPolicy = HitPolicy::once(); break;
+      default: updated.hitPolicy = HitPolicy::always(); break;
     }
   }
-
   if (m_scopeKindCombo && m_scopeSpecEdit) {
     const QString rawScope = m_scopeSpecEdit->text().trimmed();
-    if (m_scopeKindCombo->currentIndex() == 0) {
-      updated.scope = TriggerScope::allRanks();
-    } else if (!rawScope.isEmpty()) {
-      updated.scope = TriggerScope::parseSpec(rawScope);
-    }
+    if (m_scopeKindCombo->currentIndex() == 0) updated.scope = TriggerScope::allRanks();
+    else if (!rawScope.isEmpty()) updated.scope = TriggerScope::parseSpec(rawScope);
   }
-
-  if (m_dependsOnCombo) {
-    updated.dependsOnId = m_dependsOnCombo->currentData().toULongLong();
-  }
-
+  if (m_dependsOnCombo) updated.dependsOnId = m_dependsOnCombo->currentData().toULongLong();
   if (m_actionPipelineEditor) {
     SuspendScope sc = SuspendScope::AllRanks;
-    if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 1) {
-      sc = SuspendScope::TriggeringRank;
-    } else if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 2) {
-      sc = SuspendScope::CommunicatorRanks;
-    }
+    if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 1) sc = SuspendScope::TriggeringRank;
+    else if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 2) sc = SuspendScope::CommunicatorRanks;
     const bool allowSuspend = (!m_suspendScopeCombo || m_suspendScopeCombo->currentIndex() != 3);
     updated.actions = m_actionPipelineEditor->buildActions(sc, allowSuspend);
   }

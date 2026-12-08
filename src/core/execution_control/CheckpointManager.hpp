@@ -78,6 +78,7 @@ class CheckpointManager : public QObject {
   int m_nextCheckpointId = 1;
   QVector<EventCheckpointRecord> m_records;
   QHash<int, int> m_pendingEvictionsByRank;
+  QHash<int, QStringList> m_pendingEvictionNotesByRank;
   QHash<int, QSet<int>> m_deletedBackendIdsByRank;
 };
 

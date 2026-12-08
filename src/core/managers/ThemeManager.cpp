@@ -296,9 +296,10 @@ QString ThemeManager::themeIdString(BuiltinThemeId id) {
 
 void ThemeManager::applyThemeAndFonts() {
     invalidateTypographyCache();
-    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    const QString savedTheme = s.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")).toString();
-    applyTheme(savedTheme);
+    QString resolvedTheme = gridlock::core::ConfigManager::instance().themeName().trimmed();
+    if (resolvedTheme.isEmpty()) resolvedTheme = m_activeThemeId.trimmed();
+    if (resolvedTheme.isEmpty()) resolvedTheme = QStringLiteral("gridlock_slate");
+    applyTheme(resolvedTheme, /*persist=*/false);
     if (qApp) {
         const QFont f = uiFont();
         if (qApp->font().family() != f.family() ||

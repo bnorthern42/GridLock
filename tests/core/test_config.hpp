@@ -68,4 +68,9 @@ private slots:
      * @brief Verifies ConfigManager::saveBreakpoints() preserves symbolic breakpoint_configs entries.
      */
     void testSaveBreakpointsPreservesSymbolicConfigs();
+
+    /**
+     * @brief Verifies ConfigManager::saveSourceSubstitutions() preserves workspace TOML sections and refuses to wipe corrupt TOML.
+     */
+    void testSaveSourceSubstitutionsPreservesTomlAndRejectsCorrupt();
 };

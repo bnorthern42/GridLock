@@ -238,6 +238,38 @@ void remapImportedReferences(QVector<EventPointSpec>& items,
 
 }  // namespace
 
+void EventPointRegistry::commitImportedEventPoints(QVector<EventPointSpec>& staged, bool replaceExisting) {
+  if (replaceExisting) {
+    const QVector<EventPointSpec> removed = m_items;
+    m_items.clear();
+    m_nextId = 1;
+    for (uint32_t& seq : m_nextSeqByType) seq = 1;
+    for (const auto& oldSpec : removed) {
+      emit eventPointSpecRemoved(oldSpec);
+      emit eventPointRemoved(oldSpec.id);
+    }
+  } else {
+    QHash<uint64_t, uint64_t> oldToNewId;
+    QVector<uint64_t> assignedIds;
+    assignedIds.reserve(staged.size());
+    uint64_t nextAssigned = m_nextId;
+    for (auto& spec : staged) {
+      const uint64_t oldId = spec.id;
+      while (contains(nextAssigned)) ++nextAssigned;
+      const uint64_t newId = nextAssigned++;
+      spec.id = newId;
+      spec.displayCode.clear();
+      if (oldId > 0) oldToNewId.insert(oldId, newId);
+      assignedIds.append(newId);
+    }
+    remapImportedReferences(staged, assignedIds, oldToNewId);
+  }
+  for (auto& spec : staged) {
+    (void)addEventPoint(std::move(spec));
+  }
+  emit registryChanged();
+}
+
 QByteArray EventPointRegistry::exportToJson(const QString& presetName) const {
   QJsonObject root;
   root[QStringLiteral("schema_version")] = 1;
@@ -287,8 +319,19 @@ bool EventPointRegistry::importTimepointsFromJson(const QByteArray& jsonBytes,
   }
 
   if (replaceExistingTimepoints) {
+    QVector<EventPointSpec> removed;
     for (int i = m_items.size() - 1; i >= 0; --i) {
-      if (m_items[i].type == EventPointType::Timepoint) m_items.removeAt(i);
+      if (m_items[i].type == EventPointType::Timepoint) {
+        removed.append(m_items[i]);
+        m_items.removeAt(i);
+      }
+    }
+    for (const auto& oldSpec : removed) {
+      for (auto& item : m_items) {
+        if (item.dependsOnId == oldSpec.id) item.dependsOnId = 0;
+      }
+      emit eventPointSpecRemoved(oldSpec);
+      emit eventPointRemoved(oldSpec.id);
     }
   }
   for (auto& spec : staged) {
@@ -335,28 +378,7 @@ bool EventPointRegistry::importFromJson(const QByteArray& jsonBytes,
     staged.append(std::move(spec));
   }
 
-  if (replaceExisting) {
-    m_items.clear();
-    m_nextId = 1;
-    for (uint32_t& seq : m_nextSeqByType) seq = 1;
-  }
-  QHash<uint64_t, uint64_t> oldToNewId;
-  QVector<uint64_t> importedIds;
-  importedIds.reserve(staged.size());
-  for (auto& spec : staged) {
-    const uint64_t oldId = spec.id;
-    if (!replaceExisting) {
-      spec.id = 0;
-      spec.displayCode.clear();
-    }
-    const uint64_t newId = addEventPoint(std::move(spec));
-    if (oldId > 0) oldToNewId.insert(oldId, newId);
-    importedIds.append(newId);
-  }
-  if (!replaceExisting) {
-    remapImportedReferences(m_items, importedIds, oldToNewId);
-  }
-  emit registryChanged();
+  commitImportedEventPoints(staged, replaceExisting);
   return true;
 }
 
@@ -581,28 +603,7 @@ bool EventPointRegistry::importFromToml(const QString& tomlText,
       }
     }
 
-    if (replaceExisting) {
-      m_items.clear();
-      m_nextId = 1;
-      for (uint32_t& seq : m_nextSeqByType) seq = 1;
-    }
-    QHash<uint64_t, uint64_t> oldToNewId;
-    QVector<uint64_t> importedIds;
-    importedIds.reserve(staged.size());
-    for (auto& s : staged) {
-      const uint64_t oldId = s.id;
-      if (!replaceExisting) {
-        s.id = 0;
-        s.displayCode.clear();
-      }
-      const uint64_t newId = addEventPoint(std::move(s));
-      if (oldId > 0) oldToNewId.insert(oldId, newId);
-      importedIds.append(newId);
-    }
-    if (!replaceExisting) {
-      remapImportedReferences(m_items, importedIds, oldToNewId);
-    }
-    emit registryChanged();
+    commitImportedEventPoints(staged, replaceExisting);
     return true;
   } catch (const std::exception& ex) {
     if (outError) *outError = QString::fromUtf8(ex.what());

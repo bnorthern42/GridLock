@@ -468,8 +468,8 @@ void ExecutionControlDock::setCoordinator(IBackendCoordinator* coordinator) {
   m_coordinator = coordinator;
   if (m_coordinator) {
     connect(m_coordinator, &IBackendCoordinator::signalDispositionsReady, this,
-            [this](int, const QVector<SignalDisposition>&) {
-              if (m_uiBuilt) refreshSecondaryPages();
+            [this](int, const QVector<SignalDisposition>& dispositions) {
+              if (m_uiBuilt) applySignalDispositions(dispositions);
             });
   }
   if (m_uiBuilt) refreshSecondaryPages();

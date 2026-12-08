@@ -104,6 +104,8 @@ class EventPointRegistry : public QObject {
 
  private:
   [[nodiscard]] QString allocateDisplayCode(EventPointType type);
+  void advanceDisplayCodeCounter(EventPointType type, const QString& displayCode);
+  void commitImportedEventPoints(QVector<EventPointSpec>& staged, bool replaceExisting);
 
   uint64_t m_nextId = 1;
   uint32_t m_nextSeqByType[7]{1, 1, 1, 1, 1, 1, 1};

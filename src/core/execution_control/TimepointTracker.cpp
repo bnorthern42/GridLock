@@ -36,7 +36,9 @@ QString endLabelForSpec(const EventPointSpec& s) {
   return s.endSymbol.trimmed();
 }
 
-bool pathsReferToSameSource(const QString& a, const QString& b) {
+}  // namespace
+
+bool TimepointTracker::pathsReferToSameSource(const QString& a, const QString& b) {
   const QString ta = a.trimmed();
   const QString tb = b.trimmed();
   if (ta.isEmpty() || tb.isEmpty()) return false;
@@ -47,10 +49,13 @@ bool pathsReferToSameSource(const QString& a, const QString& b) {
   const QString ca = fa.canonicalFilePath();
   const QString cb = fb.canonicalFilePath();
   if (!ca.isEmpty() && ca == cb) return true;
-  return !fa.fileName().isEmpty() && fa.fileName() == fb.fileName();
+  const bool aBare = !ta.contains(QLatin1Char('/')) && !ta.contains(QLatin1Char('\\'));
+  const bool bBare = !tb.contains(QLatin1Char('/')) && !tb.contains(QLatin1Char('\\'));
+  if (aBare || bBare) {
+    return !fa.fileName().isEmpty() && fa.fileName() == fb.fileName();
+  }
+  return false;
 }
-
-}  // namespace
 
 QString TimepointTracker::expandTimepointLogTemplate(const EventPointSpec& spec,
                                                      int rank,
@@ -96,53 +101,56 @@ TimepointTracker& TimepointTracker::instance() {
 }
 
 void TimepointTracker::recordStartHit(uint64_t eventPointId, int rank, TimePoint ts) {
-  auto& st = m_states[eventPointId];
-  auto& slot = st.ranks[rank];
-  if (slot.hasActiveStart) {
-    slot.unmatchedStartCount++;
-    if (st.warnings.size() < kMaxWarningsPerTimepoint) {
-      st.warnings.append(QStringLiteral("Rank %1 re-entered Start before End (unmatched start #%2)")
-                             .arg(rank)
-                             .arg(slot.unmatchedStartCount));
-    }
-  }
-  slot.hasActiveStart = true;
-  slot.activeStart = ts;
-
   EventPointRegistry* reg = m_registry ? m_registry.data() : &EventPointRegistry::instance();
   const auto optSpec = reg ? reg->eventPoint(eventPointId) : std::nullopt;
-  if (optSpec && optSpec->isCrossRankTimepoint()) {
-    if (st.pendingCrossRankStarts.size() >= kMaxHitLogPerTimepoint) {
-      st.pendingCrossRankStarts.removeFirst();
-    }
-    st.pendingCrossRankStarts.append(PendingCrossRankStart{rank, ++st.nextCrossSeq, ts});
-  }
 
-  if (optSpec) {
-    for (const auto& act : optSpec->actions) {
-      if (act.kind != EventActionKind::LogMessage) continue;
-      const QString formatted =
-          expandTimepointLogTemplate(*optSpec, rank, /*isStart=*/true, std::nullopt, act.payload);
+  QVector<TimepointHitEntry> pendingLogs;
+  QVector<HitHistoryRecord> pendingHist;
+  {
+    auto& st = m_states[eventPointId];
+    auto& slot = st.ranks[rank];
+    if (slot.hasActiveStart) {
+      slot.unmatchedStartCount++;
+      if (st.warnings.size() < kMaxWarningsPerTimepoint) {
+        st.warnings.append(QStringLiteral("Rank %1 re-entered Start before End (unmatched start #%2)")
+                               .arg(rank)
+                               .arg(slot.unmatchedStartCount));
+      }
+    }
+    slot.hasActiveStart = true;
+    slot.activeStart = ts;
+
+    if (optSpec && optSpec->isCrossRankTimepoint()) {
+      if (st.pendingCrossRankStarts.size() >= kMaxHitLogPerTimepoint) {
+        st.pendingCrossRankStarts.removeFirst();
+      }
+      st.pendingCrossRankStarts.append(PendingCrossRankStart{rank, ++st.nextCrossSeq, ts});
+    }
+
+    if (optSpec) {
       const QString displayCode = !optSpec->displayCode.trimmed().isEmpty()
                                       ? optSpec->displayCode
                                       : QStringLiteral("TM-%1").arg(eventPointId, 3, 10, QLatin1Char('0'));
-      TimepointHitEntry logEntry;
-      logEntry.timestampMs = QDateTime::currentMSecsSinceEpoch();
-      logEntry.rank = rank;
-      logEntry.startRank = rank;
-      logEntry.endRank = rank;
-      logEntry.displayCode = displayCode;
-      logEntry.targetRange = formatted;
-      logEntry.elapsedMs = 0.0;
-      logEntry.formattedLine = formatted;
-      logEntry.isLogOnly = true;
-      if (st.hitLog.size() >= kMaxHitLogPerTimepoint && !st.hitLog.isEmpty()) {
-        st.hitLog.removeFirst();
-      }
-      st.hitLog.append(logEntry);
+      for (const auto& act : optSpec->actions) {
+        if (act.kind != EventActionKind::LogMessage) continue;
+        const QString formatted =
+            expandTimepointLogTemplate(*optSpec, rank, /*isStart=*/true, std::nullopt, act.payload);
+        TimepointHitEntry logEntry;
+        logEntry.timestampMs = QDateTime::currentMSecsSinceEpoch();
+        logEntry.rank = rank;
+        logEntry.startRank = rank;
+        logEntry.endRank = rank;
+        logEntry.displayCode = displayCode;
+        logEntry.targetRange = formatted;
+        logEntry.elapsedMs = 0.0;
+        logEntry.formattedLine = formatted;
+        logEntry.isLogOnly = true;
+        if (st.hitLog.size() >= kMaxHitLogPerTimepoint && !st.hitLog.isEmpty()) {
+          st.hitLog.removeFirst();
+        }
+        st.hitLog.append(logEntry);
+        pendingLogs.append(logEntry);
 
-      HitHistoryStore* store = m_historyStore ? m_historyStore : &HitHistoryStore::instance();
-      if (store) {
         HitHistoryRecord rec;
         rec.eventPointId = eventPointId;
         rec.displayCode = displayCode;
@@ -153,26 +161,30 @@ void TimepointTracker::recordStartHit(uint64_t eventPointId, int rank, TimePoint
         rec.timestampMs = logEntry.timestampMs;
         rec.suspended = optSpec->hasSuspendAction();
         rec.formattedLog = formatted;
-        (void)store->append(std::move(rec));
+        pendingHist.append(std::move(rec));
       }
-      emit logMessageRecorded(eventPointId, logEntry);
     }
   }
 
+  HitHistoryStore* store = m_historyStore ? m_historyStore : &HitHistoryStore::instance();
+  if (store) {
+    for (auto& rec : pendingHist) (void)store->append(std::move(rec));
+  }
+  for (const auto& logEntry : std::as_const(pendingLogs)) {
+    emit logMessageRecorded(eventPointId, logEntry);
+  }
   emit statsUpdated(eventPointId);
 }
 
 std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
                                                      int rank,
                                                      TimePoint ts) {
-  auto& st = m_states[eventPointId];
-  auto& slot = st.ranks[rank];
-
   EventPointRegistry* reg = m_registry ? m_registry.data() : &EventPointRegistry::instance();
   const auto optSpec = reg ? reg->eventPoint(eventPointId) : std::nullopt;
   const bool isCrossRank = optSpec && optSpec->isCrossRankTimepoint();
 
-  auto emitEndLogMessages = [&](std::optional<double> elapsedOpt, uint64_t hitNum) {
+  auto collectEndLogs = [&](TimepointState& st, std::optional<double> elapsedOpt, uint64_t hitNum,
+                            QVector<TimepointHitEntry>& outLogs, QVector<HitHistoryRecord>& outHist) {
     if (!optSpec) return;
     const QString displayCode = !optSpec->displayCode.trimmed().isEmpty()
                                     ? optSpec->displayCode
@@ -195,100 +207,123 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
         st.hitLog.removeFirst();
       }
       st.hitLog.append(logEntry);
+      outLogs.append(logEntry);
 
-      HitHistoryStore* store = m_historyStore ? m_historyStore : &HitHistoryStore::instance();
-      if (store) {
-        HitHistoryRecord rec;
-        rec.eventPointId = eventPointId;
-        rec.displayCode = displayCode;
-        rec.type = EventPointType::Timepoint;
-        rec.target = endLabelForSpec(*optSpec);
-        rec.rank = rank;
-        rec.hitNumber = hitNum;
-        rec.timestampMs = logEntry.timestampMs;
-        rec.suspended = optSpec->hasSuspendAction();
-        rec.formattedLog = formatted;
-        (void)store->append(std::move(rec));
-      }
-      emit logMessageRecorded(eventPointId, logEntry);
+      HitHistoryRecord rec;
+      rec.eventPointId = eventPointId;
+      rec.displayCode = displayCode;
+      rec.type = EventPointType::Timepoint;
+      rec.target = endLabelForSpec(*optSpec);
+      rec.rank = rank;
+      rec.hitNumber = hitNum;
+      rec.timestampMs = logEntry.timestampMs;
+      rec.suspended = optSpec->hasSuspendAction();
+      rec.formattedLog = formatted;
+      outHist.append(std::move(rec));
     }
   };
 
-  int matchedStartRank = rank;
-  TimePoint matchedStartTs = {};
-  if (isCrossRank && !st.pendingCrossRankStarts.isEmpty()) {
-    const PendingCrossRankStart pending = st.pendingCrossRankStarts.takeFirst();
-    matchedStartRank = pending.startRank;
-    matchedStartTs = pending.ts;
-    auto& startSlot = st.ranks[matchedStartRank];
-    startSlot.hasActiveStart = false;
-  } else if (slot.hasActiveStart) {
-    matchedStartTs = slot.activeStart;
-    slot.hasActiveStart = false;
-  } else {
-    if (st.warnings.size() < kMaxWarningsPerTimepoint) {
-      st.warnings.append(QStringLiteral("Rank %1 hit End without an active Start").arg(rank));
+  QVector<TimepointHitEntry> pendingLogs;
+  QVector<HitHistoryRecord> pendingHist;
+  bool matched = false;
+  double elapsedMs = 0.0;
+  uint64_t sampleCountAfter = 0;
+  TimepointHitEntry intervalEntry;
+  QString displayCode;
+  QString targetRange;
+
+  {
+    auto& st = m_states[eventPointId];
+    auto& slot = st.ranks[rank];
+    int matchedStartRank = rank;
+    TimePoint matchedStartTs = {};
+    if (isCrossRank && !st.pendingCrossRankStarts.isEmpty()) {
+      const PendingCrossRankStart pending = st.pendingCrossRankStarts.takeFirst();
+      matchedStartRank = pending.startRank;
+      matchedStartTs = pending.ts;
+      st.ranks[matchedStartRank].hasActiveStart = false;
+      matched = true;
+    } else if (slot.hasActiveStart) {
+      matchedStartTs = slot.activeStart;
+      slot.hasActiveStart = false;
+      matched = true;
+    } else {
+      if (st.warnings.size() < kMaxWarningsPerTimepoint) {
+        st.warnings.append(QStringLiteral("Rank %1 hit End without an active Start").arg(rank));
+      }
+      collectEndLogs(st, std::nullopt, optSpec ? optSpec->hitCount : 0u, pendingLogs, pendingHist);
     }
-    emitEndLogMessages(std::nullopt, optSpec ? optSpec->hitCount : 0u);
+
+    if (matched) {
+      elapsedMs =
+          (std::max)(0.0, std::chrono::duration<double, std::milli>(ts - matchedStartTs).count());
+      slot.lastMs = elapsedMs;
+      if (slot.sampleCount == 0) {
+        slot.minMs = elapsedMs;
+        slot.maxMs = elapsedMs;
+      } else {
+        slot.minMs = (std::min)(slot.minMs, elapsedMs);
+        slot.maxMs = (std::max)(slot.maxMs, elapsedMs);
+      }
+      slot.totalMs += elapsedMs;
+      slot.sampleCount++;
+      sampleCountAfter = slot.sampleCount;
+
+      displayCode = (optSpec && !optSpec->displayCode.trimmed().isEmpty())
+                        ? optSpec->displayCode
+                        : QStringLiteral("TM-%1").arg(eventPointId, 3, 10, QLatin1Char('0'));
+      targetRange = optSpec ? optSpec->effectiveTargetLabel()
+                            : QStringLiteral("event #%1").arg(eventPointId);
+      const QString durText = formatElapsedDuration(elapsedMs);
+
+      intervalEntry.timestampMs = QDateTime::currentMSecsSinceEpoch();
+      intervalEntry.rank = rank;
+      intervalEntry.startRank = matchedStartRank;
+      intervalEntry.endRank = rank;
+      intervalEntry.displayCode = displayCode;
+      intervalEntry.targetRange = targetRange;
+      intervalEntry.elapsedMs = elapsedMs;
+      if (isCrossRank && optSpec) {
+        const QString sLoc = startLabelForSpec(*optSpec);
+        const QString eLoc = endLabelForSpec(*optSpec);
+        intervalEntry.formattedLine =
+            QStringLiteral("[%1] Rank %2 (%3) -> Rank %4 (%5) | \u0394t = %6")
+                .arg(displayCode)
+                .arg(matchedStartRank)
+                .arg(sLoc)
+                .arg(rank)
+                .arg(eLoc, durText);
+      } else {
+        intervalEntry.formattedLine = QStringLiteral("[%1] %2 | dt=%3 | rank=%4")
+                                          .arg(displayCode, targetRange, durText)
+                                          .arg(rank);
+      }
+
+      if (st.hitLog.size() >= kMaxHitLogPerTimepoint && !st.hitLog.isEmpty()) {
+        st.hitLog.removeFirst();
+      }
+      st.hitLog.append(intervalEntry);
+      const uint64_t predictedHitNum = optSpec ? (optSpec->hitCount + 1) : sampleCountAfter;
+      collectEndLogs(st, elapsedMs, predictedHitNum, pendingLogs, pendingHist);
+    }
+  }
+
+  HitHistoryStore* store = m_historyStore ? m_historyStore : &HitHistoryStore::instance();
+  if (!matched) {
+    if (store) {
+      for (auto& rec : pendingHist) (void)store->append(std::move(rec));
+    }
+    for (const auto& logEntry : std::as_const(pendingLogs)) {
+      emit logMessageRecorded(eventPointId, logEntry);
+    }
     emit statsUpdated(eventPointId);
     return std::nullopt;
   }
 
-  const double elapsedMs =
-      (std::max)(0.0, std::chrono::duration<double, std::milli>(ts - matchedStartTs).count());
-  slot.lastMs = elapsedMs;
-  if (slot.sampleCount == 0) {
-    slot.minMs = elapsedMs;
-    slot.maxMs = elapsedMs;
-  } else {
-    slot.minMs = (std::min)(slot.minMs, elapsedMs);
-    slot.maxMs = (std::max)(slot.maxMs, elapsedMs);
-  }
-  slot.totalMs += elapsedMs;
-  slot.sampleCount++;
-
-  const QString displayCode =
-      (optSpec && !optSpec->displayCode.trimmed().isEmpty())
-          ? optSpec->displayCode
-          : QStringLiteral("TM-%1").arg(eventPointId, 3, 10, QLatin1Char('0'));
-  const QString targetRange =
-      optSpec ? optSpec->effectiveTargetLabel() : QStringLiteral("event #%1").arg(eventPointId);
-  const QString durText = formatElapsedDuration(elapsedMs);
-
-  TimepointHitEntry entry;
-  entry.timestampMs = QDateTime::currentMSecsSinceEpoch();
-  entry.rank = rank;
-  entry.startRank = matchedStartRank;
-  entry.endRank = rank;
-  entry.displayCode = displayCode;
-  entry.targetRange = targetRange;
-  entry.elapsedMs = elapsedMs;
-  if (isCrossRank && optSpec) {
-    const QString sLoc = startLabelForSpec(*optSpec);
-    const QString eLoc = endLabelForSpec(*optSpec);
-    entry.formattedLine = QStringLiteral("[%1] Rank %2 (%3) -> Rank %4 (%5) | \u0394t = %6")
-                              .arg(displayCode)
-                              .arg(matchedStartRank)
-                              .arg(sLoc)
-                              .arg(rank)
-                              .arg(eLoc, durText);
-  } else {
-    entry.formattedLine = QStringLiteral("[%1] %2 | dt=%3 | rank=%4")
-                              .arg(displayCode, targetRange, durText)
-                              .arg(rank);
-  }
-
-  if (st.hitLog.size() >= kMaxHitLogPerTimepoint && !st.hitLog.isEmpty()) {
-    st.hitLog.removeFirst();
-  }
-  st.hitLog.append(entry);
-
-  uint64_t hitNum = slot.sampleCount;
+  uint64_t hitNum = sampleCountAfter;
   if (optSpec && reg) {
     hitNum = reg->incrementHitCount(eventPointId);
   }
-
-  HitHistoryStore* store = m_historyStore ? m_historyStore : &HitHistoryStore::instance();
   if (store) {
     HitHistoryRecord rec;
     rec.eventPointId = eventPointId;
@@ -297,14 +332,20 @@ std::optional<double> TimepointTracker::recordEndHit(uint64_t eventPointId,
     rec.target = targetRange;
     rec.rank = rank;
     rec.hitNumber = hitNum;
-    rec.timestampMs = entry.timestampMs;
+    rec.timestampMs = intervalEntry.timestampMs;
     rec.suspended = false;
-    rec.formattedLog = entry.formattedLine;
+    rec.formattedLog = intervalEntry.formattedLine;
     (void)store->append(std::move(rec));
+    for (auto& logRec : pendingHist) {
+      logRec.hitNumber = hitNum;
+      (void)store->append(std::move(logRec));
+    }
   }
 
-  emit intervalRecorded(eventPointId, entry);
-  emitEndLogMessages(elapsedMs, hitNum);
+  emit intervalRecorded(eventPointId, intervalEntry);
+  for (const auto& logEntry : std::as_const(pendingLogs)) {
+    emit logMessageRecorded(eventPointId, logEntry);
+  }
   emit statsUpdated(eventPointId);
   return elapsedMs;
 }

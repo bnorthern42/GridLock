@@ -27,6 +27,7 @@ void CheckpointManager::setCoordinator(IBackendCoordinator* coordinator) {
   }
   m_coordinator = coordinator;
   m_pendingEvictionsByRank.clear();
+  m_pendingEvictionNotesByRank.clear();
   m_deletedBackendIdsByRank.clear();
   if (m_coordinator) {
     m_checkpointsReadyConn = connect(
@@ -40,40 +41,75 @@ void CheckpointManager::setCoordinator(IBackendCoordinator* coordinator) {
 void CheckpointManager::onBackendCheckpointsReady(int rank,
                                                   const QVector<ProcessCheckpoint>& checkpoints) {
   const int safeRank = (std::max)(0, rank);
-  QVector<int> liveIds;
-  liveIds.reserve(checkpoints.size());
+  QVector<ProcessCheckpoint> sortedCps;
+  sortedCps.reserve(checkpoints.size());
   for (const auto& cp : checkpoints) {
-    if (cp.id > 0) liveIds.append(cp.id);
+    if (cp.id > 0) sortedCps.append(cp);
   }
-  std::sort(liveIds.begin(), liveIds.end());
+  std::sort(sortedCps.begin(), sortedCps.end(),
+            [](const ProcessCheckpoint& a, const ProcessCheckpoint& b) { return a.id < b.id; });
 
   QSet<int> assignedIds;
   for (const auto& r : m_records) {
     if (r.rank == safeRank && r.backendCheckpointId > 0) assignedIds.insert(r.backendCheckpointId);
   }
-  const auto& deletedSet = m_deletedBackendIdsByRank[safeRank];
-
-  // Drain pending evictions first using the oldest unassigned backend IDs reported for this rank.
+  auto& deletedSet = m_deletedBackendIdsByRank[safeRank];
   int& pendingEvict = m_pendingEvictionsByRank[safeRank];
-  QVector<int> newlyAssigned;
-  for (int bid : liveIds) {
-    if (assignedIds.contains(bid) || deletedSet.contains(bid)) continue;
-    if (pendingEvict > 0) {
-      --pendingEvict;
-      m_deletedBackendIdsByRank[safeRank].insert(bid);
-      if (m_coordinator) m_coordinator->deleteCheckpoint(safeRank, bid);
-      continue;
-    }
-    newlyAssigned.append(bid);
+  auto& pendingNotes = m_pendingEvictionNotesByRank[safeRank];
+
+  QVector<ProcessCheckpoint> unassigned;
+  unassigned.reserve(sortedCps.size());
+  for (const auto& cp : sortedCps) {
+    if (assignedIds.contains(cp.id) || deletedSet.contains(cp.id)) continue;
+    unassigned.append(cp);
   }
 
-  // Correlate remaining unassigned backend IDs with records on this rank in creation order.
-  qsizetype nextIdx = 0;
+  // Pass 1: Match checkpoints with explicit notes against pending eviction notes or unassigned records first.
+  QSet<int> consumedIds;
   bool updated = false;
+  for (const auto& cp : unassigned) {
+    const QString cpNote = cp.note.trimmed();
+    if (cpNote.isEmpty()) continue;
+    const qsizetype evIdx = pendingNotes.indexOf(cpNote);
+    if (evIdx >= 0 && pendingEvict > 0) {
+      pendingNotes.removeAt(evIdx);
+      --pendingEvict;
+      deletedSet.insert(cp.id);
+      consumedIds.insert(cp.id);
+      if (m_coordinator) m_coordinator->deleteCheckpoint(safeRank, cp.id);
+      continue;
+    }
+    for (auto& r : m_records) {
+      if (r.rank != safeRank || r.backendCheckpointId > 0) continue;
+      if (r.note.trimmed() == cpNote) {
+        r.backendCheckpointId = cp.id;
+        consumedIds.insert(cp.id);
+        updated = true;
+        break;
+      }
+    }
+  }
+
+  // Pass 2: Fall back to positional matching ONLY for unassigned checkpoints without an unrelated manual note.
+  QVector<int> fallbackIds;
+  for (const auto& cp : unassigned) {
+    if (consumedIds.contains(cp.id)) continue;
+    if (!cp.note.trimmed().isEmpty()) continue;
+    if (pendingEvict > 0) {
+      --pendingEvict;
+      if (!pendingNotes.isEmpty()) pendingNotes.removeFirst();
+      deletedSet.insert(cp.id);
+      if (m_coordinator) m_coordinator->deleteCheckpoint(safeRank, cp.id);
+      continue;
+    }
+    fallbackIds.append(cp.id);
+  }
+
+  qsizetype nextIdx = 0;
   for (auto& r : m_records) {
     if (r.rank != safeRank || r.backendCheckpointId > 0) continue;
-    if (nextIdx >= newlyAssigned.size()) break;
-    r.backendCheckpointId = newlyAssigned[nextIdx++];
+    if (nextIdx >= fallbackIds.size()) break;
+    r.backendCheckpointId = fallbackIds[nextIdx++];
     updated = true;
   }
   if (updated) emit checkpointsChanged();
@@ -115,6 +151,7 @@ int CheckpointManager::createEventTriggeredCheckpoint(uint64_t eventPointId,
     for (qsizetype i = 0; i < m_records.size(); ++i) {
       if (m_records[i].rank == safeRank) {
         const int backendId = m_records[i].backendCheckpointId;
+        const QString evictedNote = m_records[i].note.trimmed();
         m_records.removeAt(i);
         --countForRank;
         if (m_coordinator) {
@@ -123,6 +160,7 @@ int CheckpointManager::createEventTriggeredCheckpoint(uint64_t eventPointId,
             m_coordinator->deleteCheckpoint(safeRank, backendId);
           } else {
             m_pendingEvictionsByRank[safeRank] += 1;
+            if (!evictedNote.isEmpty()) m_pendingEvictionNotesByRank[safeRank].append(evictedNote);
           }
         }
         break;
@@ -145,6 +183,7 @@ QVector<EventCheckpointRecord> CheckpointManager::recordsForRank(int rank) const
 
 void CheckpointManager::clear() {
   m_pendingEvictionsByRank.clear();
+  m_pendingEvictionNotesByRank.clear();
   m_deletedBackendIdsByRank.clear();
   if (m_records.isEmpty()) return;
   m_records.clear();

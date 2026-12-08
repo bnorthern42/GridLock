@@ -262,6 +262,21 @@ QString EventPointRegistry::allocateDisplayCode(EventPointType type) {
   return QStringLiteral("%1-%2").arg(QLatin1String(prefix)).arg(seq, 3, 10, QLatin1Char('0'));
 }
 
+void EventPointRegistry::advanceDisplayCodeCounter(EventPointType type, const QString& displayCode) {
+  const QString trimmed = displayCode.trimmed();
+  const qsizetype dash = trimmed.lastIndexOf(QLatin1Char('-'));
+  if (dash < 0 || dash + 1 >= trimmed.size()) return;
+  bool ok = false;
+  const uint32_t seq = trimmed.mid(dash + 1).toUInt(&ok);
+  if (!ok) return;
+  const size_t idx = (type == EventPointType::SymbolicBreakpoint)
+                         ? 0u
+                         : std::min<size_t>(6, static_cast<size_t>(type));
+  if (seq >= m_nextSeqByType[idx]) {
+    m_nextSeqByType[idx] = seq + 1;
+  }
+}
+
 uint64_t EventPointRegistry::addEventPoint(EventPointSpec spec) {
   if (spec.id == 0 || contains(spec.id)) {
     spec.id = m_nextId++;
@@ -270,6 +285,8 @@ uint64_t EventPointRegistry::addEventPoint(EventPointSpec spec) {
   }
   if (spec.displayCode.trimmed().isEmpty()) {
     spec.displayCode = allocateDisplayCode(spec.type);
+  } else {
+    advanceDisplayCodeCounter(spec.type, spec.displayCode);
   }
   if (spec.type == EventPointType::Timepoint || spec.target.trimmed().isEmpty()) {
     spec.target = spec.effectiveTargetLabel();

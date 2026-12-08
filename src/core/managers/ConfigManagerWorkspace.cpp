@@ -36,6 +36,10 @@ QString normalizeRecentPath(const QString& raw) {
   return !fi.canonicalFilePath().isEmpty() ? fi.canonicalFilePath() : QDir::cleanPath(fi.absoluteFilePath());
 }
 
+}  // namespace
+
+namespace detail {
+
 bool loadTomlForUpdate(const QString& filePath, toml::table& outTbl) {
   if (!QFileInfo::exists(filePath)) return true;
   utils::SafeFileLoadOptions opts;
@@ -75,7 +79,10 @@ bool writeTomlAtomically(const QString& filePath, const toml::table& tbl) {
          sf.commit();
 }
 
-}  // namespace
+}  // namespace detail
+
+using detail::loadTomlForUpdate;
+using detail::writeTomlAtomically;
 
 /**
  * @brief Loads source breakpoints for @p targetExecutable from `.gridlock/workspace.toml`.

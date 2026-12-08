@@ -205,7 +205,8 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
         if (m_hooks.logMessage) {
           m_hooks.logMessage(triggerCtx.rank, rec.target, expanded);
         } else {
-          BreakpointManager::instance().recordTraceTelemetry(triggerCtx.rank, rec.target, expanded);
+          BreakpointManager::instance().recordTraceTelemetry(
+              triggerCtx.rank, rec.target, expanded, /*syncExecutionControl=*/false);
         }
         res.executedActions.append(act.kind);
         break;
@@ -343,7 +344,7 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
   }
 
   res.historyRecord = rec;
-  (void)m_history.append(std::move(rec));
+  res.historyRecord.sequence = m_history.append(std::move(rec));
   emit hitProcessed(res);
   return res;
 }

@@ -10,6 +10,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -286,6 +287,9 @@ GridLockStatus GRIDLOCK_CALL CoreApiSubSystem::cbDeferFn(
     PluginBindingContext* ctx = nullptr;
     CoreApiSubSystem* self = coreFromHostCtx(hostCtx, &ctx);
     if (self == nullptr || fn == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    if (delayMs > static_cast<uint32_t>((std::numeric_limits<int>::max)())) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
     if (ctx->shuttingDown.load(std::memory_order_acquire)) return GRIDLOCK_ERR_CANCELLED;
 
     uint64_t token = 0u;

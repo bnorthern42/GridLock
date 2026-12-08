@@ -207,6 +207,7 @@ public:
     void setBreakpointEnabled(int lineOneBased, bool enabled);
     bool isBreakpointEnabledForLine(int lineOneBased) const;
     void setTemporaryBreakpoint(int lineOneBased, int rankFilter = -1, const QString& condition = QString());
+    void setBreakpointTemporary(int lineOneBased, bool temporary);
     bool isTemporaryBreakpointForLine(int lineOneBased) const;
     void setBreakpointCommands(int lineOneBased, const QStringList& commands);
     QStringList breakpointCommandsForLine(int lineOneBased) const;

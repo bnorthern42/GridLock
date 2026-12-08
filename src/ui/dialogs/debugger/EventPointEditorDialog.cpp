@@ -319,9 +319,12 @@ void EventPointEditorDialog::buildTargetStackPages() {
          QStringLiteral("MPI_Waitall"), QStringLiteral("MPI_Bcast"),
          QStringLiteral("MPI_Reduce")});
     m_mpiKindCombo = new QComboBox(p);
-    m_mpiKindCombo->addItems({tr("Collective Call"), tr("Point-to-Point Call"),
-                              tr("Collective Mismatch"), tr("Progress-Spin Timeout"),
-                              tr("Unmatched Request")});
+    m_mpiKindCombo->addItem(tr("Collective Call"), static_cast<int>(MpiEventKind::CollectiveCall));
+    m_mpiKindCombo->addItem(tr("Point-to-Point Call"), static_cast<int>(MpiEventKind::PointToPointCall));
+    m_mpiKindCombo->addItem(tr("Collective Mismatch"), static_cast<int>(MpiEventKind::CollectiveMismatch));
+    m_mpiKindCombo->addItem(tr("Unmatched Request / Leak"), static_cast<int>(MpiEventKind::RequestLeak));
+    m_mpiKindCombo->addItem(tr("Rank Divergence / Progress-Spin"), static_cast<int>(MpiEventKind::RankDivergence));
+    m_mpiKindCombo->addItem(tr("MPI_Finalize Reached"), static_cast<int>(MpiEventKind::FinalizeReached));
     connect(m_mpiSymbolCombo, &QComboBox::currentTextChanged, this,
             [this](const QString&) { updateLivePreview(); });
     connect(m_mpiKindCombo, &QComboBox::currentIndexChanged, this,

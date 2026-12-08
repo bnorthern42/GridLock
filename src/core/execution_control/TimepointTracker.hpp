@@ -125,6 +125,9 @@ class TimepointTracker : public QObject {
   /** @brief Returns chronological `T0 -> T1` interval hit log entries for `eventPointId`. */
   [[nodiscard]] QVector<TimepointHitEntry> hitLog(uint64_t eventPointId) const;
 
+  /** @brief Returns true if `a` and `b` refer to the same source file (basename fallback only if a path is bare). */
+  [[nodiscard]] static bool pathsReferToSameSource(const QString& a, const QString& b);
+
   /** @brief Formats elapsed duration in `ns`, `µs`, or `ms`. */
   [[nodiscard]] static QString formatElapsedDuration(double elapsedMs);
 

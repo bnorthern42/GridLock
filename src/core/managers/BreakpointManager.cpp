@@ -307,7 +307,8 @@ QString BreakpointManager::formatDisplayLabel(const BreakpointConfig& bc) {
   return loc;
 }
 
-void BreakpointManager::recordTraceTelemetry(int rank, const QString& target, const QString& message) {
+void BreakpointManager::recordTraceTelemetry(int rank, const QString& target, const QString& message,
+                                             bool syncExecutionControl) {
   TraceTelemetryRecord rec;
   rec.timestampMs = QDateTime::currentMSecsSinceEpoch();
   rec.rank = rank;
@@ -316,24 +317,26 @@ void BreakpointManager::recordTraceTelemetry(int rank, const QString& target, co
   if (m_traceTelemetry.size() >= 4096) m_traceTelemetry.removeFirst();
   m_traceTelemetry.append(rec);
 
-  execution::HitHistoryRecord histRec;
-  histRec.type = execution::EventPointType::Tracepoint;
-  histRec.displayCode = QStringLiteral("TP");
-  histRec.target = target;
-  histRec.rank = rank;
-  histRec.timestampMs = rec.timestampMs;
-  histRec.suspended = false;
-  histRec.formattedLog = message;
-  auto& reg = execution::EventPointRegistry::instance();
-  for (const auto& ep : reg.allEventPoints()) {
-    if (ep.type == execution::EventPointType::Tracepoint && ep.effectiveTargetLabel() == target) {
-      histRec.eventPointId = ep.id;
-      histRec.displayCode = ep.displayCode;
-      histRec.hitNumber = reg.incrementHitCount(ep.id);
-      break;
+  if (syncExecutionControl) {
+    execution::HitHistoryRecord histRec;
+    histRec.type = execution::EventPointType::Tracepoint;
+    histRec.displayCode = QStringLiteral("TP");
+    histRec.target = target;
+    histRec.rank = rank;
+    histRec.timestampMs = rec.timestampMs;
+    histRec.suspended = false;
+    histRec.formattedLog = message;
+    auto& reg = execution::EventPointRegistry::instance();
+    for (const auto& ep : reg.allEventPoints()) {
+      if (ep.type == execution::EventPointType::Tracepoint && ep.effectiveTargetLabel() == target) {
+        histRec.eventPointId = ep.id;
+        histRec.displayCode = ep.displayCode;
+        histRec.hitNumber = reg.incrementHitCount(ep.id);
+        break;
+      }
     }
+    (void)execution::HitHistoryStore::instance().append(std::move(histRec));
   }
-  (void)execution::HitHistoryStore::instance().append(std::move(histRec));
 
   emit traceTelemetryRecorded(rec);
 }

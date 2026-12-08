@@ -211,6 +211,26 @@ class TestEventPointDialog : public QObject {
       QVERIFY(canvas.save(QString::fromUtf8(snapPath), "PNG"));
     }
   }
+
+  void testExpandRankTargetsEmptyForOutOfRangeAndMpiKindData() {
+    SpyCoordinator spy;  // processCount() == 8 (ranks 0..7)
+    QCOMPARE(gridlock::ui::EventPointEditorDialog::expandRankTargets(TriggerScope::allRanks(), &spy),
+             QVector<int>{-1});
+    QVERIFY(gridlock::ui::EventPointEditorDialog::expandRankTargets(TriggerScope::rankRange(10, 15), &spy).isEmpty());
+    QVERIFY(gridlock::ui::EventPointEditorDialog::expandRankTargets(TriggerScope::rankList({9, 12}), &spy).isEmpty());
+    QCOMPARE(gridlock::ui::EventPointEditorDialog::expandRankTargets(TriggerScope::rankList({2, 5, 99}), &spy),
+             (QVector<int>{2, 5}));
+
+    EventPointRegistry reg;
+    gridlock::ui::EventPointEditorDialog dlg(&reg, &spy);
+    dlg.setEventType(EventPointType::MpiEvent);
+    auto* kindCombo = dlg.mpiKindCombo();
+    QVERIFY(kindCombo != nullptr);
+    const int finIdx = kindCombo->findData(static_cast<int>(MpiEventKind::FinalizeReached));
+    QVERIFY(finIdx >= 0);
+    kindCombo->setCurrentIndex(finIdx);
+    QCOMPARE(dlg.buildSpec().mpiKind, MpiEventKind::FinalizeReached);
+  }
 };
 
 int run_event_point_dialog(int argc, char** argv) {

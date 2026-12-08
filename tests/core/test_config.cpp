@@ -709,4 +709,47 @@ void TestConfig::testSaveBreakpointsPreservesSymbolicConfigs() {
     cfg.setWorkspace(prevWs);
 }
 
+void TestConfig::testSaveSourceSubstitutionsPreservesTomlAndRejectsCorrupt() {
+    QTemporaryDir wsTmp;
+    QVERIFY(wsTmp.isValid());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setWorkspace(wsTmp.path());
+
+    const QString wsToml = wsTmp.filePath(QStringLiteral(".gridlock/workspace.toml"));
+    QVERIFY(QDir(wsTmp.path()).mkpath(QStringLiteral(".gridlock")));
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("[appearance]\ntheme = \"nord_dark\"\n\n[breakpoints]\nmain = [12]\n");
+    }
+
+    cfg.saveSourceSubstitutions({{QStringLiteral("/build/src"), QStringLiteral("/local/src")}});
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString body = QString::fromUtf8(f.readAll());
+        QVERIFY(body.contains(QStringLiteral("[appearance]")) && body.contains(QStringLiteral("nord_dark")));
+        QVERIFY(body.contains(QStringLiteral("[breakpoints]")));
+        QVERIFY(body.contains(QStringLiteral("/build/src")) && body.contains(QStringLiteral("/local/src")));
+    }
+
+    // Corrupt TOML must NOT be wiped by saveSourceSubstitutions(), and a .bak backup must be preserved.
+    const QByteArray corruptBytes = "[appearance\ntheme = broken\n";
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(corruptBytes);
+    }
+    cfg.saveSourceSubstitutions({{QStringLiteral("/a"), QStringLiteral("/b")}});
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        QCOMPARE(f.readAll(), corruptBytes);
+    }
+    QVERIFY(QFileInfo::exists(wsToml + QStringLiteral(".bak")));
+
+    cfg.setWorkspace(prevWs);
+}
+
 QTEST_MAIN(TestConfig)

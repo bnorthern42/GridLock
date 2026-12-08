@@ -269,7 +269,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     m_openCalcBtn = new QPushButton(tr("Open Programmer's Calculator..."), calcCard);
     m_openCalcBtn->setObjectName(QStringLiteral("openProgrammerCalculatorBtn"));
     m_openCalcBtn->setFixedHeight(24);
-    QSettings calcSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    QSettings calcSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int savedCalcWidth = calcSettings.value(QStringLiteral("tools/calcDefaultWidth"), 64).toInt();
     const int widthIdx = m_calcWidthCombo->findData(savedCalcWidth);
     if (widthIdx >= 0) m_calcWidthCombo->setCurrentIndex(widthIdx);
@@ -474,9 +474,10 @@ void ProjectSettingsDialog::accept() {
     if (!chosenTarget.isEmpty()) cfg.setProgramArgs(chosenTarget, ps.targetArguments);
 
     // Persist Programmer's Calculator default bit-width and signed display settings.
-    QSettings calcSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    QSettings calcSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     if (m_calcWidthCombo) calcSettings.setValue(QStringLiteral("tools/calcDefaultWidth"), m_calcWidthCombo->currentData().toInt());
     if (m_calcSignedCheck) calcSettings.setValue(QStringLiteral("tools/calcDefaultSigned"), m_calcSignedCheck->isChecked());
+    calcSettings.sync();
 
     // Mirror updated MPI rank count and flags into global DebuggerSettings defaults.
     auto ds = cfg.debuggerSettings();

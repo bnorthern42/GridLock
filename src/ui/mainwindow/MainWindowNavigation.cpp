@@ -409,26 +409,29 @@ void MainWindow::loadSession() {
     }
 
     m_persistentBreakpoints.clear();
+    m_breakpointRankMeta.clear();
     if (m_coordinator) m_coordinator->clearBreakpoints();
     for (const auto& bp : state.activeBreakpoints) {
         QString file;
         int line = 0;
         if (parseSessionBreakpointSpec(bp, &file, &line)) {
-            m_persistentBreakpoints[file].insert(line);
-            if (m_editorTabManager) {
-                for (SourceCodeView* view : m_editorTabManager->viewsForFile(file)) {
-                    if (view) view->setBreakpoints(m_persistentBreakpoints[file]);
-                }
-            }
-            if (m_coordinator) {
-                m_coordinator->setBreakpoint(file, line, QString(), -1);
-            }
+            const QString absFile = QFileInfo(file).absoluteFilePath();
+            m_persistentBreakpoints[absFile].insert(line);
+            if (m_coordinator) m_coordinator->setBreakpoint(absFile, line, QString(), -1);
         }
     }
+    if (m_editorTabManager) {
+        for (SourceCodeView* view : m_editorTabManager->openViews()) {
+            if (!view || view->currentFile().isEmpty()) continue;
+            const QString absPath = QFileInfo(view->currentFile()).absoluteFilePath();
+            view->setBreakpoints(m_persistentBreakpoints.value(absPath));
+            syncTabBreakpointMetadata(view);
+        }
+    }
+    refreshBreakpointsDock();
 
     if (!state.selectedRanks.empty()) {
-        m_focusedRank = state.selectedRanks.front();
-        onRankSelected(m_focusedRank);
+        setFocusedRank(state.selectedRanks.front());
     }
     m_sessionDirty = false;
 }
@@ -478,17 +481,21 @@ void MainWindow::rebuildRecentSessionsMenu() {
                 for (const auto& w : opt->watchedVariables) m_differentialGrid->addVariableColumn(w);
             }
             m_persistentBreakpoints.clear();
+            m_breakpointRankMeta.clear();
             for (const auto& bp : opt->activeBreakpoints) {
                 QString file;
                 int line = 0;
                 if (!parseSessionBreakpointSpec(bp, &file, &line)) continue;
-                m_persistentBreakpoints[file].insert(line);
-                if (m_editorTabManager) {
-                    for (SourceCodeView* v : m_editorTabManager->viewsForFile(file)) {
-                        if (v) v->setBreakpoints(m_persistentBreakpoints[file]);
-                    }
+                m_persistentBreakpoints[QFileInfo(file).absoluteFilePath()].insert(line);
+            }
+            if (m_editorTabManager) {
+                for (SourceCodeView* v : m_editorTabManager->openViews()) {
+                    if (!v || v->currentFile().isEmpty()) continue;
+                    v->setBreakpoints(m_persistentBreakpoints.value(QFileInfo(v->currentFile()).absoluteFilePath()));
+                    syncTabBreakpointMetadata(v);
                 }
             }
+            refreshBreakpointsDock();
         });
     }
     if (entries.isEmpty()) {
@@ -598,12 +605,22 @@ bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMe
         for (const auto& w : m_differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
     }
     for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
+        const QFileInfo fi(it.key());
+        const QString absPath = fi.absoluteFilePath();
+        const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+        const auto metaMap = m_breakpointRankMeta.contains(absPath) ? m_breakpointRankMeta.value(absPath)
+                                                                    : m_breakpointRankMeta.value(canonPath);
         for (int line : *it) {
-            state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(it.key()).arg(line));
+            state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(absPath).arg(line));
+            const auto m = metaMap.value(line);
             gridlock::core::managers::SessionBreakpoint bp;
-            bp.file = it.key();
+            bp.file = absPath;
             bp.line = line;
-            bp.enabled = true;
+            bp.enabled = m.enabled;
+            bp.condition = m.condition;
+            bp.ignoreCount = m.ignoreCount;
+            bp.logMessage = m.logMessage;
+            if (m.rankFilter >= 0) bp.rankFilter.push_back(m.rankFilter);
             state.breakpoints.push_back(std::move(bp));
         }
     }
@@ -634,19 +651,21 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
         for (const auto& w : state.watchedVariables) m_differentialGrid->addVariableColumn(w);
     }
     m_persistentBreakpoints.clear();
+    m_breakpointRankMeta.clear();
     if (m_coordinator) m_coordinator->clearBreakpoints();
     if (!state.breakpoints.empty()) {
         for (const auto& bp : state.breakpoints) {
             if (!bp.file.isEmpty() && bp.line > 0) {
-                m_persistentBreakpoints[bp.file].insert(bp.line);
-                if (m_editorTabManager) {
-                    for (SourceCodeView* v : m_editorTabManager->viewsForFile(bp.file)) {
-                        if (v) v->setBreakpoints(m_persistentBreakpoints[bp.file]);
-                    }
-                }
+                const QFileInfo fi(bp.file);
+                const QString absPath = fi.absoluteFilePath();
+                const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+                m_persistentBreakpoints[absPath].insert(bp.line);
+                const int targetRank = bp.rankFilter.empty() ? -1 : bp.rankFilter.front();
+                const BreakpointRankMeta meta{targetRank, bp.condition, bp.ignoreCount, bp.logMessage, bp.enabled};
+                m_breakpointRankMeta[absPath][bp.line] = meta;
+                if (canonPath != absPath) m_breakpointRankMeta[canonPath][bp.line] = meta;
                 if (m_coordinator && bp.enabled) {
-                    const int targetRank = bp.rankFilter.empty() ? -1 : bp.rankFilter.front();
-                    m_coordinator->setBreakpoint(bp.file, bp.line, bp.condition, targetRank);
+                    m_coordinator->setBreakpoint(absPath, bp.line, bp.condition, targetRank);
                 }
             }
         }
@@ -655,18 +674,27 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
             QString file;
             int line = 0;
             if (parseSessionBreakpointSpec(bp, &file, &line)) {
-                m_persistentBreakpoints[file].insert(line);
-                if (m_coordinator) m_coordinator->setBreakpoint(file, line, QString(), -1);
+                const QString absPath = QFileInfo(file).absoluteFilePath();
+                m_persistentBreakpoints[absPath].insert(line);
+                if (m_coordinator) m_coordinator->setBreakpoint(absPath, line, QString(), -1);
             }
         }
     }
+    if (m_editorTabManager) {
+        for (SourceCodeView* v : m_editorTabManager->openViews()) {
+            if (!v || v->currentFile().isEmpty()) continue;
+            const QString absPath = QFileInfo(v->currentFile()).absoluteFilePath();
+            v->setBreakpoints(m_persistentBreakpoints.value(absPath));
+            syncTabBreakpointMetadata(v);
+        }
+    }
+    refreshBreakpointsDock();
     if (m_pointerGraphDialog) {
         for (const QString& root : state.pinnedGraphRoots) m_pointerGraphDialog->pinRootExpression(root);
     }
     if (state.rankCount >= 1 && m_rankCountSpin) m_rankCountSpin->setValue((std::min)(state.rankCount, m_rankCountSpin->maximum()));
     if (!state.selectedRanks.empty()) {
-        m_focusedRank = state.selectedRanks.front();
-        onRankSelected(m_focusedRank);
+        setFocusedRank(state.selectedRanks.front());
     }
     if (showStatusMessage && statusBar()) {
         statusBar()->showMessage(QStringLiteral("Loaded session snapshot '%1'").arg(name), 3000);

@@ -359,21 +359,21 @@ void MainWindow::setupBreakpointsDock() {
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointAddRequested, this, [this](const QString& sym) {
     auto& mgr = gridlock::core::BreakpointManager::instance();
     if (mgr.addSymbolicBreakpoint(sym)) {
-      mgr.saveToConfig(activeTargetBinaryPath());
+      mgr.saveToConfig();
       if (m_coordinator) m_coordinator->setSymbolicBreakpoint(sym, QString(), -1, true);
     }
   });
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointRemoveRequested, this, [this](const QString& sym) {
     auto& mgr = gridlock::core::BreakpointManager::instance();
     if (mgr.removeSymbolicBreakpoint(sym)) {
-      mgr.saveToConfig(activeTargetBinaryPath());
+      mgr.saveToConfig();
       if (m_coordinator) m_coordinator->removeSymbolicBreakpoint(sym);
     }
   });
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointToggled, this, [this](const QString& sym, bool en) {
     auto& mgr = gridlock::core::BreakpointManager::instance();
     if (mgr.setSymbolicBreakpointEnabled(sym, en)) {
-      mgr.saveToConfig(activeTargetBinaryPath());
+      mgr.saveToConfig();
       if (m_coordinator) m_coordinator->setSymbolicBreakpointEnabled(sym, en);
     }
   });
@@ -387,23 +387,48 @@ void MainWindow::setupBreakpointsDock() {
     m_breakpointRankMeta[absPath][line].enabled = en;
     if (canonPath != absPath) m_breakpointRankMeta[canonPath][line].enabled = en;
     if (m_editorTabManager) {
-      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
+      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(absPath)) {
         if (sv) sv->setBreakpointEnabled(line, en);
       }
     }
-    persistBreakpointMetadataToConfig(activeTargetBinaryPath());
-    if (m_coordinator) m_coordinator->setBreakpointEnabled(file, line, en);
+    persistBreakpointMetadataToConfig();
+    if (m_coordinator) m_coordinator->setBreakpointEnabled(absPath, line, en);
     refreshBreakpointsDock();
   });
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointRemoveRequested, this, [this](const QString& file, int line) {
+    const QFileInfo fi(file);
+    const QString absPath = fi.absoluteFilePath();
+    const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+    bool toggledOpenView = false;
     if (m_editorTabManager) {
-      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
-        if (sv && sv->hasBreakpoint(line)) sv->toggleBreakpoint(line);
+      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(absPath)) {
+        if (sv && sv->hasBreakpoint(line)) {
+          sv->toggleBreakpoint(line);
+          toggledOpenView = true;
+        }
       }
     }
-    m_persistentBreakpoints[file].remove(line);
-    if (m_persistentBreakpoints[file].isEmpty()) m_persistentBreakpoints.remove(file);
-    persistBreakpointMetadataToConfig(activeTargetBinaryPath());
+    for (const QString& key : {file, absPath, canonPath}) {
+      if (key.isEmpty()) continue;
+      m_persistentBreakpoints[key].remove(line);
+      if (m_persistentBreakpoints[key].isEmpty()) m_persistentBreakpoints.remove(key);
+      m_breakpointRankMeta[key].remove(line);
+      if (m_breakpointRankMeta[key].isEmpty()) m_breakpointRankMeta.remove(key);
+    }
+    if (!toggledOpenView) {
+      auto& reg = gridlock::core::execution::EventPointRegistry::instance();
+      for (const auto& ep : reg.allEventPoints()) {
+        if ((ep.type == gridlock::core::execution::EventPointType::SourceBreakpoint ||
+             ep.type == gridlock::core::execution::EventPointType::Tracepoint) &&
+            ep.line == line &&
+            (ep.file == absPath || ep.file == canonPath || ep.file == file)) {
+          (void)reg.removeEventPoint(ep.id);
+        }
+      }
+      if (m_coordinator) m_coordinator->removeBreakpoint(absPath, line);
+    }
+    gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
+    persistBreakpointMetadataToConfig();
     refreshBreakpointsDock();
   });
 
@@ -524,7 +549,7 @@ void MainWindow::setupExecutionControlDock() {
                 if (m_coordinator && !absPath.isEmpty()) m_coordinator->removeBreakpoint(absPath, spec.line);
                 if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
                   gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
-                  persistBreakpointMetadataToConfig(activeTargetBinaryPath());
+                  persistBreakpointMetadataToConfig();
                 }
                 refreshBreakpointsDock();
               }
@@ -534,7 +559,7 @@ void MainWindow::setupExecutionControlDock() {
                 (void)gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(sym);
                 if (m_coordinator) m_coordinator->removeSymbolicBreakpoint(sym);
                 if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
-                  gridlock::core::BreakpointManager::instance().saveToConfig(activeTargetBinaryPath());
+                  gridlock::core::BreakpointManager::instance().saveToConfig();
                 }
                 refreshBreakpointsDock();
               }

@@ -595,6 +595,102 @@ class TestExecutionControlCore : public QObject {
     QCOMPARE(srcBp.effectiveTargetLabel(), QStringLiteral("bp%2file.cpp:33"));
     QCOMPARE(srcBp.effectiveTargetTooltip(), QStringLiteral("/tmp/ws/bp%2file.cpp:33"));
   }
+
+  void testTimepointPathsReferToSameSource() {
+    QVERIFY(!TimepointTracker::pathsReferToSameSource(QStringLiteral("/repo/a/main.cpp"),
+                                                      QStringLiteral("/repo/b/main.cpp")));
+    QVERIFY(TimepointTracker::pathsReferToSameSource(QStringLiteral("/repo/a/main.cpp"),
+                                                     QStringLiteral("main.cpp")));
+    QVERIFY(TimepointTracker::pathsReferToSameSource(QStringLiteral("main.cpp"),
+                                                     QStringLiteral("/repo/b/main.cpp")));
+    QVERIFY(TimepointTracker::pathsReferToSameSource(QStringLiteral("/repo/a/main.cpp"),
+                                                     QStringLiteral("/repo/a/main.cpp")));
+    QVERIFY(!TimepointTracker::pathsReferToSameSource(QStringLiteral("/repo/a/main.cpp"),
+                                                      QStringLiteral("other.cpp")));
+  }
+
+  void testActionPipelineTracepointHitCountOnceAndSequence() {
+    auto& reg = EventPointRegistry::instance();
+    auto& hist = HitHistoryStore::instance();
+    reg.clear();
+    hist.clear();
+    gridlock::core::BreakpointManager::instance().clearTraceTelemetry();
+
+    EventPointSpec tp;
+    tp.type = EventPointType::Tracepoint;
+    tp.file = QStringLiteral("solver.cpp");
+    tp.line = 77;
+    tp.actions = {EventAction::logMessage(QStringLiteral("rank={rank} hit"))};
+    const uint64_t tpId = reg.addEventPoint(tp);
+
+    ActionPipeline pipeline(&reg);
+    SessionRuntimeContext rt;
+    rt.backend = DebuggerBackendKind::GdbMi3;
+
+    const auto res = pipeline.processHit(tpId, TriggerContext{2, 1, {}}, rt);
+    QVERIFY(res.fired);
+    QCOMPARE(res.hitNumber, uint64_t{1});
+    QCOMPARE(reg.eventPoint(tpId)->hitCount, uint64_t{1});
+    QCOMPARE(pipeline.history().records().size(), 1);
+    QCOMPARE(hist.records().size(), 0);
+    QVERIFY(res.historyRecord.sequence > 0);
+    QCOMPARE(res.historyRecord.sequence, pipeline.history().records().front().sequence);
+
+    reg.clear();
+    hist.clear();
+  }
+
+  void testEventPointSerializerReplaceEmitsRemovalAndAdvancesDisplayCode() {
+    EventPointRegistry reg;
+    const uint64_t origId = reg.addEventPoint(makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("old.cpp:10")));
+    QVERIFY(origId > 0);
+
+    // Export a JSON payload containing BP-005 so replace-mode import must emit removal and advance next BP sequence to BP-006.
+    EventPointRegistry srcReg;
+    EventPointSpec importedBp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("new.cpp:20"));
+    importedBp.id = 42;
+    importedBp.displayCode = QStringLiteral("BP-005");
+    (void)srcReg.addEventPoint(importedBp);
+    const QByteArray payload = srcReg.exportToJson(QStringLiteral("replace_test"));
+
+    QSignalSpy specRemovedSpy(&reg, &EventPointRegistry::eventPointSpecRemoved);
+    QSignalSpy idRemovedSpy(&reg, &EventPointRegistry::eventPointRemoved);
+    QString err;
+    QVERIFY2(reg.importFromJson(payload, /*replaceExisting=*/true, &err), qPrintable(err));
+    QCOMPARE(specRemovedSpy.count(), 1);
+    QCOMPARE(idRemovedSpy.count(), 1);
+    QCOMPARE(idRemovedSpy.at(0).at(0).toULongLong(), origId);
+
+    // Adding a new SourceBreakpoint must get BP-006 rather than colliding with BP-001 or BP-005.
+    const uint64_t nextId = reg.addEventPoint(makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("after.cpp:30")));
+    QCOMPARE(reg.eventPoint(nextId)->displayCode, QStringLiteral("BP-006"));
+
+    // Merge-mode import must remap dependsOnId BEFORE eventPointAdded fires.
+    EventPointRegistry depSrc;
+    EventPointSpec depA = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("a.cpp:1"));
+    depA.file = QStringLiteral("a.cpp");
+    depA.line = 1;
+    depA.id = 100;
+    const uint64_t aId = depSrc.addEventPoint(depA);
+    EventPointSpec depB = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("b.cpp:2"));
+    depB.file = QStringLiteral("b.cpp");
+    depB.line = 2;
+    depB.id = 200;
+    depB.dependsOnId = aId;
+    (void)depSrc.addEventPoint(depB);
+    const QByteArray depJson = depSrc.exportToJson(QStringLiteral("merge_dep"));
+
+    uint64_t observedDepOnAdd = 0;
+    QObject::connect(&reg, &EventPointRegistry::eventPointAdded, [&](uint64_t addedId) {
+      if (const auto sp = reg.eventPoint(addedId); sp && sp->file == QStringLiteral("b.cpp")) {
+        observedDepOnAdd = sp->dependsOnId;
+      }
+    });
+    QVERIFY(reg.importFromJson(depJson, /*replaceExisting=*/false, &err));
+    QVERIFY(observedDepOnAdd > 0);
+    QVERIFY(observedDepOnAdd != 100);
+    QVERIFY(reg.contains(observedDepOnAdd));
+  }
 };
 
 QTEST_MAIN(TestExecutionControlCore)

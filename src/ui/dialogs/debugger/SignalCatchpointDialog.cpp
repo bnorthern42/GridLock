@@ -265,9 +265,13 @@ void SignalCatchpointDialog::setupUi() {
 }
 
 void SignalCatchpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
-  if (m_coordinator == coordinator) return;
+  if (m_coordinator == coordinator) {
+    if (!coordinator && !m_catchpoints.isEmpty()) onCatchpointsUpdated({});
+    return;
+  }
   if (m_coordinator) disconnect(m_coordinator, nullptr, this, nullptr);
   m_coordinator = coordinator;
+  onCatchpointsUpdated({});
   if (m_coordinator) {
     connect(m_coordinator, &IBackendCoordinator::signalDispositionsReady,
             this, &SignalCatchpointDialog::onSignalDispositionsReady, Qt::UniqueConnection);
@@ -460,6 +464,8 @@ void SignalCatchpointDialog::onCatchpointsUpdated(const QVector<CatchpointSpec>&
         : (cp.kind == CatchpointSpec::Kind::CppRethrow) ? QStringLiteral("C++ rethrow")
         : (cp.kind == CatchpointSpec::Kind::CppCatch)   ? QStringLiteral("C++ catch")
         : (cp.kind == CatchpointSpec::Kind::Syscall)    ? QStringLiteral("Syscall")
+        : (cp.kind == CatchpointSpec::Kind::Fork)       ? QStringLiteral("Process Fork")
+        : (cp.kind == CatchpointSpec::Kind::Exec)       ? QStringLiteral("Process Exec")
         : (cp.kind == CatchpointSpec::Kind::LoadLib)    ? QStringLiteral("Library Load (dlopen)")
                                                         : QStringLiteral("Library Unload (dlclose)");
     auto* idItem = new QTableWidgetItem(cp.gdbId > 0 ? QString::number(cp.gdbId) : QStringLiteral("Pending"));

@@ -34,6 +34,9 @@
 #include <QTableWidget>
 #include <QWidget>
 
+class QHideEvent;
+class QTimer;
+
 namespace gridlock::ui {
 
 /**
@@ -67,7 +70,7 @@ class ExecutionControlDock : public QDockWidget {
       core::execution::EventPointRegistry* registry = nullptr,
       core::execution::HitHistoryStore* historyStore = nullptr,
       QWidget* parent = nullptr);
-  ~ExecutionControlDock() override = default;
+  ~ExecutionControlDock() override;
 
   /** @brief Selects a left-sidebar navigation item and updates the main pane. */
   void selectCategory(SidebarCategory category);
@@ -188,6 +191,7 @@ class ExecutionControlDock : public QDockWidget {
 
  protected:
   void showEvent(QShowEvent* event) override;
+  void hideEvent(QHideEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
 
  signals:
@@ -220,6 +224,8 @@ class ExecutionControlDock : public QDockWidget {
   void refreshHitHistoryTable();
   void rebuildActionPills(const QVector<core::execution::EventAction>& actions);
   void commitDetailEditsToRegistry();
+  void applySignalDispositions(const QVector<SignalDisposition>& dispositions);
+  void flushFloatingSizePersistence();
   void refreshSecondaryPages();
   void updateFooterLabels();
 
@@ -236,6 +242,8 @@ class ExecutionControlDock : public QDockWidget {
   QMetaObject::Connection m_timepointIntervalConn;
   QMetaObject::Connection m_timepointLogConn;
   QSize m_lastFloatingSize;
+  QTimer* m_resizePersistTimer = nullptr;
+  bool m_resizePersistDirty = false;
   QPointer<IBackendCoordinator> m_coordinator;
   SidebarCategory m_activeCategory = SidebarCategory::Breakpoints;
   uint64_t m_selectedEventPointId = 0;

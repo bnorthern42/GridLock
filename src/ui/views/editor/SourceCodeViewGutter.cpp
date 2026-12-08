@@ -278,9 +278,7 @@ const QHash<int, SourceCodeView::BreakpointVisualInfo>& SourceCodeView::breakpoi
 
 void SourceCodeView::setBreakpoints(const QSet<int>& bps) {
     const QHash<int, BreakpointVisualInfo> prevInfo = breakpointVisualInfoMap();
-    for (const auto& bp : m_anchoredBreakpoints) {
-        if (bp.anchorId != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(bp.anchorId);
-    }
+    for (const auto& bp : m_anchoredBreakpoints) if (bp.anchorId != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(bp.anchorId);
     m_anchoredBreakpoints.clear();
     for (int ln : bps) {
         if (ln <= 0) continue;
@@ -292,9 +290,7 @@ void SourceCodeView::setBreakpoints(const QSet<int>& bps) {
 }
 
 void SourceCodeView::syncBreakpointMetadata(const QHash<int, BreakpointVisualInfo>& metaByLine) {
-    for (const auto& bp : m_anchoredBreakpoints) {
-        if (bp.anchorId != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(bp.anchorId);
-    }
+    for (const auto& bp : m_anchoredBreakpoints) if (bp.anchorId != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(bp.anchorId);
     m_anchoredBreakpoints.clear();
     for (auto it = metaByLine.constBegin(); it != metaByLine.constEnd(); ++it) {
         if (it.key() <= 0) continue;
@@ -310,9 +306,7 @@ void SourceCodeView::syncBreakpointMetadata(const QHash<int, BreakpointVisualInf
 
 QSet<int> SourceCodeView::breakpoints() const {
     QSet<int> out;
-    for (const auto& bp : m_anchoredBreakpoints) {
-        if (const int ln = resolvedBreakpointLine(bp); ln > 0) out.insert(ln);
-    }
+    for (const auto& bp : m_anchoredBreakpoints) if (const int ln = resolvedBreakpointLine(bp); ln > 0) out.insert(ln);
     return out;
 }
 
@@ -373,18 +367,20 @@ void SourceCodeView::setBreakpointOptions(int lineOneBased, const QString& condi
     if (lineOneBased <= 0) return;
     const int rf = breakpointRankFilterForLine(lineOneBased);
     const QString cleanCond = condition.trimmed(), cleanLog = logMessage.trimmed();
-    const bool needInsert = !hasBreakpoint(lineOneBased) || (breakpointCondition(lineOneBased) != cleanCond);
-    const BreakpointVisualInfo prev = breakpointInfoForLine(lineOneBased);
+    const AnchoredBreakpoint* existing = findBreakpointConst(lineOneBased);
+    const bool needInsert = !existing || (breakpointCondition(lineOneBased) != cleanCond);
+    const BreakpointVisualInfo prev = existing ? existing->info : BreakpointVisualInfo{};
+    QString preservedScope = existing ? existing->suspendScope : QString();
+    if (preservedScope.isEmpty()) preservedScope = !cleanLog.isEmpty() ? QStringLiteral("None") : ((rf >= 0) ? QStringLiteral("Rank") : QStringLiteral("All"));
     upsertAnchoredBreakpoint(lineOneBased,
                              BreakpointVisualInfo{rf, cleanCond, (std::max)(0, ignoreCount), cleanLog, prev.enabled, prev.temporary, prev.commands},
-                             (rf >= 0) ? QStringLiteral("Rank") : QStringLiteral("All"));
-    if (needInsert) setRankBreakpoint(lineOneBased, rf, cleanCond);
-    else {
+                             preservedScope);
+    if (needInsert) {
+        setRankBreakpoint(lineOneBased, rf, cleanCond);
+        if (AnchoredBreakpoint* bp = findBreakpointMutable(lineOneBased)) bp->suspendScope = preservedScope;
+    } else {
         highlightCurrentLine();
-        if (m_lineNumberArea) {
-            if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased));
-            m_lineNumberArea->update();
-        }
+        if (m_lineNumberArea) { if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased)); m_lineNumberArea->update(); }
     }
     emit breakpointOptionsChanged(m_currentFilePath, lineOneBased, (std::max)(0, ignoreCount), cleanLog);
 }
@@ -395,10 +391,7 @@ void SourceCodeView::setBreakpointEnabled(int lineOneBased, bool enabled) {
     bp->info.enabled = enabled;
     syncGutterBpToRegistry(m_currentFilePath, lineOneBased, bp->info);
     highlightCurrentLine();
-    if (m_lineNumberArea) {
-        if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased));
-        m_lineNumberArea->update();
-    }
+    if (m_lineNumberArea) { if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased)); m_lineNumberArea->update(); }
     emit breakpointEnabledToggled(m_currentFilePath, lineOneBased, enabled);
 }
 
@@ -406,15 +399,24 @@ void SourceCodeView::setTemporaryBreakpoint(int lineOneBased, int rankFilter, co
     if (lineOneBased <= 0) return;
     const int normRank = (rankFilter < 0) ? -1 : rankFilter;
     const QString cleanCond = condition.trimmed();
-    BreakpointVisualInfo info = breakpointInfoForLine(lineOneBased);
-    info.rankFilter = normRank; info.condition = cleanCond; info.enabled = true; info.temporary = true;
-    upsertAnchoredBreakpoint(lineOneBased, info, (normRank >= 0) ? QStringLiteral("Rank") : QStringLiteral("All"));
+    const AnchoredBreakpoint* existing = findBreakpointConst(lineOneBased);
+    BreakpointVisualInfo info = existing ? existing->info : BreakpointVisualInfo{};
+    info.rankFilter = normRank; info.condition = cleanCond; info.temporary = true;
+    if (!existing) info.enabled = true;
+    const QString scope = (existing && !existing->suspendScope.isEmpty()) ? existing->suspendScope : ((normRank >= 0) ? QStringLiteral("Rank") : QStringLiteral("All"));
+    upsertAnchoredBreakpoint(lineOneBased, info, scope);
     highlightCurrentLine();
-    if (m_lineNumberArea) {
-        if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased));
-        m_lineNumberArea->update();
-    }
+    if (m_lineNumberArea) { if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased)); m_lineNumberArea->update(); }
     emit temporaryBreakpointInserted(m_currentFilePath, lineOneBased, cleanCond, normRank);
+}
+
+void SourceCodeView::setBreakpointTemporary(int lineOneBased, bool temporary) {
+    if (temporary) { setTemporaryBreakpoint(lineOneBased, breakpointRankFilterForLine(lineOneBased), breakpointCondition(lineOneBased)); return; }
+    if (AnchoredBreakpoint* bp = findBreakpointMutable(lineOneBased); bp && bp->info.temporary) {
+        bp->info.temporary = false;
+        syncGutterBpToRegistry(m_currentFilePath, lineOneBased, bp->info);
+        if (m_lineNumberArea) { if (m_hoveredGutterLine == lineOneBased) m_lineNumberArea->setToolTip(breakpointTooltipForLine(lineOneBased)); m_lineNumberArea->update(); }
+    }
 }
 
 void SourceCodeView::setBreakpointCommands(int lineOneBased, const QStringList& commands) {

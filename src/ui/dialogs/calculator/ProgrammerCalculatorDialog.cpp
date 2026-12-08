@@ -22,6 +22,7 @@
 #include <QStyle>
 #include <QVBoxLayout>
 
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
 namespace gridlock::ui {
@@ -56,7 +57,7 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     setModal(false);
 
     // Load user defaults from QSettings ("tools/calcDefaultWidth" and "tools/calcDefaultSigned").
-    QSettings settings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int savedWidth = settings.value(QStringLiteral("tools/calcDefaultWidth"), 64).toInt();
     m_wordWidth = (savedWidth == 8 || savedWidth == 16 || savedWidth == 32 || savedWidth == 64) ? savedWidth : 64;
     m_signedMode = settings.value(QStringLiteral("tools/calcDefaultSigned"), false).toBool();

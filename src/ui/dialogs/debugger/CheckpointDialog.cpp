@@ -317,6 +317,10 @@ void CheckpointDialog::setupUi() {
 
 void CheckpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
   if (m_coordinator == coordinator) {
+    if (!coordinator && !m_checkpoints.isEmpty()) {
+      m_checkpoints.clear();
+      rebuildCheckpointTable();
+    }
     refreshSafetyScan();
     return;
   }
@@ -346,8 +350,10 @@ void CheckpointDialog::setFocusedRank(int rank) {
   refreshSafetyScan();
   if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
     m_checkpoints = gdb->checkpointsForRank(m_focusedRank);
-    rebuildCheckpointTable();
+  } else {
+    m_checkpoints.clear();
   }
+  rebuildCheckpointTable();
   if (m_coordinator) m_coordinator->requestCheckpoints(m_focusedRank);
 }
 

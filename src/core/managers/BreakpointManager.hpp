@@ -97,7 +97,8 @@ class BreakpointManager : public QObject {
   [[nodiscard]] static QString formatDisplayLabel(const BreakpointConfig& bc);
 
   /** @brief Appends a timestamped rank telemetry record from a tracepoint/logpoint hit. */
-  void recordTraceTelemetry(int rank, const QString& target, const QString& message);
+  void recordTraceTelemetry(int rank, const QString& target, const QString& message,
+                            bool syncExecutionControl = true);
 
   /** @brief Returns recorded tracepoint/logpoint telemetry entries. */
   [[nodiscard]] const QVector<TraceTelemetryRecord>& traceTelemetry() const noexcept { return m_traceTelemetry; }

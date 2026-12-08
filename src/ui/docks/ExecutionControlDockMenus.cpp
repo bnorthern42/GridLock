@@ -13,10 +13,13 @@
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHideEvent>
 #include <QMenu>
 #include <QPointer>
 #include <QResizeEvent>
 #include <QSettings>
+#include <QSignalBlocker>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -46,12 +49,64 @@ QSize ExecutionControlDock::preferredFloatingSize(const QSize& maxBounds) const 
   return sz;
 }
 
+ExecutionControlDock::~ExecutionControlDock() {
+  flushFloatingSizePersistence();
+}
+
+void ExecutionControlDock::flushFloatingSizePersistence() {
+  if (m_resizePersistTimer) m_resizePersistTimer->stop();
+  if (!m_resizePersistDirty) return;
+  m_resizePersistDirty = false;
+  if (m_lastFloatingSize.isValid() && m_lastFloatingSize.width() >= 760 && m_lastFloatingSize.height() >= 520) {
+    QSettings s(core::ConfigManager::instance().debuggerSettingsPath(), QSettings::IniFormat);
+    s.setValue(QStringLiteral("ui/execution_control_popup_size"), m_lastFloatingSize);
+    s.sync();
+  }
+}
+
+void ExecutionControlDock::hideEvent(QHideEvent* event) {
+  flushFloatingSizePersistence();
+  QDockWidget::hideEvent(event);
+}
+
 void ExecutionControlDock::resizeEvent(QResizeEvent* event) {
   QDockWidget::resizeEvent(event);
   if (isFloating() && isVisible() && width() >= 760 && height() >= 520) {
     m_lastFloatingSize = size();
-    QSettings s(core::ConfigManager::instance().debuggerSettingsPath(), QSettings::IniFormat);
-    s.setValue(QStringLiteral("ui/execution_control_popup_size"), m_lastFloatingSize);
+    m_resizePersistDirty = true;
+    if (!m_resizePersistTimer) {
+      m_resizePersistTimer = new QTimer(this);
+      m_resizePersistTimer->setSingleShot(true);
+      connect(m_resizePersistTimer, &QTimer::timeout, this, [this]() { flushFloatingSizePersistence(); });
+    }
+    m_resizePersistTimer->start(300);
+  }
+}
+
+void ExecutionControlDock::applySignalDispositions(const QVector<SignalDisposition>& dispositions) {
+  if (!m_signalTable || dispositions.isEmpty()) return;
+  QHash<QString, SignalDisposition> byName;
+  byName.reserve(dispositions.size());
+  for (const auto& d : dispositions) {
+    byName.insert(d.signal.trimmed().toUpper(), d);
+  }
+  for (int r = 0; r < m_signalTable->rowCount(); ++r) {
+    const auto* nameItem = m_signalTable->item(r, 0);
+    if (!nameItem) continue;
+    const auto it = byName.constFind(nameItem->text().trimmed().toUpper());
+    if (it == byName.constEnd()) continue;
+    if (auto* stopCb = qobject_cast<QCheckBox*>(m_signalTable->cellWidget(r, 1))) {
+      QSignalBlocker blk(stopCb);
+      stopCb->setChecked(it->stop);
+    }
+    if (auto* printCb = qobject_cast<QCheckBox*>(m_signalTable->cellWidget(r, 2))) {
+      QSignalBlocker blk(printCb);
+      printCb->setChecked(it->print);
+    }
+    if (auto* passCb = qobject_cast<QCheckBox*>(m_signalTable->cellWidget(r, 3))) {
+      QSignalBlocker blk(passCb);
+      passCb->setChecked(it->pass);
+    }
   }
 }
 

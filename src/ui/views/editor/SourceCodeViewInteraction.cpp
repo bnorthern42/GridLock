@@ -304,7 +304,7 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
             .removeRequested = dlg.isRemoveRequested()});
         if (accepted && !dlg.isRemoveRequested()) {
             setBreakpointOptions(lineNum, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
-            if (dlg.isTemporary() && !curMeta.temporary) setTemporaryBreakpoint(lineNum, breakpointRankFilterForLine(lineNum), dlg.condition());
+            if (dlg.isTemporary() != curMeta.temporary) setBreakpointTemporary(lineNum, dlg.isTemporary());
             setBreakpointCommands(lineNum, dlg.commands());
             if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineNum);
         }

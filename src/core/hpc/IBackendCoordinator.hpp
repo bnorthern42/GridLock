@@ -91,6 +91,8 @@ struct CatchpointSpec {
     CppRethrow,  ///< Break on C++ `rethrow` (`-catch-rethrow [-r <regex>]`).
     CppCatch,    ///< Break on C++ `catch` (`-catch-catch [-r <regex>]`).
     Syscall,     ///< Break on Linux syscall entry/exit (`catch syscall <filter>`).
+    Fork,        ///< Break on process fork (`catch fork`).
+    Exec,        ///< Break on process exec (`catch exec`).
     LoadLib,     ///< Break on shared-library load / `dlopen` (`-catch-load [-r <regex>]`).
     UnloadLib    ///< Break on shared-library unload / `dlclose` (`-catch-unload [-r <regex>]`).
   };

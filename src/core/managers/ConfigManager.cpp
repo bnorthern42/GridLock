@@ -153,6 +153,11 @@ std::vector<std::pair<QString, QString>> ConfigManager::sourceSubstitutions() co
   return out;
 }
 
+namespace detail {
+bool loadTomlForUpdate(const QString& filePath, toml::table& outTbl);
+bool writeTomlAtomically(const QString& filePath, const toml::table& tbl);
+}  // namespace detail
+
 void ConfigManager::saveSourceSubstitutions(const std::vector<std::pair<QString, QString>>& rules) {
   std::vector<std::pair<QString, QString>> cleaned;
   cleaned.reserve(rules.size());
@@ -170,12 +175,8 @@ void ConfigManager::saveSourceSubstitutions(const std::vector<std::pair<QString,
     const QString workspaceFile = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
 
     toml::table tbl;
-    if (QFileInfo::exists(workspaceFile)) {
-      try {
-        tbl = toml::parse_file(workspaceFile.toStdString());
-      } catch (...) {
-        tbl = toml::table();
-      }
+    if (!detail::loadTomlForUpdate(workspaceFile, tbl)) {
+      return;
     }
 
     toml::table dbgTbl;
@@ -188,15 +189,7 @@ void ConfigManager::saveSourceSubstitutions(const std::vector<std::pair<QString,
     }
     dbgTbl.insert_or_assign("source_map", std::move(mapTbl));
     tbl.insert_or_assign("debugger", std::move(dbgTbl));
-
-    std::ostringstream oss;
-    oss << tbl << "\n";
-    const QByteArray payload = QByteArray::fromStdString(oss.str());
-    QSaveFile sf(workspaceFile);
-    if (sf.open(QIODevice::WriteOnly | QIODevice::Text) &&
-        sf.write(payload) == payload.size()) {
-      (void)sf.commit();
-    }
+    (void)detail::writeTomlAtomically(workspaceFile, tbl);
     return;
   }
 
@@ -239,15 +232,13 @@ void ConfigManager::saveHpcSettings(const HpcSettings& hs) {
              static_cast<int>(std::clamp(hs.attachRetryTimeout, std::chrono::seconds(2), std::chrono::seconds(120)) /
                               std::chrono::seconds(1)));
   s.sync();
-  auto it = m_slurmMenuVisibilityListeners.begin();
-  while (it != m_slurmMenuVisibilityListeners.end()) {
-    if (it->first.isNull()) {
-      it = m_slurmMenuVisibilityListeners.erase(it);
-    } else {
-      auto cb = it->second;
-      ++it;
-      if (cb) cb(hs.enableSlurmMenu);
-    }
+  m_slurmMenuVisibilityListeners.erase(
+      std::remove_if(m_slurmMenuVisibilityListeners.begin(), m_slurmMenuVisibilityListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_slurmMenuVisibilityListeners.end());
+  const auto snapshot = m_slurmMenuVisibilityListeners;
+  for (const auto& [guard, cb] : snapshot) {
+    if (!guard.isNull() && cb) cb(hs.enableSlurmMenu);
   }
 }
 

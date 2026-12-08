@@ -753,6 +753,7 @@ void MainWindow::onRankBreakpointChanged(const QString& file, int line, bool isS
     }
     gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
     persistBreakpointMetadataToConfig();
+    refreshBreakpointsDock();
     if (m_coordinator) {
         m_coordinator->setProperty("gl_pending_bp_rank_key", QString("%1:%2").arg(absPath).arg(line));
         m_coordinator->setProperty("gl_pending_bp_rank_val", rankFilter < 0 ? -1 : rankFilter);

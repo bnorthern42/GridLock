@@ -270,6 +270,9 @@ void PreferencesDialog::apply() {
     s.setValue("appearance/code_font_family", m_appearancePage->codeFontFamily()); s.setValue("appearance/code_font_size", m_appearancePage->codeFontSize());
     s.sync();
     auto& cfg = gridlock::core::ConfigManager::instance();
+    if (m_appearancePage && !m_appearancePage->selectedTheme().trimmed().isEmpty()) {
+        cfg.setThemeName(m_appearancePage->selectedTheme());
+    }
     cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
     cfg.setReducedMotion(m_appearancePage->reducedMotion());
     auto& tm = gridlock::core::managers::ThemeManager::instance();

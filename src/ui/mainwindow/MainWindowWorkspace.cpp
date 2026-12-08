@@ -149,6 +149,7 @@ void MainWindow::setupDocks() {
             }
             gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
             persistBreakpointMetadataToConfig();
+            refreshBreakpointsDock();
             if (m_disassemblyView) {
               const uint64_t bpAddr = sourceLineToAddress(line);
               if (bpAddr != 0ULL && m_disassemblyView->isBookmarked(bpAddr) != isSet) m_disassemblyView->toggleBookmark(bpAddr);

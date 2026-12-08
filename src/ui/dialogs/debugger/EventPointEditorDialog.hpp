@@ -69,6 +69,10 @@ class EventPointEditorDialog : public QDialog {
   /** @brief Assembles an `EventPointSpec` from the current dialog state without mutating the registry. */
   [[nodiscard]] core::execution::EventPointSpec buildSpec() const;
 
+  /** @brief Expands a `TriggerScope` into target rank indices (`{-1}` only for `AllRanks`; empty if explicit filter matches no ranks). */
+  [[nodiscard]] static QVector<int> expandRankTargets(const core::execution::TriggerScope& scope,
+                                                      const IBackendCoordinator* coordinator);
+
   /** @brief Synchronizes a created `EventPointSpec` onto an active `IBackendCoordinator` across matching ranks. */
   static void syncSpecToCoordinator(const core::execution::EventPointSpec& spec,
                                     IBackendCoordinator* coordinator);
