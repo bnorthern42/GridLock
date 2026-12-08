@@ -24,6 +24,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <cstring>
 #include <memory>
 
 namespace {
@@ -368,6 +369,87 @@ class TestRegisterSimdAndMpir : public QObject {
     w.clearRankPairFilter();
     QCOMPARE(w.postedReceivesTable()->rowCount(), 1);
     QCOMPARE(w.pendingSendsTable()->rowCount(), 1);
+  }
+
+  void testMpirUnexpectedActualFieldsProcessHasQueuesAndBoundedStrings() {
+    using namespace gridlock::core::mpir;
+
+    struct FakeMpirState {
+      int activeRank = -1;
+      int commIter = 0;
+      int opClass = -1;
+      int opIter = 0;
+      int processHasQueuesCalls = 0;
+    };
+    static FakeMpirState g_state;
+    g_state = {};
+
+    mqs_basic_entrypoints ep{};
+    static const mqs_process_callbacks* g_procCbs = nullptr;
+    ep.setup_process = [](mqs_process* proc, const mqs_process_callbacks* cbs) -> int {
+      g_procCbs = cbs;
+      g_state.activeRank = (cbs && cbs->mqs_get_global_rank_fp) ? cbs->mqs_get_global_rank_fp(proc) : 0;
+      return MQS_OK;
+    };
+    ep.process_has_queues = [](mqs_process* proc, char** msg) -> int {
+      ++g_state.processHasQueuesCalls;
+      const int r = (g_procCbs && g_procCbs->mqs_get_global_rank_fp) ? g_procCbs->mqs_get_global_rank_fp(proc) : 0;
+      if (r == 1) {
+        static char kNoQueues[] = "rank 1 has no queues";
+        if (msg) *msg = kNoQueues;
+        return MQS_FIRST_USER_CODE;
+      }
+      return MQS_OK;
+    };
+    ep.setup_communicator_iterator = [](mqs_process*) -> int {
+      g_state.commIter = 0;
+      return MQS_OK;
+    };
+    ep.get_communicator = [](mqs_process*, mqs_communicator* comm) -> int {
+      if (g_state.commIter > 0) return MQS_END_OF_LIST;
+      std::memset(comm->name, 'C', sizeof(comm->name));  // Intentionally non-NUL-terminated 64-byte field.
+      return MQS_OK;
+    };
+    ep.next_communicator = [](mqs_process*) -> int {
+      ++g_state.commIter;
+      return MQS_END_OF_LIST;
+    };
+    ep.setup_operation_iterator = [](mqs_process*, int opClass) -> int {
+      g_state.opClass = opClass;
+      g_state.opIter = 0;
+      return MQS_OK;
+    };
+    ep.next_operation = [](mqs_process*, mqs_pending_operation* op) -> int {
+      if (g_state.opClass != static_cast<int>(mqs_unexpected_messages) || g_state.opIter > 0) {
+        return MQS_NO_MORE_OPS;
+      }
+      ++g_state.opIter;
+      op->status = mqs_st_pending;
+      op->desired_global_rank = 99;
+      op->actual_global_rank = 3;
+      op->tag_wild = 1;
+      op->desired_tag = -1;
+      op->actual_tag = 42;
+      op->desired_length = 0;
+      op->actual_length = 512;
+      op->buffer = 0x7fff9000ULL;
+      std::memset(op->extra_text[0], 'H', sizeof(op->extra_text[0]));  // Intentionally non-NUL-terminated 64-byte field.
+      return MQS_OK;
+    };
+
+    MpirMessageQueueAdapter adapter;
+    const auto snap = adapter.collectFromEntrypoints(ep, {0, 1});
+    QCOMPARE(g_state.processHasQueuesCalls, 2);
+    QCOMPARE(snap.unexpectedMessages.size(), 1);
+    const auto& u = snap.unexpectedMessages[0];
+    QCOMPARE(u.rank, 0);
+    QCOMPARE(u.peer, 3);
+    QCOMPARE(u.tag, 42);
+    QCOMPARE(u.bytes, 512ULL);
+    QCOMPARE(u.comm.size(), 64);
+    QCOMPARE(u.comm, QString(64, QLatin1Char('C')));
+    QCOMPARE(u.ageOrMatchHint.size(), 64);
+    QCOMPARE(u.ageOrMatchHint, QString(64, QLatin1Char('H')));
   }
 };
 

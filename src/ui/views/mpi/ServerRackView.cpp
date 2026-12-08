@@ -55,11 +55,12 @@ public:
         bool isSelected = option.state & QStyle::State_Selected;
         bool isHovered = option.state & QStyle::State_MouseOver;
 
-        QString status = state.currentState.isEmpty() ? QStringLiteral("idle") : state.currentState.toLower();
-        const bool isDeadlock = (status == QStringLiteral("deadlock") || status == QStringLiteral("deadlocked") || status == QStringLiteral("diverged"));
-        const bool isFinalizing = (status == QStringLiteral("finalizing"));
-        const bool isExited = (status == QStringLiteral("exited"));
-        const bool isIdleOrExited = (status == QStringLiteral("idle") || isExited);
+        const QString status = state.isUnknown() ? QStringLiteral("idle") : state.stateString();
+        const bool isDeadlock = (state.currentState == RankExecutionState::Deadlock ||
+                                 state.currentState == RankExecutionState::Diverged);
+        const bool isFinalizing = state.isFinalizing();
+        const bool isExited = state.isExited();
+        const bool isIdleOrExited = (state.isIdle() || state.isUnknown() || isExited);
         QString pcStr = (isIdleOrExited || !state.registers.contains(16) ||
                          state.registers.value(16).trimmed().isEmpty())
                             ? QStringLiteral("—")
@@ -231,8 +232,7 @@ ServerRackView::ServerRackView(QWidget *parent) : QListWidget(parent) {
  * @return Extracted 64-bit instruction pointer address, or 0ULL when idle.
  */
 uint64_t ServerRackView::extractPcFromState(int rankId, const RankState& state) {
-    if (state.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
-        state.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0) {
+    if (state.isIdle() || state.isExited()) {
         return 0ULL;
     }
     // Helper to safely parse hexadecimal address strings
@@ -291,7 +291,7 @@ void ServerRackView::setSessionIdle(int configuredRanks) {
     for (int i = 0; i < n; ++i) {
         RankState st;
         st.rankId = i;
-        st.currentState = QStringLiteral("idle");
+        st.currentState = RankExecutionState::Idle;
         st.registers[16] = QStringLiteral("—");
         idleRanks.append(st);
     }
@@ -313,9 +313,8 @@ void ServerRackView::updateRanks(const QList<RankState>& ranks) {
         RankState st = ranks[i];
         const int rankId = (st.rankId >= 0) ? st.rankId : i;
         st.rankId = rankId;
-        const bool isIdle = (st.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
-                             st.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0);
-        const bool isRunning = (st.currentState.compare(QStringLiteral("running"), Qt::CaseInsensitive) == 0);
+        const bool isIdle = (st.isIdle() || st.isExited());
+        const bool isRunning = st.isRunning();
         const QString rawReg16 = st.registers.value(16).trimmed();
         const bool hasExplicitHexPc = rawReg16.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive);
         // Ensure register 16 holds a dash when idle/exited, RUNNING... when running without an explicit preview PC, or formatted PC
@@ -361,9 +360,8 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
     }
     RankState normalized = state;
     normalized.rankId = rank;
-    const bool isIdle = (normalized.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
-                         normalized.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0);
-    const bool isRunning = (normalized.currentState.compare(QStringLiteral("running"), Qt::CaseInsensitive) == 0);
+    const bool isIdle = (normalized.isIdle() || normalized.isExited());
+    const bool isRunning = normalized.isRunning();
     const QString rawReg16 = normalized.registers.value(16).trimmed();
     const bool hasExplicitHexPc = rawReg16.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive);
     if (isIdle) {
@@ -384,7 +382,7 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
         const int idx = count();
         RankState placeholder;
         placeholder.rankId = idx;
-        placeholder.currentState = QStringLiteral("idle");
+        placeholder.currentState = RankExecutionState::Idle;
         placeholder.registers[16] = QStringLiteral("-");
         if (m_states.find(idx) == m_states.end()) {
             m_states[idx] = placeholder;
@@ -405,7 +403,7 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
     m_rankCount = count();
     if (QListWidgetItem* item = this->item(rank)) {
         item->setData(Qt::UserRole + 1, QVariant::fromValue(normalized));
-        const bool stateOk = stateMatchesFilter(normalized.currentState, m_stateFilter);
+        const bool stateOk = stateMatchesFilter(normalized.stateString(), m_stateFilter);
         const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rank);
         item->setHidden(!(stateOk && subsetOk));
         doItemsLayout();
@@ -581,7 +579,7 @@ void ServerRackView::applyStateFilter() {
         if (QListWidgetItem* it = item(i)) {
             const int rankId = it->data(Qt::UserRole).toInt();
             const RankState st = it->data(Qt::UserRole + 1).value<RankState>();
-            const bool stateOk = stateMatchesFilter(st.currentState, m_stateFilter);
+            const bool stateOk = stateMatchesFilter(st.stateString(), m_stateFilter);
             const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rankId);
             it->setHidden(!(stateOk && subsetOk));
         }
@@ -649,7 +647,7 @@ QMenu* ServerRackView::createContextMenuForRank(int rankId, QWidget* menuParent)
     selectRank(rankId);
     const auto stIt = m_states.find(rankId);
     const RankState st = (stIt != m_states.end()) ? stIt->second : RankState{};
-    const QString stateStr = st.currentState.trimmed().isEmpty() ? QStringLiteral("idle") : st.currentState.trimmed();
+    const QString stateStr = st.isUnknown() ? QStringLiteral("idle") : st.stateString();
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
     menu->addAction(tr("Focus Rank %1 (%2)").arg(rankId).arg(badgeTextForState(stateStr)),

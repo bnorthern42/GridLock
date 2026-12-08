@@ -38,7 +38,7 @@ void TestAdvancedFeatures::testDeadlockAnalyzer() {
     coord.m_processes[0]->process = std::make_unique<QProcess>();
     coord.m_processes[0]->process->start(QStringLiteral("/bin/cat"));
     QVERIFY(coord.m_processes[0]->process->waitForStarted(2000));
-    coord.m_processes[0]->state.currentState = "stopped";
+    coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
     DeadlockAnalyzer analyzer(&coord);
 
     QSignalSpy spy(&analyzer, &DeadlockAnalyzer::deadlockDetected);
@@ -46,7 +46,7 @@ void TestAdvancedFeatures::testDeadlockAnalyzer() {
 
     // Trigger stopped state: DeadlockAnalyzer must request tokenized 202-stack-list-frames (never untokenized -stack-list-frames 0 3).
     gridlock::RankState state;
-    state.currentState = "stopped";
+    state.currentState = gridlock::RankExecutionState::Stopped;
     emit coord.rankStateChanged(0, state);
 
     bool sawTokenizedStackReq = false;
@@ -82,8 +82,8 @@ void TestAdvancedFeatures::testDeadlockAnalyzer() {
     // Verify live multi-rank collective divergence detection (Rank 0 in MPI_Bcast vs Rank 1 in MPI_Barrier).
     GdbRankCoordinator multiCoord; // Multi-rank coordinator test harness
     multiCoord.initializeMockSession(2);
-    multiCoord.m_processes[0]->state.currentState = "stopped"; // Mark Rank 0 paused
-    multiCoord.m_processes[1]->state.currentState = "stopped"; // Mark Rank 1 paused
+    multiCoord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped; // Mark Rank 0 paused
+    multiCoord.m_processes[1]->state.currentState = gridlock::RankExecutionState::Stopped; // Mark Rank 1 paused
     DeadlockAnalyzer multiAnalyzer(&multiCoord);
     QSignalSpy divSpy(&multiAnalyzer, &DeadlockAnalyzer::deadlockDetected);
 
@@ -136,7 +136,7 @@ void TestAdvancedFeatures::testFpeTrapper() {
     
     // Verify polymorphic IBackendCoordinator::setSignalDisposition("SIGFPE", true, true, false) routes cleanly to GDB.
     QSignalSpy spy(&coord, &GdbRankCoordinator::commandSentToGdb);
-    coord.m_processes[0]->state.currentState = "stopped";
+    coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
     ::IBackendCoordinator* baseCoord = &coord;
     baseCoord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
 
@@ -168,7 +168,7 @@ void TestAdvancedFeatures::testConditionalBreakpoints() {
     coord.m_processes[0]->process = std::make_unique<QProcess>();
     coord.m_processes[0]->process->start("sleep", QStringList() << "10");
     coord.m_processes[0]->process->waitForStarted();
-    coord.m_processes[0]->state.currentState = "stopped";
+    coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
     
     QSignalSpy spy(&coord, &GdbRankCoordinator::commandSentToGdb);
     
@@ -297,7 +297,7 @@ void TestAdvancedFeatures::testPluginTypeQueryCoordinatorHelper() {
     coord.m_processes[0]->process = std::make_unique<QProcess>();
     coord.m_processes[0]->process->start(QStringLiteral("/bin/cat"));
     QVERIFY(coord.m_processes[0]->process->waitForStarted(2000));
-    coord.m_processes[0]->state.currentState = "stopped";
+    coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
 
     QSignalSpy cmdSpy(&coord, &GdbRankCoordinator::commandSentToGdb);
     QSignalSpy typeSpy(&coord, &GdbRankCoordinator::pluginTypeReady);
@@ -544,7 +544,7 @@ void TestAdvancedFeatures::testParallelStackTrieAndRankSubGroups() {
     for (int r = 0; r < 4; ++r) {
         gridlock::RankState st;
         st.rankId = r;
-        st.currentState = (r == 3) ? QStringLiteral("exited") : (r == 2 ? QStringLiteral("running") : QStringLiteral("stopped"));
+        st.currentState = (r == 3) ? gridlock::RankExecutionState::Exited : (r == 2 ? gridlock::RankExecutionState::Running : gridlock::RankExecutionState::Stopped);
         st.registers[16] = (r == 1) ? QStringLiteral("0x00401100") : QStringLiteral("0x00401200");
         states[r] = st;
     }

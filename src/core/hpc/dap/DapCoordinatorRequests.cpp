@@ -48,12 +48,21 @@ void DapCoordinator::stepInto(int threadId) {
   if (sentAny) transitionToRunningState(-1);
 }
 
-/** @brief Steps a single machine instruction on @p threadId via DAP `stepIn` with `"instruction"` granularity. */
+/** @brief Steps a single machine instruction on @p threadId (`<= 0` broadcasts across active threads). */
 void DapCoordinator::stepInstruction(int threadId) {
-  const int tid = (threadId > 0) ? threadId : 1;
-  if (sendRequest("stepIn", QJsonObject{{"threadId", tid}, {"granularity", "instruction"}}) > 0) {
-    transitionToRunningState(tid - 1);
+  if (threadId > 0) {
+    if (sendRequest("stepIn", QJsonObject{{"threadId", threadId}, {"granularity", "instruction"}}) > 0) {
+      transitionToRunningState(threadId - 1);
+    }
+    return;
   }
+  bool sentAny = false;
+  for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+    if (sendRequest("stepIn", QJsonObject{{"threadId", tid}, {"granularity", "instruction"}}) > 0) {
+      sentAny = true;
+    }
+  }
+  if (sentAny) transitionToRunningState(-1);
 }
 
 /** @brief Resumes execution (`threadId > 0` = single rank, `<= 0` honors `gl_scoped_continue_rank` or resumes all). */
@@ -140,9 +149,7 @@ bool DapCoordinator::attachToProcess(qint64 pid) {
 bool DapCoordinator::attachToProcesses(const QList<gridlock::ProcessEntry>& targets) {
   if (targets.isEmpty()) return false;
   QList<gridlock::ProcessEntry> ordered = targets;
-  std::sort(ordered.begin(), ordered.end(), [](const gridlock::ProcessEntry& a, const gridlock::ProcessEntry& b) {
-    return (a.mpiRank >= 0 && b.mpiRank >= 0 && a.mpiRank != b.mpiRank) ? (a.mpiRank < b.mpiRank) : (a.pid < b.pid);
-  });
+  std::sort(ordered.begin(), ordered.end(), gridlock::compareProcessEntriesForAttach);
   if (!attachToProcess(static_cast<qint64>(ordered.first().pid))) return false;
   m_processCount = ordered.size(); m_rankToPid.clear();
   for (int r = 0; r < ordered.size(); ++r) m_rankToPid[r] = ordered[r].pid;
@@ -460,7 +467,17 @@ void DapCoordinator::writeVariableValue(int rank, const QString& expression, con
   const QString expr = expression.trimmed(), val = newValue.trimmed();
   if (expr.isEmpty() || val.isEmpty() || !isAdapterRunning()) return;
   const int r = qMax(0, rank);
-  sendRequest(QStringLiteral("setVariable"), QJsonObject{{QStringLiteral("variablesReference"), 1}, {QStringLiteral("name"), expr}, {QStringLiteral("value"), val}});
+  const int localsRef = m_localsScopeRef.value(r, 0);
+  if (localsRef > 0) {
+    const int seq = sendRequest(QStringLiteral("setVariable"),
+                                QJsonObject{{QStringLiteral("variablesReference"), localsRef},
+                                            {QStringLiteral("name"), expr},
+                                            {QStringLiteral("value"), val}});
+    if (seq > 0) {
+      m_setVariableRequests[seq] = PendingSetVariable{r, expr, val};
+      return;
+    }
+  }
   sendDebuggerCommand(r, QStringLiteral("expr %1 = %2").arg(expr, val));
   const int activeFrame = getActiveFrameId(r);
   if (activeFrame >= 0) requestScopes(activeFrame, r);

@@ -567,7 +567,8 @@ void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {
     // 5. Typed RankExecutionState round-trip.
     gridlock::RankState rs;
     rs.setExecutionState(gridlock::RankExecutionState::Stopped);
-    QVERIFY(rs.isStopped() && !rs.isRunning() && rs.currentState == QStringLiteral("stopped"));
+    QVERIFY(rs.isStopped() && !rs.isRunning() && rs.currentState == gridlock::RankExecutionState::Stopped &&
+            rs.stateString() == QStringLiteral("stopped"));
     QCOMPARE(gridlock::toDisplayName(gridlock::RankExecutionState::Deadlock), QStringLiteral("DEADLOCK"));
     QVERIFY(gridlock::rankExecutionStateFromString(u"paused") == gridlock::RankExecutionState::Stopped);
 

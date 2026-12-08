@@ -631,7 +631,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     QList<RankState> demoStates;
     for (const auto& [rid, stName, fnName, pcHex] : rackDemo) {
       RankState rs;
-      rs.rankId = rid; rs.currentState = QString::fromLatin1(stName); rs.currentFunction = QString::fromLatin1(fnName);
+      rs.rankId = rid; rs.currentState = gridlock::rankExecutionStateFromString(QString::fromLatin1(stName)); rs.currentFunction = QString::fromLatin1(fnName);
       if (pcHex[0] != '\0') rs.registers[16] = QString::fromLatin1(pcHex);
       demoStates.append(rs);
     }

@@ -144,25 +144,21 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 - **Verification:** Added headless regression suite `tests/ui/test_editor_vim_correctness.cpp` (`editor_vim_correctness_tests`) covering multi-cursor `TextLayoutCache` consistency, negative `endZeroBased` clamping, `virt_lines` gutter projection, split-pane selection isolation, external breadcrumb paths, `VisualBlock` operators + register preservation, `:wq` unnamed refusal, `:'<,'>s/...` visual range substitution, and `InlineFindBar` lookahead/malformed-UTF-8 replacement.
 
 ### 4.2 HPC, Slurm, GDB/DAP, MPIR & OMPD
-- **0-based vs 1-based rank offset & `FocusedRank` continue state** (`src/ui/mainwindow/MainWindowDebugger.cpp:570`, `D-038`, `D-128`):
-  - **Root Cause:** Rank index conversion mixes 0-based internal IDs with 1-based UI spinbox/display values (`D-038`), and `FocusedRank` continue does not update rank run-state consistently (`D-128`).
-  - **Fix:** Normalize rank ID conversion at the UI boundary and update `FocusedRank` state transitions on continue.
-- **Strict weak ordering in comparators** (`DapCoordinatorRequests.cpp:143` `D-043`, `CommandPaletteDialog.cpp:571` `D-039`):
-  - **Root Cause:** `std::sort` comparators can return `true` for equal keys or violate transitivity.
-  - **Fix:** Enforce strict weak ordering (`<` with deterministic tie-breakers, `false` on equality).
-- **`ompd_get_api_version` ABI signature** (`src/core/hpc/analysis/OmpdInspector.cpp:24`, `D-044`):
-  - **Root Cause:** Function pointer signature mismatch with the standard OMPD `ompd_rc_t (*)(ompd_word_t*)` ABI.
-  - **Fix:** Match the exact OMPD C ABI signature for `ompd_get_api_version`.
-- **Copy-pasted `scancel` handler** (`src/core/hpc/system/LocalSlurmBackend.cpp:467`, `D-072`):
-  - **Root Cause:** `scancel` handler reuses/conflicts with another Slurm command handler's logic/arguments.
-  - **Fix:** Implement dedicated `scancel` argument construction and exit-status handling.
-- **MPIR `"0x0"` substring filter, bucket overwrite, & `actual_*` fields** (`MpiQueueAnalyzer.cpp:173` `D-086`, `MpirMessageQueueAdapter.cpp:254` `I-002`):
-  - **Root Cause:** `val.contains("0x0")` rejects valid non-null addresses containing `"0x0"` (e.g. `0x04a0...`) and queue ingestion overwrites buckets (`D-086`); `MpirMessageQueueAdapter` needs verification/population of `actual_source`, `actual_tag`, `actual_length` (`I-002`).
-  - **Fix:** Check for exact null pointer representations (`"0x0"`, `"0x0000..."`) instead of substring `contains("0x0")`, merge/key queue buckets without overwrite, and populate `actual_*` fields from MPIR queue records.
+- **[RESOLVED] 0-based vs 1-based rank offset, `FocusedRank` continue state & instruction-step broadcast** (`MainWindowDebugger.cpp`, `IBackendCoordinator.hpp`, `GdbRankCommands.cpp`, `DapCoordinator.{hpp,Requests.cpp}` — `D-038`, `D-056`, `D-128`):
+  - Added 0-based `IBackendCoordinator::continueRank(int rankId)` (forwarding `rankId + 1` to `continueExecution`), restricted `FocusedRank` `"running"` transitions in `MainWindowDebugger` to `m_focusedRank`, and broadcast `stepInstruction(-1)` / `nextInstruction(-1)` across all active ranks in GDB and DAP.
+- **[RESOLVED] Strict weak ordering in `attachToProcesses()`, canonical `RankExecutionState`, catchpoint ID collision, crashed-rank preservation & DAP `writeVariableValue()`** (`ProcessScanner.hpp`, `RankState.hpp`, `GdbRankCoordinator.cpp`, `GdbRankCommands.cpp`, `GdbRankSymbolicBreakpoints.cpp`, `DapCoordinator.{hpp,cpp,Requests.cpp}` — `D-043`, `D-061`, `D-070`, `D-085`, `I-001`):
+  - Added shared lexicographic `(mpiRank < 0, mpiRank, pid)` comparator `compareProcessEntriesForAttach` (`D-043`); migrated `RankState::currentState` to canonical `RankExecutionState` with `Launching` (`D-061`); separated negative `-handleId` from positive GDB breakpoint IDs in catchpoint lookup/removal (`D-070`); re-validated `isRankValidForGen && !crashed && !isExited()` across `writeCmd()` in `bootstrapRankGdb` and `flushCachedBreakpoints` (`D-085`); and tracked per-rank Locals `variablesReference` in `DapCoordinator::writeVariableValue()` with REPL `expr` fallback only when `setVariable` fails (`I-001`).
+  - *Remaining:* `CommandPaletteDialog.cpp:571` comparator (`D-039`).
+- **[RESOLVED] `ompd_get_api_version` ABI signature** (`src/core/hpc/openmp/OmpdInspector.cpp:24, 192-198` — `D-044`):
+  - Fixed `OmpdGetApiVersionFn` to `int (*)(int64_t*)` matching `ompd_rc_t (*)(ompd_word_t*)` and validated `ver >= 0`.
+- **[RESOLVED] Slurm `squeue` error handler, script write verification & `scancel` double-emit** (`src/core/hpc/system/LocalSlurmBackend.cpp:274, 467, 710` — `D-072`, `D-110`, `D-111`):
+  - Verified full `QFile::write()` byte counts, `flush()`, and `NoError` before running `sbatch` (`D-110`), replaced the copy-pasted `scancel` error handler on `squeue` with a one-shot guarded fallback to `runScontrolShowHostnames(jobId, QString())` (`D-072`), and added a one-shot handled guard in `cancelSlurmJob()` (`D-111`).
+- **[RESOLVED] MPIR `"0x0"` substring filter, independent queue bucket updates & `MpirMessageQueueAdapter` `actual_*` fields** (`MpiQueueAnalyzer.{hpp,cpp}`, `MpirMessageQueueAdapter.cpp` — `D-086`, `I-002`):
+  - Replaced `val.contains("0x0")` with `MpiQueueAnalyzer::isNullOrErrorMpirEval()`, updated only probed queue buckets in `ingestMpirQueueDump()`, cleared `m_pendingMpirEvalTokens` on `clear()` / `setCoordinator()` (`D-086`), preferred `actual_global_rank`/`actual_tag`/`actual_length` for `mqs_unexpected_messages`, invoked `ep.process_has_queues` when non-null, and bounded `char[64]` UTF-8 reads with `strnlen(..., 64)` (`I-002`).
 - **Command input sanitization & bitfield bounds** (`D-090`, `D-091`, `D-092`, `D-108`, `D-115`, `D-093`):
   - **Root Cause:** Unescaped/unsanitized expressions or paths passed to GDB MI, DWARF/objdump, `gnuplot`, or `man` subprocesses; unchecked bitfield shift/width bounds (`D-093`).
   - **Fix:** Quote/escape MI arguments, pass process arguments via `QProcess::start(program, QStringList)` without shell interpolation, validate symbol/page names, and clamp bitfield offsets/widths to `<= 64`.
-- **Verification:** Unit tests in `tests/hpc/` covering MPIR non-null `0x0...` addresses, `actual_*` fields, strict-weak-ordering comparators, `scancel`, and MI/subprocess argument escaping.
+- **Verification:** Added headless regression tests in `tests/hpc/test_gdb_hardening.cpp`, `tests/dap/test_dap_lifecycle.cpp`, `tests/core/test_mpi_queue_analyzer.cpp`, and `tests/core/test_register_simd_and_mpir.cpp` covering strict-weak-ordering process attach sorting, catchpoint `-handleId` vs. positive GDB ID separation, GDB/DAP instruction-step broadcast, DAP `writeVariableValue` Locals ref + error fallback, MPIR non-null `0x0` structs & independent bucket probes, and `MpirMessageQueueAdapter` `actual_*` fields + `process_has_queues` + bounded 64-byte strings.
 
 ### 4.3 Execution Control & Settings Consistency
 - **Per-rank GDB checkpoint ID eviction** (`src/core/hpc/gdb/CheckpointManager.cpp:37`, `D-013`):
@@ -231,7 +227,7 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 | ID | Target & Question to Verify | Verification Step |
 | :--- | :--- | :--- |
 | **`I-001`** | `LuaVmRuntime` / `LuaBindings*` reload ordering with active timers & panels | Trace `unload` → `cleanupTrackedUserResources` → `lua_close` under ASan |
-| **`I-002`** | `src/core/hpc/analysis/MpirMessageQueueAdapter.cpp:254` `actual_*` fields | Verify `actual_source`, `actual_tag`, `actual_length` extraction against MPICH/OpenMPI MPIR structs |
+| **`I-002`** | **[RESOLVED]** `src/core/hpc/mpir/MpirMessageQueueAdapter.cpp:254` `actual_*` fields | Verified `actual_global_rank`, `actual_tag`, `actual_length`, `process_has_queues`, and `strnlen`-bounded `char[64]` reads in `test_register_simd_and_mpir.cpp` |
 | **`I-003`** | `GdbRankCoordinator` shutdown race with active MI readers | Run `stress_soak --mode tsan` across rapid stop/kill cycles |
 | **`I-004`** | `VariableTreeModel` lazy child expansion + visualizer override interaction | Inspect `fetchMore()` + `applyVisualizerToNode()` with `QAbstractItemModelTester` |
 | **`I-005`** | `DeclarativeUiRegistry` thread safety during async plugin panel updates | Audit all callers of `DeclarativeUiRegistry` from Lua/native plugin worker threads |

@@ -669,7 +669,7 @@ private slots:
         for (int r = 0; r < kRanks; ++r) {
             gridlock::RankState st;
             st.rankId = r;
-            st.currentState = QStringLiteral("stopped");
+            st.currentState = gridlock::RankExecutionState::Stopped;
             st.registers[16] = QStringLiteral("0x00401157");
             rack.updateRankState(r, st);
         }

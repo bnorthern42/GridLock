@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <cstdint>
 
 #include <QFile>
 #include <QFileInfo>
@@ -21,7 +22,8 @@ namespace gridlock::core::hpc {
 
 namespace {
 
-using OmpdGetApiVersionFn = unsigned long (*)(unsigned long*);
+// OpenMP 5.0 OMPD C ABI: ompd_rc_t ompd_get_api_version(ompd_word_t* version);
+using OmpdGetApiVersionFn = int (*)(int64_t*);
 
 bool isOutlinedUserOmpFunction(const QString& fn) {
     // Compiler-generated user region entry functions (e.g. `stencil_omp._omp_fn.0`, `.omp_outlined.`).
@@ -191,8 +193,8 @@ bool OmpdLibraryHandle::tryLoad(const QString& customPath) {
         m_lastError.clear();
         if (verSym) {
             auto getVer = reinterpret_cast<OmpdGetApiVersionFn>(verSym);
-            unsigned long ver = 0;
-            if (getVer(&ver) == 0) {
+            int64_t ver = 0;
+            if (getVer(&ver) == 0 && ver >= 0) {
                 m_apiVersion = static_cast<uint64_t>(ver);
             }
         }

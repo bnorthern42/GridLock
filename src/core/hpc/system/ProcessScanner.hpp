@@ -40,6 +40,20 @@ struct ProcessEntry {
 };
 
 /**
+ * @brief Strict weak ordering comparator for multi-process attach targets.
+ *
+ * Orders MPI-ranked processes (`mpiRank >= 0`) ahead of unranked processes (`mpiRank < 0`),
+ * then by ascending `mpiRank`, and finally by ascending OS `pid`.
+ */
+inline bool compareProcessEntriesForAttach(const ProcessEntry& a, const ProcessEntry& b) noexcept {
+  const bool aUnranked = (a.mpiRank < 0);
+  const bool bUnranked = (b.mpiRank < 0);
+  if (aUnranked != bUnranked) return !aUnranked;
+  if (a.mpiRank != b.mpiRank) return a.mpiRank < b.mpiRank;
+  return a.pid < b.pid;
+}
+
+/**
  * @class ProcessScanner
  * @brief Stateless `/proc` process discovery and `ptrace_scope` utility (forwarding remote preset helpers to `RemoteTargetConfig`).
  */

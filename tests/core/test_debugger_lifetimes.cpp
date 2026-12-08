@@ -209,7 +209,7 @@ class TestDebuggerLifetimes : public QObject {
 
     // Invoking methods that previously dereferenced raw coordinator pointers must be safe.
     gridlock::RankState stopped;
-    stopped.currentState = QStringLiteral("stopped");
+    stopped.currentState = gridlock::RankExecutionState::Stopped;
     collectiveAnalyzer.updateRankExecutionState(0, stopped);
     QString guardMsg;
     QVERIFY(!collectiveAnalyzer.shouldGuardSingleRankContinue(0, false, &guardMsg));

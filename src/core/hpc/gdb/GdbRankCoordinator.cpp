@@ -223,9 +223,7 @@ bool GdbRankCoordinator::attachToProcess(qint64 pid) { return attachToPids({pid}
 bool GdbRankCoordinator::attachToProcesses(const QList<ProcessEntry>& targets) {
   if (targets.isEmpty()) return false;
   QList<ProcessEntry> ordered = targets;
-  std::sort(ordered.begin(), ordered.end(), [](const ProcessEntry& a, const ProcessEntry& b) {
-    return (a.mpiRank >= 0 && b.mpiRank >= 0 && a.mpiRank != b.mpiRank) ? (a.mpiRank < b.mpiRank) : (a.pid < b.pid);
-  });
+  std::sort(ordered.begin(), ordered.end(), compareProcessEntriesForAttach);
   QList<qint64> pids;
   for (const ProcessEntry& e : ordered) pids.append(static_cast<qint64>(e.pid));
   return attachToPids(pids);
@@ -245,7 +243,7 @@ bool GdbRankCoordinator::attachToPids(const QList<qint64>& pids) {
     const qint64 pid = pids[r];
     auto rp = std::make_unique<RankProcess>();
     rp->id = r; rp->process = std::make_unique<QProcess>(); rp->inferiorPid = static_cast<pid_t>(pid);
-    rp->pendingAttach = true; rp->isAttached = true; rp->state.rankId = r; rp->state.currentState = "launching"; rp->state.lastFiredTimestamp = "synced";
+    rp->pendingAttach = true; rp->isAttached = true; rp->state.rankId = r; rp->state.currentState = RankExecutionState::Launching; rp->state.lastFiredTimestamp = "synced";
     rp->process->setProcessEnvironment(procEnv); m_rankPids[r] = pid;
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this, r]() { handleGdbOutput(r); });
     QStringList args = buildGdbBaseArgs(core::ConfigManager::instance().loadUserGdbInit());
@@ -277,7 +275,7 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     if (gdbPath.isEmpty()) { terminateAllSessions(); return false; }
     auto rp = std::make_unique<RankProcess>();
     rp->id = r; rp->process = std::make_unique<QProcess>(); rp->pendingAttach = true; rp->isAttached = true; rp->isRemoteAttach = true;
-    rp->state.rankId = r; rp->state.currentState = QStringLiteral("launching"); rp->state.lastFiredTimestamp = QStringLiteral("synced");
+    rp->state.rankId = r; rp->state.currentState = RankExecutionState::Launching; rp->state.lastFiredTimestamp = QStringLiteral("synced");
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this, r]() { handleGdbOutput(r); });
     rp->process->start(gdbPath, buildGdbBaseArgs(core::ConfigManager::instance().loadUserGdbInit()));
     const bool started = rp->process->waitForStarted(2000);
@@ -322,8 +320,8 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
 void GdbRankCoordinator::queueOrWriteCmd(int rankId, const QString& cmd) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
   auto& rp = m_processes[rankId];
-  if (rp->state.currentState == QLatin1String("exited")) return;
-  if (rp->state.currentState == "running") {
+  if (rp->state.isExited()) return;
+  if (rp->state.isRunning()) {
     rp->pendingAfterStopCmds.append(cmd);
     if (!rp->autoContinueAfterPending) {
       rp->autoContinueAfterPending = true; ++rp->pendingInterruptSignals;
@@ -338,14 +336,14 @@ void GdbRankCoordinator::writeCmd(int rankId, const QString& cmd) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
   auto& rp = m_processes[rankId];
   const QString trimmedCmd = cmd.trimmed();
-  if ((rp->crashed || rp->state.currentState == QLatin1String("exited")) &&
+  if ((rp->crashed || rp->state.isExited()) &&
       !trimmedCmd.startsWith(QLatin1String("-gdb-exit")) &&
       !trimmedCmd.startsWith(QLatin1String("-target-detach"))) {
     return;
   }
   static const QRegularExpression kInspectMiRe(QStringLiteral("^\\d*-(?:stack|thread|var|data)-"));
   const bool isSiblingFinalizeProbe = (trimmedCmd == QLatin1String("202-stack-list-frames 0 47"));
-  if (rp->state.currentState != QLatin1String("stopped") && !isSiblingFinalizeProbe &&
+  if (!rp->state.isStopped() && !isSiblingFinalizeProbe &&
       kInspectMiRe.match(trimmedCmd).hasMatch()) {
     return;
   }
@@ -568,7 +566,8 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     m_pmpiShmPrefix = QStringLiteral("/gridlock_pmpi_%1_%2_%3").arg(::getuid()).arg(QCoreApplication::applicationPid()).arg(s_pmpiSeq.fetch_add(1u));
   }
 
-  const auto bootstrapRankGdb = [this, execArgs, workDir, pmpiSo](int id) {
+  const uint64_t sessionGen = m_sessionGeneration;
+  const auto bootstrapRankGdb = [this, sessionGen, execArgs, workDir, pmpiSo](int id) {
     writeCmd(id, "-gdb-set pagination off\n"); writeCmd(id, "-gdb-set confirm off\n");
     writeCmd(id, "-gdb-set non-stop off\n"); writeCmd(id, "-gdb-set breakpoint pending on\n");
     for (const char* sig : {"SIGPIPE", "SIGUSR1", "SIGUSR2", "SIG32", "SIG33", "SIG34"})
@@ -628,21 +627,24 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     for (const QString& rx : m_pendingRegexBreakpoints) writeCmd(id, QStringLiteral("-interpreter-exec console \"rbreak %1\"\n").arg(rx));
     for (const auto& tc : m_trackedCatchpoints) {
       if (!tc.spec.enabled) continue;
+      if (!isRankValidForGen(id, sessionGen) || m_processes[id]->crashed || m_processes[id]->state.isExited()) return;
       const QString cmd = buildSanitizedCatchpointCommand(tc.spec);
       if (cmd.isEmpty()) continue;
       const int tok = m_nextCatchpointMiToken++;
       m_pendingCatchpointInstalls[id].append(PendingCatchpointInstall{tok, tc.handleId, false, false});
       writeCmd(id, QStringLiteral("%1%2").arg(tok).arg(cmd));
     }
+    if (!isRankValidForGen(id, sessionGen) || m_processes[id]->crashed || m_processes[id]->state.isExited()) return;
     writeCmd(id, "-exec-run\n");
-    m_processes[id]->state.currentState = "running"; m_processes[id]->state.executionTimer.start();
+    if (!isRankValidForGen(id, sessionGen) || m_processes[id]->crashed || m_processes[id]->state.isExited()) return;
+    m_processes[id]->state.currentState = RankExecutionState::Running; m_processes[id]->state.executionTimer.start();
   };
 
   if (mpiBin.isEmpty()) {
     m_miTranscript.setMpiLauncherMode(QStringLiteral("single-rank"));
     auto rp = std::make_unique<RankProcess>();
     rp->id = 0; rp->process = std::make_unique<QProcess>(); rp->state.rankId = 0;
-    rp->state.currentState = "launching"; rp->state.lastFiredTimestamp = "synced"; rp->process->setProcessEnvironment(env);
+    rp->state.currentState = RankExecutionState::Launching; rp->state.lastFiredTimestamp = "synced"; rp->process->setProcessEnvironment(env);
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this]() { handleGdbOutput(0); });
     if (!workDir.isEmpty() && QFileInfo(workDir).isDir()) rp->process->setWorkingDirectory(workDir);
     QStringList gdbArgs = buildGdbBaseArgs(ds.loadUserGdbInit);
@@ -702,7 +704,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     }
     auto rp = std::make_unique<RankProcess>();
     rp->id = i; rp->fifoInFd = inFd; rp->fifoOutFd = outFd;
-    rp->state.rankId = i; rp->state.currentState = "launching"; rp->state.lastFiredTimestamp = "synced";
+    rp->state.rankId = i; rp->state.currentState = RankExecutionState::Launching; rp->state.lastFiredTimestamp = "synced";
     if (outFd >= 0) {
       rp->fifoNotifier = new QSocketNotifier(outFd, QSocketNotifier::Read, this);
       connect(rp->fifoNotifier, &QSocketNotifier::activated, this, [this, id = i]() { handleGdbOutput(id); });

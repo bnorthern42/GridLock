@@ -67,7 +67,7 @@ void MainWindow::evaluateExpressionFromWidget(const QString& expr) {
     for (int r = 0; r < count; ++r) {
         const auto it = m_latestStates.find(r);
         if (it == m_latestStates.end() ||
-            (it->second.currentState != QLatin1String("running") && it->second.currentState != QLatin1String("exited"))) {
+            (!it->second.isRunning() && !it->second.isExited())) {
             ranks.append(r);
         }
     }
@@ -152,7 +152,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
         connect(m_callStackDockWidget, &CallStackDockWidget::threadSelected, this, [this](int threadId) {
             m_selectedFrameLevel[m_focusedRank] = 0;
             const auto stIt = m_latestStates.find(m_focusedRank);
-            if (m_coordinator && stIt != m_latestStates.end() && stIt->second.currentState == QLatin1String("stopped")) {
+            if (m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
                 m_coordinator->selectStackFrame(m_focusedRank, threadId, 0);
             }
         });
@@ -170,7 +170,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                     }
                     if (m_disassemblyView && address != 0ULL) { m_disassemblyView->setCurrentAddress(address); m_disassemblyView->setActiveSteppingRank(m_focusedRank, address); }
                     const auto stIt = m_latestStates.find(m_focusedRank);
-                    if (m_coordinator && stIt != m_latestStates.end() && stIt->second.currentState == QLatin1String("stopped")) {
+                    if (m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
                         m_coordinator->selectStackFrame(m_focusedRank, threadId, frameLevel);
                     }
                 });
@@ -315,7 +315,7 @@ void MainWindow::bindLiveMemViewHandlers() {
             }
         }
         const auto stIt = m_latestStates.find(rank);
-        if (m_debugSessionActive && m_coordinator && stIt != m_latestStates.end() && stIt->second.currentState == QLatin1String("stopped")) {
+        if (m_debugSessionActive && m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
             const quint64 reqToken = ++m_memInspectRequestSeq;
             const QPointer<MainWindow> self(this);
             auto connPtr = std::make_shared<QMetaObject::Connection>();
@@ -355,7 +355,7 @@ void MainWindow::bindLiveMemViewHandlers() {
             } catch (...) {}
         }
         const auto stIt = m_latestStates.find(rank);
-        if (stIt == m_latestStates.end() || stIt->second.currentState != QLatin1String("stopped")) return {};
+        if (stIt == m_latestStates.end() || !stIt->second.isStopped()) return {};
         const quint64 reqToken = ++m_memInspectRequestSeq;
         const QPointer<MainWindow> self(this);
         auto connPtr = std::make_shared<QMetaObject::Connection>();

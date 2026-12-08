@@ -143,6 +143,7 @@ MpiQueueAnalyzer::~MpiQueueAnalyzer() {
 void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
   if (m_coordinator == coordinator) return;
   if (m_coordinator) QObject::disconnect(m_coordinator, nullptr, this, nullptr);
+  m_pendingMpirEvalTokens.clear();
   m_coordinator = coordinator;
   if (!m_coordinator) return;
 
@@ -174,7 +175,7 @@ void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
             [this](int rankId, int token, bool ok, const QString& val) {
               if (!m_pendingMpirEvalTokens.contains(token)) return;
               const auto meta = m_pendingMpirEvalTokens.take(token);
-              if (!ok || val.trimmed().isEmpty() || val.contains(QStringLiteral("0x0"))) return;
+              if (!ok || isNullOrErrorMpirEval(val)) return;
               const QString prefix = meta.second ? QStringLiteral("UNEXPECTED ") : QStringLiteral("POSTED ");
               ingestMpirQueueDump(rankId, prefix + val);
             });
@@ -399,38 +400,60 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
   return anyLoaded;
 }
 
+bool MpiQueueAnalyzer::isNullOrErrorMpirEval(const QString& value) {
+  const QString trimmed = value.trimmed();
+  if (trimmed.isEmpty()) return true;
+  static const QRegularExpression kNullRe(
+      QStringLiteral(R"(^(?:\([^)]+\)\s*)?(?:0x0+|0|NULL|nullptr)$)"),
+      QRegularExpression::CaseInsensitiveOption);
+  if (kNullRe.match(trimmed).hasMatch()) return true;
+  return trimmed.startsWith(QStringLiteral("<error"), Qt::CaseInsensitive) ||
+         trimmed.startsWith(QStringLiteral("No symbol"), Qt::CaseInsensitive) ||
+         trimmed.startsWith(QStringLiteral("Cannot access"), Qt::CaseInsensitive) ||
+         trimmed.startsWith(QStringLiteral("Attempt to"), Qt::CaseInsensitive);
+}
+
 void MpiQueueAnalyzer::ingestMpirQueueDump(int rank, const QString& rawDump) {
   QVector<MpiQueueEntry> posted, unexpected, sends;
-  static const QRegularExpression kvRe(QStringLiteral(R"(([A-Za-z_]+)=([^\s,;]+))"));
+  bool touchedPosted = false;
+  bool touchedUnexpected = false;
+  bool touchedSends = false;
+  static const QRegularExpression kvRe(QStringLiteral(R"(([A-Za-z_]+)\s*=\s*([^\s,;{}]+))"));
   for (const QString& rawLine : rawDump.split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts)) {
     const QString line = rawLine.trimmed();
     if (line.isEmpty()) continue;
     MpiQueueCategory cat = MpiQueueCategory::PostedReceive;
     if (line.contains(QStringLiteral("unexpected"), Qt::CaseInsensitive)) {
       cat = MpiQueueCategory::UnexpectedMessage;
+      touchedUnexpected = true;
     } else if (line.startsWith(QStringLiteral("SEND"), Qt::CaseInsensitive) ||
                line.startsWith(QStringLiteral("ACTIVE_SEND"), Qt::CaseInsensitive)) {
       cat = MpiQueueCategory::ActiveSend;
-    } else if (!line.contains(QStringLiteral("posted"), Qt::CaseInsensitive)) {
+      touchedSends = true;
+    } else if (line.contains(QStringLiteral("posted"), Qt::CaseInsensitive)) {
+      touchedPosted = true;
+    } else {
       continue;
     }
 
     int peer = -1, tag = 0, srcLine = 0;
     uint64_t bytes = 0, req = 0, pc = 0;
     QString comm = QStringLiteral("MPI_COMM_WORLD"), file;
+    bool hasAnyField = false;
     auto it = kvRe.globalMatch(line);
     while (it.hasNext()) {
       const auto m = it.next();
       const QString k = m.captured(1).toLower(), v = m.captured(2);
-      if (k == QStringLiteral("peer") || k == QStringLiteral("src") || k == QStringLiteral("dst") || k == QStringLiteral("rank")) peer = v.toInt();
-      else if (k == QStringLiteral("tag")) tag = v.toInt();
-      else if (k == QStringLiteral("bytes") || k == QStringLiteral("length") || k == QStringLiteral("size")) bytes = parseHexOrDecU64(v);
-      else if (k == QStringLiteral("comm") || k == QStringLiteral("context_id")) comm = v;
-      else if (k == QStringLiteral("req") || k == QStringLiteral("request")) req = parseHexOrDecU64(v);
-      else if (k == QStringLiteral("pc")) pc = parseHexOrDecU64(v);
-      else if (k == QStringLiteral("file")) file = v;
-      else if (k == QStringLiteral("line")) srcLine = v.toInt();
+      if (k == QStringLiteral("peer") || k == QStringLiteral("src") || k == QStringLiteral("dst") || k == QStringLiteral("rank")) { peer = v.toInt(); hasAnyField = true; }
+      else if (k == QStringLiteral("tag")) { tag = v.toInt(); hasAnyField = true; }
+      else if (k == QStringLiteral("bytes") || k == QStringLiteral("length") || k == QStringLiteral("size")) { bytes = parseHexOrDecU64(v); hasAnyField = true; }
+      else if (k == QStringLiteral("comm") || k == QStringLiteral("context_id")) { comm = v; hasAnyField = true; }
+      else if (k == QStringLiteral("req") || k == QStringLiteral("request")) { req = parseHexOrDecU64(v); hasAnyField = true; }
+      else if (k == QStringLiteral("pc")) { pc = parseHexOrDecU64(v); hasAnyField = true; }
+      else if (k == QStringLiteral("file")) { file = v; hasAnyField = true; }
+      else if (k == QStringLiteral("line")) { srcLine = v.toInt(); hasAnyField = true; }
     }
+    if (!hasAnyField) continue;
     const QString prim = (cat == MpiQueueCategory::PostedReceive)       ? QStringLiteral("MPI_Irecv")
                          : (cat == MpiQueueCategory::UnexpectedMessage) ? QStringLiteral("MPIR_Unexpected")
                                                                         : QStringLiteral("MPI_Isend");
@@ -440,7 +463,21 @@ void MpiQueueAnalyzer::ingestMpirQueueDump(int rank, const QString& rawDump) {
     else if (cat == MpiQueueCategory::UnexpectedMessage) unexpected.push_back(std::move(e));
     else sends.push_back(std::move(e));
   }
-  setRankQueueEntries(rank, posted, unexpected, sends);
+  if (!touchedPosted && !touchedUnexpected && !touchedSends) return;
+  auto& st = m_rankStates[rank];
+  if (touchedPosted) {
+    st.explicitPostedRecvs = std::move(posted);
+    for (auto& e : st.explicitPostedRecvs) { e.rank = rank; e.category = MpiQueueCategory::PostedReceive; }
+  }
+  if (touchedUnexpected) {
+    st.explicitUnexpected = std::move(unexpected);
+    for (auto& e : st.explicitUnexpected) { e.rank = rank; e.category = MpiQueueCategory::UnexpectedMessage; }
+  }
+  if (touchedSends) {
+    st.explicitActiveSends = std::move(sends);
+    for (auto& e : st.explicitActiveSends) { e.rank = rank; e.category = MpiQueueCategory::ActiveSend; }
+  }
+  recomputeAnalysis();
 }
 
 void MpiQueueAnalyzer::probeRankViaGdb(int rank) {
@@ -699,6 +736,7 @@ void MpiQueueAnalyzer::clear() {
     m_shmPrefix.clear();
   }
   m_ownsShmPrefix = false;
+  m_pendingMpirEvalTokens.clear();
   m_rankStates.clear();
   m_cachedSnapshot = {};
   emit queuesUpdated();

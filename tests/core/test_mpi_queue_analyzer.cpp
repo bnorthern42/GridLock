@@ -412,6 +412,40 @@ int main(int argc, char** argv) {
     diag.setActiveSubView(gridlock::ui::MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
     QCOMPARE(diag.activeSubView(), gridlock::ui::MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
   }
+
+  void testMpirNullFilterAndIndependentBucketProbes() {
+    using gridlock::core::MpiQueueAnalyzer;
+
+    // Exact null / error responses are rejected, while non-null addresses and structs containing 0x0 are preserved.
+    QVERIFY(MpiQueueAnalyzer::isNullOrErrorMpirEval(QString()));
+    QVERIFY(MpiQueueAnalyzer::isNullOrErrorMpirEval(QStringLiteral("0x0")));
+    QVERIFY(MpiQueueAnalyzer::isNullOrErrorMpirEval(QStringLiteral("(void *) 0x00000000")));
+    QVERIFY(MpiQueueAnalyzer::isNullOrErrorMpirEval(QStringLiteral("NULL")));
+    QVERIFY(MpiQueueAnalyzer::isNullOrErrorMpirEval(QStringLiteral("<error reading variable>")));
+    QVERIFY(!MpiQueueAnalyzer::isNullOrErrorMpirEval(QStringLiteral("0x04a01230")));
+    QVERIFY(!MpiQueueAnalyzer::isNullOrErrorMpirEval(
+        QStringLiteral("{next = 0x0, src = 2, tag = 7, bytes = 64}")));
+
+    // Separate POSTED and UNEXPECTED probes update their own buckets without overwriting the other.
+    MpiQueueAnalyzer analyzer;
+    analyzer.ingestMpirQueueDump(
+        0, QStringLiteral("POSTED {next = 0x0, peer = 2, tag = 40, bytes = 256, req = 0x0}"));
+    QCOMPARE(analyzer.snapshot(0).postedReceives.size(), 1);
+    QCOMPARE(analyzer.snapshot(0).unexpectedMessages.size(), 0);
+    QCOMPARE(analyzer.snapshot(0).postedReceives[0].peer, 2);
+    QCOMPARE(analyzer.snapshot(0).postedReceives[0].tag, 40);
+
+    analyzer.ingestMpirQueueDump(
+        0, QStringLiteral("UNEXPECTED {next = 0x0, src = 2, tag = 41, length = 256, req = 0x0}"));
+    const auto snap = analyzer.snapshot(0);
+    QCOMPARE(snap.postedReceives.size(), 1);
+    QCOMPARE(snap.unexpectedMessages.size(), 1);
+    QCOMPARE(snap.unexpectedMessages[0].peer, 2);
+    QCOMPARE(snap.unexpectedMessages[0].tag, 41);
+    QCOMPARE(snap.unexpectedMessages[0].bytes, 256ULL);
+    QVERIFY(!snap.diagnostics.isEmpty());
+    QCOMPARE(snap.diagnostics[0].kind, gridlock::core::MpiQueueDiagnosticKind::TagMismatch);
+  }
 };
 
 QTEST_MAIN(MpiQueueAnalyzerTest)

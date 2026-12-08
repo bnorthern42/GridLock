@@ -16,21 +16,17 @@ namespace gridlock::core::hpc {
 
 namespace {
 
-bool isExitedState(const QString& state) {
-    const QString up = state.trimmed().toUpper();
-    return up.contains(QStringLiteral("EXIT")) || up.contains(QStringLiteral("TERMINAT"));
+bool isExitedState(gridlock::RankExecutionState state) noexcept {
+    return state == gridlock::RankExecutionState::Exited;
 }
 
-bool isStoppedState(const QString& state) {
-    const QString up = state.trimmed().toUpper();
-    return up.contains(QStringLiteral("STOP")) || up.contains(QStringLiteral("PAUS")) ||
-           up.contains(QStringLiteral("BREAK")) || up.contains(QStringLiteral("SIGNAL"));
+bool isStoppedState(gridlock::RankExecutionState state) noexcept {
+    return state == gridlock::RankExecutionState::Stopped;
 }
 
-bool isDivergedOrDeadlockedState(const QString& state) {
-    const QString up = state.trimmed().toUpper();
-    return up.contains(QStringLiteral("DIVERG")) || up.contains(QStringLiteral("DEADLOCK")) ||
-           up.contains(QStringLiteral("STALL"));
+bool isDivergedOrDeadlockedState(gridlock::RankExecutionState state) noexcept {
+    return state == gridlock::RankExecutionState::Diverged ||
+           state == gridlock::RankExecutionState::Deadlock;
 }
 
 QString frameMergeKey(const StackFrameEntry& f, StackGroupingMode mode) {

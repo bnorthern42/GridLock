@@ -514,8 +514,8 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
                                            ? QStringLiteral("0x%1").arg(finAnchor, 8, 16, QChar('0'))
                                            : QStringLiteral("MPI_Finalize");
     }
-    const bool isNewStop = (effectiveState.currentState == QLatin1String("stopped")) &&
-                           (!hadPrev || prev.currentState != QLatin1String("stopped") || prev.currentFile != effectiveState.currentFile ||
+    const bool isNewStop = effectiveState.isStopped() &&
+                           (!hadPrev || !prev.isStopped() || prev.currentFile != effectiveState.currentFile ||
                             prev.currentLine != effectiveState.currentLine || prev.registers.value(16) != effectiveState.registers.value(16));
     m_latestStates[rankId] = effectiveState;
     if (effectiveState.isExited()) {
@@ -548,9 +548,9 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
     if (m_mpiDiagnosticsWidget) {
         const QString diagStatus = effectiveState.isFinalizing()
                                        ? QStringLiteral("FINALIZING")
-                                       : ((effectiveState.currentState == QLatin1String("stopped"))
+                                       : (effectiveState.isStopped()
                                               ? QStringLiteral("PAUSED")
-                                              : effectiveState.currentState.toUpper());
+                                              : effectiveState.displayStateName());
         const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rankId) : 0;
         QString activePrim = effectiveState.isFinalizing()
                                  ? QStringLiteral("MPI_Finalize")
@@ -580,9 +580,9 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
                 m_disassemblyView->setActiveSteppingRank(rankId, pcVal);
             }
         }
-        updateStatusTelemetry(pcAddr, effectiveState.currentState.isEmpty() ? m_currentTargetState : effectiveState.currentState.toUpper());
+        updateStatusTelemetry(pcAddr, effectiveState.isUnknown() ? m_currentTargetState : effectiveState.displayStateName());
         refreshStatusBarMemoryTelemetry();
-        if (state.currentState == QLatin1String("stopped")) {
+        if (state.isStopped()) {
             const bool asmStep = m_stepModeController.updateForStoppedFrame(
                 state.currentFile, state.currentLine, gridlock::core::ConfigManager::instance().sourceSubstitutions());
             syncAssemblyStepModeBadge();
@@ -612,7 +612,7 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         const int procCount = m_coordinator->processCount();
         bool allExited = true;
         for (int r = 0; r < procCount; ++r)
-            if (!m_latestStates.contains(r) || m_latestStates[r].currentState != QLatin1String("exited")) { allExited = false; break; }
+            if (!m_latestStates.contains(r) || !m_latestStates[r].isExited()) { allExited = false; break; }
         if (allExited) {
             m_debugSessionActive = false; m_stepModeController.reset(); syncAssemblyStepModeBadge(); m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
             clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);
@@ -686,7 +686,7 @@ void MainWindow::setFocusedRank(int rank) {
         const uint64_t pcVal = (state.isRunning() && !previewRunningWithPc) ? 0ULL : parseHexToken(pcAddr, &pcOk);
         const uint64_t focusPc = (state.isFinalizing() && state.userAnchorAddress != 0ULL) ? state.userAnchorAddress : pcVal;
         const bool focusPcOk = (state.isFinalizing() && state.userAnchorAddress != 0ULL) ? true : pcOk;
-        updateStatusTelemetry(pcAddr, state.currentState.isEmpty() ? m_currentTargetState : state.currentState.toUpper());
+        updateStatusTelemetry(pcAddr, state.isUnknown() ? m_currentTargetState : state.displayStateName());
         refreshStatusBarMemoryTelemetry();
         if (m_disassemblyView && !state.disassemblyText.isEmpty() && (!m_useRealBinaryTarget || !focusPcOk || focusPc == 0ULL || m_disassemblyView->lineForAddress(focusPc) < 0))
             m_disassemblyView->updateDisassembly(state.disassemblyText);
@@ -708,7 +708,7 @@ void MainWindow::setFocusedRank(int rank) {
                 if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(anchorLine); view->highlightExecutionLine(anchorLine); }
             }
         }
-        if (state.currentState == QLatin1String("stopped")) {
+        if (state.isStopped()) {
             if (state.disassemblyText.isEmpty())
                 if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) gdbCoord->requestDisassemblyFallback(target);
             if (m_coordinator) m_coordinator->requestStackAndThreads(target);

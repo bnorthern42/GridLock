@@ -182,12 +182,21 @@ class DapCoordinator : public IBackendCoordinator {
   /** @brief Sends a machine-instruction granularity `stepIn` request for @p threadId. */
   void stepInstruction(int threadId) override;
 
-  /** @brief Steps over one machine instruction via DAP `next` with `"instruction"` granularity. */
+  /** @brief Steps over one machine instruction via DAP `next` with `"instruction"` granularity (`rank < 0` broadcasts across active ranks). */
   void nextInstruction(int rank = -1) override {
-    const int targetRank = qMax(0, rank);
-    if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
-      transitionToRunningState(targetRank);
+    if (rank >= 0) {
+      if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), rank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
+        transitionToRunningState(rank);
+      }
+      return;
     }
+    bool sentAny = false;
+    for (int tid = 1; tid <= qMax(1, m_processCount); ++tid) {
+      if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), tid}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
+        sentAny = true;
+      }
+    }
+    if (sentAny) transitionToRunningState(-1);
   }
 
   /** @brief Executes until `filePath:line` via LLDB-DAP REPL `thread until` fallback. */
@@ -466,6 +475,13 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, QPair<int, QString>> m_varChildRequests; ///< Maps `request_seq` to `(rankId, parentExpr)`.
   QHash<int, int> m_registersRequests;                ///< Maps `request_seq` to `rankId`.
   QHash<int, int> m_memoryRequests;                   ///< Maps `request_seq` to `rankId`.
+  struct PendingSetVariable {
+    int rankId = 0;
+    QString expression;
+    QString newValue;
+  };
+  QHash<int, int> m_localsScopeRef;                   ///< Maps `rankId` to latest Locals scope `variablesReference`.
+  QHash<int, PendingSetVariable> m_setVariableRequests; ///< Maps `request_seq` to pending `setVariable` mutation.
   QHash<int, int> m_activeFrameIds;                   ///< Maps `rankId` to active stack `frameId`.
   QHash<int, int> m_activeThreadIds;                  ///< Maps `rankId` to active 1-based DAP `threadId`.
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;  ///< Cached 64-frame call stack per rank.

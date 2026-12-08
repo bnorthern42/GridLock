@@ -8,6 +8,8 @@
 
 #include "../../managers/ConfigManager.hpp"
 
+#include <memory>
+
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -273,7 +275,14 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
   m_lastWrapperScriptPath = QDir(m_activeStagingDir).filePath(QStringLiteral("gridlock_gdbserver_wrap.sh"));
   {
     QFile wf(m_lastWrapperScriptPath);
-    if (!wf.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+    const QByteArray wrapperBytes = SlurmScriptBuilder::gdbserverWrapperScriptBody();
+    const bool opened = wf.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text);
+    const qint64 written = opened ? wf.write(wrapperBytes) : -1;
+    const bool flushed = opened && wf.flush();
+    const QFileDevice::FileError werr = wf.error();
+    if (opened) wf.close();
+    if (!opened || written != wrapperBytes.size() || !flushed || werr != QFileDevice::NoError ||
+        wf.error() != QFileDevice::NoError) {
       const QString err = QStringLiteral("Failed to write gdbserver wrapper script to shared directory '%1': %2")
                               .arg(m_lastWrapperScriptPath, wf.errorString());
       emit statusMessage(err, true);
@@ -281,8 +290,6 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
       emit jobFailed(-1, err);
       return;
     }
-    wf.write(SlurmScriptBuilder::gdbserverWrapperScriptBody());
-    wf.close();
     QFile::setPermissions(m_lastWrapperScriptPath,
                           QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
                               QFileDevice::ReadGroup | QFileDevice::ExeGroup);
@@ -292,7 +299,16 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
                                .filePath(QStringLiteral("gridlock_job_%1.sbatch").arg(QDateTime::currentMSecsSinceEpoch()));
   {
     QFile sf(m_lastStagedScriptPath);
-    if (!sf.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+    const QString rendered = buildStagedBatchScript(
+        scriptTemplate, m_lastWrapperScriptPath, m_activeTargetBinary, targetArgs, m_activeStagingDir);
+    const QByteArray scriptBytes = rendered.toUtf8();
+    const bool opened = sf.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text);
+    const qint64 written = opened ? sf.write(scriptBytes) : -1;
+    const bool flushed = opened && sf.flush();
+    const QFileDevice::FileError serr = sf.error();
+    if (opened) sf.close();
+    if (!opened || written != scriptBytes.size() || !flushed || serr != QFileDevice::NoError ||
+        sf.error() != QFileDevice::NoError) {
       const QString err = QStringLiteral("Failed to write staged Slurm script '%1': %2")
                               .arg(m_lastStagedScriptPath, sf.errorString());
       emit statusMessage(err, true);
@@ -300,10 +316,6 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
       emit jobFailed(-1, err);
       return;
     }
-    const QString rendered = buildStagedBatchScript(
-        scriptTemplate, m_lastWrapperScriptPath, m_activeTargetBinary, targetArgs, m_activeStagingDir);
-    sf.write(rendered.toUtf8());
-    sf.close();
     QFile::setPermissions(m_lastStagedScriptPath,
                           QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
                               QFileDevice::ReadGroup | QFileDevice::ExeGroup);
@@ -474,15 +486,18 @@ void LocalSlurmBackend::resolveRunningJobNodes(int jobId) {
   }
 
   auto* proc = new QProcess(this);
-  connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId](QProcess::ProcessError) {
-    const QString err = QStringLiteral("Slurm scancel error for job %1: %2").arg(jobId).arg(proc->errorString());
+  auto handled = std::make_shared<bool>(false);
+  connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId, handled](QProcess::ProcessError) {
+    if (*handled) return;
+    *handled = true;
     proc->deleteLater();
-    HpcResult r{false, QString(), err};
-    emit statusMessage(err, true);
-    emit commandFinished(QStringLiteral("scancel"), r);
+    if (m_activeJobId != jobId) return;
+    runScontrolShowHostnames(jobId, QString());
   });
   connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, proc, jobId](int exitCode, QProcess::ExitStatus exitStatus) {
+          [this, proc, jobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
+            if (*handled) return;
+            *handled = true;
             QString nodelist = (exitStatus == QProcess::NormalExit && exitCode == 0)
                                    ? QString::fromUtf8(proc->readAllStandardOutput()).trimmed()
                                    : QString();
@@ -719,7 +734,10 @@ void LocalSlurmBackend::cancelSlurmJob(int jobId) {
   }
 
   auto* proc = new QProcess(this);
-  connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId](QProcess::ProcessError) {
+  auto handled = std::make_shared<bool>(false);
+  connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId, handled](QProcess::ProcessError) {
+    if (*handled) return;
+    *handled = true;
     const QString err = QStringLiteral("Slurm scancel error for job %1: %2").arg(jobId).arg(proc->errorString());
     proc->deleteLater();
     HpcResult r{false, QString(), err};
@@ -727,7 +745,9 @@ void LocalSlurmBackend::cancelSlurmJob(int jobId) {
     emit commandFinished(QStringLiteral("scancel"), r);
   });
   connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, proc, jobId](int exitCode, QProcess::ExitStatus exitStatus) {
+          [this, proc, jobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
+            if (*handled) return;
+            *handled = true;
             HpcResult r;
             const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
             const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();

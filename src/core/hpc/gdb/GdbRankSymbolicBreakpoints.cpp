@@ -99,8 +99,12 @@ void GdbRankCoordinator::setSymbolicBreakpointEnabled(const QString& symbol, boo
 }
 
 void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
-  if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
-  auto& rp = m_processes[rankId];
+  const uint64_t sessionGen = m_sessionGeneration;
+  auto rankStillAlive = [&]() -> bool {
+    return isRankValidForGen(rankId, sessionGen) && !m_processes[rankId]->crashed &&
+           !m_processes[rankId]->state.isExited();
+  };
+  if (!rankStillAlive()) return;
   int count = 0;
   if (!m_breakpointsCleared) {
     QMap<QString, core::BreakpointConfig> metaByKey;
@@ -136,9 +140,10 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
       metaByKey.insert(QStringLiteral("%1:%2").arg(bc.file).arg(bc.line), bc);
     }
     for (const auto& sbc : symbolicBps) {
+      if (!rankStillAlive()) return;
       if (sbc.rankFilter >= 0 && sbc.rankFilter != rankId) continue;
       bool alreadyInserted = false;
-      for (const QString& ex : rp->state.breakpoints) {
+      for (const QString& ex : m_processes[rankId]->state.breakpoints) {
         if (ex == sbc.symbol) { alreadyInserted = true; break; }
       }
       if (alreadyInserted) continue;
@@ -146,6 +151,7 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
           sbc.symbol, sbc.condition, sbc.ignoreCount, false, !sbc.enabled, sbc.pending);
       if (!cmd.isEmpty()) { writeCmd(rankId, cmd); ++count; }
     }
+    if (!rankStillAlive()) return;
     auto bps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
     for (auto mit = metaByKey.constBegin(); mit != metaByKey.constEnd(); ++mit) {
       bps[mit.value().file].insert(mit.value().line);
@@ -153,12 +159,13 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
     for (auto it = bps.constBegin(); it != bps.constEnd(); ++it) {
       const QString absFile = QFileInfo(it.key()).absoluteFilePath();
       for (int line : *it) {
+        if (!rankStillAlive()) return;
         const auto cfg = metaByKey.value(QStringLiteral("%1:%2").arg(absFile).arg(line));
         if (cfg.rankFilter >= 0 && cfg.rankFilter != rankId) continue;
         const QString locFull = QStringLiteral("%1:%2").arg(absFile).arg(line);
         const QString locBase = QStringLiteral("%1:%2").arg(QFileInfo(absFile).fileName()).arg(line);
         bool alreadyInserted = false;
-        for (const QString& ex : rp->state.breakpoints) {
+        for (const QString& ex : m_processes[rankId]->state.breakpoints) {
           if (ex == locFull || ex == locBase) { alreadyInserted = true; break; }
         }
         if (alreadyInserted) continue;
@@ -167,19 +174,23 @@ void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {
       }
     }
   }
+  if (!rankStillAlive()) return;
   if (count == 0) {
     writeCmd(rankId, "-exec-continue\n");
-    rp->state.currentState = "running";
-    rp->state.registers.remove(16);
-    rp->state.currentFunction.clear();
-    rp->state.currentFile.clear();
-    rp->state.currentLine = 0;
-    rp->state.userAnchorAddress = 0ULL;
-    rp->state.userAnchorFile.clear();
-    rp->state.userAnchorLine = 0;
+    if (!rankStillAlive()) return;
+    auto* cur = m_processes[rankId].get();
+    cur->state.currentState = RankExecutionState::Running;
+    cur->state.registers.remove(16);
+    cur->state.currentFunction.clear();
+    cur->state.currentFile.clear();
+    cur->state.currentLine = 0;
+    cur->state.userAnchorAddress = 0ULL;
+    cur->state.userAnchorFile.clear();
+    cur->state.userAnchorLine = 0;
   } else {
-    rp->state.pendingBreakpoints = count;
-    rp->state.currentState = "sync_flushing";
+    auto* cur = m_processes[rankId].get();
+    cur->state.pendingBreakpoints = count;
+    cur->state.currentState = RankExecutionState::SyncFlushing;
   }
 }
 

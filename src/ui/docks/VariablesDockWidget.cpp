@@ -626,7 +626,7 @@ void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state)
             }
         }
     }
-    m_lastRankStates[rankId] = state.currentState;
+    m_lastRankStates[rankId] = state.stateString();
 }
 
 }  // namespace gridlock

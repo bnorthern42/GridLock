@@ -183,7 +183,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
     const int r = qMax(0, rank);
     if (checkpointId < 0 || r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
     queueOrWriteCmd(r, QStringLiteral("-interpreter-exec console \"restart %1\"\n").arg(checkpointId));
-    if (m_processes[r]->state.currentState == QLatin1String("stopped")) {
+    if (m_processes[r]->state.isStopped()) {
       requestStackAndThreads(r);
     } else {
       queueOrWriteCmd(r, QStringLiteral("202-stack-list-frames 0 63\n"));
@@ -210,7 +210,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
 
   RankState getRankState(int rankId) const {
     if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId]) return m_processes[rankId]->state;
-    RankState st{}; st.currentState = "offline"; return st;
+    RankState st{}; st.currentState = RankExecutionState::Offline; return st;
   }
 
   int activeLaneForRank(int rank) const { return m_activeLaneIds.value(rank, -1); }
@@ -381,7 +381,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
             }
           }
         }
-        if (isModified) { if (rp->state.currentState != "stopped") emit rankStateChanged(rankId, rp->state); return true; }
+        if (isModified) { if (!rp->state.isStopped()) emit rankStateChanged(rankId, rp->state); return true; }
         if (isCreated) {
           BreakpointSpec sp; sp.file = fPath; sp.line = bkptLn; sp.temporary = isTemp; sp.gdbId = bkptId;
           sp.enabled = !line.contains(QStringLiteral("enabled=\"n\""));
@@ -399,12 +399,12 @@ class GdbRankCoordinator : public IBackendCoordinator {
           if (!isRankValidForGen(rankId, sessionGen)) return true;
         }
         rp = m_processes[rankId].get();
-        if (rp->state.currentState == "sync_flushing") {
+        if (rp->state.isSyncFlushing()) {
           if (--rp->state.pendingBreakpoints <= 0) {
             writeCmd(rankId, "-exec-continue\n");
-            if (isRankValidForGen(rankId, sessionGen)) m_processes[rankId]->state.currentState = "running";
+            if (isRankValidForGen(rankId, sessionGen)) m_processes[rankId]->state.currentState = RankExecutionState::Running;
           }
-        } else if (rp->state.currentState != "stopped") {
+        } else if (!rp->state.isStopped()) {
           emit rankStateChanged(rankId, rp->state);
         }
       }
@@ -582,13 +582,13 @@ inline bool GdbRankCoordinator::isMockRank(int rankId) const {
 inline void GdbRankCoordinator::sendPluginMemoryRead(int rankId, int token, uint64_t address, size_t length) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId] ||
       length == 0u || length > static_cast<size_t>(kMaxMiMemoryReadBytes)) return;
-  if (m_processes[rankId]->state.currentState != QLatin1String("stopped")) return;
+  if (!m_processes[rankId]->state.isStopped()) return;
   m_pendingPluginMemReads[rankId].append(token);
   writeCmd(rankId, QStringLiteral("%1-data-read-memory-bytes 0x%2 %3\n").arg(token).arg(address, 0, 16).arg(length));
 }
 inline void GdbRankCoordinator::sendPluginMemoryWrite(int rankId, int token, uint64_t address, const QByteArray& data) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId] || data.isEmpty()) return;
-  if (m_processes[rankId]->state.currentState != QLatin1String("stopped")) return;
+  if (!m_processes[rankId]->state.isStopped()) return;
   m_pendingPluginMemWrites[rankId].append(token);
   writeCmd(rankId, QStringLiteral("%1-data-write-memory-bytes 0x%2 \"%3\"\n").arg(token).arg(address, 0, 16).arg(QString::fromLatin1(data.toHex())));
 }
@@ -600,7 +600,7 @@ inline void GdbRankCoordinator::initializeMockSession(int rankCount, bool simula
   terminateAllSessions(); ++m_sessionGeneration; m_watchVariables.clear();
   for (int i = 0; i < rankCount; ++i) {
     auto rp = std::make_unique<RankProcess>();
-    rp->id = i; rp->state.rankId = i; rp->state.currentState = "running"; rp->state.currentLine = 0;
+    rp->id = i; rp->state.rankId = i; rp->state.currentState = RankExecutionState::Running; rp->state.currentLine = 0;
     if (!simulateInitialSync) rp->state.lastFiredTimestamp = "mocked";
     m_processes.push_back(std::move(rp));
   }

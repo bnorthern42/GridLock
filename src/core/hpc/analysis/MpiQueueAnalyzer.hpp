@@ -155,6 +155,9 @@ class MpiQueueAnalyzer : public QObject {
   static void cleanupSharedMemorySession(const QString& shmPrefix);
   static void sweepStaleSharedMemorySegments();
 
+  /** @brief Returns true when a GDB/MI MPIR probe evaluation string represents null or an evaluation error. */
+  static bool isNullOrErrorMpirEval(const QString& value);
+
   /** @brief Parses OpenMPI/MPICH `MPIR` queue dump lines or GDB/MI evaluation records for @p rank. */
   void ingestMpirQueueDump(int rank, const QString& rawDump);
 

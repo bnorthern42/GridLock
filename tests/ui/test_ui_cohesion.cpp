@@ -348,11 +348,11 @@ void TestMainWindowUI::testGdbMiNestedBraceLocalsAndStoppedFrame() {
     connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, this, [&](int, const QString& cmd) { sentCmds.append(cmd); });
     coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",disp=\"keep\",bkptno=\"9\",frame={addr=\"0x4011a0\",func=\"??\",args=[],file=\"??\"},thread-id=\"1\"\n"));
     QApplication::processEvents();
-    QVERIFY(coord.getRankState(0).currentState == QStringLiteral("stopped") && coord.getRankState(0).currentFunction == QStringLiteral("??") && coord.getRankState(0).registers.value(16) == QStringLiteral("0x4011a0") && coord.getRankState(0).currentFile.isEmpty());
+    QVERIFY(coord.getRankState(0).isStopped() && coord.getRankState(0).currentFunction == QStringLiteral("??") && coord.getRankState(0).registers.value(16) == QStringLiteral("0x4011a0") && coord.getRankState(0).currentFile.isEmpty());
     QVERIFY(!sentCmds.contains(QStringLiteral("-exec-continue")) && !mw.disassemblyView()->isHidden() && mw.disassemblyView()->currentAddress() == uint64_t{0x4011a0});
     sentCmds.clear();
     coord.processGdbOutput(0, QStringLiteral("*stopped,reason=\"solib-event\",frame={addr=\"0x7ffff7fd1000\",func=\"_dl_debug_state\",file=\"??\"}\n"));
-    QVERIFY(coord.getRankState(0).currentState == QStringLiteral("running") && sentCmds.contains(QStringLiteral("-exec-continue")));
+    QVERIFY(coord.getRankState(0).isRunning() && sentCmds.contains(QStringLiteral("-exec-continue")));
     mw.setCoordinator(nullptr);
 }
 

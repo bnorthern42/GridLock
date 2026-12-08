@@ -265,7 +265,7 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRankState(
     QString state;
     if (!invokeOnDbgThread(self, [&]() {
           auto* coord = ctx->bridge->coordinator();
-          state = (coord != nullptr) ? coord->getRankState(rank).currentState : QStringLiteral("idle");
+          state = (coord != nullptr) ? coord->getRankState(rank).stateString() : QStringLiteral("idle");
         })) {
       return GRIDLOCK_ERR_UNSUPPORTED;
     }
@@ -311,7 +311,7 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSendMiAsync(
           }
           static const QRegularExpression kInspectRe(QStringLiteral("^-(?:stack|thread|var|data)-"));
           if (kInspectRe.match(cmd).hasMatch() &&
-              coord->getRankState(rank).currentState != QLatin1String("stopped")) {
+              !coord->getRankState(rank).isStopped()) {
             selfGuard->completePendingMiRequest(reqId, rank, GRIDLOCK_ERR_NOT_STOPPED, QString());
             return;
           }
@@ -442,7 +442,7 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbEvalExpr(
       QPointer<DebuggerExtensionRegistry> selfGuard(self);
       QPointer<gridlock::GdbRankCoordinator> coordGuard(ctx->bridge->coordinator());
       if (!coordGuard || rank >= coordGuard->processCount() ||
-          coordGuard->getRankState(rank).currentState != QLatin1String("stopped")) {
+          !coordGuard->getRankState(rank).isStopped()) {
         evalStatus = GRIDLOCK_ERR_NOT_STOPPED;
         return;
       }

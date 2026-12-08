@@ -159,7 +159,7 @@ void GridLockAutomationRunner::runNextStep() {
  */
 void GridLockAutomationRunner::onRankStateChanged(int /*rankId*/,
                                                  const RankState& state) {
-    if (state.currentState == "stopped" && state.currentLine > 0) {
+    if (state.isStopped() && state.currentLine > 0) {
         if (auto* scv = m_mainWindow->sourceCodeView()) {
             scv->setSourceCode(m_testSourceCode, state.currentLine);
         }

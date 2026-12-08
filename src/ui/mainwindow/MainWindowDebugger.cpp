@@ -443,7 +443,7 @@ void MainWindow::startTargetWorkflow() {
         if (m_variablesDockWidget) m_variablesDockWidget->clear();
         QList<RankState> initialRanks; initialRanks.reserve(rankCount);
         for (int r = 0; r < rankCount; ++r) {
-            RankState st; st.rankId = r; st.currentState = QStringLiteral("running"); m_latestStates[r] = st; initialRanks.append(st);
+            RankState st; st.rankId = r; st.currentState = gridlock::RankExecutionState::Running; m_latestStates[r] = st; initialRanks.append(st);
             if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->updateRankStateRow(r, QStringLiteral("RUNNING"), QStringLiteral("main"), QStringLiteral("ALL RANKS"), 0ULL, rankCount);
         }
         if (m_serverRackView) { m_serverRackView->updateRanks(initialRanks); m_serverRackView->selectRank(preserveRank); }
@@ -492,7 +492,7 @@ void MainWindow::startTargetWorkflow() {
     const int preserveRank = qBound(0, rawPreserve, qMax(0, rankCount - 1));
     m_latestStates.clear(); m_rankLoopCounter.clear(); QList<RankState> rankList;
     for (int r = 0; r < rankCount; ++r) {
-        RankState st; st.rankId = r; st.currentState = (r == preserveRank) ? QStringLiteral("stopped") : QStringLiteral("running");
+        RankState st; st.rankId = r; st.currentState = (r == preserveRank) ? gridlock::RankExecutionState::Stopped : gridlock::RankExecutionState::Running;
         st.registers[16] = stopHex; st.currentFunction = QStringLiteral("main"); st.currentLine = stopLine; m_latestStates[r] = st; rankList.append(st);
     }
     m_focusedRank = preserveRank;
@@ -516,7 +516,7 @@ bool MainWindow::stepInstructionWorkflow() {
     const uint64_t nextPc = advanceRankProgramCounter(activeRank, (m_disassemblyView->currentAddress() != 0ULL) ? m_disassemblyView->currentAddress() : 0x00401120ULL);
     const QString nextPcHex = QStringLiteral("0x%1").arg(nextPc, 8, 16, QChar('0'));
     RankState& st = m_latestStates[activeRank];
-    st.rankId = activeRank; st.currentState = QStringLiteral("stopped"); st.registers[16] = nextPcHex; st.currentLine = addressToSourceLine(nextPc);
+    st.rankId = activeRank; st.currentState = gridlock::RankExecutionState::Stopped; st.registers[16] = nextPcHex; st.currentLine = addressToSourceLine(nextPc);
     if (m_serverRackView) m_serverRackView->updateRankState(activeRank, st);
     applyPreviewStopState(activeRank, nextPc, QStringLiteral("PAUSED (STEP)"));
     if (m_registerView) m_registerView->updateRegisters({{QStringLiteral("rip"), nextPcHex}, {QStringLiteral("rax"), QStringLiteral("0x%1").arg(m_rankLoopCounter.value(activeRank, 0), 16, 16, QChar('0'))}});
@@ -544,30 +544,33 @@ bool MainWindow::continueExecutionWorkflow() {
         else if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(-1);
         const auto kind = activeExecutionSubGroupKind();
         if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
+            const bool focusedOnly = (kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank);
             for (auto& [rk, st] : m_latestStates) {
-                if (st.currentState == QLatin1String("stopped")) {
-                    st.currentState = QStringLiteral("running");
+                if (focusedOnly && rk != m_focusedRank) continue;
+                if (st.isStopped()) {
+                    st.setExecutionState(gridlock::RankExecutionState::Running);
                     st.registers.remove(16); st.currentFunction.clear(); st.currentFile.clear(); st.currentLine = 0; st.userAnchorAddress = 0ULL;
                     if (m_serverRackView) m_serverRackView->updateRankState(rk, st);
                     if (m_variablesDockWidget && m_variablesDockWidget->currentRankId() == rk) m_variablesDockWidget->clearForRunningRank(rk);
                 }
             }
             updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING"));
-            m_coordinator->continueExecution(-1);
+            if (focusedOnly) m_coordinator->continueRank(m_focusedRank);
+            else m_coordinator->continueExecution(-1);
             return true;
         }
         const QSet<int> targets = activeExecutionSubGroupRanks();
         if (targets.isEmpty()) return false;
         for (int rk : targets) {
-            if (auto it = m_latestStates.find(rk); it != m_latestStates.end() && it->second.currentState == QLatin1String("stopped")) {
-                it->second.currentState = QStringLiteral("running");
+            if (auto it = m_latestStates.find(rk); it != m_latestStates.end() && it->second.isStopped()) {
+                it->second.setExecutionState(gridlock::RankExecutionState::Running);
                 it->second.registers.remove(16); it->second.currentFunction.clear(); it->second.currentFile.clear(); it->second.currentLine = 0; it->second.userAnchorAddress = 0ULL;
                 if (m_serverRackView) m_serverRackView->updateRankState(rk, it->second);
                 if (m_variablesDockWidget && m_variablesDockWidget->currentRankId() == rk) m_variablesDockWidget->clearForRunningRank(rk);
             }
         }
         updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING GROUP (%1)").arg(targets.size()));
-        for (int rk : targets) m_coordinator->continueExecution(rk);
+        for (int rk : targets) m_coordinator->continueRank(rk);
         return true;
     }
     if (!m_disassemblyView) return false;
@@ -585,7 +588,7 @@ bool MainWindow::continueExecutionWorkflow() {
         if (bpAddrs.contains(cur) || cur == 0x00401183ULL) break;
     }
     RankState& st = m_latestStates[activeRank];
-    st.rankId = activeRank; st.currentState = QStringLiteral("stopped");
+    st.rankId = activeRank; st.currentState = gridlock::RankExecutionState::Stopped;
     st.registers[16] = QStringLiteral("0x%1").arg(cur, 8, 16, QChar('0')); st.currentLine = addressToSourceLine(cur);
     if (m_serverRackView) m_serverRackView->updateRankState(activeRank, st);
     applyPreviewStopState(activeRank, cur, QStringLiteral("PAUSED (BREAKPOINT)"));
@@ -610,7 +613,7 @@ void MainWindow::stopTargetWorkflow() {
     updateDebugToolbarState();
     if (m_coordinator) m_coordinator->terminateSession();
     for (auto& [rankId, st] : m_latestStates) {
-        st.currentState = QStringLiteral("idle"); st.registers[16] = QStringLiteral("—");
+        st.currentState = gridlock::RankExecutionState::Idle; st.registers[16] = QStringLiteral("—");
         if (m_serverRackView) m_serverRackView->updateRankState(rankId, st);
     }
     syncRankCountChrome();

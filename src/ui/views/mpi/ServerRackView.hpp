@@ -113,7 +113,7 @@ public:
     /** @brief Returns the current execution state token (e.g. `"running"`, `"finalizing"`) for @p rankId. */
     QString rankStateForRank(int rankId) const {
         const auto it = m_states.find(rankId);
-        return (it != m_states.end()) ? it->second.currentState : QString();
+        return (it != m_states.end()) ? it->second.stateString() : QString();
     }
 
     /**

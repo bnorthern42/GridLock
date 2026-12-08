@@ -126,7 +126,7 @@ void GdbRankCoordinator::cancelInFlightVarChildQueries(int rankId) {
 void GdbRankCoordinator::requestStackAndThreads(int rank) {
   if (rank < 0 || rank >= static_cast<int>(m_processes.size())) return;
   auto& rp = m_processes[rank];
-  if (!rp || rp->state.currentState != QLatin1String("stopped")) return;
+  if (!rp || !rp->state.isStopped()) return;
   if (m_rankThreads.contains(rank)) emit threadsUpdated(rank, m_rankThreads.value(rank));
   if (m_rankFrames.contains(rank)) emit stackTraceUpdated(rank, m_rankFrames.value(rank));
   writeCmd(rank, QStringLiteral("202-stack-list-frames 0 63\n"));
@@ -237,7 +237,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
       emit programOutputReceived(rankId, QStringLiteral("[LOGPOINT Rank %1] %2\n").arg(rankId).arg(msg), false);
       if (!isRankValidForGen(rankId, sessionGen)) return true;
       writeCmd(rankId, "-exec-continue\n");
-      if (isRankValidForGen(rankId, sessionGen)) m_processes[rankId]->state.currentState = "running";
+      if (isRankValidForGen(rankId, sessionGen)) m_processes[rankId]->state.currentState = RankExecutionState::Running;
     }
     return true;
   }
@@ -393,7 +393,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
   if (const auto tm = varTokRe.match(line); tm.hasMatch()) {
     const uint64_t sessionGen = m_sessionGeneration;
     const auto isRankStopped = [&]() {
-      return isRankValidForGen(rankId, sessionGen) && m_processes[rankId]->state.currentState == QLatin1String("stopped");
+      return isRankValidForGen(rankId, sessionGen) && m_processes[rankId]->state.isStopped();
     };
     const int tok = tm.captured(1).toInt();
     const bool isErr = (tm.captured(2) == QLatin1String("error"));
@@ -522,7 +522,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
 void GdbRankCoordinator::requestVariableChildren(int rank, const QString& parentExpression) {
   const QString expr = parentExpression.trimmed();
   if (rank < 0 || rank >= static_cast<int>(m_processes.size()) || !m_processes[rank] ||
-      m_processes[rank]->state.currentState != QLatin1String("stopped") ||
+      !m_processes[rank]->state.isStopped() ||
       expr.isEmpty() || !detail::validateSafeDebuggerInput(expr)) {
     emit variableChildrenUpdated(rank, parentExpression, {});
     return;
@@ -537,7 +537,7 @@ void GdbRankCoordinator::requestVariableChildren(int rank, const QString& parent
 /** @brief Switches @p rank to @p threadId and @p frameLevel, refreshing locals, registers, disassembly, and source line. */
 void GdbRankCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
   const uint64_t sessionGen = m_sessionGeneration;
-  if (!isRankValidForGen(rank, sessionGen) || m_processes[rank]->state.currentState != QLatin1String("stopped")) return;
+  if (!isRankValidForGen(rank, sessionGen) || !m_processes[rank]->state.isStopped()) return;
   const int clampedFrame = std::max(0, frameLevel);
   const int prevThread = m_activeThreadIds.value(rank, 1);
   const bool threadChanged = (threadId > 0 && threadId != prevThread);

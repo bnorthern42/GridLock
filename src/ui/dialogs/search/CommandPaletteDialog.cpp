@@ -750,7 +750,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     const auto& states = mainWindow->latestRankStates();
     for (int r = 0; r < rankCount; ++r) {
         QString st = QStringLiteral("IDLE");
-        if (auto it = states.find(r); it != states.end() && !it->second.currentState.isEmpty()) st = it->second.currentState.toUpper();
+        if (auto it = states.find(r); it != states.end() && !it->second.isUnknown()) st = it->second.displayStateName();
         catalog.append(PaletteItem{Category::Rank, QStringLiteral("Rank %1").arg(r), QStringLiteral("Focus MPI Rank %1 (%2)").arg(r).arg(st),
                                    (r == mainWindow->focusedRank()) ? QStringLiteral("%1 [FOCUSED]").arg(st) : st,
                                    [mw, r]() { if (!mw) return; if (auto* rack = mw->serverRackView()) rack->selectRank(r); mw->onRankSelected(r); }});

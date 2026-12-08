@@ -349,15 +349,14 @@ void MpiCollectiveAnalyzer::updateRankBacktrace(int rankId, const QVector<StackF
 
 void MpiCollectiveAnalyzer::updateRankExecutionState(int rankId, const gridlock::RankState& state) {
   if (rankId < 0) return;
-  const QString s = state.currentState.trimmed().toLower();
-  if (s == QLatin1String("idle") || s == QLatin1String("exited")) {
+  if (state.isIdle() || state.isExited()) {
     auto& entry = m_ranks[rankId];
     entry = RankCollectiveState{};
     entry.rank = rankId;
     entry.isActive = false;
     recomputeAlignment();
     emit collectiveAlignmentUpdated();
-  } else if (s == QLatin1String("running")) {
+  } else if (state.isRunning()) {
     auto& entry = m_ranks[rankId];
     entry = RankCollectiveState{};
     entry.rank = rankId;

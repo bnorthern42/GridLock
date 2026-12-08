@@ -167,6 +167,12 @@ class IBackendCoordinator : public QObject {
   /** @brief Resumes execution of @p threadId until the next breakpoint or signal. */
   virtual void continueExecution(int threadId) = 0;
 
+  /** @brief Resumes execution of 0-based MPI rank @p rankId (`< 0` resumes all ranks). */
+  virtual void continueRank(int rankId) {
+    if (rankId < 0) continueExecution(-1);
+    else continueExecution(rankId + 1);
+  }
+
   /** @brief Interrupts/pauses execution of 1-based @p threadId (`<= 0` pauses all ranks). */
   virtual void pauseExecution(int threadId) = 0;
 

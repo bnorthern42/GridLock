@@ -6,6 +6,8 @@
 
 #include "test_coordinator.hpp"
 
+#include <algorithm>
+
 #include <QRegularExpression>
 #include <QSignalSpy>
 
@@ -390,4 +392,98 @@ void TestGdbCoordinator::testCrossThreadLanguageSyncStopAllCleanupAndVarChildCan
   stopMockRank(coord, 0);
   coord.processGdbOutput(0, QStringLiteral("~\"unsolicited stream line\\n\"\n"));
   QCOMPARE(compSpy.count(), 0);
+}
+
+void TestGdbCoordinator::testProcessAttachComparatorCatchpointIdsAndStepBroadcast() {
+  // 1. Strict weak ordering on mixed ranked (>= 0) and unranked (-1) ProcessEntry objects.
+  QList<ProcessEntry> entries;
+  auto mk = [](pid_t pid, int rank) {
+    ProcessEntry e;
+    e.pid = pid;
+    e.mpiRank = rank;
+    return e;
+  };
+  entries << mk(500, -1) << mk(100, 2) << mk(300, -1) << mk(200, 0) << mk(150, 1) << mk(120, 1) << mk(400, -2);
+  for (int i = 0; i < entries.size(); ++i) {
+    QVERIFY(!compareProcessEntriesForAttach(entries[i], entries[i]));  // Irreflexivity
+    for (int j = 0; j < entries.size(); ++j) {
+      if (compareProcessEntriesForAttach(entries[i], entries[j])) {
+        QVERIFY(!compareProcessEntriesForAttach(entries[j], entries[i]));  // Asymmetry
+        for (int k = 0; k < entries.size(); ++k) {
+          if (compareProcessEntriesForAttach(entries[j], entries[k])) {
+            QVERIFY(compareProcessEntriesForAttach(entries[i], entries[k]));  // Transitivity
+          }
+        }
+      }
+    }
+  }
+  std::sort(entries.begin(), entries.end(), compareProcessEntriesForAttach);
+  QCOMPARE(entries[0].mpiRank, 0);
+  QCOMPARE(entries[1].mpiRank, 1);
+  QCOMPARE(entries[1].pid, static_cast<pid_t>(120));
+  QCOMPARE(entries[2].mpiRank, 1);
+  QCOMPARE(entries[2].pid, static_cast<pid_t>(150));
+  QCOMPARE(entries[3].mpiRank, 2);
+  QVERIFY(entries[4].mpiRank < 0 && entries[5].mpiRank < 0 && entries[6].mpiRank < 0);
+
+  // 2. Catchpoint ID matching distinguishes negative -handleId from positive GDB breakpoint IDs.
+  GdbRankCoordinator coord;
+  coord.initializeMockSession(2);
+  stopMockRank(coord, 0);
+  stopMockRank(coord, 1);
+
+  QList<QPair<int, QString>> sent;
+  connect(&coord, &GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& cmd) {
+    sent.append({r, cmd.trimmed()});
+  });
+
+  CatchpointSpec cp1;
+  cp1.kind = CatchpointSpec::Kind::CppThrow;
+  CatchpointSpec cp2;
+  cp2.kind = CatchpointSpec::Kind::CppCatch;
+  coord.insertCatchpoint(cp1);  // handleId = 1
+  coord.insertCatchpoint(cp2);  // handleId = 2
+  QCOMPARE(coord.activeCatchpoints().size(), 2);
+
+  // Extract MI tokens issued on rank 0 for cp1 and cp2, and bind cp1 -> GDB #5, cp2 -> GDB #1.
+  QList<int> rank0Tokens;
+  for (const auto& [r, cmd] : sent) {
+    if (r == 0 && cmd.contains(QLatin1String("-catch-"))) {
+      rank0Tokens.append(cmd.section(QLatin1Char('-'), 0, 0).toInt());
+    }
+  }
+  QCOMPARE(rank0Tokens.size(), 2);
+  coord.processGdbOutput(0, QStringLiteral("%1^done,bkpt={number=\"5\"}\n").arg(rank0Tokens[0]));
+  coord.processGdbOutput(0, QStringLiteral("%1^done,bkpt={number=\"1\"}\n").arg(rank0Tokens[1]));
+
+  // Positive ID 1 must resolve to cp2 (gdbId == 1), NOT cp1 (handleId == 1).
+  QCOMPARE(coord.catchpointGdbIdForRank(1, 0), 1);
+  QCOMPARE(coord.catchpointGdbIdForRank(-1, 0), 5);
+  QCOMPARE(coord.catchpointGdbIdForRank(5, 0), 5);
+
+  sent.clear();
+  coord.removeCatchpoint(1);  // Must delete GDB #1 (cp2) and keep cp1 (GDB #5).
+  QCOMPARE(coord.activeCatchpoints().size(), 1);
+  QCOMPARE(coord.activeCatchpoints()[0].gdbId, 5);
+  bool deletedBkpt1 = false;
+  bool deletedBkpt5 = false;
+  for (const auto& [r, cmd] : sent) {
+    if (r == 0 && cmd == QLatin1String("-break-delete 1")) deletedBkpt1 = true;
+    if (r == 0 && cmd == QLatin1String("-break-delete 5")) deletedBkpt5 = true;
+  }
+  QVERIFY(deletedBkpt1);
+  QVERIFY(!deletedBkpt5);
+
+  // 3. stepInstruction(-1) broadcasts -exec-step-instruction to every stopped rank.
+  sent.clear();
+  coord.stepInstruction(-1);
+  int rank0Steps = 0, rank1Steps = 0;
+  for (const auto& [r, cmd] : sent) {
+    if (cmd == QLatin1String("-exec-step-instruction")) {
+      if (r == 0) ++rank0Steps;
+      if (r == 1) ++rank1Steps;
+    }
+  }
+  QCOMPARE(rank0Steps, 1);
+  QCOMPARE(rank1Steps, 1);
 }

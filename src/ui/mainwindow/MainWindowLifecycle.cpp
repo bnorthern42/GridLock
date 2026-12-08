@@ -114,7 +114,7 @@ void MainWindow::loadPreviewFixture() {
     for (int i = 0; i < 8; ++i) {
         RankState st;
         st.rankId = i;
-        st.currentState = (i == 0) ? QStringLiteral("stopped") : QStringLiteral("running");
+        st.currentState = (i == 0) ? gridlock::RankExecutionState::Stopped : gridlock::RankExecutionState::Running;
         st.registers[16] = (i == 0) ? QStringLiteral("0x00401120")
                                     : (i == 1 ? QStringLiteral("0x00401155") : QStringLiteral("0x00401157"));
         st.totalRuntimeMs = 12 + i * 3;
@@ -217,14 +217,14 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 self->updateStatusTelemetry(QString(), QStringLiteral("RUNNING"));
                 for (int i = 0; i < dapGuard->processCount(); ++i) {
                     RankState rs = self->m_latestStates.contains(i) ? self->m_latestStates[i] : RankState{};
-                    rs.rankId = i; rs.currentState = "running"; rs.executionTimer.start(); self->onRankStateChanged(i, rs);
+                    rs.rankId = i; rs.currentState = gridlock::RankExecutionState::Running; rs.executionTimer.start(); self->onRankStateChanged(i, rs);
                 }
             } else if (state == SessionState::Paused) { self->updateStatusTelemetry(QString(), QStringLiteral("PAUSED")); }
         });
         connect(dapCoord, &DapCoordinator::executionStopped, this, [self](int rankId, const QString&) {
             if (!self || self->m_isShuttingDown || self->m_isClosing) return;
             RankState rs = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId] : RankState{};
-            rs.rankId = rankId; rs.currentState = "stopped";
+            rs.rankId = rankId; rs.currentState = gridlock::RankExecutionState::Stopped;
             rs.totalRuntimeMs += rs.executionTimer.isValid() ? rs.executionTimer.elapsed() : 0;
             self->onRankStateChanged(rankId, rs);
         });
@@ -335,7 +335,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
             if (!self || self->m_isShuttingDown || self->m_isClosing) return;
             RankState rs = self->m_latestStates.contains(info.rankId) ? self->m_latestStates[info.rankId] : RankState{};
-            rs.rankId = info.rankId; rs.currentState = QStringLiteral("deadlock"); rs.currentFunction = info.blockedFunction;
+            rs.rankId = info.rankId; rs.currentState = gridlock::RankExecutionState::Deadlock; rs.currentFunction = info.blockedFunction;
             self->m_latestStates[info.rankId] = rs;
             if (self->m_serverRackView) self->m_serverRackView->updateRankState(info.rankId, rs);
         });
@@ -344,7 +344,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             if (!self || self->m_isShuttingDown || self->m_isClosing) return;
             const QString prevFile = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId].currentFile : QString();
             const int prevLine = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId].currentLine : -1;
-            const bool sameLoc = (prevFile == file && prevLine == line && self->m_latestStates[rankId].currentState == QLatin1String("stopped"));
+            const bool sameLoc = (prevFile == file && prevLine == line && self->m_latestStates[rankId].isStopped());
             self->m_latestStates[rankId].currentFile = file; self->m_latestStates[rankId].currentLine = line;
             if (rankId != self->m_focusedRank || line <= 0) return;
             if (self->m_suppressExecutionTabSwitch || sameLoc) {

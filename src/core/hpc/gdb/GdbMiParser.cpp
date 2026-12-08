@@ -60,7 +60,7 @@ QString extractMiErrorMsg(const QString& line) {
 void GdbRankCoordinator::evaluateHoverVariable(int rankId, const QString& varName, QPoint globalPos) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size())) return;
   auto& rp = m_processes[rankId];
-  if (!rp || rp->state.currentState != "stopped") return;
+  if (!rp || !rp->state.isStopped()) return;
   rp->lastHoverVarName = varName;
   rp->lastHoverPos = globalPos;
   writeCmd(rankId, QString("100-data-evaluate-expression %1\n").arg(detail::escapeGdbMiString(varName)));
@@ -69,7 +69,7 @@ void GdbRankCoordinator::evaluateHoverVariable(int rankId, const QString& varNam
 void GdbRankCoordinator::evaluateExpression(int rankId, const QString& expression) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size())) return;
   auto& rp = m_processes[rankId];
-  if (!rp || rp->state.currentState != "stopped") return;
+  if (!rp || !rp->state.isStopped()) return;
   rp->lastEvalExpression = expression;
   const int tok = 101000 + (++m_evalSeq % 900);
   m_evalTokenExprs.insert(tok, expression);
@@ -81,7 +81,7 @@ int GdbRankCoordinator::requestPluginExpressionEval(int rank, const QString& exp
   if (rank < 0 || rank >= static_cast<int>(m_processes.size()) || !m_processes[rank] || expr.trimmed().isEmpty()) {
     return -1;
   }
-  if (m_processes[rank]->state.currentState != QLatin1String("stopped")) return -1;
+  if (!m_processes[rank]->state.isStopped()) return -1;
   const int tok = allocatePluginMiToken();
   if (outToken != nullptr) *outToken = tok;
   m_pendingPluginEvals.insert(tok);
@@ -97,7 +97,7 @@ int GdbRankCoordinator::requestPluginTypeQuery(int rank, const QString& expr, in
       cleanExpr.contains(QLatin1Char('\r'))) {
     return -1;
   }
-  if (m_processes[rank]->state.currentState != QLatin1String("stopped")) return -1;
+  if (!m_processes[rank]->state.isStopped()) return -1;
   const int tok = allocatePluginMiToken();
   if (outToken != nullptr) *outToken = tok;
   const QString varName = QStringLiteral("gl_plug_%1").arg(tok);
@@ -128,7 +128,7 @@ void GdbRankCoordinator::readMemory(int rankId, const QString& address, int leng
     return;
   }
   auto& rp = m_processes[rankId];
-  if (!rp || rp->state.currentState != "stopped") return;
+  if (!rp || !rp->state.isStopped()) return;
   writeCmd(rankId, QStringLiteral("-data-read-memory-bytes %1 %2\n")
                        .arg(detail::escapeGdbMiString(cleanAddress))
                        .arg(length));
@@ -236,8 +236,8 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         rp->state.totalRuntimeMs += rp->state.executionTimer.elapsed();
         rp->state.executionTimer.invalidate();
       }
-      const bool wasExited = (rp->state.currentState == QLatin1String("exited"));
-      rp->state.currentState = QStringLiteral("exited");
+      const bool wasExited = rp->state.isExited();
+      rp->state.currentState = RankExecutionState::Exited;
       if (!wasExited) {
         emit debuggerConsoleOutput(rankId, QStringLiteral("[Rank %1] Target inferior exited%2.").arg(rankId).arg(exitSuffix), false);
         if ((rp = currentRp()) != nullptr) emit rankStateChanged(rankId, rp->state);
@@ -263,8 +263,8 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
           rp->state.totalRuntimeMs += rp->state.executionTimer.elapsed();
           rp->state.executionTimer.invalidate();
         }
-        const bool wasExited = (rp->state.currentState == QLatin1String("exited"));
-        rp->state.currentState = QStringLiteral("exited");
+        const bool wasExited = rp->state.isExited();
+        rp->state.currentState = RankExecutionState::Exited;
         if (!wasExited) {
           emit debuggerConsoleOutput(rankId, QStringLiteral("[Rank %1] Target inferior exited.").arg(rankId), false);
           if ((rp = currentRp()) == nullptr) return;
@@ -276,7 +276,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       if (syntheticSigint) --rp->pendingInterruptSignals;
       // Transition to "stopped" before draining queued commands so writeCmd() permits
       // queued -data-write-memory-bytes / inspection MI commands on synthetic SIGINT stops.
-      rp->state.currentState = QStringLiteral("stopped");
+      rp->state.currentState = RankExecutionState::Stopped;
       if (rp->autoContinueAfterPending || syntheticSigint) {
         rp->autoContinueAfterPending = false;
         const QStringList pending = std::move(rp->pendingAfterStopCmds);
@@ -292,7 +292,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
                                    (!mBkpt.hasMatch() || rp->state.breakpoints.contains(mBkpt.captured(1).toInt()));
         if (syntheticSigint || (!activeBkptHit && !line.contains("watchpoint-trigger") && !line.contains("end-stepping-range"))) {
           writeCmd(rankId, "-exec-continue\n");
-          if ((rp = currentRp()) != nullptr) rp->state.currentState = QStringLiteral("running");
+          if ((rp = currentRp()) != nullptr) rp->state.currentState = RankExecutionState::Running;
           continue;
         }
       }
@@ -364,7 +364,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
               emit programOutputReceived(rankId, QStringLiteral("[LOGPOINT Rank %1] %2\n").arg(rankId).arg(msg), false);
               if ((rp = currentRp()) != nullptr) {
                 writeCmd(rankId, "-exec-continue\n");
-                if ((rp = currentRp()) != nullptr) rp->state.currentState = QStringLiteral("running");
+                if ((rp = currentRp()) != nullptr) rp->state.currentState = RankExecutionState::Running;
               }
             }
             handledLogpoint = true; break;
@@ -374,7 +374,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       }
       if (stopEval.shouldAutoContinue) {
         writeCmd(rankId, "-exec-continue\n");
-        if ((rp = currentRp()) != nullptr) rp->state.currentState = QStringLiteral("running");
+        if ((rp = currentRp()) != nullptr) rp->state.currentState = RankExecutionState::Running;
       } else {
         if (line.contains("breakpoint-hit") && m_processes.size() > 1) {
           scheduleSiblingFinalizeProbe(rankId);
@@ -443,7 +443,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       const QString nextArch = archRe.match(line).hasMatch() ? archRe.match(line).captured(1) : prevArch;
       if (!nextArch.isEmpty()) m_rankArch[rankId] = nextArch;
       const bool archChanged = (!nextArch.isEmpty() && nextArch != prevArch);
-      if (isAsyncSwitch && rp->state.currentState == "stopped") {
+      if (isAsyncSwitch && rp->state.isStopped()) {
         if (const auto fm = fullRe.match(line); fm.hasMatch()) rp->state.currentFile = fm.captured(1);
         if (const auto lm = lnRe.match(line); lm.hasMatch()) rp->state.currentLine = lm.captured(1).toInt();
         if (const auto fnm = fnRe.match(line); fnm.hasMatch()) rp->state.currentFunction = fnm.captured(1);
@@ -454,7 +454,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         writeCmd(rankId, QStringLiteral("201-stack-list-variables --simple-values\n"));
         writeCmd(rankId, QStringLiteral("-data-list-register-values r\n"));
         if ((rp = currentRp()) != nullptr) emit rankStateChanged(rankId, rp->state);
-      } else if (archChanged && rp->state.currentState == "stopped") {
+      } else if (archChanged && rp->state.isStopped()) {
         const QString regArchKey = nextArch.isEmpty() ? QStringLiteral("default") : nextArch;
         if (!m_archRegisterNames.contains(regArchKey)) {
           writeCmd(rankId, QStringLiteral("214-data-list-register-names\n"));
@@ -474,7 +474,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       }
       rp->resumedInFinalize = false;
       m_rankFrames.remove(rankId);
-      rp->state.currentState = "running";
+      rp->state.currentState = RankExecutionState::Running;
       rp->state.registers.remove(16);
       rp->state.currentFunction.clear();
       rp->state.currentFile.clear();
@@ -696,7 +696,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         emit pluginMemoryChunkReady(rankId, tok, QByteArray(), msg);
         continue;
       }
-      if (rp->state.currentState != QLatin1String("stopped") &&
+      if (!rp->state.isStopped() &&
           (msg.contains(QStringLiteral("No registers"), Qt::CaseInsensitive) ||
            msg.contains(QStringLiteral("The program is not being run"), Qt::CaseInsensitive) ||
            msg.contains(QStringLiteral("Selected thread is running"), Qt::CaseInsensitive))) {

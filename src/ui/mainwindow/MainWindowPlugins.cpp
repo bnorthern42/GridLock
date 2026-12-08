@@ -242,7 +242,7 @@ void MainWindow::initializePluginSubsystem() {
     auto lookupEditorVarType = [this](const QString& expr) -> QString {
       if (!m_variablesDockWidget || !m_variablesDockWidget->variableModel() || expr.trimmed().isEmpty()) return {};
       if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator);
-          gdb && gdb->processCount() > 0 && gdb->getRankState(m_focusedRank).currentState != QLatin1String("stopped")) {
+          gdb && gdb->processCount() > 0 && !gdb->getRankState(m_focusedRank).isStopped()) {
         return {};
       }
       return resolveModelVariableType(m_variablesDockWidget->variableModel(), expr);
@@ -679,7 +679,7 @@ void MainWindow::bindPluginCoordinatorSignals(IBackendCoordinator* coord) {
       [self, gdbGuard](int, const RankState& st) {
         if (!self || !gdbGuard || self->m_isShuttingDown || self->m_isClosing) return;
         if (!self->m_pluginSessionActive && gdbGuard->processCount() > 0 &&
-            (st.currentState == QLatin1String("running") || st.currentState == QLatin1String("stopped"))) {
+            (st.isRunning() || st.isStopped())) {
           self->notifySessionStart(gdbGuard->processCount(), gdbGuard->currentBinaryPath());
         }
       }));

@@ -26,6 +26,7 @@ namespace gridlock {
 enum class RankExecutionState {
     Idle,
     Offline,
+    Launching,
     Running,
     Stopped,
     Stepping,
@@ -51,6 +52,7 @@ inline std::optional<RankExecutionState> tryParseRankExecutionState(QStringView 
     }
     if (state.compare(u"idle", Qt::CaseInsensitive) == 0) return RankExecutionState::Idle;
     if (state.compare(u"offline", Qt::CaseInsensitive) == 0) return RankExecutionState::Offline;
+    if (state.compare(u"launching", Qt::CaseInsensitive) == 0) return RankExecutionState::Launching;
     if (state.compare(u"stepping", Qt::CaseInsensitive) == 0 ||
         state.compare(u"stepped", Qt::CaseInsensitive) == 0) {
         return RankExecutionState::Stepping;
@@ -73,10 +75,11 @@ inline RankExecutionState rankExecutionStateFromString(QStringView state) noexce
 }
 
 /** @brief Serializes a RankExecutionState to its canonical lowercase protocol token. */
-inline QString toString(RankExecutionState state) {
+inline QString rankExecutionStateToString(RankExecutionState state) {
     switch (state) {
         case RankExecutionState::Idle:         return QStringLiteral("idle");
         case RankExecutionState::Offline:      return QStringLiteral("offline");
+        case RankExecutionState::Launching:    return QStringLiteral("launching");
         case RankExecutionState::Running:      return QStringLiteral("running");
         case RankExecutionState::Stopped:      return QStringLiteral("stopped");
         case RankExecutionState::Stepping:     return QStringLiteral("stepping");
@@ -96,6 +99,7 @@ inline QString toDisplayName(RankExecutionState state) {
     switch (state) {
         case RankExecutionState::Idle:         return QStringLiteral("IDLE");
         case RankExecutionState::Offline:      return QStringLiteral("OFFLINE");
+        case RankExecutionState::Launching:    return QStringLiteral("LAUNCHING");
         case RankExecutionState::Running:      return QStringLiteral("RUNNING");
         case RankExecutionState::Stopped:      return QStringLiteral("STOPPED");
         case RankExecutionState::Stepping:     return QStringLiteral("STEPPING");
@@ -121,30 +125,41 @@ struct RankState {
     /// Zero-based identifier of the MPI process rank (0 to N-1).
     int rankId = 0;
 
-    /// Execution state string: "running", "stopped", "diverged", or "exited".
-    QString currentState;
+    /// Canonical strongly typed execution state for this rank.
+    RankExecutionState currentState = RankExecutionState::Unknown;
 
-    /** @brief Returns the typed RankExecutionState corresponding to currentState. */
-    RankExecutionState executionState() const noexcept {
-        return rankExecutionStateFromString(currentState);
-    }
+    /** @brief Returns the canonical RankExecutionState of this rank. */
+    RankExecutionState executionState() const noexcept { return currentState; }
 
     /** @brief Updates currentState from a strongly typed RankExecutionState. */
-    void setExecutionState(RankExecutionState state) {
-        currentState = toString(state);
-    }
+    void setExecutionState(RankExecutionState state) noexcept { currentState = state; }
+
+    /** @brief Serializes currentState to its canonical lowercase protocol string. */
+    QString stateString() const { return rankExecutionStateToString(currentState); }
+
+    /** @brief Returns the uppercase human-readable display badge for currentState. */
+    QString displayStateName() const { return toDisplayName(currentState); }
 
     /** @brief Returns true when this rank is stopped at a breakpoint, signal, or pause. */
-    bool isStopped() const noexcept { return executionState() == RankExecutionState::Stopped; }
+    bool isStopped() const noexcept { return currentState == RankExecutionState::Stopped; }
 
     /** @brief Returns true when this rank is actively running. */
-    bool isRunning() const noexcept { return executionState() == RankExecutionState::Running; }
+    bool isRunning() const noexcept { return currentState == RankExecutionState::Running; }
 
     /** @brief Returns true when this rank is parked waiting inside MPI_Finalize(). */
-    bool isFinalizing() const noexcept { return executionState() == RankExecutionState::Finalizing; }
+    bool isFinalizing() const noexcept { return currentState == RankExecutionState::Finalizing; }
 
     /** @brief Returns true when this rank has exited or terminated. */
-    bool isExited() const noexcept { return executionState() == RankExecutionState::Exited; }
+    bool isExited() const noexcept { return currentState == RankExecutionState::Exited; }
+
+    /** @brief Returns true when this rank is idle or not yet executing. */
+    bool isIdle() const noexcept { return currentState == RankExecutionState::Idle; }
+
+    /** @brief Returns true when this rank is flushing queued breakpoints before resuming. */
+    bool isSyncFlushing() const noexcept { return currentState == RankExecutionState::SyncFlushing; }
+
+    /** @brief Returns true when this rank has no assigned execution state yet. */
+    bool isUnknown() const noexcept { return currentState == RankExecutionState::Unknown; }
 
     /// 1-based source line number corresponding to current program counter.
     int currentLine = 0;

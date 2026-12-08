@@ -195,7 +195,7 @@ void DapCoordinator::clearPendingRequests() {
   m_stackTraceRequests.clear(); m_scopesRequests.clear(); m_variablesRequests.clear();
   m_varChildRequests.clear(); m_registersRequests.clear(); m_memoryRequests.clear();
   m_evaluateRequests.clear(); m_replRequests.clear(); m_dataBpInfoRequests.clear();
-  m_heatmapRequests.clear();
+  m_setVariableRequests.clear(); m_heatmapRequests.clear();
 }
 
 int DapCoordinator::sweepExpiredRequests() {
@@ -218,6 +218,7 @@ int DapCoordinator::sweepExpiredRequests() {
     m_registersRequests.remove(seq);
     m_memoryRequests.remove(seq);
     m_dataBpInfoRequests.remove(seq);
+    m_setVariableRequests.remove(seq);
     m_heatmapRequests.remove(seq);
     if (m_varChildRequests.contains(seq)) {
       const auto cr = m_varChildRequests.take(seq);
@@ -315,9 +316,11 @@ bool DapCoordinator::cancelSlurmJobDetached(int jobId, const QString& scancelExe
 void DapCoordinator::invalidateActiveFrames(int rankId) {
   if (rankId < 0) {
     m_activeFrameIds.clear();
+    m_localsScopeRef.clear();
     m_rankFrames.clear();
   } else {
     m_activeFrameIds.remove(rankId);
+    m_localsScopeRef.remove(rankId);
     m_rankFrames.remove(rankId);
   }
 }
@@ -439,6 +442,12 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
         m_memoryRequests.remove(respSeq);
         m_heatmapRequests.remove(respSeq);
         m_dataBpInfoRequests.remove(respSeq);
+        if (m_setVariableRequests.contains(respSeq)) {
+          const auto sv = m_setVariableRequests.take(respSeq);
+          sendDebuggerCommand(sv.rankId, QStringLiteral("expr %1 = %2").arg(sv.expression, sv.newValue));
+          const int activeFrame = getActiveFrameId(sv.rankId);
+          if (activeFrame >= 0) requestScopes(activeFrame, sv.rankId);
+        }
         if (m_replRequests.contains(respSeq)) {
           emit debuggerConsoleOutput(m_replRequests.take(respSeq), errMsg, true);
         }
@@ -528,17 +537,32 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       if (m_scopesRequests.contains(respSeq)) {
         const int rankId = m_scopesRequests.take(respSeq);
         const QJsonArray scopes = message["body"].toObject()["scopes"].toArray();
-        emit scopesUpdated(rankId, scopes);
+        int localsRef = 0;
+        int fallbackRef = 0;
         for (const QJsonValue& scVal : scopes) {
           const QJsonObject scObj = scVal.toObject();
-          if (scObj["name"].toString().contains("Register", Qt::CaseInsensitive)) {
-            const int regRef = scObj["variablesReference"].toInt();
-            if (regRef > 0) {
-              const int regSeq = sendRequest("variables", QJsonObject{{"variablesReference", regRef}});
-              if (regSeq > 0) m_registersRequests[regSeq] = rankId;
-            }
+          const QString scName = scObj["name"].toString();
+          const int ref = scObj["variablesReference"].toInt(0);
+          if (ref <= 0) continue;
+          if (scName.contains(QStringLiteral("Register"), Qt::CaseInsensitive)) {
+            const int regSeq = sendRequest("variables", QJsonObject{{"variablesReference", ref}});
+            if (regSeq > 0) m_registersRequests[regSeq] = rankId;
+          } else if (scName.contains(QStringLiteral("Local"), Qt::CaseInsensitive)) {
+            if (localsRef == 0) localsRef = ref;
+          } else if (fallbackRef == 0) {
+            fallbackRef = ref;
           }
         }
+        const int resolvedLocalsRef = (localsRef > 0) ? localsRef : fallbackRef;
+        if (resolvedLocalsRef > 0) m_localsScopeRef[rankId] = resolvedLocalsRef;
+        else m_localsScopeRef.remove(rankId);
+        emit scopesUpdated(rankId, scopes);
+      }
+    } else if (command == "setVariable") {
+      if (m_setVariableRequests.contains(respSeq)) {
+        const auto sv = m_setVariableRequests.take(respSeq);
+        const int activeFrame = getActiveFrameId(sv.rankId);
+        if (activeFrame >= 0) requestScopes(activeFrame, sv.rankId);
       }
     } else if (command == "variables") {
       const QJsonArray vars = message["body"].toObject()["variables"].toArray();
