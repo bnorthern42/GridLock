@@ -506,7 +506,7 @@ ui_src_files = [
   'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
   'src/ui/widgets/explorer/ProjectExplorerWidget.cpp', 'src/ui/widgets/explorer/ProjectExplorerActions.cpp',
   'src/ui/widgets/explorer/FileIconProvider.cpp', 'src/ui/widgets/ExpressionEvaluatorWidget.cpp',
-  'src/ui/widgets/explorer/InlineFindBar.cpp', 'src/ui/widgets/console/HpcConsoleWidget.cpp', 'src/ui/widgets/console/HpcConsoleFormatting.cpp', 'src/ui/widgets/explorer/SpackManager.cpp',
+  'src/ui/widgets/explorer/InlineFindBar.cpp', 'src/ui/widgets/explorer/InlineFindBarSearch.cpp', 'src/ui/widgets/console/HpcConsoleWidget.cpp', 'src/ui/widgets/console/HpcConsoleFormatting.cpp', 'src/ui/widgets/explorer/SpackManager.cpp',
   'src/ui/views/disassembly/DisassemblyView.cpp', 'src/ui/views/disassembly/DisassemblyViewActions.cpp', 'src/ui/views/disassembly/DisassemblyAnalysis.cpp', 'src/ui/views/disassembly/DisassemblyCfgBuilder.cpp',
   'src/ui/views/disassembly/DisassemblyDecompiler.cpp', 'src/ui/views/disassembly/DisassemblyDecompilerPasses.cpp',
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/mpi/DifferentialGrid.cpp',
@@ -1270,6 +1270,18 @@ gridlock_concurrency_and_marshaling_tests = executable('gridlock_concurrency_and
   build_by_default : false,
 )
 test('concurrency_and_marshaling_tests', gridlock_concurrency_and_marshaling_tests,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+gridlock_editor_vim_correctness_tests = executable('gridlock_editor_vim_correctness_tests',
+  ['tests/ui/test_editor_vim_correctness.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_editor_vim_correctness.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_plugins_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('editor_vim_correctness_tests', gridlock_editor_vim_correctness_tests,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

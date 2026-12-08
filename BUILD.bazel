@@ -539,6 +539,7 @@ cc_library(
         "src/ui/widgets/explorer/FileIconProvider.cpp",
         "src/ui/widgets/ExpressionEvaluatorWidget.cpp",
         "src/ui/widgets/explorer/InlineFindBar.cpp",
+        "src/ui/widgets/explorer/InlineFindBarSearch.cpp",
         "src/ui/widgets/console/HpcConsoleWidget.cpp",
         "src/ui/widgets/console/HpcConsoleFormatting.cpp",
         "src/ui/widgets/explorer/SpackManager.cpp",

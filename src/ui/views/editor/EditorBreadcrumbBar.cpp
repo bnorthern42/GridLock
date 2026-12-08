@@ -122,10 +122,14 @@ void EditorBreadcrumbBar::rebuildSegments() {
     relPath = fi.fileName();
   }
 
-  const QStringList pathParts = QDir::fromNativeSeparators(relPath).split(QLatin1Char('/'), Qt::SkipEmptyParts);
-  QString accumDir = (!m_workspaceRoot.trimmed().isEmpty() && relPath != absPath)
-                         ? QDir(m_workspaceRoot).absolutePath()
-                         : QString();
+  const QString normRel = QDir::fromNativeSeparators(relPath);
+  const QStringList pathParts = normRel.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+  QString accumDir;
+  if (!m_workspaceRoot.trimmed().isEmpty() && relPath != absPath) {
+    accumDir = QDir(m_workspaceRoot).absolutePath();
+  } else if (relPath == absPath && normRel.startsWith(QLatin1Char('/'))) {
+    accumDir = QStringLiteral("/");
+  }
 
   for (int i = 0; i < pathParts.size(); ++i) {
     const bool isLastFile = (i == pathParts.size() - 1);
@@ -164,6 +168,7 @@ void EditorBreadcrumbBar::addSegmentButton(const QString& label,
 
   auto* btn = new QToolButton(this);
   btn->setProperty("gl_breadcrumb_segment", true);
+  btn->setProperty("gl_breadcrumb_target", fullTarget);
   btn->setText(cleanLabel);
   btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
   btn->setCursor(Qt::PointingHandCursor);

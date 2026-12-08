@@ -625,6 +625,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/explorer/FileIconProvider.cpp
   src/ui/widgets/ExpressionEvaluatorWidget.cpp
   src/ui/widgets/explorer/InlineFindBar.cpp
+  src/ui/widgets/explorer/InlineFindBarSearch.cpp
   src/ui/widgets/console/HpcConsoleWidget.cpp
   src/ui/widgets/console/HpcConsoleFormatting.cpp
   src/ui/widgets/explorer/SpackManager.cpp
@@ -1226,6 +1227,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_concurrency_and_marshaling_tests tests/core/test_concurrency_and_marshaling.cpp)
   target_link_libraries(gridlock_concurrency_and_marshaling_tests PRIVATE gridlock_ui gridlock_plugins gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(concurrency_and_marshaling_tests gridlock_concurrency_and_marshaling_tests)
+
+  add_executable(gridlock_editor_vim_correctness_tests tests/ui/test_editor_vim_correctness.cpp)
+  target_link_libraries(gridlock_editor_vim_correctness_tests PRIVATE gridlock_ui gridlock_plugins Qt6::Test)
+  gridlock_register_offscreen_test(editor_vim_correctness_tests gridlock_editor_vim_correctness_tests)
 endif()
 
 message(STATUS "GridLock ${PROJECT_VERSION} (CMake) summary:")

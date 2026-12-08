@@ -548,9 +548,8 @@ void BufferEngine::apply_replacements(std::vector<PendingReplacement> replacemen
       ++active_edits;
     }
     if (active_edits == 0) return;
-    if (has_listeners) {
-      std::reverse(deltas.begin(), deltas.end());
-    }
+    // Keep `deltas` in exact reverse-offset application order so incremental listeners
+    // (`TextLayoutCache`, `TreeSitterService`) see strictly sequential coordinate transitions.
   }
 
   if (update_selections_to_carets) {

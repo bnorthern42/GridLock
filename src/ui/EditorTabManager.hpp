@@ -11,6 +11,7 @@
 
 #include <functional>
 
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QMessageBox>
@@ -23,6 +24,7 @@
 #include <QWidget>
 
 class QMenu;
+class QTimer;
 class QVBoxLayout;
 
 namespace gridlock::core::plugins {
@@ -397,6 +399,7 @@ private:
 
     QMap<QString, SourceCodeView*> m_openFiles;
     QMap<QString, QPointer<QWidget>> m_openPreviewTabs;
+    QHash<const SourceCodeView*, QPointer<QTimer>> m_recoveryTimers;
     UnsavedPromptHandler m_unsavedPromptHandler;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;

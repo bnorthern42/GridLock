@@ -189,6 +189,9 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
         if (modified) scheduleRecoverySnapshot(view);
         else clearRecoverySnapshotForView(view);
     });
+    connect(view, &SourceCodeView::textChanged, this, [this, view]() {
+        if (view && view->isModified()) scheduleRecoverySnapshot(view);
+    });
     connect(view, &SourceCodeView::toggleBreakpointRequested, this, &EditorTabManager::toggleBreakpointRequested);
     connect(view, &SourceCodeView::breakpointToggled, this,
             [this, syncSiblingBreakpoints](const QString& f, int ln, bool isSet, const QString& cond) {

@@ -500,20 +500,22 @@ QString SourceCodeView::gutterMarkerStateForLine(int lineOneBased) const { retur
 
 int SourceCodeView::gutterLineAtY(int y, int* outTop, int* outBottom) const {
     if (!m_editorViewport || m_engine.line_count() == 0) return -1;
-    const qreal lh = m_editorViewport->layout_cache().line_height();
+    const qreal lh = std::max<qreal>(1.0, m_editorViewport->layout_cache().line_height());
     const qreal topPad = m_editorViewport->top_padding_px();
     const int scrollY = verticalScrollBar() ? verticalScrollBar()->value() : 0;
-    const size_t firstLn = m_editorViewport->first_visible_line();
-    const size_t lastLn = m_editorViewport->last_visible_line();
-    for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
-        if (!isLineVisible(static_cast<int>(ln) + 1)) continue;
-        const int top = static_cast<int>(std::round(topPad + static_cast<qreal>(ln) * lh)) - scrollY;
-        const int bottom = top + std::max(1, static_cast<int>(std::round(lh)));
-        if (y >= top && y <= bottom) {
-            if (outTop) *outTop = top;
-            if (outBottom) *outBottom = bottom;
-            return static_cast<int>(ln) + 1;
-        }
+    const qreal docY = static_cast<qreal>(y + scrollY) - topPad;
+    if (docY < 0.0) return -1;
+    const size_t visRow = static_cast<size_t>(std::floor(docY / lh));
+    bool isVirt = false;
+    const size_t ln = m_editorViewport->visual_row_to_buffer_line(visRow, &isVirt);
+    if (isVirt || ln >= m_engine.line_count() || !isLineVisible(static_cast<int>(ln) + 1)) return -1;
+    const size_t row = m_editorViewport->buffer_line_to_visual_row(ln);
+    const int top = static_cast<int>(std::round(topPad + static_cast<qreal>(row) * lh)) - scrollY;
+    const int bottom = top + std::max(1, static_cast<int>(std::round(lh)));
+    if (y >= top && y <= bottom) {
+        if (outTop) *outTop = top;
+        if (outBottom) *outBottom = bottom;
+        return static_cast<int>(ln) + 1;
     }
     return -1;
 }
@@ -568,7 +570,8 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
 
     for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
         if (!isLineVisible(static_cast<int>(ln) + 1)) continue;
-        const int top = static_cast<int>(std::round(topPad + static_cast<qreal>(ln) * lh)) - scrollY;
+        const size_t visRow = m_editorViewport->buffer_line_to_visual_row(ln);
+        const int top = static_cast<int>(std::round(topPad + static_cast<qreal>(visRow) * lh)) - scrollY;
         const int rowH = std::max(14, static_cast<int>(std::round(lh)));
         if (top > event->rect().bottom() || top + rowH < event->rect().top()) continue;
 
@@ -730,8 +733,7 @@ bool SourceCodeView::foldBlockAtLine(int lineOneBased) {
     applyFoldVisibility();
     const int curLine = getCurrentLineNumber();
     if (curLine > targetStart && curLine <= m_foldRegionEndByStart.value(targetStart, 0)) {
-        m_engine.set_cursor_point({static_cast<size_t>(targetStart - 1), 0});
-        checkCursorAndSelectionSignals();
+        setCursorPosition(targetStart, 0);
     }
     return true;
 }

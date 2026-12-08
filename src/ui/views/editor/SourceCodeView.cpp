@@ -362,15 +362,19 @@ int SourceCodeView::lineTopY(int lineOneBased) const {
     const qreal lh = m_editorViewport->layout_cache().line_height();
     const qreal topPad = m_editorViewport->top_padding_px();
     const int scrollY = verticalScrollBar() ? verticalScrollBar()->value() : 0;
-    return static_cast<int>(std::round(topPad + static_cast<qreal>(std::max(0, lineOneBased - 1)) * lh)) - scrollY;
+    const size_t visRow = m_editorViewport->buffer_line_to_visual_row(
+        static_cast<size_t>(std::max(0, lineOneBased - 1)));
+    return static_cast<int>(std::round(topPad + static_cast<qreal>(visRow) * lh)) - scrollY;
 }
 
 void SourceCodeView::ensureCursorVisible() { m_editorViewport->ensure_primary_caret_visible(); }
 
 void SourceCodeView::centerCursor() {
-    const auto pt = m_engine.offset_to_point(m_engine.selections().primary().active_byte);
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const auto pt = m_engine.offset_to_point(sels.primary().active_byte);
     const qreal lineH = m_editorViewport->layout_cache().line_height();
-    const int targetY = static_cast<int>(m_editorViewport->top_padding_px() + static_cast<qreal>(pt.line) * lineH) -
+    const size_t visRow = m_editorViewport->buffer_line_to_visual_row(pt.line);
+    const int targetY = static_cast<int>(m_editorViewport->top_padding_px() + static_cast<qreal>(visRow) * lineH) -
                         std::max(1, viewport()->height() / 2);
     verticalScrollBar()->setValue(std::clamp(targetY, 0, verticalScrollBar()->maximum()));
 }
@@ -442,8 +446,9 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
 }
 
 void SourceCodeView::checkCursorAndSelectionSignals() {
-    const auto primary = m_engine.selections().primary();
-    const size_t count = m_engine.selections().size();
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const auto primary = sels.primary();
+    const size_t count = sels.size();
     const bool curMoved = (primary.active_byte != m_lastPrimaryActiveByte);
     const bool selChanged = curMoved || (primary.anchor_byte != m_lastPrimaryAnchorByte) || (count != m_lastSelectionCount);
     m_lastPrimaryActiveByte = primary.active_byte;

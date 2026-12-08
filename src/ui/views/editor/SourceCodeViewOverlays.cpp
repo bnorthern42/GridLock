@@ -290,7 +290,9 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
     const qreal topPad = m_editorViewport->top_padding_px(), leftPad = m_editorViewport->left_padding_px();
     const int scrollX = horizontalScrollBar()->value(), scrollY = verticalScrollBar()->value(), vpW = viewport()->width();
     const size_t firstLn = m_editorViewport->first_visible_line(), lastLn = m_editorViewport->last_visible_line();
-    auto lineTop = [&](size_t ln) { return topPad + static_cast<qreal>(ln) * lh - static_cast<qreal>(scrollY); };
+    auto lineTop = [&](size_t ln) {
+        return topPad + static_cast<qreal>(m_editorViewport->buffer_line_to_visual_row(ln)) * lh - static_cast<qreal>(scrollY);
+    };
 
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -507,7 +509,8 @@ void SourceCodeView::syncCursorAndSelectionToPluginStore() {
         m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         return;
     }
-    const auto primary = m_engine.selections().primary();
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const auto primary = sels.primary();
     const auto curLine = static_cast<uint32_t>(getCurrentLineNumber());
     const auto curCol = static_cast<uint32_t>(cursorColumnZeroBased());
     uint32_t sl = curLine, sc = curCol, el = curLine, ec = curCol;
@@ -695,11 +698,15 @@ void SourceCodeView::rehighlightDocument() {
     if (m_treeSitter) m_treeSitter->rehighlight();
     if (viewport()) viewport()->update();
 }
-int SourceCodeView::getCurrentLineNumber() const { return static_cast<int>(m_engine.offset_to_point(m_engine.selections().primary().active_byte).line) + 1; }
+int SourceCodeView::getCurrentLineNumber() const {
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    return static_cast<int>(m_engine.offset_to_point(sels.primary().active_byte).line) + 1;
+}
 
 void SourceCodeView::toggleLineComment() {
     if (m_readOnly) return;
-    const size_t ln = m_engine.offset_to_point(m_engine.selections().primary().active_byte).line;
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const size_t ln = m_engine.offset_to_point(sels.primary().active_byte).line;
     const auto lr = m_engine.line_range(ln);
     const std::string lineTxt = m_engine.line_text(ln);
     size_t ws = 0;
@@ -722,10 +729,9 @@ void SourceCodeView::highlightExecutionLine(int lineOneBased) {
     unfoldEnclosingLine(lineOneBased);
     m_executionLine = lineOneBased;
     const size_t targetLn = std::min(static_cast<size_t>(lineOneBased - 1), m_engine.line_count() - 1);
-    m_engine.set_cursor(m_engine.line_range(targetLn).start_byte);
+    setCursorByteOffset(m_engine.line_range(targetLn).start_byte);
     ensureCursorVisible();
     centerCursor();
-    checkCursorAndSelectionSignals();
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
     if (viewport()) viewport()->update();
@@ -742,10 +748,9 @@ void SourceCodeView::goToLine(int lineOneBased) {
     if (lineOneBased <= 0 || m_engine.line_count() == 0) return;
     unfoldEnclosingLine(lineOneBased);
     const size_t targetLn = std::min(static_cast<size_t>(lineOneBased - 1), m_engine.line_count() - 1);
-    m_engine.set_cursor(m_engine.line_range(targetLn).start_byte);
+    setCursorByteOffset(m_engine.line_range(targetLn).start_byte);
     ensureCursorVisible();
     centerCursor();
-    checkCursorAndSelectionSignals();
     m_editorViewport->viewport()->update();
 }
 

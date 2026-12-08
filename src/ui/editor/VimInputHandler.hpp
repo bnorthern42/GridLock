@@ -60,6 +60,11 @@ class VimInputHandler {
   /** @brief Returns the last executed `VimMotionSpan` (for testing and operator composition). */
   [[nodiscard]] core::editor::VimMotionSpan last_motion_span() const noexcept { return m_lastMotionSpan; }
 
+  /** @brief Returns the 1-based `[startLine, endLine]` marks captured on the last Visual mode exit (`{0, 0}` if none). */
+  [[nodiscard]] std::pair<int, int> last_visual_line_range() const noexcept {
+    return {m_visualMarkStartLine, m_visualMarkEndLine};
+  }
+
   void set_search_callbacks(SearchOpenCallback on_open, SearchStepCallback on_step) {
     m_onSearchOpen = std::move(on_open);
     m_onSearchStep = std::move(on_step);
@@ -163,6 +168,8 @@ class VimInputHandler {
   size_t m_visualActiveByte = 0;
   size_t m_visualBlockAnchorLine = 0;
   size_t m_visualBlockAnchorCol = 0;
+  int m_visualMarkStartLine = 0;
+  int m_visualMarkEndLine = 0;
   std::optional<size_t> m_preferredVisualCol{};
 
   std::string m_searchPattern;

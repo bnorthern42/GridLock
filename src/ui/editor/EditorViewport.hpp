@@ -83,10 +83,10 @@ class EditorViewport : public QAbstractScrollArea {
   void ensure_primary_caret_visible();
 
   /** @brief Returns the 0-based index of the first visible line at the current vertical pixel scroll. */
-  [[nodiscard]] size_t first_visible_line() const noexcept;
+  [[nodiscard]] size_t first_visible_line() const;
 
   /** @brief Returns the 0-based index of the last visible line at the current vertical pixel scroll. */
-  [[nodiscard]] size_t last_visible_line() const noexcept;
+  [[nodiscard]] size_t last_visible_line() const;
 
   /** @brief Maps a 0-based real buffer line to its 0-based visual row (accounting for `virt_lines`). */
   [[nodiscard]] size_t buffer_line_to_visual_row(size_t zero_based_line) const;

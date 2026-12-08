@@ -125,22 +125,23 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 ## 4. Workstream P1 — Core Debugger, HPC & Editor Correctness
 
 ### 4.1 Editor & Vim Engine
-- **Remove `std::reverse(deltas)` in `BufferEngine.cpp:552`** (`src/core/editor/BufferEngine.cpp:552`, `D-037`):
-  - **Root Cause:** Multi-cursor edits are applied in reverse byte order, then `deltas` are reversed, scrambling incremental listener (Tree-sitter / LSP) edit offsets.
-  - **Fix:** Emit or transform listener deltas in the exact sequential order they were applied (or adjust offsets consistently without reversing).
-- **Virtual lines projection** (`src/ui/views/editor/SourceCodeViewGutter.cpp:571`, `D-049`):
-  - **Root Cause:** `virt_lines` are painted using raw buffer line numbers rather than `buffer_line_to_visual_row()`, misaligning virtual text when folds/wraps are active.
-  - **Fix:** Project `virt_lines` through `buffer_line_to_visual_row()`.
-- **Split-pane `local_selections()` isolation** (`src/ui/views/editor/SourceCodeView.cpp:445`, `D-050`):
-  - **Root Cause:** Split panes share/bleed selection state instead of isolating per-view `local_selections()`.
-  - **Fix:** Keep selection/cursor state isolated per `SourceCodeView` pane unless explicitly synced.
-- **Breadcrumb leading `/` & Vim/Find/Ex edge cases:**
-  - `EditorBreadcrumbBar.cpp:125` (`D-059`): Strip or handle leading `/` cleanly so root/relative breadcrumb segments do not duplicate separators.
-  - `VimInputHandler.cpp:418` (`D-065`): Fix `VisualBlock` operators (`d`, `c`, `y`, `>`, `<`) to operate on per-line column slices rather than contiguous byte ranges.
-  - `InlineFindBar.cpp:426, 352` (`D-066`, `D-114`): Fix regex vs literal search escaping and UTF-8 byte-to-char offset mapping.
-  - `SourceCodeViewExCommands.cpp:218` (`D-089`): Guard `:wq` on unnamed buffers (prompt/error instead of writing an empty path).
-  - `BufferExtensionStoreOps.cpp:91` (`D-075`): Guard against `size_t` underflow when computing range lengths or offsets.
-- **Verification:** Expand `editor_tests` / `vim_tests` for multi-cursor Tree-sitter deltas, folded `virt_lines`, split-pane selections, `VisualBlock` operators, UTF-8 `InlineFindBar`, and `:wq` on unnamed buffers.
+- **[Fixed in `v0.15.0-stability-run`]** **Remove `std::reverse(deltas)` in `BufferEngine.cpp` & clamp `BufferExtensionStoreOps` negative `endZeroBased`** (`src/core/editor/BufferEngine.cpp`, `src/core/plugins/buffers/BufferExtensionStoreOps.cpp`, `D-037`, `D-075`):
+  - **Root Cause:** Multi-cursor edits applied in reverse byte order reversed `deltas` before notifying listeners, scrambling `TextLayoutCache` / Tree-sitter offsets (`D-037`); `replaceEntryLinesUtf8()` clamped negative `endZeroBased` to `[0, n]` instead of `[s, n]`, allowing `endByte - startByte` to underflow `size_t` (`D-075`).
+  - **Resolution:** Kept `deltas` in exact reverse-offset execution order and clamped negative `endZeroBased` to `[s, n]` with explicit `endByte >= startByte` length guards.
+- **[Fixed in `v0.15.0-stability-run`]** **Virtual lines projection across all 6 layout/hit-test sites** (`SourceCodeViewGutter.cpp`, `SourceCodeViewOverlays.cpp`, `SourceCodeView.cpp`, `EditorViewport.cpp`, `D-049`):
+  - **Root Cause:** Gutter painting/hit-testing, viewport overlays, `lineTopY()`, `centerCursor()`, and `handle_sticky_header_click()` used raw buffer line indices instead of projecting through `buffer_line_to_visual_row()` / `visual_row_to_buffer_line()`.
+  - **Resolution:** Projected all 6 sites through `buffer_line_to_visual_row()` and inverted gutter hit-test Y through `visual_row_to_buffer_line()`.
+- **[Fixed in `v0.15.0-stability-run`]** **Split-pane `local_selections()` isolation** (`EditorController.cpp`, `SourceCodeView*.cpp`, `InlineFindBarSearch.cpp`, `D-050`):
+  - **Root Cause:** `EditorController::dispatch_key_press()`, `expandSelection()`, `shrinkSelection()`, and several `SourceCodeView` / `InlineFindBar` helpers accessed shared `m_engine.selections()` directly instead of per-pane `active_selections()` / `local_selections()`.
+  - **Resolution:** Added RAII `ScopedPaneSelectionSync` across `EditorController` and routed all selection reads/writes in `SourceCodeView*.cpp` and `InlineFindBarSearch.cpp` through `active_selections()` / `local_selections()` / `setCursorByteOffset()`.
+- **[Fixed in `v0.15.0-stability-run`]** **Breadcrumb leading `/`, `noexcept` paths, recovery snapshot debounce, & Vim/Find/Ex edge cases** (`D-047`, `D-059`, `D-065`, `D-066`, `D-089`, `D-114`, `I-006`, `I-009`):
+  - `EditorBreadcrumbBar.cpp` (`D-059`): Initialized `accumDir` to `"/"` for external absolute paths starting with `'/'`.
+  - `EditorViewport.{hpp,cpp}` & `VimInputHandler.cpp` (`D-047`): Removed `noexcept` from `first_visible_line()` / `last_visible_line()` and moved `m_strokeCoreKeys` in `commit_dot_stroke() noexcept`.
+  - `EditorTabManager.{hpp,cpp}`, `EditorTabManagerSplits.cpp` (`I-009`): Connected `textChanged` to re-arm a per-view 800 ms debounce `QTimer` on every edit while modified and stop it on clean/save.
+  - `VimInputHandler.cpp` (`D-065`): Restricted `VimRegisterBank` writes in `VisualBlock` to `Yank`/`Delete`/`Change` and applied `>`/`<`/`gU`/`gu`/`~` across every sorted block slice in reverse byte order inside one undo group.
+  - `SourceCodeViewExCommands.cpp` & `VimInputHandler.{hpp,cpp}` (`D-089`, `I-006`): Refused `:wq`/`:x`/`:wq!` when modified and unnamed or read-only (`D-089`); captured 1-based visual start/end marks before leaving Visual mode so `:'<,'>s/...` operates strictly on the selected range (`I-006`).
+  - `InlineFindBar.cpp` & `InlineFindBarSearch.cpp` (`D-066`, `D-114`): Split search/replace into `InlineFindBarSearch.cpp`, implemented RFC 3629 maximal-subpart UTF-8 decoding in lockstep with `u16ToByte`, and matched regexes against full document/enclosing-line context before expanding capture groups.
+- **Verification:** Added headless regression suite `tests/ui/test_editor_vim_correctness.cpp` (`editor_vim_correctness_tests`) covering multi-cursor `TextLayoutCache` consistency, negative `endZeroBased` clamping, `virt_lines` gutter projection, split-pane selection isolation, external breadcrumb paths, `VisualBlock` operators + register preservation, `:wq` unnamed refusal, `:'<,'>s/...` visual range substitution, and `InlineFindBar` lookahead/malformed-UTF-8 replacement.
 
 ### 4.2 HPC, Slurm, GDB/DAP, MPIR & OMPD
 - **0-based vs 1-based rank offset & `FocusedRank` continue state** (`src/ui/mainwindow/MainWindowDebugger.cpp:570`, `D-038`, `D-128`):

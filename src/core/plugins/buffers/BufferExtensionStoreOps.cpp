@@ -89,7 +89,7 @@ void BufferExtensionStore::replaceEntryLinesUtf8(core::editor::BufferEngine& eng
   const int32_t n = static_cast<int32_t>(eng.line_count());
   const int32_t s = std::clamp(startZeroBased < 0 ? (n + startZeroBased + 1) : startZeroBased, 0, n);
   const int32_t e = (endZeroBased < 0)
-                        ? std::clamp(n + endZeroBased + 1, 0, n)
+                        ? std::clamp(n + endZeroBased + 1, s, n)
                         : std::clamp(endZeroBased, s, n);
 
   std::string joined;
@@ -107,10 +107,11 @@ void BufferExtensionStore::replaceEntryLinesUtf8(core::editor::BufferEngine& eng
   if (e < n) {
     const size_t startByte = eng.line_range(static_cast<size_t>(s)).start_byte;
     const size_t endByte = eng.line_range(static_cast<size_t>(e)).start_byte;
+    const size_t delLen = (endByte >= startByte) ? (endByte - startByte) : 0u;
     if (lineCount == 0u) {
-      eng.replace_range(startByte, endByte - startByte, "");
+      eng.replace_range(startByte, delLen, "");
     } else {
-      eng.replace_range(startByte, endByte - startByte, joined + "\n");
+      eng.replace_range(startByte, delLen, joined + "\n");
     }
     return;
   }

@@ -103,7 +103,8 @@ QString extractMemberExprAtColumn(const QString& lineText, int colInBlock, bool 
 
 QMenu* SourceCodeView::createStandardContextMenu() {
     auto* menu = new QMenu(this);
-    const bool hasSel = !m_engine.selections().primary().is_caret();
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const bool hasSel = !sels.primary().is_caret();
     QAction* undoAct = menu->addAction(tr("&Undo"), this, &SourceCodeView::undo);
     undoAct->setEnabled(!m_readOnly && m_engine.can_undo());
     QAction* redoAct = menu->addAction(tr("&Redo"), this, &SourceCodeView::redo);
@@ -215,7 +216,8 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
 
 bool SourceCodeView::triggerContextActionAtLine(int lineOneBased, const QString& actionSubstring) {
     if (lineOneBased <= 0 || lineOneBased > blockCount()) return false;
-    if (m_engine.selections().primary().is_caret()) setCursorPosition(lineOneBased, 0);
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    if (sels.primary().is_caret()) setCursorPosition(lineOneBased, 0);
     QPoint pos = lineCursorRect(lineOneBased).center();
     pos.setX(std::max(pos.x(), lineNumberAreaWidth() + 12));
     pos.setY(std::max(4, pos.y()));
@@ -358,8 +360,7 @@ void SourceCodeView::setSourceCode(const QString& code, int activeLine) {
     m_executionLine = (activeLine > 0) ? activeLine : -1;
     if (activeLine > 0 && m_engine.line_count() > 0) {
         const size_t ln = std::min(static_cast<size_t>(activeLine - 1), m_engine.line_count() - 1);
-        m_engine.set_cursor(m_engine.line_range(ln).start_byte);
-        checkCursorAndSelectionSignals();
+        setCursorByteOffset(m_engine.line_range(ln).start_byte);
     }
     highlightCurrentLine();
     if (!m_largeFileMode && !m_currentFilePath.isEmpty() && !code.trimmed().isEmpty()) syncLspDocument();
@@ -430,20 +431,34 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
     }
     const bool inVimNonInsert = m_editorController && m_editorController->is_vim_mode_enabled() &&
                                 m_editorController->vim_mode() != core::editor::VimMode::Insert;
-    if (!m_readOnly && !inVimNonInsert && !m_engine.selections().is_multi_cursor()) {
+    const auto& curSels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    if (!m_readOnly && !inVimNonInsert && !curSels.is_multi_cursor()) {
         const bool isFortran = (core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath) == core::utils::FoldLanguage::Fortran);
         const Qt::KeyboardModifiers navMods = event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+        const bool indep = m_editorViewport && m_editorViewport->has_independent_selections();
+        auto runScopedHelper = [&](auto&& fn) -> bool {
+            if (indep) {
+                m_editorViewport->push_local_selections_to_engine();
+                m_editorViewport->set_suppress_delta_shift(true);
+            }
+            const bool handled = fn();
+            if (indep) {
+                m_editorViewport->set_suppress_delta_shift(false);
+                if (handled) m_editorViewport->pull_local_selections_from_engine();
+            }
+            return handled;
+        };
         if (navMods == Qt::NoModifier && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
-            if (SourceCodeEditingHelpers::handleSmartReturn(m_engine, isFortran, m_tabWidth)) {
+            if (runScopedHelper([&]() { return SourceCodeEditingHelpers::handleSmartReturn(m_engine, isFortran, m_tabWidth); })) {
                 ensureCursorVisible(); event->accept(); return true;
             }
         }
         if (navMods == Qt::NoModifier && event->key() == Qt::Key_Backspace) {
-            if (SourceCodeEditingHelpers::handlePairedBackspace(m_engine)) {
+            if (runScopedHelper([&]() { return SourceCodeEditingHelpers::handlePairedBackspace(m_engine); })) {
                 ensureCursorVisible(); event->accept(); return true;
             }
         }
-        if (SourceCodeEditingHelpers::handleAutoCloseKey(m_engine, event, isFortran)) {
+        if (runScopedHelper([&]() { return SourceCodeEditingHelpers::handleAutoCloseKey(m_engine, event, isFortran); })) {
             ensureCursorVisible(); event->accept(); return true;
         }
     }
@@ -643,7 +658,8 @@ void SourceCodeView::ensureCompletionPopup() {
     if (m_completionPopup) return;
     m_completionPopup = new LspCompletionPopup(this);
     connect(m_completionPopup, &LspCompletionPopup::itemChosen, this, [this](const QString& insertText) {
-        const size_t activeByte = m_engine.selections().primary().active_byte;
+        const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+        const size_t activeByte = sels.primary().active_byte;
         const auto pt = m_engine.offset_to_point(activeByte);
         const std::string lineSlice = m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
         const QString line = QString::fromUtf8(lineSlice.data(), static_cast<qsizetype>(lineSlice.size()));
@@ -654,8 +670,7 @@ void SourceCodeView::ensureCompletionPopup() {
         }
         const std::string insUtf8 = insertText.toStdString();
         m_engine.replace_range(replaceStart, activeByte - replaceStart, insUtf8);
-        m_engine.set_cursor(replaceStart + insUtf8.size());
-        checkCursorAndSelectionSignals();
+        setCursorByteOffset(replaceStart + insUtf8.size());
     });
 }
 

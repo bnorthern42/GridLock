@@ -703,22 +703,35 @@ void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
     }
     const QString path = view->property("absolutePath").toString();
     if (path.isEmpty()) return;
-    QPointer<SourceCodeView> guarded(view);
-    QTimer::singleShot(800, this, [guarded, path]() {
-        if (!guarded || !guarded->isModified()) return;
-        core::utils::BufferRecoveryEntry entry;
-        entry.workspaceRoot = core::ConfigManager::instance().workspacePath();
-        entry.originalPath = path;
-        entry.utf8Content = guarded->toPlainText();
-        entry.cursorLine = guarded->getCurrentLineNumber();
-        entry.cursorColumn = guarded->cursorColumnZeroBased();
-        core::utils::BufferRecoveryJournal journal;
-        (void)journal.recordSnapshot(entry);
-    });
+    QPointer<QTimer>& timerRef = m_recoveryTimers[view];
+    if (!timerRef) {
+        auto* timer = new QTimer(view);
+        timer->setSingleShot(true);
+        QPointer<SourceCodeView> guarded(view);
+        connect(timer, &QTimer::timeout, this, [guarded]() {
+            if (!guarded || !guarded->isModified()) return;
+            const QString curPath = guarded->property("absolutePath").toString();
+            if (curPath.isEmpty()) return;
+            core::utils::BufferRecoveryEntry entry;
+            entry.workspaceRoot = core::ConfigManager::instance().workspacePath();
+            entry.originalPath = curPath;
+            entry.utf8Content = guarded->toPlainText();
+            entry.cursorLine = guarded->getCurrentLineNumber();
+            entry.cursorColumn = guarded->cursorColumnZeroBased();
+            core::utils::BufferRecoveryJournal journal;
+            (void)journal.recordSnapshot(entry);
+        });
+        connect(view, &QObject::destroyed, this, [this, view]() { m_recoveryTimers.remove(view); });
+        timerRef = timer;
+    }
+    timerRef->start(800);
 }
 
 void EditorTabManager::clearRecoverySnapshotForView(const SourceCodeView* view) {
     if (!view) return;
+    if (auto it = m_recoveryTimers.find(view); it != m_recoveryTimers.end() && it.value()) {
+        it.value()->stop();
+    }
     if (QGuiApplication::platformName() == QStringLiteral("offscreen") &&
         !QStandardPaths::isTestModeEnabled()) {
         return;

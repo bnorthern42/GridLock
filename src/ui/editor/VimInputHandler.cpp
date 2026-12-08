@@ -98,7 +98,7 @@ void VimInputHandler::reset_dot_stroke() noexcept {
 
 void VimInputHandler::commit_dot_stroke() noexcept {
   if (!m_replayingDot && m_strokeMutated && !m_strokeCoreKeys.empty()) {
-    m_lastDotCoreKeys = m_strokeCoreKeys;
+    m_lastDotCoreKeys = std::move(m_strokeCoreKeys);
     m_lastDotRegister = m_strokeRegister;
     m_lastDotCount = std::max<size_t>(1, m_strokeEffectiveCount);
   }
@@ -220,6 +220,27 @@ void VimInputHandler::set_enabled(bool enabled, core::editor::BufferEngine* engi
 void VimInputHandler::set_mode(VimMode mode, core::editor::BufferEngine* engine,
                                EditorViewport* viewport) {
   const VimMode prev = m_mode;
+  const bool wasVisual =
+      (prev == VimMode::Visual || prev == VimMode::VisualLine || prev == VimMode::VisualBlock);
+  if (wasVisual && mode != prev && engine && !engine->selections().ranges().empty()) {
+    size_t minLine = std::numeric_limits<size_t>::max();
+    size_t maxLine = 0;
+    const size_t docLen = engine->byte_length();
+    for (const auto& r : engine->selections().ranges()) {
+      const size_t sLn = engine->offset_to_point(std::min(r.start_byte(), docLen)).line;
+      size_t eProbe = std::min(r.end_byte(), docLen);
+      if (eProbe > r.start_byte() && eProbe > 0 && engine->piece_table().byte_at(eProbe - 1) == '\n') {
+        --eProbe;
+      }
+      const size_t eLn = engine->offset_to_point(eProbe).line;
+      minLine = std::min(minLine, std::min(sLn, eLn));
+      maxLine = std::max(maxLine, std::max(sLn, eLn));
+    }
+    if (minLine != std::numeric_limits<size_t>::max()) {
+      m_visualMarkStartLine = static_cast<int>(minLine) + 1;
+      m_visualMarkEndLine = static_cast<int>(maxLine) + 1;
+    }
+  }
   if (prev == VimMode::Insert && mode != VimMode::Insert) {
     close_insert_undo_group(engine);
     commit_dot_stroke();
@@ -416,37 +437,42 @@ bool VimInputHandler::execute_visual_operator(VimOperatorKind op,
 
   // Multi-line rectangular Visual Block (`Ctrl+V`) backed by `SelectionSet::setBoxSelection`!
   if (m_mode == VimMode::VisualBlock) {
-    const auto ranges = engine->selections().ranges();
-    std::string block_yank;
-    for (size_t i = 0; i < ranges.size(); ++i) {
-      if (i > 0) block_yank.push_back('\n');
-      block_yank.append(engine->slice(ranges[i].start_byte(), ranges[i].byte_length()));
-    }
+    std::vector<SelectionRange> ranges(engine->selections().ranges().begin(),
+                                       engine->selections().ranges().end());
+    std::sort(ranges.begin(), ranges.end(), [](const SelectionRange& a, const SelectionRange& b) {
+      return a.start_byte() < b.start_byte();
+    });
     const char reg = m_pendingRegister;
     const size_t top_byte = ranges.empty() ? 0 : ranges.front().start_byte();
     clear_pending();
-    VimRegisterBank::instance().store(reg, block_yank, false, op == VimOperatorKind::Yank);
 
-    if (op == VimOperatorKind::Yank) {
-      engine->set_cursor(top_byte);
-      set_mode(VimMode::Normal, engine, viewport);
-      reset_dot_stroke();
-      refresh_vp(viewport);
-      return true;
-    }
-    if (op == VimOperatorKind::Delete) {
-      engine->begin_undo_group();
-      engine->delete_forward();
-      engine->end_undo_group();
-      engine->seal_undo_coalescing();
-      engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(engine->piece_table(), top_byte));
-      m_strokeMutated = true;
-      commit_dot_stroke();
-      set_mode(VimMode::Normal, engine, viewport);
-      refresh_vp(viewport);
-      return true;
-    }
-    if (op == VimOperatorKind::Change) {
+    if (op == VimOperatorKind::Yank || op == VimOperatorKind::Delete || op == VimOperatorKind::Change) {
+      std::string block_yank;
+      for (size_t i = 0; i < ranges.size(); ++i) {
+        if (i > 0) block_yank.push_back('\n');
+        block_yank.append(engine->slice(ranges[i].start_byte(), ranges[i].byte_length()));
+      }
+      VimRegisterBank::instance().store(reg, block_yank, false, op == VimOperatorKind::Yank);
+
+      if (op == VimOperatorKind::Yank) {
+        engine->set_cursor(top_byte);
+        set_mode(VimMode::Normal, engine, viewport);
+        reset_dot_stroke();
+        refresh_vp(viewport);
+        return true;
+      }
+      if (op == VimOperatorKind::Delete) {
+        engine->begin_undo_group();
+        engine->delete_forward();
+        engine->end_undo_group();
+        engine->seal_undo_coalescing();
+        engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(engine->piece_table(), top_byte));
+        m_strokeMutated = true;
+        commit_dot_stroke();
+        set_mode(VimMode::Normal, engine, viewport);
+        refresh_vp(viewport);
+        return true;
+      }
       bool any_non_caret = false;
       for (const auto& r : ranges) {
         if (!r.is_caret()) { any_non_caret = true; break; }
@@ -456,6 +482,24 @@ bool VimInputHandler::execute_visual_operator(VimOperatorKind op,
       begin_change_insert_mode(engine, viewport);
       return true;
     }
+
+    // Apply non-yank/delete/change block operators (`>`, `<`, `gU`, `gu`, `~`) across every
+    // rectangular slice in reverse byte order without clobbering `VimRegisterBank`.
+    engine->begin_undo_group();
+    bool enter_insert = false;
+    for (size_t i = ranges.size(); i-- > 0;) {
+      const VimByteSpan slice_span{ranges[i].start_byte(), ranges[i].end_byte(), false, true};
+      (void)VimOperatorExecutor::apply_operator(
+          op, slice_span, reg, *engine, VimRegisterBank::instance(), &enter_insert);
+    }
+    engine->end_undo_group();
+    engine->seal_undo_coalescing();
+    engine->set_cursor(VimMotionEngine::clamp_normal_cursor_on_line(engine->piece_table(), top_byte));
+    m_strokeMutated = true;
+    commit_dot_stroke();
+    set_mode(VimMode::Normal, engine, viewport);
+    refresh_vp(viewport);
+    return true;
   }
 
   const SelectionRange primary = engine->selections().primary();

@@ -228,7 +228,7 @@ void EditorViewport::ensure_primary_caret_visible() {
   }
 }
 
-size_t EditorViewport::first_visible_line() const noexcept {
+size_t EditorViewport::first_visible_line() const {
   if (m_buffer == nullptr || m_buffer->line_count() == 0) {
     return 0;
   }
@@ -239,7 +239,7 @@ size_t EditorViewport::first_visible_line() const noexcept {
   return visual_row_to_buffer_line(vis_row);
 }
 
-size_t EditorViewport::last_visible_line() const noexcept {
+size_t EditorViewport::last_visible_line() const {
   if (m_buffer == nullptr || m_buffer->line_count() == 0) {
     return 0;
   }
@@ -525,10 +525,16 @@ bool EditorViewport::handle_sticky_header_click(QPoint vp_pos) {
   const size_t target_line = m_activeStickyHeaders[row].line;
   if (target_line >= m_buffer->line_count()) return false;
 
+  const size_t target_vis_row = buffer_line_to_visual_row(target_line);
   const int target_y =
-      static_cast<int>(std::floor(m_topPaddingPx + static_cast<qreal>(target_line) * line_h));
+      static_cast<int>(std::floor(m_topPaddingPx + static_cast<qreal>(target_vis_row) * line_h));
   verticalScrollBar()->setValue(target_y);
-  m_buffer->set_cursor(m_buffer->line_range(target_line).start_byte);
+  const size_t target_byte = m_buffer->line_range(target_line).start_byte;
+  if (m_independentSelections) {
+    m_localSelections.set_single(core::editor::SelectionRange::caret(target_byte));
+  } else {
+    m_buffer->set_cursor(target_byte);
+  }
   emit stickyHeaderClicked(target_line);
   viewport()->update();
   return true;

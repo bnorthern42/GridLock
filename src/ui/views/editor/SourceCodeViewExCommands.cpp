@@ -39,19 +39,12 @@ struct ParsedSubst {
   int i = startPos;
   while (i < src.size()) {
     if (src[i] == QLatin1Char('\\') && i + 1 < src.size() && src[i + 1] == delim) {
-      acc += delim;
-      i += 2;
-      continue;
+      acc += delim; i += 2; continue;
     }
-    if (src[i] == delim) {
-      *outField = acc;
-      *outNextPos = i + 1;
-      return true;
-    }
+    if (src[i] == delim) { *outField = acc; *outNextPos = i + 1; return true; }
     acc += src[i++];
   }
-  *outField = acc;
-  *outNextPos = i;
+  *outField = acc; *outNextPos = i;
   return false;
 }
 
@@ -64,44 +57,32 @@ struct ParsedSubst {
       if (nxt == QLatin1Char('n')) { out += QLatin1Char('\n'); ++i; continue; }
       if (nxt == QLatin1Char('t')) { out += QLatin1Char('\t'); ++i; continue; }
       if (nxt == QLatin1Char('\\')) { out += QLatin1Char('\\'); ++i; continue; }
-      if (nxt >= QLatin1Char('0') && nxt <= QLatin1Char('9')) {
-        out += m.captured(nxt.unicode() - '0');
-        ++i;
-        continue;
-      }
+      if (nxt >= QLatin1Char('0') && nxt <= QLatin1Char('9')) { out += m.captured(nxt.unicode() - '0'); ++i; continue; }
     }
-    if (templ[i] == QLatin1Char('&')) {
-      out += m.captured(0);
-      continue;
-    }
+    if (templ[i] == QLatin1Char('&')) { out += m.captured(0); continue; }
     out += templ[i];
   }
   return out;
 }
 
-[[nodiscard]] ParsedSubst parseSubstituteCommand(const QString& cmd,
-                                                 int curLineOneBased,
-                                                 int totalRealLines) {
+[[nodiscard]] ParsedSubst parseSubstituteCommand(const QString& cmd, int curLineOneBased,
+                                                 int totalRealLines, int visualStartLineOneBased,
+                                                 int visualEndLineOneBased) {
   QString rest = cmd.trimmed();
-  int startLn = curLineOneBased;
-  int endLn = curLineOneBased;
-
+  int startLn = curLineOneBased, endLn = curLineOneBased;
   if (rest.startsWith(QLatin1Char('%'))) {
-    startLn = 1;
-    endLn = std::max(1, totalRealLines);
-    rest = rest.mid(1).trimmed();
+    startLn = 1; endLn = std::max(1, totalRealLines); rest = rest.mid(1).trimmed();
   } else if (rest.startsWith(QStringLiteral("'<,'>"))) {
-    startLn = 1;
-    endLn = std::max(1, totalRealLines);
+    const bool hasMarks = (visualStartLineOneBased > 0 && visualEndLineOneBased >= visualStartLineOneBased);
+    startLn = hasMarks ? visualStartLineOneBased : 1;
+    endLn = hasMarks ? visualEndLineOneBased : std::max(1, totalRealLines);
     rest = rest.mid(5).trimmed();
   } else {
     static const QRegularExpression kRangeRe(QStringLiteral(R"(^(\d+)\s*,\s*(\d+|\$)\s*(.*)$)"));
-    const auto rm = kRangeRe.match(rest);
-    if (rm.hasMatch()) {
+    if (const auto rm = kRangeRe.match(rest); rm.hasMatch()) {
       startLn = std::max(1, rm.captured(1).toInt());
-      endLn = (rm.captured(2) == QStringLiteral("$"))
-                  ? std::max(1, totalRealLines)
-                  : std::max(startLn, rm.captured(2).toInt());
+      endLn = (rm.captured(2) == QStringLiteral("$")) ? std::max(1, totalRealLines)
+                                                      : std::max(startLn, rm.captured(2).toInt());
       rest = rm.captured(3);
     }
   }
@@ -168,8 +149,8 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
   if (isLineNumber && targetLine >= 0) {
     goToLine(std::clamp(targetLine, 1, realLines));
     if (isVimModeEnabled()) {
-      m_engine.set_cursor(core::editor::VimMotionEngine::clamp_normal_cursor_on_line(
-          m_engine.piece_table(), m_engine.selections().primary().active_byte));
+      setCursorByteOffset(core::editor::VimMotionEngine::clamp_normal_cursor_on_line(
+          m_engine.piece_table(), cursorByteOffset()));
     }
     return true;
   }
@@ -216,8 +197,11 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
     return true;
   }
   if (cmd == QStringLiteral("wq") || cmd == QStringLiteral("x") || cmd == QStringLiteral("wq!")) {
-    if (!m_readOnly && (!m_currentFilePath.isEmpty() || isModified())) {
-      if (!m_currentFilePath.isEmpty() && !saveToFile()) return false;
+    if (isModified() && (m_readOnly || m_currentFilePath.isEmpty())) {
+      return false;
+    }
+    if (!m_readOnly && !m_currentFilePath.isEmpty()) {
+      if ((cmd != QStringLiteral("x") || isModified()) && !saveToFile()) return false;
     }
     emit closeViewRequested(cmd == QStringLiteral("wq!"));
     if (!parentWidget()) close();
@@ -226,7 +210,23 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
 
   // 5. Substitute (`:s/pat/rep/[gi]`, `:%s/pat/rep/[gi]`, `:<a,b>s/pat/rep/[gi]`)
   if (!m_readOnly) {
-    const ParsedSubst sub = parseSubstituteCommand(cmd, getCurrentLineNumber(), realLines);
+    auto [visStart, visEnd] = m_editorController
+                                  ? m_editorController->vim_handler().last_visual_line_range()
+                                  : std::pair<int, int>{0, 0};
+    if (visStart <= 0 || visEnd < visStart) {
+      const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+      if (!sels.primary().is_caret()) {
+        const size_t sLn = m_engine.offset_to_point(sels.primary().start_byte()).line;
+        size_t eProbe = sels.primary().end_byte();
+        if (eProbe > sels.primary().start_byte() && eProbe <= pt.byte_length() && pt.byte_at(eProbe - 1) == '\n') {
+          --eProbe;
+        }
+        const size_t eLn = m_engine.offset_to_point(eProbe).line;
+        visStart = static_cast<int>(std::min(sLn, eLn)) + 1;
+        visEnd = static_cast<int>(std::max(sLn, eLn)) + 1;
+      }
+    }
+    const ParsedSubst sub = parseSubstituteCommand(cmd, getCurrentLineNumber(), realLines, visStart, visEnd);
     if (sub.valid) {
       QRegularExpression::PatternOptions opts = QRegularExpression::NoPatternOption;
       if (sub.ignoreCase) opts |= QRegularExpression::CaseInsensitiveOption;
@@ -269,8 +269,8 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
       m_engine.end_undo_group();
       m_engine.seal_undo_coalescing();
       if (isVimModeEnabled()) {
-        m_engine.set_cursor(core::editor::VimMotionEngine::clamp_normal_cursor_on_line(
-            m_engine.piece_table(), m_engine.selections().primary().active_byte));
+        setCursorByteOffset(core::editor::VimMotionEngine::clamp_normal_cursor_on_line(
+            m_engine.piece_table(), cursorByteOffset()));
       }
       if (m_editorViewport && m_editorViewport->viewport()) m_editorViewport->viewport()->update();
       return changedAny || true;

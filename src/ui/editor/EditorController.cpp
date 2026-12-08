@@ -101,10 +101,44 @@ void EditorController::set_viewport(EditorViewport* viewport) {
   }
 }
 
+namespace {
+
+struct ScopedPaneSelectionSync {
+  EditorViewport* vp = nullptr;
+  bool active = false;
+
+  explicit ScopedPaneSelectionSync(EditorViewport* viewport)
+      : vp(viewport), active(viewport != nullptr && viewport->has_independent_selections()) {
+    if (active) {
+      vp->push_local_selections_to_engine();
+      vp->set_suppress_delta_shift(true);
+    }
+  }
+
+  void finish(bool pull) {
+    if (!active) return;
+    active = false;
+    vp->set_suppress_delta_shift(false);
+    if (pull) vp->pull_local_selections_from_engine();
+  }
+
+  ~ScopedPaneSelectionSync() {
+    if (active && vp != nullptr) {
+      vp->set_suppress_delta_shift(false);
+    }
+  }
+};
+
+}  // namespace
+
 core::editor::BufferEngine* EditorController::engine() const noexcept { return (m_viewport != nullptr) ? m_viewport->buffer() : nullptr; }
 
 bool EditorController::dispatch_key_press(QKeyEvent* event) {
-  if (event == nullptr || !handle_key_press(event)) return false;
+  if (event == nullptr) return false;
+  ScopedPaneSelectionSync sync(m_viewport.data());
+  const bool handled = handle_key_press(event);
+  sync.finish(handled);
+  if (!handled) return false;
   emit interactionApplied();
   return true;
 }
@@ -112,7 +146,12 @@ bool EditorController::dispatch_key_press(QKeyEvent* event) {
 bool EditorController::expandSelection() {
   auto* eng = engine();
   if (eng == nullptr || m_viewport.isNull()) return false;
-  if (!eng->expand_ast_selection()) return false;
+  ScopedPaneSelectionSync sync(m_viewport.data());
+  if (!eng->expand_ast_selection()) {
+    sync.finish(false);
+    return false;
+  }
+  sync.finish(true);
   m_viewport->ensure_primary_caret_visible();
   m_viewport->viewport()->update();
   emit interactionApplied();
@@ -122,7 +161,12 @@ bool EditorController::expandSelection() {
 bool EditorController::shrinkSelection() {
   auto* eng = engine();
   if (eng == nullptr || m_viewport.isNull()) return false;
-  if (!eng->shrink_ast_selection()) return false;
+  ScopedPaneSelectionSync sync(m_viewport.data());
+  if (!eng->shrink_ast_selection()) {
+    sync.finish(false);
+    return false;
+  }
+  sync.finish(true);
   m_viewport->ensure_primary_caret_visible();
   m_viewport->viewport()->update();
   emit interactionApplied();
@@ -143,16 +187,12 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
     const QPoint p = static_cast<QMouseEvent*>(ev)->position().toPoint();
     return (watched == inner_vp || inner_vp == nullptr) ? p : inner_vp->mapFrom(m_viewport, p);
   };
-  const bool indep = m_viewport->has_independent_selections();
   const bool mutates = (event->type() == QEvent::KeyPress ||
                         event->type() == QEvent::InputMethod ||
                         event->type() == QEvent::MouseButtonPress ||
                         event->type() == QEvent::MouseButtonDblClick ||
                         event->type() == QEvent::MouseMove);
-  if (indep && mutates) {
-    m_viewport->push_local_selections_to_engine();
-    m_viewport->set_suppress_delta_shift(true);
-  }
+  ScopedPaneSelectionSync sync(mutates ? m_viewport.data() : nullptr);
   bool consumed = false;
   switch (event->type()) {
     case QEvent::KeyPress: consumed = handle_key_press(static_cast<QKeyEvent*>(event)); break;
@@ -163,13 +203,10 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
     case QEvent::MouseButtonRelease: consumed = handle_mouse_release(static_cast<QMouseEvent*>(event)); break;
     case QEvent::Wheel: consumed = handle_wheel(static_cast<QWheelEvent*>(event)); break;
     default:
-      if (indep && mutates) m_viewport->set_suppress_delta_shift(false);
+      sync.finish(false);
       return QObject::eventFilter(watched, event);
   }
-  if (indep && mutates) {
-    m_viewport->set_suppress_delta_shift(false);
-    if (consumed) m_viewport->pull_local_selections_from_engine();
-  }
+  sync.finish(consumed);
   if (consumed) emit interactionApplied();
   return consumed ? true : QObject::eventFilter(watched, event);
 }
