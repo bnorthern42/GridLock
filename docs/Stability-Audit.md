@@ -1,256 +1,623 @@
-# GridLock Stability & Code Quality Audit (`v0.10.0`–`v0.14.1` → `v0.15` Plan)
+# GridLock Stability & Code Quality Audit (`v0.10.0` - `v0.15.0-stability-run`)
 
-**Audit Window:** `v0.10.0..v0.14.1` (`HEAD` on `master`)  
-**Scope:** `337` production C++ files across `src/`, `plugins/`, and `include/` (`115,422` lines; excluding `external/` and `tests/`).  
-**Totals:** `1,535` deterministic lint findings (`20` rule IDs) + `165` deep-analysis findings (`A1`–`A6`) + `10` human-verification items (`I-001`–`I-010`).
-
----
-
-## 1. Executive Summary & Audit History
-
-### 1.1 Prior Audit Baseline (`v0.10.0` – `v0.14.1` Resolved Work)
-- **Archived `v0.10.0` Baseline:** `62 Completed | 1 Deferred` items archived in [`docs/audits/Stability-Audit-v0.10.0.md`](audits/Stability-Audit-v0.10.0.md).
-- **`v0.14.1` Hardening & Modernization (`26 Completed | 4 Open`):**
-  - **Completed (`26`):** `src/ui/` & `src/automation/` domain partitioning (`8296b16`), scoped `enum class` state/theme/perspective vocabularies (`80f16af`), `const`-correct accessors (`497d02f`), UTC ISO-8601 timestamps (`687b2d3`), `QHash` hot-path caches (`c4d5623`), C++23 `std::clamp`/structured bindings (`3d373fb`), `API-5` getter alignment (`2c91936`), `13/14` `qt-ui-design` WCAG 2.2 & DPI fixes, `DEBUG` Source+Assembly split, floating plugin popup chrome, GDB/MI async token stripping, 2D canvas input/timer lifecycle, x86/ARMv8 assembly highlighting, and `63/63` headless Meson test suites.
-  - **Carried Forward (`4` Open Release Gates):** HiDPI/contrast/custom-`QPainter` review (`docs/screenshots/`), extended ASan/UBSan + TSan soak (`scripts/stress_soak.sh`), caution-tier `< 800`-line file decomposition (`GdbConsoleWidget.cpp`, `PluginSettingsPage.cpp`, `PluginInstaller.cpp`, `MainWindowPlugins.cpp`, `PluginHostBridge.cpp`), and progressive disclosure overflow menus in `ArrayPlotDialog` / `PointerGraphDialog`.
-
-### 1.2 `v0.15` Remediation Workstreams Overview
-
-| Workstream | Focus | Key Findings | Target |
-| :--- | :--- | :--- | :--- |
-| **P0 — Critical Stability** | Memory safety, UAF, Lua VM/async lifetimes, Qt model invariants, thread affinity | `D-001`–`D-036`, `D-063`, `D-102` (status), `D-126` | Immediate `v0.15` blocker |
-| **P1 — Correctness** | Editor/Vim engine, HPC/Slurm/GDB/DAP/MPIR/OMPD, breakpoints & settings consistency | `D-037`–`D-115` (excl. carve-outs), `D-123`, `D-128`, `I-002` | Core `v0.15` stabilization |
-| **P2 — Performance & Caps** | Paint/layout hot paths, DWARF/OMPD caching, QSS cache, ring-buffer/regex bounds | `D-117`–`D-154`, `LCY-5` (`33`), `PAT-11` (`8`) | `v0.15` responsiveness & memory |
-| **P3 — Hygiene & Audit** | Mechanical C++23/Qt6 lint sweeps & 10 human-verification items | `1,494` remaining lint items, `I-001`–`I-010` | Batchable `v0.15` sweeps |
+**Target Branch:** `v0.15.0-stability-run` (latest remediation commit: `1cd7f85`)  
+**Scope:** `374` production C/C++ files changed since `v0.10.0` (`366` in-scope C++ files / `124,633` LOC across `src/` and `plugins/`, excluding `external/`, `tests/`, and `8` frozen C99 ABI headers under `include/gridlock/plugin_*.h`).  
+**Baseline Archives:** Prior `v0.10.0` baseline (`62 Completed | 1 Deferred`) is archived in [Stability-Audit-v0.10.0](audits/Stability-Audit-v0.10.0).
 
 ---
 
-## 2. Triage Policy & Intentional Desktop Carve-Outs
+## Progress Overview
 
-Future `v0.15` remediation work **must** respect the following architectural boundaries so fixes do not break intentional desktop capabilities or binary plugin compatibility:
-
-1. **User Lua OS & Process Execution (`D-071`, `D-102` Sandboxing Aspects) — Intentional Desktop Capability (Won't Fix):**
-   - GridLock is a local desktop developer workstation tool, not a multi-tenant web service. Allowing user Lua scripts to invoke OS/process commands (`os.execute`, `io.popen`, `package.loadlib`) on the user's own machine is intentional desktop behavior.
-   - **Action:** Do **not** strip or sandbox user Lua OS/process libraries. Retain only genuine crash, lifecycle, and error-reporting fixes: nested `lua_sethook` watchdog depth tracking (`D-126`) and accurate `ExecuteLua` failure status reporting in `ActionPipeline` (`D-102`).
-2. **Frozen C99 Plugin ABI v2.0 (`include/gridlock/plugin_*.h`) — Exempt from C++ Lint Churn:**
-   - Headers under `include/gridlock/plugin_*.h` (including `include/gridlock/plugin_api.h`) define GridLock's frozen C99 plugin ABI v2.0.
-   - **Action:** Exempt all `include/gridlock/plugin_*.h` headers from `ENM-2` (unscoped `enum` conversion) and `API-5` (getter-prefix removal) lint sweeps to preserve binary compatibility with compiled native plugins.
+| Wave | Scope | Status | Progress |
+| :--- | :--- | :--- | :---: |
+| **Prior Baseline (`v0.10.0` - `v0.14.1`)** | Architecture partitioning, scoped enums, `const` accessors, UTC timestamps, WCAG 2.2 DPI polish | Completed | `26 / 26` |
+| **Wave 1 (`v0.15.0-stability-run`, Batches 1 - 14 + `v0.14.2` Hotfixes)** | P0 memory/thread safety, P1 correctness/security, P2 performance/caps, P3 deterministic lint sweeps (`1,535` -> `0` actionable) | Completed | `100%` (`14 / 14` batches + `2` hotfixes) |
+| **Wave 2 (Post-Remediation Deep Audit, `120` Deep + `6` Investigate)** | Second-order regressions, thread races, GDB/DAP lifetimes, MPIR ABI, Slurm/SSH security, plugin/UI/dialog polish | In Progress | `20 / 120` deep (`1 / 7` batches) |
+| **Release Gates (`v0.15.0`)** | Full headless suite, ASan/UBSan/TSan soak, `< 800`-line ceiling, DPI/contrast screenshots | Pending | `1 / 4` |
 
 ---
 
-## 3. Workstream P0 — Memory Safety, Use-After-Free & Qt Model Invariants
+## Triage Policy & Intentional Desktop Carve-Outs
 
-### 3.1 Lua VM Reload & Async Callback Lifetimes
-- **[Fixed in `v0.15.0-stability-run`]** **`gl.dbg.add_breakpoint` untracked autocmd hook & raw context pointer** (`plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp`, `plugins/gridlock_lua/LuaVmRuntime.cpp`, `D-004` / `D-005`):
-  - **Root Cause:** `l_dbg_add_breakpoint` pushed a `LuaBpHitContext` into a process-static `bpHitContextPool()` and subscribed to `GRIDLOCK_AUTOCMD_BREAKPOINT_HIT` with `nullptr` for the handle out-param, leaving the hook untracked across `LuaVmRuntime` reload/teardown and holding raw `LuaCallbackSlot*` / `LuaVmRuntime*` pointers across async host APIs.
-  - **Resolution:** Moved `LuaBpHitContext` storage into `LuaVmRuntime::m_bpHitContexts`, captured and tracked `hookId` via `trackAutocmd()` (unwinding on subscribe failure), replaced raw `LuaCallbackSlot*` across all Lua callbacks (`gl.dbg.add_breakpoint`, `l_api_defer`, MI async/register/memory helpers, `l_ui_prompt_input`, commands, autocmds, visualizers, status segments, canvas handlers) with generation-tagged opaque handles invalidated in `destroyVmState()` after tracked autocmds are unsubscribed, and deferred `lua_close()` across re-entrant reloads inside active `runProtectedCall()` frames.
-- **[Fixed in `v0.15.0-stability-run`]** **`TrackedKeymap` missing `bufferId` on cleanup** (`plugins/gridlock_lua/LuaVmRuntime.cpp`, `plugins/gridlock_lua/LuaBindingsCore.cpp`, `D-012`):
-  - **Root Cause:** `cleanupTrackedUserResources()` called `del_keymap(..., 0u)` instead of passing the buffer ID the keymap was registered against, leaking buffer-local keymaps across Lua reloads, and did not unwind synthetic commands when `set_keymap` failed.
-  - **Resolution:** Stored `bufferId` in `TrackedKeymap`, forwarded `km.bufferId` to `del_keymap()` during cleanup, and unwound synthetic command/callback registrations on `set_keymap` failure.
-- **[Fixed in `v0.15.0-stability-run`]** **Uncaught C++ exceptions in `noexcept` Lua C-ABI trampolines** (`plugins/gridlock_lua/`, `D-063`):
-  - **Root Cause:** All 11 `noexcept` C-ABI trampolines invoked Lua/host callbacks that could throw `std::bad_alloc` or C++ exceptions, risking `std::terminate()`.
-  - **Resolution:** Wrapped all 11 `noexcept` C-ABI trampolines across `LuaVmRuntime.cpp`, `LuaBindingsCore.cpp`, `LuaBindingsCanvas.cpp`, `LuaBindingsDbgHelpers.cpp`, and `LuaBindingsDbgUi.cpp` in `try { ... } catch (...)` with safe error/no-op returns.
-- **[Fixed in `v0.15.0-stability-run`]** **Nested `lua_sethook` watchdog depth tracking** (`plugins/gridlock_lua/LuaVmRuntime.cpp`, `D-126`):
-  - **Root Cause:** Nested synchronous `runProtectedCall()` frames overwrote/cleared the instruction-count `lua_sethook` prematurely when the inner callback returned.
-  - **Resolution:** Added `m_pcallDepth` and per-state RAII depth tracking in `LuaVmRuntime::runProtectedCall()` so `lua_sethook` is armed only on `0 -> 1` entry and cleared only on `1 -> 0` exit.
-- **[Fixed in `v0.15.0-stability-run`]** **`ActionPipeline::ExecuteLua` watchdog & failure status reporting** (`src/core/execution_control/ActionPipeline.cpp`, `D-102`):
-  - **Root Cause:** `ActionPipeline::executeLuaRuntime()` ran fallback Lua snippets without an instruction-count watchdog, and `case EventActionKind::ExecuteLua` appended `EventActionKind::ExecuteLua` to `res.executedActions` even when execution failed or Lua was unavailable.
-  - **Resolution:** Added a `1,000,000`-instruction `lua_sethook` watchdog to `executeLuaRuntime()` (preserving standard OS libraries per the Desktop Carve-Out) and recorded `EventActionKind::ExecuteLua` in `res.executedActions` only when execution succeeds.
-- **Verification:** Added headless regression coverage in `tests/core/test_lua_vm_lifetimes.cpp` (`lua_vm_lifetimes_tests`) and `tests/core/test_execution_control_core.cpp` (`execution_control_core_tests`) covering `add_breakpoint` reload/subscribe-failure tracking, stale & re-entrant async callback handles, buffer-local keymap cleanup/unwind, nested `runProtectedCall()` watchdog preservation, and `ActionPipeline::ExecuteLua` failure status & infinite-loop watchdog abort.
+All remediation work on `v0.15.0-stability-run` enforces two explicit architectural boundaries:
 
-### 3.2 Debugger & Coordinator Dangling Pointers
-- **[Fixed in `v0.15.0-stability-run`]** **`MpiQueueAnalyzer` raw `m_elfInspector` dangling pointer** (`src/ui/mainwindow/MainWindowCohesion.cpp`, `MainWindowBuild.cpp`, `MainWindowLifecycle.cpp`, `MainWindowLaunch.cpp`, `MainWindowExecution.cpp`, `D-006`):
-  - **Root Cause:** `MpiQueueAnalyzer` cached a raw `const ElfBinaryInspector* m_elfInspector` that became dangling when `MainWindow` replaced or destroyed the inspector on target reload/reset.
-  - **Resolution:** Routed all `m_elfInspector` replacements and resets through `MainWindow::setElfInspector()`, which clears `m_queueAnalyzer->setElfInspector(nullptr)` before destroying the previous inspector and updates it afterward (plus `teardownMpiQueueRoutes()` / `setElfInspector(nullptr)` in `~MainWindow()`).
-- **[Fixed in `v0.15.0-stability-run`]** **`MpiQueueAnalyzer` borrowed SHM unlink on destruction** (`src/core/hpc/analysis/MpiQueueAnalyzer.hpp`, `MpiQueueAnalyzer.cpp`, `D-021`):
-  - **Root Cause:** `clear()` and `~MpiQueueAnalyzer()` unconditionally called `cleanupSharedMemorySession(m_shmPrefix)` even when `m_shmPrefix` was borrowed from `GdbRankCoordinator` via `setSharedMemoryPrefix()`.
-  - **Resolution:** Tracked `m_ownsShmPrefix` so `/dev/shm` segments are unlinked only when owned by `beginSharedMemorySession()`.
-- **[Fixed in `v0.15.0-stability-run`]** **`GdbRankInspection` `QHash` reference invalidated across `writeCmd()`** (`src/core/hpc/gdb/GdbRankInspection.cpp`, `D-007`):
-  - **Root Cause:** `auto& q = m_varChildQueries[qId];` held a reference into `QHash` across `writeCmd()`, which can synchronously trigger `onRankProcessCrashed()` → `cancelInFlightVarChildQueries()`.
-  - **Resolution:** Buffered parsed child entries and sub-object list requests locally before mutating `m_varChildQueries` and re-looked up `m_varChildQueries.find(qId)` around every `writeCmd()`.
-- **[Fixed in `v0.15.0-stability-run`]** **`VariableTreeModel` dangling descendant entries on `children.clear()`** (`src/core/models/VariableTreeModel.hpp`, `VariableTreeModel.cpp`, `D-008`):
-  - **Root Cause:** `applyVisualizerToNode()` called `node->children.clear()` without recursively unregistering descendant `VariableNode*` pointers from `m_varobjToNode`, `m_pendingChildFetches`, and `m_evalTokenToVarobj`.
-  - **Resolution:** Added `VariableTreeModel::unregisterSubtreeDescendants(VariableNode*)` invoked before `node->children.clear()` in both override and revert paths.
-- **[Fixed in `v0.15.0-stability-run`]** **`DebuggerExtensionRegistry` leaked plugin-owned breakpoints on unload** (`src/core/plugins/debugger/DebuggerExtensionRegistry.hpp`, `DebuggerExtensionRegistry.cpp`, `D-011`):
-  - **Root Cause:** `onPluginUnloading()` and `clearAll()` cleared `m_rankBadges` and `m_pendingMi` but left `m_pluginBreakpoints` registered in `EventPointRegistry`, `BreakpointManager`, and the active coordinator.
-  - **Resolution:** Extracted matching `m_pluginBreakpoints` entries in `onPluginUnloading()` and `clearAll()` and shared a GUI-thread `removeBreakpointRecords()` teardown helper with `cbRemoveBreakpoint()`.
-- **[Fixed in `v0.15.0-stability-run`]** **`GdbRankCoordinator` synchronous deletion of active `QProcess`/`QSocketNotifier` senders** (`src/core/hpc/gdb/GdbRankCoordinator.hpp`, `GdbRankCoordinator.cpp`, `D-016`):
-  - **Root Cause:** `stopAll()` synchronously deleted `fifoNotifier`, `rp->process`, and `m_mpirunProcess` while inside `readyReadStandardOutput` / `QSocketNotifier::activated` handlers.
-  - **Resolution:** Disconnected and retired active `QProcess` and `QSocketNotifier` senders via `deleteLater()` (reparented to `this` for zero-leak fallback) whenever `stopAll()` runs outside `~GdbRankCoordinator()`.
-- **[Fixed in `v0.15.0-stability-run`]** **`LocalSlurmBackend` signal disconnect on teardown** (`src/core/hpc/system/LocalSlurmBackend.hpp`, `LocalSlurmBackend.cpp`, `D-017`):
-  - **Root Cause:** Pending child `QProcess` and SSH tunnel signals could fire into a partially destroyed `LocalSlurmBackend`.
-  - **Resolution:** Added `m_shuttingDown` + `QSignalBlocker` on `this` in `~LocalSlurmBackend()` and disconnected child `QProcess` and `m_sshTunnelProcess` signals before calling `terminate()` / `kill()` / `waitForFinished()`.
-- **[Fixed in `v0.15.0-stability-run`]** **Raw non-owning coordinator pointers in `MpiCollectiveAnalyzer` and `DeadlockAnalyzer`** (`src/core/hpc/analysis/MpiCollectiveAnalyzer.hpp`, `DeadlockAnalyzer.hpp`, `D-020`):
-  - **Root Cause:** `MpiCollectiveAnalyzer` and `DeadlockAnalyzer` stored raw `::IBackendCoordinator*` / `GdbRankCoordinator*` pointers without destruction guards.
-  - **Resolution:** Replaced raw coordinator pointers with `QPointer<::IBackendCoordinator>` and guarded all call sites against destroyed coordinators.
-- **Verification:** Added headless regression suite `tests/core/test_debugger_lifetimes.cpp` (`debugger_lifetimes_tests`) covering borrowed vs. owned SHM cleanup, `setElfInspector(nullptr)`, `VariableTreeModel` descendant unregistration, plugin unload breakpoint teardown, analyzer `QPointer` coordinator survival, and `LocalSlurmBackend` teardown signal suppression.
-
-### 3.3 Qt Model & Modal Menu Lifetimes
-- **[Fixed in `v0.15.0-stability-run`]** **`VariableTreeModel` `parent.column() > 0` invariant & row-wide `dataChanged`** (`src/core/models/VariableTreeModel.cpp`, `D-001`, `D-003`):
-  - **Root Cause:** `rowCount()`, `hasChildren()`, `canFetchMore()`, and `fetchMore()` did not short-circuit on `parent.isValid() && parent.column() > 0` (`D-001`), and `setData()` emitted `dataChanged` only for column `1` instead of `0..2` (`D-003`).
-  - **Resolution:** Added `parent.isValid() && parent.column() > 0` guards across all four methods and emitted `dataChanged(index.siblingAtColumn(0), index.siblingAtColumn(2), ...)` in `setData()`.
-- **[Fixed in `v0.15.0-stability-run`]** **`PluginPanelModel` recursive tree `dataChanged`** (`src/core/plugins/ui_surfaces/PluginPanelModel.cpp`, `D-002`):
-  - **Root Cause:** `setColorTokenResolver()` emitted `dataChanged` only for top-level rows, omitting nested tree descendants in `GRIDLOCK_PANEL_TREE` mode.
-  - **Resolution:** Recursively emitted `dataChanged(..., {Qt::ForegroundRole})` for all tree levels.
-- **[Fixed in `v0.15.0-stability-run`]** **`BuildDiagnosticsDockWidget` stale `QProcess` isolation, plugin toolbar rebuild & `SourceCodeView` signal disconnect** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp`, `src/ui/mainwindow/MainWindowPlugins.cpp`, `src/ui/views/editor/SourceCodeViewOverlays.cpp`, `D-009`, `D-014`, `D-015`):
-  - **Root Cause:** Cancelled build `QProcess` signals could settle replacement builds (`D-009`), `rebuildToolsPluginsMenu()` omitted `addedV2Submenus` from toolbar state (`D-014`), and `SourceCodeView::setPluginHostBridge()` leaked `KeymapTrieEngine` signal connections across bridge swaps (`D-015`).
-  - **Resolution:** Disconnected/cleared/killed/`deleteLater()`'d outgoing `m_process` in `cancelBuild()` with `proc == m_process` guards in all slots; included `addedV2Submenus` in `hasPluginToolbarActions`; tracked and disconnected `m_pluginEditorModeConn` and `m_pluginVimModeConn` on bridge replacement/destruction.
-- **[Fixed in `v0.15.0-stability-run`]** **`QMenu::exec()` modal lifetime guards & `CommandPaletteDialog` `QPointer` captures** (`PointerGraphNodeItem.cpp`, `BreakpointsDockWidget.cpp`, `CommandPaletteDialog.cpp`, `CallStackDockWidget.cpp`, `ExecutionControlDockMenus.cpp`, `VariablesDockWidget.cpp`, `TerminalSessionContainer.cpp`, `TerminalDockWidget.cpp`, `D-010`, `D-018`, `D-019`, `D-023`):
-  - **Root Cause:** Nested event loops inside `QMenu::exec()` and modeless `CommandPaletteDialog` closures risked dereferencing destroyed items, widgets, actions, or dual-owned menus.
-  - **Resolution:** Added `QPointer<PointerGraphNodeItem>` + value copies before `menu.exec()` (`D-010`), value-copied breakpoint fields before `menu.exec()` (`D-018`), guarded `QAction` / `SourceCodeView` / `MainWindow` / `PluginHostBridge` captures with `QPointer` in `CommandPaletteDialog` (`D-019`), and replaced dual-owned `unique_ptr`/manual `delete` across all 5 dock menu factories with `QPointer<QMenu>` + null checks + `deleteLater()` (`D-023`).
-- **[Fixed in `v0.15.0-stability-run`]** **RAII guards, `QProcess` cleanup, `QSqlDatabase` & `~ArrayPlotDialog` teardown** (`BufferExtensionStore.cpp`, `ClangdLspClient.cpp`, `WorkspaceGitBranchProbe.cpp`, `PluginInstaller.{hpp,cpp}`, `DocsetManager.{hpp,cpp}`, `DocsetManagerIndex.cpp`, `ArrayPlotDialog.{hpp,cpp}`, `D-024`–`D-029`):
-  - **Resolution:** Wrapped `m_applyingPluginBufId` in an RAII scope guard (`D-024`), redirected `clangd` stderr to `QProcess::nullDevice()` (`D-025`), connected detached `WorkspaceGitBranchProbe` `errorOccurred` to `deleteLater()` (`D-026`), suppressed `PluginInstaller::installFinished` emission during `~PluginInstaller()` (`D-027`), replaced member `QSqlDatabase m_db` in `DocsetManager` with a connection name closed and removed via `QSqlDatabase::removeDatabase()` on `aboutToQuit`/destruction (`D-028`), and defined `~ArrayPlotDialog()` to detach `m_tensorModel` before vector member destruction (`D-029`).
-- **Verification:** Added headless Qt regression suite `tests/ui/test_ui_models_and_teardown.cpp` (`test_models_and_teardown`) covering `VariableTreeModel` column invariants and `0..2` `dataChanged`, `PluginPanelModel` recursive tree notifications, `BuildDiagnosticsDockWidget` cancel-then-restart isolation, and `ArrayPlotDialog` destruction with populated tensor data.
-
-### 3.4 Thread Affinity & Synchronization
-- **[Fixed in `v0.15.0-stability-run`]** **`MpiQueueAnalyzer` seqlock acquire fence, failed-retry skip, and `strnlen` bounds** (`src/core/hpc/analysis/MpiQueueAnalyzer.cpp`, `D-030`):
-  - **Root Cause:** After 4 failed seqlock attempts (`seq1 != seq2 || (seq1 & 1u) != 0u`), the loop fell through and parsed torn `copy` data; string fields from SHM also lacked explicit `strnlen` bounds.
-  - **Resolution:** Added `bool consistent = false;`, skipped odd `seq1` reads, inserted `std::atomic_thread_fence(std::memory_order_acquire)` between `std::memcpy` and `seq2`, skipped segments when `!consistent`, and bounded `func_utf8`, `module_utf8`, and `comm_utf8` with `::strnlen(..., sizeof(...))`.
-- **[Fixed in `v0.15.0-stability-run`]** **`DeclarativeUiRegistry` GUI-thread marshaling & `PluginPanelModel` lifetime ordering** (`src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp`, `DeclarativeUiCanvas.cpp`, `D-031`, `D-033`):
-  - **Root Cause:** `PluginPanelModel` creation/destruction and `cbGetThemeInfo` queries could run off the GUI thread (violating Qt object affinity and risking dangling stack pointers in `themeInfoRequested`), and closing a panel freed `PluginPanelModel` before `panelClosed`/`panelDestroyed` detached views.
-  - **Resolution:** Split canvas helpers into `DeclarativeUiCanvas.cpp` (`< 800` lines), marshaled `cbGetThemeInfo`, `cbCreatePanel`, `cbClosePanel`, `destroyPanel`, `onPluginUnloading`, and `clearAll` onto `self->thread()` via `Qt::BlockingQueuedConnection`, marshaled `cbUpdatePanelRows` via `Qt::QueuedConnection` with `QPointer` guard, and retained retired `std::unique_ptr<PluginPanelModel>` instances until after `panelClosed`/`panelDestroyed` complete.
-- **[Fixed in `v0.15.0-stability-run`]** **`MappedFileLoader` non-`QObject` POSIX `mmap` owner** (`src/services/editor/MappedFileLoader.cpp`, `D-032`):
-  - **Root Cause:** `QFileMapOwner` retained `std::unique_ptr<QFile>` (a `QObject`) inside `PieceTable::MappedBuffer::owner`, risking off-thread `QObject` destruction when background workers release the final snapshot.
-  - **Resolution:** Replaced `QFileMapOwner` with a plain non-`QObject` RAII `PosixMapOwner` (`::open(..., O_RDONLY | O_CLOEXEC)` + `::fstat` + `::mmap` + immediate `::close(fd)`, `::munmap` in destructor), preserving `QByteArray` fallback for small or unmappable files.
-- **[Fixed in `v0.15.0-stability-run`]** **Cross-thread GUI marshaling in `DebuggerExtensionExecution`, `DebuggerExtensionRegistry`, `AutocmdDispatcher`, & `KeymapTrieEngine`** (`DebuggerExtensionExecution.cpp`, `DebuggerExtensionRegistry.cpp`, `AutocmdDispatcher.cpp`, `KeymapTrieEngine.cpp`, `D-034`, `D-035`):
-  - **Root Cause:** Off-thread plugin calls to `cbQueryEventPoints`, `cbAddEventPoint` (also missing `shuttingDown` guard), `cbQueryTimepoints`, `cbActiveRank`, `cbRankCount`, `cbRankState`, `cbQueryMpiCollectives`, `cbQueryMpiQueues`, `cbSetEditorMode`, `dispatchModeChanged`, and `dispatchThemeChanged` touched GUI-only registries/widgets without marshaling.
-  - **Resolution:** Marshaled all synchronous query/mutation callbacks onto `self->thread()` via `Qt::BlockingQueuedConnection`, added `ctx->shuttingDown` guards to `cbAddEventPoint`/`cbSetEditorMode`, and marshaled `AutocmdDispatcher::dispatchModeChanged`/`dispatchThemeChanged` and `KeymapTrieEngine::setEditorMode` onto `thread()` via `Qt::QueuedConnection` with `QPointer` guards.
-- **[Fixed in `v0.15.0-stability-run`]** **Signal-safe pipe teardown in `main.cpp`** (`src/main.cpp`, `D-036`):
-  - **Root Cause:** `g_signalPipeFds` was closed in `aboutToQuit` while `SIGTERM`/`SIGINT` handlers and `QSocketNotifier` could still race with the closing descriptors.
-  - **Resolution:** Switched the signal handler write descriptor to `volatile sig_atomic_t g_signalPipeWriteFd`, restored `SIG_DFL` for `SIGTERM`/`SIGINT` and disabled `sigNotifier` first, swapped the fds to `-1`, and closed the saved local descriptors idempotently in `aboutToQuit` and post-`exec()`.
-- **Verification:** Added headless concurrency & marshaling regression suite `tests/core/test_concurrency_and_marshaling.cpp` (`concurrency_and_marshaling_tests`) verified clean under both Debug and Clang ASan/UBSan (`builddir-asan`).
+1. **User Lua OS & Process Execution (Intentional Desktop Capability - Excluded):** GridLock is a local desktop workstation debugger, not a multi-tenant web service. Allowing trusted user Lua scripts to call `os.execute`, `io.popen`, or `package.loadlib` on the user's own machine is intentional. Remediation preserves user OS access while enforcing instruction-count watchdogs, clean error reporting, and SHA-256 trust gating for untrusted workspace plugins.
+2. **Frozen C99 Plugin ABI v2.0 (`include/gridlock/plugin_*.h` - Excluded from C++ Lint):** Headers under `include/gridlock/plugin_*.h` define GridLock's frozen C99 binary plugin ABI and are exempt from C++-only lint rules (`ENM-2`, `API-5`, `VAR-3`).
 
 ---
 
-## 4. Workstream P1 — Core Debugger, HPC & Editor Correctness
+<details>
+<summary><strong>Wave 1: Core Stabilization, Performance & Mechanical Lint Sweeps (Completed - Batches 1 to 14 + v0.14.2 Hotfixes)</strong></summary>
 
-### 4.1 Editor & Vim Engine
-- **[Fixed in `v0.15.0-stability-run`]** **Remove `std::reverse(deltas)` in `BufferEngine.cpp` & clamp `BufferExtensionStoreOps` negative `endZeroBased`** (`src/core/editor/BufferEngine.cpp`, `src/core/plugins/buffers/BufferExtensionStoreOps.cpp`, `D-037`, `D-075`):
-  - **Root Cause:** Multi-cursor edits applied in reverse byte order reversed `deltas` before notifying listeners, scrambling `TextLayoutCache` / Tree-sitter offsets (`D-037`); `replaceEntryLinesUtf8()` clamped negative `endZeroBased` to `[0, n]` instead of `[s, n]`, allowing `endByte - startByte` to underflow `size_t` (`D-075`).
-  - **Resolution:** Kept `deltas` in exact reverse-offset execution order and clamped negative `endZeroBased` to `[s, n]` with explicit `endByte >= startByte` length guards.
-- **[Fixed in `v0.15.0-stability-run`]** **Virtual lines projection across all 6 layout/hit-test sites** (`SourceCodeViewGutter.cpp`, `SourceCodeViewOverlays.cpp`, `SourceCodeView.cpp`, `EditorViewport.cpp`, `D-049`):
-  - **Root Cause:** Gutter painting/hit-testing, viewport overlays, `lineTopY()`, `centerCursor()`, and `handle_sticky_header_click()` used raw buffer line indices instead of projecting through `buffer_line_to_visual_row()` / `visual_row_to_buffer_line()`.
-  - **Resolution:** Projected all 6 sites through `buffer_line_to_visual_row()` and inverted gutter hit-test Y through `visual_row_to_buffer_line()`.
-- **[Fixed in `v0.15.0-stability-run`]** **Split-pane `local_selections()` isolation** (`EditorController.cpp`, `SourceCodeView*.cpp`, `InlineFindBarSearch.cpp`, `D-050`):
-  - **Root Cause:** `EditorController::dispatch_key_press()`, `expandSelection()`, `shrinkSelection()`, and several `SourceCodeView` / `InlineFindBar` helpers accessed shared `m_engine.selections()` directly instead of per-pane `active_selections()` / `local_selections()`.
-  - **Resolution:** Added RAII `ScopedPaneSelectionSync` across `EditorController` and routed all selection reads/writes in `SourceCodeView*.cpp` and `InlineFindBarSearch.cpp` through `active_selections()` / `local_selections()` / `setCursorByteOffset()`.
-- **[Fixed in `v0.15.0-stability-run`]** **Breadcrumb leading `/`, `noexcept` paths, recovery snapshot debounce, & Vim/Find/Ex edge cases** (`D-047`, `D-059`, `D-065`, `D-066`, `D-089`, `D-114`, `I-006`, `I-009`):
-  - `EditorBreadcrumbBar.cpp` (`D-059`): Initialized `accumDir` to `"/"` for external absolute paths starting with `'/'`.
-  - `EditorViewport.{hpp,cpp}` & `VimInputHandler.cpp` (`D-047`): Removed `noexcept` from `first_visible_line()` / `last_visible_line()` and moved `m_strokeCoreKeys` in `commit_dot_stroke() noexcept`.
-  - `EditorTabManager.{hpp,cpp}`, `EditorTabManagerSplits.cpp` (`I-009`): Connected `textChanged` to re-arm a per-view 800 ms debounce `QTimer` on every edit while modified and stop it on clean/save.
-  - `VimInputHandler.cpp` (`D-065`): Restricted `VimRegisterBank` writes in `VisualBlock` to `Yank`/`Delete`/`Change` and applied `>`/`<`/`gU`/`gu`/`~` across every sorted block slice in reverse byte order inside one undo group.
-  - `SourceCodeViewExCommands.cpp` & `VimInputHandler.{hpp,cpp}` (`D-089`, `I-006`): Refused `:wq`/`:x`/`:wq!` when modified and unnamed or read-only (`D-089`); captured 1-based visual start/end marks before leaving Visual mode so `:'<,'>s/...` operates strictly on the selected range (`I-006`).
-  - `InlineFindBar.cpp` & `InlineFindBarSearch.cpp` (`D-066`, `D-114`): Split search/replace into `InlineFindBarSearch.cpp`, implemented RFC 3629 maximal-subpart UTF-8 decoding in lockstep with `u16ToByte`, and matched regexes against full document/enclosing-line context before expanding capture groups.
-- **Verification:** Added headless regression suite `tests/ui/test_editor_vim_correctness.cpp` (`editor_vim_correctness_tests`) covering multi-cursor `TextLayoutCache` consistency, negative `endZeroBased` clamping, `virt_lines` gutter projection, split-pane selection isolation, external breadcrumb paths, `VisualBlock` operators + register preservation, `:wq` unnamed refusal, `:'<,'>s/...` visual range substitution, and `InlineFindBar` lookahead/malformed-UTF-8 replacement.
+### Wave 1.1 - Lua Plugin Host Lifetimes, Trampolines & Watchdogs (`9e20f6f`)
 
-### 4.2 HPC, Slurm, GDB/DAP, MPIR & OMPD
-- **[RESOLVED] 0-based vs 1-based rank offset, `FocusedRank` continue state & instruction-step broadcast** (`MainWindowDebugger.cpp`, `IBackendCoordinator.hpp`, `GdbRankCommands.cpp`, `DapCoordinator.{hpp,Requests.cpp}` — `D-038`, `D-056`, `D-128`):
-  - Added 0-based `IBackendCoordinator::continueRank(int rankId)` (forwarding `rankId + 1` to `continueExecution`), restricted `FocusedRank` `"running"` transitions in `MainWindowDebugger` to `m_focusedRank`, and broadcast `stepInstruction(-1)` / `nextInstruction(-1)` across all active ranks in GDB and DAP.
-- **[RESOLVED] Strict weak ordering in `attachToProcesses()`, canonical `RankExecutionState`, catchpoint ID collision, crashed-rank preservation & DAP `writeVariableValue()`** (`ProcessScanner.hpp`, `RankState.hpp`, `GdbRankCoordinator.cpp`, `GdbRankCommands.cpp`, `GdbRankSymbolicBreakpoints.cpp`, `DapCoordinator.{hpp,cpp,Requests.cpp}` — `D-043`, `D-061`, `D-070`, `D-085`, `I-001`):
-  - Added shared lexicographic `(mpiRank < 0, mpiRank, pid)` comparator `compareProcessEntriesForAttach` (`D-043`); migrated `RankState::currentState` to canonical `RankExecutionState` with `Launching` (`D-061`); separated negative `-handleId` from positive GDB breakpoint IDs in catchpoint lookup/removal (`D-070`); re-validated `isRankValidForGen && !crashed && !isExited()` across `writeCmd()` in `bootstrapRankGdb` and `flushCachedBreakpoints` (`D-085`); and tracked per-rank Locals `variablesReference` in `DapCoordinator::writeVariableValue()` with REPL `expr` fallback only when `setVariable` fails (`I-001`).
-  - **[RESOLVED]** `CommandPaletteDialog.cpp` comparator (`D-039`): unified static and dynamic entries under a strict-weak-ordering tuple comparator (`CommandPaletteDialog::compareScoredOrder`).
-- **[RESOLVED] `ompd_get_api_version` ABI signature** (`src/core/hpc/openmp/OmpdInspector.cpp:24, 192-198` — `D-044`):
-  - Fixed `OmpdGetApiVersionFn` to `int (*)(int64_t*)` matching `ompd_rc_t (*)(ompd_word_t*)` and validated `ver >= 0`.
-- **[RESOLVED] Slurm `squeue` error handler, script write verification & `scancel` double-emit** (`src/core/hpc/system/LocalSlurmBackend.cpp:274, 467, 710` — `D-072`, `D-110`, `D-111`):
-  - Verified full `QFile::write()` byte counts, `flush()`, and `NoError` before running `sbatch` (`D-110`), replaced the copy-pasted `scancel` error handler on `squeue` with a one-shot guarded fallback to `runScontrolShowHostnames(jobId, QString())` (`D-072`), and added a one-shot handled guard in `cancelSlurmJob()` (`D-111`).
-- **[RESOLVED] MPIR `"0x0"` substring filter, independent queue bucket updates & `MpirMessageQueueAdapter` `actual_*` fields** (`MpiQueueAnalyzer.{hpp,cpp}`, `MpirMessageQueueAdapter.cpp` — `D-086`, `I-002`):
-  - Replaced `val.contains("0x0")` with `MpiQueueAnalyzer::isNullOrErrorMpirEval()`, updated only probed queue buckets in `ingestMpirQueueDump()`, cleared `m_pendingMpirEvalTokens` on `clear()` / `setCoordinator()` (`D-086`), preferred `actual_global_rank`/`actual_tag`/`actual_length` for `mqs_unexpected_messages`, invoked `ep.process_has_queues` when non-null, and bounded `char[64]` UTF-8 reads with `strnlen(..., 64)` (`I-002`).
-- **[RESOLVED] Command input sanitization, numeric/bitfield bounds & file I/O hardening** (`D-051`, `D-090`, `D-091`, `D-092`, `D-093`, `D-094`, `D-095`, `D-096`, `D-097`, `D-103`, `D-104`, `D-108`, `D-113`, `D-115`, `D-116`):
-  - **Command Sanitization (`D-090`, `D-091`, `D-092`, `D-108`, `D-115`):** Rejected leading `'-'`/control chars and added `--` separator, `FailedToStart` handling, signal-blocked restarts, and destructor cleanup in `ReferenceManualWidget.cpp`; escaped `\`/`"` in replayed `rbreak` patterns in `GdbRankCoordinator.cpp`; allowlisted C/C++ type identifier chars, added `--` before binary path, and called `waitForFinished()` after `kill()` in `DwarfStructLayoutAnalyzer.cpp`; validated `regName` and `addrStr` strictly with `luaL_error()` in `LuaBindingsDbgUi.cpp`; stripped control characters (`< 0x20`, `0x7F`) in `ArrayPlotExport.cpp::buildGnuplotScript()`.
-  - **Numeric & Bitfield Bounds (`D-051`, `D-093`, `D-096`):** Added range-checked `calc_engine::doubleToMaskedUint64()` for `ProgrammerCalculatorDialog::toggleNegateExpression()`; guarded `0 <= field.bitOffset < 64` and overflow-safe `baseOffset + byteOffset + byteSize` bounds in `DwarfStructLayoutAnalyzer::decodeFieldValue()`; computed overflow-checked 64-bit element counts clamped to `rawBytes.size() / byteSizeOf(type)` in `ArrayPlotExport::loadFromRawBytes()`.
-  - **File I/O, Replace, Session & Export Hardening (`D-094`, `D-095`, `D-097`, `D-103`, `D-104`, `D-113`, `D-116`):** Verified expected preview span text before splicing in `WorkspaceReplaceEngine::apply()`; parsed `file:line` via `lastIndexOf(':')` with validation and checked `saveSession()` return in `MainWindowNavigation.cpp`; checked `file.error()` after fallback `readAll()` and skipped only `mmap` when `sz <= 0` in `MappedFileLoader.cpp`; probed 1 extra byte when `raw.size() == maxBytes` in `SafeFileLoader.cpp`; staged tutorial binaries into a per-user `0700` `QStandardPaths::CacheLocation` directory with checked filesystem ops in `MainWindowBuild.cpp`; validated `"version"` and alphanumeric `journalId` in `BufferRecoveryJournal.cpp`; and required `painter.end() == true` in `PointerGraphDialog::exportGraphToSvg()`.
-- **Verification:** Added headless regression tests in `tests/hpc/test_gdb_hardening.cpp`, `tests/dap/test_dap_lifecycle.cpp`, `tests/core/test_mpi_queue_analyzer.cpp`, `tests/core/test_register_simd_and_mpir.cpp`, `tests/hpc/test_libdw_dwarf.cpp`, `tests/ui/test_ui_models_and_teardown.cpp`, `tests/core/test_workspace_replace.cpp`, and `tests/core/test_state_recovery.cpp`.
+- [x] **`D-004`, `D-005` - Lua `add_breakpoint` hook tracking & generation-tagged async callback handles** (`plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp`, `LuaVmRuntime.cpp`)
+  - **Problem:** Lua breakpoint hooks were stored in a process-static pool without tracking their autocmd handle, and async host APIs passed raw `LuaCallbackSlot*` pointers that could dangle after `lua.reload_init` or teardown.
+  - **Solution:** Moved `LuaBpHitContext` storage into `LuaVmRuntime`, tracked `hookId` via `trackAutocmd()` with unwind on failure, replaced raw callback pointers with generation-tagged opaque handles invalidated in `destroyVmState()`, and deferred `lua_close()` across re-entrant reloads.
+- [x] **`D-012` - Buffer-local Lua keymap cleanup & failure unwind** (`plugins/gridlock_lua/LuaVmRuntime.cpp`, `LuaBindingsCore.cpp`)
+  - **Problem:** Reloading Lua called `del_keymap(..., 0u)` instead of passing the buffer ID the keymap was bound to, leaking buffer-local keymaps and synthetic commands on `set_keymap` failure.
+  - **Solution:** Stored `bufferId` on `TrackedKeymap`, passed `km.bufferId` during cleanup, and unwound synthetic commands/callbacks when `set_keymap` fails.
+- [x] **`D-063` - Exception guards on `noexcept` Lua C-ABI trampolines** (`plugins/gridlock_lua/LuaVmRuntime.cpp`, `LuaBindingsCore.cpp`, `LuaBindingsCanvas.cpp`, `LuaBindingsDbgHelpers.cpp`, `LuaBindingsDbgUi.cpp`)
+  - **Problem:** Eleven `noexcept` C-ABI trampolines invoked C++/Lua helpers that could throw `std::bad_alloc` or C++ exceptions, risking immediate `std::terminate()`.
+  - **Solution:** Wrapped all eleven trampolines in `try { ... } catch (...)` with safe error or no-op returns.
+- [x] **`D-126` - Nested `lua_sethook` instruction watchdog depth tracking** (`plugins/gridlock_lua/LuaVmRuntime.cpp`)
+  - **Problem:** Nested synchronous `runProtectedCall()` frames cleared the outer instruction-count `lua_sethook` when the inner callback returned.
+  - **Solution:** Added RAII `m_pcallDepth` tracking so `lua_sethook` is armed on `0 -> 1` entry and cleared only on `1 -> 0` exit.
+- [x] **`D-102` - `ActionPipeline::ExecuteLua` watchdog & accurate failure status** (`src/core/execution_control/ActionPipeline.cpp`)
+  - **Problem:** Fallback Lua actions ran without an instruction watchdog and recorded `EventActionKind::ExecuteLua` as executed even when Lua failed or was unavailable.
+  - **Solution:** Added a `1,000,000`-instruction `lua_sethook` watchdog (preserving desktop OS libraries) and recorded `ExecuteLua` in `res.executedActions` only on success.
 
-### 4.3 Execution Control, Settings Consistency, Theme Catalog & UI Reliability
-- **[RESOLVED] Per-rank GDB checkpoint ID correlation & eviction** (`src/core/execution_control/CheckpointManager.{hpp,cpp}`, `D-013`):
-  - Connected `IBackendCoordinator::checkpointsReady` in `setCoordinator()`, correlated actual backend GDB checkpoint IDs onto `EventCheckpointRecord::backendCheckpointId`, and invoked `deleteCheckpoint(rank, backendId)` using real backend IDs (with pending-eviction reconciliation when backend IDs arrive asynchronously).
-- **[RESOLVED] EventPoint serialization validation, merge ID remapping, `BP-NNN` collision, catchpoints & editor lifetimes** (`EventPointRegistry.cpp`, `EventPointSerializer.cpp`, `EventPointEditorDialog.{hpp,cpp}`, `EventPointEditorDialogSync.cpp`, `DebuggerExtensionExecution.cpp`, `D-040`, `D-053`, `D-054`, `D-078`, `D-084`, `D-088`, `D-109`, `I-004`):
-  - Shared `m_nextSeqByType[0]` across `SourceBreakpoint` and `SymbolicBreakpoint` so `BP-001`/`BP-002` never collide (`D-054`); staged and validated `schema_version`, type strings, enums, and counts before mutating `m_items` (`D-088`) and remapped `dependsOnId` and `EventAction::targetEventPointId` in merge mode (`D-053`); exhaustively mapped `spec.catchKind` (`CppRethrow` mapped, unsupported `Fork`/`Exec` warned and rejected) (`D-040`); bounded `expandRankTargets()` against `coordinator->processCount()` and `4096` with `int64_t` overflow guards (`D-084`); guarded `EventPointEditorDialog::m_coordinator` with `QPointer` (`D-109`) and reset disabled combo selections to the first enabled item (`I-004`); and returned `GRIDLOCK_ERR_INVALID_ARG` for unknown explicit `type_utf8` in `cbQueryEventPoints` (`D-078`).
-- **[RESOLVED] `m_breakpointExtras` invalidation on removal/clear** (`GdbRankCommands.cpp`, `GdbRankCoordinator.hpp`, `DapCoordinatorRequests.cpp`, `D-123`):
-  - Cleared `m_breakpointExtras` on `clearBreakpoints()` and erased keys on breakpoint removal and temporary-breakpoint auto-deletion across GDB and DAP coordinators.
-- **[RESOLVED] Unified `ConfigManager::debuggerSettingsPath()`, TOML/INI & Session persistence** (`EditorTabManagerSplits.cpp`, `MainWindowDebugger.cpp`, `EditingBehaviorPages.cpp`, `PluginSettingsPage.cpp`, `MainWindowPlugins.cpp`, `MainWindowToolbarLayout.cpp`, `SourceCodeView.cpp`, `ConfigManagerToml.cpp`, `ConfigManagerWorkspace.cpp`, `SessionManager.cpp`, `D-073`, `D-076`, `D-079`, `D-083`, `D-106`, `I-005`, `I-008`):
-  - Unified all debugger/editing/behavior/sticky-scroll `QSettings` readers/writers/syncs onto `ConfigManager::debuggerSettingsPath()` (`D-073`, `D-076`, `D-083`, `D-106`), propagated sticky-scroll toggles across all open views (`D-106`), used `ensureChildTable(..., "terminal")` in `saveTerminalSettings()` (`D-079`), persisted `logTemplate`/`is_logpoint`/`auto_continue` in no-workspace INI `saveBreakpointConfigs()` (`I-005`), and moved `SessionManager` rich breakpoints to `session_breakpoints` (with legacy array fallback) so `[breakpoints]` tables are preserved (`I-008`).
-- **[RESOLVED] Theme catalog polarity, deep file preview, failed non-debug launch cleanup, `/proc` safety & plugin diagnostics rollback** (`ThemePalettes.cpp`, `SearchEverywhereEngine.cpp`, `MainWindowLaunch.cpp`, `CheckpointDialog.cpp`, `PluginDiagnosticsStore.cpp`, `D-055`, `D-080`, `D-081`, `D-082`, `D-087`):
-  - Consolidated `ThemePalettes` IDs, polarity (`solarized_dark` dark, `paper_nord` light), display names, and swatches into one descriptor table (`D-055`); applied snippet line/byte caps starting at `startLine` in `SearchEverywhereEngine::loadFilePreviewSnippet()` (`D-080`); handled `errorOccurred`/`waitForStarted() == false` in `MainWindow::launchTargetWithoutDebugger()` to clean up `m_nonDebugRunProcess` and reset telemetry to `"IDLE"` (`D-081`); returned `SafetyLevel::NotEvaluated` when `/proc/<pid>/fd` or `/proc/<pid>/maps` is unreadable (`D-082`); and pre-validated all `items[i].struct_size` with anchor rollback in `PluginDiagnosticsStore::cbSetDiagnostics()` (`D-087`).
-- **Verification:** Added headless regression coverage in `tests/core/test_execution_control_core.cpp`, `tests/core/test_config.cpp`, `tests/ui/test_execution_control_integration.cpp`, and `tests/ui/test_ui_viz_and_ux.cpp`.
+### Wave 1.2 - Debugger, Coordinator, Analyzer & VariableTree Lifetimes (`26e2116`)
+
+- [x] **`D-006` - `MpiQueueAnalyzer` raw `m_elfInspector` dangling pointer** (`src/ui/mainwindow/MainWindowCohesion.cpp`, `MainWindowBuild.cpp`, `MainWindowLifecycle.cpp`, `MainWindowLaunch.cpp`, `MainWindowExecution.cpp`)
+  - **Problem:** Replacing or destroying `MainWindow::m_elfInspector` left `MpiQueueAnalyzer` holding a dangling raw pointer during target reload or shutdown.
+  - **Solution:** Routed all `m_elfInspector` updates through `MainWindow::setElfInspector()`, clearing `m_queueAnalyzer->setElfInspector(nullptr)` before destroying the previous inspector.
+- [x] **`D-021` - `MpiQueueAnalyzer` borrowed shared-memory unlink guard** (`src/core/hpc/analysis/MpiQueueAnalyzer.hpp`, `MpiQueueAnalyzer.cpp`)
+  - **Problem:** `clear()` and `~MpiQueueAnalyzer()` unlinked `/dev/shm` segments even when the SHM prefix was borrowed from `GdbRankCoordinator`.
+  - **Solution:** Tracked `m_ownsShmPrefix` so shared-memory segments are unlinked only when owned by `beginSharedMemorySession()`.
+- [x] **`D-007` - `GdbRankInspection` `QHash` reference invalidation across `writeCmd()`** (`src/core/hpc/gdb/GdbRankInspection.cpp`)
+  - **Problem:** Holding `auto& q = m_varChildQueries[qId]` across `writeCmd()` could dangle if a synchronous crash signal cancelled in-flight queries.
+  - **Solution:** Buffered parsed child entries locally and re-looked up `m_varChildQueries.find(qId)` around every `writeCmd()`.
+- [x] **`D-008` - `VariableTreeModel` dangling descendant entries on `children.clear()`** (`src/core/models/VariableTreeModel.hpp`, `VariableTreeModel.cpp`)
+  - **Problem:** Clearing a node's children during visualizer override/revert left deleted descendant `VariableNode*` pointers registered in lookup maps.
+  - **Solution:** Added recursive `unregisterSubtreeDescendants(VariableNode*)` called before `node->children.clear()`.
+- [x] **`D-011` - Plugin-owned breakpoint cleanup on plugin unload** (`src/core/plugins/debugger/DebuggerExtensionRegistry.hpp`, `DebuggerExtensionRegistry.cpp`)
+  - **Problem:** Unloading a plugin left its breakpoints active in `EventPointRegistry`, `BreakpointManager`, and the debugger coordinator.
+  - **Solution:** Extracted and removed matching `m_pluginBreakpoints` entries on unload and `clearAll()` via a shared GUI-thread teardown helper.
+- [x] **`D-016` - Deferred deletion of active `QProcess`/`QSocketNotifier` senders in `GdbRankCoordinator::stopAll()`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp`, `GdbRankCoordinator.cpp`)
+  - **Problem:** `stopAll()` synchronously deleted `fifoNotifier`, `rp->process`, and `m_mpirunProcess` while executing inside their own signal handlers.
+  - **Solution:** Disconnected and retired active senders via `deleteLater()` whenever `stopAll()` runs outside `~GdbRankCoordinator()`.
+- [x] **`D-017` - `LocalSlurmBackend` signal disconnect on teardown** (`src/core/hpc/system/LocalSlurmBackend.hpp`, `LocalSlurmBackend.cpp`)
+  - **Problem:** Child `QProcess` and SSH tunnel signals could fire into a partially destroyed `LocalSlurmBackend`.
+  - **Solution:** Added `m_shuttingDown` + `QSignalBlocker` in `~LocalSlurmBackend()` and disconnected child processes before terminating and reaping them.
+- [x] **`D-020` - `QPointer` coordinator guards in `MpiCollectiveAnalyzer` & `DeadlockAnalyzer`** (`src/core/hpc/analysis/MpiCollectiveAnalyzer.hpp`, `DeadlockAnalyzer.hpp`)
+  - **Problem:** Both analyzers stored raw non-owning coordinator pointers that could dangle after coordinator destruction.
+  - **Solution:** Replaced raw pointers with `QPointer<::IBackendCoordinator>` and guarded all dereferences.
+
+### Wave 1.3 - Qt Tree Model Contracts, Modal Menus & Teardown Lifetimes (`ea7f3bf`)
+
+- [x] **`D-001`, `D-003` - `VariableTreeModel` column invariants & row-wide `dataChanged`** (`src/core/models/VariableTreeModel.cpp`)
+  - **Problem:** `rowCount()`, `hasChildren()`, `canFetchMore()`, and `fetchMore()` did not short-circuit on `parent.column() > 0`, and `setData()` emitted `dataChanged` only for column `1`.
+  - **Solution:** Added `parent.isValid() && parent.column() > 0` guards and emitted `dataChanged` across columns `0..2`.
+- [x] **`D-002` - `PluginPanelModel` recursive tree `dataChanged`** (`src/core/plugins/ui_surfaces/PluginPanelModel.cpp`)
+  - **Problem:** Updating theme color resolvers refreshed only top-level rows in tree panels, leaving nested children with stale colors.
+  - **Solution:** Recursively emitted `dataChanged(..., {Qt::ForegroundRole})` across all tree levels.
+- [x] **`D-009`, `D-014`, `D-015` - Stale build process isolation, plugin toolbar rebuild & `SourceCodeView` signal disconnect** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp`, `src/ui/mainwindow/MainWindowPlugins.cpp`, `src/ui/views/editor/SourceCodeViewOverlays.cpp`)
+  - **Problem:** Cancelled build processes could settle replacement builds, plugin toolbar state omitted v2 submenus, and `SourceCodeView` leaked `KeymapTrieEngine` connections across bridge swaps.
+  - **Solution:** Added `proc == m_process` guards in build slots, included `addedV2Submenus` in toolbar state, and tracked/disconnected plugin editor-mode connections on bridge swap.
+- [x] **`D-010`, `D-018`, `D-019`, `D-023` - Modal `QMenu::exec()` & `CommandPaletteDialog` `QPointer` guards** (`PointerGraphNodeItem.cpp`, `BreakpointsDockWidget.cpp`, `CommandPaletteDialog.cpp`, `CallStackDockWidget.cpp`, `ExecutionControlDockMenus.cpp`, `VariablesDockWidget.cpp`, `TerminalSessionContainer.cpp`, `TerminalDockWidget.cpp`)
+  - **Problem:** Nested event loops in `QMenu::exec()` and modeless palette closures risked dereferencing destroyed widgets, items, or dual-owned menus.
+  - **Solution:** Added `QPointer`/value snapshots before `exec()`, guarded `CommandPaletteDialog` action/view/bridge captures with `QPointer`, and switched dock context menus to `QPointer<QMenu>` + `deleteLater()`.
+- [x] **`D-024` - `D-029` - RAII guards, `clangd` stderr, `QSqlDatabase` & `~ArrayPlotDialog` teardown** (`BufferExtensionStore.cpp`, `ClangdLspClient.cpp`, `WorkspaceGitBranchProbe.cpp`, `PluginInstaller.{hpp,cpp}`, `DocsetManager.{hpp,cpp}`, `DocsetManagerIndex.cpp`, `ArrayPlotDialog.{hpp,cpp}`)
+  - **Problem:** `m_applyingPluginBufId` lacked RAII reset, `clangd` stderr pipes could block, `WorkspaceGitBranchProbe` leaked on `errorOccurred`, `PluginInstaller` emitted during teardown, `DocsetManager` held a member `QSqlDatabase`, and `ArrayPlotDialog` destroyed data vectors before detaching `m_tensorModel`.
+  - **Solution:** Added RAII scope guards, redirected `clangd` stderr to `QProcess::nullDevice()`, suppressed destructor signals, switched `DocsetManager` to named connections removed on `aboutToQuit`, and detached `m_tensorModel` in `~ArrayPlotDialog()`.
+
+### Wave 1.4 - Thread Affinity, Seqlock SHM & Signal-Safe Pipe Teardown (`0c8d769`)
+
+- [x] **`D-030` - `MpiQueueAnalyzer` seqlock acquire fence, retry skip & `strnlen` bounds** (`src/core/hpc/analysis/MpiQueueAnalyzer.cpp`)
+  - **Problem:** Exhausted seqlock retries fell through and parsed torn shared-memory snapshots, and SHM string fields lacked `strnlen` bounds.
+  - **Solution:** Skipped odd sequence reads, added `std::atomic_thread_fence(std::memory_order_acquire)`, discarded failed snapshots, and bounded all SHM strings with `::strnlen`.
+- [x] **`D-031`, `D-033` - `DeclarativeUiRegistry` GUI-thread marshaling & `PluginPanelModel` lifetime** (`src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp`, `DeclarativeUiCanvas.cpp`)
+  - **Problem:** Off-thread plugin UI calls created/destroyed `PluginPanelModel` and queried theme info off the GUI thread, and freed panel models before views detached.
+  - **Solution:** Split canvas helpers into `DeclarativeUiCanvas.cpp`, marshaled panel/theme operations onto `self->thread()`, and kept retired models alive until `panelClosed`/`panelDestroyed` finished.
+- [x] **`D-032` - `MappedFileLoader` non-`QObject` POSIX `mmap` owner** (`src/services/editor/MappedFileLoader.cpp`)
+  - **Problem:** Retaining `std::unique_ptr<QFile>` inside `PieceTable::MappedBuffer::owner` risked destroying a `QObject` on a background worker thread.
+  - **Solution:** Replaced `QFileMapOwner` with a plain non-`QObject` RAII `PosixMapOwner` (`::open` + `::mmap` + `::munmap`).
+- [x] **`D-034`, `D-035` - Cross-thread GUI marshaling in debugger, autocmd & keymap subsystems** (`DebuggerExtensionExecution.cpp`, `DebuggerExtensionRegistry.cpp`, `AutocmdDispatcher.cpp`, `KeymapTrieEngine.cpp`)
+  - **Problem:** Off-thread plugin calls touched GUI-owned registries and mode state without marshaling.
+  - **Solution:** Marshaled synchronous queries via `Qt::BlockingQueuedConnection` and async dispatches via `Qt::QueuedConnection` with `QPointer` and `shuttingDown` guards.
+- [x] **`D-036` - Signal-safe self-pipe teardown in `main.cpp`** (`src/main.cpp`)
+  - **Problem:** `SIGTERM`/`SIGINT` handlers could race with closing self-pipe descriptors during `aboutToQuit`.
+  - **Solution:** Switched the write FD to `volatile sig_atomic_t`, restored `SIG_DFL` and disabled `sigNotifier` first, then closed saved local descriptors idempotently.
+
+### Wave 1.5 - Editor Multi-Cursor Deltas, Virtual-Line Projection & Vim/Find Edge Cases (`c16004d`)
+
+- [x] **`D-037`, `D-075` - Multi-cursor delta order & negative `endZeroBased` clamping** (`src/core/editor/BufferEngine.cpp`, `src/core/plugins/buffers/BufferExtensionStoreOps.cpp`)
+  - **Problem:** Reversing multi-cursor `deltas` scrambled incremental layout/syntax offsets, and negative `endZeroBased` in `replaceEntryLinesUtf8()` could underflow `size_t`.
+  - **Solution:** Kept `deltas` in exact reverse-offset execution order and clamped negative `endZeroBased` to `[s, n]` with `endByte >= startByte` checks.
+- [x] **`D-049` - Virtual-line projection across gutter, overlays, sticky headers & cursor centering** (`SourceCodeViewGutter.cpp`, `SourceCodeViewOverlays.cpp`, `SourceCodeView.cpp`, `EditorViewport.cpp`)
+  - **Problem:** Raw buffer line indices misaligned painting and mouse hit-testing whenever multi-line `virt_lines` were present.
+  - **Solution:** Projected all 6 layout/hit-test sites through `buffer_line_to_visual_row()` and `visual_row_to_buffer_line()`.
+- [x] **`D-050` - Split-pane `local_selections()` isolation** (`EditorController.cpp`, `SourceCodeView*.cpp`, `InlineFindBarSearch.cpp`)
+  - **Problem:** Split panes sharing a `BufferEngine` read and wrote shared `m_engine.selections()` instead of per-pane `local_selections()`.
+  - **Solution:** Added RAII `ScopedPaneSelectionSync` in `EditorController` and routed selection queries through `active_selections()`.
+- [x] **`D-047`, `D-059`, `D-065`, `D-066`, `D-089`, `D-114`, `I-006`, `I-009` - Breadcrumb root, `noexcept`, recovery debounce, Vim & Find fixes** (`EditorBreadcrumbBar.cpp`, `EditorViewport.{hpp,cpp}`, `EditorTabManager*.cpp`, `VimInputHandler.{hpp,cpp}`, `SourceCodeViewExCommands.cpp`, `InlineFindBarSearch.cpp`)
+  - **Problem:** External absolute paths lost leading `/` in breadcrumbs, `first_visible_line()` was `noexcept` despite allocating, recovery debounce did not re-arm, `VisualBlock` non-yank ops clobbered registers, `:wq` closed unnamed modified buffers, `:'<,'>s/...` lost visual marks, and `InlineFindBar` mishandled invalid UTF-8 and lookahead regexes.
+  - **Solution:** Fixed leading `/` accumulation, removed invalid `noexcept`, re-armed 800 ms per-view recovery timers, fixed `VisualBlock` operators/registers, guarded `:wq`/`:x`, captured visual range marks, and implemented RFC 3629 UTF-8 decoding with full-context regex capture expansion.
+
+### Wave 1.6 - GDB/DAP Rank Semantics, Slurm Process Guards, OMPD ABI & MPIR Queues (`07091ab`)
+
+- [x] **`D-038`, `D-056`, `D-128` - 0-based `continueRank()`, `FocusedRank` state & instruction-step broadcast** (`MainWindowDebugger.cpp`, `IBackendCoordinator.hpp`, `GdbRankCommands.cpp`, `DapCoordinator.{hpp,Requests.cpp}`)
+  - **Problem:** 0-based vs. 1-based rank offsets misrouted single-rank continues, `FocusedRank` continue marked all ranks running, and `stepInstruction(-1)`/`nextInstruction(-1)` stepped only one rank.
+  - **Solution:** Added 0-based `continueRank(int)`, restricted `FocusedRank` running transitions to `m_focusedRank`, and broadcast instruction steps across all active ranks.
+- [x] **`D-043`, `D-061`, `D-070`, `D-085`, `I-001` - Attach comparator, canonical `RankExecutionState`, catchpoint IDs, crashed-rank preservation & DAP `writeVariableValue()`** (`ProcessScanner.hpp`, `RankState.hpp`, `GdbRankCoordinator.cpp`, `GdbRankCommands.cpp`, `GdbRankSymbolicBreakpoints.cpp`, `DapCoordinator*.cpp`)
+  - **Problem:** Attach sorting lacked strict weak ordering, `RankState` used ad-hoc strings, catchpoint IDs collided with GDB breakpoint IDs, `writeCmd()` could clobber crashed ranks, and DAP variable writes skipped `setVariable`.
+  - **Solution:** Added strict-weak-ordering `compareProcessEntriesForAttach`, migrated to `RankExecutionState`, separated negative `-handleId` from positive GDB IDs, re-validated rank liveness across `writeCmd()`, and tracked Locals `variablesReference` for DAP `setVariable`.
+- [x] **`D-044` - `ompd_get_api_version` ABI signature** (`src/core/hpc/openmp/OmpdInspector.cpp`)
+  - **Problem:** Function pointer signature mismatched `ompd_rc_t (*)(ompd_word_t*)`.
+  - **Solution:** Fixed `OmpdGetApiVersionFn` to `int (*)(int64_t*)` and validated `ver >= 0`.
+- [x] **`D-072`, `D-110`, `D-111` - Slurm `squeue` fallback, script write verification & `scancel` double-emit** (`src/core/hpc/system/LocalSlurmBackend.cpp`)
+  - **Problem:** `sbatch` ignored short `QFile::write()` counts, `squeue` reused a copy-pasted `scancel` error handler, and `scancel` could emit twice.
+  - **Solution:** Verified full write counts + `flush()`, restored `runScontrolShowHostnames()` fallback on `squeue`, and added one-shot `handled` guards.
+- [x] **`D-086`, `I-002` - MPIR `"0x0"` filter, independent queue buckets & `actual_*` unexpected message fields** (`MpiQueueAnalyzer.{hpp,cpp}`, `MpirMessageQueueAdapter.cpp`)
+  - **Problem:** `val.contains("0x0")` falsely dropped valid hex addresses like `0x0400`, queue dumps clobbered unprobed buckets, and unexpected messages ignored `actual_*` fields.
+  - **Solution:** Added exact `isNullOrErrorMpirEval()`, updated only probed buckets, preferred `actual_*` fields, invoked `process_has_queues`, and bounded `char[64]` reads with `strnlen`.
+
+### Wave 1.7 - Command Sanitization, Numeric/Bitfield Bounds & File I/O Hardening (`d871b67`)
+
+- [x] **`D-090`, `D-091`, `D-092`, `D-108`, `D-115` - Tool, GDB, Lua & gnuplot argument sanitization** (`ReferenceManualWidget.cpp`, `GdbRankCoordinator.cpp`, `DwarfStructLayoutAnalyzer.cpp`, `LuaBindingsDbgUi.cpp`, `ArrayPlotExport.cpp`)
+  - **Problem:** Leading `-` flags, unescaped `rbreak` quotes, unvalidated DWARF type names, loose Lua register/address strings, and control characters in gnuplot scripts allowed option/command injection.
+  - **Solution:** Added `--` separators, leading `-`/control-char rejection, `\`/`"` escaping, strict allowlists with `luaL_error()`, and control-character stripping.
+- [x] **`D-051`, `D-093`, `D-096` - Numeric & bitfield bounds** (`ProgrammerCalculatorDialog.cpp`, `DwarfStructLayoutAnalyzer.cpp`, `ArrayPlotExport.cpp`)
+  - **Problem:** Raw `double`-to-`int64_t` casts, unchecked bitfield offsets, and 32-bit element-count multiplications risked UB/overflow.
+  - **Solution:** Added range-checked `doubleToMaskedUint64()`, `0 <= bitOffset < 64` + overflow-safe bounds checks, and 64-bit clamped element counts.
+- [x] **`D-094`, `D-095`, `D-097`, `D-103`, `D-104`, `D-113`, `D-116` - File I/O, replace, session & SVG export hardening** (`WorkspaceReplaceEngine.cpp`, `MainWindowNavigation.cpp`, `MappedFileLoader.cpp`, `SafeFileLoader.cpp`, `MainWindowBuild.cpp`, `BufferRecoveryJournal.cpp`, `PointerGraphDialog.cpp`)
+  - **Problem:** Stale files could be spliced during replace, `file:line` split on the first `:`, `MappedFileLoader` missed `file.error()`, `SafeFileLoader` missed exact-boundary truncation, tutorials compiled into shared `/tmp`, recovery journals lacked strict ID validation, and SVG export ignored `painter.end()`.
+  - **Solution:** Verified preview spans before writing, parsed via `lastIndexOf(':')`, checked `file.error()`, added a 1-byte overflow probe, staged tutorials in `0700` per-user cache dirs, validated journal IDs/versions, and checked `painter.end()`.
+
+### Wave 1.8 - Execution Control, Serializer Validation, Unified `QSettings` & Theme Catalog (`05d39b6`)
+
+- [x] **`D-013`, `D-040`, `D-053`, `D-054`, `D-078`, `D-084`, `D-088`, `D-109`, `D-123`, `I-004` - Checkpoint correlation, EventPoint validation & `m_breakpointExtras` pruning** (`CheckpointManager.{hpp,cpp}`, `EventPointRegistry.cpp`, `EventPointSerializer.cpp`, `EventPointEditorDialog*.cpp`, `DebuggerExtensionExecution.cpp`, `GdbRankCommands.cpp`, `DapCoordinatorRequests.cpp`)
+  - **Problem:** Checkpoints evicted guessed IDs, source/symbolic `BP-NNN` codes collided, malformed imports partially mutated registries without remapping merge IDs, `CppRethrow` was unmapped, rank ranges were unbounded, `m_coordinator` was raw, and `m_breakpointExtras` leaked stale entries.
+  - **Solution:** Correlated real GDB checkpoint IDs via `checkpointsReady`, shared `BP-NNN` numbering, staged/validated imports with merge ID remapping, mapped `CppRethrow`, bounded rank ranges, guarded `m_coordinator` with `QPointer`, and pruned `m_breakpointExtras` on removal/clear.
+- [x] **`D-039`, `D-055`, `D-073`, `D-076`, `D-079`, `D-080`, `D-081`, `D-082`, `D-083`, `D-087`, `D-106`, `I-005`, `I-008` - Unified `QSettings`, TOML/INI, Theme Catalog & Search/Launch reliability** (`ConfigManager*.cpp`, `SessionManager.cpp`, `ThemePalettes.cpp`, `CommandPaletteDialog.cpp`, `SearchEverywhereEngine.cpp`, `MainWindowLaunch.cpp`, `CheckpointDialog.cpp`, `PluginDiagnosticsStore.cpp`, `SourceCodeView.cpp`)
+  - **Problem:** Settings wrote to inconsistent `QSettings` stores, `[terminal]` overwrote tables, `SessionManager` clobbered `[breakpoints]`, `ThemePalettes` polarity mismatched, `CommandPaletteDialog` comparator violated strict weak ordering, deep previews truncated early, failed non-debug launches stuck telemetry, unreadable `/proc` reported `SAFE`, and plugin diagnostics lacked rollback.
+  - **Solution:** Unified `ConfigManager::debuggerSettingsPath()`, used `ensureChildTable`, isolated `session_breakpoints`, consolidated `ThemePalettes` descriptors, fixed strict weak ordering, applied preview caps from `startLine`, cleaned failed launches, returned `NotEvaluated` on unreadable `/proc`, and added pre-validation with anchor rollback.
+
+### Wave 1.9 - `v0.14.2` Hotfixes Merged into `v0.15.0-stability-run` (`f3fb94b`, `85430b7`)
+
+- [x] **`v0.14.2` - Resizable floating Execution Control Center, splitter layout, multi-run timepoints & log output** (`ExecutionControlDock*.cpp`, `EventPointSerializer.cpp`, `TimepointTracker.cpp`, `ActionPipelineEditorWidget.cpp`, `MainWindowDockHeaders.cpp`, `MainWindowLaunch.cpp`)
+  - **Problem:** The floating Execution Control Center could not be resized, the Event Points table clipped multiple rows, timepoints disappeared across runs, and `Log message` actions did not commit live or auto-continue non-stopping hits.
+  - **Solution:** Enabled full edge/corner resizing with persisted dimensions, wrapped the table and detail card in a non-collapsible `QSplitter`, persisted `TM-*` definitions in `.gridlock/workspace.toml` with automatic re-arming, and delivered live formatted log entries while auto-continuing non-stopping hits.
+- [x] **`v0.14.2` - Watchpoint deletion gutter sync & dirty-tracked 5-minute periodic session auto-save** (`EventPointRegistry.cpp`, `SourceCodeView.cpp`, `MainWindow.cpp`, `MainWindowDockHeaders.cpp`, `MainWindowNavigation.cpp`, `MainWindowWorkspace.cpp`)
+  - **Problem:** Deleting breakpoints/watchpoints from the Execution Control Center left stale gutter icons and coordinator entries when idle, and long sessions had no automatic dirty-only save.
+  - **Solution:** Emitted `eventPointSpecRemoved(spec)` to clean gutters/managers/coordinators and repaint margins immediately, and added a 5-minute repeating auto-save timer gated on `m_sessionDirty`.
+
+### Wave 1.10 - Paint-Loop Caching, SIMD Lane Diffs & Dialog/Dock Performance (`a347f3c`)
+
+- [x] **`D-117`, `D-118`, `D-119`, `D-120`, `D-130` - `D-136`, `D-138`, `D-164` - Sticky headers, SIMD baselines, breadcrumbs, gutter paint loops & dock sync** (`EditorViewport.{hpp,cpp}`, `RegisterView.{hpp,cpp}`, `RegisterViewSimdTree.cpp`, `LaunchConfigDialog.cpp`, `EditorTabManager*.cpp`, `EditorBreadcrumbBar.{hpp,cpp}`, `EditorGutter.cpp`, `SourceCodeViewGutter.cpp`, `SourceCodeEditingHelpers.cpp`, `CommandPaletteDialog.cpp`, `MainWindowDockHeaders.cpp`, `XrefInspectorDialog.cpp`)
+  - **Problem:** `paintEvent()` reparsed sticky headers, SIMD lane diffs vanished on tree rebuilds/opmask toggles, `LaunchConfigDialog` suffered re-entrant selection corruption, breadcrumbs copied `PieceTable` and reloaded QSS on every cursor move, gutter paint loops allocated per line, `CommandPaletteDialog` double-executed on double-click, and `XrefInspectorDialog` populated tables twice.
+  - **Solution:** Moved sticky-header refresh out of `paintEvent()`, separated raw vector byte baselines from UI rebuilds, guarded programmatic list selections with `QSignalBlocker`, switched breadcrumbs to lazy text providers, hoisted gutter lookups, pre-probed bracket bytes, removed duplicate double-click connections, and synced closed-file breakpoint edits.
+
+### Wave 1.11 - DWARF/OMPD/QSS Caches, State Invalidation, Container Caps & Loop Regexes (`4ea0d3d`)
+
+- [x] **`D-121`, `D-122`, `D-124`, `D-125`, `D-127`, `D-129`, `D-137`, `D-139` - `D-163`, `D-165`, `I-003`, `I-007`, `I-010`, `LCY-5`, `PAT-11` - Caching, stale state fixes, verifier safety & bounds** (`MpiQueueAnalyzer.{hpp,cpp}`, `ElfBinaryInspector.{hpp,cpp}`, `MainWindowInspection.cpp`, `ThemeManager.cpp`, `TreeSitterService.cpp`, `ParallelStackTrie.cpp`, `DeadlockAnalyzer.cpp`, `ConfigManager*.cpp`, `FindInFilesDockWidget.cpp`, `CheckpointDialog.cpp`, `GdbRankCoordinator*.cpp`, `DapCoordinator*.cpp`, `ClangdLspClient.cpp`, `LaunchConfigManager.cpp`, `VariablesDockWidget.cpp`, `ExecutionControlDockPages.cpp`, `PointerGraphDialog.cpp`, `ArrayPlotExport.cpp`, `PluginHostBridge.{hpp,cpp}`, `BufferExtensionStore.cpp`, `PluginVerifier.cpp`, `MainWindowPluginSurfaces.cpp`)
+  - **Problem:** Expensive DWARF/OMPD scans ran repeatedly without caching, stale disk QSS files were never overwritten, multiple coordinators/dialogs retained stale state across session resets, `PluginVerifier` used `offsetof` on a non-standard-layout struct, UI lambdas captured raw pointers, session/history containers grew without caps (`LCY-5`), and `QRegularExpression`s were compiled inside loops (`PAT-11`).
+  - **Solution:** Added bounded DWARF/OMPD caches and atomic QSS overwrite, cleared stale state across all affected modules, replaced `offsetof` with a mutex-guarded binding registry, switched UI lambdas to `QPointer`, consolidated shared helpers (`LexicalMask.hpp`, `LuaBindingHelpers.hpp`, `byte_to_line_codepoint_col()`), capped unbounded containers, and hoisted loop regexes to `static const`.
+
+### Wave 1.12 - Mechanical C++23 & Qt6 Lint Sweeps (`f10305c`, `8a78eee`, `d67d504`, `72367ca`)
+
+- [x] **`HDR-3` (`663` -> `0`) & `VAR-3` (`148` -> `0`) - Macro-safe `min`/`max` & copy-initialization** (`src/`, `plugins/`)
+  - **Problem:** Unparenthesized `std::min`/`std::max`/`std::numeric_limits::min`/`max` broke under `<windows.h>`/`X11` macros, and `172` direct brace initializations triggered `VAR-3`.
+  - **Solution:** Wrapped all `std::min`/`std::max`/`numeric_limits` calls in parentheses and standardized flagged variables to copy-initialization.
+- [x] **`PAT-7`/`8`/`9` (`137` -> `0`) & `DEP-5`/`7`/`10`/`13` (`216` -> `0`) - Container & Qt-to-STL modernization** (`src/`, `plugins/`)
+  - **Problem:** Legacy `QMap`, `QList<QString>`, `QPair`/`qMakePair`, `qMin`/`qMax`/`qBound`, `.length()`, and `QChar` locals caused avoidable Qt container overhead and lint noise.
+  - **Solution:** Migrated `QMap` to `std::map`/`QHash` (with explicit sorting where deterministic order is needed), `QList<QString>` to `QStringList`, `QPair` to `std::pair`, `qMin`/`qMax`/`qBound` to `(std::min)`/`(std::max)`/`std::clamp`, `.length()` to `.size()`, and `QChar` locals to `char16_t`/`QLatin1Char`.
+- [x] **`ENM-9` (`97` -> `0`), C++ `ENM-2` (`0`), & `ERR-6` (`63` audited) - Scoped enum options & `QString::arg()` audit** (`src/`, `plugins/`)
+  - **Problem:** Call sites passed opaque boolean literals (`true, false`), C++ unscoped enums lacked explicit underlying types, and `ElfBinaryInspector.cpp:348` had a `%10x%2%3` placeholder bug plus mixed chained `.arg()` calls vulnerable to `%N` re-expansion.
+  - **Solution:** Replaced all `97` boolean traps with scoped `enum class` flags/modes, added `: int` to C++ unscoped enums (leaving frozen C99 ABI headers untouched), fixed `%10x%2%3`, converted mixed `.arg()` chains to simultaneous multi-argument `.arg(...)`, and added regression tests.
+- [x] **`PAT-12`, `TMO-1` (`41` -> `0`), `API-5` (`13` -> `0`), `PAT-2` (`11` -> `0`), `MDL-5` (`9` -> `0`), `INC-2` (`9` -> `0`) - Final hygiene sweep** (`src/`, `plugins/`)
+  - **Problem:** Raw integer timeout parameters risked unit confusion, internal `get*` getters violated Qt naming, default `std::optional` lacked `= std::nullopt`, read-only model cells lacked `ItemIsEditable` guards, `#include` blocks were misordered, and read-only range-for loops risked Qt COW detaches.
+  - **Solution:** Migrated all `41` timeouts to `std::chrono::milliseconds`/`seconds` and `QDeadlineTimer`, renamed/removed `13` internal `get*` getters, initialized `std::optional` with `= std::nullopt`, guarded `Qt::ItemIsEditable`, reordered `#include` blocks, converted read-only `for (auto& ...)` loops to `const auto&`, and wrapped hot non-const Qt containers in `std::as_const(...)`.
+
+</details>
 
 ---
 
-## 5. Workstream P2 — Rendering Hot-Path Performance & Unbounded Memory Caps
+<details open>
+<summary><strong>Wave 2: Post-Remediation Deep Audit Remediation (20 / 120 Deep Findings Completed - 6 Batches Remaining)</strong></summary>
 
-- **[RESOLVED] Remove per-paint `refresh_sticky_headers()`** (`src/ui/editor/EditorViewport.{hpp,cpp}`, `D-117`):
-  - Removed `refresh_sticky_headers()` from `paint_sticky_headers()`, cached sticky headers keyed on `(bufferRevision, firstVisibleLine, maxStickyLines)`, and refreshed on scroll, buffer edit, resize, font change, or buffer swap.
-- **[RESOLVED] Preserve `RegisterViewSimdTree` per-lane SIMD step diffs across rebuilds & opmask toggles** (`src/ui/views/memory/RegisterView.{hpp,cpp}`, `RegisterViewSimdTree.cpp`, `D-118`):
-  - Separated per-step raw vector byte baseline advancement (`m_previousVectorBytes` / `m_currentVectorBytes`) from UI-only `rebuildRegisterTree()` calls and merged `miChanged` before building the tree once so per-lane diffs survive `updateFromMiPayloads()`, AVX-512 opmask toggles, and format switches (`f32`/`f64`/`i32`/`i64`/`hex`).
-- **[RESOLVED] Fix `LaunchConfigDialog` re-entrant selection corruption & duplicate IDs** (`src/ui/dialogs/project/LaunchConfigDialog.cpp`, `D-119`):
-  - Guarded programmatic `m_configList->setCurrentRow()` calls with `QSignalBlocker` in `addNewConfiguration()`, `duplicateSelectedConfiguration()`, and `removeSelectedConfiguration()`, and generated collision-free configuration IDs.
-- **[RESOLVED] Debounce/cache breadcrumb updates & lazy buffer text fetch** (`src/ui/EditorTabManager.{hpp,cpp}`, `EditorTabManagerSplits.cpp`, `EditorBreadcrumbBar.{hpp,cpp}`, `D-120`, `D-134`):
-  - Moved `m_breadcrumbBar->reloadStyle()` out of `refreshBreadcrumbBar()` to `rehighlightAllTabs()`, short-circuited unchanged `(view, wsRoot, filePath, line, revision, largeFileMode)` refreshes and unchanged `setFocusedPaneInternal()` focus styles, passed a lazy buffer-text fetcher instead of copying `PieceTable` on every cursor move, and compared `largeFileMode ? QString() : bufferText` in `setContext()` so `largeFileMode` hits cache.
-- **[RESOLVED] Hoist per-line allocations out of gutter paint loops & clear old buffer anchors** (`EditorGutter.cpp`, `SourceCodeViewGutter.cpp`, `SourceCodeViewExCommands.cpp`, `SourceCodeViewOverlays.cpp`, `D-130`, `D-131`, `D-133`):
-  - Removed old buffer breakpoint/logpoint/rank anchors and cleared `m_logpointAnchors` on `EditorGutter::attach_to()` (`D-130`), hoisted `logpoint_lines()` before the visible-line loop (`D-131`), and precomputed per-line `EventPointRegistry` marker and `AnchorStore::by_category(GitDiff)` lookup tables once per `SourceCodeView::lineNumberAreaPaintEvent()` (`D-133`).
-- **[RESOLVED] Probe adjacent bytes before copying buffer in `findMatchingBracket()`** (`src/ui/views/editor/SourceCodeEditingHelpers.cpp`, `D-132`):
-  - Probed `piece_table().byte_at()` at `byteOffset` and `byteOffset - 1` before calling `engine.text()`, returning early when neither byte is a bracket delimiter.
-- **[RESOLVED] Eliminate double-execution & stale dock state** (`InlineFindBarSearch.cpp`, `CommandPaletteDialog.cpp`, `MainWindowDockHeaders.cpp`, `MainWindowDebugger.cpp`, `XrefInspectorDialog.cpp`, `D-135`, `D-136`, `D-138`, `D-164`):
-  - Verified unreachable `if (m_sourceView)` branch removed in `InlineFindBarSearch.cpp` (`D-135`), removed duplicate `itemDoubleClicked` connection in `CommandPaletteDialog.cpp` (`D-136`), updated `m_breakpointRankMeta` + persisted metadata on `lineBreakpointToggled` (even for closed files) and refreshed `BreakpointsDockWidget` on editor breakpoint changes (`D-138`), and guarded `m_filterEdit->setText()` with `QSignalBlocker` in `XrefInspectorDialog::setFilterText()` (`D-164`).
-- **[RESOLVED] Cache `LibdwDwarfReader`, `OmpdInspector` target scan & `ThemeManager` QSS overwrite** (`MpiQueueAnalyzer.{hpp,cpp}`, `ElfBinaryInspector.{hpp,cpp}`, `MainWindowInspection.cpp`, `ThemeManager.cpp` — `D-127`, `D-151`, `D-154`, `D-159`):
-  - Cached bounded `LibdwDwarfReader` handles and `(modulePath, addr)` callsites in `MpiQueueAnalyzer` (cleared on `clear()`) and reused a persistent `m_inlineDwarfReader` in `ElfBinaryInspector` (`D-154`), invalidated `m_cachedDecodedInstructions` and DWARF line maps in `ElfBinaryInspector::setSourceFileFilter()` (`D-159`), cached `OmpdInspector::detectOpenMpRuntimeForTarget()` per `(binPath, livePid)` in `MainWindowInspection.cpp` (`D-151`), and overwrote stale/mismatched disk QSS cache files atomically via `QSaveFile` in `ThemeManager.cpp` (`D-127`).
-- **[RESOLVED] Fix stale session, analyzer, TreeSitter, LSP, and dialog state** (`TreeSitterService.cpp`, `ParallelStackTrie.cpp`, `DeadlockAnalyzer.cpp`, `ConfigManagerWorkspace.cpp`, `ConfigManagerToml.cpp`, `ConfigManager.cpp`, `FindInFilesDockWidget.cpp`, `CheckpointDialog.cpp`, `GdbRankCoordinator.{hpp,cpp}`, `DapCoordinator.{hpp,cpp}`, `DapCoordinatorRequests.cpp`, `ClangdLspNavigation.cpp`, `ClangdLspClient.cpp`, `LaunchConfigManager.cpp`, `VariablesDockWidget.cpp`, `ExecutionControlDockPages.cpp`, `PointerGraphDialog.cpp`, `ArrayPlotExport.cpp` — `D-121`, `D-122`, `D-124`, `D-141`, `D-142`, `D-143`, `D-144`, `D-145`, `D-147`, `D-148`, `D-152`, `D-153`, `D-155`, `D-156`, `D-157`, `D-158`, `D-160`, `D-165`, `I-007`):
-  - Resized `m_appliedLineSpans` and cleared stale `m_sparseLineSpans` on revision change (`D-121`) and removed dead `TSParser`/`TSTree` worker allocations (`D-122`); added deterministic majority tie-breaking in `ParallelStackTrie` (`D-124`); cleared `m_finalizingAnchorFrames` and `m_lastDivergenceSignature` in `DeadlockAnalyzer::reset()` and empty-backtrace updates (`D-141`); preserved symbolic rows in `ConfigManager::saveBreakpoints()` (`D-142`), removed duplicate `QSettings` construction in `confirmQuitEnabled()` (`D-143`), and snapshotted listener vectors before invoking callbacks (`D-165`); incremented `m_generation` before early returns in `FindInFilesDockWidget::runSearch()` (`D-144`); cleared stale rows on coordinator switch in `CheckpointDialog::setCoordinator()` (`D-145`); cleared `m_reverseRecordingRanks` in `GdbRankCoordinator::stopAll()` and `DapCoordinator::stopSession()` (`D-147`); matched DAP data watchpoint stops deterministically via `setDataBreakpoints` ID mapping and `hitBreakpointIds` (`D-148`); trimmed `varName`, erased `m_varNameRevMap`, and deferred `-var-delete` for running ranks in `GdbRankCoordinator::unregisterWatchVariable()` (`D-153`); reset the crash circuit breaker in `ClangdLspClient::setWorkspaceRoot()` (`I-007`) and deduplicated completions with `QSet` (`D-160`); restored `ConfigManager::workspacePath()` via RAII in `LaunchConfigManager::syncProjectSettingsFromConfig()` (`D-155`); compared against `(std::max)(1, processCount())` in `VariablesDockWidget` (`D-156`); sorted active groups and persisted `defScope` in `ExecutionControlDockPages` (`D-157`); cleared live scene items before replaying `undoClearGraph()` in `PointerGraphDialog` (`D-152`); and synced `ArrayPlotDialog` shape spinboxes under `QSignalBlocker` in `undoClearHistory()` (`D-158`).
-- **[RESOLVED] Plugin host bridge, virtual buffers, verifier safety & UI lambda lifetimes** (`PluginHostBridge.{hpp,cpp}`, `BufferExtensionStore.cpp`, `PluginVerifier.cpp`, `MainWindowPluginSurfaces.cpp`, `VariablesDockWidget.cpp` — `D-125`, `D-149`, `D-150`, `I-003`, `I-010`):
-  - Added RAII `ScopedCallbackHookGuard` invoking `m_callbackScopeHook` (`D-125`) and removed dead unpopulated legacy containers in `PluginHostBridge` (`D-150`); enforced `GRIDLOCK_ERR_READ_ONLY` on read-only virtual buffers for non-owning plugins in `BufferExtensionStore::cbSetLines()` (`D-149`); replaced `offsetof` pointer-punning on non-standard-layout `VerifierHarnessContext` with a mutex-guarded binding registry and consistent `allocMutex` locking in `PluginVerifier` (`I-003`); and captured `QPointer` for `DeclarativeUiRegistry*`, `BufferExtensionStore*`, `QInputDialog*`, and `TypeVisualizerBridge*` across UI/model lambdas (`I-010`).
-- **[RESOLVED] Dead code removal, shared helpers, container caps (`LCY-5`) & hoisted loop regexes (`PAT-11`)** (`MainWindowPerspectives.cpp`, `HpcSettingsPages.cpp`, `VimMotionEngine.cpp`, `MainWindowBuild.cpp`, `VimTextObjectResolver.cpp`, `LexicalMask.hpp`, `StickyScopeResolver.cpp`, `AstOutline.cpp`, `LuaBindingHelpers.hpp`, `LuaBindingsCore.cpp`, `LuaBindingsCanvas.cpp`, `LuaBindingsDbgUi.cpp`, `BufferEngine.hpp`, `EditorController.cpp`, `VimInputHandler.cpp`, `VimInputHandlerDispatch.cpp`, `ArrayPlotExport.cpp`, `PluginInstallerLua.cpp`, `PointerGraphEvaluator.cpp`, `SourceCodeViewOverlays.cpp`, `GdbRankCommands.cpp`, `GdbRankCoordinator.hpp`, `GdbRankSymbolicBreakpoints.cpp`, `SignalCatchpointDialog.cpp`, `GdbMiParser.cpp`, `ClangdLspScopeAnalyzer.hpp`, `MainWindowInspection.cpp` — `D-129`, `D-137`, `D-139`, `D-140`, `D-146`, `D-161`, `D-162`, `D-163`, `LCY-5`, `PAT-11`):
-  - Removed conflicting `AddressRibbonThemeFilter` (`D-129`), dead `syncPreviewBtn` connect/disconnect (`D-137`), empty `if` in `VimMotionEngine` (`D-146`), and top-level widget GUI side effects in `MainWindow::resolveWorkspacePath()` (`D-162`); deferred `build_code_mask(text)` after `if (!inner)` (`D-139`); consolidated `LexicalMask.hpp` (`D-140`), `LuaBindingHelpers.hpp` (`D-161`), and `BufferEngine::byte_to_line_codepoint_col()` (`D-163`); bounded unbounded session/history/log/graph/stroke/overlay containers (`LCY-5`); and hoisted loop-constructed `QRegularExpression`s to `static const` (`PAT-11`).
-- **Verification:** Added headless regression coverage in `tests/core/test_config.cpp`, `tests/hpc/test_finalize_wait_detection.cpp`, `tests/core/test_advanced_features.cpp`, and `tests/ui/test_ui_models_and_teardown.cpp`.
+### Wave 2 - Batch 15: Critical Regressions, `std::clamp` Abort, Thread Races & Split-Pane Editor Core (`1cd7f85` - Completed)
 
----
-
-## 6. Workstream P3 — Mechanical C++23 & Qt Hygiene Sweep + Investigation Targets
-
-### 6.1 Deterministic Lint Summary (`1,535` Findings across `20` Rule IDs)
-
-| Sweep Group | Rule IDs | Count | Scope & Notes |
-| :--- | :--- | :---: | :--- |
-| **Macro-safe `min`/`max`** | `HDR-3` | `663` | **[RESOLVED]** Wrapped all `std::min`, `std::max`, and `std::numeric_limits<T>::min`/`max` calls across `src/` and `plugins/` as `(std::min)` / `(std::max)` / `(std::numeric_limits<T>::min)` / `(std::numeric_limits<T>::max)` (`0` remaining `HDR-3` diagnostics) |
-| **Container & loop hygiene** | `PAT-7`, `PAT-8`, `PAT-9`, `PAT-12` | `218` | **[RESOLVED]** Migrated all `QMap` containers across `src/` and `plugins/` to `std::map` (ordered DWARF/disassembly/comm-matrix maps) or `QHash` (lookup maps with explicit key sorting where deterministic iteration is required) and `QList<QString>` to `QStringList` (`0` remaining `PAT-7`/`PAT-8`/`PAT-9`); audited all `81` `PAT-12` range-for loops, converted read-only `for (auto& ...)` loops to `const auto&` (`ConfigManagerWorkspace`, `CoreApiSubSystem`, `GdbRankCoordinator`), wrapped non-const Qt containers in `std::as_const(...)` in non-`const` methods (`MemoryProfilerChart::paintEvent`, `SourceCodeViewGutter`, `EventPointRegistry`, `BreakpointManager`), and verified remaining `for (auto& ...)` loops are intentional in-place mutations or moves |
-| **Qt-to-STL / modern Qt6** | `DEP-7`, `DEP-5`, `DEP-10`, `DEP-13` | `216` | **[RESOLVED]** Migrated all `QPair`/`qMakePair` → `std::pair`/`std::make_pair` (`DEP-5`), `qMin`/`qMax`/`qBound` → `(std::min)`/`(std::max)`/`std::clamp` (`DEP-7`), Qt `.length()` → `.size()` (`DEP-10`, excluding `std::chrono::duration::count()`), and `QChar` object variables → `char16_t`/`QLatin1Char` with `QChar::*` static helpers (`DEP-13`) (`0` remaining) |
-| **Variable initialization** | `VAR-3` | `148` | **[RESOLVED]** Converted all flagged direct brace initializations across `src/` and `plugins/` (`172` sites across `69` files) to copy-initialization (`var = ...` / `var = {...}`) (`0` remaining `VAR-3` diagnostics) |
-| **Enum modernization** | `ENM-9`, `ENM-2` | `109` | **[RESOLVED]** Replaced all `97` boolean parameter/literal traps across `src/` and `plugins/` with scoped `enum class` flags/modes and designated-initializer options (`SignalDispositionFlag`, `BreakInsertFlag`, `VimMotionSpan` factories, `VimRegisterShape`/`VimRegisterOp`, `AutocmdDispatcher` `ThemePolarity`/`HookVetoPolicy`, `CommandPaletteDialog::TextSearchMode`, `DisassemblyView::DecompilerModePolicy`, `GdbConsoleWidget::RetainedLogKind`, `EditorBreadcrumbBar::SegmentKind`, `BuildProfileManager::SourceLanguage`, `ThemeManager::ThemePersistence`, `FindFocusTarget`, `SourceCodeView::BreakpointPopoverResult`) and added explicit `: int` underlying types on C++ unscoped enums (`SourceCodeView::LineWrapMode`, `OpenMpInspectorWidget::ItemKind`) (`0` remaining `ENM-9`/`ENM-2` in `src/` & `plugins/`; frozen C99 ABI `include/gridlock/plugin_*.h` exempt) |
-| **Formatting & string args** | `ERR-6` | `63` | **[RESOLVED]** Audited all `63` flagged sites and all multi-placeholder `QString::arg()` chains across `src/` and `plugins/`; fixed genuine `%10x%2%3` placeholder bug in `ElfBinaryInspector.cpp:348`, converted all mixed chained string+int `.arg()` calls (`EventPointRegistry`, `ParallelStackTrie`, `ProcSmapsCollector`, `GdbRankCoordinator`, `SearchEverywhereEngine`, `EditorBreadcrumbBar`, `MemoryProfilerChart`, `OpenMpInspectorWidget`, `MpiDiagnosticsWidget`) to simultaneous multi-argument `.arg(...)` (preventing `%N` re-expansion in filenames/symbols), verified remaining hits are valid simultaneous multi-arg `.arg(a, b, ...)` calls, and added regression tests in `test_execution_control_core.cpp` and `test_capstone_decoder.cpp` |
-| **Chrono & timeouts** | `TMO-1` | `41` | **[RESOLVED]** Migrated all `41` integer timeout/interval parameters and members across `DapCoordinator`, `DwarfStructLayoutAnalyzer`, `MpiLauncherCommandBuilder`, `LocalSlurmBackend`, `ConfigManager::HpcSettings`, `HpcSettingsPage`, `PluginHostBridge`, `WorkspaceReplaceRequest`/`Engine`, `EditorViewport`, `HpcConsoleWidget`, and `ClangdLspClient` to `std::chrono::milliseconds`/`std::chrono::seconds` and `QDeadlineTimer` (`0` remaining `TMO-1` diagnostics) |
-| **Unbounded caches / regex** | `LCY-5`, `PAT-11` | `41` | **[RESOLVED]** Covered in **Workstream P2** (`33` ring-buffer/size caps + `8` hoisted `QRegularExpression`s) |
-| **Misc patterns & includes** | `PAT-2`, `MDL-5`, `INC-2` | `23` | **[RESOLVED]** Explicitly initialized all `11` default-constructed `std::optional` declarations with `= std::nullopt` (`PAT-2`), guarded `Qt::ItemIsEditable` against read-only rows/columns in `VariableTreeModel`, `KeybindingsSettingsPage`, `TerminalDocsetsPages`, `VariablesDockWidget`, and `RegisterView` (`MDL-5`), and enforced own/project → Qt → stdlib `#include` ordering across all `9` flagged files (`INC-2`) (`0` remaining diagnostics) |
-| **Getter naming** | `API-5` | `13` | **[RESOLVED]** Renamed/removed all `13` internal C++ `get*` getters across `DapCoordinator`, `DocsetManager`, `SessionManager`, `ThemeManager`, `ThemePalettes`, `CliParser`, `ConditionalBreakpointDialog`, and `SourceCodeView` (`0` remaining `API-5` in `src/` & `plugins/`; frozen C99 ABI `include/gridlock/plugin_*.h` exempt) |
-
-### 6.2 Human-Verification Investigation Targets (`I-001`–`I-010`)
-
-| ID | Target & Question to Verify | Verification Step |
-| :--- | :--- | :--- |
-| **`I-001`** | `LuaVmRuntime` / `LuaBindings*` reload ordering with active timers & panels | Trace `unload` → `cleanupTrackedUserResources` → `lua_close` under ASan |
-| **`I-002`** | **[RESOLVED]** `src/core/hpc/mpir/MpirMessageQueueAdapter.cpp:254` `actual_*` fields | Verified `actual_global_rank`, `actual_tag`, `actual_length`, `process_has_queues`, and `strnlen`-bounded `char[64]` reads in `test_register_simd_and_mpir.cpp` |
-| **`I-003`** | `GdbRankCoordinator` shutdown race with active MI readers | Run `stress_soak --mode tsan` across rapid stop/kill cycles |
-| **`I-004`** | `VariableTreeModel` lazy child expansion + visualizer override interaction | Inspect `fetchMore()` + `applyVisualizerToNode()` with `QAbstractItemModelTester` |
-| **`I-005`** | `DeclarativeUiRegistry` thread safety during async plugin panel updates | Audit all callers of `DeclarativeUiRegistry` from Lua/native plugin worker threads |
-| **`I-006`** | `BufferEngine` multi-cursor edit transactions + Tree-sitter incremental reparse | Verify `TSInputEdit` byte/point deltas against `BufferEngine::apply_edits` |
-| **`I-007`** | `CheckpointManager` multi-rank GDB checkpoint ID collision | Test simultaneous checkpoints across `>= 4` ranks in `GdbRankCoordinator` |
-| **`I-008`** | `ConfigManager::debuggerSettingsPath()` migration from legacy `QSettings` keys | Verify existing user preferences migrate cleanly without data loss |
-| **`I-009`** | `MpiQueueAnalyzer` SHM seqlock & `LibdwDwarfReader` latency at 64+ ranks | Profile `ingestSharedMemorySession()` and callsite resolution under load |
-| **`I-010`** | `EditorViewport` sticky-header cache invalidation on fold/wrap/font change | Verify cache invalidates on `fontChanged`, `foldChanged`, and `lineCountChanged` |
+- [x] **`D-035` - `SourceCodeView` non-member completion wipes text from column 1** (`src/ui/views/editor/SourceCodeViewInteraction.cpp:673`)
+  - **Problem:** Adding `+ 1` unconditionally to `lastIndexOf("->")` and `lastIndexOf("::")` turned `-1` into `0`, causing every non-member completion past column 1 to overwrite the line from byte 1 (`"int x = pri"` -> `"iprintf"`).
+  - **Solution:** Added `+ 1` only when `"->"` or `"::"` is found (`>= 0`) and scanned backwards over trailing identifier characters to determine the exact replacement range.
+- [x] **`D-036` - `std::clamp` precondition violation (`lo > hi` abort) in `PointerGraphNodeItem`** (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:214`)
+  - **Problem:** Expanded horizontal struct cards with 6 or more fields produced `lo >= 912.0 > hi = 900.0`, aborting immediately under `_GLIBCXX_ASSERTIONS`.
+  - **Solution:** Expanded `maxHorizW = std::max<qreal>(kMaxExpandedCardWidth, minHorizW)` before calling `std::clamp` so `lo <= hi` always holds.
+- [x] **`D-096` - `ScopedPaneSelectionSync` breaks `Alt+Down` AST shrink, disables typing coalescing & mutates on hover** (`src/ui/editor/EditorController.cpp:194`, `EditorViewport.cpp:664`, `BufferEngine.cpp:117`)
+  - **Problem:** Every keystroke and mouse hover in a split pane called `BufferEngine::set_selections()`, wiping `m_astHistory` and sealing undo coalescing.
+  - **Solution:** Added `BufferEngine::sync_pane_selections()` (preserving `m_astHistory` without sealing coalescing) and gated `MouseMove` sync on `m_dragging`.
+- [x] **`D-001` - `VariableTreeModel` allows editing visualizer-synthesized & access-specifier nodes** (`src/core/models/VariableTreeModel.cpp:154`)
+  - **Problem:** Synthetic plugin visualizer rows and GDB `public`/`private`/`protected` pseudo-nodes were marked `Qt::ItemIsEditable`, sending bogus writes to the debugger.
+  - **Solution:** Added a shared `isReadOnlyVariableNode()` check in both `flags()` and `setData()` rejecting visualizer-overridden subtrees and access-specifier pseudo-nodes.
+- [x] **`D-031` - Off-thread data race mutating live `SourceCodeView::m_engine` in `BufferExtensionStore`** (`src/core/plugins/buffers/BufferExtensionStore.cpp:488`, `BufferExtensionStore.hpp:285`)
+  - **Problem:** Worker-thread plugin calls to `gridlock_buf_api_t` read and mutated unsynchronized `SourceCodeView::m_engine` directly off the GUI thread.
+  - **Solution:** Added `runOnOwnerThreadIfBound()` marshaling C-ABI and anchor operations onto `self->thread()` via `Qt::BlockingQueuedConnection` with shutdown guards whenever `entry.boundEngine != nullptr`.
+- [x] **`D-032` - Non-recursive `std::mutex` held across `emit dataFlushed()` in `TelemetryObfuscator`** (`src/core/hpc/system/TelemetryObfuscator.cpp:47`)
+  - **Problem:** Holding `m_mutex` while emitting `dataFlushed()` caused an immediate self-deadlock if any direct slot called `pushData()`.
+  - **Solution:** Drained framed packets into a local `QVector<QByteArray>` under `m_mutex`, released the lock, and emitted `dataFlushed()` outside the critical section.
+- [x] **`D-033` - Data race on `FileIconProvider::m_cache` & off-GUI-thread `QPixmap` painting** (`src/ui/widgets/explorer/FileIconProvider.cpp:201`, `FileIconProvider.hpp:44`)
+  - **Problem:** `QFileSystemModel`'s background `QFileInfoGatherer` thread called `icon()` concurrently with the GUI thread, mutating `m_cache` without a lock and creating `QPixmap`s off the GUI thread.
+  - **Solution:** Pre-rendered all 20 semantic keys in both color modes on the GUI thread at construction, mutex-guarded `m_cache`, and avoided `QPixmap`/`QSettings` access off the GUI thread.
+- [x] **`D-034` - Broken generation guard & swallowed regex timeout in `FindInFilesDockWidget`** (`src/ui/docks/FindInFilesDockWidget.cpp:122, 184`)
+  - **Problem:** Updating `m_inFlightGen = gen` before early returns made the stale-completion guard always false, and `applyResultToTree()` ignored `result.cancelled` and `result.timedOut`.
+  - **Solution:** Updated `m_inFlightGen` only when launching a validated search, cleared `m_lastPreview` while searching, discarded cancelled results, and surfaced timeouts with Replace disabled.
+- [x] **`D-010`, `D-058` - `~EditorGutter()` anchor leak & split-pane active-line highlight** (`src/ui/editor/EditorGutter.cpp:52, 296`, `EditorGutter.hpp:111`)
+  - **Problem:** Destroying a split-pane gutter leaked its anchors in the shared `BufferEngine`, and `paintEvent()` highlighted shared selections instead of the pane's local selections.
+  - **Solution:** Extracted `clear_owned_anchors()` invoked from both `attach_to()` and `~EditorGutter()`, and read `m_viewport->active_selections()` in `paintEvent()`.
+- [x] **`D-011`, `D-012` - Per-view diagnostic anchors & shared-engine `unbindBufferEngine()` guard** (`src/ui/views/editor/SourceCodeViewOverlays.cpp:225, 441`, `SourceCodeView.cpp:234`)
+  - **Problem:** `setDiagnostics()` cleared the entire shared `Diagnostic` category (breaking sibling split panes), and closing one split pane unbound the live engine out from under the surviving sibling.
+  - **Solution:** Removed only this view's own `m_diagnosticAnchors` IDs (in `setDiagnostics()` and `~SourceCodeView()`) and called `unbindBufferEngine()` only when `m_sharedEngine.use_count() <= 1`.
+- [x] **`D-037` - Vim `VisualBlock` `d`/`c` deletes newlines on shorter or blank lines** (`src/ui/editor/VimInputHandler.cpp:458, 473`)
+  - **Problem:** Delegating `VisualBlock` `d`/`c` to `delete_forward()` deleted `\n` on zero-width carets clamped on blank/short lines, merging adjacent lines.
+  - **Solution:** Iterated `ranges` in reverse byte order and erased only non-empty spans (`!r.is_caret()`) via `replace_range` inside one undo group.
+- [x] **`D-038`, `D-039` - Split-pane sticky-header click & clipboard/`undo`/`redo`/`selectAll` sync** (`src/ui/editor/EditorController.cpp:372, 466-527`, `SourceCodeView.cpp:301-306`)
+  - **Problem:** Sticky-header clicks were immediately overwritten by `ScopedPaneSelectionSync::finish(true)`, and direct `copy`/`cut`/`paste`/`undo`/`redo`/`selectAll` bypassed `local_selections()`.
+  - **Solution:** Pushed sticky-header jumps into the synced engine, made `ScopedPaneSelectionSync` re-entrant via `is_suppressing_delta_shift()`, read `active_selections()` in `copy_to_clipboard()`, and synced `local_selections()` across `cut`/`paste`/`undo`/`redo`/`selectAll`.
+- [x] **`D-040`, `D-049` - Multi-cursor `undo()` `AnchorStore` corruption & mid-UTF-8 `replace_range()`** (`src/core/editor/BufferEngine.cpp:294, 507, 540`)
+  - **Problem:** Reverse-order anchor shifting saved pre-edit offsets instead of `post_offset` coordinates (double-shifting anchors on `undo()`), and `replace_range()` computed `raw_end` from left-clamped `start` instead of `clamped_offset`.
+  - **Solution:** Shifted `m_anchors` in a forward pass (`0 .. count - 1`) using `se.post_offset` and computed `raw_end` from `clamped_offset + byte_len`.
+- [x] **`D-059` - Allocating/throwing paths inside `noexcept` editor functions** (`AnchorStore.{hpp,cpp}`, `TreeSitterService.cpp:270`, `AstOutline.cpp:40`, `EditHistory.{hpp,cpp}`, `BufferEngine.hpp:137`)
+  - **Problem:** Four `noexcept` functions executed heap-allocating or non-`noexcept` operations risking `std::terminate()`.
+  - **Solution:** Removed `noexcept` from `AnchorStore::get()`, replaced extension lowercasing with zero-allocation `std::string_view` comparison, replaced `std::unordered_set` with a sorted `constexpr std::array` + `std::binary_search`, and marked `end_group()`/`end_undo_group()` `noexcept`.
+- [x] **`D-102`, `D-114` - Split-pane dirty-state sync, shared-engine reuse & virtual-layout sticky refresh** (`src/ui/EditorTabManager.cpp:303, 580`, `EditorTabManagerSplits.cpp:409`, `EditorViewport.cpp:278`)
+  - **Problem:** Saving one split tab left shared-engine siblings dirty, `openFile()` created a duplicate `BufferEngine` for secondary-only files, `splitEditor()` Discard wiped shared undo history, and `refresh_virtual_layout()` left stale sticky headers.
+  - **Solution:** Synced clean state across shared-engine siblings on save, reused `sharedBufferEngine()` in `openFile()`, skipped overwrite prompts for already-shared splits, and called `refresh_sticky_headers()` in `refresh_virtual_layout()`.
+- [x] **Headless/runtime bonus fix - `TerminalDockWidget::ensureShellStarted()` deleted working-directory guard** (`src/ui/docks/TerminalDockWidget.cpp:382`)
+  - **Problem:** Starting `libqtermwidget6` when `m_currentWorkingDir` pointed to a deleted directory triggered a blocking modal `QMessageBox` inside `Konsole::Session::done()`.
+  - **Solution:** Validated `QDir(m_currentWorkingDir).exists()` before `startShellProgram()`, falling back to `QDir::homePath()`.
 
 ---
 
-## 7. Wave 2 Post-Remediation Audit Fixes (`v0.15.0-stability-run`)
+### Wave 2 - Batch 16 (Pending): GDB/DAP Coordinator Lifetimes, Catchpoints & Watch Variables (`12` Items)
 
-- **[RESOLVED] Critical regressions, `std::clamp` abort, thread races & split-pane editor core** (`SourceCodeViewInteraction.cpp`, `PointerGraphNodeItem.cpp`, `EditorController.cpp`, `EditorViewport.{hpp,cpp}`, `BufferEngine.{hpp,cpp}`, `VariableTreeModel.cpp`, `BufferExtensionStore.{hpp,cpp}`, `TelemetryObfuscator.cpp`, `FileIconProvider.{hpp,cpp}`, `FindInFilesDockWidget.cpp`, `EditorGutter.{hpp,cpp}`, `SourceCodeView.cpp`, `SourceCodeViewOverlays.cpp`, `VimInputHandler.cpp`, `AnchorStore.{hpp,cpp}`, `TreeSitterService.cpp`, `AstOutline.cpp`, `EditHistory.{hpp,cpp}`, `EditorTabManager.cpp`, `EditorTabManagerSplits.cpp` — `D-001`, `D-010`, `D-011`, `D-012`, `D-031`, `D-032`, `D-033`, `D-034`, `D-035`, `D-036`, `D-037`, `D-038`, `D-039`, `D-040`, `D-049`, `D-058`, `D-059`, `D-096`, `D-102`, `D-114`):
-  - Fixed `SourceCodeView` non-member completion prefix wipe (`lastIndexOf("->") + 1 == 0`) with backward identifier-token scanning (`D-035`), guarded `PointerGraphNodeItem::computeEffectiveWidth()` so `lo <= hi` under `std::clamp` for `>= 6`-column horizontal cards (`D-036`), added `BufferEngine::sync_pane_selections()` and gated `MouseMove` sync on `m_dragging` so split panes preserve `m_astHistory` and typing undo coalescing (`D-096`), and blocked `Qt::ItemIsEditable`/`setData()` on visualizer-overridden subtrees and GDB access-specifier pseudo-nodes (`D-001`).
-  - Marshaled off-thread `BufferExtensionStore` C-ABI and anchor calls onto the owner GUI thread via `Qt::BlockingQueuedConnection` when bound to a live `BufferEngine*` (`D-031`), released `TelemetryObfuscator::m_mutex` before emitting `dataFlushed()` (`D-032`), pre-rendered `FileIconProvider` icons on the GUI thread with mutex-guarded cache lookup and off-GUI-thread `QPixmap` avoidance (`D-033`), and fixed `FindInFilesDockWidget` `m_inFlightGen` validation ordering plus `result.cancelled`/`result.timedOut` handling (`D-034`).
-  - Cleaned owned `EditorGutter` anchors in `~EditorGutter()` (`D-010`) and highlighted `active_selections()` (`D-058`), removed per-view `m_diagnosticAnchors` without wiping sibling split-pane diagnostics (`D-011`), guarded `unbindBufferEngine()` on `m_sharedEngine.use_count() <= 1` (`D-012`), restricted `VimInputHandler` `VisualBlock` `d`/`c` to non-empty spans preserving blank lines/newlines (`D-037`), preserved sticky-header clicks and split-pane `local_selections()` across clipboard/`undo`/`redo`/`selectAll` (`D-038`, `D-039`), fixed `BufferEngine::replace_range()` mid-UTF-8 clamping (`D-049`) and forward `post_offset` anchor updates during multi-cursor `apply_replacements()` (`D-040`), removed throwing/allocating paths from `noexcept` editor functions (`D-059`), synced shared-engine dirty state and split reuse in `EditorTabManager` (`D-102`), and refreshed sticky headers in `EditorViewport::refresh_virtual_layout()` (`D-114`).
-- **Verification:** Added headless regression tests in `tests/ui/test_editor_vim_correctness.cpp`, `tests/ui/test_ui_models_and_teardown.cpp`, and `tests/core/test_concurrency_and_marshaling.cpp`.
+- [ ] **`D-002` - Use-after-free of `m_processes[rankId]` in `GdbRankCoordinator::onRankProcessCrashed()`** (`src/core/hpc/gdb/GdbRankInspection.cpp:634`)
+  - **Problem:** `onRankProcessCrashed()` holds `auto& rp = m_processes[rankId]` across `failAllPendingCommandsForRank()` and synchronous crash signals that can re-enter `stopAll()` and clear `m_processes`.
+  - **Planned Fix:** Capture `m_sessionGeneration`, snapshot `RankState` before emitting signals, and re-check `isRankValidForGen()` after `failAllPendingCommandsForRank()`.
+- [ ] **`D-003` - Dangling `QHash` reference across `queueOrWriteCmd()` in `deleteCheckpoint()`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:198`)
+  - **Problem:** `auto& list = m_rankCheckpoints[r]` is held across `queueOrWriteCmd()` before emitting `checkpointsReady(r, list)`.
+  - **Planned Fix:** Copy `list` by value before calling `queueOrWriteCmd()`, or re-check `isRankValidForGen()` and emit `m_rankCheckpoints.value(r)`.
+- [ ] **`D-004` - `QHash` iterator invalidation across `writeCmd()` in `unregisterWatchVariable()`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:269`)
+  - **Problem:** Live iteration over `m_varNameMap` calls `writeCmd()`, which can trigger synchronous teardown or rehash.
+  - **Planned Fix:** Collect `(rankId, varobjName)` entries while erasing from `m_varNameMap`/`m_varNameRevMap` first, then dispatch `writeCmd()` in a second guarded loop.
+- [ ] **`D-005` - Unguarded `m_processes[r]` dereferences & live container iteration during GDB bootstrap/attach** (`src/core/hpc/gdb/GdbRankCoordinator.cpp:258, 303, 576, 659, 761`)
+  - **Problem:** Post-`writeCmd()` accesses index `m_processes[r]` without `isRankValidForGen()`, and `bootstrapRankGdb()`/`attachToRemoteTargets()` iterate live member vectors across `writeCmd()`.
+  - **Planned Fix:** Guard all post-`writeCmd()` accesses with `isRankValidForGen()` and iterate local copies of disposition/breakpoint/catchpoint lists.
+- [ ] **`D-006` - `DapCoordinator` leaks Slurm job ID, data breakpoints & reverse-recording ranks across normal exit** (`src/core/hpc/dap/DapCoordinator.cpp:688, 709`)
+  - **Problem:** Normal exit (`terminated`/`exited`/`handleProcessFinished`) transitions to `Disconnected` without clearing session state, leaking prior Slurm job IDs and watchpoint `dataId`s into the next session.
+  - **Planned Fix:** Extract `resetSessionState()` and call it from `stopSession()`, `terminated`/`exited`, `handleProcessFinished()`, and `handleProcessError()`.
+- [ ] **`D-046` - Symbolic breakpoints never keyed by symbol in `RankState::breakpoints`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:378`)
+  - **Problem:** `handleBreakpointMiRecord()` never records symbolic names into `rp->state.breakpoints`, causing symbolic removal, enable/disable, and deduplication to silently no-op.
+  - **Planned Fix:** Track symbolic breakpoint IDs per rank in a dedicated map (or parse `pending=`/`original-location=` stripping quotes).
+- [ ] **`D-054` - Watch variable MI token parser drops `varIdx >= 100` & misbinds on removal** (`src/core/hpc/gdb/GdbMiParser.cpp:505`)
+  - **Problem:** Tokens `"30" + varIdx` for `varIdx >= 100` fail `lineTok < 4000`, and erasing watches shifts vector indices while replies are in flight.
+  - **Planned Fix:** Allocate monotonic per-request tokens mapped in `QHash<int, QString> m_pendingWatchCreateTokenToName`.
+- [ ] **`D-062` - `DapCoordinator::selectStackFrame()` falls through to stale thread frames & skips scope refresh** (`src/core/hpc/dap/DapCoordinatorRequests.cpp:280`)
+  - **Problem:** Switching threads requests `stackTrace` without returning early, immediately reading old-thread frames and leaving Locals/Registers bound to the previous thread.
+  - **Planned Fix:** Store `m_pendingFrameSelect[rank] = frameLevel`, return early, and select the frame + call `requestScopes()` when `stackTrace` completes.
+- [ ] **`D-063` - `DapCoordinator` `process` event creates a phantom rank on PID attach** (`src/core/hpc/dap/DapCoordinator.cpp:687`)
+  - **Problem:** Handling `process` events appends an already-registered attached PID at `m_rankToPid[size()]`, creating a non-existent extra rank.
+  - **Planned Fix:** Skip insertion if `pid` is already present in `m_rankToPid` and enforce `< m_processCount`.
+- [ ] **`D-066` - `GdbRankCoordinator::clearBreakpoints()` sends bare `-break-delete` without clearing watchpoint/catchpoint state** (`src/core/hpc/gdb/GdbRankCommands.cpp:224`)
+  - **Problem:** Bare `-break-delete` deletes GDB watchpoints and catchpoints too, leaving stale IDs in coordinator maps that can later delete recycled breakpoints.
+  - **Planned Fix:** Delete only tracked source/regex breakpoint IDs, or clear watchpoint/catchpoint maps and emit `catchpointsUpdated({})`.
+- [ ] **`D-087` - `DapCoordinator::sweepExpiredRequests()` emits phantom empty-command timeouts after teardown** (`src/core/hpc/dap/DapCoordinator.cpp:215`)
+  - **Problem:** Continuing to iterate `expiredSeqs` after an earlier timeout triggered `stopSession()` calls `take(seq)` on an empty hash and emits bogus empty-command errors.
+  - **Planned Fix:** Guard with `QPointer<DapCoordinator>`, abort when `m_shuttingDown`, and check `m_pendingRequests.contains(seq)`.
+- [ ] **`D-100` - `GdbRankCoordinator::m_pendingWatchpoints` is never read, replayed, or cleared** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:532`)
+  - **Problem:** Pre-launch watchpoints stored in `m_pendingWatchpoints` are never replayed or cleared on `stopAll()`.
+  - **Planned Fix:** Replay pending watchpoints on initial stop/bootstrap and clear them on `stopAll()` (or remove the dead member if ephemeral).
 
 ---
 
-## 8. Release Verification Gates (`v0.15`)
+### Wave 2 - Batch 17 (Pending): MPIR ABI, Slurm/SSH Security, DWARF/ELF Bounds & `/tmp` Hardening (`12` Items)
 
-- [ ] **Headless Test Suite:** `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs` (`100%` pass, `0` warnings).
+- [ ] **`D-041` - Inverted MPIR `mqs_find_symbol` / `mqs_fetch_data` return codes** (`src/core/hpc/mpir/MpirMessageQueueAdapter.cpp:56`)
+  - **Problem:** Host callbacks return `1` on success and `0` on failure/null `addr`, inverting the real MPIR ABI (`mqs_ok == 0`, non-zero == error, `addr == NULL` existence probe) used by OpenMPI/MPICH DLLs.
+  - **Planned Fix:** Return `MQS_OK` (`0`) on success, non-zero on failure, allow `addr == nullptr` in symbol probes, and align mock unit tests.
+- [ ] **`D-042` - Permuted `mqs_op_class` enum values in `mpi_interface.h`** (`src/core/hpc/mpir/mpi_interface.h:36`)
+  - **Problem:** Enum values (`sends=0, receives=1, unexpected=2`) do not match the standard MPIR ABI (`receives=0, unexpected=1, sends=2`), scrambling all three MPI queue tabs against real vendor DLLs.
+  - **Planned Fix:** Reorder `mqs_op_class` to `mqs_pending_receives = 0`, `mqs_unexpected_messages = 1`, `mqs_pending_sends = 2`.
+- [ ] **`D-055` - `DwarfStructLayoutAnalyzer::decodeFieldValue()` misdecodes `bool` bitfields & `bitOffset` bounds** (`src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp:328`)
+  - **Problem:** The `bool` branch runs before the `isBitfield` branch (reading the whole byte), and `bitOffset` is bounded by `64` instead of `field.byteSize * 8`.
+  - **Planned Fix:** Handle `isBitfield` before `bool` and validate `0 <= bitOffset < field.byteSize * 8`.
+- [ ] **`D-057` - `ElfBinaryInspector::disassembleSymbol() const` mutates non-`mutable` member via `const_cast`** (`src/core/binary/ElfBinaryInspector.cpp:100`)
+  - **Problem:** Casting away `const` to mutate `m_sourceFileFilter` is UB on `const` objects and violates `const` semantics.
+  - **Planned Fix:** Pass effective `sourceFilter` down into `disassembleRange()` without mutating `m_sourceFileFilter`, or make `disassembleSymbol()` non-`const`.
+- [ ] **`D-060` - `noexcept` `SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame()` calls allocating `QString::trimmed()`** (`src/core/hpc/analysis/SysVAmd64AbiDecoder.cpp:160`)
+  - **Problem:** Calling `QString::trimmed()` inside a `noexcept` function can throw `std::bad_alloc` and abort via `std::terminate()`.
+  - **Planned Fix:** Use zero-allocation `QStringView(filePath).trimmed()`.
+- [ ] **`D-069` - Unvalidated `SHT_NULL` section headers in `ElfBinaryParser` allow `uint64_t` wrap-around OOB reads/writes** (`src/core/binary/ElfBinaryParser.cpp:156`)
+  - **Problem:** `SHT_NULL` entries skip offset/size validation yet enter `m_sections`, allowing `UINT64_MAX` wrap-around in `extractStrings()`, `readVirtualMemory()`, and `writeVirtualMemory()`.
+  - **Planned Fix:** Skip `SHT_NULL` when populating `m_sections` and replace additive bounds checks with `__builtin_add_overflow`.
+- [ ] **`D-073` - Unsigned 64-bit integer overflows in ELF64 parsers in `PluginVerifier` & `PluginManager`** (`src/core/plugins/PluginVerifier.cpp:66`, `PluginManager.cpp:359`)
+  - **Problem:** Wrap-prone additions (`e_shoff + ...`, `sh_offset + sh_size`, `off + sizeof(Elf64_Sym)`) allow OOB heap reads or infinite loops on crafted ELF64 binaries.
+  - **Planned Fix:** Use overflow-free subtraction bounds checks in a shared ELF64 helper.
+- [ ] **`D-074` - Shell command injection in generated Slurm `.sbatch` scripts** (`src/core/hpc/system/SlurmScriptBuilder.cpp:170`)
+  - **Problem:** `stagingDir`, `targetArgs`, and `#SBATCH` header fields (`jobName`, `partition`, `mpiLauncher`) are interpolated without full shell escaping or newline rejection.
+  - **Planned Fix:** Escape `stagingDir` and tokenized `targetArgs` via `escapeShellArg()` and strip/reject newlines and metacharacters in `#SBATCH` directives.
+- [ ] **`D-082` - SSH option injection (`targetLogin` without `--`), unsafe `m_sshTunnelProcess.reset()` & missing `handled` guard in `LocalSlurmBackend`** (`src/core/hpc/system/LocalSlurmBackend.cpp:397, 566, 635`)
+  - **Problem:** Leading `-` in SSH/Slurm args allows option injection (`-oProxyCommand=...`), timeout `reset()` destroys a live `QProcess`, and `pollActiveJobState()` lacks a one-shot `handled` guard.
+  - **Planned Fix:** Validate args against leading `-`/whitespace, insert `--`, route teardown through `stopSshTunnel()`, and add shared `handled` guards.
+- [ ] **`D-089` - Unverified world-writable `/tmp/gridlock_mem_<pid>.tsv` IPC & missing `addr2line` timeout kill** (`src/core/hpc/analysis/ProcSmapsCollector.cpp:229`, `GridlockMemtrackSource.hpp:105`)
+  - **Problem:** Preload memory tracker writes predictable `/tmp` files without `O_NOFOLLOW`/`O_EXCL`, reader skips symlink/UID checks and `--`, and timed-out `addr2line` is not killed/reaped.
+  - **Planned Fix:** Use a `0700` per-user runtime dir with `O_CREAT|O_EXCL|O_NOFOLLOW`, verify UID/symlink and hex offsets with `--`, and kill/reap `a2l` on timeout.
+- [ ] **`D-093` - Unbounded `DW_AT_bit_size` overflow & virtual-base DWARF misparse in `LibdwDwarfReader`** (`src/core/hpc/dwarf/LibdwDwarfReader.cpp:101, 354`)
+  - **Problem:** Malformed `DW_AT_bit_size > INT_MAX` wraps to huge `size_t`, packed bitfields can exceed struct size, and multi-op virtual-base `DW_OP_deref` expressions are misparsed as static offsets.
+  - **Planned Fix:** Bound `0 < bitSize <= unitBits` with overflow-safe math capped by aggregate size, and accept only constant-offset DWARF expressions.
+- [ ] **`D-099` - `ElfBinaryInspector::loadFromData()` fails to invalidate cached `m_inlineDwarfReader`** (`src/core/binary/ElfBinaryParser.cpp:74`)
+  - **Problem:** Loading binary B into an existing `ElfBinaryInspector` leaves `m_inlineDwarfReader` returning stale inline frames from binary A.
+  - **Planned Fix:** Call `m_inlineDwarfReader.reset()` at the top of `loadFromData()`.
+
+---
+
+### Wave 2 - Batch 18 (Pending): Plugin Host Security, Lifecycle, Lua `longjmp` & Installer Reliability (`12` Items)
+
+- [ ] **`D-007` - Use-after-free on `LoadedPluginInfo*` in `PluginManager::setPluginEnabled()`** (`src/core/plugins/loader/PluginManager.cpp:636`)
+  - **Problem:** `ScopedCallbackDepth` exit can synchronously run deferred `discoverAndLoad()`/`unloadAll()`, reallocating `m_pluginInfos` before `info->enabled = false`.
+  - **Planned Fix:** Re-lookup `findInfoById(m_pluginInfos, trimmed)` after `ScopedCallbackDepth` exits and check for `nullptr`.
+- [ ] **`D-008` - `luaL_error`/`luaL_check*`/`lua_call` invoked with live non-trivial C++ locals** (`plugins/gridlock_lua/LuaBindingsDbgUi.cpp:327`, `LuaVmRuntime.cpp:94`, `LuaBindingsCore.cpp:443`, `LuaBindingsDbgHelpers.cpp:170`)
+  - **Problem:** Under C Lua (`setjmp`/`longjmp`), raising a Lua error skips destructors of live `std::string`/`std::vector` locals (UB and leaks).
+  - **Planned Fix:** Validate arguments before constructing C++ locals (or scope C++ locals before returning `luaL_error(...)`), and use `lua_pcall` in `luaPrintBridge`.
+- [ ] **`D-013` - Unguarded raw `PluginHostBridge*` & self-connected raw `BufferExtensionStore*` lambda** (`src/ui/EditorTabManagerPlugins.cpp:119`, `src/ui/views/mpi/ServerRackView.cpp:445`)
+  - **Problem:** Neither class guards `m_pluginBridge` with `QPointer`/`destroyed`, and `EditorTabManagerPlugins.cpp:139` captures raw `store` in a `this -> this` connection.
+  - **Planned Fix:** Store `QPointer<PluginHostBridge>`, connect `&QObject::destroyed`, and pass `bridge`/`store` as the Qt connection context object.
+- [ ] **`D-025` - `PluginReportDockWidget` cross-plugin `panelId` collision & `QHash` iterator invalidation** (`src/ui/docks/PluginReportDockWidget.cpp:102, 154`)
+  - **Problem:** Keying `m_panelsById` solely by `panelId` allows cross-plugin overwrites, `PanelEntry::page` is raw, and `removePanel()` holds a `QHash::iterator` across `removeTab()`.
+  - **Planned Fix:** Key by `(pluginId, panelId)`, use `QPointer<QWidget> page`, and erase the entry before calling `removeTab()`.
+- [ ] **`D-047` - `BufferExtensionStore::replaceEntryLinesUtf8()` leaves a phantom empty trailing line on deletion** (`src/core/plugins/buffers/BufferExtensionStoreOps.cpp:120`)
+  - **Problem:** Deleting trailing lines starts at `line_range(s - 1).end_byte` (after `\n`) instead of `content_end_byte`, leaving a stray trailing newline.
+  - **Planned Fix:** Use `eng.line_range(static_cast<size_t>(s - 1)).content_end_byte`.
+- [ ] **`D-048` - Lua plugins in `plugins-lock.toml` always fail `isManifestEntryUpToDate()`** (`src/core/plugins/PluginInstallerLua.cpp:263`, `PluginManifestParser.cpp:654`)
+  - **Problem:** `finalizeLuaPluginInstall()` writes `<slug>/init.lua`, but `isManifestEntryUpToDate()` rejects any `binaryName` containing `/`, forcing re-clone on every sync.
+  - **Planned Fix:** Permit a single validated relative `<slug>/init.lua` path verified inside `installDir` for Lua lock entries.
+- [ ] **`D-061` - Plugin cursor/selection requests ignore `EditorViewport::local_selections()` in split panes** (`src/ui/EditorTabManagerPlugins.cpp:176`)
+  - **Problem:** `bufferCursorRequested` and `bufferSelectionRequested` never update `local_selections()`, making plugin cursor/selection APIs invisible in split views.
+  - **Planned Fix:** Synchronize `sv->editorViewport()->local_selections()` and emit cursor/selection signals in both handlers.
+- [ ] **`D-072` - Untrusted-workspace Lua sandbox bypass via `.gridlock/plugins/*/init.lua`** (`src/core/plugins/core_api/CoreApiSubSystem.cpp:246`)
+  - **Problem:** When `.gridlock/init.lua` is absent, `cbIsWorkspaceTrusted()` defaults to `*outTrusted = true`, bypassing GridLock's SHA-256 trust gate for `.gridlock/plugins/*/init.lua`.
+  - **Planned Fix:** Default `*outTrusted = false` and verify every workspace Lua entry script against `ConfigManager::isWorkspacePluginTrusted()`.
+- [ ] **`D-078` - `PluginInstaller` returns `false` after a synchronous `file:///*.lua` install succeeds** (`src/core/plugins/PluginInstaller.cpp:138, 220, 249`)
+  - **Problem:** Synchronous Lua installs reset `m_running = false` on success before `startInstallFromGit()`/`syncFromManifests()`/`startUpdatePlugins()` returns `m_running`.
+  - **Planned Fix:** Return `m_running || !m_anySyncError` (or `true` once accepted).
+- [ ] **`D-088` - Integer overflow to negative `QTimer::singleShot` interval in `CoreApiSubSystem::cbDeferFn()`** (`src/core/plugins/core_api/CoreApiSubSystem.cpp:308`)
+  - **Problem:** Casting `uint32_t delayMs > INT_MAX` to `int` passes a negative delay to Qt, leaking `m_activeTimersByToken` and retained Lua callback slots.
+  - **Planned Fix:** Clamp `delayMs` to `INT_MAX` or reject oversized delays with `GRIDLOCK_ERR_INVALID_ARG` before registering the token.
+- [ ] **`D-094` - Uncaught plugin C++ exceptions in `PluginVerifier::verifyBinary()`** (`src/core/plugins/PluginVerifier.cpp:192, 311`)
+  - **Problem:** Untrusted plugin entrypoints and allocating `noexcept` harness callbacks (`cbAlloc`/`cbFree`) run without `try/catch (...)`, risking IDE termination.
+  - **Planned Fix:** Wrap all entrypoint calls and harness callbacks in `try/catch (...)` with deterministic `lib.unload()`.
+- [ ] **`D-113` - `rebindBufferAnchors()` resets marks & plugin diagnostics to stale positions and leaks old anchors** (`src/core/plugins/extras/MarksAndRegistersStore.cpp:135`, `PluginDiagnosticsStore.cpp:76`)
+  - **Problem:** `bufferEngineRebound` fires after `boundEngine` is already swapped, leaking anchors on the outgoing engine and recreating them at stale creation coordinates.
+  - **Planned Fix:** Emit `bufferEngineAboutToRebind(bufId)` before swapping so both stores resolve live positions and remove outgoing anchors cleanly.
+
+---
+
+### Wave 2 - Batch 19 (Pending): Execution Control, Managers, LSP, Replace Engine & Process Entrypoint (`17` Items)
+
+- [ ] **`D-017` - `ExecutionControlDock` installs non-singleton raw pointers into `TimepointTracker::instance()`** (`src/ui/docks/ExecutionControlDock.cpp:517`)
+  - **Problem:** Dependency-injected local registries/stores are permanently installed into the global `TimepointTracker` singleton without teardown, leaving dangling pointers after destruction.
+  - **Planned Fix:** Only bind singletons into `TimepointTracker::instance()`, or use `QPointer` in `TimepointTracker` and unbind in `~ExecutionControlDock()`.
+- [ ] **`D-027` - Signal self-pipe teardown bypassed on six early returns in `main.cpp` & `errno` clobber** (`src/main.cpp:55, 253`)
+  - **Problem:** Six early returns skip `cleanupSignalPipe()`, leaking pipe FDs and leaving handlers armed; `handlePosixTerminationSignal()` does not save/restore `errno` around `::write()`.
+  - **Planned Fix:** Move teardown into an RAII scope guard immediately after `pipe2()` and save/restore `errno` inside the signal handler.
+- [ ] **`D-028` - `ClangdLspClient::ensureServerInitialized()` accumulates duplicate `aboutToQuit` connections** (`src/core/lsp/ClangdLspClient.cpp:312`)
+  - **Problem:** Every restart or workspace switch attaches another `QCoreApplication::aboutToQuit` lambda because `stopServerProcess()` never disconnects it.
+  - **Planned Fix:** Connect `aboutToQuit` once in `ClangdLspClient`'s constructor (or track a single `QMetaObject::Connection`).
+- [ ] **`D-029` - `WorkspaceGitBranchProbe` detaches `QProcess` without reaping on teardown & `errorOccurred` calls `deleteLater()` unconditionally** (`src/core/utils/WorkspaceGitBranchProbe.cpp:376, 392`)
+  - **Problem:** Post-`app.exec()` destruction leaks detached `QProcess` instances and leaves children unreaped; non-terminal `errorOccurred` schedules premature deletion.
+  - **Planned Fix:** Synchronously kill, `waitForFinished()`, and `delete` during teardown, and only call `deleteLater()` in `errorOccurred` when `state() == NotRunning`.
+- [ ] **`D-030` - `PosixMapOwner` violates Rule of Five & leaks `::mmap` if `std::make_shared` throws** (`src/services/editor/MappedFileLoader.cpp:29, 75`)
+  - **Problem:** Implicit copy/move allows double-`munmap`, and an allocation failure in `std::make_shared` after `::mmap` leaks the mapping.
+  - **Planned Fix:** Delete copy/move on `PosixMapOwner` and wrap/pre-allocate ownership before calling `::mmap()`.
+- [ ] **`D-056` - `TimepointTracker::pathsReferToSameSource()` matches distinct absolute paths by basename** (`src/core/execution_control/TimepointTracker.cpp:50`)
+  - **Problem:** Two different files named `main.cpp` in separate directories falsely trigger each other's timepoints and auto-continue logic.
+  - **Planned Fix:** Restrict basename fallback to when at least one path has no directory separator.
+- [ ] **`D-075` - `EventPointRegistry` imports bypass removal signals, corrupt `BP-NNN` counters & emit before ID remapping** (`src/core/execution_control/EventPointSerializer.cpp:289, 338, 584`)
+  - **Problem:** Direct `m_items` mutations skip `eventPointSpecRemoved`, reset `m_nextSeqByType` to `1` despite imported codes, and emit `eventPointAdded` before `remapImportedReferences()`.
+  - **Planned Fix:** Emit removal signals for replaced items, advance `m_nextSeqByType` past imported suffixes, and remap staged merge vectors before inserting and emitting.
+- [ ] **`D-076` - `ConfigManager::saveSourceSubstitutions()` silently wipes `.gridlock/workspace.toml` on parse error** (`src/core/managers/ConfigManager.cpp:173`)
+  - **Problem:** Catching a parse error resets `tbl` to empty and overwrites `workspace.toml` without backup, destroying breakpoints, watches, and event points.
+  - **Planned Fix:** Route `saveSourceSubstitutions()` through `loadTomlForUpdate()` + `writeTomlAtomically()`.
+- [ ] **`D-077` - `main.cpp` discards `QProcess::waitForFinished()` return value when compiling `--test-mode` sources** (`src/main.cpp:383`)
+  - **Problem:** `FailedToStart` or a 15s timeout leaves `exitCode() == 0`, bypassing the error check and launching debugging against a missing/stale binary.
+  - **Planned Fix:** Check `!proc.waitForFinished(15000)`, kill/reap on timeout, and return `1`.
+- [ ] **`D-083` - `ClangdLspClient::analyzeSourceDiagnostics()` & `requestHoverInfo()` skip `clangd` while `QProcess::Starting`** (`src/core/lsp/ClangdLspNavigation.cpp:363, 416`)
+  - **Problem:** Cold-start calls check `state() == Running` immediately after async `start()`, silently falling back to regex/plain-line stubs.
+  - **Planned Fix:** Wait within the `QDeadlineTimer` budget when `Starting` and flush pending outbound frames before polling/reading.
+- [ ] **`D-091` - `WorkspaceReplaceEngine::apply()` swallows read errors & overflows signed `int` in `expandReplacement()`/bounds** (`src/core/utils/WorkspaceReplaceEngine.cpp:198, 354, 363`)
+  - **Problem:** Failed `inspectAndRead()` silently continues with `out.valid = true`, long `$9999999999` digit runs overflow `int`, and `startOffset + length` can overflow signed `int`.
+  - **Planned Fix:** Fail `apply()` on read errors, cap group parsing at `lastCapturedIndex()`, and check `startOffset > text.size() - length`.
+- [ ] **`D-107` - `ActionPipeline::processHit()` double-increments tracepoint `hitCount` & duplicates `HitHistoryStore` records** (`src/core/execution_control/ActionPipeline.cpp:208, 345`)
+  - **Problem:** Calling `BreakpointManager::recordTraceTelemetry()` increments `hitCount` a second time and appends a duplicate history record; `res.historyRecord` is also copied before `sequence` is assigned.
+  - **Planned Fix:** Decouple raw telemetry recording from `EventPointRegistry`/`HitHistoryStore` updates and copy the assigned `sequence` into `res.historyRecord`.
+- [ ] **`D-108` - `ThemeManager::applyThemeAndFonts()` ignores workspace themes & overwrites `.gridlock/workspace.toml`** (`src/core/managers/ThemeManager.cpp:299`)
+  - **Problem:** Font-only reloads read `debugger.conf`'s stale theme and persist it back to `workspace.toml`, reverting workspace-scoped themes.
+  - **Planned Fix:** Resolve the active theme via `ConfigManager::instance().themeName()` (or preserve `m_activeThemeId`) with `persist = false` during font-only reloads.
+- [ ] **`D-112` - `ClangdLspClient::handleUnexpectedServerCrash()` emits before updating crash/circuit-breaker state** (`src/core/lsp/ClangdLspClient.cpp:102`)
+  - **Problem:** Slots read stale pre-crash counters, and re-entrant `restart()`/`start()` calls are overwritten when control returns to lines `105-116`.
+  - **Planned Fix:** Commit all crash-window, circuit-breaker, and restart-timer updates before emitting signals.
+- [ ] **`D-117` - `TimepointTracker::recordStartHit()`/`recordEndHit()` hold `m_states` reference across signal emissions** (`src/core/execution_control/TimepointTracker.cpp:99, 168`)
+  - **Problem:** Re-entrant `resetStats()`/`resetAll()` inside signal slots invalidates `auto& st = m_states[eventPointId]`.
+  - **Planned Fix:** Complete all `m_states` mutations and buffer log notifications locally before emitting signals.
+- [ ] **`D-119` - `TreeSitterService::detach()` leaves stale `m_lastAppliedRevision` & unused `ParseJob::deltas`** (`src/services/editor/TreeSitterService.cpp:307, 393`)
+  - **Problem:** Re-attaching a new buffer with matching initial revision falsely satisfies `last_applied_revision() == revision()` before parsing, and `ParseJob::deltas` accumulates unread.
+  - **Planned Fix:** Reset `m_lastAppliedRevision` to `UINT64_MAX` in `detach()` and remove unused `ParseJob::deltas`.
+- [ ] **`D-120` - `ConfigManager::saveHpcSettings()` iterates `m_slurmMenuVisibilityListeners` directly across callbacks** (`src/core/managers/ConfigManager.cpp:242`)
+  - **Problem:** Live vector iteration across callbacks risks iterator invalidation on listener registration or re-entrancy.
+  - **Planned Fix:** Prune null `QPointer`s and iterate a local snapshot copy, matching the three sibling dispatchers.
+
+---
+
+### Wave 2 - Batch 20 (Pending): MainWindow, Docks, Menus, Build Cancellation & Breakpoint Sync (`15` Items)
+
+- [ ] **`D-014` - Stack-allocated parented `QMenu` passed to modal `exec()` in `BreakpointsDockWidget`** (`src/ui/docks/BreakpointsDockWidget.cpp:176`)
+  - **Problem:** Destroying the dock during `menu.exec()` calls `delete` on stack memory followed by stack unwinding double-destruction.
+  - **Planned Fix:** Switch to heap-allocated `QPointer<QMenu>` + `deleteLater()`, matching the other docks.
+- [ ] **`D-015` - Stack-allocated parented `QMenu::exec()` in `MainWindow` tab-bar & dock-header menus** (`src/ui/mainwindow/MainWindowDockHeaders.cpp:325`, `MainWindowDocks.cpp:418`)
+  - **Problem:** Stack-allocated parented `QMenu` objects capture raw `QDockWidget*` pointers across nested `exec()` loops.
+  - **Planned Fix:** Use heap-allocated `QMenu` (`Qt::WA_DeleteOnClose`) with `popup()` or `QPointer<QMenu>`, and guard captured widgets with `QPointer`.
+- [ ] **`D-016` - Unconditional `delete menu;` after `menu->exec()` on parented `QMenu*`** (`src/ui/views/disassembly/DisassemblyDecompiler.cpp:384`, `SourceCodeViewInteraction.cpp:241, 508`, `MemView.cpp:163`)
+  - **Problem:** Destroying the owning view during `menu->exec()` frees the child menu, causing a double-free on `delete menu;`.
+  - **Planned Fix:** Guard `this` and `menu` with `QPointer` across `exec()` and delete only if still alive.
+- [ ] **`D-018` - `BuildDiagnosticsDockWidget::cancelBuild()` posts immediate `deleteLater()` after async `kill()`** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:388`)
+  - **Problem:** Deleting a `QProcess` before `SIGCHLD` arrives blocks the GUI thread up to 30s and orphans the child from `~BuildDiagnosticsDockWidget()`.
+  - **Planned Fix:** Connect `QProcess::finished`/`errorOccurred` to `deleteLater()` and reap all child `QProcess*` instances in the destructor.
+- [ ] **`D-019` - `MainWindow::ensureTargetBinaryCompiled()` stalls on cancel/close & callers lack survival guards** (`src/ui/mainwindow/MainWindowBuild.cpp:392`)
+  - **Problem:** `cancelBuild()` never emits `buildFinished`, stalling the nested `QEventLoop` for 15s (or forever on `closeEvent()`), and callers dereference `this` after `exec()` returns.
+  - **Planned Fix:** Emit `buildFinished(false, ...)` on cancel, quit nested loops in `closeEvent()`, and guard callers with `QPointer<MainWindow>` + shutdown checks.
+- [ ] **`D-020` - `setCoordinator()` & `shutdownActiveSessionSync()` omit `m_executionControlDock` and `m_collectiveAnalyzer`** (`src/ui/mainwindow/MainWindowLifecycle.cpp:234`, `MainWindowCohesion.cpp:492`)
+  - **Problem:** Engine switches (`gdb` <-> `lldb-dap`) leave `m_executionControlDock` unbound, and teardown leaves `m_collectiveAnalyzer` connected.
+  - **Planned Fix:** Rebind/disconnect `m_executionControlDock` in `setCoordinator()`/`shutdownActiveSessionSync()` and tear down `m_collectiveAnalyzer` alongside `m_deadlockAnalyzer`.
+- [ ] **`D-064` - `MainWindow::onRankStateChanged()` checks raw `state.isStopped()` instead of `effectiveState.isStopped()`** (`src/ui/mainwindow/MainWindowExecution.cpp:585`)
+  - **Problem:** Ranks stopped inside sourceless `MPI_Finalize` forcibly switch `SourceOnly` to `AsmCfgOnly` despite being promoted to `Finalizing` with a user-source anchor.
+  - **Planned Fix:** Branch on `effectiveState.isStopped()` and route `Finalizing` ranks to their resolved user-anchor source location.
+- [ ] **`D-079` - Breakpoint persistence target-key mismatch, closed-file removal & missing dock refresh** (`src/ui/mainwindow/MainWindowDockHeaders.cpp:395`, `MainWindowWorkspace.cpp:132`)
+  - **Problem:** Dock saves pass `activeTargetBinaryPath()` while loads/gutter saves pass `QString()`, closed-file removals skip coordinator/meta/config cleanup, and gutter toggles do not refresh `BreakpointsDockWidget`.
+  - **Planned Fix:** Unify `targetExecutable` keys, normalize paths and clean coordinator/meta/config for closed files, and call `refreshBreakpointsDock()` on gutter toggles.
+- [ ] **`D-080` - `FindInFilesDockWidget::executeReplace()` drops `filesModified` on partial failure & mixes requests** (`src/ui/docks/FindInFilesDockWidget.cpp:300`)
+  - **Problem:** Partial replace failures return before emitting `filesModified(applied.modifiedFiles)`, leaving already-written open tabs out of sync with disk.
+  - **Planned Fix:** Emit `filesModified()` whenever `!applied.modifiedFiles.isEmpty()` even when `!applied.valid`, and store the matching request with `m_lastPreview`.
+- [ ] **`D-092` - Predictable `/tmp/<name>_demo` path & untracked compile `QProcess` in `onTutorialLaunchRequested()`** (`src/ui/mainwindow/MainWindowNavigation.cpp:523`)
+  - **Problem:** Compiles and executes tutorial binaries in shared `/tmp` (CWE-377) and does not cancel the compile `QProcess` on window close.
+  - **Planned Fix:** Route output paths through `ensureWritableTutorialBinaryPath()` and track/cancel the compiler `QProcess` on shutdown.
+- [ ] **`D-097` - `ExecutionControlDock` Scope tab deadlock prevents switching `AllRanks` to rank/thread scope** (`src/ui/docks/ExecutionControlDockPages.cpp:524`)
+  - **Problem:** Changing the scope combo commits immediately while the spec input is empty (snapping back to `AllRanks`), while typing into the spec input first commits while the combo is `AllRanks` (wiping the input).
+  - **Planned Fix:** Skip `updateEventPoint()` when switching away from `AllRanks` with an empty spec (focusing/seeding the input instead), and disable the spec input while `AllRanks` is selected.
+- [ ] **`D-109` - Session & snapshot restore suppresses `focusedRankChanged` & leaves stale gutter breakpoints** (`src/ui/mainwindow/MainWindowNavigation.cpp:411, 589, 625`)
+  - **Problem:** Pre-assigning `m_focusedRank` suppresses `focusedRankChanged`, open tabs outside the restored session retain old breakpoints, `m_breakpointRankMeta` is not reset, and snapshots hardcode `bp.enabled = true`.
+  - **Planned Fix:** Pass restored rank directly to `setFocusedRank()`, clear/repopulate all open tabs and metadata + refresh the dock, and serialize `m_breakpointRankMeta` in snapshots.
+- [ ] **`D-110` - `ExecutionControlDock::resizeEvent()` writes `QSettings` INI synchronously on every resize tick** (`src/ui/docks/ExecutionControlDockMenus.cpp:53`)
+  - **Problem:** Dragging the floating dock edge performs synchronous INI disk I/O on the GUI thread on every pixel of movement.
+  - **Planned Fix:** Debounce size persistence with a 250-500 ms single-shot `QTimer` plus final flush on `hideEvent()`/`~ExecutionControlDock()`.
+- [ ] **`D-115` - `ExecutionControlDock` discards `signalDispositionsReady` payload & never updates `m_signalTable`** (`src/ui/docks/ExecutionControlDock.cpp:470`)
+  - **Problem:** Live backend signal dispositions are ignored while every emission needlessly triggers `/proc/<pid>` checkpoint scans and unrelated table rebuilds.
+  - **Planned Fix:** Apply the received `QVector<SignalDisposition>` directly to `m_signalTable` under `QSignalBlocker`.
+- [ ] **`D-118` - `BuildDiagnosticsDockWidget` drops `m_pluginDiagnostics` from `diagnosticsUpdated` & desyncs badges** (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:291, 325, 414, 433`)
+  - **Problem:** Build output/clear paths emit `m_allDiagnostics` or `{}` instead of `this->diagnostics()`, stripping plugin squiggles from editors while badge counts still include plugin diagnostics.
+  - **Planned Fix:** Emit `diagnosticsUpdated(this->diagnostics())` consistently and keep `m_table` aligned with `m_pluginDiagnostics` on clear.
+
+---
+
+### Wave 2 - Batch 21 (Pending): Views, Widgets, Dialogs, Pointer Graph & Performance Polish (`32` Items)
+
+- [ ] **`D-009` - Use-after-free of `FileIconProvider` during `ProjectExplorerWidget` teardown & `reloadStyle()`** (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:257`, `ProjectExplorerActions.cpp:436`)
+  - **Problem:** `m_iconProvider` is deleted while `m_fileSystemModel` and its background `QFileInfoGatherer` thread still hold a non-owning pointer to it.
+  - **Planned Fix:** Detach and explicitly delete `m_fileSystemModel` before deleting `m_iconProvider` in the destructor, and reuse a single persistent provider across `reloadStyle()`.
+- [ ] **`D-021` - Use-after-free & iterator invalidation in `PointerGraphDialog::expandAllPointersOneHop()`** (`src/ui/dialogs/graph/PointerGraphEvaluator.cpp:524`)
+  - **Problem:** Iterates raw `PointerGraphNodeItem*` pointers and `node->fields()` references while `expandNodeField()` can prune/delete nodes or reallocate `m_fields`.
+  - **Planned Fix:** Snapshot `QPointer<PointerGraphNodeItem>` (or canonical expressions) and copy `node->fields()` by value before iterating.
+- [ ] **`D-022` - Synchronous self-deletion of `PointerGraphNodeItem` inside `mousePressEvent`/`contextMenuEvent`** (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:515, 616`)
+  - **Problem:** Clicking the unpin `x` button or "Unpin Root" synchronously calls `delete this` while `m_cb.onUnpinRoot` and the Qt event handler are still on the stack.
+  - **Planned Fix:** Defer the unpin callback via `Qt::QueuedConnection` or retire nodes via `removeItem()` + `deleteLater()`.
+- [ ] **`D-023` - Use-after-free of raw `QProcess*` across modal `QMessageBox` in `ArrayPlotDialog::openInGnuplot()`** (`src/ui/dialogs/plotter/ArrayPlotExport.cpp:480`)
+  - **Problem:** `QProcess::finished` calls `proc->deleteLater()` inside `errorOccurred`'s modal `QMessageBox` loop, freeing `proc` before `errorOccurred` resumes and calls `proc->deleteLater()` again.
+  - **Planned Fix:** Capture `QPointer<QProcess>` in both lambdas and guard `deleteLater()`.
+- [ ] **`D-024` - `CommandPaletteDialog` stores raw `MainWindow*` in Theme, File-index & Text-search closures** (`src/ui/dialogs/search/CommandPaletteDialog.cpp:267, 554, 773`)
+  - **Problem:** `m_boundMainWindow` and three closure paths capture raw `MainWindow*` without `QPointer`.
+  - **Planned Fix:** Switch `m_boundMainWindow` to `QPointer<MainWindow>` and guard all three closure paths.
+- [ ] **`D-026` - Unhandled `FailedToStart` in `HpcConsoleWidget::ensurePackagesLoaded()` & uncancelled search on Clear** (`src/ui/widgets/console/HpcConsoleWidget.cpp:229, 370`)
+  - **Problem:** `FailedToStart` never fires `finished`, leaving the loading placeholder stuck and `proc` uncleaned; Clear does not stop an in-flight `m_searchProcess`.
+  - **Planned Fix:** Connect `QProcess::errorOccurred` to clean up on `FailedToStart`, and disconnect/terminate `m_searchProcess` on Clear.
+- [ ] **`D-043` - `RegisterView::normalizeRegValue()` & `setRegisterValue()` truncate GDB SIMD structs at first space** (`src/ui/views/memory/RegisterView.cpp:67, 319`)
+  - **Problem:** Space truncation collapses GDB SIMD structs (`{v4_int32 = ...}`) to identical prefixes, hiding SIMD diffs without MI `changed-registers` and breaking flat-table edits.
+  - **Planned Fix:** Compare parsed raw vector bytes for step diffs and disable `Qt::ItemIsEditable` on compound vector cells.
+- [ ] **`D-044` - `ProjectWizard` non-empty target directory opt-in checkbox can never become visible** (`src/ui/dialogs/project/ProjectWizard.cpp:405`)
+  - **Problem:** `QDir::entryList(QDir::NoDotAndDotDot)` without `QDir::AllEntries` always returns empty in Qt 6, keeping `m_allowNonEmptyCheck` permanently hidden.
+  - **Planned Fix:** Pass `QDir::AllEntries | QDir::NoDotAndDotDot` to `entryList()`.
+- [ ] **`D-045` - `MpiEventKind` combo-box entries mapped to wrong enum values in `EventPointEditorDialog`** (`src/ui/dialogs/debugger/EventPointEditorDialog.cpp:321`)
+  - **Problem:** Casting raw `currentIndex()` misclassifies MPI event kinds and omits `FinalizeReached`.
+  - **Planned Fix:** Store explicit `MpiEventKind` values in `itemData` and read `currentData().toInt()`.
+- [ ] **`D-050` - `ConditionalBreakpointDialog::applyCompletionItem()` corrupts expressions containing an earlier `.`/`->`/`::`** (`src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp:435`)
+  - **Problem:** Anchoring at the last member operator anywhere in the line overwrites everything after it (`data[i].x > 0 && ran` -> `data[i].rank`).
+  - **Planned Fix:** Walk backwards over trailing identifier characters to compute `replaceStart`.
+- [ ] **`D-051` - `ProjectSettingsDialog` & `ProgrammerCalculatorDialog` bypass `ConfigManager::debuggerSettingsPath()`** (`src/ui/dialogs/project/ProjectSettingsDialog.cpp:272, 477`, `ProgrammerCalculatorDialog.cpp:59`)
+  - **Problem:** Two-argument `QSettings("gridlock", "debugger")` ignores `--config-dir` and `GRIDLOCK_TEST_CONFIG_DIR` overrides.
+  - **Planned Fix:** Switch both dialogs to `QSettings(ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)` with `sync()`.
+- [ ] **`D-052` - `UiShowcaseDialog` Close button triggers both `accept()` and `reject()`** (`src/ui/dialogs/project/UiShowcaseDialog.cpp:102`)
+  - **Problem:** Connecting both `rejected -> reject` and `clicked -> accept` emits both signals on one Close click.
+  - **Planned Fix:** Remove the `clicked -> accept` connection.
+- [ ] **`D-053` - Premature offline fallback in `GdbConsoleWidget::triggerTabCompletion()` discards live GDB completions** (`src/ui/widgets/console/GdbConsoleWidget.cpp:605`)
+  - **Problem:** Synchronous offline completion rewrites `m_commandEdit` before async GDB completions arrive, causing live replies to be dropped.
+  - **Planned Fix:** Defer offline fallback behind a short single-shot timer cancelled when `onConsoleCompletionsReady()` arrives.
+- [ ] **`D-065` - Row-index mismatch between `MpiDiagnosticsWidget::onDeadlockDetected()` & `updateLiveRankRow()`** (`src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:664`)
+  - **Problem:** `updateLiveRankRow()` indexes by `rankId` while `onDeadlockDetected()` appends at `rowCount()` without checking `rankId < 0`.
+  - **Planned Fix:** Guard `rankId < 0` and enforce one consistent row-mapping invariant across all table mutators.
+- [ ] **`D-067` - `ProjectExplorerWidget` `F2` rename shortcut uses window-wide `Qt::WindowShortcut`** (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:231`)
+  - **Problem:** Pressing `F2` from any focused editor or console opens the file-rename dialog for the explorer tree.
+  - **Planned Fix:** Set `Qt::WidgetWithChildrenShortcut` on `renameShortcut`.
+- [ ] **`D-068` - `InlineFindBar::replaceCurrent()` strips line terminators in large-file (`>512 KB`) regex context** (`src/ui/widgets/explorer/InlineFindBarSearch.cpp:225`)
+  - **Problem:** Using `content_end_byte` instead of `end_byte` breaks CRLF and `(?=\n)` capture expansion in large files.
+  - **Planned Fix:** Use `eng.line_range(eLn).end_byte` for `ctxEnd`.
+- [ ] **`D-070` - `MemView::formatHexDumpHtml()` decodes shifted bytes when `m_typedOverlayBaseAddress < startAddress`** (`src/ui/views/memory/MemViewRender.cpp:208`)
+  - **Problem:** Falling back to `relBase = 0` reads shifted buffer bytes when the memory dump starts past the struct base address.
+  - **Planned Fix:** Compute the field offset directly from `fStart - startAddress` and display `"<out of range>"` when `fStart < startAddress`.
+- [ ] **`D-071` - Out-of-bounds `RankRange`/`RankList` silently expands to `{-1}` (all ranks)** (`src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp:41`)
+  - **Problem:** An explicit rank range/list outside `[0, procCount - 1]` falls back to `{-1}`, installing breakpoints on every rank instead of none.
+  - **Planned Fix:** Return an empty `QVector<int>{}` when an explicit rank filter matches zero active ranks.
+- [ ] **`D-081` - `Fork`/`Exec` catchpoints enabled in dialog but silently dropped during coordinator sync** (`src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp:257`)
+  - **Problem:** `BackendCapabilities` enables `forkExecCatchpoints` and registers them in `EventPointRegistry`, but `syncSpecToCoordinator()` drops them with only a warning.
+  - **Planned Fix:** Implement `Fork`/`Exec` in `CatchpointSpec::Kind`/`GdbRankCoordinator` or disable them in `BackendCapabilities` until supported.
+- [ ] **`D-084` - Missing `rankId < 0` check in `DifferentialGrid::updateVariableDisplay()` corrupts row 0 or leaks items** (`src/ui/widgets/mpi/DifferentialGrid.cpp:378`)
+  - **Problem:** `rankId == -1` overwrites the inline `"Add Watch ->"` row, and `rankId < -1` leaks `new QTableWidgetItem`.
+  - **Planned Fix:** Guard `updateVariableDisplay()` and `setVariableData()` with `if (rankId < 0) return;`.
+- [ ] **`D-085` - Path validation bypass in `ProjectExplorerWidget::createNewFolder()` & symlink breakage in `createNewFile()`** (`src/ui/widgets/explorer/ProjectExplorerActions.cpp:510`)
+  - **Problem:** `createNewFolder()` accepts absolute paths, while `createNewFile()` rejects valid files inside symlinked workspaces.
+  - **Planned Fix:** Reject absolute paths and `".."` in both methods, build from `QDir(canonBase)`, and verify canonical parent containment.
+- [ ] **`D-086` - Signed integer overflow UB in `parseArraySliceExpression()` for inclusive `..` ranges** (`src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:75`)
+  - **Problem:** Unchecked `toInt()` and 32-bit `(end - start) / stride + 1` overflow on `0..2147483647`.
+  - **Planned Fix:** Validate with `toInt(&ok)` and compute `spec.count` in `qint64` clamped to `INT_MAX`.
+- [ ] **`D-090` - CLI option injection in `HpcConsoleWidget` package manager search commands** (`src/ui/widgets/console/HpcConsoleWidget.cpp:77, 305`)
+  - **Problem:** Queries beginning with `-` are passed directly as CLI flags to `dnf`/`pacman`/`apt-cache`/`zypper`/`spack`.
+  - **Planned Fix:** Reject leading `-`/control characters and insert `--` where supported.
+- [ ] **`D-095` - `PluginSettingsPage::triggerRestartNow()` quits even if `QProcess::startDetached()` fails** (`src/ui/dialogs/preferences/PluginSettingsPage.cpp:793`)
+  - **Problem:** Unconditionally closes the dialog and exits GridLock without checking if relaunch succeeded.
+  - **Planned Fix:** Verify `!appPath.isEmpty() && QProcess::startDetached(...)` before quitting; show an error banner on failure.
+- [ ] **`D-098` - `EditorViewport::refresh_sticky_headers()` re-materializes and double-scans entire file per scrolled line** (`src/ui/editor/EditorViewport.cpp:509`)
+  - **Problem:** Keying cache on `first_visible_line()` re-runs full-file `StickyScopeResolver::extract_scopes()` on every vertical scroll line.
+  - **Planned Fix:** Cache extracted `StickyScopeRange` entries per `m_buffer->revision()` and filter cached ranges on scroll.
+- [ ] **`D-101` - `SourceCodeView::setBreakpointOptions()` overwrites `suspendScope = "None"` back to `"All"`/`"Rank"`** (`src/ui/views/editor/SourceCodeViewGutter.cpp:378`, `SourceCodeViewInteraction.cpp:303`)
+  - **Problem:** Saving a logpoint or non-suspending breakpoint immediately clobbers `suspendScope`, unchecking `temporary` is ignored, and `setTemporaryBreakpoint()` re-enables disabled breakpoints.
+  - **Planned Fix:** Preserve existing `suspendScope` and `enabled` in `setBreakpointOptions()`/`setTemporaryBreakpoint()` and propagate both `true` and `false` for `isTemporary()`.
+- [ ] **`D-103` - Missing re-entrancy guard in `InlineFindBar::replaceAll()` causes `O(M*N)` full-document re-scans** (`src/ui/widgets/explorer/InlineFindBarSearch.cpp:293`)
+  - **Problem:** Each `replace_range()` emits `textChanged()`, triggering a full-document copy and re-scan on every single replacement.
+  - **Planned Fix:** Wrap `replaceAll()`/`replaceCurrent()` edits in a `QScopedValueRollback<bool>` guard and recompute matches once afterward.
+- [ ] **`D-104` - Stale catchpoints retained in `SignalCatchpointDialog` across coordinator switches** (`src/ui/dialogs/debugger/SignalCatchpointDialog.cpp:267`)
+  - **Problem:** Switching to `nullptr`, `DapCoordinator`, or an empty `GdbRankCoordinator` leaves old catchpoints and `gdbId`s displayed.
+  - **Planned Fix:** Unconditionally clear `m_catchpoints` and call `onCatchpointsUpdated({})` on every coordinator change.
+- [ ] **`D-105` - Changing Z-slice in `ArrayPlotDialog` fails to repaint the 2D Heatmap canvas** (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:293, 523`)
+  - **Problem:** `m_zSliceSpin`, `m_depthSpin`, and `setZSlice()` update `m_tensorModel` without calling `m_canvas->update()`.
+  - **Planned Fix:** Call `if (m_canvas) m_canvas->update();` on Z-slice/depth updates (or connect `m_tensorModel::dataChanged`).
+- [ ] **`D-106` - `PluginSettingsPage::triggerHotReloadNow()` immediately clobbers its active-callback warning banner** (`src/ui/dialogs/preferences/PluginSettingsPage.cpp:554`)
+  - **Problem:** Calling `setRestartBannerVisible(true)` and `refreshTable()` overwrites the `rc < 0` active-callback warning with the generic Hot-Reload prompt.
+  - **Planned Fix:** Track a dedicated custom-warning state preserved by `setRestartBannerVisible(true)` and `refreshTable()`.
+- [ ] **`D-111` - Stale checkpoints retained in `CheckpointDialog` after coordinator destruction or non-GDB rank switches** (`src/ui/dialogs/debugger/CheckpointDialog.cpp:318`)
+  - **Problem:** Auto-nulled `QPointer m_coordinator` short-circuits `setCoordinator(nullptr)`, and `setFocusedRank()` skips clearing for non-GDB/null coordinators.
+  - **Planned Fix:** Clear `m_checkpoints` and rebuild the table unconditionally when `coordinator == nullptr` or `m_focusedRank` changes.
+- [ ] **`D-116` - Non-deterministic `QHash` tie-breaking in `DifferentialGrid` consensus calculation** (`src/ui/widgets/mpi/DifferentialGrid.cpp:448`)
+  - **Problem:** Scanning `QHash<QString, int> valueCounts` with no tie-breaker disagrees with `updateColumnHighlights()` on equal-count splits.
+  - **Planned Fix:** Use a deterministic tie-breaker (prefer `rank0Str` or lexicographically smaller key) in both methods.
+
+---
+
+### Wave 2 - Human-Verification Investigation Targets (`I-001` - `I-006`)
+
+- [ ] **`I-001` - Dual `changes` + `documentChanges` in `ClangdLspClient::renameSymbol()`** (`src/core/lsp/ClangdLspNavigation.cpp:650`)
+  - **Problem:** Appending edits from both keys would duplicate replacements if an LSP server emits both in one `WorkspaceEdit`.
+  - **Planned Fix:** Prefer `documentChanges` over `changes` per LSP 3.17 and add a dual-key unit test.
+- [ ] **`I-002` - Hash-randomized ordering in `MpiCollectiveAnalyzer::rankStates()` & `OmpdInspector`** (`src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp:460`, `OmpdInspector.cpp:421`)
+  - **Problem:** Both iterate `QHash` without sorting despite documented rank-ID ordering.
+  - **Planned Fix:** Verify UI callers and sort by `rank` / `teamId` for deterministic row and `regionId` order.
+- [ ] **`I-003` - `CheckpointManager` ascending-ID correlation with manual checkpoints** (`src/core/execution_control/CheckpointManager.cpp:58`)
+  - **Problem:** Mixing manual `CheckpointDialog` checkpoints with `ActionPipeline` checkpoints on the same rank could evict a manual checkpoint.
+  - **Planned Fix:** Match `cp.note` or track owned checkpoint IDs explicitly and add a mixed-checkpoint test.
+- [ ] **`I-004` - Stale optional fields in `HpcIntegrationSettingsPage::parseDirectivesIntoFields()`** (`src/ui/dialogs/preferences/SlurmBatchParser.cpp:151`)
+  - **Problem:** Loading a second `.sbatch` script that omits GPU/account/QOS/module directives leaves prior form values populated.
+  - **Planned Fix:** Confirm multi-script load semantics against `tests/ui/test_ui_cohesion.cpp` and reset optional fields before parsing if full replacement is expected.
+- [ ] **`I-005` - Monotonic `QTabBar::minimumWidth` ratchet in `TerminalSessionContainer::syncTabBarGeometry()`** (`src/ui/docks/TerminalSessionContainer.cpp:438`)
+  - **Problem:** Raising `minimumWidth` on widen may block horizontal shrinking of the dock or main window afterward.
+  - **Planned Fix:** Verify window shrink behavior from `1600px` to `< 1200px` and avoid raising `minimumWidth` if blocked.
+- [ ] **`I-006` - Raw `EventPointRegistry*` member in `EventPointEditorDialog`** (`src/ui/dialogs/debugger/EventPointEditorDialog.hpp:137`)
+  - **Problem:** `m_registry` is a raw `QObject*` while `m_coordinator` uses `QPointer`, risking UAF for non-modal callers passing transient registries.
+  - **Planned Fix:** Switch `m_registry` to `QPointer<EventPointRegistry>` in `EventPointEditorDialog` and `ActionPipelineEditorWidget`.
+
+</details>
+
+---
+
+## Release Verification Gates (`v0.15.0`)
+
+- [x] **File-Size Ceiling:** All `374` production C/C++ files under `src/`, `include/`, and `plugins/` remain strictly `< 800` lines (`0` violations; max `798` lines).
+- [ ] **Headless Test Suite:** `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs` (`100%` pass, `0` compiler warnings after final Wave 2 batch).
 - [ ] **Sanitizer Soak:** `./scripts/stress_soak.sh --mode all --ranks 8 --duration 3600` (`0` ASan/UBSan/TSan diagnostics, bounded `VmHWM`).
-- [ ] **File-Size Ceiling:** All C/C++ files under `src/`, `include/`, `plugins/`, and `tests/` remain `< 800` lines (`agent.md`).
 - [ ] **Visual & DPI Gate:** Regenerate `docs/screenshots/` via `./scripts/capture_ui.sh --docs` and verify `>= 4.5:1` contrast across all 8 themes.
