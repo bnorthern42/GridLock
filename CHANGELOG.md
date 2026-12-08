@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Lua Plugin Host Callback Lifetimes, Keymap Cleanup, Trampolines & Nested Watchdog (`plugins/gridlock_lua/`):** Replaced raw `LuaCallbackSlot*` handles with generation-tagged opaque callback handles invalidated across `lua.reload_init`/teardown (with deferred `lua_close` for re-entrant reloads), moved `gl.dbg.add_breakpoint` autocmd contexts into `LuaVmRuntime` with tracked `hookId` cleanup, preserved `buffer_id` for buffer-local keymap cleanup and unwound failed `set_keymap` synthetic commands, guarded all 11 `noexcept` C-ABI trampolines with `try`/`catch`, and added RAII depth tracking in `LuaVmRuntime::runProtectedCall()` so nested callbacks preserve the outer `lua_sethook` instruction watchdog (`tests/core/test_lua_vm_lifetimes.cpp`).
+
 ## [0.14.1] - 2026-12-07
 
 ### Added

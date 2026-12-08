@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 
 namespace gridlock::lua_host {
@@ -17,6 +18,41 @@ namespace gridlock::lua_host {
 namespace {
 
 constexpr const char* kRuntimeRegistryKey = "gridlock.lua_vm_runtime";
+
+struct HandleRegistryEntry {
+  LuaVmRuntime* runtime = nullptr;
+  uint64_t generation = 0u;
+  bool isBpHitContext = false;
+};
+
+struct GlobalHandleRegistry {
+  std::mutex mutex;
+  uintptr_t nextHandle = 1u;
+  std::unordered_map<uintptr_t, HandleRegistryEntry> entries;
+};
+
+GlobalHandleRegistry& handleRegistry() {
+  static GlobalHandleRegistry reg;
+  return reg;
+}
+
+void* encodeHandle(uintptr_t handle) noexcept {
+  return reinterpret_cast<void*>(handle);
+}
+
+uintptr_t decodeHandle(void* opaque) noexcept {
+  return reinterpret_cast<uintptr_t>(opaque);
+}
+
+uintptr_t allocateHandleLocked(GlobalHandleRegistry& reg) noexcept {
+  uintptr_t h = reg.nextHandle++;
+  if (h == 0u) h = reg.nextHandle++;
+  while (reg.entries.find(h) != reg.entries.end()) {
+    h = reg.nextHandle++;
+    if (h == 0u) h = reg.nextHandle++;
+  }
+  return h;
+}
 
 void copyGlobalIfPresent(lua_State* L, int envIdx, const char* name) {
   lua_getglobal(L, name);
@@ -78,6 +114,10 @@ LuaVmRuntime::LuaVmRuntime(const gridlock_host_api_t* host) : m_host(host) {}
 
 LuaVmRuntime::~LuaVmRuntime() {
   shutdown();
+  for (lua_State* oldL : m_deferredCloseStates) {
+    if (oldL) lua_close(oldL);
+  }
+  m_deferredCloseStates.clear();
 }
 
 void LuaVmRuntime::log(GridLockLogLevel level, const std::string& msg) const {
@@ -131,17 +171,54 @@ void LuaVmRuntime::instructionTimeoutHook(lua_State* L, lua_Debug* /*ar*/) {
 }
 
 bool LuaVmRuntime::runProtectedCall(int nargs, int nresults, const char* contextTag, std::string* outError) {
-  if (!m_L) return false;
-  m_timedOut = false;
-  lua_sethook(m_L, &LuaVmRuntime::instructionTimeoutHook, LUA_MASKCOUNT, kLuaInstructionBudget);
-  const int status = lua_pcall(m_L, nargs, nresults, 0);
-  lua_sethook(m_L, nullptr, 0, 0);
+  lua_State* const callState = m_L;
+  if (!callState) return false;
+
+  struct PcallDepthGuard {
+    LuaVmRuntime* rt = nullptr;
+    lua_State* state = nullptr;
+    bool installedHook = false;
+
+    PcallDepthGuard(LuaVmRuntime* r, lua_State* s) : rt(r), state(s) {
+      ++rt->m_pcallDepth;
+      int& depth = rt->m_statePcallDepth[state];
+      if (depth == 0) {
+        rt->m_timedOut = false;
+        lua_sethook(state, &LuaVmRuntime::instructionTimeoutHook, LUA_MASKCOUNT, kLuaInstructionBudget);
+        installedHook = true;
+      }
+      ++depth;
+    }
+
+    ~PcallDepthGuard() {
+      const auto it = rt->m_statePcallDepth.find(state);
+      if (it != rt->m_statePcallDepth.end()) {
+        if (--it->second <= 0) {
+          rt->m_statePcallDepth.erase(it);
+          if (installedHook) {
+            lua_sethook(state, nullptr, 0, 0);
+          }
+        }
+      }
+      --rt->m_pcallDepth;
+      if (rt->m_pcallDepth == 0 && !rt->m_deferredCloseStates.empty()) {
+        auto states = std::move(rt->m_deferredCloseStates);
+        rt->m_deferredCloseStates.clear();
+        for (lua_State* oldL : states) {
+          if (oldL) lua_close(oldL);
+        }
+      }
+    }
+  };
+
+  PcallDepthGuard depthGuard(this, callState);
+  const int status = lua_pcall(callState, nargs, nresults, 0);
   if (status != 0) {
-    const char* err = lua_tostring(m_L, -1);
+    const char* err = lua_tostring(callState, -1);
     const std::string rawErr = err ? std::string(err) : std::string("unknown Lua error");
     if (outError) *outError = rawErr;
     std::string msg = std::string("[gridlock_lua] ") + (contextTag ? contextTag : "pcall") + ": " + rawErr;
-    lua_pop(m_L, 1);
+    lua_pop(callState, 1);
     log(GRIDLOCK_LOG_ERROR, msg);
     return false;
   }
@@ -290,14 +367,30 @@ void LuaVmRuntime::createVmState() {
 }
 
 void LuaVmRuntime::destroyVmState() {
+  ++m_vmGeneration;
+  {
+    auto& reg = handleRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    for (const auto& [h, _] : m_callbackSlots) {
+      reg.entries.erase(h);
+    }
+    for (const auto& [h, _] : m_bpHitContexts) {
+      reg.entries.erase(h);
+    }
+  }
+  m_bpHitContexts.clear();
   if (m_L) {
-    for (auto& slot : m_callbackSlots) {
-      if (slot && slot->luaFuncRef != LUA_NOREF) {
-        luaL_unref(m_L, LUA_REGISTRYINDEX, slot->luaFuncRef);
-        slot->luaFuncRef = LUA_NOREF;
+    for (auto& [_, slot] : m_callbackSlots) {
+      if (slot.luaFuncRef != LUA_NOREF) {
+        luaL_unref(m_L, LUA_REGISTRYINDEX, slot.luaFuncRef);
+        slot.luaFuncRef = LUA_NOREF;
       }
     }
-    lua_close(m_L);
+    if (m_statePcallDepth.find(m_L) != m_statePcallDepth.end()) {
+      m_deferredCloseStates.push_back(m_L);
+    } else {
+      lua_close(m_L);
+    }
     m_L = nullptr;
   }
   m_callbackSlots.clear();
@@ -315,7 +408,7 @@ void LuaVmRuntime::cleanupTrackedUserResources() {
   if (m_host->keymap) {
     if (m_host->keymap->del_keymap) {
       for (const auto& km : m_trackedKeymaps) {
-        (void)m_host->keymap->del_keymap(m_host->host_ctx, km.mode, km.lhs.c_str(), 0u);
+        (void)m_host->keymap->del_keymap(m_host->host_ctx, km.mode, km.lhs.c_str(), km.bufferId);
       }
     }
     if (m_host->keymap->unregister_command) {
@@ -383,9 +476,13 @@ void LuaVmRuntime::registerReloadCommand() {
 GridLockStatus GRIDLOCK_CALL LuaVmRuntime::cbReloadInitCommand(void* pluginCtx,
                                                                const char* /*commandIdUtf8*/,
                                                                const char* /*argsUtf8*/) noexcept {
-  auto* self = static_cast<LuaVmRuntime*>(pluginCtx);
-  if (!self) return GRIDLOCK_ERR_INVALID_ARG;
-  return self->reloadInitScripts() ? GRIDLOCK_OK : GRIDLOCK_ERR_EVAL_FAILED;
+  try {
+    auto* self = static_cast<LuaVmRuntime*>(pluginCtx);
+    if (!self) return GRIDLOCK_ERR_INVALID_ARG;
+    return self->reloadInitScripts() ? GRIDLOCK_OK : GRIDLOCK_ERR_EVAL_FAILED;
+  } catch (...) {
+    return GRIDLOCK_ERR_EVAL_FAILED;
+  }
 }
 
 bool LuaVmRuntime::initialize() {
@@ -487,33 +584,137 @@ void LuaVmRuntime::shutdown() {
   destroyVmState();
 }
 
-LuaCallbackSlot* LuaVmRuntime::retainCallback(int luaFnStackIdx, std::string extraId) {
+void* LuaVmRuntime::retainCallback(int luaFnStackIdx, std::string extraId) {
   if (!m_L) return nullptr;
   lua_pushvalue(m_L, luaFnStackIdx);
   const int ref = luaL_ref(m_L, LUA_REGISTRYINDEX);
-  auto slot = std::make_unique<LuaCallbackSlot>();
-  slot->runtime = this;
-  slot->luaFuncRef = ref;
-  slot->extraId = std::move(extraId);
-  LuaCallbackSlot* raw = slot.get();
-  m_callbackSlots.push_back(std::move(slot));
-  return raw;
+  uintptr_t handle = 0u;
+  {
+    auto& reg = handleRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    handle = allocateHandleLocked(reg);
+    reg.entries.emplace(handle, HandleRegistryEntry{this, m_vmGeneration, false});
+  }
+  LuaCallbackSlot slot;
+  slot.runtime = this;
+  slot.generation = m_vmGeneration;
+  slot.handle = handle;
+  slot.luaFuncRef = ref;
+  slot.extraId = std::move(extraId);
+  m_callbackSlots.emplace(handle, std::move(slot));
+  return encodeHandle(handle);
 }
 
-void LuaVmRuntime::releaseCallbackSlot(LuaCallbackSlot* slot) {
-  if (!slot) return;
-  if (m_L && slot->luaFuncRef != LUA_NOREF) {
-    luaL_unref(m_L, LUA_REGISTRYINDEX, slot->luaFuncRef);
-    slot->luaFuncRef = LUA_NOREF;
+void LuaVmRuntime::releaseCallbackSlot(void* opaqueHandle) noexcept {
+  releaseCallbackHandle(opaqueHandle);
+}
+
+std::optional<ResolvedLuaCallback> LuaVmRuntime::resolveCallback(void* opaqueHandle) noexcept {
+  try {
+    const uintptr_t handle = decodeHandle(opaqueHandle);
+    if (handle == 0u) return std::nullopt;
+    auto& reg = handleRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    const auto regIt = reg.entries.find(handle);
+    if (regIt == reg.entries.end() || regIt->second.isBpHitContext) return std::nullopt;
+    LuaVmRuntime* rt = regIt->second.runtime;
+    const uint64_t gen = regIt->second.generation;
+    if (!rt || !rt->m_L || rt->m_vmGeneration != gen) return std::nullopt;
+    const auto slotIt = rt->m_callbackSlots.find(handle);
+    if (slotIt == rt->m_callbackSlots.end() || slotIt->second.generation != gen ||
+        slotIt->second.luaFuncRef == LUA_NOREF) {
+      return std::nullopt;
+    }
+    return ResolvedLuaCallback{rt, rt->m_L, gen, handle, slotIt->second.luaFuncRef};
+  } catch (...) {
+    return std::nullopt;
   }
-  m_callbackSlots.erase(
-      std::remove_if(m_callbackSlots.begin(), m_callbackSlots.end(),
-                     [slot](const std::unique_ptr<LuaCallbackSlot>& p) { return p.get() == slot; }),
-      m_callbackSlots.end());
+}
+
+void LuaVmRuntime::releaseCallbackHandle(void* opaqueHandle) noexcept {
+  try {
+    const uintptr_t handle = decodeHandle(opaqueHandle);
+    if (handle == 0u) return;
+    LuaVmRuntime* rt = nullptr;
+    uint64_t gen = 0u;
+    {
+      auto& reg = handleRegistry();
+      std::lock_guard<std::mutex> lock(reg.mutex);
+      const auto regIt = reg.entries.find(handle);
+      if (regIt == reg.entries.end() || regIt->second.isBpHitContext) return;
+      rt = regIt->second.runtime;
+      gen = regIt->second.generation;
+      reg.entries.erase(regIt);
+    }
+    if (!rt || rt->m_vmGeneration != gen) return;
+    const auto slotIt = rt->m_callbackSlots.find(handle);
+    if (slotIt == rt->m_callbackSlots.end()) return;
+    if (rt->m_L && slotIt->second.luaFuncRef != LUA_NOREF) {
+      luaL_unref(rt->m_L, LUA_REGISTRYINDEX, slotIt->second.luaFuncRef);
+      slotIt->second.luaFuncRef = LUA_NOREF;
+    }
+    rt->m_callbackSlots.erase(slotIt);
+  } catch (...) {
+  }
+}
+
+void* LuaVmRuntime::registerBpHitContext(LuaBpHitContext ctx) {
+  if (!m_L) return nullptr;
+  uintptr_t handle = 0u;
+  {
+    auto& reg = handleRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    handle = allocateHandleLocked(reg);
+    reg.entries.emplace(handle, HandleRegistryEntry{this, m_vmGeneration, true});
+  }
+  m_bpHitContexts.emplace(handle, std::move(ctx));
+  return encodeHandle(handle);
+}
+
+void LuaVmRuntime::releaseBpHitContext(void* opaqueHandle) noexcept {
+  try {
+    const uintptr_t handle = decodeHandle(opaqueHandle);
+    if (handle == 0u) return;
+    LuaVmRuntime* rt = nullptr;
+    uint64_t gen = 0u;
+    {
+      auto& reg = handleRegistry();
+      std::lock_guard<std::mutex> lock(reg.mutex);
+      const auto regIt = reg.entries.find(handle);
+      if (regIt == reg.entries.end() || !regIt->second.isBpHitContext) return;
+      rt = regIt->second.runtime;
+      gen = regIt->second.generation;
+      reg.entries.erase(regIt);
+    }
+    if (!rt || rt->m_vmGeneration != gen) return;
+    rt->m_bpHitContexts.erase(handle);
+  } catch (...) {
+  }
+}
+
+std::optional<ResolvedBpHitContext> LuaVmRuntime::resolveBpHitContext(void* opaqueHandle) noexcept {
+  try {
+    const uintptr_t handle = decodeHandle(opaqueHandle);
+    if (handle == 0u) return std::nullopt;
+    auto& reg = handleRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    const auto regIt = reg.entries.find(handle);
+    if (regIt == reg.entries.end() || !regIt->second.isBpHitContext) return std::nullopt;
+    LuaVmRuntime* rt = regIt->second.runtime;
+    const uint64_t gen = regIt->second.generation;
+    if (!rt || !rt->m_L || rt->m_vmGeneration != gen) return std::nullopt;
+    const auto ctxIt = rt->m_bpHitContexts.find(handle);
+    if (ctxIt == rt->m_bpHitContexts.end()) return std::nullopt;
+    return ResolvedBpHitContext{rt, gen, ctxIt->second};
+  } catch (...) {
+    return std::nullopt;
+  }
 }
 
 void LuaVmRuntime::trackCommand(const std::string& cmdId) { m_trackedCommands.push_back(cmdId); }
-void LuaVmRuntime::trackKeymap(int32_t mode, const std::string& lhs) { m_trackedKeymaps.push_back({mode, lhs}); }
+void LuaVmRuntime::trackKeymap(int32_t mode, const std::string& lhs, uint64_t bufferId) {
+  m_trackedKeymaps.push_back({mode, lhs, bufferId});
+}
 void LuaVmRuntime::trackAutocmd(uint64_t hookId) { m_trackedAutocmds.push_back(hookId); }
 void LuaVmRuntime::trackBuffer(uint64_t bufId) { m_trackedBuffers.push_back(bufId); }
 void LuaVmRuntime::trackPanel(uint64_t panelId) { m_trackedPanels.push_back(panelId); }

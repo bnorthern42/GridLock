@@ -978,6 +978,21 @@ if have_lua
     env : ['QT_QPA_PLATFORM=offscreen'],
   )
 
+  gridlock_lua_vm_lifetimes_tests = executable('gridlock_lua_vm_lifetimes_tests',
+    ['tests/core/test_lua_vm_lifetimes.cpp'],
+    qt6.compile_moc(sources : 'tests/core/test_lua_vm_lifetimes.cpp', dependencies : qt6_dep),
+    include_directories : include_directories('include'),
+    cpp_args : [
+      '-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"',
+    ],
+    dependencies : [qt6_dep, qt6_test_dep],
+    build_by_default : false,
+  )
+  test('lua_vm_lifetimes_tests', gridlock_lua_vm_lifetimes_tests,
+    depends : [gridlock_lua_plugin],
+    env : ['QT_QPA_PLATFORM=offscreen'],
+  )
+
   test_lua_api_doc_coverage_exe = executable('test_lua_api_doc_coverage',
     ['tests/core/test_lua_api_doc_coverage.cpp'],
     qt6.compile_moc(sources : 'tests/core/test_lua_api_doc_coverage.cpp', dependencies : qt6_dep),

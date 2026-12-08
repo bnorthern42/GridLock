@@ -41,19 +41,22 @@ Future `v0.15` remediation work **must** respect the following architectural bou
 ## 3. Workstream P0 — Memory Safety, Use-After-Free & Qt Model Invariants
 
 ### 3.1 Lua VM Reload & Async Callback Lifetimes
-- **`gl.dbg.add_breakpoint` untracked autocmd hook & raw context pointer** (`plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp:227`, `D-004` / `D-005`):
-  - **Root Cause:** `l_dbg_add_breakpoint` pushes a `LuaBpHitContext` into `bpHitContextPool()` and subscribes to `GRIDLOCK_AUTOCMD_BREAKPOINT_HIT` with `nullptr` for the handle out-param, leaving the hook untracked across `LuaVmRuntime` reload/teardown and holding raw `LuaCallbackSlot*` / `LuaVmRuntime*` pointers.
-  - **Fix:** Replace raw `LuaCallbackSlot*` across `gl.dbg.add_breakpoint`, `l_api_defer`, MI async helpers, and `l_ui_prompt_input` (`LuaVmRuntime.cpp:303`) with generation-tagged callback handles `(vmGeneration, slotId)` validated against the active `LuaVmRuntime`; register the `bpHit` autocmd handle in `LuaVmRuntime::m_trackedAutocmds` so `cleanupTrackedUserResources()` unsubscribes it on reload/unload.
-- **`TrackedKeymap` missing `bufferId` on cleanup** (`plugins/gridlock_lua/LuaVmRuntime.cpp:318`, `D-012`):
-  - **Root Cause:** `cleanupTrackedUserResources()` calls `del_keymap(..., 0u)` instead of passing the buffer ID the keymap was registered against, leaking buffer-local keymaps across Lua reloads.
-  - **Fix:** Store `bufferId` in `TrackedKeymap` and pass `km.bufferId` to `del_keymap`.
-- **Uncaught C++ exceptions in `noexcept` Lua C-ABI trampolines** (`plugins/gridlock_lua/`, `D-063`):
-  - **Root Cause:** 11 `noexcept` C-ABI trampolines invoke Lua/host callbacks that can throw `std::bad_alloc` or C++ exceptions, causing `std::terminate()` instead of a clean error return.
-  - **Fix:** Wrap all 11 `noexcept` Lua C-ABI trampoline bodies in `try { ... } catch (...)` and convert exceptions into safe error codes / `GRIDLOCK_ERR_*` status returns.
-- **Nested `lua_sethook` watchdog depth tracking & `ActionPipeline::ExecuteLua` status** (`D-126`, `D-102`):
-  - **Root Cause:** Nested Lua calls overwrite/clear the instruction-count `lua_sethook` prematurely (`D-126`), and `ExecuteLua` in `ActionPipeline` ignores or misreports Lua execution failures (`D-102`).
-  - **Fix:** Maintain an explicit hook-depth counter on `LuaVmRuntime` so the watchdog hook is only armed at depth `0->1` and disarmed at `1->0`; propagate `ExecuteLua` errors to `ActionPipeline` status/diagnostics.
-- **Verification:** Add/run `test_lua_plugin_host` covering Lua VM reload with active `add_breakpoint`, `defer_fn`, `prompt_input`, buffer-local keymaps, nested hook watchdog, and failing `ExecuteLua` actions under ASan.
+- **[Fixed in `v0.15.0-stability-run`]** **`gl.dbg.add_breakpoint` untracked autocmd hook & raw context pointer** (`plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp`, `plugins/gridlock_lua/LuaVmRuntime.cpp`, `D-004` / `D-005`):
+  - **Root Cause:** `l_dbg_add_breakpoint` pushed a `LuaBpHitContext` into a process-static `bpHitContextPool()` and subscribed to `GRIDLOCK_AUTOCMD_BREAKPOINT_HIT` with `nullptr` for the handle out-param, leaving the hook untracked across `LuaVmRuntime` reload/teardown and holding raw `LuaCallbackSlot*` / `LuaVmRuntime*` pointers across async host APIs.
+  - **Resolution:** Moved `LuaBpHitContext` storage into `LuaVmRuntime::m_bpHitContexts`, captured and tracked `hookId` via `trackAutocmd()` (unwinding on subscribe failure), replaced raw `LuaCallbackSlot*` across all Lua callbacks (`gl.dbg.add_breakpoint`, `l_api_defer`, MI async/register/memory helpers, `l_ui_prompt_input`, commands, autocmds, visualizers, status segments, canvas handlers) with generation-tagged opaque handles invalidated in `destroyVmState()` after tracked autocmds are unsubscribed, and deferred `lua_close()` across re-entrant reloads inside active `runProtectedCall()` frames.
+- **[Fixed in `v0.15.0-stability-run`]** **`TrackedKeymap` missing `bufferId` on cleanup** (`plugins/gridlock_lua/LuaVmRuntime.cpp`, `plugins/gridlock_lua/LuaBindingsCore.cpp`, `D-012`):
+  - **Root Cause:** `cleanupTrackedUserResources()` called `del_keymap(..., 0u)` instead of passing the buffer ID the keymap was registered against, leaking buffer-local keymaps across Lua reloads, and did not unwind synthetic commands when `set_keymap` failed.
+  - **Resolution:** Stored `bufferId` in `TrackedKeymap`, forwarded `km.bufferId` to `del_keymap()` during cleanup, and unwound synthetic command/callback registrations on `set_keymap` failure.
+- **[Fixed in `v0.15.0-stability-run`]** **Uncaught C++ exceptions in `noexcept` Lua C-ABI trampolines** (`plugins/gridlock_lua/`, `D-063`):
+  - **Root Cause:** All 11 `noexcept` C-ABI trampolines invoked Lua/host callbacks that could throw `std::bad_alloc` or C++ exceptions, risking `std::terminate()`.
+  - **Resolution:** Wrapped all 11 `noexcept` C-ABI trampolines across `LuaVmRuntime.cpp`, `LuaBindingsCore.cpp`, `LuaBindingsCanvas.cpp`, `LuaBindingsDbgHelpers.cpp`, and `LuaBindingsDbgUi.cpp` in `try { ... } catch (...)` with safe error/no-op returns.
+- **[Fixed in `v0.15.0-stability-run`]** **Nested `lua_sethook` watchdog depth tracking** (`plugins/gridlock_lua/LuaVmRuntime.cpp`, `D-126`):
+  - **Root Cause:** Nested synchronous `runProtectedCall()` frames overwrote/cleared the instruction-count `lua_sethook` prematurely when the inner callback returned.
+  - **Resolution:** Added `m_pcallDepth` and per-state RAII depth tracking in `LuaVmRuntime::runProtectedCall()` so `lua_sethook` is armed only on `0 -> 1` entry and cleared only on `1 -> 0` exit.
+- **`ActionPipeline::ExecuteLua` failure status reporting** (`D-102`):
+  - **Root Cause:** `ExecuteLua` in `ActionPipeline` ignores or misreports Lua execution failures.
+  - **Fix:** Propagate `ExecuteLua` errors to `ActionPipeline` status/diagnostics.
+- **Verification:** Added headless regression suite `tests/core/test_lua_vm_lifetimes.cpp` (`lua_vm_lifetimes_tests`) covering `add_breakpoint` reload/subscribe-failure tracking, stale & re-entrant async callback handles, buffer-local keymap cleanup/unwind, and nested `runProtectedCall()` watchdog preservation; `D-102` `ActionPipeline::ExecuteLua` status reporting remains pending.
 
 ### 3.2 Debugger & Coordinator Dangling Pointers
 - **`MpiQueueAnalyzer` raw `m_elfInspector` dangling pointer** (`src/ui/mainwindow/MainWindowCohesion.cpp:264`, `D-006`):

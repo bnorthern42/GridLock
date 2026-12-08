@@ -159,134 +159,144 @@ void GRIDLOCK_CALL trampolineMiReplyFn(void* userData,
                                        int32_t rank,
                                        GridLockStatus status,
                                        const char* miPayloadUtf8) noexcept {
-  auto* slot = static_cast<LuaCallbackSlot*>(userData);
-  if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) return;
-  LuaVmRuntime* rt = slot->runtime;
-  lua_State* L = rt->state();
-  const std::string raw = stripLeadingMiToken(miPayloadUtf8 ? std::string(miPayloadUtf8) : std::string());
-  const std::string val = extractMiQuotedField(raw, "value=\"");
-  const std::string mem = extractMiBracketField(raw, "memory=[");
-  const std::string memBegin = !mem.empty() ? extractMiQuotedField(mem, "begin=\"") : std::string();
-  const std::string memContents = !mem.empty() ? extractMiQuotedField(mem, "contents=\"") : std::string();
+  try {
+    const auto cb = LuaVmRuntime::resolveCallback(userData);
+    if (!cb.has_value()) return;
+    lua_State* L = cb->state;
+    const std::string raw = stripLeadingMiToken(miPayloadUtf8 ? std::string(miPayloadUtf8) : std::string());
+    const std::string val = extractMiQuotedField(raw, "value=\"");
+    const std::string mem = extractMiBracketField(raw, "memory=[");
+    const std::string memBegin = !mem.empty() ? extractMiQuotedField(mem, "begin=\"") : std::string();
+    const std::string memContents = !mem.empty() ? extractMiQuotedField(mem, "contents=\"") : std::string();
 
-  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
-  lua_createtable(L, 0, 9);
-  lua_pushboolean(L, status == GRIDLOCK_OK ? 1 : 0);
-  lua_setfield(L, -2, "ok");
-  lua_pushstring(L, miStatusName(status));
-  lua_setfield(L, -2, "status");
-  lua_pushinteger(L, status);
-  lua_setfield(L, -2, "status_code");
-  lua_pushinteger(L, rank);
-  lua_setfield(L, -2, "rank");
-  lua_pushlstring(L, raw.data(), raw.size());
-  lua_setfield(L, -2, "raw");
-  lua_pushlstring(L, val.data(), val.size());
-  lua_setfield(L, -2, "value");
-  if (!mem.empty()) {
-    lua_pushlstring(L, mem.data(), mem.size());
-    lua_setfield(L, -2, "memory");
-    if (!memBegin.empty()) {
-      lua_pushlstring(L, memBegin.data(), memBegin.size());
-      lua_setfield(L, -2, "begin");
+    lua_rawgeti(L, LUA_REGISTRYINDEX, cb->luaFuncRef);
+    lua_createtable(L, 0, 9);
+    lua_pushboolean(L, status == GRIDLOCK_OK ? 1 : 0);
+    lua_setfield(L, -2, "ok");
+    lua_pushstring(L, miStatusName(status));
+    lua_setfield(L, -2, "status");
+    lua_pushinteger(L, status);
+    lua_setfield(L, -2, "status_code");
+    lua_pushinteger(L, rank);
+    lua_setfield(L, -2, "rank");
+    lua_pushlstring(L, raw.data(), raw.size());
+    lua_setfield(L, -2, "raw");
+    lua_pushlstring(L, val.data(), val.size());
+    lua_setfield(L, -2, "value");
+    if (!mem.empty()) {
+      lua_pushlstring(L, mem.data(), mem.size());
+      lua_setfield(L, -2, "memory");
+      if (!memBegin.empty()) {
+        lua_pushlstring(L, memBegin.data(), memBegin.size());
+        lua_setfield(L, -2, "begin");
+      }
+      if (!memContents.empty()) {
+        lua_pushlstring(L, memContents.data(), memContents.size());
+        lua_setfield(L, -2, "contents");
+      }
     }
-    if (!memContents.empty()) {
-      lua_pushlstring(L, memContents.data(), memContents.size());
-      lua_setfield(L, -2, "contents");
-    }
+    (void)cb->runtime->runProtectedCall(1, 0, "gl.dbg.send_mi_async");
+    LuaVmRuntime::releaseCallbackHandle(userData);
+  } catch (...) {
+    LuaVmRuntime::releaseCallbackHandle(userData);
   }
-  (void)rt->runProtectedCall(1, 0, "gl.dbg.send_mi_async");
-  rt->releaseCallbackSlot(slot);
 }
 
 GridLockStatus GRIDLOCK_CALL trampolineTypeVisualizerFn(void* pluginCtx,
                                                         const gridlock_host_api_t* /*host*/,
                                                         const gridlock_visualizer_input_t* input,
                                                         gridlock_visualizer_output_t* output) noexcept {
-  auto* slot = static_cast<LuaCallbackSlot*>(pluginCtx);
-  if (!slot || !slot->runtime || !slot->runtime->state() || !input || !output ||
-      slot->luaFuncRef == LUA_NOREF) {
-    return GRIDLOCK_ERR_INVALID_ARG;
-  }
-  LuaVmRuntime* rt = slot->runtime;
-  lua_State* L = rt->state();
-  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
+  try {
+    const auto cb = LuaVmRuntime::resolveCallback(pluginCtx);
+    if (!cb.has_value() || !input || !output) return GRIDLOCK_ERR_INVALID_ARG;
+    lua_State* L = cb->state;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, cb->luaFuncRef);
 
-  lua_newtable(L);
-  lua_pushinteger(L, input->rank);
-  lua_setfield(L, -2, "rank");
-  lua_pushstring(L, input->name_utf8 ? input->name_utf8 : "");
-  lua_setfield(L, -2, "name");
-  lua_pushstring(L, input->expression_utf8 ? input->expression_utf8 : "");
-  lua_setfield(L, -2, "expression");
-  lua_pushstring(L, input->type_utf8 ? input->type_utf8 : "");
-  lua_setfield(L, -2, "type");
-  lua_pushstring(L, input->raw_value_utf8 ? input->raw_value_utf8 : "");
-  lua_setfield(L, -2, "value");
-  lua_pushinteger(L, static_cast<lua_Integer>(input->address));
-  lua_setfield(L, -2, "address");
+    lua_newtable(L);
+    lua_pushinteger(L, input->rank);
+    lua_setfield(L, -2, "rank");
+    lua_pushstring(L, input->name_utf8 ? input->name_utf8 : "");
+    lua_setfield(L, -2, "name");
+    lua_pushstring(L, input->expression_utf8 ? input->expression_utf8 : "");
+    lua_setfield(L, -2, "expression");
+    lua_pushstring(L, input->type_utf8 ? input->type_utf8 : "");
+    lua_setfield(L, -2, "type");
+    lua_pushstring(L, input->raw_value_utf8 ? input->raw_value_utf8 : "");
+    lua_setfield(L, -2, "value");
+    lua_pushinteger(L, static_cast<lua_Integer>(input->address));
+    lua_setfield(L, -2, "address");
 
-  if (!rt->runProtectedCall(1, 1, "gl.dbg.type_visualizer")) {
-    return rt->timedOutFlag() ? GRIDLOCK_ERR_TIMEOUT : GRIDLOCK_ERR_EVAL_FAILED;
-  }
-
-  if (lua_isstring(L, -1)) {
-    if (output->set_summary) (void)output->set_summary(output->writer_ctx, lua_tostring(L, -1));
-  } else if (lua_istable(L, -1)) {
-    const int resIdx = lua_gettop(L);
-    std::string summary;
-    if (const char* s = optFieldString(L, resIdx, "summary", summary); s && output->set_summary) {
-      (void)output->set_summary(output->writer_ctx, s);
+    if (!cb->runtime->runProtectedCall(1, 1, "gl.dbg.type_visualizer")) {
+      return cb->runtime->timedOutFlag() ? GRIDLOCK_ERR_TIMEOUT : GRIDLOCK_ERR_EVAL_FAILED;
     }
-    lua_getfield(L, resIdx, "children");
-    if (lua_istable(L, -1) && output->add_child) {
-      const int chIdx = lua_gettop(L);
-      const size_t n = glLuaRawLen(L, chIdx);
-      for (size_t i = 1u; i <= n; ++i) {
-        lua_rawgeti(L, chIdx, static_cast<int>(i));
-        if (lua_istable(L, -1)) {
-          const int cIdx = lua_gettop(L);
-          std::string cname, cval, ctype;
-          const char* ns = optFieldString(L, cIdx, "name", cname);
-          const char* vs = optFieldString(L, cIdx, "value", cval);
-          const char* ts = optFieldString(L, cIdx, "type", ctype);
-          (void)output->add_child(output->writer_ctx, ns ? ns : "", vs ? vs : "", ts ? ts : "");
-        }
-        lua_pop(L, 1);
+    if (!cb->runtime->isStateActive(L, cb->generation)) {
+      return GRIDLOCK_OK;
+    }
+
+    if (lua_isstring(L, -1)) {
+      if (output->set_summary) (void)output->set_summary(output->writer_ctx, lua_tostring(L, -1));
+    } else if (lua_istable(L, -1)) {
+      const int resIdx = lua_gettop(L);
+      std::string summary;
+      if (const char* s = optFieldString(L, resIdx, "summary", summary); s && output->set_summary) {
+        (void)output->set_summary(output->writer_ctx, s);
       }
+      lua_getfield(L, resIdx, "children");
+      if (lua_istable(L, -1) && output->add_child) {
+        const int chIdx = lua_gettop(L);
+        const size_t n = glLuaRawLen(L, chIdx);
+        for (size_t i = 1u; i <= n; ++i) {
+          lua_rawgeti(L, chIdx, static_cast<int>(i));
+          if (lua_istable(L, -1)) {
+            const int cIdx = lua_gettop(L);
+            std::string cname, cval, ctype;
+            const char* ns = optFieldString(L, cIdx, "name", cname);
+            const char* vs = optFieldString(L, cIdx, "value", cval);
+            const char* ts = optFieldString(L, cIdx, "type", ctype);
+            (void)output->add_child(output->writer_ctx, ns ? ns : "", vs ? vs : "", ts ? ts : "");
+          }
+          lua_pop(L, 1);
+        }
+      }
+      lua_pop(L, 1);
     }
     lua_pop(L, 1);
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_EVAL_FAILED;
   }
-  lua_pop(L, 1);
-  return GRIDLOCK_OK;
 }
 
 GridLockStatus GRIDLOCK_CALL trampolineStatusClickFn(void* pluginCtx,
                                                      const gridlock_host_api_t* /*host*/,
                                                      const char* itemIdUtf8) noexcept {
-  auto* slot = static_cast<LuaCallbackSlot*>(pluginCtx);
-  if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) {
-    return GRIDLOCK_ERR_INVALID_ARG;
+  try {
+    const auto cb = LuaVmRuntime::resolveCallback(pluginCtx);
+    if (!cb.has_value()) return GRIDLOCK_ERR_INVALID_ARG;
+    lua_State* L = cb->state;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, cb->luaFuncRef);
+    lua_pushstring(L, itemIdUtf8 ? itemIdUtf8 : "");
+    return cb->runtime->runProtectedCall(1, 0, "gl.ui.status_segment_click") ? GRIDLOCK_OK : GRIDLOCK_ERR_EVAL_FAILED;
+  } catch (...) {
+    return GRIDLOCK_ERR_EVAL_FAILED;
   }
-  LuaVmRuntime* rt = slot->runtime;
-  lua_State* L = rt->state();
-  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
-  lua_pushstring(L, itemIdUtf8 ? itemIdUtf8 : "");
-  return rt->runProtectedCall(1, 0, "gl.ui.status_segment_click") ? GRIDLOCK_OK : GRIDLOCK_ERR_EVAL_FAILED;
 }
 
 void GRIDLOCK_CALL trampolinePromptReplyFn(void* userData,
                                            bool accepted,
                                            const char* valueUtf8) noexcept {
-  auto* slot = static_cast<LuaCallbackSlot*>(userData);
-  if (!slot || !slot->runtime || !slot->runtime->state() || slot->luaFuncRef == LUA_NOREF) return;
-  LuaVmRuntime* rt = slot->runtime;
-  lua_State* L = rt->state();
-  lua_rawgeti(L, LUA_REGISTRYINDEX, slot->luaFuncRef);
-  lua_pushboolean(L, accepted ? 1 : 0);
-  lua_pushstring(L, valueUtf8 ? valueUtf8 : "");
-  (void)rt->runProtectedCall(2, 0, "gl.ui.prompt_input");
-  rt->releaseCallbackSlot(slot);
+  try {
+    const auto cb = LuaVmRuntime::resolveCallback(userData);
+    if (!cb.has_value()) return;
+    lua_State* L = cb->state;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, cb->luaFuncRef);
+    lua_pushboolean(L, accepted ? 1 : 0);
+    lua_pushstring(L, valueUtf8 ? valueUtf8 : "");
+    (void)cb->runtime->runProtectedCall(2, 0, "gl.ui.prompt_input");
+    LuaVmRuntime::releaseCallbackHandle(userData);
+  } catch (...) {
+    LuaVmRuntime::releaseCallbackHandle(userData);
+  }
 }
 
 // --- gl.dbg / gl.mpi ---
@@ -330,7 +340,7 @@ int l_dbg_send_mi_async(lua_State* L) {
   if (!rt || !rt->host()->dbg || !rt->host()->dbg->send_mi_async) return 0;
   const auto rank = static_cast<int32_t>(luaL_checkinteger(L, 1));
   const char* cmd = luaL_checkstring(L, 2);
-  LuaCallbackSlot* slot = nullptr;
+  void* slot = nullptr;
   gridlock_mi_reply_fn_t cb = nullptr;
   if (lua_isfunction(L, 3)) {
     slot = rt->retainCallback(3);
@@ -351,7 +361,7 @@ int l_dbg_read_register(lua_State* L) {
   if (regName.empty()) return luaL_error(L, "read_register requires a non-empty register name");
   if (regName[0] != '$') regName.insert(regName.begin(), '$');
   const std::string cmd = "-data-evaluate-expression \"(unsigned long long)" + regName + "\"";
-  LuaCallbackSlot* slot = nullptr;
+  void* slot = nullptr;
   gridlock_mi_reply_fn_t cb = nullptr;
   if (lua_isfunction(L, 3)) {
     slot = rt->retainCallback(3);
@@ -381,7 +391,7 @@ int l_dbg_read_memory(lua_State* L) {
   if (addrStr.empty() || byteLenRaw <= 0) return luaL_error(L, "read_memory requires valid address and positive length");
   const long long clampedLen = std::min<long long>(static_cast<long long>(byteLenRaw), 1048576LL);
   const std::string cmd = "-data-read-memory-bytes " + addrStr + " " + std::to_string(clampedLen);
-  LuaCallbackSlot* slot = nullptr;
+  void* slot = nullptr;
   gridlock_mi_reply_fn_t cb = nullptr;
   if (lua_isfunction(L, 4)) {
     slot = rt->retainCallback(4);
@@ -405,7 +415,7 @@ int l_dbg_register_type_visualizer(lua_State* L) {
 
   lua_getfield(L, 1, "format");
   luaL_checktype(L, -1, LUA_TFUNCTION);
-  LuaCallbackSlot* slot = rt->retainCallback(-1, visId);
+  void* slot = rt->retainCallback(-1, visId);
   lua_pop(L, 1);
 
   gridlock_type_visualizer_desc_t desc{};
@@ -616,7 +626,7 @@ int l_ui_set_status_segment(lua_State* L) {
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
   desc.segment_id_utf8 = segId;
   desc.text_utf8 = text;
-  LuaCallbackSlot* slot = nullptr;
+  void* slot = nullptr;
   if (lua_istable(L, 3)) {
     desc.tooltip_utf8 = optFieldString(L, 3, "tooltip", tip);
     desc.color_token_utf8 = optFieldString(L, 3, "color", color);
@@ -656,7 +666,7 @@ int l_ui_prompt_input(lua_State* L) {
   desc.label_utf8 = optFieldString(L, 1, "label", label);
   desc.default_value_utf8 = optFieldString(L, 1, "default", defVal);
   desc.placeholder_utf8 = optFieldString(L, 1, "placeholder", ph);
-  LuaCallbackSlot* slot = rt->retainCallback(2);
+  void* slot = rt->retainCallback(2);
   const GridLockStatus st = rt->host()->ui->prompt_input(rt->host()->host_ctx, &desc, &trampolinePromptReplyFn, slot);
   if (st != GRIDLOCK_OK) rt->releaseCallbackSlot(slot);
   lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);

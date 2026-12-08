@@ -1055,6 +1055,15 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     add_dependencies(gridlock_lua_plugin_tests gridlock_lua)
     gridlock_register_offscreen_test(lua_plugin_tests gridlock_lua_plugin_tests)
 
+    add_executable(gridlock_lua_vm_lifetimes_tests tests/core/test_lua_vm_lifetimes.cpp)
+    target_include_directories(gridlock_lua_vm_lifetimes_tests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+    target_compile_definitions(gridlock_lua_vm_lifetimes_tests PRIVATE
+      GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
+    )
+    target_link_libraries(gridlock_lua_vm_lifetimes_tests PRIVATE Qt6::Core Qt6::Test)
+    add_dependencies(gridlock_lua_vm_lifetimes_tests gridlock_lua)
+    gridlock_register_offscreen_test(lua_vm_lifetimes_tests gridlock_lua_vm_lifetimes_tests)
+
     add_executable(test_lua_api_doc_coverage tests/core/test_lua_api_doc_coverage.cpp)
     target_compile_definitions(test_lua_api_doc_coverage PRIVATE
       GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
