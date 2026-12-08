@@ -15,6 +15,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QPointer>
 #include <QFrame>
 #include <QHash>
 #include <QLabel>
@@ -134,7 +135,7 @@ class EventPointEditorDialog : public QDialog {
   void repopulateTargetEventPointCombos();
 
   core::execution::EventPointRegistry* m_registry = nullptr;
-  IBackendCoordinator* m_coordinator = nullptr;
+  QPointer<IBackendCoordinator> m_coordinator;
   core::execution::SessionRuntimeContext m_runtimeCtx{};
   uint64_t m_createdId = 0;
   int m_threadScopeRank = 0;

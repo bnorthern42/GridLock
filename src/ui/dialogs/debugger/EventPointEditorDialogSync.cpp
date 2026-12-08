@@ -7,6 +7,7 @@
 #include "EventPointEditorDialog.hpp"
 
 #include <QClipboard>
+#include <QDebug>
 #include <QGuiApplication>
 #include <QStringList>
 
@@ -31,19 +32,37 @@ void parseFileLineSpec(const QString& raw, QString* outFile, int* outLine, QStri
   if (outSymbol) *outSymbol = trimmed;
 }
 
-QVector<int> expandRankTargets(const TriggerScope& scope) {
+QVector<int> expandRankTargets(const TriggerScope& scope, const IBackendCoordinator* coordinator) {
+  constexpr int64_t kMaxExpandedRankSpan = 4096;
+  const int procCount = coordinator ? coordinator->processCount() : 0;
   switch (scope.kind) {
     case TriggerScopeKind::AllRanks:
       return {-1};
     case TriggerScopeKind::RankRange: {
+      const int64_t lo = std::max<int64_t>(0, std::min(scope.rangeStart, scope.rangeEnd));
+      int64_t hi = std::max(scope.rangeStart, scope.rangeEnd);
+      if (procCount > 0) hi = std::min<int64_t>(hi, static_cast<int64_t>(procCount) - 1);
+      hi = std::min<int64_t>(hi, lo + kMaxExpandedRankSpan - 1);
       QVector<int> out;
-      for (int r = scope.rangeStart; r <= scope.rangeEnd; ++r) out.append(r);
+      if (hi >= lo) {
+        out.reserve(static_cast<qsizetype>(hi - lo + 1));
+        for (int64_t r = lo; r <= hi; ++r) out.append(static_cast<int>(r));
+      }
       return out.isEmpty() ? QVector<int>{-1} : out;
     }
-    case TriggerScopeKind::RankList:
-      return scope.ranks.isEmpty() ? QVector<int>{-1} : scope.ranks;
+    case TriggerScopeKind::RankList: {
+      QVector<int> out;
+      out.reserve(std::min<qsizetype>(scope.ranks.size(), static_cast<qsizetype>(kMaxExpandedRankSpan)));
+      for (int r : scope.ranks) {
+        if (r < 0) continue;
+        if (procCount > 0 && r >= procCount) continue;
+        out.append(r);
+        if (out.size() >= kMaxExpandedRankSpan) break;
+      }
+      return out.isEmpty() ? QVector<int>{-1} : out;
+    }
     case TriggerScopeKind::CurrentThread:
-      return {scope.targetRank};
+      return {std::max(0, scope.targetRank)};
   }
   return {-1};
 }
@@ -185,7 +204,7 @@ EventPointSpec EventPointEditorDialog::buildSpec() const {
 void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
                                                    IBackendCoordinator* coordinator) {
   if (!coordinator || !spec.enabled) return;
-  const QVector<int> rankTargets = expandRankTargets(spec.scope);
+  const QVector<int> rankTargets = expandRankTargets(spec.scope, coordinator);
 
   switch (spec.type) {
     case EventPointType::SourceBreakpoint:
@@ -227,11 +246,21 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
       break;
     case EventPointType::Catchpoint: {
       CatchpointSpec cp;
-      if (spec.catchKind == CatchpointEventKind::CppCatch) cp.kind = CatchpointSpec::Kind::CppCatch;
-      else if (spec.catchKind == CatchpointEventKind::Syscall) cp.kind = CatchpointSpec::Kind::Syscall;
-      else if (spec.catchKind == CatchpointEventKind::LoadLib) cp.kind = CatchpointSpec::Kind::LoadLib;
-      else if (spec.catchKind == CatchpointEventKind::UnloadLib) cp.kind = CatchpointSpec::Kind::UnloadLib;
-      else cp.kind = CatchpointSpec::Kind::CppThrow;
+      bool supported = true;
+      switch (spec.catchKind) {
+        case CatchpointEventKind::CppThrow: cp.kind = CatchpointSpec::Kind::CppThrow; break;
+        case CatchpointEventKind::CppRethrow: cp.kind = CatchpointSpec::Kind::CppRethrow; break;
+        case CatchpointEventKind::CppCatch: cp.kind = CatchpointSpec::Kind::CppCatch; break;
+        case CatchpointEventKind::Syscall: cp.kind = CatchpointSpec::Kind::Syscall; break;
+        case CatchpointEventKind::LoadLib: cp.kind = CatchpointSpec::Kind::LoadLib; break;
+        case CatchpointEventKind::UnloadLib: cp.kind = CatchpointSpec::Kind::UnloadLib; break;
+        case CatchpointEventKind::Fork:
+        case CatchpointEventKind::Exec:
+          supported = false;
+          qWarning() << "[ExecutionControl] Fork/Exec catchpoints are not supported by the active backend coordinator.";
+          break;
+      }
+      if (!supported) break;
       cp.filter = spec.catchFilter;
       cp.enabled = true;
       coordinator->insertCatchpoint(cp);
@@ -246,8 +275,8 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
       break;
     case EventPointType::Timepoint: {
       // Install paired Start (T0) and End (T1) probes across their respective MPI rank scopes.
-      const QVector<int> startRanks = expandRankTargets(spec.effectiveStartScope());
-      const QVector<int> endRanks = expandRankTargets(spec.effectiveEndScope());
+      const QVector<int> startRanks = expandRankTargets(spec.effectiveStartScope(), coordinator);
+      const QVector<int> endRanks = expandRankTargets(spec.effectiveEndScope(), coordinator);
       if (!spec.file.isEmpty() && spec.line > 0) {
         for (int rf : startRanks) {
           coordinator->setBreakpoint(spec.file, spec.line, spec.condition, rf);

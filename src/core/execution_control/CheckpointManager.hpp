@@ -8,8 +8,10 @@
 
 #include "../hpc/IBackendCoordinator.hpp"
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -20,6 +22,7 @@ namespace gridlock::core::execution {
 /** @brief Metadata record for a per-rank Copy-on-Write checkpoint triggered by an event point or user. */
 struct EventCheckpointRecord {
   int checkpointId = 0;
+  int backendCheckpointId = -1;  ///< Actual per-rank GDB checkpoint ID correlated from `checkpointsReady`.
   uint64_t eventPointId = 0;
   QString eventPointCode;
   int rank = 0;
@@ -67,10 +70,15 @@ class CheckpointManager : public QObject {
   void checkpointCreated(const gridlock::core::execution::EventCheckpointRecord& record);
 
  private:
+  void onBackendCheckpointsReady(int rank, const QVector<ProcessCheckpoint>& checkpoints);
+
   QPointer<IBackendCoordinator> m_coordinator;
+  QMetaObject::Connection m_checkpointsReadyConn;
   int m_maxRetainedPerRank = 16;
   int m_nextCheckpointId = 1;
   QVector<EventCheckpointRecord> m_records;
+  QHash<int, int> m_pendingEvictionsByRank;
+  QHash<int, QSet<int>> m_deletedBackendIdsByRank;
 };
 
 }  // namespace gridlock::core::execution

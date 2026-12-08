@@ -758,7 +758,7 @@ void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
     m_breakpointRankMeta.clear();
     gridlock::core::BreakpointManager::instance().loadFromConfig(targetBinary);
     loadPersistedTimepoints(targetBinary);
-    QSettings prefs(QStringLiteral("gridlock"), QStringLiteral("preferences"));
+    QSettings prefs(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     if (prefs.value(QStringLiteral("behavior/restore_breakpoints"), QStringLiteral("Always"))
             .toString()
             .compare(QStringLiteral("Never"), Qt::CaseInsensitive) == 0) {

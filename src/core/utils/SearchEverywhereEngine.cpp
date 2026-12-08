@@ -534,16 +534,25 @@ QString SearchEverywhereEngine::loadFilePreviewSnippet(const QString& filePath,
 
     constexpr int kMaxLinesRead = 250;
     constexpr qint64 kMaxBytesRead = 32 * 1024;
+    constexpr qint64 kMaxScanBytes = 16LL * 1024 * 1024;
 
     QStringList rawLines;
     QTextStream in(&file);
     int cur = 0;
-    qint64 bytesRead = 0;
-    while (!in.atEnd() && cur < endLine && cur < kMaxLinesRead && bytesRead < kMaxBytesRead) {
+    qint64 scannedBytes = 0;
+    qint64 snippetBytes = 0;
+    while (!in.atEnd() && cur < endLine) {
         const QString line = in.readLine();
         ++cur;
-        bytesRead += static_cast<qint64>(line.size()) + 1;
-        if (cur >= startLine) rawLines.append(line);
+        const qint64 lineBytes = static_cast<qint64>(line.size()) + 1;
+        scannedBytes += lineBytes;
+        if (cur < startLine) {
+            if (scannedBytes >= kMaxScanBytes) break;
+            continue;
+        }
+        if (rawLines.size() >= kMaxLinesRead || snippetBytes >= kMaxBytesRead) break;
+        rawLines.append(line);
+        snippetBytes += lineBytes;
     }
     if (rawLines.isEmpty()) return QString();
 

@@ -289,7 +289,7 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
 
 void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QString& absolutePath) const {
     if (!view || absolutePath.isEmpty()) return;
-    QSettings prefs(QStringLiteral("gridlock"), QStringLiteral("preferences"));
+    QSettings prefs(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     if (prefs.value(QStringLiteral("behavior/restore_breakpoints"), QStringLiteral("Always"))
             .toString()
             .compare(QStringLiteral("Never"), Qt::CaseInsensitive) == 0) {

@@ -5,6 +5,7 @@
 
 #include "CheckpointDialog.hpp"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -97,8 +98,12 @@ CheckpointSafetyReport inspectProcessCheckpointSafety(qint64 pid, const QString&
   };
 
   // 1. Scan `<procRoot>/<pid>/fd` symlink targets for RDMA/GPU device nodes, IPC sockets/pipes, and writable files.
-  const QDir fdDir(fdDirPath);
-  if (fdDir.exists()) {
+  bool fdReadable = false;
+  const QByteArray fdNativePath = QFile::encodeName(fdDirPath);
+  if (DIR* fdStream = ::opendir(fdNativePath.constData()); fdStream != nullptr) {
+    fdReadable = true;
+    ::closedir(fdStream);
+    const QDir fdDir(fdDirPath);
     const QFileInfoList entries = fdDir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System, QDir::Name);
     for (const QFileInfo& fi : entries) {
       const QString fdName = fi.fileName();
@@ -122,8 +127,10 @@ CheckpointSafetyReport inspectProcessCheckpointSafety(qint64 pid, const QString&
   }
 
   // 2. Scan `<procRoot>/<pid>/maps` for shared-memory IPC, RDMA fabric, and GPU driver VMAs.
+  bool mapsReadable = false;
   QFile mapsFile(mapsPath);
   if (mapsFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    mapsReadable = true;
     QTextStream ts(&mapsFile);
     static const QRegularExpression wsRe(QStringLiteral("\\s+"));
     while (!ts.atEnd()) {
@@ -155,6 +162,15 @@ CheckpointSafetyReport inspectProcessCheckpointSafety(qint64 pid, const QString&
     report.summary = QStringLiteral(
         "PID %1 holds %2 RDMA/GPU device mapping(s). Forking a checkpoint can trigger EFAULT or driver faults.")
         .arg(pid).arg(report.blockers.size());
+  } else if (!fdReadable || !mapsReadable) {
+    QStringList unreadable;
+    if (!fdReadable) unreadable.append(fdDirPath);
+    if (!mapsReadable) unreadable.append(mapsPath);
+    report.level = SafetyLevel::NotEvaluated;
+    report.badgeText = QStringLiteral("Not Evaluated");
+    report.summary = QStringLiteral(
+        "PID %1 could not be fully inspected (unreadable: %2); checkpoint safety is Not Evaluated.")
+        .arg(pid).arg(unreadable.join(QStringLiteral(", ")));
   } else if (!report.warnings.isEmpty()) {
     report.level = SafetyLevel::Warning;
     report.badgeText = QStringLiteral("WARNING: Active Sockets / Pipes / SHM");

@@ -84,6 +84,11 @@ public:
     static int fuzzyScore(const QString& pattern, const QString& candidate,
                           QVector<int>* matchedIndices = nullptr);
 
+    /** @brief Uniform strict-weak-ordering comparator for mixed static/dynamic palette hits. */
+    static bool compareScoredOrder(int scoreA, qsizetype titleLenA, bool isDynamicA, int indexA,
+                                   int scoreB, qsizetype titleLenB, bool isDynamicB, int indexB,
+                                   bool hasQuery) noexcept;
+
     void setItems(const QVector<PaletteItem>& items);
     void addItem(const PaletteItem& item);
     void clearItems();

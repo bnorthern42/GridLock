@@ -342,8 +342,11 @@ void ConfigManager::saveBreakpointConfigs(const QList<BreakpointConfig>& configs
     s.setValue("rank", configs[i].rankFilter);
     s.setValue("cond", configs[i].condition);
     s.setValue("ignore", qMax(0, configs[i].ignoreCount));
-    s.setValue("log", configs[i].logMessage);
+    const QString effectiveLog = !configs[i].logTemplate.isEmpty() ? configs[i].logTemplate : configs[i].logMessage;
+    s.setValue("log", effectiveLog);
     s.setValue("enabled", configs[i].enabled);
+    s.setValue("is_logpoint", configs[i].isLogpoint || !effectiveLog.isEmpty());
+    s.setValue("auto_continue", configs[i].autoContinue);
     s.setValue("symbol", configs[i].symbol.trimmed());
     s.setValue("pending", configs[i].pending);
   }

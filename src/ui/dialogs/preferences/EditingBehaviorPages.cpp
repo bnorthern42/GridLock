@@ -166,7 +166,7 @@ int EditingSettingsPage::gutterMaxWidthPx() const {
  * @brief Restores editing preferences from user settings storage.
  */
 void EditingSettingsPage::loadFromSettings() {
-    QSettings s("gridlock", "debugger");
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     auto& cfg = gridlock::core::ConfigManager::instance();
     m_tabWidthBox->setValue(s.value("editing/tab_width", 4).toInt());
     m_indentModeCombo->setCurrentIndex(
@@ -305,7 +305,7 @@ QString BehaviorSettingsPage::vcsExecutablePath() const {
  * @brief Syncs behavior settings from persistent application state.
  */
 void BehaviorSettingsPage::loadFromSettings() {
-    QSettings s("gridlock", "debugger");
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int rbIdx = m_restoreBreakpointsCheck->findText(
         s.value("behavior/restore_breakpoints", "Always").toString());
     if (rbIdx >= 0) m_restoreBreakpointsCheck->setCurrentIndex(rbIdx);

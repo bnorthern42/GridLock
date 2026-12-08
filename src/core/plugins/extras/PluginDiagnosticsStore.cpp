@@ -174,32 +174,53 @@ GridLockStatus GRIDLOCK_CALL PluginDiagnosticsStore::cbSetDiagnostics(
     }
 
     const size_t clampedCount = std::min(itemCount, kMaxDiagnosticsPerPublish);
-    QVector<PluginDiagnosticRecord> parsed;
-    parsed.reserve(static_cast<qsizetype>(clampedCount));
     for (size_t i = 0u; i < clampedCount; ++i) {
-      const auto& raw = items[i];
-      if (raw.struct_size != 0u && raw.struct_size < sizeof(gridlock_diagnostic_item_t)) {
+      if (items[i].struct_size != 0u &&
+          items[i].struct_size < sizeof(gridlock_diagnostic_item_t)) {
         return GRIDLOCK_ERR_ABI_MISMATCH;
       }
-      PluginDiagnosticRecord rec;
-      rec.ownerPluginId = ownerId;
-      rec.bufferId = bufId;
-      rec.nsId = nsId;
-      rec.line = std::max(1u, raw.line);
-      rec.col = raw.col;
-      rec.endCol = raw.end_col;
-      rec.severity = std::clamp<int32_t>(raw.severity, GRIDLOCK_DIAG_HINT, GRIDLOCK_DIAG_ERROR);
-      rec.code = sanitizeDiagText(raw.code_utf8);
-      rec.message = sanitizeDiagText(raw.message_utf8);
-      if (self->m_bufferStore) {
-        rec.startAnchorId = self->m_bufferStore->createBufferAnchor(
-            bufId, rec.line, rec.col, core::editor::Gravity::Right);
-        if (rec.endCol > rec.col) {
-          rec.endAnchorId = self->m_bufferStore->createBufferAnchor(
-              bufId, rec.line, rec.endCol, core::editor::Gravity::Left);
+    }
+
+    QVector<PluginDiagnosticRecord> parsed;
+    parsed.reserve(static_cast<qsizetype>(clampedCount));
+    auto rollbackParsedAnchors = [&]() noexcept {
+      if (!self->m_bufferStore) return;
+      for (const auto& rec : parsed) {
+        if (rec.startAnchorId != core::editor::kInvalidAnchorId) {
+          self->m_bufferStore->removeBufferAnchor(rec.bufferId, rec.startAnchorId);
+        }
+        if (rec.endAnchorId != core::editor::kInvalidAnchorId) {
+          self->m_bufferStore->removeBufferAnchor(rec.bufferId, rec.endAnchorId);
         }
       }
-      parsed.append(std::move(rec));
+      parsed.clear();
+    };
+    try {
+      for (size_t i = 0u; i < clampedCount; ++i) {
+        const auto& raw = items[i];
+        PluginDiagnosticRecord rec;
+        rec.ownerPluginId = ownerId;
+        rec.bufferId = bufId;
+        rec.nsId = nsId;
+        rec.line = std::max(1u, raw.line);
+        rec.col = raw.col;
+        rec.endCol = raw.end_col;
+        rec.severity = std::clamp<int32_t>(raw.severity, GRIDLOCK_DIAG_HINT, GRIDLOCK_DIAG_ERROR);
+        rec.code = sanitizeDiagText(raw.code_utf8);
+        rec.message = sanitizeDiagText(raw.message_utf8);
+        if (self->m_bufferStore) {
+          rec.startAnchorId = self->m_bufferStore->createBufferAnchor(
+              bufId, rec.line, rec.col, core::editor::Gravity::Right);
+          if (rec.endCol > rec.col) {
+            rec.endAnchorId = self->m_bufferStore->createBufferAnchor(
+                bufId, rec.line, rec.endCol, core::editor::Gravity::Left);
+          }
+        }
+        parsed.append(std::move(rec));
+      }
+    } catch (...) {
+      rollbackParsedAnchors();
+      throw;
     }
 
     {

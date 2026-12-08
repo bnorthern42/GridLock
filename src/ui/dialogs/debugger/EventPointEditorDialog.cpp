@@ -439,6 +439,20 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
     m_actionEditor->applyCapabilities(m_runtimeCtx);
   }
 
+  auto ensureEnabledSelection = [](QComboBox* combo, QStandardItemModel* model) {
+    if (!combo || !model) return;
+    const int cur = combo->currentIndex();
+    if (cur >= 0 && cur < model->rowCount()) {
+      if (auto* item = model->item(cur); item && (item->flags() & Qt::ItemIsEnabled)) return;
+    }
+    for (int i = 0; i < model->rowCount(); ++i) {
+      if (auto* item = model->item(i); item && (item->flags() & Qt::ItemIsEnabled)) {
+        combo->setCurrentIndex(i);
+        return;
+      }
+    }
+  };
+
   if (m_catchKindCombo) {
     if (auto* model = qobject_cast<QStandardItemModel*>(m_catchKindCombo->model())) {
       for (int i = 0; i < model->rowCount(); ++i) {
@@ -453,6 +467,7 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
                             : (item->flags() & ~Qt::ItemIsEnabled));
         }
       }
+      ensureEnabledSelection(m_catchKindCombo, model);
     }
   }
   if (m_watchAccessCombo) {
@@ -463,6 +478,7 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
                                               : (item->flags() & ~Qt::ItemIsEnabled));
         }
       }
+      ensureEnabledSelection(m_watchAccessCombo, model);
     }
   }
 }

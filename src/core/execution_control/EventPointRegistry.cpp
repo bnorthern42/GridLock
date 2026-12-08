@@ -252,7 +252,10 @@ EventPointRegistry& EventPointRegistry::instance() {
 }
 
 QString EventPointRegistry::allocateDisplayCode(EventPointType type) {
-  const auto idx = std::min<size_t>(6, static_cast<size_t>(type));
+  // Share a single BP- sequence counter across SourceBreakpoint and SymbolicBreakpoint so BP-001 never collides.
+  const size_t idx = (type == EventPointType::SymbolicBreakpoint)
+                         ? 0u
+                         : std::min<size_t>(6, static_cast<size_t>(type));
   const uint32_t seq = m_nextSeqByType[idx]++;
   const char* prefix = "BP";
   switch (type) {

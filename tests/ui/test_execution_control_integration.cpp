@@ -59,13 +59,26 @@ class IntegrationSpyCoordinator final : public IBackendCoordinator {
   }
   void createCheckpoint(int rank, const QString& note) override {
     createdCheckpoints.append({rank, note});
+    const int backendId = 100 + (++nextBackendIdByRank[rank]);
+    ProcessCheckpoint cp;
+    cp.id = backendId;
+    cp.rank = rank;
+    cp.note = note;
+    checkpointsByRank[rank].append(cp);
+    emit checkpointsReady(rank, checkpointsByRank[rank]);
   }
   void deleteCheckpoint(int rank, int checkpointId) override {
     deletedCheckpoints.append({rank, checkpointId});
+    auto& list = checkpointsByRank[rank];
+    for (int i = list.size() - 1; i >= 0; --i) {
+      if (list[i].id == checkpointId) list.removeAt(i);
+    }
   }
 
   struct ArmedBp { QString file; int line; int rankFilter; };
   qint64 fakePid = 0;  // 0 = detached (Not Evaluated)
+  QHash<int, int> nextBackendIdByRank;
+  QHash<int, QList<ProcessCheckpoint>> checkpointsByRank;
   QVector<ArmedBp> armedBreakpoints;
   QVector<SignalDisposition> signalCalls;
   QVector<QPair<int, QString>> createdCheckpoints;
@@ -79,11 +92,20 @@ class TestExecutionControlIntegration : public QObject {
 
  private slots:
   void testHonestPreAttachCheckpointSafetyNotEvaluatedAndPerRankLabel() {
-    // 1. Standalone safety inspector must return `NotEvaluated` (never `Safe` / `"SAFE"`) when PID <= 0!
+    // 1. Standalone safety inspector must return `NotEvaluated` (never `Safe` / `"SAFE"`) when PID <= 0
+    //    or when `/proc/<pid>/fd` or `/proc/<pid>/maps` cannot be read!
     const auto repDetached = gridlock::ui::inspectProcessCheckpointSafety(0);
     QCOMPARE(repDetached.level, gridlock::ui::SafetyLevel::NotEvaluated);
     QCOMPARE(repDetached.badgeText, QStringLiteral("Not Evaluated"));
     QVERIFY(!repDetached.badgeText.contains(QStringLiteral("SAFE")));
+
+    QTemporaryDir fakeProcDir;
+    QVERIFY(fakeProcDir.isValid());
+    QVERIFY(QDir(fakeProcDir.path()).mkpath(QStringLiteral("7777/fd")));
+    // Missing `maps` file -> cannot claim SAFE; must report NotEvaluated.
+    const auto repPartial = gridlock::ui::inspectProcessCheckpointSafety(7777, fakeProcDir.path());
+    QCOMPARE(repPartial.level, gridlock::ui::SafetyLevel::NotEvaluated);
+    QCOMPARE(repPartial.badgeText, QStringLiteral("Not Evaluated"));
 
     // 2. Embedded `CheckpointPage` in `ExecutionControlDock` must show `Not Evaluated`
     //    and explicitly label checkpoints as "Per-Rank Process Checkpoints"!
@@ -142,8 +164,13 @@ class TestExecutionControlIntegration : public QObject {
 
     QCOMPARE(spy.createdCheckpoints.size(), 5);
     QCOMPARE(spy.deletedCheckpoints.size(), 2);
+    // Eviction must pass the real backend GDB checkpoint IDs (101, 102), not local sequence IDs!
+    QCOMPARE(spy.deletedCheckpoints[0], qMakePair(2, 101));
+    QCOMPARE(spy.deletedCheckpoints[1], qMakePair(2, 102));
     const auto rank2Recs = ckptMgr.recordsForRank(2);
     QCOMPARE(rank2Recs.size(), 3);
+    QCOMPARE(rank2Recs.front().backendCheckpointId, 103);
+    QCOMPARE(rank2Recs.back().backendCheckpointId, 105);
     QCOMPARE(rank2Recs.back().eventPointId, epId);
     QCOMPARE(rank2Recs.back().rank, 2);
     QCOMPARE(rank2Recs.back().callsite, QStringLiteral("solver.cpp:120"));

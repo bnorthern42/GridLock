@@ -258,6 +258,21 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
             flushProgramOutputBatch();
         }
     });
+    auto finalizeFailedStart = [this, proc, program](const QString& reason) {
+        if (!proc || proc->property("gridlock_start_failed_handled").toBool()) return;
+        proc->setProperty("gridlock_start_failed_handled", true);
+        appendProgramOutput(-1, QStringLiteral("[Failed to launch '%1': %2]").arg(program, reason), true);
+        flushProgramOutputBatch();
+        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("IDLE"));
+        if (m_nonDebugRunProcess == proc) m_nonDebugRunProcess.clear();
+        proc->deleteLater();
+    };
+    connect(proc, &QProcess::errorOccurred, this,
+            [finalizeFailedStart, proc](QProcess::ProcessError err) {
+                if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+                    finalizeFailedStart(proc->errorString());
+                }
+            });
     connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [this, proc](int code, QProcess::ExitStatus) {
                 const QString tail = QString::fromUtf8(proc->readAllStandardOutput());
@@ -269,8 +284,21 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
                 proc->deleteLater();
             });
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING (NO DEBUG)"));
+    QPointer<QProcess> procGuard(proc);
     proc->start(program, execArgs);
-    return proc->waitForStarted(1500);
+    if (!proc->waitForStarted(1500)) {
+        if (procGuard && procGuard->state() == QProcess::NotRunning) {
+            const QString errStr = procGuard->errorString().isEmpty()
+                                       ? QStringLiteral("Process failed to start within timeout")
+                                       : procGuard->errorString();
+            finalizeFailedStart(errStr);
+        } else if (procGuard) {
+            procGuard->kill();
+            finalizeFailedStart(QStringLiteral("Process start timed out"));
+        }
+        return false;
+    }
+    return true;
 }
 
 bool MainWindow::attachToProcessWorkflow(qint64 explicitPid) { return attachToRunningProcesses(explicitPid > 0 ? QList<qint64>{explicitPid} : QList<qint64>{}); }

@@ -425,7 +425,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
               const QString hitFile = it->file;
               const int hitLine = it->line;
               it->remainingRanks.remove(rankId);
-              if (it->remainingRanks.isEmpty()) m_pendingBreakpoints.erase(it);
+              if (it->remainingRanks.isEmpty()) {
+                m_breakpointExtras.remove(QStringLiteral("%1:%2").arg(hitFile).arg(hitLine));
+                m_pendingBreakpoints.erase(it);
+              }
               emit temporaryBreakpointHit(rankId, hitFile, hitLine);
               break;
             }

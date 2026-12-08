@@ -58,4 +58,9 @@ private slots:
      * @brief Tests atomic workspace.toml section preservation, confirm_quit INI unification, Slurm pruning, and ephemeral port probing.
      */
     void testSessionMergeConfirmQuitAndSlurmHardening();
+
+    /**
+     * @brief Tests session_breakpoints isolation, INI logpoint round-trip, non-table [terminal] recovery, and deep SearchEverywhere preview snippets.
+     */
+    void testSessionBreakpointsIniLogpointsTerminalRecoveryAndDeepPreview();
 };

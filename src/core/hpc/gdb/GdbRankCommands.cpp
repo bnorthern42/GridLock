@@ -209,6 +209,7 @@ void GdbRankCoordinator::clearBreakpoints() {
   m_pendingRegexBreakpoints.clear();
   m_regexCreatedBreakpoints.clear();
   m_rankTemporaryBkptIds.clear();
+  m_breakpointExtras.clear();
   m_breakpointsCleared = true;
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
@@ -265,6 +266,7 @@ void GdbRankCoordinator::broadcastBreakpoint(const QString& file, int line, bool
     setProperty("gl_pending_bp_rank_key", QString());
   }
   if (isSet) { setBreakpoint(file, line, condition, resolvedRank); return; }
+  m_breakpointExtras.remove(locStr);
   m_pendingBreakpoints.erase(
       std::remove_if(m_pendingBreakpoints.begin(), m_pendingBreakpoints.end(),
                      [&](const PendingBreakpoint& bp) { return bp.file == file && bp.line == line; }),

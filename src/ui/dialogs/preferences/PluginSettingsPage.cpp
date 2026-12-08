@@ -783,7 +783,7 @@ void PluginSettingsPage::triggerRestartNow() {
   else (void)applyChanges();
   if (MainWindow* mw = resolveMainWindow(); mw != nullptr && !mw->activeWorkspaceDirectory().isEmpty()) mw->saveSession(false);
   gridlock::core::ConfigManager::instance().saveGlobalConfig();
-  QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger")).sync();
+  QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat).sync();
   emit restartRequested();
   if (auto* dlg = qobject_cast<QDialog*>(window())) dlg->accept();
   if (qEnvironmentVariableIntValue("GRIDLOCK_DRY_RUN_SELF_RESTART") == 1) {

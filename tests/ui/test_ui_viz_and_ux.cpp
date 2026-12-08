@@ -78,6 +78,33 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     const int srcScore = CommandPaletteDialog::fuzzyScore(QStringLiteral("main"), QStringLiteral("src/main.cpp")), objScore = CommandPaletteDialog::fuzzyScore(QStringLiteral("main"), QStringLiteral("builddir/main.cpp.o"));
     QVERIFY(dtpExact > 0 && dtpExact > dtpLoose && dtpIdx.size() == 3 && drExact > 0 && drExact > drLoose && drIdx.size() == 6 && CommandPaletteDialog::fuzzyScore(QStringLiteral("zqx_nomatch"), QStringLiteral("tutorial/deadlock_ring.cpp"), &badIdx) == -1 && badIdx.isEmpty());
     QVERIFY(mwcUpper > 0 && mwcLower > 0 && mwcUpper > mwcOther && mwcIdx.size() == 3 && grcCamel > 0 && grcIdx.size() == 3 && srcScore > objScore);
+    // Verify strict weak ordering (irreflexivity, asymmetry, transitivity) across mixed static & dynamic palette hits.
+    struct MockKey { int score; qsizetype len; bool dyn; int idx; };
+    const QVector<MockKey> keys = {
+        {100, 10, false, 0}, {100, 12, true, 1}, {100, 5, false, 2},
+        {100, 5, true, 0},   {100, 5, false, 1}, {80, 3, true, 3},
+    };
+    auto cmp = [](const MockKey& a, const MockKey& b) {
+        return CommandPaletteDialog::compareScoredOrder(a.score, a.len, a.dyn, a.idx, b.score, b.len, b.dyn, b.idx, true);
+    };
+    for (int i = 0; i < keys.size(); ++i) {
+        QVERIFY(!cmp(keys[i], keys[i]));
+        for (int j = 0; j < keys.size(); ++j) {
+            if (cmp(keys[i], keys[j])) QVERIFY(!cmp(keys[j], keys[i]));
+            for (int k = 0; k < keys.size(); ++k) {
+                if (cmp(keys[i], keys[j]) && cmp(keys[j], keys[k])) QVERIFY(cmp(keys[i], keys[k]));
+            }
+        }
+    }
+    // Verify unified ThemePalettes polarity & swatches for solarized_dark (dark) and paper_nord (light).
+    QCOMPARE(gridlock::core::ThemeManager::polarityForTheme(u"solarized_dark"), gridlock::core::managers::ThemePolarity::Dark);
+    QCOMPARE(gridlock::core::ThemeManager::polarityForTheme(u"paper_nord"), gridlock::core::managers::ThemePolarity::Light);
+    QVERIFY(!gridlock::core::ThemeManager::isLightTheme(QStringLiteral("solarized_dark")));
+    QVERIFY(gridlock::core::ThemeManager::isLightTheme(QStringLiteral("paper_nord")));
+    QVERIFY(gridlock::core::ThemeManager::themeSwatchColors(QStringLiteral("solarized_dark")) !=
+            gridlock::core::ThemeManager::themeSwatchColors(QStringLiteral("solarized_light")));
+    QVERIFY(gridlock::core::ThemeManager::themeSwatchColors(QStringLiteral("paper_nord")) !=
+            gridlock::core::ThemeManager::themeSwatchColors(QStringLiteral("nord_dark")));
     int firedId = -1; CommandPaletteDialog palette;
     palette.setItems({{PaletteItem::Category::Action, QStringLiteral("Debug: Attach to Process..."), QStringLiteral("Menu -> File"), QStringLiteral("Ctrl+Alt+P"), [&]() { firedId = 1; }}, {PaletteItem::Category::Action, QStringLiteral("Tools: Build Target"), QStringLiteral("Menu -> Tools"), QStringLiteral("Ctrl+B"), [&]() { firedId = 2; }}, {PaletteItem::Category::File, QStringLiteral("tutorial/deadlock_ring.cpp"), QStringLiteral("tutorial"), QStringLiteral("C/C++"), [&]() { firedId = 3; }}, {PaletteItem::Category::Symbol, QStringLiteral("DeeplyNested"), QStringLiteral("inspection_demo.cpp:6"), QStringLiteral("Struct"), [&]() { firedId = 4; }}, {PaletteItem::Category::Rank, QStringLiteral("Rank 2"), QStringLiteral("Focus MPI Rank 2 (PAUSED)"), QStringLiteral("PAUSED"), [&]() { firedId = 5; }}, {PaletteItem::Category::Theme, QStringLiteral("Theme: Solarized Dark"), QStringLiteral("Switch palette"), QStringLiteral("Dark"), [&]() { firedId = 6; }}});
     palette.openWithScope(CommandPaletteDialog::Scope::All); QCOMPARE(palette.activeScope(), CommandPaletteDialog::Scope::All);

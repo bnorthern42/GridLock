@@ -454,13 +454,10 @@ TerminalSettings ConfigManager::terminalSettings() const {
 
 /** @brief Persists embedded terminal shell and font settings to `config.toml`. */
 void ConfigManager::saveTerminalSettings(const TerminalSettings& ts) {
-  if (!m_tomlState->config.contains("terminal")) {
-    m_tomlState->config.insert("terminal", toml::table{});
-  }
-  auto* table = m_tomlState->config["terminal"].as_table();
-  table->insert_or_assign("shell_path", ts.shellPath.toStdString());
-  table->insert_or_assign("font_family", ts.fontFamily.toStdString());
-  table->insert_or_assign("font_size", qMax(1, ts.fontSize));
+  auto& table = ensureChildTable(m_tomlState->config, "terminal");
+  table.insert_or_assign("shell_path", ts.shellPath.toStdString());
+  table.insert_or_assign("font_family", ts.fontFamily.toStdString());
+  table.insert_or_assign("font_size", qMax(1, ts.fontSize));
   saveGlobalConfig();
 }
 

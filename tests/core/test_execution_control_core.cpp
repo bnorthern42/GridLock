@@ -456,6 +456,98 @@ class TestExecutionControlCore : public QObject {
     QCOMPARE(recs.size(), 1);
     QVERIFY(recs[0].formattedLog.contains(QStringLiteral("Rank 1 (main.cpp:12) -> Rank 2 (bob.cpp:2)")));
   }
+
+  void testSerializerValidationMergeRemappingRegistryCodesAndLuaWatchdog() {
+    // 1. SourceBreakpoint and SymbolicBreakpoint share the BP-NNN counter without colliding.
+    EventPointRegistry reg;
+    EventPointSpec srcBp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("solver.cpp:42"));
+    EventPointSpec symBp = makeSampleSpec(EventPointType::SymbolicBreakpoint, QStringLiteral("MPI_Waitall"));
+    const uint64_t srcId = reg.addEventPoint(srcBp);
+    const uint64_t symId = reg.addEventPoint(symBp);
+    QVERIFY(srcId != 0 && symId != 0);
+    QCOMPARE(reg.eventPoint(srcId)->displayCode, QStringLiteral("BP-001"));
+    QCOMPARE(reg.eventPoint(symId)->displayCode, QStringLiteral("BP-002"));
+
+    // 2. Merge-mode JSON & TOML import remaps `dependsOnId` and `EventAction::targetEventPointId`.
+    EventPointRegistry exportReg;
+    EventPointSpec parentEp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("init.cpp:10"));
+    const uint64_t oldParentId = exportReg.addEventPoint(parentEp);
+    EventPointSpec childEp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("step.cpp:20"));
+    childEp.dependsOnId = oldParentId;
+    EventAction disableParent;
+    disableParent.kind = EventActionKind::DisableEventPoint;
+    disableParent.targetEventPointId = oldParentId;
+    childEp.actions.append(disableParent);
+    const uint64_t oldChildId = exportReg.addEventPoint(childEp);
+    QVERIFY(oldParentId == 1 && oldChildId == 2);
+
+    const QByteArray exportedJson = exportReg.exportToJson(QStringLiteral("merge_test"));
+    const QString exportedToml = exportReg.exportToToml(QStringLiteral("merge_test"));
+
+    // Target registry already occupies IDs 1 and 2, so merged items get IDs 3 and 4.
+    QVERIFY(reg.importFromJson(exportedJson, false));
+    QCOMPARE(reg.allEventPoints().size(), 4);
+    const auto mergedParent = reg.eventPoint(3);
+    const auto mergedChild = reg.eventPoint(4);
+    QVERIFY(mergedParent.has_value() && mergedChild.has_value());
+    QCOMPARE(mergedChild->dependsOnId, static_cast<uint64_t>(3));
+    bool foundRemappedActionTarget = false;
+    for (const auto& a : mergedChild->actions) {
+      if (a.kind == EventActionKind::DisableEventPoint) {
+        QCOMPARE(a.targetEventPointId, static_cast<uint64_t>(3));
+        foundRemappedActionTarget = true;
+      }
+    }
+    QVERIFY(foundRemappedActionTarget);
+
+    QVERIFY(reg.importFromToml(exportedToml, false));
+    QCOMPARE(reg.allEventPoints().size(), 6);
+    const auto tomlMergedChild = reg.eventPoint(6);
+    QVERIFY(tomlMergedChild.has_value());
+    QCOMPARE(tomlMergedChild->dependsOnId, static_cast<uint64_t>(5));
+
+    // 3. Malformed schema_version / out-of-range enum payloads are rejected WITHOUT wiping existing items!
+    const int countBeforeMalformed = reg.allEventPoints().size();
+    const QByteArray badVersionJson = R"({"schema_version": 99, "event_points": [{"type": "SourceBreakpoint", "file": "a.cpp", "line": 1}]})";
+    QVERIFY(!reg.importFromJson(badVersionJson, true));
+    QCOMPARE(reg.allEventPoints().size(), countBeforeMalformed);
+
+    const QByteArray badEnumJson = R"({"schema_version": 1, "event_points": [{"type": "SourceBreakpoint", "file": "a.cpp", "line": 1, "watch_access": 999}]})";
+    QVERIFY(!reg.importFromJson(badEnumJson, true));
+    QCOMPARE(reg.allEventPoints().size(), countBeforeMalformed);
+
+    const QString badVersionToml = QStringLiteral("schema_version = 42\n[[event_point]]\ntype = \"SourceBreakpoint\"\n");
+    QVERIFY(!reg.importFromToml(badVersionToml, true));
+    QCOMPARE(reg.allEventPoints().size(), countBeforeMalformed);
+
+    // 4. ActionPipeline ExecuteLua reports executed status ONLY on success and aborts infinite loops via watchdog.
+    EventPointRegistry luaReg;
+    EventPointSpec luaEp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("loop.cpp:5"));
+    EventAction failAct = EventAction::executeLua(QStringLiteral("return 1"));
+    luaEp.actions = {failAct};
+    const uint64_t failId = luaReg.addEventPoint(luaEp);
+
+    ActionPipeline pipeline(&luaReg);
+    ActionExecutionHooks hooks;
+    hooks.executeLua = [](int, const QString&) { return false; };
+    pipeline.setHooks(hooks);
+    SessionRuntimeContext rt{DebuggerBackendKind::GdbMi3, true, false, true, 1};
+    const auto failedRes = pipeline.processHit(failId, TriggerContext{0, 1, {}}, rt);
+    QVERIFY(failedRes.fired);
+    QVERIFY(!failedRes.executedActions.contains(EventActionKind::ExecuteLua));
+    QVERIFY(!failedRes.historyRecord.warnings.isEmpty());
+
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+    pipeline.setHooks({});
+    EventPointSpec infEp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("loop.cpp:9"));
+    infEp.actions = {EventAction::executeLua(QStringLiteral("while true do end"))};
+    const uint64_t infId = luaReg.addEventPoint(infEp);
+    const auto watchdogRes = pipeline.processHit(infId, TriggerContext{0, 1, {}}, rt);
+    QVERIFY(watchdogRes.fired);
+    QVERIFY(!watchdogRes.executedActions.contains(EventActionKind::ExecuteLua));
+    QVERIFY(!watchdogRes.historyRecord.warnings.isEmpty());
+#endif
+  }
 };
 
 QTEST_MAIN(TestExecutionControlCore)

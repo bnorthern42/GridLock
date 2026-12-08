@@ -66,6 +66,14 @@ void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBas
 
 int fuzzyScore(const QString& pattern, const QString& candidate, QVector<int>* matchedIndices) { return CommandPaletteDialog::fuzzyScore(pattern, candidate, matchedIndices); }
 int CommandPaletteDialog::fuzzyScore(const QString& pattern, const QString& candidate, QVector<int>* matchedIndices) { return gridlock::core::utils::SearchEverywhereEngine::scoreMatch(pattern, candidate, matchedIndices); }
+bool CommandPaletteDialog::compareScoredOrder(int scoreA, qsizetype titleLenA, bool isDynamicA, int indexA,
+                                              int scoreB, qsizetype titleLenB, bool isDynamicB, int indexB,
+                                              bool hasQuery) noexcept {
+    if (scoreA != scoreB) return scoreA > scoreB;
+    if (hasQuery && titleLenA != titleLenB) return titleLenA < titleLenB;
+    if (isDynamicA != isDynamicB) return !isDynamicA;
+    return indexA < indexB;
+}
 
 CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint) {
@@ -568,13 +576,13 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
         m_asyncTextQuery.clear();
         m_asyncTextHits.clear();
     }
-    std::stable_sort(scored.begin(), scored.end(), [this, &query](const ScoredEntry& a, const ScoredEntry& b) {
-        if (a.score != b.score) return a.score > b.score;
-        if (!query.isEmpty() && !a.isDynamic && !b.isDynamic) {
-            const int lenA = m_allItems.at(a.itemIndex).title.size(), lenB = m_allItems.at(b.itemIndex).title.size();
-            if (lenA != lenB) return lenA < lenB;
-        }
-        return a.itemIndex < b.itemIndex;
+    auto titleLenOf = [this](const ScoredEntry& e) -> qsizetype {
+        return e.isDynamic ? e.dynamicItem.title.size() : m_allItems.at(e.itemIndex).title.size();
+    };
+    const bool hasQuery = !query.isEmpty();
+    std::stable_sort(scored.begin(), scored.end(), [&](const ScoredEntry& a, const ScoredEntry& b) {
+        return compareScoredOrder(a.score, titleLenOf(a), a.isDynamic, a.itemIndex,
+                                  b.score, titleLenOf(b), b.isDynamic, b.itemIndex, hasQuery);
     });
 
     m_filteredItems.clear(); m_filteredMatchIndices.clear(); m_resultsList->clear();

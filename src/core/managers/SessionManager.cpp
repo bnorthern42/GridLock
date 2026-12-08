@@ -107,9 +107,9 @@ bool SessionManager::saveSession(const QString& filePath, const SessionState& st
                 if (!bp.logMessage.isEmpty()) b.insert_or_assign("log_message", bp.logMessage.toStdString());
                 richBps.push_back(std::move(b));
             }
-            tbl.insert_or_assign("breakpoints", std::move(richBps));
-        } else if (tbl.contains("breakpoints") && tbl["breakpoints"].is_array()) {
-            tbl.erase("breakpoints");
+            tbl.insert_or_assign("session_breakpoints", std::move(richBps));
+        } else {
+            tbl.erase("session_breakpoints");
         }
 
         if (!state.targetEnvironment.isEmpty()) {
@@ -213,8 +213,10 @@ std::optional<SessionState> SessionManager::loadSession(const QString& filePath)
             if (rawRc >= 1 && rawRc <= 4096) state.rankCount = rawRc;
         }
 
-        // Extract rich [[breakpoints]] metadata entries.
-        if (auto* richBps = tbl["breakpoints"].as_array()) {
+        // Extract rich [[session_breakpoints]] metadata entries (with legacy [[breakpoints]] array fallback).
+        const toml::array* richBps = tbl["session_breakpoints"].as_array();
+        if (!richBps) richBps = tbl["breakpoints"].as_array();
+        if (richBps) {
             for (const auto& node : *richBps) {
                 if (const auto* b = node.as_table()) {
                     SessionBreakpoint bp;

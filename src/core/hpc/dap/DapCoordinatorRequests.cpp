@@ -217,6 +217,7 @@ void DapCoordinator::clearBreakpoints() {
   }
   m_breakpoints.clear();
   m_breakpointConditions.clear();
+  m_breakpointExtras.clear();
 }
 
 /**
@@ -226,6 +227,7 @@ void DapCoordinator::toggleBreakpoint(const QString& file, int line) {
   if (file.isEmpty() || line <= 0) return;
   if (m_breakpoints[file].contains(line)) {
     m_breakpoints[file].removeOne(line);
+    m_breakpointExtras.remove(QStringLiteral("%1:%2").arg(file).arg(line));
     if (auto it = m_breakpointConditions.find(file); it != m_breakpointConditions.end()) {
       it.value().remove(line);
       if (it.value().isEmpty()) m_breakpointConditions.erase(it);

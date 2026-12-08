@@ -109,6 +109,9 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbAddEventPoint(
     bool okType = false;
     spec.type = typeStr.isEmpty() ? execution::EventPointType::SourceBreakpoint
                                   : execution::eventPointTypeFromString(typeStr, &okType);
+    if (!typeStr.isEmpty() && !okType) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
     const QString target = QString::fromUtf8(desc->target_utf8).trimmed();
     if (spec.type == execution::EventPointType::SourceBreakpoint ||
         spec.type == execution::EventPointType::Tracepoint ||

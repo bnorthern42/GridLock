@@ -18,6 +18,11 @@ extern "C" {
 #include <lauxlib.h>
 #include <lua.h>
 #include <lualib.h>
+#if defined(__has_include)
+#if __has_include(<luajit.h>)
+#include <luajit.h>
+#endif
+#endif
 }
 #endif
 
@@ -26,6 +31,14 @@ namespace gridlock::core::execution {
 namespace {
 
 #if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+constexpr int kActionLuaMaxInstructions = 1'000'000;
+
+void actionLuaWatchdogHook(lua_State* L, lua_Debug* /*ar*/) {
+  lua_sethook(L, &actionLuaWatchdogHook, LUA_MASKCOUNT, 1);
+  luaL_error(L, "ActionPipeline Lua script exceeded instruction limit (%d)",
+             kActionLuaMaxInstructions);
+}
+
 bool executeLuaRuntime(bool isFile,
                        const QString& sourceOrPath,
                        int rank,
@@ -39,6 +52,11 @@ bool executeLuaRuntime(bool isFile,
     return false;
   }
   luaL_openlibs(L);
+#ifdef LUAJIT_VERSION
+  // LuaJIT native traces bypass LUA_MASKCOUNT hooks; keep the assembly interpreter active
+  // so the instruction-count watchdog deterministically aborts runaway loops.
+  luaJIT_setmode(L, 0, LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF);
+#endif
   lua_pushinteger(L, static_cast<lua_Integer>(rank));
   lua_setglobal(L, "rank");
   lua_pushinteger(L, static_cast<lua_Integer>(eventPointId));
@@ -49,8 +67,10 @@ bool executeLuaRuntime(bool isFile,
   lua_pushinteger(L, static_cast<lua_Integer>(hitNumber));
   lua_setglobal(L, "hit_number");
 
+  lua_sethook(L, &actionLuaWatchdogHook, LUA_MASKCOUNT, kActionLuaMaxInstructions);
   const QByteArray srcUtf8 = sourceOrPath.toUtf8();
   const int rc = isFile ? luaL_dofile(L, srcUtf8.constData()) : luaL_dostring(L, srcUtf8.constData());
+  lua_sethook(L, nullptr, 0, 0);
   if (rc != 0) {
     const char* err = lua_tostring(L, -1);
     if (outError) {
@@ -219,12 +239,14 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
         break;
 
       case EventActionKind::ExecuteLua: {
+        bool executedOk = false;
         if (act.luaMode == LuaExecutionMode::ScriptFile) {
           const QString path = act.luaScriptPath.trimmed();
           if (path.isEmpty()) {
             rec.warnings.append(QStringLiteral("ExecuteLua skipped: script path is empty."));
           } else if (m_hooks.executeLuaFile) {
-            if (!m_hooks.executeLuaFile(triggerCtx.rank, path)) {
+            executedOk = m_hooks.executeLuaFile(triggerCtx.rank, path);
+            if (!executedOk) {
               rec.warnings.append(QStringLiteral("Lua script hook returned false: %1").arg(path));
             }
           } else if (m_hooks.executeLua) {
@@ -234,7 +256,8 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
                   QStringLiteral("Unable to open Lua script '%1': %2").arg(path, f.errorString()));
             } else {
               const QString scriptText = QString::fromUtf8(f.readAll());
-              if (!m_hooks.executeLua(triggerCtx.rank, scriptText)) {
+              executedOk = m_hooks.executeLua(triggerCtx.rank, scriptText);
+              if (!executedOk) {
                 rec.warnings.append(
                     QStringLiteral("Lua script execution returned false: %1").arg(path));
               }
@@ -242,8 +265,9 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
           } else {
 #if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
             QString luaErr;
-            if (!executeLuaRuntime(true, path, triggerCtx.rank, spec.id, rec.target, res.hitNumber,
-                                   &luaErr)) {
+            executedOk = executeLuaRuntime(true, path, triggerCtx.rank, spec.id, rec.target,
+                                           res.hitNumber, &luaErr);
+            if (!executedOk) {
               rec.warnings.append(QStringLiteral("Lua file error (%1): %2").arg(path, luaErr));
             }
 #else
@@ -254,14 +278,16 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
         } else {
           const QString code = act.payload;
           if (m_hooks.executeLua) {
-            if (!m_hooks.executeLua(triggerCtx.rank, code)) {
+            executedOk = m_hooks.executeLua(triggerCtx.rank, code);
+            if (!executedOk) {
               rec.warnings.append(QStringLiteral("Inline Lua hook returned false."));
             }
           } else if (!code.trimmed().isEmpty()) {
 #if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
             QString luaErr;
-            if (!executeLuaRuntime(false, code, triggerCtx.rank, spec.id, rec.target, res.hitNumber,
-                                   &luaErr)) {
+            executedOk = executeLuaRuntime(false, code, triggerCtx.rank, spec.id, rec.target,
+                                           res.hitNumber, &luaErr);
+            if (!executedOk) {
               rec.warnings.append(QStringLiteral("Inline Lua error: %1").arg(luaErr));
             }
 #else
@@ -270,7 +296,9 @@ ActionPipelineResult ActionPipeline::processHit(uint64_t eventPointId,
 #endif
           }
         }
-        res.executedActions.append(act.kind);
+        if (executedOk) {
+          res.executedActions.append(act.kind);
+        }
         break;
       }
 

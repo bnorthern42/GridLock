@@ -501,13 +501,18 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
     stickyAct->setCheckable(true);
     stickyAct->setChecked(
-        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+        QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
             .value(QStringLiteral("editor.sticky_scroll"), true)
             .toBool());
     connect(stickyAct, &QAction::toggled, this, [this](bool on) {
-      QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
-          .setValue(QStringLiteral("editor.sticky_scroll"), on);
-      if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+      QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+      s.setValue(QStringLiteral("editor.sticky_scroll"), on);
+      s.sync();
+      if (m_editorTabManager) {
+        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+          if (sv && sv->editorViewport()) sv->editorViewport()->set_sticky_scroll_enabled(on);
+        }
+      } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
         sv->editorViewport()->set_sticky_scroll_enabled(on);
       }
     });

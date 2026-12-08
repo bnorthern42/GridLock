@@ -81,7 +81,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     m_editorViewport->set_overlay_painter(
         [this](QPainter& p, const QRect& r) { paintViewportOverlays(p, r); });
     m_editorViewport->set_sticky_scroll_enabled(
-        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+        QSettings(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
             .value(QStringLiteral("editor.sticky_scroll"), true)
             .toBool());
 
