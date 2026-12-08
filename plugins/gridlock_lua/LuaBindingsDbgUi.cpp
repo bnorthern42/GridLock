@@ -360,6 +360,17 @@ int l_dbg_read_register(lua_State* L) {
   std::string regName(regRaw ? regRaw : "");
   if (regName.empty()) return luaL_error(L, "read_register requires a non-empty register name");
   if (regName[0] != '$') regName.insert(regName.begin(), '$');
+  if (regName.size() < 2 || regName.size() > 33) {
+    return luaL_error(L, "read_register: invalid register name length");
+  }
+  for (size_t i = 1; i < regName.size(); ++i) {
+    const unsigned char c = static_cast<unsigned char>(regName[i]);
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '_' || c == '.';
+    if (!ok) {
+      return luaL_error(L, "read_register: invalid character in register name");
+    }
+  }
   const std::string cmd = "-data-evaluate-expression \"(unsigned long long)" + regName + "\"";
   void* slot = nullptr;
   gridlock_mi_reply_fn_t cb = nullptr;
@@ -386,6 +397,32 @@ int l_dbg_read_memory(lua_State* L) {
   } else {
     const char* s = luaL_checkstring(L, 2);
     addrStr = s ? s : "";
+    auto isValidAddrStr = [](const std::string& str) -> bool {
+      if (str.empty() || str.size() > 64) return false;
+      if (str.size() >= 3 && str[0] == '0' && (str[1] == 'x' || str[1] == 'X')) {
+        if (str.size() > 18) return false;
+        for (size_t i = 2; i < str.size(); ++i) {
+          const unsigned char c = static_cast<unsigned char>(str[i]);
+          if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+        }
+        return true;
+      }
+      if (str[0] == '$' && str.size() >= 2 && str.size() <= 33) {
+        for (size_t i = 1; i < str.size(); ++i) {
+          const unsigned char c = static_cast<unsigned char>(str[i]);
+          if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+        }
+        return true;
+      }
+      for (size_t i = 0; i < str.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(str[i]);
+        if (!(c >= '0' && c <= '9')) return false;
+      }
+      return str.size() <= 20;
+    };
+    if (!isValidAddrStr(addrStr)) {
+      return luaL_error(L, "read_memory: invalid address expression");
+    }
   }
   const lua_Integer byteLenRaw = luaL_checkinteger(L, 3);
   if (addrStr.empty() || byteLenRaw <= 0) return luaL_error(L, "read_memory requires valid address and positive length");

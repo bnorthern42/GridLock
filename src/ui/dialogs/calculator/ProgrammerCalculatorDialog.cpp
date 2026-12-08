@@ -449,7 +449,7 @@ void ProgrammerCalculatorDialog::toggleNegateExpression() {
         m_justEvaluated = false;
         if (m_hasFloatValue) {
             m_floatValue = -m_floatValue;
-            m_value = static_cast<uint64_t>(static_cast<int64_t>(m_floatValue)) & widthMask(m_wordWidth);
+            m_value = calc_engine::doubleToMaskedUint64(m_floatValue, m_wordWidth, m_signedMode);
             if (m_floatValue < 0.0 && !m_signedMode) setSigned(true); else syncAllViews();
         } else {
             setValue(0ULL - m_value);

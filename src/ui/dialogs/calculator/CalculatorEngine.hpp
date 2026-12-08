@@ -44,6 +44,9 @@ bool evaluate(const QString& expr, uint64_t currentValue, int widthBits, bool is
 /** @brief Returns the bitmask corresponding to @p widthBits (8, 16, 32, or 64). */
 uint64_t widthMask(int widthBits);
 
+/** @brief Safely converts a floating-point value to a masked @p widthBits integer without UB on out-of-range/NaN/Inf inputs. */
+uint64_t doubleToMaskedUint64(double value, int widthBits, bool isSigned) noexcept;
+
 /** @brief Sign-extends @p val from @p widthBits to a signed 64-bit integer. */
 int64_t signExtend(uint64_t val, int widthBits);
 

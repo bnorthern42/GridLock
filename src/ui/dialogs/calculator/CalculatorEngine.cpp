@@ -72,17 +72,7 @@ private:
     }
 
     Val makeFloat(double d) const {
-        // Note: static_cast<double>(INT64_MAX) rounds up to 2^63 (9223372036854775808.0),
-        // so use strict `< 9223372036854775808.0` to avoid signed float->int64 UB at 2^63.
-        uint64_t iv = 0ULL;
-        if (std::isfinite(d)) {
-            if (!m_signed && d >= 0.0 && d < 18446744073709551616.0) {
-                iv = static_cast<uint64_t>(d);
-            } else if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
-                iv = static_cast<uint64_t>(static_cast<int64_t>(d));
-            }
-        }
-        return Val{mask(iv), d, true};
+        return Val{doubleToMaskedUint64(d, m_width, m_signed), d, true};
     }
 
     void skipWs() { while (m_pos < m_input.size() && m_input.at(m_pos).isSpace()) ++m_pos; }
@@ -291,6 +281,20 @@ uint64_t widthMask(int widthBits) {
     if (widthBits == 16) return 0xFFFFULL;
     if (widthBits == 32) return 0xFFFFFFFFULL;
     return 0xFFFFFFFFFFFFFFFFULL;
+}
+
+uint64_t doubleToMaskedUint64(double value, int widthBits, bool isSigned) noexcept {
+    // Note: static_cast<double>(INT64_MAX) rounds up to 2^63 (9223372036854775808.0),
+    // so use strict `< 9223372036854775808.0` to avoid signed float->int64 UB at 2^63.
+    uint64_t iv = 0ULL;
+    if (std::isfinite(value)) {
+        if (!isSigned && value >= 0.0 && value < 18446744073709551616.0) {
+            iv = static_cast<uint64_t>(value);
+        } else if (value >= -9223372036854775808.0 && value < 9223372036854775808.0) {
+            iv = static_cast<uint64_t>(static_cast<int64_t>(value));
+        }
+    }
+    return iv & widthMask(widthBits);
 }
 
 int64_t signExtend(uint64_t val, int widthBits) {

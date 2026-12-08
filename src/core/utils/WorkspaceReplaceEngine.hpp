@@ -27,6 +27,7 @@ struct WorkspaceReplaceMatch {
   int startOffset = 0;
   int length = 0;
   QString lineText;
+  QString matchedText;
   QString replacementPreview;
   bool checked = true;
 };

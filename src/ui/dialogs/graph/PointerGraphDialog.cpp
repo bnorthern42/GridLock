@@ -782,7 +782,7 @@ bool PointerGraphDialog::exportGraphToSvg(const QString& filePath) {
   painter.fillRect(QRectF(0.0, 0.0, svgSize.width(), svgSize.height()),
                    isDark ? QColor(QStringLiteral("#0f172a")) : QColor(QStringLiteral("#f8fafc")));
   m_scene->render(&painter, QRectF(0.0, 0.0, svgSize.width(), svgSize.height()), bounds);
-  painter.end();
+  if (!painter.end()) return false;
   return QFileInfo::exists(filePath) && QFileInfo(filePath).size() > 0;
 #else
   Q_UNUSED(filePath);

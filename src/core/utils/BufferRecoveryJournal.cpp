@@ -40,6 +40,16 @@ void tightenOwnerOnlyPermissions(const QString& path) {
   (void)::chmod(QFile::encodeName(path).constData(), 0600);
 }
 
+bool isValidJournalId(const QString& id) {
+  if (id.isEmpty() || id.size() > 128) return false;
+  for (const QChar ch : id) {
+    const ushort u = ch.unicode();
+    const bool ok = (u >= '0' && u <= '9') || (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z');
+    if (!ok) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 BufferRecoveryJournal::BufferRecoveryJournal(const QString& overrideDir) {
@@ -63,6 +73,7 @@ QString BufferRecoveryJournal::computeJournalId(const QString& workspaceRoot,
 }
 
 QString BufferRecoveryJournal::snapshotFilePath(const QString& journalId) const {
+  if (!isValidJournalId(journalId)) return QString();
   return QDir(m_journalDir).filePath(journalId + QStringLiteral(".journal.json"));
 }
 
@@ -111,6 +122,10 @@ bool BufferRecoveryJournal::recordSnapshot(const BufferRecoveryEntry& entry, QSt
   const QString id = entry.journalId.trimmed().isEmpty()
                          ? computeJournalId(entry.workspaceRoot, entry.originalPath, entry.tempUntitledId)
                          : entry.journalId.trimmed();
+  if (!isValidJournalId(id)) {
+    if (errorOut) *errorOut = QStringLiteral("Invalid journalId (only alphanumeric characters are allowed).");
+    return false;
+  }
   const QString timestamp = entry.utcTimestamp.trimmed().isEmpty()
                                 ? QDateTime::currentDateTimeUtc().toString(Qt::ISODate)
                                 : entry.utcTimestamp.trimmed();
@@ -166,8 +181,10 @@ QVector<BufferRecoveryEntry> BufferRecoveryJournal::pendingSnapshots(const QStri
     if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) continue;
 
     const QJsonObject obj = doc.object();
+    if (obj.value(QStringLiteral("version")).toInt(-1) != kJournalFormatVersion) continue;
     BufferRecoveryEntry entry;
-    entry.journalId = obj.value(QStringLiteral("journalId")).toString();
+    entry.journalId = obj.value(QStringLiteral("journalId")).toString().trimmed();
+    if (!isValidJournalId(entry.journalId)) continue;
     entry.workspaceRoot = obj.value(QStringLiteral("workspaceRoot")).toString();
     entry.originalPath = obj.value(QStringLiteral("originalPath")).toString();
     entry.tempUntitledId = obj.value(QStringLiteral("tempUntitledId")).toString();

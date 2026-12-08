@@ -624,7 +624,12 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
         if (!cmd.isEmpty()) writeCmd(id, cmd);
       }
     }
-    for (const QString& rx : m_pendingRegexBreakpoints) writeCmd(id, QStringLiteral("-interpreter-exec console \"rbreak %1\"\n").arg(rx));
+    for (const QString& rx : m_pendingRegexBreakpoints) {
+      const QString pat = rx.trimmed();
+      if (pat.isEmpty() || pat.contains(QLatin1Char('\n')) || pat.contains(QLatin1Char('\r')) || pat.contains(QChar('\0'))) continue;
+      QString esc = pat; esc.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+      writeCmd(id, QStringLiteral("-interpreter-exec console \"rbreak %1\"\n").arg(esc));
+    }
     for (const auto& tc : m_trackedCatchpoints) {
       if (!tc.spec.enabled) continue;
       if (!isRankValidForGen(id, sessionGen) || m_processes[id]->crashed || m_processes[id]->state.isExited()) return;

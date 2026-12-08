@@ -305,8 +305,30 @@ void MainWindow::saveSessionAs() {
         }
     }
     state.selectedRanks.push_back(m_focusedRank);
-    gridlock::core::managers::SessionManager::instance().saveSession(filePath, state);
+    if (!gridlock::core::managers::SessionManager::instance().saveSession(filePath, state)) {
+        if (statusBar()) {
+            statusBar()->showMessage(tr("Failed to save session to '%1'.").arg(filePath), 5000);
+        }
+        return;
+    }
+    if (statusBar()) {
+        statusBar()->showMessage(tr("Saved session to '%1'.").arg(filePath), 3000);
+    }
 }
+
+namespace {
+bool parseSessionBreakpointSpec(const QString& spec, QString* outFile, int* outLine) {
+    const int colon = spec.lastIndexOf(QLatin1Char(':'));
+    if (colon <= 0 || colon + 1 >= spec.size()) return false;
+    const QString file = spec.left(colon).trimmed();
+    bool ok = false;
+    const int line = spec.mid(colon + 1).trimmed().toInt(&ok);
+    if (file.isEmpty() || !ok || line <= 0) return false;
+    if (outFile) *outFile = file;
+    if (outLine) *outLine = line;
+    return true;
+}
+}  // namespace
 
 /** @brief Loads a persisted TOML debug session file and synchronizes views. */
 void MainWindow::loadSession() {
@@ -328,10 +350,9 @@ void MainWindow::loadSession() {
     m_persistentBreakpoints.clear();
     if (m_coordinator) m_coordinator->clearBreakpoints();
     for (const auto& bp : state.activeBreakpoints) {
-        const auto parts = bp.split(':');
-        if (parts.size() == 2) {
-            const QString& file = parts[0];
-            const int line = parts[1].toInt();
+        QString file;
+        int line = 0;
+        if (parseSessionBreakpointSpec(bp, &file, &line)) {
             m_persistentBreakpoints[file].insert(line);
             if (m_editorTabManager) {
                 for (SourceCodeView* view : m_editorTabManager->viewsForFile(file)) {
@@ -396,12 +417,13 @@ void MainWindow::rebuildRecentSessionsMenu() {
             }
             m_persistentBreakpoints.clear();
             for (const auto& bp : opt->activeBreakpoints) {
-                const auto p = bp.split(':');
-                if (p.size() != 2) continue;
-                m_persistentBreakpoints[p[0]].insert(p[1].toInt());
+                QString file;
+                int line = 0;
+                if (!parseSessionBreakpointSpec(bp, &file, &line)) continue;
+                m_persistentBreakpoints[file].insert(line);
                 if (m_editorTabManager) {
-                    for (SourceCodeView* v : m_editorTabManager->viewsForFile(p[0])) {
-                        if (v) v->setBreakpoints(m_persistentBreakpoints[p[0]]);
+                    for (SourceCodeView* v : m_editorTabManager->viewsForFile(file)) {
+                        if (v) v->setBreakpoints(m_persistentBreakpoints[file]);
                     }
                 }
             }
@@ -555,10 +577,9 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
         }
     } else {
         for (const auto& bp : state.activeBreakpoints) {
-            const auto parts = bp.split(QLatin1Char(':'));
-            if (parts.size() == 2) {
-                const QString& file = parts[0];
-                const int line = parts[1].toInt();
+            QString file;
+            int line = 0;
+            if (parseSessionBreakpointSpec(bp, &file, &line)) {
                 m_persistentBreakpoints[file].insert(line);
                 if (m_coordinator) m_coordinator->setBreakpoint(file, line, QString(), -1);
             }

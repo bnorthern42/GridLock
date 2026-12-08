@@ -237,6 +237,23 @@ StructLayoutReport DwarfStructLayoutAnalyzer::analyzeStructFromBinary(const QStr
         err.errorMessage = QStringLiteral("Struct name must not be empty.");
         return err;
     }
+    auto isSafeTypeChar = [](QChar ch) -> bool {
+        const ushort u = ch.unicode();
+        if ((u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9')) return true;
+        return u == '_' || u == ':' || u == '<' || u == '>' || u == ',' || u == ' ' ||
+               u == '*' || u == '&' || u == '[' || u == ']' || u == '~';
+    };
+    bool validTypeName = !err.structName.startsWith(QLatin1Char('-')) && err.structName.size() <= 256;
+    for (const QChar ch : err.structName) {
+        if (!isSafeTypeChar(ch)) {
+            validTypeName = false;
+            break;
+        }
+    }
+    if (!validTypeName) {
+        err.errorMessage = QStringLiteral("Invalid C/C++ type identifier: '%1'.").arg(err.structName);
+        return err;
+    }
     const QFileInfo binInfo(binaryPath);
     if (!binInfo.exists() || !binInfo.isFile()) {
         err.errorMessage = QStringLiteral("Binary file does not exist: %1").arg(binaryPath);
@@ -263,9 +280,10 @@ StructLayoutReport DwarfStructLayoutAnalyzer::analyzeStructFromBinary(const QStr
     QProcess proc;
     proc.start(gdbPath, {QStringLiteral("-batch"), QStringLiteral("-nx"), QStringLiteral("-q"),
                          QStringLiteral("-ex"), QStringLiteral("ptype /o ") + err.structName,
-                         binInfo.absoluteFilePath()});
+                         QStringLiteral("--"), binInfo.absoluteFilePath()});
     if (!proc.waitForFinished(std::clamp(timeoutMs, 500, 15000))) {
         proc.kill();
+        (void)proc.waitForFinished(1000);
         err.errorMessage = QStringLiteral("Timed out inspecting struct '%1' via gdb.").arg(err.structName);
         return err;
     }
@@ -287,10 +305,12 @@ QString DwarfStructLayoutAnalyzer::decodeFieldValue(const StructFieldLayout& fie
                                                     const QByteArray& rawBytes,
                                                     size_t baseOffset) {
     if (field.isPaddingHole) return QStringLiteral("<padding>");
-    const size_t off = baseOffset + field.byteOffset;
-    if (off + field.byteSize > static_cast<size_t>(rawBytes.size()) || field.byteSize == 0) {
+    const size_t totalSize = static_cast<size_t>(std::max<qsizetype>(0, rawBytes.size()));
+    if (field.byteSize == 0 || baseOffset > totalSize || field.byteOffset > totalSize - baseOffset ||
+        field.byteSize > totalSize - baseOffset - field.byteOffset) {
         return QStringLiteral("<out of range>");
     }
+    const size_t off = baseOffset + field.byteOffset;
     const char* ptr = rawBytes.constData() + off;
     const QString t = field.typeName.trimmed().toLower();
     if (field.isVptr || t.contains(QLatin1Char('*'))) {
@@ -319,10 +339,14 @@ QString DwarfStructLayoutAnalyzer::decodeFieldValue(const StructFieldLayout& fie
         return QString::number(v, 'g', 10);
     }
     if (field.isBitfield && field.bitWidth > 0 && field.byteSize <= 8) {
+        if (field.bitOffset < 0 || field.bitOffset >= 64) {
+            return QStringLiteral("<out of range>");
+        }
         uint64_t raw = 0;
         std::memcpy(&raw, ptr, field.byteSize);
-        const uint64_t mask = (field.bitWidth >= 64) ? ~uint64_t(0) : ((uint64_t(1) << field.bitWidth) - 1ULL);
-        const uint64_t bits = (raw >> field.bitOffset) & mask;
+        const int clampedWidth = std::min<int>(field.bitWidth, 64 - field.bitOffset);
+        const uint64_t mask = (clampedWidth >= 64) ? ~uint64_t(0) : ((uint64_t(1) << clampedWidth) - 1ULL);
+        const uint64_t bits = (raw >> static_cast<unsigned>(field.bitOffset)) & mask;
         return QStringLiteral("%1 (0x%2)").arg(bits).arg(bits, 0, 16);
     }
     const bool isUnsigned = t.contains(QStringLiteral("unsigned")) || t.startsWith(QStringLiteral("uint")) || t == QLatin1String("size_t");

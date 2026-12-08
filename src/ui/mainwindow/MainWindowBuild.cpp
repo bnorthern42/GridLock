@@ -57,6 +57,11 @@
 #include <QStandardPaths>
 #include <QTabWidget>
 
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace gridlock::ui {
 
 bool validateTargetExecutableForLaunch(const QString& targetPath, bool wasJustCompiled, QString* errorOut);
@@ -119,11 +124,26 @@ QString ensureWritableTutorialBinaryPath(const QString& sourcePath) {
     const QFileInfo srcInfo(sourcePath);
     const QString baseName = srcInfo.completeBaseName(), companionBin = srcInfo.dir().filePath(baseName);
     if (!srcInfo.dir().exists() || !QFileInfo(srcInfo.dir().absolutePath()).isWritable()) {
-        const QString cacheDir = QStringLiteral("/tmp/gridlock_tutorials"), targetBin = cacheDir + QStringLiteral("/") + baseName;
-        QDir().mkpath(cacheDir);
-        if (QFileInfo::exists(companionBin) && (!QFileInfo::exists(targetBin) || QFileInfo(targetBin).lastModified() < QFileInfo(companionBin).lastModified())) {
-            QFile::remove(targetBin); QFile::copy(companionBin, targetBin);
-            QFile::setPermissions(targetBin, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
+        QString cacheBase = QStandardPaths::writableLocation(QStandardPaths::CacheLocation).trimmed();
+        if (cacheBase.isEmpty()) {
+            cacheBase = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                            .filePath(QStringLiteral("gridlock_cache_%1").arg(static_cast<qulonglong>(::getuid())));
+        }
+        const QString cacheDir = QDir(cacheBase).filePath(QStringLiteral("tutorials"));
+        if (!QDir().mkpath(cacheDir)) return QString();
+#if defined(__unix__) || defined(__APPLE__)
+        if (::chmod(QFile::encodeName(cacheDir).constData(), 0700) != 0) return QString();
+#endif
+        const QString targetBin = QDir(cacheDir).filePath(baseName);
+        if (QFileInfo::exists(companionBin) &&
+            (!QFileInfo::exists(targetBin) || QFileInfo(targetBin).lastModified() < QFileInfo(companionBin).lastModified())) {
+            if (QFileInfo::exists(targetBin) && !QFile::remove(targetBin)) return QString();
+            if (!QFile::copy(companionBin, targetBin)) return QString();
+            if (!QFile::setPermissions(targetBin,
+                                       QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) {
+                (void)QFile::remove(targetBin);
+                return QString();
+            }
         }
         return targetBin;
     }

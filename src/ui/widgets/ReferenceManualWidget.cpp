@@ -24,6 +24,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -403,12 +404,35 @@ ManPageViewerWidget::ManPageViewerWidget(QWidget* parent)
     connect(m_process,
             QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             &ManPageViewerWidget::onProcessFinished);
+    connect(m_process, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError err) {
+                if (err != QProcess::FailedToStart) return;
+                const QString fallbackHtml =
+                    gridlock::core::DocsetManager::instance().lookupBuiltInManualHtml(m_searchEdit->text());
+                if (!fallbackHtml.isEmpty()) {
+                    m_textBrowser->setHtml(fallbackHtml);
+                    return;
+                }
+                const auto errPal = gridlock::core::ThemeManager::activePalette();
+                m_textBrowser->setHtml(
+                    QStringLiteral("<div style='color: %1;'><h2>Unable to start man utility.</h2><p>%2</p></div>")
+                        .arg(errPal.errorHex, m_process->errorString().toHtmlEscaped()));
+            });
 }
 
 /**
- * @brief Default virtual destructor for ManPageViewerWidget.
+ * @brief Safely terminates any running `man` subprocess on widget teardown.
  */
-ManPageViewerWidget::~ManPageViewerWidget() = default;
+ManPageViewerWidget::~ManPageViewerWidget() {
+    if (m_process) {
+        m_process->blockSignals(true);
+        m_process->disconnect(this);
+        if (m_process->state() != QProcess::NotRunning) {
+            m_process->kill();
+            m_process->waitForFinished(500);
+        }
+    }
+}
 
 void ManPageViewerWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
@@ -428,15 +452,32 @@ void ManPageViewerWidget::performSearch() {
     if (query.isEmpty()) {
         return;
     }
-
-    // Terminate any currently running man lookup process before initiating new one.
-    if (m_process->state() == QProcess::Running) {
-        m_process->kill();
-        m_process->waitForFinished();
+    bool invalidQuery = query.startsWith(QLatin1Char('-'));
+    for (const QChar ch : query) {
+        if (ch.unicode() < 0x20 || ch.unicode() == 0x7F) {
+            invalidQuery = true;
+            break;
+        }
+    }
+    if (invalidQuery) {
+        const auto errPal = gridlock::core::ThemeManager::activePalette();
+        m_textBrowser->setHtml(
+            QStringLiteral("<div style='color: %1;'><h2>Invalid man page query.</h2>"
+                           "<p>Queries must not begin with '-' or contain control characters.</p></div>")
+                .arg(errPal.errorHex));
+        return;
     }
 
-    // Launch man with HTML groff translation flag.
-    m_process->start("man", QStringList() << "-Thtml" << query);
+    // Terminate any currently running man lookup process without firing stale finish signals.
+    if (m_process->state() != QProcess::NotRunning) {
+        const QSignalBlocker blocker(m_process);
+        m_process->kill();
+        m_process->waitForFinished(500);
+    }
+
+    // Launch man with HTML groff translation flag and `--` end-of-options separator.
+    m_process->start(QStringLiteral("man"),
+                     QStringList{QStringLiteral("-Thtml"), QStringLiteral("--"), query});
 }
 
 /**

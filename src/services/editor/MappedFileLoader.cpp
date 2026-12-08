@@ -54,13 +54,11 @@ std::optional<core::editor::PieceTable::MappedBuffer> MappedFileLoader::load(
   }
 
   const qint64 sz = file.size();
-  if (sz <= 0) {
-    return core::editor::PieceTable::MappedBuffer{};
-  }
 
 #if defined(__unix__) || defined(__APPLE__)
   // Use zero-copy POSIX ::mmap for medium/large on-disk files without retaining any QObject.
-  if (static_cast<size_t>(sz) >= kMinMmapBytes) {
+  // Skip mmap (not buffered read) when sz <= 0 so /proc and /sys virtual files still load cleanly.
+  if (sz > 0 && static_cast<size_t>(sz) >= kMinMmapBytes) {
     const QByteArray nativePath = QFile::encodeName(filePath);
     const int fd = ::open(nativePath.constData(), O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
@@ -90,7 +88,17 @@ std::optional<core::editor::PieceTable::MappedBuffer> MappedFileLoader::load(
 
   // Clean fallback to QByteArray for small files or virtual/unmappable filesystems.
   auto bytes = std::make_shared<QByteArray>(file.readAll());
+  if (file.error() != QFileDevice::NoError) {
+    if (errorOut != nullptr) {
+      *errorOut = QStringLiteral("Failed to read '%1': %2").arg(filePath, file.errorString());
+    }
+    file.close();
+    return std::nullopt;
+  }
   file.close();
+  if (bytes->isEmpty()) {
+    return core::editor::PieceTable::MappedBuffer{};
+  }
   return core::editor::PieceTable::MappedBuffer{
       .data = bytes->constData(),
       .size = static_cast<size_t>(bytes->size()),

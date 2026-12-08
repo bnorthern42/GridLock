@@ -149,6 +149,30 @@ SafeFileLoadResult SafeFileLoader::inspectAndRead(const QString& filePath,
       return res;
     }
   }
+  if (options.maxBytes > 0 && raw.size() == options.maxBytes) {
+    char probeByte = 0;
+    ssize_t extra = 0;
+    do {
+      extra = ::read(fd, &probeByte, 1);
+    } while (extra < 0 && errno == EINTR);
+    if (extra < 0) {
+      const int err = errno;
+      ::close(fd);
+      res.status = SafeFileStatus::ReadError;
+      res.errorMessage = QString::fromLocal8Bit(std::strerror(err));
+      return res;
+    }
+    if (extra > 0) {
+      if (!options.allowTruncatedPreview) {
+        ::close(fd);
+        res.status = SafeFileStatus::FileTooLarge;
+        res.errorMessage = QStringLiteral("File exceeds safe text limit (%1 bytes).")
+                               .arg(options.maxBytes);
+        return res;
+      }
+      res.truncated = true;
+    }
+  }
   ::close(fd);
 
   res.rawBytes = std::move(raw);

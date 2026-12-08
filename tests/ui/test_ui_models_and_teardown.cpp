@@ -8,11 +8,14 @@
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
+#include <cstring>
+#include <limits>
 #include <memory>
 
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/models/VariableTreeModel.hpp"
 #include "core/plugins/ui_surfaces/PluginPanelModel.hpp"
+#include "ui/dialogs/calculator/CalculatorEngine.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/plotter/TensorSliceTableModel.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
@@ -149,6 +152,32 @@ class TestUiModelsAndTeardown : public QObject {
     QCOMPARE(tm->columnCount(), 3);
     // Destroy with populated m_currentSamples / m_tensorModel; must not touch freed vectors.
     dlg.reset();
+  }
+
+  void testArrayPlotExportSanitization64BitBoundsAndCalcDoubleCast() {
+    gridlock::ui::ArrayPlotDialog dlg;
+    dlg.setExpression(QStringLiteral("arr\r\n!rm -rf /\t'quoted'"));
+    const QString script = dlg.buildGnuplotScript(QStringLiteral("/tmp/data\n!evil\r.dat"));
+    QVERIFY(!script.contains(QStringLiteral("!rm -rf /\n")));
+    for (const QString& line : script.split(QLatin1Char('\n'))) {
+      QVERIFY2(!line.trimmed().startsWith(QLatin1Char('!')), qPrintable(line));
+    }
+    QVERIFY(!script.contains(QLatin1Char('\r')));
+
+    // Overflowing depth * rows * cols (int32 overflow) must clamp safely to available bytes without UB/crash.
+    QByteArray raw(16 * static_cast<int>(sizeof(double)), '\0');
+    double vals[16]{};
+    for (int i = 0; i < 16; ++i) vals[i] = static_cast<double>(i + 1);
+    std::memcpy(raw.data(), vals, sizeof(vals));
+    QVERIFY(dlg.loadFromRawBytes(raw, gridlock::ui::ArrayPlotDialog::ElementType::Float64, 100000, 100000, 0, 1));
+    QCOMPARE(dlg.currentSamples().size(), 16);
+
+    // Range-checked double->uint64_t helper handles NaN, Inf, and 2^63 cleanly without UB.
+    using gridlock::ui::calc_engine::doubleToMaskedUint64;
+    QCOMPARE(doubleToMaskedUint64(std::numeric_limits<double>::quiet_NaN(), 64, true), 0ULL);
+    QCOMPARE(doubleToMaskedUint64(std::numeric_limits<double>::infinity(), 64, true), 0ULL);
+    QCOMPARE(doubleToMaskedUint64(9223372036854775808.0, 64, true), 0ULL);
+    QCOMPARE(doubleToMaskedUint64(-42.0, 64, true), static_cast<uint64_t>(static_cast<int64_t>(-42)));
   }
 };
 

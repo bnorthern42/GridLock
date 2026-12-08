@@ -178,11 +178,26 @@ bool ArrayPlotDialog::loadFromRawBytes(const QByteArray& rawBytes, ElementType t
     if (stride > 0) setSliceStride(effStride);
 
     const int effRows = std::max(1, rows);
+    const uint64_t depth64 = static_cast<uint64_t>(std::max(1, m_depth));
+    const uint64_t elemSize = static_cast<uint64_t>(std::max(1, byteSizeOf(type)));
+    const uint64_t maxAvail = static_cast<uint64_t>(std::max<qsizetype>(0, rawBytes.size())) / elemSize;
+    const uint64_t maxInt = static_cast<uint64_t>(std::numeric_limits<int>::max());
+    const uint64_t cap64 = std::min(maxAvail, maxInt);
+
     int requestedCount = 0;
     if (cols > 0) {
-        requestedCount = std::max(1, m_depth) * effRows * cols;
+        const uint64_t rows64 = static_cast<uint64_t>(effRows);
+        const uint64_t cols64 = static_cast<uint64_t>(cols);
+        uint64_t total64 = cap64;
+        if (cap64 > 0ULL && rows64 <= cap64 / depth64) {
+            const uint64_t plane64 = depth64 * rows64;
+            if (cols64 <= cap64 / plane64) {
+                total64 = plane64 * cols64;
+            }
+        }
+        requestedCount = static_cast<int>(total64);
     } else if (m_hasExplicitSliceCount && effRows == 1 && m_depth == 1) {
-        requestedCount = std::max(1, m_cols);
+        requestedCount = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(std::max(1, m_cols)), cap64));
     }
 
     QVector<QPair<double, double>> pairs;
@@ -191,7 +206,10 @@ bool ArrayPlotDialog::loadFromRawBytes(const QByteArray& rawBytes, ElementType t
         isComplexType(type) ? &pairs : nullptr);
     if (decoded.isEmpty()) return false;
 
-    const int effCols = (cols > 0) ? cols : std::max(1, static_cast<int>(decoded.size()) / (effRows * std::max(1, m_depth)));
+    const uint64_t denom = static_cast<uint64_t>(effRows) * depth64;
+    const int effCols = (cols > 0)
+                            ? cols
+                            : std::max(1, static_cast<int>(static_cast<uint64_t>(decoded.size()) / std::max<uint64_t>(1ULL, denom)));
     setSamples(decoded, effRows, effCols);
     m_complexPairs = std::move(pairs);
     if (m_tensorModel) {
@@ -330,8 +348,20 @@ void ArrayPlotDialog::recomputeStats() {
 }
 
 QString ArrayPlotDialog::buildGnuplotScript(const QString& dataPath) const {
-    QString safeTitle = expression(); safeTitle.replace(QLatin1Char('\''), QLatin1Char(' '));
-    QString safeDataPath = dataPath; safeDataPath.replace(QLatin1Char('\''), QStringLiteral("''"));
+    auto stripControls = [](QString s) -> QString {
+        QString out;
+        out.reserve(s.size());
+        for (const QChar ch : s) {
+            const ushort u = ch.unicode();
+            if (u < 0x20 || u == 0x7F) continue;
+            out.append(ch);
+        }
+        return out;
+    };
+    QString safeTitle = stripControls(expression());
+    safeTitle.replace(QLatin1Char('\''), QLatin1Char(' '));
+    QString safeDataPath = stripControls(dataPath);
+    safeDataPath.replace(QLatin1Char('\''), QStringLiteral("''"));
     QString script; QTextStream sout(&script);
     if (m_rows > 1) {
         sout << "set title 'GridLock 2D Field: " << safeTitle << " (Rank " << m_focusedRank << ")'\nset xlabel 'Column (x)'\nset ylabel 'Row (y)'\n";

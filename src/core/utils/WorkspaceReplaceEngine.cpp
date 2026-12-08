@@ -292,6 +292,7 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
       hit.startOffset = offset;
       hit.length = static_cast<int>(m.capturedLength());
       hit.lineText = extractLineText(text, lineStarts, lineIdx).trimmed();
+      hit.matchedText = m.captured(0);
       hit.replacementPreview = expandReplacement(request.replacement, m, request.options.useRegex);
       hit.checked = true;
       fileMatches.append(std::move(hit));
@@ -358,15 +359,27 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::apply(const WorkspaceReplaceReque
     int cursor = 0;
     int fileReplaced = 0;
     for (const WorkspaceReplaceMatch& m : selected) {
-      if (m.startOffset < cursor || m.startOffset + m.length > text.size()) continue;
+      if (m.startOffset < cursor || m.startOffset + m.length > text.size()) {
+        out.valid = false;
+        out.errorString = QStringLiteral("Stale file conflict in '%1': span out of range since preview.").arg(fileEntry.absPath);
+        return out;
+      }
+      const QStringView currentSpan = QStringView(text).sliced(m.startOffset, m.length);
+      if (!m.matchedText.isEmpty() && currentSpan != m.matchedText) {
+        out.valid = false;
+        out.errorString = QStringLiteral("Stale file conflict in '%1': file content changed since preview.").arg(fileEntry.absPath);
+        return out;
+      }
       updated.append(QStringView(text).sliced(cursor, m.startOffset - cursor));
       if (request.options.useRegex) {
         const QRegularExpressionMatch liveMatch = re.match(text, m.startOffset);
-        if (liveMatch.hasMatch() && liveMatch.capturedStart() == m.startOffset) {
-          updated.append(expandReplacement(request.replacement, liveMatch, true));
-        } else {
-          updated.append(m.replacementPreview);
+        if (!liveMatch.hasMatch() || liveMatch.capturedStart() != m.startOffset ||
+            liveMatch.capturedLength() != m.length) {
+          out.valid = false;
+          out.errorString = QStringLiteral("Stale file conflict in '%1': regex match changed since preview.").arg(fileEntry.absPath);
+          return out;
         }
+        updated.append(expandReplacement(request.replacement, liveMatch, true));
       } else {
         updated.append(request.replacement);
       }
