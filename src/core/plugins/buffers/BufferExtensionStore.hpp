@@ -138,6 +138,7 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
                                 uint32_t endLine,
                                 uint32_t endCol);
   void bufferExtmarksChanged(uint64_t bufferId);
+  void bufferEngineAboutToRebind(uint64_t bufferId);
   void bufferEngineRebound(uint64_t bufferId);
 
  private:

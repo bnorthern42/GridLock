@@ -215,6 +215,8 @@ private:
     QListWidget* m_completionPopup = nullptr;
     class QTimer* m_flushTimer = nullptr;
     class QTimer* m_filterTimer = nullptr;
+    class QTimer* m_completionFallbackTimer = nullptr;
+    QString m_pendingCompletionPrefix;
     QStringList m_pendingBatch;
 
     QStringList m_history;

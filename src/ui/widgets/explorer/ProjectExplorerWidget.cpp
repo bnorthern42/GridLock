@@ -229,6 +229,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   connect(m_treeView, &QTreeView::customContextMenuRequested, this, &ProjectExplorerWidget::onTreeCustomContextMenu);
 
   auto* renameShortcut = new QShortcut(QKeySequence(Qt::Key_F2), m_treeView);
+  renameShortcut->setContext(Qt::WidgetWithChildrenShortcut);
   connect(renameShortcut, &QShortcut::activated, this, [this]() {
     const QModelIndex idx = m_treeView->currentIndex();
     const QFileInfo fi = fileInfoForIndex(idx);

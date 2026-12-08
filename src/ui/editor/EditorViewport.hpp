@@ -190,6 +190,9 @@ class EditorViewport : public QAbstractScrollArea {
   core::editor::SelectionSet m_localSelections;
   size_t m_maxStickyLines = core::editor::StickyScopeResolver::kDefaultMaxStickyLines;
   std::vector<core::editor::StickyScopeHeader> m_activeStickyHeaders;
+  std::vector<core::editor::StickyScopeRange> m_cachedStickyScopes;
+  uint64_t m_stickyScopesRevision = 0;
+  bool m_stickyScopesValid = false;
   uint64_t m_stickyCacheRevision = 0;
   size_t m_stickyCacheFirstLine = 0;
   size_t m_stickyCacheMaxLines = 0;

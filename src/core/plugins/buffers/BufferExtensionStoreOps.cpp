@@ -117,7 +117,7 @@ void BufferExtensionStore::replaceEntryLinesUtf8(core::editor::BufferEngine& eng
   }
   if (s < n) {
     if (lineCount == 0u) {
-      const size_t prevEnd = eng.line_range(static_cast<size_t>(s - 1)).end_byte;
+      const size_t prevEnd = eng.line_range(static_cast<size_t>(s - 1)).content_end_byte;
       eng.replace_range(prevEnd, eng.byte_length() - prevEnd, "");
     } else {
       const size_t startByte = eng.line_range(static_cast<size_t>(s)).start_byte;

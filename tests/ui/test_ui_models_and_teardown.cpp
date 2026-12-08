@@ -27,8 +27,12 @@
 #include "core/models/VariableTreeModel.hpp"
 #include "core/plugins/ui_surfaces/PluginPanelModel.hpp"
 #include "core/Version.hpp"
+#include "core/editor/BufferEngine.hpp"
+#include "services/editor/TreeSitterService.hpp"
 #include "ui/dialogs/calculator/CalculatorEngine.hpp"
+#include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/dialogs/graph/PointerGraphNodeItem.hpp"
+#include "ui/dialogs/plotter/ArrayPlotCanvas.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/plotter/TensorSliceTableModel.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
@@ -39,6 +43,7 @@
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/EditorBreadcrumbBar.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
+#include "ui/widgets/mpi/DifferentialGrid.hpp"
 
 class TestUiModelsAndTeardown : public QObject {
   Q_OBJECT
@@ -444,6 +449,70 @@ class TestUiModelsAndTeardown : public QObject {
     }
     QCoreApplication::processEvents();
     QVERIFY(true);
+  }
+
+  void testConditionalBreakpointCompletionPreservesEarlierMemberClauses() {
+    gridlock::ui::ConditionalBreakpointDialog dlg(QStringLiteral("data[i].x > 0 && ran"));
+    dlg.applyCompletionItem(QStringLiteral("rank"));
+    QCOMPARE(dlg.condition(), QStringLiteral("data[i].x > 0 && rank"));
+
+    gridlock::ui::ConditionalBreakpointDialog dlgArrow(QStringLiteral("ptr->val == 1 || ns::fo"));
+    dlgArrow.applyCompletionItem(QStringLiteral("foo"));
+    QCOMPARE(dlgArrow.condition(), QStringLiteral("ptr->val == 1 || ns::foo"));
+
+    gridlock::ui::ConditionalBreakpointDialog dlgMember(QStringLiteral("data[i]."));
+    dlgMember.applyCompletionItem(QStringLiteral("coords"));
+    QCOMPARE(dlgMember.condition(), QStringLiteral("data[i].coords"));
+  }
+
+  void testDifferentialGridNegativeRankGuardAndDeterministicConsensus() {
+    gridlock::ui::DifferentialGrid grid;
+    grid.addVariableColumn(QStringLiteral("x"));
+    const QString row0Col0Before = grid.item(0, 0) ? grid.item(0, 0)->text() : QString();
+
+    // Negative rankId must be ignored without corrupting row 0 or leaking items.
+    grid.updateVariableDisplay(-1, QStringLiteral("x"), QStringLiteral("BAD"));
+    grid.updateVariableDisplay(-5, QStringLiteral("x"), QStringLiteral("BAD2"));
+    grid.setVariableData(-1, {{QStringLiteral("x"), QStringLiteral("BAD3")}});
+    QCOMPARE(grid.item(0, 0) ? grid.item(0, 0)->text() : QString(), row0Col0Before);
+    QVERIFY(!grid.item(0, 1) || grid.item(0, 1)->text() != QStringLiteral("BAD"));
+
+    // Equal 2-vs-2 split must break ties deterministically in favor of rank 0 ("10").
+    grid.updateVariableDisplay(0, QStringLiteral("x"), QStringLiteral("10"));
+    grid.updateVariableDisplay(1, QStringLiteral("x"), QStringLiteral("10"));
+    grid.updateVariableDisplay(2, QStringLiteral("x"), QStringLiteral("20"));
+    grid.updateVariableDisplay(3, QStringLiteral("x"), QStringLiteral("20"));
+    const QString tipRank0Before = grid.item(1, 1)->toolTip();
+    const QString tipRank2Before = grid.item(3, 1)->toolTip();
+    QVERIFY(tipRank0Before.contains(QStringLiteral("Matches consensus (10)")));
+    QVERIFY(tipRank2Before.contains(QStringLiteral("Consensus: 10 (DIVERGENT)")));
+
+    grid.reloadStyle();
+    QCOMPARE(grid.item(1, 1)->toolTip(), tipRank0Before);
+    QCOMPARE(grid.item(3, 1)->toolTip(), tipRank2Before);
+  }
+
+  void testArrayPlotSliceInclusiveRangeOverflowClamping() {
+    const auto clamped = gridlock::ui::parseArraySliceExpression(QStringLiteral("arr[0..2147483647]"));
+    QVERIFY(clamped.hasSlice);
+    QCOMPARE(clamped.baseExpression, QStringLiteral("arr"));
+    QCOMPARE(clamped.offset, 0);
+    QCOMPARE(clamped.stride, 1);
+    QCOMPARE(clamped.count, (std::numeric_limits<int>::max)());
+
+    const auto overflowInput = gridlock::ui::parseArraySliceExpression(QStringLiteral("arr[0..999999999999]"));
+    QVERIFY(!overflowInput.hasSlice);
+  }
+
+  void testTreeSitterServiceDetachResetsLastAppliedRevision() {
+    gridlock::core::editor::BufferEngine engine;
+    engine.load_text("int main() { return 0; }\n");
+    gridlock::services::editor::TreeSitterService svc;
+    svc.set_language(gridlock::services::editor::EditorLanguage::Cpp);
+    svc.attach(&engine, nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(svc.last_applied_revision(), engine.revision(), 3000);
+    svc.detach();
+    QCOMPARE(svc.last_applied_revision(), UINT64_MAX);
   }
 };
 

@@ -312,13 +312,12 @@ void FindInFilesDockWidget::executeReplace(bool onlyChecked) {
   }
 
   const WorkspaceReplaceResult applied = WorkspaceReplaceEngine::apply(req, toApply);
+  if (!applied.modifiedFiles.isEmpty()) {
+    emit filesModified(applied.modifiedFiles);
+  }
   if (!applied.valid) {
     if (m_statusLabel) m_statusLabel->setText(tr("Replace failed: %1").arg(applied.errorString));
     return;
-  }
-
-  if (!applied.modifiedFiles.isEmpty()) {
-    emit filesModified(applied.modifiedFiles);
   }
   if (m_statusLabel) {
     m_statusLabel->setText(tr("Replaced %1 occurrences in %2 files")

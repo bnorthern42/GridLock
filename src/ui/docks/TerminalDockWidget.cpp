@@ -211,14 +211,24 @@ void TerminalDockWidget::shutdownTerminalSession() {
     for (QProcess* proc : ptyProcs) if (proc && proc->state() != QProcess::NotRunning) anyRunning = true;
     if (anyRunning) {
         m_termWidget->sendText(QStringLiteral("\x03\x04\nexit\n"));
+        for (QObject* child : m_termWidget->findChildren<QObject*>()) {
+            if (child) child->blockSignals(true);
+        }
+        m_termWidget->blockSignals(true);
         if (pid > 0) { ::kill(-pid, SIGTERM); ::kill(pid, SIGTERM); }
         for (QProcess* proc : ptyProcs) if (proc && proc->state() != QProcess::NotRunning) proc->waitForFinished(120);
         if (ptyProcs.isEmpty() && pid > 0) for (int i = 0; i < 12 && ::kill(pid, 0) == 0; ++i) QThread::msleep(10);
         if (pid > 0 && ::kill(pid, 0) == 0) { ::kill(-pid, SIGKILL); ::kill(pid, SIGKILL); }
         for (QProcess* proc : ptyProcs) if (proc && proc->state() != QProcess::NotRunning) { proc->kill(); proc->waitForFinished(150); }
         if (pid > 0) { int st = 0; ::waitpid(pid, &st, WNOHANG); }
+    } else {
+        m_termWidget->blockSignals(true);
     }
-    m_termWidget->blockSignals(true);
+    // Destroy QTermWidget immediately so its unparented Konsole::Session/Pty cannot fire
+    // QProcess::errorOccurred(Crashed) -> Konsole::Session::done() -> modal QMessageBox on later processEvents().
+    QTermWidget* doomed = m_termWidget;
+    m_termWidget = nullptr;
+    delete doomed;
 #else
     if (!m_fallbackShell) return;
     m_fallbackShell->disconnect(this);

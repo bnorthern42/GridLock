@@ -434,9 +434,8 @@ void TerminalSessionContainer::syncTabBarGeometry() {
     if (QTabBar* bar = m_tabWidget->tabBar()) {
         const int cornerW = m_newTabBtn ? m_newTabBtn->width() : 28;
         const int targetW = (std::max)(0, width() - cornerW - 2);
-        if (targetW > 0) {
-            bar->setMinimumWidth(targetW);
-        }
+        bar->setMinimumWidth(0);
+        bar->setMaximumWidth(targetW > 0 ? targetW : QWIDGETSIZE_MAX);
     }
 }
 

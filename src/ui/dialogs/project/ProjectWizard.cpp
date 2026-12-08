@@ -402,7 +402,7 @@ bool ProjectWizard::validateCurrentPage() {
     const QFileInfo rootFi(spec.projectRootDir.trimmed());
     const bool showNonEmpty = core::ProjectScaffolder::isCreationTemplate(spec.templateId) &&
                               rootFi.exists() && rootFi.isDir() &&
-                              !QDir(rootFi.absoluteFilePath()).entryList(QDir::NoDotAndDotDot).isEmpty();
+                              !QDir(rootFi.absoluteFilePath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty();
     m_allowNonEmptyCheck->setVisible(showNonEmpty);
   }
 

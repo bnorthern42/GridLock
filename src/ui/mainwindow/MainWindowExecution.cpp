@@ -582,26 +582,21 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
         }
         updateStatusTelemetry(pcAddr, effectiveState.isUnknown() ? m_currentTargetState : effectiveState.displayStateName());
         refreshStatusBarMemoryTelemetry();
-        if (state.isStopped()) {
-            const bool asmStep = m_stepModeController.updateForStoppedFrame(
-                state.currentFile, state.currentLine, gridlock::core::ConfigManager::instance().sourceSubstitutions());
+        if (effectiveState.isStopped() || effectiveState.isFinalizing()) {
+            const bool isFinalizing = effectiveState.isFinalizing();
+            const QString stopFile = (isFinalizing && !effectiveState.userAnchorFile.isEmpty()) ? effectiveState.userAnchorFile : effectiveState.currentFile;
+            const int stopLine = (isFinalizing && effectiveState.userAnchorLine > 0) ? effectiveState.userAnchorLine : effectiveState.currentLine;
+            const bool asmStep = m_stepModeController.updateForStoppedFrame(stopFile, stopLine, gridlock::core::ConfigManager::instance().sourceSubstitutions());
             syncAssemblyStepModeBadge();
-            handleStoppedFrameViewMode(asmStep, rankId, pcOk ? pcVal : 0ULL, state.currentFunction);
-            if (!asmStep && state.currentLine > 0) {
+            if (!isFinalizing) handleStoppedFrameViewMode(asmStep, rankId, pcOk ? pcVal : 0ULL, effectiveState.currentFunction);
+            if (!asmStep && stopLine > 0) {
                 const QString resolvedFile = m_stepModeController.resolvedSourcePath();
                 if (isNewStop && !m_suppressExecutionTabSwitch) {
-                    SourceCodeView* view = (QFileInfo::exists(resolvedFile) && m_editorTabManager)
-                                               ? m_editorTabManager->openFile(resolvedFile) : getSourceCodeView();
-                    if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(state.currentLine); view->highlightExecutionLine(state.currentLine); refreshInlineRankLenses(); }
-                    if (m_editorTabManager) {
-                        for (SourceCodeView* sv : m_editorTabManager->viewsForFile(resolvedFile)) {
-                            if (sv && sv != view) { syncTabBreakpointMetadata(sv); sv->setExecutionLineOnly(state.currentLine); }
-                        }
-                    }
+                    SourceCodeView* view = (QFileInfo::exists(resolvedFile) && m_editorTabManager) ? m_editorTabManager->openFile(resolvedFile) : getSourceCodeView();
+                    if (view) { syncTabBreakpointMetadata(view); view->highlightCurrentLine(stopLine); view->highlightExecutionLine(stopLine); refreshInlineRankLenses(); }
+                    if (m_editorTabManager) for (SourceCodeView* sv : m_editorTabManager->viewsForFile(resolvedFile)) if (sv && sv != view) { syncTabBreakpointMetadata(sv); sv->setExecutionLineOnly(stopLine); }
                 } else if (m_editorTabManager) {
-                    for (SourceCodeView* sv : m_editorTabManager->viewsForFile(resolvedFile)) {
-                        if (sv) sv->setExecutionLineOnly(state.currentLine);
-                    }
+                    for (SourceCodeView* sv : m_editorTabManager->viewsForFile(resolvedFile)) if (sv) sv->setExecutionLineOnly(stopLine);
                 }
             }
         }

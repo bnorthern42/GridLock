@@ -304,14 +304,14 @@ void TreeSitterService::attach(core::editor::BufferEngine* buffer,
   if (m_viewport != nullptr && m_viewport->verticalScrollBar() != nullptr) {
     m_scrollConn = connect(m_viewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
       if (m_buffer != nullptr && m_largeFileMode.load(std::memory_order_acquire)) {
-        enqueue_snapshot({});
+        enqueue_snapshot();
       }
     });
   }
   if (m_buffer != nullptr) {
     m_listenerId = m_buffer->add_change_listener(
-        [this](const core::editor::BufferChangeEvent& ev) { enqueue_snapshot(ev.deltas); });
-    enqueue_snapshot({});
+        [this](const core::editor::BufferChangeEvent&) { enqueue_snapshot(); });
+    enqueue_snapshot();
   }
 }
 
@@ -327,28 +327,31 @@ void TreeSitterService::detach() {
   { std::scoped_lock lock(m_mutex); m_pendingJob.reset(); }
   m_buffer = nullptr;
   m_viewport = nullptr;
+  m_appliedLineSpans.clear();
+  m_sparseLineSpans.clear();
   m_largeFileMode.store(false, std::memory_order_release);
+  m_lastAppliedRevision.store(UINT64_MAX, std::memory_order_release);
 }
 
 void TreeSitterService::set_large_file_threshold(size_t bytes) {
   if (m_largeFileThreshold == bytes) return;
   m_largeFileThreshold = bytes;
-  if (m_buffer != nullptr) enqueue_snapshot({});
+  if (m_buffer != nullptr) enqueue_snapshot();
 }
 
 void TreeSitterService::set_language(EditorLanguage language) {
   if (m_language == language) return;
   m_language = language;
-  if (m_buffer != nullptr) enqueue_snapshot({});
+  if (m_buffer != nullptr) enqueue_snapshot();
 }
 
 void TreeSitterService::set_syntax_palette(const SyntaxPalette& palette) {
   m_palette = palette;
-  if (m_buffer != nullptr) enqueue_snapshot({});
+  if (m_buffer != nullptr) enqueue_snapshot();
 }
 
 void TreeSitterService::rehighlight() {
-  if (m_buffer != nullptr) enqueue_snapshot({});
+  if (m_buffer != nullptr) enqueue_snapshot();
 }
 
 void TreeSitterService::set_worker_paused(bool paused) {
@@ -367,7 +370,7 @@ std::vector<HighlightSpan> TreeSitterService::spans_for_line(size_t line) const 
   return (line < m_appliedLineSpans.size()) ? m_appliedLineSpans[line] : std::vector<HighlightSpan>{};
 }
 
-void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEditDelta> deltas) {
+void TreeSitterService::enqueue_snapshot() {
   if (m_buffer == nullptr) return;
   const uint64_t rev = m_buffer->revision();
   core::editor::PieceTable::Snapshot snap = m_buffer->snapshot();
@@ -400,11 +403,6 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
     m_pendingJob->windowed = large;
     m_pendingJob->first_line = winFirst;
     m_pendingJob->last_line = winLast;
-    if (!large) {
-      m_pendingJob->deltas.insert(m_pendingJob->deltas.end(), deltas.begin(), deltas.end());
-    } else {
-      m_pendingJob->deltas.clear();
-    }
   }
   m_cv.notify_one();
 }

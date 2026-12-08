@@ -137,14 +137,15 @@ std::vector<StickyScopeRange> StickyScopeResolver::extract_scopes(const PieceTab
   return scopes;
 }
 
-std::vector<StickyScopeHeader> StickyScopeResolver::resolve(const PieceTable& table,
-                                                            size_t first_visible_line,
-                                                            size_t max_sticky_lines) {
+std::vector<StickyScopeHeader> StickyScopeResolver::resolve_from_scopes(
+    const PieceTable& table,
+    const std::vector<StickyScopeRange>& scopes,
+    size_t first_visible_line,
+    size_t max_sticky_lines) {
   if (first_visible_line == 0 || max_sticky_lines == 0 || table.line_count() == 0) {
     return {};
   }
 
-  const auto scopes = extract_scopes(table);
   std::vector<StickyScopeHeader> headers;
   headers.reserve(max_sticky_lines);
 
@@ -154,6 +155,9 @@ std::vector<StickyScopeHeader> StickyScopeResolver::resolve(const PieceTable& ta
       continue;
     }
     if (!headers.empty() && headers.back().line == sc.start_line) {
+      continue;
+    }
+    if (sc.start_line >= table.line_count()) {
       continue;
     }
     const LineRange lr = table.line_range(sc.start_line);
@@ -169,6 +173,16 @@ std::vector<StickyScopeHeader> StickyScopeResolver::resolve(const PieceTable& ta
   }
 
   return headers;
+}
+
+std::vector<StickyScopeHeader> StickyScopeResolver::resolve(const PieceTable& table,
+                                                            size_t first_visible_line,
+                                                            size_t max_sticky_lines) {
+  if (first_visible_line == 0 || max_sticky_lines == 0 || table.line_count() == 0) {
+    return {};
+  }
+  const auto scopes = extract_scopes(table);
+  return resolve_from_scopes(table, scopes, first_visible_line, max_sticky_lines);
 }
 
 }  // namespace gridlock::core::editor

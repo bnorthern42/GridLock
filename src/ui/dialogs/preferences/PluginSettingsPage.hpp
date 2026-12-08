@@ -201,6 +201,7 @@ class PluginSettingsPage : public QWidget {
   QPushButton* m_installRestartBtn = nullptr;
   QPlainTextEdit* m_compilerLogView = nullptr;
   QHash<QString, StagedPluginState> m_stagedStates;
+  QString m_customRestartWarning;
   bool m_restartRequired = false;
 };
 

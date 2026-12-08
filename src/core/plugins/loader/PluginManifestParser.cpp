@@ -652,14 +652,25 @@ bool PluginManifest::isManifestEntryUpToDate(const PluginManifestEntry& entry, P
     }
   }
   if (matched == nullptr || matched->commitSha.isEmpty() || matched->binaryName.isEmpty() ||
-      matched->binarySha256.isEmpty() || matched->binaryName.contains(QLatin1Char('/')) ||
-      matched->binaryName.contains(QLatin1Char('\\')) || matched->binaryName == QLatin1String("..")) {
+      matched->binarySha256.isEmpty() || matched->binaryName.contains(QLatin1Char('\\')) ||
+      matched->binaryName == QLatin1String("..") || QDir::isAbsolutePath(matched->binaryName)) {
     return false;
   }
+  const bool hasSlash = matched->binaryName.contains(QLatin1Char('/'));
+  if (hasSlash) {
+    const QStringList segs = matched->binaryName.split(QLatin1Char('/'));
+    if (segs.size() != 2 || segs[0].isEmpty() || segs[0] == QLatin1String(".") ||
+        segs[0] == QLatin1String("..") || segs[1] != QLatin1String("init.lua")) {
+      return false;
+    }
+  }
 
+  const QString canonInstallDir = QFileInfo(installDir).canonicalFilePath();
   const QFileInfo binFi(QDir(installDir).filePath(matched->binaryName));
   if (!binFi.exists() || !binFi.isFile() || binFi.isSymLink()) return false;
+  if (hasSlash && QFileInfo(binFi.dir().absolutePath()).isSymLink()) return false;
   const QString canonBin = !binFi.canonicalFilePath().isEmpty() ? binFi.canonicalFilePath() : binFi.absoluteFilePath();
+  if (!canonInstallDir.isEmpty() && !canonBin.startsWith(canonInstallDir + QLatin1Char('/'))) return false;
   const QString actualSha = computeFileSha256Hex(canonBin);
   if (actualSha.isEmpty() || actualSha != matched->binarySha256) return false;
 

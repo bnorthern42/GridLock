@@ -100,6 +100,8 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   m_layoutCache.set_buffer(m_buffer);
   m_maxKnownWidthPx = 0.0;
   m_stickyCacheValid = false;
+  m_stickyScopesValid = false;
+  m_cachedStickyScopes.clear();
 
   if (m_buffer != nullptr) {
     m_layoutCache.set_tab_width(m_buffer->tab_width());
@@ -495,24 +497,18 @@ void EditorViewport::set_max_sticky_lines(size_t max_lines) {
 
 void EditorViewport::refresh_sticky_headers() {
   constexpr size_t kStickyMaxBytes = 2 * 1024 * 1024;
-  if (!m_stickyScrollEnabled || m_buffer == nullptr || m_buffer->line_count() == 0 ||
-      m_buffer->byte_length() >= kStickyMaxBytes) {
-    m_activeStickyHeaders.clear();
-    m_stickyCacheValid = false;
-    return;
+  if (!m_stickyScrollEnabled || m_buffer == nullptr || m_buffer->line_count() == 0 || m_buffer->byte_length() >= kStickyMaxBytes) {
+    m_activeStickyHeaders.clear(); m_cachedStickyScopes.clear(); m_stickyScopesValid = false; m_stickyCacheValid = false; return;
   }
   const uint64_t rev = m_buffer->revision();
   const size_t firstLn = first_visible_line();
-  if (m_stickyCacheValid && m_stickyCacheRevision == rev && m_stickyCacheFirstLine == firstLn &&
-      m_stickyCacheMaxLines == m_maxStickyLines) {
-    return;
+  if (m_stickyCacheValid && m_stickyCacheRevision == rev && m_stickyCacheFirstLine == firstLn && m_stickyCacheMaxLines == m_maxStickyLines) return;
+  if (!m_stickyScopesValid || m_stickyScopesRevision != rev) {
+    m_cachedStickyScopes = core::editor::StickyScopeResolver::extract_scopes(m_buffer->piece_table());
+    m_stickyScopesRevision = rev; m_stickyScopesValid = true;
   }
-  m_activeStickyHeaders =
-      core::editor::StickyScopeResolver::resolve(m_buffer->piece_table(), firstLn, m_maxStickyLines);
-  m_stickyCacheRevision = rev;
-  m_stickyCacheFirstLine = firstLn;
-  m_stickyCacheMaxLines = m_maxStickyLines;
-  m_stickyCacheValid = true;
+  m_activeStickyHeaders = core::editor::StickyScopeResolver::resolve_from_scopes(m_buffer->piece_table(), m_cachedStickyScopes, firstLn, m_maxStickyLines);
+  m_stickyCacheRevision = rev; m_stickyCacheFirstLine = firstLn; m_stickyCacheMaxLines = m_maxStickyLines; m_stickyCacheValid = true;
 }
 
 void EditorViewport::scrollContentsBy(int dx, int dy) {

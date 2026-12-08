@@ -183,13 +183,18 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
             const bool bound = store->isBoundToEngine(bufferId);
             for (SourceCodeView* sv : openViews()) {
                 if (!sv || sv->bufferId() != bufferId) continue;
-                if (!bound) {
-                    const size_t ln = (std::min)(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0),
-                                               sv->bufferEngine().line_count() - 1);
-                    const auto lr = sv->bufferEngine().line_range(ln);
-                    sv->bufferEngine().set_cursor(lr.start_byte + std::min<size_t>(colZeroBased, lr.content_length()));
+                auto& eng = sv->bufferEngine();
+                const size_t maxLn = (eng.line_count() > 0) ? (eng.line_count() - 1) : 0;
+                const size_t ln = (std::min)(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0), maxLn);
+                const auto lr = eng.line_range(ln);
+                const size_t off = lr.start_byte + std::min<size_t>(colZeroBased, lr.content_length());
+                if (!bound) eng.set_cursor(off);
+                if (auto* vp = sv->editorViewport()) {
+                    vp->local_selections().set_single(core::editor::SelectionRange::caret(off));
                 }
                 sv->ensureCursorVisible();
+                emit sv->cursorPositionChanged();
+                emit sv->selectionChanged();
                 if (sv->viewport()) sv->viewport()->update();
             }
         }));
@@ -200,17 +205,22 @@ void EditorTabManager::setPluginHostBridge(gridlock::core::plugins::PluginHostBr
             const bool bound = store->isBoundToEngine(bufferId);
             for (SourceCodeView* sv : openViews()) {
                 if (!sv || sv->bufferId() != bufferId) continue;
-                if (!bound) {
-                    auto& eng = sv->bufferEngine();
-                    const size_t maxLn = (eng.line_count() > 0) ? (eng.line_count() - 1) : 0;
-                    const size_t sLn = (std::min)(static_cast<size_t>(sl > 0 ? sl - 1 : 0), maxLn);
-                    const size_t eLn = (std::min)(static_cast<size_t>(el > 0 ? el - 1 : 0), maxLn);
-                    const auto sLr = eng.line_range(sLn);
-                    const auto eLr = eng.line_range(eLn);
-                    eng.set_selection({sLr.start_byte + std::min<size_t>(sc, sLr.content_length()),
-                                       eLr.start_byte + std::min<size_t>(ec, eLr.content_length())});
+                auto& eng = sv->bufferEngine();
+                const size_t maxLn = (eng.line_count() > 0) ? (eng.line_count() - 1) : 0;
+                const size_t sLn = (std::min)(static_cast<size_t>(sl > 0 ? sl - 1 : 0), maxLn);
+                const size_t eLn = (std::min)(static_cast<size_t>(el > 0 ? el - 1 : 0), maxLn);
+                const auto sLr = eng.line_range(sLn);
+                const auto eLr = eng.line_range(eLn);
+                const core::editor::SelectionRange sel{
+                    sLr.start_byte + std::min<size_t>(sc, sLr.content_length()),
+                    eLr.start_byte + std::min<size_t>(ec, eLr.content_length())};
+                if (!bound) eng.set_selection(sel);
+                if (auto* vp = sv->editorViewport()) {
+                    vp->local_selections().set_single(sel);
                 }
                 sv->ensureCursorVisible();
+                emit sv->selectionChanged();
+                emit sv->cursorPositionChanged();
                 if (sv->viewport()) sv->viewport()->update();
             }
         }));

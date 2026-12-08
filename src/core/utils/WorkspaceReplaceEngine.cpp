@@ -195,13 +195,19 @@ QString WorkspaceReplaceEngine::expandReplacement(const QString& replacement,
         continue;
       }
       if (QChar::isDigit(next)) {
-        int group = 0;
+        const int maxGroup = match.lastCapturedIndex();
+        qint64 group = 0;
         int j = i + 1;
         while (j < replacement.size() && replacement.at(j).isDigit()) {
-          group = group * 10 + replacement.at(j).digitValue();
+          const int digit = replacement.at(j).digitValue();
+          if (group <= maxGroup) {
+            group = group * 10 + digit;
+          }
           ++j;
         }
-        out.append(match.captured(group));
+        if (group <= maxGroup) {
+          out.append(match.captured(static_cast<int>(group)));
+        }
         i = j - 1;
         continue;
       }
@@ -351,7 +357,14 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::apply(const WorkspaceReplaceReque
     loadOpts.allowBinary = false;
     loadOpts.allowInvalidUtf8 = false;
     const auto loaded = SafeFileLoader::inspectAndRead(fileEntry.absPath, loadOpts);
-    if (!loaded.isOk() || loaded.hasInvalidUtf8) continue;
+    if (!loaded.isOk() || loaded.hasInvalidUtf8) {
+      out.valid = false;
+      out.errorString = QStringLiteral("Unable to read '%1': %2")
+                            .arg(fileEntry.absPath,
+                                 loaded.errorMessage.isEmpty() ? QStringLiteral("invalid UTF-8")
+                                                               : loaded.errorMessage);
+      return out;
+    }
 
     const QString& text = loaded.text;
     QString updated;
@@ -360,7 +373,8 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::apply(const WorkspaceReplaceReque
     int cursor = 0;
     int fileReplaced = 0;
     for (const WorkspaceReplaceMatch& m : selected) {
-      if (m.startOffset < cursor || m.startOffset + m.length > text.size()) {
+      if (m.startOffset < cursor || m.length < 0 || m.length > text.size() ||
+          m.startOffset > text.size() - m.length) {
         out.valid = false;
         out.errorString = QStringLiteral("Stale file conflict in '%1': span out of range since preview.").arg(fileEntry.absPath);
         return out;

@@ -192,13 +192,12 @@ class TreeSitterService : public QObject {
     uint64_t request_seq = 0;
     EditorLanguage language = EditorLanguage::PlainText;
     core::editor::PieceTable::Snapshot snapshot;
-    std::vector<core::editor::BufferEditDelta> deltas;
     bool windowed = false;
     size_t first_line = 0;
     size_t last_line = 0;
   };
 
-  void enqueue_snapshot(std::span<const core::editor::BufferEditDelta> deltas);
+  void enqueue_snapshot();
   void worker_loop(std::stop_token stop_token);
   void apply_batch_on_ui_thread(HighlightBatch batch);
 

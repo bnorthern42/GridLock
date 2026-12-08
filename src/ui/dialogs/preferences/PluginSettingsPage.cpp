@@ -511,11 +511,12 @@ PluginManager* PluginSettingsPage::resolvePluginManager() {
 
 void PluginSettingsPage::setRestartBannerVisible(bool visible) {
   m_restartRequired = visible;
+  if (!visible) m_customRestartWarning.clear();
   if (visible && m_restartBannerLabel != nullptr) {
-    auto* mgr = resolvePluginManager();
-    if (mgr == nullptr || !mgr->property("gl_gnu_unique_warning").toBool()) {
-      m_restartBannerLabel->setText(
-          tr("Plugin changes were saved. Click Hot-Reload Now to apply in-place or Restart GridLock Now."));
+    if (!m_customRestartWarning.isEmpty()) {
+      m_restartBannerLabel->setText(m_customRestartWarning);
+    } else if (auto* mgr = resolvePluginManager(); mgr == nullptr || !mgr->property("gl_gnu_unique_warning").toBool()) {
+      m_restartBannerLabel->setText(tr("Plugin changes were saved. Click Hot-Reload Now to apply in-place or Restart GridLock Now."));
     }
   }
   if (m_restartBanner != nullptr) m_restartBanner->setVisible(visible);
@@ -523,10 +524,9 @@ void PluginSettingsPage::setRestartBannerVisible(bool visible) {
 
 void PluginSettingsPage::reloadPlugins() {
   m_stagedStates.clear();
+  m_customRestartWarning.clear();
   if (auto* mgr = resolvePluginManager()) {
-    mgr->setProperty("gl_restart_required", false);
-    mgr->setProperty("gl_gnu_unique_warning", false);
-    mgr->discoverAndLoad();
+    mgr->setProperty("gl_restart_required", false); mgr->setProperty("gl_gnu_unique_warning", false); mgr->discoverAndLoad();
   }
   setRestartBannerVisible(false);
   refreshTable();
@@ -539,24 +539,19 @@ void PluginSettingsPage::triggerHotReloadNow() {
   const bool hadPinnedUnique = mgr->hasLoadedGnuUniquePlugins();
   int rankCount = mgr->activeCoordinatorRankCount();
   if (rankCount <= 0) {
-    if (MainWindow* mw = resolveMainWindow(); mw != nullptr && mw->coordinator() != nullptr)
-      rankCount = mw->coordinator()->processCount();
+    if (MainWindow* mw = resolveMainWindow(); mw != nullptr && mw->coordinator() != nullptr) rankCount = mw->coordinator()->processCount();
   }
   const int rc = mgr->hotReloadPlugins(rankCount);
   const bool hasUniqueAfter = mgr->hasLoadedGnuUniquePlugins();
   if (rc < 0 || hadPinnedUnique || hasUniqueAfter) {
-    const QString warnText =
-        (rc < 0)
-            ? tr("Warning: A plugin callback is active on the stack; full restart is required to unload safely.")
-            : tr("Warning: Loaded plugin shared library contains STB_GNU_UNIQUE ('u') symbols pinned in memory by "
-                 "Linux glibc until process exit. Restart GridLock Now, and link C++ plugins with -Wl,--version-script.");
-    mgr->setProperty("gl_restart_required", true);
-    mgr->setProperty("gl_gnu_unique_warning", rc >= 0);
+    const QString warnText = (rc < 0)
+        ? tr("Warning: A plugin callback is active on the stack; full restart is required to unload safely.")
+        : tr("Warning: Loaded plugin shared library contains STB_GNU_UNIQUE ('u') symbols pinned in memory by Linux glibc until process exit. Restart GridLock Now, and link C++ plugins with -Wl,--version-script.");
+    mgr->setProperty("gl_restart_required", true); mgr->setProperty("gl_gnu_unique_warning", rc >= 0);
+    m_customRestartWarning = warnText;
     if (m_restartBannerLabel) m_restartBannerLabel->setText(warnText);
     if (m_installedStatusLabel) { m_installedStatusLabel->setText(warnText); m_installedStatusLabel->setVisible(true); }
-    setRestartBannerVisible(true);
-    emit mgr->pluginsChanged();
-    refreshTable();
+    setRestartBannerVisible(true); emit mgr->pluginsChanged(); refreshTable();
     return;
   }
   m_stagedStates.clear();

@@ -232,7 +232,7 @@ void DifferentialGrid::rebuildColumnIndexMap() {
 }
 
 void DifferentialGrid::setVariableData(int rankId, const QHash<QString, QString>& variables) {
-    if (variables.isEmpty()) return;
+    if (rankId < 0 || variables.isEmpty()) return;
     const bool prevUpdates = updatesEnabled();
     setUpdatesEnabled(false);
     for (auto it = variables.constBegin(); it != variables.constEnd(); ++it) {
@@ -376,6 +376,7 @@ void DifferentialGrid::styleCellForColumn(int row, int col, const QString& varNa
 }
 
 void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName, const QString& value) {
+    if (rankId < 0) return;
     horizontalHeader()->setVisible(true);
     verticalHeader()->setVisible(true);
     const int targetRow = rankId + 1;
@@ -435,24 +436,21 @@ void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName,
             }
         }
         if (value != QLatin1String("-")) {
-            const int newCount = ++stats.valueCounts[value];
-            if (newCount > stats.maxCount || stats.majorityStr.isEmpty()) {
-                stats.maxCount = newCount;
-                stats.majorityStr = value;
-            }
-        }
-        if (oldVal == stats.majorityStr && oldVal != value) {
-            // Recompute majority over distinct value buckets in O(distinct values).
-            stats.majorityStr.clear();
-            stats.maxCount = 0;
-            for (auto it = stats.valueCounts.constBegin(); it != stats.valueCounts.constEnd(); ++it) {
-                if (it.value() > stats.maxCount) {
-                    stats.maxCount = it.value();
-                    stats.majorityStr = it.key();
-                }
-            }
+            ++stats.valueCounts[value];
         }
         if (targetRow == 1) stats.rank0Str = value;
+        stats.majorityStr.clear();
+        stats.maxCount = 0;
+        for (auto it = stats.valueCounts.constBegin(); it != stats.valueCounts.constEnd(); ++it) {
+            const bool better = (it.value() > stats.maxCount) ||
+                                (it.value() == stats.maxCount &&
+                                 (it.key() == stats.rank0Str ||
+                                  (stats.majorityStr != stats.rank0Str && it.key() < stats.majorityStr)));
+            if (better) {
+                stats.maxCount = it.value();
+                stats.majorityStr = it.key();
+            }
+        }
     }
 
     const bool nowDivergence = (stats.valueCounts.size() > 1);
@@ -483,16 +481,22 @@ void DifferentialGrid::updateColumnHighlights(int col) {
     stats.valueCounts.clear();
     stats.majorityStr.clear();
     stats.maxCount = 0;
+    stats.rank0Str = (rowCount() > 1 && item(1, col)) ? item(1, col)->text() : QString();
     for (int row = 1; row < rowCount(); ++row) {
         if (const QTableWidgetItem* it = item(row, col); it && it->text() != QLatin1String("-")) {
-            const int cnt = ++stats.valueCounts[it->text()];
-            if (cnt > stats.maxCount) {
-                stats.maxCount = cnt;
-                stats.majorityStr = it->text();
-            }
+            ++stats.valueCounts[it->text()];
         }
     }
-    stats.rank0Str = (rowCount() > 1 && item(1, col)) ? item(1, col)->text() : QString();
+    for (auto it = stats.valueCounts.constBegin(); it != stats.valueCounts.constEnd(); ++it) {
+        const bool better = (it.value() > stats.maxCount) ||
+                            (it.value() == stats.maxCount &&
+                             (it.key() == stats.rank0Str ||
+                              (stats.majorityStr != stats.rank0Str && it.key() < stats.majorityStr)));
+        if (better) {
+            stats.maxCount = it.value();
+            stats.majorityStr = it.key();
+        }
+    }
     double rank0Num = 0.0;
     const bool hasRank0Num = (stats.rank0Str != QLatin1String("-")) && parseLeadingNumber(stats.rank0Str, &rank0Num);
 

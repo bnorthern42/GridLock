@@ -433,27 +433,11 @@ void ConditionalBreakpointDialog::applyCompletionItem(const QString& completionL
     if (!m_conditionEdit || completionLabel.trimmed().isEmpty()) return;
 
     const QString current = m_conditionEdit->text();
-    const int lastDot = current.lastIndexOf(QLatin1Char('.'));
-    const int lastArrow = current.lastIndexOf(QStringLiteral("->"));
-    const int lastScope = current.lastIndexOf(QStringLiteral("::"));
-
-    int replaceStart = 0;
-    if (lastArrow >= 0 && lastArrow + 2 > replaceStart) {
-        replaceStart = lastArrow + 2;
-    }
-    if (lastScope >= 0 && lastScope + 2 > replaceStart) {
-        replaceStart = lastScope + 2;
-    }
-    if (lastDot >= 0 && lastDot + 1 > replaceStart) {
-        replaceStart = lastDot + 1;
-    }
-    if (replaceStart == 0) {
-        // Replace only the trailing identifier token if no '.', '->', or '::' separator is present.
-        int idx = current.size();
-        while (idx > 0 && (current.at(idx - 1).isLetterOrNumber() || current.at(idx - 1) == QLatin1Char('_'))) {
-            --idx;
-        }
-        replaceStart = idx;
+    int replaceStart = current.size();
+    while (replaceStart > 0 &&
+           (current.at(replaceStart - 1).isLetterOrNumber() ||
+            current.at(replaceStart - 1) == QLatin1Char('_'))) {
+        --replaceStart;
     }
 
     const QString updated = current.left(replaceStart) + completionLabel.trimmed();

@@ -73,6 +73,28 @@ PluginDiagnosticRecord PluginDiagnosticsStore::resolveRecord(const PluginDiagnos
   return resolved;
 }
 
+void PluginDiagnosticsStore::prepareRebindBufferAnchors(uint64_t bufId) {
+  if (!m_bufferStore || bufId == GRIDLOCK_INVALID_BUF_ID) return;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  for (auto it = m_buckets.lower_bound(BucketKey{bufId, 0u});
+       it != m_buckets.end() && it->first.bufferId == bufId; ++it) {
+    for (auto& rec : it->second.items) {
+      const PluginDiagnosticRecord resolved = resolveRecord(rec);
+      rec.line = resolved.line;
+      rec.col = resolved.col;
+      rec.endCol = resolved.endCol;
+      if (rec.startAnchorId != core::editor::kInvalidAnchorId) {
+        m_bufferStore->removeBufferAnchor(bufId, rec.startAnchorId);
+        rec.startAnchorId = core::editor::kInvalidAnchorId;
+      }
+      if (rec.endAnchorId != core::editor::kInvalidAnchorId) {
+        m_bufferStore->removeBufferAnchor(bufId, rec.endAnchorId);
+        rec.endAnchorId = core::editor::kInvalidAnchorId;
+      }
+    }
+  }
+}
+
 void PluginDiagnosticsStore::rebindBufferAnchors(uint64_t bufId) {
   if (!m_bufferStore || bufId == GRIDLOCK_INVALID_BUF_ID) return;
   std::lock_guard<std::mutex> lock(m_mutex);

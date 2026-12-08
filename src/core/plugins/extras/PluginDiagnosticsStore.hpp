@@ -53,6 +53,7 @@ class PluginDiagnosticsStore : public QObject, public IPluginSubsystem {
 
   void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
   void clearAll() override;
+  void prepareRebindBufferAnchors(uint64_t bufId);
   void rebindBufferAnchors(uint64_t bufId);
 
   QVector<PluginDiagnosticRecord> diagnosticsForBuffer(uint64_t bufferId) const;

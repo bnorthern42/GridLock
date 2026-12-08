@@ -125,6 +125,15 @@ uint64_t BufferExtensionStore::registerOrUpdateFileBuffer(const QString& canonic
 
 void BufferExtensionStore::bindBufferEngine(uint64_t bufId, core::editor::BufferEngine* engine) {
   if (bufId == GRIDLOCK_INVALID_BUF_ID || engine == nullptr) return;
+  bool willRebind = false;
+  {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (auto it = m_buffers.find(bufId); it != m_buffers.end() && it->second.boundEngine != engine) {
+      willRebind = true;
+    }
+  }
+  if (!willRebind) return;
+  emit bufferEngineAboutToRebind(bufId);
   bool rebound = false;
   {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
@@ -138,6 +147,15 @@ void BufferExtensionStore::bindBufferEngine(uint64_t bufId, core::editor::Buffer
 
 void BufferExtensionStore::unbindBufferEngine(uint64_t bufId, core::editor::BufferEngine* engine) {
   if (bufId == GRIDLOCK_INVALID_BUF_ID) return;
+  bool willRebind = false;
+  {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (auto it = m_buffers.find(bufId); it != m_buffers.end() && it->second.boundEngine == engine) {
+      willRebind = true;
+    }
+  }
+  if (!willRebind) return;
+  emit bufferEngineAboutToRebind(bufId);
   bool rebound = false;
   {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);

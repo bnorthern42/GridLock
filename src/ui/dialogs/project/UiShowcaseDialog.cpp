@@ -100,7 +100,6 @@ UiShowcaseDialog::UiShowcaseDialog(QWidget *parent) : QDialog(parent) {
     closeBtn->setText(tr("Close"));
   }
   connect(m_footerBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  connect(m_footerBox, &QDialogButtonBox::clicked, this, &QDialog::accept);
   footerLay->addWidget(m_footerBox);
   rootLayout->addWidget(footerWrap);
 

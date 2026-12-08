@@ -660,24 +660,25 @@ void MpiDiagnosticsWidget::onDeadlockDetected(const gridlock::core::DeadlockInfo
         applyStatusBadgeStyle(true);
     }
 
-    // Update or append the corresponding row in m_rankWaitTable while preserving live PID text.
-    if (m_rankWaitTable) {
-        int targetRow = -1;
-        for (int r = 0; r < m_rankWaitTable->rowCount(); ++r) {
-            if (m_rankWaitTable->item(r, 0) &&
-                m_rankWaitTable->item(r, 0)->data(Qt::UserRole).toInt() == info.rankId) {
-                targetRow = r;
-                break;
+    // Update or populate row == info.rankId in m_rankWaitTable while preserving live PID text.
+    if (m_rankWaitTable && info.rankId >= 0) {
+        const int targetRow = info.rankId;
+        if (targetRow >= m_rankWaitTable->rowCount()) {
+            const int prevRows = m_rankWaitTable->rowCount();
+            m_rankWaitTable->setRowCount(targetRow + 1);
+            for (int r = prevRows; r <= targetRow; ++r) {
+                auto* rItem = new QTableWidgetItem(QStringLiteral("Rank %1").arg(r));
+                rItem->setData(Qt::UserRole, r);
+                m_rankWaitTable->setItem(r, 0, rItem);
+                m_rankWaitTable->setItem(r, 4, new QTableWidgetItem(QStringLiteral("MPI_COMM_WORLD")));
             }
-        }
-        if (targetRow == -1) {
-            targetRow = m_rankWaitTable->rowCount();
-            m_rankWaitTable->insertRow(targetRow);
-            auto* rItem = new QTableWidgetItem(QStringLiteral("Rank %1").arg(info.rankId));
-            rItem->setData(Qt::UserRole, info.rankId);
+        } else if (!m_rankWaitTable->item(targetRow, 0)) {
+            auto* rItem = new QTableWidgetItem(QStringLiteral("Rank %1").arg(targetRow));
+            rItem->setData(Qt::UserRole, targetRow);
             m_rankWaitTable->setItem(targetRow, 0, rItem);
-            m_rankWaitTable->setItem(targetRow, 4, new QTableWidgetItem(QStringLiteral("MPI_COMM_WORLD")));
-            m_rankWaitTable->setItem(targetRow, 5, new QTableWidgetItem(QStringLiteral("0x0040113d")));
+            if (!m_rankWaitTable->item(targetRow, 4)) {
+                m_rankWaitTable->setItem(targetRow, 4, new QTableWidgetItem(QStringLiteral("MPI_COMM_WORLD")));
+            }
         }
         // Highlight state, blocked MPI primitive, divergence category, and DWARF source location.
         m_rankWaitTable->setItem(
@@ -695,6 +696,8 @@ void MpiDiagnosticsWidget::onDeadlockDetected(const gridlock::core::DeadlockInfo
                 new QTableWidgetItem(QStringLiteral("%1:%2")
                                          .arg(QFileInfo(info.file).fileName())
                                          .arg(info.line)));
+        } else if (!m_rankWaitTable->item(targetRow, 5)) {
+            m_rankWaitTable->setItem(targetRow, 5, new QTableWidgetItem(QStringLiteral("0x0040113d")));
         }
     }
 }

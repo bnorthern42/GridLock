@@ -74,17 +74,26 @@ QIcon createBackendIcon() {
     return QIcon(pix);
 }
 
+bool isSafePackageSearchQuery(const QString& q) {
+    if (q.isEmpty() || q.startsWith(QLatin1Char('-'))) return false;
+    for (const QChar ch : q) {
+        if (ch.unicode() < 0x20 || ch.unicode() == 0x7f) return false;
+    }
+    return true;
+}
+
 void resolveRepoSearchCommand(const QString& pm, const QString& q, QString* outProg, QStringList* outArgs) {
+    if (!isSafePackageSearchQuery(q)) return;
     if (pm == QLatin1String("dnf") && !QStandardPaths::findExecutable(QStringLiteral("dnf")).isEmpty()) {
-        *outProg = QStringLiteral("dnf"); *outArgs = {QStringLiteral("-C"), QStringLiteral("--quiet"), QStringLiteral("search"), q};
+        *outProg = QStringLiteral("dnf"); *outArgs = {QStringLiteral("-C"), QStringLiteral("--quiet"), QStringLiteral("search"), QStringLiteral("--"), q};
     } else if (pm == QLatin1String("pacman") && !QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
-        *outProg = QStringLiteral("pacman"); *outArgs = {QStringLiteral("-Ss"), q};
+        *outProg = QStringLiteral("pacman"); *outArgs = {QStringLiteral("-Ss"), QStringLiteral("--"), q};
     } else if (pm == QLatin1String("apt") && !QStandardPaths::findExecutable(QStringLiteral("apt-cache")).isEmpty()) {
-        *outProg = QStringLiteral("apt-cache"); *outArgs = {QStringLiteral("search"), q};
+        *outProg = QStringLiteral("apt-cache"); *outArgs = {QStringLiteral("search"), QStringLiteral("--"), q};
     } else if (pm == QLatin1String("zypper") && !QStandardPaths::findExecutable(QStringLiteral("zypper")).isEmpty()) {
-        *outProg = QStringLiteral("zypper"); *outArgs = {QStringLiteral("--non-interactive"), QStringLiteral("se"), QStringLiteral("-s"), q};
+        *outProg = QStringLiteral("zypper"); *outArgs = {QStringLiteral("--non-interactive"), QStringLiteral("se"), QStringLiteral("-s"), QStringLiteral("--"), q};
     } else if (pm == QLatin1String("spack") && !QStandardPaths::findExecutable(QStringLiteral("spack")).isEmpty()) {
-        *outProg = QStringLiteral("spack"); *outArgs = {QStringLiteral("list"), QStringLiteral("-d"), q};
+        *outProg = QStringLiteral("spack"); *outArgs = {QStringLiteral("list"), QStringLiteral("-d"), QStringLiteral("--"), q};
     }
 }
 
@@ -306,8 +315,10 @@ QVector<PackageRecord> HpcConsoleWidget::queryLocalInstalledPackages(
         prog = QStringLiteral("dpkg-query"); parseTag = QStringLiteral("dpkg");
         args = {QStringLiteral("-W"), QStringLiteral("-f=${Package}|${Version}|${Architecture}|installed|Installed|${binary:Summary}\n")};
     } else if (pm == QLatin1String("pacman") && !QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
+        if (!q.isEmpty() && !isSafePackageSearchQuery(q)) return {};
         prog = QStringLiteral("pacman"); parseTag = QStringLiteral("pacman");
-        args = q.isEmpty() ? QStringList{QStringLiteral("-Qs")} : QStringList{QStringLiteral("-Qs"), q};
+        args = q.isEmpty() ? QStringList{QStringLiteral("-Qs")}
+                           : QStringList{QStringLiteral("-Qs"), QStringLiteral("--"), q};
     }
     QVector<PackageRecord> matched;
     if (prog.isEmpty()) return matched;

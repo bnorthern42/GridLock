@@ -104,21 +104,25 @@ void ClangdLspClient::handleUnexpectedServerCrash(int exitCode) {
     if (!m_activeRootDir.isEmpty()) m_lastRestartRootDir = m_activeRootDir;
     else if (m_lastRestartRootDir.isEmpty()) m_lastRestartRootDir = !m_configuredWorkspaceRoot.isEmpty() ? m_configuredWorkspaceRoot : QDir::currentPath();
     resetSessionState(false);
-    emit serverExitedUnexpectedly(exitCode);
     const qint64 nowMs = m_monotonicClock.isValid() ? m_monotonicClock.elapsed() : 0;
     while (!m_crashTimestampsMs.isEmpty() && m_crashTimestampsMs.first() < (nowMs - m_crashWindowMs)) m_crashTimestampsMs.removeFirst();
     m_crashTimestampsMs.append(nowMs);
     ++m_consecutiveCrashes;
-    if (m_crashTimestampsMs.size() >= m_maxCrashesInWindow) {
+    const bool tripCircuit = (m_crashTimestampsMs.size() >= m_maxCrashesInWindow);
+    QString warningMsg;
+    if (tripCircuit) {
         m_circuitOpen = true; m_restartScheduled = false;
         if (m_restartTimer) m_restartTimer->stop();
-        const QString msg = QStringLiteral("clangd disabled after repeated crashes; use Restart LSP to retry");
-        qWarning() << "[clangd LSP]" << msg;
-        emit serverStatusWarning(msg);
-        return;
+        warningMsg = QStringLiteral("clangd disabled after repeated crashes; use Restart LSP to retry");
+        qWarning() << "[clangd LSP]" << warningMsg;
+    } else {
+        m_restartScheduled = true;
+        if (m_restartTimer) m_restartTimer->start(currentBackoffDelayMs());
     }
-    m_restartScheduled = true;
-    if (m_restartTimer) m_restartTimer->start(currentBackoffDelayMs());
+    emit serverExitedUnexpectedly(exitCode);
+    if (tripCircuit) {
+        emit serverStatusWarning(warningMsg);
+    }
 }
 
 /**

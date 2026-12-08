@@ -132,6 +132,20 @@ bool MarksAndRegistersStore::setMarkGravity(char markChar, core::editor::Gravity
   return true;
 }
 
+void MarksAndRegistersStore::prepareRebindBufferAnchors(uint64_t bufId) {
+  if (!m_bufferStore || bufId == GRIDLOCK_INVALID_BUF_ID) return;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  for (auto& [_, rec] : m_marks) {
+    if (rec.bufferId != bufId || rec.anchorId == core::editor::kInvalidAnchorId) continue;
+    if (const auto pos = m_bufferStore->resolveBufferAnchor(bufId, rec.anchorId); pos.has_value()) {
+      rec.line = pos->first;
+      rec.col = pos->second;
+    }
+    m_bufferStore->removeBufferAnchor(bufId, rec.anchorId);
+    rec.anchorId = core::editor::kInvalidAnchorId;
+  }
+}
+
 void MarksAndRegistersStore::rebindBufferAnchors(uint64_t bufId) {
   if (!m_bufferStore || bufId == GRIDLOCK_INVALID_BUF_ID) return;
   std::lock_guard<std::mutex> lock(m_mutex);

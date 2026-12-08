@@ -509,15 +509,21 @@ void ProjectExplorerWidget::refreshTreeViewPath(const QString& focusPath) {
 
 bool ProjectExplorerWidget::createNewFile(const QString& parentDir, const QString& fileName) {
   const QString cleanName = fileName.trimmed();
-  if (cleanName.isEmpty() || cleanName.contains(QStringLiteral("..")) || QDir::isAbsolutePath(cleanName)) return false;
+  if (cleanName.isEmpty() || QDir::isAbsolutePath(cleanName) ||
+      cleanName.split(QRegularExpression(QStringLiteral("[/\\\\]")), Qt::SkipEmptyParts).contains(QStringLiteral(".."))) {
+    return false;
+  }
   const QString baseDir = parentDir.trimmed().isEmpty() ? (!m_rootPath.isEmpty() ? m_rootPath : QDir::currentPath()) : parentDir.trimmed();
-  QDir dir(baseDir);
-  if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) return false;
-  const QString canonBase = QFileInfo(dir.absolutePath()).canonicalFilePath();
-  const QString fullPath = QDir::cleanPath(dir.filePath(cleanName));
-  if (!canonBase.isEmpty() && !fullPath.startsWith(canonBase + QLatin1Char('/'))) return false;
+  QDir rawBase(baseDir);
+  if (!rawBase.exists() && !rawBase.mkpath(QStringLiteral("."))) return false;
+  const QString canonBase = QFileInfo(rawBase.absolutePath()).canonicalFilePath();
+  if (canonBase.isEmpty()) return false;
+  const QString fullPath = QDir::cleanPath(QDir(canonBase).filePath(cleanName));
+  if (!fullPath.startsWith(canonBase + QLatin1Char('/'))) return false;
   const QFileInfo targetInfo(fullPath);
   if (!targetInfo.dir().exists() && !targetInfo.dir().mkpath(QStringLiteral("."))) return false;
+  const QString canonParent = QFileInfo(targetInfo.dir().absolutePath()).canonicalFilePath();
+  if (canonParent.isEmpty() || (canonParent != canonBase && !canonParent.startsWith(canonBase + QLatin1Char('/')))) return false;
 
   QFile file(fullPath);
   if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) return false;
@@ -536,11 +542,21 @@ bool ProjectExplorerWidget::createNewFile(const QString& parentDir, const QStrin
 
 bool ProjectExplorerWidget::createNewFolder(const QString& parentDir, const QString& folderName) {
   const QString cleanName = folderName.trimmed();
-  if (cleanName.isEmpty() || cleanName.contains(QStringLiteral(".."))) return false;
+  if (cleanName.isEmpty() || QDir::isAbsolutePath(cleanName) ||
+      cleanName.split(QRegularExpression(QStringLiteral("[/\\\\]")), Qt::SkipEmptyParts).contains(QStringLiteral(".."))) {
+    return false;
+  }
   const QString baseDir = parentDir.trimmed().isEmpty() ? (!m_rootPath.isEmpty() ? m_rootPath : QDir::currentPath()) : parentDir.trimmed();
-  QDir dir(baseDir);
-  if (!dir.mkpath(cleanName)) return false;
-  refreshTreeViewPath(dir.filePath(cleanName));
+  QDir rawBase(baseDir);
+  if (!rawBase.exists() && !rawBase.mkpath(QStringLiteral("."))) return false;
+  const QString canonBase = QFileInfo(rawBase.absolutePath()).canonicalFilePath();
+  if (canonBase.isEmpty()) return false;
+  const QString fullPath = QDir::cleanPath(QDir(canonBase).filePath(cleanName));
+  if (!fullPath.startsWith(canonBase + QLatin1Char('/'))) return false;
+  if (!QDir(canonBase).mkpath(cleanName)) return false;
+  const QString canonTarget = QFileInfo(fullPath).canonicalFilePath();
+  if (canonTarget.isEmpty() || !canonTarget.startsWith(canonBase + QLatin1Char('/'))) return false;
+  refreshTreeViewPath(fullPath);
   return true;
 }
 

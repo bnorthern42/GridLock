@@ -215,6 +215,7 @@ private:
     std::vector<std::pair<size_t, size_t>> m_byteMatches;
     int m_activeMatchIndex = -1;
     bool m_externalSelectionSync = false;
+    bool m_replacingInProgress = false;
     bool m_invalidRegex = false;
 };
 

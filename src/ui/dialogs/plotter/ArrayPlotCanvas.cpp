@@ -72,13 +72,20 @@ ArraySliceSpec parseArraySliceExpression(const QString& expression) {
         QStringLiteral(R"(^\s*(\d+)\s*\.\.\s*(\d+)(?:\s*:\s*(\d+))?\s*$)"));
     const QRegularExpressionMatch rm = kRangeRe.match(inside);
     if (rm.hasMatch()) {
-        const int start = (std::max)(0, rm.captured(1).toInt());
-        const int end = (std::max)(start, rm.captured(2).toInt());
-        const int stride = rm.captured(3).isEmpty() ? 1 : (std::max)(1, rm.captured(3).toInt());
+        bool startOk = false, endOk = false, strideOk = true;
+        const int startRaw = rm.captured(1).toInt(&startOk);
+        const int endRaw = rm.captured(2).toInt(&endOk);
+        const int strideRaw = rm.captured(3).isEmpty() ? 1 : rm.captured(3).toInt(&strideOk);
+        if (!startOk || !endOk || !strideOk || startRaw < 0 || endRaw < 0 || strideRaw < 0) return spec;
+        const int start = (std::max)(0, startRaw);
+        const int end = (std::max)(start, endRaw);
+        const int stride = (std::max)(1, strideRaw);
+        const qint64 span = static_cast<qint64>(end) - static_cast<qint64>(start);
+        const qint64 count64 = span / static_cast<qint64>(stride) + 1;
         spec.baseExpression = base;
         spec.offset = start;
         spec.stride = stride;
-        spec.count = (end - start) / stride + 1;
+        spec.count = static_cast<int>((std::min)(count64, static_cast<qint64>((std::numeric_limits<int>::max)())));
         spec.hasSlice = true;
         return spec;
     }

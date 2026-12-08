@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QTextCursor>
 #include <QTextDocument>
 
@@ -228,7 +229,7 @@ bool InlineFindBar::replaceCurrent() {
                 const size_t sLn = eng.offset_to_point(startByte).line;
                 const size_t eLn = eng.offset_to_point(endByte).line;
                 baseByte = eng.line_range(sLn).start_byte;
-                const size_t ctxEnd = eng.line_range(eLn).content_end_byte;
+                const size_t ctxEnd = eng.line_range(eLn).end_byte;
                 ctxUtf8 = eng.slice(baseByte, ctxEnd - baseByte);
             }
             QString ctxText;
@@ -237,8 +238,11 @@ bool InlineFindBar::replaceCurrent() {
             replacement = expandRegexInContext(ctxText, u16ToByte, startByte - baseByte, re, replRaw);
         }
         const std::string repUtf8 = replacement.toStdString();
-        eng.replace_range(startByte, endByte - startByte, repUtf8);
-        m_sourceView->setCursorByteOffset(startByte + repUtf8.size());
+        {
+            QScopedValueRollback<bool> replaceGuard(m_replacingInProgress, true);
+            eng.replace_range(startByte, endByte - startByte, repUtf8);
+            m_sourceView->setCursorByteOffset(startByte + repUtf8.size());
+        }
         recomputeMatches(true);
         return true;
     }
@@ -290,17 +294,20 @@ int InlineFindBar::replaceAll() {
         if (useRegex && re.isValid()) {
             decodeUtf8WithByteMap(eng.text(), ctxText, u16ToByte);
         }
-        eng.begin_undo_group();
         int count = 0;
-        for (size_t i = byteMatchesCopy.size(); i-- > 0;) {
-            const auto [startByte, endByte] = byteMatchesCopy[i];
-            const std::string repUtf8 = (useRegex && re.isValid())
-                                            ? expandRegexInContext(ctxText, u16ToByte, startByte, re, replRaw).toStdString()
-                                            : literalRepUtf8;
-            eng.replace_range(startByte, endByte - startByte, repUtf8);
-            ++count;
+        {
+            QScopedValueRollback<bool> replaceGuard(m_replacingInProgress, true);
+            eng.begin_undo_group();
+            for (size_t i = byteMatchesCopy.size(); i-- > 0;) {
+                const auto [startByte, endByte] = byteMatchesCopy[i];
+                const std::string repUtf8 = (useRegex && re.isValid())
+                                                ? expandRegexInContext(ctxText, u16ToByte, startByte, re, replRaw).toStdString()
+                                                : literalRepUtf8;
+                eng.replace_range(startByte, endByte - startByte, repUtf8);
+                ++count;
+            }
+            eng.end_undo_group();
         }
-        eng.end_undo_group();
         recomputeMatches(false);
         return count;
     }

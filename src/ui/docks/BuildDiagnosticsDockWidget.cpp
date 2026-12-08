@@ -297,7 +297,7 @@ void BuildDiagnosticsDockWidget::showStatusDiagnostic(const QString& statusText,
   applyFilter();
   applyDynamicSplitterProportions();
   if (m_statusLabel) m_statusLabel->setText(statusText);
-  emit diagnosticsUpdated(m_allDiagnostics);
+  emit diagnosticsUpdated(this->diagnostics());
 }
 
 bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
@@ -334,13 +334,11 @@ bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
 void BuildDiagnosticsDockWidget::clearDiagnostics() {
   m_parser.clear();
   m_allDiagnostics.clear();
-  m_errorCount = 0;
-  m_warningCount = 0;
-  if (m_table) m_table->setRowCount(0);
   if (m_rawLogView) m_rawLogView->clear();
   updateSummaryCounts();
+  applyFilter();
   applyDynamicSplitterProportions();
-  emit diagnosticsUpdated({});
+  emit diagnosticsUpdated(this->diagnostics());
 }
 
 void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec& spec, const QString& statusLabel) {
@@ -426,7 +424,7 @@ void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {
     updateSummaryCounts();
     applyFilter();
     if (prevCount == 0 && !m_allDiagnostics.isEmpty()) applyDynamicSplitterProportions();
-    emit diagnosticsUpdated(m_allDiagnostics);
+    emit diagnosticsUpdated(this->diagnostics());
   }
 }
 
@@ -445,7 +443,7 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
   updateSummaryCounts();
   applyFilter();
   applyDynamicSplitterProportions();
-  emit diagnosticsUpdated(m_allDiagnostics);
+  emit diagnosticsUpdated(this->diagnostics());
 
   const bool ok = (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0);
   if (m_statusLabel) {

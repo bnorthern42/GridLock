@@ -154,6 +154,16 @@ bool HpcIntegrationSettingsPage::parseDirectivesIntoFields(const QString& script
         m_templateManuallyEdited = true;
         setComboTextValue(m_memCombo, QString());
         m_errorLogEdit->clear();
+        m_gpuCheck->setChecked(false);
+        m_gpuTypeEdit->clear();
+        m_gpuTypeEdit->setEnabled(false);
+        m_gpusBox->setValue(1);
+        m_gpusBox->setEnabled(false);
+        m_accountEdit->clear();
+        m_constraintEdit->clear();
+        m_modulesEdit->clear();
+        setComboTextValue(m_qosCombo, QString());
+        m_mailUserEdit->clear();
     }
     m_parsedExplicitNtasks = 0;
     m_parsedMemPerCpu.clear();

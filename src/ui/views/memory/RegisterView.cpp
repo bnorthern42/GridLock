@@ -66,6 +66,7 @@ QString RegisterView::x86RegisterNameForIndex(int idx) {
  */
 QString RegisterView::normalizeRegValue(const QString& val) {
     QString trimmed = val.trimmed();
+    if (trimmed.startsWith(QLatin1Char('{'))) return trimmed.toLower();
     int spaceIdx = trimmed.indexOf(' ');
     if (spaceIdx > 0) trimmed = trimmed.left(spaceIdx);
     bool ok = false;
@@ -316,6 +317,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
 bool RegisterView::setRegisterValue(const QString& regName, const QString& newValue) {
     QString key = regName.trimmed().toLower();
     if (key.startsWith(QLatin1Char('$'))) key = key.mid(1).trimmed();
+    if (newValue.trimmed().startsWith(QLatin1Char('{'))) return false;
     const QString cleanVal = newValue.trimmed().section(QLatin1Char(' '), 0, 0).trimmed();
     if (key.isEmpty() || cleanVal.isEmpty()) return false;
     m_previousRegisters.insert(key, normalizeRegValue(m_currentRegisters.value(key)));
@@ -454,30 +456,32 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
         const QString key = rawName.toLower();
         const QString regVal = orderedRegs[row].second.trimmed();
         const QString normVal = normalizeRegValue(regVal);
+        const bool isVec = core::hpc::RegisterCatalog::isVectorRegister(key, archForStep);
 
         bool changed = m_modifiedRegisters.contains(key);
-        if (hasBaseline && m_previousRegisters.contains(key) &&
-            m_previousRegisters.value(key) != normVal) {
-            changed = true;
-            m_modifiedRegisters.insert(key);
-        }
-
-        m_previousRegisters.insert(key, normVal);
-        m_currentRegisters.insert(key, regVal);
-
-        // Advance per-step raw vector bytes baseline once per register update (never during UI-only rebuilds).
-        if (core::hpc::RegisterCatalog::isVectorRegister(key, archForStep)) {
+        if (isVec) {
             const QString vecKey = QStringLiteral("%1:%2").arg(m_focusedRank).arg(key);
             const QByteArray nextBytes = core::hpc::RegisterCatalog::parseRegisterBytes(
                 regVal, core::hpc::RegisterCatalog::expectedVectorByteWidth(key));
             if (const auto prevIt = m_currentVectorBytes.constFind(vecKey);
                 prevIt != m_currentVectorBytes.constEnd()) {
                 m_previousVectorBytes.insert(vecKey, prevIt.value());
+                if (hasBaseline && prevIt.value() != nextBytes) {
+                    changed = true;
+                    m_modifiedRegisters.insert(key);
+                }
             } else {
                 m_previousVectorBytes.remove(vecKey);
             }
             m_currentVectorBytes.insert(vecKey, nextBytes);
+        } else if (hasBaseline && m_previousRegisters.contains(key) &&
+                   m_previousRegisters.value(key) != normVal) {
+            changed = true;
+            m_modifiedRegisters.insert(key);
         }
+
+        m_previousRegisters.insert(key, normVal);
+        m_currentRegisters.insert(key, regVal);
 
         QTableWidgetItem* nameItem = m_table->item(row, 0);
         if (!nameItem) {
@@ -495,8 +499,9 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
         } else {
             valItem->setText(regVal);
         }
-        valItem->setFlags(!key.isEmpty() ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable)
-                                         : (Qt::ItemIsEnabled | Qt::ItemIsSelectable));
+        const bool editable = !key.isEmpty() && !isVec && !regVal.startsWith(QLatin1Char('{'));
+        valItem->setFlags(editable ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable)
+                                   : (Qt::ItemIsEnabled | Qt::ItemIsSelectable));
 
         QColor roleColor = isDark ? QColor("#d4d7dc") : QColor("#1f2328");
         if (key == QStringLiteral("rip") || key == QStringLiteral("eip") || key == QStringLiteral("pc")) {

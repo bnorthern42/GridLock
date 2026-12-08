@@ -169,13 +169,13 @@ void InlineFindBar::initUi() {
         m_sourceView->installEventFilter(this);
         if (m_sourceView->editorViewport()) m_sourceView->editorViewport()->installEventFilter(this);
         connect(m_sourceView, &SourceCodeView::textChanged, this, [this]() {
-            if (isVisible()) recomputeMatches(false);
+            if (isVisible() && !m_replacingInProgress) recomputeMatches(false);
         });
     } else if (m_editor) {
         m_editor->installEventFilter(this);
         if (m_editor->document()) {
             connect(m_editor->document(), &QTextDocument::contentsChanged, this, [this]() {
-                if (isVisible()) recomputeMatches(false);
+                if (isVisible() && !m_replacingInProgress) recomputeMatches(false);
             });
         }
     }

@@ -289,8 +289,12 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
         m_depth = (std::max)(1, d);
         if (m_zSliceSpin) { m_zSliceSpin->setRange(0, (std::max)(0, m_depth - 1)); m_zSliceSpin->setEnabled(m_depth > 1); }
         m_tensorModel->setShape(m_cols, m_rows, m_depth);
+        if (m_canvas) m_canvas->update();
     });
-    connect(m_zSliceSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int z) { m_tensorModel->setZSlice(z); });
+    connect(m_zSliceSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int z) {
+        m_tensorModel->setZSlice(z);
+        if (m_canvas) m_canvas->update();
+    });
     connect(m_memoryOrderCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
         m_tensorModel->setMemoryOrder(memoryOrder());
         if (m_canvas) m_canvas->update();
@@ -523,6 +527,7 @@ void ArrayPlotDialog::setTensorDimensions(int nx, int ny, int nz) {
 void ArrayPlotDialog::setZSlice(int zSlice) {
     if (m_zSliceSpin) m_zSliceSpin->setValue(std::clamp(zSlice, 0, (std::max)(0, m_depth - 1)));
     else if (m_tensorModel) m_tensorModel->setZSlice(zSlice);
+    if (m_canvas) m_canvas->update();
 }
 int ArrayPlotDialog::zSlice() const { return m_tensorModel ? m_tensorModel->zSlice() : 0; }
 

@@ -53,6 +53,7 @@ class MarksAndRegistersStore : public QObject, public IPluginSubsystem {
   std::optional<PluginMarkRecord> mark(char markChar) const;
   std::optional<QString> registerValue(char regChar) const;
   bool setMarkGravity(char markChar, core::editor::Gravity gravity);
+  void prepareRebindBufferAnchors(uint64_t bufId);
   void rebindBufferAnchors(uint64_t bufId);
 
  signals:

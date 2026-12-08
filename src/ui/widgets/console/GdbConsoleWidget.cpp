@@ -16,6 +16,7 @@
 #include <QFrame>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMetaMethod>
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QTextCursor>
@@ -563,32 +564,19 @@ void GdbConsoleWidget::exitReverseSearch(bool restorePrior) {
 
 QStringList GdbConsoleWidget::offlineCompletionsForPrefix(const QString& prefix) {
     static const QStringList kDict = {
-        QStringLiteral("backtrace"),        QStringLiteral("break"),
-        QStringLiteral("catch"),            QStringLiteral("catch catch"),
-        QStringLiteral("catch load"),       QStringLiteral("catch rethrow"),
-        QStringLiteral("catch syscall"),    QStringLiteral("catch throw"),
-        QStringLiteral("catch unload"),     QStringLiteral("checkpoint"),
-        QStringLiteral("continue"),         QStringLiteral("delete"),
-        QStringLiteral("disable"),          QStringLiteral("disassemble"),
-        QStringLiteral("enable"),           QStringLiteral("finish"),
-        QStringLiteral("frame"),            QStringLiteral("handle"),
-        QStringLiteral("info"),             QStringLiteral("info args"),
-        QStringLiteral("info breakpoints"), QStringLiteral("info frame"),
-        QStringLiteral("info functions"),   QStringLiteral("info handle"),
-        QStringLiteral("info locals"),      QStringLiteral("info registers"),
-        QStringLiteral("info sharedlibrary"), QStringLiteral("info signals"),
-        QStringLiteral("info threads"),     QStringLiteral("info variables"),
-        QStringLiteral("jump"),             QStringLiteral("list"),
-        QStringLiteral("next"),             QStringLiteral("nexti"),
-        QStringLiteral("print"),            QStringLiteral("ptype"),
-        QStringLiteral("rbreak"),           QStringLiteral("record"),
-        QStringLiteral("record full"),      QStringLiteral("record stop"),
-        QStringLiteral("restart"),          QStringLiteral("return"),
-        QStringLiteral("run"),              QStringLiteral("set"),
-        QStringLiteral("set pagination off"), QStringLiteral("signal"),
-        QStringLiteral("step"),             QStringLiteral("stepi"),
-        QStringLiteral("tbreak"),           QStringLiteral("thread"),
-        QStringLiteral("until"),            QStringLiteral("watch"),
+        QStringLiteral("backtrace"), QStringLiteral("break"), QStringLiteral("catch"), QStringLiteral("catch catch"),
+        QStringLiteral("catch load"), QStringLiteral("catch rethrow"), QStringLiteral("catch syscall"), QStringLiteral("catch throw"),
+        QStringLiteral("catch unload"), QStringLiteral("checkpoint"), QStringLiteral("continue"), QStringLiteral("delete"),
+        QStringLiteral("disable"), QStringLiteral("disassemble"), QStringLiteral("enable"), QStringLiteral("finish"),
+        QStringLiteral("frame"), QStringLiteral("handle"), QStringLiteral("info"), QStringLiteral("info args"),
+        QStringLiteral("info breakpoints"), QStringLiteral("info frame"), QStringLiteral("info functions"), QStringLiteral("info handle"),
+        QStringLiteral("info locals"), QStringLiteral("info registers"), QStringLiteral("info sharedlibrary"), QStringLiteral("info signals"),
+        QStringLiteral("info threads"), QStringLiteral("info variables"), QStringLiteral("jump"), QStringLiteral("list"),
+        QStringLiteral("next"), QStringLiteral("nexti"), QStringLiteral("print"), QStringLiteral("ptype"),
+        QStringLiteral("rbreak"), QStringLiteral("record"), QStringLiteral("record full"), QStringLiteral("record stop"),
+        QStringLiteral("restart"), QStringLiteral("return"), QStringLiteral("run"), QStringLiteral("set"),
+        QStringLiteral("set pagination off"), QStringLiteral("signal"), QStringLiteral("step"), QStringLiteral("stepi"),
+        QStringLiteral("tbreak"), QStringLiteral("thread"), QStringLiteral("until"), QStringLiteral("watch"),
         QStringLiteral("x/")};
     const QString clean = prefix.trimmed();
     QStringList out;
@@ -604,26 +592,32 @@ QStringList GdbConsoleWidget::offlineCompletionsForPrefix(const QString& prefix)
 
 void GdbConsoleWidget::triggerTabCompletion() {
     if (!m_commandEdit) return;
-    if (m_completionPopup && m_completionPopup->isVisible() && m_completionPopup->count() > 0) {
-        acceptSelectedCompletion();
-        return;
-    }
+    if (m_completionPopup && m_completionPopup->isVisible() && m_completionPopup->count() > 0) { acceptSelectedCompletion(); return; }
     const QString prefix = m_commandEdit->text().left(m_commandEdit->cursorPosition());
     m_awaitingLiveCompletion = true;
-    emit completionRequested(prefix);
-    if (m_awaitingLiveCompletion) {
-        m_awaitingLiveCompletion = false;
-        applyCompletionCandidates(prefix, offlineCompletionsForPrefix(prefix));
+    m_pendingCompletionPrefix = prefix;
+    if (!m_completionFallbackTimer) {
+        m_completionFallbackTimer = new QTimer(this);
+        m_completionFallbackTimer->setSingleShot(true);
+        connect(m_completionFallbackTimer, &QTimer::timeout, this, [this]() {
+            if (!m_awaitingLiveCompletion || !m_commandEdit) return;
+            m_awaitingLiveCompletion = false;
+            if (m_commandEdit->text().left(m_commandEdit->cursorPosition()) == m_pendingCompletionPrefix)
+                applyCompletionCandidates(m_pendingCompletionPrefix, offlineCompletionsForPrefix(m_pendingCompletionPrefix));
+        });
     }
+    m_completionFallbackTimer->stop();
+    const bool hasLiveListener = isSignalConnected(QMetaMethod::fromSignal(&GdbConsoleWidget::completionRequested));
+    if (hasLiveListener) m_completionFallbackTimer->start(120);
+    emit completionRequested(prefix);
+    if (!hasLiveListener && m_awaitingLiveCompletion) { m_awaitingLiveCompletion = false; applyCompletionCandidates(prefix, offlineCompletionsForPrefix(prefix)); }
 }
 
 void GdbConsoleWidget::onConsoleCompletionsReady(const QString& prefix, const QStringList& completions) {
+    if (m_completionFallbackTimer) m_completionFallbackTimer->stop();
     m_awaitingLiveCompletion = false;
-    if (!m_commandEdit || m_commandEdit->text().left(m_commandEdit->cursorPosition()) != prefix) {
-        return;
-    }
-    const QStringList candidates = completions.isEmpty() ? offlineCompletionsForPrefix(prefix) : completions;
-    applyCompletionCandidates(prefix, candidates);
+    if (!m_commandEdit || m_commandEdit->text().left(m_commandEdit->cursorPosition()) != prefix) return;
+    applyCompletionCandidates(prefix, completions.isEmpty() ? offlineCompletionsForPrefix(prefix) : completions);
 }
 
 void GdbConsoleWidget::applyCompletionCandidates(const QString& prefix, const QStringList& candidates) {

@@ -52,6 +52,11 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
           this, &PluginHostBridge::registeredActionsChanged);
   connect(&m_keymapEngine, &KeymapTrieEngine::keymapsChanged,
           this, &PluginHostBridge::registeredActionsChanged);
+  connect(&m_bufferStore, &BufferExtensionStore::bufferEngineAboutToRebind,
+          this, [this](uint64_t bufId) {
+            m_marksRegsStore.prepareRebindBufferAnchors(bufId);
+            m_diagnosticsStore.prepareRebindBufferAnchors(bufId);
+          });
   connect(&m_bufferStore, &BufferExtensionStore::bufferEngineRebound,
           this, [this](uint64_t bufId) {
             m_marksRegsStore.rebindBufferAnchors(bufId);
