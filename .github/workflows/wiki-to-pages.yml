@@ -37,7 +37,9 @@ jobs:
           python3 scripts/prepare_mkdocs_from_wiki.py \
             --wiki-dir wiki_src \
             --repo-docs-dir docs \
-            --out-dir build_docs
+            --out-dir build_docs \
+            --mkdocs-config-in mkdocs.yml \
+            --mkdocs-config-out mkdocs.generated.yml
 
       - name: Install MkDocs Material
         run: |
@@ -46,7 +48,7 @@ jobs:
 
       - name: Build static documentation site
         run: |
-          mkdocs build --strict
+          mkdocs build --strict -f mkdocs.generated.yml
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6

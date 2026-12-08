@@ -271,6 +271,74 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             self.assertIn("[Hub](Plugin-API-Hub.md)", guide)
             self.assertIn("[Lua](Plugin-Lua-API.md#canvas)", guide)
 
+    def test_landing_page_and_categorized_nav_dedup_and_stub_hiding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            wiki = root / "wiki"
+            repo_docs = root / "repo_docs"
+            out = root / "build_docs"
+            base_cfg = root / "mkdocs.yml"
+            gen_cfg = root / "mkdocs.generated.yml"
+            wiki.mkdir()
+            (repo_docs / "screenshots").mkdir(parents=True)
+            (repo_docs / "screenshots" / "workspace_overview.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+            home_raw = (
+                "# GridLock Documentation Wiki (`v0.14.1`)\n\n"
+                "Welcome to the **GridLock** documentation wiki, organized by reader goal.\n"
+            )
+            (wiki / "Home.md").write_text(home_raw, encoding="utf-8")
+            (wiki / "Installation-and-Building.md").write_text("# Installation\n", encoding="utf-8")
+            (wiki / "Registers-and-SIMD-Inspection.md").write_text("# Registers\n", encoding="utf-8")
+            (wiki / "MPI-Message-Queue-Inspector.md").write_text("# MPI Queues\n", encoding="utf-8")
+            (wiki / "Lua-API.md").write_text("# Lua API\n", encoding="utf-8")
+            (wiki / "Plugin-C99-ABI.md").write_text("# C99 ABI\n", encoding="utf-8")
+            (wiki / "Plugin-C99-ABI-Reference.md").write_text("# Legacy Stub\n", encoding="utf-8")
+            (wiki / "Plugin-Lua-API.md").write_text("# Legacy Lua Stub\n", encoding="utf-8")
+            (wiki / "Extra-Guide.md").write_text("# GridLock Extra Diagnostics\n", encoding="utf-8")
+            base_cfg.write_text("site_name: GridLock Documentation\ndocs_dir: build_docs\n", encoding="utf-8")
+
+            cmd = [
+                sys.executable,
+                str(SCRIPT_PATH),
+                "--wiki-dir",
+                str(wiki),
+                "--repo-docs-dir",
+                str(repo_docs),
+                "--out-dir",
+                str(out),
+                "--mkdocs-config-in",
+                str(base_cfg),
+                "--mkdocs-config-out",
+                str(gen_cfg),
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+            # Source Home.md stays untouched.
+            self.assertEqual((wiki / "Home.md").read_text(encoding="utf-8"), home_raw)
+
+            # Staged index.md becomes a clean Material landing page with grid cards.
+            idx = (out / "index.md").read_text(encoding="utf-8")
+            self.assertIn("# GridLock Documentation (`v0.14.1`)", idx)
+            self.assertNotIn("documentation wiki", idx.lower())
+            self.assertIn('<div class="grid cards" markdown>', idx)
+            self.assertIn("![GridLock Workspace Overview](screenshots/workspace_overview.png)", idx)
+            self.assertIn("[Registers & SIMD Inspection](Registers-and-SIMD-Inspection.md)", idx)
+            self.assertIn("[MPI Message Queue (MPIR)](MPI-Message-Queue-Inspector.md)", idx)
+
+            # Generated mkdocs config has categorized nav, hides legacy stubs, and strips "GridLock " prefix.
+            merged = gen_cfg.read_text(encoding="utf-8")
+            self.assertIn("  - Home: index.md", merged)
+            self.assertIn("  - Getting Started:", merged)
+            self.assertIn("  - User Guide & Debugging:", merged)
+            self.assertIn("  - HPC & Parallel Analysis:", merged)
+            self.assertIn("  - Plugin System (ABI v2.0):", merged)
+            self.assertIn("  - Project & Reference:", merged)
+            self.assertIn("      - Extra Diagnostics: Extra-Guide.md", merged)
+            self.assertNotIn("Plugin-C99-ABI-Reference.md", merged)
+            self.assertNotIn("Plugin-Lua-API.md", merged)
+
 
 if __name__ == "__main__":
     unittest.main()

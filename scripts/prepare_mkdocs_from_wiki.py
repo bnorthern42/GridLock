@@ -27,6 +27,73 @@ SIDEBAR_MD_LINK_RE = re.compile(r"^[-*]\s+\[([^\]]+)\]\(([^)]+)\)")
 SIDEBAR_WIKI_LINK_RE = re.compile(r"^[-*]\s+\[\[([^\[\]]+)\]\]")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 EXCLUDED_WIKI_FILES = {"_Sidebar.md", "_Footer.md", "_Header.md"}
+WIKI_VERSION_RE = re.compile(r"\(`?(v\d+\.\d+\.\d+)`?\)")
+
+# Legacy redirect stubs and nested duplicate mirrors kept on disk for inbound links
+# but excluded from the sidebar navigation.
+HIDDEN_NAV_FILES = {
+    "plugin-c99-abi-reference.md",
+    "plugin-authoring.md",
+    "plugin-authoring-and-ui-surfaces.md",
+    "plugin-lua-api.md",
+}
+
+CANONICAL_NAV_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
+    (
+        "Getting Started",
+        [
+            ("Installation & Building", "Installation-and-Building.md"),
+            ("Quickstart & Workflows", "Quickstart-and-Workflows.md"),
+            ("Tutorials Walkthrough", "Tutorials-Walkthrough.md"),
+            ("Hybrid MPI + OpenMP Fortran Tutorial", "Tutorial-Fortran-OpenMP.md"),
+            ("Screenshot Gallery", "Gallery.md"),
+        ],
+    ),
+    (
+        "User Guide & Debugging",
+        [
+            ("UI & Debugging Manual", "User-Manual-UI-and-Debugging.md"),
+            ("View Modes & Layout", "View-Modes-and-Layout.md"),
+            ("Registers & SIMD Inspection", "Registers-and-SIMD-Inspection.md"),
+            ("Memory, Reverse Engineering & Profiling", "Memory-Reverse-Engineering-and-Profiling.md"),
+            ("Struct Layout & Cache Lines", "Struct-Layout-and-Cache-Line-Inspector.md"),
+            ("Build Diagnostics & Find in Files", "Build-and-Find-in-Files.md"),
+            ("Vim Modal Editing", "Vim-Modal-Editing.md"),
+            ("GDB Reference & Cheat Sheet", "GDB-Reference.md"),
+            ("Keyboard Shortcuts & Quick Reference", "Keyboard-Shortcuts-and-Reference.md"),
+            ("Configuration & Customization", "Configuration-and-Customization.md"),
+        ],
+    ),
+    (
+        "HPC & Parallel Analysis",
+        [
+            ("Server Rack View", "Server-Rack-View.md"),
+            ("MPI Diagnostics & HPC Analysis", "MPI-Diagnostics-and-HPC-Analysis.md"),
+            ("MPI Message Queue (MPIR / mqs_) Inspector", "MPI-Message-Queue-Inspector.md"),
+            ("OpenMP Logical Region, Task & Barrier Inspector (OMPD)", "OpenMP-OMPD-Inspector.md"),
+        ],
+    ),
+    (
+        "Plugin System (ABI v2.0)",
+        [
+            ("Using Plugins", "Plugins.md"),
+            ("Plugin API v2.0 Hub", "Plugin-API-Hub.md"),
+            ("Plugin Architecture, Lifecycle & Security", "Plugin-Architecture-and-Lifecycle.md"),
+            ("C99 Plugin ABI v2.0 Reference", "Plugin-C99-ABI.md"),
+            ("C++23 Plugin Guide", "Plugin-CPP23-API.md"),
+            ("Lua / LuaJIT gl.* API Reference", "Lua-API.md"),
+        ],
+    ),
+    (
+        "Project & Reference",
+        [
+            ("Developer Architecture & Testing", "Developer-Architecture-and-Testing.md"),
+            ("Reference Manual & Package Search", "Reference-Manual-and-Package-Search.md"),
+            ("Engineering Roadmap", "Roadmap.md"),
+            ("Stability Audit", "Stability-Audit.md"),
+        ],
+    ),
+]
 ROOT_REPO_FILES = {
     "LICENSE",
     "CONTRIBUTING.md",
@@ -308,11 +375,221 @@ def build_nav_yaml_from_sidebar(sidebar_text: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _clean_page_label(md_path: pathlib.Path) -> str:
+    label = md_path.stem.replace("-", " ").replace("_", " ").strip()
+    try:
+        for raw_line in md_path.read_text(encoding="utf-8").splitlines()[:20]:
+            m = re.match(r"^#\s+(.+?)\s*$", raw_line.strip())
+            if m:
+                label = m.group(1).strip()
+                break
+    except OSError:
+        pass
+    label = re.sub(r"^GridLock\s+", "", label, flags=re.IGNORECASE).strip()
+    return label or md_path.stem
+
+
+def build_categorized_nav_yaml(out_dir: pathlib.Path) -> str:
+    """Build a categorized, deduplicated MkDocs Material nav: tree from staged out_dir."""
+    available: dict[str, str] = {}
+    for md in sorted(out_dir.glob("*.md")):
+        if md.is_file():
+            available[md.name.lower()] = md.name
+
+    seen: set[str] = set()
+    lines = ["nav:"]
+
+    if "index.md" in available:
+        lines.append("  - Home: index.md")
+        seen.add("index.md")
+
+    section_entries: list[tuple[str, list[tuple[str, str]]]] = []
+    for section_title, specs in CANONICAL_NAV_SECTIONS:
+        items: list[tuple[str, str]] = []
+        for label, filename in specs:
+            low = filename.lower()
+            if low in available and low not in seen and low not in HIDDEN_NAV_FILES:
+                items.append((label, available[low]))
+                seen.add(low)
+        section_entries.append((section_title, items))
+
+    # Append any unmapped top-level Markdown pages under Project & Reference so nothing is lost.
+    unmapped: list[tuple[str, str]] = []
+    for low, fname in sorted(available.items()):
+        if low in seen or low in HIDDEN_NAV_FILES:
+            continue
+        unmapped.append((_clean_page_label(out_dir / fname), fname))
+        seen.add(low)
+
+    if unmapped:
+        placed = False
+        for idx, (sec_title, items) in enumerate(section_entries):
+            if sec_title == "Project & Reference":
+                section_entries[idx] = (sec_title, items + unmapped)
+                placed = True
+                break
+        if not placed:
+            section_entries.append(("Reference", unmapped))
+
+    for sec_title, items in section_entries:
+        if not items:
+            continue
+        lines.append(f"  - {_yaml_escape(sec_title)}:")
+        for label, target in items:
+            lines.append(f"      - {_yaml_escape(label)}: {target}")
+
+    return "\n".join(lines) + "\n"
+
+
+def is_wiki_home_boilerplate(text: str) -> bool:
+    head = text[:600].lower()
+    return (
+        "# gridlock documentation wiki" in head
+        or "welcome to the **gridlock** documentation wiki" in head
+    )
+
+
+def render_landing_page(raw_home_text: str, out_dir: pathlib.Path) -> str:
+    """Transform the GridLock Wiki Home.md into a clean MkDocs Material landing page."""
+    version_match = WIKI_VERSION_RE.search(raw_home_text.splitlines()[0] if raw_home_text else "")
+    version_tag = version_match.group(1) if version_match else ""
+    version_badge = f" (`{version_tag}`)" if version_tag else ""
+
+    def _link_if_exists(label: str, target: str) -> str | None:
+        if (out_dir / target).is_file():
+            return f"[{label}]({target})"
+        return None
+
+    hero_block = ""
+    if (out_dir / "screenshots" / "workspace_overview.png").is_file():
+        hero_block = "\n![GridLock Workspace Overview](screenshots/workspace_overview.png)\n"
+
+    cards: list[str] = []
+
+    gs_links = [
+        x
+        for x in (
+            _link_if_exists("Installation & Building", "Installation-and-Building.md"),
+            _link_if_exists("Quickstart & Workflows", "Quickstart-and-Workflows.md"),
+            _link_if_exists("Tutorials Walkthrough", "Tutorials-Walkthrough.md"),
+        )
+        if x
+    ]
+    if gs_links:
+        cards.append(
+            "-   **Getting Started**\n\n"
+            "    ---\n\n"
+            "    Install GridLock on Linux, launch local or remote MPI jobs, and walk through C++ and Fortran + OpenMP debugging exercises.\n\n"
+            "    " + " · ".join(gs_links)
+        )
+
+    reg_links = [
+        x
+        for x in (
+            _link_if_exists("Registers & SIMD Inspection", "Registers-and-SIMD-Inspection.md"),
+            _link_if_exists("Memory, RE & Profiling", "Memory-Reverse-Engineering-and-Profiling.md"),
+            _link_if_exists("Struct Layout & Cache Lines", "Struct-Layout-and-Cache-Line-Inspector.md"),
+        )
+        if x
+    ]
+    if reg_links:
+        cards.append(
+            "-   **Registers & SIMD Inspection**\n\n"
+            "    ---\n\n"
+            "    Dynamic multi-architecture register discovery (`x86-64`, `AArch64`, `RISC-V`), expandable SIMD lanes, AVX-512 opmask toggles, decoded flags, and typed memory views.\n\n"
+            "    " + " · ".join(reg_links)
+        )
+
+    hpc_links = [
+        x
+        for x in (
+            _link_if_exists("MPI Message Queue (MPIR)", "MPI-Message-Queue-Inspector.md"),
+            _link_if_exists("MPI Diagnostics & HPC", "MPI-Diagnostics-and-HPC-Analysis.md"),
+            _link_if_exists("Server Rack View", "Server-Rack-View.md"),
+            _link_if_exists("OpenMP OMPD", "OpenMP-OMPD-Inspector.md"),
+        )
+        if x
+    ]
+    if hpc_links:
+        cards.append(
+            "-   **MPI Message Queue & HPC Diagnostics**\n\n"
+            "    ---\n\n"
+            "    Inspect Posted Receives, Pending Sends, Unexpected Messages, the 2D Rank Communication Matrix, collective mismatches, and OpenMP thread teams.\n\n"
+            "    " + " · ".join(hpc_links)
+        )
+
+    plug_links = [
+        x
+        for x in (
+            _link_if_exists("Plugin API v2.0 Hub", "Plugin-API-Hub.md"),
+            _link_if_exists("Using Plugins", "Plugins.md"),
+            _link_if_exists("Lua / LuaJIT gl.* API", "Lua-API.md"),
+            _link_if_exists("C99 ABI v2.0", "Plugin-C99-ABI.md"),
+        )
+        if x
+    ]
+    if plug_links:
+        cards.append(
+            "-   **Plugin System (ABI v2.0)**\n\n"
+            "    ---\n\n"
+            "    Extend GridLock with zero-core-linkage C99/C++23 plugins, Lua/LuaJIT scripts, custom type visualizers, and retained-mode 2D canvases.\n\n"
+            "    " + " · ".join(plug_links)
+        )
+
+    quick_links = [
+        x
+        for x in (
+            _link_if_exists("UI & Debugging Manual", "User-Manual-UI-and-Debugging.md"),
+            _link_if_exists("Keyboard Shortcuts", "Keyboard-Shortcuts-and-Reference.md"),
+            _link_if_exists("GDB Reference", "GDB-Reference.md"),
+            _link_if_exists("Engineering Roadmap", "Roadmap.md"),
+            _link_if_exists("Developer Architecture", "Developer-Architecture-and-Testing.md"),
+        )
+        if x
+    ]
+
+    lines = [
+        f"# GridLock Documentation{version_badge}",
+        "",
+        "GridLock is a native **C++23 & Qt6** parallel-first debugger, binary inspector, and custom `PieceTable` IDE for **MPI**, **OpenMP**, **C/C++**, and **Fortran** workloads on Linux.",
+    ]
+    if hero_block:
+        lines.append(hero_block.rstrip())
+    if cards:
+        lines.extend(["", '<div class="grid cards" markdown>', ""])
+        lines.extend(cards)
+        lines.extend(["", "</div>"])
+    if quick_links:
+        lines.extend(["", "## Quick Reference", ""])
+        lines.append(" · ".join(quick_links))
+    lines.append("")
+    return "\n".join(lines)
+
+
+def merge_nav_into_mkdocs_config(base_config_text: str, nav_yaml: str) -> str:
+    """Replace or append the top-level nav: block in a mkdocs.yml configuration."""
+    out_lines: list[str] = []
+    skipping_nav = False
+    for line in base_config_text.splitlines(keepends=True):
+        if skipping_nav:
+            if line.strip() == "" or line.startswith((" ", "\t")):
+                continue
+            skipping_nav = False
+        if re.match(r"^nav\s*:", line):
+            skipping_nav = True
+            continue
+        out_lines.append(line)
+    base_clean = "".join(out_lines).rstrip() + "\n\n"
+    return base_clean + nav_yaml
+
+
 def stage_docs(
     wiki_dir: pathlib.Path,
     out_dir: pathlib.Path,
     repo_docs_dir: pathlib.Path | None = None,
     nav_out: pathlib.Path | None = None,
+    mkdocs_config_in: pathlib.Path | None = None,
+    mkdocs_config_out: pathlib.Path | None = None,
 ) -> None:
     wiki_resolved = wiki_dir.resolve()
     out_resolved = out_dir.resolve()
@@ -374,6 +651,13 @@ def stage_docs(
         if src_audits.is_dir() and not (out_dir / "audits").exists():
             shutil.copytree(src_audits, out_dir / "audits")
 
+    # Pass 1c: convert Wiki Home.md boilerplate into a clean MkDocs Material landing page (staging only).
+    index_path = out_dir / "index.md"
+    if index_path.is_file():
+        raw_index = index_path.read_text(encoding="utf-8")
+        if is_wiki_home_boilerplate(raw_index):
+            index_path.write_text(render_landing_page(raw_index, out_dir), encoding="utf-8")
+
     # Pass 2: normalize links in every staged Markdown file using full out_dir knowledge.
     for md_file in sorted(out_dir.rglob("*.md")):
         raw = md_file.read_text(encoding="utf-8")
@@ -384,6 +668,15 @@ def stage_docs(
             out_dir=out_dir,
         )
         md_file.write_text(transformed, encoding="utf-8")
+
+    # Pass 3: optionally write merged mkdocs.yml with dynamically categorized, deduplicated nav:.
+    if mkdocs_config_out is not None:
+        if mkdocs_config_in is None or not mkdocs_config_in.is_file():
+            raise FileNotFoundError(f"Base mkdocs config not found: {mkdocs_config_in}")
+        categorized_nav = build_categorized_nav_yaml(out_dir)
+        merged = merge_nav_into_mkdocs_config(mkdocs_config_in.read_text(encoding="utf-8"), categorized_nav)
+        mkdocs_config_out.parent.mkdir(parents=True, exist_ok=True)
+        mkdocs_config_out.write_text(merged, encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -407,8 +700,27 @@ def main(argv: list[str] | None = None) -> int:
         type=pathlib.Path,
         help="Optional output path for generated MkDocs nav: YAML from _Sidebar.md.",
     )
+    parser.add_argument(
+        "--mkdocs-config-in",
+        default=None,
+        type=pathlib.Path,
+        help="Optional base mkdocs.yml to merge categorized nav: into.",
+    )
+    parser.add_argument(
+        "--mkdocs-config-out",
+        default=None,
+        type=pathlib.Path,
+        help="Optional output path for merged mkdocs.yml with categorized nav:.",
+    )
     args = parser.parse_args(argv)
-    stage_docs(args.wiki_dir, args.out_dir, repo_docs_dir=args.repo_docs_dir, nav_out=args.nav_out)
+    stage_docs(
+        args.wiki_dir,
+        args.out_dir,
+        repo_docs_dir=args.repo_docs_dir,
+        nav_out=args.nav_out,
+        mkdocs_config_in=args.mkdocs_config_in,
+        mkdocs_config_out=args.mkdocs_config_out,
+    )
     return 0
 
 

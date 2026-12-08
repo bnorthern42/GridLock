@@ -1,4 +1,5 @@
 site_name: GridLock Documentation
+site_description: Native C++23 & Qt6 parallel MPI/OpenMP debugger, binary inspector, and custom PieceTable IDE.
 site_url: https://bnorthern42.github.io/GridLock/
 repo_url: https://github.com/bnorthern42/GridLock
 repo_name: bnorthern42/GridLock
@@ -8,30 +9,73 @@ theme:
   name: material
   palette:
     - scheme: slate
-      primary: indigo
-      accent: cyan
+      primary: cyan
+      accent: teal
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
     - scheme: default
-      primary: indigo
-      accent: cyan
+      primary: cyan
+      accent: teal
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
   features:
     - navigation.instant
+    - navigation.tabs
     - navigation.sections
     - navigation.top
-    - search.highlight
+    - navigation.footer
     - search.suggest
+    - search.highlight
     - content.code.copy
 
 markdown_extensions:
+  - attr_list
+  - md_in_html
   - admonition
   - tables
   - pymdownx.details
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
   - pymdownx.highlight
   - pymdownx.inlinehilite
   - pymdownx.snippets
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Installation & Building: Installation-and-Building.md
+      - Quickstart & Workflows: Quickstart-and-Workflows.md
+      - Tutorials Walkthrough: Tutorials-Walkthrough.md
+      - Hybrid MPI + OpenMP Fortran Tutorial: Tutorial-Fortran-OpenMP.md
+      - Screenshot Gallery: Gallery.md
+  - User Guide & Debugging:
+      - UI & Debugging Manual: User-Manual-UI-and-Debugging.md
+      - View Modes & Layout: View-Modes-and-Layout.md
+      - Registers & SIMD Inspection: Registers-and-SIMD-Inspection.md
+      - Memory, Reverse Engineering & Profiling: Memory-Reverse-Engineering-and-Profiling.md
+      - Struct Layout & Cache Lines: Struct-Layout-and-Cache-Line-Inspector.md
+      - Build Diagnostics & Find in Files: Build-and-Find-in-Files.md
+      - Vim Modal Editing: Vim-Modal-Editing.md
+      - GDB Reference & Cheat Sheet: GDB-Reference.md
+      - Keyboard Shortcuts & Quick Reference: Keyboard-Shortcuts-and-Reference.md
+      - Configuration & Customization: Configuration-and-Customization.md
+  - HPC & Parallel Analysis:
+      - Server Rack View: Server-Rack-View.md
+      - MPI Diagnostics & HPC Analysis: MPI-Diagnostics-and-HPC-Analysis.md
+      - MPI Message Queue (MPIR / mqs_) Inspector: MPI-Message-Queue-Inspector.md
+      - OpenMP Logical Region, Task & Barrier Inspector (OMPD): OpenMP-OMPD-Inspector.md
+  - Plugin System (ABI v2.0):
+      - Using Plugins: Plugins.md
+      - Plugin API v2.0 Hub: Plugin-API-Hub.md
+      - Plugin Architecture, Lifecycle & Security: Plugin-Architecture-and-Lifecycle.md
+      - C99 Plugin ABI v2.0 Reference: Plugin-C99-ABI.md
+      - C++23 Plugin Guide: Plugin-CPP23-API.md
+      - Lua / LuaJIT gl.* API Reference: Lua-API.md
+  - Project & Reference:
+      - Developer Architecture & Testing: Developer-Architecture-and-Testing.md
+      - Reference Manual & Package Search: Reference-Manual-and-Package-Search.md
+      - Engineering Roadmap: Roadmap.md
+      - Stability Audit: Stability-Audit.md
