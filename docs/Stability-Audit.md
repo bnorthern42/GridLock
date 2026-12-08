@@ -1,6 +1,6 @@
 # GridLock Stability & Code Quality Audit (`v0.10.0` - `v0.15.0-stability-run`)
 
-**Target Branch:** `v0.15.0-stability-run` (latest remediation commit: `1cd7f85`)  
+**Target Branch:** `v0.15.0-stability-run` (latest remediation commit: `0ebc342`)  
 **Scope:** `374` production C/C++ files changed since `v0.10.0` (`366` in-scope C++ files / `124,633` LOC across `src/` and `plugins/`, excluding `external/`, `tests/`, and `8` frozen C99 ABI headers under `include/gridlock/plugin_*.h`).  
 **Baseline Archives:** Prior `v0.10.0` baseline (`62 Completed | 1 Deferred`) is archived in [Stability-Audit-v0.10.0](audits/Stability-Audit-v0.10.0).
 
@@ -13,6 +13,7 @@
 | **Prior Baseline (`v0.10.0` - `v0.14.1`)** | Architecture partitioning, scoped enums, `const` accessors, UTC timestamps, WCAG 2.2 DPI polish | Completed | `26 / 26` |
 | **Wave 1 (`v0.15.0-stability-run`, Batches 1 - 14 + `v0.14.2` Hotfixes)** | P0 memory/thread safety, P1 correctness/security, P2 performance/caps, P3 deterministic lint sweeps (`1,535` -> `0` actionable) | Completed | `100%` (`14 / 14` batches + `2` hotfixes) |
 | **Wave 2 (Post-Remediation Deep Audit, `120` Deep + `6` Investigate)** | Second-order regressions, thread races, GDB/DAP lifetimes, MPIR ABI, Slurm/SSH security, plugin/UI/dialog polish | Completed | `120 / 120` deep, `6 / 6` investigate (`100%`) |
+| **Wave 3 (CodeChecker CTU Static Analysis Pass)** | `clangsa` + `clang-tidy` (`sensitive`, `--ctu`) production High-severity null guards, widening casts, and float loop counter | Completed | `18 / 18` production High (`0` Critical) |
 | **Release Gates (`v0.15.0`)** | Full headless suite, ASan/UBSan/TSan soak, `< 800`-line ceiling, DPI/contrast screenshots | Pending | `1 / 4` |
 
 ---
@@ -610,6 +611,34 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [x] **`I-006` - Raw `EventPointRegistry*` member in `EventPointEditorDialog`** (`src/ui/dialogs/debugger/EventPointEditorDialog.hpp:137`)
   - **Problem:** `m_registry` was a raw `QObject*` while `m_coordinator` used `QPointer`, risking UAF for non-modal callers passing transient registries.
   - **Solution:** Converted `EventPointEditorDialog::m_registry` to `QPointer<EventPointRegistry>`.
+
+</details>
+
+---
+
+<details open>
+<summary><strong>Wave 3: CodeChecker CTU Static Analysis Remediation (18 / 18 Production High Findings Completed - 0 Critical)</strong></summary>
+
+### CodeChecker (`clangsa` + `clang-tidy`, `sensitive`, `--ctu`) Production High-Severity Findings (Completed)
+
+- [x] **Null viewport pointer guards in `SourceCodeView` cursor and scroll helpers** (`src/ui/views/editor/SourceCodeView.cpp:420-452`)
+  - **Problem:** `cursorRect()` and `centerCursor()` checked `m_editorViewport` on one line and immediately dereferenced `m_editorViewport` (and `viewport()`/`verticalScrollBar()`) unconditionally on the next lines; `lineCursorRect()` and `ensureCursorVisible()` also dereferenced `m_editorViewport` without a null check.
+  - **Solution:** Returned early with safe fallback values (`QRect{}` / no-op) whenever `m_editorViewport`, `viewport()`, or `verticalScrollBar()` is null.
+- [x] **Null `sidebar` guard in Plugin Playground reload and file-load callbacks** (`src/ui/mainwindow/MainWindowPluginSurfaces.cpp:656-676`)
+  - **Problem:** The reload callback tested `if (sidebar && ...)` first and then called `sidebar->appendLog(...)` without a null check when no Playground tab was open (and similarly in `loadExternalFileRequested`).
+  - **Solution:** Guarded both `sidebar->appendLog(...)` calls with `if (sidebar)`.
+- [x] **Null `m_themeCombo` guard in `AppearanceSettingsPage::selectedTheme()` and `isDarkMode()`** (`src/ui/dialogs/preferences/AppearanceSettingsPage.cpp:215-224`)
+  - **Problem:** `revertThemePreview()` guarded `m_themeCombo` before calling `isDarkMode()` -> `selectedTheme()`, which dereferenced `m_themeCombo->currentData()` unconditionally.
+  - **Solution:** Guarded `m_themeCombo` in both `selectedTheme()` (falling back to `m_initialThemeId` / `"gridlock_slate"`) and `isDarkMode()` (falling back to `m_darkModeCheck ? m_darkModeCheck->isChecked() : true`).
+- [x] **Null `QPointer<MainWindow>` guard in `MainWindowToolbar` Run action** (`src/ui/mainwindow/MainWindowToolbar.cpp:338-349`)
+  - **Problem:** Constructing `QPointer<MainWindow> self(this)` and accessing member fields before checking `self` triggered a `clangsa` null-dereference path and risked member access if the window closed during nested build loops.
+  - **Solution:** Checked `if (!self || self->m_isShuttingDown || self->m_isClosing) return;` immediately after constructing `self` and accessed all members through `self` before and after `ensureTargetBinaryCompiled()`.
+- [x] **Pre-arithmetic operand widening across `ElfBinaryInspector`, `MemView`, `EventPointEditorDialogSync`, and `SourceCodeEditingHelpers`** (`src/core/binary/ElfBinaryInspector.cpp:400-447`, `src/ui/views/memory/MemView.cpp:427-429`, `src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp:50-53`, `src/ui/views/editor/SourceCodeEditingHelpers.cpp:245`)
+  - **Problem:** Twelve index/size calculations cast the result of narrower arithmetic (`i + 1`, `offset + i`, `hi - lo + 1`) to `qsizetype` or `size_t` after the operation rather than widening operands beforehand.
+  - **Solution:** Used `qsizetype` loop indices directly in `ElfBinaryInspector` and `MemView::patchBytes()`, cast `hi` and `lo` to `qsizetype` before subtracting in `EventPointEditorDialog::expandRankTargets()`, and cast `i` to `size_t` before adding `1u` in `SourceCodeEditingHelpers`.
+- [x] **Integer step counter in `drawWaveLine()`** (`src/ui/views/editor/SourceCodeViewOverlays.cpp:50-64`)
+  - **Problem:** Iterating a floating-point `qreal x` loop induction variable with repeated `+= 2.5` additions risked accumulated rounding drift across long squiggles.
+  - **Solution:** Computed the integer step count via `std::floor((x1 - x0) / kWaveStep)` and derived each `x` coordinate from `x0 + static_cast<qreal>(step) * kWaveStep`.
 
 </details>
 

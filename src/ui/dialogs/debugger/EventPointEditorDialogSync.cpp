@@ -48,7 +48,8 @@ QVector<int> EventPointEditorDialog::expandRankTargets(const TriggerScope& scope
       hi = std::min<int64_t>(hi, lo + kMaxExpandedRankSpan - 1);
       QVector<int> out;
       if (hi >= lo) {
-        out.reserve(static_cast<qsizetype>(hi - lo + 1));
+        const qsizetype span = static_cast<qsizetype>(hi) - static_cast<qsizetype>(lo) + 1;
+        out.reserve(span);
         for (int64_t r = lo; r <= hi; ++r) out.append(static_cast<int>(r));
       }
       return out;

@@ -337,14 +337,15 @@ void MainWindow::setupToolbar() {
 
   m_runAction = makeDbgAct(tr("Run Target"), QStringLiteral("actionRunTarget"), tr("Run"), QKeySequence(), [this]() {
     const QPointer<MainWindow> self(this);
-    m_sessionRestoredEmptyBps = false;
-    if (!m_previewFixtureOnly) {
-      const bool compiled = ensureTargetBinaryCompiled();
+    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+    self->m_sessionRestoredEmptyBps = false;
+    if (!self->m_previewFixtureOnly) {
+      const bool compiled = self->ensureTargetBinaryCompiled();
       if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-      if (!compiled) { updateDebugToolbarState(); return; }
+      if (!compiled) { self->updateDebugToolbarState(); return; }
     }
-    startTargetWorkflow();
-    if (self && !self->m_isShuttingDown && !self->m_isClosing) updateDebugToolbarState();
+    self->startTargetWorkflow();
+    if (self && !self->m_isShuttingDown && !self->m_isClosing) self->updateDebugToolbarState();
   });
 
   // Multi-rank execution scope pill: All Ranks vs. Focused Rank k (shown automatically when ranks > 1).

@@ -213,10 +213,12 @@ void AppearanceSettingsPage::updateSwatchPreview(const QString& themeId) {
 
 /** @brief Returns the active internal theme identifier selected in the combo box. */
 QString AppearanceSettingsPage::selectedTheme() const {
-    return m_themeCombo->currentData().toString().isEmpty() ? m_themeCombo->currentText()
-                                                            : m_themeCombo->currentData().toString();
+    if (!m_themeCombo) return m_initialThemeId.isEmpty() ? QStringLiteral("gridlock_slate") : m_initialThemeId;
+    const QString data = m_themeCombo->currentData().toString();
+    return data.isEmpty() ? m_themeCombo->currentText() : data;
 }
 bool AppearanceSettingsPage::isDarkMode() const {
+    if (!m_themeCombo) return m_darkModeCheck ? m_darkModeCheck->isChecked() : true;
     return gridlock::core::managers::ThemeManager::paletteForTheme(selectedTheme()).isDark;
 }
 QString AppearanceSettingsPage::fileTreeStyle() const { return m_fileTreeStyleCombo->currentText(); }

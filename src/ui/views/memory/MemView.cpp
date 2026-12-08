@@ -424,9 +424,9 @@ bool MemView::patchBytes(uint64_t address, const QByteArray& newBytes) {
     for (int i = 0; i < newBytes.size(); ++i) m_patchedBytes.insert(address + static_cast<uint64_t>(i), newBytes.at(i));
     if (!m_lastRawData.isEmpty() && address >= m_currentBaseAddress &&
         address < m_currentBaseAddress + static_cast<uint64_t>(m_lastRawData.size())) {
-        const uint64_t offset = address - m_currentBaseAddress;
-        const int copyLen = (std::min)(static_cast<int>(newBytes.size()), static_cast<int>(m_lastRawData.size() - offset));
-        for (int i = 0; i < copyLen; ++i) m_lastRawData[static_cast<qsizetype>(offset + i)] = newBytes.at(i);
+        const qsizetype baseOffset = static_cast<qsizetype>(address - m_currentBaseAddress);
+        const qsizetype copyLen = (std::min)(newBytes.size(), m_lastRawData.size() - baseOffset);
+        for (qsizetype i = 0; i < copyLen; ++i) m_lastRawData[baseOffset + i] = newBytes.at(i);
         if (m_dumpEdit) m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_previousRawData));
     }
     emit bytesPatched(address, newBytes);

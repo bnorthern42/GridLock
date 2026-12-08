@@ -242,7 +242,7 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(
         inSingle = !inSingle;
       } else if (!inSingle && !inDouble) {
         if (isFortran && c == '!') return true;
-        if (!isFortran && c == '/' && i + 1 < n && text[static_cast<size_t>(i + 1)] == '/') {
+        if (!isFortran && c == '/' && i + 1 < n && text[static_cast<size_t>(i) + 1u] == '/') {
           return true;
         }
       }

@@ -418,12 +418,14 @@ QString SourceCodeView::selectedText() const {
 }
 
 QRect SourceCodeView::cursorRect() const {
-    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    if (!m_editorViewport) return {};
+    const auto& sels = m_editorViewport->active_selections();
     const QRect vpRect = m_editorViewport->byte_to_cursor_rect(sels.primary().active_byte);
     return viewport() ? QRect(viewport()->mapTo(this, vpRect.topLeft()), vpRect.size()) : vpRect;
 }
 
 QRect SourceCodeView::lineCursorRect(int lineOneBased) const {
+    if (!m_editorViewport) return {};
     const size_t byteOff = lineColToByteOffset(m_engine, lineOneBased, 0);
     const QRect vpRect = m_editorViewport->byte_to_cursor_rect(byteOff);
     return viewport() ? QRect(viewport()->mapTo(this, vpRect.topLeft()), vpRect.size()) : vpRect;
@@ -439,16 +441,22 @@ int SourceCodeView::lineTopY(int lineOneBased) const {
     return static_cast<int>(std::round(topPad + static_cast<qreal>(visRow) * lh)) - scrollY;
 }
 
-void SourceCodeView::ensureCursorVisible() { m_editorViewport->ensure_primary_caret_visible(); }
+void SourceCodeView::ensureCursorVisible() {
+    if (m_editorViewport) m_editorViewport->ensure_primary_caret_visible();
+}
 
 void SourceCodeView::centerCursor() {
-    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    if (!m_editorViewport) return;
+    QWidget* vp = viewport();
+    QScrollBar* vsb = verticalScrollBar();
+    if (!vp || !vsb) return;
+    const auto& sels = m_editorViewport->active_selections();
     const auto pt = m_engine.offset_to_point(sels.primary().active_byte);
     const qreal lineH = m_editorViewport->layout_cache().line_height();
     const size_t visRow = m_editorViewport->buffer_line_to_visual_row(pt.line);
     const int targetY = static_cast<int>(m_editorViewport->top_padding_px() + static_cast<qreal>(visRow) * lineH) -
-                        (std::max)(1, viewport()->height() / 2);
-    verticalScrollBar()->setValue(std::clamp(targetY, 0, verticalScrollBar()->maximum()));
+                        (std::max)(1, vp->height() / 2);
+    vsb->setValue(std::clamp(targetY, 0, vsb->maximum()));
 }
 
 QWidget* SourceCodeView::viewport() const noexcept { return m_editorViewport ? m_editorViewport->viewport() : nullptr; }

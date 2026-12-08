@@ -657,7 +657,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       if (sidebar && sidebar->isAutoClearOnReload()) sidebar->clearExecutionLog();
       SourceCodeView* v = target ? target : activePlaygroundView();
       if (!v) {
-        sidebar->appendLog(QStringLiteral("Open a Playground template or file first."), true);
+        if (sidebar) sidebar->appendLog(QStringLiteral("Open a Playground template or file first."), true);
         return;
       }
       (void)runner->reloadBuffer(v->toPlainText(), v->currentFile());
@@ -671,7 +671,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
             [this, sidebar](const QString& filePath) {
               QFile f(filePath);
               if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                sidebar->appendLog(QStringLiteral("Unable to read %1").arg(filePath), true);
+                if (sidebar) sidebar->appendLog(QStringLiteral("Unable to read %1").arg(filePath), true);
                 return;
               }
               const QString title = QFileInfo(filePath).fileName();

@@ -35,6 +35,7 @@
 #include "ui/dialogs/plotter/ArrayPlotCanvas.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/plotter/TensorSliceTableModel.hpp"
+#include "ui/dialogs/preferences/AppearanceSettingsPage.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
@@ -42,6 +43,7 @@
 #include "ui/docks/PluginReportDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/EditorBreadcrumbBar.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 #include "ui/widgets/mpi/DifferentialGrid.hpp"
 
@@ -513,6 +515,23 @@ class TestUiModelsAndTeardown : public QObject {
     QTRY_COMPARE_WITH_TIMEOUT(svc.last_applied_revision(), engine.revision(), 3000);
     svc.detach();
     QCOMPARE(svc.last_applied_revision(), UINT64_MAX);
+  }
+
+  void testAppearanceSettingsPageAndSourceCodeViewNullSafety() {
+    gridlock::ui::AppearanceSettingsPage page;
+    QVERIFY(!page.selectedTheme().isEmpty());
+    const bool initialDark = page.isDarkMode();
+    page.revertThemePreview();
+    QCOMPARE(page.isDarkMode(), initialDark);
+
+    gridlock::ui::SourceCodeView view;
+    view.setPlainText(QStringLiteral("int a = 1;\nint b = 2;\n"));
+    const QRect curRect = view.cursorRect();
+    const QRect lineRect = view.lineCursorRect(2);
+    QVERIFY(curRect.height() >= 0);
+    QVERIFY(lineRect.height() >= 0);
+    view.ensureCursorVisible();
+    view.centerCursor();
   }
 };
 

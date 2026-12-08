@@ -51,10 +51,12 @@ void drawWaveLine(QPainter& p, qreal x0, qreal x1, qreal yBase, const QColor& co
     if (x1 <= x0 + 1.0) x1 = x0 + 6.0;
     QPainterPath path;
     path.moveTo(x0, yBase);
-    bool up = true;
-    for (qreal x = x0 + 2.5; x <= x1; x += 2.5) {
+    constexpr qreal kWaveStep = 2.5;
+    const int steps = static_cast<int>(std::floor((x1 - x0) / kWaveStep));
+    for (int step = 1; step <= steps; ++step) {
+        const qreal x = x0 + static_cast<qreal>(step) * kWaveStep;
+        const bool up = (step % 2) == 1;
         path.lineTo(x, yBase + (up ? -1.6 : 1.6));
-        up = !up;
     }
     p.save();
     p.setPen(QPen(color, 1.3));

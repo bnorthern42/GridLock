@@ -397,25 +397,26 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
 
     const QString effectiveSym = effectiveSymName.isEmpty() ? QStringLiteral("entry") : effectiveSymName;
     QString result;
-    size_t i = 0;
+    qsizetype i = 0;
+    const qsizetype rawSize = rawBytes.size();
     // Iterate raw bytes and match common x86_64 instruction opcodes
-    while (i < static_cast<size_t>(rawBytes.size())) {
-        const uint64_t addr = effectiveStart + i;
-        const unsigned char b = static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i)]);
+    while (i < rawSize) {
+        const uint64_t addr = effectiveStart + static_cast<uint64_t>(i);
+        const unsigned char b = static_cast<unsigned char>(rawBytes[i]);
         QString mnemonic;
-        size_t insnLen = 1;
+        qsizetype insnLen = 1;
 
         if (b == 0x55) {
             mnemonic = QStringLiteral("push   rbp");
-        } else if (b == 0x48 && i + 2 < static_cast<size_t>(rawBytes.size()) &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 1)]) == 0x89 &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 2)]) == 0xe5) {
+        } else if (b == 0x48 && i + 2 < rawSize &&
+                   static_cast<unsigned char>(rawBytes[i + 1]) == 0x89 &&
+                   static_cast<unsigned char>(rawBytes[i + 2]) == 0xe5) {
             mnemonic = QStringLiteral("mov    rbp, rsp");
             insnLen = 3;
-        } else if (b == 0x48 && i + 3 < static_cast<size_t>(rawBytes.size()) &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 1)]) == 0x83 &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 2)]) == 0xec) {
-            const unsigned char imm = static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 3)]);
+        } else if (b == 0x48 && i + 3 < rawSize &&
+                   static_cast<unsigned char>(rawBytes[i + 1]) == 0x83 &&
+                   static_cast<unsigned char>(rawBytes[i + 2]) == 0xec) {
+            const unsigned char imm = static_cast<unsigned char>(rawBytes[i + 3]);
             mnemonic = QStringLiteral("sub    rsp, 0x%1").arg(static_cast<unsigned int>(imm), 2, 16, QChar('0'));
             insnLen = 4;
         } else if (b == 0xc3) {
@@ -424,14 +425,14 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
             mnemonic = QStringLiteral("nop");
         } else if (b == 0x5d) {
             mnemonic = QStringLiteral("pop    rbp");
-        } else if (b == 0x31 && i + 1 < static_cast<size_t>(rawBytes.size()) &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 1)]) == 0xc0) {
+        } else if (b == 0x31 && i + 1 < rawSize &&
+                   static_cast<unsigned char>(rawBytes[i + 1]) == 0xc0) {
             mnemonic = QStringLiteral("xor    eax, eax");
             insnLen = 2;
-        } else if (b == 0xf3 && i + 3 < static_cast<size_t>(rawBytes.size()) &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 1)]) == 0x0f &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 2)]) == 0x1e &&
-                   static_cast<unsigned char>(rawBytes[static_cast<qsizetype>(i + 3)]) == 0xfa) {
+        } else if (b == 0xf3 && i + 3 < rawSize &&
+                   static_cast<unsigned char>(rawBytes[i + 1]) == 0x0f &&
+                   static_cast<unsigned char>(rawBytes[i + 2]) == 0x1e &&
+                   static_cast<unsigned char>(rawBytes[i + 3]) == 0xfa) {
             mnemonic = QStringLiteral("endbr64");
             insnLen = 4;
         } else {
